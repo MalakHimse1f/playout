@@ -292,7 +292,7 @@ const toConventionScenario = (record, line, inForce) => ({
   given: rewrite(line.given, inForce),
   when: line.when,
   then: line.then,
-  source: line.source,
+  source: sourceWords(record, line.source),
   cost: corrected(record, line.id, line.cost),
   screen: line.screen,
   states: [],
@@ -474,6 +474,69 @@ export function assumptions(record) {
   return found.filter((a, i) => found.findIndex((b) => b.text === a.text) === i);
 }
 
+// ---------- the words behind ids ----------
+
+const WORD_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const named = (text) => `“${String(text).replace(/[.:]+$/, '')}”`;
+const ended = (text) => (/[.!?]$/.test(text) ? text : `${text}.`);
+const spaced = (id) => id.replaceAll('-', ' ');
+
+const POINTS_AT = {
+  ground: {
+    label: 'Project convention',
+    find: (stage, id) => stage.ground?.conventions?.find((c) => c.id === id)?.text ?? stage.ground?.catalog?.find((c) => c.node === id)?.name,
+  },
+  research: {
+    label: 'Research',
+    find: (stage, id) => stage.research?.settled?.find((l) => l.id === id)?.text ?? stage.research?.findings?.find((f) => f.id === id)?.claim,
+  },
+};
+
+/**
+ * The source of a line settled by convention, with what it points at written out: "ground: empty-list" reads
+ * as the project's own sentence about empty lists. A source already written in words comes back as it is.
+ */
+export function sourceWords(record, source) {
+  const parts = String(source ?? '').split(';').map((p) => p.trim()).filter(Boolean);
+  let pointed = false;
+  const said = parts.map((part) => {
+    const m = /^(ground|research):\s*(.+)$/.exec(part);
+    const ids = m?.[2].split(/\s*,\s*|\s+and\s+/);
+    if (!ids?.every((id) => WORD_ID.test(id))) return part;
+    pointed = true;
+    const { label, find } = POINTS_AT[m[1]];
+    return `${label}: ${ids.map((id) => ended(find(record.stage, id) ?? spaced(id))).join(' ')}`;
+  });
+  return pointed ? said.map(ended).join(' ') : String(source ?? '');
+}
+
+const A_KIND = { decision: 'a decision', option: 'an option', scope: 'the scope', fact: 'a fact', part: 'a part', screen: 'a screen', order: 'a work order' };
+
+/** What a comment is on, by name: a decision's title, a line's sentence, a fact's question. */
+export function subjectWords(record, kind, ref) {
+  const [id, option] = String(ref).split('/');
+  if (kind === 'fact') {
+    const fact = allFacts(record).find((f) => f.id === id);
+    return fact ? named(fact.q) : A_KIND.fact;
+  }
+  if (kind === 'part' || kind === 'screen') {
+    const list = kind === 'part' ? record.stage.layout?.parts : record.stage.layout?.screens;
+    const found = list?.find((x) => x.id === ref);
+    return found ? `the ${kind} ${named(found.name)}` : A_KIND[kind];
+  }
+  if (kind === 'order') {
+    const order = planOrders(record).find((o) => o.id === id);
+    return order ? `the work order ${named(order.title)}` : A_KIND.order;
+  }
+  const decision = allDecisions(record).find((d) => d.id === id);
+  if (decision) {
+    const chosen = option && decision.options.find((o) => o.id === option);
+    return chosen ? `${named(chosen.name)} in ${named(decision.title)}` : named(decision.title);
+  }
+  const line = [...(record.stage.decisions?.settled ?? []), ...(record.stage.research?.settled ?? [])].find((l) => l.id === id);
+  return line ? named(line.text) : A_KIND[kind] ?? 'something no longer here';
+}
+
 // ---------- comments and what they hold ----------
 
 // What a comment is about: decisions, and scenarios by convention.
@@ -567,7 +630,7 @@ export function readyCheck(record, project) {
 
   const comments = record.comments.filter((c) => c.state === 'open'
     && (c.on.kind === 'fact' || commentSubjects(record, c).some((id) => decided.some((s) => s.id === id))))
-    .map((c) => `${c.author} on ${c.on.ref}: ${c.text}`);
+    .map((c) => `${c.author} on ${subjectWords(record, c.on.kind, c.on.ref)}: ${c.text}`);
 
   return [
     line('facts', 'Facts confirmed', unconfirmed, `${facts.length} of ${facts.length} confirmed`),

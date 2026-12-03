@@ -9,7 +9,7 @@ import * as shared from '../../kits/templates/shared.js';
 import { blockers, schedule } from './plan.js';
 import {
   actor, allDecisions, allFacts, assumptions, conventionLines, effects, exceptionFor, footingLine, measure, planOrders,
-  readyCheck, scenarios, slicePath, specVersion, standsOn, templateMissing, totals,
+  readyCheck, scenarios, slicePath, sourceWords, specVersion, standsOn, subjectWords, templateMissing, totals,
 } from './record.js';
 
 const BUILT_IN = { gwt, ears, story, checklist };
@@ -294,7 +294,7 @@ function settledList(record) {
     ...(research?.settled ?? []).filter((l) => !built.some((b) => b.id === l.id)),
     ...(decisions?.settled ?? []).filter((l) => !l.then),
     ...(ground?.conventions ?? []).map((c) => ({ ...c, source: c.ref ?? 'the project' })),
-  ].map((l) => ({ text: oneLine(l.text), source: l.source, footing: l.footing }));
+  ].map((l) => ({ text: oneLine(l.text), source: sourceWords(record, l.source), footing: l.footing }));
   return lines.filter((l, i) => lines.findIndex((x) => x.text === l.text) === i);
 }
 
@@ -317,7 +317,7 @@ function confirmList(record) {
 function commentList(record, state) {
   return record.comments.filter((c) => c.state === state).map((c) => ({
     author: c.author,
-    on: `${c.on.kind} ${c.on.ref}`,
+    on: subjectWords(record, c.on.kind, c.on.ref),
     text: oneLine(c.text),
     outcome: c.outcome === 'keep' ? 'kept as it is' : c.versions.find((v) => v.id === c.outcome)?.name ?? '',
     backers: [c.backedBy.product, c.backedBy.engineering].filter(Boolean).join(' and '),

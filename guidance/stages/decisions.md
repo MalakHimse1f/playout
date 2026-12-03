@@ -45,6 +45,7 @@ If any fails, it is settled.
 6. **Settled.** Everything the platform, a convention or the team rules answer. There are two kinds of line:
    - A scenario by convention: behavior the user can see or do that must be built (add an item with a sheet, delete with a swipe, the empty list). Give it `text`, `source`, `footing`, and also `given`, `when`, `then`, `cost` and `screen`. It is drawn, priced and built like a decided scenario.
    - A plain rule (the week starts on Monday; data stays on the device). `text`, `source` and `footing` only.
+   `source` is read by people: what settles the line, in words ("iOS convention: create in a sheet", "PROJECT.md: data stays on the device"), never an id.
    Convention never settles what touches an area in `signoff`, or what needs something the project does not have yet (accounts, sync, sharing between people, a server): that is a decision, with its flag and its price in the open.
    A rule is stated once in the whole spec. Do not write a line that `research` settled or that `ground` lists as a convention, in the same words or in others, unless you are adding its scenario.
 

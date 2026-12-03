@@ -449,12 +449,13 @@ test('ready check: footing stated and assumptions listed', () => {
 });
 
 test('ready check: no open comment on slice 1', () => {
-  assert.match(line(disputed(), 'comments').detail, /Dev on history/);
+  // By name, never by id: this line is read by people.
+  assert.match(line(disputed(), 'comments').detail, /Dev on “Looking back at a habit”/);
   const deferred = fixture((r) => { r.slice.history = 2; });
   const elsewhere = R.comment(deferred, { on: { kind: 'decision', ref: 'history' }, kind: 'style', text: 'x' }, eng).record;
   assert.equal(line(elsewhere, 'comments').pass, true);
   const onConvention = R.comment(fixture(), { on: { kind: 'decision', ref: 'check-in' }, kind: 'scope', text: 'Why?' }, eng).record;
-  assert.match(line(onConvention, 'comments').detail, /Dev on check-in/);
+  assert.match(line(onConvention, 'comments').detail, /Dev on “Check off a habit for today”/);
 });
 
 test('assumptions cover what the slice relies on', () => {
@@ -679,4 +680,24 @@ test('the price of a scenario by convention stays while its line does', () => {
   assert.deepEqual(again(() => {}), ['check-in', 'history/month']);
   assert.deepEqual(again((o) => { o.settled = o.settled.filter((l) => l.id !== 'check-in'); }), ['history/month']);
   assert.deepEqual(again((o) => { delete o.settled.find((l) => l.id === 'check-in').then; }), ['history/month']);
+});
+
+test('a source that points at an id reads as the sentence it points at; a source in words stays as written', () => {
+  const record = fixture();
+  assert.equal(R.sourceWords(record, 'ground: delete-confirm'), 'Project convention: Deleting a habit asks for confirmation first.');
+  assert.equal(R.sourceWords(record, 'ground: delete-confirm, add-top'),
+    'Project convention: Deleting a habit asks for confirmation first. Add sits at the top trailing edge of a list.');
+  assert.equal(R.sourceWords(record, 'ground: not-there'), 'Project convention: not there.');
+  assert.equal(R.sourceWords(record, 'common to habit trackers'), 'common to habit trackers');
+  assert.equal(R.sourceWords(record, 'iOS: swipe to delete'), 'iOS: swipe to delete');
+  assert.equal(R.sourceWords(record, undefined), '');
+});
+
+test('what a comment is on is named, and something gone is said to be gone', () => {
+  const record = fixture();
+  assert.equal(R.subjectWords(record, 'decision', 'history'), '“Looking back at a habit”');
+  assert.equal(R.subjectWords(record, 'option', 'history/month'), `“${record.stage.decisions.decisions.find((d) => d.id === 'history').options.find((o) => o.id === 'month').name}” in “Looking back at a habit”`);
+  assert.equal(R.subjectWords(record, 'decision', 'check-in'), `“${record.stage.decisions.settled.find((l) => l.id === 'check-in').text.replace(/[.:]+$/, '')}”`);
+  assert.equal(R.subjectWords(record, 'decision', 'gone'), 'a decision');
+  assert.equal(R.subjectWords(record, 'order', 'gone'), 'a work order');
 });

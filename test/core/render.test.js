@@ -159,7 +159,7 @@ test('cuts, comments and the team words show in the spec', () => {
   assert.match(out, /Full version in increment 2: Month grid/);
   assert.match(out, /## Increment 2, already decided\n\n- Looking back at a habit: Month grid, 2\.5 days \(the full version of a stand-in\)/);
   assert.match(out, /Month grid: waits in increment 2/);
-  assert.match(out, /## Settled comments\n\n- Dev on decision frequency: "Weekdays can wait\." Settled: kept as it is\. Backed by Lane and Dev\./);
+  assert.match(out, /## Settled comments\n\n- Dev on “How a habit repeats”: "Weekdays can wait\." Settled: kept as it is\. Backed by Lane and Dev\./);
 });
 
 test('an undecided step is listed, and the check says not passed', () => {
