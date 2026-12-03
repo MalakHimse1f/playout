@@ -244,9 +244,11 @@ test('a comment on a line settled by convention is answered and kept, and no dra
   assert.equal(agent.calls.length, ran);
 
   assert.equal((await op('reply', id, 'Common to these apps.')).status, 200);
+  const { cookie } = await call(server, 'GET', '/api/me');
+  const as = (url, body) => call(server, 'POST', url, { cookie, body });
   for (const seat of ['product', 'engineering']) {
-    assert.equal((await post(server, '/api/me', { name: 'Lane', seat })).status, 200);
-    assert.equal((await op('back', id, 'keep')).status, 200);
+    assert.equal((await as('/api/me', { name: 'Lane', seat })).status, 200);
+    assert.equal((await as(`${base}/op`, { op: 'back', args: [id, 'keep'] })).status, 200);
   }
   const settled = await op('settle', id);
   assert.equal(settled.status, 200, settled.text);

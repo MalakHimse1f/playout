@@ -57,8 +57,8 @@ test('a port taken by another program is an error', async (t) => {
 
 test('presence says who is looking at what', async (t) => {
   const { server, p, f } = await world(t, { share: true });
-  await call(server, 'POST', '/api/me', { body: { name: 'Sam', seat: 'lead' } });
-  const owner = listen(t, server, `?project=${p}&feature=${f}`);
+  const sam = await call(server, 'POST', '/api/me', { body: { name: 'Sam', seat: 'lead' } });
+  const owner = listen(t, server, `?project=${p}&feature=${f}`, { cookie: sam.cookie });
   await owner.opened;
   await owner.until((events) => events.find((e) => e.event === 'presence'), 'presence');
   const cookie = await join(server, { name: 'Vera', seat: 'engineering' });

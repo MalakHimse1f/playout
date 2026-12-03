@@ -609,9 +609,9 @@ function createHub(sessions) {
   };
   const presence = () => {
     const people = new Map();
-    for (const { person, feature } of streams) {
-      const who = sessions.describe(person);
-      if (who) people.set(`${person} ${feature ?? ''}`, { ...who, ...(feature ? { feature } : {}) });
+    for (const { person, browser, feature } of streams) {
+      const who = sessions.describe(person, browser);
+      if (who) people.set(`${person} ${browser ?? ''} ${feature ?? ''}`, { ...who, ...(feature ? { feature } : {}) });
     }
     send('presence', { people: [...people.values()] });
   };
@@ -628,7 +628,7 @@ function createHub(sessions) {
     add(res, person, { project, feature }, running) {
       res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-cache', 'x-accel-buffering': 'no' });
       res.write('retry: 2000\n\n');
-      const stream = { res, person: person.id, project, feature };
+      const stream = { res, person: person.id, browser: person.browser, project, feature };
       for (const job of running) write(stream, 'job', job);
       streams.add(stream);
       res.on('close', () => {

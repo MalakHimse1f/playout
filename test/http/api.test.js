@@ -24,11 +24,35 @@ test('the owner is named after the system user, sits in lead, and can change bot
 
   const changed = await call(server, 'POST', '/api/me', { body: { name: '  Sam ', seat: 'product' } });
   assert.deepEqual([changed.status, changed.json.name, changed.json.seat], [200, 'Sam', 'product']);
-  assert.equal((await call(server, 'GET', '/api/me')).json.name, 'Sam');
+  assert.equal((await call(server, 'GET', '/api/me', { cookie: changed.cookie })).json.name, 'Sam');
 
   for (const body of [{ name: '', seat: 'product' }, { name: 'Sam', seat: 'agent' }, { name: 'x'.repeat(61), seat: 'lead' }, { name: 'a\nb', seat: 'lead' }]) {
     assert.equal((await call(server, 'POST', '/api/me', { body })).status, 400, JSON.stringify(body));
   }
+});
+
+test('each of the owner\'s browsers keeps its own seat', async (t) => {
+  const { server, base, dir, f } = await world(t, { ready: true });
+  const first = await call(server, 'GET', '/api/me');
+  assert.match(first.setCookie, /^playout_owner=[\w-]{16}; HttpOnly; SameSite=Lax; Path=\/$/);
+  const one = first.cookie;
+  const two = (await call(server, 'GET', '/')).cookie;
+  assert.notEqual(one, two);
+  const sit = (cookie, name, seat) => call(server, 'POST', '/api/me', { cookie, body: { name, seat } });
+  assert.equal((await sit(one, 'Pia', 'product')).setCookie, undefined, 'a browser keeps its cookie');
+  await sit(two, 'Eng', 'engineering');
+  const who = async (cookie) => {
+    const { name, seat, owner } = (await call(server, 'GET', '/api/me', { cookie })).json;
+    return [name, seat, owner];
+  };
+  assert.deepEqual(await who(one), ['Pia', 'product', true]);
+  assert.deepEqual(await who(two), ['Eng', 'engineering', true]);
+  assert.deepEqual(await who(undefined), [first.json.name, 'lead', true]);
+
+  for (const [cookie, text] of [[one, 'From product.'], [two, 'From engineering.']]) {
+    await call(server, 'POST', `${base}/op`, { cookie, body: { op: 'comment', args: [{ on: { kind: 'decision', ref: 'frequency' }, kind: 'scope', text }] } });
+  }
+  assert.deepEqual(logOf(dir, f).slice(-2).map((l) => [l.by, l.seat]), [['Pia', 'product'], ['Eng', 'engineering']]);
 });
 
 test('providers and kits', async (t) => {
@@ -165,8 +189,9 @@ test('a feature is created and read with its log and files', async (t) => {
 
 test('an operation runs as the person in the session and is saved with a log line', async (t) => {
   const { server, base, dir, f } = await world(t, { ready: true });
-  await call(server, 'POST', '/api/me', { body: { name: 'Pia', seat: 'product' } });
+  const { cookie } = await call(server, 'POST', '/api/me', { body: { name: 'Pia', seat: 'product' } });
   const response = await call(server, 'POST', `${base}/op`, {
+    cookie,
     body: { op: 'comment', args: [{ on: { kind: 'decision', ref: 'frequency' }, kind: 'scope', text: 'Less.', extra: 1 }], who: { by: 'Mallory', seat: 'engineering' }, by: 'Mallory' },
   });
   assert.equal(response.status, 200, response.text);
@@ -180,9 +205,9 @@ test('an operation runs as the person in the session and is saved with a log lin
 
 test('a refused operation is a 409 with the reason and changes nothing', async (t) => {
   const { server, base } = await world(t, { ready: true });
-  await call(server, 'POST', '/api/me', { body: { name: 'Pia', seat: 'product' } });
+  const { cookie } = await call(server, 'POST', '/api/me', { body: { name: 'Pia', seat: 'product' } });
   const before = (await call(server, 'GET', base)).json.record;
-  const response = await call(server, 'POST', `${base}/op`, { body: { op: 'reprice', args: ['frequency', 'weekly', 2, 'cheaper'] } });
+  const response = await call(server, 'POST', `${base}/op`, { cookie, body: { op: 'reprice', args: ['frequency', 'weekly', 2, 'cheaper'] } });
   assert.equal(response.status, 409);
   assert.equal(response.json.error, 'Only engineering corrects a price.');
   assert.deepEqual((await call(server, 'GET', base)).json.record, before);
@@ -211,8 +236,9 @@ test('only the listed record operations can be called, with arguments of the rig
 
 test('lead acts for product or engineering, and says which seat to take before backing', async (t) => {
   const { server, base, dir, f } = await world(t, { ready: true });
-  await call(server, 'POST', '/api/me', { body: { name: 'Lee', seat: 'lead' } });
-  const op = (name, ...args) => call(server, 'POST', `${base}/op`, { body: { op: name, args } });
+  const { cookie } = await call(server, 'POST', '/api/me', { body: { name: 'Lee', seat: 'lead' } });
+  const sit = (seat) => call(server, 'POST', '/api/me', { cookie, body: { name: 'Lee', seat } });
+  const op = (name, ...args) => call(server, 'POST', `${base}/op`, { cookie, body: { op: name, args } });
 
   const chosen = await op('choose', 'history', 'month');
   assert.equal(chosen.status, 200, chosen.text);
@@ -232,10 +258,10 @@ test('lead acts for product or engineering, and says which seat to take before b
   assert.match(backed.json.error, /seat/);
 
   for (const seat of ['product', 'engineering']) {
-    await call(server, 'POST', '/api/me', { body: { name: 'Lee', seat } });
+    await sit(seat);
     assert.equal((await op('back', id, 'keep')).status, 200);
   }
-  await call(server, 'POST', '/api/me', { body: { name: 'Lee', seat: 'lead' } });
+  await sit('lead');
   const settled = await op('settle', id);
   assert.equal(settled.status, 200, settled.text);
   assert.equal(settled.json.record.comments.at(-1).state, 'settled');
@@ -270,8 +296,8 @@ test('unknown routes and methods', async (t) => {
 
 test('a feature is logged as created by the person who created it', async (t) => {
   const { server, p, dir } = await world(t);
-  await call(server, 'POST', '/api/me', { body: { name: 'Pia', seat: 'product' } });
-  const made = await call(server, 'POST', `/api/projects/${p}/features`, { body: { brief: 'Add reminders.' } });
+  const { cookie } = await call(server, 'POST', '/api/me', { body: { name: 'Pia', seat: 'product' } });
+  const made = await call(server, 'POST', `/api/projects/${p}/features`, { cookie, body: { brief: 'Add reminders.' } });
   assert.equal(made.status, 200, made.text);
   const [first] = logOf(dir, made.json.record.id);
   assert.deepEqual([first.op, first.by, first.seat], ['new', 'Pia', 'product']);
@@ -396,11 +422,13 @@ test('engineering corrects the price of a scenario by convention with a null opt
   const line = { id: 'check-in', text: 'One tap checks a habit in', source: 'common to habit trackers', footing: 'assumed', given: 'a habit is due', when: 'the user taps it', then: 'The row shows a check.', cost: { n: 1, lo: 1, hi: 1, basis: 'one row' }, screen: 'today' };
   const { record } = R.applyStage(readRecord(dir, f), 'decisions', { ...outputs.decisions, settled: [line] });
   saveRecord(dir, record);
-  const op = (...args) => call(server, 'POST', `${base}/op`, { body: { op: 'reprice', args } });
+  const { cookie } = await call(server, 'GET', '/api/me');
+  const op = (...args) => call(server, 'POST', `${base}/op`, { cookie, body: { op: 'reprice', args } });
+  const sit = (name, seat) => call(server, 'POST', '/api/me', { cookie, body: { name, seat } });
 
-  await call(server, 'POST', '/api/me', { body: { name: 'Pia', seat: 'product' } });
+  await sit('Pia', 'product');
   assert.equal((await op('check-in', null, 2.5, 'It also needs undo.')).status, 409);
-  await call(server, 'POST', '/api/me', { body: { name: 'Lee', seat: 'lead' } });
+  await sit('Lee', 'lead');
   const priced = await op('check-in', null, 2.5, 'It also needs undo.');
   assert.equal(priced.status, 200, priced.text);
   assert.deepEqual([priced.json.record.prices['check-in'].n, priced.json.record.prices['check-in'].by], [2.5, 'Lee']);
