@@ -22,6 +22,25 @@ export const COMMENT_CHARS = 800;
 
 const bad = (message) => new HttpError(400, message);
 const conflict = (message) => new HttpError(409, message);
+
+/**
+ * What a settings proposal would widen: web search turned on, a command Playout runs added or changed, or the code
+ * agents may read moved. Agent help never proposes these; the owner sets them by hand. Narrowing is fine.
+ * @returns {{ path: string, msg: string }[]}
+ */
+export function loosens(before = {}, after = {}) {
+  const problems = [];
+  const refuse = (where, what, section) => problems.push({ path: where, msg: `a proposal cannot ${what}. Leave it out: the owner sets it by hand in ${section}.` });
+  if (after.research === 'web' && before.research !== 'web') refuse('research', 'turn on web search', 'Agents and models');
+  for (const key of ['build', 'test', 'screens']) {
+    const next = after.checks?.[key];
+    if (next && next !== before.checks?.[key]) refuse(`checks.${key}`, `add or change the ${key} command`, 'Checks');
+  }
+  const allowed = new Set(before.checks?.allow ?? []);
+  if ((after.checks?.allow ?? []).some((command) => !allowed.has(command))) refuse('checks.allow', 'allow another command', 'Checks');
+  if ((after.repo ?? null) !== (before.repo ?? null) && after.repo) refuse('repo', 'change which code the agents may read', 'About the project');
+  return problems;
+}
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const now = () => new Date().toISOString();
 
