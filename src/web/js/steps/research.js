@@ -157,7 +157,8 @@ export default {
           items.length ? h('div.rows', items.map(row)) : h('p.rs-none', 'Nothing here.'));
       });
       clear(docIn, head, ...sections, ending.section(view), h('footer.rs-next',
-        h('p', s.view.has.facts ? 'The facts are ready for you to confirm.' : 'Next, the facts: who it is for, what should change, what data it can use, where it ships.'),
+        h('p', !s.view.has.facts ? 'Next, the facts: who it is for, what should change, what data it can use, where it ships.'
+          : s.view.facts.some((f) => record.facts[f.id]?.state !== 'confirmed') ? 'The facts are ready for you to confirm.' : 'The facts are confirmed.'),
         h('button.btn.pri', { type: 'button', onclick: () => frame.go('decide') }, 'Go to Decide', icon('arrow'))));
       paintOutline(lines);
       spy();
