@@ -140,11 +140,18 @@ export function renderTrialPanel(projectId, trial, { onPickSnapshot, onClose, ke
         !c.afterPass ? h('a.lk', { href }, 'Open slice') : null));
   });
 
+  const shortDetail = (text) => {
+    const parts = String(text ?? '').split(';').map((s) => s.trim()).filter(Boolean);
+    if (parts.length <= 1) return parts[0] ?? 'See checks below.';
+    return `${parts[0]} (+${parts.length - 1} more)`;
+  };
+
   const failureLinks = (selected?.failures ?? []).map((f) => {
     const step = f.jumpTo?.step ?? 'spec';
     const href = `/p/${encP}/f/${encodeURIComponent(f.jumpTo?.featureId ?? selected.featureId)}/${step}`;
+    const showDetail = f.detail && !f.label.toLowerCase().includes(f.detail.toLowerCase().replace(/\bis\b/g, '').replace(/\s+/g, ' ').trim());
     return h('li',
-      h('span', h('b', f.label), f.detail ? ` · ${f.detail}` : null),
+      h('span', h('b', f.label), showDetail ? ` · ${f.detail}` : null),
       h('a.lk', { href }, 'Inspect'));
   });
 
@@ -198,16 +205,18 @@ export function renderTrialPanel(projectId, trial, { onPickSnapshot, onClose, ke
           h('div.pb-duo',
             h(`div.pb-fbox${selected.saved.pass ? '' : '.fail'}`,
               h('small', 'Saved playbook'),
-              h('strong', selected.saved.pass ? 'Ready to hand off' : `${selected.saved.failingCount} check failing`),
+              h('strong', selected.saved.pass ? 'Ready to hand off' : `${selected.saved.failingCount} ${selected.saved.failingCount === 1 ? 'check' : 'checks'} failing`),
               h('p', selected.saved.pass
                 ? `Steps: ${selected.saved.steps.join(' -> ')}`
-                : (selected.saved.ready.find((l) => !l.pass)?.detail ?? 'See checks below.'))),
+                : shortDetail(selected.saved.ready.find((l) => !l.pass)?.detail))),
             h(`div.pb-fbox${selected.proposed.pass ? '' : '.fail'}`,
               h('small', 'Proposed playbook'),
-              h('strong', selected.proposed.pass ? 'Ready to hand off' : `${selected.proposed.failingCount} check failing`),
+              h('strong', selected.proposed.pass ? 'Ready to hand off' : `${selected.proposed.failingCount} ${selected.proposed.failingCount === 1 ? 'check' : 'checks'} failing`),
               h('p', selected.proposed.pass
                 ? `Steps: ${selected.proposed.steps.join(' -> ')}`
-                : (selected.failures?.[0]?.label ?? selected.proposed.ready.find((l) => !l.pass)?.detail ?? 'See checks below.')))),
+                : shortDetail(selected.failures?.length > 1
+                  ? `${selected.failures[0].label} (+${selected.failures.length - 1} more)`
+                  : (selected.failures?.[0]?.label ?? selected.proposed.ready.find((l) => !l.pass)?.detail))))),
           diffRows.length ? h('div', h('small.sx-quiet', 'Changed ready-check lines'), h('ul.pb-diff-list', diffRows)) : null,
           failureLinks.length ? h('div', h('small.sx-quiet', 'Failing checks on this slice'), h('ul.pb-diff-list', failureLinks)) : null,
           disclosure({
@@ -1021,7 +1030,7 @@ export function playbookSection(ctx) {
               h('b', prop.title),
               h('small', `Proposed by ${prop.created?.by ?? 'team'} (${prop.created?.seat ?? 'product'}) · ${prop.reason}`)),
             h('div.pb-tags',
-              prop.trial?.noHistoricalTrial ? h('span.tag', 'No historical trial') : h('span.tag', `${prop.trial?.comparedCount ?? 0} past slices tested`),
+              prop.trial?.noHistoricalTrial ? h('span.tag', 'No historical trial') : h('span.tag', `${prop.trial?.comparedCount ?? 0} past ${(prop.trial?.comparedCount ?? 0) === 1 ? 'slice' : 'slices'} tested`),
               h('span.tag', prop.readyToApply ? 'Ready to apply' : 'Needs backing'))),
           h('div.pb-tags',
             (prop.parts ?? []).map((pt) => h('span.tag', `${pt.label} · ${pt.joint ? 'product + engineering' : (pt.owners[0] || 'anyone')}`)),

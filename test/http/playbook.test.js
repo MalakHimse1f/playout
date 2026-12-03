@@ -328,7 +328,7 @@ test('portable playbook bundle round-trips between two projects and enforces saf
 
 test('feature ops (setSlotAnswer, requestDeparture, approveDeparture), setup changes preview, and no-historical-trial receipt work end to end', async (t) => {
   mountCore(t);
-  const { server, p, base } = await world(t, { ready: true, share: true, packages: [createPlaybookPackage()] });
+  const { server, p, base } = await world(t, { ready: true, share: true, deps: { packages: [createPlaybookPackage()] } });
   const ownerProd = await post(server, '/api/me', { name: 'Lane', seat: 'product' });
   const visitorEng = await join(server, { name: 'Morgan', seat: 'engineering' });
 
