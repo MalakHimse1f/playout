@@ -7,6 +7,7 @@ import { createBoard } from '../layout/board.js';
 import { createCloseUp } from '../layout/closeup.js';
 import { takeJump } from '../layout/jump.js';
 import { blankFrame, builtOf, columns, scenarioIndex, scenarioOf, sizeOf } from '../layout/model.js';
+import { byException, readyWords } from '../layout/words.js';
 import { clear, dialog, enter, h, icon, keys, leave, menu, modKey, plural, reducedMotion, spring, swap } from '../ui.js';
 import { agentsLine } from './common.js';
 
@@ -340,7 +341,7 @@ export default {
       } else {
         title = 'Nothing is laid out yet';
         text = met
-          ? 'The choices are made and they fit. An agent now draws every screen of the slice on every device and state, and names each part.'
+          ? readyWords(view)
           : 'Layout draws every screen of the slice on every device and state. It needs a slice that fits first.';
         extra = h('ul.ly-needs', NEEDS.map((n) => {
           const l = line(view, n.id);
@@ -348,7 +349,7 @@ export default {
           const waiting = !view.has.decisions || (n.id === 'allowance' && line(view, 'open')?.pass === false && l?.pass !== false);
           return h(`li${ok ? '.ok' : ''}`,
             h('i.ly-mark', ok ? icon('ok') : null),
-            h('div', h('b', n.label), h('span', { title: l?.detail ?? '' }, !view.has.decisions ? 'No decision is drawn yet.' : waiting && !ok ? 'Counted once every decision is chosen.' : l?.detail || '')),
+            h('div', h('b', n.id === 'allowance' && ok && byException(view) ? 'Over the allowance, by an exception' : n.label), h('span', { title: l?.detail ?? '' }, !view.has.decisions ? 'No decision is drawn yet.' : waiting && !ok ? 'Counted once every decision is chosen.' : l?.detail || '')),
             ok || waiting ? null : h('button.lk', { type: 'button', onclick: () => frame.go(n.step) }, n.fix));
         }));
         if (met) acts = [runBtn('Lay it out on every device'), goBtn('Check the scope', 'scope', 'quiet')];

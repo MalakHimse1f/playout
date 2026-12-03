@@ -91,3 +91,18 @@ test('a real change of the allowance drops the default; undoing it brings the sa
   assert.deepEqual(stampOf(base, { allowance: { ...base.allowance, n: 11 } }, 'Lane', '2026-12-03'), { by: 'Lane', on: '2026-12-03', default: undefined });
   assert.deepEqual(stampOf(base, base, 'Lane', '2026-12-03'), { by: 'product', on: '2026-12-01', default: true });
 });
+
+const { byException, readyWords } = await import('../../src/web/js/layout/words.js');
+
+test('Layout says a slice over the allowance is over, by whose exception, and never that it fits', () => {
+  const settings = { ...load('habit-project'), allowance: { n: 0.5 } };
+  const record = load('habit-record');
+  assert.equal(byException(viewOf(record, settings)), null);
+
+  const granted = R.grantException(record, 'The date holds.', { by: 'Ana', seat: 'engineering', at: '2026-12-03T00:00:00.000Z' }, settings).record;
+  const view = viewOf(granted, settings);
+  assert.deepEqual(byException(view), { by: 'Ana', over: `${view.totals.over} ${view.totals.over === 1 ? 'day' : 'days'}` });
+  assert.match(readyWords(view), /over the allowance, by an exception from Ana\./);
+  assert.doesNotMatch(readyWords(view), /they fit/);
+  assert.match(readyWords(viewOf(record, { ...settings, allowance: { n: 99 } })), /made and they fit/);
+});
