@@ -1,0 +1,123 @@
+# Playout
+
+Decide a feature by watching it play out.
+
+You write a short brief. Agents read the project, research the feature and find the facts. Each product decision is then laid out as Given, When and every possible Then. Each Then is drawn as a precise lo-fi wireframe on the real device frame, with what it costs. You choose. The choices are cut to fit your team's allowance, drawn on every device and state you ship to, written up as a spec, split into work orders, built by coding agents and checked against the wireframes.
+
+Playout is self-hosted. It runs on your machine and uses the agent tools you are already signed in to. It has no database, no build step and no dependencies.
+
+## What you need
+
+- Node 22 or newer.
+- At least one agent tool, signed in: Claude Code (`claude`), Codex (`codex`), or Antigravity for Gemini. `node bin/playout.js providers` shows what Playout found.
+- Google Chrome, Microsoft Edge or Chromium, for drawing wireframes as pictures. Set `PLAYOUT_CHROME` to use another Chrome.
+- For the iPhone sample only: a Mac with Xcode and XcodeGen.
+
+## Start
+
+```
+node bin/playout.js serve --open
+```
+
+This opens the app at `http://localhost:4747`. Make a project, write a brief, and follow the steps across the top: Brief, Research, Decide, Scope, Layout, Spec, Backlog.
+
+From a repository, with Claude Code, the skill does the same in one line: `/playout <what you want built>`. To install the skill, copy `skills/playout/` to `~/.claude/skills/playout/` and put this folder's path in `playout-dir.txt` beside `SKILL.md`.
+
+## Projects
+
+A project is a folder with a `.playout/` folder in it. Three files there are yours to write, in the app or in an editor:
+
+| File | What it is |
+|---|---|
+| `PROJECT.md` | What the product is, who it is for, the stack. Every agent reads it. |
+| `AGENTS.md` | How your team wants specs made, and what agents must stop and ask about. |
+| `playout.json` | Targets and their states, the component kit, the allowance, the playbook, which agent and model runs each stage, and the commands that build, test and screenshot the app. |
+
+A project can point at a repository or have none. With a repository, the first stage reads it and says what it found; without one, everything is marked as assumed. Features live in `.playout/features/<id>/`: the record, its log, and `out/` with the spec, the `.feature` file, the work orders and the wireframes.
+
+You can also set a project up by saying how your team works ("we write user stories, not Gherkin; nothing ships without a privacy sign-off"). An agent proposes the changes and you apply them.
+
+## The steps
+
+| Step | What happens | Who decides |
+|---|---|---|
+| Brief | You say what you want, the way you would to an agent. | You |
+| Research | Agents read the project and the brief. Every line says how it is known: read, stated or assumed. | Nobody yet |
+| Decide | Facts first, then each decision with two or three priced, drawn options. | Product. Engineering prices and signs off. |
+| Scope | Choices add up against the allowance. What does not fit waits in slice 2, already decided. | Product, with engineering |
+| Layout | The slice on every device and state. | Product, design |
+| Spec | One slice in your template, with a ready check. Hand-off and acceptance. | Product hands off, engineering accepts |
+| Backlog | Work orders, what waits for what, builds, reviews, and what each run cost in time and tokens. | Engineering |
+
+Nothing is decided for you unless you ask for an unattended run.
+
+## Command line
+
+```
+playout serve [--port N] [--share] [--open] [<dir> <feature>]
+playout init <dir> [--name N] [--kit K] [--targets iphone/portrait,duo/closed]
+playout projects
+playout new <dir> --brief <file|text> [--title T] [--id ID]
+playout run <dir> <feature> [--from S] [--to S] [--auto] [--config routing.json]
+playout build <dir> <feature> [--all]
+playout review <dir> <feature>
+playout export <dir> <feature>
+playout attempt --scaffold <dir> --sample <dir> --out <dir> --config <file>
+playout providers
+```
+
+`--auto` lets a stand-in confirm the proposed answer to every fact, choose the proposed option at every decision, and apply the smallest cut that fits. It is for unattended runs and measurements, not for product work.
+
+## Sharing
+
+```
+node bin/playout.js serve --share
+```
+
+This listens on your local network and prints a link with an access key. People who open the link pick a name and a seat (product or engineering) and work in the same projects with you. You see who joined, can remove a person, and can turn sharing off.
+
+Know what you are sharing:
+
+- Agent runs that a visitor starts use your sign-ins and your subscriptions.
+- A visitor can read and change the projects registered on this machine. Coding agents they start can change the project's repository.
+- It is meant for people you trust on a network you trust. Do not put it on the open internet. If you tunnel it, anyone with the link and key is a visitor.
+
+To give the whole tool to someone else, give them this folder. They run it with their own sign-ins.
+
+## How agents are run
+
+- Each stage is one call to an agent tool on the command line, with a lean set of flags: no connectors, no user settings, only the tools the stage needs. Stages that only think get no tools. Build stages get file editing and the project's own build, test and screenshot commands, inside the project's repository.
+- Claude Code build runs are held to the project folder by its permission rules, not by an operating-system sandbox. Codex runs in its own sandbox, without network. Antigravity approves commands inside the project folder.
+- Research runs from the model's memory for now. Findings are marked as assumed, and the spec says so.
+- Every run is recorded with its time and tokens, and with its cost when the provider reports one.
+
+## The sample and measured attempts
+
+`samples/habit-tracker/` is a brief and a project for a small iPhone and iPhone Duo app. `scaffolds/ios-swiftui/` is the app skeleton the coding agents build in. One measured attempt runs the whole loop unattended and leaves everything needed to judge it in one folder:
+
+```
+tools/measure/start.sh a01 tools/measure/configs/a01.json     # on the Mac
+tools/measure/wait.sh a01
+node tools/measure/summary.mjs ~/playout-attempts/a01
+```
+
+`guidance/judge.md` is what a judge is told.
+
+## Where things are
+
+```
+bin/playout.js        the command
+src/core/             the record, its checks, the spec and work-order text, the plan, the wireframe renderer (server and browser)
+src/server/           stages, pipeline, build, review, the agent runner, the HTTP server
+src/web/              the app: plain ES modules and CSS
+guidance/             what each agent is told, stage by stage
+kits/                 device frames, component kits, spec templates
+samples/, scaffolds/  the sample project and the app skeleton
+docs/ARCHITECTURE.md  the contracts between the parts
+```
+
+## Tests
+
+```
+node --test
+```
