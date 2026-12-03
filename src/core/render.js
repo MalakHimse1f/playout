@@ -9,7 +9,7 @@ import * as shared from '../../kits/templates/shared.js';
 import { blockers, schedule } from './plan.js';
 import {
   actor, allDecisions, allFacts, assumptions, conventionLines, effects, footingLine, measure, planOrders,
-  readyCheck, scenarios, slicePath, specVersion, templateMissing, totals,
+  readyCheck, scenarios, slicePath, specVersion, standsOn, templateMissing, totals,
 } from './record.js';
 
 const BUILT_IN = { gwt, ears, story, checklist };
@@ -242,14 +242,21 @@ function scenarioView(record, project, scenario, n) {
   };
 }
 
+/** Why an option decided against is not built. One the chosen option builds on is in the chosen one: the reader is told, so "do not build" is not read as "leave its part out". */
+function against(decision, chosenId, option) {
+  const chosen = decision.options.find((o) => o.id === chosenId);
+  return chosen && standsOn(decision, chosen, option) ? `the chosen “${chosen.name}” builds on it` : '';
+}
+
 function outOfScopeList(record, project, now, later) {
   const deferred = [];
-  const against = [];
+  const refused = [];
   for (const s of now) {
     const decision = decisionOf(record, s.id);
     for (const o of decision.options.filter((x) => x.id !== s.option)) {
+      const further = against(decision, s.option, o);
       if (o.id === s.standIn) deferred.push({ name: o.name, why: `waits in ${wordsOf(project).slice} 2` });
-      else against.push({ name: o.name, why: `decided against, ${decision.title.toLowerCase()}` });
+      else refused.push({ name: o.name, why: `decided against, ${decision.title.toLowerCase()}${further ? ` (${further})` : ''}` });
     }
   }
   for (const s of later.filter((x) => !now.some((y) => y.id === x.id))) {
@@ -260,7 +267,7 @@ function outOfScopeList(record, project, now, later) {
     .map((e) => ({ name: decisionOf(record, e.d).title, why: `not needed: ${e.why}` }));
   const kept = inForce.filter((e) => e.t === 'targets').at(-1)?.keep;
   const targets = kept ? (project.targets ?? []).filter((t) => !kept.includes(t.id)).map((t) => ({ name: t.id, why: 'not a target of this feature' })) : [];
-  return [...deferred, ...against, ...dropped, ...targets];
+  return [...deferred, ...refused, ...dropped, ...targets];
 }
 
 const FACT_STATE = {
@@ -463,7 +470,10 @@ function ordersOf(record, project) {
       parallelWith: orders.filter((o) => o.id !== order.id && !before(order.id).has(o.id) && !before(o.id).has(order.id)).map((o) => o.id),
       doNotBuild: [...order.dont, ...(scenario?.option
         ? decisionOf(record, scenario.id).options.filter((o) => o.id !== scenario.option)
-          .map((o) => `${o.name} (${o.id === scenario.standIn ? `waits in ${wordsOf(project).slice} 2` : 'decided against'})`)
+          .map((o) => {
+            const further = against(decisionOf(record, scenario.id), scenario.option, o);
+            return `${o.name} (${o.id === scenario.standIn ? `waits in ${wordsOf(project).slice} 2` : `decided against${further ? `: ${further}` : ''}`})`;
+          })
         : [])],
       start: row.start,
       end: row.end,

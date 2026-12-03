@@ -191,7 +191,10 @@ test('a work order', () => {
   assert.match(body, /A person starts this one: it touches data-model\./);
   assert.match(body, /Given a person building habits has a streak of nine days/);
   assert.match(body, /## Waits for\n\n- week-boundary: it must be merged first/);
-  assert.match(body, /## Do not build\n\n- Buying extra free misses\n- Streak resets \(decided against\)/);
+  // An option the chosen one builds on is not read as "leave its part out".
+  assert.match(body, /## Do not build\n\n- Buying extra free misses\n- Streak resets \(decided against: the chosen “One free miss” builds on it\)/);
+  assert.match(renderSpec(record(), project()), /- Streak resets: decided against, [^\n]+ \(the chosen “One free miss” builds on it\)\n/);
+  assert.match(renderSpec(record(), project()), /- Every few days: decided against, [^\n(]+\n/);
   assert.match(body, /## For engineering to confirm/);
   assert.match(renderOrder(record(), project(), 'app-shell'), /This is enabling work/);
   assert.throws(() => renderOrder(record(), project(), 'nothing'), /no work order/);

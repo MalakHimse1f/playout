@@ -334,7 +334,7 @@ export function totals(record, project) {
 }
 
 // Does `chosen` stand on `thin`, directly or through the options between them?
-function standsOn(decision, chosen, thin) {
+export function standsOn(decision, chosen, thin) {
   const seen = new Set();
   for (let o = chosen; o?.builds_on && !seen.has(o.id); o = decision.options.find((x) => x.id === o.builds_on)) {
     if (o.builds_on === thin.id) return true;
