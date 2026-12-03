@@ -35,7 +35,7 @@ Short version: **the platform default is one level per Back press on a phone, an
 **Android phone (compact, medium)**
 - One pane. Level 3 is a normal back-stack push and Back goes one level down. `[O]` "On compact and medium window size classes, apps display a single pane; and so, navigation to any destination displays one pane." https://developer.android.com/develop/adaptive-apps/guides/get-started-with-adaptive-apps
 - Default back in Compose's `NavigableListDetailPaneScaffold` is `PopUntilScaffoldValueChange`. In single-pane layout: "pressing back will skip through content changes within the detail view and return to the list view." `[O]` https://developer.android.com/develop/adaptive-apps/guides/list-detail
-- **Consequence for a settings drill-down:** if levels 2 and 3 both live in the detail pane, the default Back on a phone jumps from level 3 straight to the list, skipping level 2. `[I]` from that quote. A settings drill-down needs `PopLatest` or `PopUntilContentChange` instead.
+- **Consequence for a settings drill-down:** if levels 2 and 3 both live in the detail pane, the default Back on a phone jumps from level 3 straight to the list, skipping level 2. `[I]` from that quote. A settings drill-down needs `PopLatest` or `PopUntilContentChange` instead. (The same page calls the default "recommended in most cases"; checked 2026-12-03.)
 
 **Android foldable or tablet (expanded, two panes)**
 - Two panes: settings list left, detail right. The default Back does not pop level 3 because the layout does not change: "changing the email content in the detailed pane doesn't alter the underlying layout structure. Therefore, the back button might exit the app or the current navigation flow." `[O]` https://developer.android.com/develop/adaptive-apps/guides/list-detail
@@ -173,6 +173,8 @@ Apple's Duo HIG is dated 2026-09-09 and names these ideas: poses, reserved regio
 | Partially folded, like a book (landscape) | two regions | vertical | split views give two equal-ish columns; keep interactive elements off the hinge; scrolling content does not displace `[O]` |
 | Partially folded, seated (portrait) | two regions | horizontal (bottom controls) | overlay arrangement: primary in bottom part, secondary in top part `[O]` |
 | Tent (outer display, landscape) | compact | vertical | Apple names "standing on its edges" as a pose; the kit's StandBy and photo-facing description is `[kit]`, not seen on Apple's page |
+
+The bar is not always on the right. When two apps share the inner display side by side, each puts its controls along its outer edge, so the left app has them on the left. `[O]` Apple Duo HIG, vertical controls. (Checked 2026-12-03.)
 
 Duo wireframes:
 ```
