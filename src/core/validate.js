@@ -580,6 +580,21 @@ function inCycle(orders, start) {
 
 const mentions = (notes, ...names) => notes.some((note) => names.some((name) => new RegExp(`(^|[^a-z0-9-])${name}($|[^a-z0-9-])`, 'i').test(note)));
 
+/** Whether a line of text names this route as a whole: "/items" is not named by "/items/new" or "/items?state=empty". */
+function namesRoute(line, route) {
+  if (typeof route !== 'string' || route.length < 2) return false;
+  let at = line.indexOf(route);
+  while (at !== -1) {
+    const before = at === 0 ? ' ' : line[at - 1];
+    const after = line[at + route.length] ?? ' ';
+    const last = line[at + route.length + 1] ?? ' ';
+    const ends = /[\s"'`),;:]/.test(after) || (after === '.' && /\s/.test(last));
+    if (/[\s"'`(]/.test(before) && ends) return true;
+    at = line.indexOf(route, at + 1);
+  }
+  return false;
+}
+
 function plan(report, out, ctx) {
   const { record, project } = ctx;
   const { orders } = out;
@@ -604,6 +619,13 @@ function plan(report, out, ctx) {
         if (known && !known.some((x) => x.id === id)) report(`${path}.${key}[${j}]`, `the layout has no ${key.slice(0, -1)} "${id}"`);
       });
     }
+    // Only the order's own screens are captured for it, so a line about another screen's route cannot be proven.
+    order.done.forEach((line, j) => {
+      for (const screen of layoutOut?.screens ?? []) {
+        if (order.screens.includes(screen.id) || !namesRoute(line, screen.route)) continue;
+        report(`${path}.done[${j}]`, `names ${screen.route}, the route of screen "${screen.id}", which is not in this order's screens; add the screen or drop the line`);
+      }
+    });
     const scenario = decided?.find((s) => s.id === order.scenario);
     if (order.scenario && decided && !scenario) report(`${path}.scenario`, `"${order.scenario}" is not a scenario of slice 1; use one of: ${list(decided.map((s) => s.id))}`);
     if (scenario) {

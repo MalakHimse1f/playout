@@ -62,7 +62,7 @@ When a `done` line names something on a screen that the screen's wireframe does 
 - Stay inside the framework the project uses. No bridge to an older framework, no swapped delegate, no message forwarding, unless the order names it. When a `done` line seems to need one, build what the platform does by itself, count the line as met, and list the gap in `questions`.
 - Views stay thin. Rules live in plain functions that tests call directly.
 - Names come from the spec's own words.
-- No comment that repeats the code. Delete what you replace.
+- No comment that repeats the code. Delete what you replace. A whole file is deleted only with a command the repository's rules name for it. Where there is none, leave the file, say so in your report, and count the order done all the same.
 
 ## Choices and questions
 - An engineering choice the repository's `AGENTS.md` does not answer: make the simplest one that fits the project, and list it in `choices` with one sentence of why. Do not stop for it.

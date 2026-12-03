@@ -247,6 +247,13 @@ breaks('plan', 'waits exist', (o) => { order(o, 'history').waits = ['nothing']; 
 breaks('plan', 'waits have no cycle', (o) => { order(o, 'app-shell').waits = ['missed-day']; }, /waits for itself/);
 breaks('plan', 'ids are unique', (o) => { order(o, 'history').id = 'frequency'; }, /used twice/);
 breaks('plan', 'every layout screen is built', (o) => { o.orders.forEach((x) => { x.screens = x.screens.filter((s) => s !== 'habit-form'); }); }, /no order builds screen "habit-form"/);
+breaks('plan', 'a done line names only routes of the order\'s own screens', (o) => { order(o, 'history').done.push('The screenshot of /habits/new shows the form.'); }, /names \/habits\/new, the route of screen "habit-form", which is not in this order's screens/);
+test('plan: a route inside a longer route, or in the order\'s own screens, is not another screen\'s route', () => {
+  const ctx = context();
+  const output = structuredClone(ctx.record.stage.plan);
+  order(output, 'frequency').done.push('The screenshot of /habits/new shows Save disabled.', 'Opening /habits/new/extra or /today?state=empty changes nothing.');
+  assert.deepEqual(checkStage('plan', output, ctx), []);
+});
 breaks('plan', 'every layout part is built', (o) => { order(o, 'history').parts = ['streak-stat']; }, /no order builds part "history-month"/);
 breaks('plan', 'screens and parts exist', (o) => { order(o, 'history').parts.push('ghost'); }, /no part "ghost"/);
 breaks('plan', 'scenario orders name a scenario', (o) => { delete order(o, 'history').scenario; }, /names its scenario/);
