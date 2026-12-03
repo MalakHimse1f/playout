@@ -364,7 +364,7 @@ export default {
       const idx = v.path.findIndex((x) => x.id === d.id);
       const chosen = d.options.find((o) => o.id === rec.choices[d.id]?.option);
       const opts = v.options.get(d.id) ?? [];
-      const mode = chooseMode(env, d);
+      const how = chooseMode(env, d);
       const by = rec.choices[d.id];
       return [
         h('div.sec', h('div.sec-k', h('span', idx >= 0 ? `Decision ${idx + 1} of ${v.path.length}` : 'Not on the path'), h('span.tag', d.kind === 'screen' ? 'screen' : 'no screen')),
@@ -378,7 +378,7 @@ export default {
               h('i.num', String(j + 1)), h('span', h('b', o.name, ov.proposed ? h('span.tag', 'proposed') : null), h('small', ov.ruledOut ? `Ruled out: ${ov.ruledOut}` : o.tradeoff)), h('em', short((ov.cost ?? o.cost).n, unit)));
           }))),
         commentsSection(threadsOfDecision(rec, d.id), { kind: 'decision', ref: d.id }, d.title, 2),
-        h('div.sec-act', mode.kind === 'propose' ? h('small', `${mode.why} Picks go in as versions.`) : h('small', `Press 1 to ${d.options.length} to choose. Click an option to read it in full.`)),
+        h('div.sec-act', how.kind === 'propose' ? h('small', `${how.why} Picks go in as versions.`) : h('small', `Press 1 to ${d.options.length} to choose. Click an option to read it in full.`)),
       ];
     }
 
@@ -391,7 +391,7 @@ export default {
       const ov = v.options.get(d.id)?.[j] ?? {};
       const cost = ov.cost ?? o.cost;
       const priced = rec.prices[`${d.id}/${o.id}`];
-      const mode = chooseMode(env, d);
+      const how = chooseMode(env, d);
       const isEng = seat() === 'engineering' || seat() === 'lead';
       const chosen = rec.choices[d.id]?.option === o.id;
       const lk = look();
@@ -402,8 +402,8 @@ export default {
       }
       const fx = (o.effects ?? []).map((e) => effectLine(e, lk)).filter(Boolean);
       const signoffs = rec.signoffs.filter((x) => x.decision === d.id && x.option === o.id);
-      const btn = ov.ruledOut ? null : h('button.btn.pri.wide', { type: 'button', disabled: mode.kind === 'locked', onclick: () => choose(d.id, o.id) },
-        chosen ? `Keep option ${j + 1}` : mode.kind === 'propose' ? `Propose option ${j + 1}` : `Choose option ${j + 1}`, h('kbd', String(j + 1)));
+      const btn = ov.ruledOut ? null : h('button.btn.pri.wide', { type: 'button', disabled: how.kind === 'locked', onclick: () => choose(d.id, o.id) },
+        chosen ? `Keep option ${j + 1}` : how.kind === 'propose' ? `Propose option ${j + 1}` : `Choose option ${j + 1}`, h('kbd', String(j + 1)));
       return [
         h('div.sec', h('div.sec-k', h('span', `${d.title}, option ${j + 1} of ${d.options.length}`), h('button.lk', { type: 'button', onclick: () => { ui.sel = null; applySel(); paintRight(mode()); } }, 'Back')),
           h('h3', o.name, ov.proposed ? h('span.tag.dc-h3tag', 'proposed') : null, chosen ? h('span.tag.ink.dc-h3tag', 'chosen') : null),
@@ -432,7 +432,7 @@ export default {
               !done && isEng ? h('button.btn.sm', { type: 'button', onclick: () => actions.applyOp('signOff', d.id, o.id, f) }, 'Sign off') : null);
           }))) : null,
         commentsSection(threadsOn(rec, 'option', `${d.id}/${o.id}`), { kind: 'option', ref: `${d.id}/${o.id}` }, `${d.title}: ${o.name}`, 6),
-        h('div.sec-act', btn, mode.kind === 'propose' && !ov.ruledOut ? h('small', mode.why) : null),
+        h('div.sec-act', btn, how.kind === 'propose' && !ov.ruledOut ? h('small', how.why) : null),
       ];
     }
 
