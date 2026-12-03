@@ -2,12 +2,26 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { effectiveSteps } from '../core/record.js';
 import { kitMetadata, kitReference, resolveKit } from './component-kits.js';
 import { drawPictures, folders, writeScreensManifest } from './review.js';
 import { readSpecKit } from './prompt.js';
 import { runSpecKit } from './speckit.js';
 import { RECORD_STAGES, actor, emit, routeFor, runStage, update, useCore } from './stage.js';
 import { briefTitle, freeFeatureId, featureDir, readProject, saveRecord, writeFileAtomic, writeJson } from './store.js';
+
+// Registration seam so Wave 2/3 packages emit extra export files without editing pipeline.js.
+const EXPORT_HOOKS = new Map(); // id -> async ({ ctx, core, record, project, out }) => void
+
+export function registerExportHook(id, fn) {
+  if (typeof id !== 'string' || !id.trim()) throw new Error('Export hook id is required.');
+  if (typeof fn !== 'function') throw new Error('Export hook must be a function.');
+  EXPORT_HOOKS.set(id, fn);
+}
+
+export function unregisterExportHook(id) {
+  EXPORT_HOOKS.delete(id);
+}
 
 // Which switch of `playbook.steps` turns a stage on. `ground` always runs: every later stage reads it.
 const STEP_OF = { research: 'research', facts: 'decide', decisions: 'decide', layout: 'layout', plan: 'backlog' };
@@ -16,25 +30,25 @@ const MAX_CHOICES = 200;
 const MAX_CUT_ROUNDS = 20;
 
 /** `who` is `{ by, seat }`: the person who asked, when one did. */
-export async function createFeature(projectDir, { brief, title, id, size = 'feature', who = { by: 'playout', seat: 'product' }, deps } = {}) {
+export async function createFeature(projectDir, { brief, title, id, size = 'feature', mode, origin, who = { by: 'playout', seat: 'product' }, deps } = {}) {
   if (!brief?.trim()) throw new Error('a feature needs a brief');
   const core = await useCore({ deps });
   title ||= briefTitle(brief);
   if (id && fs.existsSync(featureDir(projectDir, id))) throw new Error(`feature "${id}" exists already: choose another --id`);
-  const { record, log } = core.newRecord({ id: id || freeFeatureId(projectDir, title), title, brief, size, ...actor(who.by, who.seat) });
+  const { record, log } = core.newRecord({ id: id || freeFeatureId(projectDir, title), title, brief, size, mode, origin, ...actor(who.by, who.seat) });
   record.kitPin = kitReference(resolveKit(readProject(projectDir), null, { forNew: true }));
   saveRecord(projectDir, record, log);
   return record;
 }
 
-export function stagesBetween(settings, from = RECORD_STAGES[0], to = RECORD_STAGES.at(-1)) {
+export function stagesBetween(settings, from = RECORD_STAGES[0], to = RECORD_STAGES.at(-1), record = null) {
   const [first, last] = [from, to].map((name) => {
     const index = RECORD_STAGES.indexOf(name);
     if (index === -1) throw new Error(`unknown stage "${name}": use one of ${RECORD_STAGES.join(', ')}`);
     return index;
   });
   if (first > last) throw new Error(`--from ${from} comes after --to ${to}`);
-  const steps = settings.playbook?.steps;
+  const steps = record ? effectiveSteps(record, settings) : settings?.playbook?.steps;
   return RECORD_STAGES.slice(first, last + 1).filter((stage) => !steps || !STEP_OF[stage] || steps.includes(STEP_OF[stage]));
 }
 
@@ -44,7 +58,7 @@ function confirmProposed(ctx, core) {
   for (const fact of ctx.record.stage.facts?.facts ?? []) {
     if (ctx.record.facts[fact.id]) continue;
     // Product cannot confirm an answer that waits on engineering, and the stand-in signs nothing.
-    const answer = [fact.answers.find((a) => a.id === fact.proposed), ...fact.answers].find((a) => a && !a.needs_eng);
+    const answer = core.eligibleFactAnswer(fact);
     if (!answer) throw new Error(`every answer to "${fact.q}" needs engineering: have engineering confirm one, then run again`);
     update(ctx, (record) => core.confirmFact(record, fact.id, answer.id, standInActor()));
     const why = answer.id === fact.proposed ? '' : ` (the proposed "${fact.proposed}" needs engineering)`;
@@ -103,7 +117,7 @@ function standIn(ctx, core, stage) {
 /** Why an attended run has to wait for people before `stage`, or null. */
 function waitingFor(ctx, core, stage) {
   const { record } = ctx;
-  if (stage === 'decisions' && record.stage.facts?.facts.some((f) => !record.facts[f.id])) return 'the facts need a confirmed answer';
+  if (stage === 'decisions' && record.stage.facts?.facts.some((f) => !core.isFactReadyToContinue(record.facts[f.id]))) return 'the facts need a confirmed answer';
   if ((stage === 'layout' || stage === 'plan') && record.stage.decisions && undecided(core, record).length) return 'decisions are still open';
   return null;
 }
@@ -117,7 +131,7 @@ function waitingFor(ctx, core, stage) {
  */
 export async function runPipeline(ctx, { from, to, auto = false } = {}) {
   const core = await useCore(ctx);
-  const stages = stagesBetween(ctx.project.settings, from, to);
+  const stages = stagesBetween(ctx.project.settings, from, to, ctx.record);
   const result = { ok: true, ran: [], stopped: null, waiting: null };
   let current = stages[0];
   try {
@@ -194,6 +208,9 @@ export async function exportOutputs(ctx, { pictures = true } = {}) {
   if (record.stage.layout && pictures) {
     writeScreensManifest(ctx);
     await drawPictures(ctx);
+  }
+  for (const hook of EXPORT_HOOKS.values()) {
+    await hook({ ctx, core, record, project, out, writeFileAtomic, writeJson });
   }
   return out;
 }

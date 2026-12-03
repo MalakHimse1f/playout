@@ -187,10 +187,25 @@ function specKitBlock(project, record) {
 
 // ---------- the prompt ----------
 
-const block = (title, value) => {
+export const block = (title, value) => {
   if (value === undefined) return null;
   return `## ${title}\n${typeof value === 'string' ? value.trim() : JSON.stringify(value)}`;
 };
+
+// Registration seam so Wave 2/3 packages inject prompt context blocks without editing prompt.js.
+const PROMPT_HOOKS = new Map(); // stageName ('*' or stage) -> Map<id, fn>
+
+export function registerPromptHook(stageName, id, fn) {
+  if (typeof stageName !== 'string' || !stageName.trim()) throw new Error('Stage name is required.');
+  if (typeof id !== 'string' || !id.trim()) throw new Error('Prompt hook id is required.');
+  if (typeof fn !== 'function') throw new Error('Prompt hook must be a function.');
+  if (!PROMPT_HOOKS.has(stageName)) PROMPT_HOOKS.set(stageName, new Map());
+  PROMPT_HOOKS.get(stageName).set(id, fn);
+}
+
+export function unregisterPromptHook(stageName, id) {
+  PROMPT_HOOKS.get(stageName)?.delete(id);
+}
 
 const briefBlock = (record) => block(`Brief (size: ${record.brief.size})`, record.brief.text);
 
@@ -429,7 +444,16 @@ export async function buildPrompt(stageName, { project, record, extra = {}, core
     ...kitMetadata(resolved), label: kitLabel(resolved),
     ...(resolved.status === 'built-in' ? {} : { catalog: resolvedCatalog(resolved), facts: resolved.kit.facts, minimum: resolved.kit.minimum }),
   }) : null;
-  const prompt = [...(await inputs({ project, record, extra, core })), kit, block('output shape', shape)];
+  const hookBlocks = [];
+  for (const key of [stageName, '*']) {
+    for (const hook of PROMPT_HOOKS.get(key)?.values() ?? []) {
+      const added = await hook({ stageName, project, record, extra, core, block });
+      for (const item of [added].flat().filter(Boolean)) {
+        hookBlocks.push(typeof item === 'string' ? item : block(item.title, item.value));
+      }
+    }
+  }
+  const prompt = [...(await inputs({ project, record, extra, core })), ...hookBlocks, kit, block('output shape', shape)];
   return { system: system.filter(Boolean).join('\n\n'), prompt: prompt.filter(Boolean).join('\n\n') };
 }
 

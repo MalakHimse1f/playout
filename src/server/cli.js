@@ -30,8 +30,24 @@ const text = { type: 'string' };
 const flag = { type: 'boolean' };
 const OPTIONS = {
   port: text, share: flag, open: flag, name: text, kit: text, targets: text, brief: text, title: text, id: text,
+  size: text, mode: text,
   from: text, to: text, auto: flag, config: text, all: flag, order: { type: 'string', multiple: true }, scaffold: text, sample: text, out: text, json: flag, help: flag,
 };
+
+// Registration seam so Wave 2 packages (e.g. `profile`, `mcp`) register CLI commands without editing cli.js.
+const EXTRA_COMMANDS = new Map(); // name -> { usage?, options?, run }
+
+export function registerCliCommand(name, spec) {
+  if (typeof name !== 'string' || !name.trim() || Object.hasOwn(COMMANDS, name)) {
+    throw new Error(`Cannot register CLI command "${name}".`);
+  }
+  if (!spec || typeof spec.run !== 'function') throw new Error('CLI command requires a run function.');
+  EXTRA_COMMANDS.set(name, spec);
+}
+
+export function unregisterCliCommand(name) {
+  EXTRA_COMMANDS.delete(name);
+}
 
 class UsageError extends Error {}
 
@@ -109,7 +125,13 @@ const COMMANDS = {
     const dir = required(args[0], '<dir>');
     const given = required(values.brief, '--brief');
     const isFile = !given.includes('\n') && fs.statSync(given, { throwIfNoEntry: false })?.isFile();
-    const record = await createFeature(path.resolve(dir), { brief: isFile ? readText(given) : given, title: values.title, id: values.id });
+    const record = await createFeature(path.resolve(dir), {
+      brief: isFile ? readText(given) : given,
+      title: values.title,
+      id: values.id,
+      ...(values.size ? { size: values.size } : {}),
+      ...(values.mode ? { mode: values.mode } : {}),
+    });
     return { ok: true, data: record, lines: [record.id] };
   },
 
@@ -167,22 +189,27 @@ export async function main(argv) {
   const interrupt = new AbortController();
   // The first Ctrl+C stops the agent and lets the run record what happened; the second one quits.
   const onInterrupt = () => (interrupt.signal.aborted ? process.exit(130) : interrupt.abort());
+  const options = { ...OPTIONS };
+  for (const spec of EXTRA_COMMANDS.values()) Object.assign(options, spec.options ?? {});
+  const usageLines = [...EXTRA_COMMANDS.values()].map((s) => s.usage).filter(Boolean);
+  const fullUsage = usageLines.length ? `${USAGE}\n\n${usageLines.map((line) => `  ${line}`).join('\n')}` : USAGE;
   try {
-    const { values, positionals } = parseArgs({ args: argv, options: OPTIONS, allowPositionals: true });
+    const { values, positionals } = parseArgs({ args: argv, options, allowPositionals: true });
     const [name = '', ...args] = positionals;
     if (values.help || name === 'help') {
-      process.stdout.write(`${USAGE}\n`);
+      process.stdout.write(`${fullUsage}\n`);
       return 0;
     }
-    if (!Object.hasOwn(COMMANDS, name)) throw new UsageError(`unknown command "${name}"`);
+    const extra = EXTRA_COMMANDS.get(name);
+    if (!Object.hasOwn(COMMANDS, name) && !extra) throw new UsageError(`unknown command "${name}"`);
     if (!['', 'serve'].includes(name)) process.on('SIGINT', onInterrupt);
-    const result = await COMMANDS[name](args, values, interrupt.signal);
+    const result = extra ? await extra.run(args, values, interrupt.signal) : await COMMANDS[name](args, values, interrupt.signal);
     if (values.json && result.data !== undefined) process.stdout.write(`${JSON.stringify(result.data, null, 2)}\n`);
-    else if (result.lines.length) process.stdout.write(`${result.lines.join('\n')}\n`);
+    else if (result.lines?.length) process.stdout.write(`${result.lines.join('\n')}\n`);
     return result.ok ? 0 : 1;
   } catch (error) {
     const usage = error instanceof UsageError || error.code?.startsWith('ERR_PARSE_ARGS');
-    process.stderr.write(`playout: ${error.message}\n${usage ? `\n${USAGE}\n` : ''}`);
+    process.stderr.write(`playout: ${error.message}\n${usage ? `\n${fullUsage}\n` : ''}`);
     return usage ? 2 : 1;
   } finally {
     process.removeListener('SIGINT', onInterrupt);

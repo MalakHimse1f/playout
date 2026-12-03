@@ -72,6 +72,19 @@ const safe = (fn, fallback) => {
   try { return fn(); } catch (error) { console.warn('record.js:', error.message); return fallback; }
 };
 
+// Registration seam so Wave 2/3 packages attach derived selectors to `view` without editing state.js.
+const DERIVE_SELECTORS = new Map(); // key -> (record, settings, baseView) => value
+
+export function registerDeriveSelector(key, fn) {
+  if (typeof key !== 'string' || !key.trim()) throw new Error('Selector key must be a nonempty string.');
+  if (typeof fn !== 'function') throw new Error('Selector must be a function.');
+  DERIVE_SELECTORS.set(key, fn);
+}
+
+export function unregisterDeriveSelector(key) {
+  DERIVE_SELECTORS.delete(key);
+}
+
 /**
  * Everything the screens show that is computed, never stored: path, totals, scenarios, ready check, option views.
  * `settings` is the project's playout.json.
@@ -81,34 +94,52 @@ export function derive(record, settings = {}) {
   const decisions = safe(() => R.allDecisions(record), []);
   const path = safe(() => R.path(record), []);
   let cut;
-  return {
+  const base = {
     record,
     has: Object.fromEntries(STAGES.map((s) => [s, Boolean(record.stage?.[s])])),
     facts: safe(() => R.allFacts(record), []),
+    factsReady: safe(() => R.factsReadyToContinue(record), { ok: true, pending: [] }),
+    factsConfirmed: safe(() => R.factsConfirmedForRelease(record), { ok: true, unconfirmed: [] }),
     decisions,
     path,
     totals: safe(() => R.totals(record, settings), null),
+    totalsWithScale: safe(() => R.totalsWithScale(record, settings), null),
     scenarios: { 1: safe(() => R.scenarios(record, 1), []), 2: safe(() => R.scenarios(record, 2), []) },
     ready: safe(() => R.readyCheck(record, settings), []),
     options: new Map(decisions.map((d) => [d.id, d.options.map((o) => ({ option: o, ...safe(() => R.optionView(record, d, o), {}) }))])),
     footing: safe(() => R.footingLine(record), ''),
     assumptions: safe(() => R.assumptions(record), []),
     specVersion: safe(() => R.specVersion(record), ''),
+    fingerprint: safe(() => R.recordFingerprint(record), ''),
+    briefMode: safe(() => R.briefMode(record), 'standard'),
+    effectiveSteps: safe(() => R.effectiveSteps(record, settings), null),
+    effectivePolicy: safe(() => R.effectivePolicy(record, settings), null),
+    handoffSnapshot: safe(() => R.handoffSnapshot(record), null),
+    profileRef: safe(() => R.profileReference(record, settings), null),
+    engineeringRefs: safe(() => R.engineeringRefs(record), []),
+    kitDigests: safe(() => R.kitDigests(record, settings), {}),
     /** fitCut is the costly one: computed on first use. */
     get cut() { return (cut ??= safe(() => R.fitCut(record, settings), [])); },
   };
+  for (const [key, fn] of DERIVE_SELECTORS) {
+    base[key] = safe(() => fn(record, settings, base), null);
+  }
+  return base;
 }
 
 const settingsOf = (s) => ({ ...s.project?.settings, ...(s.feature?.layoutComponents ? { layoutComponents: s.feature.layoutComponents } : {}) });
-const withRecord = (record) => (s) => ({ feature: { ...s.feature, record }, view: derive(record, settingsOf(s)) });
+const withRecord = (record, fingerprint) => (s) => ({
+  feature: { ...s.feature, record, fingerprint: fingerprint ?? R.recordFingerprint(record) },
+  view: derive(record, settingsOf(s)),
+});
 
 // ---------- jobs ----------
 
-/** The stages a run would go through, as the pipeline picks them from the playbook. */
-export function stagesBetween(settings, from = STAGES[0], to = STAGES.at(-1)) {
+/** The stages a run would go through, as the pipeline picks them from the effective playbook. */
+export function stagesBetween(settings, from = STAGES[0], to = STAGES.at(-1), record = null) {
   const a = STAGES.indexOf(from), b = STAGES.indexOf(to);
   if (a < 0 || b < 0) return [from];
-  const steps = settings?.playbook?.steps;
+  const steps = record ? R.effectiveSteps(record, settings) : settings?.playbook?.steps;
   return STAGES.slice(a, b + 1).filter((stage) => !steps || !STEP_OF[stage] || steps.includes(STEP_OF[stage]));
 }
 
@@ -330,7 +361,7 @@ export const actions = {
       const reply = await api.feature(projectId, featureId);
       const running = reply.jobs?.[0]; // one job per feature runs at a time
       set((s) => ({
-        feature: { id: featureId, record: reply.record, log: reply.log ?? [], files: reply.files ?? [], componentKit: reply.componentKit, studioOptions: reply.studioOptions, layoutComponents: reply.layoutComponents, kitProblem: reply.kitProblem },
+        feature: { id: featureId, record: reply.record, fingerprint: reply.fingerprint ?? R.recordFingerprint(reply.record), log: reply.log ?? [], files: reply.files ?? [], componentKit: reply.componentKit, studioOptions: reply.studioOptions, layoutComponents: reply.layoutComponents, kitProblem: reply.kitProblem },
         view: derive(reply.record, { ...settingsOf(s), layoutComponents: reply.layoutComponents }),
         errors: { ...s.errors, feature: null },
         // A job heard of while this was loading came from the project's stream, so it is not this feature's.
@@ -365,7 +396,7 @@ export const actions = {
     try {
       const reply = await api.feature(p, f);
       if (state.feature?.id !== f) return;
-      set((s) => ({ feature: { ...s.feature, record: reply.record, log: reply.log ?? s.feature.log, files: reply.files ?? s.feature.files, componentKit: reply.componentKit, studioOptions: reply.studioOptions, layoutComponents: reply.layoutComponents, kitProblem: reply.kitProblem }, view: derive(reply.record, { ...settingsOf(s), layoutComponents: reply.layoutComponents }) }));
+      set((s) => ({ feature: { ...s.feature, record: reply.record, fingerprint: reply.fingerprint ?? R.recordFingerprint(reply.record), log: reply.log ?? s.feature.log, files: reply.files ?? s.feature.files, componentKit: reply.componentKit, studioOptions: reply.studioOptions, layoutComponents: reply.layoutComponents, kitProblem: reply.kitProblem }, view: derive(reply.record, { ...settingsOf(s), layoutComponents: reply.layoutComponents }) }));
     } catch (error) {
       console.warn('refresh failed:', sentence(error));
     }
@@ -395,11 +426,32 @@ export const actions = {
     const p = state.project?.id, f = state.feature?.id;
     if (!p || !f) return null;
     try {
-      const { record } = await api.op(p, f, op, args);
-      set(withRecord(record));
+      const { record, fingerprint } = await api.op(p, f, op, args);
+      set(withRecord(record, fingerprint));
       return record;
     } catch (error) {
       toast(sentence(error), { quiet: error instanceof ApiError && error.refused });
+      return null;
+    }
+  },
+
+  /**
+   * Applies one record operation with observed fingerprint (`base`) and idempotency (`requestId`).
+   * On 409 stale input, refreshes the feature and returns null.
+   */
+  async applyOpChecked(op, args = [], { base = 'current', requestId } = {}) {
+    const p = state.project?.id, f = state.feature?.id;
+    if (!p || !f) return null;
+    const observed = base === 'current'
+      ? (state.feature?.fingerprint ?? (state.feature?.record ? R.recordFingerprint(state.feature.record) : undefined))
+      : base;
+    try {
+      const reply = await api.op(p, f, op, args, { base: observed, requestId });
+      set(withRecord(reply.record, reply.fingerprint));
+      return reply;
+    } catch (error) {
+      toast(sentence(error), { quiet: error instanceof ApiError && error.refused });
+      if (error instanceof ApiError && error.status === 409) actions.refreshFeature();
       return null;
     }
   },
@@ -456,8 +508,8 @@ export const actions = {
   },
 
   /** Creates a feature from a brief. Returns its record. Throws the server's sentence. */
-  async createFeature(projectId, { brief, size, title }) {
-    const { record } = await api.createFeature(projectId, { brief, size, title });
+  async createFeature(projectId, { brief, size, title, mode, origin, requestId }) {
+    const { record } = await api.createFeature(projectId, { brief, size, title, mode, origin, requestId });
     actions.openProject(projectId, { quiet: true });
     return record;
   },

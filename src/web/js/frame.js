@@ -18,6 +18,7 @@
 // `provide` lets the flow map and the log open a decision on the step that shows it, `asked` is the one they
 // asked for while another step was up, and `preview` is the option being looked at, for the running total.
 
+import * as R from '/core/record.js';
 import { kitLabel } from '/core/kit-checks.js';
 import { mountTools } from './bar/tools.js';
 import { mountFlow } from './flow/map.js';
@@ -32,6 +33,37 @@ import { clear, clock, compact, enter, h, icon, keys, toast } from './ui.js';
 import { stepModule } from './steps/index.js';
 
 export const DEFAULT_STEPS = ['brief', 'research', 'decide', 'scope', 'layout', 'spec', 'backlog'];
+
+// Registration seams so Wave 2/3 packages add frame extensions and ready-check jump handlers without editing frame.js.
+const FRAME_EXTENSIONS = new Map(); // id -> (ctx) => (() => void) | void
+const READY_JUMPS = new Map();      // checkId -> (ctx) => void
+
+export function registerFrameExtension(id, fn) {
+  if (typeof id !== 'string' || !id.trim()) throw new Error('Frame extension id must be a nonempty string.');
+  if (typeof fn !== 'function') throw new Error('Frame extension must be a function.');
+  FRAME_EXTENSIONS.set(id, fn);
+}
+
+export function unregisterFrameExtension(id) {
+  FRAME_EXTENSIONS.delete(id);
+}
+
+export function registerReadyJump(checkId, fn) {
+  if (typeof checkId !== 'string' || !checkId.trim()) throw new Error('Ready jump checkId must be a nonempty string.');
+  if (typeof fn !== 'function') throw new Error('Ready jump must be a function.');
+  READY_JUMPS.set(checkId, fn);
+}
+
+export function unregisterReadyJump(checkId) {
+  READY_JUMPS.delete(checkId);
+}
+
+export function jumpForReadyCheck(checkId, ctx) {
+  const fn = READY_JUMPS.get(checkId);
+  if (!fn) return false;
+  fn(ctx);
+  return true;
+}
 
 /**
  * Mounts the workspace for one feature in `root`. `navigate(path, { replace })` comes from the router.
@@ -124,7 +156,10 @@ export function mountFrame(root, { project: projectId, feature: featureId, step 
 
   // ---------- steps in the top bar ----------
   const stepIds = () => {
-    const list = getState().project?.settings?.playbook?.steps;
+    const s = getState();
+    const list = s.feature?.record
+      ? R.effectiveSteps(s.feature.record, s.project?.settings ?? {})
+      : s.project?.settings?.playbook?.steps;
     return Array.isArray(list) && list.length ? list : DEFAULT_STEPS;
   };
   let builtFor = '';
@@ -276,9 +311,19 @@ export function mountFrame(root, { project: projectId, feature: featureId, step 
 
   cleanups.push(select((s) => s.view, () => { if (current) syncSteps(); }, { now: false }));
   cleanups.push(select((s) => s.job, () => { if (current) syncSteps(); }, { now: false }));
-  cleanups.push(select((s) => s.project?.settings?.playbook?.steps, () => { if (current) buildSteps(); }, { now: false }));
+  cleanups.push(select((s) => [s.project?.settings?.playbook?.steps, s.view?.effectiveSteps?.join(',')], () => {
+    if (!current) return;
+    buildSteps();
+    if (!stepIds().includes(current.id)) go(defaultStep(), { replace: true });
+  }, { now: false }));
   cleanups.push(select(featureTitle, (title) => { const b = top.querySelector('.crumb b'); if (b && title) b.textContent = title; }, { now: false }));
   cleanups.push(jobStrip(strip));
+  for (const ext of FRAME_EXTENSIONS.values()) {
+    try {
+      const off = ext({ projectId, featureId, top, shell, drawer, state: store, actions, go, openDecision, stepIds, jumpForReadyCheck });
+      if (typeof off === 'function') cleanups.push(off);
+    } catch (error) { console.error(error); }
+  }
   load();
 
   return {

@@ -25,9 +25,23 @@ import { createFeature, exportOutputs, runPipeline, stagesBetween } from './pipe
 import { RESEARCH_MODE, buildPrompt, catalogFor } from './prompt.js';
 import { runChecks } from './review.js';
 import { allowanceChanged, allowanceProblem as allowanceBasisProblem, commitSettings, inverseSettings, prepareSettingsWrite, readSettingsHistory, safeEvidence, settingsRevision } from './settings-log.js';
-import { HttpError, createSessions, isLocalHost, isLoopback, may } from './session.js';
+import { HttpError, assertSafeReadQuery, createSessions, isLocalHost, isLoopback, may, requireOwner, requireSeat } from './session.js';
 import { RECORD_STAGES, actor, askForShape, emit, lookupFor, openContext, recordRun, routeFor, runStage, summary, update, useCore, withoutEdits } from './stage.js';
-import { addProject, featureDir, listFeatures, listProjects, listTemplates, readProject, readRecord, readText, saveRecord, slugify, templateFile } from './store.js';
+import { StoreError, addProject, commitTransaction, featureDir, findRequestReceipt, hashRequestPayload, isValidRequestId, listFeatures, listProjects, listTemplates, readProject, readRecord, readText, resolveSafePath, saveRecord, saveRequestReceipt, slugify, templateFile } from './store.js';
+
+export const STALE_MESSAGE = 'This changed. Review the latest version.';
+
+// Registration seam so Wave 2/3 packages attach routes, ops, settings validators, kit kinds, and accept hooks without editing http.js.
+const HTTP_PACKAGES = new Map(); // name -> PackageDescriptor
+
+export function registerHttpPackage(pkg) {
+  if (!pkg || typeof pkg.name !== 'string' || !pkg.name.trim()) throw new Error('HTTP package must have a nonempty name.');
+  HTTP_PACKAGES.set(pkg.name, pkg);
+}
+
+export function unregisterHttpPackage(name) {
+  HTTP_PACKAGES.delete(name);
+}
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
@@ -284,7 +298,7 @@ function setupFiles(dir, changes) {
   return new Map([...files].map(([name, { crlf, text }]) => [name, crlf ? text.replaceAll('\n', '\r\n') : text]));
 }
 
-function checkProjectFiles(dir, files, person) {
+function checkProjectFiles(dir, files, person, validators = []) {
   const templates = [...files.keys()].filter((name) => TEMPLATE_PATH.test(name) && files.get(name) !== null);
   if (files.has('playout.json')) checkSettings(dir, files.get('playout.json'), templates, person);
   if (templates.length) {
@@ -294,6 +308,9 @@ function checkProjectFiles(dir, files, person) {
   if ([...files.values()].includes(null)) {
     const settings = files.has('playout.json') ? JSON.parse(files.get('playout.json')) : projectOf(dir).settings;
     if (files.get(settings.playbook?.template) === null) throw conflict('The template in use must remain available.');
+  }
+  for (const validator of validators) {
+    validator.validate(dir, files, person, { projectOf, bad, conflict, HttpError });
   }
 }
 
@@ -385,13 +402,13 @@ function logLines(dir, id) {
 // The last lines, each with `n`, its place in the whole log: what restoring a point names.
 const featureLog = (dir, id) => logLines(dir, id).map((line, n) => ({ ...line, n })).slice(-LOG_LINES);
 
-async function kits() {
+async function kits(extraCatalogs = []) {
   const { DV } = await import('../../kits/devices/devices.js');
   const list = (folder, ending) => {
     const full = path.join(ROOT, 'kits', folder);
     return fs.existsSync(full) ? fs.readdirSync(full).filter((f) => f.endsWith(ending)).sort() : [];
   };
-  return {
+  const result = {
     devices: DV.targets.map((t) => ({ id: t.id, name: t.name, states: t.states.map(({ id, label }) => ({ id, label })) })),
     components: list('components', '.json').filter((f) => f !== 'schema.json').map((f) => {
       const { id, name } = JSON.parse(readText(path.join(ROOT, 'kits', 'components', f)));
@@ -399,6 +416,10 @@ async function kits() {
     }),
     templates: list('templates', '.js').filter((f) => f !== 'shared.js').map((f) => f.slice(0, -3)),
   };
+  for (const entry of extraCatalogs) {
+    if (entry?.kind && typeof entry.list === 'function') result[entry.kind] = await entry.list();
+  }
+  return result;
 }
 
 // ---------- record operations ----------
@@ -416,6 +437,8 @@ const ARG = {
   'string[]': (v) => (Array.isArray(v) && v.every((x) => typeof x === 'string') ? v : undefined),
   number: (v) => (Number.isFinite(v) ? v : undefined),
   boolean: (v) => (typeof v === 'boolean' ? v : undefined),
+  object: (v) => (isObject(v) ? v : undefined),
+  any: (v) => (v !== undefined ? v : undefined),
   comment: (v) =>
     isObject(v) && isObject(v.on) && [v.on.kind, v.on.ref, v.kind, v.text].every((x) => typeof x === 'string') && (v.pin === undefined || isObject(v.pin))
       ? { on: { kind: v.on.kind, ref: v.on.ref }, kind: v.kind, text: v.text, pin: v.pin } // record.js keeps only what a pin has
@@ -433,6 +456,7 @@ const needsEngineering = (record, [fact, answer]) => R.allFacts(record).find((f)
 const OPERATIONS = {
   confirmFact: { args: ['string', 'string'], lead: (record, args) => (needsEngineering(record, args) ? 'engineering' : 'product'), run: (r, [fact, answer], who) => R.confirmFact(r, fact, answer, who) },
   askFact: { args: ['string', 'string'], lead: 'product', run: (r, [fact, answer], who) => R.askFact(r, fact, answer, who) },
+  deferFact: { args: ['string'], lead: 'product', run: (r, [fact], who) => R.deferFact(r, fact, who) },
   setTargets: { args: ['string[]'], lead: 'product', run: (r, [targets], who, settings) => R.setTargets(r, targets, who, settings) },
   requestTarget: { args: ['string'], lead: 'product', run: (r, [target], who, settings) => R.requestTarget(r, target, who, settings) },
   choose: { args: ['string', 'string'], lead: 'product', run: (r, [decision, option], who) => R.choose(r, decision, option, who) },
@@ -447,13 +471,14 @@ const OPERATIONS = {
   withdraw: { args: ['string'], run: (r, [comment], who) => R.withdraw(r, comment, who) },
   addVersion: { args: ['string', 'version'], run: (r, [comment, version], who) => R.addVersion(r, comment, version, who) },
   // The lead gets no automatic seat here: which seat a backing counts for is the whole point of it.
-  back: { args: ['string', 'string'], lead: null, run: (r, [comment, outcome], who) => R.back(r, comment, outcome, who) },
-  settle: { args: ['string'], lead: 'product', run: (r, [comment], who) => R.settle(r, comment, who) },
+  back: { args: ['string', 'string'], lead: null, run: (r, [comment, outcome], who, settings) => R.back(r, comment, outcome, who, settings) },
+  settle: { args: ['string'], lead: 'product', run: (r, [comment], who, settings) => R.settle(r, comment, who, settings) },
   restore: { args: ['number'], lead: 'product', run: (r, [n], who, _, lines) => H.restore(r, lines(), n, who) },
   requestException: { args: [], lead: 'product', run: (r, _, who, settings) => H.requestException(r, who, settings) },
   requestSignoff: { args: ['string', 'string', 'string'], lead: 'product', run: (r, [decision, option, flag], who, settings) => H.requestSignoff(r, decision, option, flag, who, settings) },
   handOff: { args: [], lead: 'product', run: (r, _, who, settings) => {
     if (r.kitTrial) throw conflict('End the component kit trial before handing off this feature.');
+    if (R.activeKitTrials(r).length) throw conflict('End the active kit trial before handing off this feature.');
     return R.handOff(r, who, settings);
   } },
   accept: { args: [], lead: 'engineering', run: (r, _, who) => R.accept(r, who) },
@@ -461,8 +486,8 @@ const OPERATIONS = {
   setOrderState: { args: ['string', 'string', 'string?'], needs: 'op.order-state', run: (r, [order, state, question], who) => R.setOrderState(r, order, state, who, question) },
 };
 
-function operationArgs(name, given = []) {
-  const kinds = OPERATIONS[name].args;
+function operationArgs(ops, name, given = []) {
+  const kinds = ops[name].args;
   const required = kinds.filter((k) => !k.endsWith('?')).length;
   const refuse = () => bad(`"${name}" takes ${kinds.length ? `(${kinds.join(', ')})` : 'no arguments'} in "args".`);
   if (!Array.isArray(given) || given.length < required || given.length > kinds.length) throw refuse();
@@ -473,14 +498,45 @@ function operationArgs(name, given = []) {
   });
 }
 
-/** Applies one operation as this person, saves it with its log line, and returns the new record. */
-function operate(dir, featureId, person, body) {
+/** Validates requestId replay-once and observed base revision/fingerprint. */
+function checkBaseAndRequest({ dir, scope, requestId, payload, base, current, requireBase = false }) {
+  if (requestId !== undefined) {
+    if (!isValidRequestId(requestId)) throw bad('Give the request a valid request ID.');
+    const payloadHash = hashRequestPayload(payload);
+    const existing = findRequestReceipt(dir, scope, requestId);
+    if (existing) {
+      if (existing.payloadHash !== payloadHash) throw conflict('That request ID was already used for a different change.');
+      return { duplicate: true, response: { ...existing.response, replayed: true }, payloadHash };
+    }
+    if (base !== undefined && (typeof base !== 'string' || base !== current)) throw conflict(STALE_MESSAGE);
+    if (requireBase && base === undefined) throw bad('Send the observed version in "base".');
+    return { duplicate: false, payloadHash };
+  }
+  if (base !== undefined && (typeof base !== 'string' || base !== current)) throw conflict(STALE_MESSAGE);
+  if (requireBase && base === undefined) throw bad('Send the observed version in "base".');
+  return { duplicate: false, payloadHash: null };
+}
+
+/** Applies one operation as this person, saves it with its log line, and returns `{ record, fingerprint, replayed? }`. */
+function operate(dir, featureId, person, body, ops = OPERATIONS) {
   const name = body.op;
-  if (typeof name !== 'string' || !Object.hasOwn(OPERATIONS, name)) throw bad(`"op" is one of: ${Object.keys(OPERATIONS).join(', ')}.`);
-  const operation = OPERATIONS[name];
+  if (typeof name !== 'string' || !Object.hasOwn(ops, name)) throw bad(`"op" is one of: ${Object.keys(ops).join(', ')}.`);
+  const operation = ops[name];
+  if (operation.ownerOnly && person.role !== 'owner') throw new HttpError(403, 'Only the person running Playout can do that.');
   if (operation.needs && !may(person.role, operation.needs)) throw new HttpError(403, 'Only the person running Playout can do that.');
-  const args = operationArgs(name, body.args);
+  const args = operationArgs(ops, name, body.args);
   const record = readRecord(dir, featureId);
+  const current = R.recordFingerprint(record);
+  const check = checkBaseAndRequest({
+    dir,
+    scope: `feature:${featureId}`,
+    requestId: body.requestId,
+    payload: { op: name, args },
+    base: body.base,
+    current,
+    requireBase: Boolean(operation.requireBase),
+  });
+  if (check.duplicate) return check.response;
   let { seat } = person;
   const asLead = seat === 'lead' && operation.lead !== undefined;
   if (asLead) {
@@ -488,15 +544,35 @@ function operate(dir, featureId, person, body) {
     seat = typeof operation.lead === 'function' ? operation.lead(record, args) : operation.lead;
   }
   const { settings } = projectOf(dir);
+  const who = { ...actor(person.name, seat), ...(person.identity ? { identity: person.identity } : {}) };
   let result;
   try {
-    result = operation.run(record, args, actor(person.name, seat), settings, () => logLines(dir, featureId));
+    result = operation.run(record, args, who, settings, () => logLines(dir, featureId), { dir, featureId, person });
   } catch (error) {
     if (error instanceof R.Refused) throw conflict(error.message);
     throw error;
   }
-  saveRecord(dir, result.record, asLead ? { ...result.log, via: 'lead' } : result.log);
-  return result.record;
+  const finalLog = asLead ? { ...result.log, via: 'lead' } : result.log;
+  const nextFingerprint = R.recordFingerprint(result.record);
+  if (body.requestId) {
+    commitTransaction(dir, {
+      featureRecord: { id: featureId, record: result.record, logEntry: finalLog },
+      request: {
+        scope: `feature:${featureId}`,
+        requestId: body.requestId,
+        payloadHash: check.payloadHash,
+        op: name,
+        by: person.name,
+        seat: person.seat,
+        at: finalLog.at,
+        version: nextFingerprint,
+        response: { record: result.record, fingerprint: nextFingerprint },
+      },
+    });
+  } else {
+    saveRecord(dir, result.record, finalLog);
+  }
+  return { record: result.record, fingerprint: nextFingerprint };
 }
 
 // ---------- the work behind the job routes ----------
@@ -504,7 +580,7 @@ function operate(dir, featureId, person, body) {
 /** A layout and a plan are made for what people have decided, so an attended run of one waits for them. */
 function requireChoices(record, stage) {
   if (stage !== 'layout' && stage !== 'plan') return;
-  const open = R.allFacts(record).filter((f) => record.facts[f.id]?.state !== 'confirmed').map((f) => `the fact "${f.q}" is not confirmed`);
+  const open = R.allFacts(record).filter((f) => !R.isFactReadyToContinue(record.facts[f.id])).map((f) => `the fact "${f.q}" is not confirmed`);
   open.push(...R.slicePath(record, 1).filter((d) => !record.choices[d.id]).map((d) => `"${d.title}" is not decided`));
   if (open.length) throw conflict(`The ${stage} cannot run yet: ${open.join('; ')}.`);
 }
@@ -607,6 +683,23 @@ function sendFile(res, file, headers = {}, mask) {
     'content-length': data.length,
     'cache-control': 'no-cache',
     ...headers,
+  });
+  res.end(data);
+}
+
+/** Sends a downloadable attachment (text or JSON), masking machine folders for visitors. */
+function sendDownload(res, filename, content, contentType = 'application/json') {
+  const safeName = String(filename ?? 'download.txt').replace(/[^\w.-]/g, '_');
+  const isJson = contentType.includes('json');
+  const raw = isJson
+    ? (res.forOwner ? `${JSON.stringify(content, null, 2)}\n` : `${visitorJson(content)}\n`)
+    : (res.forOwner ? String(content) : machineFolders()(String(content)));
+  const data = Buffer.from(raw, 'utf8');
+  res.writeHead(200, {
+    'content-type': `${contentType}; charset=utf-8`,
+    'content-disposition': `attachment; filename="${safeName}"`,
+    'content-length': data.length,
+    'cache-control': 'no-store',
   });
   res.end(data);
 }
@@ -758,6 +851,37 @@ function createApp({ share, deps }) {
   const versions = new Map(); // feature → fingerprint of the record last announced
   let port = 0;
 
+  // Collect active Wave 2/3 packages (module-registered + per-server deps.packages).
+  const packages = [...HTTP_PACKAGES.values(), ...(deps.packages ?? [])];
+  const operations = { ...OPERATIONS };
+  const settingsValidators = [];
+  const kitProposers = new Map();
+  const kitCatalogs = [];
+  const acceptHooks = [];
+  const beforeRoutes = [];
+  const afterRoutes = [];
+  for (const pkg of packages) {
+    for (const op of pkg.operations ?? []) {
+      if (Object.hasOwn(OPERATIONS, op.name)) throw new Error(`Package "${pkg.name}" cannot override built-in op "${op.name}".`);
+      operations[op.name] = op;
+    }
+    for (const validator of pkg.settingsValidators ?? []) settingsValidators.push(validator);
+    for (const proposer of pkg.kitProposers ?? []) kitProposers.set(proposer.kind, proposer.propose);
+    for (const catalog of pkg.kitCatalog ?? []) kitCatalogs.push(catalog);
+    if (typeof pkg.onAccept === 'function') acceptHooks.push(pkg.onAccept);
+    for (const entry of pkg.routes ?? []) {
+      const compiled = {
+        method: entry.method,
+        parts: entry.path.slice(1).split('/'),
+        action: entry.action ?? 'owner',
+        handler: entry.handler,
+        readProjection: entry.method === 'GET' && entry.readProjection !== false,
+      };
+      if (entry.priority === 'after') afterRoutes.push(compiled);
+      else beforeRoutes.push(compiled);
+    }
+  }
+
   const shareUrl = () => (sessions.on ? `http://${lanAddress()}:${port}/?key=${sessions.key}` : undefined);
 
   const shareState = () => ({ on: sessions.on, ...(sessions.on ? { url: shareUrl() } : {}), seats: sessions.seats() });
@@ -780,7 +904,10 @@ function createApp({ share, deps }) {
     return body.agent !== undefined ? checkAgent(body.agent, found) : helpAgentIn(found);
   }
 
-  const fingerprint = (dir, feature) => sha(readText(path.join(featureDir(dir, feature), 'record.json')) ?? '').slice(0, 12);
+  const fingerprint = (dir, feature) => {
+    try { return R.recordFingerprint(readRecord(dir, feature)); }
+    catch { return sha(readText(path.join(featureDir(dir, feature), 'record.json')) ?? '').slice(0, 12); }
+  };
 
   /** Tells subscribers to fetch the record again, if it is not the one they were last told about. */
   function announce(dir, project, feature, by) {
@@ -976,7 +1103,7 @@ function createApp({ share, deps }) {
       return res.forOwner ? found : found.map((p) => (p.path ? { ...p, path: path.basename(p.path) } : p));
     },
 
-    kits,
+    kits: () => kits(kitCatalogs),
 
     projects: () => listProjects().map(projectSummary),
 
@@ -1004,7 +1131,13 @@ function createApp({ share, deps }) {
       return detail;
     },
 
-    async proposeKit({ params, person, body }) {
+    async proposeKit(reqCtx) {
+      const { params, person, body } = reqCtx;
+      if (body.kind !== undefined && body.kind !== 'components') {
+        const propose = kitProposers.get(body.kind);
+        if (!propose) throw bad(`Unknown kit kind "${body.kind}".`);
+        return propose(reqCtx, packageHelpers);
+      }
       const dir = projectDirOf(params.p);
       const project = projectOf(dir);
       if (body.kit !== undefined) return { id: storeRevision(project, body.kit) };
@@ -1072,7 +1205,7 @@ function createApp({ share, deps }) {
       const reviewJob = body.reviewJob && jobs.get(body.reviewJob);
       const review = reviewJob?.project === params.p && reviewJob.kind === 'setup' && reviewJob.result?.review;
       if (body.reviewJob && (!review || state.events.some((event) => event.reviewOf === review.window))) throw conflict('This allowance review is no longer available.');
-      checkProjectFiles(dir, files, person);
+      checkProjectFiles(dir, files, person, settingsValidators);
       if (review && (params.name !== 'playout.json' || !allowanceChanged(JSON.parse(state.files.get('playout.json')), JSON.parse(files.get('playout.json'))))) {
         throw bad('To record this review, save the allowance with a fresh basis.');
       }
@@ -1101,7 +1234,9 @@ function createApp({ share, deps }) {
       if (!TEMPLATE_PATH.test(name)) throw bad('A template is a file such as "ours.md": letters, digits, dots, hyphens and underscores, ending in .md.');
       if (!isText(body.text)) throw bad('Send the new content as "text".');
       requireTemplate(dir, projectOf(dir).settings, name, body.text);
-      return projectDetail(dir, commitSettings(dir, state, new Map([[name, body.text]]), {
+      const files = new Map([[name, body.text]]);
+      for (const validator of settingsValidators) validator.validate(dir, files, person, { projectOf, bad, conflict, HttpError });
+      return projectDetail(dir, commitSettings(dir, state, files, {
         who: actor(person.name, person.seat), via: 'file', why: { [name]: typeof body.note === 'string' ? body.note.trim() : undefined },
       }));
     },
@@ -1163,7 +1298,7 @@ function createApp({ share, deps }) {
         return { changes, revision: state.revision };
       }
       const files = body.restore ? inverseSettings(state, body.restore, body.basis).files : setupFiles(dir, body.changes);
-      checkProjectFiles(dir, files, person);
+      checkProjectFiles(dir, files, person, settingsValidators);
       const job = body.proposalJob && jobs.get(body.proposalJob);
       const proposedBy = job?.project === params.p && job.kind === 'setup' ? job.result?.proposedBy : undefined;
       const why = Object.fromEntries([...files.keys()].map((file) => [file, [
@@ -1179,13 +1314,37 @@ function createApp({ share, deps }) {
     async addFeature({ person, params, body }) {
       const dir = projectDirOf(params.p);
       projectOf(dir);
-      const { brief, title, size = 'feature' } = body;
+      const { brief, title, size = 'feature', mode, origin, requestId } = body;
       if (!isText(brief)) throw bad('A feature needs a "brief".');
       if (title !== undefined && (typeof title !== 'string' || title.length > 200)) throw bad('"title" is text of up to 200 characters.');
       if (!SIZES.includes(size)) throw bad(`"size" is one of ${SIZES.join(', ')}.`);
-      const record = await createFeature(dir, { brief, title: title?.trim(), size, who: { by: person.name, seat: person.seat }, deps });
+      if (mode !== undefined && !['standard', 'single'].includes(mode)) throw bad('"mode" is "standard" or "single".');
+      if (origin !== undefined && (!isObject(origin) || !isText(origin.feature) || !isText(origin.version) || !isText(origin.order))) {
+        throw bad('"origin" needs { feature, version, order }.');
+      }
+      const check = checkBaseAndRequest({
+        dir,
+        scope: 'project',
+        requestId,
+        payload: { op: 'addFeature', brief, title: title?.trim() ?? null, size, mode: mode ?? null, origin: origin ?? null },
+      });
+      if (check.duplicate) return check.response;
+      const record = await createFeature(dir, { brief, title: title?.trim(), size, mode, origin, who: { by: person.name, seat: person.seat }, deps });
+      const response = { record, fingerprint: R.recordFingerprint(record) };
+      if (requestId) {
+        saveRequestReceipt(dir, 'project', {
+          requestId,
+          payloadHash: check.payloadHash,
+          op: 'addFeature',
+          by: person.name,
+          seat: person.seat,
+          at: record.created,
+          version: response.fingerprint,
+          response,
+        });
+      }
       announce(dir, params.p, record.id, person.name);
-      return { record };
+      return response;
     },
 
     feature(request) {
@@ -1196,7 +1355,7 @@ function createApp({ share, deps }) {
         const resolved = resolveKit(project, record);
         if (resolved) componentKit = { ...kitMetadata(resolved), ...(resolved.status !== 'built-in' ? { kit: resolved.kit } : {}) };
       } catch (error) { kitProblem = error.message; }
-      return { record, componentKit, studioOptions: studioOptions(project, record), layoutComponents: project.settings.layoutComponents ?? {}, kitProblem, log: featureLog(dir, f), files: featureFiles(dir, f), jobs: runningOf({ project: p, feature: f }), ...(problem ? { problem } : {}) };
+      return { record, fingerprint: R.recordFingerprint(record), componentKit, studioOptions: studioOptions(project, record), layoutComponents: project.settings.layoutComponents ?? {}, kitProblem, log: featureLog(dir, f), files: featureFiles(dir, f), jobs: runningOf({ project: p, feature: f }), ...(problem ? { problem } : {}) };
     },
 
     async op(request) {
@@ -1249,9 +1408,18 @@ function createApp({ share, deps }) {
           throw error;
         }
       }
-      const record = operate(dir, f, request.person, request.body);
+      if (op === 'accept' && acceptHooks.length) {
+        for (const hook of acceptHooks) {
+          const handled = await hook(request, packageHelpers);
+          if (handled) {
+            announce(dir, p, f, request.person.name);
+            return handled;
+          }
+        }
+      }
+      const outcome = operate(dir, f, request.person, request.body, operations);
       announce(dir, p, f, request.person.name);
-      return { record };
+      return outcome;
     },
 
     run(request) {
@@ -1269,7 +1437,7 @@ function createApp({ share, deps }) {
       if (!auto && from === undefined && to === undefined) throw bad('Send { "stage" }, { "from", "to" } or { "auto": true }.');
       let stages;
       try {
-        stages = stagesBetween(project.settings, from, to);
+        stages = stagesBetween(project.settings, from, to, record);
       } catch (error) {
         throw bad(error.message);
       }
@@ -1373,9 +1541,45 @@ function createApp({ share, deps }) {
     },
   };
 
+  const packageHelpers = {
+    projectDirOf,
+    projectOf,
+    featureOf,
+    about,
+    startJob,
+    featureJob,
+    runningOf,
+    jobs,
+    announce,
+    fingerprint,
+    sendJson,
+    sendDownload,
+    chosenAgent,
+    jobDeps,
+    actor,
+    HttpError,
+    bad,
+    conflict,
+    missing,
+    requireOwner,
+    requireSeat,
+    assertSafeReadQuery,
+    checkBaseAndRequest,
+    saveRequestReceipt,
+    findRequestReceipt,
+    hashRequestPayload,
+    prepareSettingsWrite,
+    commitSettings,
+    commitTransaction,
+    resolveSafePath,
+    readRecord,
+    saveRecord,
+    STALE_MESSAGE,
+  };
+
   // Method, path, the line of PERMISSIONS it needs, handler. `:x` is a parameter; a final `*` takes the rest.
   const feature = '/api/projects/:p/features/:f';
-  const routes = [
+  const builtInRoutes = [
     ['GET', '/api/me', 'me.read', 'me'],
     ['POST', '/api/me', 'me.write', 'setMe'],
     ['POST', '/api/me/agent', 'me.agent', 'setHelpAgent'],
@@ -1415,23 +1619,24 @@ function createApp({ share, deps }) {
     ['POST', '/api/jobs/:id/stop', 'job.stop', 'stopJob'],
     ['GET', '/api/events', 'read', 'events'],
     ['GET', '/files/:p/:f/*', 'read', 'featureFile'],
-  ].map(([method, pattern, action, handler]) => ({ method, parts: pattern.slice(1).split('/'), action, handler }));
+  ].map(([method, pattern, action, handler]) => ({ method, parts: pattern.slice(1).split('/'), action, handler, readProjection: false }));
+  const routes = [...beforeRoutes, ...builtInRoutes, ...afterRoutes];
 
   function route(method, segments) {
-    for (const { method: wanted, parts, action, handler } of routes) {
+    for (const { method: wanted, parts, action, handler, readProjection } of routes) {
       if (wanted !== method) continue;
       const open = parts.at(-1) === '*';
       const fixed = open ? parts.slice(0, -1) : parts;
       if (open ? segments.length <= fixed.length : segments.length !== fixed.length) continue;
       if (!fixed.every((part, i) => part.startsWith(':') || part === segments[i])) continue;
       const params = Object.fromEntries(fixed.flatMap((part, i) => (part.startsWith(':') ? [[part.slice(1), segments[i]]] : [])));
-      return { action, handler, params, rest: segments.slice(fixed.length) };
+      return { action, handler, readProjection, params, rest: segments.slice(fixed.length) };
     }
     if (method !== 'GET') return null;
     const [first, ...rest] = segments;
-    if (Object.hasOwn(roots, first ?? '')) return { action: 'app.load', handler: 'appFile', root: first, rest };
+    if (Object.hasOwn(roots, first ?? '')) return { action: 'app.load', handler: 'appFile', readProjection: false, root: first, rest };
     if (first === 'api' || first === 'files') return null;
-    return { action: 'app.load', handler: 'appPage' };
+    return { action: 'app.load', handler: 'appPage', readProjection: false };
   }
 
   async function answer(req, res) {
@@ -1462,8 +1667,12 @@ function createApp({ share, deps }) {
       throw new HttpError(403, 'Only the person running Playout can do that.');
     }
 
+    if (found.readProjection) assertSafeReadQuery(query);
     const body = writes ? await readBody(req) : undefined;
-    const result = await handlers[found.handler]({ req, res, person, query, body, params: found.params, rest: found.rest, root: found.root });
+    const reqCtx = { req, res, person, query, body, params: found.params, rest: found.rest, root: found.root };
+    const result = typeof found.handler === 'function'
+      ? await found.handler(reqCtx, packageHelpers)
+      : await handlers[found.handler](reqCtx);
     if (!res.headersSent) sendJson(res, 200, result);
   }
 
@@ -1471,7 +1680,7 @@ function createApp({ share, deps }) {
   function handle(req, res) {
     answer(req, res).catch((error) => {
       if (res.headersSent) return res.destroy();
-      const expected = error instanceof HttpError || error.name === 'SettingsHistoryError';
+      const expected = error instanceof HttpError || error.name === 'SettingsHistoryError' || error.name === 'StoreError';
       const message = expected || res.forOwner ? error.message : 'Something went wrong on the server.';
       return sendJson(res, expected ? error.status : 500, { error: message, ...(expected ? error.fields : {}) });
     });

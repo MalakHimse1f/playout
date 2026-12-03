@@ -16,7 +16,7 @@ const enc = encodeURIComponent;
 /** A path inside a folder: each name encoded, the slashes kept. */
 const encPath = (path) => String(path).split('/').map(enc).join('/');
 
-async function request(method, url, body) {
+export async function request(method, url, body) {
   let res;
   try {
     res = await fetch(url, {
@@ -45,12 +45,30 @@ const get = (url) => request('GET', url);
 const post = (url, body = {}) => request('POST', url, body);
 const put = (url, body) => request('PUT', url, body);
 
+/** Generates an idempotency request ID for mutating calls. */
+export function newRequestId(prefix = 'req') {
+  const rand = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  return `${prefix}-${rand}`;
+}
+
 const P = (p) => `/api/projects/${enc(p)}`;
 const F = (p, f) => `${P(p)}/features/${enc(f)}`;
 /** A project's own template, named as "ours.md" or as playbook.template names it, "templates/ours.md". */
 const T = (p, name) => `${P(p)}/files/templates/${enc(String(name).replace(/^templates\//, ''))}`;
 
+const API_BUILTINS = new Set([
+  'me', 'setMe', 'setHelpAgent', 'join', 'providers', 'kits', 'share', 'setShare',
+  'projects', 'createProject', 'project', 'outcomes', 'projectKits', 'kitRevision',
+  'kitDownload', 'proposeKit', 'kitThreads', 'openKitThread', 'kitThread', 'reviewKit',
+  'trialKit', 'history', 'writeProjectFile', 'readTemplate', 'writeTemplate', 'setup',
+  'applySetup', 'createFeature', 'feature', 'op', 'run', 'ask', 'draft', 'build',
+  'review', 'exportFeature', 'fileUrl', 'job', 'stopJob', 'request',
+]);
+
 export const api = {
+  request,
   // who is asking
   me: () => get('/api/me'),
   setMe: ({ name, seat }) => post('/api/me', { name, seat }),
@@ -89,9 +107,21 @@ export const api = {
   applySetup: (p, changes, options) => post(`${P(p)}/setup/apply`, { changes, ...options }),
 
   // features
-  createFeature: (p, { brief, title, size }) => post(`${P(p)}/features`, { brief, ...(title ? { title } : {}), ...(size ? { size } : {}) }),
+  createFeature: (p, { brief, title, size, mode, origin, requestId }) => post(`${P(p)}/features`, {
+    brief,
+    ...(title ? { title } : {}),
+    ...(size ? { size } : {}),
+    ...(mode ? { mode } : {}),
+    ...(origin ? { origin } : {}),
+    ...(requestId ? { requestId } : {}),
+  }),
   feature: (p, f) => get(F(p, f)),
-  op: (p, f, op, args = []) => post(`${F(p, f)}/op`, { op, args }),
+  op: (p, f, op, args = [], opts = {}) => post(`${F(p, f)}/op`, {
+    op,
+    args,
+    ...(opts?.base !== undefined ? { base: opts.base } : {}),
+    ...(opts?.requestId !== undefined ? { requestId: opts.requestId } : {}),
+  }),
   /** body: { stage } | { from, to } | { auto: true } */
   run: (p, f, body) => post(`${F(p, f)}/run`, body),
   ask: (p, f, question) => post(`${F(p, f)}/ask`, { question }),
@@ -106,6 +136,21 @@ export const api = {
   job: (id) => get(`/api/jobs/${enc(id)}`),
   stopJob: (id) => post(`/api/jobs/${enc(id)}/stop`, {}),
 };
+
+/** Registration seam so Wave 2/3 web packages mount namespaced client methods (e.g. `api.profile`) without editing api.js. */
+export function registerApi(namespace, factory) {
+  if (typeof namespace !== 'string' || !namespace.trim() || API_BUILTINS.has(namespace)) {
+    throw new Error(`Cannot register API namespace "${namespace}".`);
+  }
+  const methods = typeof factory === 'function' ? factory({ request, get, post, put, enc, encPath, P, F, newRequestId }) : factory;
+  if (!methods || typeof methods !== 'object') throw new Error('API registration must return an object of methods.');
+  api[namespace] = methods;
+  return methods;
+}
+
+export function unregisterApi(namespace) {
+  if (!API_BUILTINS.has(namespace)) delete api[namespace];
+}
 
 /** The id of a job from a `{ job }` reply, whether the server sends an id or the job itself. */
 export const jobId = (reply) => (typeof reply?.job === 'string' ? reply.job : reply?.job?.id ?? reply?.id ?? null);

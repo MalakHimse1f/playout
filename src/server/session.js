@@ -46,11 +46,45 @@ export const PERMISSIONS = {
   review: 'owner',
   export: 'owner',
   share: 'owner', // seeing the seats, removing one, ending sharing
+  'profile.scan': 'owner',
+  'profile.apply': 'owner',
+  'profile.export': 'owner',
+  'playbook.apply': 'owner',
+  'playbook.import': 'owner',
+  'pricing.actual': 'owner',
+  'pricing.import': 'owner',
+  'kit.write': 'owner',
+  'template.read': 'owner',
 };
 
 const RANK = { anyone: 0, key: 1, visitor: 2, owner: 3 };
 
 export const may = (role, action) => RANK[role] >= RANK[PERMISSIONS[action] ?? 'owner'];
+
+/** Enforces machine-owner authority inside mixed routes or package handlers. */
+export function requireOwner(person, message = 'Only the person running Playout can do that.') {
+  if (person?.role !== 'owner') throw new HttpError(403, message);
+}
+
+/** Enforces seat membership inside package handlers. */
+export function requireSeat(person, seats, message) {
+  if (!seats.includes(person?.seat)) throw new HttpError(403, message ?? `Only ${seats.join(' or ')} can do that.`);
+}
+
+const FORBIDDEN_PATH_PARAMS = new Set(['path', 'file', 'filepath', 'dir', 'directory', 'root', 'fspath', 'folder']);
+
+/** Rejects filesystem path parameters or traversal values on new read-projection routes. */
+export function assertSafeReadQuery(query) {
+  if (!query) return;
+  for (const [key, value] of query.entries()) {
+    if (FORBIDDEN_PATH_PARAMS.has(key.toLowerCase())) {
+      throw new HttpError(400, 'Filesystem paths are not accepted by this route.');
+    }
+    if (typeof value === 'string' && (/(?:^|[\\/])\.\.(?:[\\/]|$)/.test(value) || /^[A-Za-z]:[\\/]/.test(value) || value.startsWith('/') || value.includes('\\'))) {
+      throw new HttpError(400, 'Filesystem paths are not accepted by this route.');
+    }
+  }
+}
 
 const OWNER_SEATS = ['product', 'engineering', 'lead'];
 const VISITOR_SEATS = ['product', 'engineering'];
@@ -151,10 +185,10 @@ export function createSessions({ share }) {
   const chosen = new Map(Object.entries(saved.owner)); // hash of an owner's browser → { name, seat, seen }
   const ownerIn = (browser) => {
     const { name, seat } = chosen.get(browser) ?? owner;
-    return { ...owner, name, seat, browser };
+    return { ...owner, name, seat, browser, identity: `owner:${browser}` };
   };
 
-  const personOf = (s) => ({ role: s.joined ? 'visitor' : 'key', id: s.id, name: s.name, seat: s.seat });
+  const personOf = (s) => ({ role: s.joined ? 'visitor' : 'key', id: s.id, name: s.name, seat: s.seat, identity: `visitor:${s.id}` });
   const joined = () => [...sessions.values()].filter((s) => s.joined);
 
   const keepVisitor = (hash, { id, name, seat, seen }) => changeSeats((all) => (all.visitors[hash] = { id, name, seat, seen }));

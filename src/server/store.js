@@ -1,5 +1,6 @@
 // Projects, features and their files. Everything Playout keeps is plain files, written atomically.
 // All writes are synchronous, so one process never interleaves two changes to the same record.
+import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,7 +11,35 @@ import { shippedKit } from './component-kits.js';
 
 const PROJECT_FILES = ['PROJECT.md', 'AGENTS.md', 'playout.json'];
 const ID = /^[a-z0-9][a-z0-9-]*$/;
+const REQUEST_ID = /^[\w-]{1,120}$/;
 const BUSY = ['EPERM', 'EACCES', 'EBUSY'];
+const EXECUTABLE_EXT = /\.(?:js|mjs|cjs|ts|mts|cts|sh|bash|zsh|bat|cmd|ps1|exe|dll|so|dylib|py|rb|php|pl|vbs|wsf)$/i;
+const WIN_DRIVE = /^[A-Za-z]:/;
+const TXN_FILE = '.transaction.json';
+const AUDIT_LOG = 'audit-log.jsonl';
+const MAX_REQUESTS = 200;
+
+export class StoreError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.name = 'StoreError';
+    this.status = status;
+  }
+}
+
+export const isValidRequestId = (id) => typeof id === 'string' && REQUEST_ID.test(id);
+
+function canonicalJson(value) {
+  if (Array.isArray(value)) return value.map(canonicalJson);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.keys(value).sort().map((k) => [k, canonicalJson(value[k])]));
+  }
+  return value;
+}
+
+/** Deterministic SHA-256 hex digest of a request payload, used to guard request-ID reuse. */
+export const hashRequestPayload = (value) =>
+  createHash('sha256').update(JSON.stringify(canonicalJson(value ?? null))).digest('hex');
 
 export const playoutHome = (env = process.env, home = os.homedir()) => path.resolve(env.PLAYOUT_HOME || path.join(home, '.playout'));
 
@@ -149,6 +178,7 @@ export function addProject(dir, settings = {}) {
   const root = own ? path.join(playoutHome(), 'projects', slugify(name, 'project')) : path.resolve(dir);
   const dot = dotDir(root);
   recoverSettings(root);
+  recoverTransactions(root);
   const wanted = defaultSettings({ ...settings, name, ...(own ? { repo: null } : {}) });
   const outcome = fs.existsSync(path.join(dot, 'playout.json')) ? 'opened an existing project' : 'created';
   if (outcome === 'created' && wanted.kit != null && !shippedKit(wanted.kit)) {
@@ -201,6 +231,7 @@ export function listTemplates(dir) {
 export function readProject(dir) {
   const root = path.resolve(dir);
   recoverSettings(root);
+  recoverTransactions(root);
   const settingsFile = path.join(dotDir(root), 'playout.json');
   if (!fs.existsSync(settingsFile)) throw new Error(`${root} is not a Playout project. Run: playout init "${root}"`);
   const settings = withTemplate(root, readJson(settingsFile));
@@ -287,6 +318,7 @@ export function listFeatures(dir) {
 
 export function readRecord(dir, id) {
   recoverSettings(dir);
+  recoverTransactions(dir);
   const file = path.join(featureDir(dir, id), 'record.json');
   if (!fs.existsSync(file)) {
     const known = listFeatures(dir).map((f) => f.id).join(', ') || 'none yet';
@@ -320,4 +352,208 @@ export const metricsFile = (dir, id) => path.join(featureDir(dir, id), 'metrics.
 
 export function addMetric(dir, id, entry) {
   writeJson(metricsFile(dir, id), [...readJson(metricsFile(dir, id), []), entry]);
+}
+
+// ---------- safe paths, request ledger, and recoverable cross-file transactions ----------
+
+const insideDir = (base, candidate) => {
+  const rel = path.relative(base, candidate);
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
+};
+
+function nearestExistingDir(filePath) {
+  let current = path.dirname(filePath);
+  while (!fs.existsSync(current)) {
+    const parent = path.dirname(current);
+    if (parent === current) break;
+    current = parent;
+  }
+  return current;
+}
+
+/**
+ * Resolves `relativePath` inside `rootDir`, rejecting traversal, symlinks escaping `rootDir`,
+ * executable imports, and oversized files.
+ */
+export function resolveSafePath(
+  rootDir,
+  relativePath,
+  { mustExist = true, maxBytes = 256 * 1024, forbidExecutable = true, allowedExtensions = null } = {},
+) {
+  if (typeof relativePath !== 'string' || !relativePath.trim()) {
+    throw new StoreError(400, 'A relative file path is required.');
+  }
+  const normalized = relativePath.trim();
+  if (normalized.includes('\0') || normalized.includes('\\') || WIN_DRIVE.test(normalized) || normalized.startsWith('/')) {
+    throw new StoreError(400, 'That path is not allowed.');
+  }
+  const parts = normalized.split('/');
+  if (parts.some((p) => p === '' || p === '.' || p === '..')) {
+    throw new StoreError(400, 'That path is not allowed.');
+  }
+  const root = path.resolve(rootDir);
+  const full = path.resolve(root, ...parts);
+  if (!insideDir(root, full)) throw new StoreError(400, 'That path lies outside the approved folder.');
+  if (forbidExecutable && EXECUTABLE_EXT.test(full)) {
+    throw new StoreError(400, 'Executable or script files cannot be loaded here.');
+  }
+  if (Array.isArray(allowedExtensions) && allowedExtensions.length) {
+    const ext = path.extname(full).toLowerCase();
+    if (!allowedExtensions.includes(ext)) {
+      throw new StoreError(400, `Expected one of: ${allowedExtensions.join(', ')}.`);
+    }
+  }
+  let realRoot;
+  try {
+    realRoot = fs.realpathSync.native(root);
+  } catch {
+    throw new StoreError(404, 'The approved root folder does not exist.');
+  }
+  if (fs.existsSync(full)) {
+    const realTarget = fs.realpathSync.native(full);
+    if (!insideDir(realRoot, realTarget)) throw new StoreError(400, 'Links escaping the approved folder are not allowed.');
+    const stat = fs.statSync(realTarget);
+    if (!stat.isFile()) throw new StoreError(400, 'That path is not a file.');
+    if (Number.isFinite(maxBytes) && stat.size > maxBytes) {
+      throw new StoreError(413, `File exceeds the ${Math.round(maxBytes / 1024)} KB limit.`);
+    }
+    return realTarget;
+  }
+  if (mustExist) throw new StoreError(404, 'That file does not exist.');
+  const realParent = fs.realpathSync.native(nearestExistingDir(full));
+  if (!insideDir(realRoot, realParent)) throw new StoreError(400, 'Links escaping the approved folder are not allowed.');
+  return full;
+}
+
+function ledgerRelPath(scope) {
+  if (scope === 'project') return 'requests.json';
+  const match = /^feature:([a-z0-9][a-z0-9-]*)$/.exec(String(scope ?? ''));
+  if (!match) throw new StoreError(400, 'Invalid request ledger scope.');
+  return `features/${match[1]}/requests.json`;
+}
+
+function readLedger(dir, scope) {
+  const file = path.join(dotDir(dir), ledgerRelPath(scope));
+  const data = readJson(file, null);
+  return Array.isArray(data?.items) ? data.items : [];
+}
+
+/** Finds a previously committed request receipt for `scope` ('project' or 'feature:<id>'), or null. */
+export function findRequestReceipt(dir, scope, requestId) {
+  if (!requestId) return null;
+  if (!isValidRequestId(requestId)) throw new StoreError(400, 'Give the request a valid request ID.');
+  recoverTransactions(dir);
+  return readLedger(dir, scope).find((item) => item.requestId === requestId) ?? null;
+}
+
+/** Persists a request receipt outside a multi-file transaction (bounded to the last 200 entries). */
+export function saveRequestReceipt(dir, scope, receipt) {
+  if (!isValidRequestId(receipt?.requestId)) throw new StoreError(400, 'Give the request a valid request ID.');
+  const items = readLedger(dir, scope).filter((item) => item.requestId !== receipt.requestId);
+  items.push(receipt);
+  writeJson(path.join(dotDir(dir), ledgerRelPath(scope)), { v: 1, items: items.slice(-MAX_REQUESTS) });
+}
+
+function dotRelativeSafe(dir, rel) {
+  const dot = dotDir(dir);
+  fs.mkdirSync(dot, { recursive: true });
+  return resolveSafePath(dot, rel, { mustExist: false, forbidExecutable: false, maxBytes: Infinity });
+}
+
+function readAuditEntries(dir) {
+  const raw = readText(path.join(dotDir(dir), AUDIT_LOG)) ?? '';
+  const entries = [];
+  for (const line of raw.split('\n')) {
+    if (!line.trim()) continue;
+    try { entries.push(JSON.parse(line)); } catch { /* ignore truncated line */ }
+  }
+  return { raw, entries };
+}
+
+/** Replays any unfinished cross-file transaction under `.playout/.transaction.json`. */
+export function recoverTransactions(dir, afterFiles) {
+  const staged = path.join(dotDir(dir), TXN_FILE);
+  const txn = readJson(staged, null);
+  if (!txn) return;
+  const auditState = txn.audit ? readAuditEntries(dir) : null;
+  const alreadyLogged = Boolean(txn.audit && auditState.entries.some((e) => e.id === txn.audit.id));
+  if (!alreadyLogged) {
+    for (const [rel, content] of txn.files ?? []) {
+      const dest = dotRelativeSafe(dir, rel);
+      if (content === null) fs.rmSync(dest, { force: true });
+      else writeFileAtomic(dest, content);
+    }
+    afterFiles?.();
+    if (txn.audit) {
+      const prefix = auditState.raw && !auditState.raw.endsWith('\n') ? `${auditState.raw}\n` : auditState.raw;
+      writeFileAtomic(path.join(dotDir(dir), AUDIT_LOG), `${prefix}${JSON.stringify(txn.audit)}\n`);
+    }
+  }
+  fs.rmSync(staged, { force: true });
+}
+
+/**
+ * Atomically and recoverably writes files under `.playout/` together with an optional feature record/log update,
+ * audit-log entry, and request-ID receipt.
+ */
+export function commitTransaction(dir, { files = [], featureRecord = null, audit = null, request = null, afterFiles } = {}) {
+  recoverSettings(dir);
+  recoverTransactions(dir);
+  const stagedFiles = [];
+  for (const [rel, content] of files) {
+    if (typeof rel !== 'string' || (content !== null && typeof content !== 'string')) {
+      throw new StoreError(400, 'Transaction files must be [relativePath, string | null] pairs.');
+    }
+    dotRelativeSafe(dir, rel);
+    stagedFiles.push([rel, content]);
+  }
+  if (featureRecord) {
+    const { id, record, logEntry } = featureRecord;
+    if (!ID.test(id ?? '')) throw new StoreError(400, 'A valid feature ID is required.');
+    stagedFiles.push([`features/${id}/record.json`, `${JSON.stringify(record, null, 2)}\n`]);
+    const lines = [logEntry].flat().filter(Boolean).map((e) => `${JSON.stringify(e)}\n`);
+    if (lines.length) {
+      const logRel = `features/${id}/log.jsonl`;
+      const prev = readText(path.join(dotDir(dir), logRel)) ?? '';
+      const prefix = prev && !prev.endsWith('\n') ? `${prev}\n` : prev;
+      stagedFiles.push([logRel, `${prefix}${lines.join('')}`]);
+    }
+  }
+  if (request) {
+    if (!isValidRequestId(request.requestId)) throw new StoreError(400, 'Give the request a valid request ID.');
+    const rel = ledgerRelPath(request.scope);
+    const items = readLedger(dir, request.scope).filter((item) => item.requestId !== request.requestId);
+    items.push({
+      requestId: request.requestId,
+      payloadHash: request.payloadHash,
+      op: request.op ?? null,
+      by: request.by ?? null,
+      seat: request.seat ?? null,
+      at: request.at ?? new Date().toISOString(),
+      version: request.version ?? null,
+      response: request.response,
+    });
+    stagedFiles.push([rel, `${JSON.stringify({ v: 1, items: items.slice(-MAX_REQUESTS) }, null, 2)}\n`]);
+  }
+  const auditEntry = audit ? {
+    id: audit.id ?? randomUUID(),
+    at: audit.at ?? new Date().toISOString(),
+    by: audit.by ?? 'Playout',
+    seat: audit.seat ?? 'system',
+    op: audit.op,
+    reason: audit.reason ?? null,
+    affected: Array.isArray(audit.affected) ? audit.affected : [],
+    version: audit.version ?? null,
+    ...(audit.requestId ? { requestId: audit.requestId } : {}),
+  } : null;
+  writeJson(path.join(dotDir(dir), TXN_FILE), { id: auditEntry?.id ?? randomUUID(), files: stagedFiles, audit: auditEntry });
+  recoverTransactions(dir, afterFiles);
+  return { id: auditEntry?.id ?? null, audit: auditEntry };
+}
+
+/** Reads the project audit log (newest last, capped to `limit`). */
+export function readAuditLog(dir, { limit = 100 } = {}) {
+  recoverTransactions(dir);
+  const { entries } = readAuditEntries(dir);
+  return limit > 0 ? entries.slice(-limit) : entries;
 }
