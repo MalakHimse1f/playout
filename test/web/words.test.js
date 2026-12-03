@@ -2,6 +2,7 @@
 // serves it; the hook below points those at src/core.
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { register } from 'node:module';
 import test from 'node:test';
 
@@ -24,4 +25,29 @@ test('the Questions view counts the plan’s questions beside the orders that as
   const model = { items: [{ state: 'question' }, { state: 'ready' }], planQuestions: ['a', 'b'], slice2: [] };
   assert.equal(viewCount(model, 'questions'), 3);
   assert.equal(viewCount(model, 'all'), 2);
+});
+
+const R = await import('../../src/core/record.js');
+const { stillCuttable, stuckWords } = await import('../../src/web/js/scope/words.js');
+const load = (name) => JSON.parse(readFileSync(new URL(`../core/fixtures/${name}.json`, import.meta.url)));
+
+const viewOf = (record, settings) => ({ record, totals: R.totals(record, settings), decisions: R.allDecisions(record), scenarios: { 1: R.scenarios(record, 1) } });
+
+test('“Nothing more can be cut” is said only when no card can go later or ship thin', () => {
+  const settings = { ...load('habit-project'), allowance: { n: 0.5 } };
+  const record = load('habit-record');
+  const view = viewOf(record, settings);
+  assert.ok(stillCuttable(view, settings).length > 0);
+  assert.equal(stuckWords(view, settings, 'product').title, 'No cut is enough');
+
+  const held = viewOf({ ...record, handoff: { by: 'Lane', at: '2026-12-04T08:00:00Z' } }, settings);
+  assert.deepEqual(stillCuttable(held, settings), []);
+  assert.equal(stuckWords(held, settings, 'product').title, 'Nothing more can be cut');
+});
+
+test('over the allowance, a person in the product seat is told whose an exception is', () => {
+  const settings = { ...load('habit-project'), allowance: { n: 0.5 } };
+  const view = viewOf(load('habit-record'), settings);
+  assert.match(stuckWords(view, settings, 'product').way, /Switch your seat to engineering to grant one, if that is you\./);
+  assert.doesNotMatch(stuckWords(view, settings, 'engineering').way, /Switch your seat/);
 });

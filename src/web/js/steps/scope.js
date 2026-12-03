@@ -9,6 +9,7 @@ import { flagName } from './common.js';
 import { long, short, range } from '../decide/words.js';
 import { badge, compose, openOnes, threadSections, threadsOfDecision, threadsOn } from '../decide/threads.js';
 import { repriceDialog } from './decide.js';
+import { overWhy, stuckWords } from '../scope/words.js';
 
 const LOGGED = { 'set-slice': 'moved', 'set-thin': 'thinned', reprice: 'repriced', 'sign-off': 'signed off', exception: 'granted an exception' };
 
@@ -122,9 +123,10 @@ export default {
       clear(head,
         h('div.doc-k', h('span', 'Scope'), h('span', '·'), h('b', `allowance ${t.allowance != null ? long(t.allowance, unit) : 'not set'}`), settings().allowance?.by ? h('span', `set by ${settings().allowance.by}`) : null),
         h('div.sco-title', h('h2', { class: { over: t.over && !ex } }, title),
-          h('button.btn', { type: 'button', class: { pri: go.ok }, disabled: !go.ok, title: go.ok ? '' : go.why, onclick: () => frame.go('layout') }, 'Lay it out on every device', icon('arrow'))),
-        h('p', lead),
-        !go.ok && !t.over ? h('p.sco-why', go.why) : null);
+          h('div.sco-go',
+            h('button.btn', { type: 'button', class: { pri: go.ok }, disabled: !go.ok, onclick: () => frame.go('layout') }, 'Lay it out on every device', icon('arrow')),
+            go.ok ? null : h('p.sco-why', go.why))),
+        h('p', lead));
     }
 
     function layoutReady() {
@@ -134,7 +136,10 @@ export default {
         const n = v.path.filter((d) => !v.record.choices[d.id]).length;
         return { ok: false, why: n ? `Decide the ${plural(n, 'open decision')} first.` : 'Confirm the facts in Decide first.' };
       }
-      if (!line('allowance').pass) return { ok: false, why: 'Slice 1 is over the allowance. Apply a cut, move a card, change a choice, or ask engineering for an exception.' };
+      if (!line('allowance').pass) {
+        const cut = proposal();
+        return { ok: false, why: overWhy(Array.isArray(cut) && cut.length > 0, seat()) };
+      }
       return { ok: true };
     }
 
@@ -428,11 +433,15 @@ export default {
       const secs = [];
       secs.push(h('div.sec', h('div.sec-k', h('span', 'Scope'), h('span.tag', t.allowance != null ? `allowance ${short(t.allowance, unit)}` : 'no allowance')),
         h('h3', t.over ? `${long(t.over, unit)} over${ex ? ', by exception' : ''}` : v.path.some((d) => !v.record.choices[d.id]) ? 'Slice 1 fits so far' : 'Slice 1 fits'),
-        h('p', t.over && ex ? `${ex.by} let slice 1 go over: ${ex.why} Cards can still move by hand.` : t.over ? 'Going over produces a proposed cut, never a rejection. Apply it, move cards by hand, change a choice in Decide, or ask engineering for an exception.' : 'Cards can still be moved to slice 2 by hand. A card marked must stays in slice 1.')));
+        h('p', t.over && ex ? `${ex.by} let slice 1 go over: ${ex.why} Cards can still move by hand.`
+          : t.over && cut?.stuck ? 'Going over is never a rejection, but here no proposed cut fits.'
+            : t.over ? 'Going over produces a proposed cut, never a rejection. Apply it, move cards by hand, change a choice in Decide, or ask engineering for an exception.' : 'Cards can still be moved to slice 2 by hand. A card marked must stays in slice 1.')));
       if (showCut) {
         if (cut?.stuck) {
-          secs.push(h('div.sec.sco-prop', { style: { '--d': 1 } }, h('h4', 'Nothing more can be cut'),
-            h('p', 'Every card left in slice 1 is required, locked or already at its thinnest. Two ways out: change a choice in Decide, or ask engineering for an exception.'),
+          const w = stuckWords(v, settings(), seat());
+          secs.push(h('div.sec.sco-prop', { style: { '--d': 1 } }, h('h4', w.title),
+            h('p', w.why),
+            h('p', { style: { marginTop: '8px' } }, w.way),
             h('button.btn.sm', { type: 'button', style: { marginTop: '8px' }, onclick: () => frame.go('decide') }, 'Change a choice')));
         } else if (Array.isArray(cut) && cut.length) {
           secs.push(h('div.sec.sco-prop', { style: { '--d': 1 } }, h('h4', 'Smallest cut that fits'),

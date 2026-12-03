@@ -1,0 +1,39 @@
+// What Scope says when slice 1 is over the allowance and no cut is proposed. Nothing here touches the page.
+
+import * as R from '/core/record.js';
+
+// only to ask core what a move would do: nothing made with it is kept
+const PROBE = { by: 'probe', seat: 'product', at: '1970-01-01T00:00:00.000Z' };
+
+/** The decisions of slice 1 that can still be moved later, or shipped thin, directly and with a saving. */
+export function stillCuttable(view, settings) {
+  const { record, totals } = view;
+  const saves = (op) => {
+    try { return R.totals(op().record, settings).slice1 < totals.slice1; } catch { return false; }
+  };
+  return view.scenarios[1]
+    .filter((s) => s.kind !== 'settled')
+    .map((s) => s.id)
+    .filter((id) => saves(() => R.setSlice(record, id, 2, PROBE)) || saves(() => R.setThin(record, id, true, PROBE)));
+}
+
+/** The panel for a slice that no proposed cut brings inside the allowance: { title, why, way }. */
+export function stuckWords(view, settings, seat) {
+  const left = stillCuttable(view, settings).length;
+  const exception = seat === 'engineering' ? 'propose another choice in Decide, or grant an exception below.'
+    : seat === 'lead' ? 'change a choice in Decide, or grant an exception below.'
+      : 'change a choice in Decide, or get an exception. An exception is engineering’s to grant. Switch your seat to engineering to grant one, if that is you.';
+  return {
+    title: left ? 'No cut is enough' : 'Nothing more can be cut',
+    why: left ? 'Slice 1 stays over the allowance even with every card that can still go later or ship thin.'
+      : 'Every card left in slice 1 is required, locked or already at its thinnest.',
+    way: `Two ways out: ${exception}`,
+  };
+}
+
+/** Why a slice over its allowance cannot be laid out yet, said beside the button. */
+export function overWhy(canCut, seat) {
+  const exception = seat === 'engineering' || seat === 'lead' ? 'grant an exception' : 'get an exception from engineering';
+  return canCut ? `Slice 1 is over the allowance. Apply the cut, move a card, change a choice, or ${exception}.`
+    : `Slice 1 is over the allowance. Change a choice, or ${exception}.`;
+}
