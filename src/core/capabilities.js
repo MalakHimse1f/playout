@@ -4,7 +4,7 @@
 
 import { surfaceBounds, surfaceFact } from '../../kits/surfaces/render.js';
 import {
-  Refused, allDecisions, askProposals, readyCheck, registerReadyCheck, slicePath, sliceOf,
+  Refused, allDecisions, askProposals, effects, readyCheck, registerReadyCheck, slicePath, sliceOf,
   surfaceInstances, totals, unregisterReadyCheck,
 } from './record.js';
 import { registerRenderExtension, unregisterRenderExtension } from './render.js';
@@ -141,7 +141,7 @@ export function cleanProposal(raw) {
 
 /** What the effective targets look like now: changes when a target or its oldest OS changes. */
 export function targetsBase(record, project) {
-  const list = featureTargets(record, project ?? {}).map((t) => `${t.id}@${t.min_os ?? ''}`);
+  const list = featureTargets(record, project ?? {}, effects).map((t) => `${t.id}@${t.min_os ?? ''}`);
   return hash(list.join('|'));
 }
 
@@ -189,7 +189,7 @@ export const findProposal = (record, id) => askProposals(record).find((p) => p.i
  * A target the proposal does not mention is "unknown": it needs evidence and is never read as an absence.
  */
 export function compareTargets(proposal, record, project) {
-  const active = featureTargets(record, project ?? {});
+  const active = featureTargets(record, project ?? {}, effects);
   return active.map((t) => {
     const p = proposal.targets.find((x) => x.target === t.id);
     const device = deviceName(t.id);
@@ -468,7 +468,7 @@ export function answerTargetSupport(record, proposalIdArg, target, input, who, p
   if (!['available', 'conditional', 'none'].includes(support)) refuse('A target supports it, supports it with conditions, or has no equivalent.');
   const source = cleanSource({ title: input.source, ref: input.ref });
   if (!source) refuse('Name the evidence.');
-  if (!featureTargets(record, project).some((t) => t.id === target)) refuse('That target is not in this feature.');
+  if (!featureTargets(record, project, effects).some((t) => t.id === target)) refuse('That target is not in this feature.');
   const next = structuredClone(record);
   const p = next.askProposals.find((x) => x.id === proposal.id);
   const at = p.targets.findIndex((t) => t.target === target);

@@ -45,7 +45,7 @@ const raw = {
 
 function kept(unit) {
   const settings = project(unit);
-  const record = read('habit-record.json');
+  const record = { ...read('habit-record.json'), targets: ['iphone', 'duo', 'web'] }; // the feature keeps every target
   const { record: next, proposal } = C.keepAskProposal(record, raw, { job: 'job1', question: 'Could we show this week’s workouts in a widget?', answer: 'Yes on iPhone.', footing: 'read', featureId: record.id }, product, settings);
   return { settings, record: next, proposal };
 }
@@ -77,6 +77,13 @@ test('a proposal never stores a credential, page text or an unsafe key', () => {
   const { proposal } = C.keepAskProposal(record, long, { job: 'j', answer: 'b'.repeat(5000) }, product, settings);
   assert.equal(proposal.targets[0].sources[0].text, undefined);
   assert.ok(proposal.answer.length <= 1200);
+});
+
+test('a feature that narrowed its targets compares only the targets it kept', () => {
+  const settings = project();
+  const record = { ...read('habit-record.json'), targets: ['iphone'] }; // this feature left the Duo and the web out
+  const { record: next, proposal } = C.keepAskProposal(record, raw, { job: 'jn', featureId: record.id }, product, settings);
+  assert.deepEqual(C.compareTargets(proposal, next, settings).map((r) => r.target), ['iphone']);
 });
 
 test('every effective target is compared: version-gated, supported, absent, and unknown kept apart', () => {

@@ -35,6 +35,9 @@ test('Ask keeps one proposal per run and leaves the spec intact; product adds it
   const product = await join(server, { name: 'Pat', seat: 'product' });
   const engineering = await join(server, { name: 'Morgan', seat: 'engineering' });
 
+  // The fixture's platforms fact keeps the iPhone only; this feature ships to both targets.
+  const both = await post(server, `${base}/op`, { op: 'setTargets', args: [['iphone', 'duo']] }, { remote, cookie: product });
+  assert.equal(both.status, 200, both.text);
   const first = (await call(server, 'GET', base)).json;
   const job = await finished(server, (await post(server, `${base}/ask`, { question: 'Could we show this week’s workouts in a widget?' })).json.job.id);
   assert.equal(job.state, 'done', job.error);
