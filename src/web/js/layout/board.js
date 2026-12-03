@@ -8,6 +8,7 @@ import { customLayout } from '/core/layout-studio.js';
 import { builtOf, frame, morphFrame, scenarioOf, sizeOf, wireOf } from './model.js';
 import { createPoseBar, createPosePlayer } from './posebar.js';
 import { maxDeviceSize, nextPose, posesFor, poseSummary, targetsOf } from './poses.js';
+import { createOutside } from './surfaces.js';
 import { wireNote } from './words.js';
 
 const PAD = 24;      // around the sheet
@@ -54,7 +55,9 @@ export function createBoard({ onOpen, onAdjust, tools = [], unfold = false }) {
   const body = h('div.ly-rows');
   const none = h('p.ly-nomatch', { hidden: true }, 'No screen matches these filters.');
   const sheet = h('div.ly-sheet', heads, body, none);
-  const scroll = h('div.ly-scroll.dots', sheet);
+  // Additions from Ask: surfaces, permission outcomes and absent targets, below the app's own screens.
+  const outside = createOutside({ onOpenScreen: (id) => data?.cols?.[0] && open(id, data.cols[0].key) });
+  const scroll = h('div.ly-scroll.dots', sheet, outside.el);
 
   // ---------- 3D poses stage on the board ----------
   const posePlayer = createPosePlayer({
@@ -369,6 +372,7 @@ export function createBoard({ onOpen, onAdjust, tools = [], unfold = false }) {
     none.hidden = want.length > 0;
     for (const r of want) if (r.el.classList.contains('wait')) { seen.unobserve(r.el); seen.observe(r.el); }
     rove();
+    outside.update(data);
     if (boardMode === 'poses') {
       paintPoseStage();
       fitPoseStage();

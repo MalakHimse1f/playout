@@ -1,7 +1,11 @@
 // The ask box: a question about the open feature, answered by an agent. It never changes the record's
 // decisions; the run's cost is noted like any run's.
 
+import * as C from '/core/capabilities.js';
+import * as R from '/core/record.js';
+import { formatOptionSize, isAgentTime } from '/core/sizing.js';
 import { api, jobId } from './api.js';
+import { keepProposal, registerCapabilitiesWeb, reviewAddition } from './capabilities.js';
 import { disclosure } from './controls.js';
 import { getState, select, subscribe } from './state.js';
 import { lookedAs, lookup, providerName } from './steps/common.js';
@@ -31,11 +35,23 @@ function thread(key) {
   return threads.get(key);
 }
 
-function keep(key) {
+function save(key) {
   try { sessionStorage.setItem(STORE + key, JSON.stringify(thread(key).slice(-20))); } catch { /* storage full or off: the visit still has it */ }
 }
 
-const changed = (key) => { keep(key); if (panel?.key === key) panel.paint(); };
+const changed = (key) => { save(key); if (panel?.key === key) panel.paint(); };
+
+/** Puts the answer's addition on the feature, so it survives a reload and can be reviewed and added. */
+async function keep(key, entry) {
+  const [p, f] = key.split('/');
+  entry.keeping = true;
+  delete entry.keepError;
+  const kept = await keepProposal(p, f, entry.job, entry.q);
+  entry.keeping = false;
+  if (kept?.id) entry.proposal = kept.id;
+  else entry.keepError = kept?.error ?? 'The addition could not be kept.';
+  changed(key);
+}
 
 // ---------- where an answer comes from ----------
 
@@ -70,6 +86,7 @@ function apply(key, entry, job) {
   entry.ended = Date.now();
   entry.state = job.state;
   if (job.state === 'done') Object.assign(entry, { result: job.result, looked: lookedFrom(entry, job) });
+  if (job.state === 'done' && job.result?.proposal && !entry.proposal) keep(key, entry);
   if (job.state === 'failed') entry.error = job.error ?? job.result?.errors?.at(-1) ?? 'The run failed without saying why.';
   changed(key);
   if (entry.state === 'done' && panel?.key !== key && currentKey() === key) toast('Your question has an answer.', { action: { label: 'Show', on: () => open() }, ms: 6000 });
@@ -139,7 +156,7 @@ function answerView(key, entry) {
     targets.length ? disclosure({
       key: `ak-more-${entry.at}`, cls: 'ak-more', summary: `On each target (${targets.length})`,
       // kept on the answer itself, so it stays open while the panel repaints
-      open: entry.targetsOpen, onToggle: (on) => { entry.targetsOpen = on; keep(key); },
+      open: entry.targetsOpen, onToggle: (on) => { entry.targetsOpen = on; save(key); },
       body: targets.map((t) => h('div.ak-t',
         h('b', t.name || t.target, t.exists ? null : h('i.tag', 'no equivalent')),
         h('dl', [['Shows', t.shows], ['Taps', t.taps], ['Updates', t.updates], ['Needs', (t.needs ?? []).join(', ')]]
@@ -147,10 +164,44 @@ function answerView(key, entry) {
     }) : null,
     result.adds?.length ? h('div.ak-adds', h('b', `It would add ${plural(result.adds.length, 'piece')} of work. Nothing was added.`),
       result.adds.map((a) => h('div.ak-add', h('span', h('strong', a.title), h('em', a.why)),
-        a.cost ? h('span.ak-cost', { title: a.cost.basis ?? '' }, `${a.cost.n} ${a.cost.n === 1 ? unit.replace(/s$/, '') : unit}`, a.cost.lo != null ? h('small', `${a.cost.lo} to ${a.cost.hi}`) : null) : null))) : null,
+        a.cost ? h('span.ak-cost', { title: a.cost.basis ?? '' }, isAgentTime(unit)
+          ? formatOptionSize(a.cost.size)
+          : [`${a.cost.n} ${a.cost.n === 1 ? unit.replace(/s$/, '') : unit}`, a.cost.lo != null ? h('small', `${a.cost.lo} to ${a.cost.hi}`) : null]) : null))) : null,
     result.sources?.length ? h('p.ak-src', 'Sources: ', result.sources.map((s) => (s.ref ? `${s.title} (${s.ref})` : s.title)).join('; ')) : null,
     result.notes?.length ? h('ul.ak-notes', result.notes.map((n) => h('li', n))) : null,
+    result.proposal ? additionView(key, entry) : null,
   ];
+}
+
+/** The foot of an answer that proposes an addition: where it stands, and Review addition. */
+function additionView(key, entry) {
+  const { feature, project } = getState();
+  const record = feature?.record;
+  const proposal = entry.proposal && record ? R.askProposals(record).find((p) => p.id === entry.proposal) : null;
+  if (entry.keeping) return h('div.ak-rev', h('p', 'Keeping this addition on the feature'));
+  if (!proposal) {
+    return h('div.ak-rev.bad', h('p', entry.keepError ?? 'This addition is not on the feature yet.'),
+      entry.job ? h('button.btn.sm', { type: 'button', data: { k: `ak-keep-${entry.at}` }, onclick: () => keep(key, entry) }, 'Keep this addition') : null);
+  }
+  const active = C.additionActive(record, proposal) && C.appliedFor(record, proposal.key)?.id === proposal.id;
+  const other = !active && C.appliedFor(record, proposal.key) && C.additionActive(record, C.appliedFor(record, proposal.key));
+  const missing = active ? (C.activeAdditions(record, project?.settings ?? {}).find((a) => a.proposal.id === proposal.id)?.missing.length ?? 0) : 0;
+  const state = active
+    ? (missing ? `In slice 1. ${missing === 1 ? 'One outcome needs' : `${missing} outcomes need`} describing.` : 'In slice 1.')
+    : other ? 'An earlier answer about this is already in slice 1.' : 'Not in the slice. Nothing was added.';
+  return h('div.ak-rev', h('p', state),
+    h('button.btn.sm', { type: 'button', data: { k: `ak-review-${entry.at}` }, onclick: () => reviewAddition(proposal.id) }, active ? 'Review the addition' : 'Review addition'));
+}
+
+/** Answers kept on the feature that this visit does not have, newest last: they survive a reload. */
+function keptEntries(list) {
+  const record = getState().feature?.record;
+  if (!record) return [];
+  const known = new Set(list.map((e) => e.proposal).filter(Boolean));
+  return R.askProposals(record).filter((p) => !known.has(p.id)).map((p) => ({
+    q: p.question || 'Earlier question', at: Date.parse(p.createdAt) || 0, state: 'done', proposal: p.id, kept: true,
+    result: { answer: p.answer || 'An earlier answer.', footing: p.footing ?? 'assumed', sources: p.sources ?? [], per_target: [], adds: [], notes: [], proposal: true },
+  }));
 }
 
 function entryView(key, entry) {
@@ -208,7 +259,7 @@ function open() {
 
   let count = -1;
   function paint() {
-    const list = thread(key);
+    const list = [...keptEntries(thread(key)), ...thread(key)];
     const had = log.contains(document.activeElement) ? document.activeElement : null;
     const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
     clear(log, list.length
@@ -253,10 +304,13 @@ function open() {
   const timer = setInterval(() => { for (const c of log.querySelectorAll('.ak-clock')) c.textContent = clock(Date.now() - Number(c.dataset.at)); }, 500);
   cleanups.push(() => clearInterval(timer));
   cleanups.push(select(() => currentKey(), (now) => { if (now !== key) close(); }, { now: false }));
+  // An addition added, cut or described elsewhere changes what the foot of its answer says.
+  cleanups.push(select((s) => s.view?.fingerprint, () => paint(), { now: false }));
 }
 
 /** The top bar button, shown while a feature is open. `cleanups` takes what has to stop when the bar goes. */
 export function askButton(cleanups) {
+  registerCapabilitiesWeb();
   const toggle = () => (panel && panel.key === currentKey() ? panel.close() : open());
   const btn = h('button.btn.sm.quiet.ak-btn', {
     type: 'button', hidden: true, onclick: toggle,
