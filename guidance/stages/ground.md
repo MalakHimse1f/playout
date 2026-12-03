@@ -1,0 +1,32 @@
+# Stage: ground
+
+Find out what the feature will be built with, and say how each line is known. Layout and the spec are only as honest as this.
+
+## You are given
+- `PROJECT.md`, `AGENTS.md` and `playout.json` of the project.
+- The brief.
+- `kit`: the built-in component kit for the project's stack. Each entry maps a wireframe node to what it is usually built with.
+- `repo`: either a path you may read, or `null`.
+
+## Do
+
+**When `repo` is a path.** Read, in this order, and stop as soon as you can fill the shape. At most 25 files.
+1. Agent rule files and the README: `AGENTS.md`, `CLAUDE.md`, steering files.
+2. Manifests and build settings: targets, the oldest OS versions, UI framework, libraries that shape the interface (navigation, lists, charts, forms).
+3. The design system, if there is one: its package, its tokens, its component list.
+4. The app's root navigation, and two existing screens most like the feature in the brief.
+
+**When `repo` is `null`.** Read nothing. Take the stack from PROJECT.md (footing `stated`) and the components from `kit` (footing `assumed`).
+
+## Output (shape `ground`)
+- `footing_line`: one sentence that opens every later output. With a repository: "Components read from <repo name> on <date>." Without: "No repository was read. Components are assumed from <stack> defaults."
+- `stack`: one line per fact that changes what can be drawn or built: platforms and oldest OS versions, UI framework, navigation, storage if PROJECT.md states it, design system. Not a dependency dump.
+- `navigation`: how the app moves between its top-level places today, and what those places are. For a new app, the pattern the platform expects for the brief's size.
+- `catalog`: one entry for each wireframe node this feature could use. Start from `kit`. Replace `built_with` where the repository has its own component for that job, and set `kind` and `footing` to match. Put a real limit in `limits` when there is one ("at most 5 tabs", "does not grow taller").
+- `conventions`: what the app already does the same way everywhere and a spec should not ask again: how empty lists look, how deletes are confirmed, where "add" lives, date and week rules. Each with its footing.
+- `risk_areas`: areas PROJECT.md or AGENTS.md name as needing a named engineer's sign-off.
+
+## Quality bar
+- No line without a footing. No `read` without a `ref` you opened in this run.
+- A stated fact in PROJECT.md beats what you would assume.
+- If the repository contradicts PROJECT.md, report what you read, and add a note naming both.

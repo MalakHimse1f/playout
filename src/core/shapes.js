@@ -1,0 +1,220 @@
+// Stage output contracts. One source of truth:
+//   - validate.js checks agent output against these shapes
+//   - describe.js prints them into each stage prompt
+//
+// Shape language
+//   'string' | 'number' | 'boolean' | 'any'      a primitive, or anything
+//   'id'                                         a string matching /^[a-z0-9][a-z0-9-]*$/
+//   ['enum', 'a', 'b']                           one of the listed strings
+//   [shape]                                      an array of that shape
+//   { key: shape, 'key?': shape }                an object; a key ending in ? is optional; no other keys allowed
+//   ['union', 'tag', { a: {..}, b: {..} }]       an object whose `tag` field picks the variant
+//   ['ref', 'Name']                              a named shape from DEFS (allows recursion)
+
+export const FOOTING = ['enum', 'read', 'stated', 'assumed'];
+export const FLAGS = ['enum', 'new-infrastructure', 'billing', 'data-model', 'navigation', 'privacy', 'release'];
+export const STATES = ['enum', 'empty', 'loading', 'error', 'offline'];
+
+const Source = { title: 'string', 'ref?': 'string' };
+
+// What choosing an answer or an option does elsewhere.
+const Effect = ['union', 't', {
+  given: { from: 'string', to: 'string' },              // rewrite this phrase in every Given
+  adds: { d: 'id', why: 'string' },                     // decision d is now needed
+  drops: { d: 'id', why: 'string' },                    // decision d is no longer needed
+  rules_out: { d: 'id', o: 'id', why: 'string' },       // option o of decision d can no longer be chosen
+  cost: { d: 'id', o: 'id', add: 'number', why: 'string' }, // option o of decision d costs this much more (or less)
+  measure: { text: 'string' },                          // the measure the feature is judged by
+  targets: { keep: ['string'] },                        // target ids the feature ships to
+}];
+
+const Cost = { n: 'number', lo: 'number', hi: 'number', basis: 'string' };
+
+// How a required state is covered for one option.
+const StateFill = { s: STATES, how: ['enum', 'then', 'convention', 'na'], text: 'string' };
+
+// ---------- wireframe format (see guidance/wire.md) ----------
+const Tab = { label: 'string', 'icon?': 'string' };
+const NavItem = { 'icon?': 'string', 'label?': 'string', 'id?': 'id' };
+const base = { 'id?': 'id', 'w?': ['enum', '1/4', '1/3', '1/2', '2/3', '3/4', 'full'] };
+const kids = { c: [['ref', 'Node']] };
+
+const Node = ['union', 't', {
+  section: { ...base, 'title?': 'string', 'footer?': 'string', ...kids },
+  list: { ...base, ...kids },
+  card: { ...base, ...kids },
+  h: { ...base, 'align?': ['enum', 'top', 'center', 'bottom'], ...kids },
+  v: { ...base, ...kids },
+  grid: { ...base, cols: 'number', ...kids },
+  text: { ...base, v: 'string', 's?': ['enum', 'large-title', 'title', 'headline', 'body', 'caption'], 'dim?': 'boolean' },
+  row: { ...base, title: 'string', 'sub?': 'string', 'lead?': 'string', 'trail?': 'string', 'value?': 'string' },
+  button: { ...base, label: 'string', 'kind?': ['enum', 'primary', 'secondary', 'plain', 'destructive'], 'icon?': 'string' },
+  seg: { ...base, items: ['string'], active: 'number' },
+  field: { ...base, label: 'string', 'value?': 'string', 'hint?': 'string' },
+  toggle: { ...base, label: 'string', on: 'boolean' },
+  stepper: { ...base, label: 'string', value: 'string' },
+  picker: { ...base, label: 'string', value: 'string' },
+  chips: { ...base, items: ['string'], 'on?': ['number'] },
+  week: { ...base, days: ['string'], marks: ['string'] },
+  month: { ...base, 'title?': 'string', 'marks?': ['string'] },
+  progress: { ...base, v: 'number', 'label?': 'string' },
+  ring: { ...base, v: 'number', 'label?': 'string' },
+  chart: { ...base, kind: ['enum', 'bar', 'line', 'heat'], 'label?': 'string' },
+  stat: { ...base, label: 'string', value: 'string', 'sub?': 'string' },
+  banner: { ...base, text: 'string', 'action?': 'string' },
+  empty: { ...base, title: 'string', 'text?': 'string', 'action?': 'string' },
+  image: { ...base, 'label?': 'string', 'ratio?': 'string' },
+  divider: { ...base },
+  spacer: { ...base },
+  custom: { ...base, name: 'string', 'label?': 'string', 'lines?': 'number' },
+}];
+
+const Nav = { title: 'string', 'large?': 'boolean', 'back?': 'string', 'lead?': [NavItem], 'trail?': [NavItem] };
+const Sheet = { 'title?': 'string', detent: ['enum', 'medium', 'large'], 'lead?': [NavItem], 'trail?': [NavItem], body: [['ref', 'Node']] };
+const Alert = { title: 'string', 'text?': 'string', actions: ['string'] };
+const Pane = { role: ['enum', 'sidebar', 'content', 'detail'], w: ['enum', '1/3', '2/5', '1/2', '3/5', '2/3'], 'nav?': Nav, body: [['ref', 'Node']] };
+
+// One screen in one state. Use `body` for a single column, or `panes` for a wide state. Never both.
+const Screen = {
+  'nav?': Nav,
+  'tabs?': { items: [Tab], active: 'number' },
+  'body?': [['ref', 'Node']],
+  'panes?': [Pane],
+  'sheet?': Sheet,
+  'alert?': Alert,
+  'notes?': [{ 'part?': 'id', text: 'string' }],
+};
+
+export const DEFS = { Node, Screen, Effect, Cost, Source, StateFill };
+
+// ---------- stage outputs ----------
+export const STAGES = {
+  // What the project is built with, and how that is known.
+  ground: {
+    footing_line: 'string',
+    stack: [{ k: 'string', v: 'string', footing: FOOTING, 'ref?': 'string' }],
+    navigation: { pattern: 'string', places: ['string'], footing: FOOTING, 'ref?': 'string' },
+    catalog: [{
+      node: 'string', name: 'string', built_with: 'string',
+      kind: ['enum', 'sdk', 'design-system', 'custom'],
+      'limits?': 'string', footing: FOOTING, 'ref?': 'string',
+    }],
+    conventions: [{ id: 'id', text: 'string', footing: FOOTING, 'ref?': 'string' }],
+    risk_areas: ['string'],
+    notes: ['string'],
+  },
+
+  research: {
+    summary: 'string',
+    findings: [{ id: 'id', claim: 'string', detail: 'string', footing: FOOTING, sources: [Source] }],
+    settled: [{ id: 'id', text: 'string', source: 'string', footing: FOOTING }],
+    notes: ['string'],
+  },
+
+  facts: {
+    facts: [{
+      id: 'id',
+      kind: ['enum', 'audience', 'outcome', 'data', 'platforms', 'constraint', 'dependency'],
+      q: 'string', found: 'string', footing: FOOTING, 'ref?': 'string',
+      answers: [{ id: 'id', label: 'string', detail: 'string', needs_eng: 'boolean', effects: [['ref', 'Effect']] }],
+      proposed: 'id', why: 'string',
+    }],
+    notes: ['string'],
+  },
+
+  decisions: {
+    decisions: [{
+      id: 'id', kind: ['enum', 'screen', 'system'],
+      title: 'string', given: 'string', when: 'string',
+      why: 'string',                       // why this is the team's to decide
+      must: 'boolean',                     // the feature cannot work without an answer to this
+      'screen?': 'id',                     // the screen this decision lives on
+      'needs?': [{ ref: 'id', is: 'id' }], // only on the path when that fact or decision has that answer
+      options: [{
+        id: 'id', name: 'string', then: 'string',
+        cost: ['ref', 'Cost'],
+        thin: 'boolean',                   // the thinnest option that still works
+        'builds_on?': 'id',                // the thinner option this one can be built on later
+        tradeoff: 'string', evidence: 'string', footing: FOOTING,
+        needs_eng: 'boolean', flags: [FLAGS],
+        states: [['ref', 'StateFill']],
+        effects: [['ref', 'Effect']],
+        'wire?': ['ref', 'Screen'],        // required when kind is screen
+      }],
+      proposed: 'id', reason: 'string',
+    }],
+    settled: [{ id: 'id', text: 'string', source: 'string', footing: FOOTING }],
+    notes: ['string'],
+  },
+
+  layout: {
+    footing_line: 'string',
+    fixture: 'any',                        // the sample data every wireframe and the app's demo mode show
+    parts: [{ id: 'id', name: 'string', node: 'string', built_with: 'string', footing: FOOTING }],
+    screens: [{
+      id: 'id', name: 'string', route: 'string', scenarios: ['id'],
+      states: [{ target: 'string', state: 'string', 'same_as?': 'string', 'screen?': ['ref', 'Screen'] }],
+    }],
+    flows: [{ from: 'id', action: 'string', to: 'id' }],
+    notes: ['string'],
+  },
+
+  plan: {
+    orders: [{
+      id: 'id', title: 'string',
+      kind: ['enum', 'scenario', 'enabling'],
+      'scenario?': 'id',
+      goal: 'string', est: 'number',
+      owner: ['enum', 'agent', 'person'],
+      waits: ['id'], touches: ['string'], screens: ['id'], parts: ['id'],
+      dont: ['string'], stop: ['string'], done: ['string'],
+    }],
+    notes: ['string'],
+  },
+
+  build: {
+    done: 'boolean',
+    summary: 'string',
+    files: ['string'],
+    checks: [{ cmd: 'string', ok: 'boolean', 'note?': 'string' }],
+    choices: [{ what: 'string', why: 'string' }],   // engineering choices the builder made
+    questions: ['string'],                           // product questions it could not answer from the spec
+  },
+
+  review: {
+    verdict: ['enum', 'pass', 'fix'],
+    findings: [{
+      sev: ['enum', 'blocker', 'major', 'minor'],
+      area: ['enum', 'scenario', 'layout', 'code', 'simplicity', 'tests'],
+      where: 'string', what: 'string', fix: 'string',
+    }],
+    notes: ['string'],
+  },
+
+  // Interactive stages (web app)
+  ask: {
+    answer: 'string',
+    per_target: [{ target: 'string', name: 'string', exists: 'boolean', shows: 'string', taps: 'string', updates: 'string', needs: ['string'] }],
+    adds: [{ title: 'string', why: 'string', cost: ['ref', 'Cost'] }],
+    sources: [Source], footing: FOOTING,
+    notes: ['string'],
+  },
+
+  draft: {
+    question: 'string',                    // one clarifying question, or '' when none is needed
+    versions: [{
+      id: 'id', name: 'string', kind: ['enum', 'new-option', 'other-option', 'cut'],
+      'option?': 'any',                    // a full option (decisions shape) when kind is new-option
+      'pick?': 'id', 'slice?': 'number',
+      why: 'string',
+    }],
+    notes: ['string'],
+  },
+
+  setup: {
+    reply: 'string',
+    changes: [{ file: ['enum', 'PROJECT.md', 'AGENTS.md', 'playout.json'], why: 'string', 'find?': 'string', replace: 'string' }],
+    refused: [{ asked: 'string', guarantee: 'number', instead: 'string' }],
+    notes: ['string'],
+  },
+};

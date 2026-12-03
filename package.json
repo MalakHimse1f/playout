@@ -1,0 +1,13 @@
+{
+  "name": "playout",
+  "version": "0.1.0",
+  "description": "Decide a feature by watching it play out. Self-hosted: runs on your own agent subscriptions.",
+  "type": "module",
+  "private": true,
+  "bin": { "playout": "bin/playout.js" },
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node bin/playout.js",
+    "test": "node --test"
+  }
+}
