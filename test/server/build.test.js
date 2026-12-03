@@ -52,6 +52,41 @@ test('per-order: one writing agent per order, a wave side by side, and a person\
   assert.deepEqual(ctx.record.runs.at(-1).usage, usage);
 });
 
+test('the screenshot command is handed over complete, with a file that lists the screens of the call\'s orders', async (t) => {
+  const { ctx, calls } = await planned(t, { over: { checks: { build: 'tools/build.sh', test: 'tools/test.sh', screens: 'node tools/screens.mjs' } } });
+  await runBuild(ctx, { orders: ['form'] });
+  const [call] = calls();
+  const folder = '.playout/features/habit-tracker';
+  assert.match(call.prompt, new RegExp(`## check commands \\(the only commands that go in \`checks\`\\)\\ntools/build\\.sh\\ntools/test\\.sh\\nnode tools/screens\\.mjs ${folder}/out/screens-form\\.json\\n`));
+  assert.match(call.prompt, new RegExp(`## screenshots\\n.*Run it as written\\. It saves one picture for each screen and state in ${folder}/build-shots/form/, named`));
+  // The agent may run the command with that file: the runner allows a command with and without arguments.
+  assert.deepEqual(call.commands, ['tools/build.sh', 'tools/test.sh', 'node tools/screens.mjs']);
+  assert.equal(call.addDirs, undefined);
+  assert.deepEqual(JSON.parse(readOut(ctx, 'out/screens-form.json')), {
+    out: `${folder}/build-shots/form`,
+    today: '2026-12-03',
+    states: [{ target: 'iphone', state: 'portrait' }],
+    screens: [{ id: 'habit-form', route: '/habits/new' }],
+  });
+  // The review's own file still lists every screen, and its pictures go elsewhere.
+  assert.equal(JSON.parse(readOut(ctx, 'out/screens.json')).screens.length, 2);
+  assert.equal(JSON.parse(readOut(ctx, 'out/screens.json')).out, `${folder}/shots`);
+});
+
+test('an order without a screen, and a screenshot command the agent may not run, get no such file', async (t) => {
+  const build = { ...outputs.build, checks: [{ cmd: 'tools/build.sh', ok: true }] };
+  const { ctx, calls } = await planned(t, { build, over: { checks: { build: 'tools/build.sh', screens: 'node tools/screens.mjs' } } });
+  // "streak" draws no screen.
+  await runBuild(ctx, { orders: ['form', 'history', 'streak'], standIn: true });
+  const streak = calls().find((c) => c.about.orders.includes('streak'));
+  assert.doesNotMatch(streak.prompt, /## screenshots/);
+  assert.match(streak.prompt, /\nnode tools\/screens\.mjs\n/);
+
+  const piped = await planned(t, { over: { checks: { build: 'tools/build.sh', screens: 'node tools/screens.mjs | tee log' } } });
+  await runBuild(piped.ctx, { orders: ['form'] });
+  assert.doesNotMatch(piped.calls()[0].prompt, /## screenshots/);
+});
+
 test('inflight 1 builds one order at a time, and done orders are not built again', async (t) => {
   const { ctx, calls, seen } = await planned(t, { over: { playbook: { inflight: 1 } } });
   await runBuild(ctx);

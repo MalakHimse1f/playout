@@ -3,6 +3,7 @@ import path from 'node:path';
 
 import { STAGES } from '../core/shapes.js';
 import { buildPrompt } from './prompt.js';
+import { folders, fromRepo, writeScreensManifest } from './shots.js';
 import { actor, askForShape, emit, now, recordRun, routeFor, summary, update, useCore } from './stage.js';
 import { featureDir, readJson, writeJson } from './store.js';
 
@@ -66,6 +67,27 @@ function commandsFor(ctx, label) {
   return all.filter((command) => PLAIN_COMMAND.test(command));
 }
 
+/**
+ * The screenshot command as a build call runs it: with a file that lists the screens of its orders in every
+ * state. Without it each agent has to work out the file for itself, and one that runs the command as written fails.
+ * Null when the project has no such command the agent may run, or the orders have no screen.
+ */
+function shotsFor(ctx, ids) {
+  const command = ctx.project.settings.checks?.screens;
+  const { layout, plan } = ctx.record.stage;
+  const screens = [...new Set(plan.orders.filter((o) => ids.includes(o.id)).flatMap((o) => o.screens))];
+  if (!command || !PLAIN_COMMAND.test(command) || !layout || !screens.length) return null;
+  const name = (ids.length === 1 ? ids[0] : `${ids[0]}-and-${ids.length - 1}-more`).replace(/[^\w-]+/g, '-');
+  const file = fromRepo(ctx, writeScreensManifest(ctx, { screens, name }));
+  const folder = path.join(folders(ctx).buildShots, name);
+  return {
+    command: `${command} ${/\s/.test(file) ? `"${file}"` : file}`,
+    folder: fromRepo(ctx, folder),
+    // Pictures kept outside the repository are still the agent's to look at.
+    addDirs: path.relative(ctx.project.repoDir, folder).startsWith('..') ? [folder] : undefined,
+  };
+}
+
 /** One agent call that changes the repository for the given orders. */
 export async function buildCall(ctx, ids, { route, stage = 'build', findings } = {}) {
   const started = Date.now();
@@ -75,15 +97,17 @@ export async function buildCall(ctx, ids, { route, stage = 'build', findings } =
   const call = { ...ctx, about: { orders: ids } };
   const { build, test, screens } = ctx.project.settings.checks ?? {};
   const projectChecks = [build, test, screens].filter(Boolean);
+  const shots = shotsFor(ctx, ids);
   emit(call, 'stage-start', label, `${route.provider} ${route.model ?? ''} ${route.effort ?? ''}`.trim());
   const ask = await askForShape(call, {
     label,
     route,
-    ...(await buildPrompt('build', { project: ctx.project, record: ctx.record, core, extra: { orders: ids, findings } })),
+    ...(await buildPrompt('build', { project: ctx.project, record: ctx.record, core, extra: { orders: ids, findings, shots } })),
     shape: STAGES.build,
     check: (value) => core.checkStage('build', value, { commands: projectChecks }),
     tools: 'write',
     cwd: ctx.project.repoDir,
+    addDirs: shots?.addDirs,
     commands: commandsFor(call, label),
     // The work is already on disk: a repair only has to restate the reply.
     repairTools: 'none',

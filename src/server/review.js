@@ -9,41 +9,15 @@ import { buildCall } from './build.js';
 import { buildPrompt } from './prompt.js';
 import { killTree, whenDone } from './runner/lib/proc.js';
 import { redact } from './runner/lib/redact.js';
+import { folders, shotStates, writeScreensManifest } from './shots.js';
 import { askForShape, emit, now, recordRun, routeFor, summary, useCore, useSheets } from './stage.js';
-import { addMetric, featureDir, isSource, readJson, repoFiles, replaceFolder, writeJson } from './store.js';
+import { addMetric, isSource, readJson, repoFiles, replaceFolder, writeJson } from './store.js';
 
 const CHECK_TIMEOUT_MS = 20 * 60_000;
 const OUTPUT_LINES = 60;
 const LINE_CHARS = 2000;
 
-export function folders(ctx) {
-  const feature = featureDir(ctx.projectDir, ctx.featureId);
-  return { feature, out: path.join(feature, 'out'), wires: path.join(feature, 'out', 'wires'), shots: path.join(feature, 'shots'), compare: path.join(feature, 'compare') };
-}
-
-/** Each (target, state) the layout draws. */
-export function shotStates(layout) {
-  const seen = new Map();
-  for (const screen of layout.screens) {
-    for (const { target, state } of screen.states) seen.set(`${target}/${state}`, { target, state });
-  }
-  return [...seen.values()];
-}
-
-/** Writes out/screens.json, the input of the project's screenshot command. */
-export function writeScreensManifest(ctx) {
-  const layout = ctx.record.stage.layout;
-  const { out, shots } = folders(ctx);
-  const relative = path.relative(ctx.project.repoDir ?? ctx.projectDir, shots).replaceAll('\\', '/');
-  const file = path.join(out, 'screens.json');
-  writeJson(file, {
-    out: relative,
-    today: typeof layout.fixture?.today === 'string' ? layout.fixture.today : now().slice(0, 10),
-    states: shotStates(layout),
-    screens: layout.screens.map((s) => ({ id: s.id, route: s.route })),
-  });
-  return file;
-}
+export { folders, shotStates, writeScreensManifest };
 
 /**
  * Draws the wireframes with a contact sheet per state and, with `compare`, puts each beside its screenshot.

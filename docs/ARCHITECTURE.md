@@ -246,6 +246,8 @@ playout providers                         what is installed and signed in
 ```
 It writes `<out>/<screen>__<target>__<state>.png` and `<out>/shots.json` (`[{ screen, target, state, ok, file, ms, error? }]`).
 
+A build call is handed the same command complete (`src/server/shots.js`): `<command> <path to out/screens-<order>.json>`, a file that lists only the screens of that call's orders, in every state, with `out` set to `.playout/features/<id>/build-shots/<order>`. The agent runs it as written and looks at those pictures. They are kept apart from the review's `shots/`. An order without a screen, or a screenshot command that is not a plain command, gets no file.
+
 A review runs `checks.build`, `checks.test` and `checks.screens` in that order. After a failed build the other two are not started, since they cannot pass without it. In `review.json` a check is `{ name, cmd, ok, code, ms, timed_out, output }`; one that was not started has `ok: null`, `ms: 0` and `not_run`, the reason, and counts as neither passed nor failed. The screenshot report then carries `not_run` too, and pictures of an earlier run are removed.
 
 ## 8. An attempt (the measuring loop)
