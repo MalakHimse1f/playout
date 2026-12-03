@@ -1,4 +1,4 @@
-// The settings page: set-up by asking, then every section of the project's two files and playout.json.
+// The settings page: every section of the project's two files and playout.json, each with help from an agent in place.
 // This file only puts them together: navigation, the save bar, the guard against losing work, and who may change what.
 //
 //   mountSettings(root, { project, section }, { navigate }) → { unmount, update }
@@ -17,9 +17,23 @@ import { agentsSection } from './agents.js';
 import { checksSection } from './checks.js';
 import { kitsSection } from './kits.js';
 import { setupBox } from './setup.js';
+import { createKitDialog } from './kit-create.js';
 import { historyViews } from './history.js';
 import { featureRecords, readyChanges } from './records.js';
 import { repaint } from './parts.js';
+
+// What help from an agent offers in each section: lines that start the request, in the section's own terms.
+const HELP = {
+  about: { hints: ['Describe the app in two sentences for agents.', 'Say who uses it and why.'], placeholder: 'Rename the project to Habit Coach and describe it for agents.' },
+  product: { hints: ['Our users are night-shift nurses.', 'The outcome is fewer missed doses.'], placeholder: 'Our users are nurses on night shifts. Success is fewer missed doses.' },
+  platforms: { hints: ['We ship iPhone and Android, portrait only.', 'Add the web app at desktop width.'], placeholder: 'We ship iPhone and Android in portrait. Add the web at desktop width.' },
+  team: { hints: ['Agents ask before adding a dependency.', 'Use our logger, never console.log.'], placeholder: 'Agents ask before adding a dependency, and every screen has an empty state.' },
+  allowance: { hints: ['Our limit is one two-week sprint.', 'Count size in points.'], placeholder: 'Our limit is one two-week sprint.' },
+  playbook: { hints: ['We write user stories, not Gherkin.', 'Nothing ships without a privacy sign-off.'], placeholder: 'We write user stories. Nothing ships without a privacy sign-off.' },
+  agents: { hints: ['Use the cheapest model for research.', 'Review every build with Codex.'], placeholder: 'Use a cheaper model for research and review every build with Codex.' },
+  checks: { hints: ['Run npm test after each build.', 'Lint with npm run lint.'], placeholder: 'Run npm test and npm run lint after each build.' },
+  kits: { hints: ['New features use our Atlas kit.'], placeholder: 'New features use our Atlas kit.' },
+};
 
 const GROUPS = [
   { name: 'The product', items: [['about', 'About'], ['product', 'What it is', 'PROJECT.md'], ['platforms', 'Where it ships']] },
@@ -57,9 +71,9 @@ export function mountSettings(root, { project: projectId, section }, { navigate 
       history.replaceState(null, '', ctx.href(id, receipt));
       goTo(id);
     },
+    /** Asks for a team kit, or for a new revision of `id`: a dialog of its own, with the agent switcher. */
     askKit(id) {
-      built.setup.openKit(id);
-      ctx.go('setup');
+      createKitDialog(ctx, { previous: id ?? null });
     },
     showKit(id) {
       const kits = built.sections.find((s) => s.id === 'kits');
@@ -107,16 +121,20 @@ export function mountSettings(root, { project: projectId, section }, { navigate 
     const team = fileEditor(ctx, 'AGENTS.md');
     built.editors = { product, team };
     built.sections = [aboutSection(ctx), product, platformsSection(ctx), team, allowanceSection(ctx), playbookSection(ctx), agentsSection(ctx), checksSection(ctx), kitsSection(ctx)];
-    built.setup = setupBox(ctx);
+    built.setup = setupBox(ctx, { onClose: () => showGeneral(false) });
+    built.help = new Map(); // section id → its help box, made the first time it is opened
     built.history = historyViews(ctx);
     built.banner = h('div');
-    built.head = h('header.st-h', h('h1', 'Settings'), h('p', 'What every agent reads before it works on this project. Set it up by asking, or change it by hand. It is all saved as files in the project.'));
+    built.describe = h('button.btn.st-describe', { type: 'button', data: { k: 'st-describe' }, onclick: () => showGeneral(built.setup.el.hidden, true) }, icon('agent'), 'Describe how your team works');
+    built.head = h('header.st-h', h('div', h('h1', 'Settings'), h('p', 'What every agent reads before it works on this project. Change it by hand, or ask an agent for help in any section. It is all saved as files in the project.')), built.describe);
+    built.setup.el.hidden = !built.setup.busy() && section !== 'setup';
     for (const s of built.sections) if (s.footer) s.el.append(s.footer());
+    for (const s of built.sections) addHelp(s);
     clear(body, built.head, built.banner, built.setup.el, built.sections.map((s) => s.el), built.history.journal, built.history.chart);
     [built.head, built.setup.el, ...built.sections.slice(0, 3).map((s) => s.el)].forEach((el, i) => enter(el, { i, y: 14 }));
 
     cleanups.push(drafts.settings.on(() => syncAll()));
-    cleanups.push(product.destroy, team.destroy, () => built.setup.destroy(), built.history.destroy, built.sections.find((s) => s.id === 'kits').destroy);
+    cleanups.push(product.destroy, team.destroy, () => built.setup.destroy(), () => { for (const box of built.help.values()) box.destroy(); }, built.history.destroy, built.sections.find((s) => s.id === 'kits').destroy);
     paintNav();
     requestAnimationFrame(() => {
       for (const e of Object.values(built.editors)) e.resize();
@@ -128,6 +146,40 @@ export function mountSettings(root, { project: projectId, section }, { navigate 
     });
   }
 
+  /** The box for describing the whole team: shown from the page head, and while its run or proposal is open. */
+  function showGeneral(on, focus = false) {
+    const box = built.setup.el;
+    if (on === !box.hidden) { if (on && focus) built.setup.focus(); return; }
+    box.hidden = !on;
+    built.describe.setAttribute('aria-expanded', String(on));
+    if (on) { enter(box, { y: 10 }); if (focus) built.setup.focus(); }
+  }
+
+  /** A help button in the section's head, and the help box it opens under the head, in place. */
+  function addHelp(s) {
+    const head = s.el.querySelector(':scope > .st-sec-h');
+    if (!head || !HELP[s.id]) return;
+    const title = s.el.getAttribute('aria-label') ?? s.id;
+    const host = h('div.st-help-box');
+    host.hidden = true;
+    const toggle = (open) => {
+      let box = built.help.get(s.id);
+      if (open && !box) {
+        box = setupBox(ctx, { focus: title, ...HELP[s.id], onClose: () => toggle(false) });
+        built.help.set(s.id, box);
+        host.append(box.el);
+      }
+      host.hidden = !open;
+      button.setAttribute('aria-expanded', String(open));
+      button.classList.toggle('on', open);
+      if (open) { enter(box.el, { y: 8 }); box.sync(); box.focus(); } else button.focus({ preventScroll: true });
+    };
+    const button = h('button.st-help', { type: 'button', data: { k: `help-${s.id}` }, attrs: { 'aria-expanded': 'false', 'aria-label': `Ask for help with ${title}` }, onclick: () => toggle(host.hidden) }, icon('agent'), h('span', 'Ask for help'));
+    head.classList.add('has-help');
+    head.append(button);
+    head.after(host);
+  }
+
   function syncAll() {
     if (!built || getState().project?.id !== projectId) return;
     const ro = ctx.readOnly();
@@ -136,6 +188,9 @@ export function mountSettings(root, { project: projectId, section }, { navigate 
       if (s.body && s.id !== 'kits') s.body.disabled = ro;
       s.sync();
     }
+    for (const b of body.querySelectorAll('.st-help, .st-describe')) b.hidden = ro;
+    if (ro) { built.setup.el.hidden = true; for (const el of body.querySelectorAll('.st-help-box')) el.hidden = true; }
+    for (const box of built.help.values()) box.sync();
     built.setup.sync();
     built.history.sync();
     paintBanner();
@@ -162,7 +217,6 @@ export function mountSettings(root, { project: projectId, section }, { navigate 
     const project = ctx.project();
     repaint(nav,
       h('a.st-back', { href: home, data: { k: 'st-back' } }, icon('back'), h('span', project.name)),
-      ctx.readOnly() ? null : h('a.st-ask', { href: `${home}/settings/setup`, data: { k: 'nav-setup' }, onclick: (e) => pick(e, 'setup') }, icon('agent'), 'Set up by asking'),
       GROUPS.map((g) => h('div.st-grp', h('h3', g.name), h('div.ot', g.items.map(([id, name, file]) => h(`a.oti${spied === id ? '.on' : ''}`, {
         href: `${home}/settings/${id}`, data: { sec: id, k: `nav-${id}` }, onclick: (e) => pick(e, id), attrs: { 'aria-current': spied === id ? 'true' : null },
       }, h('strong', name, pending.has(id) ? h('i.st-dot', { title: 'Unsaved changes' }) : null, file ? h('em', file) : null)))))));
@@ -175,7 +229,6 @@ export function mountSettings(root, { project: projectId, section }, { navigate 
     query.delete('receipt');
     history.replaceState(null, '', `${home}/settings/${id}${query.size ? '?' + query : ''}`);
     goTo(id);
-    if (id === 'setup') built.setup.focus();
   }
 
   let jumping = 0;

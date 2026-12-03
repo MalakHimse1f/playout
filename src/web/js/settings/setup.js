@@ -1,17 +1,18 @@
-// Set up by asking (spec 8.5): the person says how the team works; an agent proposes changes to the settings
-// and the two files; nothing changes until the person applies them, all at once or one by one.
+// Help from an agent with the settings (spec 8.5). The person says what should change, from the section it is
+// about or, for the whole project, from the page head; an agent proposes edits to the settings and the two files,
+// shown before and after; nothing changes until the owner applies them, all at once or one by one.
 
 import { api, ApiError, jobId } from '../api.js';
 import { actions, getState, routingFor, select as pickState } from '../state.js';
 import { clear, clock, enter, h, icon, modKey, plural, prose, relTime } from '../ui.js';
-import { providerName, templateName } from '../steps/common.js';
+import { templateName } from '../steps/common.js';
 import { BUILTIN_TEMPLATES, changes as settingsChanges, clone, fileText, GUARANTEES, nearTemplate } from './model.js';
 import { lineDiff } from './draft.js';
 import { diffView } from './files.js';
 import { note, repaint } from './parts.js';
 import { printsObjects } from './templates.js';
 import { evidenceView } from './history.js';
-import { kitSetup } from './kit-review.js';
+import { agentPicker, agentWords } from '../assist/agent.js';
 
 const asks = new Map(); // project id → what was typed, kept while the page is open
 
@@ -27,12 +28,18 @@ const EXAMPLES = [
   'Agents ask before adding any new dependency.',
 ];
 
-export function setupBox(ctx) {
+/**
+ * `focus` names the settings section it was asked from ("Allowance"): the agent is told to change only that.
+ * Without it, the box is about the whole project. `hints` are lines that fill the text box; `onClose` hides it.
+ */
+export function setupBox(ctx, { focus = null, hints: lines = EXAMPLES, placeholder, examples: withExamples = !focus, onClose } = {}) {
   const project = ctx.project().id;
-  const typed = asks.get(project) ?? { said: '', examples: [] };
-  asks.set(project, typed);
+  const key = focus ? `${project}.${focus.toLowerCase().replace(/\W+/g, '-')}` : project;
+  const typed = asks.get(key) ?? { said: '', examples: [], agent: undefined };
+  asks.set(key, typed);
+  const kind = focus ? `su-${key.split('.').at(-1)}` : 'su';
 
-  let current = store.get(project); // { id, marks: { [index]: 'applied' | 'skipped' } }
+  let current = store.get(key); // { id, marks: { [index]: 'applied' | 'skipped' } }
   let result = null;     // the setup reply of a finished job
   let failure = null;    // { text, entry? }
   let sending = false;
@@ -43,22 +50,24 @@ export function setupBox(ctx) {
   let poll = null;
   let tick = null;
 
-  const text = h('textarea.ta.su-said', { rows: 3, maxLength: 8000, value: typed.said, data: { k: 'su-said' }, attrs: { 'aria-label': 'How your team works', placeholder: 'We write user stories, not Gherkin. Nothing ships without a privacy sign-off. Our limit is one sprint.' } });
+  const label = focus ? `What should change in ${focus}` : 'How your team works';
+  const text = h('textarea.ta.su-said', { rows: focus ? 2 : 3, maxLength: 8000, value: typed.said, data: { k: `${kind}-said` }, attrs: { 'aria-label': label, placeholder: placeholder ?? 'We write user stories, not Gherkin. Nothing ships without a privacy sign-off. Our limit is one sprint.' } });
   const exampleBox = h('div.su-examples');
-  const hints = h('div.su-hints', EXAMPLES.map((line) => h('button.su-hint', { type: 'button', onclick: () => { text.value = `${text.value.trim()}${text.value.trim() ? ' ' : ''}${line}`; typed.said = text.value; paintAsk(); text.focus(); } }, line)));
+  const hints = h('div.su-hints', lines.map((line) => h('button.su-hint', { type: 'button', onclick: () => { text.value = `${text.value.trim()}${text.value.trim() ? ' ' : ''}${line}`; typed.said = text.value; paintAsk(); text.focus(); } }, line)));
   const askRow = h('div.su-go');
-  const form = h('div.su-form', text, hints, exampleBox, askRow);
+  const form = h('div.su-form', text, hints, withExamples ? exampleBox : null, askRow);
   const stage = h('div.su-stage', { attrs: { 'aria-live': 'polite' } });
-  const intro = h('p', 'Say how your team works, in your own words. An agent proposes changes to the settings and the two files. Nothing changes until you apply it.');
-  const kits = kitSetup(ctx, { close: () => { focusGeneral(); ctx.go('kits'); }, saved: (id) => { focusGeneral(); ctx.showKit(id); } });
-  const el = h('section.su.card', { id: 'st-setup', attrs: { 'aria-label': 'Set up by asking' } },
-    h('div.su-h', h('h2', 'Set up by asking'), intro),
-    form, stage, kits.form);
+  const intro = h('p', focus
+    ? 'Say what should change, in your own words. An agent proposes the edit and you see it before and after. Nothing changes until you apply it.'
+    : 'Say how your team works, in your own words. An agent proposes changes to the settings and the two files. Nothing changes until you apply it.');
+  const closer = onClose ? h('button.icon-btn.su-x', { type: 'button', data: { k: `${kind}-x` }, attrs: { 'aria-label': 'Close' }, onclick: () => onClose() }, icon('x')) : null;
+  const el = h(`section.su${focus ? '.su-in' : '.card'}`, { id: focus ? null : 'st-setup', attrs: { 'aria-label': focus ? `Help with ${focus}` : 'Describe how your team works' } },
+    h('div.su-h', h('div', h('h2', focus ? h('span.su-mark', icon('agent'), 'Help with this section') : 'Describe how your team works'), intro), closer),
+    form, stage);
 
-  function focusGeneral(focus = false) {
-    kits.hide();
+  function focusGeneral(focusText = false) {
     form.hidden = stage.hidden = intro.hidden = false;
-    if (focus === true) text.focus();
+    if (focusText === true) text.focus();
   }
 
   text.addEventListener('input', () => { typed.said = text.value; paintAsk(); });
@@ -75,12 +84,17 @@ export function setupBox(ctx) {
 
   const running = () => sending || (current && !result && !failure);
 
+  /** The agent this request runs on: the one switched to here, else the owner's agent for help, else the routing. */
   function paintAsk() {
     const route = routingFor(ctx.project().settings, 'setup');
-    const provider = ctx.providers()?.find((p) => p.id === route.provider);
+    const mine = getState().me?.agent ?? null;
+    const value = typed.agent !== undefined ? typed.agent : mine;
     repaint(askRow,
-      h(`button.btn.pri${sending ? '.busy' : ''}`, { type: 'button', data: { k: 'su-send' }, disabled: !typed.said.trim() || running(), onclick: send }, 'Propose changes', h('kbd', `${modKey()} Enter`)),
-      h('small', `Runs ${provider ? providerName(provider) : route.provider}${route.model ? ` ${route.model}` : ''} on your subscription. Usually about a minute.`));
+      h(`button.btn.pri${sending ? '.busy' : ''}`, { type: 'button', data: { k: `${kind}-send` }, disabled: !typed.said.trim() || running(), onclick: send }, 'Propose changes', h('kbd', `${modKey()} Enter`)),
+      agentPicker({ key: `${kind}-agent`, label: 'Agent for this request', providers: ctx.providers(), value, disabled: running(),
+        inherit: mine ? null : { label: 'Project routing', hint: agentWords(route, ctx.providers()) },
+        onPick: (next) => { typed.agent = next; } }),
+      h('small', 'On your subscription. Usually about a minute.'));
   }
 
   async function send() {
@@ -94,7 +108,8 @@ export function setupBox(ctx) {
     paint();
     try {
       const examples = typed.examples.map((x) => x.trim()).filter(Boolean);
-      const reply = await api.setup(project, { said, ...(examples.length ? { examples } : {}) });
+      const agent = typed.agent ?? undefined;
+      const reply = await api.setup(project, { said, ...(examples.length ? { examples } : {}), ...(agent ? { agent } : {}), ...(focus ? { focus } : {}) });
       remember({ id: jobId(reply), said, marks: {} });
     } catch (error) {
       const busy = error instanceof ApiError && error.refused && /Job (\w+) \(setup\)/.exec(error.message);
@@ -110,7 +125,7 @@ export function setupBox(ctx) {
 
   function remember(next) {
     current = next;
-    store.set(project, next);
+    store.set(key, next);
   }
 
   /** The job as the store follows it on the event stream, when it is this one. */
@@ -379,23 +394,20 @@ export function setupBox(ctx) {
   return {
     el,
     sync() {
-      el.hidden = ctx.readOnly();
+      if (ctx.readOnly()) el.hidden = true;
       if (!el.contains(document.activeElement) || !current) paint();
     },
     refresh: paint,
     destroy() {
       dead = true;
-      kits.destroy();
       clearInterval(poll);
       clearInterval(tick);
       off();
       if (getState().job?.kind === 'setup') actions.clearJob();
     },
     focus: () => focusGeneral(true),
-    openKit(id) {
-      form.hidden = stage.hidden = intro.hidden = true;
-      kits.open(id);
-    },
-    note: () => note('Set-up by asking changes files only when you apply.', 'rules'),
+    /** Whether a run or a proposal is open: the box stays shown while it is. */
+    busy: () => Boolean(current),
+    note: () => note('Help from an agent changes files only when you apply it.', 'rules'),
   };
 }
