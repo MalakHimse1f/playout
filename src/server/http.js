@@ -14,6 +14,7 @@ import { STAGES } from '../core/shapes.js';
 import { BUILT_IN_TEMPLATES, TEMPLATE_PATH, stageShape, validate } from '../core/validate.js';
 import { orderProblem, runBuild } from './build.js';
 import { Busy, createJobs } from './jobs.js';
+import { machineFolders, visitorJson } from './mask.js';
 import { createFeature, exportOutputs, runPipeline, stagesBetween } from './pipeline.js';
 import { RESEARCH_MODE, buildPrompt, catalogFor } from './prompt.js';
 import { runChecks } from './review.js';
@@ -510,9 +511,11 @@ function fileUnder(root, segments) {
   }
 }
 
-function sendFile(res, file, headers = {}) {
+/** `mask` rewrites a text file on its way out. */
+function sendFile(res, file, headers = {}, mask) {
   const type = TYPES[path.extname(file).toLowerCase()] ?? 'application/octet-stream';
-  const data = fs.readFileSync(file);
+  let data = fs.readFileSync(file);
+  if (mask && TEXTUAL.test(type)) data = Buffer.from(mask(data.toString('utf8')));
   res.writeHead(200, {
     'content-type': TEXTUAL.test(type) ? `${type}; charset=utf-8` : type,
     'content-length': data.length,
@@ -522,8 +525,9 @@ function sendFile(res, file, headers = {}) {
   res.end(data);
 }
 
+/** Only the owner (`res.forOwner`) is told where folders are. */
 function sendJson(res, status, value) {
-  const data = Buffer.from(JSON.stringify(value));
+  const data = Buffer.from(res.forOwner ? JSON.stringify(value) : visitorJson(value));
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'content-length': data.length, 'cache-control': 'no-store' });
   res.end(data);
 }
@@ -593,7 +597,7 @@ function createHub(sessions) {
   const streams = new Set();
   const write = (stream, event, data) => {
     if (stream.res.writableLength > STREAM_BUFFER) return stream.res.destroy(); // a reader that stopped reading
-    stream.res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    stream.res.write(`event: ${event}\ndata: ${stream.res.forOwner ? JSON.stringify(data) : visitorJson(data)}\n\n`);
   };
   /** `about` names the project, and the feature when it is one's. Without it everybody hears. */
   const send = (event, data, about) => {
@@ -788,7 +792,11 @@ function createApp({ share, deps }) {
       return shareState();
     },
 
-    providers: async () => (deps.detectProviders ?? (await import('./runner/index.js')).detectProviders)(),
+    async providers({ res }) {
+      const found = await (deps.detectProviders ?? (await import('./runner/index.js')).detectProviders)();
+      // Where a tool is installed is the owner's folder too: a visitor gets its name.
+      return res.forOwner ? found : found.map((p) => (p.path ? { ...p, path: path.basename(p.path) } : p));
+    },
 
     kits,
 
@@ -997,7 +1005,7 @@ function createApp({ share, deps }) {
       if (!file) throw missing('There is no such file.');
       // Pages written into a feature (by an agent or a build) run no scripts on the app's own origin.
       const active = /\.(html|svg)$/i.test(file);
-      sendFile(res, file, active ? { 'content-security-policy': 'sandbox allow-same-origin' } : {});
+      sendFile(res, file, active ? { 'content-security-policy': 'sandbox allow-same-origin' } : {}, res.forOwner ? undefined : machineFolders());
     },
   };
 

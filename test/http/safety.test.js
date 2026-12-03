@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
 import { startServer } from '../../src/server/http.js';
 import { PERMISSIONS, isLoopback, sameKey } from '../../src/server/session.js';
-import { outputs, reply } from '../server/helpers.js';
-import { VISITOR_ADDRESS, call, finished, join, keyOf, listen, serve, world } from './helpers.test.js';
+import { outputs, reply, tempDir, write } from '../server/helpers.js';
+import { VISITOR_ADDRESS, call, finished, ground, join, keyOf, listen, serve, world } from './helpers.test.js';
 
 const remote = VISITOR_ADDRESS;
 
@@ -100,6 +101,50 @@ test('without a key the app itself loads, and nothing of any project does', asyn
     assert.ok(response.status >= 400, `${url}: ${response.status}`);
     assert.doesNotMatch(response.text, /createServer|"scripts"/, url);
   }
+});
+
+test('a visitor is told the names of folders, never where they are', async (t) => {
+  const outside = tempDir(t);
+  write(outside, { 'tool.txt': 'x' });
+  const detectProviders = async () => [{ id: 'claude', available: true, path: path.join(outside, 'claude.exe'), note: `found in ${outside}` }];
+  const { server, p, f, base, dir } = await world(t, { share: true, ready: true, over: { repo: outside }, deps: { detectProviders } });
+  const out = path.join(dir, '.playout', 'features', f, 'out');
+  write(out, { 'notes.md': `Built in ${dir} and ${dir.replaceAll('\\', '/')}\n`, 'commands.json': JSON.stringify({ cmd: `node x.mjs ${path.join(outside, 'a.json')}` }) });
+  const cookie = await join(server);
+  const where = [dir, outside, os.homedir()].flatMap((folder) => [folder, folder.replaceAll('\\', '/'), JSON.stringify(folder).slice(1, -1)]).map((s) => s.toLowerCase());
+  const clean = (text, what) => {
+    for (const folder of where) assert.ok(!text.toLowerCase().includes(folder), `${what} says where ${folder} is`);
+  };
+
+  for (const url of ['/api/projects', `/api/projects/${p}`, base, '/api/providers', `/files/${p}/${f}/out/notes.md`, `/files/${p}/${f}/out/commands.json`, `/files/${p}/${f}/record.json`]) {
+    const response = await call(server, 'GET', url, { remote, cookie });
+    assert.equal(response.status, 200, url);
+    clean(response.text, url);
+  }
+  const seen = (await call(server, 'GET', `/api/projects/${p}`, { remote, cookie })).json;
+  assert.deepEqual([seen.dir, seen.settings.repo], [path.basename(dir), path.basename(outside)]);
+  assert.deepEqual((await call(server, 'GET', '/api/providers', { remote, cookie })).json[0].path, 'claude.exe');
+  assert.equal((await call(server, 'GET', `/files/${p}/${f}/out/notes.md`, { remote, cookie })).text, `Built in ${path.basename(dir)} and ${path.basename(dir)}\n`);
+
+  const own = (await call(server, 'GET', `/api/projects/${p}`)).json;
+  assert.deepEqual([own.dir, own.settings.repo], [dir, outside]);
+  assert.ok((await call(server, 'GET', `/files/${p}/${f}/out/notes.md`)).text.includes(dir));
+});
+
+test('job events a visitor hears say folder names only', async (t) => {
+  const script = { ground: (opts) => {
+    opts.onEvent({ type: 'tool', text: `Read ${path.join(os.homedir(), 'secret.txt')}` });
+    return reply(ground);
+  } };
+  const { server, base, p, f } = await world(t, { share: true, script });
+  const cookie = await join(server);
+  const visitor = listen(t, server, `?project=${p}&feature=${f}`, { remote, cookie });
+  const owner = listen(t, server, `?project=${p}&feature=${f}`);
+  await Promise.all([visitor.opened, owner.opened]);
+  await finished(server, (await call(server, 'POST', `${base}/run`, { body: { stage: 'ground' } })).json.job.id);
+  const heard = (stream) => stream.until((events) => events.find((e) => e.data.text?.includes('secret.txt')), 'the tool line');
+  assert.equal((await heard(visitor)).data.text, `Read ~${path.sep}secret.txt`);
+  assert.equal((await heard(owner)).data.text, `Read ${path.join(os.homedir(), 'secret.txt')}`);
 });
 
 test('another machine needs the key', async (t) => {

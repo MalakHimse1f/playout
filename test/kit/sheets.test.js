@@ -60,6 +60,7 @@ test('wireframes, contact sheet and comparisons come out as PNG files', { skip: 
   const index = await readFile(result.index, 'utf8');
   for (const pair of result.pairs) assert.ok(index.includes(pair.name));
   assert.match(index, /Screenshots with no wireframe[\s\S]*extra__duo__closed\.png/);
+  assert.doesNotMatch(index, /file:/, 'the page links to its pictures from where it lies');
 });
 
 test('compareAll with no screenshots at all still writes the index', async t => {

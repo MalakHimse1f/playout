@@ -3,7 +3,7 @@
 
 import { readFile, readdir, writeFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { DV } from '../../kits/devices/devices.js';
 import { frameSize, renderFrame, resolveWire } from '../core/wire.js';
 import { findBrowser, htmlToPng, pngSize } from './raster.js';
@@ -211,7 +211,9 @@ export async function compareAll({ wiresDir, shotsDir, outDir } = {}) {
     const d = describeFile(p.name);
     return `<section><h2>${esc(d.title)} <span>${esc(d.sub)}</span></h2>${p.ok ? `<a href="${href(p.file)}"><img src="${href(p.file)}" alt="Wireframe beside the built app: ${esc(d.title)}"></a>` : `<p>This pair could not be drawn: ${esc(p.error)}</p>`}</section>`;
   }).join('\n');
-  const missing = (title, list, dir) => (list.length ? `<section><h2>${title}</h2><ul>${list.map(n => `<li><a href="${esc(pathToFileURL(path.resolve(dir, n)).href)}">${esc(n)}</a></li>`).join('')}</ul></section>` : '');
+  // Relative links: the page is served to visitors too, and works wherever the feature folder is.
+  const from = file => path.relative(path.resolve(outDir), file).split(path.sep).map(encodeURIComponent).join('/');
+  const missing = (title, list, dir) => (list.length ? `<section><h2>${title}</h2><ul>${list.map(n => `<li><a href="${esc(from(path.resolve(dir, n)))}">${esc(n)}</a></li>`).join('')}</ul></section>` : '');
   const css = `body{padding:32px;max-width:1200px;margin:0 auto}
 h1{font-size:20px;font-weight:600;margin:0 0 24px}
 h2{font-size:14px;font-weight:600;margin:0 0 10px}

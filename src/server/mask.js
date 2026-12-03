@@ -1,0 +1,56 @@
+// What a person who is not the owner is told of this machine's folders: their names, never where they are.
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { listProjects, playoutHome, readProject } from './store.js';
+
+const ROOT = fileURLToPath(new URL('../../', import.meta.url));
+const AS_ONE = process.platform === 'win32'; // where two spellings that differ in case are one folder
+
+const literal = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const key = (text) => (AS_ONE ? text.toLowerCase() : text);
+
+/** The ways a folder gets written: as this system does, with forward slashes, in a file URL, by Git Bash, inside JSON. */
+function spellings(folder) {
+  const forward = folder.replaceAll('\\', '/');
+  const bash = forward.replace(/^([A-Za-z]):/, (_, drive) => `/${drive.toLowerCase()}`);
+  return [folder, forward, encodeURI(forward), bash, folder.replaceAll('\\', '\\\\')];
+}
+
+/** A function that puts a folder's name wherever a text says where one of `folders` ([folder, name?]) is. */
+export function maskFolders(folders) {
+  const names = new Map();
+  for (const [folder, name] of folders) {
+    const full = path.resolve(folder);
+    if (full === path.parse(full).root) continue;
+    for (const written of spellings(full)) if (!names.has(key(written))) names.set(key(written), name ?? path.basename(full));
+  }
+  if (!names.size) return (text) => text;
+  const longest = [...names.keys()].sort((a, b) => b.length - a.length);
+  const pattern = new RegExp(longest.map(literal).join('|'), AS_ONE ? 'gi' : 'g');
+  return (text) => text.replace(pattern, (found) => names.get(key(found)));
+}
+
+/** The folders a reply could mention: every project and its repository, Playout's own two, and the home folder. */
+export function machineFolders() {
+  const folders = [[ROOT], [playoutHome()], [os.homedir(), '~']];
+  for (const { dir } of listProjects()) {
+    folders.push([dir]);
+    try {
+      const { repoDir } = readProject(dir);
+      if (repoDir) folders.push([repoDir]);
+    } catch {
+      // a project that cannot be read still has its folder
+    }
+  }
+  return maskFolders(folders);
+}
+
+/** A value as JSON for a visitor. A `repo` or `dir` that is a full path is cut to its name however it is written. */
+export function visitorJson(value, mask = machineFolders()) {
+  return JSON.stringify(value, (name, v) => {
+    if (typeof v !== 'string') return v;
+    return (name === 'repo' || name === 'dir') && path.isAbsolute(v) ? path.basename(v) : mask(v);
+  });
+}
