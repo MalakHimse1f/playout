@@ -177,6 +177,7 @@
 .bl-r-x .bl-t b { font-weight: 500; }
 .bl-r-x .bl-g { opacity: .5; }
 .bl-none { padding: 10px 8px 4px; font-size: var(--fs-xs); color: var(--t3); }
+.bl-planq { padding: 10px 8px; border-bottom: 1px solid var(--hair); font-size: var(--fs-s); line-height: var(--lh-text); overflow-wrap: anywhere; }
 .bl-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 36px 20px; text-align: center; animation: rise .7s var(--glide) backwards; }
 .bl-empty p { font-size: var(--fs-s); color: var(--t2); line-height: var(--lh-text); max-width: 52ch; }
 .bl-empty.bl-start { align-items: flex-start; text-align: left; border: 1px solid var(--bd); border-radius: var(--r-l); padding: 18px 20px; }

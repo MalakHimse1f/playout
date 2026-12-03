@@ -180,18 +180,22 @@ export function backlogList({ onOpen, onPick, onGroup, onView, onClearPick, onBu
     const view = viewById(viewId);
     const items = viewId === 'slice2' ? [] : model.items.filter(view.test);
     const grouped = viewId === 'slice2' ? [] : groupsOf(model, viewId, ctx.group);
+    const asked = viewId === 'questions' ? model.planQuestions : [];
+    const notesOnly = asked.length > 0 && !items.length;
 
     clear(bar,
       viewButton(model, viewId, onView),
-      h('h2', h('span', view.label), h('em', String(viewId === 'slice2' ? model.slice2.length : items.length))),
-      viewId === 'slice2' ? null : h('div.bl-group', h('span', 'Group by'),
+      h('h2', h('span', view.label), h('em', String(viewId === 'slice2' ? model.slice2.length : items.length + asked.length))),
+      viewId === 'slice2' || notesOnly ? null : h('div.bl-group', h('span', 'Group by'),
         h('div.seg', { attrs: { role: 'group', 'aria-label': 'Group by' } }, GROUPINGS.map((g) => h(`button${ctx.group === g.id ? '.on' : ''}`, {
           type: 'button', attrs: { 'aria-pressed': String(ctx.group === g.id) }, onclick: () => onGroup(g.id),
         }, g.label)))));
     clear(cols, h('span'), h('span'), h('span', 'ID'), h('span', 'Work order'), h('span.bl-tags', 'Labels'), h('span.bl-by', 'Blocked by'), h('span.bl-est', 'Est.'), h('span.bl-own'), h('span.bl-days', 'Days'));
 
+    cols.hidden = notesOnly;
+
     const next = [];
-    if (viewId !== 'slice2' && !items.length) {
+    if (viewId !== 'slice2' && !items.length && !asked.length) {
       const [title, text] = EMPTY[viewId] ?? ['Nothing here', ''];
       next.push(h('div.bl-empty', h('h3', title), h('p', text), h('button.btn.sm', { type: 'button', onclick: () => onView('all') }, 'Show all work')));
     }
@@ -206,6 +210,11 @@ export function backlogList({ onOpen, onPick, onGroup, onView, onClearPick, onBu
         refill(el, rowParts(item, model, ctx));
         next.push(el);
       }
+    }
+    if (asked.length) {
+      next.push(groupHead('plan-questions', 'From the plan', '', asked.length),
+        h('p.bl-none', 'A comment or a decision answers these, not a work order.'),
+        ...asked.map((text) => h('p.bl-planq', { attrs: { role: 'listitem' } }, text)));
     }
     next.push(...extraRows(model, ctx, viewId));
     groups.classList.toggle('picking', ctx.picked.size > 0);

@@ -66,6 +66,11 @@ export function buildBatches(record, settings, wanted = null) {
   return { batches, left: [...left], mode };
 }
 
+/** The plan's open questions: notes it left for a person to answer, which no work order carries. */
+export const planQuestions = (record) => R.assumedNotes(record, ['plan'])
+  .filter((note) => /^open question\b/i.test(note))
+  .map((note) => note.replace(/^open question\b[\s:.,-]*/i, '').replace(/^\p{Ll}/u, (c) => c.toUpperCase()));
+
 /**
  * Everything the step shows about the plan. `live` is the running build (live.js) or null.
  * Returns null when there is no plan.
@@ -174,6 +179,7 @@ export function backlogModel(view, settings = {}, live = null) {
     without, slice2, counts,
     done: counts.done ?? 0,
     questions: items.filter((x) => x.state === 'question'),
+    planQuestions: planQuestions(record),
     slice: sliceState(record, view, items),
     specVersion: view.specVersion,
   };
@@ -214,7 +220,8 @@ export function viewCount(model, id) {
   if (!model) return null;
   if (id === 'slice2') return model.slice2.length;
   const v = viewById(id);
-  return v.page ? null : model.items.filter(v.test).length;
+  if (v.page) return null;
+  return model.items.filter(v.test).length + (id === 'questions' ? model.planQuestions.length : 0);
 }
 
 // ---------- states and groups ----------
