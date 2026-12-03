@@ -2,12 +2,15 @@
 // and turns in place when the pose changes, with a pose bar, Guides toggle, and Play through every pose.
 // When the feature folder has a screenshot of the built app, it can be viewed beside the wireframe too.
 
+import { disclosure, disclosureMark } from '../controls.js';
 import { clear, enter, footingTag, h, icon, keys, plural, reducedMotion, spring } from '../ui.js';
+import { customLayout, platformOf } from '/core/layout-studio.js';
 import { jump } from './jump.js';
 import { builtOf, column, fileUrl, flatFrame, frame, gwt, morphFrame, partsOf, scenarioOf, sizeOf } from './model.js';
 import { createPoseBar, createPosePlayer } from './posebar.js';
 import { flatGeo, maxDeviceSize, nextPose, posesFor, poseSummary, targetsOf, wireForPose } from './poses.js';
 import { overKind, wireNote } from './words.js';
+import { adaptation, createStudio, flatThumb } from './studio.js';
 
 const travel = spring(190, 21);
 const PICK = 'playout.layout.built'; // which of flat, both, built a person last chose when a screenshot exists
@@ -23,7 +26,7 @@ const hostOf = (url) => { try { return new URL(url).hostname.replace(/^www\./, '
  * host: the element in the center to fill.
  * → { show(data, screenId, colKey, from), update(data), el, screen, col, destroy() }
  */
-export function createCloseUp({ ctx, host, right, onBack, onPlace }) {
+export function createCloseUp({ ctx, host, right, onBack, onPlace, studio }) {
   let data = null;
   let screenId = null;
   let targetId = null;
@@ -33,8 +36,11 @@ export function createCloseUp({ ctx, host, right, onBack, onPlace }) {
   let pinned = null;
   let hovered = null;
   let renderedTarget = null;
+  let zoom = 1;
+  let editing = false;
   const lastPoseByTarget = new Map();
   const openScenarios = new Set();
+  const openFolds = new Set(); // folds of the right pane a person has open, kept through repaints
   const offs = [];
 
   const title = h('h2');
@@ -47,8 +53,11 @@ export function createCloseUp({ ctx, host, right, onBack, onPlace }) {
 
   // Persistent figure elements so the 3D .dv frame stays mounted and folds/turns in place via DV.setState.
   const flatHold = h('div.ly-hold.ly-flat-hold');
+  const editor = createStudio({ flat: flatHold, current: () => editing && entry() ? { data, entry: entry(), target: targetId, state: poseId } : null,
+    repaint: () => paintRight(false), apply: studio.apply, components: studio.components });
   const flatCap = h('figcaption');
-  const flatFig = h('figure.ly-fig.flat', flatHold, flatCap);
+  const flatGallery = h('div.studio-flat-gallery', flatHold);
+  const flatFig = h('figure.ly-fig.flat', flatGallery, flatCap);
 
   const posedFrame = h('div.lx-frame.big', { attrs: { 'aria-hidden': 'true' } });
   const posedHold = h('div.ly-hold.ly-posed-hold', posedFrame);
@@ -87,12 +96,14 @@ export function createCloseUp({ ctx, host, right, onBack, onPlace }) {
   });
 
   const mainWrap = h('div.ly-mainwrap', poseBar.el, main);
-  const stage = h('div.ly-stage.dots', mainWrap, others, rings);
+  const also = h('h3.studio-also', { hidden: true }, 'Also on');
+  const stage = h('div.ly-stage.dots', mainWrap, also, others, rings);
+  const adjustBtn = h('button.btn.sm', { type: 'button', title: 'Adjust this layout (E)', onclick: adjust }, 'Adjust layout', h('kbd', 'E'));
   const el = h('div.ly-close',
     h('div.ly-ch',
       h('button.btn.quiet.sm.ly-backbtn', { type: 'button', onclick: () => { player.stop(); onBack(); } }, icon('back'), h('span', 'Board'), h('kbd', 'Esc')),
       h('div.ly-chn', title, route),
-      h('div.ly-pager', count, prev, next)),
+      h('div.ly-pager', adjustBtn, count, prev, next)),
     h('div.ly-cc', devicesBar, views),
     stage);
   host.append(el);
@@ -101,6 +112,20 @@ export function createCloseUp({ ctx, host, right, onBack, onPlace }) {
   const targets = () => targetsOf(data?.cols ?? []);
   const targetMeta = () => targets().find((t) => t.id === targetId) ?? targets()[0] ?? null;
   const activeCol = () => column({ target: targetId, state: poseId });
+
+  function adjust() {
+    if (editing || !entry()) return;
+    editing = true;
+    guides = true;
+    zoom = 1;
+    pinned = hovered = null;
+    el.classList.add('studio-open');
+    adjustBtn.hidden = true;
+    also.hidden = false;
+    editor.attachKeys();
+    paintStage();
+    paintRight(true);
+  }
 
   function parseCol(colKey) {
     if (colKey && colKey.includes('/')) {
@@ -159,7 +184,7 @@ export function createCloseUp({ ctx, host, right, onBack, onPlace }) {
   function go(s, t, p, { dir = 0, from = null } = {}) {
     const changedScreen = s !== screenId;
     const changedTarget = t !== targetId;
-    if (changedScreen || changedTarget) player.stop();
+    if (changedScreen || changedTarget) { player.stop(); zoom = 1; }
     screenId = s;
     targetId = t;
     poseId = p;
@@ -195,8 +220,8 @@ export function createCloseUp({ ctx, host, right, onBack, onPlace }) {
   function paintViews() {
     const c = activeCol();
     const { shot } = builtOf(data.files, screenId, c);
-    views.hidden = !shot;
-    const mode = shot ? view : 'flat';
+    views.hidden = editing || !shot;
+    const mode = !editing && shot ? view : 'flat';
     stage.dataset.view = mode;
     if (shot) {
       views.replaceChildren(...[['flat', 'Flat + 3D'], ['both', 'With built'], ['built', 'Built']].map(([id, label]) => h('button', {
@@ -250,7 +275,7 @@ export function createCloseUp({ ctx, host, right, onBack, onPlace }) {
           : wireNote({ raw: res.raw, sameAs: sameCol, under: res.under }, c, { long: true });
 
     clear(flatCap,
-      h('b', 'Flat screen'),
+      h('b', editing ? 'The sheet' : 'Flat screen'),
       h('span', `${sum.dim}${sum.cls ? ` · ${sum.cls}` : ''}`),
       wNote ? h('em.ly-capnote', wNote) : null);
 
@@ -273,7 +298,7 @@ export function createCloseUp({ ctx, host, right, onBack, onPlace }) {
     if (!e) return;
     const c = activeCol();
     const built = builtOf(data.files, e.id, c);
-    const mode = built.shot ? view : 'flat';
+    const mode = !editing && built.shot ? view : 'flat';
     stage.dataset.view = mode;
 
     // 1. Flat screen (shown in 'flat' mode)
@@ -281,6 +306,17 @@ export function createCloseUp({ ctx, host, right, onBack, onPlace }) {
     if (mode === 'flat') {
       const f = flatFrame(data.layout, e, targetId, poseId, 8, { guides });
       flatHold.replaceChildren(f);
+      for (const neighbor of flatGallery.querySelectorAll('.studio-neighbor')) neighbor.remove();
+      if (editing) {
+        const screens = data.layout.screens.filter((screen) => wireForPose(data.layout, screen, targetId, poseId).wire);
+        for (const screen of screens) {
+          if (screen.id === e.id) continue;
+          const neighbor = h('button.studio-neighbor', { type: 'button', title: `Adjust ${screen.name}`, onclick: () => go(screen.id, targetId, poseId) },
+            flatFrame(data.layout, screen, targetId, poseId, 8, { guides }), h('span', screen.name));
+          if (screens.indexOf(screen) < screens.indexOf(e)) flatGallery.insertBefore(neighbor, flatHold);
+          else flatGallery.append(neighbor);
+        }
+      }
       if (swFlat && !reducedMotion()) {
         flatHold.classList.remove('sw');
         void flatHold.offsetWidth;
@@ -309,7 +345,7 @@ export function createCloseUp({ ctx, host, right, onBack, onPlace }) {
         built.compare ? h('a.lk', { href: fileUrl(ctx.state.get(), built.compare), target: '_blank', rel: 'noopener' }, 'Comparison sheet') : null);
     }
 
-    notYet.hidden = Boolean(built.shot);
+    notYet.hidden = editing || Boolean(built.shot);
     paintCaptions();
   }
 
@@ -317,7 +353,8 @@ export function createCloseUp({ ctx, host, right, onBack, onPlace }) {
     const e = entry();
     if (!e) return;
     const curKey = `${targetId}/${poseId}`;
-    const list = data.cols.filter((x) => x.key !== curKey);
+    const list = editing ? targets().filter((device) => device.id !== targetId)
+      .map((device) => column({ target: device.id, state: lastPoseByTarget.get(device.id) ?? device.defaultState })) : data.cols.filter((x) => x.key !== curKey);
     stage.dataset.solo = String(list.length === 0);
     clear(others, list.map((x) => h('button.ly-other', {
       type: 'button',
@@ -328,8 +365,10 @@ export function createCloseUp({ ctx, host, right, onBack, onPlace }) {
       },
       title: `Show ${x.name}`,
     },
-    h('span.ly-ofw', frame(data.layout, e, x, 4)),
-    h('span.ly-ocap', h('b', x.device), h('span', x.label), builtOf(data.files, e.id, x).shot ? h('em.ly-builtmark', 'Built') : null))));
+    h('span.ly-ofw', editing ? flatThumb(data.layout, e, x.target, x.state, 116, 74) : frame(data.layout, e, x, 4)),
+    h('span.ly-ocap', h('b', x.device), h('span', editing ? (customLayout(data.layout, e.id, x.target) ? 'Custom layout' : 'Same layout') : x.label),
+      !editing && builtOf(data.files, e.id, x).shot ? h('em.ly-builtmark', 'Built') : null))));
+    also.hidden = !editing || !list.length;
   }
 
   function paintStage({ from = null, dir = 0, swFlat = false } = {}) {
@@ -375,37 +414,42 @@ export function createCloseUp({ ctx, host, right, onBack, onPlace }) {
 
     const maxSz = maxDeviceSize(targetId);
     const curSz = sizeOf({ target: targetId, state: poseId });
+    const z = zoom;
+    main.classList.toggle('zoomed', z > 1.01);
+    figs.dataset.zoom = z > 1.01 ? z.toFixed(2) : '';
 
     if (mode === 'flat') {
       const geo = flatGeo(targetId, poseId);
-      const stacked = w < 520;
+      const flatScreens = editing ? flatGallery.children.length : 1;
+      const sheetW = geo.W * flatScreens;
+      const sheetGaps = (flatScreens - 1) * 12;
+      const resizeFlat = (em) => flatGallery.querySelectorAll('.lx-flat').forEach((frame) => { frame.style.fontSize = `${em.toFixed(3)}px`; });
+      const stacked = w < (editing ? 480 : 520);
       figs.classList.toggle('stacked', stacked);
       if (stacked) {
         const eachH = Math.max(120, (hgt - 54) / 2);
-        const posedEm = Math.max(2.6, Math.min(w / maxSz.w, eachH / maxSz.h, 12));
-        const flatEm = Math.max(2.6, Math.min(w / geo.W, eachH / geo.H, 12));
+        const posedEm = Math.max(2.6, Math.min(w / maxSz.w, eachH / maxSz.h, 12)) * z;
+        const flatEm = Math.max(2, Math.min((w - sheetGaps) / sheetW, eachH / geo.H, 12)) * z;
         posedFrame.style.fontSize = `${posedEm.toFixed(3)}px`;
         posedHold.style.minWidth = '';
         posedHold.style.minHeight = `${(curSz.h * posedEm).toFixed(1)}px`;
         flatHold.style.minHeight = '';
-        const fl = flatHold.querySelector('.lx-flat');
-        if (fl) fl.style.fontSize = `${flatEm.toFixed(3)}px`;
+        resizeFlat(flatEm);
       } else {
         // Stable em scale across all poses of this device (prototype's renderStudio rule).
-        const posedBoxMaxW = (w - FIG_GAP) * 0.52;
-        const posedEm = Math.max(2.6, Math.min(posedBoxMaxW / maxSz.w, hgt / maxSz.h, 12.5));
+        const posedBoxMaxW = (w - FIG_GAP) * (editing ? 0.34 : 0.52);
+        const posedEm = Math.max(2.6, Math.min(posedBoxMaxW / maxSz.w, hgt / maxSz.h, editing ? 7 : 12.5)) * z;
         posedFrame.style.fontSize = `${posedEm.toFixed(3)}px`;
         const curPosedW = curSz.w * posedEm;
-        const reservePosedW = Math.max(curPosedW, Math.min(posedBoxMaxW, maxSz.w * posedEm * 0.82));
-        posedHold.style.minWidth = `${Math.round(Math.min(posedBoxMaxW, maxSz.w * posedEm * 0.62))}px`;
+        const reservePosedW = Math.max(curPosedW, Math.min(posedBoxMaxW * z, maxSz.w * posedEm * 0.82));
+        posedHold.style.minWidth = `${Math.round(Math.min(posedBoxMaxW * z, maxSz.w * posedEm * 0.62))}px`;
 
-        const flatAvailW = Math.max(120, w - FIG_GAP - reservePosedW);
-        const flatEm = Math.max(2.6, Math.min(flatAvailW / geo.W, hgt / geo.H, 13.5));
-        const fl = flatHold.querySelector('.lx-flat');
-        if (fl) fl.style.fontSize = `${flatEm.toFixed(3)}px`;
+        const flatAvailW = Math.max(120, w * z - FIG_GAP - reservePosedW);
+        const flatEm = Math.max(2, Math.min((flatAvailW - sheetGaps) / sheetW, (hgt * z) / geo.H, 13.5 * z));
+        resizeFlat(flatEm);
 
         // Share one vertical band so both figures center cleanly and captions share a baseline.
-        const bandH = `${Math.round(Math.min(hgt, Math.max(curSz.h * posedEm, geo.H * flatEm)))}px`;
+        const bandH = `${Math.round(Math.min(hgt * z, Math.max(curSz.h * posedEm, geo.H * flatEm)))}px`;
         posedHold.style.minHeight = bandH;
         flatHold.style.minHeight = bandH;
       }
@@ -418,15 +462,16 @@ export function createCloseUp({ ctx, host, right, onBack, onPlace }) {
       let ratio = curSz.w / curSz.h;
       if (img?.naturalWidth) ratio = img.naturalWidth / img.naturalHeight;
       const across = mode === 'both' ? maxSz.w + maxSz.h * ratio * 0.95 : maxSz.h * ratio;
-      const em = Math.max(3, Math.min((w - (mode === 'both' ? 24 : 0)) / across, hgt / maxSz.h, 16));
+      const em = Math.max(3, Math.min((w - (mode === 'both' ? 24 : 0)) / across, hgt / maxSz.h, 16)) * z;
       posedFrame.style.fontSize = `${em.toFixed(3)}px`;
       if (img) {
         img.style.height = `${(em * curSz.h * 0.955).toFixed(1)}px`;
-        img.style.maxWidth = `${(mode === 'both' ? w - curSz.w * em - 24 : w).toFixed(1)}px`;
+        img.style.maxWidth = `${(mode === 'both' ? w * z - curSz.w * em - 24 : w * z).toFixed(1)}px`;
       }
     }
 
-    for (const b of others.querySelectorAll('.ly-other')) {
+    if (editing) editor.mark();
+    for (const b of editing ? [] : others.querySelectorAll('.ly-other')) {
       const x = data.cols.find((k) => k.key === b.dataset.col);
       if (!x) continue;
       const row = getComputedStyle(others).flexDirection === 'row';
@@ -515,8 +560,69 @@ export function createCloseUp({ ctx, host, right, onBack, onPlace }) {
     placeRings();
   }
 
+  function setZoom(next, at = null) {
+    const clamped = Math.max(1, Math.min(3, next));
+    const to = clamped < 1.04 ? 1 : clamped;
+    const ratio = to / zoom;
+    if (Math.abs(ratio - 1) < 0.002) return;
+    const cx = at?.x ?? main.clientWidth / 2, cy = at?.y ?? main.clientHeight / 2;
+    const x = (main.scrollLeft + cx) * ratio - cx, y = (main.scrollTop + cy) * ratio - cy;
+    zoom = to;
+    fit();
+    main.scrollTo({ left: Math.max(0, x), top: Math.max(0, y), behavior: 'instant' });
+    placeRings();
+  }
+
+  let cuPinch = null, cuPinchRaf = 0, cuPinchEndAt = 0;
+  const cuSpan = (t) => {
+    const r = main.getBoundingClientRect();
+    const a = t[0], b = t[1];
+    return {
+      dist: Math.max(1, Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY)),
+      x: (a.clientX + b.clientX) / 2 - r.left,
+      y: (a.clientY + b.clientY) / 2 - r.top,
+    };
+  };
+  main.addEventListener('touchstart', (e) => {
+    if (e.touches.length !== 2) return;
+    e.preventDefault();
+    const s = cuSpan(e.touches);
+    cuPinch = { dist: s.dist, zoom, lastX: s.x, lastY: s.y, cur: s };
+  }, { passive: false });
+  main.addEventListener('touchmove', (e) => {
+    if (!cuPinch || e.touches.length !== 2) return;
+    e.preventDefault();
+    cuPinch.cur = cuSpan(e.touches);
+    cuPinchRaf ||= requestAnimationFrame(() => {
+      cuPinchRaf = 0;
+      if (!cuPinch) return;
+      const { cur, dist, zoom: z0, lastX, lastY } = cuPinch;
+      setZoom(z0 * (cur.dist / dist), { x: cur.x, y: cur.y });
+      main.scrollLeft -= cur.x - lastX;
+      main.scrollTop -= cur.y - lastY;
+      cuPinch.lastX = cur.x;
+      cuPinch.lastY = cur.y;
+    });
+  }, { passive: false });
+  const endCuPinch = (e) => {
+    if (!cuPinch || e.touches.length >= 2) return;
+    cuPinch = null;
+    if (cuPinchRaf) { cancelAnimationFrame(cuPinchRaf); cuPinchRaf = 0; }
+    cuPinchEndAt = performance.now();
+  };
+  main.addEventListener('touchend', endCuPinch);
+  main.addEventListener('touchcancel', endCuPinch);
+  main.addEventListener('wheel', (e) => {
+    if (!(e.ctrlKey || e.metaKey)) return;
+    e.preventDefault();
+    const r = main.getBoundingClientRect();
+    setZoom(zoom * Math.exp(-e.deltaY * 0.0022), { x: e.clientX - r.left, y: e.clientY - r.top });
+  }, { passive: false });
+  main.addEventListener('scroll', placeRings, { passive: true });
+
   const partAt = (target) => target.closest?.('[data-part]')?.dataset.part ?? null;
   stage.addEventListener('pointerover', (e) => {
+    if (e.pointerType === 'touch') return;
     const id = partAt(e.target);
     if (id === hovered) return;
     hovered = id;
@@ -525,6 +631,7 @@ export function createCloseUp({ ctx, host, right, onBack, onPlace }) {
   });
   stage.addEventListener('pointerleave', () => { hovered = null; mark(); });
   stage.addEventListener('click', (e) => {
+    if (performance.now() - cuPinchEndAt < 250) return;
     const id = partAt(e.target);
     if (!id || e.target.closest('.ly-other')) return;
     pinned = pinned === id ? null : id;
@@ -538,9 +645,9 @@ export function createCloseUp({ ctx, host, right, onBack, onPlace }) {
       type: 'button', data: { id: p.id, name: p.name },
       class: { lit: lit() === p.id, pinned: pinned === p.id, away: !drawnHere },
       attrs: { 'aria-pressed': String(pinned === p.id) },
-      onpointerenter: () => { hovered = p.id; mark(); },
+      onpointerenter: (e) => { if (e.pointerType === 'touch') return; hovered = p.id; mark(); },
       onpointerleave: () => { hovered = null; mark(); },
-      onfocus: () => { hovered = p.id; mark(); },
+      onfocus: (e) => { if (!e.target.matches?.(':focus-visible')) return; hovered = p.id; mark(); },
       onblur: () => { hovered = null; mark(); },
       onclick: () => { pinned = pinned === p.id ? null : p.id; mark(); },
     },
@@ -569,8 +676,13 @@ export function createCloseUp({ ctx, host, right, onBack, onPlace }) {
         head.setAttribute('aria-expanded', String(to));
         if (to) enter(body, { y: -6, blur: 5 });
       },
-    }, h('i.num', { class: { later: !c.n } }, c.n ?? '·'), h('span', c.s.title), icon('chev'));
+    }, h('i.num', { class: { later: !c.n } }, c.n ?? '·'), h('span', c.s.title), disclosureMark());
     return h('li.ly-sc', head, body);
+  }
+
+  /** A fold of the right pane. It stays as the person left it however often the pane is redrawn. */
+  function fold(key, cls, summary, body) {
+    return disclosure({ key, cls, summary, body, open: openFolds.has(key), onToggle: (on) => (on ? openFolds.add(key) : openFolds.delete(key)) });
   }
 
   function flows(e) {
@@ -606,8 +718,7 @@ export function createCloseUp({ ctx, host, right, onBack, onPlace }) {
         sum.fold?.width?.v ? [h('dt', 'Folding region'), h('dd.mono', `${sum.fold.width.v} ${sum.fold.width.unit} wide`, h(`i.ly-srcg.${sum.fold.width.src}`, sum.fold.width.src))] : null,
         sum.posture ? [h('dt', 'Posture'), h('dd.mono', sum.posture)] : null),
       sum.rules.length
-        ? h('details.ly-rules',
-          h('summary', `Platform rules (${sum.rules.length})`),
+        ? fold(`rules:${targetId}`, 'ly-rules', `Platform rules (${sum.rules.length})`,
           h('ul.ly-ru', sum.rules.map((x) => h(`li.${x.src}`,
             x.t,
             x.src !== 'published' ? h(`i.ly-srcg.${x.src}`, x.src) : null,
@@ -619,13 +730,21 @@ export function createCloseUp({ ctx, host, right, onBack, onPlace }) {
     const e = entry();
     if (!e) return;
     const { raw, under, wire } = wireForPose(data.layout, e, targetId, poseId);
-    const own = partsOf(data.layout, raw);
-    const beneath = under ? partsOf(data.layout, wireForPose(data.layout, under, targetId, poseId).wire).filter((p) => !own.some((o) => o.id === p.id)) : [];
+    const own = partsOf(data.layout, raw, platformOf(targetId));
+    const beneath = under ? partsOf(data.layout, wireForPose(data.layout, under, targetId, poseId).wire, platformOf(targetId)).filter((p) => !own.some((o) => o.id === p.id)) : [];
     const built = data.cols.map((x) => ({ x, ...builtOf(data.files, e.id, x) }));
     const nBuilt = built.filter((b) => b.shot).length;
     if (fresh && e.scenarios.length === 1) openScenarios.add(e.scenarios[0]);
     const scroll = right.scrollTop;
     right.classList.toggle('quiet', !fresh);
+    if (editing) {
+      clear(right, editor.inspector(studio.check()), adaptation(data.layout, e, targetId, poseId),
+        h('div.sec-act', h('button.btn.wide', { type: 'button', onclick: onBack }, 'Back to the board', h('kbd', 'Esc')),
+          h('button.lk', { type: 'button', onclick: () => studio.components(platformOf(targetId)) }, 'Components and preferences')));
+      right.scrollTop = fresh ? 0 : scroll;
+      return;
+    }
+    const held = right.contains(document.activeElement) ? document.activeElement.dataset.k : null;
     const drawn = new Set([...main.querySelectorAll('[data-part]')].map((n) => n.dataset.part));
     const wired = Boolean(main.querySelector('.lx-frame.big, .lx-flat'));
     const here = (id) => !wired || drawn.has(id) || !wire;
@@ -636,13 +755,14 @@ export function createCloseUp({ ctx, host, right, onBack, onPlace }) {
         h('p', e.setup ? e.setup : 'Shown with the sample data as it is.'),
         raw?.over ? h('p', `${overKind(raw) === 'Alert' ? 'An' : 'A'} ${overKind(raw).toLowerCase()} over `, under ? h('button.lk', { type: 'button', onclick: () => go(under.id, targetId, poseId, { dir: -1 }) }, under.name) : h('b', raw.over), '.') : null),
       poseSection(),
+      adaptation(data.layout, e, targetId, poseId),
       h('div.sec', { style: { '--d': 2 } },
         h('h4', `Covers ${plural(e.scenarios.length, 'scenario')}`),
         h('ul.ly-scs', [...e.scenarios].sort((a, b) => (data.index.get(a)?.n ?? 999) - (data.index.get(b)?.n ?? 999)).map(scenarioRow))),
       h('div.sec', { style: { '--d': 3 } },
         h('h4', own.length ? `${plural(own.length, 'part')} ${raw?.over ? `in the ${overKind(raw).toLowerCase()}` : 'on this screen'}` : 'Parts'),
         own.length ? h('div.ly-parts', own.map((p) => partRow(p, here(p.id)))) : h('p', wire ? 'No part on this screen has a name.' : 'Nothing is drawn for this state.'),
-        beneath.length ? h('details.ly-beneath', h('summary', `${plural(beneath.length, 'part')} underneath, from ${under.name}`), h('div.ly-parts', beneath.map((p) => partRow(p, here(p.id))))) : null),
+        beneath.length ? fold(`beneath:${e.id}`, 'ly-beneath', `${plural(beneath.length, 'part')} underneath, from ${under.name}`, h('div.ly-parts', beneath.map((p) => partRow(p, here(p.id))))) : null),
       flows(e),
       h('div.sec', { style: { '--d': 4 } },
         h('h4', 'Built app'),
@@ -653,6 +773,7 @@ export function createCloseUp({ ctx, host, right, onBack, onPlace }) {
       h('div.sec-act', h('button.btn.wide', { type: 'button', onclick: () => { player.stop(); onBack(); } }, 'Back to the board')));
     if (!fresh) right.scrollTop = scroll;
     else right.scrollTop = 0;
+    if (held) right.querySelector(`[data-k="${CSS.escape(held)}"]`)?.focus({ preventScroll: true });
   }
 
   const ro = new ResizeObserver(() => fit());
@@ -663,10 +784,12 @@ export function createCloseUp({ ctx, host, right, onBack, onPlace }) {
     keys('ArrowRight', () => on() && step(1)),
     keys('ArrowUp', () => on() && stepPose(-1)),
     keys('ArrowDown', () => on() && stepPose(1)),
-    keys('g', () => on() && toggleGuides()));
+    keys('g', () => on() && toggleGuides()),
+    keys('e', () => on() && adjust()));
 
   return {
     el,
+    adjust,
     get screen() { return screenId; },
     get col() { return targetId && poseId ? `${targetId}/${poseId}` : null; },
     show(next, s, c, from = null) {
@@ -707,6 +830,7 @@ export function createCloseUp({ ctx, host, right, onBack, onPlace }) {
       ro.disconnect();
       clearTimeout(settling);
       offs.forEach((off) => off());
+      editor.destroy();
       poseBar.destroy();
       el.remove();
     },
