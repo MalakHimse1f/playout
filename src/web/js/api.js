@@ -143,10 +143,18 @@ export function events({ project, feature } = {}, handlers = {}) {
       pause = Math.min(pause * 2, 10000);
     });
   };
+  // A page left for another one may sit in the back/forward cache. It must not keep its stream open meanwhile:
+  // a browser allows six connections to one host, and the seventh page would wait for them.
+  const hide = () => { clearTimeout(timer); source?.close(); source = null; };
+  const show = (e) => { if (e.persisted && !stopped && !source) connect(); };
+  addEventListener('pagehide', hide);
+  addEventListener('pageshow', show);
   connect();
   return () => {
     stopped = true;
     clearTimeout(timer);
     source?.close();
+    removeEventListener('pagehide', hide);
+    removeEventListener('pageshow', show);
   };
 }
