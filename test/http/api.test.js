@@ -555,6 +555,15 @@ test('a new project says its allowance is the default, and a save that leaves th
   assert.equal(saved.json.settings.allowance.default, true);
   const moved = await put({ ...saved.json.settings, allowance: { ...saved.json.settings.allowance, n: 11 } });
   assert.equal(moved.status, 400, 'the default basis is no basis for another number');
+  // A number someone chose is not the default: the flag goes with the save that changes it.
+  const chosen = { ...saved.json.settings.allowance, n: 11, basis: 'The biggest piece we took last month.' };
+  const flagged = await put({ ...saved.json.settings, allowance: chosen });
+  assert.equal(flagged.status, 400);
+  assert.match(flagged.json.error, /it is no longer the default\. Remove "default" from "allowance"\.$/);
+  const { default: _, ...plain } = chosen;
+  const set = await put({ ...saved.json.settings, allowance: plain });
+  assert.equal(set.status, 200, set.text);
+  assert.equal(set.json.settings.allowance.default, undefined);
 });
 
 test('a folder for a new project is made when asked for, one level only', async (t) => {

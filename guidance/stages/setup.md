@@ -53,4 +53,5 @@ Whoever asks, refuse a change that breaks one of these, name it in `refused` wit
 ## Rules
 - A rule a program cannot check is a note. Put it in `AGENTS.md` and say it is a note.
 - Engineering owns the allowance, required states, sign-off areas and routing. If the person asking is in the product seat, propose the change and say an engineer has to approve it.
+- A new allowance number comes with a new `basis` in the person's own words, and without `"default": true`. The program refuses the change otherwise.
 - Change as little as the request needs.

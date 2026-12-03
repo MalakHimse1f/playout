@@ -157,8 +157,10 @@ function allowanceProblem(dir, settings) {
   const { n, basis } = settings.allowance ?? {};
   if (n === undefined || n === stored?.n) return null;
   const said = typeof basis === 'string' ? basis.trim() : '';
-  if (said && said !== String(stored?.basis ?? '').trim() && !said.startsWith('The default.')) return null;
-  return 'the allowance changed, so it needs a new basis. Say in "allowance.basis" what the new number rests on';
+  const founded = said && said !== String(stored?.basis ?? '').trim() && !said.startsWith('The default.');
+  if (!founded) return 'the allowance changed, so it needs a new basis. Say in "allowance.basis" what the new number rests on';
+  // Whoever saves it, a page or the set-up agent: a number someone chose is not the default any more.
+  return settings.allowance.default === true ? 'the allowance changed, so it is no longer the default. Remove "default" from "allowance"' : null;
 }
 
 /** Throws unless the text can serve as the project's playout.json. `proposed`: templates written along with it. */

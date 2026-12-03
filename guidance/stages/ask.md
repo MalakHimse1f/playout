@@ -5,7 +5,8 @@ A person asked a question about a platform surface or capability: "Could this be
 ## You are given
 - The question, the brief, the project files and `ground`.
 - `targets`: the targets of the feature, with their oldest OS versions.
-- `decided`, once there is anything: the confirmed facts, each decision with its chosen option or "open", the behavior settled by convention, and the screens with their routes.
+- `decided`, once there is anything: the confirmed facts, each decision with its chosen option or "open", the behavior settled by convention, and the screens with their routes. Each decision lists its options with what they cost.
+- `unit`: the project's unit of cost, and the allowance for one slice. A price you name is one of the listed costs, in this unit. Never work out a price of your own.
 - `mode`: `recall` or `web`.
 
 ## Do
