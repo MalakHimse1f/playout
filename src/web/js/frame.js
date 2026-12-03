@@ -17,6 +17,7 @@
 import { api } from './api.js';
 import { followed, startJob, watch } from './backlog/follow.js';
 import { featureKey } from './backlog/model.js';
+import { mountBranches } from './branches.js';
 import { canRunAgain, sameBuild, stripWords } from './backlog/progress.js';
 import { actions, getState, select, subscribe } from './state.js';
 import { topBar, seatControl, peopleList, stateBlock, skeleton } from './chrome.js';
@@ -71,6 +72,10 @@ export function mountFrame(root, { project: projectId, feature: featureId, step 
     },
     get isOpen() { return drawerEl.classList.contains('on'); },
   };
+  const branches = mountBranches(shell, { state: { get: getState, select, subscribe }, actions,
+    frame: { projectId, featureId, closeLeft: () => toggleLeft(false) }, closeDrawer: () => drawer.close() });
+  top.querySelector('.top-r').prepend(branches.button);
+  cleanups.push(branches.unmount);
   function toggleLeft(open = !shell.classList.contains('left-open')) {
     shell.classList.toggle('left-open', open);
     leftBtn.setAttribute('aria-expanded', String(open));
@@ -160,6 +165,7 @@ export function mountFrame(root, { project: projectId, feature: featureId, step 
     if (current?.id === id) return;
     const ids = stepIds();
     if (!ids.includes(id)) { go(defaultStep(), { replace: true }); return; }
+    branches.step(id);
     const panes = [left, center, right];
     if (current) {
       // blur the old step out, quickly
