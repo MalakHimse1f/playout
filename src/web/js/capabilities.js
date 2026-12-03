@@ -270,7 +270,7 @@ export function describeOutcomeDialog(proposalId, outcome) {
   const happens = h('div.cp-f', h('label', 'Then'), then);
   const notHere = h('div.cp-f', h('label', 'Reason'), reason, h('label', 'Evidence'), source);
   const sayBtn = h('button', { type: 'button', onclick: () => setMode('then') }, 'Say what happens');
-  const naBtn = h('button', { type: 'button', onclick: () => setMode('na') }, 'Explain why it does not apply');
+  const naBtn = h('button', { type: 'button', onclick: () => setMode('na') }, 'Does not apply');
   function setMode(next) {
     mode = next;
     happens.hidden = mode !== 'then';

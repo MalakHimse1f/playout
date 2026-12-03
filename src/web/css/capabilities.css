@@ -8,6 +8,7 @@
 
 /* ---------- review dialog ---------- */
 .cp-dlg .dlg-b { max-height: min(70vh, 640px); overflow: auto; }
+.cp-dlg .dlg-f { flex-wrap: wrap; }
 .cp-rv { display: grid; gap: 16px; }
 .cp-rv section { display: grid; gap: 6px; }
 .cp-rv h3 { margin: 0; font-size: var(--fs-xs); font-weight: 600; color: var(--t2); letter-spacing: .02em; }
@@ -97,7 +98,7 @@
   .cp-out { margin: 8px 16px 32px; }
   .cp-perm { grid-template-columns: 1fr; }
   .cp-oc { grid-template-columns: 1fr; gap: 4px; }
-  .cp-oca { justify-content: flex-start; }
+  .cp-oca { grid-column: 1; justify-content: flex-start; }
   .cp-tr { grid-template-columns: 1fr auto; }
   .cp-why { grid-column: 1 / -1; }
   .cp-two { grid-template-columns: 1fr; }

@@ -26,7 +26,7 @@ test('every control in the addition UI says what it does, and no two read the sa
     for (const [, label] of read(f).matchAll(/\}, '([A-Z][^']+)'\)/g)) labels.add(label);
   }
   for (const vague of ['OK', 'Confirm', 'Correct', 'Submit', 'Done', 'Yes', 'Edit']) assert.ok(!labels.has(vague), `vague label "${vague}"`);
-  for (const wanted of ['Add to slice 1', 'Save outcome', 'Request surface kit', 'Measure this text', 'Sign off first use', 'Save corrected price', 'Say what happens', 'Explain why it does not apply']) {
+  for (const wanted of ['Add to slice 1', 'Save outcome', 'Request surface kit', 'Measure this text', 'Sign off first use', 'Save corrected price', 'Say what happens', 'Does not apply']) {
     assert.ok(labels.has(wanted), `missing control "${wanted}"`);
   }
 });
