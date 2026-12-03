@@ -5,6 +5,7 @@ import { acpAdapter } from './adapters/acp.js';
 import { claudeAdapter } from './adapters/claude.js';
 import { codexAdapter } from './adapters/codex.js';
 import { openCodeAdapter } from './adapters/opencode.js';
+import { piAdapter } from './adapters/pi.js';
 import { loadConfiguredProviders } from './config.js';
 import { execute } from './lib/execute.js';
 import { resolveCommand, runProcess } from './lib/proc.js';
@@ -97,7 +98,7 @@ function buildRegistry() {
   for (const driver of T3_DRIVERS) {
     if (!driver.playout || list.some((e) => e.id === driver.playout)) continue;
     const command = driver.binary ? resolveCommand(driver.binary) : null;
-    const adapter = driver.protocol === 'acp' ? acpAdapter : { opencode: openCodeAdapter }[driver.playout];
+    const adapter = driver.protocol === 'acp' ? acpAdapter : { opencode: openCodeAdapter, pi: piAdapter }[driver.playout];
     const runs = Boolean(adapter);
     list.push({
       id: driver.playout,
