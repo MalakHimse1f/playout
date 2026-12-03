@@ -22,18 +22,23 @@ fs.writeFileSync(file, JSON.stringify({
 process.env.PLAYOUT_PROVIDERS = file;
 test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
-const keys = ['id', 'kind', 'available', 'version', 'path', 'models', 'efforts', 'note'];
+const keys = ['id', 'kind', 'name', 'driver', 'available', 'runs', 'version', 'path', 'models', 'efforts', 'modelInfo', 'defaultModel', 'quickModel', 'note'];
 
 test('detectProviders lists built-ins and configured agents in one shape, and caches', async () => {
   const providers = await detectProviders();
   for (const provider of providers) {
-    assert.deepEqual(Object.keys(provider).sort(), [...keys].sort(), provider.id);
-    assert.ok(['claude', 'codex', 'acp'].includes(provider.kind));
+    // T3 Code rates a harness's version only when it has a policy for it.
+    assert.deepEqual(Object.keys(provider).filter((k) => k !== 'compatibility').sort(), [...keys].sort(), provider.id);
+    assert.ok(['claude', 'codex', 'acp', 'sdk', 'server', 'rpc'].includes(provider.kind), provider.kind);
+    assert.ok(Array.isArray(provider.modelInfo));
+    if (!provider.runs) assert.equal(provider.available, false, provider.id);
     assert.equal(typeof provider.available, 'boolean');
     assert.equal(typeof provider.note, 'string');
   }
   const ids = providers.map((p) => p.id);
   for (const id of ['claude', 'codex', 'antigravity', 'fake', 'gone']) assert.ok(ids.includes(id), id);
+  // Every harness T3 Code ships is listed, runnable or not.
+  for (const id of ['cursor', 'fx', 'opencode', 'kiro', 'pi', 'muse']) assert.ok(ids.includes(id), id);
   assert.equal(providers.find((p) => p.id === 'fake').available, true);
   assert.equal(providers.find((p) => p.id === 'gone').available, false);
   const started = Date.now();

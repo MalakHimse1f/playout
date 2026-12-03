@@ -8,6 +8,8 @@ import { loadConfiguredProviders } from './config.js';
 import { execute } from './lib/execute.js';
 import { resolveCommand, runProcess } from './lib/proc.js';
 import { antigravityInstall, geminiInstall } from './presets.js';
+import { harnessCatalog, harnessCompatibility } from './t3/catalog.js';
+import { T3_DRIVERS } from './t3/drivers.js';
 
 const VERSION_TIMEOUT_MS = 10_000;
 
@@ -90,6 +92,25 @@ function buildRegistry() {
     });
   }
 
+  // The other harnesses T3 Code ships. Its ACP ones run through the ACP adapter, with T3 Code's launch arguments.
+  for (const driver of T3_DRIVERS) {
+    if (!driver.playout || list.some((e) => e.id === driver.playout)) continue;
+    const command = driver.binary ? resolveCommand(driver.binary) : null;
+    const runs = driver.runs && driver.protocol === 'acp';
+    list.push({
+      id: driver.playout,
+      kind: driver.protocol, // acp, or how T3 Code talks to one Playout cannot run yet: sdk, server, rpc
+      adapter: runs ? acpAdapter : null,
+      models: [],
+      efforts: [],
+      path: command?.path ?? null,
+      runs,
+      note: !runs ? driver.missing : command ? 'sign-in is checked on first run' : `\`${driver.binary}\` is not on PATH`,
+      install: runs && command && { command, args: driver.acpArgs ?? ['acp'], env: {}, modelOption: 'model', effortOption: 'thought_level' },
+      version: command ? async () => versionIn(await output(command, ['--version'])) : null,
+    });
+  }
+
   const configured = loadConfiguredProviders();
   for (const provider of configured.providers) {
     const command = resolveCommand(provider.command, { ...process.env, ...provider.env });
@@ -115,6 +136,30 @@ let registry;
 const providers = () => (registry ??= buildRegistry());
 let detected;
 
+/** One harness as the picker shows it: T3 Code's catalog and rating over what the adapter accepts. */
+async function snapshot(entry) {
+  const version = (await entry.version?.().catch(() => null)) ?? null;
+  const catalog = harnessCatalog(entry.id, entry);
+  const compatibility = entry.install ? harnessCompatibility(entry.id, version) : null;
+  return {
+    id: entry.id,
+    kind: entry.kind,
+    name: catalog.name,
+    driver: catalog.driver,
+    available: Boolean(entry.install) && entry.runs !== false,
+    runs: entry.runs !== false,
+    version,
+    path: entry.path,
+    models: catalog.models,
+    efforts: catalog.efforts,
+    modelInfo: catalog.modelInfo,
+    defaultModel: catalog.defaultModel,
+    quickModel: catalog.quickModel,
+    ...(compatibility ? { compatibility } : {}),
+    note: entry.note,
+  };
+}
+
 /**
  * @returns {Promise<Array<{ id: string, kind: 'claude'|'codex'|'acp', available: boolean, version: string|null,
  *   path: string|null, models: string[], efforts: string[], note: string }>>}
@@ -122,14 +167,7 @@ let detected;
 export async function detectProviders() {
   detected ??= Promise.all(
     [...providers().values()].map(async (entry) => ({
-      id: entry.id,
-      kind: entry.kind,
-      available: Boolean(entry.install),
-      version: (await entry.version?.().catch(() => null)) ?? null,
-      path: entry.path,
-      models: entry.models,
-      efforts: entry.efforts,
-      note: entry.note,
+      ...(await snapshot(entry)),
     })),
   );
   return structuredClone(await detected);
