@@ -2,9 +2,9 @@
 
 Research scout note, 2026-12-03. Read this file, not the sources, for the answers.
 
-**Mobbin: not available.** No Mobbin tool is connected in this session. ToolSearch for "mobbin" returned nothing (the only connectors found were ElevenLabs, Higgsfield, Netlify, Notion, Resend, Supabase and others). So **no Mobbin screens were seen and no app was observed.** Nothing below is attributed to Mobbin. The "observed in a named app" tag is therefore used zero times. Named-app examples are the ones Apple or Google's own official pages name (Mail, Notes, Keynote, News, App Store, iOS Settings, Google's Reply sample).
+**Mobbin: connected and used (second pass, 2026-12-03).** 14 searches (12 screen, 2 flow). Mobbin's platform filter is iOS or web only, so Android was not searched on its own. **No foldable, iPhone Duo, or tablet-size screen came back**; the foldable and iPad queries returned iPhone-width screens. Mobbin observations are in the "Mobbin: what real screens show" section and are tagged `[A]`. Named-app examples from Apple or Google's own pages (Mail, Notes, Keynote, News, App Store, iOS Settings, Google's Reply sample) stay `[O]`.
 
-**Tags.** `[O]` official (Apple, Google/Android, Material, or a government design system; link given). `[T]` third-party write-up, not official, treat as weak. `[kit]` a claim from this repo's `kits/devices/` (the repo's own description, not verified against the source). `[I]` my inference from the official text. Nothing is tagged `[A]` (observed) because nothing was observed.
+**Tags.** `[O]` official (Apple, Google/Android, Material, or a government design system; link given). `[T]` third-party write-up, not official, treat as weak. `[kit]` a claim from this repo's `kits/devices/` (the repo's own description, not verified against the source). `[I]` my inference from the official text. `[A]` observed in a named Mobbin screen (app named; screenshots read only, none saved to the repo).
 
 **Sources read:** Apple HIG "Designing for iPhone Duo" (dated 2026-09-09), Apple "Preparing your app for iPhone Duo", Apple tech talk 111463 "Strike a pose with adaptive layouts on iPhone Duo", Apple HIG split views, sidebars, lists and tables, settings, onboarding, searching, search fields, layout; Apple NavigationSplitView and NavigationStack docs; Android adaptive-apps guides (list-detail, canonical layouts, learn about foldables, make your app fold aware, handle configuration changes, adaptive do's and don'ts); Material 3 canonical layouts (list-detail, supporting pane), layout parts, navigation rail; GOV.UK, USWDS, ONS breadcrumb guidance; Vaadin master-detail.
 
@@ -53,6 +53,8 @@ Short version: **the platform default is one level per Back press on a phone, an
 - Multi-level two-pane: Vaadin nests master-detail layouts and collapses the outermost level first when space runs out. `[O]` https://vaadin.com/docs/latest/components/master-detail-layout
 - `[I]` For a web settings page: left section list + content, deep pages get a route per level and a breadcrumb plus in-app back link. Each level is a URL so browser Back and deep links work.
 
+**Mobbin (scenario 1):** no screen shows a third settings level on any device. See the Mobbin section.
+
 **Where Playout's guidance and kits stand on scenario 1:** nothing in `guidance/` or `kits/` describes a third level or the Back behaviour. The gap is real. See the contradictions section.
 
 ---
@@ -77,6 +79,30 @@ Options, each with a trade-off:
 | F. Stay single pane | One list at every width | Wastes width. Official for medium width and dense content. Lowest risk. | `[O]` Material list-detail, medium |
 
 `[I]` Recommendation for "one long list of one type": use A when the open width is expanded (Android 840 dp+, iOS regular width), F when it is medium (Android 600–839 dp). Do not force a fixed 1/2 split; Apple says split views adapt their widths to the fold. Keep the list whole and never split it across the hinge (scrolling content is exempt, so B is allowed, but read it as text across a fold).
+
+---
+
+## Mobbin: what real screens show (2026-12-03)
+
+Source: Mobbin search results, read in this session only. Screens are static and iPhone-width (iOS) or desktop-width (web). Coverage: no Android, iPad, foldable, tabletop or iPhone Duo screen. Phone-width drawer: Obsidian's file list slides over the open note `[A]`.
+
+Per screen type (`[A]` = observed in the named app; nothing here is inferred unless marked):
+- **Settings, phone:** grouped sections with headers; rows with value and chevron; back arrow top-left; Log out at the bottom (Klook, Citi Bike, Shopify). A choice inside settings opens a sheet over the page with Cancel and Save, then closes back to the page (Reddit, Community Guide > Header layout). Option pages use radio rows (Phantom Developer Settings). Settings open as a sheet with a grab handle (Copilot). Sub-page with a live preview on top (Notion Mail, Swipe Settings). Save top-right on an edit page (MacroFactor, Shortcuts).
+- **Settings, web:** section list left, content right: folk, Plausible (a "Back to sites" link above), Searchable (in a modal). Contra puts a section list in a second column inside the content area. Spellbook uses one long column of grouped rows.
+- **Long list and detail, web:** three columns: app nav, narrow list, detail panel. Productboard Feedback (selected row highlighted, detail fields on the right), Braintrust Patterns, Microsoft Loop (page tree and document), Expensify (list dimmed behind the open item's detail).
+- **Long list, phone:** full-width rows in a sheet under a search field: Airbnb destination search, Lloyds alphabetical list (rank names). One list, no split.
+- **Detail, phone:** back arrow and title, then stacked content. Long text collapses into accordions (AllTrails: "When to visit", "Fees"). Hours expand inline (DoorDash). A map, then sections (Airbnb "Getting there").
+- **Feed, phone:** tabs at top (TradingView: For you / Editors' picks / Following; AllTrails: You / Community / Following); one column of cards; floating bottom tab bar (AllTrails, TradingView). TikTok: top tabs over a two-column grid of tiles.
+- **Profile, phone:** avatar, name, stats row, row list, then content tabs (AllTrails: Photos / Reviews / Feed / Completed; Medium: Home / Reposts / Activity / Lists / About). OpenTable: stats in three equal columns.
+- **Onboarding, phone (flows):** Lloyds, 13 screens: welcome card with privacy text and a full-width button; "Are you new?" radio list with Next disabled until a choice; a step checklist with done, current and locked states. bunq, 15 screens: checkbox groups with "Select all"; form steps with a 3-step indicator and a Back link.
+- **Search, phone:** field at top with cancel or camera icon. Klarna: recent searches, then a featured list. Airbnb: suggestion rows (icon and two-line label) in a sheet.
+- **Editor, phone:** formatting toolbar as a bar above the keyboard (stoic.); block-tool bar at the bottom with Close and Next on top (Medium); suggestion chips and an "Ask for changes" field at the bottom (ChatGPT, edit screen).
+- **Dashboard, web:** KPI cards in a row, charts in a two-column grid (folk, Partnership dashboard); a three-column chart grid under a top filter bar (Braintrust); KPI row with a full-width chart (Retool, app preview inside its builder).
+- **Checkout and payment, phone (flows):** Bird: saved methods list, "Add payment method" rows, promo-code row, radio or check picker. Blackbird: summary with a toggle and a two-tile row (Tip, Payment), then a primary slider button "Checkout"; payment choice in a bottom sheet with a toggle and a "Payment method" row, then a "Choose card" radio list.
+
+**Scenario checks (Mobbin)**
+- **Three levels of settings (scenario 1):** no Mobbin screen shows a third level pushed onto a stack. Closest: Productboard (web) Settings, with nav, then a list of Drivers, then a right-hand drawer with "Revenue Impact" fields; breadcrumb "Settings / Drivers" at the top; the list stays visible and partly covered by the drawer `[A]`. On phone the deepest settings step seen is a sheet over a settings page (Reddit), closed with Save or Cancel, not a push `[A]`. What Back does on a device split: not visible in any screen. `[I]` A right-hand drawer over a list is the web equivalent of a third level; the screenshots do not say what Back does.
+- **Long list of one type (scenario 2):** the list stays in a narrow column and the open item opens in a second column (Productboard, Braintrust, Microsoft Loop, Expensify) `[A]`. No Mobbin screen shows one long list split across both halves of a wide or folded screen. `[I]` The web examples support list plus detail; they do not show a split list.
 
 ---
 
@@ -146,7 +172,7 @@ Phone:       [≡ Title]  [card] [card] [card]          single column
 Medium:      [card][card]  (feed grid)                 Material feed
 Duo open:    [ card ][ card ] | [ card ][ card ]      even columns; no card across the fold
 ```
-`[O]` Material feed: "arrange elements like cards in a configurable grid." https://m3.material.io/foundations/layout/canonical-layouts . `[O]` Apple: "prefer an even number of columns." Web dashboard pattern: not found in this pass.
+`[O]` Material feed: "arrange elements like cards in a configurable grid." https://m3.material.io/foundations/layout/canonical-layouts . `[O]` Apple: "prefer an even number of columns." Web dashboard pattern: observed on Mobbin (`[A]`, see the Mobbin section).
 
 ### Tables
 ```
@@ -235,8 +261,8 @@ Read from `kits/devices/duo.json`, `kits/devices/android-fold.json`, `kits/devic
 
 ## What I could not confirm
 
-- **Mobbin screens and any observed app behaviour.** No Mobbin access. No app was observed. Every named app is from an official page.
-- **Forms, tables and dashboards on Android and web.** Not found in this pass.
+- **Device layouts (iPhone Duo, foldables, tablets).** Mobbin returned none. Mobbin screens are static: they show what is on screen, not transitions or Back behaviour.
+- **Forms and tables on Android and web.** Not found in this pass (Mobbin has no Android-only search). Dashboards on web are in the Mobbin section.
 - **Apple forms page** and an Apple onboarding page for Duo. Not found.
 - **Whether the Duo Back control leaves the detail column** when a regular-width detail stack is at its root. Not stated.
 - **Whether a NavigationSplitView stack survives a fold on Duo without a recreate.** Apple says keep state the same; it does not say the stack is preserved. Tagged inference.
