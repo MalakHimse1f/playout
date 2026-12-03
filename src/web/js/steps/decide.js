@@ -7,6 +7,7 @@ import { stateBlock } from '../chrome.js';
 import { bump, clear, dialog, footingTag, h, icon, keys, plural, relTime, seatName, toast } from '../ui.js';
 import { agentsLine, flagName } from './common.js';
 import { allowanceFrom } from '../settings/rules.js';
+import { openDetail } from '../scope/words.js';
 import { rush } from '../decide/draw.js';
 import { FACT_KIND, effectLine, long, range, short, STATE_NAME, HOW_NAME } from '../decide/words.js';
 import { badge, compose, openOnes, subjectLine, threadSections, threadsOfDecision, threadsOn } from '../decide/threads.js';
@@ -346,7 +347,7 @@ export default {
     function readyLines(ids) {
       const lines = view().ready.filter((l) => ids.includes(l.id));
       return h('div.sec', { style: { '--d': 1 } }, h('h4', 'Checked so far'),
-        h('ul.dc-ready', lines.map((l) => h(`li${l.pass ? '.ok' : ''}`, h('i.dc-st', { data: { s: l.pass ? 'done' : 'open' } }), h('span', h('b', l.label), h('small', l.detail))))));
+        h('ul.dc-ready', lines.map((l) => h(`li${l.pass ? '.ok' : ''}`, h('i.dc-st', { data: { s: l.pass ? 'done' : 'open' } }), h('span', h('b', l.label), h('small', openDetail(view(), l)))))));
     }
 
     function commentsSection(list, on, about, d = 3) {
@@ -441,8 +442,8 @@ export default {
       const sl = settledLines(record());
       return [
         h('div.sec', h('div.sec-k', 'Settled by convention'), h('h3', 'Listed, not asked'),
-          h('p', 'Principle 5: ask only what is yours to decide. Everything convention answers is written down here instead, with its source.'),
-          h('p', `${plural(sl.scenarios.length, 'scenario')} by convention ${sl.scenarios.length === 1 ? 'is' : 'are'} built in slice 1 and never move. ${plural(sl.rules.length, 'plain rule')} cost nothing on their own.`)),
+          h('p', 'You are asked only what is yours to decide. Everything convention answers is written down here instead, with its source.'),
+          h('p', `${plural(sl.scenarios.length, 'scenario')} by convention ${sl.scenarios.length === 1 ? 'is' : 'are'} built in slice 1 and never move.${sl.rules.length ? ` ${plural(sl.rules.length, 'plain rule')} ${sl.rules.length === 1 ? 'costs nothing on its own' : 'cost nothing on their own'}.` : ''}`)),
         h('div.sec', { style: { '--d': 1 } }, h('h4', 'Disagree with one'), h('p', 'Press Disagree on any line. It opens a comment on that line for product and engineering to settle.')),
       ];
     }

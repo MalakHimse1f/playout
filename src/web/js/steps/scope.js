@@ -11,6 +11,7 @@ import { badge, compose, openOnes, threadSections, threadsOfDecision, threadsOn 
 import { repriceDialog } from './decide.js';
 import { overWhy, stuckWords } from '../scope/words.js';
 import { allowanceFrom } from '../settings/rules.js';
+import { sourceWords } from '../layout/names.js';
 
 const LOGGED = { 'set-slice': 'moved', 'set-thin': 'thinned', reprice: 'repriced', 'sign-off': 'signed off', exception: 'granted an exception' };
 
@@ -216,7 +217,7 @@ export default {
         el.replaceChildren(...[
           h('div.sco-card-h', h('small', 'by convention'), badge(threads), h('span.sco-cost', { title: [range(c.s.cost, unit), c.s.cost?.basis].filter(Boolean).join('. ') }, short(c.s.cost?.n ?? 0, unit))),
           h('b.sco-name', c.s.title),
-          h('span.sco-src', c.s.source),
+          h('span.sco-src', { title: sourceWords(rec, c.s.source) }, sourceWords(rec, c.s.source)),
           priced ? h('div.sco-tags', h('span.tag', { title: priced.why }, `priced by ${priced.by}`)) : null].filter(Boolean));
         el.setAttribute('aria-label', `${c.s.title}, by convention, ${short(c.s.cost?.n ?? 0, unit)}. Fixed in slice 1.`);
         el.title = 'Settled by convention. It never moves.';
@@ -512,7 +513,7 @@ export default {
         h('div.sec', h('div.sec-k', h('span', 'By convention, slice 1'), h('button.lk', { type: 'button', onclick: () => select(ui.sel) }, 'Close')),
           h('h3', title),
           h('pre.gkb.dc-gwt', h('b', 'Given '), s.given, '\n', h('b', 'When  '), s.when, '\n', h('b', 'Then  '), s.then),
-          h('p', `Nobody decides it, and it never moves between slices. Source: ${s.source}`)),
+          h('p', `Nobody decides it, and it never moves between slices. Source: ${sourceWords(rec, s.source)}`)),
         h('div.sec', { style: { '--d': 1 } }, h('h4', 'Price'),
           h('ul.sco-ships', h('li', h('b', long(s.cost.n, unit)), h('em', range(s.cost, unit)), priced ? null : h('small', s.cost.basis))),
           h('p', priced ? `Corrected by ${priced.by}: ${priced.why}` : 'Estimated by the agent.'),

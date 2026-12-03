@@ -4,6 +4,7 @@
 import * as R from '/core/record.js';
 import { footingTag, h, icon, plural, relTime } from '../ui.js';
 import { long, num, range, short } from './words.js';
+import { screenName, sourceWords } from '../layout/names.js';
 import { badge, threadsOn } from './threads.js';
 
 export function settledLines(record) {
@@ -34,12 +35,12 @@ export function settledCanvas(env) {
     },
       h('div.dc-conv-h', footingTag(line.footing), h('b', line.text), badge(threads), cost ? h('span.dc-cost', { title: cost.basis ?? '' }, short(cost.n, unit)) : null),
       h('pre.gkb.dc-gwt', h('b', 'Given '), given, '\n', h('b', 'When  '), line.when, '\n', h('b', 'Then  '), line.then),
-      h('div.dc-conv-f', h('span.card-m', record.prices[line.id] ? `Priced by ${record.prices[line.id].by}. Source: ${line.source}` : `Source: ${line.source}`), disagree(line)));
+      h('div.dc-conv-f', h('span.card-m', { title: sourceWords(record, line.source) }, `${record.prices[line.id] ? `Priced by ${record.prices[line.id].by}. ` : ''}Source: ${sourceWords(record, line.source)}`), disagree(line)));
   };
   const rule = (line) => {
     const threads = threadsOn(record, 'decision', line.id);
     return h(`div.rw.dc-rule${env.ui.line === line.id ? '.on' : ''}`, { data: { line: line.id }, onclick: () => env.openLine(line.id) },
-      footingTag(line.footing), h('b', line.text, h('small', line.source)), h('span.dc-rule-r', badge(threads), disagree(line)));
+      footingTag(line.footing), h('b', line.text, h('small', sourceWords(record, line.source))), h('span.dc-rule-r', badge(threads), disagree(line)));
   };
 
   return h('div.dc-settled',
@@ -48,7 +49,7 @@ export function settledCanvas(env) {
       h('p', 'Nobody has to decide these. Convention, the platform or the project already answers them. They are listed so you can disagree: disagreeing opens a comment on that line.')),
     scenarios.length ? h('section.dc-sset',
       h('h3', 'Scenarios by convention', h('em', `${plural(scenarios.length, 'scenario')}, ${long(total, unit)} in slice 1`)),
-      h('p', 'Behavior to build that nobody has to choose. Drawn, priced and built like a decided scenario.'),
+      h('p', 'Behavior to build that nobody has to choose. Each has a price and is built like a decided scenario.'),
       h('div.dc-convs', scenarios.map(card))) : null,
     rules.length ? h('section.dc-sset',
       h('h3', 'Plain rules', h('em', plural(rules.length, 'rule'))),
@@ -68,13 +69,13 @@ export function lineInspector(env, line) {
       h('p', line.then ? 'Built in slice 1 without anyone choosing it. It never moves between slices.' : 'A rule the agents follow. It costs nothing on its own.')),
     line.then ? h('div.sec', { style: { '--d': 1 } }, h('h4', 'As a scenario'),
       h('pre.gkb', h('b', 'Given '), given, '\n', h('b', 'When  '), line.when, '\n', h('b', 'Then  '), line.then),
-      line.screen ? h('p', `On the screen “${line.screen}”.`) : null) : null,
+      line.screen ? h('p', `On the screen “${screenName(record, line.screen)}”.`) : null) : null,
     line.then && cost ? h('div.sec', { style: { '--d': 1 } }, h('h4', 'What it costs'),
       h('div.dc-bigcost', h('b', num(cost.n)), h('span', unit), range(cost, unit) ? h('small', range(cost, unit)) : null),
       priced ? null : h('p', cost.basis),
       h('p.dc-by', priced ? `Corrected by ${priced.by}, ${relTime(priced.at)}: ${priced.why}` : 'Estimated by the agent. Engineering corrects it if it is off.'),
       isEng ? h('button.btn.sm', { type: 'button', data: { k: 'dc-reprice-line' }, style: { marginTop: '8px' }, onclick: () => env.repriceLine(line, cost) }, 'Correct the price') : null) : null,
-    h('div.sec', { style: { '--d': 2 } }, h('h4', 'Source'), h('p', line.source)),
+    h('div.sec', { style: { '--d': 2 } }, h('h4', 'Source'), h('p', sourceWords(record, line.source))),
     h('div.sec', { style: { '--d': 3 } }, h('h4', 'Comments'),
       threads.length ? h('div.dc-tl', threads.map((c) => h('button.dc-tli', { type: 'button', onclick: () => env.openThread(c.id) }, h('b', c.text), h('span', `${c.author}, ${c.state}`)))) : h('p', 'None. Disagree to open one.'),
       h('button.btn.sm', { type: 'button', style: { marginTop: '10px' }, onclick: () => env.commentOn({ kind: 'decision', ref: line.id }, line.text, 'requirement') }, icon('plus'), 'Disagree')),

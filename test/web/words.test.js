@@ -106,3 +106,44 @@ test('Layout says a slice over the allowance is over, by whose exception, and ne
   assert.doesNotMatch(readyWords(view), /they fit/);
   assert.match(readyWords(viewOf(record, { ...settings, allowance: { n: 99 } })), /made and they fit/);
 });
+
+const { sourceWords, subjectWords, specShown } = await import('../../src/web/js/layout/names.js');
+const { openDetail } = await import('../../src/web/js/scope/words.js');
+
+const named = {
+  stage: {
+    ground: { conventions: [{ id: 'empty-list', text: 'An empty list shows an empty state.' }], catalog: [] },
+    research: { settled: [{ id: 'quick-entry', text: 'Return adds the item.' }], findings: [] },
+    decisions: { decisions: [{ id: 'joining', title: 'How a second person joins', options: [{ id: 'link', name: 'Invite link' }] }], settled: [{ id: 'first-list', text: 'A new list is empty.', source: 'ground: empty-list' }] },
+  },
+  extra: { decisions: [], options: {} },
+  comments: [{ author: 'Ana', on: { kind: 'decision', ref: 'joining' } }],
+};
+
+test('a source that points at ids reads as the words behind them', () => {
+  assert.equal(sourceWords(named, 'ground: empty-list'), 'Project convention: An empty list shows an empty state.');
+  assert.equal(sourceWords(named, 'research: quick-entry; iOS undo convention'), 'Research: Return adds the item. iOS undo convention.');
+  assert.equal(sourceWords(named, 'ground: no-such-thing'), 'Project convention: no such thing.');
+  assert.equal(sourceWords(named, 'iOS form switch convention'), 'iOS form switch convention');
+  assert.equal(sourceWords(named, 'research: the review of 2025'), 'research: the review of 2025');
+});
+
+test('the spec as the page shows it names the source and what a comment is on', () => {
+  const shown = specShown(named, '- By convention: ground: empty-list, 0.25 days\n- Ana on decision joining: "why?"');
+  assert.equal(shown, '- By convention: Project convention: An empty list shows an empty state, 0.25 days\n- Ana on “How a second person joins”: "why?"');
+  assert.equal(subjectWords(named, 'option', 'joining/link'), '“Invite link” in “How a second person joins”');
+  assert.equal(subjectWords(named, 'part', 'gone'), 'a part');
+});
+
+test('Decide counts every decision made, and says how many wait in slice 2', () => {
+  const settings = load('habit-project');
+  const record = load('habit-record');
+  const chosen = R.path(record).filter((d) => record.choices[d.id]);
+  const look = (r) => ({ record: r, path: R.path(r) });
+  const line = (r) => R.readyCheck(r, settings).find((l) => l.id === 'open');
+  const later = chosen.map((d) => { try { return R.setSlice(record, d.id, 2, { by: 'a', seat: 'product', at: '2026-12-03T00:00:00.000Z' }).record; } catch { return null; } }).find(Boolean);
+  assert.ok(later);
+  const said = openDetail(look(later), { ...line(later), pass: true, detail: '1 decided, 2 by convention' });
+  assert.match(said, /^\d+ decided \(\d+ in slice 2\), 2 by convention$/);
+  assert.equal(Number.parseInt(said, 10), chosen.length);
+});

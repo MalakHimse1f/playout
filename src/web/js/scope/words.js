@@ -31,6 +31,17 @@ export function stuckWords(view, settings, seat) {
   };
 }
 
+/**
+ * The "Nothing left open" line as Decide says it. The check counts slice 1; Decide is about every decision,
+ * so once some wait in slice 2 it counts them all from the record and says how many wait.
+ */
+export function openDetail(view, line) {
+  if (line.id !== 'open' || !line.pass) return line.detail;
+  const chosen = view.path.filter((d) => view.record.choices[d.id]);
+  const later = chosen.filter((d) => R.sliceOf(view.record, d.id) === 2).length;
+  return later ? line.detail.replace(/^\d+ decided/, `${chosen.length} decided (${later} in slice 2)`) : line.detail;
+}
+
 /** Why a slice over its allowance cannot be laid out yet, said beside the button. */
 export function overWhy(canCut, seat) {
   const exception = seat === 'engineering' || seat === 'lead' ? 'grant an exception' : 'get an exception from engineering';
