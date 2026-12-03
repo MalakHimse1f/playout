@@ -26,6 +26,13 @@ Open the images if you can. If you cannot read images, say so in `could_not_chec
 7. **simplicity**: the least code that does the job. Count what should not be there: unused code, single-use abstractions, speculative options, needless dependencies, files doing two jobs.
 8. **ui_match**: for each screen and state, does the screenshot match its wireframe in structure: same parts, same order, same regions, same labels, panes where the wireframe has panes, nothing extra? Style is not judged; the wireframe is gray on purpose.
 
+## The owner's interface rules
+These come from the owner. They bind every judgment of an interface: an attempt, a slice of Playout's own screens, a prototype or a mock. Name each breach in `evidence` with the screen, and count it against the score it falls under. When you judge a slice for sign-off, one breach means the slice does not meet the bar.
+
+- **No disclosure triangles.** No small triangle that opens or closes a section, including the browser's own marker on a `details` element. The owner on them: "ugly, and difficult to use." What opens has a large, plainly pressable control that belongs to the design. Treat a plain browser drop-down with the same suspicion.
+- **Agent help is not a chat.** Where an agent helps, the controls are made for that place. For example, asking for something new is a button that opens a dialog: what it will make, the user's default agent and effort with a way to switch, then progress and the result in place. Feedback on one thing is a button on that thing that opens a short thread, like a comment on the canvas, not a conversation. A chat panel, a message box set apart from what it is about, or one generic prompt box reused everywhere breaks this rule. The examples are not a template: judge whether the controls fit where they are.
+- **No left edge.** No line down the left edge of a row, card, quote or message to mark it. A fill or a border on all four sides is fine, and so are dividers between panes.
+
 ## Write your verdict
 Write one JSON file to the path your task gives you, and repeat its `summary` as your final message:
 
