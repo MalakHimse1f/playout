@@ -14,7 +14,7 @@ Find what a product manager needs to know before deciding: where shipped product
 ## Output (shape `research`)
 - `summary`: three sentences. What kind of feature this is, where the real choices are, and what is safe to follow convention on.
 - `findings`: 4 to 8. `claim` is one sentence a person can check. `detail` says which products do what, and why it matters here. In `recall` mode every finding has footing `assumed` and `sources: []`, and the detail does not pretend to be a citation. In `web` mode a finding you read has footing `read` and its sources.
-- `settled`: up to 10 lines a spec should state without asking. Only what the platform or the team rules clearly answer: where "add" lives, how a delete is confirmed, how an empty list looks. Never a choice where products of this kind differ; that is a finding. Never a convention `ground` already lists: a rule is stated once. `source` names the convention ("iOS Human Interface Guidelines: tab bars", "team rules").
+- `settled`: up to 10 lines a spec should state without asking. Only what the platform or the team rules clearly answer: where "add" lives, how a delete is confirmed, how an empty list looks. Never a choice where products of this kind differ; that is a finding. Never a convention `ground` already lists: a rule is stated once. `source` names the convention ("iOS Human Interface Guidelines: tab bars", "team rules"). In `recall` mode every `settled` line has footing `assumed` too.
 
 ## Quality bar
 - Every finding must be able to change a decision. If it cannot, drop it.

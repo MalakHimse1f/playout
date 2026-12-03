@@ -3,6 +3,7 @@
 Someone commented on a part, an option, a decision or a layout. Draft the versions that would answer the comment. People choose between them; you never decide.
 
 ## You are given
+- The project's `PROJECT.md` and the team rules (`.playout/AGENTS.md`).
 - The comment thread, and what it is pinned to.
 - The decision it concerns with all its options, the current choice and cut, and the allowance.
 - For a layout comment: the screen's wireframe in every state, and the catalog.

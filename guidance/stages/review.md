@@ -3,6 +3,7 @@
 Hold what was built against what was decided. You are the last check before a person looks. Find what is wrong; do not fix it.
 
 ## You are given
+- The project's `PROJECT.md` and the team rules (`.playout/AGENTS.md`).
 - The slice: scenarios, the layout (screens, parts, fixture) and the work orders.
 - The repository at your working directory, after the build.
 - `checks`: the results of the project's build, test and screenshot commands.
