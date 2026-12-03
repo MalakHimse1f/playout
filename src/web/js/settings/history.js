@@ -1,5 +1,3 @@
-import { formatSize } from '/core/record.js';
-import { formatScaleMapping } from '/core/pricing.js';
 import { api, jobId } from '../api.js';
 import { actions } from '../state.js';
 import { clear, h } from '../ui.js';
@@ -8,15 +6,6 @@ import { isDirty, lineDiff } from './draft.js';
 import { diffView } from './files.js';
 import { changeLabel, eventSummary } from './history-words.js';
 import { canChangeAllowance } from './rules.js';
-
-export function ensurePricingCss() {
-  if (typeof document === 'undefined') return;
-  if (document.querySelector('link[href="/web/css/pricing.css"]')) return;
-  const link = document.createElement('link');
-  link.rel = 'stylesheet';
-  link.href = '/web/css/pricing.css';
-  document.head.append(link);
-}
 
 const allowance = (event) => event.changes.find((change) => change.path === '/allowance');
 const amount = (value) => value?.n == null ? 'Unset' : `${value.n} ${value.unit}`;
@@ -42,94 +31,20 @@ function valueText(value) {
   return typeof value === 'string' ? value : JSON.stringify(value, null, 2);
 }
 
-function alignedBarChart({ title: heading, subtitle, groups, proposed, valueOf, formatValue, maxValue, unitLabel, ariaSummary }) {
-  const max = Math.max(1, maxValue);
-  return h('div.pr-chart',
-    h('div.pr-chart-h', h('h3', heading), subtitle ? h('small', subtitle) : null),
-    h('div.pr-bars', { attrs: { role: 'img', 'aria-label': ariaSummary } },
-      groups.map((group) => {
-        const val = valueOf(group);
-        const isProposed = group.size === proposed;
-        const pct = val === null ? 0 : Math.max(6, Math.round((val / max) * 100));
-        return h(`div.pr-col${isProposed ? '.is-proposed' : ''}`,
-          h('span.pr-val', val === null ? 'Unknown' : formatValue(val)),
-          h(`span.pr-bar${val === null ? '.unk' : ''}`, { style: { height: val === null ? '8px' : `${Math.min(100, pct)}%` } }));
-      })),
-    h('div.pr-labels', groups.map((group) => h('div.pr-lab',
-      h('b', group.sizeLabel ? `${group.sizeLabel}` : `${group.size}`),
-      h('small', group.sizeLabel ? `${group.size} ${unitLabel} · n=${group.total ?? group.reviewed}` : `n=${group.total ?? group.reviewed}`)))));
-}
-
 export function evidenceView(evidence, href) {
-  ensurePricingCss();
   if (!evidence || typeof evidence !== 'object') return null;
   if (Array.isArray(evidence.answers)) return h('dl.hs-evidence',
     ['Unit', 'Largest piece', 'Open per engineer'].map((name, i) => [h('dt', name), h('dd', evidence.answers[i] ?? 'Unknown')]));
   if (evidence.preset) return h('p', `${evidence.preset} · Starting value ${evidence.proposed ?? 'unknown'}`);
   if (!Array.isArray(evidence.groups)) return null;
-  const groups = evidence.groups;
-  const unit = evidence.unit ?? 'days';
-  const proposedText = evidence.proposedLabel
-    ? `${evidence.proposedLabel} (${evidence.proposed} ${unit})`
-    : evidence.proposed != null ? `${evidence.proposed} ${unit}` : 'unknown';
-  const maxWait = Math.max(1, ...groups.map((g) => (Number.isFinite(g.waitDays) ? g.waitDays : 0)));
-  const passSummary = groups.map((g) => `${g.sizeLabel ?? g.size}: ${g.firstPassRate ?? 'unknown'}%`).join(', ');
-  const waitSummary = groups.map((g) => `${g.sizeLabel ?? g.size}: ${Number.isFinite(g.waitDays) ? `${g.waitDays} days` : 'unknown'}`).join(', ');
-  const metaParts = [
-    evidence.window?.from ? `${date(evidence.window.from)} to ${date(evidence.window.to)}` : null,
-    Number.isFinite(evidence.sampleCount) ? `${evidence.sampleCount} comparable ${evidence.sampleCount === 1 ? 'slice' : 'slices'}` : null,
-    evidence.importedCount ? `${evidence.importedCount} imported` : null,
-    evidence.excludedIncompatible ? `${evidence.excludedIncompatible} excluded on another scale or unit` : null,
-  ].filter(Boolean);
-
   return h('div.hs-evidence',
-    h('div.pr-summary',
-      metaParts.length ? h('div.pr-meta-row', metaParts.map((part) => h('span', part))) : null,
-      h('p', h('strong', `Proposed line: ${proposedText}. `), evidence.why ?? '')),
-    groups.length ? h('div.pr-charts',
-      alignedBarChart({
-        title: 'First-pass acceptance',
-        subtitle: evidence.usualRate != null ? `Usual ${evidence.usualRate}%` : 'By size',
-        groups,
-        proposed: evidence.proposed,
-        valueOf: (g) => (g.reviewed ? Math.round((g.firstPass / g.reviewed) * 100) : null),
-        formatValue: (v) => `${v}%`,
-        maxValue: 100,
-        unitLabel: unit,
-        ariaSummary: `First-pass acceptance by size: ${passSummary}`,
-      }),
-      alignedBarChart({
-        title: 'Mean review wait',
-        subtitle: 'Days to first review',
-        groups,
-        proposed: evidence.proposed,
-        valueOf: (g) => (Number.isFinite(g.waitDays) ? g.waitDays : null),
-        formatValue: (v) => `${v}d`,
-        maxValue: maxWait,
-        unitLabel: unit,
-        ariaSummary: `Mean review wait by size: ${waitSummary}`,
-      })) : null,
-    groups.length ? groups.map((group) => {
-      const sizeText = group.sizeLabel ? `${group.sizeLabel} (${group.size} ${unit})` : `Size ${group.size} ${unit}`;
-      const waitText = Number.isFinite(group.waitDays) ? `${group.waitDays}d wait` : 'Wait unknown';
-      const passText = group.reviewed ? `${group.firstPass}/${group.reviewed} accepted first time` : 'First-pass rate unknown';
-      const isProposed = group.size === evidence.proposed;
-      return disclosure({
-        cls: 'hs-group pr-group',
-        summary: [
-          h('strong', sizeText),
-          h('small', `${passText} · ${waitText}`),
-          isProposed ? h('span.pr-tag.on', 'Proposed line') : null,
-        ],
-        body: () => h('div.pr-group-body',
-          h('p', `Average review wait: ${Number.isFinite(group.waitDays) ? `${group.waitDays} days` : 'Unknown'} · Deferred: ${group.spill ?? 'Unknown'} · Returned: ${group.reworked ?? 'Unknown'}`),
-          h('ul', (group.refs ?? []).map((ref) => h('li',
-            ref.imported
-              ? (ref.link ? h('a.lk', { href: ref.link, target: '_blank', rel: 'noopener noreferrer' }, ref.title ?? ref.id) : h('span', ref.title ?? ref.id))
-              : link(ref.title ?? ref.id, href(ref.id)),
-            ref.imported ? h('span.pr-tag', ref.source || 'Imported') : null)))),
-      });
-    }) : h('p.hs-muted', 'No completed slices with comparable sizes on the current unit and scale were found in the last 90 days.'));
+    evidence.window?.from ? h('p', `${date(evidence.window.from)} – ${date(evidence.window.to)}`) : null,
+    h('p', `Proposed limit ${evidence.proposed ?? 'unknown'}. ${evidence.why ?? ''}`),
+    evidence.groups.length ? evidence.groups.map((group) => disclosure({ cls: 'hs-group',
+      summary: `Size ${group.size} · ${group.firstPass}/${group.reviewed} accepted first time`,
+      body: () => [h('p', `Average review wait ${group.waitDays ?? 'unknown'} days · ${group.spill ?? 'Unknown'} deferred · ${group.reworked ?? 'Unknown'} returned`),
+        h('ul', (group.refs ?? []).map((ref) => h('li', link(ref.title ?? ref.id, href(ref.id)))))] }))
+      : h('p', 'No completed slices with comparable sizes were found.'));
 }
 
 function evidenceDisclosure(change, href) {
@@ -198,13 +113,12 @@ function plot(periods, selected, choose, periodDetails) {
 }
 
 export function historyViews(ctx) {
-  ensurePricingCss();
   const project = ctx.project().id;
   const featureHref = (id) => `/p/${encodeURIComponent(project)}/f/${encodeURIComponent(id)}/spec`;
   const journal = h('section.hs', { id: 'st-history', hidden: true });
   const chart = h('section.hs', { id: 'st-allowance-history', hidden: true });
   let active, data, revision, failure, busy = false, earlier = false, filter = 'all', dead = false;
-  let selected, showOutcomes, restore, proposal, inspectReview = false, run, reviewError, restoreRequest;
+  let selected, showOutcomes, restore, proposal, run, reviewError, restoreRequest;
   let opened = new Set();
 
   function paint() {
@@ -384,7 +298,6 @@ export function historyViews(ctx) {
     const current = periods.at(-1);
     const event = periods.find((entry) => entry.id === selected) ?? current;
     const single = periods.length === 1;
-    const scale = ctx.project().settings.playbook?.scale ?? null;
     if (showOutcomes) return outcomeDetails(periods.find((entry) => entry.id === showOutcomes) ?? current);
     if (proposal) return reviewDraft();
     const axes = [];
@@ -393,37 +306,10 @@ export function historyViews(ctx) {
       else axes.push([period]);
     }
     const incomplete = data.incomplete ? h('small', 'Some feature logs are missing or incomplete.') : null;
-    const scaleLabel = scale && current.value.n != null ? formatSize(current.value.n, { unit: current.value.unit, scale }) : null;
-    const scaleLegend = scale ? formatScaleMapping(scale, current.value.unit) : null;
-    const rs = data.reviewStatus;
-    const statusLine = rs
-      ? rs.due
-        ? `Allowance review due: ${rs.completionsSince} ${rs.completionsSince === 1 ? 'slice' : 'slices'} and ${rs.daysSince} ${rs.daysSince === 1 ? 'day' : 'days'} since the last review.`
-        : `${rs.completionsSince} of ${rs.thresholdCompletions} slices · ${rs.daysSince} of ${rs.thresholdDays} days since the last review.`
-      : null;
-
-    function openManualReview(n) {
-      const draft = ctx.drafts().settings;
-      draft.review = null;
-      draft.evidence = data.review?.evidence ?? data.evidence;
-      draft.edit((write) => {
-        write(['allowance', 'n'], n);
-        write(['allowance', 'basis'], '');
-        write(['allowance', 'default'], undefined);
-        write(['allowance', 'route'], 'history');
-      });
-      inspectReview = false;
-      ctx.go('allowance');
-      document.querySelector('.al-basis')?.focus();
-    }
-
     return [
       card(h('div.hs-pad',
         h('div.hs-current', h('div', caption(single && current.via === 'observed' ? `First observed · ${date(current.at)}` : 'Current limit'),
-          h('p.hs-number',
-            h('strong', scaleLabel ?? String(current.value.n ?? 'Unset')),
-            current.value.n == null ? null : h('span', scaleLabel ? `${current.value.n} ${current.value.unit} / slice` : `${current.value.unit} / slice`)),
-          scaleLegend ? h('small.pr-scale-legend', scaleLegend) : null),
+          h('p.hs-number', h('strong', String(current.value.n ?? 'Unset')), current.value.n == null ? null : h('span', `${current.value.unit} / slice`))),
         h('small', current.via === 'external' ? `Detected ${date(current.at)}${current.value.by ? ` · attributed to ${current.value.by}` : ''}`
           : current.value.default ? 'Starting default' : current.value.by
           ? `Set by ${current.value.by}${current.value.on ? ` · ${current.value.on}` : ''}${current.value.route === 'preset' ? ' · Unconfirmed preset' : ''}`
@@ -432,26 +318,8 @@ export function historyViews(ctx) {
         ...axes.map((axis) => single && !current.reviews.length && !current.grants.length ? null
           : plot(axis, event.id, choose, (id) => { selected = showOutcomes = id; paint(); chart.querySelector('.hs-pad button')?.focus(); }))),
       h('footer.hs-foot', h('small', `Tracking began ${date(data.coverage)}.`, incomplete ? [' ', incomplete] : null),
-        h('div.hs-actions',
-          data.review ? button(inspectReview ? 'Hide review evidence' : 'Review evidence', () => { inspectReview = !inspectReview; paint(); }) : null,
-          data.review && canChangeAllowance(ctx.me()) ? button(run ? 'Reviewing…' : 'Review with agent', beginReview) : null))),
+        data.review && canChangeAllowance(ctx.me()) ? button(run ? 'Reviewing…' : 'Review with agent', beginReview) : null)),
       reviewError ? card(h('div.hs-pad.hs-error', { role: 'alert' }, reviewError)) : null,
-      inspectReview && data.review ? card(h('div.hs-pad',
-        caption('Allowance review · Unsaved'),
-        h('h2', data.review.evidence.proposed === current.value.n
-          ? `Keep the limit at ${scaleLabel ? `${scaleLabel} (${amount(current.value)})` : amount(current.value)}`
-          : `Proposed limit: ${data.review.evidence.proposedLabel ? `${data.review.evidence.proposedLabel} (${data.review.evidence.proposed} ${current.value.unit})` : `${data.review.evidence.proposed} ${current.value.unit}`}`),
-        h('p.hs-muted', 'Opening a review never changes the saved limit. Engineering keeps or changes it with a named reason.'),
-        evidenceView(data.review.evidence, featureHref),
-        h('div.hs-actions',
-          canChangeAllowance(ctx.me()) ? button(data.review.evidence.proposed === current.value.n ? 'Record review' : 'Use proposed limit', () => openManualReview(data.review.evidence.proposed), true) : null,
-          canChangeAllowance(ctx.me()) && data.review.evidence.proposed !== current.value.n ? button('Keep current limit', () => openManualReview(current.value.n)) : null,
-          button('Close review', () => { inspectReview = false; paint(); })))) : null,
-      data.evidence ? card(h('div.hs-pad',
-        caption('Team history · 90-day outcomes'),
-        h('h2', 'Size against first-pass acceptance and review wait'),
-        statusLine ? h('p.hs-muted', statusLine) : null,
-        evidenceView(data.evidence, featureHref))) : null,
       single && event.via === 'observed' ? null : card(h('div.hs-receipt',
         h('div', caption(`${event.via === 'observed' ? 'First observed' : 'Selected save'} · ${date(event.at)}`), h('h2', allowance(event).before?.n == null ? amount(event.value) : `${amount(allowance(event).before)} → ${amount(event.value)}`), h('small', who(event))),
         h('div', h('h3', sourceName(event.value.route)), h('p', event.value.basis ?? 'No reason recorded'),
@@ -514,7 +382,6 @@ export function historyViews(ctx) {
       chart.hidden = active !== 'allowance-history';
       if (!active) return;
       restore = showOutcomes = proposal = null;
-      inspectReview = false;
       if (receipt) { selected = receipt; opened.add(receipt); }
       if (!busy && (!data || revision !== ctx.project().revision || (id === 'history' && receipt && data.receipt?.id !== receipt && !data.events.some((event) => event.id === receipt)))) load();
       else paint();
