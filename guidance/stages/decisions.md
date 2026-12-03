@@ -27,7 +27,7 @@ If any fails, it is settled.
    - `kind`: `screen` if the options look different on screen, `system` if the difference is a rule (what counts, when a period ends). System decisions have no wireframe.
    - `given`, `when`: one sentence each. The Given uses the actor from the audience fact.
    - `why`: one sentence on why this is theirs to decide, not convention.
-   - `must`: true when the brief requires the behavior. A `must` decision can be cut to its thin option, never to a later slice.
+   - `must`: true when the brief requires the behavior. A `must` decision can be cut to its thin option, never to a later slice. A decision that only matters on a screen another decision adds is `must` only if that one is, and names it in `needs`.
    - `screen`: an id for the screen it lives on (`inbox`, `item-form`). Decisions on the same screen share the id.
    - `needs`: only when the decision exists only for one answer of a fact or an earlier decision.
 3. **The wide state.** When `wide` is not empty, one screen decision asks what that state shows beside the main screen: the detail of the selected row, the form, or the second top-level place. Set `drawn_in` to that state (`"<target>/<state>"`) and draw its options there, with panes.
@@ -41,7 +41,7 @@ If any fails, it is settled.
    - `needs_eng`: true only when it cannot be built without an engineering decision nobody has made.
    - `effects`: usually `[]`. Only real ones: `rules_out` an option elsewhere that no longer makes sense, `cost` a later option that gets cheaper or dearer, `adds` or `drops` a decision in this output.
    - `wire` (screen decisions): the whole screen, showing this option's Then.
-5. `proposed` and `reason`: the option you would pick for this brief, and one sentence that names the trade-off you are accepting. Propose the thin option unless the brief asks for more.
+5. `proposed` and `reason`: the option you would pick for this brief, and one sentence that names the trade-off you are accepting. Propose the thin option unless the brief asks for more. Never propose an option with `needs_eng: true` that the brief does not ask for.
 6. **Settled.** Everything the platform, a convention or the team rules answer. There are two kinds of line:
    - A scenario by convention: behavior the user can see or do that must be built (add an item with a sheet, delete with a swipe, the empty list). Give it `text`, `source`, `footing`, and also `given`, `when`, `then`, `cost` and `screen`. It is drawn, priced and built like a decided scenario.
    - A plain rule (the week starts on Monday; data stays on the device). `text`, `source` and `footing` only.
