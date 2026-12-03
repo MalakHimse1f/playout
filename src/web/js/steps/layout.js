@@ -205,7 +205,9 @@ export default {
       const s = state.get();
       const { layout, view, index } = data;
       const n = builtCount();
-      const key = JSON.stringify([layout, view.ready, saved.scenario, n, view.scenarios[1].map((x) => x.id), s.job?.state, s.me?.owner]);
+      // Behind the choices, the thing to do is draw it again. Someone who cannot start that run now keeps the spec.
+      const redraw = line(view, 'layout')?.pass === false && s.me?.owner !== false && !running(s.job);
+      const key = JSON.stringify([layout, view.ready, saved.scenario, n, view.scenarios[1].map((x) => x.id), s.job?.state, redraw, s.me?.owner]);
       if (key === rightKey) return;
       const first = rightKey === '';
       rightKey = key;
@@ -241,10 +243,19 @@ export default {
             ? `${n} of ${plural(layout.screens.length * data.all.length, 'frame')} have a screenshot of the built app. Open one to compare.`
             : 'No screenshot yet. After a build, a review runs the app and captures each route in each state.'),
           sheets().length ? h('ul.ly-sheets', sheets().map((p) => h('li', h('a.lk', { href: `/files/${encodeURIComponent(s.project.id)}/${encodeURIComponent(s.feature.id)}/${p.split('/').map(encodeURIComponent).join('/')}`, target: '_blank', rel: 'noopener' }, p.replace(/^compare\//, ''))))) : null),
-        h('div.sec-act',
-          h('button.btn.pri.wide', { type: 'button', onclick: () => frame.go('spec') }, 'Read the spec', h('kbd', `${modKey()} ⏎`)),
-          h('button.btn.quiet.sm', { type: 'button', disabled: s.job?.state === 'running' || s.me?.owner === false, onclick: () => again() }, 'Lay it out again')));
+        h('div.sec-act', actsOf(redraw, s.job?.state === 'running' || s.me?.owner === false)));
       right.scrollTop = scroll;
+    }
+
+    /** The two ways on from a drawn board. The first is the main one, and mod+Enter presses it. */
+    function actsOf(redraw, cannotRun) {
+      const acts = [
+        { label: 'Read the spec', on: () => frame.go('spec') },
+        { label: 'Lay it out again', on: () => again(), disabled: cannotRun },
+      ];
+      if (redraw) acts.reverse();
+      return acts.map(({ label, on, disabled }, i) => h(`button.btn.${i ? 'quiet.sm' : 'pri.wide'}`, { type: 'button', disabled, onclick: on, data: i ? {} : { primary: '' } },
+        label, i ? null : h('kbd', `${modKey()} ⏎`)));
     }
 
     /** The comparison pages a review wrote (the per-frame ones are offered on the frame). */
@@ -500,8 +511,7 @@ export default {
     state.select((s) => [s.view, s.feature?.files, s.job, s.project?.settings, s.me, s.providers], paint, { now: true });
 
     frame.onCleanup(keys('mod+Enter', () => {
-      if (mode === 'empty') body.querySelector('[data-primary]:not([disabled])')?.click();
-      else if (!close) frame.go('spec');
+      if (!close) (mode === 'empty' ? body : right).querySelector('[data-primary]:not([disabled])')?.click();
     }));
     frame.onCleanup(keys('Escape', () => {
       if (document.querySelector('.shell.left-open')) frame.closeLeft();
