@@ -1,0 +1,76 @@
+/* Per-feature target picker: Brief card, Platforms fact card, and Layout device switches.
+   Matches prototype .fa-tg/.fa-t (lines 1446-1455) and .lytg/.lytr/.sw-t (lines 1161-1172). */
+
+/* ---------- Brief card target picker ---------- */
+.tp-brief { margin: 0 12px 12px; padding: 10px 11px; border: 1px solid var(--hair); border-radius: var(--r-m); background: var(--f1); display: flex; flex-direction: column; gap: 9px; }
+.tp-h { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.tp-k { font: 500 var(--fs-2xs)/1.2 var(--mono); color: var(--t2); }
+.tp-sum { font: 500 var(--fs-xs)/1.2 var(--mono); color: var(--t3); }
+.tp-groups { display: flex; flex-direction: column; gap: 8px; }
+.tp-group { display: flex; flex-direction: column; gap: 4px; }
+.tp-gname { font: 500 var(--fs-2xs)/1.2 var(--mono); color: var(--t3); }
+.tp-devs { display: flex; flex-wrap: wrap; gap: 5px; }
+.tp-dev { display: inline-flex; align-items: center; gap: 7px; padding: 5px 9px; border-radius: var(--r-m); border: 1px solid var(--bd); background: var(--paper); text-align: left; transition: border-color var(--fast), background var(--fast), color var(--fast), transform .35s var(--spring); }
+.tp-dev:hover:not(:disabled) { border-color: var(--ink); }
+.tp-dev:active:not(:disabled) { transform: scale(.97); }
+.tp-dev:not(.on) { color: var(--t3); background: transparent; }
+.tp-dev:disabled { opacity: .6; cursor: default; }
+.tp-dn { display: flex; flex-direction: column; gap: 1px; line-height: 1.25; }
+.tp-dn b { font-size: 12px; font-weight: 500; }
+.tp-dn small { font-size: var(--fs-2xs); color: var(--t3); }
+.tp-dev.on .tp-dn b { font-weight: 600; color: var(--ink); }
+
+/* ---------- Unshipped platforms disclosure ---------- */
+.tp-more { border-top: 1px solid var(--hair); padding-top: 4px; }
+.tp-more .dz-h { padding: 4px 0; font-size: 12px; color: var(--t2); }
+.tp-more-c { font: 500 var(--fs-2xs) var(--mono); font-style: normal; color: var(--t3); }
+.tp-more-p { font-size: var(--fs-xs); line-height: 1.45; color: var(--t3); margin: 2px 0 8px; }
+.tp-extra { display: flex; flex-direction: column; gap: 5px; padding-bottom: 2px; }
+.tp-ex-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px dashed var(--bd); border-radius: var(--r-m); background: var(--paper); }
+.tp-ex-n { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.tp-ex-n b { font-size: 12px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tp-ex-n small { font-size: var(--fs-2xs); color: var(--t3); }
+
+/* ---------- Platforms fact card (prototype .fa-tg / .fa-t) ---------- */
+.tp-fact { display: flex; flex-direction: column; gap: 10px; }
+.fa-tg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.fa-t { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 5px 10px; border-radius: var(--r-m); border: 1px solid var(--bd); font-size: var(--fs-s); font-weight: 500; text-align: left; background: var(--paper); transition: border-color var(--fast), color var(--fast), background var(--fast), transform .4s var(--spring); }
+.fa-t > i { position: relative; flex: none; width: 14px; height: 14px; border-radius: 4px; border: 1.5px solid #a0a0a0; transition: background .2s, border-color .2s; }
+.fa-t.on > i { background: var(--ink); border-color: var(--ink); }
+.fa-t.on > i::after { content: ""; position: absolute; left: 3.4px; top: .8px; width: 3px; height: 6px; border: solid var(--paper); border-width: 0 1.5px 1.5px 0; transform: rotate(42deg); }
+.fa-tn { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; line-height: 1.25; }
+.fa-tn b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fa-t.on .fa-tn b { font-weight: 600; }
+.fa-tn small { font: 400 var(--fs-2xs)/1.2 var(--mono); color: var(--t3); }
+.fa-t > em { font: 500 var(--fs-2xs)/1 var(--mono); font-style: normal; color: var(--t3); }
+.fa-t:not(.on) { color: var(--t3); }
+.fa-t:hover:not(:disabled) { border-color: var(--ink); }
+.fa-t:active:not(:disabled) { transform: scale(.97); }
+.fa-t:disabled { opacity: .65; cursor: default; }
+
+/* ---------- Layout left pane device switches (prototype .lytg / .lytr / .sw-t) ---------- */
+.ly-devs { margin-bottom: 6px; }
+.lytg { display: flex; flex-direction: column; gap: 1px; }
+.lytr { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 10px; align-items: center; padding: 6px 8px; border-radius: var(--r-m); transition: background var(--fast); }
+.lytr:hover, .lytr.on { background: var(--f1); }
+.lytn { display: flex; flex-direction: column; align-items: flex-start; text-align: left; min-width: 0; }
+.lytn:disabled { cursor: default; }
+.lytn strong { font-size: var(--fs-m); font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lytn span { font-size: var(--fs-xs); color: var(--t2); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lytr.off .lytn strong, .lytr.off .lytn span { color: var(--t3); }
+.sw-t { position: relative; flex: none; width: 26px; height: 16px; border-radius: 9px; border: 1px solid var(--ink); background: var(--ink); transition: background .2s, border-color .2s; }
+.sw-t::after { content: ""; position: absolute; left: 2px; top: 2px; width: 10px; height: 10px; border-radius: 50%; background: var(--paper); transform: translateX(10px); transition: transform .45s var(--spring); }
+.lytr.off .sw-t { background: var(--paper); border-color: #a0a0a0; }
+.lytr.off .sw-t::after { background: #a0a0a0; transform: none; }
+.sw-t:disabled { opacity: .45; cursor: default; }
+
+@container center (max-width: 520px) {
+  .fa-tg { grid-template-columns: minmax(0, 1fr); }
+}
+@media (pointer: coarse) {
+  .fa-t > em { display: none; }
+  .fa-t { min-height: 40px; }
+  .tp-dev { min-height: 38px; }
+  .sw-t { width: 32px; height: 20px; border-radius: 10px; }
+  .sw-t::after { width: 14px; height: 14px; transform: translateX(12px); }
+}

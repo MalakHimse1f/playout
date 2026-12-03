@@ -1,0 +1,57 @@
+/* Outcomes page: four summary tiles, slice-size chart, recent slices and bugs-by-cause tables.
+   Matches prototype lines 612-628 & 314-315. Black, white and gray only, no left-edge borders. */
+
+.out-shell { flex: 1; min-height: 0; position: relative; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr) var(--right-w); }
+.out-center { grid-column: 1; position: relative; min-width: 0; min-height: 0; overflow: hidden; background: var(--paper); }
+.out-right { grid-column: 2; }
+.out-in { gap: 22px; }
+
+.out-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.out-tile { border: 1px solid var(--bd); border-radius: var(--r-l); padding: 14px 14px 12px; display: flex; flex-direction: column; gap: 4px; background: var(--paper); animation: pin .7s var(--spring) backwards; animation-delay: calc(var(--d, 0) * 70ms + 120ms); }
+.out-tile b { font-size: 30px; font-weight: 600; letter-spacing: -.04em; line-height: 1; font-variant-numeric: tabular-nums; }
+.out-tile span { font-size: var(--fs-s); font-weight: 500; margin-top: 3px; }
+.out-tile small { font-size: var(--fs-xs); color: var(--t2); line-height: 1.35; }
+
+.out-panel { border: 1px solid var(--bd); border-radius: var(--r-l); padding: 16px 18px; min-width: 0; background: var(--paper); }
+.out-panel h2 { font-size: var(--fs-l); font-weight: 600; letter-spacing: -.015em; }
+.out-panel > p { font-size: var(--fs-s); color: var(--t2); margin: 3px 0 12px; max-width: 64ch; line-height: var(--lh-text); }
+.out-svg { display: block; width: 100%; height: auto; }
+.out-svg text { font: 500 10.5px var(--mono); fill: var(--t2); paint-order: stroke; stroke: var(--paper); stroke-width: 3px; stroke-linejoin: round; }
+.out-grow { transform-box: fill-box; transform-origin: 50% 100%; animation: out-grow .6s var(--spring) backwards; animation-delay: calc(var(--d, 0) * 40ms); }
+@keyframes out-grow { from { transform: scaleY(0); } }
+.out-empty { padding: 24px 14px; border: 1px dashed var(--bd); border-radius: var(--r-m); background: var(--f1); text-align: center; }
+.out-empty p { font-size: var(--fs-s); color: var(--t2); max-width: 48ch; margin: 0 auto; line-height: var(--lh-text); }
+.out-none { font-size: var(--fs-s); color: var(--t3); }
+
+.out-tblw { overflow: auto; }
+.out-tbl { width: 100%; border-collapse: collapse; font-size: var(--fs-s); }
+.out-tbl th { text-align: left; font-weight: 500; color: var(--t2); padding: 7px 14px 7px 0; border-bottom: 1px solid var(--bd); white-space: nowrap; }
+.out-tbl td { padding: 9px 14px 9px 0; border-bottom: 1px solid var(--hair); white-space: nowrap; }
+.out-tbl tr:last-child td { border-bottom: 0; }
+.out-tbl td:first-child { font-weight: 500; }
+.out-tbl .n { font-family: var(--mono); font-size: 12px; font-variant-numeric: tabular-nums; }
+
+.out-audit { display: flex; flex-direction: column; }
+.out-audit li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 12px; align-items: baseline; padding: 9px 0; border-top: 1px solid var(--hair); font-size: var(--fs-s); }
+.out-audit li:first-child { border-top: 0; padding-top: 2px; }
+.out-audit p { font-size: var(--fs-xs); color: var(--t2); margin-top: 2px; line-height: 1.45; }
+.out-audit small { font-size: var(--fs-xs); color: var(--t3); white-space: nowrap; }
+
+@container app (max-width: 1120px) {
+  .out-shell { grid-template-columns: minmax(0, 1fr) 288px; }
+}
+@container app (max-width: 900px) {
+  .out-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container app (max-width: 760px) {
+  .out-shell { display: flex; flex-direction: column; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+  .out-center { overflow: visible; flex: 0 0 auto; }
+  .out-center > .doc { position: static; overflow: visible; height: auto; }
+  .out-right { border-left: 0; border-top: 1px solid var(--bd); overflow: visible; flex: 0 0 auto; }
+  .out-right .pane-f { position: static; }
+  .out-audit li { grid-template-columns: auto minmax(0, 1fr); }
+  .out-audit small { grid-column: 2; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .out-tile, .out-grow { animation: none !important; }
+}

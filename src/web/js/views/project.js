@@ -69,6 +69,7 @@ export function mount(root, { project: projectId }, { navigate }) {
           st.kit ? h('span.pill', icon('kit'), h('span', kits?.components?.find((c) => c.id === st.kit)?.name ?? st.kit)) : null,
           st.allowance?.n != null ? h('span.pill', icon('gauge'), h('span', `${st.allowance.n} ${st.unit ?? 'days'} a slice`)) : null)),
       h('div.acts',
+        h('a.btn', { href: `/p/${encodeURIComponent(projectId)}/outcomes` }, icon('gauge'), 'Outcomes'),
         h('a.btn', { href: `/p/${encodeURIComponent(projectId)}/settings` }, icon('rules'), visitor ? 'Rules and settings' : 'Settings'),
         visitor ? null : h('button.btn.pri', { type: 'button', onclick: () => briefBox.focus() }, icon('plus'), 'New feature', h('kbd', 'N'))));
     paintAside(project, visitor);

@@ -420,13 +420,18 @@ button.rw:hover { background: var(--f1); border-radius: var(--r-m); }
   .pres { display: none; }
   .job-l { max-width: 160px; }
 }
+@container app (max-width: 1200px) {
+  .top:has(.steps) :is(.ak-btn, .sh-btn) > :is(span, kbd) { display: none; }
+  .top:has(.steps) :is(.ak-btn, .sh-btn) { width: 32px; height: 32px; padding: 0; }
+}
 @container app (max-width: 1120px) {
   .shell { grid-template-columns: 0 minmax(0, 1fr) 288px; }
   .top:has(.steps) { grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; }
   .top:has(.steps) .crumb { display: none; }
   .top:has(.steps) .top-c { justify-content: safe center; overflow-x: auto; scrollbar-width: none; }
+  .top:has(.steps) .top-r { gap: 6px; }
   .top-c .steps { flex: none; }
-  .step { padding: 0 10px; }
+  .step { padding: 0 9px; }
   .left-btn { display: grid; }
   /* the left pane becomes a drawer from the left; the same element, so step modules need not know */
   .left { position: absolute; z-index: var(--z-left-drawer); top: 0; bottom: 0; left: 0; width: 300px; max-width: calc(100% - 40px); border-right: 1px solid var(--bd); box-shadow: 24px 0 50px -36px rgba(0, 0, 0, .5); transform: translateX(-104%); filter: blur(8px); visibility: hidden; transition: transform var(--glide-d) var(--glide), filter .35s, visibility 0s var(--glide-d); }
@@ -457,6 +462,8 @@ button.rw:hover { background: var(--f1); border-radius: var(--r-m); }
 }
 
 @media (pointer: coarse) {
+  kbd { display: none; }
+  .pane-f > span:has(> kbd) { display: none; }
   .btn.sm { min-height: 34px; }
   .icon-btn { min-width: 36px; min-height: 36px; }
   .step { height: 32px; }

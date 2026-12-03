@@ -21,7 +21,12 @@ test('each line of the log reads as a sentence that names what it was about', ()
   assert.equal(say('set-slice', { decision: 'frequency', slice: 2, with: [] }), `Moved “${title}” to slice 2`);
   assert.equal(say('ask-exception', { over: 2 }), 'Asked engineering for an exception to the slice limit');
   assert.equal(say('ask-signoff', { decision: 'missed-day', option: 'grace', flag: 'data-model' }).startsWith('Requested sign-off for “'), true);
-  assert.equal(say('restore', { point: { op: 'choose', args: { decision: 'frequency', option: 'weekdays' } } }), `Restored the point “Chose “${option}” for “${title}””`);
+  const restored = say('restore', { point: { op: 'choose', args: { decision: 'frequency', option: 'weekdays' } } });
+  assert.equal(restored, `Restored the point: Chose “${option}” for “${title}”`);
+  assert.doesNotMatch(restored, /“[^”]*“|”[^“]*”/);
+  assert.equal(say('set-targets', { targets: ['iphone'], added: [], removed: ['duo'] }), 'Removed iPhone Duo from this feature');
+  assert.equal(say('set-targets', { targets: ['iphone', 'duo'], added: ['duo'], removed: [] }), 'Added iPhone Duo to this feature');
+  assert.equal(say('ask-target', { target: 'ipad' }), 'Asked engineering to price adding iPad 11-inch');
   assert.equal(say('something-new', {}), 'something-new');
   assert.deepEqual(['choose', 'set-thin', 'comment', 'sign-off'].map((op) => isPoint({ op, args: {} })), [true, true, false, false]);
 });

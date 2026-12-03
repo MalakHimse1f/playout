@@ -53,6 +53,9 @@
 .fm-pill.wait { background: var(--paper); color: var(--t3); border: 1px dashed #9c9c9c; }
 
 .fm-dock .btn kbd { margin-left: 2px; }
+.dc-dock.fm-dock .dc-dock-l { display: inline; }
+.dc-dock.fm-dock .zm .zm-fit { display: grid; }
+.dc-dock.fm-dock .dc-dsep { display: block; }
 
 /* ---------- the legend ---------- */
 .fm-leg { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 9px; font-size: var(--fs-s); }

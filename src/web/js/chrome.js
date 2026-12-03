@@ -53,13 +53,18 @@ function openSeat(anchor) {
     const me = getState().me ?? { name: '', seat: 'product', owner: true };
     const seats = me.owner === false ? ['product', 'engineering'] : ['product', 'engineering', 'lead'];
     const name = h('input.in', { value: me.name ?? '', attrs: { 'aria-label': 'Your name', maxlength: 60, autocomplete: 'name' } });
+    const project = getState().project;
+    const outcomesHref = project ? `/p/${encodeURIComponent(project.id)}/outcomes?from=${encodeURIComponent(location.pathname)}` : null;
     const save = async (seat) => {
       const next = { name: name.value.trim() || me.name, seat: seat ?? getState().me?.seat ?? me.seat };
       if (!next.name) { name.setAttribute('aria-invalid', 'true'); name.focus(); return; }
       if (next.name === getState().me?.name && next.seat === getState().me?.seat) return;
       try {
         await actions.setMe(next);
-        toast(`You are ${next.name}, ${seatName(next.seat)}`);
+        const onOutcomes = /\/outcomes\/?$/.test(location.pathname);
+        toast(`You are ${next.name}, ${seatName(next.seat)}`, seat === 'lead' && outcomesHref && !onOutcomes
+          ? { action: { label: 'Open Outcomes', on: () => { const a = h('a', { href: outcomesHref }); document.body.append(a); a.click(); a.remove(); } } }
+          : undefined);
         if (seat) close();
       } catch (error) {
         toast(error.message, { quiet: true });
@@ -77,6 +82,10 @@ function openSeat(anchor) {
         h('span', SEATS[seat].does),
         seat === me.seat ? h('i.dot') : null)),
       h('div.pop-sep'),
+      outcomesHref ? h('a.pop-r', { href: outcomesHref, onclick: () => close() },
+        icon('gauge'),
+        h('strong', 'Outcomes'),
+        h('span', 'Slice sizes, send-backs and exceptions for this project')) : null,
       h('button.pop-r', { type: 'button', onclick: () => { close(); openShare(anchor); } },
         icon('people'),
         h('strong', me.owner === false ? 'You are a visitor' : me.share?.on ? 'Sharing is on' : 'Share'),

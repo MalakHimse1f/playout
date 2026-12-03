@@ -12,12 +12,14 @@ import { actions, getState } from './state.js';
 import { stateBlock } from './chrome.js';
 import { h, installSprings, keys } from './ui.js';
 import { mount as home } from './views/home.js';
+import { mountOutcomes } from './views/outcomes.js';
 import { mount as project, mountSettings } from './views/project.js';
 import { mountFrame } from './frame.js';
 
 const ROUTES = [
   { name: 'home', re: /^\/$/, keys: [], mount: home },
   { name: 'project', re: /^\/p\/([^/]+)\/?$/, keys: ['project'], mount: project },
+  { name: 'outcomes', re: /^\/p\/([^/]+)\/outcomes\/?$/, keys: ['project'], mount: mountOutcomes },
   { name: 'settings', re: /^\/p\/([^/]+)\/settings(?:\/([^/]+))?\/?$/, keys: ['project', 'section'], mount: mountSettings },
   { name: 'feature', re: /^\/p\/([^/]+)\/f\/([^/]+)(?:\/([^/]+))?\/?$/, keys: ['project', 'feature', 'step'], mount: mountFrame },
 ];

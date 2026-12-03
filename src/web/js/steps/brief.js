@@ -2,6 +2,7 @@
 // and the one action that starts the run (ground, research, facts). The stages draw themselves beside it.
 
 import { stagesBetween } from '../state.js';
+import { briefTargetPicker } from '../targets/picker.js';
 import { clear, h, icon, keys, modKey, prose, relTime, seatName } from '../ui.js';
 import { agentsLine, agentsSection, agentsState, howItWorks, projectPane } from './common.js';
 
@@ -49,11 +50,13 @@ export default {
     const size = h('span.tag');
     const by = h('span.card-m');
     const footing = h('div.bf-ft', { hidden: true });
+    const targetsSlot = h('div.bf-targets');
     const agents = h('span.card-m.bf-agents');
     const primary = h('button.btn.pri', { type: 'button' });
     const card = h('section.card.bf-card', { attrs: { 'aria-label': 'Brief' } },
       h('div.card-h', h('span.bf-h', 'Brief', size), by),
       text,
+      targetsSlot,
       footing,
       h('div.card-f', agents, primary));
     const wires = h('svg.wires', { attrs: { 'aria-hidden': 'true' } });
@@ -151,6 +154,8 @@ export default {
       size.title = { feature: 'A feature: a path of decisions', improvement: 'An improvement to something that exists', fix: 'A fix: one scenario, no ceremony' }[record.brief?.size] ?? '';
       const first = (s.feature?.log ?? []).find((e) => e.op === 'new') ?? null;
       by.textContent = first?.by ? `${first.by}, ${seatName(first.seat).toLowerCase()}${record.created ? `, ${relTime(record.created)}` : ''}` : record.created ? relTime(record.created) : '';
+      const picker = briefTargetPicker({ record, settings: s.project?.settings ?? {}, actions, readOnly: s.me?.seat === 'agent' });
+      clear(targetsSlot, picker);
       footing.hidden = !s.view.has.ground;
       if (s.view.has.ground) clear(footing, h('span.bf-ft-k', 'How the project is known'), h('p', s.view.footing));
     }
@@ -192,7 +197,7 @@ export default {
           h('p', 'Agents research and draft. Every fact is confirmed and every option is chosen by a person, and the record keeps who it was.')));
     }
 
-    state.select((s) => [s.view, s.feature?.log], paintBrief);
+    state.select((s) => [s.view, s.feature?.log, s.project?.settings, s.me?.seat], paintBrief);
     state.select((s) => [s.view, s.job, s.providers, s.project], () => { paintAction(); paintRuns(); });
     state.select((s) => [s.providers, s.project], paintRight);
   },

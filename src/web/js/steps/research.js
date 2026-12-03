@@ -3,6 +3,7 @@
 // Left: an outline. Center: the document. Right: the selected line, with its source.
 
 import { stateBlock } from '../chrome.js';
+import { infoCard } from '../layout/info-card.js';
 import { createResearchCount } from '../research/count.js';
 import { clear, footingTag, h, icon, plural } from '../ui.js';
 import { lookedAs, providerName } from './common.js';
@@ -156,7 +157,13 @@ export default {
           sec.lead ? h('p', sec.id === 'findings' && readNothing(record) ? `What can change a decision. ${NOTHING_READ}` : sec.lead) : null,
           items.length ? h('div.rows', items.map(row)) : h('p.rs-none', 'Nothing here.'));
       });
-      clear(docIn, head, ...sections, ending.section(view), h('footer.rs-next',
+      const infoSec = g
+        ? h('section', { id: 'rs-info', data: { sec: 'info' } },
+          h('h2', 'What layout works from'),
+          h('p', 'Targets, components, navigation, text size, right to left, longest language, brand and accessibility, each with its footing.'),
+          infoCard(record, s.project?.settings))
+        : null;
+      clear(docIn, head, ...sections, infoSec, ending.section(view), h('footer.rs-next',
         h('p', !s.view.has.facts ? 'Next, the facts: who it is for, what should change, what data it can use, where it ships.'
           : s.view.facts.some((f) => record.facts[f.id]?.state !== 'confirmed') ? 'The facts are ready for you to confirm.' : 'The facts are confirmed.'),
         h('button.btn.pri', { type: 'button', onclick: () => frame.go('decide') }, 'Go to Decide', icon('arrow'))));
@@ -194,7 +201,7 @@ export default {
             item('settled', 'Settled by convention', count('settled')), item('left', 'What is left to decide')),
         ] : null,
         h('h4', 'The project'),
-        h('div.ot', item('stack', 'How it is built', count('stack')), item('nav', 'Navigation'), item('catalog', 'Components', count('catalog')), item('conv', 'Conventions', count('conv')), item('risk', 'Risk areas', record?.stage.ground?.risk_areas.length)));
+        h('div.ot', item('stack', 'How it is built', count('stack')), item('nav', 'Navigation'), item('catalog', 'Components', count('catalog')), item('conv', 'Conventions', count('conv')), item('risk', 'Risk areas', record?.stage.ground?.risk_areas.length), record?.stage.ground ? item('info', 'What layout works from') : null));
     }
 
     function jump(id) {

@@ -1,7 +1,10 @@
 // Facts first (spec 7.14): one card per fact, answered in order. A number picks an answer, Enter confirms it.
 // An answer that needs engineering is not product's to confirm: product asks engineering to price it.
 
-import { footingTag, h, icon, relTime, seatName } from '../ui.js';
+import * as R from '/core/record.js';
+import { deviceName, featureTargetIds, projectTargets } from '/core/targets.js';
+import { factTargetEffects, factTargetPicker } from '../targets/picker.js';
+import { footingTag, h, icon, plural, relTime, seatName } from '../ui.js';
 import { FACT_KIND, effectLine } from './words.js';
 import { badge, threadsOn } from './threads.js';
 
@@ -67,12 +70,15 @@ export function factsCanvas(env) {
 function factRow(env, fact, i) {
   const record = env.record();
   const entry = record.facts[fact.id];
+  const isPlatforms = fact.kind === 'platforms' && projectTargets(env.settings()).length > 0;
+  const targetNames = isPlatforms ? featureTargetIds(record, env.settings(), R.effects).map(deviceName).join(', ') : null;
   const answer = fact.answers.find((a) => a.id === entry?.answer);
+  const label = targetNames || (answer?.label ?? entry?.answer);
   const st = entry?.state === 'confirmed' ? 'done' : entry?.state === 'asked' ? 'asked' : entry?.state === 'assumed' ? 'assumed' : 'next';
-  const sub = st === 'done' ? `${answer?.label ?? entry.answer}. ${entry.by}, ${relTime(entry.at)}`
+  const sub = st === 'done' ? `${label}. ${entry.by}, ${relTime(entry.at)}`
     : st === 'asked' ? `Asked engineering to price “${answer?.label ?? entry.answer}”`
-    : st === 'assumed' ? `Assumed by an agent: ${answer?.label ?? entry.answer}`
-    : 'Not confirmed yet';
+    : st === 'assumed' ? `Assumed by an agent: ${label}`
+    : isPlatforms ? targetNames : 'Not confirmed yet';
   const threads = threadsOn(record, 'fact', fact.id);
   return h(`li.dc-frow[data-s=${st}]`, { data: { fact: fact.id } },
     h('button.dc-frow-b', { type: 'button', onclick: () => env.openFact(fact.id) },
@@ -88,28 +94,34 @@ function factCard(env, fact, i) {
   const picked = pickedAnswer(env, fact);
   const action = factAction(env, fact);
   const n = fact.answers.length;
+  const isPlatforms = fact.kind === 'platforms' && projectTargets(env.settings()).length > 0;
+  const shippedCount = isPlatforms ? projectTargets(env.settings()).length : 0;
   const threads = threadsOn(record, 'fact', fact.id);
   const look = env.look();
 
-  const answers = h('div.dc-answers', { attrs: { role: 'radiogroup', 'aria-label': fact.q } }, fact.answers.map((a, j) => {
-    const on = a.id === picked.id;
-    return h(`button.dc-ans${on ? '.on' : ''}`, {
-      type: 'button',
-      attrs: { role: 'radio', 'aria-checked': String(on) },
-      onclick: () => env.pickAnswer(fact.id, a.id),
-      ondblclick: () => { env.pickAnswer(fact.id, a.id); env.factPrimary(fact.id); },
-    },
-    h('i.num', String(j + 1)),
-    h('span.dc-ans-t', h('b', a.label), h('span', a.detail)),
-    h('span.dc-ans-tags',
-      a.id === fact.proposed ? h('span.tag', 'proposed') : null,
-      a.needs_eng ? h('span.tag.ink', 'needs engineering') : null,
-      entry?.answer === a.id && entry.state === 'confirmed' ? h('span.tag', 'confirmed') : null));
-  }));
+  const answers = isPlatforms
+    ? factTargetPicker(env)
+    : h('div.dc-answers', { attrs: { role: 'radiogroup', 'aria-label': fact.q } }, fact.answers.map((a, j) => {
+      const on = a.id === picked.id;
+      return h(`button.dc-ans${on ? '.on' : ''}`, {
+        type: 'button',
+        attrs: { role: 'radio', 'aria-checked': String(on) },
+        onclick: () => env.pickAnswer(fact.id, a.id),
+        ondblclick: () => { env.pickAnswer(fact.id, a.id); env.factPrimary(fact.id); },
+      },
+      h('i.num', String(j + 1)),
+      h('span.dc-ans-t', h('b', a.label), h('span', a.detail)),
+      h('span.dc-ans-tags',
+        a.id === fact.proposed ? h('span.tag', 'proposed') : null,
+        a.needs_eng ? h('span.tag.ink', 'needs engineering') : null,
+        entry?.answer === a.id && entry.state === 'confirmed' ? h('span.tag', 'confirmed') : null));
+    }));
 
-  const fx = (picked.effects ?? []).map((e) => effectLine(e, look)).filter(Boolean);
+  const fx = isPlatforms
+    ? factTargetEffects(record, env.settings())
+    : (picked.effects ?? []).map((e) => effectLine(e, look)).filter(Boolean);
   const sets = h('div.dc-sets',
-    h('small', `What “${picked.label}” sets`),
+    h('small', isPlatforms ? 'What these targets set' : `What “${picked.label}” sets`),
     fx.length ? h('ul', fx.map((t) => h('li', t))) : h('p', 'Nothing further down changes with this answer.'));
 
   const status = entry?.state === 'asked'
@@ -141,7 +153,7 @@ function factCard(env, fact, i) {
         sets,
         status),
       h('div.card-f',
-        h('span.card-m', n > 1 ? `1 to ${n} picks an answer` : 'One answer was found', seatHint(env, picked)),
+        h('span.card-m', isPlatforms ? (shippedCount > 1 ? `1 to ${shippedCount} switches a device` : '1 target on this project') : n > 1 ? `1 to ${n} picks an answer` : 'One answer was found', isPlatforms ? null : seatHint(env, picked)),
         h('span.dc-ff', alt, primary))));
 }
 
@@ -173,14 +185,16 @@ export function factInspector(env, fact) {
       h('p.dc-ip', fact.found),
       h('div.rs-how', footingTag(fact.footing), h('span', FOOT[fact.footing] ?? '')),
       fact.ref ? h('ul.src', h('li', h('code', fact.ref))) : null),
-    h('div.sec', { style: { '--d': 2 } }, h('h4', 'What each answer sets'),
-      h('ul.dc-ians', fact.answers.map((a) => {
-        const fx = (a.effects ?? []).map((e) => effectLine(e, look)).filter(Boolean);
-        return h('li', h('b', a.label, a.needs_eng ? h('span.tag.ink', 'needs engineering') : null, a.id === fact.proposed ? h('span.tag', 'proposed') : null),
-          h('span', fx.length ? fx.join(' ') : 'Nothing further down changes.'));
-      }))),
+    h('div.sec', { style: { '--d': 2 } }, h('h4', fact.kind === 'platforms' ? 'What these targets set' : 'What each answer sets'),
+      fact.kind === 'platforms' && projectTargets(env.settings()).length > 0
+        ? h('ul.kv', factTargetEffects(record, env.settings()).map((t) => h('li', t)))
+        : h('ul.dc-ians', fact.answers.map((a) => {
+          const fx = (a.effects ?? []).map((e) => effectLine(e, look)).filter(Boolean);
+          return h('li', h('b', a.label, a.needs_eng ? h('span.tag.ink', 'needs engineering') : null, a.id === fact.proposed ? h('span.tag', 'proposed') : null),
+            h('span', fx.length ? fx.join(' ') : 'Nothing further down changes.'));
+        }))),
     h('div.sec', { style: { '--d': 3 } }, h('h4', 'Who answered'),
-      h('p', entry ? `${entry.state === 'confirmed' ? 'Confirmed' : entry.state === 'asked' ? 'Asked engineering' : 'Assumed'}: “${fact.answers.find((a) => a.id === entry.answer)?.label}”. ${entry.by}, ${relTime(entry.at)}.` : 'Nobody yet.'),
+      h('p', entry ? `${entry.state === 'confirmed' ? 'Confirmed' : entry.state === 'asked' ? 'Asked engineering' : 'Assumed'}: “${fact.kind === 'platforms' && projectTargets(env.settings()).length ? plural(featureTargetIds(record, env.settings(), R.effects).length, 'device') : fact.answers.find((a) => a.id === entry.answer)?.label}”. ${entry.by}, ${relTime(entry.at)}.` : 'Nobody yet.'),
       record.handoff ? h('p', 'Locked: the slice is handed off.') : null),
   ];
 }

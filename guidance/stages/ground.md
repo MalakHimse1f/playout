@@ -25,6 +25,9 @@ Find out what the feature will be built with, and say how each line is known. La
 - `navigation`: how the app moves between its top-level places today, and what those places are. For a new app, the pattern the platform expects for the brief's size.
 - `catalog`: every `kit` entry, with `node` spelled exactly as it is there. Never drop or rename one: later stages may only draw what is listed. Replace `built_with` where the repository has its own component for that job, and set `kind` and `footing` to match. Keep the kit's `limits`, shortened to one sentence.
 - `conventions`: what the app already does the same way everywhere and a spec should not ask again: how empty lists look, how deletes are confirmed, where "add" lives, date and week rules. Each with its footing.
+- `existing_screens` (optional): one to three existing screens of the same kind and how each is laid out, so the new screen matches them.
+- `supports` (optional): what the app supports that changes what fits: `text_size` (largest text size / Dynamic Type), `rtl` (right to left), `longest_language` (longest supported locale). Each carries `v`, `footing` and `ref` when read or stated.
+- `fixed` (optional): what is fixed for layout: `brand` (brand rules), `design_system` (whether custom components are allowed or forbidden), `accessibility` (accessibility standard). Each carries `v`, `footing` and `ref` when read or stated.
 - `risk_areas`: areas PROJECT.md or the team rules name as needing a named engineer's sign-off.
 
 ## Quality bar

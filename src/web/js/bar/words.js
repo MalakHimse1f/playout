@@ -1,6 +1,7 @@
 // The log in words: one sentence a line, for the Log drawer. Pure: no DOM, no server.
 
 import * as R from '/core/record.js';
+import { deviceName } from '/core/targets.js';
 import { featureKey } from '../backlog/model.js';
 import { long } from '../decide/words.js';
 import { flagName } from '../steps/common.js';
@@ -54,7 +55,15 @@ export function logWords(line, record, settings = {}) {
     'return-for-revision': () => `Returned the slice for revision: ${args.why}`,
     'order-state': () => (args.state === 'question' ? `Asked on ${order(args.order)}: ${quote(args.question)}` : `Marked ${order(args.order)} ${ORDER_WORDS[args.state] ?? args.state}`),
     editLayout: () => `Adjusted the layout${back}`,
-    restore: () => `Restored the point ${quote(logWords(args.point ?? { op: 'new' }, record, settings))}`,
+    'set-targets': () => {
+      const added = (args.added ?? []).map(deviceName);
+      const removed = (args.removed ?? []).map(deviceName);
+      if (added.length && !removed.length) return `Added ${added.join(', ')} to this feature`;
+      if (removed.length && !added.length) return `Removed ${removed.join(', ')} from this feature`;
+      return `Set targets to ${(args.targets ?? []).map(deviceName).join(', ')}`;
+    },
+    'ask-target': () => `Asked engineering to price adding ${deviceName(args.target)}`,
+    restore: () => `Restored the point: ${logWords(args.point ?? { op: 'new' }, record, settings)}`,
   };
   const closed = args.closed?.length ? `. ${plural(args.closed.length, 'comment')} closed with it` : '';
   return `${(words[line.op] ?? (() => line.op))()}${closed}`;
