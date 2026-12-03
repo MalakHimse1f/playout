@@ -3,7 +3,6 @@
 // Right: what the drawing rests on, or the screen's route, set-up, scenarios and parts.
 // Before there is a layout: what it needs, the run, and what went wrong.
 
-import { api } from '../api.js';
 import { createBoard } from '../layout/board.js';
 import { createCloseUp } from '../layout/closeup.js';
 import { takeJump } from '../layout/jump.js';
@@ -284,26 +283,7 @@ export default {
     }
 
     // ---------- the run ----------
-    // The store does not learn of a running job after a reload until its next progress line, so a run
-    // started here is remembered by id for this tab and picked up again.
-    const runKey = `playout.layout-run.${frame.projectId}.${frame.featureId}`;
-    const remember = (id) => { try { if (id) sessionStorage.setItem(runKey, id); else sessionStorage.removeItem(runKey); } catch { /* no storage: nothing to pick up */ } };
-    async function startRun() {
-      const job = await actions.run({ stage: 'layout' });
-      if (job?.id) remember(job.id);
-    }
-    let resumed = false;
-    function resume() {
-      if (resumed) return;
-      resumed = true;
-      let id = null;
-      try { id = sessionStorage.getItem(runKey); } catch { /* no storage */ }
-      if (!id || state.get().job) return;
-      api.job(id).then((reply) => {
-        if (reply.state !== 'running') remember(null);
-        else if (!state.get().job) actions._event('job', reply);
-      }).catch(() => remember(null));
-    }
+    const startRun = () => actions.run({ stage: 'layout' });
 
     // ---------- before there is a layout ----------
     let emptyKey = '';
@@ -473,7 +453,6 @@ export default {
     function paint() {
       const s = state.get();
       if (!s.view) return;
-      resume();
       data = read();
       if (!data) {
         if (mode !== 'empty') {

@@ -1,0 +1,82 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { canRunAgain, checkWords, progressOf, sameBuild, stripWords, tally } from '../../src/web/js/backlog/progress.js';
+
+const plan = { type: 'status', stage: 'build', build: { steps: [['form', 'history'], ['streak']], left: [] } };
+const of = (orders, type = 'status', more = {}) => ({ type, stage: 'build', orders, ...more });
+const ended = (orders, ok = true) => of(orders, 'usage', { entry: { stage: 'build', ok } });
+const check = (name, state) => ({ type: 'check', stage: 'review', check: { name, state, command: `run ${name}` } });
+
+test('a build says which orders are in flight, queued and finished', () => {
+  const none = progressOf([]);
+  assert.deepEqual([none.steps, none.inflight, none.queued], [[], [], []]);
+  const going = progressOf([plan, of(['form']), of(['history']), ended(['form'])]);
+  assert.deepEqual([going.step, going.inflight, going.queued, [...going.finished]], [0, ['history'], ['streak'], [['form', true]]]);
+  const next = progressOf([plan, ended(['form']), ended(['history'], false)]);
+  assert.deepEqual([next.step, next.inflight, next.queued], [1, ['streak'], []]);
+});
+
+test('a review says what it is doing, and its checks start over after a fix', () => {
+  const doing = (events) => progressOf(events).doing;
+  assert.deepEqual(doing([check('build', 'running')]), { kind: 'check', name: 'build' });
+  assert.equal(doing([check('build', 'running'), check('build', 'passed')]), null);
+  assert.deepEqual(doing([{ type: 'status', stage: 'review', step: 'reviewer' }]), { kind: 'reviewer' });
+  const fix = { type: 'status', stage: 'fix', orders: ['form'] };
+  assert.deepEqual(doing([fix]), { kind: 'fix', orders: ['form'] });
+  const again = progressOf([check('build', 'passed'), check('test', 'failed'), fix, fix, { ...fix, type: 'usage' }, check('build', 'running')]);
+  assert.deepEqual(again.checks.map((c) => [c.name, c.state]), [['build', 'running']]);
+});
+
+test('a check that was not run is neither passed nor failed', () => {
+  const checks = [{ ok: false }, { ok: null, not_run: 'the build failed' }, { ok: null, not_run: 'the build failed' }];
+  assert.deepEqual(tally(checks), { passed: 0, failed: 1, ran: 1, notRun: 2, total: 3 });
+  assert.equal(checkWords(checks), '1 failed, 2 not run');
+  assert.equal(checkWords([{ ok: true }, { ok: true }]), '2 of 2 passed');
+  assert.equal(checkWords([]), 'no checks ran');
+});
+
+const keyOf = (id) => ({ form: 'HT-1', history: 'HT-2', streak: 'HT-3' })[id] ?? id;
+const job = (over) => ({ state: 'running', kind: 'run', plan: [], stages: {}, entries: [], lines: [], line: 'Starting', ...over });
+const words = (over, reply) => stripWords(job(over), reply, keyOf);
+
+test('the strip names what is happening for each kind of job', () => {
+  const named = (w) => [w.title, w.what];
+  assert.deepEqual(named(words({ stage: 'layout', plan: ['layout'] })), ['Layout', '']);
+  assert.deepEqual(named(words({ stage: 'facts', plan: ['ground', 'research', 'facts'] })), ['Facts', '3 of 3']);
+  assert.deepEqual(named(words({ stage: 'export', plan: ['ground', 'export'] })), ['Export', '']);
+  assert.deepEqual(named(words({ kind: 'build', stage: 'build' }, { events: [plan] })), ['Build', 'HT-1, HT-2']);
+  assert.deepEqual(named(words({ kind: 'build', stage: 'build', request: { stage: 'build', orders: ['form', 'history', 'streak'] } })), ['Build', 'HT-1, HT-2 +1']);
+  assert.deepEqual(named(words({ kind: 'review', stage: 'review' }, { events: [check('test', 'running')] })), ['Review', 'Tests']);
+  assert.deepEqual(named(words({ kind: 'ask', stage: 'ask' })), ['Ask', '']);
+  assert.deepEqual(named(words({ kind: 'draft', stage: 'draft' })), ['Draft', '']);
+  assert.deepEqual(named(words({ kind: 'setup', stage: 'setup' })), ['Set-up', '']);
+});
+
+test('the strip says how each job ended', () => {
+  const over = (more, reply) => words({ state: 'done', ...more }, reply);
+  assert.equal(over({ stage: 'export', plan: ['ground', 'research', 'export'], entries: [{ stage: 'ground' }, { stage: 'research' }] }).title, 'Ground to Research done');
+  const waiting = over({ stage: 'decisions', plan: ['decisions', 'layout'], entries: [{ stage: 'decisions' }], lines: ['stopping before layout: a decision is open. Decide them, or run with --auto.'] });
+  assert.deepEqual([waiting.title, waiting.line], ['Decisions done', 'Waiting before Layout.']);
+  assert.deepEqual([over({ kind: 'build' }, { result: { built: ['form'] } }).what, over({ kind: 'build' }, { result: { built: [] } }).what], ['HT-1', 'nothing to build']);
+  assert.equal(over({ kind: 'review' }, { result: { checks: [{ ok: false }, { not_run: 'x' }] } }).what, '1 failed, 1 not run');
+  const failed = words({ state: 'failed', kind: 'build', error: 'form, history: no reply' }, { result: { stopped: { orders: ['form'] } } });
+  assert.deepEqual([failed.title, failed.what, failed.line], ['Build failed', 'HT-1', 'HT-1, HT-2: no reply']);
+  assert.equal(words({ state: 'stopped', kind: 'review' }).line, 'Stopped. The last result is unchanged.');
+  assert.equal(words({ state: 'failed', stage: 'export', stages: { layout: 'failed', export: 'running' } }).title, 'Layout failed');
+});
+
+test('run again is offered where the same run can be started, and builds what it set out to build', () => {
+  assert.equal(canRunAgain(job({ request: { stage: 'layout' } })), true);
+  assert.equal(canRunAgain(job({ request: {} })), false);
+  assert.equal(canRunAgain(job({ kind: 'build', request: { stage: 'build' } })), true);
+  assert.equal(canRunAgain(job({ kind: 'review', request: { stage: 'review' } })), true);
+  assert.equal(canRunAgain(job({ kind: 'ask', request: { stage: 'ask' } })), false);
+
+  assert.deepEqual(sameBuild({ orders: ['history'] }, [plan], {}), ['history']);
+  assert.equal(sameBuild({}, [], {}), null);
+  const record = { stage: { plan: { orders: [{ id: 'form', waits: [] }, { id: 'history', waits: [] }, { id: 'streak', waits: ['form'] }] } }, orders: { form: { state: 'held', by: 'agent' } } };
+  assert.deepEqual(sameBuild({}, [plan], record), ['form', 'history', 'streak']);
+  record.orders.form = { state: 'held', by: 'Lane' };
+  assert.deepEqual(sameBuild({}, [plan], record), ['history']);
+});

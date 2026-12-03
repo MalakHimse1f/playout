@@ -3,8 +3,6 @@
 
 import { api } from '../api.js';
 
-export const REVIEWED_KEY = (p, f) => `playout.bl.reviewed.${p}/${f}`;
-
 export const remember = (key, value) => {
   try { value == null ? localStorage.removeItem(key) : localStorage.setItem(key, JSON.stringify(value)); } catch { /* a private window */ }
 };
@@ -62,14 +60,6 @@ export function featureFiles(projectId, featureId, onChange) {
   const url = (path) => api.fileUrl(projectId, featureId, path);
   const has = (path) => files.includes(path);
 
-  // Asking for a file that cannot be there would only leave a 404 in the console.
-  const expects = {
-    review: (record) => files.some((f) => f.startsWith('compare/') || f.startsWith('shots/'))
-      || (record.runs ?? []).some((r) => r.stage === 'review' || r.stage === 'fix')
-      || Boolean(recall(REVIEWED_KEY(projectId, featureId))),
-    metrics: (record) => (record.runs ?? []).length > 0,
-    builds: () => has('out/builds.json'),
-  };
   const PATHS = { review: 'review.json', metrics: 'metrics.json', builds: 'out/builds.json' };
 
   async function load(name, version) {
@@ -97,8 +87,9 @@ export function featureFiles(projectId, featureId, onChange) {
       if (!record) return;
       files = state.feature.files ?? [];
       const version = `${record.updated}|${files.length}|${(record.runs ?? []).length}`;
+      // Only what the feature lists is asked for: a file that is not there would leave a 404 in the console.
       const wanted = Object.keys(PATHS).filter((name) => {
-        if (!expects[name](record)) { data[name] = name === 'review' ? null : []; keys[name] = null; return false; }
+        if (!has(PATHS[name])) { data[name] = name === 'review' ? null : []; keys[name] = null; return false; }
         return force || keys[name] !== version;
       });
       if (!wanted.length) { if (!data.ready) { data.ready = true; onChange(); } return; }

@@ -28,10 +28,14 @@ export function featureKey(title) {
 
 export const inflightOf = (settings) => Math.max(1, settings?.playbook?.inflight ?? DEFAULT_INFLIGHT);
 
-/** Which of these orders an agent leaves alone: a person's, one with a question, and all that wait on them (as build.js does). */
-export function leftForPeople(orders, record) {
-  const asked = (o) => record.orders[o.id]?.state === 'question';
-  const left = new Set(orders.filter((o) => asked(o) || o.owner === 'person').map((o) => o.id));
+/**
+ * Which of these orders an agent leaves alone: a person's, one with a question, with `held` a held one,
+ * and all that wait on them (as build.js does).
+ */
+export function leftForPeople(orders, record, held) {
+  const stored = (o) => record.orders[o.id]?.state;
+  const stops = (o) => stored(o) === 'question' || (held && stored(o) === 'held') || o.owner === 'person';
+  const left = new Set(orders.filter(stops).map((o) => o.id));
   for (let grew = true; grew;) {
     grew = false;
     for (const order of orders) {
@@ -52,7 +56,7 @@ export function buildBatches(record, settings, wanted = null) {
     ? { ...record, orders: { ...record.orders, ...Object.fromEntries(orders.filter((o) => !wanted.includes(o.id)).map((o) => [o.id, { state: 'done' }])) } }
     : record;
   const done = new Set(orders.filter((o) => seen.orders[o.id]?.state === 'done').map((o) => o.id));
-  const left = leftForPeople(orders.filter((o) => !done.has(o.id)), seen);
+  const left = leftForPeople(orders.filter((o) => !done.has(o.id)), seen, !wanted);
   const inflight = inflightOf(settings);
   const waves = schedule(orders, { inflight }).waves.map((w) => w.filter((id) => !done.has(id) && !left.has(id))).filter((w) => w.length);
   const routing = settings?.routing ?? {};
@@ -302,10 +306,5 @@ export function whyNotBuild(model, item) {
   return null;
 }
 
-/** The order ids "Build all" sends: null for every open one, or a list that leaves held orders and their dependents out. */
-export function openOrders(model) {
-  const open = model.items.filter((x) => x.stored !== 'done');
-  const set = buildSet(model, open.map((x) => x.id));
-  const heldByHand = open.filter((x) => x.stored === 'held');
-  return { set, ids: heldByHand.length ? set.orders.map((x) => x.id) : null };
-}
+/** What "Build all" will build. It names no order, so the server leaves the held ones and what waits on them. */
+export const openOrders = (model) => buildSet(model, model.items.filter((x) => x.stored !== 'done').map((x) => x.id));

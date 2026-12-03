@@ -3,6 +3,7 @@
 
 import { clear, clock, enter, flip, h, icon, menu, plural } from '../ui.js';
 import { GROUPINGS, STATES, VIEWS, amount, groupsOf, num, unitShort, unitWord, viewById, viewCount, whyNotBuild } from './model.js';
+import { checkWords } from './progress.js';
 
 /** The round mark of a state, drawn in CSS from data-s. */
 export const glyph = (state) => h('i.bl-g', { data: { s: state }, title: STATES[state]?.name ?? state, attrs: { 'aria-label': STATES[state]?.name ?? state, role: 'img' } });
@@ -236,7 +237,7 @@ export function backlogList({ onOpen, onPick, onGroup, onView, onClearPick, onBu
       const running = [...live.orders].filter(([, s]) => s === 'inflight').map(([id]) => model.byId.get(id)?.key).filter(Boolean);
       const facts = build
         ? [running.length ? `${running.join(' and ')} in flight` : 'Starting', live.batches ? `step ${live.batch || live.batches} of ${live.batches}` : null, live.total ? `${live.finished} of ${live.total} finished` : null]
-        : [live.checks.length ? live.checks.map((c) => `${c.name} ${c.state}`).join(', ') : 'Starting', live.agentReviewing ? 'a reviewing agent is reading' : live.checks.length && live.checks.every((c) => c.state !== 'running') ? 'comparing with the wireframes' : null];
+        : [live.checks.length ? live.checks.map((c) => `${c.name} ${c.state.replace('_', ' ')}`).join(', ') : live.doing ? null : 'Starting', { compare: 'comparing with the wireframes', reviewer: 'a reviewing agent is reading', fix: 'one build call is fixing the findings' }[live.doing]];
       const key = `live|${live.id}|${facts.join()}`;
       if (key !== bannerKey) {
         const fresh = !bannerKey.startsWith(`live|${live.id}|`);
@@ -265,19 +266,21 @@ export function backlogList({ onOpen, onPick, onGroup, onView, onClearPick, onBu
     const name = (id) => model.byId.get(id)?.key ?? id;
     const took = last.started && last.ended ? clock(Date.parse(last.ended) - Date.parse(last.started)) : null;
     let title, text;
-    if (last.state === 'stopped') [title, text] = build ? ['Build stopped', 'Stopped before it finished.'] : ['Review stopped', 'Nothing further started. The last result is unchanged.'];
+    if (last.state === 'stopped') [title, text] = build ? ['Build stopped', 'Stopped before it finished. What an agent had already changed in the repository stays.'] : ['Review stopped', 'Nothing further started. The last result is unchanged.'];
     else if (build) {
       const asked = (r?.stopped?.orders ?? []).filter((id) => model.byId.get(id)?.stored === 'question');
+      const people = (r?.skipped ?? []).filter((id) => !r.held?.includes(id));
       title = last.state === 'done' ? 'Build finished' : asked.length ? 'Build stopped at a question' : 'Build stopped';
       text = [
         r ? `${plural(r.built.length, 'work order')} built${r.built.length ? `: ${r.built.map(name).join(', ')}` : ''}.` : null,
         asked.length ? `${asked.map(name).join(', ')} asked a question.` : r?.stopped ? `Not finished: ${r.stopped.why}` : null,
-        r?.skipped?.length ? `Left for a person, or waiting on one: ${r.skipped.map(name).join(', ')}.` : null,
+        people.length ? `Left for a person, or waiting on one: ${people.map(name).join(', ')}.` : null,
+        r?.held?.length ? `Held, or waiting on a held order: ${r.held.map(name).join(', ')}.` : null,
         !r ? last.error : null,
       ].filter(Boolean).join(' ');
     } else {
       title = last.state === 'done' ? 'Review finished' : 'Review failed';
-      text = last.state === 'done' ? 'The checks ran and the app was held against the wireframes.' : last.error;
+      text = last.state === 'done' ? `Checks: ${checkWords(r?.checks)}. The app was held against the wireframes.` : last.error;
     }
     const el = h(`div.bl-banner.end${last.state === 'done' ? '' : '.bad'}`, { attrs: { role: 'status' } },
       h('div.bl-banner-t', h('b', title, took ? h('span.bl-took', ` in ${took}`) : null), h('span', { title: text }, text)),

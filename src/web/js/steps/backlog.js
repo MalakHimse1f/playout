@@ -2,13 +2,12 @@
 // selected order on the right, and two pages of measurement: what the review found and what it all cost.
 // Left: views. Center: the list, Review, or Runs and cost. Right: the slice, one order, or the page's summary.
 
-import { api } from '../api.js';
 import { skeleton, stateBlock } from '../chrome.js';
-import { STAGE_NAMES } from '../state.js';
 import { clear, clock, enter, h, icon, keys, plural, toast } from '../ui.js';
 import { agentsState } from './common.js';
 import { accept, confirmBuild, confirmReview, copyText, exportFiles, gates, handOff, isOwner, kbd, planAgain, setInflight, setOrder } from '../backlog/commands.js';
 import { featureFiles, recall, remember } from '../backlog/files.js';
+import { tally } from '../backlog/progress.js';
 import { backlogList, viewButton } from '../backlog/list.js';
 import { liveJobs } from '../backlog/live.js';
 import { GROUPINGS, VIEWS, backlogModel, buildSet, openOrders, viewById, viewCount, whyNotBuild } from '../backlog/model.js';
@@ -40,7 +39,6 @@ export default {
     const VIEW_KEY = `playout.bl.view.${p}/${f}`;
     const SEL_KEY = `playout.bl.sel.${p}/${f}`;
     const GROUP_KEY = 'playout.bl.group';
-    const PLAN_KEY = `playout.bl.plan.${p}/${f}`;
 
     let alive = true;
     let viewId = viewById(recall(VIEW_KEY)).id;
@@ -77,7 +75,7 @@ export default {
       projectId: p, featureId: f, state, actions,
       onChange: () => {
         const now = live.get();
-        const sig = now ? JSON.stringify([now.id, [...now.orders], now.checks.map((c) => [c.name, c.state]), now.agentReviewing]) : 'none';
+        const sig = now ? JSON.stringify([now.id, [...now.orders], now.checks.map((c) => [c.name, c.state]), now.doing]) : 'none';
         if (sig !== liveSig) { liveSig = sig; paint(); } else if (now) list.tick(now);
       },
       onEnd: () => { files.sync(state.get(), { force: true }); paint(); },
@@ -142,7 +140,7 @@ export default {
       const why = gates(s, live.get()).build;
       if (why) { toast(why.text, { quiet: true }); return; }
       if (!model) return;
-      const what = set ?? openOrders(model).set;
+      const what = set ?? openOrders(model);
       await confirmBuild(s, model, what, ids, async () => {
         const started = await live.build(ids);
         if (started) {
@@ -218,7 +216,7 @@ export default {
       const rv = files.get().review;
       const count = (v) => {
         if (v.id === 'runs') return record?.runs?.length ?? 0;
-        if (v.id === 'review') return rv ? `${rv.checks.filter((c) => c.ok).length}/${rv.checks.length}` : '';
+        if (v.id === 'review') return rv ? `${tally(rv.checks).passed}/${tally(rv.checks).ran}` : '';
         return viewCount(model, v.id) ?? 0;
       };
       const focused = views.contains(document.activeElement) ? document.activeElement.dataset.view : null;
@@ -481,43 +479,11 @@ export default {
       else if (viewById(viewId).page) showView('all');
     }, { inFields: true }));
 
-    // The job strip's "Run again" replays a stage request; a build or review has none, so it is asked here again.
-    const onRunAgain = (e) => {
-      const button = e.target.closest?.('.job .btn');
-      const job = state.get().job;
-      if (!button || button.textContent !== 'Run again' || !['build', 'review'].includes(job?.kind)) return;
-      e.preventDefault();
-      e.stopPropagation();
-      actions.clearJob();
-      if (job.kind === 'review') review();
-      else if (model && !model.broken) { const all = openOrders(model); build(all.ids, all.set); }
-    };
-    document.addEventListener('click', onRunAgain, true);
-    frame.onCleanup(() => document.removeEventListener('click', onRunAgain, true));
-
     // ---------- following the store ----------
     state.select((s) => [s.feature?.record, s.feature?.files], () => files.sync(state.get()));
     state.select((s) => [s.view, s.project?.settings, s.providers, s.me, s.kits], paint);
-    // The store does not learn of a running job after a reload until its next progress line, so the plan
-    // run is remembered by id and picked up again.
-    const keepPlan = (job) => {
-      if (job?.id && isPlanJob(job)) remember(PLAN_KEY, job.id);
-      else if (job && job.state !== 'running') remember(PLAN_KEY, null);
-    };
-    const planId = recall(PLAN_KEY);
-    if (planId && !state.get().job) {
-      api.job(planId).then((reply) => {
-        if (reply.state !== 'running') remember(PLAN_KEY, null);
-        else if (alive && !state.get().job) actions._event('job', reply);
-      }).catch(() => remember(PLAN_KEY, null));
-    } else keepPlan(state.get().job);
-
     state.select((s) => s.job, (job) => {
-      keepPlan(job);
-      live.adopt(job);
-      // An ended review's job strip names its checks as stages ("Build to undefined done", "test stopped");
-      // the list's banner and the Review view say how it ended, so the strip is put away.
-      if (job?.kind === 'review' && job.state !== 'running' && job.plan?.some((name) => !STAGE_NAMES[name])) queueMicrotask(() => actions.clearJob());
+      live.adopt();
       const sig = `${job?.id}|${job?.state}|${job?.stage}`;
       if (sig !== jobSig) { jobSig = sig; paint(); return; }
       const now = live.get();
@@ -535,7 +501,6 @@ export default {
     }, 1000);
 
     render();
-    live.resume();
 
     return () => {
       alive = false;

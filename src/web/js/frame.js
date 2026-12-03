@@ -14,7 +14,11 @@
 //     actions                   the store's actions (applyOp, run, stopJob, …)
 //     frame                     { projectId, featureId, step, go(stepId), openLeft(), closeLeft(), onCleanup(fn) }
 
-import { actions, getState, select, STAGE_NAMES, subscribe } from './state.js';
+import { api } from './api.js';
+import { followed, startJob, watch } from './backlog/follow.js';
+import { featureKey } from './backlog/model.js';
+import { canRunAgain, sameBuild, stripWords } from './backlog/progress.js';
+import { actions, getState, select, subscribe } from './state.js';
 import { topBar, seatControl, peopleList, stateBlock, skeleton } from './chrome.js';
 import { clear, clock, compact, enter, h, icon, keys, toast } from './ui.js';
 import { stepModule } from './steps/index.js';
@@ -253,43 +257,56 @@ const safeStatus = (module, s) => {
 // ---------- the job strip ----------
 
 /**
- * What the agent is doing right now: stage, provider and model, a live line, elapsed time, Stop.
- * When the run ends: tokens and time, then it leaves by itself. A failed run says why and offers Run again.
- * When nothing runs it shows nothing.
+ * What the agent is doing right now: the job and the part of it at hand, provider and model, a live line,
+ * elapsed time, Stop. When the run ends: tokens and time, then it leaves by itself. A failed run says why and,
+ * where the same run can be started again, offers it. When nothing runs it shows nothing.
  */
 export function jobStrip(host) {
-  let el = null, timer = null, hideTimer = null, shownId = null;
-  const render = (job) => {
+  let el = null, timer = null, hideTimer = null, hiding = null, shownId = null;
+
+  const keyOf = (record) => (id) => {
+    const n = record?.stage?.plan?.orders?.findIndex((o) => o.id === id) ?? -1;
+    return n < 0 ? id : `${featureKey(record.title)}-${n + 1}`;
+  };
+
+  async function runAgain(job) {
+    const { project, feature } = getState();
+    if (job.kind === 'run') await actions.run(job.request);
+    else if (job.kind === 'review') await startJob(() => api.review(project.id, feature.id));
+    else await startJob(() => api.build(project.id, feature.id, sameBuild(job.request, followed(job.id)?.events, feature.record) ?? undefined));
+  }
+
+  const render = () => {
+    const { job, me, feature } = getState();
     clearInterval(timer);
-    clearTimeout(hideTimer);
+    if (job?.state !== 'done' || job.id !== hiding) { clearTimeout(hideTimer); hiding = null; }
     if (!job) { if (el) { const old = el; el = null; old.classList.add('out'); setTimeout(() => old.remove(), 300); } shownId = null; return; }
-    const name = STAGE_NAMES[job.stage] ?? job.stage ?? 'Agent';
+    const words = stripWords(job, followed(job.id), keyOf(feature?.record));
     const model = [job.provider, job.model].filter(Boolean).join(' · ');
     const elapsed = h('span.job-n', clock((job.ended ? Date.parse(job.ended) : Date.now()) - Date.parse(job.started)));
-    const line = h('span.job-l', { title: job.line ?? '' });
-    let lead, tail;
+    const text = words.line ?? (job.tokens ? `${compact(job.tokens)} tokens` : 'Finished');
+    const line = h('span.job-l', { title: text }, text);
+    const lead = h('span.job-t', { title: [words.title, words.what].filter(Boolean).join(' · ') },
+      h('b', words.title), words.what ? h('em.job-w', words.what) : null, words.agent && model ? h('span', model) : null);
+    const dismiss = () => h('button.btn', { type: 'button', attrs: { 'aria-label': 'Dismiss' }, onclick: () => actions.clearJob() }, icon('x'));
+    let tail;
     if (job.state === 'running') {
-      lead = h('span.job-t', h('b', name), model ? h('span', model) : null);
-      line.textContent = job.line || 'Working';
       tail = [elapsed, h('button.btn', { type: 'button', onclick: () => actions.stopJob(), title: 'Stop this run' }, 'Stop')];
       timer = setInterval(() => { elapsed.textContent = clock(Date.now() - Date.parse(job.started)); }, 1000);
     } else if (job.state === 'done') {
-      lead = h('span.job-t', h('b', `${job.plan.length > 1 ? `${STAGE_NAMES[job.plan[0]]} to ${STAGE_NAMES[job.plan.at(-1)]}` : name} done`));
-      line.textContent = job.tokens ? `${compact(job.tokens)} tokens` : 'Finished';
-      tail = [elapsed, h('button.btn', { type: 'button', attrs: { 'aria-label': 'Dismiss' }, onclick: () => actions.clearJob() }, icon('x'))];
-      hideTimer = setTimeout(() => actions.clearJob(), 7000);
+      tail = [elapsed, dismiss()];
+      if (hiding !== job.id) { hiding = job.id; hideTimer = setTimeout(() => actions.clearJob(), 7000); }
     } else {
-      const failed = job.state === 'failed';
-      lead = h('span.job-t', h('b', failed ? `${name} failed` : `${name} stopped`));
-      line.textContent = failed ? (job.error || 'The agent stopped without saying why.') : 'Stopped before it finished. Nothing it had not finished was kept.';
-      line.title = line.textContent;
-      tail = [h('button.btn', { type: 'button', onclick: () => job.request && actions.run(job.request) }, 'Run again'), h('button.btn', { type: 'button', attrs: { 'aria-label': 'Dismiss' }, onclick: () => actions.clearJob() }, icon('x'))];
+      const again = me?.owner !== false && canRunAgain(job);
+      tail = [again ? h('button.btn', { type: 'button', onclick: (e) => { const button = e.currentTarget; button.disabled = true; runAgain(job).finally(() => { button.disabled = false; }); } }, 'Run again') : null, dismiss()];
     }
     const next = h(`div.job.${job.state}`, { attrs: { role: 'status', 'aria-live': 'polite' } }, h('i.job-dot'), lead, line, tail, h('span.job-bar', h('i')));
     if (el && shownId === job.id) {
       const prevLine = el.querySelector('.job-l')?.textContent;
+      const focused = el.contains(document.activeElement) ? document.activeElement.textContent : null;
       next.style.animation = 'none';
       el.replaceWith(next);
+      if (focused !== null) [...next.querySelectorAll('button')].find((b) => b.textContent === focused)?.focus({ preventScroll: true });
       if (prevLine !== line.textContent) line.classList.add('tick');
     } else {
       el?.remove();
@@ -298,6 +315,7 @@ export function jobStrip(host) {
     el = next;
     shownId = job.id;
   };
-  const off = select((s) => s.job, render);
-  return () => { off(); clearInterval(timer); clearTimeout(hideTimer); };
+  const off = select((s) => [s.job, s.me, s.feature?.record], render);
+  const unfollow = watch(render);
+  return () => { off(); unfollow(); clearInterval(timer); clearTimeout(hideTimer); };
 }

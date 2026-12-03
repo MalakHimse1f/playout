@@ -423,6 +423,9 @@
 .bl-checks { display: flex; flex-direction: column; gap: 8px; }
 .bl-checks > li { border: 1px solid var(--bd); border-radius: var(--r-l); padding: 10px 12px; min-width: 0; }
 .bl-checks > li.bad { border-color: var(--ink); }
+.bl-checks > li.skip { box-shadow: none; }
+.bl-checks li.skip .bl-mark { border-style: dashed; color: var(--t3); }
+.bl-checks li.skip b, .bl-checks li.skip code { color: var(--t2); }
 .bl-check-h { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 10px; font-size: var(--fs-s); }
 .bl-check-h b { font-weight: 600; }
 .bl-check-h code { flex: 1; min-width: 120px; color: var(--t2); }
@@ -470,6 +473,8 @@ a.bl-shot:hover .bl-shot-i { transform: translateY(-3px); box-shadow: var(--sh-l
 .bl-progress li i { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--ink); }
 .bl-progress li.running i { border-right-color: transparent; animation: spin .8s linear infinite; }
 .bl-progress li.passed i { background: var(--ink); }
+.bl-progress li.not_run { color: var(--t3); }
+.bl-progress li.not_run i { border-style: dashed; border-color: var(--bd); }
 .bl-progress li.failed { border-color: var(--ink); }
 .bl-progress li.failed i { background: repeating-linear-gradient(135deg, var(--ink) 0 2px, transparent 2px 4px); }
 .bl-progress code { color: var(--t2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -512,3 +517,10 @@ a.bl-shot:hover .bl-shot-i { transform: translateY(-3px); box-shadow: var(--sh-l
 .bl-planning div { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: var(--fs-s); }
 .bl-planning code { font-size: var(--fs-xs); color: var(--t2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bl-elapsed { font: 500 var(--fs-s) var(--mono); font-variant-numeric: tabular-nums; }
+
+/* ---------- the job strip: the part of a job at hand ---------- */
+/* When room runs out the part gives way first; the job's name stays whole. */
+.job-t { flex: 0 1 auto; min-width: 0; }
+.job-t b { flex: none; }
+.job-t .job-w { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--t2); font-style: normal; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+@media (max-width: 760px) { .job-t b { max-width: 15ch; } }

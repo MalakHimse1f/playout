@@ -119,10 +119,10 @@ export function summaryPane(model, ctx) {
     h('div.sec-act',
       model.done === model.items.length
         ? primary('Review the build', ctx.review, gate.review)
-        : primary(live?.kind === 'build' ? 'Building' : open.set.orders.length ? `Build ${plural(open.set.orders.length, 'open order')}` : 'Nothing to build yet', () => ctx.build(open.ids, open.set), gate.build || !open.set.orders.length),
+        : primary(live?.kind === 'build' ? 'Building' : open.orders.length ? `Build ${plural(open.orders.length, 'open order')}` : 'Nothing to build yet', () => ctx.build(null, open), gate.build || !open.orders.length),
       model.done === model.items.length ? null : h('button.btn.wide', { type: 'button', disabled: Boolean(gate.review), onclick: ctx.review }, 'Review the build'),
       reason(model.done === model.items.length ? gate.review : gate.build, ctx)
-        ?? (open.set.left.length && !live ? h('small', !open.set.orders.length && model.questions.length ? `Settle the question on ${model.questions.map((x) => x.key).join(', ')} first.` : `${open.set.left.map((x) => x.key).slice(0, 4).join(', ')}${open.set.left.length > 4 ? ' and more' : ''} ${open.set.left.length === 1 ? 'stays' : 'stay'}: a person first, held, asked, or waiting on one of those.`) : null)),
+        ?? (open.left.length && !live ? h('small', !open.orders.length && model.questions.length ? `Settle the question on ${model.questions.map((x) => x.key).join(', ')} first.` : `${open.left.map((x) => x.key).slice(0, 4).join(', ')}${open.left.length > 4 ? ' and more' : ''} ${open.left.length === 1 ? 'stays' : 'stay'}: a person first, held, asked, or waiting on one of those.`) : null)),
   ];
 }
 
