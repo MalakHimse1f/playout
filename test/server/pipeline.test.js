@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 
-import { createFeature, runPipeline, stagesBetween } from '../../src/server/pipeline.js';
+import { runBuild } from '../../src/server/build.js';
+import { createFeature, exportOutputs, runPipeline, stagesBetween } from '../../src/server/pipeline.js';
 import { featureDir } from '../../src/server/store.js';
 import { makeFeature, outputs, readOut, settings, usage } from './helpers.js';
 
@@ -103,4 +104,25 @@ test('the stand-in never confirms an answer that waits on engineering', async (t
   const { ctx } = await makeFeature(t, { script: { facts } });
   await runPipeline(ctx, { to: 'facts', auto: true });
   assert.equal(ctx.record.facts.who.answer, 'self');
+});
+
+test('a project with its own spec template exports in it, and builders are shown it', async (t) => {
+  const playbook = { ...settings().playbook, template: 'templates/ours.md' };
+  const files = { '.playout/templates/ours.md': '# Our format: {{title}}\n\n{{#scenarios}}\n* {{title}}: {{thenClause}}\n{{/scenarios}}\n' };
+  const { ctx, agent, dir, open } = await makeFeature(t, { over: { playbook }, files });
+  const result = await runPipeline(ctx, { auto: true });
+  assert.equal(result.ok, true, result.stopped?.why);
+  assert.match(readOut(ctx, 'out/spec.md'), /# Our format: Habit tracker\n\n\* How often a habit repeats:/);
+  assert.doesNotMatch(agent.calls[0].prompt, /templateText/);
+  await runBuild(ctx, { orders: ['form'] });
+  assert.match(agent.calls.at(-1).prompt, /## spec \(context only\)\n[\s\S]*# Our format: Habit tracker/);
+
+  fs.rmSync(path.join(dir, '.playout', 'templates', 'ours.md'));
+  await assert.rejects(exportOutputs(open()), /there is no file \.playout\/templates\/ours\.md in the project/);
+});
+
+test('a template outside .playout/ is not read', async (t) => {
+  const playbook = { ...settings().playbook, template: '../secret.md' };
+  const { ctx } = await makeFeature(t, { over: { playbook }, files: { 'secret.md': 'not for the spec' } });
+  assert.equal(ctx.project.settings.templateText, undefined);
 });

@@ -491,3 +491,31 @@ test('applyStage clears answers that are gone, and a new plan starts as drafts',
   assert.equal(record.handoff, null);
   assert.ok(Object.values(states(record)).every((s) => s === 'draft'));
 });
+
+test('engineering corrects the price of a scenario by convention, and everything derived follows', () => {
+  const priced = R.reprice(fixture(), 'check-in', null, 3, 'Undo is new work.', eng);
+  const { record } = priced;
+  assert.deepEqual(record.prices['check-in'], { n: 3, by: 'Dev', at, why: 'Undo is new work.' });
+  assert.deepEqual(priced.log.args, { scenario: 'check-in', n: 3, why: 'Undo is new work.' });
+  assert.deepEqual(R.scenarios(record, 1).at(-1).cost, { n: 3, lo: 3, hi: 3, basis: 'Undo is new work.', by: 'Dev' });
+  assert.deepEqual(R.totals(record, project()), { slice1: 10.5, slice2: 0, allowance: 10, unit: 'days', over: 0.5, settled: 3 });
+  assert.equal(R.readyCheck(record, project()).find((l) => l.id === 'allowance').pass, false);
+  assert.equal(R.specVersion(record), R.specVersion(fixture()));
+
+  assert.throws(() => R.reprice(fixture(), 'check-in', null, 3, 'x', product), /Only engineering/);
+  assert.throws(() => R.reprice(fixture(), 'on-device', null, 3, 'x', eng), /no scenario by convention "on-device"/);
+  assert.throws(() => R.reprice(fixture(), 'history', null, 3, 'x', eng), /no scenario by convention "history"/);
+  assert.throws(() => R.reprice(fixture(), 'check-in', null, -1, 'x', eng), /zero or more/);
+});
+
+test('the price of a scenario by convention stays while its line does', () => {
+  const record = R.reprice(R.reprice(fixture(), 'check-in', null, 3, 'x', eng).record, 'history', 'month', 4, 'x', eng).record;
+  const again = (change) => {
+    const output = structuredClone(record.stage.decisions);
+    change(output);
+    return Object.keys(R.applyStage(record, 'decisions', output).record.prices).sort();
+  };
+  assert.deepEqual(again(() => {}), ['check-in', 'history/month']);
+  assert.deepEqual(again((o) => { o.settled = o.settled.filter((l) => l.id !== 'check-in'); }), ['history/month']);
+  assert.deepEqual(again((o) => { delete o.settled.find((l) => l.id === 'check-in').then; }), ['history/month']);
+});

@@ -128,11 +128,26 @@ export function addProject(dir, settings = {}) {
   return project;
 }
 
+/**
+ * A team's own spec template is a file under `.playout/` that `playbook.template` names. Its text joins the
+ * settings as `templateText`, where the renderer looks for it, in the server and in the browser. A built-in
+ * name has no file; the renderer says so when a file is missing. `writeProjectFile` never saves the text.
+ */
+function withTemplate(root, settings) {
+  delete settings.templateText;
+  const name = settings.playbook?.template;
+  if (typeof name !== 'string') return settings;
+  const dot = dotDir(root);
+  const file = path.resolve(dot, name);
+  if (file.startsWith(dot + path.sep) && fs.statSync(file, { throwIfNoEntry: false })?.isFile()) settings.templateText = readText(file);
+  return settings;
+}
+
 export function readProject(dir) {
   const root = path.resolve(dir);
   const settingsFile = path.join(dotDir(root), 'playout.json');
   if (!fs.existsSync(settingsFile)) throw new Error(`${root} is not a Playout project. Run: playout init "${root}"`);
-  const settings = readJson(settingsFile);
+  const settings = withTemplate(root, readJson(settingsFile));
   const repoDir = settings.repo ? path.resolve(root, settings.repo) : null;
   return {
     dir: root,
@@ -148,10 +163,16 @@ export function readProject(dir) {
 export function writeProjectFile(dir, name, text) {
   if (!PROJECT_FILES.includes(name)) throw new Error(`only ${PROJECT_FILES.join(', ')} can be written`);
   if (name === 'playout.json') {
+    let settings;
     try {
-      JSON.parse(text);
+      settings = JSON.parse(text);
     } catch (error) {
       throw new Error(`playout.json was not saved: not valid JSON (${error.message})`);
+    }
+    // The app hands back the settings it was given, the template's text with them: that stays in its own file.
+    if (settings?.templateText !== undefined) {
+      delete settings.templateText;
+      text = `${JSON.stringify(settings, null, 2)}\n`;
     }
   }
   writeFileAtomic(path.join(dotDir(dir), name), text);

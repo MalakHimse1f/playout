@@ -202,10 +202,15 @@ function rewrite(text, inForce) {
 /** The decision's Given after `given` effects. */
 export const given = (record, decision) => rewrite(decision.given, effects(record));
 
-// An engineer's correction replaces the estimate. Cost effects apply on top of either.
+// An engineer's correction replaces the estimate.
+function corrected(record, key, estimate) {
+  const price = record.prices[key];
+  return price ? { n: price.n, lo: price.n, hi: price.n, basis: price.why, by: price.by } : estimate;
+}
+
+// Cost effects apply on top of an option's estimate or its correction.
 function costOf(record, decision, option, inForce) {
-  const price = record.prices[priceKey(decision.id, option.id)];
-  const base = price ? { n: price.n, lo: price.n, hi: price.n, basis: price.why, by: price.by } : option.cost;
+  const base = corrected(record, priceKey(decision.id, option.id), option.cost);
   const add = sum(inForce
     .filter((e) => e.t === 'cost' && e.d === decision.id && e.o === option.id && e.source.id !== decision.id)
     .map((e) => e.add));
@@ -263,7 +268,7 @@ function toScenario(record, decision, optionId, inForce, standIn) {
 /** Settled lines that describe behavior to build: nobody decides them, somebody builds them. */
 export const conventionLines = (record) => (record.stage.decisions?.settled ?? []).filter((line) => line.then);
 
-const toConventionScenario = (line, inForce) => ({
+const toConventionScenario = (record, line, inForce) => ({
   id: line.id,
   kind: 'settled',
   title: line.text,
@@ -271,7 +276,7 @@ const toConventionScenario = (line, inForce) => ({
   when: line.when,
   then: line.then,
   source: line.source,
-  cost: line.cost,
+  cost: corrected(record, line.id, line.cost),
   screen: line.screen,
   states: [],
   flags: [],
@@ -287,7 +292,7 @@ export function scenarios(record, slice = 1) {
   if (slice === 1) {
     const decided = one.path.filter((d) => one.picks[d.id]).map((d) =>
       toScenario(record, d, one.picks[d.id], one.effects, record.thin[d.id] ? record.choices[d.id].option : null));
-    return [...decided, ...conventionLines(record).map((line) => toConventionScenario(line, one.effects))];
+    return [...decided, ...conventionLines(record).map((line) => toConventionScenario(record, line, one.effects))];
   }
   const full = fullView(record);
   return full.path
@@ -640,7 +645,8 @@ function sweep(record) {
   record.choices = keep(record.choices, (id, c) => exists(id, c.option));
   record.slice = keep(record.slice, (id) => exists(id));
   record.thin = keep(record.thin, (id) => id in record.choices);
-  record.prices = keep(record.prices, (key) => exists(...key.split('/')));
+  // A price with a slash in its key is an option's; without one it is a scenario by convention's.
+  record.prices = keep(record.prices, (key) => (key.includes('/') ? exists(...key.split('/')) : conventionLines(record).some((l) => l.id === key)));
   record.signoffs = record.signoffs.filter((s) => exists(s.decision, s.option));
   record.orders = keep(record.orders, (id) => planOrders(record).some((o) => o.id === id));
   prune(record);
@@ -757,13 +763,20 @@ export function setThin(record, decisionId, thin, who) {
   });
 }
 
-export function reprice(record, decisionId, optionId, n, why, who) {
+/**
+ * Engineering corrects the price of an option, or, with `optionId` null, of a scenario by convention
+ * (`id` is then its settled line). A line's price is kept under its id alone, which no option's key can be.
+ */
+export function reprice(record, id, optionId, n, why, who) {
   requireSeat(who, ['engineering'], 'Only engineering corrects a price.');
-  findOption(findDecision(record, decisionId), optionId);
+  const line = optionId === null;
+  if (!line) findOption(findDecision(record, id), optionId);
+  else if (!conventionLines(record).some((l) => l.id === id)) refuse(`There is no scenario by convention "${id}".`);
   if (!Number.isFinite(n) || n < 0) refuse('A price is a number of zero or more.');
   requireText(why, 'The reason for a new price');
-  return operate(record, who, 'reprice', { decision: decisionId, option: optionId, n, why }, (next) => {
-    const key = priceKey(decisionId, optionId);
+  const args = line ? { scenario: id, n, why } : { decision: id, option: optionId, n, why };
+  return operate(record, who, 'reprice', args, (next) => {
+    const key = line ? id : priceKey(id, optionId);
     const before = next.prices[key];
     next.prices[key] = { n, by: who.by, at: who.at, why };
     return before;

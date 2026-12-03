@@ -74,3 +74,19 @@ test('serve says so while there is no web app', { skip: web }, () => {
     assert.match(result.stdout, /web app not built yet/);
   }
 });
+
+test('build takes --order, more than once', (t) => {
+  useHome(t);
+  const dir = tempDir(t);
+  playout('init', dir);
+  playout('new', dir, '--brief', 'Add reminders', '--id', 'remind');
+  const file = path.join(dir, '.playout', 'features', 'remind', 'record.json');
+  const record = JSON.parse(fs.readFileSync(file, 'utf8'));
+  record.stage.plan = { orders: [{ id: 'first', waits: [] }, { id: 'second', waits: ['first'] }, { id: 'third', waits: ['second'] }] };
+  fs.writeFileSync(file, JSON.stringify(record));
+
+  const waiting = playout('build', dir, 'remind', '--order', 'first', '--order', 'third');
+  assert.equal(waiting.status, 1);
+  assert.match(waiting.stderr, /"third" waits for "second"/);
+  assert.match(playout('build', dir, 'remind', '--order', 'first', '--order', 'nope').stderr, /no work order "nope"/);
+});

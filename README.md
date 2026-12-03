@@ -31,7 +31,7 @@ A project is a folder with a `.playout/` folder in it. Three files there are you
 |---|---|
 | `PROJECT.md` | What the product is, who it is for, the stack. Every agent reads it. |
 | `AGENTS.md` | How your team wants specs made, and what agents must stop and ask about. |
-| `playout.json` | Targets and their states, the component kit, the allowance, the playbook, which agent and model runs each stage, and the commands that build, test and screenshot the app. |
+| `playout.json` | Targets and their states, the component kit, the allowance, the playbook, which agent and model runs each stage, and the commands that build, test and screenshot the app. A spec template of your own is a file in `.playout/` that `playbook.template` names. |
 
 A project can point at a repository or have none. With a repository, the first stage reads it and says what it found; without one, everything is marked as assumed. Features live in `.playout/features/<id>/`: the record, its log, and `out/` with the spec, the `.feature` file, the work orders and the wireframes.
 
@@ -59,7 +59,7 @@ playout init <dir> [--name N] [--kit K] [--targets iphone/portrait,duo/closed]
 playout projects
 playout new <dir> --brief <file|text> [--title T] [--id ID]
 playout run <dir> <feature> [--from S] [--to S] [--auto] [--config routing.json]
-playout build <dir> <feature> [--all]
+playout build <dir> <feature> [--order <id>]... [--all]
 playout review <dir> <feature>
 playout export <dir> <feature>
 playout attempt --scaffold <dir> --sample <dir> --out <dir> --config <file>
@@ -88,7 +88,8 @@ To give the whole tool to someone else, give them this folder. They run it with 
 
 - Each stage is one call to an agent tool on the command line, with a lean set of flags: no connectors, no user settings, only the tools the stage needs. Stages that only think get no tools. Build stages get file editing and the project's own build, test and screenshot commands, inside the project's repository.
 - Claude Code build runs are held to the project folder by its permission rules, not by an operating-system sandbox. Codex runs in its own sandbox, without network. Antigravity approves commands inside the project folder.
-- Research runs from the model's memory for now. Findings are marked as assumed, and the spec says so.
+- Research runs from the model's memory unless the project sets `"research": "web"` in `playout.json`. From memory, findings are marked as assumed, and the spec says so.
+- Web research is off unless the project turns it on, and works only where the step runs on Claude Code, with web search and web fetch and no access to files. It sends out the search queries the agent writes from the brief and the other project text it is given, and requests the pages it opens.
 - Every run is recorded with its time and tokens, and with its cost when the provider reports one.
 
 ## The sample and measured attempts

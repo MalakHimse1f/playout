@@ -270,12 +270,36 @@ test('a set-up job is told to the project, not to someone inside a feature', asy
   assert.ok(feature.events.some((e) => e.event === 'presence'));
 });
 
+const claimed = { ...interactive.ask, footing: 'read', sources: [{ title: 'Docs' }] };
+
+test('with web research on, a question is answered from the web and may say what it read', async (t) => {
+  const { server, base, agent } = await world(t, { ready: true, over: { research: 'web' }, script: { ask: claimed } });
+  const job = await finished(server, (await post(server, `${base}/ask`, { question: 'Widget?' })).json.job.id);
+  assert.equal(job.state, 'done', job.error);
+  assert.equal(job.result.footing, 'read');
+  const asked = agent.calls.find((c) => c.stage === 'ask');
+  assert.equal(asked.tools, 'web');
+  assert.match(asked.prompt, /## mode\s+web/);
+});
+
 test('research runs from memory, so an answer that claims to have read something is sent back', async (t) => {
-  const claimed = { ...interactive.ask, footing: 'read', sources: [{ title: 'Docs' }] };
-  const { server, base, agent } = await world(t, { ready: true, over: { research: 'web' }, script: { ask: [claimed, interactive.ask] } });
+  const { server, base, agent } = await world(t, { ready: true, script: { ask: [claimed, interactive.ask] } });
   const job = await finished(server, (await post(server, `${base}/ask`, { question: 'Widget?' })).json.job.id);
   assert.equal(job.state, 'done', job.error);
   assert.equal(job.result.footing, 'assumed');
   assert.equal(job.events.find((e) => e.entry).entry.tries, 2);
   assert.match(agent.calls.find((c) => c.stage === 'ask').prompt, /## mode\s+recall/);
+});
+
+test('a stopped review ends as stopped and runs no further check', async (t) => {
+  const files = { 'slow.mjs': 'setTimeout(() => {}, 60000)', 'mark.mjs': "import fs from 'node:fs'; fs.writeFileSync('ran', '')" };
+  const { server, base, dir } = await world(t, { ready: true, files, over: { checks: { build: 'node slow.mjs', test: 'node mark.mjs' } } });
+  const { id } = (await post(server, `${base}/review`)).json.job;
+  for (let i = 0; i < 500 && !(await call(server, 'GET', `/api/jobs/${id}`)).json.events.some((e) => e.text === 'node slow.mjs'); i++) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  await post(server, `/api/jobs/${id}/stop`);
+  const job = await finished(server, id);
+  assert.deepEqual([job.state, job.error], ['stopped', 'the review was stopped']);
+  assert.equal(fs.existsSync(path.join(dir, 'ran')), false);
 });

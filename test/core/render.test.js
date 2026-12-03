@@ -72,7 +72,7 @@ test('a team template gets what it leaves out appended', () => {
     assert.match(out, new RegExp(`## ${heading}`));
   }
   assert.match(out, /8 of 10 days\. Ready check: passed\./);
-  assert.throws(() => renderSpec(record(), project({ template: 'templates/ours.md' })), /project\.templateText/);
+  assert.throws(() => renderSpec(record(), project({ template: 'templates/ours.md' })), /there is no file \.playout\/templates\/ours\.md/);
 });
 
 test('cuts, comments and the team words show in the spec', () => {
@@ -208,4 +208,11 @@ test('an early record still renders, with its footing', () => {
     assert.match(out, /Nothing is assumed\./);
     assert.match(out, /not passed/);
   }
+});
+
+test('a corrected price of a scenario by convention is the one written', () => {
+  const priced = R.reprice(record(), 'check-in', null, 3, 'Undo is new work.', eng).record;
+  const [line] = renderBacklog(priced, project()).scenarios_by_convention;
+  assert.equal(line.cost, '3 days');
+  assert.match(renderSpec(priced, project()), /10\.5 of 10 days/);
 });

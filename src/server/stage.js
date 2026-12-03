@@ -218,7 +218,7 @@ export async function askForShape(ctx, { label, route, system, prompt, shape, ch
     errors.push(...result.errors);
 
     // First the cheap repair: edits to the reply. It needs a reply that is JSON; `repair: "full"` in the routing skips it.
-    if (result.errors.length && result.parsed !== undefined && route.repair !== 'full') {
+    if (result.errors.length && result.parsed !== undefined && route.repair !== 'full' && !ctx.signal?.aborted) {
       emit(ctx, 'note', label, `the reply had ${result.errors.length} error(s), asking for edits to it`);
       const compact = JSON.stringify(result.parsed);
       const problems = problemLines(result.parsed, result.raw).slice(0, MAX_ERRORS_SENT);
@@ -237,7 +237,7 @@ export async function askForShape(ctx, { label, route, system, prompt, shape, ch
       } else errors.push(`after edits: ${reply.error}`);
     }
 
-    if (result.errors.length) {
+    if (result.errors.length && !ctx.signal?.aborted) {
       emit(ctx, 'note', label, `the reply had ${result.errors.length} error(s), asking for a corrected one`);
       const again = repairPrompt({ prompt: context, reply: text, errors: result.errors.slice(0, MAX_ERRORS_SENT), core, shape });
       const reply = await call(again, repairTools);
@@ -291,6 +291,25 @@ export function recordRun(ctx, { stage, started, asks, ok, errors = asks.flatMap
   return entry;
 }
 
+// ---------- looking things up ----------
+
+/**
+ * How `research` and `ask` run on this route: on the web when the project turns it on and the route is
+ * claude's, the one provider with a web-only tool level; else from memory, and a note says why.
+ * @returns {{ mode: 'web'|'recall', access: object, missed?: string }} `access` goes to askForShape;
+ *   `missed` says why a project that asked for the web did not get it
+ */
+export function lookupFor(ctx, label, route) {
+  const wanted = ctx.project.settings.research === 'web';
+  // A repair only restates the reply, so it searches nothing again.
+  if (wanted && route.provider === 'claude') return { mode: 'web', access: { tools: 'web', repairTools: 'none' } };
+  const why = wanted
+    ? `only the claude provider can browse here, and this step runs on "${route.provider}"`
+    : 'web research is off, and "research": "web" in playout.json turns it on';
+  emit(ctx, 'note', label, `${label} runs from memory and what it finds is "assumed": ${why}`);
+  return { mode: RESEARCH_MODE, access: { tools: 'none' }, ...(wanted ? { missed: `asked for "web" research, ran in "${RESEARCH_MODE}": ${why}` } : {}) };
+}
+
 // ---------- pipeline stages ----------
 
 function access(ctx, stage) {
@@ -306,16 +325,15 @@ export async function runStage(ctx, stageName) {
   const core = await useCore(ctx);
   const route = routeFor(ctx, stageName);
   const { settings } = ctx.project;
-  const offline = stageName === 'research' && settings.research !== RESEARCH_MODE;
-  if (offline) emit(ctx, 'note', stageName, 'the agent runner cannot browse yet: research runs from memory and every finding is "assumed"');
+  const lookup = stageName === 'research' ? lookupFor(ctx, stageName, route) : null;
   // `ground` is held against the kit, also when it runs again; every later stage against what ground found.
   const catalog = stageName === 'ground' ? kitCatalog(ctx.project) : catalogFor(ctx.project, ctx.record);
-  const checkContext = { record: ctx.record, project: { ...settings, research: RESEARCH_MODE }, catalog };
+  const checkContext = { record: ctx.record, project: { ...settings, research: lookup?.mode ?? RESEARCH_MODE }, catalog };
   const check = (value) => core.checkStage(stageName, value, checkContext);
   emit(ctx, 'stage-start', stageName, `${route.provider} ${route.model ?? ''} ${route.effort ?? ''}`.trim());
 
   const run = stageName === 'decisions' && route.split ? splitDecisions : oneReply;
-  const { asks, ok, value, errors } = await run(ctx, { stageName, route, check, core });
+  const { asks, ok, value, errors } = await run(ctx, { stageName, route, check, core, lookup });
 
   let applied = ok;
   let problem = null;
@@ -328,8 +346,7 @@ export async function runStage(ctx, stageName) {
     }
   }
   const all = errors ?? asks.flatMap((a) => a.errors);
-  const note = offline ? `asked for "${settings.research}" research, ran in "${RESEARCH_MODE}": the runner cannot browse` : undefined;
-  const entry = recordRun(ctx, { stage: stageName, started, asks, ok: applied, errors: problem ? [...all, problem] : all, note });
+  const entry = recordRun(ctx, { stage: stageName, started, asks, ok: applied, errors: problem ? [...all, problem] : all, note: lookup?.missed });
   emit(ctx, 'stage-end', stageName, summary(entry));
   return entry;
 }
@@ -337,9 +354,9 @@ export async function runStage(ctx, stageName) {
 export const summary = (entry) =>
   `${entry.ok ? 'done' : 'failed'} in ${Math.round(entry.ms / 1000)} s, ${entry.usage.total} tokens, ${entry.tries} call(s)${entry.ok ? '' : `: ${entry.errors.slice(-3).join('; ')}`}`;
 
-async function oneReply(ctx, { stageName, route, check }) {
-  const built = await buildPrompt(stageName, { project: ctx.project, record: ctx.record, core: await useCore(ctx) });
-  const ask = await askForShape(ctx, { label: stageName, route, ...built, shape: STAGES[stageName], check, ...access(ctx, stageName) });
+async function oneReply(ctx, { stageName, route, check, lookup }) {
+  const built = await buildPrompt(stageName, { project: ctx.project, record: ctx.record, core: await useCore(ctx), extra: { mode: lookup?.mode } });
+  const ask = await askForShape(ctx, { label: stageName, route, ...built, shape: STAGES[stageName], check, ...(lookup?.access ?? access(ctx, stageName)) });
   return { asks: [ask], ok: ask.ok, value: ask.value };
 }
 

@@ -167,7 +167,8 @@ const repoRules = (project) => (project.repoAgentsMd ? block("Repo rules (the re
 
 const settingsText = (project, drop) => JSON.stringify(Object.fromEntries(Object.entries(project.settings).filter(([k]) => !drop.includes(k))));
 
-// No agent runner can browse yet. An agent told "web" without the tools would only invent its sources.
+// What `research` and `ask` run as unless the project turns the web on and the step's agent can browse
+// (`extra.mode`, see stage.js). An agent told "web" without the tools would only invent its sources.
 export const RESEARCH_MODE = 'recall';
 
 const INPUTS = {
@@ -175,7 +176,7 @@ const INPUTS = {
     const readable = hasSources(project.repoDir);
     return [
       ...projectBlocks(project),
-      block('playout.json', settingsText(project, ['routing'])),
+      block('playout.json', settingsText(project, ['routing', 'templateText'])),
       briefBlock(record),
       block('kit', componentKit(project)?.catalog ?? null),
       block('repo', readable ? `${project.repoDir} (your working directory; its name is "${path.basename(project.repoDir)}")` : 'null'),
@@ -183,11 +184,11 @@ const INPUTS = {
     ];
   },
 
-  research: ({ project, record }) => [
+  research: ({ project, record, extra }) => [
     ...projectBlocks(project),
     briefBlock(record),
     block('ground', groundFacts(record)),
-    block('mode', RESEARCH_MODE),
+    block('mode', extra.mode ?? RESEARCH_MODE),
   ],
 
   facts: ({ project, record }) => [
@@ -304,7 +305,7 @@ const INPUTS = {
     block('question', extra.question),
     block('ground', groundFacts(record)),
     block('targets', project.settings.targets),
-    block('mode', RESEARCH_MODE),
+    block('mode', extra.mode ?? RESEARCH_MODE),
   ],
 
   draft({ project, record, core, extra }) {

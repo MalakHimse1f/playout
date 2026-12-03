@@ -110,3 +110,43 @@ test('minor findings alone start no fix', async (t) => {
   assert.equal(ctx.record.runs.at(-1).stage, 'review');
   assert.ok(fs.existsSync(path.join(dir, '.playout', 'features', id, 'shots', 'shots.json')));
 });
+
+const SLOW = { 'tools/slow.mjs': 'setTimeout(() => {}, 60000)', 'tools/mark.mjs': "import fs from 'node:fs'; fs.writeFileSync('ran', '')" };
+
+test('a stop during a check ends the review: no further check, no picture, no agent', async (t) => {
+  const { open, agent, sheets, events, dir, id } = await planned(t, {
+    files: { ...project, ...SLOW },
+    routing: { review: {}, fix: {} },
+  });
+  const stop = new AbortController();
+  const ctx = open({
+    signal: stop.signal,
+    onEvent: (event) => {
+      events.push(event);
+      if (event.type === 'check-start') setTimeout(() => stop.abort(), 200);
+    },
+  });
+  ctx.project.settings.checks = { build: 'node tools/slow.mjs', test: 'node tools/mark.mjs', screens: 'node tools/mark.mjs' };
+  const before = agent.calls.length;
+  events.length = 0;
+  sheets.calls.length = 0;
+
+  await assert.rejects(runChecks(ctx), /the review was stopped/);
+  assert.deepEqual(events.filter((e) => e.type === 'check-start').map((e) => e.stage), ['build']);
+  assert.equal(fs.existsSync(path.join(dir, 'ran')), false);
+  assert.deepEqual(sheets.calls, []);
+  assert.equal(agent.calls.length, before);
+  assert.equal(fs.existsSync(path.join(dir, '.playout', 'features', id, 'review.json')), false);
+});
+
+test('a stop during the reviewing agent starts no repair and no fix', async (t) => {
+  const stop = new AbortController();
+  const review = () => {
+    stop.abort();
+    return 'not a review';
+  };
+  const { open, agent } = await planned(t, { script: { review }, routing: { review: {}, fix: {} } });
+  const before = agent.calls.length;
+  await assert.rejects(runChecks(open({ signal: stop.signal })), /the review was stopped/);
+  assert.deepEqual(agent.calls.slice(before).map((c) => c.stage), ['review']);
+});

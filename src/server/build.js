@@ -39,6 +39,23 @@ function leftForPeople(orders, record, standIn) {
   return left;
 }
 
+/**
+ * Why a build of the named orders may not start, or null. An id that names no order is `unknown`;
+ * else a named order waits for one that is neither done nor named.
+ * @returns {null|{ unknown: boolean, why: string }}
+ */
+export function orderProblem(record, wanted) {
+  const orders = record.stage.plan.orders;
+  const unknown = wanted.find((id) => !orders.some((o) => o.id === id));
+  if (unknown !== undefined) return { unknown: true, why: `There is no work order "${unknown}".` };
+  const met = (id) => wanted.includes(id) || record.orders[id]?.state === 'done';
+  for (const order of orders.filter((o) => wanted.includes(o.id))) {
+    const first = order.waits.find((id) => !met(id));
+    if (first) return { unknown: false, why: `"${order.id}" waits for "${first}": build that one first, or name both.` };
+  }
+  return null;
+}
+
 /** What a build agent may run besides its usual tools: the project's check commands and `checks.allow`. */
 function commandsFor(ctx, label) {
   const { build, test, screens, allow = [] } = ctx.project.settings.checks ?? {};
@@ -81,11 +98,14 @@ export async function buildCall(ctx, ids, { route, stage = 'build', findings } =
 }
 
 /**
- * Builds every open work order. `standIn` also builds the orders marked for a person (an unattended attempt);
- * without it they, and whatever waits on them, are left and listed in `skipped`.
+ * Builds the open work orders: every one, or only those `orders` names, in the order of the schedule.
+ * `standIn` also builds the orders marked for a person (an unattended attempt); without it they, and
+ * whatever waits on them, are left and listed in `skipped`.
+ * @param {object} ctx
+ * @param {{ orders?: string[], standIn?: boolean }} [options]
  * @returns {Promise<{ ok: boolean, mode: string, built: string[], skipped: string[], stopped: null|{ orders: string[], why: string }, entries: object[] }>}
  */
-export async function runBuild(ctx, { standIn = false } = {}) {
+export async function runBuild(ctx, { orders: wanted, standIn = false } = {}) {
   const core = await useCore(ctx);
   const orders = ctx.record.stage.plan?.orders;
   if (!orders) throw new Error('there are no work orders yet: run the pipeline up to "plan" first');
@@ -94,12 +114,16 @@ export async function runBuild(ctx, { standIn = false } = {}) {
   const mode = route.mode ?? 'per-order';
   if (!BUILD_MODES.includes(mode)) throw new Error(`routing.build.mode "${mode}" is unknown: use ${BUILD_MODES.join(', ')}`);
 
-  const done = new Set(orders.filter((o) => ctx.record.orders[o.id]?.state === 'done').map((o) => o.id));
-  const skipped = leftForPeople(orders.filter((o) => !done.has(o.id)), ctx.record, standIn);
+  const problem = wanted && orderProblem(ctx.record, wanted);
+  if (problem) throw new Error(problem.why);
+
+  const open = orders.filter((o) => ctx.record.orders[o.id]?.state !== 'done' && (!wanted || wanted.includes(o.id)));
+  const skipped = leftForPeople(open, ctx.record, standIn);
+  const toBuild = new Set(open.filter((o) => !skipped.has(o.id)).map((o) => o.id));
   const inflight = Math.max(1, ctx.project.settings.playbook?.inflight ?? 2);
   const waves = core
     .schedule(orders, { inflight })
-    .waves.map((wave) => wave.filter((id) => !done.has(id) && !skipped.has(id)))
+    .waves.map((wave) => wave.filter((id) => toBuild.has(id)))
     .filter((wave) => wave.length);
 
   const result = { ok: true, mode, built: [], skipped: [...skipped], stopped: null, entries: [] };

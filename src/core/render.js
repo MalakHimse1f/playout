@@ -279,11 +279,12 @@ function contextOf(record, project) {
 
 // ---------- spec ----------
 
+// A team's own template arrives as `project.templateText`: the server reads it from `.playout/<template>`.
 function templateOf(project) {
   const name = project.playbook?.template ?? 'gwt';
   if (Object.hasOwn(BUILT_IN, name)) return BUILT_IN[name];
   if (typeof project.templateText === 'string') return project.templateText;
-  throw new Error(`The spec template "${name}" is not built in. Load that file into project.templateText.`);
+  throw new Error(`The spec template "${name}" is missing: there is no file .playout/${name} in the project. Add it, or set "playbook.template" to ${Object.keys(BUILT_IN).join(', ')}.`);
 }
 
 const uses = (template, name) => new RegExp(`\\{\\{\\s*[#^]?\\s*${name}\\b`).test(template);

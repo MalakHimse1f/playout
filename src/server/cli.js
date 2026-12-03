@@ -17,7 +17,8 @@ const USAGE = `Usage: playout <command> [options]
   projects
   new <dir> --brief <file|text> [--title T] [--id ID]
   run <dir> <feature> [--from S] [--to S] [--auto] [--config routing.json]
-  build <dir> <feature> [--config routing.json] [--all]    --all also builds orders marked for a person
+  build <dir> <feature> [--order <id>]... [--config routing.json] [--all]
+                                                          --order builds only the named orders; --all also builds a person's
   review <dir> <feature> [--config routing.json]
   export <dir> <feature>
   attempt --scaffold <dir> --sample <dir> --out <dir> --config <file> [--id ID] [--to S]
@@ -29,7 +30,7 @@ const text = { type: 'string' };
 const flag = { type: 'boolean' };
 const OPTIONS = {
   port: text, share: flag, open: flag, name: text, kit: text, targets: text, brief: text, title: text, id: text,
-  from: text, to: text, auto: flag, config: text, all: flag, scaffold: text, sample: text, out: text, json: flag, help: flag,
+  from: text, to: text, auto: flag, config: text, all: flag, order: { type: 'string', multiple: true }, scaffold: text, sample: text, out: text, json: flag, help: flag,
 };
 
 class UsageError extends Error {}
@@ -119,7 +120,7 @@ const COMMANDS = {
   },
 
   async build(args, values, signal) {
-    const result = await runBuild(context(args, values, signal), { standIn: values.all });
+    const result = await runBuild(context(args, values, signal), { orders: values.order, standIn: values.all });
     const lines = [
       ...result.entries.map(runLine),
       `built: ${result.built.join(', ') || 'nothing'}`,

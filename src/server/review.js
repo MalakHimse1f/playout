@@ -118,6 +118,11 @@ export function runCommand(command, { cwd, timeoutMs, signal }) {
   });
 }
 
+/** After a stop nothing further starts. The job, or the command line, reports the review as stopped. */
+function stopIfAsked(ctx) {
+  if (ctx.signal?.aborted) throw new Error('the review was stopped');
+}
+
 async function runProjectChecks(ctx) {
   const commands = ctx.project.settings.checks ?? {};
   const layout = ctx.record.stage.layout;
@@ -125,6 +130,7 @@ async function runProjectChecks(ctx) {
   for (const name of ['build', 'test', 'screens']) {
     let command = commands[name];
     if (!command || (name === 'screens' && !layout)) continue;
+    stopIfAsked(ctx);
     if (name === 'screens') {
       fs.rmSync(folders(ctx).shots, { recursive: true, force: true }); // never count an earlier run's pictures
       command = `${command} "${writeScreensManifest(ctx)}"`;
@@ -169,6 +175,7 @@ function shotsReport(shotsDir, layout) {
 async function measure(ctx) {
   const layout = ctx.record.stage.layout;
   const checks = await runProjectChecks(ctx);
+  stopIfAsked(ctx);
   return {
     checks,
     parts: layout ? partsReport(ctx.project.repoDir, layout.parts) : null,
@@ -211,22 +218,26 @@ const serious = (review) => review?.findings?.filter((f) => f.sev !== 'minor') ?
 /**
  * Runs the checks and writes review.json. With `routing.review` a reviewing agent follows; with
  * `routing.fix` its blocker and major findings get one build call, and the checks run again.
+ * When `ctx.signal` aborts it throws, starts nothing further and leaves review.json as it was.
  */
 export async function runChecks(ctx) {
   if (!ctx.project.repoDir) throw new Error('this project has no repository: set "repo" in .playout/playout.json');
   let result = { at: now(), ...(await measure(ctx)) };
   if (ctx.routing.review && result.parts && ctx.record.stage.plan) {
     const review = await reviewAgent(ctx, result);
+    stopIfAsked(ctx);
     result.review = review;
     const findings = serious(review);
     if (ctx.routing.fix && findings.length) {
       const route = { ...routeFor(ctx, 'build'), ...ctx.routing.fix };
       const ids = ctx.record.stage.plan.orders.map((o) => o.id);
       const call = await buildCall(ctx, ids, { route, stage: 'fix', findings });
+      stopIfAsked(ctx);
       const { review: _, ...before } = result;
       result = { at: now(), ...(await measure(ctx)), review, fix: { findings, ok: call.ok, reply: call.reply ?? null }, before };
     }
   }
+  stopIfAsked(ctx);
   writeJson(path.join(folders(ctx).feature, 'review.json'), result);
   return result;
 }

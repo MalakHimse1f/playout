@@ -151,18 +151,48 @@ test('a failed agent call is not repaired', async (t) => {
   assert.equal(agent.calls.length, 1);
 });
 
-test('research runs from memory, and says so when the project asked for the web', async (t) => {
-  const read = { ...outputs.research, findings: [{ ...outputs.research.findings[0], footing: 'read', sources: ['https://example.com'] }] };
-  const { ctx, agent, events } = await makeFeature(t, { over: { research: 'web' }, script: { research: [read, outputs.research] } });
-  await runStage(ctx, 'ground');
-  const entry = await runStage(ctx, 'research');
-  assert.equal(entry.ok, true);
-  assert.equal(entry.tries, 2, 'a finding that claims to have been read is refused');
-  assert.equal(agent.calls[1].tools, 'none');
-  assert.match(agent.calls[1].prompt, /## mode\nrecall/);
-  assert.match(entry.note, /cannot browse/);
-  assert.ok(events.some((e) => e.type === 'note' && /cannot browse/.test(e.text)));
+const readOnline = { ...outputs.research, findings: [{ ...outputs.research.findings[0], footing: 'read', sources: [{ title: 'Help page', ref: 'https://example.com/help' }] }] };
+
+async function researched(t, over, script) {
+  const feature = await makeFeature(t, { over, script: { research: script } });
+  await runStage(feature.ctx, 'ground');
+  const entry = await runStage(feature.ctx, 'research');
+  return { ...feature, entry, calls: feature.agent.calls.filter((c) => c.stage === 'research'), notes: feature.events.filter((e) => e.type === 'note' && e.stage === 'research').map((e) => e.text) };
+}
+
+test('a project that turns the web on researches with the web tools only, and may say what it read', async (t) => {
+  const { entry, calls, notes, ctx } = await researched(t, { research: 'web' }, readOnline);
+  assert.equal(entry.ok, true, entry.errors.join(' '));
+  assert.equal(entry.tries, 1);
+  assert.equal(calls[0].tools, 'web');
+  assert.match(calls[0].prompt, /## mode\nweb/);
+  assert.equal(ctx.record.stage.research.findings[0].footing, 'read');
+  assert.deepEqual([entry.note, notes], [undefined, []]);
 });
+
+test('a reply from the web is repaired without searching again', async (t) => {
+  const unsourced = { ...readOnline, findings: [{ ...readOnline.findings[0], sources: [] }] };
+  const { entry, calls } = await researched(t, { research: 'web' }, [unsourced, readOnline]);
+  assert.equal(entry.ok, true, entry.errors.join(' '));
+  assert.deepEqual(calls.map((c) => c.tools), ['web', 'none']);
+});
+
+for (const [name, over, why, missed] of [
+  ['the setting is recall', { research: 'recall' }, /web research is off/, false],
+  ['the setting is missing', { research: undefined }, /web research is off/, false],
+  ['the step runs on another provider', { research: 'web', routing: { default: { provider: 'codex' } } }, /only the claude provider can browse here, and this step runs on "codex"/, true],
+]) {
+  test(`research runs from memory when ${name}, and says why`, async (t) => {
+    const { entry, calls, notes } = await researched(t, over, [readOnline, outputs.research]);
+    assert.equal(entry.ok, true, entry.errors.join(' '));
+    assert.equal(entry.tries, 2, 'a finding that claims to have been read is refused');
+    assert.equal(calls[0].tools, 'none');
+    assert.match(calls[0].prompt, /## mode\nrecall/);
+    assert.match(notes[0], why);
+    if (missed) assert.match(entry.note, why);
+    else assert.equal(entry.note, undefined);
+  });
+}
 
 const bare = {
   ...outputs.decisions,

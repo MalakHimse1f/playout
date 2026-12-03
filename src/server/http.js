@@ -11,13 +11,13 @@ import { fileURLToPath } from 'node:url';
 import * as R from '../core/record.js';
 import { STAGES } from '../core/shapes.js';
 import { validate } from '../core/validate.js';
-import { runBuild } from './build.js';
+import { orderProblem, runBuild } from './build.js';
 import { Busy, createJobs } from './jobs.js';
 import { createFeature, exportOutputs, runPipeline, stagesBetween } from './pipeline.js';
 import { RESEARCH_MODE, buildPrompt, catalogFor } from './prompt.js';
 import { runChecks } from './review.js';
 import { HttpError, createSessions, isLocalHost, isLoopback, may } from './session.js';
-import { RECORD_STAGES, actor, askForShape, emit, openContext, recordRun, routeFor, runStage, summary, update, useCore } from './stage.js';
+import { RECORD_STAGES, actor, askForShape, emit, lookupFor, openContext, recordRun, routeFor, runStage, summary, update, useCore } from './stage.js';
 import { addProject, featureDir, listFeatures, listProjects, readProject, readRecord, readText, saveRecord, slugify, writeProjectFile } from './store.js';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -253,6 +253,7 @@ const VERSION_SHAPE = {
 // What each argument of an operation must be. Each returns the value to pass on, or undefined to refuse.
 const ARG = {
   string: (v) => (typeof v === 'string' ? v : undefined),
+  'string|null': (v) => (typeof v === 'string' || v === null ? v : undefined),
   number: (v) => (Number.isFinite(v) ? v : undefined),
   boolean: (v) => (typeof v === 'boolean' ? v : undefined),
   comment: (v) =>
@@ -275,7 +276,8 @@ const OPERATIONS = {
   choose: { args: ['string', 'string'], lead: 'product', run: (r, [decision, option], who) => R.choose(r, decision, option, who) },
   setSlice: { args: ['string', 'number'], lead: 'product', run: (r, [decision, slice], who) => R.setSlice(r, decision, slice, who) },
   setThin: { args: ['string', 'boolean'], lead: 'product', run: (r, [decision, thin], who) => R.setThin(r, decision, thin, who) },
-  reprice: { args: ['string', 'string', 'number', 'string'], lead: 'engineering', run: (r, [decision, option, n, why], who) => R.reprice(r, decision, option, n, why, who) },
+  // [decision, option, n, why], or [settled line, null, n, why] for a scenario by convention.
+  reprice: { args: ['string', 'string|null', 'number', 'string'], lead: 'engineering', run: (r, [id, option, n, why], who) => R.reprice(r, id, option, n, why, who) },
   signOff: { args: ['string', 'string', 'string'], lead: 'engineering', run: (r, [decision, option, flag], who) => R.signOff(r, decision, option, flag, who) },
   grantException: { args: ['string'], lead: 'engineering', run: (r, [why], who, settings) => R.grantException(r, why, who, settings) },
   comment: { args: ['comment'], run: (r, [comment], who) => R.comment(r, comment, who) },
@@ -337,8 +339,9 @@ async function askStage(ctx, name, { extra, check }) {
   const core = await useCore(ctx);
   const route = routeFor(ctx, name);
   emit(ctx, 'stage-start', name, `${route.provider} ${route.model ?? ''} ${route.effort ?? ''}`.trim());
-  const built = await buildPrompt(name, { project: ctx.project, record: ctx.record, core, extra });
-  return askForShape(ctx, { label: name, route, ...built, shape: STAGES[name], check: (value) => check(core, value) });
+  const lookup = name === 'ask' ? lookupFor(ctx, name, route) : null;
+  const built = await buildPrompt(name, { project: ctx.project, record: ctx.record, core, extra: { ...extra, mode: lookup?.mode } });
+  return askForShape(ctx, { label: name, route, ...built, shape: STAGES[name], check: (value) => check(core, value, lookup?.mode), ...lookup?.access });
 }
 
 function closeStage(ctx, name, started, ask, { problems = [], result = ask.value } = {}) {
@@ -347,14 +350,14 @@ function closeStage(ctx, name, started, ask, { problems = [], result = ask.value
   return entry.ok ? { ok: true, result } : { ok: false, result: entry, error: entry.errors.slice(-5).join('; ') };
 }
 
-/** The settings a reply is checked against: research runs from memory, as prompt.js tells the agent. */
-const checkedAs = (ctx) => ({ ...ctx.project.settings, research: RESEARCH_MODE });
+/** The settings a reply is checked against: `research` is how this call looked things up, as its prompt said. */
+const checkedAs = (ctx, mode = RESEARCH_MODE) => ({ ...ctx.project.settings, research: mode });
 
 async function runAsk(ctx, question) {
   const started = Date.now();
   const ask = await askStage(ctx, 'ask', {
     extra: { question },
-    check: (core, value) => core.checkStage('ask', value, { record: ctx.record, project: checkedAs(ctx) }),
+    check: (core, value, mode) => core.checkStage('ask', value, { record: ctx.record, project: checkedAs(ctx, mode) }),
   });
   return closeStage(ctx, 'ask', started, ask);
 }
@@ -395,20 +398,6 @@ async function runSetup(ctx, extra) {
   const entry = { stage: 'setup', at: new Date(started).toISOString(), ok, provider, model, effort, ms: Date.now() - started, usage, cost_usd, tries, errors };
   ctx.report(entry, summary(entry));
   return ok ? { ok: true, result: ask.value } : { ok: false, result: entry, error: errors.slice(-5).join('; ') };
-}
-
-/** The work orders a build request names, or null for every open one. */
-function chosenOrders(record, wanted) {
-  const orders = record.stage.plan.orders;
-  if (wanted === null) return null;
-  const unknown = wanted.filter((id) => !orders.some((o) => o.id === id));
-  if (unknown.length) throw bad(`There is no work order "${unknown[0]}".`);
-  const ready = (id) => wanted.includes(id) || record.orders[id]?.state === 'done';
-  for (const order of orders.filter((o) => wanted.includes(o.id))) {
-    const first = order.waits.find((id) => !ready(id));
-    if (first) throw conflict(`"${order.id}" waits for "${first}": build that one first, or name both.`);
-  }
-  return wanted;
 }
 
 // ---------- serving files ----------
@@ -763,7 +752,7 @@ function createApp({ share, deps }) {
       if (!isText(brief)) throw bad('A feature needs a "brief".');
       if (title !== undefined && (typeof title !== 'string' || title.length > 200)) throw bad('"title" is text of up to 200 characters.');
       if (!SIZES.includes(size)) throw bad(`"size" is one of ${SIZES.join(', ')}.`);
-      const record = await createFeature(dir, { brief, title: title?.trim(), size, deps });
+      const record = await createFeature(dir, { brief, title: title?.trim(), size, who: { by: person.name, seat: person.seat }, deps });
       announce(dir, params.p, record.id, person.name);
       return { record };
     },
@@ -830,14 +819,10 @@ function createApp({ share, deps }) {
       }
       if (!record.stage.plan) throw conflict('There are no work orders yet: run the pipeline up to "plan" first.');
       if (!project.repoDir) throw conflict('This project has no repository: set "repo" in playout.json.');
-      const wanted = chosenOrders(record, orders);
+      const problem = orders && orderProblem(record, orders);
+      if (problem) throw problem.unknown ? bad(problem.why) : conflict(problem.why);
       return featureJob(request, 'build', 'build', async (ctx) => {
-        if (wanted) {
-          // runBuild builds every order that is not done, so the others are shown to it as done. Nothing saves this.
-          const others = ctx.record.stage.plan.orders.filter((o) => !wanted.includes(o.id));
-          ctx.record = { ...ctx.record, orders: { ...ctx.record.orders, ...Object.fromEntries(others.map((o) => [o.id, { state: 'done' }])) } };
-        }
-        const result = await runBuild(ctx);
+        const result = await runBuild(ctx, { orders: orders ?? undefined });
         return { ok: result.ok, result, error: result.stopped?.why };
       });
     },

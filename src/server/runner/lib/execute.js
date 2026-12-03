@@ -8,7 +8,7 @@ import { redact } from './redact.js';
 const DEFAULT_TIMEOUT_MS = 600_000;
 const MODEL = /^[A-Za-z0-9][\w.:/[\]-]{0,200}$/;
 const EFFORT = /^[A-Za-z][\w-]{0,40}$/;
-const TOOLS = ['none', 'read', 'write'];
+const TOOLS = ['none', 'read', 'write', 'web'];
 const COMMAND = /^[\w./-]+(?: [\w./-]+)*$/;
 
 export const emptyUsage = () => ({ input: 0, output: 0, cache_read: 0, cache_write: 0, reasoning: 0, total: 0 });

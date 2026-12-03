@@ -3,7 +3,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { tempDir, write } from '../server/helpers.js';
+import * as R from '../../src/core/record.js';
+import { readRecord, saveRecord } from '../../src/server/store.js';
+import { outputs, tempDir, write } from '../server/helpers.js';
 import { call, serve, world } from './helpers.test.js';
 
 const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -264,4 +266,62 @@ test('unknown routes and methods', async (t) => {
   assert.equal((await call(server, 'POST', '/web/app.js', { body: {} })).status, 404);
   assert.equal((await call(server, 'GET', '/api/jobs/nope')).status, 404);
   assert.equal((await call(server, 'POST', '/api/jobs/nope/stop', { body: {} })).status, 404);
+});
+
+test('a feature is logged as created by the person who created it', async (t) => {
+  const { server, p, dir } = await world(t);
+  await call(server, 'POST', '/api/me', { body: { name: 'Pia', seat: 'product' } });
+  const made = await call(server, 'POST', `/api/projects/${p}/features`, { body: { brief: 'Add reminders.' } });
+  assert.equal(made.status, 200, made.text);
+  const [first] = logOf(dir, made.json.record.id);
+  assert.deepEqual([first.op, first.by, first.seat], ['new', 'Pia', 'product']);
+});
+
+// ---------- task 4: a project's own spec template ----------
+
+const OURS = '# Our format: {{title}}\n\n{{#scenarios}}\n* {{title}}: {{thenClause}}\n{{/scenarios}}\n';
+
+test('a project with its own template gets it in the settings, exports in it, and never saves its text', async (t) => {
+  const { server, p, base, dir, f } = await world(t, { ready: true, files: { '.playout/templates/ours.md': OURS } });
+  const file = path.join(dir, '.playout', 'playout.json');
+  const settings = readJson(file);
+  settings.playbook.template = 'templates/ours.md';
+  const saved = await call(server, 'PUT', `/api/projects/${p}/files/playout.json`, { body: { text: JSON.stringify(settings) } });
+  assert.equal(saved.json.settings.templateText, OURS);
+
+  const exported = await call(server, 'POST', `${base}/export`, { body: {} });
+  assert.equal(exported.status, 200, exported.text);
+  const spec = fs.readFileSync(path.join(dir, '.playout', 'features', f, 'out', 'spec.md'), 'utf8');
+  assert.match(spec, /# Our format: Habit tracker/);
+
+  // The app writes back the settings it was given.
+  const again = await call(server, 'PUT', `/api/projects/${p}/files/playout.json`, { body: { text: JSON.stringify(saved.json.settings) } });
+  assert.equal(again.json.settings.templateText, OURS);
+  assert.equal(readJson(file).templateText, undefined);
+
+  fs.rmSync(path.join(dir, '.playout', 'templates', 'ours.md'));
+  const missing = await call(server, 'POST', `${base}/export`, { body: {} });
+  assert.match(missing.json.error, /"templates\/ours\.md" is missing: there is no file \.playout\/templates\/ours\.md/);
+});
+
+// ---------- task 5: the price of a scenario by convention ----------
+
+test('engineering corrects the price of a scenario by convention with a null option', async (t) => {
+  const { server, base, dir, f } = await world(t);
+  const line = { id: 'check-in', text: 'One tap checks a habit in', source: 'common to habit trackers', footing: 'assumed', given: 'a habit is due', when: 'the user taps it', then: 'The row shows a check.', cost: { n: 1, lo: 1, hi: 1, basis: 'one row' }, screen: 'today' };
+  const { record } = R.applyStage(readRecord(dir, f), 'decisions', { ...outputs.decisions, settled: [line] });
+  saveRecord(dir, record);
+  const op = (...args) => call(server, 'POST', `${base}/op`, { body: { op: 'reprice', args } });
+
+  await call(server, 'POST', '/api/me', { body: { name: 'Pia', seat: 'product' } });
+  assert.equal((await op('check-in', null, 2.5, 'It also needs undo.')).status, 409);
+  await call(server, 'POST', '/api/me', { body: { name: 'Lee', seat: 'lead' } });
+  const priced = await op('check-in', null, 2.5, 'It also needs undo.');
+  assert.equal(priced.status, 200, priced.text);
+  assert.deepEqual([priced.json.record.prices['check-in'].n, priced.json.record.prices['check-in'].by], [2.5, 'Lee']);
+  assert.equal(R.scenarios(priced.json.record, 1).find((s) => s.id === 'check-in').cost.n, 2.5);
+  const last = logOf(dir, f).at(-1);
+  assert.deepEqual([last.seat, last.via, last.args], ['engineering', 'lead', { scenario: 'check-in', n: 2.5, why: 'It also needs undo.' }]);
+  assert.equal((await op('history', null, 2, 'x')).status, 409, 'a decision is priced by its option');
+  assert.equal((await op('check-in', 5, 2, 'x')).status, 400);
 });

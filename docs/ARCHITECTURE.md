@@ -60,6 +60,8 @@ A project is any folder with a `.playout/` folder in it. The registry of known p
                "build": { "provider": "claude", "model": "sonnet", "effort": "medium", "mode": "per-order" } },
   "checks": { "build": "tools/build.sh", "test": "tools/test.sh", "screens": "node tools/screens.mjs" } }
 ```
+`playbook.template` is `gwt`, `ears`, `story`, `checklist`, or the path of the team's own template under `.playout/` (for example `templates/ours.md`). `research` is `recall` (the default) or `web`: with `web`, the `research` stage and the `ask` operation browse when their route's provider is `claude`; every other case runs from memory and emits a note that says why.
+
 `routing.<stage>` overrides `routing.default` field by field. `checks` are shell commands run in the repository root; each is optional. `checks.allow` lists further command prefixes a build agent may run (for example `["xcodebuild", "xcrun", "swift"]`).
 
 ## 2. The record
@@ -74,7 +76,7 @@ A project is any folder with a `.playout/` folder in it. The registry of known p
   choices: { [decisionId]: { option, by, at } },
   slice:   { [decisionId]: 1 | 2 },            // absent = 1
   thin:    { [decisionId]: true },             // cut to the thin option in slice 1; the chosen option waits in slice 2
-  prices:  { ["<decision>/<option>"]: { n, by, at, why } },      // an engineer's correction
+  prices:  { ["<decision>/<option>" | "<settled line>"]: { n, by, at, why } },   // an engineer's correction; a key without "/" is a scenario by convention's
   signoffs: [{ decision, option, flag, by, at }],
   exceptions: [{ by, at, why, over }],
   extra: { decisions: [], options: { [decisionId]: [] } },       // added later by versions
@@ -104,7 +106,7 @@ askFact(record, factId, answerId, who)           // an answer that needs enginee
 choose(record, decisionId, optionId, who)
 setSlice(record, decisionId, 1 | 2, who)         // dependents follow their parent to slice 2
 setThin(record, decisionId, boolean, who)
-reprice(record, decisionId, optionId, n, why, who)        // engineering seat only
+reprice(record, decisionId, optionId, n, why, who)        // engineering seat only; (record, settledLineId, null, n, why, who) prices a scenario by convention
 signOff(record, decisionId, optionId, flag, who)          // engineering seat only
 grantException(record, why, who, project?)
 comment / reply / addVersion / back / settle     // see section 2; settle applies the backed version
@@ -140,7 +142,7 @@ checkStage(stageName, output, ctx)     // semantic checks → [{ path, msg }]; c
 // describe.js
 describe(shape)                        // compact text of a shape for a prompt
 // render.js
-renderSpec(record, project)            // Markdown, in the project's template: 'gwt' | 'ears' | 'story' | 'checklist' | a custom template file
+renderSpec(record, project)            // Markdown, in the project's template: 'gwt' | 'ears' | 'story' | 'checklist' | a custom template, whose text is project.templateText
 renderFeature(record, project)         // .feature text
 renderOrder(record, project, orderId)  // Markdown with front matter
 renderBacklog(record, project)         // object for backlog.json
@@ -159,9 +161,12 @@ Semantic checks (`checkStage`), at least: ids unique (decision ids and settled i
 ```js
 // runner/index.js
 detectProviders()  runAgent({ provider, model, effort, system, prompt, cwd, tools, addDirs, commands, timeoutMs, signal, onEvent })
+                   // tools: 'none' | 'read' | 'write' | 'web'. 'web' is web search and web fetch only, no files; claude only
                    // commands: the project's own command prefixes a 'write' run may execute (its check commands, and `checks.allow`)
 // store.js
 listProjects()  addProject(dir, settings)  readProject(dir)  writeProjectFile(dir, name, text)
+                   // readProject puts the text of a team's own template in settings.templateText (also what GET /api/projects/:p
+                   // returns); writeProjectFile never saves that field
 listFeatures(dir)  readRecord(dir, id)  saveRecord(dir, record, logEntry)  featureDir(dir, id)
 // prompt.js
 buildPrompt(stageName, { project, record, extra })     // → { system, prompt }
@@ -171,10 +176,14 @@ runStage(ctx, stageName)       // prompt → runAgent → parse → validate →
                                // `routing.<stage>.repair: "full"` skips the edits. At most three calls.
 // pipeline.js
 runPipeline(ctx, { from, to, auto })    // auto: confirm proposed answers, choose proposed options, apply fitCut
+createFeature(projectDir, { brief, title, id, size, who })   // who = { by, seat }: logged as the creator; default Playout itself
 // build.js
-runBuild(ctx)                  // work orders → agents with tools:'write' in the repository. mode: 'per-order' | 'single'
+runBuild(ctx, { orders, standIn })   // work orders → agents with tools:'write' in the repository. mode: 'per-order' | 'waves' | 'single'
+                               // orders: ids to build, else every open one. One that waits for an order neither done nor named
+                               // is refused before any agent starts (orderProblem(record, ids) says why)
 // review.js
-runChecks(ctx)                 // build, test, screens commands; parts report; wires and compare sheets
+runChecks(ctx)                 // build, test, screens commands; parts report; wires and compare sheets. When ctx.signal aborts it
+                               // starts nothing further, throws "the review was stopped" and leaves review.json as it was
 // raster.js
 htmlToPng(html, { width, height, out })     // headless Chrome from the command line
 ```
@@ -191,7 +200,7 @@ playout init <dir> [--name N] [--kit K] [--targets a/b,c/d]
 playout projects
 playout new <dir> --brief <file|text> [--title T] [--id ID]
 playout run <dir> <feature> [--from S] [--to S] [--auto] [--config routing.json]
-playout build <dir> <feature> [--config routing.json]
+playout build <dir> <feature> [--order <id>]... [--config routing.json] [--all]   --order: only these; --all: a person's too
 playout review <dir> <feature>
 playout export <dir> <feature>
 playout attempt --scaffold <dir> --sample <dir> --out <dir> --config <file>     copy, init, run --auto, build, review; writes attempt.json
@@ -287,7 +296,7 @@ POST /api/projects/:p/features/:f/op          { op, args } → { record }       
 POST /api/projects/:p/features/:f/run         { stage } | { from, to } | { auto: true } → { job }
 POST /api/projects/:p/features/:f/ask         { question } → { job }
 POST /api/projects/:p/features/:f/draft       { comment, answer? } → { job }
-POST /api/projects/:p/features/:f/build       { orders? } → { job }
+POST /api/projects/:p/features/:f/build       { orders? } → { job }                       400 unknown id; 409 an order waits for one neither done nor named
 POST /api/projects/:p/features/:f/review      {} → { job }
 POST /api/projects/:p/features/:f/export      {} → { files }
 GET  /files/:p/:f/*                           a file of the feature folder (out/, shots/, compare/)
@@ -299,7 +308,7 @@ GET  /api/share                               { on, url?, seats: [{ id, name, se
 POST /api/share                               { on: false } | { remove: id } → the same      turn sharing off, or remove one visitor
 GET  /api/events?project=:p&feature=:f        server-sent events
 ```
-`op` is the name of a `record.js` operation (`confirmFact`, `choose`, `setSlice`, `comment`, `back`, `settle`, `handOff`, …) and `args` its arguments after the record, without `who`. The server adds `who` and, for `handOff` and `grantException`, the project settings. A person in the `lead` seat acts in the seat the operation needs, and the log line says `via: "lead"`; backing a version is the exception, since which seat backs is the point of it. A refused operation (wrong seat, ruled out, facts not confirmed) is a 409 with the reason.
+`op` is the name of a `record.js` operation (`confirmFact`, `choose`, `setSlice`, `comment`, `back`, `settle`, `handOff`, …) and `args` its arguments after the record, without `who`. The server adds `who` and, for `handOff` and `grantException`, the project settings. A person in the `lead` seat acts in the seat the operation needs, and the log line says `via: "lead"`; backing a version is the exception, since which seat backs is the point of it. A refused operation (wrong seat, ruled out, facts not confirmed) is a 409 with the reason. `reprice` takes `[decision, option, n, why]`, or `[settledLine, null, n, why]` for a scenario by convention.
 
 Server-sent events
 ```

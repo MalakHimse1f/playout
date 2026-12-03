@@ -113,3 +113,29 @@ test('a bad reply is repaired without write access, since the work is already on
   assert.equal(calls()[1].commands, undefined);
   assert.doesNotMatch(calls()[1].prompt, /## work orders/);
 });
+
+test('named orders only: they are built in schedule order and nothing else is touched', async (t) => {
+  const { ctx, calls } = await planned(t);
+  const result = await runBuild(ctx, { orders: ['history'] });
+  assert.deepEqual([result.built, result.skipped], [['history'], []]);
+  assert.equal(calls().length, 1);
+  assert.deepEqual([ctx.record.orders.history.state, ctx.record.orders.form?.state ?? 'draft'], ['done', 'draft']);
+
+  const both = await runBuild(ctx, { orders: ['streak', 'form'], standIn: true });
+  assert.deepEqual(covered(both), ['orders: form', 'orders: streak'], 'the schedule decides the order, not the list');
+  assert.equal(calls().length, 3);
+});
+
+test('a named order that waits for one neither done nor named is refused before any agent starts', async (t) => {
+  const { ctx, calls } = await planned(t);
+  await assert.rejects(runBuild(ctx, { orders: ['history', 'streak'], standIn: true }), /^Error: "streak" waits for "form": build that one first, or name both\.$/);
+  assert.equal(calls().length, 0);
+  await runBuild(ctx, { orders: ['form'] });
+  assert.deepEqual((await runBuild(ctx, { orders: ['streak'], standIn: true })).built, ['streak'], 'a done order is waited for no longer');
+});
+
+test('an id that names no work order is refused before any agent starts', async (t) => {
+  const { ctx, calls } = await planned(t);
+  await assert.rejects(runBuild(ctx, { orders: ['form', 'nope'] }), /There is no work order "nope"/);
+  assert.equal(calls().length, 0);
+});

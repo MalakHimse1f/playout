@@ -14,12 +14,13 @@ const standInActor = () => actor('auto', 'product');
 const MAX_CHOICES = 200;
 const MAX_CUT_ROUNDS = 20;
 
-export async function createFeature(projectDir, { brief, title, id, size = 'feature', deps } = {}) {
+/** `who` is `{ by, seat }`: the person who asked, when one did. */
+export async function createFeature(projectDir, { brief, title, id, size = 'feature', who = { by: 'playout', seat: 'product' }, deps } = {}) {
   if (!brief?.trim()) throw new Error('a feature needs a brief');
   const core = await useCore({ deps });
   title ||= brief.trim().split('\n')[0].replace(/^#+\s*/, '').slice(0, 80);
   if (id && fs.existsSync(featureDir(projectDir, id))) throw new Error(`feature "${id}" exists already: choose another --id`);
-  const { record, log } = core.newRecord({ id: id || freeFeatureId(projectDir, title), title, brief, size, ...actor('playout', 'product') });
+  const { record, log } = core.newRecord({ id: id || freeFeatureId(projectDir, title), title, brief, size, ...actor(who.by, who.seat) });
   saveRecord(projectDir, record, log);
   return record;
 }

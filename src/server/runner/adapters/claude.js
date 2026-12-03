@@ -21,6 +21,8 @@ const SIGN_IN = /not logged in|please run \/login|invalid api key|authentication
 const TOOL_ARGS = {
   none: ['--tools', ''],
   read: ['--tools', 'Read,Glob,Grep', '--permission-mode', 'dontAsk'],
+  // Web search and web fetch, and nothing that reads or writes a file. `--restricted` keeps WebFetch only when named.
+  web: ['--tools', 'WebSearch,WebFetch', '--permission-mode', 'dontAsk', '--allowedTools', 'WebSearch', 'WebFetch'],
   write: [
     '--tools', 'Read,Glob,Grep,Edit,Write,Bash', '--permission-mode', 'dontAsk',
     // Edit rules cover Write too. Directories added for reading get no rule, so they stay read-only.
@@ -36,7 +38,7 @@ export function claudeArgs(opts, systemFile) {
     '--system-prompt-file', systemFile,
     ...(opts.model ? ['--model', opts.model] : []),
     ...(opts.effort ? ['--effort', opts.effort] : []),
-    ...(opts.tools === 'none' ? [] : opts.addDirs.flatMap((directory) => ['--add-dir', directory])),
+    ...(opts.tools === 'read' || opts.tools === 'write' ? opts.addDirs.flatMap((directory) => ['--add-dir', directory]) : []),
     ...TOOL_ARGS[opts.tools],
     // The project's own commands (its build and test scripts), allowed with and without arguments.
     ...(opts.tools === 'write' ? (opts.commands ?? []).flatMap((command) => [`Bash(${command})`, `Bash(${command} *)`]) : []),
@@ -70,7 +72,7 @@ function usageOf(result) {
 
 function toolSummary(block) {
   const input = block.input ?? {};
-  return `${block.name} ${input.command ?? input.file_path ?? input.pattern ?? ''}`.trim();
+  return `${block.name} ${input.command ?? input.file_path ?? input.pattern ?? input.query ?? input.url ?? ''}`.trim();
 }
 
 export async function claudeAdapter(opts, install, { signal, emit }) {
