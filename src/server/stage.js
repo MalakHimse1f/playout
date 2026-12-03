@@ -4,7 +4,7 @@ import path from 'node:path';
 
 import { STAGES } from '../core/shapes.js';
 import { buildPrompt, catalogFor, editsPrompt, kitCatalog, loadCore, RESEARCH_MODE, repairPrompt, wiresShape } from './prompt.js';
-import { addMetric, hasSources, playoutHome, readProject, readRecord, saveRecord } from './store.js';
+import { addMetric, featureDir, hasSources, playoutHome, readProject, readRecord, saveRecord } from './store.js';
 
 export const RECORD_STAGES = ['ground', 'research', 'facts', 'decisions', 'layout', 'plan'];
 
@@ -73,13 +73,69 @@ export function update(ctx, operation) {
 
 // ---------- one shaped reply ----------
 
-/** The JSON value in a reply, also when a code fence or a sentence surrounds it. */
+const VALUE_START = /^(?:["{[\-\d]|true|false|null)/;
+
+/** Whether the quote before `from` ends its string: what follows is what may follow a key, or a value, in JSON. */
+function endsString(text, from, { key, inObject }) {
+  const rest = text.slice(from, from + 64).trimStart();
+  if (key) return rest[0] === ':';
+  if (rest === '' || rest[0] === '}' || rest[0] === ']') return true;
+  if (rest[0] !== ',') return false;
+  const next = rest.slice(1).trimStart();
+  return inObject ? next[0] === '"' : VALUE_START.test(next);
+}
+
+/**
+ * The text with what a model forgets to escape inside a string escaped: a quote that does not end the string,
+ * and a line break. Null when there was nothing of the kind.
+ */
+function escapeInStrings(text) {
+  const open = []; // the brackets around here
+  let out = '';
+  let mended = 0;
+  let string = null; // inside one: whether it is a key
+  let before = ''; // the last character outside a string that was not a space
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    if (!string) {
+      if (char === '"') string = { key: open.at(-1) === '{' && (before === '{' || before === ','), inObject: open.at(-1) === '{' };
+      else if (char === '{' || char === '[') open.push(char);
+      else if (char === '}' || char === ']') open.pop();
+      if (char.trim()) before = char;
+      out += char;
+    } else if (char === '\\') {
+      out += char + (text[++i] ?? '');
+    } else if (char === '"' && endsString(text, i + 1, string)) {
+      string = null;
+      out += char;
+    } else if (char === '"' || char === '\n' || char === '\r' || char === '\t') {
+      out += { '"': '\\"', '\n': '\\n', '\r': '', '\t': '\\t' }[char];
+      mended++;
+    } else out += char;
+  }
+  return mended ? out : null;
+}
+
+/**
+ * The JSON value in a reply, also when a code fence or a sentence surrounds it, or when all that is wrong with it
+ * is a quote or a line break left unescaped inside a string.
+ */
 export function extractJson(text) {
   const source = String(text ?? '').trim();
   try {
     return JSON.parse(source);
   } catch {
     // look for it inside the text
+  }
+  const from = source.search(/[{[]/);
+  const to = Math.max(source.lastIndexOf('}'), source.lastIndexOf(']'));
+  const mended = from !== -1 && to > from ? escapeInStrings(source.slice(from, to + 1)) : null;
+  if (mended) {
+    try {
+      return JSON.parse(mended);
+    } catch {
+      // more is wrong with it than that
+    }
   }
   let best = null;
   for (let start = 0; start < source.length; start++) {
@@ -181,6 +237,18 @@ export function applyEdits(text, reply) {
   return { count: edits.length, text: edited, missed };
 }
 
+/** Keeps a first reply that failed its checks beside the feature, the last one per step: a guide is corrected from it. */
+function keepReply(ctx, label, text) {
+  if (!ctx.projectDir || !ctx.featureId) return;
+  try {
+    const folder = path.join(featureDir(ctx.projectDir, ctx.featureId), 'replies');
+    fs.mkdirSync(folder, { recursive: true });
+    fs.writeFileSync(path.join(folder, `${label.replace(/[^\w-]+/g, '-')}.txt`), text);
+  } catch {
+    // a reply that cannot be kept changes nothing
+  }
+}
+
 /**
  * Asks an agent for one JSON value of a shape. A reply that fails the checks gets exactly one repair call.
  * `repairTools` and `repairContext: false` keep a repair from redoing work that is already on disk.
@@ -218,6 +286,7 @@ export async function askForShape(ctx, { label, route, system, prompt, shape, ch
     let text = replies[0].text;
     result = inspect(core, text, shape, check);
     errors.push(...result.errors);
+    if (result.errors.length) keepReply(ctx, label, text);
 
     // First the cheap repair: edits to the reply. It needs a reply that is JSON; `repair: "full"` in the routing skips it.
     if (result.errors.length && result.parsed !== undefined && route.repair !== 'full' && !ctx.signal?.aborted) {

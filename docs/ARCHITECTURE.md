@@ -192,6 +192,8 @@ buildPrompt(stageName, { project, record, extra })     // → { system, prompt }
 runStage(ctx, stageName)       // prompt → runAgent → parse → validate → repair → applyStage → save. Returns RunEntry.
                                // repair: edits to the reply first (SEARCH and REPLACE blocks on its compact JSON), then one full rewrite if errors remain;
                                // `routing.<stage>.repair: "full"` skips the edits. At most three calls.
+                               // parse: a quote or a line break left unescaped inside a string is mended by the program, with no call.
+                               // A first reply that fails its checks is kept as `features/<id>/replies/<step>.txt`, the last one per step.
 // pipeline.js
 runPipeline(ctx, { from, to, auto })    // auto: confirm proposed answers, choose proposed options, apply fitCut
 createFeature(projectDir, { brief, title, id, size, who })   // who = { by, seat }: logged as the creator; default Playout itself

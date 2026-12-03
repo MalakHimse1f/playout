@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 
 import { buildPrompt, loadCore } from '../../src/server/prompt.js';
@@ -11,6 +13,19 @@ test('the JSON value is found in a fenced or talkative reply', () => {
   assert.deepEqual(extractJson('I used [x] here. {"a":[1,2]} ok'), { a: [1, 2] });
   assert.throws(() => extractJson('{"a":'), /no complete JSON/);
   assert.throws(() => extractJson(''), /empty/);
+});
+
+test('a quote or a line break left unescaped inside a string is mended, and the whole value is kept', () => {
+  const whole = { decisions: [{ id: 'a', why: 'The brief says "varying frequencies" here.' }, { id: 'b', why: 'Plain.' }], notes: [] };
+  const broken = '{"decisions":[{"id":"a","why":"The brief says "varying frequencies" here."},{"id":"b","why":"Plain."}],"notes":[]}';
+  assert.deepEqual(extractJson(broken), whole, 'not the largest part that happens to parse');
+  assert.deepEqual(extractJson(`Here it is:\n\`\`\`json\n${broken}\n\`\`\``), whole);
+  assert.deepEqual(extractJson('{"a":"says "hi", then goes","b":["x "y" z","w"]}'), { a: 'says "hi", then goes', b: ['x "y" z', 'w'] });
+  assert.deepEqual(extractJson('{"a":"he said "yes": fine","b":1}'), { a: 'he said "yes": fine', b: 1 });
+  assert.deepEqual(extractJson('{"a":"line one\nline two\tend","b":"kept \\"as is\\""}'), { a: 'line one\nline two\tend', b: 'kept "as is"' });
+  // Two values side by side are not one value with quotes to mend.
+  assert.deepEqual(extractJson('{"a": 1} and then {"b": [2, 3]}'), { b: [2, 3] });
+  assert.throws(() => extractJson('{"a":"cut off in the mid'), /no complete JSON/);
 });
 
 test('routing of a stage overrides the default field by field', () => {
@@ -67,6 +82,7 @@ test('an invalid reply gets one repair call that carries the errors and the old 
   assert.match(repair, /## your previous reply/);
   assert.match(repair, /platforms fact/);
   assert.equal(ctx.record.stage.facts.facts.length, 2);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(ctx.projectDir, '.playout', 'features', ctx.featureId, 'replies', 'facts.txt'), 'utf8')), broken, 'the reply that failed is kept');
 });
 
 test('a reply that is JSON but fails the checks is repaired by edits to it', async (t) => {
