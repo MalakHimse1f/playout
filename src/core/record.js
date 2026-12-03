@@ -2,6 +2,8 @@
 // Operations return { record, log }: a new record and the line to append to log.jsonl.
 // Nothing here mutates its input or reads a clock: dates arrive as `who.at`.
 
+import { DV } from '../../kits/devices/devices.js';
+
 /** @typedef {{ by: string, seat: 'product'|'engineering'|'lead'|'agent', at: string }} Who */
 
 /** An operation the rules do not allow. The message says why and what to do instead. */
@@ -547,16 +549,26 @@ function layoutLine(record, project, decided, line) {
   if (skipped || !decided.some((s) => s.kind !== 'system')) return line('layout', label, [], skipped ? 'This team skips layout' : 'No screen in this slice');
   const layout = record.stage.layout;
   if (!layout) return line('layout', label, ['There is no layout yet'], '');
+  // A layout stored before this was recorded counts as current.
+  const stale = record.layoutFor && record.layoutFor !== layoutVersion(record)
+    ? ['The layout was drawn for earlier choices and has to be laid out again'] : [];
   const gaps = decided.filter((s) => !layout.screens.some((screen) => screen.scenarios.includes(s.id)))
     .map((s) => `"${s.title}" is on no screen`);
   const states = targetStates(record, project);
   for (const screen of layout.screens) {
     for (const { target, state } of states) {
       const drawn = screen.states.some((s) => s.target === target && s.state === state && (s.screen || s.same_as));
-      if (!drawn) gaps.push(`${screen.name} is not drawn for ${target}/${state}`);
+      if (!drawn) gaps.push(`${screen.name} is not drawn for ${stateName(target, state)}`);
     }
   }
-  return line('layout', label, gaps, `${layout.screens.length} screens in ${states.length} states`);
+  return line('layout', label, [...stale, ...gaps], `${layout.screens.length} screens in ${states.length} states`);
+}
+
+/** A target state by its names in the device kit, or by its ids when the kit does not know it. */
+function stateName(target, state) {
+  const device = DV.targets.find((t) => t.id === target);
+  const known = device?.states.find((s) => s.id === state);
+  return known ? `${device.name} (${known.label})` : `${target}/${state}`;
 }
 
 // djb2: short, stable, and the same in the server and the browser.
@@ -565,6 +577,10 @@ function hash(text) {
   for (let i = 0; i < text.length; i++) h = (Math.imul(h, 33) ^ text.charCodeAt(i)) >>> 0;
   return h.toString(16).padStart(8, '0');
 }
+
+/** A short fingerprint of what a layout is drawn for: the scenarios of slice 1 and the option chosen in each. */
+const layoutVersion = (record) =>
+  hash(JSON.stringify(scenarios(record, 1).map((s) => `${s.id}/${s.option ?? ''}`).sort()));
 
 /** A short fingerprint of what slice 1 decided. */
 export const specVersion = (record) =>
@@ -657,12 +673,16 @@ function backToDraft(record) {
   record.orders = Object.fromEntries(planOrders(record).map((o) => [o.id, { state: 'draft' }]));
 }
 
-/** Stores a validated stage output. `who` is optional: a stage is the agent's work. */
-export function applyStage(record, stageName, output, who = { by: 'agent', seat: 'agent', at: record.updated }) {
+/**
+ * Stores a validated stage output. `who` is optional: a stage is the agent's work. `from` is the record the agent was
+ * given, when the stored one may have changed while it worked: a layout is current only for the choices it was drawn for.
+ */
+export function applyStage(record, stageName, output, who = { by: 'agent', seat: 'agent', at: record.updated }, from = record) {
   if (!STORED_STAGES.includes(stageName)) refuse(`The record stores no "${stageName}" stage.`);
   return operate(record, who, 'stage', { stage: stageName }, (next) => {
     next.stage[stageName] = structuredClone(output);
     sweep(next);
+    if (stageName === 'layout') next.layoutFor = layoutVersion(from);
     const stale = stageName === 'plan' || (next.handoff && specVersion(next) !== specVersion(record));
     if (stale) backToDraft(next);
   });

@@ -379,10 +379,33 @@ test('ready check: every Then present', () => {
 
 test('ready check: layouts cover every scenario and state', () => {
   assert.match(line(fixture((r) => { r.stage.layout.screens[1].scenarios = []; }), 'layout').detail, /"How a habit repeats" is on no screen/);
-  assert.match(line(fixture((r) => { r.stage.layout.screens[0].states.pop(); }), 'layout').detail, /Today is not drawn for duo\/open-landscape/);
+  assert.match(line(fixture((r) => { r.stage.layout.screens[0].states.pop(); }), 'layout').detail, /Today is not drawn for iPhone Duo \(Open, landscape\)/);
   const none = fixture((r) => { delete r.stage.layout; });
   assert.equal(line(none, 'layout').pass, false);
   assert.equal(line(none, 'layout', project((p) => { p.playbook.steps = ['brief', 'decide']; })).pass, true);
+});
+
+test('ready check: a layout drawn for earlier choices has to be laid out again', () => {
+  const stale = /The layout was drawn for earlier choices and has to be laid out again/;
+  const old = fixture();
+  assert.equal(old.layoutFor, undefined);
+  assert.equal(line(old, 'layout').pass, true, 'a layout stored without it counts as current');
+  assert.equal(line(run(old, (r) => R.choose(r, 'history', 'week', product)), 'layout').pass, true);
+
+  const drawn = R.applyStage(old, 'layout', old.stage.layout).record;
+  assert.match(drawn.layoutFor, /^[0-9a-f]{8}$/);
+  assert.equal(line(drawn, 'layout').pass, true);
+  const changed = run(drawn, (r) => R.choose(r, 'history', 'week', product));
+  assert.deepEqual([line(changed, 'layout').pass, stale.test(line(changed, 'layout').detail)], [false, true]);
+  const back = run(changed, (r) => R.choose(r, 'history', 'month', product));
+  assert.equal(line(back, 'layout').pass, true, 'the choices it was drawn for are the slice again');
+  const later = run(drawn, (r) => R.setSlice(r, 'history', 2, product));
+  assert.match(line(later, 'layout').detail, stale, 'a scenario left the slice');
+  assert.equal(line(R.applyStage(changed, 'layout', changed.stage.layout).record, 'layout').pass, true);
+
+  // Drawn while somebody changed a choice: current for what the agent was given, not for what is stored.
+  const meanwhile = R.applyStage(changed, 'layout', old.stage.layout, undefined, drawn).record;
+  assert.match(line(meanwhile, 'layout').detail, stale);
 });
 
 test('ready check: footing stated and assumptions listed', () => {

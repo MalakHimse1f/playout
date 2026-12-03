@@ -328,7 +328,8 @@ export async function runStage(ctx, stageName) {
   const lookup = stageName === 'research' ? lookupFor(ctx, stageName, route) : null;
   // `ground` is held against the kit, also when it runs again; every later stage against what ground found.
   const catalog = stageName === 'ground' ? kitCatalog(ctx.project) : catalogFor(ctx.project, ctx.record);
-  const checkContext = { record: ctx.record, project: { ...settings, research: lookup?.mode ?? RESEARCH_MODE }, catalog };
+  const given = ctx.record; // what the agent works from; people may change the record meanwhile
+  const checkContext = { record: given, project: { ...settings, research: lookup?.mode ?? RESEARCH_MODE }, catalog };
   const check = (value) => core.checkStage(stageName, value, checkContext);
   emit(ctx, 'stage-start', stageName, `${route.provider} ${route.model ?? ''} ${route.effort ?? ''}`.trim());
 
@@ -339,7 +340,7 @@ export async function runStage(ctx, stageName) {
   let problem = null;
   if (ok) {
     try {
-      update(ctx, (record) => core.applyStage(record, stageName, value, actor('agent', 'agent')));
+      update(ctx, (record) => core.applyStage(record, stageName, value, actor('agent', 'agent'), given));
     } catch (error) {
       applied = false;
       problem = `could not apply the output: ${error.message}`;

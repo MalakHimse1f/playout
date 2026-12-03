@@ -72,6 +72,7 @@ A project is any folder with a `.playout/` folder in it. The registry of known p
 { v: 1, id, title, created, updated,
   brief: { text, size },                       // size: 'feature' | 'improvement' | 'fix'
   stage: { ground, research, facts, decisions, layout, plan },   // validated stage outputs (shapes.js), each optional
+  layoutFor?,                                  // short hash of slice 1's scenario ids and chosen options when the layout was drawn
   facts:   { [factId]: { answer, by, at, state } },              // state: 'confirmed' | 'asked' | 'assumed'
   choices: { [decisionId]: { option, by, at } },
   slice:   { [decisionId]: 1 | 2 },            // absent = 1
@@ -100,7 +101,8 @@ Every operation appends to `log.jsonl`: `{ at, by, seat, op, args, before? }`. S
 
 ```js
 newRecord({ id, title, brief, size, at, by, seat })      // → { record, log }
-applyStage(record, stageName, output, who?)      // stores output; clears choices that no longer refer to anything
+applyStage(record, stageName, output, who?, from?)   // stores output; clears choices that no longer refer to anything.
+                                                 // from: the record the agent was given (default: record); a layout notes its choices
 confirmFact(record, factId, answerId, who)       // who = { by, seat }
 askFact(record, factId, answerId, who)           // an answer that needs engineering
 choose(record, decisionId, optionId, who)
@@ -131,7 +133,7 @@ Rules that live here: a fact must be confirmed before any decision can be chosen
 
 `fitCut` never cuts a scenario by convention, and never moves a `must: true` decision to slice 2. `fitCut`: while slice 1 is over the allowance, (1) take the chosen option whose switch to its thin option saves the most, where `builds_on` allows it; (2) when no switch is left, move the last `must: false` decision on the path to slice 2 together with the decisions that need it; (3) if still over, `{ stuck: true }`.
 
-`readyCheck` lines: facts confirmed · nothing left open · fits the allowance (or an exception) · sign-offs given · required states filled · every Then present · layouts cover every scenario and every state · footing stated · assumptions listed · no open comment on slice 1.
+`readyCheck` lines: facts confirmed · nothing left open · fits the allowance (or an exception) · sign-offs given · required states filled · every Then present · layouts cover every scenario and every state, and were drawn for the slice's present choices (a record without `layoutFor` counts as current) · footing stated · assumptions listed · no open comment on slice 1.
 
 ## 4. Other core modules
 
