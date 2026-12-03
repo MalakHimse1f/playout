@@ -57,7 +57,9 @@ Adapt by size class and available width, never by device name or screen size con
   side in landscape, stacked in portrait). It is iOS 27.1, so wrap it in `if #available(iOS 27.1, *)`.
 - Sidebar and detail: `NavigationSplitView`. By default it hides the sidebar in open-portrait.
 - Never place a control across the fold (the middle of the open inner display). A fully open Duo
-  reports no active `.division` reserved region, so do not rely on one; use two panes.
+  reports no active `.division` reserved region, so do not rely on one; use two panes. This rule is
+  about what you lay out in the panes. A sheet, an alert or a dialog is placed by the system, which
+  centers it over both panes of a fully open Duo: that is expected, so leave it there.
 - Let the system place bars and toolbar items.
 
 ## Commands (from this folder)
