@@ -186,7 +186,10 @@
 .kc-steps li.now { color: var(--ink); font-weight: 550; }
 .kc-steps li.now i { border-color: var(--ink); animation: kc-ring 1.4s var(--soft) infinite; }
 .kc-steps li.done { color: var(--t2); }
-.kc-steps li.done i { background: var(--ink); border-color: var(--ink); color: var(--paper); animation: land .6s var(--spring); }
+.kc-steps li.done i { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+.kc-steps li.done.fresh i { animation: kc-fill .45s var(--spring); }
+.kc-steps li.done.fresh i svg { animation: land .6s var(--spring); }
+@keyframes kc-fill { 0% { transform: scale(.72); background: var(--paper); } }
 @keyframes kc-ring { 50% { box-shadow: 0 0 0 5px var(--f2); } }
 .kc-live { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--hair); border-radius: var(--r-m); font-size: var(--fs-s); color: var(--t2); }
 .kc-clock { margin-left: auto; font-size: 12px; font-weight: 500; color: var(--t3); }

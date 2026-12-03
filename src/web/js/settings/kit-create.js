@@ -32,6 +32,7 @@ export function createKitDialog(ctx, { previous = null } = {}) {
   let phase = 'ask'; // ask | building | done | failed
   let job = null, error = '', timer = null, ticker = null, closed = false, result = null;
   let api_ = null;
+  const landed = new Set(); // steps already shown done, so a repaint does not stamp them again
 
   const said = h('textarea.ta.kc-said', { rows: 3, maxLength: 8000, value: typed.said, data: { k: 'kc-said' }, attrs: { autofocus: '', 'aria-label': 'What the kit should be',
     placeholder: previous ? 'Make the buttons 48 points tall and add a destructive style.' : 'Add our design system from this Storybook. Buttons and fields first.' } });
@@ -100,7 +101,11 @@ export function createKitDialog(ctx, { previous = null } = {}) {
     const started = job?.started ? Date.parse(job.started) : Date.now();
     repaint(view, h('div.kc-run',
       h('blockquote.kc-q', typed.said.trim()),
-      h('ol.kc-steps', step().map((s) => h(`li.${s.state}`, h('i', s.state === 'done' ? icon('ok') : null), h('span', s.name)))),
+      h('ol.kc-steps', step().map((s) => {
+        const fresh = s.state === 'done' && !landed.has(s.name);
+        if (fresh) landed.add(s.name);
+        return h(`li.${s.state}${fresh ? '.fresh' : ''}`, h('i', s.state === 'done' ? icon('ok') : null), h('span', s.name));
+      })),
       h('div.kc-live', h('span.su-pulse', h('i'), h('i'), h('i')), h('span', job?.events?.findLast((e) => e.type === 'status')?.text ?? 'Starting'), h('b.kc-clock.mono', clock(Date.now() - started))),
       h('small', 'You can close this. The kit keeps building and appears under Component kits.')));
   }
@@ -158,6 +163,7 @@ export function createKitDialog(ctx, { previous = null } = {}) {
       const reply = await api.proposeKit(project, { said: typed.said.trim(), ...fromNow(), ...(previous ? { previous } : {}), ...(agent ? { agent } : {}) });
       job = { id: jobId(reply), state: 'running', started: new Date().toISOString(), events: [] };
       phase = 'building';
+      landed.clear();
       ticker = setInterval(() => { if (!closed && phase === 'building') view.querySelector('.kc-clock') && (view.querySelector('.kc-clock').textContent = clock(Date.now() - Date.parse(job.started))); }, 1000);
       poll();
     } catch (problem) { error = problem.message; }
