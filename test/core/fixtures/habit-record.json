@@ -1,0 +1,600 @@
+{
+  "v": 1,
+  "id": "habit-tracker",
+  "title": "Habit tracker",
+  "created": "2026-12-03T09:00:00Z",
+  "updated": "2026-12-03T11:00:00Z",
+  "brief": {
+    "text": "# Habit tracker\n\nA habit tracker app.\n\n- Set habits one wishes to do, and habits one wishes to avoid.\n- Daily check-ins.\n- Varying frequencies for good habits.\n- iPhone and iPhone Duo only.",
+    "size": "feature"
+  },
+  "stage": {
+    "ground": {
+      "footing_line": "No repository was read. Components are assumed from SwiftUI defaults.",
+      "stack": [
+        { "k": "Platforms", "v": "iPhone and iPhone Duo, iOS 27 and later", "footing": "stated", "ref": "PROJECT.md" },
+        { "k": "UI framework", "v": "SwiftUI, system components only", "footing": "stated", "ref": "PROJECT.md" },
+        { "k": "Storage", "v": "On the device. No accounts and no server", "footing": "stated", "ref": "PROJECT.md" }
+      ],
+      "navigation": { "pattern": "Tab bar with two places", "places": ["Today", "Habits"], "footing": "assumed" },
+      "catalog": [
+        { "node": "nav", "name": "Navigation bar", "built_with": "NavigationStack with .navigationTitle, .navigationBarTitleDisplayMode(.large or .inline) and .toolbar { ToolbarItem }", "kind": "sdk", "limits": "One title.", "footing": "assumed" },
+        { "node": "nav-item", "name": "Toolbar item", "built_with": "ToolbarItem with placement .topBarLeading, .topBarTrailing, .cancellationAction or .confirmationAction, holding a Button with a Label", "kind": "sdk", "limits": "An item with an icon draws only the icon; its label is the accessibility label.", "footing": "assumed" },
+        { "node": "tabs", "name": "Tab bar", "built_with": "TabView with Tab(_:systemImage:value:) and a selection binding", "kind": "sdk", "limits": "Two to five tabs.", "footing": "assumed" },
+        { "node": "tab", "name": "Tab", "built_with": "Tab(_:systemImage:value:) inside TabView", "kind": "sdk", "limits": "A one-word label and one symbol.", "footing": "assumed" },
+        { "node": "panes", "name": "Side-by-side panes", "built_with": "NavigationSplitView with sidebar, content and detail columns and .navigationSplitViewColumnWidth", "kind": "sdk", "limits": "Two or three columns.", "footing": "assumed" },
+        { "node": "sheet", "name": "Sheet", "built_with": ".sheet(isPresented:) wrapping a NavigationStack, with .presentationDetents([.medium, .large]) and .presentationDragIndicator(.visible)", "kind": "sdk", "limits": "Detents are medium (about half height) and large, plus custom heights.", "footing": "assumed" },
+        { "node": "alert", "name": "Alert or confirmation dialog", "built_with": ".alert(_:isPresented:actions:message:) for style alert; .confirmationDialog(_:isPresented:titleVisibility:actions:message:) for style dialog", "kind": "sdk", "limits": "A short title, one short message and a few buttons, no custom views.", "footing": "assumed" },
+        { "node": "action", "name": "Alert action or row control", "built_with": "Button(role: .destructive or .cancel) in an alert or dialog; Button with .buttonStyle(.borderless) for a control inside a row; .swipeActions for swipes", "kind": "sdk", "limits": "A control inside a row needs its own button style, or the whole row takes the tap.", "footing": "assumed" },
+        { "node": "section", "name": "Titled section", "built_with": "Section with header and footer inside List or Form", "kind": "sdk", "limits": "Header and footer styling comes from the list style.", "footing": "assumed" },
+        { "node": "list", "name": "Inset grouped list", "built_with": "List with .listStyle(.insetGrouped)", "kind": "sdk", "limits": "Rows only.", "footing": "assumed" },
+        { "node": "card", "name": "Card", "built_with": "GroupBox, or VStack with .padding() and a rounded .background", "kind": "sdk", "limits": "GroupBox has a fixed system look.", "footing": "assumed" },
+        { "node": "h", "name": "Row of views", "built_with": "HStack(alignment:spacing:)", "kind": "sdk", "limits": "Does not wrap.", "footing": "assumed" },
+        { "node": "v", "name": "Column of views", "built_with": "VStack(alignment:spacing:)", "kind": "sdk", "limits": "Does not scroll by itself; put long content in a ScrollView.", "footing": "assumed" },
+        { "node": "grid", "name": "Grid", "built_with": "LazyVGrid with GridItem(.flexible()) columns", "kind": "sdk", "limits": "Columns are equal.", "footing": "assumed" },
+        { "node": "text", "name": "Text", "built_with": "Text with .font(.largeTitle, .title2, .headline, .body or .caption) and .foregroundStyle(.secondary) when dim", "kind": "sdk", "limits": "Grows with Dynamic Type; set .lineLimit where a layout cannot take more lines.", "footing": "assumed" },
+        { "node": "row", "name": "List row", "built_with": "HStack or LabeledContent in a List row; NavigationLink for a chevron; .badge for a count; a borderless Button as the leading or trailing control; .swipeActions for swipes; .listRowBackground for the selected row", "kind": "sdk", "limits": "Minimum height 44 pt.", "footing": "assumed" },
+        { "node": "button", "name": "Button", "built_with": "Button with .buttonStyle(.borderedProminent) for primary, .bordered for secondary, .borderless for plain and role: .destructive for destructive; .controlSize(.large) when full width", "kind": "sdk", "limits": "At least 44 by 44 pt to tap.", "footing": "assumed" },
+        { "node": "seg", "name": "Segmented control", "built_with": "Picker with .pickerStyle(.segmented)", "kind": "sdk", "limits": "Two to four items in this format; more than five becomes unreadable on a phone.", "footing": "assumed" },
+        { "node": "field", "name": "Text field", "built_with": "TextField(_:text:prompt:) in a Form row, the label as its prompt; a footnote Text with an exclamationmark.circle Label for an error", "kind": "sdk", "limits": "Single line unless axis: .vertical.", "footing": "assumed" },
+        { "node": "toggle", "name": "Toggle", "built_with": "Toggle(_:isOn:)", "kind": "sdk", "limits": "On or off only.", "footing": "assumed" },
+        { "node": "stepper", "name": "Stepper", "built_with": "Stepper(_:value:in:step:)", "kind": "sdk", "limits": "Suits small ranges; large changes take many taps.", "footing": "assumed" },
+        { "node": "picker", "name": "Menu picker", "built_with": "Picker with .pickerStyle(.menu)", "kind": "sdk", "limits": "Shows one current value; the choices appear in a menu.", "footing": "assumed" },
+        { "node": "chips", "name": "Chips", "built_with": "ScrollView(.horizontal) or a custom Layout of Toggle with .toggleStyle(.button) and .buttonBorderShape(.capsule)", "kind": "sdk", "limits": "SwiftUI has no chip or flow-layout view; wrapping onto a second line needs a custom Layout.", "footing": "assumed" },
+        { "node": "week", "name": "Week strip", "built_with": "HStack of seven VStacks with Text and Image(systemName:) in a Circle", "kind": "sdk", "limits": "No system week strip: it is composed from stacks.", "footing": "assumed" },
+        { "node": "month", "name": "Month grid", "built_with": "LazyVGrid with seven columns driven by Calendar; UICalendarView through UIViewRepresentable when decorations are enough", "kind": "sdk", "limits": "DatePicker(.graphical) selects dates but cannot mark them.", "footing": "assumed" },
+        { "node": "progress", "name": "Progress bar", "built_with": "ProgressView(value:total:) with .progressViewStyle(.linear)", "kind": "sdk", "limits": "Thin fixed-height bar.", "footing": "assumed" },
+        { "node": "ring", "name": "Progress ring", "built_with": "Gauge(value:) with .gaugeStyle(.accessoryCircularCapacity)", "kind": "sdk", "limits": "The system gauge is small and fixed in size; a larger ring is Circle().trim(from:to:) with .stroke.", "footing": "assumed" },
+        { "node": "chart", "name": "Chart", "built_with": "Swift Charts: Chart with BarMark, LineMark, or RectangleMark for a heat map", "kind": "sdk", "limits": "Needs data with a stated range.", "footing": "assumed" },
+        { "node": "stat", "name": "Statistic", "built_with": "VStack of Text with .font(.caption) and .font(.title.bold()), or LabeledContent", "kind": "sdk", "limits": "One number with its label.", "footing": "assumed" },
+        { "node": "banner", "name": "Banner", "built_with": "Section row with Label and a trailing Button", "kind": "sdk", "limits": "iOS has no in-app banner view.", "footing": "assumed" },
+        { "node": "empty", "name": "Empty state", "built_with": "ContentUnavailableView(label:description:actions:)", "kind": "sdk", "limits": "One symbol, a title, a short description and its actions, centered in the space available.", "footing": "assumed" },
+        { "node": "image", "name": "Image", "built_with": "Image or AsyncImage with .resizable() and .aspectRatio(_:contentMode:)", "kind": "sdk", "limits": "Needs an asset or a URL, and an accessibility label unless decorative.", "footing": "assumed" },
+        { "node": "divider", "name": "Divider", "built_with": "Divider()", "kind": "sdk", "limits": "A system hairline.", "footing": "assumed" },
+        { "node": "spacer", "name": "Spacer", "built_with": "Spacer()", "kind": "sdk", "limits": "Expands only in a stack with a bounded height; inside a ScrollView it collapses to its minimum.", "footing": "assumed" },
+        { "node": "custom", "name": "Custom view", "built_with": "A SwiftUI View written for this product", "kind": "sdk", "limits": "Not provided by the system: say what it is in its name, and price its layout, states and accessibility as new work.", "footing": "assumed" }
+      ],
+      "conventions": [
+        { "id": "delete-confirm", "text": "Deleting a habit asks for confirmation first.", "footing": "assumed" },
+        { "id": "add-top", "text": "Add sits at the top trailing edge of a list.", "footing": "assumed" }
+      ],
+      "risk_areas": ["data model"],
+      "notes": []
+    },
+    "research": {
+      "summary": "A personal habit tracker. The real choices are how habits repeat, how avoiding is logged and what a miss costs. Lists, forms and deletes follow platform convention.",
+      "findings": [
+        { "id": "frequency", "claim": "Habit trackers differ in how a habit repeats.", "detail": "Some offer only daily and weekly counts, others fixed weekdays or a gap in days. Each changes what Today shows.", "footing": "assumed", "sources": [] },
+        { "id": "avoid", "claim": "Habits to avoid are logged in two different ways.", "detail": "Some count a day as clean until a slip is logged, others ask for a daily confirmation.", "footing": "assumed", "sources": [] },
+        { "id": "streaks", "claim": "A missed day resets a streak in some trackers and not in others.", "detail": "A grace day keeps people returning but needs a rule for which days were forgiven.", "footing": "assumed", "sources": [] },
+        { "id": "week", "claim": "Weekly targets reset on a fixed weekday or roll over seven days.", "detail": "The choice changes the count a person sees on a Monday.", "footing": "assumed", "sources": [] }
+      ],
+      "settled": [
+        { "id": "today-first", "text": "The app opens on the habits due today.", "source": "common to habit trackers", "footing": "assumed" },
+        { "id": "empty-list", "text": "An empty list says what to do and offers to add a habit.", "source": "iOS Human Interface Guidelines: empty states", "footing": "assumed" },
+        { "id": "sheet-form", "text": "A new habit is created in a sheet.", "source": "iOS Human Interface Guidelines: sheets", "footing": "assumed" }
+      ],
+      "notes": []
+    },
+    "facts": {
+      "facts": [
+        {
+          "id": "audience", "kind": "audience", "q": "Who is this for?",
+          "found": "The project file says it is a personal tracker for one person on their own phone.", "footing": "stated", "ref": "PROJECT.md",
+          "answers": [
+            { "id": "one-person", "label": "One person building their own habits", "detail": "No sharing and no second role.", "needs_eng": false, "effects": [{ "t": "given", "from": "the user", "to": "a person building habits" }] },
+            { "id": "coach", "label": "A coach and the people they coach", "detail": "A second role that can see another person's habits.", "needs_eng": true, "effects": [] }
+          ],
+          "proposed": "one-person", "why": "The project file asks for a personal tracker."
+        },
+        {
+          "id": "outcome", "kind": "outcome", "q": "What should change if it works?",
+          "found": "The brief asks for daily check-ins.", "footing": "stated", "ref": "brief.md",
+          "answers": [
+            { "id": "check-ins", "label": "People keep checking in", "detail": "Return visits in the second week.", "needs_eng": false, "effects": [{ "t": "measure", "text": "A person checks in on 5 of 7 days in their second week." }] },
+            { "id": "streaks", "label": "People keep a streak", "detail": "An unbroken week in the first month.", "needs_eng": false, "effects": [{ "t": "measure", "text": "A person keeps a 7 day streak in their first month." }] }
+          ],
+          "proposed": "check-ins", "why": "It matches the brief's daily check-ins."
+        },
+        {
+          "id": "data", "kind": "data", "q": "What data can it use?",
+          "found": "The project file says data stays on the device.", "footing": "stated", "ref": "PROJECT.md",
+          "answers": [
+            { "id": "typed", "label": "Only what the person enters", "detail": "No other source and no permission.", "needs_eng": false, "effects": [] },
+            { "id": "health", "label": "Health data as well", "detail": "Reads activity to check habits in.", "needs_eng": true, "effects": [] }
+          ],
+          "proposed": "typed", "why": "Nothing in the brief asks for another source."
+        },
+        {
+          "id": "platforms", "kind": "platforms", "q": "Where does it ship?",
+          "found": "The brief says iPhone and iPhone Duo only.", "footing": "stated", "ref": "brief.md",
+          "answers": [
+            { "id": "both", "label": "iPhone and iPhone Duo", "detail": "Three states to draw.", "needs_eng": false, "effects": [{ "t": "targets", "keep": ["iphone", "duo"] }] },
+            { "id": "iphone", "label": "iPhone first", "detail": "One state to draw.", "needs_eng": false, "effects": [{ "t": "targets", "keep": ["iphone"] }] }
+          ],
+          "proposed": "both", "why": "The brief names both."
+        }
+      ],
+      "notes": []
+    },
+    "decisions": {
+      "decisions": [
+        {
+          "id": "frequency", "kind": "screen", "title": "How a habit repeats",
+          "given": "The user is adding a habit to do.", "when": "They choose how often it repeats.",
+          "why": "Trackers differ, and each way changes what Today shows.", "must": true, "screen": "habit-form",
+          "options": [
+            {
+              "id": "count", "name": "Daily or weekly count",
+              "then": "They pick Daily or a number of times a week, and the habit row shows that count.",
+              "cost": { "n": 1, "lo": 1, "hi": 1.5, "basis": "one form, a segmented control and a stepper" },
+              "thin": true, "tradeoff": "A habit cannot be tied to particular days.",
+              "evidence": "Common in simple habit trackers.", "footing": "assumed", "needs_eng": false, "flags": [],
+              "states": [
+                { "s": "empty", "how": "then", "text": "Save stays off until the habit has a name." },
+                { "s": "error", "how": "convention", "text": "A name already in use is flagged under the field." }
+              ],
+              "effects": [],
+              "wire": {
+                "over": "today",
+                "sheet": { "id": "habit-sheet", "title": "New habit", "lead": [{ "label": "Cancel", "id": "cancel-habit" }], "body": [
+                  { "t": "section", "c": [{ "t": "field", "id": "name-field", "label": "Name", "value": "Run" }] },
+                  { "t": "section", "title": "Repeat", "c": [
+                    { "t": "seg", "id": "frequency-seg", "items": ["Daily", "Per week"], "active": 1 },
+                    { "t": "stepper", "id": "weekly-stepper", "label": "Times a week", "value": "3" }
+                  ] },
+                  { "t": "button", "id": "save-habit", "label": "Save habit", "kind": "primary" }
+                ] }
+              }
+            },
+            {
+              "id": "weekdays", "name": "Chosen weekdays",
+              "then": "They can also tap weekdays, and the habit shows on Today only on those days.",
+              "cost": { "n": 2, "lo": 1.5, "hi": 3, "basis": "the count form plus weekday chips and a due-day rule" },
+              "thin": false, "builds_on": "count", "tradeoff": "One more thing to decide on the form.",
+              "evidence": "Offered by several shipped trackers.", "footing": "assumed", "needs_eng": false, "flags": [],
+              "states": [
+                { "s": "empty", "how": "then", "text": "Save stays off until a name and one day are set." },
+                { "s": "error", "how": "convention", "text": "A name already in use is flagged under the field." }
+              ],
+              "effects": [{ "t": "cost", "d": "history", "o": "month", "add": 0.5, "why": "A month has to show which days were due." }],
+              "wire": {
+                "over": "today",
+                "sheet": { "id": "habit-sheet", "title": "New habit", "lead": [{ "label": "Cancel", "id": "cancel-habit" }], "body": [
+                  { "t": "section", "c": [{ "t": "field", "id": "name-field", "label": "Name", "value": "Run" }] },
+                  { "t": "section", "title": "Repeat", "c": [
+                    { "t": "seg", "id": "frequency-seg", "items": ["Daily", "Weekdays", "Per week"], "active": 1 },
+                    { "t": "chips", "id": "weekday-chips", "items": ["M", "T", "W", "T", "F", "S", "S"], "on": [0, 3, 5] }
+                  ] },
+                  { "t": "button", "id": "save-habit", "label": "Save habit", "kind": "primary" }
+                ] }
+              }
+            },
+            {
+              "id": "gap", "name": "Every few days",
+              "then": "They set a gap in days, and the habit returns that long after the last check-in.",
+              "cost": { "n": 2.5, "lo": 2, "hi": 4, "basis": "the count form plus a rolling due date" },
+              "thin": false, "builds_on": "count", "tradeoff": "Due days move, which is harder to predict.",
+              "evidence": "Used by chore and plant care apps.", "footing": "assumed", "needs_eng": false, "flags": [],
+              "states": [
+                { "s": "empty", "how": "then", "text": "Save stays off until the habit has a name." },
+                { "s": "error", "how": "then", "text": "A gap of zero days is refused under the stepper." }
+              ],
+              "effects": [{ "t": "rules_out", "d": "week-boundary", "o": "rolling", "why": "A gap in days already rolls, so a rolling week would count it twice." }],
+              "wire": {
+                "over": "today",
+                "sheet": { "id": "habit-sheet", "title": "New habit", "lead": [{ "label": "Cancel", "id": "cancel-habit" }], "body": [
+                  { "t": "section", "c": [{ "t": "field", "id": "name-field", "label": "Name", "value": "Water the plants" }] },
+                  { "t": "section", "title": "Repeat", "c": [
+                    { "t": "stepper", "id": "gap-stepper", "label": "Every", "value": "3 days" }
+                  ] },
+                  { "t": "button", "id": "save-habit", "label": "Save habit", "kind": "primary" }
+                ] }
+              }
+            }
+          ],
+          "proposed": "count", "reason": "It covers the brief with the least form, and gives up fixed days."
+        },
+        {
+          "id": "avoid-logging", "kind": "screen", "title": "How an avoided habit is logged",
+          "given": "The user has a habit they want to avoid.", "when": "A day goes by.",
+          "why": "Asking every day and assuming success feel very different.", "must": true, "screen": "today",
+          "options": [
+            {
+              "id": "slip-only", "name": "Log slips only",
+              "then": "The day counts as clean unless they tap Slipped on its row.",
+              "cost": { "n": 1, "lo": 1, "hi": 1, "basis": "one row kind and a clean-day count" },
+              "thin": true, "tradeoff": "A forgotten slip counts as a clean day.",
+              "evidence": "Common in quit trackers.", "footing": "assumed", "needs_eng": false, "flags": [],
+              "states": [
+                { "s": "empty", "how": "then", "text": "With nothing to avoid, the section is hidden." },
+                { "s": "error", "how": "na", "text": "Nothing is typed here." }
+              ],
+              "effects": [],
+              "wire": {
+                "nav": { "title": "Today", "large": true, "trail": [{ "icon": "plus", "label": "Add", "id": "add-habit" }] },
+                "body": [
+                  { "t": "section", "title": "To avoid", "c": [
+                    { "t": "list", "id": "avoid-list", "c": [
+                      { "t": "row", "id": "avoid-row", "title": "Phone in bed", "sub": "12 days clean", "trail": "button:Slipped" }
+                    ] }
+                  ] }
+                ]
+              }
+            },
+            {
+              "id": "confirm", "name": "Confirm each day",
+              "then": "The row asks them to confirm a clean day, and an unanswered day stays open.",
+              "cost": { "n": 2, "lo": 1.5, "hi": 2.5, "basis": "one row kind, an open-day state and a catch-up for past days" },
+              "thin": false, "builds_on": "slip-only", "tradeoff": "One more tap every day.",
+              "evidence": "Used by trackers that stress honesty.", "footing": "assumed", "needs_eng": false, "flags": [],
+              "states": [
+                { "s": "empty", "how": "then", "text": "With nothing to avoid, the section is hidden." },
+                { "s": "error", "how": "na", "text": "Nothing is typed here." }
+              ],
+              "effects": [],
+              "wire": {
+                "nav": { "title": "Today", "large": true, "trail": [{ "icon": "plus", "label": "Add", "id": "add-habit" }] },
+                "body": [
+                  { "t": "section", "title": "To avoid", "c": [
+                    { "t": "list", "id": "avoid-list", "c": [
+                      { "t": "row", "id": "avoid-row", "title": "Phone in bed", "sub": "Yesterday not confirmed", "trail": "button:Confirm" }
+                    ] }
+                  ] }
+                ]
+              }
+            }
+          ],
+          "proposed": "slip-only", "reason": "It asks nothing on a good day. A forgotten slip counts as clean."
+        },
+        {
+          "id": "week-boundary", "kind": "system", "title": "When a weekly target starts over",
+          "given": "The user has a habit due three times a week.", "when": "A new week starts.",
+          "why": "Both rules are used, and they show different counts.", "must": true,
+          "options": [
+            {
+              "id": "calendar", "name": "Calendar week",
+              "then": "The count returns to zero on Monday.",
+              "cost": { "n": 0.5, "lo": 0.5, "hi": 0.5, "basis": "one date rule with tests" },
+              "thin": true, "tradeoff": "A habit made on Sunday has one day to meet its target.",
+              "evidence": "Common to habit trackers.", "footing": "assumed", "needs_eng": false, "flags": [],
+              "states": [
+                { "s": "empty", "how": "na", "text": "A rule has no empty state." },
+                { "s": "error", "how": "na", "text": "A rule takes no input." }
+              ],
+              "effects": []
+            },
+            {
+              "id": "rolling", "name": "Last seven days",
+              "then": "The count always covers the last seven days.",
+              "cost": { "n": 1.5, "lo": 1, "hi": 2, "basis": "a rolling window with tests for its edges" },
+              "thin": false, "tradeoff": "The count can fall without the person doing anything.",
+              "evidence": "Used by a few fitness apps.", "footing": "assumed", "needs_eng": false, "flags": [],
+              "states": [
+                { "s": "empty", "how": "na", "text": "A rule has no empty state." },
+                { "s": "error", "how": "na", "text": "A rule takes no input." }
+              ],
+              "effects": []
+            }
+          ],
+          "proposed": "calendar", "reason": "It matches how people talk about a week."
+        },
+        {
+          "id": "missed-day", "kind": "system", "title": "What a missed day costs",
+          "given": "The user has a streak of nine days.", "when": "They miss a day the habit was due.",
+          "why": "It decides whether people come back after a bad day.", "must": true,
+          "options": [
+            {
+              "id": "reset", "name": "Streak resets",
+              "then": "The streak returns to zero and the best streak stays shown.",
+              "cost": { "n": 0.5, "lo": 0.5, "hi": 0.5, "basis": "one streak rule with tests" },
+              "thin": true, "tradeoff": "One bad day erases visible progress.",
+              "evidence": "The most common rule.", "footing": "assumed", "needs_eng": false, "flags": [],
+              "states": [
+                { "s": "empty", "how": "then", "text": "A new habit shows a streak of zero." },
+                { "s": "error", "how": "na", "text": "A rule takes no input." }
+              ],
+              "effects": []
+            },
+            {
+              "id": "grace", "name": "One free miss",
+              "then": "One miss a week keeps the streak, and that day is marked skipped.",
+              "cost": { "n": 1.5, "lo": 1, "hi": 2, "basis": "a streak rule with a stored grace day and tests" },
+              "thin": false, "builds_on": "reset", "tradeoff": "A streak no longer means every day.",
+              "evidence": "Sold as streak freeze in language apps.", "footing": "assumed", "needs_eng": false, "flags": ["data-model"],
+              "states": [
+                { "s": "empty", "how": "then", "text": "A new habit shows a streak of zero." },
+                { "s": "error", "how": "na", "text": "A rule takes no input." }
+              ],
+              "effects": []
+            }
+          ],
+          "proposed": "reset", "reason": "It is the least to build, and accepts that a bad day stings."
+        },
+        {
+          "id": "history", "kind": "screen", "title": "Looking back at a habit",
+          "given": "The user opens one habit.", "when": "They look back at how it went.",
+          "why": "How far back a person can see is not set by convention.", "must": false, "screen": "habit-detail",
+          "options": [
+            {
+              "id": "week", "name": "This week only",
+              "then": "A strip shows this week's done and missed days under the current streak.",
+              "cost": { "n": 1, "lo": 1, "hi": 1, "basis": "one detail screen with a stat and a week strip" },
+              "thin": true, "tradeoff": "Nothing older than this week can be seen.",
+              "evidence": "Used by minimal trackers.", "footing": "assumed", "needs_eng": false, "flags": [],
+              "states": [
+                { "s": "empty", "how": "then", "text": "A new habit shows an empty week and a streak of zero." },
+                { "s": "error", "how": "na", "text": "Nothing is typed here." }
+              ],
+              "effects": [],
+              "wire": {
+                "nav": { "title": "Run", "back": "Today" },
+                "body": [
+                  { "t": "stat", "id": "streak-stat", "label": "Streak", "value": "9 days", "sub": "Best 14" },
+                  { "t": "week", "id": "history-week", "days": ["M", "T", "W", "T", "F", "S", "S"], "marks": ["done", "none", "skipped", "today", "off", "none", "off"] }
+                ]
+              }
+            },
+            {
+              "id": "month", "name": "Month grid",
+              "then": "A month grid marks done and missed days under the current streak.",
+              "cost": { "n": 2, "lo": 1.5, "hi": 3, "basis": "the detail screen with a custom month grid" },
+              "thin": false, "builds_on": "week", "tradeoff": "A custom grid to build and test on both screen sizes.",
+              "evidence": "Offered by most full trackers.", "footing": "assumed", "needs_eng": false, "flags": [],
+              "states": [
+                { "s": "empty", "how": "then", "text": "A new habit shows an unmarked month and a streak of zero." },
+                { "s": "error", "how": "na", "text": "Nothing is typed here." }
+              ],
+              "effects": [],
+              "wire": {
+                "nav": { "title": "Run", "back": "Today" },
+                "body": [
+                  { "t": "stat", "id": "streak-stat", "label": "Streak", "value": "9 days", "sub": "Best 14" },
+                  { "t": "month", "id": "history-month", "title": "December", "marks": ["1", "!2", "3"] }
+                ]
+              }
+            }
+          ],
+          "proposed": "week", "reason": "It answers the question for now, and gives up older history."
+        }
+      ],
+      "settled": [
+        {
+          "id": "check-in", "text": "Check off a habit for today", "source": "common to habit trackers", "footing": "assumed",
+          "given": "The user has a habit due today.", "when": "They tap the circle on its row.",
+          "then": "The row shows a check, and tapping the circle again removes it.",
+          "cost": { "n": 0.5, "lo": 0.5, "hi": 1, "basis": "one row control and a done-today rule with tests" }, "screen": "today"
+        },
+        { "id": "on-device", "text": "Habits stay on this device.", "source": "PROJECT.md", "footing": "stated" }
+      ],
+      "notes": []
+    },
+    "layout": {
+      "footing_line": "No repository was read. Components are assumed from SwiftUI defaults.",
+      "fixture": {
+        "today": "2026-12-03",
+        "weekday": "Thursday",
+        "habits": [
+          { "name": "Read 20 pages", "kind": "do", "repeat": "daily", "doneToday": true },
+          { "name": "Run", "kind": "do", "repeat": "Mon, Thu, Sat", "doneToday": false, "streak": 9 },
+          { "name": "Call family", "kind": "do", "repeat": "2 a week", "doneToday": false },
+          { "name": "Phone in bed", "kind": "avoid", "cleanDays": 12 }
+        ]
+      },
+      "parts": [
+        { "id": "add-habit", "name": "Add habit", "node": "nav-item", "built_with": "ToolbarItem with placement .topBarLeading, .topBarTrailing, .cancellationAction or .confirmationAction, holding a Button with a Label", "footing": "assumed" },
+        { "id": "tab-today", "name": "Today tab", "node": "tab", "built_with": "Tab(_:systemImage:value:) inside TabView", "footing": "assumed" },
+        { "id": "tab-habits", "name": "Habits tab", "node": "tab", "built_with": "Tab(_:systemImage:value:) inside TabView", "footing": "assumed" },
+        { "id": "week-strip", "name": "Week strip", "node": "week", "built_with": "HStack of seven VStacks with Text and Image(systemName:) in a Circle", "footing": "assumed" },
+        { "id": "todo-list", "name": "To do list", "node": "list", "built_with": "List with .listStyle(.insetGrouped)", "footing": "assumed" },
+        { "id": "habit-row", "name": "Habit row", "node": "row", "built_with": "HStack or LabeledContent in a List row; NavigationLink for a chevron; .badge for a count; a borderless Button as the leading or trailing control; .swipeActions for swipes; .listRowBackground for the selected row", "footing": "assumed" },
+        { "id": "check-toggle", "name": "Check circle", "node": "action", "built_with": "Button(role: .destructive or .cancel) in an alert or dialog; Button with .buttonStyle(.borderless) for a control inside a row; .swipeActions for swipes", "footing": "assumed" },
+        { "id": "avoid-list", "name": "To avoid list", "node": "list", "built_with": "List with .listStyle(.insetGrouped)", "footing": "assumed" },
+        { "id": "avoid-row", "name": "Avoided habit row", "node": "row", "built_with": "HStack or LabeledContent in a List row; NavigationLink for a chevron; .badge for a count; a borderless Button as the leading or trailing control; .swipeActions for swipes; .listRowBackground for the selected row", "footing": "assumed" },
+        { "id": "habit-sheet", "name": "New habit sheet", "node": "sheet", "built_with": ".sheet(isPresented:) wrapping a NavigationStack, with .presentationDetents([.medium, .large]) and .presentationDragIndicator(.visible)", "footing": "assumed" },
+        { "id": "cancel-habit", "name": "Cancel", "node": "nav-item", "built_with": "ToolbarItem with placement .topBarLeading, .topBarTrailing, .cancellationAction or .confirmationAction, holding a Button with a Label", "footing": "assumed" },
+        { "id": "name-field", "name": "Name field", "node": "field", "built_with": "TextField(_:text:prompt:) in a Form row, the label as its prompt; a footnote Text with an exclamationmark.circle Label for an error", "footing": "assumed" },
+        { "id": "frequency-seg", "name": "Repeat control", "node": "seg", "built_with": "Picker with .pickerStyle(.segmented)", "footing": "assumed" },
+        { "id": "weekday-chips", "name": "Weekday chips", "node": "chips", "built_with": "ScrollView(.horizontal) or a custom Layout of Toggle with .toggleStyle(.button) and .buttonBorderShape(.capsule)", "footing": "assumed" },
+        { "id": "save-habit", "name": "Save button", "node": "button", "built_with": "Button with .buttonStyle(.borderedProminent) for primary, .bordered for secondary, .borderless for plain and role: .destructive for destructive; .controlSize(.large) when full width", "footing": "assumed" },
+        { "id": "streak-stat", "name": "Streak", "node": "stat", "built_with": "VStack of Text with .font(.caption) and .font(.title.bold()), or LabeledContent", "footing": "assumed" },
+        { "id": "history-month", "name": "Month grid", "node": "month", "built_with": "LazyVGrid with seven columns driven by Calendar; UICalendarView through UIViewRepresentable when decorations are enough", "footing": "assumed" }
+      ],
+      "screens": [
+        {
+          "id": "today", "name": "Today", "route": "/today", "scenarios": ["check-in", "avoid-logging", "week-boundary", "missed-day"],
+          "states": [
+            {
+              "target": "iphone", "state": "portrait",
+              "screen": {
+                "nav": { "title": "Today", "large": true, "trail": [{ "icon": "plus", "label": "Add", "id": "add-habit" }] },
+                "tabs": { "items": [{ "label": "Today", "icon": "check", "id": "tab-today" }, { "label": "Habits", "icon": "list", "id": "tab-habits" }], "active": 0 },
+                "body": [
+                  { "t": "week", "id": "week-strip", "days": ["M", "T", "W", "T", "F", "S", "S"], "marks": ["done", "done", "skipped", "today", "none", "none", "none"] },
+                  { "t": "section", "title": "To do", "c": [
+                    { "t": "list", "id": "todo-list", "c": [
+                      { "t": "row", "id": "habit-row", "title": "Read 20 pages", "sub": "Every day", "lead": "checked", "act": "check-toggle" },
+                      { "t": "row", "title": "Run", "sub": "Mon, Thu, Sat", "lead": "check" }
+                    ] }
+                  ] },
+                  { "t": "section", "title": "To avoid", "c": [
+                    { "t": "list", "id": "avoid-list", "c": [
+                      { "t": "row", "id": "avoid-row", "title": "Phone in bed", "sub": "12 days clean", "trail": "button:Slipped" }
+                    ] }
+                  ] }
+                ]
+              }
+            },
+            { "target": "duo", "state": "closed", "same_as": "iphone/portrait" },
+            {
+              "target": "duo", "state": "open-landscape",
+              "screen": {
+                "panes": [
+                  {
+                    "role": "content", "w": "1/2",
+                    "nav": { "title": "Today", "trail": [{ "icon": "plus", "label": "Add", "id": "add-habit" }] },
+                    "body": [
+                      { "t": "week", "id": "week-strip", "days": ["M", "T", "W", "T", "F", "S", "S"], "marks": ["done", "done", "skipped", "today", "none", "none", "none"] },
+                      { "t": "list", "id": "todo-list", "c": [{ "t": "row", "id": "habit-row", "title": "Run", "sub": "Mon, Thu, Sat", "lead": "check", "act": "check-toggle" }] }
+                    ]
+                  },
+                  {
+                    "role": "detail", "w": "1/2",
+                    "body": [
+                      { "t": "list", "id": "avoid-list", "c": [{ "t": "row", "id": "avoid-row", "title": "Phone in bed", "sub": "12 days clean", "trail": "button:Slipped" }] }
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "habit-form", "name": "New habit", "route": "/habits/new", "scenarios": ["frequency"],
+          "setup": "The new habit sheet is presented with Run typed and three weekdays selected.",
+          "states": [
+            {
+              "target": "iphone", "state": "portrait",
+              "screen": {
+                "over": "today",
+                "sheet": { "id": "habit-sheet", "title": "New habit", "lead": [{ "label": "Cancel", "id": "cancel-habit" }], "body": [
+                  { "t": "section", "c": [{ "t": "field", "id": "name-field", "label": "Name", "value": "Run" }] },
+                  { "t": "section", "title": "Repeat", "c": [
+                    { "t": "seg", "id": "frequency-seg", "items": ["Daily", "Weekdays", "Per week"], "active": 1 },
+                    { "t": "chips", "id": "weekday-chips", "items": ["M", "T", "W", "T", "F", "S", "S"], "on": [0, 3, 5] }
+                  ] },
+                  { "t": "button", "id": "save-habit", "label": "Save habit", "kind": "primary" }
+                ] }
+              }
+            },
+            { "target": "duo", "state": "closed", "same_as": "iphone/portrait" },
+            { "target": "duo", "state": "open-landscape", "same_as": "iphone/portrait" }
+          ]
+        },
+        {
+          "id": "habit-detail", "name": "One habit", "route": "/habits/run", "scenarios": ["history", "missed-day"],
+          "states": [
+            {
+              "target": "iphone", "state": "portrait",
+              "screen": {
+                "nav": { "title": "Run", "back": "Today" },
+                "body": [
+                  { "t": "stat", "id": "streak-stat", "label": "Streak", "value": "9 days", "sub": "Best 14" },
+                  { "t": "month", "id": "history-month", "title": "December", "marks": ["1", "!2", "3"] }
+                ]
+              }
+            },
+            { "target": "duo", "state": "closed", "same_as": "iphone/portrait" },
+            {
+              "target": "duo", "state": "open-landscape",
+              "screen": {
+                "panes": [
+                  { "role": "sidebar", "w": "1/3", "nav": { "title": "Today" }, "body": [{ "t": "list", "id": "todo-list", "c": [{ "t": "row", "id": "habit-row", "title": "Run", "sub": "Mon, Thu, Sat", "lead": "dot" }] }] },
+                  { "role": "detail", "w": "2/3", "nav": { "title": "Run" }, "body": [{ "t": "stat", "id": "streak-stat", "label": "Streak", "value": "9 days", "sub": "Best 14" }, { "t": "month", "id": "history-month", "title": "December", "marks": ["1", "!2", "3"] }] }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "flows": [
+        { "from": "today", "action": "Tap Add", "to": "habit-form" },
+        { "from": "today", "action": "Tap a habit row", "to": "habit-detail" }
+      ],
+      "notes": []
+    },
+    "plan": {
+      "orders": [
+        {
+          "id": "app-shell", "title": "App opens on today with demo data", "kind": "enabling",
+          "goal": "A person opens the app and sees today's habits.", "est": 1, "owner": "agent",
+          "waits": [], "touches": ["App/HabitApp.swift (new)", "App/Model/ (new)", "App/Today/TodayView.swift (new)"],
+          "screens": ["today"], "parts": ["tab-today", "tab-habits", "todo-list", "habit-row"],
+          "dont": ["Accounts", "Sync"],
+          "stop": ["An engineering decision AGENTS.md does not answer", "The spec contradicts the code"],
+          "done": ["The demo flag shows the fixture on /today", "Every listed part is present with its id"]
+        },
+        {
+          "id": "frequency", "title": "Add a habit on chosen weekdays", "kind": "scenario", "scenario": "frequency",
+          "goal": "A person says how often a habit repeats.", "est": 2, "owner": "agent",
+          "waits": ["app-shell"], "touches": ["App/Habits/HabitForm.swift (new)", "App/Model/Frequency.swift (new)"],
+          "screens": ["habit-form"], "parts": ["add-habit", "habit-sheet", "cancel-habit", "name-field", "frequency-seg", "weekday-chips", "save-habit"],
+          "dont": ["A gap in days"],
+          "stop": ["An engineering decision AGENTS.md does not answer", "The spec contradicts the code"],
+          "done": ["The habit shows on Today only on its days", "Empty and error states behave as written", "Every listed part is present with its id", "Tests cover the due-day rule"]
+        },
+        {
+          "id": "check-in", "title": "Check off a habit today", "kind": "scenario", "scenario": "check-in",
+          "goal": "A person marks a habit done for today.", "est": 0.5, "owner": "agent",
+          "waits": ["app-shell"], "touches": ["App/Today/TodayView.swift", "App/Model/CheckIn.swift (new)"],
+          "screens": ["today"], "parts": ["habit-row", "check-toggle"],
+          "dont": ["Checking in for past days"],
+          "stop": ["An engineering decision AGENTS.md does not answer", "The spec contradicts the code"],
+          "done": ["A tap on the circle marks the habit done, a second tap removes it", "Tests cover the done-today rule"]
+        },
+        {
+          "id": "avoid-logging", "title": "Log a slip on an avoided habit", "kind": "scenario", "scenario": "avoid-logging",
+          "goal": "A person records a slip without being asked every day.", "est": 1, "owner": "agent",
+          "waits": ["app-shell"], "touches": ["App/Today/TodayView.swift", "App/Today/AvoidSection.swift (new)"],
+          "screens": ["today"], "parts": ["avoid-list", "avoid-row"],
+          "dont": ["A daily confirmation"],
+          "stop": ["An engineering decision AGENTS.md does not answer", "The spec contradicts the code"],
+          "done": ["A day is clean unless Slipped was tapped", "Every listed part is present with its id", "Tests cover the clean-day count"]
+        },
+        {
+          "id": "week-boundary", "title": "Weekly counts start over on Monday", "kind": "scenario", "scenario": "week-boundary",
+          "goal": "A person sees a fresh count each Monday.", "est": 0.5, "owner": "agent",
+          "waits": ["frequency"], "touches": ["App/Rules/Week.swift (new)"],
+          "screens": ["today"], "parts": ["week-strip"],
+          "dont": ["A rolling seven day window"],
+          "stop": ["An engineering decision AGENTS.md does not answer", "The spec contradicts the code"],
+          "done": ["The count is zero on Monday", "Tests cover Sunday to Monday"]
+        },
+        {
+          "id": "missed-day", "title": "One missed day keeps the streak", "kind": "scenario", "scenario": "missed-day",
+          "goal": "A person keeps a streak through one bad day a week.", "est": 1.5, "owner": "person",
+          "waits": ["week-boundary"], "touches": ["App/Rules/Streak.swift (new)"],
+          "screens": ["today", "habit-detail"], "parts": ["streak-stat"],
+          "dont": ["Buying extra free misses"],
+          "stop": ["An engineering decision AGENTS.md does not answer", "The spec contradicts the code"],
+          "done": ["One miss a week keeps the streak and marks the day skipped", "Tests cover a second miss in the same week"]
+        },
+        {
+          "id": "history", "title": "Look back over a month", "kind": "scenario", "scenario": "history",
+          "goal": "A person sees how a habit went this month.", "est": 2.5, "owner": "agent",
+          "waits": ["app-shell"], "touches": ["App/Habits/HabitDetail.swift (new)"],
+          "screens": ["habit-detail"], "parts": ["streak-stat", "history-month"],
+          "dont": ["Charts"],
+          "stop": ["An engineering decision AGENTS.md does not answer", "The spec contradicts the code"],
+          "done": ["The month marks done and missed days", "Every listed part is present with its id"]
+        }
+      ],
+      "notes": ["The app shell adds 1 day on top of the slice's 8 days."]
+    }
+  },
+  "facts": {
+    "audience": { "answer": "one-person", "by": "Lane", "at": "2026-12-03T09:30:00Z", "state": "confirmed" },
+    "outcome": { "answer": "check-ins", "by": "Lane", "at": "2026-12-03T09:31:00Z", "state": "confirmed" },
+    "data": { "answer": "typed", "by": "Lane", "at": "2026-12-03T09:32:00Z", "state": "confirmed" },
+    "platforms": { "answer": "both", "by": "Lane", "at": "2026-12-03T09:33:00Z", "state": "confirmed" }
+  },
+  "choices": {
+    "frequency": { "option": "weekdays", "by": "Lane", "at": "2026-12-03T10:00:00Z" },
+    "avoid-logging": { "option": "slip-only", "by": "Lane", "at": "2026-12-03T10:05:00Z" },
+    "week-boundary": { "option": "calendar", "by": "Lane", "at": "2026-12-03T10:10:00Z" },
+    "missed-day": { "option": "grace", "by": "Lane", "at": "2026-12-03T10:15:00Z" },
+    "history": { "option": "month", "by": "Lane", "at": "2026-12-03T10:20:00Z" }
+  },
+  "slice": {},
+  "thin": {},
+  "prices": {},
+  "signoffs": [
+    { "decision": "missed-day", "option": "grace", "flag": "data-model", "by": "Dev", "at": "2026-12-03T11:00:00Z" }
+  ],
+  "exceptions": [],
+  "extra": { "decisions": [], "options": {} },
+  "comments": [],
+  "handoff": null,
+  "orders": {},
+  "runs": []
+}

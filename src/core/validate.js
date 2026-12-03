@@ -1,0 +1,665 @@
+// Checks agent output: first against the shape language (src/core/shapes.js), then for what the
+// stage guides ask for beyond shape. Every message is written for an agent to act on.
+
+import { DEFS, STAGES } from './shapes.js';
+import {
+  allDecisions, allFacts, conventionLines, scenarios, targetStates, totals,
+  wireNavItems, wireNodes, wirePartIds, wireParts,
+} from './record.js';
+
+/** @typedef {{ path: string, msg: string }} Problem */
+
+const ID = /^[a-z0-9][a-z0-9-]*$/;
+
+const typeName = (v) => (v === null ? 'null' : Array.isArray(v) ? 'an array' : typeof v === 'object' ? 'an object' : `a ${typeof v}`);
+const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const at = (path, key) => (typeof key === 'number' ? `${path}[${key}]` : path ? `${path}.${key}` : key);
+const list = (items) => items.join(', ');
+
+function walk(shape, value, path, errors) {
+  const fail = (msg) => errors.push({ path, msg });
+  if (shape === 'any') return;
+  if (shape === 'id') {
+    if (typeof value !== 'string' || !ID.test(value)) fail(`expected an id (lower-case letters, digits and hyphens), got ${JSON.stringify(value)}`);
+    return;
+  }
+  if (typeof shape === 'string') {
+    if (typeof value !== shape || (shape === 'number' && !Number.isFinite(value))) fail(`expected a ${shape}, got ${typeName(value)}`);
+    return;
+  }
+  if (Array.isArray(shape)) {
+    const [head, ...rest] = shape;
+    if (head === 'enum') {
+      if (!rest.includes(value)) fail(`expected one of: ${list(rest)}; got ${JSON.stringify(value)}`);
+    } else if (head === 'ref') {
+      walk(DEFS[rest[0]], value, path, errors);
+    } else if (head === 'union') {
+      const [tag, variants] = rest;
+      if (!isObject(value)) fail(`expected an object with "${tag}", got ${typeName(value)}`);
+      else if (!Object.hasOwn(variants, value[tag])) {
+        errors.push({ path: at(path, tag), msg: `expected one of: ${list(Object.keys(variants))}; got ${JSON.stringify(value[tag])}` });
+      } else walk({ [tag]: 'string', ...variants[value[tag]] }, value, path, errors);
+    } else if (!Array.isArray(value)) fail(`expected an array, got ${typeName(value)}`);
+    else value.forEach((item, i) => walk(head, item, at(path, i), errors));
+    return;
+  }
+  if (!isObject(value)) {
+    fail(`expected an object, got ${typeName(value)}`);
+    return;
+  }
+  const keys = Object.keys(shape).map((k) => k.replace(/\?$/, ''));
+  for (const [key, inner] of Object.entries(shape)) {
+    const name = key.replace(/\?$/, '');
+    if (value[name] !== undefined) walk(inner, value[name], at(path, name), errors);
+    else if (!key.endsWith('?')) errors.push({ path: at(path, name), msg: 'missing required key' });
+  }
+  for (const name of Object.keys(value)) {
+    if (!keys.includes(name)) errors.push({ path: at(path, name), msg: `unknown key; allowed here: ${list(keys)}` });
+  }
+}
+
+/** @returns {{ ok: boolean, errors: Problem[] }} */
+export function validate(shape, value) {
+  const errors = [];
+  walk(shape, value, '', errors);
+  return { ok: errors.length === 0, errors };
+}
+
+// ---------- shared checks ----------
+
+const duplicates = (values) => values.map((v, i) => [v, i]).filter(([v, i]) => values.indexOf(v) !== i);
+
+function uniqueIds(report, items, path, key = 'id') {
+  for (const [value, i] of duplicates(items.map((x) => x[key]))) {
+    report(`${path}[${i}].${key}`, `"${value}" is used twice; give each one its own ${key}`);
+  }
+}
+
+const words = (text) => text.trim().split(/\s+/).filter(Boolean).length;
+const round = (n) => Math.round(n * 100) / 100;
+
+// The guides give word limits. Half as much again is allowed before a whole stage is sent back.
+function checkLength(report, text, limit, path) {
+  if (words(text) > limit * 1.5) report(path, `is ${words(text)} words; keep it to ${limit} or fewer`);
+}
+
+/** The "<target>/<state>" keys this feature ships to, or null when the project is not given. */
+function shippedStates({ record, project }) {
+  if (!record || !project?.targets) return null;
+  return targetStates(record, project).map(({ target, state }) => `${target}/${state}`);
+}
+
+// Strings quoted from elsewhere may hold anything.
+const QUOTED = new Set(['ref', 'sources', 'fixture', 'evidence']);
+
+function checkWriting(report, value, path = '') {
+  if (typeof value === 'string') {
+    if (value.includes('—')) report(path, 'uses an em dash; rewrite it with a period, a comma or a colon');
+  } else if (Array.isArray(value)) value.forEach((v, i) => checkWriting(report, v, at(path, i)));
+  else if (isObject(value)) {
+    for (const [key, v] of Object.entries(value)) if (!QUOTED.has(key)) checkWriting(report, v, at(path, key));
+  }
+}
+
+function checkFooting(report, item, path, project) {
+  if (item.footing !== 'assumed' && !item.ref?.trim()) {
+    report(`${path}.ref`, `footing "${item.footing}" needs a ref naming the file or page; add it or use "assumed"`);
+  }
+  if (item.footing === 'read' && project?.repo === null) report(`${path}.footing`, 'there is no repository, so nothing was read; use "stated" or "assumed"');
+}
+
+function checkTargetsEffect(report, effect, path, project) {
+  if (effect.t !== 'targets' || !project?.targets) return;
+  const known = project.targets.map((t) => t.id);
+  if (!effect.keep.length) report(`${path}.keep`, `keep at least one target: ${list(known)}`);
+  effect.keep.forEach((id, i) => {
+    if (!known.includes(id)) report(`${path}.keep[${i}]`, `"${id}" is not a target of this project; use: ${list(known)}`);
+  });
+}
+
+// ---------- wireframes ----------
+
+const ALWAYS_ALLOWED = ['h', 'v', 'grid', 'divider', 'spacer', 'custom'];
+const NEEDS_ID = ['list', 'card', 'button', 'seg', 'field', 'toggle', 'stepper', 'picker', 'chips'];
+const LEADS = /^(check|checked|ring|dot|none|icon:.+)$/;
+const TRAILS = /^(chevron|check|none|badge:.+|button:.+)$/;
+const WEEK_MARKS = ['done', 'missed', 'skipped', 'today', 'none', 'off'];
+const SHARES = { '1/3': 1 / 3, '2/5': 0.4, '1/2': 0.5, '3/5': 0.6, '2/3': 2 / 3 };
+const PLACEHOLDER = /lorem ipsum|\bitem \d+\b/i;
+// Parts that are not wireframe nodes. Component kits list them too.
+const NOT_NODES = ['nav', 'nav-item', 'tabs', 'tab', 'panes', 'sheet', 'alert', 'action'];
+
+function checkNode(report, node, path, catalog) {
+  const bad = (key, msg) => report(`${path}.${key}`, msg);
+  if (catalog && !catalog.has(node.t) && !ALWAYS_ALLOWED.includes(node.t)) {
+    bad('t', `"${node.t}" is not in the catalog; use one of: ${list([...catalog])}, or "custom"`);
+  }
+  if (NEEDS_ID.includes(node.t) && !node.id) bad('id', `every ${node.t} needs a part id that says what it is, such as "add-habit"`);
+  const share = (key) => {
+    if (node[key] < 0 || node[key] > 1) bad(key, 'is a share from 0 to 1');
+  };
+  const indexes = (key, values, items) => {
+    if (values.some((i) => !Number.isInteger(i) || i < 0 || i >= items.length)) bad(key, `is an index into items, 0 to ${items.length - 1}`);
+  };
+  if (node.t === 'progress' || node.t === 'ring') share('v');
+  if (node.t === 'seg') {
+    if (node.items.length < 2 || node.items.length > 4) bad('items', 'a segmented control has two to four items');
+    indexes('active', [node.active], node.items);
+  }
+  if (node.t === 'chips') indexes('on', node.on ?? [], node.items);
+  if (node.t === 'grid' && !(Number.isInteger(node.cols) && node.cols > 0)) bad('cols', 'is a whole number of 1 or more');
+  if (node.t === 'row') {
+    if (node.lead !== undefined && !LEADS.test(node.lead)) bad('lead', 'use check, checked, ring, dot, icon:<name> or none');
+    if (node.trail !== undefined && !TRAILS.test(node.trail)) bad('trail', 'use chevron, check, badge:<text>, button:<label> or none; a switch or a stepper is its own node');
+    if (node.act && [node.lead, node.trail].every((control) => !control || control === 'none')) bad('act', 'names the lead or trail control; give the row one or remove "act"');
+  }
+  if (node.t === 'list' && node.c.filter((child) => child.t === 'row').length > 3) bad('c', 'show at most three sample rows in a list');
+  if (node.t === 'week') {
+    if (node.days.length !== 7) bad('days', 'a week has seven day letters');
+    if (node.marks.length !== 7 || node.marks.some((m) => !WEEK_MARKS.includes(m))) bad('marks', `give seven marks, each one of: ${list(WEEK_MARKS)}`);
+  }
+  if (node.t === 'month' && node.marks?.some((m) => !/^!?([1-9]|[12]\d|3[01])$/.test(m))) bad('marks', 'each mark is a day number as a string, such as "3" or "!4"');
+  if (node.t === 'button') checkButtonLabel(report, node.label, `${path}.label`);
+  for (const [key, value] of Object.entries(node)) {
+    if (key !== 'c' && [value].flat().some((v) => typeof v === 'string' && PLACEHOLDER.test(v))) bad(key, 'is placeholder text; write realistic content for this product');
+  }
+}
+
+function checkButtonLabel(report, label, path) {
+  if (words(label) < 1 || words(label) > 3) report(path, 'a button label is one to three words');
+}
+
+function checkNodes(report, nodes, path, catalog, depth = 1) {
+  if (depth === 1 && nodes?.length > 8) report(path, 'at most eight nodes at the top level of a body; split this into two screens');
+  nodes?.forEach((node, i) => {
+    const here = `${path}[${i}]`;
+    if (depth > 4) report(here, 'is nested deeper than four levels; flatten the screen');
+    checkNode(report, node, here, catalog);
+    checkNodes(report, node.c, `${here}.c`, catalog, depth + 1);
+  });
+}
+
+// Every control outside the nodes needs a part id too.
+function checkControls(report, screen, path) {
+  const need = (part, name) => {
+    if (!part.id) report(path, `${name} needs a part id that says what it is, such as "add-habit"`);
+  };
+  for (const item of wireNavItems(screen)) {
+    if (!item.icon && !item.label) report(path, 'a navigation item needs an icon or a label');
+    need(item, `the navigation item "${item.label ?? item.icon}"`);
+  }
+  screen.tabs?.items.forEach((tab) => need(tab, `the tab "${tab.label}"`));
+  if (screen.sheet) need(screen.sheet, 'the sheet');
+  screen.alert?.actions.forEach((action) => {
+    need(action, `the alert action "${action.label}"`);
+    checkButtonLabel(report, action.label, `${path}.alert.actions`);
+  });
+  const rows = wireNodes(screen).filter((node) => node.t === 'row');
+  if (rows.length && !rows.some((row) => row.id)) report(path, 'give the first row of each kind a part id, such as "habit-row"');
+}
+
+// Rows drawn by the same view share one id, and so do their controls. Nothing else may.
+function checkRepeatedIds(report, screen, path) {
+  const rows = wireNodes(screen).filter((node) => node.t === 'row');
+  const shared = new Set([...rows.map((row) => row.id), ...rows.map((row) => row.act)]);
+  const parts = wireParts(screen);
+  for (const [id, i] of duplicates(parts.map((part) => part.id))) {
+    const kinds = new Set(parts.filter((part) => part.id === id).map((part) => part.node));
+    const oneView = shared.has(id) && kinds.size === 1 && (kinds.has('row') || kinds.has('action'));
+    if (!oneView) report(path, `part id "${parts[i].id}" is on two things on this screen; keep it on the first and rename the other`);
+  }
+}
+
+function checkScreen(report, screen, path, catalog) {
+  if (screen.over) {
+    for (const key of ['nav', 'tabs', 'body', 'panes']) {
+      if (screen[key]) report(`${path}.${key}`, `a moment with "over" draws only its sheet or alert; remove "${key}"`);
+    }
+    if (!screen.sheet && !screen.alert) report(`${path}.over`, '"over" goes with a "sheet" or an "alert"; add one or remove "over"');
+  } else if (Boolean(screen.body) === Boolean(screen.panes)) {
+    report(path, 'use either "body" (one column) or "panes" (a wide state), and exactly one of them; a moment that is only a sheet or an alert uses "over"');
+  }
+  checkNodes(report, screen.body, `${path}.body`, catalog);
+  checkNodes(report, screen.sheet?.body, `${path}.sheet.body`, catalog);
+  if (screen.panes) {
+    if (screen.nav) report(`${path}.nav`, 'with panes, each pane has its own nav; remove the screen nav');
+    if (screen.panes.length < 2 || screen.panes.length > 3) report(`${path}.panes`, 'a wide state has two or three panes');
+    const width = screen.panes.reduce((sum, p) => sum + SHARES[p.w], 0);
+    if (Math.abs(width - 1) > 0.01) report(`${path}.panes`, `pane widths add up to ${round(width)}, not 1; change the "w" of a pane`);
+    screen.panes.forEach((p, i) => checkNodes(report, p.body, `${path}.panes[${i}].body`, catalog));
+  }
+  if (screen.tabs) {
+    const { items, active } = screen.tabs;
+    if (items.length < 2 || items.length > 5) report(`${path}.tabs.items`, 'a tab bar has two to five items');
+    if (!Number.isInteger(active) || active < 0 || active >= items.length) report(`${path}.tabs.active`, `is an index into items, 0 to ${items.length - 1}`);
+    items.forEach((tab, i) => {
+      if (words(tab.label) !== 1) report(`${path}.tabs.items[${i}].label`, 'a tab label is one word');
+    });
+  }
+  if (screen.alert && !screen.alert.actions.length) report(`${path}.alert.actions`, 'an alert needs at least one action');
+  checkControls(report, screen, path);
+  checkRepeatedIds(report, screen, path);
+  if (screen.notes?.length > 3) report(`${path}.notes`, 'at most three notes');
+  const ids = wirePartIds(screen);
+  screen.notes?.forEach((note, i) => {
+    if (note.part && !ids.includes(note.part)) report(`${path}.notes[${i}].part`, `there is no part "${note.part}" on this screen`);
+  });
+}
+
+// One part id means one kind of thing everywhere.
+function checkSameThing(report, screens) {
+  const kinds = new Map();
+  for (const { screen, path } of screens) {
+    for (const { id, node } of wireParts(screen)) {
+      if (!kinds.has(id)) kinds.set(id, node);
+      else if (kinds.get(id) !== node) {
+        report(path, `part id "${id}" is a ${node} here and a ${kinds.get(id)} elsewhere; use a different id`);
+      }
+    }
+  }
+}
+
+const catalogNodes = (ctx) => {
+  const entries = ctx.catalog ?? ctx.record?.stage.ground?.catalog;
+  return entries ? new Set(entries.map((e) => (typeof e === 'string' ? e : e.node))) : null;
+};
+
+// ---------- stages ----------
+
+function ground(report, out, ctx) {
+  const { project } = ctx;
+  uniqueIds(report, out.conventions, 'conventions');
+  uniqueIds(report, out.catalog, 'catalog', 'node');
+  const kit = catalogNodes(ctx) ?? new Set();
+  const nodes = new Set([...Object.keys(DEFS.Node[2]), ...NOT_NODES, ...kit]);
+  out.catalog.forEach((entry, i) => {
+    if (!nodes.has(entry.node)) report(`catalog[${i}].node`, `"${entry.node}" is not a wireframe node; spell it as the kit does`);
+    checkFooting(report, entry, `catalog[${i}]`, project);
+  });
+  const missing = [...kit].filter((node) => !out.catalog.some((entry) => entry.node === node));
+  if (missing.length) report('catalog', `keep every kit entry and never rename one; missing: ${list(missing)}`);
+  out.stack.forEach((line, i) => checkFooting(report, line, `stack[${i}]`, project));
+  out.conventions.forEach((line, i) => checkFooting(report, line, `conventions[${i}]`, project));
+  checkFooting(report, out.navigation, 'navigation', project);
+  if (!out.footing_line.trim()) report('footing_line', 'write the one sentence that says what was read and what is assumed');
+}
+
+function research(report, out, { project }) {
+  uniqueIds(report, out.findings, 'findings');
+  uniqueIds(report, out.settled, 'settled');
+  if (out.findings.length > 8) report('findings', 'at most 8; keep only findings that could change a decision');
+  if (out.settled.length > 10) report('settled', 'at most 10 lines');
+  out.findings.forEach((f, i) => {
+    if (project?.research === 'recall' && f.footing !== 'assumed') report(`findings[${i}].footing`, 'nothing was read in recall mode; use "assumed"');
+    if (f.footing === 'read' && !f.sources.length) report(`findings[${i}].sources`, 'a finding you read names its sources');
+  });
+}
+
+const FACT_EFFECTS = ['given', 'measure', 'targets'];
+
+function facts(report, out, { project }) {
+  uniqueIds(report, out.facts, 'facts');
+  if (out.facts.length > 5) report('facts', 'at most 5 facts; keep the ones that matter for this brief');
+  if (!out.facts.some((f) => f.kind === 'platforms')) report('facts', 'add the platforms fact; its answers come from the project targets');
+  const asked = project?.playbook?.facts;
+  out.facts.forEach((fact, i) => {
+    const path = `facts[${i}]`;
+    if (asked && fact.kind !== 'platforms' && !asked.includes(fact.kind)) report(`${path}.kind`, `this project does not ask "${fact.kind}" facts; it asks: ${list(asked)}`);
+    checkFooting(report, fact, path, project);
+    uniqueIds(report, fact.answers, `${path}.answers`);
+    if (!fact.answers.length || fact.answers.length > 3) report(`${path}.answers`, 'give one answer when it is already stated, else two or three real ones');
+    if (!fact.answers.some((a) => a.id === fact.proposed)) report(`${path}.proposed`, `"${fact.proposed}" is not one of the answer ids: ${list(fact.answers.map((a) => a.id))}`);
+    fact.answers.forEach((answer, j) => answer.effects.forEach((effect, k) => {
+      const here = `${path}.answers[${j}].effects[${k}]`;
+      if (!FACT_EFFECTS.includes(effect.t)) report(`${here}.t`, `a fact can only set ${list(FACT_EFFECTS)}; the decisions do not exist yet`);
+      if (effect.t === 'given' && !effect.from.trim()) report(`${here}.from`, 'name the phrase to rewrite, such as "the user"');
+      checkTargetsEffect(report, effect, here, project);
+    }));
+  });
+}
+
+const VAGUE = /works (correctly|properly|as expected)|as expected|intuitive|user[- ]friendly|seamless/i;
+
+function checkEffect(report, effect, path, decisions, own, project) {
+  checkTargetsEffect(report, effect, path, project);
+  if (!effect.d) return;
+  const target = decisions.find((d) => d.id === effect.d);
+  if (!target) report(`${path}.d`, `there is no decision "${effect.d}"; use one of: ${list(decisions.map((d) => d.id))}`);
+  else if (effect.d === own) report(`${path}.d`, 'an effect points at another decision, not its own');
+  else if (effect.o && !target.options.some((o) => o.id === effect.o)) {
+    report(`${path}.o`, `decision "${effect.d}" has no option "${effect.o}"; use one of: ${list(target.options.map((o) => o.id))}`);
+  }
+}
+
+function checkNeeds(report, decision, path, index, decisions, factList) {
+  decision.needs?.forEach((need, j) => {
+    const here = `${path}.needs[${j}]`;
+    const fact = factList.find((f) => f.id === need.ref);
+    const earlier = decisions.slice(0, index).find((d) => d.id === need.ref);
+    const choices = fact?.answers ?? earlier?.options;
+    if (!choices) report(`${here}.ref`, `"${need.ref}" is not a fact or an earlier decision`);
+    else if (!choices.some((c) => c.id === need.is)) report(`${here}.is`, `"${need.ref}" has no answer "${need.is}"; use one of: ${list(choices.map((c) => c.id))}`);
+  });
+}
+
+function checkCost(report, cost, path) {
+  const { n, lo, hi, basis } = cost;
+  if (!(lo >= 0 && lo <= n && n <= hi)) report(path, `needs 0 <= lo <= n <= hi, got lo ${lo}, n ${n}, hi ${hi}`);
+  if (!basis.trim()) report(`${path}.basis`, 'say what the cost is made of');
+  checkLength(report, basis, 15, `${path}.basis`);
+}
+
+function checkThen(report, then, path) {
+  if (!then.trim() || VAGUE.test(then)) report(path, 'name something a user can see or a test can check');
+  if (words(then) > 30) report(path, `is ${words(then)} words; keep a Then to 30 or fewer`);
+}
+
+// `decision` is null for a drafted option whose decision is not known.
+function checkOption(report, option, path, decision, ctx, catalog) {
+  checkCost(report, option.cost, `${path}.cost`);
+  if (option.needs_eng && option.cost.hi <= option.cost.lo) report(`${path}.cost.hi`, 'needs_eng is true, so give a range: hi above lo');
+  checkThen(report, option.then, `${path}.then`);
+  if (words(option.name) > 4) report(`${path}.name`, 'name an option in two to four words');
+  checkLength(report, option.tradeoff, 15, `${path}.tradeoff`);
+  checkLength(report, option.evidence, 15, `${path}.evidence`);
+  const signoff = ctx.project?.playbook?.signoff;
+  option.flags.forEach((flag, i) => {
+    if (signoff && !signoff.includes(flag)) report(`${path}.flags[${i}]`, `"${flag}" is not a sign-off area of this project; remove it`);
+  });
+  uniqueIds(report, option.states, `${path}.states`, 's');
+  for (const state of ctx.project?.playbook?.required_states ?? []) {
+    if (!option.states.some((fill) => fill.s === state)) report(`${path}.states`, `add the "${state}" state: how "then", "convention" or "na", with the reason in text`);
+  }
+  option.states.forEach((fill, i) => {
+    if (!fill.text.trim()) report(`${path}.states[${i}].text`, 'say what the user sees, which convention covers it, or why it does not apply');
+    checkLength(report, fill.text, fill.how === 'na' ? 6 : 12, `${path}.states[${i}].text`);
+  });
+  if (decision?.kind === 'screen' && !option.wire) report(`${path}.wire`, 'every option of a screen decision needs a wireframe');
+  if (decision?.kind === 'system' && option.wire) report(`${path}.wire`, 'a system decision is a rule and has no wireframe; remove it or make the decision kind "screen"');
+  if (option.wire) checkScreen(report, option.wire, `${path}.wire`, catalog);
+}
+
+const MOST_DECISIONS = { feature: 6, improvement: 5, fix: 2 };
+const SCENARIO_KEYS = ['given', 'when', 'cost', 'screen'];
+
+// A settled line with a `then` is a scenario by convention; without one it is a plain rule.
+function checkSettled(report, line, path) {
+  if (!line.then) {
+    const stray = SCENARIO_KEYS.filter((key) => key !== 'screen' && line[key]);
+    if (stray.length) report(`${path}.then`, `has ${list(stray)} but no then; add the then, or keep only text, source and footing`);
+    return;
+  }
+  for (const key of SCENARIO_KEYS) if (!line[key]) report(`${path}.${key}`, `a settled line with a then is built, so it needs ${key}`);
+  checkThen(report, line.then, `${path}.then`);
+  if (line.cost) checkCost(report, line.cost, `${path}.cost`);
+}
+
+function decisions(report, out, ctx) {
+  const { record, project } = ctx;
+  const all = out.decisions;
+  const factList = record ? allFacts(record) : [];
+  const catalog = catalogNodes(ctx);
+  const shipped = shippedStates(ctx);
+  uniqueIds(report, all, 'decisions');
+  uniqueIds(report, out.settled, 'settled');
+  out.settled.forEach((line, i) => {
+    if (all.some((d) => d.id === line.id)) report(`settled[${i}].id`, `"${line.id}" is also a decision id; decisions and settled lines share one list of ids`);
+    checkSettled(report, line, `settled[${i}]`);
+  });
+  const size = record?.brief.size ?? 'feature';
+  const most = MOST_DECISIONS[size];
+  if (all.length > most) report('decisions', `at most ${most} for this ${size}; move convention to "settled"`);
+
+  all.forEach((d, i) => {
+    const path = `decisions[${i}]`;
+    if (words(d.title) > 8) report(`${path}.title`, 'keep the title to 8 words or fewer');
+    if (d.kind === 'screen' && !d.screen) report(`${path}.screen`, 'name the screen this decision lives on, such as "today"');
+    checkNeeds(report, d, path, i, all, factList);
+    if (d.drawn_in && d.kind !== 'screen') report(`${path}.drawn_in`, 'only a screen decision is drawn; remove drawn_in');
+    else if (d.drawn_in && shipped && !shipped.includes(d.drawn_in)) report(`${path}.drawn_in`, `"${d.drawn_in}" is not a state this feature ships to; use one of: ${list(shipped)}`);
+    checkLength(report, d.reason, 15, `${path}.reason`);
+    uniqueIds(report, d.options, `${path}.options`);
+    if (d.options.length < 2 || d.options.length > 3) report(`${path}.options`, 'give two or three options that really differ');
+    if (d.options.length === 3 && new Set(d.options.map((o) => o.cost.n)).size < 3) report(`${path}.options`, 'add a third option only when it differs in cost from both; cut one');
+    if (!d.options.some((o) => o.id === d.proposed)) report(`${path}.proposed`, `"${d.proposed}" is not one of the option ids: ${list(d.options.map((o) => o.id))}`);
+    const thin = d.options.filter((o) => o.thin);
+    if (thin.length !== 1) report(`${path}.options`, `exactly one option is thin, found ${thin.length}; mark the least work that still meets the brief`);
+
+    for (const key of ['then', 'wire']) {
+      const seen = d.options.map((o) => JSON.stringify(o[key]));
+      d.options.forEach((o, j) => {
+        if (o[key] && seen.indexOf(seen[j]) !== j) report(`${path}.options[${j}].${key}`, `is the same as option "${d.options[seen.indexOf(seen[j])].id}"; show what differs or cut one`);
+      });
+    }
+    d.options.forEach((o, j) => {
+      const here = `${path}.options[${j}]`;
+      checkOption(report, o, here, d, ctx, catalog);
+      if (o.builds_on) {
+        if (o.thin) report(`${here}.builds_on`, 'the thin option is the base; remove builds_on from it');
+        if (o.builds_on === o.id || !d.options.some((x) => x.id === o.builds_on)) report(`${here}.builds_on`, `"${o.builds_on}" is not another option of this decision`);
+      }
+      o.effects.forEach((effect, k) => checkEffect(report, effect, `${here}.effects[${k}]`, all, d.id, project));
+    });
+  });
+
+  checkSameThing(report, all.flatMap((d, i) => d.options.map((o, j) => ({ screen: o.wire, path: `decisions[${i}].options[${j}].wire` })).filter((x) => x.screen)));
+
+  const allowance = project?.allowance?.n;
+  const least = round([...all.map((d) => d.options.find((o) => o.thin)), ...out.settled]
+    .reduce((sum, x) => sum + (x?.cost?.n ?? 0), 0));
+  if (allowance !== undefined && least > allowance && !out.notes.length) {
+    report('notes', `the thin options and the scenarios by convention cost ${least}, over the allowance of ${allowance}; say so in notes`);
+  }
+}
+
+function layout(report, out, ctx) {
+  const { record, project } = ctx;
+  const catalog = catalogNodes(ctx);
+  uniqueIds(report, out.parts, 'parts');
+  uniqueIds(report, out.screens, 'screens');
+  uniqueIds(report, out.screens, 'screens', 'route');
+  if (!isObject(out.fixture)) report('fixture', 'write the sample data as an object that starts with "today" and "weekday"');
+  else {
+    if (!/^\d{4}-\d\d-\d\d$/.test(out.fixture.today)) report('fixture.today', 'fix the date the sample data is from, as "YYYY-MM-DD"');
+    if (typeof out.fixture.weekday !== 'string') report('fixture.weekday', 'name the weekday of "today"');
+  }
+  const footing = record?.stage.ground?.footing_line;
+  if (footing && out.footing_line !== footing) report('footing_line', `copy it from ground: ${JSON.stringify(footing)}`);
+
+  if (record?.stage.decisions) {
+    const known = [...allDecisions(record), ...conventionLines(record)].map((x) => x.id);
+    out.screens.forEach((screen, i) => screen.scenarios.forEach((id, j) => {
+      if (!known.includes(id)) report(`screens[${i}].scenarios[${j}]`, `there is no scenario "${id}"`);
+    }));
+    for (const s of scenarios(record, 1)) {
+      if (!out.screens.some((screen) => screen.scenarios.includes(s.id))) report('screens', `scenario "${s.id}" is on no screen; list it in the scenarios of the screen that shows it`);
+    }
+  }
+
+  const wanted = shippedStates(ctx);
+  const screens = out.screens.map((s) => s.id);
+  const drawn = [];
+  const used = new Set();
+  out.screens.forEach((screen, i) => {
+    const path = `screens[${i}]`;
+    if (!screen.route.startsWith('/')) report(`${path}.route`, 'a route starts with "/"');
+    const keys = screen.states.map((s) => `${s.target}/${s.state}`);
+    for (const key of wanted ?? []) if (!keys.includes(key)) report(`${path}.states`, `add the state ${key}, drawn or as same_as a drawn one`);
+    screen.states.forEach((s, j) => {
+      const here = `${path}.states[${j}]`;
+      if (keys.indexOf(keys[j]) !== j) report(here, `${keys[j]} is listed twice`);
+      if (wanted && !wanted.includes(keys[j])) report(here, `${keys[j]} is not a state this feature ships to; use: ${list(wanted)}`);
+      if (Boolean(s.screen) === Boolean(s.same_as)) report(here, 'give either "screen" or "same_as", and exactly one of them');
+      if (s.same_as && !screen.states.some((x) => x.screen && `${x.target}/${x.state}` === s.same_as)) {
+        report(`${here}.same_as`, `"${s.same_as}" is not a drawn state of this screen`);
+      }
+      if (!s.screen) return;
+      const { over } = s.screen;
+      if (over && (over === screen.id || !screens.includes(over))) report(`${here}.screen.over`, `"${over}" is not another screen of this layout; use one of: ${list(screens.filter((id) => id !== screen.id))}`);
+      checkScreen(report, s.screen, `${here}.screen`, catalog);
+      drawn.push({ screen: s.screen, path: `${here}.screen` });
+      for (const id of wirePartIds(s.screen)) {
+        used.add(id);
+        if (!out.parts.some((p) => p.id === id)) report(`${here}.screen`, `part "${id}" is not listed in parts; add it once`);
+      }
+    });
+  });
+
+  checkSameThing(report, drawn);
+  const kinds = new Map(drawn.flatMap((d) => wireParts(d.screen)).map((p) => [p.id, p.node]));
+  out.parts.forEach((part, i) => {
+    const kind = kinds.get(part.id);
+    if (!used.has(part.id)) report(`parts[${i}]`, `part "${part.id}" is on no screen; remove it or draw it`);
+    // The layout guide has no word for an alert or a pane, so either may be named freely.
+    if (kind && kind !== 'alert' && kind !== 'panes' && kind !== part.node) report(`parts[${i}].node`, `"${part.id}" is drawn as a ${kind}; set node to that`);
+    if (catalog && !catalog.has(part.node) && ![...ALWAYS_ALLOWED, ...NOT_NODES].includes(part.node)) report(`parts[${i}].node`, `"${part.node}" is not in the catalog`);
+  });
+  out.flows.forEach((flow, i) => {
+    for (const end of ['from', 'to']) if (!screens.includes(flow[end])) report(`flows[${i}].${end}`, `there is no screen "${flow[end]}"; use one of: ${list(screens)}`);
+  });
+}
+
+function inCycle(orders, start) {
+  const seen = new Set();
+  const reaches = (id) => (orders.find((o) => o.id === id)?.waits ?? []).some((next) => {
+    if (next === start) return true;
+    if (seen.has(next)) return false;
+    seen.add(next);
+    return reaches(next);
+  });
+  return reaches(start);
+}
+
+const mentions = (notes, ...names) => notes.some((note) => names.some((name) => new RegExp(`(^|[^a-z0-9-])${name}($|[^a-z0-9-])`, 'i').test(note)));
+
+function plan(report, out, ctx) {
+  const { record, project } = ctx;
+  const { orders } = out;
+  const ids = orders.map((o) => o.id);
+  const decided = record ? scenarios(record, 1) : null;
+  const layoutOut = record?.stage.layout;
+  uniqueIds(report, orders, 'orders');
+
+  orders.forEach((order, i) => {
+    const path = `orders[${i}]`;
+    if (words(order.title) > 8) report(`${path}.title`, 'keep the title to 8 words or fewer');
+    if (order.kind === 'scenario' && !order.scenario) report(`${path}.scenario`, 'a scenario order names its scenario');
+    if (order.kind === 'enabling' && order.scenario) report(`${path}.scenario`, 'an enabling order has no scenario; remove it or make the kind "scenario"');
+    if (!(order.est > 0)) report(`${path}.est`, 'estimate it above zero');
+    for (const key of ['touches', 'done']) if (!order[key].length) report(`${path}.${key}`, 'list at least one');
+    order.waits.forEach((id, j) => {
+      if (!ids.includes(id)) report(`${path}.waits[${j}]`, `there is no order "${id}"`);
+    });
+    if (inCycle(orders, order.id)) report(`${path}.waits`, `"${order.id}" waits for itself through its waits; break the cycle`);
+    for (const [key, known] of [['screens', layoutOut?.screens], ['parts', layoutOut?.parts]]) {
+      order[key].forEach((id, j) => {
+        if (known && !known.some((x) => x.id === id)) report(`${path}.${key}[${j}]`, `the layout has no ${key.slice(0, -1)} "${id}"`);
+      });
+    }
+    const scenario = decided?.find((s) => s.id === order.scenario);
+    if (order.scenario && decided && !scenario) report(`${path}.scenario`, `"${order.scenario}" is not a scenario of slice 1; use one of: ${list(decided.map((s) => s.id))}`);
+    if (scenario) {
+      if (order.est > scenario.cost.hi) report(`${path}.est`, `is larger than the option it implements (at most ${scenario.cost.hi}); move shared work to an enabling order or lower it`);
+      const signoff = project?.playbook?.signoff;
+      const flags = scenario.flags.filter((f) => f === 'release' || !signoff || signoff.includes(f));
+      if (flags.length && order.owner !== 'person') report(`${path}.owner`, `touches ${list(flags)}, so a person starts it: set owner to "person"`);
+    }
+  });
+
+  if (decided) {
+    for (const s of decided) {
+      const covering = orders.filter((o) => o.scenario === s.id).length;
+      if (covering > 1) report('orders', `scenario "${s.id}" has ${covering} orders; keep exactly one`);
+      if (!covering && !mentions(out.notes, s.id, s.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))) {
+        report('orders', `scenario "${s.id}" has no order; add one, or say in notes why "${s.id}" needs none`);
+      }
+    }
+    const planned = orders.reduce((sum, o) => sum + o.est, 0);
+    const { slice1 } = totals(record, project ?? {});
+    if (planned > slice1 + 0.01 && !out.notes.length) report('notes', `the orders add up to ${Number(planned.toFixed(2))}, over the slice's ${slice1}; say why in notes`);
+  }
+  for (const [key, known] of [['screens', layoutOut?.screens], ['parts', layoutOut?.parts]]) {
+    for (const item of known ?? []) {
+      if (!orders.some((o) => o[key].includes(item.id))) report('orders', `no order builds ${key.slice(0, -1)} "${item.id}"; add it to the ${key} of one`);
+    }
+  }
+}
+
+function build(report, out) {
+  if (!out.summary.trim()) report('summary', 'say what was built, or why it stopped');
+  if (!out.done) return;
+  if (out.checks.some((c) => !c.ok)) report('done', 'a check failed, so done is false');
+  if (!out.checks.length) report('checks', 'list the build and test commands you ran');
+  if (!out.files.length) report('files', 'list every file you created or changed');
+}
+
+function review(report, out) {
+  if (out.findings.length > 12) report('findings', 'at most 12; keep what a reviewer would care most about');
+  const serious = out.findings.some((f) => f.sev !== 'minor');
+  if (serious && out.verdict !== 'fix') report('verdict', 'there is a blocker or major finding, so the verdict is "fix"');
+  if (!serious && out.verdict !== 'pass') report('verdict', 'there is no blocker or major finding, so the verdict is "pass"');
+}
+
+function ask(report, out, { project }) {
+  const targets = project?.targets?.map((t) => t.id);
+  if (targets && out.per_target.map((line) => line.target).join() !== targets.join()) {
+    report('per_target', `give one entry per target, in this order: ${list(targets)}`);
+  }
+  out.per_target.forEach((line, i) => {
+    if (!line.shows.trim()) report(`per_target[${i}].shows`, 'say what it shows, or the nearest thing when there is no equivalent');
+  });
+  out.adds.forEach((add, i) => checkCost(report, add.cost, `adds[${i}].cost`));
+  if (project?.research === 'recall' && out.footing !== 'assumed') report('footing', 'nothing was read in recall mode; use "assumed"');
+  if (out.footing === 'read' && !out.sources.length) report('sources', 'an answer you read names its sources');
+}
+
+// ctx.decision is the id of the decision the comment is about.
+function draft(report, out, ctx) {
+  const decision = (ctx.record && allDecisions(ctx.record).find((d) => d.id === ctx.decision)) ?? null;
+  uniqueIds(report, out.versions, 'versions');
+  const asked = Boolean(out.question.trim());
+  if (!asked && !out.versions.length) report('versions', 'draft at least one version, or ask your one question');
+  if (asked && out.versions.length) report('versions', 'ask your question or draft versions, not both');
+  if (out.versions.length > 3) report('versions', 'draft at most three versions');
+  out.versions.forEach((v, i) => {
+    const path = `versions[${i}]`;
+    if (v.id === 'keep') report(`${path}.id`, '"keep" means no change; choose another id');
+    if (v.kind === 'new-option') {
+      if (!v.option) report(`${path}.option`, 'a new-option version carries the whole option');
+      else {
+        if (decision?.options.some((o) => o.id === v.option.id)) report(`${path}.option.id`, `"${v.option.id}" is taken by an option of this decision`);
+        checkOption(report, v.option, `${path}.option`, decision, ctx, catalogNodes(ctx));
+      }
+    }
+    if (v.kind === 'other-option' && !v.pick) report(`${path}.pick`, 'name the option to pick instead');
+    if (v.kind === 'cut' && !v.pick && v.slice !== 1 && v.slice !== 2) report(`${path}.slice`, 'a cut sets slice 1 or 2, or picks the thin option to ship first');
+    if (v.pick && decision && !decision.options.some((o) => o.id === v.pick)) report(`${path}.pick`, `use an option of "${decision.id}": ${list(decision.options.map((o) => o.id))}`);
+  });
+}
+
+function setup(report, out) {
+  if (!out.reply.trim()) report('reply', 'answer in words');
+  out.refused.forEach((r, i) => {
+    if (!Number.isInteger(r.guarantee) || r.guarantee < 1 || r.guarantee > 8) report(`refused[${i}].guarantee`, 'name the guarantee by its number, 1 to 8');
+  });
+}
+
+const CHECKS = { ground, research, facts, decisions, layout, plan, build, review, ask, draft, setup };
+const WRITTEN = ['ground', 'research', 'facts', 'decisions', 'layout', 'plan', 'ask', 'draft'];
+
+/**
+ * Everything wrong with a stage output beyond its shape. An output of the wrong shape returns the
+ * shape errors alone.
+ * @param {string} stageName
+ * @param {{ record?: object, project?: object, catalog?: Array<string|{node: string}>, decision?: string }} ctx
+ * @returns {Problem[]}
+ */
+export function checkStage(stageName, output, ctx = {}) {
+  const shape = validate(STAGES[stageName], output);
+  if (!shape.ok) return shape.errors;
+  const problems = [];
+  const report = (path, msg) => problems.push({ path, msg });
+  CHECKS[stageName](report, output, ctx);
+  if (WRITTEN.includes(stageName)) checkWriting(report, output);
+  return problems;
+}

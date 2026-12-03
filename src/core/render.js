@@ -1,0 +1,588 @@
+// The record rendered into everything that leaves the product. A spec is never typed.
+// Every output opens with the footing line and lists assumptions under "For engineering to confirm".
+
+import checklist from '../../kits/templates/checklist.js';
+import ears from '../../kits/templates/ears.js';
+import gwt from '../../kits/templates/gwt.js';
+import story from '../../kits/templates/story.js';
+import * as shared from '../../kits/templates/shared.js';
+import { blockers, schedule } from './plan.js';
+import {
+  actor, allDecisions, allFacts, assumptions, conventionLines, effects, footingLine, measure, planOrders,
+  readyCheck, scenarios, slicePath, specVersion, totals,
+} from './record.js';
+
+const BUILT_IN = { gwt, ears, story, checklist };
+const STOP_AND_ASK = [
+  'A scenario cannot be met as written',
+  'The change needs something in a sign-off area that is not signed off',
+  'The work is on track to pass the slice budget',
+  'A state turns up that no scenario or convention covers',
+];
+
+// ---------- the template syntax ----------
+
+const SECTION_LINE = /^[ \t]*(\{\{\s*[#^/]\s*[\w.]+\s*\}\})[ \t]*\r?\n/gm;
+const TAG = /\{\{\s*([#^/]?)\s*([\w.]+)\s*\}\}/g;
+
+function parse(template) {
+  const text = template.replace(/\r\n/g, '\n').replace(SECTION_LINE, '$1');
+  const stack = [{ children: [] }];
+  let from = 0;
+  for (const match of text.matchAll(TAG)) {
+    const [tag, mark, name] = match;
+    const top = stack.at(-1);
+    top.children.push(text.slice(from, match.index));
+    from = match.index + tag.length;
+    if (mark === '/') {
+      if (top.name !== name) throw new Error(`Template: {{/${name}}} closes nothing that is open.`);
+      stack.pop();
+    } else {
+      const node = { mark, name, children: [] };
+      top.children.push(node);
+      if (mark) stack.push(node);
+    }
+  }
+  if (stack.length > 1) throw new Error(`Template: {{#${stack.at(-1).name}}} is never closed.`);
+  stack[0].children.push(text.slice(from));
+  return stack[0].children;
+}
+
+// `.` is the item of the section being repeated.
+function lookup(scopes, name) {
+  if (name === '.') return scopes.at(-1);
+  const [first, ...rest] = name.split('.');
+  const scope = scopes.findLast((s) => Object.hasOwn(s, first));
+  return rest.reduce((value, key) => value?.[key], scope?.[first]);
+}
+
+function print(nodes, scopes) {
+  return nodes.map((node) => {
+    if (typeof node === 'string') return node;
+    const value = lookup(scopes, node.name);
+    if (!node.mark) return String(value ?? '');
+    const empty = !value || (Array.isArray(value) && !value.length);
+    if (node.mark === '^') return empty ? print(node.children, scopes) : '';
+    if (empty) return '';
+    return [value].flat().map((item) => print(node.children, [...scopes, item])).join('');
+  }).join('');
+}
+
+/** Fills a template: {{value}}, {{#section}} ... {{/section}}, {{^empty}} ... {{/empty}}. */
+export const fill = (template, context) => print(parse(template), [context]);
+
+const tidy = (text) => `${text.replace(/\n{3,}/g, '\n\n').trim()}\n`;
+
+// ---------- what the outputs say ----------
+
+const oneLine = (text) => String(text).replace(/\s+/g, ' ').trim();
+const STARTERS = /^(A|An|The|They|Their|There|It|No|Each|Every|One|Two|Some|Someone|All|Only|Nothing|Today)\b/;
+// A sentence made ready to sit inside another one: no final period, and a small first letter
+// when it opens with an ordinary word rather than a name.
+const clause = (text) => {
+  const bare = oneLine(text).replace(/\.$/, '');
+  return STARTERS.test(bare) ? bare.charAt(0).toLowerCase() + bare.slice(1) : bare;
+};
+const day = (at) => /^\d{4}-\d\d-\d\d/.exec(at)?.[0] ?? at;
+const amount = (n, unit) => `${n} ${n === 1 ? unit.replace(/s$/, '') : unit}`;
+const capitalize = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+const names = (list) => list.map((x) => x.name).join(', ') || 'nothing';
+
+function wordsOf(project) {
+  const own = project.playbook?.words ?? {};
+  const slice = own.slice ?? 'slice';
+  const order = own['work order'] ?? 'work order';
+  return { slice, Slice: capitalize(slice), order, Order: capitalize(order) };
+}
+
+const summaryOf = (record) => oneLine(record.brief.text.split('\n').find((l) => l.trim() && !l.startsWith('#'))?.replace(/^[-*] /, '') ?? record.title);
+
+const decisionOf = (record, id) => allDecisions(record).find((d) => d.id === id);
+const optionOf = (record, decisionId, optionId) => decisionOf(record, decisionId).options.find((o) => o.id === optionId);
+
+const sentences = (scenario) => ({
+  given: oneLine(scenario.given),
+  when: oneLine(scenario.when),
+  then: oneLine(scenario.then),
+  givenClause: clause(scenario.given),
+  whenClause: clause(scenario.when),
+  thenClause: clause(scenario.then),
+});
+
+const priced = (project, { cost }) => ({
+  cost: amount(cost.n, project.unit ?? 'days'),
+  range: cost.lo === cost.hi ? 'firm' : `${cost.lo} to ${cost.hi}`,
+});
+
+const isByConvention = (scenario) => scenario.kind === 'settled';
+
+// A scenario by convention has a source where a decided one has a choice.
+const conventionView = (project, scenario, n) => ({
+  n,
+  id: scenario.id,
+  title: oneLine(scenario.title).replace(/\.$/, ''),
+  system: false,
+  standIn: false,
+  fullName: '',
+  ...sentences(scenario),
+  ...priced(project, scenario),
+  source: scenario.source,
+  states: [],
+});
+
+function scenarioView(record, project, scenario, n) {
+  if (isByConvention(scenario)) return conventionView(project, scenario, n);
+  const decision = decisionOf(record, scenario.id);
+  const option = optionOf(record, scenario.id, scenario.option);
+  const choice = record.choices[scenario.id];
+  const full = scenario.standIn ? optionOf(record, scenario.id, scenario.standIn) : null;
+  return {
+    n,
+    id: scenario.id,
+    title: decision.title,
+    system: decision.kind === 'system',
+    standIn: Boolean(full),
+    fullName: full?.name ?? '',
+    ...sentences(scenario),
+    choice: option.name,
+    ...priced(project, scenario),
+    reason: decision.proposed === option.id ? oneLine(decision.reason) : '',
+    tradeoff: oneLine(option.tradeoff),
+    setAside: names(decision.options.filter((o) => o !== option && o.id !== scenario.standIn)),
+    by: choice?.by ?? '',
+    on: choice ? day(choice.at) : '',
+    states: scenario.states.map((s) => ({ state: capitalize(s.s), text: oneLine(s.text) })),
+  };
+}
+
+function outOfScopeList(record, project, now, later) {
+  const deferred = [];
+  const against = [];
+  for (const s of now) {
+    const decision = decisionOf(record, s.id);
+    for (const o of decision.options.filter((x) => x.id !== s.option)) {
+      if (o.id === s.standIn) deferred.push({ name: o.name, why: `waits in ${wordsOf(project).slice} 2` });
+      else against.push({ name: o.name, why: `decided against, ${decision.title.toLowerCase()}` });
+    }
+  }
+  for (const s of later.filter((x) => !now.some((y) => y.id === x.id))) {
+    deferred.push({ name: optionOf(record, s.id, s.option).name, why: `waits in ${wordsOf(project).slice} 2` });
+  }
+  const inForce = effects(record);
+  const dropped = inForce.filter((e) => e.t === 'drops' && decisionOf(record, e.d))
+    .map((e) => ({ name: decisionOf(record, e.d).title, why: `not needed: ${e.why}` }));
+  const kept = inForce.filter((e) => e.t === 'targets').at(-1)?.keep;
+  const targets = kept ? (project.targets ?? []).filter((t) => !kept.includes(t.id)).map((t) => ({ name: t.id, why: 'not a target of this feature' })) : [];
+  return [...deferred, ...against, ...dropped, ...targets];
+}
+
+const FACT_STATE = {
+  confirmed: (e) => `confirmed by ${e.by}, ${day(e.at)}`,
+  assumed: () => 'assumed, not yet confirmed',
+  asked: () => 'waiting for engineering to price it',
+};
+
+const background = (record) => allFacts(record).map((fact) => {
+  const entry = record.facts[fact.id];
+  return {
+    question: fact.q,
+    answer: fact.answers.find((a) => a.id === entry?.answer)?.label ?? 'Not answered',
+    how: entry ? FACT_STATE[entry.state](entry) : `proposed: ${fact.answers.find((a) => a.id === fact.proposed).label}`,
+  };
+});
+
+// The plain rules. A settled line with a `then` is behavior and is listed with the scenarios.
+function settledList(record) {
+  const { research, decisions, ground } = record.stage;
+  const built = conventionLines(record);
+  const lines = [
+    ...(research?.settled ?? []).filter((l) => !built.some((b) => b.id === l.id)),
+    ...(decisions?.settled ?? []).filter((l) => !l.then),
+    ...(ground?.conventions ?? []).map((c) => ({ ...c, source: c.ref ?? 'the project' })),
+  ].map((l) => ({ text: oneLine(l.text), source: l.source, footing: l.footing }));
+  return lines.filter((l, i) => lines.findIndex((x) => x.text === l.text) === i);
+}
+
+function commentList(record, state) {
+  return record.comments.filter((c) => c.state === state).map((c) => ({
+    author: c.author,
+    on: `${c.on.kind} ${c.on.ref}`,
+    text: oneLine(c.text),
+    outcome: c.outcome === 'keep' ? 'kept as it is' : c.versions.find((v) => v.id === c.outcome)?.name ?? '',
+    backers: [c.backedBy.product, c.backedBy.engineering].filter(Boolean).join(' and '),
+  }));
+}
+
+function handoffLine(record) {
+  const { handoff } = record;
+  if (!handoff) return '';
+  const accepted = handoff.accepted ? ` Accepted by ${handoff.accepted.by} on ${day(handoff.accepted.at)}.` : '';
+  return `Handed off by ${handoff.by} on ${day(handoff.at)}, spec version ${handoff.version}.${accepted}`;
+}
+
+/** Everything a template can name. */
+function contextOf(record, project) {
+  const now = scenarios(record, 1);
+  const decided = now.filter((s) => !isByConvention(s));
+  const later = scenarios(record, 2);
+  const size = totals(record, project);
+  const check = readyCheck(record, project);
+  const words = wordsOf(project);
+  const layout = record.stage.layout;
+  const lists = {
+    ready: check.map((l) => ({ mark: l.pass ? 'x' : ' ', label: l.label, detail: l.detail })),
+    background: background(record),
+    scenarios: decided.map((s, i) => scenarioView(record, project, s, i + 1)),
+    byConvention: now.filter(isByConvention).map((s, i) => conventionView(project, s, decided.length + i + 1)),
+    slice2: later.map((s, i) => ({
+      ...scenarioView(record, project, s, i + 1),
+      why: now.some((x) => x.id === s.id) ? 'the full version of a stand-in' : 'moved out of the first ' + words.slice,
+    })),
+    open: [1, 2].flatMap((slice) => slicePath(record, slice)
+      .filter((d) => !record.choices[d.id])
+      .map((d) => ({ title: d.title, slice, choices: names(d.options) })))
+      .filter((o, i, all) => all.findIndex((x) => x.title === o.title) === i),
+    outOfScope: outOfScopeList(record, project, decided, later),
+    screens: (layout?.screens ?? []).map((s) => ({
+      name: s.name,
+      route: s.route,
+      states: s.states.map((x) => `${x.target}/${x.state}${x.same_as ? ` as ${x.same_as}` : ''}`).join(', '),
+    })),
+    parts: (layout?.parts ?? []).map((p) => ({ name: p.name, id: p.id, builtWith: p.built_with, footing: p.footing })),
+    settled: settledList(record),
+    comments: commentList(record, 'settled'),
+    openComments: commentList(record, 'open'),
+    signoffs: record.signoffs
+      .filter((s) => now.some((x) => x.id === s.decision && x.option === s.option))
+      .map((s) => ({ option: optionOf(record, s.decision, s.option).name, flag: s.flag, by: s.by })),
+    exceptions: record.exceptions.map((x) => ({ by: x.by, why: oneLine(x.why) })),
+    assumptions: assumptions(record).map((a) => ({ text: oneLine(a.text) })),
+  };
+  const flags = Object.fromEntries(Object.entries(lists).map(([name, list]) => [`has${capitalize(name)}`, list.length > 0]));
+  const unit = size.unit;
+  return {
+    ...lists,
+    ...flags,
+    words,
+    title: record.title,
+    summary: summaryOf(record),
+    footing: footingLine(record),
+    sliceCount: later.length ? 2 : 1,
+    size: size.allowance === null ? amount(size.slice1, unit) : `${size.slice1} of ${amount(size.allowance, unit)}`,
+    readyResult: check.every((l) => l.pass) ? 'passed' : 'not passed',
+    failing: check.filter((l) => !l.pass),
+    handoff: handoffLine(record),
+    measure: measure(record),
+    actor: actor(record),
+  };
+}
+
+// ---------- spec ----------
+
+function templateOf(project) {
+  const name = project.playbook?.template ?? 'gwt';
+  if (Object.hasOwn(BUILT_IN, name)) return BUILT_IN[name];
+  if (typeof project.templateText === 'string') return project.templateText;
+  throw new Error(`The spec template "${name}" is not built in. Load that file into project.templateText.`);
+}
+
+const uses = (template, name) => new RegExp(`\\{\\{\\s*[#^]?\\s*${name}\\b`).test(template);
+
+// What the product guarantees, appended when a team's template has no place for it.
+function guarantees(template, body, context) {
+  const said = (s) => ['given', 'when', 'then'].every((k) => body.includes(s[k]) || body.includes(s[`${k}Clause`]));
+  const unsaid = context.scenarios.filter((s) => !said(s));
+  const blocks = [
+    [unsaid.length, shared.asDecided, { ...context, scenarios: unsaid }],
+    [!uses(template, 'byConvention'), shared.asByConvention],
+    [!uses(template, 'size') || !uses(template, 'readyResult'), shared.status],
+    [!uses(template, 'setAside') || !uses(template, 'by'), shared.decisionRecord],
+    [!uses(template, 'outOfScope'), shared.outOfScope],
+    [!uses(template, 'open'), shared.notDecided],
+    [!uses(template, 'settled'), shared.settled],
+    [!body.includes('For engineering to confirm'), shared.confirm],
+  ];
+  return blocks.filter(([missing]) => missing).map(([, block, own]) => fill(block, own ?? context));
+}
+
+/** Markdown, in the project's template: 'gwt', 'ears', 'story', 'checklist' or its own file. */
+export function renderSpec(record, project) {
+  const template = templateOf(project);
+  const context = contextOf(record, project);
+  const body = fill(template, context);
+  return tidy([context.footing, body, ...guarantees(template, body, context)].join('\n\n'));
+}
+
+// ---------- .feature ----------
+
+const commented = (heading, lines) => (lines.length ? ['', `# ${heading}`, ...lines.map((l) => `# - ${l}`)] : []);
+
+export function renderFeature(record, project) {
+  const c = contextOf(record, project);
+  const lines = [
+    `# ${c.footing}`,
+    `# ${c.title}, ${c.words.slice} 1 of ${c.sliceCount}. ${c.size}. Ready check: ${c.readyResult}.`,
+    ...c.background.map((b) => `# Background: ${b.question} ${b.answer} (${b.how})`),
+    ...(c.measure ? [`# Works if: ${c.measure}`] : []),
+    `Feature: ${c.title}`,
+    `  ${c.summary}`,
+  ];
+  const scenario = (s, tags, notes = []) => lines.push('', ...(tags.length ? [`  ${tags.join(' ')}`] : []), `  Scenario: ${s.title}`,
+    ...notes.map((note) => `    # ${note}`), `    Given ${s.givenClause}`, `    When ${s.whenClause}`, `    Then ${s.thenClause}`);
+  for (const s of c.scenarios) scenario(s, [s.system && '@system', s.standIn && '@stand-in'].filter(Boolean));
+  if (c.byConvention.length) lines.push('', '  # Scenarios by convention. Nobody has to decide these.');
+  for (const s of c.byConvention) scenario(s, ['@convention'], [`By convention: ${s.source}`]);
+  lines.push(...commented('Out of scope. Do not build.', c.outOfScope.map((o) => `${o.name}: ${o.why}`)));
+  lines.push(...commented('Not decided', c.open.map((o) => o.title)));
+  lines.push('', '# For engineering to confirm', ...(c.assumptions.length ? c.assumptions.map((a) => `# - ${a.text}`) : ['# Nothing is assumed.']));
+  return `${lines.join('\n')}\n`;
+}
+
+// ---------- work orders ----------
+
+const section = (heading, lines) => (lines.length ? [`## ${heading}`, '', ...lines, ''] : []);
+const bullets = (items) => items.map((item) => `- ${item}`);
+const confirmSection = (c) => section('For engineering to confirm', c.assumptions.length ? bullets(c.assumptions.map((a) => a.text)) : ['Nothing is assumed.']);
+
+/** Every work order with what the plan works out about it. */
+function ordersOf(record, project) {
+  const orders = planOrders(record);
+  const plan = schedule(orders, { inflight: project.playbook?.inflight });
+  const after = blockers(orders);
+  const before = (id, seen = new Set()) => {
+    for (const b of after.get(id)) {
+      if (!seen.has(b.id)) {
+        seen.add(b.id);
+        before(b.id, seen);
+      }
+    }
+    return seen;
+  };
+  const now = scenarios(record, 1);
+  const version = specVersion(record);
+  const list = orders.map((order) => {
+    const scenario = now.find((s) => s.id === order.scenario) ?? null;
+    const row = plan.rows.find((r) => r.id === order.id);
+    const flags = (scenario?.flags ?? []).filter((f) => f === 'release' || !project.playbook?.signoff || project.playbook.signoff.includes(f));
+    return {
+      order,
+      scenario,
+      state: record.orders[order.id]?.state ?? 'draft',
+      question: record.orders[order.id]?.question ?? null,
+      personBecause: order.owner !== 'person' ? null : flags.length ? `it touches ${flags.join(', ')}` : 'the plan gives it to a person',
+      blockedBy: after.get(order.id).map((b) => ({ id: b.id, why: b.file ? `both change ${b.file}` : 'it must be merged first' })),
+      parallelWith: orders.filter((o) => o.id !== order.id && !before(order.id).has(o.id) && !before(o.id).has(order.id)).map((o) => o.id),
+      doNotBuild: [...order.dont, ...(scenario?.option
+        ? decisionOf(record, scenario.id).options.filter((o) => o.id !== scenario.option)
+          .map((o) => `${o.name} (${o.id === scenario.standIn ? `waits in ${wordsOf(project).slice} 2` : 'decided against'})`)
+        : [])],
+      start: row.start,
+      end: row.end,
+      lane: row.lane,
+      version,
+    };
+  });
+  return { list, plan };
+}
+
+// What the program checks once an order is built.
+function checkLines(order, layout) {
+  const ids = order.parts.map((id) => `\`${id}\``).join(', ');
+  const captured = order.screens.map((id) => layout?.screens.find((s) => s.id === id)).filter(Boolean)
+    .map((s) => `Route \`${s.route}\` is captured in ${s.states.map((x) => `${x.target}/${x.state}`).join(', ')}`);
+  const lines = [...(ids ? [`Place each part id as an accessibility identifier: ${ids}`] : []), ...captured];
+  return bullets(lines.length ? lines : ['No part or screen to check. The lines under Done when are the check.']);
+}
+
+// An order is read on its own and several are read together, so it asks only about what it builds on.
+// Its components are named by part: what each is built with stands under "Screens and parts".
+function orderAssumptions(record, order, parts) {
+  const byConvention = new Set(conventionLines(record).map((l) => l.id));
+  const shared = assumptions(record)
+    .filter((a) => a.kind !== 'component' && !(byConvention.has(a.id) && a.id !== order.scenario))
+    .map((a) => ({ text: oneLine(a.text) }));
+  const own = parts.filter((p) => p.footing === 'assumed').map((p) => `\`${p.id}\``);
+  return own.length ? [...shared, { text: `The components marked assumed under "Screens and parts": ${own.join(', ')}` }] : shared;
+}
+
+export function renderOrder(record, project, orderId) {
+  const item = ordersOf(record, project).list.find((x) => x.order.id === orderId);
+  if (!item) throw new Error(`There is no work order "${orderId}".`);
+  const c = contextOf(record, project);
+  const { order, scenario } = item;
+  const layout = record.stage.layout;
+  const inline = (values) => `[${values.join(', ')}]`;
+  const front = [
+    '---',
+    `id: ${order.id}`,
+    `title: ${JSON.stringify(order.title)}`,
+    `feature: ${JSON.stringify(record.title)}`,
+    'slice: 1',
+    `kind: ${order.kind}`,
+    ...(scenario ? [`scenario: ${scenario.id}`] : []),
+    `status: ${item.state}`,
+    `estimate: ${order.est}`,
+    `unit: ${project.unit ?? 'days'}`,
+    `can_take: ${order.owner}`,
+    `blocked_by: ${inline(item.blockedBy.map((b) => b.id))}`,
+    `parallel_with: ${inline(item.parallelWith)}`,
+    'touches:',
+    ...order.touches.map((t) => `  - ${JSON.stringify(t)}`),
+    `screens: ${inline(order.screens)}`,
+    `parts: ${inline(order.parts)}`,
+    `spec_version: ${item.version}`,
+    '---',
+  ];
+  const view = scenario && scenarioView(record, project, scenario, 1);
+  const criteria = view
+    ? [`Given ${view.givenClause}`, `When ${view.whenClause}`, `Then ${view.thenClause}`,
+      ...(view.source ? ['', `By convention: ${view.source}.`] : [])]
+    : ['This is enabling work. It has no scenario of its own; the orders that wait for it do.'];
+  const screens = order.screens.map((id) => layout?.screens.find((s) => s.id === id)).filter(Boolean)
+    .map((s) => `Screen ${s.name} (\`${s.route}\`)`);
+  const placed = order.parts.map((id) => layout?.parts.find((p) => p.id === id)).filter(Boolean);
+  const parts = placed.map((p) => `\`${p.id}\` ${p.name}: ${p.built_with} (${p.footing})`);
+  const body = [
+    c.footing,
+    '',
+    `# ${order.title}`,
+    '',
+    `Build this one ${c.words.order} in ${project.name ?? record.title}, and nothing else. One pull request.`,
+    '',
+    ...(item.personBecause ? [`A person starts this one: ${item.personBecause}.`, ''] : []),
+    ...(view?.standIn ? [`This is a stand-in. Keep it simple. ${view.fullName} waits in ${c.words.slice} 2.`, ''] : []),
+    ...(item.question ? section('Open question', [item.question]) : []),
+    ...section('Goal', [order.goal]),
+    ...section('Acceptance criteria', criteria),
+    ...section('States', bullets(view ? view.states.map((s) => `${s.state}: ${s.text}`) : [])),
+    ...section('Screens and parts', bullets([...screens, ...parts])),
+    ...section('Files', [...bullets(order.touches), '', 'A change outside this list is scope drift. Say why in the pull request, or stop and ask.']),
+    ...section('Waits for', bullets(item.blockedBy.map((b) => `${b.id}: ${b.why}`))),
+    ...section('Conventions to follow', bullets(c.settled.map((s) => s.text))),
+    ...section('Do not build', bullets(item.doNotBuild)),
+    ...section('Stop and ask a person when', bullets(order.stop)),
+    ...section('Done when', bullets(order.done)),
+    ...confirmSection({ assumptions: orderAssumptions(record, order, placed) }),
+    ...section('Check', checkLines(order, layout)),
+  ];
+  return tidy([...front, '', ...body].join('\n'));
+}
+
+// ---------- backlog.json ----------
+
+function sliceStatus(record, ready) {
+  if (Object.values(record.orders).some((o) => o.state === 'question')) return 'question open';
+  if (!record.handoff) return ready === 'passed' ? 'ready to hand off' : 'drafted';
+  return record.handoff.accepted || record.handoff.released ? 'released' : 'waiting for engineering';
+}
+
+export function renderBacklog(record, project) {
+  const c = contextOf(record, project);
+  const { list, plan } = ordersOf(record, project);
+  const size = totals(record, project);
+  const playbook = project.playbook ?? {};
+  const without = scenarios(record, 1).filter((s) => !list.some((x) => x.order.scenario === s.id));
+  return {
+    footing: c.footing,
+    feature: record.title,
+    app: project.name ?? record.title,
+    slice: {
+      number: 1,
+      of: c.sliceCount,
+      size: size.slice1,
+      allowance: size.allowance,
+      unit: size.unit,
+      ready_check: c.readyResult,
+      status: sliceStatus(record, c.readyResult),
+      handed_off: record.handoff ? { by: record.handoff.by, at: record.handoff.at } : null,
+      accepted: record.handoff?.accepted ?? null,
+      spec_version: specVersion(record),
+    },
+    rules: { in_flight: playbook.inflight ?? 2, engineer_accepts: playbook.acceptance !== false },
+    plan: {
+      length_end_to_end: plan.days,
+      length_one_at_a_time: Math.round(list.reduce((sum, x) => sum + x.order.est, 0) * 100) / 100,
+      waves: plan.waves,
+    },
+    work_orders: list.map((x) => ({
+      id: x.order.id,
+      title: x.order.title,
+      kind: x.order.kind,
+      scenario: x.scenario?.id ?? null,
+      choice: x.scenario?.option ? optionOf(record, x.scenario.id, x.scenario.option).name : null,
+      by_convention: x.scenario?.source ?? null,
+      status: x.state,
+      question: x.question,
+      estimate: x.order.est,
+      can_take: x.order.owner,
+      person_first_because: x.personBecause,
+      stand_in: Boolean(x.scenario?.standIn),
+      goal: x.order.goal,
+      given: x.scenario?.given ?? null,
+      when: x.scenario?.when ?? null,
+      then: x.scenario?.then ?? null,
+      blocked_by: x.blockedBy,
+      parallel_with: x.parallelWith,
+      touches: x.order.touches,
+      screens: x.order.screens,
+      parts: x.order.parts,
+      do_not_build: x.doNotBuild,
+      stop_and_ask: x.order.stop,
+      done: x.order.done,
+      start: x.start,
+      end: x.end,
+      lane: x.lane,
+      spec_version: x.version,
+    })),
+    no_build_work: without.map((s) => ({ scenario: s.id, title: s.title, then: s.then })),
+    scenarios_by_convention: c.byConvention.map((s) => ({ scenario: s.id, title: s.title, given: s.given, when: s.when, then: s.then, source: s.source, cost: s.cost })),
+    slice_2: c.slice2.map((s) => ({ scenario: s.id, title: s.title, choice: s.choice, cost: s.cost })),
+    not_decided: c.open.map((o) => o.title),
+    out_of_scope: c.outOfScope,
+    conventions: c.settled.map((s) => s.text),
+    plan_notes: record.stage.plan?.notes ?? [],
+    for_engineering_to_confirm: c.assumptions.map((a) => a.text),
+  };
+}
+
+// ---------- agent brief ----------
+
+export function renderBrief(record, project) {
+  const c = contextOf(record, project);
+  const unit = project.unit ?? 'days';
+  const criteria = (list) => list.flatMap((s) => [
+    `${s.n}. ${s.title}${s.system ? ' (system, no screen change)' : ''}${s.source ? ` (${s.source})` : ''}`,
+    `   Given ${s.givenClause}`,
+    `   When ${s.whenClause}`,
+    `   Then ${s.thenClause}`,
+    ...s.states.map((x) => `   ${x.state} state: ${x.text}`),
+    ...(s.standIn ? [`   Note: a stand-in. Keep it simple. ${s.fullName} is planned for ${c.words.slice} 2.`] : []),
+    '',
+  ]).slice(0, -1);
+  const stop = [...new Set([...STOP_AND_ASK, ...(project.playbook?.stop ?? []), ...planOrders(record).flatMap((o) => o.stop)])];
+  const { allowance } = totals(record, project);
+  const lines = [
+    c.footing,
+    '',
+    `# Task: ${c.title}, ${c.words.slice} 1 of ${c.sliceCount}`,
+    '',
+    `Build the scenarios below in ${project.name ?? c.title}, and nothing else.`,
+    `Size: ${c.size}.${allowance === null ? '' : ` The limit for one ${c.words.slice} is ${amount(allowance, unit)}.`}`,
+    `Ready check: ${c.readyResult}.${c.failing.map((l) => ` ${l.label}: ${l.detail}.`).join('')}`,
+    '',
+    ...section('Background', bullets([...c.background.map((b) => `${b.question} ${b.answer} (${b.how})`), ...(c.measure ? [`Works if: ${c.measure}`] : [])])),
+    ...section('Acceptance criteria', criteria(c.scenarios)),
+    ...section('Scenarios by convention', criteria(c.byConvention)),
+    ...section('Layouts and components', bullets([
+      ...c.screens.map((s) => `Screen ${s.name} (\`${s.route}\`): ${s.states}`),
+      ...c.parts.map((p) => `\`${p.id}\` ${p.name}: ${p.builtWith} (${p.footing})`),
+    ])),
+    ...section('Conventions to follow', bullets(c.settled.map((s) => s.text))),
+    ...section('Out of scope. Do not build.', bullets(c.outOfScope.map((o) => `${o.name} (${o.why})`))),
+    ...section('Not decided. Ask before building.', bullets(c.open.map((o) => o.title))),
+    ...section('Signed off by engineering', bullets(c.signoffs.map((s) => `${s.option} (${s.flag}): ${s.by}`))),
+    ...section('Stop and ask a person when', bullets(stop)),
+    ...confirmSection(c),
+  ];
+  return tidy(lines.join('\n'));
+}
