@@ -20,6 +20,9 @@ New files are picked up by the scripts; nothing to register.
   format. Do not add another store.
 - Views read `store.data`. They change it only with `store.update { $0.doSomething(...) }`, where
   `doSomething` is a tested method in `App/Model/`. Passing UI state (a draft, an open sheet) is `@State`.
+- A sheet that more than one screen opens is presented once, from the view above those screens,
+  with one `@State` for what it shows. Each screen only sets that state. Never copy a sheet's
+  presentation and its save logic into two screens.
 - Use `store.today`, never `Date()`. Store calendar days as `yyyy-MM-dd` strings; `Launch.day` parses them.
 - Once real data exists, new stored properties are optional, or old files no longer decode.
 

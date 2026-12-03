@@ -160,7 +160,9 @@ function specKitBlock(project, record) {
   return [
     '## From Spec Kit',
     "Spec Kit's `specify` and `clarify` commands ran on this brief before you. Use what they wrote:",
-    '- Every functional requirement and acceptance scenario in its spec is behavior the brief requires. Each ends as a decision or as a settled line.',
+    '- A functional requirement or an acceptance scenario of its spec that the brief also asks for is behavior the brief requires. Each ends as a decision or as a settled line.',
+    '- What its spec adds that the brief does not ask for is a suggestion written by a model, not a requirement. Treat it like anything else the brief does not ask for: asked last, with `must: false`, or left out.',
+    '- Its spec is never the footing of a line. Name the brief, the project file or the convention that settles the line in `source`. If nothing but its spec says so, the footing is `assumed`.',
     '- Each clarifying question is a candidate decision. Keep it only if it passes the three tests of a decision; you still price and draw its options. A question that fails the tests is settled with the recommended answer, with "Spec Kit clarify" in its `source`.',
     '- Its edge cases are candidates for the edges a rule states in its Then.',
     '',

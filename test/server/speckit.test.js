@@ -74,6 +74,9 @@ test('turned on, its two commands run before decisions, in a folder that holds t
   assert.match(prompt, /## From Spec Kit\n/);
   assert.ok(prompt.includes('- **FR-001**: A person can add a habit.'));
   assert.ok(prompt.includes(JSON.stringify(QUESTIONS)));
+  // What Spec Kit adds on its own is a suggestion: it is never required and never the footing of a line.
+  assert.match(prompt, /adds that the brief does not ask for is a suggestion written by a model/);
+  assert.match(prompt, /Its spec is never the footing of a line\./);
 
   // Its time and tokens are a run of their own, so the decide round can be compared with and without it.
   const run = ctx.record.runs.find((r) => r.stage === 'speckit');

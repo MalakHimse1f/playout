@@ -59,6 +59,7 @@ If any fails, it is settled.
 - `basis`, `tradeoff`, `evidence`, `reason`: at most 15 words each. A state's `text`: at most 12 words, and 6 for `na`.
 - Never offer an option the team rules exclude.
 - If the thin options and the settled scenarios together cost more than the allowance, say so in `notes`. Do not make a required decision optional to fit.
+- A note is true whichever option is chosen: the spec prints every note for engineering to confirm. What only one option needs (the edges of a count that only that option has) is said in that option's Then, never in a note.
 
 ## Quality bar
 - Two options that differ only in wording are one option.
