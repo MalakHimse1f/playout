@@ -1,5 +1,5 @@
-// Which wireframes the Decide canvas and Layout have on screen, for the comment pins (pins.js), and the thread
-// of a pin in Layout, which has no room for it in its right pane.
+// What the Decide canvas, the Scope board and Layout have on screen to comment on, for the comment pins (pins.js),
+// and the thread of a pin in Layout, which has no room for it in its right pane.
 
 import * as R from '/core/record.js';
 import { drawnIn } from '../decide/draw.js';
@@ -8,17 +8,74 @@ import { wireOf } from '../layout/model.js';
 import { clear, h, icon, keys, toast } from '../ui.js';
 import { createPins } from './pins.js';
 
-/** The option wireframes on the Decide canvas. A pin on one belongs to its option. */
-export function decideDrawings(ctx, host) {
+// The words of a play-out: where each is written, what the pin is called and which line it is.
+const WORDS = [
+  ['.dc-given', 'given', 'The Given, as written'],
+  ['.dc-when', 'when', 'The When, as written'],
+  ['.dc-then', 'then', 'The Then, as written'],
+  ['.dc-sys-then', 'then', 'The Then, as written', 1], // large, where no screen is drawn for the option
+];
+
+/**
+ * The Decide canvas: each option's wireframe, the Given, When and Then in words, and the steps of the flow, in the
+ * list on the left and in the summary once every decision is made. A pin on a wireframe or a Then belongs to its
+ * option, one on a Given or a When to its decision.
+ */
+export function decideDrawings(ctx, host, list) {
   return () => {
     const { view, project } = ctx.state.get();
-    return [...host.querySelectorAll('.dc-opt-fr > .dc-frame:not(.dc-frame-x)')].flatMap((el) => {
-      const decision = view?.decisions.find((d) => d.id === el.closest('.dc-stage')?.dataset.d);
+    if (!view) return [];
+    const decisionOf = (id) => view.decisions.find((d) => d.id === id);
+
+    const frames = [...host.querySelectorAll('.dc-opt-fr > .dc-frame:not(.dc-frame-x)')].flatMap((el) => {
+      const decision = decisionOf(el.closest('.dc-stage')?.dataset.d);
       const option = decision?.options.find((o) => o.id === el.closest('.dc-opt').dataset.o);
       if (!option) return [];
       const ref = `${decision.id}/${option.id}`;
       const { target, state } = drawnIn(decision, project?.settings ?? {});
-      return [{ el, on: { kind: 'option', ref }, target, state, wire: option.wire, about: `${decision.title}: ${option.name}`, holds: (c) => c.on.kind === 'option' && c.on.ref === ref }];
+      return [{ el, on: { kind: 'option', ref }, target, state, wire: option.wire, about: `${decision.title}: ${option.name}`, holds: (c) => !c.pin.at && c.on.kind === 'option' && c.on.ref === ref }];
+    });
+
+    const words = WORDS.flatMap(([selector, at, label, n]) => [...host.querySelectorAll(`.dc-stage ${selector}`)].flatMap((el) => {
+      const decision = decisionOf(el.closest('.dc-stage').dataset.d);
+      const option = at === 'then' ? decision?.options.find((o) => o.id === el.closest('.dc-opt')?.dataset.o) : null;
+      if (!decision || (at === 'then' && !option)) return [];
+      const on = option ? { kind: 'option', ref: `${decision.id}/${option.id}` } : { kind: 'decision', ref: decision.id };
+      return [{
+        el, on, at, label, n, about: option ? `${decision.title}: ${option.name}` : decision.title,
+        holds: (c) => c.pin.at === at && c.pin.n === n && c.on.kind === on.kind && c.on.ref === on.ref,
+      }];
+    }));
+
+    const step = (el, pane) => {
+      const decision = decisionOf(el.dataset.step);
+      return decision ? [stepCard(el, { kind: 'decision', ref: decision.id }, 'step', 'Step', decision.title, pane)] : [];
+    };
+    return [
+      ...frames, ...words,
+      ...[...host.querySelectorAll('[data-step]')].flatMap((el) => step(el)),
+      ...[...list.querySelectorAll('[data-step]')].flatMap((el) => step(el, list.closest('.left') ?? list)),
+    ];
+  };
+}
+
+/** A card or a step: it carries one badge for everything said about it, so a pin on it is only ever new. */
+const stepCard = (el, on, at, label, about, pane) => ({
+  el, on, at, label, about, pane, badge: true,
+  holds: (c) => c.on.ref === on.ref || c.on.ref.startsWith(`${on.ref}/`),
+});
+
+/** The cards of the Scope board: a decision's, or a line's that is settled by convention. */
+export function scopeDrawings(ctx, host) {
+  return () => {
+    const { view } = ctx.state.get();
+    if (!view) return [];
+    return [...host.querySelectorAll('.sco-card[data-d]')].flatMap((el) => {
+      const key = el.dataset.d;
+      const line = key.startsWith('conv:') ? key.slice(5) : null;
+      const found = line ? view.record.stage.decisions?.settled?.find((l) => l.id === line) : view.decisions.find((d) => d.id === key);
+      if (!found) return [];
+      return [stepCard(el, { kind: line ? 'decision' : 'scope', ref: found.id }, 'card', 'Scope card', found.title ?? found.text)];
     });
   };
 }

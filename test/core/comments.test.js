@@ -162,3 +162,58 @@ test('the spec, the scenario and the work order show that a comment is open', ()
   const asked = R.setOrderState(fixture(), 'history', 'question', agent, 'Which month first?').record;
   assert.doesNotMatch(renderOrder(asked, project(), 'history'), /Open comments/);
 });
+
+const spot = (at, label, more = {}) => ({ x: 0.5, y: 0.25, label, at, ...more });
+const wording = spot('given', 'The Given, as written');
+
+test('a pin on words, a card or a step keeps which it is, and no device', () => {
+  const kept = (target, p) => say(target, 'x', eng, { pin: p })(fixture()).record.comments[0].pin;
+  assert.deepEqual(kept(on('decision', 'history'), { ...wording, target: 'iphone', part: 'no', n: 0 }), wording);
+  assert.deepEqual(kept(on('decision', 'history'), spot('when', 'The When, as written')), spot('when', 'The When, as written'));
+  assert.deepEqual(kept(on('option', 'frequency/weekdays'), spot('then', 'The Then, as written', { n: 1 })), spot('then', 'The Then, as written', { n: 1 }));
+  assert.deepEqual(kept(on('scope', 'history'), spot('card', 'Scope card')), spot('card', 'Scope card'));
+  assert.deepEqual(kept(on('decision', 'check-in'), spot('card', 'Scope card')), spot('card', 'Scope card'));
+  assert.deepEqual(kept(on('decision', 'history'), spot('step', 'Step')), spot('step', 'Step'));
+});
+
+test('a pin on words or a card is refused where there is no such thing', () => {
+  for (const [target, p] of [
+    [on('option', 'frequency/weekdays'), wording], [on('decision', 'history'), spot('then', 'x')], [on('screen', 'today'), spot('card', 'x')],
+    [on('option', 'frequency/weekdays'), spot('step', 'x')], [on('decision', 'history'), spot('elsewhere', 'x')], [on('decision', 'history'), spot('toString', 'x')],
+  ]) {
+    assert.throws(() => say(target, 'x', eng, { pin: p })(fixture()), /A pin on words or a card/, `${target.kind} ${p.at}`);
+  }
+  for (const bad of [{ ...wording, x: -0.1 }, { ...wording, y: undefined }, { ...wording, label: '' }]) {
+    assert.throws(() => say(on('decision', 'history'), 'x', eng, { pin: bad })(fixture()), /A pin has a spot: x and y/, JSON.stringify(bad));
+  }
+});
+
+test('a comment pinned on words or a card holds its decision, is withdrawn, and closes with its step', () => {
+  const held = say(on('scope', 'history'), 'Too big.', eng, { pin: spot('card', 'Scope card') })(fixture()).record;
+  assert.throws(() => R.choose(held, 'history', 'week', product), /open comment/);
+  assert.equal(R.aboutWords(held, held.comments[0]).endsWith(', at “Scope card”'), true);
+  assert.equal(R.locked(R.withdraw(held, 'c1', eng).record, 'history'), null);
+  const asked = run(fixture(addExport), say(on('decision', 'month-notes'), 'Why?', eng, { pin: spot('step', 'Step') }),
+    say(on('option', 'month-notes/week'), 'Said how?', eng, { pin: spot('then', 'The Then, as written') }));
+  assert.deepEqual(states(R.choose(asked, 'history', 'week', product, project()).record), ['moot', 'moot']);
+});
+
+test('the exports name a pin on the words, under its scenario and on its work order', () => {
+  const record = say(on('decision', 'history'), 'Say which month.', eng, { pin: wording })(fixture()).record;
+  assert.match(renderSpec(record, project()), /## Open comments\n\n- Dev on “[^”]+”, at “The Given, as written”: "Say which month\."/);
+  assert.match(renderFeature(record, project()), /Scenario: Looking back at a habit\n    # Open comment from Dev, at “The Given, as written”: Say which month\./);
+  assert.match(renderOrder(record, project(), 'history'), /## Open comments\n\n- Dev on “[^”]+”, at “The Given, as written”/);
+});
+
+test('a screen comment is in the exports wherever it holds something, though the page writes it out once', () => {
+  const record = say(on('screen', 'habit-detail'), 'Move it.', eng, { pin })(fixture()).record;
+  const subjects = R.commentSubjects(record, record.comments[0]);
+  assert.ok(subjects.length > 1, 'the screen is used by more than one scenario');
+  const spec = renderSpec(record, project());
+  assert.equal(spec.match(/^- Dev on the screen “One habit”, at “Add habit”: "Move it\."/gm).length, 1, 'listed once among the open comments');
+  assert.match(spec, /^- \[ \] .*Move it\./m, 'and the ready check says what it holds');
+  assert.equal(renderFeature(record, project()).match(/# Open comment from Dev, at “Add habit”: Move it\./g).length, subjects.length);
+  const held = record.stage.plan.orders.filter((o) => subjects.includes(o.scenario));
+  assert.ok(held.length > 1);
+  for (const order of held) assert.match(renderOrder(record, project(), order.id), /## Open comments\n\n- Dev on the screen “One habit”/, order.id);
+});

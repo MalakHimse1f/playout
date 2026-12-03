@@ -11,7 +11,7 @@ import { openDetail } from '../scope/words.js';
 import { rush } from '../decide/draw.js';
 import { FACT_KIND, effectLine, long, range, short, STATE_NAME, HOW_NAME } from '../decide/words.js';
 import { badge, compose, openOnes, stateWord, subjectLine, threadSections, threadsOfDecision, threadsOn } from '../decide/threads.js';
-import { createPins } from '../comments/pins.js';
+import { cardBadge, createPins } from '../comments/pins.js';
 import { decideDrawings } from '../comments/steps.js';
 import { currentFact, factAction, factInspector, factsCanvas, isConfirmed, pickedAnswer } from '../decide/facts.js';
 import { chooseMode, decisionCanvas } from '../decide/canvas.js';
@@ -76,7 +76,8 @@ export default {
     const dock = h('div.dc-dock', { attrs: { role: 'toolbar', 'aria-label': 'Decide' } });
     center.append(canvas, dock);
     const pins = createPins({
-      ctx, host: center, drawings: decideDrawings(ctx, center), inside: '.dc-opt',
+      ctx, host: center, also: [left], drawings: decideDrawings(ctx, center, outline), inside: '.dc-opt',
+      miss: 'Click a part of a wireframe, or the words of a Given, When or Then.',
       onOpen: openThread, selected: () => ui.thread, onMode: (on) => { if (on) rush(current?.el); },
     });
 
@@ -223,7 +224,8 @@ export default {
         h('ol.dc-done-l', v.path.map((d, i) => {
           const o = d.options.find((x) => x.id === v.record.choices[d.id]?.option);
           const c = v.options.get(d.id)?.find((x) => x.option.id === o?.id)?.cost;
-          return h('li', { style: { '--i': i } }, h('button', { type: 'button', onclick: () => openDecision(d.id) }, h('i.dc-ok', icon('ok')), h('span', h('small', d.title), h('b', o?.name ?? '')), c ? h('em', short(c.n, unit)) : null));
+          return h('li', { style: { '--i': i }, data: { step: d.id } }, h('button', { type: 'button', onclick: () => openDecision(d.id) }, h('i.dc-ok', icon('ok')), h('span', h('small', d.title), h('b', o?.name ?? '')), c ? h('em', short(c.n, unit)) : null),
+            cardBadge(threadsOfDecision(v.record, d.id)));
         })),
         h('div.dc-done-a', h('button.btn.pri', { type: 'button', onclick: () => frame.go('scope') }, 'Go to Scope', icon('arrow')), h('button.btn', { type: 'button', onclick: () => { ui.view = 'settled'; paint(); } }, 'See what is settled by convention')));
     }
@@ -254,9 +256,11 @@ export default {
         const ruled = o && v.options.get(d.id)?.find((x) => x.option.id === o.id)?.ruledOut;
         const st = !onPath ? 'off' : ruled ? 'asked' : ch ? 'done' : 'open';
         const on = m === 'decision' && ui.decisionId === d.id;
-        return h(`button.oti.dc-oi${on ? '.on' : ''}${onPath ? '' : '.dim'}`, { type: 'button', data: { d: d.id }, onclick: () => openDecision(d.id) },
-          h('strong', h('i.dc-st', { data: { s: st } }), h('span.ell', d.title), badge(threadsOfDecision(rec, d.id))),
-          h('span', !onPath ? 'Not on the path' : o ? [o.name, slice === 2 ? ' · slice 2' : '', rec.thin[d.id] ? ' · thin for now' : ''].join('') : ruled ? 'Needs a new pick' : 'Open'));
+        return h('div.dc-step', { data: { step: d.id } },
+          h(`button.oti.dc-oi${on ? '.on' : ''}${onPath ? '' : '.dim'}`, { type: 'button', data: { d: d.id }, onclick: () => openDecision(d.id) },
+            h('strong', h('i.dc-st', { data: { s: st } }), h('span.ell', d.title)),
+            h('span', !onPath ? 'Not on the path' : o ? [o.name, slice === 2 ? ' · slice 2' : '', rec.thin[d.id] ? ' · thin for now' : ''].join('') : ruled ? 'Needs a new pick' : 'Open')),
+          cardBadge(threadsOfDecision(rec, d.id)));
       };
       const sl = settledLines(rec);
       clear(outline,
@@ -298,8 +302,8 @@ export default {
       const chip = totalChip();
       clear(dock,
         m === 'decision' ? h('button.btn.quiet.sm', { type: 'button', title: 'Play this decision out again (R)', onclick: replay }, icon('replay'), h('span.dc-dock-l', 'Replay')) : null,
-        ['decision', 'facts', 'settled'].includes(m) ? h('button.btn.quiet.sm', { type: 'button', title: m === 'decision' ? 'Comment on part of a wireframe (C)' : 'Comment on what is selected (C)', data: { cpToggle: '' }, onclick: commentKey }, icon('plus'), h('span.dc-dock-l', 'Comment')) : null,
-        m === 'decision' || m === 'facts' || m === 'settled' ? h('i.dc-dsep') : null,
+        ['decision', 'facts', 'settled', 'done'].includes(m) ? h('button.btn.quiet.sm', { type: 'button', title: ['decision', 'done'].includes(m) ? 'Comment on part of what is here (C)' : 'Comment on what is selected (C)', data: { cpToggle: '' }, onclick: commentKey }, icon('plus'), h('span.dc-dock-l', 'Comment')) : null,
+        ['decision', 'facts', 'settled', 'done'].includes(m) ? h('i.dc-dsep') : null,
         chip,
         h('button.btn.sm', { type: 'button', onclick: () => frame.go('scope'), title: 'Go to Scope' }, 'Scope', icon('arrow')));
       if (lastTotal !== null && sig !== lastTotal) bump(chip);
@@ -351,7 +355,7 @@ export default {
         h('div.sec', h('div.sec-k', 'Decide'), h('h3', 'Facts first, then every Then'),
           h('p', 'The facts are about the situation: who it is for, what should change, what data it can use, where it ships. Nothing is drawn for them.'),
           h('p', 'Then each decision plays out on the canvas as its Given, its When and every Then, each drawn as a wireframe with what it costs. You choose. What you choose adds up against the allowance.')),
-        h('div.sec', { style: { '--d': 1 } }, h('h4', 'Keys'), h('ul.kv', h('li', h('b', '1 to 3'), ' picks an answer or chooses an option'), h('li', h('b', 'Enter'), ' confirms'), h('li', h('b', '↑ ↓'), ' moves between decisions'), h('li', h('b', 'C'), ' comments on part of a wireframe, or on what is selected'))),
+        h('div.sec', { style: { '--d': 1 } }, h('h4', 'Keys'), h('ul.kv', h('li', h('b', '1 to 3'), ' picks an answer or chooses an option'), h('li', h('b', 'Enter'), ' confirms'), h('li', h('b', '↑ ↓'), ' moves between decisions'), h('li', h('b', 'C'), ' comments on a part of the canvas, or on what is selected'))),
       ];
     }
 
@@ -390,7 +394,7 @@ export default {
             return h(`button.dc-way${chosen?.id === o.id ? '.on' : ''}${ov.ruledOut ? '.out' : ''}`, { type: 'button', onclick: () => selectOption(o.id) },
               h('i.num', String(j + 1)), h('span', h('b', o.name, ov.proposed ? h('span.tag', 'proposed') : null), h('small', ov.ruledOut ? `Ruled out: ${ov.ruledOut}` : o.tradeoff)), h('em', short((ov.cost ?? o.cost).n, unit)));
           }))),
-        commentsSection(threadsOfDecision(rec, d.id), { kind: 'decision', ref: d.id }, d.title, 2, d.kind !== 'screen'),
+        commentsSection(threadsOfDecision(rec, d.id), { kind: 'decision', ref: d.id }, d.title, 2, false),
         h('div.sec-act', how.kind === 'propose' ? h('small', `${how.why} Picks go in as versions.`) : h('small', `Press 1 to ${d.options.length} to choose. Click an option to read it in full.`)),
       ];
     }
@@ -444,7 +448,7 @@ export default {
             return h('li', h('i.dc-st', { data: { s: done ? 'done' : 'open' } }), h('span', h('b', flagName(f)), h('small', done ? `Signed off by ${done.by}, ${relTime(done.at)}` : 'Waiting on engineering')),
               !done && isEng ? h('button.btn.sm', { type: 'button', onclick: () => actions.applyOp('signOff', d.id, o.id, f) }, 'Sign off') : null);
           }))) : null,
-        commentsSection(threadsOn(rec, 'option', `${d.id}/${o.id}`), { kind: 'option', ref: `${d.id}/${o.id}` }, `${d.title}: ${o.name}`, 6, d.kind !== 'screen'),
+        commentsSection(threadsOn(rec, 'option', `${d.id}/${o.id}`), { kind: 'option', ref: `${d.id}/${o.id}` }, `${d.title}: ${o.name}`, 6, false),
         h('div.sec-act', btn, how.kind === 'propose' && !ov.ruledOut ? h('small', how.why) : null),
       ];
     }
@@ -607,7 +611,7 @@ export default {
         else if (d) commentOn({ kind: 'decision', ref: d.id }, d.title);
       }
     }
-    // C, and the dock's Comment: pin mode where there are wireframes, else a comment on what is selected.
+    // C, and the dock's Comment: pin mode where there is something to pin on, else a comment on what is selected.
     function commentKey() {
       if (!pins.toggle()) commentSelected();
     }

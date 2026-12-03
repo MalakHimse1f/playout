@@ -7,7 +7,9 @@ import { stateBlock } from '../chrome.js';
 import { bump, clear, dialog, flip, h, icon, keys, modKey, plural, relTime, seatName, toast } from '../ui.js';
 import { flagName } from './common.js';
 import { long, short, range } from '../decide/words.js';
-import { badge, compose, openOnes, stateWord, threadSections, threadsOfDecision, threadsOn } from '../decide/threads.js';
+import { compose, openOnes, stateWord, threadSections, threadsOfDecision, threadsOn } from '../decide/threads.js';
+import { cardBadge, createPins } from '../comments/pins.js';
+import { scopeDrawings } from '../comments/steps.js';
 import { repriceDialog } from './decide.js';
 import { overWhy, stuckWords } from '../scope/words.js';
 import { allowanceFrom } from '../settings/rules.js';
@@ -53,6 +55,20 @@ export default {
     const wrap = h('div.sco-wrap', head, board);
     const canvas = h('div.canvas.sco-cv', wrap);
     center.append(canvas);
+
+    // ---------- comment mode: a click pins a comment on a card, which carries a badge for it ----------
+    const commentButton = h('button.btn.quiet.sm', { type: 'button', title: 'Comment on a card (C)', data: { cpToggle: '' }, onclick: () => comment() }, icon('plus'), 'Comment', h('kbd', 'C'));
+    const dock = h('div.dc-dock.cp-dock', { hidden: true, data: { cp: '' }, attrs: { role: 'toolbar', 'aria-label': 'Comments' } }, commentButton);
+    center.append(dock);
+    center.classList.add('cp-docked');
+    frame.onCleanup(() => center.classList.remove('cp-docked'));
+    const pins = createPins({
+      ctx, host: center, drawings: scopeDrawings(ctx, center), inside: '.sco-board', miss: 'Click a card to comment on it.',
+      onOpen: (id) => { ui.thread = id; paintRight(); },
+      onPaint: (list) => { dock.hidden = !list.length; },
+    });
+    const comment = () => { if (!pins.toggle()) toast('The cards show here once there are decisions.', { quiet: true }); };
+    frame.onCleanup(keys('c', comment));
 
     function column(n) {
       const total = h('div.sco-total');
@@ -215,10 +231,10 @@ export default {
         el.classList.add('conv');
         if (ui.sel === key) el.classList.add('is-sel');
         el.replaceChildren(...[
-          h('div.sco-card-h', h('small', 'by convention'), badge(threads), h('span.sco-cost', { title: [range(c.s.cost, unit), c.s.cost?.basis].filter(Boolean).join('. ') }, short(c.s.cost?.n ?? 0, unit))),
+          h('div.sco-card-h', h('small', 'by convention'), h('span.sco-cost', { title: [range(c.s.cost, unit), c.s.cost?.basis].filter(Boolean).join('. ') }, short(c.s.cost?.n ?? 0, unit))),
           h('b.sco-name', c.s.title),
           h('span.sco-src', { title: sourceWords(rec, c.s.source) }, sourceWords(rec, c.s.source)),
-          priced ? h('div.sco-tags', h('span.tag', { title: priced.why }, `priced by ${priced.by}`)) : null].filter(Boolean));
+          priced ? h('div.sco-tags', h('span.tag', { title: priced.why }, `priced by ${priced.by}`)) : null, cardBadge(threads)].filter(Boolean));
         el.setAttribute('aria-label', `${c.s.title}, by convention, ${short(c.s.cost?.n ?? 0, unit)}. Fixed in slice 1.`);
         el.title = 'Settled by convention. It never moves.';
         el.onclick = () => select(key);
@@ -229,7 +245,8 @@ export default {
       if (c.open) {
         el.classList.add('open');
         el.replaceChildren(h('div.sco-card-h', h('small', d.title), h('span.sco-cost', 'open')), h('b.sco-name', 'Not decided yet'),
-          h('button.lk', { type: 'button', onclick: (e) => { e.stopPropagation(); frame.go('decide'); } }, 'Decide it'));
+          h('button.lk', { type: 'button', onclick: (e) => { e.stopPropagation(); frame.go('decide'); } }, 'Decide it'),
+          ...[cardBadge(threadsOfDecision(rec, d.id))].filter(Boolean));
         return;
       }
       const s = c.s;
@@ -247,7 +264,7 @@ export default {
       if (c.slice === 1 && c.cut) el.classList.add('cut');
       if (c.full) el.classList.add('full');
       el.replaceChildren(...[
-        h('div.sco-card-h', h('small', d.title), badge(threads), h('span.sco-cost', { title: [range(s.cost, unit), s.cost.basis].filter(Boolean).join('. ') }, short(s.cost.n, unit))),
+        h('div.sco-card-h', h('small', d.title), h('span.sco-cost', { title: [range(s.cost, unit), s.cost.basis].filter(Boolean).join('. ') }, short(s.cost.n, unit))),
         h('b.sco-name', d.options.find((o) => o.id === s.option)?.name ?? s.option),
         h('div.sco-tags',
           must ? h('span.tag.ink', { title: 'The feature cannot work without it. It stays in slice 1.' }, 'must') : null,
@@ -261,7 +278,8 @@ export default {
           c.slice === 1
             ? h('button.btn.sm', { type: 'button', disabled: must, title: must ? 'Must decide: it cannot leave slice 1' : 'Ship it in slice 2 (→)', onclick: (e) => { e.stopPropagation(); move(d.id, 2); } }, 'Later', icon('arrow'))
             : h('button.btn.sm', { type: 'button', title: 'Ship it in slice 1 (←)', onclick: (e) => { e.stopPropagation(); move(d.id, 1); } }, icon('back'), 'Now'),
-          canThin ? h('button.btn.sm', { type: 'button', class: { on: thin }, title: thin ? `Ship ${chosen.name} in slice 1 again (T)` : `Ship ${thinOpt.name} first; ${chosen.name} waits in slice 2 (T)`, onclick: (e) => { e.stopPropagation(); setThin(d.id, !thin); } }, thin ? 'Ship full' : 'Ship thin') : null)].filter(Boolean));
+          canThin ? h('button.btn.sm', { type: 'button', class: { on: thin }, title: thin ? `Ship ${chosen.name} in slice 1 again (T)` : `Ship ${thinOpt.name} first; ${chosen.name} waits in slice 2 (T)`, onclick: (e) => { e.stopPropagation(); setThin(d.id, !thin); } }, thin ? 'Ship full' : 'Ship thin') : null),
+        cardBadge(threads)].filter(Boolean));
       el.setAttribute('aria-label', `${d.title}: ${d.options.find((o) => o.id === s.option)?.name}, ${short(s.cost.n, unit)}, slice ${c.slice}${must ? ', must' : ''}`);
       el.onclick = () => select(d.id);
       el.onkeydown = (e) => {
@@ -461,7 +479,7 @@ export default {
         secs.push(h('div.sec', { style: { '--d': 1 } }, h('p', 'You set the proposed cut aside.'), h('button.lk', { type: 'button', onclick: () => { ui.ignored = null; paint(false); } }, 'Show it again')));
       }
       secs.push(engineering(t, ex));
-      secs.push(h('div.sec', { style: { '--d': 4 } }, h('h4', 'Keys'), h('ul.kv', h('li', h('b', '← →'), ' on a card: Now or Later'), h('li', h('b', 'T'), ' on a card: ship thin or full'), h('li', h('b', `${modKey()} ⏎`), ' applies the proposed cut'), h('li', 'Or drag a card between the slices.'))));
+      secs.push(h('div.sec', { style: { '--d': 4 } }, h('h4', 'Keys'), h('ul.kv', h('li', h('b', '← →'), ' on a card: Now or Later'), h('li', h('b', 'T'), ' on a card: ship thin or full'), h('li', h('b', `${modKey()} ⏎`), ' applies the proposed cut'), h('li', h('b', 'C'), ' comments on a card'), h('li', 'Or drag a card between the slices.'))));
       const go = layoutReady();
       if (go.ok) secs.push(h('div.sec-act', h('button.btn.pri.wide', { type: 'button', onclick: () => frame.go('layout') }, 'Lay it out on every device', icon('arrow'))));
       else if (!t.over) secs.push(h('div.sec', h('p.dc-note', go.why)));

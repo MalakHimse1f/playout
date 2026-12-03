@@ -1,10 +1,12 @@
-// Comment pins on parts of a wireframe: comment mode, the outline under the pointer, the pins and the box a new
-// comment is written in. One controller per step. The step says which drawings are on screen; what happens on
-// them is here.
+// Comment pins: comment mode, the outline under the pointer, the pins, the badges and the box a new comment is
+// written in. One controller per step. The step says what can be commented on; what happens on it is here.
 //
 // A drawing is { el, on: { kind, ref }, target, state, wire, names, about, holds(comment), countOnly }:
 // `el` wraps the framed wireframe, `holds` says which pinned comments belong on it, and a drawing too small for
-// pins (`countOnly`) shows how many are open there instead.
+// pins (`countOnly`) shows how many are open there instead. Two things that are not wireframes are given the same
+// way, with `at` and `label` in place of the device: words (a Given, a When, a Then), which take pins, and cards
+// (a scope card, a step of the flow), which carry one badge instead (`badge`, drawn by the step with cardBadge).
+// `pane` names the side pane one is in, when it is not in the centre.
 
 import * as R from '/core/record.js';
 import { h, initials, keys, toast } from '../ui.js';
@@ -25,8 +27,25 @@ function partName(el, drawing) {
   return capital(id.replaceAll('-', ' '));
 }
 
-/** The picture inside a drawing's wrapper. */
-const pictureOf = (drawing) => drawing.el.firstElementChild ?? drawing.el;
+/** The picture inside a drawing's wrapper. Words and cards are their own. */
+const pictureOf = (drawing) => (drawing.at ? drawing.el : drawing.el.firstElementChild ?? drawing.el);
+
+const MARK = '.cp-pin[data-comment], .cp-badge[data-comment]';
+
+/**
+ * The badge a card or a step carries for the comments about it: whose the first open one is, or a tick once all
+ * are settled. Pressing it opens that thread. Null when there is nothing to show.
+ */
+export function cardBadge(threads) {
+  const kept = threads.filter((c) => c.state === 'open' || c.state === 'settled');
+  if (!kept.length) return null;
+  const open = kept.filter((c) => c.state === 'open');
+  const first = open[0] ?? kept.at(-1);
+  const title = open.length ? `${open.length} open ${open.length === 1 ? 'comment' : 'comments'}` : 'Settled';
+  return h('button.cp-badge', { type: 'button', title, class: { done: !open.length }, data: { comment: first.id }, attrs: { 'aria-label': `${title}. Open the thread.` } },
+    h('i', open.length ? initials(first.author) : '✓'),
+    open.length > 1 ? h('b', String(open.length)) : null);
+}
 
 /** Where an element can be seen: its box, cut to the region of the screen it scrolls in. */
 function seen(el) {
@@ -41,6 +60,7 @@ function seen(el) {
 const partsNamed = (drawing, id) => drawing.el.querySelectorAll(`[data-part="${CSS.escape(id)}"]`);
 
 function partUnder(drawing, target) {
+  if (drawing.at) return null;
   const part = target.closest?.('[data-part]');
   return part && drawing.el.contains(part) ? part : null;
 }
@@ -52,7 +72,8 @@ function spotAt(drawing, e) {
   const within = (v) => Math.round(Math.min(1, Math.max(0, v)) * 1000) / 1000;
   const spot = {
     x: within((e.clientX - box.left) / box.width), y: within((e.clientY - box.top) / box.height),
-    label: part ? partName(part, drawing) : 'Whole screen', target: drawing.target, state: drawing.state,
+    label: part ? partName(part, drawing) : drawing.label ?? 'Whole screen',
+    ...(drawing.at ? { at: drawing.at, ...(drawing.n ? { n: drawing.n } : {}) } : { target: drawing.target, state: drawing.state }),
   };
   if (!part) return spot;
   return { ...spot, part: part.dataset.part, n: Math.max(0, [...partsNamed(drawing, part.dataset.part)].indexOf(part)) };
@@ -85,12 +106,17 @@ function pinEl(comment, drawing, { selected, fresh }) {
   return el;
 }
 
+// Something in the centre to put comment mode on for. What is in a side pane alone does not.
+const entry = (drawing) => !drawing.countOnly && !drawing.pane;
+
 /**
- * `host`: the step's centre pane. `drawings()`: what is on screen now. `inside`: the cards that hold drawings,
- * where a click beside a drawing does nothing but say so. `onOpen(id)` shows a thread, `selected()` says which is
- * shown, `onMode(on)` hears the mode change, `onPaint(drawings)` follows every repaint.
+ * `host`: the step's centre pane. `also`: side panes that hold things to comment on. `drawings()`: what is on
+ * screen now. `inside`: the cards that hold drawings, where a click beside a drawing does nothing but say so, and
+ * `miss` is what it says. `onOpen(id)` shows a thread, `selected()` says which is shown, `onMode(on)` hears the
+ * mode change, `onPaint(drawings)` follows every repaint.
  */
-export function createPins({ ctx, host, drawings, inside, onOpen, selected = () => null, onMode, onPaint }) {
+export function createPins({ ctx, host, also = [], drawings, inside, miss = 'Click a part of a wireframe.', onOpen, selected = () => null, onMode, onPaint }) {
+  const panes = [host, ...also];
   let on = false, box = null, fresh = null, frame = 0, offEscape = null;
   let shown = new Map(); // wrapper element → drawing
   const watched = new Set();
@@ -110,6 +136,12 @@ export function createPins({ ctx, host, drawings, inside, onOpen, selected = () 
     for (const d of list) {
       if (!watched.has(d.el)) { watched.add(d.el); sizes.observe(d.el); }
       if (!d.countOnly) d.el.classList.add('cp-frame');
+      if (d.badge) { // the step draws the badge: a new comment only makes it drop in
+        const newest = fresh && record.comments.find((c) => c.id === fresh);
+        const badge = newest && d.holds(newest) ? d.el.querySelector('.cp-badge') : null;
+        if (badge) { badge.classList.add('drop'); fresh = null; }
+        continue;
+      }
       const held = record.comments.filter((c) => c.pin && (c.state === 'open' || c.state === 'settled') && d.holds(c));
       const base = d.el.getBoundingClientRect();
       if (!base.width) continue; // not laid out yet: the size observer comes back to it
@@ -122,7 +154,7 @@ export function createPins({ ctx, host, drawings, inside, onOpen, selected = () 
         if (n) d.el.append(h('span.dc-badge.cp-count', { data: { cp: '' }, title: `${n} open ${n === 1 ? 'comment' : 'comments'} pinned here` }, String(n)));
         continue;
       }
-      if (held.length) { // the drawing is hidden from readers, its pins are not
+      if (held.length && !d.at) { // the drawing is hidden from readers, its pins are not
         d.el.removeAttribute('aria-hidden');
         pictureOf(d).setAttribute('aria-hidden', 'true');
       }
@@ -137,7 +169,7 @@ export function createPins({ ctx, host, drawings, inside, onOpen, selected = () 
     for (const b of host.querySelectorAll('[data-cp-toggle]')) b.setAttribute('aria-pressed', String(on));
     onPaint?.(list);
     changes.takeRecords();
-    if (on && !shown.size) set(false); // the step moved on to something with no wireframe
+    if (on && ![...shown.values()].some(entry)) set(false); // the step moved on to something with nothing to pin on
   }
   const refresh = () => { frame ||= requestAnimationFrame(paint); };
 
@@ -152,7 +184,7 @@ export function createPins({ ctx, host, drawings, inside, onOpen, selected = () 
   function set(next) {
     if (next === on) return;
     on = next;
-    host.classList.toggle('cp-on', on);
+    for (const pane of panes) pane.classList.toggle('cp-on', on);
     if (on) {
       host.append(hint, outline);
       // registered now, so it is asked before the step's own Escape
@@ -161,16 +193,16 @@ export function createPins({ ctx, host, drawings, inside, onOpen, selected = () 
       closeBox();
       hint.remove();
       outline.remove();
-      outline.hidden = true;
+      unlight();
       offEscape?.();
     }
     onMode?.(on);
     paint();
   }
 
-  /** Turns comment mode on or off. False when there is no wireframe here to turn it on for. */
+  /** Turns comment mode on or off. False when there is nothing here to turn it on for. */
   function toggle() {
-    if (!on && !drawings().some((d) => !d.countOnly)) return false;
+    if (!on && !drawings().some(entry)) return false;
     set(!on);
     return true;
   }
@@ -184,8 +216,10 @@ export function createPins({ ctx, host, drawings, inside, onOpen, selected = () 
 
   // The step may redraw while someone writes: the box follows its drawing, and goes when the drawing does.
   function keepBox(list) {
-    if (!box || box.drawing.el.isConnected) return;
-    const again = list.find((d) => !d.countOnly && d.on.ref === box.drawing.on.ref && d.target === box.drawing.target && d.state === box.drawing.state);
+    if (!box || (box.drawing.el.isConnected && box.temp.isConnected)) return;
+    const was = box.drawing;
+    const same = (d) => !d.countOnly && d.on.kind === was.on.kind && d.on.ref === was.on.ref && d.at === was.at && d.n === was.n && d.target === was.target && d.state === was.state;
+    const again = list.find((d) => d.el === was.el && same(d)) ?? list.find(same);
     if (!again) { closeBox(); return; }
     box.drawing = again;
     putAt(box.temp, placeOf(again, box.spot));
@@ -195,7 +229,7 @@ export function createPins({ ctx, host, drawings, inside, onOpen, selected = () 
   function write(drawing, spot, point) {
     const kept = box?.text.value ?? '';
     closeBox();
-    outline.hidden = true;
+    unlight();
     let kind = 'question';
     const me = ctx.state.get().me?.name ?? '';
     const text = h('textarea.ta', { value: kept, attrs: { rows: 3, 'aria-label': 'Comment', placeholder: 'What should change, or what is unclear?' } });
@@ -252,50 +286,73 @@ export function createPins({ ctx, host, drawings, inside, onOpen, selected = () 
   }
 
   // ---------- the pointer ----------
-  const drawingAt = (target) => shown.get(target.closest?.('.cp-frame'));
+  function drawingAt(target) {
+    for (let el = target; el; el = el.parentElement) if (shown.has(el)) return shown.get(el);
+    return null;
+  }
+
+  // In a side pane the thing under the pointer is lit itself: the pane would cut off a box drawn round it.
+  let lit = null;
+  function unlight() {
+    outline.hidden = true;
+    lit?.classList.remove('cp-lit');
+    lit = null;
+  }
 
   function move(e) {
     if (!on) return;
-    const d = box ? null : drawingAt(e.target);
-    outline.hidden = !d || Boolean(e.target.closest('.cp-pin'));
-    if (outline.hidden) return;
+    const d = box || e.target.closest('.cp-pin, .cp-badge') ? null : drawingAt(e.target);
+    unlight();
+    if (!d) return;
+    if (d.pane) {
+      lit = d.el;
+      lit.classList.add('cp-lit');
+      return;
+    }
+    outline.hidden = false;
     const part = partUnder(d, e.target);
     const at = seen(part ?? pictureOf(d));
     const base = host.getBoundingClientRect();
     Object.assign(outline.style, { left: `${at.left - base.left - 2}px`, top: `${at.top - base.top - 2}px`, width: `${at.width + 4}px`, height: `${at.height + 4}px` });
     outline.classList.toggle('under', at.top - base.top < 34);
-    outline.firstChild.textContent = part ? partName(part, d) : 'Whole screen';
+    outline.firstChild.textContent = part ? partName(part, d) : d.label ?? 'Whole screen';
   }
 
   // Heard on the way down, so a click on a pin or in comment mode does nothing else to the card it is on.
   function click(e) {
-    const pin = e.target.closest?.('.cp-pin[data-comment]');
+    const pin = e.target.closest?.(MARK);
     if (!pin && (!on || e.target.closest('[data-cp]'))) return;
     const d = pin ? null : drawingAt(e.target);
     if (!pin && !d && !e.target.closest(inside)) return;
     e.preventDefault();
     e.stopPropagation();
+    // a left pane that is open as a drawer would cover what comes next
+    if (also.some((pane) => pane.contains(e.target))) ctx.frame.closeLeft?.();
     if (pin) { set(false); onOpen(pin.dataset.comment); }
     else if (d) write(d, spotAt(d, e), e);
-    else toast('Click a part of a wireframe.', { quiet: true });
+    else toast(miss, { quiet: true });
   }
   // Enter and Space on a pin press the pin, not the card or the step around it.
-  const press = (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.classList?.contains('cp-pin')) e.stopPropagation(); };
+  const press = (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('.cp-pin, .cp-badge')) e.stopPropagation(); };
+  // A press on a card in comment mode is the start of a comment, not of a drag.
+  const hold = (e) => { if (on && drawingAt(e.target)?.badge) e.stopPropagation(); };
   const away = (e) => {
-    outline.hidden = true;
+    unlight();
     if (e.type === 'wheel' && box && !box.el.contains(e.target)) closeBox();
   };
 
-  const listeners = [['click', click, true], ['keydown', press, true], ['pointermove', move], ['pointerleave', away], ['scroll', away, true], ['wheel', away, { capture: true, passive: true }]];
-  for (const [type, fn, options] of listeners) host.addEventListener(type, fn, options);
-  changes.observe(host, { childList: true, subtree: true });
+  const listeners = [['click', click, true], ['keydown', press, true], ['pointerdown', hold, true], ['pointermove', move], ['pointerleave', away], ['scroll', away, true], ['wheel', away, { capture: true, passive: true }]];
+  for (const pane of panes) {
+    for (const [type, fn, options] of listeners) pane.addEventListener(type, fn, options);
+    changes.observe(pane, { childList: true, subtree: true });
+  }
   ctx.state.select((s) => s.view, refresh, { now: false });
   ctx.frame.onCleanup(() => {
     set(false);
     cancelAnimationFrame(frame);
     changes.disconnect();
     sizes.disconnect();
-    for (const [type, fn, options] of listeners) host.removeEventListener(type, fn, options);
+    for (const pane of panes) for (const [type, fn, options] of listeners) pane.removeEventListener(type, fn, options);
   });
   refresh();
 

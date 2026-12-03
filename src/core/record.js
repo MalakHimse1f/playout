@@ -1013,12 +1013,25 @@ function addComment(record, { on, kind, text, pin }, who) {
   return id;
 }
 
-// The spot on a drawing a comment points at: how far across and down the part (without one, the drawing), what the
-// spot is called, and the device and state that were drawn. `n` tells apart parts that share an id.
+// The pins that are not on a wireframe (`pin.at` names which), and what a comment under each is on: the words of a
+// Given, a When or a Then, a card on the scope board, a step of the flow.
+const PIN_AT = { given: ['decision'], when: ['decision'], then: ['option'], card: ['scope', 'decision'], step: ['decision'] };
+
+// The spot a comment points at: how far across and down it landed and what the spot is called. On a drawing, also
+// the part (without one, the whole drawing) and the device and state that were drawn. `n` tells apart parts that
+// share an id, and the two places a Then is written when no screen draws it.
 function keptPin(on, pin) {
-  if (!['screen', 'part', 'option'].includes(on.kind)) refuse('A pin sits on a wireframe: of a screen, a part or an option.');
   const fraction = (n) => Number.isFinite(n) && n >= 0 && n <= 1;
   const word = (t) => typeof t === 'string' && t.trim() !== '';
+  if (pin?.at !== undefined) {
+    if (!Object.hasOwn(PIN_AT, pin.at) || !PIN_AT[pin.at].includes(on.kind)) {
+      refuse('A pin on words or a card sits on the Given or When of a decision, the Then of an option, a scope card or a step.');
+    }
+    if (!(fraction(pin.x) && fraction(pin.y) && word(pin.label))) refuse('A pin has a spot: x and y from 0 to 1, and a label.');
+    const { x, y, label, at, n } = pin;
+    return { x, y, label, at, ...(n === 1 ? { n } : {}) };
+  }
+  if (!['screen', 'part', 'option'].includes(on.kind)) refuse('A pin sits on a wireframe: of a screen, a part or an option.');
   if (!(fraction(pin?.x) && fraction(pin?.y) && word(pin.label) && word(pin.target) && word(pin.state))) {
     refuse('A pin has a spot on a drawing: x and y from 0 to 1, a label, a target and a state.');
   }

@@ -94,8 +94,12 @@ Comment  = { id, on: { kind, ref }, kind, author, seat, text, at, replies: [{ au
              // backing values: 'keep' or a version id
              // 'withdrawn': its author took it back before it had a version. 'moot': every step it was about left the
              // path, in the change whose log line lists it in `args.closed`; it stays closed if the step returns
-Pin      = { x, y, label, target, state, part?, n? }   // only on 'screen', 'part' and 'option'. x, y: 0 to 1 across and
-             // down `part` (the n-th with that id), or the whole drawing; target, state: the device it was dropped on
+Pin      = { x, y, label, target, state, part?, n? }   // on a wireframe, only on 'screen', 'part' and 'option'. x, y: 0 to 1
+             // across and down `part` (the n-th with that id), or the whole drawing; target, state: the device it was
+             // dropped on
+           | { x, y, label, at: 'given'|'when'|'then'|'card'|'step', n? }   // on words or a card. 'given', 'when' and
+             // 'step' are on 'decision', 'then' on 'option', 'card' on 'scope' or, by convention, 'decision'. x, y: 0 to 1
+             // across and down it; n: 1 is the second place a Then is written when no screen draws it
 Version  = { id, name, kind: 'new-option'|'other-option'|'cut', decision, option?, pick?, slice?, why, author }
 RunEntry = { stage, at, ok, provider, model, effort, ms, usage: { input, output, cache_read, cache_write, reasoning, total },
              cost_usd, tries, errors: [string], note?, lookup?: 'web'|'recall', lookup_why? }
