@@ -1,6 +1,0 @@
-{
-  "playbook": { "inflight": 1 },
-  "routing": {
-    "build": { "model": "haiku", "group": 3 }
-  }
-}
