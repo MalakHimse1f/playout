@@ -15,6 +15,32 @@ Lane, 2026-12-03, verbatim:
 
 Test for every line an agent is given: does it say what the person should be able to do or see, or a real limit the agent cannot find out for itself? If not, it goes.
 
+## Notes, not a working mock (first in line: small, and notes are lost today)
+
+Lane, 2026-12-03, verbatim:
+
+> Another concept I almost went to deep on (overspec) and I want to resist that urge, and instead do something simpler. This should be built into the roadmap.
+>
+> I want the user to be able to specify things like animation. For example, when on a profile screen with the user's avatar at the top, the avatar and title bar should shrink when the user scrolls. I do NOT want to mock all the animations, navigation patterns, etc. creating a 'functional mock' in this tool. That's too deep and produces too much code for an agent to read. Slowing down real implementation for items that it would get right anyway (an ordered list in SwiftUI. It will always get the UI navigation behavior right). Instead, for something small like that, the user should be able to annotate. maybe they already can... but I want to ensure that it goes into the spec that the final agent would read.
+>
+> Do we support that already? What happens if a user marks up?
+
+Where we are, tried on test data with a note on one part:
+
+- The only way to mark up is a comment. It is treated as a disagreement: it blocks hand-off until the product seat and the engineering seat both back an outcome.
+- While open, it is in the work order that builds the part, and in the agent brief.
+- Settled by keeping the choice, it leaves every work order and the agent brief. The full spec shows it as "Settled: kept as it is", which reads as turned down.
+
+Wanted:
+
+- A person adds a note to a screen or a part: behavior the drawing does not show. It is not a question. It needs no backing and blocks nothing.
+- The agent that builds that screen or part reads it, in the person's words, in its work order and in the brief. No other order carries it.
+- The note is marked on the drawing, can be edited or removed, and is part of the spec version.
+- Comments stay for questions and disagreements. A comment can be turned into a note.
+- Playout does not mock the behavior. Nothing is written about what a platform already does by default.
+
+Accept when: "the avatar and title bar shrink on scroll", added to a profile screen, reaches the agent that builds that screen, appears in no other order and holds nothing up.
+
 ## 1. Lean work orders
 
 Where we are, from the 12 work orders of measured attempt 7 (branch `attempts`):
