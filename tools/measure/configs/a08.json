@@ -1,0 +1,7 @@
+{
+  "playbook": { "inflight": 1 },
+  "routing": {
+    "decisions": { "speckit": true },
+    "build": { "model": "haiku" }
+  }
+}
