@@ -406,10 +406,24 @@ function openInterviewDialog(ctx, { draft, onDone }) {
   });
 }
 
-// ---------- Accept slice dialog (confirm or correct used assumptions with named confirmer) ----------
+// ---------- Accept slice dialog (the agent's guesses; the person marks the wrong ones) ----------
+
+const GUESS_KINDS = {
+  note: 'Note', fact: 'About the app', stack: 'Tech stack', navigation: 'Navigation', component: 'Component',
+  convention: 'Team habit', screen: 'Existing screen', support: 'What it supports', fixed: 'Fixed rule', settled: 'Already settled',
+};
+
+/** A guess in the order a person reads it: what they recognize first, how it is built underneath. */
+function guessWords({ kind, text }) {
+  // "Button with a Label for: Add habit, Cancel"
+  const [how, parts] = text.split(' for: ');
+  if (parts) return { title: parts, detail: `Built with ${how}` };
+  return { title: text.replace(/^Navigation: /, ''), detail: GUESS_KINDS[kind] ?? kind };
+}
 
 /**
- * Opens the Accept slice dialog listing every used assumption with Confirm or Correct per row.
+ * Opens the Accept slice dialog listing every guess the slice rests on. A row is marked only when it is wrong;
+ * accepting records the rest as right under the person's name.
  * Owner engineering writes profile corrections and acceptance in one atomic transaction.
  * A joined visitor in engineering submits profile corrections as a proposal and shows
  * "Waiting for profile correction" on the hand-off.
@@ -426,12 +440,12 @@ export function acceptSliceDialog(ctx, { view, profile = null, onDone } = {}) {
   const choices = new Map(list.map((a) => [`${a.kind}:${a.id}`, {
     kind: a.kind,
     id: a.id,
-    text: a.text,
-    action: 'confirm',
+    ...guessWords(a),
+    wrong: false,
     value: '',
     changesProductBehavior: false,
-    reason: '',
   }]));
+  const guesses = (n) => `${n} ${n === 1 ? 'guess' : 'guesses'}`;
 
   let busy = false;
   let error = '';
@@ -442,17 +456,17 @@ export function acceptSliceDialog(ctx, { view, profile = null, onDone } = {}) {
   const foot = h('div.dlg-f.kc-f');
 
   function paint() {
-    const anyCorrection = [...choices.values()].some((c) => c.action === 'correct');
-    const anyBehavior = [...choices.values()].some((c) => c.action === 'correct' && c.changesProductBehavior);
+    const wrong = [...choices.values()].filter((c) => c.wrong).length;
+    const anyBehavior = [...choices.values()].some((c) => c.wrong && c.changesProductBehavior);
     const visitor = me?.owner === false;
 
     repaint(box,
-      h('p.pr-footing', `Confirming as ${me?.name ?? 'Engineer'} (${me?.seat ?? 'engineering'}). ${list.length ? `${plural(list.length, 'assumption')} in this slice.` : 'No assumptions to resolve.'}`),
+      h('p.pr-footing', `Accepting as ${me?.name ?? 'Engineer'} (${me?.seat ?? 'engineering'}). ${list.length ? `${guesses(list.length)} in this slice.` : 'No guesses in this slice.'}`),
       list.length ? h('div.pr-accept-list', [...choices.entries()].map(([key, item]) => {
         const valInput = h('input.in', {
           value: item.value,
           data: { k: `ac-val-${key}` },
-          attrs: { placeholder: 'State the actual component, stack rule, or behavior', 'aria-label': `Correction for ${item.text}` },
+          attrs: { placeholder: 'What is it really?', 'aria-label': `What is it really: ${item.title}` },
           oninput: (e) => { item.value = e.target.value; },
         });
         const behaviorToggle = h('label.pr-accept-check',
@@ -462,28 +476,33 @@ export function acceptSliceDialog(ctx, { view, profile = null, onDone } = {}) {
             data: { k: `ac-beh-${key}` },
             onchange: (e) => { item.changesProductBehavior = e.target.checked; paint(); },
           }),
-          h('span', 'This correction changes agreed product behavior (return slice for revision)'));
-        return h(`div.pr-accept-row${item.action === 'correct' ? '.corrected' : ''}`,
+          h('span', 'This changes what the product does, so send the slice back'));
+        return h(`div.pr-accept-row${item.wrong ? '.corrected' : ''}`,
           h('div.pr-accept-top',
-            h('div', h('b', item.text), h('div.pr-row-meta', `${item.kind} · ${item.id}`)),
-            segmented(`ac-act-${key}`, `Resolution for ${item.id}`, [
-              { id: 'confirm', name: 'Confirm' },
-              { id: 'correct', name: 'Correct' },
-            ], item.action, (next) => { item.action = next; paint(); })),
-          item.action === 'correct' ? [valInput, behaviorToggle] : null);
+            h('div', h('b', item.title), h('div.pr-row-meta', item.detail)),
+            h('button.btn.sm', {
+              type: 'button',
+              data: { k: `ac-wrong-${key}` },
+              attrs: { 'aria-label': `${item.wrong ? 'It was right' : 'This is wrong'}: ${item.title}` },
+              onclick: () => { item.wrong = !item.wrong; error = ''; paint(); },
+            }, item.wrong ? 'It was right' : 'This is wrong')),
+          item.wrong ? [valInput, behaviorToggle] : null);
       })) : null,
-      visitor && anyCorrection
-        ? h('div.pr-notice', h('div', h('b', 'Waiting for profile correction'), h('span', 'As a visitor, your correction will be submitted for owner engineering to publish before release.')))
+      visitor && wrong
+        ? h('div.pr-notice', h('div', h('b', 'Waiting for profile correction'), h('span', 'You joined by link, so the project owner approves your fix before work starts.')))
         : null,
       anyBehavior
-        ? h('div.pr-notice', h('div', h('b', 'Returns for revision'), h('span', 'A correction that changes agreed product behavior returns this slice to product before release.')))
+        ? h('div.pr-notice', h('div', h('b', 'Goes back to product'), h('span', 'A fix changes what the product does, so the slice returns before any work starts.')))
         : null,
       error ? h('p.pr-err', { attrs: { role: 'alert' } }, error) : null);
 
     repaint(foot,
+      list.length ? h('span.pr-accept-left.pr-row-meta', wrong
+        ? `${list.length - wrong} will be recorded as right, ${wrong} as wrong`
+        : `${guesses(list.length)} will be recorded as right`) : null,
       h('button.btn', { type: 'button', data: { k: 'ac-cancel' }, onclick: () => dlgApi?.close(null) }, 'Not yet'),
       h(`button.btn.pri${busy ? '.busy' : ''}`, { type: 'button', data: { k: 'ac-submit' }, disabled: busy, onclick: submit },
-        busy ? 'Saving' : anyBehavior ? 'Record and return slice' : visitor && anyCorrection ? 'Submit correction proposal' : 'Accept slice'));
+        busy ? 'Saving' : anyBehavior ? 'Send slice back' : visitor && wrong ? 'Send for approval' : 'Accept slice'));
   }
 
   async function submit() {
@@ -491,12 +510,12 @@ export function acceptSliceDialog(ctx, { view, profile = null, onDone } = {}) {
     const items = [...choices.values()].map((c) => ({
       kind: c.kind,
       id: c.id,
-      action: c.action,
-      ...(c.action === 'correct' ? { value: c.value.trim(), changesProductBehavior: c.changesProductBehavior } : {}),
+      action: c.wrong ? 'correct' : 'confirm',
+      ...(c.wrong ? { value: c.value.trim(), changesProductBehavior: c.changesProductBehavior } : {}),
     }));
     const missingVal = items.find((i) => i.action === 'correct' && !i.value);
     if (missingVal) {
-      error = `Enter the corrected value for "${missingVal.id}".`;
+      error = `Say what "${choices.get(`${missingVal.kind}:${missingVal.id}`).title}" really is, or choose It was right.`;
       paint();
       return;
     }
@@ -528,7 +547,7 @@ export function acceptSliceDialog(ctx, { view, profile = null, onDone } = {}) {
   paint();
   return dialog({
     title: 'Accept slice 1',
-    sub: `Spec version ${view?.record?.handoff?.version ?? ''}. Confirm or correct each assumption used by this slice.`,
+    sub: 'The agent guessed these while writing the spec. Mark any that are wrong. Accepting says the rest are right, under your name.',
     wide: true,
     body: (dlg) => {
       dlgApi = dlg;

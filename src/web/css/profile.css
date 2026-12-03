@@ -84,6 +84,8 @@
 .pr-accept-row { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--bd); border-radius: var(--r-m); background: var(--paper); }
 .pr-accept-row.corrected { background: var(--f1); border-color: var(--ink); }
 .pr-accept-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.pr-accept-top > div { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
+.pr-accept-left { align-self: center; margin-right: auto; }
 .pr-accept-check { display: flex; align-items: center; gap: 8px; font-size: var(--fs-xs); color: var(--t2); }
 .pr-err { padding: 9px 12px; border: 1px solid var(--ink); border-radius: var(--r-m); background: var(--f2); font-size: var(--fs-s); color: var(--ink); }
 
