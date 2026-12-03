@@ -74,6 +74,8 @@ order has a screenshot in every state, and you looked at each one against its wi
 ## Keep it simple
 - SwiftUI only. No UIKit bridge, no representable, no delegate of your own on a system presentation.
   A sheet with unsaved input: `.interactiveDismissDisabled(hasChanges)`, and the system keeps it open.
+- A confirmation: `.confirmationDialog` on the view the wireframe's dialog names in `from`. The system
+  anchors the card to that view and chooses its side.
 - `PlaceholderScreen` stands in for routes nothing has built. The order that builds the last of them
   deletes the file, and an unknown route then shows `/`.
 - No new dependency. No protocol, generic or wrapper with one use. No options nobody asked for.

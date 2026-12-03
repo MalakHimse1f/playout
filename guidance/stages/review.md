@@ -13,7 +13,7 @@ Hold what was built against what was decided. You are the last check before a pe
 
 ## Do
 1. **Scenarios.** For each scenario, find the code that makes its Then true, and a test that proves the rule if there is one. A Then with no code path is a blocker.
-2. **Layout.** For each screen and state: are all its parts present, in the wireframe's order and region, with the wireframe's labels? Is there UI the wireframe does not have? Is a wide state really built with panes? Check tabs, nav items and alert actions by label, region and order too. Use the screenshots when you can read them, and the view code either way. An id found in the source is not proof the part is on that screen. A screenshot that is missing or failed is a finding.
+2. **Layout.** For each screen and state: are all its parts present, in the wireframe's order and region, with the wireframe's labels? Is there UI the wireframe does not have? Is a wide state really built with panes? Check tabs, nav items and alert actions by label, region and order too. Use the screenshots when you can read them, and the view code either way. An id found in the source is not proof the part is on that screen. The system chooses where a dialog's card goes: check that it comes from the control in `from`, not its exact place. A screenshot that is missing or failed is a finding.
 3. **Code.** Wrong behavior at an edge (the end of a week, a habit made today, zero items). State kept in two places. Logic inside views. Errors swallowed.
 4. **Simplicity.** Code that nothing calls, an abstraction with one user, options nothing sets, a dependency that was not needed, a file doing two jobs.
 5. **Tests.** A rule in the scenarios that no test would catch if it broke.

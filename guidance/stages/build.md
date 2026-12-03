@@ -34,6 +34,7 @@ The wireframe is the contract for structure.
 - Use what `built_with` names for each part, and the platform's default look. No custom colors, fonts, shadows or decoration.
 - Each state in the layout is drawn on purpose. Where a wide state has panes, build panes, with the selection the wireframe shows. Choose by size class and available width, never by device name.
 - A sheet or alert drawn with `over` is presented over that screen.
+- A `dialog` names the control that opens it in `from`: attach the dialog to that control, so the system anchors its card there. The system chooses the card's exact place.
 - Look at the screenshot of every state, the narrowest first. A control the wireframe draws that is cut off or pushed out of view there is not placed. Lay the row out so all of it shows, with the labels as drawn.
 
 ## Demo mode
