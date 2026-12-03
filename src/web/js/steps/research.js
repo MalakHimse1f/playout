@@ -3,6 +3,7 @@
 // Left: an outline. Center: the document. Right: the selected line, with its source.
 
 import { stateBlock } from '../chrome.js';
+import { createResearchCount } from '../research/count.js';
 import { clear, footingTag, h, icon, plural } from '../ui.js';
 import { lookedAs, providerName } from './common.js';
 
@@ -51,6 +52,7 @@ export default {
   mount(ctx) {
     const { left, center, right, state, frame } = ctx;
     let selected = null; // { kind, id }
+    const ending = createResearchCount();
 
     const outline = h('div.pane-b');
     left.append(h('div.pane-h', h('h2', 'Research'), h('p', 'What the agents found, and how it is known')), outline);
@@ -154,7 +156,7 @@ export default {
           sec.lead ? h('p', sec.id === 'findings' && readNothing(record) ? `What can change a decision. ${NOTHING_READ}` : sec.lead) : null,
           items.length ? h('div.rows', items.map(row)) : h('p.rs-none', 'Nothing here.'));
       });
-      clear(docIn, head, ...sections, h('footer.rs-next',
+      clear(docIn, head, ...sections, ending.section(view), h('footer.rs-next',
         h('p', s.view.has.facts ? 'The facts are ready for you to confirm.' : 'Next, the facts: who it is for, what should change, what data it can use, where it ships.'),
         h('button.btn.pri', { type: 'button', onclick: () => frame.go('decide') }, 'Go to Decide', icon('arrow'))));
       paintOutline(lines);
@@ -188,7 +190,7 @@ export default {
           h('h4', 'The feature'),
           h('div.ot', item('summary', 'Summary'), item('findings', 'Findings', count('findings')),
             ...lines.filter((l) => l.sec === 'findings').slice(0, 8).map((l) => h(`button.oti.sub${selected?.id === l.id ? '.on' : ''}`, { type: 'button', onclick: () => select(l, true) }, h('strong', h('span.ell', l.title)))),
-            item('settled', 'Settled by convention', count('settled'))),
+            item('settled', 'Settled by convention', count('settled')), item('left', 'What is left to decide')),
         ] : null,
         h('h4', 'The project'),
         h('div.ot', item('stack', 'How it is built', count('stack')), item('nav', 'Navigation'), item('catalog', 'Components', count('catalog')), item('conv', 'Conventions', count('conv')), item('risk', 'Risk areas', record?.stage.ground?.risk_areas.length)));
