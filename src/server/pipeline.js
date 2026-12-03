@@ -6,7 +6,7 @@ import { drawPictures, folders, writeScreensManifest } from './review.js';
 import { readSpecKit } from './prompt.js';
 import { runSpecKit } from './speckit.js';
 import { RECORD_STAGES, actor, emit, routeFor, runStage, update, useCore } from './stage.js';
-import { freeFeatureId, featureDir, saveRecord, writeFileAtomic, writeJson } from './store.js';
+import { briefTitle, freeFeatureId, featureDir, saveRecord, writeFileAtomic, writeJson } from './store.js';
 
 // Which switch of `playbook.steps` turns a stage on. `ground` always runs: every later stage reads it.
 const STEP_OF = { research: 'research', facts: 'decide', decisions: 'decide', layout: 'layout', plan: 'backlog' };
@@ -18,7 +18,7 @@ const MAX_CUT_ROUNDS = 20;
 export async function createFeature(projectDir, { brief, title, id, size = 'feature', who = { by: 'playout', seat: 'product' }, deps } = {}) {
   if (!brief?.trim()) throw new Error('a feature needs a brief');
   const core = await useCore({ deps });
-  title ||= brief.trim().split('\n')[0].replace(/^#+\s*/, '').slice(0, 80);
+  title ||= briefTitle(brief);
   if (id && fs.existsSync(featureDir(projectDir, id))) throw new Error(`feature "${id}" exists already: choose another --id`);
   const { record, log } = core.newRecord({ id: id || freeFeatureId(projectDir, title), title, brief, size, ...actor(who.by, who.seat) });
   saveRecord(projectDir, record, log);

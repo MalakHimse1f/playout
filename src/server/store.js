@@ -15,6 +15,18 @@ export const playoutHome = (env = process.env, home = os.homedir()) => path.reso
 export const slugify = (text, fallback = 'feature') =>
   String(text ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '') || fallback;
 
+const TITLE = 80;
+
+/** The title read off a brief: the first sentence of its first line when that is short enough, else the line cut between words. */
+export function briefTitle(brief) {
+  const line = brief.trim().split('\n')[0].replace(/^#+\s*/, '').trim();
+  // A sentence ends where the text does not go on in small letters, which keeps "e.g. water" whole.
+  const sentence = (/^.*?[.!?](?=\s+[^\s\p{Ll}]|$)/u.exec(line)?.[0] ?? line).replace(/\.$/, '');
+  if (sentence.length <= TITLE) return sentence;
+  const space = line.lastIndexOf(' ', TITLE);
+  return line.slice(0, space > 0 ? space : TITLE).replace(/[\s.,;:!?'"([{&/\-\u2013\u2014]+$/, '');
+}
+
 // ---------- files ----------
 
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);

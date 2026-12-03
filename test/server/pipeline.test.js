@@ -135,3 +135,22 @@ test('a template outside .playout/ is not read', async (t) => {
   const { ctx } = await makeFeature(t, { over: { playbook }, files: { 'secret.md': 'not for the spec' } });
   assert.equal(ctx.project.settings.templateText, undefined);
 });
+
+test('a title read off the brief is its first sentence, else its first line cut between words', async (t) => {
+  const { dir, deps } = await makeFeature(t);
+  const title = async (brief) => (await createFeature(dir, { brief, deps })).title;
+  assert.equal(
+    await title('A shared grocery list for a household. Add items, mark them bought, and keep staples that come back every week.'),
+    'A shared grocery list for a household',
+  );
+  assert.equal(await title('## Streaks\n\nShow them.'), 'Streaks');
+  assert.equal(await title('Can a habit be paused? Say for how long.'), 'Can a habit be paused?');
+  assert.equal(await title('Reminders for e.g. water and reading. Nothing else.'), 'Reminders for e.g. water and reading');
+  assert.equal(
+    await title('Let everyone at home share one grocery list, mark what was bought and keep it, and bring staples back'),
+    'Let everyone at home share one grocery list, mark what was bought and keep it',
+  );
+  const long = 'A sentence that runs well past the eighty characters that a title is allowed to take up in the list. Short.';
+  assert.equal(await title(long), 'A sentence that runs well past the eighty characters that a title is allowed to');
+  assert.equal(await title('x'.repeat(100)), 'x'.repeat(80));
+});
