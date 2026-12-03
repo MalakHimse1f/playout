@@ -9,7 +9,7 @@ Playout is self-hosted. It runs on your machine and uses the agent tools you are
 ## What you need
 
 - Node 22 or newer.
-- At least one agent tool, signed in: Claude Code (`claude`), Codex (`codex`), Antigravity for Gemini, or another harness from the list under Agents and models. `node bin/playout.js providers` shows what Playout found. Claude Code, Codex and Antigravity have done real runs. The others have only been tried against stand-ins.
+- At least one agent tool, signed in: Claude Code (`claude`), Codex (`codex`), Antigravity for Gemini, or another harness from the list a project shows in its settings under Agents and models. `node bin/playout.js providers` shows what Playout found. Claude Code, Codex and Antigravity have done real runs. The others have only been tried against stand-ins.
 - For Grok Build only: run `npm install` in this folder once, and set `CURSOR_API_KEY`. The package is Cursor's SDK, under Cursor's own license. Playout always asks it to sandbox, and does not run it where it cannot.
 - Google Chrome, Microsoft Edge or Chromium, for drawing wireframes as pictures. Set `PLAYOUT_CHROME` to use another Chrome.
 - For the iPhone sample only: a Mac with Xcode and XcodeGen.
@@ -55,6 +55,8 @@ You can also set a project up by saying how your team works ("we write user stor
 Nothing is decided for you unless you ask for an unattended run.
 
 ## Command line
+
+From a fresh copy, write `node bin/playout.js` where this says `playout`, or run `npm link` once.
 
 ```
 playout serve [--port N] [--share] [--open] [<dir> <feature>]
