@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { askForShape, emit, recordRun, routeFor } from './stage.js';
+import { askForShape, emit, recordRun, routeFor, useCore } from './stage.js';
 import { featureDir, readText, writeFileAtomic, writeJson } from './store.js';
 
 const VENDOR = fileURLToPath(new URL('../../vendor/spec-kit/', import.meta.url));
@@ -35,7 +35,7 @@ Do this, in order:
 1. Read commands/specify.md and follow its outline to write the feature specification to spec.md in this folder, from the template. Leave its [NEEDS CLARIFICATION] markers in place (at most 3). Do not ask anything.
 2. Read commands/clarify.md and follow its steps 3 and 4 on spec.md: the ambiguity and coverage scan, then the prioritized queue of at most 5 clarification questions. Because nobody is present, do not ask them one at a time and do not change spec.md for them. Return the whole queue instead.
 
-Your final reply is one JSON value and nothing else, in the shape you are given: the queue of questions, each with two to five mutually exclusive options, the option you recommend and why, and the taxonomy category it came from. \`deferred\` lists what you left out because of the limit of five.`;
+Your final reply is one JSON value and nothing else, in the output shape you are given, with its key names and not the ones of Spec Kit's tables: the queue of questions, each with two to five mutually exclusive options, the option you recommend and why, and the taxonomy category it came from. Ids are lower-case: q1, q2 for the questions and a, b, c for the options. \`deferred\` lists what you left out because of the limit of five.`;
 
 export const specKitDir = (ctx) => path.join(featureDir(ctx.projectDir, ctx.featureId), 'speckit');
 
@@ -58,12 +58,13 @@ export async function runSpecKit(ctx) {
   const route = { ...routeFor(ctx, 'decisions'), ...ctx.routing?.speckit };
   emit(ctx, 'stage-start', 'speckit', `${route.provider} ${route.model ?? ''} ${route.effort ?? ''}`.trim());
   const dir = prepare(ctx);
+  const core = await useCore(ctx);
   const check = () => (readText(path.join(dir, 'spec.md'))?.trim() ? [] : [{ path: 'spec.md', msg: 'the specification was not written to spec.md in the working folder' }]);
   const ask = await askForShape(ctx, {
     label: 'speckit',
     route,
     system: SYSTEM,
-    prompt: 'Run the two commands as described, then reply with the queue of questions.',
+    prompt: ['Run the two commands as described, then reply with the queue of questions.', '## output shape', core.describe(SPECKIT_SHAPE)].join('\n\n'),
     shape: SPECKIT_SHAPE,
     check,
     tools: 'write',
