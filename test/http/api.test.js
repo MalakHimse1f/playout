@@ -96,6 +96,23 @@ test('projects are listed, read and added', async (t) => {
   assert.equal((await call(server, 'GET', `/api/projects/${added.json.id}`)).json.name, 'Notes', 'the id is stable');
 });
 
+test('adding a project says whether it was created or one that is there was opened', async (t) => {
+  const server = await serve(t);
+  const add = (body) => call(server, 'POST', '/api/projects', { body });
+
+  const first = await add({ name: 'Notes', kit: null });
+  assert.equal(first.status, 200, first.text);
+  assert.deepEqual([first.json.outcome, first.json.settings.kit], ['created', null]);
+  const again = await add({ name: 'Notes', kit: 'swiftui', targets: ['duo'] });
+  assert.deepEqual([again.json.outcome, again.json.id, again.json.settings], ['opened an existing project', first.json.id, first.json.settings]);
+
+  const dir = tempDir(t);
+  assert.equal((await add({ name: 'Mine', dir })).json.outcome, 'created');
+  const reopened = await add({ name: 'Other name', dir, kit: null });
+  assert.deepEqual([reopened.json.outcome, reopened.json.name, reopened.json.settings.kit], ['opened an existing project', 'Mine', 'swiftui']);
+  assert.equal((await add({ name: 'Bad', kit: '' })).status, 400);
+});
+
 test('a project that cannot be added is refused', async (t) => {
   const server = await serve(t);
   const dir = tempDir(t);

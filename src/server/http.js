@@ -188,9 +188,9 @@ function newProject(body) {
     if (typeof dir !== 'string' || !path.isAbsolute(dir)) throw bad('"dir" must be a full path to a folder.');
     if (!fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory()) throw bad(`There is no folder ${dir}.`);
   }
-  if (kit !== undefined && !(typeof kit === 'string' && KIT.test(kit))) throw bad('"kit" must be the name of a kit.');
+  if (kit !== undefined && kit !== null && !(typeof kit === 'string' && KIT.test(kit))) throw bad('"kit" must be the name of a kit, or null for none.');
   const targets = targetsFrom(body.targets);
-  return addProject(dir || null, { name: name.trim(), ...(kit ? { kit } : {}), ...(targets ? { targets } : {}) });
+  return addProject(dir || null, { name: name.trim(), ...(kit !== undefined ? { kit } : {}), ...(targets ? { targets } : {}) });
 }
 
 const isEdit = (c) => isObject(c) && PROJECT_FILES.includes(c.file) && typeof c.replace === 'string' && (c.find === undefined || (typeof c.find === 'string' && c.find !== ''));
@@ -802,7 +802,10 @@ function createApp({ share, deps }) {
 
     projects: () => listProjects().map(projectSummary),
 
-    addProject: ({ body }) => projectDetail(newProject(body).dir),
+    addProject({ body }) {
+      const { dir, outcome } = newProject(body);
+      return { ...projectDetail(dir), outcome };
+    },
 
     project: ({ params }) => projectDetail(projectDirOf(params.p)),
 

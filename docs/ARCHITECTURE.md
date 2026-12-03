@@ -172,6 +172,8 @@ detectProviders()  runAgent({ provider, model, effort, system, prompt, cwd, tool
                    // commands: the project's own command prefixes a 'write' run may execute (its check commands, and `checks.allow`)
 // store.js
 listProjects()  addProject(dir, settings)  readProject(dir)  writeProjectFile(dir, name, text)
+                   // addProject keeps what is there, and says which happened in `outcome`: 'created' or 'opened an
+                   // existing project' (its playout.json stood, so the name, kit and targets asked for were not used)
                    // readProject puts the text of a team's own template in settings.templateText (also what GET /api/projects/:p
                    // returns); writeProjectFile never saves that field. `name` is a project file or "templates/<name>.md"
 templateFile(dir, name)  listTemplates(dir)   // the file a playbook.template names, or null; ["templates/<name>.md"]
@@ -295,7 +297,9 @@ GET  /api/providers                           detectProviders()
 GET  /api/kits                                { devices: [{ id, name, states }], components: [{ id, name }], templates: [id] }
 
 GET  /api/projects                            [{ id, dir, name, targets, kit, unit, features, updated }]
-POST /api/projects                            { name, dir?, kit?, targets? } → project   (playout init)
+POST /api/projects                            { name, dir?, kit?, targets? } → project   (playout init)   kit: null is no component kit
+                                              the reply adds outcome: 'created' | 'opened an existing project' (a folder with a
+                                              playout.json, or a folderless project of that name: it stands as it was)
 GET  /api/projects/:p                         { id, dir, name, settings, projectMd, teamMd, repoAgentsMd, hasRepo,
                                                 templates: ["templates/<name>.md"], features: [{ id, title, size, step, updated }] }
 PUT  /api/projects/:p/files/:name             { text } → project    name: PROJECT.md | AGENTS.md | playout.json  (playout.json is validated first)

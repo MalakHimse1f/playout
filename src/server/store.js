@@ -109,7 +109,9 @@ const defaultText = (file, name) =>
  * Makes `dir` a project and remembers it. Files that already exist in `.playout/` are kept.
  * Without a `dir`, the project lives in `$PLAYOUT_HOME/projects/<slug>/` and has no repository.
  * @param {string|null} dir
- * @param {{ name?: string, kit?: string, targets?: Array<string|object> }} [settings]
+ * @param {{ name?: string, kit?: string|null, targets?: Array<string|object> }} [settings] `kit: null` is no component kit
+ * @returns the project, with `outcome`: 'created', or 'opened an existing project' when there was a playout.json
+ *   already (the folder's, or that of a folderless project of the same name), whose name, kit and targets stand
  */
 export function addProject(dir, settings = {}) {
   const own = !dir;
@@ -118,6 +120,7 @@ export function addProject(dir, settings = {}) {
   const root = own ? path.join(playoutHome(), 'projects', slugify(name, 'project')) : path.resolve(dir);
   const dot = dotDir(root);
   const wanted = defaultSettings({ ...settings, name, ...(own ? { repo: null } : {}) });
+  const outcome = fs.existsSync(path.join(dot, 'playout.json')) ? 'opened an existing project' : 'created';
   for (const file of PROJECT_FILES) {
     const target = path.join(dot, file);
     if (fs.existsSync(target)) continue;
@@ -127,7 +130,7 @@ export function addProject(dir, settings = {}) {
   const project = readProject(root);
   const others = listProjects().filter((p) => !samePath(p.dir, root));
   writeJson(registryFile(), { projects: [...others, { dir: root, name: project.name }] });
-  return project;
+  return { ...project, outcome };
 }
 
 /**
