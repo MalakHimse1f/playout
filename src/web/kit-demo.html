@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Playout drawing kit</title>
+<link rel="stylesheet" href="../../kits/devices/devices.css">
+<link rel="stylesheet" href="./css/wire.css">
+<style>
+  :root {
+    --bg: #fafafa; --dot: #dcdcdc; --ink: #000; --t2: #555; --t3: #8f8f8f;
+    --hair: #e6e6e6; --bd: #cfcfcf; --f1: #f7f7f7; --f2: #ededed; --wire: #e0e0e0;
+    --sans: "Geist", "Segoe UI Variable Text", "Segoe UI", -apple-system, system-ui, sans-serif;
+    --mono: "Geist Mono", "Cascadia Mono", Consolas, ui-monospace, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--ink); }
+  body { font: 13px/1.45 var(--sans); -webkit-font-smoothing: antialiased; }
+  header, main { max-width: 1480px; margin: 0 auto; padding: 0 32px; }
+  header { padding-top: 32px; padding-bottom: 8px; }
+  h1 { margin: 0 0 6px; font-size: 22px; font-weight: 600; letter-spacing: -.015em; }
+  header p { margin: 0; max-width: 68ch; color: var(--t2); }
+  nav { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 14px; align-items: center; }
+  nav a { color: var(--ink); }
+  nav label { display: flex; align-items: center; gap: 6px; color: var(--t2); }
+  nav output { font: 12px var(--mono); color: var(--t2); min-height: 1.45em; }
+  section { border-top: 1px solid var(--hair); padding: 28px 0 36px; }
+  h2 { margin: 0 0 18px; font-size: 15px; font-weight: 600; }
+  h3 { margin: 0 0 12px; font-size: 13px; font-weight: 600; }
+  .row { display: flex; flex-wrap: wrap; gap: 32px 40px; align-items: flex-start; }
+  .group + .group { margin-top: 32px; }
+  figure { margin: 0; display: flex; flex-direction: column; gap: 10px; max-width: 100%; }
+  figcaption { color: var(--t2); font-size: 12px; }
+  figcaption b { display: block; color: var(--ink); font-size: 13px; font-weight: 600; }
+  .stage { max-width: 100%; overflow-x: auto; }
+  details { max-width: 340px; }
+  summary { cursor: pointer; color: var(--t2); font-size: 12px; }
+  pre { max-height: 320px; overflow: auto; margin: 8px 0 0; padding: 10px; border: 1px solid var(--hair); border-radius: 8px; background: #fff; font: 11px/1.5 var(--mono); }
+  [data-part].is-hovered { outline: 1.5px solid var(--ink); outline-offset: 1px; }
+  :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  @media (max-width: 600px) { header, main { padding-left: 16px; padding-right: 16px; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Playout drawing kit</h1>
+  <p>Every wireframe node and field from the wireframe format, then three example screens in three device states. Point at anything to read its part id.</p>
+  <nav>
+    <a href="#nodes">Nodes and fields</a>
+    <a href="#examples">Example screens</a>
+    <label><input type="checkbox" id="notes" checked> Show notes</label>
+    <output id="part" aria-live="polite"></output>
+  </nav>
+</header>
+<main>
+  <section id="nodes"><h2>Nodes and fields</h2><div class="row" id="gallery"></div></section>
+  <section id="examples"><h2>Example screens</h2><div id="screens"></div></section>
+</main>
+<script type="module">
+  import { DV } from '../../kits/devices/devices.js';
+  import { renderFrame, frameSize, resolveWire } from '../core/wire.js';
+  import { EXAMPLES, GALLERY } from '../../kits/components/examples.js';
+
+  const STATES = [['iphone', 'portrait'], ['duo', 'closed'], ['duo', 'open-landscape']];
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const where = (t, s) => { const d = DV.state(t, s); return `${d.targetName}, ${d.label.toLowerCase()}`; };
+
+  // A frame is sized in em: the font size sets how tall it is on the page.
+  function figure(target, state, screen, { height, notes, title, sub, json }) {
+    const size = frameSize(target, state, screen, { notes });
+    return `<figure><div class="stage" style="font-size:${(height / size.h).toFixed(3)}px">${renderFrame(target, state, screen, { notes })}</div>`
+      + `<figcaption><b>${esc(title)}</b>${esc(sub)}</figcaption>`
+      + (json ? `<details><summary>Wireframe JSON</summary><pre>${esc(JSON.stringify(screen, null, 2))}</pre></details>` : '')
+      + '</figure>';
+  }
+
+  function draw(notes) {
+    document.getElementById('gallery').innerHTML = GALLERY.map(g => {
+      const target = g.target || 'iphone';
+      const state = g.state || 'portrait';
+      return figure(target, state, g.screen, { height: 640, notes, title: g.title, sub: where(target, state), json: true });
+    }).join('');
+
+    document.getElementById('screens').innerHTML = EXAMPLES.screens.map(entry =>
+      `<div class="group"><h3>${esc(entry.name)}</h3><div class="row">${STATES.map(([t, s]) =>
+        figure(t, s, resolveWire(entry, t, s, EXAMPLES), { height: 540, notes, title: where(t, s), sub: entry.route })).join('')}</div></div>`).join('');
+  }
+
+  const box = document.getElementById('notes');
+  box.addEventListener('change', () => draw(box.checked));
+  draw(box.checked);
+
+  let hovered = null;
+  document.querySelector('main').addEventListener('pointerover', e => {
+    const el = e.target.closest('[data-part]');
+    if (el === hovered) return;
+    hovered?.classList.remove('is-hovered');
+    hovered = el;
+    hovered?.classList.add('is-hovered');
+    document.getElementById('part').textContent = el ? `Part: ${el.dataset.part}` : '';
+  });
+</script>
+</body>
+</html>

@@ -86,7 +86,7 @@ const todayWide = {
   panes: [
     { role: 'content', w: '1/2', nav: { title: 'Today', large: true, trail: [addHabit] }, body: [weekStrip, { t: 'section', title: 'To do', c: [
       { t: 'list', id: 'todo-list', c: [
-        { t: 'row', id: 'habit-row', title: 'Read 20 pages', sub: 'Every day', lead: 'check', act: 'check-in', selected: true },
+        { t: 'row', id: 'habit-row', title: 'Read 20 pages', sub: 'Every day', lead: 'check', act: 'check-in', swipe: ['Skip'], selected: true },
         { t: 'row', title: 'Run', sub: '3 times a week, 1 left', lead: 'check' },
       ] },
     ] }, ...todayBody.slice(2)] },
@@ -159,7 +159,7 @@ export const GALLERY = [
     nav: { title: 'Controls', back: 'Habits', trail: [{ label: 'Save', id: 'save' }] },
     body: [
       { t: 'field', id: 'name-field', label: 'Name', hint: 'Shown on the Today list' },
-      { t: 'section', title: 'Goal', c: [
+      { t: 'section', title: 'Goal', footer: 'A goal is counted once a day.', c: [
         { t: 'field', id: 'goal-field', label: 'Goal', value: '20 pages' },
         { t: 'field', id: 'unit-field', label: 'Unit', value: '', error: 'Choose a unit' },
         { t: 'toggle', id: 'remind-toggle', label: 'Remind me', on: true },
@@ -244,6 +244,19 @@ export const GALLERY = [
       { t: 'spacer' },
       { t: 'button', label: 'Skip without a reason', kind: 'plain' },
     ] },
+  } },
+  { title: 'Three panes', target: 'ipad', state: 'landscape', screen: {
+    panes: [
+      { id: 'places-pane', role: 'sidebar', w: '1/3', nav: { title: 'Lists', large: true }, body: [
+        { t: 'list', id: 'place-list', c: [
+          { t: 'row', id: 'place-row', title: 'Today', lead: 'icon:check', trail: 'badge:3', selected: true },
+          { t: 'row', title: 'All habits', lead: 'icon:list' },
+          { t: 'row', title: 'Statistics', lead: 'icon:chart' },
+        ] },
+      ] },
+      { id: 'today-pane', role: 'content', w: '1/3', nav: { title: 'Today', large: true, trail: [addHabit] }, body: [habitList[1]] },
+      { id: 'detail-pane', role: 'detail', w: '1/3', nav: { title: 'Read 20 pages', large: true }, body: history },
+    ],
   } },
   { title: 'Alert', screen: {
     ...detailCompact,

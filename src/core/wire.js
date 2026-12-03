@@ -180,9 +180,9 @@ function trailMark(trail) {
   return `<span class="wf-tunknown">${esc(v)}</span>`;
 }
 
-function rowBox(ctx, node, { cls = '', lead = '', title, sub = '', value = '', trail = '', attrs = '' }, style) {
+function rowBox(ctx, node, { cls = '', lead = '', title, sub = '', value = '', trail = '', caption = '', attrs = '' }, style) {
   const classes = `wf-row${cls ? ` ${cls}` : ''}${sub ? ' wf-has-sub' : ''}${lead ? ' wf-has-lead' : ''}`;
-  const main = `<span class="wf-main"><span class="wf-t">${esc(title)}</span>${sub ? `<span class="wf-s">${esc(sub)}</span>` : ''}</span>`;
+  const main = `<span class="wf-main"><span class="wf-t">${esc(title)}</span>${sub ? `<span class="wf-s">${esc(sub)}</span>` : ''}${caption}</span>`;
   const p = part(ctx, node.id, node.t);
   return `<div class="${classes}"${p.attr}${attrs}${style ? ` style="${style}"` : ''}>${lead}${main}${value}${trail}${p.pin}</div>`;
 }
@@ -202,10 +202,10 @@ function row(ctx, n, env) {
     else if (lead) lead = control(ctx, n.act, lead);
   }
   const swipe = arr(n.swipe).map(str).filter(Boolean);
-  // Swipe actions are out of sight until the swipe: a quiet annotation before the trailing mark names them.
-  const hint = swipe.length ? `<span class="wf-swipe" title="Swipe: ${esc(swipe.join(', '))}">${icon('back')}<span>${esc(swipe.join(', '))}</span></span>` : '';
+  // Swipe actions are out of sight until the swipe: a small caption under the row lists them.
+  const caption = swipe.length ? `<span class="wf-swipe">${icon('back')}<span>Swipe: ${esc(swipe.join(', '))}</span></span>` : '';
   const attrs = swipe.length ? ` data-swipe="${esc(swipe.join(', '))}"` : '';
-  return rowBox(ctx, n, { cls: n.selected === true ? 'wf-selected' : '', lead, title: n.title, sub: str(n.sub), value: valueSpan(n.value) + hint, trail, attrs }, env.style);
+  return rowBox(ctx, n, { cls: n.selected === true ? 'wf-selected' : '', lead, title: n.title, sub: str(n.sub), value: valueSpan(n.value), trail, caption, attrs }, env.style);
 }
 
 // In a SwiftUI form the label is the placeholder; the typed text replaces it.
@@ -393,7 +393,7 @@ export const NODE_TYPES = Object.keys(NODES);
 const itemsOf = list => arr(list).filter(isObj);
 
 function navItem(ctx, item, { prominent = false, round = false } = {}) {
-  const p = part(ctx, item.id, 'nav');
+  const p = part(ctx, item.id, 'nav-item');
   const iconName = str(item.icon);
   const label = str(item.label);
   if (iconName || round) return `<span class="wf-nb wf-nb-icon${prominent ? ' wf-on' : ''}"${p.attr}${label ? ` aria-label="${esc(label)}"` : ''}>${icon(iconName)}${p.pin}</span>`;
@@ -569,7 +569,7 @@ function surface(ctx, region, o) {
       const role = ['sidebar', 'content', 'detail'].includes(p.role) ? p.role : 'content';
       const nav = vertical && last ? splitNav(p.nav).keep : obj(p.nav);
       const head = nav ? `<div class="wf-edge" style="padding:0 ${pt(r)} 0 ${pt(l)}">${navBar(ctx, nav, { compactH, vertical: vertical && last, keepRow: neighboursHaveRow })}</div>` : '';
-      const mark = part(ctx, p.id, 'pane');
+      const mark = part(ctx, p.id, 'panes');
       return `<div class="wf-pane wf-pane-${role}"${mark.attr} style="flex:0 0 ${pct(shares[i])};padding-top:${pt(topUsed ? 0 : safe.t)}">${head}${bodyHTML(p.body, l, r)}${mark.pin}</div>`;
     }).join('')}</div>`;
   } else {
@@ -591,7 +591,10 @@ function surface(ctx, region, o) {
   if (alert) over += alertLayer(ctx, region, alert, safe);
   if (o.dim && !sheet && !alert) over += '<div class="wf-dim"></div>';
 
-  return `<div class="wf-host"><div class="wf${compactH ? ' wf-compact-h' : ''}${panes.length ? ' wf-split' : ''}"><div class="wf-screen">${top}${content}</div>${over}</div></div>`;
+  // A full-height sheet starts inside the navigation bar's row: the buttons beneath it are not left peeking out.
+  const covered = sheet && sheetBox(region, safe, sheet, { inset: !!o.insetSheet }).kind === 'large';
+
+  return `<div class="wf-host"><div class="wf${compactH ? ' wf-compact-h' : ''}${panes.length ? ' wf-split' : ''}${covered ? ' wf-covered' : ''}"><div class="wf-screen">${top}${content}</div>${over}</div></div>`;
 }
 
 const sheetIsNarrow = (region, safe) => region.w - safe.l - safe.r < 560 || region.cls.v === 'compact';
