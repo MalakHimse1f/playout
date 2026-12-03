@@ -246,7 +246,23 @@ test('plan: an order may have nothing to stop for', () => {
 });
 
 const built = { done: true, summary: 'Built.', files: ['a.swift'], checks: [{ cmd: 'test', ok: true }], choices: [], questions: [] };
-pair('build', 'done means the checks passed', built, { ...built, checks: [{ cmd: 'test', ok: false }] }, /done is false/);
+pair('build', 'done means the checks passed', built, { ...built, checks: [{ cmd: 'test', ok: false }] }, /"test" failed on its last run, so done is false/);
+
+test('build: a command run twice counts by its last run', () => {
+  const fixed = { ...built, checks: [{ cmd: 'test', ok: false }, { cmd: 'test', ok: true }] };
+  assert.deepEqual(checkStage('build', fixed), []);
+  assert.match(said(checkStage('build', { ...built, checks: [{ cmd: 'test', ok: true }, { cmd: 'test', ok: false }] })), /done is false/);
+});
+
+test("build: only the project's check commands count when they are known", () => {
+  const commands = ['tools/build.sh', 'tools/test.sh', 'node tools/screens.mjs'];
+  const ran = [{ cmd: 'tools/build.sh', ok: true }, { cmd: 'tools/test.sh', ok: true }, { cmd: 'node tools/screens.mjs .build/s.json', ok: true }];
+  const noise = [{ cmd: 'cat AGENTS.md screens.json', ok: false, note: 'It exited 1.' }, { cmd: 'One combined shell script', ok: false, note: 'Denied.' }];
+  assert.deepEqual(checkStage('build', { ...built, checks: [...noise, ...ran] }, { commands }), []);
+  const broken = [...ran.slice(0, 2), { cmd: 'node tools/screens.mjs .build/s.json', ok: false }];
+  assert.match(said(checkStage('build', { ...built, checks: broken }, { commands })), /"node tools\/screens.mjs .build\/s.json" failed on its last run/);
+  assert.match(said(checkStage('build', { ...built, checks: noise }, { commands })), /list the build and test commands you ran: tools\/build.sh, tools\/test.sh, node tools\/screens.mjs/);
+});
 
 const finding = { sev: 'major', area: 'layout', where: 'today', what: 'A part is missing.', fix: 'Add it.' };
 pair('review', 'the verdict follows the findings', { verdict: 'fix', findings: [finding], notes: [] }, { verdict: 'pass', findings: [finding], notes: [] }, /verdict is "fix"/);

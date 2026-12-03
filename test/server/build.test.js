@@ -42,6 +42,7 @@ test('per-order: one writing agent per order, a wave side by side, and a person\
   assert.match(first.system, /# The wireframe format/);
   assert.match(first.prompt, /## wireframes\n\[\{"id":"habit-form"/);
   assert.match(first.prompt, /AGENTS\.md is the law/);
+  assert.match(first.prompt, /## check commands \(the only commands that go in `checks`\)\ntools\/build\.sh\nnode tools\/test\.mjs\n/);
   assert.doesNotMatch(first.prompt, /"id":"history-list"/, 'only the parts and screens of this order');
   assert.deepEqual([ctx.record.orders.form.state, ctx.record.orders.history.state, ctx.record.orders.streak.state], ['done', 'done', 'draft']);
   assert.deepEqual(JSON.parse(readOut(ctx, 'out/builds.json')).map((b) => b.orders), [['form'], ['history']]);
@@ -82,6 +83,22 @@ test('an order that comes back not done stops the build and keeps its question',
   assert.equal(calls().length, 2, 'streak waits on the failed order and is never started');
   assert.equal(ctx.record.orders.form.state, 'question');
   assert.deepEqual((await runBuild(ctx, { standIn: true })).skipped, ['form', 'streak']);
+});
+
+test('a read that failed and a refused command do not hold an order back', async (t) => {
+  const noisy = {
+    ...outputs.build,
+    checks: [
+      { cmd: 'cat AGENTS.md screens.json', ok: false, note: 'It exited 1: screens.json does not exist.' },
+      { cmd: 'One combined shell script', ok: false, note: 'Denied by the permission mode.' },
+      { cmd: 'tools/build.sh', ok: true },
+      { cmd: 'node tools/test.mjs', ok: true },
+    ],
+  };
+  const { ctx } = await planned(t, { over: { checks: { build: 'tools/build.sh', test: 'node tools/test.mjs' } }, build: noisy });
+  const result = await runBuild(ctx);
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.entries.map((e) => e.tries), [1, 1]);
 });
 
 test('a bad reply is repaired without write access, since the work is already on disk', async (t) => {

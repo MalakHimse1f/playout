@@ -258,12 +258,23 @@ const INPUTS = {
 
   build({ project, record, core, extra }) {
     const layout = need(record, 'layout');
-    const orders = need(record, 'plan').orders.filter((o) => extra.orders.includes(o.id));
+    const plan = need(record, 'plan');
+    const orders = plan.orders.filter((o) => extra.orders.includes(o.id));
     const parts = new Set(orders.flatMap((o) => o.parts));
     const screens = [...new Set(orders.flatMap((o) => o.screens))];
+    // Parts drawn on these screens that another order places: the builder leaves them out and does not ask.
+    const drawn = new Set(layout.screens.filter((s) => screens.includes(s.id)).flatMap((s) => s.states.flatMap((state) => (state.screen ? core.wirePartIds(state.screen) : []))));
+    const elsewhere = [...drawn].filter((id) => !parts.has(id)).flatMap((id) => {
+      const owner = plan.orders.find((o) => o.parts.includes(id));
+      return owner ? [`${id}: order ${owner.id}`] : [];
+    });
+    const { build, test, screens: shots } = project.settings.checks ?? {};
+    const commands = [build, test, shots].filter(Boolean);
     return [
       "The repository at your working directory is yours to change. Its AGENTS.md is the law for how code is written here: read it first.",
       block('work orders', orders.map((o) => core.renderOrder(record, project.settings, o.id)).join('\n\n')),
+      commands.length ? block('check commands (the only commands that go in `checks`)', commands.join('\n')) : null,
+      elsewhere.length ? block('parts on these screens that other orders build (leave them out)', elsewhere.join('\n')) : null,
       block('wireframes', screensOf(layout, screens, { drawn: true })),
       block('parts', each(layout.parts.filter((p) => parts.has(p.id)), ['id', 'name', 'node', 'built_with'])),
       block('routes (every one must work in demo mode)', layout.screens.map((s) => `${s.id} ${s.route}`).join('\n')),

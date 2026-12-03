@@ -53,13 +53,15 @@ export async function buildCall(ctx, ids, { route, stage = 'build', findings } =
   const started = Date.now();
   const core = await useCore(ctx);
   const label = `${stage} ${ids.join(', ')}`;
+  const { build, test, screens } = ctx.project.settings.checks ?? {};
+  const projectChecks = [build, test, screens].filter(Boolean);
   emit(ctx, 'stage-start', label, `${route.provider} ${route.model ?? ''} ${route.effort ?? ''}`.trim());
   const ask = await askForShape(ctx, {
     label,
     route,
     ...(await buildPrompt('build', { project: ctx.project, record: ctx.record, core, extra: { orders: ids, findings } })),
     shape: STAGES.build,
-    check: (value) => core.checkStage('build', value),
+    check: (value) => core.checkStage('build', value, { commands: projectChecks }),
     tools: 'write',
     cwd: ctx.project.repoDir,
     commands: commandsFor(ctx, label),

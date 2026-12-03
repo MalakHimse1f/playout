@@ -26,7 +26,8 @@ function setup(t, { script } = {}) {
     'project/playout.json': playout,
   });
   write(root, { 'config.json': { routing: { default: { model: 'haiku' } }, research: 'recall', playbook: { inflight: 1 } } });
-  const agent = fakeAgent(script);
+  // The build reply names the project's own check command, as the build check asks.
+  const agent = fakeAgent({ build: { ...outputs.build, checks: [{ cmd: 'node tools/ok.mjs', ok: true }] }, ...script });
   const options = {
     scaffold: path.join(root, 'scaffold'),
     sample: path.join(root, 'sample'),

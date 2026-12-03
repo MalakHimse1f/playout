@@ -585,11 +585,17 @@ function plan(report, out, ctx) {
   }
 }
 
-function build(report, out) {
+// `commands` are the project's own check commands. With them, only those lines of `checks` count: a file
+// read that exited 1 or a command the runner refused says nothing about the work. A command run twice
+// counts by its last run.
+function build(report, out, { commands = [] } = {}) {
   if (!out.summary.trim()) report('summary', 'say what was built, or why it stopped');
   if (!out.done) return;
-  if (out.checks.some((c) => !c.ok)) report('done', 'a check failed, so done is false');
-  if (!out.checks.length) report('checks', 'list the build and test commands you ran');
+  const counts = (cmd) => !commands.length || commands.some((known) => cmd.includes(known));
+  const last = new Map(out.checks.map((c) => [c.cmd.trim(), c.ok]).filter(([cmd]) => counts(cmd)));
+  const failed = [...last].filter(([, ok]) => !ok).map(([cmd]) => `"${cmd}"`);
+  if (failed.length) report('done', `${list(failed)} failed on its last run, so done is false`);
+  if (!last.size) report('checks', `list the build and test commands you ran${commands.length ? `: ${list(commands)}` : ''}`);
   if (!out.files.length) report('files', 'list every file you created or changed');
 }
 
