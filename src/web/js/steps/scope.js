@@ -119,7 +119,7 @@ export default {
         : t.over ? `${long(t.over, unit)} over${ex ? ', by exception' : ' the allowance'}` : `Fits: ${num(t.slice1)} of ${long(t.allowance, unit)}`;
       const lead = t.allowance == null ? 'No allowance is set, so nothing is checked against one. Engineering sets it in the project settings.'
         : t.over ? (ex ? `${ex.by} granted an exception: ${ex.why}` : `Your choices add up to ${long(t.slice1, unit)}. Engineering takes ${long(t.allowance, unit)} in one hand-off. Nothing you decided is thrown away: what does not fit waits in slice 2, already decided.`)
-          : `${t.allowance - t.slice1 > 0 ? `Slice 1 has room for ${long(t.allowance - t.slice1, unit)} more.` : 'Slice 1 uses the whole allowance.'}${openN ? ` ${plural(openN, 'decision')} still ${openN === 1 ? 'is' : 'are'} open and not counted.` : ''}`;
+          : `${t.allowance - t.slice1 > 0 ? `Slice 1 has room for ${long(t.allowance - t.slice1, unit)} more.` : 'Slice 1 uses the whole allowance.'}${openN ? ` ${plural(openN, 'decision')} ${openN === 1 ? 'is' : 'are'} still open and not counted.` : ''}`;
       const go = layoutReady();
       clear(head,
         h('div.doc-k', h('span', 'Scope'), h('span', '·'), h('b', `allowance ${t.allowance != null ? long(t.allowance, unit) : 'not set'}`), settings().allowance?.by ? h('span', `set by ${settings().allowance.by}`) : null),
@@ -413,7 +413,7 @@ export default {
       }
       const secs = [];
       secs.push(h('div.sec', h('div.sec-k', h('span', 'Scope'), h('span.tag', t.allowance != null ? `allowance ${short(t.allowance, unit)}` : 'no allowance')),
-        h('h3', t.over ? `${long(t.over, unit)} over${ex ? ', by exception' : ''}` : 'Slice 1 fits'),
+        h('h3', t.over ? `${long(t.over, unit)} over${ex ? ', by exception' : ''}` : v.path.some((d) => !v.record.choices[d.id]) ? 'Slice 1 fits so far' : 'Slice 1 fits'),
         h('p', t.over && ex ? `${ex.by} let slice 1 go over: ${ex.why} Cards can still move by hand.` : t.over ? 'Going over produces a proposed cut, never a rejection. Apply it, move cards by hand, change a choice in Decide, or ask engineering for an exception.' : 'Cards can still be moved to slice 2 by hand. A card marked must stays in slice 1.')));
       if (showCut) {
         if (cut?.stuck) {
@@ -438,7 +438,8 @@ export default {
       secs.push(engineering(t, ex));
       secs.push(h('div.sec', { style: { '--d': 4 } }, h('h4', 'Keys'), h('ul.kv', h('li', h('b', '← →'), ' on a card: Now or Later'), h('li', h('b', 'T'), ' on a card: ship thin or full'), h('li', h('b', `${modKey()} ⏎`), ' applies the proposed cut'), h('li', 'Or drag a card between the slices.'))));
       const go = layoutReady();
-      secs.push(h('div.sec-act', go.ok ? h('button.btn.pri.wide', { type: 'button', onclick: () => frame.go('layout') }, 'Lay it out on every device', icon('arrow')) : h('small', go.why)));
+      if (go.ok) secs.push(h('div.sec-act', h('button.btn.pri.wide', { type: 'button', onclick: () => frame.go('layout') }, 'Lay it out on every device', icon('arrow'))));
+      else if (!t.over) secs.push(h('div.sec', h('p.dc-note', go.why)));
       return secs;
     }
 
