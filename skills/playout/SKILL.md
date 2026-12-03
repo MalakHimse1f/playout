@@ -1,0 +1,33 @@
+---
+name: playout
+description: Start a feature in Playout from the current repository. Use when the user types /playout with a feature idea, or asks to "play out", scope or spec a new feature with wireframes before building it. Sets the project up if it is new, creates the feature, starts the research, and gives the user the link to decide in the browser.
+---
+
+# Playout: start a feature from this repository
+
+Playout is a local tool. It turns a short brief into the decisions the feature contains, shows each choice as a lo-fi wireframe with its cost, and hands back a spec and work orders. The user decides in a browser tab. You only set it up and start it.
+
+The command is `playout`. If it is not on the PATH, use `node "<PLAYOUT_DIR>/bin/playout.js"`, where `PLAYOUT_DIR` is the folder this skill was installed from (written in `playout-dir.txt` beside this file).
+
+## Steps
+
+1. **Find the project.** The project folder is the repository root (`git rev-parse --show-toplevel`), or the current folder when there is no repository.
+2. **Set it up if it is new.** If `<project>/.playout/playout.json` does not exist:
+   - Run `playout init "<project>"`.
+   - Fill in `<project>/.playout/PROJECT.md` from what the repository shows: what the product is, its platforms and oldest OS versions, the UI framework, the design system. Read manifests and the README only. Mark anything you inferred as "assumed". Keep it under 40 lines.
+   - Leave `<project>/.playout/AGENTS.md` as created unless the repository has a definition of ready, a spec template or a pull request template. If it does, summarize what a spec must contain there in a few lines.
+   - Set `targets` in `playout.json` to the platforms the app ships to.
+   - Tell the user in two sentences what you wrote and that they can change it by talking to Playout ("We estimate in points", "We don't use Gherkin").
+3. **Create the feature.** Run `playout new "<project>" --brief "<the user's words, unchanged>" --json`. Do not rewrite, expand or improve the brief. The user's own words are the input.
+4. **Start it.** Run `playout serve --open "<project>" "<feature id>"` in the background. It prints the address. If a server is already running it reuses it.
+5. **Hand over.** Give the user the link and stop. Say that research starts when they open it, and that the facts and decisions are theirs to make there.
+
+## Rules
+- Never answer the facts or choose the options yourself. Those are the user's decisions.
+- Never start building the feature. Building starts from the work orders, after the user hands off the slice.
+- Do not run `playout run --auto` unless the user asks for an unattended run.
+- If `playout providers` shows no signed-in agent tool, say which ones Playout can use (Claude Code, Codex, any ACP agent) and stop.
+
+## Later, when the user comes back
+- "Build the work orders": `playout build "<project>" <feature id>`, then `playout review "<project>" <feature id>`, and report what the checks say.
+- "Export the spec": `playout export "<project>" <feature id>`; the files are in `<project>/.playout/features/<feature id>/out/`.
