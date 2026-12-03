@@ -130,7 +130,7 @@ export function mountFrame(root, { project: projectId, feature: featureId, step 
     if (!on) return;
     if (instant) ind.style.transition = 'none';
     ind.style.width = `${on.offsetWidth}px`;
-    ind.style.transform = `translateX(${on.offsetLeft - 3}px)`;
+    ind.style.transform = `translateX(${on.offsetLeft}px)`;
     if (instant) { void ind.offsetWidth; ind.style.transition = ''; }
   }
   const ro = new ResizeObserver(() => moveIndicator(true));

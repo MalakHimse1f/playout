@@ -7,7 +7,8 @@
 // Values: title, summary, sliceCount, size, readyResult, handoff, measure, actor, words.
 // Lists: ready, background, scenarios, byConvention, slice2, open, outOfScope, screens, parts,
 //   settled, comments, openComments, signoffs, exceptions, assumptions (each with a has... flag).
-//   Inside a list of plain values, {{.}} is the value.
+//   Every list holds records, so name a field inside it: {{#settled}}{{text}}{{/settled}}.
+//   The fields of each list are LIST_FIELDS in src/core/render.js.
 // A scenario: n, title, system, standIn, fullName, given, when, then, givenClause, whenClause,
 //   thenClause, choice, cost, range, reason, tradeoff, setAside, by, on, states [state, text].
 // A scenario in byConvention was decided by nobody: it has source instead of a choice.

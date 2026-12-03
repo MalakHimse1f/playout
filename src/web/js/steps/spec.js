@@ -530,7 +530,7 @@ export default {
       const s = state.get();
       if (!s.view) return;
       if (!s.view.has.decisions) { frame.go('decide'); return; }
-      const act = nextAct(ctx, s.view, s.me?.seat ?? 'lead', { handOffNow, acceptNow });
+      const act = nextAct(ctx, s.view, s.me?.seat ?? 'lead', { handOffNow, acceptNow }, s.project?.settings);
       if (act && !act.disabled) act.run();
     }));
     frame.onCleanup(keys('e', () => { if (state.get().view?.has.decisions) doExport(); }));

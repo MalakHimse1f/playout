@@ -1,5 +1,6 @@
 // The right pane of the list: the slice and what to do next, or the selected work order in full.
 
+import { templateMissing } from '/core/record.js';
 import { clear, compact, clock, h, icon, plural, prose, relTime, seatName } from '../ui.js';
 import { agentsState, flagName, providerName, targetName } from '../steps/common.js';
 import { buildsFor } from './files.js';
@@ -55,6 +56,8 @@ function handoffAction(model, ctx) {
   const seat = ctx.s.me?.seat;
   if (model.slice.id === 'ready') {
     const can = seat === 'product' || seat === 'lead';
+    // A slice is handed off as a spec: with the project's template missing there is none.
+    if (can && templateMissing(ctx.s.project.settings)) return h('div.bl-act', h('button.btn.sm', { type: 'button', onclick: () => ctx.go('spec') }, 'See the spec'), h('small', 'The spec cannot be written, so nothing can be handed off yet.'));
     return h('div.bl-act', h('button.btn.sm', { type: 'button', disabled: !can, onclick: ctx.handOff }, 'Hand off slice 1'), can ? null : h('small', 'Product hands off.'));
   }
   if (model.slice.id === 'waiting') {

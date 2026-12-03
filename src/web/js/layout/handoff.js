@@ -1,6 +1,7 @@
 // The right pane of the Spec: the ready check first and always, then the hand-off for the seat you are in,
 // then the files. The check itself comes from record.js; nothing here decides whether a line passes.
 
+import { templateMissing } from '/core/record.js';
 import { renderBrief, renderFeature } from '/core/render.js';
 import { api } from '../api.js';
 import { clear, dialog, h, icon, modKey, plural, relTime, seatName, toast } from '../ui.js';
@@ -43,11 +44,13 @@ export async function copy(text, what) {
 }
 
 /** The one next step for this seat, or null: { label, run, disabled }. */
-export function nextAct(ctx, view, seat, { handOffNow, acceptNow }) {
+export function nextAct(ctx, view, seat, { handOffNow, acceptNow }, settings) {
   const { handoff } = view.record;
   if (!handoff) {
     const left = view.ready.filter((l) => !l.pass).length;
     if (!products(seat)) return left ? null : { label: 'Waiting for product to hand off', disabled: true };
+    // A slice is handed off as a spec: with the project's template missing there is none.
+    if (!left && templateMissing(settings ?? {})) return { label: 'No spec to hand off', disabled: true };
     return { label: left ? `${plural(left, 'check')} left before hand-off` : 'Hand off slice 1', disabled: Boolean(left), run: handOffNow };
   }
   if (!released(handoff)) {
@@ -176,13 +179,13 @@ export function createSide({ ctx, el, onComment, onSendBack, onExport, acts }) {
   function paint(data) {
     const { state: s, view, text, exported } = data;
     const seat = s.me?.seat ?? 'lead';
-    const key = JSON.stringify([view.ready, view.record.handoff, seat, s.me?.owner, s.feature.files, exported, view.specVersion, view.record.comments, Boolean(text), view.scenarios[1].length]);
+    const act = nextAct(ctx, view, seat, acts, s.project?.settings);
+    const key = JSON.stringify([view.ready, view.record.handoff, seat, s.me?.owner, s.feature.files, exported, view.specVersion, view.record.comments, Boolean(text), view.scenarios[1].length, act?.label]);
     if (key === painted) return;
     const first = painted === '';
     painted = key;
     el.classList.toggle('quiet', !first);
     const passed = view.ready.filter((l) => l.pass).length;
-    const act = nextAct(ctx, view, seat, acts);
     const scroll = el.scrollTop;
     const active = document.activeElement;
     const focused = el.contains(active) && active.matches(':focus-visible') ? active.dataset.k : null;

@@ -291,6 +291,7 @@ export function setupBox(ctx) {
       : c.find === undefined ? `Added to the end of ${c.file}` : `Replaces text in ${c.file}`;
     const along = state || unknown ? -1 : brings(i);
     const flaw = !state && isTemplate(c) ? printsObjects(c.after) : null;
+    const alongFlaw = along >= 0 && Boolean(printsObjects(result.changes[along].after)); // the server refuses both
     const words = state ? [] : inWords(c);
     return h(`li.su-change${state ? `.${state}` : ''}`, { data: { change: String(i) } },
       h('div.su-c-h', h('i.tag', c.file), h('p', c.why),
@@ -298,15 +299,15 @@ export function setupBox(ctx) {
           : state === 'skipped' ? [h('span.dimmer', 'Skipped'), h('button.lk', { type: 'button', data: { k: `su-unskip-${i}` }, onclick: () => mark(i, null) }, 'Bring back')]
             : [
               h('button.btn.sm.quiet', { type: 'button', data: { k: `su-skip-${i}` }, disabled: applying !== null, onclick: () => mark(i, 'skipped') }, 'Skip'),
-              h(`button.btn.sm${applying === i ? '.busy' : ''}`, { type: 'button', data: { k: `su-apply-${i}` }, disabled: applying !== null || Boolean(blocked) || Boolean(unknown), onclick: () => apply(i) }, 'Apply'),
+              h(`button.btn.sm${applying === i ? '.busy' : ''}`, { type: 'button', data: { k: `su-apply-${i}` }, disabled: applying !== null || Boolean(blocked) || Boolean(unknown) || Boolean(flaw) || alongFlaw, onclick: () => apply(i) }, 'Apply'),
             ])),
       state ? null : [
         words.length ? h('ul.su-words', words.map((w) => h('li', h('b', w.label), h('s', w.before), icon('arrow'), h('span', w.after)))) : null,
         h('p.su-kind', kind),
         diffView(diff, `Change to ${c.file}`),
-        flaw ? h('p.su-refused', { data: { flaw: '' } }, h('b', 'Check this template before you use it. '), `${flaw} You can apply it and then edit it in the Playbook.`) : null,
+        flaw ? h('p.su-refused', { data: { flaw: '' } }, h('b', 'This template cannot be applied as it is. '), `${flaw} Skip it and ask again for it corrected, or write the template in the Playbook.`) : null,
         along >= 0 ? h('p.su-with', `Applying this also writes ${result.changes[along].file}, which it names.`) : null,
-        along >= 0 && printsObjects(result.changes[along].after) ? h('p.su-with', 'Read the note on that file first.') : null,
+        alongFlaw ? h('p.su-with', 'That file cannot be applied as it is. Read the note on it first.') : null,
       ],
       blocked ? h('p.su-blocked', blocked) : null,
       unknown?.skipped !== undefined ? h('div.su-refused', h('p', h('b', `It names ${unknown.id}, which you skipped. `), 'Without that file the spec could not be written.'),
