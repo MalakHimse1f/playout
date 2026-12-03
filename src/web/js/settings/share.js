@@ -29,7 +29,7 @@ async function call(body) {
 
 export const VISITOR_CAN = [
   'Read every project on this Playout, with its features, specs and files.',
-  'Comment, back a version, and choose where their seat allows it.',
+  'Comment, back a version, and make the choices the seat allows.',
   'Ask questions and ask for drafts. Both run an agent on the owner’s subscriptions.',
 ];
 export const VISITOR_CANNOT = [

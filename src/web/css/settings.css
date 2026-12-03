@@ -31,6 +31,7 @@
 .st-sec-b { display: flex; flex-direction: column; gap: 14px; padding: 16px 20px 18px; border: 0; margin: 0; min-width: 0; }
 .st-sec > .sx-note { padding: 0 20px 16px; }
 .st-sec-b:disabled .btn:disabled, .st-sec-b:disabled button { cursor: default; }
+.st-sec-b:disabled .in, .st-sec-b:disabled .ta, .st-sec-b:disabled .sel { background-color: var(--f1); border-color: var(--hair); color: var(--t2); }
 .st-sec-b:disabled .chip, .st-sec-b:disabled .pf-st, .st-sec-b:disabled .pb-flag, .st-sec-b:disabled .pb-tpl { pointer-events: none; }
 
 .sx-banner { display: flex; gap: 12px; padding: 13px 16px; font-size: var(--fs-s); line-height: var(--lh-text); color: var(--t2); }
