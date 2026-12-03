@@ -6,7 +6,7 @@ import { fill } from '/core/render.js';
 import { api } from '../api.js';
 import { actions } from '../state.js';
 import { dialog, h, toast } from '../ui.js';
-import { templateName } from '../steps/common.js';
+import { joinWords, templateName } from '../steps/common.js';
 import { BUILTIN_TEMPLATES, nearTemplate } from './model.js';
 
 const isBuiltIn = (id) => Object.hasOwn(BUILTIN_TEMPLATES, id);
@@ -98,6 +98,34 @@ export function missingTemplate(ctx, current, choose) {
     ctx.readOnly() ? null : h('div.pb-missing-acts', picks.map((id, i) => h(`button.btn.sm${i ? '' : '.pri'}`, { type: 'button', data: { k: `tpl-use-${id}` }, onclick: () => choose(id) }, `Use ${templateName(id)}`))));
 }
 
+// ---------- a mistake the server does not catch ----------
+
+// Every list a template can repeat holds records (render.js, contextOf), so {{.}} inside one prints
+// "[object Object]". The value: a field of that list to name instead. A screen's states are plain text.
+const RECORD_LISTS = {
+  ready: 'label', failing: 'label', background: 'question', scenarios: 'title', byConvention: 'title', slice2: 'title', open: 'title',
+  outOfScope: 'name', screens: 'name', parts: 'name', settled: 'text', comments: 'text', openComments: 'text', signoffs: 'option',
+  exceptions: 'why', assumptions: 'text', states: 'text',
+};
+
+/** A sentence about lines that would print "[object Object]" in the spec, or null. */
+export function printsObjects(text) {
+  const open = [];
+  const lists = new Set();
+  for (const [, mark, name] of String(text).matchAll(/\{\{\s*([#^/]?)\s*([\w.]+)\s*\}\}/g)) {
+    if (mark === '/') open.pop();
+    else if (mark) open.push({ mark, name });
+    else if (name === '.') {
+      const list = open.findLast((s) => s.mark === '#')?.name;
+      if (Object.hasOwn(RECORD_LISTS, list ?? '') && !(list === 'states' && open.some((s) => s.name === 'screens'))) lists.add(list);
+    }
+  }
+  if (!lists.size) return null;
+  const [first] = lists;
+  const named = lists.size > 3 ? [...[...lists].slice(0, 2), `${lists.size - 2} other lists`] : [...lists];
+  return `{{.}} inside ${joinWords(named)} would print “[object Object]” in the spec. Name a field there instead, such as {{${RECORD_LISTS[first]}}} in ${first}.`;
+}
+
 // ---------- the editor ----------
 
 const kept = new Map(); // "project/file or from" → what was typed and not saved
@@ -138,9 +166,10 @@ async function openEditor(ctx, { file = null, from = null, current }, choose) {
   const first = { name: file ? bare(file) : freeName(own(ctx), 'ours'), text: start };
   const name = h('input.in.mono', { value: before?.name ?? first.name, maxLength: 80, attrs: { 'aria-label': 'File name', spellcheck: 'false', autofocus: file ? null : true } });
   const area = h('textarea.ta.mono.pb-ed-text', { value: before?.text ?? first.text, attrs: { rows: 18, 'aria-label': 'Template text', spellcheck: 'false', autofocus: file ? true : null } });
+  area.setSelectionRange(0, 0); // opens at the top of the file
   const check = h('small.pb-ed-check', { attrs: { 'aria-live': 'polite' } });
   const paintCheck = () => {
-    const wrong = syntax(area.value);
+    const wrong = syntax(area.value) ?? printsObjects(area.value);
     check.textContent = !area.value.trim() ? 'The template is empty.' : wrong ?? 'The tags open and close as they should.';
     check.classList.toggle('bad', Boolean(wrong) || !area.value.trim());
   };
