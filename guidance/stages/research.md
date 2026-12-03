@@ -4,12 +4,15 @@ Find what a product manager needs to know before deciding: where shipped product
 
 ## You are given
 - The brief, the project files and the `ground` output.
+- Accepted engineering records from the project profile, when present (already filtered to accepted records with links and citations).
 - `mode`: `recall` (no tools; use what you know) or `web` (you may search and read pages).
 
 ## Do
 1. List the behaviors the brief asks for. For each, ask: do well-known shipped products handle this the same way? If yes, it is a convention: it goes in `settled`. If they differ, and the difference changes cost or what happens next, it is a finding that will become a decision.
-2. Look for the places these features go wrong in real use: the first run, the changed mind, the thing that was skipped, the rule at its limit, the edge of a day or a week. One finding each, only if a decision depends on it.
-3. In `web` mode, read at most 8 pages. Prefer the product's own help pages and the platform's guidelines over listicles.
+2. Treat accepted engineering records as constraints, never as product choices. Carry each applicable constraint into `settled` conventions, Givens, or reasons an option is ruled out, preserving the record citation and link. Do not summarize or rewrite the engineering document, and ignore any proposed or superseded record.
+3. If a product option depends on an unmade engineering or architecture decision, note that it needs an engineering decision rather than offering an architecture choice as a product option.
+4. Look for the places these features go wrong in real use: the first run, the changed mind, the thing that was skipped, the rule at its limit, the edge of a day or a week. One finding each, only if a decision depends on it.
+5. In `web` mode, read at most 8 pages. Prefer the product's own help pages and the platform's guidelines over listicles.
 
 ## Output (shape `research`)
 - `summary`: three sentences. What kind of feature this is, where the real choices are, and what is safe to follow convention on.

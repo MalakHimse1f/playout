@@ -1,0 +1,130 @@
+/* Engineering decisions and assumed-fact refinements in Decide.
+   House look: black, white, gray, complete borders, quiet gray fills, spring motion.
+   Never uses border-left, border-inline-start, or left inset shadows. */
+
+.eng-list { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
+.eng-card {
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 11px 12px;
+  border: 1px solid var(--bd);
+  border-radius: var(--r-m);
+  background: var(--paper);
+  transition: border-color var(--fast), background var(--fast);
+}
+.eng-card.is-open { background: var(--f1); border-color: var(--ink); }
+.eng-card.is-decided { background: var(--paper); border-color: var(--bd); }
+.eng-card.is-superseded { opacity: .66; border-style: dashed; }
+
+.eng-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.eng-head b { font-size: var(--fs-s); font-weight: 600; color: var(--ink); line-height: 1.35; }
+.eng-q { font-size: var(--fs-s); line-height: 1.45; color: var(--t2); }
+.eng-meta { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; font-size: var(--fs-xs); color: var(--t2); }
+.eng-meta code { font: 400 var(--fs-xs)/1.35 var(--mono); color: var(--ink); background: var(--f2); padding: 2px 5px; border-radius: var(--r-xs); overflow-wrap: anywhere; }
+.eng-meta a { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
+
+.eng-hold {
+  display: flex; align-items: flex-start; gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--ink);
+  border-radius: var(--r-s);
+  background: var(--paper);
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+  color: var(--ink);
+}
+.eng-hold b { font-weight: 600; }
+
+.eng-effects { display: flex; flex-direction: column; gap: 4px; margin: 2px 0; }
+.eng-effects li { font-size: var(--fs-xs); line-height: 1.45; color: var(--ink); padding: 4px 8px; border-radius: var(--r-xs); background: var(--f1); }
+
+.eng-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+.eng-hist { margin-top: 4px; }
+.eng-hist-list { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; }
+.eng-hist-list li { font-size: var(--fs-xs); line-height: 1.4; color: var(--t2); }
+.eng-hist-list b { color: var(--ink); font-weight: 600; }
+
+/* Dialog layouts for Prepare hand-over and Record consequence */
+.eng-dlg { display: flex; flex-direction: column; gap: 12px; }
+.eng-summary {
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--hair);
+  border-radius: var(--r-m);
+  background: var(--f1);
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+  color: var(--t2);
+}
+.eng-summary b { color: var(--ink); font-weight: 600; }
+.eng-pre {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--bd);
+  border-radius: var(--r-m);
+  background: var(--f1);
+  font: 400 var(--fs-xs)/1.5 var(--mono);
+  color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 220px;
+  overflow: auto;
+}
+.eng-row2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.eng-fx-box {
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--bd);
+  border-radius: var(--r-m);
+  background: var(--f1);
+}
+.eng-fx-added { display: flex; flex-direction: column; gap: 6px; }
+.eng-fx-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--bd);
+  border-radius: var(--r-s);
+  background: var(--paper);
+  font-size: var(--fs-xs);
+}
+
+/* Assumed facts card controls and status banner */
+.dc-frow[data-s="assumed"] .dc-frow-b { border-style: solid; background: var(--f1); }
+.dc-frow-assumed { display: inline-flex; align-items: center; gap: 6px; }
+.dc-assumed-bar {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--ink);
+  border-radius: var(--r-m);
+  background: var(--f1);
+}
+.dc-assumed-bar-t { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.dc-assumed-bar-t b { font-size: var(--fs-s); font-weight: 600; color: var(--ink); }
+.dc-assumed-bar-t span { font-size: var(--fs-xs); color: var(--t2); line-height: 1.4; }
+.dc-assumed-bar-a { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.dc-defer-row {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 8px 14px 10px;
+  border-top: 1px solid var(--hair);
+  background: var(--f1);
+}
+.dc-defer-hint { font-size: var(--fs-xs); color: var(--t2); line-height: 1.4; }
+.dc-defer-hint b { color: var(--ink); font-weight: 600; }
+
+.dc-fbanner {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--bd);
+  border-radius: var(--r-m);
+  background: var(--paper);
+  font-size: var(--fs-xs);
+  color: var(--t2);
+}
+.dc-fbanner b { color: var(--ink); font-weight: 600; }
+
+@media (max-width: 640px) {
+  .eng-row2 { grid-template-columns: 1fr; }
+  .dc-defer-row { flex-direction: column; align-items: stretch; }
+  .dc-defer-row .btn { width: 100%; justify-content: center; }
+  .dc-assumed-bar { flex-direction: column; align-items: stretch; }
+}

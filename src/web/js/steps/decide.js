@@ -2,8 +2,10 @@
 // Left: the path (facts, decisions, settled by convention) and the running total. Center: the canvas.
 // Right: the inspector for what is selected: a fact, an option, a line settled by convention, or a thread.
 
+import * as E from '/core/engineering-refs.js';
 import * as H from '/core/history.js';
 import * as R from '/core/record.js';
+import { newRequestId } from '../api.js';
 import { engineerName, signoffButton } from '../bar/asks.js';
 import { canvasZoom } from '../zoom.js';
 import { stateBlock } from '../chrome.js';
@@ -15,7 +17,8 @@ import { effectLine, long, range, short, STATE_NAME, HOW_NAME } from '../decide/
 import { badge, compose, draftingOn, openOnes, stateWord, subjectLine, threadSections, threadsOfDecision, threadsOn } from '../decide/threads.js';
 import { cardBadge, createPins } from '../comments/pins.js';
 import { decideDrawings } from '../comments/steps.js';
-import { currentFact, factAction, factInspector, factsCanvas, isConfirmed, pickedAnswer } from '../decide/facts.js';
+import { currentFact, factAction, factInspector, factsCanvas, isConfirmed, isReadyToContinue, pickedAnswer } from '../decide/facts.js';
+import { decisionEngineeringSection, onDecideJump, optionEngineeringSection, registerEngineeringWeb, takePendingDecideJump } from '../decide/engineering.js';
 import { toggleTargetByIndex } from '../targets/picker.js';
 import { chooseMode, decisionCanvas } from '../decide/canvas.js';
 import { lineInspector, settledCanvas, settledLines } from '../decide/settled.js';
@@ -33,12 +36,18 @@ export default {
     if (running(state)) return 'running';
     if (!view?.has.facts) return 'empty';
     const record = view.record;
-    if (view.facts.some((f) => record.facts[f.id]?.state !== 'confirmed')) return 'needs you';
+    const ready = view.factsReady?.ok ?? view.facts.every((f) => isReadyToContinue(record, f));
+    if (!ready) return 'needs you';
     if (!view.has.decisions) return 'ready';
-    return view.path.some((d) => !record.choices[d.id]) ? 'needs you' : 'done';
+    if (view.path.some((d) => !record.choices[d.id])) return 'needs you';
+    const confirmed = view.factsConfirmed?.ok ?? view.facts.every((f) => isConfirmed(record, f));
+    if (!confirmed) return 'needs you';
+    if (R.openEngineeringHolds(record, state?.project?.settings ?? {}).length > 0) return 'needs you';
+    return 'done';
   },
 
   mount(ctx) {
+    registerEngineeringWeb();
     const { left, center, right, state, actions, frame } = ctx;
 
     // ---------- what the person is looking at ----------
@@ -66,7 +75,7 @@ export default {
       ui, frame, actions, state,
       view, record, settings, seat, look, kits: () => S().kits,
       repaint: () => paint(true),
-      openFact, pickAnswer, factPrimary, askFact, openThread, openLine, selectOption, choose, commitOption, commentOn,
+      openFact, pickAnswer, factPrimary, askFact, deferFact, confirmAssumedFact, continueFromFacts, openThread, openLine, selectOption, choose, commitOption, commentOn,
       pinning: () => pins.on,
       drafting: (id) => draftingOn(frame, record(), id),
       repriceLine: (line, cost) => repriceDialog(actions, { id: line.id, title: line.text }, null, cost, settings().unit ?? 'days'),
@@ -102,7 +111,7 @@ export default {
     });
 
     // ---------- which view ----------
-    const factsDone = () => view().facts.every((f) => isConfirmed(record(), f));
+    const factsDone = () => view().factsReady?.ok ?? view().facts.every((f) => isReadyToContinue(record(), f));
     const firstOpen = (after = null) => {
       const path = view().path;
       const start = after ? path.findIndex((d) => d.id === after) + 1 : 0;
@@ -236,9 +245,13 @@ export default {
       }), failedLine(), h('p.dc-agents', agentsLine(S().providers, settings(), 'facts')));
     }
     function noDecisionsBlock() {
+      const assumed = view().facts.filter((f) => record().facts[f.id]?.state === 'assumed').length;
       return h('div.fill.dc-fillh', stateBlock({
-        glyph: 'kit', title: 'The facts are confirmed',
-        text: 'Next the agent lays out each decision only your team can make, as Given, When and every Then, with a wireframe and a price for each option.',
+        glyph: 'kit',
+        title: assumed ? 'Enough facts to continue' : 'The facts are confirmed',
+        text: assumed
+          ? `Next the agent lays out each decision with a wireframe and a price for each option. ${plural(assumed, 'fact')} ${assumed === 1 ? 'is' : 'are'} assumed and must be confirmed before hand-off.`
+          : 'Next the agent lays out each decision only your team can make, as Given, When and every Then, with a wireframe and a price for each option.',
         acts: [h('button.btn.pri', { type: 'button', onclick: () => actions.run({ stage: 'decisions' }) }, 'Draw the decisions'), h('button.btn', { type: 'button', onclick: () => { ui.view = 'facts'; ui.factId = view().facts[0]?.id; paint(); } }, 'Review the facts')],
       }), failedLine(), h('p.dc-agents', agentsLine(S().providers, settings(), 'decisions')));
     }
@@ -347,7 +360,7 @@ export default {
         const line = ui.line && look().settled(ui.line);
         clear(right, line ? [...lineInspector(env, line), h('div.sec-act', h('button.btn.wide', { type: 'button', onclick: () => { ui.line = null; paint(); } }, 'Close'))] : settledOverview());
       } else if (m === 'done') {
-        clear(right, h('div.sec', h('div.sec-k', 'Decide'), h('h3', 'What happens next'), h('p', 'Scope adds your choices up against the allowance. Then the slice is laid out on every device, written up as a spec and split into work orders.')), readyLines([ 'facts', 'open', 'allowance', 'signoff' ]),
+        clear(right, h('div.sec', h('div.sec-k', 'Decide'), h('h3', 'What happens next'), h('p', 'Scope adds your choices up against the allowance. Then the slice is laid out on every device, written up as a spec and split into work orders.')), readyLines(['facts', 'open', 'allowance', 'signoff', 'engineering-refs']),
           h('div.sec-act', h('button.btn.pri.wide', { type: 'button', onclick: () => frame.go('scope') }, 'Go to Scope', icon('arrow'))));
       } else {
         clear(right, explainer());
@@ -401,7 +414,8 @@ export default {
             return h(`button.dc-way${chosen?.id === key ? '.on' : ''}${ov.ruledOut ? '.out' : ''}`, { type: 'button', onclick: () => selectOption(key) },
               h('i.num', String(j + 1)), h('span', h('b', o.name, thread ? h('span.tag', 'draft') : ov.proposed ? h('span.tag', 'proposed') : null), h('small', ov.ruledOut ? `Ruled out: ${ov.ruledOut}` : o.tradeoff)), h('em', short((ov.cost ?? o.cost).n, unit)));
           }))),
-        commentsSection(threadsOfDecision(rec, d.id), { kind: 'decision', ref: d.id }, d.title, 2, false),
+        decisionEngineeringSection(env, d, 2),
+        commentsSection(threadsOfDecision(rec, d.id), { kind: 'decision', ref: d.id }, d.title, 3, false),
         h('div.sec-act', how.kind === 'propose' ? h('small', `${how.why} Picks go in as versions.`) : h('small', `Press 1 to ${Math.min(ways.length, 9)} to preview. Press Enter to choose, or double-click an option.`)),
       ];
     }
@@ -424,27 +438,31 @@ export default {
       const ov = v.options.get(d.id)?.[j] ?? {};
       const cost = ov.cost ?? o.cost;
       const priced = rec.prices[`${d.id}/${o.id}`];
+      const engRange = !priced ? E.pendingEngineeringRange(rec, d.id, o.id) : null;
+      const shownCost = engRange ? { ...cost, lo: engRange.lo, hi: engRange.hi } : cost;
+      const engExclusion = E.optionExcludedByEngineering(rec, d.id, o.id);
+      const ruledOut = ov.ruledOut || (engExclusion ? `Excluded by engineering decision (${engExclusion.ref.link}): ${engExclusion.why}` : null);
       const how = chooseMode(env, d);
       const isEng = seat() === 'engineering' || seat() === 'lead';
       const chosen = rec.choices[d.id]?.option === o.id;
       const lk = look();
       // what choosing it would do to slice 1, asked of core on the record as it would be
       let after = null;
-      if (!chosen && !ov.ruledOut) {
+      if (!chosen && !ruledOut) {
         try { after = R.totals({ ...rec, choices: { ...rec.choices, [d.id]: { option: o.id } }, thin: Object.fromEntries(Object.entries(rec.thin).filter(([k]) => k !== d.id)) }, st); } catch { after = null; }
       }
       const fx = (o.effects ?? []).map((e) => effectLine(e, lk)).filter(Boolean);
       const signoffs = rec.signoffs.filter((x) => x.decision === d.id && x.option === o.id);
-      const btn = ov.ruledOut ? null : h('button.btn.pri.wide', { type: 'button', disabled: how.kind === 'locked', onclick: () => choose(d.id, o.id) },
+      const btn = ruledOut ? null : h('button.btn.pri.wide', { type: 'button', disabled: how.kind === 'locked', onclick: () => choose(d.id, o.id) },
         chosen ? `Keep option ${j + 1}` : how.kind === 'propose' ? `Propose option ${j + 1}` : `Choose option ${j + 1}`, h('kbd', 'Enter'));
       return [
         h('div.sec', h('div.sec-k', h('span', `${d.title}, option ${j + 1} of ${current?.entries.length ?? d.options.length}`), h('button.lk', { type: 'button', onclick: clearSelection }, 'Back')),
           h('h3', o.name, ov.proposed ? h('span.tag.dc-h3tag', 'proposed') : null, chosen ? h('span.tag.ink.dc-h3tag', 'chosen') : null),
           h('pre.gkb.dc-gwt', h('b', 'Then '), o.then),
-          ov.ruledOut ? h('p.dc-ruled', h('b', 'Ruled out. '), ov.ruledOut) : null,
+          ruledOut ? h('p.dc-ruled', h('b', 'Ruled out. '), ruledOut) : null,
           ov.proposed ? h('p', h('b', 'Why the research proposes it. '), d.reason) : null),
         h('div.sec', { style: { '--d': 1 } }, h('h4', 'What it costs'),
-          h('div.dc-bigcost', h('b', num(cost.n)), h('span', unit), range(cost, unit) ? h('small', range(cost, unit)) : null),
+          h('div.dc-bigcost', h('b', num(shownCost.n)), h('span', unit), range(shownCost, unit) ? h('small', range(shownCost, unit)) : null),
           h('p', cost.basis),
           h('p.dc-by', priced ? `Corrected by ${priced.by}, ${relTime(priced.at)}: ${priced.why}` : 'Estimated by the agent. Engineering corrects it if it is off.'),
           isEng ? h('button.btn.sm', { type: 'button', style: { marginTop: '8px' }, onclick: () => repriceDialog(actions, d, o, cost, unit) }, 'Correct the price') : null),
@@ -468,8 +486,9 @@ export default {
               done ? null : isEng ? h('button.btn.sm', { type: 'button', onclick: () => actions.applyOp('signOff', d.id, o.id, f) }, 'Sign off')
                 : seat() === 'product' && wanted && !asked ? signoffButton(actions, S, d.id, o.id, f) : null);
           }))) : null,
-        commentsSection(threadsOn(rec, 'option', `${d.id}/${o.id}`), { kind: 'option', ref: `${d.id}/${o.id}` }, `${d.title}: ${o.name}`, 6, false),
-        h('div.sec-act', btn, how.kind === 'propose' && !ov.ruledOut ? h('small', how.why) : null),
+        optionEngineeringSection(env, d, o, 6),
+        commentsSection(threadsOn(rec, 'option', `${d.id}/${o.id}`), { kind: 'option', ref: `${d.id}/${o.id}` }, `${d.title}: ${o.name}`, 7, false),
+        h('div.sec-act', btn, how.kind === 'propose' && !ruledOut ? h('small', how.why) : null),
       ];
     }
 
@@ -489,7 +508,7 @@ export default {
       paint();
     }
     function openDecision(id) {
-      if (!factsDone()) { toast('Confirm the facts first. No decision opens before they are confirmed.', { quiet: true }); return; }
+      if (!factsDone()) { toast('Answer or defer the facts first. No decision opens while a fact is pending.', { quiet: true }); return; }
       ui.view = 'decision'; ui.decisionId = id; ui.sel = null; ui.thread = null;
       paint();
     }
@@ -518,7 +537,7 @@ export default {
       const facts = view().facts;
       const rec = record();
       const i = facts.findIndex((x) => x.id === fid);
-      const next = [...facts.slice(i + 1), ...facts.slice(0, i)].find((x) => !isConfirmed(rec, x));
+      const next = [...facts.slice(i + 1), ...facts.slice(0, i)].find((x) => !isReadyToContinue(rec, x));
       if (next) { ui.factId = next.id; ui.view = 'facts'; }
       else { ui.factId = null; ui.view = 'auto'; ui.decisionId = null; }
       paint();
@@ -526,6 +545,50 @@ export default {
     async function askFact(fid, aid) {
       const rec = await actions.applyOp('askFact', fid, aid);
       if (rec) toast('Asked engineering to price it. The fact keeps its place until engineering confirms it.');
+    }
+    async function confirmAssumedFact(fid, aid) {
+      const before = record();
+      const rec = await actions.applyOp('confirmFact', fid, aid);
+      if (!rec) return;
+      undoneToast(before, rec, null);
+      delete ui.picks[fid];
+      toast('Fact confirmed. The hand-off hold for this fact is clear.');
+      nextFact(fid);
+    }
+    function continueFromFacts() {
+      ui.factId = null;
+      ui.view = 'auto';
+      paint();
+    }
+    async function deferFact(fid) {
+      const f = view().facts.find((x) => x.id === fid);
+      if (!f) return;
+      const fallback = R.eligibleFactAnswer(f);
+      if (!fallback) {
+        toast('Every answer needs engineering work nobody has priced. Ask engineering to price it.', { quiet: true });
+        return;
+      }
+      const fx = (fallback.effects ?? []).map((e) => effectLine(e, look())).filter(Boolean);
+      const ok = await dialog({
+        title: "Continue without confirming yet?",
+        sub: `${f.q} Design will use the working answer below, and hand-off will stay held until a person confirms or changes it.`,
+        body: h('div.eng-dlg',
+          h('div.eng-summary',
+            h('span', h('b', 'Working answer: '), fallback.label, fallback.id === f.proposed ? ' (proposed by research)' : ' (first eligible answer)'),
+            fx.length ? h('span', h('b', 'What it sets: '), fx.join(' ')) : h('span', 'Nothing further down changes with this answer.'))),
+        actions: [
+          { label: 'Cancel' },
+          { label: 'Continue with this assumption', primary: true, on: () => true },
+        ],
+      });
+      if (!ok) return;
+      const before = record();
+      const reply = await actions.applyOpChecked('deferFact', [fid], { requestId: newRequestId('defer-fact') });
+      if (!reply) return;
+      undoneToast(before, reply.record, null);
+      delete ui.picks[fid];
+      toast(`Continuing with “${fallback.label}”. Hand-off requires confirmation.`);
+      nextFact(fid);
     }
 
     function selectOption(oid, { mouse = false } = {}) {
@@ -568,10 +631,12 @@ export default {
       const o = d?.options.find((x) => x.id === oid);
       if (!d || !o || !view().path.some((item) => item.id === did)) return;
       const ov = view().options.get(did)?.find((x) => x.option.id === oid);
+      const engExclusion = E.optionExcludedByEngineering(record(), did, oid);
+      const ruledOut = ov?.ruledOut || (engExclusion ? `Excluded by engineering decision (${engExclusion.ref.link}): ${engExclusion.why}` : null);
       const card = current?.cards.find((c) => c.dataset.o === oid);
-      if (ov?.ruledOut) {
+      if (ruledOut) {
         card?.classList.remove('shake'); void card?.offsetWidth; card?.classList.add('shake');
-        toast(`“${o.name}” is ruled out: ${ov.ruledOut}`, { quiet: true });
+        toast(`“${o.name}” is ruled out: ${ruledOut}`, { quiet: true });
         return;
       }
       const m = chooseMode(env, d);
@@ -738,9 +803,31 @@ export default {
     }, { inFields: true }));
 
     // ---------- follow the store ----------
-    frame.provide?.({ openDecision, shownDecision: () => (mode() === 'decision' ? ui.decisionId : null) });
+    function applyJump(jump) {
+      if (!jump) return;
+      if (jump.kind === 'fact') {
+        ui.view = 'facts';
+        ui.factId = jump.factId ?? view()?.facts?.find((f) => !isConfirmed(record(), f))?.id ?? null;
+        ui.thread = null;
+        paint(true);
+      } else if (jump.kind === 'engineering' && jump.decisionId) {
+        if (!factsDone()) return;
+        ui.view = 'decision';
+        ui.decisionId = jump.decisionId;
+        ui.sel = jump.optionId ?? null;
+        ui.thread = null;
+        paint(true);
+      }
+    }
+    frame.provide?.({ openDecision, openFact, shownDecision: () => (mode() === 'decision' ? ui.decisionId : null) });
     const asked = frame.asked?.();
     if (asked) Object.assign(ui, { view: 'decision', decisionId: asked });
+    const jump = takePendingDecideJump();
+    if (jump) {
+      if (jump.kind === 'fact') Object.assign(ui, { view: 'facts', factId: jump.factId ?? null });
+      else if (jump.kind === 'engineering' && jump.decisionId) Object.assign(ui, { view: 'decision', decisionId: jump.decisionId, sel: jump.optionId ?? null });
+    }
+    frame.onCleanup(onDecideJump(applyJump));
     state.select((s) => [s.view, s.me, s.job?.state, s.job?.stage, s.project, s.kits], () => paint());
     state.select((s) => s.job?.line, () => {
       const el = wrap.querySelector('.dc-runline');
