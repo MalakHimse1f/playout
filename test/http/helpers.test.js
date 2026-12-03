@@ -5,7 +5,7 @@ import http from 'node:http';
 import { startServer } from '../../src/server/http.js';
 import { runPipeline } from '../../src/server/pipeline.js';
 import { addProject } from '../../src/server/store.js';
-import { fakeAgent, fakeSheets, makeFeature, outputs, useHome } from '../server/helpers.js';
+import { fakeAgent, fakeSheets, makeFeature, outputs, ownHome } from '../server/helpers.js';
 
 export const VISITOR_ADDRESS = '192.168.1.44';
 
@@ -132,7 +132,7 @@ export const interactive = {
 };
 
 export async function serve(t, { deps = {}, ...options } = {}) {
-  if (!process.env.PLAYOUT_HOME) useHome(t); // no test reaches the real home
+  ownHome(t); // no test reaches the real home, and no two share the seats kept there
   const printed = [];
   const opened = [];
   const server = await startServer({

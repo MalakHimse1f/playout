@@ -12,8 +12,11 @@ export function tempDir(t, name = 'playout-test-') {
   return dir;
 }
 
+const homed = new WeakSet();
+
 /** Points `$PLAYOUT_HOME` at a temp folder for one test. */
 export function useHome(t) {
+  homed.add(t);
   const before = process.env.PLAYOUT_HOME;
   const home = tempDir(t);
   process.env.PLAYOUT_HOME = home;
@@ -22,6 +25,11 @@ export function useHome(t) {
     else process.env.PLAYOUT_HOME = before;
   });
   return home;
+}
+
+/** A home of the test's own, unless it has already made one. */
+export function ownHome(t) {
+  if (!homed.has(t)) useHome(t);
 }
 
 export function write(root, files) {

@@ -1,6 +1,10 @@
-// Who is asking: the owner at this machine, or a visitor on a shared server. All of it lives in memory.
+// Who is asking: the owner at this machine, or a visitor on a shared server. The seats people chose are kept
+// in the home folder; the access key and who has only opened the link live in memory.
 import crypto from 'node:crypto';
 import os from 'node:os';
+import path from 'node:path';
+
+import { playoutHome, readJson, readText, writeJson } from './store.js';
 
 /** An answer that is not a success: the status, and one sentence for the person. */
 export class HttpError extends Error {
@@ -50,6 +54,8 @@ const VISITOR_SEATS = ['product', 'engineering'];
 const COOKIE = 'playout_session';
 const OWNER_COOKIE = 'playout_owner'; // which of the owner's browsers is asking
 const MAX_SESSIONS = 200;
+const DAY = 24 * 60 * 60_000;
+const SEAT_KEPT_MS = 30 * DAY; // since it was last seen
 // A request carrying one of these was passed on by a proxy: whoever sent it is not at this machine.
 const FORWARDED = ['forwarded', 'x-forwarded-for', 'x-forwarded-host', 'x-real-ip'];
 
@@ -97,26 +103,87 @@ function cookieOf(headers, wanted) {
 
 const cookieFor = (name, value) => `${name}=${value}; HttpOnly; SameSite=Lax; Path=/`;
 
+// ---------- the seats on disk ----------
+// A seat is filed under a hash of the cookie that holds it. Neither a cookie nor the access key is ever written,
+// so reading the file gives nobody a seat.
+
+const seatsFile = () => path.join(playoutHome(), 'seats.json');
+const hashOf = (cookie) => digest(cookie).toString('base64url');
+
+/** `{ owner, visitors }`, each by cookie hash, without what has not been seen for too long. */
+function readSeats() {
+  let saved = {};
+  try {
+    saved = readJson(seatsFile(), {});
+  } catch {
+    // a damaged file: everyone chooses again
+  }
+  const kept = (entries, seats) => Object.fromEntries(Object.entries(entries ?? {})
+    .filter(([, e]) => typeof e?.name === 'string' && seats.includes(e.seat) && Date.now() - e.seen <= SEAT_KEPT_MS));
+  return { owner: kept(saved?.owner, OWNER_SEATS), visitors: kept(saved?.visitors, VISITOR_SEATS) };
+}
+
+/** Makes one change to the file as it is now, so that another server on the same home loses nothing. */
+function changeSeats(change) {
+  try {
+    const seats = readSeats();
+    change(seats);
+    writeJson(seatsFile(), seats);
+  } catch {
+    // a seat that cannot be written still holds until this server stops
+  }
+}
+
 export function createSessions({ share }) {
   let on = Boolean(share);
   let key = on ? random(16) : null;
-  const sessions = new Map(); // cookie value → session
+  if (readText(seatsFile()) !== null) changeSeats(() => {}); // forgets the old ones
+  const saved = readSeats();
+  // Cookie hash → session. Visitors are let back only while sharing is on; else their seats wait in the file.
+  const sessions = new Map(on ? Object.entries(saved.visitors).map(([hash, s]) => [hash, { ...s, joined: true }]) : []);
   // One owner, who may sit differently in each browser. A browser that never chose sits as the system's user, in lead.
   const owner = { role: 'owner', id: 'owner', name: systemName(), seat: 'lead' };
-  const chosen = new Map(); // owner's browser → { name, seat }
-  const ownerIn = (browser) => ({ ...owner, ...chosen.get(browser), browser });
+  const chosen = new Map(Object.entries(saved.owner)); // hash of an owner's browser → { name, seat, seen }
+  const ownerIn = (browser) => {
+    const { name, seat } = chosen.get(browser) ?? owner;
+    return { ...owner, name, seat, browser };
+  };
 
   const personOf = (s) => ({ role: s.joined ? 'visitor' : 'key', id: s.id, name: s.name, seat: s.seat });
   const joined = () => [...sessions.values()].filter((s) => s.joined);
 
+  const keepVisitor = (hash, { id, name, seat, seen }) => changeSeats((all) => (all.visitors[hash] = { id, name, seat, seen }));
+
+  function forgetVisitor(hash) {
+    if (sessions.get(hash)?.joined) changeSeats((all) => delete all.visitors[hash]);
+    sessions.delete(hash);
+  }
+
+  /** The entry under a hash, noted as seen once a day; nothing when it has not been seen for too long. */
+  function use(entries, part, hash) {
+    const entry = entries.get(hash);
+    const idle = Date.now() - entry?.seen; // not a number for no entry, and for a link opened but not joined
+    if (idle > SEAT_KEPT_MS) {
+      entries.delete(hash);
+      changeSeats((all) => delete all[part][hash]);
+      return undefined;
+    }
+    if (idle > DAY) {
+      entry.seen = Date.now();
+      changeSeats((all) => all[part][hash] && (all[part][hash].seen = entry.seen));
+    }
+    return entry;
+  }
+
   function open(fields) {
     if (sessions.size >= MAX_SESSIONS) {
-      const [token] = [...sessions].find(([, s]) => !s.joined) ?? [...sessions][0];
-      sessions.delete(token);
+      const [oldest] = [...sessions].find(([, s]) => !s.joined) ?? [...sessions][0];
+      forgetVisitor(oldest);
     }
     const token = random(18);
     const session = { id: random(6), name: null, seat: null, joined: false, ...fields };
-    sessions.set(token, session);
+    sessions.set(hashOf(token), session);
+    if (session.joined) keepVisitor(hashOf(token), session);
     return { person: personOf(session), setCookie: cookieFor(COOKIE, token) };
   }
 
@@ -132,12 +199,16 @@ export function createSessions({ share }) {
     identify({ address, headers, key: given }) {
       if (isLoopback(address) && !FORWARDED.some((name) => headers[name] !== undefined)) {
         const known = cookieOf(headers, OWNER_COOKIE);
-        if (known) return ownerIn(known);
+        if (known) {
+          use(chosen, 'owner', hashOf(known));
+          return ownerIn(hashOf(known));
+        }
         const browser = random(12);
-        return { ...ownerIn(browser), setCookie: cookieFor(OWNER_COOKIE, browser) };
+        return { ...ownerIn(hashOf(browser)), setCookie: cookieFor(OWNER_COOKIE, browser) };
       }
       if (on) {
-        const session = sessions.get(cookieOf(headers, COOKIE));
+        const token = cookieOf(headers, COOKIE);
+        const session = token && use(sessions, 'visitors', hashOf(token));
         if (session) return personOf(session);
         if (sameKey(key, given)) {
           const { person, setCookie } = open({});
@@ -152,21 +223,28 @@ export function createSessions({ share }) {
       if (!sameKey(key, body.key)) throw new HttpError(401, 'That access key is not right. Ask for the current link.');
       const who = identity(body, VISITOR_SEATS);
       // A new session id on every sign-in, so a cookie planted beforehand is worth nothing.
-      sessions.delete(cookieOf(headers, COOKIE));
-      return open({ ...who, joined: true });
+      const before = cookieOf(headers, COOKIE);
+      if (before) forgetVisitor(hashOf(before));
+      return open({ ...who, joined: true, seen: Date.now() });
     },
 
     /** Changes the name and seat of a visitor, or of the owner in the browser they are asking from. */
     rename(person, body) {
       if (person.role === 'owner') {
-        const who = identity(body, OWNER_SEATS);
+        const entry = { ...identity(body, OWNER_SEATS), seen: Date.now() };
         chosen.delete(person.browser);
-        chosen.set(person.browser, who);
-        if (chosen.size > MAX_SESSIONS) chosen.delete(chosen.keys().next().value);
+        chosen.set(person.browser, entry);
+        const dropped = chosen.size > MAX_SESSIONS ? chosen.keys().next().value : null;
+        chosen.delete(dropped);
+        changeSeats((all) => {
+          all.owner[person.browser] = entry;
+          delete all.owner[dropped];
+        });
         return ownerIn(person.browser);
       }
-      const session = [...sessions.values()].find((s) => s.id === person.id);
-      Object.assign(session, identity(body, VISITOR_SEATS));
+      const [hash, session] = [...sessions].find(([, s]) => s.id === person.id);
+      Object.assign(session, identity(body, VISITOR_SEATS), { seen: Date.now() });
+      if (session.joined) keepVisitor(hash, session);
       return personOf(session);
     },
 
@@ -186,16 +264,18 @@ export function createSessions({ share }) {
     remove(id) {
       const found = [...sessions].find(([, s]) => s.joined && s.id === id);
       if (!found) return false;
-      sessions.delete(found[0]);
-      for (const [token, s] of sessions) if (!s.joined) sessions.delete(token);
+      forgetVisitor(found[0]);
+      for (const [hash, s] of sessions) if (!s.joined) sessions.delete(hash);
       key = random(16);
       return true;
     },
 
+    /** Ends sharing: every visitor is signed out and their seats are forgotten. */
     stop() {
       on = false;
       key = null;
       sessions.clear();
+      changeSeats((all) => (all.visitors = {}));
     },
   };
 }

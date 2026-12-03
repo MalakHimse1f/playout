@@ -44,6 +44,7 @@ test('when Playout already answers on the port, --open reuses it', async (t) => 
 });
 
 test('a port taken by another program is an error', async (t) => {
+  useHome(t); // starting a server reads the seats kept there
   const other = http.createServer((req, res) => res.end('{"name":"someone else"}'));
   await new Promise((resolve) => other.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise((resolve) => other.close(resolve)));
