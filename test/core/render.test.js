@@ -108,6 +108,11 @@ for (const template of BUILT_IN) {
     assert.match(out, /## Out of scope for this slice/);
     assert.match(out, /Every few days: decided against/);
     assert.match(out, /## For engineering to confirm\n\n- Navigation: Tab bar/);
+    // Parts and rules stand elsewhere in the spec with their footing: here they are counted, not repeated.
+    const confirm = out.split('For engineering to confirm')[1];
+    assert.match(confirm, /\d+ parts? marked assumed in the parts table/);
+    assert.match(confirm, /\d+ rules? marked assumed where the conventions are listed/);
+    assert.doesNotMatch(confirm, / for: |Check off a habit/);
     assert.match(out, /Chosen: Month grid.*by Lane on 2026-12-03/);
     assert.match(out, /Set aside: This week only/);
     assert.match(out, /## Scenarios by convention\n[\s\S]*Check off a habit for today[\s\S]*By convention: common to habit trackers, 0\.5 days \(0\.5 to 1\)[\s\S]*## Out of scope/);

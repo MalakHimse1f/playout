@@ -297,6 +297,22 @@ function settledList(record) {
   return lines.filter((l, i) => lines.findIndex((x) => x.text === l.text) === i);
 }
 
+const counted = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+// What the spec asks engineering to confirm. Once the screens are drawn, each part stands in the parts table with
+// its footing, and each rule where the conventions are listed with its own: those are counted here, not repeated.
+function confirmList(record) {
+  const all = assumptions(record);
+  const drawn = Boolean(record.stage.layout);
+  const repeated = (a) => a.kind === 'convention' || a.kind === 'settled' || (drawn && a.kind === 'component');
+  const lines = all.filter((a) => !repeated(a)).map((a) => ({ text: oneLine(a.text) }));
+  const parts = drawn ? record.stage.layout.parts.filter((p) => p.footing === 'assumed').length : 0;
+  const rules = all.filter((a) => a.kind === 'convention' || a.kind === 'settled').length;
+  if (parts) lines.push({ text: `${counted(parts, 'part')} marked assumed in the parts table: the component is named from the platform's defaults, not read from this repository.` });
+  if (rules) lines.push({ text: `${counted(rules, 'rule')} marked assumed where the conventions are listed: general practice, not stated by this project.` });
+  return lines;
+}
+
 function commentList(record, state) {
   return record.comments.filter((c) => c.state === state).map((c) => ({
     author: c.author,
@@ -350,7 +366,7 @@ export function contextOf(record, project) {
       .filter((s) => now.some((x) => x.id === s.decision && x.option === s.option))
       .map((s) => ({ option: optionOf(record, s.decision, s.option).name, flag: s.flag, by: s.by })),
     exceptions: record.exceptions.map((x) => ({ by: x.by, why: oneLine(x.why) })),
-    assumptions: assumptions(record).map((a) => ({ text: oneLine(a.text) })),
+    assumptions: confirmList(record),
   };
   const flags = Object.fromEntries(Object.entries(lists).map(([name, list]) => [`has${capitalize(name)}`, list.length > 0]));
   const unit = size.unit;
