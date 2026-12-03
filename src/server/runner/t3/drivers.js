@@ -6,17 +6,15 @@
 //   ACP launches ← packages/provider-kiro/src/server/acpSupport.ts (KIRO_ACP_ARGS), packages/provider-fx/src/server/acpSupport.ts
 //
 // `playout` is the id Playout's settings already use for a harness. `protocol` says how T3 Code talks to it, and
-// `runs` whether Playout can run it today: Claude Code, Codex and the ACP agents run through Playout's own adapters.
-// The rest are listed with what is missing, so nothing pretends to work.
+// `runs` whether Playout can run it today. Every built-in T3 Code driver now runs through Playout's own adapters.
 
 export const T3_DRIVERS = [
   { kind: 'codex', playout: 'codex', name: 'Codex', binary: 'codex', protocol: 'codex', runs: true,
     defaultModel: 'gpt-6-astra', quickModel: 'gpt-6-luna' },
   { kind: 'claudeAgent', playout: 'claude', name: 'Claude', binary: 'claude', protocol: 'claude', runs: true,
     defaultModel: 'claude-opus-5-5', quickModel: 'claude-haiku-5-5' },
-  { kind: 'cursor', playout: 'cursor', name: 'Grok Build', binary: null, protocol: 'sdk', runs: false,
-    defaultModel: 'auto', quickModel: 'composer-2',
-    missing: 'It runs through the Grok Build SDK worker, which is not ported to Playout yet.' },
+  { kind: 'cursor', playout: 'cursor', name: 'Grok Build', binary: null, protocol: 'sdk', runs: true,
+    defaultModel: 'auto', quickModel: 'composer-2' },
   { kind: 'fx', playout: 'fx', name: 'fx', binary: 'fx', protocol: 'acp', runs: true, acpArgs: ['acp'], defaultModel: 'default' },
   { kind: 'opencode', playout: 'opencode', name: 'OpenCode', binary: 'opencode', protocol: 'server', runs: true,
     defaultModel: 'openai/gpt-5', quickModel: 'opencode/big-pickle' },

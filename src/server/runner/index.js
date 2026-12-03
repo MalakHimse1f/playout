@@ -4,6 +4,7 @@ import os from 'node:os';
 import { acpAdapter } from './adapters/acp.js';
 import { claudeAdapter } from './adapters/claude.js';
 import { codexAdapter } from './adapters/codex.js';
+import { cursorAdapter, cursorInstall } from './adapters/cursor.js';
 import { museAdapter } from './adapters/muse.js';
 import { openCodeAdapter } from './adapters/opencode.js';
 import { piAdapter } from './adapters/pi.js';
@@ -98,6 +99,22 @@ function buildRegistry() {
   // The other harnesses T3 Code ships, with their native transports.
   for (const driver of T3_DRIVERS) {
     if (!driver.playout || list.some((e) => e.id === driver.playout)) continue;
+    if (driver.playout === 'cursor') {
+      const sdk = cursorInstall();
+      list.push({
+        id: driver.playout,
+        kind: driver.protocol,
+        adapter: cursorAdapter,
+        models: [],
+        efforts: [],
+        path: sdk.path,
+        runs: true,
+        note: sdk.note,
+        install: sdk.command && sdk,
+        version: sdk.version ? async () => sdk.version : null,
+      });
+      continue;
+    }
     const command = driver.binary ? resolveCommand(driver.binary) : null;
     const adapter = driver.protocol === 'acp' ? acpAdapter : { opencode: openCodeAdapter, pi: piAdapter, muse: museAdapter }[driver.playout];
     const runs = Boolean(adapter);
