@@ -265,6 +265,8 @@ const INPUTS = {
       briefBlock(record),
       block('scenarios', slice(record, core)),
       block('layout', {
+        // Without these a `done` line asks for a state nobody drew and no screenshot shows.
+        states: [...new Set(layout.screens.flatMap((s) => s.states.map((x) => `${x.target}/${x.state}`)))],
         screens: screensOf(layout, null, { drawn: false }).map((s, i) => ({ ...s, shows: shows(layout.screens[i]) })),
         parts: each(layout.parts, ['id', 'name', 'node', 'built_with']),
         flows: layout.flows,

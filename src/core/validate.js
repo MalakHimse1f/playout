@@ -469,6 +469,8 @@ function decisions(report, out, ctx) {
     if (!d.options.some((o) => o.id === d.proposed)) report(`${path}.proposed`, `"${d.proposed}" is not one of the option ids: ${list(d.options.map((o) => o.id))}`);
     const thin = d.options.filter((o) => o.thin);
     if (thin.length !== 1) report(`${path}.options`, `exactly one option is thin, found ${thin.length}; mark the least work that still meets the brief`);
+    const proposed = d.options.find((o) => o.id === d.proposed);
+    if (!d.must && proposed && !proposed.thin) report(`${path}.proposed`, 'must is false, so the brief does not ask for more than the thin option: propose that one');
 
     for (const key of ['then', 'wire']) {
       const seen = d.options.map((o) => JSON.stringify(o[key]));

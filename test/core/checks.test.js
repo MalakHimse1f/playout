@@ -88,7 +88,14 @@ breaks('decisions', 'decision ids are unique', (o) => { o.decisions[1].id = 'fre
 breaks('decisions', 'option ids are unique', (o) => { decision(o, 'frequency').options[1].id = 'count'; }, /used twice/);
 breaks('decisions', 'proposed exists', (o) => { decision(o, 'history').proposed = 'year'; }, /"year" is not one of the option ids/);
 breaks('decisions', 'exactly one thin option', (o) => { option(o, 'frequency', 'gap').thin = true; delete option(o, 'frequency', 'gap').builds_on; }, /exactly one option is thin, found 2/);
-breaks('decisions', 'builds_on exists', (o) => { option(o, 'history', 'month').builds_on = 'year'; }, /not another option/);
+breaks('decisions', 'what the brief does not require is proposed thin', (o) => { decision(o, 'history').proposed = 'month'; }, /decisions\[4\]\.proposed: must is false, so the brief does not ask for more than the thin option/);
+test('decisions: a required decision may propose more than its thin option', () => {
+  const ctx = context();
+  const out = structuredClone(ctx.record.stage.decisions);
+  decision(out, 'frequency').proposed = 'weekdays';
+  assert.deepEqual(checkStage('decisions', out, ctx), []);
+});
+breaks('decisions', 'builds_on exists',(o) => { option(o, 'history', 'month').builds_on = 'year'; }, /not another option/);
 breaks('decisions', 'the thin option builds on nothing', (o) => { option(o, 'history', 'week').builds_on = 'month'; }, /remove builds_on/);
 breaks('decisions', 'needs point at something earlier', (o) => { o.decisions[0].needs = [{ ref: 'history', is: 'week' }]; }, /not a fact or an earlier decision/);
 breaks('decisions', 'needs name a real answer', (o) => { o.decisions[4].needs = [{ ref: 'data', is: 'cloud' }]; }, /has no answer "cloud"/);

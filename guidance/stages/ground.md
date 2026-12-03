@@ -20,7 +20,7 @@ Find out what the feature will be built with, and say how each line is known. La
 **When `repo` is `null`.** Read nothing. Take the stack from PROJECT.md (footing `stated`) and the components from `kit` (footing `assumed`).
 
 ## Output (shape `ground`)
-- `footing_line`: one sentence that opens every later output. With a repository: "Components read from <repo name> on <today>." Without: "No repository was read. Components are assumed from <stack> defaults."
+- `footing_line`: one sentence that opens every later output. With a repository that has components of its own: "Components read from <repo name> on <today>." With a repository that has none yet (a new app): "<repo name> read on <today>. It has no components yet: they are assumed from <stack> defaults." Without a repository: "No repository was read. Components are assumed from <stack> defaults."
 - `stack`: one line per fact that changes what can be drawn or built: platforms and oldest OS versions, UI framework, navigation, storage if PROJECT.md states it, design system. Not a dependency dump.
 - `navigation`: how the app moves between its top-level places today, and what those places are. For a new app, the pattern the platform expects for the brief's size.
 - `catalog`: every `kit` entry, with `node` spelled exactly as it is there. Never drop or rename one: later stages may only draw what is listed. Replace `built_with` where the repository has its own component for that job, and set `kind` and `footing` to match. Keep the kit's `limits`, shortened to one sentence.

@@ -510,14 +510,19 @@ function checkLines(order, layout) {
 }
 
 // An order is read on its own and several are read together, so it asks only about what it builds on.
-// Its components are named by part: what each is built with stands under "Screens and parts".
-function orderAssumptions(record, order, parts) {
+// Its components are named by part: what each is built with stands under "Screens and parts". A rule the order
+// already lists under "Conventions to follow" (`listed`, their texts) is counted, not printed a second time.
+function orderAssumptions(record, order, parts, listed) {
   const byConvention = new Set(conventionLines(record).map((l) => l.id));
-  const shared = assumptions(record)
+  const all = assumptions(record)
     .filter((a) => a.kind !== 'component' && a.kind !== 'note' && !(byConvention.has(a.id) && a.id !== order.scenario))
     .map((a) => ({ text: oneLine(a.text) }));
+  const lines = all.filter((a) => !listed.has(a.text));
+  const rules = all.length - lines.length;
+  if (rules) lines.push({ text: `${counted(rules, 'rule')} under "Conventions to follow" ${rules === 1 ? 'is' : 'are'} general practice, not stated by this project.` });
   const own = parts.filter((p) => p.footing === 'assumed').map((p) => `\`${p.id}\``);
-  return own.length ? [...shared, { text: `The components marked assumed under "Screens and parts": ${own.join(', ')}` }] : shared;
+  if (own.length) lines.push({ text: `The components marked assumed under "Screens and parts": ${own.join(', ')}` });
+  return lines;
 }
 
 export function renderOrder(record, project, orderId) {
@@ -574,10 +579,11 @@ export function renderOrder(record, project, orderId) {
     ...section('Files', [...bullets(order.touches), '', 'A change outside this list is scope drift. Say why in the pull request, or stop and ask.']),
     ...section('Waits for', bullets(item.blockedBy.map((b) => `${b.id}: ${b.why}`))),
     ...section('Conventions to follow', bullets(c.settled.map((s) => s.text))),
-    ...section('Do not build', bullets(item.doNotBuild)),
+    // A scenario's Then can name a part that another order builds: the pane order of a wide state, for one.
+    ...section('Do not build', item.doNotBuild.length ? [...bullets(item.doNotBuild), '', 'This list wins over the acceptance criteria and the states above: another work order builds those parts, or they are out of scope.'] : []),
     ...section('Stop and ask a person when', bullets(order.stop)),
     ...section('Done when', bullets(order.done)),
-    ...confirmSection({ assumptions: orderAssumptions(record, order, placed) }),
+    ...confirmSection({ assumptions: orderAssumptions(record, order, placed, new Set(c.settled.map((s) => s.text))) }),
     ...section('Check', checkLines(order, layout)),
   ];
   return tidy([...front, '', ...body].join('\n'));

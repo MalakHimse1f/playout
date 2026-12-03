@@ -212,6 +212,13 @@ test('an order asks only about what it builds on', () => {
   assert.match(history, /- The components marked assumed under "Screens and parts": `streak-stat`, `history-month`/);
   assert.doesNotMatch(history, /LazyVGrid|Toolbar|Check off a habit/);
   assert.match(asked('check-in'), /- Check off a habit for today/);
+  // A rule already printed under "Conventions to follow" is counted, not printed again.
+  const whole = renderOrder(record(), project(), 'history');
+  const conventions = whole.split('## Conventions to follow')[1].split('\n## ')[0].split('\n').filter((l) => l.startsWith('- '));
+  assert.ok(conventions.length > 0);
+  for (const line of conventions) assert.ok(!history.includes(line), line);
+  assert.match(history, /- \d+ rules? under "Conventions to follow" (is|are) general practice, not stated by this project\./);
+  assert.match(whole, /## Do not build\n\n(- [^\n]+\n)+\nThis list wins over the acceptance criteria and the states above/);
   const bare = record();
   bare.stage.plan.orders[0].parts = [];
   assert.doesNotMatch(renderOrder(bare, project(), 'app-shell'), /components marked assumed/);

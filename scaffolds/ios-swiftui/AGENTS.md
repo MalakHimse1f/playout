@@ -2,7 +2,7 @@
 
 ## Stack
 SwiftUI, Swift 6.0 language mode, main-actor isolation by default, Swift Testing.
-iPhone only, deployment target iOS 27.0. Xcode 27.2, XcodeGen (`project.yml`; the `.xcodeproj` is
+iPhone only, deployment target iOS 27.1. Xcode 27.2, XcodeGen (`project.yml`; the `.xcodeproj` is
 generated, never edited or committed). Warnings are errors. No third-party packages.
 Rename a copy only through `APP_NAME` and `APP_BUNDLE_ID` at the top of `project.yml`.
 
@@ -34,6 +34,8 @@ actions are verbs (`checkIn(_:on:)`). Use the words the wireframes use.
   or the identifier is copied onto every child.
 - Only system components, system text styles and system colors. No custom colors, fonts, shadows or
   decoration: the wireframes are gray and the app uses platform defaults. SF Symbols for icons.
+- A button drawn across the row, or as one of two halves: put `.frame(maxWidth: .infinity)` on the
+  label inside the `Button`, not on the button after its style.
 
 ## Demo mode, routes, fixture
 - Launch arguments: `-demo 1 -route "/habits?state=empty" -today 2026-12-03`.
@@ -54,7 +56,11 @@ Adapt by size class and available width, never by device name or screen size con
 | open-portrait | regular, regular | about 669 x 835 |
 
 - Two equal panes: `ArrangementView { } secondary: { }` with `.arrangementViewStyle(.split)` (side by
-  side in landscape, stacked in portrait). It is iOS 27.1, so wrap it in `if #available(iOS 27.1, *)`.
+  side in landscape, stacked in portrait). It needs iOS 27.1, the deployment target: no availability
+  check and no fallback layout.
+- Folding and unfolding changes the size class while the app runs. State that must survive it (an
+  open sheet, its draft, the selected tab or row) is `@State` above the view that picks the layout,
+  never inside one branch.
 - Sidebar and detail: `NavigationSplitView`. By default it hides the sidebar in open-portrait.
 - Never place a control across the fold (the middle of the open inner display). A fully open Duo
   reports no active `.division` reserved region, so do not rely on one; use two panes. This rule is

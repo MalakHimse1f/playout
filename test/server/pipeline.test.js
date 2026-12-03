@@ -33,6 +33,8 @@ test('an unattended run confirms, chooses, cuts to the allowance and writes ever
   const planPrompt = agent.calls.find((c) => c.stage === 'plan').prompt;
   assert.match(planPrompt, /"route":"\/habits\/new","scenarios":\["frequency"\],"shows":\["habit-name \\"Name\\""\]/);
   assert.match(planPrompt, /"route":"\/history","scenarios":\["history","missed"\],"shows":\["history-list","history-row"\]/);
+  // And which states were drawn, so no done line asks for one that no screenshot shows.
+  assert.match(planPrompt, /"states":\["iphone\/portrait"/);
   // And what the stages before it assumed, so no done line contradicts it.
   assert.match(planPrompt, /^## assumed$/m);
 
