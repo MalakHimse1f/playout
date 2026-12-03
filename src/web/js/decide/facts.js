@@ -120,7 +120,7 @@ function factRow(env, fact, i) {
         : `Assumed · ${label}`)
     : isPlatforms ? targetNames : 'Not confirmed yet';
   const threads = threadsOn(record, 'fact', fact.id);
-  return h(`li.dc-frow[data-s=${st}]`, { data: { fact: fact.id } },
+  return h('li.dc-frow', { data: { fact: fact.id, s: st } },
     h('button.dc-frow-b', { type: 'button', onclick: () => env.openFact(fact.id) },
       st === 'done' ? h('i.dc-ok', icon('ok')) : h('i.num', String(i + 1)),
       h('span.dc-frow-t',
