@@ -545,7 +545,7 @@ function orderAssumptions(record, order, parts, listed) {
   return lines;
 }
 
-export function renderOrder(record, project, orderId) {
+export function renderOrder(record, project, orderId, { forAgent = false } = {}) {
   const item = ordersOf(record, project).list.find((x) => x.order.id === orderId);
   if (!item) throw new Error(`There is no work order "${orderId}".`);
   const c = contextOf(record, project);
@@ -582,12 +582,13 @@ export function renderOrder(record, project, orderId) {
     .map((s) => `Screen ${s.name} (\`${s.route}\`)`);
   const placed = order.parts.map((id) => layout?.parts.find((p) => p.id === id)).filter(Boolean);
   const parts = placed.map((p) => `\`${p.id}\` ${p.name}: ${p.built_with} (${p.footing})`);
+  const scope = forAgent ? 'Say why in your build report, or stop and ask.' : 'Say why in the pull request, or stop and ask.';
   const body = [
     c.footing,
     '',
     `# ${order.title}`,
     '',
-    `Build this one ${c.words.order} in ${project.name ?? record.title}, and nothing else. One pull request.`,
+    `Build this one ${c.words.order} in ${project.name ?? record.title}, and nothing else.${forAgent ? '' : ' One pull request.'}`,
     '',
     ...(item.personBecause ? [`A person starts this one: ${item.personBecause}.`, ''] : []),
     ...(view?.standIn ? [`This is a stand-in. Keep it simple. ${view.fullName} waits in ${c.words.slice} 2.`, ''] : []),
@@ -596,7 +597,7 @@ export function renderOrder(record, project, orderId) {
     ...section('Acceptance criteria', criteria),
     ...section('States', bullets(view ? view.states.map((s) => `${s.state}: ${s.text}`) : [])),
     ...section('Screens and parts', bullets([...screens, ...parts])),
-    ...section('Files', [...bullets(order.touches), '', 'A change outside this list is scope drift. Say why in the pull request, or stop and ask.']),
+    ...section('Files', [...bullets(order.touches), '', `A change outside this list is scope drift. ${scope}`]),
     ...section('Waits for', bullets(item.blockedBy.map((b) => `${b.id}: ${b.why}`))),
     ...section('Conventions to follow', bullets(c.settled.map((s) => s.text))),
     // A scenario's Then can name a part that another order builds: the pane order of a wide state, for one.

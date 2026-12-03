@@ -44,6 +44,10 @@ test('per-order: one writing agent per order, a wave side by side, and a person\
   assert.match(first.system, /# The wireframe format/);
   assert.match(first.prompt, /## wireframes\n\[\{"id":"habit-form"/);
   assert.match(first.prompt, /AGENTS\.md is the law/);
+  assert.match(first.prompt, /Leave your changes in the working tree/);
+  assert.match(first.prompt, /Say why in your build report/);
+  assert.doesNotMatch(first.prompt, /One pull request|Say why in the pull request/);
+  assert.match(readOut(ctx, 'out/orders/form.md'), /One pull request/);
   assert.match(first.prompt, /## check commands \(the only commands that go in `checks`\)\ntools\/build\.sh\nnode tools\/test\.mjs\n/);
   assert.match(first.prompt, /## flows \(the taps that lead to and from these screens\)\n\[/);
   assert.doesNotMatch(first.prompt, /"id":"history-list"/, 'only the parts and screens of this order');
