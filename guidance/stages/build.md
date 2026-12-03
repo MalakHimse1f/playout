@@ -34,6 +34,7 @@ The wireframe is the contract for structure.
 - Use what `built_with` names for each part, and the platform's default look. No custom colors, fonts, shadows or decoration.
 - Each state in the layout is drawn on purpose. Where a wide state has panes, build panes, with the selection the wireframe shows. Choose by size class and available width, never by device name.
 - A sheet or alert drawn with `over` is presented over that screen.
+- Look at the screenshot of every state, the narrowest first. A control the wireframe draws that is cut off or pushed out of view there is not placed. Lay the row out so all of it shows, with the labels as drawn.
 
 ## Demo mode
 Screenshots are taken in demo mode and held against the wireframes, so demo mode is part of the work.
@@ -41,6 +42,7 @@ Screenshots are taken in demo mode and held against the wireframes, so demo mode
 - One route is one moment: the route's query and its `setup` say which case, selection and presented sheet or alert to show. Read the query. A route that ignores its query shows the wrong moment.
 - Every route of your orders' screens must show its moment. Routes of screens no order has built yet keep what they show now.
 - Demo mode starts from the fixture on every launch and never touches the user's real data.
+- A route only chooses where the app starts. Every moment a route shows is also reached by the app's own controls: the row that opens a detail is a navigation link or has a tap action, the button that presents a sheet presents it. A screen that only its route can open is not built.
 
 ## Proving a done line
 You cannot tap, type, or close and reopen the app. Nobody expects you to. A `done` line is met when the code does it and one of these shows it:
@@ -48,6 +50,8 @@ You cannot tap, type, or close and reopen the app. Nobody expects you to. A `don
 - A line about what is kept ("still shown after the app is closed and reopened"): a test saves, loads again and compares.
 - A line about what a screen shows: the screenshot of its route, which you looked at.
 Never set `done: false`, and never write a caveat in `summary`, because you did not try something by hand.
+
+When a `done` line names something on a screen that the screen's wireframe does not draw, the wireframe wins. Build the wireframe, count the line as met, and list the difference in `questions`. It is a question for a person, not a reason for `done: false`.
 
 ## Simplicity
 - The smallest change that meets `done`. Nothing from `dont`. Nothing "for later".
