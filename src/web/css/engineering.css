@@ -32,6 +32,9 @@
   line-height: 1.45;
   color: var(--ink);
 }
+.eng-hold svg { flex: none; width: 14px; height: 14px; margin-top: 2px; }
+.eng-hold > span { min-width: 0; overflow-wrap: anywhere; }
+.eng-hold code { font: 400 var(--fs-xs)/1.35 var(--mono); overflow-wrap: anywhere; }
 .eng-hold b { font-weight: 600; }
 
 .eng-effects { display: flex; flex-direction: column; gap: 4px; margin: 2px 0; }
@@ -106,6 +109,7 @@
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
   padding: 8px 14px 10px;
   border-top: 1px solid var(--hair);
+  border-radius: 0 0 calc(var(--r-l) - 1px) calc(var(--r-l) - 1px);
   background: var(--f1);
 }
 .dc-defer-hint { font-size: var(--fs-xs); color: var(--t2); line-height: 1.4; }

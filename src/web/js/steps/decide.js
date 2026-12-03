@@ -27,6 +27,7 @@ import { createSpecTree } from '../decide/spectree.js';
 const STAGES = ['facts', 'decisions'];
 const running = (state, stages = STAGES) => state?.job?.state === 'running' && stages.includes(state.job.stage);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+if (typeof window !== 'undefined') queueMicrotask(() => registerEngineeringWeb());
 
 export default {
   id: 'decide',
