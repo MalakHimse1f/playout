@@ -660,6 +660,12 @@ function plan(report, out, ctx) {
 // counts by its last run.
 function build(report, out, { commands = [] } = {}) {
   if (!out.summary.trim()) report('summary', 'say what was built, or why it stopped');
+  out.checks.forEach((check, i) => {
+    if (!check.blocked) return;
+    const at = `checks[${i}]`;
+    if (commands.length && !commands.includes(check.cmd.trim())) report(`${at}.cmd`, 'use the exact project check command');
+    if (check.ok || !check.note?.trim()) report(at, 'a blocked check has ok: false and a note naming the restriction');
+  });
   if (!out.done) return;
   const counts = (cmd) => !commands.length || commands.some((known) => cmd.includes(known));
   const last = new Map(out.checks.map((c) => [c.cmd.trim(), c.ok]).filter(([cmd]) => counts(cmd)));

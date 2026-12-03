@@ -195,9 +195,10 @@ export const STAGES = {
 
   build: {
     done: 'boolean',
+    'lines_met?': 'boolean',                           // every done line is implemented, pending blocked checks
     summary: 'string',
     files: ['string'],
-    checks: [{ cmd: 'string', ok: 'boolean', 'note?': 'string' }],
+    checks: [{ cmd: 'string', ok: 'boolean', 'blocked?': 'boolean', 'note?': 'string' }],
     choices: [{ what: 'string', why: 'string' }],   // engineering choices the builder made
     questions: ['string'],                           // product questions it could not answer from the spec
   },
