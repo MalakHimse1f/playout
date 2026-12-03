@@ -181,7 +181,12 @@ export function createSide({ ctx, el, onComment, onSendBack, onExport, acts }) {
         h('a.lk', { href: `/p/${encodeURIComponent(ctx.frame.projectId)}/settings/profile` }, 'Open Project profile'));
     }
     if (!handoff && ['product', 'engineering', 'lead'].includes(seat)) {
-      parts.push(h('button.btn.sm', { type: 'button', onclick: () => departureDialog(ctx, record) }, 'Request playbook departure'));
+      parts.push(h('button.btn.sm', { type: 'button', onclick: () => departureDialog(ctx) }, 'Request to skip a step'));
+      for (const request of record.departures ?? []) {
+        if (request.status !== 'pending') continue;
+        const step = { layout: 'Layout', scope: 'Scope', backlog: 'Backlog' }[request.step] ?? 'a step';
+        parts.push(h('p', h('b', `Request to skip ${step} is awaiting approval. `), request.reason));
+      }
     }
     if (handoff && openComments) parts.push(h('p', h('b', `${plural(openComments, 'comment')} open. `), h('button.lk', { type: 'button', onclick: () => onComment(record.comments.find((c) => c.state === 'open')) }, 'Read it in the spec')));
     if (view.scenarios[1].length) {
@@ -242,7 +247,7 @@ export function createSide({ ctx, el, onComment, onSendBack, onExport, acts }) {
     const { state: s, view, text, exported } = data;
     const seat = s.me?.seat ?? 'lead';
     const act = nextAct(ctx, view, seat, acts, s.project?.settings);
-    const key = JSON.stringify([view.ready, view.record.handoff, view.record.profilePendingCorrection, seat, s.me?.owner, s.feature.files, exported, view.specVersion, view.record.comments, Boolean(text), view.scenarios[1].length, act?.label]);
+    const key = JSON.stringify([view.ready, view.record.handoff, view.record.profilePendingCorrection, view.record.departures, seat, s.me?.owner, s.feature.files, exported, view.specVersion, view.record.comments, Boolean(text), view.scenarios[1].length, act?.label]);
     if (key === painted) return;
     const first = painted === '';
     painted = key;

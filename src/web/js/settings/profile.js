@@ -63,6 +63,7 @@ export function registerProfileSelectors() {
 }
 
 const canOwnerEngineering = (me) => Boolean(me && me.owner !== false && ['engineering', 'lead'].includes(me.seat));
+const COMPONENT_SOURCE = { sdk: 'From the platform', 'design-system': 'From the design system', custom: 'Custom' };
 const isOwner = (me) => Boolean(me && me.owner !== false);
 
 // ---------- Pattern A: Connected repository scan dialog ----------
@@ -118,7 +119,7 @@ function openScanDialog(ctx, { onDone }) {
         h('div.kc-badge', icon('doc')),
         h('h3', 'Repository scan ready to review'),
         h('p', changes
-          ? `${plural(changes, 'entry')} changed or added across the profile. Review the diff and impact before publishing.`
+          ? `${plural(changes, 'entry', 'entries')} changed or added across the profile. Review the changes before publishing.`
           : 'The scan matches the current profile revision.'),
         h('small.mono', proposal?.candidate?.digest ?? '')));
       repaint(foot,
@@ -465,7 +466,7 @@ export function acceptSliceDialog(ctx, { view, profile, onDone } = {}) {
         const valInput = h('input.in', {
           value: item.value,
           data: { k: `ac-val-${key}` },
-          attrs: { placeholder: 'What is it really?', 'aria-label': `What is it really: ${item.title}` },
+          attrs: { placeholder: 'Enter the right information', 'aria-label': `Enter the right information for ${item.title}` },
           oninput: (e) => { item.value = e.target.value; },
         });
         const behaviorToggle = h('label.pr-accept-check',
@@ -482,9 +483,9 @@ export function acceptSliceDialog(ctx, { view, profile, onDone } = {}) {
             h('button.btn.sm', {
               type: 'button',
               data: { k: `ac-wrong-${key}` },
-              attrs: { 'aria-label': `${item.wrong ? 'It was right' : 'This is wrong'}: ${item.title}` },
+              attrs: { 'aria-expanded': String(item.wrong), 'aria-label': `${item.wrong ? 'Keep this guess' : 'Fix this guess'}: ${item.title}` },
               onclick: () => { item.wrong = !item.wrong; error = ''; paint(); },
-            }, item.wrong ? 'It was right' : 'This is wrong')),
+            }, item.wrong ? 'Keep this guess' : 'Fix this guess')),
           item.wrong ? [valInput, behaviorToggle] : null);
       })) : null,
       visitor && wrong
@@ -514,7 +515,7 @@ export function acceptSliceDialog(ctx, { view, profile, onDone } = {}) {
     }));
     const missingVal = items.find((i) => i.action === 'correct' && !i.value);
     if (missingVal) {
-      error = `Say what "${choices.get(`${missingVal.kind}:${missingVal.id}`).title}" really is, or choose It was right.`;
+      error = `Enter the right information for "${choices.get(`${missingVal.kind}:${missingVal.id}`).title}" or choose Keep this guess.`;
       paint();
       return;
     }
@@ -546,7 +547,9 @@ export function acceptSliceDialog(ctx, { view, profile, onDone } = {}) {
   paint();
   return dialog({
     title: 'Accept slice 1',
-    sub: 'The agent guessed these while writing the spec. Mark any that are wrong. Accepting says the rest are right, under your name.',
+    sub: list.length
+      ? 'The agent guessed these while writing the spec. Fix any that are wrong. Accepting says the rest are right, under your name.'
+      : 'Accept this slice to release its work orders.',
     wide: true,
     body: (dlg) => {
       dlgApi = dlg;
@@ -600,8 +603,18 @@ export function profileSection(ctx) {
     }
   }
 
-  function renderCorrectionBox(section, id, currentValue, fieldName) {
-    const me = ctx.me();
+  function suggestChange(key, label, context, control = key) {
+    const open = activeCorrectionKey === key;
+    const action = open ? 'Hide change form' : label;
+    return h('button.lk', {
+      type: 'button',
+      data: { k: `pr-corr-${control}` },
+      attrs: { 'aria-expanded': String(open), 'aria-label': context ? `${action}: ${context}` : action },
+      onclick: () => { activeCorrectionKey = open ? null : key; paint(); },
+    }, action);
+  }
+
+  function renderCorrectionBox(section, id, currentValue, fieldName, label) {
     let nextVal = currentValue === 'unknown' ? '' : String(currentValue ?? '');
     let reason = '';
     let saving = false;
@@ -612,17 +625,16 @@ export function profileSection(ctx) {
       const valInput = h('input.in', {
         value: nextVal,
         data: { k: `pc-val-${section}-${id}` },
-        attrs: { placeholder: 'Enter corrected value', 'aria-label': `Corrected ${fieldName}` },
         oninput: (e) => { nextVal = e.target.value; },
       });
       const reasonInput = h('input.in', {
         value: reason,
         data: { k: `pc-why-${section}-${id}` },
-        attrs: { placeholder: 'Why this changed or where it comes from', 'aria-label': 'Correction reason' },
+        attrs: { placeholder: 'Why this changed or where it comes from' },
         oninput: (e) => { reason = e.target.value; },
       });
       repaint(box,
-        h('label', `Corrected ${fieldName}`, valInput),
+        h('label', label, valInput),
         h('label', 'Reason', reasonInput),
         errText ? h('p.pr-err', { attrs: { role: 'alert' } }, errText) : null,
         h('div.pr-corr-acts',
@@ -632,7 +644,7 @@ export function profileSection(ctx) {
             data: { k: `pc-save-${section}-${id}` },
             onclick: async () => {
               if (!nextVal.trim() || !reason.trim()) {
-                errText = 'Enter both a corrected value and a reason.';
+                errText = 'Enter the change and give a reason.';
                 return draw();
               }
               saving = true;
@@ -648,7 +660,7 @@ export function profileSection(ctx) {
                   reason: reason.trim(),
                 });
                 activeCorrectionKey = null;
-                toast(me?.owner === false ? 'Correction proposed for owner engineering.' : 'Correction staged for review.');
+                toast('Change sent for review.');
                 await refresh(null);
               } catch (problem) {
                 errText = problem.message;
@@ -656,7 +668,7 @@ export function profileSection(ctx) {
                 draw();
               }
             },
-          }, me?.owner === false ? 'Propose correction' : 'Stage correction'),
+          }, 'Send change for review'),
           h('button.btn.sm', {
             type: 'button',
             data: { k: `pc-cancel-${section}-${id}` },
@@ -670,6 +682,7 @@ export function profileSection(ctx) {
   function renderProposalCard(proposal) {
     const me = ctx.me();
     const canApply = canOwnerEngineering(me);
+    const stale = proposal.baseDigest !== (data?.current?.profile?.digest ?? null);
     const diff = proposal.diff ?? { added: [], changed: [], removed: [] };
     const allChanges = [
       ...diff.changed.map((c) => ({ ...c, kind: 'Changed' })),
@@ -721,9 +734,10 @@ export function profileSection(ctx) {
             onclick: () => openImpactDialog(feat),
           }, 'Review impact')))) : null,
       canApply ? [
-        h('label.pr-dlg-field', h('b', 'Publish reason'), reasonInput),
+        stale ? note('The profile changed after this proposal. Dismiss it and submit a new proposal from the current profile.')
+          : h('label.pr-dlg-field', h('b', 'Publish reason'), reasonInput),
         h('div.pr-bar',
-          h(`button.btn.sm.pri${applyingId === proposal.id ? '.busy' : ''}`, {
+          stale ? null : h(`button.btn.sm.pri${applyingId === proposal.id ? '.busy' : ''}`, {
             type: 'button',
             disabled: applyingId === proposal.id,
             data: { k: `pa-apply-${proposal.id}` },
@@ -762,7 +776,7 @@ export function profileSection(ctx) {
                 toast(problem.message, { quiet: true });
               }
             },
-          }, 'Dismiss')),
+          }, 'Dismiss proposal')),
       ] : note(me?.owner === false
         ? 'Waiting for owner engineering to review and publish this proposal.'
         : 'Switch your seat to engineering or lead to publish this revision.', 'seat'));
@@ -860,7 +874,7 @@ export function profileSection(ctx) {
       type: 'search',
       value: filterText,
       data: { k: 'pr-cat-filter' },
-      attrs: { 'aria-label': 'Filter component catalog', placeholder: 'Filter components by name, node, or implementation' },
+      attrs: { 'aria-label': 'Filter component catalog', placeholder: 'Find a component' },
       oninput: (e) => { filterText = e.target.value; paint(); },
     });
 
@@ -906,16 +920,16 @@ export function profileSection(ctx) {
       // Four parts grid: Stack + Design system / Navigation + Conventions & risks
       h('div.pr-grid',
         h('div.pr-card',
-          h('div.pr-card-h', h('h3', 'Stack'), h('span.pr-tag.quiet', plural(profile.stack.length, 'entry'))),
+          h('div.pr-card-h', h('h3', 'Stack'), h('span.pr-tag.quiet', plural(profile.stack.length, 'entry', 'entries'))),
           h('div.pr-rows', profile.stack.length ? profile.stack.map((s) => {
             const key = `stack:${s.id}`;
             return h('div.pr-row',
               h('div.pr-row-top',
                 h('div.pr-row-title', h('b', s.key), footingTag(s.evidence?.kind ?? 'assumed')),
-                !isHistorical ? h('button.lk', { type: 'button', data: { k: `pr-corr-${key}` }, onclick: () => { activeCorrectionKey = activeCorrectionKey === key ? null : key; paint(); } }, 'Correct') : null),
+                !isHistorical ? suggestChange(key, 'Suggest a value', s.key) : null),
               h('div.pr-row-val', s.value),
               h('div.pr-row-meta', formatEvidence(s.evidence)),
-              activeCorrectionKey === key ? renderCorrectionBox('stack', s.id, s.value, 'value') : null);
+              activeCorrectionKey === key ? renderCorrectionBox('stack', s.id, s.value, 'value', 'New value') : null);
           }) : h('p.pr-row-meta', 'No stack entries yet.'))),
 
         h('div.pr-card',
@@ -924,32 +938,32 @@ export function profileSection(ctx) {
             h('div.pr-row',
               h('div.pr-row-top',
                 h('div.pr-row-title', h('b', 'Design system'), footingTag(profile.designSystem.evidence?.kind ?? 'assumed')),
-                !isHistorical ? h('button.lk', { type: 'button', data: { k: 'pr-corr-ds' }, onclick: () => { activeCorrectionKey = activeCorrectionKey === 'designSystem:main' ? null : 'designSystem:main'; paint(); } }, 'Correct') : null),
-              h('div.pr-row-val', `${profile.designSystem.name} · pkg: ${profile.designSystem.package}`),
+                !isHistorical ? suggestChange('designSystem:main', 'Suggest a design system', null, 'ds') : null),
+              h('div.pr-row-val', `${profile.designSystem.name} · Package: ${profile.designSystem.package}`),
               h('div.pr-row-meta', `Tokens: ${profile.designSystem.tokens} · Docs: ${profile.designSystem.docs}`),
               h('div.pr-row-meta', formatEvidence(profile.designSystem.evidence)),
-              activeCorrectionKey === 'designSystem:main' ? renderCorrectionBox('designSystem', 'main', profile.designSystem.name, 'name') : null),
+              activeCorrectionKey === 'designSystem:main' ? renderCorrectionBox('designSystem', 'main', profile.designSystem.name, 'name', 'Design system name') : null),
             h('div.pr-row',
               h('div.pr-row-top',
                 h('div.pr-row-title', h('b', 'Navigation'), footingTag(profile.navigation.evidence?.kind ?? 'assumed')),
-                !isHistorical ? h('button.lk', { type: 'button', data: { k: 'pr-corr-nav' }, onclick: () => { activeCorrectionKey = activeCorrectionKey === 'navigation:main' ? null : 'navigation:main'; paint(); } }, 'Correct') : null),
+                !isHistorical ? suggestChange('navigation:main', 'Suggest a navigation change', null, 'nav') : null),
               h('div.pr-row-val', profile.navigation.pattern),
               profile.navigation.places?.length ? h('div.pr-row-meta', `Places: ${profile.navigation.places.join(', ')}`) : null,
               h('div.pr-row-meta', formatEvidence(profile.navigation.evidence)),
-              activeCorrectionKey === 'navigation:main' ? renderCorrectionBox('navigation', 'main', profile.navigation.pattern, 'pattern') : null)))),
+              activeCorrectionKey === 'navigation:main' ? renderCorrectionBox('navigation', 'main', profile.navigation.pattern, 'pattern', 'Navigation pattern') : null)))),
 
       // Conventions and sign-off risk areas
       h('div.pr-card',
-        h('div.pr-card-h', h('h3', 'Conventions and risk areas'), h('span.pr-tag.quiet', `${profile.conventions.length} conventions · ${profile.riskAreas.length} sign-off areas`)),
+        h('div.pr-card-h', h('h3', 'Conventions and risk areas'), h('span.pr-tag.quiet', `${plural(profile.conventions.length, 'convention')} · ${plural(profile.riskAreas.length, 'sign-off area')}`)),
         h('div.pr-rows',
           ...(profile.conventions.length ? profile.conventions.map((c) => {
             const key = `conventions:${c.id}`;
             return h('div.pr-row',
               h('div.pr-row-top',
                 h('div.pr-row-title', h('b', c.text), footingTag(c.evidence?.kind ?? 'assumed')),
-                !isHistorical ? h('button.lk', { type: 'button', data: { k: `pr-corr-${key}` }, onclick: () => { activeCorrectionKey = activeCorrectionKey === key ? null : key; paint(); } }, 'Correct') : null),
+                !isHistorical ? suggestChange(key, 'Suggest a rule change', c.text) : null),
               h('div.pr-row-meta', formatEvidence(c.evidence)),
-              activeCorrectionKey === key ? renderCorrectionBox('conventions', c.id, c.text, 'text') : null);
+              activeCorrectionKey === key ? renderCorrectionBox('conventions', c.id, c.text, 'text', 'New rule') : null);
           }) : [h('p.pr-row-meta', 'No conventions recorded yet.')]),
           ...(profile.riskAreas.map((r) => h('div.pr-row',
             h('div.pr-row-top', h('div.pr-row-title', h('b', `Sign-off: ${r.area}`), h('span.pr-tag.quiet', `owner: ${r.owner}`), footingTag(r.evidence?.kind ?? 'assumed'))),
@@ -968,19 +982,18 @@ export function profileSection(ctx) {
               h('div.pr-row-top',
                 h('div.pr-row-title',
                   h('b', entry.name),
-                  h('code', entry.node),
-                  h('span.pr-tag.quiet', entry.kind),
+                  COMPONENT_SOURCE[entry.kind] ? h('span.pr-tag.quiet', COMPONENT_SOURCE[entry.kind]) : null,
                   footingTag(entry.evidence?.kind ?? 'assumed')),
-                !isHistorical ? h('button.lk', { type: 'button', data: { k: `pr-corr-${key}` }, onclick: () => { activeCorrectionKey = activeCorrectionKey === key ? null : key; paint(); } }, 'Correct') : null),
+                !isHistorical ? suggestChange(key, 'Suggest what to build with', entry.name) : null),
               h('div.pr-row-val', entry.built_with),
               h('div.pr-cat-specs',
-                h('span', h('b', 'OS floor: '), String(entry.osFloor)),
+                h('span', h('b', 'Minimum OS: '), String(entry.osFloor)),
                 h('span', h('b', 'Usage: '), String(entry.usageCount)),
                 h('span', h('b', 'Owner: '), String(entry.owner)),
                 h('span', h('b', 'Platform: '), String(entry.platform))),
               entry.limits ? h('div.pr-row-meta', entry.limits) : null,
               h('div.pr-row-meta', formatEvidence(entry.evidence)),
-              activeCorrectionKey === key ? renderCorrectionBox('catalog', entry.id, entry.built_with, 'built_with') : null);
+              activeCorrectionKey === key ? renderCorrectionBox('catalog', entry.id, entry.built_with, 'built_with', 'Component or API') : null);
           }))
           : h('p.sx-empty', 'No components match that filter.')),
 

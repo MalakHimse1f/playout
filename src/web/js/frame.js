@@ -252,6 +252,7 @@ export function mountFrame(root, { project: projectId, feature: featureId, step 
       frame: {
         projectId, featureId, step: id,
         go: (to) => go(to),
+        openDecision,
         openLeft: () => toggleLeft(true),
         closeLeft: () => toggleLeft(false),
         onCleanup: (fn) => stepCleanups.push(fn),

@@ -39,8 +39,7 @@
 .pr-row:last-child { padding-bottom: 0; }
 .pr-row-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
 .pr-row-title { display: flex; align-items: baseline; gap: 7px; flex-wrap: wrap; min-width: 0; }
-.pr-row-title b { font-size: var(--fs-s); font-weight: 600; color: var(--ink); }
-.pr-row-title code { font: 500 var(--fs-xs) var(--mono); color: var(--t2); background: var(--f1); padding: 1px 5px; border-radius: var(--r-xs); }
+.pr-row-title b { font-size: var(--fs-s); font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
 .pr-row-val { font-size: var(--fs-s); color: var(--ink); line-height: 1.45; overflow-wrap: anywhere; }
 .pr-row-meta { font-size: var(--fs-xs); color: var(--t2); line-height: 1.4; overflow-wrap: anywhere; }
 

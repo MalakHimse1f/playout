@@ -29,7 +29,7 @@ export function registerGapApi() {
 
 // What the inspector remembers between repaints: the children of each feature, and the route picked per order.
 const children = new Map(); // `${p}/${f}` -> { at, list, error, loading }
-const picked = new Map();   // order id -> cause id
+const picked = new Map();   // project, feature and order -> cause id
 
 function childrenOf(ctx) {
   const p = ctx.s.project.id, f = ctx.s.view.record.id;
@@ -57,12 +57,12 @@ async function copy(text) {
   }
 }
 
-function causePicker(item, cause, ctx) {
+function causePicker(key, cause, ctx) {
   return h('div.gp-causes', { attrs: { role: 'radiogroup', 'aria-label': 'What happened?' } },
     GAP_CAUSES.map((c) => h(`button.gp-cause${c.id === cause ? '.on' : ''}`, {
       type: 'button',
       attrs: { role: 'radio', 'aria-checked': String(c.id === cause) },
-      onclick: () => { picked.set(item.id, c.id); ctx.repaint(); },
+      onclick: () => { picked.set(key, c.id); ctx.repaint(); },
     }, h('i.gp-dot', { attrs: { 'aria-hidden': 'true' } }), h('span', c.label))));
 }
 
@@ -77,13 +77,13 @@ function bugRoute(item, ctx) {
 }
 
 function choiceRoute(item, ctx) {
-  const decided = item.scenario && item.scenario.kind !== 'settled';
+  const decided = item.decision;
   return [
     h('p.gp-text', decided
-      ? h('span', 'The scenario chose ', h('b', item.choice ?? 'an option'), '. Reopen it in Decide to propose a version. The released spec keeps its version until the new one is settled.')
+      ? h('span', 'The scenario chose ', h('b', item.choice ?? 'an option'), '. Open the decision to propose a change.')
       : 'This scenario is by convention, so there is no choice to reopen. Comment on the work order to ask for a change.'),
     h('div.bl-act', decided
-      ? h('button.btn.sm', { type: 'button', onclick: () => ctx.go('decide') }, 'Reopen the choice', icon('arrow'))
+      ? h('button.btn.sm', { type: 'button', onclick: () => ctx.openDecision(decided) }, 'Open this decision', icon('arrow'))
       : h('button.btn.sm', { type: 'button', onclick: () => ctx.comment(item) }, 'Comment on this order')),
   ];
 }
@@ -178,12 +178,13 @@ export function gapSection(item, model, ctx, d = 4) {
   ensureGapStyle();
   if (!singleSliceRegistered()) registerSingleSliceCore();
   const entry = childrenOf(ctx);
-  const cause = picked.get(item.id) ?? GAP_CAUSES[0].id;
+  const key = `${ctx.s.project.id}/${ctx.s.view.record.id}/${item.id}`;
+  const cause = picked.get(key) ?? GAP_CAUSES[0].id;
   const body = cause === 'differs' ? bugRoute(item, ctx) : cause === 'choice' ? choiceRoute(item, ctx) : newRoute(item, ctx);
   return h('div.sec.gp', { style: { '--d': d } },
     h('h4', 'Report a gap'),
     h('p.gp-lead', 'Found something the scenario does not say? Pick what happened. A plain question about this scenario still goes to the thread on this order.'),
-    causePicker(item, cause, ctx),
+    causePicker(key, cause, ctx),
     h('div.gp-route', { data: { cause } }, body),
     childRows(item, ctx, entry));
 }

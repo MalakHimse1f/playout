@@ -256,6 +256,7 @@ export default {
         open: (id) => open(id),
         view: showView,
         go: (to) => frame.go(to),
+        openDecision: frame.openDecision,
         close,
         build, review, reload, readOrder, copyOrder,
         copyWorkOrder, downloadBacklog, openThread, ask, comment: commentOnOrder,

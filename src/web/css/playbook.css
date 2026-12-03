@@ -96,6 +96,15 @@
   min-width: 0;
 }
 
+.pb-slot-form {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.pb-slot-form .pk { width: 100%; }
+.pb-slot-form > .btn { justify-self: start; }
+
 .pb-check-group {
   display: flex;
   flex-direction: column;

@@ -94,8 +94,8 @@ export function registerPlaybookWeb() {
     ctx?.go?.('spec');
     if (ctx?.drawer && ctx?.record) {
       ctx.drawer.open({
-        title: 'Detail profile slots',
-        sub: 'Fill required slots with a decision, convention, or justified N/A.',
+        title: 'Required details',
+        sub: 'Link each detail to a decision or team rule, or say why it does not apply.',
         body: slotAnswerPanel(ctx, ctx.record, ctx.line?.items?.[0]),
       });
     }
@@ -254,7 +254,7 @@ export function slotAnswerPanel(ctx, record, missing) {
     for (const sc of scopes) {
       if (missing && (slot.id !== missing.slotId || sc.id !== missing.scopeId)) continue;
       const current = answers[slotAnswerKey(slot.id, sc.id)] ?? null;
-      const valIn = h('input.in', { value: current?.value ?? '', placeholder: 'Observable value (e.g. workout_saved)', attrs: { 'aria-label': `${slot.label} value` } });
+      const valIn = h('input.in', { value: current?.value ?? '', placeholder: `Enter ${slot.label.toLowerCase()}`, attrs: { 'aria-label': `${slot.label} value` } });
       const refs = {
         decision: R.allDecisions(record).map((decision) => ({ id: decision.id, name: decision.title })),
         convention: [...(record.stage.ground?.conventions ?? []), ...(record.stage.research?.settled ?? []), ...(record.stage.decisions?.settled ?? [])]
@@ -269,11 +269,11 @@ export function slotAnswerPanel(ctx, record, missing) {
         const options = refs[refKind] ?? [];
         refHost.hidden = refKind === 'na';
         repaint(refHost, options.length
-          ? picker(`slot-ref-${slot.id}-${sc.id}`, `${slot.label} reference`, options, refId, (id) => { refId = id; paintKind(); })
-          : h('small', `No ${refKind} is recorded yet.`));
-        repaint(kindHost, picker(`slot-kind-${slot.id}-${sc.id}`, 'Evidence kind', [
+          ? picker(`slot-ref-${slot.id}-${sc.id}`, `${slot.label} reference`, options, refId, (id) => { refId = id; paintKind(); }, { placeholder: refKind === 'decision' ? 'Choose a decision' : 'Choose a team rule' })
+          : h('small', refKind === 'decision' ? 'No decision is recorded yet.' : 'No team rule is recorded yet.'));
+        repaint(kindHost, picker(`slot-kind-${slot.id}-${sc.id}`, 'Link this detail to', [
           { id: 'decision', name: 'Decision' },
-          { id: 'convention', name: 'Convention' },
+          { id: 'convention', name: 'Team rule' },
           { id: 'na', name: 'Does not apply' },
         ], refKind, (v) => { refKind = v; refId = ''; naIn.hidden = v !== 'na'; valIn.hidden = v === 'na'; paintKind(); }));
       };
@@ -302,15 +302,15 @@ export function slotAnswerPanel(ctx, record, missing) {
 
       list.append(h('div.pb-add-grid',
         h('b', `${sc.title} · ${slot.label}`),
-        h('div.pb-add-row', kindHost, valIn, refHost, naIn, h('button.btn.sm.pri', { type: 'button', onclick: save }, 'Save'))));
+        h('div.pb-slot-form', kindHost, valIn, refHost, naIn, h('button.btn.sm.pri', { type: 'button', onclick: save }, 'Save detail'))));
     }
   }
   return slots.length ? list : h('p.sx-quiet', 'This playbook defines no extra detail slots.');
 }
 
-export function departureDialog(ctx, record) {
+export function departureDialog(ctx) {
   let step = 'layout';
-  const reasonIn = h('textarea.ta', { rows: 3, placeholder: 'Explain why this slice departs from the playbook.' });
+  const reasonIn = h('textarea.ta', { rows: 3 });
   const pickHost = h('span');
   const paintPick = () => {
     repaint(pickHost, picker('dep-step', 'Step to skip', [
@@ -321,20 +321,22 @@ export function departureDialog(ctx, record) {
   };
   paintPick();
   dialog({
-    title: 'Request playbook departure',
-    sub: 'Research, Decide, and the eight guarantees cannot be departed from. Approved departures appear on the spec.',
+    title: 'Request to skip a step',
+    sub: 'Product and engineering must both approve the request.',
     body: h('div.pb-dlg',
       h('label', h('small', 'Step'), pickHost),
-      h('label', h('small', 'Reason'), reasonIn)),
+      h('label', h('small', 'Why skip this step?'), reasonIn)),
     actions: [
       { label: 'Cancel', on: (d) => d.close() },
       {
-        label: 'Request departure',
+        label: 'Send request',
         primary: true,
-        on: async (d) => {
-          await ctx.actions.applyOp('requestDeparture', { step, scope: 'slice-1', reason: reasonIn.value.trim() });
-          toast('Departure requested. Waiting for product and engineering approval.', { quiet: true });
-          d.close();
+        on: async () => {
+          const reason = reasonIn.value.trim();
+          if (!reason) { reasonIn.focus(); throw new Error('Give a reason for skipping this step.'); }
+          if (!await ctx.actions.applyOp('requestDeparture', { step, scope: 'slice-1', reason })) return;
+          toast('Request sent. Waiting for product and engineering approval.', { quiet: true });
+          return true;
         },
       },
     ],
@@ -1038,7 +1040,10 @@ export function playbookSection(ctx) {
       h('div.sx-sub', 'Open playbook proposals'),
       open.map((prop) => {
         const approvers = (prop.approvals ?? []).filter((a) => a.outcome === 'approve');
-        const needsSecond = (prop.missingApprovals ?? []).some((m) => m.needs.includes('second-person') || (m.needs.length === 1 && approvers.length === 1));
+        const missing = prop.missingApprovals ?? [];
+        const canApprove = missing.some((item) => item.needs.includes(me?.seat));
+        const needsSecond = missing.some((item) => item.needs.includes('second-person')
+          || (item.needs.length === 1 && prop.parts?.some((part) => part.id === item.part && part.joint)));
         const canApply = !ctx.readOnly() && prop.readyToApply;
         const shareUrl = me?.share?.url;
         return h('div.pb-prop', { data: { proposal: prop.id } },
@@ -1052,6 +1057,7 @@ export function playbookSection(ctx) {
           h('div.pb-tags',
             (prop.parts ?? []).map((pt) => h('span.tag', `${pt.label} · ${pt.joint ? 'product + engineering' : (pt.owners[0] || 'anyone')}`)),
             approvers.map((a) => h('span.tag.ink', `Backed by ${a.by} (${a.seat})`))),
+          !canApprove && missing.length ? h('p.sx-quiet', [...new Set(missing.map((item) => item.reason))].join(' ')) : null,
           needsSecond
             ? h('div.pb-wait',
                 h('span', h('b', 'Waiting for a second person. '), 'Distinct people must back both product and engineering.'),
@@ -1060,7 +1066,7 @@ export function playbookSection(ctx) {
                   : h('small', 'Turn on Share in the top bar to invite a second person.'))
             : null,
           h('div.pb-prop-acts',
-            ['product', 'engineering', 'lead'].includes(me?.seat)
+            canApprove
               ? h('button.btn.sm', {
                   type: 'button',
                   data: { k: `prop-approve-${prop.id}` },
