@@ -140,3 +140,36 @@ ${value}`;
   assert.match(layoutText, /cap-workout-read-revoked/);
   assert.match(layoutText, /"form":"system-small"/);
 });
+
+test('surface sheets: a row per frame, an empty labeled row per absent target, and a check result', async () => {
+  const { surfaceSheetRows, renderSurfaces } = await import('../../src/server/sheets.js');
+  const { surfaceCheckResult } = await import('../../src/server/checks.js');
+  const [widgets] = loadBuiltInSurfaceKits().filter((k) => k.id === 'ios-widgets');
+  const kits = { 'ios-widgets': { kit: widgets } };
+  const good = C.measureSurface(widgets, 'system-small', { content: { title: 'Workouts', value: '4' } });
+  const bad = C.measureSurface(widgets, 'system-small', { content: { title: 'Workouts this week across every device you own and use', value: '4 sessions', caption: 'Strength, running, cycling, swimming, rowing, yoga, walking and stretching all counted here' } });
+  const frames = [
+    { id: 'a', target: 'iphone', form: 'system-small', kitId: 'ios-widgets', measured: good },
+    { id: 'b', target: 'duo', form: 'system-small', kitId: 'ios-widgets', measured: bad },
+  ];
+  const absent = [{ target: 'web', device: 'Web browser', sentence: 'Web browser has no widget, so this feature offers none there.' }];
+  const rows = surfaceSheetRows(frames, kits, absent);
+  assert.deepEqual(rows.map((r) => r.status), ['Fits', '1 issue', 'Empty by decision']);
+  assert.equal(rows[2].empty, true);
+  assert.match(rows[2].sentence, /offers none there/);
+  const check = surfaceCheckResult({ frames });
+  assert.equal(check.ok, false);
+  assert.match(check.output, /overflows/);
+  assert.equal(surfaceCheckResult({ frames: [] }), null);
+
+  const drawn = [];
+  const out = await renderSurfaces({ frames, kits, absent }, {
+    outDir: process.env.PLAYOUT_HOME ?? '.', deps: { css: '', htmlToPng: async (html, o) => { drawn.push({ html, ...o }); return { width: o.width * 2, height: o.height * 2 }; } },
+    contentOf: (f) => (f.id === 'b' ? { title: 'Long title' } : { title: 'Workouts' }),
+  });
+  assert.equal(out.length, 3);
+  assert.ok(out.every((o) => o.ok));
+  assert.deepEqual([drawn[0].width, drawn[0].height], [158, 158], 'drawn at native frame size');
+  assert.match(drawn[0].html, /Workouts/);
+  assert.match(drawn[2].html, /offers none there/);
+});

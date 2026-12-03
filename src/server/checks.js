@@ -62,3 +62,15 @@ export async function runProjectChecks(ctx, { stage = 'review', shots } = {}) {
   }
   return results;
 }
+
+/**
+ * The surface frames of a feature as one check result beside build, tests and screenshots. Nothing runs:
+ * it reports the measurements of `surfaceProjection()` (src/server/capabilities.js). Null when there are no surfaces.
+ */
+export function surfaceCheckResult(projection) {
+  const frames = projection?.frames ?? [];
+  if (!frames.length) return null;
+  const failing = frames.filter((f) => !f.measured?.ok);
+  const lines = frames.map((f) => `${f.target} ${f.form}: ${f.measured?.ok ? 'fits' : (f.measured?.issues ?? []).map((i) => i.text).join('; ')}`);
+  return { name: 'surfaces', cmd: 'Surface frames measured at native size', ok: failing.length === 0, code: failing.length ? 1 : 0, ms: 0, timed_out: false, output: lines.join('\n') };
+}

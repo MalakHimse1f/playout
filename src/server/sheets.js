@@ -230,3 +230,80 @@ a{color:#000}`;
   await writeFile(index, `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wireframes beside the app</title><style>${BASE}\n${css}</style></head><body><h1>Wireframes beside the built app</h1>${empty}${figures}${missing('Wireframes with no screenshot', missingShots, wiresDir)}${missing('Screenshots with no wireframe', missingWires, shotsDir)}</body></html>`, 'utf8');
   return { pairs, missingShots, missingWires, index };
 }
+
+// ---------- surfaces outside the app (Ask → slice → Layout) ----------
+
+/** A surface kit whose form shows this sample text instead of the kit's own specimen. */
+export function withSurfaceContent(kit, formId, content = {}) {
+  const copy = structuredClone(kit);
+  const form = copy.forms?.find((f) => f.id === formId);
+  if (form) form.specimen = { ...(form.specimen ?? {}), title: content.title || form.specimen?.title || form.name, value: content.value ?? '', caption: content.caption ?? '', bars: [] };
+  return copy;
+}
+
+export const surfaceName = (id) => `surface__${safeName(id)}.png`;
+
+/**
+ * The flat-sheet rows for surfaces: one per frame (measured), and one deliberately empty, labeled row per absent target.
+ * frames: from surfaceProjection(). absent: [{ target, device, sentence }].
+ */
+export function surfaceSheetRows(frames = [], kits = {}, absent = []) {
+  const rows = frames.map((f) => {
+    const kit = kits[f.kitId]?.kit;
+    const form = kit?.forms?.find((x) => x.id === f.form);
+    const m = f.measured ?? {};
+    return {
+      id: f.id, target: f.target, form: f.form, title: form?.name ?? f.form, kit: kit?.name ?? null,
+      size: m.frame ? `${m.frame.w} × ${m.frame.h} pt` : null,
+      status: m.missing ? 'No frame' : m.ok ? 'Fits' : `${m.issues.length} ${m.issues.length === 1 ? 'issue' : 'issues'}`,
+      issues: (m.issues ?? []).map((i) => i.text), empty: false,
+    };
+  });
+  for (const a of absent) rows.push({ id: `absent-${a.target}`, target: a.target, form: null, title: `${a.device} · no equivalent`, kit: null, size: null, status: 'Empty by decision', issues: [], sentence: a.sentence, empty: true });
+  return rows;
+}
+
+const SURFACE_CSS = `.shot{display:inline-block;padding:0}
+.sf-empty-cell{display:flex;align-items:center;justify-content:center;width:100%;height:100%;border:2px dashed #999;border-radius:18px;color:#555;font:500 13px/1.3 system-ui;text-align:center;padding:12px;box-sizing:border-box}`;
+
+/**
+ * One PNG per surface frame at its native size, with the sample text it was measured with, and one labeled
+ * empty PNG per absent target. `contentOf(frame)` gives the text. Returns [{ id, file, ok, width?, height?, error? }].
+ */
+export async function renderSurfaces({ frames = [], kits = {}, absent = [] } = {}, { outDir, scale = 2, contentOf = () => ({}), deps = {} } = {}) {
+  if (!outDir) throw new Error('renderSurfaces needs outDir.');
+  await mkdir(outDir, { recursive: true });
+  const png = deps.htmlToPng ?? htmlToPng;
+  const jobs = [
+    ...frames.filter((f) => kits[f.kitId]?.kit).map((f) => ({ kind: 'frame', f })),
+    ...absent.map((a) => ({ kind: 'absent', a })),
+  ];
+  if (!jobs.length) return [];
+  if (!deps.htmlToPng) findBrowser();
+  const css = deps.css ?? await readFile(path.join(root, 'src/web/css/kit-kinds.css'), 'utf8').catch(() => '');
+  const { renderSurfaceForm, surfaceBounds } = await import('../../kits/surfaces/render.js');
+  return pool(jobs, 4, async (job) => {
+    if (job.kind === 'absent') {
+      const file = path.resolve(outDir, surfaceName(`absent-${job.a.target}`));
+      try {
+        const html = page(`${SURFACE_CSS}`, `<div class="shot" style="width:220px;height:140px"><div class="sf-empty-cell">${esc(job.a.sentence)}</div></div>`);
+        const out = await png(html, { width: 220, height: 140, scale, out: file });
+        return { id: `absent-${job.a.target}`, file, ok: true, width: out.width, height: out.height };
+      } catch (error) {
+        return { id: `absent-${job.a.target}`, file, ok: false, error: error.message };
+      }
+    }
+    const { f } = job;
+    const file = path.resolve(outDir, surfaceName(f.id));
+    try {
+      const kit = withSurfaceContent(kits[f.kitId].kit, f.form, contentOf(f));
+      const form = kit.forms.find((x) => x.id === f.form);
+      const b = surfaceBounds(kit, form);
+      const html = page(`:root{--ink:#000;--paper:#fff;--sans:system-ui,sans-serif}\n${css}\n${SURFACE_CSS}`, `<div class="shot">${renderSurfaceForm(kit, f.form, { scale: 1 })}</div>`);
+      const out = await png(html, { width: Math.ceil(b.w), height: Math.ceil(b.h), scale, out: file });
+      return { id: f.id, file, ok: true, width: out.width, height: out.height };
+    } catch (error) {
+      return { id: f.id, file, ok: false, error: error.message };
+    }
+  });
+}
