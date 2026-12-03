@@ -1,0 +1,308 @@
+// The right pane of the list: the slice and what to do next, or the selected work order in full.
+
+import { clear, compact, clock, h, icon, plural, prose, relTime, seatName } from '../ui.js';
+import { agentsState, flagName, providerName, targetName } from '../steps/common.js';
+import { buildsFor } from './files.js';
+import { checkCommands, isOwner, kbd } from './commands.js';
+import { STATES, amount, buildSet, num, openOrders, waitReason, whyNotBuild } from './model.js';
+import { glyph, keyChip } from './list.js';
+import { money, runTotals } from './runs.js';
+import { reviewHeadline } from './review.js';
+
+const sec = (d, ...children) => h('div.sec', { style: { '--d': d } }, ...children);
+const bullets = (items, cls = 'bl-ul') => h(`ul.${cls}`, items.map((t) => h('li', t)));
+
+/** The reason a button is off, with the way to settings when that is where it is fixed. */
+export function reason(why, ctx) {
+  if (!why) return null;
+  return h('small.bl-why', why.text, why.settings ? [' ', h('a.lk', { href: `/p/${encodeURIComponent(ctx.s.project.id)}/settings` }, 'Project settings')] : null);
+}
+
+export const primary = (label, run, off) => h('button.btn.pri.wide', { type: 'button', data: { primary: '1' }, disabled: Boolean(off), onclick: run }, label, off ? null : kbd());
+
+// ---------- the slice ----------
+
+function headline(model, ctx) {
+  const { s, live } = ctx;
+  const n = plural(model.items.length, 'work order');
+  const names = (list) => list.map((x) => x.key).join(', ');
+  if (live?.kind === 'build') return ['Building', `${live.finished} of ${live.total} finished. Each row shows what its work order is doing.`];
+  const h0 = model.slice.handoff;
+  switch (model.slice.id) {
+    case 'question': return [`${plural(model.questions.length, 'question')} open`, questionText(model)];
+    case 'built': return ['Every work order is built', s.view.ready.some((l) => !l.pass) ? 'Run a review to hold the app against the wireframes.' : `${n} done. Run a review to hold the app against the wireframes.`];
+    case 'drafted': return [`Drafted, ${plural(model.slice.failing.length, 'check')} left`, `Hand-off waits for the ready check. Open: ${model.slice.failing.map((l) => l.label.toLowerCase()).join(', ')}.`];
+    case 'ready': return ['Ready to hand off', `The ready check passed. Handing off gives ${n} to engineering.`];
+    case 'waiting': return ['Waiting for engineering', `${h0.by} handed it off ${relTime(h0.at)}. An engineer accepts before it is released.`];
+    default: return [`Released, ${model.items.length - model.done} to go`, h0.accepted ? `Accepted by ${h0.accepted.by} ${relTime(h0.accepted.at)}.` : `Handed off by ${h0.by}. This team does not ask for a separate acceptance.`];
+  }
+}
+
+function questionText(model) {
+  const asked = model.questions;
+  const them = asked.length === 1 ? 'it' : 'them';
+  const open = model.items.filter((x) => x.stored !== 'done' && x.stored !== 'question');
+  const behind = open.filter((x) => x.askedUpstream.length).length;
+  const free = open.some((x) => !x.askedUpstream.length && x.stored !== 'held');
+  return [
+    `${asked.map((x) => x.key).join(', ')} stopped to ask.`,
+    behind ? `${plural(behind, 'order')} ${behind === 1 ? 'waits' : 'wait'} behind ${them}.` : null,
+    free ? 'The rest can carry on.' : open.length ? `Nothing else can start until ${asked.length === 1 ? 'it is' : 'they are'} settled.` : null,
+  ].filter(Boolean).join(' ');
+}
+
+function handoffAction(model, ctx) {
+  const seat = ctx.s.me?.seat;
+  if (model.slice.id === 'ready') {
+    const can = seat === 'product' || seat === 'lead';
+    return h('div.bl-act', h('button.btn.sm', { type: 'button', disabled: !can, onclick: ctx.handOff }, 'Hand off slice 1'), can ? null : h('small', 'Product hands off.'));
+  }
+  if (model.slice.id === 'waiting') {
+    const can = seat === 'engineering' || seat === 'lead';
+    return h('div.bl-act', h('button.btn.sm', { type: 'button', disabled: !can, onclick: ctx.accept }, 'Accept the slice'), can ? null : h('small', 'An engineer accepts.'));
+  }
+  if (model.slice.id === 'drafted') return h('div.bl-act', h('button.btn.sm', { type: 'button', onclick: () => ctx.go('spec') }, 'See the ready check'));
+  return null;
+}
+
+/** What agents will work with here: the repository, the check commands and the agent a build runs on. */
+export function setupSection(ctx, d) {
+  const { s } = ctx;
+  const settings = s.project.settings;
+  const commands = checkCommands(settings);
+  const agent = agentsState(s.providers, settings, 'build');
+  const line = (ok, name, value) => h(`li${ok ? '.ok' : ''}`, h('i.agent-dot'), h('b', name), value);
+  return sec(d, h('h4', 'What a build uses'),
+    h('ul.bl-setup',
+      line(s.project.hasRepo, 'Repository', s.project.hasRepo ? h('code', { title: s.project.dir }, settings.repo === '.' ? 'the project folder' : settings.repo) : h('span', 'none')),
+      line(commands.length > 0, 'Checks', commands.length ? h('span', commands.map((c) => h('code', { title: c.name }, c.cmd))) : h('span', 'none')),
+      line(agent.ok, 'Agent', h('code', [agent.routed ? providerName(agent.routed) : agent.route.provider, agent.route.model, agent.route.effort].filter(Boolean).join(' · ')))),
+    !s.project.hasRepo || !commands.length ? h('p.bl-setup-note', 'Set ', h('code', 'repo'), ' and ', h('code', 'checks'), ' in .playout/playout.json. ', h('a.lk', { href: `/p/${encodeURIComponent(s.project.id)}/settings` }, 'Project settings')) : null);
+}
+
+export function summaryPane(model, ctx) {
+  const { s, live, gate } = ctx;
+  const settings = s.project.settings;
+  const [title, text] = headline(model, ctx);
+  const ready = model.items.filter((x) => x.state === 'ready');
+  const waiting = model.items.filter((x) => x.state === 'waiting');
+  const onFile = waiting.filter((x) => x.openBlockers.length && x.openBlockers.every((b) => b.file)).length;
+  const open = openOrders(model);
+  const runs = runTotals(s.view.record.runs ?? []);
+  const rv = ctx.files.review;
+  const chain = model.chain.ids.map((id) => model.byId.get(id).key);
+
+  return [
+    sec(0, h('div.sec-k', h('span', 'Slice 1'), h('span.tag', `${model.inflight} in flight`)), h('h3', title), h('p', text), live ? null : handoffAction(model, ctx)),
+    sec(1, h('h4', live ? 'Ready after this' : 'Can start now'),
+      ready.length
+        ? h('ul.bl-mini', ready.map((x) => h('li', h('button', { type: 'button', onclick: () => ctx.open(x.id) }, h('code', x.key), h('b', x.order.title), h('em', amount(settings, x.order.est))), x.person ? h('small', 'A person first') : null)))
+        : h('p', model.done === model.items.length ? 'Nothing is left to start.' : live ? 'Nothing new until this build ends.' : 'Nothing. See what is held or asked.'),
+      waiting.length ? h('p.bl-after', `${plural(waiting.length, 'order')} ${waiting.length === 1 ? 'waits' : 'wait'}${onFile ? `, ${onFile} only because of a shared file` : ''}. `, h('button.lk', { type: 'button', onclick: () => ctx.view('waiting') }, 'See why')) : null),
+    sec(2, h('h4', 'How long it takes'),
+      h('ul.kv',
+        h('li', h('b', `${amount(settings, model.days)} end to end`), `, against ${amount(settings, model.sum)} one after another.`),
+        chain.length > 1 ? h('li', h('b', `The longest chain is ${amount(settings, model.chain.days)}`), `: ${chain.length} orders from ${chain[0]} to ${chain.at(-1)}. No number of agents finishes sooner than that.`) : null,
+        h('li', h('b', 'One work order per scenario.'), ` ${model.items.filter((x) => x.order.kind === 'scenario').length} build a scenario, ${model.items.filter((x) => x.order.kind === 'enabling').length} lay a foundation.`))),
+    setupSection(ctx, 3),
+    sec(4, h('h4', 'Measured so far'),
+      h('ul.kv',
+        h('li', h('b', `${compact(runs.total)} tokens`), `, ${clock(runs.ms)} of agent time over ${plural(runs.runs, 'run')}${runs.priced ? `, ${money(runs.cost)}` : ''}. `, h('button.lk', { type: 'button', onclick: () => ctx.view('runs') }, 'Runs and cost')),
+        h('li', rv ? reviewHeadline(rv) : ctx.files.errors.review ? 'The last review could not be read.' : 'Not reviewed yet.', ' ', h('button.lk', { type: 'button', onclick: () => ctx.view('review') }, 'Review')))),
+    sec(5, h('h4', 'Files'),
+      h('div.bl-links',
+        ctx.files.has('out/backlog.json') ? h('a.lk', { href: ctx.files.url('out/backlog.json'), download: 'backlog.json' }, 'Download backlog.json') : null,
+        ctx.files.has('out/spec.md') ? h('a.lk', { href: ctx.files.url('out/spec.md'), target: '_blank', rel: 'noopener' }, 'The spec') : null,
+        ctx.files.has('out/slice.feature') ? h('a.lk', { href: ctx.files.url('out/slice.feature'), target: '_blank', rel: 'noopener' }, '.feature') : null,
+        isOwner(s.me) ? h('button.lk', { type: 'button', onclick: ctx.export }, ctx.files.has('out/backlog.json') ? 'Export again' : 'Export the files') : null),
+      isOwner(s.me) && !live ? h('p.bl-after', 'Did the slice change? ', h('button.lk', { type: 'button', onclick: ctx.planAgain }, 'Plan again')) : null),
+    h('div.sec-act',
+      model.done === model.items.length
+        ? primary('Review the build', ctx.review, gate.review)
+        : primary(live?.kind === 'build' ? 'Building' : open.set.orders.length ? `Build ${plural(open.set.orders.length, 'open order')}` : 'Nothing to build yet', () => ctx.build(open.ids, open.set), gate.build || !open.set.orders.length),
+      model.done === model.items.length ? null : h('button.btn.wide', { type: 'button', disabled: Boolean(gate.review), onclick: ctx.review }, 'Review the build'),
+      reason(model.done === model.items.length ? gate.review : gate.build, ctx)
+        ?? (open.set.left.length && !live ? h('small', !open.set.orders.length && model.questions.length ? `Settle the question on ${model.questions.map((x) => x.key).join(', ')} first.` : `${open.set.left.map((x) => x.key).slice(0, 4).join(', ')}${open.set.left.length > 4 ? ' and more' : ''} ${open.set.left.length === 1 ? 'stays' : 'stay'}: a person first, held, asked, or waiting on one of those.`) : null)),
+  ];
+}
+
+// ---------- one work order ----------
+
+function question(item, model, ctx) {
+  const { s } = ctx;
+  const record = s.view.record;
+  const comment = record.comments.filter((c) => c.on.kind === 'order' && c.on.ref === item.id && c.state === 'open').at(-1);
+  const seat = s.me?.seat;
+  const backs = (outcome) => (outcome === 'keep' ? 'keep the choice' : comment.versions.find((v) => v.id === outcome)?.name ?? outcome);
+  const reply = h('textarea.ta.bl-reply', { rows: 2, attrs: { 'aria-label': 'Reply to the question', placeholder: 'Reply to the agent', maxlength: 4000 }, value: ctx.drafts.get(item.id) ?? '' });
+  reply.addEventListener('input', () => ctx.drafts.set(item.id, reply.value));
+  const send = async () => {
+    const text = reply.value.trim();
+    if (!text) { reply.focus(); return; }
+    ctx.drafts.delete(item.id);
+    reply.value = '';
+    if (!(await ctx.actions.applyOp('reply', comment.id, text))) ctx.drafts.set(item.id, text);
+  };
+  reply.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); e.stopPropagation(); send(); } });
+  const both = comment && comment.backing.product && comment.backing.product === comment.backing.engineering;
+  const mine = comment?.backing[seat];
+  return h('div.sec.bl-qsec', { style: { '--d': 1 } },
+    h('h4', 'The question'),
+    prose(item.question, 'bl-qtext'),
+    comment ? [
+      h('p.bl-qby', `${comment.author} asked ${relTime(comment.at)}. It holds this order and what waits for it.`),
+      comment.replies.length ? h('ul.bl-thread', comment.replies.map((r) => h('li', h('b', r.author), h('span', ` ${seatName(r.seat).toLowerCase()}, ${relTime(r.at)}`), h('p', r.text)))) : null,
+      h('div.bl-reply-box', reply, h('button.btn.sm', { type: 'button', onclick: send }, 'Reply')),
+      h('p.bl-after', h('b', 'Answering is product’s call.'), item.decision ? ' Reopen the decision to change it, or keep it as it is.' : ' Settle it once both seats agree.'),
+      item.decision ? h('div.bl-act', h('button.btn.sm', { type: 'button', onclick: () => ctx.go('decide') }, 'Reopen the decision', icon('arrow'))) : null,
+      h('dl.bl-backs',
+        h('dt', 'Product backs'), h('dd', comment.backing.product ? backs(comment.backing.product) : 'nothing yet'),
+        h('dt', 'Engineering backs'), h('dd', comment.backing.engineering ? backs(comment.backing.engineering) : 'nothing yet')),
+      h('div.bl-act',
+        h('button.btn.sm', { type: 'button', disabled: !['product', 'engineering'].includes(seat) || mine === 'keep', onclick: () => ctx.actions.applyOp('back', comment.id, 'keep') }, mine === 'keep' ? 'You back keeping it' : 'Back keeping the choice'),
+        h('button.btn.sm', { type: 'button', disabled: !both, onclick: () => ctx.actions.applyOp('settle', comment.id) }, 'Settle and release')),
+      seat === 'lead' ? h('p.bl-after', 'A backing counts for one seat. Switch to product or engineering to back.') : null,
+    ] : h('p.bl-qby', 'No open thread holds this question.'));
+}
+
+function lastBuild(item, ctx) {
+  const reports = buildsFor(ctx.files.builds, item.id);
+  const runs = (ctx.s.view.record.runs ?? []).filter((r) => ['build', 'fix'].includes(r.stage) && /^orders: /.test(r.note ?? '') && r.note.slice(8).split(', ').includes(item.id));
+  const report = reports[0];
+  const run = runs.at(-1);
+  if (!report && !run) return null;
+  const reply = report?.reply;
+  const shared = run ? run.note.slice(8).split(', ').length : 1;
+  return sec(8, h('h4', runs.length > 1 ? `Last of ${runs.length} builds` : 'The build'),
+    run ? h('dl.bl-facts',
+      h('dt', 'Result'), h('dd', run.ok ? 'Built' : reply?.questions?.length ? 'Asked a question' : 'Not finished'),
+      h('dt', 'Time'), h('dd.mono', clock(run.ms)),
+      h('dt', 'Tokens'), h('dd.mono', (run.usage?.total ?? 0).toLocaleString('en-US')),
+      run.cost_usd != null ? [h('dt', 'Cost'), h('dd.mono', money(run.cost_usd))] : null,
+      h('dt', 'Agent'), h('dd.mono', [run.provider, run.model, run.effort].filter(Boolean).join(' · ')),
+      shared > 1 ? [h('dt', 'Shared'), h('dd', `One call for ${shared} work orders`)] : null) : null,
+    reply ? [
+      h('p.bl-said', reply.summary),
+      reply.checks?.length ? h('ul.bl-ran', reply.checks.map((c) => h(`li${c.ok ? '.ok' : ''}`, h('i', c.ok ? 'passed' : 'failed'), h('code', c.cmd), c.note ? h('small', c.note) : null))) : null,
+      reply.choices?.length ? [h('h5', 'Choices the agent made'), bullets(reply.choices.map((c) => `${c.what}: ${c.why}`))] : null,
+      reply.files?.length ? h('details.bl-more-d', h('summary', plural(reply.files.length, 'file changed', 'files changed')), bullets(reply.files, 'bl-files')) : null,
+    ] : run?.errors?.length ? h('p.bl-said', run.errors.at(-1)) : null);
+}
+
+function orderFile(item, ctx) {
+  const path = `out/orders/${item.id}.md`;
+  const exists = ctx.files.has(path);
+  return sec(9, h('h4', 'Work order file'),
+    exists
+      ? [h('p.bl-path', h('code', path)),
+        h('div.bl-act',
+          h('button.btn.sm', { type: 'button', onclick: () => ctx.readOrder(item, path) }, icon('doc'), 'Read'),
+          h('button.btn.sm', { type: 'button', onclick: () => ctx.copyOrder(item, path) }, 'Copy'),
+          h('a.btn.sm', { href: ctx.files.url(path), target: '_blank', rel: 'noopener' }, 'Open')),
+        h('p.bl-after', 'As written at the last export. ', isOwner(ctx.s.me) ? h('button.lk', { type: 'button', onclick: ctx.export }, 'Export again') : null)]
+      : [h('p', 'Not exported yet.'), isOwner(ctx.s.me) ? h('div.bl-act', h('button.btn.sm', { type: 'button', onclick: ctx.export }, 'Export the files')) : null]);
+}
+
+export function orderPane(item, model, ctx) {
+  const { s, gate, live } = ctx;
+  const settings = s.project.settings;
+  const record = s.view.record;
+  const layout = record.stage.layout;
+  const parts = item.order.parts.map((id) => layout?.parts.find((p) => p.id === id) ?? { id });
+  const screens = item.order.screens.map((id) => layout?.screens.find((x) => x.id === id)).filter(Boolean);
+  const found = new Map((ctx.files.review?.parts?.list ?? []).map((p) => [p.id, p.found]));
+  const commands = checkCommands(settings);
+  const signed = (item.scenario?.flags ?? []);
+  const beside = item.parallel.map((id) => model.byId.get(id)).filter((x) => x.state !== 'done');
+  const unlocks = model.items.filter((x) => x.blockedBy.some((b) => b.id === item.id));
+  const why = whyNotBuild(model, item);
+  const set = buildSet(model, [item.id]);
+  const owner = isOwner(s.me);
+  const busy = Boolean(live) || s.job?.state === 'running';
+
+  const blockerRows = item.blockedBy.map((b) => {
+    const other = model.byId.get(b.id);
+    const r = waitReason(model, item, b);
+    return h(`li${other.state === 'done' ? '.done' : ''}`,
+      h('div.bl-wh', glyph(other.state), keyChip(other, ctx.open), h('b', other.order.title)),
+      h('p', r.text, other.state === 'done' ? ' It is done.' : ''),
+      r.then ? h('blockquote', h('i', 'Then'), r.then) : null,
+      r.file ? h('code', r.file) : null);
+  });
+
+  return [
+    sec(0, h('div.sec-k', h('span', `Work order ${item.key}`), h('span.bl-stag', glyph(item.state), STATES[item.state].name)),
+      h('h3', item.order.title), h('p', item.order.goal), h('p.bl-slug', h('code', item.id), ` · ${amount(settings, item.order.est)}`)),
+    item.question ? question(item, model, ctx) : null,
+    sec(1, h('h4', 'Scenario'),
+      item.scenario ? [
+        h('dl.bl-gwt', h('dt', 'Given'), h('dd', item.scenario.given), h('dt', 'When'), h('dd', item.scenario.when), h('dt', 'Then'), h('dd', item.scenario.then)),
+        item.scenario.kind === 'settled'
+          ? h('p.bl-after', `By convention: ${item.scenario.source}.`)
+          : h('p.bl-after', 'Chosen: ', h('b', item.choice), '. ', h('button.lk', { type: 'button', onclick: () => ctx.go('decide') }, 'Open in Decide')),
+        item.scenario.states?.length ? h('ul.bl-states', item.scenario.states.filter((x) => x.how !== 'na').map((x) => h('li', h('i', x.s), h('span', x.text)))) : null,
+      ] : h('p', item.gone ? 'The scenario this order was planned from is no longer in slice 1. Plan again.' : 'Enabling work. It has no scenario of its own; the orders that wait for it do.')),
+    sec(2, h('h4', 'Who can take it'),
+      h('p.bl-who', h(`span.bl-own${item.person ? '.p' : ''}`, icon(item.person ? 'seat' : 'agent')),
+        item.person ? h('span', h('b', 'A person first'), `, because ${item.personBecause}. A build leaves it, and what waits for it.`) : h('span', h('b', 'A coding agent'), ', or a person.')),
+      signed.length ? h('p.bl-after', `The scenario touches ${signed.map(flagName).join(', ').toLowerCase()}.`) : null),
+    sec(3, h('h4', 'Waits for'),
+      blockerRows.length ? h('ul.bl-waits', blockerRows) : h('p', 'Nothing. It can start first.'),
+      unlocks.length ? h('p.bl-after', 'Holds up ', unlocks.map((x) => keyChip(x, ctx.open))) : null),
+    sec(4, h('h4', 'Can run beside'),
+      beside.length ? h('div.bl-chips', beside.map((x) => keyChip(x, ctx.open))) : h('p', 'Nothing. It runs on its own.'),
+      h('p.bl-after', `In the plan: day ${num(item.start)} to ${num(item.end)}, wave ${item.wave}, slot ${item.lane + 1}.`)),
+    sec(5, h('h4', 'Files it touches'), bullets(item.order.touches, 'bl-files'), h('p.bl-after', 'A change outside this list is scope drift.')),
+    sec(6, h('h4', 'Done means'), h('ul.bl-done', item.order.done.map((t) => h('li', t)))),
+    sec(7, h('h4', 'Checks'),
+      parts.length ? [h('h5', 'Part ids to place'), h('div.bl-chips', parts.map((p) => h(`span.bl-part${found.has(p.id) ? (found.get(p.id) ? '.found' : '.missing') : ''}`, { title: [p.name, p.built_with, found.has(p.id) ? (found.get(p.id) ? 'found in the source' : 'missing from the source') : null].filter(Boolean).join(' · ') }, p.id)))] : null,
+      screens.length ? [h('h5', 'Screens captured'), h('ul.bl-screens', screens.map((x) => h('li', h('b', x.name), h('code', x.route), h('span', x.states.map((t) => `${targetName(t.target, s.kits)} ${t.state}`).join(', ')))))] : null,
+      commands.length ? [h('h5', 'Project commands'), bullets(commands.map((c) => c.cmd), 'bl-files')] : null,
+      !parts.length && !screens.length ? h('p.bl-after', 'No part or screen to check. The lines under Done means are the check.') : null),
+    item.order.dont.length || item.order.stop.length ? sec(7,
+      item.order.dont.length ? [h('h4', 'Do not build'), bullets(item.order.dont)] : null,
+      item.order.stop.length ? [h('h4.bl-gap', 'Stop and ask when'), bullets(item.order.stop)] : null) : null,
+    lastBuild(item, ctx),
+    orderFile(item, ctx),
+    h('div.sec-act',
+      item.stored === 'done'
+        ? primary('Review the build', ctx.review, gate.review)
+        : primary(set.added.length && !why ? `Build with ${set.added.length} it waits for` : 'Build this order', () => ctx.build(set.orders.map((x) => x.id), set), gate.build || why),
+      reason(item.stored === 'done' ? gate.review : why ? { text: why } : gate.build, ctx),
+      h('div.bl-acts',
+        owner && item.stored !== 'done' && item.stored !== 'question'
+          ? item.stored === 'held'
+            ? h('button.btn.sm', { type: 'button', disabled: busy || item.askedUpstream.length > 0, onclick: () => ctx.setOrder(item, 'release') }, 'Release')
+            : h('button.btn.sm', { type: 'button', disabled: busy, onclick: () => ctx.setOrder(item, 'hold') }, 'Hold')
+          : null,
+        owner && item.stored !== 'question'
+          ? item.stored === 'done'
+            ? h('button.btn.sm', { type: 'button', disabled: busy, onclick: () => ctx.setOrder(item, 'reopen') }, 'Open it again')
+            : h('button.btn.sm', { type: 'button', disabled: busy, onclick: () => ctx.setOrder(item, 'done'), title: 'For work a person built and merged' }, 'Mark done')
+          : null,
+        h('button.btn.sm.quiet', { type: 'button', onclick: ctx.close }, 'Close', h('kbd', 'Esc')))),
+  ];
+}
+
+// ---------- a scenario that has no work order here: nothing to build, or slice 2 ----------
+
+export function scenarioPane(model, key, ctx) {
+  const later = key.startsWith('s2:');
+  const id = key.slice(key.indexOf(':') + 1);
+  const s = (later ? model.slice2 : model.without).find((x) => x.id === id);
+  if (!s) return null;
+  return [
+    sec(0, h('div.sec-k', h('span', later ? 'Slice 2' : 'No build work'), h('span.tag', later ? 'already decided' : 'checked at release')),
+      h('h3', s.title), h('p', later ? 'Decided and priced. It waits until slice 1 ships, or until the team pulls it forward.' : 'This scenario needs nothing built. Somebody checks it when the slice is released.')),
+    sec(1, h('dl.bl-gwt', h('dt', 'Given'), h('dd', s.given), h('dt', 'When'), h('dd', s.when), h('dt', 'Then'), h('dd', s.then)),
+      s.choice ? h('p.bl-after', 'Chosen: ', h('b', s.choice), '.') : null,
+      h('p.bl-after', `${amount(ctx.s.project.settings, s.cost?.n ?? 0)} of work.`)),
+    h('div.sec-act',
+      h('button.btn.wide', { type: 'button', onclick: () => ctx.go(later ? 'scope' : 'spec') }, later ? 'Open Scope' : 'Open the spec'),
+      h('button.btn.wide.quiet', { type: 'button', onclick: ctx.close }, 'Close')),
+  ];
+}
+
+export function paintInto(right, nodes) {
+  clear(right, nodes);
+}

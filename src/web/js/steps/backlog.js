@@ -1,12 +1,548 @@
-// Stand-in until the Backlog step is built: replace this whole file with the step module.
-import { placeholder } from './placeholder.js';
+// Backlog: the slice as work orders, one per scenario. A list like a tracker's, a plan strip over it, the
+// selected order on the right, and two pages of measurement: what the review found and what it all cost.
+// Left: views. Center: the list, Review, or Runs and cost. Right: the slice, one order, or the page's summary.
 
-const running = (state, stages) => state?.job?.state === 'running' && stages.includes(state.job.stage);
+import { api } from '../api.js';
+import { skeleton, stateBlock } from '../chrome.js';
+import { STAGE_NAMES } from '../state.js';
+import { clear, clock, enter, h, icon, keys, plural, toast } from '../ui.js';
+import { agentsState } from './common.js';
+import { accept, confirmBuild, confirmReview, copyText, exportFiles, gates, handOff, isOwner, kbd, planAgain, setInflight, setOrder } from '../backlog/commands.js';
+import { featureFiles, recall, remember } from '../backlog/files.js';
+import { backlogList, viewButton } from '../backlog/list.js';
+import { liveJobs } from '../backlog/live.js';
+import { GROUPINGS, VIEWS, backlogModel, buildSet, openOrders, viewById, viewCount, whyNotBuild } from '../backlog/model.js';
+import { orderPane, scenarioPane, setupSection, summaryPane } from '../backlog/pane.js';
+import { reviewPage, reviewPane } from '../backlog/review.js';
+import { paintRuns, runsPage, runsPane } from '../backlog/runs.js';
+import { planStrip } from '../backlog/strip.js';
 
-export default placeholder({
+const isBuildJob = (job) => job?.state === 'running' && ['build', 'review'].includes(job.kind);
+const isPlanJob = (job) => job?.state === 'running' && (job.stage === 'plan' || (job.kind === 'run' && job.plan?.includes('plan')));
+
+export default {
   id: 'backlog',
   label: 'Backlog',
-  lead: "The slice as work orders, one per scenario, for a person or a coding agent. What waits for what, and what can run side by side, is worked out for you.",
-  items: ["Work orders in waves","Questions that hold an order until they are settled","Build and review runs, measured"],
-  status: (view, state) => (running(state, ['plan']) ? 'running' : 'empty'),
-});
+
+  status(view, state) {
+    const job = state?.job;
+    if (isBuildJob(job) || (job?.state === 'running' && job.stage === 'plan')) return 'running';
+    const orders = view?.record?.stage?.plan?.orders;
+    if (!orders?.length) return 'empty';
+    const stateOf = (o) => view.record.orders[o.id]?.state;
+    if (orders.some((o) => stateOf(o) === 'question')) return 'needs you';
+    return orders.every((o) => stateOf(o) === 'done') ? 'done' : 'ready';
+  },
+
+  mount(ctx) {
+    const { left, center, right, drawer, state, actions, frame } = ctx;
+    const p = frame.projectId, f = frame.featureId;
+    const VIEW_KEY = `playout.bl.view.${p}/${f}`;
+    const SEL_KEY = `playout.bl.sel.${p}/${f}`;
+    const GROUP_KEY = 'playout.bl.group';
+    const PLAN_KEY = `playout.bl.plan.${p}/${f}`;
+
+    let alive = true;
+    let viewId = viewById(recall(VIEW_KEY)).id;
+    let group = GROUPINGS.some((g) => g.id === recall(GROUP_KEY)) ? recall(GROUP_KEY) : 'state';
+    let selected = recall(SEL_KEY);
+    let model = null;
+    let preview = null;
+    let screen = '';
+    let paneKey = '';
+    let queued = false;
+    let liveSig = 'none';
+    let jobSig = '';
+    const picked = new Set();
+    const drafts = new Map();     // order id → an unsent reply
+    const openRuns = new Set();   // run rows unfolded on Runs and cost
+
+    // ---------- the panes ----------
+    const views = h('div.pane-b.bl-views');
+    const foot = h('div.pane-f');
+    left.append(h('div.pane-h', h('h2', 'Backlog'), h('p', 'The slice as work orders')), views, foot);
+    const inner = h('div.bl-in');
+    const doc = h('div.doc.bl', inner);
+    center.append(doc);
+
+    /** Renders soon, once, however many things changed at the same moment. */
+    const paint = () => {
+      if (queued) return;
+      queued = true;
+      queueMicrotask(() => { queued = false; if (alive) render(); });
+    };
+
+    const files = featureFiles(p, f, paint);
+    const live = liveJobs({
+      projectId: p, featureId: f, state, actions,
+      onChange: () => {
+        const now = live.get();
+        const sig = now ? JSON.stringify([now.id, [...now.orders], now.checks.map((c) => [c.name, c.state]), now.agentReviewing]) : 'none';
+        if (sig !== liveSig) { liveSig = sig; paint(); } else if (now) list.tick(now);
+      },
+      onEnd: () => { files.sync(state.get(), { force: true }); paint(); },
+    });
+    const list = backlogList({
+      onOpen: (key) => open(key),
+      onPick: (id) => pick(id),
+      onGroup: (id) => { group = id; remember(GROUP_KEY, id); render(); },
+      onView: (id) => showView(id),
+      onClearPick: () => { picked.clear(); render(); },
+      onBuildPicked: () => { const set = buildSet(model, [...picked]); build(set.orders.map((x) => x.id), set); },
+    });
+    const strip = planStrip({
+      onSelect: (id) => open(id, { reveal: true }),
+      onPreview: (states) => { preview = states; paint(); },
+      onLimit: (n) => setInflight(actions, state.get(), n),
+    });
+
+    // ---------- doing things ----------
+    function open(key, { reveal = true, focus = false } = {}) {
+      if (viewById(viewId).page) viewId = 'all';
+      if (model?.byId.has(key) && !model.items.filter(viewById(viewId).test).some((x) => x.id === key)) viewId = 'all';
+      if (!model?.byId.has(key) && key.startsWith('none:') && viewId !== 'all') viewId = 'all';
+      remember(VIEW_KEY, viewId);
+      selected = key;
+      remember(SEL_KEY, key);
+      frame.closeLeft();
+      render();
+      const row = list.row(key);
+      if (focus) row?.focus({ preventScroll: true });
+      if (reveal) row?.scrollIntoView({ block: 'nearest' });
+    }
+    function close() {
+      const was = selected;
+      selected = null;
+      remember(SEL_KEY, null);
+      render();
+      if (was && right.contains(document.activeElement) === false) list.row(was)?.focus({ preventScroll: true });
+    }
+    function showView(id) {
+      const changed = id !== viewId;
+      viewId = viewById(id).id;
+      remember(VIEW_KEY, viewId);
+      frame.closeLeft();
+      render();
+      if (changed) doc.scrollTo({ top: 0, behavior: 'instant' });
+    }
+    function pick(id) {
+      const item = model?.byId.get(id);
+      if (!item) return;
+      if (picked.has(id)) picked.delete(id);
+      else {
+        const why = live.get() ? 'A build is running.' : gates(state.get(), null).build?.text ?? whyNotBuild(model, item);
+        if (why) { toast(why, { quiet: true }); return; }
+        picked.add(id);
+      }
+      render();
+    }
+
+    async function build(ids, set) {
+      const s = state.get();
+      const why = gates(s, live.get()).build;
+      if (why) { toast(why.text, { quiet: true }); return; }
+      if (!model) return;
+      const what = set ?? openOrders(model).set;
+      await confirmBuild(s, model, what, ids, async () => {
+        const started = await live.build(ids);
+        if (started) {
+          picked.clear();
+          strip.reset();
+          if (viewById(viewId).page) showView('all');
+          else { render(); doc.scrollTo({ top: 0 }); }
+        }
+        return started;
+      });
+    }
+    async function review() {
+      const s = state.get();
+      const why = gates(s, live.get()).review;
+      if (why) { toast(why.text, { quiet: true }); return; }
+      await confirmReview(s, async () => {
+        const started = await live.review();
+        if (started) showView('review');
+        return started;
+      });
+    }
+
+    async function readOrder(item, path) {
+      const title = `${item.key} ${item.order.title}`;
+      drawer.open({ title, sub: path, body: skeleton(9) });
+      try {
+        const text = await files.text(path);
+        if (text == null) throw new Error('The file is gone. Export the files again.');
+        drawer.open({
+          title, sub: path, body: h('pre.bl-md', text),
+          foot: [
+            h('button.btn.pri', { type: 'button', onclick: () => copyText(text, `Copied ${item.key}.`) }, 'Copy'),
+            h('a.btn', { href: files.url(path), target: '_blank', rel: 'noopener' }, 'Open in a tab'),
+          ],
+        });
+      } catch (error) {
+        drawer.open({ title, sub: path, body: stateBlock({ title: 'The file could not be read', text: error.message, acts: [h('button.btn.sm', { type: 'button', onclick: () => readOrder(item, path) }, 'Try again')] }) });
+      }
+    }
+    async function copyOrder(item, path) {
+      try {
+        const text = await files.text(path);
+        if (text == null) throw new Error('The file is gone. Export the files again.');
+        await copyText(text, `Copied ${item.key}.`);
+      } catch (error) {
+        toast(error.message, { quiet: true });
+      }
+    }
+
+    const reload = () => files.sync(state.get(), { force: true });
+
+    function paneContext(s, now) {
+      return {
+        s, live: now, gate: gates(s, now), actions, drafts,
+        files: { ...files.get(), url: files.url, has: files.has },
+        open: (id) => open(id),
+        view: showView,
+        go: (to) => frame.go(to),
+        close,
+        build, review, reload, readOrder, copyOrder,
+        handOff: () => handOff(actions),
+        accept: () => accept(actions),
+        export: async () => { await exportFiles(actions, state.get()); reload(); },
+        planAgain: () => planAgain(state.get(), actions),
+        setOrder: (item, what) => setOrder(actions, state.get(), item, what),
+        repaint: () => render(),
+      };
+    }
+
+    // ---------- left: the views ----------
+    function paintViews(s) {
+      const record = s.view?.record;
+      const rv = files.get().review;
+      const count = (v) => {
+        if (v.id === 'runs') return record?.runs?.length ?? 0;
+        if (v.id === 'review') return rv ? `${rv.checks.filter((c) => c.ok).length}/${rv.checks.length}` : '';
+        return viewCount(model, v.id) ?? 0;
+      };
+      const focused = views.contains(document.activeElement) ? document.activeElement.dataset.view : null;
+      clear(views, ['Work', 'Later', 'Build'].map((name) => [
+        h('h4', name === 'Work' ? 'Views' : name),
+        VIEWS.filter((v) => v.group === name).map((v) => h(`button.bl-view${viewId === v.id ? '.on' : ''}`, {
+          type: 'button', data: { view: v.id }, attrs: { 'aria-current': viewId === v.id ? 'page' : 'false' }, onclick: () => showView(v.id),
+        }, h('span', v.label), h('em', String(count(v))))),
+      ]));
+      if (model && !model.broken) {
+        const h0 = model.slice.handoff;
+        views.append(h('h4', 'Parent item'), h('dl.kvl',
+          h('dt', 'Slice 1'), h('dd', model.slice.label),
+          h('dt', 'Spec'), h('dd.mono', model.specVersion || 'none'),
+          h('dt', 'Handed off'), h('dd', h0 ? h0.by : 'not yet'),
+          h('dt', 'Accepted'), h('dd', h0?.accepted ? h0.accepted.by : h0?.released ? 'not asked for' : 'not yet'),
+          h('dt', 'Done'), h('dd.mono', `${model.done} of ${model.items.length}`)),
+        h('div.meter.bl-done-meter', h('i', { style: { '--v': model.done / model.items.length } })));
+      }
+      if (focused) views.querySelector(`[data-view="${focused}"]`)?.focus({ preventScroll: true });
+      clear(foot,
+        h('span', h('kbd', '↑'), ' ', h('kbd', '↓'), ' rows · ', h('kbd', '⏎'), ' open · ', h('kbd', 'X'), ' select · ', h('kbd', 'P'), ' preview'),
+        h('a.lk', { href: `/p/${encodeURIComponent(p)}/settings` }, 'Project settings'));
+    }
+
+    // ---------- center ----------
+    function setScreen(name) {
+      if (screen === name) return false;
+      screen = name;
+      inner.className = `bl-in bl-on-${name}`;
+      inner.replaceChildren();
+      return true;
+    }
+    const arrive = () => [...inner.children].forEach((el, i) => { if (!el.hidden && i < 7) enter(el, { i, y: 10, blur: 6 }); });
+
+    /** Redraws a page without losing what a person has unfolded or where they were. */
+    function repaintPage(nodes, fresh) {
+      inner.classList.toggle('quiet', !fresh);
+      const folds = new Map([...inner.querySelectorAll('details')].map((d) => [d.querySelector('summary')?.parentElement.closest('li, section')?.textContent.slice(0, 60), d.open]));
+      clear(inner, nodes);
+      for (const d of inner.querySelectorAll('details')) {
+        const was = folds.get(d.querySelector('summary')?.parentElement.closest('li, section')?.textContent.slice(0, 60));
+        if (!fresh && was != null) d.open = was;
+      }
+      if (fresh) arrive();
+    }
+
+    function needs(s) {
+      const { view } = s;
+      const record = view.record;
+      const factsOpen = view.facts.filter((x) => record.facts[x.id]?.state !== 'confirmed');
+      const undecided = view.path.filter((d) => !record.choices[d.id]);
+      return [
+        { ok: view.has.facts && !factsOpen.length, name: 'Facts confirmed', text: !view.has.facts ? 'Research has not listed them yet.' : factsOpen.length ? `${plural(factsOpen.length, 'fact')} to confirm.` : `All ${view.facts.length} confirmed.`, step: view.has.facts ? 'decide' : 'research' },
+        { ok: view.has.decisions && !undecided.length, must: true, name: 'Decisions chosen', text: !view.has.decisions ? 'There are no decisions yet.' : undecided.length ? `${plural(undecided.length, 'decision')} still open.` : 'Every decision on the path is chosen.', step: 'decide' },
+        { ok: view.has.layout, must: true, name: 'Layout drawn', text: view.has.layout ? `${plural(record.stage.layout.screens.length, 'screen')} drawn.` : 'The screens have not been drawn.', step: 'layout' },
+      ];
+    }
+
+    function planGate(s) {
+      if (!isOwner(s.me)) return { text: 'Only the person running Playout can start agents.' };
+      if (s.job?.state === 'running') return { text: 'A run is going on. Wait for it or stop it.' };
+      const missing = needs(s).find((x) => x.must && !x.ok);
+      if (missing) return { text: `First: ${missing.name.toLowerCase()}.`, step: missing.step };
+      const agent = agentsState(s.providers, s.project.settings, 'plan');
+      if (s.providers && !agent.ok) return { text: `The plan runs on ${agent.route.provider}, which is not ready on this machine.`, settings: true };
+      return null;
+    }
+
+    const runPlan = () => {
+      const why = planGate(state.get());
+      if (why) { toast(why.text, { quiet: true }); return; }
+      actions.run({ stage: 'plan' });
+    };
+
+    const ghost = (running) => h(`div.bl-ghost${running ? '.run' : ''}`, { attrs: { 'aria-hidden': 'true' } },
+      [[0, 22], [22, 30], [52, 18], [30, 26], [70, 24]].map(([from, width], i) => h('div', h('i', { style: { left: `${from}%`, width: `${width}%`, '--i': i } }))));
+
+    function paintNoPlan(s) {
+      const running = isPlanJob(s.job);
+      const fresh = setScreen(running ? 'planning' : 'noplan');
+      const head = h('header.bl-page-h',
+        h('div.bl-page-t', viewButton(null, viewId, showView, 'Views'), h('h1', running ? 'Planning the work orders' : 'No work orders yet')),
+        h('p', 'The plan splits slice 1 into work orders, one per scenario, and works out what waits for what and what can run side by side.'));
+      if (running) {
+        const mine = s.job.stage === 'plan';
+        repaintPage([head, ghost(true),
+          h('div.bl-planning', { attrs: { role: 'status' } }, h('i.job-dot'),
+            h('div', h('b', mine ? 'An agent is writing the plan' : 'A run is on its way to the plan'), h('code.bl-jobline', s.job.line || 'Working')),
+            h('span.bl-elapsed', clock(Date.now() - Date.parse(s.job.started))),
+            isOwner(s.me) ? h('button.btn.sm', { type: 'button', onclick: () => actions.stopJob() }, icon('stop'), 'Stop') : null)], fresh);
+        return;
+      }
+      const why = planGate(s);
+      const failed = s.job?.state === 'failed' && s.job.stage === 'plan';
+      repaintPage([head, ghost(false),
+        failed ? h('p.bl-warn', h('b', 'The last plan run failed. '), (s.job.error ?? '').replace(/^[a-z]/, (c) => c.toUpperCase())) : null,
+        h('ol.bl-needs', needs(s).map((x) => h(`li${x.ok ? '.ok' : ''}`,
+          h('i.bl-need-m', { attrs: { 'aria-label': x.ok ? 'done' : 'not yet', role: 'img' } }, x.ok ? icon('ok') : null),
+          h('div', h('b', x.name), h('span', x.text)),
+          h('button.btn.sm', { type: 'button', onclick: () => frame.go(x.step) }, x.ok ? 'Look' : x.step === 'research' ? 'Open Research' : x.step === 'layout' ? 'Open Layout' : 'Open Decide')))),
+        h('div.bl-need-go',
+          h('button.btn.pri', { type: 'button', disabled: Boolean(why), onclick: runPlan }, 'Run the plan', why ? null : kbd()),
+          why ? h('span', why.text) : h('span', 'One agent run. It changes nothing in your app.'))], fresh);
+    }
+
+    function noPlanPane(s) {
+      const running = isPlanJob(s.job);
+      const why = planGate(s);
+      const runs = s.view.record.runs ?? [];
+      return [
+        h('div.sec', h('div.sec-k', h('span', 'Slice 1'), h('span.tag', running ? 'planning' : 'not planned')),
+          h('h3', running ? 'Being planned' : why?.step ? 'Not ready to plan' : 'Ready to plan'),
+          h('p', running ? 'The work orders appear here when the run ends.' : 'Each order says what to build, what it waits for, what done means and how it is checked.')),
+        setupSection(paneContext(s, null), 1),
+        runs.length ? h('div.sec', { style: { '--d': 2 } }, h('h4', 'Measured so far'), h('p', `${plural(runs.length, 'run')}. `, h('button.lk', { type: 'button', onclick: () => showView('runs') }, 'Runs and cost'))) : null,
+        h('div.sec-act',
+          running
+            ? h('button.btn.wide', { type: 'button', disabled: !isOwner(s.me), onclick: () => actions.stopJob() }, 'Stop the run')
+            : h('button.btn.pri.wide', { type: 'button', data: { primary: '1' }, disabled: Boolean(why), onclick: runPlan }, 'Run the plan', why ? null : kbd()),
+          !running && why ? h('small.bl-why', why.text, why.step ? [' ', h('button.lk', { type: 'button', onclick: () => frame.go(why.step) }, 'Go there')] : null) : null),
+      ];
+    }
+
+    function listContext(s, now) {
+      return {
+        record: s.view.record, settings: s.project.settings, viewId, group, selected, picked,
+        pickedSet: buildSet(model, [...picked]),
+        live: now, last: live.last(), preview,
+        canBuild: now ? isOwner(s.me) : !gates(s, null).build,
+        onStop: () => live.stop(),
+        onDismiss: () => { live.dismiss(); render(); },
+      };
+    }
+
+    // ---------- right ----------
+    function paintRight(key, nodes) {
+      const same = key === paneKey;
+      const top = right.scrollTop;
+      const active = right.contains(document.activeElement) ? document.activeElement : null;
+      const typing = active?.classList.contains('bl-reply') ? [active.selectionStart, active.selectionEnd] : null;
+      const label = active && !typing ? active.textContent : null;
+      const folds = [...right.querySelectorAll('details')].map((d) => d.open);
+      right.classList.toggle('quiet', same);
+      clear(right, nodes);
+      paneKey = key;
+      if (!same) { right.scrollTop = 0; return; }
+      [...right.querySelectorAll('details')].forEach((d, i) => { d.open = folds[i] ?? d.open; });
+      right.scrollTop = top;
+      if (typing) {
+        const field = right.querySelector('.bl-reply');
+        field?.focus({ preventScroll: true });
+        field?.setSelectionRange(...typing);
+      } else if (label) {
+        [...right.querySelectorAll('button, a')].find((b) => b.textContent === label)?.focus({ preventScroll: true });
+      }
+    }
+
+    // ---------- everything ----------
+    function render() {
+      const s = state.get();
+      if (!s.view || !s.project) {
+        setScreen('loading');
+        clear(inner, skeleton(8));
+        return;
+      }
+      const now = live.get();
+      model = s.view.has.plan ? backlogModel(s.view, s.project.settings, now) : null;
+      const usable = model && !model.broken;
+      if (usable) {
+        if (selected && !model.byId.has(selected) && !scenarioPane(model, selected, paneContext(s, now))) { selected = null; remember(SEL_KEY, null); }
+        if (!now) for (const id of [...picked]) { const item = model.byId.get(id); if (!item || whyNotBuild(model, item)) picked.delete(id); }
+      }
+      paintViews(s);
+      const pane = paneContext(s, now);
+      const page = viewById(viewId).page;
+
+      if (page) {
+        const fresh = setScreen(viewId);
+        if (viewId === 'runs') {
+          inner.classList.toggle('quiet', !fresh);
+          paintRuns(inner, runsPage(usable ? model : null, pane, openRuns));
+          if (fresh) arrive();
+          paintRight('runs', runsPane(model, pane));
+        } else {
+          repaintPage(reviewPage(usable ? model : null, pane), fresh);
+          paintRight('review', reviewPane(model, pane));
+        }
+        return;
+      }
+      if (!model) {
+        paintNoPlan(s);
+        paintRight(isPlanJob(s.job) ? 'planning' : 'noplan', noPlanPane(s));
+        return;
+      }
+      if (model.broken) {
+        setScreen('broken');
+        clear(inner, stateBlock({
+          glyph: 'doc', title: 'The plan cannot be laid out', text: model.broken,
+          acts: [h('button.btn.pri', { type: 'button', disabled: !isOwner(s.me), onclick: () => planAgain(s, actions) }, 'Plan again'), h('button.btn', { type: 'button', onclick: () => showView('runs') }, 'Runs and cost')],
+        }));
+        paintRight('broken', [setupSection(pane, 0)]);
+        return;
+      }
+
+      const fresh = setScreen('list');
+      if (fresh) inner.append(list.top, list.banner, strip.el, list.list, list.picks);
+      list.render(model, listContext(s, now));
+      const seat = s.me?.seat;
+      strip.update(model, { settings: s.project.settings, live: now?.kind === 'build' ? now : null, selected, canLimit: isOwner(s.me) && seat !== 'product' && !now });
+      if (fresh) arrive();
+
+      const item = selected ? model.byId.get(selected) : null;
+      if (item) paintRight(`order:${item.id}`, orderPane(item, model, pane));
+      else if (selected) paintRight(selected, scenarioPane(model, selected, pane));
+      else paintRight('summary', summaryPane(model, pane));
+    }
+
+    // ---------- keys ----------
+    function move(step) {
+      const rows = list.rows();
+      if (!rows.length) return;
+      const here = document.activeElement?.closest?.('.bl-r') ?? (selected ? list.row(selected) : null);
+      const at = rows.indexOf(here);
+      const next = rows[at < 0 ? (step > 0 ? 0 : rows.length - 1) : Math.max(0, Math.min(rows.length - 1, at + step))];
+      next.focus({ preventScroll: true });
+      next.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+      // with a row already open, the pane follows the keyboard
+      if (selected) open(next.dataset.row, { reveal: false, focus: true });
+    }
+
+    const onKey = (e) => {
+      if (e.defaultPrevented || document.querySelector('.dlg-scrim, .pop:not(.out)')) return;
+      const mod = e.metaKey || e.ctrlKey;
+      if (mod && e.key === 'Enter') {
+        const button = right.querySelector('[data-primary]:not(:disabled)');
+        if (button) { e.preventDefault(); button.click(); }
+        return;
+      }
+      if (mod || e.altKey || e.target.closest?.('input, textarea, select, [contenteditable="true"], .seg, .drawer, .top')) return;
+      if (screen !== 'list') return;
+      if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !right.contains(e.target)) { e.preventDefault(); move(e.key === 'ArrowDown' ? 1 : -1); }
+      else if (e.key === 'x' || e.key === 'X' || (e.key === ' ' && e.target.classList?.contains('bl-r'))) {
+        const row = e.target.closest?.('.bl-r');
+        const id = row?.dataset.id ?? selected;
+        if (id && model?.byId.has(id)) { e.preventDefault(); pick(id); }
+      } else if (e.key === 'p' || e.key === 'P') { e.preventDefault(); strip.toggle(); }
+    };
+    document.addEventListener('keydown', onKey);
+    frame.onCleanup(() => document.removeEventListener('keydown', onKey));
+
+    // Registered after the frame's own Escape, so it has to close what the frame would have closed.
+    frame.onCleanup(keys('Escape', (e) => {
+      const shell = left.closest('.shell');
+      if (drawer.isOpen) drawer.close();
+      else if (shell?.classList.contains('left-open')) frame.closeLeft();
+      else if (e.target.closest?.('textarea, input')) e.target.blur();
+      else if (picked.size) { picked.clear(); render(); }
+      else if (selected) close();
+      else if (viewById(viewId).page) showView('all');
+    }, { inFields: true }));
+
+    // The job strip's "Run again" replays a stage request; a build or review has none, so it is asked here again.
+    const onRunAgain = (e) => {
+      const button = e.target.closest?.('.job .btn');
+      const job = state.get().job;
+      if (!button || button.textContent !== 'Run again' || !['build', 'review'].includes(job?.kind)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      actions.clearJob();
+      if (job.kind === 'review') review();
+      else if (model && !model.broken) { const all = openOrders(model); build(all.ids, all.set); }
+    };
+    document.addEventListener('click', onRunAgain, true);
+    frame.onCleanup(() => document.removeEventListener('click', onRunAgain, true));
+
+    // ---------- following the store ----------
+    state.select((s) => [s.feature?.record, s.feature?.files], () => files.sync(state.get()));
+    state.select((s) => [s.view, s.project?.settings, s.providers, s.me, s.kits], paint);
+    // The store does not learn of a running job after a reload until its next progress line, so the plan
+    // run is remembered by id and picked up again.
+    const keepPlan = (job) => {
+      if (job?.id && isPlanJob(job)) remember(PLAN_KEY, job.id);
+      else if (job && job.state !== 'running') remember(PLAN_KEY, null);
+    };
+    const planId = recall(PLAN_KEY);
+    if (planId && !state.get().job) {
+      api.job(planId).then((reply) => {
+        if (reply.state !== 'running') remember(PLAN_KEY, null);
+        else if (alive && !state.get().job) actions._event('job', reply);
+      }).catch(() => remember(PLAN_KEY, null));
+    } else keepPlan(state.get().job);
+
+    state.select((s) => s.job, (job) => {
+      keepPlan(job);
+      live.adopt(job);
+      // A finished review's job strip names its checks as stages and reads "Build to undefined done"; the
+      // Review view shows the result, so the strip is put away.
+      if (job?.kind === 'review' && job.state === 'done' && job.plan?.some((name) => !STAGE_NAMES[name])) queueMicrotask(() => actions.clearJob());
+      const sig = `${job?.id}|${job?.state}|${job?.stage}`;
+      if (sig !== jobSig) { jobSig = sig; paint(); return; }
+      const now = live.get();
+      if (now) list.tick(now);
+      const line = inner.querySelector('.bl-jobline');
+      if (line && job) line.textContent = job.line || 'Working';
+    });
+
+    const timer = setInterval(() => {
+      const now = live.get();
+      if (now) list.tick(now);
+      const elapsed = inner.querySelector('.bl-elapsed');
+      const job = state.get().job;
+      if (elapsed && job?.started) elapsed.textContent = clock(Date.now() - Date.parse(job.started));
+    }, 1000);
+
+    render();
+    live.resume();
+
+    return () => {
+      alive = false;
+      clearInterval(timer);
+      live.dispose();
+      files.dispose();
+      strip.dispose();
+    };
+  },
+};
