@@ -76,6 +76,13 @@
 .cp-kinds button { flex: 1; padding: 0 6px; }
 .cp-box-f { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .cp-box-f small { font-size: var(--fs-xs); color: var(--t3); }
+.cp-box-a { display: flex; align-items: center; gap: 6px; flex: none; }
+
+@media (pointer: coarse) {
+  .cp-pin > i::before, .cp-badge::before { content: ""; position: absolute; inset: -9px; }
+  .cp-box-f small { display: none; }
+  .cp-box-f { justify-content: flex-end; }
+}
 
 /* ---------- Layout: the comment button, and room under it ---------- */
 .dc-dock .btn[aria-pressed="true"] { background: var(--f2); }

@@ -32,19 +32,19 @@
 .sco-sub { font-size: var(--fs-xs); font-weight: 500; color: var(--t3); margin: 8px 2px 0; }
 .sco-empty { padding: 26px 16px; border: 1.5px dashed #d0d0d0; border-radius: var(--r-l); text-align: center; font-size: var(--fs-xs); color: var(--t3); line-height: 1.5; }
 
-.sco-card { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; background: var(--paper); border: 1px solid var(--bd); border-radius: var(--r-l); box-shadow: var(--sh-card); cursor: grab; user-select: none; touch-action: none; transition: border-color var(--fast), box-shadow .35s, opacity .3s; }
+.sco-card { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; background: var(--paper); border: 1px solid var(--bd); border-radius: var(--r-l); box-shadow: var(--sh-card); cursor: grab; user-select: none; touch-action: pan-y; transition: border-color var(--fast), box-shadow .35s, opacity .3s; }
 .sco-card:hover { border-color: #8e8e8e; }
 .sco-card.is-sel { border-color: var(--ink); box-shadow: var(--sh-lift), 0 0 0 .5px var(--ink); }
 .sco-card.dragging { z-index: 20; cursor: grabbing; box-shadow: var(--sh-lift); border-color: var(--ink); transition: none; }
 .sco-card.sco-new { animation: sco-in .6s var(--spring) backwards; }
 @keyframes sco-in { from { opacity: 0; transform: translateY(10px) scale(.96); filter: blur(6px); } }
 .sco-card.cut { outline: 1.5px dashed var(--ink); outline-offset: 3px; }
-.sco-card.full { border-style: dashed; box-shadow: none; cursor: default; background: rgba(255, 255, 255, .7); }
-.sco-card.conv { cursor: pointer; box-shadow: none; background: var(--f1); border-color: var(--hair); padding: 8px 12px; }
+.sco-card.full { border-style: dashed; box-shadow: none; cursor: default; touch-action: auto; background: rgba(255, 255, 255, .7); }
+.sco-card.conv { cursor: pointer; touch-action: auto; box-shadow: none; background: var(--f1); border-color: var(--hair); padding: 8px 12px; }
 .sco-card.conv:hover { border-color: #b4b4b4; }
 .sco-card.conv.is-sel { border-color: var(--ink); box-shadow: 0 0 0 .5px var(--ink); background: var(--paper); }
 .sco-card.conv.is-sel .sco-cost { background: var(--f2); }
-.sco-card.open { cursor: default; box-shadow: none; border-style: dashed; color: var(--t2); }
+.sco-card.open { cursor: default; touch-action: auto; box-shadow: none; border-style: dashed; color: var(--t2); }
 .sco-card-h { display: flex; align-items: center; gap: 8px; }
 .sco-card-h small { flex: 1; min-width: 0; font-size: var(--fs-xs); color: var(--t2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sco-cost { flex: none; font: 600 12px/1 var(--mono); padding: 4px 6px; border-radius: var(--r-xs); background: var(--f2); font-variant-numeric: tabular-nums; }
@@ -93,4 +93,7 @@
   .sco-board { gap: 10px; }
   .sco-col { padding: 10px; }
   .sco-total b { font-size: 24px; }
+}
+@media (pointer: coarse) {
+  .sco-acts .btn { height: 34px; padding: 0 11px; }
 }

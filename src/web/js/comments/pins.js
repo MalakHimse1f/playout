@@ -241,11 +241,12 @@ export function createPins({ ctx, host, also = [], drawings, inside, miss = 'Cli
         text.focus();
       },
     }, label)));
+    const cancel = h('button.btn.quiet.sm', { type: 'button', onclick: () => closeBox() }, 'Cancel');
     const send = h('button.btn.pri.sm', { type: 'button', onclick: () => post() }, 'Post');
     const el = h('div.cp-box', { data: { cp: '' }, attrs: { role: 'dialog', 'aria-label': `New comment on ${spot.label}` } },
       h('div.cp-box-h', h('i.av', initials(me)), h('div', h('b', spot.label), h('small', drawing.about))),
       text, kinds,
-      h('div.cp-box-f', h('small', '↵ posts it. Esc cancels'), send));
+      h('div.cp-box-f', h('small', '↵ posts it. Esc cancels'), h('div.cp-box-a', cancel, send)));
     const temp = h('i.cp-pin.cp-temp', { data: { cp: '' } }, h('i'));
     const mine = { el, temp, text, drawing, spot };
     box = mine;
@@ -300,7 +301,7 @@ export function createPins({ ctx, host, also = [], drawings, inside, miss = 'Cli
   }
 
   function move(e) {
-    if (!on) return;
+    if (!on || e.pointerType === 'touch') return;
     const d = box || e.target.closest('.cp-pin, .cp-badge') ? null : drawingAt(e.target);
     unlight();
     if (!d) return;

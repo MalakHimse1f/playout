@@ -422,7 +422,11 @@ button.rw:hover { background: var(--f1); border-radius: var(--r-m); }
 }
 @container app (max-width: 1120px) {
   .shell { grid-template-columns: 0 minmax(0, 1fr) 288px; }
+  .top:has(.steps) { grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; }
   .top:has(.steps) .crumb { display: none; }
+  .top:has(.steps) .top-c { justify-content: safe center; overflow-x: auto; scrollbar-width: none; }
+  .top-c .steps { flex: none; }
+  .step { padding: 0 10px; }
   .left-btn { display: grid; }
   /* the left pane becomes a drawer from the left; the same element, so step modules need not know */
   .left { position: absolute; z-index: var(--z-left-drawer); top: 0; bottom: 0; left: 0; width: 300px; max-width: calc(100% - 40px); border-right: 1px solid var(--bd); box-shadow: 24px 0 50px -36px rgba(0, 0, 0, .5); transform: translateX(-104%); filter: blur(8px); visibility: hidden; transition: transform var(--glide-d) var(--glide), filter .35s, visibility 0s var(--glide-d); }
@@ -434,13 +438,10 @@ button.rw:hover { background: var(--f1); border-radius: var(--r-m); }
   .top { grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; }
   .top-c { justify-content: flex-end; }
   .brand span { display: none; }
-  .step { padding: 0 10px; }
   .job-t span { display: none; }
 }
 @container app (max-width: 760px) {
   .top { padding: 0 8px 0 10px; gap: 6px; }
-  .top:has(.steps) .top-c { justify-content: safe center; overflow-x: auto; scrollbar-width: none; }
-  .top-c .steps { flex: none; }
   .top-r { gap: 6px; }
   .step { padding: 0 8px; font-size: 12px; gap: 4px; }
   .step .mk { display: none; }
@@ -453,6 +454,13 @@ button.rw:hover { background: var(--f1); border-radius: var(--r-m); }
   .doc-in { padding: 24px 20px 48px; }
   .page-in { padding: 24px 18px 56px; }
   .page-h h1 { font-size: 24px; }
+}
+
+@media (pointer: coarse) {
+  .btn.sm { min-height: 34px; }
+  .icon-btn { min-width: 36px; min-height: 36px; }
+  .step { height: 32px; }
+  .seg button { min-height: 32px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

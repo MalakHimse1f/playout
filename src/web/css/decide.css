@@ -332,3 +332,7 @@ button.dc-badge:hover { border-color: var(--ink); color: var(--ink); }
   .dc-total-k { display: none; }
   .dc-convs { grid-template-columns: 1fr; }
 }
+@media (pointer: coarse) {
+  .dc-cmt { width: 34px; height: 34px; }
+  .dc-dock .btn.sm { height: 34px; }
+}
