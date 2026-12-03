@@ -18,6 +18,9 @@ export const threadsOn = (record, kind, ref) => record.comments.filter((c) => c.
 
 export const openOnes = (list) => list.filter((c) => c.state === 'open');
 
+const STATE_WORD = { open: 'Open', settled: 'Settled', withdrawn: 'Withdrawn', moot: 'No longer applies' };
+export const stateWord = (comment) => STATE_WORD[comment.state] ?? comment.state;
+
 /** A quiet badge with the number of open threads, or null. */
 export function badge(list, { onclick, title } = {}) {
   const n = openOnes(list).length;
@@ -79,10 +82,11 @@ function ifWon(record, v) {
 }
 
 /**
- * The sections of one thread, for the right pane. `ctx` is the step context.
- * `look` = { decision(id), unit, kits }. `onChange()` repaints after an action.
+ * The sections of one thread, for the right pane or the drawer. `ctx` is the step context; `ctx.repaint` redraws.
+ * `look` = { decision(id), fact(id), settled(id), unit, kits }. `onClose` puts a Close link on it, and
+ * `onWithdraw` (the same, unless named) runs once its author has withdrawn it.
  */
-export function threadSections(ctx, comment, look, { onClose } = {}) {
+export function threadSections(ctx, comment, look, { onClose, onWithdraw = onClose } = {}) {
   const s = ctx.state.get();
   const record = s.view.record;
   const settings = s.project?.settings ?? {};
@@ -90,18 +94,34 @@ export function threadSections(ctx, comment, look, { onClose } = {}) {
   const open = comment.state === 'open';
   const subjectDecision = (['decision', 'option', 'scope'].includes(comment.on.kind) ? look.decision(comment.on.ref.split('/')[0]) : null)
     ?? (R.commentDecisions(record, comment).map((id) => look.decision(id)).find(Boolean) ?? null);
-  const about = subjectLine(comment, look);
+  // a screen, a part and a work order have no decision of their own to be called by
+  const bare = ['screen', 'part', 'order'].includes(comment.on.kind) ? R.subjectWords(record, comment.on.kind, comment.on.ref) : null;
+  const about = bare ? capital(bare) : subjectLine(comment, look);
+  const outcomeWords = comment.outcome ? `: ${comment.outcome === 'keep' ? 'kept as it is' : versionName(comment, comment.outcome)}` : '';
+  const withdraw = async () => {
+    if (!(await ctx.actions.applyOp('withdraw', comment.id))) return;
+    toast('Withdrawn.');
+    onWithdraw?.();
+  };
 
   const head = h('div.sec',
-    h('div.sec-k', h('span', h('span.tag', COMMENT_KIND[comment.kind] ?? comment.kind), ' ', open ? 'Open' : `Settled${comment.outcome ? `: ${comment.outcome === 'keep' ? 'kept as it is' : versionName(comment, comment.outcome)}` : ''}`),
+    h('div.sec-k', h('span', h('span.tag', COMMENT_KIND[comment.kind] ?? comment.kind), ' ', `${stateWord(comment)}${outcomeWords}`),
       onClose ? h('button.lk', { type: 'button', onclick: onClose }, 'Close') : null),
-    h('h3', about),
-    h('div.dc-msg', h('p', comment.text), h('small', `${comment.author}, ${seatName(comment.seat).toLowerCase()}, ${relTime(comment.at)}`)));
+    h('h3', comment.pin?.label ?? about),
+    comment.pin ? h('p', `On ${bare ?? about}`) : null,
+    h('div.dc-msg', h('p', comment.text), h('small', `${comment.author}, ${seatName(comment.seat).toLowerCase()}, ${relTime(comment.at)}`)),
+    R.canWithdraw(comment, s.me?.name) ? h('button.lk.dc-withdraw', { type: 'button', onclick: withdraw }, 'Withdraw this comment') : null);
 
   const replies = h('div.sec', { style: { '--d': 1 } },
     h('h4', comment.replies.length ? `Replies (${comment.replies.length})` : 'Replies'),
     comment.replies.length ? h('div.dc-replies', comment.replies.map((r) => h('div.dc-msg', h('p', r.text), h('small', `${r.author}, ${seatName(r.seat).toLowerCase()}, ${relTime(r.at)}`)))) : h('p', 'No replies yet.'),
     open ? replyBox(ctx, comment) : null);
+
+  // withdrawn, or its step left the path: there is nothing to settle
+  if (comment.state === 'withdrawn' || comment.state === 'moot') {
+    const why = comment.state === 'withdrawn' ? `${comment.author} withdrew it.` : `Its step left the path with a change by ${comment.closed?.by ?? 'someone'}.`;
+    return [head, comment.replies.length ? replies : null, h('div.sec', { style: { '--d': 2 } }, h('h4', stateWord(comment)), h('p', `${why} It holds nothing any more.`))];
+  }
 
   // the outcomes: keep it, or one of the versions
   const total = (r) => { try { return R.totals(r, settings); } catch { return null; } };
@@ -163,6 +183,8 @@ export function threadSections(ctx, comment, look, { onClose } = {}) {
 
   return [head, replies, ways, settle];
 }
+
+const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 
 function versionName(comment, id) {
   return comment.versions.find((v) => v.id === id)?.name ?? id;

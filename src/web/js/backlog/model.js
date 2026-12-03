@@ -126,6 +126,8 @@ export function backlogModel(view, settings = {}, live = null) {
       blockedBy: after.get(order.id),
       stored: stored.state ?? 'draft',
       question: stored.state === 'question' ? stored.question : null,
+      // the question is a comment too, and is shown as the question
+      comments: R.orderComments(record, order).filter((c) => !(c.on.kind === 'order' && c.text === stored.question)),
       person: order.owner === 'person',
       personBecause: order.owner !== 'person' ? null : flags.length ? `it touches ${flags.join(', ')}` : 'the plan gives it to a person',
       parallel: orders.filter((o) => o.id !== order.id && !closure.get(order.id).has(o.id) && !closure.get(o.id).has(order.id)).map((o) => o.id),

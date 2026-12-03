@@ -5,7 +5,7 @@ import * as R from '/core/record.js';
 import { footingTag, h, icon, plural, relTime } from '../ui.js';
 import { long, num, range, short } from './words.js';
 import { screenName, sourceWords } from '../layout/names.js';
-import { badge, threadsOn } from './threads.js';
+import { badge, stateWord, threadsOn } from './threads.js';
 
 export function settledLines(record) {
   const all = record.stage.decisions?.settled ?? [];
@@ -77,7 +77,7 @@ export function lineInspector(env, line) {
       isEng ? h('button.btn.sm', { type: 'button', data: { k: 'dc-reprice-line' }, style: { marginTop: '8px' }, onclick: () => env.repriceLine(line, cost) }, 'Correct the price') : null) : null,
     h('div.sec', { style: { '--d': 2 } }, h('h4', 'Source'), h('p', sourceWords(record, line.source))),
     h('div.sec', { style: { '--d': 3 } }, h('h4', 'Comments'),
-      threads.length ? h('div.dc-tl', threads.map((c) => h('button.dc-tli', { type: 'button', onclick: () => env.openThread(c.id) }, h('b', c.text), h('span', `${c.author}, ${c.state}`)))) : h('p', 'None. Disagree to open one.'),
+      threads.length ? h('div.dc-tl', threads.map((c) => h('button.dc-tli', { type: 'button', onclick: () => env.openThread(c.id) }, h('b', c.text), h('span', `${c.author}, ${stateWord(c).toLowerCase()}`)))) : h('p', 'None. Disagree to open one.'),
       h('button.btn.sm', { type: 'button', style: { marginTop: '10px' }, onclick: () => env.commentOn({ kind: 'decision', ref: line.id }, line.text, 'requirement') }, icon('plus'), 'Disagree')),
   ];
 }

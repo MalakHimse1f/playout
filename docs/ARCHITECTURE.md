@@ -88,9 +88,14 @@ A project is any folder with a `.playout/` folder in it. The registry of known p
   runs: [RunEntry] }
 
 Comment  = { id, on: { kind, ref }, kind, author, seat, text, at, replies: [{ author, seat, text, at }],
-             versions: [Version], backing: { product: null|string, engineering: null|string }, state: 'open'|'settled', outcome? }
+             versions: [Version], backing: { product: null|string, engineering: null|string },
+             state: 'open'|'settled'|'withdrawn'|'moot', outcome?, closed?: { by, at }, pin?: Pin }
              // on.kind: 'part' | 'decision' | 'option' | 'fact' | 'scope' | 'order' | 'screen'
              // backing values: 'keep' or a version id
+             // 'withdrawn': its author took it back before it had a version. 'moot': every step it was about left the
+             // path, in the change whose log line lists it in `args.closed`; it stays closed if the step returns
+Pin      = { x, y, label, target, state, part?, n? }   // only on 'screen', 'part' and 'option'. x, y: 0 to 1 across and
+             // down `part` (the n-th with that id), or the whole drawing; target, state: the device it was dropped on
 Version  = { id, name, kind: 'new-option'|'other-option'|'cut', decision, option?, pick?, slice?, why, author }
 RunEntry = { stage, at, ok, provider, model, effort, ms, usage: { input, output, cache_read, cache_write, reasoning, total },
              cost_usd, tries, errors: [string], note?, lookup?: 'web'|'recall', lookup_why? }
@@ -116,6 +121,7 @@ reprice(record, decisionId, optionId, n, why, who)        // engineering seat on
 signOff(record, decisionId, optionId, flag, who)          // engineering seat only
 grantException(record, why, who, project?)
 comment / reply / addVersion / back / settle     // see section 2; settle applies the backed version
+withdraw(record, commentId, who)                 // the author only, and only while the comment has no version
 versionTarget(record, comment, decisionId?)      // { decision } a version on it would change, or { why } there can be none:
                                                  // a comment on a line settled by convention is answered and kept, no more
 handOff(record, who, project?) / accept(record, who)

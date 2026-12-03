@@ -355,7 +355,7 @@ const INPUTS = {
     const decision = core.allDecisions(record).find((d) => d.id === decisionId);
     return [
       ...projectBlocks(project),
-      block('comment thread', pick(thread, ['on', 'kind', 'author', 'seat', 'text', 'replies', 'versions'])),
+      block('comment thread', pick(thread, ['on', 'pin', 'kind', 'author', 'seat', 'text', 'replies', 'versions'])),
       decision
         ? block('decision', { ...decision, choice: record.choices[decisionId]?.option ?? null, slice: record.slice[decisionId] ?? 1, thin: Boolean(record.thin[decisionId]) })
         : null,

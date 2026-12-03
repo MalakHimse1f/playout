@@ -3,10 +3,13 @@
 // Right: what the drawing rests on, or the screen's route, set-up, scenarios and parts.
 // Before there is a layout: what it needs, the run, and what went wrong.
 
+import { layoutComments } from '../comments/steps.js';
+import { badge, threadsOn } from '../decide/threads.js';
 import { createBoard } from '../layout/board.js';
 import { createCloseUp } from '../layout/closeup.js';
 import { takeJump } from '../layout/jump.js';
 import { blankFrame, builtOf, columns, scenarioIndex, scenarioOf, sizeOf } from '../layout/model.js';
+import { isTargetPose } from '../layout/poses.js';
 import { byException, readyWords } from '../layout/words.js';
 import { clear, dialog, enter, h, icon, keys, leave, menu, modKey, plural, reducedMotion, spring, swap } from '../ui.js';
 import { agentsLine } from './common.js';
@@ -50,6 +53,7 @@ export default {
     const banners = h('div.ly-banners');
     const body = h('div.ly-body');
     center.append(h('div.ly', banners, body));
+    layoutComments(ctx, center, { read: () => data, close: () => close });
 
     // ---------- what is on show ----------
     const countChip = h('div.ly-showing', { hidden: true });
@@ -116,7 +120,8 @@ export default {
     // ---------- left ----------
     function paintLeft() {
       if (!data) { leftKey = ''; return paintLeftEmpty(); }
-      const key = JSON.stringify([data.layout.screens.map((x) => [x.id, x.name, x.route, x.scenarios]), data.filterKey, close?.screen, close?.col, builtCount(), data.layout.screens.map((x) => x.scenarios.map((id) => data.index.get(id)?.n))]);
+      const asked = data.layout.screens.map((x) => threadsOn(data.view.record, 'screen', x.id));
+      const key = JSON.stringify([data.layout.screens.map((x) => [x.id, x.name, x.route, x.scenarios]), data.filterKey, close?.screen, close?.col, builtCount(), data.layout.screens.map((x) => x.scenarios.map((id) => data.index.get(id)?.n)), asked.map((list) => list.map((c) => c.state))]);
       if (key === leftKey) return;
       leftKey = key;
       const shownScreens = data.screens.length, total = data.layout.screens.length;
@@ -148,7 +153,7 @@ export default {
             title: close ? `Open ${x.name}` : `Show only ${x.name}. ${modKey()} or Shift adds more`,
             onclick: (e) => pickScreen(x.id, e.ctrlKey || e.metaKey || e.shiftKey),
           },
-          h('strong', h('span.ell', x.name), built ? h('i.ly-builtdot', { title: `${built} of ${data.all.length} states built` }) : null,
+          h('strong', h('span.ell', x.name), badge(asked[data.layout.screens.indexOf(x)]), built ? h('i.ly-builtdot', { title: `${built} of ${data.all.length} states built` }) : null,
             h('em', { title: nums.length ? `Scenario ${nums.join(', ')}` : 'No numbered scenario' }, nums.length ? nums.join(' ') : '·')),
           h('span', x.route));
         })));
@@ -400,7 +405,7 @@ export default {
     /** Opens a screen. `from`: the frame that was clicked. `history`: 'push', 'replace' or 'keep'. */
     function open(screenId, colKey, { from = null, how = 'push' } = {}) {
       if (!data?.layout.screens.some((x) => x.id === screenId)) return;
-      const key = data.all.some((c) => c.key === colKey) ? colKey : data.cols[0].key;
+      const key = isTargetPose(data.all, colKey) ? colKey : data.cols[0].key;
       const rect = from?.getBoundingClientRect() ?? null;
       if (how === 'push') history.pushState({ ...history.state, lyOpen: true }, '', urlFor(screenId, key));
       else if (how === 'replace') history.replaceState(history.state, '', urlFor(screenId, key));
@@ -515,7 +520,8 @@ export default {
       if (!close) (mode === 'empty' ? body : right).querySelector('[data-primary]:not([disabled])')?.click();
     }));
     frame.onCleanup(keys('Escape', () => {
-      if (document.querySelector('.shell.left-open')) frame.closeLeft();
+      if (ctx.drawer.isOpen) ctx.drawer.close();
+      else if (document.querySelector('.shell.left-open')) frame.closeLeft();
       else if (close) { if (!close.unpin()) back(); }
       else if (data && (saved.only.size || saved.scenario)) showAll();
     }, { inFields: true }));

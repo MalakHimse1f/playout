@@ -18,9 +18,10 @@ import { machineFolders, visitorJson } from './mask.js';
 import { createFeature, exportOutputs, runPipeline, stagesBetween } from './pipeline.js';
 import { RESEARCH_MODE, buildPrompt, catalogFor } from './prompt.js';
 import { runChecks } from './review.js';
+import { allowanceChanged, allowanceProblem as allowanceBasisProblem, commitSettings, inverseSettings, prepareSettingsWrite, readSettingsHistory, safeEvidence, settingsRevision } from './settings-log.js';
 import { HttpError, createSessions, isLocalHost, isLoopback, may } from './session.js';
 import { RECORD_STAGES, actor, askForShape, emit, lookupFor, openContext, recordRun, routeFor, runStage, summary, update, useCore, withoutEdits } from './stage.js';
-import { addProject, featureDir, listFeatures, listProjects, listTemplates, readProject, readRecord, readText, saveRecord, slugify, templateFile, writeProjectFile } from './store.js';
+import { addProject, featureDir, listFeatures, listProjects, listTemplates, readProject, readRecord, readText, saveRecord, slugify, templateFile } from './store.js';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
@@ -112,15 +113,15 @@ function projectSummary({ dir, name }) {
   }
 }
 
-function projectDetail(dir) {
+function projectDetail(dir, receipt) {
   const project = projectOf(dir);
   const features = listFeatures(dir).map(({ id, title, updated }) => {
     const record = readRecord(dir, id);
     return { id, title, size: record.brief?.size, step: stepOf(record), updated };
   });
-  const { name, settings, projectMd, teamMd, repoAgentsMd, repoDir } = project;
+  const { name, settings, projectMd, teamMd, repoAgentsMd, repoDir, revision } = project;
   const hasRepo = Boolean(repoDir && fs.existsSync(repoDir));
-  return { id: projectId(dir), dir, name, settings, projectMd, teamMd, repoAgentsMd, hasRepo, templates: listTemplates(dir), features };
+  return { id: projectId(dir), dir, name, settings, projectMd, teamMd, repoAgentsMd, hasRepo, templates: listTemplates(dir), features, revision, ...(receipt ? { receipt } : {}) };
 }
 
 /** A built-in template, a file the project has, or one of those about to be written (`proposed`). */
@@ -150,21 +151,15 @@ function namedProblem(dir, name) {
 function allowanceProblem(dir, settings) {
   let stored;
   try {
-    stored = JSON.parse(readText(path.join(dir, '.playout', 'playout.json'))).allowance;
+    stored = JSON.parse(readText(path.join(dir, '.playout', 'playout.json')));
   } catch {
     return null; // there is nothing to compare with
   }
-  const { n, basis } = settings.allowance ?? {};
-  if (n === undefined || n === stored?.n) return null;
-  const said = typeof basis === 'string' ? basis.trim() : '';
-  const founded = said && said !== String(stored?.basis ?? '').trim() && !said.startsWith('The default.');
-  if (!founded) return 'the allowance changed, so it needs a new basis. Say in "allowance.basis" what the new number rests on';
-  // Whoever saves it, a page or the set-up agent: a number someone chose is not the default any more.
-  return settings.allowance.default === true ? 'the allowance changed, so it is no longer the default. Remove "default" from "allowance"' : null;
+  return allowanceBasisProblem(stored, settings);
 }
 
 /** Throws unless the text can serve as the project's playout.json. `proposed`: templates written along with it. */
-function checkSettings(dir, text, proposed = []) {
+function checkSettings(dir, text, proposed = [], person) {
   const refuse = (why) => bad(`playout.json was not saved: ${why}.`);
   let settings;
   try {
@@ -181,6 +176,9 @@ function checkSettings(dir, text, proposed = []) {
   if (settings.repo != null && typeof settings.repo !== 'string') throw refuse('"repo" must be a folder or null');
   for (const key of ['allowance', 'playbook', 'routing', 'checks']) {
     if (settings[key] !== undefined && !isObject(settings[key])) throw refuse(`"${key}" must be an object`);
+  }
+  if (person && !['engineering', 'lead'].includes(person.seat) && allowanceChanged(projectOf(dir).settings, settings)) {
+    throw new HttpError(403, 'Only the local engineering or lead seat can change allowance terms.');
   }
   const unfounded = allowanceProblem(dir, settings);
   if (unfounded) throw refuse(unfounded);
@@ -256,8 +254,8 @@ function edited(text, { find, replace }) {
   return at === -1 ? null : text.slice(0, at) + lf(replace) + text.slice(at + lf(find).length);
 }
 
-/** Applies the changes a person approved to the project's files and templates: all of them, or none. */
-function applySetup(dir, changes) {
+/** Prepares the files a person approved without writing them. */
+function setupFiles(dir, changes) {
   if (!Array.isArray(changes) || !changes.length || !changes.every((c) => isEdit(c) || isTemplate(c))) {
     throw bad(`"changes" is a list of { file, find?, replace } where file is one of ${PROJECT_FILES.join(', ')}, or { file: "templates/<name>.md", before, after }.`);
   }
@@ -277,16 +275,19 @@ function applySetup(dir, changes) {
       if (state.text === null) throw conflict(`The text to replace is not in ${file}, so nothing was changed.`);
     }
   }
-  const templates = [...files.keys()].filter((name) => TEMPLATE_PATH.test(name));
-  if (files.has('playout.json')) checkSettings(dir, files.get('playout.json').text, templates);
+  return new Map([...files].map(([name, { crlf, text }]) => [name, crlf ? text.replaceAll('\n', '\r\n') : text]));
+}
+
+function checkProjectFiles(dir, files, person) {
+  const templates = [...files.keys()].filter((name) => TEMPLATE_PATH.test(name) && files.get(name) !== null);
+  if (files.has('playout.json')) checkSettings(dir, files.get('playout.json'), templates, person);
   if (templates.length) {
-    const settings = files.has('playout.json') ? JSON.parse(files.get('playout.json').text) : projectOf(dir).settings;
-    for (const name of templates) requireTemplate(dir, settings, name, files.get(name).text);
+    const settings = files.has('playout.json') ? JSON.parse(files.get('playout.json')) : projectOf(dir).settings;
+    for (const name of templates) requireTemplate(dir, settings, name, files.get(name));
   }
-  // Templates first: the settings may name one.
-  for (const name of [...templates, ...[...files.keys()].filter((n) => !templates.includes(n))]) {
-    const { crlf, text } = files.get(name);
-    writeProjectFile(dir, name, crlf ? text.replaceAll('\n', '\r\n') : text);
+  if ([...files.values()].includes(null)) {
+    const settings = files.has('playout.json') ? JSON.parse(files.get('playout.json')) : projectOf(dir).settings;
+    if (files.get(settings.playbook?.template) === null) throw conflict('The template in use must remain available.');
   }
 }
 
@@ -331,7 +332,8 @@ function proposalProblems(dir, { changes, template }) {
 }
 
 /** What the app is given to approve: a proposed template is one more changed file, with its text before and after. */
-function proposalOf(dir, { template, ...proposal }) {
+function proposalOf(dir, { template, allowanceEvidence, ...proposal }) {
+  if (allowanceEvidence) proposal.allowanceEvidence = safeEvidence(allowanceEvidence);
   if (!template) return proposal;
   const before = readText(path.join(dir, '.playout', template.path));
   return { ...proposal, changes: [{ file: template.path, why: template.why, before, after: template.text }, ...proposal.changes] };
@@ -398,8 +400,8 @@ const ARG = {
   number: (v) => (Number.isFinite(v) ? v : undefined),
   boolean: (v) => (typeof v === 'boolean' ? v : undefined),
   comment: (v) =>
-    isObject(v) && isObject(v.on) && [v.on.kind, v.on.ref, v.kind, v.text].every((x) => typeof x === 'string')
-      ? { on: { kind: v.on.kind, ref: v.on.ref }, kind: v.kind, text: v.text }
+    isObject(v) && isObject(v.on) && [v.on.kind, v.on.ref, v.kind, v.text].every((x) => typeof x === 'string') && (v.pin === undefined || isObject(v.pin))
+      ? { on: { kind: v.on.kind, ref: v.on.ref }, kind: v.kind, text: v.text, pin: v.pin } // record.js keeps only what a pin has
       : undefined,
   version: (v) => (isObject(v) && validate(VERSION_SHAPE, v).ok ? v : undefined),
 };
@@ -423,12 +425,14 @@ const OPERATIONS = {
   grantException: { args: ['string'], lead: 'engineering', run: (r, [why], who, settings) => R.grantException(r, why, who, settings) },
   comment: { args: ['comment'], run: (r, [comment], who) => R.comment(r, comment, who) },
   reply: { args: ['string', 'string'], run: (r, [comment, text], who) => R.reply(r, comment, text, who) },
+  withdraw: { args: ['string'], run: (r, [comment], who) => R.withdraw(r, comment, who) },
   addVersion: { args: ['string', 'version'], run: (r, [comment, version], who) => R.addVersion(r, comment, version, who) },
   // The lead gets no automatic seat here: which seat a backing counts for is the whole point of it.
   back: { args: ['string', 'string'], lead: null, run: (r, [comment, outcome], who) => R.back(r, comment, outcome, who) },
   settle: { args: ['string'], lead: 'product', run: (r, [comment], who) => R.settle(r, comment, who) },
   handOff: { args: [], lead: 'product', run: (r, _, who, settings) => R.handOff(r, who, settings) },
   accept: { args: [], lead: 'engineering', run: (r, _, who) => R.accept(r, who) },
+  returnForRevision: { args: ['string', 'string'], lead: 'engineering', run: (r, [version, why], who) => R.returnForRevision(r, version, why, who) },
   setOrderState: { args: ['string', 'string', 'string?'], needs: 'op.order-state', run: (r, [order, state, question], who) => R.setOrderState(r, order, state, who, question) },
 };
 
@@ -548,7 +552,8 @@ async function runSetup(ctx, extra) {
   const { ok, errors, tries, usage, cost_usd, provider, model, effort } = ask;
   const entry = { stage: 'setup', at: new Date(started).toISOString(), ok, provider, model, effort, ms: Date.now() - started, usage, cost_usd, tries, errors };
   ctx.report(entry, summary(entry));
-  return ok ? { ok: true, result: proposalOf(ctx.projectDir, ask.value) } : { ok: false, result: entry, error: errors.slice(-5).join('; ') };
+  return ok ? { ok: true, result: { ...proposalOf(ctx.projectDir, ask.value), proposedBy: provider, base: ctx.revision, ...(extra.review ? { review: extra.review } : {}) } }
+    : { ok: false, result: entry, error: errors.slice(-5).join('; ') };
 }
 
 // ---------- serving files ----------
@@ -723,6 +728,7 @@ function createApp({ share, deps }) {
   const sessions = createSessions({ share });
   const hub = createHub(sessions);
   const jobs = createJobs({ publish: (job, event) => hub.send('job', event, { project: job.project, feature: job.feature }) });
+  const allowanceReviews = new Map();
   const roots = { web: deps.webDir ?? path.join(ROOT, 'src', 'web'), core: path.join(ROOT, 'src', 'core'), kits: path.join(ROOT, 'kits') };
   const versions = new Map(); // feature → fingerprint of the record last announced
   let port = 0;
@@ -837,7 +843,9 @@ function createApp({ share, deps }) {
   function about({ params }) {
     const dir = projectDirOf(params.p);
     const f = featureOf(dir, params.f);
-    return { dir, p: params.p, f, project: projectOf(dir), record: readRecord(dir, f) };
+    const project = projectOf(dir);
+    const record = readRecord(dir, f);
+    return { dir, p: params.p, f, project: { ...project, settings: R.settingsForSlice(record, project.settings) }, record };
   }
 
   const handlers = {
@@ -887,41 +895,74 @@ function createApp({ share, deps }) {
 
     project: ({ params }) => projectDetail(projectDirOf(params.p)),
 
-    writeFile({ params, body }) {
+    settingsHistory({ params, query }) {
+      return readSettingsHistory(projectDirOf(params.p), { before: query.get('before'), allowanceOnly: query.get('filter') === 'allowance', entry: query.get('entry') });
+    },
+
+    writeFile({ person, params, body }) {
       const dir = projectDirOf(params.p);
       if (!PROJECT_FILES.includes(params.name)) throw missing(`Only ${PROJECT_FILES.join(', ')} can be written.`);
+      const state = prepareSettingsWrite(dir, body);
+      if (state.duplicate) return projectDetail(dir, commitSettings(dir, state));
       if (typeof body.text !== 'string') throw bad('Send the new content as "text".');
-      if (params.name === 'playout.json') checkSettings(dir, body.text);
-      writeProjectFile(dir, params.name, body.text);
-      return projectDetail(dir);
+      const files = body.restore ? inverseSettings(state, body.restore, body.basis).files : new Map([[params.name, body.text]]);
+      if (body.restore && (files.size !== 1 || !files.has(params.name))) throw bad('Apply this previous value from its full review.');
+      const reviewJob = body.reviewJob && jobs.get(body.reviewJob);
+      const review = reviewJob?.project === params.p && reviewJob.kind === 'setup' && reviewJob.result?.review;
+      if (body.reviewJob && (!review || state.events.some((event) => event.reviewOf === review.window))) throw conflict('This allowance review is no longer available.');
+      checkProjectFiles(dir, files, person);
+      if (review && (params.name !== 'playout.json' || !allowanceChanged(JSON.parse(state.files.get('playout.json')), JSON.parse(files.get('playout.json'))))) {
+        throw bad('To record this review, save the allowance with a fresh basis.');
+      }
+      return projectDetail(dir, commitSettings(dir, state, files, {
+        who: actor(person.name, person.seat), via: body.restore ? 'restore' : review ? 'review' : 'file',
+        why: { [params.name]: typeof body.note === 'string' ? body.note.trim() : undefined },
+        evidence: review?.evidence ?? body.evidence, reviewOf: review?.window, proposedBy: review ? reviewJob.result.proposedBy : undefined,
+      }));
     },
 
     readTemplate({ params }) {
-      const folder = path.join(projectDirOf(params.p), '.playout', 'templates');
+      const dir = projectDirOf(params.p);
+      projectOf(dir);
+      const folder = path.join(dir, '.playout', 'templates');
       const name = `templates/${params.name}`;
       const file = TEMPLATE_PATH.test(name) ? fileUnder(folder, [params.name]) : null;
       if (!file) throw missing(`There is no template "${name}".`);
       return { name, text: readText(file) };
     },
 
-    writeTemplate({ params, body }) {
+    writeTemplate({ person, params, body }) {
       const dir = projectDirOf(params.p);
+      const state = prepareSettingsWrite(dir, body);
+      if (state.duplicate) return projectDetail(dir, commitSettings(dir, state));
       const name = `templates/${params.name}`;
       if (!TEMPLATE_PATH.test(name)) throw bad('A template is a file such as "ours.md": letters, digits, dots, hyphens and underscores, ending in .md.');
       if (!isText(body.text)) throw bad('Send the new content as "text".');
       requireTemplate(dir, projectOf(dir).settings, name, body.text);
-      writeProjectFile(dir, name, body.text);
-      return projectDetail(dir);
+      return projectDetail(dir, commitSettings(dir, state, new Map([[name, body.text]]), {
+        who: actor(person.name, person.seat), via: 'file', why: { [name]: typeof body.note === 'string' ? body.note.trim() : undefined },
+      }));
     },
 
     setup({ person, params, body }) {
       const dir = projectDirOf(params.p);
       const project = projectOf(dir);
-      const { said, examples } = body;
+      let { said, examples } = body;
+      const revision = settingsRevision(dir);
+      let review;
+      if (body.review === true) {
+        if (!['engineering', 'lead'].includes(person.seat)) throw new HttpError(403, 'Only the local engineering or lead seat can review the allowance.');
+        review = readSettingsHistory(dir).review;
+        if (!review) throw conflict('An allowance review is not due.');
+        const prior = jobs.get(allowanceReviews.get(params.p)?.id);
+        if (allowanceReviews.get(params.p)?.window === review.window && ['running', 'done'].includes(prior?.state)) return { job: jobs.view(prior) };
+        said = `Review the current allowance of ${project.settings.allowance.n} ${project.settings.unit ?? 'days'}. Explain whether to keep it or use the provisional limit of ${review.evidence.proposed}. Return your assessment in reply, with an empty changes list. A named engineer will decide separately.`;
+        examples = JSON.stringify(review.evidence);
+      }
       if (!isText(said)) throw bad('Say how the team works in "said".');
       const files = (v) => typeof v === 'string' || (Array.isArray(v) && v.every((x) => typeof x === 'string'));
       if (examples !== undefined && !files(examples)) throw bad('"examples" is text, or a list of texts.');
-      return startJob({
+      const started = startJob({
         scope: params.p,
         kind: 'setup',
         stage: 'setup',
@@ -933,21 +974,40 @@ function createApp({ share, deps }) {
           const ctx = {
             projectDir: dir,
             project,
+            revision,
             routing: project.settings.routing ?? {},
             signal: job.signal,
             deps: await jobDeps(job, seen),
             onEvent: ({ type, text }) => job.event(type === 'agent' ? (seen.agent ?? 'status') : 'status', { text }),
             report: (entry, text) => job.event('usage', { stage: 'setup', text, entry }),
           };
-          return runSetup(ctx, { said, examples });
+          return runSetup(ctx, { said, examples, review });
         },
       });
+      if (review) allowanceReviews.set(params.p, { window: review.window, id: started.job.id });
+      return started;
     },
 
-    applySetup({ params, body }) {
+    applySetup({ person, params, body }) {
       const dir = projectDirOf(params.p);
-      applySetup(dir, body.changes);
-      return projectDetail(dir);
+      const state = prepareSettingsWrite(dir, body);
+      if (state.duplicate) return projectDetail(dir, commitSettings(dir, state));
+      if (body.preview === true && body.restore) {
+        const { changes } = inverseSettings(state, body.restore, undefined, true);
+        return { changes, revision: state.revision };
+      }
+      const files = body.restore ? inverseSettings(state, body.restore, body.basis).files : setupFiles(dir, body.changes);
+      checkProjectFiles(dir, files, person);
+      const job = body.proposalJob && jobs.get(body.proposalJob);
+      const proposedBy = job?.project === params.p && job.kind === 'setup' ? job.result?.proposedBy : undefined;
+      const why = Object.fromEntries([...files.keys()].map((file) => [file, [
+        typeof body.note === 'string' ? body.note.trim() : null,
+        ...(Array.isArray(body.changes) ? body.changes : []).filter((change) => change.file === file && typeof change.why === 'string').map((change) => change.why),
+      ].filter(Boolean).join(' ')]));
+      return projectDetail(dir, commitSettings(dir, state, files, {
+        who: actor(person.name, person.seat), via: body.restore ? 'restore' : 'setup', proposedBy, why,
+        evidence: proposedBy ? job.result.allowanceEvidence : body.evidence,
+      }));
     },
 
     async addFeature({ person, params, body }) {
@@ -1016,7 +1076,7 @@ function createApp({ share, deps }) {
       if (answer !== undefined && typeof answer !== 'string') throw bad('"answer" is text.');
       const thread = record.comments.find((c) => c.id === comment);
       if (!thread) throw missing(`There is no comment "${comment}".`);
-      if (thread.state !== 'open') throw conflict('This comment is already settled.');
+      if (R.closedWhy(thread)) throw conflict(R.closedWhy(thread));
       const target = R.versionTarget(record, thread);
       if (target.why) throw conflict(target.why); // before an agent is paid for a version nothing can hold
       return featureJob(request, 'draft', 'draft', (ctx) => runDraft(ctx, comment, target.decision, answer || undefined), { stage: 'draft' });
@@ -1107,6 +1167,7 @@ function createApp({ share, deps }) {
     ['GET', '/api/projects', 'read', 'projects'],
     ['POST', '/api/projects', 'project.add', 'addProject'],
     ['GET', '/api/projects/:p', 'read', 'project'],
+    ['GET', '/api/projects/:p/history', 'read', 'settingsHistory'],
     ['PUT', '/api/projects/:p/files/:name', 'project.write', 'writeFile'],
     ['GET', '/api/projects/:p/files/templates/:name', 'project.write', 'readTemplate'],
     ['PUT', '/api/projects/:p/files/templates/:name', 'project.write', 'writeTemplate'],
@@ -1181,7 +1242,7 @@ function createApp({ share, deps }) {
   function handle(req, res) {
     answer(req, res).catch((error) => {
       if (res.headersSent) return res.destroy();
-      const expected = error instanceof HttpError;
+      const expected = error instanceof HttpError || error.name === 'SettingsHistoryError';
       const message = expected || res.forOwner ? error.message : 'Something went wrong on the server.';
       return sendJson(res, expected ? error.status : 500, { error: message, ...(expected ? error.fields : {}) });
     });

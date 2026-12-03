@@ -85,6 +85,7 @@ export function backlogList({ onOpen, onPick, onGroup, onView, onClearPick, onBu
     if (item.state === 'failed') tags.push(h('span.tag.ink', 'stopped'));
     if (item.state === 'question') tags.push(h('span.tag.bl-q', 'question'));
     if (item.state === 'held') tags.push(h('span.tag.ink', 'held'));
+    if (item.comments.length) tags.push(h('span.tag.ink', { title: item.comments.map((c) => `${c.author}: ${c.text}`).join('\n') }, item.comments.length > 1 ? `${item.comments.length} open comments` : 'open comment'));
     tags.push(item.person ? h('span.tag.ink', { title: item.personBecause }, 'person first') : h('span.tag', 'agent-ready'));
     if (item.order.kind === 'enabling') tags.push(h('span.tag', { title: 'A foundation several scenarios need' }, 'enabling'));
     if (item.scenario?.standIn) tags.push(h('span.tag', { title: 'Ships a thinner option for now' }, 'stand-in'));

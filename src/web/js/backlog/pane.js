@@ -1,6 +1,6 @@
 // The right pane of the list: the slice and what to do next, or the selected work order in full.
 
-import { templateMissing } from '/core/record.js';
+import { aboutWords, templateMissing } from '/core/record.js';
 import { clear, compact, clock, h, icon, plural, prose, relTime, seatName } from '../ui.js';
 import { agentsState, flagName, providerName, targetName } from '../steps/common.js';
 import { buildsFor } from './files.js';
@@ -237,6 +237,9 @@ export function orderPane(item, model, ctx) {
     sec(0, h('div.sec-k', h('span', `Work order ${item.key}`), h('span.bl-stag', glyph(item.state), STATES[item.state].name)),
       h('h3', item.order.title), h('p', item.order.goal), h('p.bl-slug', h('code', item.id), ` · ${amount(settings, item.order.est)}`)),
     item.question ? question(item, model, ctx) : null,
+    item.comments.length ? sec(1, h('h4', item.comments.length > 1 ? 'Open comments' : 'Open comment'),
+      item.comments.map((c) => h('div.bl-cm', h('p', c.text), h('p.bl-after', `${c.author} on ${aboutWords(record, c)}`))),
+      h('p.bl-after', h('button.lk', { type: 'button', onclick: () => ctx.go('spec') }, 'Read it in the spec'))) : null,
     sec(1, h('h4', 'Scenario'),
       item.scenario ? [
         h('dl.bl-gwt', h('dt', 'Given'), h('dd', item.scenario.given), h('dt', 'When'), h('dd', item.scenario.when), h('dt', 'Then'), h('dd', item.scenario.then)),

@@ -2,7 +2,8 @@
 // Every change goes through the record operations; a refused one shows the server's sentence.
 
 import * as R from '/core/record.js';
-import { dialog, h, relTime, seatName } from '../ui.js';
+import { stateWord } from '../decide/threads.js';
+import { dialog, h, relTime, seatName, toast } from '../ui.js';
 
 export const KINDS = [
   ['question', 'Question', 'Something is unclear and needs an answer.'],
@@ -16,7 +17,7 @@ const kindName = (k) => KINDS.find((x) => x[0] === k)?.[1] ?? k;
 export function threadsAbout(record, ref) {
   return (record.comments ?? []).filter((c) => {
     if (c.on.ref === ref || String(c.on.ref).startsWith(`${ref}/`)) return true;
-    try { return R.commentDecisions(record, c).includes(ref); } catch { return false; }
+    try { return R.commentSubjects(record, c).includes(ref); } catch { return false; }
   });
 }
 
@@ -99,8 +100,13 @@ export function threadCard(ctx, comment, drafts) {
   }
 
   return h(`div.sp-thread${open ? '.open' : ''}`, { data: { comment: comment.id }, attrs: { tabindex: '-1' } },
-    h('div.sp-th', h('span.tag', kindName(comment.kind)), h('b', open ? 'Open comment' : `Settled: ${outcomeName(comment.outcome)}`)),
+    h('div.sp-th', h('span.tag', kindName(comment.kind)), h('b', open ? 'Open comment' : comment.state === 'settled' ? `Settled: ${outcomeName(comment.outcome)}` : stateWord(comment))),
+    comment.pin ? h('p.sp-at', `Pinned at “${comment.pin.label}”`) : null,
     said(comment, comment.text),
+    R.canWithdraw(comment, ctx.state.get().me?.name) ? h('button.lk.sp-withdraw', {
+      type: 'button', data: { k: `withdraw:${comment.id}` },
+      onclick: async () => { if (await ctx.actions.applyOp('withdraw', comment.id)) toast('Withdrawn.'); },
+    }, 'Withdraw this comment') : null,
     comment.replies.length ? h('div.sp-replies', comment.replies.map((r) => said(r, r.text))) : null,
     reply,
     open ? [

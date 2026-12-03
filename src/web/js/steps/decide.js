@@ -10,7 +10,9 @@ import { allowanceFrom } from '../settings/rules.js';
 import { openDetail } from '../scope/words.js';
 import { rush } from '../decide/draw.js';
 import { FACT_KIND, effectLine, long, range, short, STATE_NAME, HOW_NAME } from '../decide/words.js';
-import { badge, compose, openOnes, subjectLine, threadSections, threadsOfDecision, threadsOn } from '../decide/threads.js';
+import { badge, compose, openOnes, stateWord, subjectLine, threadSections, threadsOfDecision, threadsOn } from '../decide/threads.js';
+import { createPins } from '../comments/pins.js';
+import { decideDrawings } from '../comments/steps.js';
 import { currentFact, factAction, factInspector, factsCanvas, isConfirmed, pickedAnswer } from '../decide/facts.js';
 import { chooseMode, decisionCanvas } from '../decide/canvas.js';
 import { lineInspector, settledCanvas, settledLines } from '../decide/settled.js';
@@ -73,6 +75,10 @@ export default {
     const canvas = h('div.canvas.dc-cv', wrap);
     const dock = h('div.dc-dock', { attrs: { role: 'toolbar', 'aria-label': 'Decide' } });
     center.append(canvas, dock);
+    const pins = createPins({
+      ctx, host: center, drawings: decideDrawings(ctx, center), inside: '.dc-opt',
+      onOpen: openThread, selected: () => ui.thread, onMode: (on) => { if (on) rush(current?.el); },
+    });
 
     // ---------- which view ----------
     const factsDone = () => view().facts.every((f) => isConfirmed(record(), f));
@@ -292,7 +298,7 @@ export default {
       const chip = totalChip();
       clear(dock,
         m === 'decision' ? h('button.btn.quiet.sm', { type: 'button', title: 'Play this decision out again (R)', onclick: replay }, icon('replay'), h('span.dc-dock-l', 'Replay')) : null,
-        ['decision', 'facts', 'settled'].includes(m) ? h('button.btn.quiet.sm', { type: 'button', title: 'Comment on what is selected (C)', onclick: commentSelected }, icon('plus'), h('span.dc-dock-l', 'Comment')) : null,
+        ['decision', 'facts', 'settled'].includes(m) ? h('button.btn.quiet.sm', { type: 'button', title: m === 'decision' ? 'Comment on part of a wireframe (C)' : 'Comment on what is selected (C)', data: { cpToggle: '' }, onclick: commentKey }, icon('plus'), h('span.dc-dock-l', 'Comment')) : null,
         m === 'decision' || m === 'facts' || m === 'settled' ? h('i.dc-dsep') : null,
         chip,
         h('button.btn.sm', { type: 'button', onclick: () => frame.go('scope'), title: 'Go to Scope' }, 'Scope', icon('arrow')));
@@ -315,6 +321,7 @@ export default {
         if (c) {
           clear(right, threadSections(tctx, c, look(), { onClose: () => { ui.thread = null; paint(); } }));
           right.scrollTop = keep;
+          pins.refresh();
           return;
         }
         ui.thread = null;
@@ -336,6 +343,7 @@ export default {
         clear(right, explainer());
       }
       if (same) right.scrollTop = keep;
+      pins.refresh();
     }
 
     function explainer() {
@@ -343,7 +351,7 @@ export default {
         h('div.sec', h('div.sec-k', 'Decide'), h('h3', 'Facts first, then every Then'),
           h('p', 'The facts are about the situation: who it is for, what should change, what data it can use, where it ships. Nothing is drawn for them.'),
           h('p', 'Then each decision plays out on the canvas as its Given, its When and every Then, each drawn as a wireframe with what it costs. You choose. What you choose adds up against the allowance.')),
-        h('div.sec', { style: { '--d': 1 } }, h('h4', 'Keys'), h('ul.kv', h('li', h('b', '1 to 3'), ' picks an answer or chooses an option'), h('li', h('b', 'Enter'), ' confirms'), h('li', h('b', '↑ ↓'), ' moves between decisions'), h('li', h('b', 'C'), ' comments on what is selected'))),
+        h('div.sec', { style: { '--d': 1 } }, h('h4', 'Keys'), h('ul.kv', h('li', h('b', '1 to 3'), ' picks an answer or chooses an option'), h('li', h('b', 'Enter'), ' confirms'), h('li', h('b', '↑ ↓'), ' moves between decisions'), h('li', h('b', 'C'), ' comments on part of a wireframe, or on what is selected'))),
       ];
     }
 
@@ -353,12 +361,12 @@ export default {
         h('ul.dc-ready', lines.map((l) => h(`li${l.pass ? '.ok' : ''}`, h('i.dc-st', { data: { s: l.pass ? 'done' : 'open' } }), h('span', h('b', l.label), h('small', openDetail(view(), l)))))));
     }
 
-    function commentsSection(list, on, about, d = 3) {
+    function commentsSection(list, on, about, d = 3, key = true) {
       return h('div.sec', { style: { '--d': d } },
         h('h4', list.length ? `Comments (${openOnes(list).length} open)` : 'Comments'),
         list.length ? h('div.dc-tl', list.map((c) => h('button.dc-tli', { type: 'button', onclick: () => openThread(c.id) },
-          h('b', c.text), h('span', `${c.author}, ${seatName(c.seat).toLowerCase()} · ${c.state === 'open' ? 'open' : 'settled'}${c.versions.length ? ` · ${plural(c.versions.length, 'version')}` : ''}`)))) : h('p', 'None yet. Comments sit on the part they are about, and settle when product and engineering back the same outcome.'),
-        h('button.btn.sm', { type: 'button', style: { marginTop: '10px' }, onclick: () => commentOn(on, about) }, icon('plus'), 'Comment', h('kbd', 'C')));
+          h('b', c.text), h('span', `${c.author}, ${seatName(c.seat).toLowerCase()} · ${stateWord(c).toLowerCase()}${c.pin ? ` · at “${c.pin.label}”` : ''}${c.versions.length ? ` · ${plural(c.versions.length, 'version')}` : ''}`)))) : h('p', 'None yet. Comments sit on the part they are about, and settle when product and engineering back the same outcome.'),
+        h('button.btn.sm', { type: 'button', style: { marginTop: '10px' }, onclick: () => commentOn(on, about) }, icon('plus'), 'Comment', key ? h('kbd', 'C') : null));
     }
 
     function decisionInspector(d) {
@@ -382,7 +390,7 @@ export default {
             return h(`button.dc-way${chosen?.id === o.id ? '.on' : ''}${ov.ruledOut ? '.out' : ''}`, { type: 'button', onclick: () => selectOption(o.id) },
               h('i.num', String(j + 1)), h('span', h('b', o.name, ov.proposed ? h('span.tag', 'proposed') : null), h('small', ov.ruledOut ? `Ruled out: ${ov.ruledOut}` : o.tradeoff)), h('em', short((ov.cost ?? o.cost).n, unit)));
           }))),
-        commentsSection(threadsOfDecision(rec, d.id), { kind: 'decision', ref: d.id }, d.title, 2),
+        commentsSection(threadsOfDecision(rec, d.id), { kind: 'decision', ref: d.id }, d.title, 2, d.kind !== 'screen'),
         h('div.sec-act', how.kind === 'propose' ? h('small', `${how.why} Picks go in as versions.`) : h('small', `Press 1 to ${d.options.length} to choose. Click an option to read it in full.`)),
       ];
     }
@@ -436,7 +444,7 @@ export default {
             return h('li', h('i.dc-st', { data: { s: done ? 'done' : 'open' } }), h('span', h('b', flagName(f)), h('small', done ? `Signed off by ${done.by}, ${relTime(done.at)}` : 'Waiting on engineering')),
               !done && isEng ? h('button.btn.sm', { type: 'button', onclick: () => actions.applyOp('signOff', d.id, o.id, f) }, 'Sign off') : null);
           }))) : null,
-        commentsSection(threadsOn(rec, 'option', `${d.id}/${o.id}`), { kind: 'option', ref: `${d.id}/${o.id}` }, `${d.title}: ${o.name}`, 6),
+        commentsSection(threadsOn(rec, 'option', `${d.id}/${o.id}`), { kind: 'option', ref: `${d.id}/${o.id}` }, `${d.title}: ${o.name}`, 6, d.kind !== 'screen'),
         h('div.sec-act', btn, how.kind === 'propose' && !ov.ruledOut ? h('small', how.why) : null),
       ];
     }
@@ -599,6 +607,10 @@ export default {
         else if (d) commentOn({ kind: 'decision', ref: d.id }, d.title);
       }
     }
+    // C, and the dock's Comment: pin mode where there are wireframes, else a comment on what is selected.
+    function commentKey() {
+      if (!pins.toggle()) commentSelected();
+    }
     function replay() {
       if (mode() !== 'decision') return;
       canvasKey = '';
@@ -662,7 +674,7 @@ export default {
     frame.onCleanup(keys('ArrowLeft', () => moveSel(-1)));
     frame.onCleanup(keys('ArrowDown', () => (mode() === 'facts' ? moveFact(1) : moveDecision(1))));
     frame.onCleanup(keys('ArrowUp', () => (mode() === 'facts' ? moveFact(-1) : moveDecision(-1))));
-    frame.onCleanup(keys('c', commentSelected));
+    frame.onCleanup(keys('c', commentKey));
     frame.onCleanup(keys('r', replay));
     frame.onCleanup(keys('Escape', () => {
       if (ctx.drawer.isOpen) { ctx.drawer.close(); return; }

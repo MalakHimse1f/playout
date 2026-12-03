@@ -7,7 +7,7 @@ import { stateBlock } from '../chrome.js';
 import { bump, clear, dialog, flip, h, icon, keys, modKey, plural, relTime, seatName, toast } from '../ui.js';
 import { flagName } from './common.js';
 import { long, short, range } from '../decide/words.js';
-import { badge, compose, openOnes, threadSections, threadsOfDecision, threadsOn } from '../decide/threads.js';
+import { badge, compose, openOnes, stateWord, threadSections, threadsOfDecision, threadsOn } from '../decide/threads.js';
 import { repriceDialog } from './decide.js';
 import { overWhy, stuckWords } from '../scope/words.js';
 import { allowanceFrom } from '../settings/rules.js';
@@ -519,7 +519,7 @@ export default {
           h('p', priced ? `Corrected by ${priced.by}: ${priced.why}` : 'Estimated by the agent.'),
           isEng() ? h('button.btn.sm', { type: 'button', data: { k: 'sco-reprice-line' }, style: { marginTop: '8px' }, onclick: () => repriceDialog(actions, { id: s.id, title }, null, s.cost, unit) }, 'Correct the price') : null),
         h('div.sec', { style: { '--d': 2 } }, h('h4', threads.length ? `Comments (${openOnes(threads).length} open)` : 'Comments'),
-          threads.length ? h('div.dc-tl', threads.map((c) => h('button.dc-tli', { type: 'button', onclick: () => { ui.thread = c.id; paintRight(); } }, h('b', c.text), h('span', `${c.author} · ${c.state}`)))) : h('p', 'None. Disagree to open one.'),
+          threads.length ? h('div.dc-tl', threads.map((c) => h('button.dc-tli', { type: 'button', onclick: () => { ui.thread = c.id; paintRight(); } }, h('b', c.text), h('span', `${c.author} · ${stateWord(c).toLowerCase()}`)))) : h('p', 'None. Disagree to open one.'),
           h('button.btn.sm', { type: 'button', style: { marginTop: '10px' }, onclick: async () => { const id = await compose(actions, { on: { kind: 'decision', ref: s.id }, about: title, kind: 'requirement' }); if (id) { ui.thread = id; paintRight(); } } }, icon('plus'), 'Disagree')),
       ];
     }
@@ -559,7 +559,7 @@ export default {
           h('p', rec.prices[`${d.id}/${ships.id}`] ? `Corrected by ${rec.prices[`${d.id}/${ships.id}`].by}: ${rec.prices[`${d.id}/${ships.id}`].why}` : 'Estimated by the agent.'),
           h('button.btn.sm', { type: 'button', style: { marginTop: '8px' }, onclick: () => repriceDialog(actions, d, ships, cost(ships), unit) }, `Correct the price of ${ships.name}`)) : null,
         h('div.sec', { style: { '--d': 4 } }, h('h4', threads.length ? `Comments (${openOnes(threads).length} open)` : 'Comments'),
-          threads.length ? h('div.dc-tl', threads.map((c) => h('button.dc-tli', { type: 'button', onclick: () => { ui.thread = c.id; paintRight(); } }, h('b', c.text), h('span', `${c.author} · ${c.state}`)))) : h('p', 'None.'),
+          threads.length ? h('div.dc-tl', threads.map((c) => h('button.dc-tli', { type: 'button', onclick: () => { ui.thread = c.id; paintRight(); } }, h('b', c.text), h('span', `${c.author} · ${stateWord(c).toLowerCase()}`)))) : h('p', 'None.'),
           h('button.btn.sm', { type: 'button', style: { marginTop: '10px' }, onclick: async () => { const id = await compose(actions, { on: { kind: 'scope', ref: d.id }, about: d.title, kind: 'scope' }); if (id) { ui.thread = id; paintRight(); } } }, icon('plus'), 'Comment')),
       ];
     }

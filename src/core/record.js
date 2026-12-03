@@ -322,14 +322,26 @@ export function totals(record, project) {
   const size = (list) => sum(list.map((s) => s.cost.n));
   const now = scenarios(record, 1);
   const slice1 = size(now);
-  const allowance = project.allowance?.n ?? null;
+  const limit = record.handoff?.limit;
+  const allowance = limit ? limit.n : project.allowance?.n ?? null;
   return {
     slice1,
     slice2: size(scenarios(record, 2)),
     allowance,
-    unit: project.unit ?? 'days',
+    unit: limit?.unit ?? project.unit ?? 'days',
     over: allowance === null ? 0 : Math.max(0, round(slice1 - allowance)),
     settled: size(now.filter((s) => s.kind === 'settled')),
+  };
+}
+
+/** The policy a handed-off slice was checked and written with. */
+export function settingsForSlice(record, settings) {
+  const { limit, policy } = record.handoff ?? {};
+  if (!limit && !policy) return settings;
+  return {
+    ...settings,
+    ...(policy ? { ...policy, templateText: policy.templateText ?? undefined } : {}),
+    ...(limit ? { unit: limit.unit, allowance: { ...(policy ? policy.allowance : settings.allowance), n: limit.n } } : {}),
   };
 }
 
@@ -539,8 +551,12 @@ export function subjectWords(record, kind, ref) {
 
 // ---------- comments and what they hold ----------
 
-// What a comment is about: decisions, and scenarios by convention.
-function commentSubjects(record, comment) {
+/** What a comment is on, with the spot its pin is on. */
+export const aboutWords = (record, comment) =>
+  subjectWords(record, comment.on.kind, comment.on.ref) + (comment.pin ? `, at ${named(comment.pin.label)}` : '');
+
+/** What a comment is about, as scenario ids: decisions, and scenarios by convention. */
+export function commentSubjects(record, comment) {
   const ids = [...allDecisions(record), ...conventionLines(record)].map((x) => x.id);
   const { kind, ref } = comment.on;
   const head = ref.split('/')[0];
@@ -559,6 +575,10 @@ function commentSubjects(record, comment) {
 /** The decisions a comment is about. */
 export const commentDecisions = (record, comment) =>
   commentSubjects(record, comment).filter((id) => allDecisions(record).some((d) => d.id === id));
+
+/** The open comments a work order is built under: on the order, or on its scenario. */
+export const orderComments = (record, order) => record.comments.filter((c) => c.state === 'open'
+  && (c.on.kind === 'order' ? c.on.ref === order.id : commentSubjects(record, c).includes(order.scenario)));
 
 /**
  * The decision a version on this comment would change: { decision }, or { why } there can be none. A version is a
@@ -591,6 +611,7 @@ export const exceptionFor = (record, over) => record.exceptions.find((x) => x.ov
 
 /** The ready check for slice 1, line by line: [{ id, label, pass, detail }]. */
 export function readyCheck(record, project) {
+  project = settingsForSlice(record, project);
   const line = (id, label, problems, fine) => ({ id, label, pass: problems.length === 0, detail: problems.join('; ') || fine });
   const decided = scenarios(record, 1);
   const size = totals(record, project);
@@ -630,7 +651,7 @@ export function readyCheck(record, project) {
 
   const comments = record.comments.filter((c) => c.state === 'open'
     && (c.on.kind === 'fact' || commentSubjects(record, c).some((id) => decided.some((s) => s.id === id))))
-    .map((c) => `${c.author} on ${subjectWords(record, c.on.kind, c.on.ref)}: ${c.text}`);
+    .map((c) => `${c.author} on ${aboutWords(record, c)}: ${c.text}`);
 
   return [
     line('facts', 'Facts confirmed', unconfirmed, `${facts.length} of ${facts.length} confirmed`),
@@ -693,10 +714,40 @@ export const specVersion = (record) =>
 
 const entry = (who, op, args, before) => ({ at: who.at, by: who.by, seat: who.seat, op, args, ...(before === undefined ? {} : { before }) });
 
+// A comment that ends without being settled: withdrawn by its author, or its step left the path.
+function close(record, comment, state, who) {
+  comment.state = state;
+  comment.closed = { by: who.by, at: who.at };
+  const { kind, ref } = comment.on;
+  // The comment that holds a work order's question takes the question with it.
+  if (kind === 'order' && record.orders[ref]?.state === 'question' && record.orders[ref].question === comment.text) {
+    record.orders[ref] = { state: record.handoff ? 'waiting' : 'draft' };
+  }
+}
+
+// Closes the open comments whose every step was on the path before this change and is not now.
+function retire(previous, next, who) {
+  const open = next.comments.filter((c) => c.state === 'open');
+  if (!open.length) return [];
+  const steps = (record) => new Set([...path(record), ...conventionLines(record)].map((x) => x.id));
+  const had = steps(previous);
+  const has = steps(next);
+  const gone = open.filter((c) => {
+    const before = previous.comments.find((x) => x.id === c.id);
+    const on = before ? commentSubjects(previous, before).filter((id) => had.has(id)) : [];
+    return on.length > 0 && !on.some((id) => has.has(id));
+  });
+  gone.forEach((c) => close(next, c, 'moot', who));
+  if (gone.length) requeue(next);
+  return gone.map((c) => c.id);
+}
+
 // Runs `change` on a copy. What it returns is kept in the log as the state before.
 function operate(record, who, op, args, change) {
   const next = structuredClone(record);
   const before = change(next);
+  const closed = retire(record, next, who);
+  if (closed.length) args.closed = closed;
   next.updated = who.at;
   return { record: next, log: entry(who, op, args, before) };
 }
@@ -952,27 +1003,65 @@ export function grantException(record, why, who, project) {
   });
 }
 
-function addComment(record, { on, kind, text }, who) {
+function addComment(record, { on, kind, text, pin }, who) {
   const id = `c${record.comments.length + 1}`;
   record.comments.push({
     id, on, kind, author: who.by, seat: who.seat, text, at: who.at,
     replies: [], versions: [], backing: { product: null, engineering: null }, backedBy: {}, state: 'open',
+    ...(pin ? { pin: { ...pin } } : {}),
   });
   return id;
 }
 
-export function comment(record, { on, kind, text }, who) {
+// The spot on a drawing a comment points at: how far across and down the part (without one, the drawing), what the
+// spot is called, and the device and state that were drawn. `n` tells apart parts that share an id.
+function keptPin(on, pin) {
+  if (!['screen', 'part', 'option'].includes(on.kind)) refuse('A pin sits on a wireframe: of a screen, a part or an option.');
+  const fraction = (n) => Number.isFinite(n) && n >= 0 && n <= 1;
+  const word = (t) => typeof t === 'string' && t.trim() !== '';
+  if (!(fraction(pin?.x) && fraction(pin?.y) && word(pin.label) && word(pin.target) && word(pin.state))) {
+    refuse('A pin has a spot on a drawing: x and y from 0 to 1, a label, a target and a state.');
+  }
+  const { x, y, label, target, state, part, n } = pin;
+  return { x, y, label, target, state, ...(word(part) ? { part, n: Number.isInteger(n) && n > 0 ? n : 0 } : {}) };
+}
+
+export function comment(record, { on, kind, text, pin }, who) {
   if (!COMMENT_TARGETS.includes(on?.kind) || !on.ref) refuse(`A comment is on one of: ${COMMENT_TARGETS.join(', ')}, with a ref.`);
   if (!COMMENT_KINDS.includes(kind)) refuse(`A comment is one of: ${COMMENT_KINDS.join(', ')}.`);
   requireText(text, 'A comment');
-  const args = { on, kind, text };
+  const args = { on, kind, text, ...(pin === undefined ? {} : { pin: keptPin(on, pin) }) };
   return operate(record, who, 'comment', args, (next) => {
-    args.id = addComment(next, { on: { ...on }, kind, text }, who);
+    args.id = addComment(next, { on: { ...on }, kind, text, pin: args.pin }, who);
   });
 }
 
+const CLOSED = {
+  settled: 'This comment is already settled.',
+  withdrawn: 'This comment was withdrawn.',
+  moot: 'This comment no longer applies: its step left the path.',
+};
+
+/** Why nothing more can happen on a comment, or null while it is open. */
+export const closedWhy = (comment) => CLOSED[comment.state] ?? null;
+
 function requireOpen(record, commentId) {
-  if (findComment(record, commentId).state !== 'open') refuse('This comment is already settled.');
+  const why = closedWhy(findComment(record, commentId));
+  if (why) refuse(why);
+}
+
+export const canWithdraw = (comment, by) => comment.state === 'open' && comment.author === by && comment.versions.length === 0;
+
+/** The author takes back a comment nobody has answered with a version. */
+export function withdraw(record, commentId, who) {
+  requireOpen(record, commentId);
+  const { author, versions } = findComment(record, commentId);
+  if (author !== who.by) refuse(`Only ${author} can withdraw this comment.`);
+  if (versions.length) refuse('This comment has a version, so it cannot be withdrawn. Settle it.');
+  return operate(record, who, 'withdraw', { comment: commentId }, (next) => {
+    close(next, findComment(next, commentId), 'withdrawn', who);
+    requeue(next);
+  });
 }
 
 export function reply(record, commentId, text, who) {
@@ -1108,9 +1197,17 @@ export function handOff(record, who, project) {
   const failing = readyCheck(record, project ?? {}).filter((l) => !l.pass);
   if (failing.length) refuse(`The ready check has not passed: ${failing.map((l) => `${l.label} (${l.detail})`).join('. ')}`);
   const version = specVersion(record);
-  return operate(record, who, 'hand-off', { version }, (next) => {
+  const { slice1, allowance, unit } = totals(record, project ?? {});
+  const released = project?.playbook?.acceptance === false;
+  return operate(record, who, 'hand-off', { version, released, size: slice1, spill: scenarios(record, 2).length, unit }, (next) => {
     next.handoff = { by: who.by, at: who.at, version, accepted: null };
-    if (project?.playbook?.acceptance === false) next.handoff.released = true;
+    next.handoff.limit = { n: allowance, unit };
+    next.handoff.policy = structuredClone({
+      allowance: project?.allowance,
+      playbook: project?.playbook ?? {},
+      templateText: project?.templateText ?? null,
+    });
+    if (released) next.handoff.released = true;
     startOrders(next);
   });
 }
@@ -1123,6 +1220,13 @@ export function accept(record, who) {
     next.handoff.accepted = { by: who.by, at: who.at };
     requeue(next);
   });
+}
+
+export function returnForRevision(record, version, why, who) {
+  requireSeat(who, ['engineering'], 'A named engineer returns a slice for revision.');
+  requireText(why, 'The reason for returning the slice');
+  if (!record.handoff || isReleased(record) || record.handoff.version !== version) refuse('The slice is no longer awaiting review at that version.');
+  return operate(record, who, 'return-for-revision', { version, why }, (next) => takeBack(next, {}));
 }
 
 /** A `question` is also a comment on the order's decision, and holds the orders that wait for it. */

@@ -8,8 +8,8 @@ import story from '../../kits/templates/story.js';
 import * as shared from '../../kits/templates/shared.js';
 import { blockers, schedule } from './plan.js';
 import {
-  actor, allDecisions, allFacts, assumptions, conventionLines, effects, exceptionFor, footingLine, measure, planOrders,
-  readyCheck, scenarios, slicePath, sourceWords, specVersion, standsOn, subjectWords, templateMissing, totals,
+  aboutWords, actor, allDecisions, allFacts, assumptions, commentSubjects, conventionLines, effects, exceptionFor, footingLine,
+  measure, orderComments, planOrders, readyCheck, scenarios, slicePath, sourceWords, specVersion, standsOn, templateMissing, totals,
 } from './record.js';
 
 const BUILT_IN = { gwt, ears, story, checklist };
@@ -317,7 +317,7 @@ function confirmList(record) {
 function commentList(record, state) {
   return record.comments.filter((c) => c.state === state).map((c) => ({
     author: c.author,
-    on: subjectWords(record, c.on.kind, c.on.ref),
+    on: aboutWords(record, c),
     text: oneLine(c.text),
     outcome: c.outcome === 'keep' ? 'kept as it is' : c.versions.find((v) => v.id === c.outcome)?.name ?? '',
     backers: [c.backedBy.product, c.backedBy.engineering].filter(Boolean).join(' and '),
@@ -461,9 +461,15 @@ export function renderFeature(record, project) {
   ];
   const scenario = (s, tags, notes = []) => lines.push('', ...(tags.length ? [`  ${tags.join(' ')}`] : []), `  Scenario: ${s.title}`,
     ...notes.map((note) => `    # ${note}`), `    Given ${s.givenClause}`, `    When ${s.whenClause}`, `    Then ${s.thenClause}`);
-  for (const s of c.scenarios) scenario(s, [s.system && '@system', s.standIn && '@stand-in'].filter(Boolean));
+  // Under its title, a scenario says what is still open about it.
+  const asked = record.comments.filter((x) => x.state === 'open').map((x) => ({
+    about: commentSubjects(record, x),
+    note: `Open comment from ${x.author}${x.pin ? `, at “${x.pin.label}”` : ''}: ${oneLine(x.text)}`,
+  }));
+  const open = (s) => asked.filter((x) => x.about.includes(s.id)).map((x) => x.note);
+  for (const s of c.scenarios) scenario(s, [s.system && '@system', s.standIn && '@stand-in'].filter(Boolean), open(s));
   if (c.byConvention.length) lines.push('', '  # Scenarios by convention. Nobody has to decide these.');
-  for (const s of c.byConvention) scenario(s, ['@convention'], [`By convention: ${s.source}`]);
+  for (const s of c.byConvention) scenario(s, ['@convention'], [`By convention: ${s.source}`, ...open(s)]);
   lines.push(...commented('Out of scope. Do not build.', c.outOfScope.map((o) => `${o.name}: ${o.why}`)));
   lines.push(...commented('Not decided', c.open.map((o) => o.title)));
   lines.push('', '# For engineering to confirm', ...(c.assumptions.length ? c.assumptions.map((a) => `# - ${a.text}`) : ['# Nothing is assumed.']));
@@ -592,6 +598,10 @@ export function renderOrder(record, project, orderId) {
     ...(item.personBecause ? [`A person starts this one: ${item.personBecause}.`, ''] : []),
     ...(view?.standIn ? [`This is a stand-in. Keep it simple. ${view.fullName} waits in ${c.words.slice} 2.`, ''] : []),
     ...(item.question ? section('Open question', [item.question]) : []),
+    // The question is itself a comment on the order, and is printed above.
+    ...section('Open comments', orderComments(record, order)
+      .filter((x) => !(x.on.kind === 'order' && x.text === item.question))
+      .map((x) => `- ${x.author} on ${aboutWords(record, x)}: "${oneLine(x.text)}"`)),
     ...section('Goal', [order.goal]),
     ...section('Acceptance criteria', criteria),
     ...section('States', bullets(view ? view.states.map((s) => `${s.state}: ${s.text}`) : [])),
