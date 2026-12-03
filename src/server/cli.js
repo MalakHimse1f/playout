@@ -71,7 +71,7 @@ const runLine = (r) => `${r.ok ? 'ok    ' : 'FAILED'} ${r.stage.padEnd(10)} ${se
 
 function checkLines(review) {
   return [
-    ...review.checks.map((c) => `${c.ok ? 'ok    ' : 'FAILED'} ${c.name.padEnd(8)} ${seconds(c.ms)}`),
+    ...review.checks.map((c) => (c.not_run ? `not run ${c.name.padEnd(8)} ${c.not_run}` : `${c.ok ? 'ok    ' : 'FAILED'} ${c.name.padEnd(8)} ${seconds(c.ms)}`)),
     review.checks.length ? null : 'no check commands: add "checks" to .playout/playout.json',
     review.parts ? `parts  ${review.parts.found} of ${review.parts.total} found in the source` : null,
     review.shots ? `shots  ${review.shots.ok} of ${review.shots.total} taken` : null,
@@ -124,7 +124,8 @@ const COMMANDS = {
     const lines = [
       ...result.entries.map(runLine),
       `built: ${result.built.join(', ') || 'nothing'}`,
-      result.skipped.length ? `left for a person: ${result.skipped.join(', ')}` : null,
+      result.skipped.length > result.held.length ? `left for a person: ${result.skipped.filter((id) => !result.held.includes(id)).join(', ')}` : null,
+      result.held.length ? `held: ${result.held.join(', ')}. --order <id> builds one.` : null,
       result.stopped ? `stopped: ${result.stopped.why}` : null,
     ].filter(Boolean);
     return { ok: result.ok, data: result, lines };
@@ -146,7 +147,7 @@ const COMMANDS = {
     const result = await runAttempt({ scaffold, sample, out, config, id, to, onEvent: progress, signal });
     const lines = [
       ...result.stages.map(runLine),
-      ...result.checks.map((c) => `${c.ok ? 'ok    ' : 'FAILED'} check ${c.name} ${seconds(c.ms)}`),
+      ...result.checks.map((c) => (c.not_run ? `not run check ${c.name}: ${c.not_run}` : `${c.ok ? 'ok    ' : 'FAILED'} check ${c.name} ${seconds(c.ms)}`)),
       `total  ${seconds(result.ms)}, ${result.tokens.total} tokens${result.cost_usd === null ? '' : `, $${result.cost_usd.toFixed(2)}`}`,
       result.failure ? `failed at ${result.failure.at}: ${result.failure.error}` : null,
       path.join(path.resolve(out), 'attempt.json'),

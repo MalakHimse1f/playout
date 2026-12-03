@@ -38,6 +38,7 @@ const KIT = /^\w[\w-]*$/;
 const PROJECT_FILES = ['PROJECT.md', 'AGENTS.md', 'playout.json'];
 const SIZES = ['feature', 'improvement', 'fix'];
 const FEATURE_FOLDERS = ['out', 'shots', 'compare'];
+const FEATURE_RESULTS = ['review.json', 'metrics.json'];
 
 const TYPES = {
   '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
@@ -296,6 +297,8 @@ function featureFiles(dir, id) {
       else if (entry.isFile()) found.push(`${relative}/${entry.name}`);
     }
   };
+  // The two results kept at the top of the feature first, so the cap never cuts them.
+  found.push(...FEATURE_RESULTS.filter((name) => fs.existsSync(path.join(root, name))));
   FEATURE_FOLDERS.forEach(walk);
   return found;
 }
@@ -695,7 +698,7 @@ function createApp({ share, deps }) {
         runAgent({
           ...options,
           onEvent: (event) => {
-            if (event.type === 'text') return job.event('text', { text: event.text });
+            if (event.type === 'text') return job.event('text', { text: event.text, ...options.about });
             seen.agent = event.type; // stage.js passes the text on without saying which kind it was
             return options.onEvent?.(event);
           },
@@ -709,13 +712,13 @@ function createApp({ share, deps }) {
     const ctx = openContext(dir, f, {
       deps: await jobDeps(job, seen),
       signal: job.signal,
-      onEvent: ({ type, stage: label, text }) => {
+      onEvent: ({ type, stage: label, text, ...rest }) => {
         // Notes and the stand-in's moves are about the stage that is running, not stages of their own.
         const stage = type === 'note' || type === 'auto' ? undefined : plainStage(label);
-        if (type === 'agent') return job.event(seen.agent ?? 'status', { stage, text });
+        if (type === 'agent') return job.event(seen.agent ?? 'status', { stage, text, ...rest });
         // Every stage records its run just before it says it ended, so the last run is this one's.
-        if (type === 'stage-end') job.event('usage', { stage, text, entry: ctx.record.runs.at(-1) });
-        else job.event('status', { stage, text });
+        if (type === 'stage-end') job.event('usage', { stage, text, entry: ctx.record.runs.at(-1), ...rest });
+        else job.event(type === 'check' ? 'check' : 'status', { stage, text, ...rest });
         return announce(dir, p, f, by);
       },
     });
@@ -849,6 +852,7 @@ function createApp({ share, deps }) {
         stage: 'setup',
         project: params.p,
         by: person.id,
+        request: { stage: 'setup' },
         run: async (job) => {
           const seen = {};
           const ctx = {
@@ -926,7 +930,7 @@ function createApp({ share, deps }) {
       about(request);
       const { question } = request.body;
       if (!isText(question) || question.length > 4000) throw bad('Ask a "question" of up to 4000 characters.');
-      return featureJob(request, 'ask', 'ask', (ctx) => runAsk(ctx, question));
+      return featureJob(request, 'ask', 'ask', (ctx) => runAsk(ctx, question), { stage: 'ask' });
     },
 
     draft(request) {
@@ -939,7 +943,7 @@ function createApp({ share, deps }) {
       if (thread.state !== 'open') throw conflict('This comment is already settled.');
       const target = R.versionTarget(record, thread);
       if (target.why) throw conflict(target.why); // before an agent is paid for a version nothing can hold
-      return featureJob(request, 'draft', 'draft', (ctx) => runDraft(ctx, comment, target.decision, answer || undefined));
+      return featureJob(request, 'draft', 'draft', (ctx) => runDraft(ctx, comment, target.decision, answer || undefined), { stage: 'draft' });
     },
 
     build(request) {
@@ -955,13 +959,13 @@ function createApp({ share, deps }) {
       return featureJob(request, 'build', 'build', async (ctx) => {
         const result = await runBuild(ctx, { orders: orders ?? undefined });
         return { ok: result.ok, result, error: result.stopped?.why };
-      });
+      }, { stage: 'build', ...(orders ? { orders } : {}) });
     },
 
     review(request) {
       const { project } = about(request);
       if (!project.repoDir) throw conflict('This project has no repository: set "repo" in playout.json.');
-      return featureJob(request, 'review', 'review', async (ctx) => ({ ok: true, result: await runChecks(ctx) }));
+      return featureJob(request, 'review', 'review', async (ctx) => ({ ok: true, result: await runChecks(ctx) }), { stage: 'review' });
     },
 
     async export(request) {

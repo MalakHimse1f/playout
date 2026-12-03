@@ -23,10 +23,11 @@ function batchesFor(mode, waves, inflight) {
   return waves.flatMap((wave) => chunks(wave, inflight).map((group) => group.map((id) => [id])));
 }
 
-/** Orders an agent must leave alone (a person's, or one with an open question), and all that wait on them. */
-function leftForPeople(orders, record, standIn) {
-  const asked = (o) => record.orders[o.id]?.state === 'question';
-  const left = new Set(orders.filter((o) => asked(o) || (o.owner === 'person' && !standIn)).map((o) => o.id));
+/** Orders an agent must leave alone (a person's, one with an open question, or a held one), and all that wait on them. */
+function leftForPeople(orders, record, { standIn, held }) {
+  const stored = (o) => record.orders[o.id]?.state;
+  const stops = (o) => stored(o) === 'question' || (held && stored(o) === 'held') || (o.owner === 'person' && !standIn);
+  const left = new Set(orders.filter(stops).map((o) => o.id));
   for (let grew = true; grew; ) {
     grew = false;
     for (const order of orders) {
@@ -70,10 +71,12 @@ export async function buildCall(ctx, ids, { route, stage = 'build', findings } =
   const started = Date.now();
   const core = await useCore(ctx);
   const label = `${stage} ${ids.join(', ')}`;
+  // Calls run side by side, so each says its orders on its own events.
+  const call = { ...ctx, about: { orders: ids } };
   const { build, test, screens } = ctx.project.settings.checks ?? {};
   const projectChecks = [build, test, screens].filter(Boolean);
-  emit(ctx, 'stage-start', label, `${route.provider} ${route.model ?? ''} ${route.effort ?? ''}`.trim());
-  const ask = await askForShape(ctx, {
+  emit(call, 'stage-start', label, `${route.provider} ${route.model ?? ''} ${route.effort ?? ''}`.trim());
+  const ask = await askForShape(call, {
     label,
     route,
     ...(await buildPrompt('build', { project: ctx.project, record: ctx.record, core, extra: { orders: ids, findings } })),
@@ -81,7 +84,7 @@ export async function buildCall(ctx, ids, { route, stage = 'build', findings } =
     check: (value) => core.checkStage('build', value, { commands: projectChecks }),
     tools: 'write',
     cwd: ctx.project.repoDir,
-    commands: commandsFor(ctx, label),
+    commands: commandsFor(call, label),
     // The work is already on disk: a repair only has to restate the reply.
     repairTools: 'none',
     repairContext: false,
@@ -93,17 +96,21 @@ export async function buildCall(ctx, ids, { route, stage = 'build', findings } =
 
   const reports = path.join(featureDir(ctx.projectDir, ctx.featureId), 'out', 'builds.json');
   writeJson(reports, [...readJson(reports, []), { at: now(), stage, orders: ids, reply: reply ?? null }]);
-  emit(ctx, 'stage-end', label, summary(entry));
+  emit(call, 'stage-end', label, summary(entry));
   return { ids, ok, reply, entry };
 }
 
 /**
  * Builds the open work orders: every one, or only those `orders` names, in the order of the schedule.
  * `standIn` also builds the orders marked for a person (an unattended attempt); without it they, and
- * whatever waits on them, are left and listed in `skipped`.
+ * whatever waits on them, are left and listed in `skipped`. A build of every open order also leaves the
+ * held ones and whatever waits on them: those are in `skipped` and in `held`. A named order is built
+ * though it is held.
+ * Before the first call one event says the plan of the run: `build: { steps: [[order ids]], left: [order ids] }`.
  * @param {object} ctx
  * @param {{ orders?: string[], standIn?: boolean }} [options]
- * @returns {Promise<{ ok: boolean, mode: string, built: string[], skipped: string[], stopped: null|{ orders: string[], why: string }, entries: object[] }>}
+ * @returns {Promise<{ ok: boolean, mode: string, built: string[], skipped: string[], held: string[],
+ *   stopped: null|{ orders: string[], why: string }, entries: object[] }>}
  */
 export async function runBuild(ctx, { orders: wanted, standIn = false } = {}) {
   const core = await useCore(ctx);
@@ -118,7 +125,9 @@ export async function runBuild(ctx, { orders: wanted, standIn = false } = {}) {
   if (problem) throw new Error(problem.why);
 
   const open = orders.filter((o) => ctx.record.orders[o.id]?.state !== 'done' && (!wanted || wanted.includes(o.id)));
-  const skipped = leftForPeople(open, ctx.record, standIn);
+  const skipped = leftForPeople(open, ctx.record, { standIn, held: !wanted });
+  const people = leftForPeople(open, ctx.record, { standIn });
+  const held = [...skipped].filter((id) => !people.has(id));
   const toBuild = new Set(open.filter((o) => !skipped.has(o.id)).map((o) => o.id));
   const inflight = Math.max(1, ctx.project.settings.playbook?.inflight ?? 2);
   const waves = core
@@ -126,11 +135,16 @@ export async function runBuild(ctx, { orders: wanted, standIn = false } = {}) {
     .waves.map((wave) => wave.filter((id) => toBuild.has(id)))
     .filter((wave) => wave.length);
 
-  const result = { ok: true, mode, built: [], skipped: [...skipped], stopped: null, entries: [] };
-  if (skipped.size) emit(ctx, 'note', 'build', `left for a person (or waiting on one): ${result.skipped.join(', ')}. --all builds a person's orders too.`);
+  const result = { ok: true, mode, built: [], skipped: [...skipped], held, stopped: null, entries: [] };
+  if (people.size) emit(ctx, 'note', 'build', `left for a person (or waiting on one): ${[...people].join(', ')}. --all builds a person's orders too.`);
+  if (held.length) emit(ctx, 'note', 'build', `held (or waiting on a held order): ${held.join(', ')}. A build that names an order builds it.`);
   if (!waves.length) return result;
 
-  for (const batch of batchesFor(mode, waves, inflight)) {
+  const batches = batchesFor(mode, waves, inflight);
+  const steps = batches.map((batch) => batch.flat());
+  ctx.onEvent?.({ type: 'status', stage: 'build', text: `${steps.flat().length} work order(s) in ${steps.length} step(s)`, build: { steps, left: result.skipped } });
+
+  for (const batch of batches) {
     const calls = await Promise.all(batch.map((ids) => buildCall(ctx, ids, { route })));
     for (const call of calls) {
       result.entries.push(call.entry);

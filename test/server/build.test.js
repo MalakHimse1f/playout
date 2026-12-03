@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import * as R from '../../src/core/record.js';
 import { runBuild } from '../../src/server/build.js';
 import { runPipeline } from '../../src/server/pipeline.js';
+import { actor, update } from '../../src/server/stage.js';
 import { makeFeature, outputs, readOut, reply, usage } from './helpers.js';
 
 /** A feature with its three work orders: form and history side by side, then streak, which is a person's. */
@@ -83,6 +85,50 @@ test('an order that comes back not done stops the build and keeps its question',
   assert.equal(calls().length, 2, 'streak waits on the failed order and is never started');
   assert.equal(ctx.record.orders.form.state, 'question');
   assert.deepEqual((await runBuild(ctx, { standIn: true })).skipped, ['form', 'streak']);
+});
+
+const hold = (ctx, id) => update(ctx, (record) => R.setOrderState(record, id, 'held', actor('Sam', 'engineering')));
+
+test('a held order is left by a build of every open order, and stays held while others are built', async (t) => {
+  const { ctx, calls, events } = await planned(t, { over: { playbook: { inflight: 1 } } });
+  hold(ctx, 'form');
+  const all = await runBuild(ctx);
+  assert.deepEqual(all.built, ['history']);
+  assert.deepEqual([all.skipped, all.held], [['form', 'streak'], ['form']]);
+  assert.deepEqual([ctx.record.orders.form.state, ctx.record.orders.history.state], ['held', 'done']);
+  assert.ok(events.some((e) => e.type === 'note' && /^held \(or waiting on a held order\): form\./.test(e.text)));
+  assert.ok(events.some((e) => e.type === 'note' && /^left for a person \(or waiting on one\): streak\./.test(e.text)));
+
+  const unattended = await runBuild(ctx, { standIn: true });
+  assert.deepEqual([unattended.built, unattended.held], [[], ['form', 'streak']]);
+  assert.equal(calls().length, 1);
+
+  const named = await runBuild(ctx, { orders: ['form'] });
+  assert.deepEqual([named.built, named.held], [['form'], []]);
+  assert.equal(ctx.record.orders.form.state, 'done');
+});
+
+test('an order held because its build failed waits to be named or released', async (t) => {
+  let fail = true;
+  const { ctx } = await planned(t, { over: { playbook: { inflight: 1 } }, build: () => reply(fail ? { ...outputs.build, done: false, summary: 'No.', questions: [] } : outputs.build) });
+  assert.equal((await runBuild(ctx)).ok, false);
+  assert.equal(ctx.record.orders.form.state, 'held');
+  fail = false;
+  const again = await runBuild(ctx);
+  assert.deepEqual([again.built, again.held], [['history'], ['form']]);
+  assert.equal(ctx.record.orders.form.state, 'held');
+});
+
+test('the events of a build say its plan, and each call says its orders', async (t) => {
+  const { ctx, events } = await planned(t);
+  events.length = 0;
+  await runBuild(ctx);
+  const plans = events.filter((e) => e.build);
+  assert.deepEqual(plans.map((e) => e.build), [{ steps: [['form', 'history']], left: ['streak'] }]);
+  const of = (type) => events.filter((e) => e.type === type).map((e) => [e.stage, e.orders]);
+  assert.deepEqual(of('stage-start'), [['build form', ['form']], ['build history', ['history']]]);
+  assert.deepEqual(of('stage-end').sort(), [['build form', ['form']], ['build history', ['history']]]);
+  assert.ok(events.filter((e) => e.stage?.startsWith('build ')).every((e) => e.orders?.length === 1));
 });
 
 test('a read that failed and a refused command do not hold an order back', async (t) => {

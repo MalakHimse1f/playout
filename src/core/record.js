@@ -681,9 +681,12 @@ function sweep(record) {
   prune(record);
 }
 
+// A hold someone set names who set it. One that only follows from a question does not, and goes with the question.
+const setHold = (entry) => (entry?.state === 'held' && entry.by ? entry : null);
+
 function backToDraft(record) {
   record.handoff = null;
-  record.orders = Object.fromEntries(planOrders(record).map((o) => [o.id, { state: 'draft' }]));
+  record.orders = Object.fromEntries(planOrders(record).map((o) => [o.id, setHold(record.orders[o.id]) ?? { state: 'draft' }]));
 }
 
 /**
@@ -696,6 +699,7 @@ export function applyStage(record, stageName, output, who = { by: 'agent', seat:
     next.stage[stageName] = structuredClone(output);
     sweep(next);
     if (stageName === 'layout') next.layoutFor = layoutVersion(from);
+    if (stageName === 'plan') next.orders = {}; // other work orders, even under the same ids
     const stale = stageName === 'plan' || (next.handoff && specVersion(next) !== specVersion(record));
     if (stale) backToDraft(next);
   });
@@ -974,6 +978,7 @@ export function settle(record, commentId, who) {
 const isReleased = (record) => Boolean(record.handoff && (record.handoff.accepted || record.handoff.released));
 
 // Works out which orders are held by a question, queued behind another, or ready to start.
+// An order someone put on hold stays as it is.
 function requeue(record, except) {
   const orders = planOrders(record);
   const stateOf = (id) => record.orders[id]?.state;
@@ -985,7 +990,7 @@ function requeue(record, except) {
   });
   for (const order of orders) {
     const state = stateOf(order.id) ?? 'draft';
-    if (order.id === except || state === 'done' || state === 'question') continue;
+    if (order.id === except || state === 'done' || state === 'question' || setHold(record.orders[order.id])) continue;
     if (questioned(order)) record.orders[order.id] = { state: 'held' };
     else if (isReleased(record)) record.orders[order.id] = { state: order.waits.every((id) => stateOf(id) === 'done') ? 'ready' : 'waiting' };
     else if (state === 'held') record.orders[order.id] = { state: record.handoff ? 'waiting' : 'draft' };
@@ -1002,7 +1007,7 @@ export function handOff(record, who, project) {
   return operate(record, who, 'hand-off', { version }, (next) => {
     next.handoff = { by: who.by, at: who.at, version, accepted: null };
     if (project?.playbook?.acceptance === false) next.handoff.released = true;
-    next.orders = Object.fromEntries(planOrders(next).map((o) => [o.id, { state: 'waiting' }]));
+    next.orders = Object.fromEntries(planOrders(next).map((o) => [o.id, setHold(next.orders[o.id]) ?? { state: 'waiting' }]));
     requeue(next);
   });
 }
@@ -1026,7 +1031,7 @@ export function setOrderState(record, orderId, state, who, question) {
   const args = { order: orderId, state, ...(state === 'question' ? { question } : {}) };
   return operate(record, who, 'order-state', args, (next) => {
     const before = next.orders[orderId]?.state ?? 'draft';
-    next.orders[orderId] = state === 'question' ? { state, question } : { state };
+    next.orders[orderId] = { state, ...(state === 'question' ? { question } : {}), ...(state === 'held' ? { by: who.by } : {}) };
     if (state === 'question') addComment(next, { on: { kind: 'order', ref: orderId }, kind: 'question', text: question }, who);
     requeue(next, orderId);
     return before;

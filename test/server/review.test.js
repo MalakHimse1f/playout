@@ -58,6 +58,44 @@ test('checks are run and reported with their exit code and last lines, beside pa
   assert.deepEqual(JSON.parse(readOut(ctx, 'metrics.json')).slice(-3).map((m) => m.stage), ['check:build', 'check:test', 'check:screens']);
 });
 
+test('after a failed build no further check runs: tests and screenshots are recorded as not run', async (t) => {
+  const files = { ...project, 'tools/build.mjs': 'process.exit(2)', 'tools/mark.mjs': "import fs from 'node:fs'; fs.writeFileSync('ran', '')" };
+  const { open, events, dir, id } = await planned(t, { files });
+  const ctx = open();
+  ctx.project.settings.checks = { build: 'node tools/build.mjs', test: 'node tools/mark.mjs', screens: 'node tools/mark.mjs' };
+  // Pictures of an earlier run, which must not count for this one.
+  const { shots } = folders(ctx);
+  write(shots, { 'shots.json': [{ screen: 'habit-form', target: 'iphone', state: 'portrait', file: 'old.png', ok: true }], 'old.png': 'png' });
+  events.length = 0;
+  const result = await runChecks(ctx);
+
+  assert.deepEqual(result.checks.map((c) => [c.name, c.ok, c.not_run ?? null, c.ms === 0]), [
+    ['build', false, null, false], ['test', null, 'the build failed', true], ['screens', null, 'the build failed', true],
+  ]);
+  assert.equal(result.checks[2].cmd, 'node tools/mark.mjs');
+  assert.equal(fs.existsSync(path.join(dir, 'ran')), false);
+  assert.deepEqual([result.shots.ok, result.shots.not_run], [0, 'the build failed']);
+  assert.ok(result.shots.list.every((s) => !s.ok && s.error === 'not taken: the build failed'));
+  assert.deepEqual(events.filter((e) => e.check).map((e) => [e.check.name, e.check.state, e.text.replace(/in \d+ s/, 'in N s')]), [
+    ['build', 'running', 'Build: node tools/build.mjs'],
+    ['build', 'failed', 'Build failed (exit 2) in N s'],
+    ['test', 'not_run', 'Tests not run: the build failed'],
+    ['screens', 'not_run', 'Screenshots not run: the build failed'],
+  ]);
+  assert.ok(events.filter((e) => e.check).every((e) => e.type === 'check' && e.stage === 'review'));
+  assert.deepEqual(JSON.parse(readOut(ctx, 'metrics.json')).filter((m) => m.stage.startsWith('check:')).map((m) => m.stage), ['check:build']);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, '.playout', 'features', id, 'review.json'))), result);
+});
+
+test('a review says when it compares and when the reviewing agent works', async (t) => {
+  const { open, events } = await planned(t, { routing: { review: {} } });
+  events.length = 0;
+  await runChecks(open());
+  assert.deepEqual([...new Set(events.filter((e) => e.step).map((e) => e.step))], ['compare', 'reviewer']);
+  const reviewer = events.filter((e) => e.step === 'reviewer');
+  assert.deepEqual([reviewer[0].type, reviewer.at(-1).type], ['stage-start', 'stage-end']);
+});
+
 test('a missing browser leaves the checks standing and says why there are no pictures', async (t) => {
   const { ctx } = await planned(t);
   ctx.deps = { ...ctx.deps, sheets: { renderWires: async () => { throw new Error('no browser found'); } } };
@@ -148,7 +186,7 @@ test('a stop during a check ends the review: no further check, no picture, no ag
     signal: stop.signal,
     onEvent: (event) => {
       events.push(event);
-      if (event.type === 'check-start') setTimeout(() => stop.abort(), 200);
+      if (event.check?.state === 'running') setTimeout(() => stop.abort(), 200);
     },
   });
   ctx.project.settings.checks = { build: 'node tools/slow.mjs', test: 'node tools/mark.mjs', screens: 'node tools/mark.mjs' };
@@ -157,7 +195,7 @@ test('a stop during a check ends the review: no further check, no picture, no ag
   sheets.calls.length = 0;
 
   await assert.rejects(runChecks(ctx), /the review was stopped/);
-  assert.deepEqual(events.filter((e) => e.type === 'check-start').map((e) => e.stage), ['build']);
+  assert.deepEqual(events.filter((e) => e.type === 'check').map((e) => [e.check.name, e.check.state]), [['build', 'running'], ['build', 'failed']]);
   assert.equal(fs.existsSync(path.join(dir, 'ran')), false);
   assert.deepEqual(sheets.calls, []);
   assert.equal(agent.calls.length, before);

@@ -156,6 +156,8 @@ export async function runPipeline(ctx, { from, to, auto = false } = {}) {
     result.stopped = { stage: current, why: error.message };
   }
   if (result.stopped) emit(ctx, 'note', result.stopped.stage, `stopped: ${result.stopped.why}`);
+  // Drawing every screen takes a while. A stopped run keeps the name of the stage it stopped in.
+  else emit(ctx, 'status', 'export', 'writing the files and drawing the screens');
   try {
     await exportOutputs(ctx);
   } catch (error) {

@@ -52,7 +52,8 @@ export function routeFor(ctx, name) {
   return route;
 }
 
-export const emit = (ctx, type, stage, text) => ctx.onEvent?.({ type, stage, text });
+/** `ctx.about` is what the stage label cannot say about a call: it goes out with every event of that call. */
+export const emit = (ctx, type, stage, text) => ctx.onEvent?.({ type, stage, text, ...ctx.about });
 
 export const now = () => new Date().toISOString();
 
@@ -205,6 +206,7 @@ export async function askForShape(ctx, { label, route, system, prompt, shape, ch
       commands: callTools === 'write' ? commands : undefined,
       timeoutMs: route.timeout_ms ?? (tools === 'write' ? BUILD_TIMEOUT_MS : STAGE_TIMEOUT_MS),
       signal: ctx.signal,
+      about: ctx.about,
       onEvent: (e) => e.type !== 'text' && emit(ctx, 'agent', label, e.text),
     });
 

@@ -83,7 +83,8 @@ A project is any folder with a `.playout/` folder in it. The registry of known p
   extra: { decisions: [], options: { [decisionId]: [] } },       // added later by versions
   comments: [Comment],
   handoff: null | { by, at, version, accepted: null | { by, at } },
-  orders: { [orderId]: { state, question? } },                   // state: 'draft'|'waiting'|'ready'|'held'|'question'|'done'
+  orders: { [orderId]: { state, question?, by? } },              // state: 'draft'|'waiting'|'ready'|'held'|'question'|'done'
+                                                                 // by: who put it on hold (a person, or `agent` after a failed build)
   runs: [RunEntry] }
 
 Comment  = { id, on: { kind, ref }, kind, author, seat, text, at, replies: [{ author, seat, text, at }],
@@ -132,6 +133,8 @@ assumptions(record)                              // every `assumed` footing the 
 readyCheck(record, project)                      // [{ id, label, pass, detail }]
 specVersion(record)                              // short hash of what slice 1 decided
 ```
+A hold set with `setOrderState` stays until `setOrderState` replaces it: hand-off, acceptance, other orders and a changed spec leave it, and only a new plan drops it. An order that is `held` without `by` only waits behind a question, and is released with it.
+
 Rules that live here: a fact must be confirmed before any decision can be chosen; a ruled-out option cannot be chosen; a change to a decision that is handed off, settled, or has an open comment goes through a version both seats back; agents cannot back.
 
 `fitCut` never cuts a scenario by convention, and never moves a `must: true` decision to slice 2. `fitCut`: while slice 1 is over the allowance, (1) take the chosen option whose switch to its thin option saves the most, where `builds_on` allows it; (2) when no switch is left, move the last `must: false` decision on the path to slice 2 together with the decisions that need it; (3) if still over, `{ stuck: true }`.
@@ -191,13 +194,16 @@ createFeature(projectDir, { brief, title, id, size, who })   // who = { by, seat
 runBuild(ctx, { orders, standIn })   // work orders → agents with tools:'write' in the repository. mode: 'per-order' | 'waves' | 'single'
                                // orders: ids to build, else every open one. One that waits for an order neither done nor named
                                // is refused before any agent starts (orderProblem(record, ids) says why)
+                               // a build of every open order leaves held ones and what waits on them (`held`, also in `skipped`);
+                               // a named order is built though it is held
 // review.js
 runChecks(ctx)                 // build, test, screens commands; parts report; wires and compare sheets. When ctx.signal aborts it
                                // starts nothing further, throws "the review was stopped" and leaves review.json as it was
+                               // after a failed build the test and screenshot commands are not started (section 7)
 // raster.js
 htmlToPng(html, { width, height, out })     // headless Chrome from the command line
 ```
-`ctx = { projectDir, featureId, project, record, routing, onEvent }`.
+`ctx = { projectDir, featureId, project, record, routing, onEvent }`. `onEvent` gets `{ type, stage, text }`, and on some events the fields section 10 lists for `job` events (`orders`, `build`, `check`, `step`).
 
 Stage prompt = `guidance/STEERING.md` + `guidance/stages/<stage>.md` (+ `guidance/wire.md` for stages that draw or read drawings: decisions, layout, draft, build, review) as the system text; the user text is the project files, the inputs the stage guide lists, and the output shape from `describe()`.
 
@@ -227,11 +233,13 @@ playout providers                         what is installed and signed in
 ```
 It writes `<out>/<screen>__<target>__<state>.png` and `<out>/shots.json` (`[{ screen, target, state, ok, file, ms, error? }]`).
 
+A review runs `checks.build`, `checks.test` and `checks.screens` in that order. After a failed build the other two are not started, since they cannot pass without it. In `review.json` a check is `{ name, cmd, ok, code, ms, timed_out, output }`; one that was not started has `ok: null`, `ms: 0` and `not_run`, the reason, and counts as neither passed nor failed. The screenshot report then carries `not_run` too, and pictures of an earlier run are removed.
+
 ## 8. An attempt (the measuring loop)
 
 ```
 <out>/
-  attempt.json      { id, config, started, ended, ms, tokens, cost_usd, stages: [RunEntry], checks: [{ name, ok, ms }], parts: { found, total }, shots: { ok, total } }
+  attempt.json      { id, config, started, ended, ms, tokens, cost_usd, stages: [RunEntry], checks: [{ name, ok, ms, not_run? }], parts: { found, total }, shots: { ok, total } }
   brief.md  app/  out/  shots/  compare/  metrics.json  review.json
   judges/<model>.json
 ```
@@ -314,7 +322,8 @@ POST /api/projects/:p/setup/apply             { changes } → project           
                                               objects (`why` may be left out); 409 when a template is no longer `before`
 
 POST /api/projects/:p/features                { brief, title?, size? } → { record }
-GET  /api/projects/:p/features/:f             { record, log: [last 200 entries], files: [names in out/, shots/, compare/],
+GET  /api/projects/:p/features/:f             { record, log: [last 200 entries], files: [review.json and metrics.json when there,
+                                                then the names in out/ (out/builds.json is the build replies), shots/, compare/],
                                                 jobs: [running jobs of this feature: RunningJob] }
 POST /api/projects/:p/features/:f/op          { op, args } → { record }                   one record.js operation; `who` comes from the session
 POST /api/projects/:p/features/:f/run         { stage } | { from, to } | { auto: true } → { job }
@@ -328,7 +337,8 @@ POST /api/projects/:p/features/:f/review      {} → { job }
 POST /api/projects/:p/features/:f/export      {} → { files }
 GET  /files/:p/:f/*                           a file of the feature folder (out/, shots/, compare/)
 
-GET  /api/jobs/:id                            { id, kind, stage, state: 'running'|'done'|'failed'|'stopped', started, ended?, events: [...], result?, error? }
+GET  /api/jobs/:id                            { id, kind, stage, state: 'running'|'done'|'failed'|'stopped', started, ended?, request?,
+                                                events: [...], result?, error? }
 POST /api/jobs/:id/stop
 
 GET  /api/share                               { on, url?, seats: [{ id, name, seat }] }      owner only
@@ -339,13 +349,20 @@ GET  /api/events?project=:p&feature=:f        server-sent events
 
 Server-sent events
 ```
-event: job       { id, kind, stage, state, type: 'status'|'text'|'tool'|'usage'|'done', text?, entry? }   entry is the RunEntry when a stage ends
+event: job       { id, kind, stage, state, type: 'status'|'text'|'tool'|'usage'|'check'|'done', text?, entry?,
+                   orders?, build?, check?, step?, request? }                     entry is the RunEntry when a stage ends
                  RunningJob = { id, kind, stage, state: 'running', type: 'status', started, request?, events: [job events so far] }
 event: record    { feature, version, by }       somebody changed the record: fetch it again
 event: presence  { people: [{ name, seat, feature? }] }
 ```
 One job per feature runs at a time; a second request gets a 409 naming the running one. Jobs live in memory; their RunEntry is in the record.
 
-A reload loses nothing: the feature reply lists the feature's running jobs, and a client that connects to the event stream is told, before anything live, every running job the stream would hear, as a `job` event carrying a `RunningJob`. `request` is what a `run` job was asked to run (`{ stage }` or `{ from?, to?, auto? }`). A client takes a job with `events` as the whole story and rebuilds it from them. A job keeps its last 500 events, and never drops one that carries a RunEntry.
+A job's `kind` is `run`, `ask`, `draft`, `build`, `review` or `setup`. `stage` is a plain stage name: a record stage, `export` (the end of a pipeline run, which writes the files and draws the screens), `build` or `fix`, `review`, `ask`, `draft` or `setup`. Beside it, an event may say:
+- `orders: [id]` on every event of a build or fix call: the work orders of that call. Calls run side by side.
+- `build: { steps: [[id]], left: [id] }` once, before a build's first call: the orders of each step, in the order the steps run, and the orders the build leaves.
+- `check: { name: 'build'|'test'|'screens', state: 'running'|'passed'|'failed'|'not_run', command, ms?, why? }` on a `check` event: one check of a review. `stage` stays `review`.
+- `step: 'compare' | 'reviewer'` on a review's events: it is holding the build against the wireframes, or the reviewing agent is at work.
+
+A reload loses nothing: the feature reply lists the feature's running jobs, and a client that connects to the event stream is told, before anything live, every running job the stream would hear, as a `job` event carrying a `RunningJob`. `request` is what the job was asked to do, on the job and on each live event: `{ stage }` or `{ from?, to?, auto? }` for a `run`, `{ stage: 'build', orders? }` for a build, and `{ stage }` alone for the rest. A client takes a job with `events` as the whole story and rebuilds it from them. A job keeps its last 500 events, and never drops one that carries a RunEntry, a `build` or a `check`.
 
 Never served: anything outside the four static roots and a feature's own folder. A path with `..` is refused.

@@ -75,7 +75,7 @@ function collect(out, app, featureId) {
     tokens: totalTokens(record.runs),
     cost_usd: costs.length ? costs.reduce((a, b) => a + b, 0) : null,
     stages: record.runs,
-    checks: (review?.checks ?? []).map(({ name, ok, ms }) => ({ name, ok, ms })),
+    checks: (review?.checks ?? []).map(({ name, ok, ms, not_run }) => ({ name, ok, ms, ...(not_run ? { not_run } : {}) })),
     parts: { found: review?.parts?.found ?? 0, total: review?.parts?.total ?? 0 },
     shots: { ok: review?.shots?.ok ?? 0, total: review?.shots?.total ?? 0 },
   };

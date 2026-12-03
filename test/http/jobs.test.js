@@ -4,7 +4,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 
 import { createJobs } from '../../src/server/jobs.js';
-import { reply } from '../server/helpers.js';
+import { outputs, reply } from '../server/helpers.js';
 import { call, finished, ground, interactive, listen, world } from './helpers.test.js';
 
 const readRecord = async (server, base) => (await call(server, 'GET', base)).json.record;
@@ -300,8 +300,36 @@ test('work orders are built, all of them or the ones named', async (t) => {
   assert.deepEqual(rest.result.built, ['form']);
   assert.deepEqual(rest.result.skipped, ['streak']);
   assert.equal(rest.events.find((e) => e.entry).entry.stage, 'build');
+  assert.deepEqual(rest.events.find((e) => e.build).build, { steps: [['form']], left: ['streak'] });
+  assert.deepEqual([rest.events.find((e) => e.entry).orders, one.events.find((e) => e.entry).orders], [['form'], ['history']]);
   record = await readRecord(server, base);
   assert.equal(record.orders.form.state, 'done');
+});
+
+test('a running build says what was asked, and each of its events says its orders', async (t) => {
+  const stage = held(outputs.build);
+  const script = {
+    build: (opts) => {
+      opts.onEvent({ type: 'tool', text: 'Edit Form.swift' });
+      opts.onEvent({ type: 'text', text: 'Writing the form.' });
+      return stage.script(opts);
+    },
+  };
+  const { server, base, p, f } = await world(t, { ready: true, script });
+  const stream = listen(t, server, `?project=${p}&feature=${f}`);
+  await stream.opened;
+  const { job } = (await post(server, `${base}/build`, { orders: ['history'] })).json;
+  assert.deepEqual(job.request, { stage: 'build', orders: ['history'] });
+  await stage.running;
+
+  const [running] = (await call(server, 'GET', base)).json.jobs;
+  assert.deepEqual(running.request, { stage: 'build', orders: ['history'] });
+  assert.deepEqual(running.events.filter((e) => ['tool', 'text'].includes(e.type)).map((e) => [e.type, e.stage, e.orders]), [['tool', 'build', ['history']], ['text', 'build', ['history']]]);
+  const live = await stream.until((events) => events.find((e) => e.event === 'job' && e.data.build), 'the plan of the build');
+  assert.deepEqual([live.data.request, live.data.build], [running.request, { steps: [['history']], left: [] }]);
+
+  stage.release();
+  await finished(server, job.id);
 });
 
 test('building needs a plan and a repository', async (t) => {
@@ -311,12 +339,38 @@ test('building needs a plan and a repository', async (t) => {
   assert.match(response.json.error, /plan/);
 });
 
-test('a review runs the checks', async (t) => {
+test('a review runs the checks, and tells of each as a check', async (t) => {
   const { server, base } = await world(t, { ready: true, over: { checks: { test: 'node -e "process.exit(0)"' } } });
   const job = await finished(server, (await post(server, `${base}/review`)).json.job.id);
   assert.equal(job.state, 'done', job.error);
+  assert.deepEqual(job.request, { stage: 'review' });
   assert.deepEqual(job.result.checks.map((c) => [c.name, c.ok]), [['test', true]]);
+  assert.deepEqual(job.events.filter((e) => e.check).map((e) => [e.type, e.stage, e.check.name, e.check.state]), [['check', 'review', 'test', 'running'], ['check', 'review', 'test', 'passed']]);
+  assert.deepEqual([...new Set(job.events.map((e) => e.stage))], ['review'], 'a check is not a stage');
   assert.ok((await call(server, 'GET', base)).json.files.some((f) => f.startsWith('out/')));
+});
+
+test('the feature lists the files a build and a review leave', async (t) => {
+  const { server, base } = await world(t, { ready: true, over: { checks: { test: 'node -e "process.exit(0)"' } } });
+  const listed = async () => (await call(server, 'GET', base)).json.files.filter((f) => ['review.json', 'metrics.json', 'out/builds.json'].includes(f)).sort();
+  assert.ok(!(await listed()).includes('review.json'));
+  await finished(server, (await post(server, `${base}/build`, { orders: ['history'] })).json.job.id);
+  await finished(server, (await post(server, `${base}/review`)).json.job.id);
+  assert.deepEqual(await listed(), ['metrics.json', 'out/builds.json', 'review.json']);
+});
+
+test('a job never drops a build\'s plan or how a check went', async () => {
+  const jobs = createJobs({ publish: () => {} });
+  const job = jobs.start({ scope: 'a', kind: 'build', stage: 'build', run: async (handle) => {
+    handle.event('status', { build: { steps: [['form']], left: [] } });
+    handle.event('check', { check: { name: 'build', state: 'passed' } });
+    for (let i = 0; i < 700; i++) handle.event('status', { text: String(i) });
+    return { ok: true };
+  } });
+  await job.settled;
+  const { events } = jobs.view(job);
+  assert.equal(events.length, 500);
+  assert.deepEqual([events[0].build.steps, events[1].check.name], [[['form']], 'build']);
 });
 
 test('jobs keep only their last 500 events', async () => {
@@ -348,7 +402,7 @@ test('job events name plain stages, whatever the work is labelled inside', async
   const { server, base } = await world(t);
   const auto = await finished(server, (await post(server, `${base}/run`, { auto: true })).json.job.id);
   const stages = [...new Set(auto.events.map((e) => e.stage))];
-  assert.deepEqual(stages, ['ground', 'research', 'facts', 'decisions', 'layout', 'plan'], 'the stand-in and the export are not stages');
+  assert.deepEqual(stages, ['ground', 'research', 'facts', 'decisions', 'layout', 'plan', 'export'], 'the stand-in is not a stage; writing the files at the end is one');
   assert.ok(auto.events.some((e) => e.text?.includes('thin version') || e.text?.includes('later slice')), 'but what they did is told');
   const built = await finished(server, (await post(server, `${base}/build`)).json.job.id);
   assert.deepEqual([...new Set(built.events.map((e) => e.stage))], ['build']);
@@ -390,7 +444,7 @@ test('a stopped review ends as stopped and runs no further check', async (t) => 
   const files = { 'slow.mjs': 'setTimeout(() => {}, 60000)', 'mark.mjs': "import fs from 'node:fs'; fs.writeFileSync('ran', '')" };
   const { server, base, dir } = await world(t, { ready: true, files, over: { checks: { build: 'node slow.mjs', test: 'node mark.mjs' } } });
   const { id } = (await post(server, `${base}/review`)).json.job;
-  for (let i = 0; i < 500 && !(await call(server, 'GET', `/api/jobs/${id}`)).json.events.some((e) => e.text === 'node slow.mjs'); i++) {
+  for (let i = 0; i < 500 && !(await call(server, 'GET', `/api/jobs/${id}`)).json.events.some((e) => e.check?.state === 'running'); i++) {
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
   await post(server, `/api/jobs/${id}/stop`);

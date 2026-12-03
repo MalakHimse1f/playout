@@ -124,27 +124,41 @@ export function runCommand(command, { cwd, timeoutMs, signal }) {
   });
 }
 
+const CHECK_LABELS = { build: 'Build', test: 'Tests', screens: 'Screenshots' };
+const BUILD_FAILED = 'the build failed';
+
+/** One check's news, as a field of its own: a check is not a stage. `state` is running, passed, failed or not_run. */
+const emitCheck = (ctx, check, said) => ctx.onEvent?.({ type: 'check', stage: 'review', text: `${CHECK_LABELS[check.name]}${said}`, check });
+
 /** After a stop nothing further starts. The job, or the command line, reports the review as stopped. */
 function stopIfAsked(ctx) {
   if (ctx.signal?.aborted) throw new Error('the review was stopped');
 }
 
+/**
+ * The project's commands, one after the other. After a failed build the others are not started, since they
+ * cannot pass without it: each is listed with `ok: null` and `not_run`, the reason.
+ */
 async function runProjectChecks(ctx) {
   const commands = ctx.project.settings.checks ?? {};
   const layout = ctx.record.stage.layout;
   const results = [];
   for (const name of ['build', 'test', 'screens']) {
-    let command = commands[name];
-    if (!command || (name === 'screens' && !layout)) continue;
+    const configured = commands[name];
+    if (!configured || (name === 'screens' && !layout)) continue;
     stopIfAsked(ctx);
-    if (name === 'screens') {
-      fs.rmSync(folders(ctx).shots, { recursive: true, force: true }); // never count an earlier run's pictures
-      command = `${command} "${writeScreensManifest(ctx)}"`;
+    if (name === 'screens') fs.rmSync(folders(ctx).shots, { recursive: true, force: true }); // never count an earlier run's pictures
+    if (results.some((r) => r.name === 'build' && !r.ok)) {
+      results.push({ name, cmd: configured, ok: null, not_run: BUILD_FAILED, code: null, ms: 0, timed_out: false, output: '' });
+      emitCheck(ctx, { name, state: 'not_run', command: configured, why: BUILD_FAILED }, ` not run: ${BUILD_FAILED}`);
+      continue;
     }
-    emit(ctx, 'check-start', name, command);
+    const command = name === 'screens' ? `${configured} "${writeScreensManifest(ctx)}"` : configured;
+    emitCheck(ctx, { name, state: 'running', command: configured }, `: ${command}`);
     const result = { name, ...(await runCommand(command, { cwd: ctx.project.repoDir, timeoutMs: commands.timeout_ms ?? CHECK_TIMEOUT_MS, signal: ctx.signal })) };
     addMetric(ctx.projectDir, ctx.featureId, { stage: `check:${name}`, at: now(), ok: result.ok, ms: result.ms });
-    emit(ctx, 'check-end', name, `${result.ok ? 'passed' : `failed (exit ${result.code})`} in ${Math.round(result.ms / 1000)} s`);
+    const state = result.ok ? 'passed' : 'failed';
+    emitCheck(ctx, { name, state, command: configured, ms: result.ms }, ` ${result.ok ? state : `failed (exit ${result.code})`} in ${Math.round(result.ms / 1000)} s`);
     results.push(result);
   }
   return results;
@@ -163,18 +177,20 @@ export function partsReport(repoDir, parts) {
   return { found: list.filter((p) => p.found).length, total: list.length, list };
 }
 
-function shotsReport(shotsDir, layout) {
+/** `notRun` is why the screenshot command was not started, if it was not. */
+function shotsReport(shotsDir, layout, notRun) {
   const taken = readJson(path.join(shotsDir, 'shots.json'), []);
   const list = layout.screens.flatMap((screen) =>
     screen.states.map(({ target, state }) => {
       const shot = taken.find((s) => s.screen === screen.id && s.target === target && s.state === state);
       const file = shot?.file ? path.resolve(shotsDir, path.basename(shot.file)) : null;
       const ok = Boolean(shot?.ok && file && fs.existsSync(file));
-      const error = ok ? undefined : (shot?.error ?? (shot ? 'the picture file is missing' : 'not in shots.json'));
+      const missing = shot?.error ?? (shot ? 'the picture file is missing' : 'not in shots.json');
+      const error = ok ? undefined : notRun ? `not taken: ${notRun}` : missing;
       return { screen: screen.id, target, state, ok, ...(file ? { file: path.basename(file) } : {}), ...(error ? { error } : {}) };
     }),
   );
-  return { ok: list.filter((s) => s.ok).length, total: list.length, list };
+  return { ok: list.filter((s) => s.ok).length, total: list.length, list, ...(notRun ? { not_run: notRun } : {}) };
 }
 
 /** One pass of everything a program can tell about the build. */
@@ -182,10 +198,11 @@ async function measure(ctx) {
   const layout = ctx.record.stage.layout;
   const checks = await runProjectChecks(ctx);
   stopIfAsked(ctx);
+  if (layout) ctx.onEvent?.({ type: 'status', stage: 'review', text: 'comparing the parts and screens with the wireframes', step: 'compare' });
   return {
     checks,
     parts: layout ? partsReport(ctx.project.repoDir, layout.parts) : null,
-    shots: layout ? shotsReport(folders(ctx).shots, layout) : null,
+    shots: layout ? shotsReport(folders(ctx).shots, layout, checks.find((c) => c.name === 'screens')?.not_run) : null,
     pictures: layout ? await drawPictures(ctx, { compare: true }) : null,
   };
 }
@@ -197,13 +214,14 @@ async function reviewAgent(ctx, measured) {
   const core = await useCore(ctx);
   const route = routeFor(ctx, 'review');
   const { shots, compare } = folders(ctx);
-  emit(ctx, 'stage-start', 'review', `${route.provider} ${route.model ?? ''} ${route.effort ?? ''}`.trim());
+  const reviewer = { ...ctx, about: { step: 'reviewer' } };
+  emit(reviewer, 'stage-start', 'review', `${route.provider} ${route.model ?? ''} ${route.effort ?? ''}`.trim());
   const extra = {
-    checks: measured.checks.map(({ name, ok, code, output }) => ({ name, ok, code, output: ok ? undefined : output })),
+    checks: measured.checks.map(({ name, ok, code, output, not_run }) => (not_run ? { name, not_run } : { name, ok, code, output: ok ? undefined : output })),
     parts: { found: measured.parts.found, total: measured.parts.total, missing: measured.parts.list.filter((p) => !p.found).map((p) => p.id) },
     shots: { folder: shots, taken: measured.shots.list },
   };
-  const ask = await askForShape(ctx, {
+  const ask = await askForShape(reviewer, {
     label: 'review',
     route,
     ...(await buildPrompt('review', { project: ctx.project, record: ctx.record, core, extra })),
@@ -215,7 +233,7 @@ async function reviewAgent(ctx, measured) {
     addDirs: [shots, compare].filter((dir) => fs.existsSync(dir)),
   });
   const entry = recordRun(ctx, { stage: 'review', started, asks: [ask], ok: ask.ok });
-  emit(ctx, 'stage-end', 'review', summary(entry));
+  emit(reviewer, 'stage-end', 'review', summary(entry));
   return ask.ok ? ask.value : { error: entry.errors.at(-1) };
 }
 

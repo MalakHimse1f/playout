@@ -15,13 +15,14 @@ export class Busy extends Error {
 }
 
 /** What a client sees of a job. */
-const view = ({ id, kind, stage, state, started, ended, events, result, error }) => ({
+const view = ({ id, kind, stage, state, started, ended, request, events, result, error }) => ({
   id,
   kind,
   stage,
   state,
   started,
   ...(ended ? { ended } : {}),
+  ...(request ? { request } : {}),
   events: [...events],
   ...(result === undefined ? {} : { result }),
   ...(error ? { error } : {}),
@@ -39,7 +40,11 @@ export function createJobs({ publish }) {
   const jobs = new Map();
   const live = () => [...jobs.values()].filter((j) => j.state === 'running');
 
-  function record(job, type, { stage, text, entry } = {}) {
+  // What a stage cost, the plan of a build and how each check went: a client that arrives later counts and draws from these.
+  const lasting = (event) => event.entry || event.build || event.check;
+
+  /** `about` is what only some events say, such as the orders of a build call or the check a review runs. */
+  function record(job, type, { stage, text, entry, ...about } = {}) {
     if (stage) job.stage = stage;
     const event = {
       id: job.id,
@@ -49,11 +54,15 @@ export function createJobs({ publish }) {
       type,
       ...(text ? { text: String(text).slice(0, TEXT_LIMIT) } : {}),
       ...(entry ? { entry } : {}),
+      ...about,
     };
     job.events.push(event);
-    // What a stage cost is never dropped: a client that arrives later counts it from here.
-    if (job.events.length > KEPT_EVENTS) job.events.splice(job.events.findIndex((e) => !e.entry), 1);
-    publish(job, event);
+    if (job.events.length > KEPT_EVENTS) {
+      const spare = job.events.findIndex((e) => !lasting(e));
+      if (spare >= 0) job.events.splice(spare, 1);
+    }
+    // A client that first hears of a job from a live event also learns what was asked.
+    publish(job, job.request ? { ...event, request: job.request } : event);
   }
 
   function finish(job, outcome) {

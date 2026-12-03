@@ -528,6 +528,41 @@ test('an answer that changes the spec sends the slice back to draft', () => {
   assert.ok(Object.values(states(changed)).every((s) => s === 'draft'));
 });
 
+test('an order someone put on hold stays held until it is released', () => {
+  const held = R.setOrderState(accepted(), 'history', 'held', eng).record;
+  assert.deepEqual(held.orders.history, { state: 'held', by: 'Dev' });
+  const moved = R.setOrderState(held, 'app-shell', 'done', agent).record;
+  assert.deepEqual([states(moved).history, states(moved).frequency], ['held', 'ready']);
+
+  const settled = run(moved,
+    (r) => R.setOrderState(r, 'app-shell', 'question', eng, 'Which day starts the week?'),
+    (r) => R.back(r, 'c1', 'keep', product),
+    (r) => R.back(r, 'c1', 'keep', eng),
+    (r) => R.settle(r, 'c1', product));
+  assert.equal(states(settled).history, 'held');
+
+  assert.equal(states(R.setOrderState(settled, 'history', 'waiting', eng).record).history, 'waiting');
+});
+
+test('a hold is kept through hand-off, acceptance and a change of the spec, and a new plan drops it', () => {
+  const early = R.setOrderState(fixture(), 'history', 'held', eng).record;
+  const sent = R.handOff(early, product, project()).record;
+  assert.equal(states(sent).history, 'held');
+  assert.equal(states(R.accept(sent, eng).record).history, 'held');
+
+  const changed = run(R.accept(sent, eng).record,
+    (r) => R.setOrderState(r, 'frequency', 'question', eng, 'Is a month needed?'),
+    (r) => R.addVersion(r, 'c1', smaller, agent),
+    (r) => R.back(r, 'c1', 'smaller', product),
+    (r) => R.back(r, 'c1', 'smaller', eng),
+    (r) => R.settle(r, 'c1', product));
+  assert.equal(changed.handoff, null);
+  assert.deepEqual([states(changed).history, states(changed).frequency], ['held', 'draft']);
+
+  const planned = R.applyStage(changed, 'plan', structuredClone(changed.stage.plan)).record;
+  assert.ok(Object.values(states(planned)).every((s) => s === 'draft'));
+});
+
 test('applyStage stores output and clears choices that refer to nothing', () => {
   const before = fixture();
   const output = structuredClone(before.stage.decisions);
