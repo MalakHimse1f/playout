@@ -18,8 +18,44 @@ export const TEMPLATE_PATH = /^templates\/[A-Za-z0-9][A-Za-z0-9._-]*\.md$/;
 // A set-up proposal may write one such template beside its changes to the three project files.
 const SETUP_SHAPE = { ...STAGES.setup, 'template?': { path: 'string', why: 'string', text: 'string' } };
 
+// Registration seams so Wave 2/3 packages add optional shape keys or semantic checks without editing validate.js.
+const SHAPE_EXTENSIONS = new Map(); // stageName -> Map<id, Record<string, shape>>
+const STAGE_CHECKS = new Map();     // stageName -> Map<id, (report, out, ctx) => void>
+
+/** Registers optional (`key?`) fields on a stage output shape. */
+export function registerShapeExtension(stageName, id, fields) {
+  if (!Object.hasOwn(STAGES, stageName)) throw new Error(`Unknown stage "${stageName}".`);
+  if (!isObject(fields) || Object.keys(fields).some((k) => !k.endsWith('?'))) {
+    throw new Error('Shape extensions must add optional keys ending with "?".');
+  }
+  if (!SHAPE_EXTENSIONS.has(stageName)) SHAPE_EXTENSIONS.set(stageName, new Map());
+  SHAPE_EXTENSIONS.get(stageName).set(id, { ...fields });
+}
+
+export function unregisterShapeExtension(stageName, id) {
+  SHAPE_EXTENSIONS.get(stageName)?.delete(id);
+}
+
+/** Registers an extra semantic check for a stage. */
+export function registerStageCheck(stageName, id, fn) {
+  if (!Object.hasOwn(STAGES, stageName)) throw new Error(`Unknown stage "${stageName}".`);
+  if (typeof fn !== 'function') throw new Error('Stage check must be a function.');
+  if (!STAGE_CHECKS.has(stageName)) STAGE_CHECKS.set(stageName, new Map());
+  STAGE_CHECKS.get(stageName).set(id, fn);
+}
+
+export function unregisterStageCheck(stageName, id) {
+  STAGE_CHECKS.get(stageName)?.delete(id);
+}
+
 /** The shape a stage's reply has to have. */
-export const stageShape = (name) => (name === 'setup' ? SETUP_SHAPE : STAGES[name]);
+export function stageShape(name) {
+  const base = name === 'setup' ? SETUP_SHAPE : STAGES[name];
+  if (!base) return undefined;
+  const extra = SHAPE_EXTENSIONS.get(name);
+  if (!extra?.size) return base;
+  return Object.assign({}, base, ...extra.values());
+}
 
 const ID = /^[a-z0-9][a-z0-9-]*$/;
 
@@ -704,6 +740,9 @@ function ask(report, out, { project }) {
     if (!line.shows.trim()) report(`per_target[${i}].shows`, 'say what it shows, or the nearest thing when there is no equivalent');
   });
   out.adds.forEach((add, i) => checkCost(report, add.cost, `adds[${i}].cost`));
+  if (out.proposal) {
+    out.proposal.additions.forEach((add, i) => checkCost(report, add.cost, `proposal.additions[${i}].cost`));
+  }
   if (project?.research === 'recall' && out.footing !== 'assumed') report('footing', 'nothing was read in recall mode; use "assumed"');
   if (out.footing === 'read' && !out.sources.length) report('sources', 'an answer you read names its sources');
 }
@@ -761,6 +800,7 @@ export function checkStage(stageName, output, ctx = {}) {
   const problems = [];
   const report = (path, msg) => problems.push({ path, msg });
   CHECKS[stageName](report, output, ctx);
+  for (const check of STAGE_CHECKS.get(stageName)?.values() ?? []) check(report, output, ctx);
   if (WRITTEN.includes(stageName)) checkWriting(report, output);
   return problems;
 }

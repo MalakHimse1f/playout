@@ -22,6 +22,36 @@ const ORDER_STATES = ['draft', 'waiting', 'ready', 'held', 'question', 'done'];
 const STORED_STAGES = ['ground', 'research', 'facts', 'decisions', 'layout', 'plan'];
 const NO_REPOSITORY = 'No repository was read. Nothing is known yet about how this will be built.';
 
+export const RECORD_EXT_VERSION = 1;
+export const HANDOFF_SNAPSHOT_VERSION = 1;
+export const KIT_CATEGORIES = ['components', 'devices', 'surfaces', 'presets'];
+export const DEFAULT_STEPS = ['brief', 'research', 'decide', 'scope', 'layout', 'spec', 'backlog'];
+export const PROTECTED_STEPS = ['research', 'decide'];
+
+// Registration seams so Wave 2/3 packages extend ready checks and policy rules without editing record.js.
+const READY_CHECK_EXTENSIONS = new Map(); // id -> (record, project, opts) => ReadyLine[]
+const POLICY_ADAPTERS = new Map();        // id -> { effectiveSteps?, checkBacking?, checkSettle? }
+
+export function registerReadyCheck(id, fn) {
+  if (typeof id !== 'string' || !id.trim()) throw new Error('Ready check id must be a nonempty string.');
+  if (typeof fn !== 'function') throw new Error('Ready check must be a function.');
+  READY_CHECK_EXTENSIONS.set(id, fn);
+}
+
+export function unregisterReadyCheck(id) {
+  READY_CHECK_EXTENSIONS.delete(id);
+}
+
+export function registerPolicyAdapter(id, adapter) {
+  if (typeof id !== 'string' || !id.trim()) throw new Error('Policy adapter id must be a nonempty string.');
+  if (!adapter || typeof adapter !== 'object') throw new Error('Policy adapter must be an object.');
+  POLICY_ADAPTERS.set(id, adapter);
+}
+
+export function unregisterPolicyAdapter(id) {
+  POLICY_ADAPTERS.delete(id);
+}
+
 const round = (n) => Math.round(n * 100) / 100;
 const sum = (numbers) => round(numbers.reduce((a, b) => a + b, 0));
 const capitalize = (text) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -99,8 +129,225 @@ export const wirePartIds = (screen) => wireParts(screen).map((part) => part.id);
 
 // ---------- which decisions apply ----------
 
-// A fact counts once a person confirmed it, or an agent assumed it. One waiting on engineering does not.
-const isAnswered = (entry) => Boolean(entry) && entry.state !== 'asked';
+// A fact counts once a person confirmed it, or it is assumed. One waiting on engineering does not.
+export const isFactReadyToContinue = (entry) => Boolean(entry) && (entry.state === 'confirmed' || entry.state === 'assumed');
+const isAnswered = isFactReadyToContinue;
+
+/** Selects the research-proposed answer when eligible, else the first answer not requiring unpriced engineering work. */
+export function eligibleFactAnswer(fact) {
+  const answers = fact?.answers ?? [];
+  return [answers.find((a) => a.id === fact.proposed), ...answers].find((a) => a && !a.needs_eng) ?? null;
+}
+
+export const factState = (record, factId) => record?.facts?.[factId]?.state ?? 'open';
+
+/** Whether every fact has enough of an answer (confirmed or assumed) to continue into decisions, layout, and plan. */
+export function factsReadyToContinue(record) {
+  const pending = allFacts(record).filter((f) => !isFactReadyToContinue(record?.facts?.[f.id]));
+  return { ok: pending.length === 0, pending };
+}
+
+/** Whether every fact is explicitly confirmed for release / hand-off. */
+export function factsConfirmedForRelease(record) {
+  const unconfirmed = allFacts(record)
+    .filter((f) => record?.facts?.[f.id]?.state !== 'confirmed')
+    .map((fact) => ({ fact, state: factState(record, fact.id) }));
+  return { ok: unconfirmed.length === 0, unconfirmed };
+}
+
+// ---------- optional versioned record extensions (pure selectors) ----------
+
+export const briefMode = (record) => (record?.brief?.mode === 'single' ? 'single' : 'standard');
+export const briefOrigin = (record) => record?.brief?.origin ?? null;
+export const approvedDepartures = (record) => (Array.isArray(record?.departures) ? record.departures.filter((d) => d?.status === 'approved') : []);
+export const slotAnswers = (record) => (record?.slotAnswers && typeof record.slotAnswers === 'object' ? record.slotAnswers : {});
+export const askProposals = (record) => (Array.isArray(record?.askProposals) ? record.askProposals : []);
+export const surfaceInstances = (record) => (Array.isArray(record?.surfaces) ? record.surfaces : []);
+export const engineeringRefs = (record) => (Array.isArray(record?.engineeringRefs) ? record.engineeringRefs : []);
+
+export function actualsFor(record, releaseId = null) {
+  const all = Array.isArray(record?.actuals) ? record.actuals : [];
+  const superseded = new Set(all.map((a) => a.supersedes).filter(Boolean));
+  return all.filter((a) => !superseded.has(a.id) && (releaseId === null || a.releaseId === releaseId));
+}
+
+export function activeKitTrials(record) {
+  const found = [];
+  if (record?.kitTrial) found.push({ kind: 'components', ...record.kitTrial });
+  for (const [kind, trial] of Object.entries(record?.kitTrials ?? {})) {
+    if (!trial || (kind === 'components' && record?.kitTrial)) continue;
+    found.push({ kind, ...trial });
+  }
+  return found;
+}
+
+export function profileReference(record, project = null, opts = {}) {
+  if (!opts.ignoreFrozenPolicy && record?.handoff) {
+    if (record.handoff.snapshot) return record.handoff.snapshot.profile ?? null;
+    // An old hand-off without a snapshot keeps only what it stored, never today's live project profile.
+    return record.profileRef ?? null;
+  }
+  return record?.profileRef ?? project?.profileRef ?? null;
+}
+
+export function kitDigests(record, project = null, opts = {}) {
+  if (!opts.ignoreFrozenPolicy && record?.handoff?.snapshot?.kits) return record.handoff.snapshot.kits;
+  const digests = {};
+  const comp = record?.kitPin ?? (record?.kitWork ? { id: record.kitWork.id, digest: record.kitWork.digest } : null);
+  if (comp && comp.id !== null) digests.components = { id: comp.id, ...(comp.digest ? { digest: comp.digest } : {}) };
+  for (const [kind, pin] of Object.entries(record?.kitPins ?? {})) {
+    if (KIT_CATEGORIES.includes(kind) && pin && pin.id !== null) digests[kind] = { id: pin.id, ...(pin.digest ? { digest: pin.digest } : {}) };
+  }
+  if (!opts.ignoreFrozenPolicy && record?.handoff) return digests;
+  for (const [kind, pin] of Object.entries(project?.kitPins ?? {})) {
+    if (KIT_CATEGORIES.includes(kind) && !digests[kind] && pin && pin.id !== null) {
+      digests[kind] = { id: pin.id, ...(pin.digest ? { digest: pin.digest } : {}) };
+    }
+  }
+  return digests;
+}
+
+export function priceScaleFor(record, project = null, opts = {}) {
+  if (!opts.ignoreFrozenPolicy && record?.handoff) {
+    if (record.handoff.snapshot?.pricing) return record.handoff.snapshot.pricing.scale ?? null;
+    // Never silently attach today's price scale to an old hand-off.
+    return null;
+  }
+  if (!opts.ignoreFrozenPolicy && record?.playbookPin && Object.hasOwn(record.playbookPin, 'scale')) {
+    return record.playbookPin.scale ?? null;
+  }
+  return project?.playbook?.scale ?? project?.scale ?? null;
+}
+
+export function formatSize(n, { unit = 'days', scale = null } = {}) {
+  const plain = `${n} ${n === 1 ? unit.replace(/s$/, '') : unit}`;
+  if (!scale || !Array.isArray(scale.bands) || !scale.bands.length) return plain;
+  const bands = [...scale.bands].sort((a, b) => a.max - b.max);
+  const fit = bands.find((band) => n <= band.max);
+  if (fit) return fit.label;
+  return `Over ${bands.at(-1).label} (${n} ${scale.baseUnit ?? unit})`;
+}
+
+export function effectivePlaybook(record, project = {}, opts = {}) {
+  if (!opts.ignoreFrozenPolicy) {
+    if (record?.handoff?.snapshot?.playbook) return record.handoff.snapshot.playbook;
+    if (record?.handoff?.policy?.playbook) return record.handoff.policy.playbook;
+    if (record?.playbookPin?.playbook) return record.playbookPin.playbook;
+  }
+  return project?.playbook ?? {};
+}
+
+export function effectiveSteps(record, project = {}, opts = {}) {
+  const playbook = effectivePlaybook(record, project, opts);
+  let steps = Array.isArray(playbook.steps) && playbook.steps.length ? [...playbook.steps] : [...DEFAULT_STEPS];
+  if (briefMode(record) === 'single') steps = steps.filter((s) => s !== 'scope');
+  if (Array.isArray(playbook.skipWhen) && playbook.skipWhen.length) {
+    const hasDecisions = Boolean(record?.stage?.decisions) && allDecisions(record).length > 0;
+    for (const rule of playbook.skipWhen) {
+      if (!rule?.step || PROTECTED_STEPS.includes(rule.step)) continue;
+      if (rule.when === 'screenless' && rule.step === 'layout' && hasDecisions) {
+        const now = scenarios(record, 1);
+        const hasScreen = now.some((s) => s.kind === 'screen' || (s.kind === 'settled' && Boolean(s.screen)))
+          || surfaceInstances(record).length > 0
+          || askProposals(record).some((p) => p.applied);
+        const openScreen = slicePath(record, 1).some((d) => !record.choices[d.id] && d.kind === 'screen');
+        if (!hasScreen && !openScreen) steps = steps.filter((s) => s !== 'layout');
+      }
+    }
+  }
+  for (const dep of approvedDepartures(record)) {
+    if (dep.step && !PROTECTED_STEPS.includes(dep.step)) steps = steps.filter((s) => s !== dep.step);
+  }
+  for (const adapter of POLICY_ADAPTERS.values()) {
+    if (typeof adapter.effectiveSteps === 'function') {
+      const next = adapter.effectiveSteps(record, project, steps, opts);
+      if (Array.isArray(next)) steps = next;
+    }
+  }
+  // Fixed guarantee: Research and Decide cannot be removed by departures or skip rules when originally present.
+  const baseSteps = Array.isArray(playbook.steps) && playbook.steps.length ? playbook.steps : DEFAULT_STEPS;
+  for (const keep of PROTECTED_STEPS) {
+    if (baseSteps.includes(keep) && !steps.includes(keep)) steps.push(keep);
+  }
+  return steps;
+}
+
+export function effectivePolicy(record, project = {}, opts = {}) {
+  const playbook = effectivePlaybook(record, project, opts);
+  const frozen = Boolean(record?.handoff && !opts.ignoreFrozenPolicy);
+  let source = 'project';
+  if (opts.ignoreFrozenPolicy) source = 'override';
+  else if (record?.handoff?.snapshot?.playbook) source = 'handoff-snapshot';
+  else if (record?.handoff?.policy?.playbook) source = 'handoff-policy';
+  else if (record?.playbookPin?.playbook) source = 'pin';
+  const templateText = source === 'handoff-snapshot' ? (record.handoff.snapshot.templateText ?? null)
+    : source === 'handoff-policy' ? (record.handoff.policy.templateText ?? null)
+    : source === 'pin' ? (record.playbookPin.templateText ?? null)
+    : (project?.templateText ?? null);
+  return {
+    playbook,
+    steps: effectiveSteps(record, project, opts),
+    departures: approvedDepartures(record),
+    scale: priceScaleFor(record, project, opts),
+    templateText,
+    frozen,
+    source,
+  };
+}
+
+export function engineeringRefsForSlice(record, slice = 1) {
+  const refs = engineeringRefs(record).filter((r) => r && r.status !== 'superseded');
+  if (!refs.length) return [];
+  const scenIds = new Set(scenarios(record, slice).map((s) => s.id));
+  const decIds = new Set(slicePath(record, slice).map((d) => d.id));
+  return refs.filter((r) =>
+    (Array.isArray(r.decisions) && r.decisions.some((id) => decIds.has(id) || scenIds.has(id)))
+    || (Array.isArray(r.scenarios) && r.scenarios.some((id) => scenIds.has(id))),
+  );
+}
+
+export function openEngineeringHolds(record, project = {}, opts = {}) {
+  if (effectivePlaybook(record, project, opts).holdOpenEngineering === false) return [];
+  const openRefs = engineeringRefs(record).filter((r) => r && r.status === 'open');
+  if (!openRefs.length) return [];
+  const chosen = scenarios(record, 1).filter((s) => s.option);
+  const optionKeys = new Set(chosen.map((s) => `${s.id}/${s.option}`));
+  const decisionIds = new Set(chosen.map((s) => s.id));
+  return openRefs.filter((r) =>
+    (Array.isArray(r.options) && r.options.length ? r.options.some((key) => optionKeys.has(key))
+      : Array.isArray(r.decisions) && r.decisions.some((id) => decisionIds.has(id))),
+  );
+}
+
+/** Read-only hand-off snapshot for a handed-off record (or a legacy compatibility view for old hand-offs). */
+export function handoffSnapshot(record) {
+  if (!record?.handoff) return null;
+  if (record.handoff.snapshot) return record.handoff.snapshot;
+  const limit = record.handoff.limit ?? null;
+  const policy = record.handoff.policy ?? null;
+  const now = scenarios(record, 1);
+  return {
+    v: HANDOFF_SNAPSHOT_VERSION,
+    legacy: true,
+    capturedAt: record.handoff.at ?? null,
+    specVersion: record.handoff.version ?? null,
+    playbook: policy?.playbook ?? {},
+    templateText: policy?.templateText ?? null,
+    departures: approvedDepartures(record),
+    pricing: {
+      unit: limit?.unit ?? 'days',
+      allowance: limit?.n ?? null,
+      slice1: sum(now.map((s) => s.cost.n)),
+      slice2: sum(scenarios(record, 2).map((s) => s.cost.n)),
+      scale: null,
+      optionCosts: Object.fromEntries(now.map((s) => [s.id, { option: s.option ?? null, kind: s.kind, cost: s.cost }])),
+    },
+    profile: record.profileRef ?? null,
+    kits: kitDigests(record, null),
+    engineeringRefs: engineeringRefsForSlice(record, 1),
+    groundFooting: record.stage?.ground?.footing_line ?? null,
+  };
+}
 
 function factEffects(record) {
   return allFacts(record).flatMap((fact) => {
@@ -319,32 +566,73 @@ export function scenarios(record, slice = 1) {
     .map((d) => toScenario(record, d, full.picks[d.id], full.effects, null));
 }
 
+export const scenarioCount = (record, slice = 1) => scenarios(record, slice).length;
+
 /** The size of each slice. `slice1` includes `settled`, the cost of the scenarios by convention. */
-export function totals(record, project) {
+export function totals(record, project = {}, opts = {}) {
   const size = (list) => sum(list.map((s) => s.cost.n));
   const now = scenarios(record, 1);
   const slice1 = size(now);
-  const limit = record.handoff?.limit;
-  const allowance = limit ? limit.n : project.allowance?.n ?? null;
+  const frozenPricing = !opts.ignoreFrozenPolicy ? record.handoff?.snapshot?.pricing : null;
+  const limit = !opts.ignoreFrozenPolicy ? record.handoff?.limit : null;
+  const allowance = frozenPricing ? frozenPricing.allowance : limit ? limit.n : project.allowance?.n ?? null;
+  const unit = frozenPricing?.unit ?? limit?.unit ?? project.unit ?? 'days';
   return {
     slice1,
     slice2: size(scenarios(record, 2)),
     allowance,
-    unit: limit?.unit ?? project.unit ?? 'days',
+    unit,
     over: allowance === null ? 0 : Math.max(0, round(slice1 - allowance)),
     settled: size(now.filter((s) => s.kind === 'settled')),
   };
 }
 
-/** The policy a handed-off slice was checked and written with. */
-export function settingsForSlice(record, settings) {
-  const { limit, policy } = record.handoff ?? {};
-  if (!limit && !policy) return settings;
+/** `totals` enriched with declared price-scale bands (when configured on the effective playbook). */
+export function totalsWithScale(record, project = {}, opts = {}) {
+  const base = totals(record, project, opts);
+  const scale = priceScaleFor(record, project, opts);
+  const slice1Label = formatSize(base.slice1, { unit: base.unit, scale });
+  const allowanceLabel = base.allowance === null ? null : formatSize(base.allowance, { unit: base.unit, scale });
   return {
-    ...settings,
-    ...(policy ? { ...policy, templateText: policy.templateText ?? undefined } : {}),
-    ...(limit ? { unit: limit.unit, allowance: { ...(policy ? policy.allowance : settings.allowance), n: limit.n } } : {}),
+    ...base,
+    scale,
+    slice1Label,
+    allowanceLabel,
+    summaryLabel: allowanceLabel ? (scale ? `${slice1Label} of ${allowanceLabel}` : `${base.slice1} of ${allowanceLabel}`) : slice1Label,
   };
+}
+
+/** The policy a handed-off or pinned slice was checked and written with. */
+export function settingsForSlice(record, settings = {}, opts = {}) {
+  if (opts.ignoreFrozenPolicy) return settings;
+  const { limit, policy, snapshot } = record?.handoff ?? {};
+  if (snapshot) {
+    const allowance = snapshot.pricing?.allowance ?? limit?.n ?? policy?.allowance?.n ?? settings.allowance?.n;
+    const unit = snapshot.pricing?.unit ?? limit?.unit ?? settings.unit ?? 'days';
+    return {
+      ...settings,
+      ...(policy ? { ...policy } : {}),
+      playbook: snapshot.playbook ?? policy?.playbook ?? settings.playbook ?? {},
+      templateText: snapshot.templateText ?? policy?.templateText ?? undefined,
+      unit,
+      allowance: { ...(policy?.allowance ?? settings.allowance), ...(allowance !== undefined ? { n: allowance } : {}) },
+    };
+  }
+  if (limit || policy) {
+    return {
+      ...settings,
+      ...(policy ? { ...policy, templateText: policy.templateText ?? undefined } : {}),
+      ...(limit ? { unit: limit.unit, allowance: { ...(policy ? policy.allowance : settings.allowance), n: limit.n } } : {}),
+    };
+  }
+  if (record?.playbookPin) {
+    return {
+      ...settings,
+      playbook: record.playbookPin.playbook ?? settings.playbook ?? {},
+      ...(Object.hasOwn(record.playbookPin, 'templateText') ? { templateText: record.playbookPin.templateText ?? undefined } : {}),
+    };
+  }
+  return settings;
 }
 
 // Does `chosen` stand on `thin`, directly or through the options between them?
@@ -610,12 +898,12 @@ const quoted = (titles) => titles.map((t) => `"${t}"`).join(', ');
 export const exceptionFor = (record, over) => record.exceptions.find((x) => x.over === null || x.over >= over);
 
 /** The ready check for slice 1, line by line: [{ id, label, pass, detail }]. */
-export function readyCheck(record, project) {
-  project = settingsForSlice(record, project);
+export function readyCheck(record, project = {}, opts = {}) {
+  project = settingsForSlice(record, project, opts);
   const line = (id, label, problems, fine) => ({ id, label, pass: problems.length === 0, detail: problems.join('; ') || fine });
   const decided = scenarios(record, 1);
-  const size = totals(record, project);
-  const playbook = project.playbook ?? {};
+  const size = totals(record, project, opts);
+  const playbook = effectivePlaybook(record, project, opts);
 
   const facts = allFacts(record);
   const unconfirmed = facts.filter((f) => record.facts[f.id]?.state !== 'confirmed')
@@ -653,23 +941,28 @@ export function readyCheck(record, project) {
     && (c.on.kind === 'fact' || commentSubjects(record, c).some((id) => decided.some((s) => s.id === id))))
     .map((c) => `${c.author} on ${aboutWords(record, c)}: ${c.text}`);
 
-  return [
+  const coreLines = [
     line('facts', 'Facts confirmed', unconfirmed, `${facts.length} of ${facts.length} confirmed`),
     line('open', 'Nothing left open', open, `${decided.length - byConvention} decided${byConvention ? `, ${byConvention} by convention` : ''}`),
     line('allowance', 'Fits the allowance', tooBig, size.over && excepted ? `${amount}. Exception by ${excepted.by}: ${excepted.why}` : amount),
     line('signoff', 'Sign-offs given', unsigned, flagged.length ? `${flagged.length} given` : 'Nothing in this slice needs one'),
     line('states', 'Required states filled', blank, required.length ? `${required.join(', ')} covered` : 'No states are required'),
     line('then', 'Every Then present', silent, `${decided.length} of ${decided.length}`),
-    layoutLine(record, project, decided, line),
+    layoutLine(record, project, decided, line, opts),
     line('footing', 'Footing stated', footing, footingLine(record)),
     line('assumptions', 'Assumptions listed', [], toConfirm ? `${toConfirm} for engineering to confirm` : 'Nothing is assumed'),
     line('comments', 'No open comment on slice 1', comments, 'None'),
   ];
+  for (const extraCheck of READY_CHECK_EXTENSIONS.values()) {
+    const added = extraCheck(record, project, opts);
+    if (Array.isArray(added) && added.length) coreLines.push(...added);
+  }
+  return coreLines;
 }
 
-function layoutLine(record, project, decided, line) {
+function layoutLine(record, project, decided, line, opts = {}) {
   const label = 'Layouts cover every scenario and every state';
-  const skipped = project.playbook?.steps && !project.playbook.steps.includes('layout');
+  const skipped = !effectiveSteps(record, project, opts).includes('layout');
   if (skipped || !decided.some((s) => s.kind !== 'system')) return line('layout', label, [], skipped ? 'This team skips layout' : 'No screen in this slice');
   const layout = record.stage.layout;
   if (!layout) return line('layout', label, ['There is no layout yet'], '');
@@ -706,11 +999,31 @@ function stateName(target, state) {
   return known ? `${device.name} (${known.label})` : `${target}/${state}`;
 }
 
-// djb2: short, stable, and the same in the server and the browser.
+// djb2 + FNV-1a: short, stable, pure ESM, and identical in the server and the browser.
 function hash(text) {
   let h = 5381;
   for (let i = 0; i < text.length; i++) h = (Math.imul(h, 33) ^ text.charCodeAt(i)) >>> 0;
   return h.toString(16).padStart(8, '0');
+}
+
+function hash2(text) {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619) >>> 0;
+  return h.toString(16).padStart(8, '0');
+}
+
+function canonical(value) {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.keys(value).sort().map((k) => [k, canonical(value[k])]));
+  }
+  return value;
+}
+
+/** Stable 16-hex fingerprint of a feature record, identical in server and browser. */
+export function recordFingerprint(record) {
+  const text = JSON.stringify(canonical(record ?? null));
+  return `${hash(text)}${hash2(text)}`;
 }
 
 /** A short fingerprint of what a layout is drawn for: the scenarios of slice 1 and the option chosen in each. */
@@ -776,15 +1089,21 @@ const requireText = (text, what) => {
 };
 
 /** `at` is optional here only because there is no `who` yet. */
-export function newRecord({ id, title, brief, size = 'feature', at = '', by = '', seat = 'product' }) {
+export function newRecord({ id, title, brief, size = 'feature', mode, origin, at = '', by = '', seat = 'product' }) {
+  const briefObj = { text: brief, size };
+  if (mode === 'single') briefObj.mode = 'single';
+  if (origin && typeof origin === 'object' && origin.feature && origin.version && origin.order) {
+    briefObj.origin = { feature: String(origin.feature), version: String(origin.version), order: String(origin.order) };
+  }
   const record = {
     v: 1, id, title, created: at, updated: at,
-    brief: { text: brief, size },
+    brief: briefObj,
     stage: {}, facts: {}, choices: {}, slice: {}, thin: {}, prices: {},
     signoffs: [], exceptions: [], extra: { decisions: [], options: {} },
     comments: [], handoff: null, orders: {}, runs: [],
   };
-  return { record, log: entry({ at, by, seat }, 'new', { id, title, size }) };
+  const logArgs = { id, title, size, ...(briefObj.mode ? { mode: briefObj.mode } : {}), ...(briefObj.origin ? { origin: briefObj.origin } : {}) };
+  return { record, log: entry({ at, by, seat }, 'new', logArgs) };
 }
 
 // Drops choices that the choices before them rule out, and cuts that no longer hold. Returns the undone decisions.
@@ -954,6 +1273,22 @@ export function askFact(record, factId, answerId, who) {
   const answer = findFact(record, factId).answers.find((a) => a.id === answerId);
   if (answer && !answer.needs_eng) refuse('This answer needs nothing from engineering. Confirm it instead.');
   return setFact(record, who, 'ask-fact', factId, answerId, 'asked');
+}
+
+/** A person defers a fact ("I don't know yet") using the eligible proposed/fallback answer as an assumption. */
+export function deferFact(record, factId, who) {
+  requireSeat(who, ['product', 'engineering'], 'Only product or engineering can defer a fact.');
+  if (record.handoff) refuse('Facts are locked once the slice is handed off.');
+  const fact = findFact(record, factId);
+  const fallback = eligibleFactAnswer(fact);
+  if (!fallback) refuse('Every answer needs engineering work nobody has priced. Ask engineering to price it.');
+  const args = { fact: factId, answer: fallback.id, proposed: fallback.id === fact.proposed, undone: [] };
+  return operate(record, who, 'defer-fact', args, (next) => {
+    const before = next.facts[factId];
+    next.facts[factId] = { answer: fallback.id, by: who.by, at: who.at, state: 'assumed', origin: 'deferred', proposed: fallback.id === fact.proposed };
+    args.undone = pruneUnlocked(next, record);
+    return before;
+  });
 }
 
 export const setTargets = (record, targetIds, who, project) => setTargetsOp(record, targetIds, who, project, { effectsFn: effects, refuse });
@@ -1187,16 +1522,23 @@ export function addVersion(record, commentId, version, who) {
 }
 
 /** One seat says which outcome it wants: 'keep' or a version id. Agents cannot back. */
-export function back(record, commentId, outcome, who) {
+export function back(record, commentId, outcome, who, project) {
   requireSeat(who, ['product', 'engineering'], 'Backing is an act of a person in product or engineering.');
   requireOpen(record, commentId);
   const target = findComment(record, commentId);
   if (outcome !== 'keep' && !target.versions.some((v) => v.id === outcome)) refuse(`There is no version "${outcome}" to back.`);
+  for (const adapter of POLICY_ADAPTERS.values()) {
+    if (typeof adapter.checkBacking === 'function') {
+      const why = adapter.checkBacking(record, target, outcome, who, project);
+      if (why) refuse(why);
+    }
+  }
   return operate(record, who, 'back', { comment: commentId, outcome }, (next) => {
     const c = findComment(next, commentId);
     const before = c.backing[who.seat];
     c.backing[who.seat] = outcome;
     c.backedBy[who.seat] = who.by;
+    if (who.identity) (c.backedIdentity ??= {})[who.seat] = who.identity;
     return before;
   });
 }
@@ -1228,11 +1570,18 @@ function applyVersion(record, version, by, at) {
 }
 
 /** Closes a comment once both seats back the same outcome, and applies the version if there is one. */
-export function settle(record, commentId, who) {
+export function settle(record, commentId, who, project) {
   requireSeat(who, ['product', 'engineering'], 'Settling is an act of product or engineering.');
   requireOpen(record, commentId);
-  const { backing, backedBy } = findComment(record, commentId);
+  const target = findComment(record, commentId);
+  const { backing, backedBy } = target;
   if (!backing.product || backing.product !== backing.engineering) refuse('Product and engineering have not backed the same outcome.');
+  for (const adapter of POLICY_ADAPTERS.values()) {
+    if (typeof adapter.checkSettle === 'function') {
+      const why = adapter.checkSettle(record, target, who, project);
+      if (why) refuse(why);
+    }
+  }
   const outcome = backing.product;
   const args = { comment: commentId, outcome, by: backedBy };
   return operate(record, who, 'settle', args, (next) => {
@@ -1284,16 +1633,39 @@ export function handOff(record, who, project) {
   const failing = readyCheck(record, project ?? {}).filter((l) => !l.pass);
   if (failing.length) refuse(`The ready check has not passed: ${failing.map((l) => `${l.label} (${l.detail})`).join('. ')}`);
   const version = specVersion(record);
-  const { slice1, allowance, unit } = totals(record, project ?? {});
-  const released = project?.playbook?.acceptance === false;
+  const nowScenarios = scenarios(record, 1);
+  const { slice1, slice2, allowance, unit } = totals(record, project ?? {});
+  const effPlaybook = effectivePlaybook(record, project ?? {});
+  const released = effPlaybook.acceptance === false;
+  const snapshot = structuredClone({
+    v: HANDOFF_SNAPSHOT_VERSION,
+    capturedAt: who.at,
+    specVersion: version,
+    playbook: effPlaybook,
+    templateText: project?.templateText ?? null,
+    departures: approvedDepartures(record),
+    pricing: {
+      unit,
+      allowance,
+      slice1,
+      slice2,
+      scale: priceScaleFor(record, project ?? {}),
+      optionCosts: Object.fromEntries(nowScenarios.map((s) => [s.id, { option: s.option ?? null, kind: s.kind, cost: s.cost }])),
+    },
+    profile: profileReference(record, project ?? {}),
+    kits: kitDigests(record, project ?? {}),
+    engineeringRefs: engineeringRefsForSlice(record, 1),
+    groundFooting: record.stage.ground?.footing_line ?? null,
+  });
   return operate(record, who, 'hand-off', { version, released, size: slice1, spill: scenarios(record, 2).length, unit }, (next) => {
     next.handoff = { by: who.by, at: who.at, version, accepted: null };
     next.handoff.limit = { n: allowance, unit };
     next.handoff.policy = structuredClone({
       allowance: project?.allowance,
-      playbook: project?.playbook ?? {},
+      playbook: effPlaybook,
       templateText: project?.templateText ?? null,
     });
+    next.handoff.snapshot = snapshot;
     if (released) next.handoff.released = true;
     startOrders(next);
   });

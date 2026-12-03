@@ -11,12 +11,24 @@ import { PLATFORMS, describeEdit, platformOf } from './layout-studio.js';
 import { blockers, schedule } from './plan.js';
 import {
   aboutWords, actor, allDecisions, allFacts, assumptions, commentSubjects, conventionLines, effects, exceptionFor, footingLine,
-  measure, orderComments, planOrders, readyCheck, scenarios, slicePath, sourceWords, specVersion, standsOn, targetStates, templateMissing, totals,
+  measure, orderComments, planOrders, readyCheck, scenarios, settingsForSlice, slicePath, sourceWords, specVersion, standsOn, targetStates, templateMissing, totals,
 } from './record.js';
 import { deviceName, excludedTargets, featureTargets } from './targets.js';
 import { OVER_BUDGET, STOP_AND_ASK } from './stop-rules.js';
 
 const BUILT_IN = { gwt, ears, story, checklist };
+const RENDER_EXTENSIONS = new Map(); // id -> { context?, specBlocks?, orderSections?, backlogFields?, briefSections? }
+
+/** Registers a Wave 2/3 renderer extension without modifying render.js. */
+export function registerRenderExtension(id, ext) {
+  if (typeof id !== 'string' || !id.trim()) throw new Error('Render extension id must be a nonempty string.');
+  if (!ext || typeof ext !== 'object') throw new Error('Render extension must be an object.');
+  RENDER_EXTENSIONS.set(id, ext);
+}
+
+export function unregisterRenderExtension(id) {
+  RENDER_EXTENSIONS.delete(id);
+}
 const kitLine = (record) => {
   const label = kitLabel(record.kitWork);
   return label ? `Component kit · ${label}\n\nRevision digest · \`${record.kitWork.digest}\`` : '';
@@ -272,7 +284,7 @@ function outOfScopeList(record, project, now, later) {
 
 const FACT_STATE = {
   confirmed: (e) => `confirmed by ${e.by}, ${day(e.at)}`,
-  assumed: () => 'assumed, not yet confirmed',
+  assumed: (e) => (e?.origin === 'deferred' && e.by ? `assumed (deferred by ${e.by}), not yet confirmed` : 'assumed, not yet confirmed'),
   asked: () => 'waiting for engineering to price it',
 };
 
@@ -359,12 +371,13 @@ function stateList(screen, screens, allowed) {
 }
 
 /** Everything a template can name. */
-export function contextOf(record, project) {
+export function contextOf(record, project = {}, opts = {}) {
+  project = settingsForSlice(record, project, opts);
   const now = scenarios(record, 1);
   const decided = now.filter((s) => !isByConvention(s));
   const later = scenarios(record, 2);
-  const size = totals(record, project);
-  const check = readyCheck(record, project);
+  const size = totals(record, project, opts);
+  const check = readyCheck(record, project, opts);
   const words = wordsOf(project);
   const layout = record.stage.layout;
   const lists = {
@@ -396,7 +409,7 @@ export function contextOf(record, project) {
     assumptions: confirmList(record),
   };
   const flags = Object.fromEntries(Object.entries(lists).map(([name, list]) => [`has${capitalize(name)}`, list.length > 0]));
-  return {
+  const base = {
     ...lists,
     ...flags,
     words,
@@ -411,6 +424,10 @@ export function contextOf(record, project) {
     measure: measure(record),
     actor: actor(record),
   };
+  for (const ext of RENDER_EXTENSIONS.values()) {
+    if (typeof ext.context === 'function') Object.assign(base, ext.context(record, project, base, opts) ?? {});
+  }
+  return base;
 }
 
 // ---------- spec ----------
@@ -444,19 +461,24 @@ function guarantees(template, body, context) {
 }
 
 /** Markdown, in the project's template: 'gwt', 'ears', 'story', 'checklist' or its own file. */
-export function renderSpec(record, project) {
+export function renderSpec(record, project = {}, opts = {}) {
+  project = settingsForSlice(record, project, opts);
   const template = templateOf(project);
-  const context = contextOf(record, project);
+  const context = contextOf(record, project, opts);
   const body = fill(template, context);
-  return tidy([context.footing, kitLine(record), body, ...guarantees(template, body, context), studioOutput(record, project).join('\n')].filter(Boolean).join('\n\n'));
+  const extraBlocks = [...RENDER_EXTENSIONS.values()]
+    .flatMap((ext) => (typeof ext.specBlocks === 'function' ? [ext.specBlocks(record, project, context, opts)].flat() : []))
+    .filter(Boolean);
+  return tidy([context.footing, kitLine(record), body, ...guarantees(template, body, context), ...extraBlocks, studioOutput(record, project).join('\n')].filter(Boolean).join('\n\n'));
 }
 
 // ---------- .feature ----------
 
 const commented = (heading, lines) => (lines.length ? ['', `# ${heading}`, ...lines.map((l) => `# - ${l}`)] : []);
 
-export function renderFeature(record, project) {
-  const c = contextOf(record, project);
+export function renderFeature(record, project = {}, opts = {}) {
+  project = settingsForSlice(record, project, opts);
+  const c = contextOf(record, project, opts);
   const lines = [
     `# ${c.footing}`,
     ...(kitLabel(record.kitWork) ? [`# Component kit · ${kitLabel(record.kitWork)} · ${record.kitWork.digest}`] : []),
@@ -581,10 +603,12 @@ function orderAssumptions(record, order, parts, listed) {
   return lines;
 }
 
-export function renderOrder(record, project, orderId, { forAgent = false } = {}) {
+export function renderOrder(record, project = {}, orderId, opts = {}) {
+  const { forAgent = false } = opts;
+  project = settingsForSlice(record, project, opts);
   const item = ordersOf(record, project).list.find((x) => x.order.id === orderId);
   if (!item) throw new Error(`There is no work order "${orderId}".`);
-  const c = contextOf(record, project);
+  const c = contextOf(record, project, opts);
   const { order, scenario } = item;
   const layout = record.stage.layout;
   const inline = (values) => `[${values.join(', ')}]`;
@@ -647,6 +671,7 @@ export function renderOrder(record, project, orderId, { forAgent = false } = {})
     ...section('Stop and ask a person when', bullets(order.stop)),
     ...section('Done when', bullets(order.done)),
     ...confirmSection({ assumptions: orderAssumptions(record, order, placed, new Set(c.settled.map((s) => s.text))) }),
+    ...[...RENDER_EXTENSIONS.values()].flatMap((ext) => (typeof ext.orderSections === 'function' ? ext.orderSections(record, project, item, c, opts) ?? [] : [])),
     ...section('Check', checkLines(order, layout)),
   ];
   return tidy([...front, '', ...body].join('\n'));
@@ -660,13 +685,14 @@ function sliceStatus(record, ready) {
   return record.handoff.accepted || record.handoff.released ? 'released' : 'waiting for engineering';
 }
 
-export function renderBacklog(record, project) {
-  const c = contextOf(record, project);
+export function renderBacklog(record, project = {}, opts = {}) {
+  project = settingsForSlice(record, project, opts);
+  const c = contextOf(record, project, opts);
   const { list, plan } = ordersOf(record, project);
-  const size = totals(record, project);
+  const size = totals(record, project, opts);
   const playbook = project.playbook ?? {};
   const without = scenarios(record, 1).filter((s) => !list.some((x) => x.order.scenario === s.id));
-  return {
+  const backlog = {
     footing: c.footing,
     ...(kitLabel(record.kitWork) ? { component_kit: record.kitWork } : {}),
     feature: record.title,
@@ -728,12 +754,17 @@ export function renderBacklog(record, project) {
     plan_notes: record.stage.plan?.notes ?? [],
     for_engineering_to_confirm: c.assumptions.map((a) => a.text),
   };
+  for (const ext of RENDER_EXTENSIONS.values()) {
+    if (typeof ext.backlogFields === 'function') Object.assign(backlog, ext.backlogFields(record, project, backlog, c, opts) ?? {});
+  }
+  return backlog;
 }
 
 // ---------- agent brief ----------
 
-export function renderBrief(record, project) {
-  const c = contextOf(record, project);
+export function renderBrief(record, project = {}, opts = {}) {
+  project = settingsForSlice(record, project, opts);
+  const c = contextOf(record, project, opts);
   const unit = project.unit ?? 'days';
   const criteria = (list) => list.flatMap((s) => [
     `${s.n}. ${s.title}${s.system ? ' (system, no screen change)' : ''}${s.source ? ` (${s.source})` : ''}`,
@@ -744,7 +775,7 @@ export function renderBrief(record, project) {
     ...(s.standIn ? [`   Note: a stand-in. Keep it simple. ${s.fullName} is planned for ${c.words.slice} 2.`] : []),
     '',
   ]).slice(0, -1);
-  const size = totals(record, project);
+  const size = totals(record, project, opts);
   const { allowance } = size;
   // Past an excepted limit "the slice budget" would stop the work at once: it is the slice's own size that counts.
   const ours = allowedOver(record, size)
@@ -774,6 +805,7 @@ export function renderBrief(record, project) {
     ...section('Not decided. Ask before building.', bullets(c.open.map((o) => o.title))),
     ...section('Signed off by engineering', bullets(c.signoffs.map((s) => `${s.option} (${s.flag}): ${s.by}`))),
     ...section('Stop and ask a person when', bullets(stop)),
+    ...[...RENDER_EXTENSIONS.values()].flatMap((ext) => (typeof ext.briefSections === 'function' ? ext.briefSections(record, project, c, opts) ?? [] : [])),
     ...confirmSection(c),
   ];
   return tidy(lines.join('\n'));

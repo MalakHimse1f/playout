@@ -29,7 +29,44 @@ const Effect = ['union', 't', {
   targets: { keep: ['string'] },                        // target ids the feature ships to
 }];
 
-const Cost = { n: 'number', lo: 'number', hi: 'number', basis: 'string' };
+const WorkSignature = {
+  work: 'string',
+  'component?': 'string',
+  'newInfra?': 'boolean',
+  'targetFamilies?': 'number',
+  'customLayouts?': 'number',
+  'newFilesBand?': 'string',
+};
+
+const Cost = {
+  n: 'number', lo: 'number', hi: 'number', basis: 'string',
+  'signature?': ['ref', 'WorkSignature'],
+  'scaleId?': 'string',
+  'scaleRev?': 'string',
+  'confidence?': ['enum', 'high', 'medium', 'low'],
+};
+
+const AskProposalTarget = {
+  target: 'string',
+  'minOS?': 'string',
+  support: ['enum', 'available', 'conditional', 'none', 'unknown'],
+  name: 'string',
+  'forms?': ['string'],
+  'limits?': 'any',
+  needs: ['string'],
+  sources: [Source],
+  footing: FOOTING,
+};
+
+const AskProposal = {
+  id: 'id',
+  'base?': 'string',
+  subject: ['enum', 'capability', 'surface'],
+  key: 'id',
+  targets: [AskProposalTarget],
+  additions: [{ key: 'id', title: 'string', cost: ['ref', 'Cost'] }],
+  'kitRefs?': [{ kind: ['enum', 'components', 'devices', 'surfaces', 'presets'], id: 'string', 'digest?': 'string' }],
+};
 
 // How a required state is covered for one option.
 const StateFill = { s: STATES, how: ['enum', 'then', 'convention', 'na'], text: 'string' };
@@ -117,7 +154,7 @@ const Settled = {
 
 const DecisionStart = { wire: ['ref', 'Screen'], 'action?': 'id' };
 
-export const DEFS = { Node, Screen, DecisionStart, Effect, Cost, Source, StateFill };
+export const DEFS = { Node, Screen, DecisionStart, Effect, Cost, WorkSignature, AskProposal, Source, StateFill };
 
 // ---------- stage outputs ----------
 export const STAGES = {
@@ -225,6 +262,7 @@ export const STAGES = {
     answer: 'string',
     per_target: [{ target: 'string', name: 'string', exists: 'boolean', shows: 'string', taps: 'string', updates: 'string', needs: ['string'] }],
     adds: [{ title: 'string', why: 'string', cost: ['ref', 'Cost'] }],
+    'proposal?': ['ref', 'AskProposal'],
     sources: [Source], footing: FOOTING,
     notes: ['string'],
   },
