@@ -31,15 +31,20 @@ Where we are, tried on test data with a note on one part:
 - While open, it is in the work order that builds the part, and in the agent brief.
 - Settled by keeping the choice, it leaves every work order and the agent brief. The full spec shows it as "Settled: kept as it is", which reads as turned down.
 
+Lane, 2026-12-03, verbatim, after seeing that:
+
+> Re: markup. Since comments don't make it into the spec, we just need a simple way for the user to tell the agent 'add this to the spec'. If the user makes a comment that the agent can't add to the prototype, it should just tell the user so plainly, and add it to the spec.
+
 Wanted:
 
-- A person adds a note to a screen or a part: behavior the drawing does not show. It is not a question. It needs no backing and blocks nothing.
+- A person can tell the agent "add this to the spec" about a screen or a part. One simple action.
+- A comment the agent cannot show in the prototype gets a plain answer that says so, and the comment is added to the spec. For example: "I can't show this in the prototype. I added it to the spec."
+- What is added is a note, not a question. It needs no backing and blocks nothing.
 - The agent that builds that screen or part reads it, in the person's words, in its work order and in the brief. No other order carries it.
 - The note is marked on the drawing, can be edited or removed, and is part of the spec version.
-- Comments stay for questions and disagreements. A comment can be turned into a note.
 - Playout does not mock the behavior. Nothing is written about what a platform already does by default.
 
-Accept when: "the avatar and title bar shrink on scroll", added to a profile screen, reaches the agent that builds that screen, appears in no other order and holds nothing up.
+Accept when: "the avatar and title bar shrink on scroll", written as a comment on a profile screen, is answered plainly, reaches the agent that builds that screen, appears in no other order and holds nothing up.
 
 ## 1. Lean work orders
 
@@ -49,6 +54,8 @@ Where we are, from the 12 work orders of measured attempt 7 (branch `attempts`):
 - About 17,000 tokens of text. The Given, When, Then is 5% of it. Conventions are 33%. 46% is lines repeated in at least half of the orders.
 - An order estimated at a quarter day carries 23 conventions, 10 "waits for" lines and a file list with "a change outside this list is scope drift".
 - Several failures the judges traced came from lines about how: "done" lines no agent or platform could meet (attempts 2 and 4), a "done" line that contradicted its drawing (3), files that never existed and a Cancel button the system never shows (7).
+
+A review of the six packages connected on 2026-12-03 found more of the same: the project profile feeds agents the whole stack and assumed component bindings; the playbook can copy file lists, order dependencies and test-style "done" lines into orders; kits pass assumed API bindings and layout rules; Ask additions name mechanisms; engineering stops and one-scenario planning prescribe routing and file lists.
 
 Wanted:
 
