@@ -142,7 +142,9 @@ export function kitFactCounts(kit) {
 export function kitLimits(kit, part) {
   return typeof part?.limits === 'string' ? part.limits.replace(/\{([a-z0-9-]+)\}/g, (match, id) => {
     const fact = kit?.facts?.[id];
-    return fact ? `${fact.v} ${fact.unit}` : match;
+    if (!fact) return match;
+    // a count sits in a sentence that already names what is counted
+    return fact.unit === 'items' ? String(fact.v) : `${fact.v} ${fact.unit}`;
   }) : '';
 }
 
