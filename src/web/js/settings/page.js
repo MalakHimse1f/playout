@@ -63,7 +63,6 @@ export function mountSettings(root, { project: projectId, section }, { navigate 
 
   actions.closeFeature();
   actions.openProject(projectId);
-  cleanups.push(select((s) => [s.project, s.errors.project, s.kits, s.providers, s.me], paint));
 
   // ---------- building ----------
 
@@ -352,6 +351,9 @@ export function mountSettings(root, { project: projectId, section }, { navigate 
   const resize = () => { clearTimeout(sizing); sizing = setTimeout(() => { if (built) for (const e of Object.values(built.editors)) e.resize(); }, 120); };
   addEventListener('resize', resize);
   cleanups.push(() => { removeEventListener('focus', look); document.removeEventListener('visibilitychange', look); removeEventListener('resize', resize); });
+
+  // Subscribing paints at once when the project is already loaded, so it comes after everything paint reads.
+  cleanups.push(select((s) => [s.project, s.errors.project, s.kits, s.providers, s.me], paint));
 
   return {
     update(params) {
