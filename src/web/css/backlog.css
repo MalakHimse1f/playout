@@ -295,7 +295,7 @@
 .bl-wh b { min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bl-waits p { font-size: var(--fs-xs); line-height: 1.45; color: var(--t2); }
 .bl-waits li > code { font-size: var(--fs-xs); }
-.bl-waits blockquote { margin: 0; padding-left: 9px; border-left: 2px solid var(--bd); font-size: var(--fs-xs); line-height: 1.5; overflow-wrap: anywhere; }
+.bl-waits blockquote { margin: 0; padding: 7px 10px; border-radius: var(--r-m); background: var(--f1); font-size: var(--fs-xs); line-height: 1.5; overflow-wrap: anywhere; }
 .bl-waits blockquote i { margin-right: 7px; font-style: normal; font-family: var(--mono); color: var(--t3); }
 .bl-waits li.done .bl-wh b { color: var(--t3); }
 .bl-chips { display: flex; flex-wrap: wrap; gap: 5px; }

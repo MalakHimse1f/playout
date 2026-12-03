@@ -214,7 +214,7 @@ button.dc-badge:hover { border-color: var(--ink); color: var(--ink); }
 .dc-conv-f .card-m { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dc-rule { cursor: pointer; }
 .dc-rule:hover { background: var(--f1); border-radius: var(--r-m); }
-.dc-rule.on { background: var(--f1); border-radius: var(--r-m); box-shadow: inset 2px 0 0 var(--ink); }
+.dc-rule.on, .dc-rule.on:hover { background: var(--f2); border-radius: var(--r-m); }
 .dc-rule-r { display: inline-flex; gap: 6px; align-items: center; }
 .dc-none { color: var(--t3); font-size: var(--fs-s); }
 
@@ -290,7 +290,7 @@ button.dc-badge:hover { border-color: var(--ink); color: var(--ink); }
 .dc-msg { display: flex; flex-direction: column; gap: 3px; }
 .dc-msg p { font-size: var(--fs-m); line-height: var(--lh-text); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
 .dc-msg small { font-size: var(--fs-xs); color: var(--t3); }
-.dc-replies { display: flex; flex-direction: column; gap: 10px; margin-bottom: 10px; padding-left: 10px; border-left: 1.5px solid var(--hair); }
+.dc-replies { display: flex; flex-direction: column; gap: 10px; margin-bottom: 10px; padding-left: 12px; }
 .dc-replies .dc-msg p { font-size: var(--fs-s); }
 .dc-reply { display: flex; flex-direction: column; gap: 6px; align-items: flex-end; margin-top: 8px; }
 .dc-reply .ta { min-height: 56px; }

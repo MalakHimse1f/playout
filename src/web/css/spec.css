@@ -167,7 +167,7 @@
 .sp-th b { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
 .sp-msg p { font-size: var(--fs-m); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .sp-msg small { font-size: var(--fs-xs); color: var(--t3); }
-.sp-replies { display: flex; flex-direction: column; gap: 8px; padding-left: 14px; border-left: 1px solid var(--bd); }
+.sp-replies { display: flex; flex-direction: column; gap: 8px; padding-left: 14px; }
 .sp-reply { display: flex; gap: 8px; align-items: flex-end; }
 .sp-reply .ta { flex: 1; min-width: 0; min-height: 34px; height: 34px; padding: 7px 10px; }
 .sp-reply .ta:focus { height: 72px; }
