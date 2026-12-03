@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { featureDir, hasSources, readJson, readText, repoFiles } from './store.js';
+import { featureDir, hasSources, listTemplates, readJson, readText, repoFiles } from './store.js';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 // Stages that write or read wireframes get the format.
@@ -346,10 +346,12 @@ const INPUTS = {
     ];
   },
 
-  setup: ({ project, extra }) => [
+  setup: ({ project, core, extra }) => [
     block('what they said', extra.said),
     ...projectBlocks(project),
     block('playout.json', readText(path.join(project.dir, '.playout', 'playout.json'))),
+    block('spec templates', `Built in: ${core.BUILT_IN_TEMPLATES.join(', ')}.\nThe project's own files: ${listTemplates(project.dir).join(', ') || 'none'}.`),
+    project.settings.templateText === undefined ? null : block(`the template in use (${project.settings.playbook.template})`, project.settings.templateText),
     block('examples', extra.examples),
     block('repo_rules', project.repoAgentsMd ?? undefined),
   ],
@@ -389,7 +391,7 @@ export async function buildPrompt(stageName, { project, record, extra = {}, core
   core ??= await loadCore();
   const draws = DRAWING.includes(stageName) && !extra.noWires;
   const system = [guide('STEERING.md'), guide(`stages/${stageName}.md`), draws ? guide('wire.md') : null];
-  const shape = extra.wiresFor ? core.describe(wiresShape) : core.describeStage(stageName);
+  const shape = core.describe(extra.wiresFor ? wiresShape : core.stageShape(stageName));
   const prompt = [...(await inputs({ project, record, extra, core })), block('output shape', shape)];
   return { system: system.filter(Boolean).join('\n\n'), prompt: prompt.filter(Boolean).join('\n\n') };
 }

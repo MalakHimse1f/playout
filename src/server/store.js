@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+import { TEMPLATE_PATH } from '../core/validate.js';
+
 const PROJECT_FILES = ['PROJECT.md', 'AGENTS.md', 'playout.json'];
 const ID = /^[a-z0-9][a-z0-9-]*$/;
 const BUSY = ['EPERM', 'EACCES', 'EBUSY'];
@@ -135,12 +137,28 @@ export function addProject(dir, settings = {}) {
  */
 function withTemplate(root, settings) {
   delete settings.templateText;
-  const name = settings.playbook?.template;
-  if (typeof name !== 'string') return settings;
-  const dot = dotDir(root);
-  const file = path.resolve(dot, name);
-  if (file.startsWith(dot + path.sep) && fs.statSync(file, { throwIfNoEntry: false })?.isFile()) settings.templateText = readText(file);
+  const file = templateFile(root, settings.playbook?.template);
+  if (file) settings.templateText = readText(file);
   return settings;
+}
+
+/** The file under the project's `.playout/` that `playbook.template` can name, or null when there is none. */
+export function templateFile(dir, name) {
+  if (typeof name !== 'string') return null;
+  const dot = dotDir(dir);
+  const file = path.resolve(dot, name);
+  return file.startsWith(dot + path.sep) && fs.statSync(file, { throwIfNoEntry: false })?.isFile() ? file : null;
+}
+
+/** The project's own template files, as `playbook.template` names them. */
+export function listTemplates(dir) {
+  const folder = path.join(dotDir(dir), 'templates');
+  if (!fs.existsSync(folder)) return [];
+  return fs.readdirSync(folder, { withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => `templates/${entry.name}`)
+    .filter((name) => TEMPLATE_PATH.test(name))
+    .sort();
 }
 
 export function readProject(dir) {
@@ -160,8 +178,9 @@ export function readProject(dir) {
   };
 }
 
+/** `name`: one of the three project files, or a template as "templates/<name>.md". */
 export function writeProjectFile(dir, name, text) {
-  if (!PROJECT_FILES.includes(name)) throw new Error(`only ${PROJECT_FILES.join(', ')} can be written`);
+  if (!PROJECT_FILES.includes(name) && !TEMPLATE_PATH.test(name)) throw new Error(`only ${PROJECT_FILES.join(', ')} and templates/<name>.md can be written`);
   if (name === 'playout.json') {
     let settings;
     try {

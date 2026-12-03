@@ -9,8 +9,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import * as R from '../core/record.js';
+import { renderSpec } from '../core/render.js';
 import { STAGES } from '../core/shapes.js';
-import { validate } from '../core/validate.js';
+import { BUILT_IN_TEMPLATES, TEMPLATE_PATH, stageShape, validate } from '../core/validate.js';
 import { orderProblem, runBuild } from './build.js';
 import { Busy, createJobs } from './jobs.js';
 import { createFeature, exportOutputs, runPipeline, stagesBetween } from './pipeline.js';
@@ -18,7 +19,7 @@ import { RESEARCH_MODE, buildPrompt, catalogFor } from './prompt.js';
 import { runChecks } from './review.js';
 import { HttpError, createSessions, isLocalHost, isLoopback, may } from './session.js';
 import { RECORD_STAGES, actor, askForShape, emit, lookupFor, openContext, recordRun, routeFor, runStage, summary, update, useCore } from './stage.js';
-import { addProject, featureDir, listFeatures, listProjects, readProject, readRecord, readText, saveRecord, slugify, writeProjectFile } from './store.js';
+import { addProject, featureDir, listFeatures, listProjects, listTemplates, readProject, readRecord, readText, saveRecord, slugify, templateFile, writeProjectFile } from './store.js';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
@@ -116,11 +117,29 @@ function projectDetail(dir) {
     return { id, title, size: record.brief?.size, step: stepOf(record), updated };
   });
   const { name, settings, projectMd, teamMd, repoAgentsMd, repoDir } = project;
-  return { id: projectId(dir), dir, name, settings, projectMd, teamMd, repoAgentsMd, hasRepo: Boolean(repoDir && fs.existsSync(repoDir)), features };
+  const hasRepo = Boolean(repoDir && fs.existsSync(repoDir));
+  return { id: projectId(dir), dir, name, settings, projectMd, teamMd, repoAgentsMd, hasRepo, templates: listTemplates(dir), features };
 }
 
-/** Throws unless the text can serve as a project's playout.json. */
-function checkSettings(text) {
+/** A built-in template, a file the project has, or one of those about to be written (`proposed`). */
+const knownTemplate = (dir, name, proposed) => BUILT_IN_TEMPLATES.includes(name) || proposed.includes(name) || Boolean(templateFile(dir, name));
+
+const templateChoices = (dir) => `${BUILT_IN_TEMPLATES.join(', ')}, or a file under .playout/ (the project's templates: ${listTemplates(dir).join(', ') || 'none'})`;
+
+/** Why a text cannot serve as the project's spec template, or null: the newest decided feature, else an empty one, is written with it. */
+function templateProblem(dir, settings, name, text) {
+  const decided = listFeatures(dir).reverse().map((f) => readRecord(dir, f.id)).find((r) => r.stage.decisions);
+  const record = decided ?? R.newRecord({ id: 'sample', title: 'Sample', brief: 'A sample feature.', by: 'playout', seat: 'product', at: new Date().toISOString() }).record;
+  try {
+    renderSpec(record, { ...settings, playbook: { ...settings.playbook, template: name }, templateText: text });
+    return null;
+  } catch (error) {
+    return error.message;
+  }
+}
+
+/** Throws unless the text can serve as the project's playout.json. `proposed`: templates written along with it. */
+function checkSettings(dir, text, proposed = []) {
   const refuse = (why) => bad(`playout.json was not saved: ${why}.`);
   let settings;
   try {
@@ -138,6 +157,8 @@ function checkSettings(text) {
   for (const key of ['allowance', 'playbook', 'routing', 'checks']) {
     if (settings[key] !== undefined && !isObject(settings[key])) throw refuse(`"${key}" must be an object`);
   }
+  const template = settings.playbook?.template;
+  if (template != null && !knownTemplate(dir, template, proposed)) throw refuse(`there is no spec template ${JSON.stringify(template)}; "playbook.template" is ${templateChoices(dir)}`);
 }
 
 /** "iphone", "duo/closed" or { id, states } → what addProject takes. */
@@ -171,31 +192,95 @@ function newProject(body) {
   return addProject(dir || null, { name: name.trim(), ...(kit ? { kit } : {}), ...(targets ? { targets } : {}) });
 }
 
-/** Applies the changes a person approved to the project's three files: all of them, or none. */
-function applySetup(dir, changes) {
-  const valid = (c) => isObject(c) && PROJECT_FILES.includes(c.file) && typeof c.replace === 'string' && (c.find === undefined || (typeof c.find === 'string' && c.find !== ''));
-  if (!Array.isArray(changes) || !changes.length || !changes.every(valid)) {
-    throw bad(`"changes" is a list of { file, find?, replace } where file is one of ${PROJECT_FILES.join(', ')}.`);
+const isEdit = (c) => isObject(c) && PROJECT_FILES.includes(c.file) && typeof c.replace === 'string' && (c.find === undefined || (typeof c.find === 'string' && c.find !== ''));
+const isTemplate = (c) => isObject(c) && TEMPLATE_PATH.test(c.file) && isText(c.after) && (c.before === null || typeof c.before === 'string');
+
+const lf = (text) => text.replaceAll('\r\n', '\n');
+
+/** A project file's text with one edit made, in LF; null when the text it replaces is not there. */
+function edited(text, { find, replace }) {
+  if (find === undefined) {
+    const head = text.replace(/\n+$/, '');
+    return `${head ? `${head}\n\n` : ''}${lf(replace).replace(/\n+$/, '')}\n`;
   }
-  const lf = (text) => text.replaceAll('\r\n', '\n');
+  const at = text.indexOf(lf(find));
+  return at === -1 ? null : text.slice(0, at) + lf(replace) + text.slice(at + lf(find).length);
+}
+
+/** Applies the changes a person approved to the project's files and templates: all of them, or none. */
+function applySetup(dir, changes) {
+  if (!Array.isArray(changes) || !changes.length || !changes.every((c) => isEdit(c) || isTemplate(c))) {
+    throw bad(`"changes" is a list of { file, find?, replace } where file is one of ${PROJECT_FILES.join(', ')}, or { file: "templates/<name>.md", before, after }.`);
+  }
   const files = new Map();
-  for (const { file, find, replace } of changes) {
+  for (const change of changes) {
+    const { file } = change;
     if (!files.has(file)) {
-      const original = readText(path.join(dir, '.playout', file)) ?? '';
-      files.set(file, { crlf: original.includes('\r\n'), text: lf(original) });
+      const original = readText(path.join(dir, '.playout', file));
+      files.set(file, { crlf: Boolean(original?.includes('\r\n')), text: original === null ? null : lf(original) });
     }
     const state = files.get(file);
-    if (find === undefined) {
-      const head = state.text.replace(/\n+$/, '');
-      state.text = `${head ? `${head}\n\n` : ''}${lf(replace).replace(/\n+$/, '')}\n`;
+    if (isTemplate(change)) {
+      if (state.text !== (change.before === null ? null : lf(change.before))) throw conflict(`${file} has changed since this was proposed, so nothing was changed.`);
+      state.text = lf(change.after);
     } else {
-      const at = state.text.indexOf(lf(find));
-      if (at === -1) throw conflict(`The text to replace is not in ${file}, so nothing was changed.`);
-      state.text = state.text.slice(0, at) + lf(replace) + state.text.slice(at + lf(find).length);
+      state.text = edited(state.text ?? '', change);
+      if (state.text === null) throw conflict(`The text to replace is not in ${file}, so nothing was changed.`);
     }
   }
-  if (files.has('playout.json')) checkSettings(files.get('playout.json').text);
-  for (const [name, { crlf, text }] of files) writeProjectFile(dir, name, crlf ? text.replaceAll('\n', '\r\n') : text);
+  const templates = [...files.keys()].filter((name) => TEMPLATE_PATH.test(name));
+  if (files.has('playout.json')) checkSettings(dir, files.get('playout.json').text, templates);
+  if (templates.length) {
+    const settings = files.has('playout.json') ? JSON.parse(files.get('playout.json').text) : projectOf(dir).settings;
+    for (const name of templates) requireTemplate(dir, settings, name, files.get(name).text);
+  }
+  // Templates first: the settings may name one.
+  for (const name of [...templates, ...[...files.keys()].filter((n) => !templates.includes(n))]) {
+    const { crlf, text } = files.get(name);
+    writeProjectFile(dir, name, crlf ? text.replaceAll('\n', '\r\n') : text);
+  }
+}
+
+function requireTemplate(dir, settings, name, text) {
+  const why = templateProblem(dir, settings, name, text);
+  if (why) throw bad(`${name} was not saved: ${why}`);
+}
+
+/** What only the server can hold a set-up proposal to: the template it names or writes has to work. */
+function proposalProblems(dir, { changes, template }) {
+  let text = lf(readText(path.join(dir, '.playout', 'playout.json')) ?? '');
+  let touched = false;
+  for (const change of changes.filter((c) => c.file === 'playout.json')) {
+    const next = edited(text, change);
+    if (next === null) continue; // applying it is refused by itself
+    text = next;
+    touched = true;
+  }
+  let settings;
+  try {
+    settings = JSON.parse(text);
+  } catch {
+    return []; // so is a change that leaves no valid file
+  }
+  const proposed = template && TEMPLATE_PATH.test(template.path) ? [template.path] : [];
+  const named = settings.playbook?.template;
+  const problems = [];
+  if (touched && named != null && !knownTemplate(dir, named, proposed)) {
+    problems.push({ path: 'changes', msg: `there would be no spec template ${JSON.stringify(named)}: "playbook.template" is ${templateChoices(dir)}, or the file you propose in "template"` });
+  }
+  if (proposed.length) {
+    if (named !== template.path) problems.push({ path: 'template.path', msg: `nothing would use it: set "playbook.template" to "${template.path}" with a change to playout.json` });
+    const why = templateProblem(dir, settings, template.path, template.text);
+    if (why) problems.push({ path: 'template.text', msg: why });
+  }
+  return problems;
+}
+
+/** What the app is given to approve: a proposed template is one more changed file, with its text before and after. */
+function proposalOf(dir, { template, ...proposal }) {
+  if (!template) return proposal;
+  const before = readText(path.join(dir, '.playout', template.path));
+  return { ...proposal, changes: [{ file: template.path, why: template.why, before, after: template.text }, ...proposal.changes] };
 }
 
 function featureFiles(dir, id) {
@@ -349,7 +434,7 @@ async function askStage(ctx, name, { extra, check }) {
   emit(ctx, 'stage-start', name, `${route.provider} ${route.model ?? ''} ${route.effort ?? ''}`.trim());
   const lookup = name === 'ask' ? lookupFor(ctx, name, route) : null;
   const built = await buildPrompt(name, { project: ctx.project, record: ctx.record, core, extra: { ...extra, mode: lookup?.mode } });
-  return askForShape(ctx, { label: name, route, ...built, shape: STAGES[name], check: (value) => check(core, value, lookup?.mode), ...lookup?.access });
+  return askForShape(ctx, { label: name, route, ...built, shape: stageShape(name), check: (value) => check(core, value, lookup?.mode), ...lookup?.access });
 }
 
 function closeStage(ctx, name, started, ask, { problems = [], result = ask.value } = {}) {
@@ -398,11 +483,15 @@ async function runDraft(ctx, commentId, decision, answer) {
 
 async function runSetup(ctx, extra) {
   const started = Date.now();
-  const ask = await askStage(ctx, 'setup', { extra, check: (core, value) => core.checkStage('setup', value) });
+  const check = (core, value) => {
+    const problems = core.checkStage('setup', value);
+    return problems.length ? problems : proposalProblems(ctx.projectDir, value);
+  };
+  const ask = await askStage(ctx, 'setup', { extra, check });
   const { ok, errors, tries, usage, cost_usd, provider, model, effort } = ask;
   const entry = { stage: 'setup', at: new Date(started).toISOString(), ok, provider, model, effort, ms: Date.now() - started, usage, cost_usd, tries, errors };
   ctx.report(entry, summary(entry));
-  return ok ? { ok: true, result: ask.value } : { ok: false, result: entry, error: errors.slice(-5).join('; ') };
+  return ok ? { ok: true, result: proposalOf(ctx.projectDir, ask.value) } : { ok: false, result: entry, error: errors.slice(-5).join('; ') };
 }
 
 // ---------- serving files ----------
@@ -713,8 +802,26 @@ function createApp({ share, deps }) {
       const dir = projectDirOf(params.p);
       if (!PROJECT_FILES.includes(params.name)) throw missing(`Only ${PROJECT_FILES.join(', ')} can be written.`);
       if (typeof body.text !== 'string') throw bad('Send the new content as "text".');
-      if (params.name === 'playout.json') checkSettings(body.text);
+      if (params.name === 'playout.json') checkSettings(dir, body.text);
       writeProjectFile(dir, params.name, body.text);
+      return projectDetail(dir);
+    },
+
+    readTemplate({ params }) {
+      const folder = path.join(projectDirOf(params.p), '.playout', 'templates');
+      const name = `templates/${params.name}`;
+      const file = TEMPLATE_PATH.test(name) ? fileUnder(folder, [params.name]) : null;
+      if (!file) throw missing(`There is no template "${name}".`);
+      return { name, text: readText(file) };
+    },
+
+    writeTemplate({ params, body }) {
+      const dir = projectDirOf(params.p);
+      const name = `templates/${params.name}`;
+      if (!TEMPLATE_PATH.test(name)) throw bad('A template is a file such as "ours.md": letters, digits, dots, hyphens and underscores, ending in .md.');
+      if (!isText(body.text)) throw bad('Send the new content as "text".');
+      requireTemplate(dir, projectOf(dir).settings, name, body.text);
+      writeProjectFile(dir, name, body.text);
       return projectDetail(dir);
     },
 
@@ -908,6 +1015,8 @@ function createApp({ share, deps }) {
     ['POST', '/api/projects', 'project.add', 'addProject'],
     ['GET', '/api/projects/:p', 'read', 'project'],
     ['PUT', '/api/projects/:p/files/:name', 'project.write', 'writeFile'],
+    ['GET', '/api/projects/:p/files/templates/:name', 'project.write', 'readTemplate'],
+    ['PUT', '/api/projects/:p/files/templates/:name', 'project.write', 'writeTemplate'],
     ['POST', '/api/projects/:p/setup', 'setup', 'setup'],
     ['POST', '/api/projects/:p/setup/apply', 'setup.apply', 'applySetup'],
     ['POST', '/api/projects/:p/features', 'feature.add', 'addFeature'],

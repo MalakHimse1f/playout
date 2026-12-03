@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import * as R from '../../src/core/record.js';
 import { readRecord, saveRecord } from '../../src/server/store.js';
 import { outputs, tempDir, write } from '../server/helpers.js';
-import { call, serve, world } from './helpers.test.js';
+import { VISITOR_ADDRESS, call, finished, join, serve, world } from './helpers.test.js';
 
 const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
 const logOf = (dir, f) => fs.readFileSync(path.join(dir, '.playout', 'features', f, 'log.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
@@ -302,6 +302,91 @@ test('a project with its own template gets it in the settings, exports in it, an
   fs.rmSync(path.join(dir, '.playout', 'templates', 'ours.md'));
   const missing = await call(server, 'POST', `${base}/export`, { body: {} });
   assert.match(missing.json.error, /"templates\/ours\.md" is missing: there is no file \.playout\/templates\/ours\.md/);
+});
+
+test('settings may only name a built-in template or a file the project has', async (t) => {
+  const { server, p, dir } = await world(t);
+  const file = path.join(dir, '.playout', 'playout.json');
+  const url = `/api/projects/${p}`;
+  const naming = (template) => {
+    const settings = readJson(file);
+    settings.playbook.template = template;
+    return call(server, 'PUT', `${url}/files/playout.json`, { body: { text: JSON.stringify(settings) } });
+  };
+  for (const bad of ['user-story', 'templates/ours.md', '../outside.md', 7]) {
+    const refused = await naming(bad);
+    assert.equal(refused.status, 400, String(bad));
+    assert.match(refused.json.error, /there is no spec template .*gwt, ears, story, checklist/);
+  }
+  assert.equal((await naming('story')).status, 200);
+  assert.deepEqual((await call(server, 'GET', url)).json.templates, []);
+
+  assert.equal((await call(server, 'GET', `${url}/files/templates/ours.md`)).status, 404);
+  const broken = await call(server, 'PUT', `${url}/files/templates/ours.md`, { body: { text: '{{#scenarios}}\n{{title}}\n' } });
+  assert.equal(broken.status, 400);
+  assert.match(broken.json.error, /^templates\/ours\.md was not saved: Template: \{\{#scenarios\}\} is never closed/);
+  for (const name of ['ours.txt', '.hidden.md', 'a%2Fb.md', '..%2Fplayout.json']) {
+    const refused = await call(server, 'PUT', `${url}/files/templates/${name}`, { body: { text: OURS } });
+    assert.ok(refused.status === 400, `${name}: ${refused.status}`);
+  }
+  const written = await call(server, 'PUT', `${url}/files/templates/ours.md`, { body: { text: OURS } });
+  assert.equal(written.status, 200, written.text);
+  assert.deepEqual(written.json.templates, ['templates/ours.md']);
+  assert.deepEqual((await call(server, 'GET', `${url}/files/templates/ours.md`)).json, { name: 'templates/ours.md', text: OURS });
+  assert.equal((await naming('templates/ours.md')).json.settings.templateText, OURS);
+});
+
+test('only the owner reads or writes a template', async (t) => {
+  const { server, p } = await world(t, { share: true, files: { '.playout/templates/ours.md': OURS } });
+  const cookie = await join(server);
+  for (const [method, body] of [['GET'], ['PUT', { text: OURS }]]) {
+    const refused = await call(server, method, `/api/projects/${p}/files/templates/ours.md`, { body, cookie, remote: VISITOR_ADDRESS });
+    assert.equal(refused.status, 403, method);
+  }
+});
+
+test('set-up proposes a template, which is applied with the setting that names it', async (t) => {
+  const proposal = {
+    reply: 'Your format, as a template.',
+    template: { path: 'templates/ours.md', why: 'Your past specs look like this.', text: OURS },
+    changes: [{ file: 'playout.json', why: 'Use it.', find: '"template": "gwt"', replace: '"template": "templates/ours.md"' }],
+    refused: [], notes: [],
+  };
+  // First it names a template that does not exist, which sends the reply back.
+  const unknown = { ...proposal, template: undefined, changes: [{ ...proposal.changes[0], replace: '"template": "user-story"' }] };
+  const setup = [unknown, proposal];
+  const { server, p, dir, agent } = await world(t, { script: { setup }, over: { playbook: { template: 'gwt' } } });
+  const url = `/api/projects/${p}`;
+  const job = await finished(server, (await call(server, 'POST', `${url}/setup`, { body: { said: 'We write our own way.' } })).json.job.id);
+  assert.equal(job.state, 'done', job.error);
+  const asked = agent.calls.filter((c) => c.stage === 'setup');
+  assert.equal(asked.length, 2);
+  assert.match(asked[0].prompt, /## spec templates\nBuilt in: gwt, ears, story, checklist\.\nThe project's own files: none\./);
+  assert.match(asked[0].prompt, /template\?: \{/);
+  assert.match(asked[1].prompt, /no spec template "user-story"/);
+
+  assert.deepEqual(Object.keys(job.result).sort(), ['changes', 'notes', 'refused', 'reply']);
+  const [file, setting] = job.result.changes;
+  assert.deepEqual(file, { file: 'templates/ours.md', why: proposal.template.why, before: null, after: OURS });
+  assert.deepEqual(setting, proposal.changes[0]);
+
+  const apply = (changes) => call(server, 'POST', `${url}/setup/apply`, { body: { changes } });
+  const template = path.join(dir, '.playout', 'templates', 'ours.md');
+  assert.equal((await apply([setting])).status, 400, 'the setting alone names a file that is not there');
+  const stale = await apply([{ ...file, before: 'something else' }, setting]);
+  assert.equal(stale.status, 409, stale.text);
+  assert.match(stale.json.error, /templates\/ours\.md has changed/);
+  assert.equal((await apply([{ ...file, after: '{{#ready}}' }, setting])).status, 400, 'a template that cannot be filled');
+  assert.equal(fs.existsSync(template), false, 'all or none');
+
+  const applied = await apply([file, setting]);
+  assert.equal(applied.status, 200, applied.text);
+  assert.deepEqual([applied.json.settings.playbook.template, applied.json.settings.templateText], ['templates/ours.md', OURS]);
+  assert.deepEqual(applied.json.templates, ['templates/ours.md']);
+
+  const second = await apply([{ ...file, before: OURS, after: `${OURS}\nEnd.\n` }]);
+  assert.equal(second.status, 200, second.text);
+  assert.equal(fs.readFileSync(template, 'utf8'), `${OURS}\nEnd.\n`);
 });
 
 // ---------- task 5: the price of a scenario by convention ----------

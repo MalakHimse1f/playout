@@ -9,6 +9,16 @@ import {
 
 /** @typedef {{ path: string, msg: string }} Problem */
 
+/** The spec templates every project has, and the form of the path of one a team keeps under `.playout/templates/`. */
+export const BUILT_IN_TEMPLATES = ['gwt', 'ears', 'story', 'checklist'];
+export const TEMPLATE_PATH = /^templates\/[A-Za-z0-9][A-Za-z0-9._-]*\.md$/;
+
+// A set-up proposal may write one such template beside its changes to the three project files.
+const SETUP_SHAPE = { ...STAGES.setup, 'template?': { path: 'string', why: 'string', text: 'string' } };
+
+/** The shape a stage's reply has to have. */
+export const stageShape = (name) => (name === 'setup' ? SETUP_SHAPE : STAGES[name]);
+
 const ID = /^[a-z0-9][a-z0-9-]*$/;
 
 const typeName = (v) => (v === null ? 'null' : Array.isArray(v) ? 'an array' : typeof v === 'object' ? 'an object' : `a ${typeof v}`);
@@ -647,6 +657,10 @@ function draft(report, out, ctx) {
 
 function setup(report, out) {
   if (!out.reply.trim()) report('reply', 'answer in words');
+  if (out.template) {
+    if (!TEMPLATE_PATH.test(out.template.path)) report('template.path', 'name a file under .playout/templates/ that ends in .md, as "templates/ours.md"');
+    if (!out.template.text.trim()) report('template.text', 'the template is empty');
+  }
   out.refused.forEach((r, i) => {
     if (!Number.isInteger(r.guarantee) || r.guarantee < 1 || r.guarantee > 8) report(`refused[${i}].guarantee`, 'name the guarantee by its number, 1 to 8');
   });
@@ -663,7 +677,7 @@ const WRITTEN = ['ground', 'research', 'facts', 'decisions', 'layout', 'plan', '
  * @returns {Problem[]}
  */
 export function checkStage(stageName, output, ctx = {}) {
-  const shape = validate(STAGES[stageName], output);
+  const shape = validate(stageShape(stageName), output);
   if (!shape.ok) return shape.errors;
   const problems = [];
   const report = (path, msg) => problems.push({ path, msg });

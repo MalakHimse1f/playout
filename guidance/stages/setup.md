@@ -7,6 +7,7 @@ A person told you how their team works, in their own words. Propose the change t
 - The project's `PROJECT.md`, `AGENTS.md` and `playout.json`.
 - `examples`: files they attached (past specs, a definition of ready, a pull request template), if any.
 - `repo_rules`: the repository's own `AGENTS.md` or `CLAUDE.md`, if there is one.
+- `spec templates`: the built-in ids and the project's own template files, and the text of the template in use when it is the project's own.
 
 ## Where things go
 - **`playout.json`**: what a program checks. Targets and their states, the unit, the allowance (with who set it and what it is based on), which steps run, which kinds of fact are asked, required states, sign-off areas, the template, the in-flight limit, who must back a change, model routing, check commands.
@@ -16,7 +17,8 @@ A person told you how their team works, in their own words. Propose the change t
 ## Do
 - `reply`: what you understood and what you propose, in two to four sentences. If part of it cannot be checked by a program, say so and say where you put it instead.
 - `changes`: one entry per edit. `find` is the exact text to replace (leave it out to append). `replace` is the new text. For `playout.json`, replace the smallest JSON fragment that makes the change, and keep the file valid.
-- A different spec format: work out the template from their examples (sections, order, the form of one scenario, what is always present) and write it to the template the project uses. List what their format has no place for that every spec must still carry: the footing line, what is out of scope, the ready check, what is assumed.
+- A different spec format: `"playbook.template"` takes only a built-in id, a file listed in `spec templates`, or the file you propose. When a built-in one is close enough, name it. Otherwise work out the template from their examples (sections, order, the form of one scenario, what is always present) and propose it as `template`: `path` (`templates/<name>.md`), `why`, and `text`, the whole file; and change `playout.json` so that `"playbook.template"` is that path. List what their format has no place for that every spec must still carry: the footing line, what is out of scope, the ready check, what is assumed.
+- A template is Markdown with `{{name}}` for a value, `{{#list}}` ... `{{/list}}` once per item (or once when a value is set), `{{^list}}` ... `{{/list}}` when it is empty, and `{{.}}` for a plain item. Values: `title`, `summary`, `size`, `sliceCount`, `readyResult`, `handoff`, `measure`, `actor`. Lists: `ready`, `background`, `scenarios`, `byConvention`, `slice2`, `open`, `outOfScope`, `screens`, `parts`, `settled`, `comments`, `signoffs`, `exceptions`, `assumptions`. A scenario has `n`, `title`, `given`, `when`, `then`, `givenClause`, `whenClause`, `thenClause`, `choice`, `cost`, `reason`, `tradeoff`, `setAside`, `by`, `on` and `states` (`state`, `text`); one in `byConvention` has `source` instead of a choice.
 
 ## What cannot bend
 Whoever asks, refuse a change that breaks one of these, name it in `refused` with its number, and offer the nearest change that keeps it.

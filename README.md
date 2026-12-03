@@ -31,7 +31,7 @@ A project is a folder with a `.playout/` folder in it. Three files there are you
 |---|---|
 | `PROJECT.md` | What the product is, who it is for, the stack. Every agent reads it. |
 | `AGENTS.md` | How your team wants specs made, and what agents must stop and ask about. |
-| `playout.json` | Targets and their states, the component kit, the allowance, the playbook, which agent and model runs each stage, and the commands that build, test and screenshot the app. A spec template of your own is a file in `.playout/` that `playbook.template` names. |
+| `playout.json` | Targets and their states, the component kit, the allowance, the playbook, which agent and model runs each stage, and the commands that build, test and screenshot the app. A spec template of your own is a file in `.playout/` that `playbook.template` names; set-up can write one under `.playout/templates/`. |
 
 A project can point at a repository or have none. With a repository, the first stage reads it and says what it found; without one, everything is marked as assumed. Features live in `.playout/features/<id>/`: the record, its log, and `out/` with the spec, the `.feature` file, the work orders and the wireframes.
 

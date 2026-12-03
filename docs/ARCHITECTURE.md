@@ -60,7 +60,7 @@ A project is any folder with a `.playout/` folder in it. The registry of known p
                "build": { "provider": "claude", "model": "sonnet", "effort": "medium", "mode": "per-order" } },
   "checks": { "build": "tools/build.sh", "test": "tools/test.sh", "screens": "node tools/screens.mjs" } }
 ```
-`playbook.template` is `gwt`, `ears`, `story`, `checklist`, or the path of the team's own template under `.playout/` (for example `templates/ours.md`). `research` is `recall` (the default) or `web`: with `web`, the `research` stage and the `ask` operation browse when their route's provider is `claude`; every other case runs from memory and emits a note that says why.
+`playbook.template` is `gwt`, `ears`, `story`, `checklist`, or the path of the team's own template under `.playout/` (for example `templates/ours.md`). Saving settings that name anything else is refused. A template under `.playout/templates/` (`templates/<name>.md`) can be read and written through the API and proposed by `setup`; a template is accepted only when the project's newest decided feature (else an empty one) can be written with it. `research` is `recall` (the default) or `web`: with `web`, the `research` stage and the `ask` operation browse when their route's provider is `claude`; every other case runs from memory and emits a note that says why.
 
 `routing.<stage>` overrides `routing.default` field by field. `checks` are shell commands run in the repository root; each is optional. `checks.allow` lists further command prefixes a build agent may run (for example `["xcodebuild", "xcrun", "swift"]`).
 
@@ -144,6 +144,8 @@ Rules that live here: a fact must be confirmed before any decision can be chosen
 // validate.js
 validate(shape, value)                 // → { ok, errors: [{ path, msg }] }
 checkStage(stageName, output, ctx)     // semantic checks → [{ path, msg }]; ctx = { record, project, catalog }
+stageShape(stageName)                  // the shape a reply has to have: shapes.js, and for `setup` also
+                                       // `template?: { path, why, text }`. BUILT_IN_TEMPLATES, TEMPLATE_PATH
 // describe.js
 describe(shape)                        // compact text of a shape for a prompt
 // render.js
@@ -171,7 +173,8 @@ detectProviders()  runAgent({ provider, model, effort, system, prompt, cwd, tool
 // store.js
 listProjects()  addProject(dir, settings)  readProject(dir)  writeProjectFile(dir, name, text)
                    // readProject puts the text of a team's own template in settings.templateText (also what GET /api/projects/:p
-                   // returns); writeProjectFile never saves that field
+                   // returns); writeProjectFile never saves that field. `name` is a project file or "templates/<name>.md"
+templateFile(dir, name)  listTemplates(dir)   // the file a playbook.template names, or null; ["templates/<name>.md"]
 listFeatures(dir)  readRecord(dir, id)  saveRecord(dir, record, logEntry)  featureDir(dir, id)
 // prompt.js
 buildPrompt(stageName, { project, record, extra })     // → { system, prompt }
@@ -252,6 +255,7 @@ What each stage is given (the guides list it; `prompt.js` must match)
 - `plan`: adds the brief. `layout` comes without drawings.
 - `build`: each screen comes with its `route` and `setup`. The system text includes `wire.md`.
 - `review`: the system text includes `wire.md`, and the inputs start with the project's `PROJECT.md` and team `AGENTS.md`; so do `draft`'s.
+- `setup`: adds `spec templates` (the built-in ids and the project's own files) and the text of the template in use when it is the project's own.
 - `ask`: adds `decided` (when there is anything): confirmed facts, each decision on the path with its chosen option or "open", the scenarios settled by convention, and the layout's screen names and routes.
 
 What the program adds, so the agent does not have to write it
@@ -291,10 +295,18 @@ GET  /api/kits                                { devices: [{ id, name, states }],
 
 GET  /api/projects                            [{ id, dir, name, targets, kit, unit, features, updated }]
 POST /api/projects                            { name, dir?, kit?, targets? } → project   (playout init)
-GET  /api/projects/:p                         { id, dir, name, settings, projectMd, teamMd, repoAgentsMd, hasRepo, features: [{ id, title, size, step, updated }] }
-PUT  /api/projects/:p/files/:name             { text }     name: PROJECT.md | AGENTS.md | playout.json  (playout.json is validated first)
+GET  /api/projects/:p                         { id, dir, name, settings, projectMd, teamMd, repoAgentsMd, hasRepo,
+                                                templates: ["templates/<name>.md"], features: [{ id, title, size, step, updated }] }
+PUT  /api/projects/:p/files/:name             { text } → project    name: PROJECT.md | AGENTS.md | playout.json  (playout.json is validated first)
+GET  /api/projects/:p/files/templates/:name   { name: "templates/<name>.md", text }          owner only
+PUT  /api/projects/:p/files/templates/:name   { text } → project   (it must fill)            owner only
 POST /api/projects/:p/setup                   { said, examples? } → { job }               the `setup` stage; its result is the proposal
-POST /api/projects/:p/setup/apply             { changes } → project                       applies approved changes only
+POST /api/projects/:p/setup/apply             { changes } → project                       applies approved changes only, all or none
+                                              The proposal: { reply, changes: [Change], refused, notes }
+                                              Change = { file: PROJECT.md | AGENTS.md | playout.json, why, find?, replace }
+                                                     | { file: "templates/<name>.md", why, before: text | null, after: text }
+                                              A proposed template comes first in `changes`. `apply` takes the same
+                                              objects (`why` may be left out); 409 when a template is no longer `before`
 
 POST /api/projects/:p/features                { brief, title?, size? } → { record }
 GET  /api/projects/:p/features/:f             { record, log: [last 200 entries], files: [names in out/, shots/, compare/],
