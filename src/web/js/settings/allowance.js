@@ -170,12 +170,12 @@ export function allowanceSection(ctx) {
       : `Using seed numbers (${beh.sampleCount} of ${beh.needed} comparable ${modelLabel} behavior orders finished). Switches to the median of your last ${beh.window} orders at ${beh.needed}.`;
 
     const tokLine = beh.tokensSource === 'measured'
-      ? `Tokens per order: measured median ${formatTokens(beh.tokens.n)} (${formatTokenRange(beh.tokens)}).`
-      : `Tokens per order: seed estimate ${formatTokens(beh.tokens.n)} (${formatTokenRange(beh.tokens)}).${beh.unknownTokensCount ? ` ${plural(beh.unknownTokensCount, 'finished order')} reported unknown tokens.` : ''}`;
+      ? `Measured median ${formatTokens(beh.tokens.n)} (${formatTokenRange(beh.tokens)}) per order.`
+      : `Seed estimate ${formatTokens(beh.tokens.n)} (${formatTokenRange(beh.tokens)}) per order.${beh.unknownTokensCount ? ` ${plural(beh.unknownTokensCount, 'finished order')} reported unknown tokens.` : ''}`;
 
     const layLine = lay.source === 'measured'
-      ? `Extra layouts beyond ${BASELINE_CONFIGS} configurations: calibrated from ${lay.sampleCount} layout orders (${lay.minutes.n} min each).`
-      : `Extra layouts beyond ${BASELINE_CONFIGS} configurations: assumed ${lay.minutes.n} min (range ${lay.minutes.lo} to ${lay.minutes.hi} min) and ${formatTokens(lay.tokens.n)} tokens (range 0 to ${formatTokens(lay.tokens.hi)}) each. Not yet measured.`;
+      ? `Calibrated from ${lay.sampleCount} layout orders (${lay.minutes.n} min each beyond ${BASELINE_CONFIGS} configurations).`
+      : `Assumed ${lay.minutes.n} min (range ${lay.minutes.lo} to ${lay.minutes.hi} min) and ${formatTokens(lay.tokens.n)} tokens (range 0 to ${formatTokens(lay.tokens.hi)}) per extra layout beyond ${BASELINE_CONFIGS} configurations. Not yet measured.`;
 
     const more = disclosure({
       key: 'sizing-details',

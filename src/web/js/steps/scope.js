@@ -155,7 +155,7 @@ export default {
           : `${t.allowance - t.slice1 > 0 ? `Slice 1 has room for ${long(t.allowance - t.slice1, unit, { about: false })} more.` : 'Slice 1 uses the whole allowance.'}${tok ? ` ${tok}.` : ''}${counts ? ` Based on ${counts}.` : ''}${openN ? ` ${plural(openN, 'decision')} ${openN === 1 ? 'is' : 'are'} still open and not counted.` : ''}`;
       const go = layoutReady();
       clear(head,
-        h('div.doc-k', h('span', 'Scope'), h('span', '·'), h('b', `allowance ${t.allowance != null ? limText : 'not set'}`), tok ? h('span', `· ${tok}`) : null, allowanceFrom(settings().allowance) ? h('span', allowanceFrom(settings().allowance)) : null),
+        h('div.doc-k', h('span', 'Scope'), h('span', '·'), h('b', `allowance ${t.allowance != null ? limText : 'not set'}`), tok ? h('span', `· ${tok}`) : null, allowanceFrom(settings().allowance) ? h('span', `· ${allowanceFrom(settings().allowance)}`) : null),
         h('div.sco-title', h('h2', { class: { over: t.over && !ex } }, title),
           h('div.sco-go',
             h('button.btn', { type: 'button', class: { pri: go.ok }, disabled: !go.ok, onclick: () => frame.go('layout') }, 'Lay it out on every device', icon('arrow')),
@@ -218,7 +218,7 @@ export default {
         clear(col.total,
           h('b', agent ? formatMinutes(total, { about: n === 1 && total > 0 }) : num(total)),
           h('span', t.allowance != null ? ` of ${limLabel}` : agent ? '' : ` ${unit}`),
-          n === 1 && tok ? h('small.sco-tok', ` · ${tok}`) : null);
+          n === 1 && tok ? h('small.sco-tok', tok) : null);
         clear(col.meter,
           h('i.sco-fill', { style: { width: `${Math.min(total, t.allowance ?? total) / scale * 100}%` } }),
           over ? h('i.sco-over', { style: { left: `${t.allowance / scale * 100}%`, width: `${over / scale * 100}%` } }) : null,

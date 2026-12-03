@@ -309,7 +309,7 @@ export default {
           ? h('span.dc-total-n', h('b', formatMinutes(t.slice1, { about: true })), t.allowance != null ? ` / ${formatMinutes(t.allowance)}` : '')
           : h('span.dc-total-n', h('b', short(t.slice1, unit).split(' ')[0]), t.allowance != null ? ` / ${short(t.allowance, unit)}` : ` ${unit}`),
         t.allowance != null ? h('span.dc-meter', h('i', { style: { '--v': v } })) : null,
-        h('span.dc-total-k', over ? `${short(t.over, unit)} over` : tok || 'slice 1'));
+        h('span.dc-total-k', over ? `${short(t.over, unit)} over` : 'slice 1'));
     }
     function paintFoot() {
       const t = view()?.totals;
