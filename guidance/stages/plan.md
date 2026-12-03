@@ -32,6 +32,9 @@ Turn the slice into work orders. One work order is one pull request that a perso
    - `dont`: things near this order that are out of scope, taken from `out`, and parts on its screens that a later order adds, so nobody builds them by reflex. What `out` says waits for a later slice is left unbuilt, never built as its opposite: no `done` line and no test forbids it or settles the case another way. Where the slice cannot avoid the case, the `done` line takes what the platform does by default and a note beginning "Open question" names it.
    - `stop`: what a builder may find out while building that would make the order wrong if guessed: the spec contradicting the code, and what the team rules or repo rules say to escalate. Most orders have none. A question you can already see is open is not a stop line: write the most conservative behavior as a `done` line and put the question in `notes`, in a line that begins "Open question". The spec prints those lines for a person to answer. You have no drawings, so never write a stop line about what a wireframe shows. An ordinary engineering choice is not a reason to stop.
 
+## One scenario
+When the prompt has a block named "One scenario", write exactly one work order, of kind `scenario`, for the one scenario. Write no `enabling` order. Any incidental foundation it needs goes into that order: its `touches`, its `done` lines and its `est`.
+
 ## Quality bar
 - A work order can be understood without reading the others.
 - No order larger than the largest single option it implements. Split by scenario, never by layer ("all the views", "all the models").

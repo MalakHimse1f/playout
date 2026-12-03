@@ -56,6 +56,13 @@ If any fails, it is settled.
 - A decision about a sheet draws only the sheet, with `over`.
 - Use only nodes in `catalog`.
 
+## One scenario
+When the prompt has a block named "One scenario", the record is a fix or a small improvement that ships as exactly one observable Given, When, Then.
+- Write exactly one decision. When nothing is left to decide, write no decision and one settled scenario with a then instead.
+- Conventions and prerequisites are settled lines without a then. They are supporting notes, not scenarios.
+- No option adds a decision, and no decision waits for a later slice.
+- If the brief needs more than one scenario, write the one that matters most and say in `notes` that the rest needs the full feature path. Product chooses; never fold a second behavior into the one Then.
+
 ## Limits
 - `basis`, `tradeoff`, `evidence`, `reason`: at most 15 words each. A state's `text`: at most 12 words, and 6 for `na`.
 - Never offer an option the team rules exclude.
