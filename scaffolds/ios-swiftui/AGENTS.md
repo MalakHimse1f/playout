@@ -58,6 +58,10 @@ Adapt by size class and available width, never by device name or screen size con
 - Two equal panes: `ArrangementView { } secondary: { }` with `.arrangementViewStyle(.split)` (side by
   side in landscape, stacked in portrait). It needs iOS 27.1, the deployment target: no availability
   check and no fallback layout.
+- Read the size class in one place, the view that picks the layout, and hand the answer down as a
+  plain value (`isWide`). Inside a pane the width is compact again: a list in a pane that reads the
+  size class itself acts as on a phone, pushes the detail into its own pane and marks no row as
+  selected. With panes, a tap on a row sets the selection and the other pane shows it; nothing is pushed.
 - Folding and unfolding changes the size class while the app runs. State that must survive it (an
   open sheet, its draft, the selected tab or row) is `@State` above the view that picks the layout,
   never inside one branch.
