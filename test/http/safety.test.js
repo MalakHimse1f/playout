@@ -15,9 +15,8 @@ test('without --share the server listens on this machine only', async (t) => {
   assert.equal(server.host, '127.0.0.1');
   assert.equal(server.shareUrl, undefined);
   await assert.rejects(startServer({ port: 0, host: '0.0.0.0', deps: { print: () => {} } }), /--share/);
-  for (const url of ['/', '/api/me', '/core/record.js']) {
-    assert.equal((await call(server, 'GET', url, { remote })).status, 401, url);
-    assert.equal((await call(server, 'GET', `${url}?key=anything`, { remote })).status, 401, url);
+  for (const query of ['', '?key=anything']) {
+    assert.equal((await call(server, 'GET', `/api/me${query}`, { remote })).status, 401, query);
   }
   assert.equal((await call(server, 'POST', '/api/join', { remote, body: { key: 'x', name: 'V', seat: 'product' } })).status, 403);
 });
@@ -70,10 +69,43 @@ test('--share listens on the network and prints one link with a 128-bit key', as
   assert.notEqual(keyOf(await serve(t, { share: true })), key);
 });
 
+test('without a key the app itself loads, and nothing of any project does', async (t) => {
+  const { server, p, f, dir } = await world(t, { share: true, ready: true });
+  const dead = { remote, cookie: 'playout_session=made-up' };
+  for (const url of ['/', '/p/abc/f/def?key=wrong', '/web/js/app.js', '/web/css/wire.css', '/core/record.js', '/kits/devices/devices.js']) {
+    const response = await call(server, 'GET', url, dead);
+    assert.equal(response.status, 200, url);
+    assert.equal(response.setCookie, undefined, url);
+    assert.ok(!response.text.includes(dir), url);
+  }
+  assert.match((await call(server, 'GET', '/some/old/link?key=wrong', dead)).text, /<!doctype html>/i);
+
+  const jobId = 'whatever';
+  const feature = `/api/projects/${p}/features/${f}`;
+  const closed = [
+    ['GET', '/api/me'], ['POST', '/api/me'], ['GET', '/api/share'], ['POST', '/api/share'], ['GET', '/api/providers'], ['GET', '/api/kits'],
+    ['GET', '/api/projects'], ['POST', '/api/projects'], ['GET', `/api/projects/${p}`], ['PUT', `/api/projects/${p}/files/PROJECT.md`],
+    ['GET', `/api/projects/${p}/files/templates/ours.md`], ['PUT', `/api/projects/${p}/files/templates/ours.md`],
+    ['POST', `/api/projects/${p}/setup`], ['POST', `/api/projects/${p}/setup/apply`], ['POST', `/api/projects/${p}/features`], ['GET', feature],
+    ...['op', 'run', 'ask', 'draft', 'build', 'review', 'export'].map((name) => ['POST', `${feature}/${name}`]),
+    ['GET', `/api/jobs/${jobId}`], ['POST', `/api/jobs/${jobId}/stop`], ['GET', '/api/events'], ['GET', '/api/nothing'], ['GET', '/api'],
+    ['GET', `/files/${p}/${f}/out/spec.md`], ['GET', `/files/${p}/${f}/record.json`], ['GET', '/files'], ['POST', '/'], ['PUT', '/web/js/app.js'],
+  ];
+  for (const [method, url] of closed) {
+    const response = await call(server, method, url, { ...dead, ...(method === 'GET' ? {} : { body: {} }) });
+    assert.equal(response.status, 401, `${method} ${url}`);
+  }
+  for (const url of ['/web/../../../package.json', '/web/%2e%2e/server/http.js', '/core/..%2fserver%2fhttp.js', '/kits/%5c..%5cpackage.json']) {
+    const response = await call(server, 'GET', url, dead);
+    assert.ok(response.status >= 400, `${url}: ${response.status}`);
+    assert.doesNotMatch(response.text, /createServer|"scripts"/, url);
+  }
+});
+
 test('another machine needs the key', async (t) => {
   const { server, p } = await world(t, { share: true });
   const key = keyOf(server);
-  for (const url of ['/', '/api/me', '/api/projects', `/api/projects/${p}`, '/core/record.js', '/kits/devices/devices.js', '/web/css/wire.css', '/api/events']) {
+  for (const url of ['/api/me', '/api/projects', `/api/projects/${p}`, '/api/events']) {
     assert.equal((await call(server, 'GET', url, { remote })).status, 401, url);
     assert.equal((await call(server, 'GET', `${url}?key=wrong`, { remote })).status, 401, url);
     assert.equal((await call(server, 'GET', url, { remote, cookie: 'playout_session=made-up' })).status, 401, url);
@@ -201,7 +233,9 @@ test('the owner removes a seat: that visitor is out, the others stay, the old li
   assert.ok(removed.json.url && !removed.json.url.includes(oldKey));
   await stream.until((_, state) => state.closed, 'the stream to close');
   assert.equal((await call(server, 'GET', '/api/me', { remote, cookie: gone })).status, 401);
-  assert.equal((await call(server, 'GET', `/?key=${oldKey}`, { remote })).status, 401);
+  const dead = await call(server, 'GET', `/?key=${oldKey}`, { remote });
+  assert.deepEqual([dead.status, dead.setCookie], [200, undefined], 'the page loads, and the old key opens nothing');
+  assert.equal((await call(server, 'GET', `/api/me?key=${oldKey}`, { remote })).status, 401);
   assert.equal((await call(server, 'POST', '/api/join', { remote, body: { key: oldKey, name: 'Gone', seat: 'product' } })).status, 401);
   assert.equal((await call(server, 'GET', '/api/me', { remote, cookie: kept })).status, 200);
   assert.equal((await call(server, 'POST', '/api/share', { body: { remove: 'nope' } })).status, 404);
@@ -218,7 +252,8 @@ test('ending sharing puts every visitor out', async (t) => {
   assert.deepEqual(ended.json, { on: false, seats: [] });
   await stream.until((_, state) => state.closed, 'the stream to close');
   assert.equal((await call(server, 'GET', '/api/me', { remote, cookie })).status, 401);
-  assert.equal((await call(server, 'GET', `/?key=${key}`, { remote })).status, 401);
+  assert.equal((await call(server, 'GET', `/?key=${key}`, { remote })).setCookie, undefined);
+  assert.equal((await call(server, 'GET', `/api/me?key=${key}`, { remote })).status, 401);
   assert.equal((await call(server, 'POST', '/api/join', { remote, body: { key, name: 'V', seat: 'product' } })).status, 403);
   assert.deepEqual((await call(server, 'GET', '/api/me')).json.share, { on: false });
   assert.equal((await call(server, 'POST', '/api/share', { body: { on: true } })).status, 400);

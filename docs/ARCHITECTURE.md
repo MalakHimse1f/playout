@@ -282,7 +282,7 @@ The browser computes every derived value itself with `src/core/record.js` (path,
 
 Who is asking
 - A request from this machine (loopback) is the owner. No sign-in.
-- `playout serve --share` listens on every interface and prints a link with an access key. A visitor opens the link, gives a name and picks a seat (`product` or `engineering`), and gets a session cookie. Without the key every request is refused with 401. The owner can end sharing and remove a seat.
+- `playout serve --share` listens on every interface and prints a link with an access key. A visitor opens the link, gives a name and picks a seat (`product` or `engineering`), and gets a session cookie. Without the key the app's own static files still load (the four static paths above, which hold nothing of any project), so that a dead link shows the app's signed-out screen; `POST /api/join` checks the key it is sent; every other request, every other `/api` route and every project file included, is refused with 401. The owner can end sharing and remove a seat.
 - Every operation is recorded with `{ by, seat }` from the session. The owner picks their own name and seat in the app (default: the operating system's user name, seat `lead`). `lead` may act for either seat; the record still shows who it was.
 
 API (JSON in and out; errors are `{ error: "one sentence" }` with a 4xx or 5xx status)

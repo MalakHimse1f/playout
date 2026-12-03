@@ -1070,7 +1070,8 @@ function createApp({ share, deps }) {
     const segments = segmentsOf(rawPath);
     const found = segments && route(method, segments);
     const needsKey = () => new HttpError(401, 'Open the link with the access key that was shared with you.');
-    if (person.role === 'anyone' && found?.action !== 'join') throw needsKey();
+    // Without the key: the app itself and the way in. Everything else, and every unknown address, answers alike.
+    if (person.role === 'anyone' && !(found && may(person.role, found.action))) throw needsKey();
     if (!segments) throw bad('That path is not allowed.');
     if (!found) throw missing('There is nothing at that address.');
     if (!may(person.role, found.action)) {

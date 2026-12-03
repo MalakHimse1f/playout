@@ -20,7 +20,7 @@ export class HttpError extends Error {
  */
 export const PERMISSIONS = {
   join: 'anyone',
-  'app.load': 'key', // the app's own files, so the join screen can show
+  'app.load': 'anyone', // the app's own files hold nothing of a project, and its signed-out screen has to show
   'me.read': 'key',
   'me.write': 'visitor',
   read: 'visitor', // projects, features, their files, jobs, events
