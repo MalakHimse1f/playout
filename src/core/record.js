@@ -473,6 +473,19 @@ function commentSubjects(record, comment) {
 export const commentDecisions = (record, comment) =>
   commentSubjects(record, comment).filter((id) => allDecisions(record).some((d) => d.id === id));
 
+/**
+ * The decision a version on this comment would change: { decision }, or { why } there can be none. A version is a
+ * different way to do a decision, so a comment about a line settled by convention can be answered and kept, no more.
+ */
+export function versionTarget(record, comment, named) {
+  const stated = ['decision', 'option', 'scope'].includes(comment.on.kind) ? comment.on.ref.split('/')[0] : undefined;
+  const id = named ?? stated ?? commentDecisions(record, comment)[0] ?? commentSubjects(record, comment)[0];
+  if (allDecisions(record).some((d) => d.id === id)) return { decision: id };
+  const line = [...(record.stage.decisions?.settled ?? []), ...(record.stage.research?.settled ?? [])].find((l) => l.id === id);
+  if (line) return { why: `"${line.text}" is settled by convention, so there is no version to draft for it. Reply to the comment, or settle it by keeping it.` };
+  return { why: id ? `There is no decision "${id}".` : 'This comment is not about a decision, so no version can be put on it.' };
+}
+
 /** Why a decision can only change through a version both seats back, or null. */
 export function locked(record, decisionId) {
   if (record.handoff) return 'the slice is handed off';
@@ -870,7 +883,9 @@ export function addVersion(record, commentId, version, who) {
   requireOpen(record, commentId);
   const target = findComment(record, commentId);
   if (!VERSION_KINDS.includes(version.kind)) refuse(`A version is one of: ${VERSION_KINDS.join(', ')}.`);
-  const decision = findDecision(record, version.decision ?? commentDecisions(record, target)[0]);
+  const about = versionTarget(record, target, version.decision);
+  if (about.why) refuse(about.why);
+  const decision = findDecision(record, about.decision);
   const id = version.id ?? `v${target.versions.length + 1}`;
   if (id === 'keep' || target.versions.some((v) => v.id === id)) refuse(`The version id "${id}" is taken.`);
   if (version.kind === 'new-option') {

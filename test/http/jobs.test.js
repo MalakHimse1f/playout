@@ -231,6 +231,28 @@ test('a draft adds its versions to the comment, for people to back', async (t) =
   assert.equal((await post(server, `${base}/draft`, {})).status, 400);
 });
 
+test('a comment on a line settled by convention is answered and kept, and no draft is started for it', async (t) => {
+  const { server, base, agent } = await world(t, { ready: true });
+  const op = (name, ...args) => post(server, `${base}/op`, { op: name, args });
+  const [line] = (await readRecord(server, base)).stage.research.settled;
+  const id = (await op('comment', { on: { kind: 'decision', ref: line.id }, kind: 'question', text: 'Why one tap?' })).json.record.comments.at(-1).id;
+  const ran = agent.calls.length;
+
+  const refused = await post(server, `${base}/draft`, { comment: id });
+  assert.equal(refused.status, 409, refused.text);
+  assert.equal(refused.json.error, `"${line.text}" is settled by convention, so there is no version to draft for it. Reply to the comment, or settle it by keeping it.`);
+  assert.equal(agent.calls.length, ran);
+
+  assert.equal((await op('reply', id, 'Common to these apps.')).status, 200);
+  for (const seat of ['product', 'engineering']) {
+    assert.equal((await post(server, '/api/me', { name: 'Lane', seat })).status, 200);
+    assert.equal((await op('back', id, 'keep')).status, 200);
+  }
+  const settled = await op('settle', id);
+  assert.equal(settled.status, 200, settled.text);
+  assert.equal(settled.json.record.comments.at(-1).state, 'settled');
+});
+
 test('a draft that asks back returns the question and adds nothing', async (t) => {
   const { server, base } = await world(t, { ready: true, script: { draft: { question: 'Less of what?', versions: [], notes: [] } } });
   const commented = await post(server, `${base}/op`, { op: 'comment', args: [{ on: { kind: 'decision', ref: 'frequency' }, kind: 'scope', text: 'Less.' }] });

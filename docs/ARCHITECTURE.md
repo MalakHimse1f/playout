@@ -113,6 +113,8 @@ reprice(record, decisionId, optionId, n, why, who)        // engineering seat on
 signOff(record, decisionId, optionId, flag, who)          // engineering seat only
 grantException(record, why, who, project?)
 comment / reply / addVersion / back / settle     // see section 2; settle applies the backed version
+versionTarget(record, comment, decisionId?)      // { decision } a version on it would change, or { why } there can be none:
+                                                 // a comment on a line settled by convention is answered and kept, no more
 handOff(record, who, project?) / accept(record, who)
 setOrderState(record, orderId, state, who, question?)
 
@@ -301,7 +303,8 @@ POST /api/projects/:p/features/:f/run         { stage } | { from, to } | { auto:
                                               409 without `auto`: a `layout` or `plan` run (or a range that starts at one)
                                               while a fact is unconfirmed or a decision of slice 1 unchosen
 POST /api/projects/:p/features/:f/ask         { question } → { job }
-POST /api/projects/:p/features/:f/draft       { comment, answer? } → { job }
+POST /api/projects/:p/features/:f/draft       { comment, answer? } → { job }               409 when no version could be put on the
+                                              comment (it is settled, or about a line settled by convention or no decision)
 POST /api/projects/:p/features/:f/build       { orders? } → { job }                       400 unknown id; 409 an order waits for one neither done nor named
 POST /api/projects/:p/features/:f/review      {} → { job }
 POST /api/projects/:p/features/:f/export      {} → { files }

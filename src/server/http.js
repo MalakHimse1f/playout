@@ -371,12 +371,9 @@ async function runAsk(ctx, question) {
 }
 
 /** Drafts versions for a comment and puts them on it, as the agent's. People back them or not. */
-async function runDraft(ctx, commentId, answer) {
+async function runDraft(ctx, commentId, decision, answer) {
   const started = Date.now();
   const core = await useCore(ctx);
-  const thread = ctx.record.comments.find((c) => c.id === commentId);
-  const onDecision = ['decision', 'option', 'scope'].includes(thread.on.kind);
-  const decision = onDecision ? thread.on.ref.split('/')[0] : core.commentDecisions(ctx.record, thread)[0];
   const ask = await askStage(ctx, 'draft', {
     extra: { commentId, answer, decisionId: decision },
     check: (checks, value) => checks.checkStage('draft', value, { record: ctx.record, project: checkedAs(ctx), catalog: catalogFor(ctx.project, ctx.record), decision }),
@@ -822,7 +819,9 @@ function createApp({ share, deps }) {
       const thread = record.comments.find((c) => c.id === comment);
       if (!thread) throw missing(`There is no comment "${comment}".`);
       if (thread.state !== 'open') throw conflict('This comment is already settled.');
-      return featureJob(request, 'draft', 'draft', (ctx) => runDraft(ctx, comment, answer || undefined));
+      const target = R.versionTarget(record, thread);
+      if (target.why) throw conflict(target.why); // before an agent is paid for a version nothing can hold
+      return featureJob(request, 'draft', 'draft', (ctx) => runDraft(ctx, comment, target.decision, answer || undefined));
     },
 
     build(request) {

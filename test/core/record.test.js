@@ -343,6 +343,20 @@ test('a change that would undo an agreed decision is refused', () => {
   assert.throws(() => R.choose(record, 'frequency', 'gap', product), /would undo "When a weekly target starts over"/);
 });
 
+test('a version needs a decision: a line settled by convention holds none', () => {
+  const record = fixture();
+  const line = R.conventionLines(record)[0];
+  for (const on of [{ kind: 'decision', ref: line.id }, { kind: 'screen', ref: 'nowhere' }, { kind: 'decision', ref: record.stage.research.settled[0].id }]) {
+    const asked = R.comment(record, { on, kind: 'question', text: 'Why?' }, eng).record;
+    const target = R.versionTarget(asked, asked.comments[0]);
+    assert.equal(target.decision, undefined);
+    assert.throws(() => R.addVersion(asked, 'c1', { name: 'x', kind: 'cut', slice: 2, why: 'x' }, agent), { message: target.why });
+  }
+  const asked = R.comment(record, { on: { kind: 'decision', ref: line.id }, kind: 'question', text: 'Why?' }, eng).record;
+  assert.match(R.versionTarget(asked, asked.comments[0]).why, /is settled by convention, so there is no version to draft/);
+  assert.deepEqual(R.versionTarget(record, { on: { kind: 'option', ref: 'history/month' }, versions: [] }), { decision: 'history' });
+});
+
 test('comments find their decisions', () => {
   const on = (kind, ref) => R.commentDecisions(fixture(), { on: { kind, ref }, versions: [] });
   assert.deepEqual(on('option', 'history/month'), ['history']);
