@@ -379,7 +379,8 @@ event: job       { id, kind, stage, state, type: 'status'|'text'|'tool'|'usage'|
                    orders?, build?, check?, step?, request? }                     entry is the RunEntry when a stage ends
                  RunningJob = { id, kind, stage, state: 'running', type: 'status', started, request?, events: [job events so far], lookup?, lookup_why? }
 event: record    { feature, version, by }       somebody changed the record: fetch it again
-event: presence  { people: [{ name, seat, feature? }] }
+event: presence  { people: [{ name, seat, feature? }] }          who else is here: every other browser once, under the
+                                                                 seat it holds now; the one being told is not listed
 ```
 A `text` event never carries the lines of an edit (`<<<<<<< SEARCH`, `=======`, `>>>>>>> REPLACE`) or what stands between them.
 One job per feature runs at a time; a second request gets a 409 naming the running one. Jobs live in memory; their RunEntry is in the record.

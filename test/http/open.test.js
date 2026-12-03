@@ -65,12 +65,38 @@ test('presence says who is looking at what', async (t) => {
   const cookie = await join(server, { name: 'Vera', seat: 'engineering' });
   const visitor = listen(t, server, '', { remote: VISITOR_ADDRESS, cookie });
   await visitor.opened;
-  const both = await owner.until((events) => events.find((e) => e.event === 'presence' && e.data.people.length === 2), 'two people');
-  assert.deepEqual(both.data.people, [{ name: 'Sam', seat: 'lead', feature: f }, { name: 'Vera', seat: 'engineering' }]);
+  const joined = await owner.until((events) => events.find((e) => e.event === 'presence' && e.data.people.length === 1), 'the visitor');
+  assert.deepEqual(joined.data.people, [{ name: 'Vera', seat: 'engineering' }]);
+  const seen = await visitor.until((events) => events.find((e) => e.event === 'presence' && e.data.people.length === 1), 'the owner');
+  assert.deepEqual(seen.data.people, [{ name: 'Sam', seat: 'lead', feature: f }]);
   await call(server, 'POST', '/api/me', { remote: VISITOR_ADDRESS, cookie, body: { name: 'Vee', seat: 'product' } });
   await owner.until((events) => events.find((e) => e.event === 'presence' && e.data.people.some((x) => x.name === 'Vee')), 'the new name');
   visitor.close();
-  await owner.until((events) => events.at(-1)?.event === 'presence' && events.at(-1).data.people.length === 1, 'one person again');
+  await owner.until((events) => events.at(-1)?.event === 'presence' && events.at(-1).data.people.length === 0, 'alone again');
+});
+
+test('presence counts a browser once, under its present seat, and never tells it about itself', async (t) => {
+  const { server, p, f } = await world(t);
+  const sit = async (name, seat, cookie) => (await call(server, 'POST', '/api/me', { cookie, body: { name, seat } })).cookie ?? cookie;
+  const mine = await sit('Sam', 'lead');
+  const theirs = await sit('Pia', 'product');
+  const windows = [listen(t, server, `?project=${p}&feature=${f}`, { cookie: mine }), listen(t, server, `?project=${p}`, { cookie: mine })];
+  await Promise.all(windows.map((w) => w.opened));
+  const told = (stream) => stream.events.filter((e) => e.event === 'presence').at(-1)?.data.people;
+  const until = (stream, people, what) => stream.until(() => JSON.stringify(told(stream)) === JSON.stringify(people), what);
+  await until(windows[0], [], 'nobody else');
+
+  const other = listen(t, server, `?project=${p}`, { cookie: theirs });
+  await other.opened;
+  await until(other, [{ name: 'Sam', seat: 'lead', feature: f }], 'Sam once for two windows');
+  for (const w of windows) await until(w, [{ name: 'Pia', seat: 'product' }], 'Pia');
+
+  await sit('Sam', 'engineering', mine);
+  await until(other, [{ name: 'Sam', seat: 'engineering', feature: f }], 'the new seat, once');
+  for (const w of windows) {
+    await until(w, [{ name: 'Pia', seat: 'product' }], 'still only Pia');
+    assert.ok(w.events.every((e) => e.event !== 'presence' || e.data.people.every((x) => x.name !== 'Sam')), 'never itself');
+  }
 });
 
 test('subscribers hear only about what they subscribed to', async (t) => {

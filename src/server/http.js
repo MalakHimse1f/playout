@@ -623,13 +623,21 @@ function createHub(sessions) {
       write(stream, event, data);
     }
   };
+  const browserOf = ({ person, browser }) => `${person} ${browser ?? ''}`;
+  /** Tells each stream who else is here: every other browser once, however many windows it has open. */
   const presence = () => {
-    const people = new Map();
-    for (const { person, browser, feature } of streams) {
-      const who = sessions.describe(person, browser);
-      if (who) people.set(`${person} ${browser ?? ''} ${feature ?? ''}`, { ...who, ...(feature ? { feature } : {}) });
+    const here = new Map();
+    for (const stream of streams) {
+      const who = sessions.describe(stream.person, stream.browser);
+      if (!who) continue;
+      const key = browserOf(stream);
+      const feature = stream.feature ?? here.get(key)?.feature;
+      here.set(key, { ...who, ...(feature ? { feature } : {}) });
     }
-    send('presence', { people: [...people.values()] });
+    for (const stream of streams) {
+      const people = [...here].filter(([key]) => key !== browserOf(stream)).map(([, who]) => who);
+      write(stream, 'presence', { people });
+    }
   };
   const heartbeat = setInterval(() => streams.forEach((s) => s.res.write(': still here\n\n')), HEARTBEAT_MS);
   heartbeat.unref();
