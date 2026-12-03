@@ -245,3 +245,63 @@ Drawing (`src/core/wire.js`)
 - Nav items and tabs are drawn where the device puts them: on iPhone Duo, in the vertical bar on the trailing side (the `strip` region of the device kit).
 - An `over` moment draws its sheet or alert over a dimmed drawing of the screen beneath when the caller can supply it, else over a plain dimmed backdrop.
 - A `dialog` is drawn as an action sheet at the bottom; an `alert` centered. A destructive action is marked. A `selected` row is filled. `swipe` actions are listed in a small caption under the row, not drawn as revealed buttons. A field's `error` is drawn under it.
+
+## 10. The web app
+
+`src/server/http.js` serves the app and its API from one port (default 4747). No framework, no dependencies. `src/web/` is static: plain ES modules, no build step.
+
+Static paths
+```
+/                      src/web/index.html (the app; every unknown path that is not /api, /core, /kits or /files returns it)
+/web/*                 src/web/*
+/core/*                src/core/*        the browser imports record.js, validate.js, render.js, plan.js and wire.js as they are
+/kits/*                kits/*            devices.js, devices.css, component kits, templates
+```
+The browser computes every derived value itself with `src/core/record.js` (path, totals, scenarios, ready check). The server never sends derived state.
+
+Who is asking
+- A request from this machine (loopback) is the owner. No sign-in.
+- `playout serve --share` listens on every interface and prints a link with an access key. A visitor opens the link, gives a name and picks a seat (`product` or `engineering`), and gets a session cookie. Without the key every request is refused with 401. The owner can end sharing and remove a seat.
+- Every operation is recorded with `{ by, seat }` from the session. The owner picks their own name and seat in the app (default: the operating system's user name, seat `lead`). `lead` may act for either seat; the record still shows who it was.
+
+API (JSON in and out; errors are `{ error: "one sentence" }` with a 4xx or 5xx status)
+```
+GET  /api/me                                  { name, seat, owner, share: { on, url? }, version }
+POST /api/me                                  { name, seat }
+POST /api/join                                { key, name, seat }                        a visitor's sign-in
+GET  /api/providers                           detectProviders()
+GET  /api/kits                                { devices: [{ id, name, states }], components: [{ id, name }], templates: [id] }
+
+GET  /api/projects                            [{ id, dir, name, targets, kit, unit, features, updated }]
+POST /api/projects                            { name, dir?, kit?, targets? } → project   (playout init)
+GET  /api/projects/:p                         { id, dir, name, settings, projectMd, teamMd, repoAgentsMd, hasRepo, features: [{ id, title, size, step, updated }] }
+PUT  /api/projects/:p/files/:name             { text }     name: PROJECT.md | AGENTS.md | playout.json  (playout.json is validated first)
+POST /api/projects/:p/setup                   { said, examples? } → { job }               the `setup` stage; its result is the proposal
+POST /api/projects/:p/setup/apply             { changes } → project                       applies approved changes only
+
+POST /api/projects/:p/features                { brief, title?, size? } → { record }
+GET  /api/projects/:p/features/:f             { record, log: [last 200 entries], files: [names in out/, shots/, compare/] }
+POST /api/projects/:p/features/:f/op          { op, args } → { record }                   one record.js operation; `who` comes from the session
+POST /api/projects/:p/features/:f/run         { stage } | { from, to } | { auto: true } → { job }
+POST /api/projects/:p/features/:f/ask         { question } → { job }
+POST /api/projects/:p/features/:f/draft       { comment, answer? } → { job }
+POST /api/projects/:p/features/:f/build       { orders? } → { job }
+POST /api/projects/:p/features/:f/review      {} → { job }
+POST /api/projects/:p/features/:f/export      {} → { files }
+GET  /files/:p/:f/*                           a file of the feature folder (out/, shots/, compare/)
+
+GET  /api/jobs/:id                            { id, kind, stage, state: 'running'|'done'|'failed'|'stopped', started, ended?, events: [...], result?, error? }
+POST /api/jobs/:id/stop
+GET  /api/events?project=:p&feature=:f        server-sent events
+```
+`op` is the name of a `record.js` operation (`confirmFact`, `choose`, `setSlice`, `comment`, `back`, `settle`, `handOff`, …) and `args` its arguments after the record and before `who`. A refused operation (wrong seat, ruled out, facts not confirmed) is a 409 with the reason.
+
+Server-sent events
+```
+event: job       { id, kind, stage, state, type: 'status'|'text'|'tool'|'usage'|'done', text?, entry? }   entry is the RunEntry when a stage ends
+event: record    { feature, version, by }       somebody changed the record: fetch it again
+event: presence  { people: [{ name, seat, feature? }] }
+```
+One job per feature runs at a time; a second request gets a 409 naming the running one. Jobs live in memory; their RunEntry is in the record.
+
+Never served: anything outside the four static roots and a feature's own folder. A path with `..` is refused.
