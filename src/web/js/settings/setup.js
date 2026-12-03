@@ -4,8 +4,8 @@
 import { api, ApiError, jobId } from '../api.js';
 import { actions, getState, routingFor, select as pickState } from '../state.js';
 import { clear, clock, enter, h, icon, modKey, plural, prose, relTime } from '../ui.js';
-import { providerName } from '../steps/common.js';
-import { changes as settingsChanges, clone, fileText, GUARANTEES } from './model.js';
+import { providerName, templateName } from '../steps/common.js';
+import { BUILTIN_TEMPLATES, changes as settingsChanges, clone, fileText, GUARANTEES, nearTemplate } from './model.js';
 import { lineDiff } from './draft.js';
 import { diffView } from './files.js';
 import { note, repaint } from './parts.js';
@@ -127,7 +127,11 @@ export function setupBox(ctx) {
   }
 
   function settle(data) {
-    if (data.state === 'done' && data.result?.changes) result = data.result;
+    if (data.state === 'done' && data.result?.changes) {
+      result = { ...data.result, changes: [...data.result.changes] };
+      // Corrections the person made before a reload are made again.
+      for (const [i, id] of Object.entries(current?.fixed ?? {})) if (result.changes[i]) result.changes[i] = { ...result.changes[i], replace: result.changes[i].replace.replace(TEMPLATE, (_, a, __, z) => `${a}${id}${z}`) };
+    }
     else failure = { text: data.state === 'stopped' ? 'Nothing was changed.' : data.error || 'The agent stopped without saying why.', stopped: data.state === 'stopped', entry: data.result };
     actions.clearJob();
     paint();
@@ -187,6 +191,20 @@ export function setupBox(ctx) {
   const unsavedIn = (file) => (file === 'playout.json' ? ctx.drafts().settings.dirty() : ctx.drafts().files[file].dirty());
   const stale = (c) => c.find !== undefined && currentText(c.file) !== null && !lf(currentText(c.file)).includes(lf(c.find));
 
+  const templates = () => (ctx.kits()?.templates?.length ? ctx.kits().templates : Object.keys(BUILTIN_TEMPLATES));
+  const TEMPLATE = /("template"\s*:\s*")([^"]+)(")/;
+  /** A change naming a spec template that does not exist would stop the spec from being written. */
+  function badTemplate(change) {
+    if (change.file !== 'playout.json') return null;
+    const id = TEMPLATE.exec(change.replace)?.[2];
+    return id && !templates().includes(id) ? { id, near: nearTemplate(id) } : null;
+  }
+  function correct(i, id) {
+    result.changes[i] = { ...result.changes[i], replace: result.changes[i].replace.replace(TEMPLATE, (_, a, __, z) => `${a}${id}${z}`) };
+    remember({ ...current, fixed: { ...current.fixed, [i]: id } });
+    paint();
+  }
+
   /** What a change to playout.json means, in the page's words, when it can be tried on the file as the app writes it. */
   function inWords(change) {
     if (change.file !== 'playout.json') return [];
@@ -209,14 +227,15 @@ export function setupBox(ctx) {
     applying = which;
     refusal = {};
     paint();
-    const before = clone(ctx.project().settings);
+    // What changed is measured from the settings as they were before the first change of this proposal.
+    const before = current.from ?? clone(ctx.project().settings);
     try {
       await api.applySetup(project, list.map((i) => { const { file, find, replace } = result.changes[i]; return { file, ...(find === undefined ? {} : { find }), replace }; }));
       await actions.openProject(project, { quiet: true });
       const said = settingsChanges(before, ctx.project().settings, { kits: ctx.kits(), providers: ctx.providers() }).filter((c) => !c.minor);
       const marks = { ...current.marks };
       for (const i of list) marks[i] = 'applied';
-      remember({ ...current, marks, effect: list.some((i) => result.changes[i].file === 'playout.json') ? said : current.effect });
+      remember({ ...current, marks, from: before, effect: said });
     } catch (error) {
       refusal = { [which]: error.message };
     }
@@ -235,6 +254,7 @@ export function setupBox(ctx) {
     const state = current.marks[i];
     const blocked = !state && unsavedIn(c.file) ? `You have unsaved edits in ${c.file}. Save or discard them first.`
       : !state && stale(c) ? `The text this replaces is no longer in ${c.file}, so it cannot be applied.` : null;
+    const unknown = state ? null : badTemplate(c);
     const diff = c.find === undefined ? lf(c.replace).replace(/\n+$/, '').split('\n').map((t) => ({ t: '+', text: t })) : lineDiff(lf(c.find), lf(c.replace));
     const words = state ? [] : inWords(c);
     return h(`li.su-change${state ? `.${state}` : ''}`, { data: { change: String(i) } },
@@ -243,7 +263,7 @@ export function setupBox(ctx) {
           : state === 'skipped' ? [h('span.dimmer', 'Skipped'), h('button.lk', { type: 'button', data: { k: `su-unskip-${i}` }, onclick: () => mark(i, null) }, 'Bring back')]
             : [
               h('button.btn.sm.quiet', { type: 'button', data: { k: `su-skip-${i}` }, disabled: applying !== null, onclick: () => mark(i, 'skipped') }, 'Skip'),
-              h(`button.btn.sm${applying === i ? '.busy' : ''}`, { type: 'button', data: { k: `su-apply-${i}` }, disabled: applying !== null || Boolean(blocked), onclick: () => apply(i) }, 'Apply'),
+              h(`button.btn.sm${applying === i ? '.busy' : ''}`, { type: 'button', data: { k: `su-apply-${i}` }, disabled: applying !== null || Boolean(blocked) || Boolean(unknown), onclick: () => apply(i) }, 'Apply'),
             ])),
       state ? null : [
         words.length ? h('ul.su-words', words.map((w) => h('li', h('b', w.label), h('s', w.before), icon('arrow'), h('span', w.after)))) : null,
@@ -251,13 +271,15 @@ export function setupBox(ctx) {
         diffView(diff, `Change to ${c.file}`),
       ],
       blocked ? h('p.su-blocked', blocked) : null,
+      unknown ? h('div.su-refused', h('p', h('b', `There is no spec template called “${unknown.id}”. `), 'Applied as it stands, writing the spec would fail.'),
+        unknown.near ? h('button.btn.sm', { type: 'button', data: { k: `su-fix-${i}` }, onclick: () => correct(i, unknown.near) }, `Use ${templateName(unknown.near)} (“${unknown.near}”) instead`) : h('small', `Skip it and pick one in the playbook below: ${templates().join(', ')}.`)) : null,
       refusal[i] ? h('p.su-refused', { attrs: { role: 'alert' } }, h('b', 'Not applied. '), refusal[i]) : null);
   }
 
   function paintResult() {
     const list = result.changes;
     const left = list.filter((_, i) => !current.marks[i]);
-    const blockedAll = left.some((c) => unsavedIn(c.file) || stale(c));
+    const blockedAll = left.some((c) => unsavedIn(c.file) || stale(c) || badTemplate(c));
     const applied = Object.values(current.marks).filter((m) => m === 'applied').length;
     repaint(stage, h('div.su-result',
       h('div.su-reply', icon('agent'), h('div', prose(result.reply || 'Here is what I would change.'))),

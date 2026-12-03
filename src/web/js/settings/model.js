@@ -46,6 +46,9 @@ export const BUILTIN_TEMPLATES = {
   checklist: { name: templateName('checklist'), sample: '[ ] Habit due today, checked off:\n    its row shows a filled mark' },
 };
 
+/** The built-in template an unknown id most likely meant, or null. */
+export const nearTemplate = (id) => [['story', /stor/i], ['ears', /ears/i], ['checklist', /check/i], ['gwt', /gwt|gherkin|given/i]].find(([, re]) => re.test(id))?.[0] ?? null;
+
 export const BUILD_MODES = [
   { id: 'per-order', name: 'One call per work order', what: 'Orders that share no file run side by side, up to the in-flight limit. The default.' },
   { id: 'waves', name: 'One call per wave', what: 'Each wave of independent orders goes to one agent.' },

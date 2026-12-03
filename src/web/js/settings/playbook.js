@@ -20,6 +20,7 @@ export function playbookSection(ctx) {
   const states = h('div');
   const signoff = h('div.pb-sign');
   const templates = h('div.pb-tpls', { attrs: { role: 'radiogroup', 'aria-label': 'Spec template' } });
+  const unknownTemplate = h('div.pb-unknown');
   const word = (key, standard) => {
     const input = h('input.in.pb-word', { maxLength: 30, attrs: { 'aria-label': `Your word for ${standard}`, placeholder: standard } });
     input.addEventListener('input', () => draft().set(['playbook', 'words', key], input.value.trim() || undefined));
@@ -52,6 +53,7 @@ export function playbookSection(ctx) {
     row('Required states', 'Every screen decision says what happens in each.', states),
     row('Sign-off areas', 'A choice that touches one waits for a named engineer.', signoff),
     h('div.sx-sub', 'Spec template'),
+    unknownTemplate,
     templates,
     row('Your words', 'Used in the spec and work orders instead of ours.', h('div.pb-words', h('label', h('span', 'slice'), wordSlice), h('label', h('span', 'work order'), wordOrder)), wordSample),
     row('Engineer accepts a hand-off', 'On: work orders are released only when a named engineer accepts the slice.', accept),
@@ -140,6 +142,9 @@ export function playbookSection(ctx) {
         h('i.box'), h('b', s.name), h('span', s.what));
     }));
     paintTemplates();
+    const known = ctx.kits()?.templates?.length ? ctx.kits().templates : Object.keys(BUILTIN_TEMPLATES);
+    const current = p.template ?? 'gwt';
+    repaint(unknownTemplate, known.includes(current) ? null : h('p.su-refused', { attrs: { role: 'alert' } }, h('b', `There is no spec template called “${current}”. `), 'Writing the spec fails until you pick one below.'));
     reflect(wordSlice, p.words?.slice ?? '');
     reflect(wordOrder, p.words?.['work order'] ?? '');
     wordSlice.readOnly = wordOrder.readOnly = dis;
