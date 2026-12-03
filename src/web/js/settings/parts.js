@@ -2,6 +2,7 @@
 
 import { renderFrame, frameSize } from '/core/wire.js';
 import { clear, h, icon } from '../ui.js';
+import { picker } from '../controls.js';
 
 /** Re-renders `box` and gives the focus back to the control that had it (matched by data-k). */
 export function repaint(box, ...children) {
@@ -35,13 +36,8 @@ export const segmented = (key, label, items, current, pick) => h('div.seg', { at
 
 export const toggle = (key, label, on, set) => h(`button.sx-sw${on ? '.on' : ''}`, { type: 'button', data: { k: key }, attrs: { role: 'switch', 'aria-checked': String(on), 'aria-label': label }, onclick: () => set(!on) }, h('i'), h('span', on ? 'On' : 'Off'));
 
-export function select(key, label, options, value, pick, props = {}) {
-  const el = h('select.sel', { data: { k: key }, attrs: { 'aria-label': label }, ...props },
-    options.map((o) => h('option', { value: o.id, disabled: o.disabled }, o.name)));
-  el.value = value ?? '';
-  el.addEventListener('change', () => pick(el.value));
-  return el;
-}
+/** A choice from a list: the listbox picker, never the browser's own drop-down. */
+export const select = (key, label, options, value, pick, props = {}) => picker(key, label, options, value, pick, { disabled: props.disabled, align: props.align });
 
 /** A number with minus and plus. */
 export function stepper(key, label, value, { min = 1, max = 99, step = 1, disabled } = {}, set) {

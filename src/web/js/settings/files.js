@@ -1,6 +1,7 @@
 // The two files a person writes: PROJECT.md and AGENTS.md. An editor, its rendered reading, and save.
 
 import { clear, enter, h, modKey, plural, prose, relTime, shortDir } from '../ui.js';
+import { disclosure } from '../controls.js';
 import { lineDiff } from './draft.js';
 import { copyText, note, repaint } from './parts.js';
 
@@ -46,9 +47,9 @@ export function fileEditor(ctx, name) {
   const state = h('span.fe-state', { attrs: { role: 'status', 'aria-live': 'polite' } });
   const acts = h('div.fe-acts');
   const alerts = h('div.fe-alerts');
-  const saveNote = h('details.hs-file-note', h('summary', 'Add a save note'), h('input.in', {
+  const saveNote = disclosure({ cls: 'hs-file-note', summary: 'Add a save note', body: h('input.in', {
     attrs: { 'aria-label': `Save note for ${name}` }, oninput: (e) => { file().note = e.target.value; },
-  }));
+  }) });
   const pathText = h('span.mono.fe-path');
   const copy = h('button.lk.fe-copy', { type: 'button', onclick: async () => { copy.textContent = (await copyText(pathText.title)) ? 'Copied' : 'Select the path to copy it'; setTimeout(() => { copy.textContent = 'Copy path'; }, 1600); } }, 'Copy path');
 

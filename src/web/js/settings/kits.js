@@ -5,6 +5,7 @@ import DV from '/kits/devices/devices.js';
 import { kitLimits } from '/core/kit-checks.js';
 import { api } from '../api.js';
 import { footingTag, h, icon, plural } from '../ui.js';
+import { disclosure } from '../controls.js';
 import { kitReview } from './kit-review.js';
 import { featureRecords } from './records.js';
 import { note, repaint, row, sectionBox, select } from './parts.js';
@@ -90,8 +91,8 @@ export function kitsSection(ctx) {
           h('b', t.name),
           h('span', plural(t.states.length, 'state')),
           h('span.kt-src', `${n('published')} published · ${n('derived')} derived · ${n('estimate')} estimated`),
-          h('details', h('summary', { data: { k: `kt-f-${t.id}` } }, 'Numbers'),
-            h('dl', facts.flatMap((f) => [h('dt', f.label), h('dd', `${f.v}${f.unit ? ` ${f.unit}` : ''}`, h(`i.ft.${f.src === 'published' ? 'read' : f.src === 'derived' ? 'stated' : 'assumed'}`, f.src))]))));
+          disclosure({ key: `kt-f-${t.id}`, cls: 'kt-nums', summary: 'Numbers',
+            body: () => h('dl', facts.flatMap((f) => [h('dt', f.label), h('dd', `${f.v}${f.unit ? ` ${f.unit}` : ''}`, h(`i.ft.${f.src === 'published' ? 'read' : f.src === 'derived' ? 'stated' : 'assumed'}`, f.src))])) }));
       })) : null,
       h('a.btn.sm', { href: '/web/kit-demo.html', target: '_blank', rel: 'noopener', data: { k: 'kt-demo' } }, 'Open the device kit'));
   }

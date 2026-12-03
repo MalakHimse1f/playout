@@ -1,6 +1,7 @@
 import { api, jobId } from '../api.js';
 import { actions } from '../state.js';
 import { clear, h } from '../ui.js';
+import { disclosure } from '../controls.js';
 import { isDirty, lineDiff } from './draft.js';
 import { diffView } from './files.js';
 import { canChangeAllowance } from './rules.js';
@@ -63,15 +64,15 @@ export function evidenceView(evidence, href) {
   return h('div.hs-evidence',
     evidence.window?.from ? h('p', `${date(evidence.window.from)} – ${date(evidence.window.to)}`) : null,
     h('p', `Proposed limit ${evidence.proposed ?? 'unknown'}. ${evidence.why ?? ''}`),
-    evidence.groups.length ? evidence.groups.map((group) => h('details.hs-group',
-      h('summary', `Size ${group.size} · ${group.firstPass}/${group.reviewed} accepted first time`),
-      h('p', `Average review wait ${group.waitDays ?? 'unknown'} days · ${group.spill ?? 'Unknown'} deferred · ${group.reworked ?? 'Unknown'} returned`),
-      h('ul', (group.refs ?? []).map((ref) => h('li', link(ref.title ?? ref.id, href(ref.id)))))))
+    evidence.groups.length ? evidence.groups.map((group) => disclosure({ cls: 'hs-group',
+      summary: `Size ${group.size} · ${group.firstPass}/${group.reviewed} accepted first time`,
+      body: () => [h('p', `Average review wait ${group.waitDays ?? 'unknown'} days · ${group.spill ?? 'Unknown'} deferred · ${group.reworked ?? 'Unknown'} returned`),
+        h('ul', (group.refs ?? []).map((ref) => h('li', link(ref.title ?? ref.id, href(ref.id)))))] }))
       : h('p', 'No completed slices with comparable sizes were found.'));
 }
 
 function evidenceDisclosure(change, href) {
-  return change.evidence ? h('details.hs-proof', h('summary', 'View saved evidence'), evidenceView(change.evidence, href)) : null;
+  return change.evidence ? disclosure({ cls: 'hs-proof', summary: 'View saved evidence', body: () => evidenceView(change.evidence, href) }) : null;
 }
 
 function difference(change, href) {
@@ -204,18 +205,16 @@ export function historyViews(ctx) {
           },
         }, name)))),
       groups.size ? [...groups].map(([day, events]) => h('div.hs-day', h('h3', day), events.map((event) => {
-        const details = h('details.hs-entry', { open: opened.has(event.id) },
-          h('summary', h('time', { dateTime: event.at }, time(event.at)), h('span', h('strong', summary(event)), h('small', who(event))), h('i', { attrs: { 'aria-hidden': 'true' } }, '›')),
-          h('div.hs-detail',
+        return disclosure({ cls: 'hs-entry', open: opened.has(event.id), onToggle: (open) => (open ? opened.add(event.id) : opened.delete(event.id)),
+          summary: [h('time', { dateTime: event.at }, time(event.at)), h('span', h('strong', summary(event)), h('small', who(event)))],
+          body: () => h('div.hs-detail',
             event.changes.map((change) => difference(change, featureHref)),
             event.kit ? h('p.hs-muted', 'Revision digest ', h('code', event.digest)) : null,
             event.note ? h('p', event.note) : null,
             event.via === 'external' ? h('p.hs-muted', 'Detected at this time. Earlier changes between observations are unknown.') : null,
             h('div.hs-actions',
               allowance(event) ? link('See allowance history', ctx.href('allowance-history', event.id)) : null,
-              canRestore(event) ? button('Use previous value', () => preview(event)) : null)));
-        details.addEventListener('toggle', () => details.open ? opened.add(event.id) : opened.delete(event.id));
-        return details;
+              canRestore(event) ? button('Use previous value', () => preview(event)) : null)) });
       }))) : h('div.hs-pad', h('h3', 'No saved changes yet'), h('p', 'The first settings save will appear here with its author and difference.'), h('small', `Tracking began ${date(data.coverage)}.`)),
       h('footer.hs-foot', h('small', `Times shown in ${zone()}`),
         data.next ? button(earlier ? 'Loading earlier saves…' : 'Earlier saves', () => load({ append: true })) : h('small', 'Beginning of history')));
@@ -393,7 +392,7 @@ export function historyViews(ctx) {
     return card(h('div.hs-pad', caption('Allowance review · Agent proposal'),
       h('h2', evidence.proposed === current.n ? `Keep the limit at ${amount(current)}` : `Review a limit of ${evidence.proposed} ${current.unit}`),
       h('p', reply), h('small', `Prepared by ${proposedBy}.`),
-      h('details.hs-proof', h('summary', 'Inspect size groups'), evidenceView(evidence, featureHref)),
+      disclosure({ cls: 'hs-proof', summary: 'Inspect size groups', body: () => evidenceView(evidence, featureHref) }),
       h('div.hs-actions', button(evidence.proposed === current.n ? 'Record review' : 'Use proposed limit', () => useReview(evidence.proposed), true),
         evidence.proposed !== current.n ? button('Keep current limit', () => useReview(current.n)) : null,
         button('Leave for later', () => { proposal = null; paint(); }))));

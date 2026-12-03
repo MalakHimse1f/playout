@@ -1,6 +1,7 @@
 // About the project: its name, the folder it lives in, and the repository the agents read.
 
 import { h, prose, shortDir } from '../ui.js';
+import { disclosure } from '../controls.js';
 import { copyText, note, reflect, repaint, row, sectionBox } from './parts.js';
 
 export function aboutSection(ctx) {
@@ -38,9 +39,9 @@ export function aboutSection(ctx) {
         : !saved ? note('No folder. Research says what it cannot know, and nothing can be built until one is set.', 'folder')
           : p.hasRepo ? h('small', 'Folder found.')
             : note('That folder does not exist. Research reads nothing until it does.', 'folder'),
-      rules && !pending ? h('details.sx-more', { open: openRules, ontoggle: (e) => { openRules = e.target.open; } },
-        h('summary', { data: { k: 'repo-rules' } }, 'The repository has its own AGENTS.md: engineering’s rules for coding agents. Playout reads it and never writes it.'),
-        h('div.sx-quote', prose(rules))) : null);
+      rules && !pending ? disclosure({ key: 'repo-rules', cls: 'sx-more', open: openRules, onToggle: (open) => { openRules = open; },
+        summary: 'The repository has its own AGENTS.md: engineering’s rules for coding agents. Playout reads it and never writes it.',
+        body: () => h('div.sx-quote', prose(rules)) }) : null);
   }
 
   return { id: 'about', el, body, sync };

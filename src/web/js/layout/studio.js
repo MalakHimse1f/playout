@@ -1,5 +1,6 @@
 import { PLATFORMS, TEXT_FIXES, WIDTHS, componentFor, customLayout, describeEdit, platformOf, siblingLists } from '/core/layout-studio.js';
 import { h, keys, plural, reducedMotion } from '../ui.js';
+import { disclosure } from '../controls.js';
 import { flatFrame } from './model.js';
 import { flatGeo, poseSummary, targetsOf, wireForPose } from './poses.js';
 
@@ -70,9 +71,13 @@ export function agentCheck(data, { busy, check, open, trial, apply, results }) {
     busy ? h('p.studio-measuring', { attrs: { role: 'status' } }, h('i.job-dot'), 'Measuring layouts')
       : report?.error ? [h('p', 'Chrome could not finish measuring the layouts.'), button('Measure again', check)]
         : report ? h('p', findings.length ? `${plural(findings.length, 'open issue')}` : 'Everything fits on every device.') : button('Measure layouts', check),
-    cards.slice(0, 1), cards.length > 1 ? h('details', h('summary', `Show ${plural(cards.length - 1, 'more issue')}`), cards.slice(1)) : null,
-    report?.notes?.length ? h('details', h('summary', plural(report.notes.length, 'spacing note')), h('ul', report.notes.map((item) => h('li', `${nameOf(data.layout, item.part)} · ${pretty(item.target, item.state)} · ${item.detail}`)))) : null);
+    cards.slice(0, 1), cards.length > 1 ? disclosure({ key: 'studio-more', cls: 'studio-more', summary: `Show ${plural(cards.length - 1, 'more issue')}`, body: cards.slice(1), open: opened.has('more'), onToggle: (on) => remember('more', on) }) : null,
+    report?.notes?.length ? disclosure({ key: 'studio-notes', cls: 'studio-more', summary: plural(report.notes.length, 'spacing note'), body: () => h('ul', report.notes.map((item) => h('li', `${nameOf(data.layout, item.part)} · ${pretty(item.target, item.state)} · ${item.detail}`))), open: opened.has('notes'), onToggle: (on) => remember('notes', on) }) : null);
 }
+
+// Which of the check's disclosures are open, so a repaint keeps them as the owner left them.
+const opened = new Set();
+const remember = (name, on) => (on ? opened.add(name) : opened.delete(name));
 
 export function createStudio({ flat, current, repaint, apply, components }) {
   let selected = '', scope = 'all', drag = null, beforePaint = null;
