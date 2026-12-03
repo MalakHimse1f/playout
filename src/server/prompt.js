@@ -364,6 +364,30 @@ export async function buildPrompt(stageName, { project, record, extra = {}, core
   return { system: system.filter(Boolean).join('\n\n'), prompt: prompt.filter(Boolean).join('\n\n') };
 }
 
+const EDIT_RULES = `Do not write the reply again. Reply with edits to it and nothing else, each in this form:
+
+<<<<<<< SEARCH
+text copied exactly from your previous reply
+=======
+the text that replaces it
+>>>>>>> REPLACE
+
+- Every place where the SEARCH text occurs is replaced, so one edit fixes a mistake that is repeated. To change one place only, copy enough of the text around it to make it unique.
+- Copy the SEARCH text character for character from the reply above. It has no spaces or line breaks between its parts.
+- Keep each edit small: the object or the value that is wrong, not the screen around it.
+- Fix everything in the list and change nothing else. The result must still be valid JSON of the same shape.
+If more than half of the reply has to change, reply with the corrected full JSON value instead.`;
+
+/** Asks for SEARCH and REPLACE edits to a reply that is JSON but fails the checks. `problems` are ready lines. */
+export function editsPrompt({ prompt, reply, problems, core, shape }) {
+  return [
+    prompt ?? block('output shape', core.describe(shape)),
+    block('your previous reply', reply),
+    block('what is wrong with it', problems.join('\n')),
+    EDIT_RULES,
+  ].join('\n\n');
+}
+
 export function repairPrompt({ prompt, reply, errors, core, shape }) {
   return [
     prompt ?? block('output shape', core.describe(shape)),

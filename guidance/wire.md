@@ -67,7 +67,10 @@ Icons: `plus gear chart list check calendar flame bell person more back close se
 
 ## Rules
 
-1. **Part ids.** Give an `id` to every part a person might comment on or a builder must place: each control, each list, each card, each tab, each sheet, each alert action, and each kind of row (on the first row of that kind). A row kind is one view: rows drawn by the same view share one id whatever state they show. The same part keeps the same id on every screen, option and state. Ids become the accessibility identifiers in the built app, so name them after the thing, not the screen: `item-row`, `add-item`, `due-picker`. Never `row-1`.
+1. **Part ids.** Give an `id` to every part a person might comment on or a builder must place: every button (also each of two side by side), each other control, each list, each card, each tab, each sheet, each alert action, and each kind of row (on the first row of that kind). Ids become the accessibility identifiers in the built app, so name them after the thing, not the screen: `item-row`, `add-item`, `due-picker`. Never `row-1`.
+   - One id is one part: one kind of node with one label. The same part keeps its id on every screen, option and state.
+   - A part drawn more than once keeps its one id each time: every row of one view whatever it shows, the same button inside each row or card, a control that shows in both panes of a wide state.
+   - Two different things never share an id. A button and the alert action that confirms it are two parts (`delete-item`, `confirm-delete`). So are a heading and the list under it, and two buttons with different labels.
 2. **Real content.** Use the fixture when one is given. Otherwise write realistic content for this product. Show the state the scenario is about: a wireframe for an overdue item shows an overdue item.
 3. **One moment per screen.** If the Then happens after a tap, draw the result and name the trigger in a note.
 4. **The platform's own structure.** Compact width (a phone, a closed foldable): one column, a tab bar for two to five top-level places, a large title on top-level screens, a sheet for creating or editing, a `dialog` before a delete started from a button (a swipe delete needs none). Regular width (an open foldable, a tablet): panes. Follow the rules listed for each state in your input; they come from the device kit.

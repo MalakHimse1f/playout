@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { STAGES } from '../core/shapes.js';
-import { buildPrompt, catalogFor, kitCatalog, loadCore, RESEARCH_MODE, repairPrompt, wiresShape } from './prompt.js';
+import { buildPrompt, catalogFor, editsPrompt, kitCatalog, loadCore, RESEARCH_MODE, repairPrompt, wiresShape } from './prompt.js';
 import { addMetric, hasSources, playoutHome, readProject, readRecord, saveRecord } from './store.js';
 
 export const RECORD_STAGES = ['ground', 'research', 'facts', 'decisions', 'layout', 'plan'];
@@ -116,16 +116,68 @@ function closingBracket(text, start) {
 
 const lines = (errors) => errors.map((e) => (e.path ? `${e.path}: ${e.msg}` : e.msg));
 
+/** `parsed` is the JSON found in the reply, also when it fails the checks; `raw` keeps each error's path. */
 function inspect(core, text, shape, check) {
-  let value;
+  let parsed;
   try {
-    value = extractJson(text);
+    parsed = extractJson(text);
   } catch (error) {
-    return { errors: [error.message] };
+    return { errors: [error.message], raw: [] };
   }
-  const shaped = core.validate(shape, value);
-  if (!shaped.ok) return { errors: lines(shaped.errors) };
-  return { value, errors: check ? lines(check(value)) : [] };
+  const shaped = core.validate(shape, parsed);
+  if (!shaped.ok) return { parsed, errors: lines(shaped.errors), raw: shaped.errors };
+  const raw = check ? check(parsed) : [];
+  return { parsed, value: parsed, errors: lines(raw), raw };
+}
+
+// ---------- repairing a reply by editing it ----------
+
+const EDIT = /<{5,} SEARCH\r?\n([\s\S]*?)\r?\n={5,}\r?\n([\s\S]*?)\r?\n?>{5,} REPLACE/g;
+const STEP = /\.?([^.[\]]+)|\[(\d+)\]/y;
+const NEAR_CHARS = 240;
+
+/** The object an error's path points into, as the text it has in the compact reply, so the agent can search for it. */
+function near(value, errorPath) {
+  let at = value;
+  let found = null;
+  STEP.lastIndex = 0;
+  while (STEP.lastIndex < errorPath.length) {
+    const step = STEP.exec(errorPath);
+    if (!step || at === null || typeof at !== 'object') break;
+    at = at[step[2] !== undefined ? Number(step[2]) : step[1]];
+    if (at && typeof at === 'object' && !Array.isArray(at)) found = at;
+  }
+  const text = found ? JSON.stringify(found) : '';
+  return text && text.length <= NEAR_CHARS ? text : '';
+}
+
+/** The errors as lines for the agent: the same mistake in many places is one line with a count. */
+export function problemLines(value, raw) {
+  const groups = new Map();
+  for (const { path: where = '', msg } of raw) {
+    const here = where ? near(value, where) : '';
+    const key = `${msg}\n${here}`;
+    const group = groups.get(key) ?? { msg, here, paths: [] };
+    group.paths.push(where);
+    groups.set(key, group);
+  }
+  return [...groups.values()].map(({ msg, here, paths }) => {
+    const where = paths[0] ? `${paths[0]}: ` : '';
+    const more = paths.length > 1 ? ` (the same in ${paths.length} places)` : '';
+    return `- ${where}${msg}${more}${here ? `\n  it is this: ${here}` : ''}`;
+  });
+}
+
+/** Applies the SEARCH and REPLACE edits in `reply` to `text`. Every occurrence of a search text is replaced. */
+export function applyEdits(text, reply) {
+  const edits = [...String(reply).matchAll(EDIT)].map(([, search, replace]) => ({ search: search.trim(), replace: replace.trim() }));
+  const missed = [];
+  let edited = text;
+  for (const { search, replace } of edits) {
+    if (search && edited.includes(search)) edited = edited.split(search).join(replace);
+    else missed.push(search.slice(0, 80));
+  }
+  return { count: edits.length, text: edited, missed };
 }
 
 /**
@@ -156,18 +208,42 @@ export async function askForShape(ctx, { label, route, system, prompt, shape, ch
       onEvent: (e) => e.type !== 'text' && emit(ctx, 'agent', label, e.text),
     });
 
+  const context = repairContext ? prompt : null;
   const replies = [await call(prompt, tools)];
   const errors = [];
   let result = null;
   if (replies[0].ok) {
-    result = inspect(core, replies[0].text, shape, check);
+    let text = replies[0].text;
+    result = inspect(core, text, shape, check);
     errors.push(...result.errors);
+
+    // First the cheap repair: edits to the reply. It needs a reply that is JSON; `repair: "full"` in the routing skips it.
+    if (result.errors.length && result.parsed !== undefined && route.repair !== 'full') {
+      emit(ctx, 'note', label, `the reply had ${result.errors.length} error(s), asking for edits to it`);
+      const compact = JSON.stringify(result.parsed);
+      const problems = problemLines(result.parsed, result.raw).slice(0, MAX_ERRORS_SENT);
+      const reply = await call(editsPrompt({ prompt: context, reply: compact, problems, core, shape }), repairTools);
+      replies.push(reply);
+      text = compact;
+      if (reply.ok) {
+        const edited = applyEdits(compact, reply.text);
+        // A reply without edits is taken as the corrected full value.
+        const after = inspect(core, edited.count ? edited.text : reply.text, shape, check);
+        if (after.parsed !== undefined) {
+          result = after;
+          text = edited.count ? edited.text : JSON.stringify(after.parsed);
+        }
+        errors.push(...(after.parsed === undefined ? ['after edits: the edits left no valid JSON, so they were dropped'] : after.errors.map((e) => `after edits: ${e}`)));
+      } else errors.push(`after edits: ${reply.error}`);
+    }
+
     if (result.errors.length) {
       emit(ctx, 'note', label, `the reply had ${result.errors.length} error(s), asking for a corrected one`);
-      const again = repairPrompt({ prompt: repairContext ? prompt : null, reply: replies[0].text, errors: result.errors.slice(0, MAX_ERRORS_SENT), core, shape });
-      replies.push(await call(again, repairTools));
-      result = replies[1].ok ? inspect(core, replies[1].text, shape, check) : null;
-      errors.push(...(result ? result.errors.map((e) => `after repair: ${e}`) : [`after repair: ${replies[1].error}`]));
+      const again = repairPrompt({ prompt: context, reply: text, errors: result.errors.slice(0, MAX_ERRORS_SENT), core, shape });
+      const reply = await call(again, repairTools);
+      replies.push(reply);
+      result = reply.ok ? inspect(core, reply.text, shape, check) : null;
+      errors.push(...(result ? result.errors.map((e) => `after repair: ${e}`) : [`after repair: ${reply.error}`]));
     }
   } else errors.push(replies[0].error);
 

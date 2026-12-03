@@ -148,6 +148,18 @@ test('decisions: rows of one view may repeat their id', () => {
   rows.push({ ...rows[0], title: 'Late snacks' });
   assert.deepEqual(checkStage('decisions', out, ctx), []);
 });
+test('decisions: the same button may be drawn more than once under one id', () => {
+  const ctx = context();
+  const out = structuredClone(ctx.record.stage.decisions);
+  const body = form(out);
+  const again = { t: 'button', id: 'keep-day', label: 'Kept' };
+  body.push(again, { ...again });
+  assert.deepEqual(checkStage('decisions', out, ctx), []);
+  body.at(-1).label = 'Slipped';
+  const problems = checkStage('decisions', out, ctx);
+  assert.equal(problems.length, 1, 'one report for the id, however often it is repeated');
+  assert.match(said(problems), /part id "keep-day" is on two things on this screen that are not the same part \(button "Kept", button "Slipped"\)/);
+});
 breaks('decisions', 'one part id, one kind', (o) => { form(o)[2].id = 'name-field'; }, /part id "name-field" is on two things/);
 breaks('decisions', 'the same id is the same thing everywhere', (o) => { form(o)[2].id = 'avoid-list'; }, /is a (list|button) here/);
 breaks('decisions', 'row leads are known', (o) => { option(o, 'avoid-logging', 'confirm').wire.body[0].c[0].c[0].lead = 'star'; }, /check, checked, ring/);

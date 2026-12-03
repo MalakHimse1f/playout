@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { buildPrompt, loadCore } from '../../src/server/prompt.js';
-import { actor, extractJson, mergeRouting, routeFor, runStage, update } from '../../src/server/stage.js';
+import { actor, applyEdits, extractJson, mergeRouting, problemLines, routeFor, runStage, update } from '../../src/server/stage.js';
 import { makeFeature, outputs, readOut, reply, usage, wires } from './helpers.js';
 
 test('the JSON value is found in a fenced or talkative reply', () => {
@@ -67,6 +67,67 @@ test('an invalid reply gets one repair call that carries the errors and the old 
   assert.match(repair, /## your previous reply/);
   assert.match(repair, /platforms fact/);
   assert.equal(ctx.record.stage.facts.facts.length, 2);
+});
+
+test('a reply that is JSON but fails the checks is repaired by edits to it', async (t) => {
+  const broken = { facts: [outputs.facts.facts[0]], notes: [] };
+  const missing = JSON.stringify(outputs.facts.facts[1]);
+  const edits = `<<<<<<< SEARCH\n],"notes":[]}\n=======\n,${missing}],"notes":[]}\n>>>>>>> REPLACE`;
+  const { ctx, agent } = await makeFeature(t, { script: { facts: [broken, edits] } });
+  await runStage(ctx, 'ground');
+  const entry = await runStage(ctx, 'facts');
+
+  assert.equal(entry.ok, true);
+  assert.equal(entry.tries, 2);
+  assert.deepEqual(ctx.record.stage.facts.facts, outputs.facts.facts);
+  const asked = agent.calls.at(-1).prompt;
+  assert.match(asked, /## your previous reply\n\{"facts":\[/, 'the reply is shown compact, so its text can be searched');
+  assert.match(asked, /<<<<<<< SEARCH/);
+  assert.doesNotMatch(entry.errors.join('\n'), /after edits/);
+});
+
+test('edits that do not clear the errors are followed by one full repair', async (t) => {
+  const broken = { facts: [outputs.facts.facts[0]], notes: [] };
+  const useless = '<<<<<<< SEARCH\n"notes":[]\n=======\n"notes":[]\n>>>>>>> REPLACE';
+  const { ctx, agent } = await makeFeature(t, { script: { facts: [broken, useless, outputs.facts] } });
+  await runStage(ctx, 'ground');
+  const entry = await runStage(ctx, 'facts');
+
+  assert.equal(entry.ok, true);
+  assert.equal(entry.tries, 3);
+  assert.match(entry.errors.join('\n'), /after edits: .*platforms fact/);
+  assert.match(agent.calls.at(-1).prompt, /Reply with the corrected full JSON value/);
+});
+
+test('`repair: "full"` in the routing skips the edits', async (t) => {
+  const broken = { facts: [outputs.facts.facts[0]], notes: [] };
+  const { ctx, agent } = await makeFeature(t, { script: { facts: [broken, outputs.facts] }, routing: { facts: { repair: 'full' } } });
+  await runStage(ctx, 'ground');
+  const entry = await runStage(ctx, 'facts');
+  assert.equal(entry.ok, true);
+  assert.equal(entry.tries, 2);
+  assert.doesNotMatch(agent.calls.at(-1).prompt, /<<<<<<< SEARCH/);
+});
+
+test('edits replace every occurrence, report what they could not find, and name repeated mistakes once', () => {
+  const text = '{"a":[{"t":"button","label":"Kept"},{"t":"button","label":"Kept"}]}';
+  const reply = 'Here:\n<<<<<<< SEARCH\n{"t":"button","label":"Kept"}\n=======\n{"t":"button","id":"keep","label":"Kept"}\n>>>>>>> REPLACE\n<<<<<<< SEARCH\nnot there\n=======\n>>>>>>> REPLACE';
+  const edited = applyEdits(text, reply);
+  assert.equal(edited.count, 2);
+  assert.equal(edited.text, '{"a":[{"t":"button","id":"keep","label":"Kept"},{"t":"button","id":"keep","label":"Kept"}]}');
+  assert.deepEqual(edited.missed, ['not there']);
+  assert.equal(applyEdits(text, '{"a":[]}').count, 0);
+
+  const value = JSON.parse(text);
+  const lines = problemLines(value, [
+    { path: 'a[0].id', msg: 'every button needs a part id' },
+    { path: 'a[1].id', msg: 'every button needs a part id' },
+    { path: '', msg: 'something about the whole' },
+  ]);
+  assert.deepEqual(lines, [
+    '- a[0].id: every button needs a part id (the same in 2 places)\n  it is this: {"t":"button","label":"Kept"}',
+    '- something about the whole',
+  ]);
 });
 
 test('a stage that stays invalid fails, stores why and leaves the record stage empty', async (t) => {

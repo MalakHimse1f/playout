@@ -76,7 +76,8 @@ test('a failing stage stops the run and says why', async (t) => {
   assert.equal(result.ok, false);
   assert.equal(result.stopped.stage, 'facts');
   assert.match(result.stopped.why, /platforms/);
-  assert.equal(agent.calls.length, 4);
+  // ground, research, then facts three times: the reply, the edits to it, the full repair.
+  assert.equal(agent.calls.length, 5);
 });
 
 test('an allowance no cut can meet stops the run with what to do, granting nothing', async (t) => {

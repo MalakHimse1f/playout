@@ -198,15 +198,13 @@ function checkControls(report, screen, path) {
   if (rows.length && !rows.some((row) => row.id)) report(path, 'give the first row of each kind a part id, such as "habit-row"');
 }
 
-// Rows drawn by the same view share one id, and so do their controls. Nothing else may.
+// A part drawn more than once on a screen keeps its id: a row per item, the button in each row, a control in both
+// panes. Two different things may not share one: a different kind of node, or a different label.
 function checkRepeatedIds(report, screen, path) {
-  const rows = wireNodes(screen).filter((node) => node.t === 'row');
-  const shared = new Set([...rows.map((row) => row.id), ...rows.map((row) => row.act)]);
   const parts = wireParts(screen);
-  for (const [id, i] of duplicates(parts.map((part) => part.id))) {
-    const kinds = new Set(parts.filter((part) => part.id === id).map((part) => part.node));
-    const oneView = shared.has(id) && kinds.size === 1 && (kinds.has('row') || kinds.has('action'));
-    if (!oneView) report(path, `part id "${parts[i].id}" is on two things on this screen; keep it on the first and rename the other`);
+  for (const id of new Set(duplicates(parts.map((part) => part.id)).map(([value]) => value))) {
+    const things = new Set(parts.filter((part) => part.id === id).map((part) => (part.label ? `${part.node} "${part.label}"` : part.node)));
+    if (things.size > 1) report(path, `part id "${id}" is on two things on this screen that are not the same part (${[...things].join(', ')}); give each its own id`);
   }
 }
 
@@ -249,10 +247,12 @@ function checkScreen(report, screen, path, catalog) {
 // One part id means one kind of thing everywhere.
 function checkSameThing(report, screens) {
   const kinds = new Map();
+  const said = new Set();
   for (const { screen, path } of screens) {
     for (const { id, node } of wireParts(screen)) {
       if (!kinds.has(id)) kinds.set(id, node);
-      else if (kinds.get(id) !== node) {
+      else if (kinds.get(id) !== node && !said.has(`${path} ${id} ${node}`)) {
+        said.add(`${path} ${id} ${node}`);
         report(path, `part id "${id}" is a ${node} here and a ${kinds.get(id)} elsewhere; use a different id`);
       }
     }

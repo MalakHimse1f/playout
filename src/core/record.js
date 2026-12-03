@@ -61,13 +61,14 @@ export const wireNavItems = (screen) => [screen.nav, screen.sheet, ...(screen.pa
  * control of a row).
  */
 export function wireParts(screen) {
-  const as = (node) => (part) => ({ id: part?.id, node });
+  const as = (node) => (part) => ({ id: part?.id, node, label: part?.label ?? part?.icon ?? '' });
   const nodes = wireNodes(screen);
   return [
     ...wireNavItems(screen).map(as('nav-item')),
     ...(screen.tabs?.items ?? []).map(as('tab')),
-    ...nodes.map((n) => ({ id: n.id, node: n.t })),
-    ...nodes.map((n) => ({ id: n.act, node: 'action' })),
+    // Rows of one view differ in what they show, so a row's text is not part of what it is.
+    ...nodes.map((n) => ({ id: n.id, node: n.t, label: n.t === 'row' ? '' : n.label ?? '' })),
+    ...nodes.map((n) => ({ id: n.act, node: 'action', label: '' })),
     ...(screen.panes ?? []).map(as('panes')),
     as('sheet')(screen.sheet),
     as('alert')(screen.alert),
