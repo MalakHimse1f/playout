@@ -1,0 +1,229 @@
+// What a person has changed and not saved yet: playout.json as a draft of its fields, and the two files as text.
+// Drafts live here, per project, for as long as the page is open, so leaving settings never loses them.
+// Every save reads the file again first: what changed on disk meanwhile is kept, or shown, never overwritten unseen.
+
+import { api } from '../api.js';
+import { actions } from '../state.js';
+import { changes, clone, equal, fileText, problems, rebase, revert, write } from './model.js';
+
+const drafts = new Map(); // project id → { settings, files }
+
+export function draftsFor(project) {
+  let d = drafts.get(project.id);
+  if (!d) {
+    d = { settings: settingsDraft(project), files: { 'PROJECT.md': fileDraft(project, 'PROJECT.md'), 'AGENTS.md': fileDraft(project, 'AGENTS.md') } };
+    drafts.set(project.id, d);
+  }
+  d.settings.sync(project.settings);
+  d.files['PROJECT.md'].sync(project.projectMd);
+  d.files['AGENTS.md'].sync(project.teamMd);
+  return d;
+}
+
+export const isDirty = (d) => Boolean(d) && (d.settings.dirty() || Object.values(d.files).some((f) => f.dirty()));
+
+/** What is unsaved, by file name. */
+export const unsaved = (d) => [d.settings.dirty() ? 'playout.json' : null, ...Object.entries(d.files).filter(([, f]) => f.dirty()).map(([name]) => name)].filter(Boolean);
+
+addEventListener('beforeunload', (e) => {
+  if ([...drafts.values()].some(isDirty)) { e.preventDefault(); e.returnValue = ''; }
+});
+
+function listeners() {
+  const set = new Set();
+  return { on(fn) { set.add(fn); return () => set.delete(fn); }, tell(why) { for (const fn of [...set]) fn(why); } };
+}
+
+// ---------- playout.json ----------
+
+function settingsDraft(project) {
+  const bus = listeners();
+  const d = {
+    base: clone(project.settings),
+    now: clone(project.settings),
+    saving: false,
+    error: null,
+    saved: null, // { changes, previous, at } after a save, until dismissed or something new changes
+    on: bus.on,
+    dirty: () => changes(d.base, d.now).length > 0,
+    changes: (context) => changes(d.base, d.now, context),
+    problems: () => problems(d.base, d.now),
+
+    set(path, value) {
+      write(d.now, path, value);
+      d.error = null;
+      if (d.dirty()) d.saved = null;
+      bus.tell('edit');
+    },
+    /** Several fields at once, painted once. */
+    edit(fn) {
+      fn((path, value) => write(d.now, path, value), d.now);
+      d.error = null;
+      if (d.dirty()) d.saved = null;
+      bus.tell('edit');
+    },
+    revert(path) {
+      revert(d.base, d.now, path);
+      d.error = null;
+      bus.tell('edit');
+    },
+    discard() {
+      d.now = clone(d.base);
+      d.error = null;
+      bus.tell('edit');
+    },
+    dismiss() {
+      d.saved = null;
+      d.error = null;
+      bus.tell('state');
+    },
+
+    /** The file was read again: pending changes move onto it. */
+    sync(settings) {
+      if (equal(settings, d.base)) return;
+      d.now = rebase(d.base, d.now, settings);
+      d.base = clone(settings);
+      bus.tell('disk');
+    },
+
+    /** Writes the draft. Resolves true when saved; otherwise `error` holds the sentence to show. */
+    async save(context) {
+      if (d.saving) return false;
+      const first = d.problems()[0];
+      if (first) { d.error = first.text; bus.tell('state'); return false; }
+      if (!d.dirty()) return true;
+      d.saving = true;
+      d.error = null;
+      bus.tell('state');
+      try {
+        const fresh = await api.project(project.id);
+        d.sync(fresh.settings);
+        const list = d.changes(context);
+        if (!list.length) return true;
+        const previous = clone(d.base);
+        const next = clone(d.now);
+        const reply = await api.writeProjectFile(project.id, 'playout.json', fileText(next));
+        d.base = clone(reply.settings);
+        d.now = clone(reply.settings);
+        d.saved = { changes: list, previous, written: clone(reply.settings), at: Date.now() };
+        await actions.openProject(project.id, { quiet: true });
+        return true;
+      } catch (error) {
+        d.error = error.message;
+        return false;
+      } finally {
+        d.saving = false;
+        bus.tell('state');
+      }
+    },
+
+    /** Puts the fields of the last save back to what they were, and saves that. */
+    async undoSave(context) {
+      const last = d.saved;
+      if (!last) return false;
+      d.edit((set) => { for (const c of last.changes) revert(last.previous, d.now, c.path); });
+      d.saved = null;
+      return d.save(context);
+    },
+  };
+  return d;
+}
+
+// ---------- PROJECT.md and AGENTS.md ----------
+
+const lf = (text) => String(text ?? '').replace(/\r\n/g, '\n');
+
+function fileDraft(project, name) {
+  const bus = listeners();
+  const source = name === 'PROJECT.md' ? project.projectMd : project.teamMd;
+  const d = {
+    name,
+    crlf: String(source ?? '').includes('\r\n'),
+    base: lf(source),
+    text: lf(source),
+    theirs: null, // what is on disk, when it changed under an edit
+    saving: false,
+    error: null,
+    saved: null, // { before, after, at }
+    on: bus.on,
+    dirty: () => d.text !== d.base,
+    type(text) {
+      d.text = lf(text);
+      d.error = null;
+      if (d.dirty()) d.saved = null;
+      bus.tell('type');
+    },
+    discard() {
+      d.base = d.theirs ?? d.base;
+      d.text = d.base;
+      d.theirs = null;
+      d.error = null;
+      bus.tell('disk');
+    },
+    /** Keeps my text: the next save replaces what is on disk. */
+    keepMine() {
+      d.base = d.theirs ?? d.base;
+      d.theirs = null;
+      d.error = null;
+      bus.tell('state');
+    },
+    sync(source) {
+      const disk = lf(source);
+      if (disk === d.base) { if (d.theirs !== null) { d.theirs = null; bus.tell('state'); } return; }
+      d.crlf = String(source ?? '').includes('\r\n');
+      if (!d.dirty() || disk === d.text) {
+        d.base = d.text = disk;
+        d.theirs = null;
+        bus.tell('disk');
+      } else if (disk !== d.theirs) {
+        d.theirs = disk;
+        bus.tell('state');
+      }
+    },
+    async save() {
+      if (d.saving) return false;
+      if (!d.dirty()) return true;
+      d.saving = true;
+      d.error = null;
+      bus.tell('state');
+      try {
+        const fresh = await api.project(project.id);
+        d.sync(name === 'PROJECT.md' ? fresh.projectMd : fresh.teamMd);
+        if (d.theirs !== null) { d.error = `${name} changed on disk. Choose which version to keep.`; return false; }
+        if (!d.dirty()) return true;
+        const before = d.base;
+        const after = d.text;
+        await api.writeProjectFile(project.id, name, d.crlf ? after.replace(/\n/g, '\r\n') : after);
+        d.base = after;
+        d.saved = { before, after, at: Date.now() };
+        await actions.openProject(project.id, { quiet: true });
+        return true;
+      } catch (error) {
+        d.error = error.message;
+        return false;
+      } finally {
+        d.saving = false;
+        bus.tell('state');
+      }
+    },
+  };
+  return d;
+}
+
+// ---------- a line difference ----------
+
+/** [{ t: ' ' | '+' | '-', text }] between two texts, by the longest common run of lines. */
+export function lineDiff(before, after) {
+  const a = String(before).split('\n'), b = String(after).split('\n');
+  if (a.length * b.length > 4e6) return [...a.map((text) => ({ t: '-', text })), ...b.map((text) => ({ t: '+', text }))];
+  const L = Array.from({ length: a.length + 1 }, () => new Uint16Array(b.length + 1));
+  for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) L[i][j] = a[i] === b[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const out = [];
+  let i = 0, j = 0;
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && a[i] === b[j]) { out.push({ t: ' ', text: a[i] }); i++; j++; }
+    else if (j < b.length && (i >= a.length || L[i][j + 1] > L[i + 1][j])) { out.push({ t: '+', text: b[j] }); j++; }
+    else { out.push({ t: '-', text: a[i] }); i++; }
+  }
+  return out;
+}

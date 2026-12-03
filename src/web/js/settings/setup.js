@@ -1,0 +1,319 @@
+// Set up by asking (spec 8.5): the person says how the team works; an agent proposes changes to the settings
+// and the two files; nothing changes until the person applies them, all at once or one by one.
+
+import { api, ApiError, jobId } from '../api.js';
+import { actions, getState, routingFor, select as pickState } from '../state.js';
+import { clear, clock, enter, h, icon, modKey, plural, prose, relTime } from '../ui.js';
+import { providerName } from '../steps/common.js';
+import { changes as settingsChanges, clone, fileText, GUARANTEES } from './model.js';
+import { lineDiff } from './draft.js';
+import { diffView } from './files.js';
+import { note, repaint } from './parts.js';
+
+const asks = new Map(); // project id → what was typed, kept while the page is open
+
+const store = {
+  get(id) { try { return JSON.parse(sessionStorage.getItem(`playout.setup.${id}`)); } catch { return null; } },
+  set(id, value) { try { if (value) sessionStorage.setItem(`playout.setup.${id}`, JSON.stringify(value)); else sessionStorage.removeItem(`playout.setup.${id}`); } catch { /* private window */ } },
+};
+
+const EXAMPLES = [
+  'We write user stories, not Gherkin.',
+  'Nothing ships without a privacy sign-off.',
+  'Our limit is one two-week sprint.',
+  'Agents ask before adding any new dependency.',
+];
+
+export function setupBox(ctx) {
+  const project = ctx.project().id;
+  const typed = asks.get(project) ?? { said: '', examples: [] };
+  asks.set(project, typed);
+
+  let current = store.get(project); // { id, marks: { [index]: 'applied' | 'skipped' } }
+  let result = null;     // the setup reply of a finished job
+  let failure = null;    // { text, entry? }
+  let sending = false;
+  let applying = null;   // 'all' | index
+  let refusal = {};      // index | 'all' → the server's sentence
+  let said = current?.said ?? '';
+  let dead = false;
+  let poll = null;
+  let tick = null;
+
+  const text = h('textarea.ta.su-said', { rows: 3, maxLength: 8000, value: typed.said, data: { k: 'su-said' }, attrs: { 'aria-label': 'How your team works', placeholder: 'We write user stories, not Gherkin. Nothing ships without a privacy sign-off. Our limit is one sprint.' } });
+  const exampleBox = h('div.su-examples');
+  const hints = h('div.su-hints', EXAMPLES.map((line) => h('button.su-hint', { type: 'button', onclick: () => { text.value = `${text.value.trim()}${text.value.trim() ? ' ' : ''}${line}`; typed.said = text.value; paintAsk(); text.focus(); } }, line)));
+  const askRow = h('div.su-go');
+  const form = h('div.su-form', text, hints, exampleBox, askRow);
+  const stage = h('div.su-stage', { attrs: { 'aria-live': 'polite' } });
+  const el = h('section.su.card', { id: 'st-setup', attrs: { 'aria-label': 'Set up by asking' } },
+    h('div.su-h', h('h2', 'Set up by asking'), h('p', 'Say how your team works, in your own words. An agent proposes changes to the settings and the two files. Nothing changes until you apply it.')),
+    form, stage);
+
+  text.addEventListener('input', () => { typed.said = text.value; paintAsk(); });
+  text.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); } });
+
+  function paintExamples() {
+    repaint(exampleBox, typed.examples.map((value, i) => {
+      const area = h('textarea.ta.mono.su-ex', { rows: 5, value, data: { k: `su-ex-${i}` }, attrs: { 'aria-label': `Example spec ${i + 1}`, placeholder: 'Paste a spec your team wrote and liked.' } });
+      area.addEventListener('input', () => { typed.examples[i] = area.value; });
+      area.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); } });
+      return h('div.su-exw', area, h('button.pb-x', { type: 'button', data: { k: `su-exx-${i}` }, attrs: { 'aria-label': `Remove example ${i + 1}` }, onclick: () => { typed.examples.splice(i, 1); paintExamples(); } }, icon('x')));
+    }), h('button.lk', { type: 'button', data: { k: 'su-addex' }, onclick: () => { typed.examples.push(''); paintExamples(); exampleBox.querySelector(`[data-k="su-ex-${typed.examples.length - 1}"]`)?.focus(); } }, icon('plus'), typed.examples.length ? 'Add another example' : 'Paste an example spec'));
+  }
+
+  const running = () => sending || (current && !result && !failure);
+
+  function paintAsk() {
+    const route = routingFor(ctx.project().settings, 'setup');
+    const provider = ctx.providers()?.find((p) => p.id === route.provider);
+    repaint(askRow,
+      h(`button.btn.pri${sending ? '.busy' : ''}`, { type: 'button', data: { k: 'su-send' }, disabled: !typed.said.trim() || running(), onclick: send }, 'Propose changes', h('kbd', `${modKey()} Enter`)),
+      h('small', `Runs ${provider ? providerName(provider) : route.provider}${route.model ? ` ${route.model}` : ''} on your subscription. Usually about a minute.`));
+  }
+
+  async function send() {
+    if (!typed.said.trim() || running()) return;
+    sending = true;
+    failure = null;
+    result = null;
+    refusal = {};
+    said = typed.said.trim();
+    actions.clearJob();
+    paint();
+    try {
+      const examples = typed.examples.map((x) => x.trim()).filter(Boolean);
+      const reply = await api.setup(project, { said, ...(examples.length ? { examples } : {}) });
+      remember({ id: jobId(reply), said, marks: {} });
+    } catch (error) {
+      const busy = error instanceof ApiError && error.refused && /Job (\w+) \(setup\)/.exec(error.message);
+      if (busy) remember({ id: busy[1], said: '', marks: {} });
+      else failure = { text: error.message };
+    }
+    sending = false;
+    if (dead) return;
+    paint();
+    watch();
+    stage.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+
+  function remember(next) {
+    current = next;
+    store.set(project, next);
+  }
+
+  /** The job as the store follows it on the event stream, when it is this one. */
+  const live = () => {
+    const job = getState().job;
+    return job && current && job.id === current.id ? job : null;
+  };
+
+  /** Asks the server about the job: the event stream is for progress, this is for the truth. */
+  async function check() {
+    if (dead || !current || result || failure) return;
+    const id = current.id;
+    try {
+      const data = await api.job(id);
+      if (dead || current?.id !== id) return;
+      if (data.state === 'running') {
+        if (!live()) actions._event('job', { id, kind: 'setup', stage: 'setup', state: 'running', started: data.started });
+        return;
+      }
+      settle(data);
+    } catch (error) {
+      if (dead || current?.id !== id) return;
+      if (error.status === 404) { failure = { text: 'The server no longer has this run, most likely because it was restarted. Ask again.' }; remember(null); paint(); }
+    }
+  }
+
+  function settle(data) {
+    if (data.state === 'done' && data.result?.changes) result = data.result;
+    else failure = { text: data.state === 'stopped' ? 'Nothing was changed.' : data.error || 'The agent stopped without saying why.', stopped: data.state === 'stopped', entry: data.result };
+    actions.clearJob();
+    paint();
+  }
+
+  function watch() {
+    clearInterval(poll);
+    clearInterval(tick);
+    if (!current || result || failure) return;
+    poll = setInterval(check, 2500);
+    tick = setInterval(paintClock, 1000);
+    check();
+  }
+
+  const off = pickState((s) => s.job, (job) => {
+    if (dead || !current || result || failure || !job || job.kind !== 'setup') return;
+    // A job driven into the page (a test, or one the stream reported first) is followed too.
+    if (job.id !== current.id) return;
+    if (job.state === 'running') paintRunning();
+    else if (job.state === 'failed' || job.state === 'stopped') settle({ state: job.state, error: job.error, result: job.entries.at(-1) });
+    else check();
+  });
+
+  function paintClock() {
+    const at = stage.querySelector('.su-clock');
+    const job = live();
+    if (at && job) at.textContent = clock(Date.now() - Date.parse(job.started));
+  }
+
+  function paintRunning() {
+    const job = live();
+    const lines = (job?.lines ?? []).slice(-3);
+    repaint(stage, h('div.su-run',
+      h('div.su-run-h', h('span.su-pulse', h('i'), h('i'), h('i')), h('b', sending ? 'Sending' : 'Reading what you said against your project'), h('span.su-clock.mono', job ? clock(Date.now() - Date.parse(job.started)) : ''),
+        current ? h('button.btn.sm', { type: 'button', data: { k: 'su-stop' }, onclick: stop }, icon('stop'), 'Stop') : null),
+      said ? h('blockquote', said) : null,
+      h('ul.su-lines', lines.length ? lines.map((l) => h('li', l)) : h('li', 'Starting')),
+      h('small', 'You can keep editing below. Nothing is written by this run.')));
+  }
+
+  async function stop() {
+    try { await api.stopJob(current.id); } catch (error) { failure = { text: error.message }; paint(); }
+    check();
+  }
+
+  function dismiss(keepText) {
+    remember(null);
+    result = failure = null;
+    refusal = {};
+    if (!keepText) { typed.said = ''; typed.examples = []; text.value = ''; paintExamples(); }
+    actions.clearJob();
+    paint();
+  }
+
+  const currentText = (file) => (file === 'PROJECT.md' ? ctx.project().projectMd : file === 'AGENTS.md' ? ctx.project().teamMd : null);
+  const lf = (s) => String(s ?? '').replace(/\r\n/g, '\n');
+  const unsavedIn = (file) => (file === 'playout.json' ? ctx.drafts().settings.dirty() : ctx.drafts().files[file].dirty());
+  const stale = (c) => c.find !== undefined && currentText(c.file) !== null && !lf(currentText(c.file)).includes(lf(c.find));
+
+  /** What a change to playout.json means, in the page's words, when it can be tried on the file as the app writes it. */
+  function inWords(change) {
+    if (change.file !== 'playout.json') return [];
+    const before = ctx.project().settings;
+    const source = fileText(before);
+    try {
+      let next;
+      if (change.find === undefined) return [];
+      if (!source.includes(lf(change.find))) return [];
+      next = JSON.parse(source.replace(lf(change.find), () => lf(change.replace)));
+      return settingsChanges(before, next, { kits: ctx.kits(), providers: ctx.providers() }).filter((c) => !c.minor);
+    } catch {
+      return [];
+    }
+  }
+
+  async function apply(which) {
+    const list = which === 'all' ? result.changes.map((c, i) => i).filter((i) => !current.marks[i]) : [which];
+    if (!list.length || applying !== null) return;
+    applying = which;
+    refusal = {};
+    paint();
+    const before = clone(ctx.project().settings);
+    try {
+      await api.applySetup(project, list.map((i) => { const { file, find, replace } = result.changes[i]; return { file, ...(find === undefined ? {} : { find }), replace }; }));
+      await actions.openProject(project, { quiet: true });
+      const said = settingsChanges(before, ctx.project().settings, { kits: ctx.kits(), providers: ctx.providers() }).filter((c) => !c.minor);
+      const marks = { ...current.marks };
+      for (const i of list) marks[i] = 'applied';
+      remember({ ...current, marks, effect: list.some((i) => result.changes[i].file === 'playout.json') ? said : current.effect });
+    } catch (error) {
+      refusal = { [which]: error.message };
+    }
+    applying = null;
+    if (!dead) paint();
+  }
+
+  function mark(i, value) {
+    const marks = { ...current.marks };
+    if (value) marks[i] = value; else delete marks[i];
+    remember({ ...current, marks });
+    paint();
+  }
+
+  function changeCard(c, i) {
+    const state = current.marks[i];
+    const blocked = !state && unsavedIn(c.file) ? `You have unsaved edits in ${c.file}. Save or discard them first.`
+      : !state && stale(c) ? `The text this replaces is no longer in ${c.file}, so it cannot be applied.` : null;
+    const diff = c.find === undefined ? lf(c.replace).replace(/\n+$/, '').split('\n').map((t) => ({ t: '+', text: t })) : lineDiff(lf(c.find), lf(c.replace));
+    const words = state ? [] : inWords(c);
+    return h(`li.su-change${state ? `.${state}` : ''}`, { data: { change: String(i) } },
+      h('div.su-c-h', h('i.tag', c.file), h('p', c.why),
+        h('div.su-c-a', state === 'applied' ? h('span.su-done', icon('ok'), 'Applied')
+          : state === 'skipped' ? [h('span.dimmer', 'Skipped'), h('button.lk', { type: 'button', data: { k: `su-unskip-${i}` }, onclick: () => mark(i, null) }, 'Bring back')]
+            : [
+              h('button.btn.sm.quiet', { type: 'button', data: { k: `su-skip-${i}` }, disabled: applying !== null, onclick: () => mark(i, 'skipped') }, 'Skip'),
+              h(`button.btn.sm${applying === i ? '.busy' : ''}`, { type: 'button', data: { k: `su-apply-${i}` }, disabled: applying !== null || Boolean(blocked), onclick: () => apply(i) }, 'Apply'),
+            ])),
+      state ? null : [
+        words.length ? h('ul.su-words', words.map((w) => h('li', h('b', w.label), h('s', w.before), icon('arrow'), h('span', w.after)))) : null,
+        h('p.su-kind', c.find === undefined ? `Added to the end of ${c.file}` : `Replaces text in ${c.file}`),
+        diffView(diff, `Change to ${c.file}`),
+      ],
+      blocked ? h('p.su-blocked', blocked) : null,
+      refusal[i] ? h('p.su-refused', { attrs: { role: 'alert' } }, h('b', 'Not applied. '), refusal[i]) : null);
+  }
+
+  function paintResult() {
+    const list = result.changes;
+    const left = list.filter((_, i) => !current.marks[i]);
+    const blockedAll = left.some((c) => unsavedIn(c.file) || stale(c));
+    const applied = Object.values(current.marks).filter((m) => m === 'applied').length;
+    repaint(stage, h('div.su-result',
+      h('div.su-reply', icon('agent'), h('div', prose(result.reply || 'Here is what I would change.'))),
+      list.length ? h('ol.su-changes', list.map(changeCard)) : h('p.sx-empty', 'It proposes no change to the settings or the files.'),
+      current.effect?.length ? h('div.su-effect', h('b', 'Settings that changed'), h('ul.su-words', current.effect.map((w) => h('li', h('b', w.label), h('s', w.before), icon('arrow'), h('span', w.after))))) : null,
+      result.refused?.length ? h('div.su-kept', h('h3', 'Not proposed: Playout keeps these'), h('ul', result.refused.map((r) => h('li', h('b', r.asked), GUARANTEES[r.guarantee - 1] ? h('span', `Kept: ${GUARANTEES[r.guarantee - 1]}`) : null, r.instead ? h('span', `Instead: ${r.instead}`) : null)))) : null,
+      result.notes?.length ? h('ul.su-notes', result.notes.map((n) => h('li', n))) : null,
+      refusal.all ? h('p.su-refused', { attrs: { role: 'alert' } }, h('b', 'Nothing was applied. '), refusal.all) : null,
+      h('div.su-foot',
+        left.length > 1 ? h(`button.btn.pri${applying === 'all' ? '.busy' : ''}`, { type: 'button', data: { k: 'su-all' }, disabled: applying !== null || blockedAll, onclick: () => apply('all') }, `Apply all ${left.length}`) : null,
+        h('button.btn.sm', { type: 'button', data: { k: 'su-again' }, disabled: applying !== null, onclick: () => { dismiss(true); text.focus(); } }, 'Ask again'),
+        h('button.btn.sm.quiet', { type: 'button', data: { k: 'su-close' }, disabled: applying !== null, onclick: () => dismiss(false) }, left.length ? 'Throw the rest away' : 'Done'),
+        applied ? h('small', `${plural(applied, 'change')} applied and written to .playout/.`) : null)));
+  }
+
+  function paintFailure() {
+    repaint(stage, h(`div.su-fail${failure.stopped ? '' : '.err'}`, { attrs: { role: 'alert' } },
+      h('p', h('b', failure.stopped ? 'Stopped. ' : 'No proposal. '), failure.text),
+      failure.entry?.tries ? h('small', `${plural(failure.entry.tries, 'try', 'tries')}${failure.entry.at ? `, started ${relTime(failure.entry.at)}` : ''}.`) : null,
+      h('div.su-foot',
+        h('button.btn.sm', { type: 'button', data: { k: 'su-retry' }, disabled: !typed.said.trim(), onclick: () => { remember(null); failure = null; send(); } }, 'Try again'),
+        h('button.btn.sm.quiet', { type: 'button', data: { k: 'su-dismiss' }, onclick: () => dismiss(true) }, 'Dismiss'))));
+  }
+
+  function paint() {
+    paintAsk();
+    form.classList.toggle('away', Boolean(result));
+    const before = stage.firstElementChild?.className;
+    if (failure) paintFailure();
+    else if (result) paintResult();
+    else if (running()) paintRunning();
+    else clear(stage);
+    const after = stage.firstElementChild;
+    if (after && after.className !== before) enter(after, { y: 10 });
+  }
+
+  paintExamples();
+  // A reload in the middle of a run, or with a proposal still open, picks it up again.
+  if (current?.id) watch();
+  paint();
+
+  return {
+    el,
+    sync() {
+      el.hidden = ctx.readOnly();
+      if (!el.contains(document.activeElement) || !current) paint();
+    },
+    refresh: paint,
+    destroy() {
+      dead = true;
+      clearInterval(poll);
+      clearInterval(tick);
+      off();
+      if (getState().job?.kind === 'setup') actions.clearJob();
+    },
+    focus: () => text.focus(),
+    note: () => note('Set-up by asking changes files only when you apply.', 'rules'),
+  };
+}

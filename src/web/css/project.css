@@ -1,4 +1,4 @@
-/* One project: the brief box, its features; and the settings page. */
+/* One project: the brief box and its features. The settings page is in settings.css. */
 
 .pj-dir { display: block; max-width: 72ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pj-meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
@@ -34,43 +34,10 @@
   .pj-hint { display: none; }
 }
 
-/* settings */
-.st { background: var(--paper); }
-.st-in { max-width: 1080px; margin: 0 auto; display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 40px; padding: 28px 32px 96px; }
-.st-nav { position: sticky; top: 28px; align-self: start; display: flex; flex-direction: column; gap: 14px; }
-.st-back { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-s); color: var(--t2); padding: 4px 8px; border-radius: var(--r-s); transition: color var(--fast), background var(--fast); }
-.st-back:hover { color: var(--ink); background: var(--f1); }
-.st-back svg { width: 13px; height: 13px; }
-.st-body { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
-.st-h h1 { font-size: 28px; font-weight: 600; letter-spacing: var(--track-title); }
-.st-h p { margin-top: 6px; font-size: var(--fs-s); color: var(--t2); line-height: var(--lh-text); max-width: 60ch; }
-.st-sec { scroll-margin-top: 24px; border: 1px solid var(--bd); border-radius: var(--r-l); overflow: hidden; }
-.st-sec-h { padding: 14px 18px 12px; border-bottom: 1px solid var(--hair); }
-.st-sec-h h2 { font-size: var(--fs-l); font-weight: 600; letter-spacing: -.015em; display: flex; align-items: baseline; gap: 9px; }
-.st-sec-h h2 em { font: 500 var(--fs-xs) var(--mono); font-style: normal; color: var(--t3); }
-.st-sec-h p { margin-top: 3px; font-size: var(--fs-s); color: var(--t2); line-height: 1.45; }
-.st-sec-b { padding: 14px 18px 16px; display: flex; flex-direction: column; gap: 12px; }
-.st-file { max-height: 260px; overflow: auto; padding: 12px 14px; border-radius: var(--r-m); background: var(--f1); }
-.st-file .prose { font: 400 12px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
-.st-empty, .st-note { font-size: var(--fs-s); color: var(--t2); line-height: 1.45; }
-.st-later { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px dashed #b4b4b4; border-radius: var(--r-m); font-size: 12px; line-height: 1.45; color: var(--t3); }
-.st-later svg { width: 14px; height: 14px; flex: none; margin-top: 1px; }
-.st-rows { display: flex; flex-direction: column; font-size: var(--fs-s); }
-.st-rows li { display: grid; grid-template-columns: 160px minmax(0, 1fr) auto; gap: 12px; padding: 8px 0; border-top: 1px solid var(--hair); align-items: baseline; }
-.st-rows li:first-child { border-top: 0; }
-.st-rows b { font-weight: 500; }
-.st-rows span { color: var(--t2); overflow-wrap: anywhere; }
-.st-rows em { font-style: normal; color: var(--t3); font-size: var(--fs-xs); }
-.st-big { display: flex; align-items: center; gap: 14px; }
-.st-big b { font-size: 34px; font-weight: 600; letter-spacing: var(--track-title); line-height: 1; }
-.st-big span { font-size: var(--fs-s); color: var(--t2); line-height: 1.45; }
-.st-big small { display: block; color: var(--t3); margin-top: 2px; }
-@container app (max-width: 900px) {
-  .st-in { grid-template-columns: minmax(0, 1fr); gap: 18px; padding: 20px 18px 72px; }
-  .st-nav { position: static; }
-  .st-nav .ot { flex-direction: row; flex-wrap: wrap; gap: 4px; }
-  .st-nav .oti { width: auto; padding: 5px 9px; border: 1px solid var(--hair); }
-  .st-nav .oti em { display: none; }
-  .st-rows li { grid-template-columns: 120px minmax(0, 1fr); }
-  .st-rows em { display: none; }
-}
+/* what stands between a person and a good first brief, and what a visitor may do */
+.pj-aside:empty { display: none; }
+.pj-note { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; padding: 12px 14px; font-size: var(--fs-s); line-height: var(--lh-text); color: var(--t2); animation: rise .7s var(--glide) backwards .05s; }
+.pj-note > svg { flex: none; width: 17px; height: 17px; color: var(--ink); align-self: flex-start; margin-top: 2px; }
+.pj-note p { flex: 1; min-width: 240px; }
+.pj-note b { color: var(--ink); }
+.pj-note-a { display: flex; flex-wrap: wrap; gap: 8px; }
