@@ -9,7 +9,7 @@ import { keepProposal, registerCapabilitiesWeb, reviewAddition } from './capabil
 import { disclosure } from './controls.js';
 import { getState, select, subscribe } from './state.js';
 import { lookedAs, lookup, providerName } from './steps/common.js';
-import { clear, clock, footingTag, h, icon, keys, modKey, plural, prose, toast } from './ui.js';
+import { clear, clock, dialog, footingTag, h, icon, keys, modKey, plural, prose, toast } from './ui.js';
 
 const TYPED = 2000;
 const STORE = 'playout.ask.';
@@ -228,7 +228,18 @@ function open() {
   if (panel?.key === key) return panel.input.focus();
   panel?.close();
   const before = document.activeElement;
-  const { feature, me } = getState();
+  const { project, feature, me, view } = getState();
+  if (!view?.has.ground) {
+    return dialog({
+      title: 'Ask about this feature',
+      body: h('p', 'Research needs to read the project before an agent can answer. Choose Run research in the brief.'),
+      actions: [{ label: 'Close' }, { label: 'Open the brief', primary: true, on: async () => {
+        const { navigate } = await import('./app.js');
+        navigate(`/p/${encodeURIComponent(project.id)}/f/${encodeURIComponent(feature.id)}/brief`);
+        return true;
+      } }],
+    });
+  }
   const cleanups = [];
 
   const log = h('div.ak-log', { attrs: { 'aria-live': 'polite' } });

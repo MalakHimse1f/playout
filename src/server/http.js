@@ -1466,9 +1466,10 @@ function createApp({ share, deps }) {
     },
 
     ask(request) {
-      about(request);
+      const { record } = about(request);
       const { question } = request.body;
       if (!isText(question) || question.length > 4000) throw bad('Ask a "question" of up to 4000 characters.');
+      if (!record.stage.ground) throw conflict('Run research from the brief before asking about this feature.');
       return featureJob(request, 'ask', 'ask', (ctx) => runAsk(ctx, question), { stage: 'ask' });
     },
 

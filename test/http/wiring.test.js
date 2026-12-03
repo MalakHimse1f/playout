@@ -70,6 +70,9 @@ test('HTTP and CLI default fixes to one scenario and auto stops before trimming 
   assert.equal(created.json.record.brief.mode, 'single');
   const next = project + '/features/' + created.json.record.id;
   assert.ok((await call(server, 'GET', project)).json.features.some((f) => f.id === created.json.record.id && f.mode === 'single'));
+  const askBeforeResearch = await post(server, next + '/ask', { question: 'Will this change the weekly totals?' });
+  assert.equal(askBeforeResearch.status, 409, askBeforeResearch.text);
+  assert.match(askBeforeResearch.json.error, /Run research from the brief/);
 
   const cli = JSON.parse(execFileSync(process.execPath, ['bin/playout.js', 'new', dir, '--brief', 'Fix the clock.', '--size', 'fix', '--json'], { encoding: 'utf8' }));
   assert.equal(cli.brief.mode, 'single');
