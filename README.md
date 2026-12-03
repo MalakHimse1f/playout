@@ -62,7 +62,7 @@ playout run <dir> <feature> [--from S] [--to S] [--auto] [--config routing.json]
 playout build <dir> <feature> [--order <id>]... [--all]
 playout review <dir> <feature>
 playout export <dir> <feature>
-playout attempt --scaffold <dir> --sample <dir> --out <dir> --config <file>
+playout attempt --scaffold <dir> --sample <dir> --out <dir> --config <file> [--id ID] [--to S]
 playout providers
 ```
 
@@ -74,7 +74,7 @@ playout providers
 node bin/playout.js serve --share
 ```
 
-This listens on your local network and prints a link with an access key. People who open the link pick a name and a seat (product or engineering) and work in the same projects with you. You see who joined, can remove a person, and can turn sharing off. Every start makes a new access key, so a restart signs every visitor out: send them the new link. The seats people picked, yours included, are kept in Playout's home folder for 30 days, so a person who opens the new link in the same browser gets their name and seat back without choosing again. Removing a person or turning sharing off forgets their seat.
+This listens on your local network and prints a link with an access key. People who open the link pick a name and a seat (product or engineering) and work in the same projects with you. You see who joined, can remove a person, and can turn sharing off. Every start makes a new access key, so a restart signs every visitor out: send them the new link. The seats people picked, yours included, are kept in Playout's home folder for 30 days, so a person who opens the new link in the same browser gets their name and seat back without choosing again. Removing a person or turning sharing off forgets their seat. Someone who opens the address without the current link sees a page that asks for it.
 
 Know what you are sharing:
 
@@ -92,6 +92,8 @@ To give the whole tool to someone else, give them this folder. They run it with 
 - Research runs from the model's memory unless the project sets `"research": "web"` in `playout.json`. From memory, findings are marked as assumed, and the spec says so.
 - Web research is off unless the project turns it on, and works only where the step runs on Claude Code, with web search and web fetch and no access to files. It sends out the search queries the agent writes from the brief and the other project text it is given, and requests the pages it opens.
 - Every run is recorded with its time and tokens, and with its cost when the provider reports one.
+- A first reply that fails its checks is kept in the feature folder under `replies/`, so you can see what the agent wrote before the repair.
+- Spec Kit is an option for the decide round. With `"speckit": true` under `routing.decisions` in `playout.json`, Spec Kit's own specify and clarify prompts (kept unchanged in `vendor/spec-kit/`) run first on the brief, and what they write is handed to the decisions stage.
 
 ## The sample and measured attempts
 
@@ -115,11 +117,16 @@ src/web/              the app: plain ES modules and CSS
 guidance/             what each agent is told, stage by stage
 kits/                 device frames, component kits, spec templates
 samples/, scaffolds/  the sample project and the app skeleton
+vendor/spec-kit/      Spec Kit's specify and clarify prompts and its spec template, unchanged
 docs/ARCHITECTURE.md  the contracts between the parts
 ```
+
+Playout keeps its own small files (the list of projects, the seats people picked) in `~/.playout`. Set `PLAYOUT_HOME` to keep them somewhere else.
 
 ## Tests
 
 ```
 node --test
 ```
+
+The tests work in temp folders. If you also use Playout on this machine, run them with `PLAYOUT_HOME` set to a scratch folder, so that no test can reach your own list of projects.
