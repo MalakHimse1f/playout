@@ -171,7 +171,8 @@ export function flip(els, mutate) {
   for (const [el, a] of before) {
     if (!el.isConnected) continue;
     const b = el.getBoundingClientRect();
-    const dx = a.left - b.left, dy = a.top - b.top;
+    const zoom = el.currentCSSZoom || 1; // inside a zoomed canvas a translate is scaled with the rest
+    const dx = (a.left - b.left) / zoom, dy = (a.top - b.top) / zoom;
     if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue;
     run(el, [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], 'glide');
   }
