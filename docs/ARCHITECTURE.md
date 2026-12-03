@@ -60,7 +60,7 @@ A project is any folder with a `.playout/` folder in it. The registry of known p
                "build": { "provider": "claude", "model": "sonnet", "effort": "medium", "mode": "per-order" } },
   "checks": { "build": "tools/build.sh", "test": "tools/test.sh", "screens": "node tools/screens.mjs" } }
 ```
-`playbook.template` is `gwt`, `ears`, `story`, `checklist`, or the path of the team's own template under `.playout/` (for example `templates/ours.md`). Saving settings that name anything else is refused. A template under `.playout/templates/` (`templates/<name>.md`) can be read and written through the API and proposed by `setup`; a template is accepted only when the project's newest decided feature (else an empty one) can be written with it, and when it prints no raw record: `{{.}}` on an item of a list, or a list or `words` used as a value, would put "[object Object]" in the spec. Such a template is refused wherever it is saved or applied (the template `PUT`, set-up's reply and apply, and a settings save that names the file), with the lists and the fields to name instead. One that is already on disk still writes a spec; the app warns about it. `research` is `recall` (the default) or `web`: with `web`, the `research` stage and the `ask` operation browse when their route's provider is `claude`; every other case runs from memory and emits a note that says why.
+`playbook.template` is `gwt`, `ears`, `story`, `checklist`, or the path of the team's own template under `.playout/` (for example `templates/ours.md`). Saving settings that name anything else is refused. A template under `.playout/templates/` (`templates/<name>.md`) can be read and written through the API and proposed by `setup`; a template is accepted only when the project's newest decided feature (else an empty one) can be written with it, and when it prints no raw record: `{{.}}` on an item of a list, or a list or `words` used as a value, would put "[object Object]" in the spec. Such a template is refused wherever it is saved or applied (the template `PUT`, set-up's reply and apply, and a settings save that names the file), with the lists and the fields to name instead. One that is already on disk still writes a spec; the app warns about it. `research` is `recall` (the default) or `web`: with `web`, the `research` stage and the `ask` operation browse when their route's provider is `claude`; every other case runs from memory and emits a note that says why. Which it was is recorded as `lookup` on the run entry and on the job.
 
 `routing.<stage>` overrides `routing.default` field by field. `checks` are shell commands run in the repository root; each is optional. `checks.allow` lists further command prefixes a build agent may run (for example `["xcodebuild", "xcrun", "swift"]`).
 
@@ -93,7 +93,9 @@ Comment  = { id, on: { kind, ref }, kind, author, seat, text, at, replies: [{ au
              // backing values: 'keep' or a version id
 Version  = { id, name, kind: 'new-option'|'other-option'|'cut', decision, option?, pick?, slice?, why, author }
 RunEntry = { stage, at, ok, provider, model, effort, ms, usage: { input, output, cache_read, cache_write, reasoning, total },
-             cost_usd, tries, errors: [string], note? }
+             cost_usd, tries, errors: [string], note?, lookup?: 'web'|'recall', lookup_why? }
+             // lookup: on `research` and `ask` runs, how the call looked things up; `lookup_why`, with 'recall' only,
+             // why a project that asked for the web did not get it. Entries written before this was recorded have neither
 ```
 
 Every operation appends to `log.jsonl`: `{ at, by, seat, op, args, before? }`. Seats: `product`, `engineering`, `lead`, `agent`.
@@ -350,7 +352,9 @@ POST /api/projects/:p/features/:f/export      {} → { files }                  
 GET  /files/:p/:f/*                           a file of the feature folder (out/, shots/, compare/)
 
 GET  /api/jobs/:id                            { id, kind, stage, state: 'running'|'done'|'failed'|'stopped', started, ended?, request?,
-                                                events: [...], result?, error? }
+                                                events: [...], result?, error?, lookup?, lookup_why? }
+                                              lookup, lookup_why: as in RunEntry, once a research or ask call of the job
+                                              has settled how it looks things up; also on RunningJob
 POST /api/jobs/:id/stop
 
 GET  /api/share                               { on, url?, seats: [{ id, name, seat }] }      owner only
@@ -363,7 +367,7 @@ Server-sent events
 ```
 event: job       { id, kind, stage, state, type: 'status'|'text'|'tool'|'usage'|'check'|'done', text?, entry?,
                    orders?, build?, check?, step?, request? }                     entry is the RunEntry when a stage ends
-                 RunningJob = { id, kind, stage, state: 'running', type: 'status', started, request?, events: [job events so far] }
+                 RunningJob = { id, kind, stage, state: 'running', type: 'status', started, request?, events: [job events so far], lookup?, lookup_why? }
 event: record    { feature, version, by }       somebody changed the record: fetch it again
 event: presence  { people: [{ name, seat, feature? }] }
 ```

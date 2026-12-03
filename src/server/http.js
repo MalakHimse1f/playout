@@ -450,11 +450,12 @@ async function askStage(ctx, name, { extra, check }) {
   emit(ctx, 'stage-start', name, `${route.provider} ${route.model ?? ''} ${route.effort ?? ''}`.trim());
   const lookup = name === 'ask' ? lookupFor(ctx, name, route) : null;
   const built = await buildPrompt(name, { project: ctx.project, record: ctx.record, core, extra: { ...extra, mode: lookup?.mode } });
-  return askForShape(ctx, { label: name, route, ...built, shape: stageShape(name), check: (value) => check(core, value, lookup?.mode), ...lookup?.access });
+  const ask = await askForShape(ctx, { label: name, route, ...built, shape: stageShape(name), check: (value) => check(core, value, lookup?.mode), ...lookup?.access });
+  return { ...ask, looked: lookup?.looked };
 }
 
 function closeStage(ctx, name, started, ask, { problems = [], result = ask.value } = {}) {
-  const entry = recordRun(ctx, { stage: name, started, asks: [ask], ok: ask.ok && !problems.length, errors: [...ask.errors, ...problems] });
+  const entry = recordRun(ctx, { stage: name, started, asks: [ask], ok: ask.ok && !problems.length, errors: [...ask.errors, ...problems], looked: ask.looked });
   emit(ctx, 'stage-end', name, summary(entry));
   return entry.ok ? { ok: true, result } : { ok: false, result: entry, error: entry.errors.slice(-5).join('; ') };
 }
@@ -719,7 +720,7 @@ function createApp({ share, deps }) {
   }
 
   /** A stage context whose progress becomes job events, and whose saved changes are announced. */
-  async function featureContext(job, { dir, p, f, by }) {
+  async function featureContext(job, { dir, p, f, by, looked }) {
     const seen = {};
     const ctx = openContext(dir, f, {
       deps: await jobDeps(job, seen),
@@ -734,8 +735,14 @@ function createApp({ share, deps }) {
         return announce(dir, p, f, by);
       },
     });
+    ctx.onLookup = (how) => Object.assign(looked, how);
     return ctx;
   }
+
+  /** A job as it goes out: what jobs.js keeps, and how its research or ask call looked things up, once that is known. */
+  const withLookup = (job) => ({ ...job, ...jobs.get(job.id)?.looked });
+  const jobReply = (job) => withLookup(jobs.view(job));
+  const runningOf = (about) => jobs.running(about).map(withLookup);
 
   function startJob(spec) {
     try {
@@ -752,7 +759,8 @@ function createApp({ share, deps }) {
     featureOf(dir, f);
     const by = person.name;
     versions.set(`${p}/${f}`, fingerprint(dir, f));
-    return startJob({
+    const looked = {}; // filled in by the call that looks things up
+    const reply = startJob({
       scope: `${p}/${f}`,
       kind,
       stage,
@@ -762,12 +770,14 @@ function createApp({ share, deps }) {
       request,
       run: async (job) => {
         try {
-          return await work(await featureContext(job, { dir, p, f, by }));
+          return await work(await featureContext(job, { dir, p, f, by, looked }));
         } finally {
           announce(dir, p, f, by);
         }
       },
     });
+    jobs.get(reply.job.id).looked = looked;
+    return reply;
   }
 
   /** The project, feature and record a feature route is about. */
@@ -902,7 +912,7 @@ function createApp({ share, deps }) {
     feature(request) {
       const { dir, p, f, project, record } = about(request);
       const problem = R.templateMissing(project.settings); // the spec cannot be written, so nothing can be handed off
-      return { record, log: featureLog(dir, f), files: featureFiles(dir, f), jobs: jobs.running({ project: p, feature: f }), ...(problem ? { problem } : {}) };
+      return { record, log: featureLog(dir, f), files: featureFiles(dir, f), jobs: runningOf({ project: p, feature: f }), ...(problem ? { problem } : {}) };
     },
 
     op(request) {
@@ -992,7 +1002,7 @@ function createApp({ share, deps }) {
     job({ params }) {
       const job = jobs.get(params.id);
       if (!job) throw missing('There is no such job. Jobs are forgotten when the server restarts.');
-      return jobs.view(job);
+      return jobReply(job);
     },
 
     stopJob({ person, params }) {
@@ -1000,12 +1010,12 @@ function createApp({ share, deps }) {
       if (!job) throw missing('There is no such job.');
       if (person.role !== 'owner' && job.by !== person.id) throw new HttpError(403, 'You can stop only the jobs you started.');
       jobs.stop(job);
-      return jobs.view(job);
+      return jobReply(job);
     },
 
     events({ person, query, res }) {
       const about = { project: query.get('project') || undefined, feature: query.get('feature') || undefined };
-      hub.add(res, person, about, jobs.running(about));
+      hub.add(res, person, about, runningOf(about));
     },
 
     appFile({ rest, root, res }) {

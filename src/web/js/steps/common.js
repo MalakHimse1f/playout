@@ -17,6 +17,16 @@ export function targets(settings, kits) {
 }
 
 const FLAG_NAMES = { 'new-infrastructure': 'New infrastructure', billing: 'Billing', 'data-model': 'Data model', navigation: 'Navigation', privacy: 'Privacy', release: 'Release' };
+
+/**
+ * How a run or a job looked things up, as it recorded it: `{ web, wanted, provider }`. Null for one written
+ * before that was recorded.
+ */
+export function lookedAs(run) {
+  if (!run?.lookup) return null;
+  return { web: run.lookup === 'web', wanted: run.lookup === 'web' || Boolean(run.lookup_why), provider: run.provider };
+}
+
 /** How a stage that looks things up (research, ask) will do it: the server's rule (stage.js lookupFor). */
 export function lookup(settings, stage) {
   const wanted = settings?.research === 'web';

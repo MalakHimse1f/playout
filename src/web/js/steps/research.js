@@ -4,7 +4,7 @@
 
 import { stateBlock } from '../chrome.js';
 import { clear, footingTag, h, icon, plural } from '../ui.js';
-import { providerName } from './common.js';
+import { lookedAs, providerName } from './common.js';
 
 const KIND = { sdk: 'Platform SDK', 'design-system': 'Design system', custom: 'Built in the app' };
 const FOOTING_TEXT = {
@@ -14,17 +14,18 @@ const FOOTING_TEXT = {
 };
 
 /**
- * How the findings on the page were looked up. A run says so only when the web was asked for and missed
- * (`note`); otherwise it shows in the findings: from memory, every one is assumed and cites no page.
+ * How the findings on the page were looked up, as the run recorded it. A run written before that says so only
+ * when the web was asked for and missed (`note`); otherwise it shows in the findings: from memory, every one is
+ * assumed and cites no page.
  */
 function lookedUp(record) {
   const { research } = record.stage;
   if (!research) return null;
   const run = (record.runs ?? []).findLast((x) => x.stage === 'research' && x.ok);
-  if (run?.note?.startsWith('asked for "web" research')) {
-    return `Researched from memory. Web research was on, but only Claude Code can search the web, and this ran on ${providerName({ id: run.provider })}.`;
-  }
-  const web = research.findings.some((f) => f.footing !== 'assumed' || f.sources?.some((s) => /^https?:\/\//.test(s.ref ?? '')));
+  const said = lookedAs(run);
+  const missed = said ? said.wanted && !said.web : run?.note?.startsWith('asked for "web" research');
+  if (missed) return `Researched from memory. Web research was on, but only Claude Code can search the web, and this ran on ${providerName({ id: run.provider })}.`;
+  const web = said ? said.web : research.findings.some((f) => f.footing !== 'assumed' || f.sources?.some((s) => /^https?:\/\//.test(s.ref ?? '')));
   return web ? 'Researched on the web. A finding marked read names the pages it came from.' : 'Researched without reading any web page, so every finding is assumed.';
 }
 

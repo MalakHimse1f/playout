@@ -270,7 +270,7 @@ function spent(parts) {
 }
 
 /** Builds the RunEntry of one step from its asks and stores it in the record and in metrics.json. */
-export function recordRun(ctx, { stage, started, asks, ok, errors = asks.flatMap((a) => a.errors), note }) {
+export function recordRun(ctx, { stage, started, asks, ok, errors = asks.flatMap((a) => a.errors), note, looked }) {
   const { provider, model, effort } = asks[0];
   const entry = {
     stage,
@@ -284,6 +284,7 @@ export function recordRun(ctx, { stage, started, asks, ok, errors = asks.flatMap
     tries: asks.reduce((sum, a) => sum + a.tries, 0),
     errors,
     ...(note ? { note } : {}),
+    ...looked,
   };
   update(ctx, (record) => ({
     record: { ...record, runs: [...(record.runs ?? []), entry] },
@@ -298,18 +299,24 @@ export function recordRun(ctx, { stage, started, asks, ok, errors = asks.flatMap
 /**
  * How `research` and `ask` run on this route: on the web when the project turns it on and the route is
  * claude's, the one provider with a web-only tool level; else from memory, and a note says why.
- * @returns {{ mode: 'web'|'recall', access: object, missed?: string }} `access` goes to askForShape;
- *   `missed` says why a project that asked for the web did not get it
+ * `ctx.onLookup` is told which, as the run's entry will record it.
+ * @returns {{ mode: 'web'|'recall', looked: { lookup: 'web'|'recall', lookup_why?: string }, access: object, missed?: string }}
+ *   `looked` goes to recordRun and `access` to askForShape; `missed` says why a project that asked for the web did not get it
  */
 export function lookupFor(ctx, label, route) {
   const wanted = ctx.project.settings.research === 'web';
+  const how = (mode, why) => {
+    const looked = { lookup: mode, ...(why ? { lookup_why: why } : {}) };
+    ctx.onLookup?.(looked);
+    return { mode, looked };
+  };
   // A repair only restates the reply, so it searches nothing again.
-  if (wanted && route.provider === 'claude') return { mode: 'web', access: { tools: 'web', repairTools: 'none' } };
+  if (wanted && route.provider === 'claude') return { ...how('web'), access: { tools: 'web', repairTools: 'none' } };
   const why = wanted
     ? `only the claude provider can browse here, and this step runs on "${route.provider}"`
     : 'web research is off, and "research": "web" in playout.json turns it on';
   emit(ctx, 'note', label, `${label} runs from memory and what it finds is "assumed": ${why}`);
-  return { mode: RESEARCH_MODE, access: { tools: 'none' }, ...(wanted ? { missed: `asked for "web" research, ran in "${RESEARCH_MODE}": ${why}` } : {}) };
+  return { ...how(RESEARCH_MODE, wanted && why), access: { tools: 'none' }, ...(wanted ? { missed: `asked for "web" research, ran in "${RESEARCH_MODE}": ${why}` } : {}) };
 }
 
 // ---------- pipeline stages ----------
@@ -349,7 +356,7 @@ export async function runStage(ctx, stageName) {
     }
   }
   const all = errors ?? asks.flatMap((a) => a.errors);
-  const entry = recordRun(ctx, { stage: stageName, started, asks, ok: applied, errors: problem ? [...all, problem] : all, note: lookup?.missed });
+  const entry = recordRun(ctx, { stage: stageName, started, asks, ok: applied, errors: problem ? [...all, problem] : all, note: lookup?.missed, looked: lookup?.looked });
   emit(ctx, 'stage-end', stageName, summary(entry));
   return entry;
 }

@@ -168,6 +168,8 @@ test('a project that turns the web on researches with the web tools only, and ma
   assert.match(calls[0].prompt, /## mode\nweb/);
   assert.equal(ctx.record.stage.research.findings[0].footing, 'read');
   assert.deepEqual([entry.note, notes], [undefined, []]);
+  assert.deepEqual([entry.lookup, 'lookup_why' in entry], ['web', false]);
+  assert.deepEqual(ctx.record.runs.map((r) => r.lookup), [undefined, 'web'], 'ground looks nothing up');
 });
 
 test('a reply from the web is repaired without searching again', async (t) => {
@@ -183,7 +185,7 @@ for (const [name, over, why, missed] of [
   ['the step runs on another provider', { research: 'web', routing: { default: { provider: 'codex' } } }, /only the claude provider can browse here, and this step runs on "codex"/, true],
 ]) {
   test(`research runs from memory when ${name}, and says why`, async (t) => {
-    const { entry, calls, notes } = await researched(t, over, [readOnline, outputs.research]);
+    const { entry, calls, notes, ctx } = await researched(t, over, [readOnline, outputs.research]);
     assert.equal(entry.ok, true, entry.errors.join(' '));
     assert.equal(entry.tries, 2, 'a finding that claims to have been read is refused');
     assert.equal(calls[0].tools, 'none');
@@ -191,6 +193,10 @@ for (const [name, over, why, missed] of [
     assert.match(notes[0], why);
     if (missed) assert.match(entry.note, why);
     else assert.equal(entry.note, undefined);
+    assert.equal(entry.lookup, 'recall');
+    if (missed) assert.equal(entry.lookup_why, 'only the claude provider can browse here, and this step runs on "codex"');
+    else assert.equal('lookup_why' in entry, false);
+    assert.deepEqual(ctx.record.runs.at(-1), entry);
   });
 }
 

@@ -440,6 +440,37 @@ test('research runs from memory, so an answer that claims to have read something
   assert.match(agent.calls.find((c) => c.stage === 'ask').prompt, /## mode\s+recall/);
 });
 
+test('a research or ask run says on its job and in its entry how it looked things up', async (t) => {
+  const waiting = held(interactive.ask);
+  const { server, base, p, f } = await world(t, { ready: true, over: { research: 'web' }, script: { ask: waiting.script } });
+  const { id } = (await post(server, `${base}/ask`, { question: 'Widget?' })).json.job;
+  await waiting.running;
+  assert.equal((await call(server, 'GET', `/api/jobs/${id}`)).json.lookup, 'web');
+  assert.equal((await call(server, 'GET', base)).json.jobs[0].lookup, 'web');
+  const stream = listen(t, server, `?project=${p}&feature=${f}`);
+  const replayed = await stream.until((events) => events.find((e) => e.event === 'job'), 'the running job');
+  assert.equal(replayed.data.lookup, 'web');
+  waiting.release();
+  const job = await finished(server, id);
+  assert.deepEqual([job.state, job.lookup, 'lookup_why' in job], ['done', 'web', false]);
+  assert.equal(job.events.find((e) => e.entry).entry.lookup, 'web');
+  assert.equal((await readRecord(server, base)).runs.at(-1).lookup, 'web');
+
+  const planned = await finished(server, (await post(server, `${base}/run`, { stage: 'plan' })).json.job.id);
+  assert.equal('lookup' in planned, false, 'a plan looks nothing up');
+  assert.equal('lookup' in planned.result, false);
+});
+
+test('an ask that could not browse says why', async (t) => {
+  const { server, base } = await world(t, { ready: true, over: { research: 'web', routing: { default: { provider: 'codex' } } } });
+  const job = await finished(server, (await post(server, `${base}/ask`, { question: 'Widget?' })).json.job.id);
+  assert.equal(job.state, 'done', job.error);
+  const why = 'only the claude provider can browse here, and this step runs on "codex"';
+  assert.deepEqual([job.lookup, job.lookup_why], ['recall', why]);
+  const entry = (await readRecord(server, base)).runs.at(-1);
+  assert.deepEqual([entry.stage, entry.lookup, entry.lookup_why], ['ask', 'recall', why]);
+});
+
 test('a stopped review ends as stopped and runs no further check', async (t) => {
   const files = { 'slow.mjs': 'setTimeout(() => {}, 60000)', 'mark.mjs': "import fs from 'node:fs'; fs.writeFileSync('ran', '')" };
   const { server, base, dir } = await world(t, { ready: true, files, over: { checks: { build: 'node slow.mjs', test: 'node mark.mjs' } } });

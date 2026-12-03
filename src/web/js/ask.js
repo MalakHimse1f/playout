@@ -3,7 +3,7 @@
 
 import { api, jobId } from './api.js';
 import { getState, select, subscribe } from './state.js';
-import { lookup, providerName } from './steps/common.js';
+import { lookedAs, lookup, providerName } from './steps/common.js';
 import { clear, clock, footingTag, h, icon, keys, modKey, plural, prose, toast } from './ui.js';
 
 const TYPED = 2000;
@@ -38,8 +38,11 @@ const changed = (key) => { keep(key); if (panel?.key === key) panel.paint(); };
 
 // ---------- where an answer comes from ----------
 
-/** How this run looked things up. The job says so when it ran from memory; else it is what was set when it was sent. */
+/** How this run looked things up, as the job records it. */
 function lookedFrom(entry, job) {
+  const said = lookedAs(job.events?.findLast((e) => e.entry?.lookup)?.entry ?? { provider: entry.looked?.provider, ...job });
+  if (said) return said;
+  // A job from before that was recorded says so only when it ran from memory; else it is what was set when it was sent.
   const missed = job.events?.find((e) => e.text?.startsWith('ask runs from memory'));
   if (!missed) return entry.looked ?? null;
   return { ...entry.looked, web: false, wanted: !missed.text.includes('web research is off') };
