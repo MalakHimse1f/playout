@@ -228,7 +228,7 @@ async function startFrom(project, from) {
   const settings = { ...project.settings };
   let left = null;
   for (const key of ['unit', 'playbook', 'routing']) if (theirs[key] !== undefined) settings[key] = theirs[key];
-  if (theirs.allowance) {
+  if (theirs.allowance && !theirs.allowance.default) {
     const me = getState().me;
     settings.allowance = { ...theirs.allowance, by: me?.name ?? theirs.allowance.by, on: new Date().toLocaleDateString('en-CA'), basis: `Copied from ${source.name}. ${theirs.allowance.basis ?? ''}`.trim() };
   }

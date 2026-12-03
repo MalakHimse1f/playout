@@ -10,6 +10,7 @@ import { long, short, range } from '../decide/words.js';
 import { badge, compose, openOnes, threadSections, threadsOfDecision, threadsOn } from '../decide/threads.js';
 import { repriceDialog } from './decide.js';
 import { overWhy, stuckWords } from '../scope/words.js';
+import { allowanceFrom } from '../settings/rules.js';
 
 const LOGGED = { 'set-slice': 'moved', 'set-thin': 'thinned', reprice: 'repriced', 'sign-off': 'signed off', exception: 'granted an exception' };
 
@@ -97,7 +98,7 @@ export default {
           text: v.has.facts ? 'Scope adds your choices up against the allowance. Choose in Decide first.' : 'Scope comes after Decide. The facts and the decisions come first.',
           acts: [h('button.btn.pri', { type: 'button', onclick: () => frame.go('decide') }, 'Go to Decide')],
         })));
-        clear(right, h('div.sec', h('div.sec-k', 'Scope'), h('h3', 'Budgets, not gates'), h('p', 'Your choices add up against the allowance engineering set. Over it, the smallest cut that fits is proposed. Nothing is thrown away: what does not fit waits in slice 2, already decided.')));
+        clear(right, h('div.sec', h('div.sec-k', 'Scope'), h('h3', 'Budgets, not gates'), h('p', 'Your choices add up against the allowance. Over it, the smallest cut that fits is proposed. Nothing is thrown away: what does not fit waits in slice 2, already decided.')));
         clear(lbody, h('p.pane-note', 'The slices show here once there are decisions.'));
         return;
       }
@@ -121,7 +122,7 @@ export default {
           : `${t.allowance - t.slice1 > 0 ? `Slice 1 has room for ${long(t.allowance - t.slice1, unit)} more.` : 'Slice 1 uses the whole allowance.'}${openN ? ` ${plural(openN, 'decision')} ${openN === 1 ? 'is' : 'are'} still open and not counted.` : ''}`;
       const go = layoutReady();
       clear(head,
-        h('div.doc-k', h('span', 'Scope'), h('span', '·'), h('b', `allowance ${t.allowance != null ? long(t.allowance, unit) : 'not set'}`), settings().allowance?.by ? h('span', `set by ${settings().allowance.by}`) : null),
+        h('div.doc-k', h('span', 'Scope'), h('span', '·'), h('b', `allowance ${t.allowance != null ? long(t.allowance, unit) : 'not set'}`), allowanceFrom(settings().allowance) ? h('span', allowanceFrom(settings().allowance)) : null),
         h('div.sco-title', h('h2', { class: { over: t.over && !ex } }, title),
           h('div.sco-go',
             h('button.btn', { type: 'button', class: { pri: go.ok }, disabled: !go.ok, onclick: () => frame.go('layout') }, 'Lay it out on every device', icon('arrow')),

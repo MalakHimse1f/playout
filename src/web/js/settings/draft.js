@@ -5,6 +5,7 @@
 import { api } from '../api.js';
 import { actions } from '../state.js';
 import { changes, clone, equal, fileText, problems, rebase, revert, write } from './model.js';
+import { basisProblem } from './rules.js';
 
 const drafts = new Map(); // project id → { settings, files }
 
@@ -121,6 +122,14 @@ function settingsDraft(project) {
     async undoSave(context) {
       const last = d.saved;
       if (!last) return false;
+      const back = clone(d.now);
+      for (const c of last.changes) revert(last.previous, back, c.path);
+      if (basisProblem(d.base, back)) {
+        d.saved = null;
+        d.error = 'The number before cannot come back on its old basis. Set it again and say what it rests on.';
+        bus.tell('state');
+        return false;
+      }
       d.edit((set) => { for (const c of last.changes) revert(last.previous, d.now, c.path); });
       d.saved = null;
       return d.save(context);

@@ -240,7 +240,7 @@ export function mountSettings(root, { project: projectId, section }, { navigate 
             h('i.num', String(shown.length)), h('span', h('b', `${shown.length === 1 ? 'Unsaved change' : 'Unsaved changes'}`), h('small', reviewing ? 'playout.json · hide' : 'playout.json · review'))),
           h('span.fe-sp'),
           h('button.btn.sm.quiet', { type: 'button', data: { k: 'bar-discard' }, onclick: () => { reviewing = false; d.discard(); } }, 'Discard'),
-          h(`button.btn.sm.pri${d.saving ? '.busy' : ''}`, { type: 'button', data: { k: 'bar-save' }, disabled: d.saving, onclick: saveSettings }, 'Save', h('kbd', `${modKey()} S`))));
+          h(`button.btn.sm.pri${d.saving ? '.busy' : ''}`, { type: 'button', data: { k: 'bar-save' }, disabled: d.saving || problems.length > 0, onclick: saveSettings }, 'Save', h('kbd', `${modKey()} S`))));
     } else if (!ctx.readOnly() && d.saved) {
       const done = d.saved.changes.filter((c) => !c.minor);
       card = h('div.sx-card.ok', { data: { kind: 'saved' }, attrs: { role: 'status' } },

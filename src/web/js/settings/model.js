@@ -3,6 +3,7 @@
 // Pure: no DOM, no server.
 
 import { flagName, providerName, targetName, templateName } from '../steps/common.js';
+import { basisProblem, stampOf } from './rules.js';
 
 export const STEPS = [
   { id: 'brief', name: 'Brief', what: 'The idea, in your own words.', locked: 'Every feature starts from a brief.' },
@@ -166,6 +167,7 @@ function fields(base, draft) {
     { sec: 'allowance', path: ['allowance', 'basis'], label: 'Basis', say: text },
     { sec: 'allowance', path: ['allowance', 'by'], label: 'Set by', say: text, minor: true },
     { sec: 'allowance', path: ['allowance', 'on'], label: 'Set on', say: text, minor: true },
+    { sec: 'allowance', path: ['allowance', 'default'], label: 'Still the default', say: (v) => (v ? 'Yes' : 'No'), minor: true },
     { sec: 'playbook', path: ['playbook', 'steps'], label: 'Steps', say: (v) => list(v?.map((id) => byId(STEPS, id))) },
     { sec: 'playbook', path: ['playbook', 'facts'], label: 'Facts to find', say: (v) => list(v?.map((id) => byId(FACT_KINDS, id))) },
     { sec: 'playbook', path: ['playbook', 'required_states'], label: 'Required states', say: (v) => list(v?.map((id) => byId(REQUIRED_STATES, id))) },
@@ -219,6 +221,10 @@ export function revert(base, draft, path) {
   const was = read(base, path);
   const back = path[0] === 'targets' && was && !read(draft, path);
   write(draft, path, was);
+  // undoing the last change of the allowance also takes back whose it had become
+  if (path[0] === 'unit' || (path[0] === 'allowance' && ['n', 'basis', 'route'].includes(path[1]))) {
+    for (const [key, value] of Object.entries(stampOf(base, draft, draft.allowance?.by, draft.allowance?.on))) write(draft, ['allowance', key], value);
+  }
   if (!back) return;
   const order = read(base, ['order']);
   const now = read(draft, ['order']).filter((id) => id !== path[1]);
@@ -249,7 +255,8 @@ export function problems(base, draft) {
   for (const t of targets) if (!t.states?.length) bad('platforms', `${t.id}: draw at least one state.`);
   const n = draft.allowance?.n;
   if (n !== undefined && !(Number.isFinite(n) && n > 0)) bad('allowance', 'The allowance is a number above zero.');
-  if (!equal(base.allowance?.n ?? null, draft.allowance?.n ?? null) && !String(draft.allowance?.basis ?? '').trim()) bad('allowance', 'Say what the new allowance is based on.');
+  const unfounded = basisProblem(base, draft);
+  if (unfounded) bad('allowance', unfounded);
   if (!String(draft.unit ?? 'days').trim()) bad('allowance', 'The allowance needs a unit.');
   for (const key of ['build', 'test', 'screens']) {
     const cmd = draft.checks?.[key];

@@ -6,6 +6,7 @@ import * as R from '/core/record.js';
 import { stateBlock } from '../chrome.js';
 import { bump, clear, dialog, footingTag, h, icon, keys, plural, relTime, seatName, toast } from '../ui.js';
 import { agentsLine, flagName } from './common.js';
+import { allowanceFrom } from '../settings/rules.js';
 import { rush } from '../decide/draw.js';
 import { FACT_KIND, effectLine, long, range, short, STATE_NAME, HOW_NAME } from '../decide/words.js';
 import { badge, compose, openOnes, subjectLine, threadSections, threadsOfDecision, threadsOn } from '../decide/threads.js';
@@ -278,7 +279,7 @@ export default {
       clear(foot,
         h('div.dc-lf-h', h('span', 'Running total'), h('a.lk', { href: '#', onclick: (e) => { e.preventDefault(); frame.go('scope'); } }, 'Scope')),
         totalChip('wide'),
-        t ? h('small', t.allowance != null ? `${long(t.settled, t.unit)} of it is settled by convention. The allowance is set by engineering.` : 'No allowance is set. Engineering sets it in the project settings.') : null);
+        t ? h('small', t.allowance != null ? `${long(t.settled, t.unit)} of it is settled by convention. ${theAllowance(settings().allowance)}` : 'No allowance is set. Engineering sets it in the project settings.') : null);
     }
 
     function paintDock(m) {
@@ -677,6 +678,8 @@ export default {
 };
 
 const num = (n) => String(Math.round(Number(n) * 100) / 100);
+/** "The allowance is the default.", "The allowance was set by Lane.", or nothing when nobody is recorded. */
+const theAllowance = (a) => (a?.default ? 'The allowance is the default.' : a?.by ? `The allowance was ${allowanceFrom(a)}.` : '');
 const safe = (fn, fallback) => { try { return fn(); } catch { return fallback; } };
 
 /** Engineering corrects a price, with a reason. With `o` null, `d` is a scenario settled by convention: { id, title }. */

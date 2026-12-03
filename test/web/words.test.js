@@ -67,3 +67,27 @@ test('a borrowed sheet, alert or dialog over another screen says only that much 
   assert.equal(wireNote({ raw: { body: [] }, sameAs, under: null }, col, { long: true }), 'Same as iPhone 17, portrait');
   assert.equal(wireNote({ raw: { body: [] }, sameAs: null, under: null }, col), '');
 });
+
+const { allowanceFrom, basisProblem, stampOf } = await import('../../src/web/js/settings/rules.js');
+
+test('the default allowance is called the default, a set one carries its name', () => {
+  assert.equal(allowanceFrom({ n: 10, by: 'product', default: true }), 'the default');
+  assert.equal(allowanceFrom({ n: 11, by: 'Lane' }), 'set by Lane');
+  assert.equal(allowanceFrom(undefined), '');
+});
+
+test('a changed allowance number needs a basis of its own', () => {
+  const base = { allowance: { n: 10, basis: 'The default. Change it.', default: true } };
+  const draft = (allowance) => ({ allowance: { ...base.allowance, ...allowance } });
+  assert.equal(basisProblem(base, draft({})), null);
+  assert.match(basisProblem(base, draft({ n: 11 })), /Change the basis/);
+  assert.match(basisProblem(base, draft({ n: 11, basis: 'The default. Reworded.' })), /Change the basis/);
+  assert.match(basisProblem(base, draft({ n: 11, basis: '  ' })), /Say what/);
+  assert.equal(basisProblem(base, draft({ n: 11, basis: 'Two weeks for one person.' })), null);
+});
+
+test('a real change of the allowance drops the default; undoing it brings the saved marks back', () => {
+  const base = { allowance: { n: 10, basis: 'The default.', by: 'product', on: '2026-12-01', default: true } };
+  assert.deepEqual(stampOf(base, { allowance: { ...base.allowance, n: 11 } }, 'Lane', '2026-12-03'), { by: 'Lane', on: '2026-12-03', default: undefined });
+  assert.deepEqual(stampOf(base, base, 'Lane', '2026-12-03'), { by: 'product', on: '2026-12-01', default: true });
+});

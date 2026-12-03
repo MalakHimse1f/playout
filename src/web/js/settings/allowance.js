@@ -1,8 +1,9 @@
 // The allowance (spec 8.1): the most work one slice may hold, in the team's unit, who set it, when and from what.
 // Engineering owns it. Today only the person running Playout can write project files, so a visitor reads it.
 
-import { h, icon, plural, seatName } from '../ui.js';
+import { h, icon, plural } from '../ui.js';
 import { read } from './model.js';
+import { stampOf } from './rules.js';
 import { featureRecords, totalsOn } from './records.js';
 import { note, reflect, repaint, row, sectionBox, segmented, stepper } from './parts.js';
 
@@ -48,11 +49,8 @@ export function allowanceSection(ctx) {
 
   /** Every change of the allowance carries who and when. */
   function stamp(edit) {
-    const me = ctx.me();
-    const a = draft().now.allowance ?? {}, was = draft().base.allowance ?? {};
-    const moved = a.n !== was.n || (draft().now.unit ?? 'days') !== (draft().base.unit ?? 'days') || (a.basis ?? '') !== (was.basis ?? '') || a.route !== was.route;
-    edit(['allowance', 'by'], moved ? me?.name ?? was.by : was.by);
-    edit(['allowance', 'on'], moved ? new Date().toLocaleDateString('en-CA') : was.on);
+    const mark = stampOf(draft().base, draft().now, ctx.me()?.name, new Date().toLocaleDateString('en-CA'));
+    for (const [key, value] of Object.entries(mark)) edit(['allowance', key], value);
   }
   const apply = (fn) => draft().edit((write) => { fn(write); stamp(write); });
   const set = (path, value) => apply((write) => write(path, value));
@@ -104,8 +102,10 @@ export function allowanceSection(ctx) {
       h('div.al-n', stepper('al', `Allowance in ${unit}`, a.n, { min: 1, max: 999, disabled: dis }, (n) => set(['allowance', 'n'], n)), h('span', `${unit} in one hand-off`)),
       h('div.al-who',
         a.n === undefined ? h('b', 'No allowance is set. Every slice fits until one is.')
-          : h('b', pending ? `Not saved. It will be recorded as set by ${a.by ?? 'you'}${me ? `, ${seatName(me.seat).toLowerCase()} seat` : ''}.` : `Set by ${a.by ?? 'someone'}${a.on ? ` on ${a.on}` : ''}.`),
-        h('span', pending ? `Saved value: ${draft().base.allowance?.n ?? 'none'} ${draft().base.unit ?? 'days'}.` : ({ words: 'From the team’s own words.', preset: 'A preset, until a person puts it in their own words.', history: 'From the team’s history.' })[a.route] ?? 'No route is recorded.')));
+          : h('b', pending ? `Not saved. It will be recorded as set by ${a.by ?? 'you'}${a.on ? ` on ${a.on}` : ''}.`
+            : a.default ? 'The default. Nobody on your team has set it yet.' : `Set by ${a.by ?? 'someone'}${a.on ? ` on ${a.on}` : ''}.`),
+        pending ? h('span', `Saved value: ${draft().base.allowance?.n ?? 'none'} ${draft().base.unit ?? 'days'}.`)
+          : a.default ? null : h('span', ({ words: 'From the team’s own words.', preset: 'A preset, until a person puts it in their own words.', history: 'From the team’s history.' })[a.route] ?? 'No route is recorded.')));
     const custom = !UNITS.includes(unit);
     repaint(unitBox,
       segmented('al-unit', 'Unit', [...UNITS, ...(custom ? [unit] : [])].map((u) => ({ id: u, name: u, disabled: dis })), unit, (u) => set(['unit'], u)),
@@ -113,10 +113,11 @@ export function allowanceSection(ctx) {
     if (document.activeElement !== other) other.value = '';
     reflect(basis, a.basis ?? '');
     basis.readOnly = dis;
-    repaint(routes, ROUTES.map((r) => h(`button.al-route${a.route === r.id ? '.on' : ''}`, {
+    const used = a.default ? null : a.route; // the default was arrived at by nobody
+    repaint(routes, ROUTES.map((r) => h(`button.al-route${used === r.id ? '.on' : ''}`, {
       type: 'button', disabled: r.off || dis, data: { k: `route-${r.id}` }, attrs: { 'aria-expanded': r.off ? null : String(asked === r.id) },
       onclick: () => { asked = asked === r.id ? null : r.id; sync(); helper.querySelector('input, button')?.focus({ preventScroll: true }); },
-    }, h('b', r.name, a.route === r.id ? h('i.tag', 'in use') : null), h('span', r.what))));
+    }, h('b', r.name, used === r.id ? h('i.tag', 'in use') : null), h('span', r.what))));
     repaint(helper, dis ? null
       : asked === 'words' ? h('div.al-help',
         question('unit', 'What unit do you estimate in?', { attrs: { placeholder: unit } }),
