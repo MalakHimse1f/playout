@@ -183,10 +183,18 @@ export default {
       }, drawn(layoutNow(), entry, col, THUMB / size.h), caption ? h('span', entry.name) : null);
     }
 
+    /** The state a scenario was drawn in, when its decision names one (a scenario of a wide state) and it ships. */
+    function ownColumn(view, scenario) {
+      const drawnIn = scenario.kind !== 'settled' && view.decisions.find((d) => d.id === scenario.id)?.drawn_in;
+      return drawnIn ? columns(view.record, state.get().project?.settings).find((c) => c.key === drawnIn) ?? null : null;
+    }
+
     function thumbs(view, scenario) {
       const layout = view.record.stage.layout;
-      const col = layout && thumbCol();
-      if (!col || !scenario) return null;
+      if (!layout || !scenario) return null;
+      const own = ownColumn(view, scenario);
+      const col = own ?? thumbCol();
+      if (!col) return null;
       const screens = screensFor(layout, scenario.id);
       if (!screens.length) return h('p.sp-noscreen', 'No screen shows this scenario.');
       const strip = h('div.sp-thumbs', screens.slice(0, 4).map((e) => thumb(e, col)));
@@ -195,7 +203,7 @@ export default {
         more.addEventListener('click', () => { more.replaceWith(...screens.slice(4).map((e) => thumb(e, col))); });
         strip.append(more);
       }
-      return strip;
+      return own ? [strip, h('p.sp-drawnin', `Shown on ${own.name}, the state this was drawn in.`)] : strip;
     }
 
     /** "Set aside: a, b": each name opens what that Then would have been. */
