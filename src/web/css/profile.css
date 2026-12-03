@@ -1,6 +1,7 @@
 /* Settings -> Project profile and Accept slice assumption resolution dialog.
    House style: black, white and gray only, quiet fills, full borders, zero left-edge lines. */
 
+.pr-root { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .pr-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 14px 16px; background: var(--f1); border: 1px solid var(--hair); border-radius: var(--r-l); }
 .pr-head-main { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1 1 260px; }
 .pr-head-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -87,6 +88,12 @@
 .pr-err { padding: 9px 12px; border: 1px solid var(--ink); border-radius: var(--r-m); background: var(--f2); font-size: var(--fs-s); color: var(--ink); }
 
 @media (max-width: 780px) {
+  .pr-routes { grid-template-columns: 1fr; }
+  .pr-grid { grid-template-columns: 1fr; }
+  .pr-diff-cols { grid-template-columns: 1fr; }
+}
+
+@container app (max-width: 780px) {
   .pr-routes { grid-template-columns: 1fr; }
   .pr-grid { grid-template-columns: 1fr; }
   .pr-diff-cols { grid-template-columns: 1fr; }
