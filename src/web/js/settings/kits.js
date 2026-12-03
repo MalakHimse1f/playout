@@ -2,51 +2,54 @@
 // The catalog is read-only here. What research read in the repository carries its own footing.
 
 import DV from '/kits/devices/devices.js';
+import { kitLimits } from '/core/kit-checks.js';
+import { api } from '../api.js';
 import { footingTag, h, icon, plural } from '../ui.js';
+import { kitReview } from './kit-review.js';
 import { featureRecords } from './records.js';
 import { note, repaint, row, sectionBox, select } from './parts.js';
 
 const KIND = { sdk: 'from the platform', custom: 'your own', third: 'third party' };
-const catalogs = new Map(); // kit id → { data } | { error } | { loading }
-
-function kitFile(id, onLoad) {
-  let entry = catalogs.get(id);
-  if (entry) return entry;
-  entry = { loading: true };
-  catalogs.set(id, entry);
-  fetch(`/kits/components/${encodeURIComponent(id)}.json`)
-    .then((r) => { if (!r.ok) throw new Error(`The catalog of "${id}" is not served by this app (${r.status}).`); return r.json(); })
-    .then((data) => { catalogs.set(id, { data }); })
-    .catch((error) => { catalogs.set(id, { error: error.message }); })
-    .finally(onLoad);
-  return entry;
-}
-
 export function kitsSection(ctx) {
-  const { el, body } = sectionBox({ id: 'kits', title: 'Kits', file: 'playout.json', lead: 'A drawn part that is in the kit is cheap; one that is not has to be built, and is priced as such.' });
+  const { el, body } = sectionBox({ id: 'kits', title: 'Component kits', file: 'playout.json', lead: 'Choose what the wireframe parts are built with.' });
   const draft = () => ctx.drafts().settings;
   const pick = h('div');
   const catalogBox = h('div.kt-cat');
   const devices = h('div.kt-dev');
+  const review = kitReview(ctx);
+  const catalogs = new Map();
   const filter = h('input.in', { type: 'search', data: { k: 'kt-filter' }, attrs: { 'aria-label': 'Filter the catalog', placeholder: 'Filter parts' } });
   filter.addEventListener('input', () => paintCatalog());
   let open = false;
   let fromResearch = false;
 
   body.append(
+    review.el,
     row('Component kit', 'What layout and plan may draw from, and what “already exists” means.', pick),
     catalogBox,
     h('div.sx-sub', 'Device kit'),
     devices);
 
   /** What the newest research read in this repository, if any has run. */
-  const researched = () => (featureRecords(ctx.project(), () => paintCatalog()) ?? []).find((f) => f.record.stage?.ground?.catalog?.length);
+  const researched = () => (featureRecords(ctx.project(), () => paintCatalog()) ?? []).find((f) =>
+    f.record.stage?.ground?.catalog?.length && (f.record.kitTrial?.id ?? f.record.kitPin?.id ?? ctx.project().settings.kit) === draft().now.kit);
+
+  function kitFile(id) {
+    if (!catalogs.has(id)) {
+      catalogs.set(id, { loading: true });
+      api.kitRevision(ctx.project().id, id)
+        .then(({ kit }) => catalogs.set(id, { data: kit }))
+        .catch((error) => catalogs.set(id, { error: error.message }))
+        .finally(paintCatalog);
+    }
+    return catalogs.get(id);
+  }
 
   function paintCatalog() {
     const id = draft().now.kit;
     const read = researched();
     if (!read) fromResearch = false;
-    const entry = id ? kitFile(id, () => paintCatalog()) : null;
+    const entry = id && (!fromResearch && open) ? kitFile(id) : catalogs.get(id);
     const rows = fromResearch ? read.record.stage.ground.catalog : entry?.data?.catalog;
     const q = filter.value.trim().toLowerCase();
     const shown = (rows ?? []).filter((r) => !q || `${r.name} ${r.node} ${r.built_with}`.toLowerCase().includes(q));
@@ -63,11 +66,11 @@ export function kitsSection(ctx) {
       else if (!fromResearch && entry?.error) inner = h('div.fe-alert.err', h('p', entry.error), h('button.btn.sm', { type: 'button', data: { k: 'kt-retry' }, onclick: () => { catalogs.delete(id); paintCatalog(); } }, 'Try again'));
       else if (!fromResearch && !id) inner = note('No kit is picked.', 'kit');
       else inner = [
-        h('p.sx-quiet', fromResearch ? `As research read it for “${read.title}”.` : 'The kit as shipped: every line is an assumption about your code until research reads it.'),
+        h('p.sx-quiet', fromResearch ? `As research read it for “${read.title}”.` : 'Catalog bindings describe which APIs to build with. Research checks whether your code uses them.'),
         filter,
         shown.length ? h('ul.kt-list', { attrs: { tabindex: '0', 'aria-label': 'Component catalog' } }, shown.map((r) => h('li',
           h('div.kt-h', h('b', r.name), h('code', r.node), footingTag(r.footing), r.kind ? h('small', KIND[r.kind] ?? r.kind) : null),
-          h('p', r.built_with), r.limits ? h('p.kt-lim', r.limits) : null)))
+          h('p', r.built_with), r.limits ? h('p.kt-lim', kitLimits(entry?.data, r)) : null)))
           : h('p.sx-empty', 'Nothing matches that.'),
       ];
     }
@@ -95,16 +98,17 @@ export function kitsSection(ctx) {
 
   let lastDevices = '';
   function sync() {
+    review.sync();
     const kits = ctx.kits();
     const id = draft().now.kit ?? '';
     const options = [{ id: '', name: 'None' }, ...(kits?.components ?? []).map((k) => ({ id: k.id, name: k.name ?? k.id }))];
-    if (id && !options.some((o) => o.id === id)) options.push({ id, name: `${id} (not found here)` });
+    if (id && !options.some((o) => o.id === id)) options.push({ id, name: id });
     repaint(pick, select('kt-kit', 'Component kit', options, id, (v) => draft().set(['kit'], v || null), { disabled: ctx.readOnly() }),
-      h('small.sx-under', 'One kit ships with Playout today. Kits of your own in .playout/kits/ are not listed here yet.'));
+      h('small.sx-under', 'Review a team revision above to use it for new features.'));
     paintCatalog();
     const key = JSON.stringify(draft().now.targets);
     if (key !== lastDevices) { lastDevices = key; paintDevices(); }
   }
 
-  return { id: 'kits', el, body, sync };
+  return { id: 'kits', el, body, sync, show: review.show, destroy: review.destroy };
 }

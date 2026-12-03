@@ -71,6 +71,7 @@ export const ROUTED = [
   { id: 'ask', name: 'Ask', what: 'Answers from the ask box', group: 'anytime' },
   { id: 'draft', name: 'Draft', what: 'Versions drafted from a comment', group: 'anytime' },
   { id: 'setup', name: 'Set-up', what: 'The box at the top of this page', group: 'anytime' },
+  { id: 'component-kit', name: 'Component kit', what: 'Drafts a candidate from supplied design-system evidence', group: 'anytime' },
 ];
 
 export const GUARANTEES = [

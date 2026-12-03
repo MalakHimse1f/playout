@@ -5,6 +5,7 @@
 
 import * as R from '/core/record.js';
 import { renderSpec } from '/core/render.js';
+import { kitLabel } from '/core/kit-checks.js';
 import { stateBlock } from '../chrome.js';
 import { allPass, confirmAccept, confirmHandOff, createSide, dayOf, exportFiles, nextAct, released } from '../layout/handoff.js';
 import { jump, takeJump } from '../layout/jump.js';
@@ -156,7 +157,12 @@ export default {
     }
 
     // ---------- pieces of the document ----------
-    const layoutNow = () => state.get().view.record.stage.layout;
+    const layoutNow = () => {
+      const s = state.get();
+      const layout = s.view.record.stage.layout;
+      const kit = s.feature?.componentKit;
+      return kit?.kit && kit.status !== 'legacy' ? { ...layout, componentKit: kit.kit } : layout;
+    };
     const thumbCol = () => {
       const s = state.get();
       const all = columns(s.view.record, s.project?.settings);
@@ -414,9 +420,9 @@ export default {
       text = null;
       failure = null;
       if (view.has.decisions) {
-        try { text = renderSpec(record, R.settingsForSlice(record, s.project?.settings ?? {})); } catch (error) { failure = error.message; }
+        try { text = renderSpec({ ...record, kitWork: s.feature?.componentKit ?? record.kitWork }, R.settingsForSlice(record, s.project?.settings ?? {})); } catch (error) { failure = error.message; }
       }
-      const key = JSON.stringify([text, failure, record.comments, record.handoff, view.specVersion, thumbCol()?.key, record.stage.layout, s.me?.seat, view.has.decisions]);
+      const key = JSON.stringify([text, failure, kitLabel(s.feature?.componentKit), record.comments, record.handoff, view.specVersion, thumbCol()?.key, record.stage.layout, s.me?.seat, view.has.decisions]);
       if (key === docKey) return;
       const first = docKey === '';
       docKey = key;

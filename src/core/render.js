@@ -6,6 +6,7 @@ import ears from '../../kits/templates/ears.js';
 import gwt from '../../kits/templates/gwt.js';
 import story from '../../kits/templates/story.js';
 import * as shared from '../../kits/templates/shared.js';
+import { kitLabel } from './kit-checks.js';
 import { blockers, schedule } from './plan.js';
 import {
   aboutWords, actor, allDecisions, allFacts, assumptions, commentSubjects, conventionLines, effects, exceptionFor, footingLine,
@@ -14,6 +15,10 @@ import {
 
 const BUILT_IN = { gwt, ears, story, checklist };
 const OVER_BUDGET = 'The work is on track to pass the slice budget';
+const kitLine = (record) => {
+  const label = kitLabel(record.kitWork);
+  return label ? `Component kit · ${label}\n\nRevision digest · \`${record.kitWork.digest}\`` : '';
+};
 const STOP_AND_ASK = [
   'A scenario cannot be met as written',
   'The change needs something in a sign-off area that is not signed off',
@@ -442,7 +447,7 @@ export function renderSpec(record, project) {
   const template = templateOf(project);
   const context = contextOf(record, project);
   const body = fill(template, context);
-  return tidy([context.footing, body, ...guarantees(template, body, context)].join('\n\n'));
+  return tidy([context.footing, kitLine(record), body, ...guarantees(template, body, context)].filter(Boolean).join('\n\n'));
 }
 
 // ---------- .feature ----------
@@ -453,6 +458,7 @@ export function renderFeature(record, project) {
   const c = contextOf(record, project);
   const lines = [
     `# ${c.footing}`,
+    ...(kitLabel(record.kitWork) ? [`# Component kit · ${kitLabel(record.kitWork)} · ${record.kitWork.digest}`] : []),
     `# ${c.title}, ${c.words.slice} 1 of ${c.sliceCount}. ${c.size}. Ready check: ${c.readyResult}.`,
     ...c.background.map((b) => `# Background: ${b.question} ${b.answer} (${b.how})`),
     ...(c.measure ? [`# Works if: ${c.measure}`] : []),
@@ -592,6 +598,7 @@ export function renderOrder(record, project, orderId, { forAgent = false } = {})
   const body = [
     c.footing,
     '',
+    ...(kitLine(record) ? [kitLine(record), ''] : []),
     `# ${order.title}`,
     '',
     `Build this one ${c.words.order} in ${project.name ?? record.title}, and nothing else.${forAgent ? '' : ' One pull request.'}`,
@@ -636,6 +643,7 @@ export function renderBacklog(record, project) {
   const without = scenarios(record, 1).filter((s) => !list.some((x) => x.order.scenario === s.id));
   return {
     footing: c.footing,
+    ...(kitLabel(record.kitWork) ? { component_kit: record.kitWork } : {}),
     feature: record.title,
     app: project.name ?? record.title,
     slice: {
@@ -721,6 +729,7 @@ export function renderBrief(record, project) {
   const lines = [
     c.footing,
     '',
+    ...(kitLine(record) ? [kitLine(record), ''] : []),
     `# Task: ${c.title}, ${c.words.slice} 1 of ${c.sliceCount}`,
     '',
     `Build the scenarios below in ${project.name ?? c.title}, and nothing else.`,

@@ -1,6 +1,7 @@
 // Where a feature's pictures go, and the file that tells the project's screenshot command what to take.
 import path from 'node:path';
 
+import { kitMetadata, resolveKit } from './component-kits.js';
 import { now } from './stage.js';
 import { featureDir, writeJson } from './store.js';
 
@@ -39,8 +40,10 @@ export function writeScreensManifest(ctx, { screens, name } = {}) {
   const { out, shots, buildShots } = folders(ctx);
   const into = name ? path.join(buildShots, name) : shots;
   const file = path.join(out, name ? `screens-${name}.json` : 'screens.json');
+  const kit = kitMetadata(resolveKit(ctx.project, ctx.record));
   writeJson(file, {
     out: fromRepo(ctx, into),
+    ...(kit && kit.status !== 'built-in' ? { component_kit: kit } : {}),
     today: typeof layout.fixture?.today === 'string' ? layout.fixture.today : now().slice(0, 10),
     states: shotStates(layout),
     screens: layout.screens.filter((s) => !screens || screens.includes(s.id)).map((s) => ({ id: s.id, route: s.route })),

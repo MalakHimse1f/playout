@@ -4,9 +4,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { STAGES } from '../core/shapes.js';
+import { kitLabel } from '../core/kit-checks.js';
 import { buildCall } from './build.js';
 import { runProjectChecks, stopIfAsked } from './checks.js';
 import { runCommand } from './command.js';
+import { resolveKit } from './component-kits.js';
 import { buildPrompt } from './prompt.js';
 import { folders, shotStates, writeScreensManifest } from './shots.js';
 import { askForShape, emit, now, recordRun, routeFor, summary, useCore, useSheets } from './stage.js';
@@ -28,10 +30,13 @@ export async function drawPictures(ctx, { compare = false } = {}) {
     const next = fs.mkdtempSync(path.join(out, '.wires-'));
     let drawn;
     try {
-      drawn = await sheets.renderWires(layout, { outDir: next });
+      const kit = resolveKit(ctx.project, ctx.record);
+      const proof = kitLabel(kit);
+      const kitOptions = proof ? { componentKit: kit.status === 'legacy' ? undefined : kit.kit, kitLabel: proof } : {};
+      drawn = await sheets.renderWires(layout, { outDir: next, ...kitOptions });
       for (const { target, state } of shotStates(layout)) {
         const files = drawn.filter((d) => d.ok && d.target === target && d.state === state).map((d) => d.file);
-        if (files.length) await sheets.contactSheet(files, { out: path.join(next, `sheet-${target}-${state}.png`), title: `${target} ${state}`, columns: 4 });
+        if (files.length) await sheets.contactSheet(files, { out: path.join(next, `sheet-${target}-${state}.png`), title: [`${target} ${state}`, proof].filter(Boolean).join(' · '), columns: 4 });
       }
     } finally {
       replaceFolder(next, wires); // also when drawing broke off: older pictures would show an older layout

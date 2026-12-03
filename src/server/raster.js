@@ -74,9 +74,26 @@ function run(browser, args, timeoutMs) {
       if (error) {
         const why = error.killed ? `timed out after ${timeoutMs} ms` : String(stderr || error.message).trim().split('\n').slice(-5).join('\n');
         reject(new Error(`Screenshot failed with ${browser}: ${why}`));
-      } else resolve();
+      } else resolve(stdout);
     });
   });
+}
+
+/** Returns the DOM of a local fixture after its inline measurement script has run. */
+export async function measureHtml(html) {
+  const browser = findBrowser();
+  const work = await mkdtemp(path.join(tmpdir(), 'playout-measure-'));
+  try {
+    const page = path.join(work, 'page.html');
+    await writeFile(page, html, 'utf8');
+    return await run(browser, [
+      '--headless', '--dump-dom', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
+      '--disable-extensions', '--disable-background-networking', '--host-resolver-rules=MAP * ~NOTFOUND',
+      '--virtual-time-budget=1000', `--user-data-dir=${path.join(work, 'profile')}`, pathToFileURL(page).href,
+    ], 25000);
+  } finally {
+    await rm(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
+  }
 }
 
 // Some desktop browsers return before the file is on disk.

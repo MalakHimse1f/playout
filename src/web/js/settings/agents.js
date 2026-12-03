@@ -35,7 +35,7 @@ export function agentsSection(ctx) {
     h('div.sx-sub', 'Stage by stage'),
     table,
     row('How build runs', 'How work orders are handed to agents.', buildBox),
-    row('Research', 'Where findings may come from.', researchBox));
+    row('Research', 'Where findings may come from and whether component kit requests can read public URLs.', researchBox));
 
   const providers = () => ctx.providers() ?? [];
   const found = (id) => providers().find((p) => p.id === id);

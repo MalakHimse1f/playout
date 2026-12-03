@@ -6,6 +6,7 @@ import path from 'node:path';
 
 import { TEMPLATE_PATH } from '../core/validate.js';
 import { commitSettings, historicalAllowance, prepareSettingsWrite, recoverSettings, settingsRevision } from './settings-log.js';
+import { shippedKit } from './component-kits.js';
 
 const PROJECT_FILES = ['PROJECT.md', 'AGENTS.md', 'playout.json'];
 const ID = /^[a-z0-9][a-z0-9-]*$/;
@@ -150,6 +151,9 @@ export function addProject(dir, settings = {}) {
   recoverSettings(root);
   const wanted = defaultSettings({ ...settings, name, ...(own ? { repo: null } : {}) });
   const outcome = fs.existsSync(path.join(dot, 'playout.json')) ? 'opened an existing project' : 'created';
+  if (outcome === 'created' && wanted.kit != null && !shippedKit(wanted.kit)) {
+    throw Object.assign(new Error('Start with a shipped kit or no kit, then review a team revision in project settings.'), { name: 'SettingsHistoryError', status: 409 });
+  }
   for (const file of PROJECT_FILES) {
     const target = path.join(dot, file);
     if (fs.existsSync(target)) continue;

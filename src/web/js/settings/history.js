@@ -29,6 +29,8 @@ const who = (event) => {
 };
 
 function summary(event) {
+  if (event.op === 'kit-approve') return `Approved ${event.kit}`;
+  if (event.op === 'kit-changes') return `Requested changes to ${event.kit}`;
   const delta = allowance(event);
   if (event.via === 'default') return 'Started with the default allowance';
   if (event.via === 'external') return 'Detected an external edit';
@@ -206,6 +208,8 @@ export function historyViews(ctx) {
           h('summary', h('time', { dateTime: event.at }, time(event.at)), h('span', h('strong', summary(event)), h('small', who(event))), h('i', { attrs: { 'aria-hidden': 'true' } }, '›')),
           h('div.hs-detail',
             event.changes.map((change) => difference(change, featureHref)),
+            event.kit ? h('p.hs-muted', 'Revision digest ', h('code', event.digest)) : null,
+            event.note ? h('p', event.note) : null,
             event.via === 'external' ? h('p.hs-muted', 'Detected at this time. Earlier changes between observations are unknown.') : null,
             h('div.hs-actions',
               allowance(event) ? link('See allowance history', ctx.href('allowance-history', event.id)) : null,
@@ -218,7 +222,7 @@ export function historyViews(ctx) {
   }
 
   function canRestore(event) {
-    return !ctx.readOnly() && !['observed', 'external', 'default'].includes(event.via)
+    return !ctx.readOnly() && !['observed', 'external', 'default', 'kit'].includes(event.via)
       && event.changes.every((change) => !change.private && !change.unavailable)
       && (!allowance(event) || canChangeAllowance(ctx.me()) && allowance(event).before?.n != null);
   }

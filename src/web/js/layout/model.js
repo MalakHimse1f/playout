@@ -65,7 +65,7 @@ export function frame(layout, entry, col, em, { cls = '' } = {}) {
   let html = null;
   try {
     const { wire } = wireOf(layout, entry, col);
-    if (wire) html = renderFrame(col.target, col.state, wire);
+    if (wire) html = renderFrame(col.target, col.state, wire, { componentKit: layout.componentKit });
   } catch (error) {
     console.warn('wire.js:', error.message);
   }
@@ -90,7 +90,7 @@ export function blankFrame(col, em) {
  */
 export function morphFrame(host, layout, entry, target, state, { guides = false } = {}) {
   const res = wireForPose(layout, entry, target, state);
-  const fill = poseFill(target, state, res.wire, { unused: res.unused });
+  const fill = poseFill(target, state, res.wire, { unused: res.unused, componentKit: layout.componentKit });
   const dvOpts = { guides: Boolean(guides) };
   const existing = host.querySelector(':scope > .dv');
   if (existing) {
@@ -119,7 +119,7 @@ export function flatFrame(layout, entry, target, state, em, { cls = '', guides =
   const el = h(`div.lx-flat${cls ? `.${cls}` : ''}`, { style: { fontSize: `${em}px` }, attrs: { 'aria-hidden': 'true' } });
   const res = wireForPose(layout, entry, target, state);
   try {
-    const rendered = renderFlatScreen(target, state, res.wire, { guides, unused: res.unused });
+    const rendered = renderFlatScreen(target, state, res.wire, { guides, unused: res.unused, componentKit: layout.componentKit });
     el.innerHTML = rendered.html;
     el.dataset.w = String(rendered.W);
     el.dataset.h = String(rendered.H);
@@ -141,7 +141,11 @@ export function partsOf(layout, wire) {
     const seen = found.get(part.id);
     if (seen) { seen.count += 1; continue; }
     const p = listed.get(part.id);
-    found.set(part.id, { id: part.id, node: part.node, name: p?.name ?? part.id, builtWith: p?.built_with ?? null, footing: p?.footing ?? 'assumed', count: 1 });
+    const binding = layout.componentKit?.catalog.find((entry) => entry.node === part.node);
+    found.set(part.id, {
+      id: part.id, node: part.node, name: p?.name ?? part.id, builtWith: p?.built_with ?? binding?.built_with ?? null,
+      platform: layout.componentKit?.platform, footing: p?.footing ?? 'assumed', count: 1,
+    });
   }
   return [...found.values()];
 }

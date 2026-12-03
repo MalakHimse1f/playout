@@ -85,7 +85,7 @@ function context(screen, opts) {
   const catalog = Array.isArray(o.catalog) ? o.catalog : arr(obj(o.catalog)?.catalog);
   catalog.forEach(e => { if (isObj(e)) kit.set(str(e.node), e); });
   // from: the control a dialog on the surface being drawn comes from. anchor: the kind of part found for it.
-  return { pins, pinned: new Set(), kit, from: '', anchor: '' };
+  return { pins, pinned: new Set(), kit, componentKit: o.componentKit, from: '', anchor: '' };
 }
 
 function notesOf(screen) {
@@ -114,6 +114,12 @@ function part(ctx, id, type) {
 
 function box(ctx, node, cls, inner, style = '', attrs = '') {
   const p = part(ctx, node.id, node.t);
+  if (node.kitPaint) {
+    const { css, classes, state } = node.kitPaint;
+    style = [style, css].filter(Boolean).join(';');
+    cls += ` ${classes}`;
+    if (state) attrs += ` data-kit-state="${state}"`;
+  }
   return `<div class="${cls}"${p.attr}${attrs}${style ? ` style="${style}"` : ''}>${inner}${p.pin}</div>`;
 }
 
@@ -148,6 +154,15 @@ function flow(ctx, nodes, depth) {
 // env: { depth, grouped (already inside a group, list or card), style (flex share inside an h) }
 function draw(ctx, node, env) {
   if (!isObj(node)) return unknown(ctx, {}, str(node), env.style);
+  const kit = ctx.componentKit;
+  const kitPart = kit?.catalog?.find((entry) => entry.node === node.t);
+  if (kitPart?.drawing && !node.kitPaint) {
+    const state = node.disabled ? 'disabled' : node.focused ? 'focus' : '';
+    let drawn = node;
+    if (kitPart.node === 'custom' && kitPart.drawing.children) drawn = kitNode(kitPart.drawing, node.label || node.name, state);
+    if (kitPart.node === 'button' && !node.kind && Object.hasOwn(kitButton, kitPart.drawing.variant)) drawn = { ...node, kind: kitButton[kitPart.drawing.variant] };
+    node = { ...drawn, id: node.id, kitPaint: kitPaint(kit, kitPart, state) };
+  }
   const type = str(node.t);
   if (env.depth > MAX_DEPTH) return unknown(ctx, node, 'nested too deep', env.style);
   const fn = Object.hasOwn(NODES, type) ? NODES[type] : null;
@@ -189,8 +204,7 @@ function trailMark(trail) {
 function rowBox(ctx, node, { cls = '', lead = '', title, sub = '', value = '', trail = '', caption = '', attrs = '' }, style) {
   const classes = `wf-row${cls ? ` ${cls}` : ''}${sub ? ' wf-has-sub' : ''}${lead ? ' wf-has-lead' : ''}`;
   const main = `<span class="wf-main"><span class="wf-t">${esc(title)}</span>${sub ? `<span class="wf-s">${esc(sub)}</span>` : ''}${caption}</span>`;
-  const p = part(ctx, node.id, node.t);
-  return `<div class="${classes}"${p.attr}${attrs}${style ? ` style="${style}"` : ''}>${lead}${main}${value}${trail}${p.pin}</div>`;
+  return box(ctx, node, classes, `${lead}${main}${value}${trail}`, style, attrs);
 }
 
 // The lead or trail control of a row, when it is tapped apart from the row, is a part of its own.
@@ -409,6 +423,57 @@ const NODES = {
 
 /** Every node type this renderer draws. */
 export const NODE_TYPES = Object.keys(NODES);
+
+const kitPrimitive = { nav: 'row', 'nav-item': 'button', tabs: 'seg', tab: 'button', panes: 'h', sheet: 'card', alert: 'card', action: 'button' };
+const kitButton = { primary: 'primary', secondary: 'secondary', plain: 'plain', outline: 'destructive' };
+const kitChoices = ['Save', 'Later'];
+
+function kitNode(drawing, label, state, depth = 0) {
+  const t = Object.hasOwn(kitPrimitive, drawing.node) ? kitPrimitive[drawing.node] : drawing.node === 'custom' && drawing.children ? 'v' : drawing.node;
+  const sample = { t, label, title: label, text: t === 'empty' ? '' : label, name: label, disabled: state === 'disabled' };
+  if (t === 'button') sample.kind = Object.hasOwn(kitButton, drawing.variant) ? kitButton[drawing.variant] : 'secondary';
+  if (t === 'toggle') sample.on = state === 'focus';
+  if (t === 'week') sample.days = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+  if (['seg', 'chips'].includes(t)) sample.items = [label, kitChoices[1]];
+  if (['progress', 'ring'].includes(t)) sample.v = 0.5;
+  if (t === 'stat') sample.value = 'Today';
+  if (['h', 'v', 'grid', 'card', 'list', 'section'].includes(t)) {
+    sample.c = depth < 2 && Array.isArray(drawing.children) && drawing.children.length
+      ? drawing.children.slice(0, 4).filter(isObj).map((child) => kitNode(child, child.label || label, state, depth + 1))
+      : [{ t: 'text', text: label }];
+  }
+  return sample;
+}
+
+const kitValue = (kit, ref) => {
+  const n = kit?.facts?.[ref]?.v;
+  return Number.isFinite(n) && n > 0 ? n : null;
+};
+
+function kitPaint(kit, entry, state = '') {
+  const { drawing, size } = entry;
+  const w = kitValue(kit, size?.w), h = kitValue(kit, size?.h), text = kitValue(kit, size?.text ?? kit.minimum?.text);
+  const corner = ['square', 'rounded', 'capsule'].includes(drawing.corner) ? drawing.corner : 'house';
+  const growth = ['fixed', 'horizontal', 'vertical', 'both'].includes(size?.grow) ? size.grow : 'fixed';
+  const css = [['w', w], ['h', h], ['text', text]].filter(([, v]) => v).map(([k, v]) => `--wk-${k}:${pt(v)}`).join(';');
+  return { css, classes: `wf-kit-part wf-kit-${corner} wf-kit-${growth}${drawing.wrap ? ' wf-kit-wrap' : ''}`, state: ['rest', 'focus', 'disabled'].includes(state) ? state : '' };
+}
+
+/** A stand-alone instance of the same primitive and geometry used in a team wireframe. */
+export function renderKitSpecimen(kit, entry, { label, state = 'rest' } = {}) {
+  if (!isObj(entry?.drawing) || typeof entry.drawing.node !== 'string') return '';
+  const node = kitNode(entry.drawing, label || entry.drawing.label || entry.name, state);
+  if (!Object.hasOwn(NODES, node.t)) return '';
+  return `<div class="wf wf-kit-fixture">${draw(context({}, {}), { ...node, kitPaint: kitPaint(kit, entry, state) }, { depth: 1, grouped: true })}</div>`;
+}
+
+/** Endpoints for the review player and its browser measurement. */
+export function kitMotion(kit, entry) {
+  if (entry?.motion?.type !== 'linear-width') return null;
+  const { from, to, duration } = entry.motion;
+  const values = { from: kitValue(kit, from), to: kitValue(kit, to), duration: kitValue(kit, duration) };
+  return Object.values(values).every(Boolean) ? values : null;
+}
 
 // ---------------------------------------------------------------- bars
 

@@ -69,6 +69,12 @@ export const api = {
   /** `kit: null` is no component kit; leaving it out takes the server's default. The reply says `outcome`. */
   createProject: ({ name, dir, create, kit, targets }) => post('/api/projects', { name, ...(dir ? { dir } : {}), ...(create ? { create: true } : {}), ...(kit !== undefined ? { kit } : {}), ...(targets ? { targets } : {}) }),
   project: (p) => get(P(p)),
+  projectKits: (p) => get(`${P(p)}/kits`),
+  kitRevision: (p, id, retry) => get(`${P(p)}/kits/${enc(id)}${retry ? '?retry=1' : ''}`),
+  kitDownload: (p, id) => `${P(p)}/kits/${enc(id)}?download=1`,
+  proposeKit: (p, body) => post(`${P(p)}/kits`, body),
+  reviewKit: (p, id, body) => post(`${P(p)}/kits/${enc(id)}/review`, body),
+  trialKit: (p, id, body) => post(`${P(p)}/kits/${enc(id)}/trial`, body),
   history: (p, { before, filter, entry } = {}) => get(`${P(p)}/history?${new URLSearchParams({ ...(before ? { before } : {}), ...(filter ? { filter } : {}), ...(entry ? { entry } : {}) })}`),
   writeProjectFile: (p, name, text, options) => put(`${P(p)}/files/${encPath(name)}`, { text, ...options }),
   /** { name, text } of one of the project's own spec templates. Owner only, like writing one. */

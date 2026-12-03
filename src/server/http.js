@@ -13,7 +13,9 @@ import { printsObjects, renderSpec } from '../core/render.js';
 import { STAGES } from '../core/shapes.js';
 import { BUILT_IN_TEMPLATES, TEMPLATE_PATH, stageShape, validate } from '../core/validate.js';
 import { orderProblem, runBuild } from './build.js';
+import { kitOwner, listKits, readKitRevision, resolveKit, kitMetadata, reviewKit, storeRevision, trialKit } from './component-kits.js';
 import { Busy, createJobs } from './jobs.js';
+import { kitRequest, runKitProposal } from './kit-proposal.js';
 import { machineFolders, visitorJson } from './mask.js';
 import { createFeature, exportOutputs, runPipeline, stagesBetween } from './pipeline.js';
 import { RESEARCH_MODE, buildPrompt, catalogFor } from './prompt.js';
@@ -377,7 +379,7 @@ async function kits() {
   };
   return {
     devices: DV.targets.map((t) => ({ id: t.id, name: t.name, states: t.states.map(({ id, label }) => ({ id, label })) })),
-    components: list('components', '.json').map((f) => {
+    components: list('components', '.json').filter((f) => f !== 'schema.json').map((f) => {
       const { id, name } = JSON.parse(readText(path.join(ROOT, 'kits', 'components', f)));
       return { id, name };
     }),
@@ -430,7 +432,10 @@ const OPERATIONS = {
   // The lead gets no automatic seat here: which seat a backing counts for is the whole point of it.
   back: { args: ['string', 'string'], lead: null, run: (r, [comment, outcome], who) => R.back(r, comment, outcome, who) },
   settle: { args: ['string'], lead: 'product', run: (r, [comment], who) => R.settle(r, comment, who) },
-  handOff: { args: [], lead: 'product', run: (r, _, who, settings) => R.handOff(r, who, settings) },
+  handOff: { args: [], lead: 'product', run: (r, _, who, settings) => {
+    if (r.kitTrial) throw conflict('End the component kit trial before handing off this feature.');
+    return R.handOff(r, who, settings);
+  } },
   accept: { args: [], lead: 'engineering', run: (r, _, who) => R.accept(r, who) },
   returnForRevision: { args: ['string', 'string'], lead: 'engineering', run: (r, [version, why], who) => R.returnForRevision(r, version, why, who) },
   setOrderState: { args: ['string', 'string', 'string?'], needs: 'op.order-state', run: (r, [order, state, question], who) => R.setOrderState(r, order, state, who, question) },
@@ -757,7 +762,7 @@ function createApp({ share, deps }) {
   }
 
   /** The dependencies of one job: the agent runner reports what it is doing to the job as well. */
-  async function jobDeps(job, seen) {
+  async function jobDeps(job, seen, quiet = false) {
     const runAgent = deps.runAgent ?? (await import('./runner/index.js')).runAgent;
     return {
       ...deps,
@@ -766,6 +771,7 @@ function createApp({ share, deps }) {
         return runAgent({
           ...options,
           onEvent: (event) => {
+            if (quiet) return;
             if (event.type === 'text') {
               const text = shown(event.text);
               return text && job.event('text', { text, ...options.about });
@@ -894,6 +900,73 @@ function createApp({ share, deps }) {
     },
 
     project: ({ params }) => projectDetail(projectDirOf(params.p)),
+
+    projectKits({ params, person }) {
+      return listKits(projectOf(projectDirOf(params.p)), person);
+    },
+
+    async kitRevision({ params, query, person, res }) {
+      const detail = await readKitRevision(projectOf(projectDirOf(params.p)), params.k, {
+        ...deps.kitOptions, retry: person.role === 'owner' && query.get('retry') === '1',
+      });
+      if (query.get('download') === '1') {
+        res.setHeader('Content-Disposition', `attachment; filename="${detail.id}.json"`);
+        return detail.kit;
+      }
+      return detail;
+    },
+
+    proposeKit({ params, person, body }) {
+      const dir = projectDirOf(params.p);
+      const project = projectOf(dir);
+      if (body.kit !== undefined) return { id: storeRevision(project, body.kit) };
+      const request = kitRequest(body);
+      if (!request) throw bad('Give a kit request and a source or a text attachment up to 96 KB.');
+      return startJob({
+        scope: params.p, kind: 'component-kit', stage: 'component-kit', project: params.p, by: person.id,
+        request: { stage: 'component-kit' },
+        run: async (job) => runKitProposal({
+          project, projectDir: dir, routing: project.settings.routing, signal: job.signal,
+          deps: await jobDeps(job, {}, true),
+          onEvent: ({ stage, text }) => job.event('status', { stage, text }),
+          report: (entry, text) => job.event('usage', { stage: 'component-kit', text, entry }),
+        }, request),
+      });
+    },
+
+    async reviewKitRevision({ params, person, body }) {
+      if (!kitOwner(person)) throw new HttpError(403, 'Only the local engineering or lead seat can approve a revision or request changes.');
+      const dir = projectDirOf(params.p);
+      const project = projectOf(dir);
+      if (!['approve', 'changes'].includes(body.action)) throw bad('Choose approve or request changes.');
+      if (body.action === 'changes' && !isText(body.note)) throw bad('Say what should change in the next revision.');
+      if (body.action === 'approve') {
+        const detail = await readKitRevision(project, params.k, deps.kitOptions);
+        if (!detail.report?.ok) throw conflict('The five program checks must pass before approval.');
+      }
+      const fresh = projectOf(dir);
+      if (fresh.revision !== project.revision) throw conflict('Settings changed during review. Read the latest result and try again.');
+      return reviewKit(fresh, params.k, body.digest, body.action === 'approve' ? 'kit-approve' : 'kit-changes', actor(person.name, person.seat),
+        typeof body.note === 'string' ? body.note.trim().slice(0, 2000) : undefined);
+    },
+
+    async trialKitRevision({ params, person, body }) {
+      const dir = projectDirOf(params.p);
+      const project = projectOf(dir);
+      const { feature, digest, end, confirm } = body;
+      if (typeof feature !== 'string' || !ID.test(feature)) throw bad('Select a feature for the trial.');
+      featureOf(dir, feature);
+      if (end !== true) {
+        const detail = await readKitRevision(project, params.k, deps.kitOptions);
+        if (!detail.report?.ok) throw conflict('The five program checks must pass before a trial.');
+      }
+      const fresh = projectOf(dir);
+      if (fresh.revision !== project.revision) throw conflict('Settings changed during the trial request. Try again.');
+      if (runningOf({ project: params.p, feature }).length) throw conflict('Stop the feature job before changing its kit.');
+      const record = trialKit(fresh, feature, params.k, digest, { end: end === true, confirm: confirm === true, who: actor(person.name, person.seat) });
+      announce(dir, params.p, feature, person.name);
+      return { record };
+    },
 
     settingsHistory({ params, query }) {
       return readSettingsHistory(projectDirOf(params.p), { before: query.get('before'), allowanceOnly: query.get('filter') === 'allowance', entry: query.get('entry') });
@@ -1025,7 +1098,12 @@ function createApp({ share, deps }) {
     feature(request) {
       const { dir, p, f, project, record } = about(request);
       const problem = R.templateMissing(project.settings); // the spec cannot be written, so nothing can be handed off
-      return { record, log: featureLog(dir, f), files: featureFiles(dir, f), jobs: runningOf({ project: p, feature: f }), ...(problem ? { problem } : {}) };
+      let componentKit, kitProblem;
+      try {
+        const resolved = resolveKit(project, record);
+        if (resolved) componentKit = { ...kitMetadata(resolved), ...(resolved.status !== 'built-in' ? { kit: resolved.kit } : {}) };
+      } catch (error) { kitProblem = error.message; }
+      return { record, componentKit, kitProblem, log: featureLog(dir, f), files: featureFiles(dir, f), jobs: runningOf({ project: p, feature: f }), ...(problem ? { problem } : {}) };
     },
 
     op(request) {
@@ -1167,6 +1245,11 @@ function createApp({ share, deps }) {
     ['GET', '/api/projects', 'read', 'projects'],
     ['POST', '/api/projects', 'project.add', 'addProject'],
     ['GET', '/api/projects/:p', 'read', 'project'],
+    ['GET', '/api/projects/:p/kits', 'read', 'projectKits'],
+    ['POST', '/api/projects/:p/kits', 'setup', 'proposeKit'],
+    ['GET', '/api/projects/:p/kits/:k', 'read', 'kitRevision'],
+    ['POST', '/api/projects/:p/kits/:k/review', 'project.write', 'reviewKitRevision'],
+    ['POST', '/api/projects/:p/kits/:k/trial', 'project.write', 'trialKitRevision'],
     ['GET', '/api/projects/:p/history', 'read', 'settingsHistory'],
     ['PUT', '/api/projects/:p/files/:name', 'project.write', 'writeFile'],
     ['GET', '/api/projects/:p/files/templates/:name', 'project.write', 'readTemplate'],

@@ -11,6 +11,7 @@ import { diffView } from './files.js';
 import { note, repaint } from './parts.js';
 import { printsObjects } from './templates.js';
 import { evidenceView } from './history.js';
+import { kitSetup } from './kit-review.js';
 
 const asks = new Map(); // project id → what was typed, kept while the page is open
 
@@ -48,9 +49,17 @@ export function setupBox(ctx) {
   const askRow = h('div.su-go');
   const form = h('div.su-form', text, hints, exampleBox, askRow);
   const stage = h('div.su-stage', { attrs: { 'aria-live': 'polite' } });
+  const intro = h('p', 'Say how your team works, in your own words. An agent proposes changes to the settings and the two files. Nothing changes until you apply it.');
+  const kits = kitSetup(ctx, { close: () => { focusGeneral(); ctx.go('kits'); }, saved: (id) => { focusGeneral(); ctx.showKit(id); } });
   const el = h('section.su.card', { id: 'st-setup', attrs: { 'aria-label': 'Set up by asking' } },
-    h('div.su-h', h('h2', 'Set up by asking'), h('p', 'Say how your team works, in your own words. An agent proposes changes to the settings and the two files. Nothing changes until you apply it.')),
-    form, stage);
+    h('div.su-h', h('h2', 'Set up by asking'), intro),
+    form, stage, kits.form);
+
+  function focusGeneral(focus = false) {
+    kits.hide();
+    form.hidden = stage.hidden = intro.hidden = false;
+    if (focus === true) text.focus();
+  }
 
   text.addEventListener('input', () => { typed.said = text.value; paintAsk(); });
   text.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); } });
@@ -376,12 +385,17 @@ export function setupBox(ctx) {
     refresh: paint,
     destroy() {
       dead = true;
+      kits.destroy();
       clearInterval(poll);
       clearInterval(tick);
       off();
       if (getState().job?.kind === 'setup') actions.clearJob();
     },
-    focus: () => text.focus(),
+    focus: () => focusGeneral(true),
+    openKit(id) {
+      form.hidden = stage.hidden = intro.hidden = true;
+      kits.open(id);
+    },
     note: () => note('Set-up by asking changes files only when you apply.', 'rules'),
   };
 }

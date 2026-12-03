@@ -14,6 +14,7 @@
 //     actions                   the store's actions (applyOp, run, stopJob, …)
 //     frame                     { projectId, featureId, step, go(stepId), openLeft(), closeLeft(), onCleanup(fn) }
 
+import { kitLabel } from '/core/kit-checks.js';
 import { api } from './api.js';
 import { followed, startJob, watch } from './backlog/follow.js';
 import { featureKey } from './backlog/model.js';
@@ -42,8 +43,13 @@ export function mountFrame(root, { project: projectId, feature: featureId, step 
   const strip = h('div.jobwrap', { style: { display: 'contents' } });
   const crumbs = () => [
     { label: getState().project?.name ?? projectId, href: `/p/${encodeURIComponent(projectId)}` },
-    { label: getState().feature?.record?.title ?? featureId },
+    { label: featureTitle() },
   ];
+  const featureTitle = () => {
+    const feature = getState().feature;
+    const label = kitLabel(feature?.componentKit ?? feature?.record?.kitWork);
+    return [feature?.record?.title ?? featureId, label].filter(Boolean).join(' · ');
+  };
   let top = topBar({ crumbs: crumbs(), center: steps, right: [strip, peopleList(cleanups), seatControl(cleanups)], lead: leftBtn });
   const left = h('aside.left', { attrs: { 'aria-label': 'Left pane' } });
   const center = h('main.center');
@@ -238,7 +244,7 @@ export function mountFrame(root, { project: projectId, feature: featureId, step 
   cleanups.push(select((s) => s.view, () => { if (current) syncSteps(); }, { now: false }));
   cleanups.push(select((s) => s.job, () => { if (current) syncSteps(); }, { now: false }));
   cleanups.push(select((s) => s.project?.settings?.playbook?.steps, () => { if (current) buildSteps(); }, { now: false }));
-  cleanups.push(select((s) => s.feature?.record?.title, (title) => { const b = top.querySelector('.crumb b'); if (b && title) b.textContent = title; }, { now: false }));
+  cleanups.push(select(featureTitle, (title) => { const b = top.querySelector('.crumb b'); if (b && title) b.textContent = title; }, { now: false }));
   cleanups.push(jobStrip(strip));
   load();
 

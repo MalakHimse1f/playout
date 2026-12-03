@@ -3,6 +3,7 @@
 // Right: what the drawing rests on, or the screen's route, set-up, scenarios and parts.
 // Before there is a layout: what it needs, the run, and what went wrong.
 
+import { kitLabel } from '/core/kit-checks.js';
 import { layoutComments } from '../comments/steps.js';
 import { badge, threadsOn } from '../decide/threads.js';
 import { createBoard } from '../layout/board.js';
@@ -51,8 +52,9 @@ export default {
     const foot = h('div.pane-f', { hidden: true });
     left.append(h('div.pane-h', h('h2', 'Layout'), sub), list, foot);
     const banners = h('div.ly-banners');
+    const kitStatus = h('p.ly-kit', { hidden: true });
     const body = h('div.ly-body');
-    center.append(h('div.ly', banners, body));
+    center.append(h('div.ly', kitStatus, banners, body));
     layoutComments(ctx, center, { read: () => data, close: () => close });
 
     // ---------- what is on show ----------
@@ -62,8 +64,10 @@ export default {
     function read() {
       const s = state.get();
       const view = s.view;
-      const layout = view?.record.stage.layout;
-      if (!layout) return null;
+      const savedLayout = view?.record.stage.layout;
+      if (!savedLayout) return null;
+      const kit = s.feature?.componentKit;
+      const layout = kit?.kit && kit.status !== 'legacy' ? { ...savedLayout, componentKit: kit.kit, kitStatus: kitLabel(kit) } : savedLayout;
       const all = columns(view.record, s.project?.settings);
       const index = scenarioIndex(view);
       for (const k of saved.off) if (!all.some((c) => c.key === k)) saved.off.delete(k);
@@ -280,6 +284,9 @@ export default {
     // ---------- banners over a drawn board ----------
     function paintBanners() {
       const s = state.get();
+      const kit = s.feature?.kitProblem || kitLabel(s.feature?.componentKit ?? s.feature?.record?.kitWork);
+      kitStatus.hidden = !kit;
+      kitStatus.textContent = kit || '';
       const stale = line(s.view, 'layout');
       let kind = null;
       if (data) kind = running(s.job) ? 'running' : broke(s.job) ? 'failed' : stale?.pass === false ? 'stale' : null;

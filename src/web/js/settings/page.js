@@ -57,6 +57,15 @@ export function mountSettings(root, { project: projectId, section }, { navigate 
       history.replaceState(null, '', ctx.href(id, receipt));
       goTo(id);
     },
+    askKit(id) {
+      built.setup.openKit(id);
+      ctx.go('setup');
+    },
+    showKit(id) {
+      const kits = built.sections.find((s) => s.id === 'kits');
+      kits.show(id);
+      ctx.go('kits');
+    },
     kits: () => getState().kits,
     providers: () => providers ?? getState().providers,
     providersError: () => providersError,
@@ -107,7 +116,7 @@ export function mountSettings(root, { project: projectId, section }, { navigate 
     [built.head, built.setup.el, ...built.sections.slice(0, 3).map((s) => s.el)].forEach((el, i) => enter(el, { i, y: 14 }));
 
     cleanups.push(drafts.settings.on(() => syncAll()));
-    cleanups.push(product.destroy, team.destroy, () => built.setup.destroy(), built.history.destroy);
+    cleanups.push(product.destroy, team.destroy, () => built.setup.destroy(), built.history.destroy, built.sections.find((s) => s.id === 'kits').destroy);
     paintNav();
     requestAnimationFrame(() => {
       for (const e of Object.values(built.editors)) e.resize();

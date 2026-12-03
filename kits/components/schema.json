@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Playout component kit revision",
+  "type": "object",
+  "required": ["v", "id", "name", "platform", "min_os", "facts", "minimum", "catalog"],
+  "additionalProperties": false,
+  "properties": {
+    "v": { "const": 1 },
+    "id": { "$ref": "#/$defs/id" },
+    "name": { "type": "string", "minLength": 1 },
+    "platform": { "enum": ["ios", "android", "web", "mac", "windows", "desktop"] },
+    "min_os": { "type": "string", "minLength": 1 },
+    "sources": { "type": "array", "items": { "type": "string" } },
+    "summary": { "type": "string" },
+    "missing": { "type": "array", "items": { "type": "string" } },
+    "facts": { "type": "object", "minProperties": 1, "maxProperties": 150, "propertyNames": { "$ref": "#/$defs/id" }, "additionalProperties": { "$ref": "#/$defs/fact" } },
+    "minimum": { "type": "object", "required": ["tap", "text"], "additionalProperties": false, "properties": { "tap": { "$ref": "#/$defs/id" }, "text": { "$ref": "#/$defs/id" } } },
+    "catalog": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/part" } }
+  },
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,79}$" },
+    "node": {
+      "enum": ["nav", "nav-item", "tabs", "tab", "panes", "sheet", "alert", "action", "section", "list", "card", "h", "v", "grid", "text", "row", "button", "seg", "field", "toggle", "stepper", "picker", "chips", "week", "month", "progress", "ring", "chart", "stat", "banner", "empty", "image", "divider", "spacer", "custom"]
+    },
+    "fact": {
+      "type": "object", "required": ["v", "unit", "src", "source"], "additionalProperties": false,
+      "properties": {
+        "v": { "type": "number", "exclusiveMinimum": 0, "maximum": 10000 },
+        "unit": { "enum": ["pt", "dp", "px", "items", "ratio", "%", "ms", "s"] },
+        "src": { "enum": ["published", "derived", "estimate"] },
+        "label": { "type": "string" },
+        "source": {
+          "oneOf": [
+            { "type": "string", "minLength": 1 },
+            { "type": "object", "required": ["publisher", "location"], "additionalProperties": false,
+              "properties": { "publisher": { "type": "string" }, "location": { "type": "string" }, "revision": { "type": "string" }, "date": { "type": "string", "format": "date" } },
+              "anyOf": [{ "required": ["revision"] }, { "required": ["date"] }] }
+          ]
+        },
+        "calc": { "type": "array", "minItems": 2, "maxItems": 3, "prefixItems": [{ "enum": ["halfOf", "double", "sum", "difference", "max"] }], "items": { "$ref": "#/$defs/id" } }
+      }
+    },
+    "drawing": {
+      "type": "object", "required": ["node"], "additionalProperties": false,
+      "properties": {
+        "node": { "$ref": "#/$defs/node" },
+        "corner": { "enum": ["house", "square", "rounded", "capsule"] },
+        "variant": { "enum": ["default", "primary", "secondary", "plain", "outline"] },
+        "label": { "type": "string", "maxLength": 160 },
+        "states": { "type": "array", "uniqueItems": true, "contains": { "const": "rest" }, "items": { "enum": ["rest", "focus", "disabled"] } },
+        "wrap": { "type": "boolean" },
+        "children": { "type": "array", "minItems": 1, "maxItems": 4, "items": { "$ref": "#/$defs/drawing" } }
+      }
+    },
+    "part": {
+      "type": "object", "required": ["node", "name", "built_with", "kind", "size", "drawing", "motion"], "additionalProperties": false,
+      "properties": {
+        "node": { "$ref": "#/$defs/node" },
+        "name": { "type": "string" },
+        "built_with": { "type": "string" },
+        "kind": { "enum": ["sdk", "design-system", "custom"] },
+        "limits": { "type": "string", "description": "Cite every engineering quantity as {fact-id}." },
+        "size": {
+          "type": "object", "required": ["w", "h", "grow"], "additionalProperties": false,
+          "properties": { "w": { "$ref": "#/$defs/id" }, "h": { "$ref": "#/$defs/id" }, "grow": { "enum": ["fixed", "horizontal", "vertical", "both"] }, "text": { "$ref": "#/$defs/id" } }
+        },
+        "drawing": { "allOf": [{ "$ref": "#/$defs/drawing" }, { "required": ["states"] }] },
+        "motion": {
+          "oneOf": [
+            { "const": "static" },
+            { "type": "object", "required": ["type", "from", "to", "duration"], "additionalProperties": false,
+              "properties": { "type": { "const": "linear-width" }, "from": { "$ref": "#/$defs/id" }, "to": { "$ref": "#/$defs/id" }, "duration": { "$ref": "#/$defs/id" } } }
+          ]
+        }
+      }
+    }
+  }
+}

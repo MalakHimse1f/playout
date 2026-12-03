@@ -2,11 +2,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { kitMetadata, kitReference, resolveKit } from './component-kits.js';
 import { drawPictures, folders, writeScreensManifest } from './review.js';
 import { readSpecKit } from './prompt.js';
 import { runSpecKit } from './speckit.js';
 import { RECORD_STAGES, actor, emit, routeFor, runStage, update, useCore } from './stage.js';
-import { briefTitle, freeFeatureId, featureDir, saveRecord, writeFileAtomic, writeJson } from './store.js';
+import { briefTitle, freeFeatureId, featureDir, readProject, saveRecord, writeFileAtomic, writeJson } from './store.js';
 
 // Which switch of `playbook.steps` turns a stage on. `ground` always runs: every later stage reads it.
 const STEP_OF = { research: 'research', facts: 'decide', decisions: 'decide', layout: 'layout', plan: 'backlog' };
@@ -21,6 +22,7 @@ export async function createFeature(projectDir, { brief, title, id, size = 'feat
   title ||= briefTitle(brief);
   if (id && fs.existsSync(featureDir(projectDir, id))) throw new Error(`feature "${id}" exists already: choose another --id`);
   const { record, log } = core.newRecord({ id: id || freeFeatureId(projectDir, title), title, brief, size, ...actor(who.by, who.seat) });
+  record.kitPin = kitReference(resolveKit(readProject(projectDir), null, { forNew: true }));
   saveRecord(projectDir, record, log);
   return record;
 }
@@ -173,10 +175,12 @@ export async function runPipeline(ctx, { from, to, auto = false } = {}) {
 /** Renders everything the record allows so far into the feature's out/ folder. Returns that folder. */
 export async function exportOutputs(ctx) {
   const core = await useCore(ctx);
-  const { record, project } = ctx;
+  const { project } = ctx;
+  const record = { ...ctx.record, kitWork: kitMetadata(resolveKit(project, ctx.record)) };
   const { out } = folders(ctx);
   const file = (name) => path.join(out, name);
-  writeJson(file('record.json'), record);
+  // A trial change clears the stages. Keep the already-exported record alongside its spec and sheets.
+  if (record.stage.decisions || record.stage.layout || !fs.existsSync(file('spec.md'))) writeJson(file('record.json'), record);
   if (record.stage.decisions) {
     writeFileAtomic(file('spec.md'), core.renderSpec(record, project.settings));
     writeFileAtomic(file('slice.feature'), core.renderFeature(record, project.settings));

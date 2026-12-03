@@ -5,6 +5,7 @@ import path from 'node:path';
 import { settingsForSlice } from '../core/record.js';
 import { STAGES } from '../core/shapes.js';
 import { buildPrompt, catalogFor, editsPrompt, kitCatalog, loadCore, RESEARCH_MODE, repairPrompt, wiresShape } from './prompt.js';
+import { kitMetadata, resolveKit } from './component-kits.js';
 import { addMetric, featureDir, hasSources, playoutHome, readProject, readRecord, saveRecord } from './store.js';
 
 export const RECORD_STAGES = ['ground', 'research', 'facts', 'decisions', 'layout', 'plan'];
@@ -320,10 +321,10 @@ export async function askForShape(ctx, { label, route, system, prompt, shape, ch
     let text = replies[0].text;
     result = inspect(core, text, shape, check);
     errors.push(...result.errors);
-    if (result.errors.length) keepReply(ctx, label, text);
+    if (result.errors.length && route.repair !== false) keepReply(ctx, label, text);
 
     // First the cheap repair: edits to the reply. It needs a reply that is JSON; `repair: "full"` in the routing skips it.
-    if (result.errors.length && result.parsed !== undefined && route.repair !== 'full' && !ctx.signal?.aborted) {
+    if (result.errors.length && result.parsed !== undefined && route.repair !== false && route.repair !== 'full' && !ctx.signal?.aborted) {
       emit(ctx, 'note', label, `the reply had ${result.errors.length} error(s), asking for edits to it`);
       const compact = JSON.stringify(result.parsed);
       const problems = problemLines(result.parsed, result.raw).slice(0, MAX_ERRORS_SENT);
@@ -342,7 +343,7 @@ export async function askForShape(ctx, { label, route, system, prompt, shape, ch
       } else errors.push(`after edits: ${reply.error}`);
     }
 
-    if (result.errors.length && !ctx.signal?.aborted) {
+    if (result.errors.length && route.repair !== false && !ctx.signal?.aborted) {
       emit(ctx, 'note', label, `the reply had ${result.errors.length} error(s), asking for a corrected one`);
       const again = repairPrompt({ prompt: context, reply: text, errors: result.errors.slice(0, MAX_ERRORS_SENT), core, shape });
       const reply = await call(again, repairTools);
@@ -439,7 +440,8 @@ export async function runStage(ctx, stageName) {
   const { settings } = ctx.project;
   const lookup = stageName === 'research' ? lookupFor(ctx, stageName, route) : null;
   // `ground` is held against the kit, also when it runs again; every later stage against what ground found.
-  const catalog = stageName === 'ground' ? kitCatalog(ctx.project) : catalogFor(ctx.project, ctx.record);
+  const resolved = resolveKit(ctx.project, ctx.record);
+  const catalog = stageName === 'ground' ? kitCatalog(ctx.project, ctx.record) : catalogFor(ctx.project, ctx.record);
   const given = ctx.record; // what the agent works from; people may change the record meanwhile
   const checkContext = { record: given, project: { ...settings, research: lookup?.mode ?? RESEARCH_MODE }, catalog };
   const check = (value) => core.checkStage(stageName, value, checkContext);
@@ -452,7 +454,16 @@ export async function runStage(ctx, stageName) {
   let problem = null;
   if (ok) {
     try {
-      update(ctx, (record) => core.applyStage(record, stageName, value, actor('agent', 'agent'), given));
+      update(ctx, (record) => {
+        if (resolveKit(readProject(ctx.projectDir), record)?.digest !== resolved?.digest) {
+          throw new Error('the component kit changed during this run; run the stage again');
+        }
+        const changed = core.applyStage(record, stageName, value, actor('agent', 'agent'), given);
+        changed.record.kitWork = kitMetadata(resolved);
+        if (stageName === 'ground') changed.record.kitGround = kitMetadata(resolved);
+        if (changed.record.kitWork) changed.log.args.kit = changed.record.kitWork;
+        return changed;
+      });
     } catch (error) {
       applied = false;
       problem = `could not apply the output: ${error.message}`;

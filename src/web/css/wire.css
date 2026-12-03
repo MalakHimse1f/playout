@@ -388,3 +388,25 @@
 /* parts that are boxes of their own carry their pin inside */
 .wf-pane, .wf-tab, .wf-sideitem, .wf-alert { position: relative; }
 .wf-sheet > .wf-pin, .wf-pane > .wf-pin { top: calc(12 * var(--wp)); right: calc(12 * var(--wp)); }
+
+/* Kit geometry and specimens use the wireframe palette, type and primitives. */
+.wf-kit-fixture { height: auto; width: 100%; overflow: visible; background: transparent; }
+.wf-kit-part {
+  min-inline-size: var(--wk-w, 0);
+  min-block-size: var(--wk-h, 0);
+  font-size: var(--wk-text, inherit);
+  box-sizing: border-box;
+}
+.wf-kit-part :is(.wf-t, .wf-entry, .wf-segi, .wf-main, .wf-ptitle, .wf-btext, .wf-cname, .wf-clabel, .wf-shead, .wf-chip, .wf-plabel, .wf-rlabel, .wf-slabel, .wf-image > span, .wf-empty > b) { font-size: var(--wk-text, inherit); }
+.wf-kit-part .wf-rlabel { max-width: 100%; }
+.wf-kit-fixture > .wf-kit-part { margin-inline: auto; }
+.wf-kit-part.wf-btn { height: auto; }
+.wf-kit-part:is(.wf-kit-fixed, .wf-kit-vertical) { inline-size: var(--wk-w, auto); }
+.wf-kit-part:is(.wf-kit-fixed, .wf-kit-horizontal) { block-size: var(--wk-h, auto); }
+.wf-kit-square { border-radius: 0; }
+.wf-kit-rounded { border-radius: calc(8 * var(--wp)); }
+.wf-kit-capsule { border-radius: calc(1000 * var(--wp)); }
+.wf-kit-part[data-kit-state="focus"] { outline: max(1px, calc(2 * var(--wp))) solid var(--wf-ink); outline-offset: calc(3 * var(--wp)); }
+.wf-kit-part[data-kit-state="disabled"] { opacity: .62; }
+.wf-kit-wrap { white-space: normal; overflow-wrap: anywhere; }
+.wf-kit-wrap :is(.wf-main, .wf-entry, .wf-t, .wf-btn > span) { white-space: normal; overflow-wrap: anywhere; }

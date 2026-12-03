@@ -323,7 +323,7 @@ export const actions = {
       const reply = await api.feature(projectId, featureId);
       const running = reply.jobs?.[0]; // one job per feature runs at a time
       set((s) => ({
-        feature: { id: featureId, record: reply.record, log: reply.log ?? [], files: reply.files ?? [] },
+        feature: { id: featureId, record: reply.record, log: reply.log ?? [], files: reply.files ?? [], componentKit: reply.componentKit, kitProblem: reply.kitProblem },
         view: derive(reply.record, settingsOf(s)),
         errors: { ...s.errors, feature: null },
         // A job heard of while this was loading came from the project's stream, so it is not this feature's.
@@ -358,7 +358,7 @@ export const actions = {
     try {
       const reply = await api.feature(p, f);
       if (state.feature?.id !== f) return;
-      set((s) => ({ feature: { ...s.feature, record: reply.record, log: reply.log ?? s.feature.log, files: reply.files ?? s.feature.files }, view: derive(reply.record, settingsOf(s)) }));
+      set((s) => ({ feature: { ...s.feature, record: reply.record, log: reply.log ?? s.feature.log, files: reply.files ?? s.feature.files, componentKit: reply.componentKit, kitProblem: reply.kitProblem }, view: derive(reply.record, settingsOf(s)) }));
     } catch (error) {
       console.warn('refresh failed:', sentence(error));
     }

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual as equal } from 'node:util';
 import { TEMPLATE_PATH } from '../core/validate.js';
+import { prepareKitChange } from './component-kits.js';
 import { readJson, readText, writeFileAtomic, writeJson } from './store.js';
 
 const SETTINGS = 'playout.json';
@@ -124,21 +125,46 @@ function append(dir, event, state = journal(dir)) {
   }
 }
 
+export function kitDecisions(dir) {
+  recoverSettings(dir);
+  return journal(dir).events.filter((event) => ['kit-approve', 'kit-changes'].includes(event.op)).map(receipt);
+}
+
+export function appendKitDecision(dir, { op, kit, digest, who, note }) {
+  observed(dir);
+  const event = {
+    id: randomUUID(), op, kit, digest, at: who.at, by: clean(who.by), seat: who.seat, via: 'kit',
+    ...(note ? { note: clean(note) } : {}), changes: [], snapshot: { fingerprints: {}, configChanges: [] },
+  };
+  append(dir, event);
+  return receipt(event);
+}
+
 export function recoverSettings(dir, afterFiles) {
   const staged = target(dir, pending);
   const txn = readJson(staged, null);
   if (!txn) return;
-  const state = journal(dir);
-  if (!state.events.some((event) => event.id === txn.event.id)) {
+  const state = txn.event ? journal(dir) : null;
+  if (!state?.events.some((event) => event.id === txn.event.id)) {
     for (const [file, text] of txn.files) {
       const dest = target(dir, file);
       if (text === null) fs.rmSync(dest, { force: true });
       else writeFileAtomic(dest, text);
     }
     afterFiles?.();
-    append(dir, txn.event, state);
+    if (txn.event) append(dir, txn.event, state);
   }
   fs.rmSync(staged);
+}
+
+export function commitKitTrial(dir, record, entry) {
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(record.id)) fail(400, 'A valid feature ID is required.');
+  recoverSettings(dir);
+  const recordFile = `features/${record.id}/record.json`;
+  const logFile = `features/${record.id}/log.jsonl`;
+  const log = readText(target(dir, logFile)) ?? '';
+  writeJson(target(dir, pending), { files: [[recordFile, json(record)], [logFile, log + JSON.stringify(entry) + '\n']] });
+  recoverSettings(dir);
 }
 
 const readFiles = (dir) => {
@@ -247,6 +273,7 @@ export function commitSettings(dir, state, files, { who, via, proposedBy, why, e
   const proof = safeEvidence(evidence);
   const changes = [];
   const actual = new Map();
+  let pins = [];
   for (const [file, next] of files) {
     if (!FILES.includes(file) && !TEMPLATE_PATH.test(file)) fail(400, 'Only project settings and templates can be written.');
     const previous = state.files.get(file) ?? null;
@@ -255,6 +282,7 @@ export function commitSettings(dir, state, files, { who, via, proposedBy, why, e
     if (file === SETTINGS) {
       const before = settingsValue(previous), after = settingsValue(next);
       stamp(before, after, who);
+      pins = prepareKitChange(dir, before, after, state.events);
       delta = configChanges(before, after);
       text = json(after);
     } else delta = textChange(file, previous, next);
@@ -272,7 +300,7 @@ export function commitSettings(dir, state, files, { who, via, proposedBy, why, e
     ...(state.requestId ? { requestId: state.requestId } : {}), changes,
     snapshot: tracking(state.current, snapshot(new Map([...state.files, ...actual]))),
   };
-  writeJson(target(dir, pending), { event, files: [...actual] });
+  writeJson(target(dir, pending), { event, files: [...pins, ...actual] });
   recoverSettings(dir, afterFiles);
   return receipt(event);
 }

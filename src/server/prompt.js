@@ -1,10 +1,11 @@
 // Builds what each stage is told: steering and the stage guide as the system text, and as the prompt
 // exactly the inputs that guide lists under "You are given", kept compact.
-import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { featureDir, hasSources, listTemplates, readJson, readText, repoFiles } from './store.js';
+import { kitMetadata, resolveKit, resolvedCatalog } from './component-kits.js';
+import { kitLabel } from '../core/kit-checks.js';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 // Stages that write or read wireframes get the format.
@@ -22,21 +23,17 @@ export const wiresShape = { wires: [{ option: 'id', wire: ['ref', 'Screen'] }] }
 
 // ---------- kits ----------
 
-function componentKit(project) {
-  const name = project.settings.kit;
-  if (!name) return null;
-  const own = path.join(project.dir, '.playout', 'kits');
-  const files = [path.join(own, 'components', `${name}.json`), path.join(own, `${name}.json`), path.join(ROOT, 'kits', 'components', `${name}.json`)];
-  const file = files.find((f) => fs.existsSync(f));
-  if (!file) throw new Error(`no component kit "${name}": add ${files[1]} or change "kit" in playout.json`);
-  return readJson(file);
-}
-
 /** The entries of the project's component kit: what `ground` is given, and has to keep. */
-export const kitCatalog = (project) => componentKit(project)?.catalog ?? [];
+export const kitCatalog = (project, record) => resolvedCatalog(resolveKit(project, record));
 
 /** The wireframe nodes this project can use: what `ground` found, else the kit's own list. */
-export const catalogFor = (project, record) => record.stage.ground?.catalog ?? kitCatalog(project);
+export function catalogFor(project, record) {
+  const resolved = resolveKit(project, record);
+  const grounded = record.stage.ground?.catalog;
+  const source = record.kitGround ?? record.kitWork;
+  if (grounded && (!source || source.digest === resolved?.digest)) return grounded;
+  return resolvedCatalog(resolved);
+}
 
 /** Size class and platform rules, from the device kit, of each state the feature ships to. */
 async function deviceStates(project, record, core) {
@@ -200,7 +197,7 @@ const INPUTS = {
       ...projectBlocks(project),
       block('playout.json', settingsText(project, ['routing', 'templateText'])),
       briefBlock(record),
-      block('kit', componentKit(project)?.catalog ?? null),
+      block('kit', kitCatalog(project, record)),
       block('repo', readable ? `${project.repoDir} (your working directory; its name is "${path.basename(project.repoDir)}")` : 'null'),
       block('today', new Date().toISOString().slice(0, 10)),
     ];
@@ -413,7 +410,12 @@ export async function buildPrompt(stageName, { project, record, extra = {}, core
   const draws = DRAWING.includes(stageName) && !extra.noWires;
   const system = [guide('STEERING.md'), guide(`stages/${stageName}.md`), draws ? guide('wire.md') : null];
   const shape = core.describe(extra.wiresFor ? wiresShape : core.stageShape(stageName));
-  const prompt = [...(await inputs({ project, record, extra, core })), block('output shape', shape)];
+  const resolved = record ? resolveKit(project, record) : null;
+  const kit = resolved ? block('Component kit revision', {
+    ...kitMetadata(resolved), label: kitLabel(resolved),
+    ...(resolved.status === 'built-in' ? {} : { catalog: resolvedCatalog(resolved), facts: resolved.kit.facts, minimum: resolved.kit.minimum }),
+  }) : null;
+  const prompt = [...(await inputs({ project, record, extra, core })), kit, block('output shape', shape)];
   return { system: system.filter(Boolean).join('\n\n'), prompt: prompt.filter(Boolean).join('\n\n') };
 }
 

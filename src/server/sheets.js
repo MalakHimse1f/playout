@@ -51,7 +51,7 @@ const stateKey = s => (typeof s === 'string' ? s : `${s.target}/${s.state}`);
  * One point is one CSS pixel, drawn at `scale` image pixels.
  * @returns {Promise<Array<{screen,target,state,file,ok,width?,height?,error?}>>}
  */
-export async function renderWires(layout, { outDir, states, notes = false, scale = 2 } = {}) {
+export async function renderWires(layout, { outDir, states, notes = false, scale = 2, componentKit, kitLabel } = {}) {
   if (!outDir) throw new Error('renderWires needs outDir.');
   await mkdir(outDir, { recursive: true });
   const jobs = [];
@@ -72,11 +72,12 @@ export async function renderWires(layout, { outDir, states, notes = false, scale
     try {
       const screen = resolveWire(entry, target, state, layout);
       if (!screen) throw new Error(`Screen "${entry.id}" has no wireframe for ${target}/${state}.`);
-      const opts = { notes };
+      const opts = { notes, componentKit };
       const size = frameSize(target, state, screen, opts);
       const width = Math.ceil(size.w * DV.EM);
-      const height = Math.ceil(size.h * DV.EM);
-      const html = page(`${css}\n.shot{font-size:${DV.EM}px;width:${width}px;height:${height}px;overflow:hidden}`, `<div class="shot">${renderFrame(target, state, screen, opts)}</div>`);
+      const height = Math.ceil(size.h * DV.EM) + (kitLabel ? 25 : 0);
+      const caption = kitLabel ? `<div style="font:600 13px/25px system-ui;text-align:center">${esc(kitLabel)}</div>` : '';
+      const html = page(`${css}\n.shot{font-size:${DV.EM}px;width:${width}px;height:${height}px;overflow:hidden}`, `<div class="shot">${caption}${renderFrame(target, state, screen, opts)}</div>`);
       const png = await htmlToPng(html, { width, height, scale, out: result.file });
       return { ...result, ok: true, width: png.width, height: png.height };
     } catch (error) {
