@@ -1,7 +1,23 @@
 // The top bar's shared pieces, used by every view: brand, breadcrumb, the seat switch, and the people present.
 
+import { askButton } from './ask.js';
+import './settings/join.js';
+import { openShare, shareButton } from './settings/share.js';
 import { actions, getState, select } from './state.js';
 import { h, icon, initials, popover, SEATS, seatName, toast } from './ui.js';
+
+// Ask and Share are on every bar. As an element they start when the bar is on the page and stop when
+// it leaves, so no view has to pass them anything.
+customElements.define('po-tools', class extends HTMLElement {
+  connectedCallback() {
+    this.cleanups = [];
+    this.replaceChildren(askButton(this.cleanups), shareButton(this.cleanups));
+  }
+
+  disconnectedCallback() {
+    this.cleanups?.splice(0).forEach((fn) => fn());
+  }
+});
 
 /**
  * The top bar. `crumbs`: [{ label, href? }]; the last one is the current place.
@@ -17,7 +33,7 @@ export function topBar({ crumbs = [], center = null, right = [], lead = null } =
         i === crumbs.length - 1 ? h('b', { title: c.label }, c.label) : c.href ? h('a', { href: c.href, title: c.label }, c.label) : h('span', c.label),
       ])) : null),
     h('div.top-c', center),
-    h('div.top-r', right));
+    h('div.top-r', right.length ? [...right.slice(0, -1), h('po-tools'), right.at(-1)] : null));
 }
 
 /** The round button with my initials and my seat. Opens the name and seat switch. Keeps itself up to date. */
@@ -60,7 +76,12 @@ function openSeat(anchor) {
         h('strong', SEATS[seat].name),
         h('span', SEATS[seat].does),
         seat === me.seat ? h('i.dot') : null)),
-      me.share?.on && me.share.url ? h('div.pop-f', 'Shared at ', h('span.mono', me.share.url)) : h('div.pop-f', me.owner === false ? 'You joined through a shared link.' : 'This is your own Playout. Your seat sets what you can change.'));
+      h('div.pop-sep'),
+      h('button.pop-r', { type: 'button', onclick: () => { close(); openShare(anchor); } },
+        icon('people'),
+        h('strong', me.owner === false ? 'You are a visitor' : me.share?.on ? 'Sharing is on' : 'Share'),
+        h('span', me.owner === false ? 'See what you may do here' : me.share?.on ? 'The link, who joined, and how to end it' : 'Let others in on your network')),
+      h('div.pop-f', me.owner === false ? 'You joined through a shared link.' : 'This is your own Playout. Your seat sets what you can change.'));
   });
 }
 
