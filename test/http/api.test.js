@@ -557,3 +557,32 @@ test('a new project says its allowance is the default, and a save that leaves th
   assert.equal(moved.status, 400, 'the default basis is no basis for another number');
 });
 
+test('a folder for a new project is made when asked for, one level only', async (t) => {
+  useHome(t);
+  const server = await serve(t);
+  const parent = tempDir(t);
+  const dir = path.join(parent, 'grocery');
+  const add = (body) => call(server, 'POST', '/api/projects', { body });
+
+  const refused = await add({ name: 'Grocery', dir });
+  assert.equal(refused.status, 400);
+  assert.deepEqual(refused.json, { error: `There is no folder ${dir}.`, missing: true });
+  assert.equal((await add({ name: 'Grocery', dir, create: true, kit: '../x' })).status, 400);
+  assert.equal(fs.existsSync(dir), false, 'a refused request makes nothing');
+
+  const deep = await add({ name: 'Deep', dir: path.join(parent, 'a', 'b'), create: true });
+  assert.equal(deep.status, 400);
+  assert.match(deep.json.error, /^There is no folder .*a to make it in\. Make that one first\.$/);
+  assert.equal(fs.existsSync(path.join(parent, 'a')), false);
+
+  const made = await add({ name: 'Grocery', dir, create: true });
+  assert.equal(made.status, 200, made.text);
+  assert.deepEqual([made.json.outcome, made.json.dir], ['created', dir]);
+  assert.ok(fs.existsSync(path.join(dir, '.playout', 'playout.json')));
+
+  const file = path.join(parent, 'notes.txt');
+  fs.writeFileSync(file, 'x');
+  const taken = await add({ name: 'File', dir: file, create: true });
+  assert.equal(taken.status, 400);
+  assert.equal(taken.json.missing, undefined);
+});

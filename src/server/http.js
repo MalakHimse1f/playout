@@ -208,15 +208,34 @@ function targetsFrom(list) {
   return [...targets.values()].map((t) => (t.states.length ? t : t.id));
 }
 
+const isFolder = (dir) => Boolean(fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory());
+
+/** Whether `dir` is a folder still to be made: the request asks for that with `create`, and its parent is there. */
+function folderToMake(dir, create) {
+  if (typeof dir !== 'string' || !path.isAbsolute(dir)) throw bad('"dir" must be a full path to a folder.');
+  if (isFolder(dir)) return false;
+  const absent = !fs.existsSync(dir);
+  if (!absent || create !== true) throw new HttpError(400, `There is no folder ${dir}.`, absent ? { missing: true } : undefined);
+  const parent = path.dirname(path.resolve(dir));
+  if (!isFolder(parent)) throw bad(`There is no folder ${parent} to make it in. Make that one first.`);
+  return true;
+}
+
+function makeFolder(dir) {
+  try {
+    fs.mkdirSync(dir); // one level: a mistyped path makes no tree
+  } catch (error) {
+    throw bad(`The folder ${dir} could not be made (${error.code}).`);
+  }
+}
+
 function newProject(body) {
   const { name, dir, kit } = body;
   if (!isText(name) || name.length > 80) throw bad('Give the project a name of up to 80 characters.');
-  if (dir !== undefined && dir !== null && dir !== '') {
-    if (typeof dir !== 'string' || !path.isAbsolute(dir)) throw bad('"dir" must be a full path to a folder.');
-    if (!fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory()) throw bad(`There is no folder ${dir}.`);
-  }
+  const make = dir !== undefined && dir !== null && dir !== '' && folderToMake(dir, body.create);
   if (kit !== undefined && kit !== null && !(typeof kit === 'string' && KIT.test(kit))) throw bad('"kit" must be the name of a kit, or null for none.');
   const targets = targetsFrom(body.targets);
+  if (make) makeFolder(dir); // last, so that a refused request leaves nothing behind
   return addProject(dir || null, { name: name.trim(), ...(kit !== undefined ? { kit } : {}), ...(targets ? { targets } : {}) });
 }
 
@@ -1162,7 +1181,7 @@ function createApp({ share, deps }) {
       if (res.headersSent) return res.destroy();
       const expected = error instanceof HttpError;
       const message = expected || res.forOwner ? error.message : 'Something went wrong on the server.';
-      return sendJson(res, expected ? error.status : 500, { error: message });
+      return sendJson(res, expected ? error.status : 500, { error: message, ...(expected ? error.fields : {}) });
     });
   }
 

@@ -327,7 +327,9 @@ GET  /api/providers                           detectProviders()
 GET  /api/kits                                { devices: [{ id, name, states }], components: [{ id, name }], templates: [id] }
 
 GET  /api/projects                            [{ id, dir, name, targets, kit, unit, features, updated }]
-POST /api/projects                            { name, dir?, kit?, targets? } → project   (playout init)   kit: null is no component kit
+POST /api/projects                            { name, dir?, create?, kit?, targets? } → project   (playout init)   kit: null is no component kit
+                                              A `dir` that does not exist is refused (400, `missing: true` beside `error`);
+                                              with `create: true` it is made, one level only, when its parent is there
                                               the reply adds outcome: 'created' | 'opened an existing project' (a folder with a
                                               playout.json, or a folderless project of that name: it stands as it was)
 GET  /api/projects/:p                         { id, dir, name, settings, projectMd, teamMd, repoAgentsMd, hasRepo,

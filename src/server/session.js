@@ -7,11 +7,12 @@ import path from 'node:path';
 
 import { playoutHome, readJson, readText, writeJson } from './store.js';
 
-/** An answer that is not a success: the status, and one sentence for the person. */
+/** An answer that is not a success: the status, one sentence for the person, and `fields` a page can act on. */
 export class HttpError extends Error {
-  constructor(status, message) {
+  constructor(status, message, fields) {
     super(message);
     this.status = status;
+    this.fields = fields;
   }
 }
 
