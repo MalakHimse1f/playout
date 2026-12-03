@@ -7,14 +7,16 @@ import * as R from '/core/record.js';
 import { renderSpec } from '/core/render.js';
 import { kitLabel } from '/core/kit-checks.js';
 import { stateBlock } from '../chrome.js';
+import { picker } from '../controls.js';
 import { allPass, confirmAccept, confirmHandOff, createSide, dayOf, exportFiles, nextAct, released } from '../layout/handoff.js';
 import { jump, takeJump } from '../layout/jump.js';
 import { block, fenceBlock, inline, listBlock, outline as readSpec, tableBlock } from '../layout/markdown.js';
-import { aboutTemplate, columns, fileUrl, frame as drawn, playbookPath, screensFor, sizeOf } from '../layout/model.js';
+import { aboutTemplate, columns, fileUrl, frame as drawn, playbookPath, screensFor, sizeOf, wireOf } from '../layout/model.js';
 import { targetsOf } from '../layout/poses.js';
 import { flatThumb } from '../layout/studio.js';
 import { specShown, subjectWords } from '../layout/names.js';
 import { compose, threadCard, threadRef, threadsAbout } from '../layout/threads.js';
+import { createSpecPane } from '../spec/pane.js';
 import { clear, dialog, enter, footingTag, h, icon, keys, plural, popover, reducedMotion, toast } from '../ui.js';
 import { isOwnTemplate, templateName } from './common.js';
 
@@ -59,8 +61,10 @@ export default {
     const doc = h('div.doc.sp-doc', page);
     center.append(doc);
 
+    const pane = createSpecPane({ host: right, covering: (view, id) => covering(view, id), onStep: (id) => markPlaying(id) });
+    frame.onCleanup(() => pane.destroy());
     const side = createSide({
-      ctx, el: right,
+      ctx, el: pane.side,
       onComment: (c) => showComment(c),
       onSendBack: () => sendBack(),
       onExport: () => doExport(),
@@ -151,6 +155,28 @@ export default {
       node.focus({ preventScroll: true });
       node.classList.remove('flash'); void node.offsetWidth; node.classList.add('flash');
     }
+
+    // ---------- the compiled mock ----------
+    /** The laid-out screen a scenario plays on, when its decision drew no wireframe of its own. */
+    function covering(view, id) {
+      const layout = view.record.stage.layout;
+      const entry = layout && screensFor(layout, id)[0];
+      const col = entry && (ownColumn(view, view.scenarios[1].find((s) => s.id === id)) ?? thumbCol());
+      const wire = col && wireOf(layoutNow(), entry, col).wire;
+      return wire ? { target: col.target, state: col.state, screen: wire, under: null } : null;
+    }
+
+    /** The scenario on the mock's stage is outlined in the document. */
+    function markPlaying(id) {
+      page.dataset.playing = id ?? '';
+      for (const el of page.querySelectorAll('.sp-sc')) el.classList.toggle('sp-playing', Boolean(id) && el.dataset.scenario === id);
+    }
+
+    page.addEventListener('click', (e) => {
+      if (pane.showing() !== 'mock' || e.target.closest('button, a, input, textarea, select, label, [data-comment]')) return;
+      const el = e.target.closest('.sp-sc');
+      if (el?.dataset.scenario && !String(getSelection())) pane.play(el.dataset.scenario);
+    });
 
     // ---------- the scenarios of the text, matched to the scenarios of the record ----------
     function matchScenario(view, name, n) {
@@ -253,6 +279,7 @@ export default {
           h('h3', name),
           flags.map((f) => h('span.tag', f === 'for now' ? 'for now' : f)),
           threads.some((c) => c.state === 'open') ? h('span.tag.ink', 'open comment') : null,
+          s && view.scenarios[1].includes(s) ? h('button.btn.quiet.sm.sp-play', { type: 'button', title: 'Play this scenario in the mock', onclick: () => pane.play(s.id) }, icon('play'), 'Play') : null,
           s ? h('button.btn.quiet.sm.sp-say', { type: 'button', onclick: () => sendBack(s.id), title: 'Comment on this decision' }, view.record.handoff && state.get().me?.seat !== 'product' ? 'Send back' : 'Comment') : null),
         body,
         thumbs(view, s),
@@ -471,6 +498,7 @@ export default {
         back?.focus({ preventScroll: true });
         if (back?.setSelectionRange && typing.at != null) back.setSelectionRange(typing.at, typing.end);
       }
+      markPlaying(page.dataset.playing || null); // a redrawn document keeps the scenario that is playing outlined
       if (first) [...page.children].slice(0, 5).forEach((c, i) => enter(c, { i: i + 1, y: 14, blur: 7 }));
     }
 
@@ -487,16 +515,15 @@ export default {
         foot.hidden = true;
         return;
       }
-      clear(list, h('div.ot.sp-ot', nav.map((x) => h(`button.oti${x.sub ? '.sub' : ''}`, { type: 'button', data: { go: x.id }, onclick: () => goTo(x.id, { flash: x.sub }) },
+      clear(list, h('div.ot.sp-ot', nav.map((x) => h(`button.oti${x.sub ? '.sub' : ''}`, { type: 'button', data: { go: x.id }, onclick: () => { goTo(x.id, { flash: x.sub }); if (x.ref) pane.pick(x.ref); } },
         h('strong', x.num ? h('i.sp-on-n', String(x.num)) : null, h('span.ell', x.title), x.open ? h('i.sp-dot', { title: 'Open comment' }) : null, x.n ? h('em', String(x.n)) : null),
         x.note ? h('span', x.note) : null))));
       foot.hidden = cols.length < 2;
       if (cols.length > 1) {
         const col = thumbCol();
-        const pick = h('select.in.sel', { attrs: { 'aria-label': 'Show wireframes on' }, onchange: (e) => { shownOn.set(frame.featureId, e.target.value); paintDoc(); paintOutline(); } },
-          cols.map((c) => h('option', { value: c.key }, c.name)));
-        pick.value = col.key;
-        clear(foot, h('label.sp-pick', h('span', 'Wireframes shown on'), pick));
+        const pick = picker('spec-wires', 'Show wireframes on', cols.map((c) => ({ id: c.key, name: c.name })), col.key,
+          (key) => { shownOn.set(frame.featureId, key); paintDoc(); paintOutline(); paintSide(); });
+        clear(foot, h('div.sp-pick', h('span', 'Wireframes shown on'), pick));
       }
       spyOn = null;
       spy();
@@ -522,7 +549,9 @@ export default {
 
     function paintSide() {
       const s = state.get();
-      if (s.view) side.paint({ state: s, view: s.view, text, exported: { ...exported } });
+      if (!s.view) return;
+      side.paint({ state: s, view: s.view, text, exported: { ...exported } });
+      pane.paint(s.view, s.project?.settings);
     }
 
     function paint() {

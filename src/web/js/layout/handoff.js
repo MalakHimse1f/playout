@@ -4,6 +4,7 @@
 import { settingsForSlice, templateMissing } from '/core/record.js';
 import { renderBrief, renderFeature } from '/core/render.js';
 import { api } from '../api.js';
+import { disclosure } from '../controls.js';
 import { clear, dialog, h, icon, modKey, plural, relTime, seatName, toast } from '../ui.js';
 import { aboutTemplate, fileUrl, playbookPath } from './model.js';
 import { commentWords } from './names.js';
@@ -91,7 +92,7 @@ export function nextAct(ctx, view, seat, { handOffNow, acceptNow }, settings) {
  */
 export function createSide({ ctx, el, onComment, onSendBack, onExport, acts }) {
   let painted = '';
-  const open = new Set(); // <details> left open
+  const open = new Set(); // disclosures left open
 
   function readyRow(view, l) {
     const items = l.pass ? [] : commentWords(view.record, l.detail).split('; ');
@@ -110,11 +111,7 @@ export function createSide({ ctx, el, onComment, onSendBack, onExport, acts }) {
               fix ? h('button.lk.sp-fix', { type: 'button', onclick: () => ctx.frame.go(fix[0]) }, fix[1]) : null]));
   }
 
-  function details(id, summary, body) {
-    const d = h('details.sp-more', { open: open.has(id) }, h('summary', summary), body);
-    d.addEventListener('toggle', () => (d.open ? open.add(id) : open.delete(id)));
-    return d;
-  }
+  const details = (id, summary, body) => disclosure({ key: id, cls: 'sp-more', summary, body, open: open.has(id), onToggle: (on) => (on ? open.add(id) : open.delete(id)) });
 
   function handoffSection(view, seat) {
     const { record } = view;
