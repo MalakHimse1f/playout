@@ -11,6 +11,8 @@ import { allPass, confirmAccept, confirmHandOff, createSide, dayOf, exportFiles,
 import { jump, takeJump } from '../layout/jump.js';
 import { block, fenceBlock, inline, listBlock, outline as readSpec, tableBlock } from '../layout/markdown.js';
 import { aboutTemplate, columns, fileUrl, frame as drawn, playbookPath, screensFor, sizeOf } from '../layout/model.js';
+import { targetsOf } from '../layout/poses.js';
+import { flatThumb } from '../layout/studio.js';
 import { specShown, subjectWords } from '../layout/names.js';
 import { compose, threadCard, threadRef, threadsAbout } from '../layout/threads.js';
 import { clear, dialog, enter, footingTag, h, icon, keys, plural, popover, reducedMotion, toast } from '../ui.js';
@@ -161,7 +163,7 @@ export default {
       const s = state.get();
       const layout = s.view.record.stage.layout;
       const kit = s.feature?.componentKit;
-      return kit?.kit && kit.status !== 'legacy' ? { ...layout, componentKit: kit.kit } : layout;
+      return { ...layout, appComponents: s.feature?.layoutComponents, ...(kit?.kit && kit.status !== 'legacy' ? { componentKit: kit.kit } : {}) };
     };
     const thumbCol = () => {
       const s = state.get();
@@ -303,7 +305,14 @@ export default {
       const others = section.blocks.filter((b) => b.t !== 'list').map((b) => (b.t === 'table'
         ? h('div.sp-parts', tableBlock(b, (value) => (FOOTINGS.includes(value) ? footingTag(value) : inline(value))))
         : block(b)));
-      return [shared ? h('p.md-p', `Each screen is drawn for ${shared}.`) : null, cards.length ? h('ul.sp-screens', cards) : null, rest.length ? listBlock({ ordered: false, items: rest }) : null, others];
+      const current = state.get();
+      const devices = targetsOf(columns(view.record, current.project?.settings));
+      const first = found[0]?.entry;
+      const gallery = first && devices.length > 1 ? h('ul.sp-screens', devices.map((device) => h('li', h('button.sp-thumb', {
+        type: 'button', title: `Open ${device.name} in Layout`, onclick: () => jump(frame, 'layout', { screen: first.id, state: `${device.id}/${device.defaultState}` }),
+      }, flatThumb(layoutNow(), first, device.id, device.defaultState, 125, 84)), h('b', device.name)))) : null;
+      return [shared ? h('p.md-p', `Each screen is drawn for ${shared}.`) : null, cards.length ? h('ul.sp-screens', cards) : null,
+        gallery, rest.length ? listBlock({ ordered: false, items: rest }) : null, others];
     }
 
     function settledSection(section) {
@@ -420,7 +429,7 @@ export default {
       text = null;
       failure = null;
       if (view.has.decisions) {
-        try { text = renderSpec({ ...record, kitWork: s.feature?.componentKit ?? record.kitWork }, R.settingsForSlice(record, s.project?.settings ?? {})); } catch (error) { failure = error.message; }
+        try { text = renderSpec({ ...record, kitWork: s.feature?.componentKit ?? record.kitWork }, R.settingsForSlice(record, { ...s.project?.settings, layoutComponents: s.feature?.layoutComponents })); } catch (error) { failure = error.message; }
       }
       const key = JSON.stringify([text, failure, kitLabel(s.feature?.componentKit), record.comments, record.handoff, view.specVersion, thumbCol()?.key, record.stage.layout, s.me?.seat, view.has.decisions]);
       if (key === docKey) return;

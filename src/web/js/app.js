@@ -109,5 +109,5 @@ async function boot() {
   render();
 }
 
-keys('g', () => navigate('/'));
+keys('g', () => { if (!/\/layout\/?$/.test(location.pathname)) navigate('/'); });
 boot();

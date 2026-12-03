@@ -4,6 +4,7 @@
 
 import { DV } from '/kits/devices/devices.js';
 import * as R from '/core/record.js';
+import { arrangedWire, componentFor, componentPaint } from '/core/layout-studio.js';
 import { frameSize, renderFrame, resolveWire } from '/core/wire.js';
 import { api } from '../api.js';
 import { h } from '../ui.js';
@@ -39,7 +40,7 @@ export const columns = (record, settings) => R.targetStates(record, settings ?? 
  */
 export function wireOf(layout, entry, col) {
   const own = entry.states.find((s) => s.target === col.target && s.state === col.state);
-  const raw = resolveWire(entry, col.target, col.state);
+  const raw = arrangedWire(resolveWire(entry, col.target, col.state), layout, entry.id, col.target, col.state);
   const wire = resolveWire(entry, col.target, col.state, layout);
   const under = raw?.over ? layout.screens.find((s) => s.id === raw.over) ?? null : null;
   return { raw, wire, under, sameAs: own?.same_as ? column({ target: own.same_as.split('/')[0], state: own.same_as.split('/')[1] }) : null };
@@ -60,12 +61,12 @@ export const emFor = (col, { width = Infinity, height = Infinity }) => {
  * The framed wireframe as an element. `em` is the size of one frame em in px.
  * Anything that cannot be drawn says so inside a box of the same size.
  */
-export function frame(layout, entry, col, em, { cls = '' } = {}) {
+export function frame(layout, entry, col, em, { cls = '', guides = false } = {}) {
   const el = h(`div.lx-frame${cls ? `.${cls}` : ''}`, { style: { fontSize: `${em}px` }, attrs: { 'aria-hidden': 'true' } });
   let html = null;
   try {
     const { wire } = wireOf(layout, entry, col);
-    if (wire) html = renderFrame(col.target, col.state, wire, { componentKit: layout.componentKit });
+    if (wire) html = renderFrame(col.target, col.state, wire, { ...componentPaint(layout, col.target), guides });
   } catch (error) {
     console.warn('wire.js:', error.message);
   }
@@ -90,7 +91,7 @@ export function blankFrame(col, em) {
  */
 export function morphFrame(host, layout, entry, target, state, { guides = false } = {}) {
   const res = wireForPose(layout, entry, target, state);
-  const fill = poseFill(target, state, res.wire, { unused: res.unused, componentKit: layout.componentKit });
+  const fill = poseFill(target, state, res.wire, { unused: res.unused, ...componentPaint(layout, target) });
   const dvOpts = { guides: Boolean(guides) };
   const existing = host.querySelector(':scope > .dv');
   if (existing) {
@@ -119,7 +120,7 @@ export function flatFrame(layout, entry, target, state, em, { cls = '', guides =
   const el = h(`div.lx-flat${cls ? `.${cls}` : ''}`, { style: { fontSize: `${em}px` }, attrs: { 'aria-hidden': 'true' } });
   const res = wireForPose(layout, entry, target, state);
   try {
-    const rendered = renderFlatScreen(target, state, res.wire, { guides, unused: res.unused, componentKit: layout.componentKit });
+    const rendered = renderFlatScreen(target, state, res.wire, { guides, unused: res.unused, ...componentPaint(layout, target) });
     el.innerHTML = rendered.html;
     el.dataset.w = String(rendered.W);
     el.dataset.h = String(rendered.H);
@@ -133,7 +134,7 @@ export function flatFrame(layout, entry, target, state, em, { cls = '', guides =
  * The parts of one wireframe, once each, with how many times each is drawn:
  * [{ id, node, name, builtWith, footing, count }].
  */
-export function partsOf(layout, wire) {
+export function partsOf(layout, wire, platform) {
   if (!wire) return [];
   const listed = new Map((layout.parts ?? []).map((p) => [p.id, p]));
   const found = new Map();
@@ -142,9 +143,10 @@ export function partsOf(layout, wire) {
     if (seen) { seen.count += 1; continue; }
     const p = listed.get(part.id);
     const binding = layout.componentKit?.catalog.find((entry) => entry.node === part.node);
+    const preferred = componentFor(layout, part, platform);
     found.set(part.id, {
-      id: part.id, node: part.node, name: p?.name ?? part.id, builtWith: p?.built_with ?? binding?.built_with ?? null,
-      platform: layout.componentKit?.platform, footing: p?.footing ?? 'assumed', count: 1,
+      id: part.id, node: part.node, name: p?.name ?? part.id, builtWith: preferred?.builtWith ?? p?.built_with ?? binding?.built_with ?? null,
+      platform: preferred ? platform : layout.componentKit?.platform, footing: preferred ? 'stated' : p?.footing ?? 'assumed', count: 1,
     });
   }
   return [...found.values()];
