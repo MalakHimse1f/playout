@@ -109,13 +109,18 @@ function slice(record, core, { wires = false } = {}) {
 /** What waits for a later slice: whole decisions, and the fuller option of one shipped thin. */
 const leftOut = (record, core) => core.scenarios(record, 2).map((s) => `${s.title}: "${optionOf(record, core, s.id, s.option)?.name}" waits`);
 
-/** What the feature has settled, a line each and no drawings: what an answer to a question can refer to. */
+/** What the feature has settled and what each option costs, with no drawings: what an answer to a question can refer to. */
 function decided(record, core) {
   const facts = confirmedFacts(record).filter((f) => f.state === 'confirmed').map((f) => `${f.q}: ${f.answer}`);
   const decisions = core.path(record).map((d) => {
     const chosen = optionOf(record, core, d.id, record.choices[d.id]?.option)?.name;
     const later = core.sliceOf(record, d.id) === 2 ? ' (slice 2)' : record.thin[d.id] ? ` (slice 1 ships "${core.thinOption(d).name}" first)` : '';
-    return `${d.title}: ${chosen ?? 'open'}${later}`;
+    // Without the prices an answer makes its own up.
+    const options = d.options.map((o) => {
+      const { cost, chosen: picked } = core.optionView(record, d, o);
+      return [`${o.name} ${cost.n} (${cost.lo} to ${cost.hi})`, o.thin && 'thin', picked && 'chosen'].filter(Boolean).join(', ');
+    });
+    return `${d.title}: ${chosen ?? 'open'}${later}\n  options: ${options.join('; ')}`;
   });
   const screens = (record.stage.layout?.screens ?? []).map((s) => `${s.name}: ${s.route}`);
   const parts = [['Confirmed facts', facts], ['Decisions', decisions], ['Settled by convention', core.conventionLines(record).map((l) => l.text)], ['Screens', screens]]
@@ -333,6 +338,7 @@ const INPUTS = {
     block('question', extra.question),
     block('ground', groundFacts(record)),
     block('decided', decided(record, core)),
+    block('unit', unit(project)),
     block('targets', project.settings.targets),
     block('mode', extra.mode ?? RESEARCH_MODE),
   ],

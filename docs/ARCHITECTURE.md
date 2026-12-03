@@ -285,7 +285,7 @@ What each stage is given (the guides list it; `prompt.js` must match)
 - `build`: each screen comes with its `route` and `setup`. The system text includes `wire.md`.
 - `review`: the system text includes `wire.md`, and the inputs start with the project's `PROJECT.md` and team `AGENTS.md`; so do `draft`'s.
 - `setup`: adds `spec templates` (the built-in ids and the project's own files) and the text of the template in use when it is the project's own.
-- `ask`: adds `decided` (when there is anything): confirmed facts, each decision on the path with its chosen option or "open", the scenarios settled by convention, and the layout's screen names and routes.
+- `ask`: adds `unit` (with the allowance and its basis) and `decided` (when there is anything): confirmed facts, each decision on the path with its chosen option or "open" and, under it, every option with its present cost (n, lo to hi) and which is thin and which chosen, the scenarios settled by convention, and the layout's screen names and routes.
 
 What the program adds, so the agent does not have to write it
 - Each rendered work order ends with "Check": the part ids it must place (as accessibility identifiers), and for each of its screens the route and the states that are captured.

@@ -348,3 +348,25 @@ test('drafting and reviewing read the project and the team rules, as the other s
     assert.match(prompt, /## Team rules \(\.playout\/AGENTS\.md\)\nWe write user stories\./, stage);
   }
 });
+
+test('a question is given the unit, the allowance and what each option costs', async (t) => {
+  const decisions = structuredClone(outputs.decisions);
+  decisions.decisions[0].options[0].cost = { n: 8, lo: 6, hi: 11, basis: 'one screen' };
+  const { ctx } = await makeFeature(t, { script: { decisions } });
+  const core = await loadCore();
+  for (const stage of ['ground', 'research', 'facts']) assert.equal((await runStage(ctx, stage)).ok, true);
+  update(ctx, (r) => core.confirmFact(r, 'who', 'self', actor('Sam', 'product')));
+  update(ctx, (r) => core.confirmFact(r, 'platforms', 'phone', actor('Sam', 'product')));
+  assert.equal((await runStage(ctx, 'decisions')).ok, true);
+  update(ctx, (r) => core.choose(r, 'frequency', 'weekly', actor('Sam', 'product')));
+
+  const { prompt } = await buildPrompt('ask', { project: ctx.project, record: ctx.record, extra: { question: 'What does weekly cost?' } });
+  assert.ok(prompt.includes('## unit\n{"unit":"days","allowance_per_slice":10,"basis":"one piece of work"}\n'), prompt);
+  assert.ok(prompt.includes('- How often a habit repeats: The weekly way\n  options: The weekly way 8 (6 to 11), chosen; The daily way 3 (3 to 3), thin\n'), prompt);
+  assert.ok(prompt.includes('- What a missed day does: open\n  options: The reset way 1 (1 to 1), thin; The keep way 2 (2 to 2)\n'), prompt);
+
+  // An engineer's price is the one the answer works from.
+  const priced = core.reprice(ctx.record, 'frequency', 'weekly', 4, 'We have a picker.', actor('Dev', 'engineering')).record;
+  const again = await buildPrompt('ask', { project: ctx.project, record: priced, extra: { question: 'x' } });
+  assert.ok(again.prompt.includes('The weekly way 4 (4 to 4), chosen'), again.prompt);
+});
