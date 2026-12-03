@@ -108,7 +108,7 @@ export function defaultSettings({ name, kit = 'swiftui', targets = ['iphone'], r
     targets: targets.map((t) => (typeof t === 'string' ? { id: t, states: t === 'duo' ? ['closed', 'open-landscape'] : ['portrait'] } : t)),
     kit,
     unit: 'days',
-    allowance: { n: 10, by: 'product', on: new Date().toISOString().slice(0, 10), route: 'words', basis: 'The default. Change it to the biggest piece your team takes in one go.' },
+    allowance: { n: 10, by: 'product', on: new Date().toISOString().slice(0, 10), route: 'words', basis: 'The default. Change it to the biggest piece your team takes in one go.', default: true },
     playbook: {
       steps: ['brief', 'research', 'decide', 'scope', 'layout', 'spec', 'backlog'],
       facts: ['audience', 'outcome', 'data', 'platforms'],

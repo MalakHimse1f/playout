@@ -519,3 +519,41 @@ test('engineering corrects the price of a scenario by convention with a null opt
   assert.equal((await op('history', null, 2, 'x')).status, 409, 'a decision is priced by its option');
   assert.equal((await op('check-in', 5, 2, 'x')).status, 400);
 });
+
+test('a new allowance needs a new basis', async (t) => {
+  const { server, p, dir } = await world(t);
+  const file = path.join(dir, '.playout', 'playout.json');
+  const stored = readJson(file);
+  const put = (allowance) => call(server, 'PUT', `/api/projects/${p}/files/playout.json`, { body: { text: JSON.stringify({ ...stored, allowance }) } });
+  const why = /^playout\.json was not saved: the allowance changed, so it needs a new basis\. Say in "allowance\.basis" what the new number rests on\.$/;
+  const before = fs.readFileSync(file, 'utf8');
+  for (const basis of [stored.allowance.basis, 'The default. Change it to the biggest piece your team takes in one go.', '  ', undefined, 5]) {
+    const refused = await put({ ...stored.allowance, n: 11, basis });
+    assert.equal(refused.status, 400, String(basis));
+    assert.match(refused.json.error, why);
+  }
+  const applied = await call(server, 'POST', `/api/projects/${p}/setup/apply`, { body: { changes: [{ file: 'playout.json', find: '"n": 10', replace: '"n": 11' }] } });
+  assert.equal(applied.status, 400, applied.text);
+  assert.match(applied.json.error, why);
+  assert.equal(fs.readFileSync(file, 'utf8'), before);
+
+  // The same number keeps its basis, and a new one takes its own.
+  assert.equal((await put({ ...stored.allowance, by: 'Pia' })).status, 200);
+  const saved = await put({ ...stored.allowance, n: 11, basis: 'The biggest piece we took last month.' });
+  assert.equal(saved.status, 200, saved.text);
+  assert.equal(saved.json.settings.allowance.n, 11);
+});
+
+test('a new project says its allowance is the default, and a save that leaves the allowance alone keeps that', async (t) => {
+  useHome(t);
+  const server = await serve(t);
+  const added = (await call(server, 'POST', '/api/projects', { body: { name: 'Notes', kit: null } })).json;
+  assert.equal(added.settings.allowance.default, true);
+  const put = (settings) => call(server, 'PUT', `/api/projects/${added.id}/files/playout.json`, { body: { text: JSON.stringify(settings) } });
+  const saved = await put({ ...added.settings, unit: 'points' });
+  assert.equal(saved.status, 200, saved.text);
+  assert.equal(saved.json.settings.allowance.default, true);
+  const moved = await put({ ...saved.json.settings, allowance: { ...saved.json.settings.allowance, n: 11 } });
+  assert.equal(moved.status, 400, 'the default basis is no basis for another number');
+});
+

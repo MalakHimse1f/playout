@@ -146,6 +146,21 @@ function namedProblem(dir, name) {
   return file ? printsObjects(readText(file)) : null;
 }
 
+/** Why these settings cannot replace the stored ones: a new allowance rests on neither the old number's basis nor the default's. */
+function allowanceProblem(dir, settings) {
+  let stored;
+  try {
+    stored = JSON.parse(readText(path.join(dir, '.playout', 'playout.json'))).allowance;
+  } catch {
+    return null; // there is nothing to compare with
+  }
+  const { n, basis } = settings.allowance ?? {};
+  if (n === undefined || n === stored?.n) return null;
+  const said = typeof basis === 'string' ? basis.trim() : '';
+  if (said && said !== String(stored?.basis ?? '').trim() && !said.startsWith('The default.')) return null;
+  return 'the allowance changed, so it needs a new basis. Say in "allowance.basis" what the new number rests on';
+}
+
 /** Throws unless the text can serve as the project's playout.json. `proposed`: templates written along with it. */
 function checkSettings(dir, text, proposed = []) {
   const refuse = (why) => bad(`playout.json was not saved: ${why}.`);
@@ -165,6 +180,8 @@ function checkSettings(dir, text, proposed = []) {
   for (const key of ['allowance', 'playbook', 'routing', 'checks']) {
     if (settings[key] !== undefined && !isObject(settings[key])) throw refuse(`"${key}" must be an object`);
   }
+  const unfounded = allowanceProblem(dir, settings);
+  if (unfounded) throw refuse(unfounded);
   const template = settings.playbook?.template;
   if (template != null && !knownTemplate(dir, template, proposed)) throw refuse(`there is no spec template ${JSON.stringify(template)}; "playbook.template" is ${templateChoices(dir)}`);
   // One written along with these settings is checked as it will be written.
@@ -276,6 +293,8 @@ function proposalProblems(dir, { changes, template }) {
   const proposed = template && TEMPLATE_PATH.test(template.path) ? [template.path] : [];
   const named = settings.playbook?.template;
   const problems = [];
+  const unfounded = touched && allowanceProblem(dir, settings);
+  if (unfounded) problems.push({ path: 'changes', msg: `${unfounded}, with a change to playout.json` });
   if (touched && named != null && !knownTemplate(dir, named, proposed)) {
     problems.push({ path: 'changes', msg: `there would be no spec template ${JSON.stringify(named)}: "playbook.template" is ${templateChoices(dir)}, or the file you propose in "template"` });
   } else if (touched && !proposed.includes(named)) {

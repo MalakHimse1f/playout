@@ -48,7 +48,7 @@ A project is any folder with a `.playout/` folder in it. The registry of known p
   "targets": [{ "id": "iphone", "states": ["portrait"], "min_os": "iOS 27" }],
   "kit": "swiftui",
   "unit": "days",
-  "allowance": { "n": 10, "by": "Lane", "on": "2026-12-03", "route": "words", "basis": "…" },
+  "allowance": { "n": 10, "by": "Lane", "on": "2026-12-03", "route": "words", "basis": "…" },   // a new project's also has "default": true
   "playbook": { "steps": ["brief","research","decide","scope","layout","spec","backlog"],
                 "facts": ["audience","outcome","data","platforms"],
                 "required_states": ["empty","error"],
@@ -333,6 +333,8 @@ POST /api/projects                            { name, dir?, kit?, targets? } →
 GET  /api/projects/:p                         { id, dir, name, settings, projectMd, teamMd, repoAgentsMd, hasRepo,
                                                 templates: ["templates/<name>.md"], features: [{ id, title, size, step, updated }] }
 PUT  /api/projects/:p/files/:name             { text } → project    name: PROJECT.md | AGENTS.md | playout.json  (playout.json is validated first)
+                                              A new `allowance.n` needs a new `allowance.basis`, not starting with
+                                              "The default." (400); so does a set-up proposal or apply that changes it
 GET  /api/projects/:p/files/templates/:name   { name: "templates/<name>.md", text }          owner only
 PUT  /api/projects/:p/files/templates/:name   { text } → project   (it must fill, 400)       owner only
 POST /api/projects/:p/setup                   { said, examples? } → { job }               the `setup` stage; its result is the proposal

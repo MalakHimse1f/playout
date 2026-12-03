@@ -506,3 +506,13 @@ test('the lines of an edit, and the text between them, are never shown as progre
   assert.doesNotMatch(JSON.stringify(job.events), /secret|SEARCH|REPLACE|<<<<|====|>>>>/);
 });
 
+test('a set-up proposal that changes the allowance without a new basis is sent back to the agent', async (t) => {
+  const bare = { ...interactive.setup, changes: [{ file: 'playout.json', why: 'More room.', find: '"n": 10', replace: '"n": 12' }] };
+  const whole = { ...bare, changes: [...bare.changes, { file: 'playout.json', why: 'Say why.', find: '"basis": "one piece of work"', replace: '"basis": "What we took last month."' }] };
+  const { server, p } = await world(t, { script: { setup: [bare, whole] } });
+  const started = await post(server, `/api/projects/${p}/setup`, { said: 'We take twelve days.' });
+  const job = await finished(server, started.json.job.id);
+  assert.equal(job.state, 'done', job.error);
+  assert.deepEqual(job.result.changes, whole.changes);
+  assert.match(job.events.find((e) => e.entry).entry.errors[0], /^changes: the allowance changed, so it needs a new basis/);
+});
