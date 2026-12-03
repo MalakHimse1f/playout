@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import * as C from '../../src/core/capabilities.js';
 import * as R from '../../src/core/record.js';
-import { askPromptHook, capabilitiesHttpPackage, layoutPromptHook, loadBuiltInSurfaceKits } from '../../src/server/capabilities.js';
+import { askPromptHook, capabilitiesHttpPackage, layoutPromptHook, loadBuiltInSurfaceKits, surfacesExportHook } from '../../src/server/capabilities.js';
 import { VISITOR_ADDRESS, call, finished, interactive, join, world } from './helpers.test.js';
 
 const remote = VISITOR_ADDRESS;
@@ -175,4 +175,29 @@ test('surface sheets: a row per frame, an empty labeled row per absent target, a
   assert.deepEqual([drawn[0].width, drawn[0].height], [158, 158], 'drawn at native frame size');
   assert.match(drawn[0].html, /Workouts/);
   assert.match(drawn[2].html, /offers none there/);
+});
+
+test('export writes surfaces.json with measured frames and absent targets, and nothing without additions', async () => {
+  C.registerCapabilitiesCore();
+  loadBuiltInSurfaceKits();
+  try {
+    const settings = { targets: [{ id: 'iphone', states: ['portrait'] }, { id: 'duo', states: ['closed'] }, { id: 'web', states: ['wide'] }], unit: 'days' };
+    const who = { by: 'Pat', seat: 'product', at: 'now' };
+    const { record } = R.newRecord({ id: 'f', title: 'F', brief: 'B', at: 'now', by: 'Pat' });
+    const written = [];
+    const writeJson = (file, value) => written.push({ file, value });
+    await surfacesExportHook({ record, project: { settings }, out: 'out', writeJson });
+    assert.equal(written.length, 0);
+    const withWeb = { ...proposal, targets: [...proposal.targets, { target: 'web', support: 'none', name: 'No widget', forms: [], limits: {}, needs: [], sources: [] }] };
+    const kept = C.keepAskProposal({ ...record, targets: ['iphone', 'duo', 'web'] }, withWeb, { job: 'j1' }, who, settings);
+    const added = C.addAskProposal(kept.record, kept.proposal.id, who, settings).record;
+    await surfacesExportHook({ record: added, project: { settings }, out: 'out', writeJson });
+    assert.equal(written.length, 1);
+    assert.match(written[0].file, /surfaces\.json$/);
+    assert.ok(written[0].value.frames.length >= 1);
+    assert.ok(written[0].value.frames.every((f) => f.measured));
+    assert.deepEqual(written[0].value.absent.map((a) => a.target), ['web']);
+  } finally {
+    C.unregisterCapabilitiesCore();
+  }
 });

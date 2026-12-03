@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
-  OUTCOMES, activeAdditions, addAskProposal, answerTargetSupport, compareTargets, describeOutcome,
+  OUTCOMES, absentSentence, activeAdditions, addAskProposal, answerTargetSupport, compareTargets, describeOutcome,
   firstUseEstablished, keepAskProposal, measureSurface, registerCapabilitiesCore, registerSurfaceKit,
   setSurfaceContent, surfaceContent, unregisterCapabilitiesCore,
 } from '../core/capabilities.js';
@@ -15,6 +15,7 @@ import { Refused, askProposals, recordFingerprint, surfaceInstances } from '../c
 import { deviceName } from '../core/targets.js';
 import { resolveKitByKind } from './component-kits.js';
 import { registerHttpPackage, unregisterHttpPackage } from './http.js';
+import { registerExportHook, unregisterExportHook } from './pipeline.js';
 import { registerPromptHook, unregisterPromptHook } from './prompt.js';
 import { listFeatures, readRecord } from './store.js';
 
@@ -77,6 +78,25 @@ export function surfaceProjection(project, record) {
     frames.push({ id: s.id, subjectId: s.subjectId, target: s.target, form: s.form, kitId: found?.id ?? s.kitId, measured });
   }
   return { kits, frames };
+}
+
+/** Targets an addition leaves empty on purpose, with the sentence the spec carries for each. */
+export function absentTargets(project, record) {
+  const absent = [];
+  for (const a of activeAdditions(record, project.settings)) {
+    for (const r of a.rows) if (r.support === 'none') absent.push({ subjectId: a.decision.id, target: r.target, device: r.device, sentence: absentSentence(a.proposal, r) });
+  }
+  return absent;
+}
+
+/** Export: out/surfaces.json with each frame's measured report and each absent target. Pictures stay with the integration pass. */
+export async function surfacesExportHook({ record, project, out, writeJson }) {
+  if (!activeAdditions(record, project.settings).length) return;
+  const { kits, frames } = surfaceProjection(project, record);
+  writeJson(path.join(out, 'surfaces.json'), {
+    kits: Object.fromEntries(Object.entries(kits).map(([id, k]) => [id, { id, digest: k.digest ?? null, status: k.status ?? null, draft: k.draft }])),
+    frames, absent: absentTargets(project, record),
+  });
 }
 
 function keepRoute({ person, params, body }, helpers) {
@@ -173,6 +193,7 @@ export function registerCapabilitiesServer() {
   registerHttpPackage(capabilitiesHttpPackage);
   registerPromptHook('ask', 'capabilities', askPromptHook);
   registerPromptHook('layout', 'capabilities', layoutPromptHook);
+  registerExportHook('capabilities', surfacesExportHook);
 }
 
 export function unregisterCapabilitiesServer() {
@@ -181,4 +202,5 @@ export function unregisterCapabilitiesServer() {
   unregisterHttpPackage('capabilities');
   unregisterPromptHook('ask', 'capabilities');
   unregisterPromptHook('layout', 'capabilities');
+  unregisterExportHook('capabilities');
 }
