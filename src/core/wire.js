@@ -525,7 +525,9 @@ function alertLayer(ctx, region, alert, safe, anchor, aside) {
   let actions = actionsOf(alert);
   const stacked = dialog || actions.length > 2 || actions.some(a => a.label.length > 13);
   const rank = a => (a.role === 'destructive' ? 0 : a.role === 'cancel' ? 2 : 1);
-  if (dialog) actions = [...actions].sort((a, b) => rank(a) - rank(b));
+  // The system's card shows no Cancel: a tap outside the card cancels. The action stays in the wireframe for the builder.
+  const shown = actions.filter(a => a.role !== 'cancel');
+  if (dialog) actions = (shown.length ? shown : actions).sort((a, b) => rank(a) - rank(b));
   const kind = a => (a.role === 'destructive' ? 'destructive' : a.role === 'cancel' || dialog ? 'secondary' : 'primary');
   const p = part(ctx, alert.id, 'alert');
   const title = str(alert.title) ? `<b>${esc(alert.title)}</b>` : '';

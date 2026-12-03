@@ -189,8 +189,14 @@ test('a dialog is a card beside the first part it comes from, over a screen that
   assert.match(html, /class="wf-alert wf-dialog wf-beside" data-part="ask"/);
   assert.match(html, /wf-arrow-up[\s\S]*wf-arrow-down/);
   assert.doesNotMatch(html, /wf-alertlayer|wf-dim\b/);
-  assert.deepEqual(parts(html).filter(p => ['drop', 'shelve', 'keep'].includes(p)), ['drop', 'shelve', 'keep'], 'destructive first, Cancel last');
-  assert.match(html, /wf-btn-destructive" data-part="drop"[\s\S]*wf-btn-secondary" data-part="shelve"[\s\S]*wf-btn-secondary" data-part="keep"/);
+  assert.deepEqual(parts(html).filter(p => ['drop', 'shelve', 'keep'].includes(p)), ['drop', 'shelve'], 'destructive first, and no Cancel: a tap outside the card cancels');
+  assert.match(html, /wf-btn-destructive" data-part="drop"[\s\S]*wf-btn-secondary" data-part="shelve"/);
+  assert.doesNotMatch(html, />Cancel</);
+});
+
+test('an alert keeps its Cancel, and a dialog with nothing but a cancel action still shows it', () => {
+  assert.match(renderScreen(dialog('item-row', { style: 'alert' })), />Cancel</);
+  assert.match(renderScreen(dialog('item-row', { actions: [{ label: 'Cancel', role: 'cancel', id: 'keep' }] })), />Cancel</);
 });
 
 test('a dialog from a bar button grows out of it: it covers the button and has no arrow', () => {

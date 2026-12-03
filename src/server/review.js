@@ -92,10 +92,13 @@ async function runProjectChecks(ctx) {
 
 // ---------- parts and screenshots ----------
 
-/** For every part id of the layout: is it in the source as a quoted string? */
+/**
+ * For every part id of the layout: is it in the source as a quoted string? An alert or a dialog is left out:
+ * the system presents it and it takes no identifier. Its actions are parts of their own and are looked for.
+ */
 export function partsReport(repoDir, parts) {
   const sources = [...repoFiles(repoDir)].filter(isSource).map((file) => ({ file, text: fs.readFileSync(path.join(repoDir, file), 'utf8') }));
-  const list = parts.map(({ id }) => {
+  const list = parts.filter((p) => p.node !== 'alert').map(({ id }) => {
     const quoted = [`"${id}"`, `'${id}'`, `\`${id}\``];
     const files = sources.filter((s) => quoted.some((q) => s.text.includes(q))).map((s) => s.file);
     return { id, found: files.length > 0, files: files.slice(0, 3) };

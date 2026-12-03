@@ -62,10 +62,13 @@ Adapt by size class and available width, never by device name or screen size con
   open sheet, its draft, the selected tab or row) is `@State` above the view that picks the layout,
   never inside one branch.
 - Sidebar and detail: `NavigationSplitView`. By default it hides the sidebar in open-portrait.
-- Never place a control across the fold (the middle of the open inner display). A fully open Duo
-  reports no active `.division` reserved region, so do not rely on one; use two panes. This rule is
-  about what you lay out in the panes. A sheet, an alert or a dialog is placed by the system, which
-  centers it over both panes of a fully open Duo: that is expected, so leave it there.
+- Never lay a control across both panes. A fully open Duo reports no active `.division` reserved
+  region, so do not rely on one; use two panes. This rule is about what you lay out in the panes.
+  A sheet, an alert or a dialog is placed by the system, which centers it over both panes of a
+  fully open Duo: that is expected, so leave it there.
+- Where the two panes meet is the system's choice. Its split divides the area the app may use,
+  which ends short of the display's edge on the side of the status column, so the divide sits about
+  20 pt off the fold. Do not correct it, and write no test about the fold's exact position.
 - Let the system place bars and toolbar items.
 
 ## Commands (from this folder)
@@ -82,8 +85,11 @@ order has a screenshot in every state, and you looked at each one against its wi
   A sheet with unsaved input: `.interactiveDismissDisabled(hasChanges)`, and the system keeps it open.
 - A confirmation: `.confirmationDialog` on the view the wireframe's dialog names in `from`. The system
   anchors the card to that view and chooses its side.
+- The card of a confirmation shows no Cancel button. A tap outside it cancels. Keep
+  `Button("Cancel", role: .cancel)` in the code.
 - `PlaceholderScreen` stands in for routes nothing has built. The order that builds the last of them
-  deletes the file, and an unknown route then shows `/`.
+  makes an unknown route show `/` and deletes the file with this command, exactly as written:
+  `rm App/Screens/PlaceholderScreen.swift`. No other `rm` is allowed.
 - No new dependency. No protocol, generic or wrapper with one use. No options nobody asked for.
 - Small files. Logic in plain functions with tests; views stay thin.
 - No comments that restate the code.

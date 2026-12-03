@@ -213,3 +213,10 @@ test('a stop during the reviewing agent starts no repair and no fix', async (t) 
   await assert.rejects(runChecks(open({ signal: stop.signal })), /the review was stopped/);
   assert.deepEqual(agent.calls.slice(before).map((c) => c.stage), ['review']);
 });
+
+test('the parts report leaves out alerts and dialogs: the system presents them and they take no identifier', (t) => {
+  const dir = tempDir(t);
+  write(dir, { 'a.swift': '.accessibilityIdentifier("confirm-delete")' });
+  const report = partsReport(dir, [{ id: 'delete-dialog', node: 'alert' }, { id: 'confirm-delete', node: 'action' }]);
+  assert.deepEqual([report.found, report.total, report.list.map((p) => p.id)], [1, 1, ['confirm-delete']]);
+});

@@ -27,6 +27,7 @@
   "checks": {
     "build": "tools/build.sh",
     "test": "tools/test.sh",
-    "screens": "node tools/screens.mjs"
+    "screens": "node tools/screens.mjs",
+    "allow": ["rm App/Screens/PlaceholderScreen.swift"]
   }
 }
