@@ -109,6 +109,21 @@ function slice(record, core, { wires = false } = {}) {
 /** What waits for a later slice: whole decisions, and the fuller option of one shipped thin. */
 const leftOut = (record, core) => core.scenarios(record, 2).map((s) => `${s.title}: "${optionOf(record, core, s.id, s.option)?.name}" waits`);
 
+/** What the feature has settled, a line each and no drawings: what an answer to a question can refer to. */
+function decided(record, core) {
+  const facts = confirmedFacts(record).filter((f) => f.state === 'confirmed').map((f) => `${f.q}: ${f.answer}`);
+  const decisions = core.path(record).map((d) => {
+    const chosen = optionOf(record, core, d.id, record.choices[d.id]?.option)?.name;
+    const later = core.sliceOf(record, d.id) === 2 ? ' (slice 2)' : record.thin[d.id] ? ` (slice 1 ships "${core.thinOption(d).name}" first)` : '';
+    return `${d.title}: ${chosen ?? 'open'}${later}`;
+  });
+  const screens = (record.stage.layout?.screens ?? []).map((s) => `${s.name}: ${s.route}`);
+  const parts = [['Confirmed facts', facts], ['Decisions', decisions], ['Settled by convention', core.conventionLines(record).map((l) => l.text)], ['Screens', screens]]
+    .filter(([, lines]) => lines.length)
+    .map(([title, lines]) => [`${title}:`, ...lines.map((line) => `- ${line}`)].join('\n'));
+  return parts.length ? parts.join('\n') : undefined;
+}
+
 function tree(repoDir) {
   if (!hasSources(repoDir)) return null;
   const files = [...repoFiles(repoDir)];
@@ -285,9 +300,10 @@ const INPUTS = {
     ];
   },
 
-  review({ record, core, extra }) {
+  review({ project, record, core, extra }) {
     const layout = need(record, 'layout');
     return [
+      ...projectBlocks(project),
       block('scenarios', slice(record, core)),
       block('screens', screensOf(layout, null, { drawn: true })),
       block('parts', each(layout.parts, ['id', 'name', 'node'])),
@@ -299,11 +315,12 @@ const INPUTS = {
     ];
   },
 
-  ask: ({ project, record, extra }) => [
+  ask: ({ project, record, core, extra }) => [
     ...projectBlocks(project),
     briefBlock(record),
     block('question', extra.question),
     block('ground', groundFacts(record)),
+    block('decided', decided(record, core)),
     block('targets', project.settings.targets),
     block('mode', extra.mode ?? RESEARCH_MODE),
   ],
@@ -317,6 +334,7 @@ const INPUTS = {
     const screens = record.stage.layout?.screens.filter((s) => s.id === ref || JSON.stringify(s.states).includes(`"id":"${ref}"`));
     const decision = core.allDecisions(record).find((d) => d.id === decisionId);
     return [
+      ...projectBlocks(project),
       block('comment thread', pick(thread, ['on', 'kind', 'author', 'seat', 'text', 'replies', 'versions'])),
       decision
         ? block('decision', { ...decision, choice: record.choices[decisionId]?.option ?? null, slice: record.slice[decisionId] ?? 1, thin: Boolean(record.thin[decisionId]) })

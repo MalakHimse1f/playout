@@ -5,6 +5,7 @@ A person asked a question about a platform surface or capability: "Could this be
 ## You are given
 - The question, the brief, the project files and `ground`.
 - `targets`: the targets of the feature, with their oldest OS versions.
+- `decided`, once there is anything: the confirmed facts, each decision with its chosen option or "open", the behavior settled by convention, and the screens with their routes.
 - `mode`: `recall` or `web`.
 
 ## Do
@@ -16,5 +17,6 @@ A person asked a question about a platform surface or capability: "Could this be
 - `sources` and `footing`. In `recall` mode the footing is `assumed` and the answer says it was not checked against current documentation.
 
 ## Rules
+- Answer for the feature as `decided` has it: where the question touches a fact, a decision or a screen listed there, name it, and say so when saying yes would reopen a choice.
 - Whether the feature should have it is product's. Whether the app can host it, and at what cost, is engineering's. Give a cost range, not a verdict.
 - Never invent an API name, a size or a limit. If you are not sure, say so.

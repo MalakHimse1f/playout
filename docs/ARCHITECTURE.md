@@ -251,7 +251,8 @@ What each stage is given (the guides list it; `prompt.js` must match)
 - `layout`: adds the brief. `scenarios` includes the scenarios by convention. `settled` is the plain rules only.
 - `plan`: adds the brief. `layout` comes without drawings.
 - `build`: each screen comes with its `route` and `setup`. The system text includes `wire.md`.
-- `review`: the system text includes `wire.md`.
+- `review`: the system text includes `wire.md`, and the inputs start with the project's `PROJECT.md` and team `AGENTS.md`; so do `draft`'s.
+- `ask`: adds `decided` (when there is anything): confirmed facts, each decision on the path with its chosen option or "open", the scenarios settled by convention, and the layout's screen names and routes.
 
 What the program adds, so the agent does not have to write it
 - Each rendered work order ends with "Check": the part ids it must place (as accessibility identifiers), and for each of its screens the route and the states that are captured.

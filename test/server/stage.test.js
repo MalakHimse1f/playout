@@ -273,3 +273,56 @@ test('each stage is given what its guide lists, compactly', async (t) => {
   assert.doesNotMatch(facts.prompt, /built_with/, 'the catalog is only for stages that draw');
   await assert.rejects(buildPrompt('plan', input), /output of "layout"/);
 });
+
+test('a question is answered with what the feature has settled, a line each', async (t) => {
+  const { ctx } = await makeFeature(t);
+  const core = await loadCore();
+  const ask = () => buildPrompt('ask', { project: ctx.project, record: ctx.record, extra: { question: 'Could this be a widget?' } });
+  const settledOf = async () => /\n## decided\n([\s\S]*?)\n\n## /.exec((await ask()).prompt)?.[1];
+
+  assert.equal((await runStage(ctx, 'ground')).ok, true);
+  assert.equal(await settledOf(), undefined, 'nothing is settled yet, so there is no block');
+  for (const stage of ['research', 'facts']) assert.equal((await runStage(ctx, stage)).ok, true);
+  update(ctx, (r) => core.confirmFact(r, 'who', 'self', actor('Sam', 'product')));
+  update(ctx, (r) => core.confirmFact(r, 'platforms', 'phone', actor('Sam', 'product')));
+  assert.equal((await runStage(ctx, 'decisions')).ok, true);
+
+  const [who] = ctx.record.stage.facts.facts;
+  const [first, ...others] = core.path(ctx.record);
+  update(ctx, (r) => core.choose(r, first.id, first.proposed, actor('Sam', 'product')));
+  const open = await settledOf();
+  assert.ok(open.includes(`Confirmed facts:\n- ${who.q}: ${who.answers.find((a) => a.id === 'self').label}\n`), open);
+  assert.ok(open.includes(`- ${first.title}: ${first.options.find((o) => o.id === first.proposed).name}\n`), open);
+  assert.ok(open.includes(`- ${others[0].title}: open`), open);
+  assert.doesNotMatch(open, /Screens:/);
+
+  for (const d of others) update(ctx, (r) => core.choose(r, d.id, d.proposed, actor('Sam', 'product')));
+  assert.equal((await runStage(ctx, 'layout')).ok, true);
+  const drawn = await settledOf();
+  const [screen] = ctx.record.stage.layout.screens;
+  assert.ok(drawn.includes(`Screens:\n- ${screen.name}: ${screen.route}`), drawn);
+  assert.doesNotMatch(drawn, /"t":|wire/, 'names, not drawings');
+  assert.doesNotMatch(drawn, /: open$/m);
+
+  // A line settled by convention that has behavior is listed by its text.
+  const convention = structuredClone(ctx.record);
+  convention.stage.decisions.settled = [{ id: 'on-device', text: 'Habits stay on this device.', then: 'Nothing is sent.' }];
+  const built = await buildPrompt('ask', { project: ctx.project, record: convention, extra: { question: 'x' } });
+  assert.match(built.prompt, /Settled by convention:\n- Habits stay on this device\./);
+});
+
+test('drafting and reviewing read the project and the team rules, as the other stages do', async (t) => {
+  const { ctx } = await makeFeature(t);
+  for (const stage of ['ground', 'research', 'facts']) assert.equal((await runStage(ctx, stage)).ok, true);
+  const record = structuredClone(ctx.record);
+  record.stage.decisions = outputs.decisions;
+  record.stage.layout = outputs.layout;
+  record.stage.plan = outputs.plan;
+  record.comments.push({ id: 'c1', on: { kind: 'decision', ref: 'frequency' }, kind: 'scope', author: 'Dev', seat: 'engineering', text: 'Less.', replies: [], versions: [] });
+  const project = { ...ctx.project, projectMd: 'A habit app for one person.', teamMd: 'We write user stories.' };
+  for (const [stage, extra] of [['draft', { commentId: 'c1' }], ['review', { checks: [], parts: {}, shots: [] }]]) {
+    const { prompt } = await buildPrompt(stage, { project, record, extra });
+    assert.match(prompt, /## PROJECT\.md\nA habit app for one person\./, stage);
+    assert.match(prompt, /## Team rules \(\.playout\/AGENTS\.md\)\nWe write user stories\./, stage);
+  }
+});
