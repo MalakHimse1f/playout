@@ -97,8 +97,8 @@ Every operation appends to `log.jsonl`: `{ at, by, seat, op, args, before? }`. S
 ## 3. `src/core/record.js` (pure functions; each returns a new record and never mutates)
 
 ```js
-newRecord({ id, title, brief, size })
-applyStage(record, stageName, output)            // stores output; clears choices that no longer refer to anything
+newRecord({ id, title, brief, size, at, by, seat })      // → { record, log }
+applyStage(record, stageName, output, who?)      // stores output; clears choices that no longer refer to anything
 confirmFact(record, factId, answerId, who)       // who = { by, seat }
 askFact(record, factId, answerId, who)           // an answer that needs engineering
 choose(record, decisionId, optionId, who)
@@ -106,10 +106,10 @@ setSlice(record, decisionId, 1 | 2, who)         // dependents follow their pare
 setThin(record, decisionId, boolean, who)
 reprice(record, decisionId, optionId, n, why, who)        // engineering seat only
 signOff(record, decisionId, optionId, flag, who)          // engineering seat only
-grantException(record, why, who)
+grantException(record, why, who, project?)
 comment / reply / addVersion / back / settle     // see section 2; settle applies the backed version
-handOff(record, who) / accept(record, who)
-setOrderState(record, orderId, state, who)
+handOff(record, who, project?) / accept(record, who)
+setOrderState(record, orderId, state, who, question?)
 
 // derived (never stored)
 effects(record)                                  // every effect of confirmed answers and chosen options
@@ -166,7 +166,9 @@ listFeatures(dir)  readRecord(dir, id)  saveRecord(dir, record, logEntry)  featu
 // prompt.js
 buildPrompt(stageName, { project, record, extra })     // → { system, prompt }
 // stage.js
-runStage(ctx, stageName)       // prompt → runAgent → parse → validate → one repair retry → applyStage → save. Returns RunEntry.
+runStage(ctx, stageName)       // prompt → runAgent → parse → validate → repair → applyStage → save. Returns RunEntry.
+                               // repair: edits to the reply first (SEARCH and REPLACE blocks on its compact JSON), then one full rewrite if errors remain;
+                               // `routing.<stage>.repair: "full"` skips the edits. At most three calls.
 // pipeline.js
 runPipeline(ctx, { from, to, auto })    // auto: confirm proposed answers, choose proposed options, apply fitCut
 // build.js
@@ -292,9 +294,12 @@ GET  /files/:p/:f/*                           a file of the feature folder (out/
 
 GET  /api/jobs/:id                            { id, kind, stage, state: 'running'|'done'|'failed'|'stopped', started, ended?, events: [...], result?, error? }
 POST /api/jobs/:id/stop
+
+GET  /api/share                               { on, url?, seats: [{ id, name, seat }] }      owner only
+POST /api/share                               { on: false } | { remove: id } → the same      turn sharing off, or remove one visitor
 GET  /api/events?project=:p&feature=:f        server-sent events
 ```
-`op` is the name of a `record.js` operation (`confirmFact`, `choose`, `setSlice`, `comment`, `back`, `settle`, `handOff`, …) and `args` its arguments after the record and before `who`. A refused operation (wrong seat, ruled out, facts not confirmed) is a 409 with the reason.
+`op` is the name of a `record.js` operation (`confirmFact`, `choose`, `setSlice`, `comment`, `back`, `settle`, `handOff`, …) and `args` its arguments after the record, without `who`. The server adds `who` and, for `handOff` and `grantException`, the project settings. A person in the `lead` seat acts in the seat the operation needs, and the log line says `via: "lead"`; backing a version is the exception, since which seat backs is the point of it. A refused operation (wrong seat, ruled out, facts not confirmed) is a 409 with the reason.
 
 Server-sent events
 ```
