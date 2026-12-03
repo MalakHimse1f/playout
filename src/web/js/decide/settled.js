@@ -2,8 +2,8 @@
 // a cost and a source; plain rules carry a sentence and a source. Each is listed so the person can disagree.
 
 import * as R from '/core/record.js';
-import { footingTag, h, icon, plural } from '../ui.js';
-import { long, short } from './words.js';
+import { footingTag, h, icon, plural, relTime } from '../ui.js';
+import { long, num, range, short } from './words.js';
 import { badge, threadsOn } from './threads.js';
 
 export function settledLines(record) {
@@ -11,20 +11,30 @@ export function settledLines(record) {
   return { scenarios: all.filter((l) => l.then), rules: all.filter((l) => !l.then), all };
 }
 
+/** A line as it ships in slice 1: its Given after the choices, its cost after an engineer's correction. */
+function asShipped(record, line) {
+  let s = null;
+  try { s = R.scenarios(record, 1).find((x) => x.id === line.id && x.kind === 'settled'); } catch { s = null; }
+  return { given: s?.given ?? line.given, cost: s?.cost ?? line.cost };
+}
+
 export function settledCanvas(env) {
   const record = env.record();
   const unit = env.settings().unit ?? 'days';
   const { scenarios, rules } = settledLines(record);
   const total = env.view().totals?.settled ?? 0;
-  const given = (line) => { try { return R.scenarios(record, 1).find((s) => s.id === line.id)?.given ?? line.given; } catch { return line.given; } };
 
   const disagree = (line) => h('button.btn.sm.quiet', { type: 'button', onclick: (e) => { e.stopPropagation(); env.commentOn({ kind: 'decision', ref: line.id }, line.text, 'requirement'); } }, 'Disagree');
   const card = (line, i) => {
     const threads = threadsOn(record, 'decision', line.id);
-    return h(`article.card.soft.dc-conv${env.ui.line === line.id ? '.on' : ''}`, { style: { '--i': i }, onclick: () => env.openLine(line.id), tabIndex: 0, data: { line: line.id } },
-      h('div.dc-conv-h', footingTag(line.footing), h('b', line.text), badge(threads), line.cost ? h('span.dc-cost', short(line.cost.n, unit)) : null),
-      h('pre.gkb.dc-gwt', h('b', 'Given '), given(line), '\n', h('b', 'When  '), line.when, '\n', h('b', 'Then  '), line.then),
-      h('div.dc-conv-f', h('span.card-m', `Source: ${line.source}`), disagree(line)));
+    const { given, cost } = asShipped(record, line);
+    return h(`article.card.soft.dc-conv${env.ui.line === line.id ? '.on' : ''}`, {
+      style: { '--i': i }, tabIndex: 0, data: { line: line.id }, onclick: () => env.openLine(line.id),
+      onkeydown: (e) => { if (e.key === 'Enter' && e.target === e.currentTarget) { e.preventDefault(); e.stopPropagation(); env.openLine(line.id); } },
+    },
+      h('div.dc-conv-h', footingTag(line.footing), h('b', line.text), badge(threads), cost ? h('span.dc-cost', { title: cost.basis ?? '' }, short(cost.n, unit)) : null),
+      h('pre.gkb.dc-gwt', h('b', 'Given '), given, '\n', h('b', 'When  '), line.when, '\n', h('b', 'Then  '), line.then),
+      h('div.dc-conv-f', h('span.card-m', record.prices[line.id] ? `Priced by ${record.prices[line.id].by}. Source: ${line.source}` : `Source: ${line.source}`), disagree(line)));
   };
   const rule = (line) => {
     const threads = threadsOn(record, 'decision', line.id);
@@ -50,13 +60,20 @@ export function lineInspector(env, line) {
   const unit = env.settings().unit ?? 'days';
   const record = env.record();
   const threads = threadsOn(record, 'decision', line.id);
+  const { given, cost } = line.then ? asShipped(record, line) : {};
+  const priced = record.prices[line.id];
+  const isEng = ['engineering', 'lead'].includes(env.seat());
   return [
     h('div.sec', h('div.sec-k', h('span', line.then ? 'Scenario by convention' : 'Plain rule'), footingTag(line.footing)), h('h3', line.text),
       h('p', line.then ? 'Built in slice 1 without anyone choosing it. It never moves between slices.' : 'A rule the agents follow. It costs nothing on its own.')),
     line.then ? h('div.sec', { style: { '--d': 1 } }, h('h4', 'As a scenario'),
-      h('pre.gkb', h('b', 'Given '), line.given, '\n', h('b', 'When  '), line.when, '\n', h('b', 'Then  '), line.then),
-      line.cost ? h('p', `${long(line.cost.n, unit)}${line.cost.lo !== line.cost.hi ? ` (${line.cost.lo} to ${long(line.cost.hi, unit)})` : ''}. ${line.cost.basis ?? ''}`) : null,
+      h('pre.gkb', h('b', 'Given '), given, '\n', h('b', 'When  '), line.when, '\n', h('b', 'Then  '), line.then),
       line.screen ? h('p', `On the screen “${line.screen}”.`) : null) : null,
+    line.then && cost ? h('div.sec', { style: { '--d': 1 } }, h('h4', 'What it costs'),
+      h('div.dc-bigcost', h('b', num(cost.n)), h('span', unit), range(cost, unit) ? h('small', range(cost, unit)) : null),
+      priced ? null : h('p', cost.basis),
+      h('p.dc-by', priced ? `Corrected by ${priced.by}, ${relTime(priced.at)}: ${priced.why}` : 'Estimated by the agent. Engineering corrects it if it is off.'),
+      isEng ? h('button.btn.sm', { type: 'button', data: { k: 'dc-reprice-line' }, style: { marginTop: '8px' }, onclick: () => env.repriceLine(line, cost) }, 'Correct the price') : null) : null,
     h('div.sec', { style: { '--d': 2 } }, h('h4', 'Source'), h('p', line.source)),
     h('div.sec', { style: { '--d': 3 } }, h('h4', 'Comments'),
       threads.length ? h('div.dc-tl', threads.map((c) => h('button.dc-tli', { type: 'button', onclick: () => env.openThread(c.id) }, h('b', c.text), h('span', `${c.author}, ${c.state}`)))) : h('p', 'None. Disagree to open one.'),

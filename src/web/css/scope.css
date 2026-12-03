@@ -39,7 +39,10 @@
 @keyframes sco-in { from { opacity: 0; transform: translateY(10px) scale(.96); filter: blur(6px); } }
 .sco-card.cut { outline: 1.5px dashed var(--ink); outline-offset: 3px; }
 .sco-card.full { border-style: dashed; box-shadow: none; cursor: default; background: rgba(255, 255, 255, .7); }
-.sco-card.conv { cursor: default; box-shadow: none; background: var(--f1); border-color: var(--hair); padding: 8px 12px; }
+.sco-card.conv { cursor: pointer; box-shadow: none; background: var(--f1); border-color: var(--hair); padding: 8px 12px; }
+.sco-card.conv:hover { border-color: #b4b4b4; }
+.sco-card.conv.is-sel { border-color: var(--ink); box-shadow: 0 0 0 .5px var(--ink); background: var(--paper); }
+.sco-card.conv.is-sel .sco-cost { background: var(--f2); }
 .sco-card.open { cursor: default; box-shadow: none; border-style: dashed; color: var(--t2); }
 .sco-card-h { display: flex; align-items: center; gap: 8px; }
 .sco-card-h small { flex: 1; min-width: 0; font-size: var(--fs-xs); color: var(--t2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

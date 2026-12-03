@@ -7,7 +7,7 @@ import { stateBlock } from '../chrome.js';
 import { bump, clear, dialog, flip, h, icon, keys, modKey, plural, relTime, seatName, toast } from '../ui.js';
 import { flagName } from './common.js';
 import { long, short, range } from '../decide/words.js';
-import { badge, compose, openOnes, threadSections, threadsOfDecision } from '../decide/threads.js';
+import { badge, compose, openOnes, threadSections, threadsOfDecision, threadsOn } from '../decide/threads.js';
 import { ensureWireStyles } from '../decide/draw.js';
 import { repriceDialog } from './decide.js';
 
@@ -200,16 +200,24 @@ export default {
       el.className = 'sco-card';
       el.tabIndex = 0;
       el.dataset.key = c.key;
-      el.dataset.d = c.d?.id ?? c.s?.id ?? '';
+      el.dataset.d = c.conv ? convKey(c.s.id) : c.d?.id ?? c.s?.id ?? '';
       el.onclick = null; el.onkeydown = null; el.onpointerdown = null;
+      el.removeAttribute('title');
       if (c.conv) {
+        const key = convKey(c.s.id);
+        const priced = rec.prices[c.s.id];
+        const threads = threadsOn(rec, 'decision', c.s.id);
         el.classList.add('conv');
-        el.replaceChildren(
-          h('div.sco-card-h', h('small', 'by convention'), h('span.sco-cost', short(c.s.cost?.n ?? 0, unit))),
+        if (ui.sel === key) el.classList.add('is-sel');
+        el.replaceChildren(...[
+          h('div.sco-card-h', h('small', 'by convention'), badge(threads), h('span.sco-cost', { title: [range(c.s.cost, unit), c.s.cost?.basis].filter(Boolean).join('. ') }, short(c.s.cost?.n ?? 0, unit))),
           h('b.sco-name', c.s.title),
-          h('span.sco-src', c.s.source));
+          h('span.sco-src', c.s.source),
+          priced ? h('div.sco-tags', h('span.tag', { title: priced.why }, `priced by ${priced.by}`)) : null].filter(Boolean));
         el.setAttribute('aria-label', `${c.s.title}, by convention, ${short(c.s.cost?.n ?? 0, unit)}. Fixed in slice 1.`);
         el.title = 'Settled by convention. It never moves.';
+        el.onclick = () => select(key);
+        el.onkeydown = (e) => { if (e.target === el && e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); el.click(); } };
         return;
       }
       const d = c.d;
@@ -250,7 +258,7 @@ export default {
             : h('button.btn.sm', { type: 'button', title: 'Ship it in slice 1 (←)', onclick: (e) => { e.stopPropagation(); move(d.id, 1); } }, icon('back'), 'Now'),
           canThin ? h('button.btn.sm', { type: 'button', class: { on: thin }, title: thin ? `Ship ${chosen.name} in slice 1 again (T)` : `Ship ${thinOpt.name} first; ${chosen.name} waits in slice 2 (T)`, onclick: (e) => { e.stopPropagation(); setThin(d.id, !thin); } }, thin ? 'Ship full' : 'Ship thin') : null)].filter(Boolean));
       el.setAttribute('aria-label', `${d.title}: ${d.options.find((o) => o.id === s.option)?.name}, ${short(s.cost.n, unit)}, slice ${c.slice}${must ? ', must' : ''}`);
-      el.onclick = () => { ui.sel = ui.sel === d.id ? null : d.id; ui.thread = null; markSel(); paintRight(); };
+      el.onclick = () => select(d.id);
       el.onkeydown = (e) => {
         if (e.target !== el) return;
         if (e.key === 'ArrowRight' && c.slice === 1 && !c.full) { e.preventDefault(); e.stopPropagation(); move(d.id, 2); }
@@ -262,7 +270,14 @@ export default {
     }
 
     function markSel() {
-      for (const el of els.values()) el.classList.toggle('is-sel',el.dataset.d === ui.sel && !el.classList.contains('conv'));
+      for (const el of els.values()) el.classList.toggle('is-sel', el.dataset.d === ui.sel);
+    }
+    /** A card is picked, or put down: a decision by its id, a line settled by convention by `conv:id`. */
+    function select(key) {
+      ui.sel = ui.sel === key ? null : key;
+      ui.thread = null;
+      markSel();
+      paintRight();
     }
 
     // ---------- drag between slices ----------
@@ -367,7 +382,7 @@ export default {
         const d = decisionById(e.args?.decision);
         if (e.op === 'set-slice') return `moved “${d?.title ?? e.args.decision}” to slice ${e.args.slice}${e.args.with?.length ? `, with ${plural(e.args.with.length, 'dependent')}` : ''}`;
         if (e.op === 'set-thin') return `${e.args.thin ? 'shipped' : 'stopped shipping'} “${d?.title ?? e.args.decision}” thin`;
-        if (e.op === 'reprice') return `priced “${d?.options.find((o) => o.id === e.args.option)?.name ?? e.args.option}” at ${long(e.args.n, settings().unit)}: ${e.args.why}`;
+        if (e.op === 'reprice') return `priced “${e.args.scenario ? lineName(e.args.scenario) : d?.options.find((o) => o.id === e.args.option)?.name ?? e.args.option}” at ${long(e.args.n, settings().unit)}: ${e.args.why}`;
         if (e.op === 'sign-off') return `signed off ${flagName(e.args.flag).toLowerCase()} on “${d?.options.find((o) => o.id === e.args.option)?.name ?? e.args.option}”`;
         if (e.op === 'exception') return `granted an exception: ${e.args.why}`;
         return e.op;
@@ -391,7 +406,8 @@ export default {
         ui.thread = null;
       }
       const d = ui.sel && decisionById(ui.sel);
-      clear(right, d ? cardInspector(d) : overview());
+      const s = ui.sel && v.scenarios[1].find((x) => x.kind === 'settled' && convKey(x.id) === ui.sel);
+      clear(right, d ? cardInspector(d) : s ? conventionInspector(s) : overview());
       right.scrollTop = keep;
     }
 
@@ -459,16 +475,44 @@ export default {
           return h('li', h('i.dc-st', { data: { s: done ? 'done' : 'open' } }), h('span', h('b', `${flagName(f)}: ${name}`), h('small', done ? `Signed off by ${done.by}, ${relTime(done.at)}` : eng ? 'Needs your sign-off before hand-off' : 'Waiting on engineering')),
             !done && eng ? h('button.btn.sm', { type: 'button', onclick: () => actions.applyOp('signOff', s.id, s.option, f) }, 'Sign off') : null);
         })) : h('p', 'Nothing in slice 1 needs a sign-off. A flagged option in slice 2 needs none yet.'),
-        prices.length ? h('ul.sco-prices', prices.map(([k, p]) => {
-          const [di, oi] = k.split('/');
-          const d = decisionById(di);
-          return h('li', h('b', `${d?.options.find((o) => o.id === oi)?.name ?? oi}: ${long(p.n, unit)}`), h('small', `${p.by}, ${relTime(p.at)}: ${p.why}`));
-        })) : null,
+        prices.length ? h('ul.sco-prices', prices.map(([k, p]) => h('li', h('b', `${pricedName(k)}: ${long(p.n, unit)}`), h('small', `${p.by}, ${relTime(p.at)}: ${p.why}`)))) : null,
         rec.exceptions.length ? h('ul.sco-prices', rec.exceptions.map((x) => h('li', h('b', `Exception${x.over != null ? ` for up to ${long(x.over, unit)} over` : ''}`), h('small', `${x.by}, ${relTime(x.at)}: ${x.why}`)))) : null,
         t.over && !ex ? (eng
           ? h('button.btn.sm', { type: 'button', style: { marginTop: '10px' }, onclick: exceptionDialog }, 'Grant an exception')
           : h('p.dc-note', 'Only engineering can let a slice go over, by exception with a reason.')) : null,
         eng ? h('p.dc-note', 'Select a card to correct its price.') : null);
+    }
+
+    /** What a kept price is for: an option's key is "decision/option", a line settled by convention is its id alone. */
+    function pricedName(key) {
+      if (!key.includes('/')) return lineName(key);
+      const [di, oi] = key.split('/');
+      return decisionById(di)?.options.find((o) => o.id === oi)?.name ?? oi;
+    }
+    function lineName(id) {
+      return record()?.stage.decisions?.settled?.find((l) => l.id === id)?.text ?? id;
+    }
+
+    /** A card settled by convention: it never moves, but engineering prices it like any other. */
+    function conventionInspector(s) {
+      const rec = view().record;
+      const unit = settings().unit ?? 'days';
+      const priced = rec.prices[s.id];
+      const title = lineName(s.id);
+      const threads = threadsOn(rec, 'decision', s.id);
+      return [
+        h('div.sec', h('div.sec-k', h('span', 'By convention, slice 1'), h('button.lk', { type: 'button', onclick: () => select(ui.sel) }, 'Close')),
+          h('h3', title),
+          h('pre.gkb.dc-gwt', h('b', 'Given '), s.given, '\n', h('b', 'When  '), s.when, '\n', h('b', 'Then  '), s.then),
+          h('p', `Nobody decides it, and it never moves between slices. Source: ${s.source}`)),
+        h('div.sec', { style: { '--d': 1 } }, h('h4', 'Price'),
+          h('ul.sco-ships', h('li', h('b', long(s.cost.n, unit)), h('em', range(s.cost, unit)), priced ? null : h('small', s.cost.basis))),
+          h('p', priced ? `Corrected by ${priced.by}: ${priced.why}` : 'Estimated by the agent.'),
+          isEng() ? h('button.btn.sm', { type: 'button', data: { k: 'sco-reprice-line' }, style: { marginTop: '8px' }, onclick: () => repriceDialog(actions, { id: s.id, title }, null, s.cost, unit) }, 'Correct the price') : null),
+        h('div.sec', { style: { '--d': 2 } }, h('h4', threads.length ? `Comments (${openOnes(threads).length} open)` : 'Comments'),
+          threads.length ? h('div.dc-tl', threads.map((c) => h('button.dc-tli', { type: 'button', onclick: () => { ui.thread = c.id; paintRight(); } }, h('b', c.text), h('span', `${c.author} · ${c.state}`)))) : h('p', 'None. Disagree to open one.'),
+          h('button.btn.sm', { type: 'button', style: { marginTop: '10px' }, onclick: async () => { const id = await compose(actions, { on: { kind: 'decision', ref: s.id }, about: title, kind: 'requirement' }); if (id) { ui.thread = id; paintRight(); } } }, icon('plus'), 'Disagree')),
+      ];
     }
 
     function cardInspector(d) {
@@ -531,4 +575,5 @@ export default {
 };
 
 const num = (n) => String(Math.round(Number(n) * 100) / 100);
+const convKey = (id) => `conv:${id}`;
 const safe = (fn, fallback) => { try { return fn(); } catch { return fallback; } };

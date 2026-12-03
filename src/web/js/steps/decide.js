@@ -59,6 +59,7 @@ export default {
       view, record, settings, seat, look, kits: () => S().kits,
       repaint: () => paint(true),
       openFact, pickAnswer, factPrimary, askFact, openThread, openLine, selectOption, choose, commentOn,
+      repriceLine: (line, cost) => repriceDialog(actions, { id: line.id, title: line.text }, null, cost, settings().unit ?? 'days'),
     };
     const tctx = { ...ctx, repaint: () => paint(true) };
 
@@ -679,14 +680,14 @@ export default {
 const num = (n) => String(Math.round(Number(n) * 100) / 100);
 const safe = (fn, fallback) => { try { return fn(); } catch { return fallback; } };
 
-/** Engineering corrects a price, with a reason. */
+/** Engineering corrects a price, with a reason. With `o` null, `d` is a scenario settled by convention: { id, title }. */
 export async function repriceDialog(actions, d, o, cost, unit) {
   const n = h('input.in', { type: 'number', min: '0', step: '0.25', value: String(cost.n), attrs: { 'aria-label': `New price in ${unit}` } });
   const why = h('textarea.ta', { attrs: { rows: 3, 'aria-label': 'Why', placeholder: 'What the estimate missed' } });
   const value = await dialog({
     title: 'Correct the price',
-    sub: `${d.title}: ${o.name}. Now ${long(cost.n, unit)}${cost.basis ? `, from: ${cost.basis}` : ''}.`,
-    body: h('div.dc-compose', h('div.field', h('label', `New price, in ${unit}`), n), h('div.field', h('label', 'Why'), why, h('small', 'The correction carries your name. Product sees it on the option.'))),
+    sub: `${o ? `${d.title}: ${o.name}.` : `${d.title.replace(/\.$/, '')}.`} Now ${long(cost.n, unit)}${cost.basis ? `, from: ${cost.basis}` : ''}.`,
+    body: h('div.dc-compose', h('div.field', h('label', `New price, in ${unit}`), n), h('div.field', h('label', 'Why'), why, h('small', `The correction carries your name. Product sees it on the ${o ? 'option' : 'line'}.`))),
     actions: [{ label: 'Cancel' }, { label: 'Save the price', primary: true, on: () => {
       const v = Number(n.value);
       if (!Number.isFinite(v) || v < 0) throw new Error('A price is a number of zero or more.');
@@ -695,5 +696,5 @@ export async function repriceDialog(actions, d, o, cost, unit) {
     } }],
   });
   if (!value) return null;
-  return actions.applyOp('reprice', d.id, o.id, value.n, value.why);
+  return actions.applyOp('reprice', d.id, o?.id ?? null, value.n, value.why);
 }
