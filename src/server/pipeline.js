@@ -3,7 +3,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { drawPictures, folders, writeScreensManifest } from './review.js';
-import { RECORD_STAGES, actor, emit, runStage, update, useCore } from './stage.js';
+import { readSpecKit } from './prompt.js';
+import { runSpecKit } from './speckit.js';
+import { RECORD_STAGES, actor, emit, routeFor, runStage, update, useCore } from './stage.js';
 import { freeFeatureId, featureDir, saveRecord, writeFileAtomic, writeJson } from './store.js';
 
 // Which switch of `playbook.steps` turns a stage on. `ground` always runs: every later stage reads it.
@@ -124,6 +126,16 @@ export async function runPipeline(ctx, { from, to, auto = false } = {}) {
         if (why) {
           result.waiting = { stage, why };
           emit(ctx, 'note', stage, `stopping before ${stage}: ${why}. Decide them, or run with --auto.`);
+          break;
+        }
+      }
+      // An option of the decide round: Spec Kit's specify and clarify run first, and decisions is given what they wrote.
+      if (stage === 'decisions' && routeFor(ctx, 'decisions').speckit && !readSpecKit(ctx.projectDir, ctx.featureId)) {
+        const before = await runSpecKit(ctx);
+        result.ran.push(before);
+        if (!before.ok) {
+          result.ok = false;
+          result.stopped = { stage: 'speckit', why: before.errors.slice(-5).join('; ') };
           break;
         }
       }

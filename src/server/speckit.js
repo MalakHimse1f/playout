@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { askForShape, emit, recordRun, routeFor } from './stage.js';
-import { featureDir, readJson, readText, writeFileAtomic, writeJson } from './store.js';
+import { featureDir, readText, writeFileAtomic, writeJson } from './store.js';
 
 const VENDOR = fileURLToPath(new URL('../../vendor/spec-kit/', import.meta.url));
 
@@ -38,14 +38,6 @@ Do this, in order:
 Your final reply is one JSON value and nothing else, in the shape you are given: the queue of questions, each with two to five mutually exclusive options, the option you recommend and why, and the taxonomy category it came from. \`deferred\` lists what you left out because of the limit of five.`;
 
 export const specKitDir = (ctx) => path.join(featureDir(ctx.projectDir, ctx.featureId), 'speckit');
-
-/** What Spec Kit wrote for this feature, or null when it has not run. */
-export function readSpecKit(projectDir, featureId) {
-  const dir = path.join(featureDir(projectDir, featureId), 'speckit');
-  const spec = readText(path.join(dir, 'spec.md'));
-  const clarify = readJson(path.join(dir, 'clarify.json'), null);
-  return spec && clarify ? { spec, questions: clarify.questions, deferred: clarify.deferred } : null;
-}
 
 function prepare(ctx) {
   const dir = specKitDir(ctx);

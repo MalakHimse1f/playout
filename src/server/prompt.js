@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { hasSources, readJson, readText, repoFiles } from './store.js';
+import { featureDir, hasSources, readJson, readText, repoFiles } from './store.js';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 // Stages that write or read wireframes get the format.
@@ -126,6 +126,32 @@ function screensOf(layout, ids, { drawn }) {
     .map((s) => pick(s, ['id', 'name', 'route', 'scenarios', ...(drawn ? ['setup', 'states'] : [])]));
 }
 
+/** What Spec Kit wrote for this feature (see speckit.js), or null when it has not run. */
+export function readSpecKit(projectDir, featureId) {
+  const dir = path.join(featureDir(projectDir, featureId), 'speckit');
+  const spec = readText(path.join(dir, 'spec.md'));
+  const clarify = readJson(path.join(dir, 'clarify.json'), null);
+  return spec && clarify ? { spec, questions: clarify.questions, deferred: clarify.deferred } : null;
+}
+
+function specKitBlock(project, record) {
+  const kit = readSpecKit(project.dir, record.id);
+  if (!kit) return null;
+  return [
+    '## From Spec Kit',
+    "Spec Kit's `specify` and `clarify` commands ran on this brief before you. Use what they wrote:",
+    '- Every functional requirement and acceptance scenario in its spec is behavior the brief requires. Each ends as a decision or as a settled line.',
+    '- Each clarifying question is a candidate decision. Keep it only if it passes the three tests of a decision; you still price and draw its options. A question that fails the tests is settled with the recommended answer, with "Spec Kit clarify" in its `source`.',
+    '- Its edge cases are candidates for the edges a rule states in its Then.',
+    '',
+    '### Its spec',
+    kit.spec.trim(),
+    '',
+    '### Its clarifying questions',
+    JSON.stringify({ questions: kit.questions, deferred: kit.deferred }),
+  ].join('\n');
+}
+
 // ---------- the prompt ----------
 
 const block = (title, value) => {
@@ -192,6 +218,7 @@ const INPUTS = {
       block('unit', unit(project)),
       block('required_states', project.settings.playbook?.required_states ?? []),
       block('signoff', project.settings.playbook?.signoff ?? []),
+      specKitBlock(project, record),
       extra.noWires ? block('this reply', 'Leave out every `wire`. The wireframes are asked for separately, one decision at a time.') : null,
     ];
   },
