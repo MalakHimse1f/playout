@@ -1,0 +1,188 @@
+// The command line. Progress goes to stderr, results to stdout.
+import fs from 'node:fs';
+import path from 'node:path';
+import { parseArgs } from 'node:util';
+
+import { runAttempt } from './attempt.js';
+import { runBuild } from './build.js';
+import { createFeature, exportOutputs, runPipeline } from './pipeline.js';
+import { runChecks } from './review.js';
+import { openContext, useDetect } from './stage.js';
+import { addProject, listProjects, readJson, readText } from './store.js';
+
+const USAGE = `Usage: playout <command> [options]
+
+  serve [--port N] [--share] [--open] [<dir> <feature>]   the web app (also: playout with no command)
+  init <dir> [--name N] [--kit K] [--targets iphone/portrait,duo/closed]
+  projects
+  new <dir> --brief <file|text> [--title T] [--id ID]
+  run <dir> <feature> [--from S] [--to S] [--auto] [--config routing.json]
+  build <dir> <feature> [--config routing.json] [--all]    --all also builds orders marked for a person
+  review <dir> <feature> [--config routing.json]
+  export <dir> <feature>
+  attempt --scaffold <dir> --sample <dir> --out <dir> --config <file> [--id ID] [--to S]
+  providers                                               what is installed and signed in
+
+  --json   print the result as JSON`;
+
+const text = { type: 'string' };
+const flag = { type: 'boolean' };
+const OPTIONS = {
+  port: text, share: flag, open: flag, name: text, kit: text, targets: text, brief: text, title: text, id: text,
+  from: text, to: text, auto: flag, config: text, all: flag, scaffold: text, sample: text, out: text, json: flag, help: flag,
+};
+
+class UsageError extends Error {}
+
+const required = (value, what) => {
+  if (!value) throw new UsageError(`missing ${what}`);
+  return value;
+};
+
+/** "iphone,duo/closed,duo/open-landscape" → targets with their states; a bare target gets its usual states. */
+export function parseTargets(list) {
+  if (!list) return undefined;
+  const targets = new Map();
+  for (const item of list.split(',').map((s) => s.trim()).filter(Boolean)) {
+    const [id, state] = item.split('/');
+    const states = targets.get(id) ?? [];
+    if (state) states.push(state);
+    targets.set(id, states);
+  }
+  return [...targets].map(([id, states]) => (states.length ? { id, states } : id));
+}
+
+function routingFrom(file) {
+  if (!file) return undefined;
+  const config = readJson(path.resolve(file));
+  return config.routing ?? config;
+}
+
+const progress = (event) => process.stderr.write(`[${event.stage}] ${event.text}\n`);
+
+function context(args, values, signal) {
+  const dir = required(args[0], '<dir>');
+  return openContext(dir, required(args[1], '<feature>'), { routing: routingFrom(values.config), onEvent: progress, signal });
+}
+
+const seconds = (ms) => `${Math.round(ms / 1000)} s`;
+const runLine = (r) => `${r.ok ? 'ok    ' : 'FAILED'} ${r.stage.padEnd(10)} ${seconds(r.ms).padStart(6)} ${String(r.usage.total).padStart(9)} tokens${r.note ? `  ${r.note}` : ''}`;
+
+function checkLines(review) {
+  return [
+    ...review.checks.map((c) => `${c.ok ? 'ok    ' : 'FAILED'} ${c.name.padEnd(8)} ${seconds(c.ms)}`),
+    review.checks.length ? null : 'no check commands: add "checks" to .playout/playout.json',
+    review.parts ? `parts  ${review.parts.found} of ${review.parts.total} found in the source` : null,
+    review.shots ? `shots  ${review.shots.ok} of ${review.shots.total} taken` : null,
+    review.review?.verdict ? `review ${review.review.verdict}, ${review.review.findings.length} finding(s)` : null,
+  ].filter(Boolean);
+}
+
+/** The web server is a separate module; until it exists there is nothing to serve. */
+async function serve(args, values) {
+  const module = new URL('./http.js', import.meta.url);
+  if (!fs.existsSync(module)) return { ok: false, data: { error: 'web app not built yet' }, lines: ['web app not built yet'] };
+  const { startServer } = await import(module.href);
+  await startServer({ port: values.port ? Number(values.port) : undefined, share: values.share, open: values.open, projectDir: args[0], featureId: args[1] });
+  return { ok: true, lines: [] };
+}
+
+const COMMANDS = {
+  '': (args, values) => serve(args, { ...values, open: true }),
+  serve,
+
+  init(args, values) {
+    if (!args[0] && !values.name) throw new UsageError('missing <dir> (or --name for a project without a repository)');
+    const existed = args[0] && fs.existsSync(path.join(args[0], '.playout', 'playout.json'));
+    const project = addProject(args[0], { name: values.name, kit: values.kit, targets: parseTargets(values.targets) });
+    const note = existed ? 'kept the existing .playout/ files; edit playout.json to change them' : 'next: describe the product in .playout/PROJECT.md';
+    return { ok: true, data: { dir: project.dir, name: project.name }, lines: [`${project.name}: ${project.dir}`, note] };
+  },
+
+  projects() {
+    const projects = listProjects();
+    return { ok: true, data: projects, lines: projects.length ? projects.map((p) => `${p.name}\t${p.dir}`) : ['no projects yet: playout init <dir>'] };
+  },
+
+  async new(args, values) {
+    const dir = required(args[0], '<dir>');
+    const given = required(values.brief, '--brief');
+    const isFile = !given.includes('\n') && fs.statSync(given, { throwIfNoEntry: false })?.isFile();
+    const record = await createFeature(path.resolve(dir), { brief: isFile ? readText(given) : given, title: values.title, id: values.id });
+    return { ok: true, data: record, lines: [record.id] };
+  },
+
+  async run(args, values, signal) {
+    const result = await runPipeline(context(args, values, signal), { from: values.from, to: values.to, auto: values.auto });
+    const end = result.stopped ? `stopped at ${result.stopped.stage}: ${result.stopped.why}` : result.waiting ? `waiting before ${result.waiting.stage}: ${result.waiting.why}` : 'done';
+    return { ok: result.ok, data: result, lines: [...result.ran.map(runLine), end] };
+  },
+
+  async build(args, values, signal) {
+    const result = await runBuild(context(args, values, signal), { standIn: values.all });
+    const lines = [
+      ...result.entries.map(runLine),
+      `built: ${result.built.join(', ') || 'nothing'}`,
+      result.skipped.length ? `left for a person: ${result.skipped.join(', ')}` : null,
+      result.stopped ? `stopped: ${result.stopped.why}` : null,
+    ].filter(Boolean);
+    return { ok: result.ok, data: result, lines };
+  },
+
+  async review(args, values, signal) {
+    const result = await runChecks(context(args, values, signal));
+    return { ok: result.checks.every((c) => c.ok), data: result, lines: checkLines(result) };
+  },
+
+  async export(args, values) {
+    const folder = await exportOutputs(context(args, values));
+    return { ok: true, data: { out: folder }, lines: [folder] };
+  },
+
+  async attempt(args, values, signal) {
+    for (const name of ['scaffold', 'sample', 'out', 'config']) required(values[name], `--${name}`);
+    const { scaffold, sample, out, config, id, to } = values;
+    const result = await runAttempt({ scaffold, sample, out, config, id, to, onEvent: progress, signal });
+    const lines = [
+      ...result.stages.map(runLine),
+      ...result.checks.map((c) => `${c.ok ? 'ok    ' : 'FAILED'} check ${c.name} ${seconds(c.ms)}`),
+      `total  ${seconds(result.ms)}, ${result.tokens.total} tokens${result.cost_usd === null ? '' : `, $${result.cost_usd.toFixed(2)}`}`,
+      result.failure ? `failed at ${result.failure.at}: ${result.failure.error}` : null,
+      path.join(path.resolve(out), 'attempt.json'),
+    ].filter(Boolean);
+    return { ok: result.ok, data: result, lines };
+  },
+
+  async providers() {
+    const found = await (await useDetect({}))();
+    const lines = found.map((p) => `${p.available ? 'yes' : 'no '}  ${p.id.padEnd(12)} ${(p.version ?? '').padEnd(14)} ${p.note ?? ''}`);
+    return { ok: true, data: found, lines };
+  },
+};
+
+/** @returns {Promise<number>} the exit code */
+export async function main(argv) {
+  const interrupt = new AbortController();
+  // The first Ctrl+C stops the agent and lets the run record what happened; the second one quits.
+  const onInterrupt = () => (interrupt.signal.aborted ? process.exit(130) : interrupt.abort());
+  try {
+    const { values, positionals } = parseArgs({ args: argv, options: OPTIONS, allowPositionals: true });
+    const [name = '', ...args] = positionals;
+    if (values.help || name === 'help') {
+      process.stdout.write(`${USAGE}\n`);
+      return 0;
+    }
+    if (!Object.hasOwn(COMMANDS, name)) throw new UsageError(`unknown command "${name}"`);
+    if (!['', 'serve'].includes(name)) process.on('SIGINT', onInterrupt);
+    const result = await COMMANDS[name](args, values, interrupt.signal);
+    if (values.json && result.data !== undefined) process.stdout.write(`${JSON.stringify(result.data, null, 2)}\n`);
+    else if (result.lines.length) process.stdout.write(`${result.lines.join('\n')}\n`);
+    return result.ok ? 0 : 1;
+  } catch (error) {
+    const usage = error instanceof UsageError || error.code?.startsWith('ERR_PARSE_ARGS');
+    process.stderr.write(`playout: ${error.message}\n${usage ? `\n${USAGE}\n` : ''}`);
+    return usage ? 2 : 1;
+  } finally {
+    process.removeListener('SIGINT', onInterrupt);
+  }
+}

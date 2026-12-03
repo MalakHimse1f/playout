@@ -1,0 +1,98 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { runBuild } from '../../src/server/build.js';
+import { runPipeline } from '../../src/server/pipeline.js';
+import { makeFeature, outputs, readOut, reply, usage } from './helpers.js';
+
+/** A feature with its three work orders: form and history side by side, then streak, which is a person's. */
+async function planned(t, { build, ...options } = {}) {
+  let running = 0;
+  const seen = { most: 0 };
+  const agent = async (opts) => {
+    seen.most = Math.max(seen.most, ++running);
+    await new Promise((resolve) => setImmediate(resolve));
+    running -= 1;
+    return typeof build === 'function' ? build(opts) : reply(build ?? outputs.build);
+  };
+  const feature = await makeFeature(t, { ...options, script: { build: agent } });
+  assert.equal((await runPipeline(feature.ctx, { auto: true })).ok, true);
+  const calls = () => feature.agent.calls.filter((c) => c.stage === 'build');
+  return { ...feature, calls, seen };
+}
+
+const covered = (result) => result.entries.map((e) => e.note);
+
+test('per-order: one writing agent per order, a wave side by side, and a person\'s order left alone', async (t) => {
+  const { ctx, calls, seen, dir, events } = await planned(t, {
+    over: { checks: { build: 'tools/build.sh', test: 'node tools/test.mjs', screens: 'node tools/shots.mjs && echo done', allow: ['xcrun'] } },
+  });
+  const result = await runBuild(ctx);
+
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.built, ['form', 'history']);
+  assert.deepEqual(result.skipped, ['streak']);
+  assert.deepEqual(covered(result), ['orders: form', 'orders: history']);
+  assert.equal(seen.most, 2);
+  const [first] = calls();
+  assert.equal(first.tools, 'write');
+  assert.equal(first.cwd, dir);
+  assert.deepEqual(first.commands, ['tools/build.sh', 'node tools/test.mjs', 'xcrun']);
+  assert.ok(events.some((e) => e.type === 'note' && /put it in a script/.test(e.text)));
+  assert.match(first.system, /# The wireframe format/);
+  assert.match(first.prompt, /## wireframes\n\[\{"id":"habit-form"/);
+  assert.match(first.prompt, /AGENTS\.md is the law/);
+  assert.doesNotMatch(first.prompt, /"id":"history-list"/, 'only the parts and screens of this order');
+  assert.deepEqual([ctx.record.orders.form.state, ctx.record.orders.history.state, ctx.record.orders.streak.state], ['done', 'done', 'draft']);
+  assert.deepEqual(JSON.parse(readOut(ctx, 'out/builds.json')).map((b) => b.orders), [['form'], ['history']]);
+  assert.deepEqual(ctx.record.runs.at(-1).usage, usage);
+});
+
+test('inflight 1 builds one order at a time, and done orders are not built again', async (t) => {
+  const { ctx, calls, seen } = await planned(t, { over: { playbook: { inflight: 1 } } });
+  await runBuild(ctx);
+  assert.equal(seen.most, 1);
+  const again = await runBuild(ctx, { standIn: true });
+  assert.deepEqual(again.built, ['streak']);
+  assert.equal(calls().length, 3);
+});
+
+test('waves: one call per wave; single: one call for everything', async (t) => {
+  const waves = await planned(t, { routing: { build: { mode: 'waves' } } });
+  assert.deepEqual(covered(await runBuild(waves.ctx, { standIn: true })), ['orders: form, history', 'orders: streak']);
+
+  const single = await planned(t, { routing: { build: { mode: 'single' } } });
+  const result = await runBuild(single.ctx, { standIn: true });
+  assert.equal(result.entries.length, 1);
+  assert.deepEqual([...result.built].sort(), ['form', 'history', 'streak']);
+
+  const unknown = await planned(t, { routing: { build: { mode: 'swarm' } } });
+  await assert.rejects(runBuild(unknown.ctx), /use per-order, waves, single/);
+});
+
+test('an order that comes back not done stops the build and keeps its question', async (t) => {
+  const stuck = { ...outputs.build, done: false, summary: 'The week is not defined.', checks: [], questions: ['When does a week start?'] };
+  const { ctx, calls } = await planned(t, { build: (opts) => reply(opts.prompt.includes('Build the form') ? stuck : outputs.build) });
+  const result = await runBuild(ctx, { standIn: true });
+
+  assert.equal(result.ok, false);
+  assert.deepEqual(result.stopped.orders, ['form']);
+  assert.match(result.stopped.why, /week is not defined/);
+  assert.deepEqual(result.built, ['history']);
+  assert.equal(calls().length, 2, 'streak waits on the failed order and is never started');
+  assert.equal(ctx.record.orders.form.state, 'question');
+  assert.deepEqual((await runBuild(ctx, { standIn: true })).skipped, ['form', 'streak']);
+});
+
+test('a bad reply is repaired without write access, since the work is already on disk', async (t) => {
+  const { ctx, calls } = await planned(t, {
+    routing: { build: { mode: 'single' } },
+    build: (opts) => reply(opts.tools === 'write' ? 'I built it all.' : outputs.build),
+  });
+  const result = await runBuild(ctx);
+  assert.equal(result.ok, true);
+  assert.equal(result.entries[0].tries, 2);
+  assert.equal(calls()[1].tools, 'none');
+  assert.equal(calls()[1].commands, undefined);
+  assert.doesNotMatch(calls()[1].prompt, /## work orders/);
+});

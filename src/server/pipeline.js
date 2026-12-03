@@ -1,0 +1,180 @@
+// The stages in order, the stand-in product manager for unattended runs, and the rendered outputs.
+import fs from 'node:fs';
+import path from 'node:path';
+
+import { drawPictures, folders, writeScreensManifest } from './review.js';
+import { RECORD_STAGES, actor, emit, runStage, update, useCore } from './stage.js';
+import { freeFeatureId, featureDir, saveRecord, writeFileAtomic, writeJson } from './store.js';
+
+// Which switch of `playbook.steps` turns a stage on. `ground` always runs: every later stage reads it.
+const STEP_OF = { research: 'research', facts: 'decide', decisions: 'decide', layout: 'layout', plan: 'backlog' };
+const standInActor = () => actor('auto', 'product');
+const MAX_CHOICES = 200;
+const MAX_CUT_ROUNDS = 20;
+
+export async function createFeature(projectDir, { brief, title, id, size = 'feature', deps } = {}) {
+  if (!brief?.trim()) throw new Error('a feature needs a brief');
+  const core = await useCore({ deps });
+  title ||= brief.trim().split('\n')[0].replace(/^#+\s*/, '').slice(0, 80);
+  if (id && fs.existsSync(featureDir(projectDir, id))) throw new Error(`feature "${id}" exists already: choose another --id`);
+  const { record, log } = core.newRecord({ id: id || freeFeatureId(projectDir, title), title, brief, size, ...actor('playout', 'product') });
+  saveRecord(projectDir, record, log);
+  return record;
+}
+
+export function stagesBetween(settings, from = RECORD_STAGES[0], to = RECORD_STAGES.at(-1)) {
+  const [first, last] = [from, to].map((name) => {
+    const index = RECORD_STAGES.indexOf(name);
+    if (index === -1) throw new Error(`unknown stage "${name}": use one of ${RECORD_STAGES.join(', ')}`);
+    return index;
+  });
+  if (first > last) throw new Error(`--from ${from} comes after --to ${to}`);
+  const steps = settings.playbook?.steps;
+  return RECORD_STAGES.slice(first, last + 1).filter((stage) => !steps || !STEP_OF[stage] || steps.includes(STEP_OF[stage]));
+}
+
+// ---------- the stand-in product manager ----------
+
+function confirmProposed(ctx, core) {
+  for (const fact of ctx.record.stage.facts?.facts ?? []) {
+    if (ctx.record.facts[fact.id]) continue;
+    // Product cannot confirm an answer that waits on engineering, and the stand-in signs nothing.
+    const answer = [fact.answers.find((a) => a.id === fact.proposed), ...fact.answers].find((a) => a && !a.needs_eng);
+    if (!answer) throw new Error(`every answer to "${fact.q}" needs engineering: have engineering confirm one, then run again`);
+    update(ctx, (record) => core.confirmFact(record, fact.id, answer.id, standInActor()));
+    const why = answer.id === fact.proposed ? '' : ` (the proposed "${fact.proposed}" needs engineering)`;
+    emit(ctx, 'auto', 'facts', `${fact.id}: ${answer.id}${why}`);
+  }
+}
+
+/** Decisions on the path that nobody has chosen yet, in order. */
+const undecided = (core, record) => core.path(record).filter((decision) => !record.choices[decision.id]);
+
+function chooseProposed(ctx, core) {
+  for (let round = 0; round < MAX_CHOICES; round++) {
+    // The path is read again after every choice: a choice can add or drop decisions.
+    const [decision] = undecided(core, ctx.record);
+    if (!decision) return;
+    const wanted = [decision.options.find((o) => o.id === decision.proposed), decision.options.find((o) => o.thin), ...decision.options];
+    const option = wanted.find((o) => o && !core.optionView(ctx.record, decision, o).ruledOut);
+    if (!option) throw new Error(`every option of "${decision.title}" is ruled out: change the answers that rule them out`);
+    update(ctx, (record) => core.choose(record, decision.id, option.id, standInActor()));
+    const why = option.id === decision.proposed ? '' : ` (the proposed "${decision.proposed}" is ruled out)`;
+    emit(ctx, 'auto', 'decisions', `${decision.id}: ${option.id}${why}`);
+  }
+  throw new Error('the decision path keeps changing: look for effects that add and drop each other');
+}
+
+/** Cuts until slice 1 fits the allowance. Grants no exception and signs nothing off. */
+function cutToFit(ctx, core) {
+  const totals = () => core.totals(ctx.record, ctx.project.settings);
+  for (let round = 0; round < MAX_CUT_ROUNDS && totals().over; round++) {
+    const cuts = core.fitCut(ctx.record, ctx.project.settings);
+    if (cuts.stuck || !cuts.length) break;
+    for (const cut of cuts) {
+      update(ctx, (record) =>
+        cut.action === 'thin' ? core.setThin(record, cut.decision, true, standInActor()) : core.setSlice(record, cut.decision, 2, standInActor()),
+      );
+      emit(ctx, 'auto', 'scope', `${cut.decision}: ${cut.action === 'thin' ? 'thin version' : 'later slice'} (saves ${cut.saves})`);
+    }
+  }
+  const { slice1, allowance, over, unit } = totals();
+  if (!over) return;
+  throw new Error(
+    `slice 1 is ${slice1} ${unit} against an allowance of ${allowance} and no cut brings it within. Raise "allowance" in .playout/playout.json, grant an exception, or cut by hand.`,
+  );
+}
+
+/** Everything the stand-in has to have done before `stage` can run. */
+function standIn(ctx, core, stage) {
+  const reached = (name) => RECORD_STAGES.indexOf(stage) > RECORD_STAGES.indexOf(name);
+  if (reached('facts')) confirmProposed(ctx, core);
+  if (reached('decisions') && ctx.record.stage.decisions) {
+    chooseProposed(ctx, core);
+    cutToFit(ctx, core);
+  }
+}
+
+/** Why an attended run has to wait for people before `stage`, or null. */
+function waitingFor(ctx, core, stage) {
+  const { record } = ctx;
+  if (stage === 'decisions' && record.stage.facts?.facts.some((f) => !record.facts[f.id])) return 'the facts need a confirmed answer';
+  if ((stage === 'layout' || stage === 'plan') && record.stage.decisions && undecided(core, record).length) return 'decisions are still open';
+  return null;
+}
+
+// ---------- the run ----------
+
+/**
+ * @param {object} ctx
+ * @param {{ from?: string, to?: string, auto?: boolean }} [options] `auto` takes the proposed answers and cuts to the allowance
+ * @returns {Promise<{ ok: boolean, ran: object[], stopped: null|{ stage: string, why: string }, waiting: null|{ stage: string, why: string } }>}
+ */
+export async function runPipeline(ctx, { from, to, auto = false } = {}) {
+  const core = await useCore(ctx);
+  const stages = stagesBetween(ctx.project.settings, from, to);
+  const result = { ok: true, ran: [], stopped: null, waiting: null };
+  let current = stages[0];
+  try {
+    for (const stage of stages) {
+      current = stage;
+      if (auto) standIn(ctx, core, stage);
+      else {
+        const why = waitingFor(ctx, core, stage);
+        if (why) {
+          result.waiting = { stage, why };
+          emit(ctx, 'note', stage, `stopping before ${stage}: ${why}. Decide them, or run with --auto.`);
+          break;
+        }
+      }
+      const entry = await runStage(ctx, stage);
+      result.ran.push(entry);
+      if (!entry.ok) {
+        result.ok = false;
+        result.stopped = { stage, why: entry.errors.slice(-5).join('; ') };
+        break;
+      }
+    }
+    // The last stage may be one the stand-in still has to answer.
+    const done = result.ran.at(-1);
+    if (auto && result.ok && done) standIn(ctx, core, RECORD_STAGES[RECORD_STAGES.indexOf(done.stage) + 1] ?? done.stage);
+  } catch (error) {
+    result.ok = false;
+    result.stopped = { stage: current, why: error.message };
+  }
+  if (result.stopped) emit(ctx, 'note', result.stopped.stage, `stopped: ${result.stopped.why}`);
+  try {
+    await exportOutputs(ctx);
+  } catch (error) {
+    if (result.ok) {
+      result.ok = false;
+      result.stopped = { stage: 'export', why: error.message };
+    }
+    emit(ctx, 'note', 'export', `outputs were not written: ${error.message}`);
+  }
+  return result;
+}
+
+/** Renders everything the record allows so far into the feature's out/ folder. Returns that folder. */
+export async function exportOutputs(ctx) {
+  const core = await useCore(ctx);
+  const { record, project } = ctx;
+  const { out } = folders(ctx);
+  const file = (name) => path.join(out, name);
+  writeJson(file('record.json'), record);
+  if (record.stage.decisions) {
+    writeFileAtomic(file('spec.md'), core.renderSpec(record, project.settings));
+    writeFileAtomic(file('slice.feature'), core.renderFeature(record, project.settings));
+    writeFileAtomic(file('brief.md'), core.renderBrief(record, project.settings));
+  }
+  if (record.stage.plan) {
+    writeJson(file('backlog.json'), core.renderBacklog(record, project.settings));
+    fs.rmSync(file('orders'), { recursive: true, force: true });
+    for (const order of record.stage.plan.orders) writeFileAtomic(file(`orders/${order.id}.md`), core.renderOrder(record, project.settings, order.id));
+  }
+  if (record.stage.layout) {
+    writeScreensManifest(ctx);
+    await drawPictures(ctx);
+  }
+  return out;
+}

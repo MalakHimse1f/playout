@@ -1,0 +1,105 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+
+import { createFeature, runPipeline, stagesBetween } from '../../src/server/pipeline.js';
+import { featureDir } from '../../src/server/store.js';
+import { makeFeature, outputs, readOut, settings, usage } from './helpers.js';
+
+test('the stages follow from, to and the playbook steps', () => {
+  assert.deepEqual(stagesBetween(settings()), ['ground', 'research', 'facts', 'decisions', 'layout', 'plan']);
+  assert.deepEqual(stagesBetween(settings(), 'facts', 'decisions'), ['facts', 'decisions']);
+  assert.deepEqual(stagesBetween({ playbook: { steps: ['brief', 'decide', 'backlog'] } }), ['ground', 'facts', 'decisions', 'plan']);
+  assert.throws(() => stagesBetween(settings(), 'draw'), /unknown stage "draw"/);
+  assert.throws(() => stagesBetween(settings(), 'plan', 'ground'), /comes after/);
+});
+
+test('a new feature takes its title from the brief and never replaces another', async (t) => {
+  const { dir, deps, id } = await makeFeature(t);
+  assert.equal(id, 'habit-tracker');
+  const second = await createFeature(dir, { brief: '# Habit tracker', deps });
+  assert.equal(second.id, 'habit-tracker-2');
+  await assert.rejects(createFeature(dir, { brief: 'x', id, deps }), /exists already/);
+  await assert.rejects(createFeature(dir, { brief: ' ', deps }), /needs a brief/);
+});
+
+test('an unattended run confirms, chooses, cuts to the allowance and writes every output', async (t) => {
+  const { ctx, sheets, dir, id } = await makeFeature(t);
+  const result = await runPipeline(ctx, { auto: true });
+
+  assert.equal(result.stopped, null);
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.ran.map((r) => r.stage), ['ground', 'research', 'facts', 'decisions', 'layout', 'plan']);
+  const { record } = ctx;
+  assert.deepEqual(Object.values(record.facts).map((f) => [f.answer, f.by, f.state]), [['self', 'auto', 'confirmed'], ['phone', 'auto', 'confirmed']]);
+  assert.deepEqual(Object.fromEntries(Object.entries(record.choices).map(([k, c]) => [k, c.option])), { frequency: 'weekly', missed: 'reset', history: 'list' });
+  assert.deepEqual(record.thin, { frequency: true });
+  assert.deepEqual(record.signoffs, []);
+  assert.deepEqual(record.exceptions, []);
+  assert.equal(record.runs.reduce((sum, r) => sum + r.usage.total, 0), 6 * usage.total);
+
+  const out = path.join(featureDir(dir, id), 'out');
+  for (const file of ['spec.md', 'slice.feature', 'brief.md', 'backlog.json', 'record.json', 'screens.json', 'orders/form.md', 'orders/streak.md', 'orders/history.md']) {
+    assert.ok(fs.existsSync(path.join(out, file)), file);
+  }
+  assert.deepEqual(JSON.parse(readOut(ctx, 'out/screens.json')), {
+    out: '.playout/features/habit-tracker/shots',
+    today: '2026-12-03',
+    states: [{ target: 'iphone', state: 'portrait' }],
+    screens: [{ id: 'habit-form', route: '/habits/new' }, { id: 'history', route: '/history' }],
+  });
+  assert.deepEqual(sheets.calls, ['renderWires', 'contactSheet of 2']);
+});
+
+test('an attended run waits where people have to decide', async (t) => {
+  const { ctx, agent } = await makeFeature(t);
+  const result = await runPipeline(ctx);
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.waiting, { stage: 'decisions', why: 'the facts need a confirmed answer' });
+  assert.equal(agent.calls.length, 3);
+  assert.deepEqual(ctx.record.facts, {});
+});
+
+test('--to facts with auto leaves the facts confirmed, and a later run resumes', async (t) => {
+  const { ctx } = await makeFeature(t);
+  await runPipeline(ctx, { to: 'facts', auto: true });
+  assert.equal(Object.keys(ctx.record.facts).length, 2);
+  const rest = await runPipeline(ctx, { from: 'decisions', auto: true });
+  assert.equal(rest.stopped, null);
+  assert.equal(ctx.record.stage.plan.orders.length, 3);
+});
+
+test('a failing stage stops the run and says why', async (t) => {
+  const { ctx, agent } = await makeFeature(t, { script: { facts: { facts: [], notes: [] } } });
+  const result = await runPipeline(ctx, { auto: true });
+  assert.equal(result.ok, false);
+  assert.equal(result.stopped.stage, 'facts');
+  assert.match(result.stopped.why, /platforms/);
+  assert.equal(agent.calls.length, 4);
+});
+
+test('an allowance no cut can meet stops the run with what to do, granting nothing', async (t) => {
+  const tight = settings().allowance;
+  const decisions = {
+    ...outputs.decisions,
+    decisions: outputs.decisions.decisions.map((d) => ({ ...d, must: true })),
+    notes: ['The thin options are over the allowance.'],
+  };
+  decisions.decisions[2] = { ...decisions.decisions[2], must: false };
+  const { ctx, agent } = await makeFeature(t, { over: { allowance: { ...tight, n: 1 } }, script: { decisions } });
+  const result = await runPipeline(ctx, { auto: true });
+  assert.equal(result.ok, false);
+  assert.equal(result.stopped.stage, 'layout');
+  assert.match(result.stopped.why, /no cut brings it within.*Raise "allowance"/);
+  assert.deepEqual(ctx.record.exceptions, []);
+  assert.equal(agent.calls.some((c) => c.stage === 'layout'), false);
+});
+
+test('the stand-in never confirms an answer that waits on engineering', async (t) => {
+  const facts = structuredClone(outputs.facts);
+  facts.facts[0].proposed = 'team';
+  const { ctx } = await makeFeature(t, { script: { facts } });
+  await runPipeline(ctx, { to: 'facts', auto: true });
+  assert.equal(ctx.record.facts.who.answer, 'self');
+});

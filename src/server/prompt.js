@@ -1,0 +1,344 @@
+// Builds what each stage is told: steering and the stage guide as the system text, and as the prompt
+// exactly the inputs that guide lists under "You are given", kept compact.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { hasSources, readJson, readText, repoFiles } from './store.js';
+
+const ROOT = fileURLToPath(new URL('../../', import.meta.url));
+// Stages that write or read wireframes get the format.
+const DRAWING = ['decisions', 'layout', 'draft', 'build', 'review'];
+const TREE_LIMIT = 400;
+
+/** The core modules as one object. They are loaded on first use. */
+export async function loadCore() {
+  const names = ['validate', 'describe', 'record', 'render', 'plan'];
+  const modules = await Promise.all(names.map((name) => import(`../core/${name}.js`)));
+  return Object.assign({}, ...modules);
+}
+
+export const wiresShape = { wires: [{ option: 'id', wire: ['ref', 'Screen'] }] };
+
+// ---------- kits ----------
+
+function componentKit(project) {
+  const name = project.settings.kit;
+  if (!name) return null;
+  const own = path.join(project.dir, '.playout', 'kits');
+  const files = [path.join(own, 'components', `${name}.json`), path.join(own, `${name}.json`), path.join(ROOT, 'kits', 'components', `${name}.json`)];
+  const file = files.find((f) => fs.existsSync(f));
+  if (!file) throw new Error(`no component kit "${name}": add ${files[1]} or change "kit" in playout.json`);
+  return readJson(file);
+}
+
+/** The wireframe nodes this project can use: what `ground` found, else the kit's own list. */
+export const catalogFor = (project, record) => record.stage.ground?.catalog ?? componentKit(project)?.catalog ?? [];
+
+/** Size class and platform rules, from the device kit, of each state the feature ships to. */
+async function deviceStates(project, record, core) {
+  const { DV } = await import('../../kits/devices/devices.js');
+  return core.targetStates(record, project.settings).map(({ target, state: id }) => {
+    const min_os = project.settings.targets.find((t) => t.id === target).min_os;
+    const known = DV.targets.some((t) => t.id === target && t.states.some((s) => s.id === id));
+    if (!known) return { target, state: id, min_os, rules: ['The device kit has no rules for this state.'] };
+    const state = DV.state(target, id);
+    const main = state.regions[0];
+    return {
+      target,
+      state: id,
+      device: `${state.targetName}, ${state.label}`,
+      min_os,
+      size_class: `${main.cls.h} width${main.cls.v ? `, ${main.cls.v} height` : ''}`,
+      points: `${main.pt.w}x${main.pt.h}`,
+      rules: state.rules.map((r) => r.t),
+    };
+  });
+}
+
+// ---------- pieces of the record, trimmed ----------
+
+const pick = (object, keys) => Object.fromEntries(keys.filter((k) => object?.[k] !== undefined).map((k) => [k, object[k]]));
+const each = (list, keys) => (list ?? []).map((item) => pick(item, keys));
+
+function need(record, stage) {
+  if (!record.stage[stage]) throw new Error(`this needs the output of "${stage}": run that stage first`);
+  return record.stage[stage];
+}
+
+/** What was found about the project, without the catalog: stages that draw get that separately. */
+const groundFacts = (record, keys = ['footing_line', 'stack', 'navigation', 'conventions', 'risk_areas']) => pick(need(record, 'ground'), keys);
+
+function researchFacts(record) {
+  const research = record.stage.research;
+  if (!research) return undefined;
+  return {
+    summary: research.summary,
+    findings: each(research.findings, ['id', 'claim', 'detail', 'footing']),
+    settled: each(research.settled, ['id', 'text', 'source']),
+  };
+}
+
+/** The plain rules convention answers. A settled line with a `then` is behavior and arrives with the scenarios. */
+const settled = (record) =>
+  each([...(record.stage.research?.settled ?? []), ...(record.stage.decisions?.settled ?? [])].filter((s) => !s.then), ['id', 'text', 'source']);
+
+function confirmedFacts(record) {
+  return (record.stage.facts?.facts ?? [])
+    .filter((fact) => record.facts[fact.id])
+    .map((fact) => {
+      const given = record.facts[fact.id];
+      const answer = fact.answers.find((a) => a.id === given.answer);
+      return { id: fact.id, kind: fact.kind, q: fact.q, answer_id: given.answer, answer: answer?.label, detail: answer?.detail, state: given.state, effects: answer?.effects };
+    });
+}
+
+const optionOf = (record, core, decisionId, optionId) => core.allDecisions(record).find((d) => d.id === decisionId)?.options.find((o) => o.id === optionId);
+
+/** The scenarios of slice 1, decided and by convention; `wires` adds the chosen option's drawing. */
+function slice(record, core, { wires = false } = {}) {
+  return core.scenarios(record, 1).map((s) => ({
+    ...pick(s, ['id', 'kind', 'title', 'given', 'when', 'then', 'source', 'states', 'screen', 'flags', 'cost']),
+    ...(wires ? { wire: optionOf(record, core, s.id, s.option)?.wire } : {}),
+  }));
+}
+
+/** What waits for a later slice: whole decisions, and the fuller option of one shipped thin. */
+const leftOut = (record, core) => core.scenarios(record, 2).map((s) => `${s.title}: "${optionOf(record, core, s.id, s.option)?.name}" waits`);
+
+function tree(repoDir) {
+  if (!hasSources(repoDir)) return null;
+  const files = [...repoFiles(repoDir)];
+  const shown = files.slice(0, TREE_LIMIT);
+  if (files.length > shown.length) shown.push(`and ${files.length - shown.length} more`);
+  return shown.join('\n');
+}
+
+const unit = (project) => ({ unit: project.settings.unit, allowance_per_slice: project.settings.allowance?.n, basis: project.settings.allowance?.basis });
+
+/** Layout screens; `drawn` adds what a builder needs: the demo-mode setup and the drawings. */
+function screensOf(layout, ids, { drawn }) {
+  return layout.screens
+    .filter((s) => !ids || ids.includes(s.id))
+    .map((s) => pick(s, ['id', 'name', 'route', 'scenarios', ...(drawn ? ['setup', 'states'] : [])]));
+}
+
+// ---------- the prompt ----------
+
+const block = (title, value) => {
+  if (value === undefined) return null;
+  return `## ${title}\n${typeof value === 'string' ? value.trim() : JSON.stringify(value)}`;
+};
+
+const briefBlock = (record) => block(`Brief (size: ${record.brief.size})`, record.brief.text);
+
+const projectBlocks = (project) => [block('PROJECT.md', project.projectMd), block('Team rules (.playout/AGENTS.md)', project.teamMd)];
+
+const repoRules = (project) => (project.repoAgentsMd ? block("Repo rules (the repository's AGENTS.md)", project.repoAgentsMd) : null);
+
+const settingsText = (project, drop) => JSON.stringify(Object.fromEntries(Object.entries(project.settings).filter(([k]) => !drop.includes(k))));
+
+// No agent runner can browse yet. An agent told "web" without the tools would only invent its sources.
+export const RESEARCH_MODE = 'recall';
+
+const INPUTS = {
+  ground({ project, record }) {
+    const readable = hasSources(project.repoDir);
+    return [
+      ...projectBlocks(project),
+      block('playout.json', settingsText(project, ['routing'])),
+      briefBlock(record),
+      block('kit', componentKit(project)?.catalog ?? null),
+      block('repo', readable ? `${project.repoDir} (your working directory; its name is "${path.basename(project.repoDir)}")` : 'null'),
+      block('today', new Date().toISOString().slice(0, 10)),
+    ];
+  },
+
+  research: ({ project, record }) => [
+    ...projectBlocks(project),
+    briefBlock(record),
+    block('ground', groundFacts(record)),
+    block('mode', RESEARCH_MODE),
+  ],
+
+  facts: ({ project, record }) => [
+    ...projectBlocks(project),
+    briefBlock(record),
+    block('ground', groundFacts(record)),
+    block('research', researchFacts(record)),
+    block('kinds', project.settings.playbook?.facts ?? []),
+    block('targets', project.settings.targets),
+  ],
+
+  async decisions({ project, record, core, extra }) {
+    const states = await deviceStates(project, record, core);
+    const wide = states.slice(1).filter((s) => s.size_class?.startsWith('regular'));
+    const common = [
+      block('confirmed facts', confirmedFacts(record)),
+      block('primary (draw in this target and state)', states[0]),
+      block('wide', wide),
+      block('catalog', catalogFor(project, record)),
+    ];
+    if (extra.wiresFor) return wireInputs({ record, extra, common, states });
+    return [
+      ...projectBlocks(project),
+      briefBlock(record),
+      block('ground', groundFacts(record)),
+      block('research', researchFacts(record)),
+      ...common,
+      block('unit', unit(project)),
+      block('required_states', project.settings.playbook?.required_states ?? []),
+      block('signoff', project.settings.playbook?.signoff ?? []),
+      extra.noWires ? block('this reply', 'Leave out every `wire`. The wireframes are asked for separately, one decision at a time.') : null,
+    ];
+  },
+
+  async layout({ project, record, core }) {
+    return [
+      ...projectBlocks(project),
+      briefBlock(record),
+      block('scenarios', slice(record, core, { wires: true })),
+      block('settled', settled(record)),
+      block('states', await deviceStates(project, record, core)),
+      block('catalog', catalogFor(project, record)),
+      block('ground', groundFacts(record, ['footing_line', 'navigation', 'conventions'])),
+    ];
+  },
+
+  plan({ project, record, core }) {
+    const layout = need(record, 'layout');
+    return [
+      ...projectBlocks(project),
+      repoRules(project),
+      briefBlock(record),
+      block('scenarios', slice(record, core)),
+      block('layout', {
+        screens: screensOf(layout, null, { drawn: false }),
+        parts: each(layout.parts, ['id', 'name', 'node', 'built_with']),
+        flows: layout.flows,
+        fixture: layout.fixture,
+      }),
+      block('settled', settled(record)),
+      block('ground', groundFacts(record)),
+      block('tree', tree(project.repoDir) ?? 'null: there are no source files yet'),
+      block('unit', unit(project)),
+      block('out', leftOut(record, core)),
+    ];
+  },
+
+  build({ project, record, core, extra }) {
+    const layout = need(record, 'layout');
+    const orders = need(record, 'plan').orders.filter((o) => extra.orders.includes(o.id));
+    const parts = new Set(orders.flatMap((o) => o.parts));
+    const screens = [...new Set(orders.flatMap((o) => o.screens))];
+    return [
+      "The repository at your working directory is yours to change. Its AGENTS.md is the law for how code is written here: read it first.",
+      block('work orders', orders.map((o) => core.renderOrder(record, project.settings, o.id)).join('\n\n')),
+      block('wireframes', screensOf(layout, screens, { drawn: true })),
+      block('parts', each(layout.parts.filter((p) => parts.has(p.id)), ['id', 'name', 'node', 'built_with'])),
+      block('routes (every one must work in demo mode)', layout.screens.map((s) => `${s.id} ${s.route}`).join('\n')),
+      block('fixture', layout.fixture),
+      block('spec (context only)', core.renderSpec(record, project.settings)),
+      extra.findings ? block('review findings to fix now', extra.findings) : null,
+    ];
+  },
+
+  review({ record, core, extra }) {
+    const layout = need(record, 'layout');
+    return [
+      block('scenarios', slice(record, core)),
+      block('screens', screensOf(layout, null, { drawn: true })),
+      block('parts', each(layout.parts, ['id', 'name', 'node'])),
+      block('fixture', layout.fixture),
+      block('work orders', each(need(record, 'plan').orders, ['id', 'title', 'goal', 'screens', 'parts', 'done'])),
+      block('checks', extra.checks),
+      block('parts_report', extra.parts),
+      block('shots', extra.shots),
+    ];
+  },
+
+  ask: ({ project, record, extra }) => [
+    ...projectBlocks(project),
+    briefBlock(record),
+    block('question', extra.question),
+    block('ground', groundFacts(record)),
+    block('targets', project.settings.targets),
+    block('mode', RESEARCH_MODE),
+  ],
+
+  draft({ project, record, core, extra }) {
+    const thread = record.comments.find((c) => c.id === extra.commentId);
+    if (!thread) throw new Error(`no comment "${extra.commentId}" on this feature`);
+    const { kind, ref } = thread.on;
+    const decisionId = extra.decisionId ?? (['decision', 'option', 'scope'].includes(kind) ? ref.split('/')[0] : undefined);
+    const layoutComment = kind === 'part' || kind === 'screen';
+    const screens = record.stage.layout?.screens.filter((s) => s.id === ref || JSON.stringify(s.states).includes(`"id":"${ref}"`));
+    const decision = core.allDecisions(record).find((d) => d.id === decisionId);
+    return [
+      block('comment thread', pick(thread, ['on', 'kind', 'author', 'seat', 'text', 'replies', 'versions'])),
+      decision
+        ? block('decision', { ...decision, choice: record.choices[decisionId]?.option ?? null, slice: record.slice[decisionId] ?? 1, thin: Boolean(record.thin[decisionId]) })
+        : null,
+      block('allowance', core.totals(record, project.settings)),
+      layoutComment ? block('wireframes', screens) : null,
+      layoutComment || decisionId ? block('catalog', catalogFor(project, record)) : null,
+      block('answer', extra.answer),
+    ];
+  },
+
+  setup: ({ project, extra }) => [
+    block('what they said', extra.said),
+    ...projectBlocks(project),
+    block('playout.json', readText(path.join(project.dir, '.playout', 'playout.json'))),
+    block('examples', extra.examples),
+    block('repo_rules', project.repoAgentsMd ?? undefined),
+  ],
+};
+
+/** The second call of a split decisions stage: draw the options of one decision. */
+function wireInputs({ record, extra, common, states }) {
+  const bare = ({ options, ...decision }) => ({ ...decision, options: options.map(({ wire, ...o }) => pick(o, ['id', 'name', 'then', 'thin', 'tradeoff', 'states'])) });
+  const decision = extra.drafted.decisions.find((d) => d.id === extra.wiresFor);
+  const neighbours = extra.drafted.decisions.filter((d) => d.id !== decision.id && d.screen && d.screen === decision.screen);
+  return [
+    briefBlock(record),
+    block('ground', groundFacts(record, ['navigation', 'conventions'])),
+    ...common,
+    block('draw this decision', bare(decision)),
+    decision.drawn_in ? block('draw in this state instead of the primary', states.find((s) => `${s.target}/${s.state}` === decision.drawn_in)) : null,
+    neighbours.length ? block('other decisions on the same screen (draw their proposed answer)', neighbours.map((d) => ({ title: d.title, then: d.options.find((o) => o.id === d.proposed)?.then }))) : null,
+    block('this reply', 'Only the wireframes: one `wire` for each option of this decision, as the shape below says.'),
+  ];
+}
+
+const guide = (name) => {
+  const file = path.join(ROOT, 'guidance', name);
+  const text = readText(file);
+  if (text === null) throw new Error(`${file} is missing`);
+  return text.trim();
+};
+
+/**
+ * @param {string} stageName
+ * @param {{ project: object, record: object, extra?: object, core?: object }} input
+ * @returns {Promise<{ system: string, prompt: string }>}
+ */
+export async function buildPrompt(stageName, { project, record, extra = {}, core }) {
+  const inputs = INPUTS[stageName];
+  if (!inputs) throw new Error(`no prompt for stage "${stageName}"`);
+  core ??= await loadCore();
+  const draws = DRAWING.includes(stageName) && !extra.noWires;
+  const system = [guide('STEERING.md'), guide(`stages/${stageName}.md`), draws ? guide('wire.md') : null];
+  const shape = extra.wiresFor ? core.describe(wiresShape) : core.describeStage(stageName);
+  const prompt = [...(await inputs({ project, record, extra, core })), block('output shape', shape)];
+  return { system: system.filter(Boolean).join('\n\n'), prompt: prompt.filter(Boolean).join('\n\n') };
+}
+
+export function repairPrompt({ prompt, reply, errors, core, shape }) {
+  return [
+    prompt ?? block('output shape', core.describe(shape)),
+    block('your previous reply', reply || '(empty)'),
+    block('what is wrong with it', errors.map((e) => `- ${e}`).join('\n')),
+    'Reply with the corrected full JSON value and nothing else. Fix what is named and keep the rest.',
+  ].join('\n\n');
+}

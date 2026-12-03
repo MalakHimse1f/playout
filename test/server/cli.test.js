@@ -1,0 +1,67 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import { parseTargets } from '../../src/server/cli.js';
+import { tempDir, useHome, write } from './helpers.js';
+
+const root = fileURLToPath(new URL('../../', import.meta.url));
+const playout = (...args) => spawnSync(process.execPath, [path.join(root, 'bin', 'playout.js'), ...args], { encoding: 'utf8', env: process.env, timeout: 60_000 });
+
+test('targets are read as a list of targets and their states', () => {
+  assert.deepEqual(parseTargets('iphone, duo/closed,duo/open-landscape'), ['iphone', { id: 'duo', states: ['closed', 'open-landscape'] }]);
+  assert.equal(parseTargets(undefined), undefined);
+});
+
+test('init, projects, new and export work from the command line', (t) => {
+  useHome(t);
+  const dir = tempDir(t);
+
+  const init = playout('init', dir, '--name', 'Habits', '--targets', 'iphone/portrait', '--json');
+  assert.equal(init.status, 0, init.stderr);
+  assert.equal(JSON.parse(init.stdout).name, 'Habits');
+  assert.match(playout('projects').stdout, /^Habits\t/);
+
+  write(dir, { 'brief.md': '# Streaks\n\nShow a streak.\n' });
+  const made = playout('new', dir, '--brief', path.join(dir, 'brief.md'));
+  assert.equal(made.stdout.trim(), 'streaks', made.stderr);
+  assert.equal(playout('new', dir, '--brief', 'Add reminders', '--id', 'remind').stdout.trim(), 'remind');
+
+  const exported = playout('export', dir, 'streaks');
+  assert.equal(exported.status, 0, exported.stderr);
+  assert.ok(fs.existsSync(path.join(exported.stdout.trim(), 'record.json')));
+});
+
+test('mistakes exit non-zero and say what to do, on stderr', (t) => {
+  useHome(t);
+  const dir = tempDir(t);
+
+  const unknown = playout('dance');
+  assert.equal(unknown.status, 2);
+  assert.match(unknown.stderr, /unknown command "dance"[\s\S]*Usage:/);
+  assert.equal(playout('run', dir).status, 2);
+
+  const empty = playout('run', dir, 'x');
+  assert.equal(empty.status, 1);
+  assert.match(empty.stderr, /playout init/);
+  assert.equal(empty.stdout, '');
+
+  playout('init', dir);
+  playout('new', dir, '--brief', 'Add reminders', '--id', 'remind');
+  assert.match(playout('build', dir, 'remind').stderr, /up to "plan" first/);
+  const attempt = playout('attempt', '--sample', dir);
+  assert.equal(attempt.status, 2);
+  assert.match(attempt.stderr, /missing --scaffold/);
+  assert.equal(playout('--help').status, 0);
+});
+
+test('serve says so while there is no web app', { skip: fs.existsSync(path.join(root, 'src', 'server', 'http.js')) }, () => {
+  for (const args of [[], ['serve']]) {
+    const result = playout(...args);
+    assert.equal(result.status, 1);
+    assert.match(result.stdout, /web app not built yet/);
+  }
+});
