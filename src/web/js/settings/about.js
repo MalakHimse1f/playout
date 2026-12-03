@@ -36,7 +36,7 @@ export function aboutSection(ctx) {
     repaint(repoState,
       pending ? h('small', 'Checked when you save.')
         : !saved ? note('No repository. Research says what it cannot know, and nothing can be built until one is set.', 'folder')
-          : p.hasRepo ? h('small', 'Found.')
+          : p.hasRepo ? h('small', 'Folder found.')
             : note('That folder does not exist. Research reads nothing until it does.', 'folder'),
       rules && !pending ? h('details.sx-more', { open: openRules, ontoggle: (e) => { openRules = e.target.open; } },
         h('summary', { data: { k: 'repo-rules' } }, 'The repository has its own AGENTS.md: engineering’s rules for coding agents. Playout reads it and never writes it.'),
