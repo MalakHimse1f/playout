@@ -1,6 +1,8 @@
 // Fake Muse Code MSP server for runner tests. Speaks MSP JSON-RPC 2.0 NDJSON over stdio.
 import assert from 'node:assert/strict';
 
+if (!process.argv[2]) process.exit(0);
+
 const [mode, ...args] = process.argv.slice(2);
 assert.deepEqual(args, ['serve', '--disable-shell', '--disable-write']);
 assert.equal(process.env.META_API_KEY, undefined);

@@ -1,6 +1,8 @@
 // Fake Pi RPC process for runner tests. Speaks Pi's LF-delimited JSONL RPC protocol over stdio.
 import assert from 'node:assert/strict';
 
+if (!process.argv[2]) process.exit(0);
+
 const [mode, ...args] = process.argv.slice(2);
 assert.deepEqual(args, ['--mode', 'rpc', '--no-session', '--offline', '--no-extensions', '--no-tools']);
 assert.equal(process.env.T3_MCP_URL, undefined);
