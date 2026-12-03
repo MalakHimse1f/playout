@@ -526,10 +526,12 @@ function createHub(sessions) {
   return {
     send,
     presence,
-    add(res, person, { project, feature }) {
+    /** `running` are the jobs already under way: they are told first, before anything live. */
+    add(res, person, { project, feature }, running) {
       res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-cache', 'x-accel-buffering': 'no' });
       res.write('retry: 2000\n\n');
       const stream = { res, person: person.id, project, feature };
+      for (const job of running) write(stream, 'job', job);
       streams.add(stream);
       res.on('close', () => {
         if (streams.delete(stream)) presence();
@@ -631,7 +633,7 @@ function createApp({ share, deps }) {
     }
   }
 
-  function featureJob({ person, params }, kind, stage, work) {
+  function featureJob({ person, params }, kind, stage, work, request) {
     const { p, f } = params;
     const dir = projectDirOf(p);
     featureOf(dir, f);
@@ -644,6 +646,7 @@ function createApp({ share, deps }) {
       project: p,
       feature: f,
       by: person.id,
+      request,
       run: async (job) => {
         try {
           return await work(await featureContext(job, { dir, p, f, by }));
@@ -758,8 +761,8 @@ function createApp({ share, deps }) {
     },
 
     feature(request) {
-      const { dir, f, record } = about(request);
-      return { record, log: featureLog(dir, f), files: featureFiles(dir, f) };
+      const { dir, p, f, record } = about(request);
+      return { record, log: featureLog(dir, f), files: featureFiles(dir, f), jobs: jobs.running({ project: p, feature: f }) };
     },
 
     op(request) {
@@ -777,7 +780,7 @@ function createApp({ share, deps }) {
         return featureJob(request, 'run', stage, async (ctx) => {
           const entry = await runStage(ctx, stage);
           return { ok: entry.ok, result: entry, error: entry.errors.slice(-5).join('; ') };
-        });
+        }, { stage });
       }
       if (auto !== undefined && typeof auto !== 'boolean') throw bad('"auto" is true or false.');
       if (!auto && from === undefined && to === undefined) throw bad('Send { "stage" }, { "from", "to" } or { "auto": true }.');
@@ -790,7 +793,7 @@ function createApp({ share, deps }) {
       return featureJob(request, 'run', stages[0] ?? 'ground', async (ctx) => {
         const { ok, ran, stopped, waiting } = await runPipeline(ctx, { from, to, auto });
         return { ok, result: { ran, stopped, waiting }, error: stopped?.why };
-      });
+      }, { from, to, auto });
     },
 
     ask(request) {
@@ -854,7 +857,8 @@ function createApp({ share, deps }) {
     },
 
     events({ person, query, res }) {
-      hub.add(res, person, { project: query.get('project') || undefined, feature: query.get('feature') || undefined });
+      const about = { project: query.get('project') || undefined, feature: query.get('feature') || undefined };
+      hub.add(res, person, about, jobs.running(about));
     },
 
     appFile({ rest, root, res }) {

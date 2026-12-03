@@ -138,11 +138,27 @@ const readable = (line) => line.length >= 12 && /\s/.test(line) && !/^[{[\]}"`,:
 const lastLine = (text) => String(text ?? '').split('\n').map((l) => l.trim()).filter(Boolean).at(-1)?.slice(0, 240) ?? '';
 const tokensOf = (entries) => entries.reduce((n, e) => n + (e?.usage?.total ?? 0), 0) || null;
 
-/** Folds one job event (or a GET /api/jobs/:id reply) into the job the store holds. */
+/** A job first heard of halfway: its plan is what was asked for when the server says, else the stages as they are heard. */
+function metJob(data, request, settings) {
+  const job = newJob(data.id, request ?? {}, settings);
+  const asked = Object.keys(job.request).length > 0;
+  return { ...job, ...(asked ? {} : { stage: undefined, plan: [], stages: {} }), started: data.started ?? job.started };
+}
+
+/**
+ * Folds one job event, or a whole job (a GET /api/jobs/:id reply, one of a feature reply's `jobs`, or its replay on
+ * the event stream), into the job the store holds.
+ */
 function trackJob(job, data, settings) {
-  if (!job || (data.id && job.id && data.id !== job.id)) {
-    job = { ...newJob(data.id, {}, settings), plan: data.stage ? [data.stage] : [], stages: {}, started: data.started ?? new Date().toISOString() };
-  }
+  const same = Boolean(job) && !(data.id && job.id && data.id !== job.id);
+  if (Array.isArray(data.events)) {
+    if (same && job.state !== 'running' && data.state === 'running') return job; // an answer that was overtaken
+    // Told again from its first event, so that nothing is counted twice.
+    job = data.events.reduce(
+      (told, e) => trackJob(told, { ...e, id: told.id, state: undefined }, settings),
+      metJob(data, data.request ?? (same ? job.request : null), settings),
+    );
+  } else if (!same) job = metJob(data, data.request, settings);
   const next = { ...job, stages: { ...job.stages } };
   if (data.kind) next.kind = data.kind;
   if (data.stage && data.stage !== next.stage) {
@@ -167,9 +183,6 @@ function trackJob(job, data, settings) {
     if (data.entry.stage) next.stages[data.entry.stage] = data.entry.ok === false ? 'failed' : 'done';
     if (data.entry.provider) Object.assign(next, { provider: data.entry.provider, model: data.entry.model, effort: data.entry.effort });
     if (data.entry.ok === false && data.entry.errors?.length) next.error = data.entry.errors.at(-1);
-  }
-  if (Array.isArray(data.events)) { // a GET /api/jobs/:id reply
-    for (const e of data.events) Object.assign(next, trackJob(next, { ...e, id: next.id, state: undefined }, settings));
   }
   if (data.state && data.state !== next.state) {
     next.state = data.state;
@@ -200,7 +213,10 @@ function listen(project, feature) {
   stream = null;
   if (!project) { set({ conn: 'idle', people: [] }); return; }
   const stop = events({ project, feature }, {
-    open: () => set({ conn: 'live' }),
+    open: () => {
+      set({ conn: 'live' });
+      actions.checkJob();
+    },
     lost: () => set({ conn: 'lost' }),
     record: (data) => {
       const f = state.feature;
@@ -289,17 +305,21 @@ export const actions = {
 
   /** Opens a feature of a project: loads both, and listens to its events. */
   async openFeature(projectId, featureId) {
-    if (state.feature?.id !== featureId || state.project?.id !== projectId) set({ feature: null, view: null, job: null });
+    const switching = state.feature?.id !== featureId || state.project?.id !== projectId;
+    if (switching) set({ feature: null, view: null, job: null });
     setIn('loading', 'feature', true);
     if (state.project?.id !== projectId) await actions.openProject(projectId);
     else actions.openProject(projectId, { quiet: true });
     if (!state.project) { setIn('loading', 'feature', false); return null; }
     try {
       const reply = await api.feature(projectId, featureId);
+      const running = reply.jobs?.[0]; // one job per feature runs at a time
       set((s) => ({
         feature: { id: featureId, record: reply.record, log: reply.log ?? [], files: reply.files ?? [] },
         view: derive(reply.record, settingsOf(s)),
         errors: { ...s.errors, feature: null },
+        // A job heard of while this was loading came from the project's stream, so it is not this feature's.
+        ...(running ? { job: trackJob(s.job, running, settingsOf(s)) } : switching ? { job: null } : {}),
       }));
       listen(projectId, featureId);
       return reply.record;
@@ -333,6 +353,21 @@ export const actions = {
       set((s) => ({ feature: { ...s.feature, record: reply.record, log: reply.log ?? s.feature.log, files: reply.files ?? s.feature.files }, view: derive(reply.record, settingsOf(s)) }));
     } catch (error) {
       console.warn('refresh failed:', sentence(error));
+    }
+  },
+
+  /** Asks about the job held as running: one that ended while no stream was connected says nothing more. */
+  async checkJob() {
+    const held = () => (state.job?.state === 'running' ? state.job.id : null);
+    const id = held();
+    if (!id) return;
+    try {
+      const data = await api.job(id);
+      if (held() !== id) return;
+      set({ job: trackJob(state.job, data, settingsOf(state)) });
+      if (data.state !== 'running') actions.refreshFeature();
+    } catch (error) {
+      if (error.status === 404 && held() === id) set({ job: null }); // the server was restarted
     }
   },
 

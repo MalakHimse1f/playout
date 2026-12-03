@@ -27,10 +27,17 @@ const view = ({ id, kind, stage, state, started, ended, events, result, error })
   ...(error ? { error } : {}),
 });
 
+/**
+ * A running job as a client that has just arrived needs it, in a feature reply and replayed on the event
+ * stream: the fields of a `job` event, when it started, what was asked, and its events so far.
+ */
+const snapshot = ({ id, kind, stage, state, started, request, events }) =>
+  ({ id, kind, stage, state, type: 'status', started, ...(request ? { request } : {}), events: [...events] });
+
 /** @param {{ publish: (job: object, event: object) => void }} options */
 export function createJobs({ publish }) {
   const jobs = new Map();
-  const running = () => [...jobs.values()].filter((j) => j.state === 'running');
+  const live = () => [...jobs.values()].filter((j) => j.state === 'running');
 
   function record(job, type, { stage, text, entry } = {}) {
     if (stage) job.stage = stage;
@@ -44,7 +51,8 @@ export function createJobs({ publish }) {
       ...(entry ? { entry } : {}),
     };
     job.events.push(event);
-    if (job.events.length > KEPT_EVENTS) job.events.shift();
+    // What a stage cost is never dropped: a client that arrives later counts it from here.
+    if (job.events.length > KEPT_EVENTS) job.events.splice(job.events.findIndex((e) => !e.entry), 1);
     publish(job, event);
   }
 
@@ -62,12 +70,16 @@ export function createJobs({ publish }) {
     view,
     get: (id) => jobs.get(id),
 
+    /** The running jobs of a project or of one feature; without either, all of them. */
+    running: ({ project, feature } = {}) =>
+      live().filter((j) => (!project || j.project === project) && (!feature || j.feature === feature)).map(snapshot),
+
     /**
      * @param {{ scope: string, kind: string, stage: string, project?: string, feature?: string, by?: string,
-     *   run: (job: { signal: AbortSignal, event: Function }) => Promise<{ ok: boolean, result?: any, error?: string }> }} spec
+     *   request?: object, run: (job: { signal: AbortSignal, event: Function }) => Promise<{ ok: boolean, result?: any, error?: string }> }} spec
      */
     start({ run, ...spec }) {
-      const busy = running().find((j) => j.scope === spec.scope);
+      const busy = live().find((j) => j.scope === spec.scope);
       if (busy) throw new Busy(busy);
       const controller = new AbortController();
       const job = { ...spec, id: crypto.randomBytes(6).toString('hex'), state: 'running', started: new Date().toISOString(), events: [], controller };
@@ -86,11 +98,11 @@ export function createJobs({ publish }) {
     stop: (job) => job.controller.abort(),
 
     stopWhere(test) {
-      for (const job of running()) if (test(job)) job.controller.abort();
+      for (const job of live()) if (test(job)) job.controller.abort();
     },
 
     async close() {
-      const open = running();
+      const open = live();
       for (const job of open) job.controller.abort();
       let timer;
       const patience = new Promise((resolve) => (timer = setTimeout(resolve, CLOSE_WAIT_MS)));

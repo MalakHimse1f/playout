@@ -291,7 +291,8 @@ POST /api/projects/:p/setup                   { said, examples? } → { job }   
 POST /api/projects/:p/setup/apply             { changes } → project                       applies approved changes only
 
 POST /api/projects/:p/features                { brief, title?, size? } → { record }
-GET  /api/projects/:p/features/:f             { record, log: [last 200 entries], files: [names in out/, shots/, compare/] }
+GET  /api/projects/:p/features/:f             { record, log: [last 200 entries], files: [names in out/, shots/, compare/],
+                                                jobs: [running jobs of this feature: RunningJob] }
 POST /api/projects/:p/features/:f/op          { op, args } → { record }                   one record.js operation; `who` comes from the session
 POST /api/projects/:p/features/:f/run         { stage } | { from, to } | { auto: true } → { job }
 POST /api/projects/:p/features/:f/ask         { question } → { job }
@@ -313,9 +314,12 @@ GET  /api/events?project=:p&feature=:f        server-sent events
 Server-sent events
 ```
 event: job       { id, kind, stage, state, type: 'status'|'text'|'tool'|'usage'|'done', text?, entry? }   entry is the RunEntry when a stage ends
+                 RunningJob = { id, kind, stage, state: 'running', type: 'status', started, request?, events: [job events so far] }
 event: record    { feature, version, by }       somebody changed the record: fetch it again
 event: presence  { people: [{ name, seat, feature? }] }
 ```
 One job per feature runs at a time; a second request gets a 409 naming the running one. Jobs live in memory; their RunEntry is in the record.
+
+A reload loses nothing: the feature reply lists the feature's running jobs, and a client that connects to the event stream is told, before anything live, every running job the stream would hear, as a `job` event carrying a `RunningJob`. `request` is what a `run` job was asked to run (`{ stage }` or `{ from?, to?, auto? }`). A client takes a job with `events` as the whole story and rebuilds it from them. A job keeps its last 500 events, and never drops one that carries a RunEntry.
 
 Never served: anything outside the four static roots and a feature's own folder. A path with `..` is refused.

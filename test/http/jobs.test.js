@@ -117,6 +117,40 @@ test('one job per feature runs at a time, and it can be stopped', async (t) => {
   stage.release();
 });
 
+test('a client that arrives while a job runs is told of it, in the feature and on the stream', async (t) => {
+  const stage = held(ground);
+  const script = {
+    ground: (opts) => {
+      opts.onEvent({ type: 'tool', text: 'Read PROJECT.md' });
+      return stage.script(opts);
+    },
+  };
+  const { server, base, p, f } = await world(t, { script });
+  assert.deepEqual((await call(server, 'GET', base)).json.jobs, []);
+  const { id } = (await post(server, `${base}/run`, { stage: 'ground' })).json.job;
+  await stage.running;
+
+  const [running] = (await call(server, 'GET', base)).json.jobs;
+  assert.deepEqual([running.id, running.kind, running.stage, running.state, running.type], [id, 'run', 'ground', 'running', 'status']);
+  assert.deepEqual(running.request, { stage: 'ground' });
+  assert.ok(Date.parse(running.started));
+  assert.ok(running.events.some((e) => e.text === 'Read PROJECT.md' && e.id === id));
+
+  for (const query of [`?project=${p}&feature=${f}`, `?project=${p}`, '']) {
+    const stream = listen(t, server, query);
+    const first = await stream.until((events) => events.find((e) => e.event === 'job'), 'the running job, replayed');
+    assert.deepEqual([first.data.id, first.data.state, first.data.events.length], [id, 'running', running.events.length], query);
+    stream.close();
+  }
+  const elsewhere = listen(t, server, `?project=${p}&feature=another`);
+  await elsewhere.opened;
+
+  stage.release();
+  assert.equal((await finished(server, id)).state, 'done');
+  assert.deepEqual((await call(server, 'GET', base)).json.jobs, []);
+  assert.ok(!elsewhere.events.some((e) => e.event === 'job'));
+});
+
 test('closing the server stops what is running', async (t) => {
   const stage = held(ground);
   const { server, base } = await world(t, { script: { ground: stage.script } });
