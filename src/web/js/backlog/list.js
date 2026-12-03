@@ -265,7 +265,7 @@ export function backlogList({ onOpen, onPick, onGroup, onView, onClearPick, onBu
     const name = (id) => model.byId.get(id)?.key ?? id;
     const took = last.started && last.ended ? clock(Date.parse(last.ended) - Date.parse(last.started)) : null;
     let title, text;
-    if (last.state === 'stopped') [title, text] = [build ? 'Build stopped' : 'Review stopped', 'Stopped before it finished.'];
+    if (last.state === 'stopped') [title, text] = build ? ['Build stopped', 'Stopped before it finished.'] : ['Review stopped', 'Nothing further started. The last result is unchanged.'];
     else if (build) {
       const asked = (r?.stopped?.orders ?? []).filter((id) => model.byId.get(id)?.stored === 'question');
       title = last.state === 'done' ? 'Build finished' : asked.length ? 'Build stopped at a question' : 'Build stopped';
@@ -283,7 +283,7 @@ export function backlogList({ onOpen, onPick, onGroup, onView, onClearPick, onBu
       h('div.bl-banner-t', h('b', title, took ? h('span.bl-took', ` in ${took}`) : null), h('span', { title: text }, text)),
       h('div.bl-banner-acts',
         build ? h('button.btn.sm', { type: 'button', onclick: () => onView('runs') }, 'What it cost') : null,
-        build && !ctx.last.result?.built?.length ? null : h('button.btn.sm', { type: 'button', onclick: () => onView('review') }, build ? 'Review it' : 'See the result'),
+        build && !ctx.last.result?.built?.length ? null : h('button.btn.sm', { type: 'button', onclick: () => onView('review') }, build ? 'Review it' : last.state === 'done' ? 'See the result' : 'Open Review'),
         h('button.icon-btn', { type: 'button', attrs: { 'aria-label': 'Dismiss' }, onclick: ctx.onDismiss }, icon('x'))));
     banner.replaceChildren(el);
     enter(el, { y: -6 });

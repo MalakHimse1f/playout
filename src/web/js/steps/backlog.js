@@ -515,9 +515,9 @@ export default {
     state.select((s) => s.job, (job) => {
       keepPlan(job);
       live.adopt(job);
-      // A finished review's job strip names its checks as stages and reads "Build to undefined done"; the
-      // Review view shows the result, so the strip is put away.
-      if (job?.kind === 'review' && job.state === 'done' && job.plan?.some((name) => !STAGE_NAMES[name])) queueMicrotask(() => actions.clearJob());
+      // An ended review's job strip names its checks as stages ("Build to undefined done", "test stopped");
+      // the list's banner and the Review view say how it ended, so the strip is put away.
+      if (job?.kind === 'review' && job.state !== 'running' && job.plan?.some((name) => !STAGE_NAMES[name])) queueMicrotask(() => actions.clearJob());
       const sig = `${job?.id}|${job?.state}|${job?.stage}`;
       if (sig !== jobSig) { jobSig = sig; paint(); return; }
       const now = live.get();

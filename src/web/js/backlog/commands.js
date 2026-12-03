@@ -80,7 +80,7 @@ export async function confirmReview(s, start) {
     body: h('div.bl-confirm', facts([
       ['Checks', commands.length ? h('span', commands.map((c) => h('code', c.cmd))) : 'None set'],
       ['Compared', s.view.has.layout ? 'Part ids in the source, and each screenshot beside its wireframe' : 'Nothing to compare: there is no layout'],
-      ['Reviewing agent', agent ? agentLine(s, 'review') : 'None. Set routing.review in project settings to add one'],
+      ['Reviewing agent', agent ? agentLine(s, 'review') : 'None. Add one in project settings'],
       settings.routing?.fix ? ['Fix round', 'Blocker and major findings get one build call'] : null,
     ])),
     actions: [{ label: 'Cancel' }, { label: 'Run review', primary: true, on: () => true }],

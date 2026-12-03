@@ -113,7 +113,7 @@ function shotsBlock(rv, ctx) {
 function findingsBlock(rv, ctx) {
   const review = rv.review;
   if (!review) {
-    return section('Reviewing agent', null, h('p.bl-p', ctx.s.project.settings.routing?.review ? 'It did not run in this review.' : 'None ran. Set routing.review in project settings to have an agent read the code and the screens too.'));
+    return section('Reviewing agent', null, h('p.bl-p', ctx.s.project.settings.routing?.review ? 'It did not run in this review.' : 'None ran. Add a reviewing agent in project settings to have the code and the screens read too.'));
   }
   if (review.error) return section('Reviewing agent', 'failed', h('p.bl-warn', h('b', 'The reviewing agent did not finish. '), review.error));
   const findings = [...(review.findings ?? [])].sort((a, b) => SEVERITY.indexOf(a.sev) - SEVERITY.indexOf(b.sev));
@@ -168,7 +168,7 @@ export function reviewPage(model, ctx) {
           h('li', h('b', plural(commands.length, 'check command')), commands.length ? h('span', commands.map((c) => h('code', c.cmd))) : h('span', 'none set in project settings')),
           h('li', h('b', plural(layout?.parts.length ?? 0, 'part id')), h('span', 'looked for in the source')),
           h('li', h('b', plural(states, 'screenshot')), h('span', `${plural(layout?.screens.length ?? 0, 'screen')} in every state, each put beside its wireframe`)),
-          h('li', h('b', ctx.s.project.settings.routing?.review ? 'A reviewing agent' : 'No reviewing agent'), h('span', ctx.s.project.settings.routing?.review ? 'reads the code and the screens and lists findings' : 'add routing.review to have one')))),
+          h('li', h('b', ctx.s.project.settings.routing?.review ? 'A reviewing agent' : 'No reviewing agent'), h('span', ctx.s.project.settings.routing?.review ? 'reads the code and the screens and lists findings' : 'add one in project settings')))),
     ];
   }
   const passed = rv.checks.filter((c) => c.ok).length;

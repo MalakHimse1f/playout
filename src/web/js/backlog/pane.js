@@ -77,7 +77,7 @@ export function setupSection(ctx, d) {
       line(s.project.hasRepo, 'Repository', s.project.hasRepo ? h('code', { title: s.project.dir }, settings.repo === '.' ? 'the project folder' : settings.repo) : h('span', 'none')),
       line(commands.length > 0, 'Checks', commands.length ? h('span', commands.map((c) => h('code', { title: c.name }, c.cmd))) : h('span', 'none')),
       line(agent.ok, 'Agent', h('code', [agent.routed ? providerName(agent.routed) : agent.route.provider, agent.route.model, agent.route.effort].filter(Boolean).join(' · ')))),
-    !s.project.hasRepo || !commands.length ? h('p.bl-setup-note', 'Set ', h('code', 'repo'), ' and ', h('code', 'checks'), ' in .playout/playout.json. ', h('a.lk', { href: `/p/${encodeURIComponent(s.project.id)}/settings` }, 'Project settings')) : null);
+    !s.project.hasRepo || !commands.length ? h('p.bl-setup-note', 'A build needs a repository and check commands. ', h('a.lk', { href: `/p/${encodeURIComponent(s.project.id)}/settings` }, 'Project settings')) : null);
 }
 
 export function summaryPane(model, ctx) {
