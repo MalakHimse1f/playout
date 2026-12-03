@@ -45,6 +45,24 @@
 .sco-card.conv.is-sel { border-color: var(--ink); box-shadow: 0 0 0 .5px var(--ink); background: var(--paper); }
 .sco-card.conv.is-sel .sco-cost { background: var(--f2); }
 .sco-card.open { cursor: default; touch-action: auto; box-shadow: none; border-style: dashed; color: var(--t2); }
+/* the card's small mock: what it ships, at a glance */
+.sco-card.has-pic { padding-left: 76px; min-height: 106px; }
+.sco-pic { position: absolute; left: 12px; top: 11px; width: 52px; height: 84px; display: grid; place-items: center; pointer-events: none; transition: transform var(--spring-d) var(--spring); }
+.sco-card.has-pic:hover > .sco-pic { transform: translateY(-2px) scale(1.07) rotate(-2deg); }
+.sco-card.full > .sco-pic { opacity: .45; }
+.sco-pic.swapped { animation: sco-in .6s var(--spring) backwards; }
+.sco-dia { width: 44px; height: 84px; display: flex; flex-direction: column; align-items: center; justify-content: center; border: 1px solid var(--bd); border-radius: 6px; background-color: var(--bg); background-image: radial-gradient(circle, var(--dot) .8px, transparent 1.3px); background-size: 9px 9px; }
+.sco-dia i { width: 28px; height: 13px; border: 1.2px solid var(--ink); border-radius: 3px; background: var(--paper); }
+.sco-dia i:last-child { background: var(--ink); }
+.sco-dia b { width: 1.2px; height: 9px; background: var(--ink); }
+@media (prefers-reduced-motion: reduce) { .sco-pic { transition: none; } .sco-pic.swapped { animation: none; } }
+/* two columns in a small window: the picture sits above the words */
+@container app (max-width: 860px) {
+  .sco-card.has-pic { padding: 104px 12px 10px; }
+  .sco-card .sco-acts { flex-wrap: wrap; }
+  .sco-card .sco-tags .tag { white-space: normal; }
+}
+
 .sco-card-h { display: flex; align-items: center; gap: 8px; }
 .sco-card-h small { flex: 1; min-width: 0; font-size: var(--fs-xs); color: var(--t2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sco-cost { flex: none; font: 600 12px/1 var(--mono); padding: 4px 6px; border-radius: var(--r-xs); background: var(--f2); font-variant-numeric: tabular-nums; }
