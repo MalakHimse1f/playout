@@ -105,6 +105,8 @@ tools/measure/wait.sh a01
 node tools/measure/summary.mjs ~/playout-attempts/a01
 ```
 
+Nobody answers questions in an attempt. When a builder asks one, or reports a check as failed or not run, the program runs the project's build and tests itself. If they pass, that work order is left open for a person and the build goes on. If they fail, the build stops there. `attempt.json` lists what was built, left open, stopped at and never reached.
+
 `guidance/judge.md` is what a judge is told.
 
 ## Where things are
