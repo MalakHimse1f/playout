@@ -244,7 +244,7 @@ export function scaleSummaryFor(record, project = {}, opts = {}) {
 
 function normalizeFilesBand(raw) {
   if (raw === undefined || raw === null || raw === '') return UNKNOWN;
-  const cleaned = String(raw).trim().replace(/[–—]/g, '-');
+  const cleaned = String(raw).trim().replace(/[\u2013\u2014]/g, '-');
   if (FILES_BANDS.has(cleaned)) return cleaned;
   const num = Number(cleaned);
   if (Number.isFinite(num) && num >= 0) return filesCountToBand(num);
