@@ -1,7 +1,9 @@
-// Extra ACP agents from ~/.playout/providers.json (or $PLAYOUT_PROVIDERS).
+// Extra ACP agents from providers.json in Playout's home folder ($PLAYOUT_HOME, else ~/.playout), or from $PLAYOUT_PROVIDERS.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+
+import { playoutHome } from '../store.js';
 
 const RESERVED = ['claude', 'codex', 'antigravity', 'gemini'];
 const ID = /^[A-Za-z0-9][\w.-]{0,60}$/;
@@ -13,7 +15,7 @@ const strings = (value) => (Array.isArray(value) ? value.filter((entry) => typeo
  * @returns {{ providers: object[], warnings: string[] }}
  */
 export function loadConfiguredProviders(env = process.env, home = os.homedir()) {
-  const file = env.PLAYOUT_PROVIDERS || path.join(home, '.playout', 'providers.json');
+  const file = env.PLAYOUT_PROVIDERS || path.join(playoutHome(env, home), 'providers.json');
   let list;
   try {
     list = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')).providers;

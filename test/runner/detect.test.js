@@ -92,6 +92,22 @@ test('configured ACP providers are read from the JSON file and bad entries are s
   assert.equal(loaded.warnings.length, 3);
 });
 
+test('the providers file is read from PLAYOUT_HOME, like everything else, and PLAYOUT_PROVIDERS still wins', (t) => {
+  const home = tempDir(t);
+  const user = tempDir(t);
+  const providers = (file, id) => {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({ providers: [{ id, kind: 'acp', command: 'node' }] }));
+  };
+  providers(path.join(home, 'providers.json'), 'mine');
+  providers(path.join(user, '.playout', 'providers.json'), 'theirs');
+  providers(path.join(home, 'named.json'), 'named');
+  const ids = (env) => loadConfiguredProviders(env, user).providers.map((p) => p.id);
+  assert.deepEqual(ids({ PLAYOUT_HOME: home }), ['mine']);
+  assert.deepEqual(ids({ PLAYOUT_HOME: home, PLAYOUT_PROVIDERS: path.join(home, 'named.json') }), ['named']);
+  assert.deepEqual(ids({}), ['theirs']);
+});
+
 test('a missing providers file is fine; a broken one warns without echoing its content', (t) => {
   const dir = tempDir(t);
   assert.deepEqual(loadConfiguredProviders({}, dir), { providers: [], warnings: [] });

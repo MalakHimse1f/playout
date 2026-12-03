@@ -10,7 +10,7 @@ const PROJECT_FILES = ['PROJECT.md', 'AGENTS.md', 'playout.json'];
 const ID = /^[a-z0-9][a-z0-9-]*$/;
 const BUSY = ['EPERM', 'EACCES', 'EBUSY'];
 
-export const playoutHome = () => path.resolve(process.env.PLAYOUT_HOME || path.join(os.homedir(), '.playout'));
+export const playoutHome = (env = process.env, home = os.homedir()) => path.resolve(env.PLAYOUT_HOME || path.join(home, '.playout'));
 
 export const slugify = (text, fallback = 'feature') =>
   String(text ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '') || fallback;
