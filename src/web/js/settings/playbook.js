@@ -143,7 +143,7 @@ export function renderTrialPanel(projectId, trial, { onPickSnapshot, onClose, ke
   const shortDetail = (text) => {
     const parts = String(text ?? '').split(';').map((s) => s.trim()).filter(Boolean);
     if (parts.length <= 1) return parts[0] ?? 'See checks below.';
-    return `${parts[0]} (+${parts.length - 1} more)`;
+    return `${parts[0]}, and ${parts.length - 1} more`;
   };
 
   const failureLinks = (selected?.failures ?? []).map((f) => {
@@ -188,10 +188,10 @@ export function renderTrialPanel(projectId, trial, { onPickSnapshot, onClose, ke
       : null,
     missingKits.length || missingRoles.length
       ? h('div.pb-err',
-          h('b', 'Missing bindings to resolve: '),
+          h('b', 'Needed before this can be used. '),
           [
-            missingKits.length ? `Kits: ${missingKits.map((k) => `${k.kind}/${k.id}`).join(', ')}` : null,
-            missingRoles.length ? `Backing roles: ${missingRoles.join(', ')}` : null,
+            missingKits.length ? `Kits not installed: ${missingKits.map((k) => `${k.kind}/${k.id}`).join(', ')}` : null,
+            missingRoles.length ? `Roles nobody holds yet: ${missingRoles.join(', ')}` : null,
           ].filter(Boolean).join(' · '))
       : null,
     trial.parts?.length
@@ -207,15 +207,15 @@ export function renderTrialPanel(projectId, trial, { onPickSnapshot, onClose, ke
               h('small', 'Saved playbook'),
               h('strong', selected.saved.pass ? 'Ready to hand off' : `${selected.saved.failingCount} ${selected.saved.failingCount === 1 ? 'check' : 'checks'} failing`),
               h('p', selected.saved.pass
-                ? `Steps: ${selected.saved.steps.join(' -> ')}`
+                ? `Steps: ${selected.saved.steps.join(' → ')}`
                 : shortDetail(selected.saved.ready.find((l) => !l.pass)?.detail))),
             h(`div.pb-fbox${selected.proposed.pass ? '' : '.fail'}`,
               h('small', 'Proposed playbook'),
               h('strong', selected.proposed.pass ? 'Ready to hand off' : `${selected.proposed.failingCount} ${selected.proposed.failingCount === 1 ? 'check' : 'checks'} failing`),
               h('p', selected.proposed.pass
-                ? `Steps: ${selected.proposed.steps.join(' -> ')}`
+                ? `Steps: ${selected.proposed.steps.join(' → ')}`
                 : shortDetail(selected.failures?.length > 1
-                  ? `${selected.failures[0].label} (+${selected.failures.length - 1} more)`
+                  ? `${selected.failures[0].label}, and ${selected.failures.length - 1} more`
                   : (selected.failures?.[0]?.label ?? selected.proposed.ready.find((l) => !l.pass)?.detail))))),
           diffRows.length ? h('div', h('small.sx-quiet', 'Changed ready-check lines'), h('ul.pb-diff-list', diffRows)) : null,
           failureLinks.length ? h('div', h('small.sx-quiet', 'Failing checks on this slice'), h('ul.pb-diff-list', failureLinks)) : null,
@@ -554,7 +554,7 @@ export function playbookSection(ctx) {
               : null,
             previewData.diff?.length
               ? h('ul.pb-diff-list', previewData.diff.map((d) => h('li',
-                  h('span', h('b', d.label), `: ${d.before} -> ${d.after}`),
+                  h('span', h('b', d.label), `: ${d.before} → ${d.after}`),
                   h('span.tag', d.joint ? 'product + engineering' : (d.owners[0] || 'anyone')))))
               : h('p.sx-quiet', 'No differences from the saved playbook.'),
             previewData.trial ? renderTrialPanel(project.id, previewData.trial, { keyPrefix: 'pb-cmp' }) : null)
@@ -1034,7 +1034,7 @@ export function playbookSection(ctx) {
               h('span.tag', prop.readyToApply ? 'Ready to apply' : 'Needs backing'))),
           h('div.pb-tags',
             (prop.parts ?? []).map((pt) => h('span.tag', `${pt.label} · ${pt.joint ? 'product + engineering' : (pt.owners[0] || 'anyone')}`)),
-            approvers.map((a) => h('span.chip.on.lock', `${a.by} (${a.seat})`))),
+            approvers.map((a) => h('span.tag.ink', `Backed by ${a.by} (${a.seat})`))),
           needsSecond
             ? h('div.pb-wait',
                 h('span', h('b', 'Waiting for a second person. '), 'Distinct people must back both product and engineering.'),
