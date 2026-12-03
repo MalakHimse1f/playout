@@ -138,7 +138,15 @@ export async function runAttempt({ scaffold, sample, out, config, id, to, onEven
       try {
         const built = await runBuild(ctx, { standIn: true });
         // `open`: orders whose builder asked something or left a line unmet, with passing checks. The run went on.
-        attempt.build = { built: built.built, open: built.open, skipped: built.skipped };
+        const reached = new Set([...built.built, ...built.open.flatMap((o) => o.orders), ...built.skipped, ...(built.stopped?.orders ?? [])]);
+        attempt.build = {
+          built: built.built,
+          open: built.open,
+          skipped: built.skipped,
+          stopped: built.stopped?.orders ?? [],
+          // Orders the build never reached, because it stopped before them.
+          never: ctx.record.stage.plan.orders.map((o) => o.id).filter((id) => !reached.has(id)),
+        };
         if (!built.ok) fail('build', built.stopped.why);
       } catch (error) {
         fail('build', error.message);

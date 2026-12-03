@@ -2,6 +2,7 @@
 import path from 'node:path';
 
 import { STAGES } from '../core/shapes.js';
+import { CHECK_TIMEOUT_MS, runCommand } from './command.js';
 import { buildPrompt } from './prompt.js';
 import { folders, fromRepo, writeScreensManifest } from './shots.js';
 import { actor, askForShape, emit, now, recordRun, routeFor, summary, update, useCore } from './stage.js';
@@ -129,14 +130,32 @@ export async function buildCall(ctx, ids, { route, stage = 'build', findings } =
 const builtButOpen = (call) => !call.ok && call.valid && call.reply.checks.length > 0 && call.reply.checks.every((c) => c.ok);
 
 /**
+ * The project's build and test commands, run by the program itself. An agent that reports a check as failed or
+ * not run may only have run it in a form its permission rules refuse. What counts is whether the checks pass.
+ * @returns {Promise<null|string>} null when they pass, or what did not
+ */
+async function checksFail(ctx) {
+  const { build, test, timeout_ms: timeoutMs = CHECK_TIMEOUT_MS } = ctx.project.settings.checks ?? {};
+  const commands = [build, test].filter(Boolean);
+  if (!commands.length) return 'the project names no build or test command';
+  for (const command of commands) {
+    const result = await runCommand(command, { cwd: ctx.project.repoDir, timeoutMs, signal: ctx.signal });
+    if (!result.ok) return `${command} failed${result.code === null ? '' : ` (exit ${result.code})`}`;
+  }
+  return null;
+}
+
+/**
  * Builds the open work orders: every one, or only those `orders` names, in the order of the schedule.
  * `standIn` also builds the orders marked for a person (an unattended attempt); without it they, and
  * whatever waits on them, are left and listed in `skipped`. A build of every open order also leaves the
  * held ones and whatever waits on them: those are in `skipped` and in `held`. A named order is built
  * though it is held.
  * A call that does not report its orders done stops the build, with one exception: with `standIn`, a call
- * whose checks passed is gone past. Nobody is there to answer, and one open question must not cost every
- * order after it. Its orders keep their question, are not in `built`, and are listed in `open`.
+ * whose work is sound is gone past. Sound means the checks it lists all passed, or else the project's build
+ * and test commands pass when the program runs them itself. Nobody is there to answer, and one open question
+ * or one refused command must not cost every order after it. Its orders keep their state, are not in
+ * `built`, and are listed in `open`.
  * Before the first call one event says the plan of the run: `build: { steps: [[order ids]], left: [order ids] }`.
  * @param {object} ctx
  * @param {{ orders?: string[], standIn?: boolean }} [options]
@@ -185,15 +204,27 @@ export async function runBuild(ctx, { orders: wanted, standIn = false } = {}) {
         for (const id of call.ids) update(ctx, (record) => core.setOrderState(record, id, state, actor('agent', 'agent'), question));
       }
       if (call.ok) result.built.push(...call.ids);
-      else if (standIn && builtButOpen(call)) {
-        const why = call.reply.questions.join(' ') || call.reply.summary;
-        result.open.push({ orders: call.ids, why });
-        emit(ctx, 'note', 'build', `${call.ids.join(', ')} is not reported done, its checks passed, nobody is here to answer: going on. ${why}`);
-      }
     }
-    const failed = calls.filter((c) => !c.ok && !(standIn && builtButOpen(c)));
+    // Unattended, a call that does not report its orders done is gone past when the work is sound: by its own
+    // report, or else by the program running the build and the tests.
+    const goneBy = new Set();
+    for (const call of standIn ? calls.filter((c) => !c.ok && c.valid) : []) {
+      const ids = call.ids.join(', ');
+      let sound = builtButOpen(call) ? 'its checks passed' : null;
+      if (!sound) {
+        emit(ctx, 'note', 'build', `${ids} reports a check as failed or not run: the program runs the build and the tests itself`);
+        call.failure = await checksFail(ctx);
+        if (!call.failure) sound = 'the build and the tests pass when the program runs them';
+      }
+      if (!sound) continue;
+      goneBy.add(call);
+      const why = call.reply.questions.join(' ') || call.reply.summary;
+      result.open.push({ orders: call.ids, why });
+      emit(ctx, 'note', 'build', `${ids} is not reported done, ${sound}, nobody is here to answer: going on. ${why}`);
+    }
+    const failed = calls.filter((c) => !c.ok && !goneBy.has(c));
     if (failed.length) {
-      const why = failed.map((c) => `${c.ids.join(', ')}: ${c.reply ? c.reply.summary : c.entry.errors.at(-1)}`).join('; ');
+      const why = failed.map((c) => `${c.ids.join(', ')}: ${c.failure ? `${c.failure}. ` : ''}${c.reply ? c.reply.summary : c.entry.errors.at(-1)}`).join('; ');
       emit(ctx, 'note', 'build', `stopped: ${why}`);
       return { ...result, ok: false, stopped: { orders: failed.flatMap((c) => c.ids), why } };
     }

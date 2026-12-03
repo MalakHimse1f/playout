@@ -87,11 +87,24 @@ test('a failed stage is written down with what was spent', async (t) => {
 });
 
 test('a build that stops is still checked', async (t) => {
-  const { options, attempt } = setup(t, { script: { build: { ...outputs.build, done: false, summary: 'Stuck.', checks: [] } } });
+  // No JSON at all, also after the repair: the order can be told neither done nor open.
+  const { options, attempt } = setup(t, { script: { build: 'I could not finish.' } });
   await runAttempt(options);
   assert.equal(attempt().failure.at, 'build');
-  assert.match(attempt().failure.error, /Stuck/);
+  assert.match(attempt().failure.error, /^form: /);
   assert.equal(attempt().checks.length, 1);
+  assert.deepEqual(attempt().build, { built: [], open: [], skipped: [], stopped: ['form'], never: ['streak', 'history'] });
+});
+
+test('an order reported stuck is left open when the project\'s checks pass, and the attempt goes on', async (t) => {
+  const stuck = { ...outputs.build, done: false, summary: 'Stuck.', checks: [] };
+  const fine = { ...outputs.build, checks: [{ cmd: 'node tools/ok.mjs', ok: true }] };
+  const { options, attempt } = setup(t, { script: { build: (opts) => reply(/^# Build the form$/m.test(opts.prompt) ? stuck : fine) } });
+  await runAttempt(options);
+  assert.equal(attempt().failure, null);
+  assert.deepEqual(attempt().build.open, [{ orders: ['form'], why: 'Stuck.' }]);
+  assert.deepEqual([...attempt().build.built].sort(), ['history', 'streak']);
+  assert.deepEqual([attempt().build.stopped, attempt().build.never], [[], []]);
 });
 
 test('nothing usable still leaves attempt.json saying where and why', async (t) => {

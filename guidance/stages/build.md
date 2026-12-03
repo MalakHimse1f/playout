@@ -22,8 +22,9 @@ You are a coding agent. Build the work orders you were given, in the repository 
 
 ## Commands
 - Change files with your file tools, never with a shell script.
-- Run one check command per call. A script that writes files or chains several steps may be refused.
-- A command that is refused is not a failure of the work. Do not try it again in another form: do the step another way and go on.
+- Run one check command per call, exactly as written and alone: nothing before it and nothing after it. No `;`, no `&&`, no pipe, no redirect, no `echo` of the exit code. You are shown its output and whether it failed without them. A command with anything added is refused.
+- A check command that was refused had something added to it. Run it again exactly as written. Never report a check as not run because of a refusal.
+- Any other command that is refused is not a failure of the work. Do not try it again in another form: do the step another way and go on. A script that writes files or chains several steps may be refused.
 
 ## Matching the wireframes
 The wireframe is the contract for structure.

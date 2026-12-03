@@ -36,7 +36,11 @@ for (const folder of process.argv.slice(2)) {
     );
   }
   if (a.build) {
-    console.log(`  work orders built ${a.build.built.length}, left open ${a.build.open.flatMap((o) => o.orders).length}, not started ${a.build.skipped.length}`);
+    const count = (list) => (list ?? []).length;
+    console.log(
+      `  work orders built ${a.build.built.length}, left open ${a.build.open.flatMap((o) => o.orders).length}, left for a person ${a.build.skipped.length}` +
+        (a.build.stopped ? `, stopped at ${count(a.build.stopped)}${count(a.build.stopped) ? ` (${a.build.stopped.join(', ')})` : ''}, never started ${count(a.build.never)}` : ''),
+    );
     for (const open of a.build.open) console.log(`    open ${open.orders.join(', ')}: ${open.why}`);
   }
   for (const check of a.checks) {

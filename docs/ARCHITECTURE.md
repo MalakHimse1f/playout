@@ -204,8 +204,9 @@ runBuild(ctx, { orders, standIn })   // work orders → agents with tools:'write
                                // a build of every open order leaves held ones and what waits on them (`held`, also in `skipped`);
                                // a named order is built though it is held
                                // a call that reports an order not done stops the build. With standIn (an unattended attempt) a
-                               // call whose listed checks all passed is gone past instead: its orders keep their question,
-                               // are not in `built`, and are returned in `open: [{ orders, why }]`
+                               // call whose work is sound is gone past instead: its listed checks all passed, or else the
+                               // project's build and test commands pass when the program runs them itself (command.js).
+                               // Its orders keep their state, are not in `built`, and are returned in `open: [{ orders, why }]`
 // prompt.js
 //   plan is given no drawings: each screen carries `shows`, the id and label of every part drawn on it in any state
 //   build is given the flows to and from its orders' screens
@@ -255,7 +256,8 @@ A review runs `checks.build`, `checks.test` and `checks.screens` in that order. 
 ```
 <out>/
   attempt.json      { id, config, started, ended, ms, tokens, cost_usd, stages: [RunEntry], checks: [{ name, ok, ms, not_run? }], parts: { found, total }, shots: { ok, total },
-                      build?: { built: [order id], open: [{ orders, why }], skipped: [order id] } }   // open: gone past, see runBuild
+                      build?: { built: [order id], open: [{ orders, why }], skipped: [order id], stopped: [order id], never: [order id] } }
+                      // open: gone past, see runBuild. stopped: the orders the build stopped at. never: orders of the plan no call reached
   brief.md  app/  out/  shots/  compare/  metrics.json  review.json
   judges/<model>.json
 ```

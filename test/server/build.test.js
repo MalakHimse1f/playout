@@ -144,6 +144,40 @@ test('unattended, an order with a question and passing checks is gone past and s
   assert.deepEqual(stopped.open, []);
 });
 
+test('unattended, a check reported as failed or not run is settled by the program running build and tests itself', async (t) => {
+  // The agent ran its test command in a form the permission rules refuse, and says so.
+  const refused = {
+    ...outputs.build,
+    done: false,
+    summary: 'The test command was refused, so the tests are written but not run.',
+    checks: [{ cmd: 'node build.mjs', ok: true }, { cmd: 'node test.mjs', ok: false, note: 'refused' }],
+  };
+  const fine = { ...outputs.build, checks: [{ cmd: 'node build.mjs', ok: true }, { cmd: 'node test.mjs', ok: true }] };
+  const build = (opts) => reply(/^# Build the form$/m.test(opts.prompt) ? refused : fine);
+  const checks = { build: 'node build.mjs', test: 'node test.mjs' };
+  const passing = { 'build.mjs': '', 'test.mjs': '' };
+
+  const sound = await planned(t, { build, over: { checks }, files: passing });
+  const result = await runBuild(sound.ctx, { standIn: true });
+  assert.equal(result.ok, true, result.stopped?.why);
+  assert.deepEqual(result.open, [{ orders: ['form'], why: 'The test command was refused, so the tests are written but not run.' }]);
+  assert.deepEqual([...result.built].sort(), ['history', 'streak']);
+  assert.equal(sound.ctx.record.orders.form.state, 'held', 'it stays open for a person');
+  assert.ok(sound.events.some((e) => e.type === 'note' && /form is not reported done, the build and the tests pass when the program runs them/.test(e.text)));
+
+  // When the tests really fail, the build stops and says which command failed.
+  const broken = await planned(t, { build, over: { checks }, files: { ...passing, 'test.mjs': 'process.exit(3);' } });
+  const stopped = await runBuild(broken.ctx, { standIn: true });
+  assert.equal(stopped.ok, false);
+  assert.deepEqual(stopped.stopped.orders, ['form']);
+  assert.match(stopped.stopped.why, /^form: node test\.mjs failed \(exit 3\)\. The test command was refused/);
+  assert.deepEqual(stopped.open, []);
+
+  // With a person there to answer, nothing is run for them: the report stops the build.
+  const attended = await planned(t, { build, over: { checks }, files: passing });
+  assert.equal((await runBuild(attended.ctx)).ok, false);
+});
+
 const hold = (ctx, id) => update(ctx, (record) => R.setOrderState(record, id, 'held', actor('Sam', 'engineering')));
 
 test('a held order is left by a build of every open order, and stays held while others are built', async (t) => {
