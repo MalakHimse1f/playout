@@ -1,5 +1,6 @@
 // Who is asking: the owner at this machine, or a visitor on a shared server. The seats people chose are kept
-// in the home folder; the access key and who has only opened the link live in memory.
+// in the home folder; the access key and who has only opened the link live in memory. A restart signs every
+// visitor out: the new link gives each their seat back.
 import crypto from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
@@ -139,8 +140,10 @@ export function createSessions({ share }) {
   let key = on ? random(16) : null;
   if (readText(seatsFile()) !== null) changeSeats(() => {}); // forgets the old ones
   const saved = readSeats();
-  // Cookie hash → session. Visitors are let back only while sharing is on; else their seats wait in the file.
-  const sessions = new Map(on ? Object.entries(saved.visitors).map(([hash, s]) => [hash, { ...s, joined: true }]) : []);
+  const sessions = new Map(); // cookie hash → session
+  // The seats visitors had before this server started. The key is new on every start, so a cookie from before
+  // opens nothing alone: with the current key it gives its holder their name, seat and id back.
+  const waiting = new Map(Object.entries(saved.visitors));
   // One owner, who may sit differently in each browser. A browser that never chose sits as the system's user, in lead.
   const owner = { role: 'owner', id: 'owner', name: systemName(), seat: 'lead' };
   const chosen = new Map(Object.entries(saved.owner)); // hash of an owner's browser → { name, seat, seen }
@@ -155,7 +158,7 @@ export function createSessions({ share }) {
   const keepVisitor = (hash, { id, name, seat, seen }) => changeSeats((all) => (all.visitors[hash] = { id, name, seat, seen }));
 
   function forgetVisitor(hash) {
-    if (sessions.get(hash)?.joined) changeSeats((all) => delete all.visitors[hash]);
+    if (sessions.get(hash)?.joined || waiting.delete(hash)) changeSeats((all) => delete all.visitors[hash]);
     sessions.delete(hash);
   }
 
@@ -211,7 +214,10 @@ export function createSessions({ share }) {
         const session = token && use(sessions, 'visitors', hashOf(token));
         if (session) return personOf(session);
         if (sameKey(key, given)) {
-          const { person, setCookie } = open({});
+          // A seat from before the restart moves to a new cookie, so the old one is worth nothing afterwards.
+          const kept = token && waiting.get(hashOf(token));
+          if (kept) forgetVisitor(hashOf(token));
+          const { person, setCookie } = open(kept ? { ...kept, joined: true, seen: Date.now() } : {});
           return { ...person, setCookie };
         }
       }
@@ -275,6 +281,7 @@ export function createSessions({ share }) {
       on = false;
       key = null;
       sessions.clear();
+      waiting.clear();
       changeSeats((all) => (all.visitors = {}));
     },
   };

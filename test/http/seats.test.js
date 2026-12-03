@@ -41,7 +41,7 @@ test('a seat the owner chose in a browser survives a restart, and the file holds
   assert.equal((await who(second, `playout_owner=${hashOf(one)}`))[1], 'lead', 'what the file holds takes no seat');
 });
 
-test('a visitor keeps their seat across a restart, and neither the key nor the cookie is written', async (t) => {
+test('a restart signs a visitor out, the new link gives their seat back, and neither key nor cookie is written', async (t) => {
   const home = useHome(t);
   const first = await serve(t, { share: true });
   const key = keyOf(first);
@@ -62,9 +62,19 @@ test('a visitor keeps their seat across a restart, and neither the key nor the c
 
   const second = await serve(t, { share: true });
   assert.notEqual(keyOf(second), key);
-  assert.deepEqual(await who(second, cookie, remote), ['Vee', 'product']);
+  assert.equal(await who(second, cookie, remote), 401, 'the cookie from before opens nothing alone');
+  assert.equal((await call(second, 'GET', `/api/me?key=${key}`, { remote, cookie })).status, 401, 'nor with the old key');
+  assert.deepEqual((await call(second, 'GET', '/api/share')).json.seats, []);
+
+  const back = await call(second, 'GET', `/api/me?key=${keyOf(second)}`, { remote, cookie });
+  assert.deepEqual([back.json.name, back.json.seat], ['Vee', 'product']);
+  assert.notEqual(back.cookie, cookie);
+  assert.deepEqual(await who(second, back.cookie, remote), ['Vee', 'product']);
   assert.deepEqual((await call(second, 'GET', '/api/share')).json.seats, [{ id, name: 'Vee', seat: 'product' }]);
-  assert.equal(await who(second, `playout_session=${hashOf(cookie)}`, remote), 401, 'what the file holds takes no seat');
+  assert.equal(await who(second, cookie, remote), 401, 'the old cookie is worth nothing afterwards');
+  assert.deepEqual(Object.keys(seatsIn(home).visitors), [hashOf(back.cookie)]);
+  for (const secret of [keyOf(second), back.cookie.split('=')[1]]) assert.ok(!fs.readFileSync(path.join(home, 'seats.json'), 'utf8').includes(secret));
+  assert.equal((await call(second, 'GET', `/api/me?key=${keyOf(second)}`, { remote, cookie: `playout_session=${hashOf(cookie)}` })).json.name, null, 'what the file holds takes no seat');
 });
 
 test('a visitor who is removed, signs in again or sees sharing end is not remembered', async (t) => {
@@ -110,9 +120,11 @@ test('a seat not seen for 30 days is forgotten, and one in use stays', async (t)
   assert.deepEqual(Object.keys(seatsIn(home).visitors), [hashOf(visitors[1])]);
   assert.equal((await who(second, owners[0]))[1], 'lead');
   assert.deepEqual(await who(second, owners[1]), ['New', 'product']);
-  assert.equal(await who(second, visitors[0], remote), 401);
-  assert.deepEqual(await who(second, visitors[1], remote), ['Here', 'product']);
-  for (const [part, cookie] of [['owner', owners[1]], ['visitors', visitors[1]]]) {
+  const withKey = (cookie) => call(second, 'GET', `/api/me?key=${keyOf(second)}`, { remote, cookie });
+  assert.equal((await withKey(visitors[0])).json.name, null, 'a forgotten seat does not come back with the key');
+  const here = await withKey(visitors[1]);
+  assert.deepEqual([here.json.name, here.json.seat], ['Here', 'product']);
+  for (const [part, cookie] of [['owner', owners[1]], ['visitors', here.cookie]]) {
     assert.ok(Date.now() - seatsIn(home)[part][hashOf(cookie)].seen < DAY, `${part}: noted as seen`);
   }
 });

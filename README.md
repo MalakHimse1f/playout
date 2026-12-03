@@ -74,7 +74,7 @@ playout providers
 node bin/playout.js serve --share
 ```
 
-This listens on your local network and prints a link with an access key. People who open the link pick a name and a seat (product or engineering) and work in the same projects with you. You see who joined, can remove a person, and can turn sharing off. The seats people picked, yours included, are kept in Playout's home folder for 30 days, so after a restart with `--share` someone who joined is still in; removing them or turning sharing off forgets that.
+This listens on your local network and prints a link with an access key. People who open the link pick a name and a seat (product or engineering) and work in the same projects with you. You see who joined, can remove a person, and can turn sharing off. Every start makes a new access key, so a restart signs every visitor out: send them the new link. The seats people picked, yours included, are kept in Playout's home folder for 30 days, so a person who opens the new link in the same browser gets their name and seat back without choosing again. Removing a person or turning sharing off forgets their seat.
 
 Know what you are sharing:
 
