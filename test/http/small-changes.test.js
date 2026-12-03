@@ -1,0 +1,233 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { test } from 'node:test';
+
+import * as R from '../../src/core/record.js';
+import * as S from '../../src/core/single-slice.js';
+import { buildPrompt } from '../../src/server/prompt.js';
+import {
+  singleDecisionsPromptHook, singlePlanPromptHook, smallChangesHttpPackage,
+} from '../../src/server/gaps.js';
+import { registerPromptHook, unregisterPromptHook } from '../../src/server/prompt.js';
+import { runPipeline, stagesBetween } from '../../src/server/pipeline.js';
+import { openContext } from '../../src/server/stage.js';
+import { readRecord, saveRecord } from '../../src/server/store.js';
+import { VISITOR_ADDRESS, call, fakeAgent, fakeSheets, join, layout as layoutOut, outputs, world } from './helpers.test.js';
+
+const remote = VISITOR_ADDRESS;
+const post = (server, url, body, opts = {}) => call(server, 'POST', url, { body, ...opts });
+
+const over = undefined;
+
+/** One decision (a rule, no screen) and one scenario order: what a one-scenario fix writes. */
+const singleScript = {
+  decisions: { decisions: [outputs.decisions.decisions.find((d) => d.id === 'missed')], settled: [], notes: [] },
+  layout: { ...layoutOut, parts: layoutOut.parts.filter((x) => x.id.startsWith('history')), screens: layoutOut.screens.filter((x) => x.id === 'history').map((x) => ({ ...x, scenarios: ['missed'] })) },
+  plan: { orders: [{ ...outputs.plan.orders.find((o) => o.scenario === 'missed'), waits: [], screens: ['history'], parts: ['history-list', 'history-row'] }], notes: [] },
+};
+
+async function runSingle(dir, id) {
+  const agent = fakeAgent(singleScript);
+  const result = await runPipeline(openContext(dir, id, { deps: { runAgent: agent.runAgent, sheets: fakeSheets() } }), { auto: true });
+  assert.ok(result.ok, result.stopped?.why);
+  return readRecord(dir, id);
+}
+
+/** Marks the parent as released without going through its own (unrelated) ready check. */
+function release(dir, id) {
+  const record = readRecord(dir, id);
+  record.handoff = { by: 'Lane', at: '2026-12-03T12:00:00Z', version: R.specVersion(record), accepted: null, released: true };
+  saveRecord(dir, record);
+  return record;
+}
+
+const featureCount = (dir) => fs.readdirSync(path.join(dir, '.playout', 'features')).length;
+
+test('a fix and a one-scenario improvement bypass Scope by URL steps and CLI, keep every other gate, and hand off one order', async (t) => {
+  S.registerSingleSliceCore();
+  t.after(() => S.unregisterSingleSliceCore());
+  const { server, p, dir } = await world(t, { over, deps: { packages: [smallChangesHttpPackage] } });
+
+  for (const [size, mode] of [['fix', undefined], ['improvement', 'single']]) {
+    const created = await post(server, `/api/projects/${p}/features`, { brief: `A ${size}: a missed day resets the streak.`, size, mode: S.modeFor(size, mode) });
+    assert.equal(created.status, 200, created.text);
+    const id = created.json.record.id;
+    assert.equal(R.briefMode(created.json.record), 'single');
+    const settingsNow = JSON.parse(fs.readFileSync(path.join(dir, '.playout', 'playout.json'), 'utf8'));
+    // The frame, deep links and the CLI all read effectiveSteps / stagesBetween: no Scope step anywhere.
+    assert.ok(!R.effectiveSteps(created.json.record, settingsNow).includes('scope'));
+    assert.ok(!stagesBetween(settingsNow, undefined, undefined, created.json.record).includes('scope'));
+
+    const record = await runSingle(dir, id);
+    assert.equal(S.singleShape(record).ok, true, S.singleShape(record).problems.join('; '));
+    const fUrl = `/api/projects/${p}/features/${id}`;
+    const detail = await call(server, 'GET', fUrl);
+    assert.equal(detail.status, 200);
+
+    // Over the allowance the ready check still fails: the one-scenario route skips Scope, not the allowance.
+    const tight = { ...settingsNow, allowance: { ...settingsNow.allowance, n: 0.5 } };
+    const allowance = R.readyCheck(record, tight).find((l) => l.id === 'allowance');
+    assert.equal(allowance.pass, false);
+    assert.ok(R.readyCheck(record, settingsNow).some((l) => l.id === 'single-slice' && l.pass));
+
+    // Hand-off gives one work order, and a second hand-off does not make another.
+    const handed = await post(server, `${fUrl}/op`, { op: 'handOff', args: [] });
+    assert.equal(handed.status, 200, handed.text);
+    assert.equal(handed.json.record.stage.plan.orders.length, 1);
+    const again = await post(server, `${fUrl}/op`, { op: 'handOff', args: [] });
+    assert.equal(again.status, 409);
+  }
+});
+
+test('a second convention scenario, an extra branch or an enabling order cannot be written or handed off', async (t) => {
+  S.registerSingleSliceCore();
+  t.after(() => S.unregisterSingleSliceCore());
+  const { server, p, dir } = await world(t, { over, deps: { packages: [smallChangesHttpPackage] } });
+  const created = await post(server, `/api/projects/${p}/features`, { brief: 'A fix.', size: 'fix', mode: 'single' });
+  const id = created.json.record.id;
+  // An agent that writes an enabling order is refused by the plan check, so the run stops before a plan exists.
+  const enablingPlan = { orders: [{ ...singleScript.plan.orders[0], id: 'shell', kind: 'enabling', scenario: undefined }, singleScript.plan.orders[0]], notes: [] };
+  const bad = fakeAgent({ ...singleScript, plan: enablingPlan, });
+  const ctx = openContext(dir, id, { deps: { runAgent: bad.runAgent, sheets: fakeSheets() } });
+  const result = await runPipeline(ctx, { auto: true });
+  assert.equal(result.ok, false);
+  assert.equal(result.stopped.stage, 'plan');
+  assert.equal(readRecord(dir, id).stage.plan, undefined);
+
+  // A second decision is refused at the decisions stage.
+  const created2 = await post(server, `/api/projects/${p}/features`, { brief: 'Another fix.', size: 'fix', mode: 'single' });
+  const two = fakeAgent({ ...singleScript, decisions: { decisions: outputs.decisions.decisions.slice(0, 2), settled: [], notes: [] } });
+  const r2 = await runPipeline(openContext(dir, created2.json.record.id, { deps: { runAgent: two.runAgent, sheets: fakeSheets() } }), { auto: true });
+  assert.equal(r2.ok, false);
+  assert.equal(r2.stopped.stage, 'decisions');
+
+  // A convention scenario added by hand after the fact fails the ready check, so hand-off is refused.
+  const record = await runSingle(dir, (await post(server, `/api/projects/${p}/features`, { brief: 'Third fix.', size: 'fix', mode: 'single' })).json.record.id);
+  record.stage.decisions.settled.push({ id: 'undo', text: 'A check-in can be undone.', source: 'convention', footing: 'assumed', given: 'a habit is checked in', when: 'the user taps it again', then: 'it is not checked in', cost: { n: 1, lo: 1, hi: 1, basis: 'one tap' }, screen: 'today' });
+  saveRecord(dir, record);
+  const refused = await post(server, `/api/projects/${p}/features/${record.id}/op`, { op: 'handOff', args: [] });
+  assert.equal(refused.status, 409);
+  assert.match(refused.json.error, /Exactly one scenario/);
+
+  // Use full feature path is explicit and keeps the choices.
+  const converted = await post(server, `/api/projects/${p}/features/${record.id}/op`, { op: 'useFullPath', args: ['A second scenario turned up'] });
+  assert.equal(converted.status, 200, converted.text);
+  assert.equal(converted.json.record.brief.mode, 'standard');
+  assert.equal(converted.json.record.brief.converted.from, 'single');
+  assert.deepEqual(converted.json.record.choices, record.choices);
+  const log = fs.readFileSync(path.join(dir, '.playout', 'features', record.id, 'log.jsonl'), 'utf8');
+  assert.match(log, /"op":"full-path"/);
+});
+
+test('a gap opens one child, twice reported; the parent release is untouched and unrelated orders carry on', async (t) => {
+  S.registerSingleSliceCore();
+  t.after(() => S.unregisterSingleSliceCore());
+  const { server, p, dir, f, base: parentUrl } = await world(t, { ready: true, share: true, over, deps: { packages: [smallChangesHttpPackage] } });
+  release(dir, f);
+  const parentFile = path.join(dir, '.playout', 'features', f, 'record.json');
+  const parentBefore = fs.readFileSync(parentFile, 'utf8');
+  const fingerprintBefore = (await call(server, 'GET', parentUrl)).json.fingerprint;
+  const before = featureCount(dir);
+
+  // A visitor may comment on the order (a bounded proposal) but cannot open a decision, and starts no run.
+  const visitor = await join(server, { name: 'Pat', seat: 'product' });
+  const denied = await post(server, `${parentUrl}/gaps`, { cause: 'uncovered', order: 'history', state: 'Access revoked' }, { remote, cookie: visitor });
+  assert.equal(denied.status, 403);
+  const proposal = await post(server, `${parentUrl}/op`, { op: 'comment', args: [{ on: { kind: 'order', ref: 'history' }, kind: 'requirement', text: 'No scenario covers revoked access.' }] }, { remote, cookie: visitor });
+  assert.equal(proposal.status, 200, proposal.text);
+  assert.equal(featureCount(dir), before);
+  const jobs = await call(server, 'GET', '/api/jobs');
+  assert.ok(jobs.status !== 200 || !(jobs.json?.jobs ?? []).some((j) => j.state === 'running'));
+  const afterComment = fs.readFileSync(parentFile, 'utf8');
+
+  // Bug and wrong-choice routes open nothing.
+  for (const cause of ['differs', 'choice']) {
+    const no = await post(server, `${parentUrl}/gaps`, { cause, order: 'history', state: 'Access revoked' });
+    assert.equal(no.status, 400);
+  }
+  assert.equal(featureCount(dir), before);
+
+  // Two submissions of the same gap (spacing and case differ) give one child.
+  const first = await post(server, `${parentUrl}/gaps`, { cause: 'uncovered', order: 'history', state: 'Access revoked while the summary is open' });
+  assert.equal(first.status, 200, first.text);
+  const second = await post(server, `${parentUrl}/gaps`, { cause: 'uncovered', order: 'history', state: '  access revoked while the summary is OPEN' });
+  assert.equal(second.status, 200, second.text);
+  assert.equal(second.json.replayed, true);
+  assert.equal(second.json.record.id, first.json.record.id);
+  assert.equal(featureCount(dir), before + 1);
+  const child = first.json.record;
+  assert.equal(R.briefMode(child), 'single');
+  assert.equal(child.brief.size, 'fix');
+  assert.deepEqual(R.briefOrigin(child), { feature: f, version: JSON.parse(parentBefore).handoff.version, order: 'history' });
+
+  // The parent release is unchanged: same record bytes (beyond the visitor's comment), same spec version.
+  assert.equal(fs.readFileSync(parentFile, 'utf8'), afterComment);
+  const parentNow = readRecord(dir, f);
+  assert.equal(R.specVersion(parentNow), JSON.parse(parentBefore).handoff.version);
+  assert.notEqual(fingerprintBefore, undefined);
+
+  // Linked both ways: the parent lists the child, the child names the parent.
+  const listed = await call(server, 'GET', `${parentUrl}/gaps`);
+  assert.equal(listed.status, 200);
+  assert.deepEqual(listed.json.children.map((c) => [c.id, c.order]), [[child.id, 'history']]);
+  const childGaps = await call(server, 'GET', `/api/projects/${p}/features/${child.id}/gaps`);
+  assert.equal(childGaps.json.origin.feature, f);
+  // A visitor can read the links.
+  assert.equal((await call(server, 'GET', `${parentUrl}/gaps`, { remote, cookie: visitor })).status, 200);
+
+  // The child is priced with alternatives, chosen, planned as one order and handed off once.
+  const done = await runSingle(dir, child.id);
+  const summary = S.singleSummary(done, JSON.parse(fs.readFileSync(path.join(dir, '.playout', 'playout.json'), 'utf8')));
+  assert.equal(summary.options.length, 2);
+  assert.ok(summary.options.every((o) => o.price.n > 0 && /days?/.test(o.price.label)));
+  const handed = await post(server, `/api/projects/${p}/features/${child.id}/op`, { op: 'handOff', args: [] });
+  assert.equal(handed.status, 200, handed.text);
+  const accepted = await post(server, `/api/projects/${p}/features/${child.id}/op`, { op: 'accept', args: [] });
+  assert.equal(accepted.status, 200, accepted.text);
+  assert.equal(accepted.json.record.stage.plan.orders.length, 1);
+  const relisted = await call(server, 'GET', `${parentUrl}/gaps`);
+  assert.equal(relisted.json.children[0].released, true);
+  assert.equal(relisted.json.children[0].workOrders, 1);
+
+  // A gap that blocks holds only its own order; an unrelated order can still be finished.
+  const blocking = await post(server, `${parentUrl}/gaps`, { cause: 'uncovered', order: 'streak', state: 'Streak shown while offline', blocks: true });
+  assert.equal(blocking.status, 200, blocking.text);
+  assert.equal(blocking.json.parent.held, true);
+  const parentHeld = readRecord(dir, f);
+  assert.equal(parentHeld.orders.streak.state, 'held');
+  assert.notEqual(parentHeld.orders.form?.state, 'held');
+  assert.equal(R.specVersion(parentHeld), JSON.parse(parentBefore).handoff.version);
+  const formDone = await post(server, `${parentUrl}/op`, { op: 'setOrderState', args: ['form', 'done'] });
+  assert.equal(formDone.status, 200, formDone.text);
+
+  // An ordinary stop-and-ask still holds through the order's own thread and opens no feature.
+  const count = featureCount(dir);
+  const asked = await post(server, `${parentUrl}/op`, { op: 'setOrderState', args: ['history', 'question', 'Should revoked access hide the list?'] });
+  assert.equal(asked.status, 200, asked.text);
+  assert.equal(asked.json.record.orders.history.state, 'question');
+  assert.equal(featureCount(dir), count);
+});
+
+test('a gap needs a handed-off parent and a real order', async (t) => {
+  const { server, base: parentUrl } = await world(t, { ready: true, deps: { packages: [smallChangesHttpPackage] } });
+  const early = await post(server, `${parentUrl}/gaps`, { cause: 'uncovered', order: 'history', state: 'x' });
+  assert.equal(early.status, 409);
+  assert.equal((await post(server, `${parentUrl}/gaps`, { cause: 'nope' })).status, 400);
+});
+
+test('prompt hooks tell the decisions and plan stages a record is one scenario', async (t) => {
+  registerPromptHook('decisions', 'single-slice', singleDecisionsPromptHook);
+  registerPromptHook('plan', 'single-slice', singlePlanPromptHook);
+  t.after(() => { unregisterPromptHook('decisions', 'single-slice'); unregisterPromptHook('plan', 'single-slice'); });
+  const { dir, f } = await world(t, { ready: true, over });
+  const standard = openContext(dir, f);
+  const single = { ...standard.record, brief: { ...standard.record.brief, size: 'fix', mode: 'single', origin: { feature: 'parent', version: 'abc', order: 'history' } } };
+  const decisions = await buildPrompt('decisions', { project: standard.project, record: single });
+  assert.match(decisions.prompt, /## One scenario\nThis record is one scenario/);
+  assert.match(decisions.prompt, /work order "history" of feature "parent"/);
+  const plan = await buildPrompt('plan', { project: standard.project, record: single });
+  assert.match(plan.prompt, /exactly one work order/);
+  const plain = await buildPrompt('decisions', { project: standard.project, record: standard.record });
+  assert.doesNotMatch(plain.prompt, /## One scenario/);
+});
