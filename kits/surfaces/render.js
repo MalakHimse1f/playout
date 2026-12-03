@@ -68,7 +68,7 @@ export function renderSurfaceForm(kit, formId, opts = {}) {
     : '';
   const zones = opts.guides
     ? (form.interactiveZones ?? []).map((z) =>
-      `<i class="sf-g-zone" data-zone="${esc(z.id)}" style="left:${z.x}px;top:${z.y}px;width:${z.w}px;height:${z.h}px"><s>${esc(z.label)}</s></i>`,
+      `<i class="sf-g-zone" data-zone="${esc(z.id)}" style="left:${z.x}px;top:${z.y}px;width:${z.w}px;height:${z.h}px" title="${esc(z.label)}"></i>`,
     ).join('')
     : '';
   const zoneMarkers = (form.interactiveZones ?? []).map((z) =>
