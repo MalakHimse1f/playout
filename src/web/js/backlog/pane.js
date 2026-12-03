@@ -114,7 +114,7 @@ export function summaryPane(model, ctx) {
         h('li', rv ? reviewHeadline(rv) : ctx.files.errors.review ? 'The last review could not be read.' : 'Not reviewed yet.', ' ', h('button.lk', { type: 'button', onclick: () => ctx.view('review') }, 'Review')))),
     sec(5, h('h4', 'Files'),
       h('div.bl-links',
-        ctx.files.has('out/backlog.json') ? h('a.lk', { href: ctx.files.url('out/backlog.json'), download: 'backlog.json' }, 'Download backlog.json') : null,
+        h('button.lk', { type: 'button', onclick: ctx.downloadBacklog }, 'Download backlog.json'),
         ctx.files.has('out/spec.md') ? h('a.lk', { href: ctx.files.url('out/spec.md'), target: '_blank', rel: 'noopener' }, 'The spec') : null,
         ctx.files.has('out/slice.feature') ? h('a.lk', { href: ctx.files.url('out/slice.feature'), target: '_blank', rel: 'noopener' }, '.feature') : null,
         isOwner(s.me) ? h('button.lk', { type: 'button', onclick: ctx.export }, 'Export the files') : null),
@@ -153,7 +153,7 @@ function question(item, model, ctx) {
     h('h4', 'The question'),
     prose(item.question, 'bl-qtext'),
     comment ? [
-      h('p.bl-qby', `${comment.author} asked ${relTime(comment.at)}. It holds this order and what waits for it.`),
+      h('p.bl-qby', `${comment.author} asked ${relTime(comment.at)}. It holds this order and what waits for it. `, h('button.lk', { type: 'button', onclick: () => ctx.openThread(comment.id) }, 'Open it')),
       comment.replies.length ? h('ul.bl-thread', comment.replies.map((r) => h('li', h('b', r.author), h('span', ` ${seatName(r.seat).toLowerCase()}, ${relTime(r.at)}`), h('p', r.text)))) : null,
       h('div.bl-reply-box', reply, h('button.btn.sm', { type: 'button', onclick: send }, 'Reply')),
       h('p.bl-after', h('b', 'Answering is product’s call.'), item.decision ? ' Reopen the decision to change it, or keep it as it is.' : ' Settle it once both seats agree.'),
@@ -206,6 +206,22 @@ function orderFile(item, ctx) {
       : [h('p', 'Not written yet.'), isOwner(ctx.s.me) ? h('div.bl-act', h('button.btn.sm', { type: 'button', onclick: ctx.export }, 'Export the files')) : null]);
 }
 
+/** Engineering's way to stop a released work order with a question, as a coding agent does. */
+function stopAndAsk(item, model, ctx) {
+  const { s } = ctx;
+  if (!model.slice.released || !['engineering', 'lead'].includes(s.me?.seat) || ['question', 'done'].includes(item.stored)) return null;
+  // Holding an order is the owner's. Anyone else's question goes on the work order and holds nothing.
+  const holds = isOwner(s.me);
+  const key = `ask:${item.id}`;
+  const field = h('input.in.bl-reply', { value: ctx.drafts.get(key) ?? '', maxLength: 4000, attrs: { placeholder: 'What is unclear in this scenario?', 'aria-label': `Ask product a question about ${item.order.title}` } });
+  field.addEventListener('input', () => ctx.drafts.set(key, field.value));
+  return sec(4, h('h4', 'Stop and ask'),
+    h('form.bl-ask', { onsubmit: (e) => { e.preventDefault(); if (!field.value.trim()) { field.focus(); return; } ctx.ask(item, field.value.trim(), holds, key); } },
+      field, h('button.btn.sm', { type: 'submit' }, 'Ask')),
+    h('p.bl-after', holds ? 'A harness asks the same way. The question goes to the decision, not to a chat'
+      : 'Only the person running Playout can hold an order. Your question goes on the work order, not to a chat.'));
+}
+
 export function orderPane(item, model, ctx) {
   const { s, gate, live } = ctx;
   const settings = s.project.settings;
@@ -238,7 +254,7 @@ export function orderPane(item, model, ctx) {
       h('h3', item.order.title), h('p', item.order.goal), h('p.bl-slug', h('code', item.id), ` · ${amount(settings, item.order.est)}`)),
     item.question ? question(item, model, ctx) : null,
     item.comments.length ? sec(1, h('h4', item.comments.length > 1 ? 'Open comments' : 'Open comment'),
-      item.comments.map((c) => h('div.bl-cm', h('p', c.text), h('p.bl-after', `${c.author} on ${aboutWords(record, c)}`))),
+      item.comments.map((c) => h('div.bl-cm', h('p', c.text), h('p.bl-after', `${c.author} on ${aboutWords(record, c)} `, h('button.lk', { type: 'button', onclick: () => ctx.openThread(c.id) }, 'Open the thread')))),
       h('p.bl-after', h('button.lk', { type: 'button', onclick: () => ctx.go('spec') }, 'Read it in the spec'))) : null,
     sec(1, h('h4', 'Scenario'),
       item.scenario ? [
@@ -258,6 +274,7 @@ export function orderPane(item, model, ctx) {
     sec(4, h('h4', 'Can run beside'),
       beside.length ? h('div.bl-chips', beside.map((x) => keyChip(x, ctx.open))) : h('p', 'Nothing. It runs on its own.'),
       h('p.bl-after', `In the plan: day ${num(item.start)} to ${num(item.end)}, wave ${item.wave}, slot ${item.lane + 1}.`)),
+    stopAndAsk(item, model, ctx),
     sec(5, h('h4', 'Files it touches'), bullets(item.order.touches, 'bl-files'), h('p.bl-after', 'A change outside this list is scope drift.')),
     sec(6, h('h4', 'Done means'), h('ul.bl-done', item.order.done.map((t) => h('li', t)))),
     sec(7, h('h4', 'Checks'),
@@ -275,7 +292,9 @@ export function orderPane(item, model, ctx) {
         ? primary('Review the build', ctx.review, gate.review)
         : primary(set.added.length && !why ? `Build with ${set.added.length} it waits for` : 'Build this order', () => ctx.build(set.orders.map((x) => x.id), set), gate.build || why),
       reason(item.stored === 'done' ? gate.review : why ? { text: why } : gate.build, ctx),
+      h('button.btn.wide', { type: 'button', data: { copy: '1' }, onclick: () => ctx.copyWorkOrder(item) }, 'Copy work order', h('kbd', '⏎')),
       h('div.bl-acts',
+        h('button.btn.sm', { type: 'button', title: 'Comment on this work order (C)', onclick: () => ctx.comment(item) }, 'Comment', h('kbd', 'C')),
         owner && item.stored !== 'done' && item.stored !== 'question'
           ? item.stored === 'held'
             ? h('button.btn.sm', { type: 'button', disabled: busy || item.askedUpstream.length > 0, onclick: () => ctx.setOrder(item, 'release') }, 'Release')

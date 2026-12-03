@@ -2,7 +2,9 @@
 // selected order on the right, and two pages of measurement: what the review found and what it all cost.
 // Left: views. Center: the list, Review, or Runs and cost. Right: the slice, one order, or the page's summary.
 
+import { renderBacklog, renderOrder } from '/core/render.js';
 import { skeleton, stateBlock } from '../chrome.js';
+import { compose, threadSections } from '../decide/threads.js';
 import { clear, clock, enter, h, icon, keys, plural, toast } from '../ui.js';
 import { agentsState } from './common.js';
 import { accept, confirmBuild, confirmReview, copyText, exportFiles, gates, handOff, isOwner, kbd, planAgain, setInflight, setOrder } from '../backlog/commands.js';
@@ -44,6 +46,7 @@ export default {
     let viewId = viewById(recall(VIEW_KEY)).id;
     let group = GROUPINGS.some((g) => g.id === recall(GROUP_KEY)) ? recall(GROUP_KEY) : 'state';
     let selected = recall(SEL_KEY);
+    let thread = null; // the comment open in the right pane
     let model = null;
     let preview = null;
     let screen = '';
@@ -100,6 +103,7 @@ export default {
       if (model?.byId.has(key) && !model.items.filter(viewById(viewId).test).some((x) => x.id === key)) viewId = 'all';
       if (!model?.byId.has(key) && key.startsWith('none:') && viewId !== 'all') viewId = 'all';
       remember(VIEW_KEY, viewId);
+      if (key !== selected) thread = null;
       selected = key;
       remember(SEL_KEY, key);
       frame.closeLeft();
@@ -111,6 +115,7 @@ export default {
     function close() {
       const was = selected;
       selected = null;
+      thread = null;
       remember(SEL_KEY, null);
       render();
       if (was && right.contains(document.activeElement) === false) list.row(was)?.focus({ preventScroll: true });
@@ -192,6 +197,56 @@ export default {
 
     const reload = () => files.sync(state.get(), { force: true });
 
+    // ---------- one work order: copied, downloaded with the rest, asked about ----------
+    // Written here from the record, so both are there at any time, exported to the feature folder or not.
+    const forFiles = () => {
+      const s = state.get();
+      return { record: s.view.record, settings: { ...s.project.settings, layoutComponents: s.feature.layoutComponents ?? s.project.settings.layoutComponents } };
+    };
+    async function copyWorkOrder(item) {
+      try {
+        const { record, settings } = forFiles();
+        await copyText(renderOrder(record, settings, item.id), `Copied ${item.key}.`);
+      } catch (error) {
+        toast(error.message, { quiet: true });
+      }
+    }
+    function downloadBacklog() {
+      try {
+        const { record, settings } = forFiles();
+        const href = URL.createObjectURL(new Blob([`${JSON.stringify(renderBacklog(record, settings), null, 2)}\n`], { type: 'application/json' }));
+        h('a', { href, download: 'backlog.json' }).click();
+        setTimeout(() => URL.revokeObjectURL(href), 10000);
+      } catch (error) {
+        toast(error.message, { quiet: true });
+      }
+    }
+    async function commentOnOrder(item) {
+      const id = await compose(actions, { on: { kind: 'order', ref: item.id }, about: `Work order ${item.key}: ${item.order.title}` });
+      if (id) openThread(id);
+    }
+    function openThread(id) { thread = id; render(); }
+    async function ask(item, text, holds, draft) {
+      const ok = holds ? await actions.applyOp('setOrderState', item.id, 'question', text)
+        : await actions.applyOp('comment', { on: { kind: 'order', ref: item.id }, kind: 'question', text });
+      if (!ok) return;
+      drafts.delete(draft);
+      toast(holds ? `Question sent to product. ${item.key} is held until it is answered` : 'Question sent to product');
+      render();
+    }
+    function threadPane(comment) {
+      const s = state.get();
+      const record = s.view.record;
+      const look = {
+        decision: (id) => s.view.decisions.find((d) => d.id === id) ?? null,
+        fact: (id) => s.view.facts.find((f) => f.id === id) ?? null,
+        settled: (id) => (record.stage.decisions?.settled ?? []).find((l) => l.id === id) ?? null,
+        unit: s.project.settings.unit ?? 'days',
+        kits: s.kits,
+      };
+      return threadSections({ ...ctx, repaint: () => render() }, comment, look, { onClose: () => { thread = null; render(); } });
+    }
+
     function paneContext(s, now) {
       return {
         s, live: now, gate: gates(s, now), actions, drafts,
@@ -201,6 +256,7 @@ export default {
         go: (to) => frame.go(to),
         close,
         build, review, reload, readOrder, copyOrder,
+        copyWorkOrder, downloadBacklog, openThread, ask, comment: commentOnOrder,
         handOff: () => handOff(actions, state.get().view),
         accept: () => accept(actions, state.get().view),
         export: async () => { await exportFiles(actions, state.get()); reload(); },
@@ -430,7 +486,9 @@ export default {
       if (fresh) arrive();
 
       const item = selected ? model.byId.get(selected) : null;
-      if (item) paintRight(`order:${item.id}`, orderPane(item, model, pane));
+      const shown = thread && s.view.record.comments.find((c) => c.id === thread);
+      if (shown) paintRight(`thread:${thread}`, threadPane(shown));
+      else if (item) paintRight(`order:${item.id}`, orderPane(item, model, pane));
       else if (selected) paintRight(selected, scenarioPane(model, selected, pane));
       else paintRight('summary', summaryPane(model, pane));
     }
@@ -464,7 +522,29 @@ export default {
         const id = row?.dataset.id ?? selected;
         if (id && model?.byId.has(id)) { e.preventDefault(); pick(id); }
       } else if (e.key === 'p' || e.key === 'P') { e.preventDefault(); strip.toggle(); }
+      else if (e.key === 'c' || e.key === 'C') {
+        const id = e.target.closest?.('.bl-r')?.dataset.row ?? selected;
+        const item = model?.byId.get(id);
+        if (!item) return;
+        e.preventDefault();
+        if (id !== selected) open(id, { reveal: false });
+        commentOnOrder(item);
+      } else if (e.key === 'Enter' && !e.target.closest?.('button, a, summary, .bl-r')) copySelected(e);
     };
+    function copySelected(e) {
+      const button = right.querySelector('[data-copy]');
+      if (button) { e.preventDefault(); button.click(); }
+    }
+    // Enter opens a row, or a bar of the plan. On the one that is open already, it copies the work order.
+    const again = (e) => {
+      if (e.key !== 'Enter' || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+      const at = e.target.closest?.('.bl-r, .bl-bar');
+      if (!at || (at.dataset.row ?? at.dataset.id) !== selected) return;
+      e.stopPropagation();
+      copySelected(e);
+    };
+    center.addEventListener('keydown', again, true);
+    frame.onCleanup(() => center.removeEventListener('keydown', again, true));
     document.addEventListener('keydown', onKey);
     frame.onCleanup(() => document.removeEventListener('keydown', onKey));
 
@@ -474,6 +554,7 @@ export default {
       if (drawer.isOpen) drawer.close();
       else if (shell?.classList.contains('left-open')) frame.closeLeft();
       else if (e.target.closest?.('textarea, input')) e.target.blur();
+      else if (thread) { thread = null; render(); }
       else if (picked.size) { picked.clear(); render(); }
       else if (selected) close();
       else if (viewById(viewId).page) showView('all');
