@@ -92,12 +92,15 @@ function showJoin() {
     h('div.join-f', rights('You')));
 }
 
-function showClosed() {
+/** `atStart`: the page opened without a key that works, so whether this person was ever in is not known. */
+function showClosed({ atStart = false } = {}) {
   if (showing === 'closed') return;
   const link = h('input.in.mono', { attrs: { autofocus: true, 'aria-label': 'The new link', placeholder: `http://${location.host}/?key=…`, spellcheck: 'false' } });
   const err = h('p.join-err', { attrs: { role: 'alert' } });
-  cover('closed', 'You are signed out',
-    head('You are signed out of this Playout', 'The owner removed you, turned sharing off, or restarted it. Nothing you did is lost: it is in the project’s record.'),
+  cover('closed', atStart ? 'This Playout needs its link' : 'You are signed out',
+    atStart
+      ? head('This Playout opens with its link', 'It runs on someone’s computer, and only the link they shared opens it. If you were in before, the owner removed you, turned sharing off, or restarted it. Nothing you did is lost: it is in the project’s record.')
+      : head('You are signed out of this Playout', 'The owner removed you, turned sharing off, or restarted it. Nothing you did is lost: it is in the project’s record.'),
     h('form.join-b', {
       onsubmit: (e) => {
         e.preventDefault();
@@ -107,7 +110,7 @@ function showClosed() {
         location.assign(url.href);
       },
     },
-      h('div.field', h('label', 'Have a new link? Paste it here'), link),
+      h('div.field', h('label', atStart ? 'Paste the link here' : 'Have a new link? Paste it here'), link),
       err,
       h('button.btn.pri.wide', { type: 'submit' }, 'Open the link', h('kbd', 'Enter')),
       h('p.join-small', 'Otherwise ask the owner for the current link.')));
@@ -137,6 +140,7 @@ function watch() {
 
 // Deferred a tick: the store is imported by modules that import this one.
 queueMicrotask(() => {
+  select((s) => s.refused, (refused) => { if (refused) showClosed({ atStart: true }); });
   select((s) => s.me, (me) => {
     if (!me || me.owner !== false) return;
     watch();

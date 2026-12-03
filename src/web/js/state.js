@@ -27,6 +27,7 @@ const initial = {
   job: null,           // see trackJob below
   people: [],          // others present: [{ name, seat, feature? }]
   conn: 'idle',        // the event stream: 'idle' | 'live' | 'lost'
+  refused: false,      // true when the server asked for the access key at start
   loading: {},         // { projects, project, feature }: true while loading
   errors: {},          // { projects, project, feature, boot }: the server's sentence
 };
@@ -250,7 +251,8 @@ export const actions = {
   async boot() {
     let me = null;
     let failed = null;
-    try { me = await api.me(); } catch (error) { failed = sentence(error); }
+    let refused = false;
+    try { me = await api.me(); } catch (error) { failed = sentence(error); refused = error.status === 401; }
     // A visitor may read the rest only after joining; asking earlier is refused.
     const inside = Boolean(me && (me.owner !== false || me.name));
     const [providers, kits] = inside ? await Promise.allSettled([api.providers(), api.kits()]) : [];
@@ -259,6 +261,7 @@ export const actions = {
       providers: providers?.status === 'fulfilled' ? providers.value : [],
       kits: kits?.status === 'fulfilled' ? kits.value : { devices: [], components: [], templates: [] },
       errors: { ...state.errors, boot: failed },
+      refused,
     });
     return Boolean(me);
   },

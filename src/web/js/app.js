@@ -95,6 +95,8 @@ async function boot() {
   installSprings();
   const ok = await actions.boot();
   if (!ok) {
+    // The server answered, and asked for the key: settings/join.js shows where the link goes.
+    if (getState().refused) return;
     root.replaceChildren(h('div.view.dots', h('div.fill', stateBlock({
       glyph: 'agent', title: 'Playout is not answering', text: getState().errors.boot ?? 'The server did not answer.',
       acts: [h('button.btn.pri', { type: 'button', onclick: () => { root.replaceChildren(); boot(); } }, 'Try again')],
