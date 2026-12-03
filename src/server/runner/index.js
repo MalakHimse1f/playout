@@ -4,6 +4,7 @@ import os from 'node:os';
 import { acpAdapter } from './adapters/acp.js';
 import { claudeAdapter } from './adapters/claude.js';
 import { codexAdapter } from './adapters/codex.js';
+import { openCodeAdapter } from './adapters/opencode.js';
 import { loadConfiguredProviders } from './config.js';
 import { execute } from './lib/execute.js';
 import { resolveCommand, runProcess } from './lib/proc.js';
@@ -92,15 +93,16 @@ function buildRegistry() {
     });
   }
 
-  // The other harnesses T3 Code ships. Its ACP ones run through the ACP adapter, with T3 Code's launch arguments.
+  // The other harnesses T3 Code ships, with their native transports.
   for (const driver of T3_DRIVERS) {
     if (!driver.playout || list.some((e) => e.id === driver.playout)) continue;
     const command = driver.binary ? resolveCommand(driver.binary) : null;
-    const runs = driver.runs && driver.protocol === 'acp';
+    const adapter = driver.protocol === 'acp' ? acpAdapter : { opencode: openCodeAdapter }[driver.playout];
+    const runs = Boolean(adapter);
     list.push({
       id: driver.playout,
-      kind: driver.protocol, // acp, or how T3 Code talks to one Playout cannot run yet: sdk, server, rpc
-      adapter: runs ? acpAdapter : null,
+      kind: driver.protocol,
+      adapter,
       models: [],
       efforts: [],
       path: command?.path ?? null,

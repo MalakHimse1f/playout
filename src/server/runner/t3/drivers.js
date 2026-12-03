@@ -18,9 +18,8 @@ export const T3_DRIVERS = [
     defaultModel: 'auto', quickModel: 'composer-2',
     missing: 'It runs through the Grok Build SDK worker, which is not ported to Playout yet.' },
   { kind: 'fx', playout: 'fx', name: 'fx', binary: 'fx', protocol: 'acp', runs: true, acpArgs: ['acp'], defaultModel: 'default' },
-  { kind: 'opencode', playout: 'opencode', name: 'OpenCode', binary: 'opencode', protocol: 'server', runs: false,
-    defaultModel: 'openai/gpt-5', quickModel: 'opencode/big-pickle',
-    missing: 'It runs through an OpenCode server the app starts and owns, which is not ported to Playout yet.' },
+  { kind: 'opencode', playout: 'opencode', name: 'OpenCode', binary: 'opencode', protocol: 'server', runs: true,
+    defaultModel: 'openai/gpt-5', quickModel: 'opencode/big-pickle' },
   { kind: 'antigravity', playout: 'antigravity', name: 'Antigravity', binary: 'agy', protocol: 'acp', runs: true, defaultModel: null },
   // Kiro's default engine is a v2 server T3 Code does not speak, so V3 is requested; --auth-method=cli keeps tokens inside Kiro.
   { kind: 'kiro', playout: 'kiro', name: 'Kiro', binary: 'kiro-cli', protocol: 'acp', runs: true,
