@@ -489,18 +489,18 @@ async function oneReply(ctx, { stageName, route, check, lookup }) {
 // Stands in for a wire not drawn yet. Distinct per option, since two options may not share a drawing.
 const placeholder = (option) => ({ nav: { title: option.id }, body: [] });
 
-/** The decisions with the wires of `wired` (decision id → option id → wire); other screen options get a placeholder. */
+/** Attach the drawings from each screen's reply. Undrawn options get placeholders for the first check. */
 function withWires(output, wired = new Map()) {
   return {
     ...output,
     decisions: output.decisions.map((d) => {
       if (d.kind !== 'screen') return d;
-      return { ...d, options: d.options.map((o) => ({ ...o, wire: wired.get(d.id)?.get(o.id) ?? placeholder(o) })) };
+      const drawing = wired.get(d.id);
+      const wires = new Map(drawing?.wires.map((item) => [item.option, item.wire]));
+      return { ...d, ...(drawing?.start ? { start: drawing.start } : {}), options: d.options.map((o) => ({ ...o, wire: wires.get(o.id) ?? placeholder(o) })) };
     }),
   };
 }
-
-const byOption = (reply) => new Map(reply.wires.map((w) => [w.option, w.wire]));
 
 async function splitDecisions(ctx, { route, check, core }) {
   const input = { project: ctx.project, record: ctx.record, core };
@@ -523,12 +523,11 @@ async function splitDecisions(ctx, { route, check, core }) {
         ...(await buildPrompt('decisions', { ...input, extra: { wiresFor: decision.id, drafted: first.value } })),
         shape: wiresShape,
         check: (reply) => {
-          const wires = byOption(reply);
-          const missing = decision.options.filter((o) => !wires.has(o.id));
-          if (missing.length || wires.size !== decision.options.length) {
+          const ids = new Set(reply.wires.map(({ option }) => option));
+          if (reply.wires.length !== decision.options.length || decision.options.some((o) => !ids.has(o.id))) {
             return [{ path: 'wires', msg: `give exactly one wire for each option: ${decision.options.map((o) => o.id).join(', ')}` }];
           }
-          return check(withWires(first.value, new Map([[decision.id, wires]])));
+          return check(withWires(first.value, new Map([[decision.id, reply]])));
         },
       });
     }),
@@ -536,7 +535,7 @@ async function splitDecisions(ctx, { route, check, core }) {
   const asks = [first, ...drawings];
   if (drawings.some((d) => !d.ok)) return { asks, ok: false };
 
-  const value = withWires(first.value, new Map(screens.map((d, i) => [d.id, byOption(drawings[i].value)])));
+  const value = withWires(first.value, new Map(screens.map((d, i) => [d.id, drawings[i].value])));
   const merged = lines(check(value));
   return { asks, ok: merged.length === 0, value, errors: [...asks.flatMap((a) => a.errors), ...merged] };
 }

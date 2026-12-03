@@ -114,7 +114,9 @@ const Settled = {
   'cost?': ['ref', 'Cost'], 'screen?': 'id',
 };
 
-export const DEFS = { Node, Screen, Effect, Cost, Source, StateFill };
+const DecisionStart = { wire: ['ref', 'Screen'], 'action?': 'id' };
+
+export const DEFS = { Node, Screen, DecisionStart, Effect, Cost, Source, StateFill };
 
 // ---------- stage outputs ----------
 export const STAGES = {
@@ -159,6 +161,7 @@ export const STAGES = {
       must: 'boolean',                     // the feature cannot work without an answer to this
       'screen?': 'id',                     // the screen this decision lives on
       'drawn_in?': 'string',               // "<target>/<state>" its wireframes are drawn in, when not the primary state
+      'start?': ['ref', 'DecisionStart'],  // the screen before the When, with the id of the part it acts on when known
       'needs?': [{ ref: 'id', is: 'id' }], // only on the path when that fact or decision has that answer
       options: [Option],
       proposed: 'id', reason: 'string',

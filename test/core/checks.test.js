@@ -121,6 +121,22 @@ breaks('decisions', 'a plain rule has no Given', (o) => { delete o.settled[0].th
 breaks('decisions', 'a scenario by convention is observable', (o) => { o.settled[0].then = 'It works as expected.'; }, /settled\[0\]\.then: name something/);
 breaks('decisions', 'drawn_in is a shipping state', (o) => { decision(o, 'history').drawn_in = 'duo/folded'; }, /"duo\/folded" is not a state/);
 breaks('decisions', 'only screens are drawn', (o) => { decision(o, 'missed-day').drawn_in = 'duo/closed'; }, /only a screen decision/);
+const startScreen = { wire: { body: [{ t: 'button', id: 'history-button', label: 'History' }] }, action: 'history-button' };
+test('decisions: a screen can give the starting drawing and the part that the When acts on', () => {
+  const ctx = context();
+  const out = ctx.record.stage.decisions;
+  decision(out, 'history').start = startScreen;
+  assert.deepEqual(checkStage('decisions', out, ctx), []);
+});
+breaks('decisions', 'a starting action names a part in its own wire', (o) => {
+  decision(o, 'history').start = { ...startScreen, action: 'missing' };
+}, /no part "missing" on the starting screen/);
+breaks('decisions', 'system decisions have no starting screen', (o) => {
+  decision(o, 'missed-day').start = startScreen;
+}, /only a screen decision has a starting screen/);
+breaks('decisions', 'the starting drawing is a full screen', (o) => {
+  decision(o, 'history').start = { wire: { over: 'today', sheet: { id: 'history-sheet', body: [] } } };
+}, /give the whole starting screen/);
 test('decisions: a wide state can be drawn', () => {
   const ctx = context();
   const out = structuredClone(ctx.record.stage.decisions);

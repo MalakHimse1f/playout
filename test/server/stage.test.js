@@ -236,7 +236,12 @@ const splitReply = (draw) => (opts) => (opts.prompt.includes('## draw this decis
 const drawBoth = (opts) => (/## draw this decision\s+\{"id":"frequency"/.test(opts.prompt) ? drawn(['weekly', 'daily']) : drawn(['list', 'month']));
 
 test('split decisions: the questions first, then one drawing call per screen decision, merged', async (t) => {
-  const { ctx, agent } = await makeFeature(t, { script: { decisions: splitReply(drawBoth) }, routing: { decisions: { split: true } } });
+  const start = { wire: { nav: { title: 'Habits' }, body: [{ t: 'button', id: 'add-habit', label: 'Add habit' }] }, action: 'add-habit' };
+  const draw = (opts) => {
+    const reply = drawBoth(opts);
+    return reply.wires.some(({ option }) => option === 'daily') ? { ...reply, start } : reply;
+  };
+  const { ctx, agent } = await makeFeature(t, { script: { decisions: splitReply(draw) }, routing: { decisions: { split: true } } });
   await runStage(ctx, 'ground');
   const entry = await runStage(ctx, 'decisions');
 
@@ -251,6 +256,8 @@ test('split decisions: the questions first, then one drawing call per screen dec
   const [frequency, missed, history] = ctx.record.stage.decisions.decisions;
   assert.deepEqual(frequency.options.map((o) => o.wire), [wires.weekly, wires.daily]);
   assert.deepEqual(history.options.map((o) => o.wire), [wires.list, wires.month]);
+  assert.deepEqual(frequency.start, start);
+  assert.equal(history.start, undefined);
   assert.equal(missed.options[0].wire, undefined);
 });
 

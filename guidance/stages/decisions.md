@@ -50,6 +50,7 @@ If any fails, it is settled.
    A rule is stated once in the whole spec. Do not write a line that `research` settled or that `ground` lists as a convention, in the same words or in others, unless you are adding its scenario.
 
 ## Wireframes
+- When you know what is already on screen before the trigger, give `start.wire` as one complete screen shared by every option. Keep it small and show only what the Given establishes. If the When acts on a particular part, put its id in `start.action`. Leave `action` out for events or when the part is uncertain. Omit `start` when the starting screen is unknown. System decisions have no `start`.
 - Draw every option of one decision on the same surrounding screen, so the only difference a person sees is the decision itself. Draw the screen once, then copy it into each option and change only the decided parts.
 - The same part has the same id in every option and every decision.
 - A decision about a sheet draws only the sheet, with `over`.

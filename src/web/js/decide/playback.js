@@ -67,19 +67,13 @@ export function decisionPlayback({ stage, canvas, given, when, cards, wires, onP
   function fire() {
     const ring = when.querySelector('.dc-trigger');
     const scene = ring?.parentElement;
-    if (!scene) return;
-    const words = (text) => ` ${text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
-    const action = words(when.querySelector('p').textContent);
-    const controls = [...scene.querySelectorAll('.wf-btn, .wf-nb, .wf-segi, .wf-tbtn, .wf-tab, .wf-entry')]
-      .map((el) => ({ el, label: words(el.getAttribute('aria-label') || el.textContent) }))
-      .filter(({ label }) => label.length > 3 && action.includes(label))
-      .sort((a, b) => b.label.length - a.label.length);
-    if (controls.length) {
-      const point = controls[0].el.getBoundingClientRect(), box = scene.getBoundingClientRect();
-      ring.style.left = `${100 * (point.left + point.width / 2 - box.left) / box.width}%`;
-      ring.style.top = `${100 * (point.top + point.height / 2 - box.top) / box.height}%`;
-      ring.style.translate = '-50% -50%';
-    }
+    const target = scene?.querySelector('.dc-action-target');
+    if (!target) return;
+    const point = target.getBoundingClientRect(), box = scene.getBoundingClientRect();
+    if (!point.width || !point.height) return;
+    ring.style.left = `${100 * (point.left + point.width / 2 - box.left) / box.width}%`;
+    ring.style.top = `${100 * (point.top + point.height / 2 - box.top) / box.height}%`;
+    ring.style.translate = '-50% -50%';
     keep(ring.animate([
       { opacity: 0, transform: 'scale(.55)' },
       { opacity: 1, transform: 'scale(.85)', offset: .25 },

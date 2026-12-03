@@ -462,6 +462,13 @@ function decisions(report, out, ctx) {
     checkNeeds(report, d, path, i, all, factList);
     if (d.drawn_in && d.kind !== 'screen') report(`${path}.drawn_in`, 'only a screen decision is drawn; remove drawn_in');
     else if (d.drawn_in && shipped && !shipped.includes(d.drawn_in)) report(`${path}.drawn_in`, `"${d.drawn_in}" is not a state this feature ships to; use one of: ${list(shipped)}`);
+    if (d.start) {
+      const { wire, action } = d.start;
+      if (d.kind !== 'screen') report(`${path}.start`, 'only a screen decision has a starting screen');
+      if (wire.over) report(`${path}.start.wire.over`, 'give the whole starting screen, including any sheet or alert already open');
+      checkScreen(report, wire, `${path}.start.wire`, catalog);
+      if (action && !wirePartIds(wire).includes(action)) report(`${path}.start.action`, `there is no part "${action}" on the starting screen`);
+    }
     checkLength(report, d.reason, 15, `${path}.reason`);
     uniqueIds(report, d.options, `${path}.options`);
     if (d.options.length < 2 || d.options.length > 3) report(`${path}.options`, 'give two or three options that really differ');
@@ -489,7 +496,10 @@ function decisions(report, out, ctx) {
     });
   });
 
-  checkSameThing(report, all.flatMap((d, i) => d.options.map((o, j) => ({ screen: o.wire, path: `decisions[${i}].options[${j}].wire` })).filter((x) => x.screen)));
+  checkSameThing(report, all.flatMap((d, i) => [
+    { screen: d.start?.wire, path: `decisions[${i}].start.wire` },
+    ...d.options.map((o, j) => ({ screen: o.wire, path: `decisions[${i}].options[${j}].wire` })),
+  ]).filter((x) => x.screen));
 
   const allowance = project?.allowance?.n;
   const least = round([...all.map((d) => d.options.find((o) => o.thin)), ...out.settled]

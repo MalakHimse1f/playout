@@ -21,7 +21,7 @@ export async function loadCore() {
   return Object.assign({}, ...modules);
 }
 
-export const wiresShape = { wires: [{ option: 'id', wire: ['ref', 'Screen'] }] };
+export const wiresShape = { 'start?': ['ref', 'DecisionStart'], wires: [{ option: 'id', wire: ['ref', 'Screen'] }] };
 
 // ---------- kits ----------
 
@@ -253,7 +253,7 @@ const INPUTS = {
       block('required_states', project.settings.playbook?.required_states ?? []),
       block('signoff', project.settings.playbook?.signoff ?? []),
       specKitBlock(project, record),
-      extra.noWires ? block('this reply', 'Leave out every `wire`. The wireframes are asked for separately, one decision at a time.') : null,
+      extra.noWires ? block('this reply', 'Leave out every `wire` and `start`. The wireframes are asked for separately, one decision at a time.') : null,
     ];
   },
 
@@ -401,7 +401,7 @@ function wireInputs({ record, extra, common, states }) {
     block('draw this decision', bare(decision)),
     decision.drawn_in ? block('draw in this state instead of the primary', states.find((s) => `${s.target}/${s.state}` === decision.drawn_in)) : null,
     neighbours.length ? block('other decisions on the same screen (draw their proposed answer)', neighbours.map((d) => ({ title: d.title, then: d.options.find((o) => o.id === d.proposed)?.then }))) : null,
-    block('this reply', 'Only the wireframes: one `wire` for each option of this decision, as the shape below says.'),
+    block('this reply', 'Only the wireframes: the optional `start` and one `wire` for each option of this decision.'),
   ];
 }
 
