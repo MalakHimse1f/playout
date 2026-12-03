@@ -439,6 +439,8 @@ button.rw:hover { background: var(--f1); border-radius: var(--r-m); }
 }
 @container app (max-width: 760px) {
   .top { padding: 0 8px 0 10px; gap: 6px; }
+  .top:has(.steps) .top-c { justify-content: safe center; overflow-x: auto; scrollbar-width: none; }
+  .top-c .steps { flex: none; }
   .top-r { gap: 6px; }
   .step { padding: 0 8px; font-size: 12px; gap: 4px; }
   .step .mk { display: none; }
