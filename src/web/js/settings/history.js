@@ -49,9 +49,9 @@ function alignedBarChart({ title: heading, subtitle, groups, proposed, valueOf, 
     h('div.pr-bars', { attrs: { role: 'img', 'aria-label': ariaSummary } },
       groups.map((group) => {
         const val = valueOf(group);
-        const sel = group.size === proposed;
+        const isProposed = group.size === proposed;
         const pct = val === null ? 0 : Math.max(6, Math.round((val / max) * 100));
-        return h(`div.pr-col${sel ? '.sel' : ''}`,
+        return h(`div.pr-col${isProposed ? '.is-proposed' : ''}`,
           h('span.pr-val', val === null ? 'Unknown' : formatValue(val)),
           h(`span.pr-bar${val === null ? '.unk' : ''}`, { style: { height: val === null ? '8px' : `${Math.min(100, pct)}%` } }));
       })),

@@ -63,7 +63,7 @@
   white-space: nowrap;
 }
 
-.pr-col.sel .pr-val {
+.pr-col.is-proposed .pr-val {
   color: var(--ink);
 }
 
@@ -77,7 +77,7 @@
   transition: height var(--glide-d) var(--glide), background var(--fast);
 }
 
-.pr-col.sel .pr-bar {
+.pr-col.is-proposed .pr-bar {
   background: var(--ink);
   border-color: var(--ink);
 }
