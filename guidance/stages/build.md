@@ -18,7 +18,8 @@ You are a coding agent. Build the work orders you were given, in the repository 
 4. Write the domain rule first, as plain functions with tests, when the order has one (a frequency, a limit, what counts as done). Test its edges: the first and last day of a period, zero, one, the limit. A rule about the current day or week takes the moment as a parameter, and every action passes the clock's time as it happens. Never keep "today" in state that is set at launch or when the app comes forward: a screen left open past midnight would write to the wrong day. Test one action on each side of midnight.
 5. Build the screens.
 6. Run the check commands, one command at a time, exactly as written. Fix what fails. Run them again.
-7. Reply in the `build` shape.
+7. With several work orders, build them in the order given, one after the other. Run the build and test commands after each order. Run the screenshot command once, after the last, and look at every picture. Report `done` only when every order is done, and say in `summary` which order a question or a failure belongs to.
+8. Reply in the `build` shape.
 
 ## Commands
 - Change files with your file tools, never with a shell script.

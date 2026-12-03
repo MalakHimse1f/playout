@@ -18,10 +18,13 @@ const chunks = (list, size) => Array.from({ length: Math.ceil(list.length / size
 /**
  * The calls to make: a list of batches run one after the other; a batch is a list of calls run side by side.
  * Orders of one wave share no file (plan.js sees to that), so only `inflight` limits them.
+ * With `routing.build.group` above 1, per-order mode takes that many orders of the schedule in a row per call.
  */
-function batchesFor(mode, waves, inflight) {
+function batchesFor(mode, waves, inflight, group = 1) {
   if (mode === 'single') return [[waves.flat()]];
   if (mode === 'waves') return waves.map((wave) => [wave]);
+  // `group` orders in a row share one call, one after the other: fewer cold starts and fewer rounds of checks.
+  if (group > 1) return chunks(waves.flat(), group).map((ids) => [ids]);
   return waves.flatMap((wave) => chunks(wave, inflight).map((group) => group.map((id) => [id])));
 }
 
@@ -190,7 +193,8 @@ export async function runBuild(ctx, { orders: wanted, standIn = false } = {}) {
   if (held.length) emit(ctx, 'note', 'build', `held (or waiting on a held order): ${held.join(', ')}. A build that names an order builds it.`);
   if (!waves.length) return result;
 
-  const batches = batchesFor(mode, waves, inflight);
+  const group = Math.max(1, Math.floor(Number(route.group) || 1));
+  const batches = batchesFor(mode, waves, inflight, group);
   const steps = batches.map((batch) => batch.flat());
   ctx.onEvent?.({ type: 'status', stage: 'build', text: `${steps.flat().length} work order(s) in ${steps.length} step(s)`, build: { steps, left: result.skipped } });
 

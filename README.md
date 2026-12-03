@@ -93,6 +93,7 @@ To give the whole tool to someone else, give them this folder. They run it with 
 - Claude Code build runs are held to the project folder by its permission rules, not by an operating-system sandbox. Codex runs in its own sandbox, without network. Antigravity approves commands inside the project folder.
 - Research runs from the model's memory unless the project sets `"research": "web"` in `playout.json`. From memory, findings are marked as assumed, and the spec says so.
 - Web research is off unless the project turns it on, and works only where the step runs on Claude Code, with web search and web fetch and no access to files. It sends out the search queries the agent writes from the brief and the other project text it is given, and requests the pages it opens.
+- Work orders are built one per call. With `"group": 3` under `routing.build` in `playout.json`, three orders in a row share one call: the agent starts cold less often and takes screenshots once per call, and one open question leaves all three orders open.
 - Every run is recorded with its time and tokens, and with its cost when the provider reports one.
 - A first reply that fails its checks is kept in the feature folder under `replies/`, so you can see what the agent wrote before the repair.
 - Spec Kit is an option for the decide round. With `"speckit": true` under `routing.decisions` in `playout.json`, Spec Kit's own specify and clarify prompts (kept unchanged in `vendor/spec-kit/`) run first on the brief, and what they write is handed to the decisions stage.

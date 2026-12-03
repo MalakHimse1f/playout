@@ -276,3 +276,14 @@ test('an id that names no work order is refused before any agent starts', async 
   await assert.rejects(runBuild(ctx, { orders: ['form', 'nope'] }), /There is no work order "nope"/);
   assert.equal(calls().length, 0);
 });
+
+test('group: that many orders of the schedule in a row share one call, in the order they wait for each other', async (t) => {
+  const pairs = await planned(t, { routing: { build: { group: 2 } } });
+  const result = await runBuild(pairs.ctx, { standIn: true });
+  assert.deepEqual(covered(result), ['orders: form, history', 'orders: streak']);
+  assert.equal(pairs.seen.most, 1);
+  assert.deepEqual([...result.built].sort(), ['form', 'history', 'streak']);
+
+  const one = await planned(t, { routing: { build: { group: 1 } }, over: { playbook: { inflight: 1 } } });
+  assert.equal((await runBuild(one.ctx, { standIn: true })).entries.length, 3);
+});
