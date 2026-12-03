@@ -54,6 +54,7 @@ export const api = {
   // who is asking
   me: () => get('/api/me'),
   setMe: ({ name, seat }) => post('/api/me', { name, seat }),
+  setHelpAgent: (agent) => post('/api/me/agent', { agent }),
   join: ({ key, name, seat }) => post('/api/join', { key, name, seat }),
 
   // what is installed
@@ -73,6 +74,9 @@ export const api = {
   kitRevision: (p, id, retry) => get(`${P(p)}/kits/${enc(id)}${retry ? '?retry=1' : ''}`),
   kitDownload: (p, id) => `${P(p)}/kits/${enc(id)}?download=1`,
   proposeKit: (p, body) => post(`${P(p)}/kits`, body),
+  kitThreads: (p, id) => get(`${P(p)}/kits/${enc(id)}/threads`),
+  openKitThread: (p, id, body) => post(`${P(p)}/kits/${enc(id)}/threads`, body),
+  kitThread: (p, id, thread, body) => post(`${P(p)}/kits/${enc(id)}/threads/${enc(thread)}`, body),
   reviewKit: (p, id, body) => post(`${P(p)}/kits/${enc(id)}/review`, body),
   trialKit: (p, id, body) => post(`${P(p)}/kits/${enc(id)}/trial`, body),
   history: (p, { before, filter, entry } = {}) => get(`${P(p)}/history?${new URLSearchParams({ ...(before ? { before } : {}), ...(filter ? { filter } : {}), ...(entry ? { entry } : {}) })}`),
@@ -80,7 +84,7 @@ export const api = {
   /** { name, text } of one of the project's own spec templates. Owner only, like writing one. */
   readTemplate: (p, name) => get(T(p, name)),
   writeTemplate: (p, name, text, options) => put(T(p, name), { text, ...options }),
-  setup: (p, { said, examples, review }) => post(`${P(p)}/setup`, { said, ...(examples ? { examples } : {}), ...(review ? { review } : {}) }),
+  setup: (p, { said, examples, review, agent, focus }) => post(`${P(p)}/setup`, { said, ...(examples ? { examples } : {}), ...(review ? { review } : {}), ...(agent ? { agent } : {}), ...(focus ? { focus } : {}) }),
   applySetup: (p, changes, options) => post(`${P(p)}/setup/apply`, { changes, ...options }),
 
   // features

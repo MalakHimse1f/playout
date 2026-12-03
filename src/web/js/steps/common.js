@@ -118,7 +118,8 @@ export function agentsLine(providers, settings, stage) {
 }
 
 const PROVIDER_NAMES = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini', antigravity: 'Antigravity', acp: 'ACP agent' };
-export const providerName = (p) => PROVIDER_NAMES[p.id] ?? PROVIDER_NAMES[p.kind] ?? p.id;
+// A harness the server names (Kiro, Grok Build, Pi...) keeps its own name; an unknown ACP agent keeps its id.
+export const providerName = (p) => PROVIDER_NAMES[p.id] ?? p.name ?? PROVIDER_NAMES[p.kind] ?? p.id;
 export const joinWords = (words) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`);
 
 /** The agents section for a right pane: each provider, ready or not, and why. */

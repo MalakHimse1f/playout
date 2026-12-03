@@ -1,11 +1,16 @@
-// Agents and models: which command line on this machine runs each stage, with which model and effort.
-// Only what /api/providers reports as installed can be picked. Fields this page does not show are kept.
+// Agents and models: the owner's own agent for help, the harnesses on this machine, and which one runs each stage
+// of a feature, with which model and effort. Only harnesses that run here can be picked. Fields this page does not
+// show are kept.
 
 import { h, icon, toast } from '../ui.js';
-import { routingFor } from '../state.js';
+import { disclosure } from '../controls.js';
+import { actions, getState, routingFor } from '../state.js';
 import { providerName } from '../steps/common.js';
+import { agentPicker, agentWords, harnessMark } from '../assist/agent.js';
 import { BUILD_MODES, ROUTED } from './model.js';
-import { note, repaint, row, sectionBox, segmented, select, toggle } from './parts.js';
+import { note, repaint, row, sectionBox, segmented, toggle } from './parts.js';
+
+const RATING = { supported: 'Ready', graceful: 'Works with limits', unsupported: 'Version not supported', broken: 'Known not to work', unknown: 'Ready' };
 
 // "research" in playout.json: how the research stage and the ask box look things up.
 const LOOKS = [
@@ -25,32 +30,33 @@ export function agentsSection(ctx) {
   const draft = () => ctx.drafts().settings;
   const plain = h('div.ag-plain', icon('agent'), h('p', h('b', 'Agents run on your own subscriptions, on this machine. '), 'Playout holds no key. Each run spends from the account that command line is signed in to, including asks and drafts started by people you share with.'));
   const machine = h('div.ag-machine');
+  const helpBox = h('div.ag-help');
   const table = h('div.ag-table');
   const buildBox = h('div');
   const researchBox = h('div.ag-looks', { attrs: { role: 'radiogroup', 'aria-label': 'Where findings may come from' } });
   body.append(
     plain,
-    h('div.sx-sub', 'On this machine'),
+    helpBox,
+    h('div.sx-sub', 'On this computer'),
     machine,
     h('div.sx-sub', 'Stage by stage'),
+    h('p.ag-lead', 'Each stage of a feature runs on the agent set here. It is saved with the project, so every run matches whoever starts it.'),
     table,
     row('How build runs', 'How work orders are handed to agents.', buildBox),
     row('Research', 'Where findings may come from and whether component kit requests can read public URLs.', researchBox));
 
   const providers = () => ctx.providers() ?? [];
+  let absentOpen = false;
   const found = (id) => providers().find((p) => p.id === id);
   const named = (id) => providerName(found(id) ?? { id });
   const routing = () => draft().now.routing ?? {};
-  const goodModel = (p, model) => (p?.models?.includes(model) ? model : p?.models?.includes('sonnet') ? 'sonnet' : p?.models?.[0]);
-  const goodEffort = (p, effort) => (p?.efforts?.includes(effort) ? effort : p?.efforts?.includes('medium') ? 'medium' : p?.efforts?.[0]);
 
-  /** One stage, or the default, moves to another provider: its model and effort have to be that provider's. */
-  function setProvider(stage, value) {
+  /** A stage, or the default, now runs on `next` ({ provider, model?, effort? }), on the default (null), or not at all ('off'). */
+  function setRoute(stage, next) {
     draft().edit((write, now) => {
-      const r = now.routing?.[stage] ?? {};
-      const base = now.routing?.default ?? {};
-      if (stage === 'default') {
-        const p = found(value);
+      if (next === 'off') { write(['routing', 'review'], undefined); write(['routing', 'fix'], undefined); return; }
+      if (stage === 'default' && next) {
+        const p = found(next.provider);
         // A stage that names only a model borrowed the old provider's model: it cannot carry over.
         const dropped = [];
         for (const [id, own] of Object.entries(now.routing ?? {})) {
@@ -58,20 +64,9 @@ export function agentsSection(ctx) {
           write(['routing', id, 'model'], undefined);
           dropped.push(ROUTED.find((x) => x.id === id)?.name ?? id);
         }
-        write(['routing', 'default', 'provider'], value);
-        write(['routing', 'default', 'model'], goodModel(p, base.model));
-        write(['routing', 'default', 'effort'], goodEffort(p, base.effort));
-        if (dropped.length) toast(`${dropped.join(', ')}: the model of their own was dropped, since ${named(value)} does not have it.`, { quiet: true, ms: 6000 });
-        return;
+        if (dropped.length) toast(`${dropped.join(', ')}: the model of their own was dropped, since ${named(next.provider)} does not have it.`, { quiet: true, ms: 6000 });
       }
-      if (!value) {
-        for (const key of ['provider', 'model', 'effort']) write(['routing', stage, key], undefined);
-        return;
-      }
-      const p = found(value);
-      write(['routing', stage, 'provider'], value);
-      write(['routing', stage, 'model'], value === base.provider && !r.provider ? r.model : goodModel(p, r.model ?? base.model));
-      write(['routing', stage, 'effort'], goodEffort(p, r.effort ?? base.effort));
+      for (const key of ['provider', 'model', 'effort']) write(['routing', stage, key], next?.[key] || undefined);
     });
   }
 
@@ -84,31 +79,16 @@ export function agentsSection(ctx) {
     const providerId = own?.provider ?? base.provider;
     const p = found(providerId);
     const off = isReview && !own;
-
-    const providerOptions = [
-      ...(isReview ? [{ id: 'off', name: 'Off' }] : []),
-      ...(isDefault || isReview ? [] : [{ id: '', name: `Same: ${base.provider ? named(base.provider) : 'none set'}` }]),
-      ...providers().map((x) => ({ id: x.id, name: x.available ? providerName(x) : `${providerName(x)} (not installed)`, disabled: !x.available })),
-      ...[own?.provider, isDefault ? base.provider : null].filter((id) => id && !found(id)).map((id) => ({ id, name: `${id} (unknown here)`, disabled: true })),
-    ];
-    const current = isDefault ? base.provider : isReview ? (own ? providerId : 'off') : own?.provider ?? '';
-    const pickProvider = (value) => {
-      if (isReview && value === 'off') return draft().edit((write) => { write(['routing', 'review'], undefined); write(['routing', 'fix'], undefined); });
-      setProvider(stage.id, value);
-    };
-
-    const choice = (key, list, label) => {
-      const inherits = !isDefault && !own?.provider;
-      const options = [
-        ...(inherits && !isReview ? [{ id: '', name: base[key] ? `Same: ${base[key]}` : 'The command’s own' }] : []),
-        ...(isDefault && !base[key] ? [{ id: '', name: 'The command’s own' }] : []),
-        ...(list ?? []).map((v) => ({ id: v, name: v })),
-      ];
-      const value = isDefault ? base[key] ?? '' : own?.[key] ?? (inherits ? '' : base[key] ?? '');
-      if (value && !options.some((o) => o.id === value)) options.push({ id: value, name: value });
-      return select(`ag-${stage.id}-${key}`, `${label} for ${stage.name}`, options, value,
-        (v) => draft().set(['routing', stage.id, key], v || undefined), { disabled: dis || off });
-    };
+    const ownsSome = own && (own.provider || own.model || own.effort);
+    const value = off ? 'off'
+      : isDefault ? (base.provider ? { provider: base.provider, model: base.model, effort: base.effort } : null)
+        : ownsSome ? { provider: providerId, model: own.model ?? (own.provider ? undefined : base.model), effort: own.effort ?? (own.provider ? undefined : base.effort) } : null;
+    const pick = agentPicker({
+      key: `ag-${stage.id}`, label: `Agent for ${stage.name}`, providers: ctx.providers(), value, disabled: dis,
+      inherit: isDefault || isReview ? null : { label: 'Same as every stage', hint: base.provider ? agentWords(base, ctx.providers()) : 'none set' },
+      off: isReview ? { label: 'Off', hint: 'The build, test and screenshot checks still run' } : null,
+      onPick: (next) => setRoute(stage.id, next),
+    });
 
     const missing = !off && providerId && providers().length && !p?.available;
     const extra = [];
@@ -126,21 +106,47 @@ export function agentsSection(ctx) {
 
     return h(`div.ag-row${isDefault ? '.base' : ''}${off ? '.off' : ''}${own && !isDefault ? '.own' : ''}`, { data: { stage: stage.id } },
       h('div.ag-name', h('b', stage.name), h('span', stage.what)),
-      h('div.ag-picks',
-        select(`ag-${stage.id}-provider`, `Agent for ${stage.name}`, providerOptions, current, pickProvider, { disabled: dis }),
-        off ? h('span.ag-none', 'No reviewing agent. The build, test and screenshot checks still run.') : [choice('model', p?.models, 'Model'), choice('effort', p?.efforts, 'Effort')]),
+      h('div.ag-picks', pick, off ? h('span.ag-none', 'No reviewing agent. The build, test and screenshot checks still run.') : null),
       missing ? h('p.ag-warn', icon('x'), `${named(providerId)} is not installed here, so this stage will fail. Pick another.`) : null,
       extra.length ? h('div.ag-extra', extra) : null);
   }
 
+  /** The owner's own agent for help: saved for them on this computer, not in the project. */
+  function paintHelp() {
+    const me = getState().me;
+    if (!me?.owner) return repaint(helpBox);
+    const pick = agentPicker({
+      key: 'ag-help', label: 'Your agent for help', providers: ctx.providers(), value: me.agent ?? null,
+      inherit: { label: 'Use the routing below', hint: 'Help with a setting and Component kit' },
+      onPick: async (next) => {
+        try {
+          await actions.setHelpAgent(next);
+          toast(next ? `${agentWords(next, ctx.providers())} will help you. Saved on this computer, for you.` : 'Help runs on the routing below again.', { quiet: true });
+        } catch (error) { toast(error.message, { quiet: true, ms: 6000 }); paintHelp(); }
+      },
+    });
+    repaint(helpBox,
+      h('div.ag-help-t', h('b', 'Your agent for help'),
+        h('p', 'Starts every time you ask for help: creating a kit, a comment on a kit, help with a setting. You can switch it each time you ask. It is yours, saved on this computer, and not part of the project.')),
+      pick);
+  }
+
   function sync() {
     const list = providers();
+    const ready = list.filter((p) => p.available);
+    const absent = list.filter((p) => !p.available);
+    const card = (p) => h(`div.ag-prov${p.available ? '' : '.no'}`, { data: { harness: p.id } },
+      harnessMark(p.id),
+      h('div', h('b', providerName(p)),
+        h('span', p.available ? `${RATING[p.compatibility?.status ?? 'unknown']}${p.version ? ` · v${p.version}` : ''}` : p.runs === false ? 'Not ported to Playout yet' : 'Not installed'),
+        p.compatibility?.message ? h('small', p.compatibility.message) : !p.available && p.note ? h('small', p.note) : null));
     repaint(machine, !ctx.providers() ? [h('div.skel.ag-skel'), h('div.skel.ag-skel')]
       : !list.length ? note('Nothing was found. Install Claude Code or Codex, sign in, then reload.', 'agent')
-        : list.map((p) => h(`div.ag-prov${p.available ? '' : '.no'}`,
-          h('b', providerName(p)),
-          h('span', p.available ? `Installed${p.version ? `, ${p.version}` : ''}` : 'Not installed'),
-          p.note ? h('small', p.note) : null)));
+        : [h('div.ag-ready', ready.length ? ready.map(card) : note('No agent runs here yet. Install Claude Code or Codex and sign in, then reload.', 'agent')),
+          absent.length ? disclosure({ key: 'ag-absent', cls: 'ag-absent', open: absentOpen, onToggle: (open) => { absentOpen = open; },
+            summary: `${absent.length} more harness${absent.length === 1 ? ' is' : 'es are'} not set up on this computer: ${absent.map((p) => providerName(p)).join(', ')}`,
+            body: h('div.ag-ready.dim', absent.map(card)) }) : null]);
+    paintHelp();
     if (ctx.providersError()) repaint(machine, h('p.ag-warn', icon('x'), ctx.providersError(), h('button.lk', { type: 'button', data: { k: 'ag-retry' }, onclick: () => ctx.loadProviders() }, 'Try again')));
 
     repaint(table, GROUPS.map((g) => {

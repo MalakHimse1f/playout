@@ -70,8 +70,8 @@ export const ROUTED = [
   { id: 'fix', name: 'Fix after review', what: 'One more build call for blocker and major findings', group: 'build', hidden: true },
   { id: 'ask', name: 'Ask', what: 'Answers from the ask box', group: 'anytime' },
   { id: 'draft', name: 'Draft', what: 'Versions drafted from a comment', group: 'anytime' },
-  { id: 'setup', name: 'Set-up', what: 'The box at the top of this page', group: 'anytime' },
-  { id: 'component-kit', name: 'Component kit', what: 'Drafts a candidate from supplied design-system evidence', group: 'anytime' },
+  { id: 'setup', name: 'Help with a setting', what: 'When you have not picked your own agent for help', group: 'anytime' },
+  { id: 'component-kit', name: 'Component kit', what: 'Drafts a kit and answers comments on it, when you have not picked your own agent for help', group: 'anytime' },
 ];
 
 export const GUARANTEES = [
