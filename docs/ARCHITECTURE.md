@@ -106,7 +106,8 @@ applyStage(record, stageName, output, who?, from?)   // stores output; clears ch
 confirmFact(record, factId, answerId, who)       // who = { by, seat }
 askFact(record, factId, answerId, who)           // an answer that needs engineering
 choose(record, decisionId, optionId, who)
-setSlice(record, decisionId, 1 | 2, who)         // dependents follow their parent to slice 2
+setSlice(record, decisionId, 1 | 2, who)         // dependents follow their parent to slice 2; refused when that would move a
+                                                 // `must` decision (mustStay(record, id) says why; a cut version is held to it too)
 setThin(record, decisionId, boolean, who)
 reprice(record, decisionId, optionId, n, why, who)        // engineering seat only; (record, settledLineId, null, n, why, who) prices a scenario by convention
 signOff(record, decisionId, optionId, flag, who)          // engineering seat only

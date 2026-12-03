@@ -3,7 +3,7 @@
 
 import { DEFS, STAGES } from './shapes.js';
 import {
-  allDecisions, allFacts, conventionLines, scenarios, targetStates, totals,
+  allDecisions, allFacts, conventionLines, mustStay, scenarios, targetStates, totals,
   wireNavItems, wireNodes, wirePartIds, wireParts,
 } from './record.js';
 
@@ -640,6 +640,8 @@ function draft(report, out, ctx) {
     if (v.kind === 'other-option' && !v.pick) report(`${path}.pick`, 'name the option to pick instead');
     if (v.kind === 'cut' && !v.pick && v.slice !== 1 && v.slice !== 2) report(`${path}.slice`, 'a cut sets slice 1 or 2, or picks the thin option to ship first');
     if (v.pick && decision && !decision.options.some((o) => o.id === v.pick)) report(`${path}.pick`, `use an option of "${decision.id}": ${list(decision.options.map((o) => o.id))}`);
+    const stays = v.kind === 'cut' && !v.pick && v.slice === 2 && decision ? mustStay(ctx.record, decision.id) : null;
+    if (stays) report(`${path}.slice`, `${stays} Draft another way to make it smaller.`);
   });
 }
 

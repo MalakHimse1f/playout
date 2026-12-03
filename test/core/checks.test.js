@@ -284,6 +284,11 @@ pair('ask', 'added scenarios are priced', answer, { ...answer, adds: [{ title: '
 const draft = { question: '', versions: [{ id: 'thin-first', name: 'Week first', kind: 'cut', pick: 'week', why: 'Smaller.' }], notes: [] };
 pair('draft', 'picks are real options', draft, { ...draft, versions: [{ ...draft.versions[0], pick: 'year' }] }, /use an option of "history"/, { ...context(), decision: 'history' });
 pair('draft', 'a new option is a whole option', draft, { ...draft, versions: [{ id: 'new', name: 'Year', kind: 'new-option', option: { id: 'year' }, why: 'x' }] }, /versions\[0\]\.option\.then: missing required key/, { ...context(), decision: 'history' });
+test('draft: a decision that must ship in slice 1 is not cut to later', () => {
+  const wait = { ...draft, versions: [{ id: 'wait', name: 'Later', kind: 'cut', slice: 2, why: 'Smaller.' }] };
+  assert.deepEqual(checkStage('draft', wait, { ...context(), decision: 'history' }), []);
+  assert.match(said(checkStage('draft', wait, { ...context(), decision: 'frequency' })), /versions\[0\]\.slice: .*must be decided in slice 1/);
+});
 pair('draft', 'asks or drafts', draft, { question: '', versions: [], notes: [] }, /at least one version/);
 pair('draft', 'never both', { question: 'Which week?', versions: [], notes: [] }, { ...draft, question: 'Which week?' }, /not both/);
 pair('draft', 'at most three versions', draft, { ...draft, versions: ['a', 'b', 'c', 'd'].map((id) => ({ ...draft.versions[0], id })) }, /at most three/);

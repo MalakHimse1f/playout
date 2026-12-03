@@ -261,6 +261,27 @@ test('dependents follow their parent to slice 2, and come back with it', () => {
   assert.equal(R.sliceOf(now, 'month-notes'), 1);
 });
 
+test('a decision that must be decided in slice 1 cannot wait', () => {
+  const refused = { message: '“How a habit repeats” must be decided in slice 1. It cannot leave it.' };
+  const title = decisionOf(fixture(), 'frequency').title;
+  assert.equal(title, 'How a habit repeats');
+  assert.throws(() => R.setSlice(fixture(), 'frequency', 2, product), refused);
+  assert.equal(R.setSlice(fixture(), 'frequency', 1, product).record.slice.frequency, undefined);
+
+  // Nor by taking along something it needs.
+  const needed = fixture((r) => { addExport(r); r.stage.decisions.decisions.at(-1).must = true; });
+  assert.throws(() => R.setSlice(needed, 'history', 2, product), /“Notes on a day” must be decided in slice 1/);
+
+  // Nor through a version: it is refused when proposed, and when settled if it was stored before.
+  const asked = R.comment(fixture(), { on: { kind: 'decision', ref: 'frequency' }, kind: 'scope', text: 'Later?' }, eng).record;
+  const wait = { id: 'wait', name: 'Later', kind: 'cut', decision: 'frequency', slice: 2, why: 'x' };
+  assert.throws(() => R.addVersion(asked, 'c1', wait, agent), refused);
+  const stored = structuredClone(asked);
+  stored.comments[0].versions.push(wait);
+  const both = run(stored, (r) => R.back(r, 'c1', 'wait', product), (r) => R.back(r, 'c1', 'wait', eng));
+  assert.throws(() => R.settle(both, 'c1', product), refused);
+});
+
 test('a thinned parent leaves what only its fuller choice needs in slice 2', () => {
   const thin = R.setThin(fixture(addExport), 'history', true, product).record;
   assert.ok(!ids(R.scenarios(thin, 1)).includes('month-notes'));

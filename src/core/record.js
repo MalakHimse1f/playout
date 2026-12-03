@@ -744,11 +744,23 @@ export function choose(record, decisionId, optionId, who) {
   });
 }
 
+/** Why this decision cannot move to slice 2, or null: it, or one that would follow it, is marked `must`. */
+export function mustStay(record, decisionId) {
+  const must = [decisionId, ...dependentsOf(record, decisionId)].map((id) => findDecision(record, id)).find((d) => d.must);
+  return must ? `“${must.title}” must be decided in slice 1. It cannot leave it.` : null;
+}
+
+const requireCanWait = (record, decisionId) => {
+  const why = mustStay(record, decisionId);
+  if (why) refuse(why);
+};
+
 /** Moves a decision between slices. Decisions that depend on it follow (see sliceOf). */
 export function setSlice(record, decisionId, slice, who) {
   requireSeat(who, DIRECT, PROPOSE);
   if (slice !== 1 && slice !== 2) refuse('A decision ships in slice 1 or slice 2.');
   findDecision(record, decisionId);
+  if (slice === 2) requireCanWait(record, decisionId);
   const dependents = dependentsOf(record, decisionId);
   [decisionId, ...dependents].forEach((id) => requireUnlocked(record, id));
   if (slice === 1) {
@@ -869,6 +881,7 @@ export function addVersion(record, commentId, version, who) {
   if (version.kind === 'cut') {
     if (version.pick) findOption(decision, version.pick);
     else if (version.slice !== 1 && version.slice !== 2) refuse('A cut names the thin option to ship first, or the slice to move to.');
+    else if (version.slice === 2) requireCanWait(record, decision.id);
   }
   const stored = { id, name: version.name, kind: version.kind, decision: decision.id, why: version.why, author: who.by };
   for (const key of ['option', 'pick', 'slice']) if (version[key] !== undefined) stored[key] = structuredClone(version[key]);
@@ -903,6 +916,7 @@ function applyVersion(record, version, by, at) {
       if (why) refuse(why);
       record.thin[id] = true;
     } else {
+      if (version.slice === 2) requireCanWait(record, id);
       delete record.thin[id];
       if (version.slice === 2) record.slice[id] = 2;
       else delete record.slice[id];
