@@ -51,8 +51,6 @@ export const PERMISSIONS = {
   'profile.export': 'owner',
   'playbook.apply': 'owner',
   'playbook.import': 'owner',
-  'pricing.actual': 'owner',
-  'pricing.import': 'owner',
   'kit.write': 'owner',
   'template.read': 'owner',
 };
