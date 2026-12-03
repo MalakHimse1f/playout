@@ -1,0 +1,100 @@
+/* Settings -> Project profile and Accept slice assumption resolution dialog.
+   House style: black, white and gray only, quiet fills, full borders, zero left-edge lines. */
+
+.pr-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 14px 16px; background: var(--f1); border: 1px solid var(--hair); border-radius: var(--r-l); }
+.pr-head-main { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1 1 260px; }
+.pr-head-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pr-head-title b { font-size: var(--fs-l); font-weight: 620; letter-spacing: var(--track-tight); }
+.pr-head-meta { font: 500 var(--fs-xs) var(--mono); color: var(--t2); overflow-wrap: anywhere; }
+.pr-footing { font-size: var(--fs-s); color: var(--t2); line-height: 1.45; }
+
+.pr-tag { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: var(--r-xs); background: var(--f2); color: var(--ink); font: 550 var(--fs-2xs) var(--mono); letter-spacing: .02em; }
+.pr-tag.quiet { background: var(--paper); border: 1px solid var(--bd); color: var(--t2); }
+.pr-tag.warn { background: var(--ink); color: var(--paper); }
+
+.pr-empty { display: grid; gap: 14px; padding: 18px; border: 1px dashed var(--bd); border-radius: var(--r-l); background: var(--f1); }
+.pr-empty h3 { font-size: var(--fs-l); font-weight: 600; letter-spacing: var(--track-tight); }
+.pr-empty p { font-size: var(--fs-s); color: var(--t2); line-height: 1.5; max-width: 60ch; }
+.pr-routes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.pr-route-card { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 14px; text-align: left; background: var(--paper); border: 1px solid var(--bd); border-radius: var(--r-m); transition: border-color var(--fast), background var(--fast), transform .35s var(--spring); }
+.pr-route-card:hover:not(:disabled) { border-color: var(--ink); background: var(--f1); transform: translateY(-1px); }
+.pr-route-card:disabled { opacity: .55; cursor: default; }
+.pr-route-card b { font-size: var(--fs-s); font-weight: 620; color: var(--ink); }
+.pr-route-card small { font-size: var(--fs-xs); color: var(--t2); line-height: 1.45; }
+
+.pr-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pr-notice { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 11px 14px; background: var(--f2); border: 1px solid var(--bd); border-radius: var(--r-m); font-size: var(--fs-s); }
+.pr-notice b { display: block; font-weight: 620; color: var(--ink); }
+.pr-notice span { color: var(--t2); }
+
+.pr-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.pr-card { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 14px 16px; background: var(--paper); border: 1px solid var(--bd); border-radius: var(--r-l); }
+.pr-card-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.pr-card-h h3 { font-size: var(--fs-m); font-weight: 620; letter-spacing: var(--track-tight); }
+
+.pr-rows { display: flex; flex-direction: column; }
+.pr-row { display: flex; flex-direction: column; gap: 4px; padding: 9px 0; border-top: 1px solid var(--hair); }
+.pr-row:first-child { border-top: 0; padding-top: 0; }
+.pr-row:last-child { padding-bottom: 0; }
+.pr-row-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.pr-row-title { display: flex; align-items: baseline; gap: 7px; flex-wrap: wrap; min-width: 0; }
+.pr-row-title b { font-size: var(--fs-s); font-weight: 600; color: var(--ink); }
+.pr-row-title code { font: 500 var(--fs-xs) var(--mono); color: var(--t2); background: var(--f1); padding: 1px 5px; border-radius: var(--r-xs); }
+.pr-row-val { font-size: var(--fs-s); color: var(--ink); line-height: 1.45; overflow-wrap: anywhere; }
+.pr-row-meta { font-size: var(--fs-xs); color: var(--t2); line-height: 1.4; overflow-wrap: anywhere; }
+
+.pr-corr { display: grid; gap: 8px; margin-top: 8px; padding: 11px 12px; background: var(--f1); border: 1px solid var(--bd); border-radius: var(--r-m); }
+.pr-corr label { display: grid; gap: 4px; font-size: var(--fs-xs); font-weight: 600; color: var(--t2); }
+.pr-corr-acts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+.pr-cat-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pr-cat-bar .in { flex: 1 1 200px; }
+.pr-cat-list { display: flex; flex-direction: column; max-height: 440px; overflow: auto; border: 1px solid var(--hair); border-radius: var(--r-m); padding: 0 12px; background: var(--paper); scrollbar-width: thin; }
+.pr-cat-specs { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: var(--fs-xs); color: var(--t2); }
+.pr-cat-specs span b { color: var(--ink); font-weight: 560; }
+
+.pr-prop { display: grid; gap: 10px; padding: 14px 16px; background: var(--f1); border: 1px solid var(--bd); border-radius: var(--r-l); }
+.pr-prop-h { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.pr-diff-list { display: grid; gap: 8px; }
+.pr-diff-item { display: grid; gap: 6px; padding: 10px 12px; background: var(--paper); border: 1px solid var(--hair); border-radius: var(--r-m); }
+.pr-diff-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.pr-diff-box { padding: 8px 10px; border: 1px solid var(--hair); border-radius: var(--r-s); background: var(--f1); font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.pr-diff-box small { display: block; font: 600 var(--fs-2xs) var(--mono); color: var(--t3); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 3px; }
+.pr-diff-box.after { background: var(--paper); border-color: var(--bd); }
+
+.pr-impact { display: grid; gap: 8px; padding: 12px; background: var(--paper); border: 1px solid var(--bd); border-radius: var(--r-m); }
+.pr-impact-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding-top: 8px; border-top: 1px solid var(--hair); }
+.pr-impact-row:first-of-type { border-top: 0; padding-top: 0; }
+
+.pr-pre { margin: 0; padding: 10px 12px; background: var(--f1); border: 1px solid var(--hair); border-radius: var(--r-m); font: 500 var(--fs-xs) var(--mono); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.pr-fresh-grid { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.pr-rev-list { display: grid; gap: 6px; }
+.pr-rev-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 8px 10px; border: 1px solid var(--hair); border-radius: var(--r-m); background: var(--paper); font-size: var(--fs-xs); }
+.pr-rev-row.on { background: var(--f2); border-color: var(--ink); }
+
+/* Dialogs: five questions, import scan, scan progress, accept slice */
+.pr-dlg-fields { display: grid; gap: 12px; }
+.pr-dlg-field { display: grid; gap: 4px; }
+.pr-dlg-field b { font-size: var(--fs-s); font-weight: 600; }
+.pr-dlg-field small { font-size: var(--fs-xs); color: var(--t2); }
+
+.pr-accept-list { display: grid; gap: 10px; max-height: 460px; overflow: auto; padding-right: 2px; }
+.pr-accept-row { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--bd); border-radius: var(--r-m); background: var(--paper); }
+.pr-accept-row.corrected { background: var(--f1); border-color: var(--ink); }
+.pr-accept-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.pr-accept-check { display: flex; align-items: center; gap: 8px; font-size: var(--fs-xs); color: var(--t2); }
+.pr-err { padding: 9px 12px; border: 1px solid var(--ink); border-radius: var(--r-m); background: var(--f2); font-size: var(--fs-s); color: var(--ink); }
+
+@media (max-width: 780px) {
+  .pr-routes { grid-template-columns: 1fr; }
+  .pr-grid { grid-template-columns: 1fr; }
+  .pr-diff-cols { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 480px) {
+  .pr-head { padding: 12px; }
+  .pr-card { padding: 12px; }
+  .pr-prop { padding: 12px; }
+  .pr-route-card { min-height: 44px; }
+}

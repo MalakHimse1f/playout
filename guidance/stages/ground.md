@@ -6,18 +6,21 @@ Find out what the feature will be built with, and say how each line is known. La
 - `PROJECT.md`, the team rules and `playout.json` of the project.
 - The brief.
 - `kit`: the built-in component kit for the project's stack. Each entry maps a wireframe node to what it is usually built with.
+- `Project profile (pinned revision)` (optional): when the project has a published profile revision, its stack, design system, navigation, conventions, risk areas, component catalog, footing line, and revision digest.
 - `repo`: either a path you may read, or `null`.
 - `today`: the date of this run.
 
 ## Do
 
-**When `repo` is a path.** Read, in this order, and stop as soon as you can fill the shape. At most 25 files.
-1. Agent rule files and the README: `AGENTS.md`, `CLAUDE.md`, steering files.
-2. Manifests and build settings: targets, the oldest OS versions, UI framework, libraries that shape the interface (navigation, lists, charts, forms).
-3. The design system, if there is one: its package, its tokens, its component list.
+**When `Project profile (pinned revision)` is given.** Project its stack, design system, navigation, catalog, conventions, risk areas, and footing line straight into the `ground` output shape. Keep each line's exact footing (`read`, `stated`, or `assumed`) and citation in `ref`. Never upgrade an `assumed` entry to `read` without reading it from the repository, and never imply local repository access for an imported Engineer's scan. If `repo` is also readable, you may inspect at most three existing screens like the brief to fill `existing_screens`, without overwriting pinned profile facts.
+
+**When no project profile is given and `repo` is a path.** Read, in this order, and stop as soon as you can fill the shape. At most 25 files.
+1. Agent rule files and the README: `AGENTS.md`, `CLAUDE.md`, steering files, and accepted architecture records.
+2. Manifests and build settings: targets, the oldest OS versions, UI framework, libraries that shape the interface (navigation, lists, charts, forms), analytics and feature flags.
+3. The design system, if there is one: its package, its tokens, its component list and previews.
 4. The app's root navigation, and two existing screens most like the feature in the brief.
 
-**When `repo` is `null`.** Read nothing. Take the stack from PROJECT.md (footing `stated`) and the components from `kit` (footing `assumed`).
+**When no project profile is given and `repo` is `null`.** Read nothing. Take the stack from PROJECT.md (footing `stated`) and the components from `kit` (footing `assumed`).
 
 ## Output (shape `ground`)
 - `footing_line`: one sentence that opens every later output. With a repository that has components of its own: "Components read from <repo name> on <today>." With a repository that has none yet (a new app): "<repo name> read on <today>. It has no components yet: they are assumed from <stack> defaults." Without a repository: "No repository was read. Components are assumed from <stack> defaults."
