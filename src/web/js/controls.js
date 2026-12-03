@@ -5,8 +5,11 @@ import { h, icon, popover, reducedMotion } from './ui.js';
 
 const ease = () => getComputedStyle(document.documentElement).getPropertyValue('--spring').trim() || 'cubic-bezier(.2,.9,.25,1.15)';
 
-/** Two short strokes that turn from a plus into a minus: the disclosure mark. */
-const mark = () => h('span.dz-mark', { attrs: { 'aria-hidden': 'true' } }, h('i'), h('i'));
+/**
+ * Two short strokes that turn from a plus into a minus: the disclosure mark. It also marks a button of a screen's
+ * own that opens something in place: put it straight inside the element that carries aria-expanded.
+ */
+export const disclosureMark = () => h('span.dz-mark', { attrs: { 'aria-hidden': 'true' } }, h('i'), h('i'));
 
 let disclosures = 0;
 /**
@@ -24,7 +27,7 @@ export function disclosure({ key, summary, body, open = false, onToggle, cls = '
     inner.append(...[].concat(typeof body === 'function' ? body() : body).filter(Boolean));
   };
   const head = h('button.dz-h', { type: 'button', data: key ? { k: key } : undefined, attrs: { 'aria-expanded': String(open), 'aria-controls': id } },
-    h('span.dz-s', summary), mark());
+    h('span.dz-s', summary), disclosureMark());
   const el = h(`div.dz${cls ? `.${cls}` : ''}${open ? '.open' : ''}`, head, panel);
   // A body given as nodes is there from the start, so code can reach into it; a function waits for the first open.
   if (open || typeof body !== 'function') build();
@@ -108,10 +111,9 @@ export function picker(key, label, options, value, pick, { disabled = false, pla
         }
       });
       return list;
-    }, { align, cls: 'pk-pop' });
+    }, { align, cls: 'pk-pop', minWidth: Math.min(Math.max(button.offsetWidth, 180), innerWidth - 16) });
     if (!shown) return;
     button.setAttribute('aria-expanded', 'true');
-    shown.el.style.minWidth = `${Math.max(button.offsetWidth, 180)}px`;
     const start = rows.find((r) => r.classList.contains('on') && !r.disabled) ?? rows.find((r) => !r.disabled);
     requestAnimationFrame(() => { start?.focus({ preventScroll: true }); start?.scrollIntoView({ block: 'nearest' }); });
     const watch = new MutationObserver(() => { if (!shown.el.isConnected || shown.el.classList.contains('out')) { button.setAttribute('aria-expanded', 'false'); watch.disconnect(); } });
@@ -125,4 +127,22 @@ export function picker(key, label, options, value, pick, { disabled = false, pla
   // The old select's API, for code that reads the value back.
   Object.defineProperty(button, 'value', { get: () => value ?? '' });
   return button;
+}
+
+/**
+ * A picker that holds its own choice, for a form that reads it when it is sent. Same arguments as picker().
+ * → the element; `.value` reads and sets the choice; `pick(id)` hears what the person chooses.
+ */
+export function formPicker(key, label, options, value, pick, props = {}) {
+  const el = h('div.pk-hold');
+  let now = value;
+  const paint = () => {
+    const held = el.contains(document.activeElement);
+    const button = picker(key, label, options, now, (id) => { now = id; paint(); pick?.(id); }, props);
+    el.replaceChildren(button);
+    if (held) button.focus({ preventScroll: true });
+  };
+  paint();
+  Object.defineProperty(el, 'value', { get: () => now, set: (next) => { if (next !== now) { now = next; paint(); } } });
+  return el;
 }

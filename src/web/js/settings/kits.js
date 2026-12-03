@@ -4,8 +4,8 @@
 import DV from '/kits/devices/devices.js';
 import { kitLimits } from '/core/kit-checks.js';
 import { api } from '../api.js';
-import { footingTag, h, icon, plural } from '../ui.js';
-import { disclosure } from '../controls.js';
+import { footingTag, h, plural } from '../ui.js';
+import { disclosure, disclosureMark } from '../controls.js';
 import { kitReview } from './kit-review.js';
 import { featureRecords } from './records.js';
 import { note, repaint, row, sectionBox, select } from './parts.js';
@@ -60,7 +60,7 @@ export function kitsSection(ctx) {
       { on: true, name: 'What research read' },
     ].map((s) => h(`button${s.on === fromResearch ? '.on' : ''}`, { type: 'button', data: { k: `kt-src-${s.on}` }, attrs: { role: 'radio', 'aria-checked': String(s.on === fromResearch) }, onclick: () => { fromResearch = s.on; open = true; paintCatalog(); } }, s.name))) : null;
     const head = h('button.kt-toggle', { type: 'button', data: { k: 'kt-open' }, attrs: { 'aria-expanded': String(open) }, onclick: () => { open = !open; paintCatalog(); } },
-      icon('chev'), h('span', open ? 'Hide the catalog' : 'Show the catalog'), rows ? h('small', plural(rows.length, 'part')) : null);
+      disclosureMark(), h('span', open ? 'Hide the catalog' : 'Show the catalog'), rows ? h('small', plural(rows.length, 'part')) : null);
     let inner = null;
     if (open) {
       if (!fromResearch && entry?.loading) inner = [h('div.skel.kt-skel'), h('div.skel.kt-skel')];

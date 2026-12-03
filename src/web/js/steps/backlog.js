@@ -4,6 +4,7 @@
 
 import { renderBacklog, renderOrder } from '/core/render.js';
 import { skeleton, stateBlock } from '../chrome.js';
+import { disclosure } from '../controls.js';
 import { compose, threadSections } from '../decide/threads.js';
 import { clear, clock, enter, h, icon, keys, plural, toast } from '../ui.js';
 import { agentsState } from './common.js';
@@ -57,6 +58,7 @@ export default {
     const picked = new Set();
     const drafts = new Map();     // order id → an unsent reply
     const openRuns = new Set();   // run rows unfolded on Runs and cost
+    const folds = new Map();      // fold key → open or shut, as a person last left it
 
     // ---------- the panes ----------
     const views = h('div.pane-b.bl-views');
@@ -263,6 +265,8 @@ export default {
         planAgain: () => planAgain(state.get(), actions),
         setOrder: (item, what) => setOrder(actions, state.get(), item, what),
         repaint: () => render(),
+        // A fold stays as the person left it, however often its page or pane is redrawn.
+        fold: (props) => disclosure({ ...props, open: folds.get(props.key) ?? props.open, onToggle: (on) => folds.set(props.key, on) }),
       };
     }
 
@@ -311,12 +315,9 @@ export default {
     /** Redraws a page without losing what a person has unfolded or where they were. */
     function repaintPage(nodes, fresh) {
       inner.classList.toggle('quiet', !fresh);
-      const folds = new Map([...inner.querySelectorAll('details')].map((d) => [d.querySelector('summary')?.parentElement.closest('li, section')?.textContent.slice(0, 60), d.open]));
+      const held = !fresh && inner.contains(document.activeElement) ? document.activeElement.dataset.k : null;
       clear(inner, nodes);
-      for (const d of inner.querySelectorAll('details')) {
-        const was = folds.get(d.querySelector('summary')?.parentElement.closest('li, section')?.textContent.slice(0, 60));
-        if (!fresh && was != null) d.open = was;
-      }
+      if (held) inner.querySelector(`[data-k="${CSS.escape(held)}"]`)?.focus({ preventScroll: true });
       if (fresh) arrive();
     }
 
@@ -415,12 +416,10 @@ export default {
       const active = right.contains(document.activeElement) ? document.activeElement : null;
       const typing = active?.classList.contains('bl-reply') ? [active.selectionStart, active.selectionEnd] : null;
       const label = active && !typing ? active.textContent : null;
-      const folds = [...right.querySelectorAll('details')].map((d) => d.open);
       right.classList.toggle('quiet', same);
       clear(right, nodes);
       paneKey = key;
       if (!same) { right.scrollTop = 0; return; }
-      [...right.querySelectorAll('details')].forEach((d, i) => { d.open = folds[i] ?? d.open; });
       right.scrollTop = top;
       if (typing) {
         const field = right.querySelector('.bl-reply');

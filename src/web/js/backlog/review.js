@@ -42,8 +42,8 @@ function tile(label, value, sub, bad) {
   return h(`div.bl-tile${bad ? '.bad' : ''}`, h('span', label), h('b', value), h('small', sub));
 }
 
-function checkList(checks) {
-  return h('ul.bl-checks', checks.map((c) => (c.not_run ? h('li.skip',
+function checkList(rv, ctx) {
+  return h('ul.bl-checks', rv.checks.map((c) => (c.not_run ? h('li.skip',
     h('div.bl-check-h',
       h('i.bl-mark', 'not run'),
       h('b', CHECK_NAMES[c.name] ?? c.name),
@@ -56,7 +56,8 @@ function checkList(checks) {
       h('span.bl-n', took(c.ms)),
       c.ok ? null : h('span.bl-n', c.timed_out ? 'timed out' : c.code == null ? 'did not start' : `exit ${c.code}`)),
     c.output?.trim()
-      ? h('details', { open: !c.ok }, h('summary', `Last ${plural(c.output.trim().split('\n').length, 'line')} of output`), h('pre', c.output.trim()))
+      // a failed check starts open; the key carries the review, so a new one starts over
+      ? ctx.fold({ key: `check:${rv.at}:${c.name}`, cls: 'bl-out', open: !c.ok, summary: `Last ${plural(c.output.trim().split('\n').length, 'line')} of output`, body: () => h('pre', c.output.trim()) })
       : h('p.dimmer', 'It printed nothing.')))));
 }
 
@@ -77,8 +78,10 @@ function partsBlock(rv, model, ctx) {
           return h('li', h('code', p.id), h('span', known.get(p.id)?.name ?? ''), h('small', { title: known.get(p.id)?.built_with ?? '' }, known.get(p.id)?.built_with ?? ''), h('span.bl-chips', orders.map((x) => keyChip(x, ctx.open))));
         })))
       : h('p.bl-p', h('b', 'Every part of the wireframes is in the source.')),
-    found.length ? h('details.bl-more-d', h('summary', `${found.length} found, and where`),
-      h('ul.bl-found', found.map((p) => h('li', h('code', p.id), h('span', p.files.join(', ')))))) : null);
+    found.length ? ctx.fold({
+      key: `found:${rv.at}`, cls: 'bl-more-d', summary: `${found.length} found, and where`,
+      body: () => h('ul.bl-found', found.map((p) => h('li', h('code', p.id), h('span', p.files.join(', '))))),
+    }) : null);
 }
 
 function shotsBlock(rv, ctx) {
@@ -201,7 +204,7 @@ export function reviewPage(model, ctx) {
         ? tile('Screenshots', 'Not run', rv.shots.not_run, false)
         : tile('Screenshots', rv.shots ? `${rv.shots.ok} of ${rv.shots.total}` : 'No layout', rv.shots ? `${rv.shots.total - rv.shots.ok} missing` : '', rv.shots && rv.shots.ok < rv.shots.total),
       tile('Reviewing agent', verdict, rv.review?.findings ? plural(rv.review.findings.length, 'finding') : rv.review?.error ? 'see below' : 'did not run', verdict === 'Fix' || verdict === 'Failed')),
-    section('Checks', rv.checks.length ? `${checked.passed} of ${checked.ran}${checked.notRun ? `, ${checked.notRun} not run` : ''}` : 'none', rv.checks.length ? checkList(rv.checks) : h('p.bl-p', 'The project has no build, test or screens command.')),
+    section('Checks', rv.checks.length ? `${checked.passed} of ${checked.ran}${checked.notRun ? `, ${checked.notRun} not run` : ''}` : 'none', rv.checks.length ? checkList(rv, ctx) : h('p.bl-p', 'The project has no build, test or screens command.')),
     findingsBlock(rv, ctx),
     fixBlock(rv),
     partsBlock(rv, model, ctx),

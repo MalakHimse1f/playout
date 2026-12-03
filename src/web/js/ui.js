@@ -207,15 +207,23 @@ export function closePopover() {
  * Opens a popover under `anchor`. `content` is a node or a function (close) => node.
  * Closes on Escape, on a click outside, and when another opens. Returns { el, close }.
  */
-export function popover(anchor, content, { align = 'end', cls = '' } = {}) {
+export function popover(anchor, content, { align = 'end', cls = '', minWidth } = {}) {
   if (openPop?.anchor === anchor) { closePopover(); return null; }
   closePopover();
   const el = h(`div.pop${cls ? `.${cls}` : ''}`, { attrs: { role: 'dialog' } });
   const close = () => { if (openPop?.el === el) closePopover(); };
   append(el, [typeof content === 'function' ? content(close) : content]);
+  // Opened from inside a dialog, it lies above that dialog.
+  const over = anchor.closest?.('.dlg-scrim');
+  if (over) el.style.zIndex = 'calc(var(--z-dialog) + 1)';
+  if (minWidth) el.style.minWidth = typeof minWidth === 'number' ? `${minWidth}px` : minWidth;
   document.body.append(el);
   place(el, anchor, align);
-  const outside = (e) => { if (!el.contains(e.target) && !anchor.contains(e.target)) close(); };
+  const outside = (e) => {
+    if (el.contains(e.target) || anchor.contains(e.target)) return;
+    if (e.target === over) e.preventDefault(); // a press beside the dialog closes the popover and leaves the dialog
+    close();
+  };
   const esc = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); anchor.focus?.(); } };
   const resize = () => close();
   setTimeout(() => document.addEventListener('pointerdown', outside, true));
@@ -282,10 +290,12 @@ export function dialog({ title, sub, body, actions = [], wide = false, cls = '' 
     const box = h(`div.dlg${wide ? '.wide' : ''}${cls ? `.${cls}` : ''}`, { attrs: { role: 'dialog', 'aria-modal': 'true', 'aria-label': title } });
     const scrim = h('div.dlg-scrim', box);
     const buttons = [];
+    const popped = () => Boolean(openPop && box.contains(openPop.anchor)); // a popover of this dialog is open
     const api = {
       close(value = null) {
         if (done) return;
         done = true;
+        if (popped()) closePopover();
         document.removeEventListener('keydown', onKey, true);
         scrim.classList.add('out');
         setTimeout(() => scrim.remove(), 240);
@@ -311,7 +321,7 @@ export function dialog({ title, sub, body, actions = [], wide = false, cls = '' 
     };
     const primary = actions.find((a) => a.primary);
     const onKey = (e) => {
-      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); api.close(null); }
+      if (e.key === 'Escape') { if (popped()) return; e.preventDefault(); e.stopPropagation(); api.close(null); } // the popover takes its own Escape
       else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && primary) { e.preventDefault(); trigger(primary, buttons[actions.indexOf(primary)]); }
       else if (e.key === 'Tab') trapFocus(e, box);
     };
@@ -324,7 +334,7 @@ export function dialog({ title, sub, body, actions = [], wide = false, cls = '' 
         return b;
       })) : null,
     ]);
-    scrim.addEventListener('pointerdown', (e) => { if (e.target === scrim) api.close(null); });
+    scrim.addEventListener('pointerdown', (e) => { if (e.target === scrim && !e.defaultPrevented) api.close(null); });
     document.addEventListener('keydown', onKey, true);
     document.body.append(scrim);
     requestAnimationFrame(() => (box.querySelector('[autofocus], input, textarea, select') ?? buttons.at(-1))?.focus());

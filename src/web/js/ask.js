@@ -2,6 +2,7 @@
 // decisions; the run's cost is noted like any run's.
 
 import { api, jobId } from './api.js';
+import { disclosure } from './controls.js';
 import { getState, select, subscribe } from './state.js';
 import { lookedAs, lookup, providerName } from './steps/common.js';
 import { clear, clock, footingTag, h, icon, keys, modKey, plural, prose, toast } from './ui.js';
@@ -127,18 +128,23 @@ function suggestions() {
   ];
 }
 
-function answerView(result, looked) {
+function answerView(key, entry) {
+  const { result, looked } = entry;
   const unit = getState().project?.settings?.unit ?? 'days';
   const targets = result.per_target ?? [];
   return [
     h('div.ak-answer', prose(result.answer)),
     h('p.ak-foot', footingTag(result.footing), h('span', result.footing === 'read' ? 'From sources named below.' : result.footing === 'stated' ? 'From what a person wrote.' : 'Not confirmed by anything that was read.')),
     looked ? h('p.ak-looked', lookedText(looked)) : null,
-    targets.length ? h('details.ak-more', h('summary', `On each target (${targets.length})`),
-      targets.map((t) => h('div.ak-t',
+    targets.length ? disclosure({
+      key: `ak-more-${entry.at}`, cls: 'ak-more', summary: `On each target (${targets.length})`,
+      // kept on the answer itself, so it stays open while the panel repaints
+      open: entry.targetsOpen, onToggle: (on) => { entry.targetsOpen = on; keep(key); },
+      body: targets.map((t) => h('div.ak-t',
         h('b', t.name || t.target, t.exists ? null : h('i.tag', 'no equivalent')),
         h('dl', [['Shows', t.shows], ['Taps', t.taps], ['Updates', t.updates], ['Needs', (t.needs ?? []).join(', ')]]
-          .filter(([, v]) => v).map(([k, v]) => [h('dt', k), h('dd', v)]))))) : null,
+          .filter(([, v]) => v).map(([k, v]) => [h('dt', k), h('dd', v)])))),
+    }) : null,
     result.adds?.length ? h('div.ak-adds', h('b', `It would add ${plural(result.adds.length, 'piece')} of work. Nothing was added.`),
       result.adds.map((a) => h('div.ak-add', h('span', h('strong', a.title), h('em', a.why)),
         a.cost ? h('span.ak-cost', { title: a.cost.basis ?? '' }, `${a.cost.n} ${a.cost.n === 1 ? unit.replace(/s$/, '') : unit}`, a.cost.lo != null ? h('small', `${a.cost.lo} to ${a.cost.hi}`) : null) : null))) : null,
@@ -150,7 +156,7 @@ function answerView(result, looked) {
 function entryView(key, entry) {
   const again = () => h('button.btn.sm', { type: 'button', onclick: () => send(key, entry.q) }, 'Ask again');
   let body;
-  if (entry.state === 'done') body = answerView(entry.result, entry.looked);
+  if (entry.state === 'done') body = answerView(key, entry);
   else if (entry.state === 'sending') body = h('p.ak-wait', h('span.su-pulse', h('i'), h('i'), h('i')), 'Sending');
   else if (entry.state === 'running') {
     body = h('div.ak-run',
@@ -203,20 +209,21 @@ function open() {
   let count = -1;
   function paint() {
     const list = thread(key);
-    const had = log.contains(document.activeElement);
-    const open_ = [...log.querySelectorAll('.ak-e')].map((e) => e.querySelector('details')?.open);
+    const had = log.contains(document.activeElement) ? document.activeElement : null;
     const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
     clear(log, list.length
       ? list.map((entry) => entryView(key, entry))
       : h('div.ak-none', h('p', 'Ask what this feature does on a target, what an addition would cost, or what has been assumed.'),
         suggestions().map((s) => h('button.ak-s', { type: 'button', onclick: () => submit(s) }, icon('arrow'), h('span', s)))));
-    log.querySelectorAll('.ak-e').forEach((e, i) => { const d = e.querySelector('details'); if (d && open_[i]) d.open = true; });
     // A new question or a new answer is brought into view from its top.
     const last = log.querySelector('.ak-e:last-child');
     if (last && (list.length !== count || atEnd)) log.scrollTop = Math.min(log.scrollHeight, last.offsetTop - 12);
     count = list.length;
     go.disabled = busy();
-    if (had && !log.contains(document.activeElement)) input.focus({ preventScroll: true });
+    if (had && !log.contains(document.activeElement)) {
+      const same = had.dataset.k ? log.querySelector(`[data-k="${CSS.escape(had.dataset.k)}"]`) : null;
+      (same ?? input).focus({ preventScroll: true });
+    }
   }
 
   function close() {

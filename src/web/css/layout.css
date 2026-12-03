@@ -174,8 +174,7 @@
 .ly-sch { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 9px; align-items: start; width: 100%; text-align: left; padding: 6px 8px; border-radius: var(--r-m); font-size: var(--fs-s); font-weight: 500; line-height: 1.4; transition: background var(--fast); }
 .ly-sch:hover { background: var(--f1); }
 .ly-sch .num.later { border-color: var(--bd); border-style: dashed; color: var(--t3); }
-.ly-sch svg { width: 14px; height: 14px; margin-top: 2px; transition: transform var(--spring-d) var(--spring); }
-.ly-sch[aria-expanded="true"] svg { transform: rotate(180deg); }
+.ly-sch .dz-mark { width: 18px; height: 18px; }
 .ly-scbody { padding: 4px 8px 10px 35px; }
 .ly-sclinks { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
 .ly-parts { display: flex; flex-direction: column; gap: 1px; margin: 0 -8px; }
@@ -195,9 +194,8 @@
 .ly-pa { font-size: var(--fs-xs); color: var(--t3); }
 .ly-part.away .ly-pn b { color: var(--t3); }
 .ly-beneath { margin-top: 8px; }
-.ly-beneath summary { cursor: pointer; font-size: 12px; color: var(--t2); padding: 4px 0; }
-.ly-beneath summary:hover { color: var(--ink); }
-.ly-beneath[open] summary { margin-bottom: 4px; }
+.ly-beneath > .dz-h { font-size: 12px; color: var(--t2); }
+.ly-beneath > .dz-h:hover { color: var(--ink); }
 .ly-flows { display: flex; flex-direction: column; margin: 0 -8px; }
 .ly-flow { display: flex; flex-direction: column; width: 100%; text-align: left; padding: 6px 8px; border-radius: var(--r-m); font-size: var(--fs-s); line-height: 1.4; transition: background var(--fast), transform .4s var(--spring); }
 .ly-flow:hover { background: var(--f1); transform: translateX(2px); }
@@ -340,8 +338,8 @@
 .ly-srcg { display: inline-block; font: 400 10px/1 var(--mono); font-style: normal; padding: 2px 4px; border-radius: 3px; border: 1px solid var(--bd); color: var(--t2); margin-left: 4px; white-space: nowrap; }
 .ly-srcg.estimate { border-style: dashed; border-color: var(--ink); color: var(--ink); }
 .ly-rules { margin-top: 10px; }
-.ly-rules summary { cursor: pointer; font-size: 12px; font-weight: 500; color: var(--t2); padding: 3px 0; }
-.ly-rules summary:hover { color: var(--ink); }
+.ly-rules > .dz-h { font-size: 12px; font-weight: 500; color: var(--t2); }
+.ly-rules > .dz-h:hover { color: var(--ink); }
 .ly-ru { margin-top: 8px; display: flex; flex-direction: column; gap: 8px; }
 .ly-ru li { position: relative; padding-left: 12px; font-size: 12px; line-height: 1.45; color: var(--ink); }
 .ly-ru li::before { content: ""; position: absolute; left: 0; top: .52em; width: 5px; height: 5px; border-radius: 50%; background: var(--ink); }

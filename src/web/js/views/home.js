@@ -4,6 +4,7 @@ import { TEMPLATE_PATH } from '/core/validate.js';
 import { api } from '../api.js';
 import { actions, getState, select } from '../state.js';
 import { topBar, seatControl, stateBlock, skeleton } from '../chrome.js';
+import { formPicker } from '../controls.js';
 import { clear, dialog, h, icon, keys, plural, relTime, shortDir, toast } from '../ui.js';
 import { targetName, templateName } from '../steps/common.js';
 import { chips, outline, repaint } from '../settings/parts.js';
@@ -124,16 +125,14 @@ export async function newProject(navigate) {
 
   const name = h('input.in', { attrs: { autofocus: true, maxlength: 80, placeholder: 'Habit tracker', 'aria-label': 'Name' } });
   const dir = h('input.in.mono', { attrs: { placeholder: 'C:\\code\\habit-tracker', 'aria-label': 'Folder', spellcheck: 'false', autocapitalize: 'off' } });
-  const kit = h('select.sel', { attrs: { 'aria-label': 'Component kit' } },
-    components.map((c) => h('option', { value: c.id }, c.name)),
-    h('option', { value: '' }, 'None for now'));
-  kit.addEventListener('change', () => { kitChosen = true; });
+  const kit = formPicker('np-kit', 'Component kit',
+    [...components.map((c) => ({ id: c.id, name: c.name })), { id: '', name: 'None for now' }],
+    components[0]?.id ?? '', () => { kitChosen = true; });
   const others = (projects ?? []).filter((p) => !p.error);
   // Two projects of one name are told apart by their folder.
   const label = (p) => (others.filter((x) => x.name === p.name).length > 1 ? `${p.name} (${p.dir ? p.dir.split(/[\\/]/).filter(Boolean).at(-1) : p.id})` : p.name);
-  const from = h('select.sel', { attrs: { 'aria-label': 'Start its rules from' } },
-    h('option', { value: '' }, 'Playout’s defaults'),
-    others.map((p) => h('option', { value: p.id }, label(p))));
+  const from = formPicker('np-from', 'Start its rules from',
+    [{ id: '', name: 'Playout’s defaults' }, ...others.map((p) => ({ id: p.id, name: label(p) }))], '');
   const devicesBox = h('div.np-devs');
   const press = () => name.closest('.dlg')?.querySelector('.dlg-f .btn.pri')?.click();
 

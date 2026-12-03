@@ -2,6 +2,7 @@
 // Every change goes through the record operations; a refused one shows the server's sentence.
 
 import * as R from '/core/record.js';
+import { formPicker } from '../controls.js';
 import { stateWord } from '../decide/threads.js';
 import { dialog, h, relTime, seatName, toast } from '../ui.js';
 
@@ -27,8 +28,7 @@ export function threadsAbout(record, ref) {
  */
 export async function compose(actions, { choices, ref = choices[0]?.ref, sending = false }) {
   let kind = 'question';
-  const which = h('select.in.sel', { attrs: { 'aria-label': 'Which decision' } }, choices.map((c) => h('option', { value: c.ref }, c.label)));
-  which.value = ref;
+  const which = formPicker('sp-which', 'Which decision', choices.map((c) => ({ id: c.ref, name: c.label })), ref);
   const hint = h('small', KINDS[0][2]);
   const kinds = h('div.seg', { attrs: { role: 'radiogroup', 'aria-label': 'Kind' } }, KINDS.map(([k, name, about]) => h(`button${k === kind ? '.on' : ''}`, {
     type: 'button', attrs: { role: 'radio', 'aria-checked': String(k === kind) },

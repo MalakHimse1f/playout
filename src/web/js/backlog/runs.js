@@ -2,7 +2,8 @@
 // Plain tables, numbers on the right in tabular figures, nothing rounded away.
 
 import { STAGE_NAMES, STAGES } from '../state.js';
-import { clear, clock, compact, h, icon, plural } from '../ui.js';
+import { disclosureMark } from '../controls.js';
+import { clear, clock, compact, h, plural } from '../ui.js';
 import { copyText, kbd } from './commands.js';
 import { viewButton } from './list.js';
 
@@ -142,7 +143,7 @@ export function runsPage(model, ctx, open) {
       const orders = orderIds(r);
       const toggle = () => { open.has(id) ? open.delete(id) : open.add(id); ctx.repaint(); };
       const row = h(`tr.bl-run${r.ok ? '' : '.bad'}${isOpen ? '.open' : ''}`, { onclick: toggle },
-        td(h('button.bl-exp', { type: 'button', data: { run: id }, attrs: { 'aria-expanded': String(isOpen) }, onclick: (e) => { e.stopPropagation(); toggle(); } }, icon('chev'), when(r.at)), '.mono'),
+        td(h('button.bl-exp', { type: 'button', data: { run: id }, attrs: { 'aria-expanded': String(isOpen) }, onclick: (e) => { e.stopPropagation(); toggle(); } }, disclosureMark(), when(r.at)), '.mono'),
         td(h('span.bl-stg', h('b', stageName(r.stage)), r.ok ? null : h('span.tag.ink', 'failed'), orders ? h('small', { title: orders }, orders) : null)),
         td(h('span.bl-mdl', h('span', r.model ?? r.provider ?? ''), h('small', [r.provider, r.effort].filter(Boolean).join(' · ')))),
         n(took(r.ms)), n(exact(tokensIn(u))), n(exact(u.output)), n(exact(u.total)),

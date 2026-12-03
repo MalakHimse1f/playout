@@ -188,7 +188,7 @@ function lastBuild(item, ctx) {
       h('p.bl-said', reply.summary),
       reply.checks?.length ? h('ul.bl-ran', reply.checks.map((c) => h(`li${c.ok ? '.ok' : ''}`, h('i', c.ok ? 'passed' : 'failed'), h('code', c.cmd), c.note ? h('small', c.note) : null))) : null,
       reply.choices?.length ? [h('h5', 'Choices the agent made'), bullets(reply.choices.map((c) => `${c.what}: ${c.why}`))] : null,
-      reply.files?.length ? h('details.bl-more-d', h('summary', plural(reply.files.length, 'file changed', 'files changed')), bullets(reply.files, 'bl-files')) : null,
+      reply.files?.length ? ctx.fold({ key: `files:${item.id}`, cls: 'bl-more-d', summary: plural(reply.files.length, 'file changed', 'files changed'), body: () => bullets(reply.files, 'bl-files') }) : null,
     ] : run?.errors?.length ? h('p.bl-said', run.errors.at(-1)) : null);
 }
 

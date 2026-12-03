@@ -10,14 +10,16 @@
 .dz-mark { position: relative; flex: none; width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--bd); background: var(--paper); color: var(--ink); transition: border-color var(--fast), transform .55s var(--spring); }
 .dz-mark i { position: absolute; left: 50%; top: 50%; width: 8px; height: 1.5px; margin: -.75px 0 0 -4px; border-radius: 1px; background: currentColor; transition: transform .5s var(--spring), opacity .2s var(--soft); }
 .dz-mark i + i { transform: rotate(90deg); }
-.dz-h:hover .dz-mark { border-color: var(--ink); transform: scale(1.08); }
-.dz-h:active .dz-mark { transform: scale(.92); }
-.dz.open > .dz-h .dz-mark { transform: rotate(180deg); border-color: var(--ink); }
-.dz.open > .dz-h .dz-mark i + i { transform: rotate(180deg) scaleX(0); opacity: 0; }
+:hover > .dz-mark { border-color: var(--ink); transform: scale(1.08); }
+:active > .dz-mark { transform: scale(.92); }
+[aria-expanded="true"] > .dz-mark { transform: rotate(180deg); border-color: var(--ink); }
+[aria-expanded="true"] > .dz-mark i + i { transform: rotate(180deg) scaleX(0); opacity: 0; }
 .dz-b[hidden] { display: none; }
 .dz-in { padding: 2px 0 10px; min-width: 0; }
 
 /* ---------- listbox picker ---------- */
+.pk-hold { display: flex; min-width: 0; }
+.pk-hold > .pk { flex: 1; }
 .pk { display: inline-flex; align-items: center; gap: 8px; height: 34px; max-width: 100%; min-width: 0; padding: 0 9px 0 12px; border: 1px solid var(--bd); border-radius: var(--r-m); background: var(--paper); font-size: var(--fs-m); text-align: left; transition: border-color var(--fast), box-shadow var(--fast), transform .4s var(--spring); }
 .pk:hover { border-color: var(--ink); }
 .pk:active { transform: scale(.98); }
@@ -38,7 +40,7 @@
 .pk-n { min-width: 0; overflow-wrap: anywhere; }
 .pk-o small { color: var(--t3); font: 400 11px var(--mono); white-space: nowrap; }
 .pk-on { display: grid; place-items: center; }
-.pk-on svg { width: 13px; height: 13px; animation: land .6s var(--spring); }
+.pk-on svg { width: 13px; height: 13px; stroke: currentColor; animation: land .6s var(--spring); }
 
 /* ---------- the agent picker ---------- */
 .ag-t { display: inline-flex; align-items: center; gap: 8px; height: 34px; max-width: 100%; min-width: 0; padding: 0 10px 0 5px; border: 1px solid var(--bd); border-radius: 999px; background: var(--paper); font-size: var(--fs-s); font-weight: 550; text-align: left; transition: border-color var(--fast), box-shadow var(--fast), transform .4s var(--spring); }
@@ -86,7 +88,7 @@
 .agp-m.on { background: var(--f1); }
 .agp-m.on b { font-weight: 650; }
 .agp-ck { display: grid; place-items: center; }
-.agp-ck svg { width: 13px; height: 13px; animation: land .6s var(--spring); }
+.agp-ck svg { width: 13px; height: 13px; stroke: currentColor; animation: land .6s var(--spring); }
 .agp-mn { min-width: 0; }
 .agp-mn b { display: block; font-size: var(--fs-s); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agp-mn small { display: block; font: 11px var(--mono); color: var(--t3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

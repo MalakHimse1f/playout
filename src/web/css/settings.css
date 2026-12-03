@@ -406,8 +406,6 @@ dl.hs-evidence { display: grid; grid-template-columns: auto minmax(0, 1fr); gap:
 .kt-dev { align-items: flex-start; }
 .kt-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 .kt-toggle { display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-s); font-weight: 600; padding: 4px 0; }
-.kt-toggle svg { width: 14px; height: 14px; transform: rotate(-90deg); transition: transform var(--spring-d) var(--spring); }
-.kt-toggle[aria-expanded="true"] svg { transform: none; }
 .kt-toggle small { font-weight: 400; color: var(--t3); }
 .kt-skel { height: 42px; }
 .kt-list { max-height: 380px; overflow: auto; border: 1px solid var(--hair); border-radius: var(--r-m); animation: rise .5s var(--glide) backwards; }
@@ -653,7 +651,9 @@ body:has(.sx-dock .sx-card):has(.sx-bar .sx-card) .toasts { bottom: 164px; }
 .ak-foot { display: flex; align-items: center; gap: 8px; font-size: var(--fs-xs); color: var(--t2); }
 .ak-looked { font-size: var(--fs-xs); line-height: 1.4; color: var(--t2); }
 .ak-more { border: 1px solid var(--hair); border-radius: var(--r-m); }
-.ak-more summary { padding: 8px 11px; font-size: var(--fs-s); font-weight: 500; cursor: pointer; }
+.ak-more > .dz-h { min-height: 36px; padding: 6px 8px 6px 11px; border-radius: var(--r-m); font-size: var(--fs-s); font-weight: 500; }
+.ak-more > .dz-h:focus-visible { outline-offset: -2px; }
+.ak-more > .dz-b > .dz-in { padding: 0; }
 .ak-t { padding: 9px 11px; border-top: 1px solid var(--hair); font-size: var(--fs-s); line-height: 1.45; overflow-wrap: anywhere; }
 .ak-t b { display: flex; align-items: center; gap: 8px; font-weight: 600; }
 .ak-t dl { display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 3px 8px; margin-top: 5px; }
