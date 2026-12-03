@@ -208,6 +208,7 @@ export function mountBranches(shell, { state, actions, frame, closeDrawer }) {
   shell.addEventListener('keydown', coveredKeys);
   return {
     button: btn,
+    close() { close(); },
     step(id) { close(); step = id; syncButton(); offB?.(); offB = steps[id] ? keys('b', toggle) : null; },
     unmount() { close(); off(); offB?.(); shell.removeEventListener('keydown', coveredKeys); },
   };

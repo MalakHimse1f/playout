@@ -1,0 +1,65 @@
+// The log in words: one sentence a line, for the Log drawer. Pure: no DOM, no server.
+
+import * as R from '/core/record.js';
+import { featureKey } from '../backlog/model.js';
+import { long } from '../decide/words.js';
+import { flagName } from '../steps/common.js';
+import { plural } from '../ui.js';
+
+const quote = (text) => `“${text}”`;
+const STAGE_WORDS = { ground: 'how the project is known', research: 'the research', facts: 'the facts', decisions: 'the decisions', layout: 'the layout', plan: 'the work orders' };
+const ORDER_WORDS = { draft: 'back to draft', waiting: 'as waiting', ready: 'as ready', held: 'as held', done: 'as done' };
+
+/** What happened in one line of the log, as a sentence without who did it. */
+export function logWords(line, record, settings = {}) {
+  const args = line.args ?? {};
+  const decisions = R.allDecisions(record);
+  const title = (id) => decisions.find((d) => d.id === id)?.title ?? id;
+  const optionOf = (d, o) => decisions.find((x) => x.id === d)?.options.find((x) => x.id === o)?.name ?? o;
+  const fact = R.allFacts(record).find((f) => f.id === args.fact);
+  const answer = () => `${quote(fact?.answers.find((a) => a.id === args.answer)?.label ?? args.answer)} for ${quote(fact?.q ?? args.fact)}`;
+  const comment = (id) => record.comments.find((c) => c.id === id);
+  const about = (c) => (c ? R.aboutWords(record, c) : 'something no longer here');
+  const version = (id, which) => comment(id)?.versions.find((v) => v.id === which)?.name ?? which;
+  const order = (id) => {
+    const i = R.planOrders(record).findIndex((o) => o.id === id);
+    return i < 0 ? 'a work order' : `${featureKey(record.title)}-${i + 1}`;
+  };
+  const undone = args.undone?.length ? `, which undid ${args.undone.map((id) => quote(title(id))).join(', ')}` : '';
+  const back = args.took_back ? '. The hand-off was taken back' : '';
+  const lineName = (id) => (R.conventionLines(record).find((l) => l.id === id)?.text ?? id).replace(/\.$/, '');
+
+  const words = {
+    new: () => 'Started the feature',
+    stage: () => `Wrote ${STAGE_WORDS[args.stage] ?? args.stage}`,
+    run: () => `${args.ok === false ? 'A run failed at' : 'Ran'} ${args.stage}`,
+    'confirm-fact': () => `${line.seat === 'agent' ? 'Assumed' : 'Confirmed'} ${answer()}${undone}`,
+    'ask-fact': () => `Asked engineering to price ${answer()}${undone}`,
+    choose: () => `Chose ${quote(optionOf(args.decision, args.option))} for ${quote(title(args.decision))}${undone}`,
+    'set-slice': () => `Moved ${quote(title(args.decision))} to slice ${args.slice}${args.with?.length ? `, with ${plural(args.with.length, 'dependent')}` : ''}`,
+    'set-thin': () => (args.thin ? `Shipped ${quote(title(args.decision))} thin first` : `Stopped shipping ${quote(title(args.decision))} thin`),
+    reprice: () => `Priced ${quote(args.scenario ? lineName(args.scenario) : optionOf(args.decision, args.option))} at ${long(args.n, settings.unit)}: ${args.why}`,
+    'sign-off': () => `Signed off ${flagName(args.flag).toLowerCase()} on ${quote(optionOf(args.decision, args.option))}`,
+    'ask-signoff': () => `Requested sign-off for ${quote(optionOf(args.decision, args.option))}: ${flagName(args.flag).toLowerCase()}`,
+    exception: () => `Granted an exception: ${args.why}`,
+    'ask-exception': () => 'Asked engineering for an exception to the slice limit',
+    comment: () => `${args.kind === 'question' ? 'Asked about' : 'Commented on'} ${R.subjectWords(record, args.on?.kind, args.on?.ref)}: ${quote(args.text)}`,
+    reply: () => `Replied on ${about(comment(args.comment))}`,
+    withdraw: () => `Withdrew a comment on ${about(comment(args.comment))}`,
+    'add-version': () => `Drafted a version on ${about(comment(args.comment))}`,
+    back: () => (args.outcome === 'keep' ? `Backed keeping ${about(comment(args.comment))} as it is` : `Backed ${quote(version(args.comment, args.outcome))}`),
+    settle: () => (args.outcome === 'keep' ? `Settled ${about(comment(args.comment))}: kept as it is${back}` : `Settled ${about(comment(args.comment))}: ${quote(version(args.comment, args.outcome))}${back}`),
+    'hand-off': () => 'Handed off slice 1',
+    accept: () => 'Accepted the slice',
+    'return-for-revision': () => `Returned the slice for revision: ${args.why}`,
+    'order-state': () => (args.state === 'question' ? `Asked on ${order(args.order)}: ${quote(args.question)}` : `Marked ${order(args.order)} ${ORDER_WORDS[args.state] ?? args.state}`),
+    editLayout: () => `Adjusted the layout${back}`,
+    restore: () => `Restored the point ${quote(logWords(args.point ?? { op: 'new' }, record, settings))}`,
+  };
+  const closed = args.closed?.length ? `. ${plural(args.closed.length, 'comment')} closed with it` : '';
+  return `${(words[line.op] ?? (() => line.op))()}${closed}`;
+}
+
+/** Whether a line changed the choices or cuts: the points of the log there is something to restore to. */
+export const isPoint = (line) => ['choose', 'set-slice', 'set-thin', 'settle', 'restore'].includes(line.op)
+  || (['confirm-fact', 'ask-fact'].includes(line.op) && Boolean(line.args?.undone?.length));

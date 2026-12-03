@@ -1,0 +1,27 @@
+// The log in words, for every kind of line it can hold.
+
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { register } from 'node:module';
+import test from 'node:test';
+
+const core = new URL('../../src/core/', import.meta.url).href;
+const hook = `export const resolve = (spec, context, next) => next(spec.startsWith('/core/') ? ${JSON.stringify(core)} + spec.slice(6) : spec, context);`;
+register(`data:text/javascript,${encodeURIComponent(hook)}`);
+
+globalThis.document ??= { addEventListener() {} };
+const { isPoint, logWords } = await import('../../src/web/js/bar/words.js');
+const record = JSON.parse(readFileSync(new URL('../core/fixtures/habit-record.json', import.meta.url)));
+
+test('each line of the log reads as a sentence that names what it was about', () => {
+  const say = (op, args) => logWords({ op, args, seat: 'product' }, record);
+  const title = record.stage.decisions.decisions[0].title;
+  const option = record.stage.decisions.decisions[0].options[1].name;
+  assert.equal(say('choose', { decision: 'frequency', option: 'weekdays', undone: [] }), `Chose “${option}” for “${title}”`);
+  assert.equal(say('set-slice', { decision: 'frequency', slice: 2, with: [] }), `Moved “${title}” to slice 2`);
+  assert.equal(say('ask-exception', { over: 2 }), 'Asked engineering for an exception to the slice limit');
+  assert.equal(say('ask-signoff', { decision: 'missed-day', option: 'grace', flag: 'data-model' }).startsWith('Requested sign-off for “'), true);
+  assert.equal(say('restore', { point: { op: 'choose', args: { decision: 'frequency', option: 'weekdays' } } }), `Restored the point “Chose “${option}” for “${title}””`);
+  assert.equal(say('something-new', {}), 'something-new');
+  assert.deepEqual(['choose', 'set-thin', 'comment', 'sign-off'].map((op) => isPoint({ op, args: {} })), [true, true, false, false]);
+});

@@ -12,9 +12,15 @@
 //     drawer                    { open({ title, sub, body, foot }), close() }
 //     state                     { get(), select(selector, fn), subscribe(fn) }; subscriptions end with the step
 //     actions                   the store's actions (applyOp, run, stopJob, …)
-//     frame                     { projectId, featureId, step, go(stepId), openLeft(), closeLeft(), onCleanup(fn) }
+//     frame                     { projectId, featureId, step, go(stepId), openLeft(), closeLeft(), onCleanup(fn),
+//                                 provide({ openDecision, shownDecision }), asked(), preview({ decision, option }) }
+//
+// `provide` lets the flow map and the log open a decision on the step that shows it, `asked` is the one they
+// asked for while another step was up, and `preview` is the option being looked at, for the running total.
 
 import { kitLabel } from '/core/kit-checks.js';
+import { mountTools } from './bar/tools.js';
+import { mountFlow } from './flow/map.js';
 import { api } from './api.js';
 import { followed, startJob, watch } from './backlog/follow.js';
 import { featureKey } from './backlog/model.js';
@@ -36,6 +42,10 @@ export function mountFrame(root, { project: projectId, feature: featureId, step 
   let current = null;        // { id, module, unmount, cleanups }
   let wanted = step ?? null;
   let switching = Promise.resolve();
+  let offered = {};          // what the step on screen offers the frame's tools
+  let wantedDecision = null; // a decision asked for before Decide was up
+  let preview = null;        // the option being looked at, not yet chosen
+  let flow = null, tools = null;
 
   // ---------- the frame's elements ----------
   const leftBtn = h('button.icon-btn.left-btn', { type: 'button', attrs: { 'aria-label': 'Show the left pane' }, onclick: () => toggleLeft() }, icon('pane'));
@@ -71,10 +81,12 @@ export function mountFrame(root, { project: projectId, feature: featureId, step 
       drawerEl.classList.add('on');
       drawerScrim.classList.add('on');
       drawerEl.querySelector('.icon-btn')?.focus({ preventScroll: true });
+      tools?.sync();
     },
     close() {
       drawerEl.classList.remove('on');
       drawerScrim.classList.remove('on');
+      tools?.sync();
     },
     get isOpen() { return drawerEl.classList.contains('on'); },
   };
@@ -82,6 +94,18 @@ export function mountFrame(root, { project: projectId, feature: featureId, step 
     frame: { projectId, featureId, closeLeft: () => toggleLeft(false) }, closeDrawer: () => drawer.close() });
   top.querySelector('.top-r').prepend(branches.button);
   cleanups.push(branches.unmount);
+  const openDecision = (id) => {
+    if (current?.id === 'decide' && offered.openDecision) offered.openDecision(id);
+    else { wantedDecision = id; go('decide'); }
+  };
+  const store = { get: getState, select, subscribe };
+  const workspace = { projectId, featureId, drawer, go: (id) => go(id), current: () => current?.id, openDecision };
+  flow = mountFlow(shell, { state: store, actions, frame: { ...workspace, steps: () => stepIds(),
+    shownDecision: () => offered.shownDecision?.() ?? null, closeLeft: () => toggleLeft(false), closeBranches: () => branches.close() } });
+  tools = mountTools({ state: store, actions, flow, frame: { ...workspace, preview: () => preview } });
+  top.querySelector('.top-r').prepend(...tools.elements);
+  branches.button.addEventListener('click', () => flow.close({ restore: false }), true);
+  cleanups.push(tools.destroy, flow.destroy);
   function toggleLeft(open = !shell.classList.contains('left-open')) {
     shell.classList.toggle('left-open', open);
     leftBtn.setAttribute('aria-expanded', String(open));
@@ -89,6 +113,7 @@ export function mountFrame(root, { project: projectId, feature: featureId, step 
   }
   // In drawer mode, picking something in the left pane closes it.
   left.addEventListener('click', (e) => {
+    if (flow?.isOpen && e.target.closest('a[href], button')) flow.close({ restore: false });
     if (shell.classList.contains('left-open') && e.target.closest('a[href], button:not([data-keep-open])')) setTimeout(() => toggleLeft(false), 120);
   });
   cleanups.push(keys('Escape', () => {
@@ -111,7 +136,7 @@ export function mountFrame(root, { project: projectId, feature: featureId, step 
     builtFor = ids.join();
     steps.replaceChildren(h('i.step-ind'), ...ids.map((id, i) => {
       const mod = stepModule(id);
-      return h('button.step', { type: 'button', data: { step: id }, title: `${mod.label} (${i + 1})`, onclick: () => go(id) }, mod.label, h('i.mk', { data: { s: 'empty' } }));
+      return h('button.step', { type: 'button', data: { step: id }, title: `${mod.label} (${i + 1})`, onclick: () => { flow.close({ restore: false }); go(id); } }, mod.label, h('i.mk', { data: { s: 'empty' } }));
     }));
     stepKeys.forEach((off) => off());
     stepKeys = ids.slice(0, 9).map((id, i) => keys(String(i + 1), () => go(id)));
@@ -195,9 +220,13 @@ export function mountFrame(root, { project: projectId, feature: featureId, step 
         openLeft: () => toggleLeft(true),
         closeLeft: () => toggleLeft(false),
         onCleanup: (fn) => stepCleanups.push(fn),
+        provide: (api) => { offered = api; },
+        asked: () => { const asked = wantedDecision; wantedDecision = null; return asked; },
+        preview: (pick) => { preview = pick; tools.sync(); },
       },
     };
     current = { id, module, cleanups: stepCleanups, unmount: null };
+    flow.step();
     try {
       current.unmount = module.mount(ctx) ?? null;
     } catch (error) {
@@ -215,6 +244,8 @@ export function mountFrame(root, { project: projectId, feature: featureId, step 
     try { current.unmount?.(); } catch (error) { console.error(error); }
     for (const fn of current.cleanups) try { fn(); } catch (error) { console.error(error); }
     current = null;
+    offered = {};
+    preview = null;
     drawer.close();
   }
 

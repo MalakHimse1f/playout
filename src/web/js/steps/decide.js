@@ -2,7 +2,10 @@
 // Left: the path (facts, decisions, settled by convention) and the running total. Center: the canvas.
 // Right: the inspector for what is selected: a fact, an option, a line settled by convention, or a thread.
 
+import * as H from '/core/history.js';
 import * as R from '/core/record.js';
+import { engineerName, signoffButton } from '../bar/asks.js';
+import { canvasZoom } from '../zoom.js';
 import { stateBlock } from '../chrome.js';
 import { bump, clear, dialog, footingTag, h, icon, keys, plural, relTime, seatName, toast } from '../ui.js';
 import { agentsLine, flagName } from './common.js';
@@ -75,6 +78,11 @@ export default {
     const canvas = h('div.canvas.dc-cv', wrap);
     const dock = h('div.dc-dock', { attrs: { role: 'toolbar', 'aria-label': 'Decide' } });
     center.append(canvas, dock);
+    // the facts, the decisions and what is settled zoom as the Layout board does
+    const zoom = canvasZoom({ canvas, content: wrap });
+    const zooms = (m) => ['facts', 'decision', 'settled', 'done'].includes(m);
+    frame.onCleanup(() => zoom.destroy());
+    frame.onCleanup(zoom.keys(() => zooms(mode())));
     const pins = createPins({
       ctx, host: center, also: [left], drawings: decideDrawings(ctx, center, outline), inside: '.dc-opt',
       miss: 'Click a part of a wireframe, or the words of a Given, When or Then.',
@@ -109,6 +117,7 @@ export default {
       paintFoot();
       paintDock(m);
       paintCanvas(m, force);
+      zoom.refresh();
       paintRight(m);
     }
 
@@ -122,6 +131,7 @@ export default {
       canvasKey = key;
       const keep = { top: canvas.scrollTop, left: canvas.scrollLeft };
       current = null;
+      if (moved || !zooms(m)) zoom.reset();
       if (m === 'facts') {
         clear(wrap, factsCanvas(env));
         wrap.dataset.m = 'facts';
@@ -165,7 +175,7 @@ export default {
     frame.onCleanup(() => ro.disconnect());
     let lastH = 0;
     const roH = new ResizeObserver(() => {
-      const hh = `${Math.round(canvas.clientHeight / 40)}x${Math.round(canvas.clientWidth / 40)}`;
+      const hh = `${Math.round(canvas.offsetHeight / 40)}x${Math.round(canvas.offsetWidth / 40)}`; // the scrollbars zooming brings are not a new size
       if (lastH && hh !== lastH && mode() === 'decision' && !settling) { canvasKey = ''; paintCanvas('decision', true); }
       lastH = hh;
     });
@@ -304,6 +314,8 @@ export default {
         m === 'decision' ? h('button.btn.quiet.sm', { type: 'button', title: 'Play this decision out again (R)', onclick: replay }, icon('replay'), h('span.dc-dock-l', 'Replay')) : null,
         ['decision', 'facts', 'settled', 'done'].includes(m) ? h('button.btn.quiet.sm', { type: 'button', title: ['decision', 'done'].includes(m) ? 'Comment on part of what is here (C)' : 'Comment on what is selected (C)', data: { cpToggle: '' }, onclick: commentKey }, icon('plus'), h('span.dc-dock-l', 'Comment')) : null,
         ['decision', 'facts', 'settled', 'done'].includes(m) ? h('i.dc-dsep') : null,
+        zooms(m) ? zoom.el : null,
+        zooms(m) ? h('i.dc-dsep') : null,
         chip,
         h('button.btn.sm', { type: 'button', onclick: () => frame.go('scope'), title: 'Go to Scope' }, 'Scope', icon('arrow')));
       if (lastTotal !== null && sig !== lastTotal) bump(chip);
@@ -313,6 +325,7 @@ export default {
     // ---------- right: the inspector ----------
     let rightKey = '';
     function paintRight(m) {
+      frame.preview?.(m === 'decision' && ui.sel ? { decision: ui.decisionId, option: ui.sel } : null);
       const s = S();
       const key = [m, ui.factId, ui.decisionId, ui.sel, ui.thread, ui.line].join('|');
       const same = key === rightKey;
@@ -445,8 +458,12 @@ export default {
         o.flags?.length ? h('div.sec', { style: { '--d': 5 } }, h('h4', 'Sign-off'),
           h('ul.dc-signs', o.flags.map((f) => {
             const done = signoffs.find((x) => x.flag === f);
-            return h('li', h('i.dc-st', { data: { s: done ? 'done' : 'open' } }), h('span', h('b', flagName(f)), h('small', done ? `Signed off by ${done.by}, ${relTime(done.at)}` : 'Waiting on engineering')),
-              !done && isEng ? h('button.btn.sm', { type: 'button', onclick: () => actions.applyOp('signOff', d.id, o.id, f) }, 'Sign off') : null);
+            const asked = H.pendingSignoff(rec, d.id, o.id, f);
+            const wanted = !st.playbook?.signoff || st.playbook.signoff.includes(f);
+            const waits = !asked ? 'Waiting on engineering' : isEng ? `${asked.by} asked for it, ${relTime(asked.at)}` : `Needs ${engineerName(S())}. Requested`;
+            return h('li', h('i.dc-st', { data: { s: done ? 'done' : 'open' } }), h('span', h('b', flagName(f)), h('small', done ? `Signed off by ${done.by}, ${relTime(done.at)}` : waits)),
+              done ? null : isEng ? h('button.btn.sm', { type: 'button', onclick: () => actions.applyOp('signOff', d.id, o.id, f) }, 'Sign off')
+                : seat() === 'product' && wanted && !asked ? signoffButton(actions, S, d.id, o.id, f) : null);
           }))) : null,
         commentsSection(threadsOn(rec, 'option', `${d.id}/${o.id}`), { kind: 'option', ref: `${d.id}/${o.id}` }, `${d.title}: ${o.name}`, 6, false),
         h('div.sec-act', btn, how.kind === 'propose' && !ov.ruledOut ? h('small', how.why) : null),
@@ -689,6 +706,9 @@ export default {
     }, { inFields: true }));
 
     // ---------- follow the store ----------
+    frame.provide?.({ openDecision, shownDecision: () => (mode() === 'decision' ? ui.decisionId : null) });
+    const asked = frame.asked?.();
+    if (asked) Object.assign(ui, { view: 'decision', decisionId: asked });
     state.select((s) => [s.view, s.me, s.job?.state, s.job?.stage, s.project, s.kits], () => paint());
     state.select((s) => s.job?.line, () => {
       const el = wrap.querySelector('.dc-runline');
