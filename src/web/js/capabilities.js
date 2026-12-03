@@ -4,6 +4,7 @@
 
 import * as C from '/core/capabilities.js';
 import * as R from '/core/record.js';
+import { isAgentTime } from '/core/sizing.js';
 import { deviceName } from '/core/targets.js';
 import { renderSurfaceForm, surfaceBounds } from '/kits/surfaces/render.js';
 import { api, registerApi } from './api.js';
@@ -192,7 +193,11 @@ export async function reviewAddition(proposalId) {
   const firstUse = add.flags.includes(C.FIRST_USE_FLAG);
   const signed = (rec.signoffs ?? []).some((s) => s.decision === decision.id && s.option === 'add' && s.flag === C.FIRST_USE_FLAG);
 
-  const priceIn = h('input.in.cp-num', { type: 'number', min: '0', step: '0.5', value: String(R.allDecisions(rec).find((d) => d.id === decision.id)?.options[0]?.cost?.n ?? add.cost.n), attrs: { 'aria-label': 'Corrected price' } });
+  // A corrected price is in the project's unit: minutes of one agent's time, or the team's own unit.
+  const agentTime = isAgentTime(project.unit);
+  const unitWord = agentTime ? 'min of agent time' : (project.unit ?? 'days');
+  const current = rec.prices?.[`${decision.id}/add`]?.n ?? (agentTime ? quote.n : add.cost.n);
+  const priceIn = h('input.in.cp-num', { type: 'number', min: '0', step: agentTime ? '1' : '0.5', value: String(agentTime ? Math.round(current) : current), attrs: { 'aria-label': `Corrected price in ${unitWord}` } });
   const whyIn = h('input.in', { attrs: { 'aria-label': 'Why this price', placeholder: 'Why this price' } });
 
   const body = h('div.cp-rv',
@@ -211,7 +216,7 @@ export async function reviewAddition(proposalId) {
     gaps.length ? h('section', h('h3', 'Frames'), h('p.cp-warn', `No frame for ${gaps.map((g) => `${g.form} on ${deviceName(g.target)}`).join(', ')}.`),
       isOwner() ? h('button.btn.sm', { type: 'button', onclick: () => requestSurfaceKit() }, 'Request surface kit') : h('small', 'The person running Playout can ask for a surface kit.')) : null,
     active && isEngineering() ? h('section', h('h3', 'Engineering'),
-      h('div.cp-eng', priceIn, whyIn, h('button.btn.sm', { type: 'button', onclick: async () => {
+      h('div.cp-eng', priceIn, h('span.cp-unit', unitWord), whyIn, h('button.btn.sm', { type: 'button', onclick: async () => {
         const n = Number(priceIn.value);
         if (!Number.isFinite(n) || n < 0 || !whyIn.value.trim()) return toast('Give a price of zero or more and why.', { quiet: true });
         if (await actions.applyOp('reprice', decision.id, 'add', n, whyIn.value.trim())) toast('Price corrected.');
@@ -279,7 +284,7 @@ export function describeOutcomeDialog(proposalId, outcome) {
   return dialog({
     title: meta.ask,
     sub: R.allDecisions(rec).find((d) => d.id === C.decisionIdFor(proposal.key))?.title ?? '',
-    body: h('div.cp-oc',
+    body: h('div.cp-ocf',
       h('dl.cp-gw', h('dt', 'Given'), h('dd', row.given), h('dt', 'When'), h('dd', row.when), h('dt', 'Targets'), h('dd', row.targets.map(deviceName).join(', '))),
       h('div.seg.cp-mode', { attrs: { role: 'group', 'aria-label': 'How to describe it' } }, sayBtn, naBtn),
       happens, notHere,

@@ -34,10 +34,11 @@
 .cp-foot { color: var(--t3); font-size: var(--fs-xs); }
 .cp-eng { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .cp-eng .cp-num { width: 90px; }
+.cp-unit { color: var(--t2); font-size: var(--fs-s); }
 .cp-eng .in:not(.cp-num) { flex: 1; min-width: 160px; }
 
 /* ---------- outcome editor ---------- */
-.cp-oc { display: grid; gap: 12px; }
+.cp-ocf { display: grid; gap: 12px; }
 .cp-gw { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; font-size: var(--fs-s); }
 .cp-gw dt { color: var(--t3); }
 .cp-gw dd { margin: 0; }
