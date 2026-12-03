@@ -71,6 +71,93 @@ function print(nodes, scopes) {
 /** Fills a template: {{value}}, {{#section}} ... {{/section}}, {{^empty}} ... {{/empty}}. */
 export const fill = (template, context) => print(parse(template), [context]);
 
+// ---------- a template that prints raw records ----------
+
+const SENTENCES = ['given', 'when', 'then', 'givenClause', 'whenClause', 'thenClause'];
+const CHOSEN = ['choice', 'cost', 'range', 'reason', 'tradeoff', 'setAside', 'by', 'on', 'fullName'];
+const COMMENT = ['author', 'on', 'text', 'outcome', 'backers'];
+
+/**
+ * The text fields of one item of every list a template can repeat, as contextOf passes them, the likeliest one to
+ * name first. `states` is the list inside a scenario. guidance/stages/setup.md lists the same.
+ */
+export const LIST_FIELDS = {
+  ready: ['label', 'detail', 'mark'],
+  failing: ['label', 'detail', 'id'],
+  background: ['question', 'answer', 'how'],
+  scenarios: ['title', 'n', ...SENTENCES, ...CHOSEN, 'id'],
+  byConvention: ['title', 'n', ...SENTENCES, 'source', 'cost', 'range', 'fullName', 'id'],
+  slice2: ['title', 'n', ...SENTENCES, ...CHOSEN, 'why', 'id'],
+  open: ['title', 'slice', 'choices'],
+  outOfScope: ['name', 'why'],
+  screens: ['name', 'route', 'states'],
+  parts: ['name', 'id', 'builtWith', 'footing'],
+  settled: ['text', 'source', 'footing'],
+  comments: COMMENT,
+  openComments: COMMENT,
+  signoffs: ['option', 'flag', 'by'],
+  exceptions: ['by', 'why'],
+  assumptions: ['text'],
+  states: ['state', 'text'],
+};
+
+const ROOT_VALUES = ['title', 'summary', 'size', 'sliceCount', 'readyResult', 'handoff', 'measure', 'actor'];
+const WITH_STATES = ['scenarios', 'byConvention', 'slice2'];
+
+// The shape of contextOf, as far as it matters here: what is text, what is a record and what is a list of records.
+const recordOf = (fields, more = {}) => ({ fields: { ...Object.fromEntries(fields.map((f) => [f, 'text'])), ...more } });
+const listOf = (name, more) => ({ list: name, ...recordOf(LIST_FIELDS[name], more) });
+const ROOT_LISTS = Object.keys(LIST_FIELDS).filter((name) => name !== 'states');
+const flagOf = (name) => `has${name[0].toUpperCase()}${name.slice(1)}`;
+const SHAPE = recordOf([...ROOT_VALUES, 'footing', ...ROOT_LISTS.map(flagOf)], {
+  ...Object.fromEntries(ROOT_LISTS.map((name) => [name, listOf(name, WITH_STATES.includes(name) ? { states: listOf('states') } : {})])),
+  words: recordOf(['slice', 'Slice', 'order', 'Order']),
+});
+
+// `lookup`, on shapes instead of values. `scopes` holds records and text, as print's holds items.
+function shapeAt(scopes, name) {
+  if (name === '.') return scopes.at(-1);
+  const [first, ...rest] = name.split('.');
+  const scope = scopes.findLast((s) => Object.hasOwn(s.fields ?? {}, first));
+  return rest.reduce((shape, key) => shape?.fields?.[key], scope?.fields[first]);
+}
+
+const choiceOf = (fields) => {
+  const all = fields.map((f) => `{{${f}}}`);
+  return all.length < 2 ? all.join('') : `${all.slice(0, -1).join(', ')} or ${all.at(-1)}`;
+};
+
+/** Why the spec a template writes would hold "[object Object]", naming the lists and their fields, or null. */
+export function printsObjects(template) {
+  let tree;
+  try {
+    tree = parse(String(template));
+  } catch {
+    return null; // `fill` says what is wrong with the tags
+  }
+  const found = new Map(); // the tag and where it stands → the sentence about it
+  const fault = (shape, tag, within) => {
+    if (shape === SHAPE) return `{{.}} outside every list is the whole record. Name a value there instead: ${choiceOf(ROOT_VALUES)}.`;
+    if (tag === '.' && shape.list) return `{{.}} inside ${within} is a whole item. Name a field there instead: ${choiceOf(LIST_FIELDS[shape.list])}.`;
+    if (shape.list) return `{{${tag}}} is a list. Repeat it from {{#${tag}}} to {{/${tag}}} and name a field there: ${choiceOf(LIST_FIELDS[shape.list])}.`;
+    const record = tag === '.' ? within : tag;
+    return `{{${tag}}} is a record. Name a field of it instead: ${choiceOf(Object.keys(shape.fields).map((f) => `${record}.${f}`))}.`;
+  };
+  const walk = (nodes, scopes, within) => {
+    for (const node of nodes) {
+      if (typeof node === 'string') continue;
+      const shape = shapeAt(scopes, node.name);
+      if (node.mark === '^') walk(node.children, scopes, within);
+      else if (node.mark === '#') {
+        // A section of a name that does not exist is never printed.
+        if (shape) walk(node.children, [...scopes, shape], node.name === '.' ? within : node.name);
+      } else if (shape?.fields) found.set(`${node.name} ${within}`, fault(shape, node.name, within));
+    }
+  };
+  walk(tree, [SHAPE], null);
+  return found.size ? `The spec would print “[object Object]”. ${[...found.values()].join(' ')}` : null;
+}
+
 const tidy = (text) => `${text.replace(/\n{3,}/g, '\n\n').trim()}\n`;
 
 // ---------- what the outputs say ----------
@@ -221,7 +308,7 @@ function handoffLine(record) {
 }
 
 /** Everything a template can name. */
-function contextOf(record, project) {
+export function contextOf(record, project) {
   const now = scenarios(record, 1);
   const decided = now.filter((s) => !isByConvention(s));
   const later = scenarios(record, 2);

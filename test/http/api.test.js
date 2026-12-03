@@ -380,6 +380,61 @@ test('settings may only name a built-in template or a file the project has', asy
   assert.equal((await naming('templates/ours.md')).json.settings.templateText, OURS);
 });
 
+const RAW = '# {{title}}\n\n{{#scenarios}}\n* {{title}}\n{{#states}}\n  - {{.}}\n{{/states}}\n{{/scenarios}}\n';
+const RAW_WHY = /\{\{\.\}\} inside states is a whole item\. Name a field there instead: \{\{state\}\} or \{\{text\}\}\./;
+
+test('a template that would print raw records is refused wherever it is saved or applied', async (t) => {
+  const { server, p, dir } = await world(t, { files: { '.playout/templates/raw.md': RAW } });
+  const url = `/api/projects/${p}`;
+  const file = path.join(dir, '.playout', 'playout.json');
+  const before = fs.readFileSync(file, 'utf8');
+  const written = await call(server, 'PUT', `${url}/files/templates/ours.md`, { body: { text: RAW } });
+  assert.equal(written.status, 400, written.text);
+  assert.match(written.json.error, /^templates\/ours\.md was not saved: The spec would print “\[object Object\]”\./);
+  assert.match(written.json.error, RAW_WHY);
+  assert.equal(fs.existsSync(path.join(dir, '.playout', 'templates', 'ours.md')), false);
+
+  // A settings save that names one that is already on disk.
+  const named = JSON.parse(before);
+  named.playbook.template = 'templates/raw.md';
+  const saved = await call(server, 'PUT', `${url}/files/playout.json`, { body: { text: JSON.stringify(named) } });
+  assert.equal(saved.status, 400, saved.text);
+  assert.match(saved.json.error, /^playout\.json was not saved: templates\/raw\.md cannot be used as it is\./);
+  assert.match(saved.json.error, RAW_WHY);
+
+  const setting = { file: 'playout.json', find: '"template": "gwt"', replace: '"template": "templates/raw.md"' };
+  const apply = (changes) => call(server, 'POST', `${url}/setup/apply`, { body: { changes } });
+  const naming = await apply([setting]);
+  assert.equal(naming.status, 400, naming.text);
+  assert.match(naming.json.error, RAW_WHY);
+  const proposed = await apply([{ file: 'templates/ours.md', before: null, after: RAW }, { ...setting, replace: '"template": "templates/ours.md"' }]);
+  assert.equal(proposed.status, 400, proposed.text);
+  assert.match(proposed.json.error, RAW_WHY);
+  assert.equal(fs.existsSync(path.join(dir, '.playout', 'templates', 'ours.md')), false, 'all or none');
+  assert.equal(fs.readFileSync(file, 'utf8'), before);
+
+  // The same apply may correct the file it names.
+  const corrected = await apply([{ file: 'templates/raw.md', before: RAW, after: OURS }, setting]);
+  assert.equal(corrected.status, 200, corrected.text);
+  assert.equal(corrected.json.settings.templateText, OURS);
+});
+
+test('a set-up reply whose template would print raw records is sent back with the sentence', async (t) => {
+  const proposal = (text) => ({
+    reply: 'Your format, as a template.',
+    template: { path: 'templates/ours.md', why: 'Your past specs look like this.', text },
+    changes: [{ file: 'playout.json', why: 'Use it.', find: '"template": "gwt"', replace: '"template": "templates/ours.md"' }],
+    refused: [], notes: [],
+  });
+  const { server, p, agent } = await world(t, { script: { setup: [proposal(RAW), proposal(OURS)] }, over: { playbook: { template: 'gwt' } } });
+  const job = await finished(server, (await call(server, 'POST', `/api/projects/${p}/setup`, { body: { said: 'We write our own way.' } })).json.job.id);
+  assert.equal(job.state, 'done', job.error);
+  assert.equal(job.result.changes[0].after, OURS);
+  const asked = agent.calls.filter((c) => c.stage === 'setup');
+  assert.equal(asked.length, 2);
+  assert.match(asked[1].prompt, RAW_WHY);
+});
+
 test('only the owner reads or writes a template', async (t) => {
   const { server, p } = await world(t, { share: true, files: { '.playout/templates/ours.md': OURS } });
   const cookie = await join(server);

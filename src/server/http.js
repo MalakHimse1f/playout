@@ -9,7 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import * as R from '../core/record.js';
-import { renderSpec } from '../core/render.js';
+import { printsObjects, renderSpec } from '../core/render.js';
 import { STAGES } from '../core/shapes.js';
 import { BUILT_IN_TEMPLATES, TEMPLATE_PATH, stageShape, validate } from '../core/validate.js';
 import { orderProblem, runBuild } from './build.js';
@@ -134,10 +134,16 @@ function templateProblem(dir, settings, name, text) {
   const record = decided ?? R.newRecord({ id: 'sample', title: 'Sample', brief: 'A sample feature.', by: 'playout', seat: 'product', at: new Date().toISOString() }).record;
   try {
     renderSpec(record, { ...settings, playbook: { ...settings.playbook, template: name }, templateText: text });
-    return null;
   } catch (error) {
     return error.message;
   }
+  return printsObjects(text);
+}
+
+/** Why a template file the project already has cannot be named in the settings, or null: it prints raw records. */
+function namedProblem(dir, name) {
+  const file = BUILT_IN_TEMPLATES.includes(name) ? null : templateFile(dir, name);
+  return file ? printsObjects(readText(file)) : null;
 }
 
 /** Throws unless the text can serve as the project's playout.json. `proposed`: templates written along with it. */
@@ -161,6 +167,9 @@ function checkSettings(dir, text, proposed = []) {
   }
   const template = settings.playbook?.template;
   if (template != null && !knownTemplate(dir, template, proposed)) throw refuse(`there is no spec template ${JSON.stringify(template)}; "playbook.template" is ${templateChoices(dir)}`);
+  // One written along with these settings is checked as it will be written.
+  const flaw = proposed.includes(template) ? null : namedProblem(dir, template);
+  if (flaw) throw bad(`playout.json was not saved: ${template} cannot be used as it is. ${flaw}`);
 }
 
 /** "iphone", "duo/closed" or { id, states } → what addProject takes. */
@@ -269,6 +278,9 @@ function proposalProblems(dir, { changes, template }) {
   const problems = [];
   if (touched && named != null && !knownTemplate(dir, named, proposed)) {
     problems.push({ path: 'changes', msg: `there would be no spec template ${JSON.stringify(named)}: "playbook.template" is ${templateChoices(dir)}, or the file you propose in "template"` });
+  } else if (touched && !proposed.includes(named)) {
+    const flaw = namedProblem(dir, named);
+    if (flaw) problems.push({ path: 'changes', msg: `${named} cannot be used as it is, so propose it corrected in "template". ${flaw}` });
   }
   if (proposed.length) {
     if (named !== template.path) problems.push({ path: 'template.path', msg: `nothing would use it: set "playbook.template" to "${template.path}" with a change to playout.json` });

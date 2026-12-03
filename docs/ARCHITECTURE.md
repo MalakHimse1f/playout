@@ -60,7 +60,7 @@ A project is any folder with a `.playout/` folder in it. The registry of known p
                "build": { "provider": "claude", "model": "sonnet", "effort": "medium", "mode": "per-order" } },
   "checks": { "build": "tools/build.sh", "test": "tools/test.sh", "screens": "node tools/screens.mjs" } }
 ```
-`playbook.template` is `gwt`, `ears`, `story`, `checklist`, or the path of the team's own template under `.playout/` (for example `templates/ours.md`). Saving settings that name anything else is refused. A template under `.playout/templates/` (`templates/<name>.md`) can be read and written through the API and proposed by `setup`; a template is accepted only when the project's newest decided feature (else an empty one) can be written with it. `research` is `recall` (the default) or `web`: with `web`, the `research` stage and the `ask` operation browse when their route's provider is `claude`; every other case runs from memory and emits a note that says why.
+`playbook.template` is `gwt`, `ears`, `story`, `checklist`, or the path of the team's own template under `.playout/` (for example `templates/ours.md`). Saving settings that name anything else is refused. A template under `.playout/templates/` (`templates/<name>.md`) can be read and written through the API and proposed by `setup`; a template is accepted only when the project's newest decided feature (else an empty one) can be written with it, and when it prints no raw record: `{{.}}` on an item of a list, or a list or `words` used as a value, would put "[object Object]" in the spec. Such a template is refused wherever it is saved or applied (the template `PUT`, set-up's reply and apply, and a settings save that names the file), with the lists and the fields to name instead. One that is already on disk still writes a spec; the app warns about it. `research` is `recall` (the default) or `web`: with `web`, the `research` stage and the `ask` operation browse when their route's provider is `claude`; every other case runs from memory and emits a note that says why.
 
 `routing.<stage>` overrides `routing.default` field by field. `checks` are shell commands run in the repository root; each is optional. `checks.allow` lists further command prefixes a build agent may run (for example `["xcodebuild", "xcrun", "swift"]`).
 
@@ -157,6 +157,8 @@ renderFeature(record, project)         // .feature text
 renderOrder(record, project, orderId)  // Markdown with front matter
 renderBacklog(record, project)         // object for backlog.json
 renderBrief(record, project)           // agent brief
+printsObjects(template)                // why its spec would hold "[object Object]", naming lists and fields, or null
+LIST_FIELDS                            // the fields of an item of each list a template can repeat
 // plan.js
 schedule(orders, { inflight })         // → { waves: [[orderId]], rows: [{ id, start, end, lane }], days }
 // wire.js
@@ -319,7 +321,7 @@ GET  /api/projects/:p                         { id, dir, name, settings, project
                                                 templates: ["templates/<name>.md"], features: [{ id, title, size, step, updated }] }
 PUT  /api/projects/:p/files/:name             { text } → project    name: PROJECT.md | AGENTS.md | playout.json  (playout.json is validated first)
 GET  /api/projects/:p/files/templates/:name   { name: "templates/<name>.md", text }          owner only
-PUT  /api/projects/:p/files/templates/:name   { text } → project   (it must fill)            owner only
+PUT  /api/projects/:p/files/templates/:name   { text } → project   (it must fill, 400)       owner only
 POST /api/projects/:p/setup                   { said, examples? } → { job }               the `setup` stage; its result is the proposal
 POST /api/projects/:p/setup/apply             { changes } → project                       applies approved changes only, all or none
                                               The proposal: { reply, changes: [Change], refused, notes }

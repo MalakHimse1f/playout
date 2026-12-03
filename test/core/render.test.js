@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import * as R from '../../src/core/record.js';
-import { fill, renderBacklog, renderBrief, renderFeature, renderOrder, renderSpec } from '../../src/core/render.js';
+import { contextOf, fill, LIST_FIELDS, printsObjects, renderBacklog, renderBrief, renderFeature, renderOrder, renderSpec } from '../../src/core/render.js';
 
 const load = (name) => JSON.parse(readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url)));
 const record = () => load('habit-record');
@@ -36,6 +36,69 @@ test('the template syntax', () => {
   assert.throws(() => fill('{{#a}}{{/b}}', {}), /closes nothing/);
 });
 
+/** A record with something in every list a template can repeat. */
+function everyList() {
+  let r = R.setThin(record(), 'history', true, product).record;
+  r = R.comment(r, { on: { kind: 'decision', ref: 'frequency' }, kind: 'scope', text: 'Weekdays can wait.' }, eng).record;
+  r = R.back(r, 'c1', 'keep', product).record;
+  r = R.back(r, 'c1', 'keep', eng).record;
+  r = R.settle(r, 'c1', eng).record;
+  r = R.comment(r, { on: { kind: 'decision', ref: 'frequency' }, kind: 'scope', text: 'Still open.' }, eng).record;
+  delete r.choices['avoid-logging'];
+  r.exceptions.push({ by: 'Lane', why: 'One more day.', at: product.at, over: 1 });
+  return r;
+}
+
+test('the fields a template can name are the ones its lists pass', () => {
+  const context = contextOf(everyList(), project());
+  for (const [name, fields] of Object.entries(LIST_FIELDS)) {
+    const items = name === 'states' ? context.scenarios.flatMap((s) => s.states) : context[name];
+    assert.ok(items.length, name);
+    const texts = items.flatMap((item) => Object.entries(item).filter(([, v]) => !Array.isArray(v) && typeof v !== 'boolean').map(([key]) => key));
+    assert.deepEqual([...new Set(texts)].sort(), [...fields].sort(), name);
+  }
+});
+
+test('a template that would print raw records is named, with the list and its fields', () => {
+  const context = contextOf(everyList(), project());
+  for (const [name, fields] of Object.entries(LIST_FIELDS)) {
+    const around = (inner) => (name === 'states' ? `{{#scenarios}}{{#states}}${inner}{{/states}}{{/scenarios}}` : `{{#${name}}}${inner}{{/${name}}}`);
+    assert.match(fill(around('{{.}}'), context), /\[object Object\]/, name);
+    const why = printsObjects(around('- {{.}}\n- {{.}}'));
+    assert.ok(why.includes(`{{.}} inside ${name} is a whole item. Name a field there instead: {{${fields[0]}}}`), why);
+    assert.equal(why.split('{{.}}').length, 2, 'said once');
+    const named = around(fields.map((f) => `{{${f}}}`).join(' '));
+    assert.equal(printsObjects(named), null, name);
+    assert.doesNotMatch(fill(named, context), /\[object/, name);
+  }
+  assert.match(printsObjects('{{#hasOpen}}\n{{#open}}{{.}}{{/open}}\n{{/hasOpen}}'), /inside open is a whole item.*\{\{title\}\}, \{\{slice\}\} or \{\{choices\}\}/);
+  assert.match(printsObjects('{{#scenarios}}{{states}}{{/scenarios}}'), /\{\{states\}\} is a list.*\{\{state\}\} or \{\{text\}\}/);
+  assert.match(printsObjects('{{outOfScope}}'), /\{\{outOfScope\}\} is a list.*\{\{name\}\} or \{\{why\}\}/);
+  assert.match(printsObjects('{{words}}'), /\{\{words\}\} is a record.*\{\{words\.slice\}\}/);
+  assert.match(printsObjects('{{.}}'), /outside every list.*\{\{title\}\}/);
+  const two = printsObjects('{{#parts}}{{.}}{{/parts}}{{^open}}{{screens}}{{/open}}');
+  assert.match(two, /^The spec would print “\[object Object\]”\. .*inside parts.*\{\{screens\}\} is a list/);
+  // Text stays text: a screen's states, a value that wraps itself, a word, a name nothing has.
+  for (const fine of [
+    '{{#screens}}{{states}}{{#states}}{{.}}{{/states}}{{/screens}}', '{{#handoff}}{{.}}{{/handoff}}', '{{#words}}{{slice}}{{/words}} {{words.order}}',
+    '{{#nothing}}{{.}}{{/nothing}}{{missing}}', '{{#hasSettled}}{{.}}{{/hasSettled}}', '{{#scenarios}}{{#system}}{{.}}{{/system}}{{/scenarios}}',
+    '{{#unclosed}}', // fill says what is wrong with the tags
+  ]) assert.equal(printsObjects(fine), null, fine);
+});
+
+test('the set-up guide lists every list and its fields', () => {
+  const guide = readFileSync(new URL('../../guidance/stages/setup.md', import.meta.url), 'utf8');
+  const rows = guide.split('\n').filter((l) => l.startsWith('| `')).map((l) => l.split('|').slice(1, 3));
+  const rowOf = (name) => rows.find(([lists]) => lists.includes(`\`${name}\``))?.[1];
+  for (const [name, fields] of Object.entries(LIST_FIELDS)) {
+    let row = rowOf(name);
+    assert.ok(row, name);
+    if (row.includes('as `scenarios`')) row += rowOf('scenarios');
+    for (const field of fields) assert.ok(row.includes(`\`${field}\``), `${name}: ${field}`);
+  }
+  assert.doesNotMatch(guide, /`\{\{\.\}\}` for/);
+});
+
 for (const template of BUILT_IN) {
   test(`${template}: footing first, every scenario, the guarantees`, () => {
     const out = renderSpec(record(), project({ template }));
@@ -52,6 +115,10 @@ for (const template of BUILT_IN) {
     assert.doesNotMatch(out.split('## Settled by convention')[1].split('\n## ')[0], /Check off/);
     assert.doesNotMatch(out, /\{\{|undefined|\[object|—|Scenarios as decided|Decision record/);
     assert.equal(out, renderSpec(record(), project({ template })));
+  });
+
+  test(`${template}: prints no raw record`, async () => {
+    assert.equal(printsObjects((await import(`../../kits/templates/${template}.js`)).default), null);
   });
 }
 

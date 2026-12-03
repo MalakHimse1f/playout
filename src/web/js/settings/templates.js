@@ -2,12 +2,15 @@
 // .playout/. A card chooses one. The editor starts a new file from a built-in one, or edits a file there is.
 // Choosing goes into the settings draft; saving a template file happens at once.
 
-import { fill } from '/core/render.js';
+import { fill, printsObjects } from '/core/render.js';
 import { api } from '../api.js';
 import { actions } from '../state.js';
 import { dialog, h, toast } from '../ui.js';
-import { joinWords, templateName } from '../steps/common.js';
+import { templateName } from '../steps/common.js';
 import { BUILTIN_TEMPLATES, nearTemplate } from './model.js';
+
+// The server refuses a template that prints raw records. One already on disk is warned about here and in set-up.
+export { printsObjects };
 
 const isBuiltIn = (id) => Object.hasOwn(BUILTIN_TEMPLATES, id);
 const own = (ctx) => ctx.project()?.templates ?? [];
@@ -96,34 +99,6 @@ export function missingTemplate(ctx, current, choose) {
     h('span', h('b', `The spec template “${current}” is missing. `),
       `There is no file .playout/${current} in this project, so the spec cannot be written. Add the file, or choose another template.`),
     ctx.readOnly() ? null : h('div.pb-missing-acts', picks.map((id, i) => h(`button.btn.sm${i ? '' : '.pri'}`, { type: 'button', data: { k: `tpl-use-${id}` }, onclick: () => choose(id) }, `Use ${templateName(id)}`))));
-}
-
-// ---------- a mistake the server does not catch ----------
-
-// Every list a template can repeat holds records (render.js, contextOf), so {{.}} inside one prints
-// "[object Object]". The value: a field of that list to name instead. A screen's states are plain text.
-const RECORD_LISTS = {
-  ready: 'label', failing: 'label', background: 'question', scenarios: 'title', byConvention: 'title', slice2: 'title', open: 'title',
-  outOfScope: 'name', screens: 'name', parts: 'name', settled: 'text', comments: 'text', openComments: 'text', signoffs: 'option',
-  exceptions: 'why', assumptions: 'text', states: 'text',
-};
-
-/** A sentence about lines that would print "[object Object]" in the spec, or null. */
-export function printsObjects(text) {
-  const open = [];
-  const lists = new Set();
-  for (const [, mark, name] of String(text).matchAll(/\{\{\s*([#^/]?)\s*([\w.]+)\s*\}\}/g)) {
-    if (mark === '/') open.pop();
-    else if (mark) open.push({ mark, name });
-    else if (name === '.') {
-      const list = open.findLast((s) => s.mark === '#')?.name;
-      if (Object.hasOwn(RECORD_LISTS, list ?? '') && !(list === 'states' && open.some((s) => s.name === 'screens'))) lists.add(list);
-    }
-  }
-  if (!lists.size) return null;
-  const [first] = lists;
-  const named = lists.size > 3 ? [...[...lists].slice(0, 2), `${lists.size - 2} other lists`] : [...lists];
-  return `{{.}} inside ${joinWords(named)} would print “[object Object]” in the spec. Name a field there instead, such as {{${RECORD_LISTS[first]}}} in ${first}.`;
 }
 
 // ---------- the editor ----------

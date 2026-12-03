@@ -18,7 +18,26 @@ A person told you how their team works, in their own words. Propose the change t
 - `reply`: what you understood and what you propose, in two to four sentences. If part of it cannot be checked by a program, say so and say where you put it instead.
 - `changes`: one entry per edit. `find` is the exact text to replace (leave it out to append). `replace` is the new text. For `playout.json`, replace the smallest JSON fragment that makes the change, and keep the file valid.
 - A different spec format: `"playbook.template"` takes only a built-in id, a file listed in `spec templates`, or the file you propose. When a built-in one is close enough, name it. Otherwise work out the template from their examples (sections, order, the form of one scenario, what is always present) and propose it as `template`: `path` (`templates/<name>.md`), `why`, and `text`, the whole file; and change `playout.json` so that `"playbook.template"` is that path. List what their format has no place for that every spec must still carry: the footing line, what is out of scope, the ready check, what is assumed.
-- A template is Markdown with `{{name}}` for a value, `{{#list}}` ... `{{/list}}` once per item (or once when a value is set), `{{^list}}` ... `{{/list}}` when it is empty, and `{{.}}` for a plain item. Values: `title`, `summary`, `size`, `sliceCount`, `readyResult`, `handoff`, `measure`, `actor`. Lists: `ready`, `background`, `scenarios`, `byConvention`, `slice2`, `open`, `outOfScope`, `screens`, `parts`, `settled`, `comments`, `signoffs`, `exceptions`, `assumptions`. A scenario has `n`, `title`, `given`, `when`, `then`, `givenClause`, `whenClause`, `thenClause`, `choice`, `cost`, `reason`, `tradeoff`, `setAside`, `by`, `on` and `states` (`state`, `text`); one in `byConvention` has `source` instead of a choice.
+- A template is Markdown with `{{name}}` for a value, `{{#list}}` ... `{{/list}}` once per item (or once when a value is set), and `{{^list}}` ... `{{/list}}` when it is empty. Values: `title`, `summary`, `size`, `sliceCount`, `readyResult`, `handoff`, `measure`, `actor`, `words.slice`, `words.Slice`, `words.order`, `words.Order`. `{{#hasOpen}}` (`has` and any list below but `failing`) wraps what is printed only when that list has items.
+- Every item of every list is a record: inside a list, name its fields. `{{.}}` there, or a list's name used as a value, prints "[object Object]", and such a template is refused.
+
+| List | Fields of one item |
+|---|---|
+| `scenarios` | `n`, `title`, `given`, `when`, `then`, `givenClause`, `whenClause`, `thenClause`, `choice`, `cost`, `range`, `reason`, `tradeoff`, `setAside`, `by`, `on`, `fullName`, `id`; true or false: `system`, `standIn`; a list: `states` |
+| `states` (inside a scenario) | `state`, `text` |
+| `byConvention` | `n`, `title`, `given`, `when`, `then`, `givenClause`, `whenClause`, `thenClause`, `source`, `cost`, `range`, `fullName` (empty), `id`; a list: `states` (empty) |
+| `slice2` | as `scenarios`, and `why` |
+| `ready`, `failing` | `label`, `detail`, `id`; in `ready` also `mark` (`x` or a space) |
+| `background` | `question`, `answer`, `how` |
+| `open` | `title`, `slice`, `choices` |
+| `outOfScope` | `name`, `why` |
+| `screens` | `name`, `route`, `states` (here one line of text) |
+| `parts` | `name`, `id`, `builtWith`, `footing` |
+| `settled` | `text`, `source`, `footing` |
+| `comments`, `openComments` | `author`, `on`, `text`, `outcome`, `backers` |
+| `signoffs` | `option`, `flag`, `by` |
+| `exceptions` | `by`, `why` |
+| `assumptions` | `text` |
 
 ## What cannot bend
 Whoever asks, refuse a change that breaks one of these, name it in `refused` with its number, and offer the nearest change that keeps it.
