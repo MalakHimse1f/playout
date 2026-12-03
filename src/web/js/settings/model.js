@@ -178,7 +178,7 @@ function fields(base, draft) {
     { sec: 'playbook', path: ['playbook', 'backers'], label: 'Who backs a version', say: (v) => list(v) },
     { sec: 'playbook', path: ['playbook', 'stop'], label: 'Stop and ask when', say: (v) => (v?.length ? v.join(' · ') : 'The built-in list only') },
     ...stages.map((id) => ({ sec: 'agents', path: ['routing', id], label: `${byId(ROUTED, id)} runs on`, say: (v, c) => (id === 'review' && !v ? 'No reviewing agent' : routeText(v, c.providers)) })),
-    { sec: 'agents', path: ['research'], label: 'Research mode', say: text },
+    { sec: 'agents', path: ['research'], label: 'Research', say: (v) => (v === 'web' ? 'Search the web' : 'From memory') },
     { sec: 'checks', path: ['checks', 'build'], label: 'Build command', say: text },
     { sec: 'checks', path: ['checks', 'test'], label: 'Test command', say: text },
     { sec: 'checks', path: ['checks', 'screens'], label: 'Screenshot command', say: text },

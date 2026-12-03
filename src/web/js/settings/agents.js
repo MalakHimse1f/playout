@@ -2,9 +2,16 @@
 // Only what /api/providers reports as installed can be picked. Fields this page does not show are kept.
 
 import { h, icon, toast } from '../ui.js';
+import { routingFor } from '../state.js';
 import { providerName } from '../steps/common.js';
 import { BUILD_MODES, ROUTED } from './model.js';
 import { note, repaint, row, sectionBox, segmented, select, toggle } from './parts.js';
+
+// "research" in playout.json: how the research stage and the ask box look things up.
+const LOOKS = [
+  { id: 'recall', name: 'From memory', what: 'Findings come from your project files, your repository and what the model already knows. Each is marked assumed.' },
+  { id: 'web', name: 'Search the web', what: 'Research and the ask box may search and read web pages. The agent writes search queries from your brief and project files, and those leave this machine.' },
+];
 
 const GROUPS = [
   { id: 'default', name: null },
@@ -20,7 +27,7 @@ export function agentsSection(ctx) {
   const machine = h('div.ag-machine');
   const table = h('div.ag-table');
   const buildBox = h('div');
-  const researchBox = h('div');
+  const researchBox = h('div.ag-looks', { attrs: { role: 'radiogroup', 'aria-label': 'Where findings may come from' } });
   body.append(
     plain,
     h('div.sx-sub', 'On this machine'),
@@ -148,9 +155,24 @@ export function agentsSection(ctx) {
         (id) => draft().set(['routing', 'build', 'mode'], id === 'per-order' && !had ? undefined : id)),
       h('small.sx-under', BUILD_MODES.find((m) => m.id === mode)?.what ?? `"${mode}" is not a build mode this app knows. A build will refuse to start.`));
 
+    paintResearch();
+  }
+
+  function paintResearch() {
+    const current = draft().now.research ?? 'recall';
+    const pick = (id) => draft().set(['research'], id === 'recall' && draft().base.research === undefined ? undefined : id);
+    // Only Claude Code can browse here; any other agent runs from memory, whatever the setting says.
+    const without = current === 'web' ? [['research', 'Research'], ['ask', 'The ask box']]
+      .map(([stage, name]) => ({ name, provider: routingFor(draft().now, stage).provider }))
+      .filter((x) => x.provider !== 'claude') : [];
     repaint(researchBox,
-      h('div.chips', h('span.chip.on.lock', 'Recall')),
-      h('small.sx-under', 'Findings come from your project, your repository and what the model already knows, marked as such. Research on the web is not built.'));
+      LOOKS.map((look) => h(`button.pb-flag.ag-look${look.id === current ? '.on' : ''}`, {
+        type: 'button', data: { k: `ag-look-${look.id}` }, disabled: ctx.readOnly(), attrs: { role: 'radio', 'aria-checked': String(look.id === current) },
+        onclick: () => { if (look.id !== current) pick(look.id); },
+      }, h('i.box'), h('b', look.name), h('span', look.what))),
+      without.length ? h('p.ag-memory', { attrs: { role: 'status' } }, icon('agent'),
+        h('span', without.map((x) => `${x.name} runs on ${named(x.provider)}, so it will run from memory. `).join(''), 'Only Claude Code can search the web.')) : null,
+      current !== 'recall' && current !== 'web' ? h('small.sx-under', `"${current}" is not a research mode this app knows. Research runs from memory.`) : null);
   }
 
   return { id: 'agents', el, body, sync };

@@ -1,12 +1,11 @@
 // The ask box: a question about the open feature, answered by an agent. It never changes the record's
 // decisions; the run's cost is noted like any run's.
 
-import * as R from '/core/record.js';
 import { api, jobId } from './api.js';
 import { getState, select, subscribe } from './state.js';
+import { lookup, providerName } from './steps/common.js';
 import { clear, clock, footingTag, h, icon, keys, modKey, plural, prose, toast } from './ui.js';
 
-const MAX = 4000; // the server's limit on a question, with what we send along
 const TYPED = 2000;
 const STORE = 'playout.ask.';
 
@@ -37,40 +36,20 @@ function keep(key) {
 
 const changed = (key) => { keep(key); if (panel?.key === key) panel.paint(); };
 
-// ---------- what goes with the question ----------
+// ---------- where an answer comes from ----------
 
-// The ask stage is given the product files, the brief, research and the targets, not the choices made
-// since. A short list of them goes with the question.
-function decided(record, settings) {
-  const lines = [];
-  if (settings?.allowance?.n) lines.push(`- Allowance: ${settings.allowance.n} ${settings.unit ?? 'days'} a slice`);
-  for (const fact of R.allFacts(record)) {
-    const given = record.facts?.[fact.id];
-    if (!given) continue;
-    lines.push(`- ${fact.q} ${fact.answers.find((a) => a.id === given.answer)?.label ?? given.answer}${given.state === 'confirmed' ? '' : ' (not confirmed)'}`);
-  }
-  for (const d of R.path(record)) {
-    const option = d.options.find((o) => o.id === record.choices[d.id]?.option);
-    if (!option) { lines.push(`- ${d.title}: not chosen yet`); continue; }
-    const later = R.sliceOf(record, d.id) > 1;
-    lines.push(`- ${d.title}: ${option.name}${later ? ' (a later slice)' : record.thin?.[d.id] ? ' (thin version)' : ''}`);
-  }
-  return lines;
+/** How this run looked things up. The job says so when it ran from memory; else it is what was set when it was sent. */
+function lookedFrom(entry, job) {
+  const missed = job.events?.find((e) => e.text?.startsWith('ask runs from memory'));
+  if (!missed) return entry.looked ?? null;
+  return { ...entry.looked, web: false, wanted: !missed.text.includes('web research is off') };
 }
 
-function withRecord(question) {
-  const { feature, project } = getState();
-  let lines = [];
-  try { lines = decided(feature.record, project.settings); } catch { lines = []; }
-  if (!lines.length) return question;
-  let text = `${question}\n\nWhat this feature has settled so far (sent along by the app):`;
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i].length > 220 ? `${lines[i].slice(0, 217)}...` : lines[i];
-    const rest = `\n- ${lines.length - i} more left out`;
-    if (text.length + line.length + 1 + rest.length > MAX) return `${text}${rest}`;
-    text += `\n${line}`;
-  }
-  return text;
+function lookedText(looked) {
+  if (!looked) return null;
+  if (looked.web) return 'Web search was on for this answer.';
+  if (looked.wanted) return `Answered from memory. Web research is on, but only Claude Code can search the web, and the ask box runs on ${providerName({ id: looked.provider })}.`;
+  return 'Answered from the project files and from memory. The web was not searched.';
 }
 
 // ---------- the run ----------
@@ -86,7 +65,7 @@ function apply(key, entry, job) {
   if (job.state === 'done' && typeof job.result?.answer !== 'string') return;
   entry.ended = Date.now();
   entry.state = job.state;
-  if (job.state === 'done') entry.result = job.result;
+  if (job.state === 'done') Object.assign(entry, { result: job.result, looked: lookedFrom(entry, job) });
   if (job.state === 'failed') entry.error = job.error ?? job.result?.errors?.at(-1) ?? 'The run failed without saying why.';
   changed(key);
   if (entry.state === 'done' && panel?.key !== key && currentKey() === key) toast('Your question has an answer.', { action: { label: 'Show', on: () => open() }, ms: 6000 });
@@ -116,12 +95,12 @@ function follow(key, entry) {
 
 async function send(key, question) {
   const list = thread(key);
-  const entry = { q: question, at: Date.now(), state: 'sending' };
+  const entry = { q: question, at: Date.now(), state: 'sending', looked: lookup(getState().project?.settings, 'ask') };
   list.push(entry);
   changed(key);
   try {
     const [p, f] = key.split('/');
-    const reply = await api.ask(p, f, withRecord(question));
+    const reply = await api.ask(p, f, question);
     Object.assign(entry, { state: 'running', job: jobId(reply) });
     follow(key, entry);
   } catch (error) {
@@ -145,12 +124,13 @@ function suggestions() {
   ];
 }
 
-function answerView(result) {
+function answerView(result, looked) {
   const unit = getState().project?.settings?.unit ?? 'days';
   const targets = result.per_target ?? [];
   return [
     h('div.ak-answer', prose(result.answer)),
     h('p.ak-foot', footingTag(result.footing), h('span', result.footing === 'read' ? 'From sources named below.' : result.footing === 'stated' ? 'From what a person wrote.' : 'Not confirmed by anything that was read.')),
+    looked ? h('p.ak-looked', lookedText(looked)) : null,
     targets.length ? h('details.ak-more', h('summary', `On each target (${targets.length})`),
       targets.map((t) => h('div.ak-t',
         h('b', t.name || t.target, t.exists ? null : h('i.tag', 'no equivalent')),
@@ -167,7 +147,7 @@ function answerView(result) {
 function entryView(key, entry) {
   const again = () => h('button.btn.sm', { type: 'button', onclick: () => send(key, entry.q) }, 'Ask again');
   let body;
-  if (entry.state === 'done') body = answerView(entry.result);
+  if (entry.state === 'done') body = answerView(entry.result, entry.looked);
   else if (entry.state === 'sending') body = h('p.ak-wait', h('span.su-pulse', h('i'), h('i'), h('i')), 'Sending');
   else if (entry.state === 'running') {
     body = h('div.ak-run',
@@ -196,7 +176,8 @@ function open() {
   const go = h('button.btn.pri.sm', { type: 'button', onclick: () => submit() }, 'Ask', h('kbd', 'Enter'));
   const hint = h('p.ak-small', me?.owner === false
     ? 'Runs an agent on the owner’s subscription. Nothing in the feature changes.'
-    : 'Runs an agent on your own subscription. Nothing in the feature changes.');
+    : 'Runs an agent on your own subscription. Nothing in the feature changes.',
+  lookup(getState().project?.settings, 'ask').web ? ' Web search is on: the agent writes search queries from your question, brief and project files.' : null);
   const el = h('aside.ak', { attrs: { role: 'dialog', 'aria-label': 'Ask about this feature' } },
     h('header.ak-h', h('div', h('b', 'Ask'), h('span', { title: feature.record.title }, feature.record.title)),
       h('button.icon-btn', { type: 'button', attrs: { 'aria-label': 'Close' }, onclick: () => close() }, icon('x'))),

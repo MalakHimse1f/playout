@@ -17,6 +17,13 @@ export function targets(settings, kits) {
 }
 
 const FLAG_NAMES = { 'new-infrastructure': 'New infrastructure', billing: 'Billing', 'data-model': 'Data model', navigation: 'Navigation', privacy: 'Privacy', release: 'Release' };
+/** How a stage that looks things up (research, ask) will do it: the server's rule (stage.js lookupFor). */
+export function lookup(settings, stage) {
+  const wanted = settings?.research === 'web';
+  const { provider } = routingFor(settings, stage);
+  return { wanted, provider, web: wanted && provider === 'claude' };
+}
+
 const TEMPLATE_NAMES = { gwt: 'Given, When, Then', ears: 'EARS', story: 'User stories', checklist: 'Checklist' };
 export const flagName = (f) => FLAG_NAMES[f] ?? f;
 /** Whether `playbook.template` names a file of the project rather than a built-in. */
