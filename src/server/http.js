@@ -1,0 +1,1099 @@
+// The web app and its API on one port (docs/ARCHITECTURE.md, section 10). Node built-ins only.
+// Who may do what is the PERMISSIONS table in session.js; every route below names its line in it.
+import { spawn } from 'node:child_process';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import * as R from '../core/record.js';
+import { STAGES } from '../core/shapes.js';
+import { validate } from '../core/validate.js';
+import { runBuild } from './build.js';
+import { Busy, createJobs } from './jobs.js';
+import { createFeature, exportOutputs, runPipeline, stagesBetween } from './pipeline.js';
+import { RESEARCH_MODE, buildPrompt, catalogFor } from './prompt.js';
+import { runChecks } from './review.js';
+import { HttpError, createSessions, isLocalHost, isLoopback, may } from './session.js';
+import { RECORD_STAGES, actor, askForShape, emit, openContext, recordRun, routeFor, runStage, summary, update, useCore } from './stage.js';
+import { addProject, featureDir, listFeatures, listProjects, readProject, readRecord, readText, saveRecord, slugify, writeProjectFile } from './store.js';
+
+const ROOT = fileURLToPath(new URL('../../', import.meta.url));
+const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
+
+const BODY_LIMIT = 2 * 1024 * 1024;
+const DRAIN_LIMIT = 16 * 1024 * 1024; // a body over the limit is read this far, so the refusal can arrive
+const LOG_LINES = 200;
+const LISTED_FILES = 2000;
+const STREAM_BUFFER = 4 * 1024 * 1024;
+const HEARTBEAT_MS = 25_000;
+const PROBE_MS = 1500;
+
+const ID = /^[a-z0-9][a-z0-9-]*$/;
+const KIT = /^\w[\w-]*$/;
+const PROJECT_FILES = ['PROJECT.md', 'AGENTS.md', 'playout.json'];
+const SIZES = ['feature', 'improvement', 'fix'];
+const FEATURE_FOLDERS = ['out', 'shots', 'compare'];
+
+const TYPES = {
+  '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.md': 'text/markdown', '.woff2': 'font/woff2',
+  '.txt': 'text/plain', '.jsonl': 'text/plain', '.feature': 'text/plain',
+};
+const TEXTUAL = /^(text\/|application\/json|image\/svg)/;
+
+const COMMON_HEADERS = {
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'no-referrer', // the shared link carries the key
+  'x-frame-options': 'SAMEORIGIN',
+  'x-playout': VERSION,
+};
+
+const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const isText = (v) => typeof v === 'string' && v.trim() !== '';
+const sha = (text) => crypto.createHash('sha1').update(text).digest('hex');
+const bad = (message) => new HttpError(400, message);
+const conflict = (message) => new HttpError(409, message);
+const missing = (message) => new HttpError(404, message);
+
+// ---------- projects and features ----------
+
+/** Short, stable, and readable: the folder's name and a hash of where it is. */
+export function projectId(dir) {
+  const full = path.resolve(dir);
+  return `${slugify(path.basename(full), 'project')}-${sha(process.platform === 'win32' ? full.toLowerCase() : full).slice(0, 8)}`;
+}
+
+function projectDirOf(id) {
+  const found = listProjects().find((p) => projectId(p.dir) === id);
+  if (!found) throw missing(`There is no project "${id}".`);
+  return found.dir;
+}
+
+function projectOf(dir) {
+  try {
+    return readProject(dir);
+  } catch (error) {
+    throw conflict(`That project cannot be read: ${error.message}`);
+  }
+}
+
+function featureOf(dir, id) {
+  if (!ID.test(id) || !fs.existsSync(path.join(featureDir(dir, id), 'record.json'))) throw missing(`There is no feature "${id}".`);
+  return id;
+}
+
+/** Where a feature is, in the playbook's words. */
+function stepOf(record) {
+  if (record.handoff) return record.handoff.accepted ? 'accepted' : 'handed-off';
+  const { stage } = record;
+  if (stage.plan) return 'backlog';
+  if (stage.layout) return 'layout';
+  if (stage.decisions || stage.facts) return 'decide';
+  return stage.ground || stage.research ? 'research' : 'brief';
+}
+
+function projectSummary({ dir, name }) {
+  const base = { id: projectId(dir), dir };
+  try {
+    const project = readProject(dir);
+    const features = listFeatures(dir);
+    const changed = features.map((f) => f.updated).filter(Boolean).sort().at(-1);
+    const updated = changed ?? fs.statSync(path.join(dir, '.playout', 'playout.json')).mtime.toISOString();
+    const { targets = [], kit = null, unit = null } = project.settings;
+    return { ...base, name: project.name, targets, kit, unit, features: features.length, updated };
+  } catch (error) {
+    return { ...base, name, targets: [], kit: null, unit: null, features: 0, updated: null, error: error.message };
+  }
+}
+
+function projectDetail(dir) {
+  const project = projectOf(dir);
+  const features = listFeatures(dir).map(({ id, title, updated }) => {
+    const record = readRecord(dir, id);
+    return { id, title, size: record.brief?.size, step: stepOf(record), updated };
+  });
+  const { name, settings, projectMd, teamMd, repoAgentsMd, repoDir } = project;
+  return { id: projectId(dir), dir, name, settings, projectMd, teamMd, repoAgentsMd, hasRepo: Boolean(repoDir && fs.existsSync(repoDir)), features };
+}
+
+/** Throws unless the text can serve as a project's playout.json. */
+function checkSettings(text) {
+  const refuse = (why) => bad(`playout.json was not saved: ${why}.`);
+  let settings;
+  try {
+    settings = JSON.parse(text);
+  } catch {
+    throw refuse('it is not valid JSON');
+  }
+  if (!isObject(settings)) throw refuse('it must be an object');
+  if (typeof settings.v !== 'number') throw refuse('"v" must be a number');
+  if (!isText(settings.name)) throw refuse('"name" must be a name');
+  const target = (t) => isObject(t) && ID.test(t.id ?? '') && Array.isArray(t.states) && t.states.every((s) => typeof s === 'string');
+  if (!Array.isArray(settings.targets) || !settings.targets.every(target)) throw refuse('"targets" must be a list of { "id", "states" }');
+  if (settings.kit != null && !(typeof settings.kit === 'string' && KIT.test(settings.kit))) throw refuse('"kit" must be the name of a kit');
+  if (settings.repo != null && typeof settings.repo !== 'string') throw refuse('"repo" must be a folder or null');
+  for (const key of ['allowance', 'playbook', 'routing', 'checks']) {
+    if (settings[key] !== undefined && !isObject(settings[key])) throw refuse(`"${key}" must be an object`);
+  }
+}
+
+/** "iphone", "duo/closed" or { id, states } → what addProject takes. */
+function targetsFrom(list) {
+  if (list === undefined) return undefined;
+  const refuse = () => bad('"targets" is a list such as ["iphone", "duo/closed"].');
+  if (!Array.isArray(list) || !list.length) throw refuse();
+  const targets = new Map();
+  for (const item of list) {
+    const given = typeof item === 'string' ? { id: item.split('/')[0], states: item.split('/').slice(1) } : item;
+    if (!isObject(given) || typeof given.id !== 'string' || !ID.test(given.id)) throw refuse();
+    const states = given.states ?? [];
+    if (!Array.isArray(states) || !states.every((s) => typeof s === 'string' && ID.test(s))) throw refuse();
+    const had = targets.get(given.id) ?? { id: given.id, states: [] };
+    had.states.push(...states);
+    if (typeof given.min_os === 'string') had.min_os = given.min_os;
+    targets.set(given.id, had);
+  }
+  return [...targets.values()].map((t) => (t.states.length ? t : t.id));
+}
+
+function newProject(body) {
+  const { name, dir, kit } = body;
+  if (!isText(name) || name.length > 80) throw bad('Give the project a name of up to 80 characters.');
+  if (dir !== undefined && dir !== null && dir !== '') {
+    if (typeof dir !== 'string' || !path.isAbsolute(dir)) throw bad('"dir" must be a full path to a folder.');
+    if (!fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory()) throw bad(`There is no folder ${dir}.`);
+  }
+  if (kit !== undefined && !(typeof kit === 'string' && KIT.test(kit))) throw bad('"kit" must be the name of a kit.');
+  const targets = targetsFrom(body.targets);
+  return addProject(dir || null, { name: name.trim(), ...(kit ? { kit } : {}), ...(targets ? { targets } : {}) });
+}
+
+/** Applies the changes a person approved to the project's three files: all of them, or none. */
+function applySetup(dir, changes) {
+  const valid = (c) => isObject(c) && PROJECT_FILES.includes(c.file) && typeof c.replace === 'string' && (c.find === undefined || (typeof c.find === 'string' && c.find !== ''));
+  if (!Array.isArray(changes) || !changes.length || !changes.every(valid)) {
+    throw bad(`"changes" is a list of { file, find?, replace } where file is one of ${PROJECT_FILES.join(', ')}.`);
+  }
+  const lf = (text) => text.replaceAll('\r\n', '\n');
+  const files = new Map();
+  for (const { file, find, replace } of changes) {
+    if (!files.has(file)) {
+      const original = readText(path.join(dir, '.playout', file)) ?? '';
+      files.set(file, { crlf: original.includes('\r\n'), text: lf(original) });
+    }
+    const state = files.get(file);
+    if (find === undefined) {
+      const head = state.text.replace(/\n+$/, '');
+      state.text = `${head ? `${head}\n\n` : ''}${lf(replace).replace(/\n+$/, '')}\n`;
+    } else {
+      const at = state.text.indexOf(lf(find));
+      if (at === -1) throw conflict(`The text to replace is not in ${file}, so nothing was changed.`);
+      state.text = state.text.slice(0, at) + lf(replace) + state.text.slice(at + lf(find).length);
+    }
+  }
+  if (files.has('playout.json')) checkSettings(files.get('playout.json').text);
+  for (const [name, { crlf, text }] of files) writeProjectFile(dir, name, crlf ? text.replaceAll('\n', '\r\n') : text);
+}
+
+function featureFiles(dir, id) {
+  const root = featureDir(dir, id);
+  const found = [];
+  const walk = (relative) => {
+    const folder = path.join(root, relative);
+    if (!fs.existsSync(folder)) return;
+    for (const entry of fs.readdirSync(folder, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      if (found.length >= LISTED_FILES || entry.name.startsWith('.')) continue;
+      if (entry.isDirectory()) walk(`${relative}/${entry.name}`);
+      else if (entry.isFile()) found.push(`${relative}/${entry.name}`);
+    }
+  };
+  FEATURE_FOLDERS.forEach(walk);
+  return found;
+}
+
+function featureLog(dir, id) {
+  const entries = [];
+  for (const line of (readText(path.join(featureDir(dir, id), 'log.jsonl')) ?? '').split('\n')) {
+    try {
+      if (line.trim()) entries.push(JSON.parse(line));
+    } catch {
+      // a line cut off by a crash is not an entry
+    }
+  }
+  return entries.slice(-LOG_LINES);
+}
+
+async function kits() {
+  const { DV } = await import('../../kits/devices/devices.js');
+  const list = (folder, ending) => {
+    const full = path.join(ROOT, 'kits', folder);
+    return fs.existsSync(full) ? fs.readdirSync(full).filter((f) => f.endsWith(ending)).sort() : [];
+  };
+  return {
+    devices: DV.targets.map((t) => ({ id: t.id, name: t.name, states: t.states.map(({ id, label }) => ({ id, label })) })),
+    components: list('components', '.json').map((f) => {
+      const { id, name } = JSON.parse(readText(path.join(ROOT, 'kits', 'components', f)));
+      return { id, name };
+    }),
+    templates: list('templates', '.js').filter((f) => f !== 'shared.js').map((f) => f.slice(0, -3)),
+  };
+}
+
+// ---------- record operations ----------
+
+const draftVersion = STAGES.draft.versions[0];
+const VERSION_SHAPE = {
+  'id?': 'id', name: 'string', kind: draftVersion.kind, 'decision?': 'id', 'option?': draftVersion['option?'],
+  'pick?': 'id', 'slice?': 'number', why: 'string',
+};
+
+// What each argument of an operation must be. Each returns the value to pass on, or undefined to refuse.
+const ARG = {
+  string: (v) => (typeof v === 'string' ? v : undefined),
+  number: (v) => (Number.isFinite(v) ? v : undefined),
+  boolean: (v) => (typeof v === 'boolean' ? v : undefined),
+  comment: (v) =>
+    isObject(v) && isObject(v.on) && [v.on.kind, v.on.ref, v.kind, v.text].every((x) => typeof x === 'string')
+      ? { on: { kind: v.on.kind, ref: v.on.ref }, kind: v.kind, text: v.text }
+      : undefined,
+  version: (v) => (isObject(v) && validate(VERSION_SHAPE, v).ok ? v : undefined),
+};
+
+const needsEngineering = (record, [fact, answer]) => R.allFacts(record).find((f) => f.id === fact)?.answers.find((a) => a.id === answer)?.needs_eng;
+
+/**
+ * The record operations a request can name, and nothing else. `args` are what comes after the record
+ * and before `who` (a trailing ? is optional). `lead` is the seat the lead acts in for this one:
+ * record.js lets leadership read, so the lead has to act as product or engineering.
+ */
+const OPERATIONS = {
+  confirmFact: { args: ['string', 'string'], lead: (record, args) => (needsEngineering(record, args) ? 'engineering' : 'product'), run: (r, [fact, answer], who) => R.confirmFact(r, fact, answer, who) },
+  askFact: { args: ['string', 'string'], lead: 'product', run: (r, [fact, answer], who) => R.askFact(r, fact, answer, who) },
+  choose: { args: ['string', 'string'], lead: 'product', run: (r, [decision, option], who) => R.choose(r, decision, option, who) },
+  setSlice: { args: ['string', 'number'], lead: 'product', run: (r, [decision, slice], who) => R.setSlice(r, decision, slice, who) },
+  setThin: { args: ['string', 'boolean'], lead: 'product', run: (r, [decision, thin], who) => R.setThin(r, decision, thin, who) },
+  reprice: { args: ['string', 'string', 'number', 'string'], lead: 'engineering', run: (r, [decision, option, n, why], who) => R.reprice(r, decision, option, n, why, who) },
+  signOff: { args: ['string', 'string', 'string'], lead: 'engineering', run: (r, [decision, option, flag], who) => R.signOff(r, decision, option, flag, who) },
+  grantException: { args: ['string'], lead: 'engineering', run: (r, [why], who, settings) => R.grantException(r, why, who, settings) },
+  comment: { args: ['comment'], run: (r, [comment], who) => R.comment(r, comment, who) },
+  reply: { args: ['string', 'string'], run: (r, [comment, text], who) => R.reply(r, comment, text, who) },
+  addVersion: { args: ['string', 'version'], run: (r, [comment, version], who) => R.addVersion(r, comment, version, who) },
+  // The lead gets no automatic seat here: which seat a backing counts for is the whole point of it.
+  back: { args: ['string', 'string'], lead: null, run: (r, [comment, outcome], who) => R.back(r, comment, outcome, who) },
+  settle: { args: ['string'], lead: 'product', run: (r, [comment], who) => R.settle(r, comment, who) },
+  handOff: { args: [], lead: 'product', run: (r, _, who, settings) => R.handOff(r, who, settings) },
+  accept: { args: [], lead: 'engineering', run: (r, _, who) => R.accept(r, who) },
+  setOrderState: { args: ['string', 'string', 'string?'], needs: 'op.order-state', run: (r, [order, state, question], who) => R.setOrderState(r, order, state, who, question) },
+};
+
+function operationArgs(name, given = []) {
+  const kinds = OPERATIONS[name].args;
+  const required = kinds.filter((k) => !k.endsWith('?')).length;
+  const refuse = () => bad(`"${name}" takes ${kinds.length ? `(${kinds.join(', ')})` : 'no arguments'} in "args".`);
+  if (!Array.isArray(given) || given.length < required || given.length > kinds.length) throw refuse();
+  return given.map((value, i) => {
+    const checked = ARG[kinds[i].replace('?', '')](value);
+    if (checked === undefined) throw refuse();
+    return checked;
+  });
+}
+
+/** Applies one operation as this person, saves it with its log line, and returns the new record. */
+function operate(dir, featureId, person, body) {
+  const name = body.op;
+  if (typeof name !== 'string' || !Object.hasOwn(OPERATIONS, name)) throw bad(`"op" is one of: ${Object.keys(OPERATIONS).join(', ')}.`);
+  const operation = OPERATIONS[name];
+  if (operation.needs && !may(person.role, operation.needs)) throw new HttpError(403, 'Only the person running Playout can do that.');
+  const args = operationArgs(name, body.args);
+  const record = readRecord(dir, featureId);
+  let { seat } = person;
+  const asLead = seat === 'lead' && operation.lead !== undefined;
+  if (asLead) {
+    if (operation.lead === null) throw conflict('A backing counts for one seat: switch your seat to product or engineering, then back it.');
+    seat = typeof operation.lead === 'function' ? operation.lead(record, args) : operation.lead;
+  }
+  const { settings } = projectOf(dir);
+  let result;
+  try {
+    result = operation.run(record, args, actor(person.name, seat), settings);
+  } catch (error) {
+    if (error instanceof R.Refused) throw conflict(error.message);
+    throw error;
+  }
+  saveRecord(dir, result.record, asLead ? { ...result.log, via: 'lead' } : result.log);
+  return result.record;
+}
+
+// ---------- the work behind the job routes ----------
+
+/** "decisions/frequency" and "build form, history" are calls of the stages "decisions" and "build". */
+const plainStage = (label) => label?.split(/[ /]/)[0];
+
+/** A stage someone asks for from the app: one shaped reply, whose cost is recorded like any stage's. */
+async function askStage(ctx, name, { extra, check }) {
+  const core = await useCore(ctx);
+  const route = routeFor(ctx, name);
+  emit(ctx, 'stage-start', name, `${route.provider} ${route.model ?? ''} ${route.effort ?? ''}`.trim());
+  const built = await buildPrompt(name, { project: ctx.project, record: ctx.record, core, extra });
+  return askForShape(ctx, { label: name, route, ...built, shape: STAGES[name], check: (value) => check(core, value) });
+}
+
+function closeStage(ctx, name, started, ask, { problems = [], result = ask.value } = {}) {
+  const entry = recordRun(ctx, { stage: name, started, asks: [ask], ok: ask.ok && !problems.length, errors: [...ask.errors, ...problems] });
+  emit(ctx, 'stage-end', name, summary(entry));
+  return entry.ok ? { ok: true, result } : { ok: false, result: entry, error: entry.errors.slice(-5).join('; ') };
+}
+
+/** The settings a reply is checked against: research runs from memory, as prompt.js tells the agent. */
+const checkedAs = (ctx) => ({ ...ctx.project.settings, research: RESEARCH_MODE });
+
+async function runAsk(ctx, question) {
+  const started = Date.now();
+  const ask = await askStage(ctx, 'ask', {
+    extra: { question },
+    check: (core, value) => core.checkStage('ask', value, { record: ctx.record, project: checkedAs(ctx) }),
+  });
+  return closeStage(ctx, 'ask', started, ask);
+}
+
+/** Drafts versions for a comment and puts them on it, as the agent's. People back them or not. */
+async function runDraft(ctx, commentId, answer) {
+  const started = Date.now();
+  const core = await useCore(ctx);
+  const thread = ctx.record.comments.find((c) => c.id === commentId);
+  const onDecision = ['decision', 'option', 'scope'].includes(thread.on.kind);
+  const decision = onDecision ? thread.on.ref.split('/')[0] : core.commentDecisions(ctx.record, thread)[0];
+  const ask = await askStage(ctx, 'draft', {
+    extra: { commentId, answer, decisionId: decision },
+    check: (checks, value) => checks.checkStage('draft', value, { record: ctx.record, project: checkedAs(ctx), catalog: catalogFor(ctx.project, ctx.record), decision }),
+  });
+  if (!ask.ok) return closeStage(ctx, 'draft', started, ask);
+
+  const versions = [];
+  const problems = [];
+  for (const version of ask.value.versions) {
+    try {
+      const taken = new Set(['keep', ...readRecord(ctx.projectDir, ctx.featureId).comments.find((c) => c.id === commentId).versions.map((v) => v.id)]);
+      let id = version.id;
+      for (let n = 2; taken.has(id); n++) id = `${version.id}-${n}`;
+      update(ctx, (record) => core.addVersion(record, commentId, { ...version, id, decision }, actor('agent', 'agent')));
+      versions.push({ ...version, id });
+    } catch (error) {
+      problems.push(`version "${version.name}" was not added: ${error.message}`);
+    }
+  }
+  return closeStage(ctx, 'draft', started, ask, { problems, result: { ...ask.value, versions } });
+}
+
+async function runSetup(ctx, extra) {
+  const started = Date.now();
+  const ask = await askStage(ctx, 'setup', { extra, check: (core, value) => core.checkStage('setup', value) });
+  const { ok, errors, tries, usage, cost_usd, provider, model, effort } = ask;
+  const entry = { stage: 'setup', at: new Date(started).toISOString(), ok, provider, model, effort, ms: Date.now() - started, usage, cost_usd, tries, errors };
+  ctx.report(entry, summary(entry));
+  return ok ? { ok: true, result: ask.value } : { ok: false, result: entry, error: errors.slice(-5).join('; ') };
+}
+
+/** The work orders a build request names, or null for every open one. */
+function chosenOrders(record, wanted) {
+  const orders = record.stage.plan.orders;
+  if (wanted === null) return null;
+  const unknown = wanted.filter((id) => !orders.some((o) => o.id === id));
+  if (unknown.length) throw bad(`There is no work order "${unknown[0]}".`);
+  const ready = (id) => wanted.includes(id) || record.orders[id]?.state === 'done';
+  for (const order of orders.filter((o) => wanted.includes(o.id))) {
+    const first = order.waits.find((id) => !ready(id));
+    if (first) throw conflict(`"${order.id}" waits for "${first}": build that one first, or name both.`);
+  }
+  return wanted;
+}
+
+// ---------- serving files ----------
+
+/** The real file at `segments` under `root`, or null when there is none or it lies outside. */
+function fileUnder(root, segments) {
+  if (segments.some((s) => s.includes(':'))) throw bad('That path is not allowed.');
+  const inside = (base, file) => file.startsWith(base.endsWith(path.sep) ? base : base + path.sep);
+  const file = path.resolve(root, ...segments);
+  if (!inside(path.resolve(root), file)) return null;
+  try {
+    const real = fs.realpathSync.native(file); // a link may lead anywhere
+    return inside(fs.realpathSync.native(root), real) && fs.statSync(real).isFile() ? real : null;
+  } catch {
+    return null;
+  }
+}
+
+function sendFile(res, file, headers = {}) {
+  const type = TYPES[path.extname(file).toLowerCase()] ?? 'application/octet-stream';
+  const data = fs.readFileSync(file);
+  res.writeHead(200, {
+    'content-type': TEXTUAL.test(type) ? `${type}; charset=utf-8` : type,
+    'content-length': data.length,
+    'cache-control': 'no-cache',
+    ...headers,
+  });
+  res.end(data);
+}
+
+function sendJson(res, status, value) {
+  const data = Buffer.from(JSON.stringify(value));
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'content-length': data.length, 'cache-control': 'no-store' });
+  res.end(data);
+}
+
+/** The path as segments, or null when it holds `..`, a backslash, NUL, or an encoding that hides one. */
+function segmentsOf(rawPath) {
+  if (!rawPath.startsWith('/')) return null;
+  const segments = [];
+  for (const raw of rawPath.slice(1).split('/')) {
+    let segment;
+    try {
+      segment = decodeURIComponent(raw);
+    } catch {
+      return null;
+    }
+    if (segment.includes('..') || /[\\/\0]/.test(segment)) return null;
+    segments.push(segment);
+  }
+  if (segments.at(-1) === '') segments.pop();
+  return segments;
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    const tooBig = () => new HttpError(413, 'The request is larger than 2 MB.');
+    const chunks = [];
+    let size = 0;
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size <= BODY_LIMIT) chunks.push(chunk);
+      else {
+        chunks.length = 0;
+        if (size > DRAIN_LIMIT) req.destroy();
+      }
+    });
+    req.on('close', () => reject(tooBig())); // ignored when the body already arrived
+    req.on('error', reject);
+    req.on('end', () => {
+      if (size > BODY_LIMIT) return reject(tooBig());
+      if (!size) return resolve({});
+      try {
+        const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        if (!isObject(body)) throw new Error('not an object');
+        resolve(body);
+      } catch {
+        // The parser's own message quotes the body, so it is not passed on.
+        reject(bad('The body must be a JSON object.'));
+      }
+    });
+  });
+}
+
+/** For POST and PUT: a browser names the page that sent them, and it has to be one of ours. */
+function sameOrigin(headers) {
+  if (headers.origin === undefined) return true;
+  try {
+    const origin = new URL(headers.origin);
+    return /^https?:$/.test(origin.protocol) && origin.host === String(headers.host).toLowerCase();
+  } catch {
+    return false;
+  }
+}
+
+// ---------- server-sent events ----------
+
+function createHub(sessions) {
+  const streams = new Set();
+  const write = (stream, event, data) => {
+    if (stream.res.writableLength > STREAM_BUFFER) return stream.res.destroy(); // a reader that stopped reading
+    stream.res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+  };
+  /** `about` names the project, and the feature when it is one's. Without it everybody hears. */
+  const send = (event, data, about) => {
+    for (const stream of streams) {
+      if (about && stream.project && stream.project !== about.project) continue;
+      if (about && stream.feature && stream.feature !== about.feature) continue;
+      write(stream, event, data);
+    }
+  };
+  const presence = () => {
+    const people = new Map();
+    for (const { person, feature } of streams) {
+      const who = sessions.describe(person);
+      if (who) people.set(`${person} ${feature ?? ''}`, { ...who, ...(feature ? { feature } : {}) });
+    }
+    send('presence', { people: [...people.values()] });
+  };
+  const heartbeat = setInterval(() => streams.forEach((s) => s.res.write(': still here\n\n')), HEARTBEAT_MS);
+  heartbeat.unref();
+  const end = (stream) => {
+    streams.delete(stream);
+    stream.res.end();
+  };
+  return {
+    send,
+    presence,
+    add(res, person, { project, feature }) {
+      res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-cache', 'x-accel-buffering': 'no' });
+      res.write('retry: 2000\n\n');
+      const stream = { res, person: person.id, project, feature };
+      streams.add(stream);
+      res.on('close', () => {
+        if (streams.delete(stream)) presence();
+      });
+      presence();
+    },
+    drop(test) {
+      for (const stream of streams) if (test(stream.person)) end(stream);
+      presence();
+    },
+    close() {
+      clearInterval(heartbeat);
+      streams.forEach(end);
+    },
+  };
+}
+
+// ---------- the application ----------
+
+function lanAddress() {
+  const found = Object.values(os.networkInterfaces()).flat().filter((a) => a && a.family === 'IPv4' && !a.internal).map((a) => a.address);
+  const home = [/^192\.168\./, /^10\./, /^172\.(1[6-9]|2\d|3[01])\./, /^100\./];
+  return home.map((p) => found.find((a) => p.test(a))).find(Boolean) ?? found[0] ?? 'localhost';
+}
+
+function createApp({ share, deps }) {
+  const sessions = createSessions({ share });
+  const hub = createHub(sessions);
+  const jobs = createJobs({ publish: (job, event) => hub.send('job', event, { project: job.project, feature: job.feature }) });
+  const roots = { web: deps.webDir ?? path.join(ROOT, 'src', 'web'), core: path.join(ROOT, 'src', 'core'), kits: path.join(ROOT, 'kits') };
+  const versions = new Map(); // feature → fingerprint of the record last announced
+  let port = 0;
+
+  const shareUrl = () => (sessions.on ? `http://${lanAddress()}:${port}/?key=${sessions.key}` : undefined);
+
+  const shareState = () => ({ on: sessions.on, ...(sessions.on ? { url: shareUrl() } : {}), seats: sessions.seats() });
+
+  const me = (person) => ({
+    name: person.name ?? null,
+    seat: person.seat ?? null,
+    owner: person.role === 'owner',
+    share: { on: sessions.on, ...(sessions.on && person.role === 'owner' ? { url: shareUrl() } : {}) },
+    version: VERSION,
+  });
+
+  const fingerprint = (dir, feature) => sha(readText(path.join(featureDir(dir, feature), 'record.json')) ?? '').slice(0, 12);
+
+  /** Tells subscribers to fetch the record again, if it is not the one they were last told about. */
+  function announce(dir, project, feature, by) {
+    const key = `${project}/${feature}`;
+    const version = fingerprint(dir, feature);
+    if (versions.get(key) === version) return;
+    versions.set(key, version);
+    hub.send('record', { feature, version, by }, { project, feature });
+  }
+
+  /** The dependencies of one job: the agent runner reports what it is doing to the job as well. */
+  async function jobDeps(job, seen) {
+    const runAgent = deps.runAgent ?? (await import('./runner/index.js')).runAgent;
+    return {
+      ...deps,
+      runAgent: (options) =>
+        runAgent({
+          ...options,
+          onEvent: (event) => {
+            if (event.type === 'text') return job.event('text', { text: event.text });
+            seen.agent = event.type; // stage.js passes the text on without saying which kind it was
+            return options.onEvent?.(event);
+          },
+        }),
+    };
+  }
+
+  /** A stage context whose progress becomes job events, and whose saved changes are announced. */
+  async function featureContext(job, { dir, p, f, by }) {
+    const seen = {};
+    const ctx = openContext(dir, f, {
+      deps: await jobDeps(job, seen),
+      signal: job.signal,
+      onEvent: ({ type, stage: label, text }) => {
+        // Notes and the stand-in's moves are about the stage that is running, not stages of their own.
+        const stage = type === 'note' || type === 'auto' ? undefined : plainStage(label);
+        if (type === 'agent') return job.event(seen.agent ?? 'status', { stage, text });
+        // Every stage records its run just before it says it ended, so the last run is this one's.
+        if (type === 'stage-end') job.event('usage', { stage, text, entry: ctx.record.runs.at(-1) });
+        else job.event('status', { stage, text });
+        return announce(dir, p, f, by);
+      },
+    });
+    return ctx;
+  }
+
+  function startJob(spec) {
+    try {
+      return { job: jobs.view(jobs.start(spec)) };
+    } catch (error) {
+      if (error instanceof Busy) throw conflict(error.message);
+      throw error;
+    }
+  }
+
+  function featureJob({ person, params }, kind, stage, work) {
+    const { p, f } = params;
+    const dir = projectDirOf(p);
+    featureOf(dir, f);
+    const by = person.name;
+    versions.set(`${p}/${f}`, fingerprint(dir, f));
+    return startJob({
+      scope: `${p}/${f}`,
+      kind,
+      stage,
+      project: p,
+      feature: f,
+      by: person.id,
+      run: async (job) => {
+        try {
+          return await work(await featureContext(job, { dir, p, f, by }));
+        } finally {
+          announce(dir, p, f, by);
+        }
+      },
+    });
+  }
+
+  /** The project, feature and record a feature route is about. */
+  function about({ params }) {
+    const dir = projectDirOf(params.p);
+    const f = featureOf(dir, params.f);
+    return { dir, p: params.p, f, project: projectOf(dir), record: readRecord(dir, f) };
+  }
+
+  const handlers = {
+    me: ({ person }) => me(person),
+
+    setMe({ person, body }) {
+      const changed = sessions.rename(person, body);
+      hub.presence();
+      return me(changed);
+    },
+
+    join({ body, req, res }) {
+      const { person, setCookie } = sessions.join(body, req.headers);
+      res.setHeader('set-cookie', setCookie);
+      return me(person);
+    },
+
+    share: () => shareState(),
+
+    setShare({ body }) {
+      if (body.on === false) {
+        sessions.stop();
+        hub.drop((id) => id !== 'owner');
+        jobs.stopWhere((j) => j.by !== 'owner');
+      } else if (typeof body.remove === 'string') {
+        if (!sessions.remove(body.remove)) throw missing('There is no such seat.');
+        hub.drop((id) => id === body.remove);
+        jobs.stopWhere((j) => j.by === body.remove);
+      } else throw bad('Send { "on": false } to end sharing, or { "remove": "<seat id>" }.');
+      return shareState();
+    },
+
+    providers: async () => (deps.detectProviders ?? (await import('./runner/index.js')).detectProviders)(),
+
+    kits,
+
+    projects: () => listProjects().map(projectSummary),
+
+    addProject: ({ body }) => projectDetail(newProject(body).dir),
+
+    project: ({ params }) => projectDetail(projectDirOf(params.p)),
+
+    writeFile({ params, body }) {
+      const dir = projectDirOf(params.p);
+      if (!PROJECT_FILES.includes(params.name)) throw missing(`Only ${PROJECT_FILES.join(', ')} can be written.`);
+      if (typeof body.text !== 'string') throw bad('Send the new content as "text".');
+      if (params.name === 'playout.json') checkSettings(body.text);
+      writeProjectFile(dir, params.name, body.text);
+      return projectDetail(dir);
+    },
+
+    setup({ person, params, body }) {
+      const dir = projectDirOf(params.p);
+      const project = projectOf(dir);
+      const { said, examples } = body;
+      if (!isText(said)) throw bad('Say how the team works in "said".');
+      const files = (v) => typeof v === 'string' || (Array.isArray(v) && v.every((x) => typeof x === 'string'));
+      if (examples !== undefined && !files(examples)) throw bad('"examples" is text, or a list of texts.');
+      return startJob({
+        scope: params.p,
+        kind: 'setup',
+        stage: 'setup',
+        project: params.p,
+        by: person.id,
+        run: async (job) => {
+          const seen = {};
+          const ctx = {
+            projectDir: dir,
+            project,
+            routing: project.settings.routing ?? {},
+            signal: job.signal,
+            deps: await jobDeps(job, seen),
+            onEvent: ({ type, text }) => job.event(type === 'agent' ? (seen.agent ?? 'status') : 'status', { text }),
+            report: (entry, text) => job.event('usage', { stage: 'setup', text, entry }),
+          };
+          return runSetup(ctx, { said, examples });
+        },
+      });
+    },
+
+    applySetup({ params, body }) {
+      const dir = projectDirOf(params.p);
+      applySetup(dir, body.changes);
+      return projectDetail(dir);
+    },
+
+    async addFeature({ person, params, body }) {
+      const dir = projectDirOf(params.p);
+      projectOf(dir);
+      const { brief, title, size = 'feature' } = body;
+      if (!isText(brief)) throw bad('A feature needs a "brief".');
+      if (title !== undefined && (typeof title !== 'string' || title.length > 200)) throw bad('"title" is text of up to 200 characters.');
+      if (!SIZES.includes(size)) throw bad(`"size" is one of ${SIZES.join(', ')}.`);
+      const record = await createFeature(dir, { brief, title: title?.trim(), size, deps });
+      announce(dir, params.p, record.id, person.name);
+      return { record };
+    },
+
+    feature(request) {
+      const { dir, f, record } = about(request);
+      return { record, log: featureLog(dir, f), files: featureFiles(dir, f) };
+    },
+
+    op(request) {
+      const { dir, p, f } = about(request);
+      const record = operate(dir, f, request.person, request.body);
+      announce(dir, p, f, request.person.name);
+      return { record };
+    },
+
+    run(request) {
+      const { project } = about(request);
+      const { stage, from, to, auto } = request.body;
+      if (stage !== undefined) {
+        if (!RECORD_STAGES.includes(stage)) throw bad(`"stage" is one of ${RECORD_STAGES.join(', ')}.`);
+        return featureJob(request, 'run', stage, async (ctx) => {
+          const entry = await runStage(ctx, stage);
+          return { ok: entry.ok, result: entry, error: entry.errors.slice(-5).join('; ') };
+        });
+      }
+      if (auto !== undefined && typeof auto !== 'boolean') throw bad('"auto" is true or false.');
+      if (!auto && from === undefined && to === undefined) throw bad('Send { "stage" }, { "from", "to" } or { "auto": true }.');
+      let stages;
+      try {
+        stages = stagesBetween(project.settings, from, to);
+      } catch (error) {
+        throw bad(error.message);
+      }
+      return featureJob(request, 'run', stages[0] ?? 'ground', async (ctx) => {
+        const { ok, ran, stopped, waiting } = await runPipeline(ctx, { from, to, auto });
+        return { ok, result: { ran, stopped, waiting }, error: stopped?.why };
+      });
+    },
+
+    ask(request) {
+      about(request);
+      const { question } = request.body;
+      if (!isText(question) || question.length > 4000) throw bad('Ask a "question" of up to 4000 characters.');
+      return featureJob(request, 'ask', 'ask', (ctx) => runAsk(ctx, question));
+    },
+
+    draft(request) {
+      const { record } = about(request);
+      const { comment, answer } = request.body;
+      if (!isText(comment)) throw bad('Name the "comment" to draft versions for.');
+      if (answer !== undefined && typeof answer !== 'string') throw bad('"answer" is text.');
+      const thread = record.comments.find((c) => c.id === comment);
+      if (!thread) throw missing(`There is no comment "${comment}".`);
+      if (thread.state !== 'open') throw conflict('This comment is already settled.');
+      return featureJob(request, 'draft', 'draft', (ctx) => runDraft(ctx, comment, answer || undefined));
+    },
+
+    build(request) {
+      const { project, record } = about(request);
+      const { orders = null } = request.body;
+      if (orders !== null && (!Array.isArray(orders) || !orders.length || !orders.every((o) => typeof o === 'string'))) {
+        throw bad('"orders" is a list of work order ids; leave it out to build every open one.');
+      }
+      if (!record.stage.plan) throw conflict('There are no work orders yet: run the pipeline up to "plan" first.');
+      if (!project.repoDir) throw conflict('This project has no repository: set "repo" in playout.json.');
+      const wanted = chosenOrders(record, orders);
+      return featureJob(request, 'build', 'build', async (ctx) => {
+        if (wanted) {
+          // runBuild builds every order that is not done, so the others are shown to it as done. Nothing saves this.
+          const others = ctx.record.stage.plan.orders.filter((o) => !wanted.includes(o.id));
+          ctx.record = { ...ctx.record, orders: { ...ctx.record.orders, ...Object.fromEntries(others.map((o) => [o.id, { state: 'done' }])) } };
+        }
+        const result = await runBuild(ctx);
+        return { ok: result.ok, result, error: result.stopped?.why };
+      });
+    },
+
+    review(request) {
+      const { project } = about(request);
+      if (!project.repoDir) throw conflict('This project has no repository: set "repo" in playout.json.');
+      return featureJob(request, 'review', 'review', async (ctx) => ({ ok: true, result: await runChecks(ctx) }));
+    },
+
+    async export(request) {
+      const { dir, f } = about(request);
+      await exportOutputs(openContext(dir, f, { deps }));
+      return { files: featureFiles(dir, f).filter((file) => file.startsWith('out/')) };
+    },
+
+    job({ params }) {
+      const job = jobs.get(params.id);
+      if (!job) throw missing('There is no such job. Jobs are forgotten when the server restarts.');
+      return jobs.view(job);
+    },
+
+    stopJob({ person, params }) {
+      const job = jobs.get(params.id);
+      if (!job) throw missing('There is no such job.');
+      if (person.role !== 'owner' && job.by !== person.id) throw new HttpError(403, 'You can stop only the jobs you started.');
+      jobs.stop(job);
+      return jobs.view(job);
+    },
+
+    events({ person, query, res }) {
+      hub.add(res, person, { project: query.get('project') || undefined, feature: query.get('feature') || undefined });
+    },
+
+    appFile({ rest, root, res }) {
+      const file = fileUnder(roots[root], rest);
+      if (!file) throw missing('There is no such file.');
+      sendFile(res, file);
+    },
+
+    appPage({ res }) {
+      const file = fileUnder(roots.web, ['index.html']);
+      if (!file) throw missing('The web app is not built yet: src/web/index.html is missing.');
+      sendFile(res, file);
+    },
+
+    featureFile({ params, rest, res }) {
+      const dir = projectDirOf(params.p);
+      const root = featureDir(dir, featureOf(dir, params.f));
+      const file = rest.some((s) => s.startsWith('.')) ? null : fileUnder(root, rest);
+      if (!file) throw missing('There is no such file.');
+      // Pages written into a feature (by an agent or a build) run no scripts on the app's own origin.
+      const active = /\.(html|svg)$/i.test(file);
+      sendFile(res, file, active ? { 'content-security-policy': 'sandbox allow-same-origin' } : {});
+    },
+  };
+
+  // Method, path, the line of PERMISSIONS it needs, handler. `:x` is a parameter; a final `*` takes the rest.
+  const feature = '/api/projects/:p/features/:f';
+  const routes = [
+    ['GET', '/api/me', 'me.read', 'me'],
+    ['POST', '/api/me', 'me.write', 'setMe'],
+    ['POST', '/api/join', 'join', 'join'],
+    ['GET', '/api/share', 'share', 'share'],
+    ['POST', '/api/share', 'share', 'setShare'],
+    ['GET', '/api/providers', 'read', 'providers'],
+    ['GET', '/api/kits', 'read', 'kits'],
+    ['GET', '/api/projects', 'read', 'projects'],
+    ['POST', '/api/projects', 'project.add', 'addProject'],
+    ['GET', '/api/projects/:p', 'read', 'project'],
+    ['PUT', '/api/projects/:p/files/:name', 'project.write', 'writeFile'],
+    ['POST', '/api/projects/:p/setup', 'setup', 'setup'],
+    ['POST', '/api/projects/:p/setup/apply', 'setup.apply', 'applySetup'],
+    ['POST', '/api/projects/:p/features', 'feature.add', 'addFeature'],
+    ['GET', feature, 'read', 'feature'],
+    ['POST', `${feature}/op`, 'op', 'op'],
+    ['POST', `${feature}/run`, 'run', 'run'],
+    ['POST', `${feature}/ask`, 'ask', 'ask'],
+    ['POST', `${feature}/draft`, 'draft', 'draft'],
+    ['POST', `${feature}/build`, 'build', 'build'],
+    ['POST', `${feature}/review`, 'review', 'review'],
+    ['POST', `${feature}/export`, 'export', 'export'],
+    ['GET', '/api/jobs/:id', 'read', 'job'],
+    ['POST', '/api/jobs/:id/stop', 'job.stop', 'stopJob'],
+    ['GET', '/api/events', 'read', 'events'],
+    ['GET', '/files/:p/:f/*', 'read', 'featureFile'],
+  ].map(([method, pattern, action, handler]) => ({ method, parts: pattern.slice(1).split('/'), action, handler }));
+
+  function route(method, segments) {
+    for (const { method: wanted, parts, action, handler } of routes) {
+      if (wanted !== method) continue;
+      const open = parts.at(-1) === '*';
+      const fixed = open ? parts.slice(0, -1) : parts;
+      if (open ? segments.length <= fixed.length : segments.length !== fixed.length) continue;
+      if (!fixed.every((part, i) => part.startsWith(':') || part === segments[i])) continue;
+      const params = Object.fromEntries(fixed.flatMap((part, i) => (part.startsWith(':') ? [[part.slice(1), segments[i]]] : [])));
+      return { action, handler, params, rest: segments.slice(fixed.length) };
+    }
+    if (method !== 'GET') return null;
+    const [first, ...rest] = segments;
+    if (Object.hasOwn(roots, first ?? '')) return { action: 'app.load', handler: 'appFile', root: first, rest };
+    if (first === 'api' || first === 'files') return null;
+    return { action: 'app.load', handler: 'appPage' };
+  }
+
+  async function answer(req, res) {
+    for (const [name, value] of Object.entries(COMMON_HEADERS)) res.setHeader(name, value);
+    const address = deps.remoteAddress ? deps.remoteAddress(req) : req.socket.remoteAddress;
+    const [rawPath, ...search] = req.url.split('?');
+    const query = new URLSearchParams(search.join('?'));
+    const method = req.method === 'HEAD' ? 'GET' : req.method;
+    const writes = method === 'POST' || method === 'PUT';
+
+    if (isLoopback(address) && !isLocalHost(req.headers.host, port)) {
+      throw new HttpError(403, `From this machine, open Playout as http://localhost:${port}.`);
+    }
+    if (writes && !sameOrigin(req.headers)) throw new HttpError(403, 'That request came from another site.');
+
+    const person = sessions.identify({ address, headers: req.headers, key: query.get('key') });
+    res.forOwner = person.role === 'owner';
+    if (person.setCookie) res.setHeader('set-cookie', person.setCookie);
+    const segments = segmentsOf(rawPath);
+    const found = segments && route(method, segments);
+    const needsKey = () => new HttpError(401, 'Open the link with the access key that was shared with you.');
+    if (person.role === 'anyone' && found?.action !== 'join') throw needsKey();
+    if (!segments) throw bad('That path is not allowed.');
+    if (!found) throw missing('There is nothing at that address.');
+    if (!may(person.role, found.action)) {
+      if (person.role === 'key') throw new HttpError(401, 'Give your name and pick a seat first.');
+      throw new HttpError(403, 'Only the person running Playout can do that.');
+    }
+
+    const body = writes ? await readBody(req) : undefined;
+    const result = await handlers[found.handler]({ req, res, person, query, body, params: found.params, rest: found.rest, root: found.root });
+    if (!res.headersSent) sendJson(res, 200, result);
+  }
+
+  /** Errors become `{ error }`. Nothing about a request is logged: bodies, cookies and the key stay unwritten. */
+  function handle(req, res) {
+    answer(req, res).catch((error) => {
+      if (res.headersSent) return res.destroy();
+      const expected = error instanceof HttpError;
+      const message = expected || res.forOwner ? error.message : 'Something went wrong on the server.';
+      return sendJson(res, expected ? error.status : 500, { error: message });
+    });
+  }
+
+  return {
+    handle,
+    shareUrl,
+    listening: (actual) => (port = actual),
+    async close() {
+      await jobs.close();
+      hub.close();
+    },
+  };
+}
+
+// ---------- starting ----------
+
+/** Whether the port already answers as Playout. */
+function isPlayout(port) {
+  return new Promise((resolve) => {
+    const request = http.get({ host: '127.0.0.1', port, path: '/api/me', agent: false, timeout: PROBE_MS }, (response) => {
+      response.resume();
+      resolve(response.statusCode === 200 && response.headers['x-playout'] !== undefined);
+    });
+    request.on('timeout', () => request.destroy());
+    request.on('error', () => resolve(false));
+    request.on('close', () => resolve(false));
+  });
+}
+
+function openBrowser(url) {
+  const [command, args] =
+    process.platform === 'win32' ? ['rundll32', ['url.dll,FileProtocolHandler', url]] : [process.platform === 'darwin' ? 'open' : 'xdg-open', [url]];
+  const child = spawn(command, args, { detached: true, stdio: 'ignore' });
+  child.on('error', () => {}); // the address is printed either way
+  child.unref();
+}
+
+/** Remembers the project named on the command line, and returns the page to open. */
+function pageFor(projectDir, featureId) {
+  if (!projectDir) return '/';
+  const project = readProject(projectDir);
+  if (featureId) readRecord(project.dir, featureId);
+  const id = projectId(project.dir);
+  if (!listProjects().some((p) => projectId(p.dir) === id)) addProject(project.dir);
+  return featureId ? `/p/${id}/f/${featureId}` : '/';
+}
+
+const listen = (server, port, host) =>
+  new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, host, () => {
+      server.removeListener('error', reject);
+      resolve(server.address().port);
+    });
+  });
+
+/**
+ * @param {{ port?: number, share?: boolean, host?: string, open?: boolean, projectDir?: string, featureId?: string,
+ *   deps?: object }} [options] `deps` may replace `runAgent`, `detectProviders`, `sheets`, `print`, `openUrl`,
+ *   `webDir` and `remoteAddress`.
+ * @returns {Promise<{ url: string, shareUrl?: string, host?: string, reused?: boolean, close: () => Promise<void> }>}
+ */
+export async function startServer({ port = 4747, share = false, host, open = false, projectDir, featureId, deps = {} } = {}) {
+  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('the port is a number from 0 to 65535');
+  const bind = host ?? (share ? '0.0.0.0' : '127.0.0.1');
+  if (!share && !['127.0.0.1', '::1', 'localhost'].includes(bind)) {
+    throw new Error(`listening on ${bind} would open Playout to the network: use --share`);
+  }
+  const print = deps.print ?? ((line) => process.stdout.write(`${line}\n`));
+  const page = pageFor(projectDir, featureId);
+  const addressOf = (actual) => `http://${bind === '::1' ? '[::1]' : 'localhost'}:${actual}`;
+  const show = (url) => {
+    if (open) (deps.openUrl ?? openBrowser)(`${url}${page}`);
+  };
+
+  if (port && (await isPlayout(port))) {
+    const url = addressOf(port);
+    if (!open) throw new Error(`Playout is already running: open ${url}`);
+    print(`Playout is already running: ${url}${page}`);
+    if (share) print('It was left as it is. To share it, stop it and start it again with --share.');
+    show(url);
+    return { url, reused: true, close: async () => {} };
+  }
+
+  const app = createApp({ share, deps });
+  const server = http.createServer(app.handle);
+  let actual;
+  try {
+    actual = await listen(server, port, bind);
+  } catch (error) {
+    await app.close();
+    if (error.code === 'EADDRINUSE') throw new Error(`port ${port} is in use by another program: choose another with --port`);
+    throw error;
+  }
+  app.listening(actual);
+
+  const url = addressOf(actual);
+  print(`Playout is running at ${url}${page === '/' ? '' : page}`);
+  if (share) print(`Share this link. Whoever has it can join: ${app.shareUrl()}`);
+  show(url);
+
+  let closing;
+  return {
+    url,
+    host: bind,
+    ...(share ? { shareUrl: app.shareUrl() } : {}),
+    close: () =>
+      (closing ??= (async () => {
+        await app.close();
+        const closed = new Promise((resolve) => server.close(resolve));
+        server.closeAllConnections();
+        await closed;
+      })()),
+  };
+}

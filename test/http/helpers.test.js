@@ -1,0 +1,181 @@
+// Shared by the HTTP tests. It holds no tests of its own.
+import fs from 'node:fs';
+import http from 'node:http';
+
+import { startServer } from '../../src/server/http.js';
+import { runPipeline } from '../../src/server/pipeline.js';
+import { addProject } from '../../src/server/store.js';
+import { fakeAgent, fakeSheets, makeFeature, outputs } from '../server/helpers.js';
+
+export const VISITOR_ADDRESS = '192.168.1.44';
+
+/** One request. `remote` stands in for the address the request comes from. */
+export function call(server, method, path, { body, raw, headers = {}, remote, cookie } = {}) {
+  const { port } = server;
+  const payload = raw ?? (body === undefined ? null : JSON.stringify(body));
+  const sent = {
+    host: remote ? `192.168.1.10:${port}` : `127.0.0.1:${port}`,
+    ...(payload === null ? {} : { 'content-type': 'application/json', 'content-length': Buffer.byteLength(payload) }),
+    ...(remote ? { 'x-test-remote': remote } : {}),
+    ...(cookie ? { cookie } : {}),
+    ...headers,
+  };
+  for (const [name, value] of Object.entries(sent)) if (value === undefined) delete sent[name];
+  return new Promise((resolve, reject) => {
+    const request = http.request({ host: '127.0.0.1', port, method, path, headers: sent, agent: false }, (response) => {
+      const chunks = [];
+      response.on('data', (chunk) => chunks.push(chunk));
+      response.on('end', () => {
+        const buffer = Buffer.concat(chunks);
+        const text = buffer.toString('utf8');
+        let json;
+        try {
+          json = JSON.parse(text);
+        } catch {
+          json = undefined;
+        }
+        const set = response.headers['set-cookie']?.[0];
+        resolve({ status: response.statusCode, headers: response.headers, text, json, buffer, cookie: set?.split(';')[0], setCookie: set });
+      });
+    });
+    request.on('error', reject);
+    request.end(payload ?? undefined);
+  });
+}
+
+/** Subscribes to /api/events and collects what arrives. */
+export function listen(t, server, query = '', { remote, cookie } = {}) {
+  const events = [];
+  const waiting = new Set();
+  const state = { status: 0, closed: false };
+  const headers = { host: remote ? `192.168.1.10:${server.port}` : `127.0.0.1:${server.port}`, ...(remote ? { 'x-test-remote': remote } : {}), ...(cookie ? { cookie } : {}) };
+  const wake = () => waiting.forEach((check) => check());
+  let request;
+  const opened = new Promise((resolve, reject) => {
+    request = http.get({ host: '127.0.0.1', port: server.port, path: `/api/events${query}`, headers, agent: false }, (response) => {
+      state.status = response.statusCode;
+      state.type = response.headers['content-type'];
+      let rest = '';
+      response.setEncoding('utf8');
+      response.on('data', (chunk) => {
+        rest += chunk;
+        for (let end = rest.indexOf('\n\n'); end !== -1; end = rest.indexOf('\n\n')) {
+          const block = rest.slice(0, end);
+          rest = rest.slice(end + 2);
+          const name = /^event: (.*)$/m.exec(block)?.[1];
+          const data = /^data: (.*)$/m.exec(block)?.[1];
+          if (name) events.push({ event: name, data: JSON.parse(data) });
+        }
+        wake();
+      });
+      response.on('close', () => {
+        state.closed = true;
+        wake();
+      });
+      resolve();
+    });
+    request.on('error', (error) => (state.status ? null : reject(error)));
+  });
+  t.after(() => request.destroy());
+  const until = (predicate, what = 'an event') =>
+    new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        waiting.delete(check);
+        reject(new Error(`timed out waiting for ${what}; got ${JSON.stringify(events).slice(0, 2000)}`));
+      }, 5000);
+      const check = () => {
+        const found = predicate(events, state);
+        if (!found) return;
+        clearTimeout(timer);
+        waiting.delete(check);
+        resolve(found);
+      };
+      waiting.add(check);
+      check();
+    });
+  return { events, state, opened, until, close: () => request.destroy() };
+}
+
+/** Waits until a job has ended and returns it. */
+export async function finished(server, id) {
+  for (let i = 0; i < 500; i++) {
+    const { json } = await call(server, 'GET', `/api/jobs/${id}`);
+    if (json.state !== 'running') return json;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error(`job ${id} did not end`);
+}
+
+const kit = JSON.parse(fs.readFileSync(new URL('../../kits/components/swiftui.json', import.meta.url), 'utf8'));
+
+/** A `ground` reply that keeps every entry of the real component kit, as the checks require. */
+export const ground = {
+  ...outputs.ground,
+  catalog: kit.catalog.map(({ node, name, built_with }) => ({ node, name, built_with, kind: 'sdk', footing: 'assumed' })),
+};
+
+/** A `layout` reply whose fixture names the weekday of its day, as the checks require. */
+export const layout = { ...outputs.layout, fixture: { ...outputs.layout.fixture, today: '2026-12-03', weekday: 'Thursday' } };
+
+export const interactive = {
+  ask: {
+    answer: 'Yes, as a widget.',
+    per_target: ['iphone', 'duo'].map((target) => ({ target, name: 'WidgetKit widget', exists: true, shows: 'Today', taps: 'Opens the app', updates: 'Timeline', needs: ['Widget extension'] })),
+    adds: [], sources: [], footing: 'assumed', notes: [],
+  },
+  draft: { question: '', versions: [{ id: 'v1', name: 'Daily only', kind: 'other-option', pick: 'daily', why: 'They asked for less.' }], notes: [] },
+  setup: {
+    reply: 'I will switch the unit to points.',
+    changes: [{ file: 'playout.json', why: 'The team estimates in points.', find: '"unit": "days"', replace: '"unit": "points"' }],
+    refused: [], notes: [],
+  },
+};
+
+export async function serve(t, { deps = {}, ...options } = {}) {
+  const printed = [];
+  const opened = [];
+  const server = await startServer({
+    port: 0,
+    ...options,
+    deps: {
+      print: (line) => printed.push(line),
+      openUrl: (url) => opened.push(url),
+      remoteAddress: (req) => req.headers['x-test-remote'] ?? req.socket.remoteAddress,
+      detectProviders: async () => [{ id: 'claude', available: true }],
+      ...deps,
+    },
+  });
+  t.after(() => server.close());
+  server.port = Number(new URL(server.url).port);
+  server.printed = printed;
+  server.opened = opened;
+  return server;
+}
+
+/**
+ * A server with one registered project and one feature. `ready` runs the pipeline first, so that the
+ * record holds every stage.
+ */
+export async function world(t, { ready = false, script = {}, share = false, over, files, deps = {} } = {}) {
+  const feature = await makeFeature(t, { script: { ground, layout, ...interactive, ...script }, over, files });
+  addProject(feature.dir);
+  if (ready) {
+    const result = await runPipeline(feature.open(), { auto: true });
+    if (!result.ok) throw new Error(result.stopped.why);
+  }
+  const server = await serve(t, { share, deps: { ...feature.deps, ...deps } });
+  const projects = await call(server, 'GET', '/api/projects');
+  const p = projects.json[0].id;
+  return { ...feature, server, p, f: feature.id, base: `/api/projects/${p}/features/${feature.id}` };
+}
+
+export const keyOf = (server) => new URL(server.shareUrl).searchParams.get('key');
+
+/** Signs a visitor in from another machine and returns their cookie. */
+export async function join(server, { name = 'Vera', seat = 'engineering' } = {}) {
+  const response = await call(server, 'POST', '/api/join', { remote: VISITOR_ADDRESS, body: { key: keyOf(server), name, seat } });
+  if (response.status !== 200) throw new Error(`join failed: ${response.status} ${response.text}`);
+  return response.cookie;
+}
+
+export { fakeAgent, fakeSheets, outputs };

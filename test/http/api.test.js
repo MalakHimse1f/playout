@@ -1,0 +1,267 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { test } from 'node:test';
+
+import { tempDir, write } from '../server/helpers.js';
+import { call, serve, world } from './helpers.test.js';
+
+const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
+const logOf = (dir, f) => fs.readFileSync(path.join(dir, '.playout', 'features', f, 'log.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+
+test('the owner is named after the system user, sits in lead, and can change both', async (t) => {
+  const { server } = await world(t);
+  const me = await call(server, 'GET', '/api/me');
+  assert.equal(me.status, 200);
+  assert.equal(me.json.owner, true);
+  assert.equal(me.json.seat, 'lead');
+  assert.ok(me.json.name);
+  assert.deepEqual(me.json.share, { on: false });
+  assert.match(me.json.version, /^\d+\.\d+\.\d+/);
+  assert.equal(me.headers['x-playout'], me.json.version);
+
+  const changed = await call(server, 'POST', '/api/me', { body: { name: '  Sam ', seat: 'product' } });
+  assert.deepEqual([changed.status, changed.json.name, changed.json.seat], [200, 'Sam', 'product']);
+  assert.equal((await call(server, 'GET', '/api/me')).json.name, 'Sam');
+
+  for (const body of [{ name: '', seat: 'product' }, { name: 'Sam', seat: 'agent' }, { name: 'x'.repeat(61), seat: 'lead' }, { name: 'a\nb', seat: 'lead' }]) {
+    assert.equal((await call(server, 'POST', '/api/me', { body })).status, 400, JSON.stringify(body));
+  }
+});
+
+test('providers and kits', async (t) => {
+  const server = await serve(t);
+  assert.deepEqual((await call(server, 'GET', '/api/providers')).json, [{ id: 'claude', available: true }]);
+  const kits = (await call(server, 'GET', '/api/kits')).json;
+  const iphone = kits.devices.find((d) => d.id === 'iphone');
+  assert.equal(iphone.name, 'iPhone 17');
+  assert.deepEqual(iphone.states.map((s) => s.id), ['portrait', 'landscape']);
+  assert.ok(kits.components.some((c) => c.id === 'swiftui' && c.name));
+  assert.deepEqual([...kits.templates].sort(), ['checklist', 'ears', 'gwt', 'story']);
+});
+
+test('projects are listed, read and added', async (t) => {
+  const { server, p, dir, f } = await world(t, { files: { 'AGENTS.md': 'Repo law.\n' } });
+  const list = (await call(server, 'GET', '/api/projects')).json;
+  assert.equal(list.length, 1);
+  assert.deepEqual(Object.keys(list[0]).sort(), ['dir', 'features', 'id', 'kit', 'name', 'targets', 'unit', 'updated']);
+  assert.deepEqual([list[0].name, list[0].kit, list[0].unit, list[0].features], ['Habits', 'swiftui', 'days', 1]);
+  assert.match(p, /^[a-z0-9-]+$/);
+
+  const one = (await call(server, 'GET', `/api/projects/${p}`)).json;
+  assert.equal(one.id, p);
+  assert.equal(one.dir, dir);
+  assert.equal(one.settings.name, 'Habits');
+  assert.match(one.projectMd, /habit tracker/);
+  assert.match(one.teamMd, /Given, When, Then/);
+  assert.equal(one.repoAgentsMd, 'Repo law.\n');
+  assert.equal(one.hasRepo, true);
+  assert.deepEqual(Object.keys(one.features[0]).sort(), ['id', 'size', 'step', 'title', 'updated']);
+  assert.deepEqual([one.features[0].id, one.features[0].size, one.features[0].step], [f, 'feature', 'brief']);
+
+  const other = tempDir(t);
+  const added = await call(server, 'POST', '/api/projects', { body: { name: 'Notes', dir: other, targets: ['iphone', 'duo/closed'] } });
+  assert.equal(added.status, 200);
+  assert.equal(added.json.name, 'Notes');
+  assert.deepEqual(added.json.settings.targets, [{ id: 'iphone', states: ['portrait'] }, { id: 'duo', states: ['closed'] }]);
+  const own = await call(server, 'POST', '/api/projects', { body: { name: 'No repo yet' } });
+  assert.equal(own.json.hasRepo, false);
+  assert.equal((await call(server, 'GET', '/api/projects')).json.length, 3);
+  assert.equal((await call(server, 'GET', `/api/projects/${added.json.id}`)).json.name, 'Notes', 'the id is stable');
+});
+
+test('a project that cannot be added is refused', async (t) => {
+  const server = await serve(t);
+  const dir = tempDir(t);
+  for (const body of [{}, { name: 5 }, { name: 'x', dir: 'relative/path' }, { name: 'x', dir: path.join(dir, 'missing') }, { name: 'x', dir, kit: '../../etc' }, { name: 'x', dir, targets: 'iphone' }, { name: 'x', dir, targets: [3] }]) {
+    const response = await call(server, 'POST', '/api/projects', { body });
+    assert.equal(response.status, 400, JSON.stringify(body));
+  }
+  assert.equal(fs.existsSync(path.join(dir, 'missing')), false);
+  assert.equal((await call(server, 'GET', '/api/projects/nope')).status, 404);
+});
+
+test('project files are written, and playout.json is checked first', async (t) => {
+  const { server, p, dir } = await world(t);
+  const file = (name) => path.join(dir, '.playout', name);
+  const put = (name, text) => call(server, 'PUT', `/api/projects/${p}/files/${name}`, { body: { text } });
+
+  assert.equal((await put('PROJECT.md', '# New\n')).status, 200);
+  assert.equal(fs.readFileSync(file('PROJECT.md'), 'utf8'), '# New\n');
+  assert.equal((await put('AGENTS.md', 'Rules.\n')).status, 200);
+
+  const settings = readJson(file('playout.json'));
+  assert.equal((await put('playout.json', JSON.stringify({ ...settings, unit: 'points' }))).json.settings.unit, 'points');
+
+  const before = fs.readFileSync(file('playout.json'), 'utf8');
+  const broken = [
+    '{ nope', '[]', 'null', '"x"', JSON.stringify({ name: 'x', targets: [] }), JSON.stringify({ v: 1, targets: [] }),
+    JSON.stringify({ v: 1, name: 'x' }), JSON.stringify({ v: 1, name: 'x', targets: ['iphone'] }),
+    JSON.stringify({ v: 1, name: 'x', targets: [{ id: 'iphone' }] }), JSON.stringify({ ...settings, kit: '../x' }),
+    JSON.stringify({ ...settings, routing: 'claude' }),
+  ];
+  for (const text of broken) {
+    const response = await put('playout.json', text);
+    assert.equal(response.status, 400, text);
+    assert.ok(response.json.error);
+  }
+  assert.equal(fs.readFileSync(file('playout.json'), 'utf8'), before, 'a refused write changes nothing');
+
+  assert.equal((await put('secrets.txt', 'x')).status, 404);
+  assert.equal((await call(server, 'PUT', `/api/projects/${p}/files/PROJECT.md`, { body: { text: 4 } })).status, 400);
+});
+
+test('approved set-up changes are applied, all or none', async (t) => {
+  const { server, p, dir } = await world(t);
+  const file = (name) => path.join(dir, '.playout', name);
+  fs.writeFileSync(file('PROJECT.md'), '# Habits\r\n\r\nOne user.\r\n');
+  const apply = (changes) => call(server, 'POST', `/api/projects/${p}/setup/apply`, { body: { changes } });
+
+  const done = await apply([
+    { file: 'playout.json', find: '"unit": "days"', replace: '"unit": "points"', why: 'x' },
+    { file: 'PROJECT.md', find: '# Habits\n\nOne user.', replace: '# Habits\n\nTwo users cost $1.' },
+    { file: 'AGENTS.md', replace: 'No Gherkin.' },
+  ]);
+  assert.equal(done.status, 200, done.text);
+  assert.equal(done.json.settings.unit, 'points');
+  assert.equal(fs.readFileSync(file('PROJECT.md'), 'utf8'), '# Habits\r\n\r\nTwo users cost $1.\r\n');
+  assert.match(done.json.teamMd, /Given, When, Then\.\n+No Gherkin\.\n$/);
+
+  const before = fs.readFileSync(file('AGENTS.md'), 'utf8');
+  const missing = await apply([{ file: 'AGENTS.md', replace: 'Extra.' }, { file: 'PROJECT.md', find: 'not there', replace: 'x' }]);
+  assert.equal(missing.status, 409);
+  assert.match(missing.json.error, /PROJECT\.md/);
+  assert.equal(fs.readFileSync(file('AGENTS.md'), 'utf8'), before);
+
+  assert.equal((await apply([{ file: 'playout.json', find: '"v": 1', replace: '"v": ,' }])).status, 400);
+  for (const changes of [undefined, [], [{ file: '../x', replace: 'y' }], [{ file: 'AGENTS.md' }], [{ file: 'AGENTS.md', find: '', replace: 'y' }], 'x']) {
+    assert.equal((await apply(changes)).status, 400, JSON.stringify(changes));
+  }
+});
+
+test('a feature is created and read with its log and files', async (t) => {
+  const { server, p, dir } = await world(t);
+  const made = await call(server, 'POST', `/api/projects/${p}/features`, { body: { brief: '# Streaks\n\nShow them.', size: 'improvement' } });
+  assert.equal(made.status, 200, made.text);
+  assert.deepEqual([made.json.record.id, made.json.record.title, made.json.record.brief.size], ['streaks', 'Streaks', 'improvement']);
+  const feature = path.join(dir, '.playout', 'features', 'streaks');
+  write(feature, { 'out/spec.md': 'x', 'out/orders/a.md': 'x', 'shots/a.png': 'x', 'compare/index.html': 'x', 'private.txt': 'x' });
+  fs.appendFileSync(path.join(feature, 'log.jsonl'), `${Array.from({ length: 250 }, (_, i) => JSON.stringify({ op: 'n', i })).join('\n')}\nnot json\n`);
+
+  const read = (await call(server, 'GET', `/api/projects/${p}/features/streaks`)).json;
+  assert.equal(read.record.id, 'streaks');
+  assert.equal(read.log.length, 200, 'the last 200 entries; a broken line is not one');
+  assert.equal(read.log.at(-1).i, 249);
+  assert.deepEqual(read.files, ['out/orders/a.md', 'out/spec.md', 'shots/a.png', 'compare/index.html']);
+
+  for (const body of [{}, { brief: '  ' }, { brief: 'x', size: 'huge' }, { brief: 'x', title: 3 }]) {
+    assert.equal((await call(server, 'POST', `/api/projects/${p}/features`, { body })).status, 400, JSON.stringify(body));
+  }
+  assert.equal((await call(server, 'GET', `/api/projects/${p}/features/nope`)).status, 404);
+  assert.equal((await call(server, 'GET', `/api/projects/${p}/features/NOPE!`)).status, 404);
+});
+
+test('an operation runs as the person in the session and is saved with a log line', async (t) => {
+  const { server, base, dir, f } = await world(t, { ready: true });
+  await call(server, 'POST', '/api/me', { body: { name: 'Pia', seat: 'product' } });
+  const response = await call(server, 'POST', `${base}/op`, {
+    body: { op: 'comment', args: [{ on: { kind: 'decision', ref: 'frequency' }, kind: 'scope', text: 'Less.', extra: 1 }], who: { by: 'Mallory', seat: 'engineering' }, by: 'Mallory' },
+  });
+  assert.equal(response.status, 200, response.text);
+  const made = response.json.record.comments.at(-1);
+  assert.deepEqual([made.author, made.seat, made.text], ['Pia', 'product', 'Less.']);
+  assert.deepEqual(made.on, { kind: 'decision', ref: 'frequency' });
+  assert.ok(Date.parse(made.at));
+  const last = logOf(dir, f).at(-1);
+  assert.deepEqual([last.op, last.by, last.seat], ['comment', 'Pia', 'product']);
+});
+
+test('a refused operation is a 409 with the reason and changes nothing', async (t) => {
+  const { server, base } = await world(t, { ready: true });
+  await call(server, 'POST', '/api/me', { body: { name: 'Pia', seat: 'product' } });
+  const before = (await call(server, 'GET', base)).json.record;
+  const response = await call(server, 'POST', `${base}/op`, { body: { op: 'reprice', args: ['frequency', 'weekly', 2, 'cheaper'] } });
+  assert.equal(response.status, 409);
+  assert.equal(response.json.error, 'Only engineering corrects a price.');
+  assert.deepEqual((await call(server, 'GET', base)).json.record, before);
+});
+
+test('only the listed record operations can be called, with arguments of the right kind', async (t) => {
+  const { server, base } = await world(t, { ready: true });
+  const op = (body) => call(server, 'POST', `${base}/op`, { body });
+  for (const name of ['applyStage', 'newRecord', 'constructor', '__proto__', 'toString', 'totals', 'default', 5, undefined]) {
+    assert.equal((await op({ op: name, args: [] })).status, 400, String(name));
+  }
+  const wrong = [
+    { op: 'comment', args: ['x'] },
+    { op: 'comment', args: [{ on: { kind: 'decision', ref: 5 }, kind: 'scope', text: 'x' }] },
+    { op: 'comment', args: [{ on: { kind: 'decision', ref: 'frequency' }, kind: 'scope', text: 5 }] },
+    { op: 'choose', args: ['frequency'] },
+    { op: 'choose', args: ['frequency', 'weekly', { by: 'x' }] },
+    { op: 'setSlice', args: ['history', '2'] },
+    { op: 'reprice', args: ['frequency', 'weekly', 'two', 'why'] },
+    { op: 'reply', args: ['c1', 5] },
+    { op: 'addVersion', args: ['c1', { name: 'n', kind: 'new-option', why: 'w', option: { id: 'x' } }] },
+    { op: 'choose', args: 'frequency' },
+  ];
+  for (const body of wrong) assert.equal((await op(body)).status, 400, JSON.stringify(body));
+});
+
+test('lead acts for product or engineering, and says which seat to take before backing', async (t) => {
+  const { server, base, dir, f } = await world(t, { ready: true });
+  await call(server, 'POST', '/api/me', { body: { name: 'Lee', seat: 'lead' } });
+  const op = (name, ...args) => call(server, 'POST', `${base}/op`, { body: { op: name, args } });
+
+  const chosen = await op('choose', 'history', 'month');
+  assert.equal(chosen.status, 200, chosen.text);
+  assert.equal(chosen.json.record.choices.history.by, 'Lee');
+  assert.deepEqual([logOf(dir, f).at(-1).seat, logOf(dir, f).at(-1).via], ['product', 'lead']);
+
+  const priced = await op('reprice', 'history', 'month', 4, 'We have a grid already.');
+  assert.equal(priced.status, 200, priced.text);
+  assert.equal(logOf(dir, f).at(-1).seat, 'engineering');
+
+  const commented = await op('comment', { on: { kind: 'decision', ref: 'missed' }, kind: 'scope', text: 'Why?' });
+  const id = commented.json.record.comments.at(-1).id;
+  assert.equal(commented.json.record.comments.at(-1).seat, 'lead');
+
+  const backed = await op('back', id, 'keep');
+  assert.equal(backed.status, 409);
+  assert.match(backed.json.error, /seat/);
+
+  for (const seat of ['product', 'engineering']) {
+    await call(server, 'POST', '/api/me', { body: { name: 'Lee', seat } });
+    assert.equal((await op('back', id, 'keep')).status, 200);
+  }
+  await call(server, 'POST', '/api/me', { body: { name: 'Lee', seat: 'lead' } });
+  const settled = await op('settle', id);
+  assert.equal(settled.status, 200, settled.text);
+  assert.equal(settled.json.record.comments.at(-1).state, 'settled');
+});
+
+test('the operations that need the project get it', async (t) => {
+  const { server, base } = await world(t, { ready: true });
+  const op = (name, ...args) => call(server, 'POST', `${base}/op`, { body: { op: name, args } });
+  const excepted = await op('grantException', 'Ship it.');
+  assert.equal(excepted.status, 200, excepted.text);
+  assert.equal(typeof excepted.json.record.exceptions.at(-1).over, 'number');
+  const handed = await op('handOff');
+  assert.ok([200, 409].includes(handed.status), handed.text);
+});
+
+test('export writes the outputs and names them', async (t) => {
+  const { server, base } = await world(t, { ready: true });
+  const response = await call(server, 'POST', `${base}/export`, { body: {} });
+  assert.equal(response.status, 200, response.text);
+  assert.ok(response.json.files.includes('out/spec.md'));
+  assert.ok(response.json.files.includes('out/backlog.json'));
+});
+
+test('unknown routes and methods', async (t) => {
+  const { server, base } = await world(t);
+  assert.equal((await call(server, 'DELETE', '/api/me')).status, 404);
+  assert.equal((await call(server, 'GET', `${base}/op`)).status, 404);
+  assert.equal((await call(server, 'POST', '/web/app.js', { body: {} })).status, 404);
+  assert.equal((await call(server, 'GET', '/api/jobs/nope')).status, 404);
+  assert.equal((await call(server, 'POST', '/api/jobs/nope/stop', { body: {} })).status, 404);
+});

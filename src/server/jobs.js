@@ -1,0 +1,101 @@
+// Long-running work, kept in memory. One job per scope (a feature, or a project's set-up) runs at a time.
+// What a job spent is not kept here: its RunEntry is in the record.
+import crypto from 'node:crypto';
+
+const KEPT_EVENTS = 500;
+const KEPT_ENDED_JOBS = 100;
+const TEXT_LIMIT = 4000;
+const CLOSE_WAIT_MS = 5000;
+
+export class Busy extends Error {
+  constructor(job) {
+    super(`Job ${job.id} (${job.kind}) is already running here: stop it or wait for it to end.`);
+    this.job = job;
+  }
+}
+
+/** What a client sees of a job. */
+const view = ({ id, kind, stage, state, started, ended, events, result, error }) => ({
+  id,
+  kind,
+  stage,
+  state,
+  started,
+  ...(ended ? { ended } : {}),
+  events: [...events],
+  ...(result === undefined ? {} : { result }),
+  ...(error ? { error } : {}),
+});
+
+/** @param {{ publish: (job: object, event: object) => void }} options */
+export function createJobs({ publish }) {
+  const jobs = new Map();
+  const running = () => [...jobs.values()].filter((j) => j.state === 'running');
+
+  function record(job, type, { stage, text, entry } = {}) {
+    if (stage) job.stage = stage;
+    const event = {
+      id: job.id,
+      kind: job.kind,
+      stage: job.stage,
+      state: job.state,
+      type,
+      ...(text ? { text: String(text).slice(0, TEXT_LIMIT) } : {}),
+      ...(entry ? { entry } : {}),
+    };
+    job.events.push(event);
+    if (job.events.length > KEPT_EVENTS) job.events.shift();
+    publish(job, event);
+  }
+
+  function finish(job, outcome) {
+    job.state = job.controller.signal.aborted ? 'stopped' : outcome.ok ? 'done' : 'failed';
+    job.result = outcome.result;
+    job.error = job.state === 'done' ? undefined : (outcome.error ?? (job.state === 'stopped' ? 'stopped' : 'failed'));
+    job.ended = new Date().toISOString();
+    record(job, 'done', { text: job.error });
+    const ended = [...jobs.values()].filter((j) => j.state !== 'running');
+    for (const old of ended.slice(0, Math.max(0, ended.length - KEPT_ENDED_JOBS))) jobs.delete(old.id);
+  }
+
+  return {
+    view,
+    get: (id) => jobs.get(id),
+
+    /**
+     * @param {{ scope: string, kind: string, stage: string, project?: string, feature?: string, by?: string,
+     *   run: (job: { signal: AbortSignal, event: Function }) => Promise<{ ok: boolean, result?: any, error?: string }> }} spec
+     */
+    start({ run, ...spec }) {
+      const busy = running().find((j) => j.scope === spec.scope);
+      if (busy) throw new Busy(busy);
+      const controller = new AbortController();
+      const job = { ...spec, id: crypto.randomBytes(6).toString('hex'), state: 'running', started: new Date().toISOString(), events: [], controller };
+      jobs.set(job.id, job);
+      const handle = { signal: controller.signal, event: (type, fields) => job.state === 'running' && record(job, type, fields) };
+      job.settled = Promise.resolve()
+        .then(() => run(handle))
+        .then(
+          (outcome) => finish(job, outcome),
+          (error) => finish(job, { ok: false, error: error.message }),
+        );
+      return job;
+    },
+
+    /** Asks a job to stop. It stays 'running' until its agent has actually ended. */
+    stop: (job) => job.controller.abort(),
+
+    stopWhere(test) {
+      for (const job of running()) if (test(job)) job.controller.abort();
+    },
+
+    async close() {
+      const open = running();
+      for (const job of open) job.controller.abort();
+      let timer;
+      const patience = new Promise((resolve) => (timer = setTimeout(resolve, CLOSE_WAIT_MS)));
+      await Promise.race([Promise.all(open.map((j) => j.settled)), patience]);
+      clearTimeout(timer);
+    },
+  };
+}
