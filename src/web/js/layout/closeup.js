@@ -5,6 +5,7 @@
 import { clear, enter, footingTag, h, icon, keys, plural, reducedMotion, spring } from '../ui.js';
 import { jump } from './jump.js';
 import { builtOf, fileUrl, frame, gwt, partsOf, scenarioOf, sizeOf, wireOf } from './model.js';
+import { overKind, wireNote } from './words.js';
 
 const travel = spring(190, 21);
 const PICK = 'playout.layout.built'; // which of wireframe, built, both a person last chose (this browser only)
@@ -108,7 +109,7 @@ export function createCloseUp({ ctx, host, right, onBack, onPlace }) {
     const wireFig = mode === 'built' ? null : h('figure.ly-fig.wire',
       h('div.ly-hold', frame(data.layout, e, c, 10, { cls: 'big' })),
       h('figcaption', h('b', 'Wireframe'),
-        h('span', !wire ? 'Not drawn for this state' : sameAs ? `Same as ${sameAs.device}, ${sameAs.label.toLowerCase()}` : raw?.over ? `${raw.alert ? 'Alert' : 'Sheet'} over ${under?.name ?? raw.over}` : c.points ? `${c.points} pt` : '')));
+        h('span', !wire ? 'Not drawn for this state' : wireNote({ raw, sameAs, under }, c, { long: true }) || (c.points ? `${c.points} pt` : ''))));
     const shotFig = built.shot && mode !== 'wire' ? h('figure.ly-fig.built',
       h('div.ly-hold', shotImage(e, c, built.shot)),
       h('figcaption', h('b', 'Built'), h('span', built.shot),
@@ -332,12 +333,12 @@ export function createCloseUp({ ctx, host, right, onBack, onPlace }) {
         h('div.sec-k', h('span', 'Screen'), h('code.ly-route', e.route)),
         h('h3', e.name),
         h('p', e.setup ? e.setup : 'Shown with the sample data as it is.'),
-        raw?.over ? h('p', `${raw.alert ? 'An alert' : 'A sheet'} over `, under ? h('button.lk', { type: 'button', onclick: () => go(under.id, colKey, { dir: -1 }) }, under.name) : h('b', raw.over), '.') : null),
+        raw?.over ? h('p', `${overKind(raw) === 'Alert' ? 'An' : 'A'} ${overKind(raw).toLowerCase()} over `, under ? h('button.lk', { type: 'button', onclick: () => go(under.id, colKey, { dir: -1 }) }, under.name) : h('b', raw.over), '.') : null),
       h('div.sec', { style: { '--d': 1 } },
         h('h4', `Covers ${plural(e.scenarios.length, 'scenario')}`),
         h('ul.ly-scs', [...e.scenarios].sort((a, b) => (data.index.get(a)?.n ?? 999) - (data.index.get(b)?.n ?? 999)).map(scenarioRow))),
       h('div.sec', { style: { '--d': 2 } },
-        h('h4', own.length ? `${plural(own.length, 'part')} ${raw?.over ? (raw.alert ? 'in the alert' : 'in the sheet') : 'on this screen'}` : 'Parts'),
+        h('h4', own.length ? `${plural(own.length, 'part')} ${raw?.over ? `in the ${overKind(raw).toLowerCase()}` : 'on this screen'}` : 'Parts'),
         own.length ? h('div.ly-parts', own.map((p) => partRow(p, here(p.id)))) : h('p', wire ? 'No part on this screen has a name.' : 'Nothing is drawn for this state.'),
         beneath.length ? h('details.ly-beneath', h('summary', `${plural(beneath.length, 'part')} underneath, from ${under.name}`), h('div.ly-parts', beneath.map((p) => partRow(p, here(p.id))))) : null),
       flows(e),

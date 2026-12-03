@@ -4,6 +4,7 @@
 
 import { h, enter, flip, icon, keys, plural, reducedMotion, spring } from '../ui.js';
 import { builtOf, frame, scenarioOf, sizeOf, wireOf } from './model.js';
+import { wireNote } from './words.js';
 
 const PAD = 24;      // around the sheet
 const GAP = 28;      // between columns
@@ -61,9 +62,7 @@ export function createBoard({ onOpen, tools = [] }) {
     const { layout, files } = data;
     const { wire, raw, sameAs, under } = wireOf(layout, entry, col);
     const built = builtOf(files, entry.id, col);
-    const note = sameAs
-      ? `Same as ${sameAs.device}${sameAs.device === col.device ? `, ${sameAs.label.toLowerCase()}` : ''}`
-      : raw?.over ? `${raw.alert ? 'Alert' : 'Sheet'} over ${under?.name ?? raw.over}` : '';
+    const note = wireNote({ raw, sameAs, under }, col);
     const key = `${entry.id}|${col.key}`;
     return h('div.ly-cell', {
       data: { key, screen: entry.id, col: col.key },
@@ -72,7 +71,7 @@ export function createBoard({ onOpen, tools = [] }) {
     },
     h('div.ly-fw', frame(layout, entry, col, em)),
     h('p.ly-cap', built.shot ? h('span.ly-builtmark', 'Built') : null,
-      note ? h('span', { title: sameAs ? `The same wireframe as ${sameAs.name}` : note }, note) : null));
+      note ? h(`span${raw?.over ? '.ly-capover' : ''}`, { title: sameAs && !raw?.over ? `The same wireframe as ${sameAs.name}` : note }, note) : null));
   }
 
   function row(entry) {
