@@ -179,7 +179,12 @@ const COMMANDS = {
 
   async providers() {
     const found = await (await useDetect({}))();
-    const lines = found.map((p) => `${p.available ? 'yes' : 'no '}  ${p.id.padEnd(12)} ${(p.version ?? '').padEnd(14)} ${p.note ?? ''}`);
+    const lines = found.map((p) => {
+      // Installed but at a version the harness layer rates unusable: not a plain yes.
+      const bad = ['broken', 'unsupported'].includes(p.compatibility?.status);
+      const state = !p.available ? 'no ' : bad ? 'old' : 'yes';
+      return `${state}  ${p.id.padEnd(12)} ${(p.version ?? '').padEnd(14)} ${[bad ? p.compatibility.message : null, p.note].filter(Boolean).join(' Also: ')}`;
+    });
     return { ok: true, data: found, lines };
   },
 };
