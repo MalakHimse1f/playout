@@ -133,7 +133,7 @@ export function createOutside({ onOpenScreen } = {}) {
     const permissionName = a.rows.find((r) => r.limits?.permission)?.limits.permission ?? a.decision.title.toLowerCase();
     const appName = getState().project?.settings?.name ?? 'the app';
     const asks = C.needsPermission(a.rows);
-    const screenFor = (c) => screens.find((s) => s.id === c.screen) ?? screens.find((s) => s.scenarios.includes(c.id)) ?? screens.find((s) => s.scenarios.includes(a.decision.id)) ?? null;
+    const screenFor = (c) => screens.find((s) => s.id === c.screen) ?? screens.find((s) => s.id === c.id) ?? screens.find((s) => s.scenarios.includes(a.decision.id)) ?? null;
     return h('div.cp-perm',
       asks ? h('div.cp-sys', { attrs: { 'aria-label': 'System permission sheet, illustrative' } },
         h('div.cp-sheet', h('b', `Allow “${appName}” to read ${permissionName}?`), h('p', 'Your data is used to show this feature.'),

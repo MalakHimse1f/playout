@@ -9,6 +9,7 @@ The decisions are made. Draw every screen of the slice, for every target and sta
 - `states`: each target and state to draw, with its size class and the platform rules that apply to it.
 - `catalog`: the wireframe nodes this project can use and what each is built with.
 - `ground`: the project's navigation and conventions.
+- `Additions from Ask in slice 1`, when there are any: each addition's decision, what each target supports, its required outcomes (granted, denied, partial, revoked, no data, unavailable) with their ids and Thens, and its surface frames. The surface frames are drawn by Playout from the surface kit, not by you.
 
 ## Do
 1. **Fixture first.** Write `fixture`: the sample data every wireframe shows and the built app shows in demo mode. Start it with `today` (an ISO date) and `weekday`. Small and realistic: one record for every case a scenario mentions, and no more. Every wireframe shows exactly this data: a drawn list holds every row the fixture gives that moment. If that is more rows than a drawing may hold, the fixture is too large. Make it smaller.
@@ -24,6 +25,7 @@ The decisions are made. Draw every screen of the slice, for every target and sta
 6. **Both kinds.** When the brief names two kinds of a thing (income and expenses, tasks and events), the fixture has both and the drawings show each kind wherever they differ: its row, its detail, its form with that kind chosen. The two details are one screen with different values: a row that applies to both kinds is on both, in the same place. Only a row with no meaning for one kind is left out there.
 7. **Flows.** One entry per tap that moves between screens: `from`, the `action` in words, `to`.
 8. `footing_line`: copy it from `ground`.
+9. **Additions from Ask.** An addition's decision is a scenario like any other: list its id on the screen it changes inside the app. For each outcome whose Then shows something in the app (manual entry after a denial, an explanation after access is revoked), draw that moment as its own screen entry whose `id` is the outcome's id (`cap-workout-read-revoked`), with the addition's decision id in its `scenarios`. Outcome ids are not scenario ids: never list them in `scenarios`. An outcome that only changes the surface outside the app needs no screen. Never draw the system permission prompt or a widget yourself: Playout draws both, and the operating system's wording is illustrative.
 
 ## Rules
 - Every scenario id appears in the `scenarios` of at least one screen. Every behavior the brief asks for can be seen on some screen.
