@@ -8,15 +8,16 @@ import story from '../../kits/templates/story.js';
 import * as shared from '../../kits/templates/shared.js';
 import { blockers, schedule } from './plan.js';
 import {
-  actor, allDecisions, allFacts, assumptions, conventionLines, effects, footingLine, measure, planOrders,
+  actor, allDecisions, allFacts, assumptions, conventionLines, effects, exceptionFor, footingLine, measure, planOrders,
   readyCheck, scenarios, slicePath, specVersion, standsOn, templateMissing, totals,
 } from './record.js';
 
 const BUILT_IN = { gwt, ears, story, checklist };
+const OVER_BUDGET = 'The work is on track to pass the slice budget';
 const STOP_AND_ASK = [
   'A scenario cannot be met as written',
   'The change needs something in a sign-off area that is not signed off',
-  'The work is on track to pass the slice budget',
+  OVER_BUDGET,
   'A state turns up that no scenario or convention covers',
 ];
 
@@ -330,6 +331,30 @@ function handoffLine(record) {
   return `Handed off by ${handoff.by} on ${day(handoff.at)}, spec version ${handoff.version}.${accepted}`;
 }
 
+/** The exception slice 1 relies on: only when it is over the allowance, and one covers by how much. */
+const allowedOver = (record, size) => (size.over ? exceptionFor(record, size.over) : undefined);
+
+function sizeLine(record, size) {
+  if (size.allowance === null) return amount(size.slice1, size.unit);
+  const allowed = allowedOver(record, size);
+  const why = allowed ? `, over the limit with an exception from ${allowed.by} (engineering): ${oneLine(allowed.why).replace(/\.$/, '')}` : '';
+  return `${size.slice1} of ${amount(size.allowance, size.unit)}${why}`;
+}
+
+// A sheet, alert or dialog over another screen is the same in a wide state, but what is beneath it is not.
+function stateList(screen, screens) {
+  const listed = screen.states.map((x) => {
+    const here = `${x.target}/${x.state}`;
+    if (!x.same_as) return here;
+    const drawn = screen.states.find((s) => s.screen && `${s.target}/${s.state}` === x.same_as)?.screen;
+    if (!drawn?.over) return `${here} as ${x.same_as}`;
+    const moment = [drawn.sheet && 'sheet', drawn.alert && (drawn.alert.style === 'dialog' ? 'dialog' : 'alert')].filter(Boolean).join(' and ');
+    const beneath = screens.find((s) => s.id === drawn.over)?.name ?? drawn.over;
+    return `${here}: the same ${moment} as ${x.same_as}, over ${beneath} as drawn for ${here}`;
+  });
+  return listed.join(listed.some((text) => text.includes(',')) ? '; ' : ', ');
+}
+
 /** Everything a template can name. */
 export function contextOf(record, project) {
   const now = scenarios(record, 1);
@@ -353,11 +378,7 @@ export function contextOf(record, project) {
       .map((d) => ({ title: d.title, slice, choices: names(d.options) })))
       .filter((o, i, all) => all.findIndex((x) => x.title === o.title) === i),
     outOfScope: outOfScopeList(record, project, decided, later),
-    screens: (layout?.screens ?? []).map((s) => ({
-      name: s.name,
-      route: s.route,
-      states: s.states.map((x) => `${x.target}/${x.state}${x.same_as ? ` as ${x.same_as}` : ''}`).join(', '),
-    })),
+    screens: (layout?.screens ?? []).map((s) => ({ name: s.name, route: s.route, states: stateList(s, layout.screens) })),
     parts: (layout?.parts ?? []).map((p) => ({ name: p.name, id: p.id, builtWith: p.built_with, footing: p.footing })),
     settled: settledList(record),
     comments: commentList(record, 'settled'),
@@ -369,7 +390,6 @@ export function contextOf(record, project) {
     assumptions: confirmList(record),
   };
   const flags = Object.fromEntries(Object.entries(lists).map(([name, list]) => [`has${capitalize(name)}`, list.length > 0]));
-  const unit = size.unit;
   return {
     ...lists,
     ...flags,
@@ -378,7 +398,7 @@ export function contextOf(record, project) {
     summary: summaryOf(record),
     footing: footingLine(record),
     sliceCount: later.length ? 2 : 1,
-    size: size.allowance === null ? amount(size.slice1, unit) : `${size.slice1} of ${amount(size.allowance, unit)}`,
+    size: sizeLine(record, size),
     readyResult: check.every((l) => l.pass) ? 'passed' : 'not passed',
     failing: check.filter((l) => !l.pass),
     handoff: handoffLine(record),
@@ -680,8 +700,13 @@ export function renderBrief(record, project) {
     ...(s.standIn ? [`   Note: a stand-in. Keep it simple. ${s.fullName} is planned for ${c.words.slice} 2.`] : []),
     '',
   ]).slice(0, -1);
-  const stop = [...new Set([...STOP_AND_ASK, ...(project.playbook?.stop ?? []), ...planOrders(record).flatMap((o) => o.stop)])];
-  const { allowance } = totals(record, project);
+  const size = totals(record, project);
+  const { allowance } = size;
+  // Past an excepted limit "the slice budget" would stop the work at once: it is the slice's own size that counts.
+  const ours = allowedOver(record, size)
+    ? STOP_AND_ASK.map((text) => (text === OVER_BUDGET ? `The work is on track to pass the ${amount(size.slice1, unit)} this ${c.words.slice} is sized at` : text))
+    : STOP_AND_ASK;
+  const stop = [...new Set([...ours, ...(project.playbook?.stop ?? []), ...planOrders(record).flatMap((o) => o.stop)])];
   const lines = [
     c.footing,
     '',

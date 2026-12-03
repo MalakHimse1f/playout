@@ -523,6 +523,9 @@ export function locked(record, decisionId) {
 
 const quoted = (titles) => titles.map((t) => `"${t}"`).join(', ');
 
+/** The exception that lets slice 1 be this far over the allowance, if there is one. */
+export const exceptionFor = (record, over) => record.exceptions.find((x) => x.over === null || x.over >= over);
+
 /** The ready check for slice 1, line by line: [{ id, label, pass, detail }]. */
 export function readyCheck(record, project) {
   const line = (id, label, problems, fine) => ({ id, label, pass: problems.length === 0, detail: problems.join('; ') || fine });
@@ -542,7 +545,7 @@ export function readyCheck(record, project) {
     if (record.orders[o.id]?.state === 'question') open.push(`A question is open on "${o.title}"`);
   }
 
-  const excepted = record.exceptions.find((x) => x.over === null || x.over >= size.over);
+  const excepted = exceptionFor(record, size.over);
   const amount = size.allowance === null ? `${size.slice1} ${size.unit}. No allowance is set` : `${size.slice1} of ${size.allowance} ${size.unit}`;
   const tooBig = size.over && !excepted ? [`${amount}: ${size.over} over`] : [];
 

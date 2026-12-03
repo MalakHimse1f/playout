@@ -133,6 +133,7 @@ scenarios(record, slice)                         // decided scenarios: { id, kin
                                                  // as { id, kind: 'settled', title: text, given, when, then, source, cost, screen, states: [], flags: [] }
 assumptions(record)                              // every `assumed` footing the slice relies on
 readyCheck(record, project)                      // [{ id, label, pass, detail }]
+exceptionFor(record, over)                       // the exception that allows slice 1 to be `over` its allowance, or undefined
 specVersion(record)                              // short hash of what slice 1 decided
 templateMissing(project)                         // why there is no spec template to write with, or null
 ```

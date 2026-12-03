@@ -298,3 +298,43 @@ test('a corrected price of a scenario by convention is the one written', () => {
   assert.equal(line.cost, '3 days');
   assert.match(renderSpec(priced, project()), /10\.5 of 10 days/);
 });
+
+test('a slice over the allowance says who allowed it and why, in the brief and in the spec', () => {
+  const small = (n) => project({}, { allowance: { n } });
+  const allowed = R.grantException(record(), 'The streak work ships whole.', eng, small(5)).record;
+  const line = '8 of 5 days, over the limit with an exception from Dev (engineering): The streak work ships whole';
+  const brief = renderBrief(allowed, small(5));
+  assert.ok(brief.includes(`\nSize: ${line}. The limit for one slice is 5 days.\n`), brief);
+  assert.ok(brief.includes('- The work is on track to pass the 8 days this slice is sized at\n'), brief);
+  assert.doesNotMatch(brief, /pass the slice budget/);
+  for (const template of BUILT_IN) assert.ok(renderSpec(allowed, { ...small(5), playbook: { ...small(5).playbook, template } }).includes(`${line}. Ready check: passed.`), template);
+
+  // No exception, or one for less than the slice is over by now: nothing was allowed.
+  const short = R.grantException(record(), 'One day.', eng, small(7)).record;
+  for (const r of [record(), short]) {
+    const out = renderBrief(r, small(5));
+    assert.match(out, /\nSize: 8 of 5 days\. The limit for one slice is 5 days\.\n/);
+    assert.match(out, /- The work is on track to pass the slice budget\n/);
+  }
+  // Inside the allowance an old exception says nothing.
+  assert.match(renderBrief(allowed, project()), /\nSize: 8 of 10 days\. The limit for one slice is 10 days\.\n/);
+});
+
+test('where only the sheet of a moment is the same, the screen list says so and names what is beneath', () => {
+  const states = (kind) => ['closed', 'open-landscape']
+    .map((state) => `duo/${state}: the same ${kind} as iphone/portrait, over Today as drawn for duo/${state}`);
+  const listed = (kind) => ['iphone/portrait', ...states(kind)].join('; ');
+  const brief = renderBrief(record(), project());
+  assert.ok(brief.includes(`- Screen New habit (\`/habits/new\`): ${listed('sheet')}\n`), brief);
+  assert.ok(renderSpec(record(), project()).includes(`- New habit (/habits/new): ${listed('sheet')}\n`));
+  // A screen that is not drawn over another reads as before.
+  assert.ok(brief.includes('- Screen One habit (`/habits/run`): iphone/portrait, duo/closed as iphone/portrait, duo/open-landscape\n'), brief);
+
+  for (const [style, kind] of [['dialog', 'dialog'], ['alert', 'alert'], [undefined, 'alert']]) {
+    const r = record();
+    const { screen } = r.stage.layout.screens.find((s) => s.id === 'habit-form').states[0];
+    delete screen.sheet;
+    screen.alert = { title: 'Discard it?', ...(style ? { style } : {}), actions: [] };
+    assert.ok(renderBrief(r, project()).includes(listed(kind)), `${style}: ${kind}`);
+  }
+});
