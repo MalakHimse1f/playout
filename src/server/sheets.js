@@ -1,6 +1,7 @@
 // The pictures a person reviews: wireframes as PNG files, contact sheets,
 // and wireframes beside screenshots of the built app.
 
+import { screenLibrary } from '../core/library.js';
 import { readFile, readdir, writeFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -73,7 +74,7 @@ export async function renderWires(layout, { outDir, states, notes = false, scale
     try {
       const screen = resolveWire(entry, target, state, layout);
       if (!screen) throw new Error(`Screen "${entry.id}" has no wireframe for ${target}/${state}.`);
-      const opts = { notes, ...componentPaint({ ...layout, componentKit }, target), deviceKit: layout.deviceKits?.[target]?.kit };
+      const opts = { notes, ...componentPaint({ ...layout, componentKit }, target), deviceKit: layout.deviceKits?.[target]?.kit, library: screenLibrary(layout, entry, target) };
       const size = frameSize(target, state, screen, opts);
       const width = Math.ceil(size.w * DV.EM);
       const height = Math.ceil(size.h * DV.EM) + (kitLabel ? 25 : 0);

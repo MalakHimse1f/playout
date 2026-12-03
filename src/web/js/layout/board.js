@@ -332,7 +332,7 @@ export function createBoard({ onOpen, onAdjust, tools = [], unfold = false }) {
     data.cols.map((c) => [c.key, builtOf(data.files, entry.id, c).shot]),
     entry.scenarios.map((id) => data.index.get(id)?.n ?? null),
     data.layout.parts.length,
-    data.layout.studio?.edits, data.layout.studio?.components, data.layout.appComponents, data.layout.componentKit, poseGuides,
+    data.layout.studio?.edits, data.layout.studio?.components, data.layout.studio?.library, data.layout.libraryKit, data.layout.appComponents, data.layout.componentKit, poseGuides,
   ]);
 
   function update(next) {

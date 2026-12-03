@@ -2,6 +2,7 @@
 // Operations return { record, log }: a new record and the line to append to log.jsonl.
 // Nothing here mutates its input or reads a clock: dates arrive as `who.at`.
 
+import { libraryComponent, screenComponents } from './library.js';
 import { optionExcludedByEngineering } from './engineering-refs.js';
 import { DV } from '../../kits/devices/devices.js';
 import { PLATFORMS, TEXT_FIXES, WIDTHS, componentChoicesFor, platformOf, siblingLists } from './layout-studio.js';
@@ -1154,6 +1155,12 @@ export const specVersion = (record) => {
   const values = scenarios(record, 1).map((s) => [s.id, s.option ?? null, s.given, s.when, s.then, s.states]);
   if (record.targets?.length) values.push(['targets', record.targets]);
   if (studio?.edits?.length || Object.keys(studio?.components ?? {}).length) values.push([studio.edits ?? [], studio.components ?? {}]);
+  const library = record.stage.layout?.screens.flatMap((screen) => {
+    const ids = screenComponents(record.stage.layout, screen);
+    return ids.length ? [[screen.id, ids]] : [];
+  });
+  const bindings = record.stage.layout?.parts.flatMap((part) => part.library ? [[part.id, part.library]] : []);
+  if (library?.length || bindings?.length) values.push(['library', library, bindings]);
   return hash(JSON.stringify(values));
 };
 
@@ -1308,6 +1315,15 @@ export function editLayout(record, request, who, project) {
   if (kind === 'undo') {
     if (!undo.length) refuse('There is no layout change to undo.');
     next = { ...next, edits: undo.at(-1), undo: undo.slice(0, -1) };
+  } else if (kind === 'library') {
+    const item = libraryComponent(request.component);
+    if (!entry || !item || typeof value !== 'boolean') refuse('Choose a screen and a library component.');
+    if (screenComponents(layout, entry).includes(item.id) === value) refuse('The screen already has that component choice.');
+    const choices = { ...previous.library?.[screen] };
+    if (Boolean(entry.library?.includes(item.id)) === value) delete choices[item.id];
+    else choices[item.id] = value;
+    next.library = { ...previous.library, [screen]: choices };
+    Object.assign(clean, { screen, component: item.title, value });
   } else if (kind === 'component') {
     if (!Object.hasOwn(PLATFORMS, platform) || !layout.parts.some((item) => item.id === part)) refuse('Choose a component and platform from this layout.');
     const key = `${platform}/${part}`;
@@ -1356,6 +1372,12 @@ export function applyStage(record, stageName, output, who = { by: 'agent', seat:
   const args = { stage: stageName };
   return operate(record, who, 'stage', args, (next) => {
     next.stage[stageName] = structuredClone(output);
+    if (stageName === 'layout' && record.stage.layout?.studio?.library) {
+      const previous = record.stage.layout.studio.library;
+      const library = Object.fromEntries(output.screens
+        .filter((screen) => Object.hasOwn(previous, screen.id)).map(({ id }) => [id, previous[id]]));
+      next.stage.layout.studio = { library };
+    }
     sweep(next);
     if (stageName === 'layout') next.layoutFor = layoutVersion(from);
     if (stageName === 'plan') next.orders = {}; // other work orders, even under the same ids

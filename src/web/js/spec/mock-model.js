@@ -18,8 +18,8 @@ function before(record, path, decision, after, draw) {
 }
 
 /** A drawing that is already there: the Then happens on it without changing what it is made of. */
-const standing = ({ target, state, screen, under }) => {
-  const same = { screen, under: under ?? null };
+const standing = ({ target, state, screen, under, library }) => {
+  const same = { screen, under: under ?? null, ...(library?.ids.length ? { library } : {}) };
   return { type: 'screen', target, state, before: same, after: same };
 };
 
@@ -28,11 +28,14 @@ function picture(view, settings, scenario, draw) {
   const decision = scenario.kind === 'settled' ? null : allDecisions(record).find((d) => d.id === scenario.id);
   const wire = decision?.options.find((o) => o.id === scenario.option)?.wire;
   if (wire) {
+    const laidOut = draw.covering(scenario.id);
+    const library = laidOut?.library;
     const { target, state } = draw.drawnIn(decision, settings);
     return {
       type: 'screen', target, state,
       before: before(record, view.path, decision, wire, draw),
-      after: { screen: wire, under: wire.over ? draw.underFor(record, wire.over) : null },
+      after: { screen: wire, under: wire.over ? draw.underFor(record, wire.over) : null,
+        ...(library?.ids.length ? { library: { ...library, target } } : {}) },
     };
   }
   const shown = draw.covering(scenario.id);

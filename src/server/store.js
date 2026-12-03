@@ -131,7 +131,7 @@ export function listProjects() {
   return readJson(registryFile(), { projects: [] }).projects;
 }
 
-export function defaultSettings({ name, kit = 'swiftui', targets = ['iphone'], repo = '.' } = {}) {
+export function defaultSettings({ name, kit = null, targets = ['iphone'], repo = '.' } = {}) {
   return {
     v: 1,
     name,

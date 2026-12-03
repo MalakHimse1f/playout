@@ -62,7 +62,7 @@ test('providers and kits', async (t) => {
   const iphone = kits.devices.find((d) => d.id === 'iphone');
   assert.equal(iphone.name, 'iPhone 17');
   assert.deepEqual(iphone.states.map((s) => s.id), ['portrait', 'landscape']);
-  assert.ok(kits.components.some((c) => c.id === 'swiftui' && c.name));
+  assert.deepEqual(kits.components.map(({ id }) => id), ['swiftui', 'compose-material3', 'mui', 'shadcn']);
   assert.deepEqual([...kits.templates].sort(), ['checklist', 'ears', 'gwt', 'story']);
 });
 
@@ -110,7 +110,7 @@ test('adding a project says whether it was created or one that is there was open
   const dir = tempDir(t);
   assert.equal((await add({ name: 'Mine', dir })).json.outcome, 'created');
   const reopened = await add({ name: 'Other name', dir, kit: null });
-  assert.deepEqual([reopened.json.outcome, reopened.json.name, reopened.json.settings.kit], ['opened an existing project', 'Mine', 'swiftui']);
+  assert.deepEqual([reopened.json.outcome, reopened.json.name, reopened.json.settings.kit], ['opened an existing project', 'Mine', null]);
   assert.equal((await add({ name: 'Bad', kit: '' })).status, 400);
 });
 
@@ -598,4 +598,22 @@ test('a folder for a new project is made when asked for, one level only', async 
   const taken = await add({ name: 'File', dir: file, create: true });
   assert.equal(taken.status, 400);
   assert.equal(taken.json.missing, undefined);
+});
+
+test('adding a library component to a screen updates the saved feature and the exported spec', async (t) => {
+  const { server, p, f, base } = await world(t, { ready: true, deps: {
+    layoutMeasure: async (_record, _project, layouts) => layouts.map(() => ({ states: 2, issues: [], notes: [] })),
+  } });
+  const before = (await call(server, 'GET', base)).json.record;
+  const screen = before.stage.layout.screens[0];
+  const request = (value) => ({ op: 'layoutStudio', args: [{ kind: 'library', screen: screen.id, component: 'bottom-sheet', value }] });
+  const put = (value) => call(server, 'POST', `${base}/op`, { body: request(value) });
+  const spec = () => call(server, 'GET', `/files/${p}/${f}/out/spec.md`);
+
+  const added = await put(true);
+  assert.equal(added.status, 200, added.text);
+  assert.equal(added.json.record.stage.layout.studio.library[screen.id]['bottom-sheet'], true);
+  assert.ok((await spec()).text.includes(`${screen.name}: Bottom sheet (.sheet)`));
+  assert.equal((await put(false)).status, 200);
+  assert.doesNotMatch((await spec()).text, /Bottom sheet \(\.sheet\)/);
 });

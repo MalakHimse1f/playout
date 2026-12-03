@@ -3,6 +3,8 @@
 // Right: what the drawing rests on, or the screen's route, set-up, scenarios and parts.
 // Before there is a layout: what it needs, the run, and what went wrong.
 
+import { DV } from '/kits/devices/devices.js';
+import { libraryKit } from '/core/library.js';
 import { kitLabel } from '/core/kit-checks.js';
 import { layoutComments } from '../comments/steps.js';
 import { badge, threadsOn } from '../decide/threads.js';
@@ -16,6 +18,7 @@ import { infoCard, infoCardDisclosure } from '../layout/info-card.js';
 import { layoutDeviceSwitches } from '../targets/picker.js';
 import { byException, readyWords } from '../layout/words.js';
 import { clear, dialog, enter, h, icon, keys, leave, menu, modKey, plural, reducedMotion, spring, swap } from '../ui.js';
+import { openComponentLibrary } from '../views/library.js';
 import { agentsLine } from './common.js';
 
 const travel = spring(170, 20);
@@ -72,7 +75,7 @@ export default {
       const savedLayout = view?.record.stage.layout;
       if (!savedLayout) return null;
       const kit = s.feature?.componentKit;
-      const layout = { ...savedLayout, appComponents: s.feature?.layoutComponents,
+      const layout = { ...savedLayout, libraryKit: libraryKit(kit), appComponents: s.feature?.layoutComponents,
         ...(kit?.kit && kit.status !== 'legacy' ? { componentKit: kit.kit, kitStatus: kitLabel(kit) } : {}) };
       const all = columns(view.record, s.project?.settings);
       const index = scenarioIndex(view);
@@ -97,6 +100,7 @@ export default {
       if (!trialKey && change.kind !== 'check') trials.clear();
       busy = false;
       if (!disposed) paintStudioRight();
+      return reply;
     }
 
     function paintStudioRight() {
@@ -110,6 +114,16 @@ export default {
       open: (screen, col) => open(screen, col, { adjust: true, how: close ? 'replace' : 'push' }),
       trial: (key, change) => studioAction(change, key), apply: studioAction });
     const components = (platform) => componentsPanel(ctx, platform);
+    function library(screen, target, pose) {
+      const { feature, me, job } = state.get();
+      const chosen = new Set(data.all.map((column) => column.target));
+      const devices = DV.targets.filter(({ id }) => chosen.has(id)).map((device) => {
+        const kit = feature?.deviceKits?.[device.id]?.kit;
+        return kit ? { ...DV.buildTarget(kit), kit } : device;
+      });
+      return openComponentLibrary({ layout: data.layout, screen, devices, initialTarget: target, initialPose: pose,
+        change: me?.owner === false || job?.state === 'running' ? undefined : studioAction });
+    }
 
     const builtCount = (screen = null) => {
       const screens = screen ? [screen] : data.layout.screens;
@@ -465,7 +479,7 @@ export default {
         board.el.classList.add('behind');
         board.el.inert = true;
         banners.hidden = true;
-        close = createCloseUp({ ctx, host: body, right, onBack: () => back(), onPlace: place, studio: { check, apply: studioAction, components } });
+        close = createCloseUp({ ctx, host: body, right, onBack: () => back(), onPlace: place, studio: { check, apply: studioAction, components, library } });
         if (!reducedMotion()) close.el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: 'ease-out' });
       }
       close.show(forClose(), screenId, key, rect);
@@ -550,7 +564,8 @@ export default {
         const unfold = !saved.opened && !query() && data.all.some(({ target }) => ['duo', 'android-fold'].includes(target));
         saved.opened = true;
         board = createBoard({ unfold, onOpen: (id, c, el) => open(id, c, { from: el }),
-          onAdjust: (id, c, el) => open(id, c, { from: el, adjust: true }), tools: [countChip, scenarioBtn] });
+          onAdjust: (id, c, el) => open(id, c, { from: el, adjust: true }),
+          tools: [countChip, scenarioBtn, h('button.btn.sm', { type: 'button', onclick: () => library() }, 'Component library')] });
         body.replaceChildren(board.el);
         paintTools();
         board.update(forBoard());

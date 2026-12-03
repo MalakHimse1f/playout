@@ -1,60 +1,144 @@
-// The component library: the most common UI components, each with its real name in each kit and a mock
-// on each device it applies to. A mock shows the shape and the place on screen. It runs no animation.
+import { DV } from '/kits/devices/devices.js';
+import { components, kits, libraryComponent, nameFor, placement, screenComponents, sheetSources } from '/core/library.js';
+import { frameSize, renderFrame } from '/core/wire.js';
+import { formPicker } from '../controls.js';
+import { clear, dialog, h } from '../ui.js';
 
-import DV from '/kits/devices/devices.js';
-import { LIBRARY, applicable, mockHtml } from '/core/library.js';
-import { clear, h } from '../ui.js';
+const groupNames = [...new Set(components.map(({ group }) => group))];
+const choice = { id: '', name: 'No kit' };
 
-const FIGURE_WIDTH = 200; // px, for the width of a device mock in the library
-
-// One mock on a device, scaled to FIGURE_WIDTH. The mock is in em units, so the font size sets its scale.
-function figure(component, target, state, label) {
-  const size = DV.size(target, state);
-  const fig = h('figure.lib-fig', {
-    style: `width:${FIGURE_WIDTH}px;height:${Math.round(size.h * FIGURE_WIDTH / size.w)}px;font-size:${FIGURE_WIDTH / size.w}px`,
-  });
-  fig.innerHTML = mockHtml(component, target, state);
-  return h('div.lib-device', fig, h('figcaption', label));
+function sourceFor(id, kit, target, mode) {
+  if (!kit) return null;
+  if (kit === 'swiftui' && id === 'side-panel') return sheetSources.inspector;
+  if (id !== 'bottom-sheet' && id !== 'side-panel') return kits[kit].source;
+  if (kit === 'swiftui' && target === 'duo') return sheetSources.duo;
+  if (kit === 'swiftui' && mode === 'cover') return sheetSources.compact;
+  return sheetSources[kit] ?? kits[kit].source;
 }
 
-// The first state of a device where the component applies. A device with several states shows that one.
-function firstState(component, target) {
-  return target.states.find((s) => applicable(component, target.id, s.id)) ?? null;
+const sample = { body: [{ t: 'text', text: 'Overview' }, { t: 'text', text: 'Your items' },
+  { t: 'list', c: [{ t: 'row', title: 'First item' }, { t: 'row', title: 'Second item' }] }] };
+
+function specimen(id, target, pose, kit, deviceKit) {
+  const opts = { library: { ids: [id], target, kit }, deviceKit };
+  const { w, h: height } = frameSize(target, pose, sample, opts);
+  const frame = h('div.lib-device', { attrs: { 'aria-hidden': 'true' } });
+  frame.innerHTML = renderFrame(target, pose, sample, opts);
+  // A single variable sizes the drawing with both height and width limits.
+  frame.style.setProperty('--lib-fit', `min(calc((100cqw - 28px) / ${w}), calc(var(--lib-preview-height) / ${height}), 15px)`);
+  return frame;
 }
 
-function componentCard(component) {
-  const names = Object.entries(LIBRARY.kits).map(([kitId, kitName]) => {
-    const name = component.names[kitId];
-    return h('li', h('span.lib-kit', kitName), ' ', name ? h('code', name) : h('span.lib-none', 'No component'));
-  });
-  const devices = DV.targets.flatMap((target) => {
-    const state = firstState(component, target);
-    if (!state) return [];
-    const stateCount = target.states.filter((s) => applicable(component, target.id, s.id)).length;
-    const label = `${target.name} · ${state.label}${stateCount > 1 ? ` (${stateCount} states)` : ''}`;
-    return [figure(component, target.id, state.id, label)];
-  });
-  return h('article.lib-card', { id: component.id },
-    h('h3', component.title),
-    h('p.lib-purpose', component.purpose),
-    h('p.lib-shape-text', component.shape),
-    h('ul.lib-names', ...names),
-    ...(component.notes ?? []).map((note) => h('p.lib-note', note)),
-    h('div.lib-devices', ...devices),
-  );
+export function libraryBrowser({ layout, screen, devices = DV.targets, initialTarget, initialPose, change } = {}) {
+  let kit = layout?.libraryKit ?? '';
+  let at = screen?.id ?? layout?.screens[0]?.id;
+  let target = initialTarget ?? devices[0]?.id ?? DV.targets[0].id;
+  let pose = initialPose ?? (devices.find(({ id }) => id === target) ?? DV.targets[0]).states[0]?.id;
+  let id = 'bottom-sheet';
+  let busy = false;
+  const filters = h('div.lib-filters');
+  const list = h('nav.lib-list', { attrs: { 'aria-label': 'Components' } });
+  const preview = h('section.lib-preview');
+  const result = h('p.lib-status', { attrs: { role: 'status' } });
+  const root = h('div.lib-browser', filters, h('div.lib-workspace', list, preview));
+  const label = (name, input) => h('div.lib-filter', h('span', name), input);
+  const device = () => devices.find((item) => item.id === target) ?? DV.targets[0];
+  const current = () => layout?.screens.find(({ id: key }) => key === at);
+
+  function chooseTarget(next) {
+    target = next;
+    pose = device().states[0]?.id;
+  }
+
+  function paintFilters() {
+    clear(filters,
+      layout && !screen ? label('Screen', formPicker('lib-screen', 'Screen', layout.screens, at, (next) => {
+        at = next; paintList(); paintPreview();
+      })) : null,
+      !layout ? label('Component kit', formPicker('lib-kit', 'Component kit', [choice, ...Object.entries(kits).map(([id, { name }]) => ({ id, name }))], kit, (next) => {
+        kit = next;
+        const match = kit && kits[kit].targets[0];
+        if (match && !kits[kit].targets.includes(target)) chooseTarget(match);
+        paintFilters(); paintPreview();
+      })) : null,
+      label('Device', formPicker('lib-device', 'Device', devices, target, (next) => {
+        chooseTarget(next); paintFilters(); paintPreview();
+        filters.querySelector('[data-k="lib-device"]')?.focus({ preventScroll: true });
+      })),
+      label('Pose', formPicker('lib-pose', 'Pose', device().states.map(({ id, label }) => ({ id, name: label })), pose, (next) => {
+        pose = next; paintPreview();
+      })));
+  }
+
+  function paintList(focus = false) {
+    const added = current() ? screenComponents(layout, current()) : [];
+    clear(list, groupNames.map((group) => h('div.lib-group',
+      h('h3', group),
+      components.filter((item) => item.group === group).map((item) =>
+        h('button.lib-option', { type: 'button', data: { component: item.id }, attrs: { 'aria-pressed': String(id === item.id) },
+          onclick() { id = item.id; paintList(true); paintPreview(); } },
+        h('span', item.title), added.includes(item.id) ? h('small', 'Added') : null)))));
+    if (focus) {
+      const active = list.querySelector('[aria-pressed="true"]');
+      active?.focus({ preventScroll: true });
+      active?.scrollIntoView({ block: 'nearest' });
+    }
+  }
+
+  function paintPreview() {
+    const item = libraryComponent(id);
+    const localKit = device()?.kit;
+    const { regions } = localKit ? DV.viewportForKit(localKit, pose) : DV.viewport(target, pose);
+    const shown = placement(id, target, regions, kit);
+    const name = nameFor(id, kit, target);
+    const source = name && sourceFor(id, kit, target, shown.mode);
+    const added = current() && screenComponents(layout, current()).includes(id);
+    const symbol = { bottom: '↑', side: '←', left: '→', away: '↔', anchor: '·', center: '·' }[shown.entry];
+    const action = current() && change ? h('button.btn.sm.pri', { type: 'button', disabled: busy,
+      onclick: async () => {
+        const screenId = at, component = id;
+        busy = true;
+        paintPreview();
+        try {
+          const updated = await change({ kind: 'library', screen: screenId, component, value: !added });
+          if (updated?.record?.stage.layout) {
+            layout = updated.record.stage.layout;
+            result.textContent = added ? `${item.title} removed.` : `${item.title} added.`;
+          }
+        } finally {
+          busy = false;
+          paintList();
+          paintPreview();
+          preview.querySelector('.lib-actions button')?.focus({ preventScroll: true });
+        }
+      } }, added ? 'Remove from screen' : 'Add to screen') : null;
+    clear(preview,
+      h('div.lib-detail', h('h2', item.title), h('p', item.description),
+        name ? h('p.lib-api', h('span', kits[kit].name), h('code', name)) :
+          kit && kits[kit].targets.includes(target) ? h('p.lib-no-match', `No direct match in ${kits[kit].name}.`) : null),
+      h('figure.lib-figure', h('div.lib-stage.dots', specimen(id, target, pose, kit, localKit)),
+        h('figcaption', symbol ? h('span.lib-direction', { attrs: { 'aria-hidden': 'true' } }, symbol) : null, shown.caption,
+          shown.coverBar ? ' · Controls on the side' : null)),
+      source ? h('a.lk.lib-source', { href: source, target: '_blank', rel: 'noopener noreferrer' }, 'Platform reference') : null,
+      action ? h('div.lib-actions', action, result) : null);
+  }
+
+  paintFilters();
+  paintList();
+  paintPreview();
+  return root;
+}
+
+export function openComponentLibrary(options) {
+  return dialog({ title: 'Component library', sub: options.screen?.name, wide: true, cls: 'lib-dialog',
+    body: libraryBrowser(options), actions: [{ label: 'Done' }] });
 }
 
 export function mountLibrary(root) {
-  const groups = [...new Set(LIBRARY.components.map((c) => c.group))];
-  clear(root, h('section.lib',
-    h('header.lib-head',
-      h('h2', 'Component library'),
-      h('p', 'The most common components, each named once. The names come from SwiftUI, Jetpack Compose Material 3, MUI and shadcn/ui. A mock shows where the component sits on each device.'),
-    ),
-    ...groups.map((group) => h('section.lib-group',
-      h('h2.lib-group-title', group),
-      ...LIBRARY.components.filter((c) => c.group === group).map(componentCard),
-    )),
-  ));
+  document.title = 'Component library · Playout';
+  clear(root, h('main.lib-page.dots', h('div.lib-shell',
+    h('header.lib-header', h('a.lk', { href: '/' }, 'Projects'), h('h1', 'Component library'),
+      h('p', 'Browse common patterns and see how they fit different devices. Add them to a screen in Layout.')),
+    libraryBrowser())));
   return () => clear(root);
 }

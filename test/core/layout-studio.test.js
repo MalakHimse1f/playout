@@ -63,7 +63,7 @@ test('arrangements preserve same_as drawings and are part of the spec and work o
 test('an open measured issue blocks readiness and a feature component takes precedence', () => {
   const base = load('record');
   const part = 'week-strip';
-  const team = { id: 'team/week', name: 'TeamWeek', builtWith: 'Atlas.Week' };
+  const team = { id: 'team/week', name: 'TeamWeek', builtWith: 'Atlas.Week', approved: true };
   const app = { id: 'app/week', name: 'AppWeek', builtWith: 'AppWeek' };
   const next = edit(base, { kind: 'component', platform: 'ios', part, value: team });
   next.stage.layout.studio.check = { states: 11, issues: [{ screen: 'today', part, target: 'iphone', state: 'portrait', detail: '5 pt cut off' }] };

@@ -215,9 +215,10 @@ export const STAGES = {
   layout: {
     footing_line: 'string',
     fixture: 'any',                        // the sample data every wireframe and the app's demo mode show: { today, weekday, ... }
-    parts: [{ id: 'id', name: 'string', node: 'string', built_with: 'string', footing: FOOTING }],
+    parts: [{ id: 'id', name: 'string', node: 'string', built_with: 'string', footing: FOOTING, 'library?': 'id' }],
     screens: [{
       id: 'id', name: 'string', route: 'string', scenarios: ['id'],
+      'library?': ['id'],                  // optional static patterns placed by the library
       'setup?': 'string',                  // what demo mode sets up for this route beyond the fixture: the case, the selection, what is presented
       states: [{ target: 'string', state: 'string', 'same_as?': 'string', 'screen?': ['ref', 'Screen'] }],
     }],

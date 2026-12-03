@@ -1,44 +1,44 @@
-/* The component library page. Black, white and gray only. No left-edge borders. */
-.lib { max-width: 1180px; margin: 0 auto; padding: 24px 16px 64px; color: #111; background: #fff; font: 15px/1.5 system-ui, sans-serif; }
-.lib h2 { font-size: 22px; margin: 0 0 8px; }
-.lib-head p { color: #555; max-width: 62ch; margin: 0 0 24px; }
-.lib-group { margin-top: 32px; }
-.lib-group-title { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: #666; margin-bottom: 12px; }
-.lib-card { background: #f4f4f4; border-radius: 12px; padding: 16px; margin-bottom: 16px; }
-.lib-card h3 { font-size: 18px; margin: 0 0 4px; }
-.lib-purpose { margin: 0 0 4px; }
-.lib-shape-text { color: #555; margin: 0 0 8px; }
-.lib-names { list-style: none; padding: 0; margin: 0 0 8px; display: grid; gap: 2px; }
-.lib-names li { display: flex; gap: 8px; flex-wrap: wrap; align-items: baseline; }
-.lib-kit { min-width: 13ch; color: #666; font-size: 13px; }
-.lib-none { color: #888; font-size: 13px; }
-.lib-names code { background: #fff; border-radius: 6px; padding: 1px 6px; font-size: 13px; }
-.lib-note { color: #666; font-size: 13px; margin: 4px 0 0; }
-.lib-devices { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 16px; align-items: flex-start; }
-.lib-device { display: grid; gap: 6px; justify-items: start; }
-.lib-device figcaption { font-size: 12px; color: #555; }
-.lib-fig { margin: 0; position: relative; overflow: hidden; background: #fff; border-radius: 10px; }
-.lib-mock { position: relative; }
-.lib-shape { position: absolute; background: #111; opacity: .85; border-radius: 6px; }
-.lib-shape.lib-sheet, .lib-shape.lib-column { background: #444; border-radius: 10px 10px 0 0; }
-.lib-shape.lib-bar { background: #222; border-radius: 0; }
-.lib-shape.lib-dialog { background: #222; border-radius: 12px; }
-.lib-shape.lib-toast { background: #333; border-radius: 8px; }
-.lib-shape.lib-fab { background: #111; border-radius: 50%; }
-.lib-shape.lib-popover { background: #333; border-radius: 10px; }
-@media (max-width: 600px) {
-  .lib { padding: 16px 16px 48px; }
-  .lib-devices { gap: 12px; }
+.lib-page { height: 100%; overflow: auto; background-color: var(--bg); }
+.lib-shell { max-width: 1100px; margin-inline: auto; padding: 32px clamp(14px, 4vw, 48px) 48px; }
+.lib-header { display: grid; justify-items: start; gap: 8px; margin-bottom: 22px; }
+.lib-header h1 { font-size: clamp(26px, 4vw, 40px); letter-spacing: -.035em; margin: 0; }
+.lib-header p { margin: 0; color: var(--muted, #5a5a5a); }
+.lib-browser { min-width: 0; }
+.lib-filters { display: flex; flex-wrap: wrap; gap: 10px 14px; margin-bottom: 14px; }
+.lib-filter { display: grid; gap: 4px; flex: 1 1 132px; max-width: 256px; min-width: 0; font-size: 12px; }
+.lib-filter .pk { width: 100%; }
+.lib-workspace { display: grid; grid-template-columns: minmax(154px, .37fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.lib-list, .lib-preview { border-radius: 14px; background: var(--paper, var(--card, #fff)); box-shadow: 0 0 0 1px var(--line, #ddd); min-width: 0; }
+.lib-list { display: grid; gap: 12px; padding: 10px; }
+.lib-group h3 { font-size: 12px; font-weight: 600; color: var(--muted, #5a5a5a); margin: 3px 8px 4px; }
+.lib-option { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 34px; gap: 6px; padding: 5px 8px; text-align: start; background: transparent; border: 0; color: inherit; border-radius: 7px; cursor: pointer; }
+.lib-option:hover, .lib-option[aria-pressed="true"] { background: color-mix(in srgb, currentColor 8%, transparent); }
+.lib-option:active { transform: scale(.98); }
+.lib-option small, .lib-no-match, .lib-status { color: var(--muted, #5a5a5a); }
+.lib-preview { padding: 16px; container-type: inline-size; }
+.lib-detail { display: grid; gap: 5px; margin-bottom: 12px; }
+.lib-detail h2 { margin: 0; font-size: 21px; }
+.lib-detail p { margin: 0; overflow-wrap: anywhere; }
+.lib-api { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-size: 13px; }
+.lib-api code { padding: 1px 5px; border-radius: 4px; background: color-mix(in srgb, currentColor 8%, transparent); }
+.lib-figure { margin: 0; display: grid; gap: 8px; }
+.lib-stage { --lib-preview-height: 390px; display: grid; place-items: center; min-height: 220px; padding: 14px; background-color: var(--bg); border-radius: 9px; }
+.lib-device { max-width: 100%; font-size: var(--lib-fit); }
+.lib-figure figcaption { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; font-size: 13px; }
+.lib-direction { font-size: 16px; font-weight: 700; }
+.lib-source { display: inline-block; margin-top: 8px; }
+.lib-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; }
+.lib-status { margin: 0; font-size: 13px; }
+.lib-dialog .lib-stage { --lib-preview-height: 260px; }
+.lib-dialog .lib-list { max-height: 425px; overflow-y: auto; }
+@media (max-width: 620px) {
+  .lib-shell { padding-top: 16px; }
+  .lib-workspace { grid-template-columns: minmax(0, 1fr); }
+  .lib-list, .lib-dialog .lib-list { max-height: 140px; grid-template-columns: repeat(2, minmax(0, 1fr)); overflow-y: auto; gap: 4px 8px; }
+  .lib-option { min-height: 34px; padding: 4px 6px; }
+  .lib-preview { padding: 10px; }
+  .lib-stage { --lib-preview-height: 220px; min-height: 140px; padding: 8px; }
+  .lib-dialog .lib-stage { --lib-preview-height: 188px; }
 }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .lib { color: #eee; background: #111; }
-  :root:not([data-theme="light"]) .lib-head p, :root:not([data-theme="light"]) .lib-shape-text { color: #aaa; }
-  :root:not([data-theme="light"]) .lib-card { background: #1c1c1c; }
-  :root:not([data-theme="light"]) .lib-names code { background: #111; color: #eee; }
-  :root:not([data-theme="light"]) .lib-fig { background: #222; }
-}
-:root[data-theme="dark"] .lib { color: #eee; background: #111; }
-:root[data-theme="dark"] .lib-head p, :root[data-theme="dark"] .lib-shape-text { color: #aaa; }
-:root[data-theme="dark"] .lib-card { background: #1c1c1c; }
-:root[data-theme="dark"] .lib-names code { background: #111; color: #eee; }
-:root[data-theme="dark"] .lib-fig { background: #222; }
+.lib-figure, .lib-stage { grid-template-columns: minmax(0, 1fr); }
+.lib-device .dv, .lib-device .dv * { transition: none; animation: none; }

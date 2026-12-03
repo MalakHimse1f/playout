@@ -3,6 +3,7 @@
 // Drawing is wire.js's work. Its HTML string is the only HTML put into the page here; it escapes itself.
 
 import { DV } from '/kits/devices/devices.js';
+import { screenLibrary } from '/core/library.js';
 import * as R from '/core/record.js';
 import { arrangedWire, componentFor, componentPaint } from '/core/layout-studio.js';
 import { frameSize, renderFrame, resolveWire } from '/core/wire.js';
@@ -66,7 +67,7 @@ export function frame(layout, entry, col, em, { cls = '', guides = false } = {})
   let html = null;
   try {
     const { wire } = wireOf(layout, entry, col);
-    if (wire) html = renderFrame(col.target, col.state, wire, { ...componentPaint(layout, col.target), guides });
+    if (wire) html = renderFrame(col.target, col.state, wire, { ...componentPaint(layout, col.target), library: screenLibrary(layout, entry, col.target), guides });
   } catch (error) {
     console.warn('wire.js:', error.message);
   }
@@ -91,7 +92,7 @@ export function blankFrame(col, em) {
  */
 export function morphFrame(host, layout, entry, target, state, { guides = false } = {}) {
   const res = wireForPose(layout, entry, target, state);
-  const fill = poseFill(target, state, res.wire, { unused: res.unused, ...componentPaint(layout, target) });
+  const fill = poseFill(target, state, res.wire, { unused: res.unused, ...componentPaint(layout, target), library: screenLibrary(layout, entry, target) });
   const dvOpts = { guides: Boolean(guides) };
   const existing = host.querySelector(':scope > .dv');
   if (existing) {
@@ -120,7 +121,7 @@ export function flatFrame(layout, entry, target, state, em, { cls = '', guides =
   const el = h(`div.lx-flat${cls ? `.${cls}` : ''}`, { style: { fontSize: `${em}px` }, attrs: { 'aria-hidden': 'true' } });
   const res = wireForPose(layout, entry, target, state);
   try {
-    const rendered = renderFlatScreen(target, state, res.wire, { guides, unused: res.unused, ...componentPaint(layout, target) });
+    const rendered = renderFlatScreen(target, state, res.wire, { guides, unused: res.unused, ...componentPaint(layout, target), library: screenLibrary(layout, entry, target) });
     el.innerHTML = rendered.html;
     el.dataset.w = String(rendered.W);
     el.dataset.h = String(rendered.H);

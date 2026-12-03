@@ -2,6 +2,8 @@
 // and turns in place when the pose changes, with a pose bar, Guides toggle, and Play through every pose.
 // When the feature folder has a screenshot of the built app, it can be viewed beside the wireframe too.
 
+import { DV } from '/kits/devices/devices.js';
+import { libraryComponent, placement, screenComponents } from '/core/library.js';
 import { disclosure, disclosureMark } from '../controls.js';
 import { clear, enter, footingTag, h, icon, keys, plural, reducedMotion, spring } from '../ui.js';
 import { customLayout, platformOf } from '/core/layout-studio.js';
@@ -740,11 +742,14 @@ export function createCloseUp({ ctx, host, right, onBack, onPlace, studio }) {
     if (editing) {
       clear(right, editor.inspector(studio.check()), adaptation(data.layout, e, targetId, poseId),
         h('div.sec-act', h('button.btn.wide', { type: 'button', onclick: onBack }, 'Back to the board', h('kbd', 'Esc')),
-          h('button.lk', { type: 'button', onclick: () => studio.components(platformOf(targetId)) }, 'Components and preferences')));
+          h('button.lk', { type: 'button', onclick: () => studio.components(platformOf(targetId)) }, 'Components and preferences'),
+          h('button.btn.sm', { type: 'button', onclick: () => studio.library(e, targetId, poseId) }, 'Component library')));
       right.scrollTop = fresh ? 0 : scroll;
       return;
     }
     const held = right.contains(document.activeElement) ? document.activeElement.dataset.k : null;
+    const selected = screenComponents(data.layout, e);
+    const viewport = selected.length ? DV.viewport(targetId, poseId) : null;
     const drawn = new Set([...main.querySelectorAll('[data-part]')].map((n) => n.dataset.part));
     const wired = Boolean(main.querySelector('.lx-frame.big, .lx-flat'));
     const here = (id) => !wired || drawn.has(id) || !wire;
@@ -754,6 +759,10 @@ export function createCloseUp({ ctx, host, right, onBack, onPlace, studio }) {
         h('h3', e.name),
         h('p', e.setup ? e.setup : 'Shown with the sample data as it is.'),
         raw?.over ? h('p', `${overKind(raw) === 'Alert' ? 'An' : 'A'} ${overKind(raw).toLowerCase()} over `, under ? h('button.lk', { type: 'button', onclick: () => go(under.id, targetId, poseId, { dir: -1 }) }, under.name) : h('b', raw.over), '.') : null),
+      selected.length ? h('div.sec', h('h4', 'Screen components'), h('ul.ly-notes', selected.map((id) => {
+        const place = placement(id, targetId, viewport.regions, data.layout.libraryKit);
+        return h('li', h('span', h('b', libraryComponent(id).title), ` · ${place.caption}`));
+      }))) : null,
       poseSection(),
       adaptation(data.layout, e, targetId, poseId),
       h('div.sec', { style: { '--d': 2 } },

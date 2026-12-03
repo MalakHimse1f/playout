@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 import { featureDir, hasSources, listTemplates, readJson, readText, repoFiles } from './store.js';
 import { deviceKitsFor, kitMetadata, resolveKit, resolvedCatalog } from './component-kits.js';
+import { componentLine, components, libraryKit, screenComponents } from '../core/library.js';
 import { kitLabel } from '../core/kit-checks.js';
 import { arrangedWire } from '../core/layout-studio.js';
 import { OPTION_SIZES, OPTION_WEIGHTS, isAgentTime } from '../core/sizing.js';
@@ -290,6 +291,7 @@ const INPUTS = {
   },
 
   async layout({ project, record, core }) {
+    const selected = libraryKit(resolveKit(project, record));
     return [
       ...projectBlocks(project),
       briefBlock(record),
@@ -297,12 +299,16 @@ const INPUTS = {
       block('settled', settled(record)),
       block('states', await deviceStates(project, record, core)),
       block('catalog', catalogFor(project, record)),
+      block('component library', components.map(({ id, title, node, description, names }) => ({
+        id, title, description, ...(node ? { node } : {}), ...(selected && names[selected] ? { name: names[selected] } : {}),
+      }))),
       block('ground', groundFacts(record, ['footing_line', 'navigation', 'conventions', 'existing_screens', 'supports', 'fixed'])),
     ];
   },
 
   plan({ project, record, core }) {
     const layout = need(record, 'layout');
+    record = { ...record, kitWork: kitMetadata(resolveKit(project, record)) };
     // The planner gets no drawings, only which parts each screen draws and their labels: enough to keep a
     // `done` line from naming something a screen leaves out.
     const shows = (screen) => {
@@ -317,8 +323,11 @@ const INPUTS = {
       block('layout', {
         // Without these a `done` line asks for a state nobody drew and no screenshot shows.
         states: [...new Set(layout.screens.flatMap((s) => s.states.map((x) => `${x.target}/${x.state}`)))],
-        screens: screensOf(layout, null, { drawn: false }).map((s, i) => ({ ...s, shows: shows(layout.screens[i]) })),
-        parts: each(layout.parts, ['id', 'name', 'node', 'built_with']),
+        screens: screensOf(layout, null, { drawn: false }).map((s, i) => {
+          const screen = layout.screens[i];
+          return { ...s, shows: shows(screen), components: screenComponents(layout, screen).map((id) => componentLine(record, screen, id)) };
+        }),
+        parts: each(layout.parts, ['id', 'name', 'node']),
         flows: layout.flows,
         fixture: layout.fixture,
       }),
@@ -334,6 +343,7 @@ const INPUTS = {
   build({ project, record, core, extra }) {
     const layout = need(record, 'layout');
     const plan = need(record, 'plan');
+    record = { ...record, kitWork: kitMetadata(resolveKit(project, record)) };
     const orders = plan.orders.filter((o) => extra.orders.includes(o.id));
     const parts = new Set(orders.flatMap((o) => o.parts));
     const screens = [...new Set(orders.flatMap((o) => o.screens))];
@@ -353,7 +363,7 @@ const INPUTS = {
       extra.shots ? block('screenshots', `The screenshot command above is complete: its file lists the routes of your orders' screens in every state. Run it as written. It saves one picture for each screen and state in ${extra.shots.folder}/, named <screen>__<target>__<state>.png. Look at each one.`) : null,
       elsewhere.length ? block('parts on these screens that other orders build (leave them out)', elsewhere.join('\n')) : null,
       block('wireframes', screensOf(layout, screens, { drawn: true })),
-      block('parts', each(layout.parts.filter((p) => parts.has(p.id)), ['id', 'name', 'node', 'built_with'])),
+      block('parts', each(layout.parts.filter((p) => parts.has(p.id)), ['id', 'name', 'node'])),
       block('routes (every one must work in demo mode)', layout.screens.map((s) => `${s.id} ${s.route}`).join('\n')),
       block('flows (the taps that lead to and from these screens)', layout.flows.filter((f) => screens.includes(f.from) || screens.includes(f.to))),
       block('fixture', layout.fixture),

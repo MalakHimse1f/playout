@@ -7,12 +7,12 @@ import gwt from '../../kits/templates/gwt.js';
 import story from '../../kits/templates/story.js';
 import * as shared from '../../kits/templates/shared.js';
 import { kitLabel } from './kit-checks.js';
-import { libraryPartName } from './library.js';
+import { componentLine, partBinding, screenComponents } from './library.js';
 import { PLATFORMS, describeEdit, platformOf } from './layout-studio.js';
 import { blockers, schedule } from './plan.js';
 import {
   aboutWords, actor, allDecisions, allFacts, assumptions, commentSubjects, conventionLines, effects, exceptionFor, footingLine,
-  measure, orderComments, planOrders, readyCheck, scenarios, settingsForSlice, slicePath, sourceWords, specVersion, standsOn, targetStates, templateMissing, totals,
+  measure, orderComments, planOrders, readyCheck, scenarios, settingsForSlice, slicePath, sourceWords, specVersion, standsOn, targetStates, templateMissing, totals, wirePartIds,
 } from './record.js';
 import { deviceName, excludedTargets, featureTargets } from './targets.js';
 import { formatMinutes, formatMinutesRange, formatOptionSize, formatTokenRange, isAgentTime } from './sizing.js';
@@ -106,7 +106,7 @@ export const LIST_FIELDS = {
   open: ['title', 'slice', 'choices'],
   outOfScope: ['name', 'why'],
   screens: ['name', 'route', 'states'],
-  parts: ['name', 'id', 'library', 'footing'],
+  parts: ['name', 'id', 'builtWith', 'footing'],
   settled: ['text', 'source', 'footing'],
   comments: COMMENT,
   openComments: COMMENT,
@@ -417,7 +417,11 @@ export function contextOf(record, project = {}, opts = {}) {
       const enabled = project?.targets?.length ? new Set(targetStates(record, project).map((x) => `${x.target}/${x.state}`)) : null;
       return { name: s.name, route: s.route, states: stateList(s, layout.screens, enabled) };
     }),
-    parts: (layout?.parts ?? []).map((p) => ({ name: p.name, id: p.id, library: libraryPartName(record.kitWork?.id, p.node) ?? '', footing: p.footing })),
+    parts: (layout?.parts ?? []).map((p) => ({ name: p.name, id: p.id, builtWith: partBinding(record, p,
+      layout.screens.flatMap((screen) => screen.states.flatMap(({ target, screen: wire, same_as }) => {
+        const drawing = wire ?? screen.states.find((pose) => `${pose.target}/${pose.state}` === same_as)?.screen;
+        return drawing && wirePartIds(drawing).includes(p.id) ? [target] : [];
+      }))), footing: p.footing })),
     settled: settledList(record),
     comments: commentList(record, 'settled'),
     openComments: commentList(record, 'open'),
@@ -474,6 +478,8 @@ function guarantees(template, body, context) {
     [!uses(template, 'outOfScope'), shared.outOfScope],
     [!uses(template, 'open'), shared.notDecided],
     [!uses(template, 'settled'), shared.settled],
+    [!uses(template, 'builtWith') && context.parts.some((part) => part.builtWith),
+      '## Component names\n{{#parts}}{{#builtWith}}- {{name}} ({{builtWith}})\n{{/builtWith}}{{/parts}}'],
     [!body.includes('For engineering to confirm'), shared.confirm],
   ];
   return blocks.filter(([missing]) => missing).map(([, block, own]) => fill(block, own ?? context));
@@ -546,9 +552,10 @@ function studioOutput(record, project, order) {
     const key = `${platform}/${part.id}`;
     const feature = studio?.components?.[key];
     const choice = feature ?? project.layoutComponents?.[key];
-    return choice ? [`${part.name} · ${PLATFORMS[platform]}: ${choice.name} · ${choice.builtWith} (${feature ? 'this feature' : 'whole app'}, ${choice.by})`] : [];
+    return choice?.approved ? [`${part.name} · ${PLATFORMS[platform]}: ${choice.name} · ${choice.builtWith} (${feature ? 'this feature' : 'whole app'}, ${choice.by})`] : [];
   }));
-  return [...section('Layout adjustments', bullets(lines)), ...section('Component preferences', bullets(preferences))];
+  const library = screens.flatMap((screen) => screenComponents(layout, screen).map((id) => `${screen.name}: ${componentLine(record, screen, id)}`));
+  return [...section('Layout adjustments', bullets(lines)), ...section('Screen components', bullets(library)), ...section('Component preferences', bullets(preferences))];
 }
 const bullets = (items) => items.map((item) => `- ${item}`);
 const confirmSection = (c) => section('For engineering to confirm', c.assumptions.length ? bullets(c.assumptions.map((a) => a.text)) : ['Nothing is assumed.']);
@@ -661,8 +668,8 @@ export function renderOrder(record, project = {}, orderId, opts = {}) {
     .map((s) => `Screen ${s.name} (\`${s.route}\`)`);
   const placed = order.parts.map((id) => layout?.parts.find((p) => p.id === id)).filter(Boolean);
   const parts = placed.map((p) => {
-    const lib = libraryPartName(record.kitWork?.id, p.node);
-    return `\`${p.id}\` ${p.name}${lib ? ` (${lib})` : ''} (${p.footing})`;
+    const builtWith = c.parts.find(({ id }) => id === p.id)?.builtWith;
+    return `\`${p.id}\` ${p.name}${builtWith ? ` (${builtWith})` : ''} (${p.footing})`;
   });
   const scope = forAgent ? 'Say why in your build report, or stop and ask.' : 'Say why in the pull request, or stop and ask.';
   const body = [
@@ -819,7 +826,7 @@ export function renderBrief(record, project = {}, opts = {}) {
     ...section('Scenarios by convention', criteria(c.byConvention)),
     ...section('Layouts and components', bullets([
       ...c.screens.map((s) => `Screen ${s.name} (\`${s.route}\`): ${s.states}`),
-      ...c.parts.map((p) => `\`${p.id}\` ${p.name}${p.library ? ` (${p.library})` : ''} (${p.footing})`),
+      ...c.parts.map((p) => `\`${p.id}\` ${p.name}${p.builtWith ? ` (${p.builtWith})` : ''} (${p.footing})`),
     ])),
     ...studioOutput(record, project),
     ...section('Conventions to follow', bullets(c.settled.map((s) => s.text))),

@@ -78,8 +78,8 @@ export function createMock({ onStep } = {}) {
   const drawing = (step, side) => {
     if (step.picture.type === 'diagram') return diagram(step);
     const { target, state } = step.picture;
-    const { screen, under } = step.picture[side];
-    return frameEl(target, state, screen, { ...room(), under, cls: 'pmk-frame' });
+    const { screen, under, library } = step.picture[side];
+    return frameEl(target, state, screen, { ...room(), under, library, cls: 'pmk-frame' });
   };
 
   /** Puts a new drawing on the stage; the old one leaves under it. `how`: 'step' slides, 'same' only fades. */

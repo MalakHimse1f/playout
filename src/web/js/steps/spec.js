@@ -3,6 +3,7 @@
 // the open comments and the options that were set aside.
 // Left: in this document. Center: the document. Right: the ready check, the hand-off, the files.
 
+import { libraryKit, screenLibrary } from '/core/library.js';
 import * as R from '/core/record.js';
 import { renderSpec } from '/core/render.js';
 import { kitLabel } from '/core/kit-checks.js';
@@ -163,7 +164,8 @@ export default {
       const entry = layout && screensFor(layout, id)[0];
       const col = entry && (ownColumn(view, view.scenarios[1].find((s) => s.id === id)) ?? thumbCol());
       const wire = col && wireOf(layoutNow(), entry, col).wire;
-      return wire ? { target: col.target, state: col.state, screen: wire, under: null } : null;
+      return wire ? { target: col.target, state: col.state, screen: wire, under: null,
+        library: screenLibrary(layoutNow(), entry, col.target) } : null;
     }
 
     /** The scenario on the mock's stage is outlined in the document. */
@@ -189,7 +191,7 @@ export default {
       const s = state.get();
       const layout = s.view.record.stage.layout;
       const kit = s.feature?.componentKit;
-      return { ...layout, appComponents: s.feature?.layoutComponents, ...(kit?.kit && kit.status !== 'legacy' ? { componentKit: kit.kit } : {}) };
+      return { ...layout, libraryKit: libraryKit(kit), appComponents: s.feature?.layoutComponents, ...(kit?.kit && kit.status !== 'legacy' ? { componentKit: kit.kit } : {}) };
     };
     const thumbCol = () => {
       const s = state.get();

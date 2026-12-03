@@ -1,3 +1,4 @@
+import { components, kits as libraryKits } from '../core/library.js';
 import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -35,12 +36,25 @@ const stable = (value) => Array.isArray(value) ? value.map(stable) : value !== n
 const hash = (value) => createHash('sha256').update(JSON.stringify(stable(value))).digest('hex');
 const fail = (status, message) => { throw new HttpError(status, message); };
 export const kitOwner = (person) => person?.role === 'owner' && ['engineering', 'lead'].includes(person.seat);
-export const shippedKit = (id) => available(shipped).includes(id);
+export const shippedKit = (id) => Object.hasOwn(libraryKits, id) || available(shipped).includes(id);
+
+export const libraryKitOptions = Object.entries(libraryKits).map(([id, kit]) => ({ id, name: kit.name }));
+function builtInLibraryKit(id) {
+  if (!Object.hasOwn(libraryKits, id) || id === 'swiftui') return [];
+  const { name, source } = libraryKits[id];
+  const platform = id === 'compose-material3' ? 'android' : 'web';
+  // Library references offer API names and common shapes, not a measured component kit.
+  const catalog = components.filter((item) => item.node && item.names[id]).map((item) => ({
+    node: item.node, name: item.title, built_with: item.names[id], kind: 'sdk',
+  }));
+  const kit = { id, name, platform, catalog };
+  return [{ id, kit, digest: hash(kit), source, builtIn: true }];
+}
 
 function candidates(dir, id) {
   if (!LEGACY_ID.test(id ?? '') || winDevice.test(id) || id === 'schema') return [];
   const builtIn = path.join(shipped, `${id}.json`);
-  return [...paths(dir, id), builtIn].filter((file) => fs.existsSync(file) && (file === builtIn || inside(dir, file))).flatMap((file) => {
+  const files = [...paths(dir, id), builtIn].filter((file) => fs.existsSync(file) && (file === builtIn || inside(dir, file))).flatMap((file) => {
     try {
       if (!fs.statSync(file).isFile() || fs.statSync(file).size > maxBytes) return [];
       const kit = readJson(file);
@@ -52,6 +66,7 @@ function candidates(dir, id) {
       throw error;
     }
   });
+  return [...files, ...builtInLibraryKit(id)];
 }
 
 function revision(project, id, digest) {
@@ -94,7 +109,10 @@ export const kitReference = (resolved) => resolved ? { id: resolved.id, digest: 
 export function kitMetadata(resolved) {
   if (!resolved) return null;
   const { kit, ...meta } = resolved;
-  return meta;
+  return meta.status === 'approved' ? {
+    ...meta, platform: kit.platform,
+    bindings: Object.fromEntries(kit.catalog.map((entry) => [entry.node, entry.built_with])),
+  } : meta;
 }
 
 export function resolvedCatalog(resolved) {
@@ -118,6 +136,7 @@ export function studioCatalog(project, record) {
     if (!kit?.platform) return [];
     return kit.catalog.map((entry) => ({ id: `${id}/${entry.node}`, platform: kit.platform,
       node: entry.node, kind: entry.kind, name: entry.name, builtWith: entry.built_with,
+      ...(status === 'approved' ? { approved: true } : {}),
       ...(entry.drawing && status !== 'built-in' && status !== 'legacy' ? { paint: { entry, facts: kit.facts, minimum: kit.minimum } } : {}) }));
   });
 }
@@ -141,7 +160,7 @@ export function prepareKitChange(dir, before, after, events) {
 export function listKits(project, person) {
   const dirs = [shipped, path.join(project.dir, kitRoot, 'components'), path.join(project.dir, kitRoot)];
   const decisions = kitDecisions(project.dir);
-  const ids = [...new Set(dirs.flatMap(available))];
+  const ids = [...new Set([...libraryKitOptions.map(({ id }) => id), ...dirs.flatMap(available)])];
   return {
     active: project.settings.kit ?? null, canApprove: Boolean(kitOwner(person)), canEdit: person?.role === 'owner',
     kits: ids.flatMap((id) => {
@@ -205,7 +224,7 @@ export async function readKitRevision(project, id, { retry = false, browserCheck
   if (!value) fail(404, 'There is no kit revision at that ID.');
   const status = statusOf(value, value.legacy || value.builtIn ? [] : kitDecisions(project.dir));
   const kit = publicKit(value);
-  const report = value.legacy ? null : await reportFor(value, project.settings, browserCheck, retry);
+  const report = value.legacy || (value.builtIn && id !== 'swiftui') ? null : await reportFor(value, project.settings, browserCheck, retry);
   return { id, digest: value.digest, source: value.source, kit, ...status, ...measureCounts(kit), report };
 }
 

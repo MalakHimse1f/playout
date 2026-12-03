@@ -238,6 +238,7 @@
   .ly-showing > span { display: none; }
 }
 @container ly (max-width: 560px) {
+  .ly-ch kbd { display: none; }
   .ly-bar { flex-wrap: wrap; gap: 6px 8px; padding: 6px 10px; }
 }
 @container ly (max-width: 660px) {

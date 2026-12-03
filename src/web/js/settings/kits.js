@@ -26,7 +26,8 @@ export function kitsSection(ctx) {
 
   body.append(
     review.el,
-    row('Component kit', 'What layout and plan may draw from, and what “already exists” means.', pick),
+    row('Component kit', 'Optional. Applies to new features.', pick),
+    h('a.btn.sm', { href: '/library' }, 'Browse the component library'),
     catalogBox,
     h('div.sx-sub', 'Device kit'),
     devices);

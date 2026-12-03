@@ -32,7 +32,7 @@ A person told you how their team works, in their own words. Propose the change t
 | `open` | `title`, `slice`, `choices` |
 | `outOfScope` | `name`, `why` |
 | `screens` | `name`, `route`, `states` (here one line of text) |
-| `parts` | `name`, `id`, `library`, `footing` |
+| `parts` | `name`, `id`, `builtWith`, `footing` |
 | `settled` | `text`, `source`, `footing` |
 | `comments`, `openComments` | `author`, `on`, `text`, `outcome`, `backers` |
 | `signoffs` | `option`, `flag`, `by` |

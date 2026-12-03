@@ -1,6 +1,7 @@
 // Checks agent output: first against the shape language (src/core/shapes.js), then for what the
 // stage guides ask for beyond shape. Every message is written for an agent to act on.
 
+import { libraryComponent } from './library.js';
 import { DEFS, STAGES } from './shapes.js';
 import {
   allDecisions, allFacts, conventionLines, mustStay, scenarios, targetStates, totals,
@@ -578,6 +579,10 @@ function layout(report, out, ctx) {
   const used = new Set();
   out.screens.forEach((screen, i) => {
     const path = `screens[${i}]`;
+    for (const [j, id] of (screen.library ?? []).entries()) {
+      if (!libraryComponent(id)) report(`${path}.library[${j}]`, 'choose a component from the library');
+      else if (screen.library.indexOf(id) !== j) report(`${path}.library[${j}]`, 'list a component only once per screen');
+    }
     if (!screen.route.startsWith('/')) report(`${path}.route`, 'a route starts with "/"');
     const keys = screen.states.map((s) => `${s.target}/${s.state}`);
     for (const key of wanted ?? []) if (!keys.includes(key)) report(`${path}.states`, `add the state ${key}, drawn or as same_as a drawn one`);
@@ -606,6 +611,7 @@ function layout(report, out, ctx) {
   const kinds = new Map(drawn.flatMap((d) => wireParts(d.screen)).map((p) => [p.id, p.node]));
   out.parts.forEach((part, i) => {
     const kind = kinds.get(part.id);
+    if (part.library && libraryComponent(part.library)?.node !== part.node) report(`parts[${i}].library`, 'choose a library component that matches the drawn node');
     if (!used.has(part.id)) report(`parts[${i}]`, `part "${part.id}" is on no screen; remove it or draw it`);
     // The layout guide has no word for an alert or a pane, so either may be named freely.
     if (kind && kind !== 'alert' && kind !== 'panes' && kind !== part.node) report(`parts[${i}].node`, `"${part.id}" is drawn as a ${kind}; set node to that`);

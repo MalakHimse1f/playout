@@ -16,7 +16,7 @@ import { printsObjects, renderSpec } from '../core/render.js';
 import { STAGES } from '../core/shapes.js';
 import { BUILT_IN_TEMPLATES, TEMPLATE_PATH, stageShape, validate } from '../core/validate.js';
 import { orderProblem, runBuild } from './build.js';
-import { deviceKitsFor, projectKitPins, kitOwner, listKits, readKitRevision, resolveKit, kitMetadata, reviewKit, storeRevision, trialKit } from './component-kits.js';
+import { deviceKitsFor, projectKitPins, kitOwner, libraryKitOptions, listKits, readKitRevision, resolveKit, kitMetadata, reviewKit, storeRevision, trialKit } from './component-kits.js';
 import { Busy, createJobs } from './jobs.js';
 import { COMMENT_CHARS, THREAD_TURNS, agentFailed, checkAgent, closeThread, helpAgentIn, loosens, openThread, readHelpAgent, replyInThread, runKitFeedback, threadsFor, withAgent, writeHelpAgent } from './assist.js';
 import { kitRequest, runKitProposal } from './kit-proposal.js';
@@ -414,10 +414,7 @@ async function kits(extraCatalogs = []) {
   };
   const result = {
     devices: DV.targets.map((t) => ({ id: t.id, name: t.name, states: t.states.map(({ id, label }) => ({ id, label })) })),
-    components: list('components', '.json').filter((f) => f !== 'schema.json').map((f) => {
-      const { id, name } = JSON.parse(readText(path.join(ROOT, 'kits', 'components', f)));
-      return { id, name };
-    }),
+    components: libraryKitOptions,
     templates: list('templates', '.js').filter((f) => f !== 'shared.js').map((f) => f.slice(0, -3)),
   };
   for (const entry of extraCatalogs) {

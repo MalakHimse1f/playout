@@ -35,7 +35,7 @@ export function underFor(record, screenId) {
  * A wireframe inside its device frame, as an element. Sized to `height` px, narrowed to `maxWidth`.
  * The HTML comes from wire.js, which escapes the record's text itself.
  */
-export function frameEl(target, state, screen, { height = 360, maxWidth = 420, under = null, cls = '' } = {}) {
+export function frameEl(target, state, screen, { height = 360, maxWidth = 420, under = null, library, cls = '' } = {}) {
   const box = h(`div.dc-frame${cls ? `.${cls}` : ''}`);
   try {
     const size = frameSize(target, state, screen);
@@ -44,7 +44,7 @@ export function frameEl(target, state, screen, { height = 360, maxWidth = 420, u
     box.style.fontSize = `${fs.toFixed(3)}px`;
     box.style.width = `${(size.w * fs).toFixed(1)}px`;
     box.style.height = `${(size.h * fs).toFixed(1)}px`;
-    box.innerHTML = renderFrame(target, state, screen, { under });
+    box.innerHTML = renderFrame(target, state, screen, { under, library });
   } catch (error) {
     box.classList.add('dc-frame-x');
     box.style.width = `${Math.round(height * 0.5)}px`;

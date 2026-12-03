@@ -22,7 +22,7 @@ export function mount(root, _params, { navigate }) {
   const view = h('div.view',
     topBar({ crumbs: [{ label: 'Projects' }], right: [seatControl(cleanups)] }),
     h('div.page.dots', h('div.page-in',
-      h('header.page-h.rise', h('div', h('h1', 'Projects'), count), h('div.acts', filter, newBtn)),
+      h('header.page-h.rise', h('div', h('h1', 'Projects'), count), h('div.acts', filter, h('a.btn', { href: '/library' }, 'Component library'), newBtn)),
       list)));
   root.append(view);
   document.title = 'Projects · Playout';
@@ -110,8 +110,6 @@ function targetsText(targets, kits) {
 
 // ---------- new project ----------
 
-const APPLE_TOUCH = ['iphone', 'duo', 'ipad'];
-
 /** The new project dialog: name, an optional folder, where it ships, the kit, and whose rules it starts from. */
 export async function newProject(navigate) {
   if (document.querySelector('.dlg-scrim')) return;
@@ -121,13 +119,12 @@ export async function newProject(navigate) {
   const components = kits?.components ?? [];
   const firstState = (d) => (d.id === 'duo' ? ['closed', 'open-landscape'] : [d.states?.[0]?.id ?? 'portrait']);
   const picked = new Map(devices.length ? [[devices[0].id, new Set(firstState(devices[0]))]] : []);
-  let kitChosen = false;
 
   const name = h('input.in', { attrs: { autofocus: true, maxlength: 80, placeholder: 'Habit tracker', 'aria-label': 'Name' } });
   const dir = h('input.in.mono', { attrs: { placeholder: 'C:\\code\\habit-tracker', 'aria-label': 'Folder', spellcheck: 'false', autocapitalize: 'off' } });
   const kit = formPicker('np-kit', 'Component kit',
     [...components.map((c) => ({ id: c.id, name: c.name })), { id: '', name: 'None for now' }],
-    components[0]?.id ?? '', () => { kitChosen = true; });
+    '');
   const others = (projects ?? []).filter((p) => !p.error);
   // Two projects of one name are told apart by their folder.
   const label = (p) => (others.filter((x) => x.name === p.name).length > 1 ? `${p.name} (${p.dir ? p.dir.split(/[\\/]/).filter(Boolean).at(-1) : p.id})` : p.name);
@@ -147,11 +144,6 @@ export async function newProject(navigate) {
   }
   dir.addEventListener('input', forget);
 
-  function suggestKit() {
-    if (kitChosen) return;
-    kit.value = [...picked.keys()].some((id) => APPLE_TOUCH.includes(id)) || !picked.size ? components[0]?.id ?? '' : '';
-  }
-
   function paintDevices() {
     repaint(devicesBox,
       devices.length ? [
@@ -159,7 +151,7 @@ export async function newProject(navigate) {
           const on = picked.has(d.id);
           return h(`button.np-dev${on ? '.on' : ''}`, {
             type: 'button', data: { k: `np-${d.id}` }, attrs: { 'aria-pressed': String(on) },
-            onclick: () => { if (on) picked.delete(d.id); else picked.set(d.id, new Set(firstState(d))); suggestKit(); paintDevices(); },
+            onclick: () => { if (on) picked.delete(d.id); else picked.set(d.id, new Set(firstState(d))); paintDevices(); },
           }, outline(d.id, firstState(d)[0], { height: 46, width: 62 }), h('span.np-dev-n', h(`i.box${on ? '.on' : ''}`), h('span', d.name)));
         })),
         devices.filter((d) => picked.has(d.id) && d.states.length > 1).map((d) => h('div.np-states',
@@ -171,7 +163,6 @@ export async function newProject(navigate) {
           }))),
       ] : h('p.dimmer.np-none', 'The device kit did not load. The project starts with an iPhone; change it later in its settings.'));
   }
-  suggestKit();
   paintDevices();
 
   name.addEventListener('keydown', (e) => {
@@ -192,7 +183,7 @@ export async function newProject(navigate) {
         missing),
       h('div.field', h('span.lbl', 'Ships to'), devicesBox),
       h('div.np-two',
-        h('div.field', h('label', 'Component kit'), kit, h('small', 'What wireframes are drawn from.')),
+        h('div.field', h('label', 'Component kit'), kit, h('small', 'Optional. Use the kit your app uses.')),
         others.length ? h('div.field', h('label', 'Start its rules from'), from, h('small', 'Another project gives its AGENTS.md, playbook with its spec template, allowance and agents.')) : null)),
     actions: [
       { label: 'Cancel' },

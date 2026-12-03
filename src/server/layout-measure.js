@@ -1,3 +1,4 @@
+import { screenLibrary } from '../core/library.js';
 import { readFile } from 'node:fs/promises';
 import { DV } from '../../kits/devices/devices.js';
 import { INTERACTIVE } from '../core/kit-checks.js';
@@ -89,7 +90,7 @@ export async function measureLayouts(record, project, layouts) {
         if (!wire) continue;
         const { regions } = deviceKit ? DV.viewportForKit(deviceKit, state) : DV.viewport(device.id, state);
         const unit = regions[0]?.unit ?? 'px';
-        const flat = renderFlatScreen(device.id, state, wire, { ...componentPaint(layout, device.id), deviceKit });
+        const flat = renderFlatScreen(device.id, state, wire, { ...componentPaint(layout, device.id), deviceKit, library: screenLibrary(layout, entry, device.id) });
         const id = `layout-${fixtures.length}`;
         drawings.push(`<div id="${id}" style="font-size:${DV.EM}px;position:relative">${flat.html}</div>`);
         fixtures.push({ variant, screen: entry.id, target: device.id, state, unit, tap: platformTap[unit] ?? 24,

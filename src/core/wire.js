@@ -5,6 +5,7 @@
 // All sizes are in platform points. In CSS one point is var(--wp): 1px by default,
 // and the frame's own scale inside a device region.
 
+import { libraryDrawing } from './library.js';
 import { DV } from '../../kits/devices/devices.js';
 import { arrangedWire } from './layout-studio.js';
 
@@ -699,8 +700,9 @@ function surface(ctx, region, o) {
     topUsed = true;
   }
 
-  const bodyHTML = (nodes, l, r) => `<div class="wf-body${studioScrolls(nodes) ? ' wf-scroll-pane' : ''}" style="padding-left:${pt(l + 16)};padding-right:${pt(r + 16)};padding-bottom:${pt(bottomPad)}">${flow(ctx, nodes, 1)}</div>`;
+  const bodyHTML = (nodes, l, r, add = '') => `<div class="wf-body${studioScrolls(nodes) ? ' wf-scroll-pane' : ''}" style="padding-left:${pt(l + 16)};padding-right:${pt(r + 16)};padding-bottom:${pt(bottomPad)}">${flow(ctx, nodes, 1)}${add}</div>`;
 
+  const additions = ctx.libraryInline?.get(region.id) ?? '';
   let content;
   if (panes.length) {
     const shares = paneShares(panes);
@@ -715,11 +717,11 @@ function surface(ctx, region, o) {
       const nav = vertical && last ? splitNav(p.nav).keep : obj(p.nav);
       const head = nav ? `<div class="wf-edge" style="padding:0 ${pt(r)} 0 ${pt(l)}">${navBar(ctx, nav, { compactH, vertical: vertical && last, keepRow: neighboursHaveRow })}</div>` : '';
       const mark = part(ctx, p.id, 'panes');
-      return `<div class="wf-pane wf-pane-${role}"${mark.attr} style="flex:0 0 ${pct(shares[i])};padding-top:${pt(topUsed ? 0 : safe.t)}">${head}${bodyHTML(p.body, l, r)}${mark.pin}</div>`;
+      return `<div class="wf-pane wf-pane-${role}"${mark.attr} style="flex:0 0 ${pct(shares[i])};padding-top:${pt(topUsed ? 0 : safe.t)}">${head}${bodyHTML(p.body, l, r, last ? additions : '')}${mark.pin}</div>`;
     }).join('')}</div>`;
   } else {
     const spacer = topUsed ? '' : `<div style="flex:none;height:${pt(safe.t)}"></div>`;
-    content = spacer + bodyHTML(o.body, safe.l, safe.r);
+    content = spacer + bodyHTML(o.body, safe.l, safe.r, additions);
   }
 
   let over = '';
@@ -867,8 +869,11 @@ export function composeOver(screen, under) {
 export function frameFill(targetId, stateId, screen, opts = {}) {
   const shown = composeOver(screen, obj(opts)?.under);
   const viewport = opts.deviceKit ? DV.viewportForKit(opts.deviceKit, stateId) : DV.viewport(targetId, stateId);
-  const map = place(context(shown, opts), targetId, shown, viewport);
-  return region => (map[region.id] ? map[region.id]() : '');
+  const drawing = libraryDrawing(opts.library, viewport.regions);
+  const ctx = context(shown, opts);
+  ctx.libraryInline = drawing.inline;
+  const map = place(ctx, targetId, shown, viewport);
+  return region => (map[region.id]?.() ?? '') + (drawing.layers.get(region.id) ?? '');
 }
 
 const notesAside = notes => `<ol class="wf-notes">${notes.map((n, i) => `<li><i>${i + 1}</i><span>${esc(n.text)}</span></li>`).join('')}</ol>`;

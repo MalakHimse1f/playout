@@ -1,3 +1,4 @@
+import { libraryKit } from '../core/library.js';
 import { createHash } from 'node:crypto';
 import { PLATFORMS, TEXT_FIXES } from '../core/layout-studio.js';
 import { editLayout, layoutConfiguration, Refused } from '../core/record.js';
@@ -40,13 +41,13 @@ export function chosenComponent(record, project, request) {
 function drawing(record, project) {
   let kit;
   try { kit = resolveKit(project, record); } catch { /* fall back to the base wireframe */ }
-  return { ...record.stage.layout, appComponents: project.settings.layoutComponents, deviceKits: deviceKitsFor(project, record),
+  return { ...record.stage.layout, libraryKit: libraryKit(kit), appComponents: project.settings.layoutComponents, deviceKits: deviceKitsFor(project, record),
     componentKit: kit?.status === 'built-in' || kit?.status === 'legacy' ? undefined : kit?.kit };
 }
 
 export function layoutCheckKey(record, project) {
   const { studio, componentKit, appComponents, ...drawn } = drawing(record, project);
-  return createHash('sha256').update(JSON.stringify([1, drawn, studio?.edits, studio?.components, componentKit, appComponents, layoutConfiguration(record, project.settings)])).digest('hex');
+  return createHash('sha256').update(JSON.stringify([1, drawn, studio?.edits, studio?.components, studio?.library, componentKit, appComponents, layoutConfiguration(record, project.settings)])).digest('hex');
 }
 
 export async function checkLayout(record, project, measure = measureLayouts) {
