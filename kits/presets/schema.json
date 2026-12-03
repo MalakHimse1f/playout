@@ -1,0 +1,186 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Playout rule preset kit revision",
+  "type": "object",
+  "required": ["v", "id", "preset", "name", "unit", "allowance", "playbook", "motion", "staticReason", "facts"],
+  "additionalProperties": false,
+  "properties": {
+    "v": { "const": 1 },
+    "id": { "$ref": "#/$defs/id" },
+    "preset": { "$ref": "#/$defs/id" },
+    "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+    "summary": { "type": "string" },
+    "sources": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+    "unit": { "type": "string", "minLength": 1, "maxLength": 40 },
+    "scale": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["id", "revision", "baseUnit", "bands"],
+          "additionalProperties": false,
+          "properties": {
+            "id": { "$ref": "#/$defs/id" },
+            "revision": { "type": "integer", "minimum": 1 },
+            "baseUnit": { "type": "string", "minLength": 1, "maxLength": 40 },
+            "bands": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 10,
+              "items": {
+                "type": "object",
+                "required": ["label", "max"],
+                "additionalProperties": false,
+                "properties": {
+                  "label": { "type": "string", "minLength": 1, "maxLength": 16 },
+                  "max": { "$ref": "#/$defs/id" }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "allowance": {
+      "type": "object",
+      "required": ["n", "basis"],
+      "additionalProperties": false,
+      "properties": {
+        "n": { "$ref": "#/$defs/id" },
+        "basis": { "type": "string", "minLength": 1 }
+      }
+    },
+    "playbook": {
+      "type": "object",
+      "required": ["steps", "facts", "required_states", "signoff", "template", "acceptance", "inflight", "backers"],
+      "additionalProperties": false,
+      "properties": {
+        "steps": {
+          "type": "array",
+          "minItems": 2,
+          "items": { "enum": ["brief", "research", "decide", "scope", "layout", "spec", "backlog"] }
+        },
+        "facts": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "required_states": { "type": "array", "items": { "enum": ["empty", "loading", "error", "offline"] } },
+        "signoff": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "template": { "enum": ["gwt", "ears", "story", "checklist"] },
+        "words": { "type": "object", "additionalProperties": { "type": "string" } },
+        "acceptance": { "type": "boolean" },
+        "inflight": { "$ref": "#/$defs/id" },
+        "backers": { "type": "array", "minItems": 2, "items": { "type": "string", "minLength": 1 } },
+        "holdOpenEngineering": { "type": "boolean" },
+        "slots": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "label", "level"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "$ref": "#/$defs/id" },
+              "label": { "type": "string", "minLength": 1 },
+              "level": { "enum": ["scenario", "slice"] },
+              "sizes": { "type": "array", "items": { "enum": ["fix", "improvement", "feature"] } },
+              "readers": { "type": "array", "items": { "enum": ["product", "engineering", "design", "qa", "all"] } },
+              "screenOnly": { "type": "boolean" },
+              "hint": { "type": "string" }
+            }
+          }
+        },
+        "checklists": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "fix": { "type": "array", "items": { "$ref": "#/$defs/id" } },
+            "improvement": { "type": "array", "items": { "$ref": "#/$defs/id" } },
+            "feature": { "type": "array", "items": { "$ref": "#/$defs/id" } }
+          }
+        },
+        "checklistDefs": { "type": "object" },
+        "backingRules": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["when", "roles"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "$ref": "#/$defs/id" },
+              "when": { "enum": ["any", "screen", "system", "scope", "order", "departure", "high-risk"] },
+              "roles": { "type": "array", "minItems": 2, "items": { "type": "string", "minLength": 1 } }
+            }
+          }
+        },
+        "skipWhen": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["step", "when"],
+            "additionalProperties": false,
+            "properties": {
+              "step": { "enum": ["scope", "layout", "backlog"] },
+              "when": { "enum": ["screenless", "fix", "single-slice"] }
+            }
+          }
+        },
+        "maxLines": { "type": "object" },
+        "writingNotes": { "type": "array" },
+        "outputs": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "format": { "enum": ["open-md", "tracker-json", "work-order-md"] },
+            "tracker": { "enum": ["GitHub", "Linear", "Jira", "Shortcut", "Custom"] },
+            "fields": { "type": "object", "additionalProperties": { "type": "string" } },
+            "harness": { "enum": ["work-order-md", "agent-brief-md", "backlog-json", "gherkin-feature"] }
+          }
+        }
+      }
+    },
+    "motion": { "const": "static" },
+    "staticReason": { "type": "string", "minLength": 1 },
+    "facts": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 100,
+      "propertyNames": { "$ref": "#/$defs/id" },
+      "additionalProperties": { "$ref": "#/$defs/fact" }
+    }
+  },
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,79}$" },
+    "fact": {
+      "type": "object",
+      "required": ["v", "unit", "src", "source"],
+      "additionalProperties": false,
+      "properties": {
+        "v": { "type": "number", "exclusiveMinimum": 0, "maximum": 10000 },
+        "unit": { "enum": ["days", "points", "hours", "weeks", "slices", "orders", "items", "count", "ratio", "%"] },
+        "src": { "enum": ["published", "derived", "estimate"] },
+        "label": { "type": "string" },
+        "source": {
+          "oneOf": [
+            { "type": "string", "minLength": 1 },
+            {
+              "type": "object",
+              "required": ["publisher", "location"],
+              "additionalProperties": false,
+              "properties": {
+                "publisher": { "type": "string", "minLength": 1 },
+                "location": { "type": "string", "minLength": 1 },
+                "revision": { "type": "string", "minLength": 1 },
+                "date": { "type": "string", "format": "date" }
+              },
+              "anyOf": [{ "required": ["revision"] }, { "required": ["date"] }]
+            }
+          ]
+        },
+        "calc": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 3,
+          "prefixItems": [{ "enum": ["halfOf", "double", "sum", "difference", "max"] }],
+          "items": { "$ref": "#/$defs/id" }
+        }
+      }
+    }
+  }
+}

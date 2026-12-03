@@ -1,0 +1,680 @@
+{
+  "v": 1,
+  "id": "android-fold",
+  "target": "android-fold",
+  "name": "Pixel 11 Pro Fold",
+  "platform": "android",
+  "group": "foldable",
+  "vendor": "Google",
+  "kind": "fold",
+  "unit": "dp",
+  "min_os": "Android 15",
+  "sources": [
+    "Pixel 11 Pro Fold technical specifications",
+    "Pixel phone hardware diagram",
+    "Make your app fold aware",
+    "Learn about foldables",
+    "Window size classes",
+    "Build adaptive navigation",
+    "Screen densities (dp formula)"
+  ],
+  "summary": "Pixel 11 Pro Fold built-in declarative device kit.",
+  "minimum": {
+    "tap": "min-tap",
+    "text": "min-text"
+  },
+  "frame": {
+    "bodyW": "body-w",
+    "bodyH": "body-h",
+    "bodyR": "body-r",
+    "thickness": "thickness",
+    "gap": "gap",
+    "spine": "spine",
+    "displayW": "inner-w",
+    "displayH": "inner-h",
+    "displayR": "disp-r",
+    "outerW": "outer-w",
+    "outerH": "outer-h",
+    "outerR": [
+      "disp-r",
+      "disp-r",
+      "disp-r",
+      "disp-r"
+    ],
+    "foldAxis": "vertical",
+    "foldWidth": "fold-w"
+  },
+  "sharedParts": [
+    "ha",
+    "hb",
+    "hinge",
+    "cover"
+  ],
+  "states": [
+    {
+      "id": "closed",
+      "label": "Folded",
+      "alias": "Closed, cover display",
+      "orient": "portrait",
+      "pose": "folded",
+      "display": "cover",
+      "sharedParts": [
+        "ha",
+        "hb",
+        "hinge",
+        "cover"
+      ],
+      "regions": [
+        {
+          "id": "cover",
+          "role": "cover",
+          "layer": "out",
+          "display": "cover",
+          "x": 0,
+          "y": 0,
+          "w": 433,
+          "h": 939,
+          "safe": {
+            "t": 52,
+            "r": 0,
+            "b": 24,
+            "l": 0
+          },
+          "reserved": [
+            {
+              "id": "camera",
+              "x": 202.5,
+              "y": 21,
+              "w": 28,
+              "h": 28
+            }
+          ],
+          "cls": {
+            "h": "compact",
+            "v": "expanded"
+          }
+        }
+      ],
+      "rig": {
+        "hinge": 0,
+        "fy": 90,
+        "focus": "outer"
+      },
+      "rules": [
+        {
+          "t": "Folded, the device is like a standard phone: a single column with a bottom navigation bar.",
+          "src": "published",
+          "url": "https://developer.android.com/guide/topics/large-screens/learn-about-foldables"
+        },
+        {
+          "t": "Compact width: bottom navigation bar, one pane.",
+          "src": "published",
+          "url": "https://developer.android.com/develop/ui/compose/layouts/adaptive/build-adaptive-navigation"
+        },
+        {
+          "t": "On compact and medium widths a list-detail layout shows the list or the detail, not both.",
+          "src": "published",
+          "url": "https://developer.android.com/guide/topics/large-screens/learn-about-foldables"
+        },
+        {
+          "t": "Window size classes follow the window, not the device screen. The dp sizes here are estimates, so a class near a boundary may differ on the real phone.",
+          "src": "estimate",
+          "url": "https://developer.android.com/develop/ui/compose/layouts/adaptive/use-window-size-classes"
+        }
+      ]
+    },
+    {
+      "id": "open",
+      "label": "Unfolded (FLAT)",
+      "alias": "Open flat",
+      "orient": "portrait",
+      "pose": "flat",
+      "display": "inner",
+      "sharedParts": [
+        "ha",
+        "hb",
+        "hinge",
+        "cover"
+      ],
+      "regions": [
+        {
+          "id": "main",
+          "role": "main",
+          "layer": "span",
+          "display": "inner",
+          "x": 0,
+          "y": 0,
+          "w": 893,
+          "h": 926,
+          "safe": {
+            "t": 52,
+            "r": 0,
+            "b": 24,
+            "l": 0
+          },
+          "reserved": [
+            {
+              "id": "camera",
+              "x": 843.2531746392973,
+              "y": 19.822986360808976,
+              "w": 28,
+              "h": 28
+            }
+          ],
+          "cls": {
+            "h": "expanded",
+            "v": "expanded"
+          }
+        }
+      ],
+      "rig": {
+        "hinge": 180,
+        "focus": "inner"
+      },
+      "rules": [
+        {
+          "t": "Fold state FLAT: the display is fully open and the fold does not separate it.",
+          "src": "published",
+          "url": "https://developer.android.com/guide/topics/large-screens/learn-about-foldables"
+        },
+        {
+          "t": "Expanded width (840 dp and up): two panes, list and detail side by side, with a navigation rail.",
+          "src": "published",
+          "url": "https://developer.android.com/develop/ui/compose/layouts/adaptive/build-adaptive-navigation"
+        },
+        {
+          "t": "In a supporting-pane layout at expanded width, give about 70% to the main content and 30% to the supporting pane.",
+          "src": "published",
+          "url": "https://developer.android.com/guide/topics/large-screens/learn-about-foldables"
+        },
+        {
+          "t": "The inner display is estimated at 893 dp wide, close to the 840 dp boundary between medium and expanded.",
+          "src": "estimate",
+          "url": "https://developer.android.com/develop/ui/compose/layouts/adaptive/use-window-size-classes"
+        },
+        {
+          "t": "Window size classes follow the window, not the device screen. The dp sizes here are estimates, so a class near a boundary may differ on the real phone.",
+          "src": "estimate",
+          "url": "https://developer.android.com/develop/ui/compose/layouts/adaptive/use-window-size-classes"
+        }
+      ]
+    },
+    {
+      "id": "open-landscape",
+      "label": "Unfolded, rotated",
+      "alias": "Open flat, landscape",
+      "orient": "landscape",
+      "pose": "flat",
+      "display": "inner",
+      "sharedParts": [
+        "ha",
+        "hb",
+        "hinge",
+        "cover"
+      ],
+      "regions": [
+        {
+          "id": "main",
+          "role": "main",
+          "layer": "span",
+          "display": "inner",
+          "x": 0,
+          "y": 0,
+          "w": 926,
+          "h": 893,
+          "safe": {
+            "t": 52,
+            "r": 0,
+            "b": 24,
+            "l": 0
+          },
+          "reserved": [
+            {
+              "id": "camera",
+              "x": 19.822986360808976,
+              "y": 21.7468253607027,
+              "w": 28,
+              "h": 28
+            }
+          ],
+          "cls": {
+            "h": "expanded",
+            "v": "medium"
+          }
+        }
+      ],
+      "rig": {
+        "hinge": 180,
+        "rz": -90,
+        "focus": "inner"
+      },
+      "rules": [
+        {
+          "t": "Unfolded in landscape, a two-pane layout with a navigation rail makes good use of the wide screen.",
+          "src": "published",
+          "url": "https://developer.android.com/guide/topics/large-screens/learn-about-foldables"
+        },
+        {
+          "t": "Fold state FLAT with a horizontal fold: nothing is separated, so content may cross the fold.",
+          "src": "published",
+          "url": "https://developer.android.com/guide/topics/large-screens/learn-about-foldables"
+        },
+        {
+          "t": "Window size classes follow the window, not the device screen. The dp sizes here are estimates, so a class near a boundary may differ on the real phone.",
+          "src": "estimate",
+          "url": "https://developer.android.com/develop/ui/compose/layouts/adaptive/use-window-size-classes"
+        }
+      ]
+    },
+    {
+      "id": "tabletop",
+      "label": "Tabletop posture",
+      "alias": "Tabletop mode",
+      "orient": "landscape",
+      "pose": "half opened",
+      "display": "inner",
+      "sharedParts": [
+        "ha",
+        "hb",
+        "hinge",
+        "cover"
+      ],
+      "regions": [
+        {
+          "id": "top",
+          "role": "top",
+          "layer": "b",
+          "display": "inner",
+          "x": 0,
+          "y": 0,
+          "w": 926,
+          "h": 446.5,
+          "safe": {
+            "t": 52,
+            "r": 0,
+            "b": 0,
+            "l": 0
+          },
+          "reserved": [],
+          "cls": {
+            "h": "expanded",
+            "v": "medium"
+          }
+        },
+        {
+          "id": "bottom",
+          "role": "bottom",
+          "layer": "a",
+          "display": "inner",
+          "x": 0,
+          "y": 0,
+          "w": 926,
+          "h": 446.5,
+          "safe": {
+            "t": 0,
+            "r": 0,
+            "b": 24,
+            "l": 0
+          },
+          "reserved": [],
+          "cls": {
+            "h": "expanded",
+            "v": "medium"
+          }
+        }
+      ],
+      "rig": {
+        "hinge": 100,
+        "rz": -90,
+        "tx": 50,
+        "yaw": -22,
+        "elev": 30,
+        "focus": "center",
+        "persp": 150
+      },
+      "rules": [
+        {
+          "t": "Tabletop posture: the phone sits on a surface, the hinge is horizontal and the screen is half opened.",
+          "src": "published",
+          "url": "https://developer.android.com/develop/ui/compose/layouts/adaptive/foldables/make-your-app-fold-aware"
+        },
+        {
+          "t": "Split content into two areas, top and bottom.",
+          "src": "published",
+          "url": "https://developer.android.com/guide/topics/large-screens/learn-about-foldables"
+        },
+        {
+          "t": "Put playback above the fold and controls and supporting content just below it.",
+          "src": "published",
+          "url": "https://developer.android.com/develop/ui/compose/layouts/adaptive/foldables/make-your-app-fold-aware"
+        },
+        {
+          "t": "Use a navigation bar, not a rail, in tabletop posture.",
+          "src": "published",
+          "url": "https://developer.android.com/develop/ui/compose/layouts/adaptive/build-adaptive-navigation"
+        },
+        {
+          "t": "A half-opened fold always reports isSeparating true: treat the two sides as separate areas.",
+          "src": "published",
+          "url": "https://developer.android.com/develop/ui/compose/layouts/adaptive/foldables/make-your-app-fold-aware"
+        },
+        {
+          "t": "Do not place controls too close to the fold when it separates the display: they are hard to reach.",
+          "src": "published",
+          "url": "https://developer.android.com/develop/ui/compose/layouts/adaptive/foldables/make-your-app-fold-aware"
+        },
+        {
+          "t": "Position dialogs and pop-up menus so they do not overlay the fold.",
+          "src": "published",
+          "url": "https://developer.android.com/guide/topics/large-screens/learn-about-foldables"
+        },
+        {
+          "t": "The 100° angle drawn here is an estimate: FoldingFeature does not expose the hinge angle.",
+          "src": "estimate",
+          "url": "https://developer.android.com/develop/ui/compose/layouts/adaptive/foldables/make-your-app-fold-aware"
+        }
+      ]
+    },
+    {
+      "id": "book",
+      "label": "Book posture",
+      "alias": "Book mode",
+      "orient": "portrait",
+      "pose": "half opened",
+      "display": "inner",
+      "sharedParts": [
+        "ha",
+        "hb",
+        "hinge",
+        "cover"
+      ],
+      "regions": [
+        {
+          "id": "left",
+          "role": "left",
+          "layer": "a",
+          "display": "inner",
+          "x": 0,
+          "y": 0,
+          "w": 446.5,
+          "h": 926,
+          "safe": {
+            "t": 52,
+            "r": 0,
+            "b": 24,
+            "l": 0
+          },
+          "reserved": [],
+          "cls": {
+            "h": "expanded",
+            "v": "expanded"
+          }
+        },
+        {
+          "id": "right",
+          "role": "right",
+          "layer": "b",
+          "display": "inner",
+          "x": 0,
+          "y": 0,
+          "w": 446.5,
+          "h": 926,
+          "safe": {
+            "t": 52,
+            "r": 0,
+            "b": 24,
+            "l": 0
+          },
+          "reserved": [
+            {
+              "id": "camera",
+              "x": 396.7531746392973,
+              "y": 19.822986360808976,
+              "w": 28,
+              "h": 28
+            }
+          ],
+          "cls": {
+            "h": "expanded",
+            "v": "expanded"
+          }
+        }
+      ],
+      "rig": {
+        "hinge": 125,
+        "elev": 14,
+        "yaw": 0,
+        "focus": "center",
+        "persp": 150
+      },
+      "rules": [
+        {
+          "t": "Book posture: the device is half opened and the hinge is vertical.",
+          "src": "published",
+          "url": "https://developer.android.com/develop/ui/compose/layouts/adaptive/foldables/make-your-app-fold-aware"
+        },
+        {
+          "t": "Split content into two areas, left and right.",
+          "src": "published",
+          "url": "https://developer.android.com/guide/topics/large-screens/learn-about-foldables"
+        },
+        {
+          "t": "A half-opened fold always reports isSeparating true.",
+          "src": "published",
+          "url": "https://developer.android.com/develop/ui/compose/layouts/adaptive/foldables/make-your-app-fold-aware"
+        },
+        {
+          "t": "Do not place controls too close to the fold when it separates the display: they are hard to reach.",
+          "src": "published",
+          "url": "https://developer.android.com/develop/ui/compose/layouts/adaptive/foldables/make-your-app-fold-aware"
+        },
+        {
+          "t": "Position dialogs and pop-up menus so they do not overlay the fold.",
+          "src": "published",
+          "url": "https://developer.android.com/guide/topics/large-screens/learn-about-foldables"
+        },
+        {
+          "t": "A flexible display reports occlusionType NONE: the fold hides nothing, but content across it is distorted.",
+          "src": "published",
+          "url": "https://developer.android.com/develop/ui/compose/layouts/adaptive/foldables/make-your-app-fold-aware"
+        },
+        {
+          "t": "The 125° angle drawn here is an estimate: FoldingFeature does not expose the hinge angle.",
+          "src": "estimate",
+          "url": "https://developer.android.com/develop/ui/compose/layouts/adaptive/foldables/make-your-app-fold-aware"
+        }
+      ]
+    },
+    {
+      "id": "open-back",
+      "label": "Unfolded, back",
+      "alias": "Camera bar",
+      "orient": "portrait",
+      "pose": "flat",
+      "display": "cover",
+      "sharedParts": [
+        "ha",
+        "hb",
+        "hinge",
+        "cover"
+      ],
+      "regions": [
+        {
+          "id": "cover",
+          "role": "cover",
+          "layer": "out",
+          "display": "cover",
+          "x": 0,
+          "y": 0,
+          "w": 433,
+          "h": 939,
+          "safe": {
+            "t": 52,
+            "r": 0,
+            "b": 24,
+            "l": 0
+          },
+          "reserved": [],
+          "cls": {
+            "h": "compact",
+            "v": "expanded"
+          }
+        }
+      ],
+      "rig": {
+        "hinge": 180,
+        "fy": 180,
+        "focus": "back"
+      },
+      "rules": [
+        {
+          "t": "Rear cameras: wide, ultrawide and 5x telephoto, with an LED flash, in a bar at the top of the back.",
+          "src": "published",
+          "url": "https://store.google.com/us/product/pixel_11_pro_fold_specs"
+        },
+        {
+          "t": "The camera bar outline, lens positions and button positions are measured from Google's diagram; they are not published in text.",
+          "src": "estimate",
+          "url": "https://support.google.com/pixelphone/answer/7157629"
+        }
+      ]
+    }
+  ],
+  "motion": {
+    "type": "fold-transition",
+    "states": [
+      "closed",
+      "open",
+      "book"
+    ],
+    "duration": "turn-ms",
+    "reducedMotion": "endpoints"
+  },
+  "facts": {
+    "min-tap": {
+      "v": 48,
+      "unit": "dp",
+      "src": "published",
+      "label": "Minimum tap target",
+      "source": {
+        "publisher": "Google",
+        "location": "Platform interaction guidelines",
+        "date": "2026-01-01"
+      }
+    },
+    "min-text": {
+      "v": 12,
+      "unit": "dp",
+      "src": "published",
+      "label": "Minimum legible text",
+      "source": {
+        "publisher": "Google",
+        "location": "Platform typography guidelines",
+        "date": "2026-01-01"
+      }
+    },
+    "turn-ms": {
+      "v": 360,
+      "unit": "ms",
+      "src": "estimate",
+      "label": "Pose transition duration",
+      "source": "Playout spring pose transition timing"
+    },
+    "body-w": {
+      "v": 150.4,
+      "unit": "mm",
+      "src": "published",
+      "label": "body w",
+      "source": {
+        "publisher": "Google",
+        "location": "https://store.google.com/us/product/pixel_11_pro_fold_specs",
+        "date": "2026-01-01"
+      }
+    },
+    "body-h": {
+      "v": 155.2,
+      "unit": "mm",
+      "src": "published",
+      "label": "body h",
+      "source": {
+        "publisher": "Google",
+        "location": "https://store.google.com/us/product/pixel_11_pro_fold_specs",
+        "date": "2026-01-01"
+      }
+    },
+    "body-r": {
+      "v": 11,
+      "unit": "mm",
+      "src": "estimate",
+      "label": "body r",
+      "source": "Read from Google hardware diagram"
+    },
+    "thickness": {
+      "v": 5,
+      "unit": "mm",
+      "src": "published",
+      "label": "thickness",
+      "source": {
+        "publisher": "Google",
+        "location": "https://store.google.com/us/product/pixel_11_pro_fold_specs",
+        "date": "2026-01-01"
+      }
+    },
+    "gap": {
+      "v": 0.1,
+      "unit": "mm",
+      "src": "estimate",
+      "label": "gap",
+      "source": "10.1 minus two times 5 mm"
+    },
+    "spine": {
+      "v": 0.8,
+      "unit": "mm",
+      "src": "estimate",
+      "label": "spine",
+      "source": "76 minus 75.2 mm"
+    },
+    "inner-w": {
+      "v": 893,
+      "unit": "dp",
+      "src": "estimate",
+      "label": "inner w",
+      "source": "Pixels times 160 divided by 372 ppi"
+    },
+    "inner-h": {
+      "v": 926,
+      "unit": "dp",
+      "src": "estimate",
+      "label": "inner h",
+      "source": "Pixels times 160 divided by 372 ppi"
+    },
+    "outer-w": {
+      "v": 433,
+      "unit": "dp",
+      "src": "estimate",
+      "label": "outer w",
+      "source": "Pixels times 160 divided by 399 ppi"
+    },
+    "outer-h": {
+      "v": 939,
+      "unit": "dp",
+      "src": "estimate",
+      "label": "outer h",
+      "source": "Pixels times 160 divided by 399 ppi"
+    },
+    "disp-r": {
+      "v": 50,
+      "unit": "dp",
+      "src": "estimate",
+      "label": "disp r",
+      "source": "Read from Google hardware diagram"
+    },
+    "fold-w": {
+      "v": 0,
+      "unit": "dp",
+      "src": "estimate",
+      "label": "fold w",
+      "source": "Flexible display reports occlusionType NONE"
+    }
+  }
+}

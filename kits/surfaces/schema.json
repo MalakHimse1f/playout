@@ -1,0 +1,198 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Playout surface kit revision",
+  "type": "object",
+  "required": ["v", "id", "target", "name", "platform", "min_os", "parentHost", "unit", "minimum", "forms", "motion", "facts"],
+  "additionalProperties": false,
+  "properties": {
+    "v": { "const": 1 },
+    "id": { "$ref": "#/$defs/id" },
+    "target": { "$ref": "#/$defs/id" },
+    "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+    "platform": { "enum": ["ios", "ipados", "android", "web", "mac", "windows", "watchos", "visionos"] },
+    "min_os": { "type": "string", "minLength": 1, "maxLength": 60 },
+    "parentHost": { "type": "string", "minLength": 1, "maxLength": 120 },
+    "unit": { "enum": ["pt", "dp", "px"] },
+    "sources": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+    "summary": { "type": "string" },
+    "minimum": {
+      "type": "object",
+      "required": ["tap", "text"],
+      "additionalProperties": false,
+      "properties": {
+        "tap": { "$ref": "#/$defs/id" },
+        "text": { "$ref": "#/$defs/id" }
+      }
+    },
+    "facts": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 150,
+      "propertyNames": { "$ref": "#/$defs/id" },
+      "additionalProperties": { "$ref": "#/$defs/fact" }
+    },
+    "forms": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 20,
+      "items": { "$ref": "#/$defs/form" }
+    },
+    "motion": {
+      "oneOf": [
+        { "const": "static" },
+        {
+          "type": "object",
+          "required": ["type", "from", "to", "duration"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "enum": ["expand-transition", "resize-transition"] },
+            "from": { "$ref": "#/$defs/id" },
+            "to": { "$ref": "#/$defs/id" },
+            "duration": { "$ref": "#/$defs/id" }
+          }
+        }
+      ]
+    },
+    "staticReason": { "type": "string", "minLength": 1 }
+  },
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,79}$" },
+    "fact": {
+      "type": "object",
+      "required": ["v", "unit", "src", "source"],
+      "additionalProperties": false,
+      "properties": {
+        "v": { "type": "number", "minimum": 0, "maximum": 10000 },
+        "unit": { "enum": ["pt", "dp", "px", "ms", "s", "min", "items", "ratio", "%"] },
+        "src": { "enum": ["published", "derived", "estimate"] },
+        "label": { "type": "string" },
+        "source": {
+          "oneOf": [
+            { "type": "string", "minLength": 1 },
+            {
+              "type": "object",
+              "required": ["publisher", "location"],
+              "additionalProperties": false,
+              "properties": {
+                "publisher": { "type": "string", "minLength": 1 },
+                "location": { "type": "string", "minLength": 1 },
+                "revision": { "type": "string", "minLength": 1 },
+                "date": { "type": "string", "format": "date" }
+              },
+              "anyOf": [{ "required": ["revision"] }, { "required": ["date"] }]
+            }
+          ]
+        },
+        "calc": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 3,
+          "prefixItems": [{ "enum": ["halfOf", "double", "sum", "difference", "max"] }],
+          "items": { "$ref": "#/$defs/id" }
+        }
+      }
+    },
+    "zone": {
+      "type": "object",
+      "required": ["id", "label", "x", "y", "w", "h", "action"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "label": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "x": { "type": "number", "minimum": 0 },
+        "y": { "type": "number", "minimum": 0 },
+        "w": { "type": "number", "exclusiveMinimum": 0 },
+        "h": { "type": "number", "exclusiveMinimum": 0 },
+        "action": { "enum": ["open-app", "app-intent", "deep-link", "toggle", "none"] }
+      }
+    },
+    "form": {
+      "type": "object",
+      "required": ["id", "name", "family", "size", "resize", "safe", "interactiveZones", "states", "interaction", "update"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "family": { "enum": ["widget", "accessory", "live-activity", "complication", "tile", "card"] },
+        "size": {
+          "type": "object",
+          "required": ["w", "h"],
+          "additionalProperties": false,
+          "properties": {
+            "w": { "$ref": "#/$defs/id" },
+            "h": { "$ref": "#/$defs/id" },
+            "corner": { "$ref": "#/$defs/id" }
+          }
+        },
+        "resize": {
+          "oneOf": [
+            { "const": "fixed" },
+            {
+              "type": "object",
+              "required": ["mode", "minW", "maxW", "minH", "maxH"],
+              "additionalProperties": false,
+              "properties": {
+                "mode": { "const": "bounded" },
+                "minW": { "$ref": "#/$defs/id" },
+                "maxW": { "$ref": "#/$defs/id" },
+                "minH": { "$ref": "#/$defs/id" },
+                "maxH": { "$ref": "#/$defs/id" }
+              }
+            }
+          ]
+        },
+        "safe": {
+          "type": "object",
+          "required": ["t", "r", "b", "l"],
+          "additionalProperties": false,
+          "properties": {
+            "t": { "type": "number", "minimum": 0 },
+            "r": { "type": "number", "minimum": 0 },
+            "b": { "type": "number", "minimum": 0 },
+            "l": { "type": "number", "minimum": 0 }
+          }
+        },
+        "interactiveZones": { "type": "array", "items": { "$ref": "#/$defs/zone" } },
+        "states": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "contains": { "const": "default" },
+          "items": { "enum": ["default", "empty", "stale", "redacted", "loading", "error"] }
+        },
+        "interaction": {
+          "type": "object",
+          "required": ["allowed", "note"],
+          "additionalProperties": false,
+          "properties": {
+            "allowed": { "type": "array", "minItems": 1, "items": { "enum": ["open-app", "app-intent", "deep-link", "toggle", "none"] } },
+            "forbidden": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+            "note": { "type": "string", "minLength": 1 }
+          }
+        },
+        "update": {
+          "type": "object",
+          "required": ["cause", "cadence", "source"],
+          "additionalProperties": false,
+          "properties": {
+            "cause": { "enum": ["timeline", "push", "activity-kit", "event", "manual"] },
+            "cadence": { "type": "string", "minLength": 1 },
+            "budget": { "type": "string" },
+            "source": { "type": "string", "minLength": 1 }
+          }
+        },
+        "specimen": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "title": { "type": "string", "minLength": 1, "maxLength": 60 },
+            "value": { "type": "string", "maxLength": 30 },
+            "caption": { "type": "string", "maxLength": 60 },
+            "bars": { "type": "array", "maxItems": 10, "items": { "type": "number", "minimum": 1, "maximum": 100 } },
+            "corner": { "enum": ["house", "rounded", "capsule", "square"] }
+          }
+        }
+      }
+    }
+  }
+}

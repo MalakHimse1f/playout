@@ -1,0 +1,40 @@
+{
+  "v": 1,
+  "id": "fixed-appetite",
+  "preset": "fixed-appetite",
+  "name": "Fixed appetite",
+  "summary": "Focused appetite cadence: each hand-off fits {allowance}, cut to fit, with {inflight} active work order at a time.",
+  "sources": ["Playout built-in rule presets (SPEC 8.4)"],
+  "unit": "days",
+  "scale": null,
+  "allowance": {
+    "n": "allowance",
+    "basis": "Two focused weeks on one appetite, cut to fit before hand-off."
+  },
+  "playbook": {
+    "steps": ["brief", "research", "decide", "scope", "layout", "spec", "backlog"],
+    "facts": ["audience", "outcome", "data", "platforms"],
+    "required_states": ["empty", "error"],
+    "signoff": ["new-infrastructure", "data-model", "privacy"],
+    "template": "gwt",
+    "words": { "slice": "appetite" },
+    "acceptance": true,
+    "inflight": "inflight",
+    "backers": ["product", "engineering"],
+    "holdOpenEngineering": true,
+    "checklists": {
+      "fix": ["expected-result"],
+      "improvement": ["audience", "expected-result"],
+      "feature": ["audience", "outcome", "failure-state"]
+    },
+    "skipWhen": [
+      { "step": "layout", "when": "screenless" }
+    ]
+  },
+  "motion": "static",
+  "staticReason": "Static rules · no frame",
+  "facts": {
+    "allowance": { "v": 10, "unit": "days", "src": "estimate", "label": "Fixed appetite budget", "source": "Two working weeks fixed appetite cut to fit" },
+    "inflight": { "v": 1, "unit": "orders", "src": "estimate", "label": "In-flight work orders", "source": "Single focused order in flight per appetite" }
+  }
+}

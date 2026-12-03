@@ -1,0 +1,1329 @@
+{
+  "v": 1,
+  "id": "duo",
+  "target": "duo",
+  "name": "iPhone Duo",
+  "platform": "ios",
+  "group": "foldable",
+  "vendor": "Apple",
+  "kind": "fold",
+  "unit": "pt",
+  "min_os": "iOS 27",
+  "sources": [
+    "iPhone Duo technical specifications",
+    "HIG: Designing for iPhone Duo",
+    "iPhone User Guide: iPhone Duo hardware",
+    "iPhone User Guide: Pose iPhone Duo",
+    "Preparing your app for iPhone Duo",
+    "Tech Talk: Design for iPhone Duo",
+    "Tech Talk: Strike a pose with adaptive layouts",
+    "App Store screenshot specifications",
+    "Third-party simulator readings"
+  ],
+  "summary": "iPhone Duo built-in declarative device kit.",
+  "minimum": {
+    "tap": "min-tap",
+    "text": "min-text"
+  },
+  "frame": {
+    "bodyW": "body-w",
+    "bodyH": "body-h",
+    "bodyR": "body-r",
+    "thickness": "thickness",
+    "gap": "gap",
+    "spine": "spine",
+    "displayW": "inner-w",
+    "displayH": "inner-h",
+    "displayR": "disp-r",
+    "outerW": "outer-w",
+    "outerH": "outer-h",
+    "outerR": [
+      "outer-r-hinge",
+      "disp-r",
+      "disp-r",
+      "outer-r-hinge"
+    ],
+    "foldAxis": "vertical",
+    "foldWidth": "fold-w"
+  },
+  "sharedParts": [
+    "ha",
+    "hb",
+    "hinge",
+    "cover"
+  ],
+  "states": [
+    {
+      "id": "closed",
+      "label": "Closed",
+      "alias": "Outer screen",
+      "orient": "portrait",
+      "pose": "closed",
+      "display": "outer",
+      "sharedParts": [
+        "ha",
+        "hb",
+        "hinge",
+        "cover"
+      ],
+      "regions": [
+        {
+          "id": "cover",
+          "role": "cover",
+          "layer": "out",
+          "display": "outer",
+          "x": 0,
+          "y": 0,
+          "w": 466,
+          "h": 678,
+          "safe": {
+            "t": 0,
+            "r": 84,
+            "b": 34,
+            "l": 0
+          },
+          "reserved": [
+            {
+              "id": "camera",
+              "x": 400,
+              "y": 28.5,
+              "w": 37,
+              "h": 37
+            },
+            {
+              "id": "status",
+              "x": 382,
+              "y": 0,
+              "w": 84,
+              "h": 174
+            }
+          ],
+          "cls": {
+            "h": "compact",
+            "v": "regular"
+          }
+        },
+        {
+          "id": "strip",
+          "role": "strip",
+          "layer": "out",
+          "display": "outer",
+          "x": 382,
+          "y": 174,
+          "w": 84,
+          "h": 504,
+          "safe": {
+            "t": 0,
+            "r": 0,
+            "b": 24,
+            "l": 0
+          },
+          "reserved": [],
+          "cls": {
+            "h": "compact",
+            "v": "regular"
+          }
+        }
+      ],
+      "rig": {
+        "hinge": 0,
+        "fy": 90,
+        "focus": "outer"
+      },
+      "rules": [
+        {
+          "t": "Compact width, regular height: the compact layout.",
+          "src": "published",
+          "url": "https://developer.apple.com/videos/play/tech-talks/111461/"
+        },
+        {
+          "t": "Toolbars, tab bars and navigation controls sit in a vertical bar on the trailing side, not at the top and bottom.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/designing-for-iphone-duo"
+        },
+        {
+          "t": "Down the side, in order: Dynamic Island, status bar, toolbar, tab bar.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/designing-for-iphone-duo"
+        },
+        {
+          "t": "Back or Close goes at the top of the bar, then prominent actions like Done. Items overflow from the bottom up.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/designing-for-iphone-duo"
+        },
+        {
+          "t": "The outer camera is always visible in the top corner and lines up with the controls on the side. Nothing may sit under it.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/designing-for-iphone-duo"
+        },
+        {
+          "t": "Sheets on the outer display also show their bars vertically by default.",
+          "src": "published",
+          "url": "https://developer.apple.com/documentation/technologyoverviews/preparing-your-app-for-iphone-duo"
+        },
+        {
+          "t": "A split view collapses to a single pane here.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/designing-for-iphone-duo"
+        },
+        {
+          "t": "The 84 pt bar width and 34 pt bottom inset are third-party simulator readings, not Apple numbers.",
+          "src": "estimate",
+          "url": "https://safearea.info/iphone-duo"
+        }
+      ]
+    },
+    {
+      "id": "closed-landscape",
+      "label": "Closed, landscape",
+      "alias": "Outer screen, landscape",
+      "orient": "landscape",
+      "pose": "closed",
+      "display": "outer",
+      "sharedParts": [
+        "ha",
+        "hb",
+        "hinge",
+        "cover"
+      ],
+      "regions": [
+        {
+          "id": "cover",
+          "role": "cover",
+          "layer": "out",
+          "display": "outer",
+          "x": 0,
+          "y": 0,
+          "w": 678,
+          "h": 466,
+          "safe": {
+            "t": 0,
+            "r": 84,
+            "b": 21,
+            "l": 0
+          },
+          "reserved": [
+            {
+              "id": "camera",
+              "x": 612.5,
+              "y": 400,
+              "w": 37,
+              "h": 37
+            }
+          ],
+          "cls": {
+            "h": "compact",
+            "v": "compact"
+          }
+        },
+        {
+          "id": "strip",
+          "role": "strip",
+          "layer": "out",
+          "display": "outer",
+          "x": 594,
+          "y": 0,
+          "w": 84,
+          "h": 382,
+          "safe": {
+            "t": 24,
+            "r": 0,
+            "b": 0,
+            "l": 0
+          },
+          "reserved": [],
+          "cls": {
+            "h": "compact",
+            "v": "compact"
+          }
+        }
+      ],
+      "rig": {
+        "hinge": 0,
+        "fy": 90,
+        "rz": 90,
+        "focus": "outer"
+      },
+      "rules": [
+        {
+          "t": "Compact width, compact height.",
+          "src": "published",
+          "url": "https://developer.apple.com/videos/play/tech-talks/111461/"
+        },
+        {
+          "t": "Toolbars, tab bars and navigation controls sit in a vertical bar on the trailing side, not at the top and bottom.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/designing-for-iphone-duo"
+        },
+        {
+          "t": "When space is tight, toolbar items collapse into the overflow menu and the tab bar stays. Task screens may minimise the tab bar instead.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/designing-for-iphone-duo"
+        },
+        {
+          "t": "Use the system overflow menu; keep the ellipsis symbol for it.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/designing-for-iphone-duo"
+        },
+        {
+          "t": "The 21 pt bottom inset and the status layout in landscape are not published; drawn from Apple's diagram.",
+          "src": "estimate",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/designing-for-iphone-duo"
+        }
+      ]
+    },
+    {
+      "id": "open-landscape",
+      "label": "Open, landscape",
+      "alias": "Inner screen",
+      "orient": "landscape",
+      "pose": "open",
+      "display": "inner",
+      "sharedParts": [
+        "ha",
+        "hb",
+        "hinge",
+        "cover"
+      ],
+      "regions": [
+        {
+          "id": "main",
+          "role": "main",
+          "layer": "span",
+          "display": "inner",
+          "x": 0,
+          "y": 0,
+          "w": 951,
+          "h": 669,
+          "safe": {
+            "t": 0,
+            "r": 84,
+            "b": 34,
+            "l": 0
+          },
+          "reserved": [
+            {
+              "id": "status",
+              "x": 867,
+              "y": 0,
+              "w": 84,
+              "h": 112
+            },
+            {
+              "id": "inner camera",
+              "x": 628.5,
+              "y": 19.5,
+              "w": 77,
+              "h": 65
+            }
+          ],
+          "cls": {
+            "h": "regular",
+            "v": "regular"
+          }
+        },
+        {
+          "id": "strip",
+          "role": "strip",
+          "layer": "span",
+          "display": "inner",
+          "x": 867,
+          "y": 112,
+          "w": 84,
+          "h": 557,
+          "safe": {
+            "t": 0,
+            "r": 0,
+            "b": 24,
+            "l": 0
+          },
+          "reserved": [],
+          "cls": {
+            "h": "regular",
+            "v": "regular"
+          }
+        }
+      ],
+      "rig": {
+        "hinge": 180,
+        "focus": "inner"
+      },
+      "rules": [
+        {
+          "t": "Regular width, regular height: the regular layout.",
+          "src": "published",
+          "url": "https://developer.apple.com/videos/play/tech-talks/111461/"
+        },
+        {
+          "t": "Controls stay on the trailing side, as on the outer display, so the experience is continuous when the phone opens.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/designing-for-iphone-duo"
+        },
+        {
+          "t": "Fully open, the folding region is inactive and has zero width.",
+          "src": "published",
+          "url": "https://developer.apple.com/videos/play/tech-talks/111463/"
+        },
+        {
+          "t": "In a split view the sidebar or content column keeps horizontal bars; the detail column uses the vertical bar.",
+          "src": "published",
+          "url": "https://developer.apple.com/documentation/technologyoverviews/preparing-your-app-for-iphone-duo"
+        },
+        {
+          "t": "In a grid, prefer an even number of columns so content divides cleanly at the centre.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/designing-for-iphone-duo"
+        },
+        {
+          "t": "The inner camera is behind the display and hidden until the camera is active; then the interface moves aside.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/designing-for-iphone-duo"
+        },
+        {
+          "t": "Design two layouts, not one per pose: compact width for the outer display, regular width for the inner display.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/designing-for-iphone-duo"
+        },
+        {
+          "t": "The 84 pt bar width and 34 pt bottom inset are third-party simulator readings, not Apple numbers.",
+          "src": "estimate",
+          "url": "https://safearea.info/iphone-duo"
+        }
+      ]
+    },
+    {
+      "id": "open-portrait",
+      "label": "Open, portrait",
+      "alias": "Inner screen, portrait",
+      "orient": "portrait",
+      "pose": "open",
+      "display": "inner",
+      "sharedParts": [
+        "ha",
+        "hb",
+        "hinge",
+        "cover"
+      ],
+      "regions": [
+        {
+          "id": "main",
+          "role": "main",
+          "layer": "span",
+          "display": "inner",
+          "x": 0,
+          "y": 0,
+          "w": 669,
+          "h": 951,
+          "safe": {
+            "t": 44,
+            "r": 0,
+            "b": 34,
+            "l": 0
+          },
+          "reserved": [
+            {
+              "id": "inner camera",
+              "x": 19.5,
+              "y": 245.5,
+              "w": 65,
+              "h": 77
+            }
+          ],
+          "cls": {
+            "h": "regular",
+            "v": "regular"
+          }
+        }
+      ],
+      "rig": {
+        "hinge": 180,
+        "rz": -90,
+        "focus": "inner"
+      },
+      "rules": [
+        {
+          "t": "The one pose with standard horizontal bars: there is enough vertical space, so bars stay at the top and bottom.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/designing-for-iphone-duo"
+        },
+        {
+          "t": "Regular width, regular height.",
+          "src": "published",
+          "url": "https://developer.apple.com/videos/play/tech-talks/111461/"
+        },
+        {
+          "t": "The inner display does not honor an app's supported interface orientations: it must work in portrait and landscape.",
+          "src": "published",
+          "url": "https://developer.apple.com/videos/play/tech-talks/111461/"
+        },
+        {
+          "t": "Sheets on the inner display use standard horizontal bars.",
+          "src": "published",
+          "url": "https://developer.apple.com/videos/play/tech-talks/111466/"
+        },
+        {
+          "t": "The 44 pt top inset is an estimate; Apple publishes no inset numbers.",
+          "src": "estimate"
+        }
+      ]
+    },
+    {
+      "id": "book",
+      "label": "Partially folded, like a book",
+      "alias": "Book mode",
+      "orient": "landscape",
+      "pose": "partially folded",
+      "display": "inner",
+      "sharedParts": [
+        "ha",
+        "hb",
+        "hinge",
+        "cover"
+      ],
+      "regions": [
+        {
+          "id": "left",
+          "role": "left",
+          "layer": "a",
+          "display": "inner",
+          "x": 0,
+          "y": 0,
+          "w": 462,
+          "h": 669,
+          "safe": {
+            "t": 0,
+            "r": 0,
+            "b": 34,
+            "l": 0
+          },
+          "reserved": [],
+          "cls": {
+            "h": "regular",
+            "v": "regular"
+          }
+        },
+        {
+          "id": "right",
+          "role": "right",
+          "layer": "b",
+          "display": "inner",
+          "x": 13.5,
+          "y": 0,
+          "w": 462,
+          "h": 669,
+          "safe": {
+            "t": 0,
+            "r": 84,
+            "b": 34,
+            "l": 0
+          },
+          "reserved": [
+            {
+              "id": "status",
+              "x": 378,
+              "y": 0,
+              "w": 84,
+              "h": 112
+            }
+          ],
+          "cls": {
+            "h": "regular",
+            "v": "regular"
+          }
+        },
+        {
+          "id": "strip",
+          "role": "strip",
+          "layer": "b",
+          "display": "inner",
+          "x": 391.5,
+          "y": 112,
+          "w": 84,
+          "h": 557,
+          "safe": {
+            "t": 0,
+            "r": 0,
+            "b": 24,
+            "l": 0
+          },
+          "reserved": [],
+          "cls": {
+            "h": "regular",
+            "v": "regular"
+          }
+        }
+      ],
+      "rig": {
+        "hinge": 120,
+        "elev": 14,
+        "yaw": 0,
+        "focus": "center",
+        "persp": 150
+      },
+      "rules": [
+        {
+          "t": "The folding region divides the inner display into two usable regions. The centre is excluded.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/designing-for-iphone-duo"
+        },
+        {
+          "t": "Except for scrolling content, keep interactive elements away from the hinge.",
+          "src": "published",
+          "url": "https://developer.apple.com/videos/play/tech-talks/111466/"
+        },
+        {
+          "t": "Content moves away from the centre; buttons and interactive elements move to the sides.",
+          "src": "published",
+          "url": "https://developer.apple.com/videos/play/tech-talks/111466/"
+        },
+        {
+          "t": "Alerts and similar elements move to the trailing side.",
+          "src": "published",
+          "url": "https://developer.apple.com/videos/play/tech-talks/111463/"
+        },
+        {
+          "t": "Split views give both columns equal width.",
+          "src": "published",
+          "url": "https://developer.apple.com/videos/play/tech-talks/111463/"
+        },
+        {
+          "t": "An overlay arrangement puts the primary view on the trailing side and the secondary view on the leading side.",
+          "src": "published",
+          "url": "https://developer.apple.com/documentation/technologyoverviews/preparing-your-app-for-iphone-duo"
+        },
+        {
+          "t": "Sheets slide over so they do not rest in the fold.",
+          "src": "published",
+          "url": "https://developer.apple.com/videos/play/tech-talks/111466/"
+        },
+        {
+          "t": "Articles, feeds, documents and lists that scroll continuously do not displace.",
+          "src": "published",
+          "url": "https://developer.apple.com/videos/play/tech-talks/111463/"
+        },
+        {
+          "t": "Avoid extreme layout changes as people fold the device: move only what is needed.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/designing-for-iphone-duo"
+        },
+        {
+          "t": "The 27 pt folding-region width is measured from Apple's diagram; Apple publishes no width.",
+          "src": "estimate",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/designing-for-iphone-duo"
+        },
+        {
+          "t": "The 120° hinge angle drawn here is an estimate. Apple publishes no angle ranges and says not to use hinge updates for layout.",
+          "src": "estimate",
+          "url": "https://developer.apple.com/documentation/swiftui/devicehinge"
+        }
+      ]
+    },
+    {
+      "id": "seated",
+      "label": "Seated",
+      "alias": "Tabletop mode",
+      "orient": "portrait",
+      "pose": "partially folded",
+      "display": "inner",
+      "sharedParts": [
+        "ha",
+        "hb",
+        "hinge",
+        "cover"
+      ],
+      "regions": [
+        {
+          "id": "top",
+          "role": "top",
+          "layer": "b",
+          "display": "inner",
+          "x": 0,
+          "y": 0,
+          "w": 669,
+          "h": 462,
+          "safe": {
+            "t": 44,
+            "r": 0,
+            "b": 0,
+            "l": 0
+          },
+          "reserved": [],
+          "cls": {
+            "h": "regular",
+            "v": "regular"
+          }
+        },
+        {
+          "id": "bottom",
+          "role": "bottom",
+          "layer": "a",
+          "display": "inner",
+          "x": 0,
+          "y": 13.5,
+          "w": 669,
+          "h": 462,
+          "safe": {
+            "t": 0,
+            "r": 0,
+            "b": 34,
+            "l": 0
+          },
+          "reserved": [],
+          "cls": {
+            "h": "regular",
+            "v": "regular"
+          }
+        }
+      ],
+      "rig": {
+        "hinge": 110,
+        "rz": -90,
+        "tx": 55,
+        "yaw": -22,
+        "elev": 30,
+        "focus": "center",
+        "persp": 150
+      },
+      "rules": [
+        {
+          "t": "Interactive elements move to the bottom half: easier to reach, and the device stays stable on the surface.",
+          "src": "published",
+          "url": "https://developer.apple.com/videos/play/tech-talks/111466/"
+        },
+        {
+          "t": "The top region suits content seen at a distance; the bottom region suits interactive controls.",
+          "src": "published",
+          "url": "https://developer.apple.com/videos/play/tech-talks/111463/"
+        },
+        {
+          "t": "Video fills the upper half with playback controls below.",
+          "src": "published",
+          "url": "https://support.apple.com/guide/iphone/pose-iphone-duo-iphv3p93k1bm/ios"
+        },
+        {
+          "t": "An overlay arrangement puts the primary view in the bottom part and the secondary view in the top part.",
+          "src": "published",
+          "url": "https://developer.apple.com/documentation/technologyoverviews/preparing-your-app-for-iphone-duo"
+        },
+        {
+          "t": "The inner display faces you in portrait, so bars are horizontal here.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/designing-for-iphone-duo"
+        },
+        {
+          "t": "Except for scrolling content, keep interactive elements away from the hinge.",
+          "src": "published",
+          "url": "https://developer.apple.com/videos/play/tech-talks/111466/"
+        },
+        {
+          "t": "Keep the same controls and hierarchy as in other poses.",
+          "src": "published",
+          "url": "https://developer.apple.com/videos/play/tech-talks/111466/"
+        },
+        {
+          "t": "The 110° hinge angle drawn here is an estimate. Apple publishes no angle ranges and says not to use hinge updates for layout. Which half rests on the table is our reading of Apple's illustrations.",
+          "src": "estimate",
+          "url": "https://developer.apple.com/documentation/swiftui/devicehinge"
+        }
+      ]
+    },
+    {
+      "id": "tent",
+      "label": "Standing, like a tent",
+      "alias": "Tent mode",
+      "orient": "landscape",
+      "pose": "partially folded",
+      "display": "outer",
+      "sharedParts": [
+        "ha",
+        "hb",
+        "hinge",
+        "cover"
+      ],
+      "regions": [
+        {
+          "id": "cover",
+          "role": "cover",
+          "layer": "out",
+          "display": "outer",
+          "x": 0,
+          "y": 0,
+          "w": 678,
+          "h": 466,
+          "safe": {
+            "t": 0,
+            "r": 84,
+            "b": 21,
+            "l": 0
+          },
+          "reserved": [
+            {
+              "id": "camera",
+              "x": 612.5,
+              "y": 400,
+              "w": 37,
+              "h": 37
+            }
+          ],
+          "cls": {
+            "h": "compact",
+            "v": "compact"
+          }
+        },
+        {
+          "id": "strip",
+          "role": "strip",
+          "layer": "out",
+          "display": "outer",
+          "x": 594,
+          "y": 0,
+          "w": 84,
+          "h": 382,
+          "safe": {
+            "t": 24,
+            "r": 0,
+            "b": 0,
+            "l": 0
+          },
+          "reserved": [],
+          "cls": {
+            "h": "compact",
+            "v": "compact"
+          }
+        }
+      ],
+      "rig": {
+        "hinge": 64,
+        "fy": 90,
+        "rz": 90,
+        "yaw": -28,
+        "elev": 10,
+        "focus": "center",
+        "persp": 150
+      },
+      "rules": [
+        {
+          "t": "The outer display faces you in landscape: compact width, compact height.",
+          "src": "published",
+          "url": "https://support.apple.com/guide/iphone/pose-iphone-duo-iphv3p93k1bm/ios"
+        },
+        {
+          "t": "Used to glance at information from a distance (StandBy) or to face the display toward someone being photographed.",
+          "src": "published",
+          "url": "https://support.apple.com/guide/iphone/pose-iphone-duo-iphv3p93k1bm/ios"
+        },
+        {
+          "t": "Controls stay vertical on the side. When space is tight, toolbar items collapse into the overflow menu and the tab bar stays.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/designing-for-iphone-duo"
+        },
+        {
+          "t": "Keep the same functionality across device poses.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/designing-for-iphone-duo"
+        },
+        {
+          "t": "The 64° hinge angle drawn here is an estimate. Apple publishes no angle ranges and says not to use hinge updates for layout.",
+          "src": "estimate",
+          "url": "https://developer.apple.com/documentation/swiftui/devicehinge"
+        }
+      ]
+    },
+    {
+      "id": "vertical-controls",
+      "label": "Vertical controls",
+      "alias": "Side rail",
+      "orient": "landscape",
+      "pose": "open",
+      "display": "inner",
+      "sharedParts": [
+        "ha",
+        "hb",
+        "hinge",
+        "cover"
+      ],
+      "regions": [
+        {
+          "id": "main",
+          "role": "main",
+          "layer": "span",
+          "display": "inner",
+          "x": 0,
+          "y": 0,
+          "w": 951,
+          "h": 669,
+          "safe": {
+            "t": 0,
+            "r": 84,
+            "b": 34,
+            "l": 0
+          },
+          "reserved": [
+            {
+              "id": "status",
+              "x": 867,
+              "y": 0,
+              "w": 84,
+              "h": 112
+            },
+            {
+              "id": "inner camera",
+              "x": 628.5,
+              "y": 19.5,
+              "w": 77,
+              "h": 65
+            }
+          ],
+          "cls": {
+            "h": "regular",
+            "v": "regular"
+          }
+        },
+        {
+          "id": "strip",
+          "role": "strip",
+          "layer": "span",
+          "display": "inner",
+          "x": 867,
+          "y": 112,
+          "w": 84,
+          "h": 557,
+          "safe": {
+            "t": 0,
+            "r": 0,
+            "b": 24,
+            "l": 0
+          },
+          "reserved": [],
+          "cls": {
+            "h": "regular",
+            "v": "regular"
+          }
+        }
+      ],
+      "rig": {
+        "hinge": 180,
+        "focus": "inner"
+      },
+      "rules": [
+        {
+          "t": "Toolbars, tab bars and navigation controls sit in a vertical bar on the trailing side, not at the top and bottom.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/designing-for-iphone-duo"
+        },
+        {
+          "t": "Down the side, in order: Dynamic Island, status bar, toolbar, tab bar.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/designing-for-iphone-duo"
+        },
+        {
+          "t": "Back or Close goes at the top of the bar, then prominent actions like Done. Items overflow from the bottom up.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/designing-for-iphone-duo"
+        },
+        {
+          "t": "Reserved regions shape the space: the outer camera (always), the inner camera (only while active) and the folding region (only when partially folded).",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/designing-for-iphone-duo"
+        },
+        {
+          "t": "Controls on the side stay on the same physical side in right-to-left languages.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/designing-for-iphone-duo"
+        },
+        {
+          "t": "In general, do not override the default bar placement.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/designing-for-iphone-duo"
+        },
+        {
+          "t": "Keep text buttons to a minimum: labels with text stay in a horizontal bar, so prefer symbols.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/designing-for-iphone-duo"
+        },
+        {
+          "t": "Screens that need no bars, such as a calculator, may use the full display width if nothing conflicts with the Dynamic Island or status bar.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/designing-for-iphone-duo"
+        },
+        {
+          "t": "A background or header image may run under the bar while scrolling content stays inset.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/designing-for-iphone-duo"
+        },
+        {
+          "t": "The 84 pt bar width and 34 pt bottom inset are third-party simulator readings, not Apple numbers.",
+          "src": "estimate",
+          "url": "https://safearea.info/iphone-duo"
+        }
+      ]
+    },
+    {
+      "id": "split-view",
+      "label": "Split View",
+      "alias": "Two apps",
+      "orient": "landscape",
+      "pose": "open",
+      "display": "inner",
+      "sharedParts": [
+        "ha",
+        "hb",
+        "hinge",
+        "cover"
+      ],
+      "regions": [
+        {
+          "id": "left",
+          "role": "left",
+          "layer": "span",
+          "display": "inner",
+          "x": 0,
+          "y": 0,
+          "w": 469,
+          "h": 669,
+          "safe": {
+            "t": 0,
+            "r": 0,
+            "b": 34,
+            "l": 84
+          },
+          "reserved": [],
+          "cls": {
+            "h": "compact",
+            "v": "regular"
+          }
+        },
+        {
+          "id": "strip-left",
+          "role": "strip",
+          "layer": "span",
+          "display": "inner",
+          "x": 0,
+          "y": 0,
+          "w": 84,
+          "h": 669,
+          "safe": {
+            "t": 24,
+            "r": 0,
+            "b": 24,
+            "l": 0
+          },
+          "reserved": [],
+          "cls": {
+            "h": "compact",
+            "v": "regular"
+          }
+        },
+        {
+          "id": "right",
+          "role": "right",
+          "layer": "span",
+          "display": "inner",
+          "x": 482,
+          "y": 0,
+          "w": 469,
+          "h": 669,
+          "safe": {
+            "t": 0,
+            "r": 84,
+            "b": 34,
+            "l": 0
+          },
+          "reserved": [
+            {
+              "id": "status",
+              "x": 385,
+              "y": 0,
+              "w": 84,
+              "h": 112
+            }
+          ],
+          "cls": {
+            "h": "compact",
+            "v": "regular"
+          }
+        },
+        {
+          "id": "strip",
+          "role": "strip",
+          "layer": "span",
+          "display": "inner",
+          "x": 867,
+          "y": 112,
+          "w": 84,
+          "h": 557,
+          "safe": {
+            "t": 0,
+            "r": 0,
+            "b": 24,
+            "l": 0
+          },
+          "reserved": [],
+          "cls": {
+            "h": "compact",
+            "v": "regular"
+          }
+        }
+      ],
+      "rig": {
+        "hinge": 180,
+        "focus": "inner"
+      },
+      "rules": [
+        {
+          "t": "Split View divides the inner display 50/50 into two halves.",
+          "src": "published",
+          "url": "https://developer.apple.com/videos/play/tech-talks/111466/"
+        },
+        {
+          "t": "Each app places its controls along its outer edge, so the left app has controls on the left.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/designing-for-iphone-duo"
+        },
+        {
+          "t": "Controls stay within reach of the thumb and away from the centre.",
+          "src": "published",
+          "url": "https://developer.apple.com/videos/play/tech-talks/111466/"
+        },
+        {
+          "t": "Use safe areas on both sides: the other app's controls are on the opposite edge.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/designing-for-iphone-duo"
+        },
+        {
+          "t": "Build the app to resize; avoid fixed widths.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/designing-for-iphone-duo"
+        },
+        {
+          "t": "Each app is about 469 pt wide (measured on Apple's diagram). Its size class is not published; compact is assumed because it matches the outer display width.",
+          "src": "estimate",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/designing-for-iphone-duo"
+        }
+      ]
+    },
+    {
+      "id": "open-back",
+      "label": "Open, back",
+      "alias": "Camera plateau",
+      "orient": "landscape",
+      "pose": "open",
+      "display": "outer",
+      "sharedParts": [
+        "ha",
+        "hb",
+        "hinge",
+        "cover"
+      ],
+      "regions": [
+        {
+          "id": "cover",
+          "role": "cover",
+          "layer": "out",
+          "display": "outer",
+          "x": 0,
+          "y": 0,
+          "w": 466,
+          "h": 678,
+          "safe": {
+            "t": 0,
+            "r": 84,
+            "b": 34,
+            "l": 0
+          },
+          "reserved": [
+            {
+              "id": "camera",
+              "x": 400,
+              "y": 28.5,
+              "w": 37,
+              "h": 37
+            },
+            {
+              "id": "status",
+              "x": 382,
+              "y": 0,
+              "w": 84,
+              "h": 174
+            }
+          ],
+          "cls": {
+            "h": "compact",
+            "v": "regular"
+          }
+        }
+      ],
+      "rig": {
+        "hinge": 180,
+        "fy": 180,
+        "focus": "back"
+      },
+      "rules": [
+        {
+          "t": "The Fusion Ultra Wide camera, Fusion Main camera and flash are at the top left of the back, from left to right.",
+          "src": "published",
+          "url": "https://support.apple.com/guide/iphone/iphone-duo-iphde2xz6efm/ios"
+        },
+        {
+          "t": "The Center Stage front camera is at the top right of the outer display.",
+          "src": "published",
+          "url": "https://support.apple.com/guide/iphone/iphone-duo-iphde2xz6efm/ios"
+        },
+        {
+          "t": "While the phone is open, an app shows content on the outer display only through a camera capture accessory.",
+          "src": "published",
+          "url": "https://developer.apple.com/documentation/technologyoverviews/preparing-your-app-for-iphone-duo"
+        },
+        {
+          "t": "The plateau outline and lens positions are measured from Apple's diagram; its height is not published and is not drawn.",
+          "src": "estimate",
+          "url": "https://support.apple.com/guide/iphone/iphone-duo-iphde2xz6efm/ios"
+        }
+      ]
+    }
+  ],
+  "motion": {
+    "type": "fold-transition",
+    "states": [
+      "closed",
+      "open-landscape",
+      "book"
+    ],
+    "duration": "turn-ms",
+    "reducedMotion": "endpoints"
+  },
+  "facts": {
+    "min-tap": {
+      "v": 44,
+      "unit": "pt",
+      "src": "published",
+      "label": "Minimum tap target",
+      "source": {
+        "publisher": "Apple",
+        "location": "Platform interaction guidelines",
+        "date": "2026-01-01"
+      }
+    },
+    "min-text": {
+      "v": 13,
+      "unit": "pt",
+      "src": "published",
+      "label": "Minimum legible text",
+      "source": {
+        "publisher": "Apple",
+        "location": "Platform typography guidelines",
+        "date": "2026-01-01"
+      }
+    },
+    "turn-ms": {
+      "v": 360,
+      "unit": "ms",
+      "src": "estimate",
+      "label": "Pose transition duration",
+      "source": "Playout spring pose transition timing"
+    },
+    "body-w": {
+      "v": 164.6,
+      "unit": "mm",
+      "src": "published",
+      "label": "body w",
+      "source": {
+        "publisher": "Apple",
+        "location": "https://www.apple.com/iphone-duo/specs/",
+        "date": "2026-01-01"
+      }
+    },
+    "body-h": {
+      "v": 117.8,
+      "unit": "mm",
+      "src": "published",
+      "label": "body h",
+      "source": {
+        "publisher": "Apple",
+        "location": "https://www.apple.com/iphone-duo/specs/",
+        "date": "2026-01-01"
+      }
+    },
+    "body-r": {
+      "v": 12.8,
+      "unit": "mm",
+      "src": "estimate",
+      "label": "body r",
+      "source": "Display radius plus bezel"
+    },
+    "thickness": {
+      "v": 5.2,
+      "unit": "mm",
+      "src": "published",
+      "label": "thickness",
+      "source": {
+        "publisher": "Apple",
+        "location": "https://www.apple.com/iphone-duo/specs/",
+        "date": "2026-01-01"
+      }
+    },
+    "gap": {
+      "v": 0.9,
+      "unit": "mm",
+      "src": "estimate",
+      "label": "gap",
+      "source": "11.3 minus two times 5.2 mm"
+    },
+    "spine": {
+      "v": 1.8,
+      "unit": "mm",
+      "src": "estimate",
+      "label": "spine",
+      "source": "84.1 minus 82.3 mm"
+    },
+    "inner-w": {
+      "v": 951,
+      "unit": "pt",
+      "src": "estimate",
+      "label": "inner w",
+      "source": "App Store screenshot 2853 divided by 3"
+    },
+    "inner-h": {
+      "v": 669,
+      "unit": "pt",
+      "src": "estimate",
+      "label": "inner h",
+      "source": "App Store screenshot 2007 divided by 3"
+    },
+    "outer-w": {
+      "v": 466,
+      "unit": "pt",
+      "src": "estimate",
+      "label": "outer w",
+      "source": "App Store screenshot 1398 divided by 3"
+    },
+    "outer-h": {
+      "v": 678,
+      "unit": "pt",
+      "src": "estimate",
+      "label": "outer h",
+      "source": "App Store screenshot 2034 divided by 3"
+    },
+    "disp-r": {
+      "v": 59,
+      "unit": "pt",
+      "src": "estimate",
+      "label": "disp r",
+      "source": "Third-party simulator reading"
+    },
+    "outer-r-hinge": {
+      "v": 8,
+      "unit": "pt",
+      "src": "estimate",
+      "label": "outer r hinge",
+      "source": "Third-party simulator reading"
+    },
+    "fold-w": {
+      "v": 27,
+      "unit": "pt",
+      "src": "estimate",
+      "label": "fold w",
+      "source": "Measured on Apple HIG diagram"
+    }
+  }
+}

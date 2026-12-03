@@ -759,22 +759,151 @@ const TARGETS=[];
 })();
 
 /* =====================================================================
+   DECLARATIVE DEVICE KIT COMPILER (schema.json → DV target)
+   ===================================================================== */
+function buildTarget(kit){
+  if(!kit||typeof kit!=='object')throw new Error('DV: device kit must be an object');
+  const factNum=(id,fb)=>{const v=kit.facts?.[id]?.v;return Number.isFinite(v)?v:fb};
+  const factUnit=(id)=>kit.facts?.[id]?.unit||kit.unit||'pt';
+  const unit=kit.unit||'pt';
+  const fr=kit.frame||{};
+  const rawStates=(kit.states||[]);
+  const states=rawStates.map(s=>({id:s.id,label:s.label,alias:s.alias||'',orient:s.orient||'portrait',pose:s.pose||'flat',...(s.display?{display:s.display}:{})}));
+  const findRaw=(sid)=>rawStates.find(s=>s.id===sid)||rawStates[0];
+  const firstReg=rawStates[0]?.regions?.[0]||{w:390,h:844};
+  const dvFacts=Object.fromEntries(Object.entries(kit.facts||{}).map(([k,v])=>[k,{
+    label:v.label||k,v:v.v,unit:v.unit||'',src:v.src||'estimate',
+    url:typeof v.source==='object'?(v.source.location||''):'',
+    note:typeof v.source==='string'?v.source:(v.source?.publisher?`${v.source.publisher}${v.source.revision?` (${v.source.revision})`:v.source.date?` (${v.source.date})`:''}`:'')
+  }]));
+  const sources=(kit.sources||[]).map(s=>typeof s==='string'?{title:s,url:''}:s);
+  const toReg=(r)=>reg(r.id,r.role,r.x,r.y,r.w,r.h,{
+    layer:r.layer||'screen',display:r.display||'',unit,safe:r.safe||{},cls:r.cls||{h:'compact',v:'regular'},
+    reserved:r.reserved||[],note:r.note||''
+  });
+
+  if(kit.kind==='fold'){
+    const IW=factNum(fr.displayW,760),IH=factNum(fr.displayH,640);
+    const OW=factNum(fr.outerW,Math.round(IW/2)),OH=factNum(fr.outerH,IH);
+    const bodyW=factNum(fr.bodyW,148),bodyH=factNum(fr.bodyH,112);
+    const dispMmW=factUnit(fr.bodyW)==='mm'?bodyW*0.95:bodyW*0.166;
+    const dispMmH=factUnit(fr.bodyH)==='mm'?bodyH*0.94:bodyH*0.166;
+    const bodyWmm=factUnit(fr.bodyW)==='mm'?bodyW:bodyW*0.175;
+    const bodyHmm=factUnit(fr.bodyH)==='mm'?bodyH:bodyH*0.175;
+    const outR=Array.isArray(fr.outerR)&&fr.outerR.length===4?fr.outerR.map(id=>factNum(id,28)):[8,36,36,8];
+    const spec={
+      W:bodyWmm,H:bodyHmm,t:factNum(fr.thickness,5.0),g:factNum(fr.gap,0.5),sp:factNum(fr.spine,1.4),R:factNum(fr.bodyR,11),
+      dispPt:[IW,IH],dispMm:[dispMmW,dispMmH],irPt:factNum(fr.displayR,36),outPt:[OW,OH],outR,
+      marks:[],backA:()=>'',backB:()=>''
+    };
+    const geo=mkFold(spec);
+    const HF=IW/2,foldW=factNum(fr.foldWidth,20);
+    return{
+      id:kit.target||kit.id,kitId:kit.id,name:kit.name,group:kit.group||'foldable',vendor:kit.vendor||'',kind:'fold',
+      facts:dvFacts,geo,states,sources,declarative:kit,
+      build(sid){
+        const st=findRaw(sid);
+        const regions=(st.regions||[]).map(toReg);
+        const rig=st.rig?Object.assign({},st.rig):(/closed|folded/i.test(st.pose)?{hinge:0,fy:90,focus:'outer'}:/partial|book|half|tent|seat/i.test(st.pose)?{hinge:120,elev:14,yaw:0,focus:'center',persp:PERSP}:{hinge:180,focus:'inner'});
+        const layers={};
+        const usedLayers=new Set(regions.map(r=>r.layer));
+        if(usedLayers.has('out'))layers.out={w:OW,h:OH,rot:st.rot||0,chrome:hi(OW/2,8,Math.min(140,OW*0.4))};
+        if(usedLayers.has('span'))layers.span={w:IW,h:IH,rot:st.rot||0,chrome:rect('dv-foldl',HF-.5,0,1,IH)+hi(HF,8,Math.min(180,IW*0.25))};
+        if(usedLayers.has('a')||usedLayers.has('b')){
+          const half=rig.rz?{w:IH,h:HF,rot:90}:{w:HF,h:IH,rot:0};
+          if(usedLayers.has('a'))layers.a=Object.assign({},half,{chrome:rect('dv-foldz',half.rot?0:HF-foldW/2,half.rot?0:0,half.rot?IH:foldW/2,half.rot?foldW/2:IH)});
+          if(usedLayers.has('b'))layers.b=Object.assign({},half,{chrome:rect('dv-foldz',0,half.rot?HF-foldW/2:0,half.rot?IH:foldW/2,half.rot?foldW/2:IH)});
+        }
+        if(!Object.keys(layers).length){
+          layers.span={w:IW,h:IH,rot:st.rot||0,chrome:''};
+          regions.forEach(r=>{r.layer='span'});
+        }
+        return{
+          pose:rig,layers,regions,rules:st.rules||[],
+          displays:[{id:'inner',pt:{w:IW,h:IH},unit,src:'estimate'},{id:'outer',pt:{w:OW,h:OH},unit,src:'estimate'}],
+          fold:{axis:fr.foldAxis||'vertical',at:{v:HF,unit,src:'derived'},width:{v:rig.hinge>0&&rig.hinge<180?foldW:0,unit,src:'estimate'}}
+        };
+      }
+    };
+  }
+
+  if(kit.kind==='win'){
+    const r=factNum(fr.windowR,8),tb=factNum(fr.titleBarH,36),mb=factNum(fr.menuBarH,0);
+    const cls=fr.windowStyle==='browser'?'dv-browser':fr.windowStyle==='mac'?'dv-mac':fr.windowStyle==='win11'?'dv-w11':'dv-browser';
+    return{
+      id:kit.target||kit.id,kitId:kit.id,name:kit.name,group:kit.group||'desktop',vendor:kit.vendor||'',kind:'win',
+      facts:dvFacts,states,sources,declarative:kit,
+      build(sid){
+        const st=findRaw(sid);
+        const regions=(st.regions||[]).map(toReg);
+        const w=st.window?.w||Math.max(...regions.map(r2=>r2.pt.w+r2.x*EM),firstReg.w);
+        const h=st.window?.h||Math.max(...regions.map(r2=>r2.pt.h+r2.y*EM),firstReg.h+tb);
+        const bars=tb>0?[{k:'title',cls:cls==='dv-mac'?'dv-mactool':cls==='dv-w11'?'dv-wintitle':'dv-tool',x:0,y:0,w,h:tb,html:`<b class="dv-ttl">${kit.name}</b>`}]:[];
+        const above=mb>0?{h:mb,gap:12,html:'<b>App</b><span>File</span><span>Edit</span><span>View</span><em></em><span>9:41</span>'}:undefined;
+        return{
+          regions,rules:st.rules||[],displays:[{id:'window',pt:{w,h},unit,src:'estimate'}],
+          _draw:{w,h,r:st.window?.r??r,cls,bars,...(above?{above}:{}) }
+        };
+      }
+    };
+  }
+
+  // Default: slab
+  const dispW=factNum(fr.displayW,firstReg.w),dispH=factNum(fr.displayH,firstReg.h);
+  const dw=u(dispW),dh=u(dispH),dr=u(factNum(fr.displayR,28));
+  const rawBW=factNum(fr.bodyW,0),rawBH=factNum(fr.bodyH,0);
+  const bezelPad=u(16);
+  let bw=f(dw+bezelPad*2),bh=f(dh+bezelPad*2);
+  if(rawBW>0&&rawBH>0){
+    if(factUnit(fr.bodyW)==='mm'){
+      const ratio=Math.max(1.04,Math.min(1.4,rawBW/(rawBW-5)));
+      bw=f(dw*ratio);bh=f(dh*(rawBH/(rawBH-5)));
+    }else{
+      bw=f(Math.max(u(rawBW),dw+0.2));bh=f(Math.max(u(rawBH),dh+0.2));
+    }
+  }
+  const dx=f((bw-dw)/2),dy=f((bh-dh)/2),br=f(dr+Math.max(dx,0.2));
+  const base={bw,bh,br,dx,dy,dw,dh,dr,btn:'',hwd:''};
+  return{
+    id:kit.target||kit.id,kitId:kit.id,name:kit.name,group:kit.group||'phone',vendor:kit.vendor||'',kind:'slab',
+    facts:dvFacts,states,sources,declarative:kit,
+    build(sid){
+      const st=findRaw(sid);
+      const regions=(st.regions||[]).map(toReg);
+      const rot=st.rot??(st.orient==='landscape'?-90:0);
+      const land=Math.abs(rot)===90;
+      const lw=land?dispH:dispW,lh=land?dispW:dispH;
+      const chr=hi(lw/2,8,Math.min(144,lw*0.35));
+      const d=st.window?{win:{x:st.window.x??40,y:st.window.y??40,w:st.window.w,h:st.window.h,r:st.window.r??16}}:{};
+      return{
+        regions,rules:st.rules||[],displays:[{id:'main',pt:{w:dispW,h:dispH},unit,src:'estimate'}],
+        _draw:Object.assign({rot,layer:{w:lw,h:lh,chrome:chr}},base,d)
+      };
+    }
+  };
+}
+
+/* =====================================================================
    API
    ===================================================================== */
 const byId={};TARGETS.forEach(t=>{byId[t.id]=t});
+const overlays=new Map();
 const cache={};
-function getT(id){const t=byId[id];if(!t)throw new Error('DV: unknown target "'+id+'"');return t}
-function getS(tid,sid){
-  const key=tid+'/'+sid;if(cache[key])return cache[key];
-  const T=getT(tid),meta=T.states.find(s=>s.id===sid);if(!meta)throw new Error('DV: unknown state "'+sid+'" for target "'+tid+'"');
-  const built=T.build(sid),s=Object.assign({target:tid,targetName:T.name,kind:T.kind,em:{ptPerEm:EM}},built,meta);
+function getT(id){const t=overlays.get(id)||byId[id];if(!t)throw new Error('DV: unknown target "'+id+'"');return t}
+function buildStateObj(T,sid){
+  const meta=T.states.find(s=>s.id===sid);if(!meta)throw new Error('DV: unknown state "'+sid+'" for target "'+T.id+'"');
+  const built=T.build(sid),s=Object.assign({target:T.id,targetName:T.name,kind:T.kind,em:{ptPerEm:EM}},built,meta);
   if(built.pose&&typeof built.pose==='object')s.rig=built.pose;
   s.body=T.facts;
   if(T.kind==='fold'){const p=s.rig;
     s.hinge={angle:{v:p.hinge,unit:'deg',src:p.hinge===0||p.hinge===180?'derived':'estimate',note:p.hinge===0||p.hinge===180?'an end stop of the hinge':'not published; chosen for the drawing'},status:p.hinge===0?'closed':p.hinge===180?'fully open':'partially open'};
     s.camera={elevation:p.elev||0,yaw:p.yaw||0,projection:p.persp?`perspective, eye ${PERSP} em (about ${Math.round(PERSP/T.geo.k)} mm) from the device centre`:'orthographic (flat elevation)',src:'estimate'}}
   s.size=sizeOf(T,s,defPad(T));
-  return cache[key]=s;
+  return s;
+}
+function getS(tid,sid){
+  const key=tid+'/'+sid;if(cache[key])return cache[key];
+  return cache[key]=buildStateObj(getT(tid),sid);
 }
 const defPad=T=>T.kind==='win'?.6:.5;
 function sizeOf(T,S,pad){
@@ -786,20 +915,55 @@ function norm(T,S,opts){
   const o=Object.assign({},opts||{});o.guidesAsked=!!o.guides;o.padAsked=o.pad;
   o.guides=!!o.guides||!!S.guides;o.pad=typeof o.pad==='number'?o.pad:defPad(T);return o;
 }
-function render(tid,sid,fill,opts){
-  const T=getT(tid),S=getS(tid,sid),o=norm(T,S,opts);
+function renderTarget(T,S,fill,opts){
+  const o=norm(T,S,opts);
   return T.kind==='fold'?foldHTML(T,S,fill,o):T.kind==='slab'?slabHTML(T,S,fill,o):winHTML(T,S,fill,o);
 }
+function render(tid,sid,fill,opts){
+  const T=getT(tid),S=getS(tid,sid);
+  return renderTarget(T,S,fill,opts);
+}
 function size(tid,sid,opts){const T=getT(tid),S=getS(tid,sid);return sizeOf(T,S,norm(T,S,opts).pad)}
-/* The real proportions of a state: for each region its size in points (dp on Android, CSS px on the web
-   and Windows), where it sits in its layer, the insets to keep content inside, and its size class. */
-function viewport(tid,sid){
-  const S=getS(tid,sid),pt=v=>Math.round(v*EM*10)/10;
-  return{target:tid,state:sid,kind:S.kind,pose:S.pose,orient:S.orient,
+function viewportFromState(T,S){
+  const pt=v=>Math.round(v*EM*10)/10;
+  return{target:T.id,state:S.id,kind:S.kind,pose:S.pose,orient:S.orient,
     regions:S.regions.map(r=>({id:r.id,role:r.role,layer:r.layer,display:r.display,unit:r.unit,
       w:r.pt.w,h:r.pt.h,x:pt(r.x),y:pt(r.y),cls:{h:r.cls.h,v:r.cls.v},safe:Object.assign({},r.safePt),
       reserved:r.reserved.map(q=>Object.assign({id:q.id},q.pt))}))};
 }
+/* The real proportions of a state: for each region its size in points (dp on Android, CSS px on the web
+   and Windows), where it sits in its layer, the insets to keep content inside, and its size class. */
+function viewport(tid,sid){
+  return viewportFromState(getT(tid),getS(tid,sid));
+}
+function renderKit(kit,sid,fill,opts){
+  const T=buildTarget(kit),S=buildStateObj(T,sid||T.states[0].id);
+  return renderTarget(T,S,fill,opts);
+}
+function sizeForKit(kit,sid,opts){
+  const T=buildTarget(kit),S=buildStateObj(T,sid||T.states[0].id);
+  return sizeOf(T,S,norm(T,S,opts).pad);
+}
+function viewportForKit(kit,sid){
+  const T=buildTarget(kit),S=buildStateObj(T,sid||T.states[0].id);
+  return viewportFromState(T,S);
+}
+function registerOverlay(targetId,kit){
+  const compiled=buildTarget(Object.assign({},kit,{target:targetId}));
+  overlays.set(targetId,compiled);
+  for(const k of Object.keys(cache))if(k.startsWith(targetId+'/'))delete cache[k];
+  return compiled;
+}
+function clearOverlay(targetId){
+  if(targetId){
+    overlays.delete(targetId);
+    for(const k of Object.keys(cache))if(k.startsWith(targetId+'/'))delete cache[k];
+  }else{
+    overlays.clear();
+    for(const k of Object.keys(cache))delete cache[k];
+  }
+}
+const targetSummary=t=>({id:t.id,name:t.name,group:t.group,vendor:t.vendor,kind:t.kind,states:t.states.map(s=>Object.assign({},s)),sources:t.sources,facts:t.facts,...(t.kitId?{kitId:t.kitId}:{})});
 
 /* in-place update: keyed elements keep their identity so CSS transitions run */
 function gone(c){c.__dvGone=true;if(typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)').matches){c.remove();return}c.classList.remove('dv-enter','dv-new');c.classList.add('dv-gone');setTimeout(()=>c.remove(),420)}
@@ -831,11 +995,25 @@ function setState(el,tid,sid,fill,opts){
   else{Array.from(n.attributes).forEach(a=>el.setAttribute(a.name,a.value));el.replaceChildren(...Array.from(n.childNodes));el.classList.add('dv-swap');setTimeout(()=>el.classList.remove('dv-swap'),450)}
   return el;
 }
+function setKitState(el,kit,sid,fill,opts){
+  if(!el)return null;
+  const t=document.createElement('template');t.innerHTML=renderKit(kit,sid,fill,opts);
+  const n=t.content.firstElementChild;
+  if(el.getAttribute('data-dv-target')===n.getAttribute('data-dv-target')&&el.getAttribute('data-dv-kind')===n.getAttribute('data-dv-kind'))morph(el,n);
+  else{Array.from(n.attributes).forEach(a=>el.setAttribute(a.name,a.value));el.replaceChildren(...Array.from(n.childNodes));el.classList.add('dv-swap');setTimeout(()=>el.classList.remove('dv-swap'),450)}
+  return el;
+}
 
 return{
   version:'1.0',EM,
-  targets:TARGETS.map(t=>({id:t.id,name:t.name,group:t.group,vendor:t.vendor,kind:t.kind,states:t.states.map(s=>Object.assign({},s)),sources:t.sources,facts:t.facts})),
-  state:getS,size,viewport,render,setState
+  get targets(){
+    const list=TARGETS.map(t=>targetSummary(overlays.get(t.id)||t));
+    for(const [id,ov] of overlays)if(!byId[id])list.push(targetSummary(ov));
+    return list;
+  },
+  builtIns:TARGETS.map(targetSummary),
+  state:getS,size,viewport,render,setState,
+  buildTarget,renderKit,sizeForKit,viewportForKit,setKitState,registerOverlay,clearOverlay
 };
 })();
 export default DV;

@@ -1,0 +1,263 @@
+{
+  "v": 1,
+  "id": "mac",
+  "target": "mac",
+  "name": "macOS window",
+  "platform": "mac",
+  "group": "desktop",
+  "vendor": "Apple",
+  "kind": "win",
+  "unit": "pt",
+  "min_os": "macOS 27",
+  "sources": [
+    "Mac window buttons",
+    "Mac menu bar",
+    "HIG Toolbars",
+    "HIG Sidebars",
+    "HIG The menu bar",
+    "Third-party macOS metrics"
+  ],
+  "summary": "macOS window built-in declarative device kit.",
+  "minimum": {
+    "tap": "min-tap",
+    "text": "min-text"
+  },
+  "frame": {
+    "windowR": "win-r",
+    "windowStyle": "mac",
+    "titleBarH": "toolbar-h",
+    "menuBarH": "menubar-h"
+  },
+  "sharedParts": [
+    "win",
+    "main"
+  ],
+  "states": [
+    {
+      "id": "default",
+      "label": "Default, 1200 pt",
+      "orient": "landscape",
+      "pose": "window",
+      "sharedParts": [
+        "win",
+        "main"
+      ],
+      "regions": [
+        {
+          "id": "sidebar",
+          "role": "left",
+          "layer": "screen",
+          "display": "window",
+          "x": 0,
+          "y": 52,
+          "w": 240,
+          "h": 708,
+          "safe": {
+            "t": 0,
+            "r": 0,
+            "b": 0,
+            "l": 0
+          },
+          "reserved": [],
+          "cls": {
+            "h": "regular",
+            "v": "regular"
+          }
+        },
+        {
+          "id": "main",
+          "role": "main",
+          "layer": "screen",
+          "display": "window",
+          "x": 240,
+          "y": 52,
+          "w": 960,
+          "h": 708,
+          "safe": {
+            "t": 0,
+            "r": 0,
+            "b": 0,
+            "l": 0
+          },
+          "reserved": [],
+          "cls": {
+            "h": "regular",
+            "v": "regular"
+          }
+        }
+      ],
+      "window": {
+        "w": 1200,
+        "h": 760,
+        "r": 26
+      },
+      "rules": [
+        {
+          "t": "Three round window buttons sit at the top left: close, minimize, full screen.",
+          "src": "published",
+          "url": "https://support.apple.com/guide/mac-mini/are-you-new-to-mac-apd7ae4404d0/2026/mac/27"
+        },
+        {
+          "t": "The menu bar runs along the top of the screen, outside the window. Menus are not drawn inside the window.",
+          "src": "published",
+          "url": "https://support.apple.com/en-ca/guide/mac-help/mchlp1446/27/mac/27"
+        },
+        {
+          "t": "Make every toolbar item available as a command in the menu bar.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/toolbars"
+        },
+        {
+          "t": "The toolbar is in the window frame, integrated with the title bar; the title sits inline at the leading edge.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/toolbars"
+        },
+        {
+          "t": "The sidebar is on the leading side. Show no more than two levels of hierarchy in it.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/sidebars"
+        },
+        {
+          "t": "Do not put critical actions at the bottom of a sidebar or in a bottom bar: people move windows so the bottom edge is hidden.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/sidebars"
+        },
+        {
+          "t": "Settings live in the app menu, not in the window.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/the-menu-bar"
+        },
+        {
+          "t": "Toolbar height (52 pt), sidebar width (240 pt) and corner radius (26 pt) are estimates; Apple publishes none.",
+          "src": "estimate",
+          "url": "https://saglitz.com/design/macos-app-design"
+        }
+      ]
+    },
+    {
+      "id": "narrow",
+      "label": "Narrow, 560 pt",
+      "orient": "portrait",
+      "pose": "window",
+      "sharedParts": [
+        "win",
+        "main"
+      ],
+      "regions": [
+        {
+          "id": "main",
+          "role": "main",
+          "layer": "screen",
+          "display": "window",
+          "x": 0,
+          "y": 52,
+          "w": 560,
+          "h": 708,
+          "safe": {
+            "t": 0,
+            "r": 0,
+            "b": 0,
+            "l": 0
+          },
+          "reserved": [],
+          "cls": {
+            "h": "regular",
+            "v": "regular"
+          }
+        }
+      ],
+      "window": {
+        "w": 560,
+        "h": 760,
+        "r": 26
+      },
+      "rules": [
+        {
+          "t": "The sidebar can be hidden; people show or hide it from the View menu or the toolbar.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/sidebars"
+        },
+        {
+          "t": "Leading toolbar items are back, the sidebar toggle, then the title; trailing items are search and the primary action.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/toolbars"
+        },
+        {
+          "t": "The size class is always regular on macOS: a narrow window does not turn compact.",
+          "src": "published",
+          "url": "https://developer.apple.com/documentation/swiftui/environmentvalues/horizontalsizeclass"
+        },
+        {
+          "t": "The menu bar still carries every command when toolbar items no longer fit.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/toolbars"
+        },
+        {
+          "t": "560 pt is an example width, not a system minimum.",
+          "src": "estimate"
+        }
+      ]
+    }
+  ],
+  "motion": {
+    "type": "resize-transition",
+    "states": [
+      "default",
+      "narrow"
+    ],
+    "duration": "turn-ms",
+    "reducedMotion": "endpoints"
+  },
+  "facts": {
+    "min-tap": {
+      "v": 24,
+      "unit": "pt",
+      "src": "published",
+      "label": "Minimum tap target",
+      "source": {
+        "publisher": "Apple",
+        "location": "Platform interaction guidelines",
+        "date": "2026-01-01"
+      }
+    },
+    "min-text": {
+      "v": 13,
+      "unit": "pt",
+      "src": "published",
+      "label": "Minimum legible text",
+      "source": {
+        "publisher": "Apple",
+        "location": "Platform typography guidelines",
+        "date": "2026-01-01"
+      }
+    },
+    "turn-ms": {
+      "v": 360,
+      "unit": "ms",
+      "src": "estimate",
+      "label": "Pose transition duration",
+      "source": "Playout spring pose transition timing"
+    },
+    "win-r": {
+      "v": 26,
+      "unit": "pt",
+      "src": "estimate",
+      "label": "win r",
+      "source": "macOS toolbar window corner radius"
+    },
+    "toolbar-h": {
+      "v": 52,
+      "unit": "pt",
+      "src": "estimate",
+      "label": "toolbar h",
+      "source": "Third-party macOS unified toolbar height"
+    },
+    "menubar-h": {
+      "v": 24,
+      "unit": "pt",
+      "src": "estimate",
+      "label": "menubar h",
+      "source": "macOS menu bar height estimate"
+    }
+  }
+}

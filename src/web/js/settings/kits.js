@@ -12,7 +12,7 @@ import { note, repaint, row, sectionBox, select } from './parts.js';
 
 const KIND = { sdk: 'from the platform', custom: 'your own', third: 'third party' };
 export function kitsSection(ctx) {
-  const { el, body } = sectionBox({ id: 'kits', title: 'Component kits', file: 'playout.json', lead: 'Choose what the wireframe parts are built with.' });
+  const { el, body } = sectionBox({ id: 'kits', title: 'Kits', file: 'playout.json', lead: 'Review and manage component, device, surface and rule preset kits.' });
   const draft = () => ctx.drafts().settings;
   const pick = h('div');
   const catalogBox = h('div.kt-cat');
@@ -80,15 +80,19 @@ export function kitsSection(ctx) {
 
   function paintDevices() {
     const ids = (draft().now.targets ?? []).map((t) => t.id ?? t);
+    const overlays = draft().now.kitOverlays?.devices ?? {};
     const kit = DV.targets ?? [];
     const mine = kit.filter((t) => ids.includes(t.id));
+    const overlayNames = Object.entries(overlays).map(([target, ov]) => `${target} -> ${ov.name || ov.id}`);
     repaint(devices,
       h('p.sx-quiet', `${plural(kit.length, 'device')} and windows with their real sizes. Each number says whether it is published by the maker, derived, or an estimate.`),
+      overlayNames.length ? h('p.sx-quiet', `Active team overlays: ${overlayNames.join(', ')}.`) : null,
       mine.length ? h('ul.kt-devs', mine.map((t) => {
         const facts = Object.values(t.facts ?? {});
         const n = (src) => facts.filter((f) => f.src === src).length;
+        const ov = overlays[t.id];
         return h('li',
-          h('b', t.name),
+          h('b', ov?.name || t.name, ov ? h('i.tag', 'overlay') : null),
           h('span', plural(t.states.length, 'state')),
           h('span.kt-src', `${n('published')} published · ${n('derived')} derived · ${n('estimate')} estimated`),
           disclosure({ key: `kt-f-${t.id}`, cls: 'kt-nums', summary: 'Numbers',
@@ -107,7 +111,7 @@ export function kitsSection(ctx) {
     repaint(pick, select('kt-kit', 'Component kit', options, id, (v) => draft().set(['kit'], v || null), { disabled: ctx.readOnly() }),
       h('small.sx-under', 'Review a team revision above to use it for new features.'));
     paintCatalog();
-    const key = JSON.stringify(draft().now.targets);
+    const key = JSON.stringify([draft().now.targets, draft().now.kitOverlays?.devices]);
     if (key !== lastDevices) { lastDevices = key; paintDevices(); }
   }
 

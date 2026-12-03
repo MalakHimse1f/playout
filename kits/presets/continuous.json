@@ -1,0 +1,40 @@
+{
+  "v": 1,
+  "id": "continuous",
+  "preset": "continuous",
+  "name": "Continuous small batches",
+  "summary": "Small slices up to {allowance} reviewed the same day, with up to {inflight} orders open at once.",
+  "sources": ["Playout built-in rule presets (SPEC 8.4)"],
+  "unit": "days",
+  "scale": null,
+  "allowance": {
+    "n": "allowance",
+    "basis": "Slices small enough to ship and review within a few days."
+  },
+  "playbook": {
+    "steps": ["brief", "research", "decide", "scope", "layout", "spec", "backlog"],
+    "facts": ["audience", "outcome", "data", "platforms"],
+    "required_states": ["empty", "error"],
+    "signoff": ["new-infrastructure", "data-model", "privacy"],
+    "template": "gwt",
+    "words": { "slice": "batch" },
+    "acceptance": true,
+    "inflight": "inflight",
+    "backers": ["product", "engineering"],
+    "holdOpenEngineering": true,
+    "checklists": {
+      "fix": ["expected-result"],
+      "improvement": ["audience", "expected-result"],
+      "feature": ["audience", "outcome", "failure-state"]
+    },
+    "skipWhen": [
+      { "step": "layout", "when": "screenless" }
+    ]
+  },
+  "motion": "static",
+  "staticReason": "Static rules · no frame",
+  "facts": {
+    "allowance": { "v": 3, "unit": "days", "src": "estimate", "label": "Small batch allowance", "source": "Starting allowance for continuous flow with same-day review" },
+    "inflight": { "v": 2, "unit": "orders", "src": "estimate", "label": "In-flight work orders", "source": "Starting concurrent order limit for continuous delivery" }
+  }
+}

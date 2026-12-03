@@ -1,0 +1,40 @@
+{
+  "v": 1,
+  "id": "sprint",
+  "preset": "sprint",
+  "name": "Two-week sprint",
+  "summary": "Standard sprint cadence: each hand-off fits {allowance} with up to {inflight} work orders in flight.",
+  "sources": ["Playout built-in rule presets (SPEC 8.4)"],
+  "unit": "days",
+  "scale": null,
+  "allowance": {
+    "n": "allowance",
+    "basis": "About what one engineer finishes in a two-week sprint with room for review."
+  },
+  "playbook": {
+    "steps": ["brief", "research", "decide", "scope", "layout", "spec", "backlog"],
+    "facts": ["audience", "outcome", "data", "platforms"],
+    "required_states": ["empty", "error"],
+    "signoff": ["new-infrastructure", "data-model", "privacy"],
+    "template": "gwt",
+    "words": {},
+    "acceptance": true,
+    "inflight": "inflight",
+    "backers": ["product", "engineering"],
+    "holdOpenEngineering": true,
+    "checklists": {
+      "fix": ["expected-result"],
+      "improvement": ["audience", "expected-result"],
+      "feature": ["audience", "outcome", "failure-state"]
+    },
+    "skipWhen": [
+      { "step": "layout", "when": "screenless" }
+    ]
+  },
+  "motion": "static",
+  "staticReason": "Static rules · no frame",
+  "facts": {
+    "allowance": { "v": 8, "unit": "days", "src": "estimate", "label": "Sprint slice allowance", "source": "Starting allowance for a two-week sprint leaving two days for review" },
+    "inflight": { "v": 2, "unit": "orders", "src": "estimate", "label": "In-flight work orders", "source": "Starting work-in-progress cap per engineer in a sprint" }
+  }
+}

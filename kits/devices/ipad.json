@@ -1,0 +1,496 @@
+{
+  "v": 1,
+  "id": "ipad",
+  "target": "ipad",
+  "name": "iPad 11-inch",
+  "platform": "ipados",
+  "group": "tablet",
+  "vendor": "Apple",
+  "kind": "slab",
+  "unit": "pt",
+  "min_os": "iPadOS 18",
+  "sources": [
+    "iPad 11-inch technical specifications",
+    "HIG Layout (archived device table)",
+    "HIG Windows",
+    "WWDC25: Elevate the design of your iPad app",
+    "TN3192 (scene size restrictions)"
+  ],
+  "summary": "iPad 11-inch built-in declarative device kit.",
+  "minimum": {
+    "tap": "min-tap",
+    "text": "min-text"
+  },
+  "frame": {
+    "bodyW": "body-w",
+    "bodyH": "body-h",
+    "bodyR": "body-r",
+    "displayW": "disp-w",
+    "displayH": "disp-h",
+    "displayR": "disp-r"
+  },
+  "sharedParts": [
+    "body",
+    "disp",
+    "main"
+  ],
+  "states": [
+    {
+      "id": "portrait",
+      "label": "Full screen, portrait",
+      "orient": "portrait",
+      "pose": "flat",
+      "sharedParts": [
+        "body",
+        "disp",
+        "main"
+      ],
+      "regions": [
+        {
+          "id": "main",
+          "role": "main",
+          "layer": "screen",
+          "display": "main",
+          "x": 0,
+          "y": 0,
+          "w": 820,
+          "h": 1180,
+          "safe": {
+            "t": 24,
+            "r": 0,
+            "b": 20,
+            "l": 0
+          },
+          "reserved": [],
+          "cls": {
+            "h": "regular",
+            "v": "regular"
+          }
+        }
+      ],
+      "rot": 0,
+      "rules": [
+        {
+          "t": "Regular width, regular height.",
+          "src": "published",
+          "url": "https://web.archive.org/web/2025id_/https://developer.apple.com/tutorials/data/design/human-interface-guidelines/layout.json"
+        },
+        {
+          "t": "Prefer a tab bar for navigation; the system shows it near the top of the screen.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/tab-bars"
+        },
+        {
+          "t": "With more space, a tab bar can convert to a sidebar.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/layout"
+        },
+        {
+          "t": "Keep content inside the safe area.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/layout"
+        }
+      ]
+    },
+    {
+      "id": "landscape",
+      "label": "Full screen, landscape",
+      "orient": "landscape",
+      "pose": "flat",
+      "sharedParts": [
+        "body",
+        "disp",
+        "main"
+      ],
+      "regions": [
+        {
+          "id": "main",
+          "role": "main",
+          "layer": "screen",
+          "display": "main",
+          "x": 0,
+          "y": 0,
+          "w": 1180,
+          "h": 820,
+          "safe": {
+            "t": 24,
+            "r": 0,
+            "b": 20,
+            "l": 0
+          },
+          "reserved": [],
+          "cls": {
+            "h": "regular",
+            "v": "regular"
+          }
+        }
+      ],
+      "rot": -90,
+      "rules": [
+        {
+          "t": "Regular width, regular height.",
+          "src": "published",
+          "url": "https://web.archive.org/web/2025id_/https://developer.apple.com/tutorials/data/design/human-interface-guidelines/layout.json"
+        },
+        {
+          "t": "A sidebar that adapts shows the version of the control that fits the width of the view.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/sidebars"
+        },
+        {
+          "t": "Centre toolbar items collapse into the overflow menu as the window shrinks; trailing items stay visible.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/toolbars"
+        },
+        {
+          "t": "The menu bar is hidden until revealed and shares the status bar's space at the top edge.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/the-menu-bar"
+        }
+      ]
+    },
+    {
+      "id": "window-wide",
+      "label": "Window, 900 pt",
+      "alias": "Regular width",
+      "orient": "landscape",
+      "pose": "flat",
+      "sharedParts": [
+        "body",
+        "disp",
+        "main"
+      ],
+      "regions": [
+        {
+          "id": "main",
+          "role": "main",
+          "layer": "win",
+          "display": "main",
+          "x": 0,
+          "y": 0,
+          "w": 900,
+          "h": 660,
+          "safe": {
+            "t": 0,
+            "r": 0,
+            "b": 0,
+            "l": 0
+          },
+          "reserved": [
+            {
+              "id": "window controls",
+              "x": 8,
+              "y": 6,
+              "w": 66,
+              "h": 30
+            }
+          ],
+          "cls": {
+            "h": "regular",
+            "v": "regular"
+          }
+        }
+      ],
+      "rot": -90,
+      "window": {
+        "x": 140,
+        "y": 92,
+        "w": 900,
+        "h": 660,
+        "r": 20
+      },
+      "rules": [
+        {
+          "t": "Window controls sit at the leading edge of the toolbar, top left of the window. Move leading toolbar buttons inward so the controls do not cover them.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/windows"
+        },
+        {
+          "t": "People can freely resize app windows; several can be on screen at once.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/windows"
+        },
+        {
+          "t": "Every app that supports multitasking shows a resize handle in the bottom right corner.",
+          "src": "published",
+          "url": "https://developer.apple.com/videos/play/wwdc2025/208/"
+        },
+        {
+          "t": "Do not draw your own window frame or controls.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/windows"
+        },
+        {
+          "t": "Regular width at this size: the sidebar or multi-column layout still fits.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/layout"
+        }
+      ]
+    },
+    {
+      "id": "window-half",
+      "label": "Window, 585 pt",
+      "alias": "Compact width",
+      "orient": "landscape",
+      "pose": "flat",
+      "sharedParts": [
+        "body",
+        "disp",
+        "main"
+      ],
+      "regions": [
+        {
+          "id": "main",
+          "role": "main",
+          "layer": "win",
+          "display": "main",
+          "x": 0,
+          "y": 0,
+          "w": 585,
+          "h": 700,
+          "safe": {
+            "t": 0,
+            "r": 0,
+            "b": 0,
+            "l": 0
+          },
+          "reserved": [
+            {
+              "id": "window controls",
+              "x": 8,
+              "y": 6,
+              "w": 66,
+              "h": 30
+            }
+          ],
+          "cls": {
+            "h": "compact",
+            "v": "regular"
+          }
+        }
+      ],
+      "rot": -90,
+      "window": {
+        "x": 297,
+        "y": 72,
+        "w": 585,
+        "h": 700,
+        "r": 20
+      },
+      "rules": [
+        {
+          "t": "Window controls sit at the leading edge of the toolbar, top left of the window. Move leading toolbar buttons inward so the controls do not cover them.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/windows"
+        },
+        {
+          "t": "People can freely resize app windows; several can be on screen at once.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/windows"
+        },
+        {
+          "t": "Every app that supports multitasking shows a resize handle in the bottom right corner.",
+          "src": "published",
+          "url": "https://developer.apple.com/videos/play/wwdc2025/208/"
+        },
+        {
+          "t": "Do not draw your own window frame or controls.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/windows"
+        },
+        {
+          "t": "Compact width is assumed at 585 pt: use the single-column layout with a tab bar. Apple does not publish the width at which a window turns compact.",
+          "src": "estimate",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/layout"
+        },
+        {
+          "t": "Keep functionality the same as size classes change; change only how much is visible.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/layout"
+        }
+      ]
+    },
+    {
+      "id": "window-narrow",
+      "label": "Window, 320 pt (narrowest)",
+      "alias": "Compact width",
+      "orient": "landscape",
+      "pose": "flat",
+      "sharedParts": [
+        "body",
+        "disp",
+        "main"
+      ],
+      "regions": [
+        {
+          "id": "main",
+          "role": "main",
+          "layer": "win",
+          "display": "main",
+          "x": 0,
+          "y": 0,
+          "w": 320,
+          "h": 640,
+          "safe": {
+            "t": 0,
+            "r": 0,
+            "b": 0,
+            "l": 0
+          },
+          "reserved": [
+            {
+              "id": "window controls",
+              "x": 8,
+              "y": 6,
+              "w": 66,
+              "h": 30
+            }
+          ],
+          "cls": {
+            "h": "compact",
+            "v": "regular"
+          }
+        }
+      ],
+      "rot": -90,
+      "window": {
+        "x": 430,
+        "y": 102,
+        "w": 320,
+        "h": 640,
+        "r": 20
+      },
+      "rules": [
+        {
+          "t": "Window controls sit at the leading edge of the toolbar, top left of the window. Move leading toolbar buttons inward so the controls do not cover them.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/windows"
+        },
+        {
+          "t": "People can freely resize app windows; several can be on screen at once.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/windows"
+        },
+        {
+          "t": "Every app that supports multitasking shows a resize handle in the bottom right corner.",
+          "src": "published",
+          "url": "https://developer.apple.com/videos/play/wwdc2025/208/"
+        },
+        {
+          "t": "Do not draw your own window frame or controls.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/windows"
+        },
+        {
+          "t": "Compact width: single column, tab bar, toolbar items in the overflow menu.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/layout"
+        },
+        {
+          "t": "320 pt is an estimate of the narrowest window. Apple publishes no system minimum; an app can set its own with a scene size restriction (Apple's sample uses 500 pt).",
+          "src": "estimate",
+          "url": "https://developer.apple.com/documentation/technotes/tn3192-migrating-your-app-from-the-deprecated-uirequiresfullscreen-key"
+        }
+      ]
+    }
+  ],
+  "motion": {
+    "type": "pose-transition",
+    "states": [
+      "portrait",
+      "landscape",
+      "window-wide"
+    ],
+    "duration": "turn-ms",
+    "reducedMotion": "endpoints"
+  },
+  "facts": {
+    "min-tap": {
+      "v": 44,
+      "unit": "pt",
+      "src": "published",
+      "label": "Minimum tap target",
+      "source": {
+        "publisher": "Apple",
+        "location": "Platform interaction guidelines",
+        "date": "2026-01-01"
+      }
+    },
+    "min-text": {
+      "v": 13,
+      "unit": "pt",
+      "src": "published",
+      "label": "Minimum legible text",
+      "source": {
+        "publisher": "Apple",
+        "location": "Platform typography guidelines",
+        "date": "2026-01-01"
+      }
+    },
+    "turn-ms": {
+      "v": 360,
+      "unit": "ms",
+      "src": "estimate",
+      "label": "Pose transition duration",
+      "source": "Playout spring pose transition timing"
+    },
+    "body-w": {
+      "v": 179.5,
+      "unit": "mm",
+      "src": "published",
+      "label": "body w",
+      "source": {
+        "publisher": "Apple",
+        "location": "https://www.apple.com/ipad-11/specs/",
+        "date": "2026-01-01"
+      }
+    },
+    "body-h": {
+      "v": 248.6,
+      "unit": "mm",
+      "src": "published",
+      "label": "body h",
+      "source": {
+        "publisher": "Apple",
+        "location": "https://www.apple.com/ipad-11/specs/",
+        "date": "2026-01-01"
+      }
+    },
+    "body-r": {
+      "v": 12,
+      "unit": "mm",
+      "src": "estimate",
+      "label": "body r",
+      "source": "Body corner radius estimate"
+    },
+    "disp-w": {
+      "v": 820,
+      "unit": "pt",
+      "src": "published",
+      "label": "disp w",
+      "source": {
+        "publisher": "Apple",
+        "location": "HIG Layout archived table",
+        "date": "2026-01-01"
+      }
+    },
+    "disp-h": {
+      "v": 1180,
+      "unit": "pt",
+      "src": "published",
+      "label": "disp h",
+      "source": {
+        "publisher": "Apple",
+        "location": "HIG Layout archived table",
+        "date": "2026-01-01"
+      }
+    },
+    "disp-r": {
+      "v": 18,
+      "unit": "pt",
+      "src": "estimate",
+      "label": "disp r",
+      "source": "Display corner radius estimate"
+    }
+  }
+}

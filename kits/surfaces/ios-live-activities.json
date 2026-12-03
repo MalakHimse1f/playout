@@ -1,0 +1,136 @@
+{
+  "v": 1,
+  "id": "ios-live-activities",
+  "target": "ios-live-activities",
+  "name": "iOS Live Activities (ActivityKit)",
+  "platform": "ios",
+  "min_os": "iOS 17",
+  "parentHost": "iPhone Lock Screen and Dynamic Island",
+  "unit": "pt",
+  "sources": ["Apple HIG: Live Activities", "Apple ActivityKit documentation"],
+  "summary": "Dynamic Island compact, minimal, and expanded presentations plus Lock Screen banner.",
+  "minimum": { "tap": "min-tap", "text": "min-text" },
+  "motion": {
+    "type": "expand-transition",
+    "from": "compact",
+    "to": "expanded",
+    "duration": "expand-ms"
+  },
+  "facts": {
+    "min-tap": { "v": 44, "unit": "pt", "src": "published", "label": "Minimum tap target", "source": { "publisher": "Apple", "location": "HIG Layout", "date": "2026-01-01" } },
+    "min-text": { "v": 13, "unit": "pt", "src": "published", "label": "Minimum legible text", "source": { "publisher": "Apple", "location": "HIG Typography", "date": "2026-01-01" } },
+    "compact-w": { "v": 210, "unit": "pt", "src": "estimate", "label": "Compact pill width", "source": "Derived from Dynamic Island compact leading + trailing around 125 pt sensor cutout" },
+    "compact-h": { "v": 44, "unit": "pt", "src": "estimate", "label": "Compact pill touch height", "source": "Includes touch envelope around 37 pt Dynamic Island" },
+    "minimal-w": { "v": 44, "unit": "pt", "src": "estimate", "label": "Minimal badge width", "source": "Circular trailing badge beside another Live Activity" },
+    "minimal-h": { "v": 44, "unit": "pt", "src": "estimate", "label": "Minimal badge height", "source": "Circular trailing badge beside another Live Activity" },
+    "expanded-w": { "v": 370, "unit": "pt", "src": "published", "label": "Expanded island width", "source": { "publisher": "Apple", "location": "HIG Live Activities", "date": "2026-01-01" } },
+    "expanded-h": { "v": 160, "unit": "pt", "src": "published", "label": "Expanded island max height", "source": { "publisher": "Apple", "location": "HIG Live Activities", "date": "2026-01-01" } },
+    "lock-w": { "v": 370, "unit": "pt", "src": "published", "label": "Lock Screen banner width", "source": { "publisher": "Apple", "location": "HIG Live Activities", "date": "2026-01-01" } },
+    "lock-h": { "v": 120, "unit": "pt", "src": "estimate", "label": "Lock Screen banner height", "source": "Typical banner height under the 160 pt Apple maximum" },
+    "lock-min-h": { "v": 80, "unit": "pt", "src": "estimate", "label": "Lock Screen banner min height", "source": "Smallest practical two-line Lock Screen banner" },
+    "lock-max-h": { "v": 160, "unit": "pt", "src": "published", "label": "Lock Screen banner max height", "source": { "publisher": "Apple", "location": "HIG Live Activities", "date": "2026-01-01" } },
+    "pill-r": { "v": 22, "unit": "pt", "src": "estimate", "label": "Capsule corner radius", "source": "Full capsule pill radius for Dynamic Island" },
+    "card-r": { "v": 24, "unit": "pt", "src": "estimate", "label": "Expanded card corner radius", "source": "Measured from Dynamic Island expanded container" },
+    "expand-ms": { "v": 320, "unit": "ms", "src": "estimate", "label": "Island expand duration", "source": "Estimated spring settling time on touch-and-hold" }
+  },
+  "forms": [
+    {
+      "id": "compact",
+      "name": "Dynamic Island compact",
+      "family": "live-activity",
+      "size": { "w": "compact-w", "h": "compact-h", "corner": "pill-r" },
+      "resize": "fixed",
+      "safe": { "t": 4, "r": 12, "b": 4, "l": 12 },
+      "interactiveZones": [
+        { "id": "tap-compact", "label": "Open live session", "x": 0, "y": 0, "w": 210, "h": 44, "action": "open-app" }
+      ],
+      "states": ["default", "stale"],
+      "interaction": {
+        "allowed": ["open-app"],
+        "forbidden": ["scrolling", "inline-buttons"],
+        "note": "Tap opens app; touch-and-hold opens the expanded presentation."
+      },
+      "update": {
+        "cause": "activity-kit",
+        "cadence": "Push or in-app ActivityKit updates up to 8 hours active",
+        "budget": "4 KB payload per update; system throttles frequent pushes",
+        "source": "Apple ActivityKit documentation"
+      },
+      "specimen": { "title": "Session", "value": "24:10", "corner": "capsule" }
+    },
+    {
+      "id": "minimal",
+      "name": "Dynamic Island minimal",
+      "family": "live-activity",
+      "size": { "w": "minimal-w", "h": "minimal-h", "corner": "pill-r" },
+      "resize": "fixed",
+      "safe": { "t": 4, "r": 4, "b": 4, "l": 4 },
+      "interactiveZones": [
+        { "id": "tap-minimal", "label": "Open live session", "x": 0, "y": 0, "w": 44, "h": 44, "action": "open-app" }
+      ],
+      "states": ["default", "stale"],
+      "interaction": {
+        "allowed": ["open-app"],
+        "forbidden": ["inline-buttons", "multi-line-text"],
+        "note": "Circular badge shown when two Live Activities run at once."
+      },
+      "update": {
+        "cause": "activity-kit",
+        "cadence": "Same ActivityKit stream as compact",
+        "budget": "Shared 4 KB update payload",
+        "source": "Apple ActivityKit documentation"
+      },
+      "specimen": { "title": "24m", "corner": "capsule" }
+    },
+    {
+      "id": "expanded",
+      "name": "Dynamic Island expanded",
+      "family": "live-activity",
+      "size": { "w": "expanded-w", "h": "expanded-h", "corner": "card-r" },
+      "resize": "fixed",
+      "safe": { "t": 14, "r": 16, "b": 14, "l": 16 },
+      "interactiveZones": [
+        { "id": "open-detail", "label": "Open session", "x": 16, "y": 14, "w": 220, "h": 80, "action": "deep-link" },
+        { "id": "pause-action", "label": "Pause", "x": 254, "y": 98, "w": 100, "h": 48, "action": "app-intent" }
+      ],
+      "states": ["default", "stale", "error"],
+      "interaction": {
+        "allowed": ["open-app", "deep-link", "app-intent"],
+        "forbidden": ["scrolling", "text-entry"],
+        "note": "Shown on touch-and-hold; supports deep links and AppIntent buttons."
+      },
+      "update": {
+        "cause": "activity-kit",
+        "cadence": "Live push or foreground ActivityKit updates",
+        "budget": "Max 160 pt height; 4 KB payload",
+        "source": "Apple HIG Live Activities"
+      },
+      "specimen": { "title": "Active workout", "value": "24:10", "caption": "Set 3 of 4", "corner": "rounded" }
+    },
+    {
+      "id": "lock-screen",
+      "name": "Lock Screen banner",
+      "family": "live-activity",
+      "size": { "w": "lock-w", "h": "lock-h", "corner": "card-r" },
+      "resize": { "mode": "bounded", "minW": "lock-w", "maxW": "lock-w", "minH": "lock-min-h", "maxH": "lock-max-h" },
+      "safe": { "t": 12, "r": 16, "b": 12, "l": 16 },
+      "interactiveZones": [
+        { "id": "banner-open", "label": "Open session", "x": 16, "y": 12, "w": 220, "h": 56, "action": "open-app" },
+        { "id": "banner-intent", "label": "Complete set", "x": 248, "y": 24, "w": 106, "h": 48, "action": "app-intent" }
+      ],
+      "states": ["default", "stale", "redacted"],
+      "interaction": {
+        "allowed": ["open-app", "deep-link", "app-intent"],
+        "forbidden": ["scrolling", "text-entry"],
+        "note": "Always visible on Lock Screen during an active session; bounded height up to 160 pt."
+      },
+      "update": {
+        "cause": "activity-kit",
+        "cadence": "Push or local ActivityKit updates",
+        "budget": "Up to 8 hours active plus 4 hours ended on Lock Screen",
+        "source": "Apple ActivityKit documentation"
+      },
+      "specimen": { "title": "Workout in progress", "value": "24:10", "caption": "Next: Cool down", "corner": "rounded" }
+    }
+  ]
+}

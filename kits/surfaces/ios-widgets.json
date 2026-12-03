@@ -1,0 +1,129 @@
+{
+  "v": 1,
+  "id": "ios-widgets",
+  "target": "ios-widgets",
+  "name": "iOS Widgets (WidgetKit)",
+  "platform": "ios",
+  "min_os": "iOS 17",
+  "parentHost": "iPhone Home Screen and Lock Screen",
+  "unit": "pt",
+  "sources": ["Apple HIG: Widgets", "Apple WidgetKit documentation"],
+  "summary": "Standard WidgetKit home-screen families and Lock Screen accessories for iPhone.",
+  "minimum": { "tap": "min-tap", "text": "min-text" },
+  "motion": "static",
+  "staticReason": "Widgets render static timeline snapshots; no frame-to-frame layout animation.",
+  "facts": {
+    "min-tap": { "v": 44, "unit": "pt", "src": "published", "label": "Minimum tap target", "source": { "publisher": "Apple", "location": "HIG Layout", "date": "2026-01-01" } },
+    "min-text": { "v": 13, "unit": "pt", "src": "published", "label": "Minimum legible text", "source": { "publisher": "Apple", "location": "HIG Typography", "date": "2026-01-01" } },
+    "small-w": { "v": 158, "unit": "pt", "src": "published", "label": "Small widget width", "source": { "publisher": "Apple", "location": "HIG Widgets (402 pt iPhone)", "date": "2026-01-01" } },
+    "small-h": { "v": 158, "unit": "pt", "src": "published", "label": "Small widget height", "source": { "publisher": "Apple", "location": "HIG Widgets (402 pt iPhone)", "date": "2026-01-01" } },
+    "med-w": { "v": 338, "unit": "pt", "src": "published", "label": "Medium widget width", "source": { "publisher": "Apple", "location": "HIG Widgets (402 pt iPhone)", "date": "2026-01-01" } },
+    "med-h": { "v": 158, "unit": "pt", "src": "published", "label": "Medium widget height", "source": { "publisher": "Apple", "location": "HIG Widgets (402 pt iPhone)", "date": "2026-01-01" } },
+    "large-w": { "v": 338, "unit": "pt", "src": "published", "label": "Large widget width", "source": { "publisher": "Apple", "location": "HIG Widgets (402 pt iPhone)", "date": "2026-01-01" } },
+    "large-h": { "v": 354, "unit": "pt", "src": "published", "label": "Large widget height", "source": { "publisher": "Apple", "location": "HIG Widgets (402 pt iPhone)", "date": "2026-01-01" } },
+    "acc-rect-w": { "v": 160, "unit": "pt", "src": "published", "label": "Accessory rectangular width", "source": { "publisher": "Apple", "location": "HIG Widgets Lock Screen", "date": "2026-01-01" } },
+    "acc-rect-h": { "v": 72, "unit": "pt", "src": "published", "label": "Accessory rectangular height", "source": { "publisher": "Apple", "location": "HIG Widgets Lock Screen", "date": "2026-01-01" } },
+    "corner-r": { "v": 22, "unit": "pt", "src": "estimate", "label": "Home widget corner radius", "source": "Measured from iOS Home Screen grid; Apple provides ContainerRelativeShape" },
+    "acc-r": { "v": 12, "unit": "pt", "src": "estimate", "label": "Accessory corner radius", "source": "Measured from iOS Lock Screen accessory container" }
+  },
+  "forms": [
+    {
+      "id": "system-small",
+      "name": "Small widget",
+      "family": "widget",
+      "size": { "w": "small-w", "h": "small-h", "corner": "corner-r" },
+      "resize": "fixed",
+      "safe": { "t": 12, "r": 12, "b": 12, "l": 12 },
+      "interactiveZones": [
+        { "id": "tap-open", "label": "Open app", "x": 12, "y": 12, "w": 134, "h": 134, "action": "open-app" }
+      ],
+      "states": ["default", "empty", "stale", "redacted"],
+      "interaction": {
+        "allowed": ["open-app", "app-intent"],
+        "forbidden": ["scrolling", "text-entry", "gestures"],
+        "note": "Single tap opens the app; iOS 17 allows one compact AppIntent button or toggle."
+      },
+      "update": {
+        "cause": "timeline",
+        "cadence": "Budgeted timeline reloads (about every 15 to 60 minutes)",
+        "budget": "System daily reload budget managed by WidgetKit",
+        "source": "Apple WidgetKit TimelineProvider documentation"
+      },
+      "specimen": { "title": "Weekly activity", "value": "3", "caption": "workouts logged", "bars": [40, 62, 30, 88, 66, 95, 38], "corner": "rounded" }
+    },
+    {
+      "id": "system-medium",
+      "name": "Medium widget",
+      "family": "widget",
+      "size": { "w": "med-w", "h": "med-h", "corner": "corner-r" },
+      "resize": "fixed",
+      "safe": { "t": 12, "r": 14, "b": 12, "l": 14 },
+      "interactiveZones": [
+        { "id": "primary-link", "label": "Open summary", "x": 14, "y": 12, "w": 200, "h": 134, "action": "deep-link" },
+        { "id": "quick-action", "label": "Log action", "x": 224, "y": 96, "w": 100, "h": 48, "action": "app-intent" }
+      ],
+      "states": ["default", "empty", "stale", "redacted"],
+      "interaction": {
+        "allowed": ["open-app", "deep-link", "app-intent", "toggle"],
+        "forbidden": ["scrolling", "text-entry"],
+        "note": "Supports multiple Link targets and interactive AppIntent buttons."
+      },
+      "update": {
+        "cause": "timeline",
+        "cadence": "Budgeted timeline reloads (about every 15 to 60 minutes)",
+        "budget": "System daily reload budget managed by WidgetKit",
+        "source": "Apple WidgetKit TimelineProvider documentation"
+      },
+      "specimen": { "title": "Weekly activity", "value": "3 of 4", "caption": "target days completed", "bars": [45, 70, 35, 90, 68, 92, 40], "corner": "rounded" }
+    },
+    {
+      "id": "system-large",
+      "name": "Large widget",
+      "family": "widget",
+      "size": { "w": "large-w", "h": "large-h", "corner": "corner-r" },
+      "resize": "fixed",
+      "safe": { "t": 14, "r": 14, "b": 14, "l": 14 },
+      "interactiveZones": [
+        { "id": "header-link", "label": "Open overview", "x": 14, "y": 14, "w": 310, "h": 56, "action": "deep-link" },
+        { "id": "row-action", "label": "Quick toggle", "x": 14, "y": 286, "w": 310, "h": 54, "action": "toggle" }
+      ],
+      "states": ["default", "empty", "stale", "redacted"],
+      "interaction": {
+        "allowed": ["open-app", "deep-link", "app-intent", "toggle"],
+        "forbidden": ["scrolling", "text-entry"],
+        "note": "Full card with multiple links and AppIntent buttons; no scrolling lists."
+      },
+      "update": {
+        "cause": "timeline",
+        "cadence": "Budgeted timeline reloads (about every 15 to 60 minutes)",
+        "budget": "System daily reload budget managed by WidgetKit",
+        "source": "Apple WidgetKit TimelineProvider documentation"
+      },
+      "specimen": { "title": "Weekly summary", "value": "3 sessions", "caption": "Updated 12 min ago", "bars": [42, 74, 30, 88, 65, 96, 52], "corner": "rounded" }
+    },
+    {
+      "id": "accessory-rectangular",
+      "name": "Lock Screen rectangular",
+      "family": "accessory",
+      "size": { "w": "acc-rect-w", "h": "acc-rect-h", "corner": "acc-r" },
+      "resize": "fixed",
+      "safe": { "t": 6, "r": 8, "b": 6, "l": 8 },
+      "interactiveZones": [
+        { "id": "lock-open", "label": "Open app", "x": 8, "y": 6, "w": 144, "h": 60, "action": "open-app" }
+      ],
+      "states": ["default", "empty", "redacted"],
+      "interaction": {
+        "allowed": ["open-app"],
+        "forbidden": ["multiple-links", "scrolling", "text-entry"],
+        "note": "Single tap opens the app; monochrome tinted on Lock Screen."
+      },
+      "update": {
+        "cause": "timeline",
+        "cadence": "Budgeted timeline reloads",
+        "budget": "Shared with Home Screen widget budget",
+        "source": "Apple WidgetKit Lock Screen accessories guide"
+      },
+      "specimen": { "title": "Workouts", "value": "3 this week", "caption": "Next: Thu", "corner": "rounded" }
+    }
+  ]
+}

@@ -1,0 +1,346 @@
+{
+  "v": 1,
+  "id": "windows",
+  "target": "windows",
+  "name": "Windows 11 window",
+  "platform": "windows",
+  "group": "desktop",
+  "vendor": "Microsoft",
+  "kind": "win",
+  "unit": "px",
+  "min_os": "Windows 11",
+  "sources": [
+    "Title bar design",
+    "Title bar (caption buttons)",
+    "Geometry (corner radius)",
+    "NavigationView",
+    "Command bar",
+    "Breakpoints"
+  ],
+  "summary": "Windows 11 window built-in declarative device kit.",
+  "minimum": {
+    "tap": "min-tap",
+    "text": "min-text"
+  },
+  "frame": {
+    "windowR": "win-r",
+    "windowStyle": "win11",
+    "titleBarH": "title-h"
+  },
+  "sharedParts": [
+    "win",
+    "main"
+  ],
+  "states": [
+    {
+      "id": "default",
+      "label": "Large, 1200 px",
+      "orient": "landscape",
+      "pose": "window",
+      "sharedParts": [
+        "win",
+        "main"
+      ],
+      "regions": [
+        {
+          "id": "nav",
+          "role": "left",
+          "layer": "screen",
+          "display": "window",
+          "x": 0,
+          "y": 80,
+          "w": 320,
+          "h": 632,
+          "safe": {
+            "t": 0,
+            "r": 0,
+            "b": 0,
+            "l": 0
+          },
+          "reserved": [],
+          "cls": {
+            "h": "large",
+            "v": ""
+          }
+        },
+        {
+          "id": "main",
+          "role": "main",
+          "layer": "screen",
+          "display": "window",
+          "x": 320,
+          "y": 80,
+          "w": 880,
+          "h": 680,
+          "safe": {
+            "t": 0,
+            "r": 0,
+            "b": 0,
+            "l": 0
+          },
+          "reserved": [],
+          "cls": {
+            "h": "large",
+            "v": ""
+          }
+        }
+      ],
+      "window": {
+        "w": 1200,
+        "h": 760,
+        "r": 8
+      },
+      "rules": [
+        {
+          "t": "Minimize, maximize and close sit at the top right, close last. The icon and caption buttons are always fully visible.",
+          "src": "published",
+          "url": "https://learn.microsoft.com/en-us/windows/apps/design/basics/titlebar-design"
+        },
+        {
+          "t": "The standard title bar is 32 px high with a 16 px app icon and the title at the left.",
+          "src": "published",
+          "url": "https://learn.microsoft.com/en-us/windows/apps/design/basics/titlebar-design"
+        },
+        {
+          "t": "At 1008 px and wider the navigation pane is expanded on the left: 320 px.",
+          "src": "published",
+          "url": "https://learn.microsoft.com/en-us/windows/apps/design/controls/navigationview"
+        },
+        {
+          "t": "Menus live inside the window, at the top; commands go in a command bar near the top with a \"...\" overflow.",
+          "src": "published",
+          "url": "https://learn.microsoft.com/en-us/windows/apps/design/controls/command-bar"
+        },
+        {
+          "t": "Settings is the last item of the navigation pane, pinned to the bottom.",
+          "src": "published",
+          "url": "https://learn.microsoft.com/en-us/windows/apps/design/app-settings/guidelines-for-app-settings"
+        },
+        {
+          "t": "App windows have 8 px rounded corners; they are square when snapped or maximized.",
+          "src": "published",
+          "url": "https://learn.microsoft.com/en-us/windows/apps/design/signature-experiences/geometry"
+        },
+        {
+          "t": "Place the back button in the upper left corner, in the title bar if it is customised.",
+          "src": "published",
+          "url": "https://learn.microsoft.com/en-us/windows/apps/design/basics/titlebar-design"
+        }
+      ]
+    },
+    {
+      "id": "medium",
+      "label": "Medium, 800 px",
+      "orient": "landscape",
+      "pose": "window",
+      "sharedParts": [
+        "win",
+        "main"
+      ],
+      "regions": [
+        {
+          "id": "nav",
+          "role": "left",
+          "layer": "screen",
+          "display": "window",
+          "x": 0,
+          "y": 80,
+          "w": 48,
+          "h": 632,
+          "safe": {
+            "t": 0,
+            "r": 0,
+            "b": 0,
+            "l": 0
+          },
+          "reserved": [],
+          "cls": {
+            "h": "medium",
+            "v": ""
+          }
+        },
+        {
+          "id": "main",
+          "role": "main",
+          "layer": "screen",
+          "display": "window",
+          "x": 48,
+          "y": 80,
+          "w": 752,
+          "h": 680,
+          "safe": {
+            "t": 0,
+            "r": 0,
+            "b": 0,
+            "l": 0
+          },
+          "reserved": [],
+          "cls": {
+            "h": "medium",
+            "v": ""
+          }
+        }
+      ],
+      "window": {
+        "w": 800,
+        "h": 760,
+        "r": 8
+      },
+      "rules": [
+        {
+          "t": "Minimize, maximize and close sit at the top right, close last. The icon and caption buttons are always fully visible.",
+          "src": "published",
+          "url": "https://learn.microsoft.com/en-us/windows/apps/design/basics/titlebar-design"
+        },
+        {
+          "t": "From 641 to 1007 px the navigation pane collapses to a 48 px strip of icons.",
+          "src": "published",
+          "url": "https://learn.microsoft.com/en-us/windows/apps/design/controls/navigationview"
+        },
+        {
+          "t": "Menus live inside the window, at the top; commands go in a command bar near the top with a \"...\" overflow.",
+          "src": "published",
+          "url": "https://learn.microsoft.com/en-us/windows/apps/design/controls/command-bar"
+        },
+        {
+          "t": "Settings is the last item of the navigation pane, pinned to the bottom.",
+          "src": "published",
+          "url": "https://learn.microsoft.com/en-us/windows/apps/design/app-settings/guidelines-for-app-settings"
+        },
+        {
+          "t": "The standard title bar is 32 px high with a 16 px app icon and the title at the left.",
+          "src": "published",
+          "url": "https://learn.microsoft.com/en-us/windows/apps/design/basics/titlebar-design"
+        }
+      ]
+    },
+    {
+      "id": "narrow",
+      "label": "Small, 600 px",
+      "orient": "portrait",
+      "pose": "window",
+      "sharedParts": [
+        "win",
+        "main"
+      ],
+      "regions": [
+        {
+          "id": "main",
+          "role": "main",
+          "layer": "screen",
+          "display": "window",
+          "x": 0,
+          "y": 80,
+          "w": 600,
+          "h": 680,
+          "safe": {
+            "t": 0,
+            "r": 0,
+            "b": 0,
+            "l": 0
+          },
+          "reserved": [],
+          "cls": {
+            "h": "small",
+            "v": ""
+          }
+        }
+      ],
+      "window": {
+        "w": 600,
+        "h": 760,
+        "r": 8
+      },
+      "rules": [
+        {
+          "t": "Minimize, maximize and close sit at the top right, close last. The icon and caption buttons are always fully visible.",
+          "src": "published",
+          "url": "https://learn.microsoft.com/en-us/windows/apps/design/basics/titlebar-design"
+        },
+        {
+          "t": "At 640 px or less only the menu button remains; the pane opens over the content.",
+          "src": "published",
+          "url": "https://learn.microsoft.com/en-us/windows/apps/design/controls/navigationview"
+        },
+        {
+          "t": "Menus live inside the window, at the top; commands go in a command bar near the top with a \"...\" overflow.",
+          "src": "published",
+          "url": "https://learn.microsoft.com/en-us/windows/apps/design/controls/command-bar"
+        },
+        {
+          "t": "Primary commands sit at the right of the command bar; the rest go in the \"...\" overflow.",
+          "src": "published",
+          "url": "https://learn.microsoft.com/en-us/windows/apps/design/controls/command-bar"
+        },
+        {
+          "t": "The standard title bar is 32 px high with a 16 px app icon and the title at the left.",
+          "src": "published",
+          "url": "https://learn.microsoft.com/en-us/windows/apps/design/basics/titlebar-design"
+        }
+      ]
+    }
+  ],
+  "motion": {
+    "type": "resize-transition",
+    "states": [
+      "default",
+      "medium",
+      "narrow"
+    ],
+    "duration": "turn-ms",
+    "reducedMotion": "endpoints"
+  },
+  "facts": {
+    "min-tap": {
+      "v": 24,
+      "unit": "px",
+      "src": "published",
+      "label": "Minimum tap target",
+      "source": {
+        "publisher": "Microsoft",
+        "location": "Platform interaction guidelines",
+        "date": "2026-01-01"
+      }
+    },
+    "min-text": {
+      "v": 12,
+      "unit": "px",
+      "src": "published",
+      "label": "Minimum legible text",
+      "source": {
+        "publisher": "Microsoft",
+        "location": "Platform typography guidelines",
+        "date": "2026-01-01"
+      }
+    },
+    "turn-ms": {
+      "v": 360,
+      "unit": "ms",
+      "src": "estimate",
+      "label": "Pose transition duration",
+      "source": "Playout spring pose transition timing"
+    },
+    "win-r": {
+      "v": 8,
+      "unit": "px",
+      "src": "published",
+      "label": "win r",
+      "source": {
+        "publisher": "Microsoft",
+        "location": "https://learn.microsoft.com/en-us/windows/apps/design/signature-experiences/geometry",
+        "date": "2026-01-01"
+      }
+    },
+    "title-h": {
+      "v": 32,
+      "unit": "px",
+      "src": "published",
+      "label": "title h",
+      "source": {
+        "publisher": "Microsoft",
+        "location": "https://learn.microsoft.com/en-us/windows/apps/design/basics/titlebar-design",
+        "date": "2026-01-01"
+      }
+    }
+  }
+}

@@ -1,0 +1,268 @@
+{
+  "v": 1,
+  "id": "iphone",
+  "target": "iphone",
+  "name": "iPhone 17",
+  "platform": "ios",
+  "group": "phone",
+  "vendor": "Apple",
+  "kind": "slab",
+  "unit": "pt",
+  "min_os": "iOS 17",
+  "sources": [
+    "iPhone 17 technical specifications",
+    "HIG Layout (archived device table)",
+    "HIG Layout",
+    "Third-party inset measurements"
+  ],
+  "summary": "iPhone 17 built-in declarative device kit.",
+  "minimum": {
+    "tap": "min-tap",
+    "text": "min-text"
+  },
+  "frame": {
+    "bodyW": "body-w",
+    "bodyH": "body-h",
+    "bodyR": "body-r",
+    "displayW": "disp-w",
+    "displayH": "disp-h",
+    "displayR": "disp-r"
+  },
+  "sharedParts": [
+    "body",
+    "disp",
+    "main"
+  ],
+  "states": [
+    {
+      "id": "portrait",
+      "label": "Portrait",
+      "orient": "portrait",
+      "pose": "flat",
+      "sharedParts": [
+        "body",
+        "disp",
+        "main"
+      ],
+      "regions": [
+        {
+          "id": "main",
+          "role": "main",
+          "layer": "screen",
+          "display": "main",
+          "x": 0,
+          "y": 0,
+          "w": 402,
+          "h": 874,
+          "safe": {
+            "t": 62,
+            "r": 0,
+            "b": 34,
+            "l": 0
+          },
+          "reserved": [
+            {
+              "id": "Dynamic Island",
+              "x": 138.5,
+              "y": 14,
+              "w": 125,
+              "h": 37
+            }
+          ],
+          "cls": {
+            "h": "compact",
+            "v": "regular"
+          }
+        }
+      ],
+      "rot": 0,
+      "rules": [
+        {
+          "t": "Compact width, regular height.",
+          "src": "published",
+          "url": "https://web.archive.org/web/2025id_/https://developer.apple.com/tutorials/data/design/human-interface-guidelines/layout.json"
+        },
+        {
+          "t": "Keep content and controls inside the safe area so the Dynamic Island, status bar and home indicator do not cover them.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/layout"
+        },
+        {
+          "t": "Tab bar icons sit above their labels in compact views.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/tab-bars"
+        },
+        {
+          "t": "Navigation controls go in a toolbar at the top of the window.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/toolbars"
+        },
+        {
+          "t": "Dynamic Island content stays narrow and snug against the camera.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/live-activities"
+        },
+        {
+          "t": "Inset numbers (62 pt top, 34 pt bottom) are third-party measurements, not Apple numbers.",
+          "src": "estimate",
+          "url": "https://useyourloaf.com/blog/iphone-17-screen-sizes/"
+        }
+      ]
+    },
+    {
+      "id": "landscape",
+      "label": "Landscape",
+      "orient": "landscape",
+      "pose": "flat",
+      "sharedParts": [
+        "body",
+        "disp",
+        "main"
+      ],
+      "regions": [
+        {
+          "id": "main",
+          "role": "main",
+          "layer": "screen",
+          "display": "main",
+          "x": 0,
+          "y": 0,
+          "w": 874,
+          "h": 402,
+          "safe": {
+            "t": 20,
+            "r": 62,
+            "b": 20,
+            "l": 62
+          },
+          "reserved": [],
+          "cls": {
+            "h": "compact",
+            "v": "compact"
+          }
+        }
+      ],
+      "rot": -90,
+      "rules": [
+        {
+          "t": "Compact width, compact height.",
+          "src": "published",
+          "url": "https://web.archive.org/web/2025id_/https://developer.apple.com/tutorials/data/design/human-interface-guidelines/layout.json"
+        },
+        {
+          "t": "The Dynamic Island sits at the leading or trailing edge; keep content inside the horizontal safe area.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/layout"
+        },
+        {
+          "t": "Decide layout from size classes, not from device type or orientation.",
+          "src": "published",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/layout"
+        },
+        {
+          "t": "Inset numbers (62 pt left and right, 20 pt top and bottom) are third-party measurements.",
+          "src": "estimate",
+          "url": "https://useyourloaf.com/blog/iphone-17-screen-sizes/"
+        }
+      ]
+    }
+  ],
+  "motion": {
+    "type": "pose-transition",
+    "states": [
+      "portrait",
+      "landscape"
+    ],
+    "duration": "turn-ms",
+    "reducedMotion": "endpoints"
+  },
+  "facts": {
+    "min-tap": {
+      "v": 44,
+      "unit": "pt",
+      "src": "published",
+      "label": "Minimum tap target",
+      "source": {
+        "publisher": "Apple",
+        "location": "Platform interaction guidelines",
+        "date": "2026-01-01"
+      }
+    },
+    "min-text": {
+      "v": 13,
+      "unit": "pt",
+      "src": "published",
+      "label": "Minimum legible text",
+      "source": {
+        "publisher": "Apple",
+        "location": "Platform typography guidelines",
+        "date": "2026-01-01"
+      }
+    },
+    "turn-ms": {
+      "v": 360,
+      "unit": "ms",
+      "src": "estimate",
+      "label": "Pose transition duration",
+      "source": "Playout spring pose transition timing"
+    },
+    "body-w": {
+      "v": 71.5,
+      "unit": "mm",
+      "src": "published",
+      "label": "body w",
+      "source": {
+        "publisher": "Apple",
+        "location": "https://www.apple.com/iphone-17/specs/",
+        "date": "2026-01-01"
+      }
+    },
+    "body-h": {
+      "v": 149.6,
+      "unit": "mm",
+      "src": "published",
+      "label": "body h",
+      "source": {
+        "publisher": "Apple",
+        "location": "https://www.apple.com/iphone-17/specs/",
+        "date": "2026-01-01"
+      }
+    },
+    "body-r": {
+      "v": 12.7,
+      "unit": "mm",
+      "src": "estimate",
+      "label": "body r",
+      "source": "Display radius plus bezel"
+    },
+    "disp-w": {
+      "v": 402,
+      "unit": "pt",
+      "src": "published",
+      "label": "disp w",
+      "source": {
+        "publisher": "Apple",
+        "location": "HIG Layout archived table",
+        "date": "2026-01-01"
+      }
+    },
+    "disp-h": {
+      "v": 874,
+      "unit": "pt",
+      "src": "published",
+      "label": "disp h",
+      "source": {
+        "publisher": "Apple",
+        "location": "HIG Layout archived table",
+        "date": "2026-01-01"
+      }
+    },
+    "disp-r": {
+      "v": 62,
+      "unit": "pt",
+      "src": "estimate",
+      "label": "disp r",
+      "source": "Third-party display corner radius measurement"
+    }
+  }
+}

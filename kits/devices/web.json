@@ -1,0 +1,316 @@
+{
+  "v": 1,
+  "id": "web",
+  "target": "web",
+  "name": "Web browser",
+  "platform": "web",
+  "group": "web",
+  "vendor": "",
+  "kind": "win",
+  "unit": "px",
+  "min_os": "Evergreen browsers",
+  "sources": [
+    "StatCounter screen resolution statistics",
+    "Chromium layout constants",
+    "Material 3 window size classes",
+    "Tailwind responsive design",
+    "Bootstrap breakpoints"
+  ],
+  "summary": "Web browser built-in declarative device kit.",
+  "minimum": {
+    "tap": "min-tap",
+    "text": "min-text"
+  },
+  "frame": {
+    "windowR": "win-r",
+    "windowStyle": "browser",
+    "titleBarH": "chrome-h"
+  },
+  "sharedParts": [
+    "win",
+    "main"
+  ],
+  "states": [
+    {
+      "id": "phone",
+      "label": "Phone width, 390 px",
+      "orient": "portrait",
+      "pose": "window",
+      "sharedParts": [
+        "win",
+        "main"
+      ],
+      "regions": [
+        {
+          "id": "main",
+          "role": "main",
+          "layer": "screen",
+          "display": "viewport",
+          "x": 0,
+          "y": 87,
+          "w": 390,
+          "h": 757,
+          "safe": {
+            "t": 0,
+            "r": 0,
+            "b": 0,
+            "l": 0
+          },
+          "reserved": [],
+          "cls": {
+            "h": "compact",
+            "v": "medium"
+          }
+        }
+      ],
+      "window": {
+        "w": 390,
+        "h": 844,
+        "r": 8
+      },
+      "rules": [
+        {
+          "t": "Compact (under 600): a single pane with a navigation bar.",
+          "src": "published",
+          "url": "https://m3.material.io/foundations/layout/applying-layout/window-size-classes"
+        },
+        {
+          "t": "Mobile first: unprefixed styles apply to every size; a breakpoint prefix applies from that width up.",
+          "src": "published",
+          "url": "https://tailwindcss.com/docs/responsive-design"
+        },
+        {
+          "t": "Breakpoints are ranges, not devices: they give a consistent foundation rather than targeting each device.",
+          "src": "published",
+          "url": "https://getbootstrap.com/docs/5.3/layout/breakpoints/"
+        }
+      ]
+    },
+    {
+      "id": "tablet",
+      "label": "Tablet width, 768 px",
+      "orient": "portrait",
+      "pose": "window",
+      "sharedParts": [
+        "win",
+        "main"
+      ],
+      "regions": [
+        {
+          "id": "main",
+          "role": "main",
+          "layer": "screen",
+          "display": "viewport",
+          "x": 0,
+          "y": 87,
+          "w": 768,
+          "h": 937,
+          "safe": {
+            "t": 0,
+            "r": 0,
+            "b": 0,
+            "l": 0
+          },
+          "reserved": [],
+          "cls": {
+            "h": "medium",
+            "v": "expanded"
+          }
+        }
+      ],
+      "window": {
+        "w": 768,
+        "h": 1024,
+        "r": 8
+      },
+      "rules": [
+        {
+          "t": "Medium (600 to 839): a single pane still works best; swap the navigation bar for a navigation rail.",
+          "src": "published",
+          "url": "https://m3.material.io/foundations/layout/applying-layout/window-size-classes"
+        },
+        {
+          "t": "768 px is the md breakpoint in both Tailwind and Bootstrap.",
+          "src": "published",
+          "url": "https://tailwindcss.com/docs/responsive-design"
+        },
+        {
+          "t": "Breakpoints are ranges, not devices: they give a consistent foundation rather than targeting each device.",
+          "src": "published",
+          "url": "https://getbootstrap.com/docs/5.3/layout/breakpoints/"
+        }
+      ]
+    },
+    {
+      "id": "laptop",
+      "label": "Laptop width, 1366 px",
+      "orient": "landscape",
+      "pose": "window",
+      "sharedParts": [
+        "win",
+        "main"
+      ],
+      "regions": [
+        {
+          "id": "main",
+          "role": "main",
+          "layer": "screen",
+          "display": "viewport",
+          "x": 0,
+          "y": 87,
+          "w": 1366,
+          "h": 681,
+          "safe": {
+            "t": 0,
+            "r": 0,
+            "b": 0,
+            "l": 0
+          },
+          "reserved": [],
+          "cls": {
+            "h": "large",
+            "v": "medium"
+          }
+        }
+      ],
+      "window": {
+        "w": 1366,
+        "h": 768,
+        "r": 8
+      },
+      "rules": [
+        {
+          "t": "Large (1200 to 1599): two panes work best.",
+          "src": "published",
+          "url": "https://m3.material.io/foundations/layout/applying-layout/window-size-classes"
+        },
+        {
+          "t": "1366 px is xl in Tailwind (1280 and up) and in Bootstrap (1200 and up).",
+          "src": "published",
+          "url": "https://tailwindcss.com/docs/responsive-design"
+        },
+        {
+          "t": "Breakpoints are ranges, not devices: they give a consistent foundation rather than targeting each device.",
+          "src": "published",
+          "url": "https://getbootstrap.com/docs/5.3/layout/breakpoints/"
+        }
+      ]
+    },
+    {
+      "id": "wide",
+      "label": "Wide, 1920 px",
+      "orient": "landscape",
+      "pose": "window",
+      "sharedParts": [
+        "win",
+        "main"
+      ],
+      "regions": [
+        {
+          "id": "main",
+          "role": "main",
+          "layer": "screen",
+          "display": "viewport",
+          "x": 0,
+          "y": 87,
+          "w": 1920,
+          "h": 993,
+          "safe": {
+            "t": 0,
+            "r": 0,
+            "b": 0,
+            "l": 0
+          },
+          "reserved": [],
+          "cls": {
+            "h": "extra-large",
+            "v": "expanded"
+          }
+        }
+      ],
+      "window": {
+        "w": 1920,
+        "h": 1080,
+        "r": 8
+      },
+      "rules": [
+        {
+          "t": "Extra-large (1600 and up): two panes or more.",
+          "src": "published",
+          "url": "https://m3.material.io/foundations/layout/applying-layout/window-size-classes"
+        },
+        {
+          "t": "1920 px is 2xl in Tailwind and xxl in Bootstrap.",
+          "src": "published",
+          "url": "https://tailwindcss.com/docs/responsive-design"
+        },
+        {
+          "t": "The page area is shorter than the screen by the browser chrome and the operating system's bars.",
+          "src": "derived",
+          "url": "https://chromium.googlesource.com/chromium/src/+/refs/heads/main/chrome/browser/ui/layout_constants.cc"
+        },
+        {
+          "t": "Breakpoints are ranges, not devices: they give a consistent foundation rather than targeting each device.",
+          "src": "published",
+          "url": "https://getbootstrap.com/docs/5.3/layout/breakpoints/"
+        }
+      ]
+    }
+  ],
+  "motion": {
+    "type": "resize-transition",
+    "states": [
+      "phone",
+      "tablet",
+      "laptop",
+      "wide"
+    ],
+    "duration": "turn-ms",
+    "reducedMotion": "endpoints"
+  },
+  "facts": {
+    "min-tap": {
+      "v": 24,
+      "unit": "px",
+      "src": "published",
+      "label": "Minimum tap target",
+      "source": {
+        "publisher": "W3C",
+        "location": "Platform interaction guidelines",
+        "date": "2026-01-01"
+      }
+    },
+    "min-text": {
+      "v": 12,
+      "unit": "px",
+      "src": "published",
+      "label": "Minimum legible text",
+      "source": {
+        "publisher": "W3C",
+        "location": "Platform typography guidelines",
+        "date": "2026-01-01"
+      }
+    },
+    "turn-ms": {
+      "v": 360,
+      "unit": "ms",
+      "src": "estimate",
+      "label": "Pose transition duration",
+      "source": "Playout spring pose transition timing"
+    },
+    "win-r": {
+      "v": 8,
+      "unit": "px",
+      "src": "estimate",
+      "label": "win r",
+      "source": "OS browser window corner radius"
+    },
+    "chrome-h": {
+      "v": 87,
+      "unit": "px",
+      "src": "estimate",
+      "label": "chrome h",
+      "source": "Chromium tab strip 41 plus toolbar 46 px"
+    }
+  }
+}

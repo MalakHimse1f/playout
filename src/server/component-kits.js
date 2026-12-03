@@ -1,14 +1,22 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CHECKS, KIT_ID, kitCheckProblems, kitFactCounts, kitLimits } from '../core/kit-checks.js';
-import { kitRegions, measureKit } from './kit-measure.js';
+import { CHECKS, CHECKS_BY_KIND, KIT_ID, KIT_KIND_LIST, kitCheckProblems, kitCheckProblemsByKind, kitDraftStatus, kitFactCounts, kitLimits, resolvePresetSettings } from '../core/kit-checks.js';
+import { changedPlaybookParts, checkPartOwnership } from '../core/playbook-policy.js';
+import { kitRegions, measureDeviceKit, measureKit, measureSurfaceKit, simulatePresetKit } from './kit-measure.js';
 import { HttpError } from './session.js';
-import { appendKitDecision, commitKitTrial, kitDecisions, safeEvidence } from './settings-log.js';
+import { appendKitDecision, commitKitTrial, commitSettings, kitDecisions, prepareSettingsWrite, safeEvidence } from './settings-log.js';
 import { listFeatures, readJson, readRecord, writeJson } from './store.js';
 
 const shipped = fileURLToPath(new URL('../../kits/components/', import.meta.url));
+const SHIPPED_DIRS = {
+  components: shipped,
+  devices: fileURLToPath(new URL('../../kits/devices/', import.meta.url)),
+  surfaces: fileURLToPath(new URL('../../kits/surfaces/', import.meta.url)),
+  presets: fileURLToPath(new URL('../../kits/presets/', import.meta.url)),
+};
+export const TYPED_KINDS = ['devices', 'surfaces', 'presets'];
 const kitRoot = '.playout/kits';
 const LEGACY_ID = /^\w[\w-]{0,79}$/;
 const winDevice = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
@@ -262,4 +270,844 @@ export function trialKit(project, featureId, id, digest, { end, confirm, who }) 
     before: { stage, facts, choices, slice, thin, prices, signoffs, extra, orders, layoutFor, kitWork, kitGround },
   });
   return next;
+}
+
+// ---------- multi-kind kits: devices, surfaces, presets (SPEC 8.4, DESIGN.md F) ----------
+
+const kindKey = (kind, id) => (kind === 'components' ? id : `${kind}:${id}`);
+const logicalKeyOf = (kind, kit) => (kind === 'presets' ? kit?.preset : kit?.target) ?? kit?.id;
+const isTypedKind = (kind) => TYPED_KINDS.includes(kind);
+
+function assertKind(kind) {
+  if (!KIT_KIND_LIST.includes(kind)) fail(400, `Kit kind must be one of: ${KIT_KIND_LIST.join(', ')}.`);
+}
+
+function typedCandidates(dir, kind, id) {
+  if (!isTypedKind(kind) || !KIT_ID.test(id ?? '') || winDevice.test(id) || id === 'schema') return [];
+  const teamFile = path.join(dir, kitRoot, kind, `${id}.json`);
+  const builtIn = path.join(SHIPPED_DIRS[kind], `${id}.json`);
+  return [teamFile, builtIn].filter((file) => fs.existsSync(file) && (file === builtIn || inside(dir, file))).flatMap((file) => {
+    try {
+      const info = fs.statSync(file);
+      if (!info.isFile() || info.size > maxBytes) return [];
+      const kit = readJson(file);
+      if (!kit || typeof kit !== 'object' || Array.isArray(kit)) return [];
+      const source = file === builtIn ? `kits/${kind}/${id}.json` : path.relative(dir, file).split(path.sep).join('/');
+      return [{ kind, id, kit, digest: hash(kit), source, builtIn: file === builtIn }];
+    } catch (error) {
+      if (error instanceof SyntaxError) return [];
+      throw error;
+    }
+  });
+}
+
+function typedRevision(project, kind, id, digest) {
+  const found = typedCandidates(project.dir, kind, id);
+  return digest ? found.find((item) => item.digest === digest) : found.find((item) => item.builtIn) ?? found[0];
+}
+
+function typedStatusOf(value, decisions) {
+  if (value.builtIn) return { status: 'built-in' };
+  const key = kindKey(value.kind, value.id);
+  const review = decisions.findLast((event) => event.kit === key && event.digest === value.digest);
+  return { status: review?.op === 'kit-approve' ? 'approved' : 'unreviewed', ...(review ? { review } : {}) };
+}
+
+/** Lists built-in kits for a given kind (used by GET /api/kits and reference comparisons). */
+export function listBuiltInKits(kind) {
+  if (!isTypedKind(kind)) return [];
+  const folder = SHIPPED_DIRS[kind];
+  return available(folder).flatMap((id) => {
+    try {
+      const kit = readJson(path.join(folder, `${id}.json`));
+      const digest = hash(kit);
+      if (kind === 'devices') {
+        return [{ id: kit.target ?? id, revisionId: id, name: kit.name, platform: kit.platform, group: kit.group, kind: kit.kind, unit: kit.unit, digest, states: (kit.states ?? []).map((s) => ({ id: s.id, label: s.label })) }];
+      }
+      if (kind === 'surfaces') {
+        return [{ id: kit.target ?? id, revisionId: id, name: kit.name, platform: kit.platform, parentHost: kit.parentHost, unit: kit.unit, digest, forms: (kit.forms ?? []).map((f) => ({ id: f.id, name: f.name, family: f.family })) }];
+      }
+      return [{ id: kit.preset ?? id, revisionId: id, name: kit.name, unit: kit.unit, allowance: kit.facts?.[kit.allowance?.n]?.v ?? null, summary: kit.summary ?? '', digest }];
+    } catch {
+      return [];
+    }
+  });
+}
+
+function referenceForTyped(project, kind, kit) {
+  const folder = SHIPPED_DIRS[kind];
+  const logical = logicalKeyOf(kind, kit);
+  const preferred = [
+    logical,
+    kind === 'devices' ? (kit?.kind === 'fold' ? 'duo' : kit?.kind === 'win' ? 'web' : 'iphone') : null,
+    kind === 'surfaces' ? (kit?.forms?.some((f) => f.family === 'live-activity') ? 'ios-live-activities' : 'ios-widgets') : null,
+    kind === 'presets' ? 'sprint' : null,
+  ].filter(Boolean);
+  for (const id of preferred) {
+    const found = typedCandidates(project.dir, kind, id).find((item) => item.builtIn);
+    if (found) return { id: found.id, digest: found.digest, kit: publicKit(found) };
+  }
+  const first = available(folder)[0];
+  if (!first) return null;
+  const found = typedCandidates(project.dir, kind, first).find((item) => item.builtIn);
+  return found ? { id: found.id, digest: found.digest, kit: publicKit(found) } : null;
+}
+
+/** Finds draft (non-handed-off) features whose pinned digest differs from an active overlay. */
+export function staleDraftsForKind(project, kind) {
+  const overlays = project.settings?.kitOverlays?.[kind] ?? {};
+  const stale = [];
+  for (const { id, title } of listFeatures(project.dir)) {
+    const record = readRecord(project.dir, id);
+    if (record.handoff) continue;
+    const pin = record.kitPins?.[kind];
+    if (!pin?.digest) continue;
+    const target = pin.target ?? pin.id;
+    const active = overlays[target];
+    if (active && active.digest && active.digest !== pin.digest) {
+      stale.push({ featureId: id, title, target, pinnedId: pin.id, pinnedDigest: pin.digest, currentId: active.id, currentDigest: active.digest });
+    }
+  }
+  return stale;
+}
+
+/** Resolves the effective kit for a logical target/preset, respecting active trial, feature pin, approved overlay, or built-in. */
+export function resolveKitByKind(project, kind, logicalKey, record = null) {
+  if (kind === 'components') return resolveKit(project, record);
+  assertKind(kind);
+  const trial = record?.kitTrials?.[kind];
+  if (trial && (!logicalKey || trial.target === logicalKey || trial.id === logicalKey)) {
+    const found = typedRevision(project, kind, trial.id, trial.digest);
+    if (!found) fail(409, `Trial ${kind.slice(0, -1)} kit "${trial.id}" is missing or changed.`);
+    const { draft } = kitDraftStatus(found.kit);
+    return { kind, id: found.id, target: logicalKeyOf(kind, found.kit), digest: found.digest, status: 'unreviewed', trial: true, draft, source: found.source, kit: publicKit(found) };
+  }
+  const frozenPin = record?.handoff?.snapshot?.kits?.[kind] ?? record?.kitPins?.[kind];
+  if (frozenPin && (!logicalKey || frozenPin.target === logicalKey || frozenPin.id === logicalKey)) {
+    const found = typedRevision(project, kind, frozenPin.id, frozenPin.digest);
+    if (found) {
+      const { status } = typedStatusOf(found, found.builtIn ? [] : kitDecisions(project.dir));
+      const { draft } = kitDraftStatus(found.kit);
+      return { kind, id: found.id, target: logicalKeyOf(kind, found.kit), digest: found.digest, status, trial: false, draft: !found.builtIn && draft, source: found.source, kit: publicKit(found) };
+    }
+  }
+  const overlay = logicalKey ? project.settings?.kitOverlays?.[kind]?.[logicalKey] : null;
+  if (overlay) {
+    const found = typedRevision(project, kind, overlay.id, overlay.digest);
+    if (found) {
+      const { status } = typedStatusOf(found, kitDecisions(project.dir));
+      if (status === 'approved') {
+        const { draft } = kitDraftStatus(found.kit);
+        return { kind, id: found.id, target: logicalKeyOf(kind, found.kit), digest: found.digest, status, overlay: true, trial: false, draft, source: found.source, kit: publicKit(found) };
+      }
+    }
+  }
+  if (!logicalKey) return null;
+  const builtIn = typedRevision(project, kind, logicalKey);
+  if (!builtIn) return null;
+  const { draft } = kitDraftStatus(builtIn.kit);
+  return { kind, id: builtIn.id, target: logicalKeyOf(kind, builtIn.kit), digest: builtIn.digest, status: 'built-in', trial: false, draft: false, source: builtIn.source, kit: publicKit(builtIn) };
+}
+
+export function listKitsByKind(project, kind, person) {
+  if (kind === 'components') return { kind: 'components', ...listKits(project, person) };
+  assertKind(kind);
+  const teamDir = path.join(project.dir, kitRoot, kind);
+  const builtInDir = SHIPPED_DIRS[kind];
+  const decisions = kitDecisions(project.dir);
+  const ids = [...new Set([...available(builtInDir), ...available(teamDir)])];
+  const overlays = project.settings?.kitOverlays?.[kind] ?? {};
+  const kits = ids.flatMap((id) => {
+    const value = typedRevision(project, kind, id);
+    if (!value) return [];
+    const kit = publicKit(value);
+    const { status } = typedStatusOf(value, decisions);
+    const { counts, draft } = kitDraftStatus(kit);
+    const logical = logicalKeyOf(kind, kit);
+    const activeOverlay = overlays[logical]?.id === id && overlays[logical]?.digest === value.digest;
+    return [{
+      kind, id, target: logical, name: kit.name ?? id, digest: value.digest, source: value.source,
+      status, draft: !value.builtIn && draft, counts, activeOverlay,
+      ...(kind === 'devices' ? { platform: kit.platform, deviceKind: kit.kind, states: (kit.states ?? []).length } : {}),
+      ...(kind === 'surfaces' ? { platform: kit.platform, parentHost: kit.parentHost, forms: (kit.forms ?? []).length } : {}),
+      ...(kind === 'presets' ? { unit: kit.unit, allowance: kit.facts?.[kit.allowance?.n]?.v ?? null } : {}),
+    }];
+  });
+  const features = person?.role === 'owner' ? listFeatures(project.dir).map(({ id, title }) => {
+    const record = readRecord(project.dir, id);
+    return {
+      id, title, released: Boolean(record.handoff), eligible: !record.handoff,
+      trial: record.kitTrials?.[kind] ?? null,
+      pin: record.kitPins?.[kind] ?? null,
+      hasDecisions: Boolean(record.stage?.decisions),
+      invalidate: Object.keys(record.stage ?? {}).length > 0,
+    };
+  }) : [];
+  return {
+    kind, overlays,
+    activePreset: kind === 'presets' ? (project.settings?.kitOverlays?.presets?.active ?? null) : null,
+    canApprove: Boolean(kitOwner(person)),
+    canEdit: person?.role === 'owner',
+    kits,
+    features,
+    staleDrafts: staleDraftsForKind(project, kind),
+  };
+}
+
+function typedReportFor(project, value, opts = {}) {
+  const { kind } = value;
+  const retry = opts.retry === true;
+  const featureRecords = kind === 'presets' ? listFeatures(project.dir).map(({ id }) => readRecord(project.dir, id)) : [];
+  const key = hash([CHECK_VERSION, kind, value.digest, kind === 'presets' ? [project.settings?.playbook, project.settings?.allowance, project.settings?.unit, featureRecords.map((r) => [r.id, r.updated])] : []]);
+  if (retry) reports.delete(key);
+  if (reports.has(key)) return reports.get(key);
+  const promise = (async () => {
+    const problems = kitCheckProblemsByKind(kind, value.kit);
+    let unavailable = false, fixtures = 0, comparison = null;
+    if (value.id !== value.kit.id) problems[0].push('The revision ID must match its filename.');
+    if (JSON.stringify(value.kit) !== JSON.stringify(publicKit(value))) problems[1].push('Remove private values from the kit before review.');
+
+    if (kind === 'presets') {
+      if (problems.slice(0, 4).some((group) => group.length)) {
+        problems[4].push('Fix the schema, source and guarantee findings before running the slice comparison.');
+      } else {
+        comparison = simulatePresetKit(value.kit, { records: featureRecords, baseSettings: project.settings, selectedId: opts.selectedId ?? null });
+        fixtures = (comparison.trial.releasedResults.length + comparison.trial.draftResults.length) || 1;
+        problems[4].push(...comparison.problems);
+      }
+    } else if (problems.slice(0, 4).some((group) => group.length)) {
+      problems[4].push('Fix the schema, source, style and motion findings before measuring.');
+    } else {
+      const checkFn = kind === 'devices'
+        ? (opts.deviceCheck ?? opts.browserCheck ?? measureDeviceKit)
+        : (opts.surfaceCheck ?? opts.browserCheck ?? measureSurfaceKit);
+      try {
+        const result = await checkFn(value.kit);
+        fixtures = result.fixtures ?? 0;
+        problems[2].push(...(result.style ?? []));
+        problems[3].push(...(result.moves ?? []));
+        problems[4].push(...(result.sizing ?? []));
+      } catch {
+        unavailable = true;
+        problems[4].push('Chrome could not measure this kit. Check the local browser and retry.');
+      }
+    }
+
+    const checkNames = CHECKS_BY_KIND[kind];
+    const details = kind === 'devices' ? [
+      `${value.kit.states?.length ?? 0} poses with safe areas, reserved regions and size classes.`,
+      'Dimensions point to published specs, derived arithmetic or estimates.',
+      'Frames render in monochrome house geometry at equal scale.',
+      value.kit.motion === 'static' ? `Static: ${value.kit.staticReason}` : 'Pose transitions share part IDs with finite reduced-motion endpoints.',
+      `${fixtures} pose fixtures measured against frame bounds and platform minima.`,
+    ] : kind === 'surfaces' ? [
+      `${value.kit.forms?.length ?? 0} surface forms with safe areas, interactive zones and update rules.`,
+      'Dimensions and update cadences cite supporting evidence.',
+      'Thumbnails use monochrome house styling and stay legible at thumbnail scale.',
+      value.kit.motion === 'static' ? `Static: ${value.kit.staticReason}` : 'Transition endpoints reference declared surface forms.',
+      `${fixtures} surface fixtures measured for bounds, tap zones and legibility.`,
+    ] : [
+      `Unit ${value.kit.unit ?? 'unset'}, allowance and schema-valid playbook patch.`,
+      'Every numeric allowance, WIP limit and scale bound cites a sourced fact.',
+      'Preserves Research, Decide, two-seat backing and whitelisted output mappings.',
+      value.kit.staticReason || 'Static rules · no frame',
+      comparison
+        ? (comparison.sampleFallback
+          ? 'Compared a sample slice under saved vs candidate preset rules.'
+          : `Compared ${comparison.trial.comparedCount || comparison.trial.draftResults.length} project slices under saved vs candidate preset rules.`)
+        : 'Slice comparison pending.',
+    ];
+
+    return {
+      ok: problems.every((group) => group.length === 0),
+      unavailable,
+      fixtures,
+      checks: checkNames.map((name, i) => ({ name, ok: !problems[i].length, detail: details[i], problems: problems[i].slice(0, 30) })),
+      ...(comparison ? { comparison } : {}),
+    };
+  })();
+  if (reports.size >= 80) reports.delete(reports.keys().next().value);
+  reports.set(key, promise);
+  promise.catch(() => { if (reports.get(key) === promise) reports.delete(key); });
+  return promise;
+}
+
+export async function readKitRevisionByKind(project, kind, id, opts = {}) {
+  if (kind === 'components') return { kind: 'components', ...await readKitRevision(project, id, opts) };
+  assertKind(kind);
+  const value = typedRevision(project, kind, id);
+  if (!value) fail(404, `There is no ${kind.slice(0, -1)} kit revision at "${id}".`);
+  const status = typedStatusOf(value, value.builtIn ? [] : kitDecisions(project.dir));
+  const kit = publicKit(value);
+  const report = await typedReportFor(project, value, opts);
+  const { counts, draft } = kitDraftStatus(kit);
+  const reference = referenceForTyped(project, kind, kit);
+  const partOwnership = kind === 'presets' ? changedPlaybookParts(project.settings, resolvePresetSettings(kit, project.settings)) : null;
+  const overlays = project.settings?.kitOverlays?.[kind] ?? {};
+  const logical = logicalKeyOf(kind, kit);
+  const activeOverlay = overlays[logical]?.id === id && overlays[logical]?.digest === value.digest;
+  return {
+    kind, id, target: logical, digest: value.digest, source: value.source, kit,
+    ...status, counts, draft: !value.builtIn && draft, activeOverlay,
+    report, reference,
+    ...(report.comparison ? { comparison: report.comparison } : {}),
+    ...(partOwnership ? { partOwnership } : {}),
+    staleDrafts: staleDraftsForKind(project, kind),
+  };
+}
+
+export const checkTypedCandidate = (project, kind, kit, opts = {}) => {
+  assertKind(kind);
+  if (kind === 'components') return checkCandidate(project, kit, opts);
+  return typedReportFor(project, { kind, id: kit?.id ?? 'candidate', kit, digest: hash(kit), builtIn: false }, opts);
+};
+
+export function storeRevisionByKind(project, kind, kit) {
+  if (kind === 'components') {
+    const id = storeRevision(project, kit);
+    const saved = revision(project, id);
+    return { kind: 'components', id, digest: saved?.digest ?? hash(kit) };
+  }
+  assertKind(kind);
+  const id = kit?.id;
+  if (!kit || typeof kit !== 'object' || Array.isArray(kit) || typeof id !== 'string' || !KIT_ID.test(id)
+    || winDevice.test(id) || id === 'schema' || kit.v !== 1 || !Object.hasOwn(kit, 'facts')) {
+    fail(400, `Supply a versioned ${kind.slice(0, -1)} kit with a slug-safe revision ID and sourced facts.`);
+  }
+  const text = JSON.stringify(kit);
+  if (Buffer.byteLength(text) > maxBytes || text !== JSON.stringify(safeEvidence(kit))) {
+    fail(400, 'The kit must be under 256 KB and contain no credentials.');
+  }
+  if (available(SHIPPED_DIRS[kind]).some((name) => name.toLowerCase() === id.toLowerCase())) {
+    fail(409, 'That revision ID is reserved for a built-in kit. Use a new revision ID to create a team overlay.');
+  }
+  const existing = typedCandidates(project.dir, kind, id).find((item) => !item.builtIn);
+  const digest = hash(kit);
+  if (existing?.digest === digest) return { kind, id, digest };
+  const file = path.join(project.dir, kitRoot, kind, `${id}.json`);
+  if (fs.existsSync(file)) fail(409, 'That revision already exists. Give the edited kit a new revision ID.');
+  for (const folder of ['.playout', kitRoot, `${kitRoot}/${kind}`]) {
+    const full = path.join(project.dir, folder);
+    if (fs.existsSync(full) && !inside(project.dir, full)) fail(400, 'The project kit folder must stay inside the project.');
+  }
+  writeJson(file, kit);
+  return { kind, id, digest };
+}
+
+export function checkReviewedDigestByKind(project, kind, id, digest) {
+  if (kind === 'components') return checkReviewedDigest(project, id, digest);
+  assertKind(kind);
+  const value = typedRevision(project, kind, id);
+  if (!value || typeof digest !== 'string' || value.digest !== digest) {
+    fail(409, 'This kit changed. Open the latest revision and compare it again.');
+  }
+  if (value.builtIn) fail(409, 'Built-in kits do not require team review. Create a team revision to customize it.');
+  return typedStatusOf(value, kitDecisions(project.dir));
+}
+
+export function reviewKitByKind(project, kind, id, digest, op, who, note) {
+  if (kind === 'components') return reviewKit(project, id, digest, op, who, note);
+  const status = checkReviewedDigestByKind(project, kind, id, digest);
+  if (status.status === 'approved') {
+    if (op === 'kit-approve') return status.review;
+    fail(409, 'This revision is approved. Request changes by creating a new revision.');
+  }
+  return appendKitDecision(project.dir, { op, kit: kindKey(kind, id), digest, who, note });
+}
+
+export function trialKitByKind(project, kind, featureId, id, digest, { end = false, confirm = false, who, selectedId } = {}) {
+  if (kind === 'components') return trialKit(project, featureId, id, digest, { end, confirm, who });
+  assertKind(kind);
+  const value = typedRevision(project, kind, id);
+  if (!value) fail(404, `There is no ${kind.slice(0, -1)} kit revision at "${id}".`);
+  if (typeof digest === 'string' && value.digest !== digest) {
+    fail(409, 'This kit changed. Open the latest revision and compare it again.');
+  }
+  if (kind === 'presets') {
+    const records = listFeatures(project.dir).map((f) => readRecord(project.dir, f.id));
+    const simulation = simulatePresetKit(value.kit, { records, baseSettings: project.settings, selectedId: selectedId ?? featureId ?? null });
+    return { kind: 'presets', id, digest: value.digest, noMutation: true, simulation };
+  }
+
+  const record = readRecord(project.dir, featureId);
+  if (record.handoff) fail(409, `A handed-off feature cannot change its ${kind.slice(0, -1)} kit.`);
+  const activeTrial = record.kitTrials?.[kind];
+  if (end) {
+    if (activeTrial?.id !== id || activeTrial.digest !== digest) {
+      fail(409, 'That feature has no active trial of this revision.');
+    }
+  } else {
+    const st = checkReviewedDigestByKind(project, kind, id, digest);
+    if (st.status !== 'unreviewed') fail(409, 'Use an unreviewed revision for a trial.');
+    const alreadyRunning = Boolean(activeTrial) || listFeatures(project.dir).some(({ id: other }) => {
+      const rec = readRecord(project.dir, other);
+      return rec.kitTrials?.[kind]?.id === id;
+    });
+    if (alreadyRunning) fail(409, 'End the existing trial before starting another.');
+    if (Object.keys(record.stage ?? {}).length && !confirm) {
+      fail(409, 'Confirm regeneration before starting a kit trial on this feature.');
+    }
+  }
+
+  const logical = logicalKeyOf(kind, value.kit);
+  const priorResolved = resolveKitByKind(project, kind, logical, record);
+  const pin = record.kitPins?.[kind] ?? (priorResolved ? { id: priorResolved.id, target: logical, digest: priorResolved.digest } : { id: logical });
+  const { draft } = kitDraftStatus(value.kit);
+
+  let next;
+  if (end) {
+    const backup = record.kitTrialBackup?.[kind];
+    const nextTrials = { ...(record.kitTrials ?? {}) };
+    delete nextTrials[kind];
+    const nextBackup = { ...(record.kitTrialBackup ?? {}) };
+    delete nextBackup[kind];
+    next = {
+      ...record,
+      ...(backup ?? {}),
+      updated: who.at,
+      ...(Object.keys(nextTrials).length ? { kitTrials: nextTrials } : {}),
+      ...(Object.keys(nextBackup).length ? { kitTrialBackup: nextBackup } : {}),
+    };
+    if (!Object.keys(nextTrials).length) delete next.kitTrials;
+    if (!Object.keys(nextBackup).length) delete next.kitTrialBackup;
+  } else {
+    const backupSnapshot = {
+      stage: record.stage, facts: record.facts, choices: record.choices, slice: record.slice,
+      thin: record.thin, prices: record.prices, signoffs: record.signoffs, extra: record.extra,
+      orders: record.orders, layoutFor: record.layoutFor,
+    };
+    next = {
+      ...record,
+      kitPins: { ...(record.kitPins ?? {}), [kind]: pin },
+      kitTrials: { ...(record.kitTrials ?? {}), [kind]: { id, target: logical, digest, draft, by: who.by, at: who.at } },
+      kitTrialBackup: { ...(record.kitTrialBackup ?? {}), [kind]: backupSnapshot },
+      updated: who.at,
+    };
+  }
+
+  commitKitTrial(project.dir, next, {
+    ...who,
+    op: end ? 'kit-trial-end' : 'kit-trial-start',
+    args: { kind, kit: { id, target: logical, digest }, pin },
+  });
+  return { record: next };
+}
+
+/** Applies an approved team overlay (device/surface) or preset ("Use for new slices") to project settings. */
+export function applyKitOverlay(project, kind, id, digest, person, { restore = false, base, requestId, note, approvals = [] } = {}) {
+  assertKind(kind);
+  if (person?.role !== 'owner') fail(403, 'Only the machine owner can apply kit overlays.');
+  const value = typedRevision(project, kind, id);
+  if (!value) fail(404, `There is no ${kind.slice(0, -1)} kit revision at "${id}".`);
+  if (!restore && (typeof digest !== 'string' || value.digest !== digest)) {
+    fail(409, 'This kit changed. Open the latest revision and compare it again.');
+  }
+  const st = typedStatusOf(value, value.builtIn ? [] : kitDecisions(project.dir));
+  if (!restore && !value.builtIn && st.status !== 'approved') {
+    fail(409, 'Approve the exact team revision before using it for new slices.');
+  }
+
+  const state = prepareSettingsWrite(project.dir, { base, requestId });
+  if (state.duplicate) return { project: project.settings, receipt: commitSettings(project.dir, state), replayed: true };
+
+  const before = JSON.parse(state.files.get('playout.json'));
+  const logical = logicalKeyOf(kind, value.kit);
+  const after = structuredClone(before);
+  after.kitOverlays ??= {};
+  after.kitOverlays[kind] ??= {};
+
+  const who = { by: person.name, seat: person.seat, at: new Date().toISOString() };
+  const pinWrites = [];
+
+  if (kind === 'presets') {
+    const resolved = resolvePresetSettings(value.kit, before);
+    const { parts } = changedPlaybookParts(before, resolved);
+    const ownership = checkPartOwnership({ parts, person, approvals });
+    if (!ownership.ok) fail(403, ownership.reason || 'Additional part owner approval is required to apply this preset.');
+    if (!['engineering', 'lead'].includes(person.seat)) {
+      fail(403, 'Only the local engineering or lead seat can change allowance terms through a preset.');
+    }
+    after.unit = resolved.unit;
+    after.allowance = { ...resolved.allowance, by: person.name, on: who.at.slice(0, 10) };
+    delete after.allowance.default;
+    after.playbook = resolved.playbook;
+    after.kitOverlays.presets[logical] = { id, digest: value.digest };
+    after.kitOverlays.presets.active = { id, preset: logical, digest: value.digest };
+    // Pin existing active draft features to the prior playbook so they keep their starting rules.
+    for (const { id: fid } of listFeatures(project.dir)) {
+      const rec = readRecord(project.dir, fid);
+      if (rec.handoff || rec.playbookPin) continue;
+      const pinned = { ...rec, playbookPin: { v: 1, revision: state.revision, playbook: before.playbook ?? {}, scale: before.playbook?.scale ?? null } };
+      pinWrites.push([`features/${fid}/record.json`, JSON.stringify(pinned, null, 2) + '\n']);
+    }
+  } else {
+    if (!kitOwner(person)) fail(403, 'Only the local engineering or lead seat can apply a device or surface overlay.');
+    const prior = before.kitOverlays?.[kind]?.[logical] ?? { id: logical, target: logical, digest: typedRevision(project, kind, logical)?.digest };
+    if (restore || value.builtIn) {
+      delete after.kitOverlays[kind][logical];
+    } else {
+      after.kitOverlays[kind][logical] = { id, target: logical, digest: value.digest, name: value.kit.name };
+    }
+    // Pin existing unpinned draft features to the prior kit digest so they can be flagged for remeasurement.
+    for (const { id: fid } of listFeatures(project.dir)) {
+      const rec = readRecord(project.dir, fid);
+      if (rec.handoff || rec.kitPins?.[kind]) continue;
+      const pinned = { ...rec, kitPins: { ...(rec.kitPins ?? {}), [kind]: { id: prior.id, target: logical, ...(prior.digest ? { digest: prior.digest } : {}) } } };
+      pinWrites.push([`features/${fid}/record.json`, JSON.stringify(pinned, null, 2) + '\n']);
+    }
+  }
+
+  const receipt = commitSettings(project.dir, state, new Map([['playout.json', JSON.stringify(after, null, 2) + '\n']]), {
+    who, via: 'file', why: { 'playout.json': note?.trim() || `Applied ${kind.slice(0, -1)} kit ${id}` },
+  });
+  for (const [rel, text] of pinWrites) {
+    writeJson(path.join(project.dir, '.playout', rel), JSON.parse(text));
+  }
+  return {
+    settings: after,
+    receipt,
+    staleDrafts: staleDraftsForKind({ ...project, settings: after }, kind),
+  };
+}
+
+// ---------- short threads & visitor suggestions on typed kit parts ----------
+
+const kindThreadsFile = (dir) => path.join(dir, '.playout', 'kits', 'kind-threads.json');
+const MAX_THREAD_TURNS = 6;
+const MAX_COMMENT_CHARS = 800;
+
+function readKindThreads(dir) {
+  const data = readJson(kindThreadsFile(dir), null);
+  return Array.isArray(data?.threads) ? data.threads : [];
+}
+
+function saveKindThreads(dir, threads) {
+  writeJson(kindThreadsFile(dir), { v: 1, threads });
+}
+
+function cleanThreadText(text) {
+  const said = typeof text === 'string' ? text.trim() : '';
+  if (!said) fail(400, 'Write what should change, or ask a question.');
+  if (said.length > MAX_COMMENT_CHARS) fail(400, `Keep a comment under ${MAX_COMMENT_CHARS} characters.`);
+  if (said !== safeEvidence({ said }).said) fail(400, 'Leave credentials out of comments.');
+  return said;
+}
+
+function validPartForKind(kind, kit, part) {
+  if (part === 'general') return true;
+  if (kind === 'devices') return (kit.states ?? []).some((s) => s.id === part);
+  if (kind === 'surfaces') return (kit.forms ?? []).some((f) => f.id === part);
+  if (kind === 'presets') return ['allowance', 'playbook', 'scale', 'steps', 'outputs'].includes(part);
+  return false;
+}
+
+export function listTypedKitThreads(dir, kind, kitId) {
+  assertKind(kind);
+  return readKindThreads(dir).filter((t) => t.kind === kind && t.kits.includes(kitId));
+}
+
+export function openTypedKitThread(dir, kind, kit, part, text, person) {
+  assertKind(kind);
+  if (!validPartForKind(kind, kit, part)) fail(400, `Pick a valid part of this ${kind.slice(0, -1)} kit.`);
+  const said = cleanThreadText(text);
+  const isVisitor = person?.role !== 'owner';
+  const at = new Date().toISOString();
+  const thread = {
+    id: `kt-${randomBytes(5).toString('hex')}`,
+    kind,
+    kit: kit.id,
+    part,
+    kits: [kit.id],
+    status: 'open',
+    at,
+    by: person?.name ?? null,
+    seat: person?.seat ?? null,
+    comments: [{
+      id: 'c1',
+      from: isVisitor ? 'visitor' : 'owner',
+      suggestion: isVisitor,
+      text: said,
+      at,
+      by: person?.name ?? null,
+      seat: person?.seat ?? null,
+    }],
+  };
+  saveKindThreads(dir, [...readKindThreads(dir), thread]);
+  return thread;
+}
+
+export function replyTypedKitThread(dir, threadId, text, person) {
+  const said = cleanThreadText(text);
+  const isVisitor = person?.role !== 'owner';
+  const threads = readKindThreads(dir);
+  const idx = threads.findIndex((t) => t.id === threadId);
+  if (idx < 0) fail(404, 'There is no such thread.');
+  const thread = structuredClone(threads[idx]);
+  if (thread.status !== 'open') fail(409, 'This thread is closed. Start a new one.');
+  const humanTurns = thread.comments.filter((c) => c.from === 'owner' || c.from === 'visitor').length;
+  if (humanTurns >= MAX_THREAD_TURNS) fail(409, 'This thread has had its turns. Accept or withdraw it, then start a new one.');
+  thread.comments.push({
+    id: `c${thread.comments.length + 1}`,
+    from: isVisitor ? 'visitor' : 'owner',
+    suggestion: isVisitor,
+    text: said,
+    at: new Date().toISOString(),
+    by: person?.name ?? null,
+    seat: person?.seat ?? null,
+  });
+  threads[idx] = thread;
+  saveKindThreads(dir, threads);
+  return thread;
+}
+
+export function closeTypedKitThread(dir, threadId, action, person) {
+  if (person?.role !== 'owner') fail(403, 'Only the machine owner can accept or withdraw a kit thread.');
+  const threads = readKindThreads(dir);
+  const idx = threads.findIndex((t) => t.id === threadId);
+  if (idx < 0) fail(404, 'There is no such thread.');
+  const thread = structuredClone(threads[idx]);
+  if (thread.status !== 'open') fail(409, 'This thread is already closed.');
+  const proposal = [...thread.comments].reverse().find((c) => c.proposal)?.proposal;
+  if (action === 'accept' && !proposal) fail(409, 'There is no proposed revision to accept yet. Withdraw the thread instead.');
+  thread.status = action === 'accept' ? 'accepted' : 'withdrawn';
+  thread.closed = {
+    at: new Date().toISOString(),
+    by: person.name ?? null,
+    seat: person.seat ?? null,
+    ...(action === 'accept' ? { kit: proposal.kit, digest: proposal.digest } : {}),
+  };
+  threads[idx] = thread;
+  saveKindThreads(dir, threads);
+  return thread;
+}
+
+/**
+ * Wave 2 · Kits HTTP package descriptor for `registerHttpPackage` or `startServer({ deps: { packages } })`.
+ * Matches docs/design/remaining-gaps/CONTRACTS.md.
+ */
+export function createKitsHttpPackage(pkgOpts = {}) {
+  const kitOptsOf = (reqCtx) => ({ ...pkgOpts.kitOptions, ...(reqCtx?.deps?.kitOptions ?? {}) });
+  return {
+    name: 'kits',
+    routes: [
+      {
+        method: 'GET',
+        path: '/api/projects/:p/kits/by-kind/:kind',
+        action: 'read',
+        readProjection: true,
+        priority: 'before',
+        handler: ({ params, person }, helpers) => {
+          const dir = helpers.projectDirOf(params.p);
+          return listKitsByKind(helpers.projectOf(dir), params.kind, person);
+        },
+      },
+      {
+        method: 'GET',
+        path: '/api/projects/:p/kits/by-kind/:kind/:id',
+        action: 'read',
+        readProjection: true,
+        priority: 'before',
+        handler: async ({ params, query, person, res }, helpers) => {
+          const dir = helpers.projectDirOf(params.p);
+          const detail = await readKitRevisionByKind(helpers.projectOf(dir), params.kind, params.id, {
+            ...pkgOpts.kitOptions,
+            retry: person.role === 'owner' && query.get('retry') === '1',
+            selectedId: query.get('feature') || null,
+          });
+          if (query.get('download') === '1') {
+            helpers.sendDownload(res, `${detail.id}.json`, detail.kit, 'application/json');
+            return;
+          }
+          return detail;
+        },
+      },
+      {
+        method: 'POST',
+        path: '/api/projects/:p/kits/by-kind/:kind/:id/review',
+        action: 'kit.write',
+        priority: 'before',
+        handler: async ({ params, person, body }, helpers) => {
+          if (!kitOwner(person)) throw new helpers.HttpError(403, 'Only the local engineering or lead seat can approve a revision or request changes.');
+          const dir = helpers.projectDirOf(params.p);
+          const project = helpers.projectOf(dir);
+          if (!['approve', 'changes'].includes(body.action)) throw helpers.bad('Choose approve or request changes.');
+          if (body.action === 'changes' && (typeof body.note !== 'string' || !body.note.trim())) {
+            throw helpers.bad('Say what should change in the next revision.');
+          }
+          if (body.action === 'approve') {
+            const detail = await readKitRevisionByKind(project, params.kind, params.id, pkgOpts.kitOptions);
+            if (!detail.report?.ok) throw helpers.conflict('The five program checks must pass before approval.');
+          }
+          const fresh = helpers.projectOf(dir);
+          if (fresh.revision !== project.revision) throw helpers.conflict('Settings changed during review. Read the latest result and try again.');
+          return reviewKitByKind(
+            fresh, params.kind, params.id, body.digest,
+            body.action === 'approve' ? 'kit-approve' : 'kit-changes',
+            helpers.actor(person.name, person.seat),
+            typeof body.note === 'string' ? body.note.trim().slice(0, 2000) : undefined,
+          );
+        },
+      },
+      {
+        method: 'POST',
+        path: '/api/projects/:p/kits/by-kind/:kind/:id/trial',
+        action: 'kit.write',
+        priority: 'before',
+        handler: async ({ params, person, body }, helpers) => {
+          const dir = helpers.projectDirOf(params.p);
+          const project = helpers.projectOf(dir);
+          const { feature, digest, end, confirm } = body;
+          if (params.kind === 'presets') {
+            return trialKitByKind(project, 'presets', feature ?? null, params.id, digest, {
+              selectedId: feature ?? null,
+              who: helpers.actor(person.name, person.seat),
+            });
+          }
+          if (typeof feature !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(feature)) throw helpers.bad('Select a feature for the trial.');
+          helpers.featureOf(dir, feature);
+          if (end !== true) {
+            const detail = await readKitRevisionByKind(project, params.kind, params.id, pkgOpts.kitOptions);
+            if (!detail.report?.ok) throw helpers.conflict('The five program checks must pass before a trial.');
+          }
+          const fresh = helpers.projectOf(dir);
+          if (fresh.revision !== project.revision) throw helpers.conflict('Settings changed during the trial request. Try again.');
+          if (helpers.runningOf({ project: params.p, feature }).length) throw helpers.conflict('Stop the feature job before changing its kit.');
+          const out = trialKitByKind(fresh, params.kind, feature, params.id, digest, {
+            end: end === true,
+            confirm: confirm === true,
+            who: helpers.actor(person.name, person.seat),
+          });
+          helpers.announce(dir, params.p, feature, person.name);
+          return out;
+        },
+      },
+      {
+        method: 'POST',
+        path: '/api/projects/:p/kits/by-kind/:kind/:id/apply',
+        action: 'kit.write',
+        priority: 'before',
+        handler: async ({ params, person, body }, helpers) => {
+          const dir = helpers.projectDirOf(params.p);
+          const project = helpers.projectOf(dir);
+          return applyKitOverlay(project, params.kind, params.id, body.digest, person, {
+            restore: body.restore === true,
+            base: body.base,
+            requestId: body.requestId,
+            note: body.note,
+            approvals: Array.isArray(body.approvals) ? body.approvals : [],
+          });
+        },
+      },
+      {
+        method: 'GET',
+        path: '/api/projects/:p/kits/by-kind/:kind/:id/threads',
+        action: 'read',
+        readProjection: true,
+        priority: 'before',
+        handler: ({ params }, helpers) => {
+          const dir = helpers.projectDirOf(params.p);
+          helpers.projectOf(dir);
+          return {
+            threads: listTypedKitThreads(dir, params.kind, params.id),
+            turns: MAX_THREAD_TURNS,
+            chars: MAX_COMMENT_CHARS,
+          };
+        },
+      },
+      {
+        method: 'POST',
+        path: '/api/projects/:p/kits/by-kind/:kind/:id/threads',
+        action: 'op',
+        priority: 'before',
+        handler: async ({ params, person, body }, helpers) => {
+          const dir = helpers.projectDirOf(params.p);
+          const project = helpers.projectOf(dir);
+          const { kit } = await readKitRevisionByKind(project, params.kind, params.id, pkgOpts.kitOptions);
+          const thread = openTypedKitThread(dir, params.kind, kit, body.part ?? 'general', body.text, person);
+          return { thread, suggested: person.role !== 'owner' };
+        },
+      },
+      {
+        method: 'POST',
+        path: '/api/projects/:p/kits/by-kind/:kind/:id/threads/:t',
+        action: 'op',
+        priority: 'before',
+        handler: ({ params, person, body }, helpers) => {
+          const dir = helpers.projectDirOf(params.p);
+          helpers.projectOf(dir);
+          if (body.action === 'accept' || body.action === 'withdraw') {
+            return { thread: closeTypedKitThread(dir, params.t, body.action, person) };
+          }
+          if (!['reply', 'suggest'].includes(body.action)) throw helpers.bad('Choose reply, suggest, accept or withdraw.');
+          const thread = replyTypedKitThread(dir, params.t, body.text, person);
+          return { thread, suggested: person.role !== 'owner' };
+        },
+      },
+    ],
+    kitProposers: TYPED_KINDS.map((kind) => ({
+      kind,
+      propose: async (reqCtx, helpers) => {
+        const { params, person, body } = reqCtx;
+        helpers.requireOwner(person, 'Only the machine owner can generate or import kits.');
+        const dir = helpers.projectDirOf(params.p);
+        const project = helpers.projectOf(dir);
+        if (body.kit !== undefined) {
+          return storeRevisionByKind(project, kind, body.kit);
+        }
+        const { kitRequest, runTypedKitProposal } = await import('./kit-proposal.js');
+        const request = kitRequest(body);
+        if (!request) throw helpers.bad('Give a kit request and a source or a text attachment up to 96 KB.');
+        const agent = await helpers.chosenAgent(body);
+        const { withAgent } = await import('./assist.js');
+        return helpers.startJob({
+          scope: params.p,
+          kind: `${kind.slice(0, -1)}-kit`,
+          stage: `${kind.slice(0, -1)}-kit`,
+          project: params.p,
+          by: person.id,
+          request: { stage: `${kind.slice(0, -1)}-kit`, kind },
+          run: async (job) => {
+            const jobDepsObj = await helpers.jobDeps(job, {}, true);
+            const mergedKitOpts = { ...pkgOpts.kitOptions, ...(jobDepsObj.kitOptions ?? {}) };
+            return runTypedKitProposal({
+              project,
+              projectDir: dir,
+              routing: withAgent(project.settings.routing, 'component-kit', agent),
+              signal: job.signal,
+              deps: { ...jobDepsObj, kitOptions: mergedKitOpts },
+              onEvent: ({ stage, text }) => job.event('status', { stage, text }),
+              report: (entry, text) => job.event('usage', { stage: `${kind.slice(0, -1)}-kit`, text, entry }),
+            }, kind, request);
+          },
+        });
+      },
+    })),
+    kitCatalog: [
+      { kind: 'surfaces', list: () => listBuiltInKits('surfaces') },
+      { kind: 'presets', list: () => listBuiltInKits('presets') },
+    ],
+    settingsValidators: [
+      {
+        id: 'kit-overlays',
+        validate: (dir, files, _person, ctx) => {
+          if (!files.has('playout.json')) return;
+          const settings = JSON.parse(files.get('playout.json'));
+          if (!settings.kitOverlays) return;
+          const decisions = kitDecisions(dir);
+          for (const kind of TYPED_KINDS) {
+            const map = settings.kitOverlays[kind];
+            if (!map || typeof map !== 'object') continue;
+            for (const [key, entry] of Object.entries(map)) {
+              if (key === 'active' || !entry?.id) continue;
+              const found = typedRevision({ dir, settings }, kind, entry.id, entry.digest);
+              if (!found) throw ctx.conflict(`Kit overlay "${entry.id}" (${kind}) is missing or its digest changed.`);
+              if (!found.builtIn && typedStatusOf(found, decisions).status !== 'approved') {
+                throw ctx.conflict(`Approve the exact ${kind.slice(0, -1)} revision "${entry.id}" before using it as a project overlay.`);
+              }
+            }
+          }
+        },
+      },
+    ],
+  };
 }
