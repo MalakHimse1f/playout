@@ -146,6 +146,7 @@ export async function serve(t, { deps = {}, ...options } = {}) {
       openUrl: (url) => opened.push(url),
       remoteAddress: (req) => req.headers['x-test-remote'] ?? req.socket.remoteAddress,
       detectProviders: async () => [{ id: 'claude', available: true }],
+      packages: [],
       ...deps,
     },
   });

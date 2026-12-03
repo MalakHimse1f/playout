@@ -8,7 +8,17 @@
 // A view is mount(root, params, { navigate }) → unmount function, or { unmount, update(params) } when it can take
 // new params without being rebuilt (the workspace switches steps that way).
 
+import { registerPolicyAdapter, registerReadyCheck } from '/core/record.js';
+import { registerRenderExtension } from '/core/render.js';
+import { registerPlaybookCore } from '/core/playbook-policy.js';
+import { profileReadyCheck, profileRenderExtension } from '/core/profile.js';
 import { actions, getState } from './state.js';
+import { registerCapabilitiesWeb } from './capabilities.js';
+import { registerEngineeringWeb } from './decide/engineering.js';
+import { registerKitsWeb } from './settings/kit-review.js';
+import { registerPlaybookWeb } from './settings/playbook.js';
+import { registerProfileApi, registerProfileSelectors } from './settings/profile.js';
+import { registerSmallChangesWeb } from './single.js';
 import { stateBlock } from './chrome.js';
 import { installSegmentedControls } from './segmented.js';
 import { h, installSprings, keys } from './ui.js';
@@ -113,5 +123,15 @@ async function boot() {
 }
 
 keys('g', () => { if (!/\/layout\/?$/.test(location.pathname)) navigate('/'); });
+registerReadyCheck('profile', profileReadyCheck);
+registerRenderExtension('profile', profileRenderExtension);
+registerProfileApi();
+registerProfileSelectors();
+registerPlaybookCore({ registerPolicyAdapter, registerReadyCheck, registerRenderExtension });
+registerPlaybookWeb();
+registerEngineeringWeb();
+registerKitsWeb();
+registerCapabilitiesWeb();
+registerSmallChangesWeb();
 installSegmentedControls();
 boot();

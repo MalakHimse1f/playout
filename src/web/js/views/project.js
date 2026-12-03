@@ -9,10 +9,9 @@ import { DEFAULT_STEPS } from '../frame.js';
 import { stepModule } from '../steps/index.js';
 import { targets as targetList } from '../steps/common.js';
 import { defaultMode, modeFor, offersSingle } from '/core/single-slice.js';
-import { ensureSmallChangesStyle, registerSmallChangesWeb, smallChangesWebRegistered } from '../single.js';
+import { ensureSmallChangesStyle } from '../single.js';
 
 // Until app.js registers it at startup (wiring/small-changes.md), the project page does, before any frame mounts.
-if (!smallChangesWebRegistered()) registerSmallChangesWeb();
 
 export { mountSettings } from '../settings/page.js';
 

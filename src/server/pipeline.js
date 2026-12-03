@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { effectiveSteps } from '../core/record.js';
-import { kitMetadata, kitReference, resolveKit } from './component-kits.js';
+import { modeFor, singleAutoStop } from '../core/single-slice.js';
+import { kitMetadata, kitReference, projectKitPins, resolveKit } from './component-kits.js';
 import { drawPictures, folders, writeScreensManifest } from './review.js';
 import { readSpecKit } from './prompt.js';
 import { runSpecKit } from './speckit.js';
@@ -35,8 +36,18 @@ export async function createFeature(projectDir, { brief, title, id, size = 'feat
   const core = await useCore({ deps });
   title ||= briefTitle(brief);
   if (id && fs.existsSync(featureDir(projectDir, id))) throw new Error(`feature "${id}" exists already: choose another --id`);
-  const { record, log } = core.newRecord({ id: id || freeFeatureId(projectDir, title), title, brief, size, mode, origin, ...actor(who.by, who.seat) });
-  record.kitPin = kitReference(resolveKit(readProject(projectDir), null, { forNew: true }));
+  const { record, log } = core.newRecord({ id: id || freeFeatureId(projectDir, title), title, brief, size, mode: mode ?? (size === 'fix' ? modeFor(size) : undefined), origin, ...actor(who.by, who.seat) });
+  const project = readProject(projectDir);
+  record.kitPin = kitReference(resolveKit(project, null, { forNew: true }));
+  const pins = projectKitPins(project);
+  if (Object.keys(pins).length) record.kitPins = pins;
+  record.playbookPin = {
+    v: 1,
+    revision: project.revision ?? null,
+    playbook: structuredClone(project.settings.playbook ?? {}),
+    templateText: project.settings.templateText ?? null,
+    scale: project.settings.playbook?.scale ?? project.settings.scale ?? null,
+  };
   saveRecord(projectDir, record, log);
   return record;
 }
@@ -110,7 +121,9 @@ function standIn(ctx, core, stage) {
   if (reached('facts')) confirmProposed(ctx, core);
   if (reached('decisions') && ctx.record.stage.decisions) {
     chooseProposed(ctx, core);
-    cutToFit(ctx, core);
+    const stop = singleAutoStop(ctx.record, ctx.project.settings);
+    if (stop) throw new Error(stop);
+    if (core.briefMode(ctx.record) !== 'single') cutToFit(ctx, core);
   }
 }
 
@@ -138,7 +151,8 @@ export async function runPipeline(ctx, { from, to, auto = false } = {}) {
     for (const stage of stages) {
       current = stage;
       if (auto) standIn(ctx, core, stage);
-      else {
+      if (STEP_OF[stage] && !effectiveSteps(ctx.record, ctx.project.settings).includes(STEP_OF[stage])) continue;
+      if (!auto) {
         const why = waitingFor(ctx, core, stage);
         if (why) {
           result.waiting = { stage, why };

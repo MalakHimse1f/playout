@@ -7,6 +7,7 @@
 //   actions.*                   everything that talks to the server
 //   derive(record, settings)    the derived view, also usable on its own (tests, fixtures)
 
+import { DV } from '../../../kits/devices/devices.js';
 import * as R from '/core/record.js';
 import { api, ApiError, events, jobId } from './api.js';
 import { toast } from './ui.js';
@@ -127,10 +128,22 @@ export function derive(record, settings = {}) {
   return base;
 }
 
+let deviceDigests = new Map();
+
+function useDeviceKits(devices = {}) {
+  const next = new Map(Object.entries(devices).map(([id, value]) => [id, value.digest]));
+  for (const id of deviceDigests.keys()) if (!next.has(id)) DV.clearOverlay(id);
+  for (const [id, value] of Object.entries(devices)) {
+    if (deviceDigests.get(id) !== value.digest) DV.registerOverlay(id, value.kit);
+  }
+  deviceDigests = next;
+}
+
 const settingsOf = (s) => ({
   ...s.project?.settings,
   ...(s.project?.sizing?.samples ? { calibrationSamples: s.project.sizing.samples } : {}),
   ...(s.feature?.layoutComponents ? { layoutComponents: s.feature.layoutComponents } : {}),
+  ...(s.feature?.surfaceKits ? { surfaceKits: s.feature.surfaceKits } : {}),
 });
 const withRecord = (record, fingerprint) => (s) => ({
   feature: { ...s.feature, record, fingerprint: fingerprint ?? R.recordFingerprint(record) },
@@ -337,11 +350,12 @@ export const actions = {
     if (!quiet) setIn('loading', 'project', true);
     try {
       const project = { ...(await api.project(id)), id };
+      useDeviceKits(state.project?.id === id && state.feature?.record ? (state.feature.deviceKits ?? project.deviceKits) : project.deviceKits);
       set((s) => ({
         project,
         errors: { ...s.errors, project: null },
         ...(s.feature && s.project?.id !== id ? { feature: null, view: null, job: null } : {}),
-        ...(s.feature?.record ? { view: derive(s.feature.record, { ...project.settings, ...(project.sizing?.samples ? { calibrationSamples: project.sizing.samples } : {}), ...(s.feature.layoutComponents ? { layoutComponents: s.feature.layoutComponents } : {}) }) } : {}),
+        ...(s.feature?.record ? { view: derive(s.feature.record, { ...project.settings, ...(project.sizing?.samples ? { calibrationSamples: project.sizing.samples } : {}), ...(s.feature.layoutComponents ? { layoutComponents: s.feature.layoutComponents } : {}), surfaceKits: s.feature.surfaceKits }) } : {}),
       }));
       if (!state.feature) listen(id, null);
       return project;
@@ -363,10 +377,11 @@ export const actions = {
     if (!state.project) { setIn('loading', 'feature', false); return null; }
     try {
       const reply = await api.feature(projectId, featureId);
+      useDeviceKits(reply.deviceKits);
       const running = reply.jobs?.[0]; // one job per feature runs at a time
       set((s) => ({
-        feature: { id: featureId, record: reply.record, fingerprint: reply.fingerprint ?? R.recordFingerprint(reply.record), log: reply.log ?? [], files: reply.files ?? [], componentKit: reply.componentKit, studioOptions: reply.studioOptions, layoutComponents: reply.layoutComponents, kitProblem: reply.kitProblem },
-        view: derive(reply.record, { ...settingsOf(s), layoutComponents: reply.layoutComponents }),
+        feature: { id: featureId, record: reply.record, fingerprint: reply.fingerprint ?? R.recordFingerprint(reply.record), log: reply.log ?? [], files: reply.files ?? [], componentKit: reply.componentKit, deviceKits: reply.deviceKits, surfaceKits: reply.surfaceKits, studioOptions: reply.studioOptions, layoutComponents: reply.layoutComponents, kitProblem: reply.kitProblem },
+        view: derive(reply.record, { ...settingsOf(s), layoutComponents: reply.layoutComponents, surfaceKits: reply.surfaceKits }),
         errors: { ...s.errors, feature: null },
         // A job heard of while this was loading came from the project's stream, so it is not this feature's.
         ...(running ? { job: trackJob(s.job, running, settingsOf(s)) } : switching ? { job: null } : {}),
@@ -384,6 +399,7 @@ export const actions = {
   /** Leaves the feature: stops its event stream (the project's stays). */
   closeFeature() {
     const p = state.project?.id;
+    useDeviceKits(state.project?.deviceKits);
     set({ feature: null, view: null, job: null });
     listen(p, null);
   },
@@ -391,6 +407,7 @@ export const actions = {
   /** Stops listening to everything (home). */
   closeProject() {
     listen(null, null);
+    useDeviceKits();
     set({ project: null, feature: null, view: null, job: null, people: [] });
   },
 
@@ -400,7 +417,8 @@ export const actions = {
     try {
       const reply = await api.feature(p, f);
       if (state.feature?.id !== f) return;
-      set((s) => ({ feature: { ...s.feature, record: reply.record, fingerprint: reply.fingerprint ?? R.recordFingerprint(reply.record), log: reply.log ?? s.feature.log, files: reply.files ?? s.feature.files, componentKit: reply.componentKit, studioOptions: reply.studioOptions, layoutComponents: reply.layoutComponents, kitProblem: reply.kitProblem }, view: derive(reply.record, { ...settingsOf(s), layoutComponents: reply.layoutComponents }) }));
+      useDeviceKits(reply.deviceKits);
+      set((s) => ({ feature: { ...s.feature, record: reply.record, fingerprint: reply.fingerprint ?? R.recordFingerprint(reply.record), log: reply.log ?? s.feature.log, files: reply.files ?? s.feature.files, componentKit: reply.componentKit, deviceKits: reply.deviceKits, surfaceKits: reply.surfaceKits, studioOptions: reply.studioOptions, layoutComponents: reply.layoutComponents, kitProblem: reply.kitProblem }, view: derive(reply.record, { ...settingsOf(s), layoutComponents: reply.layoutComponents, surfaceKits: reply.surfaceKits }) }));
     } catch (error) {
       console.warn('refresh failed:', sentence(error));
     }

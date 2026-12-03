@@ -233,6 +233,50 @@ export function createProfilePackage(options = {}) {
     return started;
   }
 
+  function confirmGroundGuess(profile, record, item, who) {
+    const ground = record.stage.ground;
+    const patchOf = (entry, fields) => Object.fromEntries(fields.filter((key) => entry[key] !== undefined).map((key) => [key, entry[key]]));
+    const reason = 'Checked during slice acceptance';
+    let existing, patch, id;
+    if (item.kind === 'navigation' && ground?.navigation?.footing === 'assumed') {
+      existing = profile.navigation;
+      id = 'main';
+      patch = patchOf(ground.navigation, ['pattern', 'places']);
+    } else if (item.kind === 'stack') {
+      const line = ground?.stack?.find((line) => line.k === item.id && line.footing === 'assumed');
+      if (!line) return profile;
+      existing = profile.stack.find((line) => line.key === item.id || line.id === slugId(item.id));
+      id = existing?.id ?? slugId(item.id);
+      patch = { key: line.k, value: line.v };
+    } else if (item.kind === 'convention') {
+      const line = ground?.conventions?.find((line) => line.id === item.id && line.footing === 'assumed');
+      if (!line) return profile;
+      existing = profile.conventions.find((line) => line.id === item.id);
+      id = item.id;
+      patch = { text: line.text };
+    } else if (item.kind === 'component') {
+      const entries = record.stage.layout
+        ? record.stage.layout.parts.filter((part) => part.built_with === item.id && part.footing === 'assumed')
+        : (ground?.catalog ?? []).filter((entry) => entry.built_with === item.id && entry.footing === 'assumed');
+      for (const entry of entries) {
+        const candidate = profile.catalog.find((candidate) => candidate.node === entry.node);
+        if (candidate && (candidate.evidence?.kind !== 'assumed' || candidate.built_with !== item.id)) continue;
+        const catalog = ground?.catalog?.find((part) => part.node === entry.node);
+        profile = applyProfileCorrection(profile, {
+          section: 'catalog', id: candidate?.id ?? entry.node,
+          patch: { node: entry.node, name: catalog?.name ?? entry.name, built_with: item.id, kind: catalog?.kind ?? 'sdk' },
+          by: who.by, date: who.at, reason,
+        });
+      }
+      return profile;
+    }
+    if (!patch || (existing && existing.evidence?.kind !== 'assumed')) return profile;
+    // A checked guess applies to the value seen in the slice. Keep a newer, different profile value.
+    if (existing && Object.entries(patch).some(([key, value]) => ['pattern', 'value', 'text', 'built_with'].includes(key)
+      && existing[key] !== 'unknown' && existing[key] !== value)) return profile;
+    return applyProfileCorrection(profile, { section: item.section, id, patch, by: who.by, date: who.at, reason });
+  }
+
   function buildCorrectionFromItem(profile, item, who, at) {
     const section = item.section || ASSUMPTION_KIND_TO_SECTION[item.kind];
     if (!section) return null;
@@ -769,37 +813,43 @@ export function createProfilePackage(options = {}) {
       });
 
       const profileCorrections = normalizedItems.filter((it) => it.action === 'correct' && Boolean(it.section));
+      const guesses = new Set(R.assumptions(record).map((guess) => `${guess.kind}:${guess.id}`));
+      const profileConfirmations = normalizedItems.filter((it) => it.action === 'confirm'
+        && ASSUMPTION_KIND_TO_SECTION[it.kind] === it.section && guesses.has(`${it.kind}:${it.id}`));
       const behaviorChanges = normalizedItems.filter((it) => it.action === 'correct' && it.changesProductBehavior);
       const currentProfile = readCurrentProfile(dir);
       const currentDigest = currentProfile?.profile?.digest ?? null;
 
       // If profile corrections exist, enforce observed profileBaseDigest against current profile (409 on stale).
       if (profileCorrections.length > 0) {
-        if (!currentProfile) throw helpers.conflict('There is no project profile to write corrections back to.');
         if (input.profileBaseDigest !== undefined && input.profileBaseDigest !== currentDigest) {
           throw helpers.conflict(STALE_PROFILE_MESSAGE);
         }
       }
 
-      // Compute the candidate revised profile if there are profile-backed corrections.
-      let nextProfile = currentProfile?.profile ?? null;
-      if (profileCorrections.length > 0) {
-        for (const item of profileCorrections) {
-          nextProfile = buildCorrectionFromItem(nextProfile, item, who, nowIso);
-        }
+      const baseline = currentProfile?.profile ?? normalizeProfile({
+        appId: params.p, appName: helpers.projectOf(dir).name, date: nowIso, author: person.name,
+      });
+      let nextProfile = baseline;
+      if (person.role === 'owner') {
+        for (const item of profileConfirmations) nextProfile = confirmGroundGuess(nextProfile, record, item, who);
+      }
+      for (const item of profileCorrections) nextProfile = buildCorrectionFromItem(nextProfile, item, who, nowIso);
+      const profileChanged = nextProfile !== baseline;
+      if (profileChanged) {
         // Preserve parentDigest pointing straight at currentDigest (collapse multi-row corrections into one revision).
         nextProfile = normalizeProfile({
           ...nextProfile,
           parentDigest: currentDigest,
           date: nowIso,
           author: person.name,
-          reason: isText(input.reason) ? input.reason.trim() : `Acceptance corrections on ${record.title || featureId}`,
+          reason: isText(input.reason) ? input.reason.trim() : `Checked when accepting ${record.title}`,
         });
       }
 
       // Case 1: Visitor engineering seat submitting profile-backed corrections -> queue proposal, show "Waiting for profile correction".
       if (profileCorrections.length > 0 && person.role !== 'owner') {
-        const diff = diffProfiles(currentProfile.profile, nextProfile);
+        const diff = diffProfiles(currentProfile?.profile ?? null, nextProfile);
         const impact = readProjectImpact(dir, diff, nextProfile);
         const proposalId = newProposalId('accept-corr');
         const proposal = {
@@ -890,7 +940,7 @@ export function createProfilePackage(options = {}) {
         nextRec.assumptionResolutions = { v: 1, by: person.name, seat, at: nowIso, items: normalizedItems, returnedForRevision: true };
         const files = [];
         let committedProfile = null;
-        if (profileCorrections.length > 0 && person.role === 'owner') {
+        if (profileChanged && person.role === 'owner') {
           const prepared = profileCommitFiles(dir, nextProfile);
           files.push(...prepared.files);
           committedProfile = prepared.profile;
@@ -960,11 +1010,10 @@ export function createProfilePackage(options = {}) {
 
       const files = [];
       let committedProfile = null;
-      if (profileCorrections.length > 0 && person.role === 'owner') {
+      if (profileChanged && person.role === 'owner') {
         const prepared = profileCommitFiles(dir, nextProfile);
         files.push(...prepared.files);
         committedProfile = prepared.profile;
-        nextRec.profileRef = profileRefFor(committedProfile, collectUsedProfileEntries(nextRec, committedProfile).used);
       }
 
       const receipt = {
@@ -1017,6 +1066,15 @@ export function createProfilePackage(options = {}) {
         afterFiles: options.afterAcceptFiles,
       });
       return response;
+    },
+
+    startMonitors(projects, helpers) {
+      for (const { dir, id } of projects) {
+        if (!readFreshnessConfig(dir).watchEnabled) continue;
+        let project;
+        try { project = helpers.projectOf(dir); } catch { continue; }
+        ensureMonitor(dir, project, id, helpers);
+      }
     },
 
     /** Stops any active freshness monitors (useful for clean shutdown in tests). */

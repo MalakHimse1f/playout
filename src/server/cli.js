@@ -15,7 +15,7 @@ const USAGE = `Usage: playout <command> [options]
   serve [--port N] [--share] [--open] [<dir> <feature>]   the web app (also: playout with no command)
   init <dir> [--name N] [--kit K] [--targets iphone/portrait,duo/closed]
   projects
-  new <dir> --brief <file|text> [--title T] [--id ID]
+  new <dir> --brief <file|text> [--title T] [--id ID] [--size fix|improvement|feature] [--mode single|standard]
   run <dir> <feature> [--from S] [--to S] [--auto] [--config routing.json]
   build <dir> <feature> [--order <id>]... [--config routing.json] [--all]
                                                           --order builds only the named orders; --all also builds a person's

@@ -127,7 +127,8 @@ test('a project with its own spec template exports in it, and builders are shown
   assert.match(agent.calls.at(-1).prompt, /## spec \(context only\)\n[\s\S]*# Our format: Habit tracker/);
 
   fs.rmSync(path.join(dir, '.playout', 'templates', 'ours.md'));
-  await assert.rejects(exportOutputs(open()), /there is no file \.playout\/templates\/ours\.md in the project/);
+  await exportOutputs(open());
+  assert.match(readOut(ctx, 'out/spec.md'), /# Our format: Habit tracker/);
 });
 
 test('a template outside .playout/ is not read', async (t) => {

@@ -19,6 +19,7 @@ import {
   isScreenless,
   mapWorkOrders,
   playbookReadyChecks,
+  slotAnswerKey,
   renderMappedOutputsMarkdown,
   validatePlaybook,
 } from '/core/playbook-policy.js';
@@ -95,7 +96,7 @@ export function registerPlaybookWeb() {
       ctx.drawer.open({
         title: 'Detail profile slots',
         sub: 'Fill required slots with a decision, convention, or justified N/A.',
-        body: slotAnswerPanel(ctx, ctx.record),
+        body: slotAnswerPanel(ctx, ctx.record, ctx.line?.items?.[0]),
       });
     }
   };
@@ -237,7 +238,7 @@ export function renderTrialPanel(projectId, trial, { onPickSnapshot, onClose, ke
 
 // ---------- reusable feature-level helpers (exported for Wave 4 Spec/Ready wiring) ----------
 
-export function slotAnswerPanel(ctx, record) {
+export function slotAnswerPanel(ctx, record, missing) {
   const settings = ctx.state?.get?.()?.project?.settings ?? ctx.project?.()?.settings ?? {};
   const playbook = R.effectivePlaybook(record, settings);
   const slots = playbook.slots ?? [];
@@ -250,34 +251,49 @@ export function slotAnswerPanel(ctx, record) {
       ? [{ id: 'slice-1', title: record.title || 'Slice 1' }]
       : scenarios.map((s) => ({ id: s.id, title: s.title }));
     for (const sc of scopes) {
-      const current = answers[`${slot.id}::${sc.id}`] ?? null;
+      if (missing && (slot.id !== missing.slotId || sc.id !== missing.scopeId)) continue;
+      const current = answers[slotAnswerKey(slot.id, sc.id)] ?? null;
       const valIn = h('input.in', { value: current?.value ?? '', placeholder: 'Observable value (e.g. workout_saved)', attrs: { 'aria-label': `${slot.label} value` } });
-      const refIn = h('input.in', { value: current?.refId ?? sc.id, placeholder: 'Decision or convention id', attrs: { 'aria-label': `${slot.label} reference` } });
+      const refs = {
+        decision: R.allDecisions(record).map((decision) => ({ id: decision.id, name: decision.title })),
+        convention: [...(record.stage.ground?.conventions ?? []), ...(record.stage.research?.settled ?? []), ...(record.stage.decisions?.settled ?? [])]
+          .map((convention) => ({ id: convention.id, name: convention.text })),
+      };
+      let refId = current?.refId ?? (refs.decision.some((decision) => decision.id === sc.id) ? sc.id : '');
+      const refHost = h('div');
       const naIn = h('input.in', { value: current?.naReason ?? '', placeholder: 'Reason it does not apply', attrs: { 'aria-label': `${slot.label} N/A reason` } });
       let refKind = current?.refKind ?? 'decision';
       const kindHost = h('span');
       const paintKind = () => {
+        const options = refs[refKind] ?? [];
+        refHost.hidden = refKind === 'na';
+        repaint(refHost, options.length
+          ? picker(`slot-ref-${slot.id}-${sc.id}`, `${slot.label} reference`, options, refId, (id) => { refId = id; paintKind(); })
+          : h('small', `No ${refKind} is recorded yet.`));
         repaint(kindHost, picker(`slot-kind-${slot.id}-${sc.id}`, 'Evidence kind', [
           { id: 'decision', name: 'Decision' },
           { id: 'convention', name: 'Convention' },
           { id: 'na', name: 'Does not apply' },
-        ], refKind, (v) => { refKind = v; naIn.hidden = v !== 'na'; valIn.hidden = refIn.hidden = v === 'na'; paintKind(); }));
+        ], refKind, (v) => { refKind = v; refId = ''; naIn.hidden = v !== 'na'; valIn.hidden = v === 'na'; paintKind(); }));
       };
       naIn.hidden = refKind !== 'na';
-      valIn.hidden = refIn.hidden = refKind === 'na';
+      valIn.hidden = refKind === 'na';
       paintKind();
 
       const save = async () => {
         try {
-          await ctx.actions.applyOp('setSlotAnswer', {
+          const saved = await ctx.actions.applyOp('setSlotAnswer', {
             slot: slot.id,
             scopeId: sc.id,
             refKind,
             value: valIn.value.trim(),
-            refId: refIn.value.trim(),
+            refId,
             naReason: naIn.value.trim(),
           });
-          toast(`${slot.label} saved.`, { quiet: true });
+          if (saved) {
+            toast(`${slot.label} saved.`, { quiet: true });
+            ctx.drawer?.close();
+          }
         } catch (error) {
           toast(error.message, { quiet: true });
         }
@@ -285,7 +301,7 @@ export function slotAnswerPanel(ctx, record) {
 
       list.append(h('div.pb-add-grid',
         h('b', `${sc.title} · ${slot.label}`),
-        h('div.pb-add-row', kindHost, valIn, refIn, naIn, h('button.btn.sm.pri', { type: 'button', onclick: save }, 'Save'))));
+        h('div.pb-add-row', kindHost, valIn, refHost, naIn, h('button.btn.sm.pri', { type: 'button', onclick: save }, 'Save'))));
     }
   }
   return slots.length ? list : h('p.sx-quiet', 'This playbook defines no extra detail slots.');

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { featureDir, hasSources, listTemplates, readJson, readText, repoFiles } from './store.js';
-import { kitMetadata, resolveKit, resolvedCatalog } from './component-kits.js';
+import { deviceKitsFor, kitMetadata, resolveKit, resolvedCatalog } from './component-kits.js';
 import { kitLabel } from '../core/kit-checks.js';
 import { arrangedWire } from '../core/layout-studio.js';
 import { OPTION_SIZES, OPTION_WEIGHTS, isAgentTime } from '../core/sizing.js';
@@ -41,11 +41,14 @@ export function catalogFor(project, record) {
 /** Size class and platform rules, from the device kit, of each state the feature ships to. */
 async function deviceStates(project, record, core) {
   const { DV } = await import('../../kits/devices/devices.js');
+  const kits = deviceKitsFor(project, record);
   return core.targetStates(record, project.settings).map(({ target, state: id }) => {
-    const min_os = project.settings.targets.find((t) => t.id === target).min_os;
-    const known = DV.targets.some((t) => t.id === target && t.states.some((s) => s.id === id));
+    const min_os = project.settings.targets.find((t) => t.id === target)?.min_os;
+    const kit = kits[target]?.kit;
+    const device = kit ?? DV.targets.find((t) => t.id === target);
+    const known = device?.states.some((s) => s.id === id);
     if (!known) return { target, state: id, min_os, rules: ['The device kit has no rules for this state.'] };
-    const state = DV.state(target, id);
+    const state = kit ? DV.stateForKit(kit, id) : DV.state(target, id);
     const main = state.regions[0];
     return {
       target,

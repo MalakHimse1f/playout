@@ -1,7 +1,8 @@
 // The right pane of the list: the slice and what to do next, or the selected work order in full.
 
-import { aboutWords, templateMissing } from '/core/record.js';
-import { clear, compact, clock, h, icon, plural, prose, relTime, seatName } from '../ui.js';
+import { aboutWords, settingsForSlice, templateMissing } from '/core/record.js';
+import { clear, compact, clock, dialog, h, icon, plural, prose, relTime, seatName } from '../ui.js';
+import { engineeringRefsForOrder } from '/core/engineering-refs.js';
 import { agentsState, flagName, providerName, targetName } from '../steps/common.js';
 import { buildsFor } from './files.js';
 import { checkCommands, isOwner, kbd } from './commands.js';
@@ -58,10 +59,14 @@ function handoffAction(model, ctx) {
   if (model.slice.id === 'ready') {
     const can = seat === 'product' || seat === 'lead';
     // A slice is handed off as a spec: with the project's template missing there is none.
-    if (can && templateMissing(ctx.s.project.settings)) return h('div.bl-act', h('button.btn.sm', { type: 'button', onclick: () => ctx.go('spec') }, 'See the spec'), h('small', 'The spec cannot be written, so nothing can be handed off yet.'));
+    if (can && templateMissing(settingsForSlice(ctx.s.view.record, ctx.s.project.settings))) return h('div.bl-act', h('button.btn.sm', { type: 'button', onclick: () => ctx.go('spec') }, 'See the spec'), h('small', 'The spec cannot be written, so nothing can be handed off yet.'));
     return h('div.bl-act', h('button.btn.sm', { type: 'button', disabled: !can, onclick: ctx.handOff }, 'Hand off slice 1'), can ? null : h('small', 'Product hands off.'));
   }
   if (model.slice.id === 'waiting') {
+    if (ctx.s.view.record.profilePendingCorrection?.status === 'pending') {
+      return h('div.bl-act', h('span', 'Waiting for profile correction'),
+        h('a.lk', { href: `/p/${encodeURIComponent(ctx.s.project.id)}/settings/profile` }, 'Open Project profile'));
+    }
     const can = seat === 'engineering' || seat === 'lead';
     return h('div.bl-act', h('button.btn.sm', { type: 'button', disabled: !can, onclick: ctx.accept }, 'Accept the slice'), can ? null : h('small', 'An engineer accepts.'));
   }
@@ -223,6 +228,38 @@ function stopAndAsk(item, model, ctx) {
       : 'Only the person running Playout can hold an order. Your question goes on the work order, not to a chat.'));
 }
 
+function engineeringStop(item, model, ctx) {
+  const record = ctx.s.view.record;
+  const stop = record.orders[item.id];
+  const canEngineer = ['engineering', 'lead'].includes(ctx.s.me?.seat);
+  const ref = engineeringRefsForOrder(record, item.order)[0];
+  const change = (resolving) => {
+    const field = h('textarea.ta', { rows: 3, maxLength: 500 });
+    const label = resolving ? 'How did engineering resolve it?' : 'What question is blocking this work order?';
+    dialog({
+      title: resolving ? 'Resolve engineering stop' : 'Stop for engineering',
+      body: h('label.field', h('span.lbl', label), field),
+      actions: [{ label: 'Cancel' }, {
+        label: resolving ? 'Resolve stop' : 'Stop work order', primary: true,
+        on: async () => {
+          const text = field.value.trim();
+          if (!text) { field.focus(); throw new Error(label); }
+          const input = resolving ? { resolution: text } : { question: text, ...(ref ? { refId: ref.id } : {}) };
+          const op = resolving ? 'resolveEngineeringStop' : 'raiseEngineeringStop';
+          return (await ctx.actions.applyOp(op, item.id, input)) ? true : null;
+        },
+      }],
+    });
+  };
+
+  if (stop?.kind === 'engineering' && stop.state === 'question') {
+    return sec(1, h('h4', `Waiting for ${stop.owner}`), h('p', stop.question),
+      canEngineer ? h('button.btn.sm', { type: 'button', onclick: () => change(true) }, 'Resolve engineering stop') : null);
+  }
+  if (!model.slice.released || !isOwner(ctx.s.me) || !canEngineer || ['question', 'done'].includes(item.stored)) return null;
+  return sec(4, h('button.btn.sm', { type: 'button', onclick: () => change(false) }, 'Stop for engineering'));
+}
+
 export function orderPane(item, model, ctx) {
   const { s, gate, live } = ctx;
   const settings = s.project.settings;
@@ -253,7 +290,7 @@ export function orderPane(item, model, ctx) {
   return [
     sec(0, h('div.sec-k', h('span', `Work order ${item.key}`), h('span.bl-stag', glyph(item.state), STATES[item.state].name)),
       h('h3', item.order.title), h('p', item.order.goal), h('p.bl-slug', h('code', item.id), ` · ${amount(settings, item.order.est)}`)),
-    item.question ? question(item, model, ctx) : null,
+    item.question && record.orders[item.id]?.kind !== 'engineering' ? question(item, model, ctx) : null,
     item.comments.length ? sec(1, h('h4', item.comments.length > 1 ? 'Open comments' : 'Open comment'),
       item.comments.map((c) => h('div.bl-cm', h('p', c.text), h('p.bl-after', `${c.author} on ${aboutWords(record, c)} `, h('button.lk', { type: 'button', onclick: () => ctx.openThread(c.id) }, 'Open the thread')))),
       h('p.bl-after', h('button.lk', { type: 'button', onclick: () => ctx.go('spec') }, 'Read it in the spec'))) : null,
@@ -276,6 +313,7 @@ export function orderPane(item, model, ctx) {
       beside.length ? h('div.bl-chips', beside.map((x) => keyChip(x, ctx.open))) : h('p', 'Nothing. It runs on its own.'),
       h('p.bl-after', `In the plan: day ${num(item.start)} to ${num(item.end)}, wave ${item.wave}, slot ${item.lane + 1}.`)),
     stopAndAsk(item, model, ctx),
+    engineeringStop(item, model, ctx),
     item.stored === 'done' ? null : gapSection(item, model, ctx, 4),
     sec(5, h('h4', 'Files it touches'), bullets(item.order.touches, 'bl-files'), h('p.bl-after', 'A change outside this list is scope drift.')),
     sec(6, h('h4', 'Done means'), h('ul.bl-done', item.order.done.map((t) => h('li', t)))),

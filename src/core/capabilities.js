@@ -607,8 +607,12 @@ export function surfaceIssues(record, project = {}) {
     const a = active.get(s.subjectId);
     if (!a) continue;
     if (!s.kitId) { out.push({ surface: s.id, kind: 'frame', text: `${deviceName(s.target)} has no surface kit for "${s.form}". Request a surface kit` }); continue; }
-    const kit = surfaceKit(s.kitId);
-    if (!kit) continue; // not loaded here: measured where it is
+    const known = project.surfaceKits && Object.hasOwn(project.surfaceKits, s.kitId);
+    const kit = known ? project.surfaceKits[s.kitId] : surfaceKit(s.kitId);
+    if (!kit) {
+      if (known) out.push({ surface: s.id, kind: 'frame', text: `${deviceName(s.target)} has no surface kit for "${s.form}". Request a surface kit` });
+      continue;
+    }
     const row = a.rows.find((r) => r.target === s.target);
     const m = measureSurface(kit, s.form, { content: surfaceContent(record, s), actions: row?.limits?.actions ?? [] });
     for (const issue of m.issues) out.push({ surface: s.id, ...issue });

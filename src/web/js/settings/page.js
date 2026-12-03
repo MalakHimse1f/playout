@@ -17,7 +17,8 @@ import { agentsSection } from './agents.js';
 import { checksSection } from './checks.js';
 import { kitsSection } from './kits.js';
 import { setupBox } from './setup.js';
-import { createKitDialog } from './kit-create.js';
+import { createKitByKindDialog } from './kit-review.js';
+import { profileSection } from './profile.js';
 import { historyViews } from './history.js';
 import { featureRecords, readyChanges } from './records.js';
 import { repaint } from './parts.js';
@@ -36,7 +37,7 @@ const HELP = {
 };
 
 const GROUPS = [
-  { name: 'The product', items: [['about', 'About'], ['product', 'What it is', 'PROJECT.md'], ['platforms', 'Where it ships']] },
+  { name: 'The product', items: [['about', 'About'], ['profile', 'Project profile'], ['product', 'What it is', 'PROJECT.md'], ['platforms', 'Where it ships']] },
   { name: 'How we work', items: [['team', 'Our rules', 'AGENTS.md'], ['allowance', 'Allowance'], ['playbook', 'Playbook']] },
   { name: 'How it runs', items: [['agents', 'Agents and models'], ['checks', 'Checks'], ['kits', 'Kits']] },
   { name: 'Project record', items: [['history', 'History']] },
@@ -72,12 +73,12 @@ export function mountSettings(root, { project: projectId, section }, { navigate 
       goTo(id);
     },
     /** Asks for a team kit, or for a new revision of `id`: a dialog of its own, with the agent switcher. */
-    askKit(id) {
-      createKitDialog(ctx, { previous: id ?? null });
+    askKit(id, kind = 'components') {
+      createKitByKindDialog(ctx, { kind, previous: id ?? null, onDone: (nextKind, kitId) => ctx.showKit(kitId, nextKind) });
     },
-    showKit(id) {
+    showKit(id, kind = 'components') {
       const kits = built.sections.find((s) => s.id === 'kits');
-      kits.show(id);
+      kits.show(id, kind);
       ctx.go('kits');
     },
     kits: () => getState().kits,
@@ -120,7 +121,7 @@ export function mountSettings(root, { project: projectId, section }, { navigate 
     const product = fileEditor(ctx, 'PROJECT.md');
     const team = fileEditor(ctx, 'AGENTS.md');
     built.editors = { product, team };
-    built.sections = [aboutSection(ctx), product, platformsSection(ctx), team, allowanceSection(ctx), playbookSection(ctx), agentsSection(ctx), checksSection(ctx), kitsSection(ctx)];
+    built.sections = [aboutSection(ctx), profileSection(ctx), product, platformsSection(ctx), team, allowanceSection(ctx), playbookSection(ctx), agentsSection(ctx), checksSection(ctx), kitsSection(ctx)];
     built.setup = setupBox(ctx, { onClose: () => showGeneral(false) });
     built.help = new Map(); // section id → its help box, made the first time it is opened
     built.history = historyViews(ctx);
@@ -142,6 +143,13 @@ export function mountSettings(root, { project: projectId, section }, { navigate 
         goTo(section ?? 'product', false);
         if (!section || section === 'product') product.focus();
       } else if (section) goTo(section, false);
+      if (section === 'kits') {
+        const params = new URLSearchParams(location.search);
+        const kind = params.get('kind');
+        if (params.has('kit') && ['components', 'devices', 'surfaces', 'presets'].includes(kind)) {
+          built.sections.find((s) => s.id === 'kits').show(params.get('kit'), kind);
+        }
+      }
       spy();
     });
   }
@@ -185,7 +193,7 @@ export function mountSettings(root, { project: projectId, section }, { navigate 
     const ro = ctx.readOnly();
     for (const s of built.sections) {
       // Kits only reads: its catalog stays usable for everyone.
-      if (s.body && s.id !== 'kits') s.body.disabled = ro;
+      if (s.body && !['kits', 'profile'].includes(s.id)) s.body.disabled = ro;
       s.sync();
     }
     for (const b of body.querySelectorAll('.st-help, .st-describe')) b.hidden = ro;

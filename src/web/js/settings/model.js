@@ -5,6 +5,7 @@
 import { formatMinutes, isAgentTime } from '/core/sizing.js';
 import { flagName, providerName, targetName, templateName } from '../steps/common.js';
 import { basisProblem, stampOf } from './rules.js';
+import { plural } from '../ui.js';
 
 export const STEPS = [
   { id: 'brief', name: 'Brief', what: 'The idea, in your own words.', locked: 'Every feature starts from a brief.' },
@@ -170,6 +171,13 @@ function fields(base, draft) {
     { sec: 'allowance', path: ['allowance', 'by'], label: 'Set by', say: text, minor: true },
     { sec: 'allowance', path: ['allowance', 'on'], label: 'Set on', say: text, minor: true },
     { sec: 'allowance', path: ['allowance', 'default'], label: 'Still the default', say: (v) => (v ? 'Yes' : 'No'), minor: true },
+    { sec: 'playbook', path: ['playbook', 'skipWhen'], label: 'Conditional skips', say: (v) => list(v?.map((rule) => `${byId(STEPS, rule.step)} when ${rule.when.replaceAll('-', ' ')}`)) },
+    { sec: 'playbook', path: ['playbook', 'slots'], label: 'Detail profile slots', say: (v) => list(v?.map((slot) => slot.label)) },
+    { sec: 'playbook', path: ['playbook', 'checklists'], label: 'Decision checklists', say: (v) => v ? plural(Object.keys(v).length, 'checklist') : 'Default' },
+    { sec: 'playbook', path: ['playbook', 'maxLines'], label: 'Length limit', say: (v) => v ? `${v.spec ?? v.scenario} lines at ${v.width ?? 80} characters` : 'Off' },
+    { sec: 'playbook', path: ['playbook', 'backingRules'], label: 'Backing rules', say: (v) => v?.length ? plural(v.length, 'rule') : 'Core seats only' },
+    { sec: 'playbook', path: ['playbook', 'outputs'], label: 'Output mapping', say: (v) => v?.tracker || (v?.format === 'tracker-json' ? 'Tracker JSON' : v?.format === 'work-order-md' ? 'Work order Markdown' : 'Open format') },
+    { sec: 'playbook', path: ['playbook', 'writingNotes'], label: 'Writing notes', say: (v) => v?.length ? plural(v.length, 'note') : 'None' },
     { sec: 'playbook', path: ['playbook', 'steps'], label: 'Steps', say: (v) => list(v?.map((id) => byId(STEPS, id))) },
     { sec: 'playbook', path: ['playbook', 'facts'], label: 'Facts to find', say: (v) => list(v?.map((id) => byId(FACT_KINDS, id))) },
     { sec: 'playbook', path: ['playbook', 'required_states'], label: 'Required states', say: (v) => list(v?.map((id) => byId(REQUIRED_STATES, id))) },

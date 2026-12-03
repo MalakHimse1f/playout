@@ -6,9 +6,10 @@ import path from 'node:path';
 import { STAGES } from '../core/shapes.js';
 import { kitLabel } from '../core/kit-checks.js';
 import { buildCall } from './build.js';
-import { runProjectChecks, stopIfAsked } from './checks.js';
+import { runProjectChecks, stopIfAsked, surfaceCheckResult } from './checks.js';
+import { surfaceProjection } from './capabilities.js';
 import { runCommand } from './command.js';
-import { resolveKit } from './component-kits.js';
+import { deviceKitsFor, resolveKit } from './component-kits.js';
 import { buildPrompt } from './prompt.js';
 import { folders, shotStates, writeScreensManifest } from './shots.js';
 import { askForShape, emit, now, recordRun, routeFor, summary, useCore, useSheets } from './stage.js';
@@ -33,7 +34,7 @@ export async function drawPictures(ctx, { compare = false } = {}) {
       const kit = resolveKit(ctx.project, ctx.record);
       const proof = kitLabel(kit);
       const kitOptions = proof ? { componentKit: kit.status === 'legacy' ? undefined : kit.kit, kitLabel: proof } : {};
-      drawn = await sheets.renderWires({ ...layout, appComponents: ctx.project.settings.layoutComponents }, { outDir: next, ...kitOptions });
+      drawn = await sheets.renderWires({ ...layout, appComponents: ctx.project.settings.layoutComponents, deviceKits: deviceKitsFor(ctx.project, ctx.record) }, { outDir: next, ...kitOptions });
       for (const { target, state } of shotStates(layout)) {
         const files = drawn.filter((d) => d.ok && d.target === target && d.state === state).map((d) => d.file);
         if (files.length) await sheets.contactSheet(files, { out: path.join(next, `sheet-${target}-${state}.png`), title: [`${target} ${state}`, proof].filter(Boolean).join(' · '), columns: 4 });
@@ -90,6 +91,8 @@ function shotsReport(shotsDir, layout, notRun) {
 async function measure(ctx) {
   const layout = ctx.record.stage.layout;
   const checks = await runProjectChecks(ctx);
+  const surfaces = surfaceCheckResult(surfaceProjection(ctx.project, ctx.record));
+  if (surfaces) checks.push(surfaces);
   stopIfAsked(ctx, 'review');
   if (layout) ctx.onEvent?.({ type: 'status', stage: 'review', text: 'comparing the parts and screens with the wireframes', step: 'compare' });
   return {

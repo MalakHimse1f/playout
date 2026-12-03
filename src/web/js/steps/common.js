@@ -1,11 +1,12 @@
 // Pieces more than one step shows: the project pane, the run explainer, the agents line.
 
+import { DV } from '../../../../kits/devices/devices.js';
 import { routingFor, STAGE_NAMES } from '../state.js';
 import { h, icon, initials, plural, seatName } from '../ui.js';
 
 /** "iPhone 17", from the device kit when it knows the id. */
 export function targetName(id, kits) {
-  return kits?.devices?.find((d) => d.id === id)?.name ?? id;
+  return DV.targets.find((d) => d.id === id)?.name ?? kits?.devices?.find((d) => d.id === id)?.name ?? id;
 }
 
 /** The project's targets as [{ id, name, states: [id] }]. Accepts strings or { id, states }. */

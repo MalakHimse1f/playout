@@ -944,6 +944,10 @@ function sizeForKit(kit,sid,opts){
   const T=buildTarget(kit),S=buildStateObj(T,sid||T.states[0].id);
   return sizeOf(T,S,norm(T,S,opts).pad);
 }
+function stateForKit(kit,sid){
+  const T=buildTarget(kit);
+  return buildStateObj(T,sid||T.states[0].id);
+}
 function viewportForKit(kit,sid){
   const T=buildTarget(kit),S=buildStateObj(T,sid||T.states[0].id);
   return viewportFromState(T,S);
@@ -1013,7 +1017,7 @@ return{
   },
   builtIns:TARGETS.map(targetSummary),
   state:getS,size,viewport,render,setState,
-  buildTarget,renderKit,sizeForKit,viewportForKit,setKitState,registerOverlay,clearOverlay
+  buildTarget,renderKit,sizeForKit,stateForKit,viewportForKit,setKitState,registerOverlay,clearOverlay
 };
 })();
 export default DV;

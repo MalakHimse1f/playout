@@ -1,5 +1,6 @@
 // Where it ships: the targets of the device kit, the states each is drawn in, and the oldest OS version.
 
+import { DV } from '/kits/devices/devices.js';
 import { DUO_SIX_CONFIGS, buildOfTarget, buildsAndConfigurations } from '/core/sizing.js';
 import { enter, h, icon, plural, toast } from '../ui.js';
 import { targets as targetsOf } from '../steps/common.js';
@@ -77,7 +78,7 @@ export function platformsSection(ctx) {
 
   function sync() {
     const kits = ctx.kits();
-    const devices = kits?.devices ?? [];
+    const devices = DV.targets;
     const list = targetsOf(draft().now, kits);
     const ids = list.map((t) => t.id);
     const fresh = known ? ids.filter((id) => !known.includes(id)) : [];
@@ -105,7 +106,7 @@ export function platformsSection(ctx) {
             onclick: () => { draft().set(['targets', d.id], { id: d.id, states: firstStates(d) }); },
           }, outline(d.id, firstStates(d)[0], { height: 44, width: 64 }), h('span', h('b', d.name), h('small', plural(d.states.length, 'state'))), icon('plus')))),
         ] : null,
-      note('Outlines are the device kit’s own, at each state’s real proportions. Widgets, Live Activities and other surfaces have no kit yet.', 'device'));
+      note('Outlines are the device kit’s own, at each state’s real proportions. Surface kits are managed in Kits.', 'device'));
   }
 
   return { id: 'platforms', el, body, sync };

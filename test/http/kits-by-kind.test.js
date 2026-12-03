@@ -294,6 +294,7 @@ test('end-to-end ask, review, stale digest, one-feature trial, overlay, remeasur
   const applied = await post(server, `${devUrl}/apply`, { digest: devDetail.digest, base: projBefore.revision, requestId: 'req-ov-1' }, { cookie: engCookie });
   assert.equal(applied.status, 200, applied.text);
   assert.equal(applied.json.settings.kitOverlays.devices['foldable-mini'].id, 'foldable-mini-r1');
+  assert.equal((await get(server, base)).json.deviceKits['foldable-mini'].digest, devDetail.digest);
 
   // Pin f1 as draft on r1 and f2 as released snapshot on r1
   const rec1 = readRecord(dir, f1.id);
@@ -319,6 +320,10 @@ test('end-to-end ask, review, stale digest, one-feature trial, overlay, remeasur
   const projNow = readProject(dir);
   assert.equal(resolveKitByKind(projNow, 'devices', 'foldable-mini', readRecord(dir, f2.id)).digest, devDetail.digest);
   assert.equal(resolveKitByKind(projNow, 'devices', 'foldable-mini', null).digest, dev2Detail.digest);
+  assert.equal((await get(server, `${base}/features/${f2.id}`)).json.deviceKits['foldable-mini'].digest, devDetail.digest);
+  const next = await post(server, `${base}/features`, { brief: 'Use the revised foldable.' });
+  assert.equal(next.status, 200, next.text);
+  assert.equal(next.json.record.kitPins.devices.byTarget['foldable-mini'].digest, dev2Detail.digest);
 
   // Preset trial runs in pure simulator with zero disk mutation
   const presetUrl = `${base}/kits/by-kind/presets/small-batches-r1`;

@@ -38,12 +38,12 @@ export function loadBuiltInSurfaceKits() {
 /** Capability keys a handed-off feature of this project already shipped: accepted evidence of first use. */
 export function shippedCapabilityKeys(dir, exceptFeature) {
   const keys = [];
-  for (const id of listFeatures(dir)) {
+  for (const { id } of listFeatures(dir)) {
     if (id === exceptFeature) continue;
     try {
       const record = readRecord(dir, id);
-      if (!record.handoff) continue;
-      for (const p of askProposals(record)) if (p.applied && !p.applied.replacedBy) keys.push(p.key);
+      if (!record.handoff?.accepted && !record.handoff?.released) continue;
+      for (const addition of activeAdditions(record)) keys.push(addition.proposal.key);
     } catch { /* an unreadable feature proves nothing */ }
   }
   return keys;
@@ -60,6 +60,12 @@ function resolveSurface(project, instance, record) {
   }
 }
 
+/** Exact kit geometry for ready checks, keyed by the logical kit on each surface instance. */
+export function surfaceKitsFor(project, record) {
+  const ids = new Set(surfaceInstances(record).map((instance) => instance.kitId).filter(Boolean));
+  return Object.fromEntries([...ids].map((id) => [id, resolveSurface(project, { kitId: id }, record)?.kit ?? null]));
+}
+
 /** What the Layout board draws for the surfaces of a feature: kits by id, and a measured report per frame. */
 export function surfaceProjection(project, record) {
   const active = new Map(activeAdditions(record, project.settings).map((a) => [a.decision.id, a]));
@@ -71,7 +77,6 @@ export function surfaceProjection(project, record) {
     const found = resolveSurface(project, s, record);
     if (found) {
       kits[found.id] = { id: found.id, digest: found.digest, status: found.status, draft: Boolean(found.draft), trial: Boolean(found.trial), kit: found.kit };
-      registerSurfaceKit(found.kit);
     }
     const row = a.rows.find((r) => r.target === s.target);
     const measured = found ? measureSurface(found.kit, s.form, { content: surfaceContent(record, s), actions: row?.limits?.actions ?? [] }) : { ok: false, missing: true, issues: [{ kind: 'frame', text: `${deviceName(s.target)} has no surface kit for "${s.form}"` }] };

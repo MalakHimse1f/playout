@@ -1,0 +1,27 @@
+// Built-in extensions shared by the command line and the web server.
+import { registerPolicyAdapter, registerReadyCheck } from '../core/record.js';
+import { registerRenderExtension } from '../core/render.js';
+import { registerPlaybookCore } from '../core/playbook-policy.js';
+import { registerCapabilitiesServer } from './capabilities.js';
+import { createKitsHttpPackage } from './component-kits.js';
+import { registerEngineeringRefsServer } from './engineering-refs.js';
+import { registerSmallChangesServer } from './gaps.js';
+import { registerHttpPackage } from './http.js';
+import { registerExportHook } from './pipeline.js';
+import { createPlaybookPackage, exportPlaybookOutputs } from './playbook.js';
+import { registerProfilePackage } from './profile-http.js';
+
+let registered = false;
+
+export function registerBuiltInPackages() {
+  if (registered) return;
+  registerProfilePackage();
+  registerPlaybookCore({ registerPolicyAdapter, registerReadyCheck, registerRenderExtension });
+  registerHttpPackage(createPlaybookPackage());
+  registerExportHook('playbook-outputs', exportPlaybookOutputs);
+  registerHttpPackage(createKitsHttpPackage());
+  registerEngineeringRefsServer();
+  registerCapabilitiesServer();
+  registerSmallChangesServer();
+  registered = true;
+}

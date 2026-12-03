@@ -82,7 +82,7 @@ test('projects are listed, read and added', async (t) => {
   assert.match(one.teamMd, /Given, When, Then/);
   assert.equal(one.repoAgentsMd, 'Repo law.\n');
   assert.equal(one.hasRepo, true);
-  assert.deepEqual(Object.keys(one.features[0]).sort(), ['id', 'size', 'step', 'title', 'updated']);
+  assert.deepEqual(Object.keys(one.features[0]).sort(), ['id', 'mode', 'origin', 'size', 'step', 'title', 'updated']);
   assert.deepEqual([one.features[0].id, one.features[0].size, one.features[0].step], [f, 'feature', 'brief']);
 
   const other = tempDir(t);
@@ -328,6 +328,9 @@ const OURS = '# Our format: {{title}}\n\n{{#scenarios}}\n* {{title}}: {{thenClau
 
 test('a project with its own template gets it in the settings, exports in it, and never saves its text', async (t) => {
   const { server, p, base, dir, f } = await world(t, { ready: true, files: { '.playout/templates/ours.md': OURS } });
+  const legacy = readRecord(dir, f);
+  delete legacy.playbookPin;
+  saveRecord(dir, legacy);
   const file = path.join(dir, '.playout', 'playout.json');
   const settings = readJson(file);
   settings.playbook.template = 'templates/ours.md';

@@ -78,13 +78,18 @@ export async function measureLayouts(record, project, layouts) {
   const targets = new Set(targetStates(record, project).map(({ target }) => target));
   const fixtures = [], drawings = [], counts = layouts.map(() => new Set());
   for (const [variant, layout] of layouts.entries()) {
-    for (const device of DV.targets.filter((device) => targets.has(device.id))) for (const { id: state } of device.states) {
+    const devices = [...targets].map((id) => {
+      const kit = layout.deviceKits?.[id]?.kit;
+      return kit ? DV.buildTarget(kit) : DV.targets.find((device) => device.id === id);
+    }).filter(Boolean);
+    for (const device of devices) for (const { id: state } of device.states) {
+      const deviceKit = layout.deviceKits?.[device.id]?.kit;
       for (const entry of layout.screens) {
         const { wire } = wireForPose(layout, entry, device.id, state);
         if (!wire) continue;
-        const { regions } = DV.viewport(device.id, state);
+        const { regions } = deviceKit ? DV.viewportForKit(deviceKit, state) : DV.viewport(device.id, state);
         const unit = regions[0]?.unit ?? 'px';
-        const flat = renderFlatScreen(device.id, state, wire, componentPaint(layout, device.id));
+        const flat = renderFlatScreen(device.id, state, wire, { ...componentPaint(layout, device.id), deviceKit });
         const id = `layout-${fixtures.length}`;
         drawings.push(`<div id="${id}" style="font-size:${DV.EM}px;position:relative">${flat.html}</div>`);
         fixtures.push({ variant, screen: entry.id, target: device.id, state, unit, tap: platformTap[unit] ?? 24,

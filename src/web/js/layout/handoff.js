@@ -4,7 +4,12 @@
 import { settingsForSlice, templateMissing } from '/core/record.js';
 import { renderBrief, renderFeature } from '/core/render.js';
 import { api } from '../api.js';
+import { getState } from '../state.js';
 import { disclosure } from '../controls.js';
+import { jumpForReadyCheck } from '../frame.js';
+import { departureDialog } from '../settings/playbook.js';
+import { acceptSliceDialog } from '../settings/profile.js';
+import { isSingle } from '/core/single-slice.js';
 import { clear, dialog, h, icon, modKey, plural, relTime, seatName, toast } from '../ui.js';
 import { aboutTemplate, fileUrl, playbookPath } from './model.js';
 import { commentWords } from './names.js';
@@ -13,6 +18,11 @@ const FIX = {
   facts: ['decide', 'Fix in Decide'], open: ['decide', 'Fix in Decide'], allowance: ['scope', 'Fix in Scope'],
   signoff: ['decide', 'Fix in Decide'], states: ['decide', 'Fix in Decide'], then: ['decide', 'Fix in Decide'],
   layout: ['layout', 'Fix in Layout'], footing: ['research', 'Fix in Research'], assumptions: ['research', 'Fix in Research'],
+  'engineering-refs': ['decide', 'Fix in Decide'], 'single-slice': ['decide', 'Fix in Decide'],
+  'capability-outcomes': ['layout', 'Describe missing outcome'], 'capability-surfaces': ['layout', 'Fix in Layout'],
+  'capability-signoff': ['decide', 'Review addition'], 'capability-targets': ['decide', 'Review target support'],
+  'playbook-slots': ['spec', 'Fill required details'], 'playbook-checklist': ['decide', 'Fix in Decide'],
+  'playbook-length': ['spec', 'Read the spec'], 'profile-correction': ['profile', 'Open Project profile'],
 };
 const FILES = [
   ['out/spec.md', 'The spec, as shown here'],
@@ -21,6 +31,9 @@ const FILES = [
   ['out/backlog.json', 'The backlog'],
   ['out/record.json', 'The whole record'],
   ['out/screens.json', 'The routes to capture'],
+  ['out/surfaces.json', 'Measured surfaces and absent targets'],
+  ['out/mapped-orders.json', 'Work orders with mapped fields'],
+  ['out/mapped-orders.md', 'Work orders in the playbook format'],
 ];
 
 export const dayOf = (at) => {
@@ -59,13 +72,15 @@ export async function confirmHandOff(actions, view) {
 
 /** Says whose name goes on what, then accepts. Resolves true when it was done. */
 export async function confirmAccept(actions, view) {
-  const done = await dialog({
-    title: 'Accept slice 1',
-    sub: `Spec version ${view.record.handoff.version}, handed off by ${view.record.handoff.by}. Your name goes on it and the work orders can start.`,
-    body: h('p.dim', view.assumptions.length ? `You are also taking on ${plural(view.assumptions.length, 'assumption')} to confirm.` : 'Nothing is assumed.'),
-    actions: [{ label: 'Not yet' }, { label: 'Accept it', primary: true, on: async () => ((await actions.applyOp('accept')) ? true : null) }],
-  });
-  if (done) toast('Accepted. The work orders can start.');
+  const projectId = getState().project?.id;
+  let profile;
+  try {
+    profile = (await api.profile.read(projectId)).current?.profile ?? null;
+  } catch (error) {
+    toast(error.message, { quiet: true });
+    return false;
+  }
+  const done = await acceptSliceDialog({}, { view, profile, onDone: () => actions.refreshFeature() });
   return Boolean(done);
 }
 
@@ -76,10 +91,11 @@ export function nextAct(ctx, view, seat, { handOffNow, acceptNow }, settings) {
     const left = view.ready.filter((l) => !l.pass).length;
     if (!products(seat)) return left ? null : { label: 'Waiting for product to hand off', disabled: true };
     // A slice is handed off as a spec: with the project's template missing there is none.
-    if (!left && templateMissing(settings ?? {})) return { label: 'No spec to hand off', disabled: true };
+    if (!left && templateMissing(settingsForSlice(view.record, settings ?? {}))) return { label: 'No spec to hand off', disabled: true };
     return { label: left ? `${plural(left, 'check')} left before hand-off` : 'Hand off slice 1', disabled: Boolean(left), run: handOffNow };
   }
   if (!released(handoff)) {
+    if (view.record.profilePendingCorrection?.status === 'pending') return { label: 'Waiting for profile correction', disabled: true };
     if (engineers(seat)) return { label: 'Accept slice 1', run: acceptNow };
     return { label: 'Waiting for an engineer to accept', disabled: true };
   }
@@ -97,7 +113,8 @@ export function createSide({ ctx, el, onComment, onSendBack, onExport, acts }) {
   function readyRow(view, l) {
     const items = l.pass ? [] : commentWords(view.record, l.detail).split('; ');
     const comments = l.id === 'comments' ? view.record.comments.filter((c) => c.state === 'open') : [];
-    const fix = l.id === 'open' && /question is open on/.test(l.detail) ? ['backlog', 'Fix in the backlog'] : FIX[l.id];
+    const fix = l.id === 'open' && /question is open on/.test(l.detail) ? ['backlog', 'Fix in the backlog']
+      : l.id === 'allowance' && isSingle(view.record) ? ['decide', 'Fix in Decide'] : FIX[l.id];
     return h(`li.sp-check${l.pass ? '.pass' : '.fail'}`, { data: { check: l.id }, title: l.pass ? l.detail : null },
       h('i.sp-mark', { attrs: { role: 'img', 'aria-label': l.pass ? 'Passes' : 'Does not pass' } }, l.pass ? icon('ok') : null),
       h('div',
@@ -108,7 +125,10 @@ export function createSide({ ctx, el, onComment, onSendBack, onExport, acts }) {
             ? h('ul', comments.slice(0, 4).map((c) => h('li', h('button.lk', { type: 'button', onclick: () => onComment(c) }, `${c.author}: ${c.text}`))))
             : [h('ul', items.slice(0, 3).map((t) => h('li', t))),
               items.length > 3 ? details(`more:${l.id}`, `${items.length - 3} more`, h('ul', items.slice(3).map((t) => h('li', t)))) : null,
-              fix ? h('button.lk.sp-fix', { type: 'button', onclick: () => ctx.frame.go(fix[0]) }, fix[1]) : null]));
+              fix?.[0] === 'profile' ? h('a.lk.sp-fix', { href: `/p/${encodeURIComponent(ctx.frame.projectId)}/settings/profile` }, fix[1])
+                : fix ? h('button.lk.sp-fix', { type: 'button', onclick: () => {
+                  if (!jumpForReadyCheck(l.id, { ...ctx, go: ctx.frame.go, record: view.record, line: l })) ctx.frame.go(fix[0]);
+                } }, fix[1]) : null]));
   }
 
   const details = (id, summary, body) => disclosure({ key: id, cls: 'sp-more', summary, body, open: open.has(id), onToggle: (on) => (on ? open.add(id) : open.delete(id)) });
@@ -154,6 +174,14 @@ export function createSide({ ctx, el, onComment, onSendBack, onExport, acts }) {
           ? `Accepted by ${handoff.accepted.by} on ${dayOf(handoff.accepted.at)}. The work orders can start.`
           : 'This team releases the work at hand-off. The work orders can start.'),
         h('p', 'A change from here goes through a comment on the decision.'));
+    }
+    if (record.profilePendingCorrection?.status === 'pending') {
+      parts.push(h('h4', 'Waiting for profile correction'),
+        h('p', `${record.profilePendingCorrection.by} proposed a correction. Owner engineering can review it in Project profile.`),
+        h('a.lk', { href: `/p/${encodeURIComponent(ctx.frame.projectId)}/settings/profile` }, 'Open Project profile'));
+    }
+    if (!handoff && ['product', 'engineering', 'lead'].includes(seat)) {
+      parts.push(h('button.btn.sm', { type: 'button', onclick: () => departureDialog(ctx, record) }, 'Request playbook departure'));
     }
     if (handoff && openComments) parts.push(h('p', h('b', `${plural(openComments, 'comment')} open. `), h('button.lk', { type: 'button', onclick: () => onComment(record.comments.find((c) => c.state === 'open')) }, 'Read it in the spec')));
     if (view.scenarios[1].length) {
@@ -214,7 +242,7 @@ export function createSide({ ctx, el, onComment, onSendBack, onExport, acts }) {
     const { state: s, view, text, exported } = data;
     const seat = s.me?.seat ?? 'lead';
     const act = nextAct(ctx, view, seat, acts, s.project?.settings);
-    const key = JSON.stringify([view.ready, view.record.handoff, seat, s.me?.owner, s.feature.files, exported, view.specVersion, view.record.comments, Boolean(text), view.scenarios[1].length, act?.label]);
+    const key = JSON.stringify([view.ready, view.record.handoff, view.record.profilePendingCorrection, seat, s.me?.owner, s.feature.files, exported, view.specVersion, view.record.comments, Boolean(text), view.scenarios[1].length, act?.label]);
     if (key === painted) return;
     const first = painted === '';
     painted = key;

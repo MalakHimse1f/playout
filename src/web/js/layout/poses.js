@@ -10,7 +10,7 @@ const f3 = (n) => Math.round(n * 1000) / 1000;
 const f2 = (n) => (+n).toFixed(3).replace(/\.?0+$/, '');
 const HW_RE = /^(camera|Dynamic Island)$/;
 
-const TARGET_MAP = new Map(DV.targets.map((t) => [t.id, t]));
+const deviceTarget = (id) => DV.targets.find((target) => target.id === id);
 
 /** Short chip labels for the pose bar; any future device in DV falls back to its state label. */
 export const SHORT_LABELS = {
@@ -70,7 +70,7 @@ export function shortLabel(targetId, stateId) {
 
 /** Ordered list of all poses declared by the device kit for `targetId`. */
 export function posesFor(targetId) {
-  const target = TARGET_MAP.get(targetId);
+  const target = deviceTarget(targetId);
   if (!target) return [];
   return target.states.map((meta) => {
     const st = DV.state(targetId, meta.id);
@@ -96,7 +96,7 @@ export function targetsOf(cols) {
   for (const col of cols ?? []) {
     let entry = byId.get(col.target);
     if (!entry) {
-      const target = TARGET_MAP.get(col.target);
+      const target = deviceTarget(col.target);
       entry = {
         id: col.target,
         name: target?.name ?? col.device ?? col.target,
@@ -141,7 +141,7 @@ export function nextPose(targetId, stateId, step = 1) {
 
 /** Largest framed `{ w, h }` in em across every pose of `targetId`, so scale stays steady while folding. */
 export function maxDeviceSize(targetId, pad) {
-  const target = TARGET_MAP.get(targetId);
+  const target = deviceTarget(targetId);
   if (!target) return { w: 23, h: 47 };
   let w = 0;
   let h = 0;
@@ -235,10 +235,14 @@ export function wireForPose(layout, entry, targetId, stateId, seen = new Set()) 
     return { raw: null, wire: null, under: null, sameAs: null, adapted: false, unused: false };
   }
 
+  const viewport = (target, state) => {
+    const kit = layout.deviceKits?.[target]?.kit;
+    return kit ? DV.viewportForKit(kit, state) : DV.viewport(target, state);
+  };
   let wantVp = null;
   let wantMain = null;
   try {
-    wantVp = DV.viewport(targetId, stateId);
+    wantVp = viewport(targetId, stateId);
     wantMain = primaryViewportRegion(wantVp);
   } catch { /* unknown target/state */ }
 
@@ -249,7 +253,7 @@ export function wireForPose(layout, entry, targetId, stateId, seen = new Set()) 
     if (c.target === targetId) score += 100;
     if (wantMain) {
       try {
-        const cVp = DV.viewport(c.target, c.state);
+        const cVp = viewport(c.target, c.state);
         const cMain = primaryViewportRegion(cVp);
         if (cMain.cls.h && cMain.cls.h === wantMain.cls.h) score += 40;
         if (cMain.display && cMain.display === wantMain.display) score += 20;
@@ -301,8 +305,8 @@ export function poseFill(targetId, stateId, wire, opts = {}) {
  * Partially folded poses lay their two halves side-by-side (book) or stacked (tabletop)
  * with the folding exclusion zone between them, using the exact same dimensions as the 3D frame.
  */
-export function flatGeo(targetId, stateId) {
-  const st = DV.state(targetId, stateId);
+export function flatGeo(targetId, stateId, kit) {
+  const st = kit ? DV.stateForKit(kit, stateId) : DV.state(targetId, stateId);
   const regions = st.regions;
   const isHalf = (r) => r.layer === 'a' || r.layer === 'b';
   const findHalf = (role) => regions.find((r) => r.role === role && isHalf(r));
@@ -337,9 +341,9 @@ export function flatGeo(targetId, stateId) {
 }
 
 /** Per-corner screen radii (in em) and hinge edge ('l', 't', or '') derived from the device kit's facts. */
-export function screenCorners(targetId, stateId) {
-  const target = TARGET_MAP.get(targetId);
-  const st = DV.state(targetId, stateId);
+export function screenCorners(targetId, stateId, kit) {
+  const target = kit ? DV.buildTarget(kit) : deviceTarget(targetId);
+  const st = kit ? DV.stateForKit(kit, stateId) : DV.state(targetId, stateId);
   const facts = target?.facts || {};
   const emOf = (k) => (facts[k] && typeof facts[k].v === 'number' ? f3(facts[k].v / DV.EM) : null);
   const dispR = emOf('dispR');
@@ -374,7 +378,7 @@ export function regionRadii(item, geo, corners) {
 }
 
 /** Solid hardware shapes inside the display (camera circle, Dynamic Island pill) in flat-screen em coordinates. */
-export function hardwareMarks(targetId, stateId, geo = flatGeo(targetId, stateId)) {
+export function hardwareMarks(targetId, stateId, geo = flatGeo(targetId, stateId), deviceKit) {
   const out = [];
   const hasOwn = geo.items.some((i) => i.r.reserved.some((z) => HW_RE.test(z.id)));
   if (hasOwn) {
@@ -387,9 +391,9 @@ export function hardwareMarks(targetId, stateId, geo = flatGeo(targetId, stateId
   }
   // A rotated slab (e.g. iPhone landscape) turns the portrait Dynamic Island with the screen.
   if (geo.st.kind === 'slab' && geo.st._draw?.rot === -90 && geo.items.length === 1) {
-    const target = TARGET_MAP.get(targetId);
+    const target = deviceKit ? DV.buildTarget(deviceKit) : deviceTarget(targetId);
     const port = target?.states.find((z) => z.orient === 'portrait');
-    const portState = port && DV.state(targetId, port.id);
+    const portState = port && (deviceKit ? DV.stateForKit(deviceKit, port.id) : DV.state(targetId, port.id));
     const m = portState?.regions?.[0];
     if (m && Math.abs(m.w - geo.H) < 0.05) {
       for (const z of m.reserved) {
@@ -437,8 +441,8 @@ function flatChromeHTML(geo) {
  * Returns `{ html, W, H, geo }`.
  */
 export function renderFlatScreen(targetId, stateId, wire, opts = {}) {
-  const geo = flatGeo(targetId, stateId);
-  const corners = screenCorners(targetId, stateId);
+  const geo = flatGeo(targetId, stateId, opts.deviceKit);
+  const corners = screenCorners(targetId, stateId, opts.deviceKit);
   const fill = poseFill(targetId, stateId, wire, opts);
   const showGuides = Boolean(opts.guides || geo.st.guides);
 
@@ -464,7 +468,7 @@ export function renderFlatScreen(targetId, stateId, wire, opts = {}) {
 
   const hw = geo.st.kind === 'win'
     ? ''
-    : hardwareMarks(targetId, stateId, geo)
+    : hardwareMarks(targetId, stateId, geo, opts.deviceKit)
       .map((z) => `<i class="st-hw" style="left:${f2(z.x)}em;top:${f2(z.y)}em;width:${f2(z.w)}em;height:${f2(z.h)}em"></i>`)
       .join('');
   const chr = geo.st.kind === 'win' ? '' : flatChromeHTML(geo);

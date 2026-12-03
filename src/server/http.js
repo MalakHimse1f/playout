@@ -10,11 +10,13 @@ import { fileURLToPath } from 'node:url';
 
 import * as H from '../core/history.js';
 import * as R from '../core/record.js';
+import { registerBuiltInPackages } from './packages.js';
+import { surfaceKitsFor } from './capabilities.js';
 import { printsObjects, renderSpec } from '../core/render.js';
 import { STAGES } from '../core/shapes.js';
 import { BUILT_IN_TEMPLATES, TEMPLATE_PATH, stageShape, validate } from '../core/validate.js';
 import { orderProblem, runBuild } from './build.js';
-import { kitOwner, listKits, readKitRevision, resolveKit, kitMetadata, reviewKit, storeRevision, trialKit } from './component-kits.js';
+import { deviceKitsFor, projectKitPins, kitOwner, listKits, readKitRevision, resolveKit, kitMetadata, reviewKit, storeRevision, trialKit } from './component-kits.js';
 import { Busy, createJobs } from './jobs.js';
 import { COMMENT_CHARS, THREAD_TURNS, agentFailed, checkAgent, closeThread, helpAgentIn, loosens, openThread, readHelpAgent, replyInThread, runKitFeedback, threadsFor, withAgent, writeHelpAgent } from './assist.js';
 import { kitRequest, runKitProposal } from './kit-proposal.js';
@@ -138,12 +140,12 @@ function projectDetail(dir, receipt) {
   const project = projectOf(dir);
   const features = listFeatures(dir).map(({ id, title, updated }) => {
     const record = readRecord(dir, id);
-    return { id, title, size: record.brief?.size, step: stepOf(record), updated };
+    return { id, title, size: record.brief?.size, mode: R.briefMode(record), origin: R.briefOrigin(record), step: stepOf(record), updated };
   });
   const { name, settings, projectMd, teamMd, repoAgentsMd, repoDir, revision } = project;
   const hasRepo = Boolean(repoDir && fs.existsSync(repoDir));
   const sizing = projectSizing(dir);
-  return { id: projectId(dir), dir, name, settings, projectMd, teamMd, repoAgentsMd, hasRepo, templates: listTemplates(dir), features, sizing, revision, ...(receipt ? { receipt } : {}) };
+  return { id: projectId(dir), dir, name, settings, projectMd, teamMd, repoAgentsMd, hasRepo, templates: listTemplates(dir), features, sizing, revision, deviceKits: deviceKitsFor(project), ...(receipt ? { receipt } : {}) };
 }
 
 /** A built-in template, a file the project has, or one of those about to be written (`proposed`). */
@@ -545,8 +547,13 @@ function operate(dir, featureId, person, body, ops = OPERATIONS) {
     if (operation.lead === null) throw conflict('A backing counts for one seat: switch your seat to product or engineering, then back it.');
     seat = typeof operation.lead === 'function' ? operation.lead(record, args) : operation.lead;
   }
-  const { settings } = projectOf(dir);
-  const opSettings = name === 'handOff' ? { ...settings, calibrationSamples: projectSizing(dir).samples } : settings;
+  const project = projectOf(dir);
+  const opSettings = name === 'handOff' ? {
+    ...project.settings,
+    calibrationSamples: projectSizing(dir).samples,
+    kitPins: projectKitPins(project, record),
+    surfaceKits: surfaceKitsFor(project, record),
+  } : project.settings;
   const who = { ...actor(person.name, seat), ...(person.identity ? { identity: person.identity } : {}) };
   let result;
   try {
@@ -855,7 +862,7 @@ function createApp({ share, deps }) {
   let port = 0;
 
   // Collect active Wave 2/3 packages (module-registered + per-server deps.packages).
-  const packages = [...HTTP_PACKAGES.values(), ...(deps.packages ?? [])];
+  const packages = [...new Map([...HTTP_PACKAGES, ...(deps.packages ?? []).map((pkg) => [pkg.name, pkg])]).values()];
   const operations = { ...OPERATIONS };
   const settingsValidators = [];
   const kitProposers = new Map();
@@ -1357,13 +1364,13 @@ function createApp({ share, deps }) {
 
     feature(request) {
       const { dir, p, f, project, record } = about(request);
-      const problem = R.templateMissing(project.settings); // the spec cannot be written, so nothing can be handed off
+      const problem = R.templateMissing(R.settingsForSlice(record, project.settings)); // the spec cannot be written, so nothing can be handed off
       let componentKit, kitProblem;
       try {
         const resolved = resolveKit(project, record);
         if (resolved) componentKit = { ...kitMetadata(resolved), ...(resolved.status !== 'built-in' ? { kit: resolved.kit } : {}) };
       } catch (error) { kitProblem = error.message; }
-      return { record, fingerprint: R.recordFingerprint(record), componentKit, studioOptions: studioOptions(project, record), layoutComponents: project.settings.layoutComponents ?? {}, kitProblem, log: featureLog(dir, f), files: featureFiles(dir, f), jobs: runningOf({ project: p, feature: f }), ...(problem ? { problem } : {}) };
+      return { record, fingerprint: R.recordFingerprint(record), componentKit, deviceKits: deviceKitsFor(project, record), surfaceKits: surfaceKitsFor(project, record), studioOptions: studioOptions(project, record), layoutComponents: project.settings.layoutComponents ?? {}, kitProblem, log: featureLog(dir, f), files: featureFiles(dir, f), jobs: runningOf({ project: p, feature: f }), ...(problem ? { problem } : {}) };
     },
 
     async op(request) {
@@ -1435,6 +1442,7 @@ function createApp({ share, deps }) {
       const { stage, from, to, auto } = request.body;
       if (stage !== undefined) {
         if (!RECORD_STAGES.includes(stage)) throw bad(`"stage" is one of ${RECORD_STAGES.join(', ')}.`);
+        if (!stagesBetween(project.settings, stage, stage, record).length) throw conflict('This step is skipped by the slice playbook.');
         requireChoices(record, stage);
         return featureJob(request, 'run', stage, async (ctx) => {
           const entry = await runStage(ctx, stage);
@@ -1698,8 +1706,13 @@ function createApp({ share, deps }) {
   return {
     handle,
     shareUrl,
-    listening: (actual) => (port = actual),
+    listening(actual) {
+      port = actual;
+      const projects = listProjects().map(({ dir }) => ({ dir, id: projectId(dir) }));
+      for (const pkg of packages) pkg.startMonitors?.(projects, packageHelpers);
+    },
     async close() {
+      for (const pkg of packages) pkg.stopMonitors?.();
       await jobs.close();
       hub.close();
     },
@@ -1776,6 +1789,7 @@ export async function startServer({ port = 4747, share = false, host, open = fal
     return { url, reused: true, close: async () => {} };
   }
 
+  if (deps.packages === undefined) registerBuiltInPackages();
   const app = createApp({ share, deps });
   const server = http.createServer(app.handle);
   let actual;

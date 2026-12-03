@@ -64,7 +64,6 @@ export function registerProfileSelectors() {
 
 const canOwnerEngineering = (me) => Boolean(me && me.owner !== false && ['engineering', 'lead'].includes(me.seat));
 const isOwner = (me) => Boolean(me && me.owner !== false);
-const shortRev = (digest) => (digest ? String(digest).slice(0, 8) : 'none');
 
 // ---------- Pattern A: Connected repository scan dialog ----------
 
@@ -428,14 +427,14 @@ function guessWords({ kind, text }) {
  * A joined visitor in engineering submits profile corrections as a proposal and shows
  * "Waiting for profile correction" on the hand-off.
  */
-export function acceptSliceDialog(ctx, { view, profile = null, onDone } = {}) {
+export function acceptSliceDialog(ctx, { view, profile, onDone } = {}) {
   const state = getState();
   const projectId = state.project?.id ?? ctx.project?.()?.id;
   const featureId = state.feature?.id;
   const me = state.me ?? ctx.me?.();
   const list = view?.assumptions ?? [];
   const baseFp = state.feature?.fingerprint ?? view?.fingerprint;
-  const profileBaseDigest = profile?.digest ?? view?.profileRef?.digest ?? null;
+  const profileBaseDigest = profile === undefined ? view?.profileRef?.digest : profile?.digest ?? null;
 
   const choices = new Map(list.map((a) => [`${a.kind}:${a.id}`, {
     kind: a.kind,
@@ -524,7 +523,7 @@ export function acceptSliceDialog(ctx, { view, profile = null, onDone } = {}) {
     try {
       const reply = await api.op(projectId, featureId, 'accept', [{
         items,
-        ...(profileBaseDigest ? { profileBaseDigest } : {}),
+        ...(profileBaseDigest !== undefined ? { profileBaseDigest } : {}),
       }], { base: baseFp, requestId });
       dlgApi?.close(reply);
       if (reply.waitingForProfileCorrection) {
@@ -706,7 +705,7 @@ export function profileSection(ctx) {
           onToggle: (on) => (on ? openDisclosures.add(`pr-more-diff-${proposal.id}`) : openDisclosures.delete(`pr-more-diff-${proposal.id}`)),
           body: () => h('div.pr-diff-list', allChanges.slice(8).map((c) => h('div.pr-diff-item',
             h('div.pr-row-top', h('b', c.label), h('span.pr-tag.quiet', c.kind)),
-            h('div.pr-row-meta', `${c.before ?? 'Not set'} -> ${c.after ?? 'Removed'}`)))),
+            h('div.pr-row-meta', `${c.before ?? 'Not set'} changes to ${c.after ?? 'Removed'}`)))),
         })
         : null,
       impact.length ? h('div.pr-impact',
@@ -715,7 +714,7 @@ export function profileSection(ctx) {
           h('div',
             h('b', feat.title),
             h('div.pr-row-meta', feat.status),
-            h('div.pr-row-meta', feat.entries.map((e) => `${e.label}: ${e.before ?? 'none'} -> ${e.after ?? 'removed'}`).join('; '))),
+            h('div.pr-row-meta', feat.entries.map((e) => `${e.label}: ${e.before ?? 'none'} changes to ${e.after ?? 'removed'}`).join('; '))),
           h('button.btn.sm', {
             type: 'button',
             data: { k: `pr-impact-${feat.featureId}` },
@@ -874,7 +873,7 @@ export function profileSection(ctx) {
             h('span.pr-tag', routeLabel(profile.route)),
             isHistorical ? h('span.pr-tag.warn', 'Viewing past revision') : null),
           h('div.pr-footing', selected.footingLine || profileFootingLine(profile)),
-          h('div.pr-head-meta', `Revision ${shortRev(profile.digest)} · ${String(profile.date).slice(0, 10)} · by ${profile.author} · ${profile.reason}`)),
+          h('div.pr-head-meta', `${String(profile.date).slice(0, 10)} · by ${profile.author} · ${profile.reason}`)),
         h('div.pr-bar',
           isHistorical ? h('button.btn.sm', { type: 'button', data: { k: 'pr-back-current' }, onclick: () => refresh(null) }, 'Back to current') : null,
           owner && data.hasRepo ? h('button.btn.sm', { type: 'button', data: { k: 'pr-rescan' }, onclick: () => openScanDialog(ctx, { onDone: () => refresh(null) }) }, 'Read repository') : null,
@@ -1085,7 +1084,7 @@ export function profileSection(ctx) {
           const isCurrent = rev.digest === data.current?.profile?.digest;
           return h(`div.pr-rev-row${rev.digest === profile.digest ? '.on' : ''}`,
             h('div',
-              h('b', `${shortRev(rev.digest)} · ${routeLabel(rev.route)}${isCurrent ? ' (current)' : ''}`),
+              h('b', `${routeLabel(rev.route)} · ${String(rev.date).slice(0, 10)}${isCurrent ? ' (current)' : ''}`),
               h('div.pr-row-meta', `${String(rev.date).slice(0, 10)} · ${rev.author} · ${rev.reason}`)),
             h('div.pr-bar',
               rev.digest !== profile.digest ? h('button.btn.sm', { type: 'button', data: { k: `pr-view-${rev.digest}` }, onclick: () => refresh(rev.digest) }, 'Inspect') : null,
@@ -1097,7 +1096,7 @@ export function profileSection(ctx) {
                     const { proposal } = await api.profile.propose(ctx.project().id, {
                       kind: 'undo',
                       targetDigest: rev.digest,
-                      reason: `Restore revision ${shortRev(rev.digest)}`,
+                      reason: 'Restore an earlier profile revision',
                     });
                     toast(`Restore proposal ${proposal.id} staged for review.`);
                     await refresh(null);

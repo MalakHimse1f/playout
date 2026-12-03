@@ -2,6 +2,7 @@
 // Operations return { record, log }: a new record and the line to append to log.jsonl.
 // Nothing here mutates its input or reads a clock: dates arrive as `who.at`.
 
+import { optionExcludedByEngineering } from './engineering-refs.js';
 import { DV } from '../../kits/devices/devices.js';
 import { PLATFORMS, TEXT_FIXES, WIDTHS, componentChoicesFor, platformOf, siblingLists } from './layout-studio.js';
 import {
@@ -208,12 +209,16 @@ export function kitDigests(record, project = null, opts = {}) {
   const comp = record?.kitPin ?? (record?.kitWork ? { id: record.kitWork.id, digest: record.kitWork.digest } : null);
   if (comp && comp.id !== null) digests.components = { id: comp.id, ...(comp.digest ? { digest: comp.digest } : {}) };
   for (const [kind, pin] of Object.entries(record?.kitPins ?? {})) {
-    if (KIT_CATEGORIES.includes(kind) && pin && pin.id !== null) digests[kind] = { id: pin.id, ...(pin.digest ? { digest: pin.digest } : {}) };
+    if (KIT_CATEGORIES.includes(kind) && pin && pin.id !== null) digests[kind] = { id: pin.id, ...(pin.digest ? { digest: pin.digest } : {}), ...(pin.target ? { target: pin.target } : {}), ...(pin.byTarget ? { byTarget: pin.byTarget } : {}) };
   }
   if (!opts.ignoreFrozenPolicy && record?.handoff) return digests;
   for (const [kind, pin] of Object.entries(project?.kitPins ?? {})) {
-    if (KIT_CATEGORIES.includes(kind) && !digests[kind] && pin && pin.id !== null) {
-      digests[kind] = { id: pin.id, ...(pin.digest ? { digest: pin.digest } : {}) };
+    if (!KIT_CATEGORIES.includes(kind) || !pin || pin.id === null) continue;
+    const saved = digests[kind];
+    if (!saved) digests[kind] = { ...pin };
+    else if (pin.byTarget) {
+      const byTarget = saved.byTarget ?? { [saved.target ?? saved.id]: saved };
+      digests[kind] = { ...saved, byTarget: { ...pin.byTarget, ...byTarget } };
     }
   }
   return digests;
@@ -498,6 +503,8 @@ function costOf(record, decision, option, inForce) {
 
 // Earlier decisions win. An option that rules out an earlier choice is itself unavailable.
 function whyRuledOut(record, decision, option, view) {
+  const excluded = optionExcludedByEngineering(record, decision.id, option.id);
+  if (excluded) return excluded.why || 'Engineering ruled out this option.';
   const order = allDecisions(record).map((d) => d.id);
   const isEarlier = (id) => order.indexOf(id) < order.indexOf(decision.id);
   const hit = view.effects.find((e) => e.t === 'rules_out' && e.d === decision.id && e.o === option.id
@@ -858,7 +865,10 @@ export function assumptions(record) {
   if (ground?.navigation.footing === 'assumed') add('navigation', 'navigation', `Navigation: ${ground.navigation.pattern}`);
 
   const components = new Map();
-  for (const part of assumed(layout?.parts)) components.set(part.built_with, [...(components.get(part.built_with) ?? []), part.name]);
+  for (const part of assumed(layout?.parts)) {
+    if (ground?.catalog?.some((entry) => entry.node === part.node && entry.built_with === part.built_with && entry.footing !== 'assumed')) continue;
+    components.set(part.built_with, [...(components.get(part.built_with) ?? []), part.name]);
+  }
   // Before the screens are drawn the kit's own entries stand in. Afterwards each part names its component.
   const nodes = layout ? new Set() : usedNodes(record);
   for (const entry of assumed(ground?.catalog)) {
@@ -1353,6 +1363,14 @@ export function applyStage(record, stageName, output, who = { by: 'agent', seat:
   });
 }
 
+// Existing layout fingerprints keep their meaning. An edited Given invalidates the drawing
+// that was made from the old wording even when the same options stay on the path.
+function invalidateLayoutForFactChange(next, before) {
+  if (!next.stage.layout) return;
+  const givens = (record) => scenarios(record, 1).map((s) => [s.id, s.given]);
+  if (JSON.stringify(givens(next)) !== JSON.stringify(givens(before))) next.layoutFor = 'fact-changed';
+}
+
 function setFact(record, who, op, factId, answerId, state) {
   if (record.handoff) refuse('Facts are locked once the slice is handed off.');
   const answer = findFact(record, factId).answers.find((a) => a.id === answerId) ?? refuse(`Fact "${factId}" has no answer "${answerId}".`);
@@ -1361,6 +1379,7 @@ function setFact(record, who, op, factId, answerId, state) {
     const before = next.facts[factId];
     next.facts[factId] = { answer: answer.id, by: who.by, at: who.at, state };
     args.undone = pruneUnlocked(next, record);
+    invalidateLayoutForFactChange(next, record);
     return before;
   });
 }
@@ -1393,6 +1412,7 @@ export function deferFact(record, factId, who) {
     const before = next.facts[factId];
     next.facts[factId] = { answer: fallback.id, by: who.by, at: who.at, state: 'assumed', origin: 'deferred', proposed: fallback.id === fact.proposed };
     args.undone = pruneUnlocked(next, record);
+    invalidateLayoutForFactChange(next, record);
     return before;
   });
 }
@@ -1734,7 +1754,8 @@ function requeue(record, except) {
 export function handOff(record, who, project) {
   requireSeat(who, ['product'], 'Product hands off.');
   if (record.handoff) refuse('This slice is already handed off.');
-  const unwritable = templateMissing(project ?? {}); // a slice is handed off as a spec
+  const sliceSettings = settingsForSlice(record, project ?? {});
+  const unwritable = templateMissing(sliceSettings); // a slice is handed off as a spec
   if (unwritable) refuse(unwritable);
   const failing = readyCheck(record, project ?? {}).filter((l) => !l.pass);
   if (failing.length) refuse(`The ready check has not passed: ${failing.map((l) => `${l.label} (${l.detail})`).join('. ')}`);
@@ -1772,7 +1793,7 @@ export function handOff(record, who, project) {
     capturedAt: who.at,
     specVersion: version,
     playbook: effPlaybook,
-    templateText: project?.templateText ?? null,
+    templateText: sliceSettings.templateText ?? null,
     departures: approvedDepartures(record),
     pricing: {
       unit,
@@ -1794,7 +1815,7 @@ export function handOff(record, who, project) {
     next.handoff.policy = structuredClone({
       allowance: project?.allowance,
       playbook: effPlaybook,
-      templateText: project?.templateText ?? null,
+      templateText: sliceSettings.templateText ?? null,
     });
     next.handoff.snapshot = snapshot;
     if (released) next.handoff.released = true;

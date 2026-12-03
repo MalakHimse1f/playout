@@ -1,4 +1,6 @@
 // Runs one agent stage: prompt, agent, JSON out of the reply, checks, one repair call, save.
+import { collectUsedProfileEntries, profileRefFor, projectProfileToGround } from '../core/profile.js';
+import { resolveProfileForPrompt } from './profile-http.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -443,6 +445,7 @@ export async function runStage(ctx, stageName) {
   const resolved = resolveKit(ctx.project, ctx.record);
   const catalog = stageName === 'ground' ? kitCatalog(ctx.project, ctx.record) : catalogFor(ctx.project, ctx.record);
   const given = ctx.record; // what the agent works from; people may change the record meanwhile
+  const profile = resolveProfileForPrompt(ctx.project, given);
   const checkContext = { record: given, project: { ...settings, research: lookup?.mode ?? RESEARCH_MODE }, catalog };
   const check = (value) => core.checkStage(stageName, value, checkContext);
   emit(ctx, 'stage-start', stageName, `${route.provider} ${route.model ?? ''} ${route.effort ?? ''}`.trim());
@@ -458,7 +461,30 @@ export async function runStage(ctx, stageName) {
         if (resolveKit(readProject(ctx.projectDir), record)?.digest !== resolved?.digest) {
           throw new Error('the component kit changed during this run; run the stage again');
         }
-        const changed = core.applyStage(record, stageName, value, actor('agent', 'agent'), given);
+        let output = value;
+        if (stageName === 'ground' && profile) {
+          const grounded = projectProfileToGround(profile);
+          const merge = (agentRows, profileRows, key) => {
+            const rows = new Map(agentRows.map((row) => [row[key], row]));
+            for (const row of profileRows) rows.set(row[key], row);
+            return [...rows.values()];
+          };
+          output = {
+            ...value,
+            footing_line: grounded.footing_line,
+            stack: merge(value.stack, grounded.stack.filter((row) => row.v !== 'unknown'), 'k'),
+            navigation: grounded.navigation.pattern === 'unknown' ? value.navigation : grounded.navigation,
+            catalog: merge(value.catalog, grounded.catalog, 'node'),
+            conventions: merge(value.conventions, grounded.conventions, 'id'),
+            risk_areas: [...new Set([...value.risk_areas, ...grounded.risk_areas])],
+            ...(grounded.supports ? { supports: { ...value.supports, ...grounded.supports } } : {}),
+            ...(grounded.fixed ? { fixed: { ...value.fixed, ...grounded.fixed } } : {}),
+          };
+        }
+        const changed = core.applyStage(record, stageName, output, actor('agent', 'agent'), given);
+        if (profile && !record.handoff && (stageName === 'ground' || record.profileRef)) {
+          changed.record.profileRef = profileRefFor(profile, collectUsedProfileEntries(changed.record, profile).used);
+        }
         changed.record.kitWork = kitMetadata(resolved);
         if (stageName === 'ground') changed.record.kitGround = kitMetadata(resolved);
         if (changed.record.kitWork) changed.log.args.kit = changed.record.kitWork;

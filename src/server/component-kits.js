@@ -361,11 +361,12 @@ export function staleDraftsForKind(project, kind) {
     const record = readRecord(project.dir, id);
     if (record.handoff) continue;
     const pin = record.kitPins?.[kind];
-    if (!pin?.digest) continue;
-    const target = pin.target ?? pin.id;
-    const active = overlays[target];
-    if (active && active.digest && active.digest !== pin.digest) {
-      stale.push({ featureId: id, title, target, pinnedId: pin.id, pinnedDigest: pin.digest, currentId: active.id, currentDigest: active.digest });
+    const pins = pin?.byTarget ?? (pin ? { [pin.target ?? pin.id]: pin } : {});
+    for (const [target, pinned] of Object.entries(pins)) {
+      const active = overlays[target];
+      if (pinned.digest && active?.digest && active.digest !== pinned.digest) {
+        stale.push({ featureId: id, title, target, pinnedId: pinned.id, pinnedDigest: pinned.digest, currentId: active.id, currentDigest: active.digest });
+      }
     }
   }
   return stale;
@@ -382,7 +383,8 @@ export function resolveKitByKind(project, kind, logicalKey, record = null) {
     const { draft } = kitDraftStatus(found.kit);
     return { kind, id: found.id, target: logicalKeyOf(kind, found.kit), digest: found.digest, status: 'unreviewed', trial: true, draft, source: found.source, kit: publicKit(found) };
   }
-  const frozenPin = record?.handoff?.snapshot?.kits?.[kind] ?? record?.kitPins?.[kind];
+  const pin = record?.handoff?.snapshot?.kits?.[kind] ?? record?.kitPins?.[kind];
+  const frozenPin = pin?.byTarget?.[logicalKey] ?? pin;
   if (frozenPin && (!logicalKey || frozenPin.target === logicalKey || frozenPin.id === logicalKey)) {
     const found = typedRevision(project, kind, frozenPin.id, frozenPin.digest);
     if (found) {
@@ -391,7 +393,7 @@ export function resolveKitByKind(project, kind, logicalKey, record = null) {
       return { kind, id: found.id, target: logicalKeyOf(kind, found.kit), digest: found.digest, status, trial: false, draft: !found.builtIn && draft, source: found.source, kit: publicKit(found) };
     }
   }
-  const overlay = logicalKey ? project.settings?.kitOverlays?.[kind]?.[logicalKey] : null;
+  const overlay = logicalKey && !record?.handoff ? project.settings?.kitOverlays?.[kind]?.[logicalKey] : null;
   if (overlay) {
     const found = typedRevision(project, kind, overlay.id, overlay.digest);
     if (found) {
@@ -407,6 +409,42 @@ export function resolveKitByKind(project, kind, logicalKey, record = null) {
   if (!builtIn) return null;
   const { draft } = kitDraftStatus(builtIn.kit);
   return { kind, id: builtIn.id, target: logicalKeyOf(kind, builtIn.kit), digest: builtIn.digest, status: 'built-in', trial: false, draft: false, source: builtIn.source, kit: publicKit(builtIn) };
+}
+
+/** Snapshot reviewed kit choices by logical target, including the active rule preset. */
+export function projectKitPins(project, record) {
+  const pins = {};
+  for (const kind of ['devices', 'surfaces', 'presets']) {
+    const byTarget = {};
+    for (const target of Object.keys(project.settings.kitOverlays?.[kind] ?? {})) {
+      if (target === 'active') continue;
+      const resolved = resolveKitByKind(project, kind, target, record);
+      if (resolved && resolved.status !== 'built-in') byTarget[target] = { id: resolved.id, target, digest: resolved.digest };
+    }
+    const active = kind === 'presets' ? byTarget[project.settings.kitOverlays?.presets?.active?.preset] : null;
+    const first = active ?? Object.values(byTarget)[0];
+    if (first) pins[kind] = { ...first, byTarget };
+  }
+  return pins;
+}
+
+/** Non-built-in device geometry to use for settings, Layout, checks, and exports. */
+export function deviceKitsFor(project, record) {
+  const ids = new Set([
+    ...(project.settings.targets ?? []).map((target) => target.id ?? target),
+    ...Object.keys(project.settings.kitOverlays?.devices ?? {}),
+    ...Object.keys(record?.kitPins?.devices?.byTarget ?? {}),
+    ...Object.keys(record?.handoff?.snapshot?.kits?.devices?.byTarget ?? {}),
+    record?.kitTrials?.devices?.target,
+  ].filter(Boolean));
+  const devices = {};
+  for (const id of ids) {
+    const resolved = resolveKitByKind(project, 'devices', id, record);
+    if (resolved && resolved.status !== 'built-in') {
+      devices[id] = { digest: resolved.digest, kit: resolved.kit, draft: resolved.draft, trial: resolved.trial };
+    }
+  }
+  return devices;
 }
 
 export function listKitsByKind(project, kind, person) {
@@ -751,8 +789,12 @@ export function applyKitOverlay(project, kind, id, digest, person, { restore = f
     // Pin existing unpinned draft features to the prior kit digest so they can be flagged for remeasurement.
     for (const { id: fid } of listFeatures(project.dir)) {
       const rec = readRecord(project.dir, fid);
-      if (rec.handoff || rec.kitPins?.[kind]) continue;
-      const pinned = { ...rec, kitPins: { ...(rec.kitPins ?? {}), [kind]: { id: prior.id, target: logical, ...(prior.digest ? { digest: prior.digest } : {}) } } };
+      if (rec.handoff) continue;
+      const pin = rec.kitPins?.[kind];
+      const byTarget = { ...(pin?.byTarget ?? (pin ? { [pin.target ?? pin.id]: pin } : {})) };
+      if (byTarget[logical] || !prior.digest) continue;
+      byTarget[logical] = { id: prior.id, target: logical, digest: prior.digest };
+      const pinned = { ...rec, kitPins: { ...(rec.kitPins ?? {}), [kind]: { ...byTarget[logical], byTarget } } };
       pinWrites.push([`features/${fid}/record.json`, JSON.stringify(pinned, null, 2) + '\n']);
     }
   }

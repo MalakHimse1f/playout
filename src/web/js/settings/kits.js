@@ -83,7 +83,7 @@ export function kitsSection(ctx) {
     const overlays = draft().now.kitOverlays?.devices ?? {};
     const kit = DV.targets ?? [];
     const mine = kit.filter((t) => ids.includes(t.id));
-    const overlayNames = Object.entries(overlays).map(([target, ov]) => `${target} -> ${ov.name || ov.id}`);
+    const overlayNames = Object.entries(overlays).map(([target, ov]) => `${ov.name || target}`);
     repaint(devices,
       h('p.sx-quiet', `${plural(kit.length, 'device')} and windows with their real sizes. Each number says whether it is published by the maker, derived, or an estimate.`),
       overlayNames.length ? h('p.sx-quiet', `Active team overlays: ${overlayNames.join(', ')}.`) : null,

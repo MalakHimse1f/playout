@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { PLATFORMS, TEXT_FIXES } from '../core/layout-studio.js';
 import { editLayout, layoutConfiguration, Refused } from '../core/record.js';
-import { resolveKit, studioCatalog } from './component-kits.js';
+import { deviceKitsFor, resolveKit, studioCatalog } from './component-kits.js';
 import { measureLayouts } from './layout-measure.js';
 
 const sdk = { ios: 'SwiftUI', android: 'Material', web: 'HTML', mac: 'AppKit / SwiftUI', windows: 'WinUI' };
@@ -40,7 +40,7 @@ export function chosenComponent(record, project, request) {
 function drawing(record, project) {
   let kit;
   try { kit = resolveKit(project, record); } catch { /* fall back to the base wireframe */ }
-  return { ...record.stage.layout, appComponents: project.settings.layoutComponents,
+  return { ...record.stage.layout, appComponents: project.settings.layoutComponents, deviceKits: deviceKitsFor(project, record),
     componentKit: kit?.status === 'built-in' || kit?.status === 'legacy' ? undefined : kit?.kit };
 }
 

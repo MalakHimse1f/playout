@@ -788,8 +788,7 @@ function sidebarSurface(ctx, region, tabs, dim) {
 const otherApp = () => '<div class="wf-host"><div class="wf wf-other"><span>Another app</span></div></div>';
 
 // Decides which region gets what, following the device kit's rules for the state.
-function place(ctx, targetId, stateId, screen) {
-  const vp = DV.viewport(targetId, stateId);
+function place(ctx, targetId, screen, vp) {
   const by = Object.fromEntries(vp.regions.map(r => [r.id, r]));
   const s = obj(screen) || {};
   const panes = arr(s.panes).filter(isObj);
@@ -867,7 +866,8 @@ export function composeOver(screen, under) {
 /** fill(region) for DV.render and DV.setState: the screen laid out in the regions of one state. */
 export function frameFill(targetId, stateId, screen, opts = {}) {
   const shown = composeOver(screen, obj(opts)?.under);
-  const map = place(context(shown, opts), targetId, stateId, shown);
+  const viewport = opts.deviceKit ? DV.viewportForKit(opts.deviceKit, stateId) : DV.viewport(targetId, stateId);
+  const map = place(context(shown, opts), targetId, shown, viewport);
   return region => (map[region.id] ? map[region.id]() : '');
 }
 
@@ -884,7 +884,8 @@ export function renderFrame(targetId, stateId, screen, opts = {}) {
   const dvOpts = { guides: !!o.guides };
   if (typeof o.pad === 'number') dvOpts.pad = o.pad;
   if (o.cls) dvOpts.cls = str(o.cls);
-  const frame = DV.render(targetId, stateId, frameFill(targetId, stateId, screen, o), dvOpts);
+  const fill = frameFill(targetId, stateId, screen, o);
+  const frame = o.deviceKit ? DV.renderKit(o.deviceKit, stateId, fill, dvOpts) : DV.render(targetId, stateId, fill, dvOpts);
   const notes = o.notes ? notesOf(screen) : [];
   return notes.length ? `<div class="wf-framed">${frame}${notesAside(notes)}</div>` : frame;
 }
@@ -892,7 +893,8 @@ export function renderFrame(targetId, stateId, screen, opts = {}) {
 /** The size of what renderFrame returns, in em of the frame. */
 export function frameSize(targetId, stateId, screen, opts = {}) {
   const o = isObj(opts) ? opts : {};
-  const s = DV.size(targetId, stateId, typeof o.pad === 'number' ? { pad: o.pad } : undefined);
+  const padding = typeof o.pad === 'number' ? { pad: o.pad } : undefined;
+  const s = o.deviceKit ? DV.sizeForKit(o.deviceKit, stateId, padding) : DV.size(targetId, stateId, padding);
   return o.notes && notesOf(screen).length ? { w: s.w + NOTES_EM + 1, h: s.h } : { w: s.w, h: s.h };
 }
 

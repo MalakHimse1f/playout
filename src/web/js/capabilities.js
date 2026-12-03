@@ -53,7 +53,8 @@ export function registerCapabilitiesWeb() {
   registerReadyJump('capability-surfaces', (ctx = {}) => ctx.go?.('layout'));
   const toReview = (ctx = {}) => {
     const s = ctx.state?.get?.() ?? getState();
-    const a = C.activeAdditions(s.view?.record ?? s.feature?.record, s.project?.settings ?? {})[0];
+    const active = C.activeAdditions(s.view?.record ?? s.feature?.record, s.project?.settings ?? {});
+    const a = active.find((addition) => ctx.line?.id === 'capability-signoff' ? !addition.signed : addition.unknown.length);
     if (a) reviewAddition(a.proposal.id);
   };
   registerReadyJump('capability-signoff', toReview);

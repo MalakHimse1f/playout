@@ -9,7 +9,7 @@ import { registerPlaybookCore, unregisterPlaybookCore } from '../../src/core/pla
 import { createPlaybookPackage, exportPlaybookOutputs } from '../../src/server/playbook.js';
 import { STALE_MESSAGE } from '../../src/server/http.js';
 import { registerExportHook, unregisterExportHook } from '../../src/server/pipeline.js';
-import { readProject, readRecord } from '../../src/server/store.js';
+import { readProject, readRecord, saveRecord } from '../../src/server/store.js';
 import { VISITOR_ADDRESS, call, finished, join, world } from './helpers.test.js';
 
 const remote = VISITOR_ADDRESS;
@@ -124,14 +124,14 @@ test('playbook trial on released snapshot mutates nothing, compares saved vs pro
   const visitorApply = await post(server, `/api/projects/${p}/playbook/proposals/${propId}/apply`, {}, { remote, cookie: visitorEng });
   assert.equal(visitorApply.status, 403);
 
-  // Owner applies -> legacy active slice is pinned to old rules, project gets new rules, old released spec is unchanged!
+  // The current draft and released slice keep the rules they started with.
   const applied = await post(server, `/api/projects/${p}/playbook/proposals/${propId}/apply`, {
     base: projBefore.revision,
     proposalDigest: propRes.json.proposal.digest,
     requestId: 'apply-event-1',
   }, { cookie: ownerProd.cookie });
   assert.equal(applied.status, 200, applied.text);
-  assert.deepEqual(applied.json.pinnedFeatures, [activeId]);
+  assert.deepEqual(applied.json.pinnedFeatures, []);
   assert.equal(readRecord(dir, activeId).playbookPin.playbook.slots, undefined);
   assert.equal(readProject(dir).settings.playbook.slots.length, 1);
 
@@ -231,7 +231,10 @@ test('part ownership and guarantees are enforced on raw settings saves, template
 
 test('custom Design backer invite binds visitor identity without granting owner access and enables screen comment settlement', async (t) => {
   mountCore(t);
-  const { server, p, base } = await world(t, { ready: true, share: true, deps: { packages: [createPlaybookPackage()] } });
+  const { server, p, base, dir, f } = await world(t, { ready: true, share: true, deps: { packages: [createPlaybookPackage()] } });
+  const legacy = readRecord(dir, f);
+  delete legacy.playbookPin;
+  saveRecord(dir, legacy);
   const lead = await post(server, '/api/me', { name: 'Alex', seat: 'lead' });
   const visitorEng = await join(server, { name: 'Morgan', seat: 'engineering' });
   const visitorDes = await join(server, { name: 'Sam', seat: 'product' });
