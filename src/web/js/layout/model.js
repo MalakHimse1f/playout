@@ -7,6 +7,7 @@ import * as R from '/core/record.js';
 import { frameSize, renderFrame, resolveWire } from '/core/wire.js';
 import { api } from '../api.js';
 import { h } from '../ui.js';
+import { poseFill, renderFlatScreen, wireForPose } from './poses.js';
 
 export const keyOf = (c) => `${c.target}/${c.state}`;
 
@@ -80,6 +81,51 @@ export function frame(layout, entry, col, em, { cls = '' } = {}) {
 export function blankFrame(col, em) {
   const el = h('div.lx-frame.blank', { style: { fontSize: `${em}px` }, attrs: { 'aria-hidden': 'true' } });
   try { el.innerHTML = renderFrame(col.target, col.state, { body: [] }); } catch { /* unknown device: nothing to draw */ }
+  return el;
+}
+
+/**
+ * Mounts or updates a live 3D device frame in place via DV.setState so the hardware
+ * folds and turns smoothly in 3D when the pose changes. Returns the .dv element.
+ */
+export function morphFrame(host, layout, entry, target, state, { guides = false } = {}) {
+  const res = wireForPose(layout, entry, target, state);
+  const fill = poseFill(target, state, res.wire, { unused: res.unused });
+  const dvOpts = { guides: Boolean(guides) };
+  const existing = host.querySelector(':scope > .dv');
+  if (existing) {
+    try {
+      return DV.setState(existing, target, state, fill, dvOpts);
+    } catch (error) {
+      console.warn('DV.setState:', error.message);
+    }
+  }
+  try {
+    host.innerHTML = DV.render(target, state, fill, dvOpts);
+    return host.querySelector(':scope > .dv');
+  } catch (error) {
+    console.warn('DV.render:', error.message);
+    const s = sizeOf({ target, state });
+    host.replaceChildren(h('div.lx-nodraw', { style: { width: `${s.w}em`, height: `${s.h}em` } }, h('span', 'Not drawn')));
+    return null;
+  }
+}
+
+/**
+ * Flat screen element with the display's true outline (per-corner radii, solid camera/island,
+ * system chrome, fold region, optional safe/reserved guides). Never in perspective.
+ */
+export function flatFrame(layout, entry, target, state, em, { cls = '', guides = false } = {}) {
+  const el = h(`div.lx-flat${cls ? `.${cls}` : ''}`, { style: { fontSize: `${em}px` }, attrs: { 'aria-hidden': 'true' } });
+  const res = wireForPose(layout, entry, target, state);
+  try {
+    const rendered = renderFlatScreen(target, state, res.wire, { guides, unused: res.unused });
+    el.innerHTML = rendered.html;
+    el.dataset.w = String(rendered.W);
+    el.dataset.h = String(rendered.H);
+  } catch (error) {
+    console.warn('flatFrame:', error.message);
+  }
   return el;
 }
 

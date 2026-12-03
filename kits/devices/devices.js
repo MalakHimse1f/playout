@@ -802,7 +802,7 @@ function viewport(tid,sid){
 }
 
 /* in-place update: keyed elements keep their identity so CSS transitions run */
-function gone(c){c.__dvGone=true;c.classList.remove('dv-enter','dv-new');c.classList.add('dv-gone');setTimeout(()=>c.remove(),420)}
+function gone(c){c.__dvGone=true;if(typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)').matches){c.remove();return}c.classList.remove('dv-enter','dv-new');c.classList.add('dv-gone');setTimeout(()=>c.remove(),420)}
 function leaf(o,n){
   const h=n.innerHTML;if(o.__dvh===undefined)o.__dvh=o.innerHTML;if(o.__dvh===h)return;
   Array.from(o.children).forEach(c=>{if(!c.__dvGone)gone(c)});

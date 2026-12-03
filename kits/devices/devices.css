@@ -175,3 +175,7 @@
 
 /* the flat-state layer does not fold, so it leaves quickly when a fold starts */
 .dv-span>.dv-gone{animation-duration:.14s}
+
+@media (prefers-reduced-motion:reduce){
+  .dv,.dv [class*="dv-"]{transition-duration:.01ms!important;animation-duration:.01ms!important}
+}

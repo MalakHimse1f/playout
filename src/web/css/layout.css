@@ -113,12 +113,24 @@
 .ly-stage { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 196px; grid-template-rows: minmax(0, 1fr); }
 .ly-stage[data-solo="true"] { grid-template-columns: minmax(0, 1fr); }
 .ly-stage[data-solo="true"] .ly-others { display: none; }
-.ly-main { min-width: 0; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 18px 20px 12px; overflow: auto; }
-.ly-figs { display: flex; align-items: flex-end; justify-content: center; gap: 24px; }
-.ly-fig { display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 0; }
-.ly-fig .lx-frame.big .dv [data-part] { cursor: pointer; }
-.ly-fig figcaption { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; column-gap: 8px; min-height: 26px; font-size: var(--fs-xs); color: var(--t2); text-align: center; line-height: 1.5; }
+.ly-mainwrap { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.ly-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 62px 20px 12px; overflow: auto; }
+.ly-figs { display: flex; align-items: flex-end; justify-content: center; gap: 28px; }
+.ly-figs.stacked { flex-direction: column; align-items: center; gap: 18px; }
+.ly-fig { display: flex; flex-direction: column; align-items: center; gap: 10px; min-width: 0; }
+.ly-fig .lx-frame.big .dv [data-part], .ly-fig .lx-flat [data-part] { cursor: pointer; }
+.ly-posed-hold { display: grid; place-items: center; overflow: visible; }
+.ly-posed-hold .dv, .ly-pdev-frame .dv { overflow: visible; }
+.ly-flat-hold { display: grid; place-items: center; }
+.ly-flat-hold.sw { animation: ly-flatsw .45s var(--glide); }
+@keyframes ly-flatsw { from { opacity: .2; filter: blur(6px); transform: scale(.985); } }
+.ly-fig figcaption { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; column-gap: 8px; row-gap: 2px; min-height: 26px; font-size: var(--fs-xs); color: var(--t2); text-align: center; line-height: 1.5; }
 .ly-fig figcaption b { color: var(--ink); font-weight: 600; font-size: 12px; }
+.ly-capnote { flex-basis: 100%; font-style: normal; font-size: var(--fs-2xs); color: var(--t3); }
+.ly-capplay { margin-left: 2px; padding: 2px 8px; border: 1px solid var(--bd); border-radius: 6px; background: var(--paper); color: var(--ink); font-size: 11px; font-weight: 500; transition: transform .35s var(--spring), border-color var(--fast), background var(--fast), color var(--fast); }
+.ly-capplay:hover { border-color: var(--ink); transform: translateY(-1px); }
+.ly-capplay:active { transform: scale(.94); }
+.ly-capplay.on { background: var(--ink); border-color: var(--ink); color: var(--paper); }
 .ly-fig.built figcaption span { font-family: var(--mono); font-size: var(--fs-2xs); overflow-wrap: anywhere; }
 .ly-shot { display: block; width: auto; object-fit: contain; border: 1px solid var(--bd); border-radius: var(--r-xl); background: var(--paper); box-shadow: var(--sh-card); }
 .ly-shotfail { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 28px 20px; border: 1px dashed var(--bd); border-radius: var(--r-l); background: var(--paper); font-size: var(--fs-s); max-width: 280px; text-align: center; }
@@ -249,6 +261,84 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ly-blanks figure, .ly-blanks .ly-blank { animation: none !important; }
-  .ly-board, .ly-board.behind, .ly-ring, .ly-ringtag, .ly-fw { transition: none; }
+  .ly-blanks figure, .ly-blanks .ly-blank, .ly-flat-hold.sw { animation: none !important; }
+  .ly-board, .ly-board.behind, .ly-ring, .ly-ringtag, .ly-fw, .lybar, .lych, .ly-pdev, .ly-capplay { transition: none !important; }
+}
+
+/* ---------- floating pose bar (matching prototype .lybar) ---------- */
+.lybar { position: absolute; z-index: 6; left: 50%; top: 12px; transform: translate(-50%, -14px); max-width: calc(100% - 24px); display: flex; align-items: center; gap: 8px; padding: 5px; border-radius: 13px; background: rgba(255, 255, 255, .92); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1px solid var(--bd); box-shadow: var(--sh-float); opacity: 0; pointer-events: none; filter: blur(6px); transition: opacity .3s, filter .3s, transform .55s var(--spring); }
+.lybar.on { opacity: 1; pointer-events: auto; filter: none; transform: translate(-50%, 0); }
+.lybar-n { flex: none; font-size: 12.5px; font-weight: 600; padding: 0 4px 0 8px; white-space: nowrap; }
+.lybar-s { display: flex; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; padding: 1px; }
+.lybar-s::-webkit-scrollbar { display: none; }
+.lych { flex: none; display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 9px; border-radius: 8px; font-size: 12px; font-weight: 500; color: var(--t2); white-space: nowrap; transition: background var(--fast), color var(--fast), transform .35s var(--spring); }
+.lych:hover { background: var(--f2); color: var(--ink); }
+.lych:active { transform: scale(.93); }
+.lych.on { background: var(--ink); color: var(--paper); }
+.lych.shipped::before { content: ""; width: 4px; height: 4px; border-radius: 50%; background: currentColor; opacity: .5; }
+.lych.shipped.on::before { opacity: .85; }
+.lybar-x { flex: none; display: flex; gap: 2px; padding-left: 8px; border-left: 1px solid var(--bd); }
+.lybar-play svg { width: 12px; height: 12px; flex: none; }
+
+/* ---------- flat screen with true outline (SPEC.md 7.12, matching prototype .st-fl) ---------- */
+.lx-flat { position: relative; display: block; line-height: 0; }
+.lx-flat > * { line-height: normal; text-align: left; }
+.st-fl { --dv-sans: var(--sans); --dv-mono: var(--mono); --dv-t2: var(--t2); --dv-t3: var(--t3); --dv-bd: var(--bd); --dv-f2: var(--f2); position: relative; box-sizing: content-box; font-family: var(--sans); color: var(--ink); }
+.st-fl * { box-sizing: border-box; }
+.st-rg { position: absolute; overflow: hidden; background: #fff; box-shadow: 0 0 0 max(1px, .08em) #000; }
+.st-rg.strip { box-shadow: none; background: none; z-index: 2; border-radius: 0 !important; }
+.st-safe { position: absolute; z-index: 3; pointer-events: none; border: max(1px, .05em) dashed #9c9c9c; border-radius: .25em; }
+.st-res { position: absolute; z-index: 3; pointer-events: none; border-radius: .3em; outline: max(1px, .05em) dashed #8a8a8a; background: repeating-linear-gradient(135deg, transparent 0 .3em, rgba(0, 0, 0, .13) .3em .38em); }
+.st-res em { position: absolute; left: .4em; bottom: .3em; font: 400 .5em/1 var(--mono); font-style: normal; color: #555; white-space: nowrap; }
+.st-fold { position: absolute; z-index: 4; pointer-events: none; background: repeating-linear-gradient(135deg, var(--f2) 0 .3em, #fff .3em .5em); outline: max(1px, .05em) dashed #000; }
+.st-fold-line { position: absolute; z-index: 4; pointer-events: none; }
+.st-fold-line.v { border-left: max(1px, .06em) dashed #000; }
+.st-fold-line.h { border-top: max(1px, .06em) dashed #000; }
+.st-hw { position: absolute; z-index: 6; pointer-events: none; background: #000; border-radius: 99em; }
+.st-chr { z-index: 5; }
+.st-chr > .dv-cl > i.dv-foldz { display: none; }
+.st-fl:not(.st-guides) .st-chr > .dv-cl > i.dv-ucam { display: none; }
+
+/* unused display placeholder (e.g. outer display when foldable is open-back) */
+.wf-unused { display: grid; place-items: center; background: repeating-linear-gradient(135deg, #fff 0 .7em, var(--f1) .7em .82em); }
+.wf-unused span { font: 500 calc(15 * var(--wp))/1.3 var(--sans); color: var(--t2); background: #fff; padding: calc(6 * var(--wp)) calc(14 * var(--wp)); border-radius: calc(8 * var(--wp)); border: max(1px, calc(1 * var(--wp))) dashed var(--t3); text-align: center; max-width: 82%; }
+
+/* ---------- board 3D poses stage ---------- */
+.ly-mode { flex: none; margin-left: auto; }
+.ly-bar:has(.ly-zoom:not([hidden])) .ly-mode { margin-left: 0; }
+.ly-pboard { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.ly-pscr { position: absolute; z-index: 5; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; gap: 2px; padding: 4px; border-radius: 11px; background: rgba(255, 255, 255, .92); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border: 1px solid var(--bd); box-shadow: var(--sh-float); max-width: calc(100% - 24px); overflow-x: auto; scrollbar-width: none; }
+.ly-pscr::-webkit-scrollbar { display: none; }
+.ly-pstage { flex: 1; min-height: 0; overflow: auto; display: flex; align-items: center; justify-content: safe center; padding: 68px 32px 64px; }
+.ly-pdevs { display: flex; align-items: center; justify-content: center; gap: 40px; }
+.ly-pdev { display: flex; flex-direction: column; align-items: center; gap: 10px; cursor: pointer; outline: none; transition: opacity .35s var(--soft), transform var(--spring-d) var(--spring); }
+.ly-pdev.dim { opacity: .42; }
+.ly-pdev.dim:hover { opacity: .78; }
+.ly-pdev:focus-visible .ly-pdev-h b { text-decoration: underline; text-underline-offset: 3px; }
+.ly-pdev-h { display: flex; align-items: baseline; gap: 7px; font-size: 12.5px; color: var(--t2); white-space: nowrap; }
+.ly-pdev-h b { color: var(--ink); font-weight: 600; letter-spacing: -.01em; }
+.ly-pdev.on .ly-pdev-h b { box-shadow: 0 2px 0 var(--ink); }
+.ly-pdev-h em { font: 400 var(--fs-2xs)/1 var(--mono); font-style: normal; color: var(--t3); }
+.ly-pdev-slot { display: grid; place-items: center; overflow: visible; }
+.ly-pdev-c { display: flex; align-items: baseline; gap: 10px; font: 400 var(--fs-xs)/1.2 var(--mono); color: var(--t2); white-space: nowrap; }
+.ly-pdev-c em { font-style: normal; color: var(--t3); }
+
+/* ---------- right pane: pose & hardware details ---------- */
+.ly-pose-sec h4 { margin: 2px 0 6px; font-size: var(--fs-m); }
+.ly-hw { margin: 10px 0 0; }
+.ly-hw dd { display: inline-flex; align-items: baseline; justify-content: flex-end; gap: 4px; flex-wrap: wrap; }
+.ly-srcg { display: inline-block; font: 400 10px/1 var(--mono); font-style: normal; padding: 2px 4px; border-radius: 3px; border: 1px solid var(--bd); color: var(--t2); margin-left: 4px; white-space: nowrap; }
+.ly-srcg.estimate { border-style: dashed; border-color: var(--ink); color: var(--ink); }
+.ly-rules { margin-top: 10px; }
+.ly-rules summary { cursor: pointer; font-size: 12px; font-weight: 500; color: var(--t2); padding: 3px 0; }
+.ly-rules summary:hover { color: var(--ink); }
+.ly-ru { margin-top: 8px; display: flex; flex-direction: column; gap: 8px; }
+.ly-ru li { position: relative; padding-left: 12px; font-size: 12px; line-height: 1.45; color: var(--ink); }
+.ly-ru li::before { content: ""; position: absolute; left: 0; top: .52em; width: 5px; height: 5px; border-radius: 50%; background: var(--ink); }
+.ly-ru li.derived::before, .ly-ru li.estimate::before { background: var(--paper); box-shadow: inset 0 0 0 1px var(--ink); }
+.ly-ru a { font: 400 10.5px/1 var(--mono); color: var(--t3); margin-left: 5px; white-space: nowrap; }
+.ly-ru a:hover { color: var(--ink); text-decoration: underline; }
+
+@container ly (max-width: 820px) {
+  .lybar-n { display: none; }
 }

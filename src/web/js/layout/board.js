@@ -1,9 +1,12 @@
-// The board: every screen of the slice (rows) in every target state (columns), each in its device frame.
+// The board: every screen of the slice (rows) in every target state (columns), each in its device frame,
+// plus a live 3D Poses view showing one interactive frame per target device that folds and turns in place.
 // All frames share one scale, so devices keep their true sizes against each other.
 // Zoom with the buttons, ⌘/Ctrl and the wheel, or + - 0. Drag to pan. Arrows move, Enter opens.
 
-import { h, enter, flip, icon, keys, plural, reducedMotion, spring } from '../ui.js';
-import { builtOf, frame, scenarioOf, sizeOf, wireOf } from './model.js';
+import { clear, h, enter, flip, icon, keys, plural, reducedMotion, spring } from '../ui.js';
+import { builtOf, frame, morphFrame, scenarioOf, sizeOf, wireOf } from './model.js';
+import { createPoseBar, createPosePlayer } from './posebar.js';
+import { maxDeviceSize, nextPose, posesFor, poseSummary, targetsOf } from './poses.js';
 import { wireNote } from './words.js';
 
 const PAD = 24;      // around the sheet
@@ -25,20 +28,236 @@ export function createBoard({ onOpen, tools = [] }) {
   let zoom = 1;                   // times the fitted size
   let em = 8;                     // px of one frame em
   let current = null;             // 'screen|col' that holds the roving tab stop
+  let boardMode = 'grid';         // 'grid' | 'poses'
+  let poseScreenId = null;        // active screen in 3D poses mode
+  let selTarget = null;           // selected device in 3D poses mode
+  let poseGuides = false;
+  const poseStateByTarget = new Map();
+  const poseCards = new Map();    // target id → { el, head, frame, cap }
   const rows = new Map();         // screen id → { el, sig, cells: Map col key → cell }
   const offs = [];
+
+  const gridBtn = h('button', { type: 'button', class: 'on', attrs: { 'aria-pressed': 'true' }, onclick: () => setBoardMode('grid') }, 'All states');
+  const posesBtn = h('button', { type: 'button', attrs: { 'aria-pressed': 'false' }, onclick: () => setBoardMode('poses') }, '3D poses');
+  const modeSeg = h('div.seg.ly-mode', { attrs: { role: 'group', 'aria-label': 'Board view' } }, gridBtn, posesBtn);
 
   const pct = h('button.ly-pct', { type: 'button', title: 'Fit every state to the width (0)', onclick: () => setZoom(1) });
   const out = h('button.ly-zb', { type: 'button', attrs: { 'aria-label': 'Zoom out' }, title: 'Zoom out (-)', onclick: () => setZoom(zoom / STEP) }, '−');
   const inn = h('button.ly-zb', { type: 'button', attrs: { 'aria-label': 'Zoom in' }, title: 'Zoom in (+)', onclick: () => setZoom(zoom * STEP) }, icon('plus'));
-  const bar = h('div.ly-bar', ...tools, h('div.ly-zoom', { attrs: { role: 'group', 'aria-label': 'Zoom' } }, out, pct, inn));
+  const zoomGroup = h('div.ly-zoom', { attrs: { role: 'group', 'aria-label': 'Zoom' } }, out, pct, inn);
+  const bar = h('div.ly-bar', ...tools, modeSeg, zoomGroup);
 
   const heads = h('div.ly-cols');
   const body = h('div.ly-rows');
   const none = h('p.ly-nomatch', { hidden: true }, 'No screen matches these filters.');
   const sheet = h('div.ly-sheet', heads, body, none);
   const scroll = h('div.ly-scroll.dots', sheet);
-  const el = h('div.ly-board', bar, scroll);
+
+  // ---------- 3D poses stage on the board ----------
+  const posePlayer = createPosePlayer({
+    onStep() {
+      if (boardMode !== 'poses' || !selTarget || !el.isConnected || el.classList.contains('behind')) return false;
+      const cur = poseStateByTarget.get(selTarget);
+      const next = nextPose(selTarget, cur, 1);
+      if (next === cur) return false;
+      setDevicePose(selTarget, next, { fromPlay: true });
+      return true;
+    },
+    onChange() { syncPoseBar(); },
+  });
+
+  const poseBar = createPoseBar({
+    onPose: (stateId) => selTarget && setDevicePose(selTarget, stateId),
+    onGuides: () => {
+      poseGuides = !poseGuides;
+      syncPoseBar();
+      paintPoseDevices({ morph: true });
+    },
+    onPlay: () => selTarget && posePlayer.toggle(posesFor(selTarget).length),
+    extraAction: {
+      label: 'Flat + 3D',
+      title: 'Open this screen with its flat outline beside the 3D frame',
+      onClick: () => openPoseStudio(),
+    },
+  });
+
+  const poseScreensBar = h('div.ly-pscr', { attrs: { role: 'tablist', 'aria-label': 'Screen' } });
+  const poseDevs = h('div.ly-pdevs');
+  const poseStage = h('div.ly-pboard.dots', { hidden: true }, poseBar.el, poseScreensBar, h('div.ly-pstage', poseDevs));
+
+  const el = h('div.ly-board', bar, scroll, poseStage);
+
+  function setBoardMode(next) {
+    if (next === boardMode) return;
+    posePlayer.stop();
+    boardMode = next;
+    gridBtn.classList.toggle('on', boardMode === 'grid');
+    gridBtn.setAttribute('aria-pressed', String(boardMode === 'grid'));
+    posesBtn.classList.toggle('on', boardMode === 'poses');
+    posesBtn.setAttribute('aria-pressed', String(boardMode === 'poses'));
+    scroll.hidden = boardMode !== 'grid';
+    poseStage.hidden = boardMode !== 'poses';
+    zoomGroup.hidden = boardMode !== 'grid';
+    if (boardMode === 'poses') {
+      paintPoseStage();
+      fitPoseStage();
+    } else {
+      refit();
+    }
+  }
+
+  function activePoseTargets() {
+    return targetsOf(data?.cols ?? []);
+  }
+
+  function activePoseEntry() {
+    const list = data?.screens?.length ? data.screens : data?.layout?.screens ?? [];
+    return list.find((s) => s.id === poseScreenId) ?? list[0] ?? null;
+  }
+
+  function syncPoseBar() {
+    const list = activePoseTargets();
+    const meta = list.find((t) => t.id === selTarget) ?? null;
+    poseBar.update({
+      target: meta?.id ?? null,
+      name: meta?.name ?? '',
+      state: meta ? (poseStateByTarget.get(meta.id) ?? meta.defaultState) : '',
+      shipped: meta?.shipped ?? [],
+      guides: poseGuides,
+      playing: posePlayer.playing,
+      visible: boardMode === 'poses' && Boolean(meta),
+    });
+  }
+
+  function selectDevice(targetId) {
+    if (selTarget === targetId) return;
+    posePlayer.stop();
+    selTarget = targetId;
+    for (const [id, card] of poseCards) {
+      card.el.classList.toggle('on', id === selTarget);
+      card.el.classList.toggle('dim', Boolean(selTarget && id !== selTarget));
+    }
+    syncPoseBar();
+  }
+
+  function setDevicePose(targetId, stateId, { fromPlay = false } = {}) {
+    if (!fromPlay) posePlayer.stop();
+    if (poseStateByTarget.get(targetId) === stateId) return;
+    poseStateByTarget.set(targetId, stateId);
+    const card = poseCards.get(targetId);
+    const entry = activePoseEntry();
+    if (card && entry) {
+      morphFrame(card.frame, data.layout, entry, targetId, stateId, { guides: poseGuides });
+      paintPoseCardMeta(card, targetId, stateId);
+    }
+    syncPoseBar();
+  }
+
+  function openPoseStudio(targetId = selTarget) {
+    const entry = activePoseEntry();
+    if (!entry) return;
+    const list = activePoseTargets();
+    const t = targetId ?? list[0]?.id;
+    if (!t) return;
+    const st = poseStateByTarget.get(t) ?? list.find((x) => x.id === t)?.defaultState;
+    posePlayer.stop();
+    const frameEl = poseCards.get(t)?.frame.querySelector(':scope > .dv') ?? null;
+    onOpen(entry.id, `${t}/${st}`, frameEl);
+  }
+
+  function paintPoseCardMeta(card, targetId, stateId) {
+    const sum = poseSummary(targetId, stateId);
+    const hinge = sum.hinge && sum.hinge.status === 'partially open' ? ` · ${sum.hinge.angle.v}°` : '';
+    clear(card.head, h('b', sum.targetName), h('span', sum.label), sum.alias ? h('em', sum.alias) : null);
+    clear(card.cap, h('span', `${sum.dim}${hinge}`), sum.cls ? h('em', sum.cls) : null);
+  }
+
+  function paintPoseDevices({ morph = false } = {}) {
+    const entry = activePoseEntry();
+    const list = activePoseTargets();
+    if (!entry || !list.length) return;
+    const keep = new Set(list.map((t) => t.id));
+    for (const [id, card] of [...poseCards]) {
+      if (!keep.has(id)) { card.el.remove(); poseCards.delete(id); }
+    }
+    if (!selTarget || !keep.has(selTarget)) {
+      selTarget = list.find((t) => t.kind === 'fold')?.id ?? list[0].id;
+    }
+    list.forEach((t, i) => {
+      if (!poseStateByTarget.has(t.id)) poseStateByTarget.set(t.id, t.defaultState);
+      const stateId = poseStateByTarget.get(t.id);
+      let card = poseCards.get(t.id);
+      if (!card) {
+        const head = h('div.ly-pdev-h');
+        const frameHost = h('div.lx-frame.ly-pdev-frame', { attrs: { 'aria-hidden': 'true' } });
+        const cap = h('div.ly-pdev-c');
+        const item = h('div.ly-pdev', {
+          data: { target: t.id },
+          attrs: { role: 'button', tabindex: '0', 'aria-label': `${t.name}. Select to pose in 3D, or double-click to inspect flat and 3D` },
+          onclick: () => selectDevice(t.id),
+          ondblclick: () => openPoseStudio(t.id),
+          onkeydown: (e) => {
+            if (e.key === 'Enter') { e.preventDefault(); openPoseStudio(t.id); }
+            else if (e.key === ' ') { e.preventDefault(); selectDevice(t.id); }
+          },
+        }, head, h('div.ly-pdev-slot', frameHost), cap);
+        card = { el: item, head, frame: frameHost, cap };
+        poseCards.set(t.id, card);
+      }
+      if (poseDevs.children[i] !== card.el) poseDevs.insertBefore(card.el, poseDevs.children[i] ?? null);
+      if (morph || !card.frame.querySelector(':scope > .dv')) {
+        morphFrame(card.frame, data.layout, entry, t.id, stateId, { guides: poseGuides });
+      }
+      paintPoseCardMeta(card, t.id, stateId);
+      card.el.classList.toggle('on', t.id === selTarget);
+      card.el.classList.toggle('dim', Boolean(selTarget && t.id !== selTarget));
+    });
+    syncPoseBar();
+  }
+
+  function paintPoseStage() {
+    if (!data) return;
+    const screens = data.screens.length ? data.screens : data.layout.screens;
+    if (!screens.some((s) => s.id === poseScreenId)) poseScreenId = screens[0]?.id ?? null;
+    poseScreensBar.hidden = screens.length < 2;
+    if (screens.length > 1) {
+      poseScreensBar.replaceChildren(...screens.map((s) => h('button.lych', {
+        type: 'button',
+        class: { on: s.id === poseScreenId },
+        attrs: { role: 'tab', 'aria-selected': String(s.id === poseScreenId) },
+        onclick: () => {
+          if (poseScreenId === s.id) return;
+          poseScreenId = s.id;
+          paintPoseStage();
+          fitPoseStage();
+        },
+      }, s.name)));
+    }
+    paintPoseDevices({ morph: true });
+  }
+
+  /** Scales all devices on the 3D pose stage with one shared em size so relative hardware sizes stay true. */
+  function fitPoseStage() {
+    if (boardMode !== 'poses' || !data || !poseStage.clientWidth) return;
+    const list = activePoseTargets();
+    if (!list.length) return;
+    const sizes = list.map((t) => maxDeviceSize(t.id));
+    const totalW = sizes.reduce((a, s) => a + s.w, 0);
+    const maxH = Math.max(...sizes.map((s) => s.h));
+    const availW = Math.max(240, poseStage.clientWidth - 64 - 40 * Math.max(0, list.length - 1));
+    const availH = Math.max(180, poseStage.clientHeight - 168);
+    const sharedEm = Math.max(3, Math.min(availW / totalW, availH / maxH, 10.5));
+    list.forEach((t, i) => {
+      const card = poseCards.get(t.id);
+      if (!card) return;
+      card.frame.style.fontSize = `${sharedEm.toFixed(3)}px`;
+      const slot = card.el.querySelector('.ly-pdev-slot');
+      if (slot) {
+        slot.style.minWidth = `${Math.round(sizes[i].w * sharedEm * 0.72)}px`;
+        slot.style.minHeight = `${Math.round(sizes[i].h * sharedEm)}px`;
+      }
+    });
+  }
 
   // ---------- arriving: frames float in as their row first comes into view ----------
   const seen = new IntersectionObserver((entries) => {
@@ -132,6 +351,10 @@ export function createBoard({ onOpen, tools = [] }) {
     none.hidden = want.length > 0;
     for (const r of want) if (r.el.classList.contains('wait')) { seen.unobserve(r.el); seen.observe(r.el); }
     rove();
+    if (boardMode === 'poses') {
+      paintPoseStage();
+      fitPoseStage();
+    }
   }
 
   // ---------- scale ----------
@@ -170,7 +393,7 @@ export function createBoard({ onOpen, tools = [] }) {
 
   /** Zooms about a point of the view (the middle by default). */
   function setZoom(next, at = null, { animate = true } = {}) {
-    if (!data) return;
+    if (!data || boardMode !== 'grid') return;
     const fit = fitted();
     const to = Math.max(MIN_EM, Math.min(fit * next, MAX_EM));
     zoom = to / fit;
@@ -227,6 +450,7 @@ export function createBoard({ onOpen, tools = [] }) {
   const frameAt = (screenId, colKey) => cellOf(screenId, colKey)?.querySelector('.lx-frame > *') ?? null;
 
   function open(screenId, colKey) {
+    posePlayer.stop();
     current = `${screenId}|${colKey}`;
     rove();
     onOpen(screenId, colKey, frameAt(screenId, colKey));
@@ -273,18 +497,36 @@ export function createBoard({ onOpen, tools = [] }) {
   }
 
   const shown = () => el.isConnected && !el.classList.contains('behind');
-  offs.push(keys('+', () => shown() && setZoom(zoom * STEP)), keys('=', () => shown() && setZoom(zoom * STEP)),
-    keys('-', () => shown() && setZoom(zoom / STEP)), keys('0', () => shown() && setZoom(1)));
+  offs.push(
+    keys('+', () => shown() && boardMode === 'grid' && setZoom(zoom * STEP)),
+    keys('=', () => shown() && boardMode === 'grid' && setZoom(zoom * STEP)),
+    keys('-', () => shown() && boardMode === 'grid' && setZoom(zoom / STEP)),
+    keys('0', () => shown() && boardMode === 'grid' && setZoom(1)),
+    keys('ArrowRight', () => {
+      if (!shown() || boardMode !== 'poses' || !selTarget) return;
+      setDevicePose(selTarget, nextPose(selTarget, poseStateByTarget.get(selTarget), 1));
+    }),
+    keys('ArrowLeft', () => {
+      if (!shown() || boardMode !== 'poses' || !selTarget) return;
+      setDevicePose(selTarget, nextPose(selTarget, poseStateByTarget.get(selTarget), -1));
+    }));
 
-  const ro = new ResizeObserver(() => refit());
+  const ro = new ResizeObserver(() => {
+    if (boardMode === 'poses') fitPoseStage();
+    else refit();
+  });
   ro.observe(scroll);
+  ro.observe(poseStage);
 
   return {
     el,
     update,
     focus,
     frameAt,
+    setMode: setBoardMode,
     destroy() {
+      posePlayer.stop();
+      poseBar.destroy();
       ro.disconnect();
       seen.disconnect();
       offs.forEach((off) => off());

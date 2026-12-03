@@ -1,27 +1,39 @@
-// One screen up close: large in one state, small in the others, with the built app beside the wireframe
-// when the feature folder has a screenshot. The right pane holds its route, what demo mode sets up, the
-// scenarios it covers and its parts. A part and its drawing point at each other.
+// One screen up close: the flat screen with its true outline beside a live 3D device frame that folds
+// and turns in place when the pose changes, with a pose bar, Guides toggle, and Play through every pose.
+// When the feature folder has a screenshot of the built app, it can be viewed beside the wireframe too.
 
 import { clear, enter, footingTag, h, icon, keys, plural, reducedMotion, spring } from '../ui.js';
 import { jump } from './jump.js';
-import { builtOf, fileUrl, frame, gwt, partsOf, scenarioOf, sizeOf, wireOf } from './model.js';
+import { builtOf, column, fileUrl, flatFrame, frame, gwt, morphFrame, partsOf, scenarioOf, sizeOf } from './model.js';
+import { createPoseBar, createPosePlayer } from './posebar.js';
+import { flatGeo, maxDeviceSize, nextPose, posesFor, poseSummary, targetsOf, wireForPose } from './poses.js';
 import { overKind, wireNote } from './words.js';
 
 const travel = spring(190, 21);
-const PICK = 'playout.layout.built'; // which of wireframe, built, both a person last chose (this browser only)
+const PICK = 'playout.layout.built'; // which of flat, both, built a person last chose when a screenshot exists
+const FIG_GAP = 28;
 
 const remembered = () => { try { return localStorage.getItem(PICK); } catch { return null; } };
 const remember = (v) => { try { localStorage.setItem(PICK, v); } catch { /* a private window keeps nothing */ } };
 
+const hostOf = (url) => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; } };
+
 /**
  * createCloseUp({ ctx, host, right, onBack, onPlace(screenId, colKey) })
- * host: the element in the center to fill. → { show(data, screenId, colKey, from), update(data), el, screen, col, destroy() }
+ * host: the element in the center to fill.
+ * → { show(data, screenId, colKey, from), update(data), el, screen, col, destroy() }
  */
 export function createCloseUp({ ctx, host, right, onBack, onPlace }) {
   let data = null;
-  let screenId = null, colKey = null;
-  let view = remembered() ?? 'both';
-  let pinned = null, hovered = null;
+  let screenId = null;
+  let targetId = null;
+  let poseId = null;
+  let guides = false;
+  let view = remembered() ?? 'flat';
+  let pinned = null;
+  let hovered = null;
+  let renderedTarget = null;
+  const lastPoseByTarget = new Map();
   const openScenarios = new Set();
   const offs = [];
 
@@ -30,49 +42,177 @@ export function createCloseUp({ ctx, host, right, onBack, onPlace }) {
   const count = h('span.ly-count');
   const prev = h('button.icon-btn', { type: 'button', attrs: { 'aria-label': 'Previous screen' }, title: 'Previous screen (←)', onclick: () => step(-1) }, icon('back'));
   const next = h('button.icon-btn', { type: 'button', attrs: { 'aria-label': 'Next screen' }, title: 'Next screen (→)', onclick: () => step(1) }, icon('arrow'));
-  const states = h('div.seg.ly-states', { attrs: { role: 'tablist', 'aria-label': 'Target state' } });
+  const devicesBar = h('div.seg.ly-states', { attrs: { role: 'tablist', 'aria-label': 'Target device' } });
   const views = h('div.seg.ly-views', { attrs: { role: 'group', 'aria-label': 'What to show' } });
-  const main = h('div.ly-main');
-  const others = h('div.ly-others', { attrs: { 'aria-label': 'The other states' } });
+
+  // Persistent figure elements so the 3D .dv frame stays mounted and folds/turns in place via DV.setState.
+  const flatHold = h('div.ly-hold.ly-flat-hold');
+  const flatCap = h('figcaption');
+  const flatFig = h('figure.ly-fig.flat', flatHold, flatCap);
+
+  const posedFrame = h('div.lx-frame.big', { attrs: { 'aria-hidden': 'true' } });
+  const posedHold = h('div.ly-hold.ly-posed-hold', posedFrame);
+  const posedCap = h('figcaption');
+  const posedFig = h('figure.ly-fig.posed', posedHold, posedCap);
+
+  const shotHold = h('div.ly-hold.ly-shot-hold');
+  const shotCap = h('figcaption');
+  const shotFig = h('figure.ly-fig.built', { hidden: true }, shotHold, shotCap);
+
+  const figs = h('div.ly-figs', flatFig, posedFig, shotFig);
+  const notYet = h('p.ly-notbuilt', { hidden: true }, h('i'), 'Not built yet. After a build and a review, the app’s screenshot shows here beside the wireframe.');
+  const main = h('div.ly-main', figs, notYet);
+
+  const others = h('div.ly-others', { attrs: { 'aria-label': 'Other target states' } });
   const rings = h('div.ly-rings', { attrs: { 'aria-hidden': 'true' } });
-  const stage = h('div.ly-stage.dots', main, others, rings);
+
+  const player = createPosePlayer({
+    onStep() {
+      if (!data || !targetId || !el.isConnected) return false;
+      const nextId = nextPose(targetId, poseId, 1);
+      if (nextId === poseId) return false;
+      setPose(nextId, { fromPlay: true });
+      return true;
+    },
+    onChange() {
+      syncPoseBar();
+      paintCaptions();
+    },
+  });
+
+  const poseBar = createPoseBar({
+    onPose: (id) => setPose(id),
+    onGuides: () => toggleGuides(),
+    onPlay: () => togglePlay(),
+  });
+
+  const mainWrap = h('div.ly-mainwrap', poseBar.el, main);
+  const stage = h('div.ly-stage.dots', mainWrap, others, rings);
   const el = h('div.ly-close',
     h('div.ly-ch',
-      h('button.btn.quiet.sm.ly-backbtn', { type: 'button', onclick: () => onBack() }, icon('back'), h('span', 'Board'), h('kbd', 'Esc')),
+      h('button.btn.quiet.sm.ly-backbtn', { type: 'button', onclick: () => { player.stop(); onBack(); } }, icon('back'), h('span', 'Board'), h('kbd', 'Esc')),
       h('div.ly-chn', title, route),
       h('div.ly-pager', count, prev, next)),
-    h('div.ly-cc', states, views),
+    h('div.ly-cc', devicesBar, views),
     stage);
   host.append(el);
 
-  const entry = () => data.layout.screens.find((s) => s.id === screenId) ?? null;
-  const col = () => data.cols.find((c) => c.key === colKey) ?? data.cols[0];
+  const entry = () => data?.layout.screens.find((s) => s.id === screenId) ?? null;
+  const targets = () => targetsOf(data?.cols ?? []);
+  const targetMeta = () => targets().find((t) => t.id === targetId) ?? targets()[0] ?? null;
+  const activeCol = () => column({ target: targetId, state: poseId });
+
+  function parseCol(colKey) {
+    if (colKey && colKey.includes('/')) {
+      const [t, s] = colKey.split('/');
+      const list = targets();
+      const hit = list.find((x) => x.id === t);
+      if (hit && hit.poses.some((p) => p.id === s)) return { target: t, state: s };
+    }
+    const first = data.cols[0];
+    return { target: first.target, state: first.state };
+  }
 
   function step(by) {
+    player.stop();
     const list = data.screens.some((s) => s.id === screenId) ? data.screens : data.layout.screens;
     const i = list.findIndex((s) => s.id === screenId);
     const to = list[(i + by + list.length) % list.length];
-    if (to && to.id !== screenId) go(to.id, colKey, { dir: by });
-  }
-  function stepState(by) {
-    const i = data.cols.findIndex((c) => c.key === colKey);
-    const to = data.cols[(i + by + data.cols.length) % data.cols.length];
-    if (to && to.key !== colKey) go(screenId, to.key);
+    if (to && to.id !== screenId) go(to.id, targetId, poseId, { dir: by });
   }
 
-  /** Moves to another screen or state, keeping the view. */
-  function go(s, c, { dir = 0 } = {}) {
+  function stepPose(by) {
+    player.stop();
+    const nextId = nextPose(targetId, poseId, by);
+    if (nextId !== poseId) setPose(nextId);
+  }
+
+  function toggleGuides() {
+    guides = !guides;
+    syncPoseBar();
+    paintFrames({ swFlat: false });
+    fit();
+  }
+
+  function togglePlay() {
+    const poses = posesFor(targetId);
+    player.toggle(poses.length);
+  }
+
+  /** Changes the pose of the current device in place so the 3D hardware folds/turns smoothly. */
+  function setPose(nextStateId, { fromPlay = false } = {}) {
+    if (!fromPlay) player.stop();
+    if (nextStateId === poseId) return;
+    poseId = nextStateId;
+    lastPoseByTarget.set(targetId, poseId);
+    onPlace(screenId, `${targetId}/${poseId}`);
+    syncPoseBar();
+    paintViews();
+    paintFrames({ swFlat: true });
+    paintOthers();
+    fit();
+    settleRings();
+    paintRight(false);
+  }
+
+  /** Moves to another screen, device, or pose. */
+  function go(s, t, p, { dir = 0, from = null } = {}) {
     const changedScreen = s !== screenId;
-    const from = !changedScreen ? others.querySelector(`[data-col="${CSS.escape(c)}"] .lx-frame > *`)?.getBoundingClientRect() : null;
+    const changedTarget = t !== targetId;
+    if (changedScreen || changedTarget) player.stop();
     screenId = s;
-    colKey = c;
+    targetId = t;
+    poseId = p;
+    lastPoseByTarget.set(targetId, poseId);
     if (changedScreen) { pinned = null; hovered = null; openScenarios.clear(); }
-    onPlace(screenId, colKey);
-    paintStage({ from, dir });
+    onPlace(screenId, `${targetId}/${poseId}`);
+    paintStage({ from, dir, swFlat: !changedScreen });
     paintRight(changedScreen);
   }
 
-  // ---------- the stage ----------
+  function switchDevice(nextTarget) {
+    if (nextTarget === targetId) return;
+    const meta = targets().find((t) => t.id === nextTarget);
+    if (!meta) return;
+    const nextState = lastPoseByTarget.get(nextTarget) ?? meta.defaultState;
+    go(screenId, nextTarget, nextState);
+  }
+
+  // ---------- header, pose bar, and views ----------
+  function syncPoseBar() {
+    const meta = targetMeta();
+    poseBar.update({
+      target: targetId,
+      name: meta?.name ?? targetId,
+      state: poseId,
+      shipped: meta?.shipped ?? [],
+      guides,
+      playing: player.playing,
+      visible: Boolean(data && targetId),
+    });
+  }
+
+  function paintViews() {
+    const c = activeCol();
+    const { shot } = builtOf(data.files, screenId, c);
+    views.hidden = !shot;
+    const mode = shot ? view : 'flat';
+    stage.dataset.view = mode;
+    if (shot) {
+      views.replaceChildren(...[['flat', 'Flat + 3D'], ['both', 'With built'], ['built', 'Built']].map(([id, label]) => h('button', {
+        type: 'button', class: { on: view === id }, attrs: { 'aria-pressed': String(view === id) },
+        onclick: () => {
+          view = id;
+          remember(id);
+          paintViews();
+          paintFrames({ swFlat: false });
+          fit();
+          settleRings();
+        },
+      }, label)));
+    }
+  }
+
   function paintHead() {
     const e = entry();
     const list = data.screens.some((s) => s.id === screenId) ? data.screens : data.layout.screens;
@@ -80,53 +220,131 @@ export function createCloseUp({ ctx, host, right, onBack, onPlace }) {
     route.textContent = e.route;
     count.textContent = `${list.findIndex((s) => s.id === screenId) + 1} of ${list.length}`;
     prev.disabled = next.disabled = list.length < 2;
-    states.replaceChildren(...data.cols.map((c) => h('button', {
-      type: 'button', class: { on: c.key === colKey }, attrs: { role: 'tab', 'aria-selected': String(c.key === colKey) },
-      title: `${c.name}${c.points ? `, ${c.points} pt` : ''}. ↑ and ↓ switch states`,
-      onclick: () => go(screenId, c.key),
-    }, h('b', c.device), h('span', c.label))));
-    const { shot } = builtOf(data.files, screenId, col());
-    views.hidden = !shot;
-    if (shot) {
-      views.replaceChildren(...[['both', 'Side by side'], ['wire', 'Wireframe'], ['built', 'Built']].map(([id, label]) => h('button', {
-        type: 'button', class: { on: view === id }, attrs: { 'aria-pressed': String(view === id) },
-        onclick: () => { view = id; remember(id); paintStage({}); paintRight(false); },
-      }, label)));
-    }
+
+    const devs = targets();
+    devicesBar.replaceChildren(...devs.map((d) => h('button', {
+      type: 'button',
+      class: { on: d.id === targetId },
+      attrs: { role: 'tab', 'aria-selected': String(d.id === targetId) },
+      title: `${d.name} (${plural(d.poses.length, 'pose')})`,
+      onclick: () => switchDevice(d.id),
+    }, h('b', d.name), h('span', `${d.poses.length} ${d.poses.length === 1 ? 'pose' : 'poses'}`))));
+
+    syncPoseBar();
+    paintViews();
   }
 
-  function paintStage({ from = null, dir = 0 } = {}) {
+  function paintCaptions() {
+    const e = entry();
+    if (!e || !targetId || !poseId) return;
+    const c = activeCol();
+    const res = wireForPose(data.layout, e, targetId, poseId);
+    const sum = poseSummary(targetId, poseId);
+    const sameCol = res.sameAs ? column(res.sameAs) : null;
+    const wNote = res.unused
+      ? 'Outer display is off while open'
+      : !res.wire
+        ? 'Not drawn for this state'
+        : res.adapted && sameCol
+          ? `Adapted from ${sameCol.name}`
+          : wireNote({ raw: res.raw, sameAs: sameCol, under: res.under }, c, { long: true });
+
+    clear(flatCap,
+      h('b', 'Flat screen'),
+      h('span', `${sum.dim}${sum.cls ? ` · ${sum.cls}` : ''}`),
+      wNote ? h('em.ly-capnote', wNote) : null);
+
+    const poses = posesFor(targetId);
+    const hingeNote = sum.hinge && sum.hinge.status === 'partially open' ? ` · ${sum.hinge.angle.v}°` : '';
+    clear(posedCap,
+      h('b', 'As posed'),
+      h('span', `${sum.label}${sum.alias ? ` · ${sum.alias}` : ''}${hingeNote}`),
+      poses.length > 1
+        ? h('button.ly-capplay', {
+          type: 'button',
+          class: { on: player.playing },
+          onclick: () => togglePlay(),
+        }, player.playing ? 'Stop' : 'Play every pose')
+        : null);
+  }
+
+  function paintFrames({ swFlat = false } = {}) {
+    const e = entry();
+    if (!e) return;
+    const c = activeCol();
+    const built = builtOf(data.files, e.id, c);
+    const mode = built.shot ? view : 'flat';
+    stage.dataset.view = mode;
+
+    // 1. Flat screen (shown in 'flat' mode)
+    flatFig.hidden = mode !== 'flat';
+    if (mode === 'flat') {
+      const f = flatFrame(data.layout, e, targetId, poseId, 8, { guides });
+      flatHold.replaceChildren(f);
+      if (swFlat && !reducedMotion()) {
+        flatHold.classList.remove('sw');
+        void flatHold.offsetWidth;
+        flatHold.classList.add('sw');
+      }
+    }
+
+    // 2. Live 3D posed device frame (shown in 'flat' and 'both' modes; updated IN PLACE via DV.setState!)
+    posedFig.hidden = mode === 'built';
+    if (mode !== 'built') {
+      if (renderedTarget !== targetId) {
+        renderedTarget = targetId;
+        posedFrame.replaceChildren();
+      }
+      morphFrame(posedFrame, data.layout, e, targetId, poseId, { guides });
+    }
+
+    // 3. Built app screenshot (when available and selected)
+    const showShot = Boolean(built.shot) && mode !== 'flat';
+    shotFig.hidden = !showShot;
+    if (showShot) {
+      shotHold.replaceChildren(shotImage(e, c, built.shot));
+      clear(shotCap,
+        h('b', 'Built'),
+        h('span', built.shot),
+        built.compare ? h('a.lk', { href: fileUrl(ctx.state.get(), built.compare), target: '_blank', rel: 'noopener' }, 'Comparison sheet') : null);
+    }
+
+    notYet.hidden = Boolean(built.shot);
+    paintCaptions();
+  }
+
+  function paintOthers() {
+    const e = entry();
+    if (!e) return;
+    const curKey = `${targetId}/${poseId}`;
+    const list = data.cols.filter((x) => x.key !== curKey);
+    stage.dataset.solo = String(list.length === 0);
+    clear(others, list.map((x) => h('button.ly-other', {
+      type: 'button',
+      data: { col: x.key },
+      onclick: () => {
+        if (x.target === targetId) setPose(x.state);
+        else go(screenId, x.target, x.state);
+      },
+      title: `Show ${x.name}`,
+    },
+    h('span.ly-ofw', frame(data.layout, e, x, 4)),
+    h('span.ly-ocap', h('b', x.device), h('span', x.label), builtOf(data.files, e.id, x).shot ? h('em.ly-builtmark', 'Built') : null))));
+  }
+
+  function paintStage({ from = null, dir = 0, swFlat = false } = {}) {
     const e = entry();
     if (!e) return;
     paintHead();
-    const c = col();
-    const { raw, under, sameAs, wire } = wireOf(data.layout, e, c);
-    const built = builtOf(data.files, e.id, c);
-    const mode = built.shot ? view : 'wire';
-    stage.dataset.view = mode;
-    stage.dataset.solo = String(data.cols.length < 2);
-
-    const wireFig = mode === 'built' ? null : h('figure.ly-fig.wire',
-      h('div.ly-hold', frame(data.layout, e, c, 10, { cls: 'big' })),
-      h('figcaption', h('b', 'Wireframe'),
-        h('span', !wire ? 'Not drawn for this state' : wireNote({ raw, sameAs, under }, c, { long: true }) || (c.points ? `${c.points} pt` : ''))));
-    const shotFig = built.shot && mode !== 'wire' ? h('figure.ly-fig.built',
-      h('div.ly-hold', shotImage(e, c, built.shot)),
-      h('figcaption', h('b', 'Built'), h('span', built.shot),
-        built.compare ? h('a.lk', { href: fileUrl(ctx.state.get(), built.compare), target: '_blank', rel: 'noopener' }, 'Comparison sheet') : null)) : null;
-    const notYet = !built.shot ? h('p.ly-notbuilt', h('i'), 'Not built yet. After a build and a review, the app’s screenshot shows here beside the wireframe.') : null;
-
-    clear(main, h('div.ly-figs', wireFig, shotFig), notYet);
-    clear(others, data.cols.filter((x) => x.key !== c.key).map((x) => h('button.ly-other', {
-      type: 'button', data: { col: x.key }, onclick: () => go(screenId, x.key), title: `Show ${x.name} large`,
-    }, h('span.ly-ofw', frame(data.layout, e, x, 4)), h('span.ly-ocap', h('b', x.device), h('span', x.label), builtOf(data.files, e.id, x).shot ? h('em.ly-builtmark', 'Built') : null))));
-
+    paintFrames({ swFlat });
+    paintOthers();
     fit();
-    const big = main.querySelector('.lx-frame.big > *');
+    const big = posedFrame.firstElementChild;
     if (from && big) fly(big, from);
     else if (dir && !reducedMotion()) {
-      for (const f of [...main.querySelectorAll('.ly-hold'), ...others.children]) {
-        f.animate([{ opacity: 0, transform: `translateX(${dir * 34}px) scale(.97)`, filter: 'blur(7px)' }, { opacity: 1, transform: 'none', filter: 'blur(0)' }],
+      for (const node of [flatHold, posedHold, ...others.children]) {
+        if (node.closest('[hidden]')) continue;
+        node.animate([{ opacity: 0, transform: `translateX(${dir * 34}px) scale(.97)`, filter: 'blur(7px)' }, { opacity: 1, transform: 'none', filter: 'blur(0)' }],
           { duration: travel.T * 1000, easing: travel.css, fill: 'backwards' });
       }
     }
@@ -140,45 +358,95 @@ export function createCloseUp({ ctx, host, right, onBack, onPlace }) {
     return img;
   }
 
-  /** Sizes the large frame, the screenshot beside it and the small ones to the room there is. */
+  /**
+   * Sizes the flat screen and the 3D posed device frame cleanly side-by-side.
+   * The 3D device frame's em scale is derived from maxDeviceSize(targetId) across ALL poses
+   * of that device so the physical hardware never jumps in scale while folding or turning.
+   */
   function fit() {
-    if (!data || !main.clientWidth) return;
+    if (!data || !main.clientWidth || !targetId || !poseId) return;
     const e = entry();
     if (!e) return;
-    const c = col();
-    const s = sizeOf(c);
-    const mode = stage.dataset.view;
+    const mode = stage.dataset.view || 'flat';
     const style = getComputedStyle(main);
     const w = main.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-    const note = main.querySelector('.ly-notbuilt')?.offsetHeight ?? 0;
-    const hgt = main.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom) - 34 - (note ? note + 6 : 0);
-    const img = main.querySelector('.ly-shot');
-    let ratio = s.w / s.h; // of the screenshot, until it says otherwise
-    if (img?.naturalWidth) ratio = img.naturalWidth / img.naturalHeight;
-    const across = mode === 'both' ? s.w + s.h * ratio * 0.95 : mode === 'built' ? s.h * ratio : s.w;
-    const size = Math.max(3, Math.min((w - (mode === 'both' ? 24 : 0)) / across, hgt / s.h, 22));
-    const big = main.querySelector('.lx-frame.big');
-    if (big) big.style.fontSize = `${size}px`;
-    if (img) { img.style.height = `${size * s.h * 0.955}px`; img.style.maxWidth = `${mode === 'both' ? w - s.w * size - 24 : w}px`; }
+    const note = notYet.hidden ? 0 : notYet.offsetHeight;
+    const hgt = Math.max(160, main.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom) - 42 - (note ? note + 8 : 0));
+
+    const maxSz = maxDeviceSize(targetId);
+    const curSz = sizeOf({ target: targetId, state: poseId });
+
+    if (mode === 'flat') {
+      const geo = flatGeo(targetId, poseId);
+      const stacked = w < 520;
+      figs.classList.toggle('stacked', stacked);
+      if (stacked) {
+        const eachH = Math.max(120, (hgt - 54) / 2);
+        const posedEm = Math.max(2.6, Math.min(w / maxSz.w, eachH / maxSz.h, 12));
+        const flatEm = Math.max(2.6, Math.min(w / geo.W, eachH / geo.H, 12));
+        posedFrame.style.fontSize = `${posedEm.toFixed(3)}px`;
+        posedHold.style.minWidth = '';
+        posedHold.style.minHeight = `${(curSz.h * posedEm).toFixed(1)}px`;
+        flatHold.style.minHeight = '';
+        const fl = flatHold.querySelector('.lx-flat');
+        if (fl) fl.style.fontSize = `${flatEm.toFixed(3)}px`;
+      } else {
+        // Stable em scale across all poses of this device (prototype's renderStudio rule).
+        const posedBoxMaxW = (w - FIG_GAP) * 0.52;
+        const posedEm = Math.max(2.6, Math.min(posedBoxMaxW / maxSz.w, hgt / maxSz.h, 12.5));
+        posedFrame.style.fontSize = `${posedEm.toFixed(3)}px`;
+        const curPosedW = curSz.w * posedEm;
+        const reservePosedW = Math.max(curPosedW, Math.min(posedBoxMaxW, maxSz.w * posedEm * 0.82));
+        posedHold.style.minWidth = `${Math.round(Math.min(posedBoxMaxW, maxSz.w * posedEm * 0.62))}px`;
+
+        const flatAvailW = Math.max(120, w - FIG_GAP - reservePosedW);
+        const flatEm = Math.max(2.6, Math.min(flatAvailW / geo.W, hgt / geo.H, 13.5));
+        const fl = flatHold.querySelector('.lx-flat');
+        if (fl) fl.style.fontSize = `${flatEm.toFixed(3)}px`;
+
+        // Share one vertical band so both figures center cleanly and captions share a baseline.
+        const bandH = `${Math.round(Math.min(hgt, Math.max(curSz.h * posedEm, geo.H * flatEm)))}px`;
+        posedHold.style.minHeight = bandH;
+        flatHold.style.minHeight = bandH;
+      }
+    } else {
+      figs.classList.remove('stacked');
+      posedHold.style.minWidth = '';
+      posedHold.style.minHeight = '';
+      flatHold.style.minHeight = '';
+      const img = shotHold.querySelector('.ly-shot');
+      let ratio = curSz.w / curSz.h;
+      if (img?.naturalWidth) ratio = img.naturalWidth / img.naturalHeight;
+      const across = mode === 'both' ? maxSz.w + maxSz.h * ratio * 0.95 : maxSz.h * ratio;
+      const em = Math.max(3, Math.min((w - (mode === 'both' ? 24 : 0)) / across, hgt / maxSz.h, 16));
+      posedFrame.style.fontSize = `${em.toFixed(3)}px`;
+      if (img) {
+        img.style.height = `${(em * curSz.h * 0.955).toFixed(1)}px`;
+        img.style.maxWidth = `${(mode === 'both' ? w - curSz.w * em - 24 : w).toFixed(1)}px`;
+      }
+    }
+
     for (const b of others.querySelectorAll('.ly-other')) {
       const x = data.cols.find((k) => k.key === b.dataset.col);
+      if (!x) continue;
       const row = getComputedStyle(others).flexDirection === 'row';
-      const n = data.cols.length - 1;
-      const boxW = row ? Math.min(170, (others.clientWidth - 24 - 10 * n) / n - 12) : others.clientWidth - 36;
-      const boxH = row ? others.clientHeight - 56 : Math.min(210, (others.clientHeight - 24) / n - 52);
+      const n = Math.max(1, others.children.length);
+      const boxW = row ? Math.min(160, (others.clientWidth - 24 - 10 * n) / n - 12) : others.clientWidth - 36;
+      const boxH = row ? others.clientHeight - 56 : Math.min(190, (others.clientHeight - 24) / n - 52);
       const os = sizeOf(x);
-      b.querySelector('.lx-frame').style.fontSize = `${Math.max(1.6, Math.min(boxW / os.w, boxH / os.h))}px`;
+      b.querySelector('.lx-frame').style.fontSize = `${Math.max(1.6, Math.min(boxW / os.w, boxH / os.h)).toFixed(3)}px`;
     }
     placeRings();
   }
 
-  /** The large frame travels from where it was clicked. */
+  /** The large frame travels from where it was clicked on the board. */
   function fly(node, from) {
     if (reducedMotion() || !from?.width) return;
     const to = node.getBoundingClientRect();
     if (!to.width) return;
     const sx = from.width / to.width;
-    const dx = from.left + from.width / 2 - (to.left + to.width / 2), dy = from.top + from.height / 2 - (to.top + to.height / 2);
+    const dx = from.left + from.width / 2 - (to.left + to.width / 2);
+    const dy = from.top + from.height / 2 - (to.top + to.height / 2);
     node.animate([{ transform: `translate(${dx}px, ${dy}px) scale(${sx})`, filter: 'blur(2px)' }, { transform: 'none', filter: 'blur(0)' }],
       { duration: travel.T * 1000, easing: travel.css });
   }
@@ -192,9 +460,15 @@ export function createCloseUp({ ctx, host, right, onBack, onPlace }) {
     const found = id ? [...stage.querySelectorAll(`[data-part="${CSS.escape(id)}"]`)] : [];
     const boxes = [];
     for (const node of found) {
+      if (node.closest('[hidden]')) continue;
       let { left, top, right: r, bottom } = node.getBoundingClientRect();
       const clip = node.closest('.dv-region')?.getBoundingClientRect();
-      if (clip) { left = Math.max(left, clip.left); top = Math.max(top, clip.top); r = Math.min(r, clip.right); bottom = Math.min(bottom, clip.bottom); }
+      if (clip) {
+        left = Math.max(left, clip.left);
+        top = Math.max(top, clip.top);
+        r = Math.min(r, clip.right);
+        bottom = Math.min(bottom, clip.bottom);
+      }
       if (r - left < 1 || bottom - top < 1) continue;
       const small = Boolean(node.closest('.ly-other'));
       const pad = small ? 1 : 3;
@@ -211,7 +485,6 @@ export function createCloseUp({ ctx, host, right, onBack, onPlace }) {
       if (fresh) { void ring.offsetWidth; ring.style.transition = ''; }
       ring.classList.add('on');
     });
-    // the name travels with the first large outline
     const first = boxes.find((b) => !b.small);
     let tag = stage.querySelector('.ly-ringtag');
     const name = id ? right.querySelector(`[data-id="${CSS.escape(id)}"]`)?.dataset.name : null;
@@ -227,11 +500,10 @@ export function createCloseUp({ ctx, host, right, onBack, onPlace }) {
 
   let settling = 0;
   function settleRings() {
-    // frames are still moving for a moment: follow them
     for (const r of rings.children) r.classList.remove('on');
     stage.querySelector('.ly-ringtag')?.classList.remove('on');
     clearTimeout(settling);
-    settling = setTimeout(placeRings, reducedMotion() ? 0 : 430);
+    settling = setTimeout(placeRings, reducedMotion() ? 0 : 480);
   }
 
   function mark() {
@@ -305,39 +577,68 @@ export function createCloseUp({ ctx, host, right, onBack, onPlace }) {
     const to = (data.layout.flows ?? []).filter((f) => f.from === e.id);
     const from = (data.layout.flows ?? []).filter((f) => f.to === e.id);
     if (!to.length && !from.length) return null;
-    const row = (f, other, lead) => h('li', h('button.ly-flow', { type: 'button', onclick: () => go(other, colKey, { dir: lead === 'to' ? 1 : -1 }) },
+    const row = (f, other, lead) => h('li', h('button.ly-flow', { type: 'button', onclick: () => go(other, targetId, poseId, { dir: lead === 'to' ? 1 : -1 }) },
       h('span', f.action), h('b', lead === 'to' ? `to ${name(other)}` : `from ${name(other)}`)));
     return h('div.sec', { style: { '--d': 3 } },
       to.length ? [h('h4', 'From here'), h('ul.ly-flows', to.map((f) => row(f, f.to, 'to')))] : null,
       from.length ? [h('h4', { class: { second: to.length > 0 } }, 'How you get here'), h('ul.ly-flows', from.map((f) => row(f, f.from, 'from')))] : null);
   }
 
+  function poseSection() {
+    const sum = poseSummary(targetId, poseId);
+    const sp = sum.safePt;
+    const hasSafe = sp && (sp.t || sp.r || sp.b || sp.l);
+    return h('div.sec.ly-pose-sec', { style: { '--d': 1 } },
+      h('div.sec-k', h('span', sum.targetName), sum.alias ? h('span.tag', sum.alias) : null),
+      h('h4', sum.label),
+      h('p',
+        `${sum.dim}${sum.cls ? `, ${sum.cls}` : ''}.`,
+        sum.hinge && sum.hinge.status === 'partially open'
+          ? [' Hinge at ', `${sum.hinge.angle.v}°`, h(`i.ly-srcg.${sum.hinge.angle.src}`, sum.hinge.angle.src)]
+          : null),
+      h('dl.kvl.ly-hw',
+        sum.displays.map((d) => [
+          h('dt', d.id[0].toUpperCase() + d.id.slice(1)),
+          h('dd.mono', `${d.pt.w} × ${d.pt.h} ${d.unit || sum.unit}`, h(`i.ly-srcg.${d.src}`, d.src)),
+        ]),
+        hasSafe ? [h('dt', 'Safe area'), h('dd.mono', `t ${sp.t}, r ${sp.r}, b ${sp.b}, l ${sp.l} ${sum.unit}`, sum.safeSrc ? h(`i.ly-srcg.${sum.safeSrc}`, sum.safeSrc) : null)] : null,
+        sum.fold?.width?.v ? [h('dt', 'Folding region'), h('dd.mono', `${sum.fold.width.v} ${sum.fold.width.unit} wide`, h(`i.ly-srcg.${sum.fold.width.src}`, sum.fold.width.src))] : null,
+        sum.posture ? [h('dt', 'Posture'), h('dd.mono', sum.posture)] : null),
+      sum.rules.length
+        ? h('details.ly-rules',
+          h('summary', `Platform rules (${sum.rules.length})`),
+          h('ul.ly-ru', sum.rules.map((x) => h(`li.${x.src}`,
+            x.t,
+            x.src !== 'published' ? h(`i.ly-srcg.${x.src}`, x.src) : null,
+            x.url ? h('a', { href: x.url, target: '_blank', rel: 'noopener' }, hostOf(x.url)) : null))))
+        : null);
+  }
+
   function paintRight(fresh) {
     const e = entry();
     if (!e) return;
-    const c = col();
-    const { raw, under, wire } = wireOf(data.layout, e, c);
+    const { raw, under, wire } = wireForPose(data.layout, e, targetId, poseId);
     const own = partsOf(data.layout, raw);
-    const beneath = under ? partsOf(data.layout, wireOf(data.layout, under, c).wire).filter((p) => !own.some((o) => o.id === p.id)) : [];
+    const beneath = under ? partsOf(data.layout, wireForPose(data.layout, under, targetId, poseId).wire).filter((p) => !own.some((o) => o.id === p.id)) : [];
     const built = data.cols.map((x) => ({ x, ...builtOf(data.files, e.id, x) }));
     const nBuilt = built.filter((b) => b.shot).length;
     if (fresh && e.scenarios.length === 1) openScenarios.add(e.scenarios[0]);
     const scroll = right.scrollTop;
     right.classList.toggle('quiet', !fresh);
-    // a part is "not on screen" when no element of this state's drawing carries its id
     const drawn = new Set([...main.querySelectorAll('[data-part]')].map((n) => n.dataset.part));
-    const wired = Boolean(main.querySelector('.lx-frame.big'));
+    const wired = Boolean(main.querySelector('.lx-frame.big, .lx-flat'));
     const here = (id) => !wired || drawn.has(id) || !wire;
     clear(right,
       h('div.sec',
         h('div.sec-k', h('span', 'Screen'), h('code.ly-route', e.route)),
         h('h3', e.name),
         h('p', e.setup ? e.setup : 'Shown with the sample data as it is.'),
-        raw?.over ? h('p', `${overKind(raw) === 'Alert' ? 'An' : 'A'} ${overKind(raw).toLowerCase()} over `, under ? h('button.lk', { type: 'button', onclick: () => go(under.id, colKey, { dir: -1 }) }, under.name) : h('b', raw.over), '.') : null),
-      h('div.sec', { style: { '--d': 1 } },
+        raw?.over ? h('p', `${overKind(raw) === 'Alert' ? 'An' : 'A'} ${overKind(raw).toLowerCase()} over `, under ? h('button.lk', { type: 'button', onclick: () => go(under.id, targetId, poseId, { dir: -1 }) }, under.name) : h('b', raw.over), '.') : null),
+      poseSection(),
+      h('div.sec', { style: { '--d': 2 } },
         h('h4', `Covers ${plural(e.scenarios.length, 'scenario')}`),
         h('ul.ly-scs', [...e.scenarios].sort((a, b) => (data.index.get(a)?.n ?? 999) - (data.index.get(b)?.n ?? 999)).map(scenarioRow))),
-      h('div.sec', { style: { '--d': 2 } },
+      h('div.sec', { style: { '--d': 3 } },
         h('h4', own.length ? `${plural(own.length, 'part')} ${raw?.over ? `in the ${overKind(raw).toLowerCase()}` : 'on this screen'}` : 'Parts'),
         own.length ? h('div.ly-parts', own.map((p) => partRow(p, here(p.id)))) : h('p', wire ? 'No part on this screen has a name.' : 'Nothing is drawn for this state.'),
         beneath.length ? h('details.ly-beneath', h('summary', `${plural(beneath.length, 'part')} underneath, from ${under.name}`), h('div.ly-parts', beneath.map((p) => partRow(p, here(p.id))))) : null),
@@ -348,7 +649,7 @@ export function createCloseUp({ ctx, host, right, onBack, onPlace }) {
           ? h('p', `${nBuilt} of ${plural(data.cols.length, 'state')} of this screen ${nBuilt === 1 ? 'has' : 'have'} a screenshot.`)
           : h('p', 'No screenshot of this screen yet. A build writes the code, and a review runs the app and captures each route in each state.'),
         nBuilt ? null : h('button.lk.ly-golink', { type: 'button', onclick: () => ctx.frame.go('backlog') }, 'Go to the backlog')),
-      h('div.sec-act', h('button.btn.wide', { type: 'button', onclick: () => onBack() }, 'Back to the board')));
+      h('div.sec-act', h('button.btn.wide', { type: 'button', onclick: () => { player.stop(); onBack(); } }, 'Back to the board')));
     if (!fresh) right.scrollTop = scroll;
     else right.scrollTop = 0;
   }
@@ -359,17 +660,28 @@ export function createCloseUp({ ctx, host, right, onBack, onPlace }) {
   offs.push(
     keys('ArrowLeft', () => on() && step(-1)),
     keys('ArrowRight', () => on() && step(1)),
-    keys('ArrowUp', () => on() && stepState(-1)),
-    keys('ArrowDown', () => on() && stepState(1)));
+    keys('ArrowUp', () => on() && stepPose(-1)),
+    keys('ArrowDown', () => on() && stepPose(1)),
+    keys('g', () => on() && toggleGuides()));
 
   return {
     el,
     get screen() { return screenId; },
-    get col() { return colKey; },
+    get col() { return targetId && poseId ? `${targetId}/${poseId}` : null; },
     show(next, s, c, from = null) {
       data = next;
+      const parsed = parseCol(c);
+      const sameScreen = screenId === s;
+      const sameTarget = targetId === parsed.target;
+      if (sameScreen && sameTarget && poseId && poseId !== parsed.state) {
+        setPose(parsed.state);
+        return;
+      }
+      player.stop();
       screenId = s;
-      colKey = c;
+      targetId = parsed.target;
+      poseId = parsed.state;
+      lastPoseByTarget.set(targetId, poseId);
       pinned = hovered = null;
       openScenarios.clear();
       paintStage({ from });
@@ -390,9 +702,11 @@ export function createCloseUp({ ctx, host, right, onBack, onPlace }) {
       return true;
     },
     destroy() {
+      player.stop();
       ro.disconnect();
       clearTimeout(settling);
       offs.forEach((off) => off());
+      poseBar.destroy();
       el.remove();
     },
   };
