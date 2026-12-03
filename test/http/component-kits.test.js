@@ -6,7 +6,8 @@ import { kitCheckProblems } from '../../src/core/kit-checks.js';
 import { renderBrief, renderSpec } from '../../src/core/render.js';
 import { readKitRevision, storeRevision, trialKit } from '../../src/server/component-kits.js';
 import { projectId } from '../../src/server/http.js';
-import { kitRegions } from '../../src/server/kit-measure.js';
+import { kitRegions, measureKit } from '../../src/server/kit-measure.js';
+import { findBrowser } from '../../src/server/raster.js';
 import { buildPrompt } from '../../src/server/prompt.js';
 import { exportOutputs, runPipeline } from '../../src/server/pipeline.js';
 import { addProject, readProject, readRecord, writeProjectFile } from '../../src/server/store.js';
@@ -219,4 +220,49 @@ test('trial geometry and attribution reach layout sheets and exports, and ending
   await exportOutputs(restored);
   assert.equal(readOut(restored, 'out/record.json'), savedExport);
   assert.equal(readOut(restored, 'out/spec.md'), savedSpec);
+});
+
+let noBrowser = false;
+try { findBrowser(); } catch (error) { noBrowser = error.message; }
+
+test('kitRegions skips non-content chrome rails and keeps every content pane', () => {
+  const duoStates = ['closed', 'closed-landscape', 'open-landscape', 'book', 'tent', 'split-view'];
+  const duoRegions = kitRegions(kit, { targets: [{ id: 'duo', states: duoStates }] });
+  assert.deepEqual(duoRegions.map((r) => `${r.state}/${r.id}`), [
+    'closed/cover',
+    'closed-landscape/cover',
+    'open-landscape/main',
+    'book/left',
+    'book/right',
+    'tent/cover',
+    'split-view/right',
+  ]);
+  const winKit = { ...kit, platform: 'windows' };
+  const winRegions = kitRegions(winKit, { targets: [{ id: 'windows', states: ['default', 'medium', 'narrow'] }] });
+  assert.deepEqual(winRegions.map((r) => `${r.state}/${r.id}`), [
+    'default/nav',
+    'default/main',
+    'medium/main',
+    'narrow/main',
+  ]);
+});
+
+test('buttons and fields pass Measurable on iPhone Duo states while a real overflow still fails', { skip: noBrowser, timeout: 60000 }, async () => {
+  const buttonsAndFields = {
+    ...kit,
+    id: 'team-controls-r1',
+    facts: { ...kit.facts, 'field-width': shipped.facts['field-width'] },
+    catalog: [
+      kit.catalog[0],
+      { ...shipped.catalog.find((part) => part.node === 'field'), name: 'Input', built_with: 'Atlas.Input', kind: 'design-system' },
+    ],
+  };
+  const regions = kitRegions(buttonsAndFields, { targets: [{ id: 'duo', states: ['closed', 'open-landscape', 'book', 'split-view'] }] });
+  const ok = await measureKit(buttonsAndFields, regions);
+  assert.deepEqual({ style: ok.style, moves: ok.moves, sizing: ok.sizing }, { style: [], moves: [], sizing: [] });
+
+  const tooWide = structuredClone(buttonsAndFields);
+  tooWide.facts['control-width'] = { ...tooWide.facts['control-width'], v: 360 };
+  const bad = await measureKit(tooWide, kitRegions(tooWide, { targets: [{ id: 'duo', states: ['closed'] }] }));
+  assert.ok(bad.sizing.some((line) => /duo\/closed\/cover.*does not fit in the 350 × 438 pt pane/.test(line)), bad.sizing.join('\n'));
 });

@@ -19,9 +19,16 @@ export function kitRegions(kit, settings) {
     return (pick.states ?? target.states.slice(0, 1).map((s) => s.id)).map((state) => ({ target: target.id, state }));
   });
   const unit = { ios: 'pt', android: 'dp', web: 'px', mac: 'pt', windows: 'px', desktop: 'px' }[kit.platform];
+  // Regions that hold screen content in wire.js place(): skip system chrome rails (iPhone Duo vertical
+  // strip, compact icon-only nav rails under 160 wide) and the other app's half in Split View.
+  const contentRegion = (region, all) => region.unit === unit
+    && region.role !== 'strip'
+    && !(region.id === 'left' && all.some((other) => other.id === 'strip-left'))
+    && !((region.id === 'sidebar' || region.id === 'nav') && region.w < 160);
   const regions = ({ target, state }) => {
     try {
-      return DV.viewport(target, state).regions.filter((region) => region.unit === unit).map((region) => ({ ...region, target, state }));
+      const all = DV.viewport(target, state).regions;
+      return all.filter((region) => contentRegion(region, all)).map((region) => ({ ...region, target, state }));
     } catch { return [{ target, state }]; }
   };
   const applicable = wanted.flatMap(regions);
