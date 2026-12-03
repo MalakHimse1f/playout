@@ -65,6 +65,8 @@ Adapt by size class and available width, never by device name or screen size con
   plain value (`isWide`). Inside a pane the width is compact again: a list in a pane that reads the
   size class itself acts as on a phone, pushes the detail into its own pane and marks no row as
   selected. With panes, a tap on a row sets the selection and the other pane shows it; nothing is pushed.
+- Keep one selection for both layouts. Closed, it is the page open on the stack. Open, it is what
+  the second pane shows. Then folding and unfolding both keep it.
 - Folding and unfolding changes the size class while the app runs. State that must survive it (an
   open sheet, its draft, the selected tab or row) is `@State` above the view that picks the layout,
   never inside one branch.
@@ -94,9 +96,9 @@ order has a screenshot in every state, and you looked at each one against its wi
   anchors the card to that view and chooses its side.
 - The card of a confirmation shows no Cancel button. A tap outside it cancels. Keep
   `Button("Cancel", role: .cancel)` in the code.
-- `PlaceholderScreen` stands in for routes nothing has built. The order that builds the last of them
-  makes an unknown route show `/` and deletes the file with this command, exactly as written:
-  `rm App/Screens/PlaceholderScreen.swift`. No other `rm` is allowed.
+- `PlaceholderScreen` stands in for routes nothing has built. When your order leaves no route in
+  `RootView` that shows it, make an unknown route show `/` and delete the file with this command,
+  exactly as written: `rm App/Screens/PlaceholderScreen.swift`. No other `rm` is allowed.
 - No new dependency. No protocol, generic or wrapper with one use. No options nobody asked for.
 - Small files. Logic in plain functions with tests; views stay thin.
 - No comments that restate the code.
