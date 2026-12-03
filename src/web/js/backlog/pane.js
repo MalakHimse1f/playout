@@ -117,7 +117,7 @@ export function summaryPane(model, ctx) {
         ctx.files.has('out/backlog.json') ? h('a.lk', { href: ctx.files.url('out/backlog.json'), download: 'backlog.json' }, 'Download backlog.json') : null,
         ctx.files.has('out/spec.md') ? h('a.lk', { href: ctx.files.url('out/spec.md'), target: '_blank', rel: 'noopener' }, 'The spec') : null,
         ctx.files.has('out/slice.feature') ? h('a.lk', { href: ctx.files.url('out/slice.feature'), target: '_blank', rel: 'noopener' }, '.feature') : null,
-        isOwner(s.me) ? h('button.lk', { type: 'button', onclick: ctx.export }, ctx.files.has('out/backlog.json') ? 'Export again' : 'Export the files') : null),
+        isOwner(s.me) ? h('button.lk', { type: 'button', onclick: ctx.export }, 'Export the files') : null),
       isOwner(s.me) && !live ? h('p.bl-after', 'Did the slice change? ', h('button.lk', { type: 'button', onclick: ctx.planAgain }, 'Plan again')) : null),
     h('div.sec-act',
       model.done === model.items.length
@@ -202,8 +202,8 @@ function orderFile(item, ctx) {
           h('button.btn.sm', { type: 'button', onclick: () => ctx.readOrder(item, path) }, icon('doc'), 'Read'),
           h('button.btn.sm', { type: 'button', onclick: () => ctx.copyOrder(item, path) }, 'Copy'),
           h('a.btn.sm', { href: ctx.files.url(path), target: '_blank', rel: 'noopener' }, 'Open')),
-        h('p.bl-after', 'As written at the last export. ', isOwner(ctx.s.me) ? h('button.lk', { type: 'button', onclick: ctx.export }, 'Export again') : null)]
-      : [h('p', 'Not exported yet.'), isOwner(ctx.s.me) ? h('div.bl-act', h('button.btn.sm', { type: 'button', onclick: ctx.export }, 'Export the files')) : null]);
+        h('p.bl-after', 'As last written to the feature folder. ', isOwner(ctx.s.me) ? h('button.lk', { type: 'button', onclick: ctx.export }, 'Export the files') : null)]
+      : [h('p', 'Not written yet.'), isOwner(ctx.s.me) ? h('div.bl-act', h('button.btn.sm', { type: 'button', onclick: ctx.export }, 'Export the files')) : null]);
 }
 
 export function orderPane(item, model, ctx) {

@@ -5,6 +5,7 @@ import { api } from '../api.js';
 import { routingFor } from '../state.js';
 import { dialog, h, modKey, plural, toast } from '../ui.js';
 import { agentsState, providerName } from '../steps/common.js';
+import { confirmAccept, confirmHandOff } from '../layout/handoff.js';
 import { amount, buildBatches } from './model.js';
 
 export const CHECKS = ['build', 'test', 'screens'];
@@ -98,12 +99,8 @@ export async function planAgain(s, actions) {
   if (ok) await actions.run({ stage: 'plan' });
 }
 
-export async function handOff(actions) {
-  if (await actions.applyOp('handOff')) toast('Handed off. It waits for engineering to accept it.');
-}
-export async function accept(actions) {
-  if (await actions.applyOp('accept')) toast('Accepted. The work orders are released.');
-}
+export const handOff = (actions, view) => confirmHandOff(actions, view);
+export const accept = (actions, view) => confirmAccept(actions, view);
 
 /** The state a held or finished order returns to, as record.js would queue it. */
 function releasedState(record, order) {

@@ -6,6 +6,7 @@ import { renderBrief, renderFeature } from '/core/render.js';
 import { api } from '../api.js';
 import { clear, dialog, h, icon, modKey, plural, relTime, seatName, toast } from '../ui.js';
 import { aboutTemplate, fileUrl, playbookPath } from './model.js';
+import { commentWords } from './names.js';
 
 const FIX = {
   facts: ['decide', 'Fix in Decide'], open: ['decide', 'Fix in Decide'], allowance: ['scope', 'Fix in Scope'],
@@ -43,6 +44,30 @@ export async function copy(text, what) {
   }
 }
 
+/** Says what a hand-off will lock and what is assumed, then hands off. Resolves true when it was done. */
+export async function confirmHandOff(actions, view) {
+  const done = await dialog({
+    title: 'Hand off slice 1',
+    sub: `Spec version ${view.specVersion}. The slice is locked, and engineering accepts it or sends one decision back.`,
+    body: h('p.dim', `${plural(view.scenarios[1].length, 'scenario')} to build. ${view.assumptions.length ? `${plural(view.assumptions.length, 'assumption')} for engineering to confirm.` : 'Nothing is assumed.'}`),
+    actions: [{ label: 'Not yet' }, { label: 'Hand it off', primary: true, on: async () => ((await actions.applyOp('handOff')) ? true : null) }],
+  });
+  if (done) toast('Handed off. The slice is locked.');
+  return Boolean(done);
+}
+
+/** Says whose name goes on what, then accepts. Resolves true when it was done. */
+export async function confirmAccept(actions, view) {
+  const done = await dialog({
+    title: 'Accept slice 1',
+    sub: `Spec version ${view.record.handoff.version}, handed off by ${view.record.handoff.by}. Your name goes on it and the work orders can start.`,
+    body: h('p.dim', view.assumptions.length ? `You are also taking on ${plural(view.assumptions.length, 'assumption')} to confirm.` : 'Nothing is assumed.'),
+    actions: [{ label: 'Not yet' }, { label: 'Accept it', primary: true, on: async () => ((await actions.applyOp('accept')) ? true : null) }],
+  });
+  if (done) toast('Accepted. The work orders can start.');
+  return Boolean(done);
+}
+
 /** The one next step for this seat, or null: { label, run, disabled }. */
 export function nextAct(ctx, view, seat, { handOffNow, acceptNow }, settings) {
   const { handoff } = view.record;
@@ -69,7 +94,7 @@ export function createSide({ ctx, el, onComment, onSendBack, onExport, acts }) {
   const open = new Set(); // <details> left open
 
   function readyRow(view, l) {
-    const items = l.pass ? [] : l.detail.split('; ');
+    const items = l.pass ? [] : commentWords(view.record, l.detail).split('; ');
     const comments = l.id === 'comments' ? view.record.comments.filter((c) => c.state === 'open') : [];
     const fix = l.id === 'open' && /question is open on/.test(l.detail) ? ['backlog', 'Fix in the backlog'] : FIX[l.id];
     return h(`li.sp-check${l.pass ? '.pass' : '.fail'}`, { data: { check: l.id }, title: l.pass ? l.detail : null },
@@ -155,7 +180,7 @@ export function createSide({ ctx, el, onComment, onSendBack, onExport, acts }) {
       h('h4', 'Files'),
       have.length || orders.length || wires.length
         ? [
-          h('p.sp-same', exported.same === false ? 'The exported spec is older than what is on screen.' : exported.same ? 'The exported spec matches what is on screen.' : 'Exported files:'),
+          h('p.sp-same', exported.same === false ? 'The spec file is older than what is on screen.' : exported.same ? 'The spec file matches what is on screen.' : 'In the feature folder:'),
           h('ul.sp-files', have.map(([p, note]) => link(p, p.slice(4), note))),
           orders.length ? details('orders', plural(orders.length, 'work order'), h('ul.sp-files', orders.map((p) => link(p, p.slice(11), orderName(p))))) : null,
           wires.length ? details('wires', plural(wires.length, 'wireframe picture'), h('ul.sp-files', wires.map((p) => link(p, p.slice(10))))) : null,
@@ -163,7 +188,7 @@ export function createSide({ ctx, el, onComment, onSendBack, onExport, acts }) {
         : h('p', 'Nothing is exported yet. Export writes the spec, the scenarios, the agent brief, the backlog and the wireframe pictures into the feature folder.'),
       exported.error ? h('p.sp-err', exported.error, aboutTemplate(exported.error) ? [' ', h('a.lk', { href: playbookPath(ctx.frame.projectId) }, 'Open the Playbook')] : null) : null,
       h('button.btn.sm.sp-export', { type: 'button', disabled: !owner || exported.busy, class: { busy: exported.busy }, data: { k: 'export' }, onclick: () => onExport() },
-        exported.busy ? 'Exporting' : have.length ? 'Export again' : 'Export the files', exported.busy ? null : h('kbd', 'E')),
+        exported.busy ? 'Exporting' : exported.done ? 'Export again' : 'Export the files', exported.busy ? null : h('kbd', 'E')),
       owner ? null : h('p.sp-seat', 'Only the owner of this Playout can export.'),
       h('div.sp-copies',
         h('button.btn.sm', { type: 'button', disabled: !text, data: { k: 'copy-spec' }, onclick: () => copy(text, 'The spec') }, 'Copy the spec'),

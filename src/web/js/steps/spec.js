@@ -6,10 +6,11 @@
 import * as R from '/core/record.js';
 import { renderSpec } from '/core/render.js';
 import { stateBlock } from '../chrome.js';
-import { allPass, createSide, dayOf, exportFiles, nextAct, released } from '../layout/handoff.js';
+import { allPass, confirmAccept, confirmHandOff, createSide, dayOf, exportFiles, nextAct, released } from '../layout/handoff.js';
 import { jump, takeJump } from '../layout/jump.js';
 import { block, fenceBlock, inline, listBlock, outline as readSpec, tableBlock } from '../layout/markdown.js';
 import { aboutTemplate, columns, fileUrl, frame as drawn, playbookPath, screensFor, sizeOf } from '../layout/model.js';
+import { specShown, subjectWords } from '../layout/names.js';
 import { compose, threadCard, threadsAbout } from '../layout/threads.js';
 import { clear, dialog, enter, footingTag, h, icon, keys, plural, popover, reducedMotion, toast } from '../ui.js';
 import { isOwnTemplate, templateName } from './common.js';
@@ -40,7 +41,7 @@ export default {
   mount(ctx) {
     const { left, center, right, state, actions, frame } = ctx;
     const drafts = new Map();                      // replies being written
-    const exported = { busy: false, error: null, same: null };
+    const exported = { busy: false, error: null, same: null, done: false };
     let text = null, failure = null;
     let docKey = '', outKey = '', checkedKey = '';
     let nav = [];                                  // [{ id, title, n, sub, note }]
@@ -65,25 +66,11 @@ export default {
 
     // ---------- acts ----------
     async function handOffNow() {
-      const view = state.get().view;
-      const ok = await dialog({
-        title: 'Hand off slice 1',
-        sub: `Spec version ${view.specVersion}. The slice is locked, and engineering accepts it or sends one decision back.`,
-        body: h('p.dim', `${plural(view.scenarios[1].length, 'scenario')} to build. ${view.assumptions.length ? `${plural(view.assumptions.length, 'assumption')} for engineering to confirm.` : 'Nothing is assumed.'}`),
-        actions: [{ label: 'Not yet' }, { label: 'Hand it off', primary: true, on: async () => ((await actions.applyOp('handOff')) ? true : null) }],
-      });
-      if (ok) { toast('Handed off. The slice is locked.'); doc.scrollTo({ top: 0, behavior: reducedMotion() ? 'instant' : 'smooth' }); }
+      if (await confirmHandOff(actions, state.get().view)) doc.scrollTo({ top: 0, behavior: reducedMotion() ? 'instant' : 'smooth' });
     }
 
     async function acceptNow() {
-      const view = state.get().view;
-      const ok = await dialog({
-        title: 'Accept slice 1',
-        sub: `Spec version ${view.record.handoff.version}, handed off by ${view.record.handoff.by}. Your name goes on it and the work orders can start.`,
-        body: h('p.dim', view.assumptions.length ? `You are also taking on ${plural(view.assumptions.length, 'assumption')} to confirm.` : 'Nothing is assumed.'),
-        actions: [{ label: 'Not yet' }, { label: 'Accept it', primary: true, on: async () => ((await actions.applyOp('accept')) ? true : null) }],
-      });
-      if (ok) toast('Accepted. The work orders can start.');
+      await confirmAccept(actions, state.get().view);
     }
 
     const decisionChoices = (view) => view.scenarios[1].map((s, i) => ({ ref: s.id, label: `${i + 1}. ${s.title.replace(/\.$/, '')}` }));
@@ -110,6 +97,7 @@ export default {
         const reply = await exportFiles(ctx);
         await actions.refreshFeature();
         exported.same = null;
+        exported.done = true;
         checkedKey = '';
         toast(`Exported ${plural(reply.files.length, 'file')}`);
       } catch (error) {
@@ -322,7 +310,7 @@ export default {
     // ---------- the document ----------
     function buildDoc(view) {
       const record = view.record;
-      const spec = readSpec(text);
+      const spec = readSpec(specShown(record, text));
       nav = [{ id: 'sp-top', title: record.title }];
       const intro = spec.intro.slice();
       const take = (test) => {
@@ -373,7 +361,7 @@ export default {
       if (elsewhere.length) {
         nav.push({ id: 'sp-comments', title: 'Other comments', n: elsewhere.length });
         sections.push(h('section.sp-sec', { id: 'sp-comments', data: { nav: 'sp-comments' } }, h('h2', 'Other comments', h('em', String(elsewhere.length))),
-          elsewhere.map((c) => h('div', h('p.sp-on', `On ${c.on.kind} ${c.on.ref}`), threadCard(ctx, c, drafts)))));
+          elsewhere.map((c) => h('div', h('p.sp-on', `On ${subjectWords(record, c.on.kind, c.on.ref)}`), threadCard(ctx, c, drafts)))));
       }
 
       const moved = record.handoff && record.handoff.version !== view.specVersion;
