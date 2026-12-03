@@ -1,0 +1,32 @@
+{
+  "v": 1,
+  "name": "Habit tracker",
+  "repo": ".",
+  "targets": [
+    { "id": "iphone", "states": ["portrait"], "min_os": "iOS 27" },
+    { "id": "duo", "states": ["closed", "open-landscape"], "min_os": "iOS 27" }
+  ],
+  "kit": "swiftui",
+  "unit": "days",
+  "allowance": { "n": 10, "by": "Lane", "on": "2026-12-03", "route": "words", "basis": "The biggest piece we take in one go without splitting it." },
+  "playbook": {
+    "steps": ["brief", "research", "decide", "scope", "layout", "spec", "backlog"],
+    "facts": ["audience", "outcome", "data", "platforms"],
+    "required_states": ["empty", "error"],
+    "signoff": ["new-infrastructure", "data-model", "privacy"],
+    "template": "gwt",
+    "words": {},
+    "acceptance": true,
+    "inflight": 2,
+    "backers": ["product", "engineering"]
+  },
+  "research": "recall",
+  "routing": {
+    "default": { "provider": "claude", "model": "sonnet", "effort": "medium" }
+  },
+  "checks": {
+    "build": "tools/build.sh",
+    "test": "tools/test.sh",
+    "screens": "node tools/screens.mjs"
+  }
+}

@@ -1,0 +1,213 @@
+# Playout: architecture and contracts
+
+Self-hosted. One Node process, no build step, no database. Agents run through the user's own command line tools.
+
+```
+bin/playout.js            entry: CLI and web server
+src/core/                 pure ESM, no Node APIs. Runs in the server and in the browser.
+  shapes.js               stage output contracts (source of truth)
+  validate.js describe.js shape checks, semantic checks, shape → prompt text
+  record.js               the feature record and every operation on it
+  render.js               record → spec, .feature, work orders, backlog, agent brief
+  plan.js                 work orders → waves and a schedule
+  wire.js                 wireframe JSON → HTML
+src/server/
+  runner/                 run one agent call (Claude, Codex, ACP). Uniform result with tokens and time.
+  store.js prompt.js stage.js pipeline.js build.js review.js raster.js http.js
+src/web/                  the app (static files, ES modules)
+kits/                     devices, components, templates, presets. Same schema as a team's own kits.
+guidance/                 what the agents are told: STEERING.md, wire.md, stages/*.md, judge.md
+skills/playout/           the Claude Code skill that starts a feature from any repo
+scaffolds/, samples/      the sample app's starting point and brief
+```
+
+## 1. Project files
+
+A project is any folder with a `.playout/` folder in it. The registry of known projects is `$PLAYOUT_HOME/projects.json` (`PLAYOUT_HOME` defaults to `~/.playout`). A project with no repository lives in `$PLAYOUT_HOME/projects/<slug>/`.
+
+```
+<project>/
+  AGENTS.md                      the repository's own rules for coding agents (optional, never written by Playout without asking)
+  .playout/
+    PROJECT.md                   what the product is: users, platforms, stack, components. Prose. Read by every stage.
+    AGENTS.md                    how this team wants specs made: format, standards, procedures, words. Prose. Read by every stage.
+    playout.json                 the structured part (below)
+    kits/                        the team's own kits (optional)
+    features/<feature-id>/
+      record.json                the record (section 2)
+      log.jsonl                  append-only: one line per operation
+      out/                       rendered outputs: spec.md, slice.feature, backlog.json, orders/<id>.md, brief.md, record.json copy, screens.json, wires/*.png
+      shots/                     screenshots of the built app
+      compare/                   wireframe beside screenshot
+      metrics.json               one entry per agent call and per check
+```
+
+`playout.json`:
+```json
+{ "v": 1, "name": "Habit tracker", "repo": ".",
+  "targets": [{ "id": "iphone", "states": ["portrait"], "min_os": "iOS 27" }],
+  "kit": "swiftui",
+  "unit": "days",
+  "allowance": { "n": 10, "by": "Lane", "on": "2026-12-03", "route": "words", "basis": "…" },
+  "playbook": { "steps": ["brief","research","decide","scope","layout","spec","backlog"],
+                "facts": ["audience","outcome","data","platforms"],
+                "required_states": ["empty","error"],
+                "signoff": ["new-infrastructure","data-model","privacy"],
+                "template": "gwt", "words": {}, "acceptance": true, "inflight": 2, "backers": ["product","engineering"] },
+  "research": "recall",
+  "routing": { "default": { "provider": "claude", "model": "sonnet", "effort": "medium" },
+               "decisions": { "provider": "claude", "model": "sonnet", "effort": "high", "split": false },
+               "build": { "provider": "claude", "model": "sonnet", "effort": "medium", "mode": "per-order" } },
+  "checks": { "build": "tools/build.sh", "test": "tools/test.sh", "screens": "node tools/screens.mjs" } }
+```
+`routing.<stage>` overrides `routing.default` field by field. `checks` are shell commands run in the repository root; each is optional.
+
+## 2. The record
+
+`record.json` holds what agents produced and what people decided. Agent output is never edited in place; decisions are separate, so a stage can be re-read at any time.
+
+```js
+{ v: 1, id, title, created, updated,
+  brief: { text, size },                       // size: 'feature' | 'improvement' | 'fix'
+  stage: { ground, research, facts, decisions, layout, plan },   // validated stage outputs (shapes.js), each optional
+  facts:   { [factId]: { answer, by, at, state } },              // state: 'confirmed' | 'asked' | 'assumed'
+  choices: { [decisionId]: { option, by, at } },
+  slice:   { [decisionId]: 1 | 2 },            // absent = 1
+  thin:    { [decisionId]: true },             // cut to the thin option in slice 1; the chosen option waits in slice 2
+  prices:  { ["<decision>/<option>"]: { n, by, at, why } },      // an engineer's correction
+  signoffs: [{ decision, option, flag, by, at }],
+  exceptions: [{ by, at, why, over }],
+  extra: { decisions: [], options: { [decisionId]: [] } },       // added later by versions
+  comments: [Comment],
+  handoff: null | { by, at, version, accepted: null | { by, at } },
+  orders: { [orderId]: { state, question? } },                   // state: 'draft'|'waiting'|'ready'|'held'|'question'|'done'
+  runs: [RunEntry] }
+
+Comment  = { id, on: { kind, ref }, kind, author, seat, text, at, replies: [{ author, seat, text, at }],
+             versions: [Version], backing: { product: null|string, engineering: null|string }, state: 'open'|'settled', outcome? }
+             // on.kind: 'part' | 'decision' | 'option' | 'fact' | 'scope' | 'order' | 'screen'
+             // backing values: 'keep' or a version id
+Version  = { id, name, kind: 'new-option'|'other-option'|'cut', decision, option?, pick?, slice?, why, author }
+RunEntry = { stage, at, ok, provider, model, effort, ms, usage: { input, output, cache_read, cache_write, reasoning, total },
+             cost_usd, tries, errors: [string], note? }
+```
+
+Every operation appends to `log.jsonl`: `{ at, by, seat, op, args, before? }`. Seats: `product`, `engineering`, `lead`, `agent`.
+
+## 3. `src/core/record.js` (pure functions; each returns a new record and never mutates)
+
+```js
+newRecord({ id, title, brief, size })
+applyStage(record, stageName, output)            // stores output; clears choices that no longer refer to anything
+confirmFact(record, factId, answerId, who)       // who = { by, seat }
+askFact(record, factId, answerId, who)           // an answer that needs engineering
+choose(record, decisionId, optionId, who)
+setSlice(record, decisionId, 1 | 2, who)         // dependents follow their parent to slice 2
+setThin(record, decisionId, boolean, who)
+reprice(record, decisionId, optionId, n, why, who)        // engineering seat only
+signOff(record, decisionId, optionId, flag, who)          // engineering seat only
+grantException(record, why, who)
+comment / reply / addVersion / back / settle     // see section 2; settle applies the backed version
+handOff(record, who) / accept(record, who)
+setOrderState(record, orderId, state, who)
+
+// derived (never stored)
+effects(record)                                  // every effect of confirmed answers and chosen options
+path(record)                                     // decisions that apply, in order, after needs / adds / drops
+given(record, decision)                          // the Given after `given` effects
+optionView(record, decision, option)             // { cost, ruledOut: null | why, needsSignoff: [flags], chosen, proposed }
+totals(record, project)                          // { slice1, slice2, allowance, unit, over }
+fitCut(record, project)                          // the smallest set of cuts that fits: [{ decision, action: 'thin' | 'later', saves }], or { stuck: true }
+scenarios(record, slice)                         // decided scenarios: { id, kind, title, given, when, then, option, cost, states, screen, flags }
+assumptions(record)                              // every `assumed` footing the slice relies on
+readyCheck(record, project)                      // [{ id, label, pass, detail }]
+specVersion(record)                              // short hash of what slice 1 decided
+```
+Rules that live here: a fact must be confirmed before any decision can be chosen; a ruled-out option cannot be chosen; a change to a decision that is handed off, settled, or has an open comment goes through a version both seats back; agents cannot back.
+
+`fitCut`: while slice 1 is over the allowance, (1) take the chosen option whose switch to its thin option saves the most, where `builds_on` allows it; (2) when no switch is left, move the last `must: false` decision on the path to slice 2 together with the decisions that need it; (3) if still over, `{ stuck: true }`.
+
+`readyCheck` lines: facts confirmed · nothing left open · fits the allowance (or an exception) · sign-offs given · required states filled · every Then present · layouts cover every scenario and every state · footing stated · assumptions listed · no open comment on slice 1.
+
+## 4. Other core modules
+
+```js
+// validate.js
+validate(shape, value)                 // → { ok, errors: [{ path, msg }] }
+checkStage(stageName, output, ctx)     // semantic checks → [{ path, msg }]; ctx = { record, project, catalog }
+// describe.js
+describe(shape)                        // compact text of a shape for a prompt
+// render.js
+renderSpec(record, project)            // Markdown, in the project's template: 'gwt' | 'ears' | 'story' | 'checklist' | a custom template file
+renderFeature(record, project)         // .feature text
+renderOrder(record, project, orderId)  // Markdown with front matter
+renderBacklog(record, project)         // object for backlog.json
+renderBrief(record, project)           // agent brief
+// plan.js
+schedule(orders, { inflight })         // → { waves: [[orderId]], rows: [{ id, start, end, lane }], days }
+// wire.js
+renderScreen(screen, { catalog })      // → HTML string for one region (body, panes, sheet, alert), parts carry data-part
+renderFrame(targetId, stateId, screen, opts)   // → HTML string: the screen inside its device frame
+```
+
+Semantic checks (`checkStage`), at least: ids unique; `proposed` exists; exactly one `thin` option per decision; `builds_on`, `needs` and effect targets exist; a `screen` decision's options all have `wire`; wires use only catalog nodes and valid fields; pane widths add up to 1; every required state has a fill on every option; layout: every scenario is on a screen, every state is drawn or `same_as` a drawn one, every part id used is listed once in `parts`, every listed part is used; plan: every scenario has exactly one order or a note, `waits` exist and have no cycle, every layout screen and part is covered.
+
+## 5. Server modules
+
+```js
+// runner/index.js
+detectProviders()  runAgent({ provider, model, effort, system, prompt, cwd, tools, addDirs, timeoutMs, signal, onEvent })
+// store.js
+listProjects()  addProject(dir, settings)  readProject(dir)  writeProjectFile(dir, name, text)
+listFeatures(dir)  readRecord(dir, id)  saveRecord(dir, record, logEntry)  featureDir(dir, id)
+// prompt.js
+buildPrompt(stageName, { project, record, extra })     // → { system, prompt }
+// stage.js
+runStage(ctx, stageName)       // prompt → runAgent → parse → validate → one repair retry → applyStage → save. Returns RunEntry.
+// pipeline.js
+runPipeline(ctx, { from, to, auto })    // auto: confirm proposed answers, choose proposed options, apply fitCut
+// build.js
+runBuild(ctx)                  // work orders → agents with tools:'write' in the repository. mode: 'per-order' | 'single'
+// review.js
+runChecks(ctx)                 // build, test, screens commands; parts report; wires and compare sheets
+// raster.js
+htmlToPng(html, { width, height, out })     // headless Chrome from the command line
+```
+`ctx = { projectDir, featureId, project, record, routing, onEvent }`.
+
+Stage prompt = `guidance/STEERING.md` + `guidance/stages/<stage>.md` (+ `guidance/wire.md` for stages that draw) as the system text; the user text is the project files, the inputs the stage guide lists, and the output shape from `describe()`.
+
+## 6. Command line
+
+```
+playout                                   start the web app on http://localhost:4747 and open it
+playout serve [--port N] [--share]        --share listens on the network and prints a link with an access key
+playout init <dir> [--name N] [--kit K] [--targets a/b,c/d]
+playout projects
+playout new <dir> --brief <file|text> [--title T] [--id ID]
+playout run <dir> <feature> [--from S] [--to S] [--auto] [--config routing.json]
+playout build <dir> <feature> [--config routing.json]
+playout review <dir> <feature>
+playout export <dir> <feature>
+playout attempt --scaffold <dir> --sample <dir> --out <dir> --config <file>     copy, init, run --auto, build, review; writes attempt.json
+playout providers                         what is installed and signed in
+```
+
+## 7. The project's check commands
+
+`checks.screens` is called as `<command> <path to screens.json>`:
+```json
+{ "out": ".playout/features/<id>/shots", "today": "2026-12-03",
+  "states": [{ "target": "iphone", "state": "portrait" }],
+  "screens": [{ "id": "today", "route": "/today" }] }
+```
+It writes `<out>/<screen>__<target>__<state>.png` and `<out>/shots.json` (`[{ screen, target, state, ok, file, ms, error? }]`).
+
+## 8. An attempt (the measuring loop)
+
+```
+<out>/
+  attempt.json      { id, config, started, ended, ms, tokens, cost_usd, stages: [RunEntry], checks: [{ name, ok, ms }], parts: { found, total }, shots: { ok, total } }
+  brief.md  app/  out/  shots/  compare/  metrics.json  review.json
+  judges/<model>.json
+```
