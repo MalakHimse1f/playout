@@ -62,6 +62,18 @@ export async function compose(actions, { choices, ref = choices[0]?.ref, sending
   return posted ?? null;
 }
 
+const REF_WORD = { open: 'Open comment', settled: 'Settled comment', withdrawn: 'Withdrawn comment', moot: 'Comment that no longer applies' };
+
+/**
+ * The short line under a scenario for a thread that is written out under an earlier one. `at`: that scenario's
+ * number and name. `here`: this one's id, which keeps the line apart from the others when the page is redrawn.
+ */
+export function threadRef(comment, at, here, show) {
+  return h(`p.sp-ref${comment.state === 'open' ? '.open' : ''}`,
+    h('span', `${REF_WORD[comment.state] ?? 'Comment'} from ${comment.author}${comment.pin ? `, at “${comment.pin.label}”` : ''}. `),
+    h('button.lk', { type: 'button', data: { k: `ref:${comment.id}:${here}` }, onclick: show }, at.n ? `In full under scenario ${at.n}` : `In full under “${at.name}”`));
+}
+
 /**
  * One thread as a card in the document. `drafts` (Map comment id → text) keeps a reply being written
  * through repaints.

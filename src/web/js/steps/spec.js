@@ -11,7 +11,7 @@ import { jump, takeJump } from '../layout/jump.js';
 import { block, fenceBlock, inline, listBlock, outline as readSpec, tableBlock } from '../layout/markdown.js';
 import { aboutTemplate, columns, fileUrl, frame as drawn, playbookPath, screensFor, sizeOf } from '../layout/model.js';
 import { specShown, subjectWords } from '../layout/names.js';
-import { compose, threadCard, threadsAbout } from '../layout/threads.js';
+import { compose, threadCard, threadRef, threadsAbout } from '../layout/threads.js';
 import { clear, dialog, enter, footingTag, h, icon, keys, plural, popover, reducedMotion, toast } from '../ui.js';
 import { isOwnTemplate, templateName } from './common.js';
 
@@ -210,7 +210,9 @@ export default {
       }, o.name)));
     }
 
-    function scenarioArticle(view, sub) {
+    // A comment can be about several scenarios, as one on a screen is. It is written out under the first of them,
+    // and the others point there. `written`: comment id → the scenario that has it in full.
+    function scenarioArticle(view, sub, written) {
       const m = /^(\d+)\.\s+(.*)$/.exec(sub.title);
       const n = m ? Number(m[1]) : null;
       let name = m ? m[2] : sub.title;
@@ -246,7 +248,12 @@ export default {
           s ? h('button.btn.quiet.sm.sp-say', { type: 'button', onclick: () => sendBack(s.id), title: 'Comment on this decision' }, view.record.handoff && state.get().me?.seat !== 'product' ? 'Send back' : 'Comment') : null),
         body,
         thumbs(view, s),
-        threads.map((c) => threadCard(ctx, c, drafts)));
+        threads.map((c) => {
+          const at = written.get(c.id);
+          if (at) return threadRef(c, at, id, () => showComment(c));
+          written.set(c.id, { n, name });
+          return threadCard(ctx, c, drafts);
+        }));
       return { article, id, n, name, s };
     }
 
@@ -325,6 +332,7 @@ export default {
       const sections = [], seen = new Set();
       let building = 0, against = 0, confirm = 0;
       const jumps = {};
+      const written = new Map();
       for (const section of spec.sections) {
         let id = `sp-${slug(section.title)}`;
         while (seen.has(id)) id += '-2';
@@ -343,7 +351,7 @@ export default {
         else body = section.blocks.map(block);
         const subs = section.subs.map((sub) => {
           if (!/^Scenarios/.test(title) && !/^\d+\.\s/.test(sub.title)) return h('div.sp-sub', h('h3', sub.title), sub.blocks.map(block));
-          const a = scenarioArticle(view, sub);
+          const a = scenarioArticle(view, sub, written);
           building += 1;
           jumps.scenarios ??= a.id;
           const option = a.s?.option ? view.decisions.find((d) => d.id === a.s.id)?.options.find((o) => o.id === a.s.option)?.name : null;

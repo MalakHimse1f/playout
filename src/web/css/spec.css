@@ -157,6 +157,9 @@
 .sp-version > p code { font-size: var(--fs-l); color: var(--ink); }
 
 /* ---------- comments under what they are about ---------- */
+.sp .sp-ref { margin-top: 14px; font-size: var(--fs-s); line-height: 1.5; color: var(--t3); overflow-wrap: anywhere; }
+.sp .sp-ref.open { color: var(--t2); }
+.sp .sp-ref .lk { font-size: inherit; }
 .sp-thread { margin-top: 16px; padding: 12px 14px 13px; border: 1px solid var(--bd); border-radius: var(--r-l); display: flex; flex-direction: column; gap: 10px; scroll-margin: 40px; animation: pin var(--spring-d) var(--spring) backwards; }
 .sp-thread.open { border-color: var(--ink); }
 .sp-thread.flash { animation: sp-flash 1.6s var(--soft); }
