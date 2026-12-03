@@ -1,12 +1,13 @@
 // Home: every project Playout knows, and "New project".
 
+import { TEMPLATE_PATH } from '/core/validate.js';
 import { api } from '../api.js';
 import { actions, getState, select } from '../state.js';
 import { topBar, seatControl, stateBlock, skeleton } from '../chrome.js';
 import { clear, dialog, h, icon, keys, plural, relTime, shortDir, toast } from '../ui.js';
-import { targetName } from '../steps/common.js';
+import { targetName, templateName } from '../steps/common.js';
 import { chips, outline, repaint } from '../settings/parts.js';
-import { fileText } from '../settings/model.js';
+import { BUILTIN_TEMPLATES, fileText } from '../settings/model.js';
 
 const FILTER_FROM = 7; // projects before a filter earns its place
 
@@ -180,7 +181,7 @@ export async function newProject(navigate) {
       h('div.field', h('span.lbl', 'Ships to'), devicesBox),
       h('div.np-two',
         h('div.field', h('label', 'Component kit'), kit, h('small', 'What wireframes are drawn from.')),
-        others.length ? h('div.field', h('label', 'Start its rules from'), from, h('small', 'Another project gives its AGENTS.md, playbook, allowance and agents.')) : null)),
+        others.length ? h('div.field', h('label', 'Start its rules from'), from, h('small', 'Another project gives its AGENTS.md, playbook with its spec template, allowance and agents.')) : null)),
     actions: [
       { label: 'Cancel' },
       {
@@ -192,10 +193,8 @@ export async function newProject(navigate) {
           if (devices.length && !picked.size) throw new Error('Pick at least one place it ships to.');
           const targets = [...picked].map(([id, states]) => ({ id, states: [...states] }));
           const folder = dir.value.trim().replace(/^"(.*)"$/, '$1');
-          const twin = folder ? null : await twinOf(n);
-          if (twin) { name.focus(); throw new Error(`“${twin}” already uses that name without a folder, and Playout would open it instead. Choose another name, or give this one a folder.`); }
-          const project =await actions.createProject({ name: n, dir: folder || undefined, kit: kit.value || undefined, targets: targets.length ? targets : undefined });
-          return { project, asked: { name: n, folder, kit: kit.value, targets, from: from.value } };
+          const project = await actions.createProject({ name: n, dir: folder || undefined, kit: kit.value || null, targets: targets.length ? targets : undefined });
+          return { project, asked: { folder, from: from.value } };
         },
       },
     ],
@@ -203,51 +202,45 @@ export async function newProject(navigate) {
   if (!created) return;
   const { project, asked } = created;
   const path = `/p/${encodeURIComponent(project.id)}`;
-  // A folder that already had Playout files keeps them: what was typed here does not overwrite a person's files.
-  const kept = asked.folder && (project.settings?.name !== asked.name
-    || JSON.stringify((project.settings?.targets ?? []).map((t) => t.id ?? t).sort()) !== JSON.stringify(asked.targets.map((t) => t.id).sort()));
-  if (kept) {
-    toast('That folder already had Playout files. They were kept as they are.', { ms: 6000 });
+  // A folder, or a folderless project of the same name, that Playout already had is opened, not made again:
+  // what was typed here does not overwrite a person's files.
+  if (project.outcome === 'opened an existing project') {
+    toast(asked.folder ? 'That folder was already a Playout project. It was opened as it is.' : `There was already a project called ${project.name} without a folder. It was opened as it is.`, { quiet: true, ms: 7000 });
     return navigate(path);
   }
   try {
-    await startFrom(project, asked);
+    const left = asked.from ? await startFrom(project, asked.from) : null;
+    if (left) toast(left, { quiet: true, ms: 8000 });
   } catch (error) {
     toast(`The project was made, but not everything was set: ${error.message}`, { quiet: true, ms: 8000 });
   }
   navigate(`${path}/settings/product?new=1`);
 }
 
-// A project without a folder is kept under its name (store.js addProject), so a second one of that
-// name would silently be the first. The slug rule is the server's.
-const slug = (text) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '') || 'project';
+/** Where a copied spec template goes: its own name when it is a file of templates/, else a name made from it. */
+const templateCopy = (template) => (TEMPLATE_PATH.test(template) ? template
+  : `templates/${template.split('/').at(-1).replace(/\.md$/i, '').replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[._-]+/, '') || 'ours'}.md`);
 
-async function twinOf(name) {
-  await actions.loadProjects();
-  const tail = new RegExp(`[\\\\/]projects[\\\\/]${slug(name)}$`, 'i');
-  for (const p of getState().projects ?? []) {
-    if (!p.dir || !tail.test(p.dir)) continue;
-    const settings = p.error ? null : (await api.project(p.id)).settings;
-    if (!settings || !settings.repo) return p.name;
-  }
-  return null;
-}
-
-/** What creating alone cannot say: no kit at all, and the rules of another project. */
-async function startFrom(project, asked) {
+/** Gives a new project another project's rules. Resolves to a sentence about what could not come along, or null. */
+async function startFrom(project, from) {
+  const source = await api.project(from);
+  const theirs = source.settings;
   const settings = { ...project.settings };
-  let changed = false;
-  if (!asked.kit && settings.kit) { settings.kit = null; changed = true; }
-  if (asked.from) {
-    const source = await api.project(asked.from);
-    const theirs = source.settings;
-    for (const key of ['unit', 'playbook', 'routing', 'research']) if (theirs[key] !== undefined) settings[key] = theirs[key];
-    if (theirs.allowance) {
-      const me = getState().me;
-      settings.allowance = { ...theirs.allowance, by: me?.name ?? theirs.allowance.by, on: new Date().toLocaleDateString('en-CA'), basis: `Copied from ${source.name}. ${theirs.allowance.basis ?? ''}`.trim() };
-    }
-    changed = true;
-    if (source.teamMd?.trim()) await api.writeProjectFile(project.id, 'AGENTS.md', source.teamMd);
+  let left = null;
+  for (const key of ['unit', 'playbook', 'routing']) if (theirs[key] !== undefined) settings[key] = theirs[key];
+  if (theirs.allowance) {
+    const me = getState().me;
+    settings.allowance = { ...theirs.allowance, by: me?.name ?? theirs.allowance.by, on: new Date().toLocaleDateString('en-CA'), basis: `Copied from ${source.name}. ${theirs.allowance.basis ?? ''}`.trim() };
   }
-  if (changed) await api.writeProjectFile(project.id, 'playout.json', fileText(settings));
+  // A team's own spec template is a file. It has to be here before playout.json may name it.
+  const template = theirs.playbook?.template;
+  if (template && !Object.hasOwn(BUILTIN_TEMPLATES, template)) {
+    const name = typeof theirs.templateText === 'string' ? templateCopy(template) : null;
+    if (name) await api.writeTemplate(project.id, name, theirs.templateText);
+    else left = `${source.name} names a spec template, ${templateName(template)}, that it has no file for. The new project writes with ${templateName('gwt')}.`;
+    settings.playbook = { ...theirs.playbook, template: name ?? 'gwt' };
+  }
+  if (source.teamMd?.trim()) await api.writeProjectFile(project.id, 'AGENTS.md', source.teamMd);
+  await api.writeProjectFile(project.id, 'playout.json', fileText(settings));
+  return left;
 }

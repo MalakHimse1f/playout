@@ -137,3 +137,8 @@ export function builtOf(files, screenId, col) {
 
 /** Where the browser reads a file of the open feature. */
 export const fileUrl = (state, path) => api.fileUrl(state.project.id, state.feature.id, path);
+
+/** Whether a sentence says the spec could not be written because of the project's template. */
+export const aboutTemplate = (sentence) => /spec template ".+" is missing|^Template: /.test(sentence ?? '');
+/** Where the template is chosen and edited. */
+export const playbookPath = (projectId) => `/p/${encodeURIComponent(projectId)}/settings/playbook`;

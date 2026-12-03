@@ -4,7 +4,7 @@
 import { renderBrief, renderFeature } from '/core/render.js';
 import { api } from '../api.js';
 import { clear, dialog, h, icon, modKey, plural, relTime, seatName, toast } from '../ui.js';
-import { fileUrl } from './model.js';
+import { aboutTemplate, fileUrl, playbookPath } from './model.js';
 
 const FIX = {
   facts: ['decide', 'Fix in Decide'], open: ['decide', 'Fix in Decide'], allowance: ['scope', 'Fix in Scope'],
@@ -158,7 +158,7 @@ export function createSide({ ctx, el, onComment, onSendBack, onExport, acts }) {
           wires.length ? details('wires', plural(wires.length, 'wireframe picture'), h('ul.sp-files', wires.map((p) => link(p, p.slice(10))))) : null,
         ]
         : h('p', 'Nothing is exported yet. Export writes the spec, the scenarios, the agent brief, the backlog and the wireframe pictures into the feature folder.'),
-      exported.error ? h('p.sp-err', exported.error) : null,
+      exported.error ? h('p.sp-err', exported.error, aboutTemplate(exported.error) ? [' ', h('a.lk', { href: playbookPath(ctx.frame.projectId) }, 'Open the Playbook')] : null) : null,
       h('button.btn.sm.sp-export', { type: 'button', disabled: !owner || exported.busy, class: { busy: exported.busy }, data: { k: 'export' }, onclick: () => onExport() },
         exported.busy ? 'Exporting' : have.length ? 'Export again' : 'Export the files', exported.busy ? null : h('kbd', 'E')),
       owner ? null : h('p.sp-seat', 'Only the owner of this Playout can export.'),

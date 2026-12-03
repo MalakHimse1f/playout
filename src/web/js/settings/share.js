@@ -1,31 +1,13 @@
 // Sharing (spec 17.5), in the top bar. The owner sees the link, who joined, and how to end it.
 // A visitor sees where they are and what they may do.
 
-import { ApiError } from '../api.js';
+import { api } from '../api.js';
 import { actions, getState, select } from '../state.js';
 import { clear, h, icon, initials, plural, popover, seatName, toast } from '../ui.js';
 import { copyText } from './parts.js';
 
 const START = 'playout serve --share';
 const START_CHECKOUT = 'node bin/playout.js serve --share';
-
-// The two share routes are the only ones api.js does not have.
-async function call(body) {
-  let res;
-  try {
-    res = await fetch('/api/share', {
-      method: body ? 'POST' : 'GET',
-      headers: body ? { 'content-type': 'application/json', accept: 'application/json' } : { accept: 'application/json' },
-      body: body ? JSON.stringify(body) : undefined,
-      credentials: 'same-origin',
-    });
-  } catch {
-    throw new ApiError('Playout is not answering. Check that it is still running.', 0);
-  }
-  const data = await res.json().catch(() => null);
-  if (!res.ok) throw new ApiError(data?.error ?? `The server answered ${res.status}.`, res.status, data);
-  return data;
-}
 
 export const VISITOR_CAN = [
   'Read every project on this Playout, with its features, specs and files.',
@@ -83,7 +65,7 @@ export function openShare(anchor) {
     const load = async () => {
       if (busy) return;
       try {
-        const next = await call();
+        const next = await api.share();
         const same = data && JSON.stringify(next) === JSON.stringify(data) && !error;
         data = next;
         error = null;
@@ -99,7 +81,7 @@ export function openShare(anchor) {
       paint();
       try {
         const before = data?.url;
-        data = await call(body);
+        data = await api.setShare(body);
         changed = Boolean(data.on && before !== data.url);
         asking = null;
         error = null;

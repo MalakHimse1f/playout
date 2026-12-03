@@ -9,10 +9,10 @@ import { stateBlock } from '../chrome.js';
 import { allPass, createSide, dayOf, exportFiles, nextAct, released } from '../layout/handoff.js';
 import { jump, takeJump } from '../layout/jump.js';
 import { block, fenceBlock, inline, listBlock, outline as readSpec, tableBlock } from '../layout/markdown.js';
-import { columns, fileUrl, frame as drawn, screensFor, sizeOf } from '../layout/model.js';
+import { aboutTemplate, columns, fileUrl, frame as drawn, playbookPath, screensFor, sizeOf } from '../layout/model.js';
 import { compose, threadCard, threadsAbout } from '../layout/threads.js';
 import { clear, dialog, enter, footingTag, h, icon, keys, plural, popover, reducedMotion, toast } from '../ui.js';
-import { templateName } from './common.js';
+import { isOwnTemplate, templateName } from './common.js';
 
 const THUMB = 132;                 // height of a wireframe thumbnail, px
 const shownOn = new Map();         // feature id → the target state thumbnails are drawn in
@@ -21,6 +21,9 @@ const FOOTINGS = ['read', 'stated', 'assumed'];
 const slug = (text) => String(text).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'section';
 const plain = (text) => String(text).toLowerCase().replace(/\((system|for now)\)/g, '').replace(/\.$/, '').replace(/\s+/g, ' ').trim();
 const anyChoice = (view) => view.scenarios[1].some((s) => s.kind !== 'settled');
+
+/** The line under the spec's title that says which template wrote it. */
+const writtenAs = (template) => (isOwnTemplate(template) ? `Written with the team template ${templateName(template)}` : `Written as ${templateName(template)}`);
 
 export default {
   id: 'spec',
@@ -110,10 +113,8 @@ export default {
         checkedKey = '';
         toast(`Exported ${plural(reply.files.length, 'file')}`);
       } catch (error) {
-        exported.error = /not built in/.test(error.message)
-          ? `Export failed. The server did not load the team template "${state.get().project?.settings?.playbook?.template}" either.`
-          : error.message;
-        toast(exported.error, { quiet: true });
+        exported.error = error.message;
+        toast(exported.error, { quiet: true, ms: 6000 });
       } finally {
         exported.busy = false;
         paintSide();
@@ -388,7 +389,7 @@ export default {
         h('h1', spec.title ?? record.title),
         summary ? h('p.doc-l', inline(summary)) : null,
         h('p.sp-status', status ? h('span', inline(status)) : null, h('span.sp-v', 'Version ', h('code', view.specVersion)),
-          h('span.sp-tpl', `Written as ${templateName(state.get().project?.settings?.playbook?.template)}`)),
+          h('span.sp-tpl', writtenAs(state.get().project?.settings?.playbook?.template))),
         lock,
         measure ? h('p.sp-measure', h('b', 'Works if'), h('span', measure.replace(/^Works if:\s*/, ''))) : null,
         intro.map(block),
@@ -428,13 +429,12 @@ export default {
       if (failure) {
         nav = [];
         const has = s.feature.files.includes('out/spec.md');
+        const template = aboutTemplate(failure);
         clear(page, stateBlock({
-          glyph: 'doc', title: 'The spec could not be written here',
-          text: /not built in/.test(failure)
-            ? `This project writes its spec with the team template "${s.project?.settings?.playbook?.template}". The web app cannot load that file, so it cannot lay the spec out here.`
-            : failure,
-          acts: [has ? h('a.btn.pri', { href: fileUrl(s, 'out/spec.md'), target: '_blank', rel: 'noopener' }, 'Open the exported spec') : null,
-            h('a.btn', { href: `/p/${encodeURIComponent(frame.projectId)}/settings` }, 'Project settings')].filter(Boolean),
+          glyph: 'doc', title: 'The spec could not be written',
+          text: failure,
+          acts: [h('a.btn.pri', { href: template ? playbookPath(frame.projectId) : `/p/${encodeURIComponent(frame.projectId)}/settings`, data: { primary: '' } }, template ? 'Open the Playbook' : 'Project settings'),
+            has ? h('a.btn', { href: fileUrl(s, 'out/spec.md'), target: '_blank', rel: 'noopener' }, 'Open the last exported spec') : null].filter(Boolean),
         }));
         return;
       }

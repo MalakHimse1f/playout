@@ -233,9 +233,25 @@
 .pb-flag b { font-size: var(--fs-s); font-weight: 600; }
 .pb-flag span { font-size: var(--fs-xs); line-height: 1.4; color: var(--t2); }
 .pb-tpls { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
-.pb-tpl { display: flex; flex-direction: column; gap: 8px; padding: 11px 12px; border: 1px solid var(--bd); border-radius: var(--r-m); transition: border-color var(--fast), background var(--fast), transform .45s var(--spring), box-shadow .3s; }
-.pb-tpl:hover { border-color: var(--ink); transform: translateY(-2px); }
-.pb-tpl.on { background: var(--f1); box-shadow: var(--sh-float); }
+.pb-card { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--bd); border-radius: var(--r-m); transition: border-color var(--fast), background var(--fast), transform .45s var(--spring), box-shadow .3s; }
+.pb-card:hover { border-color: var(--ink); transform: translateY(-2px); }
+.pb-card.on { background: var(--f1); box-shadow: var(--sh-float); }
+.pb-tpl { flex: 1; display: flex; flex-direction: column; justify-content: flex-start; gap: 8px; padding: 11px 12px; border-radius: var(--r-m); min-width: 0; text-align: left; }
+.pb-tpl code { font: 400 var(--fs-2xs)/1.4 var(--mono); color: var(--t3); overflow-wrap: anywhere; margin-top: -4px; }
+.pb-card-f { display: flex; padding: 7px 12px 8px; border-top: 1px solid var(--hair); }
+.pb-card-f span { font-size: var(--fs-xs); color: var(--t3); }
+.pb-tpl-note { margin-top: -6px; }
+.pb-missing-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.pb-ed-dlg.dlg.wide { width: min(780px, 100%); }
+.pb-ed { display: flex; flex-direction: column; gap: 14px; }
+.pb-ed-name { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.pb-ed-name .in { flex: 1 1 80px; min-width: 0; }
+.pb-ed-name code { font: 400 12px var(--mono); color: var(--t3); }
+.pb-ed-text { height: min(420px, calc(100vh - 390px)); min-height: 160px; font: 400 12px/1.6 var(--mono); tab-size: 2; }
+.pb-ed-check { display: block; }
+.pb-ed-check.bad { color: var(--ink); font-weight: 500; }
+.pb-ed-kept { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; padding: 8px 11px; border: 1px solid var(--hair); border-radius: var(--r-m); background: var(--f1); font-size: var(--fs-s); }
+.pb-ed-kept[hidden] { display: none; }
 .pb-tpl b { display: flex; align-items: center; justify-content: space-between; font-size: var(--fs-s); }
 .pb-tpl.on b::after { content: "in use"; font: 500 var(--fs-2xs)/1 var(--sans); padding: 3px 6px; border-radius: 5px; border: 1px solid var(--ink); }
 .pb-tpl pre { font: 400 11px/1.6 var(--mono); color: var(--t2); white-space: pre-wrap; }
@@ -362,6 +378,7 @@
 .su-words svg { width: 11px; height: 11px; align-self: center; color: var(--t3); }
 .su-kind { font-size: var(--fs-xs); color: var(--t3); }
 .su-change .su-kind + .df { margin-top: -4px; }
+.su-with { font-size: var(--fs-xs); color: var(--t2); margin-top: -3px; }
 .su-blocked { font-size: var(--fs-xs); font-weight: 500; }
 .su-refused { padding: 9px 11px; border: 1px solid var(--ink); border-radius: var(--r-m); font-size: var(--fs-s); line-height: 1.45; box-shadow: inset 3px 0 0 var(--ink); }
 div.su-refused { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }

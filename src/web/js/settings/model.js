@@ -285,4 +285,5 @@ function oneLine(value) {
   return JSON.stringify(value) ?? 'null';
 }
 
-export const fileText = (settings) => `${pretty(settings)}\n`;
+/** playout.json as it is saved. The server sends a team template's text along as `templateText`; it stays in its own file. */
+export const fileText = ({ templateText, ...settings }) => `${pretty(settings)}\n`;

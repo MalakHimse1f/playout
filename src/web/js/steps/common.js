@@ -19,7 +19,10 @@ export function targets(settings, kits) {
 const FLAG_NAMES = { 'new-infrastructure': 'New infrastructure', billing: 'Billing', 'data-model': 'Data model', navigation: 'Navigation', privacy: 'Privacy', release: 'Release' };
 const TEMPLATE_NAMES = { gwt: 'Given, When, Then', ears: 'EARS', story: 'User stories', checklist: 'Checklist' };
 export const flagName = (f) => FLAG_NAMES[f] ?? f;
-export const templateName = (t) => TEMPLATE_NAMES[t] ?? t ?? 'Given, When, Then';
+/** Whether `playbook.template` names a file of the project rather than a built-in. */
+export const isOwnTemplate = (t) => Boolean(t) && !Object.hasOwn(TEMPLATE_NAMES, t);
+/** "Given, When, Then", or the name of the team's own file: "templates/ours.md" reads as "ours". */
+export const templateName = (t) => (isOwnTemplate(t) ? String(t).replace(/^templates\//, '').replace(/\.md$/i, '') : TEMPLATE_NAMES[t ?? 'gwt']);
 
 /**
  * The left pane on Brief: what the agents work from. The project, where it ships, the team's rules, who is here.

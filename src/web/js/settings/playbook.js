@@ -2,9 +2,10 @@
 // What the product guarantees is locked, with the reason said.
 
 import { h, icon, toast } from '../ui.js';
-import { flagName, joinWords, templateName } from '../steps/common.js';
-import { BUILTIN_TEMPLATES, FACT_KINDS, GUARANTEES, REQUIRED_STATES, SIGNOFF, STEPS } from './model.js';
+import { flagName, isOwnTemplate, joinWords, templateName } from '../steps/common.js';
+import { FACT_KINDS, GUARANTEES, REQUIRED_STATES, SIGNOFF, STEPS } from './model.js';
 import { chips, note, reflect, repaint, row, sectionBox, stepper, toggle } from './parts.js';
+import { isMissing, missingTemplate, templateCards } from './templates.js';
 
 const lower = (list) => joinWords(list.map((x) => x.toLowerCase()));
 
@@ -20,7 +21,7 @@ export function playbookSection(ctx) {
   const states = h('div');
   const signoff = h('div.pb-sign');
   const templates = h('div.pb-tpls', { attrs: { role: 'radiogroup', 'aria-label': 'Spec template' } });
-  const unknownTemplate = h('div.pb-unknown');
+  const missing = h('div.pb-unknown');
   const word = (key, standard) => {
     const input = h('input.in.pb-word', { maxLength: 30, attrs: { 'aria-label': `Your word for ${standard}`, placeholder: standard } });
     input.addEventListener('input', () => draft().set(['playbook', 'words', key], input.value.trim() || undefined));
@@ -46,6 +47,7 @@ export function playbookSection(ctx) {
   const stopRow = h('div.sx-inline', stopIn, h('button.btn.sm', { type: 'button', onclick: stopAdd }, 'Add'));
 
   body.append(
+    missing,
     plain,
     h('div.sx-sub', 'Steps, in order'),
     steps,
@@ -53,8 +55,8 @@ export function playbookSection(ctx) {
     row('Required states', 'Every screen decision says what happens in each.', states),
     row('Sign-off areas', 'A choice that touches one waits for a named engineer.', signoff),
     h('div.sx-sub', 'Spec template'),
-    unknownTemplate,
     templates,
+    h('p.sx-quiet.pb-tpl-note', 'To write your own, copy one and edit it. It is saved in the project under .playout/templates/.'),
     row('Your words', 'Used in the spec and work orders instead of ours.', h('div.pb-words', h('label', h('span', 'slice'), wordSlice), h('label', h('span', 'work order'), wordOrder)), wordSample),
     row('Engineer accepts a hand-off', 'On: work orders are released only when a named engineer accepts the slice.', accept),
     row('Work orders in flight', 'The most the plan starts at once.', inflight),
@@ -111,20 +113,17 @@ export function playbookSection(ctx) {
       h('span', `Research settles ${lower(asked)} first. `),
       h('span', required.length ? `Every screen says what it shows when ${lower(required.map((r) => ({ Empty: 'empty', Loading: 'loading', Error: 'something fails', Offline: 'offline' })[r]))}. ` : 'No state is required. '),
       h('span', signs.length ? `Engineering signs off ${lower(signs)}. ` : 'Nothing needs a sign-off. '),
-      h('span', `The spec is written as ${templateName(p.template ?? 'gwt')}. `),
+      h('span', ctx.project() && isMissing(ctx, p.template ?? 'gwt') ? 'The spec cannot be written: its template is missing. '
+        : isOwnTemplate(p.template) ? `The spec is written with your own template, ${templateName(p.template)}. ` : `The spec is written as ${templateName(p.template)}. `),
       h('span', p.acceptance === false ? `A handed-off ${slice} releases its work at once.` : `A handed-off ${slice} waits for an engineer to accept it.`));
   }
 
+  const choose = (id) => set('template', id);
+
   function paintTemplates() {
     const current = pb().template ?? 'gwt';
-    const ids = ctx.kits()?.templates?.length ? ctx.kits().templates : Object.keys(BUILTIN_TEMPLATES);
-    const all = [...ids].sort((a, b) => Object.keys(BUILTIN_TEMPLATES).indexOf(a) - Object.keys(BUILTIN_TEMPLATES).indexOf(b));
-    if (!all.includes(current)) all.push(current);
-    repaint(templates, all.map((id) => {
-      const t = BUILTIN_TEMPLATES[id] ?? { name: id, sample: 'A template of your own, from .playout/.' };
-      return h(`button.pb-tpl${id === current ? '.on' : ''}`, { type: 'button', data: { k: `tpl-${id}` }, attrs: { role: 'radio', 'aria-checked': String(id === current) }, onclick: () => set('template', id) },
-        h('b', t.name), h('pre', t.sample));
-    }));
+    repaint(templates, templateCards(ctx, current, choose, paintTemplates));
+    repaint(missing, missingTemplate(ctx, current, (id) => { choose(id); templates.querySelector(`[data-k="${CSS.escape(`tpl-${id}`)}"]`)?.focus({ preventScroll: true }); }));
   }
 
   function sync() {
@@ -142,9 +141,6 @@ export function playbookSection(ctx) {
         h('i.box'), h('b', s.name), h('span', s.what));
     }));
     paintTemplates();
-    const known = ctx.kits()?.templates?.length ? ctx.kits().templates : Object.keys(BUILTIN_TEMPLATES);
-    const current = p.template ?? 'gwt';
-    repaint(unknownTemplate, known.includes(current) ? null : h('p.su-refused', { attrs: { role: 'alert' } }, h('b', `There is no spec template called “${current}”. `), 'Writing the spec fails until you pick one below.'));
     reflect(wordSlice, p.words?.slice ?? '');
     reflect(wordOrder, p.words?.['work order'] ?? '');
     wordSlice.readOnly = wordOrder.readOnly = dis;

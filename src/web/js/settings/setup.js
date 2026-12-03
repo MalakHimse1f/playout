@@ -188,16 +188,39 @@ export function setupBox(ctx) {
 
   const currentText = (file) => (file === 'PROJECT.md' ? ctx.project().projectMd : file === 'AGENTS.md' ? ctx.project().teamMd : null);
   const lf = (s) => String(s ?? '').replace(/\r\n/g, '\n');
-  const unsavedIn = (file) => (file === 'playout.json' ? ctx.drafts().settings.dirty() : ctx.drafts().files[file].dirty());
-  const stale = (c) => c.find !== undefined && currentText(c.file) !== null && !lf(currentText(c.file)).includes(lf(c.find));
+  // A proposed spec template is one more changed file, with its whole text before and after.
+  const isTemplate = (c) => c.file.startsWith('templates/');
+  const unsavedIn = (file) => (file === 'playout.json' ? ctx.drafts().settings.dirty() : Boolean(ctx.drafts().files[file]?.dirty()));
+  function stale(c) {
+    if (!isTemplate(c)) return c.find !== undefined && currentText(c.file) !== null && !lf(currentText(c.file)).includes(lf(c.find));
+    const { settings, templates: files = [] } = ctx.project();
+    if (c.before === null) return files.includes(c.file);
+    if (!files.includes(c.file)) return true;
+    // The text of a file can only be compared here when it is the one in use. The server compares any of them.
+    return settings.playbook?.template === c.file && typeof settings.templateText === 'string' && lf(settings.templateText) !== lf(c.before);
+  }
 
   const templates = () => (ctx.kits()?.templates?.length ? ctx.kits().templates : Object.keys(BUILTIN_TEMPLATES));
   const TEMPLATE = /("template"\s*:\s*")([^"]+)(")/;
-  /** A change naming a spec template that does not exist would stop the spec from being written. */
+  const namedBy = (change) => (change.file === 'playout.json' ? TEMPLATE.exec(change.replace)?.[2] ?? null : null);
+  const knownTemplate = (id) => templates().includes(id) || (ctx.project().templates ?? []).includes(id)
+    || (ctx.project().settings.playbook?.template === id && typeof ctx.project().settings.templateText === 'string');
+  /** Which change of this proposal writes the template `id`, or -1. */
+  const writes = (id) => result.changes.findIndex((c) => isTemplate(c) && c.file === id);
+  /** A change naming a spec template there will be no file for would stop the spec from being written. */
   function badTemplate(change) {
-    if (change.file !== 'playout.json') return null;
-    const id = TEMPLATE.exec(change.replace)?.[2];
-    return id && !templates().includes(id) ? { id, near: nearTemplate(id) } : null;
+    const id = namedBy(change);
+    if (!id || knownTemplate(id)) return null;
+    const at = writes(id);
+    if (at >= 0) return current.marks[at] === 'skipped' ? { id, skipped: at } : null;
+    return { id, near: nearTemplate(id) };
+  }
+  /** The template that has to be written along with change `i`: proposed here, named by it, not applied yet. */
+  function brings(i) {
+    const id = namedBy(result.changes[i]);
+    if (!id || knownTemplate(id)) return -1;
+    const at = writes(id);
+    return at >= 0 && !current.marks[at] ? at : -1;
   }
   function correct(i, id) {
     result.changes[i] = { ...result.changes[i], replace: result.changes[i].replace.replace(TEMPLATE, (_, a, __, z) => `${a}${id}${z}`) };
@@ -221,16 +244,21 @@ export function setupBox(ctx) {
     }
   }
 
+  /** One change as the server takes it. */
+  const payload = (c) => (isTemplate(c) ? { file: c.file, before: c.before, after: c.after }
+    : { file: c.file, ...(c.find === undefined ? {} : { find: c.find }), replace: c.replace });
+
   async function apply(which) {
-    const list = which === 'all' ? result.changes.map((c, i) => i).filter((i) => !current.marks[i]) : [which];
-    if (!list.length || applying !== null) return;
+    const asked = which === 'all' ? result.changes.map((c, i) => i).filter((i) => !current.marks[i]) : [which];
+    if (!asked.length || applying !== null) return;
+    const list = [...new Set([...asked, ...asked.map(brings).filter((i) => i >= 0)])].sort((a, b) => a - b);
     applying = which;
     refusal = {};
     paint();
     // What changed is measured from the settings as they were before the first change of this proposal.
     const before = current.from ?? clone(ctx.project().settings);
     try {
-      await api.applySetup(project, list.map((i) => { const { file, find, replace } = result.changes[i]; return { file, ...(find === undefined ? {} : { find }), replace }; }));
+      await api.applySetup(project, list.map((i) => payload(result.changes[i])));
       await actions.openProject(project, { quiet: true });
       const said = settingsChanges(before, ctx.project().settings, { kits: ctx.kits(), providers: ctx.providers() }).filter((c) => !c.minor);
       const marks = { ...current.marks };
@@ -253,9 +281,14 @@ export function setupBox(ctx) {
   function changeCard(c, i) {
     const state = current.marks[i];
     const blocked = !state && unsavedIn(c.file) ? `You have unsaved edits in ${c.file}. Save or discard them first.`
-      : !state && stale(c) ? `The text this replaces is no longer in ${c.file}, so it cannot be applied.` : null;
+      : !state && stale(c) ? (isTemplate(c) ? `${c.file} has changed since this was proposed, so it cannot be applied.` : `The text this replaces is no longer in ${c.file}, so it cannot be applied.`) : null;
     const unknown = state ? null : badTemplate(c);
-    const diff = c.find === undefined ? lf(c.replace).replace(/\n+$/, '').split('\n').map((t) => ({ t: '+', text: t })) : lineDiff(lf(c.find), lf(c.replace));
+    const added = (text) => lf(text).replace(/\n+$/, '').split('\n').map((t) => ({ t: '+', text: t }));
+    const [was, now] = isTemplate(c) ? [c.before, c.after] : [c.find ?? null, c.replace];
+    const diff = was === null ? added(now) : lineDiff(lf(was).replace(/\n+$/, ''), lf(now).replace(/\n+$/, ''));
+    const kind = isTemplate(c) ? (c.before === null ? `A new spec template, saved as .playout/${c.file}` : `Changes the spec template .playout/${c.file}`)
+      : c.find === undefined ? `Added to the end of ${c.file}` : `Replaces text in ${c.file}`;
+    const along = state || unknown ? -1 : brings(i);
     const words = state ? [] : inWords(c);
     return h(`li.su-change${state ? `.${state}` : ''}`, { data: { change: String(i) } },
       h('div.su-c-h', h('i.tag', c.file), h('p', c.why),
@@ -267,12 +300,15 @@ export function setupBox(ctx) {
             ])),
       state ? null : [
         words.length ? h('ul.su-words', words.map((w) => h('li', h('b', w.label), h('s', w.before), icon('arrow'), h('span', w.after)))) : null,
-        h('p.su-kind', c.find === undefined ? `Added to the end of ${c.file}` : `Replaces text in ${c.file}`),
+        h('p.su-kind', kind),
         diffView(diff, `Change to ${c.file}`),
+        along >= 0 ? h('p.su-with', `Applying this also writes ${result.changes[along].file}, which it names.`) : null,
       ],
       blocked ? h('p.su-blocked', blocked) : null,
-      unknown ? h('div.su-refused', h('p', h('b', `There is no spec template called “${unknown.id}”. `), 'Applied as it stands, writing the spec would fail.'),
-        unknown.near ? h('button.btn.sm', { type: 'button', data: { k: `su-fix-${i}` }, onclick: () => correct(i, unknown.near) }, `Use ${templateName(unknown.near)} (“${unknown.near}”) instead`) : h('small', `Skip it and pick one in the playbook below: ${templates().join(', ')}.`)) : null,
+      unknown?.skipped !== undefined ? h('div.su-refused', h('p', h('b', `It names ${unknown.id}, which you skipped. `), 'Without that file the spec could not be written.'),
+        h('button.btn.sm', { type: 'button', data: { k: `su-bring-${i}` }, onclick: () => mark(unknown.skipped, null) }, 'Bring the template back'))
+        : unknown ? h('div.su-refused', h('p', h('b', `There is no spec template called “${unknown.id}”. `), 'Applied as it stands, writing the spec would fail.'),
+          unknown.near ? h('button.btn.sm', { type: 'button', data: { k: `su-fix-${i}` }, onclick: () => correct(i, unknown.near) }, `Use ${templateName(unknown.near)} (“${unknown.near}”) instead`) : h('small', `Skip it and pick one in the playbook below: ${templates().join(', ')}.`)) : null,
       refusal[i] ? h('p.su-refused', { attrs: { role: 'alert' } }, h('b', 'Not applied. '), refusal[i]) : null);
   }
 

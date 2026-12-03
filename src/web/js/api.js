@@ -13,6 +13,8 @@ export class ApiError extends Error {
 }
 
 const enc = encodeURIComponent;
+/** A path inside a folder: each name encoded, the slashes kept. */
+const encPath = (path) => String(path).split('/').map(enc).join('/');
 
 async function request(method, url, body) {
   let res;
@@ -45,6 +47,8 @@ const put = (url, body) => request('PUT', url, body);
 
 const P = (p) => `/api/projects/${enc(p)}`;
 const F = (p, f) => `${P(p)}/features/${enc(f)}`;
+/** A project's own template, named as "ours.md" or as playbook.template names it, "templates/ours.md". */
+const T = (p, name) => `${P(p)}/files/templates/${enc(String(name).replace(/^templates\//, ''))}`;
 
 export const api = {
   // who is asking
@@ -56,11 +60,19 @@ export const api = {
   providers: () => get('/api/providers'),
   kits: () => get('/api/kits'),
 
+  // sharing
+  share: () => get('/api/share'),
+  setShare: (body) => post('/api/share', body),
+
   // projects
   projects: () => get('/api/projects'),
-  createProject: ({ name, dir, kit, targets }) => post('/api/projects', { name, ...(dir ? { dir } : {}), ...(kit ? { kit } : {}), ...(targets ? { targets } : {}) }),
+  /** `kit: null` is no component kit; leaving it out takes the server's default. The reply says `outcome`. */
+  createProject: ({ name, dir, kit, targets }) => post('/api/projects', { name, ...(dir ? { dir } : {}), ...(kit !== undefined ? { kit } : {}), ...(targets ? { targets } : {}) }),
   project: (p) => get(P(p)),
-  writeProjectFile: (p, name, text) => put(`${P(p)}/files/${enc(name)}`, { text }),
+  writeProjectFile: (p, name, text) => put(`${P(p)}/files/${encPath(name)}`, { text }),
+  /** { name, text } of one of the project's own spec templates. Owner only, like writing one. */
+  readTemplate: (p, name) => get(T(p, name)),
+  writeTemplate: (p, name, text) => put(T(p, name), { text }),
   setup: (p, { said, examples }) => post(`${P(p)}/setup`, { said, ...(examples ? { examples } : {}) }),
   applySetup: (p, changes) => post(`${P(p)}/setup/apply`, { changes }),
 
@@ -76,7 +88,7 @@ export const api = {
   review: (p, f) => post(`${F(p, f)}/review`, {}),
   exportFeature: (p, f) => post(`${F(p, f)}/export`, {}),
   /** A file of the feature folder: out/…, shots/…, compare/… */
-  fileUrl: (p, f, path) => `/files/${enc(p)}/${enc(f)}/${String(path).split('/').map(enc).join('/')}`,
+  fileUrl: (p, f, path) => `/files/${enc(p)}/${enc(f)}/${encPath(path)}`,
 
   // jobs
   job: (id) => get(`/api/jobs/${enc(id)}`),
