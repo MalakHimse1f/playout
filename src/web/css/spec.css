@@ -280,7 +280,7 @@
 .pmk-seg.on span { height: 6px; }
 .pmk-seg:hover span { height: 8px; }
 .pmk-seg i { display: block; height: 100%; background: var(--ink); transform-origin: left; transform: scaleX(0); }
-.pmk-ctl { flex: none; display: flex; justify-content: center; align-items: center; gap: 8px; }
+.pmk-ctl { flex: none; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; }
 .pmk-ctl svg { width: 15px; height: 15px; }
 .pmk-ctl .pmk-prev svg { transform: rotate(90deg); }
 .pmk-ctl .pmk-next svg { transform: rotate(-90deg); }

@@ -2,6 +2,7 @@ import { DV } from '/kits/devices/devices.js';
 import { components, kits, libraryComponent, nameFor, placement, screenComponents, sheetSources } from '/core/library.js';
 import { frameSize, renderFrame } from '/core/wire.js';
 import { formPicker } from '../controls.js';
+import { libraryReplay, playLibraryEntries } from '../library-entry.js';
 import { clear, dialog, h } from '../ui.js';
 
 const groupNames = [...new Set(components.map(({ group }) => group))];
@@ -85,7 +86,7 @@ export function libraryBrowser({ layout, screen, devices = DV.targets, initialTa
     }
   }
 
-  function paintPreview() {
+  function paintPreview({ play = true } = {}) {
     const item = libraryComponent(id);
     const localKit = device()?.kit;
     const { regions } = localKit ? DV.viewportForKit(localKit, pose) : DV.viewport(target, pose);
@@ -93,22 +94,26 @@ export function libraryBrowser({ layout, screen, devices = DV.targets, initialTa
     const name = nameFor(id, kit, target);
     const source = name && sourceFor(id, kit, target, shown.mode);
     const added = current() && screenComponents(layout, current()).includes(id);
-    const symbol = { bottom: '↑', side: '←', left: '→', away: '↔', anchor: '·', center: '·' }[shown.entry];
+    const drawing = specimen(id, target, pose, kit, localKit);
+    const replay = libraryReplay(() => playLibraryEntries(drawing));
+    replay.hidden = !shown.entry;
     const action = current() && change ? h('button.btn.sm.pri', { type: 'button', disabled: busy,
       onclick: async () => {
         const screenId = at, component = id;
+        let addedNow = false;
         busy = true;
-        paintPreview();
+        paintPreview({ play: false });
         try {
           const updated = await change({ kind: 'library', screen: screenId, component, value: !added });
           if (updated?.record?.stage.layout) {
-            layout = updated.record.stage.layout;
+            layout = { ...layout, ...updated.record.stage.layout };
             result.textContent = added ? `${item.title} removed.` : `${item.title} added.`;
+            addedNow = !added && at === screenId && id === component;
           }
         } finally {
           busy = false;
           paintList();
-          paintPreview();
+          paintPreview({ play: addedNow });
           preview.querySelector('.lib-actions button')?.focus({ preventScroll: true });
         }
       } }, added ? 'Remove from screen' : 'Add to screen') : null;
@@ -116,11 +121,11 @@ export function libraryBrowser({ layout, screen, devices = DV.targets, initialTa
       h('div.lib-detail', h('h2', item.title), h('p', item.description),
         name ? h('p.lib-api', h('span', kits[kit].name), h('code', name)) :
           kit && kits[kit].targets.includes(target) ? h('p.lib-no-match', `No direct match in ${kits[kit].name}.`) : null),
-      h('figure.lib-figure', h('div.lib-stage.dots', specimen(id, target, pose, kit, localKit)),
-        h('figcaption', symbol ? h('span.lib-direction', { attrs: { 'aria-hidden': 'true' } }, symbol) : null, shown.caption,
-          shown.coverBar ? ' · Controls on the side' : null)),
+      h('figure.lib-figure', h('div.lib-stage.dots', drawing),
+        h('figcaption', h('span', shown.caption, shown.coverBar ? ' · Controls on the side' : null), replay)),
       source ? h('a.lk.lib-source', { href: source, target: '_blank', rel: 'noopener noreferrer' }, 'Platform reference') : null,
       action ? h('div.lib-actions', action, result) : null);
+    if (play && shown.entry) requestAnimationFrame(() => playLibraryEntries(drawing));
   }
 
   paintFilters();

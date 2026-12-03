@@ -3,6 +3,7 @@
 // floating in. `mock-model.js` says what each step draws and `mock-clock.js` keeps its time.
 
 import { frameEl } from '../decide/draw.js';
+import { libraryEntryKeys, libraryReplay, playLibraryEntries } from '../library-entry.js';
 import { clear, h, icon, motion, reducedMotion } from '../ui.js';
 import { createClock } from './mock-clock.js';
 
@@ -53,10 +54,11 @@ export function createMock({ onStep } = {}) {
   const bar = h('div.pmk-bar');
   const button = (act, label, glyph, fn, cls = '') => h(`button.icon-btn.pmk-${act}${cls}`, { type: 'button', attrs: { 'aria-label': label }, title: label, onclick: fn }, glyph);
   const playButton = button('play', 'Play', icon('play'), () => toggle(), '.pri');
+  const replay = libraryReplay(() => { if (stage.lastElementChild) playLibraryEntries(stage.lastElementChild); });
   const controls = h('div.pmk-ctl',
     button('prev', 'Previous scenario', icon('chev'), () => prev()),
     playButton,
-    button('next', 'Next scenario', icon('chev'), () => next()));
+    button('next', 'Next scenario', icon('chev'), () => next()), replay);
   const body = h('div.pmk-body', stage, caption, bar, controls);
   const empty = h('p.pmk-none', 'Nothing to play yet. The mock plays the scenarios of slice 1 once decisions are made.');
   const el = h('div.pmk', { attrs: { role: 'group', 'aria-label': 'Compiled mock of slice 1' } },
@@ -87,6 +89,7 @@ export function createMock({ onStep } = {}) {
     const old = [...stage.children];
     const slot = h('div.pmk-slot', next);
     stage.append(slot);
+    replay.hidden = !libraryEntryKeys(slot).size;
     for (const o of old) {
       const a = run(o, how === 'step'
         ? [{ opacity: 1 }, { opacity: 0, transform: `translateX(${-30 * dir}px) scale(.96)`, filter: 'blur(7px)' }]
@@ -110,6 +113,7 @@ export function createMock({ onStep } = {}) {
     }
     was.querySelector('.pmk-tap')?.remove();
     const now = swap(drawing(step, 'after'), 'same');
+    playLibraryEntries(now, libraryEntryKeys(was));
     const { fresh, changed } = arrivals(was, now);
     const sheet = now.querySelector('.wf-sheet'), alert = now.querySelector('.wf-alert');
     if (sheet && !was.querySelector('.wf-sheet')) {
@@ -158,7 +162,8 @@ export function createMock({ onStep } = {}) {
     if (force || moved || back) {
       const dir = moved && s.i < shown.i ? -1 : 1;
       if (force && !moved) stage.replaceChildren();
-      swap(drawing(step, 'before'), moved && shown.i >= 0 ? 'step' : 'same', dir);
+      const slot = swap(drawing(step, 'before'), moved && shown.i >= 0 ? 'step' : 'same', dir);
+      if (!force) playLibraryEntries(slot);
       caption.querySelectorAll('p > span').forEach((span, j) => { span.textContent = [step.given, step.when, step.then][j]; });
       if (moved) {
         run(caption, [{ opacity: 0, transform: 'translateY(8px)', filter: 'blur(5px)' }, { opacity: 1, transform: 'none', filter: 'blur(0)' }], 'glide', { duration: 500 });
@@ -174,7 +179,11 @@ export function createMock({ onStep } = {}) {
       if (s.beat === 'then' && !shown.then) {
         shown.then = true;
         if (force) { // drawn already finished: no motion to watch
-          if (step.picture.type !== 'diagram') stage.replaceChildren(h('div.pmk-slot', drawing(step, 'after')));
+          if (step.picture.type !== 'diagram') {
+            const slot = h('div.pmk-slot', drawing(step, 'after'));
+            stage.replaceChildren(slot);
+            replay.hidden = !libraryEntryKeys(slot).size;
+          }
         } else happen(step);
       }
     }

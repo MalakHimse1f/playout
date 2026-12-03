@@ -5,6 +5,7 @@
 import { DV } from '/kits/devices/devices.js';
 import { libraryComponent, placement, screenComponents } from '/core/library.js';
 import { disclosure, disclosureMark } from '../controls.js';
+import { libraryEntryKeys, libraryReplay, playLibraryEntries } from '../library-entry.js';
 import { clear, enter, footingTag, h, icon, keys, plural, reducedMotion, spring } from '../ui.js';
 import { customLayout, platformOf } from '/core/layout-studio.js';
 import { jump } from './jump.js';
@@ -38,6 +39,7 @@ export function createCloseUp({ ctx, host, right, onBack, onPlace, studio }) {
   let pinned = null;
   let hovered = null;
   let renderedTarget = null;
+  let flatKey = null;
   let zoom = 1;
   let editing = false;
   const lastPoseByTarget = new Map();
@@ -71,6 +73,7 @@ export function createCloseUp({ ctx, host, right, onBack, onPlace, studio }) {
   const shotFig = h('figure.ly-fig.built', { hidden: true }, shotHold, shotCap);
 
   const figs = h('div.ly-figs', flatFig, posedFig, shotFig);
+  const replay = libraryReplay(() => playLibraryEntries(figs));
   const notYet = h('p.ly-notbuilt', { hidden: true }, h('i'), 'Not built yet. After a build and a review, the app’s screenshot shows here beside the wireframe.');
   const main = h('div.ly-main', figs, notYet);
 
@@ -106,7 +109,7 @@ export function createCloseUp({ ctx, host, right, onBack, onPlace, studio }) {
       h('button.btn.quiet.sm.ly-backbtn', { type: 'button', onclick: () => { player.stop(); onBack(); } }, icon('back'), h('span', 'Board'), h('kbd', 'Esc')),
       h('div.ly-chn', title, route),
       h('div.ly-pager', adjustBtn, count, prev, next)),
-    h('div.ly-cc', devicesBar, views),
+    h('div.ly-cc', devicesBar, views, replay),
     stage);
   host.append(el);
 
@@ -306,8 +309,12 @@ export function createCloseUp({ ctx, host, right, onBack, onPlace, studio }) {
     // 1. Flat screen (shown in 'flat' mode)
     flatFig.hidden = mode !== 'flat';
     if (mode === 'flat') {
+      const key = `${e.id}/${targetId}/${poseId}`;
+      const previous = key === flatKey ? libraryEntryKeys(flatHold) : undefined;
+      flatKey = key;
       const f = flatFrame(data.layout, e, targetId, poseId, 8, { guides });
       flatHold.replaceChildren(f);
+      playLibraryEntries(f, previous);
       for (const neighbor of flatGallery.querySelectorAll('.studio-neighbor')) neighbor.remove();
       if (editing) {
         const screens = data.layout.screens.filter((screen) => wireForPose(data.layout, screen, targetId, poseId).wire);
@@ -324,7 +331,7 @@ export function createCloseUp({ ctx, host, right, onBack, onPlace, studio }) {
         void flatHold.offsetWidth;
         flatHold.classList.add('sw');
       }
-    }
+    } else flatKey = null;
 
     // 2. Live 3D posed device frame (shown in 'flat' and 'both' modes; updated IN PLACE via DV.setState!)
     posedFig.hidden = mode === 'built';
@@ -335,6 +342,7 @@ export function createCloseUp({ ctx, host, right, onBack, onPlace, studio }) {
       }
       morphFrame(posedFrame, data.layout, e, targetId, poseId, { guides });
     }
+    replay.hidden = !libraryEntryKeys(figs).size;
 
     // 3. Built app screenshot (when available and selected)
     const showShot = Boolean(built.shot) && mode !== 'flat';

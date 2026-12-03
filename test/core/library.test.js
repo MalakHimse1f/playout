@@ -25,7 +25,7 @@ test('library patterns fit a real region in every device pose', () => {
 test('SwiftUI sheets adapt to compact height, regular width and the Duo fold', () => {
   const sheet = (target, state) => draw('bottom-sheet', target, state, 'swiftui');
   assert.equal(sheet('iphone', 'portrait').mode, 'bottom');
-  assert.equal(sheet('iphone', 'landscape').mode, 'cover');
+  assert.deepEqual([sheet('iphone', 'landscape').mode, sheet('iphone', 'landscape').entry], ['cover', 'bottom']);
   assert.equal(sheet('ipad', 'portrait').mode, 'centered');
   assert.equal(sheet('ipad', 'window-narrow').mode, 'bottom');
   assert.equal(sheet('duo', 'closed').coverBar, true);
@@ -35,6 +35,15 @@ test('SwiftUI sheets adapt to compact height, regular width and the Duo fold', (
   assert.equal(sheet('duo', 'seated').host.id, 'bottom');
   assert.equal(draw('side-panel', 'iphone', 'portrait', 'swiftui').mode, 'bottom');
   assert.equal(draw('side-panel', 'ipad', 'portrait', 'swiftui').mode, 'inspector');
+});
+
+test('entry directions distinguish presentations from controls that stay on the screen', () => {
+  const ipad = (id) => draw(id, 'ipad', 'portrait', 'swiftui').entry;
+  assert.equal(ipad('side-panel'), 'side');
+  assert.equal(ipad('bottom-sheet'), 'center');
+  assert.equal(ipad('dialog'), 'center');
+  assert.equal(ipad('popover'), 'anchor');
+  for (const id of ['navigation-bar', 'tab-bar', 'sidebar', 'button', 'text-field', 'progress']) assert.equal(ipad(id), '', id);
 });
 
 test('Android and web sheets use their own edge and adapt to the available region', () => {
@@ -51,9 +60,9 @@ test('Android and web sheets use their own edge and adapt to the available regio
 
 test('the same drawing puts inline controls in the body and overlays in their device region', () => {
   const html = renderFrame('duo', 'book', { body: [] }, { library: { ids: ['button', 'bottom-sheet'], target: 'duo', kit: 'swiftui' } });
-  assert.match(html, /wf-body[^>]*><div[^>]*data-library-component="button"/);
+  assert.match(html, /wf-body[^>]*><div[^>]*data-library-component="button" data-entry=""/);
   assert.match(html, /lbc-book[^>]*data-library-component="bottom-sheet" data-entry="away"/);
-  assert.doesNotMatch(html, /onclick|<button/);
+  assert.doesNotMatch(html, /lbc-entering|onclick|<button/);
 });
 
 test('manual additions change the spec version and survive as screen-specific choices', () => {

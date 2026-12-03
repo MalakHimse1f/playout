@@ -25,7 +25,7 @@ export function screenLibrary(layout, screen, target) {
 
 const modes = {
   bottom: ['From the bottom', 'bottom'],
-  cover: ['Full-screen cover', 'center'],
+  cover: ['Full-screen cover', 'bottom'],
   centered: ['Centered sheet', 'center'],
   book: ['Shifts away from the fold', 'away'],
   seated: ['Fits below the fold', 'bottom'],
@@ -51,7 +51,7 @@ function bottomSheet(target, host, by) {
   return { mode: by.top && by.bottom ? 'seated' : 'bottom', host };
 }
 
-/** One static presentation in the current viewport. Measurements are wireframe proportions. */
+/** Placement and entry in the current viewport. Measurements are wireframe proportions. */
 export function placement(id, target, regions, kit) {
   const item = libraryComponent(id);
   if (!item || !regions.length) return null;
@@ -132,7 +132,7 @@ function detail(id, mode, title) {
   return '';
 }
 
-/** Render the same static component in a library preview, a layout, or an exported wireframe. */
+/** Draw settled components and mark entries that an interactive preview can play. */
 export function libraryDrawing(library, regions) {
   const inline = new Map();
   const layers = new Map();
@@ -145,7 +145,7 @@ export function libraryDrawing(library, regions) {
     const style = `--lbc-top:${(safe.t ?? 0) / 19.65}em;--lbc-right:${(safe.r ?? 0) / 19.65}em;--lbc-bottom:${(safe.b ?? 0) / 19.65}em;--lbc-left:${(safe.l ?? 0) / 19.65}em`;
     const html = `<div class="lbc lbc-${p.mode} lbc-kind-${id}${p.narrowSheet ? ' lbc-width-limit' : ''}${p.webEdge ? ' lbc-web-edge' : ''}${p.hostedSidebar ? ' lbc-host-sidebar' : ''}" data-library-component="${id}" data-entry="${p.entry}" style="${style}">${detail(id, p.mode, title)}</div>`;
     append(p.mode === 'inline' ? inline : layers, p.host.id, html);
-    if (p.coverBar) append(layers, p.strip.id, `<div class="lbc lbc-vertical lbc-sheet-controls">${dot}${dot}</div>`);
+    if (p.coverBar) append(layers, p.strip.id, `<div class="lbc lbc-vertical lbc-sheet-controls" data-entry="center">${dot}${dot}</div>`);
   }
   return { inline, layers };
 }

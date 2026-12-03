@@ -5,6 +5,7 @@
 
 import { clear, h, enter, flip, icon, keys, plural, reducedMotion, spring } from '../ui.js';
 import { customLayout } from '/core/layout-studio.js';
+import { libraryEntryKeys, libraryReplay, playLibraryEntries } from '../library-entry.js';
 import { builtOf, frame, morphFrame, scenarioOf, sizeOf, wireOf } from './model.js';
 import { createPoseBar, createPosePlayer } from './posebar.js';
 import { maxDeviceSize, nextPose, posesFor, poseSummary, targetsOf } from './poses.js';
@@ -49,7 +50,8 @@ export function createBoard({ onOpen, onAdjust, tools = [], unfold = false }) {
   const inn = h('button.ly-zb', { type: 'button', attrs: { 'aria-label': 'Zoom in' }, title: 'Zoom in (+)', onclick: () => setZoom(zoom * STEP) }, icon('plus'));
   const zoomGroup = h('div.ly-zoom', { attrs: { role: 'group', 'aria-label': 'Zoom' } }, out, pct, inn);
   const guideBtn = h('button.btn.sm', { type: 'button', title: 'Guides (G)', attrs: { 'aria-pressed': 'false' }, onclick: toggleGuides }, 'Guides');
-  const bar = h('div.ly-bar', ...tools, modeSeg, guideBtn, zoomGroup);
+  const replay = libraryReplay(() => playLibraryEntries(boardMode === 'grid' ? body : poseDevs));
+  const bar = h('div.ly-bar', ...tools, modeSeg, guideBtn, zoomGroup, replay);
 
   const heads = h('div.ly-cols');
   const body = h('div.ly-rows');
@@ -113,7 +115,12 @@ export function createBoard({ onOpen, onAdjust, tools = [], unfold = false }) {
       fitPoseStage();
     } else {
       refit();
+      syncReplay();
     }
+  }
+
+  function syncReplay() {
+    replay.hidden = !libraryEntryKeys(boardMode === 'grid' ? body : poseDevs).size;
   }
 
   function activePoseTargets() {
@@ -161,6 +168,7 @@ export function createBoard({ onOpen, onAdjust, tools = [], unfold = false }) {
       paintPoseCardMeta(card, targetId, stateId);
     }
     syncPoseBar();
+    syncReplay();
   }
 
   function openPoseStudio(targetId = selTarget, adjust = false) {
@@ -232,6 +240,7 @@ export function createBoard({ onOpen, onAdjust, tools = [], unfold = false }) {
       card.el.classList.toggle('dim', Boolean(selTarget && t.id !== selTarget));
     });
     syncPoseBar();
+    syncReplay();
   }
 
   function paintPoseStage() {
@@ -295,6 +304,25 @@ export function createBoard({ onOpen, onAdjust, tools = [], unfold = false }) {
     }
   }, { root: scroll, rootMargin: '0px 0px 80px 0px' });
 
+  const pending = new WeakMap();
+  const entrySeen = new IntersectionObserver((entries) => {
+    for (const { target, isIntersecting } of entries) {
+      if (!isIntersecting || !pending.has(target)) continue;
+      playLibraryEntries(target, pending.get(target));
+      pending.delete(target);
+      entrySeen.unobserve(target);
+    }
+  }, { root: scroll });
+
+  function watchEntries(row, old) {
+    for (const [key, cell] of row.cells) {
+      const prior = old?.cells.get(key);
+      const previous = prior && !pending.has(prior) ? libraryEntryKeys(prior) : undefined;
+      if ([...libraryEntryKeys(cell)].some((key) => !previous?.has(key))) pending.set(cell, previous);
+    }
+    if (old) for (const cell of old.cells.values()) entrySeen.unobserve(cell);
+  }
+
   // ---------- one row, one cell ----------
   function cell(entry, col) {
     const { layout, files } = data;
@@ -351,6 +379,7 @@ export function createBoard({ onOpen, onAdjust, tools = [], unfold = false }) {
       if (!r || r.sig !== sig + underSig) {
         const made = row(entry);
         made.sig = sig + underSig;
+        watchEntries(made, r);
         if (r?.el.isConnected) { r.el.replaceWith(made.el); made.el.classList.remove('wait'); }
         rows.set(entry.id, made);
         r = made;
@@ -361,7 +390,10 @@ export function createBoard({ onOpen, onAdjust, tools = [], unfold = false }) {
     const keep = new Set(want.map((r) => r.el));
     const staying = [...body.children].filter((c) => keep.has(c));
     const place = () => {
-      for (const child of [...body.children]) if (!keep.has(child)) child.remove();
+      for (const child of [...body.children]) if (!keep.has(child)) {
+        for (const cell of child.querySelectorAll('.ly-cell')) entrySeen.unobserve(cell);
+        child.remove();
+      }
       want.forEach((r, i) => { if (body.children[i] !== r.el) body.insertBefore(r.el, body.children[i] ?? null); });
       size();
     };
@@ -371,12 +403,13 @@ export function createBoard({ onOpen, onAdjust, tools = [], unfold = false }) {
     } else place();
     none.hidden = want.length > 0;
     for (const r of want) if (r.el.classList.contains('wait')) { seen.unobserve(r.el); seen.observe(r.el); }
+    for (const r of want) for (const cell of r.cells.values()) if (pending.has(cell)) entrySeen.observe(cell);
     rove();
     outside.update(data);
     if (boardMode === 'poses') {
       paintPoseStage();
       fitPoseStage();
-    }
+    } else syncReplay();
   }
 
   // ---------- scale ----------
@@ -605,6 +638,7 @@ export function createBoard({ onOpen, onAdjust, tools = [], unfold = false }) {
       poseBar.destroy();
       ro.disconnect();
       seen.disconnect();
+      entrySeen.disconnect();
       offs.forEach((off) => off());
     },
     enter: () => enter(bar, { y: -8 }),

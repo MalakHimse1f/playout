@@ -8,6 +8,7 @@ import * as R from '/core/record.js';
 import { arrangedWire, componentFor, componentPaint } from '/core/layout-studio.js';
 import { frameSize, renderFrame, resolveWire } from '/core/wire.js';
 import { api } from '../api.js';
+import { libraryEntryKeys, playLibraryEntries } from '../library-entry.js';
 import { h } from '../ui.js';
 import { poseFill, renderFlatScreen, wireForPose } from './poses.js';
 
@@ -86,24 +87,32 @@ export function blankFrame(col, em) {
   return el;
 }
 
+const liveFrames = new WeakMap();
+
 /**
  * Mounts or updates a live 3D device frame in place via DV.setState so the hardware
  * folds and turns smoothly in 3D when the pose changes. Returns the .dv element.
  */
 export function morphFrame(host, layout, entry, target, state, { guides = false } = {}) {
+  const key = `${entry.id}/${target}/${state}`;
+  const previous = liveFrames.get(host) === key ? libraryEntryKeys(host) : undefined;
+  liveFrames.set(host, key);
   const res = wireForPose(layout, entry, target, state);
   const fill = poseFill(target, state, res.wire, { unused: res.unused, ...componentPaint(layout, target), library: screenLibrary(layout, entry, target) });
   const dvOpts = { guides: Boolean(guides) };
   const existing = host.querySelector(':scope > .dv');
   if (existing) {
     try {
-      return DV.setState(existing, target, state, fill, dvOpts);
+      const frame = DV.setState(existing, target, state, fill, dvOpts);
+      playLibraryEntries(host, previous);
+      return frame;
     } catch (error) {
       console.warn('DV.setState:', error.message);
     }
   }
   try {
     host.innerHTML = DV.render(target, state, fill, dvOpts);
+    playLibraryEntries(host, previous);
     return host.querySelector(':scope > .dv');
   } catch (error) {
     console.warn('DV.render:', error.message);

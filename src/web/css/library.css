@@ -24,8 +24,7 @@
 .lib-figure { margin: 0; display: grid; gap: 8px; }
 .lib-stage { --lib-preview-height: 390px; display: grid; place-items: center; min-height: 220px; padding: 14px; background-color: var(--bg); border-radius: 9px; }
 .lib-device { max-width: 100%; font-size: var(--lib-fit); }
-.lib-figure figcaption { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; font-size: 13px; }
-.lib-direction { font-size: 16px; font-weight: 700; }
+.lib-figure figcaption { display: flex; gap: 6px 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; font-size: 13px; }
 .lib-source { display: inline-block; margin-top: 8px; }
 .lib-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; }
 .lib-status { margin: 0; font-size: 13px; }
@@ -41,4 +40,4 @@
   .lib-dialog .lib-stage { --lib-preview-height: 188px; }
 }
 .lib-figure, .lib-stage { grid-template-columns: minmax(0, 1fr); }
-.lib-device .dv, .lib-device .dv * { transition: none; animation: none; }
+.lib-device .dv, .lib-device .dv * { transition: none; }

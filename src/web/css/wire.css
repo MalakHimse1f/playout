@@ -424,7 +424,7 @@
 .wf-kit-wrap { white-space: normal; overflow-wrap: anywhere; }
 .wf-kit-wrap :is(.wf-main, .wf-entry, .wf-t, .wf-btn > span) { white-space: normal; overflow-wrap: anywhere; }
 
-/* Static library drawings. They share the frame's logical scale. */
+/* Library drawings share the frame's logical scale and stay settled until played. */
 .lbc { --lbc-line: color-mix(in srgb, var(--ink, #252525) 19%, transparent); --lbc-panel: var(--bg, #fff); position: absolute; z-index: 5; display: grid; align-content: start; gap: .45em; padding: .75em; border-radius: .7em; background: var(--lbc-panel); color: var(--ink, #222); box-shadow: 0 0 0 .05em var(--lbc-line), 0 .22em .7em #0002; box-sizing: border-box; pointer-events: none; overflow: hidden; line-height: 1.2; }
 .lbc b, .lbc-title { font-weight: 650; }
 .lbc-line, .lbc-dot, .lbc-pill, .lbc-grabber { display: block; border-radius: 2em; background: var(--lbc-line); height: .24em; }
@@ -473,3 +473,20 @@
 .lbc-progress { min-height: .25em; background: linear-gradient(to right, var(--ink, #222) 55%, var(--lbc-line) 55%); border-radius: 1em; }
 .lbc-host-sidebar { width: 100%; border-radius: 0; }
 .lbc-stack { inset: var(--lbc-top) var(--lbc-right) auto var(--lbc-left); min-height: 8em; }
+
+.lbc[data-entry="bottom"] { --lbc-from: 0 calc(100% + .7em); --lbc-near: 0 1%; }
+.lbc[data-entry="side"] { --lbc-from: calc(100% + var(--lbc-right) + .7em) 0; --lbc-near: 1% 0; }
+.lbc[data-entry="left"] { --lbc-from: calc(-100% - .7em) 0; --lbc-near: -1% 0; }
+.lbc[data-entry="away"] { --lbc-from: -112% 0; --lbc-near: 3% 0; }
+.lbc[data-entry="center"] { --lbc-scale: .86; --lbc-near-scale: 1.025; }
+.lbc[data-entry="anchor"] { --lbc-from: 0 -.7em; --lbc-scale: .88; --lbc-near-scale: 1.025; transform-origin: top right; }
+.lbc-entering { animation: library-entry 740ms backwards; }
+@keyframes library-entry {
+  from { translate: var(--lbc-from, 0 0); scale: var(--lbc-scale, 1); opacity: .28; filter: blur(.32em); animation-timing-function: cubic-bezier(.22, .68, .3, 1); }
+  74% { translate: var(--lbc-near, 0 0); scale: var(--lbc-near-scale, 1); opacity: 1; filter: none; animation-timing-function: ease-out; }
+  to { translate: 0 0; scale: 1; opacity: 1; filter: none; }
+}
+@media print, (prefers-reduced-motion: reduce) {
+  .lbc-entering { animation: none; }
+  .lb-replay { display: none; }
+}
