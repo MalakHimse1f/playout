@@ -1,0 +1,111 @@
+import { readFile } from 'node:fs/promises';
+import { DV } from '../../kits/devices/devices.js';
+import { INTERACTIVE } from '../core/kit-checks.js';
+import { componentPaint } from '../core/layout-studio.js';
+import { targetStates } from '../core/record.js';
+import { renderFlatScreen, wireForPose } from '../web/js/layout/poses.js';
+import { platformTap, readMeasurement } from './kit-measure.js';
+
+const styles = ['../web/css/tokens.css', '../../kits/devices/devices.css', '../web/css/wire.css', '../web/css/layout.css'];
+let css;
+
+// Serialized into the browser fixture. Sizes are unscaled platform units.
+function measure(fixtures, interactive) {
+  const results = fixtures.map((meta, index) => {
+    const frame = document.getElementById(`layout-${index}`);
+    const issues = new Map();
+    const add = (kind, item, amount, detail) => {
+      const part = item.closest('[data-part]')?.dataset.part ?? '';
+      const key = `${kind}/${part}`;
+      if (amount > (issues.get(key)?.amount ?? 0)) issues.set(key, { ...meta, kind, part, amount, detail });
+    };
+    for (const region of frame.querySelectorAll('.st-rg')) {
+      const measured = region.getBoundingClientRect();
+      if (!measured.width || !measured.height) continue;
+      for (const part of region.querySelectorAll('[data-part]')) {
+        const type = part.dataset.wfNode;
+        const children = type === 'seg' ? part.querySelectorAll('.wf-segi') : type === 'chips' ? part.querySelectorAll('.wf-chip') : [part];
+        const tap = interactive.includes(type) || part.matches('.wf-nb, .wf-tab, .wf-sideitem, .wf-swipe, .wf-act');
+        if (tap && getComputedStyle(part).visibility !== 'hidden') for (const child of children) {
+          const { width, height } = child.getBoundingClientRect();
+          const small = Math.floor(Math.min(width, height));
+          if (small > 0 && meta.tap - small > 1) add('tap', part, meta.tap - small, `${Math.round(width)} × ${Math.round(height)} ${meta.unit}, needs ${meta.tap} × ${meta.tap} ${meta.unit}`);
+        }
+      }
+      const text = document.createTreeWalker(region, NodeFilter.SHOW_TEXT);
+      for (let node = text.nextNode(); node; node = text.nextNode()) {
+        const el = node.parentElement;
+        if (!node.textContent.trim() || !el.closest('.wf') || el.closest('[data-wf-text="truncate"]') || getComputedStyle(el).visibility === 'hidden') continue;
+        const overflow = getComputedStyle(el);
+        if (!['hidden', 'clip'].includes(overflow.overflowX) && !['hidden', 'clip'].includes(overflow.overflowY)) continue;
+        const horizontal = el.scrollWidth - el.clientWidth;
+        const vertical = el.scrollHeight - el.clientHeight;
+        const excess = Math.max(horizontal, vertical);
+        if (el.clientWidth > 0 && excess > 1) add('text', el, excess, `“${node.textContent.trim().slice(0, 100)}” overflows by ${excess} ${meta.unit} ${horizontal >= vertical ? 'horizontally' : 'vertically'}`);
+      }
+      for (const pane of region.querySelectorAll('.wf-body, .wf-shbody')) {
+        // A single compact phone surface and a list can scroll on their own.
+        if (getComputedStyle(pane).visibility === 'hidden' || pane.classList.contains('wf-scroll-pane') || (meta.phone && !pane.closest('.wf-pane'))) continue;
+        const bounds = pane.getBoundingClientRect();
+        const end = bounds.bottom - parseFloat(getComputedStyle(pane).paddingBottom);
+        for (const node of pane.querySelectorAll('[data-part]')) {
+          if (node.closest('.wf-list, .wf-section') || getComputedStyle(node).visibility === 'hidden') continue;
+          const excess = Math.round(node.getBoundingClientRect().bottom - end);
+          if (bounds.height > 0 && excess > 2) add('cutoff', node, excess, `${excess} ${meta.unit} below the content area`);
+        }
+      }
+      for (const row of region.querySelectorAll('.wf-studio-row')) {
+        const lines = new Map();
+        const bounds = row.getBoundingClientRect();
+        for (const cell of row.children) {
+          const box = cell.getBoundingClientRect();
+          lines.set(Math.round(box.top), { cell, gap: Math.round(bounds.right - box.right) });
+        }
+        for (const { cell, gap } of lines.values()) if (gap > 3) add('space', cell.querySelector('[data-part]') ?? cell, gap, `${gap} ${meta.unit} empty at the end of a row`);
+      }
+    }
+    return [...issues.values()];
+  });
+  const report = document.createElement('pre');
+  report.id = 'report';
+  report.textContent = encodeURIComponent(JSON.stringify(results));
+  document.body.replaceChildren(report);
+}
+
+/** One Chrome run measures each flat drawing at its actual logical width. Variants share the fixture. */
+export async function measureLayouts(record, project, layouts) {
+  css ??= Promise.all(styles.map((file) => readFile(new URL(file, import.meta.url), 'utf8'))).then((sheets) => sheets.join('\n'));
+  const targets = new Set(targetStates(record, project).map(({ target }) => target));
+  const fixtures = [], drawings = [], counts = layouts.map(() => new Set());
+  for (const [variant, layout] of layouts.entries()) {
+    for (const device of DV.targets.filter((device) => targets.has(device.id))) for (const { id: state } of device.states) {
+      for (const entry of layout.screens) {
+        const { wire } = wireForPose(layout, entry, device.id, state);
+        if (!wire) continue;
+        const { regions } = DV.viewport(device.id, state);
+        const unit = regions[0]?.unit ?? 'px';
+        const flat = renderFlatScreen(device.id, state, wire, componentPaint(layout, device.id));
+        const id = `layout-${fixtures.length}`;
+        drawings.push(`<div id="${id}" style="font-size:${DV.EM}px;position:relative">${flat.html}</div>`);
+        fixtures.push({ variant, screen: entry.id, target: device.id, state, unit, tap: platformTap[unit] ?? 24,
+          phone: device.id === 'iphone' || (device.kind === 'fold' && state.startsWith('closed')) });
+        counts[variant].add(`${device.id}/${state}`);
+      }
+    }
+  }
+  const input = JSON.stringify(fixtures).replaceAll('<', '\\u003c');
+  const page = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"><style>*{box-sizing:border-box}${await css}</style><body>${drawings.join('')}<script>(${measure})(${input},${JSON.stringify([...INTERACTIVE])})</script></body>`;
+  const results = (await readMeasurement(page)).flat();
+  return counts.map((states, variant) => {
+    const find = new Map();
+    for (const { variant: id, ...item } of results) {
+      if (id !== variant) continue;
+      const key = `${item.screen}/${item.part}/${item.kind}`;
+      const previous = find.get(key);
+      const affected = [...new Set([...(previous?.affected ?? []), `${item.target}/${item.state}`])];
+      find.set(key, { ...(item.amount > (previous?.amount ?? 0) ? item : previous), key, affected });
+    }
+    const findings = [...find.values()].sort((a, b) => b.amount - a.amount);
+    return { states: states.size, issues: findings.filter((item) => item.kind !== 'space'), notes: findings.filter((item) => item.kind === 'space') };
+  });
+}

@@ -200,6 +200,19 @@
 .wf-h > .wf-divider { flex: 0 0 var(--wf-line); align-self: stretch; height: auto; }
 .wf-h > .wf-stat, .wf-h > .wf-card { align-self: stretch; }
 .wf-v { position: relative; display: flex; flex-direction: column; gap: calc(10 * var(--wp)); min-width: 0; }
+.wf-studio-row { display: flex; align-items: stretch; flex-wrap: wrap; gap: calc(10 * var(--wp)); width: 100%; min-width: 0; }
+.wf-studio-row > .wf-studio-cell { display: flex; flex: none; flex-direction: column; width: 100%; min-width: 0; }
+.wf-studio-cell > * { min-width: 0; }
+.wf-studio-cell > .wf-btn { max-width: 100%; }
+[data-wf-text="smaller"] :is(span, b, p) { font-size: min(1em, calc(13 * var(--wp))); }
+[data-wf-text="truncate"] :is(span, b, p):not(:has(*)) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.wf-host { --wf-studio-tap: calc(44 * var(--wp)); }
+:is([data-dv-target="android-fold"], [data-flat-target="android-fold"]) .wf-host { --wf-studio-tap: calc(48 * var(--wp)); }
+:is([data-dv-target="web"], [data-dv-target="windows"], [data-flat-target="web"], [data-flat-target="windows"]) .wf-host { --wf-studio-tap: calc(24 * var(--wp)); }
+.wf [data-wf-tap], .wf [data-wf-tap] > :is(.wf-segi, .wf-chip) { min-width: var(--wf-studio-tap); min-height: var(--wf-studio-tap); }
+.wf [data-wf-tap].wf-act { display: inline-flex; align-items: center; justify-content: center; }
+.wf [data-wf-tap] > .wf-segi { line-height: var(--wf-studio-tap); }
+.wf .wf-scroll-pane { overflow-y: auto; scrollbar-width: none; }
 .wf-gridbox { position: relative; display: grid; gap: calc(10 * var(--wp)); min-width: 0; }
 .wf-gridbox > * { min-width: 0; }
 

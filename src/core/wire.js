@@ -6,6 +6,7 @@
 // and the frame's own scale inside a device region.
 
 import { DV } from '../../kits/devices/devices.js';
+import { arrangedWire } from './layout-studio.js';
 
 // ---------------------------------------------------------------- reading loose input
 
@@ -85,7 +86,7 @@ function context(screen, opts) {
   const catalog = Array.isArray(o.catalog) ? o.catalog : arr(obj(o.catalog)?.catalog);
   catalog.forEach(e => { if (isObj(e)) kit.set(str(e.node), e); });
   // from: the control a dialog on the surface being drawn comes from. anchor: the kind of part found for it.
-  return { pins, pinned: new Set(), kit, componentKit: o.componentKit, from: '', anchor: '' };
+  return { pins, pinned: new Set(), kit, componentKit: o.componentKit, components: o.components, taps: new Set(arr(screen?.studioTaps)), from: '', anchor: '' };
 }
 
 function notesOf(screen) {
@@ -97,6 +98,7 @@ function part(ctx, id, type) {
   const key = str(id);
   if (!key) return { attr: '', pin: '' };
   let attr = ` data-part="${esc(key)}"`;
+  if (ctx.taps.has(key)) attr += ' data-wf-tap';
   const e = ctx.kit.get(type);
   if (e) attr += ` data-kit="${esc(e.kind)}"`;
   // The dialog is placed from the first drawn occurrence.
@@ -114,6 +116,8 @@ function part(ctx, id, type) {
 
 function box(ctx, node, cls, inner, style = '', attrs = '') {
   const p = part(ctx, node.id, node.t);
+  if (p.attr) attrs += ` data-wf-node="${esc(node.t)}"`;
+  if (node.studioText === 'smaller' || node.studioText === 'truncate') attrs += ` data-wf-text="${node.studioText}"`;
   if (node.kitPaint) {
     const { css, classes, state } = node.kitPaint;
     style = [style, css].filter(Boolean).join(';');
@@ -138,24 +142,49 @@ const cell = (ctx, node, depth) => (isRow(node) ? draw(ctx, node, { depth, group
 function flow(ctx, nodes, depth) {
   let out = '';
   let run = [];
+  let adjusted = [];
   const close = () => {
     if (run.length) out += `<div class="wf-group">${run.join('')}</div>`;
     run = [];
   };
+  const closeAdjusted = () => {
+    if (adjusted.length) out += studioRow(ctx, adjusted, depth);
+    adjusted = [];
+  };
   for (const n of arr(nodes)) {
     if (n === null || n === undefined) continue;
+    if (share(n.studioWidth) !== null) { close(); adjusted.push(n); continue; }
+    closeAdjusted();
     if (isObj(n) && ROWLIKE.has(n.t)) run.push(draw(ctx, n, { depth, grouped: true }));
     else { close(); out += draw(ctx, n, { depth }); }
   }
   close();
+  closeAdjusted();
   return out;
+}
+
+function studioRow(ctx, nodes, depth) {
+  return `<div class="wf-studio-row">${nodes.map((node) => {
+    const width = share(node.studioWidth);
+    const style = width === null ? '' : `width:calc(${(width * 100).toFixed(5)}% - ${pt(10 * (1 - width))})`;
+    return `<div class="wf-studio-cell"${style ? ` style="${style}"` : ''}>${draw(ctx, node, { depth })}</div>`;
+  }).join('')}</div>`;
 }
 
 // env: { depth, grouped (already inside a group, list or card), style (flex share inside an h) }
 function draw(ctx, node, env) {
   if (!isObj(node)) return unknown(ctx, {}, str(node), env.style);
-  const kit = ctx.componentKit;
-  const kitPart = kit?.catalog?.find((entry) => entry.node === node.t);
+  if (node.studioText === 'shorter') {
+    const short = (value) => typeof value === 'string' && value.length > 12
+      ? `${value.slice(0, 11).replace(/\s+\S*$/, '').trimEnd()}…` : value;
+    node = { ...node };
+    for (const name of ['label', 'title', 'sub', 'value', 'text', 'action', 'footer', 'name']) if (typeof node[name] === 'string') node[name] = short(node[name]);
+    if (node.t === 'text') node.v = short(node.v);
+    if (['seg', 'chips'].includes(node.t)) node.items = arr(node.items).map(short);
+  }
+  const preferred = node.id && Object.hasOwn(ctx.components ?? {}, node.id) ? ctx.components[node.id] : null;
+  const kit = preferred ? preferred.paint : ctx.componentKit;
+  const kitPart = preferred ? preferred.paint?.entry : kit?.catalog?.find((entry) => entry.node === node.t);
   if (kitPart?.drawing && !node.kitPaint) {
     const state = node.disabled ? 'disabled' : node.focused ? 'focus' : '';
     let drawn = node;
@@ -314,12 +343,18 @@ const NODES = {
       }
     });
     close();
+    if (present(n.c).some((child) => child.studioWidth)) groups = oneList(ctx, () => flow(ctx, n.c, env.depth + 1));
     return box(ctx, n, 'wf-section', `${head}${groups}${foot}`, env.style);
   },
   list(ctx, n, env) {
-    return box(ctx, n, 'wf-group wf-list', oneList(ctx, () => present(n.c).map(c => cell(ctx, c, env.depth + 1)).join('')), env.style);
+    const children = present(n.c);
+    const content = oneList(ctx, () => children.some((child) => child.studioWidth)
+      ? flow(ctx, children, env.depth + 1) : children.map((child) => cell(ctx, child, env.depth + 1)).join(''));
+    return box(ctx, n, 'wf-group wf-list', content, env.style);
   },
-  card(ctx, n, env) { return box(ctx, n, 'wf-card', kids(ctx, n, env, { grouped: true }), env.style); },
+  card(ctx, n, env) {
+    return box(ctx, n, 'wf-card', present(n.c).some((child) => child.studioWidth) ? flow(ctx, n.c, env.depth + 1) : kids(ctx, n, env, { grouped: true }), env.style);
+  },
   h(ctx, n, env) {
     const children = present(n.c);
     const gaps = 10 * Math.max(0, children.length - 1);
@@ -329,10 +364,12 @@ const NODES = {
       return draw(ctx, c, { depth: env.depth + 1, style });
     }).join('');
     const align = ['top', 'center', 'bottom'].includes(n.align) ? n.align : 'center';
-    return box(ctx, n, `wf-h wf-a-${align}`, inner, env.style);
+    return box(ctx, n, `wf-h wf-a-${align}`, children.some((child) => child.studioWidth) ? studioRow(ctx, children, env.depth + 1) : inner, env.style);
   },
   v(ctx, n, env) { return box(ctx, n, 'wf-v', flow(ctx, n.c, env.depth + 1), env.style); },
   grid(ctx, n, env) {
+    const children = present(n.c);
+    if (children.some((child) => child.studioWidth)) return box(ctx, n, 'wf-v', studioRow(ctx, children, env.depth + 1), env.style);
     const cols = Math.min(7, Math.max(1, Math.round(Number(n.cols)) || 2));
     const own = `grid-template-columns:repeat(${cols},minmax(0,1fr))`;
     return box(ctx, n, 'wf-gridbox', kids(ctx, n, env), env.style ? `${own};${env.style}` : own);
@@ -556,7 +593,7 @@ function sheetLayer(ctx, region, safe, sheet, { vertical = false, inset = false 
   const flush = g.kind === 'large' ? ' wf-flush' : '';
   const geo = `left:${pt(g.x)};top:${pt(g.y)};width:${pt(g.w)};height:${pt(g.h)}`;
   const p = part(ctx, sheet.id, 'sheet');
-  return `<div class="wf-dim"></div><div class="wf-sheet wf-sheet-${g.kind}${flush} wf-detent-${sheet.detent === 'medium' ? 'medium' : 'large'}"${p.attr} style="${geo}">${p.pin}<i class="wf-grabber"></i><div class="wf-shin" style="padding-right:${pt(sidePad)}">${header}<div class="wf-body wf-shbody" style="padding-bottom:${pt(bottom)}">${flow(ctx, sheet.body, 1)}</div></div><div class="wf-fade wf-soft" style="height:${pt(bottom)}"></div></div>`;
+  return `<div class="wf-dim"></div><div class="wf-sheet wf-sheet-${g.kind}${flush} wf-detent-${sheet.detent === 'medium' ? 'medium' : 'large'}"${p.attr} style="${geo}">${p.pin}<i class="wf-grabber"></i><div class="wf-shin" style="padding-right:${pt(sidePad)}">${header}<div class="wf-body wf-shbody${studioScrolls(sheet.body) ? ' wf-scroll-pane' : ''}" style="padding-bottom:${pt(bottom)}">${flow(ctx, sheet.body, 1)}</div></div><div class="wf-fade wf-soft" style="height:${pt(bottom)}"></div></div>`;
 }
 
 const DESTRUCTIVE = /^(delete|remove|discard|reset|erase)\b/i;
@@ -662,7 +699,7 @@ function surface(ctx, region, o) {
     topUsed = true;
   }
 
-  const bodyHTML = (nodes, l, r) => `<div class="wf-body" style="padding-left:${pt(l + 16)};padding-right:${pt(r + 16)};padding-bottom:${pt(bottomPad)}">${flow(ctx, nodes, 1)}</div>`;
+  const bodyHTML = (nodes, l, r) => `<div class="wf-body${studioScrolls(nodes) ? ' wf-scroll-pane' : ''}" style="padding-left:${pt(l + 16)};padding-right:${pt(r + 16)};padding-bottom:${pt(bottomPad)}">${flow(ctx, nodes, 1)}</div>`;
 
   let content;
   if (panes.length) {
@@ -705,6 +742,8 @@ function surface(ctx, region, o) {
 
   return `<div class="wf-host"><div class="wf${compactH ? ' wf-compact-h' : ''}${panes.length ? ' wf-split' : ''}${covered ? ' wf-covered' : ''}"><div class="wf-screen">${top}${content}</div>${over}</div></div>`;
 }
+
+const studioScrolls = (nodes, depth = 0) => depth <= MAX_DEPTH && present(nodes).some((node) => node.studioScroll || studioScrolls(node.c, depth + 1));
 
 const sheetIsNarrow = (region, safe) => region.w - safe.l - safe.r < 560 || region.cls.v === 'compact';
 
@@ -818,6 +857,7 @@ export function composeOver(screen, under) {
   if (!s || !str(s.over)) return screen;
   const base = obj(under) || { body: [{ t: 'text', s: 'caption', dim: true, v: `Presented over "${str(s.over)}"` }] };
   const out = { ...base, notes: s.notes };
+  if (s.studioTaps || base.studioTaps) out.studioTaps = [...arr(base.studioTaps), ...arr(s.studioTaps)];
   delete out.over;
   if (obj(s.sheet)) { out.sheet = s.sheet; delete out.alert; }
   if (obj(s.alert)) out.alert = s.alert;
@@ -893,6 +933,7 @@ export function resolveWire(entry, targetId, stateId, layout, seen = new Set()) 
     else if (s.same_as) want = str(s.same_as);
     else return null;
   }
+  screen = arrangedWire(screen, layout, entry?.id, targetId, stateId);
   if (!screen || !str(screen.over) || !layout) return screen;
   seen.add(entry);
   const below = arr(obj(layout)?.screens).find(x => obj(x)?.id === screen.over);

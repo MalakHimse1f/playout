@@ -7,7 +7,7 @@ import { measureHtml } from './raster.js';
 const cssFile = new URL('../web/css/wire.css', import.meta.url);
 export const SHORT_LABEL = 'Save';
 export const LONG_LABEL = 'Save these changes';
-const platformTap = { pt: 44, dp: 48, px: 24 };
+export const platformTap = { pt: 44, dp: 48, px: 24 };
 const platformText = { pt: 13, dp: 12, px: 12 };
 const supported = { ios: ['iphone', 'duo', 'ipad'], android: ['android-fold'], web: ['web'], mac: ['mac'], windows: ['windows'], desktop: ['web', 'windows'] };
 
@@ -134,8 +134,12 @@ export async function measureKit(kit, regions) {
   }
   const input = JSON.stringify(fixtures).replaceAll('<', '\\u003c');
   const page = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"><style>*{box-sizing:border-box}${css}.fixture{position:relative;overflow:hidden}.fixture>.wf{position:static}</style><body>${html.join('')}<script>(${measure})(${input})</script></body>`;
+  return { ...await readMeasurement(page), fixtures: fixtures.length };
+}
+
+export async function readMeasurement(page) {
   const dom = await measureHtml(page);
   const report = /<pre id="report">([^<]+)<\/pre>/.exec(dom)?.[1];
   if (!report) throw new Error('Chrome did not return a fixture measurement.');
-  return { ...JSON.parse(decodeURIComponent(report)), fixtures: fixtures.length };
+  return JSON.parse(decodeURIComponent(report));
 }

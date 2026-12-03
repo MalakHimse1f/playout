@@ -97,6 +97,23 @@ export function resolvedCatalog(resolved) {
   }));
 }
 
+/** The catalog choices a studio can offer, using locally approved team revisions. */
+export function studioCatalog(project, record) {
+  const active = resolveKit(project, record);
+  const found = active ? [active] : [];
+  for (const item of listKits(project, null).kits) {
+    if (!['approved', 'built-in'].includes(item.status) || found.some((kit) => kit.digest === item.digest)) continue;
+    const value = revision(project, item.id, item.digest);
+    if (value) found.push({ ...item, kit: publicKit(value) });
+  }
+  return found.flatMap(({ kit, id, status }) => {
+    if (!kit?.platform) return [];
+    return kit.catalog.map((entry) => ({ id: `${id}/${entry.node}`, platform: kit.platform,
+      node: entry.node, kind: entry.kind, name: entry.name, builtWith: entry.built_with,
+      ...(entry.drawing && status !== 'built-in' && status !== 'legacy' ? { paint: { entry, facts: kit.facts, minimum: kit.minimum } } : {}) }));
+  });
+}
+
 /** Used by the common settings transaction for PUT, setup apply, CLI writes and history restores. */
 export function prepareKitChange(dir, before, after, events) {
   if ((before.kit ?? null) === (after.kit ?? null)) return [];

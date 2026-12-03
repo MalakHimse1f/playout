@@ -5,6 +5,7 @@ import { readFile, readdir, writeFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DV } from '../../kits/devices/devices.js';
+import { componentPaint } from '../core/layout-studio.js';
 import { frameSize, renderFrame, resolveWire } from '../core/wire.js';
 import { findBrowser, htmlToPng, pngSize } from './raster.js';
 
@@ -72,7 +73,7 @@ export async function renderWires(layout, { outDir, states, notes = false, scale
     try {
       const screen = resolveWire(entry, target, state, layout);
       if (!screen) throw new Error(`Screen "${entry.id}" has no wireframe for ${target}/${state}.`);
-      const opts = { notes, componentKit };
+      const opts = { notes, ...componentPaint({ ...layout, componentKit }, target) };
       const size = frameSize(target, state, screen, opts);
       const width = Math.ceil(size.w * DV.EM);
       const height = Math.ceil(size.h * DV.EM) + (kitLabel ? 25 : 0);

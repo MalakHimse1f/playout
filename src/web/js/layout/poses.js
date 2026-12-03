@@ -2,8 +2,9 @@
 // Pure ESM, no DOM access: imports and tests cleanly in Node and in the browser.
 // Geometry matches the prototype's device kit and flat sheet (SPEC.md 7.12).
 
-import { DV } from '/kits/devices/devices.js';
-import { composeOver, frameFill, resolveWire } from '/core/wire.js';
+import { DV } from '../../../../kits/devices/devices.js';
+import { arrangedWire } from '../../../core/layout-studio.js';
+import { composeOver, frameFill, resolveWire } from '../../../core/wire.js';
 
 const f3 = (n) => Math.round(n * 1000) / 1000;
 const f2 = (n) => (+n).toFixed(3).replace(/\.?0+$/, '');
@@ -217,7 +218,7 @@ export function wireForPose(layout, entry, targetId, stateId, seen = new Set()) 
   if (!entry) return { raw: null, wire: null, under: null, sameAs: null, adapted: false, unused: false };
   const exactOwn = (entry.states ?? []).find((s) => s.target === targetId && s.state === stateId);
   if (exactOwn) {
-    const raw = resolveWire(entry, targetId, stateId);
+    const raw = arrangedWire(resolveWire(entry, targetId, stateId), layout, entry.id, targetId, stateId);
     const wire = resolveWire(entry, targetId, stateId, layout);
     const under = raw?.over ? (layout?.screens ?? []).find((x) => x.id === raw.over) ?? null : null;
     const sameAs = exactOwn.same_as ? splitKey(exactOwn.same_as) : null;
@@ -261,7 +262,7 @@ export function wireForPose(layout, entry, targetId, stateId, seen = new Set()) 
     }
   }
 
-  const raw = resolveWire(entry, best.target, best.state);
+  const raw = arrangedWire(resolveWire(entry, best.target, best.state), layout, entry.id, targetId, stateId);
   let wire = raw;
   let under = null;
   if (raw?.over && layout) {
