@@ -297,6 +297,8 @@ GET  /api/projects/:p/features/:f             { record, log: [last 200 entries],
                                                 jobs: [running jobs of this feature: RunningJob] }
 POST /api/projects/:p/features/:f/op          { op, args } → { record }                   one record.js operation; `who` comes from the session
 POST /api/projects/:p/features/:f/run         { stage } | { from, to } | { auto: true } → { job }
+                                              409 without `auto`: a `layout` or `plan` run (or a range that starts at one)
+                                              while a fact is unconfirmed or a decision of slice 1 unchosen
 POST /api/projects/:p/features/:f/ask         { question } → { job }
 POST /api/projects/:p/features/:f/draft       { comment, answer? } → { job }
 POST /api/projects/:p/features/:f/build       { orders? } → { job }                       400 unknown id; 409 an order waits for one neither done nor named

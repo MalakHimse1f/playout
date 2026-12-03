@@ -331,6 +331,14 @@ function operate(dir, featureId, person, body) {
 
 // ---------- the work behind the job routes ----------
 
+/** A layout and a plan are made for what people have decided, so an attended run of one waits for them. */
+function requireChoices(record, stage) {
+  if (stage !== 'layout' && stage !== 'plan') return;
+  const open = R.allFacts(record).filter((f) => record.facts[f.id]?.state !== 'confirmed').map((f) => `the fact "${f.q}" is not confirmed`);
+  open.push(...R.slicePath(record, 1).filter((d) => !record.choices[d.id]).map((d) => `"${d.title}" is not decided`));
+  if (open.length) throw conflict(`The ${stage} cannot run yet: ${open.join('; ')}.`);
+}
+
 /** "decisions/frequency" and "build form, history" are calls of the stages "decisions" and "build". */
 const plainStage = (label) => label?.split(/[ /]/)[0];
 
@@ -773,10 +781,11 @@ function createApp({ share, deps }) {
     },
 
     run(request) {
-      const { project } = about(request);
+      const { project, record } = about(request);
       const { stage, from, to, auto } = request.body;
       if (stage !== undefined) {
         if (!RECORD_STAGES.includes(stage)) throw bad(`"stage" is one of ${RECORD_STAGES.join(', ')}.`);
+        requireChoices(record, stage);
         return featureJob(request, 'run', stage, async (ctx) => {
           const entry = await runStage(ctx, stage);
           return { ok: entry.ok, result: entry, error: entry.errors.slice(-5).join('; ') };
@@ -790,6 +799,8 @@ function createApp({ share, deps }) {
       } catch (error) {
         throw bad(error.message);
       }
+      // A range that starts earlier stops by itself where it has to wait for people.
+      if (!auto) requireChoices(record, stages[0]);
       return featureJob(request, 'run', stages[0] ?? 'ground', async (ctx) => {
         const { ok, ran, stopped, waiting } = await runPipeline(ctx, { from, to, auto });
         return { ok, result: { ran, stopped, waiting }, error: stopped?.why };

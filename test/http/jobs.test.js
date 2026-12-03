@@ -97,6 +97,43 @@ test('a run request that names nothing real is refused', async (t) => {
   }
 });
 
+test('a layout or a plan is not run before the facts are confirmed and the decisions chosen', async (t) => {
+  const { server, base, agent } = await world(t);
+  await finished(server, (await post(server, `${base}/run`, { from: 'ground', to: 'facts', auto: true })).json.job.id);
+  assert.equal((await finished(server, (await post(server, `${base}/run`, { stage: 'decisions' })).json.job.id)).state, 'done');
+  const op = (name, ...args) => post(server, `${base}/op`, { op: name, args });
+  const record = await readRecord(server, base);
+  const [first] = record.stage.decisions.decisions;
+  const fact = record.stage.facts.facts.find((x) => x.answers.some((a) => a.needs_eng));
+  const ran = agent.calls.length;
+
+  for (const stage of ['layout', 'plan']) {
+    for (const body of [{ stage }, { from: stage }]) {
+      const refused = await post(server, `${base}/run`, body);
+      assert.equal(refused.status, 409, refused.text);
+      assert.ok(refused.json.error.startsWith(`The ${stage} cannot run yet: `), refused.json.error);
+      assert.ok(refused.json.error.includes(`"${first.title}" is not decided`), refused.json.error);
+      assert.ok(!refused.json.error.includes('is not confirmed'), 'every fact was confirmed by the unattended run');
+    }
+  }
+  assert.equal(agent.calls.length, ran, 'no agent was started');
+
+  // A fact that waits on engineering is not confirmed.
+  assert.equal((await op('askFact', fact.id, fact.answers.find((a) => a.needs_eng).id)).status, 200);
+  assert.ok((await post(server, `${base}/run`, { stage: 'layout' })).json.error.includes(`the fact "${fact.q}" is not confirmed`));
+  assert.equal((await op('confirmFact', fact.id, fact.proposed)).status, 200);
+
+  // A range that starts earlier is accepted, and stops by itself.
+  const range = await finished(server, (await post(server, `${base}/run`, { from: 'decisions', to: 'layout' })).json.job.id);
+  assert.equal(range.state, 'done', range.error);
+  assert.equal(range.result.waiting.stage, 'layout');
+
+  const auto = await finished(server, (await post(server, `${base}/run`, { from: 'layout', to: 'layout', auto: true })).json.job.id);
+  assert.equal(auto.state, 'done', auto.error);
+  const done = await finished(server, (await post(server, `${base}/run`, { stage: 'plan' })).json.job.id);
+  assert.equal(done.state, 'done', done.error);
+});
+
 test('one job per feature runs at a time, and it can be stopped', async (t) => {
   const stage = held(ground);
   const { server, base } = await world(t, { script: { ground: stage.script } });
