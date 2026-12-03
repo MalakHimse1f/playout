@@ -67,7 +67,7 @@ export const api = {
   // projects
   projects: () => get('/api/projects'),
   /** `kit: null` is no component kit; leaving it out takes the server's default. The reply says `outcome`. */
-  createProject: ({ name, dir, kit, targets }) => post('/api/projects', { name, ...(dir ? { dir } : {}), ...(kit !== undefined ? { kit } : {}), ...(targets ? { targets } : {}) }),
+  createProject: ({ name, dir, create, kit, targets }) => post('/api/projects', { name, ...(dir ? { dir } : {}), ...(create ? { create: true } : {}), ...(kit !== undefined ? { kit } : {}), ...(targets ? { targets } : {}) }),
   project: (p) => get(P(p)),
   writeProjectFile: (p, name, text) => put(`${P(p)}/files/${encPath(name)}`, { text }),
   /** { name, text } of one of the project's own spec templates. Owner only, like writing one. */

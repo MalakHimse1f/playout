@@ -135,6 +135,18 @@ export async function newProject(navigate) {
     h('option', { value: '' }, 'Playout’s defaults'),
     others.map((p) => h('option', { value: p.id }, label(p))));
   const devicesBox = h('div.np-devs');
+  const press = () => name.closest('.dlg')?.querySelector('.dlg-f .btn.pri')?.click();
+
+  // A folder that is not there is made only when the person says so, and only the one they were told about.
+  const missing = h('small.np-missing', { attrs: { role: 'status', 'aria-live': 'polite' } });
+  let toMake = null;
+  const forget = () => { missing.replaceChildren(); toMake = null; };
+  function offer(folder, said) {
+    const make = h('button.lk', { type: 'button', onclick: () => { toMake = folder; press(); } }, 'Create this folder');
+    missing.replaceChildren(h('span', said), ' ', make);
+    requestAnimationFrame(() => make.focus());
+  }
+  dir.addEventListener('input', forget);
 
   function suggestKit() {
     if (kitChosen) return;
@@ -166,7 +178,7 @@ export async function newProject(navigate) {
   name.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' || e.ctrlKey || e.metaKey) return;
     e.preventDefault();
-    name.closest('.dlg')?.querySelector('.dlg-f .btn.pri')?.click();
+    press();
   });
 
   const created = await dialog({
@@ -177,7 +189,8 @@ export async function newProject(navigate) {
     body: h('div.np',
       h('div.field', h('label', 'Name'), name),
       h('div.field', h('label', 'Folder', h('em', 'optional')), dir,
-        h('small', 'The full path of the product’s repository: research reads the code there. Leave it empty to keep the project in Playout’s own folder; research then works only from what you tell it.')),
+        h('small', 'The full path of the product’s repository: research reads the code there. Leave it empty to keep the project in Playout’s own folder; research then works only from what you tell it.'),
+        missing),
       h('div.field', h('span.lbl', 'Ships to'), devicesBox),
       h('div.np-two',
         h('div.field', h('label', 'Component kit'), kit, h('small', 'What wireframes are drawn from.')),
@@ -193,8 +206,18 @@ export async function newProject(navigate) {
           if (devices.length && !picked.size) throw new Error('Pick at least one place it ships to.');
           const targets = [...picked].map(([id, states]) => ({ id, states: [...states] }));
           const folder = dir.value.trim().replace(/^"(.*)"$/, '$1');
-          const project = await actions.createProject({ name: n, dir: folder || undefined, kit: kit.value || null, targets: targets.length ? targets : undefined });
-          return { project, asked: { folder, from: from.value } };
+          const create = Boolean(folder) && toMake === folder;
+          forget();
+          try {
+            const project = await actions.createProject({ name: n, dir: folder || undefined, create, kit: kit.value || null, targets: targets.length ? targets : undefined });
+            return { project, asked: { folder, from: from.value } };
+          } catch (error) {
+            if (create) requestAnimationFrame(() => dir.focus()); // the offer is gone: the path is what to mend
+            if (!error.body?.missing || create) throw error;
+            offer(folder, error.message);
+            dlg.shake();
+            return undefined;
+          }
         },
       },
     ],

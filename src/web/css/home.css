@@ -24,6 +24,8 @@
 .np-dlg { width: min(680px, 100%) !important; }
 .np-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; align-items: start; }
 .np-devs { display: flex; flex-direction: column; gap: 8px; }
+.field small.np-missing { color: var(--ink); overflow-wrap: anywhere; }
+.np-missing:empty { display: none; }
 .np-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 6px; }
 .np-dev { display: flex; flex-direction: column; justify-content: space-between; gap: 8px; padding: 9px 6px 7px; border: 1px solid var(--hair); border-radius: var(--r-m); transition: border-color var(--fast), background var(--fast), transform .45s var(--spring); }
 .np-dev:hover { border-color: var(--ink); transform: translateY(-2px); }
