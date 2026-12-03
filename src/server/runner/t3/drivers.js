@@ -25,8 +25,7 @@ export const T3_DRIVERS = [
   { kind: 'kiro', playout: 'kiro', name: 'Kiro', binary: 'kiro-cli', protocol: 'acp', runs: true,
     acpArgs: ['acp', '--agent-engine=v3', '--auth-method=cli'], defaultModel: 'default' },
   { kind: 'pi', playout: 'pi', name: 'Pi', binary: 'pi', protocol: 'rpc', runs: true, defaultModel: 'default' },
-  { kind: 'muse', playout: 'muse', name: 'Muse Code', binary: 'muse', protocol: 'sdk', runs: false, defaultModel: 'default',
-    missing: 'It runs through the Muse SDK, which is not ported to Playout yet.' },
+  { kind: 'muse', playout: 'muse', name: 'Muse Code', binary: 'muse', protocol: 'sdk', runs: true, defaultModel: 'default' },
   { kind: 'acpRegistry', playout: null, name: 'ACP Registry', binary: null, protocol: 'acp', runs: true, defaultModel: 'default',
     registry: true },
 ];
