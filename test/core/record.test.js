@@ -467,6 +467,23 @@ test('assumptions cover what the slice relies on', () => {
   assert.ok(early.some((a) => a.text.includes('Toolbar item')));
   assert.ok(!early.some((a) => a.text.includes('Progress ring')));
   assert.ok(list.some((a) => a.kind === 'settled' && a.id === 'check-in'));
+  // Once the screens are drawn each part names its own component, so the kit's general entries are not repeated.
+  assert.ok(!list.some((a) => a.kind === 'component' && a.text.endsWith('for: Toolbar item')));
+});
+
+test('what a stage assumed or left open is listed first, and only that', () => {
+  const noted = fixture((r) => {
+    r.stage.decisions.notes = ['Assumed weeks run Monday to Sunday.', 'The thin options fit the allowance.'];
+    r.stage.layout.notes = ['Assumed the first row is selected when the wide state opens.'];
+    r.stage.plan.notes = ['history needs no order.', 'Open question, assumed conservatively: an empty name cannot be saved.'];
+  });
+  assert.deepEqual(R.assumedNotes(noted, ['decisions', 'layout']), ['Assumed weeks run Monday to Sunday.', 'Assumed the first row is selected when the wide state opens.']);
+  assert.deepEqual(R.assumptions(noted).slice(0, 3).map((a) => [a.kind, a.text]), [
+    ['note', 'Assumed weeks run Monday to Sunday.'],
+    ['note', 'Assumed the first row is selected when the wide state opens.'],
+    ['note', 'Open question, assumed conservatively: an empty name cannot be saved.'],
+  ]);
+  assert.ok(!R.assumptions(noted).some((a) => /fit the allowance|needs no order/.test(a.text)));
 });
 
 test('spec version follows what slice 1 decided, not its price', () => {

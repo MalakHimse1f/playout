@@ -55,7 +55,9 @@ When a `done` line names something on a screen that the screen's wireframe does 
 
 ## Simplicity
 - The smallest change that meets `done`. Nothing from `dont`. Nothing "for later".
-- No new dependency. No abstraction with one user. No option, flag or parameter nothing uses.
+- No new dependency. No abstraction with one user. No option, flag or parameter nothing uses, and none whose only effect is that nothing happens.
+- One source for each fact. What can be worked out from another value is computed, not stored beside it and kept in step.
+- Stay inside the framework the project uses. No bridge to an older framework, no swapped delegate, no message forwarding, unless the order names it. When a `done` line seems to need one, build what the platform does by itself, count the line as met, and list the gap in `questions`.
 - Views stay thin. Rules live in plain functions that tests call directly.
 - Names come from the spec's own words.
 - No comment that repeats the code. Delete what you replace.

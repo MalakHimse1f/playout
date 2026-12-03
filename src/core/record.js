@@ -437,12 +437,20 @@ function usedNodes(record) {
   return new Set(wires.flatMap((wire) => [...wireNodes(wire), ...wireParts(wire).map((p) => ({ t: p.node }))]).map((n) => n.t));
 }
 
+const ASSUMED_NOTE = /^(assumed|open question)\b/i;
+
+/** The notes in which a stage says what it assumed where the brief was silent, or asks: a person should see them. */
+export const assumedNotes = (record, stages = ['decisions', 'layout', 'plan']) =>
+  stages.flatMap((stage) => (record.stage[stage]?.notes ?? []).filter((note) => ASSUMED_NOTE.test(note)));
+
 /** Every `assumed` footing slice 1 relies on: [{ kind, id, text }]. */
 export function assumptions(record) {
   const { ground, research, decisions, layout } = record.stage;
   const found = [];
   const add = (kind, id, text) => found.push({ kind, id, text });
   const assumed = (list) => (list ?? []).filter((x) => x.footing === 'assumed');
+
+  assumedNotes(record).forEach((text, i) => add('note', `note-${i + 1}`, text));
 
   for (const fact of allFacts(record)) {
     const entry = record.facts[fact.id];
@@ -454,7 +462,8 @@ export function assumptions(record) {
 
   const components = new Map();
   for (const part of assumed(layout?.parts)) components.set(part.built_with, [...(components.get(part.built_with) ?? []), part.name]);
-  const nodes = usedNodes(record);
+  // Before the screens are drawn the kit's own entries stand in. Afterwards each part names its component.
+  const nodes = layout ? new Set() : usedNodes(record);
   for (const entry of assumed(ground?.catalog)) {
     if (nodes.has(entry.node) && !components.has(entry.built_with)) components.set(entry.built_with, [entry.name]);
   }

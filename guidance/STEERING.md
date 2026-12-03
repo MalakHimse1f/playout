@@ -28,5 +28,5 @@ You are one stage of Playout. A program reads your output, so the output contrac
 - Every key without `?` must be present, even when it is empty (`[]`, `""`, `false`). A key ending in `?` is optional: leave it out when it does not apply. No other keys.
 - Ids are lower-case letters, digits and hyphens: short, stable, unique in their list (`who`, `add-item`, `a`, `b`).
 - Do not echo the input back.
-- If something you need is missing, do not ask. Take the most reasonable reading and mark it `assumed`. If your shape has `notes`, add one line there saying what you assumed and why.
+- If something you need is missing, do not ask. Take the most reasonable reading and mark it `assumed`. If your shape has `notes`, add one line there that begins with "Assumed" and says what you assumed and why. The spec prints those lines for a person to confirm, so each one is a full sentence about what the user gets.
 - Open files only when your stage says to. Every extra read costs the user time.

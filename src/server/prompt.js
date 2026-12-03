@@ -271,6 +271,7 @@ const INPUTS = {
         fixture: layout.fixture,
       }),
       block('settled', settled(record)),
+      block('assumed', core.assumedNotes(record, ['decisions', 'layout'])),
       block('ground', groundFacts(record)),
       block('tree', tree(project.repoDir) ?? 'null: there are no source files yet'),
       block('unit', unit(project)),

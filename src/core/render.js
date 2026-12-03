@@ -498,7 +498,7 @@ function checkLines(order, layout) {
 function orderAssumptions(record, order, parts) {
   const byConvention = new Set(conventionLines(record).map((l) => l.id));
   const shared = assumptions(record)
-    .filter((a) => a.kind !== 'component' && !(byConvention.has(a.id) && a.id !== order.scenario))
+    .filter((a) => a.kind !== 'component' && a.kind !== 'note' && !(byConvention.has(a.id) && a.id !== order.scenario))
     .map((a) => ({ text: oneLine(a.text) }));
   const own = parts.filter((p) => p.footing === 'assumed').map((p) => `\`${p.id}\``);
   return own.length ? [...shared, { text: `The components marked assumed under "Screens and parts": ${own.join(', ')}` }] : shared;

@@ -22,7 +22,7 @@ It is a decision only if all three hold:
 If any fails, it is settled.
 
 ## Do
-1. **List every behavior the brief requires**, including the plain ones a user needs for the rest to work: create, see, change, remove, undo. Each one ends up as a decision, or as a settled scenario. Nothing the brief asks for may go missing.
+1. **List every behavior the brief requires**, including the plain ones a user needs for the rest to work: create, see, change, remove, undo. Each one ends up as a decision, or as a settled scenario. Nothing the brief asks for may go missing. What the person does every time they open the app is the heart of the brief: it is a decision when shipped products do it in more than one way, and a general convention ("toggles can be undone") does not settle it. If no product differs, say so in `notes`.
 2. **Decisions.** Write 4 to 6 for a feature, 3 to 5 for an improvement, 1 or 2 for a fix, in the order a user meets them: first run, the main loop, the exceptions, looking back. Two options each. Add a third only when it differs in cost from both.
    - `kind`: `screen` if the options look different on screen, `system` if the difference is a rule (what counts, when a period ends). System decisions have no wireframe.
    - `given`, `when`: one sentence each. The Given uses the actor from the audience fact.
