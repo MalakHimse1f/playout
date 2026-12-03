@@ -36,7 +36,10 @@ const entries = (directory) => {
   }
 };
 
-/** A completely installed T3 Code runtime release, or null. */
+/**
+ * A completely installed T3 Code runtime release, or null. `{ changed: true }` when the release was installed but its
+ * executable no longer matches the install record (agy replaced itself, say): Playout does not run it.
+ */
 function release(root, id) {
   if (!RELEASE_ID.test(id)) return null;
   const directory = path.join(root, 'versions', id);
@@ -44,7 +47,7 @@ function release(root, id) {
   const name = WINDOWS ? 'agy.exe' : 'antigravity';
   if (record?.releaseId !== id || record.executable?.name !== name) return null;
   const file = path.join(directory, name);
-  if (fs.statSync(file, { throwIfNoEntry: false })?.size !== record.executable.bytes) return null;
+  if (fs.statSync(file, { throwIfNoEntry: false })?.size !== record.executable.bytes) return { changed: true };
   return { path: file, version: String(record.version) };
 }
 
@@ -52,11 +55,12 @@ function release(root, id) {
 function managedRuntime(t3Home) {
   const root = path.join(t3Home, 'tools', 'antigravity-acp', `${process.platform}-${process.arch}`);
   const active = release(root, readJson(path.join(root, 'active.json'))?.releaseId ?? '');
-  if (active) return active;
-  return entries(path.join(root, 'versions'))
-    .map((id) => release(root, id))
-    .filter(Boolean)
-    .sort((a, b) => b.version.localeCompare(a.version, 'en', { numeric: true }))[0] ?? null;
+  if (active?.path) return active;
+  const found = entries(path.join(root, 'versions')).map((id) => release(root, id)).filter(Boolean);
+  const newest = found
+    .filter((one) => one.path)
+    .sort((a, b) => b.version.localeCompare(a.version, 'en', { numeric: true }))[0];
+  return newest ?? (active?.changed || found.some((one) => one.changed) ? { changed: true } : null);
 }
 
 /** T3 Code names each profile after a hash of its provider instance id. Only existence is checked. */
@@ -88,9 +92,11 @@ export function antigravityInstall(env = process.env, home = os.homedir()) {
   const t3Home = envValue(env, 'T3CODE_HOME') || path.join(home, '.t3');
   let command = resolveCommand('agy', env);
   let version = null;
+  let changed = false;
   if (!command) {
     const managed = managedRuntime(t3Home);
-    if (managed) {
+    changed = Boolean(managed?.changed);
+    if (managed?.path) {
       command = { file: managed.path, prefixArgs: [], path: managed.path };
       version = managed.version;
     }
@@ -135,7 +141,9 @@ export function antigravityInstall(env = process.env, home = os.homedir()) {
     // agy writes anywhere under the temp directory without asking permission.
     privateTemp: true,
     signInHint: 'Sign in to Antigravity (in T3 Code: Settings, Providers).',
-    note: command ? `${notes.join('; ')}; sign-in is checked on first run` : 'Antigravity runtime not found: no `agy` on PATH and none installed by T3 Code',
+    note: command ? `${notes.join('; ')}; sign-in is checked on first run`
+      : changed ? 'The Antigravity runtime T3 Code manages changed on disk after it was installed, so Playout will not run it. Reinstall it in T3 Code’s Antigravity setup.'
+        : 'Antigravity runtime not found: no `agy` on PATH and none installed by T3 Code',
   };
 }
 

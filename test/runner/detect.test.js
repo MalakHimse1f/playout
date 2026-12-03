@@ -71,6 +71,22 @@ test('antigravity: agy on PATH comes first', (t) => {
   assert.equal(found.baseEnv.GEMINI_HOME, undefined);
 });
 
+test('antigravity: a managed runtime that changed on disk is not run, and the note says to reinstall it', (t) => {
+  const home = tempDir(t);
+  const file = release(home, 'a'.repeat(64), '1.5.9');
+  fs.writeFileSync(path.join(home, '.t3', 'tools', 'antigravity-acp', platform, 'active.json'), JSON.stringify({ releaseId: 'a'.repeat(64) }));
+  fs.writeFileSync(file, 'a newer build');
+  const found = antigravityInstall({ PATH: '' }, home);
+  assert.equal(found.path, null);
+  assert.equal(found.command, null);
+  assert.match(found.note, /changed on disk/);
+  assert.match(found.note, /reinstall/i);
+  assert.doesNotMatch(found.note, /not found/);
+  // A complete release beside it is still used.
+  const good = release(home, 'b'.repeat(64), '1.5.8');
+  assert.equal(antigravityInstall({ PATH: '' }, home).path, good);
+});
+
 test('antigravity: nothing installed', (t) => {
   const found = antigravityInstall({ PATH: '' }, tempDir(t));
   assert.equal(found.path, null);
@@ -90,6 +106,17 @@ test('configured ACP providers are read from the JSON file and bad entries are s
   const loaded = loadConfiguredProviders({ PLAYOUT_PROVIDERS: file }, '/nowhere');
   assert.deepEqual(loaded.providers.map((p) => p.id), ['x']);
   assert.equal(loaded.warnings.length, 3);
+  assert.equal(loaded.providers[0].env.AGY_CLI_DISABLE_AUTO_UPDATE, undefined);
+});
+
+test('a configured agent that is agy never updates itself', (t) => {
+  const file = path.join(tempDir(t), 'providers.json');
+  fs.writeFileSync(file, JSON.stringify({ providers: [
+    { id: 'agy-own', command: 'C:\\tools\\agy.exe', env: { AGY_CLI_DISABLE_AUTO_UPDATE: 'false' } },
+    { id: 'agy-path', command: 'agy' },
+  ] }));
+  const loaded = loadConfiguredProviders({ PLAYOUT_PROVIDERS: file }, '/nowhere');
+  assert.deepEqual(loaded.providers.map((p) => p.env.AGY_CLI_DISABLE_AUTO_UPDATE), ['true', 'true']);
 });
 
 test('the providers file is read from PLAYOUT_HOME, like everything else, and PLAYOUT_PROVIDERS still wins', (t) => {

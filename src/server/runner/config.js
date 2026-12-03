@@ -8,6 +8,8 @@ import { playoutHome } from '../store.js';
 const RESERVED = ['claude', 'codex', 'antigravity', 'gemini'];
 const ID = /^[A-Za-z0-9][\w.-]{0,60}$/;
 
+/** agy updates itself in place unless told not to, which breaks the install T3 Code checks. Never let a run do that. */
+const AGY = /^(agy|antigravity)(\.exe|\.cmd)?$/i;
 const strings = (value) => (Array.isArray(value) ? value.filter((entry) => typeof entry === 'string') : []);
 
 /**
@@ -43,7 +45,10 @@ export function loadConfiguredProviders(env = process.env, home = os.homedir()) 
       id: entry.id,
       command: entry.command,
       args: strings(entry.args),
-      env: Object.fromEntries(Object.entries(entry.env ?? {}).map(([key, value]) => [key, String(value)])),
+      env: {
+        ...Object.fromEntries(Object.entries(entry.env ?? {}).map(([key, value]) => [key, String(value)])),
+        ...(AGY.test(path.basename(entry.command.replaceAll('\\', '/'))) ? { AGY_CLI_DISABLE_AUTO_UPDATE: 'true' } : {}),
+      },
       models: strings(entry.models),
       efforts: strings(entry.efforts),
       modelOption: typeof entry.modelOption === 'string' ? entry.modelOption : 'model',
