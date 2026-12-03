@@ -98,7 +98,7 @@ RunEntry = { stage, at, ok, provider, model, effort, ms, usage: { input, output,
              // why a project that asked for the web did not get it. Entries written before this was recorded have neither
 ```
 
-Every operation appends to `log.jsonl`: `{ at, by, seat, op, args, before? }`. Seats: `product`, `engineering`, `lead`, `agent`.
+Every operation appends to `log.jsonl`: `{ at, by, seat, op, args, before? }`. Seats: `product`, `engineering`, `lead`, `agent`. An operation that takes a hand-off back (`stage` or `settle`, when it changes the spec version of a handed-off slice) also has `args.took_back: { version }`, the spec version that had been handed off.
 
 ## 3. `src/core/record.js` (pure functions; each returns a new record and never mutates)
 
@@ -136,6 +136,7 @@ readyCheck(record, project)                      // [{ id, label, pass, detail }
 specVersion(record)                              // short hash of what slice 1 decided
 templateMissing(project)                         // why there is no spec template to write with, or null
 ```
+A stage output takes a hand-off back only when it changes the spec version. A new plan alone keeps the hand-off and the acceptance, and its orders start as hand-off leaves them (the first ones `ready` once accepted or released); without a hand-off they are `draft`.
 A hold set with `setOrderState` stays until `setOrderState` replaces it: hand-off, acceptance, other orders and a changed spec leave it, and only a new plan drops it. An order that is `held` without `by` only waits behind a question, and is released with it.
 
 Rules that live here: a fact must be confirmed before any decision can be chosen; a ruled-out option cannot be chosen; a change to a decision that is handed off, settled, or has an open comment goes through a version both seats back; agents cannot back; nothing is handed off while the spec template is missing (`handOff` refuses with `templateMissing`'s sentence; it is not a line of the ready check).

@@ -708,9 +708,18 @@ function sweep(record) {
 // A hold someone set names who set it. One that only follows from a question does not, and goes with the question.
 const setHold = (entry) => (entry?.state === 'held' && entry.by ? entry : null);
 
-function backToDraft(record) {
+// Every order of the plan as it starts out: waiting its turn once the slice is handed off, else a draft.
+function startOrders(record) {
+  const state = record.handoff ? 'waiting' : 'draft';
+  record.orders = Object.fromEntries(planOrders(record).map((o) => [o.id, setHold(record.orders[o.id]) ?? { state }]));
+  requeue(record);
+}
+
+// A changed spec is not what was handed off. The log line of the operation says which version it took back.
+function takeBack(record, args) {
+  args.took_back = { version: record.handoff.version };
   record.handoff = null;
-  record.orders = Object.fromEntries(planOrders(record).map((o) => [o.id, setHold(record.orders[o.id]) ?? { state: 'draft' }]));
+  startOrders(record);
 }
 
 /**
@@ -719,13 +728,15 @@ function backToDraft(record) {
  */
 export function applyStage(record, stageName, output, who = { by: 'agent', seat: 'agent', at: record.updated }, from = record) {
   if (!STORED_STAGES.includes(stageName)) refuse(`The record stores no "${stageName}" stage.`);
-  return operate(record, who, 'stage', { stage: stageName }, (next) => {
+  const args = { stage: stageName };
+  return operate(record, who, 'stage', args, (next) => {
     next.stage[stageName] = structuredClone(output);
     sweep(next);
     if (stageName === 'layout') next.layoutFor = layoutVersion(from);
     if (stageName === 'plan') next.orders = {}; // other work orders, even under the same ids
-    const stale = stageName === 'plan' || (next.handoff && specVersion(next) !== specVersion(record));
-    if (stale) backToDraft(next);
+    // A new plan for the same spec leaves the hand-off and the acceptance as they are.
+    if (next.handoff && specVersion(next) !== specVersion(record)) takeBack(next, args);
+    else if (stageName === 'plan') startOrders(next);
   });
 }
 
@@ -981,7 +992,8 @@ export function settle(record, commentId, who) {
   const { backing, backedBy } = findComment(record, commentId);
   if (!backing.product || backing.product !== backing.engineering) refuse('Product and engineering have not backed the same outcome.');
   const outcome = backing.product;
-  return operate(record, who, 'settle', { comment: commentId, outcome, by: backedBy }, (next) => {
+  const args = { comment: commentId, outcome, by: backedBy };
+  return operate(record, who, 'settle', args, (next) => {
     const c = findComment(next, commentId);
     const before = { choices: record.choices, slice: record.slice, thin: record.thin };
     if (outcome !== 'keep') {
@@ -991,7 +1003,7 @@ export function settle(record, commentId, who) {
     c.state = 'settled';
     c.outcome = outcome;
     if (c.on.kind === 'order' && next.orders[c.on.ref]?.state === 'question') next.orders[c.on.ref] = { state: 'waiting' };
-    if (next.handoff && specVersion(next) !== specVersion(record)) backToDraft(next);
+    if (next.handoff && specVersion(next) !== specVersion(record)) takeBack(next, args);
     else requeue(next);
     return before;
   });
@@ -1033,8 +1045,7 @@ export function handOff(record, who, project) {
   return operate(record, who, 'hand-off', { version }, (next) => {
     next.handoff = { by: who.by, at: who.at, version, accepted: null };
     if (project?.playbook?.acceptance === false) next.handoff.released = true;
-    next.orders = Object.fromEntries(planOrders(next).map((o) => [o.id, setHold(next.orders[o.id]) ?? { state: 'waiting' }]));
-    requeue(next);
+    startOrders(next);
   });
 }
 

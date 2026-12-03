@@ -604,13 +604,53 @@ test('applyStage stores output and clears choices that refer to nothing', () => 
   assert.throws(() => R.applyStage(before, 'review', {}), /stores no "review"/);
 });
 
-test('applyStage clears answers that are gone, and a new plan starts as drafts', () => {
+test('applyStage clears answers that are gone', () => {
   const facts = structuredClone(fixture().stage.facts);
   facts.facts[2].answers.shift();
   assert.equal(R.applyStage(fixture(), 'facts', facts).record.facts.data, undefined);
-  const { record } = R.applyStage(accepted(), 'plan', fixture().stage.plan);
+});
+
+const replanned = (record) => R.applyStage(record, 'plan', structuredClone(fixture().stage.plan));
+
+test('a plan run keeps the hand-off and the acceptance, and queues the new orders as hand-off does', () => {
+  const built = R.setOrderState(accepted(), 'app-shell', 'done', agent).record;
+  const { record, log } = replanned(built);
+  assert.deepEqual(record.handoff, built.handoff);
+  assert.equal(record.handoff.accepted.by, 'Dev');
+  assert.deepEqual([states(record)['app-shell'], states(record).frequency], ['ready', 'waiting']);
+  assert.deepEqual(states(record), states(accepted()), 'other work orders: none of them is done');
+  assert.equal(log.args.took_back, undefined);
+
+  assert.ok(Object.values(states(replanned(handedOff()).record)).every((s) => s === 'waiting'), 'not accepted yet');
+  const released = R.handOff(fixture(), product, project((p) => { p.playbook.acceptance = false; })).record;
+  assert.equal(states(replanned(released).record)['app-shell'], 'ready');
+});
+
+test('a plan run on a slice that is not handed off leaves its orders as drafts', () => {
+  const { record } = replanned(R.setOrderState(fixture(), 'app-shell', 'done', agent).record);
   assert.equal(record.handoff, null);
   assert.ok(Object.values(states(record)).every((s) => s === 'draft'));
+});
+
+test('the log entry of an operation that takes the hand-off back says which version it took back', () => {
+  const sent = accepted();
+  const took = { version: sent.handoff.version };
+  const decisions = structuredClone(sent.stage.decisions);
+  decisions.settled[0].then = 'The row fades.';
+  const reread = R.applyStage(sent, 'decisions', decisions);
+  assert.equal(reread.record.handoff, null);
+  assert.deepEqual(reread.log.args, { stage: 'decisions', took_back: took });
+  assert.deepEqual(R.applyStage(sent, 'decisions', structuredClone(sent.stage.decisions)).log.args, { stage: 'decisions' });
+
+  const backed = (outcome) => run(sent,
+    (r) => R.setOrderState(r, 'history', 'question', eng, 'Is a month needed?'),
+    (r) => R.addVersion(r, 'c1', smaller, agent),
+    (r) => R.back(r, 'c1', outcome, product),
+    (r) => R.back(r, 'c1', outcome, eng));
+  const changed = R.settle(backed('smaller'), 'c1', product);
+  assert.equal(changed.record.handoff, null);
+  assert.deepEqual(changed.log.args.took_back, took);
+  assert.equal(R.settle(backed('keep'), 'c1', product).log.args.took_back, undefined);
 });
 
 test('engineering corrects the price of a scenario by convention, and everything derived follows', () => {
