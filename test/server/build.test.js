@@ -42,6 +42,8 @@ test('per-order: one writing agent per order, a wave side by side, and a person\
   assert.deepEqual(first.commands, ['tools/build.sh', 'node tools/test.mjs', 'xcrun']);
   assert.ok(events.some((e) => e.type === 'note' && /put it in a script/.test(e.text)));
   assert.match(first.system, /# The wireframe format/);
+  assert.match(first.system, /Keep all permission and sandbox settings in place, including those used by the project's build tools/);
+  assert.match(first.system, /Report the check as failed, name the restriction, and leave that check unverified/);
   assert.match(first.prompt, /## wireframes\n\[\{"id":"habit-form"/);
   assert.match(first.prompt, /AGENTS\.md is the law/);
   assert.match(first.prompt, /Leave your changes in the working tree/);
