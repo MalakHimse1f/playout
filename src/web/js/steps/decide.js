@@ -126,7 +126,7 @@ export default {
       wrap.dataset.m = m;
       if (m === 'decision') {
         const d = decisionById(ui.decisionId);
-        current = decisionCanvas(env, d, { height: frameHeight() });
+        current = decisionCanvas(env, d, { height: frameHeight(), avail: canvas.clientWidth });
         clear(wrap, current.el);
         if (moved) {
           canvas.scrollTop = 0; canvas.scrollLeft = 0;
@@ -156,7 +156,7 @@ export default {
     frame.onCleanup(() => ro.disconnect());
     let lastH = 0;
     const roH = new ResizeObserver(() => {
-      const hh = Math.round(canvas.clientHeight / 40);
+      const hh = `${Math.round(canvas.clientHeight / 40)}x${Math.round(canvas.clientWidth / 40)}`;
       if (lastH && hh !== lastH && mode() === 'decision' && !settling) { canvasKey = ''; paintCanvas('decision', true); }
       lastH = hh;
     });
@@ -177,7 +177,7 @@ export default {
     }
     function failedLine() {
       const job = S().job;
-      return job && job.state === 'failed' && STAGES.includes(job.stage) ? h('p.dc-failed', `The last run stopped: ${job.error || 'without saying why'}.`) : null;
+      return job && job.state === 'failed' && STAGES.includes(job.stage) ? h('p.dc-failed', `The last run stopped: ${String(job.error || 'without saying why').replace(/[.\s]+$/, '')}.`) : null;
     }
     function noFactsBlock() {
       const v = view();
@@ -409,7 +409,7 @@ export default {
           h('h3', o.name, ov.proposed ? h('span.tag.dc-h3tag', 'proposed') : null, chosen ? h('span.tag.ink.dc-h3tag', 'chosen') : null),
           h('pre.gkb.dc-gwt', h('b', 'Then '), o.then),
           ov.ruledOut ? h('p.dc-ruled', h('b', 'Ruled out. '), ov.ruledOut) : null,
-          ov.proposed ? h('p', h('b', 'Why research proposes it. '), d.reason) : null),
+          ov.proposed ? h('p', h('b', 'Why the research proposes it. '), d.reason) : null),
         h('div.sec', { style: { '--d': 1 } }, h('h4', 'What it costs'),
           h('div.dc-bigcost', h('b', num(cost.n)), h('span', unit), range(cost, unit) ? h('small', range(cost, unit)) : null),
           h('p', cost.basis),
@@ -502,7 +502,7 @@ export default {
       if (!current) return;
       for (const c of current.cards) {
         const on = c.dataset.o === ui.sel;
-        c.classList.toggle('sel', on);
+        c.classList.toggle('is-sel', on);
         const b = c.querySelector('.dc-pick');
         if (b && !c.classList.contains('picked') && !c.classList.contains('out')) b.classList.toggle('pri', on);
       }
@@ -537,7 +537,7 @@ export default {
       const skipped = new Promise((r) => { skip = r; });
       settling = { skip };
       if (current) {
-        for (const c of current.cards) { c.classList.toggle('picked', c === card); c.classList.toggle('aside', c !== card); c.classList.remove('sel'); }
+        for (const c of current.cards) { c.classList.toggle('picked', c === card); c.classList.toggle('aside', c !== card); c.classList.remove('is-sel'); }
         card?.classList.add('settle');
         current.wires();
       }

@@ -29,7 +29,7 @@ export function chooseMode(env, decision) {
  * The decision's play area. Returns { el, play(), wires() }.
  * `opts.play`: run the play-out (Given, When, the wires, then every Then).
  */
-export function decisionCanvas(env, decision, { play = false, height = 360 } = {}) {
+export function decisionCanvas(env, decision, { play = false, height = 360, avail = 0 } = {}) {
   const view = env.view();
   const record = view.record;
   const settings = env.settings();
@@ -72,13 +72,19 @@ export function decisionCanvas(env, decision, { play = false, height = 360 } = {
   const setup = h('div.dc-setup', given, when);
 
   // ---------- one column per Then ----------
-  const maxW = isScreen && where.target === 'duo' && /open/.test(where.state) ? 440 : 300;
+  // Each Then gets an equal share of what the canvas has beside (or under) Given and When, so wide frames fit.
+  // The numbers follow the layout in decide.css: padding, the setup column and the gaps at each container width.
+  const n = decision.options.length;
+  const thensW = !avail ? null : avail > 900 ? avail - 342 : avail > 760 ? avail - 264 : avail - 32;
+  const per = thensW ? Math.floor((thensW - (avail > 760 ? 22 : 14) * (n - 1)) / n) : null;
+  const baseMax = isScreen && where.target === 'duo' && /open/.test(where.state) ? 440 : 300;
+  const maxW = per ? Math.max(190, Math.min(baseMax, per - 26)) : baseMax;
   const cards = decision.options.map((o, j) => {
     const v = opts[j] ?? {};
     const cost = v.cost ?? o.cost;
     const ruled = v.ruledOut;
     const fw = isScreen && o.wire ? frameWidth(where.target, where.state, o.wire, height, maxW) : 0;
-    const width = Math.max(isScreen ? fw + 26 : 0, 262);
+    const width = Math.max(isScreen ? fw + 26 : 0, per ? Math.max(216, Math.min(262, per)) : 262);
     const optThreads = threadsOn(record, 'option', `${decision.id}/${o.id}`);
     const priced = record.prices[`${decision.id}/${o.id}`];
     const states = o.states ?? [];
@@ -134,7 +140,7 @@ export function decisionCanvas(env, decision, { play = false, height = 360 } = {
       data: { o: o.id, i: j },
       tabIndex: 0,
       style: { width: `${Math.round(width)}px`, '--j': j },
-      class: { proposed: v.proposed, picked: isChosen, aside: Boolean(chosen) && !isChosen, out: Boolean(ruled), sel: env.ui.sel === o.id },
+      class: { proposed: v.proposed, picked: isChosen, aside: Boolean(chosen) && !isChosen, out: Boolean(ruled), 'is-sel': env.ui.sel === o.id },
       attrs: { 'aria-label': `Option ${j + 1}: ${o.name}, ${short(cost.n, unit)}${ruled ? ', ruled out' : ''}${isChosen ? ', chosen' : ''}` },
       onclick: () => env.selectOption(o.id),
       onkeydown: (e) => { if (e.key === 'Enter' && e.target === card) { e.preventDefault(); e.stopPropagation(); env.choose(decision.id, o.id); } },

@@ -43,25 +43,25 @@ export default {
     const tctx = { ...ctx, repaint: () => paint() };
 
     // ---------- panes ----------
-    const lbody = h('div.pane-b.sp-left');
+    const lbody = h('div.pane-b.sco-left');
     left.append(h('div.pane-h', h('h2', 'Scope'), h('p', 'What ships first, and what waits')), lbody);
-    const head = h('header.sp-head');
+    const head = h('header.sco-head');
     const col1 = column(1);
     const col2 = column(2);
-    const board = h('div.sp-board', col1.el, col2.el);
-    const wrap = h('div.sp-wrap', head, board);
-    const canvas = h('div.canvas.sp-cv', wrap);
+    const board = h('div.sco-board', col1.el, col2.el);
+    const wrap = h('div.sco-wrap', head, board);
+    const canvas = h('div.canvas.sco-cv', wrap);
     center.append(canvas);
 
     function column(n) {
-      const total = h('div.sp-total');
-      const meter = h('div.sp-meter');
-      const note = h('p.sp-note');
-      const list = h('div.sp-list', { attrs: { role: 'list', 'aria-label': `Slice ${n}` } });
-      const conv = h('div.sp-list.sp-conv-list');
-      const convHead = h('h4.sp-sub');
-      const el = h(`section.sp-col.s${n}`, { data: { slice: n } },
-        h('div.sp-col-h', h('b', `Slice ${n}`), h('span', n === 1 ? 'ships first' : 'next, already decided')),
+      const total = h('div.sco-total');
+      const meter = h('div.sco-meter');
+      const note = h('p.sco-note');
+      const list = h('div.sco-list', { attrs: { role: 'list', 'aria-label': `Slice ${n}` } });
+      const conv = h('div.sco-list.sco-conv-list');
+      const convHead = h('h4.sco-sub');
+      const el = h(`section.sco-col.s${n}`, { data: { slice: n } },
+        h('div.sco-col-h', h('b', `Slice ${n}`), h('span', n === 1 ? 'ships first' : 'next, already decided')),
         total, meter, note, list, convHead, conv);
       return { el, total, meter, note, list, conv, convHead };
     }
@@ -71,7 +71,8 @@ export default {
       const v = view();
       const rec = v.record;
       const one = v.scenarios[1], two = v.scenarios[2];
-      const cut = proposal();
+      const proposed = proposal();
+      const cut = ui.ignored && ui.ignored === JSON.stringify(proposed) ? [] : proposed;
       const cutOf = (id) => (Array.isArray(cut) ? cut.find((c) => c.decision === id) : null);
       const cards = [];
       for (const s of one.filter((x) => x.kind !== 'settled')) cards.push({ key: s.id, slice: 1, s, d: decisionById(s.id), cut: cutOf(s.id) });
@@ -83,7 +84,7 @@ export default {
 
     function proposal() {
       const v = view();
-      if (!v?.totals?.over) return [];
+      if (!v?.totals?.over || exceptionFor(v.totals)) return [];
       try { return v.cut; } catch { return { stuck: true }; }
     }
 
@@ -92,7 +93,7 @@ export default {
       const v = view();
       if (!v) return;
       if (!v.has.decisions) {
-        clear(wrap, h('div.fill.sp-fill', stateBlock({
+        clear(wrap, h('div.fill.sco-fill', stateBlock({
           glyph: 'kit', title: 'Nothing to scope yet',
           text: v.has.facts ? 'Scope adds your choices up against the allowance. Choose in Decide first.' : 'Scope comes after Decide. The facts and the decisions come first.',
           acts: [h('button.btn.pri', { type: 'button', onclick: () => frame.go('decide') }, 'Go to Decide')],
@@ -115,17 +116,17 @@ export default {
       const ex = exceptionFor(t);
       const openN = v.path.filter((d) => !v.record.choices[d.id]).length;
       const title = t.allowance == null ? `${long(t.slice1, unit)} in slice 1`
-        : t.over ? `${long(t.over, unit)} over the allowance` : `Fits: ${num(t.slice1)} of ${long(t.allowance, unit)}`;
+        : t.over ? `${long(t.over, unit)} over${ex ? ', by exception' : ' the allowance'}` : `Fits: ${num(t.slice1)} of ${long(t.allowance, unit)}`;
       const lead = t.allowance == null ? 'No allowance is set, so nothing is checked against one. Engineering sets it in the project settings.'
         : t.over ? (ex ? `${ex.by} granted an exception: ${ex.why}` : `Your choices add up to ${long(t.slice1, unit)}. Engineering takes ${long(t.allowance, unit)} in one hand-off. Nothing you decided is thrown away: what does not fit waits in slice 2, already decided.`)
-          : `Slice 1 has room for ${long(Math.max(0, t.allowance - t.slice1), unit)} more.${openN ? ` ${plural(openN, 'decision')} still ${openN === 1 ? 'is' : 'are'} open and not counted.` : ''}`;
+          : `${t.allowance - t.slice1 > 0 ? `Slice 1 has room for ${long(t.allowance - t.slice1, unit)} more.` : 'Slice 1 uses the whole allowance.'}${openN ? ` ${plural(openN, 'decision')} still ${openN === 1 ? 'is' : 'are'} open and not counted.` : ''}`;
       const go = layoutReady();
       clear(head,
         h('div.doc-k', h('span', 'Scope'), h('span', '·'), h('b', `allowance ${t.allowance != null ? long(t.allowance, unit) : 'not set'}`), settings().allowance?.by ? h('span', `set by ${settings().allowance.by}`) : null),
-        h('div.sp-title', h('h2', { class: { over: t.over && !ex } }, title),
+        h('div.sco-title', h('h2', { class: { over: t.over && !ex } }, title),
           h('button.btn', { type: 'button', class: { pri: go.ok }, disabled: !go.ok, title: go.ok ? '' : go.why, onclick: () => frame.go('layout') }, 'Lay it out on every device', icon('arrow'))),
         h('p', lead),
-        !go.ok ? h('p.sp-why', go.why) : null);
+        !go.ok && !t.over ? h('p.sco-why', go.why) : null);
     }
 
     function layoutReady() {
@@ -157,10 +158,10 @@ export default {
           for (const c of items) {
             let el = els.get(c.key);
             const fresh = !el;
-            if (fresh) { el = h('article.sp-card'); els.set(c.key, el); }
+            if (fresh) { el = h('article.sco-card'); els.set(c.key, el); }
             fillCard(el, c);
             list.append(el);
-            if (fresh && animate) el.classList.add('sp-new');
+            if (fresh && animate) el.classList.add('sco-new');
           }
         };
         place(col1.list, cards.filter((c) => c.slice === 1));
@@ -168,7 +169,7 @@ export default {
         place(col1.conv, conv);
       };
       if (animate) flip(before, mutate); else mutate();
-      requestAnimationFrame(() => els.forEach((el) => el.classList.remove('sp-new')));
+      requestAnimationFrame(() => els.forEach((el) => el.classList.remove('sco-new')));
 
       // the totals and the meters
       const scale = Math.max(t.allowance ?? 0, t.slice1, t.slice2, 0.01);
@@ -176,19 +177,19 @@ export default {
         const over = n === 1 ? t.over : 0;
         clear(col.total, h('b', num(total)), h('span', t.allowance != null ? ` of ${long(t.allowance, unit)}` : ` ${unit}`));
         clear(col.meter,
-          h('i.sp-fill', { style: { width: `${Math.min(total, t.allowance ?? total) / scale * 100}%` } }),
-          over ? h('i.sp-over', { style: { left: `${t.allowance / scale * 100}%`, width: `${over / scale * 100}%` } }) : null,
-          t.allowance != null ? h('i.sp-limit', { style: { left: `${t.allowance / scale * 100}%` }, title: `Allowance: ${long(t.allowance, unit)}` }) : null);
+          h('i.sco-fill', { style: { width: `${Math.min(total, t.allowance ?? total) / scale * 100}%` } }),
+          over ? h('i.sco-over', { style: { left: `${t.allowance / scale * 100}%`, width: `${over / scale * 100}%` } }) : null,
+          t.allowance != null ? h('i.sco-limit', { style: { left: `${t.allowance / scale * 100}%` }, title: `Allowance: ${long(t.allowance, unit)}` }) : null);
         col.note.textContent = n === 1
-          ? (t.allowance == null ? 'No allowance set' : over ? `${long(over, unit)} over the allowance` : `${long(t.allowance - total, unit)} left`)
+          ? (t.allowance == null ? 'No allowance set' : over ? `${long(over, unit)} over the allowance` : t.allowance - total > 0 ? `${long(t.allowance - total, unit)} left` : 'Exactly at the allowance')
           : (total ? 'Decided, waiting for the next hand-off' : 'Nothing waiting. Everything ships in slice 1.');
         col.note.classList.toggle('over', Boolean(over));
       }
       col1.convHead.textContent = conv.length ? `By convention, ${long(t.settled, unit)}. These never move.` : '';
       col1.convHead.hidden = !conv.length;
       if (!cards.some((c) => c.slice === 2)) {
-        if (!col2.list.querySelector('.sp-empty')) col2.list.append(h('div.sp-empty', 'Drag a card here, or press Later on it, to ship it in the next slice.'));
-      } else col2.list.querySelector('.sp-empty')?.remove();
+        if (!col2.list.querySelector('.sco-empty')) col2.list.append(h('div.sco-empty', 'Drag a card here, or press Later on it, to ship it in the next slice.'));
+      } else col2.list.querySelector('.sco-empty')?.remove();
       if (lastTotals && sig !== lastTotals) { bump(col1.total); bump(col2.total); }
       lastTotals = sig;
     }
@@ -196,7 +197,7 @@ export default {
     function fillCard(el, c) {
       const rec = record();
       const unit = settings().unit ?? 'days';
-      el.className = 'sp-card';
+      el.className = 'sco-card';
       el.tabIndex = 0;
       el.dataset.key = c.key;
       el.dataset.d = c.d?.id ?? c.s?.id ?? '';
@@ -204,9 +205,9 @@ export default {
       if (c.conv) {
         el.classList.add('conv');
         el.replaceChildren(
-          h('div.sp-card-h', h('small', 'by convention'), h('span.sp-cost', short(c.s.cost?.n ?? 0, unit))),
-          h('b.sp-name', c.s.title),
-          h('span.sp-src', c.s.source));
+          h('div.sco-card-h', h('small', 'by convention'), h('span.sco-cost', short(c.s.cost?.n ?? 0, unit))),
+          h('b.sco-name', c.s.title),
+          h('span.sco-src', c.s.source));
         el.setAttribute('aria-label', `${c.s.title}, by convention, ${short(c.s.cost?.n ?? 0, unit)}. Fixed in slice 1.`);
         el.title = 'Settled by convention. It never moves.';
         return;
@@ -214,7 +215,7 @@ export default {
       const d = c.d;
       if (c.open) {
         el.classList.add('open');
-        el.replaceChildren(h('div.sp-card-h', h('small', d.title), h('span.sp-cost', 'open')), h('b.sp-name', 'Not decided yet'),
+        el.replaceChildren(h('div.sco-card-h', h('small', d.title), h('span.sco-cost', 'open')), h('b.sco-name', 'Not decided yet'),
           h('button.lk', { type: 'button', onclick: (e) => { e.stopPropagation(); frame.go('decide'); } }, 'Decide it'));
         return;
       }
@@ -229,25 +230,25 @@ export default {
       const needs = c.slice === 1 ? s.flags.filter((f) => (!signoff || signoff.includes(f)) && !rec.signoffs.some((x) => x.decision === d.id && x.option === s.option && x.flag === f)) : [];
       const canThin = c.slice === 1 && thinOpt && chosen && thinOpt.id !== chosen.id && (chosen.builds_on || thin);
       const sel = ui.sel === d.id;
-      if (sel) el.classList.add('sel');
+      if (sel) el.classList.add('is-sel');
       if (c.slice === 1 && c.cut) el.classList.add('cut');
       if (c.full) el.classList.add('full');
-      el.replaceChildren(
-        h('div.sp-card-h', h('small', d.title), badge(threads), h('span.sp-cost', { title: [range(s.cost, unit), s.cost.basis].filter(Boolean).join('. ') }, short(s.cost.n, unit))),
-        h('b.sp-name', d.options.find((o) => o.id === s.option)?.name ?? s.option),
-        h('div.sp-tags',
+      el.replaceChildren(...[
+        h('div.sco-card-h', h('small', d.title), badge(threads), h('span.sco-cost', { title: [range(s.cost, unit), s.cost.basis].filter(Boolean).join('. ') }, short(s.cost.n, unit))),
+        h('b.sco-name', d.options.find((o) => o.id === s.option)?.name ?? s.option),
+        h('div.sco-tags',
           must ? h('span.tag.ink', { title: 'The feature cannot work without it. It stays in slice 1.' }, 'must') : null,
           thin && c.slice === 1 ? h('span.tag', `thin for now: ${chosen?.name} waits`) : null,
           c.full ? h('span.tag', `waits for slice 2. ${thinOpt?.name} ships first`) : null,
           followed ? h('span.tag', 'follows its parent') : null,
           rec.prices[`${d.id}/${s.option}`] ? h('span.tag', { title: rec.prices[`${d.id}/${s.option}`].why }, `priced by ${rec.prices[`${d.id}/${s.option}`].by}`) : null,
           ...needs.map((f) => h('span.tag.ink', `needs ${flagName(f).toLowerCase()} sign-off`)),
-          c.cut ? h('span.tag.sp-cuttag', c.cut.action === 'thin' ? `proposed: ship ${thinOpt?.name}` : 'proposed: later') : null),
-        c.full ? null : h('div.sp-acts',
+          c.cut ? h('span.tag.sco-cuttag', c.cut.action === 'thin' ? `proposed: ship ${thinOpt?.name}` : 'proposed: later') : null),
+        c.full ? null : h('div.sco-acts',
           c.slice === 1
             ? h('button.btn.sm', { type: 'button', disabled: must, title: must ? 'Must decide: it cannot leave slice 1' : 'Ship it in slice 2 (→)', onclick: (e) => { e.stopPropagation(); move(d.id, 2); } }, 'Later', icon('arrow'))
             : h('button.btn.sm', { type: 'button', title: 'Ship it in slice 1 (←)', onclick: (e) => { e.stopPropagation(); move(d.id, 1); } }, icon('back'), 'Now'),
-          canThin ? h('button.btn.sm', { type: 'button', class: { on: thin }, title: thin ? `Ship ${chosen.name} in slice 1 again (T)` : `Ship ${thinOpt.name} first; ${chosen.name} waits in slice 2 (T)`, onclick: (e) => { e.stopPropagation(); setThin(d.id, !thin); } }, thin ? 'Ship full' : 'Ship thin') : null));
+          canThin ? h('button.btn.sm', { type: 'button', class: { on: thin }, title: thin ? `Ship ${chosen.name} in slice 1 again (T)` : `Ship ${thinOpt.name} first; ${chosen.name} waits in slice 2 (T)`, onclick: (e) => { e.stopPropagation(); setThin(d.id, !thin); } }, thin ? 'Ship full' : 'Ship thin') : null)].filter(Boolean));
       el.setAttribute('aria-label', `${d.title}: ${d.options.find((o) => o.id === s.option)?.name}, ${short(s.cost.n, unit)}, slice ${c.slice}${must ? ', must' : ''}`);
       el.onclick = () => { ui.sel = ui.sel === d.id ? null : d.id; ui.thread = null; markSel(); paintRight(); };
       el.onkeydown = (e) => {
@@ -261,7 +262,7 @@ export default {
     }
 
     function markSel() {
-      for (const el of els.values()) el.classList.toggle('sel', el.dataset.d === ui.sel && !el.classList.contains('conv'));
+      for (const el of els.values()) el.classList.toggle('is-sel',el.dataset.d === ui.sel && !el.classList.contains('conv'));
     }
 
     // ---------- drag between slices ----------
@@ -373,9 +374,9 @@ export default {
       };
       clear(lbody,
         h('h4', 'Rules checked'),
-        h('ul.dc-ready.sp-rules', lines.map((l) => h(`li${l.pass ? '.ok' : ''}`, h('i.dc-st', { data: { s: l.pass ? 'done' : 'open' } }), h('span', h('b', l.label), h('small', l.id === 'open' && !l.pass ? layoutReady().why : l.detail))))),
+        h('ul.dc-ready.sco-rules', lines.map((l) => h(`li${l.pass ? '.ok' : ''}`, h('i.dc-st', { data: { s: l.pass ? 'done' : 'open' } }), h('span', h('b', l.label), h('small', l.id === 'open' && !l.pass ? layoutReady().why : l.detail))))),
         h('h4', 'Who did what'),
-        log.length ? h('ul.sp-log', log.map((e) => h('li', h('b', e.by), h('span', ` ${what(e)}`), h('small', `${seatName(e.seat)}${e.via ? ' (as lead)' : ''}, ${relTime(e.at)}`)))) : h('p.pane-note', 'Moves, cuts, prices, sign-offs and exceptions show here with who did them and when.'));
+        log.length ? h('ul.sco-log', log.map((e) => h('li', h('b', e.by), h('span', ` ${what(e)}`), h('small', `${seatName(e.seat)}${e.via ? ' (as lead)' : ''}, ${relTime(e.at)}`)))) : h('p.pane-note', 'Moves, cuts, prices, sign-offs and exceptions show here with who did them and when.'));
     }
 
     // ---------- right: the proposal, the card, engineering ----------
@@ -411,28 +412,28 @@ export default {
         } catch { after = null; }
       }
       const secs = [];
-      secs.push(h('div.sec', h('div.sec-k', h('span', 'Scope'), h('span.tag', t.allowance != null ? `allowance ${short(t.allowance, unit)}, set by engineering` : 'no allowance')),
-        h('h3', t.over ? `${long(t.over, unit)} over` : 'Slice 1 fits'),
-        h('p', t.over ? 'Going over produces a proposed cut, never a rejection. Apply it, move cards by hand, change a choice in Decide, or ask engineering for an exception.' : 'Cards can still be moved to slice 2 by hand. A card marked must stays in slice 1.')));
+      secs.push(h('div.sec', h('div.sec-k', h('span', 'Scope'), h('span.tag', t.allowance != null ? `allowance ${short(t.allowance, unit)}` : 'no allowance')),
+        h('h3', t.over ? `${long(t.over, unit)} over${ex ? ', by exception' : ''}` : 'Slice 1 fits'),
+        h('p', t.over && ex ? `${ex.by} let slice 1 go over: ${ex.why} Cards can still move by hand.` : t.over ? 'Going over produces a proposed cut, never a rejection. Apply it, move cards by hand, change a choice in Decide, or ask engineering for an exception.' : 'Cards can still be moved to slice 2 by hand. A card marked must stays in slice 1.')));
       if (showCut) {
         if (cut?.stuck) {
-          secs.push(h('div.sec.sp-prop', { style: { '--d': 1 } }, h('h4', 'Nothing more can be cut'),
+          secs.push(h('div.sec.sco-prop', { style: { '--d': 1 } }, h('h4', 'Nothing more can be cut'),
             h('p', 'Every card left in slice 1 is required, locked or already at its thinnest. Two ways out: change a choice in Decide, or ask engineering for an exception.'),
             h('button.btn.sm', { type: 'button', style: { marginTop: '8px' }, onclick: () => frame.go('decide') }, 'Change a choice')));
         } else if (Array.isArray(cut) && cut.length) {
-          secs.push(h('div.sec.sp-prop', { style: { '--d': 1 } }, h('h4', 'Smallest cut that fits'),
-            h('ul.sp-cuts', cut.map((c) => {
+          secs.push(h('div.sec.sco-prop', { style: { '--d': 1 } }, h('h4', 'Smallest cut that fits'),
+            h('ul.sco-cuts', cut.map((c) => {
               const d = decisionById(c.decision);
               const thin = R.thinOption(d);
               return h('li', h('b', d?.title ?? c.decision), h('span', c.action === 'thin' ? `ships “${thin?.name}” for now; “${d.options.find((o) => o.id === v.record.choices[d.id]?.option)?.name}” waits in slice 2` : 'moves to slice 2, with anything that depends on it'), h('em', `saves ${short(c.saves, unit)}`));
             })),
-            after ? h('p.sp-after', `Slice 1 becomes ${num(after.slice1)} of ${long(after.allowance, unit)}. Slice 2 is ${long(after.slice2, unit)}.${after.slice1 + after.slice2 > t.slice1 + t.slice2 ? ` The stand-in adds ${long(Math.round((after.slice1 + after.slice2 - t.slice1 - t.slice2) * 100) / 100, unit)} overall.` : ''}`) : null,
-            h('div.sp-prop-a',
+            after ? h('p.sco-after', `Slice 1 becomes ${num(after.slice1)} of ${long(after.allowance, unit)}. Slice 2 is ${long(after.slice2, unit)}.${after.slice1 + after.slice2 > t.slice1 + t.slice2 ? ` The stand-in adds ${long(Math.round((after.slice1 + after.slice2 - t.slice1 - t.slice2) * 100) / 100, unit)} overall.` : ''}`) : null,
+            h('div.sco-prop-a',
               h('button.btn.pri', { type: 'button', onclick: () => applyCut(cut) }, 'Apply the cut', h('kbd', `${modKey()} ⏎`)),
-              h('button.btn.quiet', { type: 'button', onclick: () => { ui.ignored = sigCut; paintRight(); } }, 'Ignore'))));
+              h('button.btn.quiet', { type: 'button', onclick: () => { ui.ignored = sigCut; paint(false); } }, 'Ignore'))));
         }
       } else if (t.over && !ex && ui.ignored === sigCut) {
-        secs.push(h('div.sec', { style: { '--d': 1 } }, h('p', 'You set the proposed cut aside.'), h('button.lk', { type: 'button', onclick: () => { ui.ignored = null; paintRight(); } }, 'Show it again')));
+        secs.push(h('div.sec', { style: { '--d': 1 } }, h('p', 'You set the proposed cut aside.'), h('button.lk', { type: 'button', onclick: () => { ui.ignored = null; paint(false); } }, 'Show it again')));
       }
       secs.push(engineering(t, ex));
       secs.push(h('div.sec', { style: { '--d': 4 } }, h('h4', 'Keys'), h('ul.kv', h('li', h('b', '← →'), ' on a card: Now or Later'), h('li', h('b', 'T'), ' on a card: ship thin or full'), h('li', h('b', `${modKey()} ⏎`), ' applies the proposed cut'), h('li', 'Or drag a card between the slices.'))));
@@ -457,12 +458,12 @@ export default {
           return h('li', h('i.dc-st', { data: { s: done ? 'done' : 'open' } }), h('span', h('b', `${flagName(f)}: ${name}`), h('small', done ? `Signed off by ${done.by}, ${relTime(done.at)}` : eng ? 'Needs your sign-off before hand-off' : 'Waiting on engineering')),
             !done && eng ? h('button.btn.sm', { type: 'button', onclick: () => actions.applyOp('signOff', s.id, s.option, f) }, 'Sign off') : null);
         })) : h('p', 'Nothing in slice 1 needs a sign-off. A flagged option in slice 2 needs none yet.'),
-        prices.length ? h('ul.sp-prices', prices.map(([k, p]) => {
+        prices.length ? h('ul.sco-prices', prices.map(([k, p]) => {
           const [di, oi] = k.split('/');
           const d = decisionById(di);
           return h('li', h('b', `${d?.options.find((o) => o.id === oi)?.name ?? oi}: ${long(p.n, unit)}`), h('small', `${p.by}, ${relTime(p.at)}: ${p.why}`));
         })) : null,
-        rec.exceptions.length ? h('ul.sp-prices', rec.exceptions.map((x) => h('li', h('b', `Exception${x.over != null ? ` for up to ${long(x.over, unit)} over` : ''}`), h('small', `${x.by}, ${relTime(x.at)}: ${x.why}`)))) : null,
+        rec.exceptions.length ? h('ul.sco-prices', rec.exceptions.map((x) => h('li', h('b', `Exception${x.over != null ? ` for up to ${long(x.over, unit)} over` : ''}`), h('small', `${x.by}, ${relTime(x.at)}: ${x.why}`)))) : null,
         t.over && !ex ? (eng
           ? h('button.btn.sm', { type: 'button', style: { marginTop: '10px' }, onclick: exceptionDialog }, 'Grant an exception')
           : h('p.dc-note', 'Only engineering can let a slice go over, by exception with a reason.')) : null,
@@ -490,13 +491,13 @@ export default {
           h('h3', d.title),
           h('pre.gkb.dc-gwt', h('b', 'Given '), safe(() => R.given(rec, d), d.given), '\n', h('b', 'When  '), d.when, '\n', h('b', 'Then  '), ships?.then ?? '')),
         h('div.sec', { style: { '--d': 1 } }, h('h4', thin ? 'Ships now, and what waits' : 'Ships'),
-          h('ul.sp-ships',
+          h('ul.sco-ships',
             h('li', h('b', ships?.name), h('em', short(cost(ships)?.n, unit)), h('small', cost(ships)?.basis)),
             thin ? h('li.wait', h('b', `${chosen.name}, in slice 2`), h('em', short(cost(chosen)?.n, unit)), h('small', 'Built on the thin one later.')) : null),
           d.must ? h('p', 'Must decide: it stays in slice 1.') : null),
         h('div.sec', { style: { '--d': 2 } }, h('h4', 'Move it'),
           why ? h('p.dc-note', `${why} A move goes in as a version on its comment.`) : null,
-          h('div.sp-mv',
+          h('div.sco-mv',
             slice === 1 ? h('button.btn.sm', { type: 'button', disabled: d.must, onclick: () => move(d.id, 2) }, 'Later', icon('arrow')) : h('button.btn.sm', { type: 'button', onclick: () => move(d.id, 1) }, icon('back'), 'Now'),
             slice === 1 && thinOpt && thinOpt.id !== chosen.id ? h('button.btn.sm', { type: 'button', class: { on: thin }, onclick: () => setThin(d.id, !thin) }, thin ? `Ship ${chosen.name}` : `Ship ${thinOpt.name} first`) : null,
             h('button.btn.sm.quiet', { type: 'button', onclick: () => frame.go('decide') }, 'Change the choice'))),

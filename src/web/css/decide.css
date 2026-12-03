@@ -138,12 +138,12 @@ button.dc-badge:hover { border-color: var(--ink); color: var(--ink); }
 
 .dc-opt { position: relative; display: flex; flex-direction: column; background: var(--paper); border: 1px solid var(--bd); border-radius: var(--r-l); box-shadow: var(--sh-card); cursor: pointer; outline-offset: 3px; transition: border-color .25s, box-shadow .45s var(--glide), transform .6s var(--spring), opacity .45s var(--soft), filter .45s var(--soft); }
 .dc-opt:hover { border-color: #8e8e8e; transform: translateY(-2px); box-shadow: var(--sh-lift); }
-.dc-opt.sel { border-color: var(--ink); box-shadow: var(--sh-lift), 0 0 0 .5px var(--ink); }
+.dc-opt.is-sel { border-color: var(--ink); box-shadow: var(--sh-lift), 0 0 0 .5px var(--ink); }
 .dc-opt.picked { border-color: var(--ink); box-shadow: var(--sh-lift), 0 0 0 1px var(--ink); }
 .dc-opt.settle { animation: dc-settle .9s var(--spring); }
 @keyframes dc-settle { 0% { transform: translateY(0) scale(1); } 30% { transform: translateY(-10px) scale(1.025); } 100% { transform: none; } }
 .dc-opt.aside { opacity: .5; filter: blur(.6px) grayscale(1); transform: scale(.975); box-shadow: none; }
-.dc-opt.aside:hover, .dc-opt.aside:focus-visible, .dc-opt.aside.sel { opacity: 1; filter: none; transform: none; }
+.dc-opt.aside:hover, .dc-opt.aside:focus-visible, .dc-opt.aside.is-sel { opacity: 1; filter: none; transform: none; }
 .dc-opt.out { border-style: dashed; box-shadow: none; cursor: default; }
 .dc-opt.out:hover { transform: none; border-color: var(--bd); box-shadow: none; }
 .dc-opt.out .dc-opt-fr, .dc-opt.out .dc-opt-b { opacity: .38; filter: grayscale(1); }
@@ -152,7 +152,7 @@ button.dc-badge:hover { border-color: var(--ink); color: var(--ink); }
 .dc-check svg { width: 11px; height: 11px; }
 @keyframes dc-pop { from { transform: scale(0); } }
 .dc-opt-h { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 10px 12px 4px; }
-.dc-opt.picked .dc-opt-h .num, .dc-opt.sel .dc-opt-h .num { background: var(--ink); color: var(--paper); }
+.dc-opt.picked .dc-opt-h .num, .dc-opt.is-sel .dc-opt-h .num { background: var(--ink); color: var(--paper); }
 .dc-oname { font-size: var(--fs-l); font-weight: 600; letter-spacing: -.015em; line-height: 1.2; }
 .dc-cost { font: 600 12px/1 var(--mono); padding: 4px 6px; border-radius: var(--r-xs); background: var(--f2); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .dc-tags { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 12px 8px; min-height: 8px; }
@@ -191,7 +191,7 @@ button.dc-badge:hover { border-color: var(--ink); color: var(--ink); }
 .dc-pick.pri svg path { stroke: var(--paper); }
 .dc-cmt { width: 28px; height: 28px; }
 /* the cards float a little while the decision is open: never on the chosen or ruled-out ones */
-.dc-stage:not(:has(.dc-opt.picked)) .dc-opt:not(.out):not(:hover):not(.sel) { animation: dc-float 5.5s ease-in-out infinite alternate; animation-delay: calc(var(--j, 0) * -1.7s); }
+.dc-stage:not(:has(.dc-opt.picked)) .dc-opt:not(.out):not(:hover):not(.is-sel) { animation: dc-float 5.5s ease-in-out infinite alternate; animation-delay: calc(var(--j, 0) * -1.7s); }
 @keyframes dc-float { from { translate: 0 0; } to { translate: 0 -3px; } }
 
 /* ---------- settled by convention ---------- */

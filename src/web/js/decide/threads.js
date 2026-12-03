@@ -157,7 +157,8 @@ export function threadSections(ctx, comment, look, { onClose } = {}) {
     h('h4', 'Who backs what'),
     h('ul.lr.dc-lanes', lane('product'), lane('engineering')),
     seat === 'lead' ? h('p.dc-note', 'Backing counts for one seat. Switch your seat to product or engineering to back an outcome.') : null,
-    h('button.btn.wide', { type: 'button', class: { pri: both }, disabled: !both, onclick: () => ctx.actions.applyOp('settle', comment.id), style: { marginTop: '10px' } }, both ? 'Settle it' : 'Settles when both seats back the same outcome'))
+    both ? h('button.btn.pri.wide', { type: 'button', onclick: () => ctx.actions.applyOp('settle', comment.id), style: { marginTop: '10px' } }, 'Settle it')
+      : h('p.dc-note', 'It settles once both seats back the same outcome.'))
     : h('div.sec', { style: { '--d': 3 } }, h('h4', 'Settled'), h('p', `Both seats backed ${comment.outcome === 'keep' ? 'keeping it as it is' : `“${versionName(comment, comment.outcome)}”`}.`));
 
   return [head, replies, ways, settle];
