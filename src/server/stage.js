@@ -45,10 +45,15 @@ export function openContext(dir, featureId, { routing, onEvent = () => {}, deps,
   };
 }
 
+const CLAUDE_MODELS = ['haiku', 'sonnet', 'opus'];
+
 /** The routing of one step: the default, overridden field by field by `routing.<name>`. */
 export function routeFor(ctx, name) {
-  const route = { ...ctx.routing?.default, ...ctx.routing?.[name] };
+  const own = ctx.routing?.[name];
+  const route = { ...ctx.routing?.default, ...own };
   if (!route.provider) throw new Error(`no agent for "${name}": set routing.default.provider in .playout/playout.json`);
+  // A step that names only a Claude model borrowed Claude: when the default moves to another agent, the model stays behind.
+  if (!own?.provider && route.provider !== 'claude' && CLAUDE_MODELS.includes(own?.model)) delete route.model;
   return route;
 }
 

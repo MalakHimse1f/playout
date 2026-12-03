@@ -34,6 +34,16 @@ test('routing of a stage overrides the default field by field', () => {
   assert.throws(() => routeFor({ routing: {} }, 'facts'), /routing\.default\.provider/);
 });
 
+test('a Claude model a step borrowed stays behind when the default moves to another agent', () => {
+  const project = { default: { provider: 'claude', model: 'sonnet' }, build: { model: 'haiku', group: 3 } };
+  const moved = mergeRouting(project, { default: { provider: 'codex', model: 'their-model' } });
+  assert.deepEqual(routeFor({ routing: moved }, 'build'), { provider: 'codex', group: 3 });
+  assert.equal(routeFor({ routing: project }, 'build').model, 'haiku');
+  // A step that names its own agent keeps its model.
+  const kept = mergeRouting(project, { default: { provider: 'codex' }, build: { provider: 'claude' } });
+  assert.equal(routeFor({ routing: kept }, 'build').model, 'haiku');
+});
+
 test('a stage is stored with its run entry and metrics', async (t) => {
   const { ctx, agent } = await makeFeature(t);
   const entry = await runStage(ctx, 'ground');
