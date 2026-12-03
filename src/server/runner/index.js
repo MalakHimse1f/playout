@@ -1,0 +1,160 @@
+// One way to run a coding agent on the user's own subscription: Claude Code, Codex, or any ACP agent.
+import os from 'node:os';
+
+import { acpAdapter } from './adapters/acp.js';
+import { claudeAdapter } from './adapters/claude.js';
+import { codexAdapter } from './adapters/codex.js';
+import { loadConfiguredProviders } from './config.js';
+import { execute } from './lib/execute.js';
+import { resolveCommand, runProcess } from './lib/proc.js';
+import { antigravityInstall, geminiInstall } from './presets.js';
+
+const VERSION_TIMEOUT_MS = 10_000;
+
+// What each CLI accepts; nothing here is fetched.
+const CATALOG = {
+  claude: {
+    models: ['haiku', 'sonnet', 'opus', 'fable', 'claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-2'],
+    efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+  },
+  codex: {
+    models: ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-luna'],
+    efforts: ['low', 'medium', 'high', 'xhigh'],
+  },
+  antigravity: {
+    models: ['gemini-4-neon', 'gemini-4-carbon', 'gemini-4-hydrogen', 'claude-opus-5-5', 'claude-sonnet-5-5'],
+    efforts: ['low', 'medium', 'high', 'xhigh'],
+  },
+  gemini: { models: [], efforts: [] },
+};
+
+async function output(command, args, env) {
+  let text = '';
+  await runProcess({
+    command,
+    args,
+    env,
+    cwd: os.tmpdir(),
+    signal: AbortSignal.timeout(VERSION_TIMEOUT_MS),
+    onLine: (line) => {
+      if (text.length < 20_000) text += `${line}\n`;
+    },
+  });
+  return text;
+}
+
+const versionIn = (text) => /\d+\.\d+\.\d+[\w.-]*/.exec(text)?.[0] ?? null;
+
+function cliEntry(id, adapter, name) {
+  const command = resolveCommand(name);
+  return {
+    id,
+    kind: id,
+    adapter,
+    ...CATALOG[id],
+    path: command?.path ?? null,
+    note: command ? 'sign-in is checked on first run' : `\`${name}\` is not on PATH`,
+    install: command && { command },
+    version: command ? async () => versionIn(await output(command, ['--version'])) : null,
+  };
+}
+
+function buildRegistry() {
+  const list = [cliEntry('claude', claudeAdapter, 'claude'), cliEntry('codex', codexAdapter, 'codex')];
+
+  const antigravity = antigravityInstall();
+  list.push({
+    id: 'antigravity',
+    kind: 'acp',
+    adapter: acpAdapter,
+    ...CATALOG.antigravity,
+    path: antigravity.path,
+    note: antigravity.note,
+    install: antigravity.command && antigravity,
+    version: async () => antigravity.version ?? (antigravity.command ? versionIn(await output(antigravity.command, ['--version'], antigravity.baseEnv)) : null),
+  });
+
+  const gemini = resolveCommand('gemini');
+  if (gemini) {
+    let help;
+    const install = async () => geminiInstall(gemini, await (help ??= output(gemini, ['--help'])));
+    list.push({
+      id: 'gemini',
+      kind: 'acp',
+      adapter: acpAdapter,
+      ...CATALOG.gemini,
+      path: gemini.path,
+      note: geminiInstall(gemini).note,
+      install,
+      version: async () => versionIn(await output(gemini, ['--version'])),
+    });
+  }
+
+  const configured = loadConfiguredProviders();
+  for (const provider of configured.providers) {
+    const command = resolveCommand(provider.command, { ...process.env, ...provider.env });
+    list.push({
+      id: provider.id,
+      kind: 'acp',
+      adapter: acpAdapter,
+      models: provider.models,
+      efforts: provider.efforts,
+      path: command?.path ?? null,
+      note: command ? 'from the providers file' : `command \`${provider.command}\` was not found`,
+      install: command && { ...provider, command },
+      version: null,
+    });
+  }
+  if (configured.warnings.length) {
+    for (const entry of list) entry.note = [entry.note, ...configured.warnings].join('; ');
+  }
+  return new Map(list.map((entry) => [entry.id, entry]));
+}
+
+let registry;
+const providers = () => (registry ??= buildRegistry());
+let detected;
+
+/**
+ * @returns {Promise<Array<{ id: string, kind: 'claude'|'codex'|'acp', available: boolean, version: string|null,
+ *   path: string|null, models: string[], efforts: string[], note: string }>>}
+ */
+export async function detectProviders() {
+  detected ??= Promise.all(
+    [...providers().values()].map(async (entry) => ({
+      id: entry.id,
+      kind: entry.kind,
+      available: Boolean(entry.install),
+      version: (await entry.version?.().catch(() => null)) ?? null,
+      path: entry.path,
+      models: entry.models,
+      efforts: entry.efforts,
+      note: entry.note,
+    })),
+  );
+  return structuredClone(await detected);
+}
+
+/**
+ * Runs one agent on one prompt. Never throws: failures come back with `ok: false` and `error`.
+ * @param {{ provider: string, model?: string, effort?: string, system: string, prompt: string, cwd: string,
+ *   tools: 'none'|'read'|'write', addDirs?: string[], timeoutMs?: number, signal?: AbortSignal,
+ *   onEvent?: (e: { type: 'text'|'tool'|'status', text: string }) => void }} opts
+ * @returns {Promise<{ ok: boolean, text: string, error: string|null,
+ *   usage: { input: number, output: number, cache_read: number, cache_write: number, reasoning: number, total: number },
+ *   cost_usd: number|null, ms: number, turns: number|null, provider: string, model: string|null,
+ *   effort: string|null, stop: string|null, note?: string }>}
+ */
+export async function runAgent(opts) {
+  let entry;
+  let problem = null;
+  try {
+    entry = providers().get(opts?.provider);
+    if (!entry) problem = `unknown provider "${opts?.provider}"; known: ${[...providers().keys()].join(', ')}`;
+    else if (!entry.install) problem = `provider "${entry.id}" is not available: ${entry.note}`;
+  } catch (error) {
+    problem = `providers could not be read: ${error.message}`;
+  }
+  if (problem) return execute(async () => ({ ok: false, error: problem }), opts, {});
+  return execute(entry.adapter, opts, entry.install);
+}
