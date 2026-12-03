@@ -235,6 +235,12 @@
   .ly-chn .ly-route { display: none; }
   .ly-count { display: none; }
 }
+/* a short canvas: smaller blank devices, so the way to start the run stays in view */
+@container ly (max-height: 660px) {
+  .ly-blank { zoom: .52; }
+  .ly-empty-in { gap: 11px; padding-top: 16px; padding-bottom: 16px; }
+  .ly-needs li { padding: 6px 14px; }
+}
 @container ly (max-height: 520px) {
   .ly-blanks { display: none; }
   .ly-stage { grid-template-columns: minmax(0, 1fr) 150px; grid-template-rows: minmax(0, 1fr); }

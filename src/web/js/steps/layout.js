@@ -3,6 +3,7 @@
 // Right: what the drawing rests on, or the screen's route, set-up, scenarios and parts.
 // Before there is a layout: what it needs, the run, and what went wrong.
 
+import { api } from '../api.js';
 import { createBoard } from '../layout/board.js';
 import { createCloseUp } from '../layout/closeup.js';
 import { takeJump } from '../layout/jump.js';
@@ -257,7 +258,7 @@ export default {
         body: h('p.dim', agentsLine(state.get().providers, state.get().project?.settings, 'layout')),
         actions: [{ label: 'Cancel' }, { label: 'Lay it out', primary: true, on: () => true }],
       });
-      if (ok) actions.run({ stage: 'layout' });
+      if (ok) startRun();
     }
 
     // ---------- banners over a drawn board ----------
@@ -275,11 +276,33 @@ export default {
       const b = h(`div.banner.ly-banner.${kind}`, { attrs: { role: 'status' } },
         kind === 'running' ? [h('i.job-dot'), h('span', h('b', 'Laying it out again. '), 'This is the last drawing. ', h('em.ly-bline.mono', s.job.line || 'Working'))] : null,
         kind === 'failed' ? [h('span', h('b', s.job.state === 'failed' ? 'The layout run failed. ' : 'The layout run was stopped. '), s.job.state === 'failed' ? s.job.error : 'This is the last drawing.'),
-          h('button.btn.sm', { type: 'button', onclick: () => actions.run({ stage: 'layout' }) }, 'Run again'),
+          h('button.btn.sm', { type: 'button', onclick: () => startRun() }, 'Run again'),
           h('button.btn.sm.quiet', { type: 'button', onclick: () => actions.clearJob() }, 'Dismiss')] : null,
         kind === 'stale' ? [h('span.ly-clamp', { title: stale.detail.split('; ').join('\n') }, h('b', 'The drawing is behind the choices. '), stale.detail),
-          h('button.btn.sm', { type: 'button', disabled: s.job?.state === 'running' || s.me?.owner === false, onclick: () => actions.run({ stage: 'layout' }) }, 'Lay it out again')] : null);
+          h('button.btn.sm', { type: 'button', disabled: s.job?.state === 'running' || s.me?.owner === false, onclick: () => startRun() }, 'Lay it out again')] : null);
       banners.replaceChildren(b);
+    }
+
+    // ---------- the run ----------
+    // The store does not learn of a running job after a reload until its next progress line, so a run
+    // started here is remembered by id for this tab and picked up again.
+    const runKey = `playout.layout-run.${frame.projectId}.${frame.featureId}`;
+    const remember = (id) => { try { if (id) sessionStorage.setItem(runKey, id); else sessionStorage.removeItem(runKey); } catch { /* no storage: nothing to pick up */ } };
+    async function startRun() {
+      const job = await actions.run({ stage: 'layout' });
+      if (job?.id) remember(job.id);
+    }
+    let resumed = false;
+    function resume() {
+      if (resumed) return;
+      resumed = true;
+      let id = null;
+      try { id = sessionStorage.getItem(runKey); } catch { /* no storage */ }
+      if (!id || state.get().job) return;
+      api.job(id).then((reply) => {
+        if (reply.state !== 'running') remember(null);
+        else if (!state.get().job) actions._event('job', reply);
+      }).catch(() => remember(null));
     }
 
     // ---------- before there is a layout ----------
@@ -309,7 +332,7 @@ export default {
         h('figcaption', h('b', c.device), h('span', c.label)))));
 
       let title, text, extra = null, acts = [];
-      const runBtn = (label, cls = 'pri') => h(`button.btn${cls ? `.${cls}` : ''}`, { type: 'button', disabled: busy || !owner, onclick: () => actions.run({ stage: 'layout' }), data: cls === 'pri' ? { primary: '' } : {} },
+      const runBtn = (label, cls = 'pri') => h(`button.btn${cls ? `.${cls}` : ''}`, { type: 'button', disabled: busy || !owner, onclick: () => startRun(), data: cls === 'pri' ? { primary: '' } : {} },
         label, cls === 'pri' ? h('kbd', `${modKey()} ⏎`) : null);
       const goBtn = (label, step, cls = 'pri') => h(`button.btn${cls ? `.${cls}` : ''}`, { type: 'button', onclick: () => frame.go(step), data: cls === 'pri' ? { primary: '' } : {} }, label, cls === 'pri' ? h('kbd', `${modKey()} ⏎`) : null);
 
@@ -450,6 +473,7 @@ export default {
     function paint() {
       const s = state.get();
       if (!s.view) return;
+      resume();
       data = read();
       if (!data) {
         if (mode !== 'empty') {
