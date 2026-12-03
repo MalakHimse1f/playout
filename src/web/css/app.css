@@ -368,7 +368,7 @@ button.rw:hover { background: var(--f1); border-radius: var(--r-m); }
 .job-t span, .job-t .job-w { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-xs); }
 .job-t span { color: var(--t3); }
 .job-t .job-w { color: var(--t2); font-style: normal; font-variant-numeric: tabular-nums; }
-.job-l { flex: 1 1 96px; min-width: 0; font: 400 var(--fs-xs)/1 var(--mono); color: var(--t2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.job-l { flex: 1 1 0; min-width: 56px; font: 400 var(--fs-xs)/1 var(--mono); color: var(--t2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .job-l.tick { animation: tick .35s var(--soft); }
 @keyframes tick { from { opacity: 0; transform: translateY(4px); filter: blur(2px); } }
 .job-n { flex: none; font: 500 var(--fs-xs)/1 var(--mono); color: var(--t2); font-variant-numeric: tabular-nums; }
@@ -386,17 +386,19 @@ button.rw:hover { background: var(--f1); border-radius: var(--r-m); }
   /* room for both names of the breadcrumb, however long the job's words are */
   .top:has(.job) { grid-template-columns: fit-content(340px) auto minmax(0, 1fr); }
 }
+@container app (min-width: 901px) and (max-width: 1500px) {
+  /* a model name cut to a few letters says nothing: its room, and that of the button labels, goes to the live line */
+  .top:has(.job) .job-t span { display: none; }
+  .top:has(.job) :is(.ak-btn, .sh-btn) > :is(span, kbd) { display: none; }
+}
 @container app (min-width: 901px) and (max-width: 1420px) {
   .top:has(.job) { gap: 10px; }
-  .top:has(.job) .brand span, .top:has(.job) .job-t span { display: none; }
+  .top:has(.job) .brand span { display: none; }
   .top:has(.job) .step { padding: 0 9px; }
   .top:has(.job) .job { gap: 7px; padding-left: 8px; }
 }
 @container app (min-width: 1121px) and (max-width: 1420px) {
   .top:has(.job) { grid-template-columns: fit-content(260px) auto minmax(0, 1fr); }
-}
-@container app (min-width: 901px) and (max-width: 1280px) {
-  .top:has(.job) :is(.ak-btn, .sh-btn) > :is(span, kbd) { display: none; }
 }
 @container app (min-width: 901px) and (max-width: 1200px) {
   /* the last room there is: the steps keep their names and set their marks aside until the job leaves */

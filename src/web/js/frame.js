@@ -286,7 +286,7 @@ export function jobStrip(host) {
     const elapsed = h('span.job-n', clock((job.ended ? Date.parse(job.ended) : Date.now()) - Date.parse(job.started)));
     const text = words.line ?? (job.tokens ? `${compact(job.tokens)} tokens` : 'Finished');
     const line = h('span.job-l', { title: text }, text);
-    const lead = h('span.job-t', { title: [words.title, words.what].filter(Boolean).join(' · ') },
+    const lead = h('span.job-t', { title: [words.title, words.what, words.agent ? model : ''].filter(Boolean).join(' · ') },
       h('b', words.title), words.what ? h('em.job-w', words.what) : null, words.agent && model ? h('span', model) : null);
     const dismiss = () => h('button.btn', { type: 'button', attrs: { 'aria-label': 'Dismiss' }, onclick: () => actions.clearJob() }, icon('x'));
     let tail;
