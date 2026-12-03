@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { TEMPLATE_PATH } from '../core/validate.js';
+import { commitSettings, historicalAllowance, prepareSettingsWrite, recoverSettings, settingsRevision } from './settings-log.js';
 
 const PROJECT_FILES = ['PROJECT.md', 'AGENTS.md', 'playout.json'];
 const ID = /^[a-z0-9][a-z0-9-]*$/;
@@ -146,6 +147,7 @@ export function addProject(dir, settings = {}) {
   if (!name) throw new Error('a project needs a folder or a name');
   const root = own ? path.join(playoutHome(), 'projects', slugify(name, 'project')) : path.resolve(dir);
   const dot = dotDir(root);
+  recoverSettings(root);
   const wanted = defaultSettings({ ...settings, name, ...(own ? { repo: null } : {}) });
   const outcome = fs.existsSync(path.join(dot, 'playout.json')) ? 'opened an existing project' : 'created';
   for (const file of PROJECT_FILES) {
@@ -154,6 +156,7 @@ export function addProject(dir, settings = {}) {
     if (file === 'playout.json') writeJson(target, wanted);
     else writeFileAtomic(target, defaultText(file, name));
   }
+  if (outcome === 'created') settingsRevision(root, true);
   const project = readProject(root);
   const others = listProjects().filter((p) => !samePath(p.dir, root));
   writeJson(registryFile(), { projects: [...others, { dir: root, name: project.name }] });
@@ -193,14 +196,18 @@ export function listTemplates(dir) {
 
 export function readProject(dir) {
   const root = path.resolve(dir);
+  recoverSettings(root);
   const settingsFile = path.join(dotDir(root), 'playout.json');
   if (!fs.existsSync(settingsFile)) throw new Error(`${root} is not a Playout project. Run: playout init "${root}"`);
   const settings = withTemplate(root, readJson(settingsFile));
+  let revision;
+  try { revision = settingsRevision(root); } catch { /* A journal read error does not hide current settings. */ }
   const repoDir = settings.repo ? path.resolve(root, settings.repo) : null;
   return {
     dir: root,
     name: settings.name || path.basename(root),
     settings,
+    revision,
     projectMd: readText(path.join(dotDir(root), 'PROJECT.md')) ?? '',
     teamMd: readText(path.join(dotDir(root), 'AGENTS.md')) ?? '',
     repoDir,
@@ -224,7 +231,10 @@ export function writeProjectFile(dir, name, text) {
       text = `${JSON.stringify(settings, null, 2)}\n`;
     }
   }
-  writeFileAtomic(path.join(dotDir(dir), name), text);
+  const state = prepareSettingsWrite(dir);
+  return commitSettings(dir, state, new Map([[name, text]]), {
+    who: { by: 'Playout', seat: 'lead', at: new Date().toISOString() }, via: 'file',
+  });
 }
 
 // ---------- the repository ----------
@@ -272,12 +282,18 @@ export function listFeatures(dir) {
 }
 
 export function readRecord(dir, id) {
+  recoverSettings(dir);
   const file = path.join(featureDir(dir, id), 'record.json');
   if (!fs.existsSync(file)) {
     const known = listFeatures(dir).map((f) => f.id).join(', ') || 'none yet';
     throw new Error(`no feature "${id}" in ${path.resolve(dir)} (features: ${known})`);
   }
-  return readJson(file);
+  const record = readJson(file);
+  if (record.handoff && !record.handoff.limit) {
+    const value = historicalAllowance(dir, record.handoff.at);
+    if (value) record.handoff.limit = { n: value.n ?? null, unit: value.unit };
+  }
+  return record;
 }
 
 /** Saves the record and appends what happened to the log. `logEntry` is one entry, a list, or nothing. */

@@ -406,7 +406,7 @@ export default {
       text = null;
       failure = null;
       if (view.has.decisions) {
-        try { text = renderSpec(record, s.project?.settings ?? {}); } catch (error) { failure = error.message; }
+        try { text = renderSpec(record, R.settingsForSlice(record, s.project?.settings ?? {})); } catch (error) { failure = error.message; }
       }
       const key = JSON.stringify([text, failure, record.comments, record.handoff, view.specVersion, thumbCol()?.key, record.stage.layout, s.me?.seat, view.has.decisions]);
       if (key === docKey) return;

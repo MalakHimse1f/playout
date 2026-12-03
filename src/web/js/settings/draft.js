@@ -4,7 +4,7 @@
 
 import { api } from '../api.js';
 import { actions } from '../state.js';
-import { changes, clone, equal, fileText, problems, rebase, revert, write } from './model.js';
+import { changes, clone, equal, fileText, problems, read, rebase, revert, write } from './model.js';
 import { basisProblem } from './rules.js';
 
 const drafts = new Map(); // project id → { settings, files }
@@ -42,9 +42,14 @@ function settingsDraft(project) {
   const d = {
     base: clone(project.settings),
     now: clone(project.settings),
+    theirs: null,
     saving: false,
     error: null,
     saved: null, // { changes, previous, at } after a save, until dismissed or something new changes
+    note: '',
+    evidence: null,
+    restore: null,
+    review: null,
     on: bus.on,
     dirty: () => changes(d.base, d.now).length > 0,
     changes: (context) => changes(d.base, d.now, context),
@@ -69,8 +74,12 @@ function settingsDraft(project) {
       bus.tell('edit');
     },
     discard() {
+      d.base = d.theirs ?? d.base;
+      d.theirs = null;
       d.now = clone(d.base);
       d.error = null;
+      d.evidence = d.restore = d.review = null;
+      d.note = '';
       bus.tell('edit');
     },
     dismiss() {
@@ -82,6 +91,18 @@ function settingsDraft(project) {
     /** The file was read again: pending changes move onto it. */
     sync(settings) {
       if (equal(settings, d.base)) return;
+      const conflicts = d.changes().filter(({ path }) => {
+        const disk = read(settings, path);
+        return !equal(disk, read(d.base, path)) && !equal(disk, read(d.now, path));
+      });
+      if (conflicts.length && !d.restore) {
+        if (equal(settings, d.theirs)) return;
+        d.theirs = clone(settings);
+        d.error = `Changed on disk while you were editing: ${conflicts.map((change) => change.label).join(', ')}. Discard your draft to review the saved values.`;
+        bus.tell('disk');
+        return;
+      }
+      d.theirs = null;
       d.now = rebase(d.base, d.now, settings);
       d.base = clone(settings);
       bus.tell('disk');
@@ -99,14 +120,23 @@ function settingsDraft(project) {
       try {
         const fresh = await api.project(project.id);
         d.sync(fresh.settings);
+        if (d.theirs) {
+          d.error = 'The same settings changed on disk while you were editing. Discard your draft to review the saved values.';
+          return false;
+        }
         const list = d.changes(context);
         if (!list.length) return true;
         const previous = clone(d.base);
         const next = clone(d.now);
-        const reply = await api.writeProjectFile(project.id, 'playout.json', fileText(next));
+        const payload = { base: fresh.revision, note: d.note, evidence: d.evidence ?? undefined,
+          ...(d.restore ? { restore: d.restore.id, basis: next.allowance?.basis, base: d.restore.base } : {}),
+          ...(d.review ? { reviewJob: d.review } : {}) };
+        const reply = await api.writeProjectFile(project.id, 'playout.json', fileText(next), saveRequest(d, payload, fileText(next)));
         d.base = clone(reply.settings);
         d.now = clone(reply.settings);
-        d.saved = { changes: list, previous, written: clone(reply.settings), at: Date.now() };
+        d.saved = { changes: list, previous, receipt: reply.receipt?.id, at: Date.now() };
+        d.evidence = d.restore = d.review = null;
+        d.note = '';
         await actions.openProject(project.id, { quiet: true });
         return true;
       } catch (error) {
@@ -142,6 +172,12 @@ function settingsDraft(project) {
 
 const lf = (text) => String(text ?? '').replace(/\r\n/g, '\n');
 
+function saveRequest(draft, payload, text) {
+  const key = JSON.stringify([payload, text]);
+  if (draft.request?.key !== key) draft.request = { key, id: crypto.randomUUID() };
+  return { ...payload, requestId: draft.request.id };
+}
+
 function fileDraft(project, name) {
   const bus = listeners();
   const source = name === 'PROJECT.md' ? project.projectMd : project.teamMd;
@@ -154,6 +190,7 @@ function fileDraft(project, name) {
     saving: false,
     error: null,
     saved: null, // { before, after, at }
+    note: '',
     on: bus.on,
     dirty: () => d.text !== d.base,
     type(text) {
@@ -167,6 +204,7 @@ function fileDraft(project, name) {
       d.text = d.base;
       d.theirs = null;
       d.error = null;
+      d.note = '';
       bus.tell('disk');
     },
     /** Keeps my text: the next save replaces what is on disk. */
@@ -202,9 +240,11 @@ function fileDraft(project, name) {
         if (!d.dirty()) return true;
         const before = d.base;
         const after = d.text;
-        await api.writeProjectFile(project.id, name, d.crlf ? after.replace(/\n/g, '\r\n') : after);
+        const text = d.crlf ? after.replace(/\n/g, '\r\n') : after;
+        const reply = await api.writeProjectFile(project.id, name, text, saveRequest(d, { base: fresh.revision, note: d.note }, text));
         d.base = after;
-        d.saved = { before, after, at: Date.now() };
+        d.saved = { before, after, receipt: reply.receipt?.id, at: Date.now() };
+        d.note = '';
         await actions.openProject(project.id, { quiet: true });
         return true;
       } catch (error) {

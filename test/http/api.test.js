@@ -135,7 +135,7 @@ test('project files are written, and playout.json is checked first', async (t) =
   assert.equal((await put('AGENTS.md', 'Rules.\n')).status, 200);
 
   const settings = readJson(file('playout.json'));
-  assert.equal((await put('playout.json', JSON.stringify({ ...settings, unit: 'points' }))).json.settings.unit, 'points');
+  assert.equal((await put('playout.json', JSON.stringify({ ...settings, unit: 'points', allowance: { ...settings.allowance, basis: 'We estimate relative effort.' } }))).json.settings.unit, 'points');
 
   const before = fs.readFileSync(file('playout.json'), 'utf8');
   const broken = [
@@ -163,6 +163,7 @@ test('approved set-up changes are applied, all or none', async (t) => {
 
   const done = await apply([
     { file: 'playout.json', find: '"unit": "days"', replace: '"unit": "points"', why: 'x' },
+    { file: 'playout.json', find: '"basis": "one piece of work"', replace: '"basis": "Compare relative effort."' },
     { file: 'PROJECT.md', find: '# Habits\n\nOne user.', replace: '# Habits\n\nTwo users cost $1.' },
     { file: 'AGENTS.md', replace: 'No Gherkin.' },
   ]);
@@ -472,7 +473,7 @@ test('set-up proposes a template, which is applied with the setting that names i
   assert.match(asked[0].prompt, /template\?: \{/);
   assert.match(asked[1].prompt, /no spec template "user-story"/);
 
-  assert.deepEqual(Object.keys(job.result).sort(), ['changes', 'notes', 'refused', 'reply']);
+  assert.deepEqual(Object.keys(job.result).sort(), ['base', 'changes', 'notes', 'proposedBy', 'refused', 'reply']);
   const [file, setting] = job.result.changes;
   assert.deepEqual(file, { file: 'templates/ours.md', why: proposal.template.why, before: null, after: OURS });
   assert.deepEqual(setting, proposal.changes[0]);
@@ -550,7 +551,7 @@ test('a new project says its allowance is the default, and a save that leaves th
   const added = (await call(server, 'POST', '/api/projects', { body: { name: 'Notes', kit: null } })).json;
   assert.equal(added.settings.allowance.default, true);
   const put = (settings) => call(server, 'PUT', `/api/projects/${added.id}/files/playout.json`, { body: { text: JSON.stringify(settings) } });
-  const saved = await put({ ...added.settings, unit: 'points' });
+  const saved = await put({ ...added.settings, name: 'Shared notes' });
   assert.equal(saved.status, 200, saved.text);
   assert.equal(saved.json.settings.allowance.default, true);
   const moved = await put({ ...saved.json.settings, allowance: { ...saved.json.settings.allowance, n: 11 } });

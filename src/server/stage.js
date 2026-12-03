@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { settingsForSlice } from '../core/record.js';
 import { STAGES } from '../core/shapes.js';
 import { buildPrompt, catalogFor, editsPrompt, kitCatalog, loadCore, RESEARCH_MODE, repairPrompt, wiresShape } from './prompt.js';
 import { addMetric, featureDir, hasSources, playoutHome, readProject, readRecord, saveRecord } from './store.js';
@@ -33,11 +34,12 @@ export function mergeRouting(base = {}, over = {}) {
 /** @returns {{ projectDir: string, featureId: string, project: object, record: object, routing: object, onEvent: Function, deps?: object }} */
 export function openContext(dir, featureId, { routing, onEvent = () => {}, deps, signal } = {}) {
   const project = readProject(dir);
+  const record = readRecord(project.dir, featureId);
   return {
     projectDir: project.dir,
     featureId,
-    project,
-    record: readRecord(project.dir, featureId),
+    project: { ...project, settings: settingsForSlice(record, project.settings) },
+    record,
     routing: mergeRouting(project.settings.routing, routing),
     onEvent,
     deps,

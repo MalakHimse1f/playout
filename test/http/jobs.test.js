@@ -270,7 +270,10 @@ test('set-up is proposed by a job and applied only when sent back', async (t) =>
   assert.equal(started.status, 200, started.text);
   const job = await finished(server, started.json.job.id);
   assert.equal(job.state, 'done', job.error);
-  assert.deepEqual(job.result, interactive.setup);
+  const { base: revision, proposedBy, ...proposal } = job.result;
+  assert.ok(revision);
+  assert.equal(proposedBy, 'claude');
+  assert.deepEqual(proposal, interactive.setup);
   assert.match(agent.calls.at(-1).prompt, /We estimate in points\.[\s\S]*old spec/);
   assert.equal(job.events.find((e) => e.entry).entry.stage, 'setup');
   assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).unit, 'days', 'a proposal changes nothing');

@@ -3,13 +3,15 @@
 /** Whose the allowance is, as it reads in "allowance 10 days, …": 'the default', 'set by Lane', or ''. */
 export const allowanceFrom = (allowance) => (allowance?.default ? 'the default' : allowance?.by ? `set by ${allowance.by}` : '');
 
-/** Why the draft's basis cannot carry its changed number, or null. The server refuses the same. */
+export const canChangeAllowance = (me) => Boolean(me?.owner && ['engineering', 'lead'].includes(me.seat));
+
+/** Why the draft needs a new basis. The server refuses the same. */
 export function basisProblem(base, draft) {
   const was = base.allowance ?? {}, now = draft.allowance ?? {};
-  if (now.n === undefined || now.n === was.n) return null;
+  if (['n', 'basis', 'route', 'default'].every((k) => now[k] === was[k]) && (base.unit ?? 'days') === (draft.unit ?? 'days')) return null;
   const said = String(now.basis ?? '').trim();
   if (!said) return 'Say what the new allowance is based on.';
-  if (said === String(was.basis ?? '').trim() || said.startsWith('The default.')) return 'Change the basis too: say what the new number rests on.';
+  if (said === String(was.basis ?? '').trim() || said.startsWith('The default.')) return 'Change the basis too: say what the new limit rests on.';
   return null;
 }
 

@@ -2,15 +2,17 @@
 // Engineering owns it. Today only the person running Playout can write project files, so a visitor reads it.
 
 import { h, icon, plural } from '../ui.js';
+import { api } from '../api.js';
+import { evidenceView } from './history.js';
 import { read } from './model.js';
-import { stampOf } from './rules.js';
+import { basisProblem, canChangeAllowance, stampOf } from './rules.js';
 import { featureRecords, totalsOn } from './records.js';
 import { note, reflect, repaint, row, sectionBox, segmented, stepper } from './parts.js';
 
 const ROUTES = [
   { id: 'words', name: 'The team’s own words', what: 'Three questions. Nothing to connect.' },
   { id: 'preset', name: 'A preset', what: 'A starting number by how the team works.' },
-  { id: 'history', name: 'The team’s history', what: 'Needs a tracker and source control connected. Not built.', off: true },
+  { id: 'history', name: 'The team’s history', what: 'Use completed slices and their first reviews from the past 90 days.' },
 ];
 
 // Starting numbers, in days. A preset is marked as one until a person puts it in their own words.
@@ -27,6 +29,7 @@ export function allowanceSection(ctx) {
   const draft = () => ctx.drafts().settings;
   const answers = { unit: '', biggest: '', open: '' };
   let asked = null; // the route whose helper is open
+  let history, fetching = false, historyError, loadedRevision;
 
   const banner = h('div');
   const big = h('div.al-big');
@@ -34,6 +37,7 @@ export function allowanceSection(ctx) {
   const other = h('input.in.al-other', { data: { k: 'al-unit-other' }, attrs: { 'aria-label': 'Your unit', placeholder: 'Another unit' } });
   other.addEventListener('change', () => { if (other.value.trim()) set(['unit'], other.value.trim()); });
   const basis = h('textarea.ta.al-basis', { rows: 2, attrs: { 'aria-label': 'Basis', placeholder: 'What the number is based on, in a sentence.' } });
+  const basisError = h('small.hs-error', { attrs: { 'aria-live': 'polite' } });
   basis.addEventListener('input', () => set(['allowance', 'basis'], basis.value));
   const routes = h('div.al-routes', { attrs: { role: 'group', 'aria-label': 'How the number is arrived at' } });
   const helper = h('div');
@@ -43,7 +47,8 @@ export function allowanceSection(ctx) {
     banner,
     big,
     row('Unit', 'What the team estimates in. Option prices are read in it.', unitBox),
-    row('Basis', 'A change of the number needs one. It is written into the file beside your name.', basis),
+    row('Basis', 'The reason is saved beside your name.', h('div', basis, basisError,
+      h('a.lk.al-history-link', { href: ctx.href('allowance-history') }, 'Allowance history'))),
     h('div.sx-sub', 'Arrive at the number'),
     routes, helper, tried);
 
@@ -57,9 +62,13 @@ export function allowanceSection(ctx) {
 
   function useWords() {
     const n = Number(answers.biggest), open = Number(answers.open);
-    const unit = answers.unit.trim() || draft().now.unit || 'days';
+    const unit = answers.unit.trim();
+    if (!unit) { helper.querySelector('[data-k="q-unit"]')?.focus(); return; }
     if (!(n > 0)) { helper.querySelector('[data-k="q-biggest"]')?.focus(); return; }
+    if (!Number.isInteger(open) || open < 1 || open > 9) { helper.querySelector('[data-k="q-open"]')?.focus(); return; }
     asked = null;
+    draft().review = null;
+    draft().evidence = { answers: [unit, `${answers.biggest} ${unit}`, plural(open, 'piece')] };
     apply((write) => {
       write(['unit'], unit);
       write(['allowance', 'n'], n);
@@ -71,6 +80,8 @@ export function allowanceSection(ctx) {
 
   function usePreset(p) {
     asked = null;
+    draft().review = null;
+    draft().evidence = { preset: p.name, proposed: p.n };
     apply((write) => {
       write(['unit'], 'days');
       write(['allowance', 'n'], p.n);
@@ -78,6 +89,29 @@ export function allowanceSection(ctx) {
       write(['allowance', 'basis'], `A preset for ${p.name.toLowerCase()}, not yet our own.`);
       write(['playbook', 'inflight'], p.inflight);
     });
+  }
+
+  async function loadEvidence() {
+    if (fetching) return;
+    fetching = true;
+    historyError = null;
+    loadedRevision = ctx.project().revision;
+    sync();
+    try { history = (await api.history(ctx.project().id, { filter: 'allowance' })).evidence; }
+    catch (error) { historyError = error.message; }
+    finally { fetching = false; sync(); }
+  }
+
+  function useHistory() {
+    asked = null;
+    draft().review = null;
+    draft().evidence = history;
+    apply((write) => {
+      write(['allowance', 'n'], history.proposed);
+      write(['allowance', 'route'], 'history');
+      write(['allowance', 'basis'], '');
+    });
+    basis.focus();
   }
 
   function question(key, label, props) {
@@ -92,11 +126,11 @@ export function allowanceSection(ctx) {
     const a = now.allowance ?? {};
     const unit = now.unit ?? 'days';
     const me = ctx.me();
-    const dis = ctx.readOnly();
+    const dis = !canChangeAllowance(me);
     repaint(banner,
       me?.owner === false
         ? note(me.seat === 'engineering' ? 'Engineering owns this number, and it is saved on the owner’s machine. A shared link cannot change it yet: ask them.' : 'Engineering owns the allowance. You are in the product seat, so you can read it and ask for another.', 'seat')
-        : me?.seat === 'product' ? note('Engineering owns this number. You can change it because Playout runs on your machine; the file records your name, not your seat.', 'seat') : null);
+        : me?.seat === 'product' ? note('Switch to engineering or lead to change the allowance on this machine.', 'seat') : null);
     const pending = ['n', 'basis', 'route'].some((k) => (a[k] ?? null) !== (draft().base.allowance?.[k] ?? null)) || unit !== (draft().base.unit ?? 'days');
     repaint(big,
       h('div.al-n', stepper('al', `Allowance in ${unit}`, a.n, { min: 1, max: 999, disabled: dis }, (n) => set(['allowance', 'n'], n)), h('span', `${unit} in one hand-off`)),
@@ -113,10 +147,16 @@ export function allowanceSection(ctx) {
     if (document.activeElement !== other) other.value = '';
     reflect(basis, a.basis ?? '');
     basis.readOnly = dis;
+    basisError.textContent = basisProblem(draft().base, now) ?? '';
     const used = a.default ? null : a.route; // the default was arrived at by nobody
     repaint(routes, ROUTES.map((r) => h(`button.al-route${used === r.id ? '.on' : ''}`, {
-      type: 'button', disabled: r.off || dis, data: { k: `route-${r.id}` }, attrs: { 'aria-expanded': r.off ? null : String(asked === r.id) },
-      onclick: () => { asked = asked === r.id ? null : r.id; sync(); helper.querySelector('input, button')?.focus({ preventScroll: true }); },
+      type: 'button', disabled: dis, data: { k: `route-${r.id}` }, attrs: { 'aria-expanded': String(asked === r.id) },
+      onclick: () => {
+        asked = asked === r.id ? null : r.id;
+        if (asked === 'history' && (!history || loadedRevision !== ctx.project().revision)) loadEvidence();
+        sync();
+        helper.querySelector('input, button')?.focus({ preventScroll: true });
+      },
     }, h('b', r.name, used === r.id ? h('i.tag', 'in use') : null), h('span', r.what))));
     repaint(helper, dis ? null
       : asked === 'words' ? h('div.al-help',
@@ -125,7 +165,13 @@ export function allowanceSection(ctx) {
         question('open', 'How many pieces does one engineer have open at once?', { type: 'number', min: 1, attrs: { placeholder: String(now.playbook?.inflight ?? 2) } }),
         h('div.al-help-a', h('button.btn.sm', { type: 'button', data: { k: 'q-use' }, onclick: useWords }, 'Use these answers'), h('small', 'It changes the draft only. Save when it reads right.')))
         : asked === 'preset' ? h('div.al-presets', PRESETS.map((p) => h('button.al-preset', { type: 'button', data: { k: `preset-${p.id}` }, onclick: () => usePreset(p) }, h('i', `${p.n}`), h('b', p.name), h('span', p.what))))
-          : null);
+          : asked === 'history' ? h('div.al-help',
+            fetching ? h('p', { role: 'status' }, 'Reading completed slices…')
+              : historyError ? h('button.btn.sm', { type: 'button', onclick: loadEvidence }, 'Retry reading team history')
+                : history ? [evidenceView(history, (id) => `/p/${encodeURIComponent(ctx.project().id)}/f/${encodeURIComponent(id)}/spec`),
+                  h('button.btn.sm', { type: 'button', onclick: useHistory }, 'Use this proposal')]
+                  : h('p', 'Team history needs completed slices with a recorded size and first-review decision. Were these recorded in Playout? The team’s words and presets are available now.'))
+            : null);
     paintTried();
   }
 

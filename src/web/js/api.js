@@ -69,12 +69,13 @@ export const api = {
   /** `kit: null` is no component kit; leaving it out takes the server's default. The reply says `outcome`. */
   createProject: ({ name, dir, create, kit, targets }) => post('/api/projects', { name, ...(dir ? { dir } : {}), ...(create ? { create: true } : {}), ...(kit !== undefined ? { kit } : {}), ...(targets ? { targets } : {}) }),
   project: (p) => get(P(p)),
-  writeProjectFile: (p, name, text) => put(`${P(p)}/files/${encPath(name)}`, { text }),
+  history: (p, { before, filter, entry } = {}) => get(`${P(p)}/history?${new URLSearchParams({ ...(before ? { before } : {}), ...(filter ? { filter } : {}), ...(entry ? { entry } : {}) })}`),
+  writeProjectFile: (p, name, text, options) => put(`${P(p)}/files/${encPath(name)}`, { text, ...options }),
   /** { name, text } of one of the project's own spec templates. Owner only, like writing one. */
   readTemplate: (p, name) => get(T(p, name)),
-  writeTemplate: (p, name, text) => put(T(p, name), { text }),
-  setup: (p, { said, examples }) => post(`${P(p)}/setup`, { said, ...(examples ? { examples } : {}) }),
-  applySetup: (p, changes) => post(`${P(p)}/setup/apply`, { changes }),
+  writeTemplate: (p, name, text, options) => put(T(p, name), { text, ...options }),
+  setup: (p, { said, examples, review }) => post(`${P(p)}/setup`, { said, ...(examples ? { examples } : {}), ...(review ? { review } : {}) }),
+  applySetup: (p, changes, options) => post(`${P(p)}/setup/apply`, { changes, ...options }),
 
   // features
   createFeature: (p, { brief, title, size }) => post(`${P(p)}/features`, { brief, ...(title ? { title } : {}), ...(size ? { size } : {}) }),

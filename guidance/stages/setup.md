@@ -53,5 +53,6 @@ Whoever asks, refuse a change that breaks one of these, name it in `refused` wit
 ## Rules
 - A rule a program cannot check is a note. Put it in `AGENTS.md` and say it is a note.
 - Engineering owns the allowance, required states, sign-off areas and routing. If the person asking is in the product seat, propose the change and say an engineer has to approve it.
-- A new allowance number comes with a new `basis` in the person's own words, and without `"default": true`. The program refuses the change otherwise.
+- A change to the allowance amount, unit or basis needs a fresh `basis` and removes `"default": true`. Give the reason for each edit in `why`. In `allowanceEvidence`, supply the three actual answers in order (unit, largest piece, work in flight), or supply the preset name and proposed starting value. Ask for missing inputs. Playout supplies the name and date when someone applies the proposal.
+- For an allowance review, use the supplied first-review counts and size groups. Describe the suggested limit and the evidence in `reply`. Explain if the sample is too thin or review evidence is missing. Return an empty `changes` list. An engineer or lead decides and records the basis in a separate save.
 - Change as little as the request needs.

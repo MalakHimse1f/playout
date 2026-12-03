@@ -46,6 +46,9 @@ export function fileEditor(ctx, name) {
   const state = h('span.fe-state', { attrs: { role: 'status', 'aria-live': 'polite' } });
   const acts = h('div.fe-acts');
   const alerts = h('div.fe-alerts');
+  const saveNote = h('details.hs-file-note', h('summary', 'Add a save note'), h('input.in', {
+    attrs: { 'aria-label': `Save note for ${name}` }, oninput: (e) => { file().note = e.target.value; },
+  }));
   const pathText = h('span.mono.fe-path');
   const copy = h('button.lk.fe-copy', { type: 'button', onclick: async () => { copy.textContent = (await copyText(pathText.title)) ? 'Copied' : 'Select the path to copy it'; setTimeout(() => { copy.textContent = 'Copy path'; }, 1600); } }, 'Copy path');
 
@@ -57,7 +60,7 @@ export function fileEditor(ctx, name) {
     h('div.fe-bar', pathText, copy, h('span.fe-sp'), modes),
     alerts,
     bodyBox,
-    h('div.fe-foot', state, acts));
+    saveNote, h('div.fe-foot', state, acts));
 
   area.addEventListener('input', () => { file().type(area.value); });
 
@@ -104,6 +107,8 @@ export function fileEditor(ctx, name) {
         : f.dirty() ? `Unsaved: ${plural(count('+'), 'line')} added, ${count('-')} removed`
           : f.saved ? `Saved ${relTime(new Date(f.saved.at).toISOString())}`
             : `Saved on disk. ${plural(lines(f.text), 'line')}.`;
+    saveNote.hidden = ctx.readOnly() || !f.dirty();
+    if (!f.note) saveNote.querySelector('input').value = '';
     const pristine = !ctx.readOnly() && !f.dirty() && info.placeholder.test(f.text);
     repaint(acts,
       pristine ? h('button.btn.sm', { type: 'button', data: { k: `${info.id}-skel` }, onclick: () => { f.type(info.skeleton(ctx.project().name)); paintBody(); area.focus(); area.setSelectionRange(0, 0); area.scrollTop = 0; } }, 'Start from headings') : null,
@@ -134,6 +139,7 @@ export function fileEditor(ctx, name) {
         h('div.fe-saved',
           h('p', h('b', `Saved ${name}. `), `${plural(n('+'), 'line')} added, ${n('-')} removed.`),
           h('button.lk', { type: 'button', attrs: { 'aria-expanded': String(Boolean(f.showDiff)) }, onclick: () => { f.showDiff = !f.showDiff; paintAlerts(); } }, f.showDiff ? 'Hide what changed' : 'What changed'),
+          f.saved.receipt ? h('a.lk', { href: ctx.href('history', f.saved.receipt) }, 'View receipt') : null,
           h('button.lk', { type: 'button', onclick: () => { f.saved = null; paintAlerts(); paintFoot(); } }, 'Dismiss')),
         f.showDiff ? diffView(d) : null);
       out.push(box);

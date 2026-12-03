@@ -1,7 +1,7 @@
 // The right pane of the Spec: the ready check first and always, then the hand-off for the seat you are in,
 // then the files. The check itself comes from record.js; nothing here decides whether a line passes.
 
-import { templateMissing } from '/core/record.js';
+import { settingsForSlice, templateMissing } from '/core/record.js';
 import { renderBrief, renderFeature } from '/core/render.js';
 import { api } from '../api.js';
 import { clear, dialog, h, icon, modKey, plural, relTime, seatName, toast } from '../ui.js';
@@ -137,8 +137,20 @@ export function createSide({ ctx, el, onComment, onSendBack, onExport, acts }) {
       parts.push(h('h4', 'Waiting for engineering'),
         h('p', `Handed off by ${handoff.by}, ${relTime(handoff.at)}. The slice is locked.`),
         h('p', engineers(seat)
-          ? 'Read it, then accept the slice, or send one decision back and leave the rest as it is.'
-          : 'A named engineer accepts the slice or sends one decision back. Switch your seat to engineering if that is you.'));
+          ? 'Read the slice, then accept it or return it for revision.'
+          : 'A named engineer accepts the slice or returns it for revision.'),
+        engineers(seat) ? h('button.btn.sm', { type: 'button', data: { k: 'return-revision' }, onclick: () => {
+          const reason = h('textarea.ta', { rows: 3, maxLength: 1000, attrs: { 'aria-label': 'Reason for returning the slice' } });
+          dialog({
+            title: 'Return for revision',
+            sub: `Spec version ${handoff.version} will reopen for revision. This records your first-review decision.`,
+            body: h('label.field', h('span.lbl', 'What needs to change?'), reason),
+            actions: [{ label: 'Cancel' }, { label: 'Return slice', primary: true, on: async () => {
+              if (!reason.value.trim()) { reason.focus(); throw new Error('Give a reason for returning the slice.'); }
+              return (await ctx.actions.applyOp('returnForRevision', handoff.version, reason.value.trim())) ? true : null;
+            } }],
+          });
+        } }, 'Return for revision') : null);
     } else {
       parts.push(h('h4', handoff.accepted ? 'Accepted' : 'Handed off'),
         h('p', handoff.accepted
@@ -172,7 +184,7 @@ export function createSide({ ctx, el, onComment, onSendBack, onExport, acts }) {
     const brief = allPass(view) || Boolean(view.record.handoff);
     const make = (render, what) => () => {
       let out;
-      try { out = render(view.record, s.project.settings); } catch (error) { toast(error.message, { quiet: true }); return; }
+      try { out = render(view.record, settingsForSlice(view.record, s.project.settings)); } catch (error) { toast(error.message, { quiet: true }); return; }
       copy(out, what);
     };
 

@@ -235,6 +235,7 @@ export const STAGES = {
   setup: {
     reply: 'string',
     changes: [{ file: ['enum', 'PROJECT.md', 'AGENTS.md', 'playout.json'], why: 'string', 'find?': 'string', replace: 'string' }],
+    'allowanceEvidence?': { 'answers?': ['string'], 'preset?': 'string', 'proposed?': 'number' },
     refused: [{ asked: 'string', guarantee: 'number', instead: 'string' }],
     notes: ['string'],
   },

@@ -196,7 +196,7 @@ async function openEditor(ctx, { file = null, from = null, current }, choose) {
             }
           }
           const text = `${area.value.replace(/\n+$/, '')}\n`;
-          await api.writeTemplate(project.id, target, disk?.crlf ? text.replace(/\n/g, '\r\n') : text);
+          await api.writeTemplate(project.id, target, disk?.crlf ? text.replace(/\n/g, '\r\n') : text, { base: fresh.revision, requestId: crypto.randomUUID() });
           texts.set(`${project.id}/${target}`, text);
           kept.delete(key);
           await actions.openProject(project.id, { quiet: true });

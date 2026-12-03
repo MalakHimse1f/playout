@@ -17,6 +17,7 @@ import { agentsSection } from './agents.js';
 import { checksSection } from './checks.js';
 import { kitsSection } from './kits.js';
 import { setupBox } from './setup.js';
+import { historyViews } from './history.js';
 import { featureRecords, readyChanges } from './records.js';
 import { repaint } from './parts.js';
 
@@ -24,6 +25,7 @@ const GROUPS = [
   { name: 'The product', items: [['about', 'About'], ['product', 'What it is', 'PROJECT.md'], ['platforms', 'Where it ships']] },
   { name: 'How we work', items: [['team', 'Our rules', 'AGENTS.md'], ['allowance', 'Allowance'], ['playbook', 'Playbook']] },
   { name: 'How it runs', items: [['agents', 'Agents and models'], ['checks', 'Checks'], ['kits', 'Kits']] },
+  { name: 'Project record', items: [['history', 'History']] },
 ];
 
 export function mountSettings(root, { project: projectId, section }, { navigate }) {
@@ -49,6 +51,12 @@ export function mountSettings(root, { project: projectId, section }, { navigate 
     drafts: () => built.drafts,
     me: () => getState().me,
     readOnly: () => getState().me?.owner === false,
+    href: (id, receipt) => `${home}/settings/${id}${receipt ? `?receipt=${encodeURIComponent(receipt)}` : ''}`,
+    receipt: () => new URLSearchParams(location.search).get('receipt'),
+    go(id, receipt) {
+      history.replaceState(null, '', ctx.href(id, receipt));
+      goTo(id);
+    },
     kits: () => getState().kits,
     providers: () => providers ?? getState().providers,
     providersError: () => providersError,
@@ -91,14 +99,15 @@ export function mountSettings(root, { project: projectId, section }, { navigate 
     built.editors = { product, team };
     built.sections = [aboutSection(ctx), product, platformsSection(ctx), team, allowanceSection(ctx), playbookSection(ctx), agentsSection(ctx), checksSection(ctx), kitsSection(ctx)];
     built.setup = setupBox(ctx);
+    built.history = historyViews(ctx);
     built.banner = h('div');
     built.head = h('header.st-h', h('h1', 'Settings'), h('p', 'What every agent reads before it works on this project. Set it up by asking, or change it by hand. It is all saved as files in the project.'));
     for (const s of built.sections) if (s.footer) s.el.append(s.footer());
-    clear(body, built.head, built.banner, built.setup.el, built.sections.map((s) => s.el));
+    clear(body, built.head, built.banner, built.setup.el, built.sections.map((s) => s.el), built.history.journal, built.history.chart);
     [built.head, built.setup.el, ...built.sections.slice(0, 3).map((s) => s.el)].forEach((el, i) => enter(el, { i, y: 14 }));
 
     cleanups.push(drafts.settings.on(() => syncAll()));
-    cleanups.push(product.destroy, team.destroy, () => built.setup.destroy());
+    cleanups.push(product.destroy, team.destroy, () => built.setup.destroy(), built.history.destroy);
     paintNav();
     requestAnimationFrame(() => {
       for (const e of Object.values(built.editors)) e.resize();
@@ -119,6 +128,7 @@ export function mountSettings(root, { project: projectId, section }, { navigate 
       s.sync();
     }
     built.setup.sync();
+    built.history.sync();
     paintBanner();
     paintChrome();
   }
@@ -152,20 +162,26 @@ export function mountSettings(root, { project: projectId, section }, { navigate 
   function pick(e, id) {
     if (e.metaKey || e.ctrlKey || e.shiftKey) return;
     e.preventDefault();
-    history.replaceState(null, '', `${home}/settings/${id}${location.search}`);
+    const query = new URLSearchParams(location.search);
+    query.delete('receipt');
+    history.replaceState(null, '', `${home}/settings/${id}${query.size ? '?' + query : ''}`);
     goTo(id);
     if (id === 'setup') built.setup.focus();
   }
 
   let jumping = 0;
   function goTo(id, smooth = true) {
+    if (!built) return;
+    const reading = ['history', 'allowance-history'].includes(id);
+    body.classList.toggle('st-reading', reading);
+    built.history.show(id, ctx.receipt());
     const target = body.querySelector(`#st-${CSS.escape(id)}`);
     if (!target) return;
-    spied = id;
+    spied = id === 'allowance-history' ? 'allowance' : id;
     clearTimeout(jumping);
     jumping = setTimeout(() => { jumping = 0; }, 700);
     const y = target.getBoundingClientRect().top - page.getBoundingClientRect().top + page.scrollTop - (page.clientWidth < 900 ? 64 : 18);
-    page.scrollTo({ top: id === 'about' ? 0 : y, behavior: smooth && !reducedMotion() ? 'smooth' : 'auto' });
+    page.scrollTo({ top: reading || id === 'about' ? 0 : y, behavior: smooth && !reading && !reducedMotion() ? 'smooth' : 'auto' });
     mark();
   }
 
@@ -178,7 +194,7 @@ export function mountSettings(root, { project: projectId, section }, { navigate 
   }
 
   function spy() {
-    if (!built || jumping) return;
+    if (!built || jumping || body.classList.contains('st-reading')) return;
     const line = page.getBoundingClientRect().top + 170;
     const atEnd = page.scrollTop + page.clientHeight >= page.scrollHeight - 4;
     const next = atEnd ? 'kits' : built.sections.filter((s) => s.el.getBoundingClientRect().top < line).at(-1)?.id ?? 'about';
@@ -232,7 +248,8 @@ export function mountSettings(root, { project: projectId, section }, { navigate 
     let card = null;
     if (!ctx.readOnly() && list.length) {
       card = h('div.sx-card', { data: { kind: 'dirty' }, attrs: { role: 'region', 'aria-label': 'Unsaved settings' } },
-        reviewing ? h('div.sx-card-b', changeList(shown, (c) => d.revert(c.path)), effects()) : null,
+        reviewing ? h('div.sx-card-b', changeList(shown, (c) => d.revert(c.path)), effects(),
+          h('label.hs-basis', 'Save note (optional)', h('input.in', { value: d.note, oninput: (e) => { d.note = e.target.value; } }))) : null,
         d.error ? h('p.sx-err', { attrs: { role: 'alert' } }, h('b', 'Not saved. '), d.error)
           : problems.length ? h('p.sx-err', h('b', 'Before you save: '), problems[0].text, h('button.lk', { type: 'button', data: { k: 'bar-go' }, onclick: () => goTo(problems[0].sec) }, 'Show me')) : null,
         h('div.sx-card-f',
@@ -250,6 +267,7 @@ export function mountSettings(root, { project: projectId, section }, { navigate 
           h('button.sx-count', { type: 'button', data: { k: 'bar-what' }, attrs: { 'aria-expanded': String(reviewing) }, onclick: () => { reviewing = !reviewing; paintBar(); } },
             h('span', h('b', 'Saved to playout.json'), h('small', `${plural(done.length, 'change')} · ${reviewing ? 'hide' : 'what changed'}`))),
           h('span.fe-sp'),
+          d.saved.receipt ? h('a.lk', { href: ctx.href('history', d.saved.receipt) }, 'View receipt') : null,
           h('button.btn.sm.quiet', { type: 'button', data: { k: 'bar-undo' }, onclick: async () => { if (await d.undoSave(context())) toast('Put back and saved.', { quiet: true }); } }, 'Undo'),
           h('button.btn.sm', { type: 'button', data: { k: 'bar-ok' }, onclick: () => { reviewing = false; d.dismiss(); } }, 'Done')));
     } else if (!ctx.readOnly() && d.error) {

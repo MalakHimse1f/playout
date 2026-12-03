@@ -126,7 +126,10 @@ export const interactive = {
   draft: { question: '', versions: [{ id: 'v1', name: 'Daily only', kind: 'other-option', pick: 'daily', why: 'They asked for less.' }], notes: [] },
   setup: {
     reply: 'I will switch the unit to points.',
-    changes: [{ file: 'playout.json', why: 'The team estimates in points.', find: '"unit": "days"', replace: '"unit": "points"' }],
+    changes: [
+      { file: 'playout.json', why: 'The team estimates in points.', find: '"unit": "days"', replace: '"unit": "points"' },
+      { file: 'playout.json', why: 'Points represent relative effort.', find: '"basis": "one piece of work"', replace: '"basis": "Points represent relative effort."' },
+    ],
     refused: [], notes: [],
   },
 };

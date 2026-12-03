@@ -10,6 +10,7 @@ import { lineDiff } from './draft.js';
 import { diffView } from './files.js';
 import { note, repaint } from './parts.js';
 import { printsObjects } from './templates.js';
+import { evidenceView } from './history.js';
 
 const asks = new Map(); // project id → what was typed, kept while the page is open
 
@@ -247,7 +248,7 @@ export function setupBox(ctx) {
 
   /** One change as the server takes it. */
   const payload = (c) => (isTemplate(c) ? { file: c.file, before: c.before, after: c.after }
-    : { file: c.file, ...(c.find === undefined ? {} : { find: c.find }), replace: c.replace });
+    : { file: c.file, ...(c.find === undefined ? {} : { find: c.find }), replace: c.replace, why: c.why });
 
   async function apply(which) {
     const asked = which === 'all' ? result.changes.map((c, i) => i).filter((i) => !current.marks[i]) : [which];
@@ -259,12 +260,14 @@ export function setupBox(ctx) {
     // What changed is measured from the settings as they were before the first change of this proposal.
     const before = current.from ?? clone(ctx.project().settings);
     try {
-      await api.applySetup(project, list.map((i) => payload(result.changes[i])));
+      const reply = await api.applySetup(project, list.map((i) => ({ ...payload(result.changes[i]), why: result.changes[i].why })), {
+        base: current.base ?? result.base, requestId: `setup-${current.id}-${list.join('-')}`, proposalJob: current.id,
+      });
       await actions.openProject(project, { quiet: true });
       const said = settingsChanges(before, ctx.project().settings, { kits: ctx.kits(), providers: ctx.providers() }).filter((c) => !c.minor);
       const marks = { ...current.marks };
       for (const i of list) marks[i] = 'applied';
-      remember({ ...current, marks, from: before, effect: said });
+      remember({ ...current, marks, from: before, effect: said, base: reply.revision, receipt: reply.receipt?.id });
     } catch (error) {
       refusal = { [which]: error.message };
     }
@@ -325,6 +328,7 @@ export function setupBox(ctx) {
     repaint(stage, h('div.su-result',
       h('div.su-reply', icon('agent'), h('div', prose(result.reply || 'Here is what I would change.'))),
       list.length ? h('ol.su-changes', list.map(changeCard)) : h('p.sx-empty', 'It proposes no change to the settings or the files.'),
+      result.allowanceEvidence ? h('div.hs-pad', h('b', 'Allowance evidence'), evidenceView(result.allowanceEvidence)) : null,
       current.effect?.length ? h('div.su-effect', h('b', 'Settings that changed'), h('ul.su-words', current.effect.map((w) => h('li', h('b', w.label), h('s', w.before), icon('arrow'), h('span', w.after))))) : null,
       result.refused?.length ? h('div.su-kept', h('h3', 'Not proposed: Playout keeps these'), h('ul', result.refused.map((r) => h('li', h('b', r.asked), GUARANTEES[r.guarantee - 1] ? h('span', `Kept: ${GUARANTEES[r.guarantee - 1]}`) : null, r.instead ? h('span', `Instead: ${r.instead}`) : null)))) : null,
       result.notes?.length ? h('ul.su-notes', result.notes.map((n) => h('li', n))) : null,
@@ -333,7 +337,8 @@ export function setupBox(ctx) {
         left.length > 1 ? h(`button.btn.pri${applying === 'all' ? '.busy' : ''}`, { type: 'button', data: { k: 'su-all' }, disabled: applying !== null || blockedAll, onclick: () => apply('all') }, `Apply all ${left.length}`) : null,
         h('button.btn.sm', { type: 'button', data: { k: 'su-again' }, disabled: applying !== null, onclick: () => { dismiss(true); text.focus(); } }, 'Ask again'),
         h('button.btn.sm.quiet', { type: 'button', data: { k: 'su-close' }, disabled: applying !== null, onclick: () => dismiss(false) }, left.length ? 'Throw the rest away' : 'Done'),
-        applied ? h('small', `${plural(applied, 'change')} applied and written to .playout/.`) : null)));
+        applied ? h('small', `${plural(applied, 'change')} applied and written to .playout/.`) : null,
+        current.receipt ? h('a.lk', { href: ctx.href('history', current.receipt) }, 'View receipt') : null)));
   }
 
   function paintFailure() {
