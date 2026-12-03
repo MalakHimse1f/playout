@@ -27,7 +27,7 @@ Where we are, from the 12 work orders of measured attempt 7 (branch `attempts`):
 Wanted:
 
 - An order says: the goal, Given, When, Then with empty and error, the drawn screens, what not to build, and what is still open.
-- Components are named only when read from the repository or set by a team rule. Assumed ones are not printed.
+- Components are named only when a person picked them, they were read from the repository, or a team rule sets them. Assumed ones are not printed.
 - File lists and waiting order stay inside Playout for scheduling. They are not instructions to the agent.
 - A convention appears only where it bears on the order. Project-wide rules are stated once, in one place.
 - "Done when" describes behavior a person could observe. It names no test, file or mechanism.
