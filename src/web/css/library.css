@@ -1,0 +1,44 @@
+/* The component library page. Black, white and gray only. No left-edge borders. */
+.lib { max-width: 1180px; margin: 0 auto; padding: 24px 16px 64px; color: #111; background: #fff; font: 15px/1.5 system-ui, sans-serif; }
+.lib h2 { font-size: 22px; margin: 0 0 8px; }
+.lib-head p { color: #555; max-width: 62ch; margin: 0 0 24px; }
+.lib-group { margin-top: 32px; }
+.lib-group-title { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: #666; margin-bottom: 12px; }
+.lib-card { background: #f4f4f4; border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+.lib-card h3 { font-size: 18px; margin: 0 0 4px; }
+.lib-purpose { margin: 0 0 4px; }
+.lib-shape-text { color: #555; margin: 0 0 8px; }
+.lib-names { list-style: none; padding: 0; margin: 0 0 8px; display: grid; gap: 2px; }
+.lib-names li { display: flex; gap: 8px; flex-wrap: wrap; align-items: baseline; }
+.lib-kit { min-width: 13ch; color: #666; font-size: 13px; }
+.lib-none { color: #888; font-size: 13px; }
+.lib-names code { background: #fff; border-radius: 6px; padding: 1px 6px; font-size: 13px; }
+.lib-note { color: #666; font-size: 13px; margin: 4px 0 0; }
+.lib-devices { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 16px; align-items: flex-start; }
+.lib-device { display: grid; gap: 6px; justify-items: start; }
+.lib-device figcaption { font-size: 12px; color: #555; }
+.lib-fig { margin: 0; position: relative; overflow: hidden; background: #fff; border-radius: 10px; }
+.lib-mock { position: relative; }
+.lib-shape { position: absolute; background: #111; opacity: .85; border-radius: 6px; }
+.lib-shape.lib-sheet, .lib-shape.lib-column { background: #444; border-radius: 10px 10px 0 0; }
+.lib-shape.lib-bar { background: #222; border-radius: 0; }
+.lib-shape.lib-dialog { background: #222; border-radius: 12px; }
+.lib-shape.lib-toast { background: #333; border-radius: 8px; }
+.lib-shape.lib-fab { background: #111; border-radius: 50%; }
+.lib-shape.lib-popover { background: #333; border-radius: 10px; }
+@media (max-width: 600px) {
+  .lib { padding: 16px 16px 48px; }
+  .lib-devices { gap: 12px; }
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .lib { color: #eee; background: #111; }
+  :root:not([data-theme="light"]) .lib-head p, :root:not([data-theme="light"]) .lib-shape-text { color: #aaa; }
+  :root:not([data-theme="light"]) .lib-card { background: #1c1c1c; }
+  :root:not([data-theme="light"]) .lib-names code { background: #111; color: #eee; }
+  :root:not([data-theme="light"]) .lib-fig { background: #222; }
+}
+:root[data-theme="dark"] .lib { color: #eee; background: #111; }
+:root[data-theme="dark"] .lib-head p, :root[data-theme="dark"] .lib-shape-text { color: #aaa; }
+:root[data-theme="dark"] .lib-card { background: #1c1c1c; }
+:root[data-theme="dark"] .lib-names code { background: #111; color: #eee; }
+:root[data-theme="dark"] .lib-fig { background: #222; }

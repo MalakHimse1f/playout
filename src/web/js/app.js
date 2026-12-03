@@ -26,9 +26,11 @@ import { mount as home } from './views/home.js';
 import { mountOutcomes } from './views/outcomes.js';
 import { mount as project, mountSettings } from './views/project.js';
 import { mountFrame } from './frame.js';
+import { mountLibrary } from './views/library.js';
 
 const ROUTES = [
   { name: 'home', re: /^\/$/, keys: [], mount: home },
+  { name: 'library', re: /^\/library\/?$/, keys: [], mount: mountLibrary },
   { name: 'project', re: /^\/p\/([^/]+)\/?$/, keys: ['project'], mount: project },
   { name: 'outcomes', re: /^\/p\/([^/]+)\/outcomes\/?$/, keys: ['project'], mount: mountOutcomes },
   { name: 'settings', re: /^\/p\/([^/]+)\/settings(?:\/([^/]+))?\/?$/, keys: ['project', 'section'], mount: mountSettings },
