@@ -526,6 +526,7 @@ export function createProfilePackage(options = {}) {
           helpers.requireSeat(person, ['engineering', 'lead'], 'Only owner engineering can dismiss a profile proposal.');
           const dir = helpers.projectDirOf(params.p);
           const proposal = dismissProposal(dir, params.id, { by: person.name, seat: person.seat, at: clock().toISOString() });
+          if (proposal.featureId) helpers.announce(dir, params.p, proposal.featureId, person.name);
           return { proposal };
         },
       },
@@ -782,6 +783,9 @@ export function createProfilePackage(options = {}) {
       });
       if (check.duplicate) return check.response;
 
+      if (record.profilePendingCorrection?.status === 'pending') {
+        throw helpers.conflict('Waiting for profile correction. Engineering on the owner’s machine must review the proposal.');
+      }
       if (!record.handoff) throw helpers.conflict('Nothing is handed off yet.');
       if (record.handoff.accepted) throw helpers.conflict('This slice is already accepted.');
 

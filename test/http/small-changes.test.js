@@ -209,10 +209,14 @@ test('a gap opens one child, twice reported; the parent release is untouched and
   assert.equal(featureCount(dir), count);
 });
 
-test('a gap needs a handed-off parent and a real order', async (t) => {
+test('a gap needs a released parent and a real order', async (t) => {
   const { server, base: parentUrl } = await world(t, { ready: true, deps: { packages: [smallChangesHttpPackage] } });
   const early = await post(server, `${parentUrl}/gaps`, { cause: 'uncovered', order: 'history', state: 'x' });
   assert.equal(early.status, 409);
+  const handOff = await post(server, `${parentUrl}/op`, { op: 'handOff', args: [] });
+  assert.equal(handOff.status, 200, handOff.text);
+  assert.equal(handOff.json.record.handoff.accepted, null);
+  assert.equal((await post(server, `${parentUrl}/gaps`, { cause: 'uncovered', order: 'history', state: 'x' })).status, 409);
   assert.equal((await post(server, `${parentUrl}/gaps`, { cause: 'nope' })).status, 400);
 });
 

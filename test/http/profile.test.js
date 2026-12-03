@@ -286,15 +286,25 @@ test('transactional acceptance: confirms/corrects with name, crash+retry yields 
 
   // Visitor in engineering seat submitting a profile correction queues proposal & sets "Waiting for profile correction"
   const visitorCookie = await join(server, { name: 'Vera', seat: 'engineering' });
-  const visitorAccept = await post(server, `${base}/op`, {
+  const submitCorrection = (fingerprint, requestId) => post(server, `${base}/op`, {
     op: 'accept',
     args: [{
       items: [{ kind: 'component', id: 'button', action: 'correct', value: 'StrengthButton', reason: 'Use design system button' }],
       profileBaseDigest: rev1.digest,
     }],
-    base: handedFp,
-    requestId: 'visitor-accept-1',
+    base: fingerprint,
+    requestId,
   }, { remote, cookie: visitorCookie });
+  const firstProposal = await submitCorrection(handedFp, 'visitor-accept-dismissed');
+  assert.equal(firstProposal.status, 200, firstProposal.text);
+  assert.equal((await submitCorrection(firstProposal.json.fingerprint, 'visitor-accept-while-pending')).status, 409);
+  const dismissed = await post(server, `/api/projects/${p}/profile/proposals/${firstProposal.json.proposal.id}/dismiss`, {});
+  assert.equal(dismissed.status, 200, dismissed.text);
+  const reopened = readRecord(dir, f);
+  assert.equal(reopened.profilePendingCorrection, undefined);
+  assert.equal(reopened.handoff.accepted, null);
+
+  const visitorAccept = await submitCorrection(R.recordFingerprint(reopened), 'visitor-accept-1');
   assert.equal(visitorAccept.status, 200, visitorAccept.text);
   assert.equal(visitorAccept.json.waitingForProfileCorrection, true);
   assert.equal(visitorAccept.json.record.handoff.accepted, null);
@@ -312,6 +322,11 @@ test('transactional acceptance: confirms/corrects with name, crash+retry yields 
   assert.equal(vGet.status, 200);
   assert.ok(!vGet.text.toLowerCase().includes(dir.toLowerCase()), 'visitor projection must not leak local paths');
 
+  const concurrent = await post(server, `/api/projects/${p}/profile/proposals`, {
+    kind: 'correction', section: 'navigation', id: 'main', patch: { pattern: 'Bottom tabs' }, reason: 'Update navigation',
+  });
+  assert.equal(concurrent.status, 200, concurrent.text);
+
   // Owner engineering applies visitor's correction proposal -> clears pending hold on feature
   const applyVisitorProp = await post(server, `/api/projects/${p}/profile/proposals/${visitorAccept.json.proposal.id}/apply`, {
     baseDigest: rev1.digest,
@@ -320,6 +335,12 @@ test('transactional acceptance: confirms/corrects with name, crash+retry yields 
   assert.equal(applyVisitorProp.status, 200, applyVisitorProp.text);
   const rev2 = applyVisitorProp.json.profile;
   assert.equal(readRecord(dir, f).profilePendingCorrection.status, 'applied');
+
+  const staleProposal = await post(server, `/api/projects/${p}/profile/proposals/${concurrent.json.proposal.id}/apply`, {
+    baseDigest: rev2.digest, reason: 'Publish the navigation proposal', requestId: 'stale-proposal-new-base',
+  });
+  assert.equal(staleProposal.status, 409, staleProposal.text);
+  assert.equal(readCurrentProfile(dir).profile.digest, rev2.digest);
 
   // Now simulate crash during owner engineering transactional acceptance + retry with same requestId
   const latestFp = R.recordFingerprint(readRecord(dir, f));

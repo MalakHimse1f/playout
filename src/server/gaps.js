@@ -41,7 +41,9 @@ async function openGap({ person, params, body }, helpers) {
   helpers.projectOf(dir);
   const featureId = helpers.featureOf(dir, params.f);
   const parent = helpers.readRecord(dir, featureId);
-  if (!parent.handoff) throw helpers.conflict('Gaps are reported on handed-off work orders. Hand off the slice first.');
+  if (!parent.handoff?.released && !parent.handoff?.accepted) {
+    throw helpers.conflict('You can open a gap after the work order is released.');
+  }
   if (typeof body.order !== 'string' || typeof body.state !== 'string') throw helpers.bad('"order" and "state" are text.');
   let request;
   try {

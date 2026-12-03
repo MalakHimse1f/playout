@@ -217,6 +217,14 @@ export function commitProfileRevision(
     }
   }
 
+  const proposal = proposalId ? readProposal(dir, proposalId) : null;
+  if (proposalId && proposal?.status !== 'open') {
+    throw new HttpError(409, 'That proposal is already closed.');
+  }
+  if (proposal && proposal.baseDigest !== currentDigest) {
+    throw new HttpError(409, 'The project profile changed after this proposal. Review the current profile and submit a new change.');
+  }
+
   const prevRev = currentDigest ? readProfileRevision(dir, currentDigest) : null;
   const prepared = profileCommitFiles(dir, {
     ...rawProfile,
@@ -226,20 +234,17 @@ export function commitProfileRevision(
   });
 
   const files = [...prepared.files, ...extraFiles];
-  if (proposalId && isValidProposalId(proposalId)) {
-    const existingProposal = readProposal(dir, proposalId);
-    if (existingProposal) {
-      const updated = {
-        ...existingProposal,
-        status: 'applied',
-        appliedAt: prepared.profile.date,
-        appliedBy: who?.by ?? prepared.profile.author,
-        appliedSeat: who?.seat ?? 'engineering',
-        appliedDigest: prepared.profile.digest,
-        applyReason: reason ?? prepared.profile.reason,
-      };
-      files.push([`profile/proposals/${proposalId}.json`, `${JSON.stringify(updated, null, 2)}\n`]);
-    }
+  if (proposal) {
+    const updated = {
+      ...proposal,
+      status: 'applied',
+      appliedAt: prepared.profile.date,
+      appliedBy: who?.by ?? prepared.profile.author,
+      appliedSeat: who?.seat ?? 'engineering',
+      appliedDigest: prepared.profile.digest,
+      applyReason: reason ?? prepared.profile.reason,
+    };
+    files.push([`profile/proposals/${proposalId}.json`, `${JSON.stringify(updated, null, 2)}\n`]);
   }
 
   const diff = diffProfiles(prevRev?.profile ?? null, prepared.profile);
@@ -338,7 +343,19 @@ export function dismissProposal(dir, id, { by, seat, at = new Date().toISOString
   if (!existing) throw new HttpError(404, `There is no profile proposal "${id}".`);
   if (existing.status !== 'open') throw new HttpError(409, 'That proposal is already closed.');
   const updated = { ...existing, status: 'dismissed', dismissedAt: at, dismissedBy: by, dismissedSeat: seat };
-  saveProposal(dir, updated);
+  const featureId = existing.featureId;
+  const record = featureId && listFeatures(dir).some((feature) => feature.id === featureId) ? readRecord(dir, featureId) : null;
+  if (record?.profilePendingCorrection?.status === 'pending' && record.profilePendingCorrection.proposalId === id) {
+    delete record.profilePendingCorrection;
+    delete record.assumptionResolutions;
+    record.updated = at;
+    commitTransaction(dir, {
+      files: [[`profile/proposals/${id}.json`, `${JSON.stringify(updated, null, 2)}\n`]],
+      featureRecord: { id: featureId, record, logEntry: { at, by, seat, op: 'profile-correction-dismissed', args: { proposalId: id } } },
+    });
+  } else {
+    saveProposal(dir, updated);
+  }
   return updated;
 }
 
