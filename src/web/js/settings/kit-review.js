@@ -1,112 +1,18 @@
 import { KIT_STATES, kitLimits } from '/core/kit-checks.js';
 import { kitMotion, renderKitSpecimen } from '/core/wire.js';
-import { api, jobId } from '../api.js';
+import { api } from '../api.js';
 import { actions } from '../state.js';
-import { h, plural } from '../ui.js';
+import { h, icon } from '../ui.js';
+import { disclosure, picker } from '../controls.js';
 import { fileText } from './model.js';
-import { repaint, select } from './parts.js';
-
-const requests = new Map();
+import { repaint } from './parts.js';
+import { kitThreads } from './kit-threads.js';
 const stateName = { rest: 'Rest', focus: 'Focus', disabled: 'Disabled' };
 const statusName = { 'built-in': 'Built-in', legacy: 'Legacy, review to replace', approved: 'Approved', unreviewed: 'Unreviewed' };
 const button = (key, label, onclick, primary = false, disabled = false) => h(`button.btn.sm${primary ? '.pri' : ''}`, { type: 'button', data: { k: key }, onclick, disabled }, label);
 const group = (...children) => h('div.kr-actions', children);
 const cap = (text) => h('small.kr-cap', text);
 const errorLine = (text) => text ? h('p.kr-error', { attrs: { role: 'alert' } }, text) : null;
-
-export function kitSetup(ctx, { close, saved }) {
-  const project = ctx.project().id;
-  const request = requests.get(project) ?? { said: '', source: '', attachment: null };
-  requests.set(project, request);
-  let previous, error, current, timer, dead = false, sending = false;
-  const reply = h('div.kr-request-status', { attrs: { 'aria-live': 'polite' } });
-  const said = h('textarea.ta', { rows: 3, value: request.said, maxLength: 8000, data: { k: 'kr-said' },
-    placeholder: 'Add our design system from this Storybook.', oninput: (e) => { request.said = e.target.value; } });
-  const source = h('input.in', { value: request.source, maxLength: 1200, data: { k: 'kr-source' },
-    placeholder: 'docs/Controls.stories.mdx', oninput: (e) => { request.source = e.target.value; } });
-  const file = h('input', { type: 'file', accept: '.json,.md,.mdx,.txt,.html,.css,.csv,.yaml,.yml,.ts,.tsx,.js,.jsx,.swift', data: { k: 'kr-attach' }, onchange: async (e) => {
-    const attached = e.target.files[0];
-    request.attachment = null;
-    error = attached?.size > 96 * 1024 ? 'Attach a text export up to 96 KB.' : '';
-    if (attached && !error) {
-      try { request.attachment = { name: attached.name, text: await attached.text() }; }
-      catch { error = 'That attachment could not be read.'; }
-    }
-    paint();
-  } });
-  const paste = h('textarea.ta', { rows: 3, data: { k: 'kr-paste' }, value: request.pasted ?? '',
-    oninput: (e) => { request.pasted = e.target.value; } });
-  const form = h('form.kr-request', { hidden: true, onsubmit: (e) => { e.preventDefault(); send(); } },
-    h('h3', 'Add a component kit'),
-    h('label', 'Ask the agent', said), h('label', 'Storybook URL or project file', source), h('label', 'Or attach a static export', file),
-    h('details', h('summary', 'Paste design notes'), h('label', 'Design notes', paste)),
-    reply);
-
-  function paint() {
-    const busy = sending || current?.state === 'running';
-    const submit = h('button.btn.sm.pri', { type: 'submit', disabled: busy, data: { k: 'kr-send' } }, 'Prepare candidate');
-    repaint(reply, request.attachment && !file.files.length ? h('small', `Attached ${request.attachment.name}`) : null,
-      errorLine(error), busy ? h('p', { role: 'status' }, current?.events?.findLast((event) => event.type === 'status')?.text ?? 'Reading the supplied source…') : null,
-      group(busy ? button('kr-stop', 'Stop', stop, false, !current?.id) : submit, busy ? null : button('kr-cancel', 'Cancel', close)));
-  }
-
-  async function poll() {
-    if (dead || !current?.id) return;
-    try {
-      const job = await api.job(current.id);
-      if (dead) return;
-      current = job;
-      if (job.state === 'running') timer = setTimeout(poll, 600);
-      else if (job.state === 'done') {
-        current = null;
-        saved(job.result.id);
-      } else {
-        current = null;
-        error = job.state === 'stopped' ? 'The kit job was stopped.' : job.error;
-      }
-    } catch (problem) { current = null; error = problem.message; }
-    paint();
-  }
-
-  async function send() {
-    if (sending || current) return;
-    const attachment = request.attachment ?? (request.pasted?.trim() ? { name: 'Pasted design notes.txt', text: request.pasted } : undefined);
-    if (!request.said.trim() || !(request.source.trim() || attachment)) {
-      error = 'Enter a request and supply a source, attachment or design notes.';
-      paint();
-      return;
-    }
-    sending = true;
-    error = '';
-    paint();
-    try {
-      const result = await api.proposeKit(project, { said: request.said, source: request.source, attachment, previous });
-      current = { id: jobId(result), state: 'running' };
-      poll();
-    } catch (problem) { error = problem.message; }
-    sending = false;
-    paint();
-  }
-
-  async function stop() {
-    try { await api.stopJob(current.id); }
-    catch (problem) { error = problem.message; paint(); }
-  }
-
-  return {
-    form,
-    open(id) {
-      previous = id;
-      error = '';
-      if (id && !request.said.trim()) { request.said = `Revise ${id} using the review findings.`; said.value = request.said; }
-      form.hidden = false;
-      paint();
-      said.focus({ preventScroll: true });
-    },
-    hide() { form.hidden = true; },
-    destroy() { dead = true; clearTimeout(timer); },
-  };
-}
 
 function specimen(kit, part, label, state) {
   const sample = h('div.kr-sample');
@@ -115,7 +21,7 @@ function specimen(kit, part, label, state) {
   return h('div.kr-specimen', cap(stateName[state]), sample);
 }
 
-function contactSheet(detail, reference, selected, selectPart) {
+function contactSheet(detail, reference, selected, selectPart, threads) {
   const part = detail.kit.catalog.find((part) => part?.node === selected);
   if (!part) return h('p', 'Select a part to see the contact sheet.');
   const ref = reference?.catalog?.find((entry) => entry.node === selected);
@@ -128,11 +34,11 @@ function contactSheet(detail, reference, selected, selectPart) {
     { name: 'SwiftUI', status: 'Built-in', kit: reference, part: ref },
     { name: detail.kit.name, status: 'Team revision', kit: detail.kit, part },
   ].map((side) => h('figure.kr-side',
-    h('figcaption', h('b', side.name), h('small', side.status)),
+    h('figcaption', h('b', side.name), h('small', side.status), side.kit === detail.kit && threads ? threads.button : null),
     h('div.kr-board', rows.map((state) => specimen(side.kit, side.part, label, state))),
-    h('div.kr-binding', side.part ? h('details',
-      h('summary', cap('Built with'), h('b', side.part.built_with?.length > 55 ? side.part.name : side.part.built_with)),
-      h('p', side.part.built_with), h('small', side.kit.platform)) : h('small', 'No matching part')))));
+    h('div.kr-binding', side.part ? disclosure({ key: `kr-built-${side.status}`,
+      summary: [cap('Built with'), h('b', side.part.built_with?.length > 55 ? side.part.name : side.part.built_with)],
+      body: () => [h('p', side.part.built_with), h('small', side.kit.platform)] }) : h('small', 'No matching part')))));
   const motion = kitMotion(detail.kit, part);
   const play = motion && button('kr-motion', 'Show transition', () => {
     const el = proof.querySelector('.kr-side:nth-child(2) .wf-kit-part');
@@ -144,9 +50,10 @@ function contactSheet(detail, reference, selected, selectPart) {
   });
   return h('div.kr-pad',
     h('div.kr-bar', h('div', cap('Contact sheet'), h('h3', 'Compare the controls')),
-      h('label.kr-pick', 'Part', select('kr-part', 'Part', parts.map((entry) => ({ id: entry.node, name: entry.name })), selected, selectPart))),
+      h('div.kr-pick', h('span', 'Part'), picker('kr-part', 'Part', parts.map((entry) => ({ id: entry.node, name: entry.name })), selected, selectPart, { align: 'end' }))),
     proof,
-    h('div.kr-bar.kr-meta', h('small', 'Same scale on both sides'), h('small', kitLimits(detail.kit, part)), play));
+    h('div.kr-bar.kr-meta', h('small', 'Same scale on both sides'), h('small', kitLimits(detail.kit, part)), play),
+    threads?.el);
 }
 
 function evidence(detail) {
@@ -162,20 +69,32 @@ function evidence(detail) {
   const source = (fact) => typeof fact.source === 'string' ? fact.source : [fact.source?.publisher, fact.source?.location, fact.source?.revision ?? fact.source?.date].filter(Boolean).join(' · ');
   const facts = Object.entries(detail.kit.facts ?? {}).filter(([, item]) => item && typeof item === 'object');
   return h('div.kr-evidence',
-    h('section.kr-card.kr-pad', h('h3', 'Review checks'), checks.map((check) => h('details.kr-line', { open: check.failed },
-      h('summary', h('b', check.name), h('small', check.state)), check.lines.map((line) => h('p', line))))),
+    h('section.kr-card.kr-pad', h('h3', 'Review checks'), checks.map((check, i) => disclosure({ key: `kr-check-${i}`, cls: `kr-line${check.failed ? '.bad' : ''}`, open: check.failed,
+      summary: [h('b', check.name), h('small', check.state)], body: () => check.lines.map((line) => h('p', line)) }))),
     h('section.kr-card.kr-pad', h('h3', 'Measurement sources'),
       Array.isArray(detail.kit.sources) ? detail.kit.sources.map((line) => h('p.kr-muted', line)) : null,
       h('p.kr-muted', Object.entries(detail.counts).map(([key, n]) => `${n} ${key}`).join(' · ')),
       detail.draft ? h('p.kr-muted', 'A majority of the measurements are estimates. Layouts and specs carry “Draft kit.”') : null,
-      facts.map(([id, fact]) => h('details.kr-line', h('summary', h('b', fact.label || id, ` · ${fact.v} ${fact.unit}`), h('small', fact.src)),
-        h('p', source(fact)), Array.isArray(fact.calc) ? h('p', fact.calc.join(' · ')) : null))));
+      facts.map(([id, fact]) => disclosure({ key: `kr-fact-${id}`, cls: 'kr-line',
+        summary: [h('b', fact.label || id, ` · ${fact.v} ${fact.unit}`), h('small', fact.src)],
+        body: () => [h('p', source(fact)), Array.isArray(fact.calc) ? h('p', fact.calc.join(' · ')) : null] }))));
 }
 
 export function kitReview(ctx) {
   const p = ctx.project().id;
   const el = h('div.kr');
   let list, detail, reference, chosen, part, mode, feature, error, dead = false, busy = false, loadedRevision, seat;
+  let threads = null; // the comment threads of the part on screen, kept across paints
+
+  /** The threads for the part on screen: made again only when the revision or the part changes. */
+  function threadsFor() {
+    const want = detail?.report && part ? `${chosen}/${part}` : null;
+    if (threads?.key === want) return threads?.view ?? null;
+    threads?.view?.destroy();
+    const name = detail?.kit.catalog.find((entry) => entry?.node === part)?.name ?? part;
+    threads = { key: want, view: want ? kitThreads(ctx, { project: p, kit: chosen, part, partName: name, canWrite: canEdit(), open: (id) => { mode = null; refresh(id); } }) : null };
+    return threads.view;
+  }
 
   async function refresh(id, retry = false) {
     const previous = chosen;
@@ -240,7 +159,7 @@ export function kitReview(ctx) {
     const selected = active ?? eligible.find((f) => f.id === feature) ?? eligible[0];
     const invalidate = selected?.invalidate;
     return h('section.kr-card.kr-pad', cap('Feature trial'), h('h3', ending ? `Trial on ${nameOf(active.id)}` : `Try ${detail.kit.name} on one feature`),
-      ending || !eligible.length ? null : h('label.kr-pick', 'Feature', select('kr-feature', 'Feature', eligible.map((f) => ({ id: f.id, name: f.title })), selected.id,
+      ending || !eligible.length ? null : h('div.kr-pick', h('span', 'Feature'), picker('kr-feature', 'Feature', eligible.map((f) => ({ id: f.id, name: f.title })), selected.id,
         (id) => { feature = id; paint(); })),
       h('p.kr-muted', selected ? (invalidate ? 'Continuing clears the generated stages and decisions. Run Research, Decide and Layout again for this feature.' : 'This feature’s first drawings use its trial revision.')
         : 'Create a feature or choose one that is still in progress.'),
@@ -276,27 +195,29 @@ export function kitReview(ctx) {
       } catch (problem) { error = problem.message; paint(); }
     } });
     const header = canEdit() ? h('div.kr-bar', group(
-      button('kr-ask', 'Ask to add a kit', () => ctx.askKit(), !detail),
+      h('button.btn.sm.pri.kr-create', { type: 'button', data: { k: 'kr-ask' }, onclick: () => ctx.askKit() }, icon('plus'), 'Create kit'),
       button('kr-import', 'Import kit', () => change.click()), change)) : null;
     if (!list || (busy && !detail)) return repaint(el, header, errorLine(error),
       busy ? h('p.kr-muted', { role: 'status' }, 'Reading component kits…') : button('kr-retry', 'Retry', () => refresh()));
     const revisions = list.kits.filter((entry) => entry.status !== 'built-in');
-    const picker = revisions.length ? h('label.kr-pick', 'Team revision', select('kr-revision', 'Team revision',
-      revisions.map((entry) => ({ id: entry.id, name: `${entry.name} · ${entry.id}` })), chosen, (id) => { mode = null; refresh(id); })) : null;
-    const current = h('div.kr-bar.kr-current', h('p', cap('Project default'), h('b', currentName(list.active))), picker);
-    if (!detail) return repaint(el, header, current, errorLine(error), h('p.kr-muted', 'Supply a Storybook, static export or project file to draft a team kit.'));
+    const pick = revisions.length ? h('div.kr-pick', h('span', 'Team revision'), picker('kr-revision', 'Team revision',
+      revisions.map((entry) => ({ id: entry.id, name: entry.name, hint: entry.id })), chosen, (id) => { mode = null; refresh(id); }, { align: 'end' })) : null;
+    const current = h('div.kr-bar.kr-current', h('p', cap('Project default'), h('b', currentName(list.active))), pick);
+    if (!detail) return repaint(el, header, current, errorLine(error), h('div.kr-empty', icon('kit'), h('b', 'No team kit yet'), h('p.kr-muted', 'Create one from a Storybook, a static export or a project file. Until then, layouts use the built-in SwiftUI kit.'),
+      canEdit() ? h('button.btn.pri', { type: 'button', data: { k: 'kr-ask-empty' }, onclick: () => ctx.askKit() }, icon('plus'), 'Create kit') : null));
     if (mode) return repaint(el, header, errorLine(error), confirmation());
-    const extra = detail.status === 'unreviewed' && canApprove() ? h('details.kr-return',
-      h('summary', 'Request changes'), h('form', { onsubmit: (e) => {
+    const extra = detail.status === 'unreviewed' && canApprove() ? disclosure({ key: 'kr-return', cls: 'kr-return',
+      summary: [h('b', 'Request changes'), h('small', 'A review note on this revision, kept with the kit')],
+      body: () => h('form', { onsubmit: (e) => {
         e.preventDefault();
         const note = e.currentTarget.elements.namedItem('note').value;
         mutate(() => api.reviewKit(p, chosen, { action: 'changes', digest: detail.digest, note }));
       } }, h('label', 'What should change?', h('textarea.ta', { name: 'note', rows: 2, required: true })),
-      h('button.btn.sm', { type: 'submit' }, 'Record review note'))) : null;
+      h('button.btn.sm', { type: 'submit' }, 'Record review note')) }) : null;
     repaint(el, header, current, errorLine(error),
       h('section.kr-card',
         h('div.kr-bar.kr-title', h('b', detail.kit.name), h('code', detail.id), h('small.kr-flag', statusName[detail.status]), detail.draft ? h('small.kr-flag', 'Draft kit') : null),
-        detail.report ? contactSheet(detail, reference, part, (id) => { part = id; paint(); })
+        detail.report ? contactSheet(detail, reference, part, (id) => { part = id; paint(); }, threadsFor())
           : h('p.kr-pad.kr-muted', detail.source, ' · Import a complete revision to review this catalog.'),
         h('div.kr-coverage.kr-muted', detail.kit.summary, Array.isArray(detail.kit.missing) && detail.kit.missing.length
           ? h('p', 'Missing coverage · ', detail.kit.missing.join(', ')) : null),
@@ -315,6 +236,6 @@ export function kitReview(ctx) {
       seat = who;
     },
     show(id) { mode = null; refresh(id); },
-    destroy() { dead = true; },
+    destroy() { dead = true; threads?.view?.destroy(); },
   };
 }
