@@ -101,7 +101,7 @@ export function mount(root, { project: projectId }, { navigate }) {
     }
     const sorted = [...list].sort((a, b) => String(b.updated ?? '').localeCompare(String(a.updated ?? '')));
     clear(features, h('div.lst.pj-lst', { attrs: { role: 'table' } },
-      h('div.lst-h', { attrs: { role: 'row' } }, ['Feature', 'Size', 'Reached', 'Last change'].map((t) => h('span', t))),
+      h('div.lst-h', { attrs: { role: 'row' } }, ['Feature', 'Kind', 'Reached', 'Last change'].map((t) => h('span', t))),
       sorted.map((f, i) => {
         const past = { 'handed-off': 'Handed off', accepted: 'Accepted' }[f.step];
         const at = past ? steps.length : Math.max(0, steps.indexOf(f.step));
@@ -124,7 +124,7 @@ function newFeatureBox(projectId, navigate, cleanups) {
   let size = 'feature';
   const ta = h('textarea.pj-ta', { rows: 2, attrs: { placeholder: 'What should it do, and for whom? A few sentences is enough.', 'aria-label': 'Brief' } });
   const hint = h('span.card-m.pj-hint');
-  const seg = h('div.seg', { attrs: { role: 'radiogroup', 'aria-label': 'Size' } });
+  const seg = h('div.seg', { attrs: { role: 'radiogroup', 'aria-label': 'Kind' } });
   const start = h('button.btn.pri', { type: 'button' }, 'Start', h('kbd', `${modKey()} ⏎`));
   const el = h('section.card.pj-new', { attrs: { 'aria-label': 'New feature' } },
     h('div.card-h', h('span', 'New feature'), h('span.card-m', 'Say it the way you would to an agent')),

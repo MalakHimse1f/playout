@@ -185,7 +185,9 @@ function open() {
     h('header.ak-h', h('div', h('b', 'Ask'), h('span', { title: feature.record.title }, feature.record.title)),
       h('button.icon-btn', { type: 'button', attrs: { 'aria-label': 'Close' }, onclick: () => close() }, icon('x'))),
     log,
-    h('footer.ak-f', h('div.ak-c', input, go), hint));
+    h('footer.ak-f', h('div.ak-c', input, go),
+      h('p.ak-small', 'It reads the whole feature, not the decision on screen. Name the one you mean.'),
+      hint));
 
   const busy = () => thread(key).some((e) => e.state === 'running' || e.state === 'sending');
 

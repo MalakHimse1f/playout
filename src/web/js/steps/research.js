@@ -29,6 +29,13 @@ function lookedUp(record) {
   return web ? 'Researched on the web. A finding marked read names the pages it came from.' : 'Researched without reading any web page, so every finding is assumed.';
 }
 
+/** True when the research read nothing: it ran without the web and no finding names a source. */
+function readNothing(record) {
+  const findings = record.stage.research?.findings ?? [];
+  return findings.length > 0 && findings.every((f) => !f.sources?.length) && !lookedAs((record.runs ?? []).findLast((x) => x.stage === 'research' && x.ok))?.web;
+}
+const NOTHING_READ = 'Nothing was read in this mode, so no finding has a source.';
+
 export default {
   id: 'research',
   label: 'Research',
@@ -89,7 +96,7 @@ export default {
       if (line.kind === 'stack') return h(`button.rw${on ? '.on' : ''}`, { type: 'button', data: { line: line.id }, onclick: pick }, footingTag(line.footing), h('b', h('span.k', line.k), line.title), h('em', line.ref ?? ''));
       if (line.kind === 'finding') {
         return h(`button.rw${on ? '.on' : ''}`, { type: 'button', data: { line: line.id }, onclick: pick },
-          footingTag(line.footing), h('b', line.title, line.detail ? h('small.clamp', line.detail) : null), h('em', plural(line.sources?.length ?? 0, 'source')));
+          footingTag(line.footing), h('b', line.title, line.detail ? h('small.clamp', line.detail) : null), h('em', readNothing(state.get().view.record) ? '' : plural(line.sources?.length ?? 0, 'source')));
       }
       if (line.kind === 'settled') return h(`button.rw${on ? '.on' : ''}`, { type: 'button', data: { line: line.id }, onclick: pick }, footingTag(line.footing), h('b', line.title, h('small', line.source)), h('em', ''));
       if (line.kind === 'nav') {
@@ -144,7 +151,7 @@ export default {
         const items = by(sec.id);
         return h('section', { id: `rs-${sec.id}`, data: { sec: sec.id } },
           h('h2', sec.title, h('em', String(items.length))),
-          sec.lead ? h('p', sec.lead) : null,
+          sec.lead ? h('p', sec.id === 'findings' && readNothing(record) ? `What can change a decision. ${NOTHING_READ}` : sec.lead) : null,
           items.length ? h('div.rows', items.map(row)) : h('p.rs-none', 'Nothing here.'));
       });
       clear(docIn, head, ...sections, h('footer.rs-next',
@@ -255,7 +262,7 @@ export default {
         return [head,
           line.detail ? h('div.sec', { style: { '--d': 1 } }, h('p.rs-detail', line.detail)) : null,
           h('div.sec', { style: { '--d': 2 } }, h('h4', 'Sources'),
-            line.sources?.length ? h('ul.src', line.sources.map((x) => h('li', h('span', x.title, x.ref ? h('code', { style: { display: 'block' } }, x.ref) : null)))) : h('p', 'No source given.'),
+            line.sources?.length ? h('ul.src', line.sources.map((x) => h('li', h('span', x.title, x.ref ? h('code', { style: { display: 'block' } }, x.ref) : null)))) : h('p', readNothing(state.get().view.record) ? NOTHING_READ : 'No source given.'),
             h('div.rs-how', { style: { marginTop: '12px' } }, footingTag(line.footing), h('span', FOOTING_TEXT[line.footing] ?? '')))];
       }
       if (line.kind === 'settled') return [head, h('div.sec', { style: { '--d': 1 } }, h('h4', 'Source'), h('p', line.source)), how];
