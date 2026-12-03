@@ -1,0 +1,91 @@
+// Words for Decide and Scope: costs in the project's unit, what an effect does, what a version would do.
+// Everything here only formats what the record and /core/record.js already say. Nothing is computed here.
+
+import { targetName } from '../steps/common.js';
+
+const UNIT_SHORT = { days: 'd', day: 'd', points: 'pt', point: 'pt', hours: 'h', hour: 'h', weeks: 'w', week: 'w' };
+
+/** 0.75 → "0.75", 1 → "1", 1.5 → "1.5". */
+export const num = (n) => (n == null || Number.isNaN(Number(n)) ? '?' : String(Math.round(Number(n) * 100) / 100));
+
+/** "1 d", from a number and the project's unit. */
+export const short = (n, unit = 'days') => `${num(n)} ${UNIT_SHORT[unit] ?? unit}`;
+
+/** "1.5 days", "1 day". */
+export function long(n, unit = 'days') {
+  const one = Number(n) === 1;
+  const u = String(unit ?? 'days');
+  return `${num(n)} ${one ? u.replace(/s$/, '') : u}`;
+}
+
+/** "0.75 to 1.5 days", or "" when the range is the number itself. */
+export function range(cost, unit) {
+  if (!cost || cost.lo == null || cost.hi == null || (cost.lo === cost.n && cost.hi === cost.n)) return '';
+  return `${num(cost.lo)} to ${long(cost.hi, unit)}`;
+}
+
+export const FACT_KIND = { audience: 'Audience', outcome: 'Outcome', data: 'Data', platforms: 'Platforms', constraint: 'Constraint', dependency: 'Dependency' };
+export const COMMENT_KIND = { question: 'Question', scope: 'Scope', style: 'Style', requirement: 'Requirement' };
+export const COMMENT_KIND_TEXT = {
+  question: 'Something is unclear',
+  scope: 'Too big, or should ship later',
+  style: 'How it looks or reads',
+  requirement: 'What it must do',
+};
+export const STATE_NAME = { empty: 'Empty', loading: 'Loading', error: 'Error', offline: 'Offline' };
+export const HOW_NAME = { then: 'in the Then', convention: 'by convention', na: 'does not apply' };
+
+/**
+ * One effect as a plain sentence. `look` finds names: { decision(id) → decision, option(dId, oId) → option, unit, kits }.
+ */
+export function effectLine(e, look) {
+  const d = (id) => look.decision(id);
+  const title = (id) => d(id)?.title ?? id;
+  const opt = (dId, oId) => d(dId)?.options.find((o) => o.id === oId)?.name ?? oId;
+  const why = e.why ? ` ${e.why}` : '';
+  switch (e.t) {
+    case 'given': return `Every Given says “${e.to}” instead of “${e.from}”.`;
+    case 'adds': return `Adds the decision “${title(e.d)}”.${why}`;
+    case 'drops': return `Drops the decision “${title(e.d)}”.${why}`;
+    case 'rules_out': return `Rules out “${opt(e.d, e.o)}” in “${title(e.d)}”.${why}`;
+    case 'cost': return `“${opt(e.d, e.o)}” in “${title(e.d)}” costs ${long(Math.abs(e.add), look.unit)} ${e.add >= 0 ? 'more' : 'less'}.${why}`;
+    case 'measure': return `The feature is judged by: ${e.text}`;
+    case 'targets': return `It ships to ${e.keep.map((id) => targetName(id, look.kits)).join(' and ') || 'no device'}.`;
+    default: return '';
+  }
+}
+
+/** A short label for an effect, for a chip. */
+export function effectChip(e, look) {
+  const title = (id) => look.decision(id)?.title ?? id;
+  switch (e.t) {
+    case 'given': return 'Rewrites every Given';
+    case 'adds': return `Adds “${title(e.d)}”`;
+    case 'drops': return `Drops “${title(e.d)}”`;
+    case 'rules_out': return `Rules out an option in “${title(e.d)}”`;
+    case 'cost': return `${e.add >= 0 ? '+' : '−'}${short(Math.abs(e.add), look.unit)} on “${title(e.d)}”`;
+    case 'measure': return 'Sets the measure';
+    case 'targets': return 'Sets the devices';
+    default: return e.t;
+  }
+}
+
+/** What a version does, as one sentence. */
+export function versionLine(v, look) {
+  const d = look.decision(v.decision);
+  const name = (id) => d?.options.find((o) => o.id === id)?.name ?? id;
+  if (v.kind === 'other-option') return `Choose “${name(v.pick)}” for “${d?.title ?? v.decision}”.`;
+  if (v.kind === 'new-option') return `A new option for “${d?.title ?? v.decision}”: “${v.option?.name ?? v.name}”. ${v.option?.then ?? ''}`.trim();
+  if (v.kind === 'cut') {
+    if (v.pick) return `Ship “${name(v.pick)}” first in slice 1. The chosen option waits in slice 2.`;
+    return `Move “${d?.title ?? v.decision}” to slice ${v.slice}.`;
+  }
+  return v.name;
+}
+
+export const VERSION_KIND = { 'new-option': 'New option', 'other-option': 'Other option', cut: 'Different cut' };
+
+/** "Lane, product, 4 minutes ago" from a person and a time. */
+export function byLine(by, seat, at, relTime, seatName) {
+  return [by, seat ? seatName(seat).toLowerCase() : null, at ? relTime(at) : null].filter(Boolean).join(', ');
+}
