@@ -2,14 +2,15 @@
 // about or, for the whole project, from the page head; an agent proposes edits to the settings and the two files,
 // shown before and after; nothing changes until the owner applies them, all at once or one by one.
 
-import { api, ApiError, jobId } from '../api.js';
+import { api, ApiError, jobId, newRequestId } from '../api.js';
 import { actions, getState, routingFor, select as pickState } from '../state.js';
-import { clear, clock, enter, h, icon, modKey, plural, prose, relTime } from '../ui.js';
+import { clear, clock, enter, h, icon, modKey, plural, prose, relTime, toast } from '../ui.js';
 import { templateName } from '../steps/common.js';
 import { BUILTIN_TEMPLATES, changes as settingsChanges, clone, fileText, GUARANTEES, nearTemplate } from './model.js';
 import { lineDiff } from './draft.js';
 import { diffView } from './files.js';
 import { note, repaint } from './parts.js';
+import { registerPlaybookApi, renderTrialPanel } from './playbook.js';
 import { printsObjects } from './templates.js';
 import { evidenceView } from './history.js';
 import { agentPicker, agentWords } from '../assist/agent.js';
@@ -45,6 +46,8 @@ export function setupBox(ctx, { focus = null, hints: lines = EXAMPLES, placehold
   let sending = false;
   let applying = null;   // 'all' | index
   let refusal = {};      // index | 'all' → the server's sentence
+  let trial = null;      // { loading, result, error, snapshotId } for "Try on a past slice"
+  let savingProp = false;
   let said = current?.said ?? '';
   let dead = false;
   let poll = null;
@@ -205,7 +208,7 @@ export function setupBox(ctx, { focus = null, hints: lines = EXAMPLES, placehold
 
   function dismiss(keepText) {
     remember(null);
-    result = failure = null;
+    result = failure = trial = null;
     refusal = {};
     if (!keepText) { typed.said = ''; typed.examples = []; text.value = ''; paintExamples(); }
     actions.clearJob();
@@ -344,20 +347,82 @@ export function setupBox(ctx, { focus = null, hints: lines = EXAMPLES, placehold
       refusal[i] ? h('p.su-refused', { attrs: { role: 'alert' } }, h('b', 'Not applied. '), refusal[i]) : null);
   }
 
+  const hasPlaybookChanges = () => (result?.changes ?? []).some((c) => c.file === 'playout.json' || isTemplate(c));
+
+  async function runSetupTrial(snapshotId = null) {
+    if (!result?.changes?.length) return;
+    registerPlaybookApi();
+    trial = { loading: true, result: null, error: null, snapshotId };
+    paint();
+    try {
+      const activeChanges = result.changes.filter((_, i) => current.marks[i] !== 'skipped').map(payload);
+      const data = await api.playbook.preview(project, {
+        changes: activeChanges,
+        base: current.base ?? result.base,
+        ...(snapshotId ? { snapshotId } : {}),
+      });
+      trial = { loading: false, result: data, error: null, snapshotId: data.selectedId };
+    } catch (error) {
+      trial = { loading: false, result: null, error: error.message, snapshotId };
+    }
+    if (!dead) paint();
+  }
+
+  async function saveAsPlaybookProposal() {
+    if (!result?.changes?.length || savingProp) return;
+    registerPlaybookApi();
+    savingProp = true;
+    paint();
+    try {
+      const activeChanges = result.changes.filter((_, i) => current.marks[i] !== 'skipped').map(payload);
+      await api.playbook.createProposal(project, {
+        title: focus ? `${focus} proposal` : 'Playbook setup proposal',
+        reason: said || result.reply || 'Proposed via Ask to change playbook.',
+        source: 'setup',
+        changes: activeChanges,
+        base: current.base ?? result.base,
+        requestId: newRequestId('setup-prop'),
+      });
+      toast('Saved as a playbook proposal for part approval.', { quiet: true });
+    } catch (error) {
+      refusal = { ...refusal, all: error.message };
+    }
+    savingProp = false;
+    if (!dead) paint();
+  }
+
   function paintResult() {
     const list = result.changes;
     const left = list.filter((_, i) => !current.marks[i]);
     const blockedAll = left.some((c) => unsavedIn(c.file) || stale(c) || badTemplate(c));
     const applied = Object.values(current.marks).filter((m) => m === 'applied').length;
+    const trialBox = trial?.loading
+      ? h('div.pb-trial', h('p.pb-trial-sub', 'Trying proposed playbook on past slices...'))
+      : trial?.error
+        ? h('div.pb-err', { attrs: { role: 'alert' } }, trial.error)
+        : trial?.result
+          ? renderTrialPanel(project, trial.result, {
+              keyPrefix: `${kind}-tr`,
+              onPickSnapshot: (id) => runSetupTrial(id),
+              onClose: () => { trial = null; paint(); },
+            })
+          : null;
     repaint(stage, h('div.su-result',
       h('div.su-reply', icon('agent'), h('div', prose(result.reply || 'Here is what I would change.'))),
       list.length ? h('ol.su-changes', list.map(changeCard)) : h('p.sx-empty', 'It proposes no change to the settings or the files.'),
+      trialBox,
       result.allowanceEvidence ? h('div.hs-pad', h('b', 'Allowance evidence'), evidenceView(result.allowanceEvidence)) : null,
       current.effect?.length ? h('div.su-effect', h('b', 'Settings that changed'), h('ul.su-words', current.effect.map((w) => h('li', h('b', w.label), h('s', w.before), icon('arrow'), h('span', w.after))))) : null,
       result.refused?.length ? h('div.su-kept', h('h3', 'Not proposed: Playout keeps these'), h('ul', result.refused.map((r) => h('li', h('b', r.asked), GUARANTEES[r.guarantee - 1] ? h('span', `Kept: ${GUARANTEES[r.guarantee - 1]}`) : null, r.instead ? h('span', `Instead: ${r.instead}`) : null)))) : null,
       result.notes?.length ? h('ul.su-notes', result.notes.map((n) => h('li', n))) : null,
       refusal.all ? h('p.su-refused', { attrs: { role: 'alert' } }, h('b', 'Nothing was applied. '), refusal.all) : null,
       h('div.su-foot',
+        hasPlaybookChanges() && left.length
+          ? h(`button.btn.sm${trial?.loading ? '.busy' : ''}`, { type: 'button', data: { k: `${kind}-try-past` }, disabled: Boolean(trial?.loading), onclick: () => runSetupTrial() }, 'Try on a past slice')
+          : null,
+        hasPlaybookChanges() && left.length
+          ? h(`button.btn.sm${savingProp ? '.busy' : ''}`, { type: 'button', data: { k: `${kind}-save-prop` }, disabled: savingProp, onclick: saveAsPlaybookProposal }, 'Save for part approval')
+          : null,
         left.length > 1 ? h(`button.btn.pri${applying === 'all' ? '.busy' : ''}`, { type: 'button', data: { k: 'su-all' }, disabled: applying !== null || blockedAll, onclick: () => apply('all') }, `Apply all ${left.length}`) : null,
         h('button.btn.sm', { type: 'button', data: { k: 'su-again' }, disabled: applying !== null, onclick: () => { dismiss(true); text.focus(); } }, 'Ask again'),
         h('button.btn.sm.quiet', { type: 'button', data: { k: 'su-close' }, disabled: applying !== null, onclick: () => dismiss(false) }, left.length ? 'Throw the rest away' : 'Done'),
