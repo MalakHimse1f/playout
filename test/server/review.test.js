@@ -4,7 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 
 import { runPipeline } from '../../src/server/pipeline.js';
-import { partsReport, runChecks, runCommand } from '../../src/server/review.js';
+import { drawPictures, folders, partsReport, runChecks, runCommand } from '../../src/server/review.js';
 import { makeFeature, outputs, readOut, tempDir, write } from './helpers.js';
 
 // Takes one picture of the form and reports that history failed, as a project's screenshot command would.
@@ -52,7 +52,7 @@ test('checks are run and reported with their exit code and last lines, beside pa
   assert.deepEqual([result.shots.ok, result.shots.total], [1, 2]);
   assert.equal(result.shots.list[1].error, 'route not handled');
   assert.deepEqual(result.pictures, { ok: true });
-  assert.deepEqual(sheets.calls, ['renderWires', 'compareAll of 2 wires', 'contactSheet of 2']);
+  assert.deepEqual(sheets.calls, ['renderWires', 'contactSheet of 2', 'compareAll of 2 wires']);
   assert.equal(agent.calls.length, before, 'no reviewing agent without routing.review');
   assert.deepEqual(JSON.parse(readOut(ctx, 'review.json')), result);
   assert.deepEqual(JSON.parse(readOut(ctx, 'metrics.json')).slice(-3).map((m) => m.stage), ['check:build', 'check:test', 'check:screens']);
@@ -64,6 +64,31 @@ test('a missing browser leaves the checks standing and says why there are no pic
   const result = await runChecks(ctx);
   assert.deepEqual(result.pictures, { ok: false, error: 'no browser found' });
   assert.equal(result.checks.length, 3);
+});
+
+test('the pictures that are there stay readable while they are drawn again', async (t) => {
+  const { ctx, sheets } = await planned(t);
+  const { out, wires } = folders(ctx);
+  assert.equal((await drawPictures(ctx)).ok, true);
+  const there = fs.readdirSync(wires).sort();
+  assert.ok(there.some((name) => name.startsWith('sheet-')) && there.some((name) => name.includes('__')));
+  fs.writeFileSync(path.join(wires, 'old.png'), 'png');
+
+  const during = [];
+  const look = () => during.push(fs.readdirSync(wires).sort());
+  ctx.deps = {
+    ...ctx.deps,
+    sheets: {
+      ...sheets,
+      renderWires: async (...args) => (look(), sheets.renderWires(...args)),
+      contactSheet: async (...args) => (look(), sheets.contactSheet(...args)),
+    },
+  };
+  assert.equal((await drawPictures(ctx)).ok, true);
+  assert.equal(during.length, 2);
+  for (const seen of during) assert.deepEqual(seen, [...there, 'old.png'].sort());
+  assert.deepEqual(fs.readdirSync(wires).sort(), there, 'swapped for the new pictures');
+  assert.deepEqual(fs.readdirSync(out).filter((name) => name.startsWith('.')), [], 'nothing is left aside');
 });
 
 test('a command over its time is stopped', async (t) => {

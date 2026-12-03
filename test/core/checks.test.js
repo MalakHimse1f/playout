@@ -47,6 +47,7 @@ breaks('ground', 'convention ids are unique', (o) => { o.conventions[1].id = o.c
 breaks('ground', 'no em dashes', (o) => { o.footing_line = 'Nothing read — assumed.'; }, /em dash/);
 
 breaks('research', 'recall mode only assumes', (o) => { o.findings[0].footing = 'read'; o.findings[0].sources = [{ title: 'a' }]; }, /recall mode/);
+breaks('research', 'recall mode only assumes what is settled, too', (o) => { o.settled[0].footing = 'stated'; }, /settled\[0\]\.footing: nothing was read in recall mode/);
 breaks('research', 'read findings name sources', (o, c) => { c.project.research = 'web'; o.findings[0].footing = 'read'; }, /names its sources/);
 breaks('research', 'finding ids are unique', (o) => { o.findings[1].id = o.findings[0].id; }, /used twice/);
 breaks('research', 'at most 10 settled lines', (o) => { o.settled = Array.from({ length: 11 }, (_, i) => ({ ...o.settled[0], id: `s${i}` })); }, /at most 10/);

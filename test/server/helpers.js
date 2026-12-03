@@ -249,7 +249,7 @@ export function fakeSheets() {
       );
     },
     async compareAll({ wiresDir, outDir }) {
-      calls.push(`compareAll of ${fs.readdirSync(wiresDir).length} wires`);
+      calls.push(`compareAll of ${fs.readdirSync(wiresDir).filter((name) => name.includes('__')).length} wires`);
       write(outDir, { 'index.html': 'compared' });
     },
     async contactSheet(files, { out }) {

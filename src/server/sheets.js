@@ -189,7 +189,9 @@ async function pngsIn(dir) {
  */
 export async function compareAll({ wiresDir, shotsDir, outDir } = {}) {
   if (!wiresDir || !shotsDir || !outDir) throw new Error('compareAll needs wiresDir, shotsDir and outDir.');
-  const [wires, shots] = await Promise.all([pngsIn(wiresDir), pngsIn(shotsDir)]);
+  const [pictures, shots] = await Promise.all([pngsIn(wiresDir), pngsIn(shotsDir)]);
+  // The wires folder also holds a contact sheet per state, `sheet-<target>-<state>.png`: not a wireframe.
+  const wires = pictures.filter(n => !n.startsWith('sheet-') || n.includes('__'));
   const shotSet = new Set(shots);
   const wireSet = new Set(wires);
   const names = wires.filter(n => shotSet.has(n));

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 
 import * as R from '../../src/core/record.js';
 import { readRecord, saveRecord } from '../../src/server/store.js';
-import { outputs, tempDir, write } from '../server/helpers.js';
+import { outputs, tempDir, useHome, write } from '../server/helpers.js';
 import { VISITOR_ADDRESS, call, finished, join, serve, world } from './helpers.test.js';
 
 const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -97,6 +97,7 @@ test('projects are listed, read and added', async (t) => {
 });
 
 test('adding a project says whether it was created or one that is there was opened', async (t) => {
+  useHome(t);
   const server = await serve(t);
   const add = (body) => call(server, 'POST', '/api/projects', { body });
 

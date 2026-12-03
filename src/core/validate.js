@@ -303,6 +303,9 @@ function research(report, out, { project }) {
     if (project?.research === 'recall' && f.footing !== 'assumed') report(`findings[${i}].footing`, 'nothing was read in recall mode; use "assumed"');
     if (f.footing === 'read' && !f.sources.length) report(`findings[${i}].sources`, 'a finding you read names its sources');
   });
+  out.settled.forEach((line, i) => {
+    if (project?.research === 'recall' && line.footing !== 'assumed') report(`settled[${i}].footing`, 'nothing was read in recall mode; use "assumed"');
+  });
 }
 
 const FACT_EFFECTS = ['given', 'measure', 'targets'];

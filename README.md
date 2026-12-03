@@ -79,7 +79,8 @@ This listens on your local network and prints a link with an access key. People 
 Know what you are sharing:
 
 - Agent runs that a visitor starts use your sign-ins and your subscriptions.
-- A visitor can read and change the projects registered on this machine. Coding agents they start can change the project's repository.
+- A visitor can read the projects registered on this machine and work on their features: comment, back, choose, ask the agent and have it draft versions. Adding projects and features, running stages, builds, reviews and exports are yours alone.
+- Changing a project's settings, its two project files (`PROJECT.md`, `AGENTS.md`) and its set-up is yours alone too, whatever seat a visitor picks: a project's check commands are shell commands that run on your machine.
 - It is meant for people you trust on a network you trust. Do not put it on the open internet. If you tunnel it, anyone with the link and key is a visitor.
 
 To give the whole tool to someone else, give them this folder. They run it with their own sign-ins.

@@ -10,7 +10,7 @@ import { buildPrompt } from './prompt.js';
 import { killTree, whenDone } from './runner/lib/proc.js';
 import { redact } from './runner/lib/redact.js';
 import { askForShape, emit, now, recordRun, routeFor, summary, useCore, useSheets } from './stage.js';
-import { addMetric, featureDir, isSource, readJson, repoFiles, writeJson } from './store.js';
+import { addMetric, featureDir, isSource, readJson, repoFiles, replaceFolder, writeJson } from './store.js';
 
 const CHECK_TIMEOUT_MS = 20 * 60_000;
 const OUTPUT_LINES = 60;
@@ -51,19 +51,25 @@ export function writeScreensManifest(ctx) {
  */
 export async function drawPictures(ctx, { compare = false } = {}) {
   const layout = ctx.record.stage.layout;
-  const { wires, shots, compare: compared } = folders(ctx);
+  const { out, wires, shots, compare: compared } = folders(ctx);
   try {
     const sheets = await useSheets(ctx);
-    fs.rmSync(wires, { recursive: true, force: true });
-    const drawn = await sheets.renderWires(layout, { outDir: wires });
+    // Drawn aside and swapped in when done, so the pictures that are there stay readable meanwhile.
+    fs.mkdirSync(out, { recursive: true });
+    const next = fs.mkdtempSync(path.join(out, '.wires-'));
+    let drawn;
+    try {
+      drawn = await sheets.renderWires(layout, { outDir: next });
+      for (const { target, state } of shotStates(layout)) {
+        const files = drawn.filter((d) => d.ok && d.target === target && d.state === state).map((d) => d.file);
+        if (files.length) await sheets.contactSheet(files, { out: path.join(next, `sheet-${target}-${state}.png`), title: `${target} ${state}`, columns: 4 });
+      }
+    } finally {
+      replaceFolder(next, wires); // also when drawing broke off: older pictures would show an older layout
+    }
     if (compare) {
       fs.rmSync(compared, { recursive: true, force: true });
       await sheets.compareAll({ wiresDir: wires, shotsDir: shots, outDir: compared });
-    }
-    // Contact sheets come last: compareAll takes every picture in the wires folder for a wireframe.
-    for (const { target, state } of shotStates(layout)) {
-      const files = drawn.filter((d) => d.ok && d.target === target && d.state === state).map((d) => d.file);
-      if (files.length) await sheets.contactSheet(files, { out: path.join(wires, `sheet-${target}-${state}.png`), title: `${target} ${state}`, columns: 4 });
     }
     const failed = drawn.filter((d) => !d.ok);
     if (failed.length) throw new Error(`${failed.length} of ${drawn.length} wireframes failed, first ${failed[0].screen}: ${failed[0].error}`);

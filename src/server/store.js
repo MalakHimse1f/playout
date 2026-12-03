@@ -20,24 +20,38 @@ export const slugify = (text, fallback = 'feature') =>
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 let writes = 0;
+function rename(from, to) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      fs.renameSync(from, to);
+      return;
+    } catch (error) {
+      // Windows refuses the rename while another program (an editor, a scanner) has the target open.
+      if (attempt >= 20 || !BUSY.includes(error.code)) throw error;
+      sleep(25);
+    }
+  }
+}
+
 /** Writes beside the target, then renames over it, so a reader never sees half a file. */
 export function writeFileAtomic(file, text) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const temp = `${file}.${process.pid}.${++writes}.tmp`;
   fs.writeFileSync(temp, text);
-  for (let attempt = 1; ; attempt++) {
-    try {
-      fs.renameSync(temp, file);
-      return;
-    } catch (error) {
-      // Windows refuses the rename while another program (an editor, a scanner) has the target open.
-      if (attempt >= 20 || !BUSY.includes(error.code)) {
-        fs.rmSync(temp, { force: true });
-        throw error;
-      }
-      sleep(25);
-    }
+  try {
+    rename(temp, file);
+  } catch (error) {
+    fs.rmSync(temp, { force: true });
+    throw error;
   }
+}
+
+/** Puts the folder `next` where `target` is, and removes what was there: no moment of an empty or half-filled folder. */
+export function replaceFolder(next, target) {
+  const old = `${next}.old`;
+  if (fs.existsSync(target)) rename(target, old);
+  rename(next, target);
+  fs.rmSync(old, { recursive: true, force: true });
 }
 
 export const writeJson = (file, value) => writeFileAtomic(file, `${JSON.stringify(value, null, 2)}\n`);
