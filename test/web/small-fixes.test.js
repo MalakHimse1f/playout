@@ -116,3 +116,33 @@ test('app.css hides kbd hint chips on coarse pointers', async () => {
   const css = await readFile(new URL('../../src/web/css/app.css', import.meta.url), 'utf8');
   assert.match(css, /@media\s*\(pointer:\s*coarse\)\s*\{[^}]*kbd\s*\{\s*display:\s*none;/s);
 });
+
+test('at 1280px a closed off-screen drawer does not make the app horizontally scrollable', { skip }, async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'playout-1280-clip-'));
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
+  const css = await loadCss('tokens', 'app');
+  const out = await dumpDom(dir, `<!doctype html><meta charset="utf-8"><style>${css.join('\n')}
+    .app { width: 1280px; height: 860px; }</style>
+    <div class="app"><div class="view ws">
+      <header class="top"><div class="top-l"><a class="brand" href="#">Playout</a></div></header>
+      <div class="shell">
+        <aside class="left"></aside>
+        <main class="center"></main>
+        <aside class="right"><div class="sec"><button id="fold" type="button">Parts underneath</button></div></aside>
+        <div class="scrim"></div>
+        <aside class="drawer"><div class="dr-b"><a href="#">Drawer item</a></div></aside>
+      </div>
+    </div></div>
+    <output></output>
+    <script>
+      const app = document.querySelector('.app');
+      const fold = document.querySelector('#fold');
+      fold.scrollIntoView({ block: 'center', inline: 'center' });
+      document.querySelector('output').textContent = [
+        app.scrollWidth === app.clientWidth,
+        app.scrollLeft === 0,
+        Math.round(document.querySelector('.top').getBoundingClientRect().left) === 0,
+      ].join(',');
+    </script>`);
+  assert.equal(out, 'true,true,true');
+});

@@ -4,6 +4,7 @@ import { clear, h } from '../ui.js';
 import { disclosure } from '../controls.js';
 import { isDirty, lineDiff } from './draft.js';
 import { diffView } from './files.js';
+import { changeLabel, eventSummary } from './history-words.js';
 import { canChangeAllowance } from './rules.js';
 
 const allowance = (event) => event.changes.find((change) => change.path === '/allowance');
@@ -16,11 +17,6 @@ const link = (label, href) => h('a.lk', { href }, label);
 const card = (...parts) => h('div.hs-card', parts);
 const caption = (text) => h('p.hs-cap', text);
 const title = (text, lead) => h('header.hs-head', h('h1', text), h('p', lead));
-const fieldName = (change) => change.path ? change.path.slice(1).replaceAll('/', '.').replaceAll('~1', '/').replaceAll('~0', '~') : change.file;
-const label = (change) => ({
-  '/allowance': 'allowance', '/playbook/signoff': 'required sign-offs', '/playbook/required_states': 'required states',
-  '/playbook/inflight': 'work in flight', '/playbook/template': 'spec template', '/name': 'project name',
-})[change.path] ?? fieldName(change);
 const sourceName = (route) => ({ words: 'The team’s own words', preset: 'A preset', history: 'The team’s history' })[route] ?? 'No route recorded';
 const who = (event) => {
   if (event.via === 'default') return 'Playout · Default';
@@ -28,26 +24,6 @@ const who = (event) => {
   if (event.via === 'observed') return 'Earlier saves are unknown';
   return [event.by, event.seat && event.seat[0].toUpperCase() + event.seat.slice(1), event.proposedBy && `Proposed by ${event.proposedBy}`].filter(Boolean).join(' · ');
 };
-
-function summary(event) {
-  if (event.op === 'kit-approve') return `Approved ${event.kit}`;
-  if (event.op === 'kit-changes') return `Requested changes to ${event.kit}`;
-  const delta = allowance(event);
-  if (event.via === 'default') return 'Started with the default allowance';
-  if (event.via === 'external') return 'Detected an external edit';
-  if (event.via === 'review' && delta?.before?.n === delta?.after?.n) return `Reviewed and kept ${amount(delta.after)}`;
-  if (event.changes.length === 1 && delta) {
-    if (delta.before?.n === delta.after?.n && delta.before?.unit === delta.after?.unit) return `Updated the basis for ${amount(delta.after)}`;
-    if (delta.before?.unit === delta.after?.unit && Number.isFinite(delta.before?.n) && Number.isFinite(delta.after?.n)) {
-      return `${delta.before.n < delta.after.n ? 'Raised' : 'Lowered'} the allowance to ${amount(delta.after)}`;
-    }
-    return `Changed the allowance to ${amount(delta.after)}`;
-  }
-  const files = [...new Set(event.changes.map((change) => change.file))];
-  if (files.length > 1) return `Changed ${files.join(' and ')}`;
-  if (event.changes.length === 1) return `Changed ${label(event.changes[0])}`;
-  return `Changed ${event.changes.map(label).join(', ')}`;
-}
 
 function valueText(value) {
   if (value === undefined) return 'Unset';
@@ -78,7 +54,7 @@ function evidenceDisclosure(change, href) {
 function difference(change, href) {
   const limit = change.path === '/allowance';
   return h('div.hs-delta',
-    h('p.hs-cap', change.file, change.path ? ` · ${fieldName(change)}` : null),
+    h('p.hs-cap', change.file, change.path ? ` · ${changeLabel(change)}` : null),
     change.private ? h('p', 'Private value changed')
       : change.unavailable ? h('p', 'The earlier lines are unavailable for this external edit.')
         : change.file === 'playout.json'
@@ -206,7 +182,7 @@ export function historyViews(ctx) {
         }, name)))),
       groups.size ? [...groups].map(([day, events]) => h('div.hs-day', h('h3', day), events.map((event) => {
         return disclosure({ cls: 'hs-entry', open: opened.has(event.id), onToggle: (open) => (open ? opened.add(event.id) : opened.delete(event.id)),
-          summary: [h('time', { dateTime: event.at }, time(event.at)), h('span', h('strong', summary(event)), h('small', who(event)))],
+          summary: [h('time', { dateTime: event.at }, time(event.at)), h('span', h('strong', eventSummary(event)), h('small', who(event)))],
           body: () => h('div.hs-detail',
             event.changes.map((change) => difference(change, featureHref)),
             event.kit ? h('p.hs-muted', 'Revision digest ', h('code', event.digest)) : null,

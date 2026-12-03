@@ -42,6 +42,18 @@ export function openDetail(view, line) {
   return later ? line.detail.replace(/^\d+ decided/, `${chosen.length} decided (${later} in slice 2)`) : line.detail;
 }
 
+/** Open comments on slice 1, matching readyCheck's rule. */
+export function sliceOneOpenComments(record, slice1) {
+  const ids = new Set((slice1 ?? []).map((s) => s.id));
+  return (record?.comments ?? []).filter((c) => c.state === 'open'
+    && (c.on.kind === 'fact' || R.commentSubjects(record, c).some((id) => ids.has(id))));
+}
+
+/** Splits a semicolon-joined ready-check detail into clean lines when more than one problem exists. */
+export function ruleDetailItems(detail) {
+  return String(detail ?? '').split('; ').map((s) => s.trim()).filter(Boolean);
+}
+
 /** Why a slice over its allowance cannot be laid out yet, said beside the button. */
 export function overWhy(canCut, seat) {
   const exception = seat === 'engineering' || seat === 'lead' ? 'grant an exception' : 'get an exception from engineering';

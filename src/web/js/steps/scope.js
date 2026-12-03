@@ -15,7 +15,7 @@ import { canvasZoom } from '../zoom.js';
 import { scopeDrawings } from '../comments/steps.js';
 import { repriceDialog } from './decide.js';
 import { createScopePictures } from '../scope/picture.js';
-import { overWhy, stuckWords } from '../scope/words.js';
+import { overWhy, ruleDetailItems, sliceOneOpenComments, stuckWords } from '../scope/words.js';
 import { allowanceFrom } from '../settings/rules.js';
 import { sourceWords } from '../layout/names.js';
 
@@ -455,9 +455,31 @@ export default {
         if (e.op === 'restore') return 'restored an earlier point of the log';
         return e.op;
       };
+      const ruleDetail = (l) => {
+        if (l.pass) return h('small', l.detail);
+        if (l.id === 'open') return h('small', layoutReady().why);
+        if (l.id === 'comments') {
+          const open = sliceOneOpenComments(v.record, v.scenarios[1]);
+          if (open.length) {
+            return [
+              h('small', plural(open.length, 'open comment')),
+              h('ul.sco-rule-list', open.map((c) => {
+                const about = R.aboutWords(v.record, c);
+                return h('li', h('button.sco-rule-cmt', {
+                  type: 'button',
+                  title: `${c.author} on ${about}: ${c.text}`,
+                  onclick: () => { ui.thread = c.id; paintRight(); },
+                }, h('span.sco-rule-who', h('b', c.author), ` on ${about}`), h('span.sco-rule-txt', c.text)));
+              })),
+            ];
+          }
+        }
+        const items = ruleDetailItems(l.detail);
+        return items.length > 1 ? h('ul.sco-rule-list', items.map((item) => h('li.sco-rule-item', item))) : h('small', l.detail);
+      };
       clear(lbody,
         h('h4', 'Rules checked'),
-        h('ul.dc-ready.sco-rules', lines.map((l) => h(`li${l.pass ? '.ok' : ''}`, h('i.dc-st', { data: { s: l.pass ? 'done' : 'open' } }), h('span', h('b', l.label), h('small', l.id === 'open' && !l.pass ? layoutReady().why : l.detail))))),
+        h('ul.dc-ready.sco-rules', lines.map((l) => h(`li${l.pass ? '.ok' : ''}`, h('i.dc-st', { data: { s: l.pass ? 'done' : 'open' } }), h('span', h('b', l.label), ruleDetail(l))))),
         h('h4', 'Who did what'),
         log.length ? h('ul.sco-log', log.map((e) => h('li', h('b', e.by), h('span', ` ${what(e)}`), h('small', `${seatName(e.seat)}${e.via ? ' (as lead)' : ''}, ${relTime(e.at)}`)))) : h('p.pane-note', 'Moves, cuts, prices, sign-offs and exceptions show here with who did them and when.'));
     }

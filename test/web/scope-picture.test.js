@@ -29,8 +29,33 @@ test('the thin version and the full one waiting in slice 2 each show their own p
   assert.equal(thin.key, picture(card('history', 'week')).key, 'the same card keeps its picture');
 });
 
-test('a decision that changes no screen shows a small diagram', () => {
-  assert.equal(picture(card('week-boundary', 'calendar')).type, 'diagram');
+test('a decision that changes no screen draws its diagram from the chosen option', () => {
+  const calendar = picture(card('week-boundary', 'calendar'));
+  const rolling = picture(card('week-boundary', 'rolling'));
+  const grace = picture(card('missed-day', 'grace'));
+  const reset = picture(card('missed-day', 'reset'));
+
+  assert.equal(calendar.type, 'diagram');
+  assert.equal(grace.type, 'diagram');
+  assert.equal(calendar.diagram.rule, 'Calendar week');
+  assert.match(calendar.diagram.then, /Monday/);
+  assert.deepEqual(calendar.diagram.states, []);
+  assert.deepEqual(calendar.diagram.flags, []);
+
+  assert.equal(grace.diagram.rule, 'One free miss');
+  assert.match(grace.diagram.then, /keeps the streak/);
+  assert.equal(grace.diagram.states.length, 1);
+  assert.equal(grace.diagram.states[0].s, 'empty');
+  assert.deepEqual(grace.diagram.flags, ['data-model']);
+
+  assert.equal(reset.diagram.rule, 'Streak resets');
+  assert.deepEqual(reset.diagram.flags, []);
+
+  assert.notEqual(calendar.key, grace.key);
+  assert.notEqual(calendar.key, rolling.key);
+  assert.notEqual(grace.key, reset.key);
+  assert.notDeepEqual(calendar.diagram, grace.diagram);
+  assert.notDeepEqual(grace.diagram, reset.diagram);
 });
 
 test('a line settled by convention and an open decision have no picture', () => {

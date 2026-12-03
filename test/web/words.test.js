@@ -108,7 +108,7 @@ test('Layout says a slice over the allowance is over, by whose exception, and ne
 });
 
 const { sourceWords, subjectWords, specShown } = await import('../../src/web/js/layout/names.js');
-const { openDetail } = await import('../../src/web/js/scope/words.js');
+const { openDetail, ruleDetailItems, sliceOneOpenComments } = await import('../../src/web/js/scope/words.js');
 
 const named = {
   stage: {
@@ -146,4 +146,20 @@ test('Decide counts every decision made, and says how many wait in slice 2', () 
   const said = openDetail(look(later), { ...line(later), pass: true, detail: '1 decided, 2 by convention' });
   assert.match(said, /^\d+ decided \(\d+ in slice 2\), 2 by convention$/);
   assert.equal(Number.parseInt(said, 10), chosen.length);
+});
+
+test('Scope lists only open comments on slice 1 and splits semicolon-joined failure lines', () => {
+  const record = {
+    ...load('habit-record'),
+    slice: { history: 2 },
+    comments: [
+      { id: 'c1', on: { kind: 'decision', ref: 'frequency' }, state: 'open', author: 'Maya', text: 'First open comment.', versions: [] },
+      { id: 'c2', on: { kind: 'decision', ref: 'missed-day' }, state: 'settled', author: 'Dev', text: 'Already settled.', versions: [] },
+      { id: 'c3', on: { kind: 'decision', ref: 'history' }, state: 'open', author: 'Sam', text: 'Only in slice 2.', versions: [] },
+      { id: 'c4', on: { kind: 'fact', ref: 'audience' }, state: 'open', author: 'Ana', text: 'Fact comment.', versions: [] },
+    ],
+  };
+  const open = sliceOneOpenComments(record, R.scenarios(record, 1));
+  assert.deepEqual(open.map((c) => c.id), ['c1', 'c4']);
+  assert.deepEqual(ruleDetailItems('First issue; Second issue'), ['First issue', 'Second issue']);
 });
