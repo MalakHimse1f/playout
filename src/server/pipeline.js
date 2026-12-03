@@ -173,7 +173,7 @@ export async function runPipeline(ctx, { from, to, auto = false } = {}) {
 }
 
 /** Renders everything the record allows so far into the feature's out/ folder. Returns that folder. */
-export async function exportOutputs(ctx) {
+export async function exportOutputs(ctx, { pictures = true } = {}) {
   const core = await useCore(ctx);
   const { project } = ctx;
   const record = { ...ctx.record, kitWork: kitMetadata(resolveKit(project, ctx.record)) };
@@ -191,7 +191,7 @@ export async function exportOutputs(ctx) {
     fs.rmSync(file('orders'), { recursive: true, force: true });
     for (const order of record.stage.plan.orders) writeFileAtomic(file(`orders/${order.id}.md`), core.renderOrder(record, project.settings, order.id));
   }
-  if (record.stage.layout) {
+  if (record.stage.layout && pictures) {
     writeScreensManifest(ctx);
     await drawPictures(ctx);
   }

@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { featureDir, hasSources, listTemplates, readJson, readText, repoFiles } from './store.js';
 import { kitMetadata, resolveKit, resolvedCatalog } from './component-kits.js';
 import { kitLabel } from '../core/kit-checks.js';
+import { arrangedWire } from '../core/layout-studio.js';
+import { resolveWire } from '../core/wire.js';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 // Stages that write or read wireframes get the format.
@@ -140,7 +142,19 @@ const unit = (project) => ({ unit: project.settings.unit, allowance_per_slice: p
 function screensOf(layout, ids, { drawn }) {
   return layout.screens
     .filter((s) => !ids || ids.includes(s.id))
-    .map((s) => pick(s, ['id', 'name', 'route', 'scenarios', ...(drawn ? ['setup', 'states'] : [])]));
+    .map((screen) => {
+      const selected = pick(screen, ['id', 'name', 'route', 'scenarios', ...(drawn ? ['setup', 'states'] : [])]);
+      if (drawn && layout.studio?.edits?.some((edit) => edit.screen === screen.id)) {
+        selected.states = screen.states.map((pose) => {
+          const raw = resolveWire(screen, pose.target, pose.state);
+          const drawing = arrangedWire(raw, layout, screen.id, pose.target, pose.state);
+          if (drawing === raw) return pose;
+          const { same_as: _, ...rest } = pose;
+          return { ...rest, screen: drawing };
+        });
+      }
+      return selected;
+    });
 }
 
 /** What Spec Kit wrote for this feature (see speckit.js), or null when it has not run. */
