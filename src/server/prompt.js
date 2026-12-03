@@ -32,8 +32,11 @@ function componentKit(project) {
   return readJson(file);
 }
 
+/** The entries of the project's component kit: what `ground` is given, and has to keep. */
+export const kitCatalog = (project) => componentKit(project)?.catalog ?? [];
+
 /** The wireframe nodes this project can use: what `ground` found, else the kit's own list. */
-export const catalogFor = (project, record) => record.stage.ground?.catalog ?? componentKit(project)?.catalog ?? [];
+export const catalogFor = (project, record) => record.stage.ground?.catalog ?? kitCatalog(project);
 
 /** Size class and platform rules, from the device kit, of each state the feature ships to. */
 async function deviceStates(project, record, core) {

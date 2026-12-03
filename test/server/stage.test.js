@@ -35,6 +35,15 @@ test('a stage is stored with its run entry and metrics', async (t) => {
   assert.equal(agent.calls[0].model, 'sonnet');
 });
 
+test('ground is held against the kit, also when it runs again', async (t) => {
+  const short = { ...outputs.ground, catalog: outputs.ground.catalog.slice(1) };
+  const { ctx } = await makeFeature(t, { script: { ground: [outputs.ground, short] } });
+  assert.equal((await runStage(ctx, 'ground')).ok, true);
+  const again = await runStage(ctx, 'ground');
+  assert.equal(again.ok, false);
+  assert.match(again.errors.join(' '), /keep every kit entry/);
+});
+
 test('ground reads the repository only when it has source files', async (t) => {
   const { ctx, agent, dir } = await makeFeature(t, { files: { 'Sources/App.swift': '// app' } });
   await runStage(ctx, 'ground');

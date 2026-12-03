@@ -70,6 +70,8 @@ export const projectFiles = (over) => ({
 
 const kit = (node) => ({ node, name: node, built_with: `SwiftUI ${node}`, kind: 'sdk', footing: 'assumed' });
 const FOOTING = 'No repository was read. Components are assumed from SwiftUI defaults.';
+// `ground` has to keep every entry of the project's kit.
+const swiftui = JSON.parse(fs.readFileSync(new URL('../../kits/components/swiftui.json', import.meta.url), 'utf8'));
 
 const states = [
   { s: 'empty', how: 'na', text: 'The screen is never empty here.' },
@@ -119,7 +121,7 @@ export const outputs = {
     footing_line: FOOTING,
     stack: [{ k: 'platform', v: 'iPhone, iOS 27', footing: 'stated', ref: 'PROJECT.md' }],
     navigation: { pattern: 'One list with a sheet', places: ['Today'], footing: 'assumed' },
-    catalog: ['section', 'list', 'row', 'field', 'picker', 'month'].map(kit),
+    catalog: swiftui.catalog.map((entry) => kit(entry.node)),
     conventions: [],
     risk_areas: [],
     notes: [],
@@ -172,7 +174,7 @@ export const outputs = {
   },
   layout: {
     footing_line: FOOTING,
-    fixture: { today: '2026-12-03', habits: ['Read 20 pages'] },
+    fixture: { today: '2026-12-03', weekday: 'Thursday', habits: ['Read 20 pages'] },
     parts: [
       { id: 'habit-name', name: 'Name field', node: 'field', built_with: 'TextField', footing: 'assumed' },
       { id: 'history-list', name: 'History list', node: 'list', built_with: 'List', footing: 'assumed' },

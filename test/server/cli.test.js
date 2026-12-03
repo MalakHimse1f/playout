@@ -58,7 +58,16 @@ test('mistakes exit non-zero and say what to do, on stderr', (t) => {
   assert.equal(playout('--help').status, 0);
 });
 
-test('serve says so while there is no web app', { skip: fs.existsSync(path.join(root, 'src', 'server', 'http.js')) }, () => {
+const web = fs.existsSync(path.join(root, 'src', 'server', 'http.js'));
+
+test('serve hands over to the web server', { skip: !web }, (t) => {
+  useHome(t);
+  const result = playout('serve', '--port', '70000');
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /port is a number/);
+});
+
+test('serve says so while there is no web app', { skip: web }, () => {
   for (const args of [[], ['serve']]) {
     const result = playout(...args);
     assert.equal(result.status, 1);

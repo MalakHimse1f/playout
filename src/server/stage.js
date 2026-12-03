@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { STAGES } from '../core/shapes.js';
-import { buildPrompt, catalogFor, loadCore, RESEARCH_MODE, repairPrompt, wiresShape } from './prompt.js';
+import { buildPrompt, catalogFor, kitCatalog, loadCore, RESEARCH_MODE, repairPrompt, wiresShape } from './prompt.js';
 import { addMetric, hasSources, playoutHome, readProject, readRecord, saveRecord } from './store.js';
 
 export const RECORD_STAGES = ['ground', 'research', 'facts', 'decisions', 'layout', 'plan'];
@@ -232,7 +232,9 @@ export async function runStage(ctx, stageName) {
   const { settings } = ctx.project;
   const offline = stageName === 'research' && settings.research !== RESEARCH_MODE;
   if (offline) emit(ctx, 'note', stageName, 'the agent runner cannot browse yet: research runs from memory and every finding is "assumed"');
-  const checkContext = { record: ctx.record, project: { ...settings, research: RESEARCH_MODE }, catalog: catalogFor(ctx.project, ctx.record) };
+  // `ground` is held against the kit, also when it runs again; every later stage against what ground found.
+  const catalog = stageName === 'ground' ? kitCatalog(ctx.project) : catalogFor(ctx.project, ctx.record);
+  const checkContext = { record: ctx.record, project: { ...settings, research: RESEARCH_MODE }, catalog };
   const check = (value) => core.checkStage(stageName, value, checkContext);
   emit(ctx, 'stage-start', stageName, `${route.provider} ${route.model ?? ''} ${route.effort ?? ''}`.trim());
 
