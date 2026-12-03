@@ -874,7 +874,7 @@ export function assumptions(record) {
   for (const entry of assumed(ground?.catalog)) {
     if (nodes.has(entry.node) && !components.has(entry.built_with)) components.set(entry.built_with, [entry.name]);
   }
-  for (const [builtWith, names] of components) add('component', builtWith, `${builtWith} for: ${names.join(', ')}`);
+  for (const [builtWith, names] of components) add('component', builtWith, `Components for: ${names.join(', ')}`);
 
   for (const line of assumed(ground?.conventions)) add('convention', line.id, line.text);
   for (const screen of assumed(ground?.existing_screens)) add('screen', screen.name, `${screen.name}: ${screen.layout}`);
@@ -925,6 +925,7 @@ const A_KIND = { decision: 'a decision', option: 'an option', scope: 'the scope'
 /** What a comment is on, by name: a decision's title, a line's sentence, a fact's question. */
 export function subjectWords(record, kind, ref) {
   const [id, option] = String(ref).split('/');
+  if (kind === 'slice') return 'the slice';
   if (kind === 'fact') {
     const fact = allFacts(record).find((f) => f.id === id);
     return fact ? named(fact.q) : A_KIND.fact;
@@ -957,6 +958,7 @@ export const aboutWords = (record, comment) =>
 export function commentSubjects(record, comment) {
   const ids = [...allDecisions(record), ...conventionLines(record)].map((x) => x.id);
   const { kind, ref } = comment.on;
+  if (kind === 'slice') return [];
   const head = ref.split('/')[0];
   const found = new Set(comment.versions.map((v) => v.decision));
   if (kind === 'order') found.add(planOrders(record).find((o) => o.id === ref)?.scenario);
@@ -1054,7 +1056,7 @@ export function readyCheck(record, project = {}, opts = {}) {
   const toConfirm = assumptions(record).length;
 
   const comments = record.comments.filter((c) => c.state === 'open'
-    && (c.on.kind === 'fact' || commentSubjects(record, c).some((id) => decided.some((s) => s.id === id))))
+    && (['fact', 'slice'].includes(c.on.kind) || commentSubjects(record, c).some((id) => decided.some((s) => s.id === id))))
     .map((c) => `${c.author} on ${aboutWords(record, c)}: ${c.text}`);
 
   const coreLines = [
@@ -1598,12 +1600,14 @@ function requireOpen(record, commentId) {
   if (why) refuse(why);
 }
 
-export const canWithdraw = (comment, by) => comment.state === 'open' && comment.author === by && comment.versions.length === 0;
+export const canWithdraw = (comment, by) => comment.state === 'open' && comment.on.kind !== 'slice'
+  && comment.author === by && comment.versions.length === 0;
 
 /** The author takes back a comment nobody has answered with a version. */
 export function withdraw(record, commentId, who) {
   requireOpen(record, commentId);
-  const { author, versions } = findComment(record, commentId);
+  const { on, author, versions } = findComment(record, commentId);
+  if (on.kind === 'slice') refuse('Product and engineering must settle this correction.');
   if (author !== who.by) refuse(`Only ${author} can withdraw this comment.`);
   if (versions.length) refuse('This comment has a version, so it cannot be withdrawn. Settle it.');
   return operate(record, who, 'withdraw', { comment: commentId }, (next) => {
@@ -1730,6 +1734,19 @@ export function settle(record, commentId, who, project) {
 
 const isReleased = (record) => Boolean(record.handoff && (record.handoff.accepted || record.handoff.released));
 
+export function pendingBehaviorCorrections(record) {
+  if (record.profilePendingCorrection?.status !== 'pending') return [];
+  return (record.assumptionResolutions?.items ?? []).filter((item) => item.action === 'correct' && item.changesProductBehavior);
+}
+
+export function behaviorCorrectionHold(record) {
+  if (pendingBehaviorCorrections(record).length) return 'Waiting for profile correction.';
+  if (record.comments.some((c) => c.on.kind === 'slice' && c.state === 'open')) {
+    return 'Product must review the correction before work can start.';
+  }
+  return null;
+}
+
 // Works out which orders are held by a question, queued behind another, or ready to start.
 // An order someone put on hold stays as it is.
 function requeue(record, except) {
@@ -1754,6 +1771,8 @@ function requeue(record, except) {
 export function handOff(record, who, project) {
   requireSeat(who, ['product'], 'Product hands off.');
   if (record.handoff) refuse('This slice is already handed off.');
+  const correctionHold = behaviorCorrectionHold(record);
+  if (correctionHold) refuse(correctionHold);
   const sliceSettings = settingsForSlice(record, project ?? {});
   const unwritable = templateMissing(sliceSettings); // a slice is handed off as a spec
   if (unwritable) refuse(unwritable);
@@ -1825,6 +1844,8 @@ export function handOff(record, who, project) {
 
 export function accept(record, who) {
   requireSeat(who, ['engineering'], 'A named engineer accepts a slice.');
+  const correctionHold = behaviorCorrectionHold(record);
+  if (correctionHold) refuse(correctionHold);
   if (!record.handoff) refuse('Nothing is handed off yet.');
   if (record.handoff.accepted) refuse('This slice is already accepted.');
   return operate(record, who, 'accept', { version: record.handoff.version }, (next) => {
@@ -1838,6 +1859,16 @@ export function returnForRevision(record, version, why, who) {
   requireText(why, 'The reason for returning the slice');
   if (!record.handoff || isReleased(record) || record.handoff.version !== version) refuse('The slice is no longer awaiting review at that version.');
   return operate(record, who, 'return-for-revision', { version, why }, (next) => takeBack(next, {}));
+}
+
+/** A published correction needs a product decision, even when the slice was already returned. */
+export function reviewApprovedCorrection(record, { version, proposalId, text, author }, who) {
+  const result = record.handoff
+    ? returnForRevision(record, version, 'An approved correction changes product behavior.', who)
+    : operate(record, who, 'profile-correction-applied', {}, () => {});
+  const comment = addComment(result.record, { on: { kind: 'slice', ref: version ?? '1' }, kind: 'requirement', text }, author);
+  Object.assign(result.log.args, { proposalId, comment });
+  return result;
 }
 
 /** Normalizes a finished work order's recorded measurement: unknown tokens are 'unknown', never 0. */
@@ -1875,6 +1906,10 @@ export function setOrderState(record, orderId, state, who, question, measurement
   const order = planOrders(record).find((o) => o.id === orderId);
   if (!order) refuse(`There is no work order "${orderId}".`);
   if (!ORDER_STATES.includes(state)) refuse(`A work order is one of: ${ORDER_STATES.join(', ')}.`);
+  if (state === 'ready' || state === 'done') {
+    const correctionHold = behaviorCorrectionHold(record);
+    if (correctionHold) refuse(correctionHold);
+  }
   if (record.orders[orderId]?.state === 'question') refuse('This order has an open question. Settle its comment to release it.');
   if (state === 'question') requireText(question, 'A question');
   const actual = state === 'done' ? normalizeOrderActual(order, measurement, who) : null;
