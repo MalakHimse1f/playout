@@ -4,12 +4,13 @@ Decide a feature by watching it play out.
 
 You write a short brief. Agents read the project, research the feature and find the facts. Each product decision is then laid out as Given, When and every possible Then. Each Then is drawn as a precise lo-fi wireframe on the real device frame, with what it costs. You choose. The choices are cut to fit your team's allowance, drawn on every device and state you ship to, written up as a spec, split into work orders, built by coding agents and checked against the wireframes.
 
-Playout is self-hosted. It runs on your machine and uses the agent tools you are already signed in to. It has no database, no build step and no dependencies.
+Playout is self-hosted. It runs on your machine and uses the agent tools you are already signed in to. It has no database and no build step. Only the Grok Build harness needs packages.
 
 ## What you need
 
 - Node 22 or newer.
-- At least one agent tool, signed in: Claude Code (`claude`), Codex (`codex`), or Antigravity for Gemini. `node bin/playout.js providers` shows what Playout found.
+- At least one agent tool, signed in: Claude Code (`claude`), Codex (`codex`), Antigravity for Gemini, or another harness from the list under Agents and models. `node bin/playout.js providers` shows what Playout found. Claude Code, Codex and Antigravity have done real runs. The others have only been tried against stand-ins.
+- For Grok Build only: run `npm install` in this folder once, and set `CURSOR_API_KEY`. The package is Cursor's SDK, under Cursor's own license. Playout always asks it to sandbox, and does not run it where it cannot.
 - Google Chrome, Microsoft Edge or Chromium, for drawing wireframes as pictures. Set `PLAYOUT_CHROME` to use another Chrome.
 - For the iPhone sample only: a Mac with Xcode and XcodeGen.
 

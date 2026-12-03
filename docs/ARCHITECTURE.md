@@ -310,7 +310,7 @@ Drawing (`src/core/wire.js`)
 
 ## 10. The web app
 
-`src/server/http.js` serves the app and its API from one port (default 4747). No framework, no dependencies. `src/web/` is static: plain ES modules, no build step.
+`src/server/http.js` serves the app and its API from one port (default 4747). No framework. The only packages are Grok Build's SDK and its peer, loaded only inside that harness's worker process. `src/web/` is static: plain ES modules, no build step.
 
 Static paths
 ```

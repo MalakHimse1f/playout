@@ -1,5 +1,12 @@
 # Third-party notices
 
+## Packages
+
+Only the Grok Build harness uses these. `npm install` fetches them; Playout does not ship them.
+
+- `@cursor/sdk` 1.5.3, under Cursor's own license (`LICENSE.md` inside the package). It brings its own packages, among them `@statsig/js-client`.
+- `zod` 4.6.7, MIT license.
+
 ## T3 Code
 
 Playout's harness catalog and agent picker are derived from the T3 Code source code. Playout is unofficial. It is not
