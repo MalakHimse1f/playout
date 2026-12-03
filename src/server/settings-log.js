@@ -4,10 +4,13 @@ import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual as equal } from 'node:util';
 import { TEMPLATE_PATH } from '../core/validate.js';
+import { formatSize } from '../core/record.js';
+import { isOrdinalUnitName, isScaleCompatible, validateScale } from '../core/pricing.js';
 import { prepareKitChange } from './component-kits.js';
 import { readJson, readText, writeFileAtomic, writeJson } from './store.js';
 
 const SETTINGS = 'playout.json';
+const PRICING_IMPORT = 'pricing-import.json';
 const FILES = [SETTINGS, 'PROJECT.md', 'AGENTS.md'];
 const ledger = 'settings-log.jsonl';
 const pending = '.settings-transaction.json';
@@ -37,16 +40,31 @@ export const settingsValue = (text) => {
   delete value.templateText;
   return value;
 };
-export const allowanceValue = (settings) => ({ ...settings.allowance, unit: settings.unit ?? 'days' });
+export const allowanceValue = (settings) => {
+  const scale = settings.playbook?.scale;
+  return {
+    ...settings.allowance,
+    unit: settings.unit ?? 'days',
+    ...(scale?.id ? { scaleId: scale.id, scaleRev: String(scale.rev ?? '1') } : {}),
+  };
+};
 const terms = (settings) => {
   const { n, unit, basis, route, default: preset } = allowanceValue(settings);
-  return [n, unit, basis, route, preset === true];
+  return [n, unit, basis, route, preset === true, settings.playbook?.scale ?? null];
 };
 export const allowanceChanged = (before, after) => !equal(terms(before), terms(after));
 
 export function allowanceProblem(before, after) {
+  const unit = after.unit ?? 'days';
+  if (isOrdinalUnitName(unit)) {
+    return 'free-text clothing sizes cannot be used as a unit. Pick a numeric unit such as points and define the ordered scale in "playbook.scale"';
+  }
+  if (after.playbook?.scale !== undefined && after.playbook?.scale !== null) {
+    const checked = validateScale(after.playbook.scale, unit);
+    if (!checked.ok) return checked.errors[0];
+  }
   if (!allowanceChanged(before, after)) return null;
-  const { n, unit, basis, default: preset } = allowanceValue(after);
+  const { n, basis, default: preset } = allowanceValue(after);
   if (!Number.isFinite(n) || n <= 0) return 'the allowance must be a positive number';
   if (typeof unit !== 'string' || !unit.trim()) return 'the allowance needs a unit';
   const said = typeof basis === 'string' ? basis.trim() : '';
@@ -350,7 +368,7 @@ export function inverseSettings(state, id, basis, preview) {
       if (change.path === '/allowance') {
         if (!equal(allowanceValue(settings), change.after)) conflict(change);
         if (!Number.isFinite(change.before?.n)) fail(409, 'The earlier allowance has no recorded limit to restore.');
-        const { unit, ...old } = change.before;
+        const { unit, scaleId: _sid, scaleRev: _srev, ...old } = change.before;
         settings.unit = unit;
         settings.allowance = { ...old, basis: preview ? '' : basis };
         delete settings.allowance.default;
@@ -374,9 +392,24 @@ export function inverseSettings(state, id, basis, preview) {
 const DAY = 86_400_000;
 const named = (event) => event.by && ['engineering', 'lead'].includes(event.seat);
 
-function outcomes(dir, periods, events) {
+/** Reads deduplicated imported external history items from `.playout/pricing-import.json`. */
+export function readImportedOutcomes(dir) {
+  const stored = readJson(target(dir, PRICING_IMPORT), null);
+  if (!stored || !Array.isArray(stored.imports)) return [];
+  const byExternalId = new Map();
+  for (const batch of stored.imports) {
+    for (const item of batch?.items ?? []) {
+      if (item?.externalId) byExternalId.set(item.externalId, item);
+    }
+  }
+  return [...byExternalId.values()];
+}
+
+function outcomes(dir, periods, events, { now = Date.now(), currentScale = null, extraImported = null } = {}) {
   const folder = target(dir, 'features');
   const refs = [], completions = [];
+  const localIds = new Set();
+  const localReleaseKeys = new Set();
   let incomplete = false;
   const periodAt = (at) => periods.findLast((period) => period.at <= at);
   const features = fs.existsSync(folder) ? fs.readdirSync(folder, { withFileTypes: true }) : [];
@@ -403,13 +436,22 @@ function outcomes(dir, periods, events) {
       const hand = logs[first], version = hand.args?.version;
       if (!version) { incomplete = true; continue; }
       const auto = hand.args?.released ?? (record?.handoff?.at === hand.at && record.handoff.released === true);
-      if (auto) { completions.push(hand.at); continue; }
+      if (auto) {
+        completions.push(hand.at);
+        localIds.add(id);
+        localReleaseKeys.add(`${id}@${version}`);
+        continue;
+      }
       const later = logs.slice(first + 1);
       const stop = later.findIndex((line) => line.op === 'hand-off' || line.args?.took_back);
       const firstAttempt = stop < 0 ? later : later.slice(0, stop);
       const review = firstAttempt.find((line) => ['accept', 'return-for-revision'].includes(line.op) && named(line) && line.args?.version === version);
       const completion = later.find((line) => line.op === 'accept' && named(line) || line.op === 'hand-off' && line.args?.released);
-      if (completion) completions.push(completion.at);
+      if (completion) {
+        completions.push(completion.at);
+        localIds.add(id);
+        localReleaseKeys.add(`${id}@${version}`);
+      }
       if (!review) {
         if (record?.handoff?.at === hand.at && record.handoff.accepted || stop >= 0) incomplete = true;
         continue;
@@ -420,7 +462,11 @@ function outcomes(dir, periods, events) {
         accepted: review.op === 'accept', why: clean(review.args?.why) };
       period.reviews.push(item);
       if (completion && Number.isFinite(hand.args?.size) && (!hand.args?.unit || hand.args.unit === period.value.unit)) {
+        const snapScale = record?.handoff?.snapshot?.pricing?.scale;
+        const scaleId = snapScale?.id ?? period.value.scaleId ?? null;
+        const scaleRev = scaleId ? String(snapScale?.rev ?? period.value.scaleRev ?? '1') : null;
         refs.push({ ...item, completed: completion.at, size: hand.args.size, unit: period.value.unit,
+          scaleId, scaleRev,
           waitDays: Math.max(0, (Date.parse(review.at) - Date.parse(hand.at)) / DAY),
           spill: hand.args.spill ?? null, reworked: !item.accepted });
       }
@@ -428,35 +474,133 @@ function outcomes(dir, periods, events) {
       incomplete = true;
     }
   }
+
+  // Merge deduplicated imported external history items without double-counting linked local releases.
+  const importedPool = new Map();
+  for (const item of readImportedOutcomes(dir)) importedPool.set(item.externalId, item);
+  for (const item of extraImported ?? []) if (item?.externalId) importedPool.set(item.externalId, item);
+  let importedCount = 0;
+  let linkedLocalDuplicates = 0;
+  for (const item of importedPool.values()) {
+    const linked = (item.localFeatureId && localIds.has(item.localFeatureId))
+      || (item.localFeatureId && item.localReleaseId && localReleaseKeys.has(`${item.localFeatureId}@${item.localReleaseId}`))
+      || localIds.has(item.externalId);
+    if (linked) {
+      linkedLocalDuplicates += 1;
+      continue;
+    }
+    importedCount += 1;
+    completions.push(item.completed);
+    refs.push({
+      id: item.externalId,
+      title: clean(item.title ?? item.externalId),
+      link: item.link ?? null,
+      source: clean(item.source ?? 'Imported history'),
+      imported: true,
+      completed: item.completed,
+      size: item.size,
+      unit: item.unit,
+      scaleId: item.scaleId ?? null,
+      scaleRev: item.scaleId ? String(item.scaleRev ?? '1') : null,
+      accepted: typeof item.accepted === 'boolean' ? item.accepted : null,
+      waitDays: Number.isFinite(item.waitDays) ? item.waitDays : null,
+      spill: item.spill ?? null,
+      reworked: typeof item.reworked === 'boolean' ? item.reworked : null,
+    });
+  }
+
   const lastReview = events.findLast((event) => event.reviewOf);
-  const now = Date.now();
   const start = lastReview?.at ?? periods[0]?.at;
   const limit = periods.at(-1)?.value;
-  const recent = refs.filter((item) => item.unit === limit?.unit && Date.parse(item.completed) >= now - 90 * DAY);
+  const activeScaleDesc = {
+    unit: limit?.unit ?? 'days',
+    scaleId: currentScale?.id ?? limit?.scaleId ?? null,
+    scaleRev: (currentScale?.id ?? limit?.scaleId) ? String(currentScale?.rev ?? limit?.scaleRev ?? '1') : null,
+  };
+  const inWindow = refs.filter((item) => {
+    const ts = Date.parse(item.completed);
+    return Number.isFinite(ts) && ts >= now - 90 * DAY && ts <= now + DAY;
+  });
+  const recent = inWindow.filter((item) => isScaleCompatible(item, activeScaleDesc));
+  const excludedIncompatible = inWindow.length - recent.length;
+
   const grouped = Map.groupBy(recent, (item) => item.size);
-  const groups = [...grouped].sort(([a], [b]) => a - b).map(([size, items]) => ({
-    size, firstPass: items.filter((item) => item.accepted).length, reviewed: items.length,
-    waitDays: Math.round(10 * items.reduce((sum, item) => sum + item.waitDays, 0) / items.length) / 10,
-    spill: items.every((item) => item.spill !== null) ? items.reduce((sum, item) => sum + item.spill, 0) : null,
-    reworked: items.filter((item) => item.reworked).length,
-    refs: items.map(({ id, title }) => ({ id, title })),
-  }));
-  const usual = recent.length && recent.filter((item) => item.accepted).length / recent.length;
+  const groups = [...grouped].sort(([a], [b]) => a - b).map(([size, items]) => {
+    const reviewedItems = items.filter((item) => typeof item.accepted === 'boolean');
+    const waitItems = items.filter((item) => Number.isFinite(item.waitDays));
+    const reworkedItems = items.filter((item) => typeof item.reworked === 'boolean');
+    const firstPass = reviewedItems.filter((item) => item.accepted).length;
+    const reviewed = reviewedItems.length;
+    return {
+      size,
+      ...(currentScale ? { sizeLabel: formatSize(size, { unit: limit?.unit, scale: currentScale }) } : {}),
+      firstPass,
+      reviewed,
+      total: items.length,
+      firstPassRate: reviewed ? Math.round((firstPass / reviewed) * 100) : null,
+      waitDays: waitItems.length ? Math.round(10 * waitItems.reduce((sum, item) => sum + item.waitDays, 0) / waitItems.length) / 10 : null,
+      waitKnown: waitItems.length,
+      spill: items.length && items.every((item) => item.spill !== null && item.spill !== undefined)
+        ? items.reduce((sum, item) => sum + item.spill, 0) : null,
+      reworked: reworkedItems.length ? reworkedItems.filter((item) => item.reworked).length : null,
+      reworkedKnown: reworkedItems.length,
+      refs: items.map(({ id, title, imported, link, source }) => ({
+        id,
+        title,
+        ...(imported ? { imported: true, source } : {}),
+        ...(link ? { link } : {}),
+      })),
+    };
+  });
+  const allReviewed = recent.filter((item) => typeof item.accepted === 'boolean');
+  const usual = allReviewed.length ? allReviewed.filter((item) => item.accepted).length / allReviewed.length : 0;
   const comparable = groups.findLast((group) => group.reviewed >= 2 && group.firstPass / group.reviewed >= usual);
+  const proposed = comparable?.size ?? limit?.n;
   const evidence = {
     window: { from: new Date(now - 90 * DAY).toISOString(), to: new Date(now).toISOString() },
-    groups, proposed: comparable?.size ?? limit?.n,
+    unit: limit?.unit ?? 'days',
+    ...(currentScale ? { scale: currentScale, proposedLabel: proposed != null ? formatSize(proposed, { unit: limit?.unit, scale: currentScale }) : null } : {}),
+    groups,
+    proposed,
+    usualRate: allReviewed.length ? Math.round(usual * 100) : null,
+    sampleCount: recent.length,
+    importedCount: recent.filter((item) => item.imported).length,
+    excludedIncompatible,
+    linkedLocalDuplicates,
     why: comparable ? 'The largest group with at least two comparable slices that met the usual first-pass rate.'
       : 'There are too few comparable slices to support a different limit.',
   };
-  const due = start && (now - Date.parse(start) >= 90 * DAY || completions.filter((at) => at > start).length >= 20);
-  return { incomplete, ...(groups.length ? { evidence } : {}), ...(due && Number.isFinite(limit?.n) ? { review: { window: lastReview?.id ?? periods[0].id, evidence } } : {}) };
+  const completionsSince = start ? completions.filter((at) => at > start && Date.parse(at) <= now + DAY).length : 0;
+  const daysSince = start ? Math.max(0, Math.floor((now - Date.parse(start)) / DAY)) : 0;
+  const due = Boolean(start && (now - Date.parse(start) >= 90 * DAY || completionsSince >= 20));
+  const reviewStatus = start ? {
+    due,
+    since: start,
+    daysSince,
+    completionsSince,
+    thresholdDays: 90,
+    thresholdCompletions: 20,
+    window: lastReview?.id ?? periods[0]?.id,
+  } : null;
+  return {
+    incomplete,
+    ...(reviewStatus ? { reviewStatus } : {}),
+    ...(groups.length || excludedIncompatible > 0 ? { evidence } : {}),
+    ...(due && Number.isFinite(limit?.n) ? { review: { window: lastReview?.id ?? periods[0].id, evidence } } : {}),
+  };
 }
 
-export function readSettingsHistory(dir, { before, allowanceOnly, entry } = {}) {
-  const { events, revision } = observed(dir);
+/** Pure preview helper: runs the exact outcomes reducer with candidate imported items and zero disk mutation. */
+export function previewOutcomesWithImport(dir, extraImported, { now = Date.now() } = {}) {
+  const { events, current } = observed(dir);
   const periods = allowances(events).map((event) => ({ ...event, reviews: [], grants: [] }));
-  const result = outcomes(dir, periods, events);
+  return outcomes(dir, periods, events, { now, currentScale: current.config.playbook?.scale ?? null, extraImported });
+}
+
+export function readSettingsHistory(dir, { before, allowanceOnly, entry, now } = {}) {
+  const { events, revision, current } = observed(dir);
+  const periods = allowances(events).map((event) => ({ ...event, reviews: [], grants: [] }));
+  const result = outcomes(dir, periods, events, { now: now ?? Date.now(), currentScale: current.config.playbook?.scale ?? null });
   const saved = events.filter((event) => event.via !== 'observed');
   const selected = entry && saved.find((event) => event.id === entry);
   const saves = saved.filter((event) => !allowanceOnly || event.changes.some((change) => change.path === '/allowance')).reverse();

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { addProject, defaultSettings, readProject, readRecord, saveRecord } from '../../src/server/store.js';
 import { projectId } from '../../src/server/http.js';
-import { commitSettings, prepareSettingsWrite } from '../../src/server/settings-log.js';
+import { commitSettings, prepareSettingsWrite, readSettingsHistory } from '../../src/server/settings-log.js';
 import { returnForRevision, totals } from '../../src/core/record.js';
 import { settings, tempDir, write } from '../server/helpers.js';
 import { call, finished, join, serve, VISITOR_ADDRESS, world } from './helpers.test.js';
@@ -262,4 +262,44 @@ test('twenty completions can bring forward the next review without supplying a f
   assert.equal(result.review.window, baseline.id);
   assert.equal(result.review.evidence.proposed, defaultSettings().allowance.n);
   assert.equal(result.periods[0].reviews.length, 0);
+});
+
+test('mock clock advances cleanly across the 90-day review window, explains sparse data, and opening review leaves allowance unchanged', async (t) => {
+  const review = { reply: 'Not enough slices yet. Keep current allowance.', changes: [], refused: [], notes: [] };
+  const { server, p, dir } = await world(t, { script: { setup: review } });
+  const url = `/api/projects/${p}`;
+  const start = (await get(server, url)).json;
+  const [baseline] = ledger(dir);
+  const t0 = Date.parse(baseline.at);
+
+  // At +45 days with 1 completion: review is not due yet.
+  const oneDone = new Date(t0 + 10 * 86_400_000).toISOString();
+  write(dir, {
+    '.playout/features/solo/record.json': { id: 'solo', title: 'Solo slice', stage: {}, created: oneDone, updated: oneDone, brief: { size: 'feature' } },
+    '.playout/features/solo/log.jsonl': [
+      { at: oneDone, op: 'hand-off', by: 'Mira', seat: 'product', args: { version: 'v1', size: 4, unit: 'days', spill: 0, released: false } },
+      { at: new Date(t0 + 12 * 86_400_000).toISOString(), op: 'accept', by: 'Lane', seat: 'engineering', args: { version: 'v1' } },
+    ].map((e) => JSON.stringify(e)).join('\n') + '\n',
+  });
+  const mid = readSettingsHistory(dir, { now: t0 + 45 * 86_400_000 });
+  assert.equal(mid.review, undefined);
+  assert.equal(mid.reviewStatus.due, false);
+  assert.equal(mid.reviewStatus.completionsSince, 1);
+  assert.match(mid.evidence.why, /too few comparable slices/i);
+
+  // At +91 days: review becomes due with one review window and sparse-data explanation.
+  const due = readSettingsHistory(dir, { now: t0 + 91 * 86_400_000 });
+  assert.equal(due.review.window, baseline.id);
+  assert.equal(due.reviewStatus.due, true);
+  assert.equal(due.review.evidence.proposed, start.settings.allowance.n);
+  assert.match(due.review.evidence.why, /too few comparable slices/i);
+
+  // Backdate baseline on disk so HTTP /setup { review: true } opens the review without changing the saved allowance.
+  baseline.at = at(-95);
+  fs.writeFileSync(file(dir, 'settings-log.jsonl'), JSON.stringify(baseline) + '\n');
+  const opened = await post(server, `${url}/setup`, { review: true });
+  assert.equal(opened.status, 200, opened.text);
+  const job = await finished(server, opened.json.job.id);
+  assert.equal(job.state, 'done', job.error);
+  assert.equal((await get(server, url)).json.settings.allowance.n, start.settings.allowance.n);
 });
