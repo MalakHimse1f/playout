@@ -77,6 +77,7 @@ function workerFailureMessage(failure) {
   }
   const detail = STAGE_DETAIL[failure?.method] ?? 'Grok Build SDK worker failed.';
   const reason = typeof cause?.message === 'string' && cause.message.trim() ? cause.message.trim() : null;
+  if (reason?.includes('sandboxing is not supported')) return `Grok Build cannot sandbox on this computer, so Playout did not run it. ${reason}`;
   return reason ? `${detail} ${reason}` : detail;
 }
 

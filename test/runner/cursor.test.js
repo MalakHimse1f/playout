@@ -64,17 +64,21 @@ test('Grok Build maps auto/default model to SDK default and classifies worker er
   assert.match(empty.error, /no text/i);
 });
 
-test('Grok Build real worker enforces tools:[], settingSources:[], and retries when sandboxing is unsupported', async (t) => {
-  const ok = await runRealWorkerWithStubSdk(t, 'sandbox-unsupported');
+test('Grok Build real worker enforces tools:[], settingSources:[] and the sandbox', async (t) => {
+  const ok = await runRealWorkerWithStubSdk(t, 'ok');
   assert.equal(ok.ok, true, ok.error);
   assert.deepEqual(JSON.parse(ok.text), {
-    prompt: 'system\n\nprompt',
+    prompt: ['system', 'prompt'].join('\n\n'),
     model: { id: 'default', params: [{ id: 'effort', value: 'low' }] },
-    sandboxEnabled: false,
-    createCalls: 2,
+    sandboxEnabled: true,
+    createCalls: 1,
   });
   assert.equal(ok.model, 'composer-2');
   assert.deepEqual(ok.usage, { input: 15, output: 5, reasoning: 1, cache_read: 3, cache_write: 2, total: 25 });
+
+  const unsupported = await runRealWorkerWithStubSdk(t, 'sandbox-unsupported');
+  assert.equal(unsupported.ok, false);
+  assert.match(unsupported.error, /cannot sandbox on this computer/);
 
   const auth = await runRealWorkerWithStubSdk(t, 'auth-fail');
   assert.equal(auth.ok, false);

@@ -101,19 +101,6 @@ function serializeRunResult(result) {
   return out;
 }
 
-function cursorSandboxUnsupported(cause) {
-  const seen = new Set();
-  let current = cause;
-  while (current && typeof current === 'object' && !seen.has(current)) {
-    seen.add(current);
-    if (typeof current.message === 'string' && current.message.includes('sandboxing is not supported')) {
-      return true;
-    }
-    current = current.cause;
-  }
-  return false;
-}
-
 function withTimeout(promise, ms) {
   let timer;
   return Promise.race([
@@ -164,7 +151,8 @@ async function runTextGenerate(req, controller) {
   }
   const boundStore = Object.assign(store, { persistRunEvents: false });
 
-  const runPrompt = async (sandboxEnabled) => {
+  // The sandbox is always on. Where the SDK cannot sandbox, the run fails: it is never retried without one.
+  const runPrompt = async () => {
     const options = {
       apiKey: req.apiKey,
       mode: 'agent',
@@ -174,7 +162,7 @@ async function runTextGenerate(req, controller) {
         cwd: req.cwd,
         store: boundStore,
         autoReview: false,
-        sandboxOptions: { enabled: sandboxEnabled },
+        sandboxOptions: { enabled: true },
         settingSources: [],
         enableAgentRetries: true,
       },
@@ -216,16 +204,7 @@ async function runTextGenerate(req, controller) {
   };
 
   try {
-    try {
-      return await runPrompt(true);
-    } catch (error) {
-      // The SDK may reject sandboxing in create or lazily in send (e.g. on Windows).
-      // Empty cwd, tools: [], and settingSources: [] keep the retry isolated from user projects.
-      if (!controller.cancelled && cursorSandboxUnsupported(error?.cause ?? error)) {
-        return await runPrompt(false);
-      }
-      throw error;
-    }
+    return await runPrompt();
   } finally {
     if (typeof store?.dispose === 'function') {
       await withTimeout(Promise.resolve(store.dispose()).catch(() => {}), DISPOSE_TIMEOUT_MS);
