@@ -1,0 +1,177 @@
+/* Device frame kit. Class prefix dv-. Everything is sized in em: 1em = 19.65 pt.
+   Uses the page's --bd --hair --f1 --f2 --t2 --t3 --spring --spring-d --glide --glide-d --sans --mono
+   when they exist and falls back to the same values when they do not. */
+
+.dv{
+  --dv-bd:var(--bd,#cfcfcf);--dv-hair:var(--hair,#e6e6e6);--dv-f1:var(--f1,#f7f7f7);--dv-f2:var(--f2,#ededed);
+  --dv-t2:var(--t2,#555);--dv-t3:var(--t3,#8c8c8c);--dv-wire:#dedede;
+  --dv-e:var(--spring,cubic-bezier(.3,1.35,.6,1));--dv-d:var(--spring-d,.55s);
+  --dv-fe:var(--glide,cubic-bezier(.22,1,.36,1));--dv-fd:var(--glide-d,.8s);
+  --dv-sans:var(--sans,"Geist","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif);
+  --dv-mono:var(--mono,"Geist Mono","Cascadia Mono","Cascadia Code",ui-monospace,Consolas,monospace);
+  position:relative;flex:none;box-sizing:content-box;
+  font-family:var(--dv-sans);font-weight:400;font-style:normal;line-height:1.25;letter-spacing:0;color:#000;text-align:left;
+  transition:width var(--dv-fd) var(--dv-fe),height var(--dv-fd) var(--dv-fe);
+}
+.dv [class*="dv-"]{box-sizing:border-box}
+.dv-swap{animation:dv-in .4s both}
+.dv-enter,.dv-new{animation:dv-in .4s both}
+.dv-gone{animation:dv-out .3s both;pointer-events:none}
+@keyframes dv-in{from{opacity:0}to{opacity:1}}
+@keyframes dv-out{from{opacity:1}to{opacity:0}}
+
+/* ---------- regions: the boxes the caller fills ---------- */
+.dv-slot{position:absolute;transition:left var(--dv-d) var(--dv-e),top var(--dv-d) var(--dv-e),width var(--dv-d) var(--dv-e),height var(--dv-d) var(--dv-e)}
+.dv-r-strip{z-index:2}
+.dv-region{position:relative;overflow:hidden;width:100%;height:100%}
+.dv-region.dv-gone{position:absolute;left:0;top:0}
+.dv-g{position:absolute;left:0;top:0;right:0;bottom:0;z-index:4;pointer-events:none}
+.dv-g.dv-gone{z-index:4}
+.dv-g-safe{position:absolute;border:.07em dashed var(--dv-t3)}
+.dv-g-res{position:absolute;border:.06em solid var(--dv-t3);background:repeating-linear-gradient(135deg,transparent 0 .34em,rgba(0,0,0,.2) .34em .4em)}
+.dv-g-res>s{position:absolute;left:.25em;bottom:.2em;max-width:calc(100% - .4em);overflow:hidden;white-space:nowrap;text-decoration:none;font:500 .46em/1.3 var(--dv-mono);color:#000;background:#fff;padding:0 .3em}
+
+/* ---------- kit-drawn overlays: status, home indicator, cameras ---------- */
+.dv-chrome{position:absolute;left:0;top:0;right:0;bottom:0;z-index:5;pointer-events:none}
+.dv-chrome.dv-under{z-index:0}
+.dv-cl{position:absolute;left:0;top:0;right:0;bottom:0}
+.dv-chrome>.dv-cl>i,.dv-hl>i{position:absolute;display:block;font-style:normal}
+.dv-at{position:absolute;width:0;height:0}
+.dv-at>b{position:absolute;left:0;top:0;transform:translate(-50%,-50%);white-space:nowrap;font:600 .8em/1 var(--dv-sans)}
+.dv-at>b.dv-sm{font-size:.62em}
+.dv-at>b.dv-and{font-weight:500;font-size:.72em}
+.dv-ring{border:.13em solid #000;border-radius:50%}
+.dv-batt{border:.1em solid #000;border-radius:.2em;background:linear-gradient(#000 0 0) left/70% 100% no-repeat}
+.dv-hi{height:.26em;border-radius:.13em;background:#000}
+.dv-island,.dv-cam{background:#000;border-radius:99em}
+.dv-ucam{border:.07em dashed var(--dv-t3);border-radius:50%}
+.dv-foldz{background:repeating-linear-gradient(135deg,transparent 0 .2em,rgba(0,0,0,.34) .2em .26em),#fff}
+.dv-foldl{min-width:.05em;min-height:.05em;background:repeating-linear-gradient(0deg,var(--dv-t3) 0 .35em,transparent .35em .6em)}
+.dv-foldl[style*="height:0.05"]{background:repeating-linear-gradient(90deg,var(--dv-t3) 0 .35em,transparent .35em .6em)}
+.dv-gap{background:var(--dv-f2)}
+.dv-app{border:.06em solid var(--dv-bd)}
+.dv-divh{background:#000;border-radius:.1em}
+.dv-deskfill{background:var(--dv-f2)}
+
+/* ---------- foldables: two rigid halves in 3D ---------- */
+.dv-stage{position:absolute;width:0;height:0;transform-style:preserve-3d;transform-origin:0 0;transition:left var(--dv-fd) var(--dv-fe),top var(--dv-fd) var(--dv-fe),transform var(--dv-fd) var(--dv-fe)}
+.dv-rig,.dv-half{position:absolute;left:0;top:0;width:0;height:0;transform-style:preserve-3d;transform-origin:0 0}
+/* the turn of the device springs; the hinge springs only when it stops part-way, so the halves never swing through closed or flat */
+.dv-rig{transition:transform var(--dv-d) var(--dv-e)}
+.dv-half{transition:transform var(--dv-fd) var(--dv-fe)}
+.dv-mid .dv-half{transition:transform var(--dv-d) var(--dv-e)}
+.dv-f{position:absolute;background:#fff;backface-visibility:hidden;-webkit-backface-visibility:hidden}
+.dv-host{position:absolute;overflow:hidden}
+.dv-de{position:absolute;border:.06em solid var(--dv-bd);pointer-events:none}
+.dv-de-a{border-right:0}
+.dv-de-b{border-left:0}
+.dv-span{backface-visibility:hidden;-webkit-backface-visibility:hidden;pointer-events:none}
+.dv-span .dv-slot{pointer-events:auto}
+.dv-span::after{content:"";position:absolute;left:0;top:0;right:0;bottom:0;border:.06em solid var(--dv-bd);border-radius:inherit;pointer-events:none;z-index:6}
+.dv-span:empty::after{display:none}
+.dv-l{position:absolute;left:50%;top:50%}
+.dv-ol{position:absolute;left:0;top:0;right:0;bottom:0;border:.15em solid #000;pointer-events:none}
+.dv-ol-fa{border-right-width:0}
+.dv-ol-fb{border-left-width:0}
+.dv-ol-ba{border-left-width:.07em}
+.dv-ol-bb{border-right-width:.07em}
+.dv-hw{position:absolute;left:0;top:0;right:0;bottom:0;pointer-events:none}
+.dv-hl{position:absolute;left:0;top:0;right:0;bottom:0}
+.dv-w{position:absolute;left:0;top:0;transform-origin:0 0;background:var(--dv-f2);border-top:.15em solid #000;border-bottom:.15em solid #000;backface-visibility:hidden;-webkit-backface-visibility:hidden}
+.dv-wh{border-top-width:.07em;border-bottom-width:.07em}
+.dv-wm{position:absolute;top:50%;height:.5em;margin-top:-.25em;font-style:normal}
+.dv-wm-btn{background:#000;border-radius:.12em}
+.dv-wm-flush{background:#fff;border:.08em solid #000;border-radius:.25em}
+.dv-wm-port{background:#fff;border:.09em solid #000;border-radius:.3em;height:.62em;margin-top:-.31em}
+.dv-tab{position:absolute;left:0;top:0;transform-origin:0 0;background:#000;font-style:normal}
+.dv-sp{position:absolute;background:var(--dv-f2);border:.1em solid #000;backface-visibility:hidden;-webkit-backface-visibility:hidden}
+.dv-sps{left:0;top:0;transform-origin:0 0}
+.dv-crease{position:absolute;background:#fff;backface-visibility:hidden;-webkit-backface-visibility:hidden;pointer-events:none}
+.dv-plat{border:.1em solid #000;background:#fff}
+.dv-lens{border:.1em solid #000;border-radius:50%;background:radial-gradient(circle,#000 0 30%,#fff 32% 100%)}
+.dv-flash{border-radius:50%;background:#000}
+.dv-flash.dv-open{background:#fff;border:.08em solid #000}
+.dv-mic{background:#000;border-radius:.1em}
+
+/* ---------- slabs: iPhone, iPad ---------- */
+.dv-b2{position:absolute;left:50%;top:50%;background:#fff;box-shadow:inset 0 0 0 .15em #000;transition:transform var(--dv-d) var(--dv-e)}
+.dv-disp{position:absolute;overflow:hidden;background:#fff}
+.dv-disp::after{content:"";position:absolute;left:0;top:0;right:0;bottom:0;border:.06em solid var(--dv-bd);border-radius:inherit;pointer-events:none;z-index:7}
+.dv-ipwin{position:absolute;z-index:2;overflow:hidden;background:#fff;box-shadow:0 0 0 .1em #000;transition:left var(--dv-d) var(--dv-e),top var(--dv-d) var(--dv-e),width var(--dv-d) var(--dv-e),height var(--dv-d) var(--dv-e)}
+.dv-ipctl{position:absolute;z-index:6;display:flex;gap:.36em;pointer-events:none}
+.dv-ipctl>i{display:block;width:.58em;height:.58em;border:.08em solid #000;border-radius:50%;background:#fff}
+.dv-grip{position:absolute;z-index:6;right:.32em;bottom:.32em;width:.8em;height:.8em;border-right:.12em solid #000;border-bottom:.12em solid #000;border-radius:0 0 .7em 0;pointer-events:none}
+
+/* ---------- windows: browser, macOS, Windows 11 ---------- */
+.dv-win{position:absolute;overflow:hidden;background:#fff;transition:left var(--dv-d) var(--dv-e),top var(--dv-d) var(--dv-e),width var(--dv-d) var(--dv-e),height var(--dv-d) var(--dv-e)}
+.dv-win::after{content:"";position:absolute;left:0;top:0;right:0;bottom:0;border:.15em solid #000;border-radius:inherit;pointer-events:none;z-index:8}
+.dv-bar{position:absolute;z-index:3;transition:left var(--dv-d) var(--dv-e),top var(--dv-d) var(--dv-e),width var(--dv-d) var(--dv-e),height var(--dv-d) var(--dv-e)}
+.dv-bar>.dv-cl,.dv-above>.dv-cl{display:flex;align-items:center}
+.dv-cl i,.dv-cl em,.dv-cl u{font-style:normal;text-decoration:none;display:block;flex:none}
+.dv-cl em{flex:1 1 0;min-width:0}
+.dv-cl b,.dv-cl span{white-space:nowrap}
+.dv-ic{position:relative;width:1em;height:1em}
+.dv-ic.dv-xs{width:.7em;height:.7em}
+.dv-ic-o{border:.09em solid #000;border-radius:50%}
+.dv-ic-sq{border:.09em solid #000;border-radius:.24em}
+.dv-ic-dots{background:radial-gradient(circle,#000 0 .09em,transparent .1em) 50% 18%/100% .3em no-repeat,radial-gradient(circle,#000 0 .09em,transparent .1em) 50% 50%/100% .3em no-repeat,radial-gradient(circle,#000 0 .09em,transparent .1em) 50% 82%/100% .3em no-repeat}
+.dv-ic-more{background:radial-gradient(circle,#000 0 .09em,transparent .1em) 15% 50%/.3em 100% no-repeat,radial-gradient(circle,#000 0 .09em,transparent .1em) 50% 50%/.3em 100% no-repeat,radial-gradient(circle,#000 0 .09em,transparent .1em) 85% 50%/.3em 100% no-repeat}
+.dv-ic-burger{background:linear-gradient(#000 0 0) 50% 24%/.8em .09em no-repeat,linear-gradient(#000 0 0) 50% 50%/.8em .09em no-repeat,linear-gradient(#000 0 0) 50% 76%/.8em .09em no-repeat}
+.dv-ic-back::before{content:"";position:absolute;left:.38em;top:.26em;width:.46em;height:.46em;border-left:.09em solid #000;border-bottom:.09em solid #000;transform:rotate(45deg)}
+.dv-ic-side{border:.09em solid #000;border-radius:.22em;background:linear-gradient(#000 0 0) 34% 0/.09em 100% no-repeat}
+
+/* browser */
+.dv-tabs{background:var(--dv-f2);border-bottom:.06em solid var(--dv-bd)}
+.dv-tabs>.dv-cl{align-items:flex-end;padding:0 .5em;gap:.4em}
+.dv-btab{height:1.73em;padding:0 .7em;display:flex!important;align-items:center;background:#fff;border:.06em solid var(--dv-bd);border-bottom:0;border-radius:.5em .5em 0 0;margin-bottom:-.06em}
+.dv-btab>u{width:62%;height:.42em;border-radius:.21em;background:var(--dv-wire)}
+.dv-plus{width:.7em;height:.7em;margin:0 0 .52em .2em;background:linear-gradient(#000 0 0) 50% 50%/100% .09em no-repeat,linear-gradient(#000 0 0) 50% 50%/.09em 100% no-repeat}
+.dv-tool{border-bottom:.06em solid var(--dv-bd);background:#fff}
+.dv-tool>.dv-cl{padding:0 .6em;gap:.5em}
+.dv-url{flex:1 1 0!important;min-width:0;height:1.6em;padding:0 .8em;display:flex!important;align-items:center;border:.06em solid var(--dv-bd);border-radius:.8em;background:var(--dv-f1)}
+.dv-url>u{width:min(46%,9em);height:.42em;border-radius:.21em;background:var(--dv-wire)}
+
+/* macOS */
+.dv-above{position:absolute;background:#fff;border:.06em solid var(--dv-bd);border-radius:.3em;transition:width var(--dv-d) var(--dv-e)}
+.dv-above>.dv-cl{padding:0 .7em;gap:.75em;font-size:.66em;line-height:1;overflow:hidden}
+.dv-above b{font-weight:700}
+.dv-mb-logo{width:.85em;height:.85em;border-radius:.2em;background:#000}
+.dv-macside{z-index:0;background:var(--dv-f1);border-right:.06em solid var(--dv-bd)}
+.dv-maclights{z-index:4}
+.dv-lights{display:flex!important;gap:.41em;margin-left:1.02em}
+.dv-lights>i{width:.61em;height:.61em;border:.08em solid #000;border-radius:50%;background:#fff}
+.dv-mactool{border-bottom:.06em solid var(--dv-hair)}
+.dv-mactool>.dv-cl{padding:0 .8em 0 .6em;gap:.6em}
+.dv-ttl{font:600 .74em/1 var(--dv-sans);overflow:hidden;text-overflow:ellipsis}
+.dv-seg{display:flex!important;height:1.42em;border:.06em solid var(--dv-bd);border-radius:.45em;overflow:hidden}
+.dv-seg>u{width:2.1em;border-right:.06em solid var(--dv-bd)}
+.dv-seg>u:first-child{background:var(--dv-f2)}
+.dv-seg>u:last-child{border-right:0}
+.dv-search{width:9em;height:1.42em;padding:0 .6em;display:flex!important;align-items:center;border:.06em solid var(--dv-bd);border-radius:.71em;background:var(--dv-f1)}
+.dv-search>u{width:55%;height:.4em;border-radius:.2em;background:var(--dv-wire)}
+.dv-search.dv-sq{width:1.42em;padding:0;border-radius:50%}
+.dv-search.dv-sq>u{display:none}
+
+/* Windows 11 */
+.dv-wintitle{background:var(--dv-f1)}
+.dv-appico{width:.81em;height:.81em;margin-left:.81em;border:.09em solid #000;border-radius:.16em}
+.dv-wtitle{margin-left:.81em;font-size:.61em;line-height:1}
+.dv-wtitle>b{font-weight:400}
+.dv-capt{width:2.34em;align-self:stretch;display:flex!important;align-items:center;justify-content:center}
+.dv-c-min{width:.52em;height:.07em;background:#000}
+.dv-c-max{width:.52em;height:.52em;border:.07em solid #000}
+.dv-c-x{width:.6em;height:.6em;background:linear-gradient(45deg,transparent 46%,#000 46% 54%,transparent 54%),linear-gradient(-45deg,transparent 46%,#000 46% 54%,transparent 54%)}
+.dv-wincmd{border-bottom:.06em solid var(--dv-hair);background:#fff}
+.dv-wincmd>.dv-cl{padding:0 .7em;gap:.7em}
+.dv-winpane{z-index:0;background:var(--dv-f1);border-right:.06em solid var(--dv-bd)}
+.dv-winpane>.dv-cl{align-items:flex-end}
+.dv-setting{display:flex!important;align-items:center;gap:.6em;width:100%;height:2.44em;padding-left:.72em;border-top:.06em solid var(--dv-hair)}
+.dv-setting.dv-icon{padding-left:.72em}
+.dv-setting>span{font-size:.66em;line-height:1}
+.dv-setting>span>b{font-weight:400}
+
+/* the inner camera of a foldable is behind the display: shown only with guides on */
+.dv:not(.dv-guides) .dv-ucam{display:none}
+
+/* the flat-state layer does not fold, so it leaves quickly when a fold starts */
+.dv-span>.dv-gone{animation-duration:.14s}
