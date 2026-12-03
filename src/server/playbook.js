@@ -544,7 +544,7 @@ export function createPlaybookPackage() {
           const project = helpers.projectOf(dir);
           const check = helpers.checkBaseAndRequest({
             dir,
-            scope: 'playbook-proposals',
+            scope: 'project',
             requestId: body.requestId,
             payload: { op: 'createProposal', body },
             base: body.base,
@@ -603,7 +603,7 @@ export function createPlaybookPackage() {
           writePlaybookProposals(dir, proposals);
           const response = { proposal, trial, revision: project.revision };
           if (body.requestId) {
-            helpers.saveRequestReceipt(dir, 'playbook-proposals', {
+            helpers.saveRequestReceipt(dir, 'project', {
               requestId: body.requestId,
               payloadHash: check.payloadHash,
               op: 'createProposal',
@@ -632,7 +632,7 @@ export function createPlaybookPackage() {
 
           const check = helpers.checkBaseAndRequest({
             dir,
-            scope: `playbook-proposal:${proposal.id}`,
+            scope: 'project',
             requestId: body.requestId,
             payload: { op: 'approveProposal', id: proposal.id, outcome: body.outcome ?? 'approve', part: body.part ?? 'all', reason: body.reason ?? '' },
             base: body.base,
@@ -692,7 +692,7 @@ export function createPlaybookPackage() {
             proposal: { ...proposal, readyToApply: ownership.ok, missingApprovals: ownership.missing },
           };
           if (body.requestId) {
-            helpers.saveRequestReceipt(dir, `playbook-proposal:${proposal.id}`, {
+            helpers.saveRequestReceipt(dir, 'project', {
               requestId: body.requestId,
               payloadHash: check.payloadHash,
               op: 'approveProposal',

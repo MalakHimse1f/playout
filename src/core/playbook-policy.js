@@ -1357,7 +1357,8 @@ export function playbookRenderExtension() {
       }
       return out;
     },
-    backlogFields(record, project, _backlog, _context, opts) {
+    backlogFields(record, project, backlog, _context, opts = {}) {
+      if (opts._inMapWorkOrders) return {};
       const effectiveProject = R.settingsForSlice(record, project, opts);
       const playbook = R.effectivePlaybook(record, effectiveProject, opts);
       const extra = {};
@@ -1366,7 +1367,7 @@ export function playbookRenderExtension() {
       const answers = R.slotAnswers(record);
       if (Object.keys(answers).length) extra.slot_answers = answers;
       if (playbook.outputs && Object.keys(playbook.outputs).length) {
-        extra.mapped_outputs = mapWorkOrders(record, effectiveProject, opts);
+        extra.mapped_outputs = mapWorkOrders(record, effectiveProject, { ...opts, backlog });
       }
       return extra;
     },
@@ -1406,7 +1407,7 @@ export function mapWorkOrders(record, project = {}, opts = {}) {
 
   let rawItems = [];
   if (record?.stage?.plan?.orders?.length) {
-    const backlog = renderBacklog(record, effectiveProject, opts);
+    const backlog = opts.backlog ?? renderBacklog(record, effectiveProject, { ...opts, _inMapWorkOrders: true });
     rawItems = backlog.work_orders.map((wo) => {
       const scenarioSlots = Object.values(answers).filter((a) => a.scopeId === 'slice-1' || a.scopeId === wo.scenario);
       const criteria = wo.given ? `Given ${wo.given}\nWhen ${wo.when}\nThen ${wo.then}` : wo.goal;
