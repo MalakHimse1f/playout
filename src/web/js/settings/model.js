@@ -2,6 +2,7 @@
 // how it is undone, how pending changes move onto a file that changed meanwhile, and how the file is written.
 // Pure: no DOM, no server.
 
+import { formatMinutes, isAgentTime } from '/core/sizing.js';
 import { flagName, providerName, targetName, templateName } from '../steps/common.js';
 import { basisProblem, stampOf } from './rules.js';
 
@@ -162,8 +163,8 @@ function fields(base, draft) {
     { sec: 'about', path: ['repo'], label: 'Repository', say: (v) => (v === null || v === undefined || v === '' ? 'None' : v === '.' ? 'The project folder' : v) },
     { sec: 'platforms', path: ['order'], label: 'Drawn first', say: (v, c) => (v ?? []).map((id) => targetName(id, c.kits)).join(', then '), common: true },
     ...ids.map((id) => ({ sec: 'platforms', path: ['targets', id], label: (c) => targetName(id, c.kits), say: (v, c) => targetText(v, c.kits) })),
-    { sec: 'allowance', path: ['allowance', 'n'], label: 'Allowance', say: (v, c, s) => (v === undefined ? 'No limit' : `${v} ${s.unit ?? 'days'}`) },
-    { sec: 'allowance', path: ['unit'], label: 'Unit', say: text },
+    { sec: 'allowance', path: ['allowance', 'n'], label: 'Allowance', say: (v, c, s) => (v === undefined ? 'No limit' : isAgentTime(s.unit) ? formatMinutes(v) : `${v} ${s.unit ?? 'days'}`) },
+    { sec: 'allowance', path: ['unit'], label: 'Sizing mode', say: (v) => (isAgentTime(v) ? 'Agent time' : text(v)) },
     { sec: 'allowance', path: ['allowance', 'route'], label: 'How the number was arrived at', say: (v) => ({ words: 'The team’s own words', preset: 'A preset', history: 'The team’s history' })[v] ?? text(v) },
     { sec: 'allowance', path: ['allowance', 'basis'], label: 'Basis', say: text },
     { sec: 'allowance', path: ['allowance', 'by'], label: 'Set by', say: text, minor: true },

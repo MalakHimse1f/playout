@@ -130,6 +130,8 @@
 .sco-ships b { font-weight: 600; }
 .sco-ships em { font: 600 12px var(--mono); font-style: normal; }
 .sco-ships small { grid-column: 1 / -1; font-size: var(--fs-xs); color: var(--t3); }
+.sco-tok { font: 500 var(--fs-xs) var(--mono); color: var(--t3); }
+.sco-tok-line { font: 500 var(--fs-xs) var(--mono); color: var(--t2); margin: 4px 0 6px; }
 .sco-mv { display: flex; flex-wrap: wrap; gap: 6px; }
 
 @container center (max-width: 760px) {
