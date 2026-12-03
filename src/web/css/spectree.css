@@ -1,0 +1,79 @@
+/* Decide, left pane: the spec as it builds. Background, then Given, When and Then in the spec's own mono
+   type, threaded through one dot per line. A line unfolds as it arrives; selected is a fill. */
+
+.spt-tree { padding: 2px 8px 12px; overflow-x: hidden; }
+
+/* every line: a row of the tree that can fold to nothing */
+.spt-n { position: relative; display: grid; grid-template-rows: 1fr; flex: none;
+  transition: grid-template-rows var(--spring-d) var(--spring), opacity var(--fade) var(--soft), transform var(--glide-d) var(--glide), filter var(--fade), margin var(--spring-d) var(--soft); }
+.spt-in { min-height: 0; overflow: hidden; }
+.spt-n.spt-entering, .spt-n.spt-leaving { grid-template-rows: 0fr; opacity: 0; transform: translateX(-14px); filter: blur(6px); margin-top: 0; }
+.spt-n.spt-leaving { pointer-events: none; transition: grid-template-rows .42s var(--soft) .08s, opacity .3s, transform .4s var(--soft), filter .3s, margin .4s; }
+.spt-n > .cp-badge { top: 5px; right: 6px; width: 20px; height: 20px; font-size: 8px; }
+.spt-n:has(> .cp-badge) .spt-row { padding-right: 34px; }
+.spt-n > .dc-badge { position: absolute; top: 6px; right: 6px; }
+.spt-n:has(> .dc-badge) .spt-row { padding-right: 38px; }
+
+.spt-feat p { font: 400 12px/1.5 var(--mono); padding: 8px 8px 2px; color: var(--t2); }
+.spt-feat b, .spt-tree .gk { font-family: var(--mono); font-weight: 500; color: var(--ink); }
+.spt-head h4 { display: flex; align-items: baseline; gap: 8px; margin: 0; padding: 12px 8px 4px; font-size: 12px; font-weight: 600; }
+.spt-head h4 em { margin-left: auto; font: 500 var(--fs-2xs)/1 var(--mono); font-style: normal; color: var(--t3); }
+.spt-note p { padding: 8px; }
+.spt-rule hr { border: 0; height: 1px; margin: 8px 8px 0; background: var(--hair); }
+
+/* the Given a run of scenarios shares */
+.spt-given { margin-top: 9px; }
+.spt-given p { font: 400 12px/1.45 var(--mono); color: var(--t2); padding: 5px 8px 3px 46px; text-indent: -38px; }
+.spt-gt { border-radius: 3px; padding: 0 2px; margin-left: -2px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.spt-given.spt-changed .spt-gt { animation: spt-rewrite 1.6s var(--soft); }
+@keyframes spt-rewrite { 0%, 30% { background: var(--ink); color: var(--paper); } 100% { background: transparent; } }
+
+/* a line with a dot: a fact, a scenario */
+.spt-row { position: relative; display: block; width: 100%; text-align: left; padding: 6px 8px 6px 30px; border-radius: 7px; font: 400 12px/1.45 var(--mono); color: var(--t2); transition: background var(--fast), color var(--fast), transform var(--spring-d) var(--spring); }
+.spt-row:hover { background: var(--f1); }
+.spt-row:active { transform: scale(.985); }
+.spt-row.on, .spt-row.on:hover { background: var(--f2); color: var(--ink); }
+.spt-row.spt-shut { cursor: default; }
+.spt-row.spt-shut:hover { background: transparent; }
+.spt-row:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+/* the thread the dots hang on, under the dots: a drawn line, the same for every line of the tree */
+.spt-fact .spt-in, .spt-scn .spt-in { position: relative; }
+.spt-fact .spt-in::before, .spt-scn .spt-in::before { content: ""; position: absolute; left: 14px; top: 0; bottom: 0; width: 1px; background: var(--bd); }
+.spt-dot { position: absolute; z-index: 1; left: 8.5px; top: 9px; width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--t3); background: var(--paper); transition: background var(--fast), border-color var(--fast); }
+.spt-dot[data-s="done"] { background: var(--ink); border-color: var(--ink); }
+.spt-dot[data-s="done"]::after { content: ""; position: absolute; left: 2.6px; top: .6px; width: 3px; height: 5.6px; border: solid var(--paper); border-width: 0 1.5px 1.5px 0; transform: rotate(42deg); }
+.spt-dot[data-s="cur"] { border-color: var(--ink); }
+.spt-dot[data-s="cur"]::after { content: ""; position: absolute; inset: 2px; border-radius: 50%; background: var(--ink); animation: spt-breathe 1s ease-in-out infinite alternate; }
+.spt-dot[data-s="asked"] { border-style: dashed; border-color: var(--ink); }
+.spt-dot[data-s="off"] { border-style: dashed; }
+.spt-dot[data-s="conv"] { border-radius: 3px; background: var(--f2); }
+@keyframes spt-breathe { from { transform: scale(.35); } to { transform: scale(1); } }
+.spt-n.spt-landed .spt-dot { animation: spt-land .8s var(--spring); }
+@keyframes spt-land { 0% { transform: scale(2.6); } }
+
+.spt-body, .spt-w, .spt-sub { display: block; min-width: 0; overflow-wrap: anywhere; }
+.spt-a { color: var(--ink); }
+.spt-a.spt-soft { color: var(--t3); }
+.spt-tags { display: inline; }
+.spt-tags .tag { margin-left: 5px; }
+.spt-off .spt-row { color: var(--t3); }
+.spt-conv .spt-row { font-family: var(--sans); font-size: var(--fs-s); }
+.spt-sub { font-size: var(--fs-xs); color: var(--t3); }
+
+/* Then unfolds under its When */
+.spt-then { display: grid; grid-template-rows: 0fr; opacity: 0; filter: blur(5px); transform: translateY(-4px); transition: grid-template-rows var(--spring-d) var(--spring), opacity var(--fade), filter var(--fade), transform var(--spring-d) var(--spring), color var(--fade); color: var(--ink); }
+.spt-then.on { grid-template-rows: 1fr; opacity: 1; filter: none; transform: none; }
+.spt-then-in { display: block; min-height: 0; overflow: hidden; padding-left: 12px; }
+.spt-then.on .spt-then-in { padding-top: 2px; }
+.spt-then.spt-try, .spt-then.spt-try .gk { color: var(--t3); }
+
+.spt-count { padding: 10px 16px 11px; border-top: 1px solid var(--hair); font-size: 12px; color: var(--t2); display: flex; flex-direction: column; gap: 7px; flex: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .spt-n, .spt-then, .spt-row, .spt-dot { transition: none; }
+  .spt-dot[data-s="cur"]::after, .spt-given.spt-changed .spt-gt, .spt-n.spt-landed .spt-dot { animation: none; }
+}
+@media (pointer: coarse) {
+  .spt-row { padding-top: 11px; padding-bottom: 11px; }
+  .spt-dot { top: 14px; }
+}
