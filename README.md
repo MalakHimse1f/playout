@@ -33,6 +33,8 @@ A project is a folder with a `.playout/` folder in it. Three files there are you
 | `AGENTS.md` | How your team wants specs made, and what agents must stop and ask about. |
 | `playout.json` | Targets and their states, the component kit, the allowance, the playbook, which agent and model runs each stage, and the commands that build, test and screenshot the app. A spec template of your own is a file in `.playout/` that `playbook.template` names; set-up can write one under `.playout/templates/`. |
 
+The allowance is the most one slice may cost. A new project starts with a default, and the app says so until someone changes it. A changed number is saved only with a line that says what it is based on.
+
 A project can point at a repository or have none. With a repository, the first stage reads it and says what it found; without one, everything is marked as assumed. Features live in `.playout/features/<id>/`: the record, its log, and `out/` with the spec, the `.feature` file, the work orders and the wireframes.
 
 You can also set a project up by saying how your team works ("we write user stories, not Gherkin; nothing ships without a privacy sign-off"). An agent proposes the changes and you apply them.
@@ -123,7 +125,7 @@ vendor/spec-kit/      Spec Kit's specify and clarify prompts and its spec templa
 docs/ARCHITECTURE.md  the contracts between the parts
 ```
 
-Playout keeps its own small files (the list of projects, the seats people picked) in `~/.playout`. Set `PLAYOUT_HOME` to keep them somewhere else.
+Playout keeps its own small files (the list of projects, the seats people picked, and `providers.json` if you add agents of your own) in `~/.playout`. Set `PLAYOUT_HOME` to keep them somewhere else.
 
 ## Tests
 
