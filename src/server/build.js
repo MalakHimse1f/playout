@@ -1,6 +1,7 @@
 // Hands the work orders to coding agents, wave by wave, in the project's repository.
 import path from 'node:path';
 
+import { behaviorCorrectionHold } from '../core/record.js';
 import { STAGES } from '../core/shapes.js';
 import { SIZING_METHOD, classifyOrderKind, measuredTokens } from '../core/sizing.js';
 import { featureBuildSummary } from '../core/targets.js';
@@ -231,6 +232,8 @@ async function checksFail(ctx) {
  *   open: { orders: string[], why: string }[], stopped: null|{ orders: string[], why: string }, entries: object[] }>}
  */
 export async function runBuild(ctx, { orders: wanted, standIn = false } = {}) {
+  const correctionHold = behaviorCorrectionHold(ctx.record);
+  if (correctionHold) throw new Error(correctionHold);
   const core = await useCore(ctx);
   const orders = ctx.record.stage.plan?.orders;
   if (!orders) throw new Error('there are no work orders yet: run the pipeline up to "plan" first');

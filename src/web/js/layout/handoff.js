@@ -112,7 +112,8 @@ export function createSide({ ctx, el, onComment, onSendBack, onExport, acts }) {
 
   function readyRow(view, l) {
     const items = l.pass ? [] : commentWords(view.record, l.detail).split('; ');
-    const comments = l.id === 'comments' ? view.record.comments.filter((c) => c.state === 'open') : [];
+    const comments = l.id === 'comments' ? view.record.comments.filter((c) => c.state === 'open')
+      .sort((a, b) => Number(b.on.kind === 'slice') - Number(a.on.kind === 'slice')) : [];
     const fix = l.id === 'open' && /question is open on/.test(l.detail) ? ['backlog', 'Fix in the backlog']
       : l.id === 'allowance' && isSingle(view.record) ? ['decide', 'Fix in Decide'] : FIX[l.id];
     return h(`li.sp-check${l.pass ? '.pass' : '.fail'}`, { data: { check: l.id }, title: l.pass ? l.detail : null },

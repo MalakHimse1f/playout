@@ -1488,6 +1488,8 @@ function createApp({ share, deps }) {
 
     build(request) {
       const { project, record } = about(request);
+      const correctionHold = R.behaviorCorrectionHold(record);
+      if (correctionHold) throw conflict(correctionHold);
       const { orders = null } = request.body;
       if (orders !== null && (!Array.isArray(orders) || !orders.length || !orders.every((o) => typeof o === 'string'))) {
         throw bad('"orders" is a list of work order ids; leave it out to build every open one.');

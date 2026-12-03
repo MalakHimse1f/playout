@@ -90,3 +90,33 @@ test('build takes --order, more than once', (t) => {
   assert.match(waiting.stderr, /"third" waits for "second"/);
   assert.match(playout('build', dir, 'remind', '--order', 'first', '--order', 'nope').stderr, /no work order "nope"/);
 });
+
+test('build cannot start while a visitor behavior correction awaits approval or product review', (t) => {
+  useHome(t);
+  const dir = tempDir(t);
+  const config = path.join(dir, 'routing.json');
+  write(dir, { 'routing.json': { build: { provider: 'test-no-agent', mode: 'invalid-if-reached' } } });
+  assert.equal(playout('init', dir).status, 0);
+  assert.equal(playout('new', dir, '--brief', 'Add reminders', '--id', 'remind').status, 0);
+  const file = path.join(dir, '.playout', 'features', 'remind', 'record.json');
+  const record = JSON.parse(fs.readFileSync(file, 'utf8'));
+  record.stage.plan = { orders: [{ id: 'setup', waits: [] }] };
+  record.profilePendingCorrection = { status: 'pending' };
+  record.assumptionResolutions = { items: [{ action: 'correct', changesProductBehavior: true }] };
+  fs.writeFileSync(file, JSON.stringify(record));
+  const pending = playout('build', dir, 'remind', '--config', config);
+  assert.equal(pending.status, 1);
+  assert.match(pending.stderr, /Waiting for profile correction/);
+
+  record.profilePendingCorrection.status = 'applied';
+  record.comments.push({ on: { kind: 'slice', ref: 'abc' }, state: 'open' });
+  fs.writeFileSync(file, JSON.stringify(record));
+  const review = playout('build', dir, 'remind', '--config', config, '--order', 'setup', '--all');
+  assert.equal(review.status, 1);
+  assert.match(review.stderr, /Product must review the correction before work can start/);
+
+  record.comments[0].state = 'settled';
+  fs.writeFileSync(file, JSON.stringify(record));
+  const settled = playout('build', dir, 'remind', '--config', config);
+  assert.match(settled.stderr, /mode "invalid-if-reached" is unknown/);
+});

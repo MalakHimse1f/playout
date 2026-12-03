@@ -179,7 +179,7 @@ export function commitProfileRevision(
     who,
     reason,
     proposalId = null,
-    featureRecord = null,
+    prepareFeatureRecord,
     extraFiles = [],
     affected = [],
     afterFiles,
@@ -188,6 +188,7 @@ export function commitProfileRevision(
   recoverTransactions(dir);
   const current = readCurrentPointer(dir);
   const currentDigest = current?.digest ?? null;
+  const proposal = proposalId ? readProposal(dir, proposalId) : null;
 
   const { date: _ignoreDate, digest: _ignoreDigest, parentDigest: _ignoreParent, ...logicalProfile } = normalizeProfile(rawProfile, { computeDigest: false });
   const payload = {
@@ -195,7 +196,7 @@ export function commitProfileRevision(
     proposalId: proposalId ?? null,
     reason: reason ?? rawProfile?.reason ?? null,
     logicalHash: hashRequestPayload(logicalProfile),
-    featureId: featureRecord?.id ?? null,
+    featureId: proposal?.featureId ?? null,
   };
   let payloadHash = null;
   if (requestId !== undefined) {
@@ -217,7 +218,6 @@ export function commitProfileRevision(
     }
   }
 
-  const proposal = proposalId ? readProposal(dir, proposalId) : null;
   if (proposalId && proposal?.status !== 'open') {
     throw new HttpError(409, 'That proposal is already closed.');
   }
@@ -249,11 +249,13 @@ export function commitProfileRevision(
 
   const diff = diffProfiles(prevRev?.profile ?? null, prepared.profile);
   const impact = readProjectImpact(dir, diff, prepared.profile);
+  const featureRecord = prepareFeatureRecord?.(prepared.profile) ?? null;
   const response = {
     profile: prepared.profile,
     pointer: prepared.pointer,
     diff,
     impact,
+    ...(featureRecord?.returnedForRevision ? { returnedForRevision: true } : {}),
   };
 
   commitTransaction(dir, {

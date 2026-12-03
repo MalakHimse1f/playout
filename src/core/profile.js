@@ -23,6 +23,21 @@ export const MAX_ENVELOPE_BYTES = 512 * 1024;
 export const DEFAULT_HANDOVER_MAX_AGE_DAYS = 30;
 export const DEFAULT_FRESHNESS_INTERVAL_MS = 15 * 60 * 1000;
 
+const ASSUMPTION_SECTIONS = {
+  stack: 'stack',
+  designSystem: 'designSystem',
+  navigation: 'navigation',
+  convention: 'conventions',
+  conventions: 'conventions',
+  risk: 'riskAreas',
+  riskArea: 'riskAreas',
+  riskAreas: 'riskAreas',
+  component: 'catalog',
+  catalog: 'catalog',
+};
+
+export const profileSectionForAssumption = (kind) => Object.hasOwn(ASSUMPTION_SECTIONS, kind) ? ASSUMPTION_SECTIONS[kind] : null;
+
 export const INTERVIEW_QUESTIONS = [
   {
     id: 'platforms',

@@ -334,7 +334,11 @@ test('transactional acceptance: confirms/corrects with name, crash+retry yields 
   });
   assert.equal(applyVisitorProp.status, 200, applyVisitorProp.text);
   const rev2 = applyVisitorProp.json.profile;
-  assert.equal(readRecord(dir, f).profilePendingCorrection.status, 'applied');
+  const afterApproval = readRecord(dir, f);
+  assert.equal(afterApproval.profilePendingCorrection.status, 'applied');
+  assert.equal(afterApproval.handoff.version, handOff.json.record.handoff.version);
+  assert.equal(afterApproval.handoff.accepted, null);
+  assert.equal(applyVisitorProp.json.returnedForRevision, undefined);
 
   const staleProposal = await post(server, `/api/projects/${p}/profile/proposals/${concurrent.json.proposal.id}/apply`, {
     baseDigest: rev2.digest, reason: 'Publish the navigation proposal', requestId: 'stale-proposal-new-base',
@@ -456,4 +460,66 @@ test('behavior-changing correction returns slice for revision; ordinary visitor 
   assert.ok(visitorConfirm.json.record.handoff.accepted);
   assert.equal(visitorConfirm.json.record.handoff.accepted.by, 'Dev');
   assert.equal(visitorConfirm.json.receipt.confirmed, 1);
+});
+
+test('approving a visitor behavior correction reopens the exact hand-off for product review', async (t) => {
+  const { server, p, dir, f, base } = await world(t, {
+    share: true, ready: true, deps: { packages: [createProfilePackage()] },
+  });
+  const op = (op, args = [], extra) => post(server, `${base}/op`, { op, args }, extra);
+  const handoff = await op('handOff');
+  assert.equal(handoff.status, 200, handoff.json.error);
+  const version = handoff.json.record.handoff.version;
+  const cookie = await join(server, { name: 'Vera', seat: 'engineering' });
+  const visitor = { remote, cookie };
+  const submitted = await op('accept', [{
+    items: [
+      { kind: 'component', id: 'button', action: 'correct', value: 'StrengthButton' },
+      { kind: 'note', id: 'empty-state', action: 'correct', value: 'Show a setup prompt when empty', changesProductBehavior: true },
+    ],
+    profileBaseDigest: null,
+  }], visitor);
+  assert.equal(submitted.status, 200, submitted.json.error);
+  assert.equal(submitted.json.waitingForProfileCorrection, true);
+  assert.equal(submitted.json.record.handoff.version, version);
+  assert.equal((await op('accept')).status, 409);
+  assert.equal((await post(server, `${base}/build`, {})).status, 409);
+
+  const url = `/api/projects/${p}/profile/proposals/${submitted.json.proposal.id}/apply`;
+  const payload = { baseDigest: null, reason: 'Verified the corrections', requestId: 'approve-visitor-behavior' };
+  const approved = await post(server, url, payload);
+  assert.equal(approved.status, 200, approved.json.error);
+  const record = readRecord(dir, f);
+  assert.equal(record.handoff, null, 'approval must reopen the handed-off spec');
+  assert.equal(approved.json.returnedForRevision, true);
+  assert.equal(record.profileRef.digest, approved.json.profile.digest);
+  assert.equal(record.profilePendingCorrection.status, 'applied');
+  assert.ok(Object.values(record.orders).every(({ state }) => state === 'draft'));
+  const review = record.comments.find((comment) => comment.on.kind === 'slice');
+  assert.equal(review.on.ref, version);
+  assert.equal(review.author, 'Vera');
+  assert.match(review.text, /Show a setup prompt when empty/);
+  assert.equal(record.assumptionResolutions.returnedForRevision, true);
+
+  const retry = await post(server, url, payload);
+  assert.equal(retry.status, 200, retry.json.error);
+  assert.equal(retry.json.replayed, true);
+  assert.equal(readRecord(dir, f).comments.length, record.comments.length);
+  assert.equal(listProfileRevisions(dir).length, 1);
+  assert.equal((await op('accept')).status, 409);
+  assert.equal((await op('handOff')).status, 409);
+  assert.equal((await post(server, `${base}/build`, {})).status, 409);
+  assert.equal((await op('setOrderState', [Object.keys(record.orders)[0], 'ready'])).status, 409);
+  assert.equal((await op('withdraw', [review.id], visitor)).status, 409);
+  assert.equal((await op('back', [review.id, 'keep'], visitor)).status, 200);
+  assert.equal((await op('settle', [review.id], visitor)).status, 409);
+  const product = { remote, cookie: await join(server, { name: 'Pat', seat: 'product' }) };
+  assert.equal((await op('back', [review.id, 'keep'], product)).status, 200);
+  assert.equal((await op('settle', [review.id], product)).status, 200);
+  assert.equal((await op('handOff')).status, 200);
+  assert.equal((await op('accept', [], visitor)).status, 200);
+  const appliedAfterAcceptance = await post(server, url, payload);
+  assert.equal(appliedAfterAcceptance.status, 200, appliedAfterAcceptance.json.error);
+  assert.equal(appliedAfterAcceptance.json.replayed, true);
+  assert.equal(readRecord(dir, f).handoff.accepted.by, 'Vera');
 });

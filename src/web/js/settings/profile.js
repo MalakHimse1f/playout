@@ -7,6 +7,7 @@ import {
   INTERVIEW_QUESTIONS,
   formatEvidence,
   profileFootingLine,
+  profileSectionForAssumption,
   routeLabel,
 } from '/core/profile.js';
 import { api, jobId, newRequestId, registerApi } from '../api.js';
@@ -456,9 +457,10 @@ export function acceptSliceDialog(ctx, { view, profile, onDone } = {}) {
   const foot = h('div.dlg-f.kc-f');
 
   function paint() {
-    const wrong = [...choices.values()].filter((c) => c.wrong).length;
-    const anyBehavior = [...choices.values()].some((c) => c.wrong && c.changesProductBehavior);
-    const visitor = me?.owner === false;
+    const corrections = [...choices.values()].filter((c) => c.wrong);
+    const wrong = corrections.length;
+    const anyBehavior = corrections.some((c) => c.changesProductBehavior);
+    const needsApproval = me?.owner === false && corrections.some((c) => profileSectionForAssumption(c.kind));
 
     repaint(box,
       h('p.pr-footing', `Accepting as ${me?.name ?? 'Engineer'} (${me?.seat ?? 'engineering'}). ${list.length ? `${guesses(list.length)} in this slice.` : 'No guesses in this slice.'}`),
@@ -476,7 +478,7 @@ export function acceptSliceDialog(ctx, { view, profile, onDone } = {}) {
             data: { k: `ac-beh-${key}` },
             onchange: (e) => { item.changesProductBehavior = e.target.checked; paint(); },
           }),
-          h('span', 'This changes what the product does, so send the slice back'));
+          h('span', 'This changes what the product does'));
         return h(`div.pr-accept-row${item.wrong ? '.corrected' : ''}`,
           h('div.pr-accept-top',
             h('div', h('b', item.title), h('div.pr-row-meta', item.detail)),
@@ -488,11 +490,13 @@ export function acceptSliceDialog(ctx, { view, profile, onDone } = {}) {
             }, item.wrong ? 'Keep this guess' : 'Fix this guess')),
           item.wrong ? [valInput, behaviorToggle] : null);
       })) : null,
-      visitor && wrong
+      needsApproval
         ? h('div.pr-notice', h('div', h('b', 'Waiting for profile correction'), h('span', 'You joined by link, so the project owner approves your fix before work starts.')))
         : null,
       anyBehavior
-        ? h('div.pr-notice', h('div', h('b', 'Goes back to product'), h('span', 'A fix changes what the product does, so the slice returns before any work starts.')))
+        ? h('div.pr-notice', h('div', h('b', 'Goes back to product'), h('span', needsApproval
+          ? 'After approval, product reviews the correction.'
+          : 'A fix changes what the product does, so the slice returns before any work starts.')))
         : null,
       error ? h('p.pr-err', { attrs: { role: 'alert' } }, error) : null);
 
@@ -502,7 +506,7 @@ export function acceptSliceDialog(ctx, { view, profile, onDone } = {}) {
         : `${guesses(list.length)} will be recorded as right`) : null,
       h('button.btn', { type: 'button', data: { k: 'ac-cancel' }, onclick: () => dlgApi?.close(null) }, 'Not yet'),
       h(`button.btn.pri${busy ? '.busy' : ''}`, { type: 'button', data: { k: 'ac-submit' }, disabled: busy, onclick: submit },
-        busy ? 'Saving' : anyBehavior ? 'Send slice back' : visitor && wrong ? 'Send for approval' : 'Accept slice'));
+        busy ? 'Saving' : needsApproval ? 'Send for approval' : anyBehavior ? 'Send slice back' : 'Accept slice'));
   }
 
   async function submit() {
@@ -690,6 +694,8 @@ export function profileSection(ctx) {
       ...diff.removed.map((c) => ({ ...c, kind: 'Removed' })),
     ];
     const impact = proposal.impact ?? [];
+    const returnsSlice = proposal.correction?.changesProductBehavior
+      || proposal.correction?.items?.some((item) => item.changesProductBehavior);
     const reasonInput = h('input.in', {
       value: applyReason || proposal.correction?.reason || proposal.candidate?.reason || '',
       data: { k: `pa-why-${proposal.id}` },
@@ -703,6 +709,7 @@ export function profileSection(ctx) {
           h('b', `Review ${routeLabel(proposal.candidate?.route ?? proposal.kind)} proposal`),
           h('div.pr-row-meta', `Proposed by ${proposal.by} (${proposal.seat}) · ${plural(allChanges.length, 'change')}`)),
         h('span.pr-tag', proposal.kind)),
+      returnsSlice ? note('Approval sends the slice back to product for review.') : null,
       allChanges.length
         ? h('div.pr-diff-list', allChanges.slice(0, 8).map((c) => h('div.pr-diff-item',
           h('div.pr-row-top', h('b', c.label), h('span.pr-tag.quiet', c.kind)),
@@ -747,13 +754,13 @@ export function profileSection(ctx) {
               applyingId = proposal.id;
               paint();
               try {
-                await api.profile.apply(ctx.project().id, proposal.id, {
+                const result = await api.profile.apply(ctx.project().id, proposal.id, {
                   baseDigest: data?.current?.profile?.digest ?? null,
                   reason,
                   requestId: newRequestId('profile-apply'),
                 });
                 applyReason = '';
-                toast('Profile revision published.');
+                toast(result.returnedForRevision ? 'Profile published. Slice sent back to product.' : 'Profile revision published.');
                 await refresh(null);
               } catch (problem) {
                 toast(problem.message, { quiet: problem.status === 409 });

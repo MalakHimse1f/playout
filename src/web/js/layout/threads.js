@@ -81,7 +81,9 @@ export function threadRef(comment, at, here, show) {
 export function threadCard(ctx, comment, drafts) {
   const seat = ctx.state.get().me?.seat;
   const open = comment.state === 'open';
-  const outcomeName = (id) => (id === 'keep' ? 'Keep it as it is' : comment.versions.find((v) => v.id === id)?.name ?? id);
+  const correction = comment.on.kind === 'slice';
+  const keep = correction ? 'The correction is resolved' : 'Keep it as it is';
+  const outcomeName = (id) => (id === 'keep' ? keep : comment.versions.find((v) => v.id === id)?.name ?? id);
   const said = (m, text) => h('div.sp-msg', h('p', text), h('small', `${m.author}, ${seatName(m.seat).toLowerCase()}, ${relTime(m.at)}`));
   const canBack = seat === 'product' || seat === 'engineering';
   const both = comment.backing.product && comment.backing.product === comment.backing.engineering;
@@ -112,7 +114,8 @@ export function threadCard(ctx, comment, drafts) {
   }
 
   return h(`div.sp-thread${open ? '.open' : ''}`, { data: { comment: comment.id }, attrs: { tabindex: '-1' } },
-    h('div.sp-th', h('span.tag', kindName(comment.kind)), h('b', open ? 'Open comment' : comment.state === 'settled' ? `Settled: ${outcomeName(comment.outcome)}` : stateWord(comment))),
+    h('div.sp-th', h('span.tag', kindName(comment.kind)), h('b', open ? (correction ? 'Product review needed' : 'Open comment')
+      : comment.state === 'settled' ? `Settled: ${outcomeName(comment.outcome)}` : stateWord(comment))),
     comment.pin ? h('p.sp-at', `Pinned at “${comment.pin.label}”`) : null,
     said(comment, comment.text),
     R.canWithdraw(comment, ctx.state.get().me?.name) ? h('button.lk.sp-withdraw', {
@@ -122,11 +125,12 @@ export function threadCard(ctx, comment, drafts) {
     comment.replies.length ? h('div.sp-replies', comment.replies.map((r) => said(r, r.text))) : null,
     reply,
     open ? [
-      h('ul.sp-outcomes', outcome('keep', 'Nothing changes.'), comment.versions.map((v) => outcome(v.id, v.why))),
+      h('ul.sp-outcomes', outcome('keep', correction ? 'Review the correction and update the spec as needed before backing this.' : 'Nothing changes.'),
+        comment.versions.map((v) => outcome(v.id, v.why))),
       h('div.sp-thf',
         h('p', !canBack ? 'Backing counts for one seat. Switch your seat to product or engineering to back an outcome.'
           : both ? 'Both seats back the same outcome.' : 'It settles when product and engineering back the same outcome.'),
-        h('button.lk', { type: 'button', onclick: () => ctx.frame.go('decide') }, 'Draft another version in Decide'),
+        h('button.lk', { type: 'button', onclick: () => ctx.frame.go('decide') }, correction ? 'Go to Decide' : 'Draft another version in Decide'),
         h('button.btn.sm', { type: 'button', disabled: !both || !canBack, class: { pri: Boolean(both) && canBack }, onclick: () => ctx.actions.applyOp('settle', comment.id) }, 'Settle it')),
     ] : null);
 }

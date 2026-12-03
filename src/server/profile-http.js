@@ -18,6 +18,7 @@ import {
   profileReadyCheck,
   profileRefFor,
   profileRenderExtension,
+  profileSectionForAssumption,
   projectProfileToGround,
   renderAgentsInterfaceSection,
   routeLabel,
@@ -46,7 +47,6 @@ import {
   listProposals,
   newProposalId,
   profileCommitFiles,
-  readCurrentPointer,
   readCurrentProfile,
   readFreshnessConfig,
   readInterviewDraft,
@@ -58,24 +58,11 @@ import {
   writeFreshnessConfig,
 } from './profile-store.js';
 import { registerPromptHook } from './prompt.js';
-import { readProject, writeFileAtomic } from './store.js';
+import { featureDir, readProject, writeFileAtomic } from './store.js';
 
 const PROFILE_PROMPT_STAGES = ['ground', 'research', 'decisions', 'layout', 'plan', 'build'];
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isText = (v) => typeof v === 'string' && v.trim() !== '';
-
-const ASSUMPTION_KIND_TO_SECTION = {
-  stack: 'stack',
-  designSystem: 'designSystem',
-  navigation: 'navigation',
-  convention: 'conventions',
-  conventions: 'conventions',
-  risk: 'riskAreas',
-  riskArea: 'riskAreas',
-  riskAreas: 'riskAreas',
-  component: 'catalog',
-  catalog: 'catalog',
-};
 
 function resolvedKitForProject(project) {
   try {
@@ -278,7 +265,7 @@ export function createProfilePackage(options = {}) {
   }
 
   function buildCorrectionFromItem(profile, item, who, at) {
-    const section = item.section || ASSUMPTION_KIND_TO_SECTION[item.kind];
+    const section = item.section || profileSectionForAssumption(item.kind);
     if (!section) return null;
     const reason = isText(item.reason) ? item.reason.trim() : `Corrected during slice acceptance by ${who.by}`;
     if (section === 'stack') {
@@ -551,47 +538,6 @@ export function createProfilePackage(options = {}) {
             throw helpers.conflict(`Proposal "${params.id}" is already ${proposal.status}.`);
           }
 
-          // If this proposal resolves a visitor's pending correction on a feature, clear that hold atomically!
-          let featureRecord = null;
-          if (proposal.featureId) {
-            try {
-              const rec = helpers.readRecord(dir, proposal.featureId);
-              if (rec?.profilePendingCorrection?.proposalId === proposal.id) {
-                const nowIso = clock().toISOString();
-                const nextCandidate = normalizeProfile({
-                  ...proposal.candidate,
-                  date: nowIso,
-                  author: person.name,
-                  reason,
-                  parentDigest: readCurrentPointer(dir)?.digest ?? null,
-                });
-                const nextRec = structuredClone(rec);
-                nextRec.profilePendingCorrection = {
-                  ...nextRec.profilePendingCorrection,
-                  status: 'applied',
-                  appliedAt: nowIso,
-                  appliedBy: person.name,
-                  appliedDigest: nextCandidate.digest,
-                };
-                nextRec.profileRef = profileRefFor(nextCandidate, collectUsedProfileEntries(nextRec, nextCandidate).used);
-                nextRec.updated = nowIso;
-                featureRecord = {
-                  id: proposal.featureId,
-                  record: nextRec,
-                  logEntry: {
-                    at: nowIso,
-                    by: person.name,
-                    seat: person.seat,
-                    op: 'profile-correction-applied',
-                    args: { proposalId: proposal.id, digest: nextCandidate.digest },
-                  },
-                };
-              }
-            } catch {
-              // Feature may no longer exist; still apply the profile revision.
-            }
-          }
-
           const result = commitProfileRevision(dir, {
             ...proposal.candidate,
             date: clock().toISOString(),
@@ -603,7 +549,53 @@ export function createProfilePackage(options = {}) {
             who: helpers.actor(person.name, person.seat),
             reason,
             proposalId: proposal.id,
-            featureRecord,
+            prepareFeatureRecord(profile) {
+              const { featureId } = proposal;
+              if (!featureId || !fs.existsSync(path.join(featureDir(dir, featureId), 'record.json'))) return null;
+              const record = helpers.readRecord(dir, featureId);
+              const pending = record.profilePendingCorrection;
+              if (pending?.status !== 'pending' || pending.proposalId !== proposal.id) return null;
+              const changes = R.pendingBehaviorCorrections(record);
+              const returnedForRevision = changes.length > 0;
+              const at = profile.date;
+              const seat = person.seat === 'lead' ? 'engineering' : person.seat;
+              let next = structuredClone(record);
+              let logEntry = {
+                at, by: person.name, seat: person.seat, op: 'profile-correction-applied',
+                args: { proposalId: proposal.id, digest: profile.digest },
+              };
+              if (returnedForRevision) {
+                const version = pending.handoff?.version ?? record.handoff?.version;
+                if (record.handoff && pending.handoff && pending.handoff.at !== record.handoff.at) {
+                  throw helpers.conflict('The hand-off changed after the correction was submitted.');
+                }
+                const guesses = R.assumptions(record);
+                const text = changes.map((item) => {
+                  const guess = guesses.find(({ kind, id }) => kind === item.kind && id === item.id);
+                  const value = isText(item.value) ? item.value : JSON.stringify(item.patch);
+                  return `${guess?.text ?? item.id}: ${value}${item.reason ? ` (${item.reason})` : ''}`;
+                }).join('\n');
+                try {
+                  const returned = R.reviewApprovedCorrection(record, {
+                    version, proposalId: proposal.id, text,
+                    author: { by: pending.by, seat: pending.seat, at: pending.at },
+                  }, { by: person.name, seat, at });
+                  next = returned.record;
+                  logEntry = returned.log;
+                  logEntry.args.digest = profile.digest;
+                  next.assumptionResolutions.returnedForRevision = true;
+                } catch (error) {
+                  if (error instanceof R.Refused) throw helpers.conflict(error.message);
+                  throw error;
+                }
+              }
+              next.profilePendingCorrection = {
+                ...pending, status: 'applied', appliedAt: at, appliedBy: person.name, appliedDigest: profile.digest,
+              };
+              next.profileRef = profileRefFor(profile, collectUsedProfileEntries(next, profile).used);
+              next.updated = at;
+              return { id: featureId, record: next, logEntry, returnedForRevision };
+            },
             affected: proposal.featureId ? [`feature:${proposal.featureId}`] : [],
           });
           if (proposal.featureId) helpers.announce(dir, params.p, proposal.featureId, person.name);
@@ -804,7 +796,7 @@ export function createProfilePackage(options = {}) {
         return {
           kind: item.kind,
           id: item.id,
-          section: item.section || ASSUMPTION_KIND_TO_SECTION[item.kind] || null,
+          section: item.section || profileSectionForAssumption(item.kind),
           action: item.action,
           ...(item.value !== undefined ? { value: item.value } : {}),
           ...(item.patch !== undefined ? { patch: item.patch } : {}),
@@ -819,8 +811,11 @@ export function createProfilePackage(options = {}) {
       const profileCorrections = normalizedItems.filter((it) => it.action === 'correct' && Boolean(it.section));
       const guesses = new Set(R.assumptions(record).map((guess) => `${guess.kind}:${guess.id}`));
       const profileConfirmations = normalizedItems.filter((it) => it.action === 'confirm'
-        && ASSUMPTION_KIND_TO_SECTION[it.kind] === it.section && guesses.has(`${it.kind}:${it.id}`));
+        && it.section && profileSectionForAssumption(it.kind) === it.section && guesses.has(`${it.kind}:${it.id}`));
       const behaviorChanges = normalizedItems.filter((it) => it.action === 'correct' && it.changesProductBehavior);
+      if (behaviorChanges.length && record.handoff.released) {
+        throw helpers.conflict('This slice was already released at hand-off.');
+      }
       const currentProfile = readCurrentProfile(dir);
       const currentDigest = currentProfile?.profile?.digest ?? null;
 
@@ -868,6 +863,7 @@ export function createProfilePackage(options = {}) {
           correction: {
             items: profileCorrections,
             reason: isText(input.reason) ? input.reason.trim() : `Proposed during acceptance of ${record.title || featureId}`,
+            ...(behaviorChanges.length ? { changesProductBehavior: true } : {}),
           },
           candidate: nextProfile,
           diff,
@@ -881,6 +877,7 @@ export function createProfilePackage(options = {}) {
           by: person.name,
           seat,
           at: nowIso,
+          handoff: { version: record.handoff.version, at: record.handoff.at },
           items: profileCorrections.map(({ kind, id, value, reason }) => ({ kind, id, value: value ?? null, reason: reason ?? null })),
         };
         nextRec.updated = nowIso;
