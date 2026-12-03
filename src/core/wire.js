@@ -199,6 +199,13 @@ function control(ctx, id, html) {
   return `<span class="wf-act"${p.attr}>${html}${p.pin}</span>`;
 }
 
+// The rows drawn inside `render` are one list: `ctx.swipes` holds the swipe captions already shown in it.
+function oneList(ctx, render) {
+  const outer = ctx.swipes;
+  ctx.swipes = new Set();
+  try { return render(); } finally { ctx.swipes = outer; }
+}
+
 function row(ctx, n, env) {
   let lead = leadMark(n.lead);
   let trail = trailMark(n.trail);
@@ -207,10 +214,13 @@ function row(ctx, n, env) {
     if (onTrail) trail = control(ctx, n.act, trail);
     else if (lead) lead = control(ctx, n.act, lead);
   }
-  const swipe = arr(n.swipe).map(str).filter(Boolean);
-  // Swipe actions are out of sight until the swipe: a small caption under the row lists them.
-  const caption = swipe.length ? `<span class="wf-swipe">${icon('back')}<span>Swipe: ${esc(swipe.join(', '))}</span></span>` : '';
-  const attrs = swipe.length ? ` data-swipe="${esc(swipe.join(', '))}"` : '';
+  const swipe = arr(n.swipe).map(str).filter(Boolean).join(', ');
+  // Swipe actions are out of sight until the swipe: a small caption under the row lists them. In a list it stands
+  // under the first row that has those actions, not under every row.
+  const repeated = swipe && ctx.swipes?.has(swipe);
+  if (swipe) ctx.swipes?.add(swipe);
+  const caption = swipe && !repeated ? `<span class="wf-swipe">${icon('back')}<span>Swipe: ${esc(swipe)}</span></span>` : '';
+  const attrs = swipe ? ` data-swipe="${esc(swipe)}"` : '';
   return rowBox(ctx, n, { cls: n.selected === true ? 'wf-selected' : '', lead, title: n.title, sub: str(n.sub), value: valueSpan(n.value), trail, caption, attrs }, env.style);
 }
 
@@ -283,15 +293,17 @@ const NODES = {
       if (run.length) groups += `<div class="wf-group">${run.join('')}</div>`;
       run = [];
     };
-    for (const c of present(n.c)) {
-      if (isObj(c) && (c.t === 'list' || c.t === 'section')) { close(); groups += draw(ctx, c, { depth: env.depth + 1 }); }
-      else run.push(cell(ctx, c, env.depth + 1));
-    }
+    oneList(ctx, () => {
+      for (const c of present(n.c)) {
+        if (isObj(c) && (c.t === 'list' || c.t === 'section')) { close(); groups += draw(ctx, c, { depth: env.depth + 1 }); }
+        else run.push(cell(ctx, c, env.depth + 1));
+      }
+    });
     close();
     return box(ctx, n, 'wf-section', `${head}${groups}${foot}`, env.style);
   },
   list(ctx, n, env) {
-    return box(ctx, n, 'wf-group wf-list', present(n.c).map(c => cell(ctx, c, env.depth + 1)).join(''), env.style);
+    return box(ctx, n, 'wf-group wf-list', oneList(ctx, () => present(n.c).map(c => cell(ctx, c, env.depth + 1)).join('')), env.style);
   },
   card(ctx, n, env) { return box(ctx, n, 'wf-card', kids(ctx, n, env, { grouped: true }), env.style); },
   h(ctx, n, env) {

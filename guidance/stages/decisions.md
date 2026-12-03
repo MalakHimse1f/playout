@@ -25,7 +25,7 @@ If any fails, it is settled.
 1. **List every behavior the brief requires**, including the plain ones a user needs for the rest to work: create, see, change, remove, undo. Each one ends up as a decision, or as a settled scenario. Nothing the brief asks for may go missing. What the person does every time they open the app is the heart of the brief: it is a decision when shipped products do it in more than one way, and a general convention ("toggles can be undone") does not settle it. If no product differs, say so in `notes`.
 2. **Decisions.** Write 4 to 6 for a feature, 3 to 5 for an improvement, 1 or 2 for a fix, in the order a user meets them: first run, the main loop, the exceptions, looking back. Two options each. Add a third only when it differs in cost from both. Spend them on what the brief names: a research finding that shipped products differ on a behavior the brief names is a decision, never a note that begins "Assumed". Something the brief does not ask for (progress, history, fixing a past day) is asked only after those, with `must: false`, and its thin option builds nothing new: its Then says what the screen shows without it.
    - `kind`: `screen` if the options look different on screen, `system` if the difference is a rule (what counts, when a period ends). System decisions have no wireframe.
-   - `given`, `when`: one sentence each. The Given uses the actor from the audience fact.
+   - `given`, `when`: one sentence each. The Given uses the actor from the audience fact. The When is something the person does, or a moment that arrives ("a new week starts"), never time passing in general.
    - `why`: one sentence on why this is theirs to decide, not convention.
    - `must`: true when the brief requires the behavior. A `must` decision can be cut to its thin option, never to a later slice. A decision that only matters on a screen another decision adds is `must` only if that one is, and names it in `needs`.
    - `screen`: an id for the screen it lives on (`inbox`, `item-form`). Decisions on the same screen share the id.
@@ -45,6 +45,7 @@ If any fails, it is settled.
 6. **Settled.** Everything the platform, a convention or the team rules answer. There are two kinds of line:
    - A scenario by convention: behavior the user can see or do that must be built (add an item with a sheet, delete with a swipe, the empty list). Give it `text`, `source`, `footing`, and also `given`, `when`, `then`, `cost` and `screen`. It is drawn, priced and built like a decided scenario.
    - A plain rule (the week starts on Monday; data stays on the device). `text`, `source` and `footing` only.
+   Convention never settles what touches an area in `signoff`, or what needs something the project does not have yet (accounts, sync, sharing between people, a server): that is a decision, with its flag and its price in the open.
    A rule is stated once in the whole spec. Do not write a line that `research` settled or that `ground` lists as a convention, in the same words or in others, unless you are adding its scenario.
 
 ## Wireframes

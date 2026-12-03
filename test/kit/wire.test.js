@@ -72,6 +72,18 @@ test('swipe actions are listed in a caption under the row', () => {
   assert.match(html, /wf-s">B<\/span><span class="wf-swipe">[\s\S]*?Swipe: Archive, Delete/);
 });
 
+test('in a list the swipe caption stands under the first row that has those actions, once', () => {
+  const rows = (titles, swipe) => titles.map((title) => ({ t: 'row', title, swipe }));
+  const count = (html, text) => html.split(`Swipe: ${text}`).length - 1;
+  const one = body({ t: 'list', c: [...rows(['A', 'B', 'C'], ['Delete']), ...rows(['D'], ['Stop Repeating'])] });
+  assert.equal(count(one, 'Delete'), 1);
+  assert.equal(count(one, 'Stop Repeating'), 1);
+  assert.equal(one.split('data-swipe="Delete"').length - 1, 3); // every row still says what it has
+  // Two sections are two lists: each shows it.
+  const two = body({ t: 'v', c: [{ t: 'section', title: 'One', c: rows(['A', 'B'], ['Delete']) }, { t: 'section', title: 'Two', c: rows(['C', 'D'], ['Delete']) }] });
+  assert.equal(count(two, 'Delete'), 2);
+});
+
 test('every part that is not a node carries data-part too', () => {
   const tabs = { items: [{ label: 'One', icon: 'list', id: 'tab-one' }, { label: 'Two', icon: 'gear', id: 'tab-two' }], active: 0 };
   const column = renderScreen({
