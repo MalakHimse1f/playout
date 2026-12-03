@@ -38,6 +38,12 @@ export function adaptation(layout, entry, target, state) {
     h('p', h('b', 'Panes'), ' ', layoutText, ' ', source(/pane|fold|size|width/i)));
 }
 
+/** Where a component comes from, naming its kind once. */
+function sourceLine({ kind, builtWith }) {
+  const label = { sdk: 'Platform SDK', 'design-system': 'Team kit', custom: 'Custom component' }[kind];
+  return builtWith.startsWith(label) ? builtWith : `${label} · ${builtWith}`;
+}
+
 export function agentCheck(data, { busy, check, open, trial, apply, results }) {
   const report = data.layout.studio?.check;
   const findings = report?.issues ?? [];
@@ -248,7 +254,7 @@ export function componentsPanel(ctx, initial = 'ios') {
       return h('div.studio-component-row', h('div', h('b', part.name), h('p', chosen ? `${featureChoice ? 'This feature' : 'Whole app'}, set by ${chosen.by}` : `Drawn with ${part.built_with}`)),
         h('div.studio-component-options', (proposal?.options ?? []).map((option) => button([
           h(`i.studio-swatch.${option.kind}`, { attrs: { 'aria-hidden': 'true' } }),
-          h('span', h('b', option.name), h('small', `${{ sdk: 'Platform SDK', 'design-system': 'Team kit', custom: 'Custom component' }[option.kind]} · ${option.builtWith}`)),
+          h('span', h('b', option.name), h('small', sourceLine(option))),
         ],
           () => change(part.id, platform, scope, option.id), { disabled: busy, class: { on: (chosen?.id ?? proposal.proposed) === option.id }, attrs: { 'aria-pressed': String((chosen?.id ?? proposal.proposed) === option.id) } }))));
     })),
