@@ -11,7 +11,7 @@ test('every built-in driver of T3 Code is listed, in its order, and says whether
   assert.deepEqual(T3_DRIVERS.map((d) => d.kind), ['codex', 'claudeAgent', 'cursor', 'fx', 'opencode', 'antigravity', 'kiro', 'pi', 'muse', 'acpRegistry']);
   for (const driver of T3_DRIVERS) {
     assert.equal(typeof driver.runs, 'boolean', driver.kind);
-    if (!driver.runs) assert.match(driver.missing, /not ported yet/, driver.kind);
+    if (!driver.runs) assert.match(driver.missing, /not ported to Playout yet\./, driver.kind);
   }
   assert.deepEqual(driverOf('kiro').acpArgs, ['acp', '--agent-engine=v3', '--auth-method=cli']);
   assert.equal(driverOf('claude').kind, 'claudeAgent');
