@@ -25,6 +25,21 @@ const sum = (numbers) => round(numbers.reduce((a, b) => a + b, 0));
 const capitalize = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 const priceKey = (decisionId, optionId) => `${decisionId}/${optionId}`;
 
+// ---------- the spec template ----------
+
+/** The spec templates every project has. Any other name is a file of the project's own. */
+export const BUILT_IN_TEMPLATES = ['gwt', 'ears', 'story', 'checklist'];
+
+/**
+ * Why there is no template to write the spec with, or null. The server puts the text of a team's own file in
+ * `project.templateText`, and leaves it out when there is no such file.
+ */
+export function templateMissing(project) {
+  const name = project.playbook?.template ?? 'gwt';
+  if (BUILT_IN_TEMPLATES.includes(name) || typeof project.templateText === 'string') return null;
+  return `The spec template "${name}" is missing: there is no file .playout/${name} in the project. Add it, or set "playbook.template" to ${BUILT_IN_TEMPLATES.join(', ')}.`;
+}
+
 // ---------- reading the record ----------
 
 export const allFacts = (record) => record.stage.facts?.facts ?? [];
@@ -1001,6 +1016,8 @@ function requeue(record, except) {
 export function handOff(record, who, project) {
   requireSeat(who, ['product'], 'Product hands off.');
   if (record.handoff) refuse('This slice is already handed off.');
+  const unwritable = templateMissing(project ?? {}); // a slice is handed off as a spec
+  if (unwritable) refuse(unwritable);
   const failing = readyCheck(record, project ?? {}).filter((l) => !l.pass);
   if (failing.length) refuse(`The ready check has not passed: ${failing.map((l) => `${l.label} (${l.detail})`).join('. ')}`);
   const version = specVersion(record);

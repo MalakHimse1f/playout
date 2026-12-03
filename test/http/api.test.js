@@ -343,9 +343,17 @@ test('a project with its own template gets it in the settings, exports in it, an
   assert.equal(again.json.settings.templateText, OURS);
   assert.equal(readJson(file).templateText, undefined);
 
+  assert.equal((await call(server, 'GET', base)).json.problem, undefined);
+
   fs.rmSync(path.join(dir, '.playout', 'templates', 'ours.md'));
+  const why = /^The spec template "templates\/ours\.md" is missing: there is no file \.playout\/templates\/ours\.md/;
   const missing = await call(server, 'POST', `${base}/export`, { body: {} });
-  assert.match(missing.json.error, /"templates\/ours\.md" is missing: there is no file \.playout\/templates\/ours\.md/);
+  assert.equal(missing.status, 409, missing.text);
+  assert.match(missing.json.error, why);
+  assert.match((await call(server, 'GET', base)).json.problem, why);
+  const handed = await call(server, 'POST', `${base}/op`, { body: { op: 'handOff', args: [] } });
+  assert.equal(handed.status, 409, handed.text);
+  assert.equal(handed.json.error, missing.json.error);
 });
 
 test('settings may only name a built-in template or a file the project has', async (t) => {

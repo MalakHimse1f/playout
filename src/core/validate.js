@@ -7,10 +7,11 @@ import {
   wireNavItems, wireNodes, wirePartIds, wireParts,
 } from './record.js';
 
+export { BUILT_IN_TEMPLATES } from './record.js';
+
 /** @typedef {{ path: string, msg: string }} Problem */
 
-/** The spec templates every project has, and the form of the path of one a team keeps under `.playout/templates/`. */
-export const BUILT_IN_TEMPLATES = ['gwt', 'ears', 'story', 'checklist'];
+/** The form of the path of a spec template a team keeps under `.playout/templates/`. */
 export const TEMPLATE_PATH = /^templates\/[A-Za-z0-9][A-Za-z0-9._-]*\.md$/;
 
 // A set-up proposal may write one such template beside its changes to the three project files.

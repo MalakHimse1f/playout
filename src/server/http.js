@@ -900,8 +900,9 @@ function createApp({ share, deps }) {
     },
 
     feature(request) {
-      const { dir, p, f, record } = about(request);
-      return { record, log: featureLog(dir, f), files: featureFiles(dir, f), jobs: jobs.running({ project: p, feature: f }) };
+      const { dir, p, f, project, record } = about(request);
+      const problem = R.templateMissing(project.settings); // the spec cannot be written, so nothing can be handed off
+      return { record, log: featureLog(dir, f), files: featureFiles(dir, f), jobs: jobs.running({ project: p, feature: f }), ...(problem ? { problem } : {}) };
     },
 
     op(request) {
@@ -981,7 +982,9 @@ function createApp({ share, deps }) {
     },
 
     async export(request) {
-      const { dir, f } = about(request);
+      const { dir, f, project, record } = about(request);
+      const problem = record.stage.decisions && R.templateMissing(project.settings);
+      if (problem) throw conflict(problem);
       await exportOutputs(openContext(dir, f, { deps }));
       return { files: featureFiles(dir, f).filter((file) => file.startsWith('out/')) };
     },

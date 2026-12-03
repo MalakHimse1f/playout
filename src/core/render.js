@@ -9,7 +9,7 @@ import * as shared from '../../kits/templates/shared.js';
 import { blockers, schedule } from './plan.js';
 import {
   actor, allDecisions, allFacts, assumptions, conventionLines, effects, footingLine, measure, planOrders,
-  readyCheck, scenarios, slicePath, specVersion, totals,
+  readyCheck, scenarios, slicePath, specVersion, templateMissing, totals,
 } from './record.js';
 
 const BUILT_IN = { gwt, ears, story, checklist };
@@ -370,8 +370,9 @@ export function contextOf(record, project) {
 function templateOf(project) {
   const name = project.playbook?.template ?? 'gwt';
   if (Object.hasOwn(BUILT_IN, name)) return BUILT_IN[name];
-  if (typeof project.templateText === 'string') return project.templateText;
-  throw new Error(`The spec template "${name}" is missing: there is no file .playout/${name} in the project. Add it, or set "playbook.template" to ${Object.keys(BUILT_IN).join(', ')}.`);
+  const missing = templateMissing(project);
+  if (missing) throw new Error(missing);
+  return project.templateText;
 }
 
 const uses = (template, name) => new RegExp(`\\{\\{\\s*[#^]?\\s*${name}\\b`).test(template);

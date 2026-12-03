@@ -132,10 +132,11 @@ scenarios(record, slice)                         // decided scenarios: { id, kin
 assumptions(record)                              // every `assumed` footing the slice relies on
 readyCheck(record, project)                      // [{ id, label, pass, detail }]
 specVersion(record)                              // short hash of what slice 1 decided
+templateMissing(project)                         // why there is no spec template to write with, or null
 ```
 A hold set with `setOrderState` stays until `setOrderState` replaces it: hand-off, acceptance, other orders and a changed spec leave it, and only a new plan drops it. An order that is `held` without `by` only waits behind a question, and is released with it.
 
-Rules that live here: a fact must be confirmed before any decision can be chosen; a ruled-out option cannot be chosen; a change to a decision that is handed off, settled, or has an open comment goes through a version both seats back; agents cannot back.
+Rules that live here: a fact must be confirmed before any decision can be chosen; a ruled-out option cannot be chosen; a change to a decision that is handed off, settled, or has an open comment goes through a version both seats back; agents cannot back; nothing is handed off while the spec template is missing (`handOff` refuses with `templateMissing`'s sentence; it is not a line of the ready check).
 
 `fitCut` never cuts a scenario by convention, and never moves a `must: true` decision to slice 2. `fitCut`: while slice 1 is over the allowance, (1) take the chosen option whose switch to its thin option saves the most, where `builds_on` allows it; (2) when no switch is left, move the last `must: false` decision on the path to slice 2 together with the decisions that need it; (3) if still over, `{ stuck: true }`.
 
@@ -333,7 +334,9 @@ POST /api/projects/:p/setup/apply             { changes } → project           
 POST /api/projects/:p/features                { brief, title?, size? } → { record }
 GET  /api/projects/:p/features/:f             { record, log: [last 200 entries], files: [review.json and metrics.json when there,
                                                 then the names in out/ (out/builds.json is the build replies), shots/, compare/],
-                                                jobs: [running jobs of this feature: RunningJob] }
+                                                jobs: [running jobs of this feature: RunningJob], problem? }
+                                              problem: the project's spec template is missing, so the spec cannot be
+                                              written and `handOff` is refused with this sentence
 POST /api/projects/:p/features/:f/op          { op, args } → { record }                   one record.js operation; `who` comes from the session
 POST /api/projects/:p/features/:f/run         { stage } | { from, to } | { auto: true } → { job }
                                               409 without `auto`: a `layout` or `plan` run (or a range that starts at one)
@@ -343,7 +346,7 @@ POST /api/projects/:p/features/:f/draft       { comment, answer? } → { job }  
                                               comment (it is settled, or about a line settled by convention or no decision)
 POST /api/projects/:p/features/:f/build       { orders? } → { job }                       400 unknown id; 409 an order waits for one neither done nor named
 POST /api/projects/:p/features/:f/review      {} → { job }
-POST /api/projects/:p/features/:f/export      {} → { files }
+POST /api/projects/:p/features/:f/export      {} → { files }                               409 with `problem`'s sentence when there is a spec to write and no template
 GET  /files/:p/:f/*                           a file of the feature folder (out/, shots/, compare/)
 
 GET  /api/jobs/:id                            { id, kind, stage, state: 'running'|'done'|'failed'|'stopped', started, ended?, request?,

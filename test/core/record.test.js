@@ -485,6 +485,17 @@ test('hand-off needs a passing ready check', () => {
 });
 
 const handedOff = () => R.handOff(fixture(), product, project()).record;
+
+test('hand-off is refused while the spec template is missing', () => {
+  const named = project((p) => { p.playbook.template = 'templates/ours.md'; });
+  const why = 'The spec template "templates/ours.md" is missing: there is no file .playout/templates/ours.md in the project. Add it, or set "playbook.template" to gwt, ears, story, checklist.';
+  assert.equal(R.templateMissing(named), why);
+  assert.throws(() => R.handOff(fixture(), product, named), (error) => error instanceof R.Refused && error.message === why);
+  assert.equal(R.templateMissing(project()), null);
+  assert.equal(R.templateMissing({}), null);
+  const there = project((p) => { Object.assign(p.playbook, { template: 'templates/ours.md' }); p.templateText = '# {{title}}\n'; });
+  assert.ok(R.handOff(fixture(), product, there).record.handoff);
+});
 const accepted = () => R.accept(handedOff(), eng).record;
 const states = (record) => Object.fromEntries(Object.entries(record.orders).map(([id, o]) => [id, o.state]));
 
