@@ -60,7 +60,7 @@ const T = (p, name) => `${P(p)}/files/templates/${enc(String(name).replace(/^tem
 
 const API_BUILTINS = new Set([
   'me', 'setMe', 'setHelpAgent', 'join', 'providers', 'kits', 'share', 'setShare',
-  'projects', 'createProject', 'project', 'outcomes', 'projectKits', 'kitRevision',
+  'projects', 'createProject', 'project', 'outcomes', 'sizing', 'projectKits', 'kitRevision',
   'kitDownload', 'proposeKit', 'kitThreads', 'openKitThread', 'kitThread', 'reviewKit',
   'trialKit', 'history', 'writeProjectFile', 'readTemplate', 'writeTemplate', 'setup',
   'applySetup', 'createFeature', 'feature', 'op', 'run', 'ask', 'draft', 'build',
@@ -89,6 +89,7 @@ export const api = {
   createProject: ({ name, dir, create, kit, targets }) => post('/api/projects', { name, ...(dir ? { dir } : {}), ...(create ? { create: true } : {}), ...(kit !== undefined ? { kit } : {}), ...(targets ? { targets } : {}) }),
   project: (p) => get(P(p)),
   outcomes: (p) => get(`${P(p)}/outcomes`),
+  sizing: (p) => get(`${P(p)}/sizing`),
   projectKits: (p) => get(`${P(p)}/kits`),
   kitRevision: (p, id, retry) => get(`${P(p)}/kits/${enc(id)}${retry ? '?retry=1' : ''}`),
   kitDownload: (p, id) => `${P(p)}/kits/${enc(id)}?download=1`,

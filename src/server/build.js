@@ -2,6 +2,8 @@
 import path from 'node:path';
 
 import { STAGES } from '../core/shapes.js';
+import { SIZING_METHOD, classifyOrderKind, measuredTokens } from '../core/sizing.js';
+import { featureBuildSummary } from '../core/targets.js';
 import { checkFailure, runProjectChecks, stopIfAsked } from './checks.js';
 import { CHECK_TIMEOUT_MS, runCommand } from './command.js';
 import { buildPrompt } from './prompt.js';
@@ -274,7 +276,31 @@ export async function runBuild(ctx, { orders: wanted, standIn = false } = {}) {
         const state = call.ok ? 'done' : call.reply.questions.length ? 'question' : 'held';
         const question = call.reply.questions.join(' ');
         const who = actor(call.ok && call.verified ? 'playout' : 'agent', 'agent');
-        for (const id of call.ids) update(ctx, (record) => core.setOrderState(record, id, state, who, question));
+        const buildSummary = featureBuildSummary(ctx.record, ctx.project.settings, core.effects);
+        const primaryBuild = buildSummary.byBuild[0]?.id ?? null;
+        const count = Math.max(1, call.ids.length);
+        const rawTokens = measuredTokens(call.entry?.usage);
+        const tokensPerOrder = rawTokens === null ? 'unknown' : Math.round(rawTokens / count);
+        const msPerOrder = Number.isFinite(call.entry?.ms) ? Math.round(call.entry.ms / count) : null;
+        const costPerOrder = typeof call.entry?.cost_usd === 'number'
+          ? Math.round((call.entry.cost_usd / count) * 1_000_000) / 1_000_000
+          : null;
+        for (const id of call.ids) {
+          const order = orders.find((o) => o.id === id);
+          const measurement = state === 'done' ? {
+            at: call.entry?.at ?? who.at,
+            method: SIZING_METHOD,
+            kind: classifyOrderKind(order),
+            build: primaryBuild,
+            model: call.entry?.model ?? route.model ?? null,
+            provider: call.entry?.provider ?? route.provider ?? null,
+            ms: msPerOrder,
+            tokens: tokensPerOrder,
+            ...(costPerOrder !== null ? { cost_usd: costPerOrder } : {}),
+            ...(count > 1 ? { grouped: count } : {}),
+          } : null;
+          update(ctx, (record) => core.setOrderState(record, id, state, who, question, measurement));
+        }
       } else if (call.verified) {
         for (const id of call.ids) update(ctx, (record) => core.setOrderState(record, id, 'held', actor('agent', 'agent')));
       }

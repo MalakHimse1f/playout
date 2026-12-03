@@ -20,6 +20,7 @@ import { COMMENT_CHARS, THREAD_TURNS, agentFailed, checkAgent, closeThread, help
 import { kitRequest, runKitProposal } from './kit-proposal.js';
 import { checkLayout, chosenComponent, layoutCheckKey, studioOptions, tryLayoutFixes } from './layout-studio.js';
 import { projectOutcomes } from './outcomes.js';
+import { projectSizing } from './sizing.js';
 import { machineFolders, visitorJson } from './mask.js';
 import { createFeature, exportOutputs, runPipeline, stagesBetween } from './pipeline.js';
 import { RESEARCH_MODE, buildPrompt, catalogFor } from './prompt.js';
@@ -141,7 +142,8 @@ function projectDetail(dir, receipt) {
   });
   const { name, settings, projectMd, teamMd, repoAgentsMd, repoDir, revision } = project;
   const hasRepo = Boolean(repoDir && fs.existsSync(repoDir));
-  return { id: projectId(dir), dir, name, settings, projectMd, teamMd, repoAgentsMd, hasRepo, templates: listTemplates(dir), features, revision, ...(receipt ? { receipt } : {}) };
+  const sizing = projectSizing(dir);
+  return { id: projectId(dir), dir, name, settings, projectMd, teamMd, repoAgentsMd, hasRepo, templates: listTemplates(dir), features, sizing, revision, ...(receipt ? { receipt } : {}) };
 }
 
 /** A built-in template, a file the project has, or one of those about to be written (`proposed`). */
@@ -544,10 +546,11 @@ function operate(dir, featureId, person, body, ops = OPERATIONS) {
     seat = typeof operation.lead === 'function' ? operation.lead(record, args) : operation.lead;
   }
   const { settings } = projectOf(dir);
+  const opSettings = name === 'handOff' ? { ...settings, calibrationSamples: projectSizing(dir).samples } : settings;
   const who = { ...actor(person.name, seat), ...(person.identity ? { identity: person.identity } : {}) };
   let result;
   try {
-    result = operation.run(record, args, who, settings, () => logLines(dir, featureId), { dir, featureId, person });
+    result = operation.run(record, args, who, opSettings, () => logLines(dir, featureId), { dir, featureId, person });
   } catch (error) {
     if (error instanceof R.Refused) throw conflict(error.message);
     throw error;
@@ -1194,6 +1197,11 @@ function createApp({ share, deps }) {
       return readSettingsHistory(projectDirOf(params.p), { before: query.get('before'), allowanceOnly: query.get('filter') === 'allowance', entry: query.get('entry') });
     },
 
+    sizing({ params, query }) {
+      assertSafeReadQuery(query);
+      return projectSizing(projectDirOf(params.p));
+    },
+
     writeFile({ person, params, body }) {
       const dir = projectDirOf(params.p);
       if (!PROJECT_FILES.includes(params.name)) throw missing(`Only ${PROJECT_FILES.join(', ')} can be written.`);
@@ -1592,6 +1600,7 @@ function createApp({ share, deps }) {
     ['POST', '/api/projects', 'project.add', 'addProject'],
     ['GET', '/api/projects/:p', 'read', 'project'],
     ['GET', '/api/projects/:p/outcomes', 'read', 'outcomes'],
+    ['GET', '/api/projects/:p/sizing', 'read', 'sizing'],
     ['GET', '/api/projects/:p/kits', 'read', 'projectKits'],
     ['POST', '/api/projects/:p/kits', 'setup', 'proposeKit'],
     ['GET', '/api/projects/:p/kits/:k', 'read', 'kitRevision'],

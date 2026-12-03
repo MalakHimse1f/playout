@@ -5,11 +5,14 @@
 import { DV } from '../../kits/devices/devices.js';
 import { PLATFORMS, TEXT_FIXES, WIDTHS, componentChoicesFor, platformOf, siblingLists } from './layout-studio.js';
 import {
+  SIZING_METHOD,
+  classifyOrderKind,
   estimateOption,
   estimateSlice,
   formatMinutes,
   formatTokenRange,
   isAgentTime,
+  measuredTokens,
   optionSizeLabel,
   optionWeight,
 } from './sizing.js';
@@ -1737,9 +1740,33 @@ export function handOff(record, who, project) {
   if (failing.length) refuse(`The ready check has not passed: ${failing.map((l) => `${l.label} (${l.detail})`).join('. ')}`);
   const version = specVersion(record);
   const nowScenarios = scenarios(record, 1);
-  const { slice1, slice2, allowance, unit } = totals(record, project ?? {});
+  const totalsNow = totals(record, project ?? {});
+  const { slice1, slice2, allowance, unit } = totalsNow;
   const effPlaybook = effectivePlaybook(record, project ?? {});
   const released = effPlaybook.acceptance === false;
+  const activeTargets = featureTargets(record, project ?? {}, effects);
+  const sizingTargets = activeTargets.length ? activeTargets : projectTargets(project ?? {});
+  const frozenSizing = totalsNow.sizing ?? estimateSlice({
+    scenarios: nowScenarios.length,
+    scenarioWeights: nowScenarios.map((s) => optionWeight(s.cost)),
+    screens: screensForSlice(record, nowScenarios),
+    targets: sizingTargets.length ? sizingTargets : null,
+    model: buildModelOf(project ?? {}),
+    calibrationSamples: project?.calibrationSamples ?? [],
+  });
+  const frozenEstimate = {
+    method: frozenSizing.method ?? SIZING_METHOD,
+    model: frozenSizing.model,
+    source: frozenSizing.source,
+    tokensSource: frozenSizing.tokensSource,
+    layoutSource: frozenSizing.layoutSource,
+    sampleCount: frozenSizing.sampleCount,
+    counts: { ...frozenSizing.counts },
+    minutes: { ...frozenSizing.minutes },
+    tokens: { ...frozenSizing.tokens },
+    assumptions: [...(frozenSizing.assumptions ?? [])],
+    capturedAt: who.at,
+  };
   const snapshot = structuredClone({
     v: HANDOFF_SNAPSHOT_VERSION,
     capturedAt: who.at,
@@ -1755,6 +1782,7 @@ export function handOff(record, who, project) {
       scale: priceScaleFor(record, project ?? {}),
       optionCosts: Object.fromEntries(nowScenarios.map((s) => [s.id, { option: s.option ?? null, kind: s.kind, cost: s.cost }])),
     },
+    sizing: frozenEstimate,
     profile: profileReference(record, project ?? {}),
     kits: kitDigests(record, project ?? {}),
     engineeringRefs: engineeringRefsForSlice(record, 1),
@@ -1791,16 +1819,64 @@ export function returnForRevision(record, version, why, who) {
   return operate(record, who, 'return-for-revision', { version, why }, (next) => takeBack(next, {}));
 }
 
+/** Normalizes a finished work order's recorded measurement: unknown tokens are 'unknown', never 0. */
+function normalizeOrderActual(order, measurement, who) {
+  if (!measurement || typeof measurement !== 'object') return null;
+  const ms = Number.isFinite(measurement.ms) && measurement.ms >= 0 ? Math.round(measurement.ms) : null;
+  const minutes = Number.isFinite(measurement.minutes) && measurement.minutes >= 0
+    ? Math.round(measurement.minutes * 1000) / 1000
+    : ms !== null ? Math.round((ms / 60_000) * 1000) / 1000 : null;
+  const rawTokens = typeof measurement.tokens === 'number'
+    ? (Number.isFinite(measurement.tokens) && measurement.tokens > 0 ? Math.round(measurement.tokens) : null)
+    : measurement.usage ? measuredTokens(measurement.usage) : null;
+  const tokens = rawTokens !== null ? rawTokens : 'unknown';
+  const kind = measurement.kind === 'layout' || measurement.kind === 'behavior'
+    ? measurement.kind
+    : classifyOrderKind(order);
+  return {
+    orderId: order.id,
+    at: measurement.at ?? who.at,
+    method: measurement.method ?? SIZING_METHOD,
+    kind,
+    build: measurement.build ?? null,
+    model: measurement.model ?? null,
+    provider: measurement.provider ?? null,
+    ms,
+    minutes,
+    tokens,
+    ...(typeof measurement.cost_usd === 'number' ? { cost_usd: measurement.cost_usd } : {}),
+    ...(Number.isInteger(measurement.grouped) && measurement.grouped > 1 ? { grouped: measurement.grouped } : {}),
+  };
+}
+
 /** A `question` is also a comment on the order's decision, and holds the orders that wait for it. */
-export function setOrderState(record, orderId, state, who, question) {
-  if (!planOrders(record).some((o) => o.id === orderId)) refuse(`There is no work order "${orderId}".`);
+export function setOrderState(record, orderId, state, who, question, measurement = null) {
+  const order = planOrders(record).find((o) => o.id === orderId);
+  if (!order) refuse(`There is no work order "${orderId}".`);
   if (!ORDER_STATES.includes(state)) refuse(`A work order is one of: ${ORDER_STATES.join(', ')}.`);
   if (record.orders[orderId]?.state === 'question') refuse('This order has an open question. Settle its comment to release it.');
   if (state === 'question') requireText(question, 'A question');
-  const args = { order: orderId, state, ...(state === 'question' ? { question } : {}) };
+  const actual = state === 'done' ? normalizeOrderActual(order, measurement, who) : null;
+  const args = {
+    order: orderId,
+    state,
+    ...(state === 'question' ? { question } : {}),
+    ...(actual ? { actual } : {}),
+  };
   return operate(record, who, 'order-state', args, (next) => {
     const before = next.orders[orderId]?.state ?? 'draft';
-    next.orders[orderId] = { state, ...(state === 'question' ? { question } : {}), ...(state === 'held' ? { by: who.by } : {}) };
+    next.orders[orderId] = {
+      state,
+      ...(state === 'question' ? { question } : {}),
+      ...(state === 'held' ? { by: who.by } : {}),
+      ...(actual ? { actual } : {}),
+    };
+    if (actual) {
+      next.sizingRuns ??= [];
+      const idx = next.sizingRuns.findIndex((r) => r.orderId === actual.orderId && r.at === actual.at);
+      if (idx >= 0) next.sizingRuns[idx] = actual;
+      else next.sizingRuns.push(actual);
+    }
     if (state === 'question') addComment(next, { on: { kind: 'order', ref: orderId }, kind: 'question', text: question }, who);
     requeue(next, orderId);
     return before;

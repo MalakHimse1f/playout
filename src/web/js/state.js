@@ -127,7 +127,11 @@ export function derive(record, settings = {}) {
   return base;
 }
 
-const settingsOf = (s) => ({ ...s.project?.settings, ...(s.feature?.layoutComponents ? { layoutComponents: s.feature.layoutComponents } : {}) });
+const settingsOf = (s) => ({
+  ...s.project?.settings,
+  ...(s.project?.sizing?.samples ? { calibrationSamples: s.project.sizing.samples } : {}),
+  ...(s.feature?.layoutComponents ? { layoutComponents: s.feature.layoutComponents } : {}),
+});
 const withRecord = (record, fingerprint) => (s) => ({
   feature: { ...s.feature, record, fingerprint: fingerprint ?? R.recordFingerprint(record) },
   view: derive(record, settingsOf(s)),
@@ -337,7 +341,7 @@ export const actions = {
         project,
         errors: { ...s.errors, project: null },
         ...(s.feature && s.project?.id !== id ? { feature: null, view: null, job: null } : {}),
-        ...(s.feature?.record ? { view: derive(s.feature.record, project.settings) } : {}),
+        ...(s.feature?.record ? { view: derive(s.feature.record, { ...project.settings, ...(project.sizing?.samples ? { calibrationSamples: project.sizing.samples } : {}), ...(s.feature.layoutComponents ? { layoutComponents: s.feature.layoutComponents } : {}) }) } : {}),
       }));
       if (!state.feature) listen(id, null);
       return project;
