@@ -19,7 +19,7 @@ import { createFeature, exportOutputs, runPipeline, stagesBetween } from './pipe
 import { RESEARCH_MODE, buildPrompt, catalogFor } from './prompt.js';
 import { runChecks } from './review.js';
 import { HttpError, createSessions, isLocalHost, isLoopback, may } from './session.js';
-import { RECORD_STAGES, actor, askForShape, emit, lookupFor, openContext, recordRun, routeFor, runStage, summary, update, useCore } from './stage.js';
+import { RECORD_STAGES, actor, askForShape, emit, lookupFor, openContext, recordRun, routeFor, runStage, summary, update, useCore, withoutEdits } from './stage.js';
 import { addProject, featureDir, listFeatures, listProjects, listTemplates, readProject, readRecord, readText, saveRecord, slugify, templateFile, writeProjectFile } from './store.js';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -707,15 +707,20 @@ function createApp({ share, deps }) {
     const runAgent = deps.runAgent ?? (await import('./runner/index.js')).runAgent;
     return {
       ...deps,
-      runAgent: (options) =>
-        runAgent({
+      runAgent: (options) => {
+        const shown = withoutEdits();
+        return runAgent({
           ...options,
           onEvent: (event) => {
-            if (event.type === 'text') return job.event('text', { text: event.text, ...options.about });
+            if (event.type === 'text') {
+              const text = shown(event.text);
+              return text && job.event('text', { text, ...options.about });
+            }
             seen.agent = event.type; // stage.js passes the text on without saying which kind it was
             return options.onEvent?.(event);
           },
-        }),
+        });
+      },
     };
   }
 

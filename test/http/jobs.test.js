@@ -483,3 +483,26 @@ test('a stopped review ends as stopped and runs no further check', async (t) => 
   assert.deepEqual([job.state, job.error], ['stopped', 'the review was stopped']);
   assert.equal(fs.existsSync(path.join(dir, 'ran')), false);
 });
+
+test('the lines of an edit, and the text between them, are never shown as progress', async (t) => {
+  const script = {
+    ground: (opts) => {
+      const say = (text) => opts.onEvent({ type: 'text', text });
+      // As one whole block, then in small pieces that cut the marker lines in two.
+      say('Fixing two names.\n<<<<<<< SEARCH\n"name": "secret old one"\n=======\n"name": "secret new one"\n>>>>>>> REPLACE');
+      for (const piece of ['<<<<', '<<< SEAR', 'CH\nsecret old two', '\n====', '===\nsecret new two\n>>>>>>> REP', 'LACE\nBoth names are fixed.']) say(piece);
+      say('<<<<<<< SEARCH\nsecret old three');
+      say('=======\nsecret new three');
+      say('>>>>>>> REPLACE');
+      say('Done with the names.');
+      return reply(ground);
+    },
+  };
+  const { server, base } = await world(t, { script });
+  const { id } = (await post(server, `${base}/run`, { stage: 'ground' })).json.job;
+  const job = await finished(server, id);
+  assert.equal(job.state, 'done', job.error);
+  assert.deepEqual(job.events.filter((e) => e.type === 'text').map((e) => e.text.trim()), ['Fixing two names.', 'Both names are fixed.', 'Done with the names.']);
+  assert.doesNotMatch(JSON.stringify(job.events), /secret|SEARCH|REPLACE|<<<<|====|>>>>/);
+});
+

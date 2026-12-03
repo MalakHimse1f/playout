@@ -237,6 +237,33 @@ export function applyEdits(text, reply) {
   return { count: edits.length, text: edited, missed };
 }
 
+const EDIT_OPENS = /^\s*<{5,} SEARCH/;
+const EDIT_CLOSES = /^\s*>{5,} REPLACE/;
+const EDIT_MARK = /^\s*(<{2,}|>{2,}|={3,})|^\s*[<>=]+\s*$/; // also a marker line that has only started to arrive
+
+/**
+ * An agent's text as progress may show it: without the lines of an edit and what stands between them. One for each
+ * call. The text comes in whole blocks or in small pieces that cut a line anywhere.
+ */
+export function withoutEdits() {
+  let inside = false;
+  let line = ''; // the line the text so far ends in
+  return (text) => {
+    const shown = [];
+    String(text).split('\n').forEach((piece, i) => {
+      line = i ? piece : line + piece;
+      // A small piece carries that line on, a whole block starts one of its own: either reading counts.
+      const reads = (pattern) => pattern.test(line) || pattern.test(piece);
+      if (inside ? reads(EDIT_CLOSES) : reads(EDIT_OPENS)) {
+        inside = !inside;
+        line = '';
+      } else if (!inside && !reads(EDIT_MARK)) shown.push(piece);
+    });
+    const left = shown.join('\n');
+    return left.trim() ? left : '';
+  };
+}
+
 /** Keeps a first reply that failed its checks beside the feature, the last one per step: a guide is corrected from it. */
 function keepReply(ctx, label, text) {
   if (!ctx.projectDir || !ctx.featureId) return;

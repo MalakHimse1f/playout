@@ -381,6 +381,7 @@ event: job       { id, kind, stage, state, type: 'status'|'text'|'tool'|'usage'|
 event: record    { feature, version, by }       somebody changed the record: fetch it again
 event: presence  { people: [{ name, seat, feature? }] }
 ```
+A `text` event never carries the lines of an edit (`<<<<<<< SEARCH`, `=======`, `>>>>>>> REPLACE`) or what stands between them.
 One job per feature runs at a time; a second request gets a 409 naming the running one. Jobs live in memory; their RunEntry is in the record.
 
 A job's `kind` is `run`, `ask`, `draft`, `build`, `review` or `setup`. `stage` is a plain stage name: a record stage, `export` (the end of a pipeline run, which writes the files and draws the screens), `build` or `fix`, `review`, `ask`, `draft` or `setup`. Beside it, an event may say:
