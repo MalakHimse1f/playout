@@ -20,7 +20,7 @@
 .ly-banners:not(:empty) { border-bottom: 1px solid var(--hair); }
 .ly-banner { display: flex; align-items: center; gap: 10px; margin: 8px 12px; }
 .ly-banner > span { flex: 1; min-width: 0; }
-.ly-banner > span.ly-clamp { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.ly-banner > span.ly-clamp { overflow-wrap: anywhere; }
 .ly-banner .job-dot { margin-left: 2px; }
 .ly-banner em { font-style: normal; font-size: var(--fs-xs); color: var(--t2); display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ly-body { position: relative; flex: 1; min-height: 0; overflow: hidden; background: var(--bg); }

@@ -106,16 +106,17 @@ export function createOutside({ onOpenScreen } = {}) {
     const m = f.measured ?? {};
     const inst = record.surfaces?.find((s) => s.id === f.id) ?? {};
     const content = C.surfaceContent(record, inst);
-    const title = h('input.in', { value: content.title ?? '', attrs: { 'aria-label': 'Title text' } });
-    const value = h('input.in', { value: content.value ?? '', attrs: { 'aria-label': 'Value text' } });
-    const caption = h('input.in', { value: content.caption ?? '', attrs: { 'aria-label': 'Caption text' } });
+    const title = h('input.in', { value: content.title ?? '', attrs: { 'aria-label': 'Title text', placeholder: 'Title' } });
+    const value = h('input.in', { value: content.value ?? '', attrs: { 'aria-label': 'Value text', placeholder: 'Value' } });
+    const caption = h('input.in', { value: content.caption ?? '', attrs: { 'aria-label': 'Caption text', placeholder: 'Caption' } });
+    const actionWords = (items) => items.map((item) => item.replaceAll('-', ' ')).join(', ') || 'None';
     const rows = m.frame ? [
       ['Frame', `${m.frame.w} × ${m.frame.h} pt${m.frame.resizable ? `, resizes ${m.frame.minW} to ${m.frame.maxW} wide` : ', fixed'}`],
       ['Safe area', `${m.safe.t} ${m.safe.r} ${m.safe.b} ${m.safe.l} pt`],
       ['Text', `Needs ${Math.ceil(m.text.need)} pt of ${m.text.have} pt, at ${m.text.minText} pt or larger`],
       ['Tap areas', m.taps.length ? m.taps.map((t) => `${t.label} ${t.w} × ${t.h} pt${t.ok ? '' : ', too small'}`).join('; ') : 'None'],
-      ['Allowed', m.allowed.join(', ') || 'Nothing'],
-      ['Not allowed', m.forbidden.join(', ') || 'Nothing'],
+      ['Allowed', actionWords(m.allowed)],
+      ['Not allowed', actionWords(m.forbidden)],
     ] : [['Frame', 'No frame to measure']];
     return h('div.cp-insp', { attrs: { role: 'region', 'aria-label': 'Measured report' } },
       h('dl', rows.map(([k, v]) => [h('dt', k), h('dd', v)])),

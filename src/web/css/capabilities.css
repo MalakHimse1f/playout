@@ -96,6 +96,7 @@
 
 @media (max-width: 720px) {
   .cp-out { margin: 8px 16px 32px; }
+  .cp-docked:has(.cp-insp) > .cp-dock { display: none; }
   .cp-perm { grid-template-columns: 1fr; }
   .cp-oc { grid-template-columns: 1fr; gap: 4px; }
   .cp-oca { grid-column: 1; justify-content: flex-start; }

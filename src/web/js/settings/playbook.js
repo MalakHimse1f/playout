@@ -111,6 +111,7 @@ export function renderTrialPanel(projectId, trial, { onPickSnapshot, onClose, ke
   const pool = trial.hasPastSlices ? (trial.releasedResults ?? []) : (trial.draftResults ?? []);
   const selected = trial.selected ?? pool[0] ?? null;
   const encP = encodeURIComponent(projectId);
+  const stepNames = (steps) => joinWords(steps.map((id) => STEPS.find((step) => step.id === id)?.name ?? id));
 
   const pickEl = pool.length > 1 && onPickSnapshot
     ? picker(
@@ -208,13 +209,13 @@ export function renderTrialPanel(projectId, trial, { onPickSnapshot, onClose, ke
               h('small', 'Saved playbook'),
               h('strong', selected.saved.pass ? 'Ready to hand off' : `${selected.saved.failingCount} ${selected.saved.failingCount === 1 ? 'check' : 'checks'} failing`),
               h('p', selected.saved.pass
-                ? `Steps: ${selected.saved.steps.join(' → ')}`
+                ? `Steps: ${stepNames(selected.saved.steps)}`
                 : shortDetail(selected.saved.ready.find((l) => !l.pass)?.detail))),
             h(`div.pb-fbox${selected.proposed.pass ? '' : '.fail'}`,
               h('small', 'Proposed playbook'),
               h('strong', selected.proposed.pass ? 'Ready to hand off' : `${selected.proposed.failingCount} ${selected.proposed.failingCount === 1 ? 'check' : 'checks'} failing`),
               h('p', selected.proposed.pass
-                ? `Steps: ${selected.proposed.steps.join(' → ')}`
+                ? `Steps: ${stepNames(selected.proposed.steps)}`
                 : shortDetail(selected.failures?.length > 1
                   ? `${selected.failures[0].label}, and ${selected.failures.length - 1} more`
                   : (selected.failures?.[0]?.label ?? selected.proposed.ready.find((l) => !l.pass)?.detail))))),
