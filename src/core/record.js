@@ -4,7 +4,16 @@
 
 import { DV } from '../../kits/devices/devices.js';
 import { PLATFORMS, TEXT_FIXES, WIDTHS, componentChoicesFor, platformOf, siblingLists } from './layout-studio.js';
-import { featureTargetStates, requestTargetOp, setTargetsOp } from './targets.js';
+import {
+  estimateOption,
+  estimateSlice,
+  formatMinutes,
+  formatTokenRange,
+  isAgentTime,
+  optionSizeLabel,
+  optionWeight,
+} from './sizing.js';
+import { featureBuildSummary, featureTargets, featureTargetStates, projectTargets, requestTargetOp, setTargetsOp } from './targets.js';
 
 /** @typedef {{ by: string, seat: 'product'|'engineering'|'lead'|'agent', at: string }} Who */
 
@@ -568,22 +577,110 @@ export function scenarios(record, slice = 1) {
 
 export const scenarioCount = (record, slice = 1) => scenarios(record, slice).length;
 
+function screensForSlice(record, list) {
+  if (record?.stage?.layout?.screens?.length) return record.stage.layout.screens.length;
+  const named = new Set((list ?? []).map((s) => s.screen).filter(Boolean));
+  if (named.size) return named.size;
+  return (list ?? []).filter((s) => s.kind === 'screen').length;
+}
+
+const buildModelOf = (project) => project?.routing?.build?.model ?? project?.routing?.default?.model ?? 'default';
+
+/** Agent-time estimate for one option (or settled line when `option` is null) on this project. */
+export function optionSizing(record, decision, option, project = {}, opts = {}) {
+  const key = option ? priceKey(decision.id, option.id) : decision.id;
+  const override = record?.prices?.[key];
+  const active = featureTargets(record, project, effects);
+  const { builds, byBuild } = featureBuildSummary(record, project, effects);
+  const size = option ? optionSizeLabel(option) : optionSizeLabel(decision);
+  return estimateOption({
+    size,
+    builds: Math.max(1, builds || (active.length ? 1 : 1)),
+    buildId: byBuild[0]?.id ?? null,
+    model: buildModelOf(project),
+    calibrationSamples: opts.calibrationSamples ?? project?.calibrationSamples ?? [],
+    overrideMinutes: override ? override.n : null,
+  });
+}
+
 /** The size of each slice. `slice1` includes `settled`, the cost of the scenarios by convention. */
 export function totals(record, project = {}, opts = {}) {
   const size = (list) => sum(list.map((s) => s.cost.n));
   const now = scenarios(record, 1);
-  const slice1 = size(now);
+  const later = scenarios(record, 2);
   const frozenPricing = !opts.ignoreFrozenPolicy ? record.handoff?.snapshot?.pricing : null;
+  const frozenSizing = !opts.ignoreFrozenPolicy ? record.handoff?.snapshot?.sizing : null;
   const limit = !opts.ignoreFrozenPolicy ? record.handoff?.limit : null;
   const allowance = frozenPricing ? frozenPricing.allowance : limit ? limit.n : project.allowance?.n ?? null;
   const unit = frozenPricing?.unit ?? limit?.unit ?? project.unit ?? 'days';
+  if (!isAgentTime(unit)) {
+    const slice1 = size(now);
+    return {
+      slice1,
+      slice2: size(later),
+      allowance,
+      unit,
+      over: allowance === null ? 0 : Math.max(0, round(slice1 - allowance)),
+      settled: size(now.filter((s) => s.kind === 'settled')),
+    };
+  }
+  const activeTargets = featureTargets(record, project, effects);
+  const targets = activeTargets.length ? activeTargets : projectTargets(project);
+  const model = buildModelOf(project);
+  const calibrationSamples = opts.calibrationSamples ?? project?.calibrationSamples ?? [];
+  const { builds, byBuild } = featureBuildSummary(record, project, effects);
+  const buildCount = Math.max(1, builds);
+  const primaryBuild = byBuild[0]?.id ?? null;
+
+  let sizing;
+  if (frozenSizing && Number.isFinite(frozenSizing.minutes?.n)) {
+    sizing = frozenSizing;
+  } else {
+    const scenarioWeights = [];
+    let extraOrderMinutes = 0;
+    for (const s of now) {
+      const key = s.kind === 'settled' ? s.id : priceKey(s.id, s.option);
+      const override = record.prices?.[key];
+      if (override) {
+        scenarioWeights.push(0);
+        extraOrderMinutes += override.n;
+      } else {
+        scenarioWeights.push(optionWeight(s.cost));
+      }
+    }
+    sizing = estimateSlice({
+      scenarios: now.length,
+      scenarioWeights,
+      screens: screensForSlice(record, now),
+      targets: targets.length ? targets : null,
+      model,
+      calibrationSamples,
+      extraOrderMinutes,
+    });
+  }
+
+  const slice1 = sizing.minutes.n;
+  const sumOptionMinutes = (list) => sum(list.map((s) => {
+    const key = s.kind === 'settled' ? s.id : priceKey(s.id, s.option);
+    const override = record.prices?.[key];
+    return estimateOption({
+      size: optionSizeLabel(s.cost),
+      builds: buildCount,
+      buildId: primaryBuild,
+      model,
+      calibrationSamples,
+      overrideMinutes: override ? override.n : null,
+    }).minutes.n;
+  }));
+
   return {
     slice1,
-    slice2: size(scenarios(record, 2)),
+    slice2: sumOptionMinutes(later),
     allowance,
     unit,
     over: allowance === null ? 0 : Math.max(0, round(slice1 - allowance)),
-    settled: size(now.filter((s) => s.kind === 'settled')),
+    settled: sumOptionMinutes(now.filter((s) => s.kind === 'settled')),
+    sizing,
   };
 }
 
@@ -918,8 +1015,14 @@ export function readyCheck(record, project = {}, opts = {}) {
   }
 
   const excepted = exceptionFor(record, size.over);
-  const amount = size.allowance === null ? `${size.slice1} ${size.unit}. No allowance is set` : `${size.slice1} of ${size.allowance} ${size.unit}`;
-  const tooBig = size.over && !excepted ? [`${amount}: ${size.over} over`] : [];
+  const agentSized = isAgentTime(size.unit);
+  const tokNote = agentSized && size.sizing?.tokens ? ` (${formatTokenRange(size.sizing.tokens)})` : '';
+  const amount = agentSized
+    ? (size.allowance === null
+      ? `${formatMinutes(size.slice1, { about: true })}${tokNote}. No allowance is set`
+      : `${formatMinutes(size.slice1, { about: true })}${tokNote} of ${formatMinutes(size.allowance)}`)
+    : (size.allowance === null ? `${size.slice1} ${size.unit}. No allowance is set` : `${size.slice1} of ${size.allowance} ${size.unit}`);
+  const tooBig = size.over && !excepted ? [`${amount}: ${agentSized ? formatMinutes(size.over) : size.over} over`] : [];
 
   const flagged = decided.flatMap((s) => s.flags
     .filter((flag) => !playbook.signoff || playbook.signoff.includes(flag))

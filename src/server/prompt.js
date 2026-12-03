@@ -7,6 +7,7 @@ import { featureDir, hasSources, listTemplates, readJson, readText, repoFiles } 
 import { kitMetadata, resolveKit, resolvedCatalog } from './component-kits.js';
 import { kitLabel } from '../core/kit-checks.js';
 import { arrangedWire } from '../core/layout-studio.js';
+import { OPTION_SIZES, OPTION_WEIGHTS, isAgentTime } from '../core/sizing.js';
 import { resolveWire } from '../core/wire.js';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -136,7 +137,20 @@ function tree(repoDir) {
   return shown.join('\n');
 }
 
-const unit = (project) => ({ unit: project.settings.unit, allowance_per_slice: project.settings.allowance?.n, basis: project.settings.allowance?.basis });
+const unit = (project) => {
+  if (isAgentTime(project.settings)) {
+    return {
+      unit: 'agent-time',
+      allowance_per_slice: project.settings.allowance?.n,
+      allowance_minutes: project.settings.allowance?.n,
+      option_sizes: OPTION_SIZES,
+      option_weights: OPTION_WEIGHTS,
+      basis: project.settings.allowance?.basis,
+      note: 'This project sizes by one agent’s time. Rate each option with cost.size as "small" (0.7x), "normal" (1x), or "large" (1.6x) instead of estimating engineer days.',
+    };
+  }
+  return { unit: project.settings.unit, allowance_per_slice: project.settings.allowance?.n, basis: project.settings.allowance?.basis };
+};
 
 /** Layout screens; `drawn` adds what a builder needs: the demo-mode setup and the drawings. */
 function screensOf(layout, ids, { drawn }) {

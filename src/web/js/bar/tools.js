@@ -2,6 +2,7 @@
 // On a narrow bar they fold into one menu.
 
 import * as R from '/core/record.js';
+import { formatMinutes, formatTokenRange, isAgentTime } from '/core/sizing.js';
 import { api } from '../api.js';
 import { long, short } from '../decide/words.js';
 import { SIGNOFF, REQUIRED_STATES } from '../settings/model.js';
@@ -37,22 +38,31 @@ export function mountTools({ state, actions, frame, flow }) {
     const t = view?.totals;
     if (!t || !view.has.research) return null;
     let at = t.slice1;
+    let sizing = t.sizing ?? null;
     const pick = frame.preview();
     const rec = view.record;
     if (pick && rec.choices[pick.decision]?.option !== pick.option) {
       const thin = Object.fromEntries(Object.entries(rec.thin).filter(([id]) => id !== pick.decision));
-      try { at = R.totals({ ...rec, thin, choices: { ...rec.choices, [pick.decision]: { option: pick.option } } }, project?.settings ?? {}).slice1; } catch { /* the option left the record */ }
+      try {
+        const next = R.totals({ ...rec, thin, choices: { ...rec.choices, [pick.decision]: { option: pick.option } } }, project?.settings ?? {});
+        at = next.slice1;
+        sizing = next.sizing ?? sizing;
+      } catch { /* the option left the record */ }
     }
     const lim = t.allowance;
     const over = lim !== null && at > lim && !R.exceptionFor(rec, Math.round((at - lim) * 100) / 100);
-    return { now: t.slice1, at, lim, unit: t.unit, over };
+    return { now: t.slice1, at, lim, unit: t.unit, over, sizing };
   }
 
   function syncTotal() {
     const s = sizes();
     total.hidden = !s;
     if (!s) return;
-    const text = s.lim === null ? short(s.at, s.unit) : `${num(s.at)} / ${short(s.lim, s.unit)}`;
+    const agent = isAgentTime(s.unit);
+    const tok = agent && s.sizing?.tokens ? formatTokenRange(s.sizing.tokens) : '';
+    const text = agent
+      ? (s.lim === null ? formatMinutes(s.at, { about: true }) : `${formatMinutes(s.at, { about: true })} / ${formatMinutes(s.lim)}`)
+      : (s.lim === null ? short(s.at, s.unit) : `${num(s.at)} / ${short(s.lim, s.unit)}`);
     if (totalN.textContent !== text) {
       const had = totalN.textContent;
       totalN.textContent = text;
@@ -64,8 +74,12 @@ export function mountTools({ state, actions, frame, flow }) {
       sure.style.transform = `scaleX(${Math.min(Math.min(s.now, s.at) / s.lim, 1)})`;
       maybe.style.transform = `scaleX(${Math.min(Math.max(s.now, s.at) / s.lim, 1)})`;
     }
-    total.title = s.lim === null ? `Slice 1 is ${long(s.at, s.unit)}. No limit is set.`
-      : `Slice 1 is ${num(s.at)} of ${long(s.lim, s.unit)}. The limit is set by engineering.`;
+    total.title = agent
+      ? (s.lim === null
+        ? `Slice 1 is ${formatMinutes(s.at, { about: true })}${tok ? ` (${tok})` : ''} of one agent’s time. No limit is set.`
+        : `Slice 1 is ${formatMinutes(s.at, { about: true })}${tok ? ` (${tok})` : ''} of ${formatMinutes(s.lim)}. The limit is set by engineering.`)
+      : (s.lim === null ? `Slice 1 is ${long(s.at, s.unit)}. No limit is set.`
+        : `Slice 1 is ${num(s.at)} of ${long(s.lim, s.unit)}. The limit is set by engineering.`);
   }
 
   // With everything decided the total leads to Scope, where it is worked; before that, to the rule it counts against.
@@ -84,7 +98,7 @@ export function mountTools({ state, actions, frame, flow }) {
   more.addEventListener('click', () => {
     const s = sizes();
     menu(more, [
-      s ? { label: 'Running total', hint: `Slice 1: ${s.lim === null ? long(s.at, s.unit) : `${num(s.at)} of ${long(s.lim, s.unit)}${s.over ? ', over' : ''}`}`, icon: 'gauge', on: openTotal } : null,
+      s ? { label: 'Running total', hint: isAgentTime(s.unit) ? `Slice 1: ${formatMinutes(s.at, { about: true })}${s.sizing?.tokens ? ` (${formatTokenRange(s.sizing.tokens)})` : ''}${s.lim === null ? '' : ` of ${formatMinutes(s.lim)}`}${s.over ? ', over' : ''}` : `Slice 1: ${s.lim === null ? long(s.at, s.unit) : `${num(s.at)} of ${long(s.lim, s.unit)}${s.over ? ', over' : ''}`}`, icon: 'gauge', on: openTotal } : null,
       { label: 'Team rules', icon: 'rules', on: () => open('rules') },
       flow && !flow.button.disabled ? { label: 'Flow map', hint: 'Every path through this feature', icon: 'brand', on: () => flow.toggle() } : null,
       { label: 'Log', hint: 'Who did what, and Restore', icon: 'log', on: () => open('log') },
@@ -157,8 +171,14 @@ export function mountTools({ state, actions, frame, flow }) {
     clear(body,
       can ? null : h('div.banner', engineer ? 'Only the person running Playout changes these here. You can read them.' : `As ${seatName(seat())} you can read these. Only the engineering seat changes them.`),
       sec('Slice limit',
-        h('div.tr-lim', h('b', limit === null ? 'None' : num(limit)), h('span', `engineering ${unit} in one hand-off`)),
-        h('p', `${chosen && t ? `${feature.record.title}, slice 1, stands at ${num(t.slice1)}${t.allowance === null ? ` ${unit}` : ` of ${long(t.allowance, unit)}`}.` : 'Added up from the cost of each chosen option, live while product decides.'} Going over is not refused: the app proposes what to ship first.`),
+        h('div.tr-lim',
+          h('b', limit === null ? 'None' : isAgentTime(unit) ? formatMinutes(limit) : num(limit)),
+          h('span', isAgentTime(unit) ? 'of one agent’s time in one hand-off' : `engineering ${unit} in one hand-off`)),
+        h('p', `${chosen && t
+          ? (isAgentTime(unit)
+            ? `${feature.record.title}, slice 1, stands at ${formatMinutes(t.slice1, { about: true })}${t.sizing?.tokens ? ` (${formatTokenRange(t.sizing.tokens)})` : ''}${t.allowance === null ? '' : ` of ${formatMinutes(t.allowance)}`}.`
+            : `${feature.record.title}, slice 1, stands at ${num(t.slice1)}${t.allowance === null ? ` ${unit}` : ` of ${long(t.allowance, unit)}`}.`)
+          : 'Estimated live while product decides.'} Going over is not refused: the app proposes what to ship first.`),
         canChangeAllowance(me) ? h('p', h('a.lk', { href: `/p/${encodeURIComponent(project.id)}/settings/allowance`, onclick: () => frame.drawer.close() }, 'Change the limit, with its basis')) : null),
       sec('Needs an engineer’s sign-off', h('div', SIGNOFF.map((f) => sw(`area-${f.id}`, flagName(f.id), f.what, asked.includes(f.id),
         (on) => setRule({ signoff: SIGNOFF.map((x) => x.id).filter((id) => (id === f.id ? on : asked.includes(id))) }))))),

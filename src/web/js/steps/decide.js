@@ -5,6 +5,7 @@
 import * as E from '/core/engineering-refs.js';
 import * as H from '/core/history.js';
 import * as R from '/core/record.js';
+import { formatMinutes, formatMinutesRange, formatOptionSize, formatTokenRange, isAgentTime } from '/core/sizing.js';
 import { newRequestId } from '../api.js';
 import { engineerName, signoffButton } from '../bar/asks.js';
 import { canvasZoom } from '../zoom.js';
@@ -260,20 +261,24 @@ export default {
       const v = view();
       const t = v.totals;
       const unit = t?.unit ?? 'days';
+      const agent = isAgentTime(unit);
+      const tok = agent && t?.sizing?.tokens ? ` (${formatTokenRange(t.sizing.tokens)})` : '';
+      const limWords = t?.allowance != null ? (agent ? formatMinutes(t.allowance) : String(t.allowance)) : '';
       const over = t?.over > 0;
       const granted = over ? v.record.exceptions?.find((x) => x.over === null || x.over >= t.over) : null;
       return h('div.dc-done',
         h('div.doc-k', h('span', 'Decide'), h('span', '·'), h('b', 'every decision made')),
         h('h2', 'Every decision is made'),
         h('p', granted
-          ? `Your choices add up to ${long(t.slice1, unit)}, ${long(t.over, unit)} over the allowance of ${t.allowance}. ${granted.by} granted an exception for that, so nothing has to be cut.`
+          ? `Your choices add up to ${long(t.slice1, unit)}${tok}, ${long(t.over, unit, { about: false })} over the allowance of ${limWords}. ${granted.by} granted an exception for that, so nothing has to be cut.`
           : over
-          ? `Your choices add up to ${long(t.slice1, unit)}, ${long(t.over, unit)} over the allowance of ${t.allowance}. Scope proposes the smallest cut that fits. Nothing you chose is thrown away: what does not fit waits in slice 2, already decided.`
-          : t?.allowance != null ? `Your choices add up to ${long(t.slice1, unit)} of the ${t.allowance} allowed. Scope checks the slice before it is laid out on every device.` : `Your choices add up to ${long(t?.slice1 ?? 0, unit)}. No allowance is set.`),
+          ? `Your choices add up to ${long(t.slice1, unit)}${tok}, ${long(t.over, unit, { about: false })} over the allowance of ${limWords}. Scope proposes the smallest cut that fits. Nothing you chose is thrown away: what does not fit waits in slice 2, already decided.`
+          : t?.allowance != null ? `Your choices add up to ${long(t.slice1, unit)}${tok} of the ${limWords} allowed. Scope checks the slice before it is laid out on every device.` : `Your choices add up to ${long(t?.slice1 ?? 0, unit)}${tok}. No allowance is set.`),
         h('ol.dc-done-l', v.path.map((d, i) => {
           const o = d.options.find((x) => x.id === v.record.choices[d.id]?.option);
           const c = v.options.get(d.id)?.find((x) => x.option.id === o?.id)?.cost;
-          return h('li', { style: { '--i': i }, data: { step: d.id } }, h('button', { type: 'button', onclick: () => openDecision(d.id) }, h('i.dc-ok', icon('ok')), h('span', h('small', d.title), h('b', o?.name ?? '')), c ? h('em', short(c.n, unit)) : null),
+          const optEst = agent && o ? safe(() => R.optionSizing(v.record, d, o, settings()), null) : null;
+          return h('li', { style: { '--i': i }, data: { step: d.id } }, h('button', { type: 'button', onclick: () => openDecision(d.id) }, h('i.dc-ok', icon('ok')), h('span', h('small', d.title), h('b', o?.name ?? '')), optEst ? h('em', `${formatOptionSize(optEst.size)} · ${formatMinutes(optEst.minutes.n, { exact: true })}`) : c ? h('em', short(c.n, unit)) : null),
             cardBadge(threadsOfDecision(v.record, d.id)));
         })),
         h('div.dc-done-a', h('button.btn.pri', { type: 'button', onclick: () => frame.go('scope') }, 'Go to Scope', icon('arrow')), h('button.btn', { type: 'button', onclick: () => { ui.view = 'settled'; paint(); } }, 'See what is settled by convention')));
@@ -295,19 +300,25 @@ export default {
       const t = view()?.totals;
       if (!t) return h('span');
       const unit = t.unit;
+      const agent = isAgentTime(unit);
+      const tok = agent && t.sizing?.tokens ? formatTokenRange(t.sizing.tokens) : '';
       const over = t.over > 0;
       const v = t.allowance ? Math.min(1, t.slice1 / t.allowance) : 0;
-      return h(`div.dc-total${over ? '.over' : ''}${cls ? `.${cls}` : ''}`, { title: t.allowance != null ? `Slice 1 is ${long(t.slice1, unit)} of the ${long(t.allowance, unit)} allowed${over ? `, ${long(t.over, unit)} over` : ''}. ${long(t.settled, unit)} of it is settled by convention.` : 'No allowance is set for this project.' },
-        h('span.dc-total-n', h('b', short(t.slice1, unit).split(' ')[0]), t.allowance != null ? ` / ${short(t.allowance, unit)}` : ` ${unit}`),
+      return h(`div.dc-total${over ? '.over' : ''}${cls ? `.${cls}` : ''}`, { title: t.allowance != null ? `Slice 1 is ${long(t.slice1, unit)}${tok ? ` (${tok})` : ''} of ${agent ? formatMinutes(t.allowance) : `the ${long(t.allowance, unit)} allowed`}${over ? `, ${long(t.over, unit, { about: false })} over` : ''}. ${long(t.settled, unit, { about: false })} of it is settled by convention.` : 'No allowance is set for this project.' },
+        agent
+          ? h('span.dc-total-n', h('b', formatMinutes(t.slice1, { about: true })), t.allowance != null ? ` / ${formatMinutes(t.allowance)}` : '')
+          : h('span.dc-total-n', h('b', short(t.slice1, unit).split(' ')[0]), t.allowance != null ? ` / ${short(t.allowance, unit)}` : ` ${unit}`),
         t.allowance != null ? h('span.dc-meter', h('i', { style: { '--v': v } })) : null,
-        h('span.dc-total-k', over ? `${short(t.over, unit)} over` : 'slice 1'));
+        h('span.dc-total-k', over ? `${short(t.over, unit)} over` : tok || 'slice 1'));
     }
     function paintFoot() {
       const t = view()?.totals;
+      const agent = t && isAgentTime(t.unit);
+      const tok = agent && t.sizing?.tokens ? `${formatTokenRange(t.sizing.tokens)}. ` : '';
       clear(foot,
         h('div.dc-lf-h', h('span', 'Running total'), h('a.lk', { href: '#', onclick: (e) => { e.preventDefault(); frame.go('scope'); } }, 'Scope')),
         totalChip('wide'),
-        t ? h('small', t.allowance != null ? `${long(t.settled, t.unit)} of it is settled by convention. ${theAllowance(settings().allowance)}` : 'No allowance is set. Engineering sets it in the project settings.') : null);
+        t ? h('small', t.allowance != null ? `${tok}${long(t.settled, t.unit, { about: false })} settled by convention. ${theAllowance(settings().allowance)}` : `${tok}No allowance is set. Engineering sets it in the project settings.`) : null);
     }
 
     function paintDock(m) {
@@ -412,8 +423,9 @@ export default {
         h('div.sec', { style: { '--d': 1 } }, h('h4', `${['', 'One way', 'Two ways', 'Three ways', 'Four ways'][ways.length] ?? `${ways.length} ways`} this plays out`),
           h('div.dc-ways', ways.map(({ key, option: o, thread }, j) => {
             const ov = thread ? safe(() => R.optionView(rec, d, o), {}) : opts[j] ?? {};
+            const optEst = isAgentTime(unit) ? safe(() => R.optionSizing(rec, d, o, settings()), null) : null;
             return h(`button.dc-way${chosen?.id === key ? '.on' : ''}${ov.ruledOut ? '.out' : ''}`, { type: 'button', onclick: () => selectOption(key) },
-              h('i.num', String(j + 1)), h('span', h('b', o.name, thread ? h('span.tag', 'draft') : ov.proposed ? h('span.tag', 'proposed') : null), h('small', ov.ruledOut ? `Ruled out: ${ov.ruledOut}` : o.tradeoff)), h('em', short((ov.cost ?? o.cost).n, unit)));
+              h('i.num', String(j + 1)), h('span', h('b', o.name, thread ? h('span.tag', 'draft') : ov.proposed ? h('span.tag', 'proposed') : null), h('small', ov.ruledOut ? `Ruled out: ${ov.ruledOut}` : o.tradeoff)), h('em', optEst ? `${formatOptionSize(optEst.size)} · ${formatMinutes(optEst.minutes.n, { exact: true })}` : short((ov.cost ?? o.cost).n, unit)));
           }))),
         decisionEngineeringSection(env, d, 2),
         commentsSection(threadsOfDecision(rec, d.id), { kind: 'decision', ref: d.id }, d.title, 3, false),
@@ -439,8 +451,11 @@ export default {
       const ov = v.options.get(d.id)?.[j] ?? {};
       const cost = ov.cost ?? o.cost;
       const priced = rec.prices[`${d.id}/${o.id}`];
+      const agent = isAgentTime(unit);
+      const optEst = agent ? safe(() => R.optionSizing(rec, d, o, st), null) : null;
       const engRange = !priced ? E.pendingEngineeringRange(rec, d.id, o.id) : null;
-      const shownCost = engRange ? { ...cost, lo: engRange.lo, hi: engRange.hi } : cost;
+      const baseShown = optEst ? { ...cost, n: optEst.minutes.n, lo: optEst.minutes.lo, hi: optEst.minutes.hi, size: optEst.size } : cost;
+      const shownCost = engRange ? { ...baseShown, lo: engRange.lo, hi: engRange.hi } : baseShown;
       const engExclusion = E.optionExcludedByEngineering(rec, d.id, o.id);
       const ruledOut = ov.ruledOut || (engExclusion ? `Excluded by engineering decision (${engExclusion.ref.link}): ${engExclusion.why}` : null);
       const how = chooseMode(env, d);
@@ -463,10 +478,15 @@ export default {
           ruledOut ? h('p.dc-ruled', h('b', 'Ruled out. '), ruledOut) : null,
           ov.proposed ? h('p', h('b', 'Why the research proposes it. '), d.reason) : null),
         h('div.sec', { style: { '--d': 1 } }, h('h4', 'What it costs'),
-          h('div.dc-bigcost', h('b', num(shownCost.n)), h('span', unit), range(shownCost, unit) ? h('small', range(shownCost, unit)) : null),
+          agent
+            ? h('div.dc-bigcost',
+              h('b', formatMinutes(shownCost.n, { about: true, exact: shownCost.n < 10 })),
+              h('span', `${formatOptionSize(optEst?.size)} order`),
+              formatMinutesRange(shownCost) ? h('small', `${formatMinutesRange(shownCost)} · ${formatTokenRange(optEst?.tokens)}`) : h('small', formatTokenRange(optEst?.tokens)))
+            : h('div.dc-bigcost', h('b', num(shownCost.n)), h('span', unit), range(shownCost, unit) ? h('small', range(shownCost, unit)) : null),
           h('p', cost.basis),
           h('p.dc-by', priced ? `Corrected by ${priced.by}, ${relTime(priced.at)}: ${priced.why}` : 'Estimated by the agent. Engineering corrects it if it is off.'),
-          isEng ? h('button.btn.sm', { type: 'button', style: { marginTop: '8px' }, onclick: () => repriceDialog(actions, d, o, cost, unit) }, 'Correct the price') : null),
+          isEng ? h('button.btn.sm', { type: 'button', style: { marginTop: '8px' }, onclick: () => repriceDialog(actions, d, o, shownCost, unit) }, 'Correct the price') : null),
         h('div.sec', { style: { '--d': 2 } }, h('h4', 'Trade-off'), h('p', o.tradeoff),
           h('h4', { style: { marginTop: '12px' } }, 'Evidence'), h('div.rs-how', footingTag(o.footing), h('span', o.evidence))),
         o.states?.length ? h('div.sec', { style: { '--d': 3 } }, h('h4', 'States'),
@@ -474,7 +494,7 @@ export default {
         h('div.sec', { style: { '--d': 4 } }, h('h4', 'What choosing it sets in motion'),
           h('ul.dc-motion',
             fx.length ? fx.map((t) => h('li', icon('arrow'), h('span', t))) : h('li', icon('arrow'), h('span', 'No other decision changes.')),
-            after ? h(`li${after.over ? '.b' : ''}`, icon('gauge'), h('span', `Slice 1 comes to ${long(after.slice1, unit)}${after.allowance != null ? ` of ${after.allowance}` : ''}${after.over ? `, ${long(after.over, unit)} over. Scope will propose a cut` : ''}.`)) : null,
+            after ? h(`li${after.over ? '.b' : ''}`, icon('gauge'), h('span', `Slice 1 comes to ${long(after.slice1, unit)}${agent && after.sizing?.tokens ? ` (${formatTokenRange(after.sizing.tokens)})` : ''}${after.allowance != null ? ` of ${agent ? formatMinutes(after.allowance) : after.allowance}` : ''}${after.over ? `, ${long(after.over, unit, { about: false })} over. Scope will propose a cut` : ''}.`)) : null,
             (ov.needsSignoff ?? []).map((f) => h('li.b', icon('rules'), h('span', `Touches ${flagName(f).toLowerCase()}: needs an engineer’s sign-off before hand-off.`))),
             o.needs_eng ? h('li', icon('agent'), h('span', 'Needs engineering work. Engineering decides how it is built.')) : null)),
         o.flags?.length ? h('div.sec', { style: { '--d': 5 } }, h('h4', 'Sign-off'),
@@ -844,12 +864,14 @@ const safe = (fn, fallback) => { try { return fn(); } catch { return fallback; }
 
 /** Engineering corrects a price, with a reason. With `o` null, `d` is a scenario settled by convention: { id, title }. */
 export async function repriceDialog(actions, d, o, cost, unit) {
-  const n = h('input.in', { type: 'number', min: '0', step: '0.25', value: String(cost.n), attrs: { 'aria-label': `New price in ${unit}` } });
+  const agent = isAgentTime(unit);
+  const unitLabel = agent ? 'agent minutes' : unit;
+  const n = h('input.in', { type: 'number', min: '0', step: agent ? '0.5' : '0.25', value: String(cost.n), attrs: { 'aria-label': `New price in ${unitLabel}` } });
   const why = h('textarea.ta', { attrs: { rows: 3, 'aria-label': 'Why', placeholder: 'What the estimate missed' } });
   const value = await dialog({
     title: 'Correct the price',
     sub: `${o ? `${d.title}: ${o.name}.` : `${d.title.replace(/\.$/, '')}.`} Now ${long(cost.n, unit)}${cost.basis ? `, from: ${cost.basis}` : ''}.`,
-    body: h('div.dc-compose', h('div.field', h('label', `New price, in ${unit}`), n), h('div.field', h('label', 'Why'), why, h('small', `The correction carries your name. Product sees it on the ${o ? 'option' : 'line'}.`))),
+    body: h('div.dc-compose', h('div.field', h('label', `New price, in ${unitLabel}`), n), h('div.field', h('label', 'Why'), why, h('small', `The correction carries your name. Product sees it on the ${o ? 'option' : 'line'}.`))),
     actions: [{ label: 'Cancel' }, { label: 'Save the price', primary: true, on: () => {
       const v = Number(n.value);
       if (!Number.isFinite(v) || v < 0) throw new Error('A price is a number of zero or more.');

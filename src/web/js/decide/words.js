@@ -1,6 +1,13 @@
 // Words for Decide and Scope: costs in the project's unit, what an effect does, what a version would do.
 // Everything here only formats what the record and /core/record.js already say. Nothing is computed here.
 
+import {
+  formatMinutes,
+  formatMinutesRange,
+  formatOptionSize,
+  formatTokenRange,
+  isAgentTime,
+} from '/core/sizing.js';
 import { targetName } from '../steps/common.js';
 
 const UNIT_SHORT = { days: 'd', day: 'd', points: 'pt', point: 'pt', hours: 'h', hour: 'h', weeks: 'w', week: 'w' };
@@ -8,21 +15,32 @@ const UNIT_SHORT = { days: 'd', day: 'd', points: 'pt', point: 'pt', hours: 'h',
 /** 0.75 → "0.75", 1 → "1", 1.5 → "1.5". */
 export const num = (n) => (n == null || Number.isNaN(Number(n)) ? '?' : String(Math.round(Number(n) * 100) / 100));
 
-/** "1 d", from a number and the project's unit. */
-export const short = (n, unit = 'days') => `${num(n)} ${UNIT_SHORT[unit] ?? unit}`;
+/** "1 d" or "about 56 min", from a number and the project's unit. */
+export function short(n, unit = 'days', { about = false } = {}) {
+  if (isAgentTime(unit)) return formatMinutes(Number(n), { about });
+  return `${num(n)} ${UNIT_SHORT[unit] ?? unit}`;
+}
 
-/** "1.5 days", "1 day". */
-export function long(n, unit = 'days') {
+/** "1.5 days", "1 day", or "about 56 min". */
+export function long(n, unit = 'days', { about = true } = {}) {
+  if (isAgentTime(unit)) return formatMinutes(Number(n), { about });
   const one = Number(n) === 1;
   const u = String(unit ?? 'days');
   return `${num(n)} ${one ? u.replace(/s$/, '') : u}`;
 }
 
-/** "0.75 to 1.5 days", or "" when the range is the number itself. */
+/** "0.75 to 1.5 days", "45 min to 1h 8m", or "" when the range is the number itself. */
 export function range(cost, unit) {
   if (!cost || cost.lo == null || cost.hi == null || (cost.lo === cost.n && cost.hi === cost.n)) return '';
+  if (isAgentTime(unit)) return formatMinutesRange(cost);
   return `${num(cost.lo)} to ${long(cost.hi, unit)}`;
 }
+
+/** Token range text beside an agent-time figure, e.g. "6.8M to 11.2M tokens". */
+export const tokenRangeText = (tokens) => (tokens ? formatTokenRange(tokens) : '');
+
+/** Option size label ('Small', 'Normal', 'Large'). */
+export const sizeLabel = (size) => formatOptionSize(size);
 
 export const FACT_KIND = { audience: 'Audience', outcome: 'Outcome', data: 'Data', platforms: 'Platforms', constraint: 'Constraint', dependency: 'Dependency' };
 export const COMMENT_KIND = { question: 'Question', scope: 'Scope', style: 'Style', requirement: 'Requirement' };

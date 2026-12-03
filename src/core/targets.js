@@ -3,6 +3,9 @@
 // Adding a target the app does not ship to is new work for engineering to price.
 
 import { DV } from '../../kits/devices/devices.js';
+import { BUILD_GROUPS, DUO_SIX_CONFIGS, buildOfTarget, buildsAndConfigurations } from './sizing.js';
+
+export { BUILD_GROUPS, DUO_SIX_CONFIGS, buildOfTarget, buildsAndConfigurations };
 
 /** Platform families and the device kit ids under each, in display order. */
 export const PLATFORM_GROUPS = [
@@ -61,6 +64,12 @@ export function featureTargets(record, project, effectsFn) {
 export function featureTargetStates(record, project, effectsFn) {
   return featureTargets(record, project, effectsFn)
     .flatMap((t) => t.states.map((state) => ({ target: t.id, state })));
+}
+
+/** Builds and layout configurations enabled for this feature, derived from its targets and device states. */
+export function featureBuildSummary(record, project, effectsFn) {
+  const active = featureTargets(record, project, effectsFn);
+  return buildsAndConfigurations(active.length ? active : projectTargets(project));
 }
 
 /** Project targets left out of this feature. */

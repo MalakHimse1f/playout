@@ -138,8 +138,8 @@ export function defaultSettings({ name, kit = 'swiftui', targets = ['iphone'], r
     repo,
     targets: targets.map((t) => (typeof t === 'string' ? { id: t, states: t === 'duo' ? ['closed', 'open-landscape'] : ['portrait'] } : t)),
     kit,
-    unit: 'days',
-    allowance: { n: 10, by: 'product', on: new Date().toISOString().slice(0, 10), route: 'words', basis: 'The default. Change it to the biggest piece your team takes in one go.', default: true },
+    unit: 'agent-time',
+    allowance: { n: 60, by: 'product', on: new Date().toISOString().slice(0, 10), route: 'words', basis: 'The default (about 1 hour of one agent’s time). Change it to the biggest piece you take in one go.', default: true },
     playbook: {
       steps: ['brief', 'research', 'decide', 'scope', 'layout', 'spec', 'backlog'],
       facts: ['audience', 'outcome', 'data', 'platforms'],

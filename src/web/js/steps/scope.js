@@ -4,6 +4,7 @@
 
 import * as H from '/core/history.js';
 import * as R from '/core/record.js';
+import { formatMinutes, formatMinutesRange, formatOptionSize, formatTokenRange, isAgentTime } from '/core/sizing.js';
 import { askException, engineerName, signoffButton } from '../bar/asks.js';
 import { stateBlock } from '../chrome.js';
 import { bump, clear, dialog, flip, h, icon, keys, modKey, plural, relTime, seatName, toast } from '../ui.js';
@@ -138,16 +139,23 @@ export default {
       const v = view();
       const t = v.totals;
       const unit = t.unit;
+      const agent = isAgentTime(unit);
+      const tok = agent && t.sizing?.tokens ? formatTokenRange(t.sizing.tokens) : '';
+      const counts = agent && t.sizing?.counts
+        ? `${plural(t.sizing.counts.scenarios, 'scenario')}, ${plural(t.sizing.counts.screens, 'screen')}, ${plural(t.sizing.counts.configurations, 'configuration')}, ${plural(t.sizing.counts.builds, 'build')}`
+        : '';
       const ex = exceptionFor(t);
       const openN = v.path.filter((d) => !v.record.choices[d.id]).length;
+      const limText = t.allowance != null ? (agent ? formatMinutes(t.allowance) : long(t.allowance, unit)) : '';
       const title = t.allowance == null ? `${long(t.slice1, unit)} in slice 1`
-        : t.over ? `${long(t.over, unit)} over${ex ? ', by exception' : ' the allowance'}` : `Fits: ${num(t.slice1)} of ${long(t.allowance, unit)}`;
-      const lead = t.allowance == null ? 'No allowance is set, so nothing is checked against one. Engineering sets it in the project settings.'
-        : t.over ? (ex ? `${ex.by} granted an exception: ${ex.why}` : `Your choices add up to ${long(t.slice1, unit)}. Engineering takes ${long(t.allowance, unit)} in one hand-off. Nothing you decided is thrown away: what does not fit waits in slice 2, already decided.`)
-          : `${t.allowance - t.slice1 > 0 ? `Slice 1 has room for ${long(t.allowance - t.slice1, unit)} more.` : 'Slice 1 uses the whole allowance.'}${openN ? ` ${plural(openN, 'decision')} ${openN === 1 ? 'is' : 'are'} still open and not counted.` : ''}`;
+        : t.over ? `${long(t.over, unit, { about: false })} over${ex ? ', by exception' : ' the allowance'}`
+          : agent ? `Fits: ${formatMinutes(t.slice1, { about: true })} of ${limText}` : `Fits: ${num(t.slice1)} of ${limText}`;
+      const lead = t.allowance == null ? `No allowance is set, so nothing is checked against one. Engineering sets it in the project settings.${tok ? ` ${tok}.` : ''}`
+        : t.over ? (ex ? `${ex.by} granted an exception: ${ex.why}` : `Your choices add up to ${long(t.slice1, unit)}${tok ? ` (${tok})` : ''}. Engineering takes ${limText} in one hand-off. Nothing you decided is thrown away: what does not fit waits in slice 2, already decided.`)
+          : `${t.allowance - t.slice1 > 0 ? `Slice 1 has room for ${long(t.allowance - t.slice1, unit, { about: false })} more.` : 'Slice 1 uses the whole allowance.'}${tok ? ` ${tok}.` : ''}${counts ? ` Based on ${counts}.` : ''}${openN ? ` ${plural(openN, 'decision')} ${openN === 1 ? 'is' : 'are'} still open and not counted.` : ''}`;
       const go = layoutReady();
       clear(head,
-        h('div.doc-k', h('span', 'Scope'), h('span', '·'), h('b', `allowance ${t.allowance != null ? long(t.allowance, unit) : 'not set'}`), allowanceFrom(settings().allowance) ? h('span', allowanceFrom(settings().allowance)) : null),
+        h('div.doc-k', h('span', 'Scope'), h('span', '·'), h('b', `allowance ${t.allowance != null ? limText : 'not set'}`), tok ? h('span', `· ${tok}`) : null, allowanceFrom(settings().allowance) ? h('span', allowanceFrom(settings().allowance)) : null),
         h('div.sco-title', h('h2', { class: { over: t.over && !ex } }, title),
           h('div.sco-go',
             h('button.btn', { type: 'button', class: { pri: go.ok }, disabled: !go.ok, onclick: () => frame.go('layout') }, 'Lay it out on every device', icon('arrow')),
@@ -201,20 +209,26 @@ export default {
       requestAnimationFrame(() => els.forEach((el) => el.classList.remove('sco-new')));
 
       // the totals and the meters
+      const agent = isAgentTime(unit);
+      const tok = agent && t.sizing?.tokens ? formatTokenRange(t.sizing.tokens) : '';
       const scale = Math.max(t.allowance ?? 0, t.slice1, t.slice2, 0.01);
       for (const [col, n, total] of [[col1, 1, t.slice1], [col2, 2, t.slice2]]) {
         const over = n === 1 ? t.over : 0;
-        clear(col.total, h('b', num(total)), h('span', t.allowance != null ? ` of ${long(t.allowance, unit)}` : ` ${unit}`));
+        const limLabel = t.allowance != null ? (agent ? formatMinutes(t.allowance) : long(t.allowance, unit)) : '';
+        clear(col.total,
+          h('b', agent ? formatMinutes(total, { about: n === 1 && total > 0 }) : num(total)),
+          h('span', t.allowance != null ? ` of ${limLabel}` : agent ? '' : ` ${unit}`),
+          n === 1 && tok ? h('small.sco-tok', ` · ${tok}`) : null);
         clear(col.meter,
           h('i.sco-fill', { style: { width: `${Math.min(total, t.allowance ?? total) / scale * 100}%` } }),
           over ? h('i.sco-over', { style: { left: `${t.allowance / scale * 100}%`, width: `${over / scale * 100}%` } }) : null,
-          t.allowance != null ? h('i.sco-limit', { style: { left: `${t.allowance / scale * 100}%` }, title: `Allowance: ${long(t.allowance, unit)}` }) : null);
+          t.allowance != null ? h('i.sco-limit', { style: { left: `${t.allowance / scale * 100}%` }, title: `Allowance: ${limLabel}` }) : null);
         col.note.textContent = n === 1
-          ? (t.allowance == null ? 'No allowance set' : over ? `${long(over, unit)} over the allowance` : t.allowance - total > 0 ? `${long(t.allowance - total, unit)} left` : 'Exactly at the allowance')
+          ? (t.allowance == null ? 'No allowance set' : over ? `${long(over, unit, { about: false })} over the allowance` : t.allowance - total > 0 ? `${long(t.allowance - total, unit, { about: false })} left` : 'Exactly at the allowance')
           : (total ? 'Decided, waiting for the next hand-off' : 'Nothing waiting. Everything ships in slice 1.');
         col.note.classList.toggle('over', Boolean(over));
       }
-      col1.convHead.textContent = conv.length ? `By convention, ${long(t.settled, unit)}. These never move.` : '';
+      col1.convHead.textContent = conv.length ? `By convention, ${long(t.settled, unit, { about: false })}. These never move.` : '';
       col1.convHead.hidden = !conv.length;
       if (!cards.some((c) => c.slice === 2)) {
         if (!col2.list.querySelector('.sco-empty')) col2.list.append(h('div.sco-empty', 'Drag a card here, or press Later on it, to ship it in the next slice.'));
@@ -237,14 +251,17 @@ export default {
         const key = convKey(c.s.id);
         const priced = rec.prices[c.s.id];
         const threads = threadsOn(rec, 'decision', c.s.id);
+        const agent = isAgentTime(unit);
+        const convEst = agent ? safe(() => R.optionSizing(rec, c.s, null, settings()), null) : null;
+        const convCostText = convEst ? `${formatOptionSize(convEst.size)} · ${formatMinutes(convEst.minutes.n, { exact: true })}` : short(c.s.cost?.n ?? 0, unit);
         el.classList.add('conv');
         if (ui.sel === key) el.classList.add('is-sel');
         el.replaceChildren(...[
-          h('div.sco-card-h', h('small', 'by convention'), h('span.sco-cost', { title: [range(c.s.cost, unit), c.s.cost?.basis].filter(Boolean).join('. ') }, short(c.s.cost?.n ?? 0, unit))),
+          h('div.sco-card-h', h('small', 'by convention'), h('span.sco-cost', { title: [convEst ? formatTokenRange(convEst.tokens) : range(c.s.cost, unit), c.s.cost?.basis].filter(Boolean).join('. ') }, convCostText)),
           h('b.sco-name', c.s.title),
           h('span.sco-src', { title: sourceWords(rec, c.s.source) }, sourceWords(rec, c.s.source)),
           priced ? h('div.sco-tags', h('span.tag', { title: priced.why }, `priced by ${priced.by}`)) : null, cardBadge(threads)].filter(Boolean));
-        el.setAttribute('aria-label', `${c.s.title}, by convention, ${short(c.s.cost?.n ?? 0, unit)}. Fixed in slice 1.`);
+        el.setAttribute('aria-label', `${c.s.title}, by convention, ${convCostText}. Fixed in slice 1.`);
         el.title = 'Settled by convention. It never moves.';
         el.onclick = () => select(key);
         el.onkeydown = (e) => { if (e.target === el && e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); el.click(); } };
@@ -269,11 +286,15 @@ export default {
       const needs = c.slice === 1 ? s.flags.filter((f) => (!signoff || signoff.includes(f)) && !rec.signoffs.some((x) => x.decision === d.id && x.option === s.option && x.flag === f)) : [];
       const canThin = c.slice === 1 && thinOpt && chosen && thinOpt.id !== chosen.id && (chosen.builds_on || thin);
       const sel = ui.sel === d.id;
+      const agent = isAgentTime(unit);
+      const shippedOpt = d.options.find((o) => o.id === s.option);
+      const cardEst = agent && shippedOpt ? safe(() => R.optionSizing(rec, d, shippedOpt, settings()), null) : null;
+      const cardCostText = cardEst ? `${formatOptionSize(cardEst.size)} · ${formatMinutes(cardEst.minutes.n, { exact: true })}` : short(s.cost.n, unit);
       if (sel) el.classList.add('is-sel');
       if (c.slice === 1 && c.cut) el.classList.add('cut');
       if (c.full) el.classList.add('full');
       el.replaceChildren(...[
-        h('div.sco-card-h', h('small', d.title), h('span.sco-cost', { title: [range(s.cost, unit), s.cost.basis].filter(Boolean).join('. ') }, short(s.cost.n, unit))),
+        h('div.sco-card-h', h('small', d.title), h('span.sco-cost', { title: [cardEst ? `${formatMinutesRange(cardEst.minutes)} · ${formatTokenRange(cardEst.tokens)}` : range(s.cost, unit), s.cost.basis].filter(Boolean).join('. ') }, cardCostText)),
         h('b.sco-name', d.options.find((o) => o.id === s.option)?.name ?? s.option),
         h('div.sco-tags',
           must ? h('span.tag.ink', { title: 'The feature cannot work without it. It stays in slice 1.' }, 'must') : null,
@@ -519,7 +540,8 @@ export default {
       }
       const secs = [];
       secs.push(h('div.sec', h('div.sec-k', h('span', 'Scope'), h('span.tag', t.allowance != null ? `allowance ${short(t.allowance, unit)}` : 'no allowance')),
-        h('h3', t.over ? `${long(t.over, unit)} over${ex ? ', by exception' : ''}` : v.path.some((d) => !v.record.choices[d.id]) ? 'Slice 1 fits so far' : 'Slice 1 fits'),
+        h('h3', t.over ? `${long(t.over, unit, { about: false })} over${ex ? ', by exception' : ''}` : v.path.some((d) => !v.record.choices[d.id]) ? 'Slice 1 fits so far' : 'Slice 1 fits'),
+        isAgentTime(unit) && t.sizing?.tokens ? h('p.sco-tok-line', `${formatMinutes(t.slice1, { about: true })} · ${formatTokenRange(t.sizing.tokens)} (${formatMinutesRange(t.sizing.minutes)})`) : null,
         h('p', t.over && ex ? `${ex.by} let slice 1 go over: ${ex.why} Cards can still move by hand.`
           : t.over && cut?.stuck ? 'Going over is never a rejection, but here no proposed cut fits.'
             : t.over ? 'Going over produces a proposed cut, never a rejection. Apply it, move cards by hand, change a choice in Decide, or ask engineering for an exception.' : 'Cards can still be moved to slice 2 by hand. A card marked must stays in slice 1.')));
@@ -648,8 +670,15 @@ export default {
           h('pre.gkb.dc-gwt', h('b', 'Given '), safe(() => R.given(rec, d), d.given), '\n', h('b', 'When  '), d.when, '\n', h('b', 'Then  '), ships?.then ?? '')),
         h('div.sec', { style: { '--d': 1 } }, h('h4', thin ? 'Ships now, and what waits' : 'Ships'),
           h('ul.sco-ships',
-            h('li', h('b', ships?.name), h('em', short(cost(ships)?.n, unit)), h('small', cost(ships)?.basis)),
-            thin ? h('li.wait', h('b', `${chosen.name}, in slice 2`), h('em', short(cost(chosen)?.n, unit)), h('small', 'Built on the thin one later.')) : null),
+            (() => {
+              const agent = isAgentTime(unit);
+              const shipEst = agent && ships ? safe(() => R.optionSizing(rec, d, ships, settings()), null) : null;
+              const chosenEst = agent && thin && chosen ? safe(() => R.optionSizing(rec, d, chosen, settings()), null) : null;
+              return [
+                h('li', h('b', ships?.name), h('em', shipEst ? `${formatOptionSize(shipEst.size)} · ${formatMinutes(shipEst.minutes.n, { exact: true })}` : short(cost(ships)?.n, unit)), h('small', [shipEst ? formatTokenRange(shipEst.tokens) : null, cost(ships)?.basis].filter(Boolean).join(' · '))),
+                thin ? h('li.wait', h('b', `${chosen.name}, in slice 2`), h('em', chosenEst ? `${formatOptionSize(chosenEst.size)} · ${formatMinutes(chosenEst.minutes.n, { exact: true })}` : short(cost(chosen)?.n, unit)), h('small', 'Built on the thin one later.')) : null,
+              ];
+            })()),
           d.must ? h('p', 'Must decide: it stays in slice 1.') : null),
         h('div.sec', { style: { '--d': 2 } }, h('h4', 'Move it'),
           why ? h('p.dc-note', `${why} A move goes in as a version on its comment.`) : null,

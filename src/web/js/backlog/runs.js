@@ -1,6 +1,7 @@
 // What it cost: every run in the record, totals per stage and for the feature, build and review time.
 // Plain tables, numbers on the right in tabular figures, nothing rounded away.
 
+import { measuredTokens } from '/core/sizing.js';
 import { STAGE_NAMES, STAGES } from '../state.js';
 import { disclosureMark } from '../controls.js';
 import { clear, clock, compact, h, plural } from '../ui.js';
@@ -27,16 +28,20 @@ export const firstTryErrors = (run) => (run.errors ?? []).filter((e) => !/^(afte
 const tokensIn = (u) => (u?.input ?? 0) + (u?.cache_read ?? 0) + (u?.cache_write ?? 0);
 
 export function runTotals(runs) {
-  const t = { runs: 0, failed: 0, calls: 0, ms: 0, in: 0, cached: 0, out: 0, total: 0, cost: 0, priced: 0, errors: 0 };
+  const t = { runs: 0, failed: 0, calls: 0, ms: 0, in: 0, cached: 0, out: 0, total: 0, knownTokens: 0, cost: 0, priced: 0, errors: 0 };
   for (const r of runs) {
     t.runs += 1;
     t.failed += r.ok ? 0 : 1;
     t.calls += r.tries ?? 0;
     t.ms += r.ms ?? 0;
-    t.in += tokensIn(r.usage);
-    t.cached += r.usage?.cache_read ?? 0;
-    t.out += r.usage?.output ?? 0;
-    t.total += r.usage?.total ?? 0;
+    const tok = measuredTokens(r.usage);
+    if (tok !== null) {
+      t.in += tokensIn(r.usage);
+      t.cached += r.usage?.cache_read ?? 0;
+      t.out += r.usage?.output ?? 0;
+      t.total += tok;
+      t.knownTokens += 1;
+    }
     if (typeof r.cost_usd === 'number') { t.cost += r.cost_usd; t.priced += 1; }
     t.errors += firstTryErrors(r).length;
   }
@@ -112,7 +117,7 @@ export function runsPage(model, ctx, open) {
   }
   const tile = (label, value, sub) => h('div.bl-tile', h('span', label), h('b', value), h('small', sub));
   const tiles = h('div.bl-tiles',
-    tile('Tokens, whole feature', exact(m.all.total), `${exact(m.all.in)} in, ${exact(m.all.out)} out`),
+    tile('Tokens, whole feature', m.all.knownTokens ? exact(m.all.total) : 'Unknown', m.all.knownTokens ? `${exact(m.all.in)} in, ${exact(m.all.out)} out${m.all.knownTokens < m.all.runs ? ` (${m.all.runs - m.all.knownTokens} unknown)` : ''}` : 'No run reported tokens'),
     tile('Cost reported', m.all.priced ? money(m.all.cost) : 'None', m.all.priced === m.all.runs ? (m.all.runs === 1 ? 'For the one run' : `All ${plural(m.all.runs, 'run')}`) : `${m.all.priced} of ${plural(m.all.runs, 'run')} report one`),
     tile('Agent time', took(m.all.ms), m.runWall < m.all.ms - 500 ? `${took(m.runWall)} elapsed, side by side counted once` : 'No two runs were side by side'),
     tile('Build', m.build.runs ? took(m.buildWall) : 'Not built', m.build.runs ? `${exact(m.build.total)} tokens${m.buildWall < m.build.ms - 500 ? `, ${took(m.build.ms)} of agent time` : ''}` : 'No build run yet'),
@@ -142,11 +147,15 @@ export function runsPage(model, ctx, open) {
       const errs = firstTryErrors(r);
       const orders = orderIds(r);
       const toggle = () => { open.has(id) ? open.delete(id) : open.add(id); ctx.repaint(); };
+      const tok = measuredTokens(u);
       const row = h(`tr.bl-run${r.ok ? '' : '.bad'}${isOpen ? '.open' : ''}`, { onclick: toggle },
         td(h('button.bl-exp', { type: 'button', data: { run: id }, attrs: { 'aria-expanded': String(isOpen) }, onclick: (e) => { e.stopPropagation(); toggle(); } }, disclosureMark(), when(r.at)), '.mono'),
         td(h('span.bl-stg', h('b', stageName(r.stage)), r.ok ? null : h('span.tag.ink', 'failed'), orders ? h('small', { title: orders }, orders) : null)),
         td(h('span.bl-mdl', h('span', r.model ?? r.provider ?? ''), h('small', [r.provider, r.effort].filter(Boolean).join(' · ')))),
-        n(took(r.ms)), n(exact(tokensIn(u))), n(exact(u.output)), n(exact(u.total)),
+        n(took(r.ms)),
+        n(tok === null ? h('span.dimmer', 'unknown') : exact(tokensIn(u))),
+        n(tok === null ? h('span.dimmer', 'unknown') : exact(u.output)),
+        n(tok === null ? h('span.dimmer', 'unknown') : exact(tok)),
         n(typeof r.cost_usd === 'number' ? money(r.cost_usd) : h('span.dimmer', 'none')),
         n(String(r.tries ?? '')), n(errs.length ? String(errs.length) : h('span.dimmer', '0')));
       if (!isOpen) return row;

@@ -1,5 +1,6 @@
 // Where it ships: the targets of the device kit, the states each is drawn in, and the oldest OS version.
 
+import { DUO_SIX_CONFIGS, buildOfTarget, buildsAndConfigurations } from '/core/sizing.js';
 import { enter, h, icon, plural, toast } from '../ui.js';
 import { targets as targetsOf } from '../steps/common.js';
 import { equal, read } from './model.js';
@@ -13,11 +14,12 @@ const firstStates = (device) => {
 };
 
 export function platformsSection(ctx) {
-  const { el, body } = sectionBox({ id: 'platforms', title: 'Where it ships', file: 'playout.json', lead: 'The devices and windows the product ships to, and the states each is drawn in. Layout draws every screen in every one of them.' });
+  const { el, body } = sectionBox({ id: 'platforms', title: 'Where it ships', file: 'playout.json', lead: 'The devices and windows the product ships to, and the states each is drawn in. Builds and layout configurations for sizing come straight from this list.' });
   const draft = () => ctx.drafts().settings;
+  const summary = h('p.pf-summary');
   const shipped = h('div.pf-list');
   const more = h('div.pf-more');
-  body.append(shipped, more);
+  body.append(summary, shipped, more);
   let known = null;
 
   const raw = (id) => read(draft().now, ['targets', id]);
@@ -48,24 +50,28 @@ export function platformsSection(ctx) {
     });
     const known = device?.states ?? t.states.map((id) => ({ id, label: id }));
     const unknown = t.states.filter((s) => !known.some((x) => x.id === s)).map((id) => ({ id, label: id }));
+    const build = buildOfTarget(t.id);
+    const hasAllSixDuo = t.id === 'duo' && DUO_SIX_CONFIGS.every((id) => t.states.includes(id));
     return h(`div.pf-card${added ? '.new' : ''}`, { data: { target: t.id } },
       h('div.pf-h',
-        h('div.pf-name', h('b', t.name), h('span', `${plural(t.states.length, 'state')} drawn`), added ? h('i.tag.ink', 'new') : changed ? h('i.tag', 'changed') : null, i === 0 ? h('i.tag', { title: 'Decision options are drawn here first' }, 'drawn first') : null),
+        h('div.pf-name', h('b', t.name), h('span', `${plural(t.states.length, 'configuration')} · ${build.name} build`), added ? h('i.tag.ink', 'new') : changed ? h('i.tag', 'changed') : null, i === 0 ? h('i.tag', { title: 'Decision options are drawn here first' }, 'drawn first') : null),
         h('label.pf-oslab', h('span', 'Oldest OS'), os),
         h('div.pf-acts',
+          t.id === 'duo' && !hasAllSixDuo ? h('button.btn.sm.quiet', { type: 'button', data: { k: 'duo-six' }, title: 'Turn on all six iPhone Duo layout configurations: closed portrait, closed landscape, open landscape, open portrait, book and tabletop', onclick: () => setStates(device ?? { states: known }, t, [...new Set([...t.states, ...DUO_SIX_CONFIGS])]) }, 'Enable all 6 poses') : null,
           i > 0 ? h('button.btn.sm.quiet', { type: 'button', data: { k: `first-${t.id}` }, title: 'Draw decision options on this target first', onclick: () => draft().set(['order'], [t.id, ...read(draft().now, ['order']).filter((x) => x !== t.id)]) }, 'Draw first') : null,
           h('button.btn.sm.quiet', { type: 'button', data: { k: `remove-${t.id}` }, onclick: () => remove(t.id, t.name) }, 'Remove'))),
       h('div.pf-states', { attrs: { role: 'group', 'aria-label': `States of ${t.name}` } },
         [...known, ...unknown].map((s) => {
           const on = t.states.includes(s.id);
+          const stateLabel = t.id === 'duo' && s.id === 'seated' ? 'Tabletop (seated)' : s.label;
           return h(`button.pf-st${on ? '.on' : ''}`, {
             type: 'button', data: { k: `st-${t.id}-${s.id}` }, attrs: { 'aria-pressed': String(on) },
-            title: on ? `Stop drawing ${s.label}` : `Draw ${s.label}`,
+            title: on ? `Stop drawing ${stateLabel}` : `Draw ${stateLabel}`,
             onclick: () => {
               if (on && t.states.length === 1) return toast(`${t.name} needs at least one state. Remove the target instead.`, { quiet: true });
               setStates(device ?? { states: known }, t, on ? t.states.filter((x) => x !== s.id) : [...t.states, s.id]);
             },
-          }, outline(t.id, s.id, { height: 70, width: 100 }), h('span.pf-st-l', h(`i.box${on ? '.on' : ''}`), h('span', s.label)));
+          }, outline(t.id, s.id, { height: 70, width: 100 }), h('span.pf-st-l', h(`i.box${on ? '.on' : ''}`), h('span', stateLabel)));
         })));
   }
 
@@ -77,6 +83,12 @@ export function platformsSection(ctx) {
     const fresh = known ? ids.filter((id) => !known.includes(id)) : [];
     const removed = targetsOf(draft().base, kits).filter((t) => !ids.includes(t.id));
     known = ids;
+    const counts = buildsAndConfigurations(list);
+    summary.hidden = !list.length;
+    if (list.length) {
+      const names = counts.byBuild.map((b) => b.name).join(', ');
+      summary.textContent = `${plural(counts.builds, 'build')} (${names}) and ${plural(counts.configurations, 'layout configuration')}.`;
+    }
     repaint(shipped,
       list.length ? list.map((t, i) => card(t, i, devices.find((d) => d.id === t.id))) : h('p.sx-empty', 'No target yet. Add one below: nothing can be drawn without it.'),
       removed.map((t) => h('div.pf-gone',

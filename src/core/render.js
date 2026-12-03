@@ -14,6 +14,7 @@ import {
   measure, orderComments, planOrders, readyCheck, scenarios, settingsForSlice, slicePath, sourceWords, specVersion, standsOn, targetStates, templateMissing, totals,
 } from './record.js';
 import { deviceName, excludedTargets, featureTargets } from './targets.js';
+import { formatMinutes, formatMinutesRange, formatOptionSize, formatTokenRange, isAgentTime } from './sizing.js';
 import { OVER_BUDGET, STOP_AND_ASK } from './stop-rules.js';
 
 const BUILT_IN = { gwt, ears, story, checklist };
@@ -184,7 +185,7 @@ const clause = (text) => {
   return STARTERS.test(bare) ? bare.charAt(0).toLowerCase() + bare.slice(1) : bare;
 };
 const day = (at) => /^\d{4}-\d\d-\d\d/.exec(at)?.[0] ?? at;
-const amount = (n, unit) => `${n} ${n === 1 ? unit.replace(/s$/, '') : unit}`;
+const amount = (n, unit) => (isAgentTime(unit) ? formatMinutes(n, { about: true }) : `${n} ${n === 1 ? unit.replace(/s$/, '') : unit}`);
 const capitalize = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 const names = (list) => list.map((x) => x.name).join(', ') || 'nothing';
 
@@ -209,10 +210,20 @@ const sentences = (scenario) => ({
   thenClause: clause(scenario.then),
 });
 
-const priced = (project, { cost }) => ({
-  cost: amount(cost.n, project.unit ?? 'days'),
-  range: cost.lo === cost.hi ? 'firm' : `${cost.lo} to ${cost.hi}`,
-});
+const priced = (project, { cost }) => {
+  const unit = project.unit ?? 'days';
+  if (isAgentTime(unit)) {
+    const label = formatOptionSize(cost.size);
+    return {
+      cost: cost.size ? `${label} (${formatMinutes(cost.n)})` : formatMinutes(cost.n),
+      range: cost.lo === cost.hi ? 'firm' : formatMinutesRange(cost),
+    };
+  }
+  return {
+    cost: amount(cost.n, unit),
+    range: cost.lo === cost.hi ? 'firm' : `${cost.lo} to ${cost.hi}`,
+  };
+};
 
 const isByConvention = (scenario) => scenario.kind === 'settled';
 
@@ -349,6 +360,13 @@ function handoffLine(record) {
 const allowedOver = (record, size) => (size.over ? exceptionFor(record, size.over) : undefined);
 
 function sizeLine(record, size) {
+  if (isAgentTime(size.unit)) {
+    const tok = size.sizing?.tokens ? ` (${formatTokenRange(size.sizing.tokens)})` : '';
+    if (size.allowance === null) return `${formatMinutes(size.slice1, { about: true })}${tok}`;
+    const allowed = allowedOver(record, size);
+    const why = allowed ? `, over the limit with an exception from ${allowed.by} (engineering): ${oneLine(allowed.why).replace(/\.$/, '')}` : '';
+    return `${formatMinutes(size.slice1, { about: true })}${tok} of ${formatMinutes(size.allowance)}${why}`;
+  }
   if (size.allowance === null) return amount(size.slice1, size.unit);
   const allowed = allowedOver(record, size);
   const why = allowed ? `, over the limit with an exception from ${allowed.by} (engineering): ${oneLine(allowed.why).replace(/\.$/, '')}` : '';

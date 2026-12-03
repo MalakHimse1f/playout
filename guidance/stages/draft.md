@@ -21,4 +21,4 @@ Someone commented on a part, an option, a decision or a layout. Draft the versio
 - A version changes one decision. If the comment needs two decisions changed, say so in `notes` and draft the one it is pinned to.
 - A layout change stays inside the catalog and the platform. If what was asked cannot be done by that component or on that platform, say why in `notes`, draft the nearest thing that can, and say what a custom component would cost.
 - Keep part ids. A new part gets a new, meaningful id.
-- Cost every version honestly. A version that fits the allowance is not better than one that does not; it is cheaper.
+- Cost every version honestly. A version that fits the allowance is not better than one that does not; it is cheaper. When the project sizes by `agent-time`, set `cost.size` to `"small"`, `"normal"`, or `"large"` instead of estimating engineer days.

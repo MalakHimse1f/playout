@@ -23,6 +23,7 @@ Turn the slice into work orders. One work order is one pull request that a perso
    - `title`: what a reviewer will see working, in under 8 words.
    - `goal`: one sentence, in terms of the user.
    - `est`: in `unit`. The scenario orders should add up to about the slice's cost; say so in `notes` if enabling work pushes the total over.
+   - `work_kind`: `"behavior"` when the order builds data, rules, or interactive behavior, or `"layout"` when the order is specifically for device layouts, poses, or responsive configurations.
    - `owner`: `agent`, or `person` when it touches a sign-off area or a release step.
    - `waits`: ids of orders that must be merged first. Only the orders whose code this one builds on directly, never the whole chain behind them. Keep the chain short: work that can run side by side should.
    - `touches`: the files or folders it will change, using the layout from the repo rules or `tree`. Be honest: two orders that list the same file are run one after the other. A file that does not exist yet gets its name from the order that creates it, and every later order uses that same name. Name the file of a screen after the screen's id (`TripScreen` for `trip`), once. An order that adds a sheet, or a control that opens one, lists the file that presents the sheet. A sheet that two screens open has one owner, built by the first order that needs it, and later orders use it.

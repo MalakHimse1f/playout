@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
+import * as R from '../../src/core/record.js';
+import { renderSpec } from '../../src/core/render.js';
+import { featureBuildSummary } from '../../src/core/targets.js';
+import { defaultSettings } from '../../src/server/store.js';
+import { buildPrompt } from '../../src/server/prompt.js';
 import {
   AGENT_TIME_UNIT,
   BASELINE_CONFIGS,
@@ -236,4 +242,49 @@ test('helpers identify agent-time unit, model families, order kinds, and format 
   assert.equal(formatMinutesRange({ lo: 44.5, hi: 67.9 }), '45 min to 1h 8m');
   assert.equal(formatTokenRange({ lo: 500_000, hi: 800_000 }), '500k to 800k tokens');
   assert.equal(formatTokenRange({ lo: 6_800_000, hi: 11_200_000 }), '6.8M to 11.2M tokens');
+});
+
+test('new projects default to agent time while legacy days projects stay unchanged', async () => {
+  const fresh = defaultSettings({ name: 'Fresh App' });
+  assert.equal(fresh.unit, AGENT_TIME_UNIT);
+  assert.equal(fresh.allowance.n, 60);
+
+  const habitProject = JSON.parse(readFileSync(new URL('./fixtures/habit-project.json', import.meta.url), 'utf8'));
+  const habitRecord = JSON.parse(readFileSync(new URL('./fixtures/habit-record.json', import.meta.url), 'utf8'));
+
+  // Legacy days project stays unchanged
+  const legacyTotals = R.totals(habitRecord, habitProject);
+  assert.deepEqual(legacyTotals, { slice1: 8, slice2: 0, allowance: 10, unit: 'days', over: 0, settled: 0.5 });
+  assert.equal(legacyTotals.sizing, undefined);
+  assert.match(renderSpec(habitRecord, habitProject), /8 of 10 days/);
+
+  // Same record under agent-time sizing computes one agent's time + token range from targets
+  const agentProject = {
+    ...habitProject,
+    unit: AGENT_TIME_UNIT,
+    allowance: { n: 60, by: 'Lane', on: '2026-12-03', route: 'words', basis: 'One hour of one agent.' },
+    targets: [
+      { id: 'iphone', states: ['portrait'] },
+      { id: 'duo', states: [...DUO_SIX_CONFIGS] },
+    ],
+  };
+  const summary = featureBuildSummary(habitRecord, agentProject, R.effects);
+  assert.equal(summary.builds, 1);
+  assert.equal(summary.configurations, 7);
+
+  const agentTotals = R.totals(habitRecord, agentProject);
+  assert.equal(agentTotals.unit, AGENT_TIME_UNIT);
+  assert.ok(agentTotals.sizing);
+  assert.equal(agentTotals.sizing.counts.builds, 1);
+  assert.equal(agentTotals.sizing.counts.configurations, 7);
+  assert.ok(agentTotals.slice1 > 0);
+  assert.match(renderSpec(habitRecord, agentProject), /about .*\(.*tokens\) of 1h/);
+
+  // Prompt asks for small/normal/large under agent-time, and days under legacy days
+  const projectObj = (settings) => ({ dir: '.', name: 'Habit', settings, projectMd: '# Habit', teamMd: '# Rules', repoDir: null });
+  const agentPrompt = await buildPrompt('decisions', { project: projectObj(agentProject), record: habitRecord });
+  assert.match(agentPrompt.prompt, /"option_sizes":\["small","normal","large"\]/);
+  const legacyPrompt = await buildPrompt('decisions', { project: projectObj(habitProject), record: habitRecord });
+  assert.match(legacyPrompt.prompt, /"unit":"days"/);
+  assert.doesNotMatch(legacyPrompt.prompt, /option_sizes/);
 });

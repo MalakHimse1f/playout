@@ -2,6 +2,7 @@
 // Each Then shows its wireframe in the real device frame, its cost, trade-off, evidence, flags, states and effects.
 
 import * as R from '/core/record.js';
+import { formatMinutes, formatMinutesRange, formatOptionSize, formatTokenRange, isAgentTime } from '/core/sizing.js';
 import { footingTag, h, icon } from '../ui.js';
 import { flagName, targetName } from '../steps/common.js';
 import { drawnIn, frameEl, frameWidth, markers, orth, underFor } from './draw.js';
@@ -95,6 +96,9 @@ export function decisionCanvas(env, decision, { canvas, height = 360, avail = 0,
     const authored = version ?? settledDraft(record, decision.id, o.id);
     const v = draft ? safe(() => R.optionView(record, decision, o), {}) : opts[j] ?? {};
     const cost = v.cost ?? o.cost;
+    const agentSized = isAgentTime(unit);
+    const optEst = agentSized ? safe(() => R.optionSizing(record, decision, o, settings), null) : null;
+    const shownCost = optEst ? { ...cost, n: optEst.minutes.n, lo: optEst.minutes.lo, hi: optEst.minutes.hi, size: optEst.size } : cost;
     const ruled = v.ruledOut;
     const fw = isScreen && o.wire ? frameWidth(where.target, where.state, o.wire, height, maxW) : 0;
     const width = Math.max(isScreen ? fw + 26 : 0, per ? Math.max(216, Math.min(262, per)) : 262);
@@ -103,10 +107,16 @@ export function decisionCanvas(env, decision, { canvas, height = 360, avail = 0,
     const states = o.states ?? [];
     const fx = (o.effects ?? []);
 
+    const costText = agentSized
+      ? `${formatOptionSize(optEst?.size)} · ${formatMinutes(shownCost.n, { exact: true })}`
+      : short(shownCost.n, unit);
+    const costRangeText = agentSized ? formatMinutesRange(shownCost) : range(shownCost, unit);
+    const tokText = optEst?.tokens ? formatTokenRange(optEst.tokens) : '';
+
     const top = h('div.dc-opt-h',
       h('i.num', String(j + 1)),
       h('b.dc-oname', o.name),
-      h('span.dc-cost', { title: [range(cost, unit), cost.basis].filter(Boolean).join('. ') }, short(cost.n, unit)));
+      h('span.dc-cost', { title: [costRangeText, tokText, cost.basis].filter(Boolean).join('. ') }, costText));
 
     const tags = h('div.dc-tags',
       authored ? h('span.tag', `Drafted by ${authored.author === 'agent' ? 'an agent' : authored.author}`) : null,
@@ -133,7 +143,7 @@ export function decisionCanvas(env, decision, { canvas, height = 360, avail = 0,
     const body = h('div.dc-opt-b',
       h('p.dc-then', h('b', 'Then '), o.then),
       h('dl.dc-dl',
-        h('dt', 'Costs'), h('dd', h('b', short(cost.n, unit)), range(cost, unit) ? ` (${range(cost, unit)})` : '', cost.basis ? h('span.dc-basis', cost.basis) : null),
+        h('dt', 'Costs'), h('dd', h('b', costText), costRangeText ? ` (${costRangeText})` : '', tokText ? h('span.dc-basis', tokText) : null, cost.basis ? h('span.dc-basis', cost.basis) : null),
         h('dt', 'Trade-off'), h('dd', o.tradeoff),
         h('dt', 'Evidence'), h('dd', footingTag(o.footing), ' ', o.evidence),
         states.length ? [h('dt', 'States'), h('dd', h('ul.dc-states', states.map((st) => h('li', h('b', STATE_NAME[st.s] ?? st.s), ' ', st.how === 'then' ? st.text : `${st.text} (${HOW_NAME[st.how] ?? st.how})`))))] : null,
@@ -155,7 +165,7 @@ export function decisionCanvas(env, decision, { canvas, height = 360, avail = 0,
       tabIndex: 0,
       style: { width: `${Math.round(width)}px`, '--j': j },
       class: { proposed: v.proposed, picked: isChosen, aside: Boolean(chosen) && !isChosen && !draft, out: Boolean(ruled), 'is-sel': env.ui.sel === key },
-      attrs: { 'aria-label': `Option ${j + 1}: ${o.name}, ${short(cost.n, unit)}${ruled ? ', ruled out' : ''}${isChosen ? ', chosen' : ''}` },
+      attrs: { 'aria-label': `Option ${j + 1}: ${o.name}, ${costText}${ruled ? ', ruled out' : ''}${isChosen ? ', chosen' : ''}` },
       onclick: (e) => { if (!e.target.closest('button, a')) env.selectOption(key, { mouse: e.pointerType === 'mouse' }); },
       ondblclick: (e) => { if (!e.target.closest('button, a') && env.ui.sel === key && !env.pinning()) env.commitOption(key); },
     },

@@ -3,6 +3,7 @@
 
 import * as R from '/core/record.js';
 import { blockers, schedule } from '/core/plan.js';
+import { formatMinutes, isAgentTime } from '/core/sizing.js';
 
 export const DEFAULT_INFLIGHT = 2;
 
@@ -11,13 +12,14 @@ const round = (n) => Math.round(n * 100) / 100;
 /** "1.25", "10", "8.75". */
 export const num = (n) => String(round(Number(n) || 0));
 
-/** The unit as written after a number: "d" for days, else the unit's own word. */
-export const unitShort = (settings) => ((settings?.unit ?? 'days') === 'days' ? 'd' : settings.unit);
+/** The unit as written after a number: "d" for days, "min" for agent time, else the unit's own word. */
+export const unitShort = (settings) => (isAgentTime(settings) ? 'min' : (settings?.unit ?? 'days') === 'days' ? 'd' : settings.unit);
 export const unitWord = (settings, n) => {
   const unit = settings?.unit ?? 'days';
+  if (isAgentTime(unit)) return 'min';
   return Number(n) === 1 ? unit.replace(/s$/, '') : unit;
 };
-export const amount = (settings, n) => `${num(n)} ${unitWord(settings, n)}`;
+export const amount = (settings, n) => (isAgentTime(settings) ? formatMinutes(Number(n)) : `${num(n)} ${unitWord(settings, n)}`);
 
 /** "Habit tracker" → "HT". */
 export function featureKey(title) {

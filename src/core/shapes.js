@@ -40,6 +40,7 @@ const WorkSignature = {
 
 const Cost = {
   n: 'number', lo: 'number', hi: 'number', basis: 'string',
+  'size?': ['enum', 'small', 'normal', 'large'],
   'signature?': ['ref', 'WorkSignature'],
   'scaleId?': 'string',
   'scaleRev?': 'string',
@@ -228,6 +229,7 @@ export const STAGES = {
     orders: [{
       id: 'id', title: 'string',
       kind: ['enum', 'scenario', 'enabling'],
+      'work_kind?': ['enum', 'behavior', 'layout'],
       'scenario?': 'id',
       goal: 'string', est: 'number',
       owner: ['enum', 'agent', 'person'],
