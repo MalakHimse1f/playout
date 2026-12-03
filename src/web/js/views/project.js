@@ -8,19 +8,31 @@ import { fileInfo } from '../settings/files.js';
 import { DEFAULT_STEPS } from '../frame.js';
 import { stepModule } from '../steps/index.js';
 import { targets as targetList } from '../steps/common.js';
+import { defaultMode, modeFor, offersSingle } from '/core/single-slice.js';
+import { ensureSmallChangesStyle, registerSmallChangesWeb, smallChangesWebRegistered } from '../single.js';
+
+// Until app.js registers it at startup (wiring/small-changes.md), the project page does, before any frame mounts.
+if (!smallChangesWebRegistered()) registerSmallChangesWeb();
 
 export { mountSettings } from '../settings/page.js';
 
 const SIZES = [
   { id: 'feature', label: 'Feature', hint: 'A path of decisions, sized against the allowance.' },
   { id: 'improvement', label: 'Improvement', hint: 'A change to something that exists. Fewer decisions.' },
-  { id: 'fix', label: 'Fix', hint: 'One scenario. No ceremony.' },
+  { id: 'fix', label: 'Fix', hint: 'Something that should already work.' },
+];
+
+// The route a fix or an improvement takes. Each label says what happens next.
+const ROUTES = [
+  { id: 'single', label: 'One scenario', hint: 'One decision, priced, then the ready check. No Scope.' },
+  { id: 'standard', label: 'Full feature path', hint: 'Decisions, Scope and slices, as for a feature.' },
 ];
 
 // ---------- the project ----------
 
 export function mount(root, { project: projectId }, { navigate }) {
   const cleanups = [];
+  ensureSmallChangesStyle();
   const head = h('header.page-h.rise');
   const briefBox = newFeatureBox(projectId, navigate, cleanups);
   const aside = h('div.pj-aside');
@@ -107,11 +119,14 @@ export function mount(root, { project: projectId }, { navigate }) {
         const past = { 'handed-off': 'Handed off', accepted: 'Accepted' }[f.step];
         const at = past ? steps.length : Math.max(0, steps.indexOf(f.step));
         const label = past ?? stepModule(steps[at] ?? 'brief').label;
+        const own = f.mode === 'single' ? steps.filter((id) => id !== 'scope') : steps;
+        const mine = past ? own.length : Math.max(0, own.indexOf(f.step));
+        const from = f.origin?.feature ? list.find((x) => x.id === f.origin.feature) : null;
         return h('a.lst-r', { href: `/p/${encodeURIComponent(projectId)}/f/${encodeURIComponent(f.id)}`, style: { '--i': i }, attrs: { role: 'row' } },
-          h('span.lst-t', h('strong', f.title), h('span', f.id)),
-          h('span', h('span.tag', f.size ?? 'feature')),
+          h('span.lst-t', h('strong', f.title), h('span', from ? `Gap in ${from.title}` : f.id)),
+          h('span', h('span.tag', f.size ?? 'feature'), f.mode === 'single' ? h('span.tag.pj-one', 'one scenario') : null),
           h('span.pj-reach', { title: `Reached ${label}` },
-            h('span.pj-dots', steps.map((id, k) => h(`i${k < at ? '.done' : k === at ? '.at' : ''}`))),
+            h('span.pj-dots', own.map((id, k) => h(`i${k < mine ? '.done' : k === mine ? '.at' : ''}`))),
             h('span', label)),
           h('span.lst-n', f.updated ? relTime(f.updated) : ''));
       })));
@@ -120,20 +135,28 @@ export function mount(root, { project: projectId }, { navigate }) {
   return () => cleanups.forEach((fn) => fn());
 }
 
-/** The brief box: a sentence or a page, its size, and Start. */
+/** The brief box: a sentence or a page, its size, the route a fix or an improvement takes, and Start. */
 function newFeatureBox(projectId, navigate, cleanups) {
   let size = 'feature';
+  let route = null; // null until the person picks: then the size's default applies
   const ta = h('textarea.pj-ta', { rows: 2, attrs: { placeholder: 'What should it do, and for whom? A few sentences is enough.', 'aria-label': 'Brief' } });
   const hint = h('span.card-m.pj-hint');
   const seg = h('div.seg', { attrs: { role: 'radiogroup', 'aria-label': 'Kind' } });
+  const routeSeg = h('div.seg.pj-route', { attrs: { role: 'radiogroup', 'aria-label': 'Route' } });
+  const routeHint = h('span.card-m.pj-hint');
+  const routeRow = h('div.pj-size.pj-route-row', routeSeg, routeHint);
   const start = h('button.btn.pri', { type: 'button' }, 'Start', h('kbd', `${modKey()} ⏎`));
   const el = h('section.card.pj-new', { attrs: { 'aria-label': 'New feature' } },
     h('div.card-h', h('span', 'New feature'), h('span.card-m', 'Say it the way you would to an agent')),
     ta,
-    h('div.card-f', h('div.pj-size', seg, hint), start));
+    h('div.card-f', h('div.pj-kind', h('div.pj-size', seg, hint), routeRow), start));
   const paintSeg = () => {
-    clear(seg, SIZES.map((s) => h(`button${s.id === size ? '.on' : ''}`, { type: 'button', attrs: { role: 'radio', 'aria-checked': String(s.id === size) }, onclick: () => { size = s.id; paintSeg(); } }, s.label)));
+    clear(seg, SIZES.map((s) => h(`button${s.id === size ? '.on' : ''}`, { type: 'button', attrs: { role: 'radio', 'aria-checked': String(s.id === size) }, onclick: () => { size = s.id; route = null; paintSeg(); } }, s.label)));
     hint.textContent = SIZES.find((s) => s.id === size).hint;
+    const mode = modeFor(size, route ?? defaultMode(size));
+    routeRow.hidden = !offersSingle(size);
+    clear(routeSeg, ROUTES.map((r) => h(`button${r.id === mode ? '.on' : ''}`, { type: 'button', attrs: { role: 'radio', 'aria-checked': String(r.id === mode) }, onclick: () => { route = r.id; paintSeg(); } }, r.label)));
+    routeHint.textContent = ROUTES.find((r) => r.id === mode).hint;
   };
   paintSeg();
   const grow = () => { ta.style.height = 'auto'; ta.style.height = `${Math.min(ta.scrollHeight + 2, innerHeight * 0.5)}px`; };
@@ -146,7 +169,8 @@ function newFeatureBox(projectId, navigate, cleanups) {
     start.classList.add('busy');
     start.disabled = true;
     try {
-      const record = await actions.createFeature(projectId, { brief, size });
+      const mode = modeFor(size, route ?? defaultMode(size));
+      const record = await actions.createFeature(projectId, { brief, size, ...(offersSingle(size) ? { mode } : {}) });
       navigate(`/p/${encodeURIComponent(projectId)}/f/${encodeURIComponent(record.id)}/brief`);
     } catch (error) {
       toast(error.message, { quiet: true });

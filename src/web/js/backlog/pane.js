@@ -9,6 +9,7 @@ import { STATES, amount, buildSet, num, openOrders, waitReason, whyNotBuild } fr
 import { glyph, keyChip } from './list.js';
 import { money, runTotals } from './runs.js';
 import { reviewHeadline } from './review.js';
+import { gapSection } from './gap.js';
 
 const sec = (d, ...children) => h('div.sec', { style: { '--d': d } }, ...children);
 const bullets = (items, cls = 'bl-ul') => h(`ul.${cls}`, items.map((t) => h('li', t)));
@@ -275,6 +276,7 @@ export function orderPane(item, model, ctx) {
       beside.length ? h('div.bl-chips', beside.map((x) => keyChip(x, ctx.open))) : h('p', 'Nothing. It runs on its own.'),
       h('p.bl-after', `In the plan: day ${num(item.start)} to ${num(item.end)}, wave ${item.wave}, slot ${item.lane + 1}.`)),
     stopAndAsk(item, model, ctx),
+    item.stored === 'done' ? null : gapSection(item, model, ctx, 4),
     sec(5, h('h4', 'Files it touches'), bullets(item.order.touches, 'bl-files'), h('p.bl-after', 'A change outside this list is scope drift.')),
     sec(6, h('h4', 'Done means'), h('ul.bl-done', item.order.done.map((t) => h('li', t)))),
     sec(7, h('h4', 'Checks'),
