@@ -190,6 +190,7 @@ async function shoot(device, spec, { bundleId }, screen, today, file, entry) {
   try {
     process.kill(pid, 0); // simulator apps are host processes
   } catch {
+    fs.rmSync(file); // a picture of the home screen is not a shot of the app
     throw new Error('the app exited after launch (crash?)');
   }
   const png = fs.readFileSync(file);
