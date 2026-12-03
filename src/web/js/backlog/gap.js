@@ -1,7 +1,7 @@
 // Report a gap: the part of a released work order's inspector that says what to do when the build finds
 // something the spec did not expect. Three routes, and only "No scenario covers this state" opens anything.
 
-import { GAP_CAUSES, gapBugReport, gapRequest, registerSingleSliceCore, releasedVersion, singleSliceRegistered } from '/core/single-slice.js';
+import { GAP_CAUSES, gapBugReport, gapRequest, registerSingleSliceCore, singleSliceRegistered } from '/core/single-slice.js';
 import { api, registerApi } from '../api.js';
 import { h, icon, toast } from '../ui.js';
 import { isOwner } from './commands.js';
@@ -148,7 +148,7 @@ function newRoute(item, ctx) {
         ? h('button.btn.sm', { type: 'button', onclick: (e) => open(e.currentTarget) }, 'Open one decision')
         : h('button.btn.sm', { type: 'button', onclick: propose }, 'Propose on this order')),
     h('p.bl-after', owner
-      ? `Opens a one-scenario fix linked to ${item.key} and spec ${releasedVersion(record)}. The released spec stays as it is${holds ? `; ${item.key} waits until it is settled` : ', and this order keeps its state'}.`
+      ? `Opens a one-scenario fix linked to ${item.key}. The released spec stays as it is${holds ? `; ${item.key} waits until it is settled` : ', and this order keeps its state'}.`
       : 'Only the person running Playout opens a new decision. Your proposal goes on the work order and starts nothing.'),
   ];
 }
