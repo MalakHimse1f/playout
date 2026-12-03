@@ -97,8 +97,12 @@ export async function buildCall(ctx, ids, { route, stage = 'build', findings } =
   const reports = path.join(featureDir(ctx.projectDir, ctx.featureId), 'out', 'builds.json');
   writeJson(reports, [...readJson(reports, []), { at: now(), stage, orders: ids, reply: reply ?? null }]);
   emit(call, 'stage-end', label, summary(entry));
-  return { ids, ok, reply, entry };
+  return { ids, ok, valid: ask.ok, reply, entry };
 }
+
+// A call that built its orders and passed the project's checks, but says an order is not done: it has a
+// question, or a line it could not meet. The work is on disk and sound, and a person has to answer.
+const builtButOpen = (call) => !call.ok && call.valid && call.reply.checks.length > 0 && call.reply.checks.every((c) => c.ok);
 
 /**
  * Builds the open work orders: every one, or only those `orders` names, in the order of the schedule.
@@ -106,11 +110,14 @@ export async function buildCall(ctx, ids, { route, stage = 'build', findings } =
  * whatever waits on them, are left and listed in `skipped`. A build of every open order also leaves the
  * held ones and whatever waits on them: those are in `skipped` and in `held`. A named order is built
  * though it is held.
+ * A call that does not report its orders done stops the build, with one exception: with `standIn`, a call
+ * whose checks passed is gone past. Nobody is there to answer, and one open question must not cost every
+ * order after it. Its orders keep their question, are not in `built`, and are listed in `open`.
  * Before the first call one event says the plan of the run: `build: { steps: [[order ids]], left: [order ids] }`.
  * @param {object} ctx
  * @param {{ orders?: string[], standIn?: boolean }} [options]
  * @returns {Promise<{ ok: boolean, mode: string, built: string[], skipped: string[], held: string[],
- *   stopped: null|{ orders: string[], why: string }, entries: object[] }>}
+ *   open: { orders: string[], why: string }[], stopped: null|{ orders: string[], why: string }, entries: object[] }>}
  */
 export async function runBuild(ctx, { orders: wanted, standIn = false } = {}) {
   const core = await useCore(ctx);
@@ -135,7 +142,7 @@ export async function runBuild(ctx, { orders: wanted, standIn = false } = {}) {
     .waves.map((wave) => wave.filter((id) => toBuild.has(id)))
     .filter((wave) => wave.length);
 
-  const result = { ok: true, mode, built: [], skipped: [...skipped], held, stopped: null, entries: [] };
+  const result = { ok: true, mode, built: [], skipped: [...skipped], held, open: [], stopped: null, entries: [] };
   if (people.size) emit(ctx, 'note', 'build', `left for a person (or waiting on one): ${[...people].join(', ')}. --all builds a person's orders too.`);
   if (held.length) emit(ctx, 'note', 'build', `held (or waiting on a held order): ${held.join(', ')}. A build that names an order builds it.`);
   if (!waves.length) return result;
@@ -154,8 +161,13 @@ export async function runBuild(ctx, { orders: wanted, standIn = false } = {}) {
         for (const id of call.ids) update(ctx, (record) => core.setOrderState(record, id, state, actor('agent', 'agent'), question));
       }
       if (call.ok) result.built.push(...call.ids);
+      else if (standIn && builtButOpen(call)) {
+        const why = call.reply.questions.join(' ') || call.reply.summary;
+        result.open.push({ orders: call.ids, why });
+        emit(ctx, 'note', 'build', `${call.ids.join(', ')} is not reported done, its checks passed, nobody is here to answer: going on. ${why}`);
+      }
     }
-    const failed = calls.filter((c) => !c.ok);
+    const failed = calls.filter((c) => !c.ok && !(standIn && builtButOpen(c)));
     if (failed.length) {
       const why = failed.map((c) => `${c.ids.join(', ')}: ${c.reply ? c.reply.summary : c.entry.errors.at(-1)}`).join('; ');
       emit(ctx, 'note', 'build', `stopped: ${why}`);

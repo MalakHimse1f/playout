@@ -45,6 +45,7 @@ test('per-order: one writing agent per order, a wave side by side, and a person\
   assert.match(first.prompt, /## wireframes\n\[\{"id":"habit-form"/);
   assert.match(first.prompt, /AGENTS\.md is the law/);
   assert.match(first.prompt, /## check commands \(the only commands that go in `checks`\)\ntools\/build\.sh\nnode tools\/test\.mjs\n/);
+  assert.match(first.prompt, /## flows \(the taps that lead to and from these screens\)\n\[/);
   assert.doesNotMatch(first.prompt, /"id":"history-list"/, 'only the parts and screens of this order');
   assert.deepEqual([ctx.record.orders.form.state, ctx.record.orders.history.state, ctx.record.orders.streak.state], ['done', 'done', 'draft']);
   assert.deepEqual(JSON.parse(readOut(ctx, 'out/builds.json')).map((b) => b.orders), [['form'], ['history']]);
@@ -85,6 +86,27 @@ test('an order that comes back not done stops the build and keeps its question',
   assert.equal(calls().length, 2, 'streak waits on the failed order and is never started');
   assert.equal(ctx.record.orders.form.state, 'question');
   assert.deepEqual((await runBuild(ctx, { standIn: true })).skipped, ['form', 'streak']);
+});
+
+test('unattended, an order with a question and passing checks is gone past and stays open', async (t) => {
+  const asked = { ...outputs.build, done: false, summary: 'The detail shows no kind.', questions: ['Should the detail show the kind?'] };
+  const build = (opts) => reply(/^# Build the form$/m.test(opts.prompt) ? asked : outputs.build);
+  assert.ok(asked.checks.length && asked.checks.every((c) => c.ok), 'the reply lists checks, and they passed');
+
+  const { ctx, calls, events } = await planned(t, { build });
+  const result = await runBuild(ctx, { standIn: true });
+  assert.equal(result.ok, true);
+  assert.equal(result.stopped, null);
+  assert.deepEqual(result.open, [{ orders: ['form'], why: 'Should the detail show the kind?' }]);
+  assert.deepEqual([...result.built].sort(), ['history', 'streak']);
+  assert.equal(calls().length, 3, 'streak waits on form and is built all the same');
+  assert.equal(ctx.record.orders.form.state, 'question', 'the question is kept for a person');
+  assert.ok(events.some((e) => e.type === 'note' && /nobody is here to answer: going on/.test(e.text)));
+
+  const attended = await planned(t, { build });
+  const stopped = await runBuild(attended.ctx);
+  assert.equal(stopped.ok, false, 'with a person there to answer, the same reply stops the build');
+  assert.deepEqual(stopped.open, []);
 });
 
 const hold = (ctx, id) => update(ctx, (record) => R.setOrderState(record, id, 'held', actor('Sam', 'engineering')));

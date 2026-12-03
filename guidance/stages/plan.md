@@ -5,7 +5,7 @@ Turn the slice into work orders. One work order is one pull request that a perso
 ## You are given
 - The brief.
 - `scenarios`: the scenarios of slice 1, decided and by convention.
-- `layout`: screen ids with their routes and scenario ids, the parts, the flows and the fixture. No drawings.
+- `layout`: screen ids with their routes and scenario ids, and for each screen `shows`: the id and the label of every part drawn on it. Then the parts, the flows and the fixture. No drawings.
 - `settled`, `ground`, the team rules and the repo rules.
 - `tree`: the repository's files, if there is a repository.
 - `unit`, and `out`: what was cut or left for a later slice.
@@ -22,8 +22,8 @@ Turn the slice into work orders. One work order is one pull request that a perso
    - `owner`: `agent`, or `person` when it touches a sign-off area or a release step.
    - `waits`: ids of orders that must be merged first. Only the orders whose code this one builds on directly, never the whole chain behind them. Keep the chain short: work that can run side by side should.
    - `touches`: the files or folders it will change, using the layout from the repo rules or `tree`. Be honest: two orders that list the same file are run one after the other.
-   - `screens` and `parts`: the layout screens it builds or changes, and the part ids it must place.
-   - `done`: statements a coding agent can prove with a test or with the screenshot of a route. It cannot tap, type or relaunch the app. Write an action as its rule and the test that proves it ("packing an item twice leaves it unpacked; a packed item is still packed after the data is loaded again"), never as "tapping X does Y" or "after the app is closed and reopened". Always: the Then, each required state that applies, and the test that proves the rule if there is one. For a rule about time or counting, name the edges the test covers. The program adds the part ids and the routes to check, so never write a line that lists what a screenshot shows ("the screenshot of the detail shows its name, kind and Edit"): you have no drawings, and a line that names something the drawing leaves out stops the builder.
+   - `screens` and `parts`: the layout screens it builds or changes, and the part ids it must place. Every part is in the `shows` of one of the order's screens.
+   - `done`: statements a coding agent can prove with a test or with the screenshot of a route. It cannot tap, type or relaunch the app. Write an action as its rule and the test that proves it ("packing an item twice leaves it unpacked; a packed item is still packed after the data is loaded again"), never as "tapping X does Y" or "after the app is closed and reopened". Always: the Then, each required state that applies, and the test that proves the rule if there is one. For a rule about time or counting, name the edges the test covers. The program adds the part ids and the routes to check. A line of your own about what a screen shows names only parts in that screen's `shows`, with the labels written there, and only states the layout has. You have no drawings: a line that names something a screen leaves out stops the builder.
    - `dont`: things near this order that are out of scope, taken from `out`, and parts on its screens that a later order adds, so nobody builds them by reflex.
    - `stop`: what a builder may find out while building that would make the order wrong if guessed: the spec contradicting the code, and what the team rules or repo rules say to escalate. Most orders have none. A question you can already see is open is not a stop line: write the most conservative behavior as a `done` line and put the question in `notes`. You have no drawings, so never write a stop line about what a wireframe shows. An ordinary engineering choice is not a reason to stop.
 

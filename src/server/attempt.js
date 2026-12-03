@@ -137,6 +137,8 @@ export async function runAttempt({ scaffold, sample, out, config, id, to, onEven
       begin('build');
       try {
         const built = await runBuild(ctx, { standIn: true });
+        // `open`: orders whose builder asked something or left a line unmet, with passing checks. The run went on.
+        attempt.build = { built: built.built, open: built.open, skipped: built.skipped };
         if (!built.ok) fail('build', built.stopped.why);
       } catch (error) {
         fail('build', error.message);

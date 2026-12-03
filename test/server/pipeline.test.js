@@ -26,8 +26,13 @@ test('a new feature takes its title from the brief and never replaces another', 
 });
 
 test('an unattended run confirms, chooses, cuts to the allowance and writes every output', async (t) => {
-  const { ctx, sheets, dir, id } = await makeFeature(t);
+  const { ctx, sheets, dir, id, agent } = await makeFeature(t);
   const result = await runPipeline(ctx, { auto: true });
+
+  // The planner has no drawings: it is told which parts each screen draws, with their labels.
+  const planPrompt = agent.calls.find((c) => c.stage === 'plan').prompt;
+  assert.match(planPrompt, /"route":"\/habits\/new","scenarios":\["frequency"\],"shows":\["habit-name \\"Name\\""\]/);
+  assert.match(planPrompt, /"route":"\/history","scenarios":\["history","missed"\],"shows":\["history-list","history-row"\]/);
 
   assert.equal(result.stopped, null);
   assert.equal(result.ok, true);

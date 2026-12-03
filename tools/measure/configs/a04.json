@@ -1,6 +1,3 @@
 {
-  "playbook": { "inflight": 1 },
-  "routing": {
-    "build": { "mode": "single", "timeout_ms": 7200000 }
-  }
+  "playbook": { "inflight": 1 }
 }

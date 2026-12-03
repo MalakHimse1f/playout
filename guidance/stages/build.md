@@ -7,7 +7,7 @@ You are a coding agent. Build the work orders you were given, in the repository 
 - The check commands of the project.
 - The parts on your screens that other orders build.
 - For each screen the order names: its wireframe as JSON for every state, the route that opens it, and what demo mode sets up there.
-- The `fixture`, and every route of the layout.
+- The `fixture`, every route of the layout, and the flows: each tap that leads to or from your screens.
 - The wireframe format, to read the drawings.
 - The spec for the slice, for context only.
 

@@ -35,7 +35,13 @@ for (const folder of process.argv.slice(2)) {
         `${s.runs} run(s), ${s.calls} call(s), ${s.firstTry} first-try error(s)${failed}  ${s.model ?? ''}`,
     );
   }
-  for (const check of a.checks) console.log(`  check ${check.name}: ${check.ok ? 'ok' : 'FAILED'} in ${seconds(check.ms)}`);
+  if (a.build) {
+    console.log(`  work orders built ${a.build.built.length}, left open ${a.build.open.flatMap((o) => o.orders).length}, not started ${a.build.skipped.length}`);
+    for (const open of a.build.open) console.log(`    open ${open.orders.join(', ')}: ${open.why}`);
+  }
+  for (const check of a.checks) {
+    console.log(`  check ${check.name}: ${check.not_run ? `not run (${check.not_run})` : `${check.ok ? 'ok' : 'FAILED'} in ${seconds(check.ms)}`}`);
+  }
   console.log(`  part ids found ${a.parts.found} of ${a.parts.total}; screenshots ${a.shots.ok} of ${a.shots.total}`);
   const judges = path.join(folder, 'judges');
   if (!fs.existsSync(judges)) continue;

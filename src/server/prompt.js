@@ -253,13 +253,19 @@ const INPUTS = {
 
   plan({ project, record, core }) {
     const layout = need(record, 'layout');
+    // The planner gets no drawings, only which parts each screen draws and their labels: enough to keep a
+    // `done` line from naming something a screen leaves out.
+    const shows = (screen) => {
+      const parts = screen.states.flatMap((state) => (state.screen ? core.wireParts(state.screen) : []));
+      return [...new Map(parts.map((p) => [p.id, p.label ? `${p.id} "${p.label}"` : p.id])).values()];
+    };
     return [
       ...projectBlocks(project),
       repoRules(project),
       briefBlock(record),
       block('scenarios', slice(record, core)),
       block('layout', {
-        screens: screensOf(layout, null, { drawn: false }),
+        screens: screensOf(layout, null, { drawn: false }).map((s, i) => ({ ...s, shows: shows(layout.screens[i]) })),
         parts: each(layout.parts, ['id', 'name', 'node', 'built_with']),
         flows: layout.flows,
         fixture: layout.fixture,
@@ -294,6 +300,7 @@ const INPUTS = {
       block('wireframes', screensOf(layout, screens, { drawn: true })),
       block('parts', each(layout.parts.filter((p) => parts.has(p.id)), ['id', 'name', 'node', 'built_with'])),
       block('routes (every one must work in demo mode)', layout.screens.map((s) => `${s.id} ${s.route}`).join('\n')),
+      block('flows (the taps that lead to and from these screens)', layout.flows.filter((f) => screens.includes(f.from) || screens.includes(f.to))),
       block('fixture', layout.fixture),
       block('spec (context only)', core.renderSpec(record, project.settings)),
       extra.findings ? block('review findings to fix now', extra.findings) : null,
