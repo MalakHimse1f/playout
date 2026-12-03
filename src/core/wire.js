@@ -84,7 +84,8 @@ function context(screen, opts) {
   const kit = new Map();
   const catalog = Array.isArray(o.catalog) ? o.catalog : arr(obj(o.catalog)?.catalog);
   catalog.forEach(e => { if (isObj(e)) kit.set(str(e.node), e); });
-  return { pins, pinned: new Set(), kit };
+  // from: the control a dialog on the surface being drawn comes from. anchor: the kind of part found for it.
+  return { pins, pinned: new Set(), kit, from: '', anchor: '' };
 }
 
 function notesOf(screen) {
@@ -98,6 +99,11 @@ function part(ctx, id, type) {
   let attr = ` data-part="${esc(key)}"`;
   const e = ctx.kit.get(type);
   if (e) attr += ` data-kit="${esc(e.kind)}"`;
+  // The dialog is placed from the first drawn occurrence.
+  if (key === ctx.from && !ctx.anchor) {
+    ctx.anchor = type;
+    attr += ' data-anchor';
+  }
   let pin = '';
   if (ctx.pins.has(key) && !ctx.pinned.has(key)) {
     ctx.pinned.add(key);
@@ -494,22 +500,37 @@ function actionButton(ctx, a, kind) {
   return `<div class="wf-btn wf-btn-${kind}"${p.attr}><span>${esc(a.label)}</span>${p.pin}</div>`;
 }
 
-// style "alert": a card in the middle. style "dialog": a list of choices that rises from below.
-function alertLayer(ctx, region, alert, safe) {
+// The arrow of a dialog toward its control, pointing up. It fills the gap between the two.
+const ARROW = '<svg viewBox="0 0 30 13" preserveAspectRatio="none" aria-hidden="true"><path class="wf-arrow-fill" d="M0 13V12C7 12 10 1 15 1S23 12 30 12V13Z"/><path class="wf-arrow-line" d="M0 12.5C7 12.5 10 .5 15 .5S23 12.5 30 12.5"/></svg>';
+// The side of the card is chosen while the page is laid out, so there is an arrow for each; one has room.
+const ARROWS = `<i class="wf-arrow wf-arrow-up">${ARROW}</i><i class="wf-arrow wf-arrow-down">${ARROW}</i>`;
+
+// style "alert": a card in the middle of a dimmed screen. style "dialog": a small card beside the control it
+// comes from, over a screen that is not dimmed. anchor: the kind of part found for that control, '' for none.
+// aside: when the control is in the side bar instead, how far down the screen it sits, 0 to 1.
+function alertLayer(ctx, region, alert, safe, anchor, aside) {
   const dialog = alert.style === 'dialog';
-  const wide = region.w - safe.l - safe.r >= 560 && region.cls.v !== 'compact';
   let actions = actionsOf(alert);
   const stacked = dialog || actions.length > 2 || actions.some(a => a.label.length > 13);
-  if (dialog) actions = [...actions.filter(a => a.role !== 'cancel'), ...actions.filter(a => a.role === 'cancel')];
-  const kind = a => (a.role === 'destructive' ? 'destructive' : a.role === 'cancel' ? (dialog ? 'plain' : 'secondary') : dialog ? 'secondary' : 'primary');
+  const rank = a => (a.role === 'destructive' ? 0 : a.role === 'cancel' ? 2 : 1);
+  if (dialog) actions = [...actions].sort((a, b) => rank(a) - rank(b));
+  const kind = a => (a.role === 'destructive' ? 'destructive' : a.role === 'cancel' || dialog ? 'secondary' : 'primary');
   const p = part(ctx, alert.id, 'alert');
-  const pad = dialog && !wide
-    ? `${pt(safe.t)} ${pt(safe.r + 8)} ${pt(Math.max(safe.b - 12, 8))} ${pt(safe.l + 8)}`
-    : `${pt(safe.t)} ${pt(safe.r)} ${pt(safe.b)} ${pt(safe.l)}`;
   const title = str(alert.title) ? `<b>${esc(alert.title)}</b>` : '';
   const text = str(alert.text) ? `<p>${esc(alert.text)}</p>` : '';
-  return `<div class="wf-alertlayer${dialog ? ' wf-dialoglayer' : ''}${dialog && !wide ? ' wf-rises' : ''}" style="padding:${pad}"><div class="wf-alert${dialog ? ' wf-dialog' : ''}"${p.attr}>${title}${text}<div class="wf-actions${stacked ? ' wf-stacked' : ''}">${actions.map(a => actionButton(ctx, a, kind(a))).join('')}</div>${p.pin}</div></div>`;
+  // A card from a bar button grows out of the button and covers it. From anything else it sits next to it.
+  const place = !dialog ? '' : anchor ? (anchor === 'nav-item' ? ' wf-onto' : ' wf-beside') : aside !== undefined ? ' wf-aside' : '';
+  const cls = `wf-alert${dialog ? ' wf-dialog' : ''}${place}${dialog && !text ? ' wf-lone' : ''}`;
+  // The margins a dialog keeps from the edges of the screen, and where it sits when it is aside.
+  const edges = ['t', 'r', 'b', 'l'].map(s => `--wf-${s}:${pt(Math.max(safe[s], 10))}`);
+  if (place === ' wf-aside') edges.push(`--wf-at:${pct(aside)}`);
+  const card = `<div class="${cls}"${p.attr}${dialog ? ` style="${edges.join(';')}"` : ''}>${title}${text}<div class="wf-actions${stacked ? ' wf-stacked' : ''}">${actions.map(a => actionButton(ctx, a, kind(a))).join('')}</div>${p.pin}</div>`;
+  if (dialog) return `${card}${place === ' wf-beside' ? ARROWS : ''}`;
+  return `<div class="wf-alertlayer" style="padding:${pt(safe.t)} ${pt(safe.r)} ${pt(safe.b)} ${pt(safe.l)}">${card}</div>`;
 }
+
+// What is behind a sheet or an alert is dimmed. Behind a dialog it is not.
+const dims = (sheet, alert) => !!obj(sheet) || (!!obj(alert) && alert.style !== 'dialog');
 
 // ---------------------------------------------------------------- a surface: what fills one region
 
@@ -539,7 +560,7 @@ const TABZONE = 62;
 const tabOffset = safe => Math.max(safe.b - 13, 12);
 
 // o: { nav, body, panes, tabs, tabsAt: 'bottom'|'top'|'none', vertical (bars live in a side strip),
-//      sheet, alert, dim, insetSheet }
+//      sheet, alert, dim, insetSheet, aside }
 function surface(ctx, region, o) {
   const safe = safeOf(region);
   const compactH = region.cls.v === 'compact';
@@ -550,6 +571,9 @@ function surface(ctx, region, o) {
   const panes = arr(o.panes).filter(isObj);
   const vertical = !!o.vertical;
   const screenNav = vertical ? splitNav(o.nav).keep : obj(o.nav);
+  const alert = obj(o.alert);
+  ctx.from = alert?.style === 'dialog' ? str(alert.from) : '';
+  ctx.anchor = '';
 
   let top = '';
   let topUsed = false;
@@ -592,8 +616,9 @@ function surface(ctx, region, o) {
   }
   const sheet = obj(o.sheet);
   if (sheet) over += sheetLayer(ctx, region, safe, sheet, { vertical: vertical && !o.insetSheet && sheetIsNarrow(region, safe), inset: !!o.insetSheet });
-  const alert = obj(o.alert);
-  if (alert) over += alertLayer(ctx, region, alert, safe);
+  // The search ends here: the dialog's own parts are not its control.
+  ctx.from = '';
+  if (alert) over += alertLayer(ctx, region, alert, safe, ctx.anchor, o.aside);
   if (o.dim && !sheet && !alert) over += '<div class="wf-dim"></div>';
 
   // A full-height sheet starts inside the navigation bar's row: the buttons beneath it are not left peeking out.
@@ -630,7 +655,7 @@ function verticalBar(ctx, strip, host, o) {
   if (items.length > room) items = [...items.slice(0, Math.max(0, room - 1)), { icon: 'more', label: 'More' }];
   let inner = stack(items, safe.t + 4);
   if (tabs) inner += `<div class="wf-vtabs" style="bottom:${pt(safe.b)}">${tabs.items.map((t, i) => tabItem(ctx, t, i === tabs.active)).join('')}</div>`;
-  return wrap(`<div class="wf-barset${sheet || alert || o.dim ? ' wf-dimmed' : ''}">${inner}</div>`);
+  return wrap(`<div class="wf-barset${dims(sheet, alert) || o.dim ? ' wf-dimmed' : ''}">${inner}</div>`);
 }
 
 // ---------------------------------------------------------------- placing a screen on a device
@@ -655,7 +680,7 @@ function place(ctx, targetId, stateId, screen) {
   const strip = by.strip || null;
   const vertical = !!strip;
   const barItems = [...splitNav(s.nav).side, ...(panes.length ? splitNav(lastNav).side : [])];
-  const overlaid = !!(obj(s.sheet) || obj(s.alert));
+  const overlaid = dims(s.sheet, s.alert);
   const out = {};
 
   const tabsAt = region => {
@@ -666,6 +691,12 @@ function place(ctx, targetId, stateId, screen) {
   };
   const bar = (host, extra = {}) => {
     if (strip) out.strip = () => verticalBar(ctx, strip, host, { items: barItems, tabs: s.tabs, sheet: s.sheet, alert: s.alert, ...extra });
+  };
+  // The control of a dialog may have moved to the side bar: how far down the host it sits, else undefined.
+  const aside = host => {
+    const from = s.alert?.style === 'dialog' ? str(s.alert.from) : '';
+    const i = from ? barItems.findIndex(x => str(x.id) === from) : -1;
+    return strip && i >= 0 ? unit((strip.y - host.y + (strip.safe?.t || 0) + 4 + i * PITCH) / host.h) : undefined;
   };
 
   const side = by.sidebar || (by.nav && by.main ? by.nav : null);
@@ -680,7 +711,7 @@ function place(ctx, targetId, stateId, screen) {
     // Folded like a book: one side each, nothing across the fold, sheets and alerts on the trailing side.
     const first = many ? panes[0] : { nav: s.nav, body: s.body };
     out.left = () => surface(ctx, by.left, { nav: many ? first.nav || s.nav : s.nav, body: first.body, dim: overlaid });
-    out.right = () => surface(ctx, by.right, { panes: many ? panes.slice(1) : [], body: [], tabs: s.tabs, tabsAt: tabsAt(by.right), vertical, sheet: s.sheet, alert: s.alert, insetSheet: true });
+    out.right = () => surface(ctx, by.right, { panes: many ? panes.slice(1) : [], body: [], tabs: s.tabs, tabsAt: tabsAt(by.right), vertical, sheet: s.sheet, alert: s.alert, insetSheet: true, aside: aside(by.right) });
     bar(by.right, { insetSheet: true });
   } else if (by.top && by.bottom) {
     // Seated: what is looked at goes up, what is touched goes down.
@@ -692,7 +723,7 @@ function place(ctx, targetId, stateId, screen) {
     const split = !!by['strip-left'];
     const main = split ? by.right : by.main || by.cover || vp.regions.find(r => r.role !== 'strip');
     if (split) { out.left = otherApp; out['strip-left'] = () => ''; }
-    out[main.id] = () => surface(ctx, main, { nav: s.nav, body: s.body, panes, tabs: s.tabs, tabsAt: tabsAt(main), vertical, sheet: s.sheet, alert: s.alert });
+    out[main.id] = () => surface(ctx, main, { nav: s.nav, body: s.body, panes, tabs: s.tabs, tabsAt: tabsAt(main), vertical, sheet: s.sheet, alert: s.alert, aside: aside(main) });
     bar(main);
   }
   return out;

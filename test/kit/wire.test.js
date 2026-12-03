@@ -163,6 +163,77 @@ test('a moment with `over` draws on the screen beneath, or on a named blank', ()
   assert.equal(composeOver(under, null), under);
 });
 
+const packing = {
+  nav: { title: 'Lisbon', trail: [{ label: 'Clear', id: 'clear-list' }] },
+  body: [{ t: 'list', id: 'item-list', c: [{ t: 'row', id: 'item-row', title: 'Rain jacket' }, { t: 'row', id: 'item-row', title: 'Walking shoes' }] }],
+};
+const dialog = (from, extra = {}) => ({ ...packing, alert: { id: 'ask', style: 'dialog', from, title: 'Delete item?', text: 'It leaves the list.', actions: [{ label: 'Cancel', role: 'cancel', id: 'keep' }, { label: 'Archive', id: 'shelve' }, { label: 'Delete', role: 'destructive', id: 'drop' }], ...extra } });
+const anchored = html => [...html.matchAll(/data-part="([^"]*)"[^>]*? data-anchor/g)].map(m => m[1]);
+
+test('a dialog is a card beside the first part it comes from, over a screen that is not dimmed', () => {
+  const html = renderScreen(dialog('item-row'));
+  assert.deepEqual(anchored(html), ['item-row']);
+  assert.match(html, /data-part="item-row" data-anchor[\s\S]*Rain jacket/);
+  assert.match(html, /class="wf-alert wf-dialog wf-beside" data-part="ask"/);
+  assert.match(html, /wf-arrow-up[\s\S]*wf-arrow-down/);
+  assert.doesNotMatch(html, /wf-alertlayer|wf-dim\b/);
+  assert.deepEqual(parts(html).filter(p => ['drop', 'shelve', 'keep'].includes(p)), ['drop', 'shelve', 'keep'], 'destructive first, Cancel last');
+  assert.match(html, /wf-btn-destructive" data-part="drop"[\s\S]*wf-btn-secondary" data-part="shelve"[\s\S]*wf-btn-secondary" data-part="keep"/);
+});
+
+test('a dialog from a bar button grows out of it: it covers the button and has no arrow', () => {
+  const html = renderScreen(dialog('clear-list'));
+  assert.deepEqual(anchored(html), ['clear-list']);
+  assert.match(html, /class="wf-alert wf-dialog wf-onto"/);
+  assert.doesNotMatch(html, /wf-arrow/);
+});
+
+test('a dialog with no control to be found sits in the screen, centered', () => {
+  for (const from of [undefined, 'ghost', 'drop']) {
+    const html = renderScreen(dialog(from));
+    assert.deepEqual(anchored(html), [], String(from));
+    assert.match(html, /class="wf-alert wf-dialog" data-part="ask"/);
+    assert.doesNotMatch(html, /wf-arrow|wf-beside|wf-onto|wf-dim\b/);
+  }
+});
+
+test('a dialog with only a title is marked as such', () => {
+  assert.match(renderScreen(dialog('item-row', { text: undefined })), /wf-dialog wf-beside wf-lone/);
+  assert.doesNotMatch(renderScreen(dialog('item-row')), /wf-lone/);
+});
+
+test('an alert stays a card in the middle of a dimmed screen', () => {
+  const html = renderScreen(dialog('item-row', { style: 'alert' }));
+  assert.match(html, /wf-alertlayer/);
+  assert.doesNotMatch(html, /data-anchor|wf-dialog|wf-arrow/);
+});
+
+test('a dialog over a sheet comes from the sheet, in every region of a device that has it', () => {
+  const under = { ...packing, sheet: { id: 'form', title: 'New item', lead: [{ label: 'Cancel', id: 'cancel-item' }], body: [] } };
+  const moment = { over: 'new-item', alert: { style: 'dialog', from: 'cancel-item', title: 'Discard changes?', actions: [{ label: 'Discard', role: 'destructive' }] } };
+  for (const [target, state] of [['iphone', 'portrait'], ['duo', 'open-landscape'], ['duo', 'book'], ['duo', 'seated']]) {
+    const html = renderFrame(target, state, moment, { under });
+    assert.deepEqual(anchored(html), ['cancel-item'], `${target}/${state}`);
+    assert.equal((html.match(/wf-dialog wf-onto/g) ?? []).length, 1, `${target}/${state}`);
+  }
+});
+
+test('a dialog from a button that moved to the side bar of iPhone Duo sits against that side, not across the fold', () => {
+  const screen = { nav: { title: 'Lisbon', trail: [{ icon: 'plus', id: 'add-item' }, { icon: 'trash', id: 'clear-list' }] }, body: [], alert: { style: 'dialog', from: 'clear-list', title: 'Clear the list?', actions: [{ label: 'Clear', role: 'destructive' }] } };
+  for (const state of ['open-landscape', 'closed', 'book']) assert.match(renderFrame('duo', state, screen), /wf-dialog wf-aside[^>]*--wf-at:[\d.]+%/, state);
+  assert.match(renderFrame('iphone', 'portrait', screen), /wf-dialog wf-onto/);
+  assert.doesNotMatch(renderFrame('duo', 'open-landscape', { ...screen, alert: { ...screen.alert, from: 'ghost' } }), /wf-aside/);
+});
+
+test('a dialog dims no part of a device, and an alert dims every part', () => {
+  const screen = { ...dialog('item-row'), tabs: { items: [{ label: 'Trips', icon: 'list' }, { label: 'Bags', icon: 'star' }], active: 0 } };
+  const alert = { ...screen, alert: { ...screen.alert, style: 'alert' } };
+  for (const [target, state] of [['duo', 'open-landscape'], ['duo', 'book'], ['ipad', 'landscape']]) {
+    assert.doesNotMatch(renderFrame(target, state, screen), /wf-dim/, `${target}/${state}`);
+    assert.match(renderFrame(target, state, alert), /wf-dim|wf-alertlayer/, `${target}/${state}`);
+  }
+});
+
 test('resolveWire follows same_as and lays `over` on its screen', () => {
   const sheet = EXAMPLES.screens.find(s => s.id === 'new-habit');
   const closed = resolveWire(sheet, 'duo', 'closed', EXAMPLES);

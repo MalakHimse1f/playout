@@ -169,7 +169,7 @@ renderScreen(screen, { catalog })      // → HTML string for one region (body, 
 renderFrame(targetId, stateId, screen, opts)   // → HTML string: the screen inside its device frame
 ```
 
-Semantic checks (`checkStage`), at least: ids unique (decision ids and settled ids share one list); `proposed` exists; exactly one `thin` option per decision; `builds_on`, `needs` and effect targets exist; a `screen` decision's options all have `wire`; wires use only catalog nodes and valid fields; pane widths add up to 1; a screen has `body` or `panes`, or `over` with a `sheet` or an `alert`; `drawn_in` names a state the project ships to; every required state has a fill on every option; a settled line with a `then` also has `given`, `when`, `cost` and `screen`; layout: the fixture has `today`; `same_as` names a drawn state of the same screen; `over` names a screen of the layout; every scenario is on a screen, every state is drawn or `same_as` a drawn one, every part id used is listed once in `parts`, every listed part is used; plan: every scenario has exactly one order or a note, `waits` exist and have no cycle, every layout screen and part is covered.
+Semantic checks (`checkStage`), at least: ids unique (decision ids and settled ids share one list); `proposed` exists; exactly one `thin` option per decision; `builds_on`, `needs` and effect targets exist; a `screen` decision's options all have `wire`; wires use only catalog nodes and valid fields; pane widths add up to 1; a screen has `body` or `panes`, or `over` with a `sheet` or an `alert`; `drawn_in` names a state the project ships to; every required state has a fill on every option; a settled line with a `then` also has `given`, `when`, `cost` and `screen`; a `dialog` names in `from` a part drawn on its screen; layout: the fixture has `today`; `same_as` names a drawn state of the same screen; `over` names a screen of the layout; the `from` of a dialog over another screen is drawn there in every state that shows it; every scenario is on a screen, every state is drawn or `same_as` a drawn one, every part id used is listed once in `parts`, every listed part is used; plan: every scenario has exactly one order or a note, `waits` exist and have no cycle, every layout screen and part is covered.
 
 ## 5. Server modules
 
@@ -264,7 +264,7 @@ Four judges read the guidance before any run (`runs/guidance-0/`). These changes
 
 Shapes (`src/core/shapes.js`)
 - `Tab`, `Sheet`, `Alert` and `Pane` take an optional `id`. `Sheet.detent` is optional.
-- `Alert` is `{ id?, title, text?, style?: 'alert' | 'dialog', actions: [{ label, role?: 'destructive' | 'cancel', id? }] }`. Actions were plain strings before.
+- `Alert` is `{ id?, title, text?, style?: 'alert' | 'dialog', from?, actions: [{ label, role?: 'destructive' | 'cancel', id? }] }`. Actions were plain strings before. `from` is the id of the control a `dialog` was opened from; the checker asks a dialog for it.
 - `row` takes `act` (the id of its lead or trail control), `selected` and `swipe`. `field` takes `error`.
 - `Screen` takes `over`: a moment that is only a sheet or an alert names the screen beneath and has no `body`.
 - A decision takes `drawn_in` (`"<target>/<state>"`): the state its wireframes are drawn in when that is not the primary state.
@@ -288,8 +288,9 @@ What the program adds, so the agent does not have to write it
 
 Drawing (`src/core/wire.js`)
 - Nav items and tabs are drawn where the device puts them: on iPhone Duo, in the vertical bar on the trailing side (the `strip` region of the device kit).
-- An `over` moment draws its sheet or alert over a dimmed drawing of the screen beneath when the caller can supply it, else over a plain dimmed backdrop.
-- A `dialog` is drawn as an action sheet at the bottom; an `alert` centered. A destructive action is marked. A `selected` row is filled. `swipe` actions are listed in a small caption under the row, not drawn as revealed buttons. A field's `error` is drawn under it.
+- An `over` moment draws its sheet or alert on a drawing of the screen beneath when the caller can supply it, else on a blank screen. A sheet and an `alert` dim what is behind them; a `dialog` does not.
+- An `alert` is drawn centered. A `dialog` is a small card placed with CSS anchor positioning from the first drawn part named in `from`: below it, else above, with an arrow; over it when it is a bar button; against the trailing side, level with it, when it moved to the vertical bar of iPhone Duo. Without that part, or without anchor positioning, the card sits centered, 40% down. `anchor-scope` on `.wf` keeps the names inside one screen.
+- A destructive action is marked. A `selected` row is filled. `swipe` actions are listed in a small caption under the row, not drawn as revealed buttons. A field's `error` is drawn under it.
 
 ## 10. The web app
 

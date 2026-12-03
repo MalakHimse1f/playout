@@ -35,7 +35,22 @@ const decision = (out, id) => out.decisions.find((d) => d.id === id);
 const option = (out, id, o) => decision(out, id).options.find((x) => x.id === o);
 const wire = (out) => option(out, 'frequency', 'count').wire;
 const form = (out) => wire(out).sheet.body;
-const alertMoment = (actions) => ({ over: 'today', alert: { title: 'Delete Run?', style: 'dialog', actions } });
+const alertMoment = (actions) => ({ over: 'today', alert: { title: 'Delete Run?', style: 'dialog', from: 'habit-row', actions } });
+const answers = [{ label: 'Delete', role: 'destructive', id: 'confirm-delete' }, { label: 'Cancel', role: 'cancel', id: 'keep-habit' }];
+// A layout screen that is only a dialog over Today, with the parts it adds.
+function withDialog(out, from) {
+  out.screens.push({
+    id: 'delete-confirm', name: 'Delete dialog', route: '/today?confirm=delete', scenarios: [],
+    states: [
+      { target: 'iphone', state: 'portrait', screen: { over: 'today', alert: { id: 'delete-dialog', title: 'Delete Run?', style: 'dialog', from, actions: answers } } },
+      { target: 'duo', state: 'closed', same_as: 'iphone/portrait' },
+      { target: 'duo', state: 'open-landscape', same_as: 'iphone/portrait' },
+    ],
+  });
+  for (const [id, node] of [['delete-dialog', 'alert'], ['confirm-delete', 'action'], ['keep-habit', 'action']]) {
+    out.parts.push({ id, name: id, node, built_with: '.confirmationDialog', footing: 'assumed' });
+  }
+}
 
 breaks('ground', 'a wrong shape reports the shape errors alone', (o) => { delete o.footing_line; }, /^footing_line: missing required key$/);
 breaks('ground', 'read and stated need a ref', (o) => { delete o.stack[0].ref; }, /stack\[0\]\.ref: .*needs a ref/);
@@ -132,7 +147,19 @@ breaks('decisions', 'alert actions are short', (o) => { option(o, 'frequency', '
 test('decisions: a moment that is only a dialog is a screen', () => {
   const ctx = context();
   const out = structuredClone(ctx.record.stage.decisions);
-  option(out, 'frequency', 'count').wire = alertMoment([{ label: 'Delete', role: 'destructive', id: 'confirm-delete' }, { label: 'Cancel', role: 'cancel', id: 'keep-habit' }]);
+  option(out, 'frequency', 'count').wire = alertMoment(answers);
+  assert.deepEqual(checkStage('decisions', out, ctx), []);
+});
+breaks('decisions', 'a dialog says which control was tapped', (o) => { const moment = alertMoment(answers); delete moment.alert.from; option(o, 'frequency', 'count').wire = moment; }, /wire\.alert\.from: a dialog is drawn beside the control that was tapped; give "from" the id of that part/);
+breaks('decisions', 'a dialog comes from a part on its screen', (o) => { option(o, 'avoid-logging', 'confirm').wire.alert = { title: 'Delete Run?', style: 'dialog', from: 'ghost', actions: answers }; }, /wire\.alert\.from: there is no part "ghost" on this screen; use one of: /);
+breaks('decisions', 'a dialog does not come from itself', (o) => { option(o, 'avoid-logging', 'confirm').wire.alert = { title: 'Delete Run?', style: 'dialog', from: 'confirm-delete', actions: answers }; }, /there is no part "confirm-delete" on this screen/);
+test('decisions: an alert in the middle needs no control, a dialog on its own screen names one of its parts', () => {
+  const ctx = context();
+  const out = structuredClone(ctx.record.stage.decisions);
+  const screen = option(out, 'avoid-logging', 'confirm').wire;
+  screen.alert = { title: 'Delete Run?', actions: answers };
+  assert.deepEqual(checkStage('decisions', out, ctx), []);
+  screen.alert = { title: 'Delete Run?', style: 'dialog', from: screen.body[0].c[0].c[0].id, actions: answers };
   assert.deepEqual(checkStage('decisions', out, ctx), []);
 });
 breaks('decisions', '"over" draws only the sheet', (o) => { wire(o).body = []; }, /wire\.body: a moment with "over" draws only/);
@@ -300,3 +327,12 @@ pair('draft', 'a new option is checked like any other', drafted(trend), drafted(
 
 const setup = { reply: 'Done.', changes: [], refused: [{ asked: 'x', guarantee: 5, instead: 'y' }], notes: [] };
 pair('setup', 'refusals name a guarantee', setup, { ...setup, refused: [{ asked: 'x', guarantee: 9, instead: 'y' }] }, /1 to 8/);
+
+test('layout: a dialog over another screen comes from a part drawn there, in every state', () => {
+  const ctx = context();
+  const out = structuredClone(ctx.record.stage.layout);
+  withDialog(out, 'habit-row');
+  assert.deepEqual(checkStage('layout', out, ctx), []);
+});
+breaks('layout', 'a dialog cannot come from a part the screen beneath does not draw', (o) => withDialog(o, 'streak-stat'), /screens\[3\]\.states\[0\]\.screen\.alert\.from: there is no part "streak-stat" on "today" in iphone\/portrait; use one of: /);
+breaks('layout', 'a dialog shared by a wide state needs its control there too', (o) => withDialog(o, 'tab-today'), /^screens\[3\]\.states\[2\]\.same_as: there is no part "tab-today" on "today" in duo\/open-landscape; name a part drawn there, or draw this state with its own "from"$/);

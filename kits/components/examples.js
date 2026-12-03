@@ -265,6 +265,6 @@ export const GALLERY = [
   } },
   { title: 'Dialog', screen: {
     ...detailCompact,
-    alert: { style: 'dialog', title: 'Delete this habit?', text: 'Its history is removed from this phone.', actions: [{ label: 'Cancel', role: 'cancel' }, { label: 'Pause instead' }, { label: 'Delete habit', role: 'destructive' }] },
+    alert: { style: 'dialog', from: 'delete-habit', title: 'Delete this habit?', text: 'Its history is removed from this phone.', actions: [{ label: 'Cancel', role: 'cancel' }, { label: 'Pause instead' }, { label: 'Delete habit', role: 'destructive' }] },
   } },
 ];

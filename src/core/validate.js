@@ -6,6 +6,7 @@ import {
   allDecisions, allFacts, conventionLines, mustStay, scenarios, targetStates, totals,
   wireNavItems, wireNodes, wirePartIds, wireParts,
 } from './record.js';
+import { composeOver, resolveWire } from './wire.js';
 
 export { BUILT_IN_TEMPLATES } from './record.js';
 
@@ -219,6 +220,35 @@ function checkRepeatedIds(report, screen, path) {
   }
 }
 
+// The parts a dialog can come from: everything drawn on the screen but the dialog itself.
+const tappable = (screen) => wirePartIds({ ...screen, alert: undefined });
+
+// The system draws a confirmation dialog beside the control that was tapped, so a dialog names that control.
+// Under a moment with "over" the control is mostly beneath: the layout checks that one, state by state.
+function checkFrom(report, screen, path) {
+  if (screen.alert?.style !== 'dialog') return;
+  const { from } = screen.alert;
+  if (!from) report(`${path}.alert.from`, 'a dialog is drawn beside the control that was tapped; give "from" the id of that part, such as "delete-item"');
+  else if (!screen.over && !tappable(screen).includes(from)) report(`${path}.alert.from`, `there is no part "${from}" on this screen; use one of: ${list(tappable(screen))}`);
+}
+
+// A dialog over another screen comes from a control drawn there, in every state that shows the moment.
+function checkFromBeneath(report, layout, screen, path) {
+  screen.states.forEach((state, j) => {
+    const moment = resolveWire(screen, state.target, state.state);
+    const from = moment?.alert?.style === 'dialog' && moment.over ? moment.alert.from : null;
+    if (!from) return;
+    const below = layout.screens.find((x) => x.id === moment.over && x !== screen);
+    const under = below && resolveWire(below, state.target, state.state, layout);
+    if (!under) return; // the missing screen or state is reported already
+    const ids = tappable(composeOver(moment, under));
+    if (ids.includes(from)) return;
+    const there = `there is no part "${from}" on "${moment.over}" in ${state.target}/${state.state}`;
+    if (state.screen) report(`${path}.states[${j}].screen.alert.from`, `${there}; use one of: ${list(ids)}`);
+    else report(`${path}.states[${j}].same_as`, `${there}; name a part drawn there, or draw this state with its own "from"`);
+  });
+}
+
 function checkScreen(report, screen, path, catalog) {
   if (screen.over) {
     for (const key of ['nav', 'tabs', 'body', 'panes']) {
@@ -246,6 +276,7 @@ function checkScreen(report, screen, path, catalog) {
     });
   }
   if (screen.alert && !screen.alert.actions.length) report(`${path}.alert.actions`, 'an alert needs at least one action');
+  checkFrom(report, screen, path);
   checkControls(report, screen, path);
   checkRepeatedIds(report, screen, path);
   if (screen.notes?.length > 3) report(`${path}.notes`, 'at most three notes');
@@ -517,6 +548,7 @@ function layout(report, out, ctx) {
         if (!out.parts.some((p) => p.id === id)) report(`${here}.screen`, `part "${id}" is not listed in parts; add it once`);
       }
     });
+    checkFromBeneath(report, out, screen, path);
   });
 
   checkSameThing(report, drawn);

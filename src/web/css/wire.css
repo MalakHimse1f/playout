@@ -341,12 +341,37 @@
 .wf-actions { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: calc(8 * var(--wp)); margin-top: calc(12 * var(--wp)); }
 .wf-actions.wf-stacked { grid-auto-flow: row; }
 .wf-actions > .wf-btn { height: calc(48 * var(--wp)); padding: 0 calc(10 * var(--wp)); }
-.wf-dialoglayer.wf-rises { align-items: flex-end; }
-.wf-dialog { text-align: center; }
-.wf-rises > .wf-dialog { width: 100%; max-width: calc(440 * var(--wp)); }
-.wf-dialog > b { font-size: calc(15 * var(--wp)); }
-.wf-dialog > p { font-size: calc(13 * var(--wp)); }
-.wf-dialog > .wf-actions:first-child { margin-top: calc(-6 * var(--wp)); }
+
+/* ---------- confirmation dialog: a small card by the control it comes from, the screen not dimmed ----------
+   Without that control, or without anchor positioning, it sits in the screen, centered, 40% down.
+   With the control in the side bar it sits against that side, --wf-at down: never past an edge.
+   --wf-t, -r, -b, -l: the margins it keeps from the edges of the screen. */
+.wf-alert.wf-dialog { position: absolute; z-index: 2; left: var(--wf-l); right: var(--wf-r); top: var(--wf-at, 40%); translate: 0 calc(-1 * var(--wf-at, 40%)); width: calc(240 * var(--wp)); max-width: calc(100% - var(--wf-l) - var(--wf-r)); margin: 0 auto; padding: calc(20 * var(--wp)) calc(16 * var(--wp)) calc(16 * var(--wp)); box-shadow: 0 calc(8 * var(--wp)) calc(36 * var(--wp)) rgba(0, 0, 0, .2); }
+.wf-alert.wf-dialog.wf-aside { left: auto; margin: 0; }
+.wf-dialog > b, .wf-dialog > p { padding: 0 calc(14 * var(--wp)); }
+.wf-dialog > p { line-height: 1.34; }
+.wf-dialog.wf-lone > b { font-weight: 400; text-align: center; }
+.wf-arrow { display: none; }
+.wf-arrow > svg { display: block; width: 100%; height: 100%; }
+.wf-arrow-fill { fill: #fff; }
+.wf-arrow-line { fill: none; stroke: var(--wf-bd); stroke-width: var(--wf-line); vector-effect: non-scaling-stroke; }
+.wf-arrow-down > svg { transform: scaleY(-1); }
+
+/* anchor-scope keeps the two names inside one screen: a page draws many. */
+@supports (anchor-scope: --wf-from) {
+  .wf { anchor-scope: --wf-from, --wf-card; }
+  .wf [data-anchor] { anchor-name: --wf-from; }
+  .wf-alert.wf-dialog:is(.wf-beside, .wf-onto) { anchor-name: --wf-card; position-anchor: --wf-from; position-visibility: always; justify-self: anchor-center; align-self: start; bottom: var(--wf-b); height: max-content; margin: 0; translate: none; }
+  /* below the control, else above it, else wherever on the screen it fits */
+  .wf-alert.wf-dialog.wf-beside { top: max(var(--wf-t), anchor(bottom) + 12 * var(--wp)); position-try-fallbacks: --wf-above, --wf-fit; }
+  .wf-alert.wf-dialog.wf-onto { top: max(var(--wf-t), anchor(top)); position-try-fallbacks: --wf-fit; }
+  /* each arrow spans from the card to the control; on the side where the card is not, that is no height at all */
+  .wf-arrow { display: block; position: absolute; z-index: 3; overflow: hidden; width: calc(30 * var(--wp)); left: clamp(anchor(--wf-card left) + 22 * var(--wp), anchor(--wf-from center) - 15 * var(--wp), anchor(--wf-card right) - 52 * var(--wp)); }
+  .wf-arrow-up { top: max(anchor(--wf-from bottom), anchor(--wf-card top) - 12 * var(--wp)); bottom: calc(anchor(--wf-card top) - var(--wf-line)); }
+  .wf-arrow-down { top: calc(anchor(--wf-card bottom) - var(--wf-line)); bottom: max(anchor(--wf-from top), anchor(--wf-card bottom) - 12 * var(--wp)); }
+}
+@position-try --wf-above { top: var(--wf-t); bottom: max(var(--wf-b), anchor(top) + 12 * var(--wp)); align-self: end; }
+@position-try --wf-fit { top: var(--wf-t); bottom: var(--wf-b); align-self: end; }
 
 /* ---------- notes: numbered pins on parts, callouts beside the frame ---------- */
 .wf-pin { position: absolute; z-index: 9; top: calc(-7 * var(--wp)); right: calc(-7 * var(--wp)); min-width: calc(20 * var(--wp)); height: calc(20 * var(--wp)); padding: 0 calc(5 * var(--wp)); border-radius: calc(10 * var(--wp)); background: #000; box-shadow: 0 0 0 calc(2 * var(--wp)) #fff; color: #fff; font: 600 calc(11.5 * var(--wp)) / calc(20 * var(--wp)) var(--wf-sans, system-ui); letter-spacing: 0; text-align: center; white-space: nowrap; }
