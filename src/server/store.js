@@ -121,7 +121,8 @@ export function defaultSettings({ name, kit = 'swiftui', targets = ['iphone'], r
       backers: ['product', 'engineering'],
     },
     research: 'recall',
-    routing: { default: { provider: 'claude', model: 'sonnet', effort: 'medium' } },
+    // The best combination the measured attempts found: a mid-size model plans, a small one builds one work order per call.
+    routing: { default: { provider: 'claude', model: 'sonnet', effort: 'medium' }, build: { model: 'haiku' } },
     checks: {},
   };
 }

@@ -93,6 +93,7 @@ To give the whole tool to someone else, give them this folder. They run it with 
 - Claude Code build runs are held to the project folder by its permission rules, not by an operating-system sandbox. Codex runs in its own sandbox, without network. Antigravity approves commands inside the project folder.
 - Research runs from the model's memory unless the project sets `"research": "web"` in `playout.json`. From memory, findings are marked as assumed, and the spec says so.
 - Web research is off unless the project turns it on, and works only where the step runs on Claude Code, with web search and web fetch and no access to files. It sends out the search queries the agent writes from the brief and the other project text it is given, and requests the pages it opens.
+- A new project plans with Sonnet at medium effort and builds with Haiku. That is the best combination of completeness and speed the measured attempts found. Change the agent and model of any stage in the project's settings.
 - Work orders are built one per call. With `"group": 3` under `routing.build` in `playout.json`, three orders in a row share one call: the agent starts cold less often and takes screenshots once per call, and one open question leaves all three orders open.
 - Every run is recorded with its time and tokens, and with its cost when the provider reports one.
 - A first reply that fails its checks is kept in the feature folder under `replies/`, so you can see what the agent wrote before the repair.
@@ -111,6 +112,8 @@ node tools/measure/summary.mjs ~/playout-attempts/a01
 Nobody answers questions in an attempt. When a builder asks one, or reports a check as failed or not run, the program runs the project's build and tests itself. If they pass, that work order is left open for a person and the build goes on. If they fail, the build stops there. `attempt.json` lists what was built, left open, stopped at and never reached.
 
 `guidance/judge.md` is what a judge is told.
+
+Nine attempts were measured on the sample. The best one that ran to the end had Sonnet plan and Haiku build one work order per call, without Spec Kit: 12 work orders in 57 minutes, for about $1.52 at API prices. A whole attempt reads 7 to 17 million tokens, most of them from the cache. On a subscription that adds up: the ninth attempt was stopped by the weekly limit of the Claude subscription it ran on. When a provider refuses a call for a limit, the run stops there and reports the provider's own message.
 
 ## Where things are
 

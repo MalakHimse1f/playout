@@ -22,7 +22,8 @@
   },
   "research": "recall",
   "routing": {
-    "default": { "provider": "claude", "model": "sonnet", "effort": "medium" }
+    "default": { "provider": "claude", "model": "sonnet", "effort": "medium" },
+    "build": { "model": "haiku" }
   },
   "checks": {
     "build": "tools/build.sh",

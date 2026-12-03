@@ -21,6 +21,8 @@ test('init creates .playout from defaults and options, keeps existing files and 
   assert.equal(project.repoAgentsMd, 'repo rules\n');
   assert.equal(project.repoDir, dir);
   assert.deepEqual(project.settings.targets, [{ id: 'duo', states: ['closed', 'open-landscape'] }]);
+  // A new project starts with what the measured attempts found best: a mid-size model plans, a small one builds.
+  assert.deepEqual(project.settings.routing, { default: { provider: 'claude', model: 'sonnet', effort: 'medium' }, build: { model: 'haiku' } });
   assert.deepEqual(listProjects(), [{ dir, name: 'Habits' }]);
   assert.ok(fs.existsSync(path.join(home, 'projects.json')));
 });
