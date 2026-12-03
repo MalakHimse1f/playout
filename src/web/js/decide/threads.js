@@ -62,7 +62,11 @@ export async function compose(actions, { on, about, kind = 'question', placehold
 
 // ---------- the thread in the inspector ----------
 
-const drafts = new Map(); // comment id → { job, state, question, error }
+const drafts = new Map();
+const draftKey = (frame, id) => `${frame.projectId}/${frame.featureId}/${id}`;
+
+export const draftingOn = (frame, record, decisionId) => threadsOfDecision(record, decisionId)
+  .some((thread) => thread.state === 'open' && drafts.get(draftKey(frame, thread.id))?.state === 'running');
 
 /** The record as it would be if this version won. Only for asking core what it would cost. */
 function ifWon(record, v) {
@@ -158,7 +162,7 @@ export function threadSections(ctx, comment, look, { onClose, onWithdraw = onClo
   }
   const keepRow = outcomeRow('keep', 'Keep it as it is', 'Nothing changes. The comment closes once both seats back this.');
 
-  const draft = drafts.get(comment.id);
+  const draft = drafts.get(draftKey(ctx.frame, comment.id));
   const canDraft = open && subjectDecision && seat !== 'agent';
   const draftLine = draft?.state === 'running' ? h('p.dc-live', h('i.job-dot'), h('span', 'The agent is drafting a version. It shows here when it is done.'))
     : draft?.state === 'failed' ? h('p.dc-live.x', h('span', draft.error || 'The draft did not finish.'))
@@ -228,25 +232,28 @@ function questionBox(ctx, comment, draft) {
 
 async function askDraft(ctx, commentId, answer) {
   const { projectId, featureId } = ctx.frame;
+  const key = draftKey(ctx.frame, commentId);
   try {
     const reply = await api.draft(projectId, featureId, { comment: commentId, answer });
     const id = jobId(reply);
-    drafts.set(commentId, { job: id, state: 'running' });
+    drafts.set(key, { job: id, state: 'running' });
     ctx.repaint?.();
-    const off = ctx.state.select((s) => s.job, async (job) => {
+    const finish = async (job) => {
       if (!job || job.id !== id || job.state === 'running') return;
       off();
       let data = null;
       try { data = await api.job(id); } catch { data = null; }
       const result = data?.result?.result ?? data?.result ?? {};
-      drafts.set(commentId, {
+      drafts.set(key, {
         job: id,
         state: job.state === 'done' ? 'done' : 'failed',
         question: job.state === 'done' && result.question && !(result.versions ?? []).length ? result.question : null,
         error: job.error || data?.error,
       });
       ctx.repaint?.();
-    }, { now: false });
+    };
+    const off = ctx.state.select((s) => s.job, finish, { now: false });
+    await finish(ctx.state.get().job);
   } catch (error) {
     toast(error.message, { quiet: error.refused });
   }
