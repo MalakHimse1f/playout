@@ -34,7 +34,7 @@ const Cost = { n: 'number', lo: 'number', hi: 'number', basis: 'string' };
 const StateFill = { s: STATES, how: ['enum', 'then', 'convention', 'na'], text: 'string' };
 
 // ---------- wireframe format (see guidance/wire.md) ----------
-const Tab = { label: 'string', 'icon?': 'string' };
+const Tab = { label: 'string', 'icon?': 'string', 'id?': 'id' };
 const NavItem = { 'icon?': 'string', 'label?': 'string', 'id?': 'id' };
 const base = { 'id?': 'id', 'w?': ['enum', '1/4', '1/3', '1/2', '2/3', '3/4', 'full'] };
 const kids = { c: [['ref', 'Node']] };
@@ -47,10 +47,15 @@ const Node = ['union', 't', {
   v: { ...base, ...kids },
   grid: { ...base, cols: 'number', ...kids },
   text: { ...base, v: 'string', 's?': ['enum', 'large-title', 'title', 'headline', 'body', 'caption'], 'dim?': 'boolean' },
-  row: { ...base, title: 'string', 'sub?': 'string', 'lead?': 'string', 'trail?': 'string', 'value?': 'string' },
+  row: {
+    ...base, title: 'string', 'sub?': 'string', 'lead?': 'string', 'trail?': 'string', 'value?': 'string',
+    'act?': 'id',                          // the lead or trail control, when it is tapped apart from the row
+    'selected?': 'boolean',                // the row whose detail the next pane shows
+    'swipe?': ['string'],                  // labels of its swipe actions
+  },
   button: { ...base, label: 'string', 'kind?': ['enum', 'primary', 'secondary', 'plain', 'destructive'], 'icon?': 'string' },
   seg: { ...base, items: ['string'], active: 'number' },
-  field: { ...base, label: 'string', 'value?': 'string', 'hint?': 'string' },
+  field: { ...base, label: 'string', 'value?': 'string', 'hint?': 'string', 'error?': 'string' },
   toggle: { ...base, label: 'string', on: 'boolean' },
   stepper: { ...base, label: 'string', value: 'string' },
   picker: { ...base, label: 'string', value: 'string' },
@@ -70,12 +75,15 @@ const Node = ['union', 't', {
 }];
 
 const Nav = { title: 'string', 'large?': 'boolean', 'back?': 'string', 'lead?': [NavItem], 'trail?': [NavItem] };
-const Sheet = { 'title?': 'string', detent: ['enum', 'medium', 'large'], 'lead?': [NavItem], 'trail?': [NavItem], body: [['ref', 'Node']] };
-const Alert = { title: 'string', 'text?': 'string', actions: ['string'] };
-const Pane = { role: ['enum', 'sidebar', 'content', 'detail'], w: ['enum', '1/3', '2/5', '1/2', '3/5', '2/3'], 'nav?': Nav, body: [['ref', 'Node']] };
+const Sheet = { 'id?': 'id', 'title?': 'string', 'detent?': ['enum', 'medium', 'large'], 'lead?': [NavItem], 'trail?': [NavItem], body: [['ref', 'Node']] };
+const Action = { label: 'string', 'role?': ['enum', 'destructive', 'cancel'], 'id?': 'id' };
+const Alert = { 'id?': 'id', title: 'string', 'text?': 'string', 'style?': ['enum', 'alert', 'dialog'], actions: [Action] };
+const Pane = { 'id?': 'id', role: ['enum', 'sidebar', 'content', 'detail'], w: ['enum', '1/3', '2/5', '1/2', '3/5', '2/3'], 'nav?': Nav, body: [['ref', 'Node']] };
 
 // One screen in one state. Use `body` for a single column, or `panes` for a wide state. Never both.
+// A moment that is only a sheet or an alert names the screen beneath it in `over` and has neither.
 const Screen = {
+  'over?': 'id',
   'nav?': Nav,
   'tabs?': { items: [Tab], active: 'number' },
   'body?': [['ref', 'Node']],
@@ -83,6 +91,27 @@ const Screen = {
   'sheet?': Sheet,
   'alert?': Alert,
   'notes?': [{ 'part?': 'id', text: 'string' }],
+};
+
+// One answer to a decision.
+const Option = {
+  id: 'id', name: 'string', then: 'string',
+  cost: ['ref', 'Cost'],
+  thin: 'boolean',                   // the thinnest option that still works
+  'builds_on?': 'id',                // the thinner option this one can be built on later
+  tradeoff: 'string', evidence: 'string', footing: FOOTING,
+  needs_eng: 'boolean', flags: [FLAGS],
+  states: [['ref', 'StateFill']],
+  effects: [['ref', 'Effect']],
+  'wire?': ['ref', 'Screen'],        // required when the decision's kind is screen
+};
+
+// What is answered without asking. A line that is behavior to build is a scenario by convention:
+// it carries given, when, then, cost and screen, and is drawn, priced and built like a decided one.
+const Settled = {
+  id: 'id', text: 'string', source: 'string', footing: FOOTING,
+  'given?': 'string', 'when?': 'string', 'then?': 'string',
+  'cost?': ['ref', 'Cost'], 'screen?': 'id',
 };
 
 export const DEFS = { Node, Screen, Effect, Cost, Source, StateFill };
@@ -129,30 +158,22 @@ export const STAGES = {
       why: 'string',                       // why this is the team's to decide
       must: 'boolean',                     // the feature cannot work without an answer to this
       'screen?': 'id',                     // the screen this decision lives on
+      'drawn_in?': 'string',               // "<target>/<state>" its wireframes are drawn in, when not the primary state
       'needs?': [{ ref: 'id', is: 'id' }], // only on the path when that fact or decision has that answer
-      options: [{
-        id: 'id', name: 'string', then: 'string',
-        cost: ['ref', 'Cost'],
-        thin: 'boolean',                   // the thinnest option that still works
-        'builds_on?': 'id',                // the thinner option this one can be built on later
-        tradeoff: 'string', evidence: 'string', footing: FOOTING,
-        needs_eng: 'boolean', flags: [FLAGS],
-        states: [['ref', 'StateFill']],
-        effects: [['ref', 'Effect']],
-        'wire?': ['ref', 'Screen'],        // required when kind is screen
-      }],
+      options: [Option],
       proposed: 'id', reason: 'string',
     }],
-    settled: [{ id: 'id', text: 'string', source: 'string', footing: FOOTING }],
+    settled: [Settled],
     notes: ['string'],
   },
 
   layout: {
     footing_line: 'string',
-    fixture: 'any',                        // the sample data every wireframe and the app's demo mode show
+    fixture: 'any',                        // the sample data every wireframe and the app's demo mode show: { today, weekday, ... }
     parts: [{ id: 'id', name: 'string', node: 'string', built_with: 'string', footing: FOOTING }],
     screens: [{
       id: 'id', name: 'string', route: 'string', scenarios: ['id'],
+      'setup?': 'string',                  // what demo mode sets up for this route beyond the fixture: the case, the selection, what is presented
       states: [{ target: 'string', state: 'string', 'same_as?': 'string', 'screen?': ['ref', 'Screen'] }],
     }],
     flows: [{ from: 'id', action: 'string', to: 'id' }],
@@ -204,7 +225,7 @@ export const STAGES = {
     question: 'string',                    // one clarifying question, or '' when none is needed
     versions: [{
       id: 'id', name: 'string', kind: ['enum', 'new-option', 'other-option', 'cut'],
-      'option?': 'any',                    // a full option (decisions shape) when kind is new-option
+      'option?': Option,                   // a full option when kind is new-option
       'pick?': 'id', 'slice?': 'number',
       why: 'string',
     }],

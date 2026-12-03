@@ -5,21 +5,27 @@ A wireframe is JSON. Playout draws it in gray inside an accurate device frame. Y
 ## A screen
 
 ```
-{ "nav": {…}, "tabs": {…}, "body": [nodes] }            one column
-{ "nav": {…}, "panes": [{ role, w, nav?, body }] }      a wide state: two or three panes side by side
+{ "nav": {…}, "tabs": {…}, "body": [nodes] }              one column
+{ "tabs": {…}, "panes": [{ role, w, nav?, body }] }       a wide state: panes side by side
+{ "over": "<screen id>", "sheet": {…} }                   a moment that is only a sheet or an alert
 ```
-Use `body` or `panes`, never both. Optional on any screen: `sheet` (drawn over the body), `alert`, `notes`.
+Use `body` or `panes`, never both. With `panes`, each pane has its own `nav` and the screen has none.
 
-- `nav`: `{ title, large?, back?, lead?: [item], trail?: [item] }`. An item is `{ icon?, label?, id? }`.
-- `tabs`: `{ items: [{ label, icon? }], active }`. Two to five items.
-- `sheet`: `{ title?, detent: "medium" | "large", lead?, trail?, body }`.
-- `alert`: `{ title, text?, actions: [labels] }`.
+- `nav`: `{ title, large?, back?, lead?: [item], trail?: [item] }`. `large` is true or false. `back` is the label of the back button, a string. An item is `{ icon?, label?, id? }`; with an `icon` only the icon is drawn and the label is its spoken name.
+- `tabs`: `{ items: [{ label, icon?, id? }], active }`. Two to five items. `active` counts from 0.
+- `sheet`: `{ id?, title?, detent?: "medium" | "large", lead?, trail?, body }`. `lead` and `trail` are nav items, such as Cancel and Save.
+- `alert`: `{ id?, title, text?, style?: "alert" | "dialog", actions: [{ label, role?: "destructive" | "cancel", id? }] }`. A `dialog` is the list of choices that rises from the control that was tapped.
+- `over`: the id of the screen beneath. A sheet or alert moment draws only that sheet or alert and names the screen it is presented over. Do not redraw the screen beneath.
 - `notes`: `[{ part?, text }]`. Callouts drawn beside the frame, for behavior a still picture cannot show. At most three.
-- A pane: `role` is `sidebar`, `content` or `detail`. `w` is its share of the width: `1/3`, `2/5`, `1/2`, `3/5`, `2/3`. The shares of a screen's panes add up to 1.
+- A pane: `{ id?, role, w, nav?, body }`. `role` is `sidebar`, `content` or `detail`. `w` is its share of the width: `1/3`, `2/5`, `1/2`, `3/5`, `2/3`. The shares add up to 1.
+
+The regions of a screen are the navigation bar (`lead`, `title`, `trail`), the body, the tab bar, a sheet, an alert, and the panes from leading to trailing. Order is array order: top to bottom in a body, leading to trailing in `h`, nav items and tabs. You say what is in the navigation bar and the tab bar. The device frame decides where they are drawn: on iPhone Duo they sit in the vertical bar on the trailing side.
 
 ## Nodes
 
 Every node is `{ "t": type, … }`. Any node may carry `id` (a part id) and `w` (its share of the row inside an `h`: `1/4`, `1/3`, `1/2`, `2/3`, `3/4`, `full`).
+
+A body that holds a `section` or a `list` is one scrolling grouped list: each `section` is a group and each node in it is a row. If it holds a `field`, it is a form. Otherwise the body is a scrolling column.
 
 Containers (they take `c`, a list of nodes)
 
@@ -37,18 +43,18 @@ Content
 | t | Fields | Notes |
 |---|---|---|
 | `text` | `v`, `s?`, `dim?` | `s`: `large-title`, `title`, `headline`, `body` (default), `caption` |
-| `row` | `title`, `sub?`, `lead?`, `trail?`, `value?` | `lead`: `check`, `checked`, `ring`, `dot`, `icon:<name>`, `none`. `trail`: `chevron`, `toggle-on`, `toggle-off`, `check`, `badge:<text>`, `button:<label>`, `stepper`, `none` |
+| `row` | `title`, `sub?`, `lead?`, `trail?`, `value?`, `act?`, `selected?`, `swipe?` | `lead`: `check` (an empty circle), `checked`, `ring`, `dot`, `icon:<name>`, `none`. `trail`: `chevron`, `check`, `badge:<text>`, `button:<label>`, `none`. `act`: the id of the lead or trail control when it is tapped apart from the row. `selected`: true on the row whose detail the next pane shows. `swipe`: the labels of its swipe actions |
 | `button` | `label`, `kind?`, `icon?` | `kind`: `primary`, `secondary` (default), `plain`, `destructive` |
-| `seg` | `items`, `active` | Segmented control, two to four items |
-| `field` | `label`, `value?`, `hint?` | A text field |
-| `toggle` | `label`, `on` | |
-| `stepper` | `label`, `value` | |
+| `seg` | `items`, `active` | Segmented control, two to four items. `active` counts from 0 |
+| `field` | `label`, `value?`, `hint?`, `error?` | `label` is the placeholder, `value` the typed text, `error` the message under the field |
+| `toggle` | `label`, `on` | A row with a switch |
+| `stepper` | `label`, `value` | A row with minus and plus |
 | `picker` | `label`, `value` | A menu picker showing its current value |
-| `chips` | `items`, `on?` | `on`: indexes of the selected chips |
-| `week` | `days`, `marks` | Seven day letters and seven marks: `done`, `missed`, `skipped`, `today`, `none`, `off` |
+| `chips` | `items`, `on?` | Pick several. `on`: indexes of the selected chips, from 0 |
+| `week` | `days`, `marks` | Shows one week of history. Seven day letters and seven marks: `done`, `missed`, `skipped`, `today`, `none`, `off` |
 | `month` | `title?`, `marks?` | A month grid. Marks are day numbers as strings; prefix `!` for a missed day (`"3"`, `"!4"`) |
 | `progress` | `v`, `label?` | `v` from 0 to 1 |
-| `ring` | `v`, `label?` | |
+| `ring` | `v`, `label?` | `v` from 0 to 1 |
 | `chart` | `kind`, `label?` | `kind`: `bar`, `line`, `heat` |
 | `stat` | `label`, `value`, `sub?` | One number with its label |
 | `banner` | `text`, `action?` | |
@@ -61,25 +67,37 @@ Icons: `plus gear chart list check calendar flame bell person more back close se
 
 ## Rules
 
-1. **Part ids.** Give an `id` to every part a person might comment on or a builder must place: each control, each list, each card, and each kind of row (on the first row of that kind). The same part keeps the same id on every screen, option and state. Ids become the accessibility identifiers in the built app, so make them meaningful: `habit-row`, `add-habit`, `frequency-picker`. Never `row-1`.
-2. **Real content.** Use the fixture when one is given. Otherwise write realistic content for this product. Show the state the scenario is about: a wireframe for a missed day shows a missed day.
+1. **Part ids.** Give an `id` to every part a person might comment on or a builder must place: each control, each list, each card, each tab, each sheet, each alert action, and each kind of row (on the first row of that kind). A row kind is one view: rows drawn by the same view share one id whatever state they show. The same part keeps the same id on every screen, option and state. Ids become the accessibility identifiers in the built app, so name them after the thing, not the screen: `item-row`, `add-item`, `due-picker`. Never `row-1`.
+2. **Real content.** Use the fixture when one is given. Otherwise write realistic content for this product. Show the state the scenario is about: a wireframe for an overdue item shows an overdue item.
 3. **One moment per screen.** If the Then happens after a tap, draw the result and name the trigger in a note.
-4. **The platform's own structure.** Compact width (a phone, a folded foldable): one column, a tab bar at the bottom for two to five top-level places, a large title on top-level screens, a sheet for creating or editing, an alert before anything destructive. Regular width (an open foldable, a tablet): panes. Follow the rules listed for each state in your input; they come from the device kit.
-5. **The fold.** On an open foldable the fold runs down the middle. Use two `1/2` panes when content should stay clear of it. Never place a control across it.
+4. **The platform's own structure.** Compact width (a phone, a closed foldable): one column, a tab bar for two to five top-level places, a large title on top-level screens, a sheet for creating or editing, a `dialog` before a delete started from a button (a swipe delete needs none). Regular width (an open foldable, a tablet): panes. Follow the rules listed for each state in your input; they come from the device kit.
+5. **Wide states.** Two panes unless the state's rules ask for three. The second pane shows what one tap in the first pane would open: the detail of the `selected` row, or the form. On an open foldable prefer `1/2` and `1/2`, so nothing sits across the fold. Keep `tabs` when the app has them.
 6. **Short labels.** A label must fit the narrowest state it appears on. Tab labels are one word. Button labels are one to three words.
-7. **Small.** Nest no deeper than four levels. A phone screen rarely needs more than twelve nodes at the top level. If it does, it is two screens.
+7. **Small.** Nest no deeper than four levels. At most eight nodes at the top level of a body and three sample rows in a list. If a screen needs more, it is two screens.
 8. **Only what the catalog has.** Use a node only if the project's catalog lists it. When nothing fits, use `custom`, and expect it to cost more.
 
 ## Example
 
+A packing list app. One column, then the same moment on a wide state.
+
 ```json
-{ "nav": { "title": "Today", "large": true, "trail": [{ "icon": "plus", "label": "Add", "id": "add-habit" }] },
-  "tabs": { "items": [{ "label": "Today", "icon": "check" }, { "label": "Habits", "icon": "list" }], "active": 0 },
+{ "nav": { "title": "Lisbon", "large": true, "trail": [{ "icon": "plus", "label": "Add item", "id": "add-item" }] },
+  "tabs": { "items": [{ "label": "Trips", "icon": "list", "id": "tab-trips" }, { "label": "Templates", "icon": "star", "id": "tab-templates" }], "active": 0 },
   "body": [
-    { "t": "week", "id": "week-strip", "days": ["M","T","W","T","F","S","S"], "marks": ["done","done","missed","today","none","none","none"] },
-    { "t": "section", "title": "To do", "c": [
-      { "t": "list", "id": "todo-list", "c": [
-        { "t": "row", "id": "habit-row", "title": "Read 20 pages", "sub": "Every day", "lead": "check" },
-        { "t": "row", "title": "Run", "sub": "3 times a week, 1 left", "lead": "checked" } ] } ] } ],
-  "notes": [{ "part": "habit-row", "text": "Tapping the circle checks the habit in for today." }] }
+    { "t": "progress", "id": "packed-progress", "v": 0.4, "label": "4 of 10 packed" },
+    { "t": "section", "title": "Clothes", "c": [
+      { "t": "row", "id": "item-row", "title": "Rain jacket", "sub": "Carry-on", "lead": "check", "act": "pack-toggle", "swipe": ["Delete"] },
+      { "t": "row", "title": "Walking shoes", "sub": "Wear on the plane", "lead": "checked" } ] } ],
+  "notes": [{ "part": "pack-toggle", "text": "Tapping the circle marks the item packed." }] }
+```
+```json
+{ "tabs": { "items": [{ "label": "Trips", "icon": "list", "id": "tab-trips" }, { "label": "Templates", "icon": "star", "id": "tab-templates" }], "active": 0 },
+  "panes": [
+    { "role": "content", "w": "1/2", "nav": { "title": "Lisbon", "large": true, "trail": [{ "icon": "plus", "label": "Add item", "id": "add-item" }] },
+      "body": [ { "t": "section", "title": "Clothes", "c": [
+        { "t": "row", "id": "item-row", "title": "Rain jacket", "sub": "Carry-on", "lead": "check", "act": "pack-toggle", "selected": true } ] } ] },
+    { "role": "detail", "w": "1/2", "nav": { "title": "Rain jacket", "trail": [{ "label": "Edit", "id": "edit-item" }] },
+      "body": [ { "t": "section", "c": [
+        { "t": "row", "id": "bag-row", "title": "Bag", "value": "Carry-on" },
+        { "t": "row", "id": "note-row", "title": "Note", "value": "Check the forecast" } ] } ] } ] }
 ```

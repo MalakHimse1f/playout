@@ -3,10 +3,11 @@
 Find out what the feature will be built with, and say how each line is known. Layout and the spec are only as honest as this.
 
 ## You are given
-- `PROJECT.md`, `AGENTS.md` and `playout.json` of the project.
+- `PROJECT.md`, the team rules and `playout.json` of the project.
 - The brief.
 - `kit`: the built-in component kit for the project's stack. Each entry maps a wireframe node to what it is usually built with.
 - `repo`: either a path you may read, or `null`.
+- `today`: the date of this run.
 
 ## Do
 
@@ -19,12 +20,12 @@ Find out what the feature will be built with, and say how each line is known. La
 **When `repo` is `null`.** Read nothing. Take the stack from PROJECT.md (footing `stated`) and the components from `kit` (footing `assumed`).
 
 ## Output (shape `ground`)
-- `footing_line`: one sentence that opens every later output. With a repository: "Components read from <repo name> on <date>." Without: "No repository was read. Components are assumed from <stack> defaults."
+- `footing_line`: one sentence that opens every later output. With a repository: "Components read from <repo name> on <today>." Without: "No repository was read. Components are assumed from <stack> defaults."
 - `stack`: one line per fact that changes what can be drawn or built: platforms and oldest OS versions, UI framework, navigation, storage if PROJECT.md states it, design system. Not a dependency dump.
 - `navigation`: how the app moves between its top-level places today, and what those places are. For a new app, the pattern the platform expects for the brief's size.
-- `catalog`: one entry for each wireframe node this feature could use. Start from `kit`. Replace `built_with` where the repository has its own component for that job, and set `kind` and `footing` to match. Put a real limit in `limits` when there is one ("at most 5 tabs", "does not grow taller").
+- `catalog`: every `kit` entry, with `node` spelled exactly as it is there. Never drop or rename one: later stages may only draw what is listed. Replace `built_with` where the repository has its own component for that job, and set `kind` and `footing` to match. Keep the kit's `limits`, shortened to one sentence.
 - `conventions`: what the app already does the same way everywhere and a spec should not ask again: how empty lists look, how deletes are confirmed, where "add" lives, date and week rules. Each with its footing.
-- `risk_areas`: areas PROJECT.md or AGENTS.md name as needing a named engineer's sign-off.
+- `risk_areas`: areas PROJECT.md or the team rules name as needing a named engineer's sign-off.
 
 ## Quality bar
 - No line without a footing. No `read` without a `ref` you opened in this run.

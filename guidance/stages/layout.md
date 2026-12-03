@@ -3,30 +3,30 @@
 The decisions are made. Draw every screen of the slice, for every target and state it ships to, with the platform's own structure. A builder will place parts from these drawings, and a reviewer will hold the built app against them.
 
 ## You are given
-- `scenarios`: the decided scenarios of slice 1 (Given, When, chosen Then, and the chosen option's wireframe).
-- `settled`: what convention answers.
+- The brief.
+- `scenarios`: the scenarios of slice 1, decided and by convention: Given, When, Then, and the chosen option's wireframe where there is one.
+- `settled`: the plain rules convention answers.
 - `states`: each target and state to draw, with its size class and the platform rules that apply to it.
 - `catalog`: the wireframe nodes this project can use and what each is built with.
 - `ground`: the project's navigation and conventions.
 
 ## Do
-1. **Fixture first.** Write `fixture`: the sample data every wireframe shows and the built app shows in demo mode. Small and realistic. It must contain one example of every case the scenarios mention (for a habit app: a daily habit done today, one not yet done, one with a weekly target, one to avoid, one missed day). Give it a fixed `today` date and a weekday. Every wireframe shows exactly this data.
-2. **List the screens.** One entry per moment a scenario describes: each top-level screen, each sheet, each empty state, each confirmation. A moment is its own entry with its own `id` and `route` (`/today`, `/today?state=empty`, `/habits/new`). Only moments a scenario names: every extra entry costs build and review time.
+1. **Fixture first.** Write `fixture`: the sample data every wireframe shows and the built app shows in demo mode. Start it with `today` (an ISO date) and `weekday`. Small and realistic: one record for every case a scenario mentions, and no more. Every wireframe shows exactly this data.
+2. **List the screens.** One entry per moment a scenario describes: each top-level screen, each sheet, each empty state, each error a required state names, each confirmation. A moment is its own entry with its own `id` and `route` (`/items`, `/items?state=empty`, `/items/new`, `/items/rain-jacket?confirm=delete`). Only moments a scenario or a required state needs: every extra entry costs build and review time.
+   - `scenarios`: the ids of the scenarios this moment shows.
+   - `setup`: what demo mode must set up for this route beyond loading the fixture: which case, what is selected, what is presented. One sentence. Leave it out when the route alone says it.
 3. **Draw the first state**, then the others. For each (`target`, `state`):
-   - If it would be drawn exactly like one you already drew, write `same_as: "<target>/<state>"` and no `screen`.
+   - If it would be drawn exactly like a state of this screen you already drew, write `same_as: "<target>/<state>"` and no `screen`.
    - Otherwise draw it with that state's structure. Compact width: one column, tab bar, sheets. Regular width: panes. Follow the rules given for that state.
-4. **Parts.** List every part id used in any screen once in `parts`, with a plain name, its node type, and `built_with` and `footing` taken from `catalog`. Reuse the ids from the decision wireframes. A part keeps its id across screens and states.
-5. **Flows.** One entry per tap that moves between screens: `from`, the `action` in words, `to`.
-6. `footing_line`: copy it from `ground`.
+   - A sheet or alert moment draws only the sheet or alert, with `over` naming the screen beneath.
+4. **Wide states.** A wide state is not a stretched phone screen. Its second pane shows what one tap in the first pane would open: the detail of the `selected` row, or the form. That is justified by the wide state itself. Use the decided wide layout when there is one. Say in a note which row is selected when the screen opens, and which pane stays when the device closes. On a wide state a sheet moment may be the same as on the compact one.
+5. **Parts.** List every part id used in any screen once in `parts`, with a plain name, its node type (`nav-item`, `tab`, `sheet`, `action` for the ones that are not nodes), and `built_with` and `footing` taken from `catalog`. Reuse the ids from the decision wireframes. A part keeps its id across screens and states.
+6. **Flows.** One entry per tap that moves between screens: `from`, the `action` in words, `to`.
+7. `footing_line`: copy it from `ground`.
 
 ## Rules
-- Every scenario id appears in the `scenarios` of at least one screen.
-- Every screen contains what its scenarios' Thens say is visible, and nothing a scenario or `settled` does not justify.
+- Every scenario id appears in the `scenarios` of at least one screen. Every behavior the brief asks for can be seen on some screen.
+- Every screen contains what its scenarios' Thens and their required states say is visible, and nothing else. The wide-state rule above is the one exception.
 - Text must fit the narrowest state. Shorten the label, do not shrink the idea.
-- Wide states are not stretched phone screens. If the state has regular width, use the extra room: a list beside its detail, the form beside what it changes.
-- Follow `guidance/wire.md` exactly.
-
-## Quality bar
-- A builder could place every part without asking where it goes.
-- Two people reading the wireframe for a state would build the same structure.
 - No screen without a route. No part without an id. No id used for two different things.
+- Two people reading the wireframe for a state would build the same structure.

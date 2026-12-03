@@ -3,50 +3,62 @@
 Turn the brief into the few questions only the team can answer, and show each answer playing out as a wireframe with its price.
 
 ## You are given
-- The brief, the project files, `ground`, `research`, and the confirmed facts.
-- `unit`: the project's unit of cost (days or points) and its scale.
-- `required_states`: the states every screen scenario must cover.
-- `primary`: the target and state to draw in (for example `iphone / portrait`). Its size class and platform rules are listed.
+- The brief and its size, the project files, `ground`, `research`, and the confirmed facts.
+- `unit`: the project's unit of cost, and the allowance for one slice.
+- `required_states`: the states every option must account for.
+- `signoff`: the areas where a named engineer signs off.
+- `primary`: the target and state to draw in. Its size class and platform rules are listed.
+- `wide`: the regular-width states the feature also ships to, if any, with their rules.
 - `catalog`: the wireframe nodes this project can use, and what each is built with.
 
 ## What a decision is
-One Given (the situation), one When (the trigger), and two or three options. Each option is one Then: what the user sees or what a test can check.
+One Given (the situation), one When (the trigger), and two or three options. Each option is one Then.
 
 It is a decision only if all three hold:
 1. Shipped products really do this differently.
 2. The options differ in cost, or in what they make possible or impossible later.
 3. It is about what the user gets, not about how it is built.
 
-If any fails, it is not a decision. Put the answer in `settled` with its source.
+If any fails, it is settled.
 
 ## Do
-1. List every behavior the brief requires. Each must end up either in a decision or in `settled`. Nothing the brief asks for may go missing.
-2. Write 4 to 8 decisions for a feature (1 or 2 for a fix), in the order a user meets them: first run, the main loop, the exceptions, looking back.
-3. For each decision:
-   - `kind`: `screen` if the options look different on screen, `system` if the difference is a rule (what counts as a day, when a streak ends). System decisions have no wireframe.
+1. **List every behavior the brief requires**, including the plain ones a user needs for the rest to work: create, see, change, remove, undo. Each one ends up as a decision, or as a settled scenario. Nothing the brief asks for may go missing.
+2. **Decisions.** Write 4 to 6 for a feature, 3 to 5 for an improvement, 1 or 2 for a fix, in the order a user meets them: first run, the main loop, the exceptions, looking back. Two options each. Add a third only when it differs in cost from both.
+   - `kind`: `screen` if the options look different on screen, `system` if the difference is a rule (what counts, when a period ends). System decisions have no wireframe.
    - `given`, `when`: one sentence each. The Given uses the actor from the audience fact.
    - `why`: one sentence on why this is theirs to decide, not convention.
-   - `must`: true if the brief's required behavior cannot work without an answer.
-   - `screen`: an id for the screen it lives on (`today`, `habit-form`). Decisions on the same screen share the id.
+   - `must`: true when the brief requires the behavior. A `must` decision can be cut to its thin option, never to a later slice.
+   - `screen`: an id for the screen it lives on (`inbox`, `item-form`). Decisions on the same screen share the id.
    - `needs`: only when the decision exists only for one answer of a fact or an earlier decision.
-4. For each option:
-   - `name`: two to four words. `then`: one observable sentence.
-   - `cost`: `n` is the most likely cost in `unit`, `lo` and `hi` the range, `basis` what it is made of ("one list screen, two row states, no new data"). Count parts, states and screens. A custom component costs more than a catalog one. Make the range wide when `needs_eng` is true.
+3. **The wide state.** When `wide` is not empty, one screen decision asks what that state shows beside the main screen: the detail of the selected row, the form, or the second top-level place. Set `drawn_in` to that state (`"<target>/<state>"`) and draw its options there, with panes.
+4. **Options.**
+   - `name`: two to four words. `then`: one observable sentence. A rule about time or counting states its edges in the Then: when the day and the week start, what counts once and what counts each time, what an undo changes.
+   - `cost`: `n` is the most likely cost in `unit`, `lo` and `hi` the range, `basis` what it is made of ("two row states, one rule with tests"). Price only what this option adds: its parts, states and rules. A screen shared with another decision is priced once. A custom component costs more than a catalog one. Make the range wide when `needs_eng` is true.
    - `thin`: exactly one option per decision is thin: the least work that still meets the Given and When for what the brief requires. Other options set `builds_on` to the thin option's id when they can be added on top of it later without rework.
-   - `tradeoff`: what this option gives up, in one sentence. `evidence`: which shipped products do it this way, with footing.
-   - `states`: one entry per required state. `how` is `then` (text says what the user sees), `convention` (text names the convention that covers it) or `na` (text says why it does not apply). Blank is the only failure.
-   - `flags`: sign-off areas the option touches. `needs_eng`: it cannot be built without an engineering decision nobody has made.
-   - `effects`: only real ones. `rules_out` an option elsewhere that no longer makes sense, `cost` a later option that gets cheaper or dearer, `adds` or `drops` a decision.
-   - `wire` (screen decisions): the whole screen in the `primary` state, showing this option's Then.
+   - `tradeoff`: what this option gives up. `evidence`: which shipped products do it this way, with `footing`.
+   - `states`: one entry per required state, on every option, system decisions too. `how` is `then` (text says what the user sees), `convention` (text names the convention that covers it) or `na` (text says why it does not apply).
+   - `flags`: usually `[]`. Only areas listed in `signoff`, and only when the team rules say that kind of change needs a named engineer. A new app's first data model and local storage take none.
+   - `needs_eng`: true only when it cannot be built without an engineering decision nobody has made.
+   - `effects`: usually `[]`. Only real ones: `rules_out` an option elsewhere that no longer makes sense, `cost` a later option that gets cheaper or dearer, `adds` or `drops` a decision in this output.
+   - `wire` (screen decisions): the whole screen, showing this option's Then.
 5. `proposed` and `reason`: the option you would pick for this brief, and one sentence that names the trade-off you are accepting. Propose the thin option unless the brief asks for more.
+6. **Settled.** Everything the platform, a convention or the team rules answer. There are two kinds of line:
+   - A scenario by convention: behavior the user can see or do that must be built (add an item with a sheet, delete with a swipe, the empty list). Give it `text`, `source`, `footing`, and also `given`, `when`, `then`, `cost` and `screen`. It is drawn, priced and built like a decided scenario.
+   - A plain rule (the week starts on Monday; data stays on the device). `text`, `source` and `footing` only.
+   Do not repeat a line `research` already settled unless you are adding its scenario.
 
 ## Wireframes
-- Draw every option of one decision on the same surrounding screen, so the only difference a person sees is the decision itself.
+- Draw every option of one decision on the same surrounding screen, so the only difference a person sees is the decision itself. Draw the screen once, then copy it into each option and change only the decided parts.
 - The same part has the same id in every option and every decision.
-- Follow `guidance/wire.md` exactly. Use only nodes in `catalog`.
+- A decision about a sheet draws only the sheet, with `over`.
+- Use only nodes in `catalog`.
+
+## Limits
+- `basis`, `tradeoff`, `evidence`, `reason`: at most 15 words each. A state's `text`: at most 12 words, and 6 for `na`.
+- Never offer an option the team rules exclude.
+- If the thin options and the settled scenarios together cost more than the allowance, say so in `notes`. Do not make a required decision optional to fit.
 
 ## Quality bar
 - Two options that differ only in wording are one option.
 - An option nobody would choose is not an option. Cut it.
-- If the sum of the thin options is more than the allowance, say so in `notes`, and mark the least necessary decisions `must: false`.
-- Every Then names something visible or testable. "Shows a ring that fills as check-ins are logged" passes. "Tracks progress" fails.
+- Every Then names something visible or testable. "Shows a bar that fills as items are packed" passes. "Tracks progress" fails.

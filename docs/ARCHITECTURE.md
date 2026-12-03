@@ -60,7 +60,7 @@ A project is any folder with a `.playout/` folder in it. The registry of known p
                "build": { "provider": "claude", "model": "sonnet", "effort": "medium", "mode": "per-order" } },
   "checks": { "build": "tools/build.sh", "test": "tools/test.sh", "screens": "node tools/screens.mjs" } }
 ```
-`routing.<stage>` overrides `routing.default` field by field. `checks` are shell commands run in the repository root; each is optional.
+`routing.<stage>` overrides `routing.default` field by field. `checks` are shell commands run in the repository root; each is optional. `checks.allow` lists further command prefixes a build agent may run (for example `["xcodebuild", "xcrun", "swift"]`).
 
 ## 2. The record
 
@@ -116,16 +116,18 @@ effects(record)                                  // every effect of confirmed an
 path(record)                                     // decisions that apply, in order, after needs / adds / drops
 given(record, decision)                          // the Given after `given` effects
 optionView(record, decision, option)             // { cost, ruledOut: null | why, needsSignoff: [flags], chosen, proposed }
-totals(record, project)                          // { slice1, slice2, allowance, unit, over }
+totals(record, project)                          // { slice1, slice2, allowance, unit, over, settled }  slice1 includes `settled`, the cost of the scenarios by convention
 fitCut(record, project)                          // the smallest set of cuts that fits: [{ decision, action: 'thin' | 'later', saves }], or { stuck: true }
 scenarios(record, slice)                         // decided scenarios: { id, kind, title, given, when, then, option, cost, states, screen, flags }
+                                                 // then the scenarios by convention (slice 1 only): settled lines that carry a `then`,
+                                                 // as { id, kind: 'settled', title: text, given, when, then, source, cost, screen, states: [], flags: [] }
 assumptions(record)                              // every `assumed` footing the slice relies on
 readyCheck(record, project)                      // [{ id, label, pass, detail }]
 specVersion(record)                              // short hash of what slice 1 decided
 ```
 Rules that live here: a fact must be confirmed before any decision can be chosen; a ruled-out option cannot be chosen; a change to a decision that is handed off, settled, or has an open comment goes through a version both seats back; agents cannot back.
 
-`fitCut`: while slice 1 is over the allowance, (1) take the chosen option whose switch to its thin option saves the most, where `builds_on` allows it; (2) when no switch is left, move the last `must: false` decision on the path to slice 2 together with the decisions that need it; (3) if still over, `{ stuck: true }`.
+`fitCut` never cuts a scenario by convention, and never moves a `must: true` decision to slice 2. `fitCut`: while slice 1 is over the allowance, (1) take the chosen option whose switch to its thin option saves the most, where `builds_on` allows it; (2) when no switch is left, move the last `must: false` decision on the path to slice 2 together with the decisions that need it; (3) if still over, `{ stuck: true }`.
 
 `readyCheck` lines: facts confirmed · nothing left open · fits the allowance (or an exception) · sign-offs given · required states filled · every Then present · layouts cover every scenario and every state · footing stated · assumptions listed · no open comment on slice 1.
 
@@ -150,13 +152,14 @@ renderScreen(screen, { catalog })      // → HTML string for one region (body, 
 renderFrame(targetId, stateId, screen, opts)   // → HTML string: the screen inside its device frame
 ```
 
-Semantic checks (`checkStage`), at least: ids unique; `proposed` exists; exactly one `thin` option per decision; `builds_on`, `needs` and effect targets exist; a `screen` decision's options all have `wire`; wires use only catalog nodes and valid fields; pane widths add up to 1; every required state has a fill on every option; layout: every scenario is on a screen, every state is drawn or `same_as` a drawn one, every part id used is listed once in `parts`, every listed part is used; plan: every scenario has exactly one order or a note, `waits` exist and have no cycle, every layout screen and part is covered.
+Semantic checks (`checkStage`), at least: ids unique (decision ids and settled ids share one list); `proposed` exists; exactly one `thin` option per decision; `builds_on`, `needs` and effect targets exist; a `screen` decision's options all have `wire`; wires use only catalog nodes and valid fields; pane widths add up to 1; a screen has `body` or `panes`, or `over` with a `sheet` or an `alert`; `drawn_in` names a state the project ships to; every required state has a fill on every option; a settled line with a `then` also has `given`, `when`, `cost` and `screen`; layout: the fixture has `today`; `same_as` names a drawn state of the same screen; `over` names a screen of the layout; every scenario is on a screen, every state is drawn or `same_as` a drawn one, every part id used is listed once in `parts`, every listed part is used; plan: every scenario has exactly one order or a note, `waits` exist and have no cycle, every layout screen and part is covered.
 
 ## 5. Server modules
 
 ```js
 // runner/index.js
-detectProviders()  runAgent({ provider, model, effort, system, prompt, cwd, tools, addDirs, timeoutMs, signal, onEvent })
+detectProviders()  runAgent({ provider, model, effort, system, prompt, cwd, tools, addDirs, commands, timeoutMs, signal, onEvent })
+                   // commands: the project's own command prefixes a 'write' run may execute (its check commands, and `checks.allow`)
 // store.js
 listProjects()  addProject(dir, settings)  readProject(dir)  writeProjectFile(dir, name, text)
 listFeatures(dir)  readRecord(dir, id)  saveRecord(dir, record, logEntry)  featureDir(dir, id)
@@ -175,7 +178,7 @@ htmlToPng(html, { width, height, out })     // headless Chrome from the command 
 ```
 `ctx = { projectDir, featureId, project, record, routing, onEvent }`.
 
-Stage prompt = `guidance/STEERING.md` + `guidance/stages/<stage>.md` (+ `guidance/wire.md` for stages that draw) as the system text; the user text is the project files, the inputs the stage guide lists, and the output shape from `describe()`.
+Stage prompt = `guidance/STEERING.md` + `guidance/stages/<stage>.md` (+ `guidance/wire.md` for stages that draw or read drawings: decisions, layout, draft, build, review) as the system text; the user text is the project files, the inputs the stage guide lists, and the output shape from `describe()`.
 
 ## 6. Command line
 
@@ -211,3 +214,34 @@ It writes `<out>/<screen>__<target>__<state>.png` and `<out>/shots.json` (`[{ sc
   brief.md  app/  out/  shots/  compare/  metrics.json  review.json
   judges/<model>.json
 ```
+
+## 9. Contract changes after the first guidance review (2026-12-03)
+
+Four judges read the guidance before any run (`runs/guidance-0/`). These changes came out of it. Code written before them must be brought in line.
+
+Shapes (`src/core/shapes.js`)
+- `Tab`, `Sheet`, `Alert` and `Pane` take an optional `id`. `Sheet.detent` is optional.
+- `Alert` is `{ id?, title, text?, style?: 'alert' | 'dialog', actions: [{ label, role?: 'destructive' | 'cancel', id? }] }`. Actions were plain strings before.
+- `row` takes `act` (the id of its lead or trail control), `selected` and `swipe`. `field` takes `error`.
+- `Screen` takes `over`: a moment that is only a sheet or an alert names the screen beneath and has no `body`.
+- A decision takes `drawn_in` (`"<target>/<state>"`): the state its wireframes are drawn in when that is not the primary state.
+- A decisions `settled` line may carry `given`, `when`, `then`, `cost` and `screen`. That makes it a scenario by convention: required behavior nobody has to decide, but somebody has to build. It is drawn, priced, planned and built like a decided scenario, and it shows in the spec under its own heading with its source.
+- A layout screen takes `setup`: what demo mode sets up for its route.
+- `draft.versions[].option` is the full option shape.
+
+What each stage is given (the guides list it; `prompt.js` must match)
+- `ground`: adds `today`.
+- `decisions`: `unit` carries the allowance; `signoff`; `wide`: the regular-width states the feature ships to, with their rules (empty when there are none).
+- `layout`: adds the brief. `scenarios` includes the scenarios by convention. `settled` is the plain rules only.
+- `plan`: adds the brief. `layout` comes without drawings.
+- `build`: each screen comes with its `route` and `setup`. The system text includes `wire.md`.
+- `review`: the system text includes `wire.md`.
+
+What the program adds, so the agent does not have to write it
+- Each rendered work order ends with "Check": the part ids it must place (as accessibility identifiers), and for each of its screens the route and the states that are captured.
+- The parts list of a layout includes ids that are not on nodes: nav items, tabs, sheets, alerts, alert actions, panes, and a row's `act`.
+
+Drawing (`src/core/wire.js`)
+- Nav items and tabs are drawn where the device puts them: on iPhone Duo, in the vertical bar on the trailing side (the `strip` region of the device kit).
+- An `over` moment draws its sheet or alert over a dimmed drawing of the screen beneath when the caller can supply it, else over a plain dimmed backdrop.
+- A `dialog` is drawn as an action sheet at the bottom; an `alert` centered. A destructive action is marked. A `selected` row is filled. `swipe` actions are listed in a small caption under the row, not drawn as revealed buttons. A field's `error` is drawn under it.

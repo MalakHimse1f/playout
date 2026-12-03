@@ -49,6 +49,6 @@ Write one JSON file to the path your task gives you, and repeat its `summary` as
 
 Rules
 - Every score under 8 needs at least one `evidence` entry with a place a person can open: a file and line, a screen and state, a decision id.
-- `match` is from 0 to 1: the share of the wireframe's parts that are present, in the right region and order.
+- `match` is from 0 to 1: the share of the wireframe's parts that are present in the screenshot, in the right region and order, with the wireframe's label. Take 0.1 off for each extra control or section the wireframe does not have. A screenshot that is missing, or shows the wrong screen, is 0.
 - At most 5 `guidance_fixes`, most valuable first. Each must name a file under `guidance/` and say what to add, cut or reword. No generic advice.
 - Judge only what is in the attempt folder. Do not edit anything except your verdict file. Do not use the web.

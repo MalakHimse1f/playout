@@ -9,6 +9,7 @@ const DEFAULT_TIMEOUT_MS = 600_000;
 const MODEL = /^[A-Za-z0-9][\w.:/[\]-]{0,200}$/;
 const EFFORT = /^[A-Za-z][\w-]{0,40}$/;
 const TOOLS = ['none', 'read', 'write'];
+const COMMAND = /^[w./-]+(?: [w./-]+)*$/;
 
 export const emptyUsage = () => ({ input: 0, output: 0, cache_read: 0, cache_write: 0, reasoning: 0, total: 0 });
 
@@ -47,6 +48,10 @@ function normalize(raw) {
     }
     return path.resolve(value);
   };
+  const commands = opts.commands ?? [];
+  if (!Array.isArray(commands) || commands.some((c) => typeof c !== 'string' || !COMMAND.test(c))) {
+    throw new Error('commands must be plain command prefixes such as "tools/build.sh"');
+  }
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new Error('timeoutMs must be a positive number');
   return {
@@ -56,6 +61,7 @@ function normalize(raw) {
     effort: opts.effort || undefined,
     cwd: directory(opts.cwd, 'cwd'),
     addDirs: (opts.addDirs ?? []).map((value) => directory(value, 'addDirs entry')),
+    commands,
     timeoutMs: Math.min(timeoutMs, 2 ** 31 - 1),
   };
 }

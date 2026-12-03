@@ -38,6 +38,8 @@ export function claudeArgs(opts, systemFile) {
     ...(opts.effort ? ['--effort', opts.effort] : []),
     ...(opts.tools === 'none' ? [] : opts.addDirs.flatMap((directory) => ['--add-dir', directory])),
     ...TOOL_ARGS[opts.tools],
+    // The project's own commands (its build and test scripts), allowed with and without arguments.
+    ...(opts.tools === 'write' ? (opts.commands ?? []).flatMap((command) => [`Bash(${command})`, `Bash(${command} *)`]) : []),
   ];
 }
 
