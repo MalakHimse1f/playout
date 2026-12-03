@@ -8,7 +8,6 @@ import { bump, clear, dialog, flip, h, icon, keys, modKey, plural, relTime, seat
 import { flagName } from './common.js';
 import { long, short, range } from '../decide/words.js';
 import { badge, compose, openOnes, threadSections, threadsOfDecision, threadsOn } from '../decide/threads.js';
-import { ensureWireStyles } from '../decide/draw.js';
 import { repriceDialog } from './decide.js';
 
 const LOGGED = { 'set-slice': 'moved', 'set-thin': 'thinned', reprice: 'repriced', 'sign-off': 'signed off', exception: 'granted an exception' };
@@ -27,7 +26,6 @@ export default {
 
   mount(ctx) {
     const { left, center, right, state, actions, frame } = ctx;
-    ensureWireStyles();
     const ui = { sel: null, thread: null, ignored: null };
     const els = new Map(); // card key → element, kept so moves glide
     let lastTotals = '';

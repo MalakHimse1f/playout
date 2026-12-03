@@ -5,14 +5,6 @@ import { renderFrame, frameSize } from '/core/wire.js';
 import { allDecisions } from '/core/record.js';
 import { h, motion, reducedMotion } from '../ui.js';
 
-/** The device frame and wireframe styles. index.html does not link them yet, so the step adds them once. */
-export function ensureWireStyles() {
-  for (const href of ['/kits/devices/devices.css', '/web/css/wire.css']) {
-    if (document.querySelector(`link[rel="stylesheet"][href="${href}"]`)) continue;
-    document.head.append(h('link', { rel: 'stylesheet', href }));
-  }
-}
-
 /** Where a decision's wireframes are drawn: its `drawn_in`, else the project's first target and its first state. */
 export function drawnIn(decision, settings) {
   const [t, s] = String(decision?.drawn_in ?? '').split('/');

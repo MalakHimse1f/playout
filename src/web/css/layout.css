@@ -1,7 +1,5 @@
 /* Layout step: the board, one screen up close, and the way there.
    Quiet states only: hover and selection are a hairline or a soft gray fill. Wireframes are never restyled. */
-@import url('/kits/devices/devices.css');
-@import url('/web/css/wire.css');
 
 /* ---------- shared with the Spec step: a framed wireframe and a scenario block ---------- */
 .lx-frame { position: relative; display: block; line-height: 0; }

@@ -6,7 +6,7 @@ import * as R from '/core/record.js';
 import { stateBlock } from '../chrome.js';
 import { bump, clear, dialog, footingTag, h, icon, keys, plural, relTime, seatName, toast } from '../ui.js';
 import { agentsLine, flagName } from './common.js';
-import { ensureWireStyles, rush } from '../decide/draw.js';
+import { rush } from '../decide/draw.js';
 import { FACT_KIND, effectLine, long, range, short, STATE_NAME, HOW_NAME } from '../decide/words.js';
 import { badge, compose, openOnes, subjectLine, threadSections, threadsOfDecision, threadsOn } from '../decide/threads.js';
 import { currentFact, factAction, factInspector, factsCanvas, isConfirmed, pickedAnswer } from '../decide/facts.js';
@@ -32,7 +32,6 @@ export default {
 
   mount(ctx) {
     const { left, center, right, state, actions, frame } = ctx;
-    ensureWireStyles();
 
     // ---------- what the person is looking at ----------
     const ui = { view: 'auto', factId: null, picks: {}, decisionId: null, sel: null, thread: null, line: null };

@@ -246,16 +246,21 @@ function listen(project, feature) {
 const sentence = (error) => (error instanceof ApiError || error instanceof Error ? error.message : String(error));
 
 export const actions = {
-  /** Who I am, what is installed, which kits exist. Only `me` is needed to start. */
+  /** Who I am, then what is installed and which kits exist. Only `me` is needed to start. */
   async boot() {
-    const [me, providers, kits] = await Promise.allSettled([api.me(), api.providers(), api.kits()]);
+    let me = null;
+    let failed = null;
+    try { me = await api.me(); } catch (error) { failed = sentence(error); }
+    // A visitor may read the rest only after joining; asking earlier is refused.
+    const inside = Boolean(me && (me.owner !== false || me.name));
+    const [providers, kits] = inside ? await Promise.allSettled([api.providers(), api.kits()]) : [];
     set({
-      me: me.status === 'fulfilled' ? me.value : null,
-      providers: providers.status === 'fulfilled' ? providers.value : [],
-      kits: kits.status === 'fulfilled' ? kits.value : { devices: [], components: [], templates: [] },
-      errors: { ...state.errors, boot: me.status === 'rejected' ? sentence(me.reason) : null },
+      me,
+      providers: providers?.status === 'fulfilled' ? providers.value : [],
+      kits: kits?.status === 'fulfilled' ? kits.value : { devices: [], components: [], templates: [] },
+      errors: { ...state.errors, boot: failed },
     });
-    return me.status === 'fulfilled';
+    return Boolean(me);
   },
 
   async setMe({ name, seat }) {

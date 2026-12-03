@@ -101,6 +101,9 @@ async function boot() {
     }))));
     return;
   }
+  // A visitor who has not joined sees only the way in (settings/join.js), and joining reloads the page.
+  const { me } = getState();
+  if (me.owner === false && !me.name) return;
   render();
 }
 
