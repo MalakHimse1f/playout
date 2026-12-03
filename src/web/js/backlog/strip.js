@@ -143,9 +143,9 @@ export function planStrip({ onSelect, onPreview, onLimit }) {
     clear(limit, opts.canLimit
       ? [h('span', 'In flight'),
         h('div.bl-step',
-          h('button', { type: 'button', disabled: lanes <= 1, attrs: { 'aria-label': 'One fewer in flight' }, onclick: () => onLimit(lanes - 1) }, '−'),
+          h('button', { type: 'button', disabled: lanes <= 1, attrs: { 'aria-label': 'One fewer in flight' }, onclick: () => onLimit(lanes - 1) }, icon('minus', 'step-sign')),
           h('b', String(lanes)),
-          h('button', { type: 'button', disabled: lanes >= 8, attrs: { 'aria-label': 'One more in flight' }, onclick: () => onLimit(lanes + 1) }, '+'))]
+          h('button', { type: 'button', disabled: lanes >= 8, attrs: { 'aria-label': 'One more in flight' }, onclick: () => onLimit(lanes + 1) }, icon('plus', 'step-sign')))]
       : h('span', { title: 'Engineering sets the in-flight limit' }, `${lanes} in flight, a team rule`));
 
     clear(slots, Array.from({ length: lanes }, (_, i) => h('div.bl-slot', { title: `In-flight slot ${i + 1}` }, String(i + 1))));

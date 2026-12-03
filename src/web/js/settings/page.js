@@ -215,11 +215,14 @@ export function mountSettings(root, { project: projectId, section }, { navigate 
     if (d.files['PROJECT.md'].dirty()) pending.add('product');
     if (d.files['AGENTS.md'].dirty()) pending.add('team');
     const project = ctx.project();
+    const sectionLink = ([id, name, file], horizontal = false) => h(`a.oti${spied === id ? '.on' : ''}`, {
+      href: `${home}/settings/${id}`, data: { sec: id, k: `${horizontal ? 'tab' : 'nav'}-${id}` }, onclick: (e) => pick(e, id),
+      attrs: { 'aria-current': spied === id ? 'true' : null },
+    }, h('strong', name, pending.has(id) ? h('i.st-dot', { title: 'Unsaved changes' }) : null, !horizontal && file ? h('em', file) : null));
     repaint(nav,
-      h('a.st-back', { href: home, data: { k: 'st-back' } }, icon('back'), h('span', project.name)),
-      GROUPS.map((g) => h('div.st-grp', h('h3', g.name), h('div.ot', g.items.map(([id, name, file]) => h(`a.oti${spied === id ? '.on' : ''}`, {
-        href: `${home}/settings/${id}`, data: { sec: id, k: `nav-${id}` }, onclick: (e) => pick(e, id), attrs: { 'aria-current': spied === id ? 'true' : null },
-      }, h('strong', name, pending.has(id) ? h('i.st-dot', { title: 'Unsaved changes' }) : null, file ? h('em', file) : null)))))));
+      h('a.st-back', { href: home, data: { k: 'st-back' }, attrs: { 'aria-label': `Back to ${project.name}` } }, icon('back'), h('span', project.name)),
+      GROUPS.map((g) => h('div.st-grp', h('h3', g.name), h('div.ot', g.items.map((item) => sectionLink(item))))),
+      h('div.seg.st-tabs', { attrs: { 'aria-label': 'Settings section', role: 'group' } }, GROUPS.flatMap((g) => g.items.map((item) => sectionLink(item, true)))));
   }
 
   function pick(e, id) {
@@ -251,7 +254,8 @@ export function mountSettings(root, { project: projectId, section }, { navigate 
     for (const a of nav.querySelectorAll('[data-sec]')) {
       const on = a.dataset.sec === spied;
       a.classList.toggle('on', on);
-      if (on) { a.setAttribute('aria-current', 'true'); if (page.clientWidth < 900) a.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } else a.removeAttribute('aria-current');
+      if (on) a.setAttribute('aria-current', 'true');
+      else a.removeAttribute('aria-current');
     }
   }
 

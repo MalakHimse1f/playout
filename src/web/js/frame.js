@@ -84,13 +84,13 @@ export function mountFrame(root, { project: projectId, feature: featureId, step 
   const steps = h('nav.steps', { attrs: { 'aria-label': 'Steps' } }, h('i.step-ind'));
   const strip = h('div.jobwrap', { style: { display: 'contents' } });
   const crumbs = () => [
-    { label: getState().project?.name ?? projectId, href: `/p/${encodeURIComponent(projectId)}` },
+    { label: getState().project?.name ?? 'Project', href: `/p/${encodeURIComponent(projectId)}` },
     { label: featureTitle() },
   ];
   const featureTitle = () => {
     const feature = getState().feature;
     const label = kitLabel(feature?.componentKit ?? feature?.record?.kitWork);
-    return [feature?.record?.title ?? featureId, label].filter(Boolean).join(' · ');
+    return [feature?.record?.title ?? 'Feature', label].filter(Boolean).join(' · ');
   };
   let top = topBar({ crumbs: crumbs(), center: steps, right: [strip, peopleList(cleanups), seatControl(cleanups)], lead: leftBtn });
   const left = h('aside.left', { attrs: { 'aria-label': 'Left pane' } });
@@ -270,8 +270,6 @@ export function mountFrame(root, { project: projectId, feature: featureId, step 
     }
     for (const p of panes) for (const [i, child] of [...p.children].entries()) if (i < 6) enter(child, { i, y: 8, blur: 6 });
     syncSteps();
-    // Keep the current step in view where the tabs scroll on narrow screens.
-    steps.querySelector('.step.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     document.title = `${module.label} · ${getState().feature?.record?.title ?? featureId} · Playout`;
   }
   function stopStep() {

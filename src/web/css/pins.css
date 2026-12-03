@@ -73,7 +73,7 @@
 .cp-box-h small { font-size: var(--fs-xs); color: var(--t3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cp-box .ta { min-height: 60px; }
 .cp-kinds { display: flex; }
-.cp-kinds button { flex: 1; padding: 0 6px; }
+.cp-kinds > button:not(.seg-pick) { flex-grow: 1; padding: 0 6px; }
 .cp-box-f { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .cp-box-f small { font-size: var(--fs-xs); color: var(--t3); }
 .cp-box-a { display: flex; align-items: center; gap: 6px; flex: none; }

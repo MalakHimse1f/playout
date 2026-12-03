@@ -21,8 +21,7 @@
 .studio-parts > .btn.sm { text-align: left; white-space: normal; height: auto; min-height: 29px; }
 .studio-parts > button.on, .studio-component-platforms > button.on, .studio-component-options > button.on { background: var(--f2); border-color: var(--ink); }
 .studio-control { display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 11px; font-size: 12px; }
-.studio-control .seg button { min-width: 31px; border-color: transparent; }
-.studio-control .seg button.on { background: var(--paper); border-color: var(--bd); }
+.studio-control .seg > button:not(.seg-pick) { min-width: 31px; }
 .studio-scopes { align-items: start; flex-direction: column; }
 .studio-check > h4 { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; justify-content: space-between; }
 .studio-measuring { display: flex; align-items: center; gap: 8px; }
@@ -38,7 +37,7 @@
 .studio-check li { margin: 4px 0; color: var(--t2); font-size: 12px; }
 .studio-history { display: grid; gap: 7px; }
 .ly-adapts b { display: block; }
-.studio-components { padding: 8px 14px 24px; }
+.studio-components { padding: 8px 0 24px; }
 .studio-component-list { display: grid; gap: 12px; margin: 16px 0; }
 .studio-component-row { border-top: 1px solid var(--hair); padding-top: 12px; }
 .studio-component-options { display: grid; gap: 5px; margin-top: 6px; }

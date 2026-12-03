@@ -62,14 +62,14 @@
 .fb-rules-body .kv { list-style: none; padding: 0; }
 
 /* ---------- the log ---------- */
-.tr-log { list-style: none; margin: 0; padding: 2px 16px 12px; }
+.tr-log { list-style: none; margin: 0; padding: 2px 0 12px; }
 .tr-log li { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 1px 9px; align-items: start; padding: 10px 0; border-top: 1px solid var(--hair); font-size: var(--fs-s); line-height: 1.4; }
 .tr-log li:first-child { border-top: 0; }
 .tr-log li > .av { grid-row: 1 / 3; }
 .tr-log li > div { grid-column: 2; overflow-wrap: anywhere; }
 .tr-log li > span { grid-column: 2; font-size: 11.5px; color: var(--t3); }
 .tr-log li .lk { grid-row: 1; grid-column: 3; }
-.tr-empty { padding: 16px; }
+.tr-empty { padding: 16px 0; }
 
 /* ---------- zoom, on the canvases that scroll ---------- */
 .ly-zoom.zm { margin-left: 0; }

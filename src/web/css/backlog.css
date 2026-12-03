@@ -83,7 +83,7 @@
 .bl-track { min-width: 0; position: relative; }
 .bl-bars { position: relative; transition: height var(--glide-d) var(--glide); background-image: repeating-linear-gradient(90deg, var(--hair) 0 1px, transparent 1px var(--day)), repeating-linear-gradient(180deg, transparent 0 29px, var(--f1) 29px 30px); }
 .bl-saved { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; justify-content: center; border-left: 1.5px solid var(--ink); background: repeating-linear-gradient(135deg, var(--f1) 0 5px, transparent 5px 10px); transition: left var(--glide-d) var(--glide), width var(--glide-d) var(--glide); overflow: hidden; }
-.bl-saved span { font: 500 var(--fs-2xs) var(--sans); color: var(--t2); background: var(--paper); padding: 2px 6px; border-radius: 5px; white-space: nowrap; }
+.bl-saved span { font: 500 var(--fs-2xs) var(--sans); color: var(--t2); background: var(--paper); padding: 2px 6px; border-radius: 5px; min-width: 0; text-align: center; overflow-wrap: anywhere; }
 .bl-saved span:empty { display: none; }
 .bl-bar { position: absolute; height: 24px; min-width: 6px; padding: 0; border-radius: 7px; border: 1.5px solid var(--ink); background: var(--paper); overflow: hidden; text-align: left; box-shadow: inset 0 0 0 1px var(--paper); animation: bl-bar-in var(--glide-d) var(--glide) backwards; animation-delay: calc(var(--i, 0) * 34ms + 80ms); transition: left var(--glide-d) var(--glide), width var(--glide-d) var(--glide), top var(--glide-d) var(--glide), transform .4s var(--spring), opacity .25s, box-shadow .25s, background-color .35s, border-color .35s; }
 @keyframes bl-bar-in { from { opacity: 0; transform: translateX(-14px) scale(.9); filter: blur(6px); } }
@@ -153,14 +153,14 @@
 @media (pointer: coarse) {
   .bl-ck { position: relative; }
   .bl-ck::before { content: ""; position: absolute; inset: -10px -8px; }
-  .bl-step button { width: 32px; height: 32px; display: grid; place-items: center; }
+  .bl-step button { width: 32px; height: 32px; }
   .bl-play { width: 36px; height: 36px; }
   .bl-bar { min-height: 28px; }
 }
 .bl-id { font: 500 var(--fs-xs) var(--mono); color: var(--t2); white-space: nowrap; }
 .bl-t { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .bl-t b { font-weight: 600; font-size: var(--fs-m); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.bl-under { font-size: var(--fs-xs); line-height: 1.4; color: var(--t3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bl-under { font-size: var(--fs-xs); line-height: 1.4; color: var(--t3); overflow-wrap: anywhere; }
 .bl-asks { color: var(--ink); white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .bl-tags { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
 .bl-flying { animation: bl-blink .9s ease-in-out infinite alternate; }
@@ -346,7 +346,7 @@
 .bl-more-d > .dz-h { font-weight: 500; }
 .bl-more-d ul { margin-top: 8px; }
 .bl-path { font-size: var(--fs-xs) !important; }
-.bl-md { padding: 14px 16px 18px; font: 400 var(--fs-xs)/1.65 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.bl-md { padding: 14px 0 18px; font: 400 var(--fs-xs)/1.65 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .drawer .dr-f:has(a.btn) { display: flex; flex-wrap: wrap; gap: 8px; }
 
 @container app (max-width: 760px) {

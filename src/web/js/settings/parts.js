@@ -45,9 +45,9 @@ export function stepper(key, label, value, { min = 1, max = 99, step = 1, disabl
   const input = h('input.in.sx-num', { type: 'number', min, max, step, value: value ?? '', disabled, data: { k: `${key}-n` }, attrs: { 'aria-label': label, inputmode: 'decimal' } });
   input.addEventListener('change', () => { const n = Number(input.value); if (input.value.trim() && Number.isFinite(n)) to(n); else input.value = value ?? ''; });
   return h('div.sx-step',
-    h('button', { type: 'button', data: { k: `${key}-less` }, disabled: disabled || (value ?? min) <= min, attrs: { 'aria-label': `Less: ${label}` }, onclick: () => to((value ?? min) - step) }, '−'),
+    h('button', { type: 'button', data: { k: `${key}-less` }, disabled: disabled || (value ?? min) <= min, attrs: { 'aria-label': `Less: ${label}` }, onclick: () => to((value ?? min) - step) }, icon('minus', 'step-sign')),
     input,
-    h('button', { type: 'button', data: { k: `${key}-more` }, disabled: disabled || (value ?? min) >= max, attrs: { 'aria-label': `More: ${label}` }, onclick: () => to((value ?? 0) + step) }, '+'));
+    h('button', { type: 'button', data: { k: `${key}-more` }, disabled: disabled || (value ?? min) >= max, attrs: { 'aria-label': `More: ${label}` }, onclick: () => to((value ?? 0) + step) }, icon('plus', 'step-sign')));
 }
 
 /**

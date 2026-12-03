@@ -17,7 +17,7 @@ export function canvasZoom({ canvas, content, pan = true }) {
   let fitted = false; // the last zoom was a fit: keep fitting when the canvas changes size
 
   const button = (cls, title, label, onclick, child) => h(`button.${cls}`, { type: 'button', title, attrs: { 'aria-label': label }, onclick }, child);
-  const out = button('ly-zb', 'Zoom out (-)', 'Zoom out', () => set(z / STEP), '−');
+  const out = button('ly-zb', 'Zoom out (-)', 'Zoom out', () => set(z / STEP), icon('minus'));
   const pct = button('ly-pct', 'Back to 100%', 'Back to 100%', () => set(1), '100%');
   const inn = button('ly-zb', 'Zoom in (+)', 'Zoom in', () => set(z * STEP), icon('plus'));
   const all = button('ly-pct.zm-fit', 'Fit all of it (0)', 'Fit', () => fit(), 'Fit');

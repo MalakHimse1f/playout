@@ -10,6 +10,7 @@
 
 import { actions, getState } from './state.js';
 import { stateBlock } from './chrome.js';
+import { installSegmentedControls } from './segmented.js';
 import { h, installSprings, keys } from './ui.js';
 import { mount as home } from './views/home.js';
 import { mountOutcomes } from './views/outcomes.js';
@@ -112,4 +113,5 @@ async function boot() {
 }
 
 keys('g', () => { if (!/\/layout\/?$/.test(location.pathname)) navigate('/'); });
+installSegmentedControls();
 boot();

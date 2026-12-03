@@ -70,6 +70,7 @@ const ICONS = {
   ok: '<svg viewBox="0 0 10 10" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.2 5.2l1.9 1.9 3.8-4.2"/></svg>',
   x: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
   plus: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg>',
+  minus: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M3 8h10"/></svg>',
   pane: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.8" y="2.5" width="12.4" height="11" rx="2"/><path d="M6 2.5v11"/></svg>',
   rules: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M2.5 4.5h5.7M11.8 4.5h1.7M2.5 11.5h1.7M7.8 11.5h5.7"/><circle cx="10" cy="4.5" r="1.7"/><circle cx="6" cy="11.5" r="1.7"/></svg>',
   log: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2.6 8a5.4 5.4 0 1 0 1.7-3.9"/><path d="M2.4 2.4v2.9h2.9"/><path d="M8 5.2V8l2 1.4"/></svg>',
@@ -225,7 +226,11 @@ export function popover(anchor, content, { align = 'end', cls = '', minWidth } =
     close();
   };
   const esc = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); anchor.focus?.(); } };
-  const resize = () => close();
+  const resize = () => {
+    const held = el.contains(document.activeElement);
+    close();
+    if (held) anchor.focus({ preventScroll: true });
+  };
   setTimeout(() => document.addEventListener('pointerdown', outside, true));
   document.addEventListener('keydown', esc, true);
   window.addEventListener('resize', resize);
@@ -342,7 +347,8 @@ export function dialog({ title, sub, body, actions = [], wide = false, cls = '' 
 }
 
 function trapFocus(e, box) {
-  const items = $$('button:not([disabled]), input, textarea, select, [tabindex]:not([tabindex="-1"])', box).filter((x) => x.offsetParent !== null);
+  const items = $$('button:not([disabled]), input, textarea, select, [tabindex]:not([tabindex="-1"])', box)
+    .filter((x) => x.offsetParent !== null && getComputedStyle(x).visibility === 'visible');
   if (!items.length) return;
   const first = items[0], last = items.at(-1);
   if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }

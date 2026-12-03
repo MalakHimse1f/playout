@@ -38,7 +38,7 @@ export async function compose(actions, { on, about, kind = 'question', placehold
   const kinds = h('div.seg', { attrs: { role: 'radiogroup', 'aria-label': 'Kind' } }, Object.keys(COMMENT_KIND).map((k) => {
     const b = h(`button${k === picked ? '.on' : ''}`, { type: 'button', attrs: { role: 'radio', 'aria-checked': String(k === picked) }, title: COMMENT_KIND_TEXT[k], onclick: () => {
       picked = k;
-      for (const x of kinds.children) { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', String(x === b)); }
+      for (const x of kinds.querySelectorAll('[role="radio"]')) { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', String(x === b)); }
       hint.textContent = COMMENT_KIND_TEXT[k];
     } }, COMMENT_KIND[k]);
     return b;

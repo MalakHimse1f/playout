@@ -5,7 +5,7 @@
 import { isSingle, registerSingleSliceCore, singleReadyLines, singleSummary } from '/core/single-slice.js';
 import { registerFrameExtension, unregisterFrameExtension } from './frame.js';
 import { ensureGapStyle, registerGapApi } from './backlog/gap.js';
-import { h, toast } from './ui.js';
+import { h, icon, toast } from './ui.js';
 
 export const ensureSmallChangesStyle = ensureGapStyle;
 
@@ -82,8 +82,9 @@ function frameExtension({ top, drawer, state, actions, go }) {
     if (!single) return;
     const sum = singleSummary(record, s.project?.settings ?? {});
     button.classList.toggle('warn', !sum.fits || !sum.shape.ok && Boolean(record.stage?.decisions));
-    button.replaceChildren(h('span', 'One scenario'), sum.decision || sum.scenario ? h('em', sum.size.label) : null);
-    button.setAttribute('aria-label', `One scenario, ${priceWords(sum)}. Show the decision and its price`);
+    button.replaceChildren(icon('doc'), h('span', 'One scenario'), sum.decision || sum.scenario ? h('em', sum.size.label) : null);
+    button.title = `One scenario, ${priceWords(sum)}. Show the decision and its price`;
+    button.setAttribute('aria-label', button.title);
   };
   const off = state.select((s) => [s.feature?.record, s.project?.settings], paint);
   paint();

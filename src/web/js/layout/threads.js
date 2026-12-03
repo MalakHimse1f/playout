@@ -35,7 +35,7 @@ export async function compose(actions, { choices, ref = choices[0]?.ref, sending
     onclick: (e) => {
       kind = k;
       hint.textContent = about;
-      for (const b of kinds.children) { b.classList.toggle('on', b === e.currentTarget); b.setAttribute('aria-checked', String(b === e.currentTarget)); }
+      for (const b of kinds.querySelectorAll('[role="radio"]')) { b.classList.toggle('on', b === e.currentTarget); b.setAttribute('aria-checked', String(b === e.currentTarget)); }
     },
   }, name)));
   const text = h('textarea.ta', { attrs: { rows: 4, 'aria-label': 'What you would change, or ask', placeholder: 'Say what you would change, or ask.' } });

@@ -237,7 +237,7 @@ export function createPins({ ctx, host, also = [], drawings, inside, miss = 'Cli
       type: 'button', title: COMMENT_KIND_TEXT[id], attrs: { role: 'radio', 'aria-checked': String(id === kind) },
       onclick: (e) => {
         kind = id;
-        for (const b of kinds.children) { b.classList.toggle('on', b === e.currentTarget); b.setAttribute('aria-checked', String(b === e.currentTarget)); }
+        for (const b of kinds.querySelectorAll('[role="radio"]')) { b.classList.toggle('on', b === e.currentTarget); b.setAttribute('aria-checked', String(b === e.currentTarget)); }
         text.focus();
       },
     }, label)));

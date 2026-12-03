@@ -182,7 +182,7 @@
 .sp-thf p { flex: 1 1 220px; font-size: var(--fs-xs); line-height: 1.45; color: var(--t2); }
 .sp .sp-on { margin: 12px 0 0; font: 400 var(--fs-xs) var(--mono); color: var(--t3); }
 .sp-compose { display: flex; flex-direction: column; gap: 14px; }
-.sp-compose .seg { align-self: flex-start; flex-wrap: wrap; }
+.sp-compose .seg { align-self: flex-start; }
 
 /* ---------- right: the ready check first ---------- */
 .sp-ready .sec-k b { color: var(--ink); font-weight: 500; }
@@ -268,7 +268,7 @@
 @keyframes pmk-tap { 0% { transform: scale(1.9); opacity: 0; } 35% { transform: scale(1); opacity: 1; } 60% { transform: scale(.7); opacity: 1; } 100% { transform: scale(1.6); opacity: 0; } }
 
 /* Given, When, Then: the line being played is in ink */
-.pmk-cap { flex: none; min-height: 104px; max-height: 150px; overflow: auto; display: flex; flex-direction: column; gap: 5px; font: 400 12px/1.45 var(--mono); }
+.pmk-cap { flex: none; min-height: 104px; max-height: 150px; overflow: auto; padding-inline-end: 3px; display: flex; flex-direction: column; gap: 5px; font: 400 12px/1.45 var(--mono); }
 .pmk-cap p { display: grid; grid-template-columns: 44px minmax(0, 1fr); color: var(--t3); transform-origin: left; transition: color var(--fade) var(--soft), transform var(--spring-d) var(--spring); overflow-wrap: anywhere; }
 .pmk-cap b { font-weight: 500; }
 .pmk[data-beat="given"] .pmk-cap [data-b="given"], .pmk[data-beat="when"] .pmk-cap [data-b="when"], .pmk[data-beat="then"] .pmk-cap p { color: var(--ink); }

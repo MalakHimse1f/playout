@@ -26,8 +26,9 @@
 .pj-dots i.at { border-color: var(--ink); box-shadow: 0 0 0 2px var(--paper), 0 0 0 3px var(--bd); }
 
 @container pj (max-width: 600px) {
-  .pj-lst { grid-template-columns: minmax(140px, 1fr) minmax(100px, auto) max-content; }
+  .pj-lst { grid-template-columns: minmax(0, 1fr) max-content max-content; }
   .pj-lst > .lst-r > :nth-child(2), .pj-lst .lst-h span:nth-child(2) { display: none; }
+  .pj-lst .lst-t > :is(strong, span) { white-space: normal; overflow-wrap: anywhere; }
   .pj-dots { display: none; }
 }
 @container app (max-width: 760px) {

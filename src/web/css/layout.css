@@ -105,8 +105,7 @@
 .ly-count { font: 500 var(--fs-xs) var(--mono); color: var(--t3); margin-right: 4px; white-space: nowrap; }
 .ly-pager .icon-btn { width: 28px; height: 28px; }
 .ly-cc { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--hair); }
-.ly-states { flex-wrap: wrap; }
-.ly-states button { display: inline-flex; align-items: baseline; gap: 6px; }
+.ly-states > button:not(.seg-pick) { display: inline-flex; align-items: baseline; gap: 6px; }
 .ly-states button b { font-weight: 600; font-size: 12px; }
 .ly-states button span { font-size: 12px; }
 .ly-views { margin-left: auto; }
@@ -312,7 +311,7 @@
 .wf-unused span { font: 500 calc(15 * var(--wp))/1.3 var(--sans); color: var(--t2); background: #fff; padding: calc(6 * var(--wp)) calc(14 * var(--wp)); border-radius: calc(8 * var(--wp)); border: max(1px, calc(1 * var(--wp))) dashed var(--t3); text-align: center; max-width: 82%; }
 
 /* ---------- board 3D poses stage ---------- */
-.ly-mode { flex: none; margin-left: auto; }
+.ly-mode { margin-left: auto; }
 .ly-bar:has(.ly-zoom:not([hidden])) .ly-mode { margin-left: 0; }
 .ly-pboard { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .ly-pscr { position: absolute; z-index: 5; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; gap: 2px; padding: 4px; border-radius: 11px; background: rgba(255, 255, 255, .92); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border: 1px solid var(--bd); box-shadow: var(--sh-float); max-width: calc(100% - 24px); overflow-x: auto; scrollbar-width: none; }

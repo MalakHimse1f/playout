@@ -38,6 +38,9 @@
 .pk-o.on { font-weight: 600; }
 .pk-o:disabled { color: var(--t3); cursor: default; background: none; }
 .pk-n { min-width: 0; overflow-wrap: anywhere; }
+.pk-n .mk { display: inline-block; vertical-align: 1px; margin-inline-start: var(--s2); }
+.pk-n .mk[data-s="empty"] { display: none; }
+.pk-pop .pk-o.on { background: var(--f1); }
 .pk-o small { color: var(--t3); font: 400 11px var(--mono); white-space: nowrap; }
 .pk-on { display: grid; place-items: center; }
 .pk-on svg { width: 13px; height: 13px; stroke: currentColor; animation: land .6s var(--spring); }
@@ -320,6 +323,8 @@
   .st-help span { display: none; }
   .st-help-box { padding: 12px 12px 0; }
   .ag-help { grid-template-columns: minmax(0, 1fr); }
+  .ag-help .ag-t { height: auto; min-height: 34px; padding-block: var(--s1); }
+  .ag-help .ag-te { white-space: normal; overflow-wrap: anywhere; }
   .kc-agent { align-items: flex-start; flex-direction: column; }
   .kr-pick .pk { max-width: 100%; }
   .kt-box { padding: 10px; }

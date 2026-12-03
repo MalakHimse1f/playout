@@ -68,14 +68,16 @@ let pickers = 0;
  * picker(key, label, options, value, pick, { disabled, placeholder, cls }).
  * Arrow keys, Home, End and typing a letter move; Enter or Space picks; Escape closes.
  */
-export function picker(key, label, options, value, pick, { disabled = false, placeholder = 'Choose', cls = '', align = 'start' } = {}) {
+export function picker(key, label, options, value, pick, { disabled = false, placeholder = 'Choose', cls = '', align = 'start', mark, describe } = {}) {
   const current = options.find((o) => o.id === (value ?? ''));
+  const optionLabel = (option) => [option.name, describe?.(option)].filter(Boolean).join(', ');
   const listId = `pk-${++pickers}`;
   const button = h(`button.pk${cls ? `.${cls}` : ''}${current ? '' : '.empty'}`, {
-    type: 'button', disabled, data: { k: key },
-    attrs: { 'aria-label': `${label}: ${current?.name ?? placeholder}`, 'aria-haspopup': 'listbox', 'aria-expanded': 'false' },
-  }, h('span.pk-v', current?.name ?? placeholder), current?.hint ? h('small.pk-h', current.hint) : null, updown());
+    type: 'button', disabled, data: key ? { k: key } : undefined,
+    attrs: { 'aria-label': current ? `${label}: ${optionLabel(current)}` : placeholder === label ? label : `${label}: ${placeholder}`, 'aria-haspopup': 'listbox', 'aria-expanded': 'false' },
+  }, h('span.pk-v', current?.name ?? placeholder), current ? mark?.(current) : null, current?.hint ? h('small.pk-h', current.hint) : null, updown());
 
+  let popup;
   const open = () => {
     const rows = [];
     const shown = popover(button, (close) => {
@@ -86,9 +88,9 @@ export function picker(key, label, options, value, pick, { disabled = false, pla
         const on = o.id === (value ?? '');
         const row = h(`button.pk-o${on ? '.on' : ''}`, {
           type: 'button', disabled: o.disabled, tabindex: '-1', data: { id: o.id },
-          attrs: { role: 'option', 'aria-selected': String(on), 'aria-disabled': o.disabled ? 'true' : null },
+          attrs: { role: 'option', 'aria-selected': String(on), 'aria-disabled': o.disabled ? 'true' : null, 'aria-label': describe ? optionLabel(o) : null },
           onclick: () => { close(); button.focus({ preventScroll: true }); if (!on) pick(o.id); },
-        }, h('span.pk-on', on ? icon('ok') : null), h('span.pk-n', o.name), o.hint ? h('small', o.hint) : null);
+        }, h('span.pk-on', on ? icon('ok') : null), h('span.pk-n', o.name, mark?.(o)), o.hint ? h('small', o.hint) : null);
         rows.push(row);
         list.append(row);
       }
@@ -102,22 +104,30 @@ export function picker(key, label, options, value, pick, { disabled = false, pla
         else if (e.key === 'ArrowUp') { e.preventDefault(); move(at < 0 ? -1 : at - 1); }
         else if (e.key === 'Home') { e.preventDefault(); move(0); }
         else if (e.key === 'End') { e.preventDefault(); move(-1); }
-        else if (e.key === 'Tab') { e.preventDefault(); close(); button.focus(); }
-        else if (e.key.length === 1 && /\S/.test(e.key)) {
+        else if (e.key === 'Tab') { close(); button.focus(); }
+        else if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1 && /\S/.test(e.key)) {
           typed = Date.now() - typedAt > 700 ? e.key.toLowerCase() : typed + e.key.toLowerCase();
           typedAt = Date.now();
           const hit = l.findIndex((r) => r.textContent.trim().toLowerCase().startsWith(typed));
-          if (hit >= 0) move(hit);
+          if (hit >= 0) { e.preventDefault(); move(hit); }
         }
       });
       return list;
     }, { align, cls: 'pk-pop', minWidth: Math.min(Math.max(button.offsetWidth, 180), innerWidth - 16) });
     if (!shown) return;
+    popup = shown;
     button.setAttribute('aria-expanded', 'true');
+    button.setAttribute('aria-controls', listId);
     const start = rows.find((r) => r.classList.contains('on') && !r.disabled) ?? rows.find((r) => !r.disabled);
     requestAnimationFrame(() => { start?.focus({ preventScroll: true }); start?.scrollIntoView({ block: 'nearest' }); });
-    const watch = new MutationObserver(() => { if (!shown.el.isConnected || shown.el.classList.contains('out')) { button.setAttribute('aria-expanded', 'false'); watch.disconnect(); } });
-    watch.observe(document.body, { childList: true, subtree: false, attributes: true, attributeFilter: ['class'] });
+    const watch = new MutationObserver(() => {
+      if (!shown.el.classList.contains('out')) return;
+      watch.disconnect();
+      if (popup !== shown) return;
+      popup = null;
+      button.setAttribute('aria-expanded', 'false');
+      button.removeAttribute('aria-controls');
+    });
     watch.observe(shown.el, { attributes: true, attributeFilter: ['class'] });
   };
   button.addEventListener('click', open);
@@ -126,7 +136,10 @@ export function picker(key, label, options, value, pick, { disabled = false, pla
   });
   // The old select's API, for code that reads the value back.
   Object.defineProperty(button, 'value', { get: () => value ?? '' });
-  return button;
+  return Object.assign(button, {
+    closePicker: () => popup?.close(),
+    hasPickerFocus: () => popup?.el.contains(document.activeElement),
+  });
 }
 
 /**

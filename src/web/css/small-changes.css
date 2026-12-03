@@ -17,9 +17,15 @@
 .sg-btn:active { transform: scale(.96); }
 .sg-btn em { font-style: normal; color: var(--t2); font-variant-numeric: tabular-nums; }
 .sg-btn.warn { background: var(--paper); box-shadow: inset 0 0 0 1px var(--ink); }
+.sg-btn svg { display: none; width: 15px; height: 15px; }
 @media (max-width: 1440px) { .sg-btn em { display: none; } }
+@container app (max-width: 480px) {
+  .sg-btn { display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0; }
+  .sg-btn svg { display: block; }
+  .sg-btn span { display: none; }
+}
 
-.sg { display: flex; flex-direction: column; gap: 16px; padding: 4px 16px 20px; }
+.sg { display: flex; flex-direction: column; gap: 16px; padding: 4px 0 20px; }
 .sg h5 { font-size: var(--fs-2xs); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--t3); margin-bottom: 6px; }
 .sg-gw { display: grid; grid-template-columns: 52px 1fr; gap: 4px 10px; font-size: var(--fs-s); line-height: var(--lh-text); }
 .sg-gw dt { color: var(--t3); }

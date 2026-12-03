@@ -123,7 +123,7 @@ export function mount(root, { project: projectId }, { navigate }) {
         const mine = past ? own.length : Math.max(0, own.indexOf(f.step));
         const from = f.origin?.feature ? list.find((x) => x.id === f.origin.feature) : null;
         return h('a.lst-r', { href: `/p/${encodeURIComponent(projectId)}/f/${encodeURIComponent(f.id)}`, style: { '--i': i }, attrs: { role: 'row' } },
-          h('span.lst-t', h('strong', f.title), h('span', from ? `Gap in ${from.title}` : f.id)),
+          h('span.lst-t', h('strong', f.title), from ? h('span', `Gap in ${from.title}`) : null),
           h('span', h('span.tag', f.size ?? 'feature'), f.mode === 'single' ? h('span.tag.pj-one', 'one scenario') : null),
           h('span.pj-reach', { title: `Reached ${label}` },
             h('span.pj-dots', own.map((id, k) => h(`i${k < mine ? '.done' : k === mine ? '.at' : ''}`))),
