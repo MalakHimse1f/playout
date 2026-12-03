@@ -11,7 +11,7 @@ A wireframe is JSON. Playout draws it in gray inside an accurate device frame. Y
 ```
 Use `body` or `panes`, never both. With `panes`, each pane has its own `nav` and the screen has none.
 
-- `nav`: `{ title, large?, back?, lead?: [item], trail?: [item] }`. `large` is true or false. `back` is the label of the back button, a string. An item is `{ icon?, label?, id? }`; with an `icon` only the icon is drawn and the label is its spoken name.
+- `nav`: `{ title, large?, back?, lead?: [item], trail?: [item] }`. `large` is true or false. `back` is the label of the back button, a string. An item is `{ icon?, label?, id?, disabled? }`; with an `icon` only the icon is drawn and the label is its spoken name. `disabled`: true draws it dimmed, as a control that cannot be tapped.
 - `tabs`: `{ items: [{ label, icon?, id? }], active }`. Two to five items. `active` counts from 0.
 - `sheet`: `{ id?, title?, detent?: "medium" | "large", lead?, trail?, body }`. `lead` and `trail` are nav items, such as Cancel and Save.
 - `alert`: `{ id?, title, text?, style?: "alert" | "dialog", actions: [{ label, role?: "destructive" | "cancel", id? }] }`. A `dialog` is the list of choices that rises from the control that was tapped.
@@ -44,7 +44,7 @@ Content
 |---|---|---|
 | `text` | `v`, `s?`, `dim?` | `s`: `large-title`, `title`, `headline`, `body` (default), `caption` |
 | `row` | `title`, `sub?`, `lead?`, `trail?`, `value?`, `act?`, `selected?`, `swipe?` | `lead`: `check` (an empty circle), `checked`, `ring`, `dot`, `icon:<name>`, `none`. `trail`: `chevron`, `check`, `badge:<text>`, `button:<label>`, `none`. `act`: the id of the lead or trail control when it is tapped apart from the row. `selected`: true on the row whose detail the next pane shows. `swipe`: the labels of its swipe actions |
-| `button` | `label`, `kind?`, `icon?` | `kind`: `primary`, `secondary` (default), `plain`, `destructive` |
+| `button` | `label`, `kind?`, `icon?`, `disabled?` | `kind`: `primary`, `secondary` (default), `plain`, `destructive`. `disabled`: true draws it dimmed |
 | `seg` | `items`, `active` | Segmented control, two to four items. `active` counts from 0 |
 | `field` | `label`, `value?`, `hint?`, `error?` | `label` is the placeholder, `value` the typed text, `error` the message under the field |
 | `toggle` | `label`, `on` | A row with a switch |
@@ -72,7 +72,7 @@ Icons: `plus gear chart list check calendar flame bell person more back close se
    - A part drawn more than once keeps its one id each time: every row of one view whatever it shows, the same button inside each row or card, a control that shows in both panes of a wide state.
    - Two different things never share an id. A button and the alert action that confirms it are two parts (`delete-item`, `confirm-delete`). So are a heading and the list under it, and two buttons with different labels.
 2. **Real content.** Use the fixture when one is given. Otherwise write realistic content for this product. Show the state the scenario is about: a wireframe for an overdue item shows an overdue item.
-3. **One moment per screen.** If the Then happens after a tap, draw the result and name the trigger in a note.
+3. **One moment per screen.** If the Then happens after a tap, draw the result and name the trigger in a note. A control that the Then or a required state says is disabled is drawn with `disabled: true`.
 4. **The platform's own structure.** Compact width (a phone, a closed foldable): one column, a tab bar for two to five top-level places, a large title on top-level screens, a sheet for creating or editing, a `dialog` before a delete started from a button (a swipe delete needs none). Regular width (an open foldable, a tablet): panes. Follow the rules listed for each state in your input; they come from the device kit.
 5. **Wide states.** Two panes unless the state's rules ask for three. The second pane shows what one tap in the first pane would open: the detail of the `selected` row, or the form. On an open foldable prefer `1/2` and `1/2`, so nothing sits across the fold. Keep `tabs` when the app has them.
 6. **Short labels.** A label must fit the narrowest state it appears on. Tab labels are one word. Button labels are one to three words.

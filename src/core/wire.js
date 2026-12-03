@@ -106,9 +106,9 @@ function part(ctx, id, type) {
   return { attr, pin };
 }
 
-function box(ctx, node, cls, inner, style = '') {
+function box(ctx, node, cls, inner, style = '', attrs = '') {
   const p = part(ctx, node.id, node.t);
-  return `<div class="${cls}"${p.attr}${style ? ` style="${style}"` : ''}>${inner}${p.pin}</div>`;
+  return `<div class="${cls}"${p.attr}${attrs}${style ? ` style="${style}"` : ''}>${inner}${p.pin}</div>`;
 }
 
 const unknown = (ctx, node, label, style = '') => box(ctx, node, 'wf-unknown', `<span>${esc(label) || '?'}</span>`, style);
@@ -220,9 +220,13 @@ function field(ctx, n, env) {
 
 const valueSpan = (v, cls = '') => (str(v) ? `<span class="wf-val${cls}">${esc(v)}</span>` : '');
 
+// A disabled control keeps its shape and is drawn dimmer (nav items and buttons).
+const offClass = c => (c.disabled === true ? ' wf-off' : '');
+const offAttr = c => (c.disabled === true ? ' aria-disabled="true"' : '');
+
 function buttonBox(ctx, node, label, kind, iconName, style) {
   const k = ['primary', 'secondary', 'plain', 'destructive'].includes(kind) ? kind : 'secondary';
-  return box(ctx, node, `wf-btn wf-btn-${k}`, `${iconName ? icon(iconName) : ''}<span>${esc(label)}</span>`, style);
+  return box(ctx, node, `wf-btn wf-btn-${k}${offClass(node)}`, `${iconName ? icon(iconName) : ''}<span>${esc(label)}</span>`, style, offAttr(node));
 }
 
 const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
@@ -396,8 +400,9 @@ function navItem(ctx, item, { prominent = false, round = false } = {}) {
   const p = part(ctx, item.id, 'nav-item');
   const iconName = str(item.icon);
   const label = str(item.label);
-  if (iconName || round) return `<span class="wf-nb wf-nb-icon${prominent ? ' wf-on' : ''}"${p.attr}${label ? ` aria-label="${esc(label)}"` : ''}>${icon(iconName)}${p.pin}</span>`;
-  return `<span class="wf-nb wf-nb-text${prominent ? ' wf-on' : ''}"${p.attr}><span>${esc(label) || '&nbsp;'}</span>${p.pin}</span>`;
+  const cls = `${prominent ? ' wf-on' : ''}${offClass(item)}`;
+  if (iconName || round) return `<span class="wf-nb wf-nb-icon${cls}"${p.attr}${offAttr(item)}${label ? ` aria-label="${esc(label)}"` : ''}>${icon(iconName)}${p.pin}</span>`;
+  return `<span class="wf-nb wf-nb-text${cls}"${p.attr}${offAttr(item)}><span>${esc(label) || '&nbsp;'}</span>${p.pin}</span>`;
 }
 
 const backItem = (label, bare) => `<span class="wf-nb ${bare || !str(label) ? 'wf-nb-icon' : 'wf-nb-back'}" aria-label="Back">${icon('back')}${bare || !str(label) ? '' : `<span>${esc(label)}</span>`}</span>`;

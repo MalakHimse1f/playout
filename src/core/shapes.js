@@ -35,7 +35,7 @@ const StateFill = { s: STATES, how: ['enum', 'then', 'convention', 'na'], text: 
 
 // ---------- wireframe format (see guidance/wire.md) ----------
 const Tab = { label: 'string', 'icon?': 'string', 'id?': 'id' };
-const NavItem = { 'icon?': 'string', 'label?': 'string', 'id?': 'id' };
+const NavItem = { 'icon?': 'string', 'label?': 'string', 'id?': 'id', 'disabled?': 'boolean' };
 const base = { 'id?': 'id', 'w?': ['enum', '1/4', '1/3', '1/2', '2/3', '3/4', 'full'] };
 const kids = { c: [['ref', 'Node']] };
 
@@ -53,7 +53,7 @@ const Node = ['union', 't', {
     'selected?': 'boolean',                // the row whose detail the next pane shows
     'swipe?': ['string'],                  // labels of its swipe actions
   },
-  button: { ...base, label: 'string', 'kind?': ['enum', 'primary', 'secondary', 'plain', 'destructive'], 'icon?': 'string' },
+  button: { ...base, label: 'string', 'kind?': ['enum', 'primary', 'secondary', 'plain', 'destructive'], 'icon?': 'string', 'disabled?': 'boolean' },
   seg: { ...base, items: ['string'], active: 'number' },
   field: { ...base, label: 'string', 'value?': 'string', 'hint?': 'string', 'error?': 'string' },
   toggle: { ...base, label: 'string', on: 'boolean' },
