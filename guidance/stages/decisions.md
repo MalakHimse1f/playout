@@ -45,7 +45,7 @@ If any fails, it is settled.
 6. **Settled.** Everything the platform, a convention or the team rules answer. There are two kinds of line:
    - A scenario by convention: behavior the user can see or do that must be built (add an item with a sheet, delete with a swipe, the empty list). Give it `text`, `source`, `footing`, and also `given`, `when`, `then`, `cost` and `screen`. It is drawn, priced and built like a decided scenario.
    - A plain rule (the week starts on Monday; data stays on the device). `text`, `source` and `footing` only.
-   Do not repeat a line `research` already settled unless you are adding its scenario.
+   A rule is stated once in the whole spec. Do not write a line that `research` settled or that `ground` lists as a convention, in the same words or in others, unless you are adding its scenario.
 
 ## Wireframes
 - Draw every option of one decision on the same surrounding screen, so the only difference a person sees is the decision itself. Draw the screen once, then copy it into each option and change only the decided parts.

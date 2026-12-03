@@ -13,17 +13,19 @@ Turn the slice into work orders. One work order is one pull request that a perso
 ## Do
 1. One work order per scenario that needs build work. A scenario already met by existing behavior gets no order; name it in `notes`.
 2. Add an `enabling` order only when several scenarios need the same new foundation and none of them could be reviewed without it (the app shell and its navigation, the data model and its storage, demo mode with the fixture and its routes). Enabling orders are how, not what: keep them few, and never hide a product choice inside one. Every other order names the enabling order it needs in `waits`.
-3. For each order:
+3. Put the orders in the sequence a first user needs them. After the enabling order comes the main screen, then its empty state and the way to add the first item, then everything else. Stopped after any order, the app can still be used for what is built.
+4. Build a wide state with its screen. Panes are structure, not polish: the order that first builds a screen builds it for every state it ships to. When the wide layout is a scenario of its own, its order comes right after the order that builds the first pane's screen and waits only on that one. It builds the panes, with the second pane showing nothing selected. The orders for what the second pane shows wait on it. Never leave the wide layout to the last order.
+5. For each order:
    - `title`: what a reviewer will see working, in under 8 words.
    - `goal`: one sentence, in terms of the user.
    - `est`: in `unit`. The scenario orders should add up to about the slice's cost; say so in `notes` if enabling work pushes the total over.
    - `owner`: `agent`, or `person` when it touches a sign-off area or a release step.
-   - `waits`: ids of orders that must be merged first. Keep the chain short: work that can run side by side should.
+   - `waits`: ids of orders that must be merged first. Only the orders whose code this one builds on directly, never the whole chain behind them. Keep the chain short: work that can run side by side should.
    - `touches`: the files or folders it will change, using the layout from the repo rules or `tree`. Be honest: two orders that list the same file are run one after the other.
    - `screens` and `parts`: the layout screens it builds or changes, and the part ids it must place.
-   - `done`: checkable statements. Always: the Then, each required state that applies, and the test that proves the rule if there is one. For a rule about time or counting, name the edges the test covers. The program adds the part ids and the routes to check.
-   - `dont`: things near this order that are out of scope, taken from `out`, so nobody builds them by reflex.
-   - `stop`: when to stop and ask. Only what would make the order wrong if guessed: a product question the spec leaves open, the spec contradicting the code, and what the team rules or repo rules say to escalate. An ordinary engineering choice is not a reason to stop.
+   - `done`: statements a coding agent can prove with a test or with the screenshot of a route. It cannot tap, type or relaunch the app. Write an action as its rule and the test that proves it ("packing an item twice leaves it unpacked; a packed item is still packed after the data is loaded again"), never as "tapping X does Y" or "after the app is closed and reopened". Always: the Then, each required state that applies, and the test that proves the rule if there is one. For a rule about time or counting, name the edges the test covers. The program adds the part ids and the routes to check.
+   - `dont`: things near this order that are out of scope, taken from `out`, and parts on its screens that a later order adds, so nobody builds them by reflex.
+   - `stop`: what a builder may find out while building that would make the order wrong if guessed: the spec contradicting the code, and what the team rules or repo rules say to escalate. Most orders have none. A question you can already see is open is not a stop line: write the most conservative behavior as a `done` line and put the question in `notes`. You have no drawings, so never write a stop line about what a wireframe shows. An ordinary engineering choice is not a reason to stop.
 
 ## Quality bar
 - A work order can be understood without reading the others.
@@ -31,3 +33,4 @@ Turn the slice into work orders. One work order is one pull request that a perso
 - Every scenario of the slice is covered by exactly one order, or named in `notes` as needing none.
 - Every behavior the brief asks for is the Then or a `done` line of some order.
 - Every screen and every part of the layout is built by some order.
+- Every `done` line can be proven by a test or by a screenshot. No `stop` line is true already.
