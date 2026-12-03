@@ -1,0 +1,81 @@
+/* Playout design tokens. Black, white and gray only.
+   Taken from the approved prototype. Every other stylesheet reads these names and nothing else.
+   The two spring curves are replaced at boot by real spring curves (ui.js, installSprings). */
+
+:root {
+  /* ---------- color ---------- */
+  --paper: #fff;        /* panes, cards, documents */
+  --bg: #f3f3f3;        /* the canvas under the dot grid */
+  --dot: #c2c2c2;       /* the dot grid */
+  --ink: #000;          /* text, strong lines, the one filled control */
+  --t2: #555;           /* secondary text */
+  --t3: #8c8c8c;        /* tertiary text, hints, empty states */
+  --bd: #cfcfcf;        /* borders */
+  --hair: #e6e6e6;      /* hairlines inside a pane or card */
+  --f1: #f7f7f7;        /* the quiet fill: hover, selected row */
+  --f2: #ededed;        /* the second fill: segmented tracks, chips */
+  --wire: #dedede;      /* bars and placeholder blocks */
+  --scrim: rgba(255, 255, 255, .34);
+
+  /* ---------- type ---------- */
+  --sans: "Geist", "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --mono: "Geist Mono", "Cascadia Mono", "Cascadia Code", ui-monospace, Menlo, Consolas, monospace;
+  --fs-2xs: 10.5px;     /* kbd, footing tags */
+  --fs-xs: 11.5px;      /* meta, captions */
+  --fs-s: 12.5px;       /* pane text */
+  --fs-m: 13px;         /* body */
+  --fs-l: 15px;         /* card titles, lead text */
+  --fs-xl: 17px;        /* pane headings */
+  --fs-2xl: 22px;       /* page headings */
+  --fs-3xl: 34px;       /* document title */
+  --lh: 1.4;
+  --lh-text: 1.5;
+  --track-tight: -.02em;
+  --track-title: -.04em;
+
+  /* ---------- space and shape ---------- */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
+  --r-xs: 4px;          /* tags */
+  --r-s: 6px;           /* pills, chips */
+  --r-m: 8px;           /* buttons, rows */
+  --r-l: 10px;          /* cards, menus */
+  --r-xl: 14px;         /* frames on the canvas */
+  --top-h: 48px;
+  --left-w: 280px;
+  --right-w: 312px;
+  --drawer-w: 364px;
+
+  /* ---------- depth ---------- */
+  --sh-card: 0 12px 30px -20px rgba(0, 0, 0, .45);
+  --sh-lift: 0 26px 40px -26px rgba(0, 0, 0, .55);
+  --sh-pop: 0 18px 40px -22px rgba(0, 0, 0, .5);
+  --sh-float: 0 10px 26px -14px rgba(0, 0, 0, .4);
+  --sh-drawer: -24px 0 50px -36px rgba(0, 0, 0, .5);
+
+  /* ---------- motion ----------
+     spring: small things that pop (buttons, marks, menus). glide: things that travel (panes, drawers, cards).
+     soft: fades and wipes. cam: the camera on a canvas. The spring and glide values below are the CSS fallbacks. */
+  --spring: cubic-bezier(.3, 1.35, .6, 1);
+  --spring-d: .55s;
+  --glide: cubic-bezier(.22, 1, .36, 1);
+  --glide-d: .8s;
+  --soft: cubic-bezier(.22, 1, .36, 1);
+  --cam: cubic-bezier(.65, 0, .2, 1);
+  --fast: .15s;         /* hover color and border */
+  --fade: .35s;         /* opacity and blur on enter and exit */
+  --blur-in: 10px;      /* how blurred a thing is before it arrives */
+  --stagger: 50ms;      /* delay between siblings that enter together */
+
+  /* ---------- layers ---------- */
+  --z-top: 10;
+  --z-left-drawer: 26;
+  --z-scrim: 28;
+  --z-drawer: 30;
+  --z-pop: 40;
+  --z-dialog: 50;
+  --z-toast: 60;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --spring-d: .01s; --glide-d: .01s; --fade: .01s; --fast: .01s; --blur-in: 0px; --stagger: 0ms; }
+}

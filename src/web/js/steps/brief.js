@@ -1,0 +1,213 @@
+// Brief: the brief as written, its size, the project's footing once ground has run,
+// and the one action that starts the run (ground, research, facts). The stages draw themselves beside it.
+
+import { stagesBetween } from '../state.js';
+import { clear, h, icon, keys, modKey, prose, relTime, seatName } from '../ui.js';
+import { agentsLine, agentsSection, agentsState, howItWorks, projectPane } from './common.js';
+
+const RUN = { from: 'ground', to: 'facts' };
+
+/** What each stage card says before, during and after. */
+const CARDS = {
+  ground: {
+    title: 'Read the project',
+    idle: (p) => (p?.hasRepo === false || p?.settings?.repo === null ? 'No folder: it says what it cannot know' : 'Stack, navigation, components, conventions'),
+    done: (r) => {
+      const g = r.stage.ground;
+      return `${g.stack.length} stack lines, ${g.catalog.length} components, ${g.conventions.length} conventions`;
+    },
+  },
+  research: {
+    title: 'Research the feature',
+    idle: () => 'What shipped products do, what convention settles',
+    done: (r) => `${r.stage.research.findings.length} findings, ${r.stage.research.settled.length} settled by convention`,
+  },
+  facts: {
+    title: 'Find the facts',
+    idle: () => 'Who it is for, what should change, data, platforms',
+    done: (r) => `${r.stage.facts.facts.length} facts for you to confirm`,
+  },
+};
+
+export default {
+  id: 'brief',
+  label: 'Brief',
+
+  status(view, state) {
+    const job = state?.job;
+    if (job?.state === 'running' && ['ground', 'research', 'facts'].includes(job.stage)) return 'running';
+    if (!view) return 'empty';
+    return view.has.ground ? 'done' : 'needs you';
+  },
+
+  mount(ctx) {
+    const { center, right, state, actions, frame } = ctx;
+    projectPane(ctx);
+
+    // ---------- center: the brief card and the run beside it ----------
+    const text = h('div.bf-text');
+    const size = h('span.tag');
+    const by = h('span.card-m');
+    const footing = h('div.bf-ft', { hidden: true });
+    const agents = h('span.card-m.bf-agents');
+    const primary = h('button.btn.pri', { type: 'button' });
+    const card = h('section.card.bf-card', { attrs: { 'aria-label': 'Brief' } },
+      h('div.card-h', h('span.bf-h', 'Brief', size), by),
+      text,
+      footing,
+      h('div.card-f', agents, primary));
+    const wires = h('svg.wires', { attrs: { 'aria-hidden': 'true' } });
+    const runs = h('div.bf-runs', { attrs: { 'aria-label': 'What the run does' } });
+    const board = h('div.bf-in', wires, card, runs);
+    center.append(h('div.canvas', h('div.bf-board', board)));
+
+    const cards = new Map();
+    const stages = () => stagesBetween(state.get().project?.settings, RUN.from, RUN.to);
+
+    function stageState(stage, s) {
+      const job = s.job;
+      if (job && job.plan?.includes(stage) && (job.state === 'running' || job.state === 'failed' || job.state === 'stopped')) return job.stages?.[stage] ?? 'waiting';
+      if (s.view?.has[stage]) return 'done';
+      if (job?.state === 'done' && job.plan?.includes(stage)) return 'done';
+      return 'idle';
+    }
+
+    function paintRuns() {
+      const s = state.get();
+      const ids = stages();
+      if ([...cards.keys()].join() !== ids.join()) {
+        cards.clear();
+        runs.replaceChildren(...ids.map((id, i) => {
+          const el = h('div.card.rn', { data: { stage: id }, style: { '--i': i } },
+            h('span.rn-t', CARDS[id]?.title ?? id), h('i.rn-ok', icon('ok')), h('span.rn-tick'), h('div.rn-bar', h('i')));
+          cards.set(id, el);
+          return el;
+        }));
+      }
+      for (const id of ids) {
+        const el = cards.get(id);
+        const st = stageState(id, s);
+        const was = el.dataset.s;
+        el.dataset.s = st;
+        const tick = el.querySelector('.rn-tick');
+        const line =
+          st === 'running' ? (s.job?.line || 'Starting') :
+          st === 'done' ? (s.view?.has[id] ? CARDS[id]?.done?.(s.view.record) : 'Done') :
+          st === 'failed' ? (s.job?.error || 'Stopped without saying why') :
+          st === 'waiting' ? (s.job?.state === 'running' ? 'Waiting for the stage before' : 'Not run') :
+          CARDS[id]?.idle?.(s.project) ?? '';
+        if (tick.textContent !== line) {
+          tick.textContent = line;
+          tick.title = line;
+          if (was === st && st === 'running') { tick.classList.remove('tick'); void tick.offsetWidth; tick.classList.add('tick'); }
+        }
+      }
+      requestAnimationFrame(drawWires);
+    }
+
+    // orthogonal wires from the brief to each stage, drawn when a run starts
+    let drawnFor = '';
+    function drawWires() {
+      if (!board.isConnected) return;
+      const s = state.get();
+      const o = board.getBoundingClientRect();
+      const b = card.getBoundingClientRect();
+      const live = s.job?.state === 'running' || [...cards.values()].some((c) => c.dataset.s === 'done');
+      const key = `${live}|${Math.round(o.width)}|${Math.round(o.height)}|${cards.size}`;
+      const paths = [...cards.values()].map((c, i) => {
+        const r = c.getBoundingClientRect();
+        const cy = r.top + r.height / 2 - o.top;
+        let pts;
+        if (r.left > b.right) {
+          const by = b.top + b.height / 2 - o.top, mx = (b.right + r.left) / 2 - o.left;
+          pts = [[b.right - o.left, by], [mx, by], [mx, cy], [r.left - o.left - 4, cy]];
+        } else {
+          const x0 = b.left - o.left + 22;
+          pts = [[x0, b.bottom - o.top], [x0, cy], [r.left - o.left - 4, cy]];
+        }
+        const d = orth(pts);
+        const state = c.dataset.s;
+        const cls = state === 'idle' ? 'pend' : key !== drawnFor && state !== 'idle' ? 'draw' : '';
+        return h('path', { d, class: cls, pathLength: '1', 'marker-end': `url(#bf-head${state === 'idle' ? '-g' : ''})`, style: `--at:${i * 160}ms` });
+      });
+      wires.replaceChildren(
+        h('defs',
+          h('marker', { id: 'bf-head', viewBox: '0 0 8 8', refX: '7', refY: '4', markerWidth: '9', markerHeight: '9', markerUnits: 'userSpaceOnUse', orient: 'auto' }, h('path', { d: 'M0 0l8 4-8 4z', style: 'fill:#000;stroke:none' })),
+          h('marker', { id: 'bf-head-g', viewBox: '0 0 8 8', refX: '7', refY: '4', markerWidth: '9', markerHeight: '9', markerUnits: 'userSpaceOnUse', orient: 'auto' }, h('path', { d: 'M0 0l8 4-8 4z', style: 'fill:#b4b4b4;stroke:none' }))),
+        ...paths);
+      if (live) drawnFor = key;
+    }
+    const ro = new ResizeObserver(() => drawWires());
+    ro.observe(board);
+    frame.onCleanup(() => ro.disconnect());
+
+    // ---------- the brief, its size, who wrote it, the footing ----------
+    function paintBrief() {
+      const s = state.get();
+      const record = s.view?.record;
+      if (!record) return;
+      clear(text, record.brief?.text?.trim() ? prose(record.brief.text, 'bf-prose') : h('span.dimmer', 'This feature has no brief.'));
+      size.textContent = record.brief?.size ?? 'feature';
+      size.title = { feature: 'A feature: a path of decisions', improvement: 'An improvement to something that exists', fix: 'A fix: one scenario, no ceremony' }[record.brief?.size] ?? '';
+      const first = (s.feature?.log ?? []).find((e) => e.op === 'new') ?? null;
+      by.textContent = first?.by ? `${first.by}, ${seatName(first.seat).toLowerCase()}${record.created ? `, ${relTime(record.created)}` : ''}` : record.created ? relTime(record.created) : '';
+      footing.hidden = !s.view.has.ground;
+      if (s.view.has.ground) clear(footing, h('span.bf-ft-k', 'How the project is known'), h('p', s.view.footing));
+    }
+
+    // ---------- the one primary action ----------
+    function paintAction() {
+      const s = state.get();
+      const st = s.project?.settings;
+      const running = s.job?.state === 'running';
+      const a = agentsState(s.providers, st, 'ground');
+      agents.textContent = agentsLine(s.providers, st, 'ground');
+      const done = s.view?.has.ground && s.view?.has.research;
+      primary.classList.toggle('busy', running);
+      primary.disabled = running || (!a.ok && s.providers != null && !done);
+      if (running) clear(primary, 'Running');
+      else if (done) clear(primary, 'See what research found', icon('arrow'));
+      else if (s.job && s.job.state !== 'done' && s.job.state !== 'running') clear(primary, 'Run again', h('kbd', `${modKey()} ⏎`));
+      else clear(primary, 'Run research', h('kbd', `${modKey()} ⏎`));
+      primary.onclick = () => (done && !running ? frame.go('research') : start());
+      again.hidden = !done || running;
+    }
+    const again = h('button.lk.bf-again', { type: 'button', onclick: () => start(), hidden: true }, 'Run research again');
+    footing.after(h('div.bf-again-row', again));
+
+    async function start() {
+      if (state.get().job?.state === 'running') return;
+      await actions.run(RUN);
+    }
+    frame.onCleanup(keys('mod+Enter', () => { if (!primary.disabled) primary.click(); }, { inFields: true }));
+
+    // ---------- right pane: how a run works, and the agents ----------
+    function paintRight() {
+      const s = state.get();
+      const steps = s.project?.settings?.playbook?.steps ?? ['brief', 'research', 'decide', 'scope', 'layout', 'spec', 'backlog'];
+      clear(right,
+        h('div.sec', h('div.sec-k', 'How a run works'), h('h3', 'Decide by watching, hand off what fits'), howItWorks(steps, 'brief')),
+        agentsSection(s.providers, s.project?.settings, 'ground', 1),
+        h('div.sec', { style: { '--d': 2 } }, h('h4', 'Nothing is decided for you'),
+          h('p', 'Agents research and draft. Every fact is confirmed and every option is chosen by a person, and the record keeps who it was.')));
+    }
+
+    state.select((s) => [s.view, s.feature?.log], paintBrief);
+    state.select((s) => [s.view, s.job, s.providers, s.project], () => { paintAction(); paintRuns(); });
+    state.select((s) => [s.providers, s.project], paintRight);
+  },
+};
+
+/** An orthogonal path with rounded corners through the points. */
+function orth(pts, r = 8) {
+  let d = `M${pts[0][0]},${pts[0][1]}`;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const [x0, y0] = pts[i - 1], [x1, y1] = pts[i], [x2, y2] = pts[i + 1];
+    const k1 = Math.min(r, Math.hypot(x1 - x0, y1 - y0) / 2), k2 = Math.min(r, Math.hypot(x2 - x1, y2 - y1) / 2);
+    const ax = x1 - Math.sign(x1 - x0) * k1, ay = y1 - Math.sign(y1 - y0) * k1;
+    const bx = x1 + Math.sign(x2 - x1) * k2, by = y1 + Math.sign(y2 - y1) * k2;
+    d += ` L${ax},${ay} Q${x1},${y1} ${bx},${by}`;
+  }
+  const [xl, yl] = pts.at(-1);
+  return `${d} L${xl},${yl}`;
+}

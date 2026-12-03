@@ -1,0 +1,408 @@
+// The store. One plain object, replaced field by field, never mutated in place.
+// The browser derives every computed value from the record with src/core/record.js (served at /core/).
+//
+//   getState()                  the current state
+//   subscribe(fn)               fn(state, prev) after every change; returns unsubscribe
+//   select(selector, fn)        fn(value, prev) when selector(state) changes (by identity); returns unsubscribe
+//   actions.*                   everything that talks to the server
+//   derive(record, settings)    the derived view, also usable on its own (tests, fixtures)
+
+import * as R from '/core/record.js';
+import { api, ApiError, events, jobId } from './api.js';
+import { toast } from './ui.js';
+
+/** The record stages in pipeline order, and the playbook step that turns each on (as in src/server/pipeline.js). */
+export const STAGES = ['ground', 'research', 'facts', 'decisions', 'layout', 'plan'];
+const STEP_OF = { research: 'research', facts: 'decide', decisions: 'decide', layout: 'layout', plan: 'backlog' };
+export const STAGE_NAMES = { ground: 'Ground', research: 'Research', facts: 'Facts', decisions: 'Decisions', layout: 'Layout', plan: 'Plan', build: 'Build', review: 'Review', ask: 'Ask', draft: 'Draft', setup: 'Set-up' };
+
+const initial = {
+  me: null,            // { name, seat, owner, share: { on, url? }, version }
+  providers: null,     // [{ id, kind, available, version, path, models, efforts, note }]
+  kits: null,          // { devices: [{ id, name, states }], components: [{ id, name }], templates: [id] }
+  projects: null,      // [{ id, dir, name, targets, kit, unit, features, updated }]
+  project: null,       // GET /api/projects/:p, plus .id
+  feature: null,       // { id, record, log, files }
+  view: null,          // derive(feature.record, project.settings)
+  job: null,           // see trackJob below
+  people: [],          // others present: [{ name, seat, feature? }]
+  conn: 'idle',        // the event stream: 'idle' | 'live' | 'lost'
+  loading: {},         // { projects, project, feature }: true while loading
+  errors: {},          // { projects, project, feature, boot }: the server's sentence
+};
+
+let state = { ...initial };
+const listeners = new Set();
+
+export const getState = () => state;
+
+export function subscribe(fn) {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+/** Same value, or two arrays holding the same values: a selector may return [a, b] to watch several fields. */
+const same = (a, b) => a === b || (Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => x === b[i]));
+
+export function select(selector, fn, { now = true } = {}) {
+  let last = selector(state);
+  if (now) fn(last, undefined);
+  return subscribe((s) => {
+    const next = selector(s);
+    if (same(next, last)) return;
+    const prev = last;
+    last = next;
+    fn(next, prev);
+  });
+}
+
+function set(patch) {
+  const prev = state;
+  state = { ...state, ...(typeof patch === 'function' ? patch(state) : patch) };
+  for (const fn of [...listeners]) {
+    try { fn(state, prev); } catch (error) { console.error(error); }
+  }
+}
+const setIn = (key, sub, value) => set((s) => ({ [key]: { ...s[key], [sub]: value } }));
+
+// ---------- the derived view ----------
+
+const safe = (fn, fallback) => {
+  try { return fn(); } catch (error) { console.warn('record.js:', error.message); return fallback; }
+};
+
+/**
+ * Everything the screens show that is computed, never stored: path, totals, scenarios, ready check, option views.
+ * `settings` is the project's playout.json.
+ */
+export function derive(record, settings = {}) {
+  if (!record) return null;
+  const decisions = safe(() => R.allDecisions(record), []);
+  const path = safe(() => R.path(record), []);
+  let cut;
+  return {
+    record,
+    has: Object.fromEntries(STAGES.map((s) => [s, Boolean(record.stage?.[s])])),
+    facts: safe(() => R.allFacts(record), []),
+    decisions,
+    path,
+    totals: safe(() => R.totals(record, settings), null),
+    scenarios: { 1: safe(() => R.scenarios(record, 1), []), 2: safe(() => R.scenarios(record, 2), []) },
+    ready: safe(() => R.readyCheck(record, settings), []),
+    options: new Map(decisions.map((d) => [d.id, d.options.map((o) => ({ option: o, ...safe(() => R.optionView(record, d, o), {}) }))])),
+    footing: safe(() => R.footingLine(record), ''),
+    assumptions: safe(() => R.assumptions(record), []),
+    specVersion: safe(() => R.specVersion(record), ''),
+    /** fitCut is the costly one: computed on first use. */
+    get cut() { return (cut ??= safe(() => R.fitCut(record, settings), [])); },
+  };
+}
+
+const settingsOf = (s) => s.project?.settings ?? {};
+const withRecord = (record) => (s) => ({ feature: { ...s.feature, record }, view: derive(record, settingsOf(s)) });
+
+// ---------- jobs ----------
+
+/** The stages a run would go through, as the pipeline picks them from the playbook. */
+export function stagesBetween(settings, from = STAGES[0], to = STAGES.at(-1)) {
+  const a = STAGES.indexOf(from), b = STAGES.indexOf(to);
+  if (a < 0 || b < 0) return [from];
+  const steps = settings?.playbook?.steps;
+  return STAGES.slice(a, b + 1).filter((stage) => !steps || !STEP_OF[stage] || steps.includes(STEP_OF[stage]));
+}
+
+/** Which provider, model and effort a stage runs on: routing.<stage> over routing.default, field by field. */
+export function routingFor(settings, stage) {
+  const r = settings?.routing ?? {};
+  return { provider: 'claude', ...(r.default ?? {}), ...(r[stage] ?? {}) };
+}
+
+/*
+ * A job as the store keeps it:
+ * { id, kind, state: 'running'|'done'|'failed'|'stopped', stage, plan: [stage], stages: { [stage]: 'waiting'|'running'|'done'|'failed' },
+ *   line, lines: [last 40 lines], started, ended, entries: [RunEntry], tokens, error, provider, model, effort, request }
+ */
+function newJob(id, request, settings) {
+  const plan = request.stage ? [request.stage] : request.from ? stagesBetween(settings, request.from, request.to) : stagesBetween(settings);
+  return {
+    id, kind: 'run', state: 'running', stage: plan[0], plan,
+    stages: Object.fromEntries(plan.map((s, i) => [s, i === 0 ? 'running' : 'waiting'])),
+    line: 'Starting', lines: [], started: new Date().toISOString(), ended: null, entries: [], tokens: null, error: null,
+    ...routingFor(settings, plan[0]), request,
+  };
+}
+
+// The agent's own text arrives as whole blocks or as small chunks, and is often the JSON it is writing.
+// Only a line that reads as a sentence is worth showing as what it is doing.
+const readable = (line) => line.length >= 12 && /\s/.test(line) && !/^[{[\]}"`,:]/.test(line) && /[a-z]{3}/i.test(line);
+const lastLine = (text) => String(text ?? '').split('\n').map((l) => l.trim()).filter(Boolean).at(-1)?.slice(0, 240) ?? '';
+const tokensOf = (entries) => entries.reduce((n, e) => n + (e?.usage?.total ?? 0), 0) || null;
+
+/** Folds one job event (or a GET /api/jobs/:id reply) into the job the store holds. */
+function trackJob(job, data, settings) {
+  if (!job || (data.id && job.id && data.id !== job.id)) {
+    job = { ...newJob(data.id, {}, settings), plan: data.stage ? [data.stage] : [], stages: {}, started: data.started ?? new Date().toISOString() };
+  }
+  const next = { ...job, stages: { ...job.stages } };
+  if (data.kind) next.kind = data.kind;
+  if (data.stage && data.stage !== next.stage) {
+    if (next.stages[next.stage] === 'running') next.stages[next.stage] = 'done';
+    next.stage = data.stage;
+    if (!next.plan.includes(data.stage)) next.plan = [...next.plan, data.stage];
+    Object.assign(next, routingFor(settings, data.stage));
+  }
+  if (data.stage && next.state === 'running' && next.stages[data.stage] !== 'done') next.stages[data.stage] = 'running';
+  const text = lastLine(data.text);
+  // A stage says which route it runs on when it starts: "claude sonnet medium".
+  const route = data.type === 'status' && /^([a-z][\w-]*)(?: (\S+))?(?: (low|medium|high|max|xhigh|minimal))?$/.exec(text);
+  if (route && (state.providers ?? []).some((p) => p.id === route[1])) {
+    Object.assign(next, { provider: route[1], model: route[2] ?? null, effort: route[3] ?? null, line: 'Starting' });
+  } else if (text && data.type !== 'done' && (data.type !== 'text' || readable(text))) {
+    next.line = text;
+    next.lines = [...job.lines, text].slice(-40);
+  }
+  if (data.entry) {
+    next.entries = [...job.entries, data.entry];
+    next.tokens = tokensOf(next.entries);
+    if (data.entry.stage) next.stages[data.entry.stage] = data.entry.ok === false ? 'failed' : 'done';
+    if (data.entry.provider) Object.assign(next, { provider: data.entry.provider, model: data.entry.model, effort: data.entry.effort });
+    if (data.entry.ok === false && data.entry.errors?.length) next.error = data.entry.errors.at(-1);
+  }
+  if (Array.isArray(data.events)) { // a GET /api/jobs/:id reply
+    for (const e of data.events) Object.assign(next, trackJob(next, { ...e, id: next.id, state: undefined }, settings));
+  }
+  if (data.state && data.state !== next.state) {
+    next.state = data.state;
+    if (data.state !== 'running') {
+      next.ended = data.ended ?? new Date().toISOString();
+      if (data.state === 'done') for (const s of next.plan) if (next.stages[s] !== 'failed') next.stages[s] = 'done';
+      if (data.state === 'failed' && next.stages[next.stage] === 'running') next.stages[next.stage] = 'failed';
+      if (data.state === 'stopped' && next.stages[next.stage] === 'running') next.stages[next.stage] = 'waiting';
+    }
+  }
+  if (data.started) next.started = data.started;
+  if (data.error) next.error = data.error;
+  if (data.result?.entry && !next.entries.length) next.entries = [data.result.entry];
+  if (data.state === 'failed' && !next.error) next.error = text || 'The agent stopped without saying why.';
+  next.tokens = tokensOf(next.entries) ?? next.tokens;
+  return next;
+}
+
+// ---------- the event stream ----------
+
+let stream = null;     // { key, stop }
+let refetchTimer = null;
+
+function listen(project, feature) {
+  const key = `${project ?? ''}/${feature ?? ''}`;
+  if (stream?.key === key) return;
+  stream?.stop();
+  stream = null;
+  if (!project) { set({ conn: 'idle', people: [] }); return; }
+  const stop = events({ project, feature }, {
+    open: () => set({ conn: 'live' }),
+    lost: () => set({ conn: 'lost' }),
+    record: (data) => {
+      const f = state.feature;
+      if (!f || (data.feature && data.feature !== f.id)) return;
+      clearTimeout(refetchTimer);
+      refetchTimer = setTimeout(() => actions.refreshFeature(), 120);
+    },
+    job: (data) => {
+      const f = state.feature;
+      if (data.feature && f && data.feature !== f.id) return;
+      const was = state.job;
+      const job = trackJob(was, data, settingsOf(state));
+      set({ job });
+      if (was?.state === 'running' && job.state !== 'running') actions.refreshFeature();
+    },
+    presence: (data) => {
+      const me = state.me;
+      const people = (data.people ?? []).filter((p) => !(me && p.name === me.name && p.seat === me.seat));
+      set({ people });
+    },
+  });
+  stream = { key, stop };
+}
+
+// ---------- actions ----------
+
+const sentence = (error) => (error instanceof ApiError || error instanceof Error ? error.message : String(error));
+
+export const actions = {
+  /** Who I am, what is installed, which kits exist. Only `me` is needed to start. */
+  async boot() {
+    const [me, providers, kits] = await Promise.allSettled([api.me(), api.providers(), api.kits()]);
+    set({
+      me: me.status === 'fulfilled' ? me.value : null,
+      providers: providers.status === 'fulfilled' ? providers.value : [],
+      kits: kits.status === 'fulfilled' ? kits.value : { devices: [], components: [], templates: [] },
+      errors: { ...state.errors, boot: me.status === 'rejected' ? sentence(me.reason) : null },
+    });
+    return me.status === 'fulfilled';
+  },
+
+  async setMe({ name, seat }) {
+    await api.setMe({ name, seat });
+    set({ me: { ...state.me, name, seat } });
+  },
+
+  async loadProjects() {
+    setIn('loading', 'projects', true);
+    try {
+      const projects = await api.projects();
+      set((s) => ({ projects, errors: { ...s.errors, projects: null } }));
+    } catch (error) {
+      setIn('errors', 'projects', sentence(error));
+    } finally {
+      setIn('loading', 'projects', false);
+    }
+  },
+
+  /** Creates a project and returns it. Throws the server's sentence. */
+  async createProject(body) {
+    const project = await api.createProject(body);
+    actions.loadProjects();
+    return project;
+  },
+
+  /** Loads one project. Keeps the feature open only when it belongs to this project. */
+  async openProject(id, { quiet = false } = {}) {
+    if (!quiet) setIn('loading', 'project', true);
+    try {
+      const project = { ...(await api.project(id)), id };
+      set((s) => ({
+        project,
+        errors: { ...s.errors, project: null },
+        ...(s.feature && s.project?.id !== id ? { feature: null, view: null, job: null } : {}),
+        ...(s.feature?.record ? { view: derive(s.feature.record, project.settings) } : {}),
+      }));
+      if (!state.feature) listen(id, null);
+      return project;
+    } catch (error) {
+      set((s) => ({ errors: { ...s.errors, project: sentence(error) }, project: s.project?.id === id ? s.project : null }));
+      return null;
+    } finally {
+      if (!quiet) setIn('loading', 'project', false);
+    }
+  },
+
+  /** Opens a feature of a project: loads both, and listens to its events. */
+  async openFeature(projectId, featureId) {
+    if (state.feature?.id !== featureId || state.project?.id !== projectId) set({ feature: null, view: null, job: null });
+    setIn('loading', 'feature', true);
+    if (state.project?.id !== projectId) await actions.openProject(projectId);
+    else actions.openProject(projectId, { quiet: true });
+    if (!state.project) { setIn('loading', 'feature', false); return null; }
+    try {
+      const reply = await api.feature(projectId, featureId);
+      set((s) => ({
+        feature: { id: featureId, record: reply.record, log: reply.log ?? [], files: reply.files ?? [] },
+        view: derive(reply.record, settingsOf(s)),
+        errors: { ...s.errors, feature: null },
+      }));
+      listen(projectId, featureId);
+      return reply.record;
+    } catch (error) {
+      setIn('errors', 'feature', sentence(error));
+      return null;
+    } finally {
+      setIn('loading', 'feature', false);
+    }
+  },
+
+  /** Leaves the feature: stops its event stream (the project's stays). */
+  closeFeature() {
+    const p = state.project?.id;
+    set({ feature: null, view: null, job: null });
+    listen(p, null);
+  },
+
+  /** Stops listening to everything (home). */
+  closeProject() {
+    listen(null, null);
+    set({ project: null, feature: null, view: null, job: null, people: [] });
+  },
+
+  async refreshFeature() {
+    const p = state.project?.id, f = state.feature?.id;
+    if (!p || !f) return;
+    try {
+      const reply = await api.feature(p, f);
+      if (state.feature?.id !== f) return;
+      set((s) => ({ feature: { ...s.feature, record: reply.record, log: reply.log ?? s.feature.log, files: reply.files ?? s.feature.files }, view: derive(reply.record, settingsOf(s)) }));
+    } catch (error) {
+      console.warn('refresh failed:', sentence(error));
+    }
+  },
+
+  /**
+   * Applies one record operation: `applyOp('choose', decisionId, optionId)`.
+   * Replaces the record from the reply. A refused operation (409) shows the server's sentence as a quiet toast
+   * and resolves to null; any other failure does the same with a plain toast. Never throws.
+   */
+  async applyOp(op, ...args) {
+    const p = state.project?.id, f = state.feature?.id;
+    if (!p || !f) return null;
+    try {
+      const { record } = await api.op(p, f, op, args);
+      set(withRecord(record));
+      return record;
+    } catch (error) {
+      toast(sentence(error), { quiet: error instanceof ApiError && error.refused });
+      return null;
+    }
+  },
+
+  /** Starts agent stages: { stage } | { from, to } | { auto: true }. Returns the job, or null when refused. */
+  async run(body) {
+    const p = state.project?.id, f = state.feature?.id;
+    if (!p || !f) return null;
+    try {
+      const reply = await api.run(p, f, body);
+      const id = jobId(reply);
+      let job = newJob(id, body, settingsOf(state));
+      if (typeof reply?.job === 'object') job = trackJob(job, reply.job, settingsOf(state));
+      set({ job });
+      if (id) api.job(id).then((data) => { if (state.job?.id === id) set({ job: trackJob(state.job, data, settingsOf(state)) }); }).catch(() => {});
+      return job;
+    } catch (error) {
+      toast(sentence(error), { quiet: error instanceof ApiError && error.refused });
+      return null;
+    }
+  },
+
+  async stopJob() {
+    const job = state.job;
+    if (!job?.id || job.state !== 'running') return;
+    set({ job: { ...job, line: 'Stopping' } });
+    try {
+      await api.stopJob(job.id);
+    } catch (error) {
+      toast(sentence(error), { quiet: true });
+    }
+  },
+
+  /** Forgets a finished job, so the strip goes away. */
+  clearJob() {
+    if (state.job && state.job.state !== 'running') set({ job: null });
+  },
+
+  /** Creates a feature from a brief. Returns its record. Throws the server's sentence. */
+  async createFeature(projectId, { brief, size, title }) {
+    const { record } = await api.createFeature(projectId, { brief, size, title });
+    actions.openProject(projectId, { quiet: true });
+    return record;
+  },
+
+  /** For fixtures and tests: put a job event through the same path the stream uses. */
+  _event(type, data) {
+    if (type === 'job') {
+      const was = state.job;
+      set({ job: trackJob(was, data, settingsOf(state)) });
+    } else if (type === 'presence') set({ people: data.people ?? [] });
+  },
+};
+
+// The store is reachable from the console for debugging: playout.state(), playout.actions.
+if (typeof window !== 'undefined') window.playout = { state: getState, actions, derive };

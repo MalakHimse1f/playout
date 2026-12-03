@@ -1,0 +1,21 @@
+/* Home: the projects, and the new project dialog. */
+
+.hm-list { container: hm / inline-size; overflow: hidden; }
+.hm-lst { grid-template-columns: minmax(180px, 2fr) minmax(120px, 1.4fr) minmax(90px, 1fr) 64px 104px; }
+.hm-lst .lst-n:last-child { text-align: right; }
+.hm-lst .lst-h span:last-child { text-align: right; }
+
+@container hm (max-width: 640px) {
+  .hm-lst { grid-template-columns: minmax(150px, 1fr) 64px 96px; }
+  .hm-lst .hm-tg, .hm-lst .hm-kit, .hm-lst .lst-h span:nth-child(2), .hm-lst .lst-h span:nth-child(3) { display: none; }
+}
+
+/* new project */
+.np { display: flex; flex-direction: column; gap: 16px; }
+.np-devs { display: flex; flex-direction: column; gap: 6px; }
+.np-dev { display: flex; flex-direction: column; gap: 0; border-radius: var(--r-m); }
+.np-dev .ck-r strong { font-size: var(--fs-m); font-weight: 600; }
+.np-dev .ck-r .dimmer { margin-left: auto; font-size: var(--fs-xs); }
+.np-dev.on .ck-r { border-color: #a8a8a8; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.np-states { padding: 9px 10px 10px 34px; border: 1px solid #a8a8a8; border-top: 0; border-radius: 0 0 var(--r-m) var(--r-m); animation: sec-in .4s var(--glide) backwards; }
+.np-dev.on:not(:has(.np-states)) .ck-r { border-radius: var(--r-m); }

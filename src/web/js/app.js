@@ -1,0 +1,108 @@
+// Boot and routes. History API; the server answers index.html for every path that is not /api, /core, /kits or /files.
+//
+//   /                                  projects               views/home.js
+//   /p/:project                        one project            views/project.js  mount
+//   /p/:project/settings[/:section]    its settings           views/project.js  mountSettings
+//   /p/:project/f/:feature[/:step]     the workspace          frame.js          mountFrame
+//
+// A view is mount(root, params, { navigate }) → unmount function, or { unmount, update(params) } when it can take
+// new params without being rebuilt (the workspace switches steps that way).
+
+import { actions, getState } from './state.js';
+import { stateBlock } from './chrome.js';
+import { h, installSprings, keys } from './ui.js';
+import { mount as home } from './views/home.js';
+import { mount as project, mountSettings } from './views/project.js';
+import { mountFrame } from './frame.js';
+
+const ROUTES = [
+  { name: 'home', re: /^\/$/, keys: [], mount: home },
+  { name: 'project', re: /^\/p\/([^/]+)\/?$/, keys: ['project'], mount: project },
+  { name: 'settings', re: /^\/p\/([^/]+)\/settings(?:\/([^/]+))?\/?$/, keys: ['project', 'section'], mount: mountSettings },
+  { name: 'feature', re: /^\/p\/([^/]+)\/f\/([^/]+)(?:\/([^/]+))?\/?$/, keys: ['project', 'feature', 'step'], mount: mountFrame },
+];
+
+const root = document.getElementById('app');
+let current = null; // { route, params, key, handle: { unmount, update? } }
+
+function match(pathname) {
+  for (const route of ROUTES) {
+    const m = route.re.exec(pathname);
+    if (m) return { route, params: Object.fromEntries(route.keys.map((k, i) => [k, m[i + 1] ? decodeURIComponent(m[i + 1]) : undefined])) };
+  }
+  return null;
+}
+
+/** Goes to a path inside the app. { replace } rewrites the current history entry instead of adding one. */
+export function navigate(path, { replace = false } = {}) {
+  if (path === location.pathname + location.search) return render();
+  history[replace ? 'replaceState' : 'pushState'](null, '', path);
+  render();
+}
+
+// The same view with the same identity (one feature, one project's settings) takes new params without a rebuild.
+const identity = (m) => (m.route.name === 'feature' ? `f/${m.params.project}/${m.params.feature}` : m.route.name === 'settings' ? `s/${m.params.project}` : `${m.route.name}/${JSON.stringify(m.params)}`);
+
+function render() {
+  const m = match(location.pathname);
+  if (!m) return notFound();
+  const key = identity(m);
+  if (current && current.key === key && current.handle.update) {
+    current.params = m.params;
+    current.handle.update(m.params);
+    return;
+  }
+  const old = current;
+  current = null;
+  if (old) {
+    try { old.handle.unmount?.(); } catch (error) { console.error(error); }
+    const el = old.el;
+    el.classList.add('leaving');
+    setTimeout(() => el.remove(), 280);
+  }
+  const host = h('div.view-host', { style: { position: 'absolute', inset: '0' } });
+  root.append(host);
+  const result = m.route.mount(host, m.params, { navigate });
+  const handle = typeof result === 'function' ? { unmount: result } : result ?? {};
+  const el = host.firstElementChild ?? host;
+  el.classList.add('entering');
+  el.addEventListener('animationend', () => el.classList.remove('entering'), { once: true });
+  current = { route: m.route, params: m.params, key, handle, el: host };
+}
+
+function notFound() {
+  current?.handle.unmount?.();
+  current?.el.remove();
+  const host = h('div.view-host', { style: { position: 'absolute', inset: '0' } },
+    h('div.view.dots', h('div.fill', stateBlock({ glyph: 'search', title: 'Nothing lives at this address', text: 'The link may be old, or the project was removed.', acts: [h('a.btn.pri', { href: '/' }, 'All projects')] }))));
+  root.append(host);
+  current = { route: null, params: {}, key: 'notfound', handle: {}, el: host };
+}
+
+// Links inside the app go through the router.
+document.addEventListener('click', (e) => {
+  if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  const a = e.target.closest('a[href]');
+  if (!a || a.target || a.hasAttribute('download')) return;
+  const url = new URL(a.href, location.href);
+  if (url.origin !== location.origin || /^\/(api|core|kits|files|web)\//.test(url.pathname) || url.hash && url.pathname === location.pathname) return;
+  e.preventDefault();
+  navigate(url.pathname + url.search);
+});
+addEventListener('popstate', render);
+
+async function boot() {
+  installSprings();
+  const ok = await actions.boot();
+  if (!ok) {
+    root.replaceChildren(h('div.view.dots', h('div.fill', stateBlock({
+      glyph: 'agent', title: 'Playout is not answering', text: getState().errors.boot ?? 'The server did not answer.',
+      acts: [h('button.btn.pri', { type: 'button', onclick: () => { root.replaceChildren(); boot(); } }, 'Try again')],
+    }))));
+    return;
+  }
+  render();
+}
+
+keys('g', () => navigate('/'));
+boot();

@@ -1,0 +1,129 @@
+// Every route of docs/ARCHITECTURE.md section 10, and the event stream.
+// Errors come back as ApiError with the server's one sentence in .message and the HTTP status in .status.
+
+export class ApiError extends Error {
+  constructor(message, status, body) {
+    super(message);
+    this.status = status;
+    this.body = body;
+  }
+  /** A refused operation: wrong seat, ruled out, facts not confirmed, a job already running. */
+  get refused() { return this.status === 409; }
+  get offline() { return this.status === 0; }
+}
+
+const enc = encodeURIComponent;
+
+async function request(method, url, body) {
+  let res;
+  try {
+    res = await fetch(url, {
+      method,
+      headers: body === undefined ? { accept: 'application/json' } : { 'content-type': 'application/json', accept: 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      credentials: 'same-origin',
+    });
+  } catch {
+    throw new ApiError('Playout is not answering. Check that it is still running.', 0);
+  }
+  const text = await res.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch { data = null; }
+  if (!res.ok) {
+    const sentence = data?.error ?? (res.status === 401 ? 'This link needs an access key.' : `The server answered ${res.status}.`);
+    throw new ApiError(sentence, res.status, data);
+  }
+  if (data === null && text && res.headers.get('content-type')?.includes('html')) {
+    throw new ApiError('The server sent a page instead of data. Is this the Playout server?', res.status);
+  }
+  return data;
+}
+
+const get = (url) => request('GET', url);
+const post = (url, body = {}) => request('POST', url, body);
+const put = (url, body) => request('PUT', url, body);
+
+const P = (p) => `/api/projects/${enc(p)}`;
+const F = (p, f) => `${P(p)}/features/${enc(f)}`;
+
+export const api = {
+  // who is asking
+  me: () => get('/api/me'),
+  setMe: ({ name, seat }) => post('/api/me', { name, seat }),
+  join: ({ key, name, seat }) => post('/api/join', { key, name, seat }),
+
+  // what is installed
+  providers: () => get('/api/providers'),
+  kits: () => get('/api/kits'),
+
+  // projects
+  projects: () => get('/api/projects'),
+  createProject: ({ name, dir, kit, targets }) => post('/api/projects', { name, ...(dir ? { dir } : {}), ...(kit ? { kit } : {}), ...(targets ? { targets } : {}) }),
+  project: (p) => get(P(p)),
+  writeProjectFile: (p, name, text) => put(`${P(p)}/files/${enc(name)}`, { text }),
+  setup: (p, { said, examples }) => post(`${P(p)}/setup`, { said, ...(examples ? { examples } : {}) }),
+  applySetup: (p, changes) => post(`${P(p)}/setup/apply`, { changes }),
+
+  // features
+  createFeature: (p, { brief, title, size }) => post(`${P(p)}/features`, { brief, ...(title ? { title } : {}), ...(size ? { size } : {}) }),
+  feature: (p, f) => get(F(p, f)),
+  op: (p, f, op, args = []) => post(`${F(p, f)}/op`, { op, args }),
+  /** body: { stage } | { from, to } | { auto: true } */
+  run: (p, f, body) => post(`${F(p, f)}/run`, body),
+  ask: (p, f, question) => post(`${F(p, f)}/ask`, { question }),
+  draft: (p, f, { comment, answer }) => post(`${F(p, f)}/draft`, { comment, ...(answer ? { answer } : {}) }),
+  build: (p, f, orders) => post(`${F(p, f)}/build`, orders ? { orders } : {}),
+  review: (p, f) => post(`${F(p, f)}/review`, {}),
+  exportFeature: (p, f) => post(`${F(p, f)}/export`, {}),
+  /** A file of the feature folder: out/…, shots/…, compare/… */
+  fileUrl: (p, f, path) => `/files/${enc(p)}/${enc(f)}/${String(path).split('/').map(enc).join('/')}`,
+
+  // jobs
+  job: (id) => get(`/api/jobs/${enc(id)}`),
+  stopJob: (id) => post(`/api/jobs/${enc(id)}/stop`, {}),
+};
+
+/** The id of a job from a `{ job }` reply, whether the server sends an id or the job itself. */
+export const jobId = (reply) => (typeof reply?.job === 'string' ? reply.job : reply?.job?.id ?? reply?.id ?? null);
+
+/**
+ * Listens to the server-sent events of a project, or of one feature.
+ * handlers: { job(data), record(data), presence(data), open(), lost() }.
+ * Reconnects with a growing pause (0.5 s up to 10 s) whenever the stream drops. Returns a function that stops it.
+ */
+export function events({ project, feature } = {}, handlers = {}) {
+  const q = new URLSearchParams();
+  if (project) q.set('project', project);
+  if (feature) q.set('feature', feature);
+  const url = `/api/events${q.size ? `?${q}` : ''}`;
+  let source = null;
+  let stopped = false;
+  let pause = 500;
+  let timer = null;
+  let wasOpen = false;
+
+  const parse = (e) => { try { return JSON.parse(e.data); } catch { return null; } };
+  const connect = () => {
+    if (stopped) return;
+    source = new EventSource(url, { withCredentials: true });
+    source.addEventListener('open', () => { pause = 500; wasOpen = true; handlers.open?.(); });
+    for (const type of ['job', 'record', 'presence']) {
+      source.addEventListener(type, (e) => { const data = parse(e); if (data) handlers[type]?.(data); });
+    }
+    source.addEventListener('error', () => {
+      // EventSource retries by itself while the server is up; when it gives up (closed), we take over.
+      if (source.readyState !== EventSource.CLOSED) return;
+      source.close();
+      if (wasOpen) { wasOpen = false; handlers.lost?.(); }
+      if (stopped) return;
+      timer = setTimeout(connect, pause);
+      pause = Math.min(pause * 2, 10000);
+    });
+  };
+  connect();
+  return () => {
+    stopped = true;
+    clearTimeout(timer);
+    source?.close();
+  };
+}
