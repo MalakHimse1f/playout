@@ -16,6 +16,7 @@ export const FLAGS = ['enum', 'new-infrastructure', 'billing', 'data-model', 'na
 export const STATES = ['enum', 'empty', 'loading', 'error', 'offline'];
 
 const Source = { title: 'string', 'ref?': 'string' };
+const InfoLine = { v: 'string', footing: FOOTING, 'ref?': 'string' };
 
 // What choosing an answer or an option does elsewhere.
 const Effect = ['union', 't', {
@@ -131,6 +132,9 @@ export const STAGES = {
       'limits?': 'string', footing: FOOTING, 'ref?': 'string',
     }],
     conventions: [{ id: 'id', text: 'string', footing: FOOTING, 'ref?': 'string' }],
+    'existing_screens?': [{ name: 'string', layout: 'string', footing: FOOTING, 'ref?': 'string' }],
+    'supports?': { 'text_size?': InfoLine, 'rtl?': InfoLine, 'longest_language?': InfoLine },
+    'fixed?': { 'brand?': InfoLine, 'design_system?': InfoLine, 'accessibility?': InfoLine },
     risk_areas: ['string'],
     notes: ['string'],
   },

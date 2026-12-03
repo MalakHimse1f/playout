@@ -3,6 +3,8 @@
 // Nothing here mutates its input or reads a clock: dates arrive as `who.at`.
 
 import { DV } from '../../kits/devices/devices.js';
+import { PLATFORMS, TEXT_FIXES, WIDTHS, componentChoicesFor, platformOf, siblingLists } from './layout-studio.js';
+import { featureTargetStates, requestTargetOp, setTargetsOp } from './targets.js';
 
 /** @typedef {{ by: string, seat: 'product'|'engineering'|'lead'|'agent', at: string }} Who */
 
@@ -434,13 +436,8 @@ export const actor = (record) => effects(record).find((e) => e.t === 'given' && 
 /** The measure the feature is judged by, or ''. */
 export const measure = (record) => effects(record).find((e) => e.t === 'measure')?.text ?? '';
 
-/** The target states this feature ships to, after any `targets` effect. */
-export function targetStates(record, project) {
-  const kept = effects(record).filter((e) => e.t === 'targets').at(-1)?.keep;
-  return (project.targets ?? [])
-    .filter((t) => !kept || kept.includes(t.id))
-    .flatMap((t) => t.states.map((state) => ({ target: t.id, state })));
-}
+/** The target states this feature ships to, after per-feature target picks or `targets` effects. */
+export const targetStates = (record, project) => featureTargetStates(record, project, effects);
 
 function usedNodes(record) {
   if (record.stage.layout) return new Set(record.stage.layout.parts.map((p) => p.node));
@@ -482,6 +479,9 @@ export function assumptions(record) {
   for (const [builtWith, names] of components) add('component', builtWith, `${builtWith} for: ${names.join(', ')}`);
 
   for (const line of assumed(ground?.conventions)) add('convention', line.id, line.text);
+  for (const screen of assumed(ground?.existing_screens)) add('screen', screen.name, `${screen.name}: ${screen.layout}`);
+  for (const [k, line] of Object.entries(ground?.supports ?? {})) if (line?.footing === 'assumed') add('support', k, `${k.replaceAll('_', ' ')}: ${line.v}`);
+  for (const [k, line] of Object.entries(ground?.fixed ?? {})) if (line?.footing === 'assumed') add('fixed', k, `${k.replaceAll('_', ' ')}: ${line.v}`);
   for (const line of assumed([...(research?.settled ?? []), ...(decisions?.settled ?? [])])) add('settled', line.id, line.text);
   return found.filter((a, i) => found.findIndex((b) => b.text === a.text) === i);
 }
@@ -685,7 +685,18 @@ function layoutLine(record, project, decided, line) {
       if (!drawn) gaps.push(`${screen.name} is not drawn for ${stateName(target, state)}`);
     }
   }
-  return line('layout', label, [...stale, ...gaps], `${layout.screens.length} screens in ${states.length} states`);
+  const report = layout.studio?.check;
+  const issues = report?.issues?.length ?? 0;
+  const measured = issues ? [`${issues} open layout ${issues === 1 ? 'issue' : 'issues'}`] : [];
+  if (report?.configuration && report.configuration !== layoutConfiguration(record, project)) measured.push('Measure the layout with the current project settings');
+  if (report?.error) measured.push('The browser layout check did not finish');
+  return line('layout', label, [...stale, ...gaps, ...measured], `${layout.screens.length} screens in ${states.length} states`);
+}
+
+export function layoutConfiguration(record, project) {
+  const states = targetStates(record, project);
+  const platforms = states.map(({ target }) => platformOf(target));
+  return JSON.stringify([states, componentChoicesFor(record.stage.layout, project.layoutComponents, platforms)]);
 }
 
 /** A target state by its names in the device kit, or by its ids when the kit does not know it. */
@@ -707,8 +718,13 @@ const layoutVersion = (record) =>
   hash(JSON.stringify(scenarios(record, 1).map((s) => `${s.id}/${s.option ?? ''}`).sort()));
 
 /** A short fingerprint of what slice 1 decided. */
-export const specVersion = (record) =>
-  hash(JSON.stringify(scenarios(record, 1).map((s) => [s.id, s.option ?? null, s.given, s.when, s.then, s.states])));
+export const specVersion = (record) => {
+  const studio = record.stage.layout?.studio;
+  const values = scenarios(record, 1).map((s) => [s.id, s.option ?? null, s.given, s.when, s.then, s.states]);
+  if (record.targets?.length) values.push(['targets', record.targets]);
+  if (studio?.edits?.length || Object.keys(studio?.components ?? {}).length) values.push([studio.edits ?? [], studio.components ?? {}]);
+  return hash(JSON.stringify(values));
+};
 
 // ---------- operations ----------
 
@@ -839,6 +855,61 @@ function takeBack(record, args) {
   startOrders(record);
 }
 
+export function editLayout(record, request, who, project) {
+  const layout = record.stage.layout;
+  if (!layout) refuse('Lay out the slice before adjusting it.');
+  const previous = layout.studio ?? {};
+  const edits = previous.edits ?? [];
+  const undo = previous.undo ?? [];
+  const { kind, screen, part, value, side, scope, target, state, platform } = request;
+  const entry = layout.screens.find((item) => item.id === screen);
+  const available = targetStates(record, project).some((item) => item.target === target);
+  const device = DV.targets.find((item) => item.id === target);
+  const author = { by: who.by, at: who.at, seat: who.seat };
+  const clean = { kind };
+  let next = { ...previous };
+  if (kind === 'undo') {
+    if (!undo.length) refuse('There is no layout change to undo.');
+    next = { ...next, edits: undo.at(-1), undo: undo.slice(0, -1) };
+  } else if (kind === 'component') {
+    if (!Object.hasOwn(PLATFORMS, platform) || !layout.parts.some((item) => item.id === part)) refuse('Choose a component and platform from this layout.');
+    const key = `${platform}/${part}`;
+    const components = { ...previous.components };
+    if (value == null) delete components[key];
+    else components[key] = { ...value, ...author };
+    Object.assign(clean, { platform, part, value: value?.name ?? null });
+    next.components = components;
+  } else {
+    if (kind !== 'reset') {
+      if (!entry || !['all', 'device', 'pose'].includes(scope)) refuse('Choose a screen and where to apply the change.');
+      if (scope !== 'all' && (!available || !device?.states.some((item) => item.id === state))) refuse('Choose a pose from this project.');
+      const lists = entry.states.flatMap((pose) => siblingLists(pose.screen));
+      const present = kind === 'tap' ? entry.states.some((pose) => pose.screen && wirePartIds(pose.screen).includes(part))
+        : lists.some((list) => list.some((node) => node.id === part));
+      if (kind !== 'pin' && !present) refuse('Choose a part of this screen.');
+      if (kind === 'width' && !WIDTHS.includes(value)) refuse('Choose a supported width.');
+      if (kind === 'text' && !Object.hasOwn(TEXT_FIXES, value)) refuse('Choose a supported text fix.');
+      if (kind === 'move' && (part === value || !['before', 'after'].includes(side) || !lists.some((list) => list.some((node) => node.id === part) && list.some((node) => node.id === value)))) {
+        refuse('Move the part beside another part in the same group.');
+      }
+      if (!['width', 'text', 'move', 'tap', 'scroll', 'pin'].includes(kind) || (kind === 'pin' && scope !== 'device')) refuse('Choose a layout change.');
+      Object.assign(clean, { screen, scope, ...(scope !== 'all' ? { target } : {}), ...(scope === 'pose' ? { state } : {}),
+        ...(kind === 'pin' ? {} : { part }), ...(['width', 'text', 'move'].includes(kind) ? { value } : {}), ...(kind === 'move' ? { side } : {}) });
+      if (kind === 'pin') clean.sharedCount = edits.findLast((edit) => edit.kind === 'pin' && edit.screen === screen && edit.target === target)?.sharedCount
+        ?? Math.max(0, edits.filter((edit) => edit.screen === screen && edit.scope === 'all').length - 1);
+    }
+    next.edits = kind === 'reset' ? [] : [...edits, { ...clean, ...author }];
+    next.undo = [...undo.slice(-29), edits];
+    if (kind !== 'pin') next.sharedReview = scope === 'all' ? { screen, part, target } : null;
+  }
+  if (kind === 'undo') next.sharedReview = null;
+  delete next.check;
+  return operate(record, who, 'editLayout', clean, (draft) => {
+    draft.stage.layout.studio = next;
+    if (draft.handoff && specVersion(draft) !== specVersion(record)) takeBack(draft, clean);
+  });
+}
+
 /**
  * Stores a validated stage output. `who` is optional: a stage is the agent's work. `from` is the record the agent was
  * given, when the stored one may have changed while it worked: a layout is current only for the choices it was drawn for.
@@ -884,6 +955,9 @@ export function askFact(record, factId, answerId, who) {
   if (answer && !answer.needs_eng) refuse('This answer needs nothing from engineering. Confirm it instead.');
   return setFact(record, who, 'ask-fact', factId, answerId, 'asked');
 }
+
+export const setTargets = (record, targetIds, who, project) => setTargetsOp(record, targetIds, who, project, { effectsFn: effects, refuse });
+export const requestTarget = (record, targetId, who, project) => requestTargetOp(record, targetId, who, project, { refuse });
 
 const DIRECT = ['product', 'agent'];
 const PROPOSE = 'Only product changes a decision directly. Propose it as a version.';
@@ -1015,7 +1089,7 @@ function addComment(record, { on, kind, text, pin }, who) {
 
 // The pins that are not on a wireframe (`pin.at` names which), and what a comment under each is on: the words of a
 // Given, a When or a Then, a card on the scope board, a step of the flow.
-const PIN_AT = { given: ['decision'], when: ['decision'], then: ['option'], card: ['scope', 'decision'], step: ['decision'] };
+const PIN_AT = { given: ['decision'], when: ['decision'], then: ['option'], card: ['scope', 'decision'], step: ['decision', 'option'] };
 
 // The spot a comment points at: how far across and down it landed and what the spot is called. On a drawing, also
 // the part (without one, the whole drawing) and the device and state that were drawn. `n` tells apart parts that

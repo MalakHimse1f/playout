@@ -70,6 +70,7 @@ export const api = {
   /** `kit: null` is no component kit; leaving it out takes the server's default. The reply says `outcome`. */
   createProject: ({ name, dir, create, kit, targets }) => post('/api/projects', { name, ...(dir ? { dir } : {}), ...(create ? { create: true } : {}), ...(kit !== undefined ? { kit } : {}), ...(targets ? { targets } : {}) }),
   project: (p) => get(P(p)),
+  outcomes: (p) => get(`${P(p)}/outcomes`),
   projectKits: (p) => get(`${P(p)}/kits`),
   kitRevision: (p, id, retry) => get(`${P(p)}/kits/${enc(id)}${retry ? '?retry=1' : ''}`),
   kitDownload: (p, id) => `${P(p)}/kits/${enc(id)}?download=1`,

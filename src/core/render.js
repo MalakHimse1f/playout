@@ -7,25 +7,20 @@ import gwt from '../../kits/templates/gwt.js';
 import story from '../../kits/templates/story.js';
 import * as shared from '../../kits/templates/shared.js';
 import { kitLabel } from './kit-checks.js';
+import { PLATFORMS, describeEdit, platformOf } from './layout-studio.js';
 import { blockers, schedule } from './plan.js';
 import {
   aboutWords, actor, allDecisions, allFacts, assumptions, commentSubjects, conventionLines, effects, exceptionFor, footingLine,
-  measure, orderComments, planOrders, readyCheck, scenarios, slicePath, sourceWords, specVersion, standsOn, templateMissing, totals,
+  measure, orderComments, planOrders, readyCheck, scenarios, slicePath, sourceWords, specVersion, standsOn, targetStates, templateMissing, totals,
 } from './record.js';
+import { deviceName, excludedTargets, featureTargets } from './targets.js';
+import { OVER_BUDGET, STOP_AND_ASK } from './stop-rules.js';
 
 const BUILT_IN = { gwt, ears, story, checklist };
-const OVER_BUDGET = 'The work is on track to pass the slice budget';
 const kitLine = (record) => {
   const label = kitLabel(record.kitWork);
   return label ? `Component kit · ${label}\n\nRevision digest · \`${record.kitWork.digest}\`` : '';
 };
-const STOP_AND_ASK = [
-  'A scenario cannot be met as written',
-  'The change needs something in a sign-off area that is not signed off',
-  OVER_BUDGET,
-  'A state turns up that no scenario or convention covers',
-];
-
 // ---------- the template syntax ----------
 
 const SECTION_LINE = /^[ \t]*(\{\{\s*[#^/]\s*[\w.]+\s*\}\})[ \t]*\r?\n/gm;
@@ -271,8 +266,7 @@ function outOfScopeList(record, project, now, later) {
   const inForce = effects(record);
   const dropped = inForce.filter((e) => e.t === 'drops' && decisionOf(record, e.d))
     .map((e) => ({ name: decisionOf(record, e.d).title, why: `not needed: ${e.why}` }));
-  const kept = inForce.filter((e) => e.t === 'targets').at(-1)?.keep;
-  const targets = kept ? (project.targets ?? []).filter((t) => !kept.includes(t.id)).map((t) => ({ name: t.id, why: 'not a target of this feature' })) : [];
+  const targets = excludedTargets(record, project, effects).map((t) => ({ name: deviceName(t.id), why: 'not a target of this feature' }));
   return [...deferred, ...refused, ...dropped, ...targets];
 }
 
@@ -282,12 +276,15 @@ const FACT_STATE = {
   asked: () => 'waiting for engineering to price it',
 };
 
-const background = (record) => allFacts(record).map((fact) => {
+const background = (record, project) => allFacts(record).map((fact) => {
   const entry = record.facts[fact.id];
+  const shipped = fact.kind === 'platforms' && Array.isArray(record.targets) && record.targets.length
+    ? featureTargets(record, project, effects).map((t) => deviceName(t.id)).join(', ')
+    : null;
   return {
     question: fact.q,
-    answer: fact.answers.find((a) => a.id === entry?.answer)?.label ?? 'Not answered',
-    how: entry ? FACT_STATE[entry.state](entry) : `proposed: ${fact.answers.find((a) => a.id === fact.proposed).label}`,
+    answer: shipped || (fact.answers.find((a) => a.id === entry?.answer)?.label ?? 'Not answered'),
+    how: entry ? FACT_STATE[entry.state](entry) : `proposed: ${shipped || fact.answers.find((a) => a.id === fact.proposed).label}`,
   };
 });
 
@@ -347,8 +344,9 @@ function sizeLine(record, size) {
 }
 
 // A sheet, alert or dialog over another screen is the same in a wide state, but what is beneath it is not.
-function stateList(screen, screens) {
-  const listed = screen.states.map((x) => {
+function stateList(screen, screens, allowed) {
+  const states = allowed ? screen.states.filter((x) => allowed.has(`${x.target}/${x.state}`)) : screen.states;
+  const listed = states.map((x) => {
     const here = `${x.target}/${x.state}`;
     if (!x.same_as) return here;
     const drawn = screen.states.find((s) => s.screen && `${s.target}/${s.state}` === x.same_as)?.screen;
@@ -371,7 +369,7 @@ export function contextOf(record, project) {
   const layout = record.stage.layout;
   const lists = {
     ready: check.map((l) => ({ mark: l.pass ? 'x' : ' ', label: l.label, detail: l.detail })),
-    background: background(record),
+    background: background(record, project),
     scenarios: decided.map((s, i) => scenarioView(record, project, s, i + 1)),
     byConvention: now.filter(isByConvention).map((s, i) => conventionView(project, s, decided.length + i + 1)),
     slice2: later.map((s, i) => ({
@@ -383,7 +381,10 @@ export function contextOf(record, project) {
       .map((d) => ({ title: d.title, slice, choices: names(d.options) })))
       .filter((o, i, all) => all.findIndex((x) => x.title === o.title) === i),
     outOfScope: outOfScopeList(record, project, decided, later),
-    screens: (layout?.screens ?? []).map((s) => ({ name: s.name, route: s.route, states: stateList(s, layout.screens) })),
+    screens: (layout?.screens ?? []).map((s) => {
+      const enabled = project?.targets?.length ? new Set(targetStates(record, project).map((x) => `${x.target}/${x.state}`)) : null;
+      return { name: s.name, route: s.route, states: stateList(s, layout.screens, enabled) };
+    }),
     parts: (layout?.parts ?? []).map((p) => ({ name: p.name, id: p.id, builtWith: p.built_with, footing: p.footing })),
     settled: settledList(record),
     comments: commentList(record, 'settled'),
@@ -447,7 +448,7 @@ export function renderSpec(record, project) {
   const template = templateOf(project);
   const context = contextOf(record, project);
   const body = fill(template, context);
-  return tidy([context.footing, kitLine(record), body, ...guarantees(template, body, context)].filter(Boolean).join('\n\n'));
+  return tidy([context.footing, kitLine(record), body, ...guarantees(template, body, context), studioOutput(record, project).join('\n')].filter(Boolean).join('\n\n'));
 }
 
 // ---------- .feature ----------
@@ -485,6 +486,29 @@ export function renderFeature(record, project) {
 // ---------- work orders ----------
 
 const section = (heading, lines) => (lines.length ? [`## ${heading}`, '', ...lines, ''] : []);
+
+function studioOutput(record, project, order) {
+  const layout = record.stage.layout;
+  if (!layout) return [];
+  const { studio } = layout;
+  const screens = layout.screens.filter((screen) => !order || order.screens.includes(screen.id));
+  const parts = layout.parts.filter((part) => !order || order.parts.includes(part.id));
+  const edits = (studio?.edits ?? []).filter((edit) => screens.some((screen) => screen.id === edit.screen));
+  const lines = edits.map((edit) => `${screens.find((screen) => screen.id === edit.screen).name}: ${describeEdit(edit, layout.parts)} (${edit.by})`);
+  const report = studio?.check;
+  if (!order && report) {
+    lines.unshift(report.error ? 'Browser layout check did not finish.' : `Browser layout check measured ${report.states} states. ${report.issues.length} open issues.`);
+    for (const item of report.issues) lines.push(`${screens.find((screen) => screen.id === item.screen)?.name ?? item.screen} · ${item.target}/${item.state} · ${layout.parts.find((part) => part.id === item.part)?.name ?? item.part}: ${item.detail}`);
+  }
+  const platforms = [...new Set(screens.flatMap((screen) => screen.states.map(({ target }) => platformOf(target))).filter(Boolean))];
+  const preferences = platforms.flatMap((platform) => parts.flatMap((part) => {
+    const key = `${platform}/${part.id}`;
+    const feature = studio?.components?.[key];
+    const choice = feature ?? project.layoutComponents?.[key];
+    return choice ? [`${part.name} · ${PLATFORMS[platform]}: ${choice.name} · ${choice.builtWith} (${feature ? 'this feature' : 'whole app'}, ${choice.by})`] : [];
+  }));
+  return [...section('Layout adjustments', bullets(lines)), ...section('Component preferences', bullets(preferences))];
+}
 const bullets = (items) => items.map((item) => `- ${item}`);
 const confirmSection = (c) => section('For engineering to confirm', c.assumptions.length ? bullets(c.assumptions.map((a) => a.text)) : ['Nothing is assumed.']);
 
@@ -614,6 +638,7 @@ export function renderOrder(record, project, orderId, { forAgent = false } = {})
     ...section('Acceptance criteria', criteria),
     ...section('States', bullets(view ? view.states.map((s) => `${s.state}: ${s.text}`) : [])),
     ...section('Screens and parts', bullets([...screens, ...parts])),
+    ...studioOutput(record, project, order),
     ...section('Files', [...bullets(order.touches), '', `A change outside this list is scope drift. ${scope}`]),
     ...section('Waits for', bullets(item.blockedBy.map((b) => `${b.id}: ${b.why}`))),
     ...section('Conventions to follow', bullets(c.settled.map((s) => s.text))),
@@ -743,6 +768,7 @@ export function renderBrief(record, project) {
       ...c.screens.map((s) => `Screen ${s.name} (\`${s.route}\`): ${s.states}`),
       ...c.parts.map((p) => `\`${p.id}\` ${p.name}: ${p.builtWith} (${p.footing})`),
     ])),
+    ...studioOutput(record, project),
     ...section('Conventions to follow', bullets(c.settled.map((s) => s.text))),
     ...section('Out of scope. Do not build.', bullets(c.outOfScope.map((o) => `${o.name} (${o.why})`))),
     ...section('Not decided. Ask before building.', bullets(c.open.map((o) => o.title))),

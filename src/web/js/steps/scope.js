@@ -2,20 +2,24 @@
 // option and cost) and one per scenario by convention (those never move). Over the allowance, the smallest
 // cut that fits is proposed, never applied silently. Engineering corrects prices, signs off, grants exceptions.
 
+import * as H from '/core/history.js';
 import * as R from '/core/record.js';
+import { askException, engineerName, signoffButton } from '../bar/asks.js';
 import { stateBlock } from '../chrome.js';
 import { bump, clear, dialog, flip, h, icon, keys, modKey, plural, relTime, seatName, toast } from '../ui.js';
 import { flagName } from './common.js';
 import { long, short, range } from '../decide/words.js';
 import { compose, openOnes, stateWord, threadSections, threadsOfDecision, threadsOn } from '../decide/threads.js';
 import { cardBadge, createPins } from '../comments/pins.js';
+import { canvasZoom } from '../zoom.js';
 import { scopeDrawings } from '../comments/steps.js';
 import { repriceDialog } from './decide.js';
+import { createScopePictures } from '../scope/picture.js';
 import { overWhy, stuckWords } from '../scope/words.js';
 import { allowanceFrom } from '../settings/rules.js';
 import { sourceWords } from '../layout/names.js';
 
-const LOGGED = { 'set-slice': 'moved', 'set-thin': 'thinned', reprice: 'repriced', 'sign-off': 'signed off', exception: 'granted an exception' };
+const LOGGED = { 'set-slice': 'moved', 'set-thin': 'thinned', reprice: 'repriced', 'sign-off': 'signed off', exception: 'granted an exception', 'ask-signoff': 'asked to sign off', 'ask-exception': 'asked for an exception', restore: 'restored' };
 
 export default {
   id: 'scope',
@@ -58,14 +62,18 @@ export default {
 
     // ---------- comment mode: a click pins a comment on a card, which carries a badge for it ----------
     const commentButton = h('button.btn.quiet.sm', { type: 'button', title: 'Comment on a card (C)', data: { cpToggle: '' }, onclick: () => comment() }, icon('plus'), 'Comment', h('kbd', 'C'));
-    const dock = h('div.dc-dock.cp-dock', { hidden: true, data: { cp: '' }, attrs: { role: 'toolbar', 'aria-label': 'Comments' } }, commentButton);
+    const zoom = canvasZoom({ canvas, content: wrap });
+    const sep = h('i.dc-dsep');
+    const dock = h('div.dc-dock.cp-dock', { data: { cp: '' }, attrs: { role: 'toolbar', 'aria-label': 'Scope' } }, commentButton, sep, zoom.el);
+    frame.onCleanup(() => zoom.destroy());
+    frame.onCleanup(zoom.keys(() => Boolean(view()?.has.decisions)));
     center.append(dock);
     center.classList.add('cp-docked');
     frame.onCleanup(() => center.classList.remove('cp-docked'));
     const pins = createPins({
       ctx, host: center, drawings: scopeDrawings(ctx, center), inside: '.sco-board', miss: 'Click a card to comment on it.',
       onOpen: (id) => { ui.thread = id; paintRight(); },
-      onPaint: (list) => { dock.hidden = !list.length; },
+      onPaint: (list) => { commentButton.hidden = sep.hidden = !list.length; dock.hidden = !view()?.has.decisions; },
     });
     const comment = () => { if (!pins.toggle()) toast('The cards show here once there are decisions.', { quiet: true }); };
     frame.onCleanup(keys('c', comment));
@@ -215,6 +223,7 @@ export default {
       lastTotals = sig;
     }
 
+    const pictures = createScopePictures();
     function fillCard(el, c) {
       const rec = record();
       const unit = settings().unit ?? 'days';
@@ -280,6 +289,7 @@ export default {
             : h('button.btn.sm', { type: 'button', title: 'Ship it in slice 1 (←)', onclick: (e) => { e.stopPropagation(); move(d.id, 1); } }, icon('back'), 'Now'),
           canThin ? h('button.btn.sm', { type: 'button', class: { on: thin }, title: thin ? `Ship ${chosen.name} in slice 1 again (T)` : `Ship ${thinOpt.name} first; ${chosen.name} waits in slice 2 (T)`, onclick: (e) => { e.stopPropagation(); setThin(d.id, !thin); } }, thin ? 'Ship full' : 'Ship thin') : null),
         cardBadge(threads)].filter(Boolean));
+      pictures.into(el, c, rec, settings()); // the mock it ships
       el.setAttribute('aria-label', `${d.title}: ${d.options.find((o) => o.id === s.option)?.name}, ${short(s.cost.n, unit)}, slice ${c.slice}${must ? ', must' : ''}`);
       el.onclick = () => select(d.id);
       el.onkeydown = (e) => {
@@ -306,21 +316,50 @@ export default {
     // ---------- drag between slices ----------
     function startDrag(e, el, d, from) {
       if (e.button !== 0 || e.target.closest('button, a')) return;
-      const x0 = e.clientX, y0 = e.clientY;
+      const x0 = e.clientX, y0 = e.clientY, pid = e.pointerId, isTouch = e.pointerType === 'touch';
       let dragging = false, target = null;
+      const cleanup = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onCancel);
+        col1.el.classList.remove('drop'); col2.el.classList.remove('drop');
+      };
+      const dropTarget = (ev) => {
+        const hit = [col1, col2].find((c) => {
+          const r = c.el.getBoundingClientRect();
+          return ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY >= r.top - 40 && ev.clientY <= r.bottom + 40;
+        });
+        if (hit) return hit;
+        const br = board.getBoundingClientRect();
+        if (ev.clientY < br.top - 80 || ev.clientY > br.bottom + 80) return null;
+        return [col1, col2].find((c) => { const r = c.el.getBoundingClientRect(); return ev.clientX >= r.left && ev.clientX <= r.right; }) ?? null;
+      };
       const onMove = (ev) => {
+        if (ev.pointerId !== pid) return;
         const dx = ev.clientX - x0, dy = ev.clientY - y0;
-        if (!dragging && Math.hypot(dx, dy) < 5) return;
-        if (!dragging) { dragging = true; el.classList.add('dragging'); el.setPointerCapture?.(e.pointerId); }
-        el.style.transform = `translate(${dx}px, ${dy}px) rotate(${Math.max(-2, Math.min(2, dx / 80))}deg)`;
-        target = [col1, col2].find((c) => { const r = c.el.getBoundingClientRect(); return ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY >= r.top - 40 && ev.clientY <= r.bottom + 40; });
+        if (!dragging) {
+          if (isTouch) {
+            if (Math.abs(dx) < 8 || Math.abs(dy) > Math.abs(dx) * 1.25) return;
+          } else if (Math.hypot(dx, dy) < 5) return;
+          dragging = true;
+          el.classList.add('dragging');
+          el.setPointerCapture?.(pid);
+        }
+        el.style.transform = `translate(${dx / zoom.level}px, ${dy / zoom.level}px) rotate(${Math.max(-2, Math.min(2, dx / 80))}deg)`;
+        target = dropTarget(ev);
         col1.el.classList.toggle('drop', target === col1 && from !== 1);
         col2.el.classList.toggle('drop', target === col2 && from !== 2);
       };
-      const onUp = () => {
-        window.removeEventListener('pointermove', onMove);
-        window.removeEventListener('pointerup', onUp);
-        col1.el.classList.remove('drop'); col2.el.classList.remove('drop');
+      const onCancel = (ev) => {
+        if (ev.pointerId !== pid) return;
+        cleanup();
+        if (!dragging) return;
+        el.classList.remove('dragging');
+        el.style.transform = '';
+      };
+      const onUp = (ev) => {
+        if (ev.pointerId !== pid) return;
+        cleanup();
         if (!dragging) return;
         el.classList.remove('dragging');
         const to = target === col1 ? 1 : target === col2 ? 2 : from;
@@ -328,12 +367,15 @@ export default {
         const r = el.getBoundingClientRect();
         el.style.transform = '';
         const r2 = el.getBoundingClientRect();
-        el.animate?.([{ transform: `translate(${r.left - r2.left}px, ${r.top - r2.top}px)` }, { transform: 'none' }], { duration: 420, easing: 'cubic-bezier(.22,1,.36,1)' });
-        el.addEventListener('click', (ev) => ev.stopPropagation(), { capture: true, once: true });
+        el.animate?.([{ transform: `translate(${(r.left - r2.left) / zoom.level}px, ${(r.top - r2.top) / zoom.level}px)` }, { transform: 'none' }], { duration: 420, easing: 'cubic-bezier(.22,1,.36,1)' });
+        const swallow = (cev) => cev.stopPropagation();
+        el.addEventListener('click', swallow, { capture: true, once: true });
+        setTimeout(() => el.removeEventListener('click', swallow, { capture: true }), 80);
         if (to !== from) move(d.id, to);
       };
       window.addEventListener('pointermove', onMove);
       window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onCancel);
     }
 
     // ---------- operations ----------
@@ -408,6 +450,9 @@ export default {
         if (e.op === 'reprice') return `priced “${e.args.scenario ? lineName(e.args.scenario) : d?.options.find((o) => o.id === e.args.option)?.name ?? e.args.option}” at ${long(e.args.n, settings().unit)}: ${e.args.why}`;
         if (e.op === 'sign-off') return `signed off ${flagName(e.args.flag).toLowerCase()} on “${d?.options.find((o) => o.id === e.args.option)?.name ?? e.args.option}”`;
         if (e.op === 'exception') return `granted an exception: ${e.args.why}`;
+        if (e.op === 'ask-signoff') return `asked for a ${flagName(e.args.flag).toLowerCase()} sign-off on “${d?.options.find((o) => o.id === e.args.option)?.name ?? e.args.option}”`;
+        if (e.op === 'ask-exception') return 'asked for an exception to the slice limit';
+        if (e.op === 'restore') return 'restored an earlier point of the log';
         return e.op;
       };
       clear(lbody,
@@ -462,7 +507,9 @@ export default {
           secs.push(h('div.sec.sco-prop', { style: { '--d': 1 } }, h('h4', w.title),
             h('p', w.why),
             h('p', { style: { marginTop: '8px' } }, w.way),
-            h('button.btn.sm', { type: 'button', style: { marginTop: '8px' }, onclick: () => frame.go('decide') }, 'Change a choice')));
+            h('div.sco-prop-a',
+              isEng() ? null : exceptionAsk(true),
+              h('button.btn.sm', { type: 'button', onclick: () => frame.go('decide') }, 'Change a choice'))));
         } else if (Array.isArray(cut) && cut.length) {
           secs.push(h('div.sec.sco-prop', { style: { '--d': 1 } }, h('h4', 'Smallest cut that fits'),
             h('ul.sco-cuts', cut.map((c) => {
@@ -473,12 +520,13 @@ export default {
             after ? h('p.sco-after', `Slice 1 becomes ${num(after.slice1)} of ${long(after.allowance, unit)}. Slice 2 is ${long(after.slice2, unit)}.${after.slice1 + after.slice2 > t.slice1 + t.slice2 ? ` The stand-in adds ${long(Math.round((after.slice1 + after.slice2 - t.slice1 - t.slice2) * 100) / 100, unit)} overall.` : ''}`) : null,
             h('div.sco-prop-a',
               h('button.btn.pri', { type: 'button', onclick: () => applyCut(cut) }, 'Apply the cut', h('kbd', `${modKey()} ⏎`)),
-              h('button.btn.quiet', { type: 'button', onclick: () => { ui.ignored = sigCut; paint(false); } }, 'Ignore'))));
+              h('button.btn.quiet', { type: 'button', onclick: () => { ui.ignored = sigCut; paint(false); } }, 'Ignore')),
+            isEng() ? null : exceptionAsk(false)));
         }
       } else if (t.over && !ex && ui.ignored === sigCut) {
         secs.push(h('div.sec', { style: { '--d': 1 } }, h('p', 'You set the proposed cut aside.'), h('button.lk', { type: 'button', onclick: () => { ui.ignored = null; paint(false); } }, 'Show it again')));
       }
-      secs.push(engineering(t, ex));
+      secs.push(engineering(t, ex, showCut));
       secs.push(h('div.sec', { style: { '--d': 4 } }, h('h4', 'Keys'), h('ul.kv', h('li', h('b', '← →'), ' on a card: Now or Later'), h('li', h('b', 'T'), ' on a card: ship thin or full'), h('li', h('b', `${modKey()} ⏎`), ' applies the proposed cut'), h('li', h('b', 'C'), ' comments on a card'), h('li', 'Or drag a card between the slices.'))));
       const go = layoutReady();
       if (go.ok) secs.push(h('div.sec-act', h('button.btn.pri.wide', { type: 'button', onclick: () => frame.go('layout') }, 'Lay it out on every device', icon('arrow'))));
@@ -487,7 +535,7 @@ export default {
     }
 
     /** What is engineering's here: sign-offs, prices, exceptions. Product sees the same, as waiting. */
-    function engineering(t, ex) {
+    function engineering(t, ex, asking) {
       const v = view();
       const rec = v.record;
       const unit = t.unit;
@@ -499,15 +547,29 @@ export default {
         h('h4', eng ? 'Yours to sign and price' : 'Engineering’s part'),
         flagged.length ? h('ul.dc-signs', flagged.map(({ s, f, done }) => {
           const name = decisionById(s.id)?.options.find((o) => o.id === s.option)?.name;
-          return h('li', h('i.dc-st', { data: { s: done ? 'done' : 'open' } }), h('span', h('b', `${flagName(f)}: ${name}`), h('small', done ? `Signed off by ${done.by}, ${relTime(done.at)}` : eng ? 'Needs your sign-off before hand-off' : 'Waiting on engineering')),
-            !done && eng ? h('button.btn.sm', { type: 'button', onclick: () => actions.applyOp('signOff', s.id, s.option, f) }, 'Sign off') : null);
+          const asked = H.pendingSignoff(rec, s.id, s.option, f);
+          const waits = eng ? (asked ? `${asked.by} asked for it, ${relTime(asked.at)}` : 'Needs your sign-off before hand-off') : asked ? `Needs ${engineerName(S())}. Requested` : 'Waiting on engineering';
+          return h('li', h('i.dc-st', { data: { s: done ? 'done' : 'open' } }), h('span', h('b', `${flagName(f)}: ${name}`), h('small', done ? `Signed off by ${done.by}, ${relTime(done.at)}` : waits)),
+            done ? null : eng ? h('button.btn.sm', { type: 'button', onclick: () => actions.applyOp('signOff', s.id, s.option, f) }, 'Sign off')
+              : seat() === 'product' && !asked ? signoffButton(actions, S, s.id, s.option, f) : null);
         })) : h('p', 'Nothing in slice 1 needs a sign-off. A flagged option in slice 2 needs none yet.'),
         prices.length ? h('ul.sco-prices', prices.map(([k, p]) => h('li', h('b', `${pricedName(k)}: ${long(p.n, unit)}`), h('small', `${p.by}, ${relTime(p.at)}: ${p.why}`)))) : null,
         rec.exceptions.length ? h('ul.sco-prices', rec.exceptions.map((x) => h('li', h('b', `Exception${x.over != null ? ` for up to ${long(x.over, unit)} over` : ''}`), h('small', `${x.by}, ${relTime(x.at)}: ${x.why}`)))) : null,
+        eng && t.over && !ex && H.pendingException(rec) ? h('p.dc-note.sco-asked', `${H.pendingException(rec).by} asked for an exception, ${relTime(H.pendingException(rec).at)}.`) : null,
         t.over && !ex ? (eng
-          ? h('button.btn.sm', { type: 'button', style: { marginTop: '10px' }, onclick: exceptionDialog }, 'Grant an exception')
-          : h('p.dc-note', 'Only engineering can let a slice go over, by exception with a reason.')) : null,
+          ? h('button.btn.sm', { type: 'button', style: { marginTop: '10px' }, onclick: exceptionDialog }, `Grant an exception for ${long(t.slice1, unit)}`)
+          : [h('p.dc-note', 'Only engineering can let a slice go over, by exception with a reason.'), asking ? null : exceptionAsk(false)]) : null,
         eng ? h('p.dc-note', 'Select a card to correct its price.') : null);
+    }
+
+    /** Product's way to ask: a button where nothing else can be done, a link beside a proposed cut. */
+    function exceptionAsk(main) {
+      if (seat() !== 'product' || record().handoff) return null;
+      const asked = H.pendingException(record());
+      const ask = () => askException(actions, S);
+      if (main) return h('button.btn.pri', { type: 'button', data: { k: 'sco-ask' }, disabled: Boolean(asked), onclick: ask }, asked ? 'Exception requested' : 'Ask engineering for an exception');
+      return asked ? h('p.dc-note.sco-asked', `Exception requested from ${engineerName(S())}`)
+        : h('p.sco-ask', h('button.lk', { type: 'button', data: { k: 'sco-ask' }, onclick: ask }, 'Ask engineering for an exception'));
     }
 
     /** What a kept price is for: an option's key is "decision/option", a line settled by convention is its id alone. */

@@ -4,6 +4,7 @@
 // Zoom with the buttons, ⌘/Ctrl and the wheel, or + - 0. Drag to pan. Arrows move, Enter opens.
 
 import { clear, h, enter, flip, icon, keys, plural, reducedMotion, spring } from '../ui.js';
+import { customLayout } from '/core/layout-studio.js';
 import { builtOf, frame, morphFrame, scenarioOf, sizeOf, wireOf } from './model.js';
 import { createPoseBar, createPosePlayer } from './posebar.js';
 import { maxDeviceSize, nextPose, posesFor, poseSummary, targetsOf } from './poses.js';
@@ -23,7 +24,7 @@ const arrive = spring(150, 17);
  * → { el, update(data), focus(screenId, colKey, { scrollTo, take }), frameAt(screenId, colKey), enter(), destroy() }
  * data = { layout, cols, screens: [layout screen], files, index, view, filterKey }
  */
-export function createBoard({ onOpen, tools = [] }) {
+export function createBoard({ onOpen, onAdjust, tools = [], unfold = false }) {
   let data = null;
   let zoom = 1;                   // times the fitted size
   let em = 8;                     // px of one frame em
@@ -36,6 +37,7 @@ export function createBoard({ onOpen, tools = [] }) {
   const poseCards = new Map();    // target id → { el, head, frame, cap }
   const rows = new Map();         // screen id → { el, sig, cells: Map col key → cell }
   const offs = [];
+  const foldTimers = [];
 
   const gridBtn = h('button', { type: 'button', class: 'on', attrs: { 'aria-pressed': 'true' }, onclick: () => setBoardMode('grid') }, 'All states');
   const posesBtn = h('button', { type: 'button', attrs: { 'aria-pressed': 'false' }, onclick: () => setBoardMode('poses') }, '3D poses');
@@ -45,7 +47,8 @@ export function createBoard({ onOpen, tools = [] }) {
   const out = h('button.ly-zb', { type: 'button', attrs: { 'aria-label': 'Zoom out' }, title: 'Zoom out (-)', onclick: () => setZoom(zoom / STEP) }, '−');
   const inn = h('button.ly-zb', { type: 'button', attrs: { 'aria-label': 'Zoom in' }, title: 'Zoom in (+)', onclick: () => setZoom(zoom * STEP) }, icon('plus'));
   const zoomGroup = h('div.ly-zoom', { attrs: { role: 'group', 'aria-label': 'Zoom' } }, out, pct, inn);
-  const bar = h('div.ly-bar', ...tools, modeSeg, zoomGroup);
+  const guideBtn = h('button.btn.sm', { type: 'button', title: 'Guides (G)', attrs: { 'aria-pressed': 'false' }, onclick: toggleGuides }, 'Guides');
+  const bar = h('div.ly-bar', ...tools, modeSeg, guideBtn, zoomGroup);
 
   const heads = h('div.ly-cols');
   const body = h('div.ly-rows');
@@ -68,16 +71,12 @@ export function createBoard({ onOpen, tools = [] }) {
 
   const poseBar = createPoseBar({
     onPose: (stateId) => selTarget && setDevicePose(selTarget, stateId),
-    onGuides: () => {
-      poseGuides = !poseGuides;
-      syncPoseBar();
-      paintPoseDevices({ morph: true });
-    },
+    onGuides: toggleGuides,
     onPlay: () => selTarget && posePlayer.toggle(posesFor(selTarget).length),
     extraAction: {
-      label: 'Flat + 3D',
-      title: 'Open this screen with its flat outline beside the 3D frame',
-      onClick: () => openPoseStudio(),
+      label: 'Adjust layout',
+      title: 'Adjust this layout in the studio (E)',
+      onClick: () => openPoseStudio(selTarget, true),
     },
   });
 
@@ -86,6 +85,13 @@ export function createBoard({ onOpen, tools = [] }) {
   const poseStage = h('div.ly-pboard.dots', { hidden: true }, poseBar.el, poseScreensBar, h('div.ly-pstage', poseDevs));
 
   const el = h('div.ly-board', bar, scroll, poseStage);
+
+  function toggleGuides() {
+    poseGuides = !poseGuides;
+    guideBtn.setAttribute('aria-pressed', String(poseGuides));
+    guideBtn.classList.toggle('on', poseGuides);
+    if (data) update(data);
+  }
 
   function setBoardMode(next) {
     if (next === boardMode) return;
@@ -98,6 +104,7 @@ export function createBoard({ onOpen, tools = [] }) {
     scroll.hidden = boardMode !== 'grid';
     poseStage.hidden = boardMode !== 'poses';
     zoomGroup.hidden = boardMode !== 'grid';
+    guideBtn.hidden = boardMode !== 'grid';
     if (boardMode === 'poses') {
       paintPoseStage();
       fitPoseStage();
@@ -153,7 +160,7 @@ export function createBoard({ onOpen, tools = [] }) {
     syncPoseBar();
   }
 
-  function openPoseStudio(targetId = selTarget) {
+  function openPoseStudio(targetId = selTarget, adjust = false) {
     const entry = activePoseEntry();
     if (!entry) return;
     const list = activePoseTargets();
@@ -162,7 +169,7 @@ export function createBoard({ onOpen, tools = [] }) {
     const st = poseStateByTarget.get(t) ?? list.find((x) => x.id === t)?.defaultState;
     posePlayer.stop();
     const frameEl = poseCards.get(t)?.frame.querySelector(':scope > .dv') ?? null;
-    onOpen(entry.id, `${t}/${st}`, frameEl);
+    (adjust ? onAdjust ?? onOpen : onOpen)(entry.id, `${t}/${st}`, frameEl);
   }
 
   function paintPoseCardMeta(card, targetId, stateId) {
@@ -184,7 +191,16 @@ export function createBoard({ onOpen, tools = [] }) {
       selTarget = list.find((t) => t.kind === 'fold')?.id ?? list[0].id;
     }
     list.forEach((t, i) => {
-      if (!poseStateByTarget.has(t.id)) poseStateByTarget.set(t.id, t.defaultState);
+      if (!poseStateByTarget.has(t.id)) {
+        const firstFold = unfold && t.kind === 'fold' && t.poses.some((pose) => pose.id === 'closed');
+        poseStateByTarget.set(t.id, firstFold ? 'closed' : t.defaultState);
+        if (firstFold) foldTimers.push(setTimeout(() => {
+          if (shown() && boardMode === 'poses' && poseStateByTarget.get(t.id) === 'closed') {
+            const open = t.id === 'duo' ? 'open-landscape' : 'open';
+            setDevicePose(t.id, t.poses.some((pose) => pose.id === open) ? open : t.defaultState, { fromPlay: true });
+          }
+        }, (reducedMotion() ? 0 : 1100 + foldTimers.length * 400)));
+      }
       const stateId = poseStateByTarget.get(t.id);
       let card = poseCards.get(t.id);
       if (!card) {
@@ -288,8 +304,9 @@ export function createBoard({ onOpen, tools = [] }) {
       attrs: { role: 'button', tabindex: '-1', 'aria-label': `${entry.name} on ${col.name}. Open it${built.shot ? ', with the built app' : ''}` },
       class: { undrawn: !wire },
     },
-    h('div.ly-fw', frame(layout, entry, col, em)),
+    h('div.ly-fw', frame(layout, entry, col, em, { guides: poseGuides })),
     h('p.ly-cap', built.shot ? h('span.ly-builtmark', 'Built') : null,
+      customLayout(layout, entry.id, col.target, col.state) ? h('span', 'Custom layout') : null,
       note ? h(`span${raw?.over ? '.ly-capover' : ''}`, { title: sameAs && !raw?.over ? `The same wireframe as ${sameAs.name}` : note }, note) : null));
   }
 
@@ -312,6 +329,7 @@ export function createBoard({ onOpen, tools = [] }) {
     data.cols.map((c) => [c.key, builtOf(data.files, entry.id, c).shot]),
     entry.scenarios.map((id) => data.index.get(id)?.n ?? null),
     data.layout.parts.length,
+    data.layout.studio?.edits, data.layout.studio?.components, data.layout.appComponents, data.layout.componentKit, poseGuides,
   ]);
 
   function update(next) {
@@ -426,6 +444,48 @@ export function createBoard({ onOpen, tools = [] }) {
     });
   }, { passive: false });
 
+  // ---------- pinch to zoom (two fingers on touch screens) ----------
+  let pinch = null, pinchRaf = 0, pinchEndAt = 0;
+  const touchSpan = (t) => {
+    const r = scroll.getBoundingClientRect();
+    const a = t[0], b = t[1];
+    return {
+      dist: Math.max(1, Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY)),
+      x: (a.clientX + b.clientX) / 2 - r.left,
+      y: (a.clientY + b.clientY) / 2 - r.top,
+    };
+  };
+  scroll.addEventListener('touchstart', (e) => {
+    if (boardMode !== 'grid' || e.touches.length !== 2) return;
+    e.preventDefault();
+    const s = touchSpan(e.touches);
+    pinch = { dist: s.dist, zoom, lastX: s.x, lastY: s.y, cur: s };
+    dragged = true;
+  }, { passive: false });
+  scroll.addEventListener('touchmove', (e) => {
+    if (!pinch || e.touches.length !== 2) return;
+    e.preventDefault();
+    pinch.cur = touchSpan(e.touches);
+    pinchRaf ||= requestAnimationFrame(() => {
+      pinchRaf = 0;
+      if (!pinch) return;
+      const { cur, dist, zoom: z0, lastX, lastY } = pinch;
+      setZoom(z0 * (cur.dist / dist), { x: cur.x, y: cur.y }, { animate: false });
+      scroll.scrollLeft -= cur.x - lastX;
+      scroll.scrollTop -= cur.y - lastY;
+      pinch.lastX = cur.x;
+      pinch.lastY = cur.y;
+    });
+  }, { passive: false });
+  const endPinch = (e) => {
+    if (!pinch || e.touches.length >= 2) return;
+    pinch = null;
+    if (pinchRaf) { cancelAnimationFrame(pinchRaf); pinchRaf = 0; }
+    pinchEndAt = performance.now();
+  };
+  scroll.addEventListener('touchend', endPinch);
+  scroll.addEventListener('touchcancel', endPinch);
+
   // ---------- drag to pan (the mouse; touch scrolls by itself) ----------
   let drag = null, dragged = false;
   scroll.addEventListener('pointerdown', (e) => {
@@ -463,6 +523,7 @@ export function createBoard({ onOpen, tools = [] }) {
   }
 
   body.addEventListener('click', (e) => {
+    if (performance.now() - pinchEndAt < 250) return;
     const c = e.target.closest('.ly-cell');
     if (c && !dragged) open(c.dataset.screen, c.dataset.col);
   });
@@ -498,6 +559,15 @@ export function createBoard({ onOpen, tools = [] }) {
 
   const shown = () => el.isConnected && !el.classList.contains('behind');
   offs.push(
+    keys('g', () => shown() && toggleGuides()),
+    keys('e', () => {
+      if (!shown()) return;
+      if (boardMode === 'poses') openPoseStudio(selTarget, true);
+      else if (data?.screens.length) {
+        const [screen, col] = (current ?? '').split('|');
+        onAdjust(screen || data.screens[0].id, col || data.cols[0].key, screen && col ? frameAt(screen, col) : null);
+      }
+    }),
     keys('+', () => shown() && boardMode === 'grid' && setZoom(zoom * STEP)),
     keys('=', () => shown() && boardMode === 'grid' && setZoom(zoom * STEP)),
     keys('-', () => shown() && boardMode === 'grid' && setZoom(zoom / STEP)),
@@ -524,7 +594,9 @@ export function createBoard({ onOpen, tools = [] }) {
     focus,
     frameAt,
     setMode: setBoardMode,
+    adjust() { if (boardMode === 'poses') openPoseStudio(selTarget, true); else if (data?.screens.length) onAdjust(data.screens[0].id, data.cols[0].key); },
     destroy() {
+      foldTimers.forEach((timer) => clearTimeout(timer));
       posePlayer.stop();
       poseBar.destroy();
       ro.disconnect();

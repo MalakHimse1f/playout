@@ -7,18 +7,19 @@ import * as R from '/core/record.js';
 import { engineerName, signoffButton } from '../bar/asks.js';
 import { canvasZoom } from '../zoom.js';
 import { stateBlock } from '../chrome.js';
-import { bump, clear, dialog, footingTag, h, icon, keys, plural, relTime, seatName, toast } from '../ui.js';
+import { bump, clear, dialog, footingTag, h, icon, keys, plural, reducedMotion, relTime, seatName, toast } from '../ui.js';
 import { agentsLine, flagName } from './common.js';
 import { allowanceFrom } from '../settings/rules.js';
 import { openDetail } from '../scope/words.js';
-import { rush } from '../decide/draw.js';
-import { FACT_KIND, effectLine, long, range, short, STATE_NAME, HOW_NAME } from '../decide/words.js';
-import { badge, compose, openOnes, stateWord, subjectLine, threadSections, threadsOfDecision, threadsOn } from '../decide/threads.js';
+import { effectLine, long, range, short, STATE_NAME, HOW_NAME } from '../decide/words.js';
+import { badge, compose, draftingOn, openOnes, stateWord, subjectLine, threadSections, threadsOfDecision, threadsOn } from '../decide/threads.js';
 import { cardBadge, createPins } from '../comments/pins.js';
 import { decideDrawings } from '../comments/steps.js';
 import { currentFact, factAction, factInspector, factsCanvas, isConfirmed, pickedAnswer } from '../decide/facts.js';
+import { toggleTargetByIndex } from '../targets/picker.js';
 import { chooseMode, decisionCanvas } from '../decide/canvas.js';
 import { lineInspector, settledCanvas, settledLines } from '../decide/settled.js';
+import { createSpecTree } from '../decide/spectree.js';
 
 const STAGES = ['facts', 'decisions'];
 const running = (state, stages = STAGES) => state?.job?.state === 'running' && stages.includes(state.job.stage);
@@ -44,7 +45,8 @@ export default {
     const ui = { view: 'auto', factId: null, picks: {}, decisionId: null, sel: null, thread: null, line: null };
     let settling = null;      // { skip() } while a choice settles in
     let canvasKey = '';
-    let current = null;       // the decision canvas on screen: { el, cards, play, wires }
+    let current = null;
+    let disposed = false;
 
     const S = () => state.get();
     const view = () => S().view;
@@ -64,7 +66,9 @@ export default {
       ui, frame, actions, state,
       view, record, settings, seat, look, kits: () => S().kits,
       repaint: () => paint(true),
-      openFact, pickAnswer, factPrimary, askFact, openThread, openLine, selectOption, choose, commentOn,
+      openFact, pickAnswer, factPrimary, askFact, openThread, openLine, selectOption, choose, commitOption, commentOn,
+      pinning: () => pins.on,
+      drafting: (id) => draftingOn(frame, record(), id),
       repriceLine: (line, cost) => repriceDialog(actions, { id: line.id, title: line.text }, null, cost, settings().unit ?? 'days'),
     };
     const tctx = { ...ctx, repaint: () => paint(true) };
@@ -72,21 +76,29 @@ export default {
     // ---------- panes ----------
     const outline = h('div.pane-b.dc-outline');
     const foot = h('div.pane-f.dc-lfoot');
-    left.append(h('div.pane-h', h('h2', 'Decide'), h('p', 'Facts first, then each decision')), outline, foot);
+    const tree = createSpecTree({ host: outline, openFact, openDecision, openSettled });
+    left.append(h('div.pane-h', h('h2', 'Spec'), h('p', 'Builds as you choose')), outline, tree.count, foot);
 
     const wrap = h('div.dc-wrap');
     const canvas = h('div.canvas.dc-cv', wrap);
     const dock = h('div.dc-dock', { attrs: { role: 'toolbar', 'aria-label': 'Decide' } });
+    const skipButton = h('button.btn.quiet.sm.dc-skip', { type: 'button', hidden: true, title: 'Skip playback (Space or Enter)', onclick: () => skipPlayback() }, 'Skip');
     center.append(canvas, dock);
+    frame.onCleanup(() => { disposed = true; current?.player.destroy(); });
     // the facts, the decisions and what is settled zoom as the Layout board does
     const zoom = canvasZoom({ canvas, content: wrap });
     const zooms = (m) => ['facts', 'decision', 'settled', 'done'].includes(m);
     frame.onCleanup(() => zoom.destroy());
-    frame.onCleanup(zoom.keys(() => zooms(mode())));
+    frame.onCleanup(zoom.keys(() => {
+      if (!zooms(mode())) return false;
+      current?.player.stop();
+      return true;
+    }));
+    dock.addEventListener('pointerdown', (e) => { if (e.target.closest('.zm')) current?.player.stop(); });
     const pins = createPins({
       ctx, host: center, also: [left], drawings: decideDrawings(ctx, center, outline), inside: '.dc-opt',
       miss: 'Click a part of a wireframe, or the words of a Given, When or Then.',
-      onOpen: openThread, selected: () => ui.thread, onMode: (on) => { if (on) rush(current?.el); },
+      onOpen: openThread, selected: () => ui.thread, onMode: (on) => { if (on) current?.player.stop(); },
     });
 
     // ---------- which view ----------
@@ -111,6 +123,7 @@ export default {
 
     // ---------- painting ----------
     function paint(force = false) {
+      if (disposed) return;
       const m = mode();
       if (m === 'loading') return;
       paintOutline(m);
@@ -124,12 +137,16 @@ export default {
     function paintCanvas(m, force) {
       if (settling) return;
       const s = S();
-      const key = [m, ui.factId, ui.decisionId, m === 'facts' ? JSON.stringify(ui.picks) : '', s.feature?.record?.updated, seat(), s.job?.state, s.job?.stage, ui.line].join('|');
+      const job = ['running', 'nofacts', 'nodecisions'].includes(m) ? s.job : null;
+      const key = [m, ui.factId, ui.decisionId, m === 'facts' ? JSON.stringify(ui.picks) : '', s.feature?.record?.updated, seat(), job?.state, job?.stage, ui.line].join('|');
       if (key === canvasKey && !force) return;
       const prev = canvasKey.split('|');
       const moved = prev[0] !== m || (m === 'decision' && prev[2] !== ui.decisionId) || (m === 'facts' && prev[1] !== String(ui.factId));
       canvasKey = key;
       const keep = { top: canvas.scrollTop, left: canvas.scrollLeft };
+      const shown = !moved ? current?.entries : null;
+      const hadGhost = Boolean(current?.ghost);
+      current?.player.destroy();
       current = null;
       if (moved || !zooms(m)) zoom.reset();
       if (m === 'facts') {
@@ -145,14 +162,22 @@ export default {
       wrap.dataset.m = m;
       if (m === 'decision') {
         const d = decisionById(ui.decisionId);
-        current = decisionCanvas(env, d, { height: frameHeight(), avail: canvas.clientWidth });
+        current = decisionCanvas(env, d, { canvas, height: frameHeight(), avail: canvas.clientWidth, onPlayback: (on) => { skipButton.hidden = !on; } });
         clear(wrap, current.el);
+        const freshDraft = shown && current.entries.find((entry) => entry.thread && !shown.some((item) => item.key === entry.key));
         if (moved) {
           canvas.scrollTop = 0; canvas.scrollLeft = 0;
-          current.play();
+          current.player.play();
         } else {
           canvas.scrollTop = keep.top; canvas.scrollLeft = keep.left;
           requestAnimationFrame(() => current?.wires());
+          if (freshDraft) {
+            ui.sel = freshDraft.key;
+            current.player.play(freshDraft.key);
+          } else {
+            if (!current.entries.some((entry) => entry.key === ui.sel)) ui.sel = null;
+            if (current.ghost && !hadGhost && !reducedMotion()) current.player.focus(current.ghost);
+          }
         }
         applySel();
         return;
@@ -176,7 +201,7 @@ export default {
     let lastH = 0;
     const roH = new ResizeObserver(() => {
       const hh = `${Math.round(canvas.offsetHeight / 40)}x${Math.round(canvas.offsetWidth / 40)}`; // the scrollbars zooming brings are not a new size
-      if (lastH && hh !== lastH && mode() === 'decision' && !settling) { canvasKey = ''; paintCanvas('decision', true); }
+      if (lastH && hh !== lastH && mode() === 'decision' && !settling) paintCanvas('decision', true);
       lastH = hh;
     });
     roH.observe(canvas);
@@ -240,51 +265,16 @@ export default {
         h('div.dc-done-a', h('button.btn.pri', { type: 'button', onclick: () => frame.go('scope') }, 'Go to Scope', icon('arrow')), h('button.btn', { type: 'button', onclick: () => { ui.view = 'settled'; paint(); } }, 'See what is settled by convention')));
     }
 
-    // ---------- left: the path ----------
+    // ---------- left: the spec as it builds ----------
     function paintOutline(m) {
       const v = view();
-      const rec = v.record;
-      const keepScroll = outline.scrollTop;
-      const facts = v.facts;
-      const conf = facts.filter((f) => isConfirmed(rec, f)).length;
-      const curFact = m === 'facts' ? currentFact(env)?.id : null;
-      const factItems = facts.map((f) => {
-        const e = rec.facts[f.id];
-        const st = e?.state === 'confirmed' ? 'done' : e?.state === 'asked' ? 'asked' : 'open';
-        const a = f.answers.find((x) => x.id === e?.answer);
-        return h(`button.oti.dc-oi${curFact === f.id ? '.on' : ''}`, { type: 'button', onclick: () => openFact(f.id) },
-          h('strong', h('i.dc-st', { data: { s: st } }), h('span.ell', f.q), badge(threadsOn(rec, 'fact', f.id))),
-          h('span', st === 'done' ? a?.label : st === 'asked' ? 'Asked engineering to price it' : `${FACT_KIND[f.kind] ?? f.kind}, not confirmed`));
+      tree.paint({
+        view: v, mode: m, picks: ui.picks, factsDone: factsDone(), settled: settledLines(v.record),
+        factId: m === 'facts' ? currentFact(env)?.id : null,
+        decisionId: ui.decisionId, sel: settling ? settling.pick : ui.sel, // while a choice settles, the pick stays tried on until it is stored
       });
-      const path = v.path;
-      const off = v.decisions.filter((d) => !path.some((p) => p.id === d.id));
-      const chosenN = path.filter((d) => rec.choices[d.id]).length;
-      const decItem = (d, onPath) => {
-        const ch = rec.choices[d.id]?.option;
-        const o = d.options.find((x) => x.id === ch);
-        const slice = safe(() => R.sliceOf(rec, d.id), 1);
-        const ruled = o && v.options.get(d.id)?.find((x) => x.option.id === o.id)?.ruledOut;
-        const st = !onPath ? 'off' : ruled ? 'asked' : ch ? 'done' : 'open';
-        const on = m === 'decision' && ui.decisionId === d.id;
-        return h('div.dc-step', { data: { step: d.id } },
-          h(`button.oti.dc-oi${on ? '.on' : ''}${onPath ? '' : '.dim'}`, { type: 'button', data: { d: d.id }, onclick: () => openDecision(d.id) },
-            h('strong', h('i.dc-st', { data: { s: st } }), h('span.ell', d.title)),
-            h('span', !onPath ? 'Not on the path' : o ? [o.name, slice === 2 ? ' · slice 2' : '', rec.thin[d.id] ? ' · thin for now' : ''].join('') : ruled ? 'Needs a new pick' : 'Open')),
-          cardBadge(threadsOfDecision(rec, d.id)));
-      };
-      const sl = settledLines(rec);
-      clear(outline,
-        facts.length ? [h('h4.dc-oh', 'Facts', h('em', `${conf} of ${facts.length}`)), h('div.ot', factItems)] : h('p.pane-note', 'The facts show here once they are found.'),
-        v.has.decisions ? [
-          h('h4.dc-oh', 'Decisions', h('em', `${chosenN} of ${path.length}`)),
-          h('div.ot', path.map((d) => decItem(d, true)), off.map((d) => decItem(d, false))),
-          h('h4.dc-oh', 'Settled by convention', h('em', String(sl.all.length))),
-          h('div.ot', h(`button.oti.dc-oi${m === 'settled' ? '.on' : ''}`, { type: 'button', onclick: () => { ui.view = 'settled'; ui.line = null; ui.thread = null; paint(); } },
-            h('strong', h('i.dc-st', { data: { s: 'conv' } }), h('span.ell', 'Nobody has to decide these'), badge(sl.all.flatMap((l) => threadsOn(rec, 'decision', l.id)))),
-            h('span', `${plural(sl.scenarios.length, 'scenario')}, ${plural(sl.rules.length, 'plain rule')}`))),
-        ] : factsDone() && facts.length ? h('p.pane-note', 'The decisions show here once they are drawn.') : null);
-      outline.scrollTop = keepScroll;
     }
+    function openSettled() { ui.view = 'settled'; ui.line = null; ui.thread = null; paint(); }
 
     let lastTotal = null;
     function totalChip(cls = '') {
@@ -312,6 +302,7 @@ export default {
       const chip = totalChip();
       clear(dock,
         m === 'decision' ? h('button.btn.quiet.sm', { type: 'button', title: 'Play this decision out again (R)', onclick: replay }, icon('replay'), h('span.dc-dock-l', 'Replay')) : null,
+        m === 'decision' ? skipButton : null,
         ['decision', 'facts', 'settled', 'done'].includes(m) ? h('button.btn.quiet.sm', { type: 'button', title: ['decision', 'done'].includes(m) ? 'Comment on part of what is here (C)' : 'Comment on what is selected (C)', data: { cpToggle: '' }, onclick: commentKey }, icon('plus'), h('span.dc-dock-l', 'Comment')) : null,
         ['decision', 'facts', 'settled', 'done'].includes(m) ? h('i.dc-dsep') : null,
         zooms(m) ? zoom.el : null,
@@ -325,7 +316,9 @@ export default {
     // ---------- right: the inspector ----------
     let rightKey = '';
     function paintRight(m) {
-      frame.preview?.(m === 'decision' && ui.sel ? { decision: ui.decisionId, option: ui.sel } : null);
+      paintOutline(m); // a selected option is tried on in the spec tree
+      const selected = m === 'decision' ? current?.entries.find((entry) => entry.key === ui.sel) : null;
+      frame.preview?.(selected && !selected.thread ? { decision: ui.decisionId, option: ui.sel } : null);
       const s = S();
       const key = [m, ui.factId, ui.decisionId, ui.sel, ui.thread, ui.line].join('|');
       const same = key === rightKey;
@@ -349,7 +342,7 @@ export default {
       } else if (m === 'decision') {
         const d = decisionById(ui.decisionId);
         const o = d?.options.find((x) => x.id === ui.sel);
-        clear(right, o ? optionInspector(d, o) : decisionInspector(d));
+        clear(right, selected?.thread ? draftInspector(d, selected) : o ? optionInspector(d, o) : decisionInspector(d));
       } else if (m === 'settled') {
         const line = ui.line && look().settled(ui.line);
         clear(right, line ? [...lineInspector(env, line), h('div.sec-act', h('button.btn.wide', { type: 'button', onclick: () => { ui.line = null; paint(); } }, 'Close'))] : settledOverview());
@@ -368,7 +361,7 @@ export default {
         h('div.sec', h('div.sec-k', 'Decide'), h('h3', 'Facts first, then every Then'),
           h('p', 'The facts are about the situation: who it is for, what should change, what data it can use, where it ships. Nothing is drawn for them.'),
           h('p', 'Then each decision plays out on the canvas as its Given, its When and every Then, each drawn as a wireframe with what it costs. You choose. What you choose adds up against the allowance.')),
-        h('div.sec', { style: { '--d': 1 } }, h('h4', 'Keys'), h('ul.kv', h('li', h('b', '1 to 3'), ' picks an answer or chooses an option'), h('li', h('b', 'Enter'), ' confirms'), h('li', h('b', '↑ ↓'), ' moves between decisions'), h('li', h('b', 'C'), ' comments on a part of the canvas, or on what is selected'))),
+        h('div.sec', { style: { '--d': 1 } }, h('h4', 'Keys'), h('ul.kv', h('li', h('b', '1 to 9'), ' picks an answer or previews an option'), h('li', h('b', 'Enter'), ' confirms'), h('li', h('b', 'Space'), ' skips playback'), h('li', h('b', 'R'), ' replays the decision'), h('li', h('b', '↑ ↓'), ' moves between decisions'), h('li', h('b', 'C'), ' comments on a part of the canvas, or on what is selected'))),
       ];
     }
 
@@ -396,20 +389,30 @@ export default {
       const opts = v.options.get(d.id) ?? [];
       const how = chooseMode(env, d);
       const by = rec.choices[d.id];
+      const ways = current?.entries ?? d.options.map((option) => ({ key: option.id, option }));
       return [
         h('div.sec', h('div.sec-k', h('span', idx >= 0 ? `Decision ${idx + 1} of ${v.path.length}` : 'Not on the path'), h('span.tag', d.kind === 'screen' ? 'screen' : 'no screen')),
           h('h3', d.title),
           h('pre.gkb.dc-gwt', h('b', 'Given '), safe(() => R.given(rec, d), d.given), '\n', h('b', 'When  '), d.when, '\n', h('b', 'Then  '), chosen ? chosen.then : h('em.dimmer', 'pick one')),
           by ? h('p', `Chosen by ${by.by}, ${relTime(by.at)}.`) : null),
-        h('div.sec', { style: { '--d': 1 } }, h('h4', `${['', 'One way', 'Two ways', 'Three ways', 'Four ways'][d.options.length] ?? `${d.options.length} ways`} this plays out`),
-          h('div.dc-ways', d.options.map((o, j) => {
-            const ov = opts[j] ?? {};
-            return h(`button.dc-way${chosen?.id === o.id ? '.on' : ''}${ov.ruledOut ? '.out' : ''}`, { type: 'button', onclick: () => selectOption(o.id) },
-              h('i.num', String(j + 1)), h('span', h('b', o.name, ov.proposed ? h('span.tag', 'proposed') : null), h('small', ov.ruledOut ? `Ruled out: ${ov.ruledOut}` : o.tradeoff)), h('em', short((ov.cost ?? o.cost).n, unit)));
+        h('div.sec', { style: { '--d': 1 } }, h('h4', `${['', 'One way', 'Two ways', 'Three ways', 'Four ways'][ways.length] ?? `${ways.length} ways`} this plays out`),
+          h('div.dc-ways', ways.map(({ key, option: o, thread }, j) => {
+            const ov = thread ? safe(() => R.optionView(rec, d, o), {}) : opts[j] ?? {};
+            return h(`button.dc-way${chosen?.id === key ? '.on' : ''}${ov.ruledOut ? '.out' : ''}`, { type: 'button', onclick: () => selectOption(key) },
+              h('i.num', String(j + 1)), h('span', h('b', o.name, thread ? h('span.tag', 'draft') : ov.proposed ? h('span.tag', 'proposed') : null), h('small', ov.ruledOut ? `Ruled out: ${ov.ruledOut}` : o.tradeoff)), h('em', short((ov.cost ?? o.cost).n, unit)));
           }))),
         commentsSection(threadsOfDecision(rec, d.id), { kind: 'decision', ref: d.id }, d.title, 2, false),
-        h('div.sec-act', how.kind === 'propose' ? h('small', `${how.why} Picks go in as versions.`) : h('small', `Press 1 to ${d.options.length} to choose. Click an option to read it in full.`)),
+        h('div.sec-act', how.kind === 'propose' ? h('small', `${how.why} Picks go in as versions.`) : h('small', `Press 1 to ${Math.min(ways.length, 9)} to preview. Press Enter to choose, or double-click an option.`)),
       ];
+    }
+
+    function draftInspector(d, { option, thread, version }) {
+      const cost = safe(() => R.optionView(record(), d, option).cost, option.cost);
+      return [h('div.sec',
+        h('div.sec-k', h('span', `Drafted by ${version.author === 'agent' ? 'an agent' : version.author}`), h('button.lk', { type: 'button', onclick: clearSelection }, 'Back')),
+        h('h3', option.name), h('pre.gkb.dc-gwt', h('b', 'Then '), option.then), h('p', option.tradeoff),
+        h('p', h('b', long(cost.n, settings().unit ?? 'days')), ' for this option.'), version.why ? h('p', version.why) : null),
+      h('div.sec-act', h('button.btn.pri.wide', { type: 'button', onclick: () => openThread(thread.id) }, 'Open version', h('kbd', 'Enter')))];
     }
 
     function optionInspector(d, o) {
@@ -433,9 +436,9 @@ export default {
       const fx = (o.effects ?? []).map((e) => effectLine(e, lk)).filter(Boolean);
       const signoffs = rec.signoffs.filter((x) => x.decision === d.id && x.option === o.id);
       const btn = ov.ruledOut ? null : h('button.btn.pri.wide', { type: 'button', disabled: how.kind === 'locked', onclick: () => choose(d.id, o.id) },
-        chosen ? `Keep option ${j + 1}` : how.kind === 'propose' ? `Propose option ${j + 1}` : `Choose option ${j + 1}`, h('kbd', String(j + 1)));
+        chosen ? `Keep option ${j + 1}` : how.kind === 'propose' ? `Propose option ${j + 1}` : `Choose option ${j + 1}`, h('kbd', 'Enter'));
       return [
-        h('div.sec', h('div.sec-k', h('span', `${d.title}, option ${j + 1} of ${d.options.length}`), h('button.lk', { type: 'button', onclick: () => { ui.sel = null; applySel(); paintRight(mode()); } }, 'Back')),
+        h('div.sec', h('div.sec-k', h('span', `${d.title}, option ${j + 1} of ${current?.entries.length ?? d.options.length}`), h('button.lk', { type: 'button', onclick: clearSelection }, 'Back')),
           h('h3', o.name, ov.proposed ? h('span.tag.dc-h3tag', 'proposed') : null, chosen ? h('span.tag.ink.dc-h3tag', 'chosen') : null),
           h('pre.gkb.dc-gwt', h('b', 'Then '), o.then),
           ov.ruledOut ? h('p.dc-ruled', h('b', 'Ruled out. '), ov.ruledOut) : null,
@@ -525,12 +528,24 @@ export default {
       if (rec) toast('Asked engineering to price it. The fact keeps its place until engineering confirms it.');
     }
 
-    function selectOption(oid) {
-      if (mode() !== 'decision') return;
-      ui.sel = ui.sel === oid ? null : oid;
+    function selectOption(oid, { mouse = false } = {}) {
+      if (mode() !== 'decision' || settling || !current?.entries.some((entry) => entry.key === oid)) return;
+      if (ui.sel === oid && !ui.thread) return;
+      ui.sel = oid;
       ui.thread = null;
       applySel();
       paintRight('decision');
+      current.player.play(oid, { delay: mouse ? 460 : 0, again: true });
+    }
+    function clearSelection() {
+      current?.player.stop();
+      ui.sel = null;
+      applySel(); paintRight(mode());
+    }
+    function commitOption(key) {
+      const entry = current?.entries.find((item) => item.key === key);
+      if (entry?.thread) openThread(entry.thread.id);
+      else if (entry) choose(ui.decisionId, entry.key);
     }
     function applySel() {
       if (!current) return;
@@ -538,7 +553,7 @@ export default {
         const on = c.dataset.o === ui.sel;
         c.classList.toggle('is-sel', on);
         const b = c.querySelector('.dc-pick');
-        if (b && !c.classList.contains('picked') && !c.classList.contains('out')) b.classList.toggle('pri', on);
+        if (b && !b.disabled && !c.classList.contains('picked') && !c.classList.contains('out')) b.classList.toggle('pri', on);
       }
     }
 
@@ -548,10 +563,10 @@ export default {
     }
 
     async function choose(did, oid) {
-      if (settling) { settling.skip(); return; }
+      if (settling) { skipPlayback(); return; }
       const d = decisionById(did);
       const o = d?.options.find((x) => x.id === oid);
-      if (!d || !o) return;
+      if (!d || !o || !view().path.some((item) => item.id === did)) return;
       const ov = view().options.get(did)?.find((x) => x.option.id === oid);
       const card = current?.cards.find((c) => c.dataset.o === oid);
       if (ov?.ruledOut) {
@@ -561,28 +576,31 @@ export default {
       }
       const m = chooseMode(env, d);
       if (m.kind === 'locked') { toast(m.why, { quiet: true }); return; }
-      if (m.kind === 'propose') { await propose(d, o); return; }
+      if (m.kind === 'propose') { current?.player.play(oid); await propose(d, o); return; }
       const before = record();
-      if (before.choices[did]?.option === oid) { advance(did); return; }
-
-      // the choice settles in: the picked Then lifts and marks, the others step back
-      rush(current?.el);
       let skip;
       const skipped = new Promise((r) => { skip = r; });
-      settling = { skip };
+      settling = { skip, pick: oid };
+      const playback = current?.player.play(oid);
+      const changed = before.choices[did]?.option !== oid;
+      const rec = changed ? await actions.applyOp('choose', did, oid) : before;
+      if (disposed) return;
+      if (!rec) { settling = null; canvasKey = ''; paint(true); return; }
+      undoneToast(before, rec, did);
+      paintOutline('decision'); paintDock('decision'); // its Then lands in the spec tree
+      await playback;
+      if (disposed) return;
       if (current) {
-        for (const c of current.cards) { c.classList.toggle('picked', c === card); c.classList.toggle('aside', c !== card); c.classList.remove('is-sel'); }
+        for (const c of current.cards) {
+          c.classList.toggle('picked', c === card);
+          c.classList.toggle('aside', c !== card && !c.hasAttribute('data-draft'));
+          c.classList.remove('is-sel');
+        }
         card?.classList.add('settle');
         current.wires();
       }
-      const rec = await actions.applyOp('choose', did, oid);
-      if (!rec) { settling = null; canvasKey = ''; paint(true); return; }
-      undoneToast(before, rec, did);
-      const row = outline.querySelector(`[data-d="${CSS.escape(did)}"]`);
-      row?.classList.add('dc-landed');
-      paintOutline('decision'); paintDock('decision');
-      outline.querySelector(`[data-d="${CSS.escape(did)}"]`)?.classList.add('dc-landed');
-      await Promise.race([wait(560), skipped]);
+      if (!reducedMotion()) await Promise.race([wait(420), skipped]);
+      if (disposed) return;
       settling = null;
       advance(did);
     }
@@ -593,9 +611,9 @@ export default {
       if (next) { ui.view = 'decision'; ui.decisionId = next.id; }
       else { ui.view = 'auto'; ui.decisionId = did; }
       const leaving = current?.el;
-      if (leaving && next) {
+      if (leaving && next && !reducedMotion()) {
         leaving.animate?.([{ opacity: 1, filter: 'blur(0)', transform: 'none' }, { opacity: 0, filter: 'blur(8px)', transform: 'translateX(-28px)' }], { duration: 200, easing: 'ease-in', fill: 'forwards' });
-        setTimeout(() => paint(), 150);
+        setTimeout(() => { if (!disposed) paint(); }, 150);
       } else paint();
     }
 
@@ -633,49 +651,63 @@ export default {
       if (!pins.toggle()) commentSelected();
     }
     function replay() {
-      if (mode() !== 'decision') return;
-      canvasKey = '';
-      ui.sel = null;
-      paintCanvas('decision', true);
-      paintRight('decision');
+      if (mode() !== 'decision' || settling) return;
+      clearSelection();
+      canvas.scrollTo({ left: 0, top: 0, behavior: 'instant' });
+      current?.player.play(null, { again: true });
+    }
+
+    function skipPlayback() {
+      const playing = current?.player.playing;
+      if (playing) current.player.stop({ land: true });
+      settling?.skip();
+      return Boolean(playing || settling);
     }
 
     // ---------- keys ----------
     const steps = () => settings().playbook?.steps ?? ['brief', 'research', 'decide', 'scope', 'layout', 'spec', 'backlog'];
     for (let n = 1; n <= 9; n++) {
-      frame.onCleanup(keys(String(n), () => {
+      frame.onCleanup(keys(String(n), (e) => {
+        if (e.repeat) return;
         const m = mode();
         if (m === 'facts') {
           const f = currentFact(env);
+          if (f?.kind === 'platforms' && !record().handoff) { toggleTargetByIndex(env, n - 1); return; }
           if (f && f.answers[n - 1] && !record().handoff) { pickAnswer(f.id, f.answers[n - 1].id); return; }
         } else if (m === 'decision') {
-          const d = decisionById(ui.decisionId);
-          if (d?.options[n - 1]) {
-            if (settling) { settling.skip(); setTimeout(() => { const d2 = decisionById(ui.decisionId); if (d2?.options[n - 1]) choose(d2.id, d2.options[n - 1].id); }, 220); return; }
-            choose(d.id, d.options[n - 1].id); return;
-          }
+          const entry = current?.entries[n - 1];
+          if (entry) selectOption(entry.key);
+          return;
         }
         if (steps()[n - 1]) frame.go(steps()[n - 1]);
       }));
     }
     frame.onCleanup(keys('Enter', (e) => {
       const t = e.target;
-      if (t?.closest?.('button, a[href], [role="radio"]') && !t.classList?.contains('dc-opt')) { t.click(); return; }
       const m = mode();
+      if (m === 'decision' && (e.repeat || skipPlayback())) return;
+      const control = t?.closest?.('button, a[href], [role="radio"]');
+      if (control) { if (!e.repeat) control.click(); return; }
       if (m === 'facts') { const f = currentFact(env); if (f) factPrimary(f.id); }
       else if (m === 'decision') {
-        if (settling) { settling.skip(); return; }
-        if (ui.sel) choose(ui.decisionId, ui.sel);
+        const focused = t?.closest?.('.dc-opt')?.dataset.o;
+        if (focused && !ui.sel) selectOption(focused);
+        else if (ui.sel) commitOption(ui.sel);
       } else if (m === 'done') frame.go('scope');
     }));
+    const skipSpace = (e) => {
+      if (e.key !== ' ' || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey ||
+          e.target.closest?.('input, textarea, select, [contenteditable]') || document.querySelector('.dlg-scrim')) return;
+      if (skipPlayback()) e.preventDefault();
+    };
+    document.addEventListener('keydown', skipSpace);
+    frame.onCleanup(() => document.removeEventListener('keydown', skipSpace));
     const moveSel = (dir) => {
       if (mode() !== 'decision') return;
-      const d = decisionById(ui.decisionId);
-      const i = d.options.findIndex((o) => o.id === ui.sel);
-      const j = i < 0 ? (dir > 0 ? 0 : d.options.length - 1) : Math.max(0, Math.min(d.options.length - 1, i + dir));
-      ui.sel = d.options[j].id;
-      applySel(); paintRight('decision');
-      current?.cards[j]?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+      const entries = current?.entries ?? [];
+      const i = entries.findIndex((entry) => entry.key === ui.sel);
+      const j = i < 0 ? (dir > 0 ? 0 : entries.length - 1) : Math.max(0, Math.min(entries.length - 1, i + dir));
+      if (entries[j]) selectOption(entries[j].key);
     };
     const moveDecision = (dir) => {
       const path = view().path;
@@ -701,7 +733,7 @@ export default {
       if (ctx.drawer.isOpen) { ctx.drawer.close(); return; }
       if (document.querySelector('.shell.left-open')) { frame.closeLeft(); return; }
       if (ui.thread) { ui.thread = null; paintRight(mode()); return; }
-      if (ui.sel) { ui.sel = null; applySel(); paintRight(mode()); return; }
+      if (ui.sel) { clearSelection(); return; }
       if (ui.line) { ui.line = null; paint(true); }
     }, { inFields: true }));
 

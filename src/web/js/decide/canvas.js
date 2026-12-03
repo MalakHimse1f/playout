@@ -4,7 +4,10 @@
 import * as R from '/core/record.js';
 import { footingTag, h, icon } from '../ui.js';
 import { flagName, targetName } from '../steps/common.js';
-import { arrive, drawnIn, frameEl, frameWidth, markers, orth, underFor } from './draw.js';
+import { drawnIn, frameEl, frameWidth, markers, orth, underFor } from './draw.js';
+import { decisionPlayback } from './playback.js';
+import { drawnAction, startingWire } from './scene.js';
+import { draftOptions, settledDraft } from './versions.js';
 import { HOW_NAME, STATE_NAME, effectChip, effectLine, range, short } from './words.js';
 import { badge, threadsOfDecision, threadsOn } from './threads.js';
 
@@ -25,11 +28,8 @@ export function chooseMode(env, decision) {
   return { kind: 'choose' };
 }
 
-/**
- * The decision's play area. Returns { el, play(), wires() }.
- * `opts.play`: run the play-out (Given, When, the wires, then every Then).
- */
-export function decisionCanvas(env, decision, { play = false, height = 360, avail = 0 } = {}) {
+/** The frames, wires and player for one decision. */
+export function decisionCanvas(env, decision, { canvas, height = 360, avail = 0, onPlayback } = {}) {
   const view = env.view();
   const record = view.record;
   const settings = env.settings();
@@ -48,6 +48,7 @@ export function decisionCanvas(env, decision, { play = false, height = 360, avai
   const isScreen = decision.kind === 'screen';
   const proposedIdx = decision.options.findIndex((o) => o.id === decision.proposed);
   const proposed = decision.options[proposedIdx];
+  const drafts = draftOptions(record, decision);
 
   // ---------- the header: which decision, why it is the team's, what research proposes ----------
   const head = h('header.dc-dh',
@@ -67,26 +68,38 @@ export function decisionCanvas(env, decision, { play = false, height = 360, avai
 
   // ---------- Given and When ----------
   const givenText = safe(() => R.given(record, decision), decision.given);
-  const given = h('section.card.dc-gw.dc-given', { data: { beat: 'given' } }, h('div.dc-gw-k', 'Given'), h('p', givenText));
-  const when = h('section.card.dc-gw.dc-when', { data: { beat: 'when' } }, h('div.dc-gw-k', 'When'), h('p', decision.when));
+  const before = isScreen ? startingWire(record, view.path, decision) : null;
+  const setupWidth = Math.min(166, avail ? Math.max(70, (avail - 96) / 2) : 166);
+  const setupPicture = (action) => {
+    const drawing = before ? frameEl(where.target, where.state, before, { height, maxWidth: setupWidth }) : icon(action ? 'arrow' : 'kit');
+    const target = action && before ? drawnAction(drawing, decision) : null;
+    target?.classList.add('dc-action-target');
+    const trigger = target ? h('i.dc-trigger', { attrs: { 'aria-hidden': 'true' } }) : null;
+    return h(`div.dc-scene${before ? '' : '.dc-scene-system'}`, { attrs: { 'aria-hidden': 'true' } }, drawing, trigger);
+  };
+  const given = h('section.card.dc-gw.dc-given', { data: { beat: 'given' } }, h('div.dc-gw-k', 'Given'), h('p', givenText), setupPicture(false));
+  const when = h('section.card.dc-gw.dc-when', { data: { beat: 'when' } }, h('div.dc-gw-k', 'When'), h('p', decision.when), setupPicture(true));
   const setup = h('div.dc-setup', given, when);
 
   // ---------- one column per Then ----------
   // Each Then gets an equal share of what the canvas has beside (or under) Given and When, so wide frames fit.
   // The numbers follow the layout in decide.css: padding, the setup column and the gaps at each container width.
-  const n = decision.options.length;
-  const thensW = !avail ? null : avail > 900 ? avail - 342 : avail > 760 ? avail - 264 : avail - 32;
+  const entries = [...decision.options.map((option) => ({ key: option.id, option })), ...drafts];
+  const n = entries.length;
+  const thensW = !avail ? null : avail > 900 ? avail - 504 : avail > 760 ? avail - 462 : avail - 32;
   const per = thensW ? Math.floor((thensW - (avail > 760 ? 22 : 14) * (n - 1)) / n) : null;
   const baseMax = isScreen && where.target === 'duo' && /open/.test(where.state) ? 440 : 300;
   const maxW = per ? Math.max(190, Math.min(baseMax, per - 26)) : baseMax;
-  const cards = decision.options.map((o, j) => {
-    const v = opts[j] ?? {};
+  const cards = entries.map(({ key, option: o, thread, version }, j) => {
+    const draft = thread && version;
+    const authored = version ?? settledDraft(record, decision.id, o.id);
+    const v = draft ? safe(() => R.optionView(record, decision, o), {}) : opts[j] ?? {};
     const cost = v.cost ?? o.cost;
     const ruled = v.ruledOut;
     const fw = isScreen && o.wire ? frameWidth(where.target, where.state, o.wire, height, maxW) : 0;
     const width = Math.max(isScreen ? fw + 26 : 0, per ? Math.max(216, Math.min(262, per)) : 262);
-    const optThreads = threadsOn(record, 'option', `${decision.id}/${o.id}`);
-    const priced = record.prices[`${decision.id}/${o.id}`];
+    const optThreads = draft ? [] : threadsOn(record, 'option', `${decision.id}/${o.id}`);
+    const priced = draft ? null : record.prices[`${decision.id}/${o.id}`];
     const states = o.states ?? [];
     const fx = (o.effects ?? []);
 
@@ -96,6 +109,7 @@ export function decisionCanvas(env, decision, { play = false, height = 360, avai
       h('span.dc-cost', { title: [range(cost, unit), cost.basis].filter(Boolean).join('. ') }, short(cost.n, unit)));
 
     const tags = h('div.dc-tags',
+      authored ? h('span.tag', `Drafted by ${authored.author === 'agent' ? 'an agent' : authored.author}`) : null,
       v.proposed ? h('span.tag', 'proposed') : null,
       o.thin ? h('span.tag', { title: 'The thinnest option that still works' }, 'thinnest') : null,
       o.builds_on ? h('span.tag', { title: `Can be built on “${decision.options.find((x) => x.id === o.builds_on)?.name}” later` }, 'builds on ' + (decision.options.find((x) => x.id === o.builds_on)?.name ?? o.builds_on)) : null,
@@ -125,25 +139,25 @@ export function decisionCanvas(env, decision, { play = false, height = 360, avai
         states.length ? [h('dt', 'States'), h('dd', h('ul.dc-states', states.map((st) => h('li', h('b', STATE_NAME[st.s] ?? st.s), ' ', st.how === 'then' ? st.text : `${st.text} (${HOW_NAME[st.how] ?? st.how})`))))] : null,
         fx.length ? [h('dt', 'Effects'), h('dd', h('ul.dc-fx', fx.map((e) => h('li', effectLine(e, look)))))] : null));
 
-    const isChosen = chosen === o.id;
+    const isChosen = !draft && chosen === o.id;
     const btnLabel = ruled ? 'Ruled out' : isChosen ? 'Chosen' : mode.kind === 'propose' ? `Propose ${j + 1}` : mode.kind === 'locked' ? 'Locked' : `Choose ${j + 1}`;
     const foot = h('div.dc-opt-f',
-      h('button.btn.sm.dc-pick', {
+      draft ? h('button.btn.sm.dc-pick', { type: 'button', onclick: (e) => { e.stopPropagation(); env.openThread(thread.id); } }, 'Open version') : h('button.btn.sm.dc-pick', {
         type: 'button',
         disabled: Boolean(ruled) || mode.kind === 'locked' || !onPath,
-        class: { pri: !ruled && !isChosen && env.ui.sel === o.id, on: isChosen },
+        class: { pri: !ruled && !isChosen && env.ui.sel === key, on: isChosen },
         onclick: (e) => { e.stopPropagation(); env.choose(decision.id, o.id); },
-      }, isChosen ? icon('ok') : null, btnLabel, !ruled && !isChosen && mode.kind !== 'locked' ? h('kbd', String(j + 1)) : null),
-      h('button.icon-btn.dc-cmt', { type: 'button', title: 'Comment on this option', attrs: { 'aria-label': `Comment on ${o.name}` }, onclick: (e) => { e.stopPropagation(); env.commentOn({ kind: 'option', ref: `${decision.id}/${o.id}` }, `${decision.title}: ${o.name}`); } }, icon('plus')));
+      }, isChosen ? icon('ok') : null, btnLabel, !ruled && !isChosen && mode.kind !== 'locked' ? h('kbd', 'Enter') : null),
+      draft ? null : h('button.icon-btn.dc-cmt', { type: 'button', title: 'Comment on this option', attrs: { 'aria-label': `Comment on ${o.name}` }, onclick: (e) => { e.stopPropagation(); env.commentOn({ kind: 'option', ref: `${decision.id}/${o.id}` }, `${decision.title}: ${o.name}`); } }, icon('plus')));
 
     const card = h('article.dc-opt', {
-      data: { o: o.id, i: j },
+      data: { o: key, i: j, draft: draft ? '' : null },
       tabIndex: 0,
       style: { width: `${Math.round(width)}px`, '--j': j },
-      class: { proposed: v.proposed, picked: isChosen, aside: Boolean(chosen) && !isChosen, out: Boolean(ruled), 'is-sel': env.ui.sel === o.id },
+      class: { proposed: v.proposed, picked: isChosen, aside: Boolean(chosen) && !isChosen && !draft, out: Boolean(ruled), 'is-sel': env.ui.sel === key },
       attrs: { 'aria-label': `Option ${j + 1}: ${o.name}, ${short(cost.n, unit)}${ruled ? ', ruled out' : ''}${isChosen ? ', chosen' : ''}` },
-      onclick: () => env.selectOption(o.id),
-      onkeydown: (e) => { if (e.key === 'Enter' && e.target === card) { e.preventDefault(); e.stopPropagation(); env.choose(decision.id, o.id); } },
+      onclick: (e) => { if (!e.target.closest('button, a')) env.selectOption(key, { mouse: e.pointerType === 'mouse' }); },
+      ondblclick: (e) => { if (!e.target.closest('button, a') && env.ui.sel === key && !env.pinning()) env.commitOption(key); },
     },
     isChosen ? h('i.dc-check', icon('ok')) : null,
     top, tags,
@@ -153,14 +167,14 @@ export function decisionCanvas(env, decision, { play = false, height = 360, avai
     return card;
   });
 
-  const thens = h('div.dc-thens', cards);
+  const ghost = env.drafting(decision.id) ? h('div.dc-draft-ghost', h('i.job-dot'), 'Drafting a version') : null;
+  const thens = h('div.dc-thens', cards, ghost);
   const svg = h('svg.wires.dc-wires', { attrs: { 'aria-hidden': 'true' } });
   const play_ = h('div.dc-play', svg, setup, thens);
   const el = h('div.dc-stage', { data: { d: decision.id } }, head, play_);
 
   // ---------- the wires: When to a bus above the Thens, then down into each ----------
-  let drawn = false;
-  function wires(animate = false) {
+  function wires(animate) {
     if (!el.isConnected) return;
     if (!play_.offsetWidth) return;
     // layout boxes, not painted ones: the cards may still be arriving
@@ -169,40 +183,32 @@ export function decisionCanvas(env, decision, { play = false, height = 360, avai
       while (n && n !== play_) { x += n.offsetLeft; y += n.offsetTop; n = n.offsetParent; }
       return { left: x, top: y, width: el.offsetWidth, height: el.offsetHeight, right: x + el.offsetWidth, bottom: y + el.offsetHeight };
     };
-    const w = box(when);
+    const g = box(given), w = box(when);
     const rects = cards.map(box);
     const top = Math.min(...rects.map((r) => r.top));
     const busY = top - 16;
     const side = rects.length && rects[0].left > w.right - 4;
     const start = side ? [w.right, w.top + w.height / 2] : [w.left + w.width / 2, w.bottom];
-    const paths = rects.map((r, j) => {
+    const path = (points, style, key) => {
+      const draw = animate === key;
+      return h('path', { d: orth(points), class: `${style}${draw ? ' draw' : ''}`, pathLength: draw ? '1' : undefined, 'marker-end': `url(#dcw-${style === 'dim' || style === 'pend' ? 'g' : 'h'})` });
+    };
+    const visible = (el) => !el.classList.contains('dc-beat-wait');
+    const lead = path([[g.right, g.top + 30], [w.left - 4, w.top + 30]], visible(when) ? '' : 'pend', 'when');
+    const paths = rects.flatMap((r, j) => {
+      if (!visible(cards[j])) return [];
       const cx = r.left + r.width / 2;
       const pts = side
         ? [start, [start[0] + 22, start[1]], [start[0] + 22, busY], [cx, busY], [cx, top - 5]]
         : [start, [start[0], busY], [cx, busY], [cx, top - 5]];
-      const st = cards[j].classList.contains('out') ? 'pend' : chosen && chosen !== decision.options[j].id ? 'dim' : '';
-      return h('path', {
-        d: orth(pts),
-        class: `${st}${animate ? ' draw' : ''}`,
-        pathLength: animate ? '1' : undefined,
-        style: animate ? `--at:${260 + j * 110}ms` : undefined,
-        'marker-end': `url(#dcw-${st ? 'g' : 'h'})`,
-      });
+      const card = cards[j];
+      const st = card.classList.contains('out') ? 'pend' : card.classList.contains('aside') ? 'dim' : '';
+      return path(pts, st, card.dataset.o);
     });
-    svg.replaceChildren(markers('dcw'), ...paths);
-    drawn = true;
+    svg.replaceChildren(markers('dcw'), lead, ...paths);
   }
 
-  function playOut() {
-    const items = [...head.children];
-    items.forEach((x, i) => arrive(x, i * 35, { y: 8, blur: 6 }));
-    arrive(given, 80, { x: -16, y: 0, blur: 12 });
-    arrive(when, 260, { x: -16, y: 0, blur: 12 });
-    cards.forEach((c, j) => arrive(c, 420 + j * 120, { y: 26, blur: 14, scale: 0.94, name: 'spring' }));
-    requestAnimationFrame(() => wires(true));
-  }
-
-  return { el, cards, play: playOut, wires: () => wires(false), get drawn() { return drawn; }, play_: play };
+  return { el, cards, entries, ghost, wires, player: decisionPlayback({ stage: el, canvas, given, when, cards, wires, onPlayback }) };
 }
 
 const safe = (fn, fallback) => { try { return fn(); } catch { return fallback; } };

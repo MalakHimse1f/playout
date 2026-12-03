@@ -322,6 +322,9 @@ function ground(report, out, ctx) {
   if (missing.length) report('catalog', `keep every kit entry and never rename one; missing: ${list(missing)}`);
   out.stack.forEach((line, i) => checkFooting(report, line, `stack[${i}]`, project));
   out.conventions.forEach((line, i) => checkFooting(report, line, `conventions[${i}]`, project));
+  (out.existing_screens ?? []).forEach((line, i) => checkFooting(report, line, `existing_screens[${i}]`, project));
+  for (const [k, line] of Object.entries(out.supports ?? {})) checkFooting(report, line, `supports.${k}`, project);
+  for (const [k, line] of Object.entries(out.fixed ?? {})) checkFooting(report, line, `fixed.${k}`, project);
   checkFooting(report, out.navigation, 'navigation', project);
   if (!out.footing_line.trim()) report('footing_line', 'write the one sentence that says what was read and what is assumed');
 }

@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import * as H from '../core/history.js';
 import * as R from '../core/record.js';
 import { printsObjects, renderSpec } from '../core/render.js';
 import { STAGES } from '../core/shapes.js';
@@ -15,7 +16,10 @@ import { BUILT_IN_TEMPLATES, TEMPLATE_PATH, stageShape, validate } from '../core
 import { orderProblem, runBuild } from './build.js';
 import { kitOwner, listKits, readKitRevision, resolveKit, kitMetadata, reviewKit, storeRevision, trialKit } from './component-kits.js';
 import { Busy, createJobs } from './jobs.js';
+import { COMMENT_CHARS, THREAD_TURNS, agentFailed, checkAgent, closeThread, helpAgentIn, loosens, openThread, readHelpAgent, replyInThread, runKitFeedback, threadsFor, withAgent, writeHelpAgent } from './assist.js';
 import { kitRequest, runKitProposal } from './kit-proposal.js';
+import { checkLayout, chosenComponent, layoutCheckKey, studioOptions, tryLayoutFixes } from './layout-studio.js';
+import { projectOutcomes } from './outcomes.js';
 import { machineFolders, visitorJson } from './mask.js';
 import { createFeature, exportOutputs, runPipeline, stagesBetween } from './pipeline.js';
 import { RESEARCH_MODE, buildPrompt, catalogFor } from './prompt.js';
@@ -301,6 +305,12 @@ function requireTemplate(dir, settings, name, text) {
 /** What only the server can hold a set-up proposal to: the template it names or writes has to work. */
 function proposalProblems(dir, { changes, template }) {
   let text = lf(readText(path.join(dir, '.playout', 'playout.json')) ?? '');
+  let before = {};
+  try {
+    before = JSON.parse(text || '{}');
+  } catch {
+    // a file that does not parse has nothing to widen
+  }
   let touched = false;
   for (const change of changes.filter((c) => c.file === 'playout.json')) {
     const next = edited(text, change);
@@ -317,6 +327,7 @@ function proposalProblems(dir, { changes, template }) {
   const proposed = template && TEMPLATE_PATH.test(template.path) ? [template.path] : [];
   const named = settings.playbook?.template;
   const problems = [];
+  if (touched) for (const wider of loosens(before, settings)) problems.push({ path: 'changes', msg: wider.msg });
   const unfounded = touched && allowanceProblem(dir, settings);
   if (unfounded) problems.push({ path: 'changes', msg: `${unfounded}, with a change to playout.json` });
   if (touched && named != null && !knownTemplate(dir, named, proposed)) {
@@ -359,7 +370,7 @@ function featureFiles(dir, id) {
   return found;
 }
 
-function featureLog(dir, id) {
+function logLines(dir, id) {
   const entries = [];
   for (const line of (readText(path.join(featureDir(dir, id), 'log.jsonl')) ?? '').split('\n')) {
     try {
@@ -368,8 +379,11 @@ function featureLog(dir, id) {
       // a line cut off by a crash is not an entry
     }
   }
-  return entries.slice(-LOG_LINES);
+  return entries;
 }
+
+// The last lines, each with `n`, its place in the whole log: what restoring a point names.
+const featureLog = (dir, id) => logLines(dir, id).map((line, n) => ({ ...line, n })).slice(-LOG_LINES);
 
 async function kits() {
   const { DV } = await import('../../kits/devices/devices.js');
@@ -399,6 +413,7 @@ const VERSION_SHAPE = {
 const ARG = {
   string: (v) => (typeof v === 'string' ? v : undefined),
   'string|null': (v) => (typeof v === 'string' || v === null ? v : undefined),
+  'string[]': (v) => (Array.isArray(v) && v.every((x) => typeof x === 'string') ? v : undefined),
   number: (v) => (Number.isFinite(v) ? v : undefined),
   boolean: (v) => (typeof v === 'boolean' ? v : undefined),
   comment: (v) =>
@@ -418,6 +433,8 @@ const needsEngineering = (record, [fact, answer]) => R.allFacts(record).find((f)
 const OPERATIONS = {
   confirmFact: { args: ['string', 'string'], lead: (record, args) => (needsEngineering(record, args) ? 'engineering' : 'product'), run: (r, [fact, answer], who) => R.confirmFact(r, fact, answer, who) },
   askFact: { args: ['string', 'string'], lead: 'product', run: (r, [fact, answer], who) => R.askFact(r, fact, answer, who) },
+  setTargets: { args: ['string[]'], lead: 'product', run: (r, [targets], who, settings) => R.setTargets(r, targets, who, settings) },
+  requestTarget: { args: ['string'], lead: 'product', run: (r, [target], who, settings) => R.requestTarget(r, target, who, settings) },
   choose: { args: ['string', 'string'], lead: 'product', run: (r, [decision, option], who) => R.choose(r, decision, option, who) },
   setSlice: { args: ['string', 'number'], lead: 'product', run: (r, [decision, slice], who) => R.setSlice(r, decision, slice, who) },
   setThin: { args: ['string', 'boolean'], lead: 'product', run: (r, [decision, thin], who) => R.setThin(r, decision, thin, who) },
@@ -432,6 +449,9 @@ const OPERATIONS = {
   // The lead gets no automatic seat here: which seat a backing counts for is the whole point of it.
   back: { args: ['string', 'string'], lead: null, run: (r, [comment, outcome], who) => R.back(r, comment, outcome, who) },
   settle: { args: ['string'], lead: 'product', run: (r, [comment], who) => R.settle(r, comment, who) },
+  restore: { args: ['number'], lead: 'product', run: (r, [n], who, _, lines) => H.restore(r, lines(), n, who) },
+  requestException: { args: [], lead: 'product', run: (r, _, who, settings) => H.requestException(r, who, settings) },
+  requestSignoff: { args: ['string', 'string', 'string'], lead: 'product', run: (r, [decision, option, flag], who, settings) => H.requestSignoff(r, decision, option, flag, who, settings) },
   handOff: { args: [], lead: 'product', run: (r, _, who, settings) => {
     if (r.kitTrial) throw conflict('End the component kit trial before handing off this feature.');
     return R.handOff(r, who, settings);
@@ -470,7 +490,7 @@ function operate(dir, featureId, person, body) {
   const { settings } = projectOf(dir);
   let result;
   try {
-    result = operation.run(record, args, actor(person.name, seat), settings);
+    result = operation.run(record, args, actor(person.name, seat), settings, () => logLines(dir, featureId));
   } catch (error) {
     if (error instanceof R.Refused) throw conflict(error.message);
     throw error;
@@ -747,8 +767,18 @@ function createApp({ share, deps }) {
     seat: person.seat ?? null,
     owner: person.role === 'owner',
     share: { on: sessions.on, ...(sessions.on && person.role === 'owner' ? { url: shareUrl() } : {}) },
+    // The agent the owner asks for help, saved on this machine: visitors never choose one.
+    ...(person.role === 'owner' ? { agent: readHelpAgent() } : {}),
     version: VERSION,
   });
+
+  const detect = async () => (deps.detectProviders ?? (await import('./runner/index.js')).detectProviders)();
+  /** The agent for one ask: the one picked in the dialog, else the owner's agent for help, else null (project routing). */
+  async function chosenAgent(body) {
+    if (body.agent === undefined && !readHelpAgent()) return null;
+    const found = await detect();
+    return body.agent !== undefined ? checkAgent(body.agent, found) : helpAgentIn(found);
+  }
 
   const fingerprint = (dir, feature) => sha(readText(path.join(featureDir(dir, feature), 'record.json')) ?? '').slice(0, 12);
 
@@ -814,6 +844,33 @@ function createApp({ share, deps }) {
       return { job: jobs.view(jobs.start(spec)) };
     } catch (error) {
       if (error instanceof Busy) throw conflict(error.message);
+      throw error;
+    }
+  }
+
+  /** The agent's turn in a kit comment thread. A failed or stopped turn says so in the thread, so it never hangs. */
+  function kitFeedbackJob(dir, project, p, person, threadId, agent) {
+    const routing = { ...project.settings.routing, 'kit-feedback': project.settings.routing?.['component-kit'] };
+    try {
+      return startJob({
+        scope: p, kind: 'kit-feedback', stage: 'kit-feedback', project: p, by: person.id,
+        request: { stage: 'kit-feedback', thread: threadId },
+        run: async (job) => {
+          try {
+            return await runKitFeedback({
+              project, projectDir: dir, routing: withAgent(routing, 'kit-feedback', agent), signal: job.signal,
+              deps: await jobDeps(job, {}, true),
+              onEvent: ({ stage, text }) => job.event('status', { stage, text }),
+              report: (entry, text) => job.event('usage', { stage: 'kit-feedback', text, entry }),
+            }, threadId);
+          } catch (error) {
+            agentFailed(dir, threadId, job.signal.aborted ? 'Stopped before answering.' : 'The agent could not answer. Reply again, or pick another agent.');
+            throw error;
+          }
+        },
+      });
+    } catch (error) {
+      agentFailed(dir, threadId, error.message);
       throw error;
     }
   }
@@ -884,6 +941,35 @@ function createApp({ share, deps }) {
       return shareState();
     },
 
+    async setHelpAgent({ body }) {
+      return { agent: writeHelpAgent(body.agent === null ? null : checkAgent(body.agent, await detect())) };
+    },
+
+    kitThreads({ params }) {
+      const threads = threadsFor(projectDirOf(params.p), params.k);
+      const running = runningOf({ project: params.p }).filter((j) => j.kind === 'kit-feedback');
+      return { threads, turns: THREAD_TURNS, chars: COMMENT_CHARS, jobs: running };
+    },
+
+    async openKitThread({ params, person, body }) {
+      const dir = projectDirOf(params.p);
+      const project = projectOf(dir);
+      const { kit } = await readKitRevision(project, params.k, deps.kitOptions);
+      const agent = await chosenAgent(body);
+      const thread = openThread(dir, kit, body.part, body.text, { by: person.name ?? null, seat: person.seat ?? null });
+      return { thread, ...kitFeedbackJob(dir, project, params.p, person, thread.id, agent) };
+    },
+
+    async kitThread({ params, person, body }) {
+      const dir = projectDirOf(params.p);
+      const who = { by: person.name ?? null, seat: person.seat ?? null };
+      if (body.action === 'accept' || body.action === 'withdraw') return { thread: closeThread(dir, params.t, body.action, who) };
+      if (body.action !== 'reply') throw bad('Reply, accept or withdraw.');
+      const agent = await chosenAgent(body);
+      const thread = replyInThread(dir, params.t, body.text, who);
+      return { thread, ...kitFeedbackJob(dir, projectOf(dir), params.p, person, thread.id, agent) };
+    },
+
     async providers({ res }) {
       const found = await (deps.detectProviders ?? (await import('./runner/index.js')).detectProviders)();
       // Where a tool is installed is the owner's folder too: a visitor gets its name.
@@ -901,6 +987,8 @@ function createApp({ share, deps }) {
 
     project: ({ params }) => projectDetail(projectDirOf(params.p)),
 
+    outcomes: ({ params }) => projectOutcomes(projectDirOf(params.p), params.p),
+
     projectKits({ params, person }) {
       return listKits(projectOf(projectDirOf(params.p)), person);
     },
@@ -916,17 +1004,18 @@ function createApp({ share, deps }) {
       return detail;
     },
 
-    proposeKit({ params, person, body }) {
+    async proposeKit({ params, person, body }) {
       const dir = projectDirOf(params.p);
       const project = projectOf(dir);
       if (body.kit !== undefined) return { id: storeRevision(project, body.kit) };
       const request = kitRequest(body);
       if (!request) throw bad('Give a kit request and a source or a text attachment up to 96 KB.');
+      const agent = await chosenAgent(body);
       return startJob({
         scope: params.p, kind: 'component-kit', stage: 'component-kit', project: params.p, by: person.id,
         request: { stage: 'component-kit' },
         run: async (job) => runKitProposal({
-          project, projectDir: dir, routing: project.settings.routing, signal: job.signal,
+          project, projectDir: dir, routing: withAgent(project.settings.routing, 'component-kit', agent), signal: job.signal,
           deps: await jobDeps(job, {}, true),
           onEvent: ({ stage, text }) => job.event('status', { stage, text }),
           report: (entry, text) => job.event('usage', { stage: 'component-kit', text, entry }),
@@ -1017,10 +1106,14 @@ function createApp({ share, deps }) {
       }));
     },
 
-    setup({ person, params, body }) {
+    async setup({ person, params, body }) {
       const dir = projectDirOf(params.p);
       const project = projectOf(dir);
       let { said, examples } = body;
+      const agent = await chosenAgent(body);
+      // Asked from one section of the settings: the agent is told which, so it changes that and nothing else.
+      const focus = typeof body.focus === 'string' && /^[\w ,.'&()/-]{1,80}$/.test(body.focus) ? body.focus : null;
+      if (focus && isText(said)) said = `About the "${focus}" settings only: ${said}`;
       const revision = settingsRevision(dir);
       let review;
       if (body.review === true) {
@@ -1048,7 +1141,7 @@ function createApp({ share, deps }) {
             projectDir: dir,
             project,
             revision,
-            routing: project.settings.routing ?? {},
+            routing: withAgent(project.settings.routing ?? {}, 'setup', agent),
             signal: job.signal,
             deps: await jobDeps(job, seen),
             onEvent: ({ type, text }) => job.event(type === 'agent' ? (seen.agent ?? 'status') : 'status', { text }),
@@ -1103,11 +1196,59 @@ function createApp({ share, deps }) {
         const resolved = resolveKit(project, record);
         if (resolved) componentKit = { ...kitMetadata(resolved), ...(resolved.status !== 'built-in' ? { kit: resolved.kit } : {}) };
       } catch (error) { kitProblem = error.message; }
-      return { record, componentKit, kitProblem, log: featureLog(dir, f), files: featureFiles(dir, f), jobs: runningOf({ project: p, feature: f }), ...(problem ? { problem } : {}) };
+      return { record, componentKit, studioOptions: studioOptions(project, record), layoutComponents: project.settings.layoutComponents ?? {}, kitProblem, log: featureLog(dir, f), files: featureFiles(dir, f), jobs: runningOf({ project: p, feature: f }), ...(problem ? { problem } : {}) };
     },
 
-    op(request) {
-      const { dir, p, f } = about(request);
+    async op(request) {
+      const { dir, p, f, project, record: before } = about(request);
+      const { op, args } = request.body;
+      if (op === 'layoutStudio' || op === 'layoutTrials') {
+        if (!Array.isArray(args) || args.length !== 1 || !isObject(args[0])) throw bad('Send one layout studio action.');
+        if (!before.stage.layout) throw conflict('Lay out the slice before adjusting it.');
+        const change = args[0];
+        const who = actor(request.person.name, request.person.seat);
+        const original = layoutCheckKey(before, project);
+        const prior = before.stage.layout.studio?.check;
+        const measuring = change.kind === 'check';
+        if (op === 'layoutStudio' && measuring && prior?.key === original && !prior.error) return { record: before };
+        if (!measuring && runningOf({ project: p, feature: f }).length) throw conflict('Wait for the feature job to finish before adjusting its layout.');
+        const app = change.kind === 'component' && change.save === 'app';
+        if (app && request.person.role !== 'owner') throw new HttpError(403, 'Only the project owner can save preferences for the app.');
+        try {
+          if (op === 'layoutTrials') return { fixes: await tryLayoutFixes(before, project, change, who, deps.layoutMeasure) };
+          const action = change.kind === 'component' ? { ...change, value: chosenComponent(before, project, change) } : change;
+          const appComponents = { ...project.settings.layoutComponents };
+          if (app) {
+            const key = `${change.platform}/${change.part}`;
+            if (action.value) appComponents[key] = { ...action.value, ...who };
+            else delete appComponents[key];
+          }
+          const settings = app ? { ...project.settings, layoutComponents: appComponents } : project.settings;
+          const candidate = measuring || app ? before : R.editLayout(before, action, who, settings).record;
+          const report = await checkLayout(candidate, { ...project, settings }, deps.layoutMeasure);
+          const fresh = readRecord(dir, f);
+          const current = projectOf(dir);
+          if (!fresh.stage.layout || layoutCheckKey(fresh, current) !== original ||
+            (!measuring && runningOf({ project: p, feature: f }).length)) throw conflict('The layout changed while it was measured. Read the new drawing and try again.');
+          if (app) {
+            const changeSet = prepareSettingsWrite(dir);
+            const config = JSON.parse(changeSet.files.get('playout.json'));
+            commitSettings(dir, changeSet, new Map([['playout.json', JSON.stringify({ ...config, layoutComponents: appComponents })]]), { who, via: 'file' });
+          }
+          const result = measuring || app ? { record: fresh } : R.editLayout(fresh, action, who, current.settings);
+          const layout = result.record.stage.layout;
+          layout.studio = { ...layout.studio, check: report };
+          saveRecord(dir, result.record, result.log);
+          announce(dir, p, f, request.person.name);
+          let exportProblem;
+          try { await exportOutputs(openContext(dir, f, { deps }), { pictures: false }); }
+          catch (error) { exportProblem = error.message; }
+          return { record: result.record, exportProblem, ...(app ? { layoutComponents: appComponents } : {}) };
+        } catch (error) {
+          if (error instanceof R.Refused) throw conflict(error.message);
+          throw error;
+        }
+      }
       const record = operate(dir, f, request.person, request.body);
       announce(dir, p, f, request.person.name);
       return { record };
@@ -1237,6 +1378,7 @@ function createApp({ share, deps }) {
   const routes = [
     ['GET', '/api/me', 'me.read', 'me'],
     ['POST', '/api/me', 'me.write', 'setMe'],
+    ['POST', '/api/me/agent', 'me.agent', 'setHelpAgent'],
     ['POST', '/api/join', 'join', 'join'],
     ['GET', '/api/share', 'share', 'share'],
     ['POST', '/api/share', 'share', 'setShare'],
@@ -1245,9 +1387,13 @@ function createApp({ share, deps }) {
     ['GET', '/api/projects', 'read', 'projects'],
     ['POST', '/api/projects', 'project.add', 'addProject'],
     ['GET', '/api/projects/:p', 'read', 'project'],
+    ['GET', '/api/projects/:p/outcomes', 'read', 'outcomes'],
     ['GET', '/api/projects/:p/kits', 'read', 'projectKits'],
     ['POST', '/api/projects/:p/kits', 'setup', 'proposeKit'],
     ['GET', '/api/projects/:p/kits/:k', 'read', 'kitRevision'],
+    ['GET', '/api/projects/:p/kits/:k/threads', 'read', 'kitThreads'],
+    ['POST', '/api/projects/:p/kits/:k/threads', 'setup', 'openKitThread'],
+    ['POST', '/api/projects/:p/kits/:k/threads/:t', 'setup', 'kitThread'],
     ['POST', '/api/projects/:p/kits/:k/review', 'project.write', 'reviewKitRevision'],
     ['POST', '/api/projects/:p/kits/:k/trial', 'project.write', 'trialKitRevision'],
     ['GET', '/api/projects/:p/history', 'read', 'settingsHistory'],

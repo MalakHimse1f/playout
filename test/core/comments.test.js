@@ -174,12 +174,13 @@ test('a pin on words, a card or a step keeps which it is, and no device', () => 
   assert.deepEqual(kept(on('scope', 'history'), spot('card', 'Scope card')), spot('card', 'Scope card'));
   assert.deepEqual(kept(on('decision', 'check-in'), spot('card', 'Scope card')), spot('card', 'Scope card'));
   assert.deepEqual(kept(on('decision', 'history'), spot('step', 'Step')), spot('step', 'Step'));
+  assert.deepEqual(kept(on('option', 'frequency/weekdays'), spot('step', 'Chosen days')), spot('step', 'Chosen days'));
 });
 
 test('a pin on words or a card is refused where there is no such thing', () => {
   for (const [target, p] of [
     [on('option', 'frequency/weekdays'), wording], [on('decision', 'history'), spot('then', 'x')], [on('screen', 'today'), spot('card', 'x')],
-    [on('option', 'frequency/weekdays'), spot('step', 'x')], [on('decision', 'history'), spot('elsewhere', 'x')], [on('decision', 'history'), spot('toString', 'x')],
+    [on('scope', 'history'), spot('step', 'x')], [on('decision', 'history'), spot('elsewhere', 'x')], [on('decision', 'history'), spot('toString', 'x')],
   ]) {
     assert.throws(() => say(target, 'x', eng, { pin: p })(fixture()), /A pin on words or a card/, `${target.kind} ${p.at}`);
   }

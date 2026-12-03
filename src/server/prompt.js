@@ -69,7 +69,7 @@ function need(record, stage) {
 }
 
 /** What was found about the project, without the catalog: stages that draw get that separately. */
-const groundFacts = (record, keys = ['footing_line', 'stack', 'navigation', 'conventions', 'risk_areas']) => pick(need(record, 'ground'), keys);
+const groundFacts = (record, keys = ['footing_line', 'stack', 'navigation', 'conventions', 'existing_screens', 'supports', 'fixed', 'risk_areas']) => pick(need(record, 'ground'), keys);
 
 function researchFacts(record) {
   const research = record.stage.research;
@@ -265,7 +265,7 @@ const INPUTS = {
       block('settled', settled(record)),
       block('states', await deviceStates(project, record, core)),
       block('catalog', catalogFor(project, record)),
-      block('ground', groundFacts(record, ['footing_line', 'navigation', 'conventions'])),
+      block('ground', groundFacts(record, ['footing_line', 'navigation', 'conventions', 'existing_screens', 'supports', 'fixed'])),
     ];
   },
 

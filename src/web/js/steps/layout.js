@@ -11,6 +11,9 @@ import { createCloseUp } from '../layout/closeup.js';
 import { takeJump } from '../layout/jump.js';
 import { blankFrame, builtOf, columns, scenarioIndex, scenarioOf, sizeOf } from '../layout/model.js';
 import { isTargetPose } from '../layout/poses.js';
+import { agentCheck, componentsPanel } from '../layout/studio.js';
+import { infoCard, infoCardDisclosure } from '../layout/info-card.js';
+import { layoutDeviceSwitches } from '../targets/picker.js';
 import { byException, readyWords } from '../layout/words.js';
 import { clear, dialog, enter, h, icon, keys, leave, menu, modKey, plural, reducedMotion, spring, swap } from '../ui.js';
 import { agentsLine } from './common.js';
@@ -46,6 +49,8 @@ export default {
     memory.set(frame.featureId, saved);
     let board = null, close = null, data = null, mode = null;
     let leftKey = '', rightKey = '', bannerKey = '';
+    let busy = false, checked = '', disposed = false;
+    const trials = new Map();
 
     const sub = h('p', 'Every screen on every device');
     const list = h('div.pane-b');
@@ -67,7 +72,8 @@ export default {
       const savedLayout = view?.record.stage.layout;
       if (!savedLayout) return null;
       const kit = s.feature?.componentKit;
-      const layout = kit?.kit && kit.status !== 'legacy' ? { ...savedLayout, componentKit: kit.kit, kitStatus: kitLabel(kit) } : savedLayout;
+      const layout = { ...savedLayout, appComponents: s.feature?.layoutComponents,
+        ...(kit?.kit && kit.status !== 'legacy' ? { componentKit: kit.kit, kitStatus: kitLabel(kit) } : {}) };
       const all = columns(view.record, s.project?.settings);
       const index = scenarioIndex(view);
       for (const k of saved.off) if (!all.some((c) => c.key === k)) saved.off.delete(k);
@@ -80,7 +86,30 @@ export default {
     }
 
     const forBoard = () => ({ ...data });
-    const forClose = () => ({ ...data, cols: data.all, screens: data.screens.length ? data.screens : data.layout.screens });
+    const forClose = () => ({ ...data, busy, cols: data.all, screens: data.screens.length ? data.screens : data.layout.screens });
+
+    async function studioAction(change, trialKey) {
+      if (busy) return;
+      busy = true;
+      paintStudioRight();
+      const reply = await actions.layoutStudio(change, { trial: Boolean(trialKey) });
+      if (trialKey && reply) trials.set(trialKey, reply.fixes);
+      if (!trialKey && change.kind !== 'check') trials.clear();
+      busy = false;
+      if (!disposed) paintStudioRight();
+    }
+
+    function paintStudioRight() {
+      if (disposed || !data) return;
+      rightKey = '';
+      if (close) close.update(forClose());
+      else paintRight();
+    }
+
+    const check = () => agentCheck(data, { busy, results: trials, check: () => studioAction({ kind: 'check' }),
+      open: (screen, col) => open(screen, col, { adjust: true, how: close ? 'replace' : 'push' }),
+      trial: (key, change) => studioAction(change, key), apply: studioAction });
+    const components = (platform) => componentsPanel(ctx, platform);
 
     const builtCount = (screen = null) => {
       const screens = screen ? [screen] : data.layout.screens;
@@ -125,7 +154,7 @@ export default {
     function paintLeft() {
       if (!data) { leftKey = ''; return paintLeftEmpty(); }
       const asked = data.layout.screens.map((x) => threadsOn(data.view.record, 'screen', x.id));
-      const key = JSON.stringify([data.layout.screens.map((x) => [x.id, x.name, x.route, x.scenarios]), data.filterKey, close?.screen, close?.col, builtCount(), data.layout.screens.map((x) => x.scenarios.map((id) => data.index.get(id)?.n)), asked.map((list) => list.map((c) => c.state))]);
+      const key = JSON.stringify([data.layout.screens.map((x) => [x.id, x.name, x.route, x.scenarios]), data.filterKey, data.view.record.targets ?? null, data.view.record.handoff?.at ?? null, close?.screen, close?.col, builtCount(), data.layout.screens.map((x) => x.scenarios.map((id) => data.index.get(id)?.n)), asked.map((list) => list.map((c) => c.state))]);
       if (key === leftKey) return;
       leftKey = key;
       const shownScreens = data.screens.length, total = data.layout.screens.length;
@@ -137,6 +166,16 @@ export default {
       const active = document.activeElement;
       const focused = list.contains(active) && active.matches(':focus-visible') ? active.dataset.k : null;
       clear(list,
+        layoutDeviceSwitches({
+          record: data.view.record, settings: state.get().project?.settings ?? {}, actions,
+          closeTarget: close ? close.col?.split('/')[0] : null,
+          onSelectDevice: (targetId) => {
+            const match = data.all.find((c) => c.target === targetId);
+            if (!match) return;
+            if (close) { close.show(forClose(), close.screen, match.key); place(close.screen, match.key); paintLeft(); }
+            else { saved.off.delete(match.key); filtersChanged(); }
+          },
+        }),
         h('h4', 'Target states'),
         h('div.ot', data.all.map((c) => {
           const on = close ? close.col === c.key : !saved.off.has(c.key);
@@ -175,6 +214,7 @@ export default {
       sub.textContent = 'Every screen on every device';
       foot.hidden = true;
       clear(list,
+        s.view ? layoutDeviceSwitches({ record: s.view.record, settings: s.project?.settings ?? {}, actions }) : null,
         h('h4', 'Ships to'),
         all.length
           ? h('ul.lr', all.map((c) => h('li', h('b', c.device), h('span', c.label))))
@@ -216,8 +256,8 @@ export default {
       const { layout, view, index } = data;
       const n = builtCount();
       // Behind the choices, the thing to do is draw it again. Someone who cannot start that run now keeps the spec.
-      const redraw = line(view, 'layout')?.pass === false && s.me?.owner !== false && !running(s.job);
-      const key = JSON.stringify([layout, view.ready, saved.scenario, n, view.scenarios[1].map((x) => x.id), s.job?.state, redraw, s.me?.owner]);
+      const redraw = layoutBehind(view) && s.me?.owner !== false && !running(s.job);
+      const key = JSON.stringify([layout, view.ready, view.record.targets ?? null, saved.scenario, n, view.scenarios[1].map((x) => x.id), s.job?.state, redraw, s.me?.owner, busy, [...trials.keys()]]);
       if (key === rightKey) return;
       const first = rightKey === '';
       rightKey = key;
@@ -241,6 +281,8 @@ export default {
               title: c.screens ? 'Show only the screens of this scenario' : 'No screen shows this scenario',
             }, h('i.num', String(c.n)), h('span', c.title), h('em', c.screens ? plural(c.screens, 'screen') : 'no screen'))))
             : h('p', 'No scenario yet.')),
+        check(),
+        infoCardDisclosure(view.record, s.project?.settings),
         fixture.length ? h('div.sec', { style: { '--d': 2 } },
           h('h4', 'Sample data in the frames'),
           h('dl.kvl.ly-fix', fixture.map(([k, v]) => [h('dt', k), h('dd', fixtureText(v))]))) : null,
@@ -253,7 +295,9 @@ export default {
             ? `${n} of ${plural(layout.screens.length * data.all.length, 'frame')} have a screenshot of the built app. Open one to compare.`
             : 'No screenshot yet. After a build, a review runs the app and captures each route in each state.'),
           sheets().length ? h('ul.ly-sheets', sheets().map((p) => h('li', h('a.lk', { href: `/files/${encodeURIComponent(s.project.id)}/${encodeURIComponent(s.feature.id)}/${p.split('/').map(encodeURIComponent).join('/')}`, target: '_blank', rel: 'noopener' }, p.replace(/^compare\//, ''))))) : null),
-        h('div.sec-act', actsOf(redraw, s.job?.state === 'running' || s.me?.owner === false)));
+        h('div.sec-act', actsOf(redraw, s.job?.state === 'running' || s.me?.owner === false),
+          h('button.btn.wide', { type: 'button', onclick: () => board.adjust() }, 'Adjust this layout', h('kbd', 'E')),
+          h('button.lk', { type: 'button', onclick: () => components() }, 'Components and preferences')));
       right.scrollTop = scroll;
     }
 
@@ -270,6 +314,7 @@ export default {
 
     /** The comparison pages a review wrote (the per-frame ones are offered on the frame). */
     const sheets = () => data.files.filter((p) => /^compare\/(?!.*__).+\.(png|html|md)$/.test(p)).slice(0, 8);
+    const layoutBehind = (view) => /earlier choices|is on no screen|is not drawn for/.test(line(view, 'layout')?.detail ?? '');
 
     async function again() {
       const ok = await dialog({
@@ -289,7 +334,7 @@ export default {
       kitStatus.textContent = kit || '';
       const stale = line(s.view, 'layout');
       let kind = null;
-      if (data) kind = running(s.job) ? 'running' : broke(s.job) ? 'failed' : stale?.pass === false ? 'stale' : null;
+      if (data) kind = running(s.job) ? 'running' : broke(s.job) ? 'failed' : layoutBehind(s.view) ? 'stale' : null;
       const key = `${kind}|${kind === 'failed' ? s.job.error : kind === 'stale' ? stale.detail : kind === 'running' ? s.job.line : ''}`;
       if (key === bannerKey) return;
       const was = bannerKey.split('|')[0];
@@ -317,7 +362,7 @@ export default {
       const job = s.job;
       const phase = running(job) ? 'running' : broke(job) ? 'failed' : 'idle';
       const met = needsMet(view);
-      const key = JSON.stringify([phase, view.ready.filter((l) => NEEDS.some((n) => n.id === l.id)), view.has.decisions, phase === 'failed' ? job.error : '', job?.state, job?.stage, s.me?.owner, s.providers?.map((p) => p.available)]);
+      const key = JSON.stringify([phase, view.ready.filter((l) => NEEDS.some((n) => n.id === l.id)), view.has.decisions, view.record.targets ?? null, view.record.stage.ground ?? null, phase === 'failed' ? job.error : '', job?.state, job?.stage, s.me?.owner, s.providers?.map((p) => p.available)]);
       if (key === emptyKey) {
         const t = body.querySelector('.ly-eline');
         if (t && phase === 'running') t.textContent = job.line || 'Working';
@@ -372,7 +417,7 @@ export default {
       const note = phase !== 'running' && (met || onlyOver || phase === 'failed')
         ? h('p.ly-agents', !owner ? 'Only the owner of this Playout can start a run. Ask them to lay it out.' : busy ? 'Another run is going. This one can start when it ends.' : agentsLine(s.providers, s.project?.settings, 'layout'))
         : null;
-      const card = h('div.ly-empty-in', devices, h('div.ly-etext', h('h2', title), h('p', text)), extra, h('div.ly-acts', acts), note);
+      const card = h('div.ly-empty-in', devices, h('div.ly-etext', h('h2', title), h('p', text)), extra, h('div.ly-acts', acts), note, infoCard(view.record, s.project?.settings));
       const box = h('div.ly-empty.dots', card);
       if (changed) swap(body, box);
       else body.replaceChildren(box);
@@ -410,7 +455,7 @@ export default {
     }
 
     /** Opens a screen. `from`: the frame that was clicked. `history`: 'push', 'replace' or 'keep'. */
-    function open(screenId, colKey, { from = null, how = 'push' } = {}) {
+    function open(screenId, colKey, { from = null, how = 'push', adjust = false } = {}) {
       if (!data?.layout.screens.some((x) => x.id === screenId)) return;
       const key = isTargetPose(data.all, colKey) ? colKey : data.cols[0].key;
       const rect = from?.getBoundingClientRect() ?? null;
@@ -420,10 +465,11 @@ export default {
         board.el.classList.add('behind');
         board.el.inert = true;
         banners.hidden = true;
-        close = createCloseUp({ ctx, host: body, right, onBack: () => back(), onPlace: place });
+        close = createCloseUp({ ctx, host: body, right, onBack: () => back(), onPlace: place, studio: { check, apply: studioAction, components } });
         if (!reducedMotion()) close.el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: 'ease-out' });
       }
       close.show(forClose(), screenId, key, rect);
+      if (adjust) close.adjust();
       leftKey = '';
       paintLeft();
       close.el.querySelector('.ly-backbtn')?.focus({ preventScroll: true });
@@ -493,13 +539,22 @@ export default {
         paintLeft();
         return;
       }
+      const drawing = JSON.stringify([data.layout.screens, data.all.map(({ key }) => key), data.layout.componentKit]);
+      if (checked !== drawing && !busy) {
+        checked = drawing;
+        queueMicrotask(() => { if (!disposed && !busy) studioAction({ kind: 'check' }); });
+      }
       if (mode !== 'board') {
         const arrived = mode === 'empty';
         mode = 'board';
-        board = createBoard({ onOpen: (id, c, el) => open(id, c, { from: el }), tools: [countChip, scenarioBtn] });
+        const unfold = !saved.opened && !query() && data.all.some(({ target }) => ['duo', 'android-fold'].includes(target));
+        saved.opened = true;
+        board = createBoard({ unfold, onOpen: (id, c, el) => open(id, c, { from: el }),
+          onAdjust: (id, c, el) => open(id, c, { from: el, adjust: true }), tools: [countChip, scenarioBtn] });
         body.replaceChildren(board.el);
         paintTools();
         board.update(forBoard());
+        if (unfold) board.setMode('poses');
         board.enter();
         rightKey = leftKey = '';
         right.classList.remove('quiet');
@@ -521,7 +576,7 @@ export default {
       } else paintRight();
     }
 
-    state.select((s) => [s.view, s.feature?.files, s.job, s.project?.settings, s.me, s.providers], paint, { now: true });
+    state.select((s) => [s.view, s.feature?.files, s.feature?.layoutComponents, s.feature?.componentKit, s.job, s.project?.settings, s.me, s.providers], paint, { now: true });
 
     frame.onCleanup(keys('mod+Enter', () => {
       if (!close) (mode === 'empty' ? body : right).querySelector('[data-primary]:not([disabled])')?.click();
@@ -534,6 +589,7 @@ export default {
     }, { inFields: true }));
 
     return () => {
+      disposed = true;
       window.removeEventListener('popstate', onPop);
       close?.destroy();
       board?.destroy();

@@ -99,7 +99,7 @@ export function derive(record, settings = {}) {
   };
 }
 
-const settingsOf = (s) => s.project?.settings ?? {};
+const settingsOf = (s) => ({ ...s.project?.settings, ...(s.feature?.layoutComponents ? { layoutComponents: s.feature.layoutComponents } : {}) });
 const withRecord = (record) => (s) => ({ feature: { ...s.feature, record }, view: derive(record, settingsOf(s)) });
 
 // ---------- jobs ----------
@@ -271,6 +271,13 @@ export const actions = {
     set({ me: { ...state.me, name, seat } });
   },
 
+  /** The agent the owner asks for help, saved on this machine. null clears it. */
+  async setHelpAgent(agent) {
+    const { agent: saved } = await api.setHelpAgent(agent);
+    set({ me: { ...state.me, agent: saved } });
+    return saved;
+  },
+
   async loadProjects() {
     setIn('loading', 'projects', true);
     try {
@@ -323,8 +330,8 @@ export const actions = {
       const reply = await api.feature(projectId, featureId);
       const running = reply.jobs?.[0]; // one job per feature runs at a time
       set((s) => ({
-        feature: { id: featureId, record: reply.record, log: reply.log ?? [], files: reply.files ?? [], componentKit: reply.componentKit, kitProblem: reply.kitProblem },
-        view: derive(reply.record, settingsOf(s)),
+        feature: { id: featureId, record: reply.record, log: reply.log ?? [], files: reply.files ?? [], componentKit: reply.componentKit, studioOptions: reply.studioOptions, layoutComponents: reply.layoutComponents, kitProblem: reply.kitProblem },
+        view: derive(reply.record, { ...settingsOf(s), layoutComponents: reply.layoutComponents }),
         errors: { ...s.errors, feature: null },
         // A job heard of while this was loading came from the project's stream, so it is not this feature's.
         ...(running ? { job: trackJob(s.job, running, settingsOf(s)) } : switching ? { job: null } : {}),
@@ -358,7 +365,7 @@ export const actions = {
     try {
       const reply = await api.feature(p, f);
       if (state.feature?.id !== f) return;
-      set((s) => ({ feature: { ...s.feature, record: reply.record, log: reply.log ?? s.feature.log, files: reply.files ?? s.feature.files, componentKit: reply.componentKit, kitProblem: reply.kitProblem }, view: derive(reply.record, settingsOf(s)) }));
+      set((s) => ({ feature: { ...s.feature, record: reply.record, log: reply.log ?? s.feature.log, files: reply.files ?? s.feature.files, componentKit: reply.componentKit, studioOptions: reply.studioOptions, layoutComponents: reply.layoutComponents, kitProblem: reply.kitProblem }, view: derive(reply.record, { ...settingsOf(s), layoutComponents: reply.layoutComponents }) }));
     } catch (error) {
       console.warn('refresh failed:', sentence(error));
     }
@@ -391,6 +398,23 @@ export const actions = {
       const { record } = await api.op(p, f, op, args);
       set(withRecord(record));
       return record;
+    } catch (error) {
+      toast(sentence(error), { quiet: error instanceof ApiError && error.refused });
+      return null;
+    }
+  },
+
+  async layoutStudio(change, { trial = false } = {}) {
+    const p = state.project?.id, f = state.feature?.id;
+    if (!p || !f) return null;
+    try {
+      const reply = await api.op(p, f, trial ? 'layoutTrials' : 'layoutStudio', [change]);
+      if (!trial && state.project?.id === p && state.feature?.id === f) set((s) => {
+        const feature = { ...s.feature, record: reply.record, layoutComponents: reply.layoutComponents ?? s.feature.layoutComponents };
+        return { feature, view: derive(reply.record, settingsOf({ ...s, feature })) };
+      });
+      if (reply.exportProblem) toast(`Layout saved. ${reply.exportProblem}`);
+      return reply;
     } catch (error) {
       toast(sentence(error), { quiet: error instanceof ApiError && error.refused });
       return null;
