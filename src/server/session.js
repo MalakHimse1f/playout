@@ -29,6 +29,7 @@ export const PERMISSIONS = {
   'app.load': 'anyone', // the app's own files hold nothing of a project, and its signed-out screen has to show
   'me.read': 'key',
   'me.write': 'visitor',
+  'me.agent': 'owner', // the agent the owner asks for help, saved on this machine
   read: 'visitor', // projects, features, their files, jobs, events
   op: 'visitor', // comment, back, choose: record.js then rules by seat
   ask: 'visitor',
