@@ -5,11 +5,12 @@ import path from 'node:path';
 
 import { STAGES } from '../core/shapes.js';
 import { buildCall } from './build.js';
-import { CHECK_TIMEOUT_MS, runCommand } from './command.js';
+import { runProjectChecks, stopIfAsked } from './checks.js';
+import { runCommand } from './command.js';
 import { buildPrompt } from './prompt.js';
 import { folders, shotStates, writeScreensManifest } from './shots.js';
 import { askForShape, emit, now, recordRun, routeFor, summary, useCore, useSheets } from './stage.js';
-import { addMetric, isSource, readJson, repoFiles, replaceFolder, writeJson } from './store.js';
+import { isSource, readJson, repoFiles, replaceFolder, writeJson } from './store.js';
 
 export { folders, runCommand, shotStates, writeScreensManifest };
 
@@ -48,48 +49,6 @@ export async function drawPictures(ctx, { compare = false } = {}) {
   }
 }
 
-// ---------- the project's check commands ----------
-
-const CHECK_LABELS = { build: 'Build', test: 'Tests', screens: 'Screenshots' };
-const BUILD_FAILED = 'the build failed';
-
-/** One check's news, as a field of its own: a check is not a stage. `state` is running, passed, failed or not_run. */
-const emitCheck = (ctx, check, said) => ctx.onEvent?.({ type: 'check', stage: 'review', text: `${CHECK_LABELS[check.name]}${said}`, check });
-
-/** After a stop nothing further starts. The job, or the command line, reports the review as stopped. */
-function stopIfAsked(ctx) {
-  if (ctx.signal?.aborted) throw new Error('the review was stopped');
-}
-
-/**
- * The project's commands, one after the other. After a failed build the others are not started, since they
- * cannot pass without it: each is listed with `ok: null` and `not_run`, the reason.
- */
-async function runProjectChecks(ctx) {
-  const commands = ctx.project.settings.checks ?? {};
-  const layout = ctx.record.stage.layout;
-  const results = [];
-  for (const name of ['build', 'test', 'screens']) {
-    const configured = commands[name];
-    if (!configured || (name === 'screens' && !layout)) continue;
-    stopIfAsked(ctx);
-    if (name === 'screens') fs.rmSync(folders(ctx).shots, { recursive: true, force: true }); // never count an earlier run's pictures
-    if (results.some((r) => r.name === 'build' && !r.ok)) {
-      results.push({ name, cmd: configured, ok: null, not_run: BUILD_FAILED, code: null, ms: 0, timed_out: false, output: '' });
-      emitCheck(ctx, { name, state: 'not_run', command: configured, why: BUILD_FAILED }, ` not run: ${BUILD_FAILED}`);
-      continue;
-    }
-    const command = name === 'screens' ? `${configured} "${writeScreensManifest(ctx)}"` : configured;
-    emitCheck(ctx, { name, state: 'running', command: configured }, `: ${command}`);
-    const result = { name, ...(await runCommand(command, { cwd: ctx.project.repoDir, timeoutMs: commands.timeout_ms ?? CHECK_TIMEOUT_MS, signal: ctx.signal })) };
-    addMetric(ctx.projectDir, ctx.featureId, { stage: `check:${name}`, at: now(), ok: result.ok, ms: result.ms });
-    const state = result.ok ? 'passed' : 'failed';
-    emitCheck(ctx, { name, state, command: configured, ms: result.ms }, ` ${result.ok ? state : `failed (exit ${result.code})`} in ${Math.round(result.ms / 1000)} s`);
-    results.push(result);
-  }
-  return results;
-}
-
 // ---------- parts and screenshots ----------
 
 /**
@@ -126,7 +85,7 @@ function shotsReport(shotsDir, layout, notRun) {
 async function measure(ctx) {
   const layout = ctx.record.stage.layout;
   const checks = await runProjectChecks(ctx);
-  stopIfAsked(ctx);
+  stopIfAsked(ctx, 'review');
   if (layout) ctx.onEvent?.({ type: 'status', stage: 'review', text: 'comparing the parts and screens with the wireframes', step: 'compare' });
   return {
     checks,
@@ -178,19 +137,23 @@ export async function runChecks(ctx) {
   let result = { at: now(), ...(await measure(ctx)) };
   if (ctx.routing.review && result.parts && ctx.record.stage.plan) {
     const review = await reviewAgent(ctx, result);
-    stopIfAsked(ctx);
+    stopIfAsked(ctx, 'review');
     result.review = review;
     const findings = serious(review);
     if (ctx.routing.fix && findings.length) {
       const route = { ...routeFor(ctx, 'build'), ...ctx.routing.fix };
       const ids = ctx.record.stage.plan.orders.map((o) => o.id);
-      const call = await buildCall(ctx, ids, { route, stage: 'fix', findings });
-      stopIfAsked(ctx);
+      let after;
+      const call = await buildCall(ctx, ids, {
+        route, stage: 'fix', findings,
+        verify: async () => (after = await measure(ctx)).checks,
+      });
+      stopIfAsked(ctx, 'review');
       const { review: _, ...before } = result;
-      result = { at: now(), ...(await measure(ctx)), review, fix: { findings, ok: call.ok, reply: call.reply ?? null }, before };
+      result = { at: now(), ...(after ?? await measure(ctx)), review, fix: { findings, ok: call.ok, reply: call.reply ?? null, ...(call.verified ? { checks_run_by: 'Playout' } : {}) }, before };
     }
   }
-  stopIfAsked(ctx);
+  stopIfAsked(ctx, 'review');
   writeJson(path.join(folders(ctx).feature, 'review.json'), result);
   return result;
 }

@@ -316,6 +316,7 @@ const INPUTS = {
       block('fixture', layout.fixture),
       block('spec (context only)', core.renderSpec(record, project.settings)),
       extra.findings ? block('review findings to fix now', extra.findings) : null,
+      extra.checkFailures ? block('Playout check failures to fix now', extra.checkFailures) : null,
     ];
   },
 

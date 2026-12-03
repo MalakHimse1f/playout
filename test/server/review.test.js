@@ -165,6 +165,23 @@ test('with review and fix routed, serious findings get one build call and the ch
   assert.equal(result.checks.length, 3);
 });
 
+test('a restricted review fix is verified by the existing post-fix checks without another fix round', async (t) => {
+  const build = {
+    ...outputs.build, done: false, lines_met: true,
+    checks: [{ cmd: checks.build, ok: false, blocked: true, note: 'sandbox restriction' }],
+  };
+  const { ctx, agent, events } = await planned(t, {
+    routing: { review: {}, fix: {} }, script: { build },
+    files: { ...project, 'tools/test.mjs': '' },
+  });
+  const result = await runChecks(ctx);
+  assert.deepEqual(agent.calls.slice(-2).map((call) => call.stage), ['review', 'build']);
+  assert.equal(events.filter((event) => event.check?.name === 'build' && event.check.state === 'running').length, 2);
+  assert.equal(result.fix.ok, true);
+  assert.equal(result.fix.checks_run_by, 'Playout');
+  assert.equal(ctx.record.runs.at(-1).ok, true);
+});
+
 test('minor findings alone start no fix', async (t) => {
   const minor = { verdict: 'pass', findings: [{ ...outputs.review.findings[0], sev: 'minor' }], notes: [] };
   const { ctx, dir, id } = await planned(t, { script: { review: minor }, routing: { review: {}, fix: {} } });

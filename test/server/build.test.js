@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 
 import * as R from '../../src/core/record.js';
@@ -182,6 +184,140 @@ test('unattended, a check reported as failed or not run is settled by the progra
   // With a person there to answer, nothing is run for them: the report stops the build.
   const attended = await planned(t, { build, over: { checks }, files: passing });
   assert.equal((await runBuild(attended.ctx)).ok, false);
+});
+
+const BUILD = 'node build.mjs';
+const TEST = 'node test.mjs';
+const blocked = (cmd) => ({ cmd, ok: false, blocked: true, note: 'sandbox denied access to the simulator' });
+const pending = { ...outputs.build, done: false, lines_met: true, checks: [blocked(BUILD)] };
+const handoffChecks = { build: BUILD, test: TEST };
+const marked = (name) => `import fs from 'node:fs'; fs.appendFileSync('${name}', '.');`;
+const handoffReports = (ctx) => JSON.parse(readOut(ctx, 'out/builds.json'));
+
+test('an explicit handoff runs owner checks and takes the blocked screenshots before marking the order done', async (t) => {
+  const screens = 'node screens.mjs';
+  const { ctx, events, dir, calls } = await planned(t, {
+    over: { checks: { ...handoffChecks, screens } },
+    build: { ...pending, checks: [blocked(BUILD), blocked(`${screens} .playout/features/habit-tracker/out/screens-form.json`)] },
+    files: { 'build.mjs': marked('built'), 'test.mjs': marked('tested'), 'screens.mjs': `
+      import fs from 'node:fs';
+      const {out, screens, states} = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+      fs.mkdirSync(out, {recursive: true});
+      for (const {id} of screens) for (const {target, state} of states) fs.writeFileSync(out + '/' + id + '__' + target + '__' + state + '.png', 'picture');
+    ` },
+  });
+  const result = await runBuild(ctx, { orders: ['form'] });
+  assert.deepEqual(result.built, ['form'], result.stopped?.why);
+  assert.equal(calls().length, 1);
+  assert.equal(ctx.record.orders.form.state, 'done');
+  assert.match(ctx.record.runs.at(-1).note, /Playout ran the project checks/);
+  assert.ok(events.some((e) => e.type === 'stage-end' && /Playout ran the project checks/.test(e.text)));
+  assert.ok(readOut(ctx, 'log.jsonl').trim().split('\n').map(JSON.parse).some((e) => e.op === 'order-state' && e.by === 'playout'));
+  const [report] = handoffReports(ctx);
+  assert.equal(report.reply.done, false, 'keep the agent’s report intact');
+  assert.equal(report.checks_run_by, 'Playout');
+  assert.deepEqual(report.checks[0].map(({ name, ok }) => [name, ok]), [['build', true], ['test', true], ['screens', true]]);
+  assert.equal(fs.readFileSync(path.join(dir, 'tested'), 'utf8'), '.');
+  assert.equal(readOut(ctx, 'build-shots/form/habit-form__iphone__portrait.png'), 'picture');
+});
+
+test('a failed Playout check gives one fix agent the output and reruns the owner checks', async (t) => {
+  let repo;
+  const { ctx, calls, dir } = await planned(t, {
+    over: { checks: handoffChecks }, routing: { fix: { model: 'sonnet' } },
+    build: ({ prompt }) => {
+      if (prompt.includes('## Playout check failures')) fs.writeFileSync(path.join(repo, 'test.mjs'), marked('fixed'));
+      return reply(pending);
+    },
+    files: { 'build.mjs': marked('built'), 'test.mjs': "console.error('The date rule is wrong'); process.exit(3)" },
+  });
+  repo = dir;
+  const result = await runBuild(ctx, { orders: ['form'] });
+  assert.deepEqual(result.built, ['form'], result.stopped?.why);
+  assert.equal(calls().length, 2);
+  assert.equal(calls()[1].model, 'sonnet');
+  assert.match(calls()[1].prompt, /The date rule is wrong/);
+  assert.equal(result.entries[0].usage.total, usage.total * 2);
+  assert.equal(fs.readFileSync(path.join(dir, 'built'), 'utf8'), '..');
+  assert.deepEqual(handoffReports(ctx)[0].checks.map((checks) => checks.at(-1).ok), [false, true]);
+});
+
+test('still failing after one fix holds the order and shows the failure and skipped screenshots', async (t) => {
+  const { ctx, calls, events } = await planned(t, {
+    over: { checks: { ...handoffChecks, screens: 'node screens.mjs' } }, build: pending,
+    files: { 'build.mjs': "console.error('Broken build'); process.exit(7)" },
+  });
+  const result = await runBuild(ctx, { orders: ['form'], standIn: true });
+  assert.equal(calls().length, 2);
+  assert.equal(ctx.record.orders.form.state, 'held');
+  assert.match(result.stopped.why, /node build\.mjs failed \(exit 7\)\nBroken build/);
+  assert.equal(events.filter((e) => e.check?.name === 'screens' && /Screenshots not run: the build failed/.test(e.text)).length, 2);
+});
+
+test('a blocked screenshot command that makes no pictures is reported even when it exits zero', async (t) => {
+  const screens = 'node screens.mjs';
+  const { ctx, calls } = await planned(t, {
+    over: { checks: { build: BUILD, screens } },
+    build: { ...pending, checks: [{ cmd: BUILD, ok: true }, blocked(screens)] },
+    files: { 'build.mjs': '', 'screens.mjs': '' },
+  });
+  const result = await runBuild(ctx, { orders: ['form'] });
+  assert.equal(calls().length, 2);
+  assert.equal(ctx.record.orders.form.state, 'held');
+  assert.match(result.stopped.why, /Screenshots not taken: habit-form__iphone__portrait.png/);
+});
+
+test('an open question, an unmet line, and a claim found only in prose cannot authorize completion', async (t) => {
+  for (const [build, state] of [
+    [{ ...pending, questions: ['When is the cut-off?'] }, 'question'],
+    [{ ...pending, lines_met: false }, 'held'],
+    [{ ...pending, lines_met: undefined, summary: 'All lines are met.' }, 'held'],
+    [{ ...outputs.build, checks: [{ cmd: BUILD, ok: true }], questions: ['When is the cut-off?'] }, 'question'],
+  ]) {
+    const { ctx, dir } = await planned(t, { over: { checks: handoffChecks }, build, files: { 'build.mjs': marked('built') } });
+    assert.equal((await runBuild(ctx, { orders: ['form'] })).ok, false);
+    assert.equal(ctx.record.orders.form.state, state);
+    assert.equal(fs.existsSync(path.join(dir, 'built')), false);
+  }
+});
+
+test('an agent cannot add an executable check through a handoff', async (t) => {
+  const { ctx, dir } = await planned(t, {
+    over: { checks: handoffChecks }, build: { ...pending, checks: [blocked(`${BUILD} && node other.mjs`)] },
+    files: { 'build.mjs': marked('built'), 'other.mjs': marked('other') },
+  });
+  const result = await runBuild(ctx, { orders: ['form'] });
+  assert.equal(result.ok, false);
+  assert.match(result.stopped.why, /use the exact project check command/);
+  assert.equal(fs.existsSync(path.join(dir, 'other')), false);
+  assert.equal(fs.existsSync(path.join(dir, 'built')), false);
+});
+
+test('stopping a Playout check prevents further commands, an agent fix, and completion', async (t) => {
+  const { dir, open, calls } = await planned(t, {
+    over: { checks: handoffChecks }, build: pending,
+    files: { 'build.mjs': "setTimeout(() => {}, 60000)", 'test.mjs': marked('tested') },
+  });
+  const stop = new AbortController();
+  const ctx = open({ signal: stop.signal, onEvent: (e) => {
+    if (e.check?.state === 'running') setTimeout(() => stop.abort(), 100);
+  } });
+  await assert.rejects(runBuild(ctx, { orders: ['form'] }), /the build was stopped/);
+  assert.equal(calls().length, 1);
+  assert.equal(ctx.record.orders.form.state, 'draft');
+  assert.equal(fs.existsSync(path.join(dir, 'tested')), false);
+});
+
+test('Playout respects the owner check timeout and makes just one fix attempt', async (t) => {
+  const { ctx, calls } = await planned(t, {
+    over: { checks: { build: BUILD, timeout_ms: 100 } }, build: pending,
+    files: { 'build.mjs': 'setTimeout(() => {}, 60000)' },
+  });
+  const result = await runBuild(ctx, { orders: ['form'] });
+  assert.equal(calls().length, 2);
+  assert.equal(ctx.record.orders.form.state, 'held');
+  assert.match(result.stopped.why, /node build\.mjs timed out/);
+  assert.ok(handoffReports(ctx)[0].checks.every(([check]) => check.timed_out));
 });
 
 const hold = (ctx, id) => update(ctx, (record) => R.setOrderState(record, id, 'held', actor('Sam', 'engineering')));

@@ -2,6 +2,7 @@
 import path from 'node:path';
 
 import { STAGES } from '../core/shapes.js';
+import { checkFailure, runProjectChecks, stopIfAsked } from './checks.js';
 import { CHECK_TIMEOUT_MS, runCommand } from './command.js';
 import { buildPrompt } from './prompt.js';
 import { folders, fromRepo, writeScreensManifest } from './shots.js';
@@ -74,58 +75,118 @@ function commandsFor(ctx, label) {
 /**
  * The screenshot command as a build call runs it: with a file that lists the screens of its orders in every
  * state. Without it each agent has to work out the file for itself, and one that runs the command as written fails.
- * Null when the project has no such command the agent may run, or the orders have no screen.
+ * Playout can use the same manifest even when the command is unavailable to the agent.
  */
 function shotsFor(ctx, ids) {
   const command = ctx.project.settings.checks?.screens;
   const { layout, plan } = ctx.record.stage;
   const screens = [...new Set(plan.orders.filter((o) => ids.includes(o.id)).flatMap((o) => o.screens))];
-  if (!command || !PLAIN_COMMAND.test(command) || !layout || !screens.length) return null;
+  if (!command || !layout || !screens.length) return null;
   const name = (ids.length === 1 ? ids[0] : `${ids[0]}-and-${ids.length - 1}-more`).replace(/[^\w-]+/g, '-');
-  const file = fromRepo(ctx, writeScreensManifest(ctx, { screens, name }));
-  const folder = path.join(folders(ctx).buildShots, name);
+  const file = writeScreensManifest(ctx, { screens, name });
+  const out = path.join(folders(ctx).buildShots, name);
+  const relative = fromRepo(ctx, file);
   return {
-    command: `${command} ${/\s/.test(file) ? `"${file}"` : file}`,
-    folder: fromRepo(ctx, folder),
+    file, out,
+    command: `${command} ${/\s/.test(relative) ? `"${relative}"` : relative}`,
+    folder: fromRepo(ctx, out),
     // Pictures kept outside the repository are still the agent's to look at.
-    addDirs: path.relative(ctx.project.repoDir, folder).startsWith('..') ? [folder] : undefined,
+    addDirs: path.relative(ctx.project.repoDir, out).startsWith('..') ? [out] : undefined,
   };
 }
 
 /** One agent call that changes the repository for the given orders. */
-export async function buildCall(ctx, ids, { route, stage = 'build', findings } = {}) {
+async function askBuild(ctx, ids, { route, stage = 'build', findings, checkFailures }) {
+  stopIfAsked(ctx, stage);
   const started = Date.now();
   const core = await useCore(ctx);
   const label = `${stage} ${ids.join(', ')}`;
   // Calls run side by side, so each says its orders on its own events.
   const call = { ...ctx, about: { orders: ids } };
   const { build, test, screens } = ctx.project.settings.checks ?? {};
-  const projectChecks = [build, test, screens].filter(Boolean);
   const shots = shotsFor(ctx, ids);
+  const agentShots = screens && PLAIN_COMMAND.test(screens) ? shots : null;
+  const projectChecks = [build, test, screens, agentShots?.command].filter(Boolean);
   emit(call, 'stage-start', label, `${route.provider} ${route.model ?? ''} ${route.effort ?? ''}`.trim());
   const ask = await askForShape(call, {
     label,
     route,
-    ...(await buildPrompt('build', { project: ctx.project, record: ctx.record, core, extra: { orders: ids, findings, shots } })),
+    ...(await buildPrompt('build', { project: ctx.project, record: ctx.record, core, extra: { orders: ids, findings, checkFailures, shots: agentShots } })),
     shape: STAGES.build,
     check: (value) => core.checkStage('build', value, { commands: projectChecks }),
     tools: 'write',
     cwd: ctx.project.repoDir,
-    addDirs: shots?.addDirs,
+    addDirs: agentShots?.addDirs,
     commands: commandsFor(call, label),
     // The work is already on disk: a repair only has to restate the reply.
     repairTools: 'none',
     repairContext: false,
   });
-  const reply = ask.value;
-  const ok = ask.ok && reply.done;
-  const errors = reply && !reply.done ? [...ask.errors, `not done: ${reply.summary}`] : ask.errors;
-  const entry = recordRun(ctx, { stage, started, asks: [ask], ok, errors, note: `orders: ${ids.join(', ')}` });
+  return { started, ids, stage, call, label, ask, projectChecks };
+}
+
+const closedLines = (reply) => reply && !reply.questions.length && reply.lines_met !== false;
+const needsChecks = ({ ask, projectChecks }) => closedLines(ask.value) && ask.value.lines_met === true &&
+  ask.value.checks.some((check) => check.blocked && projectChecks.includes(check.cmd.trim()));
+
+function failedChecks(checks) {
+  const failed = checks.filter((c) => c.ok === false);
+  if (!failed.length && !checks.some((c) => c.ok)) return [{ reason: 'the project names no applicable checks', output: '' }];
+  return failed.map((c) => ({ reason: checkFailure(c), output: c.output }));
+}
+
+function saveBuild(ctx, build, { fix, checks = [], failure } = {}) {
+  const { started, ids, stage, call, label, ask } = build;
+  const last = fix?.ask ?? ask;
+  const reply = last.value;
+  const verified = checks.length > 0;
+  const ok = Boolean(closedLines(reply) && (verified ? !failure && (reply.done || reply.lines_met === true) : reply.done));
+  const asks = fix ? [ask, last] : [ask];
+  const errors = asks.flatMap((a) => a.errors);
+  if (!ok && reply) errors.push(`not done: ${reply.questions.join(' ') || reply.summary}`);
+  if (failure) errors.push(failure);
+  const note = verified ? '; Playout ran the project checks' : '';
+  const entry = recordRun(ctx, { stage, started, asks, ok, errors, note: `orders: ${ids.join(', ')}${note}` });
 
   const reports = path.join(featureDir(ctx.projectDir, ctx.featureId), 'out', 'builds.json');
-  writeJson(reports, [...readJson(reports, []), { at: now(), stage, orders: ids, reply: reply ?? null }]);
-  emit(call, 'stage-end', label, summary(entry));
-  return { ids, ok, valid: ask.ok, reply, entry };
+  writeJson(reports, [...readJson(reports, []), {
+    at: now(), stage, orders: ids, reply: ask.value ?? null,
+    ...(fix ? { fix: reply ?? null } : {}),
+    ...(verified ? { checks_run_by: 'Playout', checks } : {}),
+  }]);
+  emit(call, 'stage-end', label, `${summary(entry)}${verified ? '. Playout ran the project checks.' : ''}`);
+  return { ids, ok, valid: last.ok, reply, entry, failure, verified };
+}
+
+function announceChecks(build) {
+  emit(build.call, 'note', build.label, 'Playout is running the project checks after the agent reported a permission or sandbox restriction.');
+}
+
+const failureText = (failures) => failures.map(({ reason, output }) => [reason, output.trim().split('\n').slice(-3).join('\n')].filter(Boolean).join('\n')).join('\n');
+
+/** Review already has a fix round and its own verification pass. */
+export async function buildCall(ctx, ids, { verify, ...options }) {
+  const build = await askBuild(ctx, ids, options);
+  if (!verify || !needsChecks(build)) return saveBuild(ctx, build);
+  announceChecks(build);
+  const checks = await verify();
+  return saveBuild(ctx, build, { checks: [checks], failure: failureText(failedChecks(checks)) });
+}
+
+async function verifyBuild(ctx, build, route) {
+  if (!needsChecks(build)) return saveBuild(ctx, build);
+  announceChecks(build);
+  const run = () => runProjectChecks(build.call, { stage: 'build', shots: shotsFor(ctx, build.ids) });
+  const first = await run();
+  const failures = failedChecks(first);
+  if (!failures.length) return saveBuild(ctx, build, { checks: [first] });
+  if (!first.some((c) => c.ok === false)) return saveBuild(ctx, build, { checks: [first], failure: failureText(failures) });
+
+  const fix = await askBuild(ctx, build.ids, { route: { ...route, ...ctx.routing.fix }, stage: 'fix', checkFailures: failures });
+  stopIfAsked(ctx, 'build');
+  emit(build.call, 'note', build.label, 'Playout is running the project checks again after one fix round.');
+  const after = await run();
+  return saveBuild(ctx, build, { fix, checks: [first, after], failure: failureText(failedChecks(after)) });
 }
 
 // A call that built its orders and passed the project's checks, but says an order is not done: it has a
@@ -142,8 +203,10 @@ async function checksFail(ctx) {
   const commands = [build, test].filter(Boolean);
   if (!commands.length) return 'the project names no build or test command';
   for (const command of commands) {
+    stopIfAsked(ctx, 'build');
     const result = await runCommand(command, { cwd: ctx.project.repoDir, timeoutMs, signal: ctx.signal });
-    if (!result.ok) return `${command} failed${result.code === null ? '' : ` (exit ${result.code})`}`;
+    stopIfAsked(ctx, 'build');
+    if (!result.ok) return checkFailure(result);
   }
   return null;
 }
@@ -199,20 +262,28 @@ export async function runBuild(ctx, { orders: wanted, standIn = false } = {}) {
   ctx.onEvent?.({ type: 'status', stage: 'build', text: `${steps.flat().length} work order(s) in ${steps.length} step(s)`, build: { steps, left: result.skipped } });
 
   for (const batch of batches) {
-    const calls = await Promise.all(batch.map((ids) => buildCall(ctx, ids, { route })));
-    for (const call of calls) {
+    const pending = await Promise.all(batch.map((ids) => askBuild(ctx, ids, { route })));
+    const calls = [];
+    for (const build of pending) {
+      // Checks share the repository, build output, and possibly a simulator.
+      stopIfAsked(ctx, 'build');
+      const call = await verifyBuild(ctx, build, route);
+      calls.push(call);
       result.entries.push(call.entry);
       if (call.reply) {
         const state = call.ok ? 'done' : call.reply.questions.length ? 'question' : 'held';
         const question = call.reply.questions.join(' ');
-        for (const id of call.ids) update(ctx, (record) => core.setOrderState(record, id, state, actor('agent', 'agent'), question));
+        const who = actor(call.ok && call.verified ? 'playout' : 'agent', 'agent');
+        for (const id of call.ids) update(ctx, (record) => core.setOrderState(record, id, state, who, question));
+      } else if (call.verified) {
+        for (const id of call.ids) update(ctx, (record) => core.setOrderState(record, id, 'held', actor('agent', 'agent')));
       }
       if (call.ok) result.built.push(...call.ids);
     }
     // Unattended, a call that does not report its orders done is gone past when the work is sound: by its own
     // report, or else by the program running the build and the tests.
     const goneBy = new Set();
-    for (const call of standIn ? calls.filter((c) => !c.ok && c.valid) : []) {
+    for (const call of standIn ? calls.filter((c) => !c.ok && c.valid && !c.verified) : []) {
       const ids = call.ids.join(', ');
       let sound = builtButOpen(call) ? 'its checks passed' : null;
       if (!sound) {
@@ -228,7 +299,7 @@ export async function runBuild(ctx, { orders: wanted, standIn = false } = {}) {
     }
     const failed = calls.filter((c) => !c.ok && !goneBy.has(c));
     if (failed.length) {
-      const why = failed.map((c) => `${c.ids.join(', ')}: ${c.failure ? `${c.failure}. ` : ''}${c.reply ? c.reply.summary : c.entry.errors.at(-1)}`).join('; ');
+      const why = failed.map((c) => `${c.ids.join(', ')}: ${c.failure ? c.failure + (c.verified ? '\n' : '. ') : ''}${c.reply?.summary ?? c.entry.errors.at(-1)}`).join('; ');
       emit(ctx, 'note', 'build', `stopped: ${why}`);
       return { ...result, ok: false, stopped: { orders: failed.flatMap((c) => c.ids), why } };
     }
