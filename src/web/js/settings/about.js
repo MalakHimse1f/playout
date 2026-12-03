@@ -35,7 +35,7 @@ export function aboutSection(ctx) {
     const rules = p.repoAgentsMd;
     repaint(repoState,
       pending ? h('small', 'Checked when you save.')
-        : !saved ? note('No repository. Research says what it cannot know, and nothing can be built until one is set.', 'folder')
+        : !saved ? note('No folder. Research says what it cannot know, and nothing can be built until one is set.', 'folder')
           : p.hasRepo ? h('small', 'Folder found.')
             : note('That folder does not exist. Research reads nothing until it does.', 'folder'),
       rules && !pending ? h('details.sx-more', { open: openRules, ontoggle: (e) => { openRules = e.target.open; } },

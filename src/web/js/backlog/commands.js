@@ -18,7 +18,7 @@ export function gates(s, live) {
   const commands = checkCommands(settings);
   const common = !isOwner(s.me) ? { text: 'Only the person running Playout can start agents.' }
     : live || s.job?.state === 'running' ? { text: 'A run is going on. Wait for it or stop it.' }
-    : !s.project?.hasRepo ? { text: 'This project has no repository, so there is nowhere to build.', settings: true }
+    : !s.project?.hasRepo ? { text: 'This project has no folder to build in.', settings: true }
     : null;
   const agent = agentsState(s.providers, settings, 'build');
   return {

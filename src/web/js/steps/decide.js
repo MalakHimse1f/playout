@@ -205,10 +205,13 @@ export default {
       const t = v.totals;
       const unit = t?.unit ?? 'days';
       const over = t?.over > 0;
+      const granted = over ? v.record.exceptions?.find((x) => x.over === null || x.over >= t.over) : null;
       return h('div.dc-done',
         h('div.doc-k', h('span', 'Decide'), h('span', '·'), h('b', 'every decision made')),
         h('h2', 'Every decision is made'),
-        h('p', over
+        h('p', granted
+          ? `Your choices add up to ${long(t.slice1, unit)}, ${long(t.over, unit)} over the allowance of ${t.allowance}. ${granted.by} granted an exception for that, so nothing has to be cut.`
+          : over
           ? `Your choices add up to ${long(t.slice1, unit)}, ${long(t.over, unit)} over the allowance of ${t.allowance}. Scope proposes the smallest cut that fits. Nothing you chose is thrown away: what does not fit waits in slice 2, already decided.`
           : t?.allowance != null ? `Your choices add up to ${long(t.slice1, unit)} of the ${t.allowance} allowed. Scope checks the slice before it is laid out on every device.` : `Your choices add up to ${long(t?.slice1 ?? 0, unit)}. No allowance is set.`),
         h('ol.dc-done-l', v.path.map((d, i) => {

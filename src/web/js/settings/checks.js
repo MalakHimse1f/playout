@@ -65,7 +65,7 @@ export function checksSection(ctx) {
       ? h('ul.pb-stops', allow.map((cmd, i) => h('li', h('span.mono', cmd), PLAIN_COMMAND.test(cmd) ? null : h('i.tag', 'ignored: not plain'), dis ? null : h('button.pb-x', { type: 'button', data: { k: `allow-${i}` }, attrs: { 'aria-label': `Stop allowing ${cmd}` }, onclick: () => draft().set(['checks', 'allow'], allow.filter((_, k) => k !== i)) }, icon('x')))))
       : h('span.sx-quiet', 'Nothing beyond the three commands above.'));
     addRow.hidden = dis;
-    if (!ctx.project().hasRepo) list.append(note('There is no repository yet, so nothing runs until one is set above.', 'folder'));
+    if (!ctx.project().hasRepo) list.append(note('There is no folder yet, so nothing runs until one is set above.', 'folder'));
   }
 
   return { id: 'checks', el, body, sync };

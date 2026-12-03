@@ -189,7 +189,7 @@ export async function newProject(navigate) {
     body: h('div.np',
       h('div.field', h('label', 'Name'), name),
       h('div.field', h('label', 'Folder', h('em', 'optional')), dir,
-        h('small', 'The full path of the product’s repository: research reads the code there. Leave it empty to keep the project in Playout’s own folder; research then works only from what you tell it.'),
+        h('small', 'The full path of the product’s folder: research reads the code there. Leave it empty to keep the project in Playout’s own folder; research then works only from what you tell it.'),
         missing),
       h('div.field', h('span.lbl', 'Ships to'), devicesBox),
       h('div.np-two',
