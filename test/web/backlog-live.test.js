@@ -29,3 +29,25 @@ test('the app reads the project again on a backlog event, through its live refre
   const handler = /backlog: \(data\) => \{([\s\S]*?)\n    \},/.exec(source)?.[1] ?? '';
   assert.match(handler, /liveRefresh\('project'\)/);
 });
+
+test('on a backlog event the app fetches that folder\'s backlog into its state', async () => {
+  const asked = [];
+  globalThis.fetch = async (url) => { asked.push(url); return { ok: true, status: 200, text: async () => '{"rows":[]}', headers: new Map() }; };
+  const { api } = await import('../../src/web/js/api.js');
+  assert.deepEqual(await api.backlog('p1', 'api folder'), { rows: [] });
+  assert.deepEqual(asked, ['/api/projects/p1/backlog?repo=api%20folder']);
+  const source = fs.readFileSync(new URL('../../src/web/js/state.js', import.meta.url), 'utf8');
+  const handler = /backlog: \(data\) => \{([\s\S]*?)\n    \},/.exec(source)?.[1] ?? '';
+  assert.match(handler, /actions\.refreshBacklog\(data\.repo/);
+  const refresh = /async refreshBacklog\(repo\) \{([\s\S]*?)\n  \},/.exec(source)?.[1] ?? '';
+  assert.match(refresh, /api\.backlog\(project, repo\)/);
+  assert.match(refresh, /backlogs: \{ \.\.\.s\.backlogs, \[repo \?\? ''\]: backlog \}/);
+});
+
+test('the project page says when the files could not be moved over, and which folder was attached on another Mac', () => {
+  const source = fs.readFileSync(new URL('../../src/web/js/views/project.js', import.meta.url), 'utf8');
+  const aside = /function paintAside\(project, visitor\) \{([\s\S]*?)\n  \}/.exec(source)?.[1] ?? '';
+  assert.match(aside, /project\.moveProblem/);
+  assert.match(aside, /project\.absent \?\? \[\]\)\.map\(\(a\) => a\.why\)/);
+  assert.ok(aside.indexOf('moveProblem') < aside.indexOf('blank('), 'said before anything else on the page');
+});

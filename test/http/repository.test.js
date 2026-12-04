@@ -10,7 +10,8 @@ import { test } from 'node:test';
 import { isTrackedProjectFile } from '../../src/core/project-files.js';
 import { liveHttpPackage } from '../../src/server/live.js';
 import { repositoryHttpPackage } from '../../src/server/repository.js';
-import { localFeatureDir, readRecord } from '../../src/server/store.js';
+import { localFeatureDir, readProject, readRecord } from '../../src/server/store.js';
+import { commitSettings, prepareSettingsWrite } from '../../src/server/settings-log.js';
 import { tempDir, write } from '../server/helpers.js';
 import { call, join, listen, serve, world, VISITOR_ADDRESS } from './helpers.test.js';
 
@@ -90,6 +91,26 @@ test('an edit made outside Playout shows within two seconds, without a reload', 
   }
   const read = (await call(server, 'GET', `/api/projects/${p}/backlog`)).json;
   assert.deepEqual(read.rows.map((r) => [r.id, r.status, r.decisions.map((d) => d.outcome)]), [['SS-040', 'Needs decision', ['option']], ['SS-042', 'Done', []]]);
+});
+
+test('a code folder attached while the server runs is watched from then on: its backlog edits are told within two seconds', async (t) => {
+  const { server, p, dir } = await world(t, { files: backlogFiles, deps: { packages } });
+  const stream = listen(t, server, `?project=${p}`);
+  await stream.opened;
+  await wait(300);
+  const api = path.join(tempDir(t), 'api');
+  write(api, { 'BACKLOG.md': BACKLOG, 'work/SS-040/item.md': '# SS-040: Coach charts\n\nEnhancement\n' });
+  const project = readProject(dir);
+  const { repo: _, ...rest } = project.settings;
+  const next = { ...rest, folders: [...project.folders.map((f) => ({ label: f.label, path: f.dir })), { label: 'api', path: api }] };
+  commitSettings(dir, prepareSettingsWrite(dir), new Map([['playout.json', `${JSON.stringify(next, null, 2)}\n`]]), { who: { by: 'Lane', seat: 'lead', at: new Date().toISOString() }, via: 'file' });
+  await wait(400);
+  const before = stream.events.length;
+  const started = Date.now();
+  fs.writeFileSync(path.join(api, 'BACKLOG.md'), BACKLOG.replace('| Bug | Queued |', '| Bug | Done |'));
+  const told = await stream.until((events) => events.slice(before).find((e) => e.event === 'backlog' && e.data.repo === 'api'), 'the new folder\'s backlog');
+  assert.ok(Date.now() - started < 2000, `seen in ${Date.now() - started} ms`);
+  assert.equal(told.data.project, p);
 });
 
 /** Every file Git would commit under .playout/, and their text. */

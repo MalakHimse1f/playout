@@ -93,6 +93,8 @@ export const api = {
     ...(kit !== undefined ? { kit } : {}), ...(targets ? { targets } : {}),
   }),
   project: (p) => get(P(p)),
+  /** A code folder's BACKLOG.md as the server reads it: rows, decisions, problems, revision. `repo` is a folder label. */
+  backlog: (p, repo) => get(`${P(p)}/backlog${repo ? `?repo=${enc(repo)}` : ''}`),
   outcomes: (p) => get(`${P(p)}/outcomes`),
   sizing: (p) => get(`${P(p)}/sizing`),
   projectKits: (p) => get(`${P(p)}/kits`),

@@ -76,6 +76,22 @@ test('what the format does not allow is reported', (t) => {
   assert.match(result.out, /PL-005\/decisions\/D-01\.md: contains an em dash/, 'outside the person\'s own words the rule stands');
 });
 
+test('an Open decision that is malformed still needs the item at Needs decision, and a folder named D-NN.md is reported', (t) => {
+  const result = check(t, {
+    'BACKLOG.md': table([['PL-001', 'Letters', 'Bug', 'Open']]),
+    'work/PL-001/item.md': bug('PL-001', 'Letters'),
+    'work/PL-001/decisions/D-01.md': decision().replace('- B: Second', '- A: Second'),
+  });
+  assert.equal(result.ok, false);
+  assert.match(result.out, /PL-001: has an open question but its status is Open, not Needs decision/);
+  const folder = check(t, {
+    'BACKLOG.md': table([['PL-001', 'Folder', 'Bug', 'Open']]),
+    'work/PL-001/item.md': bug('PL-001', 'Folder'),
+    'work/PL-001/decisions/D-02.md/x.txt': 'not a decision',
+  });
+  assert.match(folder.out, /PL-001\/decisions\/D-02\.md: not a file/);
+});
+
 test('this repository passes its own checker', () => {
   const run = spawnSync(process.execPath, [path.join(ROOT, 'work', 'check.mjs')], { encoding: 'utf8' });
   assert.equal(run.status, 0, run.stdout + run.stderr);
@@ -97,6 +113,11 @@ test('the guidance names only commands that exist, and gives one shape for a dec
   assert.ok(shape('guidance/STEERING.md'));
   assert.equal(shape('skills/playout/SKILL.md'), shape('guidance/STEERING.md'));
   assert.match(guide('guidance/stages/build.md'), /Status cell set to `Needs decision`/);
+  // Until a person can answer a shared decision in Playout's Decide step, the guidance names only what exists.
+  for (const rel of ['guidance/STEERING.md', 'skills/playout/SKILL.md']) {
+    assert.doesNotMatch(guide(rel), /answers in Playout/, rel);
+    assert.match(guide(rel), /`playout answer [^`]*` [^.]*phone app/, rel);
+  }
 });
 
 test('an agent that follows the guidance leaves node work/check.mjs passing, before and after the answer', (t) => {

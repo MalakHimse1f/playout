@@ -7,7 +7,7 @@ import { TEMPLATE_PATH } from '../core/validate.js';
 import { formatSize } from '../core/record.js';
 import { prepareKitChange } from './component-kits.js';
 import { STALE_MESSAGE, assertRecordRevision, readJson, readText, recoveryFiles, withProjectLock, writeFileAtomic, writeJson } from './store.js';
-import { isCredentialKey, localFolders, sanitizer, splitFolders, writeLocalFolders } from './migrate.js';
+import { isCredentialKey, localChecks, localFolders, sanitizer, splitFolders, writeLocalFolders } from './migrate.js';
 
 const SETTINGS = 'playout.json';
 const FILES = [SETTINGS, 'PROJECT.md', 'AGENTS.md'];
@@ -293,6 +293,9 @@ function observed(dir, created = false, locked = false, { dry = false } = {}) {
     const changes = configChanges(was.config, current.config);
     for (const file of touched.filter((file) => file !== SETTINGS)) changes.push({ file, path: '', unavailable: true });
     if (was.privateHash !== current.privateHash) changes.push(privateChange(SETTINGS, '/private'));
+    // playout.json's bytes changed with no setting changed (a blank line, a reordered key): still a newer file, so a
+    // draft read before it is stale. Logged as an outside change of the file.
+    if (touched.includes(SETTINGS) && !changes.length) changes.push({ file: SETTINGS, path: '', unavailable: true });
     const limit = changes.find((change) => change.path === '/allowance');
     if (limit && (limit.before.n !== limit.after.n || limit.before.unit !== limit.after.unit)) {
       if (limit.before.basis === limit.after.basis) delete limit.after.basis;
@@ -345,7 +348,8 @@ function commitSettingsLocked(dir, state, files, { who, via, proposedBy, why, ev
   if (state.duplicate) return receipt(state.duplicate);
   // The draft was read at state.revision: if the settings changed since (another save, an edit outside Playout),
   // nothing is written and the draft goes back with the refusal. Looked at here, inside the lock, right before writing.
-  if (observed(dir).revision !== state.revision) fail(409, STALE_MESSAGE, { reason: 'stale', draft: Object.fromEntries(files) });
+  const now = observed(dir);
+  if (now.revision !== state.revision) fail(409, STALE_MESSAGE, { reason: 'stale', draft: Object.fromEntries(files), current: { revision: now.revision, files: Object.fromEntries(now.files) } });
   const proof = safeEvidence(evidence);
   const changes = [];
   const actual = new Map();
@@ -363,7 +367,8 @@ function commitSettingsLocked(dir, state, files, { who, via, proposedBy, why, ev
       const after = split.settings;
       const credential = credentialIn(after);
       if (credential) fail(400, `Nothing was saved: "${credential}" looks like a credential, and playout.json is shared through the repository.`, { reason: 'credential', draft: Object.fromEntries(files) });
-      if (JSON.stringify(split.local) !== JSON.stringify(localFolders(path.resolve(dir)))) localChange = split.local;
+      if (JSON.stringify(split.local) !== JSON.stringify(localFolders(path.resolve(dir)))
+        || JSON.stringify(split.localChecks) !== JSON.stringify(localChecks(path.resolve(dir)))) localChange = split;
       stamp(before, after, who);
       pins = prepareKitChange(dir, before, after, state.events);
       delta = configChanges(before, after);
@@ -376,7 +381,7 @@ function commitSettingsLocked(dir, state, files, { who, via, proposedBy, why, ev
     }));
     actual.set(file, text);
   }
-  if (localChange) writeLocalFolders(path.resolve(dir), localChange);
+  if (localChange) writeLocalFolders(path.resolve(dir), localChange.local, localChange.localChecks);
   if (!changes.length) return null;
   const event = {
     id: randomUUID(), at: who.at, by: clean(who.by), seat: who.seat, via,

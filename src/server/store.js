@@ -11,7 +11,7 @@ import { TEMPLATE_PATH } from '../core/validate.js';
 import { upgradeOwn } from '../core/record.js';
 import { commitSettings, historicalAllowance, prepareSettingsWrite, recoverSettings, settingsRevision } from './settings-log.js';
 import { shippedKit } from './component-kits.js';
-import { SETTINGS_VERSION, detachedFolders, joinFolders, migrateProject, sanitizer, splitFolders, writeLocalFolders } from './migrate.js';
+import { SETTINGS_VERSION, detachedFolders, joinFolders, migrateProject, moveLegacyInvites, sanitizer, splitFolders, writeLocalFolders } from './migrate.js';
 
 const PROJECT_FILES = ['PROJECT.md', 'AGENTS.md', 'playout.json'];
 const ID = /^[a-z0-9][a-z0-9-]*$/;
@@ -114,6 +114,7 @@ export function writeFileAtomic(file, text) {
   const temp = `${file}.${process.pid}.${++writes}.tmp`;
   fs.writeFileSync(temp, text);
   try {
+    fence(); // right before the rename: a holder that lost its lock writes nothing
     rename(temp, file);
   } catch (error) {
     fs.rmSync(temp, { force: true });
@@ -123,6 +124,7 @@ export function writeFileAtomic(file, text) {
 
 /** Puts the folder `next` where `target` is, and removes what was there: no moment of an empty or half-filled folder. */
 export function replaceFolder(next, target) {
+  fence();
   const old = `${next}.old`;
   if (fs.existsSync(target)) rename(target, old);
   rename(next, target);
@@ -180,11 +182,23 @@ function takeOver(file, seen) {
   }
 }
 
+const lostLock = () => Object.assign(new StoreError(409, 'Another Playout process took over saving this project. Nothing more was saved. Try again.'), { fields: { reason: 'busy' } });
+
+/**
+ * Inside a held lock, before every write and rename: stops when this process no longer holds each lock it took
+ * (another process took it over after it was stuck), so a late holder never writes over the new one's work.
+ */
+export function fence() {
+  for (const [root, mine] of held) {
+    if (readLock(path.join(root, '.playout', LOCK_FILE))?.owner !== mine.owner) throw lostLock();
+  }
+}
+
 /** Writes the lock's time again, if it is still ours. Throws when another process took it over meanwhile. */
 function refresh(root, file) {
   const mine = held.get(root);
+  if (readLock(file)?.owner !== mine.owner) throw lostLock();
   if (Date.now() - mine.refreshed < LOCK_REFRESH_MS) return;
-  if (readLock(file)?.owner !== mine.owner) throw new StoreError(409, 'Another Playout process took over saving this project. Nothing more was saved. Try again.');
   const temp = `${file}.${mine.owner}.tmp`;
   fs.writeFileSync(temp, JSON.stringify({ owner: mine.owner, pid: process.pid, host: os.hostname(), at: new Date().toISOString() }));
   fs.renameSync(temp, file);
@@ -335,18 +349,22 @@ export function addProject(dir, settings = {}) {
   if (outcome === 'created' && wanted.kit != null && !shippedKit(wanted.kit)) {
     throw Object.assign(new Error('Start with a shipped kit or no kit, then review a team revision in project settings.'), { name: 'SettingsHistoryError', status: 409 });
   }
-  for (const file of PROJECT_FILES) {
-    const target = path.join(dot, file);
-    if (fs.existsSync(target)) continue;
-    if (file === 'playout.json') {
-      // A path only this Mac knows is kept in local.json, never in the repository (docs/REPOSITORY-FORMAT.md section 9).
-      const { settings: portable, local } = splitFolders(root, wanted);
-      if (Object.keys(local).length) writeLocalFolders(root, local);
-      writeJson(target, portable);
+  // Setting up writes canonical files (playout.json, PROJECT.md, AGENTS.md): inside the lock, like every other save,
+  // looking again inside it so a file another process wrote meanwhile is kept.
+  withProjectLock(root, () => {
+    for (const file of PROJECT_FILES) {
+      const target = path.join(dot, file);
+      if (fs.existsSync(target)) continue;
+      if (file === 'playout.json') {
+        // A path only this Mac knows is kept in local.json, never in the repository (docs/REPOSITORY-FORMAT.md section 9).
+        const { settings: portable, local, localChecks } = splitFolders(root, wanted);
+        if (Object.keys(local).length || localChecks) writeLocalFolders(root, local, localChecks);
+        writeJson(target, portable);
+      }
+      else writeFileAtomic(target, defaultText(file, name));
     }
-    else writeFileAtomic(target, defaultText(file, name));
-  }
-  if (outcome === 'created') settingsRevision(root, true);
+    if (outcome === 'created') settingsRevision(root, true);
+  });
   const project = readProject(root);
   const others = listProjects().filter((p) => !samePath(p.dir, root));
   writeJson(registryFile(), { projects: [...others, { dir: root, name: project.name }] });
@@ -393,6 +411,8 @@ export function readProject(dir) {
   let moveProblem = null;
   try {
     migrateProject(root);
+    // Invite code hashes an older Playout kept in the tracked roles file leave it as soon as the project opens.
+    moveLegacyInvites(root);
   } catch (error) {
     // Every file is as it was: the project opens as version 1 and the move is tried again next time.
     moveProblem = `The project's files could not be moved to version 2: ${error.message}`;
@@ -533,14 +553,17 @@ export const recordRevision = (record) => record?.[REVISION];
 
 const withRevision = (record, text) => Object.defineProperty(record, REVISION, { value: digest(text), configurable: true });
 
-/** The revision (SHA-256 of the text) of any file, or null when it is not there. */
-export const fileRevision = (file) => { const text = readText(file); return text === null ? null : digest(text); };
+/** The bytes of a file, or null when it is not there. */
+const readBytes = (file) => { try { return fs.readFileSync(file); } catch (error) { if (error.code === 'ENOENT') return null; throw error; } };
+
+/** The revision (SHA-256 of the bytes as they are on disk) of any file, or null when it is not there. */
+export const fileRevision = (file) => { const bytes = readBytes(file); return bytes === null ? null : digest(bytes); };
 
 /** A JSON file's value carrying the revision it was read at (unseen by JSON), or `fallback`. */
 export function readRevisedJson(file, fallback) {
-  const text = readText(file);
-  const value = text === null ? fallback : parseJson(file, text);
-  return value && typeof value === 'object' ? Object.defineProperty(value, REVISION, { value: text === null ? null : digest(text), configurable: true }) : value;
+  const bytes = readBytes(file);
+  const value = bytes === null ? fallback : parseJson(file, bytes.toString('utf8').replace(/^\uFEFF/, ''));
+  return value && typeof value === 'object' ? Object.defineProperty(value, REVISION, { value: bytes === null ? null : digest(bytes), configurable: true }) : value;
 }
 
 /**
@@ -557,8 +580,7 @@ export function writeCanonical(dir, file, text, { base } = {}) {
 
 /** Refuses with 409 when the record's file is not the revision `base` (null: there is no file yet). */
 export function assertRecordRevision(dir, id, base) {
-  const now = readText(path.join(featureDir(dir, id), 'record.json'));
-  if ((now === null ? null : digest(now)) !== base) throw Object.assign(new StoreError(409, STALE_MESSAGE), { fields: { reason: 'stale' } });
+  if (fileRevision(path.join(featureDir(dir, id), 'record.json')) !== base) throw Object.assign(new StoreError(409, STALE_MESSAGE), { fields: { reason: 'stale' } });
 }
 
 export function readRecord(dir, id) {
@@ -569,8 +591,8 @@ export function readRecord(dir, id) {
     const known = listFeatures(dir).map((f) => f.id).join(', ') || 'none yet';
     throw new Error(`no feature "${id}" in ${path.resolve(dir)} (features: ${known})`);
   }
-  const text = readText(file) ?? '';
-  const record = withRevision(upgradeOwn(parseJson(file, text)), text);
+  const bytes = readBytes(file) ?? Buffer.alloc(0);
+  const record = withRevision(upgradeOwn(parseJson(file, bytes.toString('utf8').replace(/^\uFEFF/, ''))), bytes);
   if (record.handoff && !record.handoff.limit) {
     const value = historicalAllowance(dir, record.handoff.at);
     if (value) record.handoff.limit = { n: value.n ?? null, unit: value.unit };
@@ -592,7 +614,10 @@ export function saveRecord(dir, given, logEntry, { base = recordRevision(given) 
     if (base !== undefined) assertRecordRevision(dir, record.id, base);
     writeFileAtomic(path.join(folder, 'record.json'), text);
     const lines = [logEntry].flat().filter(Boolean).map((entry) => `${JSON.stringify(clean(entry))}\n`);
-    if (lines.length) fs.appendFileSync(path.join(folder, 'log.jsonl'), lines.join(''));
+    if (lines.length) {
+      fence();
+      fs.appendFileSync(path.join(folder, 'log.jsonl'), lines.join(''));
+    }
   });
   return withRevision(record, text);
 }

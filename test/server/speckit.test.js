@@ -4,7 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 
 import { runPipeline } from '../../src/server/pipeline.js';
-import { featureDir } from '../../src/server/store.js';
+import { featureDir, localFeatureDir } from '../../src/server/store.js';
 import { makeFeature, reply, settings } from './helpers.js';
 
 const SPEC = '# Feature Specification: Habit tracker\n\n- **FR-001**: A person can add a habit.\n';
@@ -35,7 +35,7 @@ async function feature(t, { over = withSpecKit, answers = [QUESTIONS] } = {}) {
     return reply(answers[Math.min(kitCalls.length - 1, answers.length - 1)]);
   };
   const ctx = made.open({ deps: { ...made.deps, runAgent } });
-  return { ...made, ctx, kitCalls, kitDir: path.join(featureDir(made.dir, made.id), 'speckit') };
+  return { ...made, ctx, kitCalls, kitDir: path.join(featureDir(made.dir, made.id), 'speckit'), workDir: path.join(localFeatureDir(made.dir, made.id), 'speckit') };
 }
 
 test('Spec Kit is off unless the decisions route turns it on', async (t) => {
@@ -49,24 +49,28 @@ test('Spec Kit is off unless the decisions route turns it on', async (t) => {
 });
 
 test('turned on, its two commands run before decisions, in a folder that holds them unchanged, and decisions is given what they wrote', async (t) => {
-  const { ctx, kitCalls, kitDir, agent } = await feature(t);
+  const { ctx, kitCalls, kitDir, workDir, agent, dir } = await feature(t);
   const result = await runPipeline(ctx, { auto: true, to: 'decisions' });
   assert.equal(result.ok, true, result.stopped?.why);
   assert.deepEqual(result.ran.map((r) => r.stage), ['ground', 'research', 'facts', 'speckit', 'decisions']);
 
-  // One call, in the folder, with what Spec Kit needs and the shape of the reply.
+  // One call, in a folder of this Mac's outside the repository, with what Spec Kit needs and the shape of the reply.
   assert.equal(kitCalls.length, 1);
   const [call] = kitCalls;
-  assert.equal(call.cwd, kitDir);
+  assert.equal(call.cwd, workDir);
+  assert.ok(!workDir.startsWith(dir + path.sep), 'the agent never writes in the repository');
+  // What it wrote is published into the repository's speckit folder, and only spec.md and clarify.json.
+  assert.deepEqual(fs.readdirSync(kitDir).sort(), ['clarify.json', 'spec.md']);
+  assert.equal(fs.readFileSync(path.join(kitDir, 'spec.md'), 'utf8'), SPEC);
   assert.equal(call.tools, 'write');
   assert.match(call.prompt, /## output shape\n[\s\S]*questions[\s\S]*recommended[\s\S]*deferred/);
   const vendor = new URL('../../vendor/spec-kit/', import.meta.url);
   for (const name of ['specify.md', 'clarify.md']) {
-    assert.equal(fs.readFileSync(path.join(kitDir, 'commands', name), 'utf8'), fs.readFileSync(new URL(`commands/${name}`, vendor), 'utf8'), name);
+    assert.equal(fs.readFileSync(path.join(workDir, 'commands', name), 'utf8'), fs.readFileSync(new URL(`commands/${name}`, vendor), 'utf8'), name);
   }
-  assert.equal(fs.readFileSync(path.join(kitDir, '.specify', 'templates', 'spec-template.md'), 'utf8'), fs.readFileSync(new URL('spec-template.md', vendor), 'utf8'));
-  assert.match(fs.readFileSync(path.join(kitDir, 'brief.md'), 'utf8'), /^# Habit tracker\n\nSet habits and check in daily\.\n$/);
-  assert.match(fs.readFileSync(path.join(kitDir, 'context.md'), 'utf8'), /A habit tracker for one person on their phone\.[\s\S]*Scenarios are written as Given, When, Then\./);
+  assert.equal(fs.readFileSync(path.join(workDir, '.specify', 'templates', 'spec-template.md'), 'utf8'), fs.readFileSync(new URL('spec-template.md', vendor), 'utf8'));
+  assert.match(fs.readFileSync(path.join(workDir, 'brief.md'), 'utf8'), /^# Habit tracker\n\nSet habits and check in daily\.\n$/);
+  assert.match(fs.readFileSync(path.join(workDir, 'context.md'), 'utf8'), /A habit tracker for one person on their phone\.[\s\S]*Scenarios are written as Given, When, Then\./);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(kitDir, 'clarify.json'), 'utf8')), QUESTIONS);
 
   // Decisions reads the spec and the questions.

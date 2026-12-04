@@ -343,6 +343,7 @@ function listen(project, feature) {
     // (its link to an item), the same way as any other outside change.
     backlog: (data) => {
       if (!state.project || (data.project && data.project !== state.project.id)) return;
+      actions.refreshBacklog(data.repo ?? undefined);
       dispatchEvent(new CustomEvent('playout:backlog', { detail: data }));
       liveRefresh('project');
       if (state.feature) liveRefresh('feature');
@@ -424,6 +425,17 @@ export const actions = {
   },
 
   /** Loads one project. Keeps the feature open only when it belongs to this project. */
+  /** Reads a code folder's backlog into `state.backlogs[label]` (the project's own folder: `state.backlogs['']`). */
+  async refreshBacklog(repo) {
+    const project = state.project?.id;
+    if (!project) return;
+    try {
+      const backlog = await api.backlog(project, repo);
+      if (state.project?.id !== project) return;
+      keepPlace(() => set((s) => ({ backlogs: { ...s.backlogs, [repo ?? '']: backlog } })));
+    } catch { /* a folder with no backlog, or one being written: the next event reads it again */ }
+  },
+
   async openProject(id, { quiet = false, live = false, by } = {}) {
     if (!quiet) setIn('loading', 'project', true);
     try {

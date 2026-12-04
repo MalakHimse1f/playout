@@ -25,11 +25,52 @@ export function localFolders(root) {
   }
 }
 
-export function writeLocalFolders(root, folders) {
+/** This Mac's check commands: the ones in `.playout/local.json` that name a path only this Mac has, or null. */
+export function localChecks(root) {
+  try {
+    const value = JSON.parse(readText(path.join(dot(root), LOCAL)) ?? '{}');
+    return value?.checks && typeof value.checks === 'object' && !Array.isArray(value.checks) ? value.checks : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Writes local.json: this Mac's folders, and (when given, null to clear) its own check commands. */
+export function writeLocalFolders(root, folders, checks) {
   const file = path.join(dot(root), LOCAL);
   let value = {};
   try { value = JSON.parse(readText(file) ?? '{}') ?? {}; } catch { /* rewritten below */ }
+  if (checks !== undefined) {
+    delete value.checks;
+    if (checks) value.checks = checks;
+  }
   writeFileAtomic(file, `${JSON.stringify({ ...value, v: 1, folders }, null, 2)}\n`);
+}
+
+// A path that exists only on one machine: a home folder, a mounted volume, a drive letter, or the project's own
+// full path. A check command that names one runs on this Mac only, so it is kept in local.json.
+const machinePath = (root) => (command) => typeof command === 'string'
+  && (/(?:^|[\s"'=:(])(?:\/(?:Users|home|Volumes)\/|[A-Za-z]:[\\/])/.test(command) || command.includes(root) || command.includes(os.homedir()));
+
+/**
+ * Check commands split by where they may live: { portable, local } where `local` holds each command (and each
+ * allowed command) that names a path only this Mac has, or is null when there is none. The text is never changed.
+ */
+function splitChecks(root, checks) {
+  if (!checks || typeof checks !== 'object' || Array.isArray(checks)) return { portable: checks, local: null };
+  const mine = machinePath(root);
+  const portable = {};
+  const local = {};
+  for (const [key, value] of Object.entries(checks)) {
+    if (key === 'allow' && Array.isArray(value)) {
+      const here = value.filter(mine);
+      portable.allow = value.filter((command) => !mine(command));
+      if (here.length) local.allow = here;
+    } else if (mine(value)) local[key] = value;
+    else portable[key] = value;
+  }
+  if (Array.isArray(checks.allow) && !portable.allow.length && local.allow) delete portable.allow;
+  return { portable, local: Object.keys(local).length ? local : null };
 }
 
 /**
@@ -51,6 +92,12 @@ export function portablePath(root, where) {
  * paths by label, to be kept in local.json. `known` is what local.json holds now: a label it knows stays there.
  */
 export function splitFolders(root, settings, known = localFolders(root)) {
+  const { portable, local: localChecks } = splitChecks(root, settings?.checks);
+  const split = splitFolderPaths(root, settings?.checks === undefined ? settings : { ...settings, checks: portable }, known);
+  return { ...split, localChecks };
+}
+
+function splitFolderPaths(root, settings, known) {
   const local = { ...known };
   if (!Array.isArray(settings.folders)) {
     const repo = typeof settings.repo === 'string' ? settings.repo.trim() : '';
@@ -78,9 +125,14 @@ export function splitFolders(root, settings, known = localFolders(root)) {
 
 /** Settings as Playout works with them: a folder whose path only this Mac knows gets it back from local.json. */
 export function joinFolders(root, settings) {
-  if (!Array.isArray(settings?.folders) || settings.folders.every((f) => f?.path)) return settings;
+  const checks = localChecks(root);
+  const joined = checks && settings && typeof settings === 'object' ? {
+    ...settings,
+    checks: { ...(settings.checks ?? {}), ...checks, ...(checks.allow ? { allow: [...(settings.checks?.allow ?? []), ...checks.allow] } : {}) },
+  } : settings;
+  if (!Array.isArray(joined?.folders) || joined.folders.every((f) => f?.path)) return joined;
   const local = localFolders(root);
-  return { ...settings, folders: settings.folders.map((f) => (f?.path || !local[f?.label] ? f : { ...f, path: local[f.label] })) };
+  return { ...joined, folders: joined.folders.map((f) => (f?.path || !local[f?.label] ? f : { ...f, path: local[f.label] })) };
 }
 
 /** Labels of folders playout.json names with no path that local.json does not know: on this Mac, reattach them. */
@@ -139,6 +191,7 @@ export const isCredentialKey = (key) => CREDENTIAL_KEY.test(key);
 const GENERATED = new Set([
   'path', 'paths', 'dir', 'cwd', 'repo', 'ref', 'refs', 'file', 'files', 'folder', 'where',
   'cmd', 'command', 'commands', 'env', 'output', 'stdout', 'stderr', 'error', 'errors', 'raw', 'url',
+  'not_run', 'stack', 'trace', 'log', 'logs', 'tail', 'out', 'src', 'href', 'shot', 'screenshot',
 ]);
 
 /**
@@ -156,7 +209,11 @@ export function sanitizer(dir) {
   for (const [full, label] of [[root, '.'], [playoutHome(), '$PLAYOUT_HOME'], [os.homedir(), '~']]) {
     if (full !== path.parse(full).root && !pairs.has(full)) pairs.set(full, label);
   }
-  const sorted = [...pairs].sort((a, b) => b[0].length - a[0].length);
+  return cleanerFor([...pairs].sort((a, b) => b[0].length - a[0].length));
+}
+
+/** The cleaner of generated fields for these [[full path, label]] pairs, longest first (see sanitizer). */
+function cleanerFor(sorted) {
   const text = (value) => TOKENS.reduce((out, [pattern, to]) => out.replace(pattern, to), portableText(value, sorted));
   const deep = (value, key) => {
     if (typeof value === 'string') return key !== undefined && isCredentialKey(key) ? '[private]' : text(value);
@@ -169,7 +226,52 @@ export function sanitizer(dir) {
     if (!value || typeof value !== 'object') return value;
     return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, GENERATED.has(key) ? deep(item) : clean(item)]));
   };
-  return Object.assign(clean, { text });
+  return Object.assign(clean, { text, deep });
+}
+
+/** Every string of `before` that `after` (the same shape) has changed: Map of old → new. */
+function changedStrings(before, after, out = new Map()) {
+  if (typeof before === 'string') {
+    if (before !== after) out.set(before, after);
+  } else if (before && typeof before === 'object' && after && typeof after === 'object') {
+    for (const key of Object.keys(before)) changedStrings(before[key], after[key], out);
+  }
+  return out;
+}
+
+/**
+ * JSON text with only what `clean` changes in its value changed, and every other byte kept: each changed string is
+ * swapped where it is written. Should the same string also stand in a field that is not cleaned (a person's words),
+ * the swap would change it too: then the text is written again from the cleaned value, which keeps every value that
+ * is not generated exactly. Text that does not read as JSON is returned as it is.
+ */
+export function cleanJsonText(text, clean, { compact = false } = {}) {
+  let value;
+  try { value = JSON.parse(text); } catch { return text; }
+  const next = clean(value);
+  if (JSON.stringify(next) === JSON.stringify(value)) return text;
+  let out = text;
+  for (const [from, to] of changedStrings(value, next)) out = out.split(JSON.stringify(from)).join(JSON.stringify(to));
+  try { if (JSON.stringify(JSON.parse(out)) === JSON.stringify(next)) return out; } catch { /* written again below */ }
+  return compact ? JSON.stringify(next) : `${JSON.stringify(next, null, 2)}${text.endsWith('\n') ? '\n' : ''}`;
+}
+
+/**
+ * The settings log as the move cleans it: generated fields, every snapshot (Playout's copy of the settings, made to
+ * compare against), and a change's `before` and `after` where its pointer is a folder, a path or a check command. A
+ * reason a person gave (`why`) stays as written.
+ */
+function settingsLogCleaner(clean) {
+  const walk = (value) => {
+    if (Array.isArray(value)) return value.map(walk);
+    if (!value || typeof value !== 'object') return value;
+    const pathy = typeof value.path === 'string' && /^\/(?:folders|repo|checks)\b|\/(?:path|dir|repo|cwd)$/.test(value.path);
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => {
+      if (key === 'snapshot') return [key, clean.deep(item)];
+      return [key, pathy && (key === 'before' || key === 'after') ? clean.deep(item) : walk(item)];
+    }));
+  };
+  return (value) => walk(clean(value));
 }
 
 /** Text of playout.json with only what the move needs changed: "v", and folder paths. Verified by parsing. */
@@ -201,12 +303,8 @@ const parses = (text) => { try { JSON.parse(text); return true; } catch { return
  * A log's text with paths made portable line by line. A line that does not read as JSON (cut off by a crash, or
  * edited by hand) is left exactly as it is; every other line is rewritten only if it still reads as JSON after.
  */
-export function portableLines(text, pairs) {
-  return text.split('\n').map((line) => {
-    if (!line.trim() || !parses(line)) return line;
-    const next = portableText(line, pairs);
-    return parses(next) ? next : line;
-  }).join('\n');
+export function portableLines(text, clean) {
+  return text.split('\n').map((line) => (line.trim() ? cleanJsonText(line, clean, { compact: true }) : line)).join('\n');
 }
 
 /**
@@ -243,6 +341,40 @@ function featureFiles(root) {
 }
 
 /**
+ * Invites an older Playout kept in the tracked `playbook-roles.json` (code hashes, who claimed them): the changes
+ * that move them to the local-only `playbook-invites.json`, joined with any there, and take them out of the roles
+ * file. None when the roles file holds no invites.
+ */
+function inviteMove(root) {
+  const rolesFile = path.join(dot(root), 'playbook-roles.json');
+  let roles;
+  try { roles = JSON.parse(readText(rolesFile) ?? 'null'); } catch { return []; }
+  if (!roles || typeof roles !== 'object' || !Object.hasOwn(roles, 'invites')) return [];
+  const invitesFile = path.join(dot(root), 'playbook-invites.json');
+  let local = null;
+  try { local = JSON.parse(readText(invitesFile) ?? 'null'); } catch { /* rewritten */ }
+  const seen = new Set();
+  const invites = [...(Array.isArray(local?.invites) ? local.invites : []), ...(Array.isArray(roles.invites) ? roles.invites : [])]
+    .filter((invite) => { const key = JSON.stringify(invite); return !seen.has(key) && seen.add(key); });
+  const { invites: _, ...rest } = roles;
+  return [
+    { file: invitesFile, text: `${JSON.stringify({ ...(local ?? {}), v: 1, invites: invites.slice(-100) }, null, 2)}\n`, json: true },
+    { file: rolesFile, text: `${JSON.stringify(rest, null, 2)}\n`, json: true },
+  ];
+}
+
+/** Moves invites out of the tracked roles file now (any version), all or none, under the lock. */
+export function moveLegacyInvites(dir) {
+  const root = path.resolve(dir);
+  if (!inviteMove(root).length) return false;
+  return withProjectLock(root, () => {
+    const changes = inviteMove(root);
+    if (changes.length) replaceAll(changes);
+    return changes.length > 0;
+  });
+}
+
+/**
  * Moves a version 1 project to version 2. Does nothing for a project that is version 2 already (or newer), so a
  * second run changes no byte. Returns { moved: boolean, local: string[] (labels now kept in local.json) }.
  */
@@ -265,14 +397,21 @@ export function migrateProject(dir) {
     const before = versionOne(text);
     if (!before) return { moved: false, local: [] };
     const at = new Date().toISOString();
-    const { settings: after, local } = splitFolders(root, before);
+    const { settings: after, local, localChecks } = splitFolders(root, before);
     const pairs = knownPaths(root, before, local);
+    // The cleaner of generated fields, with the folders as they are before the move: what a person or an agent
+    // wrote (a brief, own answers, comments) is never rewritten, only paths and secrets Playout recorded.
+    const sorted = new Map(pairs);
+    for (const [full, label] of [[root, '.'], [playoutHome(), '$PLAYOUT_HOME'], [os.homedir(), '~']]) {
+      if (full !== path.parse(full).root && !sorted.has(full)) sorted.set(full, label);
+    }
+    const clean = cleanerFor([...sorted].sort((a, b) => b[0].length - a[0].length));
     // Every new text is made first; then all of them are written in one replace, playout.json last, or none is.
     const changes = [];
     for (const { id, files } of featureFiles(root)) {
       refreshProjectLock(root);
       const edits = files.map((file) => ({ file, before: fs.readFileSync(file, 'utf8') }))
-        .map((c) => ({ ...c, text: c.file.endsWith('.jsonl') ? portableLines(c.before, pairs) : parses(c.before) ? portableText(c.before, pairs) : c.before }))
+        .map((c) => ({ ...c, text: c.file.endsWith('.jsonl') ? portableLines(c.before, clean) : cleanJsonText(c.before, clean) }))
         .map((c) => ({ ...c, json: !c.file.endsWith('.jsonl') && parses(c.before) }))
         .filter((c) => c.text !== c.before);
       if (!edits.length) continue;
@@ -283,15 +422,16 @@ export function migrateProject(dir) {
       logged.text = `${logged.text}${logged.text && !logged.text.endsWith('\n') ? '\n' : ''}${line}`;
       changes.push(...edits.filter((c) => c !== logged), logged);
     }
-    if (Object.keys(local).length) {
+    if (Object.keys(local).length || localChecks) {
       let value = {};
       try { value = JSON.parse(readText(path.join(dot(root), LOCAL)) ?? '{}') ?? {}; } catch { /* rewritten */ }
-      changes.push({ file: path.join(dot(root), LOCAL), text: `${JSON.stringify({ ...value, v: 1, folders: local }, null, 2)}\n`, json: true });
+      changes.push({ file: path.join(dot(root), LOCAL), text: `${JSON.stringify({ ...value, v: 1, folders: local, ...(localChecks ? { checks: localChecks } : {}) }, null, 2)}\n`, json: true });
     }
+    changes.push(...inviteMove(root));
     const next = movedSettingsText(text, before, after);
     changes.push(migrationLedger(root, {
       settings: next,
-      rewrite: (log) => portableLines(log, pairs),
+      rewrite: (log) => portableLines(log, settingsLogCleaner(clean)),
       changes: storedFolders(before).map((f, i) => ({ f, to: storedFolders(after)[i] }))
         .filter(({ f, to }) => f.path !== (to?.path ?? ''))
         .map(({ f, to }) => ({ file: 'playout.json', path: `/folders/${labelOf(f, root)}`, before: portableText(f.path, pairs), after: to?.path ?? 'kept on this Mac' })),

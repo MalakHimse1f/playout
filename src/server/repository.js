@@ -5,6 +5,7 @@
 //
 // A revision is the SHA-256 of a file's bytes. Every write names the revision (or, for a status cell, the value) it
 // was based on, and is refused when the file changed since: the newer file is kept and sent back with the draft.
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -12,10 +13,10 @@ import path from 'node:path';
 import {
   BacklogRefused, answerDecision, decisionNumber, inlineQuestions, openDecisions, parseBacklog, parseDecision, patchStatus, statusRole,
 } from '../core/backlog.js';
-import { PROJECT_GITATTRIBUTES, PROJECT_GITIGNORE } from '../core/project-files.js';
+import { PROJECT_GITATTRIBUTES, PROJECT_GITIGNORE, classifyProjectFile } from '../core/project-files.js';
 import { registerCliCommand, unregisterCliCommand } from './cli.js';
 import { registerHttpPackage, unregisterHttpPackage, STALE_MESSAGE } from './http.js';
-import { StoreError, listFeatures, readProject, readRecord, recordRevision, saveRecord, withProjectLock, writeFileAtomic } from './store.js';
+import { StoreError, listFeatures, readProject, readRecord, readText, recordRevision, saveRecord, withProjectLock, writeFileAtomic } from './store.js';
 import { recordFingerprint } from '../core/record.js';
 
 const ITEM_ID = /^[A-Z][A-Z0-9]*-\d+$/;
@@ -81,9 +82,14 @@ function readQuestions(folder, id) {
 
 function readDecisions(folder, id) {
   const dir = path.join(itemDir(folder, id), 'decisions');
-  let names = [];
-  try { names = fs.readdirSync(dir).filter((n) => n.endsWith('.md')).sort(); } catch { /* none */ }
-  const list = names.map((name) => {
+  let entries = [];
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.name.endsWith('.md')).sort((a, b) => a.name.localeCompare(b.name)); } catch { /* none */ }
+  const list = entries.map((entry) => {
+    const { name } = entry;
+    // A folder (or anything else) named like a decision is shown as the problem it is, never read.
+    if (!entry.isFile()) {
+      return { name, revision: null, text: '', id: decisionNumber(name) ? `D-${decisionNumber(name)}` : null, title: '', status: null, question: '', options: [], recommendation: null, answer: null, outcome: 'invalid', problems: [`${name} is not a file`] };
+    }
     const file = readRevised(path.join(dir, name));
     const parsed = parseDecision(file.text, name);
     if (!decisionNumber(name)) parsed.problems.push(`${name} is not named D-NN.md`);
@@ -198,10 +204,10 @@ export function answerItemDecision(projectDir, repo, id, d, { base, choice, own,
     if (parsed.readOnly) fail(409, `${folder.label}'s BACKLOG.md cannot be changed until it is fixed: ${parsed.problems.join('; ')}.`, { reason: 'conflict' });
     if (parsed.rows.filter((r) => r.id === id).length > 1) fail(409, `${id} is listed twice in ${folder.label}'s BACKLOG.md. Fix the file first.`, { reason: 'conflict' });
     const file = decisionFile(folder, id, d);
-    const now = readRevised(file);
-    if (!now) fail(404, `${id} has no decision ${d}.`);
     const listed = readDecisions(folder, id).find((x) => x.name === `${d}.md`);
-    if (listed.outcome === 'invalid') fail(409, `${d} cannot be answered until it is fixed: ${listed.problems.join('; ')}.`, { reason: 'conflict', current: { text: now.text, revision: now.revision } });
+    if (!listed) fail(404, `${id} has no decision ${d}.`);
+    if (listed.outcome === 'invalid') fail(409, `${d} cannot be answered until it is fixed: ${listed.problems.join('; ')}.`, { reason: 'conflict', current: { text: listed.text, revision: listed.revision } });
+    const now = readRevised(file);
     if (now.revision !== base) fail(409, STALE_MESSAGE, { reason: 'stale', current: { text: now.text, revision: now.revision, ...parseDecision(now.text, `${d}.md`) }, draft });
     let next;
     try { next = answerDecision(now.text, { choice, own: own ?? undefined, note: note ?? undefined, date }, { customAnswers: parsed.declarations.customAnswers }); } catch (error) { refused(error, draft); }
@@ -240,8 +246,9 @@ export function linkFeature(projectDir, featureId, link, who, { base } = {}) {
 
 function linkLocked(project, featureId, link, who, base) {
   const record = readRecord(project.dir, featureId);
-  // The draft's revision is the file's SHA-256 (or the fingerprint the app shows): anything else is a newer file.
-  if (base !== recordRevision(record) && base !== recordFingerprint(record)) fail(409, STALE_MESSAGE, { reason: 'stale', draft: { link } });
+  // The draft's revision is the SHA-256 of record.json's bytes as the client read them: anything else is a newer
+  // file (a blank line added by hand included), sent back with the draft.
+  if (base !== recordRevision(record)) fail(409, STALE_MESSAGE, { reason: 'stale', draft: { link }, current: { record, revision: recordRevision(record) } });
   if (link !== null) {
     if (!link || typeof link !== 'object' || typeof link.repo !== 'string' || !ITEM_ID.test(link.item ?? '')) fail(400, 'A link is { "repo": "<folder label>", "item": "<ID>" }.');
     const folder = backlogFolder(project, link.repo);
@@ -273,7 +280,25 @@ export function trackingOffer(projectDir) {
       const now = readRevised(file);
       return { file: path.relative(project.dir, file).split(path.sep).join('/'), text, present: Boolean(now), same: now?.text === text, current: now?.text ?? null };
     }),
+    tracked: trackedButLocal(project.dir),
   };
+}
+
+/**
+ * Files under `.playout/` that Git tracks already but that belong to this Mac (local-only or historical: invites,
+ * local.json, replies, screenshots): a .gitignore does not untrack them, so each is listed with the command that
+ * does, keeping the file on disk. Nothing is run. Empty when the folder is not in a Git repository.
+ */
+function trackedButLocal(dir) {
+  let listed;
+  try {
+    listed = execFileSync('git', ['ls-files', '-z', '--', '.playout'], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 });
+  } catch {
+    return [];
+  }
+  return listed.split('\0').filter(Boolean).map((file) => ({ file, kind: classifyProjectFile(file.replace(/^\.playout\//, '')) }))
+    .filter(({ kind }) => kind === 'local' || kind === 'historical')
+    .map(({ file, kind }) => ({ file, kind, untrack: `git rm --cached -- ${JSON.stringify(file)}` }));
 }
 
 /** Writes the offered files, only with consent and only where the project has none: a file someone wrote is kept. */
@@ -341,16 +366,27 @@ export const repositoryHttpPackage = {
 export const ANSWER_CLI = {
   usage: 'answer <dir> <ID> <D-NN> <letter> [--note T] [--repo label] [--working]\n'
     + '  answer <dir> <ID> <D-NN> --own <text> [--repo label] [--working]\n'
+    + '  answer <dir> <ID> <D-NN> --own-file <file> [--repo label] [--working]\n'
     + '                                                          a person\'s answer to work/<ID>/decisions/<D-NN>.md; the status follows',
   options: { repo: { type: 'string' }, working: { type: 'boolean' } },
   run(args, values) {
     const [dir = '.', id, d, letter] = args;
     if (!id || !d) throw new Error('Name the item and the decision, such as: playout answer . PL-050 D-01 A');
-    if ((letter === undefined) === (values.own === undefined)) throw new Error('Give one option letter, or --own <text>.');
+    const file = values['own-file'];
+    if (values.own !== undefined && file !== undefined) throw new Error('Give --own <text> or --own-file <file>, not both.');
+    // --own is always the words themselves; only --own-file reads a file, whose last line ending is the file's, not theirs.
+    let own = values.own;
+    if (file !== undefined) {
+      const text = readText(file);
+      if (text === null) throw new Error(`There is no file "${file}" to read the answer from.`);
+      own = text.replace(/\r?\n$/, '');
+    }
+    if ((letter === undefined) === (own === undefined)) throw new Error('Give one option letter, or your own answer with --own <text> or --own-file <file>.');
+    if (own !== undefined && values.note !== undefined) throw new Error('--note goes with a proposed option: put it in your own answer.');
     const current = readItem(dir, values.repo, id).decisions.find((x) => x.name === `${d}.md`);
     if (!current) fail(404, `${id} has no decision ${d}.`);
-    const choice = values.own !== undefined ? 'Other' : letter;
-    const { decision, status } = answerItemDecision(dir, values.repo, id, d, { base: current.revision, choice, own: values.own, note: values.note, working: Boolean(values.working) });
+    const choice = own !== undefined ? 'Other' : letter;
+    const { decision, status } = answerItemDecision(dir, values.repo, id, d, { base: current.revision, choice, own, note: values.note, working: Boolean(values.working) });
     const lines = [`${id} ${d}: ${decision.status}, ${choice === 'Other' ? 'in their own words' : `option ${choice}`}.`];
     lines.push(status.changed ? `${id} status: ${status.from} to ${status.to}.` : `${id} status stays ${status.to}${status.why ? `: ${status.why}` : '.'}`);
     return { ok: true, data: { decision: { id: d, status: decision.status, revision: decision.revision }, status }, lines };

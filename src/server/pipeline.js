@@ -1,4 +1,5 @@
 // The stages in order, the stand-in product manager for unattended runs, and the rendered outputs.
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -15,7 +16,9 @@ import { readSpecKit } from './prompt.js';
 import { runSpecKit } from './speckit.js';
 import { RECORD_STAGES, actor, emit, openContext, routeFor, runStage, update, useCore } from './stage.js';
 import { estimateOwnAnswers } from './estimate.js';
-import { briefTitle, freeFeatureId, featureDir, listFeatures, localFeatureDir, readProject, readRecord, readText, saveRecord, writeFileAtomic, writeJson } from './store.js';
+import { briefTitle, freeFeatureId, featureDir, listFeatures, localFeatureDir, readJson, readProject, readRecord, readText, saveRecord, writeFileAtomic, writeJson } from './store.js';
+
+const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
 // Registration seam so Wave 2/3 packages emit extra export files without editing pipeline.js.
 const EXPORT_HOOKS = new Map(); // id -> async ({ ctx, core, record, project, out }) => void
@@ -313,20 +316,30 @@ export async function exportOutputs(ctx, { pictures = true } = {}) {
   }
   if (record.stage.plan) {
     writeJson(file('backlog.json'), core.renderBacklog(record, project.settings));
-    // Playout owns the order files it writes (orders/<id>.md): one for an order that is gone is removed, and
-    // anything else in orders/ (a snapshot, a note) is kept.
-    const ids = new Set(record.stage.plan.orders.map((order) => `${order.id}.md`));
-    for (const entry of fs.existsSync(file('orders')) ? fs.readdirSync(file('orders'), { withFileTypes: true }) : []) {
-      const name = entry.name.replace(/\.md$/, '');
-      const ours = entry.isFile() && entry.name.endsWith('.md') && !ids.has(entry.name) && (readText(file(`orders/${entry.name}`)) ?? '').startsWith(`---\nid: ${name}\n`);
-      if (ours) fs.rmSync(file(`orders/${entry.name}`));
+    // Playout owns only the order files it wrote, by name and bytes, as its manifest on this Mac says. One that
+    // left the plan is removed if it is still as written; anything else in orders/ (a saved snapshot, a note, an
+    // order edited by hand, a file a clone brought) is kept.
+    const manifest = kept('generated.json');
+    const owned = readJson(manifest, {}) ?? {};
+    const ids = new Set(record.stage.plan.orders.map((order) => `orders/${order.id}.md`));
+    for (const [rel, sha] of Object.entries(owned)) {
+      if (ids.has(rel)) continue;
+      const bytes = fs.existsSync(file(rel)) ? fs.readFileSync(file(rel)) : null;
+      if (bytes && digest(bytes) === sha) fs.rmSync(file(rel));
+      delete owned[rel];
     }
-    for (const order of record.stage.plan.orders) writeFileAtomic(file(`orders/${order.id}.md`), core.renderOrder(record, project.settings, order.id));
+    for (const order of record.stage.plan.orders) {
+      const text = core.renderOrder(record, project.settings, order.id);
+      writeFileAtomic(file(`orders/${order.id}.md`), text);
+      owned[`orders/${order.id}.md`] = digest(text);
+    }
+    writeJson(manifest, owned);
   }
   if (prototype) writeFileAtomic(prototypeFile, prototype);
   if (concept && !prototype) fs.rmSync(file('screens.json'), { force: true });
+  // screens.json comes from the record alone: written also when pictures are not drawn (a rebuild, no browser).
+  if (record.stage.layout && (!concept || prototype)) writeScreensManifest(ctx);
   if (record.stage.layout && pictures && (!concept || prototype)) {
-    writeScreensManifest(ctx);
     // 'stale' draws only when what the pictures are drawn from changed since they were last drawn.
     const key = wiresKey(ctx);
     const drawn = path.join(folders(ctx).feature, 'wires.key');

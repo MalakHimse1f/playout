@@ -420,12 +420,15 @@ test('feature ops (setSlotAnswer, requestDeparture, approveDeparture), setup cha
   assert.equal(dep2.json.record.departures[0].status, 'approved');
 });
 
-test('invites an older Playout kept in playbook-roles.json are read once, then moved out of the tracked file', async (t) => {
+test('invites an older Playout kept in playbook-roles.json leave the tracked file as soon as the project opens', async (t) => {
   mountCore(t);
   const { server, p, dir } = await world(t, { share: true, deps: { packages: [createPlaybookPackage()] } });
   const code = 'older-invite-code';
   const hash = (await import('node:crypto')).createHash('sha256').update(code).digest('hex');
   fs.writeFileSync(path.join(dir, '.playout', 'playbook-roles.json'), JSON.stringify({ v: 1, roles: {}, invites: [{ id: 'inv-old', role: 'design', label: 'Sam', codeHash: hash, createdBy: 'Lane', at: '2026-12-01T10:00:00.000Z', claimedBy: null, claimedAt: null }] }));
+  readProject(dir);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, '.playout', 'playbook-roles.json'), 'utf8')).invites, undefined, 'moved on open, before any roles write');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, '.playout', 'playbook-invites.json'), 'utf8')).invites[0].codeHash, hash);
   const sam = await join(server, { name: 'Sam', seat: 'product' });
   const claimed = await post(server, `/api/projects/${p}/playbook/invites/claim`, { code }, { remote, cookie: sam });
   assert.equal(claimed.status, 200, claimed.text);

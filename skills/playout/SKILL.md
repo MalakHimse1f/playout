@@ -43,7 +43,7 @@ The command is `playout`. If it is not on the PATH, use `node "<PLAYOUT_DIR>/bin
   ## Answer
   ```
 
-  Then change that item's Status cell in `BACKLOG.md` to `Needs decision`, and nothing else in the file. Never answer it yourself: the person answers in Playout or with `playout answer "<project>" <ID> <D-NN> <letter>`, which sets the Status back. If they answered in the file and no decision of the item is still Open, set that one cell back: `In progress` when you are working on it, otherwise the first status listed under "How this works". When the repository has `work/check.mjs`, run `node work/check.mjs` after; it must pass.
+  Then change that item's Status cell in `BACKLOG.md` to `Needs decision`, and nothing else in the file. Never answer it yourself: the person answers with `playout answer "<project>" <ID> <D-NN> <letter>` or in the phone app, which sets the Status back. If they answered in the file and no decision of the item is still Open, set that one cell back: `In progress` when you are working on it, otherwise the first status listed under "How this works". When the repository has `work/check.mjs`, run `node work/check.mjs` after; it must pass.
 - Never answer the facts or choose the options yourself. Those are the user's decisions.
 - Never start building the feature. Building starts from the work orders, after the user hands off the slice.
 - Do not run `playout run --auto` unless the user asks for an unattended run.

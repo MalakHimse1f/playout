@@ -143,7 +143,11 @@ export function watchLive(helpers, { home = playoutHome(), settle = SETTLE_MS, r
   function watchProject(dir) {
     if (watchers.has(dir)) return;
     try {
-      const watcher = watch(path.join(dir, '.playout'), { recursive: true, persistent: false }, (_type, name) => noticed(dir, name));
+      const watcher = watch(path.join(dir, '.playout'), { recursive: true, persistent: false }, (_type, name) => {
+        // A folder attached or detached (playout.json, or this Mac's local.json): its backlog is watched from now on.
+        if (/^(?:playout|local)\.json$/.test(String(name ?? ''))) watchRepo(dir);
+        noticed(dir, name);
+      });
       watcher.on('error', () => {
         watcher.close();
         if (watchers.get(dir) === watcher) watchers.delete(dir);
@@ -165,7 +169,9 @@ export function watchLive(helpers, { home = playoutHome(), settle = SETTLE_MS, r
     if (!folders.some((f) => f.dir === dir)) folders = [{ label: path.basename(dir), dir }, ...folders];
     const open = repoWatchers.get(dir) ?? new Map();
     repoWatchers.set(dir, open);
+    const keep = new Set();
     const add = (where, recursive, onName) => {
+      keep.add(where);
       if (open.has(where)) return;
       try {
         const watcher = watch(where, { recursive, persistent: false }, (_type, name) => onName(name));
@@ -187,6 +193,12 @@ export function watchLive(helpers, { home = playoutHome(), settle = SETTLE_MS, r
         if (about) noticed(dir, null, { repo: label, item: null });
       });
       add(work, true, inWork);
+    }
+    // A folder that is no longer attached is no longer watched.
+    for (const [where, watcher] of open) {
+      if (keep.has(where)) continue;
+      watcher.close();
+      open.delete(where);
     }
   }
 

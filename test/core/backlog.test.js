@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  BacklogRefused, answerDecision, declarationsOf, inlineQuestions, nextDecision, nextId, parseBacklog, parseDecision, patchStatus, statusRole,
+  BacklogRefused, answerDecision, declarationsOf, inlineQuestions, nextDecision, nextId, openDecisions, parseBacklog, parseDecision, patchStatus, statusRole,
 } from '../../src/core/backlog.js';
 import { PROJECT_GITIGNORE, classifyProjectFile, isTrackedProjectFile } from '../../src/core/project-files.js';
 
@@ -169,6 +169,29 @@ test('a malformed file is read only: never answered or patched, and never a Type
     assert.equal(parseDecision(text, 'D-01.md').outcome, 'invalid', what);
     assert.throws(() => answerDecision(text, { choice: 'A', date: '2026-12-04' }), (e) => e instanceof BacklogRefused && e.fields.reason === 'invalid', what);
   }
+});
+
+test('a broken separator row, a link to another folder, a row with a "|" too many or a cell left out, two Status lines: read only', () => {
+  const noSeparator = SHARED.replace('| --- | --- | --- | --- | --- | --- |\n', '');
+  const otherFolder = SHARED.replace('[SS-042](work/SS-042/)', '[SS-042](work/SS-043/)');
+  for (const [what, text] of Object.entries({ noSeparator, otherFolder })) {
+    assert.equal(parseBacklog(text).readOnly, true, what);
+    assert.throws(() => patchStatus(text, 'SS-040', 'Needs decision', 'Queued'), (e) => e instanceof BacklogRefused && e.fields.reason === 'invalid', what);
+  }
+  // A "|" in a title shifts every cell after it: the Status write would land in another column.
+  const extraBar = SHARED.replace('| Streak badge |', '| Streak | badge |');
+  assert.throws(() => patchStatus(extraBar, 'SS-042', 'Queued', 'Done'), (e) => e instanceof BacklogRefused && e.fields.reason === 'invalid');
+  const missing = SHARED.replace('| sam | Queued |', '| sam |');
+  assert.throws(() => patchStatus(missing, 'SS-042', 'Queued', 'Done'), (e) => e instanceof BacklogRefused && e.fields.reason === 'invalid');
+  assert.equal(patchStatus(SHARED, 'SS-042', 'Queued', 'Done'), SHARED.replace('| sam | Queued |', '| sam | Done |'));
+
+  const twoStatus = decision().replace('Status: Open\n', 'Status: Open\nStatus: Decided\n');
+  const read = parseDecision(twoStatus, 'D-01.md');
+  assert.equal(read.outcome, 'invalid');
+  assert.match(read.problems.join(), /two "Status:" lines/);
+  assert.throws(() => answerDecision(twoStatus, { choice: 'A', date: '2026-12-04' }), (e) => e instanceof BacklogRefused);
+  // Open, though malformed: the item still waits on it.
+  assert.equal(openDecisions([parseDecision(decision().replace('- B: Monthly', '- A: Monthly'), 'D-01.md')]).length, 1);
 });
 
 test('lines the format does not name in an Open answer are kept when it is answered', () => {

@@ -8,7 +8,7 @@ import { actor, openContext, update } from '../../src/server/stage.js';
 import { runBuild } from '../../src/server/build.js';
 import { createFeature, exportOutputs, rebuildOutputs, runPipeline, stagesBetween } from '../../src/server/pipeline.js';
 import { PREVIOUS_PROTOTYPE_FILE, prototypeRevision } from '../../src/server/prototype.js';
-import { featureDir, localFeatureDir, readRecord, saveRecord } from '../../src/server/store.js';
+import { featureDir, localFeatureDir, readRecord, recordRevision, saveRecord } from '../../src/server/store.js';
 import { makeFeature, outputs, readOut, settings, usage } from './helpers.js';
 
 
@@ -369,19 +369,31 @@ test('an unattended run prices answers in own words before the layout and never 
   assert.ok(agent.calls.find((c) => c.stage === 'plan').prompt.includes(words), 'the plan builds the words');
 });
 
-test('an export replaces only the order files Playout wrote: a snapshot or a note in orders/ is kept', async (t) => {
+test('an export removes only order files its manifest says it wrote: a saved snapshot that looks like an order is kept', async (t) => {
   const { ctx, dir, id, open } = await makeFeature(t);
   assert.equal((await runPipeline(ctx, { auto: true })).ok, true);
   const orders = path.join(featureDir(dir, id), 'out', 'orders');
   fs.mkdirSync(path.join(orders, 'snapshots'), { recursive: true });
   fs.writeFileSync(path.join(orders, 'snapshots', 'earlier.json'), '{"kept":true}');
   fs.writeFileSync(path.join(orders, 'notes.md'), 'Lane\'s notes.\n');
+  // A snapshot someone saved: its header names its own file, exactly as an order Playout writes would.
   fs.writeFileSync(path.join(orders, 'gone.md'), '---\nid: gone\nfeature: "Habit tracker"\n---\n');
   await exportOutputs(open(), { pictures: false });
   assert.equal(fs.readFileSync(path.join(orders, 'snapshots', 'earlier.json'), 'utf8'), '{"kept":true}');
   assert.equal(fs.readFileSync(path.join(orders, 'notes.md'), 'utf8'), 'Lane\'s notes.\n');
-  assert.equal(fs.existsSync(path.join(orders, 'gone.md')), false, 'an order file Playout wrote for an order no longer planned goes');
+  assert.equal(fs.readFileSync(path.join(orders, 'gone.md'), 'utf8'), '---\nid: gone\nfeature: "Habit tracker"\n---\n', 'not Playout\'s: kept');
   assert.ok(fs.existsSync(path.join(orders, 'form.md')));
+
+  // An order Playout wrote leaves the plan: its file goes, unless it was edited since.
+  const record = readRecord(dir, id);
+  const { orders: planned } = record.stage.plan;
+  fs.appendFileSync(path.join(orders, 'streak.md'), 'Edited by hand.\n');
+  const left = planned.filter((o) => o.id !== 'history' && o.id !== 'streak');
+  saveRecord(dir, { ...record, stage: { ...record.stage, plan: { ...record.stage.plan, orders: left } } }, null, { base: recordRevision(record) });
+  await exportOutputs(open(), { pictures: false });
+  assert.equal(fs.existsSync(path.join(orders, 'history.md')), false, 'Playout\'s, as written, and no longer planned: removed');
+  assert.match(fs.readFileSync(path.join(orders, 'streak.md'), 'utf8'), /Edited by hand\.\n$/, 'edited by hand: kept');
+  assert.ok(fs.existsSync(path.join(orders, 'gone.md')));
 });
 
 test('a rebuild checks every generated output against the record: a deleted order and an edited spec come back', async (t) => {
@@ -397,4 +409,10 @@ test('a rebuild checks every generated output against the record: a deleted orde
   fs.writeFileSync(path.join(out, 'spec.md'), `${spec}\nEdited by hand.\n`);
   assert.deepEqual(await rebuildOutputs(dir, deps), [id]);
   assert.equal(fs.readFileSync(path.join(out, 'spec.md'), 'utf8'), spec);
+  // A fresh clone has no drawings: screens.json comes back from the record all the same.
+  const screens = fs.readFileSync(path.join(out, 'screens.json'), 'utf8');
+  fs.rmSync(path.join(out, 'screens.json'));
+  fs.rmSync(path.join(out, 'wires'), { recursive: true, force: true });
+  assert.deepEqual(await rebuildOutputs(dir, deps), [id]);
+  assert.equal(fs.readFileSync(path.join(out, 'screens.json'), 'utf8'), screens);
 });

@@ -122,6 +122,7 @@ export function parseBacklog(text) {
   const declarations = declarationsOf(text);
   let header = -1;
   let columns = [];
+  let broken = false; // a table Playout cannot be sure it reads as its author meant
   for (const [index, line] of lines.entries()) {
     const cells = cellsOf(line.text);
     if (!cells) continue;
@@ -139,6 +140,7 @@ export function parseBacklog(text) {
     const separator = cellsOf(lines[header + 1]?.text ?? '');
     if (!separator || separator.length !== columns.length || !separator.every((c) => /^:?-{3,}:?$/.test(c.value))) {
       problems.push('BACKLOG.md: the table header is not followed by a separator row');
+      broken = true;
     }
     const seen = new Set();
     for (let index = header + 2; index < lines.length; index++) {
@@ -153,6 +155,11 @@ export function parseBacklog(text) {
       });
       const match = ID_CELL.exec(row.cells.ID);
       if (!match || match[1] !== match[2]) row.problems.push(`the ID cell does not link its own work folder: ${row.cells.ID}`);
+      // A link whose text names one item and whose folder another: which one the row means is not known.
+      if (match && match[1] !== match[2]) {
+        problems.push(`BACKLOG.md: ${match[1]} links the folder work/${match[2]}/`);
+        broken = true;
+      }
       row.id = match?.[1] ?? null;
       row.title = row.cells.Title;
       row.type = row.cells.Type;
@@ -172,7 +179,7 @@ export function parseBacklog(text) {
     if (!row.role) row.problems.push(`status "${row.status}" is not one this backlog declares`);
   }
   // A file Playout cannot read with certainty is shown as written and never patched.
-  const readOnly = conflict || twice.length > 0;
+  const readOnly = conflict || twice.length > 0 || broken;
   return { bom, conflict, readOnly, declarations, vocabulary, columns, header, rows, problems };
 }
 
@@ -197,11 +204,16 @@ export function patchCell(text, id, column, expected, next) {
   if (!found.length) refuse(`${id} is not in BACKLOG.md.`, { reason: 'missing' });
   if (found.length > 1) refuse(`${id} is listed twice in BACKLOG.md. Fix the file first.`, { reason: 'duplicate' });
   const row = found[0];
+  // A row whose cells do not line up with the header (a "|" in a title, a cell left out) cannot be patched by position.
+  const cells = cellsOf(linesOf(text)[row.line].text);
+  if (cells.length !== parsed.columns.length || !cells[index]) {
+    refuse(`${id}'s row in BACKLOG.md has ${cells.length} cells and the header has ${parsed.columns.length}. Fix the row first.`, { reason: 'invalid' });
+  }
   if (row.cells[column] !== expected) {
     refuse(`${id}'s ${column} is "${row.cells[column]}" now, not "${expected}".`, { reason: 'stale', current: row.cells[column] });
   }
   const line = linesOf(text)[row.line];
-  const cell = cellsOf(line.text)[index];
+  const cell = cells[index];
   return text.slice(0, line.start + cell.start) + next + text.slice(line.start + cell.end);
 }
 
@@ -273,8 +285,9 @@ export function parseDecision(text, name = '') {
   const wanted = decisionNumber(name);
   if (title && wanted && title[1] !== `D-${wanted}`) problems.push(`the title says ${title[1]}`);
   const sections = sectionsOf(lines);
-  const statusLine = lines.findIndex((l, i) => /^Status: /.test(l.text) && (!sections.length || i < sections[0].line));
-  const status = statusLine >= 0 ? lines[statusLine].text.slice('Status: '.length).trim() : null;
+  const statusLines = lines.filter((l, i) => /^Status: /.test(l.text) && (!sections.length || i < sections[0].line));
+  const status = statusLines.length ? statusLines[0].text.slice('Status: '.length).trim() : null;
+  if (statusLines.length > 1) problems.push('has two "Status:" lines');
   if (!['Open', 'Decided'].includes(status)) problems.push('Status is not Open or Decided');
   const body = (heading) => {
     const s = sections.find((x) => x.heading === heading);
@@ -315,7 +328,7 @@ export function parseDecision(text, name = '') {
   }
   // Conflict markers, a title naming another D-NN, missing or misordered sections, or one letter for two options:
   // shown read only, never answered.
-  if (hasConflictMarkers(text) || !title || (wanted && title[1] !== `D-${wanted}`) || !shaped || twice) outcome = 'invalid';
+  if (hasConflictMarkers(text) || !title || (wanted && title[1] !== `D-${wanted}`) || !shaped || twice || statusLines.length > 1) outcome = 'invalid';
   return { id: title?.[1] ?? (wanted ? `D-${wanted}` : null), title: title?.[2] ?? '', status, question, options, recommendation, answer, outcome, problems };
 }
 
@@ -391,4 +404,5 @@ export const inlineQuestions = (itemText) => linesOf(itemText ?? '')
   .map((l) => /^Decision needed: (.+?)\s*$/.exec(l.text)?.[1]).filter(Boolean);
 
 /** Whether an item still has an Open decision, given its parsed decisions. */
-export const openDecisions = (decisions) => decisions.filter((d) => d.outcome === 'open');
+// A decision that says Open is still a question for the item, also when its file is malformed and cannot be answered.
+export const openDecisions = (decisions) => decisions.filter((d) => d.status === 'Open');

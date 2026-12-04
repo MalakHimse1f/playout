@@ -13,7 +13,7 @@ import { recordFingerprint } from '../../src/core/record.js';
 import { runPipeline } from '../../src/server/pipeline.js';
 import { update } from '../../src/server/stage.js';
 import { migrateProject } from '../../src/server/migrate.js';
-import { answerItemDecision, linkFeature, readBacklog, readItem, revisionOf, setStatus, writeRevised } from '../../src/server/repository.js';
+import { answerItemDecision, linkFeature, readBacklog, readItem, revisionOf, setStatus, trackingOffer, writeRevised } from '../../src/server/repository.js';
 import { commitSettings, prepareSettingsWrite, readSettingsHistory, recoverSettings, settingsRevision } from '../../src/server/settings-log.js';
 import { STALE_MESSAGE, addMetric, addProject, commitTransaction, localDir, playoutHome, readProject, readRecord, recordRevision, saveRecord, withProjectLock } from '../../src/server/store.js';
 import { makeFeature, projectFiles, settings, tempDir, useHome, write } from './helpers.js';
@@ -183,6 +183,91 @@ test('a second real process holding the lock past 10 seconds, refreshing it, is 
   assert.match(read(dir, 'BACKLOG.md'), /Streak badge \| Bug \| \| Done/);
 });
 
+test('a holder whose stuck lock another process took over writes nothing more: every write and rename stops, busy', (t) => {
+  const dir = repo(t);
+  const lock = file(dir, '.playout/.write.lock');
+  const at = new Date().toISOString();
+  write(dir, { '.playout/features/charts/record.json': { v: 1, id: 'charts', title: 'charts', created: at, updated: at, brief: { text: 'x', size: 'feature' }, stage: {}, facts: {}, choices: {}, comments: [], runs: [] } });
+  const record = readRecord(dir, 'charts');
+  const before = read(dir, '.playout/features/charts/record.json');
+  const store = new URL('../../src/server/store.js', import.meta.url).href;
+  let child;
+  withProjectLock(dir, () => {
+    // This holder stopped for over 10 seconds without refreshing...
+    const mine = JSON.parse(read(dir, '.playout/.write.lock'));
+    fs.writeFileSync(lock, JSON.stringify({ ...mine, at: new Date(Date.now() - 11_000).toISOString() }));
+    const old = new Date(Date.now() - 11_000);
+    fs.utimesSync(lock, old, old);
+    // ...so a second process takes the lock over, and is still holding it.
+    child = spawnSync(process.execPath, ['--input-type=module', '-e', `
+      import { withProjectLock } from ${JSON.stringify(store)};
+      withProjectLock(${JSON.stringify(dir)}, () => process.exit(0));
+    `], { encoding: 'utf8' });
+    const busy = (error) => error.status === 409 && error.fields?.reason === 'busy';
+    assert.throws(() => saveRecord(dir, { ...record, title: 'late' }, { at, op: 'x' }, { base: recordRevision(record) }), busy);
+    assert.throws(() => writeRevised(dir, file(dir, 'BACKLOG.md'), revisionOf(fs.readFileSync(file(dir, 'BACKLOG.md'))), 'late\n'), busy);
+    assert.throws(() => setStatus(dir, undefined, 'SS-042', 'Queued', 'Done'), busy);
+  });
+  assert.equal(child.status, 0, child.stderr);
+  assert.notEqual(JSON.parse(read(dir, '.playout/.write.lock')).pid, process.pid, 'the lock is the other process\'s');
+  assert.equal(read(dir, '.playout/features/charts/record.json'), before);
+  assert.ok(!fs.existsSync(file(dir, '.playout/features/charts/log.jsonl')), 'no log line either');
+  assert.match(read(dir, 'BACKLOG.md'), /Streak badge \| Bug \| \| Queued/);
+  assert.equal(fs.readdirSync(file(dir, '.playout/features/charts')).filter((n) => n.endsWith('.tmp')).length, 0, 'no temp file left');
+});
+
+test('setting up a project writes its files inside the lock', (t) => {
+  const dir = repo(t);
+  fs.rmSync(file(dir, '.playout/AGENTS.md'));
+  const lock = file(dir, '.playout/.write.lock');
+  fs.writeFileSync(lock, JSON.stringify({ owner: 'other', pid: process.pid, host: os.hostname(), at: new Date().toISOString() }));
+  assert.throws(() => addProject(dir), (e) => e.status === 409 && e.fields?.reason === 'busy');
+  assert.equal(fs.existsSync(file(dir, '.playout/AGENTS.md')), false, 'nothing written while another process holds the lock');
+  fs.rmSync(lock);
+  addProject(dir);
+  assert.ok(fs.existsSync(file(dir, '.playout/AGENTS.md')));
+});
+
+test('kit revisions and kit threads are canonical writes: inside the lock, by revision, and never with this Mac\'s paths', async (t) => {
+  const { openTypedKitThread, replyTypedKitThread, storeRevisionByKind } = await import('../../src/server/component-kits.js');
+  const dir = repo(t);
+  const project = readProject(dir);
+  const owner = { role: 'owner', name: 'Lane', seat: 'product' };
+  const lock = file(dir, '.playout/.write.lock');
+  const threads = file(dir, '.playout/kits/kind-threads.json');
+  const busy = (e) => e.status === 409 && e.fields?.reason === 'busy';
+  fs.writeFileSync(lock, JSON.stringify({ owner: 'other', pid: process.pid, host: os.hostname(), at: new Date().toISOString() }));
+  assert.throws(() => openTypedKitThread(dir, 'presets', { id: 'team' }, 'allowance', `Use ${dir}/notes.md`, owner), busy);
+  assert.equal(fs.existsSync(threads), false);
+  const kit = { id: 'team-preset', v: 1, facts: {}, name: 'Team' };
+  assert.throws(() => storeRevisionByKind(project, 'presets', kit), busy);
+  assert.equal(fs.existsSync(file(dir, '.playout/kits/presets/team-preset.json')), false);
+  fs.rmSync(lock);
+
+  const thread = openTypedKitThread(dir, 'presets', { id: 'team' }, 'allowance', `Use ${dir}/notes.md`, owner);
+  assert.equal(JSON.parse(read(dir, '.playout/kits/kind-threads.json')).threads[0].comments[0].text, `Use ${dir}/notes.md`, 'a person\'s words are kept');
+  replyTypedKitThread(dir, thread.id, 'And the totals.', owner);
+  assert.equal(JSON.parse(read(dir, '.playout/kits/kind-threads.json')).threads[0].comments.length, 2);
+  assert.throws(() => storeRevisionByKind(project, 'presets', { ...kit, source: { file: `${dir}/kit.json` } }), (e) => e.status === 400);
+  assert.equal(storeRevisionByKind(project, 'presets', kit).id, 'team-preset');
+  assert.deepEqual(JSON.parse(read(dir, '.playout/kits/presets/team-preset.json')), kit);
+});
+
+test('playout answer takes own words from a file, like playout choose', (t) => {
+  const dir = repo(t);
+  const words = 'Weekly first,\n\nthen monthly -- with totals.';
+  const answers = path.join(tempDir(t), 'answer.txt');
+  fs.writeFileSync(answers, `${words}\n`);
+  const cli = (...args) => spawnSync(process.execPath, [new URL('../../bin/playout.js', import.meta.url).pathname, ...args], { encoding: 'utf8', env: process.env });
+  assert.match(cli('answer', dir, 'SS-040', 'D-01', '--own', 'x', '--own-file', answers).stderr, /not both/);
+  assert.match(cli('answer', dir, 'SS-040', 'D-01', '--own-file', path.join(dir, 'nope.txt')).stderr, /no file/);
+  const run = cli('answer', dir, 'SS-040', 'D-01', '--own-file', answers);
+  assert.equal(run.status, 0, run.stderr);
+  const decided = parseDecision(read(dir, 'work/SS-040/decisions/D-01.md'), 'D-01.md');
+  assert.equal(decided.outcome, 'own');
+  assert.equal(decided.answer.own, words, 'the words exactly, the file\'s last line ending left out');
+});
+
 test('a feature links to one item by label and ID, and an item to one feature', (t) => {
   const dir = repo(t);
   const project = readProject(dir);
@@ -203,6 +288,32 @@ test('a feature links to one item by label and ID, and an item to one feature', 
   assert.equal(readBacklog(dir).rows[0].feature, 'charts');
   assert.equal(linkFeature(dir, 'charts', null, who, rev('charts')).link, undefined);
   assert.equal(read(dir, 'work/SS-040/item.md'), '# SS-040: Coach charts\n\nEnhancement\n', 'the item folder is not edited by the link');
+});
+
+test('a link or a settings draft read before a blank line was added by hand is refused, by the bytes, and the edit stays', (t) => {
+  const dir = repo(t);
+  const label = readProject(dir).folders[0].label;
+  const at = new Date().toISOString();
+  write(dir, { '.playout/features/charts/record.json': { v: 1, id: 'charts', title: 'charts', created: at, updated: at, brief: { text: 'x', size: 'feature' }, stage: {}, facts: {}, choices: {}, comments: [], runs: [] } });
+  const seen = readRecord(dir, 'charts');
+  const recordFile = file(dir, '.playout/features/charts/record.json');
+  fs.appendFileSync(recordFile, '\n');
+  const edited = fs.readFileSync(recordFile);
+  for (const base of [recordRevision(seen), recordFingerprint(seen)]) {
+    assert.throws(() => linkFeature(dir, 'charts', { repo: label, item: 'SS-040' }, { by: 'Lane', seat: 'lead' }, { base }), (e) => e.status === 409 && e.message === STALE_MESSAGE && e.fields.draft.link.item === 'SS-040' && e.fields.current.revision === revisionOf(edited));
+  }
+  assert.ok(fs.readFileSync(recordFile).equals(edited), 'the edit stays');
+
+  const draft = prepareSettingsWrite(dir, { base: settingsRevision(dir) });
+  const settingsFile = file(dir, '.playout/playout.json');
+  fs.appendFileSync(settingsFile, '\n');
+  const by = fs.readFileSync(settingsFile);
+  const next = JSON.stringify({ ...JSON.parse(by), name: 'Renamed' }, null, 2);
+  assert.throws(
+    () => commitSettings(dir, draft, new Map([['playout.json', next]]), { who: { by: 'Lane', seat: 'product', at }, via: 'file' }),
+    (e) => e.status === 409 && e.message === STALE_MESSAGE && e.fields.draft['playout.json'] === next && e.fields.current.files['playout.json'] === by.toString('utf8'),
+  );
+  assert.ok(fs.readFileSync(settingsFile).equals(by), 'the edit stays');
 });
 
 // ---------- the version 1 to version 2 move ----------
@@ -235,12 +346,14 @@ function shapeShiftrLike(t) {
   const record = {
     v: 1, id: 'coach', title: 'Coach', created: at, updated: at, brief: { text: `Read ${root}/App/Coach.swift first.`, size: 'feature' },
     stage: { decisions: { decisions: [{ id: 'chart', title: 'Chart', options: [{ id: 'weekly', title: 'Weekly' }] }] } },
-    facts: {}, choices: { chart: { option: 'own', by: 'Lane', at } }, own: { chart: { text: 'B\nkeep both lines', by: 'Lane', seat: 'product', at } },
-    comments: [], runs: [{ stage: 'ground', at, ok: true, note: `read ${api}/Sources and ${far}/notes.md` }],
+    facts: {}, choices: { chart: { option: 'own', by: 'Lane', at } }, own: { chart: { text: `Use ${root}/lib as the base.\nB`, by: 'Lane', seat: 'product', at } },
+    comments: [{ id: 'c1', text: `See ${api}/Sources/Coach.swift`, by: 'Sam', at }],
+    runs: [{ stage: 'ground', at, ok: true, note: `read ${api}/Sources and ${far}/notes.md`, errors: [`read ${api}/Sources`], stdout: 'curl -H "Authorization: Bearer abcdefghijklmnop" https://x', cmd: `${root}/run.sh --token=s3cr3tvalue` }],
   };
   write(root, {
     '.playout/PROJECT.md': '# ShapeShiftr2\n', '.playout/AGENTS.md': 'rules\n',
-    '.playout/playout.json': settings({ name: 'ShapeShiftr2', repo: undefined, folders: [{ label: 'app', path: root }, { label: 'API', path: api }, { label: 'notes', path: far }], checks: {} }),
+    '.playout/playout.json': settings({ name: 'ShapeShiftr2', repo: undefined, folders: [{ label: 'app', path: root }, { label: 'API', path: api }, { label: 'notes', path: far }], checks: { build: `${root}/scripts/build.sh`, test: 'npm test' } }),
+    '.playout/playbook-roles.json': { v: 1, roles: { design: [{ identity: 'sam' }] }, invites: [{ id: 'i1', codeHash: 'abc', role: 'design' }] },
     '.playout/features/coach/record.json': record,
     '.playout/features/coach/log.jsonl': `${JSON.stringify({ at, by: 'Lane', seat: 'lead', op: 'choose', args: { where: `${root}/App` } })}\n`,
     '.playout/features/coach/out/builds.json': JSON.stringify({ reply: `built in ${root}` }),
@@ -262,16 +375,33 @@ test('a version 1 project moves to version 2 without loss, and a second run chan
   assert.deepEqual(moved.absent, []);
 
   const after = readRecord(root, 'coach');
-  assert.equal(after.brief.text, 'Read app/App/Coach.swift first.');
-  assert.equal(after.runs[0].note, 'read API/Sources and notes/notes.md');
+  // Words a person or an agent wrote keep every byte, the full paths in them included; only generated fields move.
+  const written = read(root, '.playout/features/coach/record.json');
+  const original = JSON.stringify(record, null, 2); // as the fixture wrote it
+  const swaps = [
+    [JSON.stringify(`read ${api}/Sources`), '"read API/Sources"'],
+    [JSON.stringify(record.runs[0].stdout), '"curl -H \\"Authorization: Bearer [private]\\" https://x"'],
+    [JSON.stringify(record.runs[0].cmd), '"app/run.sh --token=[private]"'],
+  ];
+  assert.equal(written, swaps.reduce((text, [from, to]) => text.replace(from, to), original), 'only the generated strings changed');
+  assert.equal(after.brief.text, record.brief.text);
+  assert.equal(after.own.chart.text, record.own.chart.text, 'own words with their path and line break');
+  assert.equal(after.comments[0].text, record.comments[0].text);
+  assert.equal(after.runs[0].note, record.runs[0].note);
   assert.deepEqual(after.choices.chart.option, '_own', 'the old own id is read, not rewritten');
-  assert.equal(JSON.parse(read(root, '.playout/features/coach/record.json')).choices.chart.option, 'own');
-  assert.equal(after.own.chart.text, record.own.chart.text, 'own words with their line break');
+  assert.equal(JSON.parse(written).choices.chart.option, 'own');
+  // A check command that names this Mac's folders runs here and stays out of the repository.
+  assert.equal(JSON.parse(read(root, '.playout/playout.json')).checks.build, undefined);
+  assert.deepEqual(JSON.parse(read(root, '.playout/local.json')).checks, { build: `${root}/scripts/build.sh` });
+  assert.equal(moved.settings.checks.build, `${root}/scripts/build.sh`);
+  // Invite code hashes leave the tracked roles file in the same move.
+  assert.deepEqual(JSON.parse(read(root, '.playout/playbook-roles.json')), { v: 1, roles: { design: [{ identity: 'sam' }] } });
+  assert.deepEqual(JSON.parse(read(root, '.playout/playbook-invites.json')).invites, [{ id: 'i1', codeHash: 'abc', role: 'design' }]);
   const log = read(root, '.playout/features/coach/log.jsonl').trim().split('\n').map((l) => JSON.parse(l));
   assert.equal(log[0].args.where, 'app/App');
   assert.equal(log.at(-1).op, 'migrate');
   assert.equal(read(root, '.playout/features/coach/out/builds.json'), JSON.stringify({ reply: `built in ${root}` }), 'historical output kept as it was');
-  for (const name of ['playout.json', 'settings-log.jsonl', 'features/coach/record.json', 'features/coach/log.jsonl']) {
+  for (const name of ['playout.json', 'settings-log.jsonl', 'features/coach/log.jsonl', 'playbook-roles.json']) {
     const text = read(root, `.playout/${name}`);
     for (const full of [root, api, far]) assert.ok(!text.includes(full), `${name} still names ${full}`);
   }
@@ -456,6 +586,35 @@ test('a malformed decision or backlog is refused with a reason, never a TypeErro
   assert.throws(() => setStatus(dir, undefined, 'SS-042', 'Queued', 'Done'), (e) => e.status === 409);
 });
 
+test('the tracking offer lists files Git tracks already that belong to this Mac, with the command that untracks them', (t) => {
+  const dir = repo(t);
+  write(dir, { '.playout/playbook-invites.json': '{"v":1,"invites":[]}', '.playout/local.json': '{"v":1,"folders":{}}', '.playout/features/x/out/builds.json': '[]' });
+  const git = (...args) => spawnSync('git', args, { cwd: dir, encoding: 'utf8' });
+  assert.deepEqual(trackingOffer(dir).tracked, [], 'not a repository: nothing to list');
+  git('init', '-q');
+  git('add', '-A');
+  git('-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '-m', 'throwaway');
+  assert.deepEqual(trackingOffer(dir).tracked, [
+    { file: '.playout/features/x/out/builds.json', kind: 'historical', untrack: 'git rm --cached -- ".playout/features/x/out/builds.json"' },
+    { file: '.playout/local.json', kind: 'local', untrack: 'git rm --cached -- ".playout/local.json"' },
+    { file: '.playout/playbook-invites.json', kind: 'local', untrack: 'git rm --cached -- ".playout/playbook-invites.json"' },
+  ]);
+});
+
+test('an Open decision that is malformed keeps the item at Needs decision, and a folder named like a decision is a problem, not EISDIR', (t) => {
+  const dir = repo(t);
+  write(dir, { 'work/SS-040/decisions/D-02.md': OPEN('02', 'Show totals').replace('- B: No', '- A: No') });
+  fs.mkdirSync(file(dir, 'work/SS-040/decisions/D-03.md'));
+  const item = readItem(dir, undefined, 'SS-040');
+  assert.deepEqual(item.decisions.map((d) => [d.name, d.outcome]), [['D-01.md', 'open'], ['D-02.md', 'invalid'], ['D-03.md', 'invalid']]);
+  assert.match(item.decisions[2].problems.join(), /D-03\.md is not a file/);
+  assert.equal(readBacklog(dir).rows[0].decisions.length, 3);
+  assert.throws(() => answerItemDecision(dir, undefined, 'SS-040', 'D-03', { base: 'x', choice: 'A', date: '2026-12-04' }), (e) => e.status === 409);
+  const result = answerItemDecision(dir, undefined, 'SS-040', 'D-01', { base: item.decisions[0].revision, choice: 'A', date: '2026-12-04' });
+  assert.equal(result.status.changed, false, 'D-02 still says Open');
+  assert.match(read(dir, 'BACKLOG.md'), /Coach \| Needs decision/);
+});
+
 test('a settings draft based on an older version is refused under the lock, even after a second read; the outside edit stays', (t) => {
   const dir = repo(t);
   const draft = prepareSettingsWrite(dir, { base: settingsRevision(dir) });
@@ -466,6 +625,32 @@ test('a settings draft based on an older version is refused under the lock, even
     (error) => error.status === 409 && error.message === STALE_MESSAGE && error.fields.draft['PROJECT.md'] === 'My draft.\n',
   );
   assert.equal(read(dir, '.playout/PROJECT.md'), 'Edited by hand.\n');
+});
+
+test('a check command that names this Mac\'s path is kept in local.json and still runs here; a record\'s generated output loses its paths', (t) => {
+  const dir = repo(t);
+  const project = readProject(dir);
+  const at = new Date().toISOString();
+  const build = `${dir}/scripts/build.sh --fast`;
+  const allowed = `${os.homedir()}/bin/lint`;
+  const next = JSON.stringify({ ...project.settings, checks: { build, test: 'npm test', allow: ['npm run e2e', allowed] } }, null, 2);
+  commitSettings(dir, prepareSettingsWrite(dir), new Map([['playout.json', next]]), { who: { by: 'Lane', seat: 'product', at }, via: 'file' });
+  const shared = read(dir, '.playout/playout.json');
+  assert.deepEqual(JSON.parse(shared).checks, { test: 'npm test', allow: ['npm run e2e'] });
+  for (const where of [dir, os.homedir()]) {
+    assert.ok(!shared.includes(where), `playout.json names ${where}`);
+    assert.ok(!read(dir, '.playout/settings-log.jsonl').includes(where), `the settings log names ${where}`);
+  }
+  assert.deepEqual(JSON.parse(read(dir, '.playout/local.json')).checks, { build, allow: [allowed] });
+  assert.deepEqual(readProject(dir).settings.checks, { test: 'npm test', allow: ['npm run e2e', allowed], build }, 'read merged: it still runs on this Mac');
+
+  write(dir, { '.playout/features/charts/record.json': { v: 1, id: 'charts', title: 'charts', created: at, updated: at, brief: { text: `Keep ${dir}/App as it is.`, size: 'feature' }, stage: {}, facts: {}, choices: {}, comments: [], runs: [] } });
+  const record = readRecord(dir, 'charts');
+  const saved = saveRecord(dir, { ...record, runs: [{ stage: 'review', at, ok: false, checks: [{ name: 'build', cmd: build, not_run: `not allowed: ${build}`, output: `${os.homedir()}/x failed` }] }] }, null, { base: recordRevision(record) });
+  const text = read(dir, '.playout/features/charts/record.json');
+  assert.equal(saved.runs[0].checks[0].not_run, 'not allowed: ./scripts/build.sh --fast'.replace('./', `${readProject(dir).folders[0].label}/`));
+  assert.equal(JSON.parse(text).brief.text, `Keep ${dir}/App as it is.`, 'the brief is the person\'s words');
+  assert.ok(!JSON.stringify(JSON.parse(text).runs).includes(dir) && !JSON.stringify(JSON.parse(text).runs).includes(os.homedir()));
 });
 
 test('settings with a credential-named key are refused with the reason, and nothing is saved', (t) => {

@@ -1,12 +1,14 @@
 // Spec Kit in the decide round. Off unless `routing.decisions.speckit` is true.
 // Spec Kit's own specify and clarify prompts run first, unchanged (vendor/spec-kit), on the same brief.
-// What they write is kept in the feature folder and handed to the decisions stage as one more input.
+// They work in a folder of this Mac's ($PLAYOUT_HOME/state/...), never in the repository: what they write is
+// published into the feature folder (speckit/spec.md, speckit/clarify.json) under the project's write lock, and
+// handed to the decisions stage as one more input.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { askForShape, emit, recordRun, routeFor, useCore } from './stage.js';
-import { featureDir, readText, writeCanonical, writeFileAtomic, writeJson } from './store.js';
+import { featureDir, localFeatureDir, readText, withProjectLock, writeCanonical, writeFileAtomic } from './store.js';
 import { sanitizer } from './migrate.js';
 
 const VENDOR = fileURLToPath(new URL('../../vendor/spec-kit/', import.meta.url));
@@ -38,10 +40,13 @@ Do this, in order:
 
 Your final reply is one JSON value and nothing else, in the output shape you are given, with its key names and not the ones of Spec Kit's tables: the queue of questions, each with two to five mutually exclusive options, the option you recommend and why, and the taxonomy category it came from. Ids are lower-case: q1, q2 for the questions and a, b, c for the options. \`deferred\` lists what you left out because of the limit of five.`;
 
+/** Where Spec Kit's published files are kept: canonical, in the repository. */
 export const specKitDir = (ctx) => path.join(featureDir(ctx.projectDir, ctx.featureId), 'speckit');
+/** Where Spec Kit's agent works: this Mac's only. */
+export const specKitWorkDir = (ctx) => path.join(localFeatureDir(ctx.projectDir, ctx.featureId), 'speckit');
 
 function prepare(ctx) {
-  const dir = specKitDir(ctx);
+  const dir = specKitWorkDir(ctx);
   fs.mkdirSync(path.join(dir, 'commands'), { recursive: true });
   fs.mkdirSync(path.join(dir, '.specify', 'templates'), { recursive: true });
   for (const name of ['specify.md', 'clarify.md']) fs.copyFileSync(path.join(VENDOR, 'commands', name), path.join(dir, 'commands', name));
@@ -73,8 +78,16 @@ export async function runSpecKit(ctx) {
     repairTools: 'none',
     repairContext: false,
   });
-  // A canonical file: written inside the project's lock, with the paths and tokens Playout cleans out of agent output.
-  if (ask.ok) writeCanonical(ctx.projectDir, path.join(dir, 'clarify.json'), `${JSON.stringify(sanitizer(ctx.projectDir)(ask.value), null, 2)}\n`);
+  // Published together, inside the project's lock: the spec as the agent wrote it, and the questions with the
+  // paths and tokens Playout cleans out of generated fields.
+  if (ask.ok) {
+    const spec = readText(path.join(dir, 'spec.md'));
+    const into = specKitDir(ctx);
+    withProjectLock(ctx.projectDir, () => {
+      writeCanonical(ctx.projectDir, path.join(into, 'spec.md'), spec);
+      writeCanonical(ctx.projectDir, path.join(into, 'clarify.json'), `${JSON.stringify(sanitizer(ctx.projectDir)(ask.value), null, 2)}\n`);
+    });
+  }
   const entry = recordRun(ctx, { stage: 'speckit', started, asks: [ask], ok: ask.ok });
   emit(ctx, 'stage-end', 'speckit', `${entry.ok ? 'done' : 'failed'} in ${Math.round(entry.ms / 1000)} s, ${entry.usage.total} tokens`);
   return entry;
