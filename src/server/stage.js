@@ -6,6 +6,7 @@ import path from 'node:path';
 
 import { settingsForSlice } from '../core/record.js';
 import { STAGES } from '../core/shapes.js';
+import { conceptOf } from '../core/concept.js';
 import { buildPrompt, catalogFor, editsPrompt, kitCatalog, loadCore, RESEARCH_MODE, repairPrompt, wiresShape } from './prompt.js';
 import { kitMetadata, resolveKit } from './component-kits.js';
 import { addMetric, featureDir, playoutHome, readProject, readRecord, saveRecord } from './store.js';
@@ -413,7 +414,7 @@ export function recordRun(ctx, { stage, started, asks, ok, errors = asks.flatMap
  *   `looked` goes to recordRun and `access` to askForShape; `missed` says why a project that asked for the web did not get it
  */
 export function lookupFor(ctx, label, route) {
-  const wanted = ctx.project.settings.research === 'web';
+  const wanted = conceptOf(ctx.record)?.market ?? (ctx.project.settings.research === 'web');
   const how = (mode, why) => {
     const looked = { lookup: mode, ...(why ? { lookup_why: why } : {}) };
     ctx.onLookup?.(looked);
@@ -432,7 +433,7 @@ export function lookupFor(ctx, label, route) {
 
 function access(ctx, stage) {
   const { project } = ctx;
-  const space = stage === 'ground' && workspace(project, { sources: true });
+  const space = stage === 'ground' && !conceptOf(ctx.record) && workspace(project, { sources: true });
   // It reads the folders that have code, and nothing else.
   if (space) return { tools: 'read', cwd: space.cwd, addDirs: space.others };
   return { tools: 'none' };
@@ -450,8 +451,8 @@ export async function runStage(ctx, stageName) {
   const resolved = resolveKit(ctx.project, ctx.record);
   const catalog = stageName === 'ground' ? kitCatalog(ctx.project, ctx.record) : catalogFor(ctx.project, ctx.record);
   const given = ctx.record; // what the agent works from; people may change the record meanwhile
-  const profile = resolveProfileForPrompt(ctx.project, given);
-  const checkContext = { record: given, project: { ...settings, research: lookup?.mode ?? RESEARCH_MODE }, catalog };
+  const profile = conceptOf(given) ? null : resolveProfileForPrompt(ctx.project, given);
+  const checkContext = { record: given, project: { ...settings, ...(conceptOf(given) ? { repo: null } : {}), research: lookup?.mode ?? RESEARCH_MODE }, catalog };
   const check = (value) => core.checkStage(stageName, value, checkContext);
   emit(ctx, 'stage-start', stageName, `${route.provider} ${route.model ?? ''} ${route.effort ?? ''}`.trim());
 

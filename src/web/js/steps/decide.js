@@ -64,6 +64,9 @@ export default {
 
     const S = () => state.get();
     const view = () => S().view;
+    const concept = () => Boolean(view()?.record?.brief?.concept);
+    const nextStep = () => concept() ? 'layout' : 'scope';
+    const nextLabel = () => concept() ? 'Layout' : 'Scope';
     const record = () => S().view?.record;
     const settings = () => S().project?.settings ?? {};
     const seat = () => S().me?.seat ?? 'lead';
@@ -293,7 +296,7 @@ export default {
           return h('li', { style: { '--i': i }, data: { step: d.id } }, h('button', { type: 'button', onclick: () => openDecision(d.id) }, h('i.dc-ok', icon('ok')), h('span', h('small', d.title), h('b', o?.name ?? '')), optEst ? h('em', `${formatOptionSize(optEst.size)} · ${formatMinutes(optEst.minutes.n, { exact: true })}`) : c ? h('em', short(c.n, unit)) : null),
             cardBadge(threadsOfDecision(v.record, d.id)));
         })),
-        h('div.dc-done-a', h('button.btn.pri', { type: 'button', onclick: () => frame.go('scope') }, 'Go to Scope', icon('arrow')), h('button.btn', { type: 'button', onclick: () => { ui.view = 'settled'; paint(); } }, 'See what is settled by convention')));
+        h('div.dc-done-a', h('button.btn.pri', { type: 'button', onclick: () => frame.go(nextStep()) }, `Go to ${nextLabel()}`, icon('arrow')), h('button.btn', { type: 'button', onclick: () => { ui.view = 'settled'; paint(); } }, 'See what is settled by convention')));
     }
 
     // ---------- left: the spec as it builds ----------
@@ -324,6 +327,7 @@ export default {
         h('span.dc-total-k', over ? `${short(t.over, unit)} over` : 'slice 1'));
     }
     function paintFoot() {
+      if (concept()) return clear(foot);
       const t = view()?.totals;
       const agent = t && isAgentTime(t.unit);
       const tok = agent && t.sizing?.tokens ? `${formatTokenRange(t.sizing.tokens)}. ` : '';
@@ -344,8 +348,8 @@ export default {
         ['decision', 'given', 'facts', 'settled', 'done'].includes(m) ? h('i.dc-dsep') : null,
         zooms(m) ? zoom.el : null,
         zooms(m) ? h('i.dc-dsep') : null,
-        chip,
-        h('button.btn.sm', { type: 'button', onclick: () => frame.go('scope'), title: 'Go to Scope' }, 'Scope', icon('arrow')));
+        concept() ? null : chip,
+        h('button.btn.sm', { type: 'button', onclick: () => frame.go(nextStep()), title: `Go to ${nextLabel()}` }, nextLabel(), icon('arrow')));
       if (lastTotal !== null && sig !== lastTotal) bump(chip);
       lastTotal = sig;
     }
@@ -387,7 +391,7 @@ export default {
         clear(right, line ? [...lineInspector(env, line), h('div.sec-act', h('button.btn.wide', { type: 'button', onclick: () => { ui.line = null; paint(); } }, 'Close'))] : settledOverview());
       } else if (m === 'done') {
         clear(right, h('div.sec', h('div.sec-k', 'Decide'), h('h3', 'What happens next'), h('p', 'Scope adds your choices up against the allowance. Then the slice is laid out on every device, written up as a spec and split into work orders.')), readyLines(['facts', 'open', 'allowance', 'signoff', 'engineering-refs']),
-          h('div.sec-act', h('button.btn.pri.wide', { type: 'button', onclick: () => frame.go('scope') }, 'Go to Scope', icon('arrow'))));
+          h('div.sec-act', h('button.btn.pri.wide', { type: 'button', onclick: () => frame.go(nextStep()) }, `Go to ${nextLabel()}`, icon('arrow'))));
       } else {
         clear(right, explainer());
       }
@@ -863,7 +867,7 @@ export default {
         if (focused && !ui.sel) selectOption(focused);
         else if (ui.sel) commitOption(ui.sel);
       } else if (m === 'given') { const g = givenOf(view(), ui.givenId); if (g) openDecision(g.id); }
-      else if (m === 'done') frame.go('scope');
+      else if (m === 'done') frame.go(nextStep());
     }));
     const skipSpace = (e) => {
       if (e.key !== ' ' || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey ||

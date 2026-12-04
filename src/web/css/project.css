@@ -55,3 +55,13 @@
 .pj-note-a { display: flex; flex-wrap: wrap; gap: 8px; }
 /* after the first paint the list stays still; a new or changed feature lands by itself (live.js) */
 .pj-lst.still .lst-r { animation: none; }
+
+.pj-concept-slot:not([hidden]) { padding: 0 16px 14px; }
+.pj-concept { display: grid; gap: 12px; }
+.pj-concept-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.pj-concept-check { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.pj-concept-check input { margin: 0; accent-color: var(--ink); }
+.bf-concept-btn { margin-top: 8px; }
+@media (max-width: 600px) {
+  .pj-concept-fields { grid-template-columns: 1fr; }
+}

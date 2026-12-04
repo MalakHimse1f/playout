@@ -2,6 +2,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { PROTOTYPE_FILE, renderPrototype } from './prototype.js';
+import { conceptOf } from '../core/concept.js';
+import { featureTargetStates } from '../core/targets.js';
 import { effectiveSteps } from '../core/record.js';
 import { modeFor, singleAutoStop } from '../core/single-slice.js';
 import { kitMetadata, kitReference, projectKitPins, resolveKit } from './component-kits.js';
@@ -34,15 +37,22 @@ const MAX_CUT_ROUNDS = 20;
  * `who` is `{ by, seat }`: the person who asked, when one did. `targets`, when given, are the project targets this
  * feature ships to, chosen before any agent works on it; left out, the feature starts with every one.
  */
-export async function createFeature(projectDir, { brief, title, id, size = 'feature', mode, origin, targets, who = { by: 'playout', seat: 'product' }, deps } = {}) {
+export async function createFeature(projectDir, { brief, title, id, size = 'feature', mode, origin, targets, concept, who = { by: 'playout', seat: 'product' }, deps } = {}) {
   if (!brief?.trim()) throw new Error('a feature needs a brief');
   const core = await useCore({ deps });
   title ||= briefTitle(brief);
   if (id && fs.existsSync(featureDir(projectDir, id))) throw new Error(`feature "${id}" exists already: choose another --id`);
-  const made = core.newRecord({ id: id || freeFeatureId(projectDir, title), title, brief, size, mode: mode ?? (size === 'fix' ? modeFor(size) : undefined), origin, ...actor(who.by, who.seat) });
+  const project = readProject(projectDir);
+  if (size === 'concept' && project.folders.length) throw new core.Refused('Start a concept in a project without code folders.');
+  if (size === 'concept') {
+    const states = featureTargetStates({ targets }, project.settings);
+    concept = core.checkConcept(concept, states);
+    targets ??= [...new Set(states.map(({ target }) => target))];
+  }
+  else if (concept !== undefined) throw new core.Refused('Concept options belong to a concept brief.');
+  const made = core.newRecord({ id: id || freeFeatureId(projectDir, title), title, brief, size, mode: concept ? undefined : mode ?? (size === 'fix' ? modeFor(size) : undefined), origin, concept, ...actor(who.by, who.seat) });
   let record = made.record;
   const log = [made.log];
-  const project = readProject(projectDir);
   if (targets !== undefined && project.settings.targets?.length) {
     const chosen = core.startTargets(record, targets, actor(who.by, who.seat), project.settings);
     record = chosen.record;
@@ -133,7 +143,7 @@ function standIn(ctx, core, stage) {
     chooseProposed(ctx, core);
     const stop = singleAutoStop(ctx.record, ctx.project.settings);
     if (stop) throw new Error(stop);
-    if (core.briefMode(ctx.record) !== 'single') cutToFit(ctx, core);
+    if (core.briefMode(ctx.record) !== 'single' && !conceptOf(ctx.record)) cutToFit(ctx, core);
   }
 }
 
@@ -222,12 +232,16 @@ export async function exportOutputs(ctx, { pictures = true } = {}) {
   if (record.stage.decisions) {
     writeFileAtomic(file('spec.md'), core.renderSpec(record, project.settings));
     writeFileAtomic(file('slice.feature'), core.renderFeature(record, project.settings));
-    writeFileAtomic(file('brief.md'), core.renderBrief(record, project.settings));
+    if (!conceptOf(record)) writeFileAtomic(file('brief.md'), core.renderBrief(record, project.settings));
   }
   if (record.stage.plan) {
     writeJson(file('backlog.json'), core.renderBacklog(record, project.settings));
     fs.rmSync(file('orders'), { recursive: true, force: true });
     for (const order of record.stage.plan.orders) writeFileAtomic(file(`orders/${order.id}.md`), core.renderOrder(record, project.settings, order.id));
+  }
+  if (conceptOf(record) && record.stage.layout) {
+    const prototype = renderPrototype(record, project);
+    if (prototype) writeFileAtomic(path.join(out, path.basename(PROTOTYPE_FILE)), prototype);
   }
   if (record.stage.layout && pictures) {
     writeScreensManifest(ctx);

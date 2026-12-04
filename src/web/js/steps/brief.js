@@ -1,10 +1,13 @@
 // Brief: the brief as written, its size, the project's footing once ground has run,
 // and the one action that starts the run (ground, research, facts). The stages draw themselves beside it.
 
+import { conceptOf } from '/core/concept.js';
+import { featureTargets } from '/core/targets.js';
+import { conceptControls } from '../concept.js';
 import { stagesBetween } from '../state.js';
 import { briefTargetPicker } from '../targets/picker.js';
-import { clear, h, icon, keys, modKey, prose, relTime, seatName } from '../ui.js';
-import { agentsLine, agentsSection, agentsState, howItWorks, projectPane } from './common.js';
+import { clear, h, icon, keys, modKey, prose, relTime, seatName, dialog, toast } from '../ui.js';
+import { agentsLine, agentsSection, agentsState, howItWorks, projectPane, targetName } from './common.js';
 
 const RUN = { from: 'ground', to: 'facts' };
 
@@ -155,9 +158,57 @@ export default {
       const first = (s.feature?.log ?? []).find((e) => e.op === 'new') ?? null;
       by.textContent = [first?.by, first?.by ? seatName(first.seat).toLowerCase() : '', record.created ? relTime(record.created) : ''].filter(Boolean).join(', ');
       const picker = briefTargetPicker({ record, settings: s.project?.settings ?? {}, actions, seat: s.me?.seat });
-      clear(targetsSlot, picker);
+      const concept = conceptOf(record);
+      clear(targetsSlot, picker, concept && s.me?.owner !== false && (!s.me?.seat || ['lead', 'product'].includes(s.me.seat)) ? h('div.acts.bf-concept-btn',
+        h('button.btn.sm', { type: 'button', onclick: editConcept }, 'Concept settings'),
+        h('button.btn.sm', { type: 'button', onclick: startVariant }, 'Start a variant')) : null);
       footing.hidden = !s.view.has.ground;
       if (s.view.has.ground) clear(footing, h('span.bf-ft-k', 'How the project is known'), h('p', s.view.footing));
+    }
+
+    async function editConcept() {
+      const s = state.get();
+      const record = s.view.record;
+      const controls = conceptControls({
+        targets: featureTargets(record, s.project.settings).map((target) => ({ ...target, name: targetName(target.id, s.kits) })),
+        initial: conceptOf(record),
+        edit: true,
+      });
+      const updated = await dialog({
+        title: 'Concept settings',
+        sub: 'Run research again after changing its settings. Run Decide again to explore at a different depth.',
+        body: controls.el,
+        actions: [
+          { label: 'Cancel' },
+          { label: 'Save settings', primary: true, on: async () => {
+            const { depth, market, primary, expanded } = controls.read();
+            if (!(await actions.applyOp('changeConcept', depth, market, primary, expanded))) throw new Error('The settings could not be saved.');
+            return true;
+          } },
+        ],
+      });
+      if (updated) toast('Concept settings saved', { quiet: true });
+    }
+
+    async function startVariant() {
+      const s = state.get();
+      const original = s.view.record;
+      const brief = h('textarea.ta', { value: original.brief.text, rows: 5, attrs: { 'aria-label': 'Variant brief' } });
+      const variant = await dialog({
+        title: 'Start a concept variant',
+        sub: 'Bring the original idea and its settings. Describe the direction you want to explore.',
+        body: h('label.field', h('span.lbl', 'Brief'), brief),
+        actions: [
+          { label: 'Cancel' },
+          { label: 'Start variant', primary: true, on: () => actions.createFeature(s.project.id, {
+            brief: brief.value.trim(),
+            size: 'concept',
+            targets: original.targets,
+            concept: { ...conceptOf(original), expanded: false },
+          }) },
+        ],
+      });
+      if (variant) location.assign(`/p/${encodeURIComponent(s.project.id)}/f/${encodeURIComponent(variant.id)}/brief`);
     }
 
     // ---------- the one primary action ----------
@@ -189,9 +240,9 @@ export default {
     // ---------- right pane: how a run works, and the agents ----------
     function paintRight() {
       const s = state.get();
-      const steps = s.project?.settings?.playbook?.steps ?? ['brief', 'research', 'decide', 'scope', 'layout', 'spec', 'backlog'];
+      const steps = s.view?.effectiveSteps ?? ['brief', 'research', 'decide', 'scope', 'layout', 'spec', 'backlog'];
       clear(right,
-        h('div.sec', h('div.sec-k', 'How a run works'), h('h3', 'Decide by watching, hand off what fits'), howItWorks(steps, 'brief')),
+        h('div.sec', h('div.sec-k', 'How a run works'), h('h3', conceptOf(s.view?.record) ? 'Decide by trying the concept' : 'Decide by watching, hand off what fits'), howItWorks(steps, 'brief')),
         agentsSection(s.providers, s.project?.settings, 'ground', 1),
         h('div.sec', { style: { '--d': 2 } }, h('h4', 'Nothing is decided for you'),
           h('p', 'Agents research and draft. Every fact is confirmed and every option is chosen by a person, and the record keeps who it was.')));
@@ -199,7 +250,7 @@ export default {
 
     state.select((s) => [s.view, s.feature?.log, s.project?.settings, s.me?.seat], paintBrief);
     state.select((s) => [s.view, s.job, s.providers, s.project], () => { paintAction(); paintRuns(); });
-    state.select((s) => [s.providers, s.project], paintRight);
+    state.select((s) => [s.providers, s.project, s.view?.effectiveSteps?.join(',')], paintRight);
   },
 };
 

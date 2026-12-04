@@ -10,6 +10,7 @@ import { componentLine, components, libraryKit, screenComponents } from '../core
 import { kitLabel } from '../core/kit-checks.js';
 import { arrangedWire } from '../core/layout-studio.js';
 import { OPTION_SIZES, OPTION_WEIGHTS, isAgentTime } from '../core/sizing.js';
+import { conceptOf, CONCEPT_DEPTHS } from '../core/concept.js';
 import { deviceName, featureTargets, projectTargets } from '../core/targets.js';
 import { resolveWire } from '../core/wire.js';
 
@@ -232,6 +233,25 @@ export function unregisterPromptHook(stageName, id) {
 
 const briefBlock = (record) => block(`Brief (size: ${record.brief.size})`, record.brief.text);
 
+function conceptBlock(record, stage) {
+  const concept = conceptOf(record);
+  if (!concept) return null;
+  const directions = {
+    ground: 'There is no existing app. Use the product brief and the chosen platform kit. State clearly which parts and conventions are assumptions.',
+    research: concept.market
+      ? 'Explore adjacent products, positioning and the smallest plausible wedge. Mark unverified claims as assumptions and suggest what a person can validate.'
+      : 'Focus on interaction conventions and design risks. Skip competitor and market analysis.',
+    facts: 'Ask about the audience, their problem, the core journey and the outcome that would validate it. Leave technical choices for later.',
+    decisions: 'Use the chosen depth in place of the default decision counts. Demonstrate the product journey with observable behavior. Include an optional final visual direction decision when it materially changes the mock.',
+    layout: 'Draw a cohesive standalone prototype. Put the entry screen first. Link each user action with a flow and name the actionable part ID on its source screen. Include a light surface and a dark accent as six-digit hex colors in appearance, matching the chosen visual direction.',
+  };
+  return block('New product concept', [
+    'A clickable concept and a behavior spec are the deliverables. Keep technical implementation, staffing and delivery plans out.',
+    CONCEPT_DEPTHS.find(({ id }) => id === concept.depth)?.focus,
+    directions[stage],
+  ].filter(Boolean).join('\n'));
+}
+
 const projectBlocks = (project) => [block('PROJECT.md', project.projectMd), block('Team rules (.playout/AGENTS.md)', project.teamMd)];
 
 /** The targets this feature ships to, as `{ id, states, min_os }`: a person may have left some of the project's out. */
@@ -277,7 +297,7 @@ export const RESEARCH_MODE = 'recall';
 
 const INPUTS = {
   ground({ project, record }) {
-    const lines = folderLines(project, { sources: true });
+    const lines = conceptOf(record) ? null : folderLines(project, { sources: true });
     return [
       ...projectBlocks(project),
       block('playout.json', settingsText(project, ['routing', 'templateText'])),
@@ -519,7 +539,7 @@ export async function buildPrompt(stageName, { project, record, extra = {}, core
       }
     }
   }
-  const prompt = [devicesBlock(project, record, core), ...(await inputs({ project, record, extra, core })), ...hookBlocks, kit, block('output shape', shape)];
+  const prompt = [conceptBlock(record, stageName), devicesBlock(project, record, core), ...(await inputs({ project, record, extra, core })), ...hookBlocks, kit, block('output shape', shape)];
   return { system: system.filter(Boolean).join('\n\n'), prompt: prompt.filter(Boolean).join('\n\n') };
 }
 

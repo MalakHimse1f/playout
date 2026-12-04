@@ -609,8 +609,8 @@ export const actions = {
   },
 
   /** Creates a feature from a brief. Returns its record. Throws the server's sentence. */
-  async createFeature(projectId, { brief, size, title, mode, origin, targets, requestId }) {
-    const { record } = await api.createFeature(projectId, { brief, size, title, mode, origin, targets, requestId });
+  async createFeature(projectId, { brief, size, title, mode, origin, targets, concept, requestId }) {
+    const { record } = await api.createFeature(projectId, { brief, size, title, mode, origin, targets, concept, requestId });
     actions.openProject(projectId, { quiet: true });
     return record;
   },

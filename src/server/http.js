@@ -27,6 +27,8 @@ import { checkLayout, layoutCheckKey } from './layout-studio.js';
 import { projectOutcomes } from './outcomes.js';
 import { projectSizing } from './sizing.js';
 import { machineFolders, visitorJson } from './mask.js';
+import { conceptOf } from '../core/concept.js';
+import { PROTOTYPE_CSP, PROTOTYPE_FILE } from './prototype.js';
 import { createFeature, exportOutputs, runPipeline, stagesBetween } from './pipeline.js';
 import { RESEARCH_MODE, buildPrompt, catalogFor } from './prompt.js';
 import { runChecks } from './review.js';
@@ -65,7 +67,7 @@ const PROBE_MS = 1500;
 const ID = /^[a-z0-9][a-z0-9-]*$/;
 const KIT = /^\w[\w-]*$/;
 const PROJECT_FILES = ['PROJECT.md', 'AGENTS.md', 'playout.json'];
-const SIZES = ['feature', 'improvement', 'fix'];
+const SIZES = ['feature', 'improvement', 'fix', 'concept'];
 const FEATURE_FOLDERS = ['out', 'shots', 'compare'];
 const FEATURE_RESULTS = ['review.json', 'metrics.json'];
 
@@ -151,7 +153,7 @@ function stepOf(record) {
   if (record.handoff) return record.handoff.accepted ? 'accepted' : 'handed-off';
   const { stage } = record;
   if (stage.plan) return 'backlog';
-  if (stage.layout) return 'layout';
+  if (stage.layout) return conceptOf(record) ? 'spec' : 'layout';
   if (stage.decisions || stage.facts) return 'decide';
   return stage.ground || stage.research ? 'research' : 'brief';
 }
@@ -525,6 +527,7 @@ const OPERATIONS = {
   askFact: { args: ['string', 'string'], lead: 'product', run: (r, [fact, answer], who) => R.askFact(r, fact, answer, who) },
   deferFact: { args: ['string'], lead: 'product', run: (r, [fact], who) => R.deferFact(r, fact, who) },
   setTargets: { args: ['string[]'], lead: 'product', run: (r, [targets], who, settings) => R.setTargets(r, targets, who, settings) },
+  changeConcept: { args: ['string', 'boolean', 'string', 'boolean'], lead: 'product', run: (r, args, who, settings) => R.changeConcept(r, args, who, settings) },
   requestTarget: { args: ['string'], lead: 'product', run: (r, [target], who, settings) => R.requestTarget(r, target, who, settings) },
   choose: { args: ['string', 'string'], lead: 'product', run: (r, [decision, option], who) => R.choose(r, decision, option, who) },
   setSlice: { args: ['string', 'number'], lead: 'product', run: (r, [decision, slice], who) => R.setSlice(r, decision, slice, who) },
@@ -1467,7 +1470,7 @@ function createApp({ share, deps }) {
     async addFeature({ person, params, body }) {
       const dir = projectDirOf(params.p);
       projectOf(dir);
-      const { brief, title, size = 'feature', mode, origin, targets, requestId } = body;
+      const { brief, title, size = 'feature', mode, origin, targets, concept, requestId } = body;
       if (!isText(brief)) throw bad('A feature needs a "brief".');
       if (targets !== undefined && (!Array.isArray(targets) || !targets.length || targets.length > 32 || !targets.every((t) => typeof t === 'string'))) {
         throw bad('"targets" lists the ids of the project targets this feature ships to.');
@@ -1482,12 +1485,12 @@ function createApp({ share, deps }) {
         dir,
         scope: 'project',
         requestId,
-        payload: { op: 'addFeature', brief, title: title?.trim() ?? null, size, mode: mode ?? null, origin: origin ?? null, ...(targets ? { targets } : {}) },
+        payload: { op: 'addFeature', brief, title: title?.trim() ?? null, size, mode: mode ?? null, origin: origin ?? null, ...(targets ? { targets } : {}), ...(concept !== undefined ? { concept } : {}) },
       });
       if (check.duplicate) return check.response;
       let record;
       try {
-        record = await createFeature(dir, { brief, title: title?.trim(), size, mode, origin, targets, who: { by: person.name, seat: person.seat }, deps });
+        record = await createFeature(dir, { brief, title: title?.trim(), size, mode, origin, targets, concept, who: { by: person.name, seat: person.seat }, deps });
       } catch (error) {
         if (error instanceof R.Refused) throw bad(error.message);
         throw error;
@@ -1511,7 +1514,7 @@ function createApp({ share, deps }) {
 
     feature(request) {
       const { dir, p, f, project, record } = about(request);
-      const problem = R.templateMissing(R.settingsForSlice(record, project.settings)); // the spec cannot be written, so nothing can be handed off
+      const problem = !conceptOf(record) && R.templateMissing(R.settingsForSlice(record, project.settings)); // the spec cannot be written, so nothing can be handed off
       let componentKit, kitProblem;
       try {
         const resolved = resolveKit(project, record);
@@ -1571,6 +1574,7 @@ function createApp({ share, deps }) {
         requireChoices(record, stage);
         return featureJob(request, 'run', stage, async (ctx) => {
           const entry = await runStage(ctx, stage);
+          if (entry.ok && stage === 'layout' && conceptOf(ctx.record)) await exportOutputs(ctx, { pictures: false });
           return { ok: entry.ok, result: entry, error: entry.errors.slice(-5).join('; ') };
         }, { stage });
       }
@@ -1668,7 +1672,7 @@ function createApp({ share, deps }) {
 
     async export(request) {
       const { dir, f, project, record } = about(request);
-      const problem = record.stage.decisions && R.templateMissing(project.settings);
+      const problem = !conceptOf(record) && record.stage.decisions && R.templateMissing(project.settings);
       if (problem) throw conflict(problem);
       await exportOutputs(openContext(dir, f, { deps }));
       return { files: featureFiles(dir, f).filter((file) => file.startsWith('out/')) };
@@ -1707,12 +1711,15 @@ function createApp({ share, deps }) {
 
     featureFile({ params, rest, res }) {
       const dir = projectDirOf(params.p);
-      const root = featureDir(dir, featureOf(dir, params.f));
+      const id = featureOf(dir, params.f);
+      const root = featureDir(dir, id);
       const file = rest.some((s) => s.startsWith('.')) ? null : fileUnder(root, rest);
       if (!file) throw missing('There is no such file.');
-      // Pages written into a feature (by an agent or a build) run no scripts on the app's own origin.
+      // Agent-produced pages stay scriptless. The concept player runs in an opaque origin, offline.
+      const prototype = rest.join('/') === PROTOTYPE_FILE && conceptOf(readRecord(dir, id));
       const active = /\.(html|svg)$/i.test(file);
-      sendFile(res, file, active ? { 'content-security-policy': 'sandbox allow-same-origin' } : {}, res.forOwner ? undefined : machineFolders());
+      const policy = prototype ? PROTOTYPE_CSP : 'sandbox allow-same-origin';
+      sendFile(res, file, active ? { 'content-security-policy': policy } : {}, res.forOwner ? undefined : machineFolders());
     },
   };
 

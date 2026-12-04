@@ -7,6 +7,7 @@ import {
   allDecisions, allFacts, conventionLines, effects, mustStay, scenarios, targetStates, totals,
   wireNavItems, wireNodes, wirePartIds, wireParts,
 } from './record.js';
+import { conceptOf, CONCEPT_DEPTHS } from './concept.js';
 import { featureTargetIds } from './targets.js';
 import { composeOver, resolveWire } from './wire.js';
 
@@ -493,7 +494,8 @@ function decisions(report, out, ctx) {
     checkSettled(report, line, `settled[${i}]`);
   });
   const size = record?.brief.size ?? 'feature';
-  const most = MOST_DECISIONS[size];
+  const concept = conceptOf(record);
+  const most = CONCEPT_DEPTHS.find(({ id }) => id === concept?.depth)?.limit ?? MOST_DECISIONS[size];
   if (all.length > most) report('decisions', `at most ${most} for this ${size}; move convention to "settled"`);
 
   all.forEach((d, i) => {
@@ -542,7 +544,7 @@ function decisions(report, out, ctx) {
     ...d.options.map((o, j) => ({ screen: o.wire, path: `decisions[${i}].options[${j}].wire` })),
   ]).filter((x) => x.screen));
 
-  const allowance = project?.allowance?.n;
+  const allowance = concept ? undefined : project?.allowance?.n;
   const least = round([...all.map((d) => d.options.find((o) => o.thin)), ...out.settled]
     .reduce((sum, x) => sum + (x?.cost?.n ?? 0), 0));
   if (allowance !== undefined && least > allowance && !out.notes.length) {
@@ -618,8 +620,27 @@ function layout(report, out, ctx) {
     if (kind && kind !== 'alert' && kind !== 'panes' && kind !== part.node) report(`parts[${i}].node`, `"${part.id}" is drawn as a ${kind}; set node to that`);
     if (catalog && !catalog.has(part.node) && ![...ALWAYS_ALLOWED, ...NOT_NODES].includes(part.node)) report(`parts[${i}].node`, `"${part.node}" is not in the catalog`);
   });
+  const concept = conceptOf(record);
+  if (concept && !screens.length) report('screens', 'draw at least the entry screen for the concept');
+  if (concept && screens.length > 1 && !out.flows.some(({ from, to }) => from === screens[0] && to !== from)) {
+    report('flows', 'link the entry screen to the next screen in the main journey');
+  }
+  if (out.appearance) {
+    for (const field of ['accent', 'surface']) {
+      if (!/^#[\da-f]{6}$/i.test(out.appearance[field])) report(`appearance.${field}`, 'use a six-digit hex color');
+    }
+  }
+  const mapped = new Set();
   out.flows.forEach((flow, i) => {
     for (const end of ['from', 'to']) if (!screens.includes(flow[end])) report(`flows[${i}].${end}`, `there is no screen "${flow[end]}"; use one of: ${list(screens)}`);
+    if (!flow.part) return;
+    const source = out.screens.find(({ id }) => id === flow.from);
+    if (source && !source.states.some(({ screen }) => screen && wirePartIds(screen).includes(flow.part))) {
+      report(`flows[${i}].part`, `"${flow.part}" is not drawn on "${flow.from}"`);
+    }
+    const key = `${flow.from}/${flow.part}`;
+    if (mapped.has(key)) report(`flows[${i}].part`, 'a control on a screen can lead to one destination');
+    mapped.add(key);
   });
 }
 

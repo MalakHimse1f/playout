@@ -28,6 +28,7 @@ const FIX = {
 const FILES = [
   ['out/spec.md', 'The spec, as shown here'],
   ['out/slice.feature', 'The scenarios as Gherkin'],
+  ['out/prototype.html', 'The offline concept walkthrough'],
   ['out/brief.md', 'The brief for a coding agent'],
   ['out/backlog.json', 'The backlog'],
   ['out/record.json', 'The whole record'],
@@ -87,6 +88,7 @@ export async function confirmAccept(actions, view) {
 
 /** The one next step for this seat, or null: { label, run, disabled }. */
 export function nextAct(ctx, view, seat, { handOffNow, acceptNow }, settings) {
+  if (view.record.brief?.concept) return null;
   const { handoff } = view.record;
   if (!handoff) {
     const left = view.ready.filter((l) => !l.pass).length;
@@ -210,6 +212,7 @@ export function createSide({ ctx, el, onComment, onSendBack, onExport, acts }) {
     const dir = s.project?.dir ?? '';
     const sep = dir.includes('\\') ? '\\' : '/';
     const folder = dir ? [dir.replace(/[\\/]+$/, ''), '.playout', 'features', s.feature.id].join(sep) : '';
+    const concept = Boolean(view.record.brief?.concept);
     const brief = allPass(view) || Boolean(view.record.handoff);
     const make = (render, what) => () => {
       let out;
@@ -226,7 +229,7 @@ export function createSide({ ctx, el, onComment, onSendBack, onExport, acts }) {
           orders.length ? details('orders', plural(orders.length, 'work order'), h('ul.sp-files', orders.map((p) => link(p, p.slice(11), orderName(p))))) : null,
           wires.length ? details('wires', plural(wires.length, 'wireframe picture'), h('ul.sp-files', wires.map((p) => link(p, p.slice(10))))) : null,
         ]
-        : h('p', 'Nothing is exported yet. Export writes the spec, the scenarios, the agent brief, the backlog and the wireframe pictures into the feature folder.'),
+        : h('p', concept ? 'Export saves the spec, scenarios and any drawings in this project.' : 'Nothing is exported yet. Export writes the spec, the scenarios, the agent brief, the backlog and the wireframe pictures into the feature folder.'),
       exported.error ? h('p.sp-err', exported.error, aboutTemplate(exported.error) ? [' ', h('a.lk', { href: playbookPath(ctx.frame.projectId) }, 'Open the Playbook')] : null) : null,
       h('button.btn.sm.sp-export', { type: 'button', disabled: !owner || exported.busy, class: { busy: exported.busy }, data: { k: 'export' }, onclick: () => onExport() },
         exported.busy ? 'Exporting' : exported.done ? 'Export again' : 'Export the files', exported.busy ? null : h('kbd', 'E')),
@@ -234,8 +237,8 @@ export function createSide({ ctx, el, onComment, onSendBack, onExport, acts }) {
       h('div.sp-copies',
         h('button.btn.sm', { type: 'button', disabled: !text, data: { k: 'copy-spec' }, onclick: () => copy(text, 'The spec') }, 'Copy the spec'),
         h('button.btn.sm', { type: 'button', data: { k: 'copy-feature' }, onclick: make(renderFeature, 'The .feature file') }, 'Copy the .feature'),
-        h('button.btn.sm', { type: 'button', disabled: !brief, data: { k: 'copy-brief' }, onclick: make(renderBrief, 'The agent brief') }, 'Copy the agent brief')),
-      brief ? null : h('p.sp-seat', 'The agent brief can be copied once the ready check passes, so no agent builds from a slice that is not ready.'),
+        concept ? null : h('button.btn.sm', { type: 'button', disabled: !brief, data: { k: 'copy-brief' }, onclick: make(renderBrief, 'The agent brief') }, 'Copy the agent brief')),
+      concept || brief ? null : h('p.sp-seat', 'The agent brief can be copied once the ready check passes, so no agent builds from a slice that is not ready.'),
       folder ? h('div.sp-folder',
         h('span', 'On disk'),
         h('code', folder),
@@ -261,7 +264,7 @@ export function createSide({ ctx, el, onComment, onSendBack, onExport, acts }) {
         h('h3', passed === view.ready.length ? 'Ready' : `${plural(view.ready.length - passed, 'line')} to fix`),
         h('div.meter', h('i', { style: { '--v': view.ready.length ? passed / view.ready.length : 0 } })),
         h('ul.sp-checks', [...view.ready].sort((a, b) => Number(a.pass) - Number(b.pass)).map((l) => readyRow(view, l)))),
-      handoffSection(view, seat),
+      view.record.brief?.concept ? null : handoffSection(view, seat),
       fileSection(data),
       h('div.sec-act',
         act ? h(`button.btn.wide${act.disabled ? '' : '.pri'}`, { type: 'button', disabled: act.disabled, data: { k: 'next', primary: '' }, onclick: () => act.run?.() },

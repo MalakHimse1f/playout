@@ -492,11 +492,32 @@ function guarantees(template, body, context) {
   return blocks.filter(([missing]) => missing).map(([, block, own]) => fill(block, own ?? context));
 }
 
+function conceptSpec(record, context) {
+  const scenario = (item) => [
+    `### ${item.n}. ${item.title}`, '',
+    `Given ${item.givenClause}`,
+    `When ${item.whenClause}`,
+    `Then ${item.thenClause}`,
+    ...item.states.map(({ state, text }) => `- ${state}: ${text}`),
+    '',
+  ];
+  const lines = [
+    context.footing, '', `# ${record.title}`, '', context.summary, '',
+    ...section('Background', bullets(context.background.map(({ question, answer }) => `${question} ${answer}`))),
+    '## Scenarios', '', ...[...context.scenarios, ...context.byConvention].flatMap(scenario),
+    ...section('Screens', bullets(context.screens.map(({ name, route, states }) => `${name} (${route}) · ${states}`))),
+    ...section('Open decisions', bullets(context.open.map(({ title, choices }) => `${title} · ${choices}`))),
+    ...section('Assumptions to validate', bullets([...new Set(assumptions(record).map(({ text }) => oneLine(text)))])),
+  ];
+  return tidy(lines.join('\n'));
+}
+
 /** Markdown, in the project's template: 'gwt', 'ears', 'story', 'checklist' or its own file. */
 export function renderSpec(record, project = {}, opts = {}) {
   project = settingsForSlice(record, project, opts);
-  const template = templateOf(project);
   const context = contextOf(record, project, opts);
+  if (record.brief?.concept) return conceptSpec(record, context);
+  const template = templateOf(project);
   const body = fill(template, context);
   const extraBlocks = [...RENDER_EXTENSIONS.values()]
     .flatMap((ext) => (typeof ext.specBlocks === 'function' ? [ext.specBlocks(record, project, context, opts)].flat() : []))

@@ -31,7 +31,7 @@ Tested with stand-in agents only. One real feature from brief to build would cov
 - [ ] **Sign-off walk-through** (after the scenario verdicts): play the built screens scenario by scenario beside the wireframes and accept them.
 - [ ] **The next round** (after sign-off): start slice 2, refresh the code summary with what was built, compare actual time and tokens with the estimate, and set a date to ask whether the feature worked.
 - [ ] **A closer code look in Decide:** each option says what already exists and what it would change. Today Decide, Scope and Layout work from the Research summary.
-- [ ] **Prototype workflow** (living spec, section 18): a new product idea that ends as a saved web mock to click through or play. Brand and color decisions, shallow, moderate or deep, market research on or off, target devices with one chosen first. The reference for Play is the proof of concept on the Mac. Waits for the owner's go. Large.
+- [ ] **Prototype refinement** (living spec, section 18): the repo-free concept workflow starts on one pose with a chosen research depth, then exports a clickable prototype and behavior spec. Compare the visual pass with the reference on the Mac and validate the workflow with real agents.
 - [ ] **Alternative layouts:** ask for a few arrangements of a screen and compare them as versions. Today a Layout comment redraws in place, and versions are drafted only in Decide.
 - [ ] **Deeper estimates** (opt in, after the first version): a cheaper model with many subagents reads the code and estimates cost and time for a chosen number of agents; keep estimates and actuals per project.
 - [ ] Playout's own agents write by the humanizer rules (the owner's rule for all generated text).

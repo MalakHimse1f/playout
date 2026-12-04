@@ -344,6 +344,7 @@ export default {
       const busy = job?.state === 'running';
       const owner = s.me?.owner !== false;
       const over = line(view, 'allowance')?.pass === false;
+      const concept = view.record.brief?.concept;
       const onlyOver = over && view.has.decisions && line(view, 'facts')?.pass !== false && line(view, 'open')?.pass !== false;
 
       const devices = h(`div.ly-blanks${phase === 'running' ? '.working' : ''}`, all.map((c, i) => h('figure', { style: { '--i': i } },
@@ -369,8 +370,8 @@ export default {
         title = 'Nothing is laid out yet';
         text = met
           ? readyWords(view)
-          : 'Layout draws every screen of the slice on every device and pose. It needs a slice that fits first.';
-        extra = h('ul.ly-needs', NEEDS.map((n) => {
+          : concept ? 'Choose the experience in Decide, then draw the concept.' : 'Layout draws every screen of the slice on every device and pose. It needs a slice that fits first.';
+        extra = h('ul.ly-needs', NEEDS.filter((n) => !concept || n.id !== 'allowance').map((n) => {
           const l = line(view, n.id);
           const ok = n.id === 'allowance' ? view.has.decisions && l?.pass !== false && line(view, 'open')?.pass !== false : l?.pass !== false && view.has.decisions;
           const waiting = !view.has.decisions || (n.id === 'allowance' && line(view, 'open')?.pass === false && l?.pass !== false);
@@ -379,7 +380,7 @@ export default {
             h('div', h('b', n.id === 'allowance' && ok && byException(view) ? 'Over the allowance, by an exception' : n.label), h('span', { title: l?.detail ?? '' }, !view.has.decisions ? 'No decision is drawn yet.' : waiting && !ok ? 'Counted once every decision is chosen.' : l?.detail || '')),
             ok || waiting ? null : h('button.lk', { type: 'button', onclick: () => frame.go(n.step) }, n.fix));
         }));
-        if (met) acts = [runBtn('Lay it out on every device'), goBtn('Check the scope', 'scope', 'quiet')];
+        if (met) acts = concept ? [runBtn(concept.expanded ? 'Draw all poses' : 'Draw the first pose')] : [runBtn('Lay it out on every device'), goBtn('Check the scope', 'scope', 'quiet')];
         else if (onlyOver) acts = [goBtn('Cut it in Scope', 'scope'), runBtn('Lay it out anyway', 'quiet')];
         else acts = [goBtn('Go to Decide', 'decide')];
       }

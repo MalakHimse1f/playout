@@ -40,6 +40,12 @@ A project can point at a repository or have none. With a repository, the first s
 
 You can also set a project up by saying how your team works ("we write user stories, not Gherkin; nothing ships without a privacy sign-off"). An agent proposes the changes and you apply them.
 
+## Design a concept
+
+From Projects, choose **Design a concept**. Pick the devices you want to reach, then describe who the product is for and what they should be able to do. Choose a design depth and the first device and pose. Turn on market research if you want to explore competing products and positioning. Research distinguishes verified sources from assumptions when the selected provider has web access.
+
+After making your choices, draw the first layout and open **Try the prototype** in Spec. Use the controls on the mock, or press **Play** to watch a journey. Download the standalone HTML to share it. Use **Concept settings** in Brief to deepen research or draw the other poses, and **Start a variant** to try another direction from the original brief.
+
 ## The steps
 
 | Step | What happens | Who decides |

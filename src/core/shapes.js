@@ -222,7 +222,8 @@ export const STAGES = {
       'setup?': 'string',                  // what demo mode sets up for this route beyond the fixture: the case, the selection, what is presented
       states: [{ target: 'string', state: 'string', 'same_as?': 'string', 'screen?': ['ref', 'Screen'] }],
     }],
-    flows: [{ from: 'id', action: 'string', to: 'id' }],
+    flows: [{ from: 'id', action: 'string', to: 'id', 'part?': 'id' }],
+    'appearance?': { accent: 'string', surface: 'string' },
     notes: ['string'],
   },
 

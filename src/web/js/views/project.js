@@ -1,6 +1,7 @@
 // One project: its features with the step each has reached, "New feature", and the way into its settings.
 // The settings page itself is js/settings/page.js.
 
+import { conceptControls } from '../concept.js';
 import { markChanged } from '../live.js';
 import { actions, getState, select } from '../state.js';
 import { topBar, seatControl, peopleList, stateBlock, skeleton } from '../chrome.js';
@@ -17,6 +18,7 @@ import { ensureSmallChangesStyle } from '../single.js';
 
 export { mountSettings } from '../settings/page.js';
 
+const CONCEPT = { id: 'concept', label: 'Concept', hint: 'Design a product idea and try it in a clickable mock.' };
 const SIZES = [
   { id: 'feature', label: 'Feature', hint: 'A path of decisions, sized against the allowance.' },
   { id: 'improvement', label: 'Improvement', hint: 'A change to something that exists. Fewer decisions.' },
@@ -35,9 +37,10 @@ export function mount(root, { project: projectId }, { navigate }) {
   const cleanups = [];
   ensureSmallChangesStyle();
   const head = h('header.page-h.rise');
-  const briefBox = newFeatureBox(projectId, navigate, cleanups);
+  const query = new URLSearchParams(location.search);
+  const briefBox = newFeatureBox(projectId, navigate, { concept: query.has('concept') });
   const aside = h('div.pj-aside');
-  let wantsBrief = new URLSearchParams(location.search).has('brief');
+  let wantsBrief = query.has('brief') || query.has('concept');
   const features = h('section.card.soft.pj-list', { attrs: { 'aria-label': 'Features' } });
   const top = topBar({ crumbs: [{ label: 'Projects', href: '/' }, { label: '…' }], right: [peopleList(cleanups), seatControl(cleanups)] });
   root.append(h('div.view', top, h('div.page.dots', h('div.page-in', head, aside, briefBox.el, h('div.pj-lh', h('h2', 'Features'), h('span.dimmer')), features))));
@@ -85,7 +88,7 @@ export function mount(root, { project: projectId }, { navigate }) {
         h('a.btn', { href: `/p/${encodeURIComponent(projectId)}/outcomes` }, icon('gauge'), 'Outcomes'),
         h('a.btn', { href: `/p/${encodeURIComponent(projectId)}/settings` }, icon('rules'), visitor ? 'Rules and settings' : 'Settings'),
         visitor ? null : h('button.btn.pri', { type: 'button', onclick: () => briefBox.focus() }, icon('plus'), 'New feature', h('kbd', 'N'))));
-    briefBox.devices(targetList(st, kits));
+    briefBox.configure(targetList(st, kits), !project.folders?.length);
     paintAside(project, visitor);
     paintFeatures(project);
     if (wantsBrief && !visitor) { wantsBrief = false; requestAnimationFrame(() => briefBox.focus()); }
@@ -119,10 +122,9 @@ export function mount(root, { project: projectId }, { navigate }) {
       h('div.lst-h', { attrs: { role: 'row' } }, ['Feature', 'Kind', 'Reached', 'Last change'].map((t) => h('span', t))),
       sorted.map((f, i) => {
         const past = { 'handed-off': 'Handed off', accepted: 'Accepted' }[f.step];
-        const at = past ? steps.length : Math.max(0, steps.indexOf(f.step));
-        const label = past ?? stepModule(steps[at] ?? 'brief').label;
-        const own = f.mode === 'single' ? steps.filter((id) => id !== 'scope') : steps;
+        const own = f.size === 'concept' ? ['brief', 'research', 'decide', 'layout', 'spec'] : f.mode === 'single' ? steps.filter((id) => id !== 'scope') : steps;
         const mine = past ? own.length : Math.max(0, own.indexOf(f.step));
+        const label = past ?? stepModule(own[mine] ?? 'brief').label;
         const from = f.origin?.feature ? list.find((x) => x.id === f.origin.feature) : null;
         return h('a.lst-r', { href: `/p/${encodeURIComponent(projectId)}/f/${encodeURIComponent(f.id)}`, data: { k: `f-${f.id}`, v: `${f.updated ?? ''}|${f.title}|${f.step}` }, style: { '--i': i }, attrs: { role: 'row' } },
           h('span.lst-t', h('strong', f.title), from ? h('span', `Gap in ${from.title}`) : null),
@@ -150,8 +152,10 @@ function platformLine(t) {
  * The brief box: a sentence or a page, its size, the route a fix or an improvement takes, the devices it ships to,
  * and Start.
  */
-function newFeatureBox(projectId, navigate, cleanups) {
-  let size = 'feature';
+function newFeatureBox(projectId, navigate, { concept = false } = {}) {
+  let size = concept ? 'concept' : 'feature';
+  let allowConcept = concept;
+  let settings = null;
   let route = null; // null until the person picks: then the size's default applies
   // The project's devices, and the ones this feature leaves out. Every device is on until the person says otherwise.
   let shipped = [];
@@ -166,10 +170,13 @@ function newFeatureBox(projectId, navigate, cleanups) {
   const devs = h('div.pj-devs', { attrs: { role: 'group', 'aria-label': 'Devices this feature ships to' } });
   const devsHint = h('span.pj-ships-m');
   const ships = h('div.pj-ships', { hidden: true }, h('div.pj-ships-h', h('span.pj-ships-k', 'Ships to'), devsHint), devs);
+  const heading = h('span', 'New feature');
+  const setup = h('div.pj-concept-slot', { hidden: true });
   const el = h('section.card.pj-new', { attrs: { 'aria-label': 'New feature' } },
-    h('div.card-h', h('span', 'New feature'), h('span.card-m', 'Say it the way you would to an agent')),
+    h('div.card-h', heading, h('span.card-m', 'Say it the way you would to an agent')),
     ta,
     ships,
+    setup,
     h('div.card-f', h('div.pj-kind', h('div.pj-size', seg, hint), routeRow), start));
   const chosen = () => shipped.filter((t) => !off.has(t.id));
   const paintDevices = () => {
@@ -190,13 +197,25 @@ function newFeatureBox(projectId, navigate, cleanups) {
           if (on && chosen().length < 2) { toast('A feature needs at least one device.', { quiet: true }); return; }
           if (on) off.add(t.id); else off.delete(t.id);
           paintDevices();
+          paintConcept();
         },
       }, h(`i.box${on ? '.on' : ''}`), h('span.tp-dn', h('b', t.name), h('small', platformLine(t))));
     }));
   };
+  function paintConcept() {
+    setup.hidden = size !== 'concept';
+    if (setup.hidden) return;
+    settings = conceptControls({ targets: chosen(), initial: settings?.read() });
+    setup.replaceChildren(settings.el);
+  }
   const paintSeg = () => {
-    clear(seg, SIZES.map((s) => h(`button${s.id === size ? '.on' : ''}`, { type: 'button', attrs: { role: 'radio', 'aria-checked': String(s.id === size) }, onclick: () => { size = s.id; route = null; paintSeg(); } }, s.label)));
-    hint.textContent = SIZES.find((s) => s.id === size).hint;
+    const kinds = allowConcept ? [...SIZES, CONCEPT] : SIZES;
+    heading.textContent = size === 'concept' ? 'New concept' : 'New feature';
+    el.setAttribute('aria-label', heading.textContent);
+    ta.placeholder = size === 'concept' ? 'Who is it for, and what should they be able to do?' : 'What should it do, and for whom? A few sentences is enough.';
+    clear(seg, kinds.map((s) => h(`button${s.id === size ? '.on' : ''}`, { type: 'button', attrs: { role: 'radio', 'aria-checked': String(s.id === size) }, onclick: () => { size = s.id; route = null; paintSeg(); } }, s.label)));
+    hint.textContent = kinds.find((s) => s.id === size).hint;
+    paintConcept();
     const mode = modeFor(size, route ?? defaultMode(size));
     routeRow.hidden = !offersSingle(size);
     clear(routeSeg, ROUTES.map((r) => h(`button${r.id === mode ? '.on' : ''}`, { type: 'button', attrs: { role: 'radio', 'aria-checked': String(r.id === mode) }, onclick: () => { route = r.id; paintSeg(); } }, r.label)));
@@ -216,7 +235,7 @@ function newFeatureBox(projectId, navigate, cleanups) {
       const mode = modeFor(size, route ?? defaultMode(size));
       // The devices go with the brief when there was a choice, so no agent works on this feature for one it leaves out.
       const targets = shipped.length > 1 ? chosen().map((t) => t.id) : undefined;
-      const record = await actions.createFeature(projectId, { brief, size, ...(offersSingle(size) ? { mode } : {}), ...(targets ? { targets } : {}) });
+      const record = await actions.createFeature(projectId, { brief, size, ...(offersSingle(size) ? { mode } : {}), ...(targets ? { targets } : {}), ...(size === 'concept' ? { concept: settings.read() } : {}) });
       navigate(`/p/${encodeURIComponent(projectId)}/f/${encodeURIComponent(record.id)}/brief`);
     } catch (error) {
       toast(error.message, { quiet: true });
@@ -228,13 +247,19 @@ function newFeatureBox(projectId, navigate, cleanups) {
   return {
     el,
     /** The project's devices as `targetList` gives them. A device that is no longer the project's drops out. */
-    devices(list) {
+    configure(list, folderless) {
+      if (allowConcept !== folderless) {
+        allowConcept = folderless;
+        if (!allowConcept && size === 'concept') size = 'feature';
+        paintSeg();
+      }
       const key = (l) => JSON.stringify(l.map((t) => [t.id, t.name, t.min_os]));
       if (key(list) === key(shipped)) return;
       shipped = list;
       for (const id of [...off]) if (!list.some((t) => t.id === id)) off.delete(id);
       if (!chosen().length) off.clear();
       paintDevices();
+      paintConcept();
     },
     focus() { el.scrollIntoView({ block: 'nearest' }); ta.focus(); enter(el, { y: 4, name: 'spring', blur: 0 }); },
   };

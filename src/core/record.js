@@ -18,6 +18,7 @@ import {
   optionSizeLabel,
   optionWeight,
 } from './sizing.js';
+import { conceptOf, conceptStates, CONCEPT_DEPTHS } from './concept.js';
 import { featureBuildSummary, featureTargets, featureTargetStates, projectTargets, requestTargetOp, setTargetsOp } from './targets.js';
 
 /** @typedef {{ by: string, seat: 'product'|'engineering'|'lead'|'agent', at: string }} Who */
@@ -287,6 +288,7 @@ export function effectivePlaybook(record, project = {}, opts = {}) {
 }
 
 export function effectiveSteps(record, project = {}, opts = {}) {
+  if (conceptOf(record)) return ['brief', 'research', 'decide', 'layout', 'spec'];
   const playbook = effectivePlaybook(record, project, opts);
   let steps = Array.isArray(playbook.steps) && playbook.steps.length ? [...playbook.steps] : [...DEFAULT_STEPS];
   if (briefMode(record) === 'single') steps = steps.filter((s) => s !== 'scope');
@@ -864,7 +866,7 @@ export const actor = (record) => effects(record).find((e) => e.t === 'given' && 
 export const measure = (record) => effects(record).find((e) => e.t === 'measure')?.text ?? '';
 
 /** The target states this feature ships to, after per-feature target picks or `targets` effects. */
-export const targetStates = (record, project) => featureTargetStates(record, project, effects);
+export const targetStates = (record, project) => conceptStates(conceptOf(record), featureTargetStates(record, project, effects));
 
 /**
  * The layout as this feature ships it: only the poses of its own devices. Leaving a device out keeps its drawings
@@ -1120,8 +1122,10 @@ export function readyCheck(record, project = {}, opts = {}) {
   const coreLines = [
     line('facts', 'Facts confirmed', unconfirmed, `${facts.length} of ${facts.length} confirmed`),
     line('open', 'Nothing left open', open, `${decided.length - byConvention} decided${byConvention ? `, ${byConvention} by convention` : ''}`),
-    line('allowance', 'Fits the allowance', tooBig, size.over && excepted ? `${amount}. Exception by ${excepted.by}: ${excepted.why}` : amount),
-    line('signoff', 'Sign-offs given', unsigned, flagged.length ? `${flagged.length} given` : 'Nothing in this slice needs one'),
+    ...(conceptOf(record) ? [] : [
+      line('allowance', 'Fits the allowance', tooBig, size.over && excepted ? `${amount}. Exception by ${excepted.by}: ${excepted.why}` : amount),
+      line('signoff', 'Sign-offs given', unsigned, flagged.length ? `${flagged.length} given` : 'Nothing in this slice needs one'),
+    ]),
     line('states', 'Required states filled', blank, required.length ? `${required.join(', ')} covered` : 'No states are required'),
     line('then', 'Every Then present', silent, `${decided.length} of ${decided.length}`),
     layoutLine(record, project, decided, line, opts),
@@ -1273,8 +1277,9 @@ const requireText = (text, what) => {
 };
 
 /** `at` is optional here only because there is no `who` yet. */
-export function newRecord({ id, title, brief, size = 'feature', mode, origin, at = '', by = '', seat = 'product' }) {
+export function newRecord({ id, title, brief, size = 'feature', mode, origin, concept, at = '', by = '', seat = 'product' }) {
   const briefObj = { text: brief, size };
+  if (concept) briefObj.concept = concept;
   if (mode === 'single') briefObj.mode = 'single';
   if (origin && typeof origin === 'object' && origin.feature && origin.version && origin.order) {
     briefObj.origin = { feature: String(origin.feature), version: String(origin.version), order: String(origin.order) };
@@ -1286,8 +1291,28 @@ export function newRecord({ id, title, brief, size = 'feature', mode, origin, at
     signoffs: [], exceptions: [], extra: { decisions: [], options: {} },
     comments: [], handoff: null, orders: {}, runs: [],
   };
-  const logArgs = { id, title, size, ...(briefObj.mode ? { mode: briefObj.mode } : {}), ...(briefObj.origin ? { origin: briefObj.origin } : {}) };
+  const logArgs = { id, title, size, ...(concept ? { concept } : {}), ...(briefObj.mode ? { mode: briefObj.mode } : {}), ...(briefObj.origin ? { origin: briefObj.origin } : {}) };
   return { record, log: entry({ at, by, seat }, 'new', logArgs) };
+}
+
+export function changeConcept(record, [depth, market, primary, expanded], who, project) {
+  requireSeat(who, ['product'], 'Product sets how to explore a concept.');
+  if (!conceptOf(record) || record.handoff) refuse('This brief cannot change its concept settings.');
+  return operate(record, who, 'change-concept', { depth, market, primary, expanded }, (next) => {
+    const before = next.brief.concept;
+    next.brief.concept = checkConcept({ depth, market, primary, expanded }, featureTargetStates(record, project, effects));
+    if (next.stage.layout && (before.primary !== primary || before.expanded !== expanded)) next.layoutFor = 'concept-targets-changed';
+    return before;
+  });
+}
+
+export function checkConcept(concept, states) {
+  const { depth, market, primary, expanded = false } = concept ?? {};
+  if (!CONCEPT_DEPTHS.some(({ id }) => id === depth) || typeof market !== 'boolean' || typeof expanded !== 'boolean') {
+    refuse('Choose a concept depth, whether to research the market, and the first device state.');
+  }
+  if (!states.some(({ target, state }) => `${target}/${state}` === primary)) refuse('The first device state must be one of the project targets.');
+  return { depth, market, primary, expanded };
 }
 
 // Drops choices that the choices before them rule out, and cuts that no longer hold. Returns the undone decisions.

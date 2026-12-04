@@ -468,17 +468,23 @@ export default {
           h('span', handed ?? `Handed off by ${record.handoff.by} on ${dayOf(record.handoff.at)}, spec version ${record.handoff.version}.`))) : null;
 
       const link = (id, label) => h('button.sp-jump', { type: 'button', onclick: () => goTo(id, { flash: false }) }, label);
+      const concept = Boolean(record.brief?.concept);
+      const s = state.get();
+      const prototype = s.feature?.files?.includes('out/prototype.html') && fileUrl(s, 'out/prototype.html');
       const head = h('header.sp-head', { id: 'sp-top', data: { nav: 'sp-top' } },
         spec.lead.map((b) => (b.t === 'p' ? h('p.sp-footing', inline(b.text)) : block(b))),
         h('h1', spec.title ?? record.title),
         summary ? h('p.doc-l', inline(summary)) : null,
         h('p.sp-status', status ? h('span', inline(status)) : null, h('span.sp-v', 'Version ', h('code', view.specVersion)),
-          h('span.sp-tpl', writtenAs(state.get().project?.settings?.playbook?.template))),
+          h('span.sp-tpl', concept ? 'Product concept' : writtenAs(s.project?.settings?.playbook?.template))),
+        prototype ? h('div.acts',
+          h('a.btn.pri', { href: prototype, target: '_blank', rel: 'noopener' }, icon('play'), 'Try the prototype'),
+          h('a.btn', { href: prototype, attrs: { download: 'prototype.html' } }, 'Download HTML')) : null,
         lock,
         measure ? h('p.sp-measure', h('b', 'Works if'), h('span', measure.replace(/^Works if:\s*/, ''))) : null,
         intro.map(block),
         h('nav.sp-jumps', { attrs: { 'aria-label': 'Go to' } },
-          jumps.scenarios ? link(jumps.scenarios, [h('b', String(building)), `${building === 1 ? 'scenario' : 'scenarios'} to build`]) : null,
+          jumps.scenarios ? link(jumps.scenarios, [h('b', String(building)), `${building === 1 ? 'scenario' : 'scenarios'}${concept ? '' : ' to build'}`]) : null,
           jumps.out ? link(jumps.out, [h('b', String(against)), 'not to build']) : null,
           jumps.confirm && confirm ? link(jumps.confirm, [h('b', String(confirm)), 'assumed, to confirm']) : null,
           verdictJump(view)),
@@ -627,6 +633,7 @@ export default {
       const s = state.get();
       if (!s.view) return;
       if (!s.view.has.decisions) { frame.go('decide'); return; }
+      if (s.view.record.brief?.concept) { doExport(); return; }
       const act = nextAct(ctx, s.view, s.me?.seat ?? 'lead', { handOffNow, acceptNow }, s.project?.settings);
       if (act && !act.disabled) act.run();
     }));

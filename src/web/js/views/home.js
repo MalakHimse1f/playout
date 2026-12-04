@@ -22,11 +22,12 @@ export function mount(root, _params, { navigate }) {
   const count = h('p');
   const filter = h('input.in.hm-filter', { type: 'search', hidden: true, attrs: { 'aria-label': 'Filter projects', placeholder: 'Filter by name, folder or target' } });
   const create = () => { if (getState().me?.owner !== false) newProject(navigate); };
+  const newConcept = h('button.btn', { type: 'button', onclick: () => newProject(navigate, { concept: true }) }, 'Design a concept');
   const newBtn = h('button.btn.pri', { type: 'button', onclick: create }, icon('plus'), 'New project', h('kbd', 'N'));
   const view = h('div.view',
     topBar({ crumbs: [{ label: 'Projects' }], right: [seatControl(cleanups)] }),
     h('div.page.dots', h('div.page-in',
-      h('header.page-h.rise', h('div', h('h1', 'Projects'), count), h('div.acts', filter, h('a.btn', { href: '/library' }, 'Component library'), newBtn)),
+      h('header.page-h.rise', h('div', h('h1', 'Projects'), count), h('div.acts', filter, h('a.btn', { href: '/library' }, 'Component library'), newConcept, newBtn)),
       list)));
   root.append(view);
   document.title = 'Projects · Playout';
@@ -49,6 +50,7 @@ export function mount(root, _params, { navigate }) {
     const { projects, errors, kits, me } = getState();
     const visitor = me?.owner === false;
     newBtn.hidden = visitor;
+    newConcept.hidden = visitor;
     list.classList.toggle('rise', !list.dataset.painted);
     list.dataset.painted = '1';
     if (errors.projects && !projects) {
@@ -116,7 +118,7 @@ function targetsText(targets, kits) {
 // ---------- new project ----------
 
 /** The new project dialog: name, its code folders with their labels, where it ships, the kit, and whose rules it starts from. */
-export async function newProject(navigate) {
+export async function newProject(navigate, { concept = false } = {}) {
   if (document.querySelector('.dlg-scrim')) return;
   if (!getState().projects) await actions.loadProjects();
   const { kits, projects } = getState();
@@ -196,13 +198,13 @@ export async function newProject(navigate) {
   });
 
   const created = await dialog({
-    title: 'New project',
-    sub: 'One product: where it ships and how your team works. Every setting can change later.',
+    title: concept ? 'Design a concept' : 'New project',
+    sub: concept ? 'Start with a product idea and the devices it should reach.' : 'One product: where it ships and how your team works. Every setting can change later.',
     wide: true,
     cls: 'np-dlg',
     body: h('div.np',
       h('div.field', h('label', 'Name'), name),
-      h('div.field', h('span.lbl', 'Code folders', h('em', 'optional')), folders.el,
+      concept ? null : h('div.field', h('span.lbl', 'Code folders', h('em', 'optional')), folders.el,
         h('small', 'Each folder the product’s code is in, such as the app and its API. The label tells people and agents which folder is which. Agents read and change these folders and nothing else. Playout keeps its own files in the first one.'),
         missing),
       h('div.field', h('span.lbl', 'Ships to'), devicesBox),
@@ -212,7 +214,7 @@ export async function newProject(navigate) {
     actions: [
       { label: 'Cancel' },
       {
-        label: 'Create project', primary: true,
+        label: concept ? 'Continue to brief' : 'Create project', primary: true,
         on: async (dlg) => {
           const n = name.value.trim();
           if (!n) { name.setAttribute('aria-invalid', 'true'); name.focus(); throw new Error('Give the project a name.'); }
@@ -248,7 +250,7 @@ export async function newProject(navigate) {
   // what was typed here does not overwrite a person's files.
   if (project.outcome === 'opened an existing project') {
     toast(asked.folder ? 'That folder was already a Playout project. It was opened as it is.' : `There was already a project called ${project.name} without a folder. It was opened as it is.`, { quiet: true, ms: 7000 });
-    return navigate(path);
+    return navigate(concept ? `${path}?concept` : path);
   }
   try {
     const left = asked.from ? await startFrom(project, asked.from) : null;
@@ -256,7 +258,7 @@ export async function newProject(navigate) {
   } catch (error) {
     toast(`The project was made, but not everything was set: ${error.message}`, { quiet: true, ms: 8000 });
   }
-  navigate(`${path}/settings/product?new=1`);
+  navigate(concept ? `${path}?concept` : `${path}/settings/product?new=1`);
 }
 
 /** Where a copied spec template goes: its own name when it is a file of templates/, else a name made from it. */
