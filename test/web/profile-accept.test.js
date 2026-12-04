@@ -63,13 +63,14 @@ test('the web sends a visitor behavior change for approval and displays the revi
 
         let backed;
         const thread = threadCard({
+          frame: { projectId: 'habits', featureId: 'reminders' },
           state: { get: () => ({ me: { name: 'Pat', seat: 'product' } }) },
           actions: { applyOp: (...args) => { backed = args; } },
         }, {
           id: 'c1', on: { kind: 'slice', ref: 'abc' }, kind: 'requirement',
           author: 'Vera', seat: 'engineering', text: 'Show a setup prompt', at: '2026-12-03T00:00:00Z',
           state: 'open', replies: [], versions: [], backing: {}, backedBy: {},
-        }, new Map());
+        });
         document.body.append(thread);
         control('back:c1:keep').click();
         const productReview = thread.textContent.includes('Product review needed')

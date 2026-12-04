@@ -19,12 +19,22 @@ function save(key, value) {
   } catch { /* the draft survives repaints in memory */ }
 }
 
+function requestsOf(key) {
+  let stored;
+  try { stored = JSON.parse(saved(key)); } catch { return new Map(); }
+  return new Map(Array.isArray(stored) ? stored : stored?.id ? [[stored.text, stored.id]] : []);
+}
+
+function saveRequests(key, requests) {
+  save(key, requests.size ? JSON.stringify([...requests]) : '');
+}
+
 function requestFor(key, text) {
-  let attempt;
-  try { attempt = JSON.parse(saved(key)); } catch { /* first send */ }
-  if (attempt?.text === text && attempt.id) return attempt.id;
+  const requests = requestsOf(key);
+  if (requests.has(text)) return requests.get(text);
   const id = newRequestId('reply');
-  save(key, JSON.stringify({ text, id }));
+  requests.set(text, id);
+  saveRequests(key, requests);
   return id;
 }
 
@@ -51,8 +61,7 @@ export function replyComposer({ frame, actions }, commentId, {
   };
   const send = async () => {
     if (pending.has(key)) return;
-    const typed = ta.value;
-    const text = typed.trim();
+    const text = ta.value.trim();
     if (!text) { ta.focus(); return; }
     pending.add(key);
     const releaseReload = holdReloadForSave();
@@ -61,10 +70,12 @@ export function replyComposer({ frame, actions }, commentId, {
       const requestId = requestFor(attemptKey, text);
       const reply = await actions.applyOpChecked('reply', [commentId, text], { base: null, requestId });
       if (!reply) return;
-      save(attemptKey, '');
-      if (saved(key) !== typed) return;
+      const requests = requestsOf(attemptKey);
+      requests.delete(text);
+      saveRequests(attemptKey, requests);
+      if (saved(key).trim() !== text) return;
       save(key, '');
-      for (const field of fields()) if (field.value === typed) field.value = '';
+      for (const field of fields()) if (field.value.trim() === text) field.value = '';
     } finally {
       pending.delete(key);
       for (const field of fields()) setBusy(field.nextElementSibling, false);
