@@ -54,12 +54,14 @@ test('a work order ties the scenario action to its before and after drawing for 
   before.states = before.states.filter(({ target }) => target !== phone.target);
   const spec = renderOrder(r, project(), 'history');
   const drawings = spec.split('## Scenario drawings')[1].split('## ')[0];
-  assert.match(drawings, /iphone\/portrait · Tap a habit row\. Before drawing missing\. After .+habit-detail__iphone__portrait\.png/);
+  assert.match(drawings, /iphone\/portrait · Tap a habit row\. Before drawing missing for Today\. After .+habit-detail__iphone__portrait\.png/);
   assert.match(drawings, /duo\/open-landscape · Tap a habit row\. Before .+today__duo__open-landscape\.png.+After .+habit-detail__duo__open-landscape\.png/);
   assert.doesNotMatch(renderOrder(r, project(), 'frequency'), /## Scenario drawings/);
   const agent = renderOrder(r, project(), 'history', { forAgent: true });
   assert.match(agent, /duo\/open-landscape · Tap a habit row\. Before .+\x60today\x60.+After .+\x60habit-detail\x60/);
   assert.doesNotMatch(agent, /\.png/);
+  after.states = after.states.filter(({ target }) => target !== phone.target);
+  assert.match(renderOrder(r, project(), 'history'), /iphone\/portrait · Tap a habit row\. Before drawing missing for Today\. After drawing missing for One habit\./);
 });
 
 test('Spec keeps cited research claims alongside their source links', () => {

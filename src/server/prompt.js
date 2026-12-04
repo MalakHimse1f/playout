@@ -405,6 +405,9 @@ const INPUTS = {
     const orders = plan.orders.filter((o) => extra.orders.includes(o.id));
     const parts = new Set(orders.flatMap((o) => o.parts));
     const screens = [...new Set(orders.flatMap((o) => o.screens))];
+    const scenarios = new Set(orders.map(({ scenario }) => scenario).filter(Boolean));
+    const linked = core.layoutMatchesChoices(record) ? layout.flows.filter(({ scenario }) => scenarios.has(scenario)) : [];
+    const referenceScreens = [...new Set(linked.flatMap(({ from, to }) => [from, to]))].filter((id) => !screens.includes(id));
     // Parts drawn on these screens that another order places: the builder leaves them out and does not ask.
     const drawn = new Set(layout.screens.filter((s) => screens.includes(s.id)).flatMap((s) => s.states.flatMap((state) => (state.screen ? core.wirePartIds(state.screen) : []))));
     const elsewhere = [...drawn].filter((id) => !parts.has(id)).flatMap((id) => {
@@ -421,6 +424,7 @@ const INPUTS = {
       extra.shots ? block('screenshots', `The screenshot command above is complete: its file lists the routes of your orders' screens in every state. Run it as written. It saves one picture for each screen and state in ${extra.shots.folder}/, named <screen>__<target>__<state>.png. Look at each one.`) : null,
       elsewhere.length ? block('parts on these screens that other orders build (leave them out)', elsewhere.join('\n')) : null,
       block('wireframes', screensOf(layout, screens, { drawn: true })),
+      referenceScreens.length ? block('transition reference drawings (work orders define scope)', screensOf(layout, referenceScreens, { drawn: true })) : null,
       block('parts', each(layout.parts.filter((p) => parts.has(p.id)), ['id', 'name', 'node'])),
       block('routes (every one must work in demo mode)', layout.screens.map((s) => `${s.id} ${s.route}`).join('\n')),
       block('flows (the taps that lead to and from these screens)', layout.flows.filter((f) => screens.includes(f.from) || screens.includes(f.to))),
