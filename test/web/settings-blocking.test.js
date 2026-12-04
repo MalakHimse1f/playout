@@ -1,0 +1,165 @@
+// Settings: picking a sizing mode and its number is enough to save, and whatever holds a save up is
+// named, with the item to change, so the page can mark it in yellow and take the person there.
+
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { register } from 'node:module';
+import test from 'node:test';
+
+const core = new URL('../../src/core/', import.meta.url).href;
+const hook = `export const resolve = (spec, context, next) => next(spec.startsWith('/core/') ? ${JSON.stringify(core)} + spec.slice(6) : spec, context);`;
+register(`data:text/javascript,${encodeURIComponent(hook)}`);
+
+globalThis.document ??= { addEventListener() {}, removeEventListener() {}, querySelector: () => null };
+globalThis.addEventListener ??= () => {};
+const { basisProblem, handBasis, routeName, settleHand, sizeWords, stampOf } = await import('../../src/web/js/settings/rules.js');
+const { changes, clone, problems, revert, write } = await import('../../src/web/js/settings/model.js');
+const { allowanceProblem } = await import('../../src/server/settings-log.js');
+
+const src = (path) => readFileSync(new URL(`../../src/web/${path}`, import.meta.url), 'utf8');
+
+// The project as the owner had it: ten engineer days, in the team's own words.
+const saved = () => ({
+  name: 'Habit tracker', unit: 'days', targets: [{ id: 'iphone', states: ['portrait'] }],
+  allowance: { n: 10, by: 'Lane', on: '2026-12-03', route: 'words', basis: 'The biggest piece we take in one go without splitting it.' },
+});
+
+/** What the sizing mode control does: the mode, the number it brings, and the basis Playout writes. */
+function pickAgentTime(base) {
+  const draft = clone(base);
+  write(draft, ['unit'], 'agent-time');
+  write(draft, ['allowance', 'n'], 60);
+  settleHand(base, draft);
+  return draft;
+}
+
+test('picking agent time and 60 minutes is enough: nothing else is asked before saving', () => {
+  const base = saved();
+  const draft = pickAgentTime(base);
+  assert.equal(basisProblem(base, draft), null, 'the page lets it save');
+  assert.deepEqual(problems(base, draft), []);
+  assert.equal(allowanceProblem(base, draft), null, 'and the server takes it');
+  assert.equal(draft.allowance.route, 'hand');
+  assert.equal(draft.allowance.basis, 'Set by hand to 1h of one agent’s time per hand-off.');
+  assert.deepEqual(stampOf(base, draft, 'Lane', '2026-12-04'), { by: 'Lane', on: '2026-12-04', default: undefined });
+});
+
+test('the same holds for a number typed by hand, in any unit', () => {
+  const base = saved();
+  const draft = clone(base);
+  write(draft, ['allowance', 'n'], 12);
+  settleHand(base, draft);
+  assert.equal(draft.allowance.basis, 'Set by hand to 12 days per hand-off.');
+  assert.equal(allowanceProblem(base, draft), null);
+  assert.deepEqual(problems(base, draft), []);
+});
+
+test('a reason the person wrote is kept through later changes by hand', () => {
+  const base = saved();
+  const draft = pickAgentTime(base);
+  write(draft, ['allowance', 'basis'], 'Our reviewers read an hour of work in one sitting.');
+  write(draft, ['allowance', 'n'], 75);
+  settleHand(base, draft, { keepBasis: true });
+  assert.equal(draft.allowance.basis, 'Our reviewers read an hour of work in one sitting.');
+  assert.equal(draft.allowance.route, 'hand');
+});
+
+test('going back to the saved number and mode leaves nothing to save', () => {
+  const base = saved();
+  const draft = pickAgentTime(base);
+  write(draft, ['unit'], 'days');
+  write(draft, ['allowance', 'n'], 10);
+  settleHand(base, draft);
+  assert.deepEqual(changes(base, draft), []);
+});
+
+test('undoing the mode in the review list takes the basis Playout wrote with it', () => {
+  const base = saved();
+  const draft = pickAgentTime(base);
+  revert(base, draft, ['unit']);
+  assert.equal(draft.allowance.basis, handBasis(draft), 'still a change of the number, said as such');
+  revert(base, draft, ['allowance', 'n']);
+  assert.deepEqual(changes(base, draft).filter((c) => !c.minor), [], 'both undone: back to what is saved');
+  assert.equal(draft.allowance.basis, base.allowance.basis);
+});
+
+test('records saved before keep reading as they did, and the new route has words', () => {
+  assert.equal(routeName('words'), 'The team’s own words');
+  assert.equal(routeName('preset'), 'A preset');
+  assert.equal(routeName('history'), 'The team’s history');
+  assert.equal(routeName('hand'), 'Set by hand');
+  assert.equal(routeName('something-older'), null);
+  const base = saved();
+  const draft = pickAgentTime(base);
+  const route = changes(base, draft).find((c) => c.key === 'allowance.route');
+  assert.equal(route.before, 'The team’s own words');
+  assert.equal(route.after, 'Set by hand');
+  // an older file with no route and the default still reads and saves
+  const old = { unit: 'days', allowance: { n: 10, basis: 'The default.', default: true } };
+  assert.equal(basisProblem(old, clone(old)), null);
+});
+
+test('the allowance reads in plain words, never by its stored unit id', () => {
+  assert.equal(sizeWords({ unit: 'agent-time', allowance: { n: 90 } }), '1h 30m of one agent’s time');
+  assert.equal(sizeWords({ unit: 'points', allowance: { n: 8 } }), '8 points');
+  assert.equal(sizeWords({ allowance: { n: 3 } }), '3 days');
+  assert.doesNotMatch(src('js/settings/history.js'), /`\$\{value\.n\} \$\{value\.unit\}`/);
+});
+
+test('each thing that holds a save up names the item to change, and that item is marked on the page', () => {
+  const base = saved();
+  const draft = clone(base);
+  draft.name = ' ';
+  draft.targets = [{ id: 'iphone', states: [] }];
+  draft.allowance = { ...draft.allowance, n: 0, basis: '' };
+  draft.checks = { build: 'npm run build | tee out', allow: ['a && b'] };
+  const found = problems(base, draft);
+  assert.deepEqual(found.map((p) => p.field), ['name', 'target:iphone', 'allowance-n', 'allowance-basis', 'check:build', 'allow:a && b']);
+  assert.ok(found.every((p) => p.sec && p.text));
+  assert.doesNotMatch(found.find((p) => p.field === 'target:iphone').text, /^iphone/, 'a target by its name, not its id');
+  // every kind of key has its control marked with data-block in the section that shows it
+  const marks = {
+    name: ['js/settings/about.js', "block: 'name'"],
+    repo: ['js/settings/about.js', "block: 'repo'"],
+    targets: ['js/settings/platforms.js', "block: 'targets'"],
+    'target:': ['js/settings/platforms.js', 'block: `target:${t.id}`'],
+    'allowance-n': ['js/settings/allowance.js', "block: 'allowance-n'"],
+    'allowance-basis': ['js/settings/allowance.js', "block: 'allowance-basis'"],
+    unit: ['js/settings/allowance.js', "block: 'unit'"],
+    'check:': ['js/settings/checks.js', 'block: `check:${c.id}`'],
+    'allow:': ['js/settings/checks.js', 'block: `allow:${cmd}`'],
+  };
+  for (const [key, [file, needle]] of Object.entries(marks)) assert.ok(src(file).includes(needle), `${key} is marked in ${file}`);
+});
+
+test('a blocked save lists every blocker with a way to it, and pressing Save goes to the first', () => {
+  const page = src('js/settings/page.js');
+  assert.match(page, /problems\.map\(\(p, i\) => h\('li'/, 'every blocker is listed, not only the first');
+  assert.match(page, /'Show me'/);
+  assert.doesNotMatch(page, /disabled: d\.saving \|\| problems\.length/, 'Save is held, not dead');
+  assert.match(page, /onclick: \(\) => \(problems\.length \? goToProblem\(problems\[0\]\) : saveSettings\(\)\)/);
+  assert.match(page, /markBlocking\(body, blockers\(\)/, 'marks follow the blockers on every change, so a fixed item clears');
+});
+
+test('the warning is the Backlog’s yellow, as a full border and fill, never a left edge', () => {
+  const css = src('css/settings.css');
+  const rule = css.match(/\.sx-block \{[^}]*\}/)[0];
+  assert.match(rule, /var\(--bl-warn-fill\)/);
+  assert.match(rule, /var\(--bl-warn-bd\)/);
+  assert.doesNotMatch(rule, /border-left|inset/);
+  assert.match(css, /\.sx-blocks \{[^}]*border: 1px solid var\(--bl-warn-bd\)[^}]*background: var\(--bl-warn-fill\)/);
+  assert.match(css, /\.su-blocked \{[^}]*var\(--bl-warn-bd\)/, 'a change an agent proposed that cannot apply says so in yellow');
+});
+
+test('other settings screens that wait on input mark what is missing instead of sitting dead', () => {
+  const held = [
+    ['js/settings/kit-review.js', /held\(h\('button\.btn\.pri', \{ type: 'button', data: \{ k: 'kc-send' \}/],
+    ['js/settings/setup.js', /held\(h\(`button\.btn\.pri\$\{sending \? '\.busy' : ''\}`, \{ type: 'button', data: \{ k: `\$\{kind\}-send` \}/],
+    ['js/settings/profile.js', /data: \{ k: 'pi-submit' \}/],
+    ['js/settings/playbook.js', /held\(h\('button\.btn\.sm', \{ type: 'button', data: \{ k: 'pb-try-past' \}/],
+  ];
+  for (const [file, re] of held) assert.match(src(file), re, file);
+  assert.match(src('js/settings/profile.js'), /ctx\.point\('about', 'repo'/, 'the scan waits on a repository: it goes to the field');
+  assert.match(src('js/settings/history.js'), /Back to the earlier \$\{amount\(limit\.before\)\}/, 'restoring says what it returns to');
+  assert.doesNotMatch(src('js/settings/allowance.js'), /What unit do you size in\?/, 'the mode chosen above is not asked again');
+});

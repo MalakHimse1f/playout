@@ -8,9 +8,9 @@ export function aboutSection(ctx) {
   const { el, body } = sectionBox({ id: 'about', title: 'About the project', file: 'playout.json', lead: 'What it is called, where its files live, and which code the agents may read.' });
   const draft = () => ctx.drafts().settings;
 
-  const name = h('input.in', { attrs: { 'aria-label': 'Name', maxlength: 80 } });
+  const name = h('input.in', { data: { k: 'ab-name', block: 'name' }, attrs: { 'aria-label': 'Name', maxlength: 80 } });
   name.addEventListener('input', () => draft().set(['name'], name.value));
-  const repo = h('input.in.mono', { spellcheck: false, attrs: { 'aria-label': 'Repository', placeholder: 'None. Use . for the project folder.' } });
+  const repo = h('input.in.mono', { spellcheck: false, data: { k: 'ab-repo', block: 'repo' }, attrs: { 'aria-label': 'Repository', placeholder: 'None. Use . for the project folder.' } });
   repo.addEventListener('input', () => draft().set(['repo'], repo.value.trim() || null));
 
   const folder = h('span.mono.sx-path');

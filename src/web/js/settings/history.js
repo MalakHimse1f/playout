@@ -5,10 +5,10 @@ import { disclosure } from '../controls.js';
 import { isDirty, lineDiff } from './draft.js';
 import { diffView } from './files.js';
 import { changeLabel, eventSummary } from './history-words.js';
-import { canChangeAllowance } from './rules.js';
+import { canChangeAllowance, routeName, sizeWords } from './rules.js';
 
 const allowance = (event) => event.changes.find((change) => change.path === '/allowance');
-const amount = (value) => value?.n == null ? 'Unset' : `${value.n} ${value.unit}`;
+const amount = (value) => value?.n == null ? 'Unset' : sizeWords({ unit: value.unit, allowance: { n: value.n } });
 const date = (at, opts = { month: 'short', day: 'numeric', year: 'numeric' }) => new Date(at).toLocaleDateString(undefined, opts);
 const time = (at) => new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
 const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone.split('/').at(-1).replaceAll('_', ' ');
@@ -17,7 +17,7 @@ const link = (label, href) => h('a.lk', { href }, label);
 const card = (...parts) => h('div.hs-card', parts);
 const caption = (text) => h('p.hs-cap', text);
 const title = (text, lead) => h('header.hs-head', h('h1', text), h('p', lead));
-const sourceName = (route) => ({ words: 'The team’s own words', preset: 'A preset', history: 'The team’s history' })[route] ?? 'No route recorded';
+const sourceName = (route) => routeName(route) ?? 'No route recorded';
 const who = (event) => {
   if (event.via === 'default') return 'Playout · Default';
   if (event.via === 'external') return 'External edit · Author unknown';
@@ -210,6 +210,9 @@ export function historyViews(ctx) {
       if (isDirty(ctx.drafts())) throw new Error('Save or discard your open settings drafts first.');
       const next = await api.applySetup(project, undefined, { restore: event.id, preview: true });
       Object.assign(restore, next);
+      // Playout says what the return is; the person may add why.
+      const limit = allowance(event);
+      if (limit && !restore.basis) restore.basis = `Back to the earlier ${amount(limit.before)}.`;
     } catch (error) {
       restore.error = error.message;
     } finally {
@@ -223,7 +226,9 @@ export function historyViews(ctx) {
     const { event, changes, working, error } = restore;
     const limit = allowance(event);
     const singleAllowance = event.changes.length === 1 && limit;
-    const basis = limit && h('textarea.ta', { rows: 3, value: restore.basis, oninput: (e) => { restore.basis = e.target.value; } });
+    const missing = Boolean(limit && error && !restore.basis.trim());
+    const basis = limit && h(`textarea.ta${missing ? '.sx-block' : ''}`, { rows: 3, value: restore.basis, attrs: { 'data-blocking': missing ? '' : null },
+      oninput: (e) => { restore.basis = e.target.value; if (restore.basis.trim()) { e.target.classList.remove('sx-block'); e.target.removeAttribute('data-blocking'); } } });
     async function save() {
       if (limit && !restore.basis.trim()) {
         restore.error = 'Say what the new limit rests on.';
@@ -272,7 +277,7 @@ export function historyViews(ctx) {
       changes?.map((change) => difference(change.path === '/allowance' ? { ...change, after: { ...change.after, basis: undefined } } : change, featureHref)),
       basis && h('label.hs-basis', `Basis for returning to ${amount(limit.before)}`, basis),
       error ? h('p.hs-error', { role: 'alert' }, error) : null,
-      h('div.hs-actions', changes && !working ? button('Save change', save, true) : null, working ? h('small', 'Working…') : button('Discard', () => { restore = null; paint(); }))));
+      h('div.hs-actions.hs-end', working ? h('small', 'Working…') : button('Discard', () => { restore = null; paint(); }), changes && !working ? button('Save change', save, true) : null)));
   }
 
   function choose(id, focus) {

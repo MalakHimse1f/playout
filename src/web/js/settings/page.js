@@ -22,6 +22,7 @@ import { profileSection } from './profile.js';
 import { historyViews } from './history.js';
 import { featureRecords, readyChanges } from './records.js';
 import { repaint } from './parts.js';
+import { holdOn, markBlocking, showBlocking } from './blocking.js';
 
 // What help from an agent offers in each section: lines that start the request, in the section's own terms.
 const HELP = {
@@ -91,6 +92,14 @@ export function mountSettings(root, { project: projectId, section }, { navigate 
     },
     width: () => body.clientWidth || 900,
     changed: () => paintChrome(),
+    /** Takes the person to an item in another section that holds them up, marked until `fixed()`. */
+    point(id, key, fixed) {
+      const el = document.querySelector(`.st-view [data-block="${CSS.escape(key)}"]`);
+      if (!el) return id ? ctx.go(id) : null;
+      if (id) history.replaceState(null, '', ctx.href(id));
+      reach(id, el);
+      if (fixed) holdOn(el, fixed);
+    },
   };
 
   actions.closeFeature();
@@ -222,11 +231,15 @@ export function mountSettings(root, { project: projectId, section }, { navigate 
     const pending = new Set(d.settings.changes({ kits: ctx.kits(), providers: ctx.providers() }).map((c) => c.sec));
     if (d.files['PROJECT.md'].dirty()) pending.add('product');
     if (d.files['AGENTS.md'].dirty()) pending.add('team');
+    const blocked = new Set(blockers().map((p) => p.sec));
     const project = ctx.project();
     const sectionLink = ([id, name, file], horizontal = false) => h(`a.oti${spied === id ? '.on' : ''}`, {
       href: `${home}/settings/${id}`, data: { sec: id, k: `${horizontal ? 'tab' : 'nav'}-${id}` }, onclick: (e) => pick(e, id),
       attrs: { 'aria-current': spied === id ? 'true' : null },
-    }, h('strong', name, pending.has(id) ? h('i.st-dot', { title: 'Unsaved changes' }) : null, !horizontal && file ? h('em', file) : null));
+    }, h('strong', name,
+      blocked.has(id) ? h('i.st-warn', { title: 'Needs a change before you can save', attrs: { 'aria-label': 'Needs a change before you can save' } })
+        : pending.has(id) ? h('i.st-dot', { title: 'Unsaved changes' }) : null,
+      !horizontal && file ? h('em', file) : null));
     repaint(nav,
       h('a.st-back', { href: home, data: { k: 'st-back' }, attrs: { 'aria-label': `Back to ${project.name}` } }, icon('back'), h('span', project.name)),
       GROUPS.map((g) => h('div.st-grp', h('h3', g.name), h('div.ot', g.items.map((item) => sectionLink(item))))),
@@ -240,6 +253,32 @@ export function mountSettings(root, { project: projectId, section }, { navigate 
     query.delete('receipt');
     history.replaceState(null, '', `${home}/settings/${id}${query.size ? '?' + query : ''}`);
     goTo(id);
+  }
+
+  /** Goes to `el`, an item in section `id` that holds up a save. */
+  function reach(id, el) {
+    if (id) {
+      body.classList.remove('st-reading');
+      built.history.show(id, null);
+      spied = id;
+    }
+    clearTimeout(jumping);
+    jumping = setTimeout(() => { jumping = 0; }, 900);
+    showBlocking(el);
+    mark();
+  }
+
+  /** Goes to what holds up the save: the item itself when it is on the page, else its section. */
+  function goToProblem(p) {
+    const el = p && body.querySelector(`[data-block="${CSS.escape(p.field)}"]`);
+    if (el) reach(p.sec, el); else if (p) goTo(p.sec);
+  }
+
+  /** What holds up saving playout.json now: only while it has unsaved changes and the person may save. */
+  function blockers() {
+    const d = built?.drafts.settings;
+    if (!d || ctx.readOnly() || !d.dirty()) return [];
+    return d.problems({ kits: ctx.kits() });
   }
 
   let jumping = 0;
@@ -314,24 +353,32 @@ export function mountSettings(root, { project: projectId, section }, { navigate 
     const d = built.drafts.settings;
     const list = d.changes(context());
     const shown = list.filter((c) => !c.minor);
-    const problems = d.problems();
+    const problems = d.problems({ kits: ctx.kits() });
     const key = JSON.stringify([shown, problems, d.error, d.saving, d.saved?.at, reviewing, ctx.readOnly()]);
     if (key === lastBar && !force) return;
     const was = bar.firstElementChild?.dataset.kind;
     lastBar = key;
     let card = null;
     if (!ctx.readOnly() && list.length) {
-      card = h('div.sx-card', { data: { kind: 'dirty' }, attrs: { role: 'region', 'aria-label': 'Unsaved settings' } },
+      card = h('div.sx-card', { data: { kind: 'dirty', block: 'save-bar' }, attrs: { role: 'region', 'aria-label': 'Unsaved settings' } },
         reviewing ? h('div.sx-card-b', changeList(shown, (c) => d.revert(c.path)), effects(),
           h('label.hs-basis', 'Save note (optional)', h('input.in', { value: d.note, oninput: (e) => { d.note = e.target.value; } }))) : null,
-        d.error ? h('p.sx-err', { attrs: { role: 'alert' } }, h('b', 'Not saved. '), d.error)
-          : problems.length ? h('p.sx-err', h('b', 'Before you save: '), problems[0].text, h('button.lk', { type: 'button', data: { k: 'bar-go' }, onclick: () => goTo(problems[0].sec) }, 'Show me')) : null,
+        problems.length ? h('div.sx-blocks', { attrs: { role: 'alert' } },
+          h('b', problems.length === 1 ? 'One thing to change before you can save' : `${problems.length} things to change before you can save`),
+          h('ul', problems.map((p, i) => h('li', h('span', p.text),
+            h('button.lk', { type: 'button', data: { k: i ? `bar-go-${i}` : 'bar-go' }, onclick: () => goToProblem(p) }, 'Show me')))))
+          : d.error ? h('p.sx-err', { attrs: { role: 'alert' } }, h('b', 'Not saved. '), d.error) : null,
         h('div.sx-card-f',
           h('button.sx-count', { type: 'button', data: { k: 'bar-review' }, attrs: { 'aria-expanded': String(reviewing) }, onclick: () => { reviewing = !reviewing; paintBar(); } },
             h('i.num', String(shown.length)), h('span', h('b', `${shown.length === 1 ? 'Unsaved change' : 'Unsaved changes'}`), h('small', reviewing ? 'playout.json · hide' : 'playout.json · review'))),
           h('span.fe-sp'),
           h('button.btn.sm.quiet', { type: 'button', data: { k: 'bar-discard' }, onclick: () => { reviewing = false; d.discard(); } }, 'Discard'),
-          h(`button.btn.sm.pri${d.saving ? '.busy' : ''}`, { type: 'button', data: { k: 'bar-save' }, disabled: d.saving || problems.length > 0, onclick: saveSettings }, 'Save', h('kbd', `${modKey()} S`))));
+          // Held, not dead, while something blocks it: pressing it goes to the first thing to change.
+          h(`button.btn.sm.pri${d.saving ? '.busy' : ''}${problems.length ? '.held' : ''}`, {
+            type: 'button', data: { k: 'bar-save' }, disabled: d.saving,
+            attrs: { 'aria-disabled': problems.length ? 'true' : null, title: problems.length ? 'Change what is marked first' : null },
+            onclick: () => (problems.length ? goToProblem(problems[0]) : saveSettings()),
+          }, 'Save', h('kbd', `${modKey()} S`))));
     } else if (!ctx.readOnly() && d.saved) {
       const done = d.saved.changes.filter((c) => !c.minor);
       card = h('div.sx-card.ok', { data: { kind: 'saved' }, attrs: { role: 'status' } },
@@ -375,13 +422,14 @@ export function mountSettings(root, { project: projectId, section }, { navigate 
     paintDock();
     const failed = await saveAll();
     leaving = false;
-    if (failed.length) { paintDock(); toast(failed[0], { quiet: true, ms: 5000 }); return; }
+    if (failed.length) { paintDock(); toast(failed[0], { quiet: true, ms: 5000 }); goToProblem(blockers()[0]); return; }
     navigate(`${home}?brief`);
   }
 
   function paintChrome() {
     if (!built || getState().project?.id !== projectId) return;
     paintBar();
+    markBlocking(body, blockers().map((p) => p.field), (key) => !key.startsWith('playbook.')); // the Playbook marks its own
     paintNav();
     paintDock();
     built.setup.sync();
@@ -431,7 +479,7 @@ export function mountSettings(root, { project: projectId, section }, { navigate 
     if (!built || ctx.readOnly()) return toast('Only the owner can change settings.', { quiet: true });
     const editor = Object.values(built.editors).find((e) => e.holds(document.activeElement));
     if (editor && built.drafts.files[editor.id === 'product' ? 'PROJECT.md' : 'AGENTS.md'].dirty()) return editor.save();
-    if (isDirty(built.drafts)) return saveAll();
+    if (isDirty(built.drafts)) return saveAll().then(() => { if (blockers().length) goToProblem(blockers()[0]); });
     toast('Nothing to save.', { quiet: true, ms: 1600 });
   }, { inFields: true }));
 

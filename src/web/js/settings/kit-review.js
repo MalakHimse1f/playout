@@ -11,6 +11,7 @@ import { agentPicker } from '../assist/agent.js';
 import { fileText } from './model.js';
 import { repaint, segmented } from './parts.js';
 import { kitThreads } from './kit-threads.js';
+import { held, pointAt } from './blocking.js';
 
 const KIND_OPTIONS = [
   { id: 'components', name: 'Components' },
@@ -143,6 +144,11 @@ export function createKitByKindDialog(ctx, { kind: initialKind = 'components', p
     : typed.from === 'paste' ? (typed.pasted.trim() ? { attachment: { name: 'Pasted kit notes.txt', text: typed.pasted } } : null)
       : (typed.source.trim() ? { source: typed.source.trim() } : null));
   const ready = () => Boolean(typed.said.trim() && fromNow());
+  /** What the request still needs, as the items to mark. */
+  const missing = () => [
+    { el: said, fixed: () => Boolean(typed.said.trim()) },
+    { el: view.querySelector('[data-k="kc-source"], [data-k="kc-paste"], [data-k="kc-drop"]'), fixed: () => Boolean(fromNow()) },
+  ];
 
   function sourceBox() {
     if (typed.from === 'file') return h('div.kc-src', source, h('small', 'A file inside the project, or a public HTTPS page when web access is on in Agents and models.'));
@@ -218,7 +224,7 @@ export function createKitByKindDialog(ctx, { kind: initialKind = 'components', p
   function paintFoot() {
     const parts = phase === 'ask' ? [
       h('button.btn', { type: 'button', data: { k: 'kc-cancel' }, onclick: () => dlgApi.close(null) }, 'Cancel'),
-      h('button.btn.pri', { type: 'button', data: { k: 'kc-send' }, disabled: !ready(), onclick: send }, previous ? 'Ask for a revision' : 'Create kit', h('kbd', `${modKey()} ⏎`)),
+      held(h('button.btn.pri', { type: 'button', data: { k: 'kc-send' }, onclick: send }, previous ? 'Ask for a revision' : 'Create kit', h('kbd', `${modKey()} ⏎`)), { ready, missing }),
     ] : phase === 'building' ? [
       h('button.btn', { type: 'button', data: { k: 'kc-stop' }, onclick: stop }, icon('stop'), 'Stop'),
       h('button.btn', { type: 'button', data: { k: 'kc-hide' }, onclick: () => dlgApi.close(null) }, 'Close'),
@@ -244,7 +250,8 @@ export function createKitByKindDialog(ctx, { kind: initialKind = 'components', p
   }
 
   async function send() {
-    if (!ready() || phase !== 'ask') return;
+    if (phase !== 'ask') return;
+    if (!ready()) { pointAt(missing()); return; }
     error = '';
     const agent = typed.agent ?? undefined;
     try {

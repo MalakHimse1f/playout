@@ -45,7 +45,7 @@ export function fileEditor(ctx, name) {
   const bodyBox = h('div.fe-body', area, preview);
   const modes = h('div');
   const state = h('span.fe-state', { attrs: { role: 'status', 'aria-live': 'polite' } });
-  const acts = h('div.fe-acts');
+  const acts = h('div.fe-acts', { data: { block: `file:${name}` } });
   const alerts = h('div.fe-alerts');
   const saveNote = disclosure({ cls: 'hs-file-note', summary: 'Add a save note', body: h('input.in', {
     attrs: { 'aria-label': `Save note for ${name}` }, oninput: (e) => { file().note = e.target.value; },

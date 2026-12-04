@@ -106,3 +106,4 @@
   .pr-prop { padding: 12px; }
   .pr-route-card { min-height: 44px; }
 }
+.pr-route-card.held { opacity: .55; cursor: not-allowed; }

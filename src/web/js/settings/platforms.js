@@ -18,7 +18,7 @@ export function platformsSection(ctx) {
   const { el, body } = sectionBox({ id: 'platforms', title: 'Where it ships', file: 'playout.json', lead: 'The devices and windows the product ships to, and the states each is drawn in. Builds and layout configurations for sizing come straight from this list.' });
   const draft = () => ctx.drafts().settings;
   const summary = h('p.pf-summary');
-  const shipped = h('div.pf-list');
+  const shipped = h('div.pf-list', { data: { block: 'targets' } });
   const more = h('div.pf-more');
   body.append(summary, shipped, more);
   let known = null;
@@ -53,7 +53,7 @@ export function platformsSection(ctx) {
     const unknown = t.states.filter((s) => !known.some((x) => x.id === s)).map((id) => ({ id, label: id }));
     const build = buildOfTarget(t.id);
     const hasAllSixDuo = t.id === 'duo' && DUO_SIX_CONFIGS.every((id) => t.states.includes(id));
-    return h(`div.pf-card${added ? '.new' : ''}`, { data: { target: t.id } },
+    return h(`div.pf-card${added ? '.new' : ''}`, { data: { target: t.id, block: `target:${t.id}` } },
       h('div.pf-h',
         h('div.pf-name', h('b', t.name), h('span', `${plural(t.states.length, 'configuration')} · ${build.name} build`), added ? h('i.tag.ink', 'new') : changed ? h('i.tag', 'changed') : null, i === 0 ? h('i.tag', { title: 'Decision options are drawn here first' }, 'drawn first') : null),
         h('label.pf-oslab', h('span', 'Oldest OS'), os),

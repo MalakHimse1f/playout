@@ -18,12 +18,12 @@ import { h, icon, plural } from '../ui.js';
 import { api } from '../api.js';
 import { evidenceView } from './history.js';
 import { read } from './model.js';
-import { basisProblem, canChangeAllowance, stampOf } from './rules.js';
+import { basisProblem, canChangeAllowance, routeName, settleHand, stampOf } from './rules.js';
 import { featureRecords, totalsOn } from './records.js';
 import { note, reflect, repaint, row, sectionBox, segmented, stepper } from './parts.js';
 
 const ROUTES = [
-  { id: 'words', name: 'The team’s own words', what: 'Three questions. Nothing to connect.' },
+  { id: 'words', name: 'The team’s own words', what: 'Two questions. Nothing to connect.' },
   { id: 'preset', name: 'A preset', what: 'A starting number by how you work.' },
   { id: 'history', name: 'The team’s history', what: 'Use completed slices and their first reviews from the past 90 days.' },
 ];
@@ -53,18 +53,19 @@ const unitName = (u) => UNITS.find((x) => x.id === u)?.name ?? u;
 export function allowanceSection(ctx) {
   const { el, body } = sectionBox({ id: 'allowance', title: 'Allowance and sizing', file: 'playout.json', lead: 'The biggest slice taken in one hand-off. Scope cuts to fit it; the ready check holds to it.' });
   const draft = () => ctx.drafts().settings;
-  const answers = { unit: '', biggest: '', open: '' };
+  const answers = { biggest: '', open: '' };
+  let typed = null; // what the person last typed as the basis: theirs, so a change by hand leaves it alone
   let asked = null; // the route whose helper is open
   let history, fetching = false, historyError, loadedRevision;
 
   const banner = h('div');
   const big = h('div.al-big');
-  const unitBox = h('div.sx-inline');
+  const unitBox = h('div.sx-inline', { data: { block: 'unit' } });
   const other = h('input.in.al-other', { data: { k: 'al-unit-other' }, attrs: { 'aria-label': 'Custom unit name', placeholder: 'Another unit' } });
-  other.addEventListener('change', () => { if (other.value.trim()) set(['unit'], other.value.trim()); });
-  const basis = h('textarea.ta.al-basis', { rows: 2, attrs: { 'aria-label': 'Basis', placeholder: 'What the number is based on, in a sentence.' } });
+  other.addEventListener('change', () => { if (other.value.trim()) byHand((write) => write(['unit'], other.value.trim())); });
+  const basis = h('textarea.ta.al-basis', { rows: 2, data: { k: 'al-basis', block: 'allowance-basis' }, attrs: { 'aria-label': 'Basis', placeholder: 'What the number is based on, in a sentence.' } });
   const basisError = h('small.hs-error', { attrs: { 'aria-live': 'polite' } });
-  basis.addEventListener('input', () => set(['allowance', 'basis'], basis.value));
+  basis.addEventListener('input', () => { typed = basis.value; set(['allowance', 'basis'], basis.value); });
   const routes = h('div.al-routes', { attrs: { role: 'group', 'aria-label': 'How the allowance is chosen' } });
   const helper = h('div');
   const sizingBox = h('div.al-sizing-wrap');
@@ -75,7 +76,7 @@ export function allowanceSection(ctx) {
     banner,
     big,
     row('Sizing mode', 'New projects default to one agent’s time. Engineer days and points remain a choice.', unitBox),
-    row('Basis', 'The reason is saved beside your name.', h('div', basis, basisError,
+    row('Basis', 'Playout writes what you chose. Add the reason if you like: it is saved beside your name.', h('div', basis, basisError,
       h('a.lk.al-history-link', { href: ctx.href('allowance-history') }, 'Allowance history'))),
     sizingBox,
     actualsBox,
@@ -89,17 +90,24 @@ export function allowanceSection(ctx) {
   }
   const apply = (fn) => draft().edit((write) => { fn(write); stamp(write); });
   const set = (path, value) => apply((write) => write(path, value));
+  /** A sizing mode or number picked here: that alone is enough to save. The basis says so, unless the person wrote their own. */
+  const byHand = (fn) => apply((write) => {
+    fn(write);
+    const now = draft().now;
+    const said = String(now.allowance?.basis ?? '').trim();
+    const theirs = typed !== null && now.allowance?.basis === typed && said !== '' && said !== String(draft().base.allowance?.basis ?? '').trim();
+    settleHand(draft().base, now, { keepBasis: theirs });
+  });
 
   function useWords() {
     const n = Number(answers.biggest), open = Number(answers.open);
-    const unit = answers.unit.trim();
-    if (!unit) { helper.querySelector('[data-k="q-unit"]')?.focus(); return; }
+    // The unit is the sizing mode picked above: it is not asked again.
+    const storedUnit = draft().now.unit ?? 'days';
+    const isAgent = isAgentTime(storedUnit);
     if (!(n > 0)) { helper.querySelector('[data-k="q-biggest"]')?.focus(); return; }
     if (!Number.isInteger(open) || open < 1 || open > 9) { helper.querySelector('[data-k="q-open"]')?.focus(); return; }
     asked = null;
     draft().review = null;
-    const isAgent = unit.toLowerCase() === 'agent time' || unit.toLowerCase() === AGENT_TIME_UNIT || unit.toLowerCase() === 'agent minutes';
-    const storedUnit = isAgent ? AGENT_TIME_UNIT : unit;
     draft().evidence = { answers: [unitName(storedUnit), isAgent ? formatMinutes(n) : `${answers.biggest} ${storedUnit}`, plural(open, 'piece')] };
     apply((write) => {
       write(['unit'], storedUnit);
@@ -141,9 +149,8 @@ export function allowanceSection(ctx) {
     apply((write) => {
       write(['allowance', 'n'], history.proposed);
       write(['allowance', 'route'], 'history');
-      write(['allowance', 'basis'], '');
+      write(['allowance', 'basis'], `From the team’s completed slices of the past 90 days.${history.why ? ` ${history.why}` : ''}`);
     });
-    basis.focus();
   }
 
   function question(key, label, props) {
@@ -281,20 +288,20 @@ export function allowanceSection(ctx) {
       ? (draft().base.allowance?.n != null ? formatMinutes(draft().base.allowance.n) : 'none')
       : `${draft().base.allowance?.n ?? 'none'} ${savedUnit}`;
     repaint(big,
-      h('div.al-n',
-        stepper('al', agent ? 'Allowance in agent minutes' : `Allowance in ${unit}`, a.n, { min: 1, max: 9999, disabled: dis }, (n) => set(['allowance', 'n'], n)),
+      h('div.al-n', { data: { block: 'allowance-n' } },
+        stepper('al', agent ? 'Allowance in agent minutes' : `Allowance in ${unit}`, a.n, { min: 1, max: 9999, disabled: dis }, (n) => byHand((write) => write(['allowance', 'n'], n))),
         h('span', agent ? `min (${a.n != null ? formatMinutes(a.n) : 'no limit'}) of one agent’s time in one hand-off` : `${unit} in one hand-off`)),
       h('div.al-who',
         a.n === undefined ? h('b', 'No allowance is set. Every slice fits until one is.')
           : h('b', pending ? `Not saved. It will be recorded as set by ${a.by ?? 'you'}${a.on ? ` on ${a.on}` : ''}.`
             : a.default ? 'The default. Nobody on your team has set it yet.' : `Set by ${a.by ?? 'someone'}${a.on ? ` on ${a.on}` : ''}.`),
         pending ? h('span', `Saved value: ${savedLabel}.`)
-          : a.default ? null : h('span', ({ words: 'From the team’s own words.', preset: 'A preset, until a person puts it in their own words.', history: 'From the team’s history.' })[a.route] ?? 'No route is recorded.')));
+          : a.default ? null : h('span', ({ words: 'From the team’s own words.', preset: 'A preset, until a person puts it in their own words.', history: 'From the team’s history.', hand: 'Set by hand here.' })[a.route] ?? 'No route is recorded.')));
     const custom = !UNITS.some((u) => u.id === unit);
     const unitOptions = [...UNITS, ...(custom ? [{ id: unit, name: unit }] : [])].map((u) => ({ ...u, disabled: dis }));
     repaint(unitBox,
       segmented('al-unit', 'Sizing mode', unitOptions, unit, (u) => {
-        apply((write) => {
+        byHand((write) => {
           write(['unit'], u);
           if (isAgentTime(u) && !isAgentTime(unit) && (a.n == null || a.n <= 20)) write(['allowance', 'n'], 60);
           else if (!isAgentTime(u) && isAgentTime(unit) && a.n >= 30) write(['allowance', 'n'], 10);
@@ -312,6 +319,8 @@ export function allowanceSection(ctx) {
       type: 'button', disabled: dis, data: { k: `route-${r.id}` }, attrs: { 'aria-expanded': String(asked === r.id) },
       onclick: () => {
         asked = asked === r.id ? null : r.id;
+        // What is already chosen above is filled in, so the questions only ask what is new.
+        if (asked === 'words') { answers.biggest ||= a.n != null ? String(a.n) : ''; answers.open ||= String(now.playbook?.inflight ?? 2); }
         if (asked === 'history' && (!history || loadedRevision !== ctx.project().revision)) loadEvidence();
         sync();
         helper.querySelector('input, button')?.focus({ preventScroll: true });
@@ -320,7 +329,6 @@ export function allowanceSection(ctx) {
     const activePresets = agent ? AGENT_PRESETS : DAY_PRESETS;
     repaint(helper, dis ? null
       : asked === 'words' ? h('div.al-help',
-        question('unit', 'What unit do you size in?', { attrs: { placeholder: unitName(unit) } }),
         question('biggest', agent ? 'How many minutes of one agent’s time is the biggest slice you want in one go?' : 'What is the biggest piece of work you would take in one go without splitting it?', { type: 'number', min: 1, step: 'any', attrs: { placeholder: String(a.n ?? (agent ? 60 : 10)) } }),
         question('open', 'How many pieces do you keep open at once?', { type: 'number', min: 1, attrs: { placeholder: String(now.playbook?.inflight ?? 2) } }),
         h('div.al-help-a', h('button.btn.sm', { type: 'button', data: { k: 'q-use' }, onclick: useWords }, 'Use these answers'), h('small', 'It changes the draft only. Save when it reads right.')))

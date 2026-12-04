@@ -10,6 +10,7 @@ import { BUILTIN_TEMPLATES, changes as settingsChanges, clone, fileText, GUARANT
 import { lineDiff } from './draft.js';
 import { diffView } from './files.js';
 import { note, repaint } from './parts.js';
+import { held, pointAt } from './blocking.js';
 import { registerPlaybookApi, renderTrialPanel } from './playbook.js';
 import { printsObjects } from './templates.js';
 import { evidenceView } from './history.js';
@@ -86,6 +87,8 @@ export function setupBox(ctx, { focus = null, hints: lines = EXAMPLES, placehold
   }
 
   const running = () => sending || (current && !result && !failure);
+  const hasWords = () => Boolean(typed.said.trim());
+  const unsaid = () => [{ el: text, fixed: hasWords }];
 
   /** The agent this request runs on: the one switched to here, else the owner's agent for help, else the routing. */
   function paintAsk() {
@@ -93,7 +96,7 @@ export function setupBox(ctx, { focus = null, hints: lines = EXAMPLES, placehold
     const mine = getState().me?.agent ?? null;
     const value = typed.agent !== undefined ? typed.agent : mine;
     repaint(askRow,
-      h(`button.btn.pri${sending ? '.busy' : ''}`, { type: 'button', data: { k: `${kind}-send` }, disabled: !typed.said.trim() || running(), onclick: send }, 'Propose changes', h('kbd', `${modKey()} Enter`)),
+      Object.assign(held(h(`button.btn.pri${sending ? '.busy' : ''}`, { type: 'button', data: { k: `${kind}-send` }, onclick: send }, 'Propose changes', h('kbd', `${modKey()} Enter`)), { ready: hasWords, missing: unsaid }), { disabled: Boolean(running()) }),
       agentPicker({ key: `${kind}-agent`, label: 'Agent for this request', providers: ctx.providers(), value, disabled: running(),
         inherit: mine ? null : { label: 'Project routing', hint: agentWords(route, ctx.providers()) },
         onPick: (next) => { typed.agent = next; } }),
@@ -101,7 +104,8 @@ export function setupBox(ctx, { focus = null, hints: lines = EXAMPLES, placehold
   }
 
   async function send() {
-    if (!typed.said.trim() || running()) return;
+    if (running()) return;
+    if (!hasWords()) { pointAt(unsaid()); return; }
     sending = true;
     failure = null;
     result = null;
@@ -220,6 +224,11 @@ export function setupBox(ctx, { focus = null, hints: lines = EXAMPLES, placehold
   // A proposed spec template is one more changed file, with its whole text before and after.
   const isTemplate = (c) => c.file.startsWith('templates/');
   const unsavedIn = (file) => (file === 'playout.json' ? ctx.drafts().settings.dirty() : Boolean(ctx.drafts().files[file]?.dirty()));
+  /** Goes to the unsaved edits that hold a change back, marked until they are saved or discarded. */
+  const showUnsaved = (file) => ctx.point(
+    file === 'playout.json' ? null : file === 'PROJECT.md' ? 'product' : 'team',
+    file === 'playout.json' ? 'save-bar' : `file:${file}`,
+    () => !unsavedIn(file));
   function stale(c) {
     if (!isTemplate(c)) return c.find !== undefined && currentText(c.file) !== null && !lf(currentText(c.file)).includes(lf(c.find));
     const { settings, templates: files = [] } = ctx.project();
@@ -311,7 +320,8 @@ export function setupBox(ctx, { focus = null, hints: lines = EXAMPLES, placehold
 
   function changeCard(c, i) {
     const state = current.marks[i];
-    const blocked = !state && unsavedIn(c.file) ? `You have unsaved edits in ${c.file}. Save or discard them first.`
+    const unsavedHere = !state && unsavedIn(c.file);
+    const blocked = unsavedHere ? `You have unsaved edits in ${c.file}. Save or discard them first.`
       : !state && stale(c) ? (isTemplate(c) ? `${c.file} has changed since this was proposed, so it cannot be applied.` : `The text this replaces is no longer in ${c.file}, so it cannot be applied.`) : null;
     const unknown = state ? null : badTemplate(c);
     const added = (text) => lf(text).replace(/\n+$/, '').split('\n').map((t) => ({ t: '+', text: t }));
@@ -339,7 +349,7 @@ export function setupBox(ctx, { focus = null, hints: lines = EXAMPLES, placehold
         along >= 0 ? h('p.su-with', `Applying this also writes ${result.changes[along].file}, which it names.`) : null,
         alongFlaw ? h('p.su-with', 'That file cannot be applied as it is. Read the note on it first.') : null,
       ],
-      blocked ? h('p.su-blocked', blocked) : null,
+      blocked ? h('p.su-blocked', h('span', blocked), unsavedHere ? h('button.lk', { type: 'button', data: { k: `su-show-${i}` }, onclick: () => showUnsaved(c.file) }, 'Show me') : null) : null,
       unknown?.skipped !== undefined ? h('div.su-refused', h('p', h('b', `It names ${unknown.id}, which you skipped. `), 'Without that file the spec could not be written.'),
         h('button.btn.sm', { type: 'button', data: { k: `su-bring-${i}` }, onclick: () => mark(unknown.skipped, null) }, 'Bring the template back'))
         : unknown ? h('div.su-refused', h('p', h('b', `There is no spec template called “${unknown.id}”. `), 'Applied as it stands, writing the spec would fail.'),
@@ -435,7 +445,7 @@ export function setupBox(ctx, { focus = null, hints: lines = EXAMPLES, placehold
       h('p', h('b', failure.stopped ? 'Stopped. ' : 'No proposal. '), failure.text),
       failure.entry?.tries ? h('small', `${plural(failure.entry.tries, 'try', 'tries')}${failure.entry.at ? `, started ${relTime(failure.entry.at)}` : ''}.`) : null,
       h('div.su-foot',
-        h('button.btn.sm', { type: 'button', data: { k: 'su-retry' }, disabled: !typed.said.trim(), onclick: () => { remember(null); failure = null; send(); } }, 'Try again'),
+        held(h('button.btn.sm', { type: 'button', data: { k: 'su-retry' }, onclick: () => { remember(null); failure = null; send(); } }, 'Try again'), { ready: hasWords, missing: unsaid }),
         h('button.btn.sm.quiet', { type: 'button', data: { k: 'su-dismiss' }, onclick: () => dismiss(true) }, 'Dismiss'))));
   }
 
