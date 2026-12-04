@@ -168,14 +168,15 @@ export default {
         h('h4', 'Pages, first to last'),
         h('div.ot', data.pages.map((p, i) => {
           const built = builtCount(p.screens);
-          const about = [addresses() ? p.path : null, plural(p.states.length, 'state'), off[i] ? 'not on the canvas' : null].filter(Boolean).join(' · ');
+          // in words, not marks: its address on the web, its states, whether the built app was captured, whether it is on the canvas
+          const about = [addresses() ? p.path : null, plural(p.states.length, 'state'), built ? 'built app captured' : null, off[i] ? 'not on the canvas' : null].filter(Boolean).join(' · ');
           return h(`button.oti.ly-scr${inView === p.id && !off[i] ? '.on' : ''}`, {
             type: 'button', data: { k: `p:${p.id}`, page: p.id }, attrs: { 'aria-current': inView === p.id ? 'true' : null },
-            title: off[i] ? `Put ${p.name} back on the canvas and go to it` : `Go to ${p.name}`,
+            title: [off[i] ? `Put ${p.name} back on the canvas and go to it.` : `Go to ${p.name}.`, built ? `${built} of ${p.screens.length * data.all.length} frames have a screenshot of the built app.` : null].filter(Boolean).join(' '),
             // the focus goes on to the page, so the list keeps no ring after a click
             onclick: () => { canvas.reveal(p.id, { focus: true }); frame.closeLeft?.(); },
           },
-          h('strong', h('i.ly-lnum', String(i + 1)), h('span.ell', p.name), asked[i] ? h('span.dc-badge', { title: `${asked[i]} ${asked[i] === 1 ? 'comment' : 'comments'} on this page` }, icon('doc'), String(asked[i])) : null, built ? h('i.ly-builtdot', { title: `${built} of ${p.screens.length * data.all.length} frames have a screenshot of the built app` }) : null),
+          h('strong', h('i.ly-lnum', String(i + 1)), h('span.ell', p.name), asked[i] ? h('span.dc-badge', { title: `${asked[i]} ${asked[i] === 1 ? 'comment' : 'comments'} on this page` }, icon('doc'), String(asked[i])) : null),
           h('span', about));
         })));
       list.scrollTop = scroll;

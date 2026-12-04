@@ -28,7 +28,7 @@ export const overKind = (screen) => (!screen.alert ? 'Sheet' : screen.alert.styl
 export function wireNote({ raw, sameAs, under }, col, { long = false } = {}) {
   if (raw?.over) {
     const below = under?.name ?? raw.over;
-    return sameAs ? `${overKind(raw)} as on ${sameAs.name}, over ${below} as drawn here` : `${overKind(raw)} over ${below}`;
+    return sameAs ? `${overKind(raw)} copied from ${sameAs.name}, over this device's ${below}` : `${overKind(raw)} over ${below}`;
   }
   if (!sameAs) return '';
   return `Same as ${sameAs.device}${long || sameAs.device === col.device ? ` (${sameAs.label})` : ''}`;
