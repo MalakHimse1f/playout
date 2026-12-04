@@ -745,9 +745,11 @@ export function orderChanges(record, orderId) {
 /** One correction in plain words: what the line said, what it says now, and why. */
 export function changeWords(x) {
   const why = x.why ? ` ${capitalize(oneLine(x.why)).replace(/([^.])$/, '$1.')}` : '';
-  if (!x.after) return `Removed: "${oneLine(x.before)}".${why}`;
-  if (!x.before) return `Added: "${oneLine(x.after)}".${why}`;
-  return `"${oneLine(x.before)}" now reads "${oneLine(x.after)}".${why}`;
+  // The sentence ends inside the quote, the American way, and only once.
+  const said = (line) => `"${oneLine(line).replace(/([^.!?])$/, '$1.')}"`;
+  if (!x.after) return `Removed: ${said(x.before)}${why}`;
+  if (!x.before) return `Added: ${said(x.after)}${why}`;
+  return `"${oneLine(x.before).replace(/[.!?]$/, '')}" now reads ${said(x.after)}${why}`;
 }
 
 // ---------- backlog.json ----------

@@ -78,7 +78,7 @@ test('engineering corrects a line: a new version, only its order reopens, and th
   assert.equal(next.reports[r.id].state, 'corrected');
 
   const order = renderOrder(next, project(), 'check-in', { forAgent: true });
-  assert.match(order, /## Changed since you last saw it\n\n- "[^"]+" now reads "The row shows a check mark\."\. The platform has no such control\.\n/);
+  assert.match(order, /## Changed since you last saw it\n\n- "[^"]+" now reads "The row shows a check mark\." The platform has no such control\.\n/);
   assert.match(order, /## Done when\n\n- The row shows a check mark\./);
   assert.doesNotMatch(renderOrder(next, project(), 'frequency'), /Changed since/);
   assert.match(renderSpec(next, project()), /## Changes\n\n- Version [0-9a-f]+, from [0-9a-f]+, 2026-12-05\. Work order check-in: [^\n]+ Corrected by Dev\. Reported from a build by Codex in the repository\./);
@@ -107,7 +107,7 @@ test('a line can be removed or a rule corrected; a rule tells every order not ye
   const line = checkIn(record).done[1];
   const removed = correctLine(record, { order: 'check-in', field: 'done', before: line, after: '', why: 'No order can meet it.' }, eng).record;
   assert.equal(checkIn(removed).done.includes(line), false);
-  assert.match(renderOrder(removed, project(), 'check-in'), /Removed: "[^"]+"\. No order can meet it\./);
+  assert.match(renderOrder(removed, project(), 'check-in'), /Removed: "[^"]+\." No order can meet it\./);
 
   const rule = correctLine(record, { field: 'rule', before: 'Habits stay on this device.', after: 'Habits stay on this device and in its backups.', why: 'Backups are on.' }, eng).record;
   assert.match(renderOrder(rule, project(), 'frequency'), /## Project rules\n\n- Habits stay on this device and in its backups\./);
