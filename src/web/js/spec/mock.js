@@ -109,7 +109,7 @@ export function createMock({ onStep, onView } = {}) {
 
   /** A line under the slide when the scenario was decided on another device than the one shown. */
   function note(step) {
-    if (!step.drawn || !step.picture.laidOut) return null;
+    if (!step.drawn || !step.picture.laidOut || keyOf(step.drawn) === viewKey) return null;
     const name = poseName(keyOf(step.drawn));
     if (!name) return null;
     return h('p.pmk-note', `Decided on ${name}.`, h('button.lk', { type: 'button', onclick: () => onView?.(keyOf(step.drawn)) }, 'Show there'));

@@ -1,7 +1,7 @@
 // What the compiled mock shows (spec 7.5): slice 1, scenario by scenario, as plain slides on the device and
 // pose the reader picked. For each scenario, the drawing its Given and When stand on and the drawing its Then
 // leaves. A wireframe is only drawn on a device it was made for: a two-pane drawing for an open Duo is never
-// put on an iPhone. Where a decision's own drawing does not fit, the Layout screen for that device stands in.
+// put on an iPhone. When there is a current Layout drawing in the selected pose, use its screen and base.
 // `draw` brings the browser-only helpers:
 // { drawnIn(decision, settings, record) → { target, state }, covering(scenarioId, on) → { target, state, screen, under, library } | null }.
 
@@ -74,17 +74,22 @@ function picture(view, settings, scenario, on, draw) {
   const decision = scenario.kind === 'settled' ? null : allDecisions(record).find((d) => d.id === scenario.id);
   const wire = decision?.options.find((o) => o.id === scenario.option)?.wire;
   const drawn = decision ? draw.drawnIn(decision, settings, record) : null;
+  const shown = draw.covering(scenario.id, on);
+  if (shown) {
+    const picture = standing(shown);
+    if (shown.before) picture.before = shown.before;
+    else if (wire && (shown.screen.sheet || shown.screen.alert || shown.screen.dialog)) {
+      picture.before = { ...picture.before, screen: { ...shown.screen, sheet: undefined, alert: undefined, dialog: undefined } };
+    }
+    return { ...picture, ...(wire ? { laidOut: true } : {}) };
+  }
   if (wire && fits(wire, drawn, on)) {
-    const library = draw.covering(scenario.id, on)?.library;
     return {
       type: 'screen', target: on.target, state: on.state,
       before: before(record, view.path, decision, wire, on, settings, draw),
-      after: { screen: wire, under: wire.over ? underIn(record, wire.over, on, settings, draw) : null,
-        ...(library?.ids.length ? { library: { ...library, target: on.target } } : {}) },
+      after: { screen: wire, under: wire.over ? underIn(record, wire.over, on, settings, draw) : null },
     };
   }
-  const shown = draw.covering(scenario.id, on);
-  if (shown) return { ...standing(shown), ...(wire ? { laidOut: true } : {}) };
   if (wire) return { type: 'elsewhere', target: drawn.target, state: drawn.state };
   const built = scenario.kind === 'settled' && scenario.screen ? underIn(record, scenario.screen, on, settings, draw) : null;
   return built ? standing({ ...on, screen: built }) : { type: 'diagram' };
@@ -93,8 +98,7 @@ function picture(view, settings, scenario, on, draw) {
 /**
  * mockSteps({ view, settings, draw, on }) → [{ id, n, kind, title, given, when, then, standIn, rule, drawn, picture }]
  * `on`: the device and pose the mock is shown on, { target, state }; by default where the first decision draws.
- * `drawn`: the pose the scenario's decision was drawn in, when it has one. `picture.laidOut`: that drawing does not
- * fit `on`, and the Layout screen for `on` stands in for it.
+ * `drawn`: the pose the scenario's decision was drawn in. `picture.laidOut`: the mock uses the Layout screen.
  */
 export function mockSteps({ view, settings, draw, on }) {
   if (!view?.has.decisions) return [];

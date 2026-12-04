@@ -654,6 +654,10 @@ function layout(report, out, ctx) {
   const mapped = new Set();
   out.flows.forEach((flow, i) => {
     for (const end of ['from', 'to']) if (!screens.includes(flow[end])) report(`flows[${i}].${end}`, `there is no screen "${flow[end]}"; use one of: ${list(screens)}`);
+    const destination = out.screens.find(({ id }) => id === flow.to);
+    if (flow.scenario && destination && !destination.scenarios.includes(flow.scenario)) {
+      report(`flows[${i}].scenario`, 'choose a scenario that the destination screen draws');
+    }
     if (!flow.part) return;
     const source = out.screens.find(({ id }) => id === flow.from);
     if (source && !source.states.some(({ screen }) => screen && wirePartIds(screen).includes(flow.part))) {

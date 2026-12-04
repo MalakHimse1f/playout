@@ -68,7 +68,7 @@ export default {
     const doc = h('div.doc.sp-doc', page);
     center.append(doc);
 
-    const pane = createSpecPane({ host: right, covering: (view, id) => covering(view, id), onStep: (id) => markPlaying(id) });
+    const pane = createSpecPane({ host: right, covering, onStep: (id) => markPlaying(id) });
     frame.onCleanup(() => pane.destroy());
     const side = createSide({
       ctx, el: pane.side,
@@ -177,14 +177,32 @@ export default {
     }
 
     // ---------- the compiled mock ----------
-    /** The laid-out screen a scenario is shown on in one pose, when its decision drew none that fits that pose. */
+    /** The current Layout's drawing in the chosen pose and the base screen beneath an overlay. */
     function covering(view, id, on) {
-      const layout = view.record.stage.layout;
-      const entry = layout && screensFor(layout, id)[0];
-      const col = entry && columns(view.record, state.get().project?.settings).find((c) => c.target === on?.target && c.state === on?.state);
-      const wire = col && wireOf(layoutNow(), entry, col).wire;
-      return wire ? { target: col.target, state: col.state, screen: wire, under: null,
-        library: screenLibrary(layoutNow(), entry, col.target) } : null;
+      const settings = state.get().project?.settings;
+      if (!R.layoutMatchesChoices(view.record) || (view.record.brief?.concept && !R.conceptLayoutCurrent(view.record, settings))) return null;
+      const col = columns(view.record, settings).find((c) => c.target === on?.target && c.state === on?.state);
+      if (!col) return null;
+      const layout = layoutNow();
+      const shown = screensFor(layout, id);
+      const scenario = view.scenarios[1].find((item) => item.id === id);
+      const action = (text) => plain(text).replace(/^(?:they|the user) /, '');
+      const flows = layout.flows ?? [];
+      const flow = flows.find((item) => item.scenario === id)
+        ?? flows.find((item) => !item.scenario && shown.some(({ id: screen }) => screen === item.to) && action(item.action) === action(scenario?.when ?? ''));
+      const destination = shown.find((entry) => entry.id === (flow?.to ?? scenario?.screen));
+      for (const entry of destination ? [destination, ...shown.filter((item) => item !== destination)] : shown) {
+        const { wire, under } = wireOf(layout, entry, col);
+        if (!wire) continue;
+        const source = (flow?.to === entry.id && layout.screens.find((item) => item.id === flow.from)) || under;
+        const prior = source && wireOf(layout, source, col).wire;
+        return {
+          target: col.target, state: col.state, screen: wire, under: null,
+          library: screenLibrary(layout, entry, col.target),
+          ...(prior ? { before: { screen: prior, under: null, library: screenLibrary(layout, source, col.target) } } : {}),
+        };
+      }
+      return null;
     }
 
     /** The scenario on the mock's stage is outlined in the document. */

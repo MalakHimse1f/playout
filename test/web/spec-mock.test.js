@@ -107,6 +107,22 @@ test('a phone drawing is shown on the closed Duo as it is', () => {
   assert.equal(s.picture.laidOut, undefined);
 });
 
+test('a pose-specific Layout drawer wins over a compatible Decide drawing and starts closed', () => {
+  const record = load();
+  const base = { nav: { title: 'Threads' }, body: [{ t: 'text', text: 'Current conversation' }] };
+  const screen = { ...base, sheet: { title: 'Thread list', edge: 'left' } };
+  const shown = { ...CLOSED, screen, under: null };
+  const s = step(stepsOf(record, (id) => (id === 'avoid-logging' ? shown : null), CLOSED), 'avoid-logging');
+  assert.equal(s.picture.laidOut, true);
+  assert.equal(s.picture.after.screen.sheet.edge, 'left');
+  assert.equal(s.picture.before.screen.sheet, undefined);
+  assert.deepEqual(s.picture.before.screen.body, base.body);
+
+  const explicit = { screen: { nav: { title: 'Existing conversation' }, body: [] }, under: null };
+  shown.before = explicit;
+  assert.deepEqual(step(stepsOf(record, () => shown, CLOSED), 'avoid-logging').picture.before, explicit);
+});
+
 test('a screen drawn for the first time starts empty, with its bars already there', () => {
   const record = load();
   const s = step(stepsOf(record), 'history');

@@ -85,7 +85,11 @@ export function decisionPlayback({ stage, canvas, given, when, cards, wires, onP
     const root = el.querySelector('.dc-opt-fr');
     if (!root) return;
     const surface = root.querySelector('.wf-alert, .wf-dialog, .wf-sheet');
-    if (surface) keep(arrive(surface, delay, { y: 16, blur: 5, scale: .97, name: 'spring' }));
+    if (surface) {
+      const left = surface.classList.contains('wf-sheet-left');
+      const right = surface.classList.contains('wf-sheet-right');
+      keep(arrive(surface, delay, { x: left ? -36 : right ? 36 : 0, y: left || right ? 0 : 16, blur: 5, scale: .97, name: 'spring' }));
+    }
     const parts = root.querySelectorAll('.wf-body > *, .wf-shbody > *, .dc-sys-then, .dc-sys-fx li');
     [...parts].slice(0, 8).forEach((part, i) => keep(arrive(part, delay + i * 36, { y: 8, blur: 4, scale: .98 })));
     for (const mark of root.querySelectorAll('.wf-bars > i, .wf-line polyline, .wf-track > i')) {

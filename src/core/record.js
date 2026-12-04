@@ -1221,6 +1221,8 @@ const layoutVersion = (record, { legacy = false } = {}) => {
 const matchesLayout = (record) => record.layoutFor === layoutVersion(record)
   || (conceptOf(record) && record.layoutFor === layoutVersion(record, { legacy: true }));
 
+export const layoutMatchesChoices = (record) => Boolean(record.stage.layout && (!record.layoutFor || matchesLayout(record)));
+
 const conceptInputs = (record) => [conceptOf(record)?.depth, conceptOf(record)?.market];
 
 export function conceptDecisionsCurrent(record) {
