@@ -12,10 +12,10 @@ import { isTrackedProjectFile } from '../../src/core/project-files.js';
 import { recordFingerprint } from '../../src/core/record.js';
 import { runPipeline } from '../../src/server/pipeline.js';
 import { update } from '../../src/server/stage.js';
-import { cleanJsonText, migrateProject, sanitizer } from '../../src/server/migrate.js';
+import { cleanJsonText, migrateProject, sanitizer, splitFolders as splitFoldersOf } from '../../src/server/migrate.js';
 import { answerItemDecision, linkFeature, readBacklog, readItem, revisionOf, setStatus, trackingOffer, writeRevised } from '../../src/server/repository.js';
 import { commitSettings, prepareSettingsWrite, readSettingsHistory, recoverSettings, settingsRevision } from '../../src/server/settings-log.js';
-import { STALE_MESSAGE, addMetric, addProject, commitTransaction, localDir, playoutHome, readProject, readRecord, recordRevision, saveRecord, withProjectLock } from '../../src/server/store.js';
+import { STALE_MESSAGE, addMetric, addProject, commitTransaction, localDir, playoutHome, readProject, readRecord, recordRevision, saveRecord, withProjectLock, writeCanonical } from '../../src/server/store.js';
 import { makeFeature, projectFiles, settings, tempDir, useHome, write } from './helpers.js';
 
 const OPEN = (n, title) => `# D-${n}: ${title}\n\nStatus: Open\n\n## Question\n${title}?\n\n## Options\n- A: Yes. Do it.\n- B: No\n\nRecommendation: A. Simpler.\n\n## Answer\n`;
@@ -64,6 +64,130 @@ test('a backlog and its decisions are read with revisions, and the status follow
   assert.deepEqual(second.status, { changed: true, from: 'Needs decision', to: 'Queued' });
   assert.equal(parseDecision(read(dir, 'work/SS-040/decisions/D-02.md')).answer.own, own);
   assert.equal(read(dir, 'BACKLOG.md'), BACKLOG().replace('| Coach | Needs decision |', '| Coach | Queued |'), 'only that cell changed');
+});
+
+test('a status write to a row whose work folder is missing is refused, and an ID listed twice makes the backlog read only', (t) => {
+  const dir = repo(t);
+  fs.rmSync(file(dir, 'work/SS-042'), { recursive: true });
+  const before = read(dir, 'BACKLOG.md');
+  assert.throws(() => setStatus(dir, undefined, 'SS-042', 'Queued', 'In progress'), (e) => e.status === 409 && e.fields.reason === 'missing-folder' && /has no folder work\/SS-042\//.test(e.message));
+  assert.equal(read(dir, 'BACKLOG.md'), before, 'nothing written');
+
+  write(dir, { 'work/SS-042/item.md': '# SS-042: Streak badge\n\nBug\n', 'BACKLOG.md': before.replace('[SS-042](work/SS-042/)', '[SS-040](work/SS-040/)') });
+  const backlog = readBacklog(dir);
+  assert.equal(backlog.readOnly, true);
+  assert.ok(backlog.problems.includes('BACKLOG.md: SS-040 is listed twice'));
+});
+
+test('with no Custom answers declaration, an older "Choice: Other" with no Own answer is unrecognized, shown as written', (t) => {
+  const older = (custom) => {
+    const dir = repo(t, { custom });
+    write(dir, { 'work/SS-040/decisions/D-01.md': OPEN('01', 'Weekly first').replace('Status: Open', 'Status: Decided').replace(/## Answer\n$/, '## Answer\n\nChoice: Other\nDecided: 2026-11-02\n') });
+    return readItem(dir, undefined, 'SS-040').decisions[0];
+  };
+  const plain = older(false);
+  assert.equal(plain.outcome, 'unrecognized');
+  assert.equal(plain.answer.choice, 'Other');
+  assert.deepEqual(plain.problems, []);
+  assert.equal(older(true).outcome, 'invalid', 'where custom answers are declared, Other needs its Own answer');
+});
+
+test('every canonical save reads its file back: one changed by a writer without the lock right after the rename is a 409 with the file as it is now', (t) => {
+  const dir = repo(t);
+  const at = new Date().toISOString();
+  write(dir, { '.playout/features/charts/record.json': { v: 1, id: 'charts', title: 'charts', created: at, updated: at, brief: { text: 'x', size: 'feature' }, stage: {}, facts: {}, choices: {}, comments: [], runs: [] } });
+  const rename = fs.renameSync;
+  let intrude = null; // the file a writer without the lock writes over, right after Playout's rename
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    rename(from, to);
+    if (intrude && to === intrude) fs.writeFileSync(to, 'written by someone else\n');
+  });
+  const changed = (e) => e.status === 409 && e.fields?.reason === 'changed-while-saving' && e.fields.current.text === 'written by someone else\n';
+  const record = path.join(dir, '.playout/features/charts/record.json');
+
+  intrude = record;
+  assert.throws(() => saveRecord(dir, { ...readRecord(dir, 'charts'), title: 'Saved' }), changed, 'saveRecord');
+  fs.writeFileSync(record, `${JSON.stringify({ v: 1, id: 'charts', title: 'charts', created: at, updated: at, brief: { text: 'x', size: 'feature' }, stage: {}, facts: {}, choices: {}, comments: [], runs: [] }, null, 2)}\n`);
+  const read1 = readRecord(dir, 'charts');
+  assert.throws(() => commitTransaction(dir, { featureRecord: { id: 'charts', record: { ...read1, title: 'Txn' }, base: recordRevision(read1) } }), changed, 'commitTransaction');
+
+  const project = path.join(dir, '.playout/PROJECT.md');
+  intrude = project;
+  assert.throws(() => writeCanonical(dir, project, 'Mine.\n'), changed, 'writeCanonical');
+  fs.writeFileSync(project, '# Project\n');
+  const draft = prepareSettingsWrite(dir, { base: settingsRevision(dir) });
+  assert.throws(() => commitSettings(dir, draft, new Map([['PROJECT.md', 'My draft.\n']]), { who: { by: 'Lane', seat: 'product', at }, via: 'file' }), changed, 'commitSettings');
+  intrude = null;
+});
+
+test('a settings file\'s revision is the hash of its bytes, byte order mark included, and a save keeps the mark', (t) => {
+  const dir = repo(t);
+  const project = path.join(dir, '.playout/PROJECT.md');
+  fs.writeFileSync(project, '\uFEFF# Project\n');
+  const at = new Date().toISOString();
+  const who = { by: 'Lane', seat: 'product', at };
+  const marked = settingsRevision(dir);
+  // Removing only the mark outside Playout is a newer file: a draft read before it is stale.
+  fs.writeFileSync(project, '# Project\n');
+  assert.notEqual(settingsRevision(dir), marked);
+  assert.throws(() => prepareSettingsWrite(dir, { base: marked }), (e) => e.status === 409);
+  assert.equal(fs.readFileSync(project, 'utf8'), '# Project\n');
+
+  fs.writeFileSync(project, '\uFEFF# Project\n');
+  const draft = prepareSettingsWrite(dir, { base: settingsRevision(dir) });
+  commitSettings(dir, draft, new Map([['PROJECT.md', '# Project\n\nMore.\n']]), { who, via: 'file' });
+  assert.equal(fs.readFileSync(project, 'utf8'), '\uFEFF# Project\n\nMore.\n', 'the mark is kept');
+  const saved = readSettingsHistory(dir).events.length;
+  settingsRevision(dir);
+  assert.equal(readSettingsHistory(dir).events.length, saved, 'no outside change is seen after the save');
+});
+
+test('a link to the project folder keeps its label in playout.json, so a copy in a folder named otherwise keeps the link', (t) => {
+  useHome(t);
+  const parent = tempDir(t);
+  const dir = path.join(parent, 'coach-app');
+  fs.mkdirSync(dir);
+  const at = new Date().toISOString();
+  write(dir, {
+    ...projectFiles({ repo: '.' }),
+    'BACKLOG.md': BACKLOG(),
+    'work/SS-040/item.md': '# SS-040: Coach charts\n\nEnhancement\n',
+    'work/SS-042/item.md': '# SS-042: Streak badge\n\nBug\n',
+    '.playout/features/charts/record.json': { v: 1, id: 'charts', title: 'charts', created: at, updated: at, brief: { text: 'x', size: 'feature' }, stage: {}, facts: {}, choices: {}, comments: [], runs: [] },
+  });
+  addProject(dir);
+  const label = readBacklog(dir).repo;
+  assert.equal(label, 'coach-app');
+  linkFeature(dir, 'charts', { repo: label, item: 'SS-040' }, { by: 'Lane', seat: 'lead' }, { base: recordRevision(readRecord(dir, 'charts')) });
+  assert.deepEqual(JSON.parse(read(dir, '.playout/playout.json')).folders, [{ label: 'coach-app', path: '.' }]);
+
+  const copy = path.join(parent, 'coach-app-copy');
+  fs.cpSync(dir, copy, { recursive: true });
+  assert.equal(readBacklog(copy).repo, 'coach-app');
+  assert.equal(readBacklog(copy).rows.find((r) => r.id === 'SS-040').feature, 'charts');
+});
+
+test('a generated error naming a path outside every folder is cleaned; the same path in a person\'s words is kept', (t) => {
+  const dir = repo(t);
+  const at = new Date().toISOString();
+  const words = 'Read /opt/playout-helper/cache.json first.';
+  write(dir, { '.playout/features/charts/record.json': { v: 1, id: 'charts', title: 'charts', created: at, updated: at, brief: { text: words, size: 'feature' }, stage: {}, facts: {}, choices: {}, comments: [], runs: [] } });
+  const record = readRecord(dir, 'charts');
+  saveRecord(dir, { ...record, runs: [{ stage: 'ground', at, ok: false, errors: ['ENOENT: open /opt/playout-helper/cache.json'] }] });
+  const saved = readRecord(dir, 'charts');
+  assert.equal(saved.runs[0].errors[0], 'ENOENT: open [path]/cache.json');
+  assert.equal(saved.brief.text, words);
+  assert.equal(read(dir, '.playout/features/charts/record.json').split('/opt/').length, 2, 'only the person\'s words name it');
+});
+
+test('a folder given as a relative path that leads outside the project and beside it is kept on this Mac only', (t) => {
+  useHome(t);
+  const parent = tempDir(t);
+  const root = path.join(parent, 'deep', 'proj');
+  fs.mkdirSync(root, { recursive: true });
+  const { settings: shared, local } = splitFoldersOf(root, { folders: [{ label: 'app', path: '.' }, { label: 'api', path: '../../other/api' }, { label: 'web', path: '../web' }] });
+  assert.deepEqual(shared.folders, [{ label: 'app', path: '.' }, { label: 'api' }, { label: 'web', path: '../web' }]);
+  assert.equal(local.api, path.join(parent, 'other', 'api'));
 });
 
 test('two answers to one decision: the first wins, the second is refused with the first shown and the draft kept', (t) => {

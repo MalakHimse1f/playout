@@ -8,11 +8,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 
-import { PROJECT_GITATTRIBUTES, PROJECT_GITIGNORE, isTrackedProjectFile } from '../../src/core/project-files.js';
+import { PROJECT_GITATTRIBUTES, PROJECT_GITIGNORE, classifyProjectFile, isTrackedProjectFile } from '../../src/core/project-files.js';
 import { exportOutputs, rebuildOutputs } from '../../src/server/pipeline.js';
 import { openContext } from '../../src/server/stage.js';
 import { addProject, listFeatures, readProject, readRecord, saveRecord, writeProjectFile } from '../../src/server/store.js';
-import { tempDir, useHome } from './helpers.js';
+import { fakeSheets, tempDir, useHome } from './helpers.js';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const from = (rel) => path.join(ROOT, rel);
@@ -37,12 +37,27 @@ function hashTree(root) {
   return out;
 }
 
+/** Every regenerable file under a project's .playout (tracked outputs included), by path, with its bytes as text. */
+function regenerable(dot) {
+  const out = {};
+  const walk = (rel) => {
+    for (const entry of fs.readdirSync(path.join(dot, rel), { withFileTypes: true })) {
+      const next = rel ? `${rel}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) walk(next);
+      else if (['regenerable', 'tracked-output'].includes(classifyProjectFile(next)) && next.startsWith('features/')) out[next] = fs.readFileSync(path.join(dot, next), 'utf8');
+    }
+  };
+  walk('');
+  return out;
+}
+
 /** What a person sees of a record: everything but the times a save moves. */
 const content = ({ updated: _, ...rest }) => rest;
 
 for (const sample of PROJECTS) {
   test(`round trip: ${sample.name} with every sample record moves, saves, clones fresh and opens the same`, async (t) => {
     useHome(t);
+    const deps = { sheets: fakeSheets() };
     const dir = path.join(tempDir(t), 'project');
     const dot = path.join(dir, '.playout');
     fs.mkdirSync(dot, { recursive: true });
@@ -73,14 +88,16 @@ for (const sample of PROJECTS) {
     readProject(dir);
     assert.deepEqual(hashTree(dot), afterMove, 'opening it again changes nothing');
 
-    // Saved: outputs written, a record and the project prose saved the usual way.
-    for (const id of ids) await exportOutputs(openContext(dir, id), { pictures: false });
+    // Saved: outputs written (pictures drawn by stand-in sheets), a record and the project prose saved the usual way.
+    for (const id of ids) await exportOutputs(openContext(dir, id, { deps }), { pictures: true });
     const first = ids[0];
     saveRecord(dir, { ...readRecord(dir, first), updated: new Date().toISOString() }, { at: new Date().toISOString(), by: 'Lane', seat: 'lead', op: 'touch', args: {} });
     writeProjectFile(dir, 'PROJECT.md', `${fs.readFileSync(path.join(dot, 'PROJECT.md'), 'utf8')}\nSaved once more.\n`);
-    const outputs = Object.fromEntries(ids.flatMap((id) => ['spec.md', 'slice.feature', 'backlog.json'].map((name) => [`${id}/${name}`, path.join(dot, 'features', id, 'out', name)]))
-      .filter(([, file]) => fs.existsSync(file)).map(([key, file]) => [key, fs.readFileSync(file, 'utf8')]));
-    assert.ok(Object.keys(outputs).length >= 2, 'the decided samples have specs');
+    // Every regenerable output, tracked or not: what a fresh checkout must get back.
+    const outputs = regenerable(dot);
+    assert.ok(Object.keys(outputs).some((rel) => rel.endsWith('/out/spec.md')), 'the decided samples have specs');
+    assert.ok(Object.keys(outputs).some((rel) => /\/out\/wires\/[^/]+\.png$/.test(rel)), 'and drawings');
+    assert.ok(Object.keys(outputs).some((rel) => rel.endsWith('/wires.key')));
 
     // Committed with the offered ignore file, cloned fresh, and opened with an empty Playout home.
     fs.writeFileSync(path.join(dot, '.gitignore'), PROJECT_GITIGNORE);
@@ -99,13 +116,10 @@ for (const sample of PROJECTS) {
     try {
       for (const id of ids) fs.rmSync(path.join(clone, '.playout', 'features', id, 'out'), { recursive: true, force: true });
       addProject(clone);
-      const rebuilt = await rebuildOutputs(clone);
+      const rebuilt = await rebuildOutputs(clone, deps);
       assert.ok(rebuilt.length >= 2);
       for (const id of ids) assert.deepEqual(content(readRecord(clone, id)), content(readRecord(dir, id)), `${id} reads the same in the clone`);
-      for (const [key, text] of Object.entries(outputs)) {
-        const [id, name] = key.split('/');
-        assert.equal(fs.readFileSync(path.join(clone, '.playout', 'features', id, 'out', name), 'utf8'), text, `${key} rebuilt as it was`);
-      }
+      assert.deepEqual(regenerable(path.join(clone, '.playout')), outputs, 'every regenerable output rebuilt as it was');
       assert.equal(fs.readFileSync(path.join(clone, '.playout', 'PROJECT.md'), 'utf8'), fs.readFileSync(path.join(dot, 'PROJECT.md'), 'utf8'));
       assert.deepEqual(readProject(clone).absent, []);
     } finally {

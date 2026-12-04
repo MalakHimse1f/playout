@@ -11,13 +11,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import {
-  BacklogRefused, answerDecision, decisionNumber, inlineQuestions, openDecisions, parseBacklog, parseDecision, patchStatus, statusRole,
+  BacklogRefused, answerDecision, decisionNumber, declarationsOf, inlineQuestions, openDecisions, parseBacklog, parseDecision, patchStatus, statusRole,
 } from '../core/backlog.js';
 import { PROJECT_GITATTRIBUTES, PROJECT_GITIGNORE, classifyProjectFile } from '../core/project-files.js';
 import { registerCliCommand, unregisterCliCommand } from './cli.js';
 import { registerHttpPackage, unregisterHttpPackage, STALE_MESSAGE } from './http.js';
 import { StoreError, listFeatures, readProject, readRecord, readText, recordRevision, saveRecord, withProjectLock, writeFileAtomic } from './store.js';
 import { recordFingerprint } from '../core/record.js';
+import { labelOf, storedFolders, withFolders } from '../core/folders.js';
+import { commitSettings, prepareSettingsWrite } from './settings-log.js';
 
 const ITEM_ID = /^[A-Z][A-Z0-9]*-\d+$/;
 const DECISION_ID = /^D-\d{2,}$/;
@@ -80,7 +82,10 @@ function readQuestions(folder, id) {
   return inlineQuestions(item?.text).map((question) => ({ question, options: [], readOnly: true }));
 }
 
-function readDecisions(folder, id) {
+/** Whether the folder's BACKLOG.md declares custom answers (Choice Other with Own answer). */
+const customAnswersOf = (folder) => declarationsOf(readRevised(backlogFile(folder))?.text ?? '').customAnswers;
+
+function readDecisions(folder, id, customAnswers = customAnswersOf(folder)) {
   const dir = path.join(itemDir(folder, id), 'decisions');
   let entries = [];
   try { entries = fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.name.endsWith('.md')).sort((a, b) => a.name.localeCompare(b.name)); } catch { /* none */ }
@@ -92,7 +97,7 @@ function readDecisions(folder, id) {
       return { name, revision: null, text: '', id: decisionNumber(name) ? `D-${decisionNumber(name)}` : null, title: '', status: null, open: Boolean(decisionNumber(name)), question: '', options: [], recommendation: null, answer: null, outcome: 'invalid', problems: [`${name} is not a file`] };
     }
     const file = readRevised(path.join(dir, name));
-    const parsed = parseDecision(file.text, name);
+    const parsed = parseDecision(file.text, name, { customAnswers });
     if (!decisionNumber(name)) parsed.problems.push(`${name} is not named D-NN.md`);
     return { name, revision: file.revision, text: file.text, ...parsed };
   });
@@ -127,7 +132,7 @@ export function readBacklog(projectDir, repo) {
   const parsed = parseBacklog(file.text);
   const links = linksOf(project.dir, folder.label);
   const rows = parsed.rows.map((row) => {
-    const decisions = row.id ? readDecisions(folder, row.id) : [];
+    const decisions = row.id ? readDecisions(folder, row.id, parsed.declarations.customAnswers) : [];
     return {
       id: row.id, title: row.title, type: row.type, status: row.status, role: row.role, area: row.area, extra: row.extra,
       problems: row.problems, folder: Boolean(row.id && fs.existsSync(itemDir(folder, row.id))), feature: row.id ? links.get(row.id) ?? null : null,
@@ -175,6 +180,10 @@ export function setStatus(projectDir, repo, id, from, to) {
   return withProjectLock(project.dir, () => {
     const file = readRevised(backlogFile(folder));
     if (!file) fail(404, `${folder.label} has no BACKLOG.md.`);
+    // Every row has its folder (section 2): a row without one is fixed first, never given a status.
+    if (ITEM_ID.test(id ?? '') && !fs.statSync(itemDir(folder, id), { throwIfNoEntry: false })?.isDirectory()) {
+      fail(409, `${id} has no folder work/${id}/ in ${folder.label}. Add it before changing the status.`, { reason: 'missing-folder' });
+    }
     let next;
     // Needs decision holds exactly while the item has an open question: looked at here, inside the lock.
     const open = openDecisions(readDecisions(folder, id)).length > 0 || readQuestions(folder, id).length > 0;
@@ -211,7 +220,7 @@ export function answerItemDecision(projectDir, repo, id, d, { base, choice, own,
     if (!listed) fail(404, `${id} has no decision ${d}.`);
     if (listed.outcome === 'invalid') fail(409, `${d} cannot be answered until it is fixed: ${listed.problems.join('; ')}.`, { reason: 'conflict', current: { text: listed.text, revision: listed.revision } });
     const now = readRevised(file);
-    if (now.revision !== base) fail(409, STALE_MESSAGE, { reason: 'stale', current: { text: now.text, revision: now.revision, ...parseDecision(now.text, `${d}.md`) }, draft });
+    if (now.revision !== base) fail(409, STALE_MESSAGE, { reason: 'stale', current: { text: now.text, revision: now.revision, ...parseDecision(now.text, `${d}.md`, parsed.declarations) }, draft });
     let next;
     try { next = answerDecision(now.text, { choice, own: own ?? undefined, note: note ?? undefined, date }, { customAnswers: parsed.declarations.customAnswers }); } catch (error) { refused(error, draft); }
     const decision = writeRevised(project.dir, file, base, next, { draft });
@@ -230,7 +239,7 @@ export function answerItemDecision(projectDir, repo, id, d, { base, choice, own,
         status.why = error.message;
       }
     }
-    return { decision: { ...decision, ...parseDecision(next, `${d}.md`) }, status };
+    return { decision: { ...decision, ...parseDecision(next, `${d}.md`, parsed.declarations) }, status };
   });
 }
 
@@ -262,10 +271,28 @@ function linkLocked(project, featureId, link, who, base) {
   }
   const value = link && { repo: link.repo, item: link.item };
   if (JSON.stringify(record.link ?? null) === JSON.stringify(value)) return record;
+  if (value) keepLabel(project, backlogFolder(project, value.repo).label, who);
   const at = new Date().toISOString();
   const { link: _, ...rest } = record;
   const next = { ...rest, ...(value ? { link: value } : {}), updated: at };
   return saveRecord(project.dir, next, { at, by: who.by, seat: who.seat, op: 'link', args: { link: value } }, { base: recordRevision(record) });
+}
+
+/**
+ * A link names its folder by label, so the label is kept in playout.json: one taken from the folder's own name (an
+ * older project's "repo", a folder saved with no label) is written there first, before the link, so a copy of the
+ * project in a folder named otherwise keeps the link (section 7).
+ */
+function keepLabel(project, label, who) {
+  const stored = JSON.parse(readText(path.join(project.dir, '.playout', 'playout.json')));
+  const folders = storedFolders(stored);
+  if (!folders.some((f) => !f.label && labelOf(f, project.dir) === label)) return;
+  const named = folders.map((f) => ({ label: labelOf(f, project.dir), path: f.path }));
+  commitSettings(project.dir, prepareSettingsWrite(project.dir), new Map([['playout.json', `${JSON.stringify(withFolders(stored, named), null, 2)}\n`]]), {
+    who: { by: who.by, seat: who.seat, at: new Date().toISOString() },
+    via: 'file',
+    why: { 'playout.json': `Kept the folder label "${label}" so a link to its backlog works in a copy of the project.` },
+  });
 }
 
 // ---------- what Git tracks ----------

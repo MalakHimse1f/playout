@@ -88,7 +88,8 @@ export function declarationsOf(text) {
  * The statuses a client may read and write here, and what each means: { known, writable, finished, waiting, declared }.
  * With no declaration, both known sets are read, and a client writes only labels of the set the file already uses
  * (section 4): the Open-era set when a row says Open, the shared six otherwise, never a mix. A file that uses both
- * sets' own labels already takes only the labels they share.
+ * sets' own labels already takes only the labels they share, and its waiting status. The waiting status is Open when
+ * a row says Open and none says Queued, Queued otherwise.
  */
 export function statusVocabulary(declarations, rows = []) {
   const declared = Boolean(declarations?.statuses?.length);
@@ -99,8 +100,9 @@ export function statusVocabulary(declarations, rows = []) {
   const own = (set) => rows.some((r) => set.includes(r.status) && !both.includes(r.status));
   const legacy = own(LEGACY_STATUSES);
   const shared = own(SHARED_STATUSES);
-  const writable = legacy && shared ? both : legacy ? LEGACY_STATUSES : SHARED_STATUSES;
-  return { declared, known: [...new Set([...SHARED_STATUSES, ...LEGACY_STATUSES])], writable, finished: SHARED_FINISHED, waiting: legacy ? 'Open' : 'Queued' };
+  const waiting = legacy && !rows.some((r) => r.status === 'Queued') ? 'Open' : 'Queued';
+  const writable = legacy && shared ? [waiting, ...both] : legacy ? LEGACY_STATUSES : SHARED_STATUSES;
+  return { declared, known: [...new Set([...SHARED_STATUSES, ...LEGACY_STATUSES])], writable, finished: SHARED_FINISHED, waiting };
 }
 
 /** 'waiting' | 'in-progress' | 'needs-decision' | 'finished' | null (shown as written, never written by a client). */
@@ -170,7 +172,12 @@ export function parseBacklog(text) {
       row.type = row.cells.Type;
       row.status = row.cells.Status;
       row.area = columns.includes('Area') ? row.cells.Area : undefined;
-      if (row.id && seen.has(row.id)) row.problems.push(`${row.id} is listed twice`);
+      // One ID on two rows: which row is the item is not known, so the whole file is read only (section 6).
+      if (row.id && seen.has(row.id)) {
+        row.problems.push(`${row.id} is listed twice`);
+        problems.push(`BACKLOG.md: ${row.id} is listed twice`);
+        broken = true;
+      }
       if (row.id) seen.add(row.id);
       if (!row.title) row.problems.push('no title');
       rows.push(row);
@@ -285,8 +292,10 @@ export function parseAnswer(bodyLines) {
 /**
  * Reads one D-NN file. Never throws. Returns { id, title, status, question, options: [{ letter, text }],
  * recommendation, answer, outcome, problems } where outcome is 'open' | 'option' | 'own' | 'unrecognized' | 'invalid'.
+ * `customAnswers`: the backlog declares Choice Other with Own answer. Without it, "Choice: Other" with no Own answer
+ * is an older free-text answer: unrecognized, shown with its exact text, never an option.
  */
-export function parseDecision(text, name = '') {
+export function parseDecision(text, name = '', { customAnswers = false } = {}) {
   const problems = [];
   if (hasConflictMarkers(text)) problems.push('has Git conflict markers');
   const lines = linesOf(text);
@@ -334,8 +343,9 @@ export function parseDecision(text, name = '') {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(answer.decided ?? '')) problems.push('Decided but no "Decided: YYYY-MM-DD" line');
     if (answer.choice && answer.decided) {
       if (answer.choice === 'Other') {
-        if (answer.own === null || !answer.own.trim()) problems.push('Choice Other needs "Own answer:" then a body indented four spaces');
-        else outcome = 'own';
+        if (answer.own !== null && answer.own.trim()) outcome = 'own';
+        else if (customAnswers) problems.push('Choice Other needs "Own answer:" then a body indented four spaces');
+        else outcome = 'unrecognized';
       } else if (letters.includes(answer.choice)) outcome = 'option';
       // A letter that is not listed, or free text: shown with its exact text, never mapped to an option.
       else outcome = 'unrecognized';

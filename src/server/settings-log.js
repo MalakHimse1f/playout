@@ -6,7 +6,7 @@ import { isDeepStrictEqual as equal } from 'node:util';
 import { TEMPLATE_PATH } from '../core/validate.js';
 import { formatSize } from '../core/record.js';
 import { prepareKitChange } from './component-kits.js';
-import { STALE_MESSAGE, assertRecordRevision, readJson, readText, recoveryFiles, withProjectLock, writeFileAtomic, writeJson } from './store.js';
+import { STALE_MESSAGE, assertRecordRevision, assertWritten, readJson, readText, recoveryFiles, withProjectLock, writeFileAtomic, writeJson } from './store.js';
 import { isCredentialKey, localChecks, localFolders, sanitizer, splitFolders, writeLocalFolders } from './migrate.js';
 
 const SETTINGS = 'playout.json';
@@ -192,7 +192,7 @@ export function migrationLedger(dir, { settings, rewrite, changes, at }) {
   files.set(SETTINGS, settings);
   const event = {
     id: randomUUID(), at, by: 'Playout', seat: 'system', via: 'migrate',
-    changes: [{ file: SETTINGS, path: '/v', before: 1, after: 2 }, ...changes], snapshot: snapshot(files),
+    changes: [{ file: SETTINGS, path: '/v', before: 1, after: 2 }, ...changes], snapshot: snapshot(files, new Map([...state.rawFiles, [SETTINGS, settings]])),
   };
   const rewritten = rewrite(state.raw);
   return { file: target(dir, ledger), text: `${rewritten}${rewritten && !rewritten.endsWith('\n') ? '\n' : ''}${JSON.stringify(event)}\n` };
@@ -224,6 +224,14 @@ const readFiles = (dir) => {
   return new Map([...FILES, ...templates].map((file) => [file, readText(target(dir, file))]));
 };
 
+/** The same files as they are on disk, a byte order mark included: what a revision is the hash of (section 6). */
+const rawFiles = (dir, files) => new Map([...files.keys()].map((file) => {
+  try { return [file, fs.readFileSync(target(dir, file), 'utf8')]; } catch (error) { if (error.code === 'ENOENT') return [file, null]; throw error; }
+}));
+
+/** `text` with the byte order mark the file has now, so a save never removes it. */
+const keepMark = (now, text) => (now?.startsWith('\uFEFF') && text !== null && !text.startsWith('\uFEFF') ? `\uFEFF${text}` : text);
+
 function privateParts(value) {
   if (object(value) || Array.isArray(value)) {
     return Object.entries(value).flatMap(([key, item]) => {
@@ -235,11 +243,11 @@ function privateParts(value) {
   return containsPrivate(value) ? [value] : [];
 }
 
-function snapshot(files) {
+function snapshot(files, raw = files) {
   const config = settingsValue(files.get(SETTINGS));
   const parts = privateParts(config);
   return {
-    fingerprints: Object.fromEntries([...files].map(([file, text]) => [file, hash(text)])),
+    fingerprints: Object.fromEntries([...files].map(([file, text]) => [file, hash(raw.has(file) ? raw.get(file) : text)])),
     config: clean(config),
     privateHash: parts.length ? hash(JSON.stringify(parts)) : null,
   };
@@ -278,7 +286,8 @@ function observed(dir, created = false, locked = false, { dry = false } = {}) {
   recoverSettings(dir);
   const state = journal(dir);
   const files = readFiles(dir);
-  const current = snapshot(files);
+  const raw = rawFiles(dir, files);
+  const current = snapshot(files, raw);
   const last = state.events.at(-1);
   const was = last && tracked(state.events);
   const at = new Date().toISOString();
@@ -315,7 +324,7 @@ function observed(dir, created = false, locked = false, { dry = false } = {}) {
     else append(dir, event, state);
     state.events.push(event);
   }
-  return { files, events: state.events, revision: state.events.at(-1).id, current, raw: state.raw };
+  return { files, rawFiles: raw, events: state.events, revision: state.events.at(-1).id, current, raw: state.raw };
 }
 
 export const settingsRevision = (dir, created) => observed(dir, created).revision;
@@ -375,6 +384,7 @@ function commitSettingsLocked(dir, state, files, { who, via, proposedBy, why, ev
       text = json(after);
     } else delta = textChange(file, previous, next);
     if (!delta.length) continue;
+    text = keepMark(now.rawFiles.get(file), text);
     changes.push(...delta.map((change) => {
       const reason = clean(why?.[file]);
       return { ...change, ...(reason ? { why: reason } : {}), ...(change.path === '/allowance' && proof ? { evidence: proof } : {}) };
@@ -387,10 +397,11 @@ function commitSettingsLocked(dir, state, files, { who, via, proposedBy, why, ev
     id: randomUUID(), at: who.at, by: clean(who.by), seat: who.seat, via,
     ...(proposedBy ? { proposedBy: clean(proposedBy) } : {}), ...(reviewOf ? { reviewOf } : {}),
     ...(state.requestId ? { requestId: state.requestId } : {}), changes,
-    snapshot: tracking(state.current, snapshot(new Map([...state.files, ...actual]))),
+    snapshot: tracking(state.current, snapshot(new Map([...state.files, ...actual]), new Map([...now.rawFiles, ...actual]))),
   };
   writeJson(staging(dir), { event, files: [...pins, ...actual] });
   recoverSettings(dir, afterFiles);
+  for (const [file, text] of [...pins, ...actual]) assertWritten(target(dir, file), text);
   return receipt(event);
 }
 

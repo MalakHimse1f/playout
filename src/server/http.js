@@ -604,6 +604,22 @@ function checkBaseAndRequest({ dir, scope, requestId, payload, base, current, re
   return { duplicate: false, payloadHash: null };
 }
 
+/**
+ * A feature edit refused because record.json changed since the client read it: the newer record and its revision
+ * come back with the unsaved change, and a choice says what is chosen now beside the one that was not saved.
+ */
+function staleOp(record, name, args) {
+  const unsaved = name === 'choose' && typeof args[0] === 'string' ? { decision: args[0], option: args[1] } : null;
+  const now = unsaved ? record.choices?.[unsaved.decision]?.option ?? null : undefined;
+  return Object.assign(conflict(STALE_MESSAGE), {
+    fields: {
+      reason: 'stale',
+      current: { record, revision: recordRevision(record), ...(unsaved ? { choice: now } : {}) },
+      draft: { op: name, args, ...(unsaved ? { choice: unsaved.option } : {}) },
+    },
+  });
+}
+
 /** Applies one operation as this person, saves it with its log line, and returns `{ record, fingerprint, replayed? }`. */
 function operate(dir, featureId, person, body, ops = OPERATIONS) {
   const name = body.op;
@@ -616,15 +632,20 @@ function operate(dir, featureId, person, body, ops = OPERATIONS) {
   // `base` is the SHA-256 of record.json's bytes as the client read them (`revision` in every feature reply): a
   // change of any byte since, a blank line added by hand included, makes the edit stale. Checked again under the lock.
   const current = recordRevision(record);
-  const check = checkBaseAndRequest({
-    dir,
-    scope: `feature:${featureId}`,
-    requestId: body.requestId,
-    payload: { op: name, args },
-    base: body.base,
-    current,
-    requireBase: Boolean(operation.requireBase),
-  });
+  let check;
+  try {
+    check = checkBaseAndRequest({
+      dir,
+      scope: `feature:${featureId}`,
+      requestId: body.requestId,
+      payload: { op: name, args },
+      base: body.base,
+      current,
+      requireBase: Boolean(operation.requireBase),
+    });
+  } catch (error) {
+    throw error.status === 409 && error.message === STALE_MESSAGE ? staleOp(record, name, args) : error;
+  }
   if (check.duplicate) return check.response;
   let { seat } = person;
   const asLead = seat === 'lead' && operation.lead !== undefined;

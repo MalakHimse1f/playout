@@ -88,6 +88,11 @@ export function briefTitle(brief) {
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 let writes = 0;
+// The revision this process last wrote to each record.json: while a job runs, the watcher tells a revision that is
+// not one of these as an outside edit (an agent's, by hand) at once, not when the job ends.
+const ownRecords = new Map();
+export const ownRevision = (file) => ownRecords.get(path.resolve(file));
+
 function rename(from, to) {
   for (let attempt = 1; ; attempt++) {
     try {
@@ -116,6 +121,7 @@ export function writeFileAtomic(file, text) {
   try {
     fence(); // right before the rename: a holder that lost its lock writes nothing
     rename(temp, file);
+    if (path.basename(file) === 'record.json') ownRecords.set(path.resolve(file), createHash('sha256').update(text).digest('hex'));
   } catch (error) {
     fs.rmSync(temp, { force: true });
     throw error;
@@ -562,6 +568,20 @@ const readBytes = (file) => { try { return fs.readFileSync(file); } catch (error
 /** The revision (SHA-256 of the bytes as they are on disk) of any file, or null when it is not there. */
 export const fileRevision = (file) => { const bytes = readBytes(file); return bytes === null ? null : digest(bytes); };
 
+/**
+ * Reads a file again right after it was written (section 6): other bytes mean a writer that does not take the lock
+ * wrote in between, which is reported with the file as it is now, never hidden. `text` null: the file was removed.
+ */
+export function assertWritten(file, text) {
+  const bytes = readBytes(file);
+  const same = text === null ? bytes === null : bytes !== null && bytes.equals(Buffer.isBuffer(text) ? text : Buffer.from(String(text)));
+  if (!same) {
+    throw Object.assign(new StoreError(409, 'This file changed while Playout was saving it. Review the latest version.'), {
+      fields: { reason: 'changed-while-saving', current: bytes && { text: bytes.toString('utf8'), revision: digest(bytes) } },
+    });
+  }
+}
+
 /** A JSON file's value carrying the revision it was read at (unseen by JSON), or `fallback`. */
 export function readRevisedJson(file, fallback) {
   const bytes = readBytes(file);
@@ -577,6 +597,7 @@ export function writeCanonical(dir, file, text, { base } = {}) {
   return withProjectLock(dir, () => {
     if (base !== undefined && fileRevision(file) !== base) throw Object.assign(new StoreError(409, STALE_MESSAGE), { fields: { reason: 'stale' } });
     writeFileAtomic(file, text);
+    assertWritten(file, text);
     return digest(text);
   });
 }
@@ -616,6 +637,7 @@ export function saveRecord(dir, given, logEntry, { base = recordRevision(given) 
   withProjectLock(dir, () => {
     if (base !== undefined) assertRecordRevision(dir, record.id, base);
     writeFileAtomic(path.join(folder, 'record.json'), text);
+    assertWritten(path.join(folder, 'record.json'), text);
     const lines = [logEntry].flat().filter(Boolean).map((entry) => `${JSON.stringify(clean(entry))}\n`);
     if (lines.length) {
       fence();
@@ -843,6 +865,7 @@ function commitTransactionLocked(dir, { files = [], featureRecord = null, audit 
   }) : null;
   writeJson(recoveryFiles(dir, TXN_FILE)[1], { id: auditEntry?.id ?? randomUUID(), files: stagedFiles, audit: auditEntry });
   recoverTransactions(dir, afterFiles);
+  for (const [rel, content] of stagedFiles) assertWritten(dotRelativeSafe(dir, rel), content);
   const written = featureRecord && stagedFiles.find(([rel]) => rel === `features/${featureRecord.id}/record.json`)[1];
   return { id: auditEntry?.id ?? null, audit: auditEntry, ...(written ? { record: withRevision(JSON.parse(written), written) } : {}) };
 }

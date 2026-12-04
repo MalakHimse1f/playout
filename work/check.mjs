@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { LEGACY_STATUSES, SHARED_STATUSES, parseBacklog, parseDecision } from '../src/core/backlog.js';
+import { LEGACY_STATUSES, SHARED_STATUSES, inlineQuestions, parseBacklog, parseDecision } from '../src/core/backlog.js';
 
 const work = path.dirname(fileURLToPath(import.meta.url));
 const backlog = fs.readFileSync(path.join(work, '..', 'BACKLOG.md'), 'utf8');
@@ -27,6 +27,7 @@ const types = new Map([
 // Read from the "How this works" declaration; with none, the two known sets (section 4).
 let statuses = [...new Set([...LEGACY_STATUSES, ...SHARED_STATUSES])];
 let finished = ['Done', 'Installed', 'Deployed'];
+let customAnswers = false;
 const idPattern = /^PL-\d{3}$/;
 const imagePattern = /^[\w.-]+\.(?:avif|gif|jpe?g|png|webp)$/i;
 const forbiddenHeading = /\b(?:Plan|Steps)\b/i;
@@ -91,7 +92,7 @@ function checkDecisions(id, directory) {
     }
     const text = readText(folder, entry.name);
     if (emDash.test(ownWords(text))) errors.push(where + ': contains an em dash');
-    const decision = parseDecision(text, entry.name);
+    const decision = parseDecision(text, entry.name, { customAnswers });
     if (seen.has(decision.id)) errors.push(where + ': ' + decision.id + ' is used twice');
     seen.add(decision.id);
     for (const problem of decision.problems) errors.push(where + ': ' + problem);
@@ -129,8 +130,8 @@ function checkItem(id, title, type, status) {
   const sections = sectionsIn(item);
   const spec = types.get(type);
   const open = checkDecisions(id, directory);
-  const waiting = status === statuses[0] || status === 'Open' || status === 'Queued';
-  if (waiting && isLight(item, id, title, type)) {
+  // Light only while it waits: Queued, or Open in a backlog that uses Open (Lane's decision 6).
+  if ((status === 'Queued' || status === 'Open') && isLight(item, id, title, type)) {
     checkLight(id, directory, entries, item, open);
     return;
   }
@@ -147,8 +148,10 @@ function checkItem(id, title, type, status) {
   if (headings.join('\n') !== spec.headings.join('\n') || spec.headings.some((heading) => !sections.get(heading))) {
     errors.push(id + ': item.md must have these sections in order: ' + spec.headings.join(', '));
   }
-  const goal = sections.get(type === 'UI refactor' ? 'Intent' : 'Desired behavior') ?? '';
-  checkNeedsDecision(id, status, /^Decision needed: .+\?(?:\n|$)/.test(goal), open);
+  // Every "Decision needed:" line is an open question, as the server reads it; ending in "?" is this repository's own rule.
+  const inline = inlineQuestions(item);
+  for (const question of inline) if (!question.endsWith('?')) errors.push(id + ': "Decision needed: ' + question + '" does not end in "?"');
+  checkNeedsDecision(id, status, inline.length > 0, open);
   for (const heading of type === 'Enhancement' ? ['Desired behavior', 'Definition of done'] : ['Definition of done']) {
     if (!hasScenario(sections.get(heading) ?? '')) errors.push(id + ': no Gherkin scenario under ' + heading);
   }
@@ -189,7 +192,7 @@ function checkNeedsDecision(id, status, inline, open) {
 }
 
 function checkLight(id, directory, entries, item, open) {
-  checkNeedsDecision(id, 'Queued', false, open);
+  checkNeedsDecision(id, 'Queued', inlineQuestions(item).length > 0, open);
   for (const entry of entries) {
     if (entry.name === 'decisions' && entry.isDirectory()) continue;
     if (entry.name !== 'item.md') errors.push(id + ': unexpected entry ' + entry.name + ' (a light item has only item.md until it starts)');
@@ -203,6 +206,7 @@ if (parsed.declarations.statuses) {
   statuses = parsed.declarations.statuses;
   finished = parsed.declarations.finished ?? [];
 }
+customAnswers = parsed.declarations.customAnswers;
 for (const problem of parsed.problems) errors.push(problem);
 // Columns beyond ID, Title, Type, Area and Status are kept as written: another tool's column is not an error.
 const rowLines = parsed.rows.length;

@@ -104,6 +104,25 @@ test('a decision spelled "status:open", or a folder named D-NN.md, is an open qu
   assert.match(result.out, /PL-002: has an open question but its status is Open, not Needs decision/);
 });
 
+test('the checker counts every "Decision needed:" line as the server does, and a light item only while it waits', (t) => {
+  const light = (id, title) => `# ${id}: ${title}\n\nBug\n\n## Source\n\nSomewhere.\n\n## Desired behavior\n\nIt works.\n`;
+  const declared = table([['PL-001', 'Later line', 'Bug', 'Todo'], ['PL-002', 'No mark', 'Bug', 'Todo'], ['PL-003', 'Light todo', 'Bug', 'Todo']])
+    .replace('- Prose.', '- Status is one of Todo, In progress, Needs decision, Done.\n- Done is finished.');
+  const result = check(t, {
+    'BACKLOG.md': declared,
+    // Not at the start of the goal section: still an open question.
+    'work/PL-001/item.md': bug('PL-001', 'Later line', 'It works.\n\nDecision needed: Weekly or monthly?'),
+    // No question mark: an open question all the same, and the house rule is its own error.
+    'work/PL-002/item.md': bug('PL-002', 'No mark', 'Decision needed: Weekly or monthly'),
+    'work/PL-003/item.md': light('PL-003', 'Light todo'),
+  });
+  assert.equal(result.ok, false);
+  assert.match(result.out, /PL-001: has an open question but its status is Todo, not Needs decision/);
+  assert.match(result.out, /PL-002: has an open question but its status is Todo, not Needs decision/);
+  assert.match(result.out, /PL-002: "Decision needed: Weekly or monthly" does not end in "\?"/);
+  assert.match(result.out, /PL-003: item\.md must have these sections in order/, 'a light item is Queued, or Open where Open is used');
+});
+
 test('this repository passes its own checker', () => {
   const run = spawnSync(process.execPath, [path.join(ROOT, 'work', 'check.mjs')], { encoding: 'utf8' });
   assert.equal(run.status, 0, run.stdout + run.stderr);

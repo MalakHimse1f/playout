@@ -277,6 +277,20 @@ function observedFeature() {
   return { project, feature, current, changedSince };
 }
 
+/** A refusal because record.json changed since it was read: the screen reads it again. */
+const staleReply = (error) => error instanceof ApiError && error.status === 409 && error.body?.reason === 'stale';
+
+/** For a choice refused that way: what is chosen now, beside the choice that was not saved. */
+function staleChoice(error) {
+  if (!staleReply(error) || !error.body?.draft || !('choice' in error.body.draft)) return null;
+  const [decision] = error.body.draft.args ?? [];
+  const named = (record, option) => R.allDecisions(record).find((d) => d.id === decision)?.options?.find((o) => o.id === option)?.name ?? option;
+  const record = error.body.current?.record;
+  const now = error.body.current?.choice;
+  const mine = named(record, error.body.draft.choice);
+  return `${sentence(error)} Chosen now: ${now ? named(record, now) : 'nothing'}. Not saved: ${mine}.`;
+}
+
 async function showSavedRecord(scope, { record, fingerprint, revision, replayed }) {
   if (!scope.current()) return;
   const version = fingerprint ?? R.recordFingerprint(record);
@@ -577,7 +591,8 @@ export const actions = {
   },
 
   /**
-   * Applies one record operation: `applyOp('choose', decisionId, optionId)`.
+   * Applies one record operation: `applyOp('choose', decisionId, optionId)`, based on the revision of record.json on
+   * screen (section 6): one changed since is refused, read again, and the person's change is said beside it.
    * Replaces the record from the reply. A refused operation (409) shows the server's sentence as a quiet toast
    * and resolves to null; any other failure does the same with a plain toast. Never throws.
    */
@@ -586,11 +601,12 @@ export const actions = {
     const { project: p, feature: f } = scope;
     if (!p || !f) return null;
     try {
-      const reply = await api.op(p, f, op, args);
+      const reply = await api.op(p, f, op, args, { base: state.feature?.revision });
       await showSavedRecord(scope, reply);
       return reply.record;
     } catch (error) {
-      toast(sentence(error), { quiet: error instanceof ApiError && error.refused });
+      toast(staleChoice(error) ?? sentence(error), { quiet: error instanceof ApiError && error.refused });
+      if (staleReply(error) && scope.current()) await actions.refreshFeature();
       return null;
     }
   },
@@ -605,11 +621,11 @@ export const actions = {
     const { project: p, feature: f } = scope;
     if (!p || !f) return {};
     try {
-      const reply = await api.op(p, f, op, args);
+      const reply = await api.op(p, f, op, args, { base: state.feature?.revision });
       await showSavedRecord(scope, reply);
       return { record: reply.record };
     } catch (error) {
-      if (error instanceof ApiError && error.refused) return { refused: sentence(error) };
+      if (error instanceof ApiError && error.refused) return { refused: staleChoice(error) ?? sentence(error), ...(staleReply(error) ? { stale: true } : {}) };
       toast(sentence(error));
       return {};
     }
@@ -641,7 +657,7 @@ export const actions = {
     const p = state.project?.id, f = state.feature?.id;
     if (!p || !f) return null;
     try {
-      const reply = await api.op(p, f, 'layoutStudio', [{ kind: 'check' }]);
+      const reply = await api.op(p, f, 'layoutStudio', [{ kind: 'check' }], { base: state.feature?.revision });
       if (state.project?.id === p && state.feature?.id === f) set((s) => {
         const feature = { ...s.feature, record: reply.record, revision: reply.revision ?? s.feature.revision };
         return { feature, view: derive(reply.record, settingsOf({ ...s, feature })) };

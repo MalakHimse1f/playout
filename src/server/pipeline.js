@@ -275,15 +275,20 @@ function filesUnder(root) {
 /**
  * A fresh checkout, or outputs edited or deleted by hand (docs/REPOSITORY-FORMAT.md section 10): every generated
  * output is rendered again from its record. One that is missing or not what the record gives is written; one that
- * is already right is left byte for byte (an export writes nothing where the bytes are the same). Drawings need a
- * browser and are left as they are. Returns the ids of features where something was written.
+ * is already right is left byte for byte (an export writes nothing where the bytes are the same). The drawings
+ * (out/wires/ and wires.key) are drawn again when they are missing or were drawn from something else. Returns the
+ * ids of features where something was written.
  */
 export async function rebuildOutputs(dir, deps) {
   const rebuilt = [];
   for (const { id } of listFeatures(dir)) {
     const out = path.join(featureDir(dir, id), 'out');
     const before = filesUnder(out);
-    await exportOutputs(openContext(dir, id, { deps }), { pictures: false });
+    const ctx = openContext(dir, id, { deps });
+    // A fresh checkout has the tracked pictures and not this Mac's wires.key: the pictures stand, the key is written.
+    const key = path.join(folders(ctx).feature, 'wires.key');
+    if (ctx.record.stage.layout && [...before.keys()].some((rel) => /^wires\/[^/]+\.png$/.test(rel)) && !fs.existsSync(key)) writeFileAtomic(key, wiresKey(ctx));
+    await exportOutputs(ctx, { pictures: 'stale' });
     const after = filesUnder(out);
     if (after.size !== before.size || [...after].some(([rel, bytes]) => !before.get(rel)?.equals(bytes))) rebuilt.push(id);
   }

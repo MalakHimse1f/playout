@@ -26,6 +26,12 @@ test('a blank line added to record.json by hand makes an edit read before it sta
   assert.equal(stale.status, 409, stale.text);
   assert.equal(stale.json.error, STALE_MESSAGE);
   assert.equal(fs.readFileSync(file, 'utf8'), edited);
+  // The choice chosen now comes back beside the one that was not saved, with the newer record and its revision.
+  assert.equal(stale.json.reason, 'stale');
+  assert.equal(stale.json.current.choice, initial.record.choices[decision.id]?.option ?? null);
+  assert.equal(stale.json.draft.choice, option);
+  assert.deepEqual(stale.json.draft.args, [decision.id, option]);
+  assert.equal(stale.json.current.revision, (await call(server, 'GET', base)).json.revision);
 
   const latest = (await call(server, 'GET', base)).json;
   assert.notEqual(latest.revision, initial.revision);

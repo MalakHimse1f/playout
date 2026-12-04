@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { projectId, registerHttpPackage, unregisterHttpPackage } from './http.js';
-import { listProjects, playoutHome, readProject } from './store.js';
+import { fileRevision, listProjects, ownRevision, playoutHome, readProject } from './store.js';
 import { lookForUpdates } from './updates.js';
 
 const SETTLE_MS = 250;     // changes this close together are told once
@@ -100,12 +100,15 @@ export function watchLive(helpers, { home = playoutHome(), settle = SETTLE_MS, r
     clearTimeout(waiting.timer);
     const project = projectId(dir);
     for (const [feature, files] of waiting.features) {
-      // A job of this server tells its own changes when it ends; its writes in between are not news.
-      if (helpers.runningOf({ project, feature }).length) continue;
+      // A job of this server tells its own changes when it ends; its writes in between are not news. A record.json
+      // this process did not write (an agent's edit, one by hand) is told at once all the same.
+      const record = path.join(dir, '.playout', 'features', feature, 'record.json');
+      const outside = files.has('record.json') && fileRevision(record) !== ownRevision(record);
+      if (helpers.runningOf({ project, feature }).length && !outside) continue;
       try {
         // The log's last line names who changed it, when it was written with this change.
         const by = files.has('log.jsonl') ? recentBy(dir, feature) : undefined;
-        helpers.announce(dir, project, feature, by, { force: [...files].some((f) => !RECORD_FILES.has(f)) });
+        helpers.announce(dir, project, feature, by, { force: outside || [...files].some((f) => !RECORD_FILES.has(f)) });
       } catch { /* a feature that cannot be read now is told with its next change */ }
     }
     for (const [repo, items] of waiting.backlog) {

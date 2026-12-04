@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { labelOf, storedFolders } from '../core/folders.js';
+import { labelOf, lastName, storedFolders } from '../core/folders.js';
 import { playoutHome, readText, refreshProjectLock, withProjectLock, writeFileAtomic } from './store.js';
 import { migrationLedger } from './settings-log.js';
 
@@ -77,12 +77,12 @@ function splitChecks(root, checks, folders) {
 }
 
 /**
- * Where a folder's path goes: the same path when it is short already, "." for the project folder, a relative path
- * for a folder inside it or beside it, or null when only this Mac knows it (it moves to local.json).
+ * Where a folder's path goes: "." for the project folder, a relative path for a folder inside it or beside it, or
+ * null when only this Mac knows it (it moves to local.json). A relative path is read from the project folder first,
+ * so "../../other/api" is a path only this Mac knows too.
  */
 export function portablePath(root, where) {
-  if (!isFull(where)) return where;
-  const full = path.resolve(where);
+  const full = path.resolve(root, where);
   if (full === root) return '.';
   const rel = path.relative(root, full);
   const inside = !rel.startsWith('..') && !path.isAbsolute(rel);
@@ -111,7 +111,7 @@ function splitFolderPaths(root, settings, known) {
     // An older "repo" that only this Mac knows becomes one labeled folder, its path kept here.
     const { repo: _, ...rest } = settings;
     const label = labelOf({ label: '', path: repo }, root);
-    local[label] = path.resolve(repo);
+    local[label] = path.resolve(root, repo);
     return { settings: { ...rest, folders: [{ label }] }, local };
   }
   const folders = storedFolders(settings).map((f) => {
@@ -119,7 +119,7 @@ function splitFolderPaths(root, settings, known) {
     if (!f.path) return { label };
     const short = portablePath(root, f.path);
     if (short === null) {
-      local[label] = path.resolve(f.path);
+      local[label] = path.resolve(root, f.path);
       return { label };
     }
     delete local[label];
@@ -188,6 +188,15 @@ const TOKENS = [
 const CREDENTIAL_KEY = /^(?:.*[_-])?(?:access[_-]?key|api[_-]?key|password|passwd|token|secret|credentials?|private[_-]?key|authorization|cookie)(?:[_-].*)?$|(?:AccessKey|ApiKey|PrivateKey|Token|Password|Secret|Credentials?)$/i;
 export const isCredentialKey = (key) => CREDENTIAL_KEY.test(key);
 
+// A full path outside every known folder (a helper's cache under /opt, a temp file): in a generated field it is this
+// Mac's, so only its last name is kept. A path counts when it starts at a folder this machine has at its root, or one
+// machines have there (section 5); "GET /api/items" in a server's output is not one.
+const ROOTS = new Set(['Applications', 'Library', 'System', 'Users', 'Volumes', 'bin', 'cores', 'dev', 'etc', 'home', 'mnt', 'nix', 'opt', 'private', 'root', 'sbin', 'srv', 'tmp', 'usr', 'var']);
+const hostRoot = (name) => ROOTS.has(name) || fs.existsSync(path.join(path.parse(process.cwd()).root, name));
+const HOST_PATH = /(^|[\s"'`=:(,[{<])(\/([\w.@+-]+)(?:\/[\w.@+~-]*)+|[A-Za-z]:\\(?:[\w.@+-]+\\?)+)/g;
+const hostPaths = (text) => text.replace(HOST_PATH, (all, before, full, first) => (
+  full.includes('\\') || hostRoot(first) ? `${before}[path]/${lastName(full)}` : all));
+
 /**
  * Fields Playout itself fills in (docs/REPOSITORY-FORMAT.md section 10): where files are, what was run and what it
  * printed. Only these are cleaned. What a person or an agent wrote (a brief, a choice, own words, a note, a comment,
@@ -225,7 +234,7 @@ export function sanitizer(dir) {
 
 /** The cleaner of generated fields for these [[full path, label]] pairs, longest first (see sanitizer). */
 function cleanerFor(sorted) {
-  const text = (value) => TOKENS.reduce((out, [pattern, to]) => out.replace(pattern, to), portableText(value, sorted));
+  const text = (value) => hostPaths(TOKENS.reduce((out, [pattern, to]) => out.replace(pattern, to), portableText(value, sorted)));
   const deep = (value, key) => {
     if (typeof value === 'string') return key !== undefined && isCredentialKey(key) ? '[private]' : text(value);
     if (Array.isArray(value)) return value.map((item) => deep(item));

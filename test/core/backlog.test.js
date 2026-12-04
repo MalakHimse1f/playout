@@ -70,7 +70,10 @@ test('a status write based on an older value is refused, and a row added meanwhi
   assert.throws(() => patchStatus(next, 'SS-042', 'Queued', 'In progress'), (error) => error.fields.reason === 'stale' && error.fields.current === 'Done');
   assert.throws(() => patchStatus(`${SHARED}<<<<<<< HEAD\n`, 'SS-042', 'Queued', 'Done'), (error) => error.fields.reason === 'conflict-markers');
   const twice = SHARED.replace('[SS-042](work/SS-042/)', '[SS-040](work/SS-040/)');
-  assert.throws(() => patchStatus(twice, 'SS-040', 'Needs decision', 'Queued'), (error) => error.fields.reason === 'duplicate');
+  // One ID on two rows makes the whole file read only (section 6), every row of it.
+  assert.ok(parseBacklog(twice).readOnly);
+  assert.ok(parseBacklog(twice).problems.includes('BACKLOG.md: SS-040 is listed twice'));
+  assert.throws(() => patchStatus(twice, 'SS-040', 'Needs decision', 'Queued'), (error) => error.fields.reason === 'invalid');
 });
 
 test('next IDs and D-NN numbers count deleted ones and are never reused', () => {
@@ -205,7 +208,12 @@ test('with no declaration a status write keeps to the set the file uses, and Nee
   assert.throws(() => patchStatus(shared, 'SS-002', 'Done', 'Open'), unknown, 'Open is not of the shared six');
   assert.match(patchStatus(shared, 'SS-002', 'Done', 'Installed'), /\| Installed \|/);
   const mixed = table([['PL-001', 'Open'], ['SS-001', 'Queued']]);
-  assert.throws(() => patchStatus(mixed, 'PL-001', 'Open', 'Queued'), unknown, 'a file using both takes no more of either');
+  assert.throws(() => patchStatus(mixed, 'PL-001', 'Open', 'Done'), unknown, 'a file using both takes no more of either');
+  // With no declaration the waiting status is Open only when no row is Queued.
+  assert.equal(parseBacklog(mixed).vocabulary.waiting, 'Queued');
+  assert.equal(parseBacklog(openEra).vocabulary.waiting, 'Open');
+  assert.equal(parseBacklog(shared).vocabulary.waiting, 'Queued');
+  assert.match(patchStatus(table([['PL-001', 'Needs decision'], ['PL-002', 'Open'], ['SS-001', 'Queued']]), 'PL-001', 'Needs decision', 'Queued'), /PL-001\]\(work\/PL-001\/\) \| T \| Bug \| Queued \|/);
 
   const noQuestion = (e) => e instanceof BacklogRefused && e.fields.reason === 'no-question' && /no open question/.test(e.message);
   const stillOpen = (e) => e instanceof BacklogRefused && e.fields.reason === 'open-question' && /has an open question/.test(e.message);
