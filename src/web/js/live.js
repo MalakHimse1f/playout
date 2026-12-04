@@ -29,10 +29,10 @@ const textOf = (el) => (el.matches?.('[contenteditable]') ? el.textContent : el.
  */
 export function busy() {
   if (typeof document === 'undefined') return null;
+  if (document.querySelector('.dlg-scrim:not(.out), .pop:not(.out)')) return 'open'; // before typing: the note says close this
   const active = document.activeElement;
   if (active?.matches?.(EDITABLE) && !active.readOnly && !active.disabled && (composing || textOf(active).trim())) return 'typing';
   if (pressed) return 'pressing';
-  if (document.querySelector('.dlg-scrim:not(.out), .pop:not(.out)')) return 'open';
   const selection = getSelection?.();
   if (selection && !selection.isCollapsed && selection.rangeCount && document.getElementById('app')?.contains(selection.anchorNode)) return 'selecting';
   return null;
@@ -158,14 +158,14 @@ const byWords = (by) => (by ? `Updated by ${String(by).replace(/^(An?|The) /, (m
 
 /** After a change from elsewhere is applied. */
 export function updatedNote(by) {
-  if (noteKind === 'lost') return;
+  if (noteKind === 'lost' || noteKind === 'back') return; // "Playout is back" already says the page caught up
   note(byWords(by));
 }
 
 const WAIT_WORDS = {
-  typing: 'Changes from elsewhere are ready. They show when you leave this field.',
-  open: 'Changes from elsewhere are ready. They show when you close this.',
-  selecting: 'Changes from elsewhere are ready. They show when you clear the selection.',
+  typing: 'New changes show when you leave this field.',
+  open: 'New changes show when you close this.',
+  selecting: 'New changes show when you clear the selection.',
 };
 
 let lostAt = 0;
@@ -173,9 +173,9 @@ let lostAt = 0;
 export function connection(state) {
   if (state === 'lost') {
     lostAt = Date.now();
-    note('Playout is not running. This page catches up when it starts again.', { kind: 'lost', ms: 0 });
+    note('Playout is not running. This page catches up when it starts.', { kind: 'lost', ms: 0 });
   } else if (state === 'back' && noteKind === 'lost') {
-    note(Date.now() - lostAt > 1000 ? 'Playout is back. This page is up to date.' : null);
+    note(Date.now() - lostAt > 1000 ? 'Playout is back. This page is up to date.' : null, { kind: 'back', ms: 3200 });
   }
 }
 
@@ -200,9 +200,9 @@ function attempt() {
   if (why || waiting.size || reloadWanted) {
     retry ??= setInterval(attempt, 700);
     // Say so only when it has waited a moment: a short press or a quick blur needs no note.
-    if (why && WAIT_WORDS[why] && waitingSince && Date.now() - waitingSince > 1500 && noteKind !== 'lost') note(WAIT_WORDS[why], { kind: 'wait', ms: 0 });
+    if (why && WAIT_WORDS[why] && waitingSince && Date.now() - waitingSince > 1000 && noteKind !== 'lost') note(WAIT_WORDS[why], { kind: 'wait', ms: 0 });
     if (reloadWanted && !waiting.size && noteKind !== 'lost' && noteKind !== 'wait') {
-      note(why === 'open' ? 'A newer Playout is ready. It opens when you close this.' : 'A newer Playout is ready. It opens when you finish what you are typing.', { kind: 'wait', ms: 0 });
+      note(why === 'open' ? 'A newer Playout opens when you close this.' : 'A newer Playout opens when you finish typing.', { kind: 'wait', ms: 0 });
     }
   }
 }

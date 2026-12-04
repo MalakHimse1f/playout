@@ -90,7 +90,9 @@ export function watchLive(helpers, { home = playoutHome(), settle = SETTLE_MS, r
       // A job of this server tells its own changes when it ends; its writes in between are not news.
       if (helpers.runningOf({ project, feature }).length) continue;
       try {
-        helpers.announce(dir, project, feature, recentBy(dir, feature), { force: [...files].some((f) => !RECORD_FILES.has(f)) });
+        // The log's last line names who changed it, when it was written with this change.
+        const by = files.has('log.jsonl') ? recentBy(dir, feature) : undefined;
+        helpers.announce(dir, project, feature, by, { force: [...files].some((f) => !RECORD_FILES.has(f)) });
       } catch { /* a feature that cannot be read now is told with its next change */ }
     }
     const what = [...waiting.kinds].filter((k) => k !== 'feature' && k !== 'updates');
