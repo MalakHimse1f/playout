@@ -1,5 +1,6 @@
-// What a review found (review.json, as src/server/review.js writes it): the project's checks, the part ids
-// in the source, screenshots against wireframes, and a reviewing agent's findings when one ran.
+// What a review found (review.json, as src/server/review.js writes it): a verdict for every scenario, the fix
+// rounds, the project's checks as Playout ran them, the part ids in the source, screenshots against wireframes,
+// and the reviewing agent's findings.
 
 import { skeleton } from '../chrome.js';
 import { targetName } from '../steps/common.js';
@@ -9,13 +10,13 @@ import { keyChip, viewButton } from './list.js';
 import { primary, reason } from './pane.js';
 import { CHECK_NAMES, tally } from './progress.js';
 import { took } from './runs.js';
+import { builtSince, reviewSettings } from '/core/verdicts.js';
+import { countWords, pictureName, roundsBlock, sendAll, verdictList, verdictState } from './verdicts.js';
+
+export { pictureName };
 
 const AREAS = { scenario: 'Scenarios', layout: 'Layout', code: 'Code', simplicity: 'Simplicity', tests: 'Tests' };
 const SEVERITY = ['blocker', 'major', 'minor'];
-
-/** The name sheets.js gives a screen's picture in one target and state. */
-const safe = (s) => String(s).replace(/[^a-z0-9._-]+/gi, '-');
-export const pictureName = (screen, target, state) => `${safe(screen)}__${safe(target)}__${safe(state)}.png`;
 
 /** "1 of 3 checks passed", "0 of 1 checks passed, 2 not run". A check that was not run is neither. */
 function checksPassed(checks) {
@@ -23,8 +24,12 @@ function checksPassed(checks) {
   return `${t.passed} of ${t.ran} checks passed${t.notRun ? `, ${t.notRun} not run` : ''}`;
 }
 
-export function reviewHeadline(rv) {
+export function reviewHeadline(rv, record = null) {
+  // With the record, a person's calls count too: a scenario they accepted or judged met.
+  const vs = record?.verdicts ? verdictState(record) : null;
   const bits = [
+    vs ? `${vs.counts.met + vs.counts.accepted} of ${vs.items.length} scenarios met or accepted`
+      : rv.scenarios?.length ? `${rv.scenarios.filter((s) => s.v === 'met').length} of ${rv.scenarios.length} scenarios met` : null,
     rv.checks?.length ? checksPassed(rv.checks) : 'no checks ran',
     rv.parts ? `${rv.parts.found} of ${rv.parts.total} parts` : null,
     rv.shots ? (rv.shots.not_run ? 'screenshots not taken' : `${rv.shots.ok} of ${rv.shots.total} screenshots`) : null,
@@ -33,7 +38,7 @@ export function reviewHeadline(rv) {
 }
 
 /** Whether the app was built again after this review. */
-const stale = (rv, record) => (record.runs ?? []).some((r) => r.stage === 'build' && Date.parse(r.at) > Date.parse(rv.at));
+const stale = (rv, record) => builtSince(record, rv.at);
 
 const section = (title, count, ...body) => h('section.bl-rv-s', h('h2', title, count != null ? h('em', count) : null), ...body);
 const meter = (found, total) => h('div.meter.bl-meter', h('i', { style: { '--v': total ? found / total : 0 } }));
@@ -128,7 +133,7 @@ function shotsBlock(rv, ctx) {
 function findingsBlock(rv, ctx) {
   const review = rv.review;
   if (!review) {
-    return section('Reviewing agent', null, h('p.bl-p', ctx.s.project.settings.routing?.review ? 'It did not run in this review.' : 'None ran. Add a reviewing agent in project settings to have the code and the screens read too.'));
+    return section('Reviewing agent', null, h('p.bl-p', reviewSettings(ctx.s.project.settings).agent ? 'It did not run in this review.' : 'None ran: the project turned it off. Every scenario then waits for a person to look.'));
   }
   if (review.error) return section('Reviewing agent', 'failed', h('p.bl-warn', h('b', 'The reviewing agent did not finish. '), review.error));
   const findings = [...(review.findings ?? [])].sort((a, b) => SEVERITY.indexOf(a.sev) - SEVERITY.indexOf(b.sev));
@@ -138,7 +143,7 @@ function findingsBlock(rv, ctx) {
       h('h3', name, h('em', String(findings.filter((f) => f.area === area).length))),
       h('ul', findings.filter((f) => f.area === area).map((f) => h('li',
         h(`span.tag${f.sev === 'minor' ? '' : '.ink'}`, f.sev),
-        h('div', h('p', f.what), h('code', f.where), h('p.bl-fix', h('b', 'Fix: '), f.fix))))))),
+        h('div', h('p', f.what), h('code', f.where), f.scenario ? h('p.bl-fix', h('b', 'Scenario: '), scenarioTitle(ctx, f.scenario)) : null, h('p.bl-fix', h('b', 'Fix: '), f.fix))))))),
     review.notes?.length ? h('ul.bl-ul.bl-notes', review.notes.map((t) => h('li', t))) : null);
 }
 
@@ -150,18 +155,44 @@ function fixBlock(rv) {
     before ? h('p.bl-p', `Before the fix: ${[checksPassed(before.checks), before.parts ? `${before.parts.found} of ${before.parts.total} parts` : null, before.shots ? (before.shots.not_run ? 'screenshots not taken' : `${before.shots.ok} of ${before.shots.total} screenshots`) : null].filter(Boolean).join(', ')}.`) : null);
 }
 
+const scenarioTitle = (ctx, id) => ctx.s.view.scenarios[1].find((s) => s.id === id)?.title ?? id;
+
 const DOING = {
   compare: 'Now looking for part ids and drawing the wireframes to compare. This takes a moment.',
-  reviewer: 'A reviewing agent is reading the code and the screens.',
-  fix: 'One build call is fixing what the reviewing agent found. The checks run again after it.',
+  reviewer: 'A reviewing agent is reading the code and the screens and gives every scenario a verdict.',
+  fix: 'A builder is working on what the review found missed. Then Playout runs the checks and the review again.',
 };
 
 function runningBlock(ctx) {
   const live = ctx.live;
-  return section('Running now', null,
+  return section('Running now', live.round ? `fix round ${live.round.n}` : null,
     h('ul.bl-progress', live.checks.map((c) => h(`li.${c.state}`, h('i'), h('b', CHECK_NAMES[c.name] ?? c.name), h('code', c.cmd), h('span', c.state === 'running' ? 'running' : c.text)))),
     DOING[live.doing] ? h('p.bl-p', DOING[live.doing]) : null,
-    !live.checks.length && !live.doing ? h('p.bl-p', 'Starting.') : null);
+    live.round?.scenarios?.length ? h('p.bl-p', 'Sent back: ', live.round.scenarios.map((id) => scenarioTitle(ctx, id)).join('; '), '.') : null,
+    !live.checks.length && !live.doing ? h('p.bl-p', 'Starting.') : null,
+    h('div.bl-act', h('button.btn.sm', { type: 'button', disabled: live.stopping, onclick: ctx.stop }, live.stopping ? 'Stopping' : 'Stop the review')));
+}
+
+/** Every scenario against the spec: what needs a person first, then the rest, with the fix rounds. */
+function specBlock(ctx) {
+  const vs = verdictState(ctx.s.view.record);
+  if (!vs.verdicts && !vs.built) return null;
+  const vctx = ctx.verdicts;
+  if (!vs.verdicts) {
+    return section('Against the spec', 'not checked yet', h('p.bl-p', 'Every work order is built. A review gives each scenario a verdict: met, missed, or could not be checked.'), verdictList(vs, vctx));
+  }
+  return section('Against the spec', countWords(vs.counts),
+    h(`p.bl-p${vs.needs.length || vs.checksFailed ? '.vd-state' : ''}`, h('b', `${vs.label}. `),
+      vs.stale ? 'Built again since this review: run it again to check what is there now.'
+        : vs.needs.length ? [
+          vs.counts.missed ? 'Accept a miss with a reason, change the spec, or send it back to a builder.' : null,
+          vs.counts.unknown ? 'Look at what could not be checked and say whether it is met.' : null,
+        ].filter(Boolean).join(' ')
+          : vs.checksFailed ? 'The project’s own checks fail when Playout runs them.'
+            : vs.finished ? 'Every scenario is met or accepted, and the checks pass.' : ''),
+    verdictList(vs, vctx),
+    h('div.bl-act', sendAll(vs, vctx)),
+    roundsBlock(vs, vctx, { onStop: ctx.stop }));
 }
 
 export function reviewPage(model, ctx) {
@@ -188,16 +219,22 @@ export function reviewPage(model, ctx) {
           h('li', h('b', plural(commands.length, 'check command')), commands.length ? h('span', commands.map((c) => h('code', c.cmd))) : h('span', 'none set in project settings')),
           h('li', h('b', plural(layout?.parts.length ?? 0, 'part id')), h('span', 'looked for in the source')),
           h('li', h('b', plural(states, 'screenshot')), h('span', `${plural(layout?.screens.length ?? 0, 'screen')} in every state, each put beside its wireframe`)),
-          h('li', h('b', ctx.s.project.settings.routing?.review ? 'A reviewing agent' : 'No reviewing agent'), h('span', ctx.s.project.settings.routing?.review ? 'reads the code and the screens and lists findings' : 'add one in project settings')))),
+          h('li', h('b', reviewSettings(ctx.s.project.settings).agent ? 'A reviewing agent' : 'No reviewing agent'), h('span', reviewSettings(ctx.s.project.settings).agent ? 'gives every scenario a verdict: met, missed, or could not be checked' : 'turned off in project settings: every scenario waits for a person to look')),
+          h('li', h('b', reviewSettings(ctx.s.project.settings).rounds ? plural(reviewSettings(ctx.s.project.settings).rounds, 'fix round') : 'No fix round'), h('span', reviewSettings(ctx.s.project.settings).rounds ? 'at most, for what is missed, then it stops and asks you' : 'misses wait for you')))),
+      specBlock(ctx),
     ];
   }
   const checked = tally(rv.checks);
   const verdict = rv.review ? (rv.review.error ? 'Failed' : rv.review.verdict === 'pass' ? 'Pass' : 'Fix') : 'None';
+  const vs = verdictState(record);
+  const metOrAccepted = vs.counts.met + vs.counts.accepted;
   return [
     top,
     reviewing ? runningBlock(ctx) : null,
     stale(rv, record) ? h('p.bl-warn', h('b', 'Built again since this review. '), 'Run it again to measure what is there now.') : null,
+    specBlock(ctx),
     h('div.bl-tiles',
+      tile('Scenarios met', `${metOrAccepted} of ${vs.items.length}`, vs.needs.length ? `${vs.needs.length} need you` : vs.counts.none ? `${vs.counts.none} not checked` : 'none missed', vs.needs.length > 0),
       tile('Checks passed', rv.checks.length ? `${checked.passed} of ${checked.ran}` : 'None set', !rv.checks.length ? 'no commands ran' : checked.notRun ? `${checked.notRun} not run` : took(rv.checks.reduce((n, c) => n + c.ms, 0)), checked.failed > 0),
       tile('Parts in source', rv.parts ? `${rv.parts.found} of ${rv.parts.total}` : 'No layout', rv.parts ? `${rv.parts.total - rv.parts.found} missing` : '', rv.parts && rv.parts.found < rv.parts.total),
       rv.shots?.not_run
@@ -217,17 +254,21 @@ export function reviewPane(model, ctx) {
   const { gate, live } = ctx;
   const failed = tally(rv?.checks).failed;
   const unread = ctx.files.errors.review;
-  const title = live?.kind === 'review' ? 'Reviewing' : unread ? 'The review could not be read' : !rv ? 'Not reviewed yet'
-    : failed ? `${plural(failed, 'check')} failed`
-      : rv.review?.verdict === 'fix' ? 'Checks pass, findings to fix'
-        : (rv.parts && rv.parts.found < rv.parts.total) || (rv.shots && rv.shots.ok < rv.shots.total) ? 'Checks pass, gaps remain'
-          : 'Checks pass, nothing missing';
+  const vs = verdictState(ctx.s.view.record);
+  const title = live?.kind === 'review' ? (live.round ? `Fix round ${live.round.n}` : 'Reviewing') : unread ? 'The review could not be read' : !rv ? 'Not reviewed yet'
+      : vs.needs.length ? vs.label
+        : failed ? `${plural(failed, 'check')} failed`
+          : vs.finished ? 'Every scenario is met'
+            : rv.review?.verdict === 'fix' ? 'Checks pass, findings to fix'
+              : (rv.parts && rv.parts.found < rv.parts.total) || (rv.shots && rv.shots.ok < rv.shots.total) ? 'Checks pass, gaps remain'
+                : 'Checks pass, nothing missing';
   return [
     h('div.sec', h('div.sec-k', h('span', 'Review'), rv ? h('span.tag', relTime(rv.at)) : null), h('h3', title),
-      h('p', live?.kind === 'review' ? 'The checks run in the repository, one after the other.' : unread ? 'Running the review again writes a new one.' : rv ? reviewHeadline(rv) : 'Build first, then review. The review runs the project’s own commands in its repository.')),
+      h('p', live?.kind === 'review' ? 'The checks run in the repository, one after the other.' : unread ? 'Running the review again writes a new one.' : rv ? reviewHeadline(rv, ctx.s.view.record) : 'Build first, then review. The review runs the project’s own commands in its repository.')),
     rv?.parts ? h('div.sec', { style: { '--d': 1 } }, h('h4', 'How to read it'),
       h('ul.kv',
-        h('li', h('b', 'Checks'), ' are the project’s commands. Pass means exit code 0.', tally(rv.checks).notRun ? ' One that was not run counts as neither passed nor failed.' : null),
+        h('li', h('b', 'Scenarios'), ' each get a verdict: met, missed, or could not be checked. Nothing counts as finished while one is missed or has none.'),
+        h('li', h('b', 'Checks'), ' are the project’s commands, run by Playout. Pass means exit code 0.', tally(rv.checks).notRun ? ' One that was not run counts as neither passed nor failed.' : null),
         h('li', h('b', 'Parts'), ' are the ids the wireframes name. A missing one was likely not built, or not labelled.'),
         h('li', h('b', 'Screens'), ' open large in a new tab, wireframe on the left, app on the right.'))) : null,
     h('div.sec-act',

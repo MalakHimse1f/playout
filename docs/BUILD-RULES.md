@@ -60,6 +60,16 @@ in each folder's repository on its own.
 13. A question, a failed check or a failed agent stops the build. That step's changes stay in the working tree,
     uncommitted, for a person to look at. Earlier steps stay committed.
 
+## Fix rounds after a build
+
+A review can send a missed scenario or a failed check back to a builder, on its own after a build or when a
+person asks (docs/ARCHITECTURE.md, review.js).
+
+- A fix round is one build call with the same rules as rule 7: the agent leaves its changes in the working tree.
+- Playout does not commit after a fix round. Its changes stay uncommitted for the next build or a person.
+- Stopping the review ends the agent of the round and starts nothing further. The round's changes are left in the
+  working tree as they are; nothing is saved to a branch or put back.
+
 ## When a person stops a build
 
 14. A stop does not end the work at once. The build reads "Cleaning up" until every step below is done.

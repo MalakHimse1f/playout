@@ -92,7 +92,16 @@ A project is any folder with a `.playout/` folder in it. The registry of known p
   corrections: [Correction],                   // lines of work orders changed after hand-off; the agent's plan is kept as written
   reports: { [reportId]: { state: 'corrected'|'opened'|'rejected', by, at, correction?, comment?, why?, report } },
                                                // the answer to a report from the repository, with a copy of the report
-  runs: [RunEntry] }
+  runs: [RunEntry],
+  verdicts?: { at, trigger: 'build'|'outside'|'person', agent: 'ran'|'off'|'failed', checks: { passed, failed, ran } | null,
+               list: [{ id, v: 'met'|'missed'|'unknown', why, then, evidence: [{ kind: 'test'|'code'|'screen', where, note?,
+                        screen?, target?, state?, shot? }] }],
+               rounds: [{ n, at, by, scenarios, orders, ok, summary }], stopped?: 'rounds'|'allowance'|'off'|'outside' },
+             // the last review's verdict for every scenario of slice 1 (core/verdicts.js reads it). Out of date once a build,
+             // a fix round or an outside "done" comes after `at`, or once the scenario's Then changes
+  verdictCalls?: { [scenarioId]: { call: 'accept'|'met'|'missed', by, seat, at, why?, then?, review? } } }
+             // a person's call: an accept (with why) holds while the Then is `then`; met or missed holds for the review `review`.
+             // Only a person makes one; an agent seat is refused
 
 Correction = { id: 'x<n>', field: 'title'|'goal'|'done'|'dont'|'stop'|'rule', order?, before, after, why, by, seat, at,
                from, to, report?, remember? }
@@ -268,12 +277,21 @@ readUpdates(dir)  writeUpdate(dir, fields)     // .playout/updates/*.md, oldest 
 takeUpdates(dir, featureId)                    // takes new files into record.updates; changes only that order's state (done, question,
                                                // blocked → held). Twice, late or for another spec version: kept, changes nothing.
                                                // A watcher runs it every few seconds while Playout runs. Undo: op undoUpdate(id)
-registerUpdateHook(name, fn)                   // called after an update changed an order; where an outside "done" can start a check
+registerUpdateHook(name, fn)                   // called after an update changed an order. http.js hooks an outside "done" to the
+                                               // review below: one review after 20 quiet seconds, however many arrive
 // handoff.js (core/handoff.js: itemState is the one place that says where an item stands for the copied text)
 // review.js
-runChecks(ctx)                 // build, test, screens commands; parts report; wires and compare sheets. When ctx.signal aborts it
+runChecks(ctx, { trigger, send?, by? })
+                               // build, test, screens commands; parts report; wires and compare sheets; the reviewing agent's
+                               // verdict for every scenario (unless settings.review.agent is false), saved to the record.
+                               // Then fix rounds: a missed scenario or a failed build or test check goes back to a builder
+                               // (stage fix) and the review runs again, up to settings.review.rounds (0 to 3, default 2) and
+                               // while agent time stays under the allowance. Trigger 'outside' runs no round. `send`: one
+                               // round on those scenarios first, as a person asked, then one review. When ctx.signal aborts it
                                // starts nothing further, throws "the review was stopped" and leaves review.json as it was
                                // after a failed build the test and screenshot commands are not started (section 7)
+                               // After a Playout build that built something, and after an outside "done", it starts on its
+                               // own unless settings.review.after_build is false (http.js afterBuild)
 // raster.js
 htmlToPng(html, { width, height, out })     // headless Chrome from the command line
 ```
@@ -427,7 +445,7 @@ POST /api/projects/:p/features/:f/ask         { question } → { job }
 POST /api/projects/:p/features/:f/draft       { comment, answer? } → { job }               409 when no version could be put on the
                                               comment (it is settled, or about a line settled by convention or no decision)
 POST /api/projects/:p/features/:f/build       { orders? } → { job }                       400 unknown id; 409 an order waits for one neither done nor named
-POST /api/projects/:p/features/:f/review      {} → { job }
+POST /api/projects/:p/features/:f/review      { send? } → { job }                     send: scenario ids to send back to a builder first
 POST /api/projects/:p/features/:f/export      {} → { files }                               409 with `problem`'s sentence when there is a spec to write and no template
 GET  /api/projects/:p/features/:f/reports     { reports: [report + { at, stale, outcome } | { id, error }], versions }
 POST /api/projects/:p/features/:f/reports/:id { action: 'correct', field, before, after, why, remember? } | { action: 'open' }
@@ -469,7 +487,8 @@ A job's `kind` is `run`, `ask`, `draft`, `build`, `review` or `setup`. `stage` i
 - `build: { steps: [[id]], left: [id] }` once, before a build's first call: the orders of each step, in the order the steps run, and the orders the build leaves.
 - `check: { name: 'build'|'test'|'screens', state: 'running'|'passed'|'failed'|'not_run', command, ms?, why? }` on a `check` event: one check of a review. `stage` stays `review`.
 - `step: 'compare' | 'reviewer'` on a review's events: it is holding the build against the wireframes, or the reviewing agent is at work.
+- `round: { n, by, scenarios }` on the status event that starts a fix round of a review: the round's number, who sent it (`playout` for an automatic one), and the scenarios it works on.
 
-A reload loses nothing: the feature reply lists the feature's running jobs, and a client that connects to the event stream is told, before anything live, every running job the stream would hear, as a `job` event carrying a `RunningJob`. `request` is what the job was asked to do, on the job and on each live event: `{ stage }` or `{ from?, to?, auto? }` for a `run`, `{ stage: 'build', orders? }` for a build, and `{ stage }` alone for the rest. A client takes a job with `events` as the whole story and rebuilds it from them. A job keeps its last 500 events, and never drops one that carries a RunEntry, a `build` or a `check`.
+A reload loses nothing: the feature reply lists the feature's running jobs, and a client that connects to the event stream is told, before anything live, every running job the stream would hear, as a `job` event carrying a `RunningJob`. `request` is what the job was asked to do, on the job and on each live event: `{ stage }` or `{ from?, to?, auto? }` for a `run`, `{ stage: 'build', orders? }` for a build, `{ stage: 'review', trigger?: 'build'|'outside', send? }` for a review, and `{ stage }` alone for the rest. A client takes a job with `events` as the whole story and rebuilds it from them. A job keeps its last 500 events, and never drops one that carries a RunEntry, a `build` or a `check`.
 
 Never served: anything outside the four static roots and a feature's own folder. A path with `..` is refused.

@@ -45,7 +45,10 @@ test('an outside "done" marks only its order done, keeps who sent it, and a pers
   assert.deepEqual([log.op, log.by, log.seat, log.args.order, log.args.status, log.args.applied], ['outside-update', 'Codex', 'agent', 'check-in', 'done', true]);
   assert.equal(R.specVersion(next), R.specVersion(record), 'the spec is untouched');
   assert.deepEqual([next.choices, next.stage, next.comments], [record.choices, record.stage, record.comments], 'decisions, plan and comments are untouched');
-  assert.match(itemState(next, 'check-in').lines[0], /^Done\. Codex reported it done from outside Playout on 2026-12-05\./);
+  // Reported done is not finished: its scenario has no verdict yet.
+  const reported = itemState(next, 'check-in');
+  assert.equal(reported.state, 'unchecked');
+  assert.match(reported.lines[0], /^Built \(Codex reported it done from outside Playout on 2026-12-05\), but not confirmed against the spec yet\./);
 
   assert.throws(() => undoUpdate(next, '20261205-check-in-ab12', outside), /A person undoes/);
   const undone = undoUpdate(next, '20261205-check-in-ab12', lane);
@@ -107,7 +110,7 @@ test('where an item stands, for each state the list shows', () => {
     builds: [{ at: '2026-12-04T10:00:00Z', orders: ['app-shell'], reply: { done: true, summary: 'Shell and demo data.', checks: [{ cmd: 'npm test', ok: true }] } }],
     review: { at: '2026-12-04T11:00:00Z', checks: [{ name: 'build', ok: true }, { name: 'test', ok: false }], review: { verdict: 'fix', findings: [{}, {}] } },
   });
-  assert.equal(built.state, 'done');
+  assert.equal(built.state, 'done', 'an enabling order has no scenario to check');
   assert.ok(built.lines.includes('Last build in Playout, 2026-12-04: finished. "Shell and demo data." Checks: npm test passed.'));
   assert.ok(built.lines.includes('Last review of the feature, 2026-12-04: checks build passed, test failed. The reviewing agent said fix first, with 2 findings for the whole feature.'));
 });

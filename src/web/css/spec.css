@@ -343,3 +343,9 @@
   .right[data-view="ready"] > .pmk-side { animation: none; }
   .sp-sc { transition: none; }
 }
+
+/* the verdict on a scenario after a build (backlog/verdicts.js draws the row) */
+.sp-vd { display: flex; flex-direction: column; gap: 6px; margin: 12px 0 4px; }
+.sp-vd h4 { font-size: var(--fs-xs); font-weight: 600; color: var(--t2); }
+.sp-jump.sp-jump-warn { border-color: var(--bl-warn-bd); background: var(--bl-warn-fill); color: var(--ink); }
+.sp-jump.sp-jump-warn:hover { border-color: var(--bl-warn-bd); }

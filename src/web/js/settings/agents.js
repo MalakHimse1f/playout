@@ -8,6 +8,7 @@ import { actions, getState, routingFor } from '../state.js';
 import { providerName } from '../steps/common.js';
 import { agentPicker, agentWords, harnessMark } from '../assist/agent.js';
 import { BUILD_MODES, ROUTED } from './model.js';
+import { MAX_ROUNDS, reviewSettings } from '/core/verdicts.js';
 import { note, repaint, row, sectionBox, segmented, toggle } from './parts.js';
 
 const RATING = { supported: 'Ready', graceful: 'Works with limits', unsupported: 'Version not supported', broken: 'Known not to work', unknown: 'Ready' };
@@ -54,7 +55,9 @@ export function agentsSection(ctx) {
   /** A stage, or the default, now runs on `next` ({ provider, model?, effort? }), on the default (null), or not at all ('off'). */
   function setRoute(stage, next) {
     draft().edit((write, now) => {
-      if (next === 'off') { write(['routing', 'review'], undefined); write(['routing', 'fix'], undefined); return; }
+      // The reviewing agent is on unless turned off here; the checks run either way.
+      if (next === 'off') { write(['routing', 'review'], undefined); write(['review', 'agent'], false); return; }
+      if (stage === 'review') write(['review', 'agent'], undefined);
       if (stage === 'default' && next) {
         const p = found(next.provider);
         // A stage that names only a model borrowed the old provider's model: it cannot carry over.
@@ -78,15 +81,16 @@ export function agentsSection(ctx) {
     const isReview = stage.id === 'review';
     const providerId = own?.provider ?? base.provider;
     const p = found(providerId);
-    const off = isReview && !own;
+    const after = reviewSettings(draft().now);
+    const off = isReview && !after.agent;
     const ownsSome = own && (own.provider || own.model || own.effort);
     const value = off ? 'off'
       : isDefault ? (base.provider ? { provider: base.provider, model: base.model, effort: base.effort } : null)
         : ownsSome ? { provider: providerId, model: own.model ?? (own.provider ? undefined : base.model), effort: own.effort ?? (own.provider ? undefined : base.effort) } : null;
     const pick = agentPicker({
       key: `ag-${stage.id}`, label: `Agent for ${stage.name}`, providers: ctx.providers(), value, disabled: dis,
-      inherit: isDefault || isReview ? null : { label: 'Same as every stage', hint: base.provider ? agentWords(base, ctx.providers()) : 'none set' },
-      off: isReview ? { label: 'Off', hint: 'The build, test and screenshot checks still run' } : null,
+      inherit: isDefault ? null : { label: 'Same as every stage', hint: base.provider ? agentWords(base, ctx.providers()) : 'none set' },
+      off: isReview ? { label: 'Off', hint: 'The checks still run; every scenario waits for a person to look' } : null,
       onPick: (next) => setRoute(stage.id, next),
     });
 
@@ -96,12 +100,17 @@ export function agentsSection(ctx) {
       extra.push(h('label.ag-opt', toggle('ag-split', 'Draw wireframes in a second pass', Boolean(own?.split), (v) => draft().set(['routing', 'decisions', 'split'], v || undefined)),
         h('span', 'Draw wireframes in a second pass: one call for the decisions, then one per decision.')));
     }
-    if (isReview && own) {
-      const fix = routing().fix;
-      extra.push(h('label.ag-opt', toggle('ag-fix', 'Fix blocker and major findings once', Boolean(fix), (v) => draft().edit((write, now) => {
-        const route = { ...now.routing?.default, ...now.routing?.build };
-        write(['routing', 'fix'], v ? { provider: route.provider, model: route.model, effort: route.effort } : undefined);
-      })), h('span', fix ? `Blocker and major findings go back for one fix, on ${named(fix.provider ?? base.provider)}.` : 'Send blocker and major findings back for one fix.')));
+    if (isReview) {
+      // After a build: the checks and the review start on their own, and misses go back for a few fix rounds at most.
+      extra.push(h('label.ag-opt', toggle('ag-after', 'Review after every build', after.afterBuild, (v) => draft().set(['review', 'after_build'], v ? undefined : false)),
+        h('span', after.afterBuild ? 'After every build, Playout runs the checks and the review on its own, also when an agent outside Playout reports work done.' : 'Off: the checks and the review run only when a person starts them.')));
+      const fixOn = routing().fix ?? routing().build ?? base;
+      extra.push(h('div.ag-opt.ag-rounds',
+        segmented('ag-rounds', 'Fix rounds', Array.from({ length: MAX_ROUNDS + 1 }, (_, n) => ({ id: String(n), name: String(n), disabled: dis })), String(after.rounds),
+          (id) => draft().set(['review', 'rounds'], Number(id))),
+        h('span', after.rounds
+          ? `Fix rounds: a missed scenario or a failed check goes back to a builder${fixOn?.provider ? ` on ${named(fixOn.provider)}` : ''} up to ${after.rounds === 1 ? 'once' : `${after.rounds} times`}, while agent time stays within the allowance. Then Playout stops and asks.`
+          : 'No fix rounds: every miss waits for a person.')));
     }
 
     return h(`div.ag-row${isDefault ? '.base' : ''}${off ? '.off' : ''}${own && !isDefault ? '.own' : ''}`, { data: { stage: stage.id } },

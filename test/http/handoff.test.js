@@ -98,7 +98,7 @@ test('an outside agent writes back with Playout not running; Playout takes it in
   assert.deepEqual(log.map((l) => [l.op, l.seat, l.args.applied]), [['outside-update', 'agent', true], ['outside-update', 'agent', false]]);
 
   const copied = await post(server, `${base}/handoff`, { order: order.id });
-  assert.match(copied.json.text, /- Done\. Codex reported it done from outside Playout on /);
+  assert.match(copied.json.text, /- Built \(Codex reported it done from outside Playout on [\d-]+\), but not confirmed against the spec yet\./);
 
   const undo = await post(server, `${base}/op`, { op: 'undoUpdate', args: [entries[0][0]] });
   assert.equal(undo.status, 200, undo.text);

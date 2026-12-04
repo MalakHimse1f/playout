@@ -7,6 +7,7 @@ import { runAttempt } from './attempt.js';
 import { runBuild } from './build.js';
 import { createFeature, exportOutputs, runPipeline } from './pipeline.js';
 import { runChecks } from './review.js';
+import { reviewSettings } from '../core/verdicts.js';
 import { openContext, useDetect } from './stage.js';
 import { addProject, listProjects, readJson, readText } from './store.js';
 
@@ -92,8 +93,14 @@ function checkLines(review) {
     review.parts ? `parts  ${review.parts.found} of ${review.parts.total} found in the source` : null,
     review.shots ? `shots  ${review.shots.ok} of ${review.shots.total} taken` : null,
     review.review?.verdict ? `review ${review.review.verdict}, ${review.review.findings.length} finding(s)` : null,
+    ...(review.scenarios ?? []).map((s) => `${VERDICT_MARK[s.v]} ${s.id}: ${s.why}`),
+    ...(review.rounds ?? []).map((r) => `round ${r.n} ${r.ok ? 'ok    ' : 'FAILED'} ${r.scenarios.join(', ') || 'failed checks'}`),
+    review.stopped ? `stopped: ${STOPPED[review.stopped]}` : null,
   ].filter(Boolean);
 }
+
+const VERDICT_MARK = { met: 'met    ', missed: 'MISSED ', unknown: 'unknown' };
+const STOPPED = { rounds: 'the fix rounds are used up', allowance: 'the agent time reached the allowance', off: 'fix rounds are off', outside: 'built outside Playout, so misses wait for a person' };
 
 /** The web server is a separate module; until it exists there is nothing to serve. */
 async function serve(args, values) {
@@ -152,6 +159,12 @@ const COMMANDS = {
       ...(result.git?.commits ?? []).map((c) => `committed ${c.sha}: ${c.title}`),
       result.cleanup?.branch ? `unfinished work saved on the branch ${result.cleanup.branch}; changed files put back as they were at the last commit` : null,
     ].filter(Boolean);
+    // As in the app: the checks and the review follow a build on their own, unless the project turned that off.
+    const ctx = context(args, values, signal);
+    if (result.ok && result.built.length && reviewSettings(ctx.project.settings).afterBuild) {
+      const review = await runChecks(ctx, { trigger: 'build' });
+      return { ok: result.ok, data: { ...result, review }, lines: [...lines, ...checkLines(review)] };
+    }
     return { ok: result.ok, data: result, lines };
   },
 

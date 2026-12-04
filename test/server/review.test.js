@@ -5,7 +5,10 @@ import test from 'node:test';
 
 import { runPipeline } from '../../src/server/pipeline.js';
 import { drawPictures, folders, partsReport, runChecks, runCommand } from '../../src/server/review.js';
-import { makeFeature, outputs, readOut, tempDir, write } from './helpers.js';
+import { judgeScenario } from '../../src/core/record.js';
+import { verdictState } from '../../src/core/verdicts.js';
+import { update } from '../../src/server/stage.js';
+import { makeFeature, outputs, readOut, tempDir, withVerdicts, write } from './helpers.js';
 
 // Takes one picture of the form and reports that history failed, as a project's screenshot command would.
 const SCREENS = `
@@ -38,7 +41,7 @@ async function planned(t, options = {}) {
 }
 
 test('checks are run and reported with their exit code and last lines, beside parts, shots and pictures', async (t) => {
-  const { ctx, sheets, agent } = await planned(t);
+  const { ctx, sheets, agent } = await planned(t, { over: { checks, review: { agent: false, rounds: 0 } } });
   const before = agent.calls.length;
   sheets.calls.length = 0;
   const result = await runChecks(ctx);
@@ -53,7 +56,9 @@ test('checks are run and reported with their exit code and last lines, beside pa
   assert.equal(result.shots.list[1].error, 'route not handled');
   assert.deepEqual(result.pictures, { ok: true });
   assert.deepEqual(sheets.calls, ['renderWires', 'contactSheet of 2', 'compareAll of 2 wires']);
-  assert.equal(agent.calls.length, before, 'no reviewing agent without routing.review');
+  assert.equal(agent.calls.length, before, 'no reviewing agent when the project turns it off');
+  assert.ok(result.scenarios.length > 0 && result.scenarios.every((v) => v.v === 'unknown' && /No reviewing agent ran/.test(v.why)));
+  assert.deepEqual(result.rounds, [], 'nothing is built yet, so nothing goes back to a builder');
   assert.deepEqual(JSON.parse(readOut(ctx, 'review.json')), result);
   assert.deepEqual(JSON.parse(readOut(ctx, 'metrics.json')).slice(-3).map((m) => m.stage), ['check:build', 'check:test', 'check:screens']);
 });
@@ -146,40 +151,129 @@ test('the parts report reads source files only, and wants the id quoted', (t) =>
   assert.deepEqual(report.list.map((p) => [p.id, p.files]), [['one', ['a.ts']], ['two', ['b.kt']], ['three', []]]);
 });
 
-test('with review and fix routed, serious findings get one build call and the checks run again', async (t) => {
-  const { ctx, agent } = await planned(t, { routing: { review: { model: 'opus' }, fix: { effort: 'high' } } });
+const passing = { ...project, 'tools/test.mjs': '' };
+/** Every work order marked done, as after a build. */
+const builtAll = (ctx) => update(ctx, (record) => ({ ...record, orders: Object.fromEntries(Object.keys(record.orders).map((id) => [id, { state: 'done' }])) }));
+
+test('a verdict for every scenario: the agent says met or missed, Playout adds the screens that show it', async (t) => {
+  const review = (opts) => withVerdicts(outputs.review, opts.prompt, { history: 'missed' });
+  const { ctx, agent } = await planned(t, { files: passing, script: { review }, over: { checks, review: { rounds: 0 } } });
   const result = await runChecks(ctx);
 
-  const [review, fix] = agent.calls.slice(-2);
-  assert.equal(review.stage, 'review');
-  assert.equal(review.model, 'opus');
-  assert.equal(review.tools, 'read');
-  assert.match(review.prompt, /## parts_report\n\{"found":2,"total":3,"missing":\["history-row"\]\}/);
-  assert.equal(fix.tools, 'write');
-  assert.equal(fix.effort, 'high');
-  assert.match(fix.prompt, /## review findings to fix now\n.*missing its label/);
-  assert.deepEqual(ctx.record.runs.slice(-2).map((r) => r.stage), ['review', 'fix']);
-  assert.equal(result.fix.ok, true);
-  assert.equal(result.review.verdict, 'fix');
-  assert.equal(result.before.checks.length, 3);
-  assert.equal(result.checks.length, 3);
+  const call = agent.calls.at(-1);
+  assert.equal(call.stage, 'review');
+  assert.match(call.prompt, /## scenarios\n\[\{"id":"frequency"/);
+  const byId = Object.fromEntries(result.scenarios.map((v) => [v.id, v]));
+  assert.equal(byId.history.v, 'missed');
+  assert.equal(byId.frequency.v, 'met');
+  assert.deepEqual(byId.history.evidence.map((e) => [e.kind, e.where, e.shot]), [['screen', 'History, iphone portrait', false]]);
+  assert.match(byId.history.evidence[0].note, /route not handled/);
+  assert.deepEqual(byId.frequency.evidence.map((e) => e.kind), ['code', 'screen']);
+  assert.equal(byId.frequency.evidence[1].shot, true);
+
+  // The record has them too, so Spec and Backlog read the same.
+  const state = verdictState(ctx.record);
+  assert.equal(ctx.record.verdicts.at, result.at);
+  assert.equal(state.items.find((x) => x.id === 'history').shown, 'missed');
+  assert.equal(state.finished, false);
 });
 
-test('a restricted review fix is verified by the existing post-fix checks without another fix round', async (t) => {
-  const build = {
-    ...outputs.build, done: false, lines_met: true,
-    checks: [{ cmd: checks.build, ok: false, blocked: true, note: 'sandbox restriction' }],
-  };
-  const { ctx, agent, events } = await planned(t, {
-    routing: { review: {}, fix: {} }, script: { build },
-    files: { ...project, 'tools/test.mjs': '' },
-  });
+test('a missed scenario goes back to a builder, then Playout runs the checks and the review again', async (t) => {
+  const review = [
+    (opts) => withVerdicts(outputs.review, opts.prompt, { history: 'missed' }),
+    (opts) => withVerdicts({ ...outputs.review, findings: [] }, opts.prompt),
+  ];
+  const script = { review: (opts) => review[Math.min(script.n++, 1)](opts) };
+  script.n = 0;
+  const { ctx, agent } = await planned(t, { files: passing, script, routing: { review: { model: 'opus' }, fix: { effort: 'high' } } });
+  builtAll(ctx);
+  const result = await runChecks(ctx, { trigger: 'build' });
+
+  const [first, fix, again] = agent.calls.slice(-3);
+  assert.deepEqual([first.stage, fix.stage, again.stage], ['review', 'build', 'review']);
+  assert.equal(first.model, 'opus');
+  assert.equal(fix.tools, 'write');
+  assert.equal(fix.effort, 'high');
+  assert.match(fix.prompt, /## review findings to fix now\n.*"scenario":"history".*"missed":"No code does this\."/);
+  assert.match(fix.prompt, /## work orders\n[\s\S]*history/);
+  assert.deepEqual(result.rounds.map((r) => [r.n, r.by, r.scenarios, r.orders, r.ok]), [[1, 'playout', ['history'], ['history'], true]]);
+  assert.equal(result.trigger, 'build');
+  assert.equal(result.stopped, undefined);
+  assert.ok(result.scenarios.every((v) => v.v === 'met'));
+  assert.deepEqual(ctx.record.runs.slice(-3).map((r) => r.stage), ['review', 'fix', 'review']);
+  assert.equal(verdictState(ctx.record).finished, true);
+  assert.deepEqual(ctx.record.verdicts.rounds.map((r) => r.scenarios), [['history']]);
+});
+
+test('fix rounds stop at the project limit, and the misses wait for a person', async (t) => {
+  const review = (opts) => withVerdicts(outputs.review, opts.prompt, { history: 'missed' });
+  const { ctx, agent } = await planned(t, { files: passing, script: { review }, over: { checks, review: { rounds: 1 } } });
+  builtAll(ctx);
   const result = await runChecks(ctx);
-  assert.deepEqual(agent.calls.slice(-2).map((call) => call.stage), ['review', 'build']);
-  assert.equal(events.filter((event) => event.check?.name === 'build' && event.check.state === 'running').length, 2);
-  assert.equal(result.fix.ok, true);
-  assert.equal(result.fix.checks_run_by, 'Playout');
-  assert.equal(ctx.record.runs.at(-1).ok, true);
+  assert.deepEqual(agent.calls.slice(-3).map((c) => c.stage), ['review', 'build', 'review']);
+  assert.equal(result.rounds.length, 1);
+  assert.equal(result.stopped, 'rounds');
+  const state = verdictState(ctx.record);
+  assert.equal(state.id, 'needs');
+  assert.deepEqual(state.needs.map((x) => x.id), ['history']);
+  assert.equal(ctx.record.verdicts.stopped, 'rounds');
+});
+
+test('fix rounds stop when the agent time reaches an allowance in agent time', async (t) => {
+  const review = (opts) => withVerdicts(outputs.review, opts.prompt, { history: 'missed' });
+  const { ctx, agent } = await planned(t, { files: passing, script: { review }, over: { checks } });
+  ctx.project.settings.unit = 'agent-time';
+  ctx.project.settings.allowance = { ...ctx.project.settings.allowance, n: 0.000001 };
+  const before = agent.calls.length;
+  const result = await runChecks(ctx);
+  assert.deepEqual(agent.calls.slice(before).map((c) => c.stage), ['review']);
+  assert.equal(result.stopped, 'allowance');
+  assert.ok(result.limits.spent > result.limits.allowance);
+});
+
+test('a miss a person accepted with a reason needs nobody and goes to no builder', async (t) => {
+  const review = (opts) => withVerdicts(outputs.review, opts.prompt, { history: 'missed' });
+  const { ctx, agent } = await planned(t, { files: passing, script: { review }, over: { checks, review: { rounds: 0 } } });
+  builtAll(ctx);
+  await runChecks(ctx);
+  const who = { by: 'Sam', seat: 'product', at: new Date().toISOString() };
+  assert.throws(() => judgeScenario(ctx.record, 'history', 'accept', ' ', who), /reason/);
+  update(ctx, (record) => judgeScenario(record, 'history', 'accept', 'The week view is enough for now.', who));
+  let state = verdictState(ctx.record);
+  assert.equal(state.items.find((x) => x.id === 'history').shown, 'accepted');
+  assert.equal(state.finished, true);
+
+  ctx.project.settings.review = { rounds: 2 };
+  const before = agent.calls.length;
+  await runChecks(ctx);
+  assert.deepEqual(agent.calls.slice(before).map((c) => c.stage), ['review'], 'the accepted miss is not sent back');
+  state = verdictState(ctx.record);
+  assert.equal(state.items.find((x) => x.id === 'history').call.why, 'The week view is enough for now.');
+});
+
+test('a person sends a miss to a builder: one round on it, then the review, and no round after', async (t) => {
+  const review = (opts) => withVerdicts(outputs.review, opts.prompt, { history: 'missed' });
+  const { ctx, agent } = await planned(t, { files: passing, script: { review }, over: { checks, review: { rounds: 0 } } });
+  await runChecks(ctx);
+  ctx.project.settings.review = { rounds: 3 };
+  const before = agent.calls.length;
+  const result = await runChecks(ctx, { send: ['history'], by: 'Sam' });
+  assert.deepEqual(agent.calls.slice(before).map((c) => c.stage), ['build', 'review']);
+  assert.match(agent.calls.at(-2).prompt, /"scenario":"history"/);
+  assert.deepEqual(result.rounds.map((r) => [r.n, r.by, r.scenarios]), [[1, 'Sam', ['history']]]);
+  await assert.rejects(runChecks(ctx, { send: ['nothing'] }), /No work order builds those scenarios/);
+});
+
+test('when the app is built again, the verdicts are older than the app and nothing reads finished', async (t) => {
+  const { ctx } = await planned(t, { files: passing, over: { checks, review: { rounds: 0 } } });
+  builtAll(ctx);
+  await runChecks(ctx);
+  assert.equal(verdictState(ctx.record).finished, true);
+  update(ctx, (record) => ({ ...record, runs: [...record.runs, { stage: 'build', at: new Date(Date.now() + 1000).toISOString(), ms: 1 }] }));
+  const state = verdictState(ctx.record);
+  assert.equal(state.finished, false);
+  assert.equal(state.id, 'unchecked');
+  assert.ok(state.items.every((x) => x.shown === 'none' && x.why === 'Built again since this verdict.'));
 });
 
 test('minor findings alone start no fix', async (t) => {

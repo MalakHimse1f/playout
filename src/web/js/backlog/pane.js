@@ -11,6 +11,7 @@ import { STATES, amount, buildSet, num, openOrders, waitReason, whyNotBuild } fr
 import { glyph, keyChip } from './list.js';
 import { money, runTotals } from './runs.js';
 import { reviewHeadline } from './review.js';
+import { countWords, roundsBlock, sendAll, verdictRow } from './verdicts.js';
 import { gapSection } from './gap.js';
 import { historySection, lineReports, reportSection, reportSummary } from './reports.js';
 import { outsideSection } from './handoff.js';
@@ -34,9 +35,15 @@ function headline(model, ctx) {
   const names = (list) => list.map((x) => x.key).join(', ');
   if (live?.kind === 'build') return ['Building', `${live.finished} of ${live.total} finished. Each row shows what its work order is doing.`];
   const h0 = model.slice.handoff;
+  const vs = model.verdicts;
+  if (live?.kind === 'review' && vs.built) return ['Checking the build', live.round ? `Round ${live.round.n}: a builder works on what the review missed. Then the checks and the review run again.` : 'Playout runs the checks and holds every scenario against the spec.'];
   switch (model.slice.id) {
     case 'question': return [`${plural(model.questions.length, 'question')} open`, questionText(model)];
-    case 'built': return ['Every work order is built', s.view.ready.some((l) => !l.pass) ? 'Run a review to hold the app against the wireframes.' : `${n} done. Run a review to hold the app against the wireframes.`];
+    case 'built':
+      if (vs.finished) return ['Built and checked', `${n} done. Every scenario is met or accepted: ${countWords(vs.counts)}.`];
+      if (vs.needs.length) return [vs.label.replace(/^./, (c) => c.toUpperCase()), 'Everything is built, but not every scenario is met. Each one below needs a decision.'];
+      if (vs.checksFailed) return ['Built, but checks fail', `${vs.label}. The slice is not finished until they pass. See Review.`];
+      return ['Every work order is built', vs.stale ? 'Built again since the last review. Run the review to give every scenario a verdict.' : 'Not checked against the spec yet. Run the review to give every scenario a verdict.'];
     case 'drafted': return [`Drafted, ${plural(model.slice.failing.length, 'check')} left`, `Hand-off waits for the ready check. Open: ${model.slice.failing.map((l) => l.label.toLowerCase()).join(', ')}.`];
     case 'ready': return ['Ready to hand off', `The ready check passed. Handing off gives ${n} to engineering.`];
     case 'waiting': return ['Waiting for engineering', `${h0.by} handed it off ${relTime(h0.at)}. An engineer accepts before it is released.`];
@@ -115,6 +122,7 @@ export function summaryPane(model, ctx) {
 
   return [
     sec(0, h('div.sec-k', h('span', 'Slice 1'), h('span.tag', `${model.inflight} in flight`)), h('h3', title), h('p', text), live ? null : handoffAction(model, ctx)),
+    specSection(model, ctx),
     reportSummary(model, ctx, 1),
     sec(1, h('h4', live ? 'Ready after this' : 'Can start now'),
       ready.length
@@ -130,7 +138,7 @@ export function summaryPane(model, ctx) {
     sec(4, h('h4', 'Measured so far'),
       h('ul.kv',
         h('li', h('b', `${compact(runs.total)} tokens`), `, ${clock(runs.ms)} of agent time over ${plural(runs.runs, 'run')}${runs.priced ? `, ${money(runs.cost)}` : ''}. `, h('button.lk', { type: 'button', onclick: () => ctx.view('runs') }, 'Runs and cost')),
-        h('li', rv ? reviewHeadline(rv) : ctx.files.errors.review ? 'The last review could not be read.' : 'Not reviewed yet.', ' ', h('button.lk', { type: 'button', onclick: () => ctx.view('review') }, 'Review')))),
+        h('li', rv ? reviewHeadline(rv, s.view.record) : ctx.files.errors.review ? 'The last review could not be read.' : 'Not reviewed yet.', ' ', h('button.lk', { type: 'button', onclick: () => ctx.view('review') }, 'Review')))),
     sec(5, h('h4', 'Files'),
       h('div.bl-links',
         h('button.lk', { type: 'button', onclick: ctx.downloadBacklog }, 'Download backlog.json'),
@@ -150,6 +158,18 @@ export function summaryPane(model, ctx) {
         ?? (ctx.picking && model.done !== model.items.length ? h('small', `${plural(ctx.picking, 'order')} selected. The bar under the list builds only ${ctx.picking === 1 ? 'that one' : 'those'}.`) : null)
         ?? (open.left.length && !live ? h('small', !open.orders.length && model.questions.length ? `Settle the question on ${model.questions.map((x) => x.key).join(', ')} first.` : `${open.left.map((x) => x.key).slice(0, 4).join(', ')}${open.left.length > 4 ? ' and more' : ''} ${open.left.length === 1 ? 'stays' : 'stay'}: a person first, held, asked, or waiting on one of those.`) : null)),
   ];
+}
+
+/** After a build: how the scenarios came out against the spec, and the ones that need a person. */
+function specSection(model, ctx) {
+  const vs = model.verdicts;
+  if (!vs.built && !vs.verdicts) return null;
+  const v = ctx.verdicts;
+  return sec(1, h('h4', 'Against the spec'),
+    h('p', vs.verdicts ? `${countWords(vs.counts)}.` : 'No verdicts yet.', ' ', h('button.lk', { type: 'button', onclick: () => ctx.view('review') }, 'Open Review')),
+    vs.needs.length ? h('div.vd-list', vs.needs.map((item) => verdictRow(item, v))) : null,
+    sendAll(vs, v),
+    roundsBlock(vs, v, { onStop: ctx.stop }));
 }
 
 // ---------- one work order ----------
@@ -286,7 +306,7 @@ export function orderPane(item, model, ctx) {
   const found = new Map((ctx.files.review?.parts?.list ?? []).map((p) => [p.id, p.found]));
   const commands = checkCommands(settings);
   const signed = (item.scenario?.flags ?? []);
-  const beside = item.parallel.map((id) => model.byId.get(id)).filter((x) => x.state !== 'done');
+  const beside = item.parallel.map((id) => model.byId.get(id)).filter((x) => x.stored !== 'done');
   const unlocks = model.items.filter((x) => x.blockedBy.some((b) => b.id === item.id));
   const why = whyNotBuild(model, item);
   const set = buildSet(model, [item.id]);
@@ -296,9 +316,9 @@ export function orderPane(item, model, ctx) {
   const blockerRows = item.blockedBy.map((b) => {
     const other = model.byId.get(b.id);
     const r = waitReason(model, item, b);
-    return h(`li${other.state === 'done' ? '.done' : ''}`,
+    return h(`li${other.stored === 'done' ? '.done' : ''}`,
       h('div.bl-wh', glyph(other.state), keyChip(other, ctx.open), h('b', other.order.title)),
-      h('p', r.text, other.state === 'done' ? ' It is done.' : ''),
+      h('p', r.text, other.stored === 'done' ? ' It is done.' : ''),
       r.then ? h('blockquote', h('i', 'Then'), r.then) : null,
       r.file ? h('code', r.file) : null);
   });
@@ -319,6 +339,7 @@ export function orderPane(item, model, ctx) {
           ? h('p.bl-after', `By convention: ${item.scenario.source}.`)
           : h('p.bl-after', 'Chosen: ', h('b', item.choice), '. ', h('button.lk', { type: 'button', onclick: () => ctx.go('decide') }, 'Open in Decide')),
         item.scenario.states?.length ? h('ul.bl-states', item.scenario.states.filter((x) => x.how !== 'na').map((x) => h('li', h('i', x.s), h('span', x.text)))) : null,
+        orderVerdict(item, model, ctx),
       ] : h('p', item.gone ? 'The scenario this order was planned from is no longer in slice 1. Plan again.' : 'Enabling work. It has no scenario of its own; the orders that wait for it do.')),
     sec(2, h('h4', 'Who can take it'),
       h('p.bl-who', h(`span.bl-own${item.person ? '.p' : ''}`, icon(item.person ? 'seat' : 'agent')),
@@ -370,6 +391,13 @@ export function orderPane(item, model, ctx) {
 
 // ---------- a scenario that has no work order here: nothing to build, or slice 2 ----------
 
+/** The verdict on an order's scenario, once it is built. */
+function orderVerdict(item, model, ctx) {
+  if (item.stored !== 'done' && !model.verdicts.verdicts) return null;
+  const v = model.verdicts.items.find((x) => x.id === item.order.scenario);
+  return v ? h('div.bl-verdict', h('h5', 'Against the spec'), verdictRow(v, ctx.verdicts, { title: false })) : null;
+}
+
 export function scenarioPane(model, key, ctx) {
   const later = key.startsWith('s2:');
   const id = key.slice(key.indexOf(':') + 1);
@@ -381,6 +409,10 @@ export function scenarioPane(model, key, ctx) {
     sec(1, h('dl.bl-gwt', h('dt', 'Given'), h('dd', s.given), h('dt', 'When'), h('dd', s.when), h('dt', 'Then'), h('dd', s.then)),
       s.choice ? h('p.bl-after', 'Chosen: ', h('b', s.choice), '.') : null,
       h('p.bl-after', `${amount(ctx.s.project.settings, s.cost?.n ?? 0)} of work.`)),
+    later ? null : (() => {
+      const v = model.verdicts.verdicts ? model.verdicts.items.find((x) => x.id === s.id) : null;
+      return v ? sec(2, h('h4', 'Against the spec'), verdictRow(v, ctx.verdicts, { title: false })) : null;
+    })(),
     h('div.sec-act',
       h('button.btn.wide', { type: 'button', data: { copy: '1' }, title: 'For any coding agent: what it is and where it stands', onclick: () => ctx.copy({ scenario: s.id, ...(later ? { later: true } : {}) }, 'the scenario') }, 'Copy', h('kbd', '⏎')),
       h('button.btn.wide', { type: 'button', onclick: () => ctx.go(later ? 'scope' : 'spec') }, later ? 'Open Scope' : 'Open the spec'),

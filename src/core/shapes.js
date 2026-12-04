@@ -252,10 +252,18 @@ export const STAGES = {
 
   review: {
     verdict: ['enum', 'pass', 'fix'],
+    // One per scenario of slice 1. Optional so reviews written before verdicts still read.
+    'scenarios?': [{
+      id: 'id',
+      verdict: ['enum', 'met', 'missed', 'unknown'],
+      why: 'string',
+      evidence: [{ kind: ['enum', 'test', 'code', 'screen'], where: 'string', 'note?': 'string' }],
+    }],
     findings: [{
       sev: ['enum', 'blocker', 'major', 'minor'],
       area: ['enum', 'scenario', 'layout', 'code', 'simplicity', 'tests'],
       where: 'string', what: 'string', fix: 'string',
+      'scenario?': 'id',
     }],
     notes: ['string'],
   },

@@ -731,11 +731,25 @@ function build(report, out, { commands = [] } = {}) {
   if (!out.files.length) report('files', 'list every file you created or changed');
 }
 
-function review(report, out) {
+/** `scenarios`: the ids of slice 1, when the review owes a verdict for each. */
+function review(report, out, { scenarios: ids } = {}) {
   if (out.findings.length > 12) report('findings', 'at most 12; keep what a reviewer would care most about');
-  const serious = out.findings.some((f) => f.sev !== 'minor');
-  if (serious && out.verdict !== 'fix') report('verdict', 'there is a blocker or major finding, so the verdict is "fix"');
-  if (!serious && out.verdict !== 'pass') report('verdict', 'there is no blocker or major finding, so the verdict is "pass"');
+  const missed = (out.scenarios ?? []).some((s) => s.verdict === 'missed');
+  const serious = out.findings.some((f) => f.sev !== 'minor') || missed;
+  const because = missed ? 'a scenario is missed' : 'there is a blocker or major finding';
+  if (serious && out.verdict !== 'fix') report('verdict', `${because}, so the verdict is "fix"`);
+  if (!serious && out.verdict !== 'pass') report('verdict', 'there is no blocker or major finding and no missed scenario, so the verdict is "pass"');
+  if (!ids) return;
+  const given = out.scenarios ?? [];
+  for (const id of ids) if (given.filter((s) => s.id === id).length !== 1) report('scenarios', `give "${id}" exactly one verdict`);
+  given.forEach((s, i) => {
+    if (!ids.includes(s.id)) report(`scenarios[${i}].id`, `"${s.id}" is not a scenario of the slice`);
+    if (!s.why.trim()) report(`scenarios[${i}].why`, 'say in a sentence why');
+    if (s.verdict === 'met' && !s.evidence.length) report(`scenarios[${i}].evidence`, 'a met scenario names the code or test that makes it true');
+  });
+  out.findings.forEach((f, i) => {
+    if (f.scenario && !ids.includes(f.scenario)) report(`findings[${i}].scenario`, `"${f.scenario}" is not a scenario of the slice`);
+  });
 }
 
 function ask(report, out, { project, record }) {

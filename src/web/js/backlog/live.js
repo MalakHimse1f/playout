@@ -94,6 +94,8 @@ export function liveJobs({ projectId, featureId, state, actions, onChange, onEnd
         calls: p.calls,
         atOnce: p.atOnce,
         stopping: Boolean(job?.stopping || p.stopping || stopAsked === tracked.id),
+        // A review's fix round that runs now: a missed scenario gone back to a builder.
+        round: tracked.kind === 'review' && p.doing?.kind === 'fix' ? p.round : null,
         save: p.save,
       };
     },
@@ -105,6 +107,8 @@ export function liveJobs({ projectId, featureId, state, actions, onChange, onEnd
     /** Starts a build of `orders` (null: every open one) with a crew. Returns true when it started. */
     build: (orders, crew) => startJob(() => api.build(projectId, featureId, orders ?? undefined, crew ?? undefined)),
     review: () => startJob(() => api.review(projectId, featureId)),
+    /** Sends missed scenarios back to a builder: one round on them, then the checks and the review. */
+    send: (ids) => startJob(() => api.review(projectId, featureId, { send: ids })),
     async stop() {
       if (!tracked) return;
       stopAsked = tracked.id;
