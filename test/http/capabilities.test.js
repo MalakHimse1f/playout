@@ -21,13 +21,13 @@ const proposal = {
   additions: [{ key: 'widget-extension', title: 'Read workout history', cost: { n: 3, lo: 2, hi: 4, basis: 'First widget extension and health access' } }],
   kitRefs: [{ kind: 'surfaces', id: 'ios-widgets' }],
 };
-const ask = { ...interactive.ask, sources: [{ title: 'Apple WidgetKit', ref: 'https://developer.apple.com/documentation/widgetkit' }], footing: 'assumed', proposal };
+const ask = { ...interactive.ask, sources: [{ title: 'Apple WidgetKit', ref: 'https://developer.apple.com/documentation/widgetkit' }], footing: 'read', proposal };
 
 async function setup(t) {
   C.registerCapabilitiesCore();
   loadBuiltInSurfaceKits();
   t.after(() => C.unregisterCapabilitiesCore());
-  return world(t, { ready: true, share: true, script: { ask }, deps: { packages: [capabilitiesHttpPackage] } });
+  return world(t, { ready: true, share: true, over: { research: 'web' }, script: { ask }, deps: { packages: [capabilitiesHttpPackage] } });
 }
 
 test('Ask keeps one proposal per run and leaves the spec intact; product adds it once at the quoted cost', async (t) => {

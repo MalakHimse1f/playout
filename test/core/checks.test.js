@@ -327,7 +327,7 @@ pair('review', 'the verdict follows the findings', { verdict: 'fix', findings: [
 pair('review', 'no verdict without a reason', { verdict: 'pass', findings: [], notes: [] }, { verdict: 'fix', findings: [], notes: [] }, /verdict is "pass"/);
 
 const per = (target) => ({ target, name: 'Widget', exists: true, shows: "Today's habits", taps: '', updates: '', needs: [] });
-const answer = { answer: 'Yes.', per_target: [per('iphone'), per('duo')], adds: [], sources: [{ title: 'Docs' }], footing: 'read', notes: [] };
+const answer = { answer: 'Yes.', per_target: [per('iphone'), per('duo')], adds: [], sources: [{ title: 'Docs', ref: 'https://example.com/docs' }], footing: 'read', notes: [] };
 const browsing = () => {
   const ctx = context();
   ctx.project.research = 'web';
@@ -336,7 +336,7 @@ const browsing = () => {
 pair('ask', 'a read answer names sources', answer, { ...answer, sources: [] }, /names its sources/, browsing());
 pair('ask', 'one entry per target, in order', answer, { ...answer, per_target: [per('duo'), per('iphone')] }, /in this order: iphone, duo/, browsing());
 pair('ask', 'every target says something', answer, { ...answer, per_target: [per('iphone'), { ...per('duo'), shows: '' }] }, /nearest thing/, browsing());
-pair('ask', 'recall mode only assumes', { ...answer, footing: 'assumed' }, answer, /recall mode/);
+pair('ask', 'recall mode only assumes', { ...answer, footing: 'assumed', sources: [] }, answer, /recall mode/);
 pair('ask', 'added scenarios are priced', answer, { ...answer, adds: [{ title: 'Denied', why: 'x', cost: { n: 1, lo: 2, hi: 3, basis: 'x' } }] }, /adds\[0\]\.cost: needs 0 <= lo/, browsing());
 
 const draft = { question: '', versions: [{ id: 'thin-first', name: 'Week first', kind: 'cut', pick: 'week', why: 'Smaller.' }], notes: [] };

@@ -6,6 +6,7 @@ import ears from '../../kits/templates/ears.js';
 import gwt from '../../kits/templates/gwt.js';
 import story from '../../kits/templates/story.js';
 import * as shared from '../../kits/templates/shared.js';
+import { webReference } from './discovery.js';
 import { evidenceForPose, shellLabel } from './grounding.js';
 import { kitLabel } from './kit-checks.js';
 import { componentLine, partBinding, screenComponents } from './library.js';
@@ -515,6 +516,7 @@ function conceptSpec(record, context, project) {
     ...section('Notes', bullets(notesOf(record).map((note) => noteLine(record, note)))),
     ...section('Open decisions', bullets(context.open.map(({ title, choices }) => `${title} · ${choices}`))),
     ...section('Assumptions to validate', bullets([...new Set(assumptions(record).map(({ text }) => oneLine(text)))])),
+    ...researchSources(record),
   ];
   return tidy(lines.join('\n'));
 }
@@ -537,6 +539,20 @@ function existingScreenEvidence(record, screens, { showGaps = false } = {}) {
   return section('Existing screen evidence', bullets(rows));
 }
 
+function researchSources(record) {
+  const findings = (record.stage.research?.findings ?? []).filter(({ footing }) => footing === 'read');
+  const lines = findings.flatMap(({ claim, sources }) => {
+    const links = sources.flatMap(({ title, ref }) => {
+      const url = webReference(ref);
+      if (!url) return [];
+      const href = url.replaceAll('(', '%28').replaceAll(')', '%29');
+      return [`[${oneLine(title).replace(/[\[\]]/g, '')}](${href})`];
+    });
+    return links.length ? [`${oneLine(claim)} ${links.join(' · ')}`] : [];
+  });
+  return section('Research sources', bullets(lines));
+}
+
 /** Markdown, in the project's template: 'gwt', 'ears', 'story', 'checklist' or its own file. */
 export function renderSpec(record, project = {}, opts = {}) {
   project = settingsForSlice(record, project, opts);
@@ -547,7 +563,7 @@ export function renderSpec(record, project = {}, opts = {}) {
     .filter(Boolean);
   const template = templateOf(project);
   const body = fill(template, context);
-  return tidy([context.footing, kitLine(record), body, ...guarantees(template, body, context), ...extraBlocks, existingScreenEvidence(record, shippedLayout(record, project)?.screens, { showGaps: true }).join('\n'), studioOutput(record, project).join('\n'), changesBlock(record)].filter(Boolean).join('\n\n'));
+  return tidy([context.footing, kitLine(record), body, ...guarantees(template, body, context), ...extraBlocks, existingScreenEvidence(record, shippedLayout(record, project)?.screens, { showGaps: true }).join('\n'), studioOutput(record, project).join('\n'), researchSources(record).join('\n'), changesBlock(record)].filter(Boolean).join('\n\n'));
 }
 
 // Every correction since the slice was planned, newest first: the two versions, what changed, why and who asked.

@@ -801,6 +801,18 @@ function review(report, out, { scenarios: ids } = {}) {
   });
 }
 
+function checkAskSources(report, answer, at, research) {
+  const key = (name) => at ? `${at}.${name}` : name;
+  if (research === 'recall' && answer.sources?.length) report(key('sources'), 'use an empty source list in recall mode');
+  if (research === 'recall' && answer.footing && answer.footing !== 'assumed') report(key('footing'), 'nothing was read in recall mode; use "assumed"');
+  if (answer.footing === 'read') {
+    if (!answer.sources?.length) report(key('sources'), 'an answer you read names its sources');
+    answer.sources?.forEach((source, i) => {
+      if (!source.title.trim() || !webReference(source.ref)) report(`${key('sources')}[${i}]`, 'give the page a title and an HTTP or HTTPS URL');
+    });
+  }
+}
+
 function ask(report, out, { project, record }) {
   // One entry per device this feature ships to; one a person left out of it is not asked about.
   const targets = project?.targets ? (record ? featureTargetIds(record, project, effects) : project.targets.map((t) => t.id ?? t)) : null;
@@ -814,12 +826,8 @@ function ask(report, out, { project, record }) {
   if (out.proposal) {
     out.proposal.additions.forEach((add, i) => checkCost(report, add.cost, `proposal.additions[${i}].cost`));
   }
-  if (project?.research === 'recall' && out.sources.length) report('sources', 'use an empty source list in recall mode');
-  if (project?.research === 'recall' && out.footing !== 'assumed') report('footing', 'nothing was read in recall mode; use "assumed"');
-  if (out.footing === 'read' && !out.sources.length) report('sources', 'an answer you read names its sources');
-  if (out.footing === 'read') out.sources.forEach((source, i) => {
-    if (!source.title.trim() || !webReference(source.ref)) report(`sources[${i}]`, 'give the page a title and an HTTP or HTTPS URL');
-  });
+  checkAskSources(report, out, '', project?.research);
+  out.proposal?.targets.forEach((target, i) => checkAskSources(report, target, `proposal.targets[${i}]`, project?.research));
 }
 
 // ctx.decision is the id of the decision the comment is about.

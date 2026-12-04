@@ -340,8 +340,11 @@ function open(about = onScreen(), anchor = null) {
   }
 
   function paintAgent() {
+    const notice = h('span');
+    const noticeText = ' Web search is on: the agent writes search queries from your question, the brief and the project files.';
+    const paintNotice = () => { notice.textContent = askLookup(agentNow()).web ? noticeText : ''; };
     if (!owner()) {
-      clear(agentHost, h('p.ak-small', 'Runs an agent on the owner’s subscription. Nothing in the feature changes.'));
+      clear(agentHost, h('p.ak-small', 'Runs on the owner’s subscription. ', askLookup(null).wanted ? 'The owner enabled web search for agents that support it. Queries can use your question, the brief and the project files.' : ''));
       return;
     }
     const route = getState().project?.settings?.routing;
@@ -349,10 +352,10 @@ function open(about = onScreen(), anchor = null) {
     const picker = agentPicker({
       key: 'ak-agent', label: 'Agent for this question', providers: getState().providers, value: agentNow(),
       inherit: { label: 'Project setting', hint: ask.provider ? agentWords(ask, getState().providers) : 'Ask in Agents and models' },
-      onPick: (next) => { picked = next; paintAgent(); }, cls: 'sm',
+      onPick: (next) => { picked = next; paintNotice(); }, cls: 'sm',
     });
-    clear(agentHost, picker, h('p.ak-small', 'Runs on your own subscription. Nothing in the feature changes.',
-      askLookup(agentNow()).web ? ' Web search is on: the agent writes search queries from your question, the brief and the project files.' : null));
+    paintNotice();
+    clear(agentHost, picker, h('p.ak-small', 'Runs on your own subscription. ', notice));
   }
 
   /** When what is on screen changes, the card says so and offers to ask about that instead. */

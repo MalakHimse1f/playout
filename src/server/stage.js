@@ -291,28 +291,33 @@ function keepReply(ctx, label, text) {
   }
 }
 
-/**
- * Asks an agent for one JSON value of a shape. A reply that fails the checks gets exactly one repair call.
- * `repairTools` and `repairContext: false` keep a repair from redoing work that is already on disk.
- * @returns {Promise<{ ok: boolean, value?: any, errors: string[], tries: number, usage: object, cost_usd: number|null,
- *   provider: string, model: string|null, effort: string|null }>}
- */
+// Key citations by the assertion or platform that supplied them, independent of list order.
 function citedPages(report) {
   const list = (items) => Array.isArray(items) ? items : [];
-  const pages = (sources, path) => list(sources).flatMap((source, i) => {
+  const claimKey = (owner, ref) => JSON.stringify([owner, ref]);
+  const pages = (sources, path, owner) => list(sources).flatMap((source, i) => {
     const ref = typeof source?.ref === 'string' ? webReference(source.ref) : null;
-    return ref ? [{ path: `${path}[${i}].ref`, ref }] : [];
+    return ref ? [{ path: `${path}[${i}].ref`, key: claimKey(owner, ref) }] : [];
   });
   return [
-    ...pages(report?.sources, 'sources'),
-    ...list(report?.findings).flatMap((finding, i) => pages(finding?.sources, `findings[${i}].sources`)),
+    ...pages(report?.sources, 'sources', ['answer']),
+    ...list(report?.findings).flatMap((finding, i) => pages(finding?.sources, `findings[${i}].sources`, ['finding', finding?.claim])),
+    ...list(report?.proposal?.targets).flatMap((target, i) =>
+      pages(target?.sources, `proposal.targets[${i}].sources`, ['target', target?.target])),
     ...list(report?.settled).flatMap((line, i) => {
-      const ref = typeof line?.source === 'string' ? webReference(line.source) : null;
-      return ref ? [{ path: `settled[${i}].source`, ref }] : [];
+      if (typeof line?.source !== 'string') return [];
+      return [...line.source.matchAll(/https?:\/\/[^\s<>]+/gi)].flatMap(([url]) => {
+        const ref = webReference(url.replace(/[).,\]]+$/, ''));
+        return ref ? [{ path: `settled[${i}].source`, key: claimKey(['settled', line.text], ref) }] : [];
+      });
     }),
   ];
 }
 
+/**
+ * Asks an agent for one shaped JSON reply. If validation fails, it can try a small edit and then a full repair.
+ * `repairTools` and `repairContext: false` keep a repair from repeating work already done by the first call.
+ */
 export async function askForShape(ctx, { label, route, system, prompt, shape, check, tools = 'none', cwd, addDirs, writeDirs, commands, repairTools = tools, repairContext = true }) {
   const core = await useCore(ctx);
   const runAgent = await useRunner(ctx);
@@ -346,10 +351,10 @@ export async function askForShape(ctx, { label, route, system, prompt, shape, ch
     let text = replies[0].text;
     result = inspect(core, text, shape, check);
     const originalPages = tools === 'web' && repairTools === 'none'
-      ? new Set(citedPages(result.parsed).map(({ ref }) => ref)) : null;
+      ? new Set(citedPages(result.parsed).map(({ key }) => key)) : null;
     const checkRepair = originalPages ? (value) => [
       ...(check?.(value) ?? []),
-      ...citedPages(value).filter(({ ref }) => !originalPages.has(ref)).map(({ path }) => ({
+      ...citedPages(value).filter(({ key }) => !originalPages.has(key)).map(({ path }) => ({
         path, msg: 'keep only pages named in the original reply; mark unsupported claims assumed',
       })),
     ] : check;
@@ -452,7 +457,7 @@ export function lookupFor(ctx, label, route) {
   if (wanted && canBrowse(route.provider)) return { ...how('web'), access: { tools: 'web', repairTools: 'none' } };
   const why = wanted
     ? `"${route.provider}" has no web research mode here`
-    : 'web research is off, and "research": "web" in playout.json turns it on';
+    : conceptOf(ctx.record) ? 'web research is off in Concept settings' : 'web research is off, and "research": "web" in playout.json turns it on';
   emit(ctx, 'note', label, `${label} runs from memory and what it finds is "assumed": ${why}`);
   return { ...how(RESEARCH_MODE, wanted && why), access: { tools: 'none' }, ...(wanted ? { missed: `asked for "web" research, ran in "${RESEARCH_MODE}": ${why}` } : {}) };
 }

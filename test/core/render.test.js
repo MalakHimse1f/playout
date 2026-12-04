@@ -44,6 +44,17 @@ test('source evidence names the exact mock and pose and travels into its work or
   assert.match(renderOrder(r, project(), linked.id), /Existing screen evidence[\s\S]*HabitForm\.swift:20/);
 });
 
+test('Spec keeps cited research claims alongside their source links', () => {
+  const r = record();
+  r.stage.research.findings = [
+    { id: 'clear', claim: 'A labeled button makes a save action visible.', footing: 'read', sources: [{ title: 'Form guidance', ref: 'https://example.com/forms' }] },
+    { id: 'recall', claim: 'Users may prefer a shortcut.', footing: 'assumed', sources: [] },
+  ];
+  const spec = renderSpec(r, project());
+  assert.match(spec, /## Research sources\n\n- A labeled button makes a save action visible\. \[Form guidance\]\(https:\/\/example\.com\/forms\)/);
+  assert.ok(!spec.split('## Research sources')[1].includes('shortcut'));
+});
+
 test('the template syntax', () => {
   const template = 'A {{name}}\n{{#items}}\n- {{.}} of {{name}}\n{{/items}}\n{{^none}}\nEmpty\n{{/none}}\n{{#deep.er}}yes{{/deep.er}}{{missing}}';
   assert.equal(fill(template, { name: 'list', items: ['a', 'b'], none: [], deep: { er: true } }), 'A list\n- a of list\n- b of list\nEmpty\nyes');

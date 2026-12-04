@@ -221,6 +221,19 @@ test('a tool-free web repair cannot introduce a new page', async (t) => {
   assert.match(entry.errors.at(-1), /keep only pages named in the original reply/);
 });
 
+test('a tool-free web repair cannot attach a page to a different finding', async (t) => {
+  const source = { title: 'History docs', ref: 'https://example.com/help' };
+  const first = { ...readOnline, findings: [
+    { ...readOnline.findings[0], id: 'history', claim: 'The history shows dates.', sources: [source] },
+    { ...readOnline.findings[0], id: 'alerts', claim: 'Alerts go to the inbox.', sources: [] },
+  ] };
+  const rewrite = structuredClone(first);
+  rewrite.findings[1].sources = [source];
+  const { entry } = await researched(t, { research: 'web' }, [first, rewrite]);
+  assert.equal(entry.ok, false);
+  assert.match(entry.errors.at(-1), /findings\[1\].sources.*original reply/);
+});
+
 for (const [name, over, why, missed] of [
   ['the setting is recall', { research: 'recall' }, /web research is off/, false],
   ['the setting is missing', { research: undefined }, /web research is off/, false],
