@@ -52,7 +52,6 @@ export default {
 
   mount(ctx) {
     const { left, center, right, state, actions, frame } = ctx;
-    const drafts = new Map();                      // replies being written
     const exported = { busy: false, error: null, same: null, done: false };
     let text = null, failure = null;
     let docKey = '', outKey = '', checkedKey = '';
@@ -329,7 +328,7 @@ export default {
           const at = written.get(c.id);
           if (at) return threadRef(c, at, id, () => showComment(c));
           written.set(c.id, { n, name });
-          return threadCard(ctx, c, drafts);
+          return threadCard(ctx, c);
         }));
       return { article, id, n, name, s };
     }
@@ -467,7 +466,7 @@ export default {
       if (elsewhere.length) {
         nav.push({ id: 'sp-comments', title: 'Other comments', n: elsewhere.length });
         sections.push(h('section.sp-sec', { id: 'sp-comments', data: { nav: 'sp-comments' } }, h('h2', 'Other comments', h('em', String(elsewhere.length))),
-          elsewhere.map((c) => h('div', h('p.sp-on', `On ${subjectWords(record, c.on.kind, c.on.ref)}`), threadCard(ctx, c, drafts)))));
+          elsewhere.map((c) => h('div', h('p.sp-on', `On ${subjectWords(record, c.on.kind, c.on.ref)}`), threadCard(ctx, c)))));
       }
 
       const moved = record.handoff && record.handoff.version !== view.specVersion;

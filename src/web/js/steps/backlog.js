@@ -64,7 +64,7 @@ export default {
     let liveSig = 'none';
     let jobSig = '';
     const picked = new Set();
-    const drafts = new Map();     // order id → an unsent reply
+    const drafts = new Map();     // unsent questions for work orders
     const openRuns = new Set();   // run rows unfolded on Runs and cost
     const folds = new Map();      // fold key → open or shut, as a person last left it
 
@@ -257,7 +257,7 @@ export default {
     function paneContext(s, now) {
       const gate = gates(s, now);
       return {
-        s, live: now, gate, actions, drafts,
+        s, live: now, gate, actions, drafts, frame,
         stop: () => live.stop(),
         // The verdict of every scenario after a build, and what a person does about each (backlog/verdicts.js).
         verdicts: verdictContext({

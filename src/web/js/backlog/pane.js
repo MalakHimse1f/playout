@@ -15,6 +15,7 @@ import { countWords, roundsBlock, sendAll, verdictRow } from './verdicts.js';
 import { gapSection } from './gap.js';
 import { historySection, lineReports, reportSection, reportSummary } from './reports.js';
 import { outsideSection } from './handoff.js';
+import { replyComposer } from '../reply.js';
 
 const sec = (d, ...children) => h('div.sec', { style: { '--d': d } }, ...children);
 const bullets = (items, cls = 'bl-ul') => h(`ul.${cls}`, items.map((t) => h('li', t)));
@@ -180,16 +181,6 @@ function question(item, model, ctx) {
   const comment = record.comments.filter((c) => c.on.kind === 'order' && c.on.ref === item.id && c.state === 'open').at(-1);
   const seat = s.me?.seat;
   const backs = (outcome) => (outcome === 'keep' ? 'keep the choice' : comment.versions.find((v) => v.id === outcome)?.name ?? outcome);
-  const reply = h('textarea.ta.bl-reply', { rows: 2, attrs: { 'aria-label': 'Reply to the question', placeholder: 'Reply to the agent', maxlength: 4000 }, value: ctx.drafts.get(item.id) ?? '' });
-  reply.addEventListener('input', () => ctx.drafts.set(item.id, reply.value));
-  const send = async () => {
-    const text = reply.value.trim();
-    if (!text) { reply.focus(); return; }
-    ctx.drafts.delete(item.id);
-    reply.value = '';
-    if (!(await ctx.actions.applyOp('reply', comment.id, text))) ctx.drafts.set(item.id, text);
-  };
-  reply.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); e.stopPropagation(); send(); } });
   const both = comment && comment.backing.product && comment.backing.product === comment.backing.engineering;
   const mine = comment?.backing[seat];
   return h('div.sec.bl-qsec', { style: { '--d': 1 } },
@@ -198,7 +189,7 @@ function question(item, model, ctx) {
     comment ? [
       h('p.bl-qby', `${comment.author} asked ${relTime(comment.at)}. It holds this order and what waits for it. `, h('button.lk', { type: 'button', onclick: () => ctx.openThread(comment.id) }, 'Open it')),
       comment.replies.length ? h('ul.bl-thread', comment.replies.map((r) => h('li', h('b', r.author), h('span', ` ${seatName(r.seat).toLowerCase()}, ${relTime(r.at)}`), h('p', r.text)))) : null,
-      h('div.bl-reply-box', reply, h('button.btn.sm', { type: 'button', onclick: send }, 'Reply')),
+      replyComposer(ctx, comment.id, { wrapper: 'bl-reply-box', field: 'textarea.ta.bl-reply', label: 'Reply to the question', placeholder: 'Reply to the agent', maxLength: 4000 }),
       h('p.bl-after', h('b', 'Answering is product’s call.'), item.decision ? ' Reopen the decision to change it, or keep it as it is.' : ' Settle it once both seats agree.'),
       item.decision ? h('div.bl-act', h('button.btn.sm', { type: 'button', onclick: () => ctx.go('decide') }, 'Reopen the decision', icon('arrow'))) : null,
       h('dl.bl-backs',

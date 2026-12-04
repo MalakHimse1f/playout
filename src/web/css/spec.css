@@ -171,7 +171,7 @@
 .sp-replies { display: flex; flex-direction: column; gap: 8px; padding-left: 14px; }
 .sp-reply { display: flex; gap: 8px; align-items: flex-end; }
 .sp-reply .ta { flex: 1; min-width: 0; min-height: 34px; height: 34px; padding: 7px 10px; }
-.sp-reply .ta:focus { height: 72px; }
+.sp-reply:focus-within .ta { height: 72px; }
 .sp-reply .btn { height: 34px; }
 .sp-outcomes { display: flex; flex-direction: column; }
 .sp-outcomes li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--hair); }

@@ -4,6 +4,7 @@
 import * as R from '/core/record.js';
 import { formPicker } from '../controls.js';
 import { stateWord } from '../decide/threads.js';
+import { replyComposer } from '../reply.js';
 import { dialog, h, relTime, seatName, toast } from '../ui.js';
 
 export const KINDS = [
@@ -74,11 +75,8 @@ export function threadRef(comment, at, here, show) {
     h('button.lk', { type: 'button', data: { k: `ref:${comment.id}:${here}` }, onclick: show }, at.n ? `In full under scenario ${at.n}` : `In full under “${at.name}”`));
 }
 
-/**
- * One thread as a card in the document. `drafts` (Map comment id → text) keeps a reply being written
- * through repaints.
- */
-export function threadCard(ctx, comment, drafts) {
+/** One thread as a card in the document. */
+export function threadCard(ctx, comment) {
   const seat = ctx.state.get().me?.seat;
   const open = comment.state === 'open';
   const correction = comment.on.kind === 'slice';
@@ -99,20 +97,6 @@ export function threadCard(ctx, comment, drafts) {
       }, comment.backing[seat] === id ? 'You back this' : 'Back this'));
   };
 
-  let reply = null;
-  if (open) {
-    const ta = h('textarea.ta', { value: drafts.get(comment.id) ?? '', data: { k: `reply:${comment.id}` }, attrs: { rows: 1, 'aria-label': 'Reply', placeholder: 'Reply' } });
-    const send = async () => {
-      const text = ta.value.trim();
-      if (!text) { ta.focus(); return; }
-      drafts.delete(comment.id);
-      if (!(await ctx.actions.applyOp('reply', comment.id, text))) drafts.set(comment.id, text);
-    };
-    ta.addEventListener('input', () => drafts.set(comment.id, ta.value));
-    ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); e.stopPropagation(); send(); } });
-    reply = h('div.sp-reply', ta, h('button.btn.sm', { type: 'button', onclick: send }, 'Reply'));
-  }
-
   return h(`div.sp-thread${open ? '.open' : ''}`, { data: { comment: comment.id }, attrs: { tabindex: '-1' } },
     h('div.sp-th', h('span.tag', kindName(comment.kind)), h('b', open ? (correction ? 'Product review needed' : 'Open comment')
       : comment.state === 'settled' ? `Settled: ${outcomeName(comment.outcome)}` : stateWord(comment))),
@@ -123,7 +107,7 @@ export function threadCard(ctx, comment, drafts) {
       onclick: async () => { if (await ctx.actions.applyOp('withdraw', comment.id)) toast('Withdrawn.'); },
     }, 'Withdraw this comment') : null,
     comment.replies.length ? h('div.sp-replies', comment.replies.map((r) => said(r, r.text))) : null,
-    reply,
+    open ? replyComposer(ctx, comment.id, { wrapper: 'sp-reply', rows: 1 }) : null,
     open ? [
       h('ul.sp-outcomes', outcome('keep', correction ? 'Review the correction and update the spec as needed before backing this.' : 'Nothing changes.'),
         comment.versions.map((v) => outcome(v.id, v.why))),

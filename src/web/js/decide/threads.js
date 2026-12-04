@@ -3,7 +3,7 @@
 
 import * as R from '/core/record.js';
 import { api, jobId } from '../api.js';
-import { holdReloadForSave, trackDraft } from '../live.js';
+import { replyComposer } from '../reply.js';
 import { dialog, h, icon, relTime, seatName, toast } from '../ui.js';
 import { COMMENT_KIND, COMMENT_KIND_TEXT, VERSION_KIND, long, versionLine } from './words.js';
 
@@ -64,22 +64,6 @@ export async function compose(actions, { on, about, kind = 'question', placehold
 // ---------- the thread in the inspector ----------
 
 const drafts = new Map();
-const replyDrafts = new Map();
-const pendingReplies = new Set();
-
-function readReply(key) {
-  if (replyDrafts.has(key)) return replyDrafts.get(key);
-  try { return sessionStorage.getItem(key) ?? ''; } catch { return ''; }
-}
-
-function writeReply(key, text) {
-  if (text) replyDrafts.set(key, text);
-  else replyDrafts.delete(key);
-  try {
-    if (text) sessionStorage.setItem(key, text);
-    else sessionStorage.removeItem(key);
-  } catch { /* the in-memory draft still survives a repaint */ }
-}
 const draftKey = (frame, id) => `${frame.projectId}/${frame.featureId}/${id}`;
 
 export const draftingOn = (frame, record, decisionId) => threadsOfDecision(record, decisionId)
@@ -136,7 +120,7 @@ export function threadSections(ctx, comment, look, { onClose, onWithdraw = onClo
   const replies = h('div.sec', { style: { '--d': 1 } },
     h('h4', comment.replies.length ? `Replies (${comment.replies.length})` : 'Replies'),
     comment.replies.length ? h('div.dc-replies', comment.replies.map((r) => h('div.dc-msg', h('p', r.text), h('small', `${r.author}, ${seatName(r.seat).toLowerCase()}, ${relTime(r.at)}`)))) : h('p', 'No replies yet.'),
-    open ? replyBox(ctx, comment) : null);
+    open ? replyComposer(ctx, comment.id, { wrapper: 'dc-reply' }) : null);
 
   // withdrawn, or its step left the path: there is nothing to settle
   if (comment.state === 'withdrawn' || comment.state === 'moot') {
@@ -221,42 +205,6 @@ export function subjectLine(comment, look) {
   const line = look.settled?.(a);
   if (line) return line.text;
   return comment.on.ref;
-}
-
-function replyBox(ctx, comment) {
-  const key = `reply/${draftKey(ctx.frame, comment.id)}`;
-  const ta = h('textarea.ta', { value: readReply(key), data: { k: key }, attrs: { rows: 2, 'aria-label': 'Reply', placeholder: 'Reply' } });
-  if (ta.value) trackDraft(ta);
-  ta.addEventListener('input', () => writeReply(key, ta.value));
-  const fields = () => document.querySelectorAll(`textarea[data-k="${CSS.escape(key)}"]`);
-  const setBusy = (button, busy) => {
-    button.disabled = busy;
-    button.classList.toggle('busy', busy);
-  };
-  const send = async () => {
-    const typed = ta.value;
-    const text = typed.trim();
-    if (!text) { ta.focus(); return; }
-    if (pendingReplies.has(key)) return;
-    pendingReplies.add(key);
-    const releaseReload = holdReloadForSave();
-    setBusy(btn, true);
-    try {
-      const ok = await ctx.actions.applyOp('reply', comment.id, text);
-      if (!ok || readReply(key) !== typed) return;
-      writeReply(key, '');
-      for (const field of fields()) if (field.value === typed) field.value = '';
-    } finally {
-      pendingReplies.delete(key);
-      setBusy(btn, false);
-      for (const field of fields()) setBusy(field.nextElementSibling, false);
-      releaseReload();
-    }
-  };
-  ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(); } });
-  const btn = h('button.btn.sm', { type: 'button', onclick: send }, 'Reply');
-  setBusy(btn, pendingReplies.has(key));
-  return h('div.dc-reply', ta, btn);
 }
 
 function questionBox(ctx, comment, draft) {

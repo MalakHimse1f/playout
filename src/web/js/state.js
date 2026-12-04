@@ -276,10 +276,10 @@ function observedFeature() {
   return { project, feature, current, changedSince };
 }
 
-async function showSavedRecord(scope, { record, fingerprint }) {
+async function showSavedRecord(scope, { record, fingerprint, replayed }) {
   if (!scope.current()) return;
   const version = fingerprint ?? R.recordFingerprint(record);
-  if (scope.changedSince(version)) await actions.refreshFeature();
+  if (replayed || scope.changedSince(version)) await actions.refreshFeature();
   else keepPlace(() => set(withRecord(record, version)));
 }
 
@@ -576,7 +576,7 @@ export const actions = {
 
   /**
    * Applies one record operation with observed fingerprint (`base`) and idempotency (`requestId`).
-   * On 409 stale input, refreshes the feature and returns null.
+   * Pass base: null for a change that can apply to the latest record. On 409, refreshes and returns null.
    */
   async applyOpChecked(op, args = [], { base = 'current', requestId } = {}) {
     const scope = observedFeature();
@@ -584,7 +584,7 @@ export const actions = {
     if (!p || !f) return null;
     const observed = base === 'current'
       ? (state.feature?.fingerprint ?? (state.feature?.record ? R.recordFingerprint(state.feature.record) : undefined))
-      : base;
+      : (base ?? undefined);
     try {
       const reply = await api.op(p, f, op, args, { base: observed, requestId });
       await showSavedRecord(scope, reply);
