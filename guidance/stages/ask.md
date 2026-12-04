@@ -8,6 +8,7 @@ A person asked a question about a platform surface or capability: "Could this be
 - `decided`, once there is anything: the confirmed facts, each decision with its chosen option or "open", the behavior settled by convention, and the screens with their routes. Each decision lists its options with what they cost.
 - `unit`: the project's unit of cost, and the allowance for one slice. A price you name is one of the listed costs, in this unit. Never work out a price of your own. When `unit.unit` is `"agent-time"`, rate each addition with `cost.size` as `"small"`, `"normal"`, or `"large"` instead of engineer days.
 - `mode`: `recall` or `web`.
+- `on screen`, when the person asked from something in front of them: its `kind` (a fact, a decision, an option, a Given, a step), its `ref`, its `label` and its words. The question is about that thing.
 
 ## Do
 - `answer`: two or three sentences. Yes, no, or partly, and the one thing that decides it.
@@ -25,6 +26,7 @@ A person asked a question about a platform surface or capability: "Could this be
   - `sources` on a target: titles and links only. Never copy page text, file contents, keys or tokens into the proposal.
 
 ## Rules
+- When `on screen` is given, answer about that thing first, in its own words, and name it. Bring in the rest of the feature only where it bears on it.
 - Answer for the feature as `decided` has it: where the question touches a fact, a decision or a screen listed there, name it, and say so when saying yes would reopen a choice.
 - Whether the feature should have it is product's. Whether the app can host it, and at what cost, is engineering's. Give a cost range, not a verdict.
 - Never invent an API name, a size or a limit. If you are not sure, say so.

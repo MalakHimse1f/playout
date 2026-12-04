@@ -392,6 +392,7 @@ const INPUTS = {
     ...projectBlocks(project),
     briefBlock(record),
     block('question', extra.question),
+    extra.about ? block('on screen', extra.about) : null,
     block('ground', groundFacts(record)),
     block('decided', decided(record, core)),
     block('unit', unit(project)),

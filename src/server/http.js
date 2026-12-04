@@ -616,10 +616,23 @@ function closeStage(ctx, name, started, ask, { problems = [], result = ask.value
 /** The settings a reply is checked against: `research` is how this call looked things up, as its prompt said. */
 const checkedAs = (ctx, mode = RESEARCH_MODE) => ({ ...ctx.project.settings, research: mode });
 
-async function runAsk(ctx, question) {
+const ON_SCREEN = ['feature', 'step', 'fact', 'decision', 'option', 'given', 'line'];
+/** What a question is about: the thing on screen when it was asked, checked, or null for the whole feature. */
+function onScreen(value) {
+  if (value === undefined || value === null) return null;
+  const short = (t, n) => typeof t === 'string' && t.length <= n;
+  if (typeof value !== 'object' || !ON_SCREEN.includes(value.kind) || !short(value.ref ?? '', 200) || !short(value.label, 300) || !value.label.trim()
+    || (value.detail !== undefined && !short(value.detail, 2000))) {
+    throw new HttpError(400, `Say what the question is "about": a kind (${ON_SCREEN.join(', ')}), a ref and a label.`);
+  }
+  return { kind: value.kind, ref: value.ref ?? '', label: value.label.trim(), ...(value.detail ? { detail: value.detail } : {}) };
+}
+
+async function runAsk(ctx, question, about = null, agent = null) {
   const started = Date.now();
+  if (agent) ctx.routing = withAgent(ctx.routing, 'ask', agent);
   const ask = await askStage(ctx, 'ask', {
-    extra: { question },
+    extra: { question, about },
     check: (core, value, mode) => core.checkStage('ask', value, { record: ctx.record, project: checkedAs(ctx, mode) }),
   });
   return closeStage(ctx, 'ask', started, ask);
@@ -1463,12 +1476,16 @@ function createApp({ share, deps }) {
       }, { from, to, auto });
     },
 
-    ask(request) {
+    async ask(request) {
       const { record } = about(request);
       const { question } = request.body;
       if (!isText(question) || question.length > 4000) throw bad('Ask a "question" of up to 4000 characters.');
       if (!record.stage.ground) throw conflict('Run research from the brief before asking about this feature.');
-      return featureJob(request, 'ask', 'ask', (ctx) => runAsk(ctx, question), { stage: 'ask' });
+      const subject = onScreen(request.body.about);
+      // The owner picks the agent for one question; a visitor asks on the owner's choice.
+      if (request.body.agent !== undefined && request.person.role !== 'owner') throw new HttpError(403, 'Only the person running Playout picks the agent.');
+      const agent = await chosenAgent(request.body);
+      return featureJob(request, 'ask', 'ask', (ctx) => runAsk(ctx, question, subject, agent), { stage: 'ask', ...(subject ? { about: subject } : {}) });
     },
 
     draft(request) {
