@@ -70,6 +70,18 @@ test('a build commits each finished step on the branch, leaves Playout\'s own fo
   assert.equal(git(remote, 'rev-parse', 'main'), first);
 });
 
+test('a repository that ignores the Playout folder builds and commits the same way', async (t) => {
+  const { dir, open } = await planned(t, { build: writer() });
+  fs.writeFileSync(path.join(dir, '.gitignore'), '.playout/\n');
+  git(dir, 'rm', '-r', '-q', '--cached', '.playout');
+  git(dir, 'add', '.gitignore');
+  git(dir, 'commit', '-q', '-m', 'Ignore Playout');
+  assert.equal((await repoStatus(dir, dir)).dirty, 0);
+  const result = await runBuild(open(), { orders: ['form'] });
+  assert.equal(result.ok, true);
+  assert.deepEqual(git(dir, 'show', '--name-only', '--format=', 'HEAD').split('\n'), ['app/form.swift']);
+});
+
 test('a stop on a dirty repository saves the unfinished work on a branch, puts back only the agents\' files, and keeps every change of the person', async (t) => {
   const stop = new AbortController();
   let started;

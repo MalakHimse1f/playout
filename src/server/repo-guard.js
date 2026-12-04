@@ -92,9 +92,12 @@ function excludesFor(top, projectDir) {
   return own && !own.startsWith('..') && !path.isAbsolute(own) ? [own] : [];
 }
 
-function makeRepo(top, excludes) {
+/** `pathspecs` are what a snapshot leaves out by name: git refuses to be told to leave out a path it ignores anyway. */
+async function makeRepo(top, excludes) {
   const left = (p) => excludes.some((e) => p === e || p.startsWith(`${e}/`));
-  return { top, excludes, left };
+  const named = [];
+  for (const e of excludes) if ((await quiet(git(top, ['check-ignore', '-q', '--no-index', '--', e]))) === null) named.push(e);
+  return { top, excludes, left, pathspecs: named.map((e) => `:(top,exclude)${e}`) };
 }
 
 /**
@@ -108,7 +111,7 @@ async function snapshot(repo) {
     const real = path.resolve(repo.top, (await git(repo.top, ['rev-parse', '--git-path', 'index'])).trim());
     if (fs.existsSync(real)) fs.copyFileSync(real, index); // its file times make the pass quick
     const env = { GIT_INDEX_FILE: index };
-    await git(repo.top, ['add', '--all', '--', '.', ...repo.excludes.map((e) => `:(top,exclude)${e}`)], { env });
+    await git(repo.top, ['add', '--all', '--', '.', ...repo.pathspecs], { env });
     return (await git(repo.top, ['write-tree'], { env })).trim();
   } finally {
     await fs.promises.rm(dir, { recursive: true, force: true }).catch(() => {});
@@ -165,7 +168,7 @@ async function saveTree(repo, { tree, parent, message, ref, zero }) {
 export async function repoStatus(repoDir, projectDir) {
   const top = await topOf(repoDir, projectDir);
   if (!top) return { git: false };
-  const repo = makeRepo(top, excludesFor(top, projectDir));
+  const repo = await makeRepo(top, excludesFor(top, projectDir));
   const head = await headOf(top);
   const problem = busy.has(top) ? 'A build is already running in this repository.' : !head ? 'The repository has no commits yet. Make a first commit, then build.' : await unfinished(top);
   let dirty = 0;
@@ -198,7 +201,7 @@ export async function guardRepo({ repoDir, projectDir, name, now = new Date() })
   if (problem) throw new Error(problem);
   busy.add(top);
   try {
-    const repo = makeRepo(top, excludesFor(top, projectDir));
+    const repo = await makeRepo(top, excludesFor(top, projectDir));
     const zero = '0'.repeat(head.length);
     const start = await snapshot(repo);
     const staged = nul(await git(top, ['diff-index', '--cached', '-z', '--name-only', '--no-renames', 'HEAD'])).filter((p) => !repo.left(p));
