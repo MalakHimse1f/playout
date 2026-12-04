@@ -12,20 +12,20 @@ const HW_RE = /^(camera|Dynamic Island)$/;
 
 const deviceTarget = (id) => DV.targets.find((target) => target.id === id);
 
-/** Short chip labels for the pose bar; any future device in DV falls back to its state label. */
+/** The one name of each pose, wherever it is shown; any future device in DV falls back to its state label. */
 export const SHORT_LABELS = {
   iphone: { portrait: 'Portrait', landscape: 'Landscape' },
   duo: {
     closed: 'Closed',
     'closed-landscape': 'Closed, landscape',
-    'open-landscape': 'Open',
+    'open-landscape': 'Open, landscape',
     'open-portrait': 'Open, portrait',
     book: 'Book',
     seated: 'Tabletop',
     tent: 'Tent',
     'vertical-controls': 'Vertical controls',
     'split-view': 'Split View',
-    'open-back': 'Back',
+    'open-back': 'Open, back',
   },
   ipad: {
     portrait: 'Portrait',
@@ -57,7 +57,7 @@ const DEFAULT_POSE = {
   windows: 'default',
 };
 
-/** Short pose-bar label for a target/state pair. */
+/** The name of a pose, the same everywhere it is shown. */
 export function shortLabel(targetId, stateId) {
   const custom = SHORT_LABELS[targetId]?.[stateId];
   if (custom) return custom;

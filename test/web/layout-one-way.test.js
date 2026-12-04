@@ -1,6 +1,8 @@
 // Layout is one way through: one canvas of pages, first to last, on the devices a person picks, each in the pose
-// they pick, each page in the state picked in its heading. No second board, no 3D poses tab, no close-up to page
-// through, no scenario filter beside it. Every frame on the canvas takes a comment, in any pose and any state.
+// they pick, each page in the state picked in its heading, or in every state. No second board, no 3D poses tab, no
+// close-up to page through, no scenario filter beside it. Every drawing on the canvas takes a comment, in any pose and
+// any state, and a comment on a pose or a state that is not on show is counted where that pose or state is picked.
+// Devices have poses; pages have states.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
@@ -38,6 +40,19 @@ test('a page whose every screen has a query keeps the first as its own state', (
   assert.deepEqual(pages[0].states.map((s) => s.label), ['Default', 'Full']);
 });
 
+test('screens that draw the same sheet are one page, named by what they share', () => {
+  const sheet = (id) => [{ target: 'iphone', state: 'portrait', screen: { over: 'today', sheet: { id } } }];
+  const pages = pagesOf({ screens: [
+    { ...screen('today', 'Today', '/today'), states: [{ target: 'iphone', state: 'portrait', screen: { nav: { title: 'Today' } } }] },
+    { ...screen('new', 'New habit', '/habits/new'), states: sheet('new-sheet') },
+    { ...screen('edit', 'Edit a habit to do', '/habits/run'), states: sheet('edit-sheet') },
+    { ...screen('edit-avoid', 'Edit a habit to avoid', '/habits/smoking'), states: sheet('edit-sheet') },
+    { ...screen('delete', 'Confirm deleting a habit', '/habits/run?confirm=delete'), states: [{ target: 'iphone', state: 'portrait', screen: { over: 'edit', alert: { id: 'd' } } }] },
+  ] });
+  assert.deepEqual(pages.map((p) => [p.id, p.name]), [['today', 'Today'], ['new', 'New habit'], ['edit', 'Edit a habit']]);
+  assert.deepEqual(pages[2].states.map((s) => s.label), ['To do', 'To avoid', 'Confirm deleting']);
+});
+
 test('a state that shares no word with its page keeps its whole name', () => {
   assert.equal(stateLabel('Today', 'Something went wrong'), 'Something went wrong');
   assert.equal(stateLabel('New habit', 'New habit to avoid'), 'To avoid');
@@ -57,13 +72,38 @@ test('the step mounts one canvas: no board, no 3D poses tab, no close-up, no sce
 
 test('devices are picked for the canvas, poses with a picker, and a page state in its heading; no native select', () => {
   const canvas = read('layout/canvas.js');
-  assert.match(canvas, /'Devices on the canvas'/);
+  assert.match(canvas, /'On the canvas'/);
   assert.match(canvas, /menuitemcheckbox/);
   assert.match(canvas, /picker\(`pose:\$\{t\.id\}`/);
-  assert.match(canvas, /'Every target state'/);
+  assert.match(canvas, /'Every target pose'/);
   assert.match(canvas, /div\.seg\.ly-pstates/);
   assert.match(canvas, /if \(page\.states\.length < 2\) return null;/);
+  assert.match(canvas, /'Every state'/, 'a page shows every state at once');
   for (const { f, text } of layoutSources()) assert.doesNotMatch(text, /h\('select|createElement\('select'\)|<select|<details|<summary/, `${f} draws a native control`);
+});
+
+test('nothing on main is lost: flat beside 3D, the built app alone, only chosen pages, one device control', () => {
+  const canvas = read('layout/canvas.js');
+  for (const name of ['Device', 'Flat screen', 'Device and flat screen', 'Device and built app', 'Built app only']) assert.ok(canvas.includes(`name: '${name}'`), name);
+  assert.match(canvas, /function pagesMenu/);
+  assert.match(canvas, /'Every page'/);
+  assert.match(canvas, /toggleFeatureTarget/, 'devices leave the feature from the same menu that shows them');
+  assert.doesNotMatch(read('steps/layout.js'), /Devices in this feature/);
+  assert.doesNotMatch(canvas, /ly-builtmark/, 'no Built chip under every frame');
+});
+
+test('a comment on a pose or a state not on show is counted where it is picked', () => {
+  const canvas = read('layout/canvas.js');
+  assert.match(canvas, /function elsewhere\(t\)/);
+  assert.match(canvas, /const n = showing\.has\(s\.id\) \? 0 : pinned/);
+  assert.match(canvas, /hereCount\(p\.id\)/);
+  assert.match(read('steps/layout.js'), /c\.state === 'open' \|\| c\.kind === 'note' \|\| \(c\.kind === 'request' && c\.state !== 'drawn'\)/);
+});
+
+test('devices have poses, and each pose has one name', () => {
+  for (const { f, text } of layoutSources()) assert.doesNotMatch(text, /'target state'|Every target state|'Target state'/, `${f} calls a pose a state`);
+  assert.match(read('layout/poses.js'), /'open-landscape': 'Open, landscape'/);
+  assert.match(read('layout/model.js'), /const label = d \? shortLabel\(target, state\) : state;/);
 });
 
 test('every frame on the canvas takes a comment, in any pose and any state', () => {

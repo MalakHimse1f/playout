@@ -54,7 +54,7 @@ export function layoutCheck(data, record, { busy, canSend, show, send, measure }
   });
   const how = h('p.lc-how', 'Playout draws every screen at its real size in Chrome and checks three things: anything you tap is big enough for a finger (44 × 44 pt on iPhone), text fits, and nothing is cut off below the screen. The platform’s own controls, like segmented pickers, keep the size the platform gives them.');
   return h('div.sec.lc', { attrs: { 'aria-label': 'Layout check' } },
-    h('div.sec-k', h('span', 'Layout check'), report?.states ? h('span.tag', `${report.states} states measured`) : null),
+    h('div.sec-k', h('span', 'Layout check'), report?.states ? h('span.tag', `${report.states} ${report.states === 1 ? 'frame' : 'frames'} measured`) : null),
     busy ? h('p.lc-busy', { attrs: { role: 'status' } }, h('i.job-dot'), 'Measuring the drawings')
       : report?.error ? [h('p', 'Chrome could not finish measuring the drawings.'), h('div.lc-acts', h('button.btn.sm', { type: 'button', onclick: measure }, 'Measure again'))]
         : !report ? [how, h('div.lc-acts', h('button.btn.sm', { type: 'button', onclick: measure }, 'Measure the drawings'))]

@@ -10,7 +10,7 @@ import { clear, enter, footingTag, h, icon, plural } from '../ui.js';
 import { jump } from './jump.js';
 import { builtOf, fileUrl, gwt, partsOf, scenarioOf } from './model.js';
 import { pageOf } from './pages.js';
-import { poseSummary, wireForPose } from './poses.js';
+import { poseSummary, shortLabel, wireForPose } from './poses.js';
 import { adaptation } from './studio.js';
 import { overKind } from './words.js';
 
@@ -96,8 +96,8 @@ export function createInspector({ ctx, right, cellOf, onGo, onClear, onLight }) 
     const sp = sum.safePt;
     const hasSafe = sp && (sp.t || sp.r || sp.b || sp.l);
     return h('div.sec.ly-pose-sec', { style: { '--d': 1 } },
-      h('div.sec-k', h('span', sum.targetName), sum.alias ? h('span.tag', sum.alias) : null),
-      h('h4', sum.label),
+      h('div.sec-k', h('span', sum.targetName)),
+      h('h4', shortLabel(sel.target, sel.state)),
       h('p', `${sum.dim}${sum.cls ? `, ${sum.cls}` : ''}.`,
         sum.hinge && sum.hinge.status === 'partially open' ? [' Hinge at ', `${sum.hinge.angle.v}°`, h(`i.ly-srcg.${sum.hinge.angle.src}`, sum.hinge.angle.src)] : null),
       h('dl.kvl.ly-hw',
@@ -160,29 +160,38 @@ export function createInspector({ ctx, right, cellOf, onGo, onClear, onLight }) 
       h('div.sec', { style: { '--d': 4 } },
         h('h4', 'Built app'),
         built.shot
-          ? [h('p', 'This frame has a screenshot of the built app. Choose Built app above the canvas to see it beside the drawing.'),
+          ? [h('p', 'This frame has a screenshot of the built app. In Show above the canvas, choose Device and built app to see it beside the drawing.'),
             h('p.ly-path', h('code', built.shot)),
             built.compare ? h('a.lk', { href: fileUrl(ctx.state.get(), built.compare), target: '_blank', rel: 'noopener' }, 'Comparison sheet') : null]
-          : nBuilt ? h('p', `${nBuilt} of ${plural(data.all.length, 'target state')} of this screen ${nBuilt === 1 ? 'has' : 'have'} a screenshot. A review takes them in target states only.`)
-            : [h('p', 'No screenshot of this screen yet. A build writes the code, and a review runs the app and captures each route in each target state.'),
+          : nBuilt ? h('p', `${nBuilt} of ${plural(data.all.length, 'target pose')} of this screen ${nBuilt === 1 ? 'has' : 'have'} a screenshot. A review takes them in target poses only.`)
+            : [h('p', 'No screenshot of this screen yet. A build writes the code, and a review runs the app and captures each route in each target pose.'),
               h('button.lk.ly-golink', { type: 'button', onclick: () => ctx.frame.go('backlog') }, 'Go to the backlog')]));
     right.scrollTop = fresh || changedScreen ? 0 : scroll;
     onLight(lit());
   }
 
+  /** Brings a part's row into view inside the pane. Where the pane does not scroll by itself (narrow screens), the page stays put. */
+  function showRow(id) {
+    const row = right.querySelector(`.ly-part[data-id="${CSS.escape(id)}"]`);
+    if (!row || right.scrollHeight <= right.clientHeight + 1) return;
+    const pane = right.getBoundingClientRect(), box = row.getBoundingClientRect();
+    const act = right.querySelector('.sec-act')?.offsetHeight ?? 0;
+    if (box.top < pane.top) right.scrollBy({ top: box.top - pane.top - 8, behavior: 'smooth' });
+    else if (box.bottom > pane.bottom - act) right.scrollBy({ top: box.bottom - pane.bottom + act + 8, behavior: 'smooth' });
+  }
+
   return {
     paint,
-    /** The pointer is over a part on the drawing: light its row and bring it into view. */
+    /** The pointer is over a part on the drawing: light its row. The pane keeps its place. */
     hover(id) {
       if (id === hovered) return;
       hovered = id;
       mark();
-      if (id) right.querySelector(`.ly-part[data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     },
     pin(id) {
       pinned = pinned === id ? null : id;
       mark();
-      right.querySelector(`.ly-part[data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      if (pinned) showRow(id);
     },
     unpin() {
       if (!pinned) return false;

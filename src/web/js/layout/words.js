@@ -31,5 +31,5 @@ export function wireNote({ raw, sameAs, under }, col, { long = false } = {}) {
     return sameAs ? `${overKind(raw)} as on ${sameAs.name}, over ${below} as drawn here` : `${overKind(raw)} over ${below}`;
   }
   if (!sameAs) return '';
-  return `Same as ${sameAs.device}${long || sameAs.device === col.device ? `, ${sameAs.label.toLowerCase()}` : ''}`;
+  return `Same as ${sameAs.device}${long || sameAs.device === col.device ? ` (${sameAs.label})` : ''}`;
 }

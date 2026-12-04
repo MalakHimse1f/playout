@@ -7,14 +7,13 @@ import { DV } from '/kits/devices/devices.js';
 import { libraryKit } from '/core/library.js';
 import { kitLabel } from '/core/kit-checks.js';
 import { layoutComments } from '../comments/steps.js';
-import { badge, threadsOn } from '../decide/threads.js';
 import { createCanvas } from '../layout/canvas.js';
 import { createInspector } from '../layout/inspect.js';
 import { takeJump } from '../layout/jump.js';
 import { blankFrame, builtOf, columns, scenarioIndex, sizeOf } from '../layout/model.js';
 import { pagesOf } from '../layout/pages.js';
 import { issueBar, layoutCheck, takeCheckFocus } from '../layout/check.js';
-import { asksPane, sendToAgent } from '../layout/asks.js';
+import { asksPane, layoutThreads, sendToAgent } from '../layout/asks.js';
 import { infoCard, infoCardDisclosure } from '../layout/info-card.js';
 import { layoutDeviceSwitches } from '../targets/picker.js';
 import { byException, readyWords } from '../layout/words.js';
@@ -49,7 +48,7 @@ export default {
 
   mount(ctx) {
     const { left, center, right, state, actions, frame } = ctx;
-    const prefs = memory.get(frame.featureId) ?? { shown: null, pose: new Map(), show: 'device', guides: false, state: new Map(), zoom: 1, scenario: null };
+    const prefs = memory.get(frame.featureId) ?? { shown: null, pages: null, pose: new Map(), show: 'device', guides: false, state: new Map(), zoom: 1, scenario: null };
     memory.set(frame.featureId, prefs);
     let canvas = null, inspector = null, data = null, mode = null;
     let leftKey = '', rightKey = '', bannerKey = '';
@@ -64,6 +63,15 @@ export default {
     const body = h('div.ly-body');
     center.append(h('div.ly', kitStatus, banners, body));
     const comments = layoutComments(ctx, center, { read: () => data });
+    // Where the canvas is narrow, the Comment button sits in its bar rather than over the frames.
+    function placeDock() {
+      const at = canvas && center.clientWidth < 640 ? canvas.bar : center;
+      if (comments.dock.parentElement !== at) at.append(comments.dock);
+      comments.dock.classList.toggle('in-bar', at !== center);
+      center.classList.toggle('cp-docked', at === center);
+    }
+    const sizes = new ResizeObserver(() => placeDock());
+    sizes.observe(center);
 
     function read() {
       const s = state.get();
@@ -76,7 +84,9 @@ export default {
       const all = columns(view.record, s.project?.settings);
       const index = scenarioIndex(view);
       if (prefs.scenario && !layout.screens.some((x) => x.scenarios.includes(prefs.scenario))) prefs.scenario = null;
-      return { layout, all, files: s.feature?.files ?? [], index, view, pages: pagesOf(layout), scenario: prefs.scenario };
+      // what is pinned to a drawing and still asks for attention: open comments, notes added to the spec, requests an agent has not drawn
+      const threads = layoutThreads(view.record).filter((c) => c.on?.kind === 'screen' && c.pin?.target && c.pin?.state && (c.state === 'open' || c.kind === 'note' || (c.kind === 'request' && c.state !== 'drawn')));
+      return { layout, all, files: s.feature?.files ?? [], index, view, pages: pagesOf(layout), scenario: prefs.scenario, threads };
     }
 
     /** Measures the drawings again. The layout itself changes only by comment, through an agent. */
@@ -161,8 +171,9 @@ export default {
     let inView = null;
     function paintLeft() {
       if (!data) { leftKey = ''; return paintLeftEmpty(); }
-      const asked = data.pages.map((p) => p.screens.flatMap((x) => threadsOn(data.view.record, 'screen', x.id)));
-      const key = JSON.stringify([data.pages.map((p) => [p.id, p.name, p.path, p.states.map((s) => [s.id, s.label, s.screen.scenarios])]), prefs.scenario, inView, data.view.record.targets ?? null, builtCount(), data.layout.screens.map((x) => x.scenarios.map((id) => data.index.get(id)?.n)), asked.map((l) => l.map((c) => c.state))]);
+      const asked = data.pages.map((p) => data.threads.filter((c) => p.screens.some((x) => x.id === c.on.ref)).length);
+      const off = data.pages.map((p) => !canvas.isShown(p.id));
+      const key = JSON.stringify([data.pages.map((p) => [p.id, p.name, p.path, p.states.map((s) => [s.id, s.label, s.screen.scenarios])]), prefs.scenario, inView, data.view.record.targets ?? null, builtCount(), data.layout.screens.map((x) => x.scenarios.map((id) => data.index.get(id)?.n)), asked, off]);
       if (key === leftKey) return;
       leftKey = key;
       const total = data.layout.screens.length;
@@ -176,20 +187,19 @@ export default {
           const nums = [...new Set(p.screens.flatMap((x) => x.scenarios.map((id) => data.index.get(id)?.n)).filter(Boolean))].sort((a, b) => a - b);
           const built = builtCount(p.screens);
           const fades = prefs.scenario && !p.screens.some((x) => x.scenarios.includes(prefs.scenario));
-          return h(`button.oti.ly-scr${inView === p.id ? '.on' : ''}${fades ? '.dimmed' : ''}`, {
+          return h(`button.oti.ly-scr${inView === p.id && !off[i] ? '.on' : ''}${fades || off[i] ? '.dimmed' : ''}`, {
             type: 'button', data: { k: `p:${p.id}`, page: p.id }, attrs: { 'aria-current': inView === p.id ? 'true' : null },
-            title: `Go to ${p.name}`,
+            title: off[i] ? `Put ${p.name} back on the canvas and go to it` : `Go to ${p.name}`,
             onclick: () => { canvas.reveal(p.id); frame.closeLeft?.(); },
           },
-          h('strong', h('i.ly-lnum', String(i + 1)), h('span.ell', p.name), badge(asked[i]), built ? h('i.ly-builtdot', { title: `${built} of ${p.screens.length * data.all.length} frames built` }) : null,
+          h('strong', h('i.ly-lnum', String(i + 1)), h('span.ell', p.name), asked[i] ? h('span.dc-badge', { title: `${asked[i]} ${asked[i] === 1 ? 'comment' : 'comments'} on this page` }, icon('doc'), String(asked[i])) : null, built ? h('i.ly-builtdot', { title: `${built} of ${p.screens.length * data.all.length} frames have a screenshot of the built app` }) : null,
             h('em', { title: nums.length ? `Scenario ${nums.join(', ')}` : 'No numbered scenario' }, nums.length ? nums.join(' ') : '·')),
-          h('span', p.path, p.states.length > 1 ? ` · ${plural(p.states.length, 'state')}` : ''));
+          h('span', p.path, p.states.length > 1 ? ` · ${plural(p.states.length, 'state')}` : '', off[i] ? ' · not on the canvas' : ''));
         })));
       list.scrollTop = scroll;
       if (focused) list.querySelector(`[data-k="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
-      const n = builtCount();
       foot.hidden = false;
-      clear(foot, h('span', n ? `Built: ${n} of ${plural(total * data.all.length, 'frame')} have a screenshot.` : 'Numbers are scenarios in the spec.'));
+      clear(foot, h('span', 'Numbers are scenarios in the spec.'));
     }
 
     function paintLeftEmpty() {
@@ -242,9 +252,7 @@ export default {
           h('div.sec-k', h('span', 'The drawing')),
           h('h3', `${plural(data.pages.length, 'page')}, ${plural(parts, 'named part')}`),
           h('p', layout.footing_line || view.footing),
-          h('p', 'Scroll the canvas from the first page to the last. Pick the devices and their poses above it, and a page’s state in its heading. Select a frame to see its route, its scenarios and what each part is built with. To change a drawing, comment on it and send it to an agent. The agent picks the components from the component library and the app’s own.')),
-        check(),
-        asksPane(view.record, (id) => comments.open(id)),
+          h('p', 'Scroll the canvas from the first page to the last. Above it, pick the devices, the pages and what each frame shows. Pick each device’s pose in its column, and a page’s state in its heading. Select a frame to see its route, its scenarios and what each part is built with. To change a drawing, comment on it and send it to an agent. The agent picks the components from the component library and the app’s own.')),
         h('div.sec', { style: { '--d': 1 } },
           h('h4', 'Scenarios in this slice'),
           covered.length
@@ -253,9 +261,8 @@ export default {
               title: c.pages ? 'Show where this scenario is on the canvas' : 'No page shows this scenario',
             }, h('i.num', String(c.n)), h('span', c.title), h('em', c.pages ? plural(c.pages, 'page') : 'no page'))))
             : h('p', 'No scenario yet.')),
-        h('div.sec.ly-devsec', { style: { '--d': 2 } },
-          layoutDeviceSwitches({ record: view.record, settings: s.project?.settings ?? {}, actions, title: 'Devices in this feature', onSelectDevice: (targetId) => showDevice(targetId) }),
-          h('p.pane-note', 'A device left out here is out of the canvas, the check and the spec. To only hide one from the canvas, use Devices above it.')),
+        check(),
+        asksPane(view.record, (id) => comments.open(id)),
         infoCardDisclosure(view.record, s.project?.settings),
         fixture.length ? h('div.sec', { style: { '--d': 2 } },
           h('h4', 'Sample data in the frames'),
@@ -266,8 +273,8 @@ export default {
         h('div.sec', { style: { '--d': 4 } },
           h('h4', 'Built app'),
           h('p', n
-            ? `${n} of ${plural(layout.screens.length * data.all.length, 'frame')} have a screenshot of the built app. Choose Built app above the canvas to see them beside the drawings.`
-            : 'No screenshot yet. After a build, a review runs the app and captures each route in each target state.'),
+            ? `${n} of ${plural(layout.screens.length * data.all.length, 'frame')} have a screenshot of the built app. In Show above the canvas, choose Device and built app to see them beside the drawings, or Built app only.`
+            : 'No screenshot yet. After a build, a review runs the app and captures each route in each target pose.'),
           sheets().length ? h('ul.ly-sheets', sheets().map((p) => h('li', h('a.lk', { href: `/files/${encodeURIComponent(s.project.id)}/${encodeURIComponent(s.feature.id)}/${p.split('/').map(encodeURIComponent).join('/')}`, target: '_blank', rel: 'noopener' }, p.replace(/^compare\//, ''))))) : null),
         h('div.sec-act.ly-acts', actsOf(redraw, s.job?.state === 'running' || s.me?.owner === false)));
       right.scrollTop = scroll;
@@ -275,13 +282,6 @@ export default {
         const sec = right.querySelector('.lc');
         if (sec) { sec.scrollIntoView({ block: 'start', behavior: reducedMotion() ? 'auto' : 'smooth' }); sec.classList.add('lc-lit'); }
       }
-    }
-
-    /** A device named in the right pane: bring it on the canvas and select its first frame on the page in view. */
-    function showDevice(targetId) {
-      const col = data.all.find((c) => c.target === targetId);
-      const page = data.pages.find((p) => p.id === canvas.pageInView()) ?? data.pages[0];
-      if (col && page) canvas.select({ screen: prefs.state.get(page.id) ?? page.id, target: col.target, state: col.state });
     }
 
     /** The two ways on from a drawn layout. The first is the main one, and mod+Enter presses it. */
@@ -371,7 +371,7 @@ export default {
 
       if (phase === 'running') {
         title = 'Drawing every screen';
-        text = `Each screen of the slice, in ${all.length === 1 ? 'the state' : `all ${all.length} states`} the project ships to. This takes a few minutes. You can leave the page.`;
+        text = `Each screen of the slice, in ${all.length === 1 ? 'the pose' : `all ${all.length} poses`} the project ships to. This takes a few minutes. You can leave the page.`;
         extra = h('div.ly-live', h('i.job-dot'), h('span.ly-eline.mono', job.line || 'Starting'));
         acts = [h('button.btn', { type: 'button', onclick: () => actions.stopJob() }, 'Stop the run')];
       } else if (phase === 'failed') {
@@ -383,7 +383,7 @@ export default {
         title = 'Nothing is laid out yet';
         text = met
           ? readyWords(view)
-          : 'Layout draws every screen of the slice on every device and state. It needs a slice that fits first.';
+          : 'Layout draws every screen of the slice on every device and pose. It needs a slice that fits first.';
         extra = h('ul.ly-needs', NEEDS.map((n) => {
           const l = line(view, n.id);
           const ok = n.id === 'allowance' ? view.has.decisions && l?.pass !== false && line(view, 'open')?.pass !== false : l?.pass !== false && view.has.decisions;
@@ -413,7 +413,7 @@ export default {
         h('div.sec',
           h('div.sec-k', h('span', 'What you get')),
           h('h3', 'The slice, on every device'),
-          h('p', 'One wireframe for each screen in each target state, drawn from the choices you made.')),
+          h('p', 'One wireframe for each screen in each target pose, drawn from the choices you made.')),
         h('div.sec', { style: { '--d': 1 } },
           h('h4', 'With it'),
           h('ul.ly-notes',
@@ -461,6 +461,7 @@ export default {
         if (mode !== 'empty') {
           canvas?.destroy();
           canvas = null;
+          placeDock();
           mode = 'empty';
           emptyKey = '';
           body.replaceChildren();
@@ -485,6 +486,7 @@ export default {
           onPart: (id) => inspector.pin(id),
           onHover: (id) => inspector.hover(id),
           onEnd: () => frame.go('spec'),
+          onUpdate: () => { if (canvas) paintLeft(); },
         });
         inspector = createInspector({
           ctx, right, cellOf: (sel) => canvas.cellOf(sel),
@@ -494,6 +496,7 @@ export default {
         });
         body.replaceChildren(canvas.el);
         canvas.update(data);
+        placeDock();
         canvas.scroll.addEventListener('scroll', () => {
           const now = canvas.pageInView();
           if (now !== inView) { inView = now; paintLeft(); list.querySelector(`[data-page="${CSS.escape(now)}"]`)?.scrollIntoView({ block: 'nearest' }); }
@@ -536,6 +539,7 @@ export default {
 
     return () => {
       disposed = true;
+      sizes.disconnect();
       canvas?.destroy();
     };
   },

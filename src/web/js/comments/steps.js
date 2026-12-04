@@ -103,7 +103,7 @@ function layoutDrawings(host, read) {
   };
 }
 
-/** Comment mode, the pins and their threads for Layout. `read()`: what is on show. */
+/** Comment mode, the pins and their threads for Layout. `read()`: what is on show. The dock is the step's to place. */
 export function layoutComments(ctx, host, { read }) {
   let thread = null; // { id, body } in the drawer
   const showing = () => (thread && ctx.drawer.isOpen && thread.body.isConnected ? thread.id : null);
@@ -166,5 +166,5 @@ export function layoutComments(ctx, host, { read }) {
   ctx.state.select((s) => [s.view, s.job?.line, s.job?.state], () => { if (showing()) paintThread(); }, { now: false });
   ctx.frame.onCleanup(keys('c', comment));
   ctx.frame.onCleanup(() => { drawer.disconnect(); host.classList.remove('cp-docked'); });
-  return { open };
+  return { open, dock };
 }
