@@ -4,6 +4,7 @@ import { DV } from '../../kits/devices/devices.js';
 import { INTERACTIVE } from '../core/kit-checks.js';
 import { componentPaint } from '../core/layout-studio.js';
 import { targetStates } from '../core/record.js';
+import { deviceName } from '../core/targets.js';
 import { renderFlatScreen, wireForPose } from '../web/js/layout/poses.js';
 import { platformTap, readMeasurement } from './kit-measure.js';
 
@@ -82,14 +83,17 @@ function measure(fixtures, interactive, platformSized) {
 /** One Chrome run measures each flat drawing at its actual logical width. Variants share the fixture. */
 export async function measureLayouts(record, project, layouts) {
   css ??= Promise.all(styles.map((file) => readFile(new URL(file, import.meta.url), 'utf8'))).then((sheets) => sheets.join('\n'));
-  const targets = new Set(targetStates(record, project).map(({ target }) => target));
-  const fixtures = [], drawings = [], counts = layouts.map(() => new Set());
+  // Only the devices and sizes this feature ships: a web-only feature in an app that also ships to iPhone measures the web,
+  // at the sizes the project draws for it.
+  const shipped = new Map();
+  for (const { target, state } of targetStates(record, project)) shipped.set(target, [...(shipped.get(target) ?? []), state]);
+  const fixtures = [], drawings = [], counts = layouts.map(() => new Set()), measured = new Map();
   for (const [variant, layout] of layouts.entries()) {
-    const devices = [...targets].map((id) => {
+    const devices = [...shipped.keys()].map((id) => {
       const kit = layout.deviceKits?.[id]?.kit;
       return kit ? DV.buildTarget(kit) : DV.targets.find((device) => device.id === id);
     }).filter(Boolean);
-    for (const device of devices) for (const { id: state } of device.states) {
+    for (const device of devices) for (const { id: state } of device.states.filter(({ id }) => shipped.get(device.id).includes(id))) {
       const deviceKit = layout.deviceKits?.[device.id]?.kit;
       for (const entry of layout.screens) {
         const { wire, raw } = wireForPose(layout, entry, device.id, state);
@@ -102,6 +106,7 @@ export async function measureLayouts(record, project, layouts) {
         fixtures.push({ variant, screen: entry.id, target: device.id, state, unit, tap: platformTap[unit] ?? 24, over: raw?.over ? (raw.alert ? '.wf-alert' : '.wf-sheet') : '',
           phone: device.id === 'iphone' || (device.kind === 'fold' && state.startsWith('closed')) });
         counts[variant].add(`${device.id}/${state}`);
+        measured.set(device.id, { target: device.id, name: deviceName(device.id), unit, tap: platformTap[unit] ?? 24 });
       }
     }
   }
@@ -122,6 +127,6 @@ export async function measureLayouts(record, project, layouts) {
       find.set(key, { ...first, amount: Math.max(item.amount, previous?.amount ?? 0), detail: item.amount > (previous?.amount ?? 0) ? item.detail : first.detail, key, affected, screens });
     }
     const findings = [...find.values()].sort((a, b) => b.amount - a.amount);
-    return { states: states.size, issues: findings.filter((item) => item.kind !== 'space'), notes: findings.filter((item) => item.kind === 'space') };
+    return { states: states.size, sizes: [...states], devices: [...measured.values()], issues: findings.filter((item) => item.kind !== 'space'), notes: findings.filter((item) => item.kind === 'space') };
   });
 }

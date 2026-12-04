@@ -3,6 +3,8 @@
 
 import { requestsOf } from '/core/layout-notes.js';
 import { h, icon, plural } from '../ui.js';
+import { checkedDevices, howText, issueText, measuredText } from './check-words.js';
+import { column } from './model.js';
 import { flatThumb } from './studio.js';
 
 // The ready check's layout line leads here: the Layout step opens with its check in view.
@@ -12,19 +14,6 @@ export const takeCheckFocus = () => { const was = wanted; wanted = false; return
 
 const nameOf = (layout, id) => layout.parts.find((p) => p.id === id)?.name ?? 'Part';
 const screenName = (layout, id) => layout.screens.find((s) => s.id === id)?.name ?? id;
-
-/** The issue in a short title and a sentence: what is wrong, where, by how much. */
-export function issueText(layout, item) {
-  const part = nameOf(layout, item.part);
-  const screens = (item.screens ?? [item.screen]).map((id) => screenName(layout, id));
-  const where = screens.length > 2 ? `${screens.slice(0, 2).join(', ')} and ${plural(screens.length - 2, 'other screen')}` : screens.join(' and ');
-  const size = `${item.tap ?? 44} × ${item.tap ?? 44} ${item.unit ?? 'pt'}`;
-  if (item.kind === 'tap') {
-    return { title: `${part} is too small to tap`, body: `It measures ${item.detail.split(',')[0].replace(/ tap target$/, '')}. A finger needs ${size}. On ${where}.` };
-  }
-  if (item.kind === 'text') return { title: `${part}: the text does not fit`, body: `${item.detail}. On ${where}.` };
-  return { title: `${part} is cut off`, body: `${item.detail}. On ${where}.` };
-}
 
 /** Whether an issue is with the agent now. */
 const sent = (record, key) => requestsOf(record).find((r) => r.issue === key && (r.state === 'waiting' || r.state === 'working'));
@@ -52,13 +41,17 @@ export function layoutCheck(data, record, { busy, canSend, show, send, measure }
           h('button.btn.sm', { type: 'button', onclick: () => show(item, i) }, 'Show me'),
           withAgent ? null : h('button.btn.sm', { type: 'button', disabled: !canSend, onclick: () => send([item.key]) }, 'Send to agent'))));
   });
-  const how = h('p.lc-how', 'Playout draws every screen at its real size in Chrome and checks three things: anything you tap is big enough for a finger (44 × 44 pt on iPhone), text fits, and nothing is cut off below the screen. The platform’s own controls, like segmented pickers, keep the size the platform gives them.');
+  const how = h('p.lc-how', howText(checkedDevices(report, data.all)));
+  // What was measured: the screen sizes this feature ships, by name while that is short.
+  const name = (key) => column({ target: key.split('/')[0], state: key.split('/')[1] }).name;
+  const sizes = report?.sizes ?? [];
+  const measured = sizes.length && sizes.length <= 3 ? h('p.lc-sizes', measuredText(sizes, name)) : null;
   return h('div.sec.lc', { attrs: { 'aria-label': 'Layout check' } },
-    h('div.sec-k', h('span', 'Layout check'), report?.states ? h('span.tag', `${report.states} ${report.states === 1 ? 'frame' : 'frames'} measured`) : null),
+    h('div.sec-k', h('span', 'Layout check'), report?.states ? h('span.tag', { title: sizes.map(name).join(', ') || null }, plural(report.states, 'screen size')) : null),
     busy ? h('p.lc-busy', { attrs: { role: 'status' } }, h('i.job-dot'), 'Measuring the drawings')
       : report?.error ? [h('p', 'Chrome could not finish measuring the drawings.'), h('div.lc-acts', h('button.btn.sm', { type: 'button', onclick: measure }, 'Measure again'))]
         : !report ? [how, h('div.lc-acts', h('button.btn.sm', { type: 'button', onclick: measure }, 'Measure the drawings'))]
-          : [h('h3', items.length ? plural(items.length, 'issue') : 'Everything fits on every device'), how],
+          : [h('h3', items.length ? plural(items.length, 'issue') : 'Everything fits'), measured, how],
     busy ? null : cards,
     !busy && open.length > 1 ? h('div.lc-acts.lc-all', h('button.btn.sm.pri', { type: 'button', disabled: !canSend, onclick: () => send(open.map((x) => x.key)) }, `Send all ${open.length} to agent`)) : null,
     !busy && report?.notes?.length ? h('div.lc-notes', h('h4', 'Spacing notes'), h('p', 'Not problems. Places where parts sit closer than the platform usually spaces them.'),

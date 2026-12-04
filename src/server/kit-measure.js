@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { DV } from '../../kits/devices/devices.js';
 import { renderSurfaceForm, surfaceBounds, surfaceFact } from '../../kits/surfaces/render.js';
-import { INTERACTIVE, resolvePresetSettings } from '../core/kit-checks.js';
+import { INTERACTIVE, PLATFORM_TAP, resolvePresetSettings } from '../core/kit-checks.js';
 import { simulatePlaybookTrial } from '../core/playbook-policy.js';
 import { kitMotion, renderKitSpecimen } from '../core/wire.js';
 import { measureHtml } from './raster.js';
@@ -10,7 +10,7 @@ const cssFile = new URL('../web/css/wire.css', import.meta.url);
 const devicesCssFile = new URL('../../kits/devices/devices.css', import.meta.url);
 export const SHORT_LABEL = 'Save';
 export const LONG_LABEL = 'Save these changes';
-export const platformTap = { pt: 44, dp: 48, px: 24 };
+export const platformTap = PLATFORM_TAP;
 const platformText = { pt: 13, dp: 12, px: 12 };
 const supported = { ios: ['iphone', 'duo', 'ipad'], android: ['android-fold'], web: ['web'], mac: ['mac'], windows: ['windows'], desktop: ['web', 'windows'] };
 

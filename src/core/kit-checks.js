@@ -42,6 +42,8 @@ const PRESET_OUTPUT_FORMATS = ['open-md', 'tracker-json', 'tracker-md'];
 const PRESET_TRACKERS = ['GitHub', 'Linear', 'Jira', 'Generic'];
 const PRESET_OUTPUT_FIELDS = ['title', 'scenarioMarkdown', 'size', 'id', 'links', 'slice', 'flags'];
 const PRESET_HARNESSES = ['work-order-md', 'brief-md', 'backlog-json'];
+/** The smallest thing a person can reliably tap or click, per platform unit: iOS 44 pt, Material 48 dp, WCAG 24 px. */
+export const PLATFORM_TAP = { pt: 44, dp: 48, px: 24 };
 const PLATFORM_TAP_FLOOR = { pt: 24, dp: 44, px: 24 };
 const PLATFORM_TEXT_FLOOR = { pt: 11, dp: 11, px: 11 };
 const UNSAFE_HTML = /<\s*(?:script|iframe|object|embed|style|svg|img|link|meta)\b|javascript:|on[a-z]+\s*=/i;

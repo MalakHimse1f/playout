@@ -1,0 +1,51 @@
+// The layout check's words, worked out from what it measured: the devices this feature ships, how big a thing must be
+// to tap or click on each, and each issue in a title and a sentence. No page here, so the words can be tested.
+
+import { DV } from '/kits/devices/devices.js';
+import { PLATFORM_TAP } from '/core/kit-checks.js';
+
+const plural = (n, word) => `${n} ${n === 1 ? word : `${word}s`}`;
+const nameOf = (layout, id) => layout.parts.find((p) => p.id === id)?.name ?? 'Part';
+const screenName = (layout, id) => layout.screens.find((s) => s.id === id)?.name ?? id;
+const list = (items) => (items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items.at(-1)}` : items[0] ?? '');
+
+// A web page or a desktop window is clicked as well as tapped; a phone, a fold and a tablet are touched.
+const clicked = (target) => DV.targets.find(({ id }) => id === target)?.kind === 'win';
+const unitOf = (target, state) => { try { return DV.viewport(target, state).regions[0]?.unit ?? 'px'; } catch { return 'px'; } };
+const onDevice = ({ target, name }) => (target === 'web' ? 'in a web browser' : `on ${name}`);
+
+/** The devices a check is about: the ones it measured, or before it has run, the ones the feature ships (layout columns). */
+export function checkedDevices(report, all = []) {
+  if (report?.devices?.length) return report.devices;
+  const seen = new Map();
+  for (const c of all) if (!seen.has(c.target)) {
+    const unit = unitOf(c.target, c.state);
+    seen.set(c.target, { target: c.target, name: c.device, unit, tap: PLATFORM_TAP[unit] ?? 24 });
+  }
+  return [...seen.values()];
+}
+
+/** How the check works, in the words of the devices it is about. */
+export function howText(devices) {
+  const sizes = devices.map((d) => `${d.tap} × ${d.tap} ${d.unit} ${onDevice(d)}`);
+  const verb = devices.every((d) => clicked(d.target)) ? 'click' : devices.some((d) => clicked(d.target)) ? 'tap or click' : 'tap';
+  return `Playout draws every screen at its real size in Chrome and checks three things: anything you ${verb} is big enough to hit${sizes.length ? ` (${list(sizes)})` : ''}, text fits, and nothing is cut off. Controls whose size the platform sets, like switches and steppers, are left as they are.`;
+}
+
+/** What was measured, by name: "Measured on Web browser (1366 px)." `name(key)` names one "target/state". */
+export const measuredText = (sizes, name) => (sizes?.length ? `Measured on ${list(sizes.map(name))}.` : '');
+
+/** The issue in a short title and a sentence: what is wrong, where, by how much. */
+export function issueText(layout, item) {
+  const part = nameOf(layout, item.part);
+  const screens = (item.screens ?? [item.screen]).map((id) => screenName(layout, id));
+  const where = screens.length > 2 ? `${screens.slice(0, 2).join(', ')} and ${plural(screens.length - 2, 'other screen')}` : screens.join(' and ');
+  const size = `${item.tap ?? 44} × ${item.tap ?? 44} ${item.unit ?? 'pt'}`;
+  if (item.kind === 'tap') {
+    const click = clicked(item.target);
+    return { title: `${part} is too small to ${click ? 'click' : 'tap'}`,
+      body: `It measures ${item.detail.split(',')[0].replace(/ tap target$/, '')}. ${click ? 'A pointer' : 'A finger'} needs ${size}. On ${where}.` };
+  }
+  if (item.kind === 'text') return { title: `${part}: the text does not fit`, body: `${item.detail}. On ${where}.` };
+  return { title: `${part} is cut off`, body: `${item.detail}. On ${where}.` };
+}

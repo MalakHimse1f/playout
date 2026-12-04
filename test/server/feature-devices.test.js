@@ -2,6 +2,7 @@
 // ships to iPhone and the web, from its brief to its work orders, beside a feature that keeps both.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { register } from 'node:module';
 import path from 'node:path';
 import test from 'node:test';
 
@@ -15,6 +16,15 @@ import { buildPrompt } from '../../src/server/prompt.js';
 import { actor, openContext, update } from '../../src/server/stage.js';
 import { billingAgent, billingBrief, billingOutputs, saasFiles } from './billing.js';
 import { fakeSheets, tempDir, useHome, write } from './helpers.js';
+import { checkLayout } from '../../src/server/layout-studio.js';
+import { findBrowser } from '../../src/server/raster.js';
+
+// The check's words live in the web app, which imports core and the device kits by their served paths.
+const served = { '/core/': new URL('../../src/core/', import.meta.url).href, '/kits/': new URL('../../kits/', import.meta.url).href };
+register(`data:text/javascript,${encodeURIComponent(`export const resolve = (spec, context, next) => { const map = ${JSON.stringify(served)}; const at = Object.keys(map).find((k) => spec.startsWith(k)); return next(at ? map[at] + spec.slice(at.length) : spec, context); };`)}`);
+const { checkedDevices, howText, issueText, measuredText } = await import('../../src/web/js/layout/check-words.js');
+let noBrowser = false;
+try { findBrowser(); } catch (error) { noBrowser = error.message; }
 
 const block = (prompt, title) => {
   const at = prompt.indexOf(`## ${title}\n`);
@@ -156,4 +166,40 @@ test('a device left out after the layout was drawn is left out of the work order
   for (const id of orders) assert.doesNotMatch(renderOrder(ctx.record, ctx.project.settings, id), /iphone/i);
   const build = (await buildPrompt('build', { project: ctx.project, record: ctx.record, extra: { orders } })).prompt;
   assert.doesNotMatch(block(build, 'wireframes'), /iphone/);
+});
+
+test('the layout check of a web-only feature measures the web at the size the project draws it, and says so', { skip: noBrowser, timeout: 60000 }, async (t) => {
+  const { dir, deps, open } = await saas(t);
+  const record = await createFeature(dir, { brief: billingBrief, targets: ['web'], deps });
+  const ctx = open(record.id);
+  await runPipeline(ctx, { to: 'facts' });
+  for (const fact of ctx.record.stage.facts.facts) update(ctx, (r) => R.confirmFact(r, fact.id, fact.proposed, actor('Pat', 'product')));
+  await runPipeline(ctx, { from: 'decisions', to: 'decisions' });
+  for (const d of ctx.record.stage.decisions.decisions) update(ctx, (r) => R.choose(r, d.id, d.proposed, actor('Pat', 'product')));
+  await runPipeline(ctx, { from: 'layout', to: 'layout' });
+  // The web kit knows four sizes and the app ships to the iPhone too; the project draws the web at laptop size only.
+  const report = await checkLayout(ctx.record, ctx.project);
+  assert.equal(report.error, undefined);
+  assert.equal(report.states, 1);
+  assert.deepEqual(report.sizes, ['web/laptop']);
+  assert.deepEqual(report.devices, [{ target: 'web', name: 'Web browser', unit: 'px', tap: 24 }]);
+  const how = howText(checkedDevices(report));
+  assert.match(how, /anything you click is big enough to hit \(24 × 24 px in a web browser\)/);
+  assert.doesNotMatch(how, /iPhone|44|finger/);
+  // The same feature on both devices measures both, each at its own size.
+  const both = await checkLayout({ ...ctx.record, targets: ['iphone', 'web'] }, ctx.project);
+  assert.deepEqual(both.sizes, ['iphone/portrait', 'web/laptop']);
+  assert.match(howText(checkedDevices(both)), /tap or click is big enough to hit \(44 × 44 pt on iPhone 17 and 24 × 24 px in a web browser\)/);
+});
+
+test('a tap issue on the web is about clicking with a pointer, and on the iPhone about a finger', () => {
+  const layout = { parts: [{ id: 'plan-picker', name: 'Plan picker' }], screens: [{ id: 'plan', name: 'Plan' }] };
+  const web = issueText(layout, { kind: 'tap', part: 'plan-picker', screen: 'plan', target: 'web', tap: 24, unit: 'px', detail: '20 × 18 px, needs 24 × 24 px' });
+  assert.deepEqual(web, { title: 'Plan picker is too small to click', body: 'It measures 20 × 18 px. A pointer needs 24 × 24 px. On Plan.' });
+  const phone = issueText(layout, { kind: 'tap', part: 'plan-picker', screen: 'plan', target: 'iphone', tap: 44, unit: 'pt', detail: '40 × 30 pt, needs 44 × 44 pt' });
+  assert.equal(phone.title, 'Plan picker is too small to tap');
+  assert.match(phone.body, /A finger needs 44 × 44 pt/);
+  // Before the check has run, its words follow the devices the feature ships.
+  assert.match(howText(checkedDevices(null, [{ target: 'web', state: 'laptop', device: 'Web browser' }])), /\(24 × 24 px in a web browser\)/);
+  assert.equal(measuredText(['web/laptop'], () => 'Web browser (1366 px)'), 'Measured on Web browser (1366 px).');
 });
