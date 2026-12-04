@@ -27,7 +27,7 @@ export function adaptation(layout, entry, target, state) {
     const link = pose.rules.find((rule) => match.test(rule.t) && rule.url) ?? pose.rules.find((rule) => rule.url);
     return link ? h('a.lk', { href: link.url, target: '_blank', rel: 'noopener', title: link.t }, 'Platform rule') : null;
   };
-  return h('div.sec.ly-adapts', h('h4', 'How slice 1 adapts here'),
+  return h('div.sec.ly-adapts', h('h4', 'How this screen fits here'),
     h('p', h('b', 'Navigation'), ' ', unused ? 'Display off' : nav, ' ', source(/nav|tab|sidebar/i)),
     h('p', h('b', 'Panes'), ' ', layoutText, ' ', source(/pane|fold|size|width/i)));
 }

@@ -1,6 +1,7 @@
 // The canvas of Layout, the one way through a drawn slice: every page from the first to the last, top to bottom,
-// on the devices a person picks, each device in the pose they pick. A page with more than one state has a picker in
-// its heading, always in the same place, and can show every state at once. Every drawing on the canvas can be
+// on the devices a person picks, each device in the pose they pick. A page with more than one state has a picker on
+// its own line under the page's name, so switching states never moves the name, and can show every state at once.
+// Nothing on the canvas is faded or blurred to mean something. Every drawing on the canvas can be
 // commented on, and a comment on a pose or a state that is not on show is counted where that pose or state is picked.
 // A frame can be selected: the right pane then describes it. Nothing here changes a drawing: that is a comment, sent
 // to an agent. All frames share one scale, so devices keep their true sizes against each other.
@@ -8,13 +9,13 @@
 
 import { DV } from '/kits/devices/devices.js';
 import * as R from '/core/record.js';
-import { customLayout } from '/core/layout-studio.js';
+import { customLayout, platformOf } from '/core/layout-studio.js';
 import { deviceName, featureTargetIds, projectTargets } from '/core/targets.js';
 import { picker } from '../controls.js';
 import { libraryEntryKeys, libraryReplay, playLibraryEntries } from '../library-entry.js';
 import { toggleFeatureTarget } from '../targets/picker.js';
 import { clear, h, enter, icon, keys, plural, popover, reducedMotion, spring } from '../ui.js';
-import { builtOf, column, fileUrl, flatFrame, morphFrame, scenarioOf } from './model.js';
+import { builtOf, column, fileUrl, flatFrame, morphFrame } from './model.js';
 import { createPosePlayer } from './player.js';
 import { flatGeo, nextPose, shortLabel, targetsOf, wireForPose } from './poses.js';
 import { createOutside } from './surfaces.js';
@@ -48,7 +49,7 @@ const countTag = (n, title) => (n ? h('span.dc-badge.ly-cnt', { title }, icon('d
  * tools: [{ label, on }]: more ways in from the bar, like the component library.
  * createCanvas({ ctx, prefs, tools, onSelect(sel | null), onPart(partId), onHover(partId | null), onEnd(), onUpdate() })
  * prefs (kept by the step for the feature): { shown: Set | null, pages: Set | null, pose: Map, show, state: Map, zoom }
- * data = { layout, all (the target poses), files, index, view, pages, scenario, threads (pinned comments) }
+ * data = { layout, all (the target poses), files, index, view, pages, threads (pinned comments) }
  * sel = { screen, target, state }
  */
 export function createCanvas({ ctx, prefs, tools = [], onSelect, onPart, onHover, onEnd, onUpdate }) {
@@ -72,11 +73,10 @@ export function createCanvas({ ctx, prefs, tools = [], onSelect, onPart, onHover
   const inn = h('button.ly-zb', { type: 'button', attrs: { 'aria-label': 'Zoom in' }, title: 'Zoom in (+)', onclick: () => setZoom(prefs.zoom * STEP) }, icon('plus'));
   const zoomGroup = h('div.ly-zoom', { attrs: { role: 'group', 'aria-label': 'Zoom' } }, out, pct, inn);
   const replay = libraryReplay(() => playLibraryEntries(body));
-  const chips = h('div.ly-chips');
   const toolBtns = tools.map((t) => h('button.btn.sm.ly-tool', { type: 'button', onclick: t.on }, t.label));
   // On a phone, what each frame shows, the guides and the tools are one menu, so the controls stay one row.
   const viewBtn = h('button.btn.sm.ly-devpick.ly-viewpick', { type: 'button', attrs: { 'aria-haspopup': 'dialog' }, onclick: () => viewMenu() }, h('span.ly-devk', 'View'), icon('chev'));
-  const bar = h('div.ly-bar', devBtn, pageBtn, viewBtn, showHold, guideBtn, ...toolBtns, replay, chips, zoomGroup);
+  const bar = h('div.ly-bar', devBtn, pageBtn, viewBtn, showHold, guideBtn, ...toolBtns, replay, zoomGroup);
   const issueHold = h('div.lc-hold', { hidden: true });
 
   const heads = h('div.ly-cols');
@@ -125,7 +125,9 @@ export function createCanvas({ ctx, prefs, tools = [], onSelect, onPart, onHover
   /** The screens of a page on show: the state picked, or every state. */
   const screensOf = (page) => (everyState(page) ? page.screens : [pageScreen(page)]);
   const screensOnShow = () => new Set(shownPages().flatMap((p) => screensOf(p).map((s) => s.id)));
-  const covers = (screen) => !data.scenario || screen.scenarios.includes(data.scenario);
+  // A web page has an address a person knows. An app's screens have none, so their routes (links a review opens to take
+  // screenshots) stay in the pane that describes a frame.
+  const addresses = () => devices().some((t) => platformOf(t.id) === 'web');
 
   // the comments, notes and requests pinned to a drawing, counted where what they are on is not on show
   const pinned = (fn) => (data?.threads ?? []).filter(fn);
@@ -384,7 +386,7 @@ export function createCanvas({ ctx, prefs, tools = [], onSelect, onPart, onHover
           if (!cell) continue;
           cell.dataset.state = now;
           const host = cell.querySelector('.ly-fw > .lx-frame');
-          if (host) morphFrame(host, data.layout, sub.screen, targetId, now, { guides: prefs.guides });
+          if (host) morphFrame(host, data.layout, sub.screen, targetId, now, { guides: prefs.guides, poseGuides: false });
           paintCaption(cell, sub.screen, col);
         }
         row.sig = signature(row.page, row.subs.map((s) => s.screen));
@@ -426,10 +428,11 @@ export function createCanvas({ ctx, prefs, tools = [], onSelect, onPart, onHover
 
   const device = (screen, col) => {
     const host = h('div.lx-frame.ly-dev', { style: { fontSize: `${em}px` }, attrs: { 'aria-hidden': 'true' } });
-    morphFrame(host, data.layout, screen, col.target, col.state, { guides: prefs.guides });
+    // Guides show only when Guides is on, also in a pose whose device kit would draw them by itself.
+    morphFrame(host, data.layout, screen, col.target, col.state, { guides: prefs.guides, poseGuides: false });
     return h('div.ly-fw', host);
   };
-  const flat = (screen, col) => h('div.ly-fw.ly-fwflat', flatFrame(data.layout, screen, col.target, col.state, em, { guides: prefs.guides }));
+  const flat = (screen, col) => h('div.ly-fw.ly-fwflat', flatFrame(data.layout, screen, col.target, col.state, em, { guides: prefs.guides, poseGuides: false }));
 
   /** What one frame shows: the drawing as a device, flat, or both; the built app beside it, or alone. */
   function figure(screen, col) {
@@ -468,7 +471,7 @@ export function createCanvas({ ctx, prefs, tools = [], onSelect, onPart, onHover
         const on = !all && s.id === screens[0].id;
         const n = showing.has(s.id) ? 0 : pinned((c) => c.on.ref === s.id).length;
         return h('button', {
-          type: 'button', class: { on, faint: !covers(s.screen) }, attrs: { role: 'radio', 'aria-checked': String(on) },
+          type: 'button', class: { on }, attrs: { role: 'radio', 'aria-checked': String(on) },
           title: s.screen.name, onclick: () => setState(page.id, s.id),
         }, s.label, countTag(n, `${words(n)} on this state`));
       }),
@@ -476,21 +479,20 @@ export function createCanvas({ ctx, prefs, tools = [], onSelect, onPart, onHover
   }
 
   function row(page, screens, n) {
-    const { index, view } = data;
-    const ids = [...new Set(screens.flatMap((s) => s.scenarios))];
-    const nums = ids.map((id) => scenarioOf(view, index, id)).sort((a, b) => (a.n ?? 999) - (b.n ?? 999));
     const all = everyState(page);
+    const web = addresses();
+    // the page's name on one line and its states on the next, so picking a state never moves the name
     const head = h('div.ly-rh',
-      h('span.ly-pnum', String(n)),
-      h('h3.ly-rn', page.name),
-      h('code', all ? page.path : screens[0].route),
-      nums.length ? h('span.ly-covers', { title: 'Scenarios of the spec this page shows' }, h('small', 'Scenarios'), nums.map((c) => h('i', { title: c.s.title, class: { later: !c.n } }, c.n ?? '·'))) : null,
+      h('div.ly-rt',
+        h('span.ly-pnum', String(n)),
+        h('h3.ly-rn', { attrs: { tabindex: '-1' } }, page.name),
+        web ? h('code', all ? page.path : screens[0].route) : null),
       stateSeg(page, screens));
     const subs = screens.map((screen) => ({ screen, cells: new Map(columns().map((col) => [col.id, cell(screen, col)])) }));
     const label = (screen) => page.states.find((s) => s.id === screen.id)?.label ?? screen.name;
     const r = h('section.ly-row.wait', { data: { page: page.id }, attrs: { 'aria-label': page.name } }, head,
       subs.map((sub) => [
-        all ? h('p.ly-sub', h('b', label(sub.screen)), h('code', sub.screen.route)) : null,
+        all ? h('p.ly-sub', h('b', label(sub.screen)), web ? h('code', sub.screen.route) : null) : null,
         h('div.ly-cells', [...sub.cells.values()])]));
     return { el: r, page, subs };
   }
@@ -498,7 +500,7 @@ export function createCanvas({ ctx, prefs, tools = [], onSelect, onPart, onHover
   const signature = (page, screens) => JSON.stringify([
     screens, page.states.map((s) => [s.id, s.label, pinned((c) => c.on.ref === s.id).length]), everyState(page),
     columns().map((c) => [c.id, c.state, screens.map((s) => builtOf(data.files, s.id, c).shot)]),
-    screens.flatMap((s) => s.scenarios).map((id) => data.index.get(id)?.n ?? null), Boolean(data.scenario) && screens.some(covers), data.scenario,
+    addresses(),
     screens.flatMap((screen) => screen.states.map((s) => s.screen?.over)).filter(Boolean).map((id) => data.layout.screens.find((x) => x.id === id)),
     data.layout.parts.length, data.layout.studio?.edits, data.layout.studio?.components, data.layout.studio?.library,
     data.layout.libraryKit, data.layout.appComponents, data.layout.componentKit, prefs.show, prefs.guides,
@@ -529,11 +531,6 @@ export function createCanvas({ ctx, prefs, tools = [], onSelect, onPart, onHover
     if (prefs.pages && !prefs.pages.size) prefs.pages = null;
     const pages = shownPages();
     const want = pages.map((page, i) => {
-      // a scenario on show: each page that has it shows the state that covers it
-      if (data.scenario && !everyState(page) && !covers(pageScreen(page))) {
-        const hit = page.screens.find(covers);
-        if (hit) prefs.state.set(page.id, hit.id);
-      }
       const screens = screensOf(page);
       const sig = signature(page, screens) + (i + 1);
       let r = rows.get(page.id);
@@ -552,7 +549,6 @@ export function createCanvas({ ctx, prefs, tools = [], onSelect, onPart, onHover
         rows.set(page.id, made);
         r = made;
       }
-      r.el.classList.toggle('faint', Boolean(data.scenario) && !page.screens.some(covers));
       return r;
     });
     for (const [id, r] of [...rows]) if (!pages.some((p) => p.id === id)) { r.el.remove(); rows.delete(id); }
@@ -872,8 +868,11 @@ export function createCanvas({ ctx, prefs, tools = [], onSelect, onPart, onHover
     for (const node of cellOf(sel)?.querySelectorAll(`.ly-fw [data-part="${CSS.escape(issue.part)}"]`) ?? []) node.classList.add('lc-marked');
   }
 
-  /** Scrolls a page into view at the top, putting it on the canvas first when it was left off. */
-  function reveal(pageId) {
+  /**
+   * Scrolls a page into view at the top, putting it on the canvas first when it was left off. `focus` moves the focus
+   * to the page's name, so the next Tab goes on into that page, and the list it was picked from keeps no ring.
+   */
+  function reveal(pageId, { focus = false } = {}) {
     if (prefs.pages && !prefs.pages.has(pageId) && data.pages.some((p) => p.id === pageId)) {
       prefs.pages = new Set([...prefs.pages, pageId]);
       changed();
@@ -881,6 +880,7 @@ export function createCanvas({ ctx, prefs, tools = [], onSelect, onPart, onHover
     const r = rows.get(pageId)?.el;
     if (!r) return;
     scroll.scrollTo({ top: Math.max(0, r.offsetTop - heads.offsetHeight - 8), behavior: reducedMotion() ? 'auto' : 'smooth' });
+    if (focus) r.querySelector('.ly-rn')?.focus({ preventScroll: true });
   }
 
   // ---------- keys ----------

@@ -6,7 +6,7 @@ Last updated 2026-12-03.
 
 ## Now
 
-- [ ] Layout step: view states always under the page heading; no scenario numbers, filter or blur on the canvas (sidequest running).
+Nothing is being built right now.
 
 ## Prove with real agents
 
@@ -46,6 +46,9 @@ Tested with stand-in agents only. One real feature from brief to build would cov
 - [ ] Exporting the interface profile into the code writes it to the first code folder only.
 - [ ] A code folder that sits in the middle of a larger repository counts as not under git (build rule 1).
 - [ ] Removing the first code folder leaves Playout's own files where they are. The project does not move.
+- [ ] Layout: a device's pose picker says "Target pose" beside the poses the feature ships in, and nothing on screen says what that means.
+- [ ] Layout: each part in the right pane shows its id and kind (for example cancel-habit, nav-item). Agents and comments use them; a person reading the pane has no use for them.
+- [ ] Layout: the page list marks the page at the top of the canvas. After a jump to a frame lower down, the list can still mark the page above it.
 
 ## Kept as built, open to change
 
@@ -57,6 +60,8 @@ Each was a judgment call the owner was told about or may want to revisit.
 - The allowance reason stays visible, already filled in.
 - An empty request box turns yellow when its button is pressed, not when it opens.
 - Each device on the Layout canvas starts on its target pose.
+- Layout shows routes such as /habits/new?case=weekly on the canvas and in the page list only when the feature ships to the web. For apps, the right pane keeps the route as the screenshot link.
+- Layout names the spec's scenarios in the right pane only: for the whole layout, where each one is drawn (a press selects that frame); for a selected frame, the ones it shows. No numbers.
 - Layout at phone width: one row of controls, with what each frame shows, the guides and the component library in a View menu; zoom floats in the corner of the canvas; a page fills the canvas height and the canvas pans sideways to the other devices; the pane under the canvas takes 30% of the height on this step only.
 - Decide: Given and When use the same screen, arrows step through Givens, and the Ask card stays open until Esc or ×.
 - A layout comment's pin stays after the drawing changes.
@@ -71,6 +76,7 @@ Each was a judgment call the owner was told about or may want to revisit.
 
 ## Done recently
 
+- Layout reads as pages and their states. A page's states sit on their own line under its name, so switching states moves nothing in the heading. The scenario numbers, the filter they turned on and the faded, blurred pages are gone. Coming from a scenario in the Spec lands on the page and state that shows it, with the rest of the canvas as normal. Guides show only when Guides is on (iPhone Duo in Vertical controls drew them over the sheet's Save button by itself). Picking a page in the list leaves no ring on it, and the list says "built app captured" in words in place of a dot. Seen at 1600 and 390 wide.
 - The Layout check measures only the devices and screen sizes the feature ships, and its words name them (a web-only feature hears about clicking, 24 × 24 px in a web browser).
 - Layout at phone width: the drawing gets most of the screen and about twice the zoom it had, and every control is still reachable from the bar above it.
 - Layout and per-feature devices seen together in an app that ships to iPhone and the web: Add and Leave out in the Devices menu work for the lead seat at 1600 and 390 wide. The spec names devices instead of ids like web/laptop.

@@ -184,7 +184,7 @@ function foldHTML(T,S,fill,o){
 }
 function chainArc(start,pts){const out=[];let p=start;pts.forEach(q=>{out.push(['corner',p,q]);p=q});return out}
 function root(T,S,o,kind,w,h,extra,inner){
-  return `<div class="dv ${kind} dv-t-${T.id} dv-s-${S.id}${extra?' '+extra:''}${o.guides?' dv-guides':''}${o.cls?' '+o.cls:''}" data-k="root" data-dv-kind="${kind}" data-dv-target="${T.id}" data-dv-state="${S.id}" data-dv-opts='${JSON.stringify({guides:!!o.guidesAsked,pad:o.padAsked,cls:o.cls||''})}' style="width:${w}em;height:${h}em">${inner}</div>`;
+  return `<div class="dv ${kind} dv-t-${T.id} dv-s-${S.id}${extra?' '+extra:''}${o.guides?' dv-guides':''}${o.cls?' '+o.cls:''}" data-k="root" data-dv-kind="${kind}" data-dv-target="${T.id}" data-dv-state="${S.id}" data-dv-opts='${JSON.stringify({guides:!!o.guidesAsked,poseGuides:o.poseGuides,pad:o.padAsked,cls:o.cls||''})}' style="width:${w}em;height:${h}em">${inner}</div>`;
 }
 
 /* =====================================================================
@@ -913,7 +913,7 @@ function sizeOf(T,S,pad){
 }
 function norm(T,S,opts){
   const o=Object.assign({},opts||{});o.guidesAsked=!!o.guides;o.padAsked=o.pad;
-  o.guides=!!o.guides||!!S.guides;o.pad=typeof o.pad==='number'?o.pad:defPad(T);return o;
+  o.poseGuides=o.poseGuides!==false;o.guides=!!o.guides||(o.poseGuides&&!!S.guides);o.pad=typeof o.pad==='number'?o.pad:defPad(T);return o;
 }
 function renderTarget(T,S,fill,opts){
   const o=norm(T,S,opts);
@@ -992,7 +992,7 @@ function morph(o,n){
 }
 function setState(el,tid,sid,fill,opts){
   if(!el)return null;
-  if(!opts){try{const p=JSON.parse(el.getAttribute('data-dv-opts')||'{}');opts={guides:p.guides,cls:p.cls};if(typeof p.pad==='number')opts.pad=p.pad}catch(e){opts={}}}
+  if(!opts){try{const p=JSON.parse(el.getAttribute('data-dv-opts')||'{}');opts={guides:p.guides,poseGuides:p.poseGuides,cls:p.cls};if(typeof p.pad==='number')opts.pad=p.pad}catch(e){opts={}}}
   const t=document.createElement('template');t.innerHTML=render(tid,sid,fill,opts);
   const n=t.content.firstElementChild;
   if(el.getAttribute('data-dv-target')===tid&&el.getAttribute('data-dv-kind')===n.getAttribute('data-dv-kind'))morph(el,n);

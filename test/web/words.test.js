@@ -59,9 +59,9 @@ test('a borrowed sheet, alert or dialog over another screen says only that much 
   const col = { device: 'iPhone Duo' };
   const under = { name: 'Groceries' };
   const note = (raw, from = sameAs) => wireNote({ raw, sameAs: from, under: raw.over ? under : null }, col);
-  assert.equal(note({ over: 'list', sheet: {} }), 'Sheet as on iPhone 17 (Portrait), over Groceries as drawn here');
-  assert.equal(note({ over: 'list', alert: {} }), 'Alert as on iPhone 17 (Portrait), over Groceries as drawn here');
-  assert.equal(note({ over: 'list', alert: { style: 'dialog' } }), 'Dialog as on iPhone 17 (Portrait), over Groceries as drawn here');
+  assert.equal(note({ over: 'list', sheet: {} }), "Sheet copied from iPhone 17 (Portrait), over this device's Groceries");
+  assert.equal(note({ over: 'list', alert: {} }), "Alert copied from iPhone 17 (Portrait), over this device's Groceries");
+  assert.equal(note({ over: 'list', alert: { style: 'dialog' } }), "Dialog copied from iPhone 17 (Portrait), over this device's Groceries");
   assert.equal(note({ over: 'list', alert: { style: 'dialog' } }, null), 'Dialog over Groceries');
   assert.equal(note({ body: [] }), 'Same as iPhone 17');
   assert.equal(wireNote({ raw: { body: [] }, sameAs, under: null }, col, { long: true }), 'Same as iPhone 17 (Portrait)');

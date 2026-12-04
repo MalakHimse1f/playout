@@ -2,7 +2,8 @@
 // they pick, each page in the state picked in its heading, or in every state. No second board, no 3D poses tab, no
 // close-up to page through, no scenario filter beside it. Every drawing on the canvas takes a comment, in any pose and
 // any state, and a comment on a pose or a state that is not on show is counted where that pose or state is picked.
-// Devices have poses; pages have states.
+// Devices have poses; pages have states. A page's states sit on their own line under its name, so picking one never
+// moves the name. The spec's scenarios are named in words in the right pane, never as numbers, a filter or a fade.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
@@ -112,4 +113,36 @@ test('every frame on the canvas takes a comment, in any pose and any state', () 
   assert.match(comments, /wireForPose\(data\.layout, entry, target, state\)/);
   assert.doesNotMatch(comments, /countOnly: true/, 'no frame of Layout is too small to pin');
   assert.doesNotMatch(comments, /data\.all\.find/, 'a pose need not be a target state to take a comment');
+});
+
+test('a page heading keeps its name on one line and its states on the next, so a state never moves the name', () => {
+  const canvas = read('layout/canvas.js');
+  assert.match(canvas, /h\('div\.ly-rh',\s*h\('div\.ly-rt',[\s\S]*?\),\s*stateSeg\(page, screens\)\);/, 'the states follow the name line, never inside it');
+  const css = fs.readFileSync(new URL('../../src/web/css/layout.css', import.meta.url), 'utf8');
+  assert.match(css, /\.ly-rh \{[^}]*flex-direction: column/);
+});
+
+test('no scenario numbers, filter, chip or fade on the canvas or the page list', () => {
+  const canvas = read('layout/canvas.js'), step = read('steps/layout.js');
+  for (const gone of [/ly-covers/, /faint/, /ly-chip/, /data\.scenario/, /covers\(/]) assert.doesNotMatch(canvas, gone, `canvas still has ${gone}`);
+  for (const gone of [/pickScenario/, /prefs\.scenario/, /Numbers are scenarios/, /\.dimmed/, /Scenario \$\{/]) assert.doesNotMatch(step, gone, `step still has ${gone}`);
+  const css = fs.readFileSync(new URL('../../src/web/css/layout.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(css, /blur\(1px\)|\.faint|\.ly-chip|\.dimmed/);
+  // the scenarios a frame shows are still there, in words, and a scenario still leads to the frame that shows it
+  assert.match(read('layout/inspect.js'), /'Scenarios drawn here'/);
+  assert.doesNotMatch(read('layout/inspect.js'), /h\('i\.num'/);
+  assert.match(step, /'Where each scenario is drawn'/);
+  assert.match(step, /selectAsked\(\{ screen: x\.id \}\)/);
+});
+
+test('guides show on the canvas only when Guides is on, and app routes stay out of the canvas', () => {
+  const canvas = read('layout/canvas.js');
+  assert.equal((canvas.match(/poseGuides: false/g) ?? []).length, 3, 'every frame on the canvas asks the kit not to add guides of its own');
+  assert.match(canvas, /web \? h\('code', all \? page\.path : screens\[0\]\.route\) : null/);
+  assert.match(read('steps/layout.js'), /addresses\(\) \? p\.path : null/);
+});
+
+test('picking a page in the list moves the focus to that page, so the list keeps no ring', () => {
+  assert.match(read('steps/layout.js'), /canvas\.reveal\(p\.id, \{ focus: true \}\)/);
+  assert.match(read('layout/canvas.js'), /r\.querySelector\('\.ly-rn'\)\?\.focus\(\{ preventScroll: true \}\)/);
 });

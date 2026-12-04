@@ -93,13 +93,13 @@ const liveFrames = new WeakMap();
  * Mounts or updates a live 3D device frame in place via DV.setState so the hardware
  * folds and turns smoothly in 3D when the pose changes. Returns the .dv element.
  */
-export function morphFrame(host, layout, entry, target, state, { guides = false } = {}) {
+export function morphFrame(host, layout, entry, target, state, { guides = false, poseGuides = true } = {}) {
   const key = `${entry.id}/${target}/${state}`;
   const previous = liveFrames.get(host) === key ? libraryEntryKeys(host) : undefined;
   liveFrames.set(host, key);
   const res = wireForPose(layout, entry, target, state);
   const fill = poseFill(target, state, res.wire, { unused: res.unused, ...componentPaint(layout, target), library: screenLibrary(layout, entry, target) });
-  const dvOpts = { guides: Boolean(guides) };
+  const dvOpts = { guides: Boolean(guides), poseGuides };
   const existing = host.querySelector(':scope > .dv');
   if (existing) {
     try {
@@ -126,11 +126,11 @@ export function morphFrame(host, layout, entry, target, state, { guides = false 
  * Flat screen element with the display's true outline (per-corner radii, solid camera/island,
  * system chrome, fold region, optional safe/reserved guides). Never in perspective.
  */
-export function flatFrame(layout, entry, target, state, em, { cls = '', guides = false } = {}) {
+export function flatFrame(layout, entry, target, state, em, { cls = '', guides = false, poseGuides = true } = {}) {
   const el = h(`div.lx-flat${cls ? `.${cls}` : ''}`, { style: { fontSize: `${em}px` }, attrs: { 'aria-hidden': 'true' } });
   const res = wireForPose(layout, entry, target, state);
   try {
-    const rendered = renderFlatScreen(target, state, res.wire, { guides, unused: res.unused, ...componentPaint(layout, target), library: screenLibrary(layout, entry, target) });
+    const rendered = renderFlatScreen(target, state, res.wire, { guides, poseGuides, unused: res.unused, ...componentPaint(layout, target), library: screenLibrary(layout, entry, target) });
     el.innerHTML = rendered.html;
     el.dataset.w = String(rendered.W);
     el.dataset.h = String(rendered.H);
