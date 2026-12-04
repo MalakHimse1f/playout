@@ -1,6 +1,6 @@
 # Repository format: one backlog and one Playout project in a repository
 
-**Status: PROPOSED (PL-049). Not agreed.** Nothing here is in force until Lane agrees and the phone app and ShapeShiftr2 confirm they can follow it. No code, checker or file in either repository changes because of this draft. Sources read: ShapeShiftr2 `BACKLOG.md` and `work/check.mjs` (read only), Playout `BACKLOG.md`, `work/check.mjs`, PL-049, PL-050, PL-056, `docs/ARCHITECTURE.md` and `src/core/record.js` (merged PL-048). Two read-only reviews (backlog half, project-files half) and ShapeShiftr2's checker run on disposable copies informed this revision. Words in capitals (MUST, SHOULD) bind a client only after agreement.
+**Status: PROPOSED (PL-049). Lane decided four policy choices (section 14); the contract as a whole is not yet agreed.** Nothing here is in force until Lane agrees and the phone app confirms it can follow it. No code, checker or file in either repository changes because of this draft. Sources read: ShapeShiftr2 `BACKLOG.md` and `work/check.mjs` (read only), Playout `BACKLOG.md`, `work/check.mjs`, PL-049, PL-050, PL-056, `docs/ARCHITECTURE.md` and `src/core/record.js` (merged PL-048). Two read-only reviews (backlog half, project-files half) and ShapeShiftr2's checker run on disposable copies informed this revision. Words in capitals (MUST, SHOULD) bind a client only after agreement.
 
 ## 1. Principles
 
@@ -75,7 +75,7 @@ Decided: 2026-12-04
 
 - `Choice: Other` says the answer is the person's own words. `Own answer:` is followed by the text on lines indented four spaces. Blank lines inside are kept. The text is stored exactly as written (any characters, any language, a lone `A`, the word `Decided:`), and a reader never trims, wraps, or truncates it. A custom answer has no `Note:` (the words say it all, as in Playout's merged PL-048).
 - Option letters are single capitals, so `Other` never collides with an option.
-- Open problem: both repositories' checkers reject an em dash anywhere in a file, so a person's own words containing one would make the repository invalid. Until Lane decides (section 14), a writer refuses to save such text rather than change the person's words.
+- Open problem: both repositories' checkers reject an em dash anywhere in a file, so a person's own words containing one would make the repository invalid. Lane decided (section 14) that the checkers skip answer text; until a repository's checker does, its writer refuses to save such text rather than change the person's words.
 - Alternative considered: indented continuation lines straight after `Choice:` with no discriminator. It passes both checkers unchanged but cannot tell own words `B` from option B, so a writer would have to refuse a single-letter own answer.
 - Compatibility: ShapeShiftr2's checker accepts `Choice: Other` today (it only tests single-letter choices) and ignores the `Own answer:` lines, but a viewer that does not know the discriminator may not show the words (not checked for ShapeShiftr2's backlog viewer). So a repository adopts custom answers only by declaring it (section 4), after its viewer and checker read the discriminator.
 - Without that declaration a client does not write `Other`. A legacy `Choice:` that is a single letter not listed, or free text of any other kind, is shown as "unrecognized answer" with its exact text. It is never resolved to an option and never rewritten.
@@ -229,11 +229,15 @@ Feature link and portable folders:
 - Cross-run on disposable copies: Playout's checker on ShapeShiftr2 data gives 21 errors (decisions folders, extra item sections, "No UI change: ..." wording, an "Enter steps" heading mistaken for a Steps heading). ShapeShiftr2's checker on Playout data gives 7 (items whose question is inline, with no `decisions/`). Playout's stricter house rules stay local; other readers do not enforce them.
 - Playout: its checker accepts only the three Open-era statuses and rejects unexpected entries in an item folder, so it would need the shared status set and `decisions/`. Its own backlog keeps its labels until its owner approves.
 
-## 14. For Lane to decide
+## 14. Decided and still open
 
-1. **Lifecycle for shared projects.** Recommended: the six ShapeShiftr2 statuses with finished rows kept until the owner archives, declared in "How this works"; legacy `Open` reads as `Queued`. Alternative: keep Playout's delete-on-pass for every project.
-2. **Custom answers.** Recommended: `Choice: Other` with an indented `Own answer:` body, adopted per repository only when its viewer and checker declare it. Decide with it how an em dash in a person's own words is handled: recommended, both checkers skip the `Choice:`, `Own answer:` and `Note:` text; otherwise the writer refuses such text. Alternative: keep free-text `Choice:` and accept that text equal to a letter is ambiguous and multi-line is impossible.
+Lane decided on 2026-12-04:
 
-Smaller open points (recommendation first): never commit `out/`; an imported unstarted item may use a light shape without Gherkin until someone starts it (PL-056 and both checkers need that); one `.playout/` in the primary repository for several folders (with PL-029, PL-030); which viewer ShapeShiftr2 means, since its Backlog app is halted; people and agents commit `.playout/`, never Playout.
+1. **Lifecycle for shared projects:** the six ShapeShiftr2 statuses, finished rows kept until the owner archives, declared in "How this works"; legacy `Open` reads as `Queued`. An existing repository keeps its own labels until its owner approves a migration.
+2. **Custom answers:** `Choice: Other` with an indented `Own answer:` body, adopted per repository only when its checker declares it.
+3. **Em dash in own words:** each repository's checker skips the `Choice:`, `Own answer:` and `Note:` text, which is stored exactly as written. Until a repository's checker does so, its writer refuses such text.
+4. **ShapeShiftr2 checker:** its orchestrator may change `work/check.mjs` (header-based table reading with an optional `Area`, `Choice: Other` with `Own answer:`, the em dash skip). Playout's checker gets the same changes in PL-050.
 
-External clients must implement the discriminator and the repository's own semantics before they write either. Agreement on this draft is not implied by committing it.
+Still open, each with a recommendation (agreement on the contract as a whole is still Lane's): never commit `out/`; an imported unstarted item may use a light shape without Gherkin until someone starts it (PL-056 and both checkers need that); one `.playout/` in the primary repository for several folders (with PL-029, PL-030); people and agents commit `.playout/`, never Playout. ShapeShiftr2's viewer is parked and no longer a reader of `Choice:`.
+
+External clients must implement the discriminator and the repository's own semantics before they write either.
