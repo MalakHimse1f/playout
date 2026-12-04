@@ -16,8 +16,8 @@ export function draftsFor(project) {
     drafts.set(project.id, d);
   }
   d.settings.sync(project.settings);
-  d.files['PROJECT.md'].sync(project.projectMd);
-  d.files['AGENTS.md'].sync(project.teamMd);
+  d.files['PROJECT.md'].sync(project.projectMd, project.revisions?.['PROJECT.md']);
+  d.files['AGENTS.md'].sync(project.teamMd, project.revisions?.['AGENTS.md']);
   return d;
 }
 
@@ -186,7 +186,11 @@ function fileDraft(project, name) {
     crlf: String(source ?? '').includes('\r\n'),
     base: lf(source),
     text: lf(source),
+    // The revision (SHA-256 of the file's bytes) the text in `base` was read at: what a save names, so a file
+    // changed since, by a byte as small as a line ending, is never written over (section 6).
+    rev: project.revisions?.[name],
     theirs: null, // what is on disk, when it changed under an edit
+    theirsRev: undefined,
     saving: false,
     error: null,
     saved: null, // { before, after, at }
@@ -200,6 +204,7 @@ function fileDraft(project, name) {
       bus.tell('type');
     },
     discard() {
+      if (d.theirs !== null) d.rev = d.theirsRev;
       d.base = d.theirs ?? d.base;
       d.text = d.base;
       d.theirs = null;
@@ -209,21 +214,29 @@ function fileDraft(project, name) {
     },
     /** Keeps my text: the next save replaces what is on disk. */
     keepMine() {
+      if (d.theirs !== null) d.rev = d.theirsRev;
       d.base = d.theirs ?? d.base;
       d.theirs = null;
       d.error = null;
       bus.tell('state');
     },
-    sync(source) {
+    sync(source, rev) {
       const disk = lf(source);
-      if (disk === d.base) { if (d.theirs !== null) { d.theirs = null; bus.tell('state'); } return; }
+      const moved = rev !== undefined && rev !== d.rev; // the bytes changed, if not the text as shown
+      if (disk === d.base && !(moved && d.dirty())) {
+        if (moved) d.rev = rev;
+        if (d.theirs !== null) { d.theirs = null; bus.tell('state'); }
+        return;
+      }
       d.crlf = String(source ?? '').includes('\r\n');
       if (!d.dirty() || disk === d.text) {
         d.base = d.text = disk;
+        d.rev = rev ?? d.rev;
         d.theirs = null;
         bus.tell('disk');
-      } else if (disk !== d.theirs) {
+      } else if (disk !== d.theirs || moved) {
         d.theirs = disk;
+        d.theirsRev = rev;
         bus.tell('state');
       }
     },
@@ -235,14 +248,15 @@ function fileDraft(project, name) {
       bus.tell('state');
       try {
         const fresh = await api.project(project.id);
-        d.sync(name === 'PROJECT.md' ? fresh.projectMd : fresh.teamMd);
+        d.sync(name === 'PROJECT.md' ? fresh.projectMd : fresh.teamMd, fresh.revisions?.[name]);
         if (d.theirs !== null) { d.error = `${name} changed on disk. Choose which version to keep.`; return false; }
         if (!d.dirty()) return true;
         const before = d.base;
         const after = d.text;
         const text = d.crlf ? after.replace(/\n/g, '\r\n') : after;
-        const reply = await api.writeProjectFile(project.id, name, text, saveRequest(d, { base: fresh.revision, note: d.note }, text));
+        const reply = await api.writeProjectFile(project.id, name, text, saveRequest(d, { base: d.rev ?? fresh.revision, note: d.note }, text));
         d.base = after;
+        d.rev = reply.revisions?.[name] ?? d.rev;
         d.saved = { before, after, receipt: reply.receipt?.id, at: Date.now() };
         d.note = '';
         await actions.openProject(project.id, { quiet: true });

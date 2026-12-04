@@ -46,6 +46,12 @@ const post = (url, body = {}) => request('POST', url, body);
 const put = (url, body) => request('PUT', url, body);
 
 /** Generates an idempotency request ID for mutating calls. */
+/**
+ * The precondition of a write to one of a project's files (docs/REPOSITORY-FORMAT.md section 6): the revision of that
+ * file as last read (the SHA-256 of its bytes), and a request id, so a newer file is never written over.
+ */
+export const fileBase = (project, name, prefix = 'save') => ({ base: project.revisions?.[name] ?? project.revision, requestId: newRequestId(prefix) });
+
 export function newRequestId(prefix = 'req') {
   const rand = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
     ? crypto.randomUUID()

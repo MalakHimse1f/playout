@@ -51,9 +51,10 @@ test('folders change later in playout.json, held to the same rules, and a visito
   assert.deepEqual(before.folders.map((f) => [f.label, f.path]), [[path.basename(dir), '.']], 'an older "repo" reads as one folder named after it');
 
   const { repo: _, ...rest } = before.settings;
-  const inside = await put({ ...rest, folders: [{ label: 'app', path: '.' }, { label: 'src', path: path.join(dir, '.playout') }] });
+  fs.mkdirSync(path.join(api, 'src'), { recursive: true });
+  const inside = await put({ ...rest, folders: [{ label: 'app', path: '.' }, { label: 'API', path: api }, { label: 'src', path: path.join(api, 'src') }] });
   assert.equal(inside.status, 400);
-  assert.match(inside.json.error, /src is inside app/);
+  assert.match(inside.json.error, /src is inside API/);
   const gone = await put({ ...rest, folders: [{ label: 'app', path: '.' }, { label: 'API', path: path.join(api, 'nope') }] });
   assert.match(gone.json.error, /There is no folder/);
   const saved = await put({ ...rest, folders: [{ label: 'app', path: '.' }, { label: 'API', path: api }] });

@@ -45,8 +45,19 @@ export const specKitDir = (ctx) => path.join(featureDir(ctx.projectDir, ctx.feat
 /** Where Spec Kit's agent works: this Mac's only. */
 export const specKitWorkDir = (ctx) => path.join(localFeatureDir(ctx.projectDir, ctx.featureId), 'speckit');
 
-function prepare(ctx) {
+/**
+ * A fresh checkout has Spec Kit's canonical spec.md and clarify.json and none of its working files: the commands and
+ * the context are written again (docs/REPOSITORY-FORMAT.md section 5, regenerable). Nothing when it never ran.
+ */
+export function restoreSpecKit(ctx) {
+  const canonical = specKitDir(ctx);
+  if (!['spec.md', 'clarify.json'].some((name) => fs.existsSync(path.join(canonical, name)))) return;
   const dir = specKitWorkDir(ctx);
+  if (['commands/specify.md', 'commands/clarify.md', 'context.md'].every((rel) => fs.existsSync(path.join(dir, rel)))) return;
+  workFiles(ctx, dir);
+}
+
+function workFiles(ctx, dir) {
   fs.mkdirSync(path.join(dir, 'commands'), { recursive: true });
   fs.mkdirSync(path.join(dir, '.specify', 'templates'), { recursive: true });
   for (const name of ['specify.md', 'clarify.md']) fs.copyFileSync(path.join(VENDOR, 'commands', name), path.join(dir, 'commands', name));
@@ -54,6 +65,11 @@ function prepare(ctx) {
   writeFileAtomic(path.join(dir, 'brief.md'), `${ctx.record.brief.text.trim()}\n`);
   const { project } = ctx;
   writeFileAtomic(path.join(dir, 'context.md'), [`# ${project.settings.name}`, project.projectMd, '# How this team wants specs made', project.teamMd].filter(Boolean).join('\n\n'));
+}
+
+function prepare(ctx) {
+  const dir = specKitWorkDir(ctx);
+  workFiles(ctx, dir);
   fs.rmSync(path.join(dir, 'spec.md'), { force: true });
   return dir;
 }

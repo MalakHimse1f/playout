@@ -2,7 +2,7 @@
 
 import { markChanged } from '../live.js';
 import { TEMPLATE_PATH } from '/core/validate.js';
-import { api } from '../api.js';
+import { api, fileBase } from '../api.js';
 import { actions, getState, select } from '../state.js';
 import { topBar, seatControl, stateBlock, skeleton } from '../chrome.js';
 import { formPicker } from '../controls.js';
@@ -298,11 +298,12 @@ async function startFrom(project, from) {
   const template = theirs.playbook?.template;
   if (template && !Object.hasOwn(BUILTIN_TEMPLATES, template)) {
     const name = typeof theirs.templateText === 'string' ? templateCopy(template) : null;
-    if (name) await api.writeTemplate(project.id, name, theirs.templateText);
+    if (name) await api.writeTemplate(project.id, name, theirs.templateText, fileBase(await api.project(project.id), name, 'from'));
     else left = `${source.name} names a spec template, ${templateName(template)}, that it has no file for. The new project writes with ${templateName('gwt')}.`;
     settings.playbook = { ...theirs.playbook, template: name ?? 'gwt' };
   }
-  if (source.teamMd?.trim()) await api.writeProjectFile(project.id, 'AGENTS.md', source.teamMd);
-  await api.writeProjectFile(project.id, 'playout.json', fileText(settings));
+  // Each write names its own file's revision as the new project was read: a write of one file does not change another's.
+  if (source.teamMd?.trim()) await api.writeProjectFile(project.id, 'AGENTS.md', source.teamMd, fileBase(project, 'AGENTS.md', 'from'));
+  await api.writeProjectFile(project.id, 'playout.json', fileText(settings), fileBase(project, 'playout.json', 'from'));
   return left;
 }

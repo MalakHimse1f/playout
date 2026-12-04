@@ -13,7 +13,7 @@ import { modeFor, singleAutoStop } from '../core/single-slice.js';
 import { kitMetadata, kitReference, projectKitPins, resolveKit } from './component-kits.js';
 import { drawPictures, folders, wiresKey, writeScreensManifest } from './review.js';
 import { readSpecKit } from './prompt.js';
-import { runSpecKit } from './speckit.js';
+import { restoreSpecKit, runSpecKit } from './speckit.js';
 import { RECORD_STAGES, actor, emit, openContext, routeFor, runStage, update, useCore } from './stage.js';
 import { estimateOwnAnswers } from './estimate.js';
 import { briefTitle, freeFeatureId, featureDir, listFeatures, localFeatureDir, readJson, readProject, readRecord, readText, saveRecord, writeFileAtomic, writeJson } from './store.js';
@@ -256,6 +256,8 @@ export async function runPipeline(ctx, { from, to, auto = false } = {}) {
   return result;
 }
 
+const drawnKey = (ctx) => `${[wiresKey(ctx), ...[...filesUnder(folders(ctx).wires)].sort(([a], [b]) => a.localeCompare(b)).map(([rel, bytes]) => `${digest(bytes)} ${rel}`)].join('\n')}\n`;
+
 /** Every file under a folder with its bytes, by relative path: what an export may change. */
 function filesUnder(root) {
   const found = new Map();
@@ -285,10 +287,16 @@ export async function rebuildOutputs(dir, deps) {
     const out = path.join(featureDir(dir, id), 'out');
     const before = filesUnder(out);
     const ctx = openContext(dir, id, { deps });
-    // A fresh checkout has the tracked pictures and not this Mac's wires.key: the pictures stand, the key is written.
-    const key = path.join(folders(ctx).feature, 'wires.key');
-    if (ctx.record.stage.layout && [...before.keys()].some((rel) => /^wires\/[^/]+\.png$/.test(rel)) && !fs.existsSync(key)) writeFileAtomic(key, wiresKey(ctx));
+    // A fresh checkout has the tracked pictures and not this Mac's wires.key: they are drawn again and checked against
+    // the record (an edited one is put back, a missing one drawn). Where nothing can draw, they stay as tracked.
     await exportOutputs(ctx, { pictures: 'stale' });
+    const wires = folders(ctx).wires;
+    const tracked = [...before].filter(([rel]) => rel.startsWith('wires/'));
+    if (tracked.length && !fs.existsSync(path.join(folders(ctx).feature, 'wires.key'))) {
+      fs.rmSync(wires, { recursive: true, force: true });
+      for (const [rel, bytes] of tracked) writeFileAtomic(path.join(out, rel), bytes);
+    }
+    restoreSpecKit(ctx);
     const after = filesUnder(out);
     if (after.size !== before.size || [...after].some(([rel, bytes]) => !before.get(rel)?.equals(bytes))) rebuilt.push(id);
   }
@@ -346,11 +354,11 @@ export async function exportOutputs(ctx, { pictures = true } = {}) {
   if (record.stage.layout && (!concept || prototype)) writeScreensManifest(ctx);
   if (record.stage.layout && pictures && (!concept || prototype)) {
     // 'stale' draws only when what the pictures are drawn from changed since they were last drawn.
-    const key = wiresKey(ctx);
+    // The key names what they were drawn from and every picture's bytes: a picture edited or deleted since is drawn again.
     const drawn = path.join(folders(ctx).feature, 'wires.key');
-    if (pictures !== 'stale' || !fs.existsSync(file('wires')) || readText(drawn) !== key) {
+    if (pictures !== 'stale' || !fs.existsSync(file('wires')) || readText(drawn) !== drawnKey(ctx)) {
       fs.rmSync(drawn, { force: true });
-      if ((await drawPictures(ctx))?.ok) writeFileAtomic(drawn, key);
+      if ((await drawPictures(ctx))?.ok) writeFileAtomic(drawn, drawnKey(ctx));
     }
   }
   for (const hook of EXPORT_HOOKS.values()) {

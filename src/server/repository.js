@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import {
-  BacklogRefused, answerDecision, decisionNumber, declarationsOf, inlineQuestions, openDecisions, parseBacklog, parseDecision, patchStatus, statusRole,
+  BacklogRefused, answerDecision, decisionNumber, declarationsOf, inlineQuestions, isLightItem, openDecisions, parseBacklog, parseDecision, patchStatus, statusRole,
 } from '../core/backlog.js';
 import { PROJECT_GITATTRIBUTES, PROJECT_GITIGNORE, classifyProjectFile } from '../core/project-files.js';
 import { registerCliCommand, unregisterCliCommand } from './cli.js';
@@ -63,13 +63,16 @@ export function writeRevised(projectDir, file, base, next, { draft } = {}) {
 
 /** The folder whose backlog is meant: the one labeled `repo`, else the project's own folder (the primary repository). */
 export function backlogFolder(project, repo) {
+  const own = project.folders.find((f) => f.dir === project.dir);
+  const primary = { label: own?.label ?? path.basename(project.dir), dir: project.dir };
   if (repo !== undefined && repo !== null && repo !== '') {
     const folder = project.folders.find((f) => f.label === repo);
+    // The primary's label, as a backlog read gave it, names the primary even when no folder is the project folder.
+    if (!folder && repo === primary.label) return primary;
     if (!folder) fail(404, `This project has no folder labeled "${repo}".`);
     return { label: folder.label, dir: folder.dir };
   }
-  const own = project.folders.find((f) => f.dir === project.dir);
-  return { label: own?.label ?? path.basename(project.dir), dir: project.dir };
+  return primary;
 }
 
 const backlogFile = (folder) => path.join(folder.dir, 'BACKLOG.md');
@@ -183,6 +186,11 @@ export function setStatus(projectDir, repo, id, from, to) {
     // Every row has its folder (section 2): a row without one is fixed first, never given a status.
     if (ITEM_ID.test(id ?? '') && !fs.statSync(itemDir(folder, id), { throwIfNoEntry: false })?.isDirectory()) {
       fail(409, `${id} has no folder work/${id}/ in ${folder.label}. Add it before changing the status.`, { reason: 'missing-folder' });
+    }
+    // A light imported item is valid only while it waits (Lane's decision 6): it starts once item.md has its full form.
+    const vocabulary = parseBacklog(file.text).vocabulary;
+    if (statusRole(vocabulary, to) !== 'waiting' && isLightItem(readText(path.join(itemDir(folder, id), 'item.md')))) {
+      fail(409, `${id} is still in the light shape of an imported item (Source and Desired behavior). Write its full form in work/${id}/item.md before moving it to ${to}.`, { reason: 'light' });
     }
     let next;
     // Needs decision holds exactly while the item has an open question: looked at here, inside the lock.

@@ -16,7 +16,8 @@ export function classifyProjectFile(rel) {
     return 'local'; // local.json, playbook-invites.json, requests.json and anything unclassified
   }
   const [top, second] = parts;
-  if (top === 'kits' || top === 'reports' || top === 'updates') return 'canonical';
+  if (top === 'kits') return 'canonical';
+  if (top === 'reports' || top === 'updates') return parts.length === 2 && name.endsWith('.md') ? 'canonical' : 'local';
   if (top === 'templates') return parts.length === 2 && name.endsWith('.md') ? 'canonical' : 'local';
   if (top === 'profile') {
     if (p === 'profile/current.json' || p === 'profile/AGENTS-interface.md' || second === 'revisions') return 'canonical';
@@ -60,7 +61,11 @@ export const PROJECT_GITIGNORE = `# Written by Playout with your consent (docs/R
 !/playbook-roles.json
 !/kits/
 !/reports/
+/reports/*
+!/reports/*.md
 !/updates/
+/updates/*
+!/updates/*.md
 !/templates/
 /templates/*
 !/templates/*.md

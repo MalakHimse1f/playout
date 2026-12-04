@@ -75,16 +75,20 @@ export function settingsFolderProblem(root, settings, { known = [], full = false
   for (const f of list) {
     if ((mustExist || !had.has(f.dir)) && !isFolder(f.dir)) return `There is no folder ${f.dir} (${f.label}).`;
   }
-  return overlapProblem(list);
+  return overlapProblem(list, root);
 }
 
-/** Why folders ([{ label, dir }], full paths) overlap, or null: two that are one folder, or one inside another. */
-export function overlapProblem(list) {
+/**
+ * Why folders ([{ label, dir }], full paths) overlap, or null: two that are one folder, or one inside another. A
+ * folder inside the primary (`primary`, the project folder) is allowed: it is stored relative to it (section 9).
+ */
+export function overlapProblem(list, primary) {
+  const within = (child, parent) => inside(child, parent) && !(primary && same(parent, primary));
   for (const [i, a] of list.entries()) {
     for (const b of list.slice(i + 1)) {
       if (same(a.dir, b.dir)) return `${a.label} and ${b.label} are the same folder. Attach each folder once.`;
-      if (inside(b.dir, a.dir)) return `${b.label} is inside ${a.label}. Attach one or the other.`;
-      if (inside(a.dir, b.dir)) return `${a.label} is inside ${b.label}. Attach one or the other.`;
+      if (within(b.dir, a.dir)) return `${b.label} is inside ${a.label}. Attach one or the other.`;
+      if (within(a.dir, b.dir)) return `${a.label} is inside ${b.label}. Attach one or the other.`;
     }
   }
   return null;

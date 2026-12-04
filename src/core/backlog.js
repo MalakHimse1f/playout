@@ -154,7 +154,12 @@ export function parseBacklog(text) {
       const cells = cellsOf(lines[index].text);
       if (!cells) break;
       const row = { line: index, cells: {}, extra: {}, problems: [] };
-      if (cells.length !== columns.length) row.problems.push(`row has ${cells.length} cells, the header has ${columns.length}`);
+      // A row of another shape (a "|" in a title, a cell left out): which cell is which is not known, so the whole
+      // file is read only (section 6).
+      if (cells.length !== columns.length) {
+        row.problems.push(`row has ${cells.length} cells, the header has ${columns.length}`);
+        broken = true;
+      }
       columns.forEach((column, i) => {
         const value = cells[i]?.value ?? '';
         row.cells[column] = value;
@@ -179,6 +184,7 @@ export function parseBacklog(text) {
         broken = true;
       }
       if (row.id) seen.add(row.id);
+      if (cells.length !== columns.length) problems.push(`BACKLOG.md: the row of ${row.id ?? `line ${index + 1}`} has ${cells.length} cells, the header has ${columns.length}`);
       if (!row.title) row.problems.push('no title');
       rows.push(row);
     }
@@ -193,6 +199,15 @@ export function parseBacklog(text) {
   // A file Playout cannot read with certainty is shown as written and never patched.
   const readOnly = conflict || twice.length > 0 || broken;
   return { bom, conflict, readOnly, declarations, vocabulary, columns, header, rows, problems };
+}
+
+/**
+ * Whether an item.md is in the light shape of an imported item that has not started (Lane's decision 6): only the
+ * sections Source and Desired behavior, and no scenario. Valid only while the item waits.
+ */
+export function isLightItem(text) {
+  const item = String(text ?? '').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
+  return [...item.matchAll(/^## ([^\n]+)$/gm)].map((m) => m[1]).join('\n') === 'Source\nDesired behavior' && !item.includes('```gherkin');
 }
 
 /** The next unused ID: one more than the highest ever used, `used` including deleted ones (folders, Git). */
@@ -343,6 +358,7 @@ export function parseDecision(text, name = '', { customAnswers = false } = {}) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(answer.decided ?? '')) problems.push('Decided but no "Decided: YYYY-MM-DD" line');
     if (answer.choice && answer.decided) {
       if (answer.choice === 'Other') {
+        if (answer.note !== null) problems.push('a custom answer has no "Note:" line: the words say it all');
         if (answer.own !== null && answer.own.trim()) outcome = 'own';
         else if (customAnswers) problems.push('Choice Other needs "Own answer:" then a body indented four spaces');
         else outcome = 'unrecognized';

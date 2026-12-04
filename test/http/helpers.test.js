@@ -10,7 +10,20 @@ import { fakeAgent, fakeSheets, makeFeature, outputs, ownHome } from '../server/
 export const VISITOR_ADDRESS = '192.168.1.44';
 
 /** One request. `remote` stands in for the address the request comes from. */
-export function call(server, method, path, { body, raw, headers = {}, remote, cookie } = {}) {
+// A settings write names the revision it was read at (docs/REPOSITORY-FORMAT.md section 6): a test that sends none
+// reads it first, as a client does. `noBase: true` sends the write exactly as given.
+const SETTINGS_WRITE = /^\/api\/projects\/([^/]+)\/(?:files\/.+|setup\/apply)$/;
+export async function call(server, method, path, options = {}) {
+  const { body, noBase } = options;
+  const write = SETTINGS_WRITE.exec(path);
+  if (write && (method === 'PUT' || method === 'POST') && !noBase && body && typeof body === 'object' && !Array.isArray(body) && !('base' in body) && body.preview !== true) {
+    const read = await send(server, 'GET', `/api/projects/${write[1]}`, { remote: options.remote, cookie: options.cookie });
+    if (read.json?.revision) options = { ...options, body: { ...body, base: read.json.revision } };
+  }
+  return send(server, method, path, options);
+}
+
+function send(server, method, path, { body, raw, headers = {}, remote, cookie } = {}) {
   const { port } = server;
   const payload = raw ?? (body === undefined ? null : JSON.stringify(body));
   const sent = {

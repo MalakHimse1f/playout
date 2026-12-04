@@ -1,6 +1,7 @@
 // The repository format through the web server (docs/REPOSITORY-FORMAT.md, PL-050): two writers on one throwaway
 // repository, outside edits seen live, a fresh clone with an empty Playout home, and what Git is offered to track.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -12,7 +13,7 @@ import { liveHttpPackage } from '../../src/server/live.js';
 import { repositoryHttpPackage } from '../../src/server/repository.js';
 import { localFeatureDir, readProject, readRecord } from '../../src/server/store.js';
 import { commitSettings, prepareSettingsWrite } from '../../src/server/settings-log.js';
-import { tempDir, write } from '../server/helpers.js';
+import { fakeSheets, tempDir, write } from '../server/helpers.js';
 import { call, join, listen, serve, world, VISITOR_ADDRESS } from './helpers.test.js';
 
 const packages = [liveHttpPackage, repositoryHttpPackage];
@@ -159,7 +160,8 @@ test('a project committed by the contract and cloned to a Mac with an empty Play
   try {
     assert.deepEqual(fs.readdirSync(process.env.PLAYOUT_HOME), []);
     fs.rmSync(path.join(clone, '.playout', 'features', f, 'out', 'spec.md')); // a regenerable output to be rebuilt
-    const fresh = await serve(t, { deps: { packages, runAgent: () => { throw new Error('no agent runs on a restore'); } } });
+    // The same stand-in drawing as the first Mac: the restore draws every picture again to check it against the record.
+    const fresh = await serve(t, { deps: { packages, sheets: fakeSheets(), runAgent: () => { throw new Error('no agent runs on a restore'); } } });
     const added = await call(fresh, 'POST', '/api/projects', { body: { name: 'Clone', dir: clone } });
     assert.equal(added.status, 200, added.text);
     assert.equal(added.json.outcome, 'opened an existing project');
@@ -216,4 +218,32 @@ test('historical outputs: new ones go under $PLAYOUT_HOME, older ones stay in th
   assert.equal((await call(server, 'GET', `/files/${p}/${f}/review.json`)).text, '{"new":true}');
   assert.equal(fs.readFileSync(path.join(kept, 'review.json'), 'utf8'), '{"old":true}');
   assert.equal(fs.readFileSync(path.join(kept, 'shots', 'old.png'), 'utf8'), 'old');
+});
+
+test('a settings file is read with its revision, the SHA-256 of its bytes, and a write without it, or based on an older one, is refused', async (t) => {
+  const { server, p, dir } = await world(t);
+  const file = path.join(dir, '.playout', 'PROJECT.md');
+  const sha = (text) => createHash('sha256').update(text).digest('hex');
+  const read = (await call(server, 'GET', `/api/projects/${p}`)).json;
+  assert.equal(read.revisions['PROJECT.md'], sha(fs.readFileSync(file)));
+
+  const before = fs.readFileSync(file, 'utf8');
+  const blind = await call(server, 'PUT', `/api/projects/${p}/files/PROJECT.md`, { body: { text: 'Mine.\n' }, noBase: true });
+  assert.equal(blind.status, 400, blind.text);
+  assert.equal(blind.json.reason, 'no-base');
+  assert.equal((await call(server, 'PUT', `/api/projects/${p}/files/templates/ours.md`, { body: { text: '# {{title}}\n' }, noBase: true })).status, 400);
+  assert.equal(fs.readFileSync(file, 'utf8'), before);
+
+  // An editor changes only the line endings: the text reads the same, the bytes do not.
+  fs.writeFileSync(file, before.replace(/\n/g, '\r\n'));
+  const stale = await call(server, 'PUT', `/api/projects/${p}/files/PROJECT.md`, { body: { text: 'Mine.\n', base: read.revisions['PROJECT.md'] } });
+  assert.equal(stale.status, 409, stale.text);
+  assert.equal(stale.json.reason, 'stale');
+  assert.equal(fs.readFileSync(file, 'utf8'), before.replace(/\n/g, '\r\n'), 'the newer file is kept');
+
+  const fresh = (await call(server, 'GET', `/api/projects/${p}`)).json.revisions['PROJECT.md'];
+  const saved = await call(server, 'PUT', `/api/projects/${p}/files/PROJECT.md`, { body: { text: 'Mine.\n', base: fresh } });
+  assert.equal(saved.status, 200, saved.text);
+  assert.equal(fs.readFileSync(file, 'utf8'), 'Mine.\n');
+  assert.equal(saved.json.revisions['PROJECT.md'], sha('Mine.\n'));
 });

@@ -415,4 +415,12 @@ test('a rebuild checks every generated output against the record: a deleted orde
   fs.rmSync(path.join(out, 'wires'), { recursive: true, force: true });
   assert.deepEqual(await rebuildOutputs(dir, deps), [id]);
   assert.equal(fs.readFileSync(path.join(out, 'screens.json'), 'utf8'), screens);
+  // Where nothing can draw, a checkout's tracked drawings stay as they are, unchecked, with no key.
+  const pictures = fs.readdirSync(path.join(out, 'wires')).sort();
+  assert.ok(pictures.length);
+  fs.rmSync(path.join(featureDir(dir, id), 'wires.key'));
+  deps.sheets.renderWires = async () => { throw new Error('no browser'); };
+  await rebuildOutputs(dir, deps);
+  assert.deepEqual(fs.readdirSync(path.join(out, 'wires')).sort(), pictures);
+  assert.equal(fs.existsSync(path.join(featureDir(dir, id), 'wires.key')), false);
 });

@@ -76,6 +76,14 @@ test('a status write based on an older value is refused, and a row added meanwhi
   assert.throws(() => patchStatus(twice, 'SS-040', 'Needs decision', 'Queued'), (error) => error.fields.reason === 'invalid');
 });
 
+test('a row with more cells than the header (a "|" in a title) makes the whole file read only', () => {
+  const split = SHARED.replace('| Streak badge |', '| Streak | badge |');
+  const parsed = parseBacklog(split);
+  assert.ok(parsed.readOnly);
+  assert.ok(parsed.problems.some((problem) => /SS-042/.test(problem) && /cells/.test(problem)), parsed.problems.join('; '));
+  assert.throws(() => patchStatus(split, 'SS-040', 'Needs decision', 'Queued'), (error) => error.fields.reason === 'invalid');
+});
+
 test('next IDs and D-NN numbers count deleted ones and are never reused', () => {
   assert.equal(nextId('SS', 3, ['SS-040', 'SS-042']), 'SS-043', 'SS-041 stays unused');
   assert.equal(nextDecision(['D-01.md', 'D-03.md']), 'D-04');
@@ -262,4 +270,16 @@ test('the offered .gitignore tracks the order files and keeps anything else in o
   assert.ok(at('/features/*/out/orders/*') > at('!/features/*/out/orders/'));
   assert.ok(at('!/features/*/out/orders/*.md') > at('/features/*/out/orders/*'));
   assert.equal(classifyProjectFile('features/a/out/orders/snapshots/earlier.json'), 'historical');
+});
+
+test('reports and updates track their .md files only: anything else there stays local', () => {
+  for (const top of ['reports', 'updates']) {
+    assert.equal(classifyProjectFile(`${top}/2026-12-04-ss.md`), 'canonical');
+    for (const other of [`${top}/raw.json`, `${top}/shots/home.png`, `${top}/nested/a.md`]) assert.equal(classifyProjectFile(other), 'local', other);
+  }
+  const lines = PROJECT_GITIGNORE.split('\n');
+  for (const top of ['reports', 'updates']) {
+    assert.ok(lines.indexOf(`/${top}/*`) > lines.indexOf(`!/${top}/`));
+    assert.ok(lines.indexOf(`!/${top}/*.md`) > lines.indexOf(`/${top}/*`));
+  }
 });

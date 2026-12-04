@@ -11,7 +11,7 @@ import { test } from 'node:test';
 import { PROJECT_GITATTRIBUTES, PROJECT_GITIGNORE, classifyProjectFile, isTrackedProjectFile } from '../../src/core/project-files.js';
 import { exportOutputs, rebuildOutputs } from '../../src/server/pipeline.js';
 import { openContext } from '../../src/server/stage.js';
-import { addProject, listFeatures, readProject, readRecord, saveRecord, writeProjectFile } from '../../src/server/store.js';
+import { addProject, listFeatures, localFeatureDir, readProject, readRecord, saveRecord, writeProjectFile } from '../../src/server/store.js';
 import { fakeSheets, tempDir, useHome } from './helpers.js';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -99,6 +99,11 @@ for (const sample of PROJECTS) {
     assert.ok(Object.keys(outputs).some((rel) => /\/out\/wires\/[^/]+\.png$/.test(rel)), 'and drawings');
     assert.ok(Object.keys(outputs).some((rel) => rel.endsWith('/wires.key')));
 
+    // Spec Kit's published files for one feature: canonical, so the clone gets its working files back from them.
+    fs.mkdirSync(path.join(dot, 'features', first, 'speckit'), { recursive: true });
+    fs.writeFileSync(path.join(dot, 'features', first, 'speckit', 'spec.md'), '# Spec\n');
+    fs.writeFileSync(path.join(dot, 'features', first, 'speckit', 'clarify.json'), '{ "questions": [] }\n');
+
     // Committed with the offered ignore file, cloned fresh, and opened with an empty Playout home.
     fs.writeFileSync(path.join(dot, '.gitignore'), PROJECT_GITIGNORE);
     fs.writeFileSync(path.join(dot, '.gitattributes'), PROJECT_GITATTRIBUTES);
@@ -114,12 +119,23 @@ for (const sample of PROJECTS) {
     const home = process.env.PLAYOUT_HOME;
     process.env.PLAYOUT_HOME = tempDir(t);
     try {
-      for (const id of ids) fs.rmSync(path.join(clone, '.playout', 'features', id, 'out'), { recursive: true, force: true });
+      // A partial checkout: one feature keeps its tracked drawings with one edited by hand and one missing, and no
+      // wires.key (it is this Mac's); the others lost their outputs.
+      const drawn = ids.find((id) => fs.existsSync(path.join(clone, '.playout', 'features', id, 'out', 'wires')));
+      const wires = path.join(clone, '.playout', 'features', drawn, 'out', 'wires');
+      const pngs = fs.readdirSync(wires).filter((name) => name.includes('__')).sort();
+      assert.ok(pngs.length >= 2 && !fs.existsSync(path.join(clone, '.playout', 'features', drawn, 'wires.key')));
+      fs.writeFileSync(path.join(wires, pngs[0]), 'edited by hand');
+      fs.rmSync(path.join(wires, pngs[1]));
+      for (const id of ids.filter((id) => id !== drawn)) fs.rmSync(path.join(clone, '.playout', 'features', id, 'out'), { recursive: true, force: true });
       addProject(clone);
       const rebuilt = await rebuildOutputs(clone, deps);
       assert.ok(rebuilt.length >= 2);
       for (const id of ids) assert.deepEqual(content(readRecord(clone, id)), content(readRecord(dir, id)), `${id} reads the same in the clone`);
       assert.deepEqual(regenerable(path.join(clone, '.playout')), outputs, 'every regenerable output rebuilt as it was');
+      // Spec Kit's commands and context come back beside its canonical files.
+      const work = path.join(localFeatureDir(clone, first), 'speckit');
+      for (const rel of ['commands/specify.md', 'commands/clarify.md', 'context.md']) assert.ok(fs.existsSync(path.join(work, rel)), `speckit/${rel} rebuilt`);
       assert.equal(fs.readFileSync(path.join(clone, '.playout', 'PROJECT.md'), 'utf8'), fs.readFileSync(path.join(dot, 'PROJECT.md'), 'utf8'));
       assert.deepEqual(readProject(clone).absent, []);
     } finally {

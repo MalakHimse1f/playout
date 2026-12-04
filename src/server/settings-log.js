@@ -189,7 +189,7 @@ export function migrationLedger(dir, { settings, rewrite, changes, at }) {
   // What changed outside since the last save is logged before the move, in the same write as the move.
   const state = observed(dir, false, true, { dry: true });
   const files = new Map(state.files);
-  files.set(SETTINGS, settings);
+  files.set(SETTINGS, settings.replace(/^\uFEFF/, ''));
   const event = {
     id: randomUUID(), at, by: 'Playout', seat: 'system', via: 'migrate',
     changes: [{ file: SETTINGS, path: '/v', before: 1, after: 2 }, ...changes], snapshot: snapshot(files, new Map([...state.rawFiles, [SETTINGS, settings]])),
@@ -329,12 +329,32 @@ function observed(dir, created = false, locked = false, { dry = false } = {}) {
 
 export const settingsRevision = (dir, created) => observed(dir, created).revision;
 
-export function prepareSettingsWrite(dir, { base, requestId } = {}) {
+/**
+ * A settings save as it was read. `base` is the revision the draft was based on: for one file (`file`), the SHA-256
+ * of that file's bytes as every read returns it (section 6), or the settings revision. `required`: a route a client
+ * writes through, where a draft with no base could write over an outside edit, so none is taken.
+ */
+export function prepareSettingsWrite(dir, { base, requestId, file, required = false } = {}) {
   const state = observed(dir);
   if (requestId !== undefined && (typeof requestId !== 'string' || !/^[\w-]{1,120}$/.test(requestId))) fail(400, 'Give the save a valid request ID.');
   const duplicate = requestId && state.events.find((event) => event.requestId === requestId);
-  if (!duplicate && base !== undefined && base !== state.revision) fail(409, STALE_MESSAGE, { reason: 'stale' });
+  if (duplicate) return { ...state, requestId, duplicate };
+  if (required && base === undefined) fail(400, 'Send the revision you read as "base", so a newer file is never written over.', { reason: 'no-base' });
+  if (file && typeof base === 'string' && SHA256.test(base)) {
+    const fileBase = [file, base];
+    staleFile(state, fileBase);
+    return { ...state, requestId, duplicate, fileBase };
+  }
+  if (base !== undefined && base !== state.revision) fail(409, STALE_MESSAGE, { reason: 'stale' });
   return { ...state, requestId, duplicate };
+}
+
+const SHA256 = /^[0-9a-f]{64}$/;
+
+/** Refuses when the file is no longer the revision (SHA-256 of its bytes) the draft was based on. */
+function staleFile(state, [file, base]) {
+  const raw = state.rawFiles.get(file) ?? null;
+  if (hash(raw) !== base) fail(409, STALE_MESSAGE, { reason: 'stale', current: { file, text: state.files.get(file) ?? null, revision: hash(raw) } });
 }
 
 export function commitSettings(dir, state, files, options = {}) {
@@ -359,6 +379,7 @@ function commitSettingsLocked(dir, state, files, { who, via, proposedBy, why, ev
   // nothing is written and the draft goes back with the refusal. Looked at here, inside the lock, right before writing.
   const now = observed(dir);
   if (now.revision !== state.revision) fail(409, STALE_MESSAGE, { reason: 'stale', draft: Object.fromEntries(files), current: { revision: now.revision, files: Object.fromEntries(now.files) } });
+  if (state.fileBase) staleFile(now, state.fileBase);
   const proof = safeEvidence(evidence);
   const changes = [];
   const actual = new Map();

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -430,7 +431,8 @@ test('settings may only name a built-in template or a file the project has', asy
   const written = await call(server, 'PUT', `${url}/files/templates/ours.md`, { body: { text: OURS } });
   assert.equal(written.status, 200, written.text);
   assert.deepEqual(written.json.templates, ['templates/ours.md']);
-  assert.deepEqual((await call(server, 'GET', `${url}/files/templates/ours.md`)).json, { name: 'templates/ours.md', text: OURS });
+  const read = (await call(server, 'GET', `${url}/files/templates/ours.md`)).json;
+  assert.deepEqual(read, { name: 'templates/ours.md', text: OURS, revision: createHash('sha256').update(OURS).digest('hex') }, 'with its revision, the SHA-256 of its bytes');
   assert.equal((await naming('templates/ours.md')).json.settings.templateText, OURS);
 });
 

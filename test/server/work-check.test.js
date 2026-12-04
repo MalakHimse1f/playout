@@ -40,6 +40,16 @@ test('the agreed format passes: Area column, decisions folders, own answers with
   assert.match(result.out, /OK: 3 items/);
 });
 
+test('a custom answer with a Note: line is reported (section 3.1: a custom answer has no Note)', (t) => {
+  const result = check(t, {
+    'BACKLOG.md': table([['PL-001', 'Noted', 'Bug', 'Open']]),
+    'work/PL-001/item.md': bug('PL-001', 'Noted'),
+    'work/PL-001/decisions/D-01.md': decision('\nChoice: Other\nOwn answer:\n    Both, side by side.\nDecided: 2026-12-04\nNote: and why\n'),
+  });
+  assert.equal(result.ok, false, result.out);
+  assert.match(result.out, /PL-001\/decisions\/D-01\.md: .*custom answer has no "Note:"/);
+});
+
 test('the table is read by header with or without Area, and CRLF line endings', (t) => {
   const result = check(t, {
     'BACKLOG.md': table([['PL-001', 'One', 'Bug', 'Open']], false).replace(/\n/g, '\r\n'),

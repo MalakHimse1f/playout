@@ -108,7 +108,8 @@ function rename(from, to) {
 
 /**
  * Writes beside the target, then renames over it, so a reader never sees half a file. Bytes identical to the file's
- * write nothing and leave its time as it was (docs/REPOSITORY-FORMAT.md section 6).
+ * write nothing and leave its time as it was (docs/REPOSITORY-FORMAT.md section 6). Read again after the rename:
+ * bytes another writer put there in between are reported (assertWritten), whatever file this is.
  */
 export function writeFileAtomic(file, text) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -125,6 +126,20 @@ export function writeFileAtomic(file, text) {
   } catch (error) {
     fs.rmSync(temp, { force: true });
     throw error;
+  }
+  assertWritten(file, text);
+}
+
+/** Appends to a log, then reads back what it appended: other bytes there mean another writer, reported. */
+export function appendChecked(file, text) {
+  const before = fs.statSync(file, { throwIfNoEntry: false })?.size ?? 0;
+  fence();
+  fs.appendFileSync(file, text);
+  const bytes = readBytes(file) ?? Buffer.alloc(0);
+  if (bytes.length !== before + Buffer.byteLength(text) || !bytes.subarray(before).equals(Buffer.from(text))) {
+    throw Object.assign(new StoreError(409, 'This file changed while Playout was saving it. Review the latest version.'), {
+      fields: { reason: 'changed-while-saving', current: { text: bytes.toString('utf8'), revision: digest(bytes) } },
+    });
   }
 }
 
@@ -435,6 +450,8 @@ export function readProject(dir) {
     name: settings.name || path.basename(root),
     settings,
     revision,
+    // Each project file's revision, the SHA-256 of its bytes (section 6): what a write of that file names as its base.
+    revisions: Object.fromEntries(['playout.json', 'PROJECT.md', 'AGENTS.md'].map((name) => [name, fileRevision(path.join(dotDir(root), name))])),
     projectMd: readText(path.join(dotDir(root), 'PROJECT.md')) ?? '',
     teamMd: readText(path.join(dotDir(root), 'AGENTS.md')) ?? '',
     folders,
@@ -597,7 +614,6 @@ export function writeCanonical(dir, file, text, { base } = {}) {
   return withProjectLock(dir, () => {
     if (base !== undefined && fileRevision(file) !== base) throw Object.assign(new StoreError(409, STALE_MESSAGE), { fields: { reason: 'stale' } });
     writeFileAtomic(file, text);
-    assertWritten(file, text);
     return digest(text);
   });
 }
@@ -637,12 +653,8 @@ export function saveRecord(dir, given, logEntry, { base = recordRevision(given) 
   withProjectLock(dir, () => {
     if (base !== undefined) assertRecordRevision(dir, record.id, base);
     writeFileAtomic(path.join(folder, 'record.json'), text);
-    assertWritten(path.join(folder, 'record.json'), text);
     const lines = [logEntry].flat().filter(Boolean).map((entry) => `${JSON.stringify(clean(entry))}\n`);
-    if (lines.length) {
-      fence();
-      fs.appendFileSync(path.join(folder, 'log.jsonl'), lines.join(''));
-    }
+    if (lines.length) appendChecked(path.join(folder, 'log.jsonl'), lines.join(''));
   });
   return withRevision(record, text);
 }

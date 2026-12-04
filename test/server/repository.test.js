@@ -13,7 +13,8 @@ import { recordFingerprint } from '../../src/core/record.js';
 import { runPipeline } from '../../src/server/pipeline.js';
 import { update } from '../../src/server/stage.js';
 import { cleanJsonText, migrateProject, sanitizer, splitFolders as splitFoldersOf } from '../../src/server/migrate.js';
-import { answerItemDecision, linkFeature, readBacklog, readItem, revisionOf, setStatus, trackingOffer, writeRevised } from '../../src/server/repository.js';
+import { settingsFolderProblem } from '../../src/server/folders.js';
+import { acceptTracking, answerItemDecision, linkFeature, readBacklog, readItem, revisionOf, setStatus, trackingOffer, writeRevised } from '../../src/server/repository.js';
 import { commitSettings, prepareSettingsWrite, readSettingsHistory, recoverSettings, settingsRevision } from '../../src/server/settings-log.js';
 import { STALE_MESSAGE, addMetric, addProject, commitTransaction, localDir, playoutHome, readProject, readRecord, recordRevision, saveRecord, withProjectLock, writeCanonical } from '../../src/server/store.js';
 import { makeFeature, projectFiles, settings, tempDir, useHome, write } from './helpers.js';
@@ -167,6 +168,39 @@ test('a link to the project folder keeps its label in playout.json, so a copy in
   assert.equal(readBacklog(copy).rows.find((r) => r.id === 'SS-040').feature, 'charts');
 });
 
+test('the primary backlog\'s label links even when no folder is the project folder, and a folder inside the primary is kept relative', (t) => {
+  useHome(t);
+  const parent = tempDir(t);
+  const dir = path.join(parent, 'coach-app');
+  fs.mkdirSync(path.join(parent, 'web'), { recursive: true });
+  fs.mkdirSync(path.join(dir, 'api'), { recursive: true });
+  const at = new Date().toISOString();
+  write(dir, {
+    ...projectFiles({ repo: undefined, folders: [{ label: 'web', path: '../web' }] }),
+    'BACKLOG.md': BACKLOG(),
+    'work/SS-040/item.md': '# SS-040: Coach charts\n\nEnhancement\n',
+    'work/SS-042/item.md': '# SS-042: Streak badge\n\nBug\n',
+    '.playout/features/charts/record.json': { v: 1, id: 'charts', title: 'charts', created: at, updated: at, brief: { text: 'x', size: 'feature' }, stage: {}, facts: {}, choices: {}, comments: [], runs: [] },
+  });
+  addProject(dir);
+  const label = readBacklog(dir).repo;
+  const linked = linkFeature(dir, 'charts', { repo: label, item: 'SS-040' }, { by: 'Lane', seat: 'lead' }, { base: recordRevision(readRecord(dir, 'charts')) });
+  assert.deepEqual(linked.link, { repo: label, item: 'SS-040' });
+  assert.equal(readBacklog(dir, label).rows.find((r) => r.id === 'SS-040').feature, 'charts');
+  // Section 9: a folder inside the primary is stored relative to it, beside one whose path is ".".
+  assert.equal(settingsFolderProblem(dir, { folders: [{ label: 'app', path: '.' }, { label: 'api', path: 'api' }] }), null);
+});
+
+test('a light Queued item does not start until it has its full form: the status write says why and changes nothing', (t) => {
+  const dir = repo(t);
+  write(dir, { 'work/SS-042/item.md': '# SS-042: Streak badge\n\nBug\n\n## Source\n\nSS-041 in another backlog.\n\n## Desired behavior\n\nStreaks reset at midnight.\n' });
+  const before = read(dir, 'BACKLOG.md');
+  assert.throws(() => setStatus(dir, undefined, 'SS-042', 'Queued', 'In progress'), (e) => e.status === 409 && e.fields.reason === 'light' && /full form/.test(e.message));
+  assert.equal(read(dir, 'BACKLOG.md'), before);
+  write(dir, { 'work/SS-042/item.md': '# SS-042: Streak badge\n\nBug\n\n## Current behavior\n\nIt breaks.\n\n## Desired behavior\n\nIt works.\n' });
+  setStatus(dir, undefined, 'SS-042', 'Queued', 'In progress');
+});
+
 test('a generated error naming a path outside every folder is cleaned; the same path in a person\'s words is kept', (t) => {
   const dir = repo(t);
   const at = new Date().toISOString();
@@ -188,6 +222,31 @@ test('a folder given as a relative path that leads outside the project and besid
   const { settings: shared, local } = splitFoldersOf(root, { folders: [{ label: 'app', path: '.' }, { label: 'api', path: '../../other/api' }, { label: 'web', path: '../web' }] });
   assert.deepEqual(shared.folders, [{ label: 'app', path: '.' }, { label: 'api' }, { label: 'web', path: '../web' }]);
   assert.equal(local.api, path.join(parent, 'other', 'api'));
+});
+
+test('metrics, the offered .gitignore and a record\'s log line are read back too: another writer in between is a 409', (t) => {
+  const dir = repo(t);
+  const at = new Date().toISOString();
+  write(dir, { '.playout/features/charts/record.json': { v: 1, id: 'charts', title: 'charts', created: at, updated: at, brief: { text: 'x', size: 'feature' }, stage: {}, facts: {}, choices: {}, comments: [], runs: [] } });
+  const rename = fs.renameSync;
+  let intrude = null;
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    rename(from, to);
+    if (intrude && to === intrude) fs.writeFileSync(to, 'written by someone else\n');
+  });
+  const changed = (e) => e.status === 409 && e.fields?.reason === 'changed-while-saving';
+  intrude = path.join(dir, '.playout/features/charts/metrics.json');
+  assert.throws(() => addMetric(dir, 'charts', { stage: 'ground', ok: true }), changed, 'metrics.json');
+  intrude = path.join(dir, '.playout/.gitignore');
+  assert.throws(() => acceptTracking(dir, true), changed, '.gitignore');
+  intrude = null;
+
+  const append = fs.appendFileSync;
+  t.mock.method(fs, 'appendFileSync', (file, text) => {
+    append(file, text);
+    if (String(file).endsWith('log.jsonl')) append(file, '{"by":"someone else"}\n');
+  });
+  assert.throws(() => saveRecord(dir, { ...readRecord(dir, 'charts'), title: 'Logged' }, { at, by: 'Lane', seat: 'lead', op: 'rename', args: {} }), changed, 'log.jsonl');
 });
 
 test('two answers to one decision: the first wins, the second is refused with the first shown and the draft kept', (t) => {
@@ -619,6 +678,25 @@ test('a version 1 record.json that starts with a byte order mark is cleaned on t
   assert.equal(JSON.parse(read(root, '.playout/playout.json')).v, 2);
 });
 
+test('the move keeps playout.json\'s byte order mark and layout, and puts "v": 2 in place when it had no "v"', (t) => {
+  const root = twoFeatures(t);
+  const file = path.join(root, '.playout', 'playout.json');
+  const value = JSON.parse(fs.readFileSync(file, 'utf8'));
+  delete value.v;
+  const body = JSON.stringify(value, null, 4).replace('{\n    "name"', '{\n    "name"'); // four spaces, as a person keeps it
+  fs.writeFileSync(file, `\uFEFF${body}\n`);
+  assert.equal(migrateProject(root).moved, true);
+  const moved = fs.readFileSync(file, 'utf8');
+  assert.ok(moved.startsWith('\uFEFF{\n    "v": 2,\n    '), moved.slice(0, 40));
+  assert.equal(JSON.parse(moved.slice(1)).v, 2);
+  // Only "v" and the folder path the move needs changed: every other line keeps its bytes.
+  const kept = (text) => text.split('\n').filter((line) => !/"v"|"repo"|"path"/.test(line));
+  assert.deepEqual(kept(moved.slice(1)), kept(`${body}\n`));
+  const once = fs.readFileSync(file);
+  assert.equal(migrateProject(root).moved, false);
+  assert.ok(fs.readFileSync(file).equals(once), 'a second run changes no byte');
+});
+
 test('a move that fails half way changes no file at all', (t) => {
   const root = twoFeatures(t);
   const before = hashTree(path.join(root, '.playout'));
@@ -631,6 +709,30 @@ test('a move that fails half way changes no file at all', (t) => {
   const opened = readProject(root);
   assert.equal(opened.moveProblem, undefined, 'once the folder can be written, the next open moves it');
   assert.equal(JSON.parse(read(root, '.playout/playout.json')).v, 2);
+});
+
+test('a move that fails half way leaves a file someone edited after the move wrote it, and says so', (t) => {
+  const root = twoFeatures(t);
+  const rename = fs.renameSync;
+  const moved = [];
+  let edited = null;
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    if (moved.length === 1 && !edited) {
+      // Right after the first file is moved, someone saves it by hand; then the next write fails.
+      edited = moved[0];
+      fs.writeFileSync(edited, `${fs.readFileSync(edited, 'utf8')} `);
+      throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+    }
+    rename(from, to);
+    moved.push(to);
+  });
+  let error;
+  try { migrateProject(root); } catch (e) { error = e; }
+  t.mock.restoreAll();
+  assert.match(error?.message ?? '', /disk full/);
+  assert.ok(edited);
+  assert.ok(fs.readFileSync(edited, 'utf8').endsWith(' '), 'the newer edit is still there');
+  assert.deepEqual(error.conflicts, [edited], 'and the conflict is reported');
 });
 
 test('a settings transaction an older Playout left in .playout/ is replayed once and removed; new ones stay out of the repository', (t) => {
@@ -810,6 +912,18 @@ test('a settings draft based on an older version is refused under the lock, even
     (error) => error.status === 409 && error.message === STALE_MESSAGE && error.fields.draft['PROJECT.md'] === 'My draft.\n',
   );
   assert.equal(read(dir, '.playout/PROJECT.md'), 'Edited by hand.\n');
+});
+
+test('a check command with any absolute path (a tool under /opt) is kept in local.json, not in the shared playout.json', (t) => {
+  const dir = repo(t);
+  const project = readProject(dir);
+  const at = new Date().toISOString();
+  const lint = '/opt/build-tools/bin/check --all';
+  const next = JSON.stringify({ ...project.settings, checks: { lint, test: 'npm test 2>/dev/null', docs: 'curl -s https://example.invalid/x' } }, null, 2);
+  commitSettings(dir, prepareSettingsWrite(dir), new Map([['playout.json', next]]), { who: { by: 'Lane', seat: 'product', at }, via: 'file' });
+  assert.deepEqual(JSON.parse(read(dir, '.playout/playout.json')).checks, { test: 'npm test 2>/dev/null', docs: 'curl -s https://example.invalid/x' });
+  assert.deepEqual(JSON.parse(read(dir, '.playout/local.json')).checks, { lint });
+  assert.equal(readProject(dir).settings.checks.lint, lint, 'it still runs on this Mac');
 });
 
 test('a check command that names this Mac\'s path is kept in local.json and still runs here; a record\'s generated output loses its paths', (t) => {

@@ -177,13 +177,13 @@ function projectDetail(dir, receipt) {
     const record = readRecord(dir, id);
     return { id, title, size: record.brief?.size, mode: R.briefMode(record), origin: R.briefOrigin(record), step: stepOf(record), updated };
   });
-  const { name, settings, projectMd, teamMd, repoAgentsMd, revision, absent, moveProblem } = project;
+  const { name, settings, projectMd, teamMd, repoAgentsMd, revision, revisions, absent, moveProblem } = project;
   // Each code folder: its label, where it is, whether it is there, and its own AGENTS.md.
   const folders = project.folders.map(({ label, path: where, dir: full, agentsMd }) => ({ label, path: where, dir: full, found: isFolder(full), agentsMd }));
   const hasRepo = folders.some((f) => f.found);
   const canExplore = Boolean(workspace(project, { sources: true }));
   const sizing = projectSizing(dir);
-  return { id: projectId(dir), dir, name, settings, projectMd, teamMd, repoAgentsMd, folders, hasRepo, canExplore, templates: listTemplates(dir), features, sizing, revision, deviceKits: deviceKitsFor(project), absent, ...(moveProblem ? { moveProblem } : {}), ...(receipt ? { receipt } : {}) };
+  return { id: projectId(dir), dir, name, settings, projectMd, teamMd, repoAgentsMd, folders, hasRepo, canExplore, templates: listTemplates(dir), features, sizing, revision, revisions, deviceKits: deviceKitsFor(project), absent, ...(moveProblem ? { moveProblem } : {}), ...(receipt ? { receipt } : {}) };
 }
 
 /** A built-in template, a file the project has, or one of those about to be written (`proposed`). */
@@ -312,7 +312,7 @@ function newFolders(body) {
   const folders = body.folders.map((f) => ({ label: f.label.trim(), path: f.path.trim() }));
   const first = folderProblems(folders, { full: true })[0];
   if (first) throw new HttpError(400, first.text, { folder: folders[first.index]?.path, field: first.field, index: first.index });
-  const overlap = overlapProblem(folders.map((f) => ({ ...f, dir: path.resolve(f.path) })));
+  const overlap = overlapProblem(folders.map((f) => ({ ...f, dir: path.resolve(f.path) })), folders[0] && path.resolve(folders[0].path));
   if (overlap) throw bad(overlap);
   return folders;
 }
@@ -1420,7 +1420,7 @@ function createApp({ share, deps }) {
     writeFile({ person, params, body }) {
       const dir = projectDirOf(params.p);
       if (!PROJECT_FILES.includes(params.name)) throw missing(`Only ${PROJECT_FILES.join(', ')} can be written.`);
-      const state = prepareSettingsWrite(dir, body);
+      const state = prepareSettingsWrite(dir, { ...body, file: params.name, required: true });
       if (state.duplicate) return projectDetail(dir, commitSettings(dir, state));
       if (typeof body.text !== 'string') throw bad('Send the new content as "text".');
       const files = body.restore ? inverseSettings(state, body.restore, body.basis).files : new Map([[params.name, body.text]]);
@@ -1446,12 +1446,12 @@ function createApp({ share, deps }) {
       const name = `templates/${params.name}`;
       const file = TEMPLATE_PATH.test(name) ? fileUnder(folder, [params.name]) : null;
       if (!file) throw missing(`There is no template "${name}".`);
-      return { name, text: readText(file) };
+      return { name, text: readText(file), revision: fileRevision(file) };
     },
 
     writeTemplate({ person, params, body }) {
       const dir = projectDirOf(params.p);
-      const state = prepareSettingsWrite(dir, body);
+      const state = prepareSettingsWrite(dir, { ...body, file: `templates/${params.name}`, required: true });
       if (state.duplicate) return projectDetail(dir, commitSettings(dir, state));
       const name = `templates/${params.name}`;
       if (!TEMPLATE_PATH.test(name)) throw bad('A template is a file such as "ours.md": letters, digits, dots, hyphens and underscores, ending in .md.');
@@ -1514,7 +1514,7 @@ function createApp({ share, deps }) {
 
     applySetup({ person, params, body }) {
       const dir = projectDirOf(params.p);
-      const state = prepareSettingsWrite(dir, body);
+      const state = prepareSettingsWrite(dir, { ...body, required: body.preview !== true });
       if (state.duplicate) return projectDetail(dir, commitSettings(dir, state));
       if (body.preview === true && body.restore) {
         const { changes } = inverseSettings(state, body.restore, undefined, true);

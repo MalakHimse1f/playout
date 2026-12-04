@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 
 import { labelOf, lastName, storedFolders } from '../core/folders.js';
 import { playoutHome, readText, refreshProjectLock, withProjectLock, writeFileAtomic } from './store.js';
@@ -47,12 +48,13 @@ export function writeLocalFolders(root, folders, checks) {
   writeFileAtomic(file, `${JSON.stringify({ ...value, v: 1, folders }, null, 2)}\n`);
 }
 
-// A command that holds this Mac's own things: a path that exists only here (a home folder, a mounted volume, a drive
-// letter, the project's or any known folder's full path), or a secret (a token, a key, a password). It runs on this
-// Mac only, so it is kept, as written, in the local-only local.json and never in the shared playout.json.
+// A command that holds this Mac's own things: an absolute path (a tool under /opt, a home folder, a mounted volume, a
+// drive letter, the project's or any known folder's full path; /dev/ alone is the same everywhere), or a secret (a
+// token, a key, a password). It runs on this Mac only, so it is kept, as written, in the local-only local.json and
+// never in the shared playout.json (section 5: absolute paths are removed before a canonical file is written).
 const secretIn = (text) => TOKENS.some(([pattern, to]) => text.replace(pattern, to) !== text);
 const machinePath = (root, folders = []) => (command) => typeof command === 'string'
-  && (/(?:^|[\s"'=:(])(?:\/(?:Users|home|Volumes)\/|[A-Za-z]:[\\/])/.test(command) || command.includes(root) || command.includes(os.homedir())
+  && (/(?:^|[\s"'=:(<>|;&])(?:\/(?!\/|dev\/)[\w.~-]|[A-Za-z]:[\\/])/.test(command) || command.includes(root) || command.includes(os.homedir())
     || folders.some((full) => full !== path.parse(full).root && command.includes(full)) || secretIn(command));
 
 /**
@@ -306,9 +308,16 @@ function settingsLogCleaner(clean) {
   return (value) => walk(clean(value));
 }
 
-/** Text of playout.json with only what the move needs changed: "v", and folder paths. Verified by parsing. */
-function movedSettingsText(text, before, after) {
-  let out = text.replace(/("v"\s*:\s*)1(?=\s*[,}])/, `$1${SETTINGS_VERSION}`);
+/**
+ * Text of playout.json with only what the move needs changed: "v" (set where it is, or put first in the object with
+ * the indent of the line after it), and folder paths. A byte order mark is kept. Verified by parsing.
+ */
+function movedSettingsText(raw, before, after) {
+  const bom = raw.startsWith('\uFEFF') ? '\uFEFF' : '';
+  const text = raw.slice(bom.length);
+  let out = /"v"\s*:/.test(text)
+    ? text.replace(/("v"\s*:\s*)1(?=\s*[,}])/, `$1${SETTINGS_VERSION}`)
+    : text.replace(/^(\s*\{)(\s*)(?=")/, (_, open, space) => `${open}${space}"v": ${SETTINGS_VERSION},${space}`);
   const was = storedFolders(before);
   const now = Array.isArray(after.folders) ? after.folders : null;
   if (now && Array.isArray(before.folders)) {
@@ -324,9 +333,9 @@ function movedSettingsText(text, before, after) {
   }
   const wanted = { ...after, v: SETTINGS_VERSION };
   try {
-    if (JSON.stringify(JSON.parse(out)) === JSON.stringify(wanted)) return out;
+    if (isDeepStrictEqual(JSON.parse(out), wanted)) return bom + out;
   } catch { /* written in full below */ }
-  return `${JSON.stringify(wanted, null, 2)}\n`;
+  return `${bom}${JSON.stringify(wanted, null, 2)}\n`;
 }
 
 const parses = (text) => { try { JSON.parse(text.replace(/^\uFEFF/, '')); return true; } catch { return false; } };
@@ -349,14 +358,23 @@ function replaceAll(changes) {
   const done = [];
   try {
     for (const { file, text } of changes) {
-      done.push({ file, old: fs.existsSync(file) ? fs.readFileSync(file) : null });
+      done.push({ file, text, old: fs.existsSync(file) ? fs.readFileSync(file) : null });
       writeFileAtomic(file, text);
       if (fs.readFileSync(file, 'utf8') !== text) throw new Error(`${file} did not read back as written`);
     }
   } catch (error) {
-    for (const { file, old } of done.reverse()) {
+    // Only what still holds the move's bytes goes back: a file someone saved after the move wrote it is theirs,
+    // left as it is and named in the error.
+    const conflicts = [];
+    for (const { file, old, text } of done.reverse()) {
+      const now = fs.existsSync(file) ? fs.readFileSync(file) : null;
+      if (now === null ? old !== null : !now.equals(Buffer.from(text)) && !(old && now.equals(old))) { conflicts.push(file); continue; }
       if (old === null) fs.rmSync(file, { force: true });
-      else writeFileAtomic(file, old);
+      else if (!now.equals(old)) writeFileAtomic(file, old);
+    }
+    if (conflicts.length) {
+      error.conflicts = conflicts;
+      error.message += ` Left as edited since the move wrote them: ${conflicts.map((file) => path.basename(file)).join(', ')}.`;
     }
     throw error;
   }
@@ -425,8 +443,8 @@ export function migrateProject(dir) {
   // Looked at once without the lock, so a version 2 project costs one read; again inside it, so two processes move once.
   if (!versionOne(readText(settingsFile))) return { moved: false, local: [] };
   return withProjectLock(root, () => {
-    const text = readText(settingsFile);
-    const before = versionOne(text);
+    const text = fs.readFileSync(settingsFile, 'utf8'); // as it is, a byte order mark included
+    const before = versionOne(text.replace(/^\uFEFF/, ''));
     if (!before) return { moved: false, local: [] };
     const at = new Date().toISOString();
     const { settings: after, local, localChecks } = splitFolders(root, before);

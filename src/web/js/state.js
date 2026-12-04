@@ -11,7 +11,7 @@ import { DV } from '../../../kits/devices/devices.js';
 import * as R from '/core/record.js';
 import { deviceName, featureTargets } from '/core/targets.js';
 import { api, ApiError, events, jobId } from './api.js';
-import { connection, keepPlace, reloadWhenCalm, updatedNote, whenCalm } from './live.js';
+import { connection, keepPlace, problemNote, reloadWhenCalm, updatedNote, whenCalm } from './live.js';
 import { toast } from './ui.js';
 
 /** The record stages in pipeline order, and the playbook step that turns each on (as in src/server/pipeline.js). */
@@ -553,8 +553,12 @@ export const actions = {
       };
       if (live) whenCalm(`feature-reply:${p}/${f}`, () => keepPlace(apply));
       else apply();
+      problemNote(null);
     } catch (error) {
-      console.warn('refresh failed:', sentence(error));
+      // The record cannot be read (conflict markers, invalid JSON from an outside edit): said on screen, read only,
+      // with what was on screen and any draft kept (section 6).
+      if (scope.current() && error instanceof ApiError && error.status !== 404) problemNote(sentence(error));
+      else console.warn('refresh failed:', sentence(error));
     }
   },
 
