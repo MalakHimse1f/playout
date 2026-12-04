@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
+import { codexArgs } from '../../src/server/runner/adapters/codex.js';
 import { claudeArgs } from '../../src/server/runner/adapters/claude.js';
 import { runAgent } from '../../src/server/runner/index.js';
 
@@ -23,7 +24,18 @@ test('claude web mode offers web search and web fetch and nothing that reads or 
   assert.ok(!args.includes('--add-dir'));
 });
 
-test('no other kind of provider takes the web tool level', async () => {
+test('Codex web mode opens live search with local tools disabled', () => {
+  const args = codexArgs({ tools: 'web', cwd: dir, addDirs: [dir], writeDirs: [dir] }, 'system.txt');
+  assert.ok(args.includes('web_search="live"'));
+  assert.ok(args.includes('project_doc_max_bytes=0'));
+  for (const tool of ['shell_tool', 'unified_exec', 'view_image', 'apps', 'plugins']) {
+    assert.equal(args[args.indexOf(tool) - 1], '--disable');
+  }
+  assert.equal(args[args.indexOf('-s') + 1], 'read-only');
+  assert.ok(!args.includes('--add-dir'));
+});
+
+test('other adapter kinds reject the web tool level', async () => {
   const result = await runAgent({ provider: 'other', prompt: 'p', cwd: dir, tools: 'web' });
   assert.equal(result.ok, false);
   assert.match(result.error, /provider "other" has no web tool level/);

@@ -234,12 +234,12 @@ export function unregisterPromptHook(stageName, id) {
 
 const briefBlock = (record) => block(`Brief (size: ${record.brief.size})`, record.brief.text);
 
-function conceptBlock(record, stage) {
+function conceptBlock(record, stage, market) {
   const concept = conceptOf(record);
   if (!concept) return null;
   const directions = {
     ground: 'There is no existing app. Use the product brief and the chosen platform kit. State clearly which parts and conventions are assumptions.',
-    research: concept.market
+    research: (market ?? concept.market)
       ? 'Explore adjacent products, positioning and the smallest plausible wedge. Mark unverified claims as assumptions and suggest what a person can validate.'
       : 'Focus on interaction conventions and design risks. Skip competitor and market analysis.',
     facts: 'Ask about the audience, their problem, the core journey and the outcome that would validate it. Leave technical choices for later.',
@@ -544,7 +544,7 @@ export async function buildPrompt(stageName, { project, record, extra = {}, core
   }
   const discovery = extra.focus ? block('Your discovery assignment', extra.focus)
     : extra.evidence ? block('Discovery reports', extra.evidence) : null;
-  const prompt = [conceptBlock(record, stageName), discovery, devicesBlock(project, record, core), ...(await inputs({ project, record, extra, core })), ...hookBlocks, kit, block('output shape', shape)];
+  const prompt = [conceptBlock(record, stageName, extra.market), discovery, devicesBlock(project, record, core), ...(await inputs({ project, record, extra, core })), ...hookBlocks, kit, block('output shape', shape)];
   return { system: system.filter(Boolean).join('\n\n'), prompt: prompt.filter(Boolean).join('\n\n') };
 }
 

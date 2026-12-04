@@ -96,7 +96,7 @@ function lookedFrom(entry, job) {
 function lookedText(looked) {
   if (!looked) return null;
   if (looked.web) return 'Web search was on for this answer.';
-  if (looked.wanted) return `Answered from memory. Web research is on, but only Claude Code can search the web, and this answer ran on ${providerName({ id: looked.provider })}.`;
+  if (looked.wanted) return `Answered from memory. This route uses ${providerName({ id: looked.provider })}, which has no web research mode here.`;
   return 'Answered from the project files and from memory. The web was not searched.';
 }
 

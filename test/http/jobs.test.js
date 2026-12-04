@@ -470,10 +470,10 @@ test('a research or ask run says on its job and in its entry how it looked thing
 });
 
 test('an ask that could not browse says why', async (t) => {
-  const { server, base } = await world(t, { ready: true, over: { research: 'web', routing: { default: { provider: 'codex' } } } });
+  const { server, base } = await world(t, { ready: true, over: { research: 'web', routing: { default: { provider: 'pi' } } } });
   const job = await finished(server, (await post(server, `${base}/ask`, { question: 'Widget?' })).json.job.id);
   assert.equal(job.state, 'done', job.error);
-  const why = 'only the claude provider can browse here, and this step runs on "codex"';
+  const why = '"pi" has no web research mode here';
   assert.deepEqual([job.lookup, job.lookup_why], ['recall', why]);
   const entry = (await readRecord(server, base)).runs.at(-1);
   assert.deepEqual([entry.stage, entry.lookup, entry.lookup_why], ['ask', 'recall', why]);

@@ -11,16 +11,18 @@ const SIGN_IN = /not logged in|401 unauthorized|please (?:log|sign) ?in|codex lo
 // Account connectors, plugins and hooks are not part of the task, and cost about half the fixed prompt.
 const DISABLED = ['apps', 'plugins', 'hooks', 'multi_agent', 'image_generation'];
 // A read-only sandbox still reads the whole disk, so text-only runs get no command tool at all.
-const DISABLED_FOR_TEXT = ['shell_tool', 'unified_exec'];
+const DISABLED_FOR_TEXT = ['shell_tool', 'unified_exec', 'view_image'];
 
 export function codexArgs(opts, instructionsFile, platform = process.platform) {
-  const disabled = opts.tools === 'none' ? [...DISABLED, ...DISABLED_FOR_TEXT] : DISABLED;
+  const textOnly = opts.tools === 'none' || opts.tools === 'web';
+  const disabled = textOnly ? [...DISABLED, ...DISABLED_FOR_TEXT] : DISABLED;
   const config = (entry) => ['-c', entry];
   return [
     'exec', '--json', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--ignore-rules',
     '--color', 'never',
     ...disabled.flatMap((feature) => ['--disable', feature]),
-    ...config('web_search="disabled"'),
+    ...config(`web_search="${opts.tools === 'web' ? 'live' : 'disabled'}"`),
+    ...(opts.tools === 'web' ? config('project_doc_max_bytes=0') : []),
     // Without a Windows sandbox chosen, every command is "rejected: blocked by policy".
     ...(platform === 'win32' ? config('windows.sandbox="unelevated"') : []),
     // --add-dir makes a directory writable, and both sandboxes can already read every folder: only the
@@ -58,11 +60,10 @@ function toolSummary(item) {
 
 export async function codexAdapter(opts, install, { signal, emit }) {
   return withTempDir(async (scratch) => {
-    // Text-only: the caller's system prompt replaces Codex's coding instructions. With tools, those
-    // instructions are what makes the agent use them well, so the system text goes above the task.
+    // Research and text-only calls use the caller's instructions. Code runs retain the coding instructions.
     let instructionsFile = null;
     let prompt = opts.prompt;
-    if (opts.system && opts.tools === 'none') {
+    if (opts.system && (opts.tools === 'none' || opts.tools === 'web')) {
       instructionsFile = path.join(scratch, 'instructions.md');
       await fs.promises.writeFile(instructionsFile, opts.system);
     } else if (opts.system) {
@@ -74,10 +75,11 @@ export async function codexAdapter(opts, install, { signal, emit }) {
     let text = '';
     let failed = null;
     let lastError = null;
+    const cwd = opts.tools === 'web' ? scratch : opts.cwd;
     const done = await runProcess({
       command: install.command,
-      args: codexArgs(opts, instructionsFile),
-      cwd: opts.cwd,
+      args: codexArgs({ ...opts, cwd }, instructionsFile),
+      cwd,
       env: withoutEnv(process.env, REMOVED_ENV),
       input: prompt,
       signal,
@@ -105,7 +107,7 @@ export async function codexAdapter(opts, install, { signal, emit }) {
           emit('text', text);
         } else if (event?.type === 'item.started' && item) {
           emit('tool', toolSummary(item));
-        } else if (event?.type === 'item.completed' && item?.type === 'file_change') {
+        } else if (event?.type === 'item.completed' && ['file_change', 'web_search'].includes(item?.type)) {
           emit('tool', toolSummary(item));
         } else if (event?.type === 'turn.started') {
           emit('status', 'turn started');

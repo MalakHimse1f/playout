@@ -8,6 +8,7 @@ import { actions, getState, routingFor } from '../state.js';
 import { providerName } from '../steps/common.js';
 import { agentPicker, agentWords, harnessMark } from '../assist/agent.js';
 import { BUILD_MODES, ROUTED } from './model.js';
+import { canBrowse } from '/core/discovery.js';
 import { MAX_ROUNDS, reviewSettings } from '/core/verdicts.js';
 import { note, repaint, row, sectionBox, segmented, toggle } from './parts.js';
 
@@ -176,17 +177,16 @@ export function agentsSection(ctx) {
   function paintResearch() {
     const current = draft().now.research ?? 'recall';
     const pick = (id) => draft().set(['research'], id === 'recall' && draft().base.research === undefined ? undefined : id);
-    // Only Claude Code can browse here; any other agent runs from memory, whatever the setting says.
     const without = current === 'web' ? [['research', 'Research'], ['ask', 'The ask box']]
       .map(([stage, name]) => ({ name, provider: routingFor(draft().now, stage).provider }))
-      .filter((x) => x.provider !== 'claude') : [];
+      .filter((x) => !canBrowse(x.provider)) : [];
     repaint(researchBox,
       LOOKS.map((look) => h(`button.pb-flag.ag-look${look.id === current ? '.on' : ''}`, {
         type: 'button', data: { k: `ag-look-${look.id}` }, disabled: ctx.readOnly(), attrs: { role: 'radio', 'aria-checked': String(look.id === current) },
         onclick: () => { if (look.id !== current) pick(look.id); },
       }, h('i.box'), h('b', look.name), h('span', look.what))),
       without.length ? h('p.ag-memory', { attrs: { role: 'status' } }, icon('agent'),
-        h('span', without.map((x) => `${x.name} runs on ${named(x.provider)}, so it will run from memory. `).join(''), 'Only Claude Code can search the web.')) : null,
+        h('span', without.map((x) => `${x.name} runs on ${named(x.provider)}, so it will run from memory. `).join(''), 'Claude Code and Codex support web research.')) : null,
       current !== 'recall' && current !== 'web' ? h('small.sx-under', `"${current}" is not a research mode this app knows. Research runs from memory.`) : null);
   }
 

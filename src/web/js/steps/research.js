@@ -26,7 +26,7 @@ function lookedUp(record) {
   const run = (record.runs ?? []).findLast((x) => x.stage === 'research' && x.ok);
   const said = lookedAs(run);
   const missed = said ? said.wanted && !said.web : run?.note?.startsWith('asked for "web" research');
-  if (missed) return `Researched from memory. Web research was on, but only Claude Code can search the web, and this ran on ${providerName({ id: run.provider })}.`;
+  if (missed) return `Researched from memory. This route uses ${providerName({ id: run.provider })}, which has no web research mode here.`;
   const web = said ? said.web : research.findings.some((f) => f.footing !== 'assumed' || f.sources?.some((s) => /^https?:\/\//.test(s.ref ?? '')));
   return web ? 'Researched on the web. A finding marked read names the pages it came from.' : 'Researched without reading any web page, so every finding is assumed.';
 }

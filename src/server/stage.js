@@ -6,7 +6,7 @@ import path from 'node:path';
 
 import { settingsForSlice } from '../core/record.js';
 import { STAGES } from '../core/shapes.js';
-import { agentRoute, canReadCode, discoveryOf } from '../core/discovery.js';
+import { agentRoute, canBrowse, canReadCode, discoveryOf } from '../core/discovery.js';
 import { conceptOf } from '../core/concept.js';
 import { buildPrompt, catalogFor, editsPrompt, kitCatalog, loadCore, RESEARCH_MODE, repairPrompt, wiresShape } from './prompt.js';
 import { kitMetadata, resolveKit } from './component-kits.js';
@@ -411,8 +411,8 @@ export function recordRun(ctx, { stage, started, asks, ok, errors = asks.flatMap
 // ---------- looking things up ----------
 
 /**
- * How `research` and `ask` run on this route: on the web when the project turns it on and the route is
- * claude's, the one provider with a web-only tool level; else from memory, and a note says why.
+ * Research and Ask can use the web with a supporting provider when the project enables it.
+ * The other routes use recall and report the reason.
  * `ctx.onLookup` is told which, as the run's entry will record it.
  * @returns {{ mode: 'web'|'recall', looked: { lookup: 'web'|'recall', lookup_why?: string }, access: object, missed?: string }}
  *   `looked` goes to recordRun and `access` to askForShape; `missed` says why a project that asked for the web did not get it
@@ -425,9 +425,9 @@ export function lookupFor(ctx, label, route) {
     return { mode, looked };
   };
   // A repair only restates the reply, so it searches nothing again.
-  if (wanted && route.provider === 'claude') return { ...how('web'), access: { tools: 'web', repairTools: 'none' } };
+  if (wanted && canBrowse(route.provider)) return { ...how('web'), access: { tools: 'web', repairTools: 'none' } };
   const why = wanted
-    ? `only the claude provider can browse here, and this step runs on "${route.provider}"`
+    ? `"${route.provider}" has no web research mode here`
     : 'web research is off, and "research": "web" in playout.json turns it on';
   emit(ctx, 'note', label, `${label} runs from memory and what it finds is "assumed": ${why}`);
   return { ...how(RESEARCH_MODE, wanted && why), access: { tools: 'none' }, ...(wanted ? { missed: `asked for "web" research, ran in "${RESEARCH_MODE}": ${why}` } : {}) };
@@ -533,7 +533,7 @@ function sourceProblem(route, sourceAccess) {
 async function oneReply(ctx, { stageName, route, check, lookup, sourceAccess }) {
   const problem = sourceProblem(route, sourceAccess);
   if (problem) return { asks: [{ ...route, ok: false, errors: [problem], tries: 0 }], ok: false };
-  const built = await buildPrompt(stageName, { project: ctx.project, record: ctx.record, core: await useCore(ctx), extra: { mode: lookup?.mode } });
+  const built = await buildPrompt(stageName, { project: ctx.project, record: ctx.record, core: await useCore(ctx), extra: { mode: lookup?.mode, market: ctx.marketResearch } });
   const ask = await askForShape(ctx, { label: stageName, route, ...built, shape: STAGES[stageName], check, ...(lookup?.access ?? sourceAccess) });
   return { asks: [ask], ok: ask.ok, value: ask.value };
 }
@@ -580,7 +580,7 @@ async function gatherDiscovery(ctx, { stageName, crew, check, core, sourceAccess
     try {
       const problem = sourceProblem(worker, sourceAccess);
       if (problem) throw new Error(problem);
-      const built = await buildPrompt(stageName, { ...inputs, extra: { mode, focus } });
+      const built = await buildPrompt(stageName, { ...inputs, extra: { mode, focus, market: ctx.marketResearch } });
       ask = await askForShape(ctx, {
         label, route: worker, ...built, shape: STAGES[stageName], check: (value) => check(value, mode),
         ...(lookup?.access ?? sourceAccess),
@@ -614,7 +614,7 @@ async function gatherDiscovery(ctx, { stageName, crew, check, core, sourceAccess
   ];
   let combined;
   try {
-    const built = await buildPrompt(stageName, { ...inputs, extra: { mode, evidence } });
+    const built = await buildPrompt(stageName, { ...inputs, extra: { mode, evidence, market: ctx.marketResearch } });
     combined = await askForShape(ctx, {
       label: `${stageName} synthesis`, route, ...built, system: `${built.system}\n\n${instructions}`,
       shape: STAGES[stageName], check: checkSynthesis, tools: 'none',

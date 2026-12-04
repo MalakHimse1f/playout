@@ -383,10 +383,15 @@ function research(report, out, { project }) {
   if (out.findings.length > 8) report('findings', 'at most 8; keep only findings that could change a decision');
   if (out.settled.length > 10) report('settled', 'at most 10 lines');
   out.findings.forEach((f, i) => {
+    if (project?.research === 'recall' && f.sources.length) report(`findings[${i}].sources`, 'use an empty source list in recall mode');
     if (project?.research === 'recall' && f.footing !== 'assumed') report(`findings[${i}].footing`, 'nothing was read in recall mode; use "assumed"');
     if (f.footing === 'read' && !f.sources.length) report(`findings[${i}].sources`, 'a finding you read names its sources');
+    f.sources.forEach((source, j) => {
+      if (!source.title.trim() || !source.ref.trim()) report(`findings[${i}].sources[${j}]`, 'give the source a title and reference');
+    });
   });
   out.settled.forEach((line, i) => {
+    if (line.footing !== 'assumed' && !line.source.trim()) report(`settled[${i}].source`, 'give the source of the convention');
     if (project?.research === 'recall' && line.footing !== 'assumed') report(`settled[${i}].footing`, 'nothing was read in recall mode; use "assumed"');
   });
 }

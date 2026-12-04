@@ -8,7 +8,7 @@ import { detectProviders, runAgent } from './index.js';
 const USAGE = `Usage: node cli.js --provider <id> [options] [prompt]
        node cli.js --detect
   --model <name>        --effort <level>
-  --tools none|read|write|web (default none; web is claude only)
+  --tools none|read|write|web (default none; web uses Claude Code or Codex)
   --cwd <dir> (default .) --add-dir <dir> (repeatable)
   --system <text>       --system-file <path>
   --prompt-file <path>  (or pipe the prompt on stdin)

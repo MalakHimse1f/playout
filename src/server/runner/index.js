@@ -212,7 +212,7 @@ export async function runAgent(opts) {
     if (!entry) problem = `unknown provider "${opts?.provider}"; known: ${[...providers().keys()].join(', ')}`;
     else if (!entry.install) problem = `provider "${entry.id}" is not available: ${entry.note}`;
     // The other adapters would read 'web' as leave to read files.
-    else if (opts.tools === 'web' && entry.kind !== 'claude') problem = `provider "${entry.id}" has no web tool level: only claude does`;
+    else if (opts.tools === 'web' && !['claude', 'codex'].includes(entry.kind)) problem = `provider "${entry.id}" has no web tool level`;
   } catch (error) {
     problem = `providers could not be read: ${error.message}`;
   }

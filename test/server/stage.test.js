@@ -208,7 +208,7 @@ test('a reply from the web is repaired without searching again', async (t) => {
 for (const [name, over, why, missed] of [
   ['the setting is recall', { research: 'recall' }, /web research is off/, false],
   ['the setting is missing', { research: undefined }, /web research is off/, false],
-  ['the step runs on another provider', { research: 'web', routing: { default: { provider: 'codex' } } }, /only the claude provider can browse here, and this step runs on "codex"/, true],
+  ['the step runs on another provider', { research: 'web', routing: { default: { provider: 'pi' } } }, /"pi" has no web research mode here/, true],
 ]) {
   test(`research runs from memory when ${name}, and says why`, async (t) => {
     const { entry, calls, notes, ctx } = await researched(t, over, [readOnline, outputs.research]);
@@ -220,7 +220,7 @@ for (const [name, over, why, missed] of [
     if (missed) assert.match(entry.note, why);
     else assert.equal(entry.note, undefined);
     assert.equal(entry.lookup, 'recall');
-    if (missed) assert.equal(entry.lookup_why, 'only the claude provider can browse here, and this step runs on "codex"');
+    if (missed) assert.equal(entry.lookup_why, '"pi" has no web research mode here');
     else assert.equal('lookup_why' in entry, false);
     assert.deepEqual(ctx.record.runs.at(-1), entry);
   });

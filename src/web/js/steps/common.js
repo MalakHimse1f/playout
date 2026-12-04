@@ -1,6 +1,7 @@
 // Pieces more than one step shows: the project pane, the run explainer, the agents line.
 
 import { DV } from '../../../../kits/devices/devices.js';
+import { canBrowse } from '/core/discovery.js';
 import { effects } from '/core/record.js';
 import { featureTargetIds } from '/core/targets.js';
 import { routingFor, STAGE_NAMES } from '../state.js';
@@ -40,7 +41,7 @@ export function lookedAs(run) {
 export function lookup(settings, stage) {
   const wanted = settings?.research === 'web';
   const { provider } = routingFor(settings, stage);
-  return { wanted, provider, web: wanted && provider === 'claude' };
+  return { wanted, provider, web: wanted && canBrowse(provider) };
 }
 
 const TEMPLATE_NAMES = { gwt: 'Given, When, Then', ears: 'EARS', story: 'User stories', checklist: 'Checklist' };

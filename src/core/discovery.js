@@ -4,6 +4,7 @@ export const MAX_DISCOVERY_WORKERS = 4;
 
 const READ_UNAVAILABLE = new Set(['cursor', 'muse', 'opencode', 'pi']);
 export const canReadCode = (provider) => !READ_UNAVAILABLE.has(provider);
+export const canBrowse = (provider) => provider === 'claude' || provider === 'codex';
 
 const ROUTE_KEYS = ['provider', 'model', 'effort'];
 const plain = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
