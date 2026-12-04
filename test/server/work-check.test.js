@@ -32,7 +32,7 @@ test('the agreed format passes: Area column, decisions folders, own answers with
     'work/PL-001/item.md': bug('PL-001', 'Coach charts'),
     'work/PL-001/decisions/D-01.md': decision(),
     'work/PL-002/item.md': bug('PL-002', 'Streaks'),
-    'work/PL-002/decisions/D-01.md': decision('\nChoice: Other\nOwn answer:\n    B, but with dates — every one.\n\n    Decided: not this line\nDecided: 2026-12-04\n'),
+    'work/PL-002/decisions/D-01.md': decision('\nChoice: Other\nOwn answer:\n    B, but with dates \u2014 every one.\n\n    Decided: not this line\nDecided: 2026-12-04\n'),
     'work/PL-003/item.md': '# PL-003: Imported\n\nBug\n\n## Source\n\nSS-041 in the ShapeShiftr2 backlog.\n\n## Desired behavior\n\nStreaks reset at midnight in the person\'s time zone.\n',
   });
   assert.ok(result.ok, result.out);
@@ -58,7 +58,7 @@ test('what the format does not allow is reported', (t) => {
     'work/PL-003/decisions/D-01.md': decision('\nChoice: C\nDecided: 2026-12-04\n'),
     'work/PL-004/item.md': '# PL-004: Light but started\n\nBug\n\n## Source\n\nSomewhere.\n\n## Desired behavior\n\nIt works.\n',
     'work/PL-005/item.md': bug('PL-005', 'Dash'),
-    'work/PL-005/decisions/D-01.md': decision('', 'Which one — really?'),
+    'work/PL-005/decisions/D-01.md': decision('', 'Which one \u2014 really?'),
   });
   assert.equal(result.ok, false);
   assert.match(result.out, /PL-001: Needs decision but every decision is answered; set its status back/);

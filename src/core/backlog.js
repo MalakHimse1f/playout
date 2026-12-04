@@ -20,7 +20,7 @@ export const REQUIRED_COLUMNS = ['ID', 'Title', 'Type', 'Status'];
 export const SHARED_STATUSES = ['Queued', 'In progress', 'Needs decision', 'Done', 'Installed', 'Deployed'];
 export const SHARED_FINISHED = ['Done', 'Installed', 'Deployed'];
 export const LEGACY_STATUSES = ['Open', 'In progress', 'Needs decision'];
-const EM_DASH = /—|&mdash;|&#8212;|&#x2014;/i;
+const EM_DASH = /\u2014|&mdash;|&#8212;|&#x2014;/i;
 const CONFLICT_MARKER = /^(?:<{7}|={7}|>{7})(?: |\r?$)/m;
 const ID_CELL = /^\[([A-Z][A-Z0-9]*-\d+)\]\(work\/([A-Z][A-Z0-9]*-\d+)\/\)$/;
 

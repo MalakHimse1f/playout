@@ -79,7 +79,7 @@ test('next IDs and D-NN numbers count deleted ones and are never reused', () => 
 });
 
 test('own answers are stored and read back exactly: a lone B, several lines, a line that starts Decided:', () => {
-  for (const own of ['B', 'Keep the numbers, but show the date they were made.\nB is not enough: we also want a link.', 'Line one\n\n  indented two\nDecided: 2020-01-01 is when we said so\nNote: not a note\n# not a title', 'Words with — a dash, é and 中文']) {
+  for (const own of ['B', 'Keep the numbers, but show the date they were made.\nB is not enough: we also want a link.', 'Line one\n\n  indented two\nDecided: 2020-01-01 is when we said so\nNote: not a note\n# not a title', 'Words with \u2014 a dash, é and 中文']) {
     const text = answerDecision(decision(), { choice: 'Other', own, date: '2026-12-04' }, { customAnswers: true });
     const read = parseDecision(text, 'D-01.md');
     assert.equal(read.outcome, 'own', own);
@@ -98,8 +98,8 @@ test('a letter answer with a note, the em dash refused only where the checker do
   const text = answerDecision(decision(), { choice: 'A', note: 'Update line must say how many entries changed.', date: '2026-12-04' });
   assert.match(text, /## Answer\n\nChoice: A\nDecided: 2026-12-04\nNote: Update line must say how many entries changed\.\n$/);
   assert.equal(parseDecision(text).outcome, 'option');
-  assert.throws(() => answerDecision(decision(), { choice: 'A', note: 'one — two', date: '2026-12-04' }), (e) => e.fields.reason === 'em-dash');
-  assert.equal(parseDecision(answerDecision(decision(), { choice: 'A', note: 'one — two', date: '2026-12-04' }, { customAnswers: true })).answer.note, 'one — two');
+  assert.throws(() => answerDecision(decision(), { choice: 'A', note: 'one \u2014 two', date: '2026-12-04' }), (e) => e.fields.reason === 'em-dash');
+  assert.equal(parseDecision(answerDecision(decision(), { choice: 'A', note: 'one \u2014 two', date: '2026-12-04' }, { customAnswers: true })).answer.note, 'one \u2014 two');
   assert.throws(() => answerDecision(decision(), { choice: 'C', date: '2026-12-04' }), BacklogRefused);
   assert.throws(() => answerDecision(text, { choice: 'B', date: '2026-12-05' }), (e) => e.fields.reason === 'decided', 'a second answer is refused');
 });
