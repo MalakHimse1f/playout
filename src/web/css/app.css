@@ -394,11 +394,13 @@ button.rw:hover { background: var(--f1); border-radius: var(--r-m); }
 /* In the top bar the job takes what is left beside where you are and the steps. */
 @container app (min-width: 901px) {
   .top:has(.steps):has(.job) { grid-template-columns: fit-content(24%) minmax(0, 1fr) minmax(max-content, auto); }
-  .top:has(.job) .job { max-width: 260px; }
+  .top:has(.job) .job { max-width: 300px; }
+  /* a model name cut to a few letters says nothing (the Backlog names each agent): what runs, and on which orders,
+     stays whole, and the live line gives way */
+  .top:has(.job) .job-t span { display: none; }
+  .top:has(.job) .job-t { flex: none; max-width: 170px; }
 }
 @container app (min-width: 901px) and (max-width: 1500px) {
-  /* a model name cut to a few letters says nothing: its room, and that of the button labels, goes to the live line */
-  .top:has(.job) .job-t span { display: none; }
   .top:has(.job) :is(.ak-btn, .sh-btn) > :is(span, kbd) { display: none; }
 }
 @container app (min-width: 901px) and (max-width: 1420px) {
