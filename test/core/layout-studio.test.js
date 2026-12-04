@@ -69,7 +69,7 @@ test('an open measured issue blocks readiness and a feature component takes prec
   next.stage.layout.studio.check = { states: 11, issues: [{ screen: 'today', part, target: 'iphone', state: 'portrait', detail: '5 pt cut off' }] };
   const line = readyCheck(next, project).find(({ id }) => id === 'layout');
   assert.equal(line.pass, false);
-  assert.match(line.detail, /1 open layout issue/);
+  assert.match(line.detail, /1 layout issue found by measuring the drawings/);
   const saved = { ...next.stage.layout, appComponents: { [`ios/${part}`]: app } };
   assert.equal(componentFor(saved, { id: part }, 'ios').name, team.name);
   assert.match(renderBrief(next, { ...project, layoutComponents: saved.appComponents }), /TeamWeek.*Atlas\.Week/);

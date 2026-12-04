@@ -1099,7 +1099,7 @@ function layoutLine(record, project, decided, line, opts = {}) {
   }
   const report = layout.studio?.check;
   const issues = report?.issues?.length ?? 0;
-  const measured = issues ? [`${issues} open layout ${issues === 1 ? 'issue' : 'issues'}`] : [];
+  const measured = issues ? [`${issues} layout ${issues === 1 ? 'issue' : 'issues'} found by measuring the drawings. Each is listed in Layout`] : [];
   if (report?.configuration && report.configuration !== layoutConfiguration(record, project)) measured.push('Measure the layout with the current project settings');
   if (report?.error) measured.push('The browser layout check did not finish');
   return line('layout', label, [...stale, ...gaps, ...measured], `${layout.screens.length} screens in ${states.length} states`);
@@ -1154,6 +1154,7 @@ export const specVersion = (record) => {
   const studio = record.stage.layout?.studio;
   const values = scenarios(record, 1).map((s) => [s.id, s.option ?? null, s.given, s.when, s.then, s.states]);
   if (record.targets?.length) values.push(['targets', record.targets]);
+  if (record.notes?.length) values.push(['notes', record.notes.map((n) => [n.on.ref, n.pin?.part ?? null, n.text])]);
   if (studio?.edits?.length || Object.keys(studio?.components ?? {}).length) values.push([studio.edits ?? [], studio.components ?? {}]);
   const library = record.stage.layout?.screens.flatMap((screen) => {
     const ids = screenComponents(record.stage.layout, screen);
