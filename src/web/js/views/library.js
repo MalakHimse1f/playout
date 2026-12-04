@@ -1,24 +1,23 @@
 import { DV } from '/kits/devices/devices.js';
-import { components, kits, libraryComponent, nameFor, placement, screenComponents, sheetSources } from '/core/library.js';
+import { components, docFor, groups, kits, libraryComponent, nameFor, placement, screenComponents, sheetSources } from '/core/library.js';
 import { frameSize, renderFrame } from '/core/wire.js';
 import { formPicker } from '../controls.js';
 import { libraryReplay, playLibraryEntries } from '../library-entry.js';
 import { clear, dialog, h } from '../ui.js';
 
-const groupNames = [...new Set(components.map(({ group }) => group))];
 const choice = { id: '', name: 'No kit' };
 
 function sourceFor(id, kit, target, mode) {
   if (!kit) return null;
   if (kit === 'swiftui' && id === 'side-panel') return sheetSources.inspector;
-  if (id !== 'bottom-sheet' && id !== 'side-panel') return kits[kit].source;
+  if (id !== 'bottom-sheet' && id !== 'side-panel') return docFor(id, kit);
   if (kit === 'swiftui' && target === 'duo') return sheetSources.duo;
   if (kit === 'swiftui' && mode === 'cover') return sheetSources.compact;
   return sheetSources[kit] ?? kits[kit].source;
 }
 
-const sample = { body: [{ t: 'text', text: 'Overview' }, { t: 'text', text: 'Your items' },
-  { t: 'list', c: [{ t: 'row', title: 'First item' }, { t: 'row', title: 'Second item' }] }] };
+const sample = { body: [{ t: 'text', s: 'headline', v: 'Your items' },
+  { t: 'list', c: [{ t: 'row', title: 'First item' }, { t: 'row', title: 'Second item' }, { t: 'row', title: 'Third item' }] }] };
 
 function specimen(id, target, pose, kit, deviceKit) {
   const opts = { library: { ids: [id], target, kit }, deviceKit };
@@ -73,12 +72,12 @@ export function libraryBrowser({ layout, screen, devices = DV.targets, initialTa
 
   function paintList(focus = false) {
     const added = current() ? screenComponents(layout, current()) : [];
-    clear(list, groupNames.map((group) => h('div.lib-group',
+    clear(list, groups.map((group) => h('div.lib-group',
       h('h3', group),
       components.filter((item) => item.group === group).map((item) =>
         h('button.lib-option', { type: 'button', data: { component: item.id }, attrs: { 'aria-pressed': String(id === item.id) },
           onclick() { id = item.id; paintList(true); paintPreview(); } },
-        h('span', item.title), added.includes(item.id) ? h('small', 'Added') : null)))));
+        h('span', item.title), added.includes(item.id) ? h('small', 'Added') : item.web ? h('small.lib-web', 'Web') : null)))));
     if (focus) {
       const active = list.querySelector('[aria-pressed="true"]');
       active?.focus({ preventScroll: true });
@@ -118,7 +117,7 @@ export function libraryBrowser({ layout, screen, devices = DV.targets, initialTa
         }
       } }, added ? 'Remove from screen' : 'Add to screen') : null;
     clear(preview,
-      h('div.lib-detail', h('h2', item.title), h('p', item.description),
+      h('div.lib-detail', h('h2', item.title, item.web ? h('small.lib-web', 'Web pattern') : null), h('p', item.description),
         name ? h('p.lib-api', h('span', kits[kit].name), h('code', name)) :
           kit && kits[kit].targets.includes(target) ? h('p.lib-no-match', `No direct match in ${kits[kit].name}.`) : null),
       h('figure.lib-figure', h('div.lib-stage.dots', drawing),

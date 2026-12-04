@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DV } from '../../kits/devices/devices.js';
-import { components, componentLine, libraryKit, nameFor, partBinding, placement, screenComponents } from '../../src/core/library.js';
+import { components, componentLine, docFor, groups, kits, libraryDrawing, libraryKit, nameFor, partBinding, placement, screenComponents } from '../../src/core/library.js';
 import { renderFrame } from '../../src/core/wire.js';
 import { editLayout, specVersion } from '../../src/core/record.js';
 import { renderSpec } from '../../src/core/render.js';
@@ -19,6 +19,84 @@ test('library patterns fit a real region in every device pose', () => {
         assert.ok(result.caption);
       }
     }
+  }
+});
+
+test('every component draws in every kit, device and pose, and links to its platform page', () => {
+  assert.ok(components.length >= 40);
+  for (const item of components) {
+    assert.ok(groups.includes(item.group), item.id);
+    assert.doesNotMatch(`${item.title} ${item.description}`, /—/, item.id);
+    for (const [kit, name] of Object.entries(item.names)) {
+      assert.ok(name && kits[kit], `${item.id} ${kit}`);
+      assert.match(docFor(item.id, kit), /^https:\/\//, `${item.id} ${kit}`);
+    }
+  }
+  for (const kit of ['', ...Object.keys(kits)]) {
+    for (const device of DV.targets) {
+      for (const { id: pose } of device.states) {
+        const regions = DV.viewport(device.id, pose).regions;
+        const drawing = libraryDrawing({ ids: components.map(({ id }) => id), target: device.id, kit }, regions);
+        const html = [...drawing.inline.values(), ...drawing.top.values(), ...drawing.layers.values()].join('');
+        for (const { id } of components) assert.match(html, new RegExp(`lbc-kind-${id}(?![\\w-])`), `${kit}/${device.id}/${pose}/${id}`);
+        assert.doesNotMatch(html, /undefined|NaN|—/, `${kit}/${device.id}/${pose}`);
+      }
+    }
+  }
+});
+
+test('a project without a kit gets drawings but no component names', () => {
+  for (const { id } of components) assert.equal(nameFor(id, '', 'iphone'), null);
+  assert.equal(nameFor('tab-bar', 'swiftui', 'iphone'), 'TabView');
+  assert.equal(nameFor('tab-bar', 'swiftui', 'web'), null);
+});
+
+test('navigation sits where each platform puts it', () => {
+  const md = (id, pose) => draw(id, 'android-fold', pose, 'compose-material3');
+  assert.equal(md('tab-bar', 'closed').mode, 'tabs');
+  assert.equal(md('tab-bar', 'open').mode, 'rail');
+  assert.equal(md('tab-bar', 'book').mode, 'rail');
+  assert.equal(md('tab-bar', 'tabletop').host.id, 'bottom');
+  assert.equal(md('toolbar', 'closed').mode, 'bottom-bar');
+  assert.equal(md('toolbar', 'open').mode, 'floating');
+  assert.equal(md('sidebar', 'closed').mode, 'left');
+  assert.equal(md('sidebar', 'open').mode, 'rail');
+  assert.equal(draw('tab-bar', 'ipad', 'portrait', 'swiftui').mode, 'top');
+  assert.equal(draw('tab-bar', 'iphone', 'portrait', 'swiftui').mode, 'tabs');
+  assert.equal(draw('tab-bar', 'duo', 'closed', 'swiftui').host.id, 'strip');
+  assert.equal(draw('search', 'iphone', 'portrait', 'swiftui').mode, 'bottom');
+  assert.equal(draw('search', 'ipad', 'landscape', 'swiftui').mode, 'top-trailing');
+  assert.equal(draw('sidebar', 'iphone', 'portrait', 'swiftui').mode, 'stack');
+  assert.equal(draw('sidebar', 'mac', 'default', 'swiftui').host.id, 'sidebar');
+  const web = (id, pose, kit) => draw(id, 'web', pose, kit);
+  for (const kit of ['mui', 'shadcn']) {
+    assert.equal(web('tab-bar', 'phone', kit).mode, 'tabs');
+    assert.equal(web('tab-bar', 'laptop', kit).mode, 'top');
+    assert.equal(web('sidebar', 'phone', kit).mode, 'left');
+    assert.equal(web('sidebar', 'laptop', kit).mode, 'rail');
+  }
+  assert.equal(draw('toast', 'android-fold', 'closed', 'compose-material3').entry, 'bottom');
+  assert.equal(draw('toast', 'iphone', 'portrait', 'swiftui').entry, 'top');
+});
+
+test('fixed bars move the content aside and Mac toolbar items go in the window toolbar', () => {
+  const push = (id, target, pose, kit) => {
+    const regions = DV.viewport(target, pose).regions;
+    return libraryDrawing({ ids: [id], target, kit }, regions).push;
+  };
+  assert.equal(push('tab-bar', 'android-fold', 'open', 'compose-material3').get('main').l, 80);
+  assert.equal(push('navigation-bar', 'iphone', 'portrait', 'swiftui').get('main').t, 54);
+  assert.equal(push('tab-bar', 'web', 'phone', 'shadcn').get('main').b, 64);
+  assert.equal(push('dialog', 'iphone', 'portrait', 'swiftui').size, 0);
+  const flat = { body: [{ t: 'text', v: 'Hello' }] };
+  const plain = renderFrame('android-fold', 'open', flat);
+  const railed = renderFrame('android-fold', 'open', flat, { library: { ids: ['tab-bar'], target: 'android-fold', kit: 'compose-material3' } });
+  const left = (html) => Number(html.match(/class="wf-body[^"]*" style="padding-left:calc\(([\d.]+)\*/)[1]);
+  assert.equal(left(railed) - left(plain), 80);
+  for (const id of ['navigation-bar', 'toolbar', 'search', 'menu']) {
+    const regions = DV.viewport('mac', 'default').regions;
+    const html = libraryDrawing({ ids: [id], target: 'mac', kit: 'swiftui' }, regions).layers.get('main');
+    assert.match(html, /lk-up/, id);
   }
 });
 

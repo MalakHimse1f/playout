@@ -541,7 +541,8 @@ D_.spinner = {
   web: () => `${`<svg class="lk-ic" style="width:${E(16)};height:${E(16)}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">${ICONS.loader}</svg>`}${t('Loading…', 14, 'lk-t2')}`,
 };
 D_.skeleton = {
-  ios: () => row(x('lk-round lk-skel', { width: 44, height: 44 }) + col(x('lk-skel', { width: '70%', height: 13 }) + x('lk-skel', { width: '45%', height: 13 }), { gap: 8, 'flex-grow': 1 }), { gap: 12 }),
+  // SwiftUI redacts the real rows: the same layout with gray bars where text and images go.
+  ios: () => iosGroup([150, 110, 180].map((w) => ({ html: x('lk-skel', { width: 29, height: 29, 'border-radius': 7 }) + x('lk-skel', { width: w, height: 14 }) + grow() + x('lk-skel', { width: 24, height: 14 }) }))),
   mac: () => D_.skeleton.ios(),
   md3: () => D_.skeleton.mui(),
   mui: () => col(x('lk-skel lk-skel-text', { width: '60%', height: 16 }) + x('lk-round lk-skel', { width: 40, height: 40 }) + x('lk-skel lk-sq', { width: '100%', height: 60 }) + x('lk-skel lk-skel-text', { width: '80%', height: 16 }), { gap: 8 }),
@@ -551,7 +552,7 @@ D_['alert-banner'] = {
   ios: () => iosGroup([{ h: 60, html: ic('info', 22) + col(t('Backup paused', 15, 'lk-sb') + t('Connect to Wi-Fi to continue.', 13, 'lk-t2'), { gap: 2, 'flex-grow': 1, 'min-width': 0 }) + t('Retry', 15, 'lk-sb') }]),
   mac: () => D_['alert-banner'].ios(),
   md3: () => x('lk-md-banner', {}, row(ic('info', 24, 'lk-t2') + t('Backup paused. Connect to Wi-Fi.', 14, 'lk-grow'), { gap: 16 }) + row(grow() + t('Dismiss', 14, 'lk-m') + t('Retry', 14, 'lk-m'), { gap: 24 })),
-  mui: () => x('lk-mui-alert', { height: 48 }, ic('info', 22) + t('This is an info alert — check it out!', 14, 'lk-grow')),
+  mui: () => x('lk-mui-alert', { height: 48 }, ic('info', 22) + t('Backup paused. Connect to Wi-Fi.', 14, 'lk-grow')),
   web: () => x('lk-web-alert', {}, ic('info', 16) + col(t('Heads up!', 14, 'lk-m') + t('You can add components to your app using the cli.', 14, 'lk-t2'), { gap: 4, 'min-width': 0 })),
 };
 

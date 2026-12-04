@@ -67,12 +67,12 @@ export const components = [
     compose: ['SearchBar', compose('search-bar')],
     shadcn: ['Command', shadcn('command')],
   }),
-  component('breadcrumbs', 'Breadcrumbs', 'Navigation', 'Show where a page sits and go up a level.', {
+  component('breadcrumbs', 'Breadcrumbs', 'Navigation', 'Show where a page sits and go up a level. Web pages only.', {
     web: true,
     mui: ['Breadcrumbs', mui('breadcrumbs')],
     shadcn: ['Breadcrumb', shadcn('breadcrumb')],
   }),
-  component('pagination', 'Pagination', 'Navigation', 'Move between pages of results.', {
+  component('pagination', 'Pagination', 'Navigation', 'Move between pages of results. Web pages only.', {
     web: true,
     mui: ['Pagination', mui('pagination')],
     shadcn: ['Pagination', shadcn('pagination')],

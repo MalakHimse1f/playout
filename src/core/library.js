@@ -190,15 +190,15 @@ function plan(id, target, regions, kit) {
     }
     if (ios) {
       const y = a.t + 5;
-      const size = look === 'mac' ? 28 : 44;
-      add({ kind: 'panel', host, box: { x: a.right - 16 - size, y, w: size, h: size }, mode: 'trigger', entry: '', cls: 'lk-anchor-wrap', html: look === 'mac' ? `<i class="lk-mac-tbbtn lk-anchor" style="width:32em;height:28em">${''}</i>` : drawGlass('more', false, 'lk-anchor') });
+      const size = 44;
+      add({ kind: 'panel', host, box: { x: a.right - 16 - size, y, w: size, h: size }, mode: 'trigger', entry: '', cls: 'lk-anchor-wrap', html: drawGlass('more', false, 'lk-anchor'), push: { t: size + 10 } });
       return { host, x: a.right - 16, y: y + size + 8, side: 'below' };
     }
     if (md) {
-      add({ kind: 'panel', host, box: { x: a.right - 4 - 48, y: a.t + 8, w: 48, h: 48 }, mode: 'trigger', entry: '', cls: 'lk-anchor-wrap', html: '<i class="lk-md-iconbtn lk-anchor" style="width:40em;height:40em"></i>' });
+      add({ kind: 'panel', host, box: { x: a.right - 4 - 48, y: a.t + 8, w: 48, h: 48 }, mode: 'trigger', entry: '', cls: 'lk-anchor-wrap', html: '<i class="lk-md-iconbtn lk-anchor" style="width:40em;height:40em"></i>', push: { t: 64 } });
       return { host, x: a.right - 12, y: a.t + 8, side: 'over' };
     }
-    add({ kind: 'panel', host, box: { x: a.right - 16 - 40, y: 12, w: 40, h: 36 }, mode: 'trigger', entry: '', cls: 'lk-anchor-wrap', html: `<i class="lk-web-icon lk-outline lk-anchor" style="width:36em;height:36em"></i>` });
+    add({ kind: 'panel', host, box: { x: a.right - 16 - 40, y: 12, w: 40, h: 36 }, mode: 'trigger', entry: '', cls: 'lk-anchor-wrap', html: `<i class="lk-web-icon lk-outline lk-anchor" style="width:36em;height:36em"></i>`, push: { t: 56 - a.t } });
     return { host, x: a.right - 16, y: 12 + 36 + 4, side: 'below' };
   }
 
