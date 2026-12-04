@@ -161,7 +161,7 @@ The fork's `docs/REMOTE.md` (branch `t3/pr-data-layer`) differs from merged PL-0
 
 ## 9. Several code folders
 
-- One owner-selected primary repository holds `.playout/` and the project's metadata. `playout.json` `folders` entries are `{ label, path }`; `path` is `.` or relative to the primary when the folder is inside or beside it. A path that exists only on this Mac (absolute, another drive) is kept in `$PLAYOUT_HOME/projects.json` under the label, and a clone asks the person to reattach that label.
+- One owner-selected primary repository holds `.playout/` and the project's metadata. `playout.json` `folders` entries are `{ label, path }`; `path` is `.` or relative to the primary when the folder is inside or beside it. A path that exists only on this Mac (absolute, another drive) is kept in `.playout/local.json` under the label (local-only), and a clone asks the person to reattach that label.
 - The owner chooses one primary backlog for all folders or one backlog per repository. An item's identity is `(label, ID)` so two backlogs never collide. Build checks and profile exports per folder are decided in PL-029 and PL-030; this format only gives them the folder label as key.
 
 ## 10. Moving over and restoring
@@ -246,5 +246,7 @@ Also decided the same day:
 8. **Commits:** people and agents commit `.playout/`. Playout commits only when asked separately, each time.
 
 Lane agreed the contract as a whole on 2026-12-04. ShapeShiftr2's viewer is parked and no longer a reader of `Choice:`.
+
+Clarifications from the PL-050 build (2026-12-04): the line `- Custom answers: Choice Other with Own answer.` is how a writer knows a repository's checker accepts `Choice: Other` and skips answer text for the em dash rule; without it the writer never writes `Other` and refuses a `Note:` with an em dash. The light shape of an imported item has `## Source` and `## Desired behavior`, no Gherkin, and is valid only while the item is Queued (or Open in a backlog that uses Open). With no declaration the waiting status is `Open` if the file uses Open and not Queued, else `Queued`. Own words that start or end with an empty line are refused with the reason, because blank lines after a body are layout; CRLF in own words reads back as LF. A folder in the same parent as the project is stored as `../<name>`; any other path goes to `local.json`. Every D-NN file that claims a colliding number is read only. Writers say an agent is working on the item with a `working: true` flag on the answer, which moves it to In progress.
 
 External clients must implement the discriminator and the repository's own semantics before they write either.
