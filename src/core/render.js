@@ -12,7 +12,7 @@ import { describeEdit } from './layout-studio.js';
 import { blockers, schedule } from './plan.js';
 import {
   aboutWords, actor, allDecisions, allFacts, assumptions, commentSubjects, conventionLines, effects, exceptionFor, footingLine,
-  measure, orderComments, planOrders, readyCheck, scenarios, settingsForSlice, slicePath, sourceWords, specVersion, standsOn, targetStates, templateMissing, totals, wirePartIds,
+  measure, orderComments, planOrders, readyCheck, scenarios, settingsForSlice, shippedLayout, slicePath, sourceWords, specVersion, standsOn, targetStates, templateMissing, totals, wirePartIds,
 } from './record.js';
 import { deviceName, excludedTargets, featureTargets } from './targets.js';
 import { formatMinutes, formatMinutesRange, formatOptionSize, formatTokenRange, isAgentTime } from './sizing.js';
@@ -302,7 +302,8 @@ const FACT_STATE = {
 
 const background = (record, project) => allFacts(record).map((fact) => {
   const entry = record.facts[fact.id];
-  const shipped = fact.kind === 'platforms' && Array.isArray(record.targets) && record.targets.length
+  // The devices the feature ships to, whether a person picked them or an answer narrowed them.
+  const shipped = fact.kind === 'platforms' && project?.targets?.length
     ? featureTargets(record, project, effects).map((t) => deviceName(t.id)).join(', ')
     : null;
   return {
@@ -404,7 +405,7 @@ export function contextOf(record, project = {}, opts = {}) {
   const size = totals(record, project, opts);
   const check = readyCheck(record, project, opts);
   const words = wordsOf(project);
-  const layout = record.stage.layout;
+  const layout = shippedLayout(record, project);
   const lists = {
     ready: check.map((l) => ({ mark: l.pass ? 'x' : ' ', label: l.label, detail: l.detail })),
     background: background(record, project),
@@ -671,7 +672,7 @@ export function renderOrder(record, project = {}, orderId, opts = {}) {
   if (!item) throw new Error(`There is no work order "${orderId}".`);
   const c = contextOf(record, project, opts);
   const { order, scenario } = item;
-  const layout = record.stage.layout;
+  const layout = shippedLayout(record, project);
   const front = ['---', `id: ${order.id}`, `feature: ${JSON.stringify(record.title)}`, `spec_version: ${item.version}`, '---'];
   const view = scenario && scenarioView(record, project, scenario, 1);
   const criteria = view

@@ -4,9 +4,10 @@
 import { libraryComponent } from './library.js';
 import { DEFS, STAGES } from './shapes.js';
 import {
-  allDecisions, allFacts, conventionLines, mustStay, scenarios, targetStates, totals,
+  allDecisions, allFacts, conventionLines, effects, mustStay, scenarios, targetStates, totals,
   wireNavItems, wireNodes, wirePartIds, wireParts,
 } from './record.js';
+import { featureTargetIds } from './targets.js';
 import { composeOver, resolveWire } from './wire.js';
 
 export { BUILT_IN_TEMPLATES } from './record.js';
@@ -737,8 +738,9 @@ function review(report, out) {
   if (!serious && out.verdict !== 'pass') report('verdict', 'there is no blocker or major finding, so the verdict is "pass"');
 }
 
-function ask(report, out, { project }) {
-  const targets = project?.targets?.map((t) => t.id);
+function ask(report, out, { project, record }) {
+  // One entry per device this feature ships to; one a person left out of it is not asked about.
+  const targets = project?.targets ? (record ? featureTargetIds(record, project, effects) : project.targets.map((t) => t.id ?? t)) : null;
   if (targets && out.per_target.map((line) => line.target).join() !== targets.join()) {
     report('per_target', `give one entry per target, in this order: ${list(targets)}`);
   }

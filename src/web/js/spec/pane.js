@@ -81,7 +81,7 @@ export function createSpecPane({ host, covering, onStep }) {
   function paintMock(v, settings) {
     last = { v, settings };
     const cols = columns(v.record, settings).filter((c) => c.ok);
-    const first = drawnIn(null, settings);
+    const first = drawnIn(null, settings, v.record);
     const want = chosen.get(v.record.id);
     const col = cols.find((c) => c.key === want) ?? cols.find((c) => c.key === `${first.target}/${first.state}`) ?? cols[0];
     const on = col ? { target: col.target, state: col.state } : first;

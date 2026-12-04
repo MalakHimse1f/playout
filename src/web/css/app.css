@@ -143,6 +143,7 @@ button.tag:hover { border-color: var(--ink); color: var(--ink); }
 .lr li { display: flex; justify-content: space-between; gap: 10px; }
 .lr b { font-weight: 500; }
 .lr span { color: var(--t3); text-align: right; }
+.lr li.off b { color: var(--t3); font-weight: 400; }
 /* an outline: one row per thing, the selected one has a fill. Nothing gets an edge on its left. */
 .ot { display: flex; flex-direction: column; gap: 1px; }
 .oti { display: flex; flex-direction: column; align-items: flex-start; text-align: left; width: 100%; padding: 6px 8px; border-radius: var(--r-m); transition: background var(--fast), transform .4s var(--spring); }

@@ -109,9 +109,12 @@ export function groupedFeatureTargets(record, project, effectsFn) {
   return [...groups.values()];
 }
 
-/** Returns `{ record, log }` after choosing which project targets this feature ships to. */
-export function setTargetsOp(record, targetIds, who, project, { effectsFn, refuse }) {
-  if (!['product', 'engineering', 'agent'].includes(who.seat)) refuse('Leadership reads along and does not change targets.');
+/**
+ * Returns `{ record, log }` after choosing which project targets this feature ships to. `starting`: chosen with the
+ * brief as the feature is made, by whoever may start one.
+ */
+export function setTargetsOp(record, targetIds, who, project, { effectsFn, refuse, starting = false }) {
+  if (!starting && !['product', 'engineering', 'agent'].includes(who.seat)) refuse('Leadership reads along and does not change targets.');
   if (record.handoff) refuse('Targets are locked once the slice is handed off.');
   const shipped = projectTargets(project);
   const shippedIds = shipped.map((t) => t.id);

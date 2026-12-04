@@ -5,7 +5,7 @@ Before any screen is decided, settle the situation: who this is for, what should
 ## You are given
 - The brief, the project files, `ground` and `research`.
 - `kinds`: the kinds of fact this project asks for (from its playbook).
-- `targets`: the targets the project ships to.
+- `targets`: the targets this feature ships to. A person may have left some of the project's out on purpose.
 
 ## Do
 Propose 2 to 5 facts, one per kind that matters for this brief. Skip a kind whose only choices are engineering's. For each:
@@ -21,7 +21,7 @@ Propose 2 to 5 facts, one per kind that matters for this brief. Skip a kind whos
   Use no other effect here: the decisions do not exist yet.
 
 ## Rules
-- The platforms fact is always present. Its answers come from `targets`: the project's full list, and a narrower one only if the brief leaves that open.
+- The platforms fact is always present. Its proposed answer keeps exactly `targets`. Offer a narrower one only if the brief leaves that open. Never add a target that is not in `targets`.
 - An outcome fact names something that can be observed later: "checks in on 5 of 7 days in the second week", not "builds better habits".
 - Do not ask about the interface here. "Should there be a calendar?" is a decision, not a fact.
 - Do not ask what engineering decides: where data is stored, whether it syncs, which library.

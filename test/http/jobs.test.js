@@ -201,8 +201,11 @@ test('a question about a platform is answered', async (t) => {
   const { server, base, agent } = await world(t, { ready: true });
   const job = await finished(server, (await post(server, `${base}/ask`, { question: 'Could this be a widget?' })).json.job.id);
   assert.equal(job.state, 'done', job.error);
-  assert.deepEqual(job.result, interactive.ask);
+  // The fixture's platforms fact keeps the iPhone only: the question is asked, and answered, for it alone.
+  assert.deepEqual(job.result, { ...interactive.ask, per_target: interactive.ask.per_target.filter((x) => x.target === 'iphone') });
   const asked = agent.calls.find((c) => c.stage === 'ask');
+  assert.match(asked.prompt, /^## targets\n\[\{"id":"iphone"/m);
+  assert.doesNotMatch(/^## targets\n(.*)$/m.exec(asked.prompt)[1], /duo/);
   assert.match(asked.prompt, /Could this be a widget\?/);
   assert.equal(asked.tools, 'none');
   assert.equal(job.events.find((e) => e.entry).entry.stage, 'ask');

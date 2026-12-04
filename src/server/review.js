@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { libraryKit } from '../core/library.js';
+import { shippedLayout } from '../core/record.js';
 import { STAGES } from '../core/shapes.js';
 import { kitLabel } from '../core/kit-checks.js';
 import { buildCall } from './build.js';
@@ -23,7 +24,7 @@ export { folders, runCommand, shotStates, writeScreensManifest };
  * Reports instead of failing, since drawing needs a browser on this machine.
  */
 export async function drawPictures(ctx, { compare = false } = {}) {
-  const layout = ctx.record.stage.layout;
+  const layout = shippedLayout(ctx.record, ctx.project.settings);
   const { out, wires, shots, compare: compared } = folders(ctx);
   try {
     const sheets = await useSheets(ctx);
@@ -90,7 +91,7 @@ function shotsReport(shotsDir, layout, notRun) {
 
 /** One pass of everything a program can tell about the build. */
 async function measure(ctx) {
-  const layout = ctx.record.stage.layout;
+  const layout = shippedLayout(ctx.record, ctx.project.settings);
   const checks = await runProjectChecks(ctx);
   const surfaces = surfaceCheckResult(surfaceProjection(ctx.project, ctx.record));
   if (surfaces) checks.push(surfaces);

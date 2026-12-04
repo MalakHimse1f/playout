@@ -1340,8 +1340,11 @@ function createApp({ share, deps }) {
     async addFeature({ person, params, body }) {
       const dir = projectDirOf(params.p);
       projectOf(dir);
-      const { brief, title, size = 'feature', mode, origin, requestId } = body;
+      const { brief, title, size = 'feature', mode, origin, targets, requestId } = body;
       if (!isText(brief)) throw bad('A feature needs a "brief".');
+      if (targets !== undefined && (!Array.isArray(targets) || !targets.length || targets.length > 32 || !targets.every((t) => typeof t === 'string'))) {
+        throw bad('"targets" lists the ids of the project targets this feature ships to.');
+      }
       if (title !== undefined && (typeof title !== 'string' || title.length > 200)) throw bad('"title" is text of up to 200 characters.');
       if (!SIZES.includes(size)) throw bad(`"size" is one of ${SIZES.join(', ')}.`);
       if (mode !== undefined && !['standard', 'single'].includes(mode)) throw bad('"mode" is "standard" or "single".');
@@ -1352,10 +1355,16 @@ function createApp({ share, deps }) {
         dir,
         scope: 'project',
         requestId,
-        payload: { op: 'addFeature', brief, title: title?.trim() ?? null, size, mode: mode ?? null, origin: origin ?? null },
+        payload: { op: 'addFeature', brief, title: title?.trim() ?? null, size, mode: mode ?? null, origin: origin ?? null, ...(targets ? { targets } : {}) },
       });
       if (check.duplicate) return check.response;
-      const record = await createFeature(dir, { brief, title: title?.trim(), size, mode, origin, who: { by: person.name, seat: person.seat }, deps });
+      let record;
+      try {
+        record = await createFeature(dir, { brief, title: title?.trim(), size, mode, origin, targets, who: { by: person.name, seat: person.seat }, deps });
+      } catch (error) {
+        if (error instanceof R.Refused) throw bad(error.message);
+        throw error;
+      }
       const response = { record, fingerprint: R.recordFingerprint(record) };
       if (requestId) {
         saveRequestReceipt(dir, 'project', {

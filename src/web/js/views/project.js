@@ -8,6 +8,7 @@ import { fileInfo } from '../settings/files.js';
 import { DEFAULT_STEPS } from '../frame.js';
 import { stepModule } from '../steps/index.js';
 import { targets as targetList } from '../steps/common.js';
+import { platformGroupOf } from '/core/targets.js';
 import { defaultMode, modeFor, offersSingle } from '/core/single-slice.js';
 import { ensureSmallChangesStyle } from '../single.js';
 
@@ -83,6 +84,7 @@ export function mount(root, { project: projectId }, { navigate }) {
         h('a.btn', { href: `/p/${encodeURIComponent(projectId)}/outcomes` }, icon('gauge'), 'Outcomes'),
         h('a.btn', { href: `/p/${encodeURIComponent(projectId)}/settings` }, icon('rules'), visitor ? 'Rules and settings' : 'Settings'),
         visitor ? null : h('button.btn.pri', { type: 'button', onclick: () => briefBox.focus() }, icon('plus'), 'New feature', h('kbd', 'N'))));
+    briefBox.devices(targetList(st, kits));
     paintAside(project, visitor);
     paintFeatures(project);
     if (wantsBrief && !visitor) { wantsBrief = false; requestAnimationFrame(() => briefBox.focus()); }
@@ -134,10 +136,23 @@ export function mount(root, { project: projectId }, { navigate }) {
   return () => cleanups.forEach((fn) => fn());
 }
 
-/** The brief box: a sentence or a page, its size, the route a fix or an improvement takes, and Start. */
+/** "iOS 27", or "Web · Evergreen browsers": the platform, unless the oldest version already names it. */
+function platformLine(t) {
+  const platform = platformGroupOf(t.id).name;
+  if (!t.min_os) return platform;
+  return t.min_os.toLowerCase().startsWith(platform.toLowerCase()) ? t.min_os : `${platform} · ${t.min_os}`;
+}
+
+/**
+ * The brief box: a sentence or a page, its size, the route a fix or an improvement takes, the devices it ships to,
+ * and Start.
+ */
 function newFeatureBox(projectId, navigate, cleanups) {
   let size = 'feature';
   let route = null; // null until the person picks: then the size's default applies
+  // The project's devices, and the ones this feature leaves out. Every device is on until the person says otherwise.
+  let shipped = [];
+  const off = new Set();
   const ta = h('textarea.pj-ta', { rows: 2, attrs: { placeholder: 'What should it do, and for whom? A few sentences is enough.', 'aria-label': 'Brief' } });
   const hint = h('span.card-m.pj-hint');
   const seg = h('div.seg', { attrs: { role: 'radiogroup', 'aria-label': 'Kind' } });
@@ -145,10 +160,37 @@ function newFeatureBox(projectId, navigate, cleanups) {
   const routeHint = h('span.card-m.pj-hint');
   const routeRow = h('div.pj-size.pj-route-row', routeSeg, routeHint);
   const start = h('button.btn.pri', { type: 'button' }, 'Start', h('kbd', `${modKey()} ⏎`));
+  const devs = h('div.pj-devs', { attrs: { role: 'group', 'aria-label': 'Devices this feature ships to' } });
+  const devsHint = h('span.pj-ships-m');
+  const ships = h('div.pj-ships', { hidden: true }, h('div.pj-ships-h', h('span.pj-ships-k', 'Ships to'), devsHint), devs);
   const el = h('section.card.pj-new', { attrs: { 'aria-label': 'New feature' } },
     h('div.card-h', h('span', 'New feature'), h('span.card-m', 'Say it the way you would to an agent')),
     ta,
+    ships,
     h('div.card-f', h('div.pj-kind', h('div.pj-size', seg, hint), routeRow), start));
+  const chosen = () => shipped.filter((t) => !off.has(t.id));
+  const paintDevices = () => {
+    // One device leaves nothing to choose.
+    ships.hidden = shipped.length < 2;
+    const left = shipped.filter((t) => off.has(t.id));
+    devsHint.textContent = left.length
+      ? `Left out of this feature: ${left.map((t) => t.name).join(', ')}.`
+      : 'Agents draw, ask and plan for these only.';
+    clear(devs, shipped.map((t) => {
+      const on = !off.has(t.id);
+      return h(`button.tp-dev${on ? '.on' : ''}`, {
+        type: 'button',
+        data: { target: t.id },
+        attrs: { 'aria-pressed': String(on) },
+        title: on ? `Leave ${t.name} out of this feature` : `Include ${t.name} in this feature`,
+        onclick: () => {
+          if (on && chosen().length < 2) { toast('A feature needs at least one device.', { quiet: true }); return; }
+          if (on) off.add(t.id); else off.delete(t.id);
+          paintDevices();
+        },
+      }, h(`i.box${on ? '.on' : ''}`), h('span.tp-dn', h('b', t.name), h('small', platformLine(t))));
+    }));
+  };
   const paintSeg = () => {
     clear(seg, SIZES.map((s) => h(`button${s.id === size ? '.on' : ''}`, { type: 'button', attrs: { role: 'radio', 'aria-checked': String(s.id === size) }, onclick: () => { size = s.id; route = null; paintSeg(); } }, s.label)));
     hint.textContent = SIZES.find((s) => s.id === size).hint;
@@ -169,7 +211,9 @@ function newFeatureBox(projectId, navigate, cleanups) {
     start.disabled = true;
     try {
       const mode = modeFor(size, route ?? defaultMode(size));
-      const record = await actions.createFeature(projectId, { brief, size, ...(offersSingle(size) ? { mode } : {}) });
+      // The devices go with the brief when there was a choice, so no agent works on this feature for one it leaves out.
+      const targets = shipped.length > 1 ? chosen().map((t) => t.id) : undefined;
+      const record = await actions.createFeature(projectId, { brief, size, ...(offersSingle(size) ? { mode } : {}), ...(targets ? { targets } : {}) });
       navigate(`/p/${encodeURIComponent(projectId)}/f/${encodeURIComponent(record.id)}/brief`);
     } catch (error) {
       toast(error.message, { quiet: true });
@@ -180,6 +224,15 @@ function newFeatureBox(projectId, navigate, cleanups) {
   }
   return {
     el,
+    /** The project's devices as `targetList` gives them. A device that is no longer the project's drops out. */
+    devices(list) {
+      const key = (l) => JSON.stringify(l.map((t) => [t.id, t.name, t.min_os]));
+      if (key(list) === key(shipped)) return;
+      shipped = list;
+      for (const id of [...off]) if (!list.some((t) => t.id === id)) off.delete(id);
+      if (!chosen().length) off.clear();
+      paintDevices();
+    },
     focus() { el.scrollIntoView({ block: 'nearest' }); ta.focus(); enter(el, { y: 4, name: 'spring', blur: 0 }); },
   };
 }

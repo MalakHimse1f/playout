@@ -7,6 +7,14 @@ import { deviceName, featureTargetIds, groupedFeatureTargets, projectTargets, un
 import { disclosure } from '../controls.js';
 import { h, plural, toast } from '../ui.js';
 
+/** Why the devices cannot be changed here, or null when they can. Leadership reads along. */
+function lockedWhy(record, seat) {
+  if (record?.handoff) return 'Devices are locked after hand-off';
+  if (seat === 'lead') return 'Leadership reads along. Switch to product or engineering to change the devices.';
+  if (seat === 'agent') return 'Agents do not change the devices';
+  return null;
+}
+
 // The device last left out from the Layout rail, as "feature:device": its row says so and offers Undo until the
 // person switches a device again. Leaving a device out keeps its drawings, so switching it back brings it back as it was.
 let justOff = null;
@@ -89,8 +97,9 @@ function unshippedSection({ record, settings, actions, readOnly }) {
  * Target picker for the Brief card: platforms grouped by OS family with oldest OS version,
  * checkboxes to leave a target out of this feature, and a disclosure for unshipped platforms.
  */
-export function briefTargetPicker({ record, settings, actions, readOnly = false }) {
-  const locked = Boolean(record?.handoff) || readOnly;
+export function briefTargetPicker({ record, settings, actions, readOnly = false, seat = null }) {
+  const why = lockedWhy(record, seat) ?? (readOnly ? 'Read only' : null);
+  const locked = Boolean(why);
   const groups = groupedFeatureTargets(record, settings, R.effects);
   if (!groups.length) return null;
   const active = featureTargetIds(record, settings, R.effects);
@@ -107,13 +116,14 @@ export function briefTargetPicker({ record, settings, actions, readOnly = false 
         disabled: locked,
         data: { target: t.id },
         attrs: { 'aria-pressed': String(t.on) },
-        title: locked ? 'Targets are locked after hand-off' : t.on ? `Leave ${t.name} out of this feature` : `Include ${t.name} in this feature`,
+        title: locked ? why : t.on ? `Leave ${t.name} out of this feature` : `Include ${t.name} in this feature`,
         onclick: () => toggleFeatureTarget({ record, settings, actions, id: t.id }),
       },
       h(`i.box${t.on ? '.on' : ''}`),
       h('span.tp-dn',
         h('b', t.name),
         h('small', [t.min_os, t.states.length ? plural(t.states.length, 'state') : null].filter(Boolean).join(' · '))))))))),
+    seat === 'lead' && !record?.handoff ? h('p.tp-lock', why) : null,
     unshippedSection({ record, settings, actions, readOnly: locked }));
 }
 
@@ -124,7 +134,8 @@ export function briefTargetPicker({ record, settings, actions, readOnly = false 
 export function factTargetPicker(env) {
   const record = env.record();
   const settings = env.settings();
-  const locked = Boolean(record.handoff) || env.seat() === 'agent';
+  const why = lockedWhy(record, env.seat());
+  const locked = Boolean(why);
   const groups = groupedFeatureTargets(record, settings, R.effects);
   const items = groups.flatMap((g) => g.targets.map((t) => ({ ...t, platform: g.name })));
 
@@ -134,12 +145,13 @@ export function factTargetPicker(env) {
       disabled: locked,
       data: { target: t.id },
       attrs: { 'aria-pressed': String(t.on) },
-      title: locked ? 'Targets are locked after hand-off' : `${t.on ? 'Leave out' : 'Include'} ${t.name} (${t.index + 1})`,
+      title: locked ? why : `${t.on ? 'Leave out' : 'Include'} ${t.name} (${t.index + 1})`,
       onclick: () => toggleFeatureTarget({ record, settings, actions: env.actions, id: t.id }),
     },
     h('i'),
     h('span.fa-tn', h('b', t.name), t.min_os ? h('small', t.min_os) : null),
     h('em', String(t.index + 1))))),
+    env.seat() === 'lead' && !record.handoff ? h('p.tp-lock', why) : null,
     unshippedSection({ record, settings, actions: env.actions, readOnly: locked }));
 }
 

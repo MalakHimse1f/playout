@@ -3,7 +3,7 @@
 // leaves. A wireframe is only drawn on a device it was made for: a two-pane drawing for an open Duo is never
 // put on an iPhone. Where a decision's own drawing does not fit, the Layout screen for that device stands in.
 // `draw` brings the browser-only helpers:
-// { drawnIn(decision, settings) → { target, state }, covering(scenarioId, on) → { target, state, screen, under, library } | null }.
+// { drawnIn(decision, settings, record) → { target, state }, covering(scenarioId, on) → { target, state, screen, under, library } | null }.
 
 import { DV } from '../../../../kits/devices/devices.js';
 import { allDecisions } from '../../../core/record.js';
@@ -44,7 +44,7 @@ export function underIn(record, screenId, on, settings, draw) {
   for (const d of allDecisions(record)) {
     if (d.screen !== screenId) continue;
     const wire = picked(record, d)?.wire;
-    if (wire && !wire.over && fits(wire, draw.drawnIn(d, settings), on)) return wire;
+    if (wire && !wire.over && fits(wire, draw.drawnIn(d, settings, record), on)) return wire;
   }
   return null;
 }
@@ -58,7 +58,7 @@ function before(record, path, decision, after, on, settings, draw) {
     if (earlier.screen !== decision.screen) continue;
     const wire = earlier.options.find((o) => o.id === record.choices[earlier.id]?.option)?.wire;
     if (!wire || wire.over || wire.sheet || wire.alert) continue;
-    if (fits(wire, draw.drawnIn(earlier, settings), on)) return { screen: wire, under: null };
+    if (fits(wire, draw.drawnIn(earlier, settings, record), on)) return { screen: wire, under: null };
   }
   return { screen: empty(after), under: null };
 }
@@ -73,7 +73,7 @@ function picture(view, settings, scenario, on, draw) {
   const record = view.record;
   const decision = scenario.kind === 'settled' ? null : allDecisions(record).find((d) => d.id === scenario.id);
   const wire = decision?.options.find((o) => o.id === scenario.option)?.wire;
-  const drawn = decision ? draw.drawnIn(decision, settings) : null;
+  const drawn = decision ? draw.drawnIn(decision, settings, record) : null;
   if (wire && fits(wire, drawn, on)) {
     const library = draw.covering(scenario.id, on)?.library;
     return {
@@ -99,14 +99,14 @@ function picture(view, settings, scenario, on, draw) {
 export function mockSteps({ view, settings, draw, on }) {
   if (!view?.has.decisions) return [];
   const decisions = allDecisions(view.record);
-  const where = on ?? draw.drawnIn(null, settings);
+  const where = on ?? draw.drawnIn(null, settings, view.record);
   const rule = (s) => (s.kind === 'settled' ? 'By convention' : decisions.find((d) => d.id === s.id)?.options.find((o) => o.id === s.option)?.name ?? '');
   return view.scenarios[1].map((s, i) => {
     const decision = s.kind === 'settled' ? null : decisions.find((d) => d.id === s.id);
     return {
       id: s.id, n: i + 1, kind: s.kind, title: s.title.replace(/\.$/, ''),
       given: s.given, when: s.when, then: s.then, standIn: Boolean(s.standIn), rule: rule(s),
-      drawn: decision?.options.some((o) => o.wire) ? draw.drawnIn(decision, settings) : null,
+      drawn: decision?.options.some((o) => o.wire) ? draw.drawnIn(decision, settings, view.record) : null,
       picture: picture(view, settings, s, where, draw),
     };
   });

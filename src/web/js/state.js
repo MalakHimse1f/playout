@@ -9,6 +9,7 @@
 
 import { DV } from '../../../kits/devices/devices.js';
 import * as R from '/core/record.js';
+import { deviceName, featureTargets } from '/core/targets.js';
 import { api, ApiError, events, jobId } from './api.js';
 import { toast } from './ui.js';
 
@@ -99,6 +100,8 @@ export function derive(record, settings = {}) {
     record,
     has: Object.fromEntries(STAGES.map((s) => [s, Boolean(record.stage?.[s])])),
     facts: safe(() => R.allFacts(record), []),
+    // The names of the devices this feature ships to, or null when the project names none.
+    devices: safe(() => (settings?.targets?.length ? featureTargets(record, settings, R.effects).map((t) => deviceName(t.id)) : null), null),
     factsReady: safe(() => R.factsReadyToContinue(record), { ok: true, pending: [] }),
     factsConfirmed: safe(() => R.factsConfirmedForRelease(record), { ok: true, unconfirmed: [] }),
     decisions,
@@ -531,8 +534,8 @@ export const actions = {
   },
 
   /** Creates a feature from a brief. Returns its record. Throws the server's sentence. */
-  async createFeature(projectId, { brief, size, title, mode, origin, requestId }) {
-    const { record } = await api.createFeature(projectId, { brief, size, title, mode, origin, requestId });
+  async createFeature(projectId, { brief, size, title, mode, origin, targets, requestId }) {
+    const { record } = await api.createFeature(projectId, { brief, size, title, mode, origin, targets, requestId });
     actions.openProject(projectId, { quiet: true });
     return record;
   },

@@ -1,6 +1,8 @@
 // Pieces more than one step shows: the project pane, the run explainer, the agents line.
 
 import { DV } from '../../../../kits/devices/devices.js';
+import { effects } from '/core/record.js';
+import { featureTargetIds } from '/core/targets.js';
 import { routingFor, STAGE_NAMES } from '../state.js';
 import { h, icon, initials, plural, seatName } from '../ui.js';
 
@@ -50,10 +52,12 @@ export function projectPane(ctx) {
   const body = h('div.pane-b');
   const foot = h('div.pane-f');
   ctx.left.append(h('div.pane-h', h('h2', 'Project'), h('p', 'What the agents work from')), body, foot);
-  ctx.state.select((s) => [s.project, s.kits, s.people, s.me], () => {
-    const { project, kits, people, me } = ctx.state.get();
+  ctx.state.select((s) => [s.project, s.kits, s.people, s.me, s.view?.record], () => {
+    const { project, kits, people, me, view } = ctx.state.get();
     if (!project) return;
     const st = project.settings ?? {};
+    // The app's devices, with the ones this feature leaves out said so.
+    const inFeature = view?.record && st.targets?.length ? new Set(featureTargetIds(view.record, st, effects)) : null;
     const pb = st.playbook ?? {};
     const all = [me, ...(people ?? [])].filter(Boolean);
     body.replaceChildren(
@@ -63,7 +67,9 @@ export function projectPane(ctx) {
         h('dt', 'Folder'), h('dd.mono', { title: project.dir }, project.hasRepo === false || st.repo === null ? 'None, kept in Playout' : shortPath(project.dir)),
         h('dt', 'Kit'), h('dd', kits?.components?.find((c) => c.id === st.kit)?.name ?? st.kit ?? 'None')),
       h('h4', 'Ships to'),
-      h('ul.lr', targets(st, kits).map((t) => h('li', h('b', t.name), h('span', t.states.length ? plural(t.states.length, 'state') : '')))),
+      h('ul.lr', targets(st, kits).map((t) => (inFeature && !inFeature.has(t.id)
+        ? h('li.off', h('b', t.name), h('span', 'Not in this feature'))
+        : h('li', h('b', t.name), h('span', t.states.length ? plural(t.states.length, 'state') : ''))))),
       h('h4', 'Team rules'),
       h('dl.kvl',
         h('dt', 'Allowance'), h('dd', st.allowance?.n != null ? `${st.allowance.n} ${st.unit ?? 'days'}` : 'Not set'),
@@ -85,7 +91,7 @@ const STEP_TEXT = {
   research: ['Research', 'Reads the project and the brief before asking anything. Every line says how it is known.'],
   decide: ['Decide', 'Facts first, then each decision plays out as Given, When and every Then, with what it costs.'],
   scope: ['Scope', 'Your choices add up against the allowance. What does not fit waits in slice 2, already decided.'],
-  layout: ['Layout', 'The slice on every device and state the project ships to.'],
+  layout: ['Layout', 'The slice on every device and state the feature ships to.'],
   spec: ['Spec', 'One slice, written in your template and checked against your rules.'],
   backlog: ['Backlog', 'Work orders, one per scenario, for a person or a coding agent.'],
 };

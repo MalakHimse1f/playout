@@ -11,8 +11,8 @@ import {
   firstUseEstablished, keepAskProposal, measureSurface, registerCapabilitiesCore, registerSurfaceKit,
   setSurfaceContent, surfaceContent, unregisterCapabilitiesCore,
 } from '../core/capabilities.js';
-import { Refused, askProposals, recordFingerprint, surfaceInstances } from '../core/record.js';
-import { deviceName } from '../core/targets.js';
+import { Refused, askProposals, effects, recordFingerprint, surfaceInstances } from '../core/record.js';
+import { deviceName, featureTargets } from '../core/targets.js';
 import { resolveKitByKind } from './component-kits.js';
 import { registerHttpPackage, unregisterHttpPackage } from './http.js';
 import { registerExportHook, unregisterExportHook } from './pipeline.js';
@@ -167,9 +167,11 @@ export const capabilitiesHttpPackage = {
 // ---------- prompts ----------
 
 /** Ask: the surface kits a proposal may reference, and the proposal it may return. */
-export function askPromptHook({ project, block }) {
+export function askPromptHook({ project, record, block }) {
   const kits = loadBuiltInSurfaceKits().map((k) => ({ id: k.id, platform: k.platform, min_os: k.min_os, forms: k.forms.map((f) => f.id) }));
-  const targets = (project.settings?.targets ?? []).map((t) => ({ id: t.id, min_os: t.min_os ?? null }));
+  // Only the devices this feature ships to: a proposal names no target the feature left out.
+  const shipped = record ? featureTargets(record, project.settings ?? {}, effects) : project.settings?.targets ?? [];
+  const targets = shipped.map((t) => ({ id: t.id, min_os: t.min_os ?? null }));
   return block('Surface kits and targets for a proposal', JSON.stringify({ targets, surfaceKits: kits, outcomes: OUTCOMES.map((o) => o.id) }));
 }
 

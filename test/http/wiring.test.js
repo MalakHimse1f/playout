@@ -108,3 +108,22 @@ test('an engineering exclusion cannot be bypassed through the choice endpoint', 
   assert.equal(record.choices.frequency, resolved.json.record.choices.frequency);
   assert.equal(record.choices.frequency, undefined, 'an excluded choice is reopened for product');
 });
+
+test('a new feature takes its devices with its brief, from the project\'s only', async (t) => {
+  const { server, p } = await world(t, { deps: { packages: undefined } });
+  const project = '/api/projects/' + p;
+  const created = await post(server, project + '/features', { brief: 'Share a habit.', targets: ['duo'] });
+  assert.equal(created.status, 200, created.text);
+  assert.deepEqual(created.json.record.targets, ['duo']);
+  const read = (await call(server, 'GET', project + '/features/' + created.json.record.id)).json.record;
+  assert.deepEqual(read.targets, ['duo']);
+
+  const unknown = await post(server, project + '/features', { brief: 'Share a habit.', targets: ['ipad'] });
+  assert.equal(unknown.status, 400);
+  assert.match(unknown.json.error, /not a target this app ships to/);
+  assert.equal((await post(server, project + '/features', { brief: 'Share a habit.', targets: [] })).status, 400);
+  assert.equal((await post(server, project + '/features', { brief: 'Share a habit.', targets: 'duo' })).status, 400);
+  // Without a choice, a feature starts with every device the project ships to.
+  const plain = await post(server, project + '/features', { brief: 'Archive a habit.' });
+  assert.equal(plain.json.record.targets, undefined);
+});

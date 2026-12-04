@@ -44,7 +44,7 @@ export function scopePicture({ record, settings, card, draw }) {
     const diagram = diagramOf(record, d, s, option);
     return { type: 'diagram', key: JSON.stringify([d.id, option.id, diagram]), diagram };
   }
-  const { target, state } = draw.drawnIn(d, settings);
+  const { target, state } = draw.drawnIn(d, settings, record);
   const under = option.wire.over ? draw.underFor(record, option.wire.over, { target, state }, settings) : null;
   return { type: 'screen', key: JSON.stringify([d.id, option.id, target, state, option.wire, under]), target, state, screen: option.wire, under };
 }
