@@ -34,6 +34,7 @@ import { FACT_KINDS, GUARANTEES, REQUIRED_STATES, SIGNOFF, STEPS } from './model
 import { chips, copyText, note, reflect, repaint, row, sectionBox, stepper, toggle } from './parts.js';
 import { featureRecords, simulateLocalTrial } from './records.js';
 import { isMissing, missingTemplate, templateCards } from './templates.js';
+import { held, markBlocking, showBlocking } from './blocking.js';
 
 const lower = (list) => joinWords(list.map((x) => x.toLowerCase()));
 
@@ -477,6 +478,10 @@ export function playbookSection(ctx) {
   const proposalsHost = h('div.pb-props');
   const inviteHost = h('div');
   studio.append(studioBar, trialHost, proposalsHost, inviteHost);
+  // Each part a check can hold against the playbook, marked where it is shown.
+  Object.entries({ steps, skipWhen: skipBox, facts, required_states: states, signoff, slots: slotsBox, checklists: checklistsBox,
+    maxLines: budgetBox, template: templates, inflight, backers, outputs: outputsBox, writingNotes: notesBox, stop })
+    .forEach(([key, el]) => { el.dataset.block = `playbook.${key}`; });
 
   body.append(
     missing,
@@ -1151,6 +1156,11 @@ export function playbookSection(ctx) {
     const ro = ctx.readOnly();
     const diffParts = changedPlaybookParts(project.settings, draft().now);
     const val = validatePlaybook(pb());
+    // What holds the playbook back, each marked where it is shown. Messages that name the same part are said once.
+    const blockKey = (path) => String(path).replace(/\[.*$/, '').split('.').slice(0, 2).join('.');
+    const blocks = val.ok || ro ? [] : [...new Map(val.errors.map((e) => [e.msg, { key: blockKey(e.path), text: e.msg }])).values()];
+    markBlocking(body, blocks.map((b) => b.key), (key) => key.startsWith('playbook.'));
+    const waits = { ready: () => val.ok, missing: () => blocks.map((b) => ({ el: body.querySelector(`[data-block="${CSS.escape(b.key)}"]`), fixed: () => validatePlaybook(pb()).ok })) };
 
     const savePlaybookDirect = async () => {
       try {
@@ -1168,20 +1178,24 @@ export function playbookSection(ctx) {
     };
 
     repaint(studioBar,
+      blocks.length ? h('div.sx-blocks.pb-blocks', { attrs: { role: 'alert' } },
+        h('b', blocks.length === 1 ? 'One thing to change before you can try or save the playbook' : `${blocks.length} things to change before you can try or save the playbook`),
+        h('ul', blocks.map((b, i) => h('li', h('span', b.text),
+          h('button.lk', { type: 'button', data: { k: `pb-go-${i}` }, onclick: () => showBlocking(body.querySelector(`[data-block="${CSS.escape(b.key)}"]`) ?? studioBar) }, 'Show me'))))) : null,
       h('div',
         h('b', 'Trial, approval, and portability'),
         h('p.sx-quiet', ro
           ? 'Run a read-only trial on past slices, export the playbook, or review open proposals in your seat.'
           : 'Try changes against past slices before saving, or compare and export portable bundles.')),
       h('div.pb-bar-acts',
-        h('button.btn.sm', { type: 'button', data: { k: 'pb-try-past' }, disabled: !val.ok, onclick: () => runTrial() }, 'Try on a past slice'),
+        held(h('button.btn.sm', { type: 'button', data: { k: 'pb-try-past' }, onclick: () => runTrial() }, 'Try on a past slice'), waits),
         h('button.btn.sm', { type: 'button', data: { k: 'pb-compare' }, onclick: openCompareDialog }, 'Compare / Start from...'),
         h('a.btn.sm', { href: api.playbook.exportUrl(project.id), download: '', data: { k: 'pb-export' } }, 'Export playbook'),
         diffParts.parts.length || ro
           ? h('button.btn.sm.pri', { type: 'button', data: { k: 'pb-propose' }, onclick: proposeCurrentDraft }, 'Propose change')
           : null,
         !ro && diffParts.parts.length && !draft().dirty()
-          ? h('button.btn.sm', { type: 'button', data: { k: 'pb-save-direct' }, disabled: !val.ok, onclick: savePlaybookDirect }, 'Save playbook')
+          ? held(h('button.btn.sm', { type: 'button', data: { k: 'pb-save-direct' }, onclick: savePlaybookDirect }, 'Save playbook'), waits)
           : null));
 
     paintTrial();

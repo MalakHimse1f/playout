@@ -15,6 +15,7 @@ import { disclosure, picker } from '../controls.js';
 import { getState, registerDeriveSelector } from '../state.js';
 import { clock, dialog, enter, footingTag, h, icon, plural, toast } from '../ui.js';
 import { copyText, note, repaint, sectionBox, segmented, toggle } from './parts.js';
+import { held } from './blocking.js';
 
 const MAX_IMPORT_BYTES = 512 * 1024;
 
@@ -251,8 +252,11 @@ function openImportDialog(ctx, { onDone }) {
   function paintFoot() {
     repaint(foot,
       h('button.btn', { type: 'button', data: { k: 'pi-cancel' }, onclick: () => dlgApi?.close(null) }, 'Cancel'),
-      h(`button.btn.pri${busy ? '.busy' : ''}`, { type: 'button', data: { k: 'pi-submit' }, disabled: busy || !rawText.trim(), onclick: submit },
-        busy ? 'Validating' : 'Preview scan diff'));
+      Object.assign(held(h(`button.btn.pri${busy ? '.busy' : ''}`, { type: 'button', data: { k: 'pi-submit' }, onclick: submit },
+        busy ? 'Validating' : 'Preview scan diff'), {
+        ready: () => Boolean(rawText.trim()),
+        missing: () => [{ el: view.querySelector('[data-k="pi-drop"], [data-k="pi-paste"]'), fixed: () => Boolean(rawText.trim()) }],
+      }), { disabled: busy }));
   }
 
   function paint() {
@@ -836,11 +840,14 @@ export function profileSection(ctx) {
           h('h3', 'No project profile yet'),
           h('p', 'Gather the app stack, design system, component catalog, and conventions once. Every feature in this project reads from the same pinned revision.')),
         h('div.pr-routes',
-          h('button.pr-route-card', {
+          h(`button.pr-route-card${owner && !hasRepo ? '.held' : ''}`, {
             type: 'button',
-            disabled: !owner || !hasRepo,
+            disabled: !owner,
             data: { k: 'pr-route-scan' },
-            onclick: () => openScanDialog(ctx, { onDone: () => refresh(null) }),
+            attrs: { 'aria-disabled': owner && !hasRepo ? 'true' : null },
+            // Without a repository it waits on one: pressing it goes to the Repository field in About.
+            onclick: () => (hasRepo ? openScanDialog(ctx, { onDone: () => refresh(null) })
+              : ctx.point('about', 'repo', () => Boolean(String(ctx.drafts().settings.now.repo ?? '').trim()))),
           },
             h('b', 'Read connected repository'),
             h('small', !owner ? 'Owner only on the local machine.' : !hasRepo ? 'Connect a repository folder in About first.' : 'Read manifests, rules, design tokens, and component usage counts.')),

@@ -457,3 +457,5 @@
 .pb-dep-roles small { font-size: var(--fs-xs); color: var(--t2); }
 .pb-dep-note { font-size: var(--fs-xs); line-height: 1.45; color: var(--t2); }
 .pb-dep-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+
+.pb-blocks { flex-basis: 100%; margin: 0; }

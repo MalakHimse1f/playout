@@ -18,7 +18,7 @@ export function checksSection(ctx) {
   const draft = () => ctx.drafts().settings;
 
   const fields = COMMANDS.map((c) => {
-    const input = h('input.in.mono', { spellcheck: false, data: { k: `ck-${c.id}` }, attrs: { 'aria-label': `${c.name} command`, placeholder: c.hint, 'aria-describedby': `ck-${c.id}-say`, autocapitalize: 'off' } });
+    const input = h('input.in.mono', { spellcheck: false, data: { k: `ck-${c.id}`, block: `check:${c.id}` }, attrs: { 'aria-label': `${c.name} command`, placeholder: c.hint, 'aria-describedby': `ck-${c.id}-say`, autocapitalize: 'off' } });
     input.addEventListener('input', () => draft().set(['checks', c.id], input.value.trim() || undefined));
     // A trailing space is typing in progress: the field keeps it, the file does not.
     const say = h('small.sx-under', { id: `ck-${c.id}-say` });
@@ -62,7 +62,7 @@ export function checksSection(ctx) {
     }
     const allow = checks.allow ?? [];
     repaint(list, allow.length
-      ? h('ul.pb-stops', allow.map((cmd, i) => h('li', h('span.mono', cmd), PLAIN_COMMAND.test(cmd) ? null : h('i.tag', 'ignored: not plain'), dis ? null : h('button.pb-x', { type: 'button', data: { k: `allow-${i}` }, attrs: { 'aria-label': `Stop allowing ${cmd}` }, onclick: () => draft().set(['checks', 'allow'], allow.filter((_, k) => k !== i)) }, icon('x')))))
+      ? h('ul.pb-stops', allow.map((cmd, i) => h('li', { data: { block: `allow:${cmd}` } }, h('span.mono', cmd), PLAIN_COMMAND.test(cmd) ? null : h('i.tag', 'ignored: not plain'), dis ? null : h('button.pb-x', { type: 'button', data: { k: `allow-${i}` }, attrs: { 'aria-label': `Stop allowing ${cmd}` }, onclick: () => draft().set(['checks', 'allow'], allow.filter((_, k) => k !== i)) }, icon('x')))))
       : h('span.sx-quiet', 'Nothing beyond the three commands above.'));
     addRow.hidden = dis;
     if (!ctx.project().hasRepo) list.append(note('There is no folder yet, so nothing runs until one is set above.', 'folder'));

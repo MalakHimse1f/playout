@@ -4,7 +4,7 @@
 
 import { formatMinutes, isAgentTime } from '/core/sizing.js';
 import { flagName, providerName, targetName, templateName } from '../steps/common.js';
-import { basisProblem, stampOf } from './rules.js';
+import { basisProblem, handBasis, routeName, settleHand, stampOf } from './rules.js';
 import { plural } from '../ui.js';
 
 export const STEPS = [
@@ -166,7 +166,7 @@ function fields(base, draft) {
     ...ids.map((id) => ({ sec: 'platforms', path: ['targets', id], label: (c) => targetName(id, c.kits), say: (v, c) => targetText(v, c.kits) })),
     { sec: 'allowance', path: ['allowance', 'n'], label: 'Allowance', say: (v, c, s) => (v === undefined ? 'No limit' : isAgentTime(s.unit) ? formatMinutes(v) : `${v} ${s.unit ?? 'days'}`) },
     { sec: 'allowance', path: ['unit'], label: 'Sizing mode', say: (v) => (isAgentTime(v) ? 'Agent time' : text(v)) },
-    { sec: 'allowance', path: ['allowance', 'route'], label: 'How the number was arrived at', say: (v) => ({ words: 'The team’s own words', preset: 'A preset', history: 'The team’s history' })[v] ?? text(v) },
+    { sec: 'allowance', path: ['allowance', 'route'], label: 'How the number was arrived at', say: (v) => routeName(v) ?? text(v) },
     { sec: 'allowance', path: ['allowance', 'basis'], label: 'Basis', say: text },
     { sec: 'allowance', path: ['allowance', 'by'], label: 'Set by', say: text, minor: true },
     { sec: 'allowance', path: ['allowance', 'on'], label: 'Set on', say: text, minor: true },
@@ -230,7 +230,11 @@ export function changes(base, draft, context = {}) {
 export function revert(base, draft, path) {
   const was = read(base, path);
   const back = path[0] === 'targets' && was && !read(draft, path);
+  const sized = path[0] === 'unit' || (path[0] === 'allowance' && path[1] === 'n');
+  const written = sized && draft.allowance?.basis === handBasis(draft); // the basis Playout wrote, not the person
   write(draft, path, was);
+  // the basis Playout wrote for a change by hand follows the number and mode back
+  if (written) settleHand(base, draft);
   // undoing the last change of the allowance also takes back whose it had become
   if (path[0] === 'unit' || (path[0] === 'allowance' && ['n', 'basis', 'route'].includes(path[1]))) {
     for (const [key, value] of Object.entries(stampOf(base, draft, draft.allowance?.by, draft.allowance?.on))) write(draft, ['allowance', key], value);
@@ -255,25 +259,28 @@ export function rebase(base, draft, next) {
 
 // ---------- checks before saving ----------
 
-/** What would make this save wrong: [{ sec, text }]. Only what the draft changed is held against it. */
-export function problems(base, draft) {
+/**
+ * What would make this save wrong: [{ sec, field, text }]. Only what the draft changed is held against it.
+ * `field` names the item to change, as its control is marked on the page (data-block).
+ */
+export function problems(base, draft, context = {}) {
   const out = [];
-  const bad = (sec, text) => out.push({ sec, text });
-  if (!String(draft.name ?? '').trim()) bad('about', 'The project needs a name.');
+  const bad = (sec, field, text) => out.push({ sec, field, text });
+  if (!String(draft.name ?? '').trim()) bad('about', 'name', 'The project needs a name.');
   const targets = targetList(draft);
-  if (!targets.length) bad('platforms', 'Pick at least one target the product ships to.');
-  for (const t of targets) if (!t.states?.length) bad('platforms', `${t.id}: draw at least one state.`);
+  if (!targets.length) bad('platforms', 'targets', 'Pick at least one target the product ships to.');
+  for (const t of targets) if (!t.states?.length) bad('platforms', `target:${t.id}`, `${targetName(t.id, context.kits)}: draw at least one state.`);
   const n = draft.allowance?.n;
-  if (n !== undefined && !(Number.isFinite(n) && n > 0)) bad('allowance', 'The allowance is a number above zero.');
+  if (n !== undefined && !(Number.isFinite(n) && n > 0)) bad('allowance', 'allowance-n', 'The allowance is a number above zero.');
   const unfounded = basisProblem(base, draft);
-  if (unfounded) bad('allowance', unfounded);
-  if (!String(draft.unit ?? 'days').trim()) bad('allowance', 'The allowance needs a unit.');
+  if (unfounded) bad('allowance', 'allowance-basis', unfounded);
+  if (!String(draft.unit ?? 'days').trim()) bad('allowance', 'unit', 'The allowance needs a unit.');
   for (const key of ['build', 'test', 'screens']) {
     const cmd = draft.checks?.[key];
-    if (cmd && cmd !== base.checks?.[key] && !PLAIN_COMMAND.test(cmd)) bad('checks', `The ${key === 'screens' ? 'screenshot' : key} command must be a plain command. Put the rest in a script and name the script.`);
+    if (cmd && cmd !== base.checks?.[key] && !PLAIN_COMMAND.test(cmd)) bad('checks', `check:${key}`, `The ${key === 'screens' ? 'screenshot' : key} command must be a plain command. Put the rest in a script and name the script.`);
   }
   for (const cmd of draft.checks?.allow ?? []) {
-    if (!base.checks?.allow?.includes(cmd) && !PLAIN_COMMAND.test(cmd)) bad('checks', `"${cmd}" is not a plain command prefix.`);
+    if (!base.checks?.allow?.includes(cmd) && !PLAIN_COMMAND.test(cmd)) bad('checks', `allow:${cmd}`, `"${cmd}" is not a plain command prefix.`);
   }
   return out;
 }
