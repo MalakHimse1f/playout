@@ -110,11 +110,13 @@ export function takeUpdates(projectDir, featureId, { at = new Date().toISOString
 
 // ---------- while Playout runs ----------
 
-const WATCH_MS = 3000;
+// The file watcher in live.js looks at once when a project's files change; this is the slow safety net.
+const WATCH_MS = 15_000;
 
 /**
- * Looks at every project's update folder every few seconds. When a file name is new there, the project's features
- * take their updates in and everyone who has one open is told. A feature that is being built waits for the build.
+ * Looks at every project's update folder when its files change, and every few seconds besides. When a file name is
+ * new there, the project's features take their updates in and everyone who has one open is told. A feature that is
+ * being built waits for the build.
  */
 export function watchUpdates(helpers, { every = WATCH_MS } = {}) {
   const seen = new Map(); // project folder -> the file names last taken in
@@ -143,6 +145,11 @@ export function watchUpdates(helpers, { every = WATCH_MS } = {}) {
 }
 
 let watcher = null;
+
+/** Looks for new update files now, while Playout runs. */
+export function lookForUpdates() {
+  try { watcher?.look(); } catch { /* the next look tries again */ }
+}
 
 export const updatesHttpPackage = {
   name: 'updates',
@@ -173,7 +180,7 @@ export const UPDATE_CLI = {
     if (!fs.existsSync(path.join(dir, '.playout'))) throw new Error(`${dir} has no .playout folder. Give the project folder.`);
     const order = [values.order].flat().filter(Boolean)[0];
     const { file, id } = writeUpdate(dir, { feature: values.feature, order, spec: values.spec, status: values.status, did: values.did, checks: values.checks, why: values.why, by: values.by });
-    return { ok: true, data: { id, file }, lines: [`update written: ${file}`, 'Playout takes it in within a few seconds while it runs, or when it next starts. A person sees it on the work order and can undo it.'] };
+    return { ok: true, data: { id, file }, lines: [`update written: ${file}`, 'Playout takes it in at once while it runs, or when it next starts. A person sees it on the work order and can undo it.'] };
   },
 };
 

@@ -84,7 +84,31 @@ const COMMON_HEADERS = {
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isText = (v) => typeof v === 'string' && v.trim() !== '';
 const sha = (text) => crypto.createHash('sha1').update(text).digest('hex');
-const bad = (message) => new HttpError(400, message);
+
+const builds = new Map(); // the folders the browser loads → their build
+/**
+ * What the browser loads, as one short id: the content of every file in the app's folders. A page opened on
+ * another build takes up this one by itself (docs/ARCHITECTURE.md, "Live by default").
+ */
+export function appBuild(folders) {
+  const key = folders.join('|');
+  if (builds.has(key)) return builds.get(key);
+  const hash = crypto.createHash('sha1').update(VERSION);
+  const walk = (dir, relative = '') => {
+    let entries;
+    try { entries = fs.readdirSync(path.join(dir, relative), { withFileTypes: true }); } catch { return; }
+    for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+      const name = relative ? `${relative}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) walk(dir, name);
+      else if (entry.isFile()) hash.update(`${name}\n`).update(fs.readFileSync(path.join(dir, name)));
+    }
+  };
+  for (const dir of folders) walk(dir);
+  const build = hash.digest('hex').slice(0, 12);
+  builds.set(key, build);
+  return build;
+}
+const bad =(message) => new HttpError(400, message);
 const conflict = (message) => new HttpError(409, message);
 const missing = (message) => new HttpError(404, message);
 
@@ -824,17 +848,20 @@ function sameOrigin(headers) {
 
 // ---------- server-sent events ----------
 
-function createHub(sessions) {
+function createHub(sessions, build) {
   const streams = new Set();
   const write = (stream, event, data) => {
     if (stream.res.writableLength > STREAM_BUFFER) return stream.res.destroy(); // a reader that stopped reading
     stream.res.write(`event: ${event}\ndata: ${stream.res.forOwner ? JSON.stringify(data) : visitorJson(data)}\n\n`);
   };
-  /** `about` names the project, and the feature when it is one's. Without it everybody hears. */
+  /**
+   * `about` names the project, and the feature when it is one's. Without it everybody hears. With `wide`, every
+   * stream of the project hears, inside a feature or not.
+   */
   const send = (event, data, about) => {
     for (const stream of streams) {
       if (about && stream.project && stream.project !== about.project) continue;
-      if (about && stream.feature && stream.feature !== about.feature) continue;
+      if (about && !about.wide && stream.feature && stream.feature !== about.feature) continue;
       write(stream, event, data);
     }
   };
@@ -868,6 +895,8 @@ function createHub(sessions) {
       res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-cache', 'x-accel-buffering': 'no' });
       res.write('retry: 2000\n\n');
       const stream = { res, person: person.id, browser: person.browser, project, feature };
+      // The build first: a page opened on another one takes this one up by itself.
+      write(stream, 'hello', { build });
       for (const job of running) write(stream, 'job', job);
       streams.add(stream);
       res.on('close', () => {
@@ -896,10 +925,11 @@ function lanAddress() {
 
 function createApp({ share, deps }) {
   const sessions = createSessions({ share });
-  const hub = createHub(sessions);
+  const roots = { web: deps.webDir ?? path.join(ROOT, 'src', 'web'), core: path.join(ROOT, 'src', 'core'), kits: path.join(ROOT, 'kits') };
+  const build = appBuild(Object.values(roots));
+  const hub = createHub(sessions, build);
   const jobs = createJobs({ publish: (job, event) => hub.send('job', event, { project: job.project, feature: job.feature }) });
   const allowanceReviews = new Map();
-  const roots = { web: deps.webDir ?? path.join(ROOT, 'src', 'web'), core: path.join(ROOT, 'src', 'core'), kits: path.join(ROOT, 'kits') };
   const versions = new Map(); // feature → fingerprint of the record last announced
   let port = 0;
 
@@ -946,6 +976,7 @@ function createApp({ share, deps }) {
     // The agent the owner asks for help, saved on this machine: visitors never choose one.
     ...(person.role === 'owner' ? { agent: readHelpAgent() } : {}),
     version: VERSION,
+    build,
   });
 
   const detect = async () => (deps.detectProviders ?? (await import('./runner/index.js')).detectProviders)();
@@ -961,11 +992,14 @@ function createApp({ share, deps }) {
     catch { return sha(readText(path.join(featureDir(dir, feature), 'record.json')) ?? '').slice(0, 12); }
   };
 
-  /** Tells subscribers to fetch the record again, if it is not the one they were last told about. */
-  function announce(dir, project, feature, by) {
+  /**
+   * Tells subscribers to fetch the record again, if it is not the one they were last told about. With `force` they
+   * are told also when only the feature's other files changed: a review, an export, the log.
+   */
+  function announce(dir, project, feature, by, { force = false } = {}) {
     const key = `${project}/${feature}`;
     const version = fingerprint(dir, feature);
-    if (versions.get(key) === version) return;
+    if (versions.get(key) === version && !force) return;
     versions.set(key, version);
     hub.send('record', { feature, version, by }, { project, feature });
   }
@@ -1619,6 +1653,8 @@ function createApp({ share, deps }) {
     jobs,
     announce,
     fingerprint,
+    /** One event on the stream. `about` as the hub takes it: { project, feature?, wide? }, or nothing for everyone. */
+    tell: (event, data, about) => hub.send(event, data, about),
     sendJson,
     sendDownload,
     chosenAgent,
@@ -1765,7 +1801,7 @@ function createApp({ share, deps }) {
       for (const pkg of packages) pkg.startMonitors?.(projects, packageHelpers);
     },
     async close() {
-      for (const pkg of packages) pkg.stopMonitors?.();
+      for (const pkg of packages) pkg.stopMonitors?.(packageHelpers);
       await jobs.close();
       hub.close();
     },
