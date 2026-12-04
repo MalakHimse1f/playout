@@ -33,6 +33,7 @@ Tested with stand-in agents only. One real feature from brief to build would cov
 
 ## Known limits
 
+- [ ] A web-only feature in a project whose component kit is SwiftUI still says its components are assumed from SwiftUI defaults (seen on the web-only test project).
 - [ ] A correction reported on another machine reaches Playout only if `.playout/reports/` is shared, for example committed.
 - [ ] Planning is asked for "done" lines a person can observe, but a "how" line a planner writes is still printed.
 - [ ] Playbook problems that block a save are marked in yellow but put no mark in the settings side menu.
