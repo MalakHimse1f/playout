@@ -6,6 +6,14 @@ const READ_UNAVAILABLE = new Set(['cursor', 'muse', 'opencode', 'pi']);
 export const canReadCode = (provider) => !READ_UNAVAILABLE.has(provider);
 export const canBrowse = (provider) => provider === 'claude' || provider === 'codex';
 
+export function webReference(value) {
+  if (!value?.trim()) return null;
+  try {
+    const url = new URL(value.trim());
+    return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password ? url.href : null;
+  } catch { return null; }
+}
+
 const ROUTE_KEYS = ['provider', 'model', 'effort'];
 const plain = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 

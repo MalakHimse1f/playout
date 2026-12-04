@@ -427,7 +427,7 @@ test('a set-up job is told to the project, not to someone inside a feature', asy
   assert.ok(feature.events.some((e) => e.event === 'presence'));
 });
 
-const claimed = { ...interactive.ask, footing: 'read', sources: [{ title: 'Docs' }] };
+const claimed = { ...interactive.ask, footing: 'read', sources: [{ title: 'Docs', ref: 'https://example.com/docs' }] };
 
 test('with web research on, a question is answered from the web and may say what it read', async (t) => {
   const { server, base, agent } = await world(t, { ready: true, over: { research: 'web' }, script: { ask: claimed } });

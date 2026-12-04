@@ -198,11 +198,27 @@ test('a project that turns the web on researches with the web tools only, and ma
   assert.deepEqual(ctx.record.runs.map((r) => r.lookup), [undefined, 'web'], 'ground looks nothing up');
 });
 
+test('a title-only web citation reaches repair instead of crashing validation', async (t) => {
+  const titleOnly = { ...readOnline, findings: [{ ...readOnline.findings[0], sources: [{ title: 'Public Help' }] }] };
+  const { entry, calls } = await researched(t, { research: 'web' }, [titleOnly, outputs.research]);
+  assert.equal(entry.ok, true, entry.errors.join(' '));
+  assert.deepEqual(calls.map((c) => c.tools), ['web', 'none']);
+  assert.match(entry.errors[0], /HTTP or HTTPS URL/);
+});
+
 test('a reply from the web is repaired without searching again', async (t) => {
-  const unsourced = { ...readOnline, findings: [{ ...readOnline.findings[0], sources: [] }] };
+  const unsourced = { ...readOnline, findings: [{ ...readOnline.findings[0], sources: [{ title: '', ref: 'https://example.com/help' }] }] };
   const { entry, calls } = await researched(t, { research: 'web' }, [unsourced, readOnline]);
   assert.equal(entry.ok, true, entry.errors.join(' '));
   assert.deepEqual(calls.map((c) => c.tools), ['web', 'none']);
+});
+
+test('a tool-free web repair cannot introduce a new page', async (t) => {
+  const unsourced = { ...readOnline, findings: [{ ...readOnline.findings[0], sources: [] }] };
+  const { entry, calls } = await researched(t, { research: 'web' }, [unsourced, readOnline]);
+  assert.equal(entry.ok, false);
+  assert.deepEqual(calls.map((c) => c.tools), ['web', 'none', 'none']);
+  assert.match(entry.errors.at(-1), /keep only pages named in the original reply/);
 });
 
 for (const [name, over, why, missed] of [

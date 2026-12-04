@@ -6,7 +6,7 @@ import path from 'node:path';
 
 import { settingsForSlice } from '../core/record.js';
 import { STAGES } from '../core/shapes.js';
-import { agentRoute, canBrowse, canReadCode, discoveryOf } from '../core/discovery.js';
+import { agentRoute, canBrowse, canReadCode, discoveryOf, webReference } from '../core/discovery.js';
 import { conceptOf } from '../core/concept.js';
 import { buildPrompt, catalogFor, editsPrompt, kitCatalog, loadCore, RESEARCH_MODE, repairPrompt, wiresShape } from './prompt.js';
 import { kitMetadata, resolveKit } from './component-kits.js';
@@ -297,6 +297,22 @@ function keepReply(ctx, label, text) {
  * @returns {Promise<{ ok: boolean, value?: any, errors: string[], tries: number, usage: object, cost_usd: number|null,
  *   provider: string, model: string|null, effort: string|null }>}
  */
+function citedPages(report) {
+  const list = (items) => Array.isArray(items) ? items : [];
+  const pages = (sources, path) => list(sources).flatMap((source, i) => {
+    const ref = typeof source?.ref === 'string' ? webReference(source.ref) : null;
+    return ref ? [{ path: `${path}[${i}].ref`, ref }] : [];
+  });
+  return [
+    ...pages(report?.sources, 'sources'),
+    ...list(report?.findings).flatMap((finding, i) => pages(finding?.sources, `findings[${i}].sources`)),
+    ...list(report?.settled).flatMap((line, i) => {
+      const ref = typeof line?.source === 'string' ? webReference(line.source) : null;
+      return ref ? [{ path: `settled[${i}].source`, ref }] : [];
+    }),
+  ];
+}
+
 export async function askForShape(ctx, { label, route, system, prompt, shape, check, tools = 'none', cwd, addDirs, writeDirs, commands, repairTools = tools, repairContext = true }) {
   const core = await useCore(ctx);
   const runAgent = await useRunner(ctx);
@@ -329,6 +345,14 @@ export async function askForShape(ctx, { label, route, system, prompt, shape, ch
   if (replies[0].ok) {
     let text = replies[0].text;
     result = inspect(core, text, shape, check);
+    const originalPages = tools === 'web' && repairTools === 'none'
+      ? new Set(citedPages(result.parsed).map(({ ref }) => ref)) : null;
+    const checkRepair = originalPages ? (value) => [
+      ...(check?.(value) ?? []),
+      ...citedPages(value).filter(({ ref }) => !originalPages.has(ref)).map(({ path }) => ({
+        path, msg: 'keep only pages named in the original reply; mark unsupported claims assumed',
+      })),
+    ] : check;
     errors.push(...result.errors);
     if (result.errors.length && route.repair !== false) keepReply(ctx, label, text);
 
@@ -343,7 +367,7 @@ export async function askForShape(ctx, { label, route, system, prompt, shape, ch
       if (reply.ok) {
         const edited = applyEdits(compact, reply.text);
         // A reply without edits is taken as the corrected full value.
-        const after = inspect(core, edited.count ? edited.text : reply.text, shape, check);
+        const after = inspect(core, edited.count ? edited.text : reply.text, shape, checkRepair);
         if (after.parsed !== undefined) {
           result = after;
           text = edited.count ? edited.text : JSON.stringify(after.parsed);
@@ -357,7 +381,7 @@ export async function askForShape(ctx, { label, route, system, prompt, shape, ch
       const again = repairPrompt({ prompt: context, reply: text, errors: result.errors.slice(0, MAX_ERRORS_SENT), core, shape });
       const reply = await call(again, repairTools);
       replies.push(reply);
-      result = reply.ok ? inspect(core, reply.text, shape, check) : null;
+      result = reply.ok ? inspect(core, reply.text, shape, checkRepair) : null;
       errors.push(...(result ? result.errors.map((e) => `after repair: ${e}`) : [`after repair: ${reply.error}`]));
     }
   } else errors.push(replies[0].error);

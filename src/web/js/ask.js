@@ -5,6 +5,7 @@
 // the run's cost is noted like any run's.
 
 import * as C from '/core/capabilities.js';
+import { conceptOf } from '/core/concept.js';
 import * as R from '/core/record.js';
 import { formatOptionSize, isAgentTime } from '/core/sizing.js';
 import { featureTargets, projectTargets } from '/core/targets.js';
@@ -149,10 +150,20 @@ const owner = () => getState().me?.owner !== false;
 /** The agent a question runs on: the one picked this visit, else the owner's agent for help, else the project's (null). */
 const agentNow = () => (picked !== undefined ? picked : getState().me?.agent ?? null);
 
+function askLookup(agent) {
+  const s = getState();
+  const settings = s.project?.settings;
+  const concept = conceptOf(s.feature?.record);
+  return lookup({ ...settings,
+    research: concept ? (concept.market ? 'web' : 'recall') : settings?.research,
+    routing: agent?.provider ? { ...settings?.routing, ask: agent } : settings?.routing,
+  }, 'ask');
+}
+
 async function send(key, question, about) {
   const list = thread(key);
   const agent = owner() ? agentNow() : undefined;
-  const entry = { q: question, about, at: Date.now(), state: 'sending', looked: lookup(getState().project?.settings, 'ask'), ...(agent ? { agent } : {}) };
+  const entry = { q: question, about, at: Date.now(), state: 'sending', looked: askLookup(agent), ...(agent ? { agent } : {}) };
   list.push(entry);
   changed(key);
   try {
@@ -338,10 +349,10 @@ function open(about = onScreen(), anchor = null) {
     const picker = agentPicker({
       key: 'ak-agent', label: 'Agent for this question', providers: getState().providers, value: agentNow(),
       inherit: { label: 'Project setting', hint: ask.provider ? agentWords(ask, getState().providers) : 'Ask in Agents and models' },
-      onPick: (next) => { picked = next; }, cls: 'sm',
+      onPick: (next) => { picked = next; paintAgent(); }, cls: 'sm',
     });
     clear(agentHost, picker, h('p.ak-small', 'Runs on your own subscription. Nothing in the feature changes.',
-      lookup(getState().project?.settings, 'ask').web ? ' Web search is on: the agent writes search queries from your question, the brief and the project files.' : null));
+      askLookup(agentNow()).web ? ' Web search is on: the agent writes search queries from your question, the brief and the project files.' : null));
   }
 
   /** When what is on screen changes, the card says so and offers to ask about that instead. */

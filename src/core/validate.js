@@ -2,6 +2,7 @@
 // stage guides ask for beyond shape. Every message is written for an agent to act on.
 
 import { libraryComponent } from './library.js';
+import { webReference } from './discovery.js';
 import { DEFS, STAGES, WIRE_CATALOG_NODES, WIRE_REGIONS } from './shapes.js';
 import {
   allDecisions, allFacts, conventionLines, effects, mustStay, scenarios, targetStates, totals,
@@ -387,7 +388,9 @@ function research(report, out, { project }) {
     if (project?.research === 'recall' && f.footing !== 'assumed') report(`findings[${i}].footing`, 'nothing was read in recall mode; use "assumed"');
     if (f.footing === 'read' && !f.sources.length) report(`findings[${i}].sources`, 'a finding you read names its sources');
     f.sources.forEach((source, j) => {
-      if (!source.title.trim() || !source.ref.trim()) report(`findings[${i}].sources[${j}]`, 'give the source a title and reference');
+      if (!source.title.trim() || (f.footing === 'read' && !webReference(source.ref))) {
+        report(`findings[${i}].sources[${j}]`, 'give the page a title and an HTTP or HTTPS URL');
+      }
     });
   });
   out.settled.forEach((line, i) => {
@@ -811,8 +814,12 @@ function ask(report, out, { project, record }) {
   if (out.proposal) {
     out.proposal.additions.forEach((add, i) => checkCost(report, add.cost, `proposal.additions[${i}].cost`));
   }
+  if (project?.research === 'recall' && out.sources.length) report('sources', 'use an empty source list in recall mode');
   if (project?.research === 'recall' && out.footing !== 'assumed') report('footing', 'nothing was read in recall mode; use "assumed"');
   if (out.footing === 'read' && !out.sources.length) report('sources', 'an answer you read names its sources');
+  if (out.footing === 'read') out.sources.forEach((source, i) => {
+    if (!source.title.trim() || !webReference(source.ref)) report(`sources[${i}]`, 'give the page a title and an HTTP or HTTPS URL');
+  });
 }
 
 // ctx.decision is the id of the decision the comment is about.
