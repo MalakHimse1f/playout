@@ -44,6 +44,24 @@ test('source evidence names the exact mock and pose and travels into its work or
   assert.match(renderOrder(r, project(), linked.id), /Existing screen evidence[\s\S]*HabitForm\.swift:20/);
 });
 
+test('a work order ties the scenario action to its before and after drawing for each pose', () => {
+  const r = record();
+  const flow = r.stage.layout.flows.find(({ to }) => to === 'habit-detail');
+  flow.scenario = 'history';
+  const before = r.stage.layout.screens.find(({ id }) => id === flow.from);
+  const after = r.stage.layout.screens.find(({ id }) => id === flow.to);
+  const phone = { target: 'iphone', state: 'portrait' };
+  before.states = before.states.filter(({ target }) => target !== phone.target);
+  const spec = renderOrder(r, project(), 'history');
+  const drawings = spec.split('## Scenario drawings')[1].split('## ')[0];
+  assert.match(drawings, /iphone\/portrait · Tap a habit row\. Before drawing missing\. After .+habit-detail__iphone__portrait\.png/);
+  assert.match(drawings, /duo\/open-landscape · Tap a habit row\. Before .+today__duo__open-landscape\.png.+After .+habit-detail__duo__open-landscape\.png/);
+  assert.doesNotMatch(renderOrder(r, project(), 'frequency'), /## Scenario drawings/);
+  const agent = renderOrder(r, project(), 'history', { forAgent: true });
+  assert.match(agent, /duo\/open-landscape · Tap a habit row\. Before .+\x60today\x60.+After .+\x60habit-detail\x60/);
+  assert.doesNotMatch(agent, /\.png/);
+});
+
 test('Spec keeps cited research claims alongside their source links', () => {
   const r = record();
   r.stage.research.findings = [

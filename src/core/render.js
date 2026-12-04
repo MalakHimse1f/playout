@@ -14,12 +14,13 @@ import { noteLine, notesOf } from './layout-notes.js';
 import { describeEdit } from './layout-studio.js';
 import { blockers, schedule } from './plan.js';
 import {
-  aboutWords, actor, allDecisions, allFacts, assumptions, commentSubjects, conceptLayoutCurrent, conventionLines, effects, exceptionFor, footingLine,
+  aboutWords, actor, allDecisions, allFacts, assumptions, commentSubjects, conceptLayoutCurrent, conventionLines, effects, exceptionFor, footingLine, layoutMatchesChoices,
   measure, orderComments, planOrders, readyCheck, scenarios, settingsForSlice, shippedLayout, slicePath, sourceWords, specVersion, standsOn, targetStates, templateMissing, totals, wirePartIds,
 } from './record.js';
 import { deviceName, excludedTargets, featureTargets } from './targets.js';
 import { formatMinutes, formatMinutesRange, formatOptionSize, formatTokenRange, isAgentTime } from './sizing.js';
 import { OVER_BUDGET, STOP_AND_ASK } from './stop-rules.js';
+import { resolveWire } from './wire.js';
 
 const BUILT_IN = { gwt, ears, story, checklist };
 const RENDER_EXTENSIONS = new Map(); // id -> { context?, specBlocks?, orderSections?, backlogFields?, briefSections? }
@@ -729,6 +730,25 @@ function reportLines(order, version) {
   ];
 }
 
+function scenarioDrawings(record, layout, scenario, { wires = '../wires', forAgent } = {}) {
+  const flows = layout?.flows.filter((flow) => flow.scenario === scenario) ?? [];
+  if (!flows.length) return [];
+  if (!layoutMatchesChoices(record)) return ['Update Layout to see the current transition for this scenario.'];
+
+  const show = (screen, target, state, moment) => {
+    const exists = resolveWire(screen, target, state, layout);
+    if (!exists) return `${moment} drawing missing`;
+    return `${moment} ${screen.name} (${forAgent ? `\`${screen.id}\`` : `\`${wires}/${screen.id}__${target}__${state}.png\``})`;
+  };
+  return bullets(flows.flatMap(({ from, to, action, part }) => {
+    const before = layout.screens.find((screen) => screen.id === from);
+    const after = layout.screens.find((screen) => screen.id === to);
+    const poses = new Map([...(before?.states ?? []), ...(after?.states ?? [])].map((pose) => [`${pose.target}/${pose.state}`, pose]));
+    return [...poses].map(([key, { target, state }]) =>
+      `${key} · ${oneLine(action)}${part ? ` (\`${part}\`)` : ''}. ${show(before, target, state, 'Before')}. ${show(after, target, state, 'After')}.`);
+  }));
+}
+
 export function renderOrder(record, project = {}, orderId, opts = {}) {
   const { forAgent = false } = opts;
   project = settingsForSlice(record, project, opts);
@@ -783,6 +803,7 @@ export function renderOrder(record, project = {}, orderId, opts = {}) {
       ...(screenLines.length && !forAgent ? [opts.wires ? `Each drawing is \`${opts.wires}/<screen>__<target>__<state>.png\`.` : `Each drawing is \`../wires/<screen>__<target>__<state>.png\`, beside this folder.`, ''] : []),
       ...bullets(screenLines),
     ]),
+    ...section('Scenario drawings', scenario ? scenarioDrawings(record, layout, scenario.id, opts) : []),
     ...existingScreenEvidence(record, screens),
     ...section('Parts', partLines.length ? ['Use these part IDs to tie verification to the drawings. Identify each control by a stable identifier or by its accessible role and label.', '', ...bullets(partLines)] : []),
     ...studioOutput(record, project, order, { lean: true }),
