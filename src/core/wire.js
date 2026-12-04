@@ -707,15 +707,18 @@ function surface(ctx, region, o) {
   if (panes.length) {
     const shares = paneShares(panes);
     const hasRow = nav => !!obj(nav) && (!nav.large || !!str(nav.back) || itemsOf(nav.lead).length + itemsOf(nav.trail).length > 0);
-    const neighboursHaveRow = panes.slice(0, -1).some(p => hasRow(p.nav));
+    // With a vertical bar, every pane but a sidebar gives its icon controls and Back to the bar.
+    const toBar = p => vertical && p.role !== 'sidebar';
+    const kept = p => (toBar(p) ? splitNav(p.nav).keep : obj(p.nav));
+    const neighboursHaveRow = panes.slice(0, -1).some(p => hasRow(kept(p)));
     content = `<div class="wf-panes">${panes.map((p, i) => {
       const first = i === 0;
       const last = i === panes.length - 1;
       const l = first ? safe.l : 0;
       const r = last ? safe.r : 0;
       const role = ['sidebar', 'content', 'detail'].includes(p.role) ? p.role : 'content';
-      const nav = vertical && last ? splitNav(p.nav).keep : obj(p.nav);
-      const head = nav ? `<div class="wf-edge" style="padding:0 ${pt(r)} 0 ${pt(l)}">${navBar(ctx, nav, { compactH, vertical: vertical && last, keepRow: neighboursHaveRow })}</div>` : '';
+      const nav = kept(p);
+      const head = nav ? `<div class="wf-edge" style="padding:0 ${pt(r)} 0 ${pt(l)}">${navBar(ctx, nav, { compactH, vertical: toBar(p), keepRow: neighboursHaveRow })}</div>` : '';
       const mark = part(ctx, p.id, 'panes');
       return `<div class="wf-pane wf-pane-${role}"${mark.attr} style="flex:0 0 ${pct(shares[i])};padding-top:${pt(topUsed ? 0 : safe.t)}">${head}${bodyHTML(p.body, l, r, last ? additions : '')}${mark.pin}</div>`;
     }).join('')}</div>`;
@@ -795,10 +798,15 @@ function place(ctx, targetId, screen, vp) {
   const s = obj(screen) || {};
   const panes = arr(s.panes).filter(isObj);
   const many = panes.length > 1;
-  const lastNav = panes.length ? panes[panes.length - 1].nav : null;
   const strip = by.strip || null;
   const vertical = !!strip;
-  const barItems = [...splitNav(s.nav).side, ...(panes.length ? splitNav(lastNav).side : [])];
+  // What goes in the vertical bar: the screen's icon controls, then those of each pane drawn beside it that is not a
+  // sidebar, leading to trailing. One Back at most.
+  const sideOf = list => {
+    const items = [...splitNav(s.nav).side, ...list.filter(p => p.role !== 'sidebar').flatMap(p => splitNav(p.nav).side)];
+    return items.filter((item, i) => item.back === undefined || items.findIndex(x => x.back !== undefined) === i);
+  };
+  let barItems = sideOf(panes);
   const overlaid = dims(s.sheet, s.alert);
   const out = {};
 
@@ -829,6 +837,7 @@ function place(ctx, targetId, screen, vp) {
   } else if (by.left && by.right && !by['strip-left']) {
     // Folded like a book: one side each, nothing across the fold, sheets and alerts on the trailing side.
     const first = many ? panes[0] : { nav: s.nav, body: s.body };
+    barItems = many ? sideOf(panes.slice(1)) : barItems;
     out.left = () => surface(ctx, by.left, { nav: many ? first.nav || s.nav : s.nav, body: first.body, dim: overlaid });
     out.right = () => surface(ctx, by.right, { panes: many ? panes.slice(1) : [], body: [], tabs: s.tabs, tabsAt: tabsAt(by.right), vertical, sheet: s.sheet, alert: s.alert, insetSheet: true, aside: aside(by.right) });
     bar(by.right, { insetSheet: true });
