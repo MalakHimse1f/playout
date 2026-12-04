@@ -122,7 +122,7 @@ Playout keeps its existing architecture: a project is a folder with `.playout/`.
 | `.playout/profile/freshness.json`, `features/<id>/wires.key`, `speckit/commands/`, `speckit/context.md`, `out/prototype.html`, `out/surfaces.json` | Regenerable | rebuilt from canonical files |
 | `.playout/features/<id>/replies/`, `build-shots/` | Local-only | raw agent replies and build screenshots |
 | `.playout/features/<id>/log.jsonl`, `metrics.json` | Sanitized canonical | who, what, when, cost and timing; no raw reply text |
-| `.playout/features/<id>/out/spec.md`, `slice.feature`, `backlog.json`, `brief.md`, `orders/*.md`, `screens*.json`, `wires/*.png` | Regenerable | rebuilt from canonical files; need not be tracked |
+| `.playout/features/<id>/out/spec.md`, `slice.feature`, `backlog.json`, `brief.md`, `orders/*.md`, `screens*.json`, `wires/*.png` | Regenerable, tracked | rebuilt from canonical files; tracked by Lane's decision so a fresh clone shows them at once. The record wins: Playout rebuilds them when they disagree, so a hand edit to one is not kept. Sanitized like canonical files (no machine paths) |
 | `.playout/features/<id>/out/builds.json`, `out/record.json` copy, `out/prototype.previous.html`, `review.json`, earlier `out/` snapshots | Historical, not regenerable | build replies and judge output; kept where they are, never deleted, never newly tracked by Playout; new ones are written under `$PLAYOUT_HOME` |
 | `.playout/features/<id>/evidence/` | Canonical, owner-made | optional hand-drawn canonical sketches or revision evidence; distinct from generated wires |
 | `shots/`, `compare/` | Local-only | screenshots and comparisons; under `$PLAYOUT_HOME` for new ones |
@@ -130,7 +130,7 @@ Playout keeps its existing architecture: a project is a folder with `.playout/`.
 | `$PLAYOUT_HOME/projects.json`, `projects/<slug>/` | Local-only | registration and no-repository projects |
 | `$PLAYOUT_HOME/seats.json`, `providers.json`, `help.json`, share keys, invite secrets, caches, raw replies, runtime logs | Local-only | machine paths, credentials and secrets never enter the repository |
 
-- Tracking is an explicit scope: Playout offers a `.playout/.gitignore` that allows only the canonical files above and ignores everything else (so a file added by a later version is local until someone classifies it), shows it, and writes it only on consent. The repository's root `.gitignore` and `.git/info/exclude` change only on consent. ShapeShiftr2 already has a `.playout/` that its `.git/info/exclude` hides from Git and that holds full Mac paths in `playout.json`, `settings-log.jsonl`, `AGENTS.md` and records; adopting it needs Lane's consent and the path rewrite in section 10. It forces no tracking, does not edit existing ignore rules unasked, and never rewrites history. Already-tracked historical files stay tracked and are reported.
+- Tracking is an explicit scope: Playout offers a `.playout/.gitignore` that allows only the canonical files above and the tracked regenerable outputs, and ignores everything else (so a file added by a later version is local until someone classifies it), shows it, and writes it only on consent. The repository's root `.gitignore` and `.git/info/exclude` change only on consent. ShapeShiftr2 already has a `.playout/` that its `.git/info/exclude` hides from Git and that holds full Mac paths in `playout.json`, `settings-log.jsonl`, `AGENTS.md` and records; adopting it needs Lane's consent and the path rewrite in section 10. It forces no tracking, does not edit existing ignore rules unasked, and never rewrites history. Already-tracked historical files stay tracked and are reported.
 - Sanitizing: a portable path is relative to the primary repository or a folder label; absolute paths, home paths, tokens and keys are removed before anything is written to a canonical file.
 - Registration only: `projects.json` stores an id and a folder. A project with no repository stays under `$PLAYOUT_HOME/projects/<slug>/`, local, until the owner attaches a repository and approves copying its canonical files there.
 
@@ -238,6 +238,13 @@ Lane decided on 2026-12-04:
 3. **Em dash in own words:** each repository's checker skips the `Choice:`, `Own answer:` and `Note:` text, which is stored exactly as written. Until a repository's checker does so, its writer refuses such text.
 4. **ShapeShiftr2 checker:** its orchestrator may change `work/check.mjs` (header-based table reading with an optional `Area`, `Choice: Other` with `Own answer:`, the em dash skip). Playout's checker gets the same changes in PL-050.
 
-Still open, each with a recommendation (agreement on the contract as a whole is still Lane's): never commit `out/`; an imported unstarted item may use a light shape without Gherkin until someone starts it (PL-056 and both checkers need that); one `.playout/` in the primary repository for several folders (with PL-029, PL-030); people and agents commit `.playout/`, never Playout. ShapeShiftr2's viewer is parked and no longer a reader of `Choice:`.
+Also decided the same day:
+
+5. **Generated outputs:** the regenerable files in `out/` are committed (the table in section 5 says which). Build replies, `out/builds.json`, the `out/record.json` copy, `out/prototype.previous.html`, screenshots and raw output stay local.
+6. **Imported unstarted items:** a light shape is valid while the item is Queued: title, source and desired behavior in plain words, with no scenarios or wireframe. Starting the item fills it out to the full form. Both checkers must accept the light shape for a Queued item.
+7. **Several code folders:** one `.playout/` in the owner-chosen primary repository; other folders by label with a relative path or a local attach. PL-029 and PL-030 still decide per-folder checks and exports.
+8. **Commits:** people and agents commit `.playout/`. Playout commits only when asked separately, each time.
+
+The contract as a whole is not yet agreed. ShapeShiftr2's viewer is parked and no longer a reader of `Choice:`.
 
 External clients must implement the discriminator and the repository's own semantics before they write either.
