@@ -1,0 +1,67 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { call, finished, world } from './helpers.test.js';
+
+const post = (server, url, body = {}) => call(server, 'POST', url, { body });
+// The command the canned build reply says it ran.
+const checks = { test: 'node tools/test.mjs' };
+const files = { 'tools/test.mjs': '' };
+
+/** The job that runs or ran after `id`: the review a build starts on its own. */
+async function next(server, base, before) {
+  for (let i = 0; i < 300; i++) {
+    const { json } = await call(server, 'GET', base);
+    const job = json.jobs?.[0];
+    if (job && job.id !== before) return job;
+    const record = json.record;
+    if (record.verdicts) return { id: 'ended', record };
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  return null;
+}
+
+test('after a build the checks and the review start on their own, and the verdicts reach the record', async (t) => {
+  const { server, base, agent } = await world(t, { ready: true, over: { checks }, files });
+  const build = await finished(server, (await post(server, `${base}/build`, { orders: ['history'] })).json.job.id);
+  assert.equal(build.state, 'done', build.error);
+  const review = await next(server, base, build.id);
+  assert.ok(review, 'a review followed the build');
+  if (review.id !== 'ended') {
+    assert.equal(review.kind, 'review');
+    assert.deepEqual(review.request, { stage: 'review', trigger: 'build' });
+    await finished(server, review.id);
+  }
+  const { record } = (await call(server, 'GET', base)).json;
+  assert.equal(record.verdicts.trigger, 'build');
+  assert.ok(record.verdicts.list.length > 0);
+  assert.ok(agent.calls.some((c) => c.stage === 'review'));
+});
+
+test('a project can turn the automatic review off: a build then starts nothing after it', async (t) => {
+  const { server, base, agent } = await world(t, { ready: true, over: { checks, review: { after_build: false } }, files });
+  const build = await finished(server, (await post(server, `${base}/build`, { orders: ['history'] })).json.job.id);
+  assert.equal(build.state, 'done', build.error);
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  const { json } = await call(server, 'GET', base);
+  assert.deepEqual(json.jobs, []);
+  assert.equal(json.record.verdicts, undefined);
+  assert.ok(!agent.calls.some((c) => c.stage === 'review'));
+});
+
+test('a person can send a missed scenario back to a builder, and judge a verdict', async (t) => {
+  const { server, base } = await world(t, { ready: true, over: { checks, review: { after_build: false, rounds: 0 } }, files });
+  assert.equal((await post(server, `${base}/review`, { send: 'history' })).status, 400);
+  const first = await finished(server, (await post(server, `${base}/review`)).json.job.id);
+  assert.equal(first.state, 'done', first.error);
+  const sent = await finished(server, (await post(server, `${base}/review`, { send: ['history'] })).json.job.id);
+  assert.equal(sent.state, 'done', sent.error);
+  assert.deepEqual(sent.request, { stage: 'review', send: ['history'] });
+  assert.deepEqual(sent.result.rounds.map((r) => r.scenarios), [['history']]);
+
+  const op = (args) => post(server, `${base}/op`, { op: 'judgeScenario', args });
+  assert.equal((await op(['history', 'accept'])).status, 409, 'accepting needs a reason');
+  const judged = await op(['history', 'accept', 'Good enough for the first slice.']);
+  assert.equal(judged.status, 200, judged.text);
+  assert.equal(judged.json.record.verdictCalls.history.why, 'Good enough for the first slice.');
+});

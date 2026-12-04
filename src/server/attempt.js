@@ -155,6 +155,9 @@ export async function runAttempt({ scaffold, sample, out, config, id, to, onEven
 
       // Whatever got built is measured, also after a build that stopped early.
       begin('checks');
+      // An attempt measures the loop as it was compared before verdicts: the checks alone, no reviewing agent
+      // and no fix round, unless the attempt's own settings ask for them.
+      ctx.project.settings = { ...ctx.project.settings, review: { agent: false, rounds: 0, ...ctx.project.settings.review } };
       await runChecks(ctx);
       await snapshot(app, 'checks');
     }

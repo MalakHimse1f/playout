@@ -286,8 +286,10 @@ test('set-up is proposed by a job and applied only when sent back', async (t) =>
   assert.equal((await post(server, `/api/projects/${p}/setup`, {})).status, 400);
 });
 
+const BUILD_ONLY = { review: { after_build: false } }; // the review a build starts on its own: after-build.test.js
+
 test('work orders are built, all of them or the ones named', async (t) => {
-  const { server, base, agent } = await world(t, { ready: true });
+  const { server, base, agent } = await world(t, { ready: true, over: BUILD_ONLY });
   assert.equal((await post(server, `${base}/build`, { orders: ['nope'] })).status, 400);
   assert.equal((await post(server, `${base}/build`, { orders: 'form' })).status, 400);
   const blocked = await post(server, `${base}/build`, { orders: ['streak'] });
@@ -321,7 +323,7 @@ test('a running build says what was asked, and each of its events says its order
       return stage.script(opts);
     },
   };
-  const { server, base, p, f } = await world(t, { ready: true, script });
+  const { server, base, p, f } = await world(t, { ready: true, script, over: BUILD_ONLY });
   const stream = listen(t, server, `?project=${p}&feature=${f}`);
   await stream.opened;
   const { job } = (await post(server, `${base}/build`, { orders: ['history'] })).json;
@@ -357,7 +359,7 @@ test('a review runs the checks, and tells of each as a check', async (t) => {
 });
 
 test('the feature lists the files a build and a review leave', async (t) => {
-  const { server, base } = await world(t, { ready: true, over: { checks: { test: 'node -e "process.exit(0)"' } } });
+  const { server, base } = await world(t, { ready: true, over: { checks: { test: 'node -e "process.exit(0)"' }, ...BUILD_ONLY } });
   const listed = async () => (await call(server, 'GET', base)).json.files.filter((f) => ['review.json', 'metrics.json', 'out/builds.json'].includes(f)).sort();
   assert.ok(!(await listed()).includes('review.json'));
   await finished(server, (await post(server, `${base}/build`, { orders: ['history'] })).json.job.id);
@@ -405,7 +407,7 @@ test('a job that throws has failed, and old jobs are forgotten', async () => {
 });
 
 test('job events name plain stages, whatever the work is labelled inside', async (t) => {
-  const { server, base } = await world(t);
+  const { server, base } = await world(t, { over: BUILD_ONLY });
   const auto = await finished(server, (await post(server, `${base}/run`, { auto: true })).json.job.id);
   const stages = [...new Set(auto.events.map((e) => e.stage))];
   assert.deepEqual(stages, ['ground', 'research', 'facts', 'decisions', 'layout', 'plan', 'export'], 'the stand-in is not a stage; writing the files at the end is one');

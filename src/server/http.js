@@ -30,6 +30,7 @@ import { machineFolders, visitorJson } from './mask.js';
 import { createFeature, exportOutputs, runPipeline, stagesBetween } from './pipeline.js';
 import { RESEARCH_MODE, buildPrompt, catalogFor } from './prompt.js';
 import { runChecks } from './review.js';
+import { MAX_ROUNDS, reviewSettings } from '../core/verdicts.js';
 import { allowanceChanged, allowanceProblem as allowanceBasisProblem, commitSettings, inverseSettings, prepareSettingsWrite, readSettingsHistory, safeEvidence, settingsRevision } from './settings-log.js';
 import { HttpError, assertSafeReadQuery, createSessions, isLocalHost, isLoopback, may, requireOwner, requireSeat } from './session.js';
 import { RECORD_STAGES, actor, askForShape, emit, lookupFor, openContext, recordRun, routeFor, runStage, summary, update, useCore, withoutEdits } from './stage.js';
@@ -206,9 +207,12 @@ function checkSettings(dir, text, proposed = [], person) {
   // A folder agents may change: only one that is there, never the same one twice, never one inside another.
   const folderWhy = settingsFolderProblem(dir, settings, { known: projectOf(dir).folders });
   if (folderWhy) throw refuse(folderWhy.replace(/[.]$/, ''));
-  for (const key of ['allowance', 'playbook', 'routing', 'checks']) {
+  for (const key of ['allowance', 'playbook', 'routing', 'checks', 'review']) {
     if (settings[key] !== undefined && !isObject(settings[key])) throw refuse(`"${key}" must be an object`);
   }
+  const review = settings.review ?? {};
+  for (const key of ['after_build', 'agent']) if (review[key] !== undefined && typeof review[key] !== 'boolean') throw refuse(`"review.${key}" must be true or false`);
+  if (review.rounds !== undefined && !(Number.isInteger(review.rounds) && review.rounds >= 0 && review.rounds <= MAX_ROUNDS)) throw refuse(`"review.rounds" must be a whole number from 0 to ${MAX_ROUNDS}`);
   if (person && !['engineering', 'lead'].includes(person.seat) && allowanceChanged(projectOf(dir).settings, settings)) {
     throw new HttpError(403, 'Only the local engineering or lead seat can change allowance terms.');
   }
@@ -517,6 +521,8 @@ const OPERATIONS = {
   accept: { args: [], lead: 'engineering', run: (r, _, who) => R.accept(r, who) },
   returnForRevision: { args: ['string', 'string'], lead: 'engineering', run: (r, [version, why], who) => R.returnForRevision(r, version, why, who) },
   setOrderState: { args: ['string', 'string', 'string?'], needs: 'op.order-state', run: (r, [order, state, question], who) => R.setOrderState(r, order, state, who, question) },
+  // A person's call on a scenario's verdict after a build: accept a miss, or say met or missed after looking.
+  judgeScenario: { args: ['string', 'string', 'string?'], run: (r, [scenario, call, why], who) => R.judgeScenario(r, scenario, call, why, who) },
 };
 
 function operationArgs(ops, name, given = []) {
@@ -1081,6 +1087,30 @@ function createApp({ share, deps }) {
     return reply;
   }
 
+  /** The checks, the review and the verdicts as one job: `trigger` is build, outside or person. */
+  function reviewJob(request, { trigger, send }) {
+    const by = request.person.name;
+    return featureJob(request, 'review', 'review', async (ctx) => ({ ok: true, result: await runChecks(ctx, { trigger, send, by }) }),
+      { stage: 'review', ...(trigger !== 'person' ? { trigger } : {}), ...(send ? { send } : {}) });
+  }
+
+  /**
+   * What starts after a build is done: the checks and the review, with the same verdicts and fix rounds, unless the
+   * project turned the automatic review off. `trigger` is `build` for Playout's own build and `outside` when an agent
+   * outside Playout reports the work done. Returns the job, or null when nothing started (and why).
+   */
+  function afterBuild(request, trigger = 'build') {
+    try {
+      const { project } = about(request);
+      if (!reviewSettings(project.settings).afterBuild) return { job: null, why: 'The project turned the automatic review off.' };
+      if (folderProblem(project)) return { job: null, why: folderProblem(project) };
+      return reviewJob(request, { trigger });
+    } catch (error) {
+      // Another job may have started in the moment between the two: the review then waits for a person.
+      return { job: null, why: error.message };
+    }
+  }
+
   /** The project, feature and record a feature route is about. */
   function about({ params }) {
     const dir = projectDirOf(params.p);
@@ -1535,10 +1565,16 @@ function createApp({ share, deps }) {
       const { crew } = request.body;
       const crewWhy = crewProblem(crew);
       if (crewWhy) throw bad(crewWhy);
-      return featureJob(request, 'build', 'build', async (ctx) => {
+      const reply = featureJob(request, 'build', 'build', async (ctx) => {
         const result = await runBuild(ctx, { orders: orders ?? undefined, crew: crew ?? undefined });
         return { ok: result.ok, result, error: result.stopped?.why };
       }, { stage: 'build', ...(orders ? { orders } : {}) });
+      // When the build has ended, the checks and the review start on their own, unless the project turned that off.
+      const job = jobs.get(reply.job.id);
+      job.settled.then(() => {
+        if (job.state === 'done' && job.result?.built?.length) afterBuild(request, 'build');
+      });
+      return reply;
     },
 
     /** Where a build would put its work: the repository's branch, last commit and uncommitted files. Reads only. */
@@ -1551,11 +1587,17 @@ function createApp({ share, deps }) {
       return { git: folders.some((f) => f.git), problem: folders.find((f) => f.problem)?.problem ?? null, folders };
     },
 
+    /** A review a person starts. `send` names missed scenarios to send back to a builder first. */
     review(request) {
-      const { project } = about(request);
+      const { project, record } = about(request);
       const noFolder = folderProblem(project);
       if (noFolder) throw conflict(noFolder);
-      return featureJob(request, 'review', 'review', async (ctx) => ({ ok: true, result: await runChecks(ctx) }), { stage: 'review' });
+      const { send = null } = request.body ?? {};
+      if (send !== null) {
+        if (!Array.isArray(send) || !send.length || !send.every((id) => typeof id === 'string')) throw bad('"send" is a list of scenario ids.');
+        if (!record.stage.plan) throw conflict('There are no work orders yet, so nothing can be sent to a builder.');
+      }
+      return reviewJob(request, send ? { trigger: 'person', send } : { trigger: 'person' });
     },
 
     async export(request) {

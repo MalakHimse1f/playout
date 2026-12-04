@@ -2025,3 +2025,68 @@ export function setOrderState(record, orderId, state, who, question, measurement
     return before;
   });
 }
+
+// ---------- verdicts after a build (core/verdicts.js reads them) ----------
+
+const VERDICT_WORDS = ['met', 'missed', 'unknown'];
+const EVIDENCE_KINDS = ['test', 'code', 'screen'];
+const clip = (text, n) => String(text ?? '').trim().slice(0, n);
+
+/**
+ * The verdicts of a review: one per scenario of slice 1, each with the evidence a person can look at.
+ * Replaces the verdicts that were there; a person's calls stay beside them (record.verdictCalls).
+ */
+export function setVerdicts(record, verdicts, who) {
+  const known = new Map(scenarios(record, 1).map((s) => [s.id, s]));
+  const list = (verdicts.list ?? []).filter((v) => known.has(v.id) && VERDICT_WORDS.includes(v.v)).map((v) => ({
+    id: v.id,
+    v: v.v,
+    why: clip(v.why, 600),
+    then: known.get(v.id).then,
+    evidence: (v.evidence ?? []).filter((e) => EVIDENCE_KINDS.includes(e?.kind)).slice(0, 8).map((e) => ({
+      kind: e.kind,
+      where: clip(e.where, 300),
+      ...(e.note ? { note: clip(e.note, 300) } : {}),
+      ...(e.kind === 'screen' && e.screen ? { screen: e.screen, target: e.target, state: e.state, shot: Boolean(e.shot) } : {}),
+    })),
+  }));
+  const count = (v) => list.filter((x) => x.v === v).length;
+  const args = { at: verdicts.at, met: count('met'), missed: count('missed'), unknown: count('unknown') };
+  return operate(record, who, 'verdicts', args, (next) => {
+    next.verdicts = {
+      at: verdicts.at,
+      trigger: verdicts.trigger ?? 'person',
+      agent: verdicts.agent ?? 'ran',
+      checks: verdicts.checks ?? null,
+      list,
+      rounds: verdicts.rounds ?? [],
+      ...(verdicts.stopped ? { stopped: verdicts.stopped } : {}),
+    };
+  });
+}
+
+/**
+ * A person's call on one scenario's verdict: `accept` a miss as it is (with a reason), say it is `met` or
+ * `missed` after looking, or `undo` the call.
+ */
+export function judgeScenario(record, scenarioId, call, why, who) {
+  const scenario = scenarios(record, 1).find((s) => s.id === scenarioId);
+  if (!scenario) refuse(`There is no scenario "${scenarioId}" in slice 1.`);
+  if (!['accept', 'met', 'missed', 'undo'].includes(call)) refuse('A call is one of: accept, met, missed, undo.');
+  if (call === 'accept') requireText(why, 'The reason to accept it');
+  if (call !== 'accept' && call !== 'undo' && !record.verdicts) refuse('There is no review to answer yet.');
+  const args = { scenario: scenarioId, call, ...(why?.trim() ? { why: clip(why, 600) } : {}) };
+  return operate(record, who, 'verdict-call', args, (next) => {
+    next.verdictCalls ??= {};
+    const before = next.verdictCalls[scenarioId]?.call ?? null;
+    if (call === 'undo') delete next.verdictCalls[scenarioId];
+    else {
+      next.verdictCalls[scenarioId] = {
+        call, by: who.by, seat: who.seat, at: who.at,
+        ...(why?.trim() ? { why: clip(why, 600) } : {}),
+        ...(call === 'accept' ? { then: scenario.then } : { review: next.verdicts.at }),
+      };
+    }
+    return before;
+  });
+}

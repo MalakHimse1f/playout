@@ -63,6 +63,13 @@ export function logWords(line, record, settings = {}) {
       return `Set targets to ${(args.targets ?? []).map(deviceName).join(', ')}`;
     },
     'ask-target': () => `Asked engineering to price adding ${deviceName(args.target)}`,
+    verdicts: () => `Checked the build against the spec: ${[`${args.met ?? 0} met`, `${args.missed ?? 0} missed`, args.unknown ? `${args.unknown} could not be checked` : null].filter(Boolean).join(', ')}`,
+    'verdict-call': () => {
+      const name = quote(R.scenarios(record, 1).find((s) => s.id === args.scenario)?.title ?? args.scenario);
+      if (args.call === 'accept') return `Accepted ${name} as it is: ${args.why}`;
+      if (args.call === 'undo') return `Took back the call on ${name}`;
+      return `Looked at ${name}: ${args.call}${args.why ? `. ${args.why}` : ''}`;
+    },
     restore: () => `Restored the point: ${logWords(args.point ?? { op: 'new' }, record, settings)}`,
   };
   const closed = args.closed?.length ? `. ${plural(args.closed.length, 'comment')} closed with it` : '';
