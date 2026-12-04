@@ -42,6 +42,8 @@ function show(id, remember = true) {
   page = id;
   const item = byId.get(page);
   const drawing = item.frames[pose];
+  const overlay = '.wf-alert, .wf-sheet';
+  const previousPanel = frame.querySelector(overlay)?.dataset.part;
   frame.innerHTML = drawing?.html ?? '';
   shown = drawing;
   screens.value = page;
@@ -64,7 +66,14 @@ function show(id, remember = true) {
     element.setAttribute('aria-label', flow.action);
   }
   fit();
-  stage.scrollTo(0, 0);
+  const panel = actualSize && frame.querySelector(overlay);
+  if (panel) {
+    const top = stage.getBoundingClientRect().top;
+    const bounds = panel.getBoundingClientRect();
+    const samePanel = previousPanel && previousPanel === panel.dataset.part;
+    stage.scrollTop += samePanel ? bounds.bottom - top - stage.clientHeight + 12 : bounds.top - top - 12;
+  } else stage.scrollTo(0, 0);
+  return panel;
 }
 function fit() {
   if (!shown) return;
@@ -87,8 +96,9 @@ zoom.onclick = () => {
 
 function follow(flow) {
   stop();
-  show(flow.to);
-  screens.focus({ preventScroll: true });
+  const panel = show(flow.to);
+  if (panel) stage.focus();
+  else screens.focus();
 }
 function usePart(event) {
   const part = event.target.closest('[data-wf-tap]');

@@ -93,7 +93,7 @@ export function renderPrototype(record, project) {
 <body><header><div><p>Concept prototype · ${revision}</p><h1>${title}</h1></div><div class="toolbar">
 <select id="screens" aria-label="Screen"></select><select id="poses" aria-label="Device and pose"></select>
 <select id="journeys" aria-label="Journey"></select><button id="zoom" type="button">Actual size</button><button id="next" type="button">Step</button><button id="play" type="button">Play</button></div></header>
-<main aria-label="Device preview"><div id="frame"></div></main>
+<main tabindex="-1" aria-label="Device preview"><div id="frame"></div></main>
 <footer><div class="toolbar"><button id="back" type="button">Back</button><span id="nextLabel" role="status"></span><span id="fixtureNote">Sample data</span></div>
 <div id="actions" aria-label="Actions on this screen"></div></footer>
 <script id="model" type="application/json">${model}</script><script>${player}</script></body></html>`;
