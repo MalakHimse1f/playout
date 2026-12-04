@@ -3,7 +3,7 @@
 import { aboutWords, settingsForSlice, templateMissing } from '/core/record.js';
 import { clear, compact, clock, dialog, h, icon, plural, prose, relTime, seatName } from '../ui.js';
 import { engineeringRefsForOrder } from '/core/engineering-refs.js';
-import { agentsState, flagName, providerName, targetName } from '../steps/common.js';
+import { agentsState, flagName, poseText, providerName } from '../steps/common.js';
 import { buildsFor } from './files.js';
 import { agentWords } from '../assist/agent.js';
 import { checkCommands, isOwner, kbd, startingCrew } from './commands.js';
@@ -358,7 +358,7 @@ export function orderPane(item, model, ctx) {
     sec(6, h('h4', 'Done means'), h('ul.bl-done', item.order.done.map((t) => h('li', t, lineReports(ctx, item, 'done', t))))),
     sec(7, h('h4', 'Checks'),
       parts.length ? [h('h5', 'Part ids to place'), h('div.bl-chips', parts.map((p) => h(`span.bl-part${found.has(p.id) ? (found.get(p.id) ? '.found' : '.missing') : ''}`, { title: [p.name, p.built_with, found.has(p.id) ? (found.get(p.id) ? 'found in the source' : 'missing from the source') : null].filter(Boolean).join(' · ') }, p.id)))] : null,
-      screens.length ? [h('h5', 'Screens captured'), h('ul.bl-screens', screens.map((x) => h('li', h('b', x.name), h('code', x.route), h('span', x.states.map((t) => `${targetName(t.target, s.kits)} ${t.state}`).join(', ')))))] : null,
+      screens.length ? [h('h5', 'Screens captured'), h('ul.bl-screens', screens.map((x) => h('li', h('b', x.name), h('code', x.route), h('span', x.states.map((t) => poseText(t.target, t.state, s.kits)).join(', ')))))] : null,
       commands.length ? [h('h5', 'Project commands'), bullets(commands.map((c) => c.cmd), 'bl-files')] : null,
       !parts.length && !screens.length ? h('p.bl-after', 'No part or screen to check. The lines under Done means are the check.') : null),
     item.order.dont.length || item.order.stop.length ? sec(7,

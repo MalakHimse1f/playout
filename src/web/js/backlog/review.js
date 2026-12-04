@@ -3,7 +3,7 @@
 // and the reviewing agent's findings.
 
 import { skeleton } from '../chrome.js';
-import { targetName } from '../steps/common.js';
+import { poseText } from '../steps/common.js';
 import { h, icon, plural, relTime } from '../ui.js';
 import { checkCommands } from './commands.js';
 import { keyChip, viewButton } from './list.js';
@@ -97,7 +97,7 @@ function shotsBlock(rv, ctx) {
   const byScreen = new Map();
   for (const shot of shots.list) byScreen.set(shot.screen, [...(byScreen.get(shot.screen) ?? []), shot]);
   const compared = shots.list.filter((s) => ctx.files.has(`compare/${pictureName(s.screen, s.target, s.state)}`)).length;
-  const label = (s) => `${targetName(s.target, ctx.s.kits)} ${s.state}`;
+  const label = (s) => poseText(s.target, s.state, ctx.s.kits);
   const figure = (s, screenName) => {
     const name = pictureName(s.screen, s.target, s.state);
     const compare = `compare/${name}`;
@@ -258,7 +258,7 @@ export function reviewPane(model, ctx) {
   const title = live?.kind === 'review' ? (live.round ? `Fix round ${live.round.n}` : 'Reviewing') : unread ? 'The review could not be read' : !rv ? 'Not reviewed yet'
       : vs.needs.length ? vs.label
         : failed ? `${plural(failed, 'check')} failed`
-          : vs.finished ? 'Every scenario is met'
+          : vs.finished ? (vs.counts.accepted ? 'Every scenario is met or accepted' : 'Every scenario is met')
             : rv.review?.verdict === 'fix' ? 'Checks pass, findings to fix'
               : (rv.parts && rv.parts.found < rv.parts.total) || (rv.shots && rv.shots.ok < rv.shots.total) ? 'Checks pass, gaps remain'
                 : 'Checks pass, nothing missing';

@@ -11,6 +11,12 @@ export function targetName(id, kits) {
   return DV.targets.find((d) => d.id === id)?.name ?? kits?.devices?.find((d) => d.id === id)?.name ?? id;
 }
 
+/** A target in one pose as a person reads it: "iPhone Duo (Open, landscape)". */
+export function poseText(target, state, kits) {
+  const known = DV.targets.find((d) => d.id === target)?.states.find((s) => s.id === state);
+  return `${targetName(target, kits)} (${known?.label ?? state})`;
+}
+
 /** The project's targets as [{ id, name, states: [id] }]. Accepts strings or { id, states }. */
 export function targets(settings, kits) {
   return (settings?.targets ?? []).map((t) => {

@@ -4,7 +4,7 @@
 
 import { SHOWN_WORDS, verdictState } from '/core/verdicts.js';
 import { api } from '../api.js';
-import { targetName } from '../steps/common.js';
+import { poseText } from '../steps/common.js';
 import { dialog, h, plural, relTime } from '../ui.js';
 
 /** The name sheets.js gives a screen's picture in one target and state. */
@@ -47,7 +47,7 @@ function evidenceLink(e, ctx, label) {
   const name = pictureName(e.screen, e.target, e.state);
   const side = `compare/${name}`;
   const wire = `out/wires/${name}`;
-  const where = `${e.where.split(',')[0]}, ${targetName(e.target, ctx.kits)} ${e.state}`;
+  const where = `${e.where.split(',')[0]}, ${poseText(e.target, e.state, ctx.kits)}`;
   const href = ctx.files.has(side) ? ctx.files.url(side) : ctx.files.has(wire) ? ctx.files.url(wire) : null;
   return href
     ? h('a.lk', { href, target: '_blank', rel: 'noopener', title: ctx.files.has(side) ? 'The wireframe beside the built app' : 'The wireframe' }, label ?? where)
@@ -69,7 +69,7 @@ function evidenceList(item, ctx) {
   return h('ul.vd-ev',
     item.evidence.filter((e) => e.kind !== 'screen').map((e) => h('li', h('span.vd-k', KIND_WORDS[e.kind]), evidenceLink(e, ctx), e.note ? h('small', e.note) : null)),
     [...screens].map(([name, list]) => h('li', h('span.vd-k', KIND_WORDS.screen), h('span.vd-where', `${name}: `,
-      list.flatMap((e, i) => [i ? ', ' : null, evidenceLink(e, ctx, `${targetName(e.target, ctx.kits)} ${e.state}`)])))),
+      list.flatMap((e, i) => [i ? ', ' : null, evidenceLink(e, ctx, poseText(e.target, e.state, ctx.kits))])))),
     shotless ? h('li', h('small', 'This review took no screenshot of some of them.')) : null);
 }
 
