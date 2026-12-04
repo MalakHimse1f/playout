@@ -8,6 +8,7 @@ import { featureBuildSummary } from '../core/targets.js';
 import { checkFailure, runProjectChecks, stopIfAsked } from './checks.js';
 import { CHECK_TIMEOUT_MS, runCommand } from './command.js';
 import { buildPrompt } from './prompt.js';
+import { guardRepo } from './repo-guard.js';
 import { folders, fromRepo, writeScreensManifest } from './shots.js';
 import { actor, askForShape, emit, now, recordRun, routeFor, summary, update, useCore } from './stage.js';
 import { featureDir, readJson, writeJson } from './store.js';
@@ -16,6 +17,103 @@ export const BUILD_MODES = ['per-order', 'waves', 'single'];
 
 // What the runner accepts as a command prefix: plain words, no quotes, pipes or variables.
 const PLAIN_COMMAND = /^[\w./-]+(?: [\w./-]+)*$/;
+
+export const MAX_AT_ONCE = 8;
+export const MAX_BUILDERS = 8;
+const ROUTE_KEYS = ['provider', 'model', 'effort'];
+
+/**
+ * Why a crew sent with a build cannot be used, or null. A crew is who builds: `lead` (the agent that decides who
+ * builds what, and builds whatever no builder fits), `at_once` (how many build calls run side by side) and
+ * `builders` (agents with a line that says what each is for).
+ */
+export function crewProblem(crew) {
+  if (crew === undefined || crew === null) return null;
+  const plain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+  const agent = (a) => plain(a) && typeof a.provider === 'string' && a.provider.length > 0 && a.provider.length <= 60 &&
+    ['model', 'effort'].every((k) => a[k] === undefined || (typeof a[k] === 'string' && a[k].length <= 120));
+  if (!plain(crew)) return '"crew" is an object.';
+  if (crew.lead !== undefined && !agent(crew.lead)) return '"crew.lead" is an agent: { "provider", "model"?, "effort"? }.';
+  if (crew.at_once !== undefined && !(Number.isInteger(crew.at_once) && crew.at_once >= 1 && crew.at_once <= MAX_AT_ONCE)) return `"crew.at_once" is a whole number from 1 to ${MAX_AT_ONCE}.`;
+  if (crew.builders !== undefined) {
+    if (!Array.isArray(crew.builders) || crew.builders.length > MAX_BUILDERS) return `"crew.builders" is a list of up to ${MAX_BUILDERS} agents.`;
+    const bad = crew.builders.findIndex((b) => !agent(b) || typeof b.use !== 'string' || !b.use.trim() || b.use.length > 200);
+    if (bad >= 0) return `"crew.builders" entry ${bad + 1} needs an agent and a "use" line of up to 200 characters.`;
+  }
+  return null;
+}
+
+/** An agent of the crew as a route: the build's routing, with this agent in place of its provider, model and effort. */
+const asRoute = (base, agent) => {
+  if (!agent?.provider) return base;
+  const route = { ...base };
+  for (const key of ROUTE_KEYS) delete route[key];
+  for (const key of ROUTE_KEYS) if (agent[key]) route[key] = agent[key];
+  return route;
+};
+
+/** The crew of this build: the one sent with it, else the project's, else the build routing alone. */
+function crewFor(ctx, sent) {
+  const crew = sent ?? ctx.project.settings.crew ?? {};
+  const base = routeFor(ctx, 'build');
+  const lead = asRoute(base, crew.lead);
+  const atOnce = Math.min(MAX_AT_ONCE, Math.max(1, Math.floor(Number(crew.at_once ?? ctx.project.settings.playbook?.inflight ?? 2)) || 1));
+  const builders = (crew.builders ?? []).filter((b) => b?.provider && String(b.use ?? '').trim())
+    .map((b) => ({ route: asRoute(base, b), use: String(b.use).trim() }));
+  return { lead, atOnce, builders };
+}
+
+const agentOf = (route, use) => ({ provider: route.provider, ...(route.model ? { model: route.model } : {}), ...(route.effort ? { effort: route.effort } : {}), ...(use ? { use } : {}) });
+
+const LEAD_SHAPE = { assign: [{ order: 'string', builder: 'number' }] };
+
+/**
+ * The lead's one call: which builder takes each order. 0 is the lead itself. When the call fails, or there are no
+ * builders, every order goes to the lead.
+ * @returns {Promise<Map<string, number>>}
+ */
+async function assignBuilders(ctx, crew, ids, orders) {
+  const all = new Map(ids.map((id) => [id, 0]));
+  if (!crew.builders.length || !ids.length) return all;
+  const started = Date.now();
+  const label = 'build lead';
+  const call = { ...ctx, about: { lead: true } };
+  emit(call, 'stage-start', label, `${crew.lead.provider} ${crew.lead.model ?? ''} ${crew.lead.effort ?? ''}`.trim());
+  const wanted = orders.filter((o) => ids.includes(o.id));
+  const ask = await askForShape(call, {
+    label,
+    route: crew.lead,
+    system: '# Stage: lead\n\nYou lead a build of software work orders. You write no code here: you choose which builder takes each work order, going by what each builder is for.',
+    prompt: [
+      '## builders',
+      '0: you, the lead: any work order no other builder fits',
+      ...crew.builders.map((b, i) => `${i + 1}: ${b.use}`),
+      '',
+      '## work orders',
+      JSON.stringify(wanted.map(({ id, title, goal, kind, work_kind: workKind, screens, touches }) => ({ id, title, goal, kind, ...(workKind ? { work_kind: workKind } : {}), screens, touches }))),
+      '',
+      'Reply with JSON only: {"assign":[{"order":"<work order id>","builder":<number>}]}, one entry for every work order.',
+    ].join('\n'),
+    shape: LEAD_SHAPE,
+    check: (value) => {
+      const problems = [];
+      for (const id of ids) if (value.assign.filter((a) => a.order === id).length !== 1) problems.push({ path: 'assign', msg: `name "${id}" exactly once` });
+      value.assign.forEach((a, i) => {
+        if (!ids.includes(a.order)) problems.push({ path: `assign[${i}].order`, msg: `"${a.order}" is not one of the work orders` });
+        if (!Number.isInteger(a.builder) || a.builder < 0 || a.builder > crew.builders.length) problems.push({ path: `assign[${i}].builder`, msg: `use a builder number from 0 to ${crew.builders.length}` });
+      });
+      return problems;
+    },
+  });
+  const entry = recordRun(ctx, { stage: 'lead', started, asks: [ask], ok: ask.ok, note: `who builds: ${ids.join(', ')}` });
+  emit(call, 'stage-end', label, summary(entry));
+  if (!ask.ok) {
+    emit(ctx, 'note', 'build', 'the lead could not say who builds what: the lead builds every work order');
+    return all;
+  }
+  for (const { order, builder } of ask.value.assign) all.set(order, builder);
+  return all;
+}
 
 const chunks = (list, size) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
 
@@ -99,13 +197,14 @@ function shotsFor(ctx, ids) {
 }
 
 /** One agent call that changes the repository for the given orders. */
-async function askBuild(ctx, ids, { route, stage = 'build', findings, checkFailures }) {
+async function askBuild(ctx, ids, options) {
+  const { route, stage = 'build', findings, checkFailures } = options;
   stopIfAsked(ctx, stage);
   const started = Date.now();
   const core = await useCore(ctx);
   const label = `${stage} ${ids.join(', ')}`;
   // Calls run side by side, so each says its orders on its own events.
-  const call = { ...ctx, about: { orders: ids } };
+  const call = { ...ctx, about: { orders: ids, agent: agentOf(route, options.use) } };
   const { build, test, screens } = ctx.project.settings.checks ?? {};
   const shots = shotsFor(ctx, ids);
   const agentShots = screens && PLAIN_COMMAND.test(screens) ? shots : null;
@@ -231,14 +330,15 @@ async function checksFail(ctx) {
  * @returns {Promise<{ ok: boolean, mode: string, built: string[], skipped: string[], held: string[],
  *   open: { orders: string[], why: string }[], stopped: null|{ orders: string[], why: string }, entries: object[] }>}
  */
-export async function runBuild(ctx, { orders: wanted, standIn = false } = {}) {
+export async function runBuild(ctx, { orders: wanted, standIn = false, crew: sent } = {}) {
   const correctionHold = behaviorCorrectionHold(ctx.record);
   if (correctionHold) throw new Error(correctionHold);
   const core = await useCore(ctx);
   const orders = ctx.record.stage.plan?.orders;
   if (!orders) throw new Error('there are no work orders yet: run the pipeline up to "plan" first');
   if (!ctx.project.repoDir) throw new Error('this project has no repository: set "repo" in .playout/playout.json');
-  const route = routeFor(ctx, 'build');
+  const crew = crewFor(ctx, sent);
+  const route = crew.lead;
   const mode = route.mode ?? 'per-order';
   if (!BUILD_MODES.includes(mode)) throw new Error(`routing.build.mode "${mode}" is unknown: use ${BUILD_MODES.join(', ')}`);
 
@@ -250,7 +350,7 @@ export async function runBuild(ctx, { orders: wanted, standIn = false } = {}) {
   const people = leftForPeople(open, ctx.record, { standIn });
   const held = [...skipped].filter((id) => !people.has(id));
   const toBuild = new Set(open.filter((o) => !skipped.has(o.id)).map((o) => o.id));
-  const inflight = Math.max(1, ctx.project.settings.playbook?.inflight ?? 2);
+  const inflight = crew.atOnce;
   const waves = core
     .schedule(orders, { inflight })
     .waves.map((wave) => wave.filter((id) => toBuild.has(id)))
@@ -264,74 +364,136 @@ export async function runBuild(ctx, { orders: wanted, standIn = false } = {}) {
   const group = Math.max(1, Math.floor(Number(route.group) || 1));
   const batches = batchesFor(mode, waves, inflight, group);
   const steps = batches.map((batch) => batch.flat());
-  ctx.onEvent?.({ type: 'status', stage: 'build', text: `${steps.flat().length} work order(s) in ${steps.length} step(s)`, build: { steps, left: result.skipped } });
 
-  for (const batch of batches) {
-    const pending = await Promise.all(batch.map((ids) => askBuild(ctx, ids, { route })));
-    const calls = [];
-    for (const build of pending) {
-      // Checks share the repository, build output, and possibly a simulator.
-      stopIfAsked(ctx, 'build');
-      const call = await verifyBuild(ctx, build, route);
-      calls.push(call);
-      result.entries.push(call.entry);
-      if (call.reply) {
-        const state = call.ok ? 'done' : call.reply.questions.length ? 'question' : 'held';
-        const question = call.reply.questions.join(' ');
-        const who = actor(call.ok && call.verified ? 'playout' : 'agent', 'agent');
-        const buildSummary = featureBuildSummary(ctx.record, ctx.project.settings, core.effects);
-        const primaryBuild = buildSummary.byBuild[0]?.id ?? null;
-        const count = Math.max(1, call.ids.length);
-        const rawTokens = measuredTokens(call.entry?.usage);
-        const tokensPerOrder = rawTokens === null ? 'unknown' : Math.round(rawTokens / count);
-        const msPerOrder = Number.isFinite(call.entry?.ms) ? Math.round(call.entry.ms / count) : null;
-        const costPerOrder = typeof call.entry?.cost_usd === 'number'
-          ? Math.round((call.entry.cost_usd / count) * 1_000_000) / 1_000_000
-          : null;
-        for (const id of call.ids) {
-          const order = orders.find((o) => o.id === id);
-          const measurement = state === 'done' ? {
-            at: call.entry?.at ?? who.at,
-            method: SIZING_METHOD,
-            kind: classifyOrderKind(order),
-            build: primaryBuild,
-            model: call.entry?.model ?? route.model ?? null,
-            provider: call.entry?.provider ?? route.provider ?? null,
-            ms: msPerOrder,
-            tokens: tokensPerOrder,
-            ...(costPerOrder !== null ? { cost_usd: costPerOrder } : {}),
-            ...(count > 1 ? { grouped: count } : {}),
-          } : null;
-          update(ctx, (record) => core.setOrderState(record, id, state, who, question, measurement));
+  // docs/BUILD-RULES.md: the repository is taken for this build, a person's uncommitted changes are saved first.
+  const guard = await guardRepo({ repoDir: ctx.project.repoDir, projectDir: ctx.projectDir, name: ctx.record.title });
+  const said = (save, text) => ctx.onEvent?.({ type: 'status', stage: 'build', text, save });
+  if (guard) {
+    said({ phase: 'start', git: true, branch: guard.branch, head: guard.head, theirs: guard.theirs.length, before: Boolean(guard.before) },
+      `Playout builds on ${guard.branch ?? 'a detached HEAD'} from ${guard.head}${guard.theirs.length ? `. Your ${guard.theirs.length} changed file(s) are saved and left alone` : ''}`);
+  } else said({ phase: 'start', git: false }, 'The repository folder is not under git: nothing is committed, and a stop cannot put files back');
+  const gitResult = () => guard ? { branch: guard.branch, commits: guard.commits(), before: guard.before ? { ref: guard.before.ref, files: guard.before.files } : null } : null;
+  let current = [];
+
+  try {
+    // Builders take orders only when each call is one order: other modes hand several orders to one agent.
+    const perOrder = mode === 'per-order' && group === 1;
+    const assigned = perOrder ? await assignBuilders(ctx, crew, steps.flat(), orders) : new Map();
+    stopIfAsked(ctx, 'build');
+    const builderOf = (ids) => (ids.length === 1 && assigned.get(ids[0])) || 0;
+    const routeOf = (ids) => (builderOf(ids) ? crew.builders[builderOf(ids) - 1].route : route);
+    const useOf = (ids) => (builderOf(ids) ? crew.builders[builderOf(ids) - 1].use : null);
+    const agents = crew.builders.length && perOrder
+      ? Object.fromEntries(steps.flat().map((id) => [id, agentOf(routeOf([id]), useOf([id]))])) : null;
+    ctx.onEvent?.({ type: 'status', stage: 'build', text: `${steps.flat().length} work order(s) in ${steps.length} step(s)`,
+      build: { steps, left: result.skipped, ...(agents ? { agents, at_once: inflight } : {}) } });
+
+    for (const batch of batches) {
+      current = batch.flat();
+      // Every agent of the step has ended before anything else happens, also when one of them was stopped.
+      const settled = await Promise.allSettled(batch.map((ids) => askBuild(ctx, ids, { route: routeOf(ids), use: useOf(ids) })));
+      const thrown = settled.find((s) => s.status === 'rejected');
+      if (thrown) throw thrown.reason;
+      const pending = settled.map((s) => s.value);
+      const calls = [];
+      for (const build of pending) {
+        // Checks share the repository, build output, and possibly a simulator.
+        stopIfAsked(ctx, 'build');
+        const callRoute = routeOf(build.ids);
+        const call = await verifyBuild(ctx, build, callRoute);
+        calls.push(call);
+        result.entries.push(call.entry);
+        if (call.reply) {
+          const state = call.ok ? 'done' : call.reply.questions.length ? 'question' : 'held';
+          const question = call.reply.questions.join(' ');
+          const who = actor(call.ok && call.verified ? 'playout' : 'agent', 'agent');
+          const buildSummary = featureBuildSummary(ctx.record, ctx.project.settings, core.effects);
+          const primaryBuild = buildSummary.byBuild[0]?.id ?? null;
+          const count = Math.max(1, call.ids.length);
+          const rawTokens = measuredTokens(call.entry?.usage);
+          const tokensPerOrder = rawTokens === null ? 'unknown' : Math.round(rawTokens / count);
+          const msPerOrder = Number.isFinite(call.entry?.ms) ? Math.round(call.entry.ms / count) : null;
+          const costPerOrder = typeof call.entry?.cost_usd === 'number'
+            ? Math.round((call.entry.cost_usd / count) * 1_000_000) / 1_000_000
+            : null;
+          for (const id of call.ids) {
+            const order = orders.find((o) => o.id === id);
+            const measurement = state === 'done' ? {
+              at: call.entry?.at ?? who.at,
+              method: SIZING_METHOD,
+              kind: classifyOrderKind(order),
+              build: primaryBuild,
+              model: call.entry?.model ?? callRoute.model ?? null,
+              provider: call.entry?.provider ?? callRoute.provider ?? null,
+              ms: msPerOrder,
+              tokens: tokensPerOrder,
+              ...(costPerOrder !== null ? { cost_usd: costPerOrder } : {}),
+              ...(count > 1 ? { grouped: count } : {}),
+            } : null;
+            update(ctx, (record) => core.setOrderState(record, id, state, who, question, measurement));
+          }
+        } else if (call.verified) {
+          for (const id of call.ids) update(ctx, (record) => core.setOrderState(record, id, 'held', actor('agent', 'agent')));
         }
-      } else if (call.verified) {
-        for (const id of call.ids) update(ctx, (record) => core.setOrderState(record, id, 'held', actor('agent', 'agent')));
+        if (call.ok) result.built.push(...call.ids);
       }
-      if (call.ok) result.built.push(...call.ids);
-    }
-    // Unattended, a call that does not report its orders done is gone past when the work is sound: by its own
-    // report, or else by the program running the build and the tests.
-    const goneBy = new Set();
-    for (const call of standIn ? calls.filter((c) => !c.ok && c.valid && !c.verified) : []) {
-      const ids = call.ids.join(', ');
-      let sound = builtButOpen(call) ? 'its checks passed' : null;
-      if (!sound) {
-        emit(ctx, 'note', 'build', `${ids} reports a check as failed or not run: the program runs the build and the tests itself`);
-        call.failure = await checksFail(ctx);
-        if (!call.failure) sound = 'the build and the tests pass when the program runs them';
+      // Unattended, a call that does not report its orders done is gone past when the work is sound: by its own
+      // report, or else by the program running the build and the tests.
+      const goneBy = new Set();
+      for (const call of standIn ? calls.filter((c) => !c.ok && c.valid && !c.verified) : []) {
+        const ids = call.ids.join(', ');
+        let sound = builtButOpen(call) ? 'its checks passed' : null;
+        if (!sound) {
+          emit(ctx, 'note', 'build', `${ids} reports a check as failed or not run: the program runs the build and the tests itself`);
+          call.failure = await checksFail(ctx);
+          if (!call.failure) sound = 'the build and the tests pass when the program runs them';
+        }
+        if (!sound) continue;
+        goneBy.add(call);
+        const why = call.reply.questions.join(' ') || call.reply.summary;
+        result.open.push({ orders: call.ids, why });
+        emit(ctx, 'note', 'build', `${ids} is not reported done, ${sound}, nobody is here to answer: going on. ${why}`);
       }
-      if (!sound) continue;
-      goneBy.add(call);
-      const why = call.reply.questions.join(' ') || call.reply.summary;
-      result.open.push({ orders: call.ids, why });
-      emit(ctx, 'note', 'build', `${ids} is not reported done, ${sound}, nobody is here to answer: going on. ${why}`);
+      const failed = calls.filter((c) => !c.ok && !goneBy.has(c));
+      if (failed.length) {
+        const why = failed.map((c) => `${c.ids.join(', ')}: ${c.failure ? c.failure + (c.verified ? '\n' : '. ') : ''}${c.reply?.summary ?? c.entry.errors.at(-1)}`).join('; ');
+        emit(ctx, 'note', 'build', `stopped: ${why}`);
+        // The step's changes stay in the working tree, uncommitted, for a person to look at (docs/BUILD-RULES.md).
+        return { ...result, ok: false, stopped: { orders: failed.flatMap((c) => c.ids), why }, git: gitResult() };
+      }
+      if (guard) {
+        const done = calls.filter((c) => c.ok || goneBy.has(c)).flatMap((c) => c.ids);
+        const named = done.map((id) => orders.find((o) => o.id === id));
+        const title = named.length === 1 ? named[0].title : `${named.length} work orders: ${named.map((o) => o.title).join('; ')}`;
+        const made = await guard.commit({ title: title.length > 72 ? `${title.slice(0, 69)}...` : title, lines: named.map((o) => `- ${o.id}: ${o.title}`) });
+        if (made.sha) said({ phase: 'commit', sha: made.sha, orders: done, files: made.files.length, kept: made.kept.length },
+          `Playout committed ${made.files.length} file(s) for ${done.join(', ')} as ${made.sha}`);
+        else if (made.moved) said({ phase: 'moved', orders: done }, 'The branch moved during the build, so Playout did not commit. The work is in the working tree');
+        if (made.kept.length) emit(ctx, 'note', 'build', `${made.kept.length} file(s) you had changed before the build were changed again: left uncommitted beside your changes`);
+      }
     }
-    const failed = calls.filter((c) => !c.ok && !goneBy.has(c));
-    if (failed.length) {
-      const why = failed.map((c) => `${c.ids.join(', ')}: ${c.failure ? c.failure + (c.verified ? '\n' : '. ') : ''}${c.reply?.summary ?? c.entry.errors.at(-1)}`).join('; ');
-      emit(ctx, 'note', 'build', `stopped: ${why}`);
-      return { ...result, ok: false, stopped: { orders: failed.flatMap((c) => c.ids), why } };
+    return { ...result, git: gitResult() };
+  } catch (error) {
+    if (!ctx.signal?.aborted) throw error;
+    // Stopped by a person. Every agent has ended; now the work is saved and the files put back (docs/BUILD-RULES.md).
+    const stopped = { orders: current.filter((id) => !result.built.includes(id)), why: 'stopped' };
+    if (!guard) {
+      said({ phase: 'clean', git: false }, 'Stopped. The folder is not under git, so what the agents changed stays as it is');
+      return { ...result, ok: false, stopped, git: null, cleanup: { git: false } };
     }
+    said({ phase: 'cleaning' }, 'Stopped. Playout is saving the unfinished work and putting files back');
+    let cleanup;
+    try {
+      cleanup = await guard.stop((phase, about = {}) => said({ phase, ...about },
+        phase === 'saved' ? `Saved ${about.files} changed file(s) on the branch ${about.branch}` : phase === 'reverting' ? 'Putting the changed files back as they were at the last commit' : 'Saving the unfinished work'));
+    } catch (problem) {
+      said({ phase: 'clean', failed: problem.message }, `The clean-up did not finish: ${problem.message}. Nothing was deleted that is not saved`);
+      return { ...result, ok: false, stopped, git: gitResult(), cleanup: { git: true, failed: problem.message } };
+    }
+    said({ phase: 'clean', branch: cleanup.branch, files: cleanup.files, restored: cleanup.restored.length, removed: cleanup.removed.length, left: cleanup.left.length, moved: Boolean(cleanup.moved) },
+      cleanup.branch ? `Clean: the unfinished work is on ${cleanup.branch}, and the files are back as they were at the last commit` : 'Clean: the agents had changed nothing since the last commit');
+    return { ...result, ok: false, stopped, git: gitResult(), cleanup: { git: true, ...cleanup } };
+  } finally {
+    guard?.release();
   }
-  return result;
 }

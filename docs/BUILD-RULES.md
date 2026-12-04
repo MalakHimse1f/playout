@@ -1,0 +1,64 @@
+# Build rules: commits, stops and clean-up
+
+What Playout does with the project's repository when a person sends work orders to be built. The code that
+follows these rules is `src/server/repo-guard.js` (git) and `runBuild` in `src/server/build.js` (when each rule
+applies). `test/server/build-safety.test.js` proves them on temporary repositories, a dirty one included.
+
+## Whose repository
+
+1. Playout uses git only when the build folder is the root of its own repository, or a repository that lives
+   inside the project folder. A folder that merely sits somewhere inside another repository (a home folder kept
+   in git, say) is treated as not under git.
+2. Without git, agents still build, but nothing is committed, and a stop cannot put files back. The build
+   dialog says so before anything starts.
+3. One build at a time per repository. A build does not start while git is in the middle of a merge, rebase,
+   cherry-pick or revert, has conflicted files, or has no commit yet.
+
+## Before the first agent starts
+
+4. Playout notes the branch and its last commit.
+5. Every file that has uncommitted changes (changed, staged, or new and not ignored) is the person's. Playout
+   saves a snapshot of them under `refs/playout/before/...` and changes nothing in the working tree or the index.
+6. Playout's own folder (`.playout`) is never committed, saved or put back by a build.
+
+## While it builds
+
+7. Agents are told to leave their changes in the working tree and leave commits, branches, pushes and pull
+   requests alone.
+8. Everything that changes in the working tree during a build, and that git does not ignore, counts as the
+   agents' work. Do not edit the repository while a build runs.
+9. When every work order of a step is done and its checks pass, Playout makes one commit on the current branch
+   with what changed since the last commit: author "Playout", message "Playout: " and the work orders.
+   It is not signed, runs no hooks, and moves nothing else.
+10. A person's files are never in a Playout commit. If an agent changes one of them, that change stays
+    uncommitted beside the person's own.
+11. Playout never pushes, amends, rebases, resets, switches branches or deletes a branch.
+12. If the branch moved during the build (someone committed), Playout does not commit and leaves the work in the
+    working tree.
+
+## When a step stops on its own
+
+13. A question, a failed check or a failed agent stops the build. That step's changes stay in the working tree,
+    uncommitted, for a person to look at. Earlier steps stay committed.
+
+## When a person stops a build
+
+14. A stop does not end the work at once. The build reads "Cleaning up" until every step below is done.
+15. Every agent is ended and Playout waits until each one has exited.
+16. The whole working tree, as it is at that moment, is saved as one commit on a new branch
+    `playout/stopped-<feature>-<time>`. Nothing is pushed.
+17. Each file the agents changed since the last commit is put back as it was then; files they added are
+    deleted. Files they deleted come back. The person's own changes come back exactly as they were, because they
+    are part of the last checkpoint.
+18. Playout then checks that the working tree reads as the last commit plus the person's changes again, and
+    reports any file that does not.
+19. Ignored files (build output, dependencies) are left as they are.
+20. If the branch moved during the build, nothing is put back: the work is saved on the branch and left in place.
+
+## Getting the work back
+
+- Unfinished work of a stopped build: `git switch playout/stopped-...` to look at it, or
+  `git checkout playout/stopped-... -- <file>` to take one file.
+- Uncommitted changes as they were before a build: `git for-each-ref refs/playout/before` lists the snapshots;
+  `git checkout <ref> -- <file>` takes a file back.
+- Finished steps are ordinary commits on the branch.

@@ -15,11 +15,12 @@ export class Busy extends Error {
 }
 
 /** What a client sees of a job. */
-const view = ({ id, kind, stage, state, started, ended, request, events, result, error }) => ({
+const view = ({ id, kind, stage, state, stopping, started, ended, request, events, result, error }) => ({
   id,
   kind,
   stage,
   state,
+  ...(stopping && state === 'running' ? { stopping: true } : {}),
   started,
   ...(ended ? { ended } : {}),
   ...(request ? { request } : {}),
@@ -32,8 +33,8 @@ const view = ({ id, kind, stage, state, started, ended, request, events, result,
  * A running job as a client that has just arrived needs it, in a feature reply and replayed on the event
  * stream: the fields of a `job` event, when it started, what was asked, and its events so far.
  */
-const snapshot = ({ id, kind, stage, state, started, request, events }) =>
-  ({ id, kind, stage, state, type: 'status', started, ...(request ? { request } : {}), events: [...events] });
+const snapshot = ({ id, kind, stage, state, stopping, started, request, events }) =>
+  ({ id, kind, stage, state, ...(stopping ? { stopping: true } : {}), type: 'status', started, ...(request ? { request } : {}), events: [...events] });
 
 /** @param {{ publish: (job: object, event: object) => void }} options */
 export function createJobs({ publish }) {
@@ -41,7 +42,8 @@ export function createJobs({ publish }) {
   const live = () => [...jobs.values()].filter((j) => j.state === 'running');
 
   // What a stage cost, the plan of a build and how each check went: a client that arrives later counts and draws from these.
-  const lasting = (event) => event.entry || event.build || event.check;
+  // How a build saved and committed its work, and that someone asked it to stop, are kept too.
+  const lasting = (event) => event.entry || event.build || event.check || event.save || event.stopping;
 
   /** `about` is what only some events say, such as the orders of a build call or the check a review runs. */
   function record(job, type, { stage, text, entry, ...about } = {}) {
@@ -51,6 +53,7 @@ export function createJobs({ publish }) {
       kind: job.kind,
       stage: job.stage,
       state: job.state,
+      ...(job.stopping && job.state === 'running' ? { stopping: true } : {}),
       type,
       ...(text ? { text: String(text).slice(0, TEXT_LIMIT) } : {}),
       ...(entry ? { entry } : {}),
@@ -103,16 +106,24 @@ export function createJobs({ publish }) {
       return job;
     },
 
-    /** Asks a job to stop. It stays 'running' until its agent has actually ended. */
-    stop: (job) => job.controller.abort(),
+    /**
+     * Asks a job to stop. It stays 'running', with `stopping`, until its agents have ended and it has cleaned up:
+     * a build saves the unfinished work and puts files back (docs/BUILD-RULES.md) before it reads 'stopped'.
+     */
+    stop(job) {
+      if (job.state !== 'running' || job.stopping) return;
+      job.stopping = true;
+      job.controller.abort();
+      record(job, 'status', { text: job.kind === 'build' ? 'Stopping: the agents are ending, then the work is saved and files put back' : 'Stopping' });
+    },
 
     stopWhere(test) {
-      for (const job of live()) if (test(job)) job.controller.abort();
+      for (const job of live()) if (test(job)) this.stop(job);
     },
 
     async close() {
       const open = live();
-      for (const job of open) job.controller.abort();
+      for (const job of open) this.stop(job);
       let timer;
       const patience = new Promise((resolve) => (timer = setTimeout(resolve, CLOSE_WAIT_MS)));
       await Promise.race([Promise.all(open.map((j) => j.settled)), patience]);

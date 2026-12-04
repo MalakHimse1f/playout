@@ -302,7 +302,11 @@ test('stopping a Playout check prevents further commands, an agent fix, and comp
   const ctx = open({ signal: stop.signal, onEvent: (e) => {
     if (e.check?.state === 'running') setTimeout(() => stop.abort(), 100);
   } });
-  await assert.rejects(runBuild(ctx, { orders: ['form'] }), /the build was stopped/);
+  // A stop ends in a result that says how the build cleaned up; here the folder is not under git.
+  const result = await runBuild(ctx, { orders: ['form'] });
+  assert.equal(result.ok, false);
+  assert.deepEqual(result.stopped, { orders: ['form'], why: 'stopped' });
+  assert.deepEqual(result.cleanup, { git: false });
   assert.equal(calls().length, 1);
   assert.equal(ctx.record.orders.form.state, 'draft');
   assert.equal(fs.existsSync(path.join(dir, 'tested')), false);

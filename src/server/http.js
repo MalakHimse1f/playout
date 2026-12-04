@@ -15,7 +15,8 @@ import { surfaceKitsFor } from './capabilities.js';
 import { printsObjects, renderSpec } from '../core/render.js';
 import { STAGES } from '../core/shapes.js';
 import { BUILT_IN_TEMPLATES, TEMPLATE_PATH, stageShape, validate } from '../core/validate.js';
-import { orderProblem, runBuild } from './build.js';
+import { crewProblem, orderProblem, runBuild } from './build.js';
+import { repoStatus } from './repo-guard.js';
 import { deviceKitsFor, projectKitPins, kitOwner, libraryKitOptions, listKits, readKitRevision, resolveKit, kitMetadata, reviewKit, storeRevision, trialKit } from './component-kits.js';
 import { Busy, createJobs } from './jobs.js';
 import { COMMENT_CHARS, THREAD_TURNS, agentFailed, checkAgent, closeThread, helpAgentIn, loosens, openThread, readHelpAgent, replyInThread, runKitFeedback, threadsFor, withAgent, writeHelpAgent } from './assist.js';
@@ -1495,10 +1496,20 @@ function createApp({ share, deps }) {
       if (!project.repoDir) throw conflict('This project has no repository: set "repo" in playout.json.');
       const problem = orders && orderProblem(record, orders);
       if (problem) throw problem.unknown ? bad(problem.why) : conflict(problem.why);
+      const { crew } = request.body;
+      const crewWhy = crewProblem(crew);
+      if (crewWhy) throw bad(crewWhy);
       return featureJob(request, 'build', 'build', async (ctx) => {
-        const result = await runBuild(ctx, { orders: orders ?? undefined });
+        const result = await runBuild(ctx, { orders: orders ?? undefined, crew: crew ?? undefined });
         return { ok: result.ok, result, error: result.stopped?.why };
       }, { stage: 'build', ...(orders ? { orders } : {}) });
+    },
+
+    /** Where a build would put its work: the repository's branch, last commit and uncommitted files. Reads only. */
+    async buildRepo(request) {
+      const { project } = about(request);
+      if (!project.repoDir) return { git: false, folder: false };
+      return repoStatus(project.repoDir, project.dir);
     },
 
     review(request) {
@@ -1630,6 +1641,7 @@ function createApp({ share, deps }) {
     ['POST', `${feature}/ask`, 'ask', 'ask'],
     ['POST', `${feature}/draft`, 'draft', 'draft'],
     ['POST', `${feature}/build`, 'build', 'build'],
+    ['GET', `${feature}/build/repo`, 'read', 'buildRepo'],
     ['POST', `${feature}/review`, 'review', 'review'],
     ['POST', `${feature}/export`, 'export', 'export'],
     ['GET', '/api/jobs/:id', 'read', 'job'],

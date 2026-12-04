@@ -149,6 +149,8 @@ const COMMANDS = {
       result.skipped.length > result.held.length ? `left for a person: ${result.skipped.filter((id) => !result.held.includes(id)).join(', ')}` : null,
       result.held.length ? `held: ${result.held.join(', ')}. --order <id> builds one.` : null,
       result.stopped ? `stopped: ${result.stopped.why}` : null,
+      ...(result.git?.commits ?? []).map((c) => `committed ${c.sha}: ${c.title}`),
+      result.cleanup?.branch ? `unfinished work saved on the branch ${result.cleanup.branch}; changed files put back as they were at the last commit` : null,
     ].filter(Boolean);
     return { ok: result.ok, data: result, lines };
   },

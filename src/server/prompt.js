@@ -357,7 +357,7 @@ const INPUTS = {
     // The screenshot command comes complete, with the file that lists these orders' screens (build.js).
     const commands = [build, test, extra.shots?.command ?? shots].filter(Boolean);
     return [
-      "The repository at your working directory is yours to change. Its AGENTS.md is the law for how code is written here: read it first. Leave your changes in the working tree. The project owner handles commits, pushes, and pull requests.",
+      "The repository at your working directory is yours to change. Its AGENTS.md is the law for how code is written here: read it first. Leave your changes in the working tree, and leave commits, branches, pushes and pull requests alone: Playout commits each finished step for the project owner, and nothing is pushed.",
       block('work orders', orders.map((o) => core.renderOrder(record, project.settings, o.id, { forAgent: true })).join('\n\n')),
       commands.length ? block('check commands (the only commands that go in `checks`)', commands.join('\n')) : null,
       extra.shots ? block('screenshots', `The screenshot command above is complete: its file lists the routes of your orders' screens in every state. Run it as written. It saves one picture for each screen and state in ${extra.shots.folder}/, named <screen>__<target>__<state>.png. Look at each one.`) : null,
