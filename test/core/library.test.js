@@ -40,7 +40,7 @@ test('SwiftUI sheets adapt to compact height, regular width and the Duo fold', (
 test('entry directions distinguish presentations from controls that stay on the screen', () => {
   const ipad = (id) => draw(id, 'ipad', 'portrait', 'swiftui').entry;
   assert.equal(ipad('side-panel'), 'side');
-  assert.equal(ipad('bottom-sheet'), 'center');
+  assert.equal(ipad('bottom-sheet'), 'bottom'); // an iPad form sheet is centered but still slides up from the bottom
   assert.equal(ipad('dialog'), 'center');
   assert.equal(ipad('popover'), 'anchor');
   for (const id of ['navigation-bar', 'tab-bar', 'sidebar', 'button', 'text-field', 'progress']) assert.equal(ipad(id), '', id);

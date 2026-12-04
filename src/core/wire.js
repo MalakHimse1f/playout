@@ -700,9 +700,11 @@ function surface(ctx, region, o) {
     topUsed = true;
   }
 
-  const bodyHTML = (nodes, l, r, add = '') => `<div class="wf-body${studioScrolls(nodes) ? ' wf-scroll-pane' : ''}" style="padding-left:${pt(l + 16)};padding-right:${pt(r + 16)};padding-bottom:${pt(bottomPad)}">${flow(ctx, nodes, 1)}${add}</div>`;
+  const bodyHTML = (nodes, l, r, add = '', first = '') => `<div class="wf-body${studioScrolls(nodes) ? ' wf-scroll-pane' : ''}" style="padding-left:${pt(l + 16)};padding-right:${pt(r + 16)};padding-bottom:${pt(bottomPad)}">${first}${flow(ctx, nodes, 1)}${add}</div>`;
 
+  // Library components drawn in the content: some sit above it (tabs, breadcrumbs), the rest after it.
   const additions = ctx.libraryInline?.get(region.id) ?? '';
+  const leading = ctx.libraryTop?.get(region.id) ?? '';
   let content;
   if (panes.length) {
     const shares = paneShares(panes);
@@ -720,11 +722,11 @@ function surface(ctx, region, o) {
       const nav = kept(p);
       const head = nav ? `<div class="wf-edge" style="padding:0 ${pt(r)} 0 ${pt(l)}">${navBar(ctx, nav, { compactH, vertical: toBar(p), keepRow: neighboursHaveRow })}</div>` : '';
       const mark = part(ctx, p.id, 'panes');
-      return `<div class="wf-pane wf-pane-${role}"${mark.attr} style="flex:0 0 ${pct(shares[i])};padding-top:${pt(topUsed ? 0 : safe.t)}">${head}${bodyHTML(p.body, l, r, last ? additions : '')}${mark.pin}</div>`;
+      return `<div class="wf-pane wf-pane-${role}"${mark.attr} style="flex:0 0 ${pct(shares[i])};padding-top:${pt(topUsed ? 0 : safe.t)}">${head}${bodyHTML(p.body, l, r, last ? additions : '', last ? leading : '')}${mark.pin}</div>`;
     }).join('')}</div>`;
   } else {
     const spacer = topUsed ? '' : `<div style="flex:none;height:${pt(safe.t)}"></div>`;
-    content = spacer + bodyHTML(o.body, safe.l, safe.r, additions);
+    content = spacer + bodyHTML(o.body, safe.l, safe.r, additions, leading);
   }
 
   let over = '';
@@ -881,7 +883,18 @@ export function frameFill(targetId, stateId, screen, opts = {}) {
   const drawing = libraryDrawing(opts.library, viewport.regions);
   const ctx = context(shown, opts);
   ctx.libraryInline = drawing.inline;
-  const map = place(ctx, targetId, shown, viewport);
+  ctx.libraryTop = drawing.top;
+  // Fixed library bars and columns move the screen's content out of their way.
+  const pushed = drawing.push.size ? {
+    ...viewport,
+    regions: viewport.regions.map((r) => {
+      const p = drawing.push.get(r.id);
+      if (!p) return r;
+      const safe = { t: 0, r: 0, b: 0, l: 0, ...r.safe };
+      return { ...r, safe: { t: safe.t + p.t, r: safe.r + p.r, b: safe.b + p.b, l: safe.l + p.l } };
+    }),
+  } : viewport;
+  const map = place(ctx, targetId, shown, pushed);
   return region => (map[region.id]?.() ?? '') + (drawing.layers.get(region.id) ?? '');
 }
 

@@ -7,7 +7,7 @@ function entries(root) {
 
 function entryKey(el) {
   const region = el.closest('[data-region]')?.dataset.region;
-  const component = el.dataset.libraryComponent ?? 'controls';
+  const component = el.dataset.libraryComponent ?? (el.dataset.libraryScrim ? `${el.dataset.libraryScrim}-scrim` : 'controls');
   return `${component}/${region}/${el.dataset.entry}`;
 }
 
