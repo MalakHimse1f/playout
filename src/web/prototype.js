@@ -51,7 +51,7 @@ function show(id, remember = true) {
   actions.replaceChildren(...links.map((flow) => {
     const button = document.createElement('button');
     button.textContent = flow.action;
-    button.onclick = () => { stop(); show(flow.to); };
+    button.onclick = () => follow(flow);
     return button;
   }));
   for (const element of frame.querySelectorAll('[data-wf-tap]')) {
@@ -64,6 +64,7 @@ function show(id, remember = true) {
     element.setAttribute('aria-label', flow.action);
   }
   fit();
+  stage.scrollTo(0, 0);
 }
 function fit() {
   if (!shown) return;
@@ -84,14 +85,17 @@ zoom.onclick = () => {
   fit();
 };
 
+function follow(flow) {
+  stop();
+  show(flow.to);
+  screens.focus({ preventScroll: true });
+}
 function usePart(event) {
   const part = event.target.closest('[data-wf-tap]');
   const flow = part && outgoing().find((link) => link.part === part.dataset.part);
   if (!flow) return;
   event.preventDefault();
-  stop();
-  show(flow.to);
-  screens.focus({ preventScroll: true });
+  follow(flow);
 }
 frame.addEventListener('click', usePart);
 frame.addEventListener('keydown', (event) => {
