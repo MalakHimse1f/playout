@@ -6,7 +6,7 @@ Last updated 2026-12-03.
 
 ## Now
 
-Nothing is being built right now.
+- [ ] Layout step: view states always under the page heading; no scenario numbers, filter or blur on the canvas (sidequest running).
 
 ## Prove with real agents
 
