@@ -73,6 +73,7 @@ test('state.derive exposes Wave 1 selectors and supports registerDeriveSelector 
     assert.equal(view.factsConfirmed.ok, true);
     assert.equal(view.handoffSnapshot.legacy, true);
     assert.equal(view.fingerprint.length, 16);
+    assert.match(view.specVersion, /^[a-f0-9]{8}$/);
     assert.deepEqual(view.effectiveSteps, project.playbook.steps);
 
     const systemOnly = structuredClone(record);

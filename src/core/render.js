@@ -497,7 +497,7 @@ function guarantees(template, body, context) {
 function conceptSpec(record, context, project) {
   const first = targetStates(record, project)[0];
   const pose = first ? `${first.target}/${first.state}` : record.brief.concept.primary;
-  const current = conceptLayoutCurrent(record);
+  const current = conceptLayoutCurrent(record, project);
   const scenario = (item) => [
     `### ${item.n}. ${item.title}`, '',
     `Given ${item.givenClause}`,
@@ -507,7 +507,7 @@ function conceptSpec(record, context, project) {
     '',
   ];
   const lines = [
-    context.footing, '', `# ${record.title}`, '', `Concept revision ${specVersion(record)} · First pose ${pose}`, '', context.summary, '',
+    context.footing, '', `# ${record.title}`, '', `Concept revision ${specVersion(record, project)} · First pose ${pose}`, '', context.summary, '',
     ...section('Background', bullets(context.background.map(({ question, answer }) => `${question} ${answer}`))),
     '## Scenarios', '', ...[...context.scenarios, ...context.byConvention].flatMap(scenario),
     ...section('Screens', current ? bullets(context.screens.map(({ name, route, states }) => `${name} (${route}) · ${states}`))
@@ -572,7 +572,7 @@ export function renderFeature(record, project = {}, opts = {}) {
   const lines = [
     `# ${c.footing}`,
     ...(kitLabel(record.kitWork) ? [`# Component kit · ${kitLabel(record.kitWork)} · ${record.kitWork.digest}`] : []),
-    record.brief?.concept ? `# Concept revision ${specVersion(record)}`
+    record.brief?.concept ? `# Concept revision ${specVersion(record, project)}`
       : `# ${c.title}, ${c.words.slice} 1 of ${c.sliceCount}. ${c.size}. Ready check: ${c.readyResult}.`,
     ...c.background.map((b) => `# Background: ${b.question} ${b.answer} (${b.how})`),
     ...(c.measure ? [`# Works if: ${c.measure}`] : []),

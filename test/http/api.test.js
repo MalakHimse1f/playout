@@ -130,6 +130,12 @@ test('the bundled example opens a local project and matching prototype without a
   assert.equal(feature.prototypeRevision, R.specVersion(feature.record));
   assert.ok(feature.files.includes('out/spec.md'));
   assert.ok(feature.files.includes('out/prototype.html'));
+  const base = `/api/projects/${projectId}/features/${featureId}`;
+  const update = await call(server, 'POST', `${base}/op`, { body: { op: 'changeConcept', args: ['deep', false, 'web/phone', false] } });
+  assert.equal(update.status, 200, update.text);
+  const run = await call(server, 'POST', `${base}/run`, { body: { stage: 'layout' } });
+  assert.equal(run.status, 409, run.text);
+  assert.match(run.json.error, /Redraw decisions in Brief/);
 });
 
 test('a Codex-only install starts new projects on Codex and keeps routing on reopen', async (t) => {

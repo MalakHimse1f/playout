@@ -7,7 +7,7 @@ import { applyStage, changeConcept, changeDiscovery, conceptDecisionsCurrent, co
 import { openContext } from '../../src/server/stage.js';
 import { runBuild } from '../../src/server/build.js';
 import { createFeature, exportOutputs, runPipeline, stagesBetween } from '../../src/server/pipeline.js';
-import { prototypeRevision } from '../../src/server/prototype.js';
+import { PREVIOUS_PROTOTYPE_FILE, prototypeRevision } from '../../src/server/prototype.js';
 import { featureDir, readRecord, saveRecord } from '../../src/server/store.js';
 import { makeFeature, outputs, readOut, settings, usage } from './helpers.js';
 
@@ -63,10 +63,16 @@ test('a concept works without code, starts on one pose and exports a playable sp
   assert.equal(conceptDecisionsCurrent(changed.record), false);
   const waiting = await runPipeline({ ...ctx, record: changed.record }, { from: 'layout', auto: true });
   assert.match(waiting.waiting.why, /redraw decisions/);
+  assert.equal(prototypeRevision(featureDir(dir, record.id)), null);
+  assert.match(readOut(ctx, PREVIOUS_PROTOTYPE_FILE), new RegExp(specVersion(noted)));
+  assert.match(readOut(ctx, 'out/spec.md'), /saved layout is from an earlier revision/);
   assert.equal(conceptLayoutCurrent(changed.record), false);
   assert.notEqual(specVersion(changed.record), revision);
   assert.deepEqual(targetStates(changed.record, settings()).map(({ target, state }) => `${target}/${state}`), ['iphone/portrait', 'duo/closed']);
   assert.deepEqual(changed.record.choices, ctx.record.choices);
+  const duoOnly = { ...ctx.project.settings, targets: [{ id: 'duo', states: ['closed'] }] };
+  assert.equal(conceptLayoutCurrent(ctx.record, duoOnly), false);
+  assert.notEqual(specVersion(ctx.record, duoOnly), revision);
 });
 
 test('feature discovery runs distinct read-only crews before producing one checked stage', async (t) => {

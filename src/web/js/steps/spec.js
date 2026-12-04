@@ -471,7 +471,8 @@ export default {
       const concept = Boolean(record.brief?.concept);
       const s = state.get();
       const prototype = s.feature?.files?.includes('out/prototype.html') && fileUrl(s, 'out/prototype.html');
-      const layoutCurrent = R.conceptLayoutCurrent(record);
+      const previous = s.feature?.files?.includes('out/prototype.previous.html') && fileUrl(s, 'out/prototype.previous.html');
+      const layoutCurrent = R.conceptLayoutCurrent(record, s.project?.settings);
       const current = layoutCurrent && s.feature?.prototypeRevision === view.specVersion;
       const nextMockAction = !R.conceptDecisionsCurrent(record) ? ['Redraw decisions from Brief', () => frame.go('brief')]
         : layoutCurrent ? ['Export the current prototype', doExport] : ['Update the layout', () => frame.go('layout')];
@@ -484,10 +485,10 @@ export default {
         prototype && current ? h('div.acts',
           h('a.btn.pri', { href: prototype, target: '_blank', rel: 'noopener' }, icon('play'), 'Try the prototype'),
           h('a.btn', { href: prototype, attrs: { download: 'prototype.html' } }, 'Download HTML')) :
-          concept && (prototype || layoutCurrent || !R.conceptDecisionsCurrent(record)) ? h('div.banner.sp-nochoice',
-            prototype ? 'The saved prototype is from an earlier revision. ' : 'The current prototype needs an export. ',
+          concept && (prototype || previous || layoutCurrent || !R.conceptDecisionsCurrent(record)) ? h('div.banner.sp-nochoice',
+            prototype || previous ? 'The saved prototype is from an earlier revision. ' : 'The current prototype needs an export. ',
             !layoutCurrent || s.me?.owner !== false ? h('button.lk', { type: 'button', onclick: nextMockAction[1] }, nextMockAction[0]) : null,
-            prototype ? [' ', h('a.lk', { href: prototype, target: '_blank', rel: 'noopener' }, 'Open the previous mock')] : null) : null,
+            prototype || previous ? [' ', h('a.lk', { href: prototype || previous, target: '_blank', rel: 'noopener' }, 'Open the previous mock')] : null) : null,
         lock,
         measure ? h('p.sp-measure', h('b', 'Works if'), h('span', measure.replace(/^Works if:\s*/, ''))) : null,
         intro.map(block),

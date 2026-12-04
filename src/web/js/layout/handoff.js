@@ -200,7 +200,7 @@ export function createSide({ ctx, el, onComment, onSendBack, onExport, acts }) {
   function fileSection(data) {
     const { state: s, view, text, exported } = data;
     const files = s.feature.files ?? [];
-    const have = FILES.filter(([p]) => files.includes(p) && (p !== 'out/prototype.html' || conceptLayoutCurrent(view.record)));
+    const have = FILES.filter(([p]) => files.includes(p) && (p !== 'out/prototype.html' || (conceptLayoutCurrent(view.record, s.project?.settings) && s.feature?.prototypeRevision === view.specVersion)));
     const orders = files.filter((p) => p.startsWith('out/orders/'));
     const wires = files.filter((p) => p.startsWith('out/wires/'));
     const owner = s.me?.owner !== false;

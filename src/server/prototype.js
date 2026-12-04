@@ -17,6 +17,7 @@ const safeJson = (value) => JSON.stringify(value).replace(/</g, '\\u003c');
 const hex = (value, fallback) => /^#[\da-f]{6}$/i.test(value ?? '') ? value : fallback;
 
 export const PROTOTYPE_FILE = 'out/prototype.html';
+export const PREVIOUS_PROTOTYPE_FILE = 'out/prototype.previous.html';
 export const PROTOTYPE_CSP = "sandbox allow-scripts; default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'";
 
 export function prototypeRevision(dir) {
@@ -82,7 +83,7 @@ export function renderPrototype(record, project) {
   const accent = hex(layout.appearance?.accent, '#274b67');
   const surface = hex(layout.appearance?.surface, '#eef5f9');
   const title = esc(record.title);
-  const revision = specVersion(record);
+  const revision = specVersion(record, project.settings);
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="playout-revision" content="${revision}">

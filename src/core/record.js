@@ -1229,18 +1229,24 @@ export function conceptDecisionsCurrent(record) {
 }
 
 /** An interactive concept needs to match the accepted choices and the poses it was drawn for. */
-export function conceptLayoutCurrent(record) {
-  return Boolean(conceptOf(record) && record.stage.layout && conceptDecisionsCurrent(record) && matchesLayout(record));
+export function conceptLayoutCurrent(record, project) {
+  if (!conceptOf(record) || !record.stage.layout || !conceptDecisionsCurrent(record) || !matchesLayout(record)) return false;
+  if (!project?.targets) return true;
+  const poses = targetStates(record, project);
+  return poses.length > 0 && record.stage.layout.screens.every((screen) => poses.every(({ target, state }) =>
+    screen.states.some((pose) => pose.target === target && pose.state === state && (pose.screen || pose.same_as))));
 }
 
 /** A short fingerprint of what slice 1 decided. */
-export const specVersion = (record) => {
+export const specVersion = (record, project) => {
   const studio = record.stage.layout?.studio;
   const values = scenarios(record, 1).map((s) => [s.id, s.option ?? null, s.given, s.when, s.then, s.states]);
   if (record.targets?.length) values.push(['targets', record.targets]);
   if (conceptOf(record)) {
-    const layout = conceptLayoutCurrent(record) ? record.stage.layout : null;
+    const layout = conceptLayoutCurrent(record, project) ? shippedLayout(record, project) : null;
     values.push(['concept', conceptOf(record), layout && hash(JSON.stringify([layout.screens, layout.flows, layout.appearance]))]);
+    values.push(['headings', record.title, scenarios(record, 1).map(({ title }) => title)]);
+    if (project?.targets && !layout) values.push(['poses', targetStates(record, project)]);
   }
   if (record.notes?.length) values.push(['notes', record.notes.map((n) => [n.on.ref, n.pin?.part ?? null, n.text])]);
   if (record.corrections?.length) values.push(['corrections', record.corrections.map((c) => [c.order ?? null, c.field, c.before, c.after])]);

@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { PROTOTYPE_FILE, renderPrototype } from './prototype.js';
+import { PREVIOUS_PROTOTYPE_FILE, PROTOTYPE_FILE, renderPrototype } from './prototype.js';
 import { discoveryChoices, discoveryProblem } from '../core/discovery.js';
 import { workspace } from './folders.js';
 import { conceptOf } from '../core/concept.js';
@@ -232,6 +232,13 @@ export async function exportOutputs(ctx, { pictures = true } = {}) {
   const record = { ...ctx.record, kitWork: kitMetadata(resolveKit(project, ctx.record)) };
   const { out } = folders(ctx);
   const file = (name) => path.join(out, name);
+  const concept = conceptOf(record);
+  const prototypeFile = file(path.basename(PROTOTYPE_FILE));
+  const prototype = core.conceptLayoutCurrent(record, project.settings) ? renderPrototype(record, project) : null;
+  if (concept && !prototype && fs.existsSync(prototypeFile)) {
+    writeFileAtomic(file(path.basename(PREVIOUS_PROTOTYPE_FILE)), readText(prototypeFile));
+    fs.rmSync(prototypeFile, { force: true });
+  }
   // A trial change clears the stages. Keep the already-exported record alongside its spec and sheets.
   if (record.stage.decisions || record.stage.layout || !fs.existsSync(file('spec.md'))) writeJson(file('record.json'), record);
   if (record.stage.decisions) {
@@ -244,10 +251,7 @@ export async function exportOutputs(ctx, { pictures = true } = {}) {
     fs.rmSync(file('orders'), { recursive: true, force: true });
     for (const order of record.stage.plan.orders) writeFileAtomic(file(`orders/${order.id}.md`), core.renderOrder(record, project.settings, order.id));
   }
-  if (core.conceptLayoutCurrent(record)) {
-    const prototype = renderPrototype(record, project);
-    if (prototype) writeFileAtomic(path.join(out, path.basename(PROTOTYPE_FILE)), prototype);
-  }
+  if (prototype) writeFileAtomic(prototypeFile, prototype);
   if (record.stage.layout && pictures) {
     writeScreensManifest(ctx);
     // 'stale' draws only when what the pictures are drawn from changed since they were last drawn.

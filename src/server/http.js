@@ -29,7 +29,7 @@ import { projectOutcomes } from './outcomes.js';
 import { projectSizing } from './sizing.js';
 import { machineFolders, visitorJson } from './mask.js';
 import { conceptOf } from '../core/concept.js';
-import { PROTOTYPE_CSP, PROTOTYPE_FILE, prototypeRevision } from './prototype.js';
+import { PREVIOUS_PROTOTYPE_FILE, PROTOTYPE_CSP, PROTOTYPE_FILE, prototypeRevision } from './prototype.js';
 import { createFeature, exportOutputs, runPipeline, stagesBetween } from './pipeline.js';
 import { RESEARCH_MODE, buildPrompt, catalogFor } from './prompt.js';
 import { runChecks } from './review.js';
@@ -664,6 +664,7 @@ function operate(dir, featureId, person, body, ops = OPERATIONS) {
 
 /** A layout and a plan are made for what people have decided, so an attended run of one waits for them. */
 function requireChoices(record, stage) {
+  if (stage === 'layout' && !R.conceptDecisionsCurrent(record)) throw conflict('Redraw decisions in Brief for the current concept settings.');
   if (stage !== 'layout' && stage !== 'plan') return;
   const open = R.allFacts(record).filter((f) => !R.isFactReadyToContinue(record.facts[f.id])).map((f) => `the fact "${f.q}" is not confirmed`);
   open.push(...R.slicePath(record, 1).filter((d) => !record.choices[d.id]).map((d) => `"${d.title}" is not decided`));
@@ -1728,7 +1729,7 @@ function createApp({ share, deps }) {
       const file = rest.some((s) => s.startsWith('.')) ? null : fileUnder(root, rest);
       if (!file) throw missing('There is no such file.');
       // Agent-produced pages stay scriptless. The concept player runs in an opaque origin, offline.
-      const prototype = rest.join('/') === PROTOTYPE_FILE && conceptOf(readRecord(dir, id));
+      const prototype = [PROTOTYPE_FILE, PREVIOUS_PROTOTYPE_FILE].includes(rest.join('/')) && conceptOf(readRecord(dir, id));
       const active = /\.(html|svg)$/i.test(file);
       const policy = prototype ? PROTOTYPE_CSP : 'sandbox allow-same-origin';
       sendFile(res, file, active ? { 'content-security-policy': policy } : {}, res.forOwner ? undefined : machineFolders());

@@ -5,6 +5,7 @@
 // Before there is a layout: what it needs, the run, and what went wrong.
 
 import { DV } from '/kits/devices/devices.js';
+import { conceptDecisionsCurrent } from '/core/record.js';
 import { libraryKit } from '/core/library.js';
 import { kitLabel } from '/core/kit-checks.js';
 import { layoutComments } from '../comments/steps.js';
@@ -303,9 +304,10 @@ export default {
       kitStatus.hidden = !kit;
       kitStatus.textContent = kit || '';
       const stale = line(s.view, 'layout');
+      const redraw = !conceptDecisionsCurrent(s.view?.record);
       let kind = null;
       if (data) kind = running(s.job) ? 'running' : broke(s.job) ? 'failed' : layoutBehind(s.view) ? 'stale' : null;
-      const key = `${kind}|${kind === 'failed' ? s.job.error : kind === 'stale' ? stale.detail : kind === 'running' ? s.job.line : ''}`;
+      const key = `${kind}|${kind === 'failed' ? s.job.error : kind === 'stale' ? `${stale.detail}|${redraw}` : kind === 'running' ? s.job.line : ''}`;
       if (key === bannerKey) return;
       const was = bannerKey.split('|')[0];
       bannerKey = key;
@@ -317,12 +319,12 @@ export default {
           h('button.btn.sm', { type: 'button', onclick: () => startRun() }, 'Run again'),
           h('button.btn.sm.quiet', { type: 'button', onclick: () => actions.clearJob() }, 'Dismiss')] : null,
         kind === 'stale' ? [h('span.ly-clamp', { title: stale.detail.split('; ').join('\n') }, h('b', 'The drawing is behind the choices. '), stale.detail),
-          h('button.btn.sm', { type: 'button', disabled: s.job?.state === 'running' || s.me?.owner === false, onclick: () => startRun() }, 'Lay it out again')] : null);
+          h('button.btn.sm', { type: 'button', disabled: s.job?.state === 'running' || s.me?.owner === false, onclick: () => startRun() }, redraw ? 'Redraw decisions from Brief' : 'Lay it out again')] : null);
       banners.replaceChildren(b);
     }
 
     // ---------- the run ----------
-    const startRun = () => actions.run({ stage: 'layout' });
+    const startRun = () => conceptDecisionsCurrent(state.get().view?.record) ? actions.run({ stage: 'layout' }) : frame.go('brief');
 
     // ---------- before there is a layout ----------
     let emptyKey = '';
@@ -332,7 +334,7 @@ export default {
       const job = s.job;
       const phase = running(job) ? 'running' : broke(job) ? 'failed' : 'idle';
       const met = needsMet(view);
-      const key = JSON.stringify([phase, view.ready.filter((l) => NEEDS.some((n) => n.id === l.id)), view.has.decisions, view.record.targets ?? null, view.record.stage.ground ?? null, phase === 'failed' ? job.error : '', job?.state, job?.stage, s.me?.owner, s.providers?.map((p) => p.available)]);
+      const key = JSON.stringify([phase, view.ready.filter((l) => NEEDS.some((n) => n.id === l.id)), view.has.decisions, view.record.targets ?? null, view.record.stage.ground ?? null, view.record.conceptDecisionsFor, view.record.brief.concept, phase === 'failed' ? job.error : '', job?.state, job?.stage, s.me?.owner, s.providers?.map((p) => p.available)]);
       if (key === emptyKey) {
         const t = body.querySelector('.ly-eline');
         if (t && phase === 'running') t.textContent = job.line || 'Working';
@@ -380,7 +382,8 @@ export default {
             h('div', h('b', n.id === 'allowance' && ok && byException(view) ? 'Over the allowance, by an exception' : n.label), h('span', { title: l?.detail ?? '' }, !view.has.decisions ? 'No decision is drawn yet.' : waiting && !ok ? 'Counted once every decision is chosen.' : l?.detail || '')),
             ok || waiting ? null : h('button.lk', { type: 'button', onclick: () => frame.go(n.step) }, n.fix));
         }));
-        if (met) acts = concept ? [runBtn(concept.expanded ? 'Draw all poses' : 'Draw the first pose')] : [runBtn('Lay it out on every device'), goBtn('Check the scope', 'scope', 'quiet')];
+        if (!conceptDecisionsCurrent(view.record)) acts = [goBtn('Redraw decisions from Brief', 'brief')];
+        else if (met) acts = concept ? [runBtn(concept.expanded ? 'Draw all poses' : 'Draw the first pose')] : [runBtn('Lay it out on every device'), goBtn('Check the scope', 'scope', 'quiet')];
         else if (onlyOver) acts = [goBtn('Cut it in Scope', 'scope'), runBtn('Lay it out anyway', 'quiet')];
         else acts = [goBtn('Go to Decide', 'decide')];
       }

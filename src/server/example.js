@@ -25,7 +25,7 @@ async function prepare(dir) {
       ...who, op: 'example', args: { id: featureId, title: source.title },
     });
   }
-  if (!fs.existsSync(path.join(folder, PROTOTYPE_FILE))) {
+  if ([PROTOTYPE_FILE, 'out/spec.md', 'out/slice.feature'].some((file) => !fs.existsSync(path.join(folder, file)))) {
     await exportOutputs(openContext(project.dir, featureId), { pictures: false });
   }
   return { dir: project.dir, featureId };
