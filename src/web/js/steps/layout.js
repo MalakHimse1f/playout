@@ -13,7 +13,9 @@ import { createCloseUp } from '../layout/closeup.js';
 import { takeJump } from '../layout/jump.js';
 import { blankFrame, builtOf, columns, scenarioIndex, scenarioOf, sizeOf } from '../layout/model.js';
 import { isTargetPose } from '../layout/poses.js';
-import { agentCheck, componentsPanel } from '../layout/studio.js';
+import { componentsPanel } from '../layout/studio.js';
+import { issueBar, layoutCheck, takeCheckFocus } from '../layout/check.js';
+import { asksPane, sendToAgent } from '../layout/asks.js';
 import { infoCard, infoCardDisclosure } from '../layout/info-card.js';
 import { layoutDeviceSwitches } from '../targets/picker.js';
 import { byException, readyWords } from '../layout/words.js';
@@ -53,7 +55,6 @@ export default {
     let board = null, close = null, data = null, mode = null;
     let leftKey = '', rightKey = '', bannerKey = '';
     let busy = false, checked = '', disposed = false;
-    const trials = new Map();
 
     const sub = h('p', 'Every screen on every device');
     const list = h('div.pane-b');
@@ -63,7 +64,7 @@ export default {
     const kitStatus = h('p.ly-kit', { hidden: true });
     const body = h('div.ly-body');
     center.append(h('div.ly', kitStatus, banners, body));
-    layoutComments(ctx, center, { read: () => data, close: () => close });
+    const comments = layoutComments(ctx, center, { read: () => data, close: () => close });
 
     // ---------- what is on show ----------
     const countChip = h('div.ly-showing', { hidden: true });
@@ -91,13 +92,12 @@ export default {
     const forBoard = () => ({ ...data });
     const forClose = () => ({ ...data, busy, cols: data.all, screens: data.screens.length ? data.screens : data.layout.screens });
 
-    async function studioAction(change, trialKey) {
+    /** Measures the drawings again. The layout itself changes only by comment, through an agent. */
+    async function measure() {
       if (busy) return;
       busy = true;
       paintStudioRight();
-      const reply = await actions.layoutStudio(change, { trial: Boolean(trialKey) });
-      if (trialKey && reply) trials.set(trialKey, reply.fixes);
-      if (!trialKey && change.kind !== 'check') trials.clear();
+      const reply = await actions.layoutStudio({ kind: 'check' }, { trial: false });
       busy = false;
       if (!disposed) paintStudioRight();
       return reply;
@@ -110,9 +110,30 @@ export default {
       else paintRight();
     }
 
-    const check = () => agentCheck(data, { busy, results: trials, check: () => studioAction({ kind: 'check' }),
-      open: (screen, col) => open(screen, col, { adjust: true, how: close ? 'replace' : 'push' }),
-      trial: (key, change) => studioAction(change, key), apply: studioAction });
+    // An issue on show: the close-up outlines its part, with a bar to step through them and send one to an agent.
+    let issueAt = null;
+    const canSend = () => { const { me, job } = state.get(); return me?.seat !== 'visitor' && !(job?.state === 'running' && job.stage !== 'redraw'); };
+    const issuesNow = () => data?.layout.studio?.check?.issues ?? [];
+    const sendIssues = (keys) => sendToAgent(ctx, { issues: keys });
+    function showIssue(index) {
+      const items = issuesNow();
+      const item = items[index];
+      if (!item) { issueAt = null; close?.setIssue(null); return; }
+      issueAt = index;
+      const col = `${item.target}/${item.state}`;
+      if (!close || close.screen !== item.screen || close.col !== col) open(item.screen, col, { how: close ? 'replace' : 'push' });
+      paintIssue();
+    }
+    function paintIssue() {
+      if (!close) return;
+      const items = issuesNow();
+      if (issueAt === null || !items.length) { issueAt = null; close.setIssue(null); return; }
+      issueAt = Math.min(issueAt, items.length - 1);
+      const item = items[issueAt];
+      close.setIssue({ screen: item.screen, part: item.part, bar: issueBar({ items, index: issueAt, layout: data.layout, record: state.get().view.record, canSend: canSend(),
+        go: showIssue, send: (key) => sendIssues([key]), done: () => { issueAt = null; close?.setIssue(null); } }) });
+    }
+    const check = () => layoutCheck(data, state.get().view.record, { busy, canSend: canSend(), measure, send: sendIssues, show: (item, i) => showIssue(i) });
     const components = (platform) => componentsPanel(ctx, platform);
     function library(screen, target, pose) {
       const { feature, me, job } = state.get();
@@ -122,7 +143,7 @@ export default {
         return kit ? { ...DV.buildTarget(kit), kit } : device;
       });
       return openComponentLibrary({ layout: data.layout, screen, devices, initialTarget: target, initialPose: pose,
-        change: me?.owner === false || job?.state === 'running' ? undefined : studioAction });
+        change: undefined });
     }
 
     const builtCount = (screen = null) => {
@@ -271,7 +292,7 @@ export default {
       const n = builtCount();
       // Behind the choices, the thing to do is draw it again. Someone who cannot start that run now keeps the spec.
       const redraw = layoutBehind(view) && s.me?.owner !== false && !running(s.job);
-      const key = JSON.stringify([layout, view.ready, view.record.targets ?? null, saved.scenario, n, view.scenarios[1].map((x) => x.id), s.job?.state, redraw, s.me?.owner, busy, [...trials.keys()]]);
+      const key = JSON.stringify([layout, view.ready, view.record.targets ?? null, saved.scenario, n, view.scenarios[1].map((x) => x.id), s.job?.state, redraw, s.me?.owner, busy, view.record.requests ?? null, view.record.notes ?? null]);
       if (key === rightKey) return;
       const first = rightKey === '';
       rightKey = key;
@@ -286,7 +307,10 @@ export default {
           h('div.sec-k', h('span', 'The drawing')),
           h('h3', `${plural(layout.screens.length, 'screen')}, ${plural(parts, 'named part')}`),
           h('p', layout.footing_line || view.footing),
-          h('p', 'Open a frame to see its route, its scenarios and what each part is built with.')),
+          h('p', 'Open a frame to see its route, its scenarios and what each part is built with. To change a drawing, comment on it and send it to an agent.'),
+          h('button.lk', { type: 'button', onclick: () => components() }, 'Components and preferences')),
+        check(),
+        asksPane(view.record, (id) => comments.open(id)),
         h('div.sec', { style: { '--d': 1 } },
           h('h4', 'Scenarios in this slice'),
           covered.length
@@ -295,7 +319,6 @@ export default {
               title: c.screens ? 'Show only the screens of this scenario' : 'No screen shows this scenario',
             }, h('i.num', String(c.n)), h('span', c.title), h('em', c.screens ? plural(c.screens, 'screen') : 'no screen'))))
             : h('p', 'No scenario yet.')),
-        check(),
         infoCardDisclosure(view.record, s.project?.settings),
         fixture.length ? h('div.sec', { style: { '--d': 2 } },
           h('h4', 'Sample data in the frames'),
@@ -309,10 +332,12 @@ export default {
             ? `${n} of ${plural(layout.screens.length * data.all.length, 'frame')} have a screenshot of the built app. Open one to compare.`
             : 'No screenshot yet. After a build, a review runs the app and captures each route in each state.'),
           sheets().length ? h('ul.ly-sheets', sheets().map((p) => h('li', h('a.lk', { href: `/files/${encodeURIComponent(s.project.id)}/${encodeURIComponent(s.feature.id)}/${p.split('/').map(encodeURIComponent).join('/')}`, target: '_blank', rel: 'noopener' }, p.replace(/^compare\//, ''))))) : null),
-        h('div.sec-act', actsOf(redraw, s.job?.state === 'running' || s.me?.owner === false),
-          h('button.btn.wide', { type: 'button', onclick: () => board.adjust() }, 'Adjust this layout', h('kbd', 'E')),
-          h('button.lk', { type: 'button', onclick: () => components() }, 'Components and preferences')));
+        h('div.sec-act.ly-acts', actsOf(redraw, s.job?.state === 'running' || s.me?.owner === false)));
       right.scrollTop = scroll;
+      if (takeCheckFocus()) {
+        const sec = right.querySelector('.lc');
+        if (sec) { sec.scrollIntoView({ block: 'start', behavior: reducedMotion() ? 'auto' : 'smooth' }); sec.classList.add('lc-lit'); }
+      }
     }
 
     /** The two ways on from a drawn board. The first is the main one, and mod+Enter presses it. */
@@ -322,8 +347,9 @@ export default {
         { label: 'Lay it out again', on: () => again(), disabled: cannotRun },
       ];
       if (redraw) acts.reverse();
-      return acts.map(({ label, on, disabled }, i) => h(`button.btn.${i ? 'quiet.sm' : 'pri.wide'}`, { type: 'button', disabled, onclick: on, data: i ? {} : { primary: '' } },
-        label, i ? null : h('kbd', `${modKey()} ⏎`)));
+      // In a row, the main one furthest right.
+      return acts.map(({ label, on, disabled }, i) => h(`button.btn.${i ? 'quiet' : 'pri'}`, { type: 'button', disabled, onclick: on, data: i ? {} : { primary: '' } },
+        label, i ? null : h('kbd', `${modKey()} ⏎`))).reverse();
     }
 
     /** The comparison pages a review wrote (the per-frame ones are offered on the frame). */
@@ -469,7 +495,7 @@ export default {
     }
 
     /** Opens a screen. `from`: the frame that was clicked. `history`: 'push', 'replace' or 'keep'. */
-    function open(screenId, colKey, { from = null, how = 'push', adjust = false } = {}) {
+    function open(screenId, colKey, { from = null, how = 'push' } = {}) {
       if (!data?.layout.screens.some((x) => x.id === screenId)) return;
       const key = isTargetPose(data.all, colKey) ? colKey : data.cols[0].key;
       const rect = from?.getBoundingClientRect() ?? null;
@@ -479,11 +505,10 @@ export default {
         board.el.classList.add('behind');
         board.el.inert = true;
         banners.hidden = true;
-        close = createCloseUp({ ctx, host: body, right, onBack: () => back(), onPlace: place, studio: { check, apply: studioAction, components, library } });
+        close = createCloseUp({ ctx, host: body, right, onBack: () => back(), onPlace: place });
         if (!reducedMotion()) close.el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: 'ease-out' });
       }
       close.show(forClose(), screenId, key, rect);
-      if (adjust) close.adjust();
       leftKey = '';
       paintLeft();
       close.el.querySelector('.ly-backbtn')?.focus({ preventScroll: true });
@@ -491,6 +516,7 @@ export default {
 
     function shut() {
       if (!close) return;
+      issueAt = null;
       const s = close.screen, c = close.col;
       const big = close.el.querySelector('.lx-frame.big > *')?.getBoundingClientRect();
       const old = close;
@@ -556,7 +582,7 @@ export default {
       const drawing = JSON.stringify([data.layout.screens, data.all.map(({ key }) => key), data.layout.componentKit]);
       if (checked !== drawing && !busy) {
         checked = drawing;
-        queueMicrotask(() => { if (!disposed && !busy) studioAction({ kind: 'check' }); });
+        queueMicrotask(() => { if (!disposed && !busy) measure(); });
       }
       if (mode !== 'board') {
         const arrived = mode === 'empty';
@@ -564,7 +590,6 @@ export default {
         const unfold = !saved.opened && !query() && data.all.some(({ target }) => ['duo', 'android-fold'].includes(target));
         saved.opened = true;
         board = createBoard({ unfold, onOpen: (id, c, el) => open(id, c, { from: el }),
-          onAdjust: (id, c, el) => open(id, c, { from: el, adjust: true }),
           tools: [countChip, scenarioBtn, h('button.btn.sm', { type: 'button', onclick: () => library() }, 'Component library')] });
         body.replaceChildren(board.el);
         paintTools();
@@ -586,8 +611,7 @@ export default {
       paintBanners();
       paintLeft();
       if (close) {
-        if (data.layout.screens.some((x) => x.id === close.screen)) close.update(forClose());
-        else back();
+        if (data.layout.screens.some((x) => x.id === close.screen)) { close.update(forClose()); paintIssue(); } else back();
       } else paintRight();
     }
 

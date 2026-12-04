@@ -106,7 +106,7 @@ function layoutDrawings(host, read, close) {
     });
     const up = close();
     if (up) {
-      for (const el of up.el.querySelectorAll('.lx-frame.big')) found.push(...drawing(el, up.screen, up.col));
+      for (const el of up.el.querySelectorAll('.ly-flat-hold > .lx-flat, .lx-frame.big')) found.push(...drawing(el, up.screen, up.col));
       for (const el of up.el.querySelectorAll('.ly-other .lx-frame')) found.push(...drawing(el, up.screen, el.closest('.ly-other').dataset.col, { countOnly: true }));
     }
     return found;
@@ -155,7 +155,7 @@ export function layoutComments(ctx, host, { read, close }) {
       const asks = askSections(ctx, id, { close: () => ctx.drawer.close() });
       if (!asks) return;
       thread = { id, body: h('div.cp-thread') };
-      ctx.drawer.open({ title: id.startsWith('note:') ? 'Note in the spec' : 'Change asked of the agent', body: thread.body });
+      ctx.drawer.open({ title: 'Comment', body: thread.body });
       clear(thread.body, asks);
       pins.refresh();
       return;
@@ -176,4 +176,5 @@ export function layoutComments(ctx, host, { read, close }) {
   ctx.state.select((s) => [s.view, s.job?.line, s.job?.state], () => { if (showing()) paintThread(); }, { now: false });
   ctx.frame.onCleanup(keys('c', comment));
   ctx.frame.onCleanup(() => { drawer.disconnect(); host.classList.remove('cp-docked'); });
+  return { open };
 }

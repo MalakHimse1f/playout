@@ -1,6 +1,7 @@
 // Floating pose bar and play-through controller for 3D device frames.
 // Styled to match the prototype's .lybar: monochrome glass pill, pose chips, Guides, and Play/Stop.
 
+import { picker } from '../controls.js';
 import { h, icon } from '../ui.js';
 import { posesFor } from './poses.js';
 
@@ -36,7 +37,15 @@ export function createPoseBar({ onPose, onGuides, onPlay, extraAction = null }) 
     }, extraAction.label)
     : null;
   const actions = h('div.lybar-x', guidesBtn, playBtn, extraBtn);
-  const el = h('div.lybar', { attrs: { role: 'toolbar', 'aria-label': 'Device pose controls' } }, nameEl, strip, actions);
+  const pickHold = h('span.lybar-pk');
+  const el = h('div.lybar', { attrs: { role: 'toolbar', 'aria-label': 'Device pose controls' } }, nameEl, strip, pickHold, actions);
+  let watched = null;
+  const sizes = new ResizeObserver(() => fold());
+  /** The poses fold into a picker when the strip would be cut. */
+  function fold() {
+    el.classList.remove('fold');
+    el.classList.toggle('fold', strip.scrollWidth > strip.clientWidth + 1);
+  }
 
   function update({ target, name, state, shipped = [], guides = false, playing = false, visible = true }) {
     el.classList.toggle('on', Boolean(visible && target));
@@ -68,6 +77,14 @@ export function createPoseBar({ onPose, onGuides, onPlay, extraAction = null }) 
       btn.setAttribute('aria-pressed', String(on));
     }
 
+    pickHold.replaceChildren(picker(null, 'Pose', poses.map((p) => ({ id: p.id, name: p.short, hint: shipped.includes(p.id) ? 'Target state' : undefined })),
+      state, (id) => onPose?.(id), { cls: 'lych' }));
+    if (el.parentElement && watched !== el.parentElement) {
+      if (watched) sizes.unobserve(watched);
+      watched = el.parentElement;
+      sizes.observe(watched);
+    }
+
     guidesBtn.classList.toggle('on', Boolean(guides));
     guidesBtn.setAttribute('aria-pressed', String(Boolean(guides)));
 
@@ -78,6 +95,7 @@ export function createPoseBar({ onPose, onGuides, onPlay, extraAction = null }) 
     playBtn.title = playing ? 'Stop playing poses' : 'Play every pose in turn';
 
     // Keep the active pose chip scrolled into view.
+    fold();
     const active = strip.querySelector('.lych.on');
     if (active) {
       const a = active.offsetLeft - strip.offsetLeft;
@@ -90,7 +108,7 @@ export function createPoseBar({ onPose, onGuides, onPlay, extraAction = null }) 
   return {
     el,
     update,
-    destroy() { el.remove(); },
+    destroy() { sizes.disconnect(); el.remove(); },
   };
 }
 

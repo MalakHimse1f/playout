@@ -106,12 +106,14 @@ function noteSections(ctx, record, note, { close }) {
   const save = h('button.btn.sm.pri', { type: 'button', disabled: true, onclick: async () => { if (await ctx.actions.applyOp('editNote', note.id, text.value)) toast('Saved.', { quiet: true }); } }, 'Save');
   text.addEventListener('input', () => { save.disabled = !text.value.trim() || text.value.trim() === note.text; });
   const part = note.pin?.part ? record.stage.layout?.parts.find((p) => p.id === note.pin.part)?.name : null;
+  const answer = note.request ? requestsOf(record).find((r) => r.id === note.request) : null;
   return [
     h('div.sec',
       h('div.sec-k', h('span', 'In the spec')),
       h('h3', note.pin?.label ?? placeWords(record, note)),
       h('p', note.request ? 'The agent could not show this in a drawing, so it was added to the spec in these words.' : 'Added to the spec in these words.'),
-      h('div.dc-msg', h('p', note.text), h('small', `${note.by}, ${seatName(note.seat).toLowerCase()}, ${relTime(note.at)}`))),
+      h('div.dc-msg', h('p', note.text), h('small', `${note.by}, ${seatName(note.seat).toLowerCase()}, ${relTime(note.at)}`)),
+      answer?.reply ? h('div.dc-msg.lr-reply', h('p', answer.reply), h('small', `The agent, ${relTime(answer.answered)}`)) : null),
     h('div.sec', { style: { '--d': 1 } },
       h('h4', 'Who reads it'),
       h('p', `The agent that builds ${part ? `the ${part.toLowerCase()}` : `the ${placeWords(record, note)} screen`} reads it in its work order. It blocks nothing.`)),
@@ -136,4 +138,16 @@ export function agentChip(ctx, onOpen) {
   };
   ctx.state.select((s) => [s.view?.record.requests, s.job?.state], paint, { now: true });
   return el;
+}
+
+/** The right pane's list of what is with the agent and what is in the spec. Null when there is neither. */
+export function asksPane(record, onOpen) {
+  const open = requestsOf(record).filter((r) => r.state === 'waiting' || r.state === 'working' || r.state === 'failed');
+  const notes = notesOf(record);
+  if (!open.length && !notes.length) return null;
+  const row = (id, title, sub, cls) => h(`button.lr-row${cls ? `.${cls}` : ''}`, { type: 'button', onclick: () => onOpen(id) }, h('b', title), h('small', sub));
+  return h('div.sec.lr-pane', { style: { '--d': 1 } },
+    open.length ? [h('h4', 'With the agent'), h('div.lr-rows', open.map((r) => row(`${REQ}${r.id}`, r.text, `${placeWords(record, r)} · ${STATE_WORDS[r.state]}`, r.state === 'failed' ? 'warn' : r.state)))] : null,
+    notes.length ? [h('h4', `${notes.length === 1 ? 'A note' : `${notes.length} notes`} in the spec`), h('p', 'What the drawings cannot show. Each reaches only the agent that builds that screen or part.'),
+      h('div.lr-rows', notes.map((n) => row(`${NOTE}${n.id}`, n.text, placeWords(record, n))))] : null);
 }

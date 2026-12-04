@@ -155,26 +155,15 @@ export function failRequests(record, ids, why, who) {
 
 /**
  * The layout with an agent's changed screens and parts in place. Screens are replaced whole; parts are added or
- * replaced by id, and a part no screen uses any more leaves the list.
+ * replaced by id. No part leaves the list: a wireframe names parts in more ways than `id` (a row's `act`, for one).
  */
 export function mergeLayout(layout, { screens = [], parts = [] }) {
   const byId = new Map(screens.map((s) => [s.id, s]));
   const merged = { ...layout, screens: layout.screens.map((s) => byId.get(s.id) ?? s) };
   const partById = new Map(layout.parts.map((p) => [p.id, p]));
   for (const p of parts) partById.set(p.id, p);
-  const used = new Set(merged.screens.flatMap((s) => s.states.flatMap((st) => (st.screen ? usedIds(st.screen) : []))));
-  merged.parts = [...partById.values()].filter((p) => used.has(p.id));
+  merged.parts = [...partById.values()];
   return merged;
-}
-
-/** Every `id` in a wireframe, at any depth. */
-export function usedIds(value, out = new Set()) {
-  if (Array.isArray(value)) for (const v of value) usedIds(v, out);
-  else if (value && typeof value === 'object') {
-    if (typeof value.id === 'string') out.add(value.id);
-    for (const v of Object.values(value)) if (v && typeof v === 'object') usedIds(v, out);
-  }
-  return [...out];
 }
 
 /**

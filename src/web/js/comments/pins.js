@@ -284,7 +284,7 @@ export function createPins({ ctx, host, also = [], drawings, inside, miss = 'Cli
       fresh = id;
       if (box === mine) closeBox();
       set(false);
-      onOpen(id);
+      if (!mode) onOpen(id); // sent on: stay on the drawing, where the pin shows the agent working
     }
     text.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;

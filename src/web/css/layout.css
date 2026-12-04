@@ -105,7 +105,7 @@
 .ly-count { font: 500 var(--fs-xs) var(--mono); color: var(--t3); margin-right: 4px; white-space: nowrap; }
 .ly-pager .icon-btn { width: 28px; height: 28px; }
 .ly-cc { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--hair); }
-.ly-states > button:not(.seg-pick) { display: inline-flex; align-items: baseline; gap: 6px; }
+.ly-states > button:not(.seg-pick) { display: inline-flex; align-items: center; gap: 6px; line-height: 1.2; }
 .ly-states button b { font-weight: 600; font-size: 12px; }
 .ly-states button span { font-size: 12px; }
 .ly-views { margin-left: auto; }
@@ -115,7 +115,11 @@
 .ly-mainwrap { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .ly-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; align-items: safe center; justify-content: safe center; gap: 6px; padding: 62px 20px 12px; overflow: auto; touch-action: pan-x pan-y; }
 .ly-main.zoomed { align-items: safe center; justify-content: safe center; }
-.ly-figs { display: flex; align-items: flex-end; justify-content: center; gap: 28px; }
+/* safe: a drawing wider than the stage starts at the left edge and scrolls, instead of spilling off both edges */
+.ly-figs { max-width: 100%; display: flex; align-items: flex-end; justify-content: safe center; gap: 28px; }
+.ly-main.pannable { cursor: grab; }
+.ly-main.panning { cursor: grabbing; user-select: none; }
+.cp-on .ly-main.pannable { cursor: auto; }
 .ly-figs.stacked { flex-direction: column; align-items: center; gap: 18px; }
 .ly-fig { display: flex; flex-direction: column; align-items: center; gap: 10px; min-width: 0; }
 .ly-fig .lx-frame.big .dv [data-part], .ly-fig .lx-flat [data-part] { cursor: pointer; }
@@ -241,8 +245,12 @@
   .ly-ch kbd { display: none; }
   .ly-bar { flex-wrap: wrap; gap: 6px 8px; padding: 6px 10px; }
 }
+.ly-figs.tight > .ly-fig.posed { display: none; }
 @container ly (max-width: 660px) {
   .ly-stage { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) 168px; }
+  /* one row of controls: each segment turns into a picker when it does not fit */
+  .ly-cc { flex-wrap: nowrap; }
+  .ly-cc > .seg { min-width: 0; flex: 0 1 auto; }
   .ly-stage[data-solo="true"] { grid-template-rows: minmax(0, 1fr); }
   .ly-others { flex-direction: row; justify-content: safe center; border-left: 0; border-top: 1px solid var(--bd); }
   .ly-chn .ly-route { display: none; }
@@ -263,7 +271,7 @@
   .ly-others { flex-direction: column; border-top: 0; border-left: 1px solid var(--bd); }
 }
 @container ly (max-height: 520px) and (max-width: 559px) {
-  .ly-stage { grid-template-rows: minmax(0, 1fr) 114px; }
+  .ly-stage { grid-template-rows: minmax(0, 1fr) 96px; }
   .ly-others { padding: 6px 8px; gap: 8px; }
   .ly-other { padding: 4px 6px; gap: 3px; }
 }
@@ -285,7 +293,11 @@
 .lych.on { background: var(--ink); color: var(--paper); }
 .lych.shipped::before { content: ""; width: 4px; height: 4px; border-radius: 50%; background: currentColor; opacity: .5; }
 .lych.shipped.on::before { opacity: .85; }
-.lybar-x { flex: none; display: flex; gap: 2px; padding-left: 8px; border-left: 1px solid var(--bd); }
+.lybar-x { flex: none; display: flex; gap: 2px; }
+/* when the poses do not fit, they fold into a picker */
+.lybar-pk { display: none; }
+.lybar.fold .lybar-s { display: none; }
+.lybar.fold .lybar-pk { display: inline-flex; flex: 0 1 auto; min-width: 0; height: 28px; }
 .lybar-play svg { width: 12px; height: 12px; flex: none; }
 
 /* ---------- flat screen with true outline (SPEC.md 7.12, matching prototype .st-fl) ---------- */

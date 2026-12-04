@@ -47,7 +47,7 @@ function drawing(record, project) {
 
 export function layoutCheckKey(record, project) {
   const { studio, componentKit, appComponents, ...drawn } = drawing(record, project);
-  return createHash('sha256').update(JSON.stringify([1, drawn, studio?.edits, studio?.components, studio?.library, componentKit, appComponents, layoutConfiguration(record, project.settings)])).digest('hex');
+  return createHash('sha256').update(JSON.stringify([2, drawn, studio?.edits, studio?.components, studio?.library, componentKit, appComponents, layoutConfiguration(record, project.settings)])).digest('hex');
 }
 
 export async function checkLayout(record, project, measure = measureLayouts) {

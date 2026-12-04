@@ -26,7 +26,7 @@ const arrive = spring(150, 17);
  * → { el, update(data), focus(screenId, colKey, { scrollTo, take }), frameAt(screenId, colKey), enter(), destroy() }
  * data = { layout, cols, screens: [layout screen], files, index, view, filterKey }
  */
-export function createBoard({ onOpen, onAdjust, tools = [], unfold = false }) {
+export function createBoard({ onOpen, tools = [], unfold = false }) {
   let data = null;
   let zoom = 1;                   // times the fitted size
   let em = 8;                     // px of one frame em
@@ -78,11 +78,6 @@ export function createBoard({ onOpen, onAdjust, tools = [], unfold = false }) {
     onPose: (stateId) => selTarget && setDevicePose(selTarget, stateId),
     onGuides: toggleGuides,
     onPlay: () => selTarget && posePlayer.toggle(posesFor(selTarget).length),
-    extraAction: {
-      label: 'Adjust layout',
-      title: 'Adjust this layout in the studio (E)',
-      onClick: () => openPoseStudio(selTarget, true),
-    },
   });
 
   const poseScreensBar = h('div.ly-pscr', { attrs: { role: 'tablist', 'aria-label': 'Screen' } });
@@ -171,7 +166,7 @@ export function createBoard({ onOpen, onAdjust, tools = [], unfold = false }) {
     syncReplay();
   }
 
-  function openPoseStudio(targetId = selTarget, adjust = false) {
+  function openPoseStudio(targetId = selTarget) {
     const entry = activePoseEntry();
     if (!entry) return;
     const list = activePoseTargets();
@@ -180,7 +175,7 @@ export function createBoard({ onOpen, onAdjust, tools = [], unfold = false }) {
     const st = poseStateByTarget.get(t) ?? list.find((x) => x.id === t)?.defaultState;
     posePlayer.stop();
     const frameEl = poseCards.get(t)?.frame.querySelector(':scope > .dv') ?? null;
-    (adjust ? onAdjust ?? onOpen : onOpen)(entry.id, `${t}/${st}`, frameEl);
+    onOpen(entry.id, `${t}/${st}`, frameEl);
   }
 
   function paintPoseCardMeta(card, targetId, stateId) {
@@ -597,14 +592,6 @@ export function createBoard({ onOpen, onAdjust, tools = [], unfold = false }) {
   const shown = () => el.isConnected && !el.classList.contains('behind');
   offs.push(
     keys('g', () => shown() && toggleGuides()),
-    keys('e', () => {
-      if (!shown()) return;
-      if (boardMode === 'poses') openPoseStudio(selTarget, true);
-      else if (data?.screens.length) {
-        const [screen, col] = (current ?? '').split('|');
-        onAdjust(screen || data.screens[0].id, col || data.cols[0].key, screen && col ? frameAt(screen, col) : null);
-      }
-    }),
     keys('+', () => shown() && boardMode === 'grid' && setZoom(zoom * STEP)),
     keys('=', () => shown() && boardMode === 'grid' && setZoom(zoom * STEP)),
     keys('-', () => shown() && boardMode === 'grid' && setZoom(zoom / STEP)),
@@ -631,7 +618,6 @@ export function createBoard({ onOpen, onAdjust, tools = [], unfold = false }) {
     focus,
     frameAt,
     setMode: setBoardMode,
-    adjust() { if (boardMode === 'poses') openPoseStudio(selTarget, true); else if (data?.screens.length) onAdjust(data.screens[0].id, data.cols[0].key); },
     destroy() {
       foldTimers.forEach((timer) => clearTimeout(timer));
       posePlayer.stop();

@@ -7,6 +7,7 @@ import { api } from '../api.js';
 import { getState } from '../state.js';
 import { disclosure } from '../controls.js';
 import { jumpForReadyCheck } from '../frame.js';
+import { wantCheckFocus } from './check.js';
 import { departureDialog, departureRequests } from '../settings/playbook.js';
 import { acceptSliceDialog } from '../settings/profile.js';
 import { isSingle } from '/core/single-slice.js';
@@ -128,6 +129,7 @@ export function createSide({ ctx, el, onComment, onSendBack, onExport, acts }) {
               items.length > 3 ? details(`more:${l.id}`, `${items.length - 3} more`, h('ul', items.slice(3).map((t) => h('li', t)))) : null,
               fix?.[0] === 'profile' ? h('a.lk.sp-fix', { href: `/p/${encodeURIComponent(ctx.frame.projectId)}/settings/profile` }, fix[1])
                 : fix ? h('button.lk.sp-fix', { type: 'button', onclick: () => {
+                  if (l.id === 'layout') wantCheckFocus(view.record);
                   if (!jumpForReadyCheck(l.id, { ...ctx, go: ctx.frame.go, record: view.record, line: l })) ctx.frame.go(fix[0]);
                 } }, fix[1]) : null]));
   }
