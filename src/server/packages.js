@@ -8,6 +8,7 @@ import { registerEngineeringRefsServer } from './engineering-refs.js';
 import { registerSmallChangesServer } from './gaps.js';
 import { registerHttpPackage } from './http.js';
 import { registerLayoutRequests } from './layout-requests.js';
+import { registerLiveServer } from './live.js';
 import { registerHandoffServer } from './handoff.js';
 import { registerReportsServer } from './reports.js';
 import { registerUpdatesServer } from './updates.js';
@@ -31,5 +32,6 @@ export function registerBuiltInPackages() {
   registerReportsServer();
   registerUpdatesServer();
   registerHandoffServer();
+  registerLiveServer();
   registered = true;
 }

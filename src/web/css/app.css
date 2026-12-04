@@ -290,6 +290,15 @@ body:has(.dc-dock:not([hidden]):not(.in-bar)) .toasts { bottom: 76px; }
 .toast button { flex: none; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
 .toast.out { opacity: 0; transform: translateY(6px); filter: blur(5px); }
 
+/* ---------- live: a change made elsewhere (live.js) ---------- */
+/* A short note under the top bar. It never takes a press: what it says needs no answer. */
+.live-note { position: fixed; z-index: var(--z-toast); top: calc(var(--top-h) + 10px); left: 50%; transform: translateX(-50%); max-width: min(520px, calc(100vw - 32px)); padding: 6px 12px; border: 1px solid var(--bd); border-radius: var(--r-l); background: var(--paper); color: var(--ink); box-shadow: var(--sh-pop); font-size: var(--fs-s); font-weight: 500; line-height: 1.35; text-align: center; overflow-wrap: anywhere; pointer-events: none; animation: live-in var(--spring-d) var(--spring) backwards; transition: opacity var(--fade), filter var(--fade); }
+.live-note.out { opacity: 0; filter: blur(4px); }
+@keyframes live-in { from { opacity: 0; transform: translate(-50%, -8px) scale(.96); filter: blur(5px); } }
+/* A row that is new or changed since the last paint springs in once; the rest of the list stays still. */
+.lst.still .lst-r.landed, .lst-r.landed { animation: row-land var(--spring-d) var(--spring) backwards; animation-delay: 0s; }
+@keyframes row-land { from { opacity: 0; transform: translateY(6px) scale(.985); filter: blur(3px); background: var(--hair); } }
+
 /* ---------- forms ---------- */
 .field { display: flex; flex-direction: column; gap: 6px; }
 .field > label, .field > .lbl { font-size: 12px; font-weight: 600; }

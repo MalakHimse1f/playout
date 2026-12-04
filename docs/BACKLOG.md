@@ -6,7 +6,7 @@ Last updated 2026-12-04.
 
 ## Now
 
-- [ ] Standard: every change shows on an open page by itself, with no reload (command line, project files, restarts and updates included; sidequest running).
+Nothing running.
 
 ## Prove with real agents
 
@@ -64,6 +64,10 @@ Tested with stand-in agents only. One real feature from brief to build would cov
 - [ ] Layout: pressing a scenario in "Where each scenario is drawn" selects the first device's frame, even when the scenario is about another device, and only the first page and state that draw it. The others are listed in words.
 - [ ] Layout at phone width: after selecting a frame, the state picker can show while the page name above it is scrolled out of view.
 - [ ] Layout: the "Click any part to comment on it" banner covers Guides and Component library while it shows.
+- [ ] Playout looks for agent tools once when it starts. After installing or signing in to Claude Code or Codex, Playout needs a restart; an open page then catches up by itself.
+- [ ] A command-line run, build or review in another process shows on an open page as its results are saved, not line by line as it works. A job Playout's own server runs shows line by line.
+- [ ] Taking up a newer Playout reloads the page. The address and scroll are kept; what only the page held, such as the selected decision, starts fresh. It waits while text is typed or a dialog is open.
+- [ ] A project folder that cannot be watched (a network drive, for example) is looked at again once a minute. A change in it shows when the watch starts or on the next start of Playout.
 
 ## Kept as built, open to change
 
@@ -91,9 +95,10 @@ Each was a judgment call the owner was told about or may want to revisit.
 
 ## Done recently
 
+- Live by default: whatever changes what an open page shows appears by itself, with no reload and no button. That covers another person's work, an outside agent's update or wrong-line report, the command line in another process (new project or feature, run, build, review, export, update), and project files edited on disk. An outside "done" shows at once, then its review and verdicts as they come. A change waits while someone types, presses, selects or has a dialog or popover open, then applies by itself with scroll, focus and typed text kept; changed rows land with the spring and a short note says who changed it. When Playout stops the page says so, and when it starts again the page catches up by itself, taking up a newer build when nothing typed would be lost. The standard is in ARCHITECTURE.md, section 11. Seen at 1600 and 390 wide.
 - After a build, Playout runs the project's checks and the review on its own, and gives every scenario of the slice a verdict: met, missed, or could not be checked, each with evidence a person can open (a test, the code, the screen beside its wireframe). Backlog, Review, Spec and the copied text show it, and nothing reads as finished while a scenario is missed or has no verdict. A miss can be accepted with a reason, sent to the spec as a comment, or sent back to a builder; one that could not be checked can be looked at and judged. Misses go back for a few fix rounds at most, within the allowance, and the rounds show and can be stopped. A project can turn the automatic review, the reviewing agent and the rounds off. An outside agent's "done" starts the same review. Only a person accepts a miss or gives a verdict. Seen at 1600 and 390 wide with stand-in agents.
 - Copy on every backlog item, in any state, and on the open item: one button, one kind of copy. A person pastes it into any agent harness. The text says what the item is, where its work order, drawings, spec and code are, where it stands (waits on, held, an open question, the last build and review, changed lines, comments, reported lines), and how to write back. For the person running Playout the files are written fresh first; a visitor gets the work order inside the text and no path of the owner's machine. Scenarios with no build work and slice 2 copy too.
-- An outside agent writes back: a file in `.playout/updates/` or `playout update`, with Playout running or not. Playout takes it in by itself within a few seconds as that order's state only (done, a question that holds what waits on it, or blocked, which holds it), shows who sent it and what it did and ran, and a person can undo it. One that arrives twice, late or for an older version changes nothing and is shown with why. Seen at 1600 and 390 wide.
+- An outside agent writes back: a file in `.playout/updates/` or `playout update`, with Playout running or not. Playout takes it in by itself, at once while it runs, as that order's state only (done, a question that holds what waits on it, or blocked, which holds it), shows who sent it and what it did and ran, and a person can undo it. One that arrives twice, late or for an older version changes nothing and is shown with why. Seen at 1600 and 390 wide.
 - Layout reads as pages and their states. A page's states sit on their own line under its name, so switching states moves nothing in the heading. The scenario numbers, the filter they turned on and the faded, blurred pages are gone. Coming from a scenario in the Spec lands on the page and state that shows it, with the rest of the canvas as normal. Guides show only when Guides is on (iPhone Duo in Vertical controls drew them over the sheet's Save button by itself). Picking a page in the list leaves no ring on it, and the list says "built app captured" in words in place of a dot. Seen at 1600 and 390 wide.
 - The Layout check measures only the devices and screen sizes the feature ships, and its words name them (a web-only feature hears about clicking, 24 × 24 px in a web browser).
 - Layout at phone width: the drawing gets most of the screen and about twice the zoom it had, and every control is still reachable from the bar above it.

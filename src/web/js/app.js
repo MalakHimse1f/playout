@@ -21,6 +21,7 @@ import { registerProfileApi, registerProfileSelectors } from './settings/profile
 import { registerSmallChangesWeb } from './single.js';
 import { stateBlock } from './chrome.js';
 import { installSegmentedControls } from './segmented.js';
+import { restorePlace } from './live.js';
 import { h, installSprings, keys } from './ui.js';
 import { mount as home } from './views/home.js';
 import { mountOutcomes } from './views/outcomes.js';
@@ -112,16 +113,21 @@ async function boot() {
   if (!ok) {
     // The server answered, and asked for the key: settings/join.js shows where the link goes.
     if (getState().refused) return;
-    root.replaceChildren(h('div.view.dots', h('div.fill', stateBlock({
-      glyph: 'agent', title: 'Playout is not answering', text: getState().errors.boot ?? 'The server did not answer.',
-      acts: [h('button.btn.pri', { type: 'button', onclick: () => { root.replaceChildren(); boot(); } }, 'Try again')],
+    // Playout is not running: the page opens by itself when it starts.
+    const again = () => { clearTimeout(waiting); boot(); };
+    const waiting = setTimeout(again, 2000);
+    root.replaceChildren(h('div.view.dots.boot-wait', h('div.fill', stateBlock({
+      glyph: 'agent', title: 'Playout is not answering', text: `${getState().errors.boot ?? 'The server did not answer.'} This page opens by itself when Playout runs again.`,
+      acts: [h('button.btn.pri', { type: 'button', onclick: again }, 'Try again')],
     }))));
     return;
   }
   // A visitor who has not joined sees only the way in (settings/join.js), and joining reloads the page.
   const { me } = getState();
+  root.querySelector(':scope > .boot-wait')?.remove();
   if (me.owner === false && !me.name) return;
   render();
+  restorePlace(); // after a reload that took up a newer Playout
 }
 
 keys('g', () => { if (!/\/layout\/?$/.test(location.pathname)) navigate('/'); });

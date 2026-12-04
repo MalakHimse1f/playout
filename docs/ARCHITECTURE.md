@@ -276,9 +276,16 @@ rememberCorrection(dir, correction)            // adds the corrected line to .pl
 readUpdates(dir)  writeUpdate(dir, fields)     // .playout/updates/*.md, oldest first: feature, order, spec, status, did, checks, why, by
 takeUpdates(dir, featureId)                    // takes new files into record.updates; changes only that order's state (done, question,
                                                // blocked → held). Twice, late or for another spec version: kept, changes nothing.
-                                               // A watcher runs it every few seconds while Playout runs. Undo: op undoUpdate(id)
+                                               // live.js runs it as soon as a file lands; a look every 15 seconds backs that up.
+                                               // Undo: op undoUpdate(id)
 registerUpdateHook(name, fn)                   // called after an update changed an order. http.js hooks an outside "done" to the
                                                // review below: one review after 20 quiet seconds, however many arrive
+// live.js (section 11: live by default)
+watchLive(helpers, { home })                   // one recursive watch per project's .playout folder and one on projects.json.
+                                               // Waits for 250 ms of quiet, a second at most, then tells the open pages:
+                                               // a feature's files → `record`, PROJECT.md, settings, AGENTS.md, reports →
+                                               // `project`, the list of projects → `projects`. A record a Playout job or
+                                               // operation wrote is told once, by the job. Started by the http package.
 // handoff.js (core/handoff.js: itemState is the one place that says where an item stands for the copied text)
 // review.js
 runChecks(ctx, { trigger, send?, by? })
@@ -400,7 +407,8 @@ Who is asking
 
 API (JSON in and out; errors are `{ error: "one sentence" }` with a 4xx or 5xx status)
 ```
-GET  /api/me                                  { name, seat, owner, share: { on, url? }, version }
+GET  /api/me                                  { name, seat, owner, share: { on, url? }, version, build }
+                                              build: an id of the app's files (src/web, src/core, kits) and version
 POST /api/me                                  { name, seat }
 POST /api/join                                { key, name, seat }                        a visitor's sign-in
 GET  /api/providers                           detectProviders()
@@ -475,7 +483,13 @@ Server-sent events
 event: job       { id, kind, stage, state, type: 'status'|'text'|'tool'|'usage'|'check'|'done', text?, entry?,
                    orders?, build?, check?, step?, request? }                     entry is the RunEntry when a stage ends
                  RunningJob = { id, kind, stage, state: 'running', type: 'status', started, request?, events: [job events so far], lookup?, lookup_why? }
-event: record    { feature, version, by }       somebody changed the record: fetch it again
+event: hello     { build }                      first on every connection: the build of the app this server serves
+event: record    { feature, version, by }       somebody changed the record: fetch it again. Heard by the
+                                                feature's streams and by the project's streams without a feature
+event: project   { project, what: [kind] }      a project file changed on disk (PROJECT.md, playout.json, AGENTS.md,
+                                                reports): every stream of the project hears it. kind: 'project'|'reports'
+event: projects  {}                             the list of projects or a project's summary changed: heard by
+                                                streams opened without a project (home)
 event: presence  { people: [{ name, seat, feature? }] }          who else is here: every other browser once, under the
                                                                  seat it holds now; the one being told is not listed
 ```
@@ -492,3 +506,27 @@ A job's `kind` is `run`, `ask`, `draft`, `build`, `review` or `setup`. `stage` i
 A reload loses nothing: the feature reply lists the feature's running jobs, and a client that connects to the event stream is told, before anything live, every running job the stream would hear, as a `job` event carrying a `RunningJob`. `request` is what the job was asked to do, on the job and on each live event: `{ stage }` or `{ from?, to?, auto? }` for a `run`, `{ stage: 'build', orders? }` for a build, `{ stage: 'review', trigger?: 'build'|'outside', send? }` for a review, and `{ stage }` alone for the rest. A client takes a job with `events` as the whole story and rebuilds it from them. A job keeps its last 500 events, and never drops one that carries a RunEntry, a `build` or a `check`.
 
 Never served: anything outside the four static roots and a feature's own folder. A path with `..` is refused.
+
+## 11. Live by default
+
+The standard: whatever changes what an open Playout page shows appears on that page by itself. Nobody reloads and nobody presses a button to see it. That holds for a change made in this browser, by another person on a shared Playout, by an outside agent (`playout update`, `playout report`), by the command line in another process (`new`, `run`, `build`, `review`, `export`, `init`) and by a file edited on disk, as the /playout skill does. Every new screen follows it.
+
+How a change gets to the page
+- The server tells. A Playout job or operation sends its own events. Every other write is seen by the project watcher (`src/server/live.js`), which works out what changed and sends `record`, `project` or `projects` (section 10). Outside updates under `.playout/updates/` are taken in as soon as they land, so an outside "done" shows on the page at once and starts the review 20 quiet seconds later; the review's job and then its verdicts show as they come.
+- The page asks again. On `record` the open feature or project is fetched again; on `project` the project, and the reports when they changed; on `projects` the list on home. A reply equal to the one on screen changes nothing.
+- Idle costs next to nothing: one open event stream per page, and file watches that wake only when a file changes. A folder that could not be watched is tried again once a minute.
+
+Never in the way (`src/web/js/live.js`)
+- A change is applied at once unless the person is in the middle of something: typing in a field with text in it, pressing, selecting text, or with a dialog or popover open. Then it waits, and applies by itself as soon as they stop. After a second of waiting for typing or a selection, a short note says when it will show ("New changes show when you leave this field."). An open dialog or popover gets no note, since it would sit over it; the change lands as soon as it closes. Typed text, an open dialog or popover, scroll and selection are never taken away.
+- A repaint keeps the scroll of every pane, focus and the caret. Rows that are new or changed land with the spring; a short note says "Updated by" and who, when another person or agent made the change.
+- Yellow is not used for any of this. The notes are black on white, at the top, and never take a click.
+
+When Playout stops and starts again
+- While Playout is not running nothing can show; after a few seconds the page says so, and keeps trying every few seconds. Nothing is lost: everything that changed while it was down is on disk.
+- When it answers again the page catches up by itself: it fetches the person, the agents, and the project or feature on screen again. A page that could not load at all opens by itself once Playout runs.
+- If the server now serves a newer build of the app (`hello` or `/api/me` with another `build`), the page loads the new app when nothing would be lost: no typed text on the page and no dialog open. It comes back to the same address and scroll, and says "Playout was updated."
+
+What still needs a step
+- Installing or signing in to an agent tool: Playout looks for agent tools once when it starts, so a restart is needed. The page catches up by itself after that.
+- A command-line run's progress lines are not streamed to the page; its saved results show as they land.
+- Taking up a newer build reloads the page, so state only the page holds, such as the decision that was selected, starts fresh. The address and scroll are kept.

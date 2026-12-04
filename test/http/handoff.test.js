@@ -83,7 +83,7 @@ test('an outside agent writes back with Playout not running; Playout takes it in
   fs.writeFileSync(path.join(updatesDir(dir), 'zz-other.md'), 'order: not-here\nstatus: done\n');
   assert.equal(readUpdates(dir).length, 3);
 
-  // Playout picks it up on its own (the watcher looks every few seconds; here it is asked once).
+  // Playout picks it up on its own (the watcher looks as soon as a file lands; here it is asked once).
   const taken = takeUpdates(dir, f);
   assert.equal(taken.taken.length, 2, 'the one for another feature is left alone');
   assert.equal(takeUpdates(dir, f), null, 'nothing is taken twice');

@@ -118,7 +118,7 @@ export function agentsState(providers, settings, stage) {
 export function agentsLine(providers, settings, stage) {
   const a = agentsState(providers, settings, stage);
   if (providers == null) return 'Checking which agent tools are installed.';
-  if (!a.list.length || !a.ready.length) return 'No agent tool is ready. Install Claude Code or Codex and sign in, then reload this page.';
+  if (!a.list.length || !a.ready.length) return 'No agent tool is ready. Install Claude Code or Codex and sign in, then restart Playout.';
   const names = a.ready.map(providerName);
   const lead = `${joinWords(names)} ${names.length === 1 ? 'is' : 'are'} ready.`;
   if (!a.ok) return `${lead} This project runs ${STAGE_NAMES[stage]?.toLowerCase() ?? stage} on ${a.route.provider}, which ${a.routed ? 'is not ready' : 'is not installed'}. Change it in project settings.`;

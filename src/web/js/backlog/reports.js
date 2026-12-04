@@ -30,13 +30,22 @@ export function registerReportsApi() {
   }));
 }
 
-// The reports of each feature, read again when the record changes or after a few seconds: a file can arrive at any time.
+// The reports of each feature, read again when the record changes, when a report file changes (the server tells,
+// see "Live by default" in docs/ARCHITECTURE.md), or after a few seconds.
 const known = new Map(); // `${p}/${f}` -> { at, updated, list, versions, loading, error }
+const repaints = new Map(); // `${p}/${f}` -> the repaint of the pane that shows them
+
+if (typeof window !== 'undefined') {
+  addEventListener('playout:reports', () => {
+    for (const [key, repaint] of repaints) { known.delete(key); repaint?.(); }
+  });
+}
 
 function entryOf(ctx) {
   const p = ctx.s.project.id;
   const record = ctx.s.view.record;
   const key = `${p}/${record.id}`;
+  repaints.set(key, ctx.repaint);
   const was = known.get(key);
   if (was && (was.loading || (was.updated === record.updated && Date.now() - was.at < 10000))) return was;
   const entry = { at: Date.now(), updated: record.updated, list: was?.list ?? [], versions: was?.versions ?? [], loading: true, error: null };

@@ -53,3 +53,5 @@
 .pj-note p { flex: 1; min-width: 240px; }
 .pj-note b { color: var(--ink); }
 .pj-note-a { display: flex; flex-wrap: wrap; gap: 8px; }
+/* after the first paint the list stays still; a new or changed feature lands by itself (live.js) */
+.pj-lst.still .lst-r { animation: none; }

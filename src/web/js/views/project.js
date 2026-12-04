@@ -1,6 +1,7 @@
 // One project: its features with the step each has reached, "New feature", and the way into its settings.
 // The settings page itself is js/settings/page.js.
 
+import { markChanged } from '../live.js';
 import { actions, getState, select } from '../state.js';
 import { topBar, seatControl, peopleList, stateBlock, skeleton } from '../chrome.js';
 import { clear, enter, h, icon, keys, modKey, plural, relTime, shortDir, toast } from '../ui.js';
@@ -114,7 +115,7 @@ export function mount(root, { project: projectId }, { navigate }) {
       return clear(features, stateBlock({ glyph: 'doc', title: 'No features yet', text: visitor ? 'The owner has not started one. It will appear here when they do.' : 'Write a brief above, a sentence or a page. Research runs before you are asked anything.' }));
     }
     const sorted = [...list].sort((a, b) => String(b.updated ?? '').localeCompare(String(a.updated ?? '')));
-    clear(features, h('div.lst.pj-lst', { attrs: { role: 'table' } },
+    clear(features, h(`div.lst.pj-lst${features.dataset.rows ? '.still' : ''}`, { attrs: { role: 'table' } },
       h('div.lst-h', { attrs: { role: 'row' } }, ['Feature', 'Kind', 'Reached', 'Last change'].map((t) => h('span', t))),
       sorted.map((f, i) => {
         const past = { 'handed-off': 'Handed off', accepted: 'Accepted' }[f.step];
@@ -123,7 +124,7 @@ export function mount(root, { project: projectId }, { navigate }) {
         const own = f.mode === 'single' ? steps.filter((id) => id !== 'scope') : steps;
         const mine = past ? own.length : Math.max(0, own.indexOf(f.step));
         const from = f.origin?.feature ? list.find((x) => x.id === f.origin.feature) : null;
-        return h('a.lst-r', { href: `/p/${encodeURIComponent(projectId)}/f/${encodeURIComponent(f.id)}`, style: { '--i': i }, attrs: { role: 'row' } },
+        return h('a.lst-r', { href: `/p/${encodeURIComponent(projectId)}/f/${encodeURIComponent(f.id)}`, data: { k: `f-${f.id}`, v: `${f.updated ?? ''}|${f.title}|${f.step}` }, style: { '--i': i }, attrs: { role: 'row' } },
           h('span.lst-t', h('strong', f.title), from ? h('span', `Gap in ${from.title}`) : null),
           h('span', h('span.tag', f.size ?? 'feature'), f.mode === 'single' ? h('span.tag.pj-one', 'one scenario') : null),
           h('span.pj-reach', { title: `Reached ${label}` },
@@ -131,6 +132,8 @@ export function mount(root, { project: projectId }, { navigate }) {
             h('span', label)),
           h('span.lst-n', f.updated ? relTime(f.updated) : ''));
       })));
+    features.dataset.rows = '1';
+    markChanged(features, '.lst-r');
   }
 
   return () => cleanups.forEach((fn) => fn());
