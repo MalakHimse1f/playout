@@ -223,7 +223,7 @@ function trackJob(job, data, settings, record = state.feature?.record) {
   if (data.stage && next.state === 'running' && next.stages[data.stage] !== 'done') next.stages[data.stage] = 'running';
   const text = lastLine(data.text);
   // A stage says which route it runs on when it starts: "claude sonnet medium".
-  const route = data.type === 'status' && /^([a-z][\w-]*)(?: (\S+))?(?: (low|medium|high|max|xhigh|minimal))?$/.exec(text);
+  const route = (data.type === 'status' || data.type === 'stage-start') && /^([a-z][\w-]*)(?: (\S*))?(?: (low|medium|high|max|xhigh|minimal))?$/.exec(text);
   if (route && (state.providers ?? []).some((p) => p.id === route[1])) {
     Object.assign(next, { provider: route[1], model: route[2] ?? null, effort: route[3] ?? null, line: 'Starting' });
   } else if (text && data.type !== 'done' && (data.type !== 'text' || readable(text))) {

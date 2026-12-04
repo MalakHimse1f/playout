@@ -360,7 +360,12 @@ export function jobStrip(host) {
 
   async function runAgain(job) {
     const { project, feature } = getState();
-    if (job.kind === 'run') await actions.run(job.request);
+    if (job.kind === 'run') {
+      const saved = feature?.record?.stage;
+      const retryFacts = job.stage === 'facts' && job.request?.from === 'ground' && job.request.to === 'facts'
+        && saved?.ground && (!job.plan.includes('research') || saved.research);
+      await actions.run(retryFacts ? { from: 'facts', to: 'facts' } : job.request);
+    }
     else if (job.kind === 'review') await startJob(() => api.review(project.id, feature.id));
     else await startJob(() => api.build(project.id, feature.id, sameBuild(job.request, followed(job.id)?.events, feature.record) ?? undefined));
   }

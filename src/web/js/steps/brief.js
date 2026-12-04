@@ -287,7 +287,7 @@ export default {
           : (retry ? 'Run again' : 'Prepare the brief');
         clear(primary, action, h('kbd', `${modKey()} ⏎`));
       }
-      primary.onclick = () => (done && !running ? frame.go(review) : start(factsOnly ? { stage: 'facts' } : RUN));
+      primary.onclick = () => (done && !running ? frame.go(review) : start(factsOnly ? { from: 'facts', to: 'facts' } : RUN));
       again.textContent = ids.includes('research') ? 'Run research again' : 'Prepare the brief again';
       again.hidden = !done || running;
       again.disabled = Boolean(blocked);
