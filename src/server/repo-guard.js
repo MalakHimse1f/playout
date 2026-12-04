@@ -63,12 +63,26 @@ const same = (a, b) => path.relative(path.resolve(a), path.resolve(b)) === '';
  */
 async function topOf(dir, projectDir) {
   if (!dir || !fs.existsSync(dir)) return null;
-  const inside = await quiet(git(dir, ['rev-parse', '--is-inside-work-tree']));
+  const real = (p) => (fs.existsSync(p) ? fs.realpathSync.native(p) : path.resolve(p));
+  const isOwn = (top) => same(top, real(dir)) || (projectDir && within(top, real(projectDir)));
+  const inside = await git(dir, ['rev-parse', '--is-inside-work-tree']).then((s) => s.trim(), (error) => error);
+  if (inside instanceof Error) {
+    // Git refuses a repository another user owns. The project's own one must not pass for "not under git": the
+    // person's changes there would go unsaved. One further up (a home folder kept in git) is not the project's anyway.
+    const refused = refusedRepo(inside.stderr);
+    if (refused && isOwn(path.resolve(refused))) throw new Error(REFUSED);
+    return null;
+  }
   if (inside !== 'true') return null;
   const top = path.resolve(fs.realpathSync.native(await git(dir, ['rev-parse', '--show-toplevel']).then((s) => s.trim())));
-  const real = (p) => (fs.existsSync(p) ? fs.realpathSync.native(p) : path.resolve(p));
-  const own = same(top, real(dir)) || (projectDir && within(top, real(projectDir)));
-  return own ? top : null;
+  return isOwn(top) ? top : null;
+}
+
+const REFUSED = 'Git will not work in this repository because another user account on this computer owns it. Mark the folder as safe in git, then build.';
+
+/** The repository git refused as owned by another user, from git's own message, or null. */
+export function refusedRepo(stderr) {
+  return /dubious ownership in repository at '([^']+)'/.exec(String(stderr ?? ''))?.[1] ?? null;
 }
 
 const headOf = (top) => quiet(git(top, ['rev-parse', '--verify', '-q', 'HEAD^{commit}']));

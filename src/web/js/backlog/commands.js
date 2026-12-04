@@ -89,7 +89,8 @@ function repoSection(s, host) {
     const rows = [];
     if (!info) rows.push(h('p.bl-cf-wait', h('i.skel'), h('i.skel')));
     else if (!info.git) {
-      rows.push(h('p.bl-warn-box', h('i.bl-warn-m', '!'), h('span', h('b', 'This folder is not under git. '), 'Agents still build, but nothing is committed, and a stop cannot put files back.')));
+      // Without git nothing can keep a copy of the person's own changes, so the dialog says so whatever the folder holds.
+      rows.push(h('p.bl-warn-box', h('i.bl-warn-m', '!'), h('span', h('b', 'This folder is not under git. '), 'Agents still build, but nothing is committed, and a stop cannot put files back. Playout cannot keep a copy of your own changes either, so save one yourself before you start.')));
     } else {
       if (info.problem) rows.push(h('p.bl-warn-box', h('i.bl-warn-m', '!'), h('span', h('b', 'The build cannot start. '), info.problem)));
       rows.push(h('dl.bl-facts',

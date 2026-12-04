@@ -10,7 +10,9 @@ applies). `test/server/build-safety.test.js` proves them on temporary repositori
    inside the project folder. A folder that merely sits somewhere inside another repository (a home folder kept
    in git, say) is treated as not under git.
 2. Without git, agents still build, but nothing is committed, and a stop cannot put files back. The build
-   dialog says so before anything starts.
+   dialog says so before anything starts, and that nothing keeps a copy of the person's own changes.
+   When git refuses the project's own repository because another user account owns it, that is not "without
+   git": the build does not start, so the person's changes are never left unsaved.
 3. One build at a time per repository. A build does not start while git is in the middle of a merge, rebase,
    cherry-pick or revert, has conflicted files, or has no commit yet.
 

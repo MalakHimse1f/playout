@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 
 import { crewProblem, runBuild } from '../../src/server/build.js';
-import { guardRepo, repoStatus } from '../../src/server/repo-guard.js';
+import { guardRepo, refusedRepo, repoStatus } from '../../src/server/repo-guard.js';
 import { runPipeline } from '../../src/server/pipeline.js';
 import { makeFeature, outputs, reply, tempDir } from './helpers.js';
 
@@ -196,6 +196,13 @@ test('a folder that only sits inside some other repository is not the project\'s
   fs.mkdirSync(inner);
   assert.deepEqual(await repoStatus(inner, inner), { git: false });
   assert.equal(await guardRepo({ repoDir: inner, projectDir: inner }), null);
+});
+
+test('a repository git refuses as another user\'s is named from git\'s own message', () => {
+  const said = "fatal: detected dubious ownership in repository at 'C:/Users/Sam/app'\n'C:/Users/Sam/app/.git' is owned by:";
+  assert.equal(refusedRepo(said), 'C:/Users/Sam/app');
+  assert.equal(refusedRepo('fatal: not a git repository (or any of the parent directories): .git'), null);
+  assert.equal(refusedRepo(undefined), null);
 });
 
 test('the lead says who builds each order, builders run with their own agent, and the cap holds', async (t) => {
