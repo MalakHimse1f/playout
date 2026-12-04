@@ -1378,6 +1378,8 @@ export const profileRenderExtension = {
     return blocks;
   },
   orderSections(record, project, _item, _c, opts = {}) {
+    // A lean order does not hand the agent the whole stack: what it needs is in the repository.
+    if (opts.lean) return [];
     const ref = profileReference(record, project, opts);
     if (!ref?.digest) return [];
     return [

@@ -124,7 +124,9 @@ test('a project with its own spec template exports in it, and builders are shown
   assert.match(readOut(ctx, 'out/spec.md'), /# Our format: Habit tracker\n\n\* How often a habit repeats:/);
   assert.doesNotMatch(agent.calls[0].prompt, /templateText/);
   await runBuild(ctx, { orders: ['form'] });
-  assert.match(agent.calls.at(-1).prompt, /## spec \(context only\)\n[\s\S]*# Our format: Habit tracker/);
+  // A builder gets its work orders, not the people's spec.
+  assert.doesNotMatch(agent.calls.at(-1).prompt, /## spec \(context only\)|# Our format: Habit tracker/);
+  assert.match(agent.calls.at(-1).prompt, /## work orders\n---\nid: form\n/);
 
   fs.rmSync(path.join(dir, '.playout', 'templates', 'ours.md'));
   await exportOutputs(open());

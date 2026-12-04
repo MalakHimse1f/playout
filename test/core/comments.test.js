@@ -155,12 +155,12 @@ test('the spec, the scenario and the work order show that a comment is open', ()
   const record = run(fixture(), say(on('screen', 'habit-detail'), 'Move it.', eng, { pin }));
   assert.match(renderSpec(record, project()), /## Open comments\n\n- Dev on the screen “One habit”, at “Add habit”: "Move it\."/);
   assert.match(renderFeature(record, project()), /Scenario: Looking back at a habit\n    # Open comment from Dev, at “Add habit”: Move it\./);
-  assert.match(renderOrder(record, project(), 'history'), /## Open comments\n\n- Dev on the screen “One habit”, at “Add habit”: "Move it\."/);
-  assert.doesNotMatch(renderOrder(record, project(), 'frequency'), /Open comments/);
+  assert.match(renderOrder(record, project(), 'history'), /## Still open\n\n- Dev on the screen “One habit”, at “Add habit”: "Move it\."/);
+  assert.doesNotMatch(renderOrder(record, project(), 'frequency'), /Still open/);
   assert.deepEqual(R.orderComments(record, record.stage.plan.orders.find((o) => o.id === 'missed-day')).map((c) => c.id), ['c1']);
-  // A question is already on its order, under "Open question".
+  // A question is itself a comment on its order, and is listed once, as the question.
   const asked = R.setOrderState(fixture(), 'history', 'question', agent, 'Which month first?').record;
-  assert.doesNotMatch(renderOrder(asked, project(), 'history'), /Open comments/);
+  assert.match(renderOrder(asked, project(), 'history'), /## Still open\n\n- Which month first\?\n\n## /);
 });
 
 const spot = (at, label, more = {}) => ({ x: 0.5, y: 0.25, label, at, ...more });
@@ -203,7 +203,7 @@ test('the exports name a pin on the words, under its scenario and on its work or
   const record = say(on('decision', 'history'), 'Say which month.', eng, { pin: wording })(fixture()).record;
   assert.match(renderSpec(record, project()), /## Open comments\n\n- Dev on “[^”]+”, at “The Given, as written”: "Say which month\."/);
   assert.match(renderFeature(record, project()), /Scenario: Looking back at a habit\n    # Open comment from Dev, at “The Given, as written”: Say which month\./);
-  assert.match(renderOrder(record, project(), 'history'), /## Open comments\n\n- Dev on “[^”]+”, at “The Given, as written”/);
+  assert.match(renderOrder(record, project(), 'history'), /## Still open\n\n- Dev on “[^”]+”, at “The Given, as written”/);
 });
 
 test('a screen comment is in the exports wherever it holds something, though the page writes it out once', () => {
@@ -216,5 +216,5 @@ test('a screen comment is in the exports wherever it holds something, though the
   assert.equal(renderFeature(record, project()).match(/# Open comment from Dev, at “Add habit”: Move it\./g).length, subjects.length);
   const held = record.stage.plan.orders.filter((o) => subjects.includes(o.scenario));
   assert.ok(held.length > 1);
-  for (const order of held) assert.match(renderOrder(record, project(), order.id), /## Open comments\n\n- Dev on the screen “One habit”/, order.id);
+  for (const order of held) assert.match(renderOrder(record, project(), order.id), /## Still open\n\n- Dev on the screen “One habit”/, order.id);
 });

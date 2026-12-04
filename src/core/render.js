@@ -263,7 +263,7 @@ function scenarioView(record, project, scenario, n) {
     setAside: names(decision.options.filter((o) => o !== option && o.id !== scenario.standIn)),
     by: choice?.by ?? '',
     on: choice ? day(choice.at) : '',
-    states: scenario.states.map((s) => ({ state: capitalize(s.s), text: oneLine(s.text) })),
+    states: scenario.states.map((s) => ({ state: capitalize(s.s), text: oneLine(s.text), ...(s.how === 'na' ? { na: true } : {}) })),
   };
 }
 
@@ -321,6 +321,12 @@ function settledList(record) {
     ...(decisions?.settled ?? []).filter((l) => !l.then),
     ...(ground?.conventions ?? []).map((c) => ({ ...c, source: c.ref ?? 'the project' })),
   ].map((l) => ({ text: oneLine(l.text), source: sourceWords(record, l.source), footing: l.footing }));
+  // Engineering's corrections to a rule, in the order they were made. A removed rule is gone.
+  for (const c of (record.corrections ?? []).filter((x) => x.field === 'rule')) {
+    const at = lines.findIndex((l) => l.text === oneLine(c.before));
+    if (at >= 0 && c.after) lines[at] = { ...lines[at], text: oneLine(c.after) };
+    else if (at >= 0) lines.splice(at, 1);
+  }
   return lines.filter((l, i) => lines.findIndex((x) => x.text === l.text) === i);
 }
 
@@ -494,7 +500,19 @@ export function renderSpec(record, project = {}, opts = {}) {
   const extraBlocks = [...RENDER_EXTENSIONS.values()]
     .flatMap((ext) => (typeof ext.specBlocks === 'function' ? [ext.specBlocks(record, project, context, opts)].flat() : []))
     .filter(Boolean);
-  return tidy([context.footing, kitLine(record), body, ...guarantees(template, body, context), ...extraBlocks, studioOutput(record, project).join('\n')].filter(Boolean).join('\n\n'));
+  return tidy([context.footing, kitLine(record), body, ...guarantees(template, body, context), ...extraBlocks, studioOutput(record, project).join('\n'), changesBlock(record)].filter(Boolean).join('\n\n'));
+}
+
+// Every correction since the slice was planned, newest first: the two versions, what changed, why and who asked.
+function changesBlock(record) {
+  const list = record.corrections ?? [];
+  if (!list.length) return '';
+  const where = (c) => (c.field === 'rule' ? 'Project rule' : `Work order ${c.order}`);
+  return ['## Changes', '', ...list.slice().reverse().map((c) => {
+    const reporter = record.reports?.[c.report]?.report?.by;
+    const asked = c.report ? ` Reported from a build${reporter ? ` by ${reporter}` : ''}.` : '';
+    return `- Version ${c.to}, from ${c.from}, ${day(c.at)}. ${where(c)}: ${changeWords(c)} Corrected by ${c.by}.${asked}`;
+  })].join('\n');
 }
 
 // ---------- .feature ----------
@@ -534,14 +552,14 @@ export function renderFeature(record, project = {}, opts = {}) {
 
 const section = (heading, lines) => (lines.length ? [`## ${heading}`, '', ...lines, ''] : []);
 
-function studioOutput(record, project, order) {
+function studioOutput(record, project, order, { lean = false } = {}) {
   const layout = record.stage.layout;
   if (!layout) return [];
   const { studio } = layout;
   const screens = layout.screens.filter((screen) => !order || order.screens.includes(screen.id));
   const parts = layout.parts.filter((part) => !order || order.parts.includes(part.id));
   const edits = (studio?.edits ?? []).filter((edit) => screens.some((screen) => screen.id === edit.screen));
-  const lines = edits.map((edit) => `${screens.find((screen) => screen.id === edit.screen).name}: ${describeEdit(edit, layout.parts)} (${edit.by})`);
+  const lines = edits.map((edit) => `${screens.find((screen) => screen.id === edit.screen).name}: ${describeEdit(edit, layout.parts)}${lean ? '' : ` (${edit.by})`}`);
   const report = studio?.check;
   if (!order && report) {
     lines.unshift(report.error ? 'Browser layout check did not finish.' : `Browser layout check measured ${report.states} states. ${report.issues.length} open issues.`);
@@ -552,10 +570,11 @@ function studioOutput(record, project, order) {
     const key = `${platform}/${part.id}`;
     const feature = studio?.components?.[key];
     const choice = feature ?? project.layoutComponents?.[key];
-    return choice?.approved ? [`${part.name} · ${PLATFORMS[platform]}: ${choice.name} · ${choice.builtWith} (${feature ? 'this feature' : 'whole app'}, ${choice.by})`] : [];
+    return choice?.approved ? [`${part.name} · ${PLATFORMS[platform]}: ${choice.name} · ${choice.builtWith}${lean ? '' : ` (${feature ? 'this feature' : 'whole app'}, ${choice.by})`}`] : [];
   }));
   const library = screens.flatMap((screen) => screenComponents(layout, screen).map((id) => `${screen.name}: ${componentLine(record, screen, id)}`));
-  return [...section('Layout adjustments', bullets(lines)), ...section('Screen components', bullets(library)), ...section('Component preferences', bullets(preferences))];
+  // A lean order names the picked components on its screens line.
+  return [...section('Layout adjustments', bullets(lines)), ...(lean ? [] : section('Screen components', bullets(library))), ...section('Component preferences', bullets(preferences))];
 }
 const bullets = (items) => items.map((item) => `- ${item}`);
 const confirmSection = (c) => section('For engineering to confirm', c.assumptions.length ? bullets(c.assumptions.map((a) => a.text)) : ['Nothing is assumed.']);
@@ -604,29 +623,51 @@ function ordersOf(record, project) {
   return { list, plan };
 }
 
-// What the program checks once an order is built.
-function checkLines(order, layout) {
-  const ids = order.parts.map((id) => `\`${id}\``).join(', ');
-  const captured = order.screens.map((id) => layout?.screens.find((s) => s.id === id)).filter(Boolean)
-    .map((s) => `Route \`${s.route}\` is captured in ${s.states.map((x) => `${x.target}/${x.state}`).join(', ')}`);
-  const lines = [...(ids ? [`Place each part id as an accessibility identifier: ${ids}`] : []), ...captured];
-  return bullets(lines.length ? lines : ['No part or screen to check. The lines under Done when are the check.']);
+// ---------- lean work orders ----------
+// An order says what the person should be able to do or see, and the real limits an agent cannot find out for
+// itself: the goal, Given, When, Then with its states, the drawn screens and their parts, what not to build, what is
+// still open and what changed. Files, waiting order, estimates, who confirmed what and why options were set aside
+// stay inside Playout. Platform defaults and rules the repository already holds are not repeated.
+
+/** The project's own rules: what the team or the brief stated. Platform practice and lines read from the repository are left out, since the agent gets those right or reads them itself. */
+export function projectRules(record) {
+  return settledList(record).filter((l) => l.footing === 'stated').map((l) => l.text);
 }
 
-// An order is read on its own and several are read together, so it asks only about what it builds on.
-// Its components are named by part: what each is built with stands under "Screens and parts". A rule the order
-// already lists under "Conventions to follow" (`listed`, their texts) is counted, not printed a second time.
-function orderAssumptions(record, order, parts, listed) {
-  const byConvention = new Set(conventionLines(record).map((l) => l.id));
-  const all = assumptions(record)
-    .filter((a) => a.kind !== 'component' && a.kind !== 'note' && !(byConvention.has(a.id) && a.id !== order.scenario))
-    .map((a) => ({ text: oneLine(a.text) }));
-  const lines = all.filter((a) => !listed.has(a.text));
-  const rules = all.length - lines.length;
-  if (rules) lines.push({ text: `${counted(rules, 'rule')} under "Conventions to follow" ${rules === 1 ? 'is' : 'are'} general practice, not stated by this project.` });
-  const own = parts.filter((p) => p.footing === 'assumed').map((p) => `\`${p.id}\``);
-  if (own.length) lines.push({ text: `The components marked assumed under "Screens and parts": ${own.join(', ')}` });
-  return lines;
+// "A test proves X" says how to prove a line, not what a person sees: the line keeps only X.
+const PROOF = /^(?:an?|the)\s+(?:unit\s+|ui\s+)?tests?\s+(?:proves?|shows?|checks?|confirms?)(?:\s+that)?\s+/i;
+export const observable = (line) => {
+  const text = oneLine(line);
+  return PROOF.test(text) ? capitalize(text.replace(PROOF, '')) : text;
+};
+
+// A part's component is named only when a person picked it, the repository has it, or the team's kit sets it.
+function namedComponent(record, part, binding) {
+  if (!binding) return '';
+  const fromRepo = record.stage.ground?.catalog?.some((e) => e.node === part.node && e.footing === 'read' && e.ref && e.built_with === part.built_with);
+  return fromRepo || part.library || record.kitWork?.status === 'approved' ? binding : '';
+}
+
+function pickedComponents(record, screen) {
+  const layout = record.stage.layout;
+  const picked = layout.studio?.library?.[screen.id] ?? {};
+  return screenComponents(layout, screen).filter((id) => picked[id]).map((id) => componentLine(record, screen, id)).filter(Boolean);
+}
+
+export const REPORT_FOLDER = '.playout/reports';
+
+function reportLines(order, version) {
+  return [
+    `Write a short file in \`${REPORT_FOLDER}/\` with these lines, then go on with the rest, or stop if the order cannot be built without it:`,
+    '',
+    '```',
+    `order: ${order.id}`,
+    `spec: ${version}`,
+    'line: the line, copied as written',
+    'happened: what you found',
+    'fix: what it should say, if you know',
+    '```',
+  ];
 }
 
 export function renderOrder(record, project = {}, orderId, opts = {}) {
@@ -637,73 +678,76 @@ export function renderOrder(record, project = {}, orderId, opts = {}) {
   const c = contextOf(record, project, opts);
   const { order, scenario } = item;
   const layout = record.stage.layout;
-  const inline = (values) => `[${values.join(', ')}]`;
-  const front = [
-    '---',
-    `id: ${order.id}`,
-    `title: ${JSON.stringify(order.title)}`,
-    `feature: ${JSON.stringify(record.title)}`,
-    'slice: 1',
-    `kind: ${order.kind}`,
-    ...(scenario ? [`scenario: ${scenario.id}`] : []),
-    `status: ${item.state}`,
-    `estimate: ${order.est}`,
-    `unit: ${project.unit ?? 'days'}`,
-    `can_take: ${order.owner}`,
-    `blocked_by: ${inline(item.blockedBy.map((b) => b.id))}`,
-    `parallel_with: ${inline(item.parallelWith)}`,
-    'touches:',
-    ...order.touches.map((t) => `  - ${JSON.stringify(t)}`),
-    `screens: ${inline(order.screens)}`,
-    `parts: ${inline(order.parts)}`,
-    `spec_version: ${item.version}`,
-    '---',
-  ];
+  const front = ['---', `id: ${order.id}`, `feature: ${JSON.stringify(record.title)}`, `spec_version: ${item.version}`, '---'];
   const view = scenario && scenarioView(record, project, scenario, 1);
   const criteria = view
-    ? [`Given ${view.givenClause}`, `When ${view.whenClause}`, `Then ${view.thenClause}`,
-      ...(view.source ? ['', `By convention: ${view.source}.`] : [])]
-    : ['This is enabling work. It has no scenario of its own; the orders that wait for it do.'];
-  const screens = order.screens.map((id) => layout?.screens.find((s) => s.id === id)).filter(Boolean)
-    .map((s) => `Screen ${s.name} (\`${s.route}\`)`);
-  const placed = order.parts.map((id) => layout?.parts.find((p) => p.id === id)).filter(Boolean);
-  const parts = placed.map((p) => {
-    const builtWith = c.parts.find(({ id }) => id === p.id)?.builtWith;
-    return `\`${p.id}\` ${p.name}${builtWith ? ` (${builtWith})` : ''} (${p.footing})`;
+    ? [`Given ${view.givenClause}`, `When ${view.whenClause}`, `Then ${view.thenClause}`]
+    : ['Enabling work: the orders after it carry the scenarios.'];
+  const screens = order.screens.map((id) => layout?.screens.find((s) => s.id === id)).filter(Boolean);
+  const screenLines = screens.map((s) => {
+    const poses = s.states.map((x) => `${x.target}/${x.state}`).join(', ');
+    const picked = pickedComponents(record, s);
+    return `${s.name}: route \`${s.route}\`, in ${poses}${picked.length ? `. Uses ${picked.join(', ')}` : ''}`;
   });
-  const scope = forAgent ? 'Say why in your build report, or stop and ask.' : 'Say why in the pull request, or stop and ask.';
+  const placed = order.parts.map((id) => layout?.parts.find((p) => p.id === id)).filter(Boolean);
+  const partLines = placed.map((p) => {
+    const named = namedComponent(record, p, c.parts.find(({ id }) => id === p.id)?.builtWith);
+    return `\`${p.id}\` ${p.name}${named ? ` (${named})` : ''}`;
+  });
+  const later = (name) => `${name} (later)`;
+  const dont = [...order.dont, ...(scenario?.option
+    ? decisionOf(record, scenario.id).options.filter((o) => o.id !== scenario.option && !against(decisionOf(record, scenario.id), scenario.option, o))
+      .map((o) => (o.id === scenario.standIn ? later(o.name) : o.name))
+    : [])];
+  const open = [
+    ...(item.question ? [item.question] : []),
+    // The question is itself a comment on the order, and is printed above.
+    ...orderComments(record, order).filter((x) => !(x.on.kind === 'order' && x.text === item.question))
+      .map((x) => `${x.author} on ${aboutWords(record, x)}: "${oneLine(x.text)}"`),
+  ];
+  const changed = orderChanges(record, order.id);
+  const rules = forAgent ? [] : projectRules(record);
   const body = [
-    c.footing,
-    '',
-    ...(kitLine(record) ? [kitLine(record), ''] : []),
+    ...(kitLabel(record.kitWork) ? [`Component kit: ${kitLabel(record.kitWork)}`, ''] : []),
     `# ${order.title}`,
     '',
-    `Build this one ${c.words.order} in ${project.name ?? record.title}, and nothing else.${forAgent ? '' : ' One pull request.'}`,
+    `Build this in ${project.name ?? record.title}, and nothing else.`,
     '',
-    ...(item.personBecause ? [`A person starts this one: ${item.personBecause}.`, ''] : []),
-    ...(view?.standIn ? [`This is a stand-in. Keep it simple. ${view.fullName} waits in ${c.words.slice} 2.`, ''] : []),
-    ...(item.question ? section('Open question', [item.question]) : []),
-    // The question is itself a comment on the order, and is printed above.
-    ...section('Open comments', orderComments(record, order)
-      .filter((x) => !(x.on.kind === 'order' && x.text === item.question))
-      .map((x) => `- ${x.author} on ${aboutWords(record, x)}: "${oneLine(x.text)}"`)),
+    ...(view?.standIn ? [`Keep it simple: ${view.fullName} comes later.`, ''] : []),
+    ...section('Changed since you last saw it', bullets(changed)),
+    ...section('Still open', bullets(open)),
     ...section('Goal', [order.goal]),
-    ...section('Acceptance criteria', criteria),
-    ...section('States', bullets(view ? view.states.map((s) => `${s.state}: ${s.text}`) : [])),
-    ...section('Screens and parts', bullets([...screens, ...parts])),
-    ...studioOutput(record, project, order),
-    ...section('Files', [...bullets(order.touches), '', `A change outside this list is scope drift. ${scope}`]),
-    ...section('Waits for', bullets(item.blockedBy.map((b) => `${b.id}: ${b.why}`))),
-    ...section('Conventions to follow', bullets(c.settled.map((s) => s.text))),
-    // A scenario's Then can name a part that another order builds: the pane order of a wide state, for one.
-    ...section('Do not build', item.doNotBuild.length ? [...bullets(item.doNotBuild), '', 'This list wins over the acceptance criteria and the states above: another work order builds those parts, or they are out of scope.'] : []),
+    ...section('Given, When, Then', criteria),
+    // A state that does not apply is said once, in the spec, for people.
+    ...section('States', bullets(view ? view.states.filter((s) => !s.na).map((s) => `${s.state}: ${s.text}`) : [])),
+    ...section('Screens', [
+      ...(screenLines.length && !forAgent ? [`Each drawing is \`../wires/<screen>__<target>__<state>.png\`, beside this folder.`, ''] : []),
+      ...bullets(screenLines),
+    ]),
+    ...section('Parts', partLines.length ? ['Give each part its id as its accessibility identifier.', '', ...bullets(partLines)] : []),
+    ...studioOutput(record, project, order, { lean: true }),
+    ...section('Do not build', dont.length ? [...bullets(dont), '', 'This list wins over the lines above.'] : []),
     ...section('Stop and ask a person when', bullets(order.stop)),
-    ...section('Done when', bullets(order.done)),
-    ...confirmSection({ assumptions: orderAssumptions(record, order, placed, new Set(c.settled.map((s) => s.text))) }),
-    ...[...RENDER_EXTENSIONS.values()].flatMap((ext) => (typeof ext.orderSections === 'function' ? ext.orderSections(record, project, item, c, opts) ?? [] : [])),
-    ...section('Check', checkLines(order, layout)),
+    ...section('Done when', bullets(order.done.map(observable))),
+    ...[...RENDER_EXTENSIONS.values()].flatMap((ext) => (typeof ext.orderSections === 'function' ? ext.orderSections(record, project, item, c, { ...opts, lean: true }) ?? [] : [])),
+    ...section('Project rules', bullets(rules)),
+    ...(forAgent ? [] : section('If a line here is wrong or cannot work', reportLines(order, item.version))),
   ];
   return tidy([...front, '', ...body].join('\n'));
+}
+
+/** What changed in an order since it was last built: accepted corrections that reopened it. */
+export function orderChanges(record, orderId) {
+  const ids = record.orders?.[orderId]?.changes ?? [];
+  return (record.corrections ?? []).filter((x) => ids.includes(x.id)).map(changeWords);
+}
+
+/** One correction in plain words: what the line said, what it says now, and why. */
+export function changeWords(x) {
+  const why = x.why ? ` ${capitalize(oneLine(x.why)).replace(/([^.])$/, '$1.')}` : '';
+  if (!x.after) return `Removed: "${oneLine(x.before)}".${why}`;
+  if (!x.before) return `Added: "${oneLine(x.after)}".${why}`;
+  return `"${oneLine(x.before)}" now reads "${oneLine(x.after)}".${why}`;
 }
 
 // ---------- backlog.json ----------

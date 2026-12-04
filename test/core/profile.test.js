@@ -346,7 +346,8 @@ test('readyCheck passes disclosed component assumption alone, blocks pending vis
     pinned.profileRef = profileRefFor(profile, used);
     assert.match(renderSpec(pinned, project), new RegExp(profile.digest));
     const firstOrderId = pinned.stage.plan.orders[0].id;
-    assert.match(renderOrder(pinned, project, firstOrderId), new RegExp(`playout://profile/${profile.digest}`));
+    // A work order does not hand the agent the whole stack: the profile stays with the spec and the brief.
+    assert.doesNotMatch(renderOrder(pinned, project, firstOrderId), new RegExp(profile.digest));
     assert.equal(renderBacklog(pinned, project).profile.digest, profile.digest);
     assert.match(renderBrief(pinned, project), new RegExp(`playout://profile/${profile.digest}`));
   } finally {

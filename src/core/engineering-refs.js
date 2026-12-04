@@ -884,6 +884,12 @@ export const engineeringRenderExtension = {
     const stop = record.orders?.[item.order.id];
     const unit = project?.unit ?? 'days';
     const lines = [];
+    if (opts?.lean) {
+      if (stop?.state === 'question' && stop.kind === 'engineering') lines.push('## Engineering question', '', `- ${stop.question}`, '');
+      const leanRefs = refs.map((r) => `- ${r.title || r.question}${r.status === 'decided' ? '' : ' (still open)'}${r.link ? `: ${r.link}` : ''}`);
+      if (leanRefs.length) lines.push('## Engineering records', '', ...leanRefs, '');
+      return lines;
+    }
     if (stop?.state === 'question' && stop.kind === 'engineering') {
       lines.push('## Engineering stop', '', `- Owner: ${stop.owner}. Question: ${stop.question}`, '');
     }

@@ -89,7 +89,38 @@ export function templateMissing(project) {
 // ---------- reading the record ----------
 
 export const allFacts = (record) => record.stage.facts?.facts ?? [];
-export const planOrders = (record) => record.stage.plan?.orders ?? [];
+export const planOrders = (record) => correctedOrders(record.stage.plan?.orders ?? [], record.corrections);
+
+// A person's correction to a line of a work order. The plan as the agent wrote it stays as it was; a correction is a
+// layer over it, matched by the line it replaces, so a line that is no longer there is simply not changed.
+export const ORDER_FIELDS = ['title', 'goal', 'done', 'dont', 'stop'];
+export const sameLine = (a, b) => String(a ?? '').replace(/\s+/g, ' ').trim() === String(b ?? '').replace(/\s+/g, ' ').trim();
+const correctedCache = new WeakMap();
+function correctedOrders(orders, corrections) {
+  const own = (corrections ?? []).filter((c) => c.order && ORDER_FIELDS.includes(c.field));
+  if (!own.length) return orders;
+  const cached = correctedCache.get(corrections);
+  if (cached?.orders === orders) return cached.result;
+  const result = orders.map((order) => {
+    const mine = own.filter((c) => c.order === order.id);
+    if (!mine.length) return order;
+    const next = { ...order, done: [...order.done], dont: [...order.dont], stop: [...order.stop] };
+    for (const c of mine) {
+      if (c.field === 'title' || c.field === 'goal') {
+        if (c.after) next[c.field] = c.after;
+        continue;
+      }
+      const list = next[c.field];
+      const at = c.before ? list.findIndex((line) => sameLine(line, c.before)) : -1;
+      if (at >= 0 && c.after) list[at] = c.after;
+      else if (at >= 0) list.splice(at, 1);
+      else if (!c.before && c.after) list.push(c.after);
+    }
+    return next;
+  });
+  correctedCache.set(corrections, { orders, result });
+  return result;
+}
 
 /** Decisions from the decisions stage, plus what settled versions added later. */
 export function allDecisions(record) {
@@ -1155,6 +1186,7 @@ export const specVersion = (record) => {
   const values = scenarios(record, 1).map((s) => [s.id, s.option ?? null, s.given, s.when, s.then, s.states]);
   if (record.targets?.length) values.push(['targets', record.targets]);
   if (record.notes?.length) values.push(['notes', record.notes.map((n) => [n.on.ref, n.pin?.part ?? null, n.text])]);
+  if (record.corrections?.length) values.push(['corrections', record.corrections.map((c) => [c.order ?? null, c.field, c.before, c.after])]);
   if (studio?.edits?.length || Object.keys(studio?.components ?? {}).length) values.push([studio.edits ?? [], studio.components ?? {}]);
   const library = record.stage.layout?.screens.flatMap((screen) => {
     const ids = screenComponents(record.stage.layout, screen);
@@ -1781,12 +1813,14 @@ function requeue(record, except) {
     const parent = orders.find((o) => o.id === id);
     return stateOf(id) === 'question' || (parent && questioned(parent, seen));
   });
+  // What changed in an order since it was last built stays with it until it is built again.
+  const set = (id, entry) => { record.orders[id] = record.orders[id]?.changes ? { ...entry, changes: record.orders[id].changes } : entry; };
   for (const order of orders) {
     const state = stateOf(order.id) ?? 'draft';
     if (order.id === except || state === 'done' || state === 'question' || setHold(record.orders[order.id])) continue;
-    if (questioned(order)) record.orders[order.id] = { state: 'held' };
-    else if (isReleased(record)) record.orders[order.id] = { state: order.waits.every((id) => stateOf(id) === 'done') ? 'ready' : 'waiting' };
-    else if (state === 'held') record.orders[order.id] = { state: record.handoff ? 'waiting' : 'draft' };
+    if (questioned(order)) set(order.id, { state: 'held' });
+    else if (isReleased(record)) set(order.id, { state: order.waits.every((id) => stateOf(id) === 'done') ? 'ready' : 'waiting' });
+    else if (state === 'held') set(order.id, { state: record.handoff ? 'waiting' : 'draft' });
   }
 }
 
@@ -1944,11 +1978,13 @@ export function setOrderState(record, orderId, state, who, question, measurement
   };
   return operate(record, who, 'order-state', args, (next) => {
     const before = next.orders[orderId]?.state ?? 'draft';
+    const changes = state === 'done' ? null : next.orders[orderId]?.changes;
     next.orders[orderId] = {
       state,
       ...(state === 'question' ? { question } : {}),
       ...(state === 'held' ? { by: who.by } : {}),
       ...(actual ? { actual } : {}),
+      ...(changes?.length ? { changes } : {}),
     };
     if (actual) {
       next.sizingRuns ??= [];

@@ -57,7 +57,10 @@ test('arrangements preserve same_as drawings and are part of the spec and work o
   assert.match(renderSpec(next, project), /## Layout adjustments[\s\S]*Mira/);
   assert.match(renderBrief(next, project), /## Layout adjustments[\s\S]*Mira/);
   const order = next.stage.plan.orders.find((item) => item.screens.includes('today'));
-  assert.match(renderOrder(next, project, order.id, { forAgent: true }), /## Layout adjustments[\s\S]*Mira/);
+  // The agent gets the adjustment, not who made it.
+  const forAgent = renderOrder(next, project, order.id, { forAgent: true });
+  assert.match(forAgent, /## Layout adjustments\n\n- Today: /);
+  assert.doesNotMatch(forAgent, /Mira/);
 });
 
 test('an open measured issue blocks readiness and a feature component takes precedence', () => {

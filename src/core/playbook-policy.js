@@ -1339,6 +1339,18 @@ export function playbookRenderExtension() {
       const effectiveProject = R.settingsForSlice(record, project, opts);
       const playbook = R.effectivePlaybook(record, effectiveProject, opts);
       const out = [];
+      if (opts?.lean) {
+        // Only what a builder reads and a person filled in. Departures and empty slots stay with people.
+        const answers = R.slotAnswers(record);
+        const rows = applicableSlotsFor(record, playbook)
+          .filter((e) => e.scopeId === 'slice-1' || e.scopeId === item.scenario?.id)
+          .filter(({ slot }) => (slot.readers ?? ['all']).some((r) => r === 'all' || r === 'engineering'))
+          .flatMap(({ slot, scopeId }) => {
+            const ans = answers[slotAnswerKey(slot.id, scopeId)];
+            return ans && ans.refKind !== 'na' ? [`- ${slot.label}: ${ans.value}`] : [];
+          });
+        return rows.length ? ['## Details', '', ...rows, ''] : [];
+      }
       const expected = applicableSlotsFor(record, playbook)
         .filter((e) => e.scopeId === 'slice-1' || e.scopeId === item.scenario?.id);
       if (expected.length) {

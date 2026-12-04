@@ -372,7 +372,9 @@ const INPUTS = {
       block('routes (every one must work in demo mode)', layout.screens.map((s) => `${s.id} ${s.route}`).join('\n')),
       block('flows (the taps that lead to and from these screens)', layout.flows.filter((f) => screens.includes(f.from) || screens.includes(f.to))),
       block('fixture', layout.fixture),
-      block('spec (context only)', core.renderSpec(record, project.settings)),
+      // Stated once for every order. Platform practice and the repository's own rules are not repeated.
+      core.projectRules(record).length ? block('project rules (for every order)', core.projectRules(record).map((r) => `- ${r}`).join('\n')) : null,
+      block('a line that is wrong or cannot work', `Write a short file in \`${core.REPORT_FOLDER}/\` with the lines "order:", "spec:" (the order's spec_version), "line:" (copied as written), "happened:" and "fix:". Then go on with the rest, or stop if the order cannot be built without it. A person corrects the line.`),
       extra.findings ? block('review findings to fix now', extra.findings) : null,
       extra.checkFailures ? block('Playout check failures to fix now', extra.checkFailures) : null,
     ];
@@ -386,7 +388,7 @@ const INPUTS = {
       block('screens', screensOf(layout, null, { drawn: true })),
       block('parts', each(layout.parts, ['id', 'name', 'node'])),
       block('fixture', layout.fixture),
-      block('work orders', each(need(record, 'plan').orders, ['id', 'title', 'goal', 'screens', 'parts', 'done'])),
+      block('work orders', each((need(record, 'plan'), core.planOrders(record)), ['id', 'title', 'goal', 'screens', 'parts', 'done'])),
       block('checks', extra.checks),
       block('parts_report', extra.parts),
       block('shots', extra.shots),

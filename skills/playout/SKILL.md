@@ -28,6 +28,15 @@ The command is `playout`. If it is not on the PATH, use `node "<PLAYOUT_DIR>/bin
 - Do not run `playout run --auto` unless the user asks for an unattended run.
 - If `playout providers` shows no signed-in agent tool, say which ones Playout can use (Claude Code, Codex, any ACP agent) and stop.
 
+## Building from a work order without Playout
+Exported work orders are in `<project>/.playout/features/<feature id>/out/orders/`, one file each, with drawings in `out/wires/`. An order says what a person should be able to do and see. How to build it is yours to choose.
+
+If a line of an order is wrong or cannot work (a "Done when" line no code can meet, a part the platform does not have, a rule the repository contradicts), do not edit the order or the spec. Report it, then go on with the rest, or stop if the order cannot be built without that line:
+- `playout report "<project>" --order <id> --spec <spec_version> --line "<the line, copied as written>" --happened "<what you found>" --fix "<what it should say>"`
+- Without the command, write a file in `<project>/.playout/reports/` (any name ending in `.md`) with the lines `order:`, `spec:`, `line:`, `happened:` and `fix:`. Each order ends with the same lines filled in.
+
+Playout does not need to be running. A person sees the report on that line, corrects it or says why it stays, and the next agent is told what changed.
+
 ## Later, when the user comes back
 - "Build the work orders": `playout build "<project>" <feature id>`, then `playout review "<project>" <feature id>`, and report what the checks say.
 - "Export the spec": `playout export "<project>" <feature id>`; the files are in `<project>/.playout/features/<feature id>/out/`.

@@ -186,57 +186,63 @@ test('.feature', () => {
   holdsEveryScenario(out, r);
 });
 
-test('a work order', () => {
+test('a lean work order: what to build and what to leave, not how', () => {
   const out = renderOrder(record(), project(), 'missed-day');
   const [, front, body] = out.split(/^---$/m);
-  assert.match(front, /id: missed-day\n/);
-  assert.match(front, /status: draft\nestimate: 1\.5\nunit: days\ncan_take: person\nblocked_by: \[week-boundary\]\nparallel_with: \[check-in, avoid-logging, history\]/);
-  assert.match(front, new RegExp(`spec_version: ${R.specVersion(record())}`));
-  assert.equal(body.trim().split('\n')[0], FOOTING);
-  assert.match(body, /A person starts this one: it touches data-model\./);
-  assert.match(body, /Given a person building habits has a streak of nine days/);
-  assert.match(body, /## Waits for\n\n- week-boundary: it must be merged first/);
-  // An option the chosen one builds on is not read as "leave its part out".
-  assert.match(body, /## Do not build\n\n- Buying extra free misses\n- Streak resets \(decided against: the chosen “One free miss” builds on it\)/);
-  assert.match(renderSpec(record(), project()), /- Streak resets: decided against, [^\n]+ \(the chosen “One free miss” builds on it\)\n/);
-  assert.match(renderSpec(record(), project()), /- Every few days: decided against, [^\n(]+\n/);
-  assert.match(body, /## For engineering to confirm/);
-  assert.match(renderOrder(record(), project(), 'app-shell'), /This is enabling work/);
+  assert.equal(front, `\nid: missed-day\nfeature: "Habit tracker"\nspec_version: ${R.specVersion(record())}\n`);
+  assert.match(body, /^\n+# One missed day keeps the streak\n\nBuild this in Habit tracker, and nothing else\./);
+  assert.match(body, /## Given, When, Then\n\nGiven a person building habits has a streak of nine days\nWhen /);
+  assert.match(body, /## States\n\n- Empty: A new habit shows a streak of zero\.\n\n/, 'a state that does not apply is left out');
+  // An option the chosen one builds on is part of what is built, so it is not under "Do not build"; why the others
+  // were set aside stays with people.
+  assert.match(body, /## Do not build\n\n- Buying extra free misses\n\nThis list wins over the lines above\./);
+  assert.doesNotMatch(body, /Streak resets|decided against/);
+  for (const people of [FOOTING, 'A person starts', 'estimate', 'can_take', 'blocked_by', '## Waits for', '## Files', 'scope drift',
+    'For engineering to confirm', '## Conventions to follow', 'By convention:', '(assumed)', 'parallel_with']) {
+    assert.ok(!out.includes(people), people);
+  }
+  assert.match(renderOrder(record(), project(), 'app-shell'), /Enabling work: the orders after it carry the scenarios\./);
   assert.throws(() => renderOrder(record(), project(), 'nothing'), /no work order/);
 });
 
-test('an order asks only about what it builds on', () => {
-  const asked = (id) => renderOrder(record(), project(), id).split('## For engineering to confirm')[1].split('## Check')[0];
-  const history = asked('history');
-  assert.match(history, /- Navigation: Tab bar with two places/);
-  assert.match(history, /- The components marked assumed under "Screens and parts": `streak-stat`, `history-month`/);
-  assert.doesNotMatch(history, /LazyVGrid|Toolbar|Check off a habit/);
-  assert.match(asked('check-in'), /- Check off a habit for today/);
-  // A rule already printed under "Conventions to follow" is counted, not printed again.
-  const whole = renderOrder(record(), project(), 'history');
-  const conventions = whole.split('## Conventions to follow')[1].split('\n## ')[0].split('\n').filter((l) => l.startsWith('- '));
-  assert.ok(conventions.length > 0);
-  for (const line of conventions) assert.ok(!history.includes(line), line);
-  assert.match(history, /- \d+ rules? under "Conventions to follow" (is|are) general practice, not stated by this project\./);
-  assert.match(whole, /## Do not build\n\n(- [^\n]+\n)+\nThis list wins over the acceptance criteria and the states above/);
-  const bare = record();
-  bare.stage.plan.orders[0].parts = [];
-  assert.doesNotMatch(renderOrder(bare, project(), 'app-shell'), /components marked assumed/);
-});
-
-test('an order ends with what is checked', () => {
+test('an order says where its screens are drawn and which ids its parts take', () => {
   const out = renderOrder(record(), project(), 'check-in');
-  assert.match(out, /Then the row shows a check, and tapping the circle again removes it\n\nBy convention: common to habit trackers\./);
-  assert.ok(out.endsWith('## Check\n\n- Place each part id as an accessibility identifier: `habit-row`, `check-toggle`\n- Route `/today` is captured in iphone/portrait, duo/closed, duo/open-landscape\n'));
-  const r = record();
-  Object.assign(r.stage.plan.orders[0], { screens: [], parts: [] });
-  assert.match(renderOrder(r, project(), 'app-shell'), /## Check\n\n- No part or screen to check\./);
+  assert.match(out, /## Screens\n\nEach drawing is `\.\.\/wires\/<screen>__<target>__<state>\.png`, beside this folder\.\n\n- Today: route `\/today`, in iphone\/portrait, duo\/closed, duo\/open-landscape\n/);
+  assert.match(out, /## Parts\n\nGive each part its id as its accessibility identifier\.\n\n- `habit-row` [^\n(]+\n- `check-toggle` [^\n(]+\n/);
+  // The agent is given the drawings themselves in a build, so the file names are left out there.
+  assert.doesNotMatch(renderOrder(record(), project(), 'check-in', { forAgent: true }), /\.\.\/wires/);
 });
 
-test('an order that shares a file says which', () => {
+test('a component is named only when a person picked it, the repository has it, or the team kit sets it', () => {
+  const r = record();
+  const part = r.stage.layout.parts.find((p) => p.id === 'check-toggle');
+  assert.doesNotMatch(renderOrder(r, project(), 'check-in'), /`check-toggle` [^\n]*\(/, 'an assumed component is not printed');
+  r.stage.ground.catalog.push({ node: part.node, name: 'Check', built_with: 'CheckButton', kind: 'custom', footing: 'read', ref: 'App/CheckButton.swift' });
+  part.built_with = 'CheckButton';
+  assert.match(renderOrder(r, project(), 'check-in'), /`check-toggle` [^\n]*\(CheckButton\)/, 'one the repository has is');
+});
+
+test('"Done when" says what a person can see, not the test that proves it', () => {
+  const r = record();
+  r.stage.plan.orders.find((o) => o.id === 'check-in').done = ['A test proves that a second tap clears the check.', 'The row shows a check.'];
+  assert.match(renderOrder(r, project(), 'check-in'), /## Done when\n\n- A second tap clears the check\.\n- The row shows a check\.\n/);
+});
+
+test('files and the waiting order stay inside Playout, for scheduling', () => {
   const r = record();
   r.stage.plan.orders.find((o) => o.id === 'history').touches = ['App/Today/AvoidSection.swift'];
-  assert.match(renderOrder(r, project(), 'history'), /- avoid-logging: both change App\/Today\/AvoidSection\.swift/);
+  const out = renderOrder(r, project(), 'history');
+  assert.doesNotMatch(out, /AvoidSection|avoid-logging|week-boundary/);
+  assert.deepEqual(renderBacklog(r, project()).work_orders.find((o) => o.id === 'history').touches, ['App/Today/AvoidSection.swift']);
+});
+
+test('project rules: only what the project stated, once for a build, and in an order read on its own', () => {
+  const order = renderOrder(record(), project(), 'history');
+  assert.match(order, /## Project rules\n\n- Habits stay on this device\.\n\n/);
+  for (const general of ['The app opens on the habits due today', 'Deleting a habit asks for confirmation first']) assert.ok(!order.includes(general), general);
+  assert.doesNotMatch(renderOrder(record(), project(), 'history', { forAgent: true }), /## Project rules/);
+  assert.match(order, /## If a line here is wrong or cannot work\n\nWrite a short file in `\.playout\/reports\/`[\s\S]*order: history\nspec: [0-9a-f]+\nline: /);
+  assert.doesNotMatch(renderOrder(record(), project(), 'history', { forAgent: true }), /If a line here is wrong/);
 });
 
 test('backlog.json', () => {
