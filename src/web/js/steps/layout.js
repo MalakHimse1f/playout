@@ -481,7 +481,7 @@ export default {
         mode = 'board';
         canvas = createCanvas({
           ctx, prefs,
-          tools: [h('button.btn.sm', { type: 'button', onclick: () => library() }, 'Component library')],
+          tools: [{ label: 'Component library', on: () => library() }],
           onSelect: selected,
           onPart: (id) => inspector.pin(id),
           onHover: (id) => inspector.hover(id),

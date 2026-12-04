@@ -29,6 +29,7 @@ const PT = 19.65;    // points in one em of a frame
 const STEP = 1.3;    // one press of zoom
 const PAIR = 1.4;    // em between two pictures of one frame
 const EVERY = '*';   // every target pose of a device side by side, or every state of a page one under another
+const NARROW = 640;  // below this the canvas is on a phone: one row of controls, and a page fills the canvas height
 
 const arrive = spring(150, 17);
 // What each frame shows. The drawing takes comments; a screenshot of the built app does not.
@@ -44,6 +45,7 @@ const keyOf = ({ screen, target, state }) => `${screen}|${target}/${state}`;
 const countTag = (n, title) => (n ? h('span.dc-badge.ly-cnt', { title }, icon('doc'), String(n)) : null);
 
 /**
+ * tools: [{ label, on }]: more ways in from the bar, like the component library.
  * createCanvas({ ctx, prefs, tools, onSelect(sel | null), onPart(partId), onHover(partId | null), onEnd(), onUpdate() })
  * prefs (kept by the step for the feature): { shown: Set | null, pages: Set | null, pose: Map, show, state: Map, zoom }
  * data = { layout, all (the target poses), files, index, view, pages, scenario, threads (pinned comments) }
@@ -65,13 +67,16 @@ export function createCanvas({ ctx, prefs, tools = [], onSelect, onPart, onHover
   const pageBtn = h('button.btn.sm.ly-devpick.ly-pagepick', { type: 'button', attrs: { 'aria-haspopup': 'dialog' }, onclick: () => pagesMenu() });
   const showHold = h('span.ly-showw');
   const guideBtn = h('button.btn.sm.ly-guides', { type: 'button', title: 'Safe areas and reserved regions (G)', attrs: { 'aria-pressed': 'false' }, onclick: toggleGuides }, 'Guides');
-  const pct = h('button.ly-pct', { type: 'button', title: 'Fit the devices to the width (0)', onclick: () => setZoom(1) });
+  const pct = h('button.ly-pct', { type: 'button', title: 'Fit the devices to the canvas (0)', onclick: () => setZoom(1) });
   const out = h('button.ly-zb', { type: 'button', attrs: { 'aria-label': 'Zoom out' }, title: 'Zoom out (-)', onclick: () => setZoom(prefs.zoom / STEP) }, '−');
   const inn = h('button.ly-zb', { type: 'button', attrs: { 'aria-label': 'Zoom in' }, title: 'Zoom in (+)', onclick: () => setZoom(prefs.zoom * STEP) }, icon('plus'));
   const zoomGroup = h('div.ly-zoom', { attrs: { role: 'group', 'aria-label': 'Zoom' } }, out, pct, inn);
   const replay = libraryReplay(() => playLibraryEntries(body));
   const chips = h('div.ly-chips');
-  const bar = h('div.ly-bar', devBtn, pageBtn, showHold, guideBtn, ...tools, replay, chips, zoomGroup);
+  const toolBtns = tools.map((t) => h('button.btn.sm.ly-tool', { type: 'button', onclick: t.on }, t.label));
+  // On a phone, what each frame shows, the guides and the tools are one menu, so the controls stay one row.
+  const viewBtn = h('button.btn.sm.ly-devpick.ly-viewpick', { type: 'button', attrs: { 'aria-haspopup': 'dialog' }, onclick: () => viewMenu() }, h('span.ly-devk', 'View'), icon('chev'));
+  const bar = h('div.ly-bar', devBtn, pageBtn, viewBtn, showHold, guideBtn, ...toolBtns, replay, chips, zoomGroup);
   const issueHold = h('div.lc-hold', { hidden: true });
 
   const heads = h('div.ly-cols');
@@ -197,6 +202,29 @@ export function createCanvas({ ctx, prefs, tools = [], onSelect, onPart, onHover
       paint();
       return list;
     }, { align: 'start', cls: 'pk-pop', minWidth: 280 });
+  }
+
+  /** On a phone: what each frame shows, the guides, and the tools of the bar, in one menu. */
+  function viewMenu() {
+    popover(viewBtn, (close) => {
+      const check = (row, on) => { row.classList.toggle('on', on); row.setAttribute('aria-checked', String(on)); clear(row.querySelector('.pk-on'), on ? icon('ok') : null); };
+      const showRows = SHOWS.map((x) => {
+        const row = h('button.pk-o', { type: 'button', attrs: { role: 'menuitemradio' },
+          onclick: () => { setShow(x.id); showRows.forEach((r, i) => check(r, SHOWS[i].id === prefs.show)); } },
+        h('span.pk-on'), h('span.pk-n', x.name));
+        check(row, prefs.show === x.id);
+        return row;
+      });
+      const guides = h('button.pk-o', { type: 'button', title: 'Safe areas and reserved regions (G)', attrs: { role: 'menuitemcheckbox' },
+        onclick: () => { toggleGuides(); check(guides, Boolean(prefs.guides)); } },
+      h('span.pk-on'), h('span.pk-n', 'Guides'), h('small', 'Safe areas and reserved regions'));
+      check(guides, Boolean(prefs.guides));
+      const more = [...tools, ...(replay.hidden ? [] : [{ label: 'Replay entry', on: () => replay.click() }])];
+      return h('div.pk-list.ly-viewmenu', { attrs: { role: 'group', 'aria-label': 'View' } },
+        h('div.pk-g', 'Each frame shows'), showRows,
+        h('div.pk-g', 'On the drawings'), guides,
+        more.length ? [h('div.pk-g', 'More'), more.map((t) => h('button.pk-o', { type: 'button', onclick: () => { close(); t.on(); } }, h('span.pk-on'), h('span.pk-n', t.label)))] : null);
+    }, { align: 'start', cls: 'pk-pop', minWidth: 240 });
   }
 
   /** The pages on the canvas: every page, or only the ones picked. */
@@ -553,13 +581,22 @@ export function createCanvas({ ctx, prefs, tools = [], onSelect, onPart, onHover
   }
 
   // ---------- scale ----------
+  const narrow = () => el.clientWidth > 0 && el.clientWidth < NARROW;
   function fitted() {
     const width = scroll.clientWidth, height = scroll.clientHeight;
     const cols = columns();
     if (!width || !cols.length) return 8;
     const sizes = cols.map(sizeOf);
-    let fit = (width - PAD * 2 - GAP * (sizes.length - 1)) / sizes.reduce((a, s) => a + s.w, 0);
-    fit = Math.min(fit, Math.max(MIN_EM, (height - 150) / Math.max(...sizes.map((s) => s.h))) * 1.25);
+    const across = (width - PAD * 2 - GAP * (sizes.length - 1)) / sizes.reduce((a, s) => a + s.w, 0);
+    const tallest = Math.max(...sizes.map((s) => s.h));
+    let fit;
+    if (narrow()) {
+      // On a phone, fitting every device across leaves a strip too small to read. A page fills the height under the
+      // device heads instead, and the canvas pans sideways to the rest; a device narrow enough fills the width.
+      fit = Math.max(across, (height - heads.offsetHeight - 92) / tallest);
+    } else {
+      fit = Math.min(across, Math.max(MIN_EM, (height - 150) / tallest) * 1.25);
+    }
     return Math.max(MIN_EM, Math.min(fit, 14));
   }
 
