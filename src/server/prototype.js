@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { DV } from '../../kits/devices/devices.js';
 import { libraryKit, screenLibrary } from '../core/library.js';
 import { componentPaint } from '../core/layout-studio.js';
-import { shippedLayout } from '../core/record.js';
+import { shippedLayout, specVersion } from '../core/record.js';
 import { frameSize, renderFrame, resolveWire } from '../core/wire.js';
 import { deviceKitsFor, resolveKit } from './component-kits.js';
 
@@ -44,7 +44,7 @@ export function renderPrototype(record, project) {
     ...shippedLayout(record, project.settings),
     libraryKit: libraryKit(kit),
     appComponents: project.settings.layoutComponents,
-    componentKit: kit.status === 'legacy' ? undefined : kit.kit,
+    componentKit: kit?.status === 'legacy' ? undefined : kit?.kit,
   };
   if (!layout.screens.length) return null;
   const poses = new Map();
@@ -77,9 +77,9 @@ export function renderPrototype(record, project) {
 <meta http-equiv="Content-Security-Policy" content="${PROTOTYPE_CSP.split('; ').slice(1).join('; ')}">
 <title>${title} · Prototype</title><style>${style}
 :root{--prototype-accent:${accent};--prototype-text:${textColor(accent)};--prototype-surface:${surface}}</style></head>
-<body><header><div><p>Concept prototype</p><h1>${title}</h1></div><div class="toolbar">
+<body><header><div><p>Concept prototype · ${specVersion(record)}</p><h1>${title}</h1></div><div class="toolbar">
 <select id="screens" aria-label="Screen"></select><select id="poses" aria-label="Device and pose"></select>
-<select id="journeys" aria-label="Journey"></select><button id="play" type="button">Play</button></div></header>
+<select id="journeys" aria-label="Journey"></select><button id="next" type="button">Step</button><button id="play" type="button">Play</button></div></header>
 <main aria-label="Device preview"><div id="frame"></div></main>
 <footer><div class="toolbar"><button id="back" type="button">Back</button><span id="nextLabel" role="status"></span></div>
 <div id="actions" aria-label="Actions on this screen"></div></footer>

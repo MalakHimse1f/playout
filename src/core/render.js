@@ -502,7 +502,7 @@ function conceptSpec(record, context) {
     '',
   ];
   const lines = [
-    context.footing, '', `# ${record.title}`, '', context.summary, '',
+    context.footing, '', `# ${record.title}`, '', `Concept revision ${specVersion(record)} · First pose ${record.brief.concept.primary}`, '', context.summary, '',
     ...section('Background', bullets(context.background.map(({ question, answer }) => `${question} ${answer}`))),
     '## Scenarios', '', ...[...context.scenarios, ...context.byConvention].flatMap(scenario),
     ...section('Screens', bullets(context.screens.map(({ name, route, states }) => `${name} (${route}) · ${states}`))),

@@ -471,15 +471,17 @@ export default {
       const concept = Boolean(record.brief?.concept);
       const s = state.get();
       const prototype = s.feature?.files?.includes('out/prototype.html') && fileUrl(s, 'out/prototype.html');
+      const current = R.conceptLayoutCurrent(record);
       const head = h('header.sp-head', { id: 'sp-top', data: { nav: 'sp-top' } },
         spec.lead.map((b) => (b.t === 'p' ? h('p.sp-footing', inline(b.text)) : block(b))),
         h('h1', spec.title ?? record.title),
         summary ? h('p.doc-l', inline(summary)) : null,
         h('p.sp-status', status ? h('span', inline(status)) : null, h('span.sp-v', 'Version ', h('code', view.specVersion)),
           h('span.sp-tpl', concept ? 'Product concept' : writtenAs(s.project?.settings?.playbook?.template))),
-        prototype ? h('div.acts',
+        prototype && current ? h('div.acts',
           h('a.btn.pri', { href: prototype, target: '_blank', rel: 'noopener' }, icon('play'), 'Try the prototype'),
-          h('a.btn', { href: prototype, attrs: { download: 'prototype.html' } }, 'Download HTML')) : null,
+          h('a.btn', { href: prototype, attrs: { download: 'prototype.html' } }, 'Download HTML')) :
+          prototype ? h('div.banner.sp-nochoice', 'The saved prototype is from an earlier revision. ', h('button.lk', { type: 'button', onclick: () => frame.go('layout') }, 'Update the layout'), ' ', h('a.lk', { href: prototype, target: '_blank', rel: 'noopener' }, 'Open the previous mock')) : null,
         lock,
         measure ? h('p.sp-measure', h('b', 'Works if'), h('span', measure.replace(/^Works if:\s*/, ''))) : null,
         intro.map(block),

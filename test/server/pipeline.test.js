@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 
-import { changeConcept, targetStates } from '../../src/core/record.js';
+import { changeConcept, conceptLayoutCurrent, specVersion, targetStates } from '../../src/core/record.js';
 import { openContext } from '../../src/server/stage.js';
 import { runBuild } from '../../src/server/build.js';
 import { createFeature, exportOutputs, runPipeline, stagesBetween } from '../../src/server/pipeline.js';
@@ -16,7 +16,7 @@ test('a concept works without code, starts on one pose and exports a playable sp
   layout.appearance = { accent: '#355e55', surface: '#e8f3ef' };
   layout.flows = [{ from: 'habit-form', part: 'habit-name', action: 'See history', to: 'history' }];
   const allowance = { ...settings().allowance, n: 1 };
-  const { dir, deps, agent } = await makeFeature(t, { over: { repo: null, allowance }, script: { layout } });
+  const { dir, deps, agent } = await makeFeature(t, { over: { repo: null, kit: null, allowance }, script: { layout } });
   const first = { depth: 'shallow', market: false, primary: 'iphone/portrait' };
   await assert.rejects(createFeature(dir, { brief: 'New concept', size: 'concept', concept: { ...first, primary: 'web/wide' }, deps }), /first device state/);
   const record = await createFeature(dir, { brief: 'Start a habit', size: 'concept', concept: first, deps });
@@ -31,7 +31,11 @@ test('a concept works without code, starts on one pose and exports a playable sp
   assert.match(readOut(ctx, 'out/spec.md'), /## Assumptions to validate/);
   assert.match(readOut(ctx, 'out/spec.md'), /Given a habit builder has a habit/);
   assert.doesNotMatch(readOut(ctx, 'out/spec.md'), /work orders|fits the allowance/i);
+  const revision = specVersion(ctx.record);
+  assert.ok(conceptLayoutCurrent(ctx.record));
+  assert.match(readOut(ctx, 'out/spec.md'), new RegExp(revision));
   const html = readOut(ctx, 'out/prototype.html');
+  assert.match(html, new RegExp(revision));
   const payload = JSON.parse(html.match(/<script id="model" type="application\/json">(.*?)<\/script>/s)[1]);
   assert.deepEqual(payload.poses.map(({ key }) => key), ['iphone/portrait']);
   assert.deepEqual(payload.journeys, [{ label: 'See history', screens: ['habit-form', 'history'] }]);
@@ -40,7 +44,9 @@ test('a concept works without code, starts on one pose and exports a playable sp
 
   const changed = changeConcept(ctx.record, ['deep', true, first.primary, true], { by: 'Sam', seat: 'product', at: '2026-12-04' }, settings());
   assert.equal(changed.record.brief.concept.depth, 'deep');
-  assert.equal(changed.record.layoutFor, 'concept-targets-changed');
+  assert.equal(changed.record.layoutFor, 'concept-settings-changed');
+  assert.equal(conceptLayoutCurrent(changed.record), false);
+  assert.notEqual(specVersion(changed.record), revision);
   assert.deepEqual(targetStates(changed.record, settings()).map(({ target, state }) => `${target}/${state}`), ['iphone/portrait', 'duo/closed']);
   assert.deepEqual(changed.record.choices, ctx.record.choices);
 });

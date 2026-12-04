@@ -239,7 +239,7 @@ export async function exportOutputs(ctx, { pictures = true } = {}) {
     fs.rmSync(file('orders'), { recursive: true, force: true });
     for (const order of record.stage.plan.orders) writeFileAtomic(file(`orders/${order.id}.md`), core.renderOrder(record, project.settings, order.id));
   }
-  if (conceptOf(record) && record.stage.layout) {
+  if (core.conceptLayoutCurrent(record)) {
     const prototype = renderPrototype(record, project);
     if (prototype) writeFileAtomic(path.join(out, path.basename(PROTOTYPE_FILE)), prototype);
   }

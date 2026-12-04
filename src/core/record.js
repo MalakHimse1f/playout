@@ -1143,7 +1143,7 @@ export function readyCheck(record, project = {}, opts = {}) {
 function layoutLine(record, project, decided, line, opts = {}) {
   const label = 'Layouts cover every scenario and every state';
   const skipped = !effectiveSteps(record, project, opts).includes('layout');
-  if (skipped || !decided.some((s) => s.kind !== 'system')) return line('layout', label, [], skipped ? 'This team skips layout' : 'No screen in this slice');
+  if (skipped || (!conceptOf(record) && !decided.some((s) => s.kind !== 'system'))) return line('layout', label, [], skipped ? 'This team skips layout' : 'No screen in this slice');
   const layout = record.stage.layout;
   if (!layout) return line('layout', label, ['There is no layout yet'], '');
   // A layout stored before this was recorded counts as current.
@@ -1207,14 +1207,26 @@ export function recordFingerprint(record) {
 }
 
 /** A short fingerprint of what a layout is drawn for: the scenarios of slice 1 and the option chosen in each. */
-const layoutVersion = (record) =>
-  hash(JSON.stringify(scenarios(record, 1).map((s) => `${s.id}/${s.option ?? ''}`).sort()));
+const layoutVersion = (record) => {
+  const picks = scenarios(record, 1).map((s) => `${s.id}/${s.option ?? ''}`).sort();
+  const concept = conceptOf(record);
+  return hash(JSON.stringify(concept ? [picks, concept, record.targets] : picks));
+};
+
+/** An interactive concept needs to match the choices and poses the current brief asks for. */
+export function conceptLayoutCurrent(record) {
+  return Boolean(conceptOf(record) && record.stage.layout && record.layoutFor === layoutVersion(record));
+}
 
 /** A short fingerprint of what slice 1 decided. */
 export const specVersion = (record) => {
   const studio = record.stage.layout?.studio;
   const values = scenarios(record, 1).map((s) => [s.id, s.option ?? null, s.given, s.when, s.then, s.states]);
   if (record.targets?.length) values.push(['targets', record.targets]);
+  if (conceptOf(record)) {
+    const layout = conceptLayoutCurrent(record) ? record.stage.layout : null;
+    values.push(['concept', conceptOf(record), layout && hash(JSON.stringify([layout.screens, layout.flows, layout.appearance]))]);
+  }
   if (record.notes?.length) values.push(['notes', record.notes.map((n) => [n.on.ref, n.pin?.part ?? null, n.text])]);
   if (record.corrections?.length) values.push(['corrections', record.corrections.map((c) => [c.order ?? null, c.field, c.before, c.after])]);
   if (studio?.edits?.length || Object.keys(studio?.components ?? {}).length) values.push([studio.edits ?? [], studio.components ?? {}]);
@@ -1301,7 +1313,9 @@ export function changeConcept(record, [depth, market, primary, expanded], who, p
   return operate(record, who, 'change-concept', { depth, market, primary, expanded }, (next) => {
     const before = next.brief.concept;
     next.brief.concept = checkConcept({ depth, market, primary, expanded }, featureTargetStates(record, project, effects));
-    if (next.stage.layout && (before.primary !== primary || before.expanded !== expanded)) next.layoutFor = 'concept-targets-changed';
+    if (next.stage.layout && (before.primary !== primary || before.expanded !== expanded || before.depth !== depth || before.market !== market)) {
+      next.layoutFor = 'concept-settings-changed';
+    }
     return before;
   });
 }

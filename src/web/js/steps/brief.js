@@ -161,7 +161,8 @@ export default {
       const concept = conceptOf(record);
       clear(targetsSlot, picker, concept && s.me?.owner !== false && (!s.me?.seat || ['lead', 'product'].includes(s.me.seat)) ? h('div.acts.bf-concept-btn',
         h('button.btn.sm', { type: 'button', onclick: editConcept }, 'Concept settings'),
-        h('button.btn.sm', { type: 'button', onclick: startVariant }, 'Start a variant')) : null);
+        h('button.btn.sm', { type: 'button', onclick: startVariant }, 'Start a variant'),
+        record.stage.decisions ? h('button.btn.sm', { type: 'button', disabled: s.job?.state === 'running', onclick: redrawDecisions }, 'Redraw decisions') : null) : null);
       footing.hidden = !s.view.has.ground;
       if (s.view.has.ground) clear(footing, h('span.bf-ft-k', 'How the project is known'), h('p', s.view.footing));
     }
@@ -188,6 +189,15 @@ export default {
         ],
       });
       if (updated) toast('Concept settings saved', { quiet: true });
+    }
+
+    async function redrawDecisions() {
+      const ok = await dialog({
+        title: 'Redraw concept decisions',
+        sub: 'Use the current depth and confirmed facts. Choices that still fit will carry over. Review the result before updating the prototype.',
+        actions: [{ label: 'Cancel' }, { label: 'Redraw decisions', primary: true, on: () => true }],
+      });
+      if (ok && await actions.run({ stage: 'decisions' })) frame.go('decide');
     }
 
     async function startVariant() {
@@ -248,7 +258,7 @@ export default {
           h('p', 'Agents research and draft. Every fact is confirmed and every option is chosen by a person, and the record keeps who it was.')));
     }
 
-    state.select((s) => [s.view, s.feature?.log, s.project?.settings, s.me?.seat], paintBrief);
+    state.select((s) => [s.view, s.feature?.log, s.project?.settings, s.me?.seat, s.job?.state], paintBrief);
     state.select((s) => [s.view, s.job, s.providers, s.project], () => { paintAction(); paintRuns(); });
     state.select((s) => [s.providers, s.project, s.view?.effectiveSteps?.join(',')], paintRight);
   },

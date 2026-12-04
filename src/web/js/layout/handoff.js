@@ -1,7 +1,7 @@
 // The right pane of the Spec: the ready check first and always, then the hand-off for the seat you are in,
 // then the files. The check itself comes from record.js; nothing here decides whether a line passes.
 
-import { settingsForSlice, templateMissing } from '/core/record.js';
+import { conceptLayoutCurrent, settingsForSlice, templateMissing } from '/core/record.js';
 import { renderBrief, renderFeature } from '/core/render.js';
 import { api } from '../api.js';
 import { getState } from '../state.js';
@@ -200,7 +200,7 @@ export function createSide({ ctx, el, onComment, onSendBack, onExport, acts }) {
   function fileSection(data) {
     const { state: s, view, text, exported } = data;
     const files = s.feature.files ?? [];
-    const have = FILES.filter(([p]) => files.includes(p));
+    const have = FILES.filter(([p]) => files.includes(p) && (p !== 'out/prototype.html' || conceptLayoutCurrent(view.record)));
     const orders = files.filter((p) => p.startsWith('out/orders/'));
     const wires = files.filter((p) => p.startsWith('out/wires/'));
     const owner = s.me?.owner !== false;

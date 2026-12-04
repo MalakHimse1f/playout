@@ -9,10 +9,12 @@ const actions = document.querySelector('#actions');
 const status = document.querySelector('#nextLabel');
 const play = document.querySelector('#play');
 const back = document.querySelector('#back');
+const next = document.querySelector('#next');
 let page = model.screens[0].id;
 let pose = model.poses[0].key;
 let last = [];
 let tick = null;
+let run = null;
 let shown = null;
 
 function option(label, value) { return new Option(label, value); }
@@ -21,13 +23,17 @@ poses.replaceChildren(...model.poses.map(({ label, key }) => option(label, key))
 journeys.replaceChildren(...model.journeys.map(({ label }, i) => option(label, i)));
 poses.hidden = model.poses.length < 2;
 journeys.hidden = model.journeys.length < 2;
-play.disabled = !model.journeys.length;
+play.disabled = next.disabled = !model.journeys.length;
 const outgoing = () => model.flows.filter((flow) => flow.from === page && byId.get(flow.to)?.frames[pose]);
 
-function stop() {
+function pause() {
   clearTimeout(tick);
   tick = null;
-  play.textContent = 'Play';
+  play.textContent = run ? 'Resume' : 'Play';
+}
+function stop() {
+  run = null;
+  pause();
 }
 function show(id, remember = true) {
   if (remember && id !== page) last.push(page);
@@ -84,18 +90,33 @@ screens.onchange = () => { stop(); show(screens.value); };
 poses.onchange = () => { stop(); pose = poses.value; show(page, false); };
 journeys.onchange = stop;
 back.onclick = () => { stop(); if (last.length) show(last.pop(), false); };
-play.onclick = () => {
-  if (tick !== null) { stop(); return; }
+function startJourney() {
   const journey = model.journeys[Number(journeys.value) || 0];
   if (!journey) return;
   last = [];
-  let index = 0;
+  run = { screens: journey.screens, index: 1 };
+  show(journey.screens[0], false);
+}
+function advance() {
+  if (!run) return;
+  const id = run.screens[run.index++];
+  show(id);
+  if (run.index >= run.screens.length) stop();
+}
+function playNext() {
+  advance();
+  if (run) tick = setTimeout(playNext, 1500);
+}
+next.onclick = () => {
+  if (!run) startJourney();
+  pause();
+  advance();
+};
+play.onclick = () => {
+  if (tick !== null) { pause(); return; }
+  if (!run) startJourney();
+  if (!run) return;
   play.textContent = 'Pause';
-  const step = () => {
-    show(journey.screens[index++]);
-    if (index < journey.screens.length) tick = setTimeout(step, 1500);
-    else stop();
-  };
-  step();
+  tick = setTimeout(playNext, 1500);
 };
 show(page, false);
