@@ -1,6 +1,6 @@
 # Repository format: one backlog and one Playout project in a repository
 
-**Status: PROPOSED (PL-049). Not agreed.** Nothing here is in force until Lane agrees and the phone app and ShapeShiftr2 confirm they can follow it. No code, checker or file in either repository changes because of this draft. Sources read: ShapeShiftr2 `BACKLOG.md` and `work/check.mjs` (read only), Playout `BACKLOG.md`, `work/check.mjs`, PL-049, PL-050, PL-056, `docs/ARCHITECTURE.md` and `src/core/record.js` (merged PL-048). Words in capitals (MUST, SHOULD) bind a client only after agreement.
+**Status: PROPOSED (PL-049). Not agreed.** Nothing here is in force until Lane agrees and the phone app and ShapeShiftr2 confirm they can follow it. No code, checker or file in either repository changes because of this draft. Sources read: ShapeShiftr2 `BACKLOG.md` and `work/check.mjs` (read only), Playout `BACKLOG.md`, `work/check.mjs`, PL-049, PL-050, PL-056, `docs/ARCHITECTURE.md` and `src/core/record.js` (merged PL-048). Two read-only reviews (backlog half, project-files half) and ShapeShiftr2's checker run on disposable copies informed this revision. Words in capitals (MUST, SHOULD) bind a client only after agreement.
 
 ## 1. Principles
 
@@ -14,7 +14,7 @@
 `BACKLOG.md` holds one table. It is read by header, not by position.
 
 - Required columns, found by label: `ID`, `Title`, `Type`, `Status`. Optional: `Area`. Any other column is kept and ignored. Order of columns is the file's.
-- ID cell: `[SS-040](work/SS-040/)`. The text and the link must name the same ID and the folder `work/<ID>/` must exist. IDs are never reused or renumbered. Prefix and width belong to the repository (`SS-###`, `PL-###`).
+- ID cell: `[SS-040](work/SS-040/)`. The text and the link must name the same ID and the folder `work/<ID>/` must exist. IDs are never reused or renumbered. Prefix and width belong to the repository (`SS-###`, `PL-###`). A title never contains `|`. The next ID is one more than the highest ever used, deleted ones included, so a gap such as SS-041 stays unused.
 - Row order is priority. A client changes order only when the person reorders.
 - "How this works" is a list above the table. It is prose for people. A client reads only the declaration lines in section 4 from it.
 - A client edit changes only the cells it means to change. It keeps every other byte: prose, unknown columns, alignment spaces, separator row, blank lines, trailing newline, BOM, and each line's own ending (LF or CRLF, even mixed). An edit that cannot be made this way is refused, not approximated.
@@ -50,7 +50,7 @@ Recommendation: A. <why>
 ## Answer
 ```
 
-Real files differ in small ways and every client MUST accept them: option labels with or without a period, `Recommendation: A, why` or `A. why` or `none`, extra sections or fields, unknown lines in `## Answer`. A patch touches only the `Status:` line and the `## Answer` body, and keeps everything else.
+Real files differ in small ways and every client MUST accept them: option labels with or without a period (a reader does not require a "label. text" split and treats the whole line as the option's text), `Recommendation: A, why` or `A. why` or `none`, extra sections or fields, unknown lines in `## Answer`. A patch touches only the `Status:` line and the `## Answer` body, and keeps everything else.
 
 Answer fields, in this order when present, each at column 0: `Choice:`, `Own answer:` (section 3.1), `Decided: YYYY-MM-DD`, `Note:`. Status becomes `Decided` and the date is the day of the answer.
 
@@ -75,6 +75,8 @@ Decided: 2026-12-04
 
 - `Choice: Other` says the answer is the person's own words. `Own answer:` is followed by the text on lines indented four spaces. Blank lines inside are kept. The text is stored exactly as written (any characters, any language, a lone `A`, the word `Decided:`), and a reader never trims, wraps, or truncates it. A custom answer has no `Note:` (the words say it all, as in Playout's merged PL-048).
 - Option letters are single capitals, so `Other` never collides with an option.
+- Open problem: both repositories' checkers reject an em dash anywhere in a file, so a person's own words containing one would make the repository invalid. Until Lane decides (section 14), a writer refuses to save such text rather than change the person's words.
+- Alternative considered: indented continuation lines straight after `Choice:` with no discriminator. It passes both checkers unchanged but cannot tell own words `B` from option B, so a writer would have to refuse a single-letter own answer.
 - Compatibility: ShapeShiftr2's checker accepts `Choice: Other` today (it only tests single-letter choices) and ignores the `Own answer:` lines, but a viewer that does not know the discriminator may not show the words (not checked for ShapeShiftr2's backlog viewer). So a repository adopts custom answers only by declaring it (section 4), after its viewer and checker read the discriminator.
 - Without that declaration a client does not write `Other`. A legacy `Choice:` that is a single letter not listed, or free text of any other kind, is shown as "unrecognized answer" with its exact text. It is never resolved to an option and never rewritten.
 
@@ -84,14 +86,15 @@ Some `item.md` files carry a line `Decision needed: <question>` with no options.
 
 ## 4. Status and lifecycle
 
-A backlog declares its vocabulary in "How this works", one line each (proposed syntax, preserved by every client):
+A backlog declares its vocabulary in "How this works" with the sentences ShapeShiftr2 already uses, so it needs no change; Playout rewords one line:
 
 ```
-- Statuses: Queued, In progress, Needs decision, Done, Installed, Deployed
-- Finished: Done, Installed, Deployed
-- Retention: keep-finished   (or: delete-on-pass)
-- Custom answers: Own answer
+- Status is one of Queued, In progress, Needs decision, Done, Installed, Deployed.
+- Done, Installed and Deployed are finished.
+- Custom answers: Choice Other with Own answer.   (proposed, optional)
 ```
+
+Roles come from the declaration, never hardcoded: `In progress` and `Needs decision` appear exactly as written, the first declared status is the waiting status, and statuses named as finished are finished. A backlog with finished statuses keeps those rows until the owner archives; one with none deletes the row on pass.
 
 Known sets today: ShapeShiftr2 uses the six above and keeps finished rows at the bottom until Lane archives (deleting row and folder). Playout uses Open, In progress, Needs decision and deletes a passed item. Rules:
 
@@ -112,17 +115,22 @@ Playout keeps its existing architecture: a project is a folder with `.playout/`.
 | `.playout/kits/`, `.playout/templates/*.md` | Canonical | the team's own kits and spec templates |
 | `.playout/features/<id>/record.json` | Canonical | brief, stage outputs (facts, decisions, layout per target and pose, plan), choices, `own` answers and estimates (PL-048), accepted spec and hand-off, order state, corrections, comments, sign-offs, run summaries |
 | `.playout/reports/*.md`, `.playout/updates/*.md` | Canonical | report and update decisions from repositories and outside builds |
-| `.playout/settings-log.jsonl` | Sanitized canonical | semantic settings history; portable paths, no secrets |
+| `.playout/settings-log.jsonl`, `audit-log.jsonl` | Sanitized canonical | semantic history; portable paths, no secrets. Reading needs it: without the settings log a fresh checkout invents "Unknown / external" history. `*.jsonl` merges with `merge=union` |
+| `.playout/playbook-proposals.json`, `playbook-roles.json`, `profile/current.json`, `profile/revisions/*`, `profile/AGENTS-interface.md` | Canonical | team playbook and interface profile (roles only; invites are local-only) |
+| `.playout/features/<id>/speckit/spec.md`, `clarify.json` | Canonical | read by later stages |
+| `.playout/local.json`, `playbook-invites.json`, `requests.json`, `profile/interview-draft.json`, `.write.lock`, `*.tmp`, `*.old` | Local-only | machine folder path per label, invite hashes, replay receipts, drafts, locks |
+| `.playout/profile/freshness.json`, `features/<id>/wires.key`, `speckit/commands/`, `speckit/context.md`, `out/prototype.html`, `out/surfaces.json` | Regenerable | rebuilt from canonical files |
+| `.playout/features/<id>/replies/`, `build-shots/` | Local-only | raw agent replies and build screenshots |
 | `.playout/features/<id>/log.jsonl`, `metrics.json` | Sanitized canonical | who, what, when, cost and timing; no raw reply text |
-| `.playout/features/<id>/out/spec.md`, `slice.feature`, `backlog.json`, `brief.md`, `orders/*.md`, `screens*.json`, `wires/*.png`, `record.json` copy | Regenerable | rebuilt from canonical files; need not be tracked |
-| `.playout/features/<id>/out/builds.json`, `review.json`, earlier `out/` snapshots | Historical, not regenerable | build replies and judge output; kept where they are, never deleted, never newly tracked by Playout; new ones are written under `$PLAYOUT_HOME` |
+| `.playout/features/<id>/out/spec.md`, `slice.feature`, `backlog.json`, `brief.md`, `orders/*.md`, `screens*.json`, `wires/*.png` | Regenerable | rebuilt from canonical files; need not be tracked |
+| `.playout/features/<id>/out/builds.json`, `out/record.json` copy, `out/prototype.previous.html`, `review.json`, earlier `out/` snapshots | Historical, not regenerable | build replies and judge output; kept where they are, never deleted, never newly tracked by Playout; new ones are written under `$PLAYOUT_HOME` |
 | `.playout/features/<id>/evidence/` | Canonical, owner-made | optional hand-drawn canonical sketches or revision evidence; distinct from generated wires |
 | `shots/`, `compare/` | Local-only | screenshots and comparisons; under `$PLAYOUT_HOME` for new ones |
 | `.playout/.settings-transaction.json` and other recovery state | Local-only | moves under `$PLAYOUT_HOME`; never a repository file |
 | `$PLAYOUT_HOME/projects.json`, `projects/<slug>/` | Local-only | registration and no-repository projects |
 | `$PLAYOUT_HOME/seats.json`, `providers.json`, `help.json`, share keys, invite secrets, caches, raw replies, runtime logs | Local-only | machine paths, credentials and secrets never enter the repository |
 
-- Tracking is an explicit scope: Playout offers the canonical list as a `.gitignore` change, shows the diff, and applies it only on consent. It forces no tracking, does not edit existing ignore rules unasked, and never rewrites history. Already-tracked historical files stay tracked and are reported.
+- Tracking is an explicit scope: Playout offers a `.playout/.gitignore` that allows only the canonical files above and ignores everything else (so a file added by a later version is local until someone classifies it), shows it, and writes it only on consent. The repository's root `.gitignore` and `.git/info/exclude` change only on consent. ShapeShiftr2 already has a `.playout/` that its `.git/info/exclude` hides from Git and that holds full Mac paths in `playout.json`, `settings-log.jsonl`, `AGENTS.md` and records; adopting it needs Lane's consent and the path rewrite in section 10. It forces no tracking, does not edit existing ignore rules unasked, and never rewrites history. Already-tracked historical files stay tracked and are reported.
 - Sanitizing: a portable path is relative to the primary repository or a folder label; absolute paths, home paths, tokens and keys are removed before anything is written to a canonical file.
 - Registration only: `projects.json` stores an id and a folder. A project with no repository stays under `$PLAYOUT_HOME/projects/<slug>/`, local, until the owner attaches a repository and approves copying its canonical files there.
 
@@ -132,16 +140,20 @@ Playout keeps its existing architecture: a project is a folder with `.playout/`.
 - The writing service re-reads the file, compares, writes a temporary file in the same folder and renames it, serialized per project. If the revision differs, nothing is written: the reply says the file changed, who changed it when it can tell, and the newer file stays.
 - The client keeps the person's unsent draft and shows it beside the new file. Retry is safe only after the client re-reads and the person confirms the change still applies. A deliberate edit starts from the fresh revision.
 - First valid answer wins. A second answer to the same decision fails its precondition, shows the first answer, and keeps the draft. Changing a decided answer is a separate action started from the current revision.
+- Writing a status cell checks that this row's cell still holds the expected old value and then patches only that cell, so a row added at the same time is kept; if the cell changed, the write is refused.
+- Every save of a canonical file under `.playout/` happens inside a per-project lock (`.playout/.write.lock`, created exclusively, holding pid and time, stale after 10 seconds, never committed). The Playout command line takes the same lock. An agent that edits a canonical file by hand cannot take it, so agents are told to use the `playout` commands for those files.
 - A write that would produce bytes identical to the file writes nothing and leaves its time unchanged.
 - Limit, stated plainly: a read, compare and rename in one process cannot stop a non-cooperating editor or Git from writing between the compare and the rename. The service rereads after the rename and reports a conflict if the bytes are not the ones it wrote. Git history is the recovery. The contract does not claim more.
-- Outside edits (agents, editors, `git pull`, branch switch) are detected by the file watcher and a revision check, and shown on desktop and phone within two seconds. A file with conflict markers, invalid shape or a colliding ID or `D-NN` is shown as a visible conflict, read only, with its problem. Playout never resolves it and never applies last writer wins.
+- Outside edits (agents, editors, `git pull`, branch switch) are detected by the file watcher and a revision check (today the watcher covers only `.playout/`; it must also cover `BACKLOG.md` and `work/**`), and shown on desktop and phone within two seconds. A file with conflict markers, invalid shape or a colliding ID or `D-NN` is shown as a visible conflict, read only, with its problem. Playout never resolves it and never applies last writer wins.
 
 ## 7. Feature and item linkage
 
-- A feature links to an item with `link: { repo: "<folder label>", item: "<ID>" }` in its `record.json`. Label and ID are identity. A host path is never part of it, so a clone elsewhere keeps the link. The item folder is not edited by the link.
+- A feature links to an item with `link: { repo: "<folder label>", item: "<ID>" }` in its `record.json`. Label and ID are identity. A host path is never part of it, so a clone elsewhere keeps the link. One feature links to at most one item and one item to at most one feature. The item folder is not edited by the link.
 - Several decisions of a feature may link to `D-NN` files by `{ repo, item, decision }` with `authority: "backlog"` or `"record"`.
 
 ## 8. One authority per decision
+
+The fork's `docs/REMOTE.md` (branch `t3/pr-data-layer`) differs from merged PL-048 and loses to it: own answers are `choices[id].option = '_own'` plus `own[id]` with line breaks kept (not `option: 'custom'`, not flattened), and the feature link lives in the committed `record.json`, not in a local `.playout/remote.json` that a fresh checkout would lose.
 
 - A question born in a backlog item lives in `D-NN` only. Playout's Decide step shows it by link and writes it through the same Mac API. It keeps no second writable copy.
 - A question born in Playout's Decide model keeps its structured form in `record.json` (options with prices, states, sign-offs, own answers). If a backlog item should show it, `D-NN` is a generated, marked read-only view and the answer is written in Playout.
@@ -154,7 +166,7 @@ Playout keeps its existing architecture: a project is a folder with `.playout/`.
 
 ## 10. Moving over and restoring
 
-- Version 1 files (`"v": 1`, today's layout) are read as they are. The first write adds `"format": 2` to `playout.json` and nothing else changes.
+- Version 1 files (`"v": 1`, today's layout) are read as they are. Opening one sets `"v": 2` in `playout.json` and rewrites only what the move needs: full folder paths move to `local.json` (the path in `playout.json` becomes relative or is left out), and full paths of a known folder inside settings-log snapshots and record references become `<label>/<relative path>`, with a `migrate` line in the feature log. Own answers saved under the old `own` id are read, not rewritten.
 - The move is idempotent: a second run changes no byte. Every write validates before replacing and keeps the old file until the new one is verified. On any error the configuration and records stay exactly as they were.
 - A clone of a repository on a Mac with an empty `$PLAYOUT_HOME`, when added to Playout, shows features, decisions, layouts and specs. Regenerable files are rebuilt. Missing local-only files are reported as absent, not as errors.
 - Boundary with PL-056: PL-050 reads and writes this format. PL-056 asks, separately, for consent to create structure, and then separately whether to import clearly unstarted work. Import is selected, partial, previewed and undoable, and in-progress, finished or unclear items and the sources stay as they are.
@@ -214,11 +226,14 @@ Feature link and portable folders:
 ## 13. What each repository would have to change (not done)
 
 - ShapeShiftr2: its `work/check.mjs` requires exactly `ID, Title, Type, Status`, so an `Area` column fails; it would need to read columns by header and accept the declaration lines and `Choice: Other` with `Own answer:`. Its backlog viewer would need to show custom answers (not inspected). Checked on a disposable copy of its checker: `Choice: Other` with `Own answer:` passes, an unlisted letter fails, and an `Area` column fails ("table header is not | ID | Title | Type | Status |"). No file there has been touched.
+- Cross-run on disposable copies: Playout's checker on ShapeShiftr2 data gives 21 errors (decisions folders, extra item sections, "No UI change: ..." wording, an "Enter steps" heading mistaken for a Steps heading). ShapeShiftr2's checker on Playout data gives 7 (items whose question is inline, with no `decisions/`). Playout's stricter house rules stay local; other readers do not enforce them.
 - Playout: its checker accepts only the three Open-era statuses and rejects unexpected entries in an item folder, so it would need the shared status set and `decisions/`. Its own backlog keeps its labels until its owner approves.
 
 ## 14. For Lane to decide
 
 1. **Lifecycle for shared projects.** Recommended: the six ShapeShiftr2 statuses with finished rows kept until the owner archives, declared in "How this works"; legacy `Open` reads as `Queued`. Alternative: keep Playout's delete-on-pass for every project.
-2. **Custom answers.** Recommended: `Choice: Other` with an indented `Own answer:` body, adopted per repository only when its viewer and checker declare it. Alternative: keep free-text `Choice:` and accept that text equal to a letter is ambiguous and multi-line is impossible.
+2. **Custom answers.** Recommended: `Choice: Other` with an indented `Own answer:` body, adopted per repository only when its viewer and checker declare it. Decide with it how an em dash in a person's own words is handled: recommended, both checkers skip the `Choice:`, `Own answer:` and `Note:` text; otherwise the writer refuses such text. Alternative: keep free-text `Choice:` and accept that text equal to a letter is ambiguous and multi-line is impossible.
+
+Smaller open points (recommendation first): never commit `out/`; an imported unstarted item may use a light shape without Gherkin until someone starts it (PL-056 and both checkers need that); one `.playout/` in the primary repository for several folders (with PL-029, PL-030); which viewer ShapeShiftr2 means, since its Backlog app is halted; people and agents commit `.playout/`, never Playout.
 
 External clients must implement the discriminator and the repository's own semantics before they write either. Agreement on this draft is not implied by committing it.
