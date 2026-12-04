@@ -142,7 +142,7 @@ export function createInspector({ ctx, right, cellOf, onGo, onClear, onLight }) 
         platformOf(sel.target) === 'web'
           ? h('p.ly-path', h('code', e.route))
           : h('p.ly-path', { title: 'A review opens the built app at this link to take its screenshot.' }, h('span', 'Screenshot link '), h('code', e.route)),
-        page && page.states.length > 1 ? h('p.ly-instate', h('b', 'State '), state?.label ?? e.name, state && state.label !== 'Default' ? h('span', ` · ${e.name}`) : null) : null,
+        page && page.states.length > 1 ? h('p.ly-instate', h('b', 'State '), state?.label ?? e.name) : null,
         h('p', e.setup ? e.setup : 'Shown with the sample data as it is.'),
         raw?.over ? h('p', `${overKind(raw) === 'Alert' ? 'An' : 'A'} ${overKind(raw).toLowerCase()} over `, under ? h('button.lk', { type: 'button', onclick: () => onGo(under.id) }, under.name) : h('b', raw.over), '.') : null),
       selected.length ? h('div.sec', h('h4', 'Screen components'), h('ul.ly-notes', selected.map((id) => {

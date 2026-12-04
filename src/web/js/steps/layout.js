@@ -230,7 +230,8 @@ export default {
         const states = p.states.filter((x) => x.screen.scenarios.includes(id)).map((x) => x.label);
         return p.states.length > 1 ? `${p.name}: ${states.join(', ')}` : p.name;
       });
-      const covered = view.scenarios[1].map((x) => ({ id: x.id, title: x.title, pages: where(x.id) }));
+      // titles are written by agents, some as sentences: the list shows them all as titles
+      const covered = view.scenarios[1].map((x) => ({ id: x.id, title: x.title.replace(/\.$/, ''), pages: where(x.id) }));
       const parts = layout.parts?.length ?? 0;
       const fixture = Object.entries(layout.fixture ?? {});
       const notes = (layout.notes ?? []).map((x) => (typeof x === 'string' ? x : x?.text)).filter(Boolean);
