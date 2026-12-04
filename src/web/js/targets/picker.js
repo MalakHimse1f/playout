@@ -7,6 +7,18 @@ import { deviceName, featureTargetIds, groupedFeatureTargets, projectTargets, un
 import { disclosure } from '../controls.js';
 import { h, plural, toast } from '../ui.js';
 
+// The device last left out from the Layout rail, as "feature:device": its row says so and offers Undo until the
+// person switches a device again. Leaving a device out keeps its drawings, so switching it back brings it back as it was.
+let justOff = null;
+
+/** Puts a device that was just left out back in: the targets as they were before. */
+async function undoOff(actions, before, id) {
+  justOff = null;
+  const updated = await actions.applyOp('setTargets', before);
+  if (updated) toast(`${deviceName(id)} is back in this feature.`, { quiet: true });
+  return updated;
+}
+
 /** Toggles one target id on or off for the open feature. Keeps at least one target on. */
 export async function toggleFeatureTarget({ record, settings, actions, id, blockOff = null }) {
   const active = featureTargetIds(record, settings, R.effects);
@@ -20,10 +32,13 @@ export async function toggleFeatureTarget({ record, settings, actions, id, block
     return null;
   }
   const next = isOn ? active.filter((x) => x !== id) : [...active, id];
+  // Noted before the change goes out: the rail redraws as soon as the feature does.
+  justOff = isOn ? `${record.id}:${id}` : null;
   const updated = await actions.applyOp('setTargets', next);
-  if (updated) {
-    toast(isOn ? `Left ${deviceName(id)} out of this feature.` : `Added ${deviceName(id)} to this feature.`, { quiet: true });
-  }
+  if (!updated) justOff = null;
+  if (updated && isOn) {
+    toast(`Left ${deviceName(id)} out of this feature.`, { quiet: true, ms: 8000, action: { label: 'Undo', on: () => undoOff(actions, active, id) } });
+  } else if (updated) toast(`Added ${deviceName(id)} to this feature.`, { quiet: true });
   return updated;
 }
 
@@ -160,7 +175,8 @@ export function layoutDeviceSwitches({ record, settings, actions, closeTarget = 
       const on = active.has(t.id);
       const name = deviceName(t.id);
       const statesText = [t.min_os, plural(t.states.length, 'state')].filter(Boolean).join(' · ');
-      return h(`div.lytr${on ? '' : '.off'}${closeTarget === t.id ? '.on' : ''}`, { data: { device: t.id } },
+      const slip = !on && !locked && justOff === `${record.id}:${t.id}`;
+      return h(`div.lytr${on ? '' : '.off'}${closeTarget === t.id ? '.on' : ''}${slip ? '.slip' : ''}`, { data: { device: t.id } },
         h('button.sw-t', {
           type: 'button',
           disabled: locked,
@@ -177,6 +193,12 @@ export function layoutDeviceSwitches({ record, settings, actions, closeTarget = 
           disabled: !on || !onSelectDevice,
           data: { k: `dev-pick:${t.id}` },
           onclick: () => on && onSelectDevice?.(t.id),
-        }, h('strong', name), h('span', on ? statesText : 'Off for this feature')));
+        }, h('strong', name), h('span', on ? statesText : 'Off for this feature')),
+        slip ? h('div.lytr-undo', { attrs: { role: 'status' } },
+          h('span', 'Left out of the board, the check and the spec. Its drawings are kept.'),
+          h('button.btn.sm', {
+            type: 'button', data: { k: `dev-undo:${t.id}`, keepOpen: '' },
+            onclick: () => undoOff(actions, [...active, t.id], t.id),
+          }, 'Undo')) : null);
     })));
 }

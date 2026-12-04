@@ -58,6 +58,9 @@
 .lytn strong { font-size: var(--fs-m); font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lytn span { font-size: var(--fs-xs); color: var(--t2); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lytr.off .lytn strong, .lytr.off .lytn span { color: var(--t3); }
+.lytr.slip { background: var(--f1); }
+.lytr-undo { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; font-size: var(--fs-xs); line-height: 1.4; color: var(--t2); animation: rise var(--spring-d) var(--spring) backwards; }
+.lytr-undo .btn { flex: none; }
 .sw-t { position: relative; flex: none; width: 26px; height: 16px; border-radius: 9px; border: 1px solid var(--ink); background: var(--ink); transition: background .2s, border-color .2s; }
 .sw-t::after { content: ""; position: absolute; left: 2px; top: 2px; width: 10px; height: 10px; border-radius: 50%; background: var(--paper); transform: translateX(10px); transition: transform .45s var(--spring); }
 .lytr.off .sw-t { background: var(--paper); border-color: #a0a0a0; }
