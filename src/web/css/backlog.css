@@ -247,6 +247,7 @@
   .bl-banner-top { flex-wrap: wrap; }
   .bl-banner.end .bl-banner-t { flex-basis: 100%; }
   .bl-banner.end .bl-banner-t { padding-right: 34px; }
+  .bl-banner.end .bl-banner-acts { flex: 1 0 100%; }
   .bl-banner.end .bl-banner-acts > .icon-btn { position: absolute; top: 9px; right: 9px; }
   .bl-clean { grid-template-columns: minmax(0, 1fr); }
   .bl-lane { flex-basis: 100%; }
