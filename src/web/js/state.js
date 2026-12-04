@@ -262,7 +262,8 @@ function trackJob(job, data, settings) {
 let stream = null;     // { key, stop }
 const timers = {};     // what → the timer gathering events that arrive together
 const lastReply = {};  // what → the text of the reply last applied, so an unchanged one paints nothing
-let liveFeatureRequest = 0;
+let featureRequest = 0;
+let featureResponse = 0;
 
 /** Fetches `what` again ('feature', 'project' or 'projects') and applies it when calm. `by` is who changed it. */
 function liveRefresh(what, by) {
@@ -326,7 +327,7 @@ function listen(project, feature) {
       if (data.feature && f && data.feature !== f.id) return;
       const was = state.job;
       const job = trackJob(was, data, settingsOf(state));
-      set({ job });
+      keepPlace(() => set({ job }));
       if (was?.state === 'running' && job.state !== 'running') liveRefresh('feature');
     },
     presence: (data) => {
@@ -474,13 +475,16 @@ export const actions = {
   async refreshFeature({ live = false, by } = {}) {
     const p = state.project?.id, f = state.feature?.id;
     if (!p || !f) return;
-    const request = live ? ++liveFeatureRequest : null;
+    const request = ++featureRequest;
+    const inSameFeature = () => state.project?.id === p && state.feature?.id === f;
     const observed = state.feature.fingerprint;
     try {
       const reply = await api.feature(p, f);
+      if (!inSameFeature() || request < featureResponse) return;
+      featureResponse = request;
       const fingerprint = reply.fingerprint ?? R.recordFingerprint(reply.record);
       const apply = () => {
-        if (state.project?.id !== p || state.feature?.id !== f || (live && request !== liveFeatureRequest)) return;
+        if (!inSameFeature() || request !== featureResponse) return;
         if (live && state.feature.fingerprint !== observed && state.feature.fingerprint !== fingerprint) {
           liveRefresh('feature', by);
           return;

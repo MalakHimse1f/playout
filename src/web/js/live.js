@@ -21,6 +21,8 @@ let pressed = false;
 let composing = false;
 const typed = new Set(); // fields the person typed in, while they are on the page
 
+export const trackDraft = (field) => { typed.add(field); };
+
 const textOf = (el) => (el.matches?.('[contenteditable]') ? el.textContent : el.value) ?? '';
 
 /**

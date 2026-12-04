@@ -3,6 +3,7 @@
 
 import * as R from '/core/record.js';
 import { api, jobId } from '../api.js';
+import { trackDraft } from '../live.js';
 import { dialog, h, icon, relTime, seatName, toast } from '../ui.js';
 import { COMMENT_KIND, COMMENT_KIND_TEXT, VERSION_KIND, long, versionLine } from './words.js';
 
@@ -64,6 +65,21 @@ export async function compose(actions, { on, about, kind = 'question', placehold
 
 const drafts = new Map();
 const replyDrafts = new Map();
+const pendingReplies = new Set();
+
+function readReply(key) {
+  if (replyDrafts.has(key)) return replyDrafts.get(key);
+  try { return sessionStorage.getItem(key) ?? ''; } catch { return ''; }
+}
+
+function writeReply(key, text) {
+  if (text) replyDrafts.set(key, text);
+  else replyDrafts.delete(key);
+  try {
+    if (text) sessionStorage.setItem(key, text);
+    else sessionStorage.removeItem(key);
+  } catch { /* the in-memory draft still survives a repaint */ }
+}
 const draftKey = (frame, id) => `${frame.projectId}/${frame.featureId}/${id}`;
 
 export const draftingOn = (frame, record, decisionId) => threadsOfDecision(record, decisionId)
@@ -209,27 +225,35 @@ export function subjectLine(comment, look) {
 
 function replyBox(ctx, comment) {
   const key = `reply/${draftKey(ctx.frame, comment.id)}`;
-  const ta = h('textarea.ta', { value: replyDrafts.get(key) ?? '', data: { k: key }, attrs: { rows: 2, 'aria-label': 'Reply', placeholder: 'Reply' } });
-  ta.addEventListener('input', () => {
-    if (ta.value) replyDrafts.set(key, ta.value);
-    else replyDrafts.delete(key);
-  });
+  const ta = h('textarea.ta', { value: readReply(key), data: { k: key }, attrs: { rows: 2, 'aria-label': 'Reply', placeholder: 'Reply' } });
+  if (ta.value) trackDraft(ta);
+  ta.addEventListener('input', () => writeReply(key, ta.value));
+  const fields = () => document.querySelectorAll(`textarea[data-k="${CSS.escape(key)}"]`);
+  const setBusy = (button, busy) => {
+    button.disabled = busy;
+    button.classList.toggle('busy', busy);
+  };
   const send = async () => {
     const typed = ta.value;
     const text = typed.trim();
     if (!text) { ta.focus(); return; }
-    if (btn.classList.contains('busy')) return;
-    btn.classList.add('busy');
-    const ok = await ctx.actions.applyOp('reply', comment.id, text);
-    btn.classList.remove('busy');
-    if (ok && replyDrafts.get(key) === typed) {
-      replyDrafts.delete(key);
-      const field = document.querySelector(`textarea[data-k="${CSS.escape(key)}"]`);
-      if (field?.value === typed) field.value = '';
+    if (pendingReplies.has(key)) return;
+    pendingReplies.add(key);
+    setBusy(btn, true);
+    try {
+      const ok = await ctx.actions.applyOp('reply', comment.id, text);
+      if (!ok || readReply(key) !== typed) return;
+      writeReply(key, '');
+      for (const field of fields()) if (field.value === typed) field.value = '';
+    } finally {
+      pendingReplies.delete(key);
+      setBusy(btn, false);
+      for (const field of fields()) setBusy(field.nextElementSibling, false);
     }
   };
   ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(); } });
   const btn = h('button.btn.sm', { type: 'button', onclick: send }, 'Reply');
+  setBusy(btn, pendingReplies.has(key));
   return h('div.dc-reply', ta, btn);
 }
 
