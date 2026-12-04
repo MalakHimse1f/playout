@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PL-052 Decide on a phone wireframe</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { padding: 1rem; margin: 0; background: #fff; color: #222; font: 1rem/1.4 system-ui, sans-serif; }
+    main { max-width: 68rem; margin-inline: auto; }
+    h1 { font-size: 1.25rem; }
+    h2, h3 { margin: 0; font-size: 1rem; }
+    .frames { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 1rem; align-items: start; }
+    .screen { margin-top: .5rem; display: grid; gap: .5rem; border: 1px solid #555; padding: .5rem; max-width: 24.375rem; }
+    .wide { max-width: none; }
+    .region { min-height: 2.75rem; padding: .5rem; border: 1px solid #777; background: #eee; overflow-wrap: anywhere; }
+    .sheet { border-width: 2px; background: #ddd; }
+    .field { min-height: 2.75rem; padding: .5rem; border: 1px solid #777; background: #fff; }
+    .drawing { min-height: 6rem; border-style: dashed; }
+    .muted { color: #555; }
+    p { margin: .25rem 0 0; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>PL-052 Decide on a phone</h1>
+    <p class="muted">Phone frames are 390 points wide. Grayscale, no styling decisions.</p>
+    <div class="frames">
+      <section>
+        <h2>Decision in focus</h2>
+        <div class="screen">
+          <div class="region">
+            <h3>Decide  2 of 5</h3>
+            <p>[Back]  ● ● ○ ○ ○  [Next]</p>
+          </div>
+          <div class="region">
+            <h3>When should we send a habit reminder?</h3>
+            <p>[Show context ▾] (collapsed)</p>
+          </div>
+          <div class="region">
+            <h3>A  Evening reminder</h3>
+            <p>Cost 2 days  [See drawing]</p>
+          </div>
+          <div class="region">
+            <h3>B  Morning summary</h3>
+            <p>Cost 3 days  [See drawing]</p>
+          </div>
+          <div class="region">
+            <p>[Write your own]</p>
+          </div>
+        </div>
+      </section>
+      <section>
+        <h2>Swipe to the next decision</h2>
+        <div class="screen">
+          <div class="region">
+            <h3>Decide  3 of 5</h3>
+            <p>Swiping left from 2 of 5. Reduced motion: fade.</p>
+          </div>
+          <div class="region">
+            <h3>What does an empty list show?</h3>
+            <p>A  Tips   B  Sample habit</p>
+          </div>
+        </div>
+      </section>
+      <section>
+        <h2>Drawing sheet at middle height</h2>
+        <div class="screen">
+          <div class="region muted">
+            <p>Decision dimmed behind</p>
+          </div>
+          <div class="region sheet">
+            <h3>A  Evening reminder</h3>
+            <p>Grabber. Device [iPhone]  Pose [Portrait]</p>
+          </div>
+          <div class="region drawing">
+            <p>Drawing of the option</p>
+          </div>
+          <div class="region">
+            <p>[Choose A] [Add note]</p>
+          </div>
+        </div>
+      </section>
+      <section>
+        <h2>Drawing sheet at full height, zoomed</h2>
+        <div class="screen">
+          <div class="region sheet">
+            <h3>A  Evening reminder</h3>
+            <p>Pinch to zoom. Double tap returns. Swipe down closes.</p>
+          </div>
+          <div class="region drawing">
+            <p>Drawing at 200 percent, panned</p>
+          </div>
+        </div>
+      </section>
+      <section>
+        <h2>Write your own with keyboard open</h2>
+        <div class="screen">
+          <div class="region">
+            <h3>When should we send a habit reminder?</h3>
+            <p>Question stays visible</p>
+          </div>
+          <div class="region field">
+            <p>Let people pick a time for each habit.</p>
+          </div>
+          <div class="region">
+            <p>[Save answer] [Cancel]</p>
+          </div>
+          <div class="region muted">
+            <h3>Keyboard</h3>
+            <p>Composer pinned above it. Safe areas respected.</p>
+          </div>
+        </div>
+      </section>
+      <section>
+        <h2>Answered, draft kept</h2>
+        <div class="screen">
+          <div class="region">
+            <h3>Chosen: Evening reminder</h3>
+            <p>Note: skip habits already done  [Revise] [Undo]</p>
+          </div>
+          <div class="region">
+            <h3>Unsent draft on decision 4</h3>
+            <p>Restored after reload  [Continue]</p>
+          </div>
+        </div>
+      </section>
+      <section>
+        <h2>Someone answered first</h2>
+        <div class="screen">
+          <div class="region">
+            <h3>A newer answer was saved</h3>
+            <p>Saved: Morning summary, by Lane</p>
+          </div>
+          <div class="region field">
+            <h3>Your draft</h3>
+            <p>Let people pick a time for each habit.</p>
+          </div>
+          <div class="region">
+            <p>[Review saved answer] [Copy my draft]</p>
+          </div>
+        </div>
+      </section>
+      <section>
+        <h2>Desktop width</h2>
+        <div class="screen wide">
+          <div class="region">
+            <h3>Decide</h3>
+            <p>Option cards and drawings side by side, as today, with Write your own and notes</p>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

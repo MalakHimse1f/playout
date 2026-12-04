@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PL-055 Use Playout from an iPhone at home, away and offline wireframe</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { padding: 1rem; margin: 0; background: #fff; color: #222; font: 1rem/1.4 system-ui, sans-serif; }
+    main { max-width: 68rem; margin-inline: auto; }
+    h1 { font-size: 1.25rem; }
+    h2, h3 { margin: 0; font-size: 1rem; }
+    .frames { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 1rem; align-items: start; }
+    .screen { margin-top: .5rem; display: grid; gap: .5rem; border: 1px solid #555; padding: .5rem; max-width: 24.375rem; }
+    .wide { max-width: none; }
+    .region { min-height: 2.75rem; padding: .5rem; border: 1px solid #777; background: #eee; overflow-wrap: anywhere; }
+    .sheet { border-width: 2px; background: #ddd; }
+    .field { min-height: 2.75rem; padding: .5rem; border: 1px solid #777; background: #fff; }
+    .drawing { min-height: 6rem; border-style: dashed; }
+    .muted { color: #555; }
+    p { margin: .25rem 0 0; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>PL-055 Use Playout from an iPhone at home, away and offline</h1>
+    <p class="muted">Phone frames are 390 points wide. Grayscale, no styling decisions.</p>
+    <div class="frames">
+      <section>
+        <h2>Backlog list</h2>
+        <div class="screen">
+          <div class="region">
+            <h3>[Project: ShapeShiftr 2 ▾]</h3>
+            <p>[Search]  [Filter ▾]  [Sort ▾]</p>
+            <p>Synced 12:04</p>
+          </div>
+          <div class="region">
+            <h3>SS-039  Design audit picks</h3>
+            <p>One-line description.  [Needs decision]</p>
+          </div>
+          <div class="region">
+            <h3>SS-035  Measurement analysis pages</h3>
+            <p>One-line description.  [Queued]</p>
+          </div>
+          <div class="region">
+            <h3>PL-052  Decide on a phone</h3>
+            <p>One-line description.  [Open]</p>
+          </div>
+          <div class="region">
+            <p>[Show finished]</p>
+          </div>
+        </div>
+      </section>
+      <section>
+        <h2>Item details</h2>
+        <div class="screen">
+          <div class="region">
+            <h3>SS-039  Design audit picks  [Needs decision]</h3>
+            <p>Description</p>
+          </div>
+          <div class="region">
+            <h3>User experience  [▾]</h3>
+            <p>Collapsed</p>
+          </div>
+          <div class="region">
+            <h3>Definition of done  [▾]</h3>
+            <p>Collapsed</p>
+          </div>
+          <div class="region">
+            <h3>Decisions</h3>
+            <p>D-01 Open  [Decide]</p>
+            <p>D-02 Decided: B</p>
+          </div>
+          <div class="region drawing">
+            <h3>Wireframe</h3>
+            <p>[Open full screen]</p>
+          </div>
+        </div>
+      </section>
+      <section>
+        <h2>Offline, answer waiting</h2>
+        <div class="screen">
+          <div class="region">
+            <h3>Offline. Last synced 12:04. Read only.</h3>
+
+          </div>
+          <div class="region">
+            <h3>D-01  Which type?</h3>
+            <p>Your answer: B  [Waiting to send]</p>
+          </div>
+        </div>
+      </section>
+      <section>
+        <h2>Someone answered first</h2>
+        <div class="screen">
+          <div class="region">
+            <h3>D-01 was answered first</h3>
+            <p>Saved: A on 2026-12-04</p>
+          </div>
+          <div class="region field">
+            <h3>Your answer</h3>
+            <p>B. Note: heavier weight.</p>
+          </div>
+          <div class="region">
+            <p>[Copy my answer] [OK]</p>
+          </div>
+        </div>
+      </section>
+      <section>
+        <h2>Send to build sheet</h2>
+        <div class="screen">
+          <div class="region muted">
+            <p>Item dimmed behind</p>
+          </div>
+          <div class="region sheet">
+            <h3>Send to build?</h3>
+            <p>Project: ShapeShiftr 2</p>
+            <p>Item: SS-035 Measurement analysis pages</p>
+            <p>Runs agents on the Mac in this repository using its rules</p>
+          </div>
+          <div class="region">
+            <p>[Send to build] [Cancel]</p>
+          </div>
+        </div>
+      </section>
+      <section>
+        <h2>Build running</h2>
+        <div class="screen">
+          <div class="region">
+            <h3>SS-035  [In progress]</h3>
+            <p>Branch: ss-035-measurement</p>
+          </div>
+          <div class="region">
+            <h3>Agents</h3>
+            <p>Builder: writing tests, 1 minute ago</p>
+            <p>Reviewer: waiting</p>
+          </div>
+          <div class="region">
+            <p>[Stop]</p>
+          </div>
+        </div>
+      </section>
+      <section>
+        <h2>Stop confirm</h2>
+        <div class="screen">
+          <div class="region sheet">
+            <h3>Stop this build?</h3>
+            <p>Agents stop. Committed work stays on the branch.</p>
+          </div>
+          <div class="region">
+            <p>[Stop build] [Keep running]</p>
+          </div>
+        </div>
+      </section>
+      <section>
+        <h2>Settings</h2>
+        <div class="screen">
+          <div class="region">
+            <h3>Mac address</h3>
+            <p>[https://mac.tailnet.ts.net]</p>
+          </div>
+          <div class="region">
+            <h3>Access key</h3>
+            <p>[••••••••]  [Test connection]</p>
+          </div>
+          <div class="region">
+            <h3>Connection</h3>
+            <p>Reached over Tailscale. Synced 12:04.</p>
+          </div>
+        </div>
+      </section>
+      <section>
+        <h2>Refused without key</h2>
+        <div class="screen">
+          <div class="region">
+            <h3>Access key needed</h3>
+            <p>The Mac refused this request. Add the key in Settings.  [Settings]</p>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

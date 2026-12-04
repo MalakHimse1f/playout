@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PL-053 Layout on a phone wireframe</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { padding: 1rem; margin: 0; background: #fff; color: #222; font: 1rem/1.4 system-ui, sans-serif; }
+    main { max-width: 68rem; margin-inline: auto; }
+    h1 { font-size: 1.25rem; }
+    h2, h3 { margin: 0; font-size: 1rem; }
+    .frames { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 1rem; align-items: start; }
+    .screen { margin-top: .5rem; display: grid; gap: .5rem; border: 1px solid #555; padding: .5rem; max-width: 24.375rem; }
+    .wide { max-width: none; }
+    .region { min-height: 2.75rem; padding: .5rem; border: 1px solid #777; background: #eee; overflow-wrap: anywhere; }
+    .sheet { border-width: 2px; background: #ddd; }
+    .field { min-height: 2.75rem; padding: .5rem; border: 1px solid #777; background: #fff; }
+    .drawing { min-height: 6rem; border-style: dashed; }
+    .muted { color: #555; }
+    p { margin: .25rem 0 0; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>PL-053 Layout on a phone</h1>
+    <p class="muted">Phone frames are 390 points wide. Grayscale, no styling decisions.</p>
+    <div class="frames">
+      <section>
+        <h2>Frame in focus</h2>
+        <div class="screen">
+          <div class="region">
+            <h3>Layout  [iPhone, Portrait ▾]</h3>
+            <p>State 2 of 6  ○ ● ○ ○ ○ ○</p>
+          </div>
+          <div class="region drawing">
+            <p>Frame: Empty list</p>
+          </div>
+          <div class="region">
+            <h3>Check  [▾] (collapsed)</h3>
+            <p>2 passed, 1 to look at</p>
+          </div>
+          <div class="region">
+            <p>[Comment] [Notes]</p>
+          </div>
+        </div>
+      </section>
+      <section>
+        <h2>Swipe between states</h2>
+        <div class="screen">
+          <div class="region">
+            <h3>State 3 of 6</h3>
+            <p>Swiping left from Empty list to Error. Reduced motion: fade.</p>
+          </div>
+          <div class="region drawing">
+            <p>Frame: Error</p>
+          </div>
+        </div>
+      </section>
+      <section>
+        <h2>Device and pose sheet</h2>
+        <div class="screen">
+          <div class="region muted">
+            <p>Frame dimmed behind</p>
+          </div>
+          <div class="region sheet">
+            <h3>Device and pose</h3>
+            <p>Grabber. Rests at middle and full height.</p>
+          </div>
+          <div class="region">
+            <p>iPhone: Portrait (ships) | Landscape</p>
+          </div>
+          <div class="region">
+            <p>iPad: Portrait | Landscape (ships)</p>
+          </div>
+          <div class="region">
+            <p>Duo: Single screen | Spanned (ships)</p>
+          </div>
+        </div>
+      </section>
+      <section>
+        <h2>Zoomed</h2>
+        <div class="screen">
+          <div class="region drawing">
+            <p>Frame at 250 percent, panned. Double tap returns.</p>
+          </div>
+        </div>
+      </section>
+      <section>
+        <h2>Pin a comment</h2>
+        <div class="screen">
+          <div class="region drawing">
+            <p>Frame with pin 1 on the Save button</p>
+          </div>
+          <div class="region">
+            <h3>Pin 1</h3>
+            <p>Visible above the composer</p>
+          </div>
+          <div class="region field">
+            <p>Save sits under the camera on this pose.</p>
+          </div>
+          <div class="region">
+            <p>[Post] [Cancel]</p>
+          </div>
+          <div class="region muted">
+            <h3>Keyboard</h3>
+            <p>Composer pinned above it. Never covers the pin.</p>
+          </div>
+        </div>
+      </section>
+      <section>
+        <h2>Check results open</h2>
+        <div class="screen">
+          <div class="region drawing">
+            <p>Frame, shorter</p>
+          </div>
+          <div class="region">
+            <h3>Check  [▴]</h3>
+            <p>Save button clear of camera: look at  [Show on frame]</p>
+            <p>Targets 44 points: passed</p>
+          </div>
+        </div>
+      </section>
+      <section>
+        <h2>Landscape pose</h2>
+        <div class="screen wide">
+          <div class="region drawing">
+            <p>Frame in landscape, controls at the sides inside safe areas</p>
+          </div>
+        </div>
+      </section>
+      <section>
+        <h2>Desktop width</h2>
+        <div class="screen wide">
+          <div class="region">
+            <h3>Layout</h3>
+            <p>Full canvas of devices and states, as today</p>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
