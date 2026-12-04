@@ -4,7 +4,7 @@ import test from 'node:test';
 
 import { describe, describeStage } from '../../src/core/describe.js';
 import { STAGES } from '../../src/core/shapes.js';
-import { validate } from '../../src/core/validate.js';
+import { checkStage, validate } from '../../src/core/validate.js';
 
 const load = (name) => JSON.parse(readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url)));
 const errorsFor = (shape, value) => validate(shape, value).errors;
@@ -79,6 +79,15 @@ test('describe prints a shape and each name it refers to once', () => {
     assert.equal(text.split(`type ${name} = `).length, 2, name);
   }
   assert.match(text, /\| \{ t: "drops", d: id, why: string \}/);
+});
+
+test('catalog rules follow the feature kit after the project default changes', () => {
+  const ground = { ...load('habit-record').stage.ground, catalog: [] };
+  const catalog = [{ node: 'field' }];
+  const pinned = { record: { kitPin: { id: 'swiftui' } }, project: { kit: null }, catalog };
+  assert.ok(checkStage('ground', ground, pinned).some(({ msg }) => msg.includes('missing: field')));
+  const noKit = { record: { kitPin: { id: null } }, project: { kit: 'swiftui' }, catalog };
+  assert.deepEqual(checkStage('ground', ground, noKit), []);
 });
 
 test('every stage can be described, the same way each time', () => {

@@ -341,7 +341,9 @@ function checkSameThing(report, screens) {
 }
 
 const catalogNodes = (ctx) => {
-  const entries = ctx.project?.kit === null ? null : (ctx.catalog ?? ctx.record?.stage.ground?.catalog);
+  const pin = ctx.record?.kitTrial ?? ctx.record?.kitPin;
+  const kit = pin ? pin.id : ctx.project?.kit;
+  const entries = kit === null ? null : (ctx.catalog ?? ctx.record?.stage.ground?.catalog);
   return entries?.length ? new Set(entries.map((e) => (typeof e === 'string' ? e : e.node))) : null;
 };
 
