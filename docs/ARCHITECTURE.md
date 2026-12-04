@@ -25,6 +25,8 @@ scaffolds/, samples/      the sample app's starting point and brief
 
 A project is any folder with a `.playout/` folder in it. The registry of known projects is `$PLAYOUT_HOME/projects.json` (`PLAYOUT_HOME` defaults to `~/.playout`). A project with no repository lives in `$PLAYOUT_HOME/projects/<slug>/`.
 
+Which of these files are repository data, and how they are read and written by every client, is the agreed repository format in `docs/REPOSITORY-FORMAT.md` (canonical, tracked outputs, regenerable, historical, local-only: `src/core/project-files.js`). Playout offers a `.playout/.gitignore` and `.playout/.gitattributes` written from that table (`GET` and `POST /api/projects/:p/tracking`, the second only with `{ "consent": true }`, and never over a file that is there). Every save of a canonical file holds the project's `.playout/.write.lock` (`withProjectLock` in `store.js`: made exclusively with pid and time, stale after 10 seconds or once its process is gone, never committed), and a write whose bytes equal the file's writes nothing.
+
 ```
 <project>/
   AGENTS.md                      the repository's own rules for coding agents (optional, never written by Playout without asking)
@@ -40,12 +42,13 @@ A project is any folder with a `.playout/` folder in it. The registry of known p
       shots/                     screenshots of the built app
       compare/                   wireframe beside screenshot
       metrics.json               one entry per agent call and per check
+    local.json                   this Mac only: the full path of each folder playout.json names without one (never committed)
 ```
 
 `playout.json`:
 ```json
-{ "v": 1, "name": "Habit tracker",
-  "folders": [{ "label": "app", "path": "." }, { "label": "API", "path": "C:\\code\\habits-api" }],
+{ "v": 2, "name": "Habit tracker",
+  "folders": [{ "label": "app", "path": "." }, { "label": "API", "path": "../habits-api" }, { "label": "design" }],   // "design": its path is in local.json
   "targets": [{ "id": "iphone", "states": ["portrait"], "min_os": "iOS 27" }],
   "kit": "swiftui",
   "unit": "days",
@@ -62,6 +65,8 @@ A project is any folder with a `.playout/` folder in it. The registry of known p
   "checks": { "build": "tools/build.sh", "test": "tools/test.sh", "screens": "node tools/screens.mjs" } }
 ```
 `playbook.template` is `gwt`, `ears`, `story`, `checklist`, or the path of the team's own template under `.playout/` (for example `templates/ours.md`). Saving settings that name anything else is refused. A template under `.playout/templates/` (`templates/<name>.md`) can be read and written through the API and proposed by `setup`; a template is accepted only when the project's newest decided feature (else an empty one) can be written with it, and when it prints no raw record: `{{.}}` on an item of a list, or a list or `words` used as a value, would put "[object Object]" in the spec. Such a template is refused wherever it is saved or applied (the template `PUT`, set-up's reply and apply, and a settings save that names the file), with the lists and the fields to name instead. One that is already on disk still writes a spec; the app warns about it. `research` is `recall` (the default) or `web`: with `web`, the `research` stage and the `ask` operation browse when their route uses Claude Code or Codex; every other case runs from memory and emits a note that says why. Which it was is recorded as `lookup` on the run entry and on the job.
+
+Version 2 (`"v": 2`) keeps only portable paths in `playout.json`: `.` for the project folder, a relative path for a folder inside it or beside it, and no path for one that only this Mac knows; that path is in `.playout/local.json` under its label (`src/server/migrate.js`). Playout reads the settings with those paths joined back in, and a save splits them out again, so the app and agents always see full folders. A clone that has no `local.json` lists such a folder in the project's `absent` (`{ label, file, why }`), not as an error; it is left out of the folders agents reach, settings still save, and giving the folder a full path again attaches it. Opening a version 1 project moves it once: `"v"` and the folder paths change in `playout.json`, and a known folder's full path in the settings log and in each feature's `record.json`, `log.jsonl` and `metrics.json` is written `<label>/<relative path>` (with a `migrate` line in that feature's log). The move validates each file before it replaces it, puts every file back on any error (the project then opens as it was, with `moveProblem`), and changes no byte on a second run. Its settings log entry (`via: "migrate"`) holds a full snapshot, is not listed as a save and cannot be restored.
 
 `folders` are the product's code folders, each with a label of its own (no two alike, no slash). A path is full, or `.` for the project folder itself. The same folder twice, or one folder inside another, is refused. An older project's `"repo": "<path>"` reads as one folder labeled with that folder's name, and is replaced by `folders` the first time folders are saved. Agents read every folder that is there and know each by its label; a build may change them and nothing else (`src/server/folders.js`). The build rules hold in each folder's repository (docs/BUILD-RULES.md).
 
@@ -257,6 +262,24 @@ listProjects()  addProject(dir, settings)  readProject(dir)  writeProjectFile(di
                    // returns); writeProjectFile never saves that field. `name` is a project file or "templates/<name>.md"
 templateFile(dir, name)  listTemplates(dir)   // the file a playbook.template names, or null; ["templates/<name>.md"]
 listFeatures(dir)  readRecord(dir, id)  saveRecord(dir, record, logEntry)  featureDir(dir, id)
+withProjectLock(dir, fn)   // runs fn holding .playout/.write.lock; saveRecord, addMetric, commitTransaction and commitSettings take it
+// migrate.js: the version 2 move (section 1)
+migrateProject(dir)  splitFolders(root, settings)  joinFolders(root, settings)  detachedFolders(root, settings)  portableText(text, pairs)
+// repository.js: the repository's own files by the repository format (docs/REPOSITORY-FORMAT.md)
+readBacklog(dir, repo)  readItem(dir, repo, id)       // rows read by header, each with its decisions; revisions are SHA-256 of the bytes
+setStatus(dir, repo, id, from, to)                    // one cell; refused unless it still holds `from`
+answerItemDecision(dir, repo, id, d, { base, choice, own, note, working })
+                   // the D-NN file first (refused unless its revision is `base`: the first answer wins), then the item's
+                   // Status cell when no Open decision is left: to the backlog's waiting status, or In progress with `working`
+linkFeature(dir, featureId, { repo, item } | null, who)   // record.link; one feature per item and one item per feature
+writeRevised(dir, file, base, text)                   // the precondition write every route above uses
+// routes: GET /api/projects/:p/backlog[?repo=<label>], GET .../backlog/:id, POST .../backlog/:id/status { from, to },
+// POST .../backlog/:id/decisions/:d { base, choice, own?, note?, working? }, PUT .../features/:f/link { repo, item },
+// GET and POST .../tracking. A refused write answers 409 with "This changed. Review the latest version.", the newer
+// file in `current` and the unsaved answer in `draft`. The pure reader and patcher is src/core/backlog.js, which
+// work/check.mjs uses too.
+// pipeline.js
+rebuildOutputs(dir)   // outputs missing from a feature's out/ rebuilt from its record: adding a fresh clone calls it
 // prompt.js
 buildPrompt(stageName, { project, record, extra })     // → { system, prompt }
 // stage.js
@@ -543,7 +566,7 @@ Never served: anything outside the four static roots and a feature's own folder.
 The standard: whatever changes what an open Playout page shows appears on that page by itself. Nobody reloads and nobody presses a button to see it. That holds for a change made in this browser, by another person on a shared Playout, by an outside agent (`playout update`, `playout report`), by the command line in another process (`new`, `run`, `build`, `review`, `export`, `init`) and by a file edited on disk, as the /playout skill does. Every new screen follows it.
 
 How a change gets to the page
-- The server tells. A Playout job or operation sends its own events. Every other write is seen by the project watcher (`src/server/live.js`), which works out what changed and sends `record`, `project` or `projects` (section 10). Outside updates under `.playout/updates/` are taken in as soon as they land, so an outside "done" shows on the page at once and starts the review 20 quiet seconds later; the review's job and then its verdicts show as they come.
+- The server tells. A Playout job or operation sends its own events. Every other write is seen by the project watcher (`src/server/live.js`), which works out what changed and sends `record`, `project` or `projects` (section 10). The watcher also covers each code folder's `BACKLOG.md` and everything under its `work/`, and sends `backlog` with `{ project, repo, items }` (the backlog routes send it for their own writes). Outside updates under `.playout/updates/` are taken in as soon as they land, so an outside "done" shows on the page at once and starts the review 20 quiet seconds later; the review's job and then its verdicts show as they come.
 - The page asks again. On `record` the open feature or project is fetched again; on `project` the project, and the reports when they changed; on `projects` the list on home. A reply equal to the one on screen changes nothing.
 - Idle costs next to nothing: one open event stream per page, and file watches that wake only when a file changes. A folder that could not be watched is tried again once a minute.
 
