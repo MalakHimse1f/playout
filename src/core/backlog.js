@@ -85,17 +85,22 @@ export function declarationsOf(text) {
 }
 
 /**
- * The statuses a client may read and write here, and what each means: { known, finished, waiting, declared }.
- * With no declaration: the labels of the two known sets; legacy Open reads as Queued.
+ * The statuses a client may read and write here, and what each means: { known, writable, finished, waiting, declared }.
+ * With no declaration, both known sets are read, and a client writes only labels of the set the file already uses
+ * (section 4): the Open-era set when a row says Open, the shared six otherwise, never a mix. A file that uses both
+ * sets' own labels already takes only the labels they share.
  */
 export function statusVocabulary(declarations, rows = []) {
   const declared = Boolean(declarations?.statuses?.length);
   if (declared) {
-    return { declared, known: declarations.statuses, finished: declarations.finished ?? [], waiting: declarations.statuses[0] };
+    return { declared, known: declarations.statuses, writable: declarations.statuses, finished: declarations.finished ?? [], waiting: declarations.statuses[0] };
   }
-  // A repository keeps its own labels: one that still says Open is written Open.
-  const legacy = rows.some((r) => r.status === 'Open') && !rows.some((r) => r.status === 'Queued');
-  return { declared, known: [...new Set([...SHARED_STATUSES, ...LEGACY_STATUSES])], finished: SHARED_FINISHED, waiting: legacy ? 'Open' : 'Queued' };
+  const both = LEGACY_STATUSES.filter((x) => SHARED_STATUSES.includes(x)); // In progress, Needs decision
+  const own = (set) => rows.some((r) => set.includes(r.status) && !both.includes(r.status));
+  const legacy = own(LEGACY_STATUSES);
+  const shared = own(SHARED_STATUSES);
+  const writable = legacy && shared ? both : legacy ? LEGACY_STATUSES : SHARED_STATUSES;
+  return { declared, known: [...new Set([...SHARED_STATUSES, ...LEGACY_STATUSES])], writable, finished: SHARED_FINISHED, waiting: legacy ? 'Open' : 'Queued' };
 }
 
 /** 'waiting' | 'in-progress' | 'needs-decision' | 'finished' | null (shown as written, never written by a client). */
@@ -217,10 +222,15 @@ export function patchCell(text, id, column, expected, next) {
   return text.slice(0, line.start + cell.start) + next + text.slice(line.start + cell.end);
 }
 
-/** Sets one item's status, checking the old value and that a client may write the new one (section 4). */
-export function patchStatus(text, id, from, to) {
+/**
+ * Sets one item's status, checking the old value and that a client may write the new one (section 4). `open`: the
+ * item has an open question (an Open decision, or an older inline one). Needs decision holds exactly while it does.
+ */
+export function patchStatus(text, id, from, to, { open = false } = {}) {
   const { vocabulary } = parseBacklog(text);
-  if (!statusRole(vocabulary, to)) refuse(`"${to}" is not a status this backlog declares (${vocabulary.known.join(', ')}).`, { reason: 'unknown-status' });
+  if (!vocabulary.writable.includes(to) || !statusRole(vocabulary, to)) refuse(`"${to}" is not a status this backlog uses (${vocabulary.writable.join(', ')}).`, { reason: 'unknown-status' });
+  if (to === 'Needs decision' && !open) refuse(`${id} has no open question, so it cannot be Needs decision: file a decision first.`, { reason: 'no-question' });
+  if (to !== 'Needs decision' && open) refuse(`${id} has an open question, so it stays Needs decision until the question is answered.`, { reason: 'open-question' });
   return patchCell(text, id, 'Status', from, to);
 }
 
@@ -285,10 +295,14 @@ export function parseDecision(text, name = '') {
   const wanted = decisionNumber(name);
   if (title && wanted && title[1] !== `D-${wanted}`) problems.push(`the title says ${title[1]}`);
   const sections = sectionsOf(lines);
-  const statusLines = lines.filter((l, i) => /^Status: /.test(l.text) && (!sections.length || i < sections[0].line));
-  const status = statusLines.length ? statusLines[0].text.slice('Status: '.length).trim() : null;
+  // A Status line however it is spelled ("status:open" too) is read, so a question that says open is never missed.
+  const statusLines = lines.filter((l, i) => /^status:/i.test(l.text) && (!sections.length || i < sections[0].line));
+  const status = statusLines.length ? statusLines[0].text.replace(/^status:/i, '').trim() : null;
+  const open = /^open$/i.test(status ?? '');
+  const exact = statusLines.length === 1 && /^Status: (?:Open|Decided)$/.test(statusLines[0].text.trimEnd());
   if (statusLines.length > 1) problems.push('has two "Status:" lines');
   if (!['Open', 'Decided'].includes(status)) problems.push('Status is not Open or Decided');
+  else if (!exact && statusLines.length === 1) problems.push('the Status line is not written "Status: Open" or "Status: Decided"');
   const body = (heading) => {
     const s = sections.find((x) => x.heading === heading);
     return s ? lines.slice(s.from, s.to).map((l) => l.text) : null;
@@ -301,6 +315,7 @@ export function parseDecision(text, name = '') {
   if (!shaped) problems.push('needs the sections ## Question, ## Options, ## Answer, each once and in that order');
   const question = (questionLines ?? []).join('\n').trim();
   if (questionLines && !question) problems.push('empty Question');
+  const emptyQuestion = Boolean(questionLines) && !question;
   // An option is a whole line: "label. text", "label text" and "label" are all the option's text (section 3).
   const options = optionLines.map((l) => /^- ([A-Z]): (.*)$/.exec(l)).filter(Boolean).map((m) => ({ letter: m[1], text: m[2] }));
   const letters = options.map((o) => o.letter);
@@ -328,8 +343,8 @@ export function parseDecision(text, name = '') {
   }
   // Conflict markers, a title naming another D-NN, missing or misordered sections, or one letter for two options:
   // shown read only, never answered.
-  if (hasConflictMarkers(text) || !title || (wanted && title[1] !== `D-${wanted}`) || !shaped || twice || statusLines.length > 1) outcome = 'invalid';
-  return { id: title?.[1] ?? (wanted ? `D-${wanted}` : null), title: title?.[2] ?? '', status, question, options, recommendation, answer, outcome, problems };
+  if (hasConflictMarkers(text) || !title || (wanted && title[1] !== `D-${wanted}`) || !shaped || twice || statusLines.length > 1 || (statusLines.length === 1 && !exact) || emptyQuestion) outcome = 'invalid';
+  return { id: title?.[1] ?? (wanted ? `D-${wanted}` : null), title: title?.[2] ?? '', status, open, question, options, recommendation, answer, outcome, problems };
 }
 
 /**
@@ -404,5 +419,6 @@ export const inlineQuestions = (itemText) => linesOf(itemText ?? '')
   .map((l) => /^Decision needed: (.+?)\s*$/.exec(l.text)?.[1]).filter(Boolean);
 
 /** Whether an item still has an Open decision, given its parsed decisions. */
-// A decision that says Open is still a question for the item, also when its file is malformed and cannot be answered.
-export const openDecisions = (decisions) => decisions.filter((d) => d.status === 'Open');
+// A decision that says open (in any spelling) is still a question for the item, also when its file is malformed and
+// cannot be answered; so is anything named like a decision that cannot be read (a folder named D-NN.md).
+export const openDecisions = (decisions) => decisions.filter((d) => d.open);

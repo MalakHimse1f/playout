@@ -17,7 +17,7 @@ import { createProfilePackage, profilePromptBlock } from '../../src/server/profi
 import { computeRepoFingerprint, createFreshnessMonitor } from '../../src/server/profile-scan.js';
 import { listProfileRevisions, readCurrentProfile, readProfileRevision } from '../../src/server/profile-store.js';
 import { buildPrompt, registerPromptHook, unregisterPromptHook } from '../../src/server/prompt.js';
-import { readProject, readRecord, saveRecord } from '../../src/server/store.js';
+import { readProject, readRecord, recordRevision, saveRecord } from '../../src/server/store.js';
 import { VISITOR_ADDRESS, call, finished, join, world } from './helpers.test.js';
 
 const remote = VISITOR_ADDRESS;
@@ -106,8 +106,8 @@ test('all three routes produce one schema; two features share accepted revision;
   // Two features on the imported project adopt and reference the exact same accepted revision
   const f1 = (await post(server, `/api/projects/${p2}/features`, { brief: 'Workout summary card' })).json;
   const f2 = (await post(server, `/api/projects/${p2}/features`, { brief: 'Weekly streak badge' })).json;
-  const adopt1 = await post(server, `/api/projects/${p2}/profile/adopt`, { featureId: f1.record.id, base: f1.fingerprint });
-  const adopt2 = await post(server, `/api/projects/${p2}/profile/adopt`, { featureId: f2.record.id, base: f2.fingerprint });
+  const adopt1 = await post(server, `/api/projects/${p2}/profile/adopt`, { featureId: f1.record.id, base: f1.revision });
+  const adopt2 = await post(server, `/api/projects/${p2}/profile/adopt`, { featureId: f2.record.id, base: f2.revision });
   assert.equal(adopt1.status, 200, adopt1.text);
   assert.equal(adopt2.status, 200, adopt2.text);
   assert.equal(adopt1.json.profileRef.digest, importedProfile.digest);
@@ -184,7 +184,7 @@ test('changed catalog entry flags only dependent release; freshness coalesces; o
   // Old release stays reproducible and refuses adopt (409); prompt hook resolves old pinned revision for f!
   const adoptReleased = await post(server, `/api/projects/${p}/profile/adopt`, {
     featureId: f,
-    base: R.recordFingerprint(readRecord(dir, f)),
+    base: recordRevision(readRecord(dir, f)),
   });
   assert.equal(adoptReleased.status, 409);
   registerPromptHook('build', 'profile', profilePromptBlock);
@@ -269,7 +269,7 @@ test('transactional acceptance: confirms/corrects with name, crash+retry yields 
   saveRecord(dir, rec);
   const handOff = await post(server, `${base}/op`, { op: 'handOff', args: [] });
   assert.equal(handOff.status, 200, handOff.text);
-  const handedFp = handOff.json.fingerprint;
+  const handedFp = handOff.json.revision;
 
   // Stale profileBaseDigest is refused with 409 STALE_MESSAGE
   const staleAccept = await post(server, `${base}/op`, {
@@ -297,14 +297,14 @@ test('transactional acceptance: confirms/corrects with name, crash+retry yields 
   }, { remote, cookie: visitorCookie });
   const firstProposal = await submitCorrection(handedFp, 'visitor-accept-dismissed');
   assert.equal(firstProposal.status, 200, firstProposal.text);
-  assert.equal((await submitCorrection(firstProposal.json.fingerprint, 'visitor-accept-while-pending')).status, 409);
+  assert.equal((await submitCorrection(firstProposal.json.revision, 'visitor-accept-while-pending')).status, 409);
   const dismissed = await post(server, `/api/projects/${p}/profile/proposals/${firstProposal.json.proposal.id}/dismiss`, {});
   assert.equal(dismissed.status, 200, dismissed.text);
   const reopened = readRecord(dir, f);
   assert.equal(reopened.profilePendingCorrection, undefined);
   assert.equal(reopened.handoff.accepted, null);
 
-  const visitorAccept = await submitCorrection(R.recordFingerprint(reopened), 'visitor-accept-1');
+  const visitorAccept = await submitCorrection(recordRevision(reopened), 'visitor-accept-1');
   assert.equal(visitorAccept.status, 200, visitorAccept.text);
   assert.equal(visitorAccept.json.waitingForProfileCorrection, true);
   assert.equal(visitorAccept.json.record.handoff.accepted, null);
@@ -347,7 +347,7 @@ test('transactional acceptance: confirms/corrects with name, crash+retry yields 
   assert.equal(readCurrentProfile(dir).profile.digest, rev2.digest);
 
   // Now simulate crash during owner engineering transactional acceptance + retry with same requestId
-  const latestFp = R.recordFingerprint(readRecord(dir, f));
+  const latestFp = recordRevision(readRecord(dir, f));
   const payload = {
     op: 'accept',
     args: [{
@@ -436,7 +436,7 @@ test('behavior-changing correction returns slice for revision; ordinary visitor 
       }],
       profileBaseDigest: rev1.digest,
     }],
-    base: hand1.json.fingerprint,
+    base: hand1.json.revision,
     requestId: 'accept-behavior-change-1',
   }, { cookie: ownerCookie });
   assert.equal(returned.status, 200, returned.text);
@@ -453,7 +453,7 @@ test('behavior-changing correction returns slice for revision; ordinary visitor 
     args: [{
       items: [{ kind: 'component', id: 'button', action: 'confirm' }],
     }],
-    base: hand2.json.fingerprint,
+    base: hand2.json.revision,
     requestId: 'visitor-confirm-1',
   }, { remote, cookie: visitorEng });
   assert.equal(visitorConfirm.status, 200, visitorConfirm.text);

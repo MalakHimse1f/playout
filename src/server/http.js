@@ -40,7 +40,7 @@ import { registerUpdateHook, unregisterUpdateHook } from './updates.js';
 import { allowanceChanged, allowanceProblem as allowanceBasisProblem, commitSettings, inverseSettings, prepareSettingsWrite, readSettingsHistory, safeEvidence, settingsRevision } from './settings-log.js';
 import { HttpError, assertSafeReadQuery, createSessions, isLocalHost, isLoopback, may, requireOwner, requireSeat } from './session.js';
 import { RECORD_STAGES, actor, askForShape, emit, lookupFor, openContext, recordRun, routeFor, runStage, summary, update, useCore, withoutEdits } from './stage.js';
-import { STALE_MESSAGE, StoreError, addProject, commitTransaction, featureDir, findRequestReceipt, hashRequestPayload, isValidRequestId, listFeatures, listProjects, listTemplates, localFeatureDir, projectId, readProject, readRecord, recordRevision, readText, resolveSafePath, saveRecord, saveRequestReceipt, slugify, templateFile } from './store.js';
+import { STALE_MESSAGE, StoreError, addProject, commitTransaction, featureDir, fileRevision, findRequestReceipt, hashRequestPayload, isValidRequestId, listFeatures, listProjects, listTemplates, localFeatureDir, projectId, readProject, readRecord, recordRevision, readText, savedRevision, resolveSafePath, saveRecord, saveRequestReceipt, slugify, templateFile } from './store.js';
 
 export { STALE_MESSAGE };
 
@@ -613,7 +613,9 @@ function operate(dir, featureId, person, body, ops = OPERATIONS) {
   if (operation.needs && !may(person.role, operation.needs)) throw new HttpError(403, 'Only the person running Playout can do that.');
   const args = operationArgs(ops, name, body.args);
   const record = readRecord(dir, featureId);
-  const current = R.recordFingerprint(record);
+  // `base` is the SHA-256 of record.json's bytes as the client read them (`revision` in every feature reply): a
+  // change of any byte since, a blank line added by hand included, makes the edit stale. Checked again under the lock.
+  const current = recordRevision(record);
   const check = checkBaseAndRequest({
     dir,
     scope: `feature:${featureId}`,
@@ -649,8 +651,10 @@ function operate(dir, featureId, person, body, ops = OPERATIONS) {
   // The record as it will be written, so the app's copy and its fingerprint match the file.
   const saved = sanitizer(dir)(result.record);
   const nextFingerprint = R.recordFingerprint(saved);
-  // Written only if record.json is still the revision read above: checked under the project's lock.
-  const base = recordRevision(record);
+  // Written only if record.json is still the revision the client read (or, with no base, the one read above):
+  // checked under the project's lock, right before writing.
+  const base = typeof body.base === 'string' ? body.base : recordRevision(record);
+  const revision = savedRevision(saved);
   if (body.requestId) {
     commitTransaction(dir, {
       featureRecord: { id: featureId, record: saved, logEntry: finalLog, base },
@@ -663,13 +667,13 @@ function operate(dir, featureId, person, body, ops = OPERATIONS) {
         seat: person.seat,
         at: finalLog.at,
         version: nextFingerprint,
-        response: { record: saved, fingerprint: nextFingerprint },
+        response: { record: saved, fingerprint: nextFingerprint, revision },
       },
     });
   } else {
     saveRecord(dir, saved, finalLog, { base });
   }
-  return { record: saved, fingerprint: nextFingerprint };
+  return { record: saved, fingerprint: nextFingerprint, revision };
 }
 
 // ---------- the work behind the job routes ----------
@@ -1537,7 +1541,7 @@ function createApp({ share, deps }) {
         if (error instanceof R.Refused) throw bad(error.message);
         throw error;
       }
-      const response = { record, fingerprint: R.recordFingerprint(record) };
+      const response = { record, fingerprint: R.recordFingerprint(record), revision: fileRevision(path.join(featureDir(dir, record.id), 'record.json')) };
       if (requestId) {
         saveRequestReceipt(dir, 'project', {
           requestId,

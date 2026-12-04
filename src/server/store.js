@@ -551,6 +551,9 @@ const digest = (text) => createHash('sha256').update(text).digest('hex');
 /** The revision a record was read at, or undefined for a record not read from its file. */
 export const recordRevision = (record) => record?.[REVISION];
 
+/** The revision record.json has once `record` (cleaned) is saved: the SHA-256 of the bytes a save writes. */
+export const savedRevision = (record) => digest(`${JSON.stringify(record, null, 2)}\n`);
+
 const withRevision = (record, text) => Object.defineProperty(record, REVISION, { value: digest(text), configurable: true });
 
 /** The bytes of a file, or null when it is not there. */

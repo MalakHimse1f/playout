@@ -5,6 +5,7 @@ import { test } from 'node:test';
 
 import * as R from '../../src/core/record.js';
 import { STALE_MESSAGE } from '../../src/server/http.js';
+import { featureDir } from '../../src/server/store.js';
 import { VISITOR_ADDRESS, call, finished, join, world } from './helpers.test.js';
 
 const post = (server, url, body) => call(server, 'POST', url, { body });
@@ -12,15 +13,41 @@ const loadCoreFixture = (name) => JSON.parse(fs.readFileSync(new URL(`../core/fi
 
 const remote = VISITOR_ADDRESS;
 
-test('POST F/op enforces observed base fingerprint (409) and replays committed requestId once', async (t) => {
+test('a blank line added to record.json by hand makes an edit read before it stale, and the file keeps the hand edit', async (t) => {
+  const { server, base, dir, f } = await world(t, { ready: true });
+  const initial = (await call(server, 'GET', base)).json;
+  const decision = R.path(initial.record)[0];
+  const option = decision.options.find((o) => o.id !== initial.record.choices[decision.id]?.option && !R.optionView(initial.record, decision, o).ruledOut).id;
+  const file = path.join(featureDir(dir, f), 'record.json');
+  fs.appendFileSync(file, '\n');
+  const edited = fs.readFileSync(file, 'utf8');
+
+  const stale = await post(server, `${base}/op`, { op: 'choose', args: [decision.id, option], base: initial.revision });
+  assert.equal(stale.status, 409, stale.text);
+  assert.equal(stale.json.error, STALE_MESSAGE);
+  assert.equal(fs.readFileSync(file, 'utf8'), edited);
+
+  const latest = (await call(server, 'GET', base)).json;
+  assert.notEqual(latest.revision, initial.revision);
+  assert.equal(latest.fingerprint, initial.fingerprint, 'the content fingerprint cannot see the blank line');
+  const saved = await post(server, `${base}/op`, { op: 'choose', args: [decision.id, option], base: latest.revision });
+  assert.equal(saved.status, 200, saved.text);
+  assert.equal(saved.json.revision, (await call(server, 'GET', base)).json.revision);
+});
+
+test('POST F/op enforces the observed base revision, the bytes of record.json (409), and replays committed requestId once', async (t) => {
   const { server, base } = await world(t, { ready: true });
   const initial = await call(server, 'GET', base);
   assert.equal(initial.status, 200);
-  const baseFp = initial.json.fingerprint;
-  assert.equal(baseFp, R.recordFingerprint(initial.json.record));
+  const baseFp = initial.json.revision;
+  assert.match(baseFp, /^[0-9a-f]{64}$/);
   const decision = R.path(initial.json.record)[0];
   const currentOpt = initial.json.record.choices[decision.id]?.option;
   const altOpt = decision.options.find((o) => o.id !== currentOpt && !R.optionView(initial.json.record, decision, o).ruledOut).id;
+
+  // The fingerprint of the content is no base: it cannot see a change of bytes.
+  const byFingerprint = await post(server, `${base}/op`, { op: 'choose', args: [decision.id, altOpt], base: initial.json.fingerprint });
+  assert.equal(byFingerprint.status, 409);
 
   // Stale base is rejected with 409 and exact message.
   const stale = await post(server, `${base}/op`, { op: 'choose', args: [decision.id, altOpt], base: '0000000000000000' });
@@ -36,7 +63,7 @@ test('POST F/op enforces observed base fingerprint (409) and replays committed r
   assert.equal(first.status, 200, first.text);
   assert.equal(first.json.record.choices[decision.id].option, altOpt);
   assert.equal(first.json.replayed, undefined);
-  assert.notEqual(first.json.fingerprint, baseFp);
+  assert.notEqual(first.json.revision, baseFp);
 
   // Replaying the exact same requestId with the old base returns the committed response idempotently without 409.
   const replay = await post(server, `${base}/op`, { op: 'choose', args: [decision.id, altOpt], base: baseFp, requestId: 'choose-alt-1' });
@@ -45,7 +72,7 @@ test('POST F/op enforces observed base fingerprint (409) and replays committed r
   assert.equal(replay.json.fingerprint, first.json.fingerprint);
 
   // Reusing the same requestId for a different payload is refused with 409.
-  const misuse = await post(server, `${base}/op`, { op: 'choose', args: [decision.id, currentOpt], base: first.json.fingerprint, requestId: 'choose-alt-1' });
+  const misuse = await post(server, `${base}/op`, { op: 'choose', args: [decision.id, currentOpt], base: first.json.revision, requestId: 'choose-alt-1' });
   assert.equal(misuse.status, 409);
 
   // A new request using the old base gets 409.
@@ -256,7 +283,7 @@ test('registered Wave 2 route/op/validator seams enforce owner vs visitor seats,
   // 6. Registered op enforces requireBase (400 without base, 200 with current base).
   const noBase = await post(server, `${base}/op`, { op: 'recordActual', args: ['r1', null, 4, 'days', '2026-12-05', 'Shipped'] });
   assert.equal(noBase.status, 400);
-  const currentFp = (await call(server, 'GET', base)).json.fingerprint;
+  const currentFp = (await call(server, 'GET', base)).json.revision;
   const withBase = await post(server, `${base}/op`, { op: 'recordActual', args: ['r1', null, 4, 'days', '2026-12-05', 'Shipped'], base: currentFp });
   assert.equal(withBase.status, 200);
   assert.equal(withBase.json.record.actuals.length, 1);

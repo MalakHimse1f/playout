@@ -149,8 +149,9 @@ const settingsOf = (s) => ({
   ...(s.feature?.layoutComponents ? { layoutComponents: s.feature.layoutComponents } : {}),
   ...(s.feature?.surfaceKits ? { surfaceKits: s.feature.surfaceKits } : {}),
 });
-const withRecord = (record, fingerprint) => (s) => ({
-  feature: { ...s.feature, record, fingerprint: fingerprint ?? R.recordFingerprint(record) },
+// `revision`: the SHA-256 of record.json's bytes as the server last sent it, the `base` of the next edit.
+const withRecord = (record, fingerprint, revision) => (s) => ({
+  feature: { ...s.feature, record, fingerprint: fingerprint ?? R.recordFingerprint(record), revision: revision ?? s.feature?.revision },
   view: derive(record, settingsOf(s)),
 });
 
@@ -276,11 +277,11 @@ function observedFeature() {
   return { project, feature, current, changedSince };
 }
 
-async function showSavedRecord(scope, { record, fingerprint, replayed }) {
+async function showSavedRecord(scope, { record, fingerprint, revision, replayed }) {
   if (!scope.current()) return;
   const version = fingerprint ?? R.recordFingerprint(record);
-  if (replayed || scope.changedSince(version)) await actions.refreshFeature();
-  else keepPlace(() => set(withRecord(record, version)));
+  if (replayed || !revision || scope.changedSince(version)) await actions.refreshFeature();
+  else keepPlace(() => set(withRecord(record, version, revision)));
 }
 
 /** Fetches `what` again ('feature', 'project' or 'projects') and applies it when calm. `by` is who changed it. */
@@ -478,7 +479,7 @@ export const actions = {
       useDeviceKits(reply.deviceKits);
       const running = reply.jobs?.[0]; // one job per feature runs at a time
       set((s) => ({
-        feature: { id: featureId, record: reply.record, fingerprint: reply.fingerprint ?? R.recordFingerprint(reply.record), log: reply.log ?? [], files: reply.files ?? [], prototypeRevision: reply.prototypeRevision, componentKit: reply.componentKit, deviceKits: reply.deviceKits, surfaceKits: reply.surfaceKits, layoutComponents: reply.layoutComponents, kitProblem: reply.kitProblem },
+        feature: { id: featureId, record: reply.record, fingerprint: reply.fingerprint ?? R.recordFingerprint(reply.record), revision: reply.revision, log: reply.log ?? [], files: reply.files ?? [], prototypeRevision: reply.prototypeRevision, componentKit: reply.componentKit, deviceKits: reply.deviceKits, surfaceKits: reply.surfaceKits, layoutComponents: reply.layoutComponents, kitProblem: reply.kitProblem },
         view: derive(reply.record, { ...settingsOf(s), layoutComponents: reply.layoutComponents, surfaceKits: reply.surfaceKits }),
         errors: { ...s.errors, feature: null },
         // A job heard of while this was loading came from the project's stream, so it is not this feature's.
@@ -533,7 +534,7 @@ export const actions = {
         }
         if (!changed('feature', reply) && live) return;
         useDeviceKits(reply.deviceKits);
-        set((s) => ({ feature: { ...s.feature, record: reply.record, fingerprint, log: reply.log ?? s.feature.log, files: reply.files ?? s.feature.files, prototypeRevision: reply.prototypeRevision, componentKit: reply.componentKit, deviceKits: reply.deviceKits, surfaceKits: reply.surfaceKits, layoutComponents: reply.layoutComponents, kitProblem: reply.kitProblem }, view: derive(reply.record, { ...settingsOf(s), layoutComponents: reply.layoutComponents, surfaceKits: reply.surfaceKits }) }));
+        set((s) => ({ feature: { ...s.feature, record: reply.record, fingerprint, revision: reply.revision, log: reply.log ?? s.feature.log, files: reply.files ?? s.feature.files, prototypeRevision: reply.prototypeRevision, componentKit: reply.componentKit, deviceKits: reply.deviceKits, surfaceKits: reply.surfaceKits, layoutComponents: reply.layoutComponents, kitProblem: reply.kitProblem }, view: derive(reply.record, { ...settingsOf(s), layoutComponents: reply.layoutComponents, surfaceKits: reply.surfaceKits }) }));
         if (live && fromElsewhere(by)) updatedNote(by);
       };
       if (live) whenCalm(`feature-reply:${p}/${f}`, () => keepPlace(apply));
@@ -615,16 +616,15 @@ export const actions = {
   },
 
   /**
-   * Applies one record operation with observed fingerprint (`base`) and idempotency (`requestId`).
+   * Applies one record operation with the observed revision (`base`: record.json's bytes as last read) and
+   * idempotency (`requestId`).
    * Pass base: null for a change that can apply to the latest record. On 409, refreshes and returns null.
    */
   async applyOpChecked(op, args = [], { base = 'current', requestId } = {}) {
     const scope = observedFeature();
     const { project: p, feature: f } = scope;
     if (!p || !f) return null;
-    const observed = base === 'current'
-      ? (state.feature?.fingerprint ?? (state.feature?.record ? R.recordFingerprint(state.feature.record) : undefined))
-      : (base ?? undefined);
+    const observed = base === 'current' ? state.feature?.revision : (base ?? undefined);
     try {
       const reply = await api.op(p, f, op, args, { base: observed, requestId });
       await showSavedRecord(scope, reply);
@@ -643,7 +643,7 @@ export const actions = {
     try {
       const reply = await api.op(p, f, 'layoutStudio', [{ kind: 'check' }]);
       if (state.project?.id === p && state.feature?.id === f) set((s) => {
-        const feature = { ...s.feature, record: reply.record };
+        const feature = { ...s.feature, record: reply.record, revision: reply.revision ?? s.feature.revision };
         return { feature, view: derive(reply.record, settingsOf({ ...s, feature })) };
       });
       if (reply.exportProblem) toast(`Measured. ${reply.exportProblem}`);

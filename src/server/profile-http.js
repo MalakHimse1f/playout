@@ -58,7 +58,11 @@ import {
   writeFreshnessConfig,
 } from './profile-store.js';
 import { registerPromptHook } from './prompt.js';
-import { featureDir, foldersFound, readProject, recordRevision, writeFileAtomic } from './store.js';
+import { featureDir, foldersFound, readProject, recordRevision, savedRevision, writeFileAtomic } from './store.js';
+import { sanitizer } from './migrate.js';
+
+/** The revision record.json will have once `record` is written (cleaned, as every save cleans it). */
+const revisionOnceSaved = (dir, record) => savedRevision(sanitizer(dir)(record));
 
 const PROFILE_PROMPT_STAGES = ['ground', 'research', 'decisions', 'layout', 'plan', 'build'];
 // The code folders that are there; the profile reads and watches all of them.
@@ -644,7 +648,7 @@ export function createProfilePackage(options = {}) {
           if (record.handoff) {
             throw helpers.conflict('A handed-off or released spec keeps its pinned profile evidence. Only drafts can adopt a newer profile.');
           }
-          const currentFp = R.recordFingerprint(record);
+          const currentFp = recordRevision(record); // the bytes of record.json the client read, as in every feature edit
           const check = helpers.checkBaseAndRequest({
             dir,
             scope: `feature:${featureId}`,
@@ -675,7 +679,7 @@ export function createProfilePackage(options = {}) {
             op: 'profile-adopt',
             args: { digest: current.profile.digest },
           };
-          const response = { record: next, fingerprint: nextFp, profileRef: next.profileRef };
+          const response = { record: next, fingerprint: nextFp, revision: revisionOnceSaved(dir, next), profileRef: next.profileRef };
           helpers.commitTransaction(dir, {
             featureRecord: { id: featureId, record: next, logEntry, base: recordRevision(record) },
             audit: {
@@ -764,7 +768,7 @@ export function createProfilePackage(options = {}) {
       helpers.requireSeat(person, ['engineering', 'lead'], 'A named engineer accepts a slice.');
       const input = args[0];
       const items = Array.isArray(input.items) ? input.items : [];
-      const currentFp = R.recordFingerprint(record);
+      const currentFp = recordRevision(record); // the bytes of record.json the client read, as in every feature edit
 
       const check = helpers.checkBaseAndRequest({
         dir,
@@ -894,6 +898,7 @@ export function createProfilePackage(options = {}) {
         const response = {
           record: nextRec,
           fingerprint: nextFp,
+          revision: revisionOnceSaved(dir, nextRec),
           waitingForProfileCorrection: true,
           proposal,
         };
@@ -964,6 +969,7 @@ export function createProfilePackage(options = {}) {
         const response = {
           record: nextRec,
           fingerprint: nextFp,
+          revision: revisionOnceSaved(dir, nextRec),
           returnedForRevision: true,
           ...(committedProfile ? { profile: committedProfile } : {}),
           receipt,
@@ -1036,6 +1042,7 @@ export function createProfilePackage(options = {}) {
       const response = {
         record: nextRec,
         fingerprint: nextFp,
+        revision: revisionOnceSaved(dir, nextRec),
         ...(committedProfile ? { profile: committedProfile } : {}),
         receipt,
       };

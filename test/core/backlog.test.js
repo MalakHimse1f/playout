@@ -194,6 +194,42 @@ test('a broken separator row, a link to another folder, a row with a "|" too man
   assert.equal(openDecisions([parseDecision(decision().replace('- B: Monthly', '- A: Monthly'), 'D-01.md')]).length, 1);
 });
 
+test('with no declaration a status write keeps to the set the file uses, and Needs decision holds exactly while a question is open', () => {
+  const table = (rows) => ['# Backlog', '', '| ID | Title | Type | Status |', '| --- | --- | --- | --- |', ...rows.map(([id, status]) => `| [${id}](work/${id}/) | T | Bug | ${status} |`), ''].join('\n');
+  const openEra = table([['PL-001', 'Open'], ['PL-002', 'In progress']]);
+  const shared = table([['SS-001', 'Queued'], ['SS-002', 'Done']]);
+  const unknown = (e) => e instanceof BacklogRefused && e.fields.reason === 'unknown-status';
+  assert.throws(() => patchStatus(openEra, 'PL-002', 'In progress', 'Done'), unknown, 'Done is not of the Open-era set');
+  assert.throws(() => patchStatus(openEra, 'PL-002', 'In progress', 'Queued'), unknown);
+  assert.match(patchStatus(openEra, 'PL-002', 'In progress', 'Open'), /PL-002\]\(work\/PL-002\/\) \| T \| Bug \| Open \|/);
+  assert.throws(() => patchStatus(shared, 'SS-002', 'Done', 'Open'), unknown, 'Open is not of the shared six');
+  assert.match(patchStatus(shared, 'SS-002', 'Done', 'Installed'), /\| Installed \|/);
+  const mixed = table([['PL-001', 'Open'], ['SS-001', 'Queued']]);
+  assert.throws(() => patchStatus(mixed, 'PL-001', 'Open', 'Queued'), unknown, 'a file using both takes no more of either');
+
+  const noQuestion = (e) => e instanceof BacklogRefused && e.fields.reason === 'no-question' && /no open question/.test(e.message);
+  const stillOpen = (e) => e instanceof BacklogRefused && e.fields.reason === 'open-question' && /has an open question/.test(e.message);
+  assert.throws(() => patchStatus(shared, 'SS-001', 'Queued', 'Needs decision'), noQuestion);
+  assert.match(patchStatus(shared, 'SS-001', 'Queued', 'Needs decision', { open: true }), /\| Needs decision \|/);
+  const waiting = table([['SS-001', 'Needs decision'], ['SS-002', 'Done']]);
+  for (const to of ['Queued', 'In progress', 'Done']) assert.throws(() => patchStatus(waiting, 'SS-001', 'Needs decision', to, { open: true }), stillOpen, to);
+  assert.throws(() => patchStatus(shared, 'SS-001', 'Queued', 'In progress', { open: true }), stillOpen, 'no work starts while a question is open');
+  assert.match(patchStatus(waiting, 'SS-001', 'Needs decision', 'Queued'), /SS-001\]\(work\/SS-001\/\) \| T \| Bug \| Queued \|/);
+});
+
+test('a Status line that says open in any spelling is an open question, malformed; an empty Question is malformed', () => {
+  for (const line of ['Status: open', 'Status:Open', 'status: OPEN']) {
+    const read = parseDecision(decision().replace('Status: Open', line), 'D-01.md');
+    assert.equal(read.outcome, 'invalid', line);
+    assert.equal(openDecisions([read]).length, 1, line);
+    assert.throws(() => answerDecision(decision().replace('Status: Open', line), { choice: 'A', date: '2026-12-04' }), (e) => e instanceof BacklogRefused, line);
+  }
+  const empty = decision().replace('Which chart do coaches see first?\n', '');
+  assert.equal(parseDecision(empty, 'D-01.md').outcome, 'invalid');
+  assert.equal(openDecisions([parseDecision(empty, 'D-01.md')]).length, 1);
+  assert.throws(() => answerDecision(empty, { choice: 'A', date: '2026-12-04' }), (e) => e instanceof BacklogRefused && e.fields.reason === 'invalid');
+});
+
 test('lines the format does not name in an Open answer are kept when it is answered', () => {
   const text = `${decision()}<!-- Lane answers this one -->\n`;
   assert.equal(parseDecision(text).outcome, 'open');

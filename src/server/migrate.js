@@ -47,18 +47,21 @@ export function writeLocalFolders(root, folders, checks) {
   writeFileAtomic(file, `${JSON.stringify({ ...value, v: 1, folders }, null, 2)}\n`);
 }
 
-// A path that exists only on one machine: a home folder, a mounted volume, a drive letter, or the project's own
-// full path. A check command that names one runs on this Mac only, so it is kept in local.json.
-const machinePath = (root) => (command) => typeof command === 'string'
-  && (/(?:^|[\s"'=:(])(?:\/(?:Users|home|Volumes)\/|[A-Za-z]:[\\/])/.test(command) || command.includes(root) || command.includes(os.homedir()));
+// A command that holds this Mac's own things: a path that exists only here (a home folder, a mounted volume, a drive
+// letter, the project's or any known folder's full path), or a secret (a token, a key, a password). It runs on this
+// Mac only, so it is kept, as written, in the local-only local.json and never in the shared playout.json.
+const secretIn = (text) => TOKENS.some(([pattern, to]) => text.replace(pattern, to) !== text);
+const machinePath = (root, folders = []) => (command) => typeof command === 'string'
+  && (/(?:^|[\s"'=:(])(?:\/(?:Users|home|Volumes)\/|[A-Za-z]:[\\/])/.test(command) || command.includes(root) || command.includes(os.homedir())
+    || folders.some((full) => full !== path.parse(full).root && command.includes(full)) || secretIn(command));
 
 /**
  * Check commands split by where they may live: { portable, local } where `local` holds each command (and each
  * allowed command) that names a path only this Mac has, or is null when there is none. The text is never changed.
  */
-function splitChecks(root, checks) {
+function splitChecks(root, checks, folders) {
   if (!checks || typeof checks !== 'object' || Array.isArray(checks)) return { portable: checks, local: null };
-  const mine = machinePath(root);
+  const mine = machinePath(root, folders);
   const portable = {};
   const local = {};
   for (const [key, value] of Object.entries(checks)) {
@@ -92,7 +95,9 @@ export function portablePath(root, where) {
  * paths by label, to be kept in local.json. `known` is what local.json holds now: a label it knows stays there.
  */
 export function splitFolders(root, settings, known = localFolders(root)) {
-  const { portable, local: localChecks } = splitChecks(root, settings?.checks);
+  const full = [...storedFolders(settings ?? {}).map((f) => f.path && path.resolve(root, f.path)), typeof settings?.repo === 'string' && settings.repo ? path.resolve(root, settings.repo) : null, ...Object.values(known)]
+    .filter((where) => where && isFull(where));
+  const { portable, local: localChecks } = splitChecks(root, settings?.checks, full);
   const split = splitFolderPaths(root, settings?.checks === undefined ? settings : { ...settings, checks: portable }, known);
   return { ...split, localChecks };
 }
@@ -195,6 +200,12 @@ const GENERATED = new Set([
 ]);
 
 /**
+ * Where people's and agents' own words are kept in a record (section 3): nothing under these is ever cleaned, even
+ * where a decision or a field inside is named like a generated one (a decision with the id "output").
+ */
+const AUTHORED = new Set(['own', 'choices', 'comments', 'brief', 'notes']);
+
+/**
  * The cleaner of what Playout writes into a project's canonical files (records, logs, metrics, the audit log and
  * the other canonical files under .playout/). In a generated field: a known folder's full path becomes
  * "<label>/<relative path>", the project folder ".", Playout's home "$PLAYOUT_HOME", the home folder "~"; real
@@ -224,7 +235,7 @@ function cleanerFor(sorted) {
   const clean = (value) => {
     if (Array.isArray(value)) return value.map(clean);
     if (!value || typeof value !== 'object') return value;
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, GENERATED.has(key) ? deep(item) : clean(item)]));
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, AUTHORED.has(key) ? item : GENERATED.has(key) ? deep(item) : clean(item)]));
   };
   return Object.assign(clean, { text, deep });
 }
@@ -243,17 +254,29 @@ function changedStrings(before, after, out = new Map()) {
  * JSON text with only what `clean` changes in its value changed, and every other byte kept: each changed string is
  * swapped where it is written. Should the same string also stand in a field that is not cleaned (a person's words),
  * the swap would change it too: then the text is written again from the cleaned value, which keeps every value that
- * is not generated exactly. Text that does not read as JSON is returned as it is.
+ * is not generated exactly. Text that does not read as JSON is returned as it is. A leading byte order mark is read
+ * past, as the record reader reads past it, and kept.
  */
 export function cleanJsonText(text, clean, { compact = false } = {}) {
+  const bom = text.startsWith('\uFEFF') ? '\uFEFF' : '';
   let value;
-  try { value = JSON.parse(text); } catch { return text; }
+  try { value = JSON.parse(text.slice(bom.length)); } catch { return text; }
   const next = clean(value);
   if (JSON.stringify(next) === JSON.stringify(value)) return text;
   let out = text;
   for (const [from, to] of changedStrings(value, next)) out = out.split(JSON.stringify(from)).join(JSON.stringify(to));
-  try { if (JSON.stringify(JSON.parse(out)) === JSON.stringify(next)) return out; } catch { /* written again below */ }
-  return compact ? JSON.stringify(next) : `${JSON.stringify(next, null, 2)}${text.endsWith('\n') ? '\n' : ''}`;
+  try { if (JSON.stringify(JSON.parse(out.slice(bom.length))) === JSON.stringify(next)) return out; } catch { /* written again below */ }
+  return bom + (compact ? JSON.stringify(next) : `${JSON.stringify(next, null, 2)}${text.endsWith('\n') ? '\n' : ''}`);
+}
+
+/** True when every value in a feature file that reads as JSON (as the record reader reads it) is clean already. */
+function cleaned(file, text, clean) {
+  const body = text.replace(/^\uFEFF/, '');
+  return (file.endsWith('.jsonl') ? body.split('\n') : [body]).every((part) => {
+    let value;
+    try { value = JSON.parse(part); } catch { return true; } // not JSON: shown as the problem it is, never read
+    return JSON.stringify(clean(value)) === JSON.stringify(value);
+  });
 }
 
 /**
@@ -297,7 +320,7 @@ function movedSettingsText(text, before, after) {
   return `${JSON.stringify(wanted, null, 2)}\n`;
 }
 
-const parses = (text) => { try { JSON.parse(text); return true; } catch { return false; } };
+const parses = (text) => { try { JSON.parse(text.replace(/^\uFEFF/, '')); return true; } catch { return false; } };
 
 /**
  * A log's text with paths made portable line by line. A line that does not read as JSON (cut off by a crash, or
@@ -410,10 +433,13 @@ export function migrateProject(dir) {
     const changes = [];
     for (const { id, files } of featureFiles(root)) {
       refreshProjectLock(root);
-      const edits = files.map((file) => ({ file, before: fs.readFileSync(file, 'utf8') }))
+      const made = files.map((file) => ({ file, before: fs.readFileSync(file, 'utf8') }))
         .map((c) => ({ ...c, text: c.file.endsWith('.jsonl') ? portableLines(c.before, clean) : cleanJsonText(c.before, clean) }))
-        .map((c) => ({ ...c, json: !c.file.endsWith('.jsonl') && parses(c.before) }))
-        .filter((c) => c.text !== c.before);
+        .map((c) => ({ ...c, json: !c.file.endsWith('.jsonl') && parses(c.before) }));
+      // Checked before the move is marked done: a file the cleaner could not clean stops the move, nothing written.
+      const left = made.find((c) => !cleaned(c.file, c.text, clean));
+      if (left) throw new Error(`${path.relative(root, left.file)} could not be cleaned, so the project was not moved.`);
+      const edits = made.filter((c) => c.text !== c.before);
       if (!edits.length) continue;
       const log = path.join(dot(root), 'features', id, 'log.jsonl');
       const logged = edits.find((c) => c.file === log) ?? { file: log, before: readText(log) ?? '', text: readText(log) ?? '' };

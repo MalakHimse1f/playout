@@ -36,7 +36,7 @@ test('built-in packages are available through normal startup and a checked guess
   assert.ok(guesses.some((item) => item.kind === 'navigation'));
   const items = guesses.map(({ kind, id }) => ({ kind, id, action: 'confirm' }));
   const payload = {
-    op: 'accept', args: [{ items, profileBaseDigest: null }], base: handOff.json.fingerprint, requestId: 'check-guesses',
+    op: 'accept', args: [{ items, profileBaseDigest: null }], base: handOff.json.revision, requestId: 'check-guesses',
   };
   const accepted = await post(server, base + '/op', payload);
   assert.equal(accepted.status, 200, accepted.text);

@@ -88,7 +88,8 @@ function readDecisions(folder, id) {
     const { name } = entry;
     // A folder (or anything else) named like a decision is shown as the problem it is, never read.
     if (!entry.isFile()) {
-      return { name, revision: null, text: '', id: decisionNumber(name) ? `D-${decisionNumber(name)}` : null, title: '', status: null, question: '', options: [], recommendation: null, answer: null, outcome: 'invalid', problems: [`${name} is not a file`] };
+      // Named like a decision but not readable as one: it still counts as an open question for the item's status.
+      return { name, revision: null, text: '', id: decisionNumber(name) ? `D-${decisionNumber(name)}` : null, title: '', status: null, open: Boolean(decisionNumber(name)), question: '', options: [], recommendation: null, answer: null, outcome: 'invalid', problems: [`${name} is not a file`] };
     }
     const file = readRevised(path.join(dir, name));
     const parsed = parseDecision(file.text, name);
@@ -160,7 +161,7 @@ export function readItem(projectDir, repo, id) {
 
 function refused(error, draft) {
   if (!(error instanceof BacklogRefused)) throw error;
-  const conflict = ['stale', 'decided', 'conflict-markers', 'duplicate', 'invalid'].includes(error.fields.reason);
+  const conflict = ['stale', 'decided', 'conflict-markers', 'duplicate', 'invalid', 'open-question', 'no-question'].includes(error.fields.reason);
   fail(conflict ? 409 : 400, error.fields.reason === 'stale' || error.fields.reason === 'decided' ? `${STALE_MESSAGE} ${error.message}` : error.message, { ...error.fields, ...(draft !== undefined ? { draft } : {}) });
 }
 
@@ -175,7 +176,9 @@ export function setStatus(projectDir, repo, id, from, to) {
     const file = readRevised(backlogFile(folder));
     if (!file) fail(404, `${folder.label} has no BACKLOG.md.`);
     let next;
-    try { next = patchStatus(file.text, id, from, to); } catch (error) { refused(error, { from, to }); }
+    // Needs decision holds exactly while the item has an open question: looked at here, inside the lock.
+    const open = openDecisions(readDecisions(folder, id)).length > 0 || readQuestions(folder, id).length > 0;
+    try { next = patchStatus(file.text, id, from, to, { open }); } catch (error) { refused(error, { from, to }); }
     return writeRevised(project.dir, backlogFile(folder), file.revision, next);
   });
 }
@@ -364,11 +367,13 @@ export const repositoryHttpPackage = {
  * then the item's status when no question is left), from the file's current revision. Playout need not be running.
  */
 export const ANSWER_CLI = {
-  usage: 'answer <dir> <ID> <D-NN> <letter> [--note T] [--repo label] [--working]\n'
-    + '  answer <dir> <ID> <D-NN> --own <text> [--repo label] [--working]\n'
-    + '  answer <dir> <ID> <D-NN> --own-file <file> [--repo label] [--working]\n'
-    + '                                                          a person\'s answer to work/<ID>/decisions/<D-NN>.md; the status follows',
-  options: { repo: { type: 'string' }, working: { type: 'boolean' } },
+  usage: 'answer <dir> <ID> <D-NN> [--repo label]          shows the decision and its revision\n'
+    + '  answer <dir> <ID> <D-NN> <letter> [--note T] [--revision R] [--repo label] [--working]\n'
+    + '  answer <dir> <ID> <D-NN> --own <text> [--revision R] [--repo label] [--working]\n'
+    + '  answer <dir> <ID> <D-NN> --own-file <file> [--revision R] [--repo label] [--working]\n'
+    + '                                                          a person\'s answer to work/<ID>/decisions/<D-NN>.md; the status follows.\n'
+    + '                                                          With --revision, refused if the decision changed since it was shown',
+  options: { repo: { type: 'string' }, working: { type: 'boolean' }, revision: { type: 'string' } },
   run(args, values) {
     const [dir = '.', id, d, letter] = args;
     if (!id || !d) throw new Error('Name the item and the decision, such as: playout answer . PL-050 D-01 A');
@@ -381,12 +386,21 @@ export const ANSWER_CLI = {
       if (text === null) throw new Error(`There is no file "${file}" to read the answer from.`);
       own = text.replace(/\r?\n$/, '');
     }
-    if ((letter === undefined) === (own === undefined)) throw new Error('Give one option letter, or your own answer with --own <text> or --own-file <file>.');
+    if (letter !== undefined && own !== undefined) throw new Error('Give one option letter, or your own answer with --own <text> or --own-file <file>.');
     if (own !== undefined && values.note !== undefined) throw new Error('--note goes with a proposed option: put it in your own answer.');
     const current = readItem(dir, values.repo, id).decisions.find((x) => x.name === `${d}.md`);
     if (!current) fail(404, `${id} has no decision ${d}.`);
+    // Reading: the decision as it is now, with the revision an answer can name so a change in between is refused.
+    if (letter === undefined && own === undefined) {
+      if (values.revision !== undefined || values.note !== undefined || values.working) throw new Error('Give one option letter, or your own answer with --own <text> or --own-file <file>.');
+      const lines = [`${id} ${d}: ${current.status ?? 'unreadable'}. ${current.question}`.trim(), ...current.options.map((o) => `  ${o.letter}: ${o.text}`), `revision ${current.revision}`];
+      if (current.open) lines.push(`Answer with: playout answer ${dir} ${id} ${d} <letter> --revision ${current.revision}`);
+      return { ok: true, data: { decision: { id: d, status: current.status, question: current.question, options: current.options, revision: current.revision } }, lines };
+    }
     const choice = own !== undefined ? 'Other' : letter;
-    const { decision, status } = answerItemDecision(dir, values.repo, id, d, { base: current.revision, choice, own, note: values.note, working: Boolean(values.working) });
+    // With --revision, the answer stands only on the decision as it was shown; without it, on the decision as it is now.
+    const base = values.revision ?? current.revision;
+    const { decision, status } = answerItemDecision(dir, values.repo, id, d, { base, choice, own, note: values.note, working: Boolean(values.working) });
     const lines = [`${id} ${d}: ${decision.status}, ${choice === 'Other' ? 'in their own words' : `option ${choice}`}.`];
     lines.push(status.changed ? `${id} status: ${status.from} to ${status.to}.` : `${id} status stays ${status.to}${status.why ? `: ${status.why}` : '.'}`);
     return { ok: true, data: { decision: { id: d, status: decision.status, revision: decision.revision }, status }, lines };

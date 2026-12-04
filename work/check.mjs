@@ -81,6 +81,8 @@ function checkDecisions(id, directory) {
     const where = id + '/decisions/' + entry.name;
     if (!entry.isFile()) {
       errors.push(where + ': not a file');
+      // Named like a decision: the item still waits on it.
+      if (/^D-\d{2,}\.md$/.test(entry.name)) open++;
       continue;
     }
     if (!/^D-\d{2,}\.md$/.test(entry.name)) {
@@ -99,8 +101,8 @@ function checkDecisions(id, directory) {
       errors.push(where + ': Recommendation ' + decision.recommendation + ' is not an option');
     }
     if (decision.outcome === 'unrecognized') errors.push(where + ': Choice ' + decision.answer.choice + ' is not an option, and not Other with Own answer');
-    // Open, also when malformed: the item still waits on that question.
-    if (decision.status === 'Open') open++;
+    // Open in any spelling, also when malformed: the item still waits on that question.
+    if (decision.open) open++;
   }
   return open;
 }

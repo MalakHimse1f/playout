@@ -116,3 +116,23 @@ test('a run that writes no spec stops the pipeline at Spec Kit, and decisions do
   assert.match(result.stopped.why, /the specification was not written to spec\.md/);
   assert.equal(made.agent.calls.some((c) => c.stage === 'decisions'), false);
 });
+
+test('a spec saved in the repository while the agent worked is kept: nothing is published, and the run says it changed', async (t) => {
+  const made = await makeFeature(t, { over: withSpecKit });
+  const kitDir = path.join(featureDir(made.dir, made.id), 'speckit');
+  const newer = '# Spec written by Lane while the agent ran\n';
+  const runAgent = async (opts) => {
+    if (!isSpecKit(opts)) return made.agent.runAgent(opts);
+    fs.writeFileSync(path.join(opts.cwd, 'spec.md'), SPEC);
+    fs.mkdirSync(kitDir, { recursive: true });
+    fs.writeFileSync(path.join(kitDir, 'spec.md'), newer); // someone else's save, mid-run
+    return reply(QUESTIONS);
+  };
+  const ctx = made.open({ deps: { ...made.deps, runAgent } });
+  const result = await runPipeline(ctx, { auto: true, to: 'decisions' });
+  assert.equal(result.ok, false);
+  assert.equal(result.stopped.stage, 'speckit');
+  assert.equal(result.stopped.why, 'This changed. Review the latest version.');
+  assert.equal(fs.readFileSync(path.join(kitDir, 'spec.md'), 'utf8'), newer, 'the newer file stays');
+  assert.equal(fs.existsSync(path.join(kitDir, 'clarify.json')), false, 'nothing published');
+});

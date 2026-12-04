@@ -92,6 +92,18 @@ test('an Open decision that is malformed still needs the item at Needs decision,
   assert.match(folder.out, /PL-001\/decisions\/D-02\.md: not a file/);
 });
 
+test('a decision spelled "status:open", or a folder named D-NN.md, is an open question the status must show', (t) => {
+  const result = check(t, {
+    'BACKLOG.md': table([['PL-001', 'Spelled', 'Bug', 'Open'], ['PL-002', 'Folder', 'Bug', 'Open']]),
+    'work/PL-001/item.md': bug('PL-001', 'Spelled'),
+    'work/PL-001/decisions/D-01.md': decision().replace('Status: Open', 'status:open'),
+    'work/PL-002/item.md': bug('PL-002', 'Folder'),
+    'work/PL-002/decisions/D-01.md/x.txt': 'not a decision',
+  });
+  assert.match(result.out, /PL-001: has an open question but its status is Open, not Needs decision/);
+  assert.match(result.out, /PL-002: has an open question but its status is Open, not Needs decision/);
+});
+
 test('this repository passes its own checker', () => {
   const run = spawnSync(process.execPath, [path.join(ROOT, 'work', 'check.mjs')], { encoding: 'utf8' });
   assert.equal(run.status, 0, run.stdout + run.stderr);
