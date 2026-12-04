@@ -10,16 +10,23 @@ Nothing running.
 
 ## Prove with real agents
 
-Tested with stand-in agents only. One real feature from brief to build would cover most of these, and uses the owner's subscriptions.
+Real Codex runs covered a folderless concept and two changes in [T3 Code at 5a84b93](https://github.com/pingdotgg/t3code/tree/5a84b93f3971e4f3082e979ce13a1a1648b13867).
+
+| Run | Observed result |
+| --- | --- |
+| Trail Notes concept | A folderless brief reached Layout, Spec, Gherkin, and an offline mock with 10 screens. A separate market research run used live web search and saved six findings with sources. The portable ZIP includes the finished example. |
+| T3 Code Attention Filter | Ground through Plan, build, and automatic scenario review completed. The web build and configured tests passed. Review found four of eight scenarios met. Misses included filtered search labels, restoring the prior list, and behavior around new matches. |
+| T3 Code Thread Waypoint | Ground through Plan and build covered wide and narrow web, iPhone portrait and landscape, and closed and open Android foldable poses. The web build and configured tests passed. Review found two of eight scenarios met. Review-era capture failed to start the web fixture. After correcting the fixture in the benchmark worktree, both web widths produced captures. Native runtime checks remain open. |
+| T3 Code Sidebar Crew | Two research workers and two code explorers produced checked discovery. A rerun linked all seven scenarios to Layout transitions. Chromium showed the narrow left drawer and the wide docked sidebar, plus distinct search, empty, and approval-handled states. |
 
 - [ ] A build with builder rows, several agents side by side.
 - [ ] Stopping a build: cleanup, the saved branch and the return to the last commit.
 - [ ] A Layout comment sent to an agent and redrawn without a reload.
 - [ ] A comment a drawing cannot show becoming a note, and reaching the right work orders.
 - [ ] Reporting a wrong line from the repository, correcting it, and the next agent reading the change.
-- [ ] After a build with a real reviewing agent: a verdict for every scenario with evidence a person can open, and a fix round on a real miss. Tested with stand-in agents only.
+- [ ] Run an automatic fix round on an actual missed scenario and verify the next review. The T3 Code benchmark ran with automatic fix rounds disabled to record the first build.
 - [ ] A backlog item copied into a real Claude Code or Codex session that has never seen Playout: the agent reads the files, builds, and writes back done or a question. Tested with the text and files only.
-- [ ] A web-only feature in a project that also ships to a phone.
+- [ ] Verify a web-only feature with a project kit whose default is intended for the native app.
 - [ ] Sizing: a real agent marking an option small, normal or large, and its time and tokens being recorded.
 - [ ] The longer information card fields filled by a real agent.
 - [ ] The agent connections added last (only Claude Code, Codex and Antigravity have had real runs). Grok Build also needs its packages and a credential.
@@ -31,7 +38,7 @@ Tested with stand-in agents only. One real feature from brief to build would cov
 - [ ] **Sign-off walk-through** (after the scenario verdicts): play the built screens scenario by scenario beside the wireframes and accept them.
 - [ ] **The next round** (after sign-off): start slice 2, refresh the code summary with what was built, compare actual time and tokens with the estimate, and set a date to ask whether the feature worked.
 - [ ] **A closer code look in Decide:** each option says what already exists and what it would change. Today Decide, Scope and Layout work from the Research summary.
-- [ ] **Prototype refinement** (living spec, section 18): the repo-free concept workflow starts on one pose with a chosen research depth, then exports a clickable prototype and behavior spec. Compare the visual pass with the reference on the Mac and validate the workflow with real agents.
+- [ ] **Prototype refinement** (living spec, section 18): compare the finished folderless concept workflow with the reference on macOS, including the launched standalone walkthrough.
 - [ ] **Alternative layouts:** ask for a few arrangements of a screen and compare them as versions. Today a Layout comment redraws in place, and versions are drafted only in Decide.
 - [ ] **Deeper estimates** (opt in, after the first version): a cheaper model with many subagents reads the code and estimates cost and time for a chosen number of agents; keep estimates and actuals per project.
 - [ ] Playout's own agents write by the humanizer rules (the owner's rule for all generated text).
