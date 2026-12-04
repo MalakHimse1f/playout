@@ -138,9 +138,13 @@ export function summaryPane(model, ctx) {
     h('div.sec-act',
       model.done === model.items.length
         ? primary('Review the build', ctx.review, gate.review)
-        : primary(live?.kind === 'build' ? 'Building' : open.orders.length ? `Build ${plural(open.orders.length, 'open order')}` : 'Nothing to build yet', () => ctx.build(null, open), gate.build || !open.orders.length),
+        : ctx.picking && open.orders.length
+          // The bar under the list builds what is selected; this one builds everything open, and says so.
+          ? h('button.btn.wide', { type: 'button', disabled: Boolean(gate.build), onclick: () => ctx.build(null, open) }, `Build all ${plural(open.orders.length, 'open order')}`)
+          : primary(live?.kind === 'build' ? 'Building' : open.orders.length ? `Build ${plural(open.orders.length, 'open order')}` : 'Nothing to build yet', () => ctx.build(null, open), gate.build || !open.orders.length),
       model.done === model.items.length ? null : h('button.btn.wide', { type: 'button', disabled: Boolean(gate.review), onclick: ctx.review }, 'Review the build'),
       reason(model.done === model.items.length ? gate.review : gate.build, ctx)
+        ?? (ctx.picking && model.done !== model.items.length ? h('small', `${plural(ctx.picking, 'order')} selected. The bar under the list builds only ${ctx.picking === 1 ? 'that one' : 'those'}.`) : null)
         ?? (open.left.length && !live ? h('small', !open.orders.length && model.questions.length ? `Settle the question on ${model.questions.map((x) => x.key).join(', ')} first.` : `${open.left.map((x) => x.key).slice(0, 4).join(', ')}${open.left.length > 4 ? ' and more' : ''} ${open.left.length === 1 ? 'stays' : 'stay'}: a person first, held, asked, or waiting on one of those.`) : null)),
   ];
 }

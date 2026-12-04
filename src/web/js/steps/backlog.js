@@ -259,6 +259,8 @@ export default {
     function paneContext(s, now) {
       return {
         s, live: now, gate: gates(s, now), actions, drafts,
+        // How many orders are selected in the list: the bar under the list builds those, so the pane's build steps back.
+        picking: now ? 0 : picked.size,
         files: { ...files.get(), url: files.url, has: files.has },
         open: (id) => open(id),
         view: showView,
@@ -517,7 +519,8 @@ export default {
       if (e.defaultPrevented || document.querySelector('.dlg-scrim, .pop:not(.out)')) return;
       const mod = e.metaKey || e.ctrlKey;
       if (mod && e.key === 'Enter') {
-        const button = right.querySelector('[data-primary]:not(:disabled)');
+        // With orders selected, the shortcut builds them from the bar under the list, as its button shows.
+        const button = (list.picks.hidden ? null : list.picks.querySelector('[data-primary]:not(:disabled)')) ?? right.querySelector('[data-primary]:not(:disabled)');
         if (button) { e.preventDefault(); button.click(); }
         return;
       }

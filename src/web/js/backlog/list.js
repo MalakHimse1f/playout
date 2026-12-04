@@ -6,6 +6,7 @@ import { providerName } from '../steps/common.js';
 import { clear, clock, enter, flip, h, icon, menu, plural, toast } from '../ui.js';
 import { GROUPINGS, STATES, VIEWS, amount, groupsOf, num, unitShort, unitWord, viewById, viewCount, whyNotBuild } from './model.js';
 import { checkWords, cleanupSteps, cleanupWords } from './progress.js';
+import { kbd } from './commands.js';
 
 /** The agent on a work order, as a small chip: its mark and its model, the rest in the tooltip. */
 export function agentChip(agent, providers, { live = false } = {}) {
@@ -424,7 +425,8 @@ export function backlogList({ onOpen, onPick, onGroup, onView, onClearPick, onBu
           ? `${keys(set.added)} ${more === 1 ? 'comes' : 'come'} first: ${ids.length === 1 ? 'the order you picked waits' : 'what you picked waits'} for ${more === 1 ? 'it' : 'them'}. ${amount(ctx.settings, days)} of work in all.`
           : `${amount(ctx.settings, days)} of work`)),
       h('button.btn.sm.quiet', { type: 'button', onclick: onClearPick }, 'Clear'),
-      h('button.btn.sm.pri', { type: 'button', onclick: onBuildPicked, disabled: !set.orders.length }, `Build ${plural(set.orders.length, 'order')}`));
+      h('button.btn.sm.pri', { type: 'button', data: { primary: '1' }, onclick: onBuildPicked, disabled: !set.orders.length },
+        more ? `Build these ${set.orders.length}` : `Build ${set.orders.length} selected`, set.orders.length ? kbd() : null));
   }
 
   return {
