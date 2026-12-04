@@ -1,0 +1,67 @@
+# Backlog
+
+Everything asked for, left unproved or left open, kept in one list. Reasons and quotes are in [ROADMAP.md](ROADMAP.md) and the living spec. Add to this file when something is found or put off; move a line to Done when it is built and checked.
+
+Last updated 2026-12-03.
+
+## Now
+
+- [ ] Web-only features: the Layout check measures screen sizes the feature does not ship, and its wording mentions iPhone tap sizes.
+- [ ] Layout is cramped at phone width.
+- [ ] The new Layout and per-feature devices have not been seen together. "Add" and "Leave out" in the Devices menu have not been pressed.
+
+## Prove with real agents
+
+Tested with stand-in agents only. One real feature from brief to build would cover most of these, and uses the owner's subscriptions.
+
+- [ ] A build with builder rows, several agents side by side.
+- [ ] Stopping a build: cleanup, the saved branch and the return to the last commit.
+- [ ] A Layout comment sent to an agent and redrawn without a reload.
+- [ ] A comment a drawing cannot show becoming a note, and reaching the right work orders.
+- [ ] Reporting a wrong line from the repository, correcting it, and the next agent reading the change.
+- [ ] A web-only feature in a project that also ships to a phone.
+- [ ] Sizing: a real agent marking an option small, normal or large, and its time and tokens being recorded.
+- [ ] The longer information card fields filled by a real agent.
+- [ ] The agent connections added last (only Claude Code, Codex and Antigravity have had real runs). Grok Build also needs its packages and a credential.
+- [ ] Lean work orders against the old ones on the same sample: orders completed, stops, screens matching, time and tokens. Not run, by the owner's choice (no more comparison rounds).
+
+## Not built
+
+- [ ] **Prototype workflow** (living spec, section 18): a new product idea that ends as a saved web mock to click through or play. Brand and color decisions, shallow, moderate or deep, market research on or off, target devices with one chosen first. The reference for Play is the proof of concept on the Mac. Waits for the owner's go. Large.
+- [ ] **Alternative layouts:** ask for a few arrangements of a screen and compare them as versions. Today a Layout comment redraws in place, and versions are drafted only in Decide.
+- [ ] **Deeper estimates** (opt in, after the first version): a cheaper model with many subagents reads the code and estimates cost and time for a chosen number of agents; keep estimates and actuals per project.
+- [ ] Review wait, merged spend and bug causes on the outcomes page. They need a tracker and source control, which Playout does not connect to.
+
+## Known limits
+
+- [ ] A correction reported on another machine reaches Playout only if `.playout/reports/` is shared, for example committed.
+- [ ] Planning is asked for "done" lines a person can observe, but a "how" line a planner writes is still printed.
+- [ ] Playbook problems that block a save are marked in yellow but put no mark in the settings side menu.
+- [ ] The button order on the "restore an earlier allowance" card has not been seen on screen.
+
+## Kept as built, open to change
+
+Each was a judgment call the owner was told about or may want to revisit.
+
+- The compiled mock offers only the poses the feature ships (so no iPhone landscape unless it is a target).
+- With builder rows, work orders may be reordered to keep one agent's work together. Dependencies hold.
+- Switching a device off clears the layout check; Undo brings the device back and the check has to run again.
+- The allowance reason stays visible, already filled in.
+- An empty request box turns yellow when its button is pressed, not when it opens.
+- Each device on the Layout canvas starts on its target pose.
+- Decide: Given and When use the same screen, arrows step through Givens, and the Ask card stays open until Esc or ×.
+- A layout comment's pin stays after the drawing changes.
+- A corrected project rule is told to every order not yet built and reopens none.
+
+## Sharing and tidying
+
+- [ ] The code lives on the owner's PC and Mac only. Putting it where others can install it (for example GitHub) needs the owner's yes.
+- [ ] Clear the finished sidequest worktrees and threads (two for Playout, one for Content Studio) and the two projects added to the T3 sidebar, when the owner is done with them.
+- [ ] Stop the sync service on the Mac when it is no longer needed: `kill $(cat /Users/lane/playout-sync/daemon.pid)`.
+- [ ] The demo copy (`playout-demo` in the owner's home folder), the untracked `runs/` folder here, and the Mobbin server added to the owner's Claude Code settings: keep or remove.
+
+## Done recently
+
+- Allowance and sizing: a mode and a number are enough to save; what blocks a save is marked in yellow.
+- Layout is one canvas from the first page to the last, with comments on every drawing.
+- Each feature chooses its own devices from the project's, from the start. Keeping every device saves that list (owner: fine as it is).
