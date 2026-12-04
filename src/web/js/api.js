@@ -63,7 +63,7 @@ const API_BUILTINS = new Set([
   'projects', 'createProject', 'project', 'outcomes', 'sizing', 'projectKits', 'kitRevision',
   'kitDownload', 'proposeKit', 'kitThreads', 'openKitThread', 'kitThread', 'reviewKit',
   'trialKit', 'history', 'writeProjectFile', 'readTemplate', 'writeTemplate', 'setup',
-  'applySetup', 'createFeature', 'feature', 'op', 'run', 'ask', 'draft', 'build',
+  'applySetup', 'createFeature', 'feature', 'op', 'run', 'ask', 'draft', 'build', 'buildRepo',
   'review', 'exportFeature', 'fileUrl', 'job', 'stopJob', 'request',
 ]);
 
@@ -127,7 +127,10 @@ export const api = {
   run: (p, f, body) => post(`${F(p, f)}/run`, body),
   ask: (p, f, question) => post(`${F(p, f)}/ask`, { question }),
   draft: (p, f, { comment, answer }) => post(`${F(p, f)}/draft`, { comment, ...(answer ? { answer } : {}) }),
-  build: (p, f, orders) => post(`${F(p, f)}/build`, orders ? { orders } : {}),
+  /** `crew`: { lead?, at_once?, builders? } (docs/BUILD-RULES.md); left out, the project's crew builds. */
+  build: (p, f, orders, crew) => post(`${F(p, f)}/build`, { ...(orders ? { orders } : {}), ...(crew ? { crew } : {}) }),
+  /** Where a build would put its work: { git, branch, head: { sha, subject }, dirty, problem }. */
+  buildRepo: (p, f) => get(`${F(p, f)}/build/repo`),
   review: (p, f) => post(`${F(p, f)}/review`, {}),
   exportFeature: (p, f) => post(`${F(p, f)}/export`, {}),
   /** A file of the feature folder: out/…, shots/…, compare/… */
