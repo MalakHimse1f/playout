@@ -263,6 +263,13 @@ runBuild(ctx, { orders, standIn, crew })   // work orders → agents with tools:
 readReports(dir)  writeReport(dir, report)     // .playout/reports/*.md, newest first; README.md, files over 64 KB and
                                                // past the 500th are skipped. Written by hand or by `playout report`
 rememberCorrection(dir, correction)            // adds the corrected line to .playout/AGENTS.md under "Learned from builds"
+// updates.js (core/updates.js holds the rules)
+readUpdates(dir)  writeUpdate(dir, fields)     // .playout/updates/*.md, oldest first: feature, order, spec, status, did, checks, why, by
+takeUpdates(dir, featureId)                    // takes new files into record.updates; changes only that order's state (done, question,
+                                               // blocked → held). Twice, late or for another spec version: kept, changes nothing.
+                                               // A watcher runs it every few seconds while Playout runs. Undo: op undoUpdate(id)
+registerUpdateHook(name, fn)                   // called after an update changed an order; where an outside "done" can start a check
+// handoff.js (core/handoff.js: itemState is the one place that says where an item stands for the copied text)
 // review.js
 runChecks(ctx)                 // build, test, screens commands; parts report; wires and compare sheets. When ctx.signal aborts it
                                // starts nothing further, throws "the review was stopped" and leaves review.json as it was
@@ -288,6 +295,8 @@ playout review <dir> <feature>
 playout export <dir> <feature>
 playout report <dir> --order <id> --line <text> --happened <text> [--fix T] [--feature F] [--spec V] [--by B]
                                           writes a report to .playout/reports/; needs no running Playout
+playout update <dir> --order <id> --status done|question|blocked [--did T] [--checks T] [--why T] [--spec V] [--feature F] [--by B]
+                                          how an order built outside Playout ended, to .playout/updates/; needs no running Playout
 playout attempt --scaffold <dir> --sample <dir> --out <dir> --config <file>     copy, init, run --auto, build, review; writes attempt.json
 playout providers                         what is installed and signed in
 ```
@@ -426,6 +435,9 @@ POST /api/projects/:p/features/:f/reports/:id { action: 'correct', field, before
                                               403 remember from anyone but the owner; 404 no such report; 400 unreadable;
                                               409 refused (answered already, a seat that may not, the line is gone)
 POST /api/projects/:p/features/:f/corrections { order?, field, before, after, why, remember? } → { record, remembered? }   with no report
+POST /api/projects/:p/features/:f/handoff     { order, building? } | { scenario, later? } → { text, state?, problem? }   the Copy text;
+                                              for the owner it writes out/ first (pictures only when the layout changed) and
+                                              points at the files; a visitor gets the order inside the text
 GET  /files/:p/:f/*                           a file of the feature folder (out/, shots/, compare/)
 
 GET  /api/jobs/:id                            { id, kind, stage, state: 'running'|'done'|'failed'|'stopped', started, ended?, request?,

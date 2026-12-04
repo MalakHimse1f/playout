@@ -21,7 +21,7 @@ let copying = false;
  * holds now. Where the browser will not write to the clipboard, the text is shown to be copied by hand.
  */
 export async function copyItem(s, what, { label, building } = {}) {
-  if (copying) return;
+  if (copying) { toast('Still getting the last copy ready.', { quiet: true }); return; }
   copying = true;
   const slow = isOwner(s.me) ? setTimeout(() => toast('Writing the files it points to. Drawing the screens takes a moment.', { ms: 60000, quiet: true }), 700) : null;
   let reply;

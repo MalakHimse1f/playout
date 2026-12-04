@@ -173,7 +173,7 @@ export const UPDATE_CLI = {
     if (!fs.existsSync(path.join(dir, '.playout'))) throw new Error(`${dir} has no .playout folder. Give the project folder.`);
     const order = [values.order].flat().filter(Boolean)[0];
     const { file, id } = writeUpdate(dir, { feature: values.feature, order, spec: values.spec, status: values.status, did: values.did, checks: values.checks, why: values.why, by: values.by });
-    return { ok: true, data: { id, file }, lines: [`update written: ${file}`, 'Playout takes it in when it next has the feature open. A person sees it on the work order and can undo it.'] };
+    return { ok: true, data: { id, file }, lines: [`update written: ${file}`, 'Playout takes it in within a few seconds while it runs, or when it next starts. A person sees it on the work order and can undo it.'] };
   },
 };
 
