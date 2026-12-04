@@ -87,14 +87,7 @@
 /* ---------- Layout: the comment button, and room under it ---------- */
 .dc-dock .btn[aria-pressed="true"] { background: var(--f2); }
 .cp-docked .ly-scroll { padding-bottom: 64px; }
-.cp-docked .ly-main { padding-bottom: 66px; }
 .cp-docked .sco-wrap { padding-bottom: 76px; }
-.cp-docked:has(> .cp-dock:not([hidden])) .ly-close.studio-open { padding-bottom: 56px; }
-.cp-docked:has(> .cp-dock:not([hidden])) .ly-close.studio-open .ly-main { padding-bottom: 12px; }
-@container ly (max-width: 660px) {
-  .cp-docked:has(> .cp-dock:not([hidden])) .ly-close:has(.ly-stage:not([data-solo="true"])) { padding-bottom: 56px; }
-  .cp-docked:has(> .cp-dock:not([hidden])) .ly-close:has(.ly-stage:not([data-solo="true"])) .ly-main { padding-bottom: 12px; }
-}
 @container app (max-width: 760px) {
   .cp-docked > .cp-dock { bottom: 8px; }
 }

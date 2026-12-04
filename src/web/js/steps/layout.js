@@ -1,29 +1,28 @@
-// Layout: every screen of the slice in every target state the project ships to.
-// Left: the target states and the screens, both as filters. Center: the board, or one screen up close.
-// Right: what the drawing rests on, or the screen's route, set-up, scenarios and parts.
+// Layout: every page of the slice on the devices the project ships to, on one canvas, from the first page to the last.
+// Left: the pages, in order. Center: the canvas: the devices on show, each in its pose, and each page in the state
+// picked for it. Right: the whole layout, or the frame that is selected.
 // Before there is a layout: what it needs, the run, and what went wrong.
 
 import { DV } from '/kits/devices/devices.js';
 import { libraryKit } from '/core/library.js';
 import { kitLabel } from '/core/kit-checks.js';
 import { layoutComments } from '../comments/steps.js';
-import { badge, threadsOn } from '../decide/threads.js';
-import { createBoard } from '../layout/board.js';
-import { createCloseUp } from '../layout/closeup.js';
+import { createCanvas } from '../layout/canvas.js';
+import { createInspector } from '../layout/inspect.js';
 import { takeJump } from '../layout/jump.js';
-import { blankFrame, builtOf, columns, scenarioIndex, scenarioOf, sizeOf } from '../layout/model.js';
-import { isTargetPose } from '../layout/poses.js';
+import { blankFrame, builtOf, columns, scenarioIndex, sizeOf } from '../layout/model.js';
+import { pagesOf } from '../layout/pages.js';
 import { issueBar, layoutCheck, takeCheckFocus } from '../layout/check.js';
-import { asksPane, sendToAgent } from '../layout/asks.js';
+import { asksPane, layoutThreads, sendToAgent } from '../layout/asks.js';
 import { infoCard, infoCardDisclosure } from '../layout/info-card.js';
 import { layoutDeviceSwitches } from '../targets/picker.js';
 import { byException, readyWords } from '../layout/words.js';
-import { clear, dialog, enter, h, icon, keys, leave, menu, modKey, plural, reducedMotion, spring, swap } from '../ui.js';
+import { clear, dialog, enter, h, icon, keys, leave, modKey, plural, reducedMotion, swap } from '../ui.js';
 import { openComponentLibrary } from '../views/library.js';
 import { agentsLine } from './common.js';
 
-const travel = spring(170, 20);
-const memory = new Map(); // filters per feature, for as long as the page lives
+// What is on show, per feature, for as long as the page lives: the devices, their poses, each page's state.
+const memory = new Map();
 
 const NEEDS = [
   { id: 'facts', label: 'The facts are confirmed', step: 'decide', fix: 'Confirm them in Decide' },
@@ -49,13 +48,13 @@ export default {
 
   mount(ctx) {
     const { left, center, right, state, actions, frame } = ctx;
-    const saved = memory.get(frame.featureId) ?? { off: new Set(), only: new Set(), scenario: null };
-    memory.set(frame.featureId, saved);
-    let board = null, close = null, data = null, mode = null;
+    const prefs = memory.get(frame.featureId) ?? { shown: null, pages: null, pose: new Map(), show: 'device', guides: false, state: new Map(), zoom: 1, scenario: null };
+    memory.set(frame.featureId, prefs);
+    let canvas = null, inspector = null, data = null, mode = null;
     let leftKey = '', rightKey = '', bannerKey = '';
     let busy = false, checked = '', disposed = false;
 
-    const sub = h('p', 'Every screen on every device');
+    const sub = h('p', 'Every page on every device');
     const list = h('div.pane-b');
     const foot = h('div.pane-f', { hidden: true });
     left.append(h('div.pane-h', h('h2', 'Layout'), sub), list, foot);
@@ -63,11 +62,16 @@ export default {
     const kitStatus = h('p.ly-kit', { hidden: true });
     const body = h('div.ly-body');
     center.append(h('div.ly', kitStatus, banners, body));
-    const comments = layoutComments(ctx, center, { read: () => data, close: () => close });
-
-    // ---------- what is on show ----------
-    const countChip = h('div.ly-showing', { hidden: true });
-    const scenarioBtn = h('button.btn.sm.ly-filter', { type: 'button', attrs: { 'aria-haspopup': 'menu' }, onclick: () => scenarioMenu() });
+    const comments = layoutComments(ctx, center, { read: () => data });
+    // Where the canvas is narrow, the Comment button sits in its bar rather than over the frames.
+    function placeDock() {
+      const at = canvas && center.clientWidth < 640 ? canvas.bar : center;
+      if (comments.dock.parentElement !== at) at.append(comments.dock);
+      comments.dock.classList.toggle('in-bar', at !== center);
+      center.classList.toggle('cp-docked', at === center);
+    }
+    const sizes = new ResizeObserver(() => placeDock());
+    sizes.observe(center);
 
     function read() {
       const s = state.get();
@@ -79,171 +83,129 @@ export default {
         ...(kit?.kit && kit.status !== 'legacy' ? { componentKit: kit.kit, kitStatus: kitLabel(kit) } : {}) };
       const all = columns(view.record, s.project?.settings);
       const index = scenarioIndex(view);
-      for (const k of saved.off) if (!all.some((c) => c.key === k)) saved.off.delete(k);
-      if (saved.off.size >= all.length) saved.off.clear();
-      for (const id of saved.only) if (!layout.screens.some((x) => x.id === id)) saved.only.delete(id);
-      if (saved.scenario && !layout.screens.some((x) => x.scenarios.includes(saved.scenario))) saved.scenario = null;
-      const cols = all.filter((c) => !saved.off.has(c.key));
-      const screens = layout.screens.filter((x) => (!saved.only.size || saved.only.has(x.id)) && (!saved.scenario || x.scenarios.includes(saved.scenario)));
-      return { layout, all, cols, screens, files: s.feature?.files ?? [], index, view, filterKey: JSON.stringify([cols.map((c) => c.key), [...saved.only], saved.scenario]) };
+      if (prefs.scenario && !layout.screens.some((x) => x.scenarios.includes(prefs.scenario))) prefs.scenario = null;
+      // what is pinned to a drawing and still asks for attention: open comments, notes added to the spec, requests an agent has not drawn
+      const threads = layoutThreads(view.record).filter((c) => c.on?.kind === 'screen' && c.pin?.target && c.pin?.state && (c.state === 'open' || c.kind === 'note' || (c.kind === 'request' && c.state !== 'drawn')));
+      return { layout, all, files: s.feature?.files ?? [], index, view, pages: pagesOf(layout), scenario: prefs.scenario, threads };
     }
-
-    const forBoard = () => ({ ...data });
-    const forClose = () => ({ ...data, busy, cols: data.all, screens: data.screens.length ? data.screens : data.layout.screens });
 
     /** Measures the drawings again. The layout itself changes only by comment, through an agent. */
     async function measure() {
       if (busy) return;
       busy = true;
-      paintStudioRight();
+      paintRightNow();
       const reply = await actions.measureLayout();
       busy = false;
-      if (!disposed) paintStudioRight();
+      if (!disposed) paintRightNow();
       return reply;
     }
 
-    function paintStudioRight() {
+    function paintRightNow() {
       if (disposed || !data) return;
       rightKey = '';
-      if (close) close.update(forClose());
-      else paintRight();
+      paintRight();
     }
 
-    // An issue on show: the close-up outlines its part, with a bar to step through them and send one to an agent.
+    // An issue on show: its frame is selected, its part outlined, with a bar to step through them and send one.
     let issueAt = null;
     const canSend = () => { const { me, job } = state.get(); return me?.seat !== 'visitor' && !(job?.state === 'running' && job.stage !== 'redraw'); };
     const issuesNow = () => data?.layout.studio?.check?.issues ?? [];
     const sendIssues = (keys) => sendToAgent(ctx, { issues: keys });
     function showIssue(index) {
       const items = issuesNow();
-      const item = items[index];
-      if (!item) { issueAt = null; close?.setIssue(null); return; }
+      if (!items[index]) { stopIssue(); return; }
       issueAt = index;
-      const col = `${item.target}/${item.state}`;
-      if (!close || close.screen !== item.screen || close.col !== col) open(item.screen, col, { how: close ? 'replace' : 'push' });
       paintIssue();
     }
+    function stopIssue() {
+      issueAt = null;
+      canvas?.showIssue(null);
+    }
     function paintIssue() {
-      if (!close) return;
+      if (!canvas) return;
       const items = issuesNow();
-      if (issueAt === null || !items.length) { issueAt = null; close.setIssue(null); return; }
+      if (issueAt === null || !items.length) { stopIssue(); return; }
       issueAt = Math.min(issueAt, items.length - 1);
       const item = items[issueAt];
-      close.setIssue({ screen: item.screen, part: item.part, bar: issueBar({ items, index: issueAt, layout: data.layout, record: state.get().view.record, canSend: canSend(),
-        go: showIssue, send: (key) => sendIssues([key]), done: () => { issueAt = null; close?.setIssue(null); } }) });
+      canvas.showIssue({ screen: item.screen, target: item.target, state: item.state, part: item.part,
+        bar: issueBar({ items, index: issueAt, layout: data.layout, record: state.get().view.record, canSend: canSend(), go: showIssue, send: (key) => sendIssues([key]), done: stopIssue }) });
     }
     const check = () => layoutCheck(data, state.get().view.record, { busy, canSend: canSend(), measure, send: sendIssues, show: (item, i) => showIssue(i) });
-    function library(screen, target, pose) {
+    function library() {
       const { feature } = state.get();
       const chosen = new Set(data.all.map((column) => column.target));
       const devices = DV.targets.filter(({ id }) => chosen.has(id)).map((device) => {
         const kit = feature?.deviceKits?.[device.id]?.kit;
         return kit ? { ...DV.buildTarget(kit), kit } : device;
       });
-      return openComponentLibrary({ layout: data.layout, screen, devices, initialTarget: target, initialPose: pose });
+      const sel = canvas?.selected;
+      return openComponentLibrary({ layout: data.layout, screen: sel ? data.layout.screens.find((s) => s.id === sel.screen) : undefined, devices, initialTarget: sel?.target, initialPose: sel?.state });
     }
 
-    const builtCount = (screen = null) => {
-      const screens = screen ? [screen] : data.layout.screens;
-      return screens.reduce((n, x) => n + data.all.filter((c) => builtOf(data.files, x.id, c).shot).length, 0);
-    };
+    const builtCount = (screens = data.layout.screens) => screens.reduce((n, x) => n + data.all.filter((c) => builtOf(data.files, x.id, c).shot).length, 0);
 
-    function filtersChanged() {
-      data = read();
-      board.update(forBoard());
-      paintTools();
-      paintLeft();
-      if (close) close.update(forClose());
-      else paintRight();
-    }
-
-    const showAll = () => { saved.only.clear(); saved.scenario = null; filtersChanged(); };
-
-    function pickScreen(id, add) {
-      if (close) { close.show(forClose(), id, close.col); place(id, close.col); paintLeft(); return; }
-      saved.scenario = null;
-      if (add) saved.only.has(id) ? saved.only.delete(id) : saved.only.add(id);
-      else if (saved.only.size === 1 && saved.only.has(id)) saved.only.clear();
-      else { saved.only.clear(); saved.only.add(id); }
-      filtersChanged();
-    }
-
-    function pickState(key) {
-      if (close) { close.show(forClose(), close.screen, key); place(close.screen, key); paintLeft(); return; }
-      if (saved.off.has(key)) saved.off.delete(key);
-      else if (data.cols.length > 1) saved.off.add(key);
-      else return;
-      filtersChanged();
-    }
-
+    /** A scenario on show: the pages without it fade, and each page with it shows the state that covers it. */
     function pickScenario(id) {
-      saved.only.clear();
-      saved.scenario = saved.scenario === id ? null : id;
-      filtersChanged();
+      prefs.scenario = prefs.scenario === id ? null : id;
+      data = read();
+      canvas.update(data);
+      paintLeft();
+      rightKey = '';
+      paintRight();
+      paintChips();
+      const first = prefs.scenario ? data.pages.find((p) => p.screens.some((s) => s.scenarios.includes(prefs.scenario))) : null;
+      if (first) canvas.reveal(first.id);
     }
 
-    // ---------- left ----------
+    /** The scenario on show, as a chip over the canvas that clears it. */
+    function paintChips() {
+      const hold = body.querySelector('.ly-chips');
+      if (!hold) return;
+      const c = prefs.scenario ? data.view.scenarios[1].findIndex((x) => x.id === prefs.scenario) : -1;
+      const title = prefs.scenario ? (data.view.scenarios[1][c]?.title ?? data.view.decisions.find((d) => d.id === prefs.scenario)?.title ?? '') : '';
+      clear(hold, prefs.scenario ? h('span.ly-chip', h('span.ell', c >= 0 ? `Scenario ${c + 1}: ${title}` : title),
+        h('button.icon-btn', { type: 'button', attrs: { 'aria-label': 'Show every scenario again' }, title: 'Show every scenario again (Esc)', onclick: () => pickScenario(prefs.scenario) }, icon('x'))) : null);
+    }
+
+    // ---------- left: the pages, in order ----------
+    let inView = null;
     function paintLeft() {
       if (!data) { leftKey = ''; return paintLeftEmpty(); }
-      const asked = data.layout.screens.map((x) => threadsOn(data.view.record, 'screen', x.id));
-      const key = JSON.stringify([data.layout.screens.map((x) => [x.id, x.name, x.route, x.scenarios]), data.filterKey, data.view.record.targets ?? null, data.view.record.handoff?.at ?? null, close?.screen, close?.col, builtCount(), data.layout.screens.map((x) => x.scenarios.map((id) => data.index.get(id)?.n)), asked.map((list) => list.map((c) => c.state))]);
+      const asked = data.pages.map((p) => data.threads.filter((c) => p.screens.some((x) => x.id === c.on.ref)).length);
+      const off = data.pages.map((p) => !canvas.isShown(p.id));
+      const key = JSON.stringify([data.pages.map((p) => [p.id, p.name, p.path, p.states.map((s) => [s.id, s.label, s.screen.scenarios])]), prefs.scenario, inView, data.view.record.targets ?? null, builtCount(), data.layout.screens.map((x) => x.scenarios.map((id) => data.index.get(id)?.n)), asked, off]);
       if (key === leftKey) return;
       leftKey = key;
-      const shownScreens = data.screens.length, total = data.layout.screens.length;
-      const screensText = !close && shownScreens < total ? `${shownScreens} of ${plural(total, 'screen')}` : plural(total, 'screen');
-      const statesText = !close && data.cols.length < data.all.length ? `${data.cols.length} of ${plural(data.all.length, 'state')}` : plural(data.all.length, 'state');
-      sub.textContent = `${screensText} in ${statesText}`;
+      const total = data.layout.screens.length;
+      sub.textContent = total > data.pages.length ? `${plural(data.pages.length, 'page')}, ${plural(total, 'state')} in all` : plural(data.pages.length, 'page');
       const scroll = list.scrollTop;
-      // the list is rebuilt: keep the keyboard's place (a mouse click has none to keep)
       const active = document.activeElement;
       const focused = list.contains(active) && active.matches(':focus-visible') ? active.dataset.k : null;
       clear(list,
-        layoutDeviceSwitches({
-          record: data.view.record, settings: state.get().project?.settings ?? {}, actions,
-          closeTarget: close ? close.col?.split('/')[0] : null,
-          onSelectDevice: (targetId) => {
-            const match = data.all.find((c) => c.target === targetId);
-            if (!match) return;
-            if (close) { close.show(forClose(), close.screen, match.key); place(close.screen, match.key); paintLeft(); }
-            else { saved.off.delete(match.key); filtersChanged(); }
+        h('h4', 'Pages, first to last'),
+        h('div.ot', data.pages.map((p, i) => {
+          const nums = [...new Set(p.screens.flatMap((x) => x.scenarios.map((id) => data.index.get(id)?.n)).filter(Boolean))].sort((a, b) => a - b);
+          const built = builtCount(p.screens);
+          const fades = prefs.scenario && !p.screens.some((x) => x.scenarios.includes(prefs.scenario));
+          return h(`button.oti.ly-scr${inView === p.id && !off[i] ? '.on' : ''}${fades || off[i] ? '.dimmed' : ''}`, {
+            type: 'button', data: { k: `p:${p.id}`, page: p.id }, attrs: { 'aria-current': inView === p.id ? 'true' : null },
+            title: off[i] ? `Put ${p.name} back on the canvas and go to it` : `Go to ${p.name}`,
+            onclick: () => { canvas.reveal(p.id); frame.closeLeft?.(); },
           },
-        }),
-        h('h4', 'Target states'),
-        h('div.ot', data.all.map((c) => {
-          const on = close ? close.col === c.key : !saved.off.has(c.key);
-          return h(`button.oti.ly-tg${close ? (on ? '.on' : '') : on ? '.checked' : '.unchecked'}`, {
-            type: 'button', data: { k: `c:${c.key}`, keepOpen: '' }, attrs: { 'aria-pressed': String(on) },
-            title: close ? `Show ${c.name} large` : on ? `Hide ${c.name} on the board` : `Show ${c.name} on the board`,
-            onclick: () => pickState(c.key),
-          }, close ? null : h(`i.box${on ? '.on' : ''}`), h('strong', c.device), h('span', c.label), c.points ? h('em', c.points) : null);
-        })),
-        h('h4.ly-h4', 'Screens', !close && (saved.only.size || saved.scenario) ? h('button.lk', { type: 'button', data: { keepOpen: '', k: 'all' }, onclick: showAll }, 'Show all') : null),
-        h('div.ot', data.layout.screens.map((x) => {
-          const on = close ? close.screen === x.id : saved.only.has(x.id);
-          const dim = !close && !data.screens.includes(x);
-          const nums = x.scenarios.map((id) => data.index.get(id)?.n).filter(Boolean).sort((a, b) => a - b);
-          const built = builtCount(x);
-          return h(`button.oti.ly-scr${on ? '.on' : ''}${dim ? '.dimmed' : ''}`, {
-            type: 'button', data: { k: `s:${x.id}`, screen: x.id }, attrs: { 'aria-pressed': String(on) },
-            title: close ? `Open ${x.name}` : `Show only ${x.name}. ${modKey()} or Shift adds more`,
-            onclick: (e) => pickScreen(x.id, e.ctrlKey || e.metaKey || e.shiftKey),
-          },
-          h('strong', h('span.ell', x.name), badge(asked[data.layout.screens.indexOf(x)]), built ? h('i.ly-builtdot', { title: `${built} of ${data.all.length} states built` }) : null,
+          h('strong', h('i.ly-lnum', String(i + 1)), h('span.ell', p.name), asked[i] ? h('span.dc-badge', { title: `${asked[i]} ${asked[i] === 1 ? 'comment' : 'comments'} on this page` }, icon('doc'), String(asked[i])) : null, built ? h('i.ly-builtdot', { title: `${built} of ${p.screens.length * data.all.length} frames have a screenshot of the built app` }) : null,
             h('em', { title: nums.length ? `Scenario ${nums.join(', ')}` : 'No numbered scenario' }, nums.length ? nums.join(' ') : '·')),
-          h('span', x.route));
+          h('span', p.path, p.states.length > 1 ? ` · ${plural(p.states.length, 'state')}` : '', off[i] ? ' · not on the canvas' : ''));
         })));
       list.scrollTop = scroll;
       if (focused) list.querySelector(`[data-k="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
-      const n = builtCount();
       foot.hidden = false;
-      clear(foot, h('span', n ? `Built: ${n} of ${plural(total * data.all.length, 'frame')} have a screenshot.` : 'Numbers are scenarios in the spec.'));
-      if (close) list.querySelector(`[data-screen="${CSS.escape(close.screen)}"]`)?.scrollIntoView({ block: 'nearest' });
+      clear(foot, h('span', 'Numbers are scenarios in the spec.'));
     }
 
     function paintLeftEmpty() {
       const s = state.get();
       const all = s.view ? columns(s.view.record, s.project?.settings) : [];
-      sub.textContent = 'Every screen on every device';
+      sub.textContent = 'Every page on every device';
       foot.hidden = true;
       clear(list,
         s.view ? layoutDeviceSwitches({ record: s.view.record, settings: s.project?.settings ?? {}, actions }) : null,
@@ -251,70 +213,56 @@ export default {
         all.length
           ? h('ul.lr', all.map((c) => h('li', h('b', c.device), h('span', c.label))))
           : h('p.pane-note', 'No target is set for this project.'),
-        h('p.pane-note', 'The screens list fills in once the slice is laid out.'),
+        h('p.pane-note', 'The pages list fills in once the slice is laid out.'),
         h('p.pane-note', h('a.lk', { href: `/p/${encodeURIComponent(frame.projectId)}/settings` }, 'Change targets in project settings')));
     }
 
-    // ---------- board toolbar ----------
-    function paintTools() {
-      const filtered = saved.only.size || saved.scenario;
-      countChip.hidden = false;
-      const c = saved.scenario ? scenarioOf(data.view, data.index, saved.scenario) : null;
-      clear(countChip,
-        h('span', filtered ? `${data.screens.length} of ${plural(data.layout.screens.length, 'screen')}` : plural(data.layout.screens.length, 'screen')),
-        filtered ? h('button.lk', { type: 'button', onclick: showAll }, 'Show all') : null);
-      clear(scenarioBtn, h('span.ell', c ? `${c.n ? `${c.n}. ` : ''}${c.s.title}` : 'Every scenario'), icon('chev'));
-      scenarioBtn.classList.toggle('on', Boolean(c));
-    }
-
-    function scenarioMenu() {
-      const ids = [...new Set(data.layout.screens.flatMap((x) => x.scenarios))];
-      const items = ids.map((id) => ({ id, ...scenarioOf(data.view, data.index, id) })).sort((a, b) => (a.n ?? 999) - (b.n ?? 999));
-      menu(scenarioBtn, [
-        { label: 'Every scenario', checked: !saved.scenario, on: () => { saved.scenario = null; filtersChanged(); } },
-        'sep',
-        ...items.map((c) => ({
-          label: `${c.n ? `${c.n}. ` : ''}${c.s.title}`,
-          hint: plural(data.layout.screens.filter((x) => x.scenarios.includes(c.id)).length, 'screen'),
-          checked: saved.scenario === c.id,
-          on: () => { saved.only.clear(); saved.scenario = c.id; filtersChanged(); },
-        })),
-      ], { align: 'start' });
-    }
-
-    // ---------- right, on the board ----------
+    // ---------- right: the whole layout, or the selected frame ----------
     function paintRight() {
+      const sel = canvas?.selected;
+      if (sel && inspector) {
+        const key = JSON.stringify(['sel', sel, data.layout, data.files, data.all.map((c) => c.key), data.view.scenarios[1].map((x) => x.id)]);
+        if (key === rightKey) return;
+        const fresh = !rightKey.startsWith('["sel"');
+        rightKey = key;
+        inspector.paint(data, sel, { fresh });
+        return;
+      }
+      paintWhole();
+    }
+
+    function paintWhole() {
       const s = state.get();
-      const { layout, view, index } = data;
+      const { layout, view } = data;
       const n = builtCount();
       // Behind the choices, the thing to do is draw it again. Someone who cannot start that run now keeps the spec.
       const redraw = layoutBehind(view) && s.me?.owner !== false && !running(s.job);
-      const key = JSON.stringify([layout, view.ready, view.record.targets ?? null, saved.scenario, n, view.scenarios[1].map((x) => x.id), s.job?.state, redraw, s.me?.owner, busy, view.record.requests ?? null, view.record.notes ?? null]);
+      const key = JSON.stringify([layout, view.ready, view.record.targets ?? null, prefs.scenario, n, view.scenarios[1].map((x) => x.id), s.job?.state, redraw, s.me?.owner, busy, view.record.requests ?? null, view.record.notes ?? null, view.record.handoff?.at ?? null]);
       if (key === rightKey) return;
-      const first = rightKey === '';
+      const first = rightKey === '' || rightKey.startsWith('["sel"');
       rightKey = key;
       right.classList.toggle('quiet', !first);
       const scroll = right.scrollTop;
-      const covered = view.scenarios[1].map((x, i) => ({ id: x.id, n: i + 1, title: x.title, screens: layout.screens.filter((y) => y.scenarios.includes(x.id)).length }));
+      const covered = view.scenarios[1].map((x, i) => ({ id: x.id, n: i + 1, title: x.title, pages: data.pages.filter((p) => p.screens.some((y) => y.scenarios.includes(x.id))).length }));
       const parts = layout.parts?.length ?? 0;
       const fixture = Object.entries(layout.fixture ?? {});
       const notes = (layout.notes ?? []).map((x) => (typeof x === 'string' ? x : x?.text)).filter(Boolean);
       clear(right,
         h('div.sec',
           h('div.sec-k', h('span', 'The drawing')),
-          h('h3', `${plural(layout.screens.length, 'screen')}, ${plural(parts, 'named part')}`),
+          h('h3', `${plural(data.pages.length, 'page')}, ${plural(parts, 'named part')}`),
           h('p', layout.footing_line || view.footing),
-          h('p', 'Open a frame to see its route, its scenarios and what each part is built with. To change a drawing, comment on it and send it to an agent. The agent picks the components from the component library and the app’s own.')),
-        check(),
-        asksPane(view.record, (id) => comments.open(id)),
+          h('p', 'Scroll the canvas from the first page to the last. Above it, pick the devices, the pages and what each frame shows. Pick each device’s pose in its column, and a page’s state in its heading. Select a frame to see its route, its scenarios and what each part is built with. To change a drawing, comment on it and send it to an agent. The agent picks the components from the component library and the app’s own.')),
         h('div.sec', { style: { '--d': 1 } },
           h('h4', 'Scenarios in this slice'),
           covered.length
-            ? h('div.ly-cov', covered.map((c) => h(`button.ly-covrow${saved.scenario === c.id ? '.on' : ''}`, {
-              type: 'button', disabled: !c.screens, attrs: { 'aria-pressed': String(saved.scenario === c.id) }, onclick: () => pickScenario(c.id),
-              title: c.screens ? 'Show only the screens of this scenario' : 'No screen shows this scenario',
-            }, h('i.num', String(c.n)), h('span', c.title), h('em', c.screens ? plural(c.screens, 'screen') : 'no screen'))))
+            ? h('div.ly-cov', covered.map((c) => h(`button.ly-covrow${prefs.scenario === c.id ? '.on' : ''}`, {
+              type: 'button', disabled: !c.pages, attrs: { 'aria-pressed': String(prefs.scenario === c.id) }, onclick: () => pickScenario(c.id),
+              title: c.pages ? 'Show where this scenario is on the canvas' : 'No page shows this scenario',
+            }, h('i.num', String(c.n)), h('span', c.title), h('em', c.pages ? plural(c.pages, 'page') : 'no page'))))
             : h('p', 'No scenario yet.')),
+        check(),
+        asksPane(view.record, (id) => comments.open(id)),
         infoCardDisclosure(view.record, s.project?.settings),
         fixture.length ? h('div.sec', { style: { '--d': 2 } },
           h('h4', 'Sample data in the frames'),
@@ -325,8 +273,8 @@ export default {
         h('div.sec', { style: { '--d': 4 } },
           h('h4', 'Built app'),
           h('p', n
-            ? `${n} of ${plural(layout.screens.length * data.all.length, 'frame')} have a screenshot of the built app. Open one to compare.`
-            : 'No screenshot yet. After a build, a review runs the app and captures each route in each state.'),
+            ? `${n} of ${plural(layout.screens.length * data.all.length, 'frame')} have a screenshot of the built app. In Show above the canvas, choose Device and built app to see them beside the drawings, or Built app only.`
+            : 'No screenshot yet. After a build, a review runs the app and captures each route in each target pose.'),
           sheets().length ? h('ul.ly-sheets', sheets().map((p) => h('li', h('a.lk', { href: `/files/${encodeURIComponent(s.project.id)}/${encodeURIComponent(s.feature.id)}/${p.split('/').map(encodeURIComponent).join('/')}`, target: '_blank', rel: 'noopener' }, p.replace(/^compare\//, ''))))) : null),
         h('div.sec-act.ly-acts', actsOf(redraw, s.job?.state === 'running' || s.me?.owner === false)));
       right.scrollTop = scroll;
@@ -336,7 +284,7 @@ export default {
       }
     }
 
-    /** The two ways on from a drawn board. The first is the main one, and mod+Enter presses it. */
+    /** The two ways on from a drawn layout. The first is the main one, and mod+Enter presses it. */
     function actsOf(redraw, cannotRun) {
       const acts = [
         { label: 'Read the spec', on: () => frame.go('spec') },
@@ -423,7 +371,7 @@ export default {
 
       if (phase === 'running') {
         title = 'Drawing every screen';
-        text = `Each screen of the slice, in ${all.length === 1 ? 'the state' : `all ${all.length} states`} the project ships to. This takes a few minutes. You can leave the page.`;
+        text = `Each screen of the slice, in ${all.length === 1 ? 'the pose' : `all ${all.length} poses`} the project ships to. This takes a few minutes. You can leave the page.`;
         extra = h('div.ly-live', h('i.job-dot'), h('span.ly-eline.mono', job.line || 'Starting'));
         acts = [h('button.btn', { type: 'button', onclick: () => actions.stopJob() }, 'Stop the run')];
       } else if (phase === 'failed') {
@@ -435,7 +383,7 @@ export default {
         title = 'Nothing is laid out yet';
         text = met
           ? readyWords(view)
-          : 'Layout draws every screen of the slice on every device and state. It needs a slice that fits first.';
+          : 'Layout draws every screen of the slice on every device and pose. It needs a slice that fits first.';
         extra = h('ul.ly-needs', NEEDS.map((n) => {
           const l = line(view, n.id);
           const ok = n.id === 'allowance' ? view.has.decisions && l?.pass !== false && line(view, 'open')?.pass !== false : l?.pass !== false && view.has.decisions;
@@ -465,7 +413,7 @@ export default {
         h('div.sec',
           h('div.sec-k', h('span', 'What you get')),
           h('h3', 'The slice, on every device'),
-          h('p', 'One wireframe for each screen in each target state, drawn from the choices you made.')),
+          h('p', 'One wireframe for each screen in each target pose, drawn from the choices you made.')),
         h('div.sec', { style: { '--d': 1 } },
           h('h4', 'With it'),
           h('ul.ly-notes',
@@ -477,83 +425,32 @@ export default {
           h('p', 'After a build and a review, the app’s own screenshots sit beside these wireframes.')));
     }
 
-    // ---------- one screen up close ----------
+    // ---------- the selected frame, in the address ----------
     const query = () => {
       const q = new URLSearchParams(location.search);
       return q.get('screen') ? { screen: q.get('screen'), state: q.get('state') } : null;
     };
-    const urlFor = (s, c) => `${location.pathname}?${new URLSearchParams({ screen: s, state: c }).toString().replace(/%2F/g, '/')}`;
-
-    function place(s, c) {
-      history.replaceState(history.state, '', urlFor(s, c));
-      leftKey = '';
-      queueMicrotask(() => { if (close) paintLeft(); });
+    const urlFor = (sel) => (sel ? `${location.pathname}?${new URLSearchParams({ screen: sel.screen, state: `${sel.target}/${sel.state}` }).toString().replace(/%2F/g, '/')}` : location.pathname);
+    /** A frame asked for by the address or a jump from another step: `{ screen, state: 'target/state' }`. */
+    function selectAsked(asked) {
+      if (!asked || !data.layout.screens.some((x) => x.id === asked.screen)) return;
+      const [target, pose] = String(asked.state ?? '').split('/');
+      const col = data.all.find((c) => c.target === target) ?? data.all[0];
+      canvas.select({ screen: asked.screen, target: col.target, state: target === col.target && pose ? pose : col.state }, { take: true });
     }
 
-    /** Opens a screen. `from`: the frame that was clicked. `history`: 'push', 'replace' or 'keep'. */
-    function open(screenId, colKey, { from = null, how = 'push' } = {}) {
-      if (!data?.layout.screens.some((x) => x.id === screenId)) return;
-      const key = isTargetPose(data.all, colKey) ? colKey : data.cols[0].key;
-      const rect = from?.getBoundingClientRect() ?? null;
-      if (how === 'push') history.pushState({ ...history.state, lyOpen: true }, '', urlFor(screenId, key));
-      else if (how === 'replace') history.replaceState(history.state, '', urlFor(screenId, key));
-      if (!close) {
-        board.el.classList.add('behind');
-        board.el.inert = true;
-        banners.hidden = true;
-        close = createCloseUp({ ctx, host: body, right, onBack: () => back(), onPlace: place });
-        if (!reducedMotion()) close.el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: 'ease-out' });
-      }
-      close.show(forClose(), screenId, key, rect);
-      leftKey = '';
-      paintLeft();
-      close.el.querySelector('.ly-backbtn')?.focus({ preventScroll: true });
-    }
-
-    function shut() {
-      if (!close) return;
-      issueAt = null;
-      const s = close.screen, c = close.col;
-      const big = close.el.querySelector('.lx-frame.big > *')?.getBoundingClientRect();
-      const old = close;
-      close = null;
-      old.el.style.pointerEvents = 'none';
-      const el = old.el;
-      old.destroy();
-      body.append(el); // the old view blurs out over the board
-      leave(el);
-      board.el.classList.remove('behind');
-      board.el.inert = false;
-      banners.hidden = false;
-      rightKey = leftKey = '';
+    function selected(sel) {
+      history.replaceState(history.state, '', urlFor(sel));
+      if (!sel) inspector.reset();
+      rightKey = '';
       right.classList.remove('quiet');
-      paintLeft();
       paintRight();
-      const colKey = data.cols.some((x) => x.key === c) ? c : data.cols[0].key;
-      board.focus(s, colKey, { take: true });
-      const target = board.frameAt(s, colKey);
-      if (target && big && !reducedMotion()) {
-        const to = target.getBoundingClientRect();
-        if (to.width) {
-          target.animate([{ transform: `translate(${big.left + big.width / 2 - (to.left + to.width / 2)}px, ${big.top + big.height / 2 - (to.top + to.height / 2)}px) scale(${big.width / to.width})`, zIndex: 3 }, { transform: 'none', zIndex: 3 }],
-            { duration: travel.T * 1000, easing: travel.css });
-        }
-      }
     }
 
-    function back() {
-      if (history.state?.lyOpen) { history.back(); return; } // popstate does the rest
-      history.replaceState(history.state, '', location.pathname);
-      shut();
+    function clearSelection() {
+      if (issueAt !== null) stopIssue();
+      canvas.select(null);
     }
-
-    const onPop = () => {
-      if (!/\/layout\/?$/.test(location.pathname) || !data) return;
-      const q = query();
-      if (q) open(q.screen, q.state, { how: 'keep' });
-      else shut();
-    };
-    window.addEventListener('popstate', onPop);
 
     // ---------- keeping it current ----------
     function paint() {
@@ -562,10 +459,9 @@ export default {
       data = read();
       if (!data) {
         if (mode !== 'empty') {
-          close?.destroy();
-          close = null;
-          board?.destroy();
-          board = null;
+          canvas?.destroy();
+          canvas = null;
+          placeDock();
           mode = 'empty';
           emptyKey = '';
           body.replaceChildren();
@@ -583,51 +479,68 @@ export default {
       if (mode !== 'board') {
         const arrived = mode === 'empty';
         mode = 'board';
-        const unfold = !saved.opened && !query() && data.all.some(({ target }) => ['duo', 'android-fold'].includes(target));
-        saved.opened = true;
-        board = createBoard({ unfold, onOpen: (id, c, el) => open(id, c, { from: el }),
-          tools: [countChip, scenarioBtn, h('button.btn.sm', { type: 'button', onclick: () => library() }, 'Component library')] });
-        body.replaceChildren(board.el);
-        paintTools();
-        board.update(forBoard());
-        if (unfold) board.setMode('poses');
-        board.enter();
+        canvas = createCanvas({
+          ctx, prefs,
+          tools: [h('button.btn.sm', { type: 'button', onclick: () => library() }, 'Component library')],
+          onSelect: selected,
+          onPart: (id) => inspector.pin(id),
+          onHover: (id) => inspector.hover(id),
+          onEnd: () => frame.go('spec'),
+          onUpdate: () => { if (canvas) paintLeft(); },
+        });
+        inspector = createInspector({
+          ctx, right, cellOf: (sel) => canvas.cellOf(sel),
+          onGo: (screenId) => { const sel = canvas.selected; canvas.select({ screen: screenId, target: sel.target, state: sel.state }); },
+          onClear: clearSelection,
+          onLight: (id) => canvas.light(id),
+        });
+        body.replaceChildren(canvas.el);
+        canvas.update(data);
+        placeDock();
+        canvas.scroll.addEventListener('scroll', () => {
+          const now = canvas.pageInView();
+          if (now !== inView) { inView = now; paintLeft(); list.querySelector(`[data-page="${CSS.escape(now)}"]`)?.scrollIntoView({ block: 'nearest' }); }
+        }, { passive: true });
+        inView = data.pages[0]?.id ?? null;
+        paintChips();
+        canvas.enter();
         rightKey = leftKey = '';
         right.classList.remove('quiet');
         paintBanners();
         paintLeft();
         paintRight();
         const asked = takeJump('layout');
-        if (asked && !arrived) open(asked.screen, asked.state, { how: 'replace' });
-        else if (query()) open(query().screen, query().state, { how: 'keep' });
+        if (asked && !arrived) selectAsked(asked);
+        else if (query()) selectAsked(query());
         return;
       }
-      board.update(forBoard());
-      paintTools();
+      canvas.update(data, { refit: false });
+      paintChips();
       paintBanners();
       paintLeft();
-      if (close) {
-        if (data.layout.screens.some((x) => x.id === close.screen)) { close.update(forClose()); paintIssue(); } else back();
-      } else paintRight();
+      paintRight();
+      if (issueAt !== null) paintIssue();
     }
 
     state.select((s) => [s.view, s.feature?.files, s.feature?.layoutComponents, s.feature?.componentKit, s.job, s.project?.settings, s.me, s.providers], paint, { now: true });
 
     frame.onCleanup(keys('mod+Enter', () => {
-      if (!close) (mode === 'empty' ? body : right).querySelector('[data-primary]:not([disabled])')?.click();
+      (mode === 'empty' ? body : right).querySelector('[data-primary]:not([disabled])')?.click();
     }));
     frame.onCleanup(keys('Escape', () => {
       if (ctx.drawer.isOpen) ctx.drawer.close();
       else if (document.querySelector('.shell.left-open')) frame.closeLeft();
-      else if (close) { if (!close.unpin()) back(); }
-      else if (data && (saved.only.size || saved.scenario)) showAll();
+      else if (!canvas) return;
+      else if (inspector?.unpin()) return;
+      else if (issueAt !== null) stopIssue();
+      else if (canvas.selected) clearSelection();
+      else if (prefs.scenario) pickScenario(prefs.scenario);
     }, { inFields: true }));
 
     return () => {
       disposed = true;
-      window.removeEventListener('popstate', onPop);
-      close?.destroy();
-      board?.destroy();
+      sizes.disconnect();
+      canvas?.destroy();
     };
   },
 };

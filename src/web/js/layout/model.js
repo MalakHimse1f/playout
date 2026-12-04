@@ -10,7 +10,7 @@ import { frameSize, renderFrame, resolveWire } from '/core/wire.js';
 import { api } from '../api.js';
 import { libraryEntryKeys, playLibraryEntries } from '../library-entry.js';
 import { h } from '../ui.js';
-import { poseFill, renderFlatScreen, wireForPose } from './poses.js';
+import { poseFill, renderFlatScreen, shortLabel, wireForPose } from './poses.js';
 
 export const keyOf = (c) => `${c.target}/${c.state}`;
 
@@ -28,8 +28,8 @@ export function column({ target, state }) {
     points = `${Math.round(main.w)} × ${Math.round(main.h)}`;
   } catch { /* an unknown device has no size */ }
   const device = d?.targetName ?? target;
-  const label = d?.label ?? state;
-  return { key: `${target}/${state}`, target, state, device, label, name: `${device}, ${label.toLowerCase()}`, points, ok: Boolean(d) };
+  const label = d ? shortLabel(target, state) : state;
+  return { key: `${target}/${state}`, target, state, device, label, name: `${device} (${label})`, points, ok: Boolean(d) };
 }
 
 /** The target states the feature ships to, as columns. */

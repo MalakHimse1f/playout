@@ -64,7 +64,7 @@ function unshippedSection({ record, settings, actions, readOnly }) {
   const list = h('div.tp-extra', others.map((d) => {
     const asked = requested.has(d.id);
     return h('div.tp-ex-row',
-      h('span.tp-ex-n', h('b', d.name), h('small', `${d.platform} · ${plural(d.states, 'state')}`)),
+      h('span.tp-ex-n', h('b', d.name), h('small', `${d.platform} · ${plural(d.states, 'pose')}`)),
       h('span.tag', asked ? 'asked' : 'needs engineering'),
       !readOnly && !asked
         ? h('button.btn.sm', {
@@ -99,7 +99,7 @@ export function briefTargetPicker({ record, settings, actions, readOnly = false 
   return h('div.tp-brief', { attrs: { 'aria-label': 'Targets for this feature' } },
     h('div.tp-h',
       h('span.tp-k', 'Ships to'),
-      h('span.tp-sum', `${plural(active.length, 'device')}, ${plural(totalStates, 'state')}`)),
+      h('span.tp-sum', `${plural(active.length, 'device')}, ${plural(totalStates, 'pose')}`)),
     h('div.tp-groups', groups.map((g) => h('div.tp-group',
       h('span.tp-gname', g.name),
       h('div.tp-devs', g.targets.map((t) => h(`button.tp-dev${t.on ? '.on' : ''}`, {
@@ -113,7 +113,7 @@ export function briefTargetPicker({ record, settings, actions, readOnly = false 
       h(`i.box${t.on ? '.on' : ''}`),
       h('span.tp-dn',
         h('b', t.name),
-        h('small', [t.min_os, t.states.length ? plural(t.states.length, 'state') : null].filter(Boolean).join(' · '))))))))),
+        h('small', [t.min_os, t.states.length ? plural(t.states.length, 'pose') : null].filter(Boolean).join(' · '))))))))),
     unshippedSection({ record, settings, actions, readOnly: locked }));
 }
 
@@ -152,7 +152,7 @@ export function factTargetEffects(record, settings) {
   const off = shipped.filter((t) => !active.includes(t.id));
   const states = shipped.filter((t) => active.includes(t.id)).reduce((n, t) => n + t.states.length, 0);
   const lines = [
-    `Layout draws ${plural(active.length, 'device')} in ${plural(states, 'state')}.`,
+    `Layout draws ${plural(active.length, 'device')} in ${plural(states, 'pose')}.`,
     'Each device follows its own platform rules and SDK components.',
   ];
   if (off.length) lines.push(`Left out of this feature: ${off.map((t) => deviceName(t.id)).join(', ')}.`);
@@ -163,18 +163,18 @@ export function factTargetEffects(record, settings) {
  * Device switches for the Layout left pane (prototype lines 3997 & 4007):
  * switching a device off removes it from the board, the check, and the spec.
  */
-export function layoutDeviceSwitches({ record, settings, actions, closeTarget = null, onSelectDevice = null }) {
+export function layoutDeviceSwitches({ record, settings, actions, closeTarget = null, onSelectDevice = null, title = 'Devices' }) {
   const shipped = projectTargets(settings);
   if (!shipped.length) return null;
   const active = new Set(featureTargetIds(record, settings, R.effects));
   const locked = Boolean(record?.handoff);
 
   return h('div.ly-devs',
-    h('h4', 'Devices'),
+    h('h4', title),
     h('div.lytg', shipped.map((t) => {
       const on = active.has(t.id);
       const name = deviceName(t.id);
-      const statesText = [t.min_os, plural(t.states.length, 'state')].filter(Boolean).join(' · ');
+      const statesText = [t.min_os, plural(t.states.length, 'pose')].filter(Boolean).join(' · ');
       const slip = !on && !locked && justOff === `${record.id}:${t.id}`;
       return h(`div.lytr${on ? '' : '.off'}${closeTarget === t.id ? '.on' : ''}${slip ? '.slip' : ''}`, { data: { device: t.id } },
         h('button.sw-t', {
@@ -195,7 +195,7 @@ export function layoutDeviceSwitches({ record, settings, actions, closeTarget = 
           onclick: () => on && onSelectDevice?.(t.id),
         }, h('strong', name), h('span', on ? statesText : 'Off for this feature')),
         slip ? h('div.lytr-undo', { attrs: { role: 'status' } },
-          h('span', 'Left out of the board, the check and the spec. Its drawings are kept.'),
+          h('span', 'Left out of the canvas, the check and the spec. Its drawings are kept.'),
           h('button.btn.sm', {
             type: 'button', data: { k: `dev-undo:${t.id}`, keepOpen: '' },
             onclick: () => undoOff(actions, [...active, t.id], t.id),
