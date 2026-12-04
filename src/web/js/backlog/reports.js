@@ -1,0 +1,228 @@
+// Reports from the repository, in the Backlog: a line of a work order that an agent or a person outside Playout
+// says is wrong or cannot work. Each report sits on its line. People correct the line, take it to its decision or
+// drawing, or say why it stays. The agent never edits the spec. Below it, every change to the order, with both
+// versions readable.
+
+import { sameLine } from '/core/record.js';
+import { changeWords, renderOrder } from '/core/render.js';
+import { asOf } from '/core/reports.js';
+import { api, registerApi } from '../api.js';
+import { dialog, h, icon, plural, relTime, toast } from '../ui.js';
+import { isOwner } from './commands.js';
+
+export const REPORTS_STYLE = '/web/css/reports.css';
+
+function ensureStyle() {
+  if (typeof document === 'undefined' || document.querySelector(`link[href="${REPORTS_STYLE}"]`)) return;
+  const link = document.createElement('link');
+  link.rel = 'stylesheet';
+  link.href = REPORTS_STYLE;
+  document.head.append(link);
+}
+
+/** api.reports.list(p, f), api.reports.act(p, f, id, body), api.reports.correct(p, f, body). */
+export function registerReportsApi() {
+  if (api.reports) return api.reports;
+  return registerApi('reports', ({ get, post, F, enc }) => ({
+    list: (p, f) => get(`${F(p, f)}/reports`),
+    act: (p, f, id, body) => post(`${F(p, f)}/reports/${enc(id)}`, body),
+    correct: (p, f, body) => post(`${F(p, f)}/corrections`, body),
+  }));
+}
+
+// The reports of each feature, read again when the record changes or after a few seconds: a file can arrive at any time.
+const known = new Map(); // `${p}/${f}` -> { at, updated, list, versions, loading, error }
+
+function entryOf(ctx) {
+  const p = ctx.s.project.id;
+  const record = ctx.s.view.record;
+  const key = `${p}/${record.id}`;
+  const was = known.get(key);
+  if (was && (was.loading || (was.updated === record.updated && Date.now() - was.at < 10000))) return was;
+  const entry = { at: Date.now(), updated: record.updated, list: was?.list ?? [], versions: was?.versions ?? [], loading: true, error: null };
+  known.set(key, entry);
+  registerReportsApi();
+  api.reports.list(p, record.id)
+    .then((reply) => { entry.list = reply.reports ?? []; entry.versions = reply.versions ?? []; })
+    .catch((error) => { entry.error = error.status === 404 ? null : error.message; })
+    .finally(() => { entry.loading = false; entry.at = Date.now(); ctx.repaint?.(); });
+  return entry;
+}
+
+const forget = (ctx) => known.delete(`${ctx.s.project.id}/${ctx.s.view.record.id}`);
+
+/** Reports nobody has answered yet, about one order (or about every order). */
+export function openReports(ctx, orderId) {
+  if (!ctx.s.view?.record) return [];
+  ensureStyle();
+  return entryOf(ctx).list.filter((r) => !r.outcome && (!orderId || r.order === orderId));
+}
+
+const WHERE = { title: 'Title', goal: 'Goal', done: 'Done when', dont: 'Do not build', stop: 'Stop and ask', rule: 'Project rule', given: 'Given', when: 'When', then: 'Then', state: 'State', screen: 'Screen', part: 'Part' };
+const engineer = (ctx) => ['engineering', 'lead'].includes(ctx.s.me?.seat);
+
+async function act(ctx, report, body, done) {
+  registerReportsApi();
+  const reply = await api.reports.act(ctx.s.project.id, ctx.s.view.record.id, report.id, body);
+  forget(ctx);
+  toast(done(reply));
+  ctx.repaint?.();
+  return reply;
+}
+
+function toggle(label, on) {
+  const button = h(`button.rp-tog${on ? '.on' : ''}`, { type: 'button', attrs: { 'aria-pressed': String(on) } },
+    h('i.rp-box', { attrs: { 'aria-hidden': 'true' } }), h('span', label));
+  button.addEventListener('click', () => {
+    const next = button.getAttribute('aria-pressed') !== 'true';
+    button.setAttribute('aria-pressed', String(next));
+    button.classList.toggle('on', next);
+  });
+  return button;
+}
+
+/** Engineering changes the words of the line. Empty removes it, where an order can do without it. */
+function correct(ctx, item, report) {
+  const at = report.at;
+  const keeps = at.field === 'title' || at.field === 'goal';
+  const text = h('textarea.ta.rp-ta', { rows: 3, maxLength: 600, value: report.fix ?? at.text, attrs: { 'aria-label': 'What the line should say' } });
+  const why = h('textarea.ta.rp-ta', { rows: 2, maxLength: 600, value: report.happened ?? '', attrs: { 'aria-label': 'Why it changes' } });
+  const remember = isOwner(ctx.s.me) ? toggle('True of the whole project. Remember it for the next spec.', false) : null;
+  dialog({
+    title: 'Correct the line',
+    sub: `${WHERE[at.field]} · ${at.field === 'rule' ? 'every work order' : item.order.title}`,
+    body: h('div.rp-dlg',
+      h('div.rp-was', h('span.lbl', 'It says now'), h('q', at.text)),
+      h('label.field', h('span.lbl', 'It should say'), text, keeps ? null : h('small.rp-hint', 'Leave it empty to remove the line.')),
+      h('label.field', h('span.lbl', 'Why'), why, h('small.rp-hint', 'The next agent reads this.')),
+      remember,
+      h('p.rp-note', at.field === 'rule' ? 'No built work order reopens. Every one not built yet is told what changed.' : `Only ${item.key} changes${item.stored === 'done' ? ' and opens again' : ''}. Its next agent is told what changed.`)),
+    actions: [{ label: 'Cancel' }, {
+      label: 'Correct the line', primary: true,
+      on: async () => {
+        if (!why.value.trim()) { why.focus(); throw new Error('Say why the line changes.'); }
+        if (keeps && !text.value.trim()) { text.focus(); throw new Error('Write what it should say.'); }
+        await act(ctx, report, {
+          action: 'correct', field: at.field, before: at.text, after: text.value.trim(), why: why.value.trim(),
+          remember: remember?.getAttribute('aria-pressed') === 'true',
+        }, (reply) => (reply.remembered ? 'Line corrected. The project will remember it.' : 'Line corrected. A new spec version.'));
+        return true;
+      },
+    }],
+  });
+}
+
+function reject(ctx, report) {
+  const why = h('textarea.ta.rp-ta', { rows: 3, maxLength: 600, attrs: { 'aria-label': 'Why the line stays' } });
+  dialog({
+    title: 'Keep the line as it is',
+    sub: 'The reason is kept with the report.',
+    body: h('label.field', h('span.lbl', 'Why it stays'), why),
+    actions: [{ label: 'Cancel' }, {
+      label: 'Keep the line', primary: true,
+      on: async () => {
+        if (!why.value.trim()) { why.focus(); throw new Error('Say why the line stays.'); }
+        await act(ctx, report, { action: 'reject', why: why.value.trim() }, () => 'The line stays. The reason is kept.');
+        return true;
+      },
+    }],
+  });
+}
+
+async function take(ctx, report, button) {
+  button.disabled = true;
+  button.classList.add('busy');
+  try {
+    const reply = await act(ctx, report, { action: 'open' }, () => (report.at.how === 'decision' ? 'Added to the decision as a comment.' : 'Added to the drawing as a comment.'));
+    const id = reply.record?.reports?.[report.id]?.comment;
+    if (id) ctx.openThread?.(id);
+  } catch (error) {
+    toast(error.message, { quiet: error.status === 409 });
+    button.disabled = false;
+    button.classList.remove('busy');
+  }
+}
+
+/** One report as a card: who said what about the line, and the one or two things a person can do with it. */
+function card(ctx, item, report, { quote = true } = {}) {
+  const at = report.at;
+  const how = at?.how;
+  const primary = !at ? null
+    : how === 'correct'
+      ? (engineer(ctx) ? h('button.btn.sm.pri', { type: 'button', onclick: () => correct(ctx, item, report) }, 'Correct the line') : null)
+      : h('button.btn.sm.pri', { type: 'button', onclick: (e) => take(ctx, report, e.currentTarget) }, how === 'decision' ? 'Take it to the decision' : 'Comment on the drawing');
+  return h('div.rp-card', { data: { report: report.id } },
+    h('div.rp-k', h('i.rp-m', { attrs: { 'aria-hidden': 'true' } }, '!'),
+      h('span', h('b', report.by || 'Someone in the repository'), ' reported this line'), h('time', relTime(report.written))),
+    quote && at ? h('p.rp-line', h('span', WHERE[at.field]), h('q', at.text)) : null,
+    !at ? h('p.rp-line', h('span', 'Not found'), h('q', report.line)) : null,
+    h('p.rp-said', report.happened),
+    report.fix ? h('p.rp-fix', h('span', 'Suggested'), report.fix) : null,
+    report.stale ? h('p.rp-old', 'Written against an earlier version of the spec. The line may have changed since.') : null,
+    !at ? h('p.rp-old', 'No line of this work order reads like it now. Keep it, or correct the line by hand.') : null,
+    how === 'correct' && !engineer(ctx) ? h('p.rp-old', 'Engineering corrects this line.') : null,
+    h('div.rp-act',
+      h('button.btn.sm', { type: 'button', onclick: () => reject(ctx, report) }, 'Keep the line'),
+      primary));
+}
+
+/** The cards for the reports on one line of the order, placed under that line. */
+export function lineReports(ctx, item, field, text) {
+  const mine = openReports(ctx, item.id).filter((r) => r.at && r.at.field === field && sameLine(r.at.text, text));
+  return mine.length ? h('div.rp-on', mine.map((r) => card(ctx, item, r, { quote: false }))) : null;
+}
+
+const SHOWN = new Set(['done', 'dont', 'stop', 'given', 'when', 'then']);
+
+/**
+ * At the top of the order: how many lines are reported, and the cards for lines the pane does not list
+ * (a project rule, a part, a screen, a line no longer found).
+ */
+export function reportSection(item, ctx, d = 1) {
+  const open = openReports(ctx, item.id);
+  if (!open.length) return null;
+  const elsewhere = open.filter((r) => !r.at || !SHOWN.has(r.at.field));
+  const below = open.length - elsewhere.length;
+  return h('div.sec.rp', { style: { '--d': d } },
+    h('h4', open.length === 1 ? 'A line is reported' : `${open.length} lines are reported`),
+    h('p.rp-lead', `From the repository, by an agent or a person working outside Playout.${below ? ` ${below === 1 ? 'It is marked' : `${below} are marked`} on ${below === 1 ? 'its line' : 'their lines'} below.` : ''}`),
+    elsewhere.map((r) => card(ctx, item, r)));
+}
+
+/** In the slice summary: which orders have reported lines. */
+export function reportSummary(model, ctx, d = 1) {
+  const open = openReports(ctx);
+  if (!open.length) return null;
+  const by = new Map();
+  for (const r of open) by.set(r.order, (by.get(r.order) ?? 0) + 1);
+  const rows = [...by].map(([id, n]) => ({ item: model.byId.get(id), n })).filter((x) => x.item);
+  if (!rows.length) return null;
+  return h('div.sec.rp', { style: { '--d': d } },
+    h('h4', `${plural(open.length, 'line')} reported from the repository`),
+    h('ul.rp-orders', rows.map(({ item, n }) => h('li', h('button', { type: 'button', onclick: () => ctx.open(item.id) },
+      h('i.rp-m', { attrs: { 'aria-hidden': 'true' } }, '!'), h('code', item.key), h('b', item.order.title), h('em', plural(n, 'line')), icon('arrow'))))));
+}
+
+function readVersion(ctx, item, record, label) {
+  const text = renderOrder(record, ctx.s.project.settings, item.id);
+  dialog({ title: label, sub: item.order.title, wide: true, body: h('pre.rp-doc', text), actions: [{ label: 'Close', primary: true, on: () => true }] });
+}
+
+/** Every change to this order's lines, newest first, with each version readable as the agent would read it. */
+export function historySection(item, ctx, d = 8) {
+  const record = ctx.s.view.record;
+  const list = (record.corrections ?? []).filter((c) => c.order === item.id || c.field === 'rule').slice().reverse();
+  if (!list.length) return null;
+  ensureStyle();
+  return h('div.sec.rp-hist', { style: { '--d': d } },
+    h('h4', list.length === 1 ? 'One change since it was planned' : `${list.length} changes since it was planned`),
+    h('ol.rp-vs', list.map((c) => {
+      const asked = c.report ? record.reports?.[c.report]?.report : null;
+      return h('li',
+        h('div.rp-v-k', h('code', c.to), h('span', `${WHERE[c.field]} · ${c.by} · ${relTime(c.at)}`)),
+        h('p', changeWords(c)),
+        asked ? h('p.rp-v-from', `Reported by ${asked.by || 'someone in the repository'}: ${asked.happened}`) : null,
+        h('div.rp-v-act', h('button.lk', { type: 'button', onclick: () => readVersion(ctx, item, asOf(record, c.id), `The version before, ${c.from}`) }, 'Read the version before')));
+    })),
+    h('div.rp-v-act', h('button.btn.sm', { type: 'button', onclick: () => readVersion(ctx, item, record, 'The version in force') }, 'Read the version in force')));
+}

@@ -1,0 +1,74 @@
+/* Reports from the repository, on their lines in the Backlog, and the changes to an order.
+   A reported line is a warning: the one color, yellow, as a fill with a full border. Nothing has a line down its
+   left edge. Buttons sit on the right, the affirmative furthest right. */
+
+:root {
+  --rp-fill: #fff5c7;
+  --rp-bd: #e2b100;
+  --rp-mark: #f7c600;
+  --rp-ink: #5a4400;
+}
+
+/* ---------- a report ---------- */
+.rp-lead { font-size: var(--fs-xs) !important; line-height: 1.5; color: var(--t2); margin-bottom: 10px; }
+.rp-on { display: flex; flex-direction: column; gap: 8px; margin: 8px 0 4px -14px; }
+.rp-card { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 10px 12px; border: 1px solid var(--rp-bd); border-radius: var(--r-l); background: var(--rp-fill); color: var(--ink); font-size: var(--fs-s); line-height: 1.45; animation: rp-in var(--spring-d) var(--spring) backwards; }
+.rp-card + .rp-card { margin-top: 8px; }
+.rp-on .rp-card + .rp-card { margin-top: 0; }
+.rp-k { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: var(--fs-xs); color: var(--rp-ink); }
+.rp-k span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.rp-k b { font-weight: 600; color: var(--ink); }
+.rp-k time { flex: none; color: var(--rp-ink); font-variant-numeric: tabular-nums; }
+.rp-m { flex: none; display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--rp-mark); color: var(--ink); font: 700 10px/1 var(--sans); font-style: normal; }
+.rp-line { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.rp-line span, .rp-fix span { font-size: var(--fs-2xs); font-weight: 600; letter-spacing: .03em; text-transform: uppercase; color: var(--rp-ink); }
+.rp-line q { quotes: "\201C" "\201D"; color: var(--t2); overflow-wrap: anywhere; }
+.rp-said { overflow-wrap: anywhere; white-space: pre-wrap; }
+.rp-fix { display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+.rp-old { font-size: var(--fs-xs); color: var(--rp-ink); }
+.rp-act { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-top: 4px; }
+.rp-act .btn:not(.pri) { background: var(--paper); }
+
+/* ---------- the slice summary: orders with reported lines ---------- */
+.rp-orders { display: flex; flex-direction: column; gap: 4px; list-style: none; padding: 0; }
+.rp-orders button { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto auto; align-items: center; gap: 8px; width: 100%; padding: 8px 10px; border: 1px solid var(--rp-bd); border-radius: var(--r-m); background: var(--rp-fill); text-align: left; font-size: var(--fs-s); color: var(--ink); transition: background var(--fast), transform .35s var(--spring); }
+.rp-orders button:hover { background: #fff0b0; }
+.rp-orders button:active { transform: scale(.985); }
+.rp-orders code { font-size: var(--fs-xs); color: var(--rp-ink); }
+.rp-orders b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.rp-orders em { font-style: normal; font-size: var(--fs-xs); color: var(--rp-ink); white-space: nowrap; }
+.rp-orders svg { width: 13px; height: 13px; color: var(--rp-ink); }
+
+/* ---------- the dialogs ---------- */
+.rp-dlg { display: flex; flex-direction: column; gap: 14px; }
+.rp-was { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: var(--r-m); background: var(--f1); }
+.rp-was .lbl { font-size: 12px; font-weight: 600; }
+.rp-was q { quotes: "\201C" "\201D"; font-size: var(--fs-s); line-height: 1.5; color: var(--t2); overflow-wrap: anywhere; }
+.rp-ta { width: 100%; min-height: 0; }
+.rp-hint { margin-top: -2px; }
+.rp-note { font-size: var(--fs-xs); line-height: 1.5; color: var(--t2); }
+.rp-tog { display: flex; align-items: center; gap: 9px; padding: 2px 0; font-size: var(--fs-s); color: var(--t2); text-align: left; }
+.rp-tog:hover { color: var(--ink); }
+.rp-box { flex: none; width: 15px; height: 15px; border-radius: 4px; border: 1.5px solid var(--t3); transition: background var(--fast), border-color var(--fast), transform .35s var(--spring); }
+.rp-tog:active .rp-box { transform: scale(.85); }
+.rp-tog.on { color: var(--ink); }
+.rp-tog.on .rp-box { background: var(--ink); border-color: var(--ink); box-shadow: inset 0 0 0 2.5px var(--paper); }
+.rp-doc { margin: 0; padding: 12px 14px; border-radius: var(--r-m); background: var(--f1); font: var(--fs-xs)/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* ---------- the changes to an order ---------- */
+.rp-vs { display: flex; flex-direction: column; gap: 6px; list-style: none; padding: 0; }
+.rp-vs li { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: var(--r-m); background: var(--f1); font-size: var(--fs-s); line-height: 1.45; animation: rp-in var(--spring-d) var(--spring) backwards; }
+.rp-vs li:nth-child(2) { animation-delay: var(--stagger); }
+.rp-vs li:nth-child(3) { animation-delay: calc(var(--stagger) * 2); }
+.rp-vs p { overflow-wrap: anywhere; }
+.rp-v-k { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; font-size: var(--fs-xs); color: var(--t2); }
+.rp-v-k code { font-size: var(--fs-xs); color: var(--ink); }
+.rp-v-from { font-size: var(--fs-xs); color: var(--t2); }
+.rp-v-act { display: flex; justify-content: flex-end; margin-top: 2px; }
+.rp-hist > .rp-v-act { margin-top: 10px; }
+
+@keyframes rp-in { from { opacity: 0; transform: translateY(4px) scale(.98); filter: blur(3px); } }
+@media (prefers-reduced-motion: reduce) {
+  .rp-card, .rp-vs li { animation: none; }
+  .rp-orders button, .rp-box { transition: none; }
+}

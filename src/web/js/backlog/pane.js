@@ -12,6 +12,7 @@ import { glyph, keyChip } from './list.js';
 import { money, runTotals } from './runs.js';
 import { reviewHeadline } from './review.js';
 import { gapSection } from './gap.js';
+import { historySection, lineReports, reportSection, reportSummary } from './reports.js';
 
 const sec = (d, ...children) => h('div.sec', { style: { '--d': d } }, ...children);
 const bullets = (items, cls = 'bl-ul') => h(`ul.${cls}`, items.map((t) => h('li', t)));
@@ -111,6 +112,7 @@ export function summaryPane(model, ctx) {
 
   return [
     sec(0, h('div.sec-k', h('span', 'Slice 1'), h('span.tag', `${model.inflight} in flight`)), h('h3', title), h('p', text), live ? null : handoffAction(model, ctx)),
+    reportSummary(model, ctx, 1),
     sec(1, h('h4', live ? 'Ready after this' : 'Can start now'),
       ready.length
         ? h('ul.bl-mini', ready.map((x) => h('li', h('button', { type: 'button', onclick: () => ctx.open(x.id) }, h('code', x.key), h('b', x.order.title), h('em', amount(settings, x.order.est))), x.person ? h('small', 'A person first') : null)))
@@ -302,9 +304,10 @@ export function orderPane(item, model, ctx) {
     item.comments.length ? sec(1, h('h4', item.comments.length > 1 ? 'Open comments' : 'Open comment'),
       item.comments.map((c) => h('div.bl-cm', h('p', c.text), h('p.bl-after', `${c.author} on ${aboutWords(record, c)} `, h('button.lk', { type: 'button', onclick: () => ctx.openThread(c.id) }, 'Open the thread')))),
       h('p.bl-after', h('button.lk', { type: 'button', onclick: () => ctx.go('spec') }, 'Read it in the spec'))) : null,
+    reportSection(item, ctx, 1),
     sec(1, h('h4', 'Scenario'),
       item.scenario ? [
-        h('dl.bl-gwt', h('dt', 'Given'), h('dd', item.scenario.given), h('dt', 'When'), h('dd', item.scenario.when), h('dt', 'Then'), h('dd', item.scenario.then)),
+        h('dl.bl-gwt', ...['given', 'when', 'then'].flatMap((k) => [h('dt', k[0].toUpperCase() + k.slice(1)), h('dd', item.scenario[k], lineReports(ctx, item, k, item.scenario[k]))])),
         item.scenario.kind === 'settled'
           ? h('p.bl-after', `By convention: ${item.scenario.source}.`)
           : h('p.bl-after', 'Chosen: ', h('b', item.choice), '. ', h('button.lk', { type: 'button', onclick: () => ctx.go('decide') }, 'Open in Decide')),
@@ -324,16 +327,17 @@ export function orderPane(item, model, ctx) {
     engineeringStop(item, model, ctx),
     item.stored === 'done' ? null : gapSection(item, model, ctx, 4),
     sec(5, h('h4', 'Files it touches'), bullets(item.order.touches, 'bl-files'), h('p.bl-after', 'A change outside this list is scope drift.')),
-    sec(6, h('h4', 'Done means'), h('ul.bl-done', item.order.done.map((t) => h('li', t)))),
+    sec(6, h('h4', 'Done means'), h('ul.bl-done', item.order.done.map((t) => h('li', t, lineReports(ctx, item, 'done', t))))),
     sec(7, h('h4', 'Checks'),
       parts.length ? [h('h5', 'Part ids to place'), h('div.bl-chips', parts.map((p) => h(`span.bl-part${found.has(p.id) ? (found.get(p.id) ? '.found' : '.missing') : ''}`, { title: [p.name, p.built_with, found.has(p.id) ? (found.get(p.id) ? 'found in the source' : 'missing from the source') : null].filter(Boolean).join(' · ') }, p.id)))] : null,
       screens.length ? [h('h5', 'Screens captured'), h('ul.bl-screens', screens.map((x) => h('li', h('b', x.name), h('code', x.route), h('span', x.states.map((t) => `${targetName(t.target, s.kits)} ${t.state}`).join(', ')))))] : null,
       commands.length ? [h('h5', 'Project commands'), bullets(commands.map((c) => c.cmd), 'bl-files')] : null,
       !parts.length && !screens.length ? h('p.bl-after', 'No part or screen to check. The lines under Done means are the check.') : null),
     item.order.dont.length || item.order.stop.length ? sec(7,
-      item.order.dont.length ? [h('h4', 'Do not build'), bullets(item.order.dont)] : null,
-      item.order.stop.length ? [h('h4.bl-gap', 'Stop and ask when'), bullets(item.order.stop)] : null) : null,
+      item.order.dont.length ? [h('h4', 'Do not build'), h('ul.bl-ul', item.order.dont.map((t) => h('li', t, lineReports(ctx, item, 'dont', t))))] : null,
+      item.order.stop.length ? [h('h4.bl-gap', 'Stop and ask when'), h('ul.bl-ul', item.order.stop.map((t) => h('li', t, lineReports(ctx, item, 'stop', t))))] : null) : null,
     lastBuild(item, ctx),
+    historySection(item, ctx, 8),
     orderFile(item, ctx),
     h('div.sec-act',
       item.stored === 'done'
