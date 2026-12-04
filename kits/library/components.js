@@ -1,4 +1,4 @@
-// The common patterns people can add to a screen. An omitted name means the kit has no direct
+// The common patterns agents draw from when they lay out or redraw a screen. An omitted name means the kit has no direct
 // equivalent; the drawing then follows what apps on that platform usually build instead.
 export const kits = {
   swiftui: { name: 'SwiftUI', targets: ['iphone', 'ipad', 'duo', 'mac'], source: 'https://developer.apple.com/documentation/swiftui' },

@@ -28,3 +28,9 @@ test('the library page says agents draw from it, and the library opens to read',
   assert.doesNotMatch(library, /\bchange\b\s*[,(}]/, 'the browser takes no way to change a screen');
   assert.match(read('js/steps/layout.js'), /The agent picks the components from the component library/);
 });
+
+test('the component library describes itself as what agents draw from, not what people add', () => {
+  const head = fs.readFileSync(path.join(web, '../../kits/library/components.js'), 'utf8').split('\n').slice(0, 3).join('\n');
+  assert.match(head, /agents draw from/);
+  assert.doesNotMatch(head, /people can add/);
+});
