@@ -149,6 +149,8 @@ button.dc-badge:hover { border-color: var(--ink); color: var(--ink); }
 .dc-when.dc-beat-wait { visibility: visible; opacity: .27; }
 .dc-when.dc-beat-wait .wf-host { visibility: hidden; }
 .dc-thens { position: relative; z-index: 1; display: flex; align-items: flex-start; gap: 22px; padding-top: 30px; }
+.dc-thens.stack { flex-direction: column; align-items: stretch; gap: 18px; padding-top: 34px; }
+.dc-thens.stack .dc-draft-ghost { width: auto; min-height: 120px; }
 .dc-draft-ghost { display: flex; align-items: center; justify-content: center; gap: 8px; width: 216px; min-height: 240px; padding: 14px; background: var(--f1); border: 1px dashed var(--bd); border-radius: var(--r-l); color: var(--t2); font-size: var(--fs-s); }
 
 .dc-opt { position: relative; display: flex; flex-direction: column; background: var(--paper); border: 1px solid var(--bd); border-radius: var(--r-l); box-shadow: var(--sh-card); cursor: pointer; outline-offset: 3px; transition: border-color .25s, box-shadow .45s var(--glide), transform .6s var(--spring), opacity .45s var(--soft), filter .45s var(--soft); }

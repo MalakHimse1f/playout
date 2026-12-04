@@ -88,7 +88,9 @@ export function decisionCanvas(env, decision, { canvas, height = 360, avail = 0,
   const entries = [...decision.options.map((option) => ({ key: option.id, option })), ...drafts];
   const n = entries.length;
   const thensW = !avail ? null : avail > 900 ? avail - 504 : avail > 760 ? avail - 462 : avail - 32;
-  const per = thensW ? Math.floor((thensW - (avail > 760 ? 22 : 14) * (n - 1)) / n) : null;
+  // On a phone the Thens stack, one under another, each as wide as the canvas: nothing has to be panned to.
+  const stack = Boolean(thensW) && avail < 560 && n > 1;
+  const per = !thensW ? null : stack ? thensW : Math.floor((thensW - (avail > 760 ? 22 : 14) * (n - 1)) / n);
   const baseMax = isScreen && where.target === 'duo' && /open/.test(where.state) ? 440 : 300;
   const maxW = per ? Math.max(190, Math.min(baseMax, per - 26)) : baseMax;
   const cards = entries.map(({ key, option: o, thread, version }, j) => {
@@ -101,7 +103,7 @@ export function decisionCanvas(env, decision, { canvas, height = 360, avail = 0,
     const shownCost = optEst ? { ...cost, n: optEst.minutes.n, lo: optEst.minutes.lo, hi: optEst.minutes.hi, size: optEst.size } : cost;
     const ruled = v.ruledOut;
     const fw = isScreen && o.wire ? frameWidth(where.target, where.state, o.wire, height, maxW) : 0;
-    const width = Math.max(isScreen ? fw + 26 : 0, per ? Math.max(216, Math.min(262, per)) : 262);
+    const width = stack ? per : Math.max(isScreen ? fw + 26 : 0, per ? Math.max(216, Math.min(262, per)) : 262);
     const optThreads = draft ? [] : threadsOn(record, 'option', `${decision.id}/${o.id}`);
     const priced = draft ? null : record.prices[`${decision.id}/${o.id}`];
     const states = o.states ?? [];
@@ -178,7 +180,7 @@ export function decisionCanvas(env, decision, { canvas, height = 360, avail = 0,
   });
 
   const ghost = env.drafting(decision.id) ? h('div.dc-draft-ghost', h('i.job-dot'), 'Drafting a version') : null;
-  const thens = h('div.dc-thens', cards, ghost);
+  const thens = h('div.dc-thens', { class: { stack } }, cards, ghost);
   const svg = h('svg.wires.dc-wires', { attrs: { 'aria-hidden': 'true' } });
   const play_ = h('div.dc-play', svg, setup, thens);
   const el = h('div.dc-stage', { data: { d: decision.id } }, head, play_);
@@ -208,9 +210,13 @@ export function decisionCanvas(env, decision, { canvas, height = 360, avail = 0,
     const paths = rects.flatMap((r, j) => {
       if (!visible(cards[j])) return [];
       const cx = r.left + r.width / 2;
-      const pts = side
-        ? [start, [start[0] + 22, start[1]], [start[0] + 22, busY], [cx, busY], [cx, top - 5]]
-        : [start, [start[0], busY], [cx, busY], [cx, top - 5]];
+      // stacked: a trunk down the left of the cards, and a branch into the side of each
+      const tx = Math.min(...rects.map((x) => x.left)) - 9;
+      const pts = stack
+        ? [start, [start[0], busY], [tx, busY], [tx, r.top + 22], [r.left - 5, r.top + 22]]
+        : side
+          ? [start, [start[0] + 22, start[1]], [start[0] + 22, busY], [cx, busY], [cx, top - 5]]
+          : [start, [start[0], busY], [cx, busY], [cx, top - 5]];
       const card = cards[j];
       const st = card.classList.contains('out') ? 'pend' : card.classList.contains('aside') ? 'dim' : '';
       return path(pts, st, card.dataset.o);
