@@ -102,6 +102,9 @@ export function backlogList({ onOpen, onPick, onGroup, onView, onClearPick, onBu
     if (item.state === 'failed') tags.push(h('span.tag.ink', 'stopped'));
     if (item.state === 'question') tags.push(h('span.tag.bl-q', 'question'));
     if (item.state === 'held') tags.push(h('span.tag.ink', 'held'));
+    if (item.state === 'missed') tags.push(h('span.tag.bl-warn-tag', { title: 'Built, but the review found the scenario is not met' }, 'missed'));
+    if (item.state === 'unknown') tags.push(h('span.tag.bl-warn-tag', { title: 'The review could not say whether the scenario is met' }, 'look at it'));
+    if (item.verdict === 'accepted') tags.push(h('span.tag', { title: 'A person accepted it as it is' }, 'accepted'));
     if (item.comments.length) tags.push(h('span.tag.ink', { title: item.comments.map((c) => `${c.author}: ${c.text}`).join('\n') }, item.comments.length > 1 ? `${item.comments.length} open comments` : 'open comment'));
     if (item.person) tags.push(h('span.tag.ink', { title: item.personBecause }, 'person first'));
     else if (!comesFirst && !working && item.state !== 'queued') tags.push(h('span.tag', 'agent-ready'));
@@ -116,7 +119,7 @@ export function backlogList({ onOpen, onPick, onGroup, onView, onClearPick, onBu
     else if (item.scenario.kind === 'settled') under = h('span.bl-under', { title: item.scenario.title }, `By convention: ${item.scenario.title}`);
     else under = h('span.bl-under', { title: `${item.scenario.title}: ${item.choice}` }, `${item.scenario.title} · ${item.choice ?? ''}`);
 
-    const blockers = item.state === 'done' ? [] : item.openBlockers;
+    const blockers = item.stored === 'done' ? [] : item.openBlockers;
     const shown = blockers.slice(0, blockers.length > 3 ? 2 : 3);
     const waitTitle = blockers.map((b) => `${model.byId.get(b.id).key}: ${b.file ? `both change ${b.file}` : 'must be done first'}`).join('\n');
     const pickable = !ctx.live && ctx.canBuild && !whyNotBuild(model, item);

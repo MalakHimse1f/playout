@@ -7,7 +7,7 @@ export const CHECK_NAMES = { build: 'Build', test: 'Tests', screens: 'Screenshot
  * The job so far:
  * { steps: [[orderId]], left: [orderId], finished: Map(orderId → ok), step, inflight: [orderId], queued: [orderId],
  *   checks: [{ name, state, command, ms?, why? }], doing: null | { kind: 'check', name } | { kind: 'compare' | 'reviewer' | 'lead' } | { kind: 'fix', orders },
- *   agents: Map(orderId → { provider, model?, effort?, use? }), atOnce: number|null,
+ *   agents: Map(orderId → { provider, model?, effort?, use? }), atOnce: number|null, round: null | { n, by, scenarios } (a review's fix round),
  *   stopping: boolean, save: { start, commits: [], phase, branch?, files?, clean? }, calls: number }
  * `steps` is empty until the build has said them. `step` is the one running: steps.length when all have ended.
  * `save` follows docs/BUILD-RULES.md: how the build took the repository, what it committed, and how a stop cleaned up.
@@ -22,6 +22,7 @@ export function progressOf(events = []) {
   const checks = new Map();
   const agents = new Map();
   let atOnce = null;
+  let round = null;
   let stopping = false;
   const save = { start: null, commits: [], phase: null };
   for (const e of events) {
@@ -34,6 +35,7 @@ export function progressOf(events = []) {
     }
     if (e.agent && e.orders) for (const id of e.orders) agents.set(id, e.agent);
     if (e.stopping) stopping = true;
+    if (e.round) round = e.round;
     if (e.lead) doing = ended ? null : { kind: 'lead' };
     if (e.save) {
       const { phase, ...about } = e.save;
@@ -61,7 +63,7 @@ export function progressOf(events = []) {
   const step = at < 0 ? steps.length : at;
   const inflight = (steps[step] ?? []).filter((id) => !finished.has(id));
   return {
-    steps, left, finished, step, doing, checks: [...checks.values()], agents, atOnce, stopping, save,
+    steps, left, finished, step, doing, checks: [...checks.values()], agents, atOnce, stopping, save, round,
     inflight,
     // agent calls at work now: one call may hold several work orders (waves, single, or orders grouped per call)
     calls: calls.length ? Math.min(calls[step] ?? 0, inflight.length) : inflight.length,

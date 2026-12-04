@@ -3,6 +3,7 @@
 // Left: views. Center: the list, Review, or Runs and cost. Right: the slice, one order, or the page's summary.
 
 import { renderBacklog, renderOrder } from '/core/render.js';
+import { verdictState } from '/core/verdicts.js';
 import { skeleton, stateBlock } from '../chrome.js';
 import { disclosure } from '../controls.js';
 import { compose, threadSections } from '../decide/threads.js';
@@ -16,6 +17,8 @@ import { liveJobs } from '../backlog/live.js';
 import { GROUPINGS, VIEWS, backlogModel, buildSet, openOrders, viewById, viewCount, whyNotBuild } from '../backlog/model.js';
 import { orderPane, scenarioPane, setupSection, summaryPane } from '../backlog/pane.js';
 import { reviewPage, reviewPane } from '../backlog/review.js';
+import { verdictContext } from '../backlog/verdicts.js';
+import { jump } from '../layout/jump.js';
 import { paintRuns, runsPage, runsPane } from '../backlog/runs.js';
 import { planStrip } from '../backlog/strip.js';
 
@@ -33,7 +36,10 @@ export default {
     if (!orders?.length) return 'empty';
     const stateOf = (o) => view.record.orders[o.id]?.state;
     if (orders.some((o) => stateOf(o) === 'question')) return 'needs you';
-    return orders.every((o) => stateOf(o) === 'done') ? 'done' : 'ready';
+    // Built is not finished: every scenario needs a verdict, met or accepted (core/verdicts.js).
+    const after = verdictState(view.record);
+    if (after.built && (after.needs.length || after.checksFailed)) return 'needs you';
+    return after.finished ? 'done' : 'ready';
   },
 
   mount(ctx) {
@@ -257,8 +263,17 @@ export default {
     }
 
     function paneContext(s, now) {
+      const gate = gates(s, now);
       return {
-        s, live: now, gate: gates(s, now), actions, drafts,
+        s, live: now, gate, actions, drafts,
+        stop: () => live.stop(),
+        // The verdict of every scenario after a build, and what a person does about each (backlog/verdicts.js).
+        verdicts: verdictContext({
+          s, actions, live: now?.kind === 'review' ? now : null, why: gate.review?.text ?? null,
+          files: { has: files.has, url: files.url },
+          send: async (ids) => { if (await live.send(ids)) showView('review'); },
+          change: (id) => jump(frame, 'spec', { scenario: id, change: true }),
+        }),
         // How many orders are selected in the list: the bar under the list builds those, so the pane's build steps back.
         picking: now ? 0 : picked.size,
         files: { ...files.get(), url: files.url, has: files.has },

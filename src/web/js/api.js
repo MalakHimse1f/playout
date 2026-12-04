@@ -137,7 +137,7 @@ export const api = {
   build: (p, f, orders, crew) => post(`${F(p, f)}/build`, { ...(orders ? { orders } : {}), ...(crew ? { crew } : {}) }),
   /** Where a build would put its work: { git, branch, head: { sha, subject }, dirty, problem }. */
   buildRepo: (p, f) => get(`${F(p, f)}/build/repo`),
-  review: (p, f) => post(`${F(p, f)}/review`, {}),
+  review: (p, f, body = {}) => post(`${F(p, f)}/review`, body),
   exportFeature: (p, f) => post(`${F(p, f)}/export`, {}),
   /** A file of the feature folder: out/…, shots/…, compare/… */
   fileUrl: (p, f, path) => `/files/${enc(p)}/${enc(f)}/${encPath(path)}`,

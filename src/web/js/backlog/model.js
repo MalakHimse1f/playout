@@ -5,6 +5,7 @@ import * as R from '/core/record.js';
 import { blockers, schedule } from '/core/plan.js';
 import { buildSteps, sharesCalls } from '/core/build-steps.js';
 import { formatMinutes, isAgentTime } from '/core/sizing.js';
+import { verdictState } from '/core/verdicts.js';
 
 export const DEFAULT_INFLIGHT = 2;
 
@@ -138,6 +139,10 @@ export function backlogModel(view, settings = {}, live = null) {
     };
   });
   const byId = new Map(items.map((x) => [x.id, x]));
+  // After a build each scenario gets a verdict; a built order is done only when its scenario is met or accepted.
+  const vs = verdictState(record);
+  const shownOf = new Map(vs.items.map((x) => [x.id, x.shown]));
+  const AFTER = { missed: 'missed', unknown: 'unknown', none: 'checking' };
 
   for (const item of items) {
     item.openBlockers = item.blockedBy.filter((b) => byId.get(b.id).stored !== 'done');
@@ -145,12 +150,13 @@ export function backlogModel(view, settings = {}, live = null) {
     item.unbuiltBefore = items.filter((x) => closure.get(item.id).has(x.id) && x.stored !== 'done').map((x) => x.id);
     const during = live?.orders?.get(item.id) ?? null;
     let state;
-    if (item.stored === 'done') state = 'done';
+    if (item.stored === 'done') state = AFTER[shownOf.get(item.order.scenario)] ?? 'done';
     else if (item.stored === 'question') state = 'question';
     else if (during) state = during;
     else if (item.stored === 'held') state = 'held';
     else state = item.openBlockers.length ? 'waiting' : 'ready';
     item.state = state;
+    item.verdict = item.order.scenario ? shownOf.get(item.order.scenario) ?? null : null;
     item.live = Boolean(during);
   }
 
@@ -183,7 +189,9 @@ export function backlogModel(view, settings = {}, live = null) {
     moreSaves: round(plan.days - more),
     shortest, chain,
     without, slice2, counts,
-    done: counts.done ?? 0,
+    // built, whatever the verdict says; `verdicts` says whether built is finished
+    done: items.filter((x) => x.stored === 'done').length,
+    verdicts: vs,
     questions: items.filter((x) => x.state === 'question'),
     planQuestions: planQuestions(record),
     slice: sliceState(record, view, items),
@@ -200,7 +208,7 @@ export function sliceState(record, view, items = []) {
   const released = Boolean(h && (h.accepted || h.released));
   let id, label;
   if (questions.length) [id, label] = ['question', 'Question open'];
-  else if (built) [id, label] = ['built', 'Built'];
+  else if (built) [id, label] = ['built', verdictState(record).finished ? 'Built and checked' : 'Built, not finished'];
   else if (!h) [id, label] = failing.length ? ['drafted', 'Drafted'] : ['ready', 'Ready to hand off'];
   else if (released) [id, label] = ['released', 'Released'];
   else [id, label] = ['waiting', 'Waiting for engineering'];
@@ -240,9 +248,15 @@ export const STATES = {
   queued: { name: 'Queued', group: 'In this build', note: 'waits for its turn' },
   waiting: { name: 'Waiting', group: 'Waiting', note: 'on another work order' },
   held: { name: 'Held', group: 'Held', note: 'not to be started yet' },
-  done: { name: 'Done', group: 'Done', note: 'built' },
+  missed: { name: 'Missed', group: 'Missed the spec', note: 'built, but the scenario is not met' },
+  unknown: { name: 'Look at it', group: 'Could not be checked', note: 'a person looks at the evidence' },
+  checking: { name: 'Built', group: 'Built, not checked', note: 'waits for the review' },
+  done: { name: 'Done', group: 'Done', note: 'built and meets the spec' },
 };
-const STATE_ORDER = ['question', 'inflight', 'failed', 'ready', 'queued', 'waiting', 'held', 'done'];
+const STATE_ORDER = ['question', 'missed', 'unknown', 'inflight', 'failed', 'ready', 'queued', 'waiting', 'held', 'checking', 'done'];
+
+/** Built, whatever the review said of it. */
+export const isBuilt = (item) => item.stored === 'done';
 
 export const GROUPINGS = [{ id: 'state', label: 'State' }, { id: 'wave', label: 'Order' }, { id: 'who', label: 'Who' }];
 
