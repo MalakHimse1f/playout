@@ -6,7 +6,7 @@ Last updated 2026-12-03.
 
 ## Now
 
-- [ ] Attach one or more labeled local folders to a project (sidequest running).
+Nothing is being built right now.
 
 ## Prove with real agents
 
@@ -21,6 +21,7 @@ Tested with stand-in agents only. One real feature from brief to build would cov
 - [ ] Sizing: a real agent marking an option small, normal or large, and its time and tokens being recorded.
 - [ ] The longer information card fields filled by a real agent.
 - [ ] The agent connections added last (only Claude Code, Codex and Antigravity have had real runs). Grok Build also needs its packages and a credential.
+- [ ] A build in a project with two code folders, with a real Claude Code and a real Codex agent changing the second folder. The permission each gets for it is tested only as the arguments Playout passes.
 - [ ] Lean work orders against the old ones on the same sample: orders completed, stops, screens matching, time and tokens. Not run, by the owner's choice (no more comparison rounds).
 
 ## Not built
@@ -41,6 +42,10 @@ Tested with stand-in agents only. One real feature from brief to build would cov
 - [ ] At phone width a toast sits over the step's buttons at the bottom of the screen for up to 8 seconds. Where the Comment button floats over the canvas, toasts now rise above it.
 - [ ] Adding a device to a feature whose pages were not drawn for it: Layout says the drawing is behind the choices, while the check measures the adapted drawings and can say everything fits.
 - [ ] At phone width a device column wider than the screen keeps its pose picker and Play over the middle of the column, so they come into view only when the canvas is panned.
+- [ ] Build checks (`checks` in playout.json) run in the first code folder only.
+- [ ] Exporting the interface profile into the code writes it to the first code folder only.
+- [ ] A code folder that sits in the middle of a larger repository counts as not under git (build rule 1).
+- [ ] Removing the first code folder leaves Playout's own files where they are. The project does not move.
 
 ## Kept as built, open to change
 
@@ -69,7 +74,7 @@ Each was a judgment call the owner was told about or may want to revisit.
 - The Layout check measures only the devices and screen sizes the feature ships, and its words name them (a web-only feature hears about clicking, 24 × 24 px in a web browser).
 - Layout at phone width: the drawing gets most of the screen and about twice the zoom it had, and every control is still reachable from the bar above it.
 - Layout and per-feature devices seen together in an app that ships to iPhone and the web: Add and Leave out in the Devices menu work for the lead seat at 1600 and 390 wide. The spec names devices instead of ids like web/laptop.
-
+- A project takes one or more code folders, each with a label, when it is made and later in its settings. Agents know each folder by its label, and the build rules hold in each one.
 - Allowance and sizing: a mode and a number are enough to save; what blocks a save is marked in yellow.
 - Layout is one canvas from the first page to the last, with comments on every drawing.
 - Each feature chooses its own devices from the project's, from the start. Keeping every device saves that list (owner: fine as it is).

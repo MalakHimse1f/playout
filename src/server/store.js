@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+import { labelOf, storedFolders } from '../core/folders.js';
 import { TEMPLATE_PATH } from '../core/validate.js';
 import { commitSettings, historicalAllowance, prepareSettingsWrite, recoverSettings, settingsRevision } from './settings-log.js';
 import { shippedKit } from './component-kits.js';
@@ -131,11 +132,11 @@ export function listProjects() {
   return readJson(registryFile(), { projects: [] }).projects;
 }
 
-export function defaultSettings({ name, kit = null, targets = ['iphone'], repo = '.' } = {}) {
+export function defaultSettings({ name, kit = null, targets = ['iphone'], folders = [] } = {}) {
   return {
     v: 1,
     name,
-    repo,
+    folders,
     targets: targets.map((t) => (typeof t === 'string' ? { id: t, states: t === 'duo' ? ['closed', 'open-landscape'] : ['portrait'] } : t)),
     kit,
     unit: 'agent-time',
@@ -165,9 +166,11 @@ const defaultText = (file, name) =>
 
 /**
  * Makes `dir` a project and remembers it. Files that already exist in `.playout/` are kept.
- * Without a `dir`, the project lives in `$PLAYOUT_HOME/projects/<slug>/` and has no repository.
+ * Without a `dir`, the project lives in `$PLAYOUT_HOME/projects/<slug>/` and has no folders.
+ * `folders` ([{ label, path }], full paths) are the code folders it starts with; the one that is `dir` is kept as ".".
+ * With a `dir` and no `folders`, `dir` is its one folder, labeled with its name.
  * @param {string|null} dir
- * @param {{ name?: string, kit?: string|null, targets?: Array<string|object> }} [settings] `kit: null` is no component kit
+ * @param {{ name?: string, kit?: string|null, targets?: Array<string|object>, folders?: Array<{ label: string, path: string }> }} [settings] `kit: null` is no component kit
  * @returns the project, with `outcome`: 'created', or 'opened an existing project' when there was a playout.json
  *   already (the folder's, or that of a folderless project of the same name), whose name, kit and targets stand
  */
@@ -179,7 +182,9 @@ export function addProject(dir, settings = {}) {
   const dot = dotDir(root);
   recoverSettings(root);
   recoverTransactions(root);
-  const wanted = defaultSettings({ ...settings, name, ...(own ? { repo: null } : {}) });
+  const given = settings.folders ?? (own ? [] : [{ label: path.basename(root), path: root }]);
+  const folders = given.map(({ label, path: where }) => ({ label, path: samePath(path.resolve(where), root) ? '.' : path.resolve(where) }));
+  const wanted = defaultSettings({ ...settings, name, folders });
   const outcome = fs.existsSync(path.join(dot, 'playout.json')) ? 'opened an existing project' : 'created';
   if (outcome === 'created' && wanted.kit != null && !shippedKit(wanted.kit)) {
     throw Object.assign(new Error('Start with a shipped kit or no kit, then review a team revision in project settings.'), { name: 'SettingsHistoryError', status: 409 });
@@ -237,7 +242,7 @@ export function readProject(dir) {
   const settings = withTemplate(root, readJson(settingsFile));
   let revision;
   try { revision = settingsRevision(root); } catch { /* A journal read error does not hide current settings. */ }
-  const repoDir = settings.repo ? path.resolve(root, settings.repo) : null;
+  const folders = foldersOf(root, settings);
   return {
     dir: root,
     name: settings.name || path.basename(root),
@@ -245,10 +250,28 @@ export function readProject(dir) {
     revision,
     projectMd: readText(path.join(dotDir(root), 'PROJECT.md')) ?? '',
     teamMd: readText(path.join(dotDir(root), 'AGENTS.md')) ?? '',
-    repoDir,
-    repoAgentsMd: repoDir ? readText(path.join(repoDir, 'AGENTS.md')) : null,
+    folders,
+    // The first folder: where agents start, checks run, and what works in one folder only (the profile export).
+    repoDir: folders[0]?.dir ?? null,
+    repoAgentsMd: folders[0]?.agentsMd ?? null,
   };
 }
+
+/**
+ * The project's code folders: { label, path (as playout.json says it), dir (full), agentsMd (its own AGENTS.md,
+ * or null) }. A folder with no label (an older project's "repo") goes by its own name.
+ */
+export function foldersOf(root, settings) {
+  return storedFolders(settings).filter((f) => f.path).map((f) => {
+    const dir = path.resolve(root, f.path);
+    return { label: labelOf(f, root), path: f.path, dir, agentsMd: readText(path.join(dir, 'AGENTS.md')) };
+  });
+}
+
+const isFolder = (dir) => Boolean(dir && fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory());
+
+/** The folders that are there on disk now. */
+export const foldersFound = (project) => (project.folders ?? []).filter((f) => isFolder(f.dir));
 
 /** `name`: one of the three project files, or a template as "templates/<name>.md". */
 export function writeProjectFile(dir, name, text) {

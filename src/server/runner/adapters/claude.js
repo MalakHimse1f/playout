@@ -31,15 +31,28 @@ const TOOL_ARGS = {
   ],
 };
 
+/**
+ * An Edit rule for a folder outside cwd. Claude matches rules on paths in POSIX form, so C:\code\web is
+ * /c/code/web, and a rule starting with // names a path from the root of the file system.
+ */
+export function editRule(dir) {
+  const forward = dir.replaceAll('\\', '/').replace(/\/+$/, '');
+  const posix = forward.replace(/^([A-Za-z]):/, (_, drive) => `/${drive.toLowerCase()}`);
+  return `Edit(/${posix}/**)`;
+}
+
 export function claudeArgs(opts, systemFile) {
+  const writeDirs = opts.tools === 'write' ? opts.writeDirs ?? [] : [];
   return [
     '-p', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--strict-mcp-config',
     '--setting-sources', 'project', '--disable-slash-commands', '--restricted',
     '--system-prompt-file', systemFile,
     ...(opts.model ? ['--model', opts.model] : []),
     ...(opts.effort ? ['--effort', opts.effort] : []),
-    ...(opts.tools === 'read' || opts.tools === 'write' ? opts.addDirs.flatMap((directory) => ['--add-dir', directory]) : []),
+    ...(opts.tools === 'read' || opts.tools === 'write' ? [...opts.addDirs, ...writeDirs].flatMap((directory) => ['--add-dir', directory]) : []),
     ...TOOL_ARGS[opts.tools],
+    // The project's other folders: the agent may change them as it changes cwd, and nothing else outside cwd.
+    ...writeDirs.map(editRule),
     // The project's own commands (its build and test scripts), allowed with and without arguments.
     ...(opts.tools === 'write' ? (opts.commands ?? []).flatMap((command) => [`Bash(${command})`, `Bash(${command} *)`]) : []),
   ];

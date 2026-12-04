@@ -579,7 +579,7 @@ test('a folder for a new project is made when asked for, one level only', async 
 
   const refused = await add({ name: 'Grocery', dir });
   assert.equal(refused.status, 400);
-  assert.deepEqual(refused.json, { error: `There is no folder ${dir}.`, missing: true });
+  assert.deepEqual(refused.json, { error: `There is no folder ${dir}.`, missing: true, folder: dir });
   assert.equal((await add({ name: 'Grocery', dir, create: true, kit: '../x' })).status, 400);
   assert.equal(fs.existsSync(dir), false, 'a refused request makes nothing');
 

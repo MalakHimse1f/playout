@@ -161,7 +161,10 @@ function readTextFile(params, roots, cwd) {
 }
 
 async function converse(opts, install, { signal, emit }, cwd) {
-  const readRoots = opts.tools === 'none' ? [] : [cwd, ...opts.addDirs];
+  const writeDirs = opts.tools === 'write' ? opts.writeDirs ?? [] : [];
+  const readRoots = opts.tools === 'none' ? [] : [cwd, ...opts.addDirs, ...writeDirs];
+  const writeRoots = [cwd, ...writeDirs];
+  const extraDirs = [...opts.addDirs, ...writeDirs];
   const toolCalls = new Map();
   let sessionId;
   let text = '';
@@ -199,7 +202,7 @@ async function converse(opts, install, { signal, emit }, cwd) {
     request(method, params) {
       if (method === 'session/request_permission') {
         const call = merge(params.toolCall ?? {});
-        const allow = permissionAllowed(opts.tools, call, { cwd, readRoots });
+        const allow = permissionAllowed(opts.tools, call, { cwd, readRoots, writeRoots });
         const option = (params.options ?? []).find((entry) => entry.kind === (allow ? 'allow_once' : 'reject_once'));
         const asked = `${call.kind ?? 'tool'} ${call.title ?? ''}`.trim();
         if (!allow || !option) unanswered = asked;
@@ -236,14 +239,17 @@ async function converse(opts, install, { signal, emit }, cwd) {
     };
     if (install.authEagerly && install.authMethod) await authenticate();
 
-    const system = [opts.system, RULES[opts.tools]].filter(Boolean).join('\n\n');
+    const rules = writeDirs.length
+      ? `Edit files and run commands only inside the current directory and these folders: ${writeDirs.join(', ')}. Other requests are refused and can end your turn.`
+      : RULES[opts.tools];
+    const system = [opts.system, rules].filter(Boolean).join('\n\n');
     const appends = init.agentCapabilities?._meta?.antigravity?.systemPrompt?.append === true;
     const newSession = () =>
       connection.request('session/new', {
         cwd,
         mcpServers: [],
-        ...(opts.tools !== 'none' && opts.addDirs.length && init.agentCapabilities?.sessionCapabilities?.additionalDirectories
-          ? { additionalDirectories: opts.addDirs }
+        ...(opts.tools !== 'none' && extraDirs.length && init.agentCapabilities?.sessionCapabilities?.additionalDirectories
+          ? { additionalDirectories: extraDirs }
           : {}),
         ...(appends ? { _meta: { antigravity: { systemPrompt: { append: system } } } } : {}),
       });

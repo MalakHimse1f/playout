@@ -1,4 +1,4 @@
-// Hands the work orders to coding agents, wave by wave, in the project's repository.
+// Hands the work orders to coding agents, wave by wave, in the project's folders.
 import path from 'node:path';
 
 import { behaviorCorrectionHold } from '../core/record.js';
@@ -9,10 +9,18 @@ import { featureBuildSummary } from '../core/targets.js';
 import { checkFailure, runProjectChecks, stopIfAsked } from './checks.js';
 import { CHECK_TIMEOUT_MS, runCommand } from './command.js';
 import { buildPrompt } from './prompt.js';
-import { guardRepo } from './repo-guard.js';
+import { guardFolders } from './repo-guard.js';
 import { folders, fromRepo, writeScreensManifest } from './shots.js';
 import { actor, askForShape, emit, now, recordRun, routeFor, summary, update, useCore } from './stage.js';
-import { featureDir, readJson, writeJson } from './store.js';
+import { featureDir, foldersFound, readJson, writeJson } from './store.js';
+import { workDir, workspace } from './folders.js';
+
+/** Why the project's folders cannot take a build, or null. */
+export function folderProblem(project) {
+  if (!project.folders?.length) return "This project has no folder to build in. Attach one in the project's settings.";
+  if (!foldersFound(project).length) return `None of the project's folders is there: ${project.folders.map((f) => f.dir).join(', ')}.`;
+  return null;
+}
 
 export { BUILD_MODES };
 
@@ -177,8 +185,8 @@ function shotsFor(ctx, ids) {
     file, out,
     command: `${command} ${/\s/.test(relative) ? `"${relative}"` : relative}`,
     folder: fromRepo(ctx, out),
-    // Pictures kept outside the repository are still the agent's to look at.
-    addDirs: path.relative(ctx.project.repoDir, out).startsWith('..') ? [out] : undefined,
+    // Pictures kept outside the folders are still the agent's to look at.
+    addDirs: foldersFound(ctx.project).every((f) => path.relative(f.dir, out).startsWith('..')) ? [out] : undefined,
   };
 }
 
@@ -193,6 +201,8 @@ async function askBuild(ctx, ids, options) {
   const call = { ...ctx, about: { orders: ids, agent: agentOf(route, options.use) } };
   const { build, test, screens } = ctx.project.settings.checks ?? {};
   const shots = shotsFor(ctx, ids);
+  const space = workspace(ctx.project);
+  if (!space) throw new Error(folderProblem(ctx.project));
   const agentShots = screens && PLAIN_COMMAND.test(screens) ? shots : null;
   const projectChecks = [build, test, screens, agentShots?.command].filter(Boolean);
   emit(call, 'stage-start', label, `${route.provider} ${route.model ?? ''} ${route.effort ?? ''}`.trim());
@@ -203,7 +213,9 @@ async function askBuild(ctx, ids, options) {
     shape: STAGES.build,
     check: (value) => core.checkStage('build', value, { commands: projectChecks }),
     tools: 'write',
-    cwd: ctx.project.repoDir,
+    // The first folder, and the project's other folders to change as well: nothing else.
+    cwd: space.cwd,
+    writeDirs: space.others,
     addDirs: agentShots?.addDirs,
     commands: commandsFor(call, label),
     // The work is already on disk: a repair only has to restate the reply.
@@ -292,7 +304,7 @@ async function checksFail(ctx) {
   if (!commands.length) return 'the project names no build or test command';
   for (const command of commands) {
     stopIfAsked(ctx, 'build');
-    const result = await runCommand(command, { cwd: ctx.project.repoDir, timeoutMs, signal: ctx.signal });
+    const result = await runCommand(command, { cwd: workDir(ctx.project), timeoutMs, signal: ctx.signal });
     stopIfAsked(ctx, 'build');
     if (!result.ok) return checkFailure(result);
   }
@@ -322,7 +334,8 @@ export async function runBuild(ctx, { orders: wanted, standIn = false, crew: sen
   const core = await useCore(ctx);
   const orders = ctx.record.stage.plan?.orders;
   if (!orders) throw new Error('there are no work orders yet: run the pipeline up to "plan" first');
-  if (!ctx.project.repoDir) throw new Error('this project has no repository: set "repo" in .playout/playout.json');
+  const noFolder = folderProblem(ctx.project);
+  if (noFolder) throw new Error(noFolder);
   const crew = crewFor(ctx, sent);
   const route = crew.lead;
   const mode = route.mode ?? 'per-order';
@@ -349,14 +362,41 @@ export async function runBuild(ctx, { orders: wanted, standIn = false, crew: sen
 
   const group = Math.max(1, Math.floor(Number(route.group) || 1));
 
-  // docs/BUILD-RULES.md: the repository is taken for this build, a person's uncommitted changes are saved first.
-  const guard = await guardRepo({ repoDir: ctx.project.repoDir, projectDir: ctx.projectDir, name: ctx.record.title });
+  // docs/BUILD-RULES.md, in every folder: its repository is taken for this build, a person's uncommitted changes
+  // are saved first. A folder that is not under git still gets built in.
+  const found = foldersFound(ctx.project);
+  const one = found.length === 1;
+  const all = await guardFolders({ folders: found, projectDir: ctx.projectDir, name: ctx.record.title });
+  const guard = all.parts.length ? all : null;
   const said = (save, text) => ctx.onEvent?.({ type: 'status', stage: 'build', text, save });
-  if (guard) {
-    said({ phase: 'start', git: true, branch: guard.branch, head: guard.head, theirs: guard.theirs.length, before: Boolean(guard.before) },
-      `Playout builds on ${guard.branch ?? 'a detached HEAD'} from ${guard.head}${guard.theirs.length ? `. Your ${guard.theirs.length} changed file(s) are saved and left alone` : ''}`);
-  } else said({ phase: 'start', git: false }, 'The repository folder is not under git: nothing is committed, and a stop cannot put files back');
-  const gitResult = () => guard ? { branch: guard.branch, commits: guard.commits(), before: guard.before ? { ref: guard.before.ref, files: guard.before.files } : null } : null;
+  const startWords = (p) => `Playout builds on ${p.branch ?? 'a detached HEAD'} from ${p.head}${p.theirs.length ? `. Your ${p.theirs.length} changed file(s) are saved and left alone` : ''}`;
+  if (one && guard) {
+    const [p] = all.parts;
+    said({ phase: 'start', git: true, branch: p.branch, head: p.head, theirs: p.theirs.length, before: Boolean(p.before) }, startWords(p));
+  } else if (one) said({ phase: 'start', git: false }, 'The repository folder is not under git: nothing is committed, and a stop cannot put files back');
+  else {
+    const lines = [
+      ...all.parts.map((p) => `In ${p.label}: ${startWords(p)}`),
+      ...all.plain.map((label) => `${label} is not under git: nothing is committed there, and a stop cannot put its files back`),
+    ];
+    said({ phase: 'start', git: Boolean(guard), ...(guard ? { branch: sameBranch(all.parts), theirs: all.parts.reduce((n, p) => n + p.theirs.length, 0), before: all.parts.some((p) => p.before) } : {}),
+      folders: [...all.parts.map((p) => ({ label: p.label, git: true, branch: p.branch, head: p.head, theirs: p.theirs.length })), ...all.plain.map((label) => ({ label, git: false }))] },
+    lines.join('. '));
+  }
+  const gitResult = () => {
+    if (!guard) return null;
+    if (one) {
+      const [p] = all.parts;
+      return { branch: p.branch, commits: all.commits().map(({ label, ...c }) => c), before: p.before ? { ref: p.before.ref, files: p.before.files } : null };
+    }
+    return {
+      branch: sameBranch(all.parts),
+      commits: all.commits(),
+      before: null,
+      folders: all.parts.map((p) => ({ label: p.label, branch: p.branch, before: p.before ? { ref: p.before.ref, files: p.before.files } : null })),
+      plain: all.plain,
+    };
+  };
   let current = [];
 
   try {
@@ -451,11 +491,15 @@ export async function runBuild(ctx, { orders: wanted, standIn = false, crew: sen
         const done = calls.filter((c) => c.ok || goneBy.has(c)).flatMap((c) => c.ids);
         const named = done.map((id) => orders.find((o) => o.id === id));
         const title = named.length === 1 ? named[0].title : `${named.length} work orders: ${named.map((o) => o.title).join('; ')}`;
-        const made = await guard.commit({ title: title.length > 72 ? `${title.slice(0, 69)}...` : title, lines: named.map((o) => `- ${o.id}: ${o.title}`) });
-        if (made.sha) said({ phase: 'commit', sha: made.sha, orders: done, files: made.files.length, kept: made.kept.length },
-          `Playout committed ${made.files.length} file(s) for ${done.join(', ')} as ${made.sha}`);
-        else if (made.moved) said({ phase: 'moved', orders: done }, 'The branch moved during the build, so Playout did not commit. The work is in the working tree');
-        if (made.kept.length) emit(ctx, 'note', 'build', `${made.kept.length} file(s) you had changed before the build were changed again: left uncommitted beside your changes`);
+        const commits = await guard.commit({ title: title.length > 72 ? `${title.slice(0, 69)}...` : title, lines: named.map((o) => `- ${o.id}: ${o.title}`) });
+        for (const made of commits) {
+          const where = one ? '' : ` in ${made.label}`;
+          const label = one ? {} : { label: made.label };
+          if (made.sha) said({ phase: 'commit', sha: made.sha, orders: done, files: made.files.length, kept: made.kept.length, ...label },
+            `Playout committed ${made.files.length} file(s)${where} for ${done.join(', ')} as ${made.sha}`);
+          else if (made.moved) said({ phase: 'moved', orders: done, ...label }, `The branch${where} moved during the build, so Playout did not commit${one ? '' : ' there'}. The work is in the working tree`);
+          if (made.kept.length) emit(ctx, 'note', 'build', `${made.kept.length} file(s)${where} you had changed before the build were changed again: left uncommitted beside your changes`);
+        }
       }
     }
     return { ...result, git: gitResult() };
@@ -464,22 +508,59 @@ export async function runBuild(ctx, { orders: wanted, standIn = false, crew: sen
     // Stopped by a person. Every agent has ended; now the work is saved and the files put back (docs/BUILD-RULES.md).
     const stopped = { orders: current.filter((id) => !result.built.includes(id)), why: 'stopped' };
     if (!guard) {
-      said({ phase: 'clean', git: false }, 'Stopped. The folder is not under git, so what the agents changed stays as it is');
+      said({ phase: 'clean', git: false }, one ? 'Stopped. The folder is not under git, so what the agents changed stays as it is'
+        : 'Stopped. None of the folders is under git, so what the agents changed stays as it is');
       return { ...result, ok: false, stopped, git: null, cleanup: { git: false } };
     }
     said({ phase: 'cleaning' }, 'Stopped. Playout is saving the unfinished work and putting files back');
-    let cleanup;
-    try {
-      cleanup = await guard.stop((phase, about = {}) => said({ phase, ...about },
-        phase === 'saved' ? `Saved ${about.files} changed file(s) on the branch ${about.branch}` : phase === 'reverting' ? 'Putting the changed files back as they were at the last commit' : 'Saving the unfinished work'));
-    } catch (problem) {
-      said({ phase: 'clean', failed: problem.message }, `The clean-up did not finish: ${problem.message}. Nothing was deleted that is not saved`);
-      return { ...result, ok: false, stopped, git: gitResult(), cleanup: { git: true, failed: problem.message } };
+    const each = await guard.stop((phase, about = {}) => {
+      const { label, ...rest } = about;
+      const where = one ? '' : ` in ${label}`;
+      said({ phase, ...(one ? rest : about) },
+        phase === 'saved' ? `Saved ${about.files} changed file(s)${where} on the branch ${about.branch}` : phase === 'reverting' ? `Putting the changed files${where} back as they were at the last commit` : `Saving the unfinished work${where}`);
+    });
+    if (one) {
+      const { label, failed, ...cleanup } = each[0];
+      if (failed) {
+        said({ phase: 'clean', failed }, `The clean-up did not finish: ${failed}. Nothing was deleted that is not saved`);
+        return { ...result, ok: false, stopped, git: gitResult(), cleanup: { git: true, failed } };
+      }
+      said({ phase: 'clean', branch: cleanup.branch, files: cleanup.files, restored: cleanup.restored.length, removed: cleanup.removed.length, left: cleanup.left.length, moved: Boolean(cleanup.moved) },
+        cleanup.branch ? `Clean: the unfinished work is on ${cleanup.branch}, and the files are back as they were at the last commit` : 'Clean: the agents had changed nothing since the last commit');
+      return { ...result, ok: false, stopped, git: gitResult(), cleanup: { git: true, ...cleanup } };
     }
-    said({ phase: 'clean', branch: cleanup.branch, files: cleanup.files, restored: cleanup.restored.length, removed: cleanup.removed.length, left: cleanup.left.length, moved: Boolean(cleanup.moved) },
-      cleanup.branch ? `Clean: the unfinished work is on ${cleanup.branch}, and the files are back as they were at the last commit` : 'Clean: the agents had changed nothing since the last commit');
-    return { ...result, ok: false, stopped, git: gitResult(), cleanup: { git: true, ...cleanup } };
+    const cleanup = cleanupOf(each, all.plain);
+    said({ phase: 'clean', branch: cleanup.branch, files: cleanup.files, restored: cleanup.restored.length, removed: cleanup.removed.length, left: cleanup.left.length, moved: cleanup.moved, ...(cleanup.failed ? { failed: cleanup.failed } : {}) },
+      each.map((c) => `${c.label}: ${c.failed ? `the clean-up did not finish (${c.failed}). Nothing was deleted that is not saved` : c.branch ? `the unfinished work is on ${c.branch}, and the files are back as they were at the last commit` : 'the agents had changed nothing since the last commit'}`).join('. '));
+    return { ...result, ok: false, stopped, git: gitResult(), cleanup };
   } finally {
     guard?.release();
   }
+}
+
+/** The branch every repository of a build is on, or null when they differ. */
+function sameBranch(parts) {
+  const names = new Set(parts.map((p) => p.branch));
+  return names.size === 1 ? [...names][0] : null;
+}
+
+/**
+ * How a stop left several folders, in the shape one folder's clean-up has, with `folders` for each.
+ * A file is written as "<label>/<path>".
+ */
+function cleanupOf(each, plain) {
+  const files = (key) => each.flatMap((c) => (c[key] ?? []).map((p) => `${c.label}/${p}`));
+  const failed = each.filter((c) => c.failed).map((c) => `${c.label}: ${c.failed}`).join(' ');
+  return {
+    git: true,
+    branch: each.find((c) => c.branch)?.branch ?? null,
+    files: each.reduce((n, c) => n + (c.files ?? 0), 0),
+    restored: files('restored'),
+    removed: files('removed'),
+    left: files('left'),
+    moved: each.some((c) => c.moved),
+    ...(failed ? { failed } : {}),
+    folders: each,
+    plain,
+  };
 }

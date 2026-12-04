@@ -5,6 +5,9 @@ import { api } from '../api.js';
 import { actions, getState, select } from '../state.js';
 import { topBar, seatControl, stateBlock, skeleton } from '../chrome.js';
 import { formPicker } from '../controls.js';
+import { folderEditor } from '../folders.js';
+import { folderProblems } from '/core/folders.js';
+import { holdOn } from '../settings/blocking.js';
 import { clear, dialog, h, icon, keys, plural, relTime, shortDir, toast } from '../ui.js';
 import { targetName, templateName } from '../steps/common.js';
 import { chips, outline, repaint } from '../settings/parts.js';
@@ -65,7 +68,7 @@ export function mount(root, _params, { navigate }) {
         ? { glyph: 'folder', title: 'Nothing is shared yet', text: 'The owner has no project here yet. It will appear when they add one.' }
         : {
           glyph: 'folder', title: 'No projects yet',
-          text: 'Start one for the product you work on. A folder is optional: with one, research reads the code; without one, it says what it cannot know.',
+          text: 'Start one for the product you work on. Code folders are optional: with them, research reads the code; without them, it says what it cannot know.',
           acts: [h('button.btn.pri', { type: 'button', onclick: create }, 'New project')],
         }));
     }
@@ -110,7 +113,7 @@ function targetsText(targets, kits) {
 
 // ---------- new project ----------
 
-/** The new project dialog: name, an optional folder, where it ships, the kit, and whose rules it starts from. */
+/** The new project dialog: name, its code folders with their labels, where it ships, the kit, and whose rules it starts from. */
 export async function newProject(navigate) {
   if (document.querySelector('.dlg-scrim')) return;
   if (!getState().projects) await actions.loadProjects();
@@ -121,7 +124,11 @@ export async function newProject(navigate) {
   const picked = new Map(devices.length ? [[devices[0].id, new Set(firstState(devices[0]))]] : []);
 
   const name = h('input.in', { attrs: { autofocus: true, maxlength: 80, placeholder: 'Habit tracker', 'aria-label': 'Name' } });
-  const dir = h('input.in.mono', { attrs: { placeholder: 'C:\\code\\habit-tracker', 'aria-label': 'Folder', spellcheck: 'false', autocapitalize: 'off' } });
+  const folders = folderEditor({
+    folders: [{ label: '', path: '' }],
+    empty: 'No folder. The project is kept in Playout’s own folder, and research works only from what you tell it.',
+    onChange: () => forget(),
+  });
   const kit = formPicker('np-kit', 'Component kit',
     [...components.map((c) => ({ id: c.id, name: c.name })), { id: '', name: 'None for now' }],
     '');
@@ -133,16 +140,31 @@ export async function newProject(navigate) {
   const devicesBox = h('div.np-devs');
   const press = () => name.closest('.dlg')?.querySelector('.dlg-f .btn.pri')?.click();
 
-  // A folder that is not there is made only when the person says so, and only the one they were told about.
+  // A folder that is not there is made only when the person says so, and only the ones they were told about.
   const missing = h('small.np-missing', { attrs: { role: 'status', 'aria-live': 'polite' } });
-  let toMake = null;
-  const forget = () => { missing.replaceChildren(); toMake = null; };
+  let toMake = new Set();
+  let offered = null;
+  const forget = () => { if (!offered) return; missing.replaceChildren(); offered = null; };
   function offer(folder, said) {
-    const make = h('button.lk', { type: 'button', onclick: () => { toMake = folder; press(); } }, 'Create this folder');
+    offered = folder;
+    const make = h('button.lk', { type: 'button', onclick: () => { toMake.add(folder); offered = null; press(); } }, 'Create this folder');
     missing.replaceChildren(h('span', said), ' ', make);
     requestAnimationFrame(() => make.focus());
   }
-  dir.addEventListener('input', forget);
+  // Rows left empty are skipped. A problem's index is among the rows that are filled in: `rows[i]` is its row.
+  const filledRows = () => folders.value().map((folder, row) => ({ folder, row })).filter(({ folder }) => folder.label || folder.path);
+  const filled = () => filledRows().map(({ folder }) => folder);
+  const problemsNow = () => {
+    const rows = filledRows();
+    return folderProblems(rows.map((r) => r.folder), { full: true }).map((p) => ({ ...p, row: p.index === null ? null : rows[p.index]?.row }));
+  };
+  // The rows to mend, in yellow, until each is fixed.
+  const markFolders = (problems) => {
+    for (const p of problems) {
+      const el = p.row === null || p.row === undefined ? folders.el : folders.field(p.row, p.field ?? 'path');
+      holdOn(el, () => !problemsNow().some((q) => q.row === p.row && q.field === p.field));
+    }
+  };
 
   function paintDevices() {
     repaint(devicesBox,
@@ -178,8 +200,8 @@ export async function newProject(navigate) {
     cls: 'np-dlg',
     body: h('div.np',
       h('div.field', h('label', 'Name'), name),
-      h('div.field', h('label', 'Folder', h('em', 'optional')), dir,
-        h('small', 'The full path of the product’s folder: research reads the code there. Leave it empty to keep the project in Playout’s own folder; research then works only from what you tell it.'),
+      h('div.field', h('span.lbl', 'Code folders', h('em', 'optional')), folders.el,
+        h('small', 'Each folder the product’s code is in, such as the app and its API. The label tells people and agents which folder is which. Agents read and change these folders and nothing else. Playout keeps its own files in the first one.'),
         missing),
       h('div.field', h('span.lbl', 'Ships to'), devicesBox),
       h('div.np-two',
@@ -195,16 +217,21 @@ export async function newProject(navigate) {
           name.removeAttribute('aria-invalid');
           if (devices.length && !picked.size) throw new Error('Pick at least one place it ships to.');
           const targets = [...picked].map(([id, states]) => ({ id, states: [...states] }));
-          const folder = dir.value.trim().replace(/^"(.*)"$/, '$1');
-          const create = Boolean(folder) && toMake === folder;
+          const list = filled();
+          const rows = filledRows().map((r) => r.row);
+          const problems = problemsNow();
+          if (problems.length) { markFolders(problems); throw new Error(problems[0].text); }
+          const create = list.map((f) => f.path).filter((p) => toMake.has(p));
           forget();
           try {
-            const project = await actions.createProject({ name: n, dir: folder || undefined, create, kit: kit.value || null, targets: targets.length ? targets : undefined });
-            return { project, asked: { folder, from: from.value } };
+            const project = await actions.createProject({ name: n, folders: list, create, kit: kit.value || null, targets: targets.length ? targets : undefined });
+            return { project, asked: { folder: list[0]?.path ?? '', from: from.value } };
           } catch (error) {
-            if (create) requestAnimationFrame(() => dir.focus()); // the offer is gone: the path is what to mend
-            if (!error.body?.missing || create) throw error;
-            offer(folder, error.message);
+            const at = list.findIndex((f) => f.path === error.body?.folder);
+            if (at >= 0) markFolders([{ row: rows[at], field: 'path' }]);
+            else if (Number.isInteger(error.body?.index)) markFolders([{ row: rows[error.body.index], field: error.body.field }]);
+            if (!error.body?.missing || toMake.has(error.body.folder)) throw error;
+            offer(error.body.folder, error.message);
             dlg.shake();
             return undefined;
           }

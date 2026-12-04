@@ -5,6 +5,7 @@ import { shippedLayout } from '../core/record.js';
 import { kitMetadata, resolveKit } from './component-kits.js';
 import { now } from './stage.js';
 import { featureDir, writeJson } from './store.js';
+import { workDir } from './folders.js';
 
 export function folders(ctx) {
   const feature = featureDir(ctx.projectDir, ctx.featureId);
@@ -28,7 +29,7 @@ export function shotStates(layout) {
 }
 
 /** A path as the project's commands see it: from the repository, with forward slashes. */
-export const fromRepo = (ctx, file) => path.relative(ctx.project.repoDir ?? ctx.projectDir, file).replaceAll('\\', '/');
+export const fromRepo = (ctx, file) => path.relative(workDir(ctx.project) ?? ctx.projectDir, file).replaceAll('\\', '/');
 
 /**
  * Writes the input of the project's screenshot command and returns its path.

@@ -39,3 +39,26 @@
 .np-states { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 10px; align-items: baseline; padding: 8px 0 0; border-top: 1px solid var(--hair); animation: sec-in .4s var(--glide) backwards; }
 .np-states > span { font-size: var(--fs-xs); color: var(--t2); }
 .np-none { font-size: 12px; }
+
+/* A project's code folders (js/folders.js): in the New project dialog and in the project's settings. */
+.fo { display: flex; flex-direction: column; gap: 8px; min-width: 0; width: 100%; }
+.fo-h, .fo-row { display: grid; grid-template-columns: minmax(96px, 168px) minmax(0, 1fr) 32px; gap: 8px; align-items: center; }
+.fo-h[hidden] { display: none; }
+.fo-h span { font-size: var(--fs-xs); color: var(--t3); }
+.fo-rows { display: flex; flex-direction: column; gap: 8px; }
+.fo-row { animation: sec-in .45s var(--glide) backwards; animation-delay: calc(var(--i, 0) * 30ms); }
+.fo-row .in { min-width: 0; width: 100%; }
+.fo-note { grid-column: 1 / -1; font-size: var(--fs-xs); line-height: 1.45; color: var(--t3); overflow-wrap: anywhere; }
+.fo-note[hidden], .fo-x[hidden], .fo-add[hidden] { display: none; }
+.fo-x { justify-self: end; }
+.fo-add { align-self: flex-start; transition: transform .45s var(--spring); }
+.fo-add:active { transform: scale(.95); }
+.fo-empty { margin: 0; padding: 9px 11px; font-size: var(--fs-xs); line-height: 1.45; color: var(--t3); border: 1px dashed var(--bd); border-radius: var(--r-m); }
+@media (max-width: 560px) {
+  .fo-h { display: none; }
+  .fo-row { grid-template-columns: minmax(0, 1fr) 32px; padding: 8px; border: 1px solid var(--hair); border-radius: var(--r-m); background: var(--paper); }
+  .fo-label { grid-column: 1; grid-row: 1; }
+  .fo-x { grid-column: 2; grid-row: 1; }
+  .fo-path { grid-column: 1 / -1; }
+}
+@media (prefers-reduced-motion: reduce) { .fo-row { animation: none; } }

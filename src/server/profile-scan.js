@@ -13,7 +13,7 @@ import {
   validatePortableEnvelope,
 } from '../core/profile.js';
 import { resolveKit, resolvedCatalog } from './component-kits.js';
-import { readText, repoFiles } from './store.js';
+import { foldersFound, readText, repoFiles } from './store.js';
 
 const MAX_READ_BYTES = 128 * 1024;
 const MAX_SOURCE_SCAN_FILES = 300;
@@ -352,9 +352,12 @@ function inferNodeForComponent(name) {
 export function collectRepositoryProfile(project, { now = new Date(), by = 'Playout', parentDigest = null, onEvent } = {}) {
   const dateIso = now instanceof Date ? now.toISOString() : String(now);
   const day = dateIso.slice(0, 10);
-  const repoDir = project.repoDir;
-  const repoName = repoDir ? path.basename(repoDir) : (project.name || 'project');
-  const git = inspectGitState(repoDir);
+  // Every code folder there is. With several, each is cited by its label and its files read as "<label>/<path>".
+  const found = foldersFound(project);
+  const many = found.length > 1;
+  const roots = found.map((f) => ({ dir: f.dir, name: many ? f.label : path.basename(f.dir), prefix: many ? `${f.label}/` : '', git: inspectGitState(f.dir) }));
+  const repoName = roots.length ? roots.map((r) => r.name).join(', ') : (project.name || 'project');
+  const git = roots.length === 1 ? roots[0].git : { isGit: false, commit: null, dirtyFiles: new Set(), untrackedFiles: new Set(), dirty: roots.some((r) => r.git.dirty) };
 
   onEvent?.({ stage: 'profile-scan', text: `Reading manifests and rules in ${repoName}` });
 
@@ -367,7 +370,8 @@ export function collectRepositoryProfile(project, { now = new Date(), by = 'Play
   const sourceTexts = [];
   const filesRead = [];
 
-  if (repoDir && fs.existsSync(repoDir)) {
+  for (const root of roots) {
+    const { dir: repoDir, name: rootName, prefix, git: rootGit } = root;
     const allFiles = [...repoFiles(repoDir)];
 
     // 1. Manifests and lock files
@@ -376,8 +380,8 @@ export function collectRepositoryProfile(project, { now = new Date(), by = 'Play
       if (!MANIFEST_NAMES.has(base)) continue;
       const text = safeReadBounded(path.join(repoDir, rel));
       if (text === null) continue;
-      filesRead.push(rel);
-      const ev = readEvidenceFor(git, repoName, rel, day);
+      filesRead.push(prefix + rel);
+      const ev = readEvidenceFor(rootGit, rootName, rel, day);
       if (base === 'package.json') extractPackageJsonSignals(text, ev, stack, designSystemRef);
       else if (base === 'Package.swift' || base === 'project.yml') extractSwiftSignals(text, ev, stack, designSystemRef);
       else if (base === 'build.gradle' || base === 'build.gradle.kts') extractGradleSignals(text, ev, stack);
@@ -395,8 +399,8 @@ export function collectRepositoryProfile(project, { now = new Date(), by = 'Play
       if (ADR_FILE_RE.test(rel) && /(?:^|\n)status:\s*(?:proposed|superseded|deprecated|rejected)\b/i.test(text)) {
         continue;
       }
-      filesRead.push(rel);
-      const ev = readEvidenceFor(git, repoName, rel, day);
+      filesRead.push(prefix + rel);
+      const ev = readEvidenceFor(rootGit, rootName, rel, day);
       extractRuleConventions(text, ev, conventions, riskAreas);
     }
 
@@ -406,14 +410,14 @@ export function collectRepositoryProfile(project, { now = new Date(), by = 'Play
       if (TOKEN_FILE_RE.test(rel)) {
         const text = safeReadBounded(path.join(repoDir, rel));
         if (text === null) continue;
-        filesRead.push(rel);
-        const ev = readEvidenceFor(git, repoName, rel, day);
+        filesRead.push(prefix + rel);
+        const ev = readEvidenceFor(rootGit, rootName, rel, day);
         const tokenCount = (text.match(/--[a-z0-9-]+\s*:|"[a-z0-9._-]+"\s*:/gi) ?? []).length;
         if (!designSystemRef.found) {
           designSystemRef.found = {
             name: `${project.name || repoName} design tokens`,
             package: 'unknown',
-            tokens: `${rel} (${tokenCount} tokens)`,
+            tokens: `${prefix}${rel} (${tokenCount} tokens)`,
             docs: 'unknown',
             evidence: ev,
           };
@@ -424,13 +428,13 @@ export function collectRepositoryProfile(project, { now = new Date(), by = 'Play
       if (STORY_FILE_RE.test(rel)) {
         const text = safeReadBounded(path.join(repoDir, rel));
         if (text === null) continue;
-        filesRead.push(rel);
-        const ev = readEvidenceFor(git, repoName, rel, day);
+        filesRead.push(prefix + rel);
+        const ev = readEvidenceFor(rootGit, rootName, rel, day);
         const title = /title:\s*['"]([^'"]+)['"]/.exec(text)?.[1];
         if (title) {
           const name = title.split('/').at(-1).trim();
           if (name && !foundComponents.has(name)) {
-            foundComponents.set(name, { name, file: rel, platform: 'web', kind: 'design-system', hasPreview: true, evidence: ev });
+            foundComponents.set(name, { name, file: prefix + rel, platform: 'web', kind: 'design-system', hasPreview: true, evidence: ev });
           }
         }
       }
@@ -438,13 +442,14 @@ export function collectRepositoryProfile(project, { now = new Date(), by = 'Play
 
     // 4. Source scan for custom components, navigation hints, and usage counts (bounded, no source bodies kept)
     onEvent?.({ stage: 'profile-scan', text: 'Counting component usage across screens' });
-    const sourceFiles = allFiles.filter((rel) => SOURCE_CODE_RE.test(rel)).slice(0, MAX_SOURCE_SCAN_FILES);
+    // The bound holds across every folder together.
+    const sourceFiles = allFiles.filter((rel) => SOURCE_CODE_RE.test(rel)).slice(0, Math.max(0, MAX_SOURCE_SCAN_FILES - sourceTexts.length));
     for (const rel of sourceFiles) {
       const text = safeReadBounded(path.join(repoDir, rel), 64 * 1024);
       if (text === null) continue;
-      sourceTexts.push({ rel, text });
-      const ev = readEvidenceFor(git, repoName, rel, day);
-      extractCustomComponentsFromSource(rel, text, ev, foundComponents);
+      sourceTexts.push({ rel, text, root });
+      const ev = readEvidenceFor(rootGit, rootName, rel, day);
+      extractCustomComponentsFromSource(prefix + rel, text, ev, foundComponents);
 
       if (navigation.pattern === 'unknown') {
         if (/\bTabView\b|\bNavigationSplitView\b|\bNavigationStack\b/.test(text)) {
@@ -528,17 +533,17 @@ export function collectRepositoryProfile(project, { now = new Date(), by = 'Play
     if (primarySymbol && sourceTexts.length) {
       const symRe = new RegExp(`\\b${primarySymbol}\\b`, 'g');
       let hits = 0;
-      let firstHitFile = null;
-      for (const { rel, text } of sourceTexts) {
-        const count = (text.match(symRe) ?? []).length;
+      let firstHit = null;
+      for (const source of sourceTexts) {
+        const count = (source.text.match(symRe) ?? []).length;
         if (count > 0) {
           hits += count;
-          if (!firstHitFile) firstHitFile = rel;
+          if (!firstHit) firstHit = source;
         }
       }
-      if (hits > 0 && firstHitFile) {
+      if (hits > 0 && firstHit) {
         usageCount = hits;
-        evidence = readEvidenceFor(git, repoName, firstHitFile, day);
+        evidence = readEvidenceFor(firstHit.root.git, firstHit.root.name, firstHit.rel, day);
       }
     }
     catalog.push(normalizeCatalogEntry({
@@ -648,9 +653,17 @@ export function createPortableEnvelope(profile, { by = 'Engineer', now = new Dat
 /**
  * Computes a fast deterministic fingerprint over manifest, rule, and design-system token files in `repoDir`.
  * Used to detect when a connected repository needs a fresh read without re-scanning everything.
+ * Takes one folder or a list of the project's code folders; a list of one gives the same print as the folder alone.
  */
 export function computeRepoFingerprint(repoDir) {
-  if (!repoDir || !fs.existsSync(repoDir)) return null;
+  const dirs = [].concat(repoDir ?? []).filter((d) => d && fs.existsSync(d));
+  if (!dirs.length) return null;
+  if (dirs.length > 1) {
+    const all = crypto.createHash('sha256');
+    for (const d of dirs) all.update(`${d}:${computeRepoFingerprint(d)}\n`);
+    return all.digest('hex').slice(0, 24);
+  }
+  repoDir = dirs[0];
   const hash = crypto.createHash('sha256');
   const git = inspectGitState(repoDir);
   hash.update(`commit:${git.commit ?? 'none'}|dirty:${git.dirty}\n`);
@@ -688,7 +701,8 @@ export function createFreshnessMonitor({
   let lastFingerprint = initialFingerprint;
   let debounceTimer = null;
   let pollTimer = null;
-  let watcher = null;
+  let watchers = [];
+  const dirs = () => [].concat(repoDir ?? []).filter((d) => d && fs.existsSync(d));
   let running = false;
   let queuedAgain = false;
   let stopped = false;
@@ -730,22 +744,25 @@ export function createFreshnessMonitor({
   }
 
   function start() {
-    if (stopped || !repoDir || !fs.existsSync(repoDir)) return;
+    if (stopped || !dirs().length) return;
     // Check at start.
     runCheck('start');
-    // Watch root for manifest/rule changes (non-recursive fallback if recursive unsupported).
-    try {
-      watcher = fs.watch(repoDir, { persistent: false }, (_event, filename) => {
-        if (!filename) return scheduleDebounced('watch');
-        const name = String(filename).replaceAll('\\', '/');
-        const base = path.basename(name);
-        if (MANIFEST_NAMES.has(base) || RULE_FILES.includes(name) || TOKEN_FILE_RE.test(name) || ADR_FILE_RE.test(name)) {
-          scheduleDebounced('watch');
-        }
-      });
-      watcher.on('error', () => {});
-    } catch {
-      watcher = null;
+    // Watch each folder's root for manifest/rule changes (non-recursive fallback if recursive unsupported).
+    for (const dir of dirs()) {
+      try {
+        const watcher = fs.watch(dir, { persistent: false }, (_event, filename) => {
+          if (!filename) return scheduleDebounced('watch');
+          const name = String(filename).replaceAll('\\', '/');
+          const base = path.basename(name);
+          if (MANIFEST_NAMES.has(base) || RULE_FILES.includes(name) || TOKEN_FILE_RE.test(name) || ADR_FILE_RE.test(name)) {
+            scheduleDebounced('watch');
+          }
+        });
+        watcher.on('error', () => {});
+        watchers.push(watcher);
+      } catch {
+        // A folder that cannot be watched is still checked on the interval.
+      }
     }
     // Configurable polling interval while running.
     if (Number.isFinite(intervalMs) && intervalMs > 0) {
@@ -760,8 +777,10 @@ export function createFreshnessMonitor({
     clearInterval(pollTimer);
     debounceTimer = null;
     pollTimer = null;
-    try { watcher?.close(); } catch { /* ignore */ }
-    watcher = null;
+    for (const watcher of watchers) {
+      try { watcher.close(); } catch { /* ignore */ }
+    }
+    watchers = [];
   }
 
   return {

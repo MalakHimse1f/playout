@@ -26,9 +26,9 @@ function namedPaths(call) {
 /**
  * @param {'none'|'read'|'write'} tools
  * @param {object} call the ACP tool call
- * @param {{ cwd: string, readRoots: string[] }} where
+ * @param {{ cwd: string, readRoots: string[], writeRoots?: string[] }} where `writeRoots`: cwd and the folders a write run may change
  */
-export function permissionAllowed(tools, call, { cwd, readRoots }) {
+export function permissionAllowed(tools, call, { cwd, readRoots, writeRoots = [cwd] }) {
   if (tools === 'none') return false;
   const paths = namedPaths(call);
   const within = (roots) => paths.every((value) => isInside(value, roots, cwd));
@@ -41,10 +41,10 @@ export function permissionAllowed(tools, call, { cwd, readRoots }) {
     case 'edit':
     case 'delete':
     case 'move':
-      return tools === 'write' && paths.length > 0 && within([cwd]);
+      return tools === 'write' && paths.length > 0 && within(writeRoots);
     case 'execute': {
-      if (tools !== 'write' || !within([cwd])) return false;
-      return CWD_KEYS.every((key) => call.rawInput?.[key] === undefined || isInside(call.rawInput[key], [cwd], cwd));
+      if (tools !== 'write' || !within(writeRoots)) return false;
+      return CWD_KEYS.every((key) => call.rawInput?.[key] === undefined || isInside(call.rawInput[key], writeRoots, cwd));
     }
     default:
       return false;

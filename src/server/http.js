@@ -15,8 +15,10 @@ import { surfaceKitsFor } from './capabilities.js';
 import { printsObjects, renderSpec } from '../core/render.js';
 import { STAGES } from '../core/shapes.js';
 import { BUILT_IN_TEMPLATES, TEMPLATE_PATH, stageShape, validate } from '../core/validate.js';
-import { crewProblem, orderProblem, runBuild } from './build.js';
-import { repoStatus } from './repo-guard.js';
+import { crewProblem, folderProblem, orderProblem, runBuild } from './build.js';
+import { foldersStatus, repoStatus } from './repo-guard.js';
+import { overlapProblem, settingsFolderProblem } from './folders.js';
+import { folderProblems } from '../core/folders.js';
 import { deviceKitsFor, projectKitPins, kitOwner, libraryKitOptions, listKits, readKitRevision, resolveKit, kitMetadata, reviewKit, storeRevision, trialKit } from './component-kits.js';
 import { Busy, createJobs } from './jobs.js';
 import { COMMENT_CHARS, THREAD_TURNS, agentFailed, checkAgent, closeThread, helpAgentIn, loosens, openThread, readHelpAgent, replyInThread, runKitFeedback, threadsFor, withAgent, writeHelpAgent } from './assist.js';
@@ -143,10 +145,12 @@ function projectDetail(dir, receipt) {
     const record = readRecord(dir, id);
     return { id, title, size: record.brief?.size, mode: R.briefMode(record), origin: R.briefOrigin(record), step: stepOf(record), updated };
   });
-  const { name, settings, projectMd, teamMd, repoAgentsMd, repoDir, revision } = project;
-  const hasRepo = Boolean(repoDir && fs.existsSync(repoDir));
+  const { name, settings, projectMd, teamMd, repoAgentsMd, revision } = project;
+  // Each code folder: its label, where it is, whether it is there, and its own AGENTS.md.
+  const folders = project.folders.map(({ label, path: where, dir: full, agentsMd }) => ({ label, path: where, dir: full, found: isFolder(full), agentsMd }));
+  const hasRepo = folders.some((f) => f.found);
   const sizing = projectSizing(dir);
-  return { id: projectId(dir), dir, name, settings, projectMd, teamMd, repoAgentsMd, hasRepo, templates: listTemplates(dir), features, sizing, revision, deviceKits: deviceKitsFor(project), ...(receipt ? { receipt } : {}) };
+  return { id: projectId(dir), dir, name, settings, projectMd, teamMd, repoAgentsMd, folders, hasRepo, templates: listTemplates(dir), features, sizing, revision, deviceKits: deviceKitsFor(project), ...(receipt ? { receipt } : {}) };
 }
 
 /** A built-in template, a file the project has, or one of those about to be written (`proposed`). */
@@ -199,6 +203,9 @@ function checkSettings(dir, text, proposed = [], person) {
   if (!Array.isArray(settings.targets) || !settings.targets.every(target)) throw refuse('"targets" must be a list of { "id", "states" }');
   if (settings.kit != null && !(typeof settings.kit === 'string' && KIT.test(settings.kit))) throw refuse('"kit" must be the name of a kit');
   if (settings.repo != null && typeof settings.repo !== 'string') throw refuse('"repo" must be a folder or null');
+  // A folder agents may change: only one that is there, never the same one twice, never one inside another.
+  const folderWhy = settingsFolderProblem(dir, settings, { known: projectOf(dir).folders });
+  if (folderWhy) throw refuse(folderWhy.replace(/[.]$/, ''));
   for (const key of ['allowance', 'playbook', 'routing', 'checks']) {
     if (settings[key] !== undefined && !isObject(settings[key])) throw refuse(`"${key}" must be an object`);
   }
@@ -240,7 +247,7 @@ function folderToMake(dir, create) {
   if (typeof dir !== 'string' || !path.isAbsolute(dir)) throw bad('"dir" must be a full path to a folder.');
   if (isFolder(dir)) return false;
   const absent = !fs.existsSync(dir);
-  if (!absent || create !== true) throw new HttpError(400, `There is no folder ${dir}.`, absent ? { missing: true } : undefined);
+  if (!absent || create !== true) throw new HttpError(400, `There is no folder ${dir}.`, absent ? { missing: true, folder: dir } : undefined);
   const parent = path.dirname(path.resolve(dir));
   if (!isFolder(parent)) throw bad(`There is no folder ${parent} to make it in. Make that one first.`);
   return true;
@@ -254,14 +261,38 @@ function makeFolder(dir) {
   }
 }
 
+/**
+ * The code folders a new project starts with: `folders` ([{ label, path }], full paths), else the one `dir`
+ * labeled with its name, else none. The project's own files go in the first one.
+ */
+function newFolders(body) {
+  if (body.folders === undefined || body.folders === null) {
+    const { dir } = body;
+    return dir === undefined || dir === null || dir === '' ? [] : [{ label: typeof dir === 'string' ? path.basename(path.resolve(dir)) : '', path: dir }];
+  }
+  if (!Array.isArray(body.folders) || body.folders.some((f) => !isObject(f) || typeof f.label !== 'string' || typeof f.path !== 'string')) {
+    throw bad('"folders" is a list of { "label", "path" }, each path a full path to a folder.');
+  }
+  const folders = body.folders.map((f) => ({ label: f.label.trim(), path: f.path.trim() }));
+  const first = folderProblems(folders, { full: true })[0];
+  if (first) throw new HttpError(400, first.text, { folder: folders[first.index]?.path, field: first.field, index: first.index });
+  const overlap = overlapProblem(folders.map((f) => ({ ...f, dir: path.resolve(f.path) })));
+  if (overlap) throw bad(overlap);
+  return folders;
+}
+
 function newProject(body) {
-  const { name, dir, kit } = body;
+  const { name, kit } = body;
   if (!isText(name) || name.length > 80) throw bad('Give the project a name of up to 80 characters.');
-  const make = dir !== undefined && dir !== null && dir !== '' && folderToMake(dir, body.create);
+  const folders = newFolders(body);
+  // `create`: true makes the one folder `dir`; a list makes the folders it names. Only those the person was told of.
+  const told = (where) => (Array.isArray(body.create) ? body.create.includes(where) : body.create === true && where === body.dir);
+  const make = folders.filter((f) => folderToMake(f.path, told(f.path)));
   if (kit !== undefined && kit !== null && !(typeof kit === 'string' && KIT.test(kit))) throw bad('"kit" must be the name of a kit, or null for none.');
   const targets = targetsFrom(body.targets);
-  if (make) makeFolder(dir); // last, so that a refused request leaves nothing behind
-  return addProject(dir || null, { name: name.trim(), ...(kit !== undefined ? { kit } : {}), ...(targets ? { targets } : {}) });
+  for (const f of make) makeFolder(f.path); // last, so that a refused request leaves nothing behind
+  const dir = folders[0]?.path ?? null;
+  return addProject(dir, { name: name.trim(), ...(kit !== undefined ? { kit } : {}), ...(targets ? { targets } : {}), ...(body.folders ? { folders } : {}) });
 }
 
 const isEdit = (c) => isObject(c) && PROJECT_FILES.includes(c.file) && typeof c.replace === 'string' && (c.find === undefined || (typeof c.find === 'string' && c.find !== ''));
@@ -1497,7 +1528,8 @@ function createApp({ share, deps }) {
         throw bad('"orders" is a list of work order ids; leave it out to build every open one.');
       }
       if (!record.stage.plan) throw conflict('There are no work orders yet: run the pipeline up to "plan" first.');
-      if (!project.repoDir) throw conflict('This project has no repository: set "repo" in playout.json.');
+      const noFolder = folderProblem(project);
+      if (noFolder) throw conflict(noFolder);
       const problem = orders && orderProblem(record, orders);
       if (problem) throw problem.unknown ? bad(problem.why) : conflict(problem.why);
       const { crew } = request.body;
@@ -1512,13 +1544,17 @@ function createApp({ share, deps }) {
     /** Where a build would put its work: the repository's branch, last commit and uncommitted files. Reads only. */
     async buildRepo(request) {
       const { project } = about(request);
-      if (!project.repoDir) return { git: false, folder: false };
-      return repoStatus(project.repoDir, project.dir);
+      const found = project.folders.filter((f) => isFolder(f.dir));
+      if (!found.length) return { git: false, folder: false };
+      if (project.folders.length === 1) return { label: found[0].label, ...(await repoStatus(found[0].dir, project.dir)) };
+      const folders = await foldersStatus(found, project.dir);
+      return { git: folders.some((f) => f.git), problem: folders.find((f) => f.problem)?.problem ?? null, folders };
     },
 
     review(request) {
       const { project } = about(request);
-      if (!project.repoDir) throw conflict('This project has no repository: set "repo" in playout.json.');
+      const noFolder = folderProblem(project);
+      if (noFolder) throw conflict(noFolder);
       return featureJob(request, 'review', 'review', async (ctx) => ({ ok: true, result: await runChecks(ctx) }), { stage: 'review' });
     },
 

@@ -197,7 +197,7 @@ export async function detectProviders() {
 /**
  * Runs one agent on one prompt. Never throws: failures come back with `ok: false` and `error`.
  * @param {{ provider: string, model?: string, effort?: string, system: string, prompt: string, cwd: string,
- *   tools: 'none'|'read'|'write'|'web', addDirs?: string[], commands?: string[], timeoutMs?: number, signal?: AbortSignal,
+ *   tools: 'none'|'read'|'write'|'web', addDirs?: string[], writeDirs?: string[], commands?: string[], timeoutMs?: number, signal?: AbortSignal,
  *   onEvent?: (e: { type: 'text'|'tool'|'status', text: string }) => void }} opts
  * @returns {Promise<{ ok: boolean, text: string, error: string|null,
  *   usage: { input: number, output: number, cache_read: number, cache_write: number, reasoning: number, total: number },

@@ -113,14 +113,16 @@ test('each thing that holds a save up names the item to change, and that item is
   draft.targets = [{ id: 'iphone', states: [] }];
   draft.allowance = { ...draft.allowance, n: 0, basis: '' };
   draft.checks = { build: 'npm run build | tee out', allow: ['a && b'] };
+  draft.folders = [{ label: 'web', path: 'C:\\code\\web' }, { label: 'Web', path: '' }];
   const found = problems(base, draft);
-  assert.deepEqual(found.map((p) => p.field), ['name', 'target:iphone', 'allowance-n', 'allowance-basis', 'check:build', 'allow:a && b']);
+  assert.deepEqual(found.map((p) => p.field), ['name', 'folder:1:label', 'folder:1:path', 'target:iphone', 'allowance-n', 'allowance-basis', 'check:build', 'allow:a && b']);
   assert.ok(found.every((p) => p.sec && p.text));
   assert.doesNotMatch(found.find((p) => p.field === 'target:iphone').text, /^iphone/, 'a target by its name, not its id');
   // every kind of key has its control marked with data-block in the section that shows it
   const marks = {
     name: ['js/settings/about.js', "block: 'name'"],
-    repo: ['js/settings/about.js', "block: 'repo'"],
+    folders: ['js/settings/about.js', "dataset.block = 'folders'"],
+    'folder:': ['js/folders.js', 'block: `folder:${i}:label`'],
     targets: ['js/settings/platforms.js', "block: 'targets'"],
     'target:': ['js/settings/platforms.js', 'block: `target:${t.id}`'],
     'allowance-n': ['js/settings/allowance.js', "block: 'allowance-n'"],
@@ -159,7 +161,7 @@ test('other settings screens that wait on input mark what is missing instead of 
     ['js/settings/playbook.js', /held\(h\('button\.btn\.sm', \{ type: 'button', data: \{ k: 'pb-try-past' \}/],
   ];
   for (const [file, re] of held) assert.match(src(file), re, file);
-  assert.match(src('js/settings/profile.js'), /ctx\.point\('about', 'repo'/, 'the scan waits on a repository: it goes to the field');
+  assert.match(src('js/settings/profile.js'), /ctx\.point\('about', 'folders'/, 'the scan waits on a folder: it goes to the code folders');
   assert.match(src('js/settings/history.js'), /Back to the earlier \$\{amount\(limit\.before\)\}/, 'restoring says what it returns to');
   assert.doesNotMatch(src('js/settings/allowance.js'), /What unit do you size in\?/, 'the mode chosen above is not asked again');
 });

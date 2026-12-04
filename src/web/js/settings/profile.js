@@ -16,6 +16,7 @@ import { getState, registerDeriveSelector } from '../state.js';
 import { clock, dialog, enter, footingTag, h, icon, plural, toast } from '../ui.js';
 import { copyText, note, repaint, sectionBox, segmented, toggle } from './parts.js';
 import { held } from './blocking.js';
+import { storedFolders } from '/core/folders.js';
 
 const MAX_IMPORT_BYTES = 512 * 1024;
 
@@ -845,12 +846,12 @@ export function profileSection(ctx) {
             disabled: !owner,
             data: { k: 'pr-route-scan' },
             attrs: { 'aria-disabled': owner && !hasRepo ? 'true' : null },
-            // Without a repository it waits on one: pressing it goes to the Repository field in About.
+            // Without a folder it waits on one: pressing it goes to the code folders in About.
             onclick: () => (hasRepo ? openScanDialog(ctx, { onDone: () => refresh(null) })
-              : ctx.point('about', 'repo', () => Boolean(String(ctx.drafts().settings.now.repo ?? '').trim()))),
+              : ctx.point('about', 'folders', () => storedFolders(ctx.drafts().settings.now).length > 0)),
           },
             h('b', 'Read connected repository'),
-            h('small', !owner ? 'Owner only on the local machine.' : !hasRepo ? 'Connect a repository folder in About first.' : 'Read manifests, rules, design tokens, and component usage counts.')),
+            h('small', !owner ? 'Owner only on the local machine.' : !hasRepo ? 'Attach a code folder in About first.' : 'Read manifests, rules, design tokens, and component usage counts.')),
           h('button.pr-route-card', {
             type: 'button',
             disabled: !owner,

@@ -3,6 +3,23 @@
 What Playout does with the project's repository when a person sends work orders to be built. The code that
 follows these rules is `src/server/repo-guard.js` (git) and `runBuild` in `src/server/build.js` (when each rule
 applies). `test/server/build-safety.test.js` proves them on temporary repositories, a dirty one included.
+`test/server/folders.test.js` proves them for a project with several code folders.
+
+## A project with several code folders
+
+A project can have several code folders, each with a label (the app and its API, say). Every rule below holds
+in each folder's repository on its own.
+
+- Each repository gets its own check before the build, its own snapshot of the person's changes, its own
+  commits and its own clean-up after a stop. Commits and the build's report name the folder by its label.
+- Folders in the same repository share it: that repository is checked, committed and cleaned up once.
+- A folder that is not under git is still built in. The build dialog names that folder and says nothing in it
+  is committed or put back. The other folders keep their git rules.
+- If any folder's repository cannot be used (another build there, a merge in progress), the build does not
+  start in any folder.
+- If one folder cannot be cleaned up after a stop, the others still are, and the report names the folder that
+  failed.
+- Agents may change the attached folders and nothing else. Playout keeps its own files in the first folder only.
 
 ## Whose repository
 

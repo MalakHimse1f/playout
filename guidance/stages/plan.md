@@ -8,7 +8,7 @@ Turn the slice into work orders. One work order is one pull request that a perso
 - `layout`: `states`, every target and state that was drawn and will be captured. Then screen ids with their routes and scenario ids, and for each screen `shows`: the id and the label of every part drawn on it. Then the parts, the flows and the fixture. No drawings.
 - `settled`, `ground`, the team rules and the repo rules.
 - `assumed`: what the stages before you assumed where the brief was silent.
-- `tree`: the repository's files, if there is a repository.
+- `tree`: the files of the project's folders, if it has any. With several folders, each path starts with its folder's label.
 - `unit`, and `out`: what was cut or left for a later slice.
 
 ## Do

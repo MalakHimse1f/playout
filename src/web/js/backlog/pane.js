@@ -88,7 +88,9 @@ export function setupSection(ctx, d) {
   const line = (ok, name, value) => h(`li${ok ? '.ok' : ''}`, h('i.agent-dot'), h('b', name), value);
   return sec(d, h('h4', 'What a build uses'),
     h('ul.bl-setup',
-      line(s.project.hasRepo, 'Folder', s.project.hasRepo ? h('code', { title: s.project.dir }, settings.repo === '.' ? 'the project folder' : settings.repo) : h('span', 'none')),
+      line(s.project.hasRepo, s.project.folders?.length > 1 ? 'Folders' : 'Folder', s.project.hasRepo
+        ? h('span', s.project.folders.filter((f) => f.found).map((f) => h('code', { title: f.dir }, f.label)))
+        : h('span', 'none')),
       line(commands.length > 0, 'Checks', commands.length ? h('span', commands.map((c) => h('code', { title: c.name }, c.cmd))) : h('span', 'none')),
       crew
         ? [line(ready(crew.lead), 'Lead', h('code', agentWords(crew.lead, s.providers))),

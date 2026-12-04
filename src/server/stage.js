@@ -8,7 +8,8 @@ import { settingsForSlice } from '../core/record.js';
 import { STAGES } from '../core/shapes.js';
 import { buildPrompt, catalogFor, editsPrompt, kitCatalog, loadCore, RESEARCH_MODE, repairPrompt, wiresShape } from './prompt.js';
 import { kitMetadata, resolveKit } from './component-kits.js';
-import { addMetric, featureDir, hasSources, playoutHome, readProject, readRecord, saveRecord } from './store.js';
+import { addMetric, featureDir, playoutHome, readProject, readRecord, saveRecord } from './store.js';
+import { workspace } from './folders.js';
 
 export const RECORD_STAGES = ['ground', 'research', 'facts', 'decisions', 'layout', 'plan'];
 
@@ -292,7 +293,7 @@ function keepReply(ctx, label, text) {
  * @returns {Promise<{ ok: boolean, value?: any, errors: string[], tries: number, usage: object, cost_usd: number|null,
  *   provider: string, model: string|null, effort: string|null }>}
  */
-export async function askForShape(ctx, { label, route, system, prompt, shape, check, tools = 'none', cwd, addDirs, commands, repairTools = tools, repairContext = true }) {
+export async function askForShape(ctx, { label, route, system, prompt, shape, check, tools = 'none', cwd, addDirs, writeDirs, commands, repairTools = tools, repairContext = true }) {
   const core = await useCore(ctx);
   const runAgent = await useRunner(ctx);
   const scratch = path.join(playoutHome(), 'scratch');
@@ -308,6 +309,8 @@ export async function askForShape(ctx, { label, route, system, prompt, shape, ch
       cwd: cwd ?? scratch,
       tools: callTools,
       addDirs,
+      // Folders a writing call may change besides cwd: the project's other folders.
+      writeDirs: callTools === 'write' ? writeDirs : undefined,
       commands: callTools === 'write' ? commands : undefined,
       timeoutMs: route.timeout_ms ?? (tools === 'write' ? BUILD_TIMEOUT_MS : STAGE_TIMEOUT_MS),
       signal: ctx.signal,
@@ -429,7 +432,9 @@ export function lookupFor(ctx, label, route) {
 
 function access(ctx, stage) {
   const { project } = ctx;
-  if (stage === 'ground' && hasSources(project.repoDir)) return { tools: 'read', cwd: project.repoDir };
+  const space = stage === 'ground' && workspace(project, { sources: true });
+  // It reads the folders that have code, and nothing else.
+  if (space) return { tools: 'read', cwd: space.cwd, addDirs: space.others };
   return { tools: 'none' };
 }
 
