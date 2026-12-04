@@ -225,7 +225,7 @@ test('a lean work order: what to build and what to leave, not how', () => {
 test('an order says where its screens are drawn and which ids its parts take', () => {
   const out = renderOrder(record(), project(), 'check-in');
   assert.match(out, /## Screens\n\nEach drawing is `\.\.\/wires\/<screen>__<target>__<state>\.png`, beside this folder\.\n\n- Today: route `\/today`, in iphone\/portrait, duo\/closed, duo\/open-landscape\n/);
-  assert.match(out, /## Parts\n\nGive each part its id as its accessibility identifier\.\n\n- `habit-row` [^\n(]+\n- `check-toggle` [^\n(]+\n/);
+  assert.match(out, /## Parts\n\nUse these part IDs to tie verification to the drawings\. Identify each control by a stable identifier or by its accessible role and label\.\n\n- `habit-row` [^\n(]+\n- `check-toggle` [^\n(]+\n/);
   // The agent is given the drawings themselves in a build, so the file names are left out there.
   assert.doesNotMatch(renderOrder(record(), project(), 'check-in', { forAgent: true }), /\.\.\/wires/);
 });

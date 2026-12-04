@@ -90,7 +90,7 @@ function checkLines(review) {
   return [
     ...review.checks.map((c) => (c.not_run ? `not run ${c.name.padEnd(8)} ${c.not_run}` : `${c.ok ? 'ok    ' : 'FAILED'} ${c.name.padEnd(8)} ${seconds(c.ms)}`)),
     review.checks.length ? null : 'no check commands: add "checks" to .playout/playout.json',
-    review.parts ? `parts  ${review.parts.found} of ${review.parts.total} found in the source` : null,
+    review.parts ? `drawing IDs  ${review.parts.found} of ${review.parts.total} located in source` : null,
     review.shots ? `shots  ${review.shots.ok} of ${review.shots.total} taken` : null,
     review.review?.verdict ? `review ${review.review.verdict}, ${review.review.findings.length} finding(s)` : null,
     ...(review.scenarios ?? []).map((s) => `${VERDICT_MARK[s.v]} ${s.id}: ${s.why}`),

@@ -31,7 +31,7 @@ export function reviewHeadline(rv, record = null) {
     vs ? `${vs.counts.met + vs.counts.accepted} of ${vs.items.length} scenarios met or accepted`
       : rv.scenarios?.length ? `${rv.scenarios.filter((s) => s.v === 'met').length} of ${rv.scenarios.length} scenarios met` : null,
     rv.checks?.length ? checksPassed(rv.checks) : 'no checks ran',
-    rv.parts ? `${rv.parts.found} of ${rv.parts.total} parts` : null,
+    rv.parts ? `${rv.parts.found} of ${rv.parts.total} drawing IDs located` : null,
     rv.shots ? (rv.shots.not_run ? 'screenshots not taken' : `${rv.shots.ok} of ${rv.shots.total} screenshots`) : null,
   ];
   return `Reviewed: ${bits.filter(Boolean).join(', ')}.`;
@@ -73,11 +73,11 @@ function partsBlock(rv, model, ctx) {
   const known = new Map((layout?.parts ?? []).map((p) => [p.id, p]));
   const missing = parts.list.filter((p) => !p.found);
   const found = parts.list.filter((p) => p.found);
-  return section('Parts', `${parts.found} of ${parts.total}`,
+  return section('Drawing IDs in source', `${parts.found} of ${parts.total}`,
     meter(parts.found, parts.total),
-    h('p.bl-p', 'A part counts as built when its id appears in the source as a quoted string.'),
+    h('p.bl-p', 'These matches help locate controls. Use scenario evidence to check their behavior and placement.'),
     missing.length
-      ? h('div.bl-missing', h('h3', `${missing.length} missing`),
+      ? h('div.bl-missing', h('h3', `${missing.length} IDs not located`),
         h('ul', missing.map((p) => {
           const orders = (model?.items ?? []).filter((x) => x.order.parts.includes(p.id));
           return h('li', h('code', p.id), h('span', known.get(p.id)?.name ?? ''), h('small', { title: known.get(p.id)?.built_with ?? '' }, known.get(p.id)?.built_with ?? ''), h('span.bl-chips', orders.map((x) => keyChip(x, ctx.open))));
@@ -236,7 +236,7 @@ export function reviewPage(model, ctx) {
     h('div.bl-tiles',
       tile('Scenarios met', `${metOrAccepted} of ${vs.items.length}`, vs.needs.length ? `${vs.needs.length} need you` : vs.counts.none ? `${vs.counts.none} not checked` : 'none missed', vs.needs.length > 0),
       tile('Checks passed', rv.checks.length ? `${checked.passed} of ${checked.ran}` : 'None set', !rv.checks.length ? 'no commands ran' : checked.notRun ? `${checked.notRun} not run` : took(rv.checks.reduce((n, c) => n + c.ms, 0)), checked.failed > 0),
-      tile('Parts in source', rv.parts ? `${rv.parts.found} of ${rv.parts.total}` : 'No layout', rv.parts ? `${rv.parts.total - rv.parts.found} missing` : '', rv.parts && rv.parts.found < rv.parts.total),
+      tile('Drawing IDs in source', rv.parts ? `${rv.parts.found} of ${rv.parts.total}` : 'No layout', rv.parts ? `${rv.parts.total - rv.parts.found} IDs not located` : ''),
       rv.shots?.not_run
         ? tile('Screenshots', 'Not run', rv.shots.not_run, false)
         : tile('Screenshots', rv.shots ? `${rv.shots.ok} of ${rv.shots.total}` : 'No layout', rv.shots ? `${rv.shots.total - rv.shots.ok} missing` : '', rv.shots && rv.shots.ok < rv.shots.total),
@@ -260,8 +260,8 @@ export function reviewPane(model, ctx) {
         : failed ? `${plural(failed, 'check')} failed`
           : vs.finished ? (vs.counts.accepted ? 'Every scenario is met or accepted' : 'Every scenario is met')
             : rv.review?.verdict === 'fix' ? 'Checks pass, findings to fix'
-              : (rv.parts && rv.parts.found < rv.parts.total) || (rv.shots && rv.shots.ok < rv.shots.total) ? 'Checks pass, gaps remain'
-                : 'Checks pass, nothing missing';
+              : (rv.shots && rv.shots.ok < rv.shots.total) ? 'Checks pass, screenshot gaps remain'
+                : 'Checks pass';
   return [
     h('div.sec', h('div.sec-k', h('span', 'Review'), rv ? h('span.tag', relTime(rv.at)) : null), h('h3', title),
       h('p', live?.kind === 'review' ? 'The checks run in the repository, one after the other.' : unread ? 'Running the review again writes a new one.' : rv ? reviewHeadline(rv, ctx.s.view.record) : 'Build first, then review. The review runs the project’s own commands in its repository.')),

@@ -376,7 +376,7 @@ What each stage is given (the guides list it; `prompt.js` must match)
 - `ask`: adds `unit` (with the allowance and its basis) and `decided` (when there is anything): confirmed facts, each decision on the path with its chosen option or "open" and, under it, every option with its present cost (n, lo to hi) and which is thin and which chosen, the scenarios settled by convention, and the layout's screen names and routes.
 
 What the program adds, so the agent does not have to write it
-- Each rendered work order lists its screens with their routes and states, and its parts with "Give each part its id as its accessibility identifier." (Since lean orders, 2026-12-03, there is no separate "Check" section.)
+- Each rendered work order lists its screens with their routes and states, and its parts with stable IDs. Builders link verification to those IDs using the app’s accessibility conventions, including roles and labels for native controls.
 - The parts list of a layout includes ids that are not on nodes: nav items, tabs, sheets, alerts, alert actions, panes, and a row's `act`.
 
 Drawing (`src/core/wire.js`)

@@ -760,7 +760,7 @@ export function renderOrder(record, project = {}, orderId, opts = {}) {
       ...bullets(screenLines),
     ]),
     ...existingScreenEvidence(record, screens),
-    ...section('Parts', partLines.length ? ['Give each part its id as its accessibility identifier.', '', ...bullets(partLines)] : []),
+    ...section('Parts', partLines.length ? ['Use these part IDs to tie verification to the drawings. Identify each control by a stable identifier or by its accessible role and label.', '', ...bullets(partLines)] : []),
     ...studioOutput(record, project, order, { lean: true }),
     ...section('Do not build', dont.length ? [...bullets(dont), '', 'This list wins over the lines above.'] : []),
     ...section('Stop and ask a person when', bullets(order.stop)),
