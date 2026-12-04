@@ -35,10 +35,10 @@ function previewOf(record, decisionId, sel) {
 /**
  * specTree({ view, mode, factId, decisionId, sel, picks })
  * → { title, background: { lines, confirmed, total }, drawn, items, dropped, decided, total }
- * `items` alternate { type: 'given', key, text } and { type: 'scenario', key, id, when, then, ... } in path order.
+ * `items` alternate { type: 'given', key, id, ids, text, cur } (`id`: its first scenario, `ids`: all under it) and { type: 'scenario', key, id, when, then, ... } in path order.
  * `dropped`: decisions off the path that something has been said about, so nothing said is lost from sight.
  */
-export function specTree({ view, mode, factId = null, decisionId = null, sel = null, picks = {} }) {
+export function specTree({ view, mode, factId = null, decisionId = null, givenId = null, sel = null, picks = {} }) {
   const record = view.record;
   const base = view.path;
   const current = mode === 'decision' ? decisionId : null;
@@ -53,8 +53,10 @@ export function specTree({ view, mode, factId = null, decisionId = null, sel = n
       last = d.given;
       const n = seen.get(d.given) ?? 0;
       seen.set(d.given, n + 1);
-      items.push({ type: 'given', key: `g:${n}:${d.given}`, text: safe(() => R.given(preview, d), d.given) });
+      // named by the first scenario under it: what a Given is, is where those scenarios start
+      items.push({ type: 'given', key: `g:${n}:${d.given}`, id: d.id, ids: [], text: safe(() => R.given(preview, d), d.given), cur: mode === 'given' && givenId === d.id });
     }
+    items.findLast((x) => x.type === 'given').ids.push(d.id);
     const chosen = record.choices[d.id]?.option ?? null;
     const cur = current === d.id;
     const pick = cur && sel ? sel : preview.choices[d.id]?.option ?? null;

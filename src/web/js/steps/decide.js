@@ -24,6 +24,8 @@ import { toggleTargetByIndex } from '../targets/picker.js';
 import { chooseMode, decisionCanvas } from '../decide/canvas.js';
 import { lineInspector, settledCanvas, settledLines } from '../decide/settled.js';
 import { createSpecTree } from '../decide/spectree.js';
+import { givenOf, givenRuns } from '../decide/given-model.js';
+import { givenCanvas, givenThreads } from '../decide/given.js';
 
 const STAGES = ['facts', 'decisions'];
 const running = (state, stages = STAGES) => state?.job?.state === 'running' && stages.includes(state.job.stage);
@@ -53,7 +55,7 @@ export default {
     const { left, center, right, state, actions, frame } = ctx;
 
     // ---------- what the person is looking at ----------
-    const ui = { view: 'auto', factId: null, picks: {}, decisionId: null, sel: null, thread: null, line: null };
+    const ui = { view: 'auto', factId: null, picks: {}, decisionId: null, givenId: null, sel: null, thread: null, line: null };
     let settling = null;      // { skip() } while a choice settles in
     let canvasKey = '';
     let current = null;
@@ -77,7 +79,7 @@ export default {
       ui, frame, actions, state,
       view, record, settings, seat, look, kits: () => S().kits,
       repaint: () => paint(true),
-      openFact, pickAnswer, factPrimary, askFact, deferFact, confirmAssumedFact, continueFromFacts, openThread, openLine, selectOption, choose, commitOption, commentOn,
+      openFact, openDecision, openGiven, pickAnswer, factPrimary, askFact, deferFact, confirmAssumedFact, continueFromFacts, openThread, openLine, selectOption, choose, commitOption, commentOn,
       pinning: () => pins.on,
       drafting: (id) => draftingOn(frame, record(), id),
       repriceLine: (line, cost) => repriceDialog(actions, { id: line.id, title: line.text }, null, cost, settings().unit ?? 'days'),
@@ -87,7 +89,7 @@ export default {
     // ---------- panes ----------
     const outline = h('div.pane-b.dc-outline');
     const foot = h('div.pane-f.dc-lfoot');
-    const tree = createSpecTree({ host: outline, openFact, openDecision, openSettled });
+    const tree = createSpecTree({ host: outline, openFact, openDecision, openGiven, openSettled });
     left.append(h('div.pane-h', h('h2', 'Spec'), h('p', 'Builds as you choose')), outline, tree.count, foot);
 
     const wrap = h('div.dc-wrap');
@@ -98,7 +100,7 @@ export default {
     frame.onCleanup(() => { disposed = true; current?.player.destroy(); });
     // the facts, the decisions and what is settled zoom as the Layout board does
     const zoom = canvasZoom({ canvas, content: wrap });
-    const zooms = (m) => ['facts', 'decision', 'settled', 'done'].includes(m);
+    const zooms = (m) => ['facts', 'decision', 'given', 'settled', 'done'].includes(m);
     frame.onCleanup(() => zoom.destroy());
     frame.onCleanup(zoom.keys(() => {
       if (!zooms(mode())) return false;
@@ -127,6 +129,7 @@ export default {
       if (!v.has.decisions) return running(S(), ['decisions']) ? 'running' : 'nodecisions';
       if (ui.view === 'settled') return 'settled';
       if (ui.view === 'decision' && decisionById(ui.decisionId)) return 'decision';
+      if (ui.view === 'given' && givenOf(v, ui.givenId)) return 'given';
       const open = firstOpen(null);
       if (open) { ui.decisionId = open.id; ui.view = 'decision'; return 'decision'; }
       return 'done';
@@ -149,10 +152,10 @@ export default {
       if (settling) return;
       const s = S();
       const job = ['running', 'nofacts', 'nodecisions'].includes(m) ? s.job : null;
-      const key = [m, ui.factId, ui.decisionId, m === 'facts' ? JSON.stringify(ui.picks) : '', s.feature?.record?.updated, seat(), job?.state, job?.stage, ui.line].join('|');
+      const key = [m, ui.factId, ui.decisionId, m === 'facts' ? JSON.stringify(ui.picks) : '', s.feature?.record?.updated, seat(), job?.state, job?.stage, ui.line, ui.givenId].join('|');
       if (key === canvasKey && !force) return;
       const prev = canvasKey.split('|');
-      const moved = prev[0] !== m || (m === 'decision' && prev[2] !== ui.decisionId) || (m === 'facts' && prev[1] !== String(ui.factId));
+      const moved = prev[0] !== m || (m === 'decision' && prev[2] !== ui.decisionId) || (m === 'facts' && prev[1] !== String(ui.factId)) || (m === 'given' && prev[9] !== String(ui.givenId));
       canvasKey = key;
       const keep = { top: canvas.scrollTop, left: canvas.scrollLeft };
       const shown = !moved ? current?.entries : null;
@@ -191,6 +194,14 @@ export default {
           }
         }
         applySel();
+        return;
+      }
+      if (m === 'given') {
+        clear(wrap, givenCanvas(env, givenOf(view(), ui.givenId)).el);
+        if (moved) {
+          canvas.scrollTop = 0; canvas.scrollLeft = 0;
+          if (!reducedMotion()) wrap.querySelectorAll('.dc-dh, .dc-gv-card, .dc-gv-rest, .dc-gv-list > li').forEach((el, i) => el.animate?.([{ opacity: 0, transform: 'translateY(10px)', filter: 'blur(6px)' }, { opacity: 1, transform: 'none', filter: 'blur(0)' }], { duration: 520, delay: i * 45, easing: 'cubic-bezier(.22,1,.36,1)', fill: 'backwards' }));
+        } else Object.assign(canvas, { scrollTop: keep.top });
         return;
       }
       if (m === 'settled') { clear(wrap, settledCanvas(env)); if (!moved) canvas.scrollTop = keep.top; return; }
@@ -290,7 +301,7 @@ export default {
       tree.paint({
         view: v, mode: m, picks: ui.picks, factsDone: factsDone(), settled: settledLines(v.record),
         factId: m === 'facts' ? currentFact(env)?.id : null,
-        decisionId: ui.decisionId, sel: settling ? settling.pick : ui.sel, // while a choice settles, the pick stays tried on until it is stored
+        decisionId: ui.decisionId, givenId: m === 'given' ? ui.givenId : null, sel: settling ? settling.pick : ui.sel, // while a choice settles, the pick stays tried on until it is stored
       });
     }
     function openSettled() { ui.view = 'settled'; ui.line = null; ui.thread = null; paint(); }
@@ -328,8 +339,8 @@ export default {
       clear(dock,
         m === 'decision' ? h('button.btn.quiet.sm', { type: 'button', title: 'Play this decision out again (R)', onclick: replay }, icon('replay'), h('span.dc-dock-l', 'Replay')) : null,
         m === 'decision' ? skipButton : null,
-        ['decision', 'facts', 'settled', 'done'].includes(m) ? h('button.btn.quiet.sm', { type: 'button', title: ['decision', 'done'].includes(m) ? 'Comment on part of what is here (C)' : 'Comment on what is selected (C)', data: { cpToggle: '' }, onclick: commentKey }, icon('plus'), h('span.dc-dock-l', 'Comment')) : null,
-        ['decision', 'facts', 'settled', 'done'].includes(m) ? h('i.dc-dsep') : null,
+        ['decision', 'given', 'facts', 'settled', 'done'].includes(m) ? h('button.btn.quiet.sm', { type: 'button', title: ['decision', 'given', 'done'].includes(m) ? 'Comment on part of what is here (C)' : 'Comment on what is selected (C)', data: { cpToggle: '' }, onclick: commentKey }, icon('plus'), h('span.dc-dock-l', 'Comment')) : null,
+        ['decision', 'given', 'facts', 'settled', 'done'].includes(m) ? h('i.dc-dsep') : null,
         zooms(m) ? zoom.el : null,
         zooms(m) ? h('i.dc-dsep') : null,
         chip,
@@ -345,7 +356,7 @@ export default {
       const selected = m === 'decision' ? current?.entries.find((entry) => entry.key === ui.sel) : null;
       frame.preview?.(selected && !selected.thread ? { decision: ui.decisionId, option: ui.sel } : null);
       const s = S();
-      const key = [m, ui.factId, ui.decisionId, ui.sel, ui.thread, ui.line].join('|');
+      const key = [m, ui.factId, ui.decisionId, ui.sel, ui.thread, ui.line, ui.givenId].join('|');
       const same = key === rightKey;
       right.classList.toggle('quiet', same);
       rightKey = key;
@@ -368,6 +379,8 @@ export default {
         const d = decisionById(ui.decisionId);
         const o = d?.options.find((x) => x.id === ui.sel);
         clear(right, selected?.thread ? draftInspector(d, selected) : o ? optionInspector(d, o) : decisionInspector(d));
+      } else if (m === 'given') {
+        clear(right, givenInspector(givenOf(view(), ui.givenId)));
       } else if (m === 'settled') {
         const line = ui.line && look().settled(ui.line);
         clear(right, line ? [...lineInspector(env, line), h('div.sec-act', h('button.btn.wide', { type: 'button', onclick: () => { ui.line = null; paint(); } }, 'Close'))] : settledOverview());
@@ -386,7 +399,7 @@ export default {
         h('div.sec', h('div.sec-k', 'Decide'), h('h3', 'Facts first, then every Then'),
           h('p', 'The facts are about the situation: who it is for, what should change, what data it can use, where it ships. Nothing is drawn for them.'),
           h('p', 'Then each decision plays out on the canvas as its Given, its When and every Then, each drawn as a wireframe with what it costs. You choose. What you choose adds up against the allowance.')),
-        h('div.sec', { style: { '--d': 1 } }, h('h4', 'Keys'), h('ul.kv', h('li', h('b', '1 to 9'), ' picks an answer or previews an option'), h('li', h('b', 'Enter'), ' confirms'), h('li', h('b', 'Space'), ' skips playback'), h('li', h('b', 'R'), ' replays the decision'), h('li', h('b', '↑ ↓'), ' moves between decisions'), h('li', h('b', 'C'), ' comments on a part of the canvas, or on what is selected'))),
+        h('div.sec', { style: { '--d': 1 } }, h('h4', 'Keys'), h('ul.kv', h('li', h('b', '1 to 9'), ' picks an answer or previews an option'), h('li', h('b', 'Enter'), ' confirms'), h('li', h('b', 'Space'), ' skips playback'), h('li', h('b', 'R'), ' replays the decision'), h('li', h('b', '↑ ↓'), ' moves between the Givens and decisions'), h('li', h('b', 'C'), ' comments on a part of the canvas, or on what is selected'))),
       ];
     }
 
@@ -396,12 +409,12 @@ export default {
         h('ul.dc-ready', lines.map((l) => h(`li${l.pass ? '.ok' : ''}`, h('i.dc-st', { data: { s: l.pass ? 'done' : 'open' } }), h('span', h('b', l.label), h('small', openDetail(view(), l)))))));
     }
 
-    function commentsSection(list, on, about, d = 3, key = true) {
+    function commentsSection(list, on, about, d = 3, key = true, pin = undefined) {
       return h('div.sec', { style: { '--d': d } },
         h('h4', list.length ? `Comments (${openOnes(list).length} open)` : 'Comments'),
         list.length ? h('div.dc-tl', list.map((c) => h('button.dc-tli', { type: 'button', onclick: () => openThread(c.id) },
           h('b', c.text), h('span', `${c.author}, ${seatName(c.seat).toLowerCase()} · ${stateWord(c).toLowerCase()}${c.pin ? ` · at “${c.pin.label}”` : ''}${c.versions.length ? ` · ${plural(c.versions.length, 'version')}` : ''}`)))) : h('p', 'None yet. Comments sit on the part they are about, and settle when product and engineering back the same outcome.'),
-        h('button.btn.sm', { type: 'button', style: { marginTop: '10px' }, onclick: () => commentOn(on, about) }, icon('plus'), 'Comment', key ? h('kbd', 'C') : null));
+        h('button.btn.sm', { type: 'button', style: { marginTop: '10px' }, onclick: () => commentOn(on, about, 'question', pin) }, icon('plus'), 'Comment', key ? h('kbd', 'C') : null));
     }
 
     function decisionInspector(d) {
@@ -430,6 +443,34 @@ export default {
         decisionEngineeringSection(env, d, 2),
         commentsSection(threadsOfDecision(rec, d.id), { kind: 'decision', ref: d.id }, d.title, 3, false),
         h('div.sec-act', how.kind === 'propose' ? h('small', `${how.why} Picks go in as versions.`) : h('small', `Press 1 to ${Math.min(ways.length, 9)} to preview. Press Enter to choose, or double-click an option.`)),
+      ];
+    }
+
+    // A comment from the inspector sits on the Given's words, as a pin on them would.
+    const GIVEN_PIN = { x: 0.5, y: 0.5, label: 'The Given, as written', at: 'given' };
+
+    function givenInspector(g) {
+      if (!g) return explainer();
+      const rec = record();
+      const rests = [...g.sources, ...g.because.map((b) => ({ kind: 'decision', id: b.id, label: 'Earlier choice', question: b.title, answer: b.option, state: 'chosen' }))];
+      const first = g.scenarios[0];
+      return [
+        h('div.sec', h('div.sec-k', h('span', `Given ${g.n} of ${g.of}`), h('span.tag', plural(g.scenarios.length, 'scenario'))),
+          h('h3', g.scenarios.length === 1 ? 'Where this scenario starts' : 'Where these scenarios start'),
+          h('pre.gkb.dc-gwt', h('b', 'Given '), g.text),
+          g.original !== g.text ? h('p', h('b', 'First written: '), g.original) : null,
+          h('p', 'Nobody chooses a Given. It follows from the facts and from what was chosen before. To change it, change what it rests on, or comment on its words.')),
+        h('div.sec', { style: { '--d': 1 } }, h('h4', 'What it rests on'),
+          rests.length
+            ? h('div.dc-ways', rests.map((x) => h('button.dc-way', { type: 'button', onclick: () => (x.kind === 'fact' ? openFact(x.id) : openDecision(x.id)) },
+              h('i.num', x.kind === 'fact' ? 'F' : 'D'), h('span', h('b', x.answer || 'Not answered'), h('small', `${x.label}: ${x.question}`)), h('em', x.state === 'proposed' ? 'not confirmed' : x.state))))
+            : h('p', 'No fact or earlier choice wrote these words. The agent wrote them with the decision.')),
+        h('div.sec', { style: { '--d': 2 } }, h('h4', `${plural(g.scenarios.length, 'scenario')} from here`),
+          h('div.dc-ways', g.scenarios.map((x, j) => h('button.dc-way', { type: 'button', onclick: () => openDecision(x.id) },
+            h('i.num', String(view().path.findIndex((d) => d.id === x.id) + 1)), h('span', h('b', x.title), h('small', x.chosen ? `Chosen: ${x.chosen}` : `When ${x.when}`)), h('em', x.chosen ? 'decided' : 'open'))))),
+        commentsSection(givenThreads(rec, g), { kind: 'decision', ref: g.id }, `The Given: ${g.text}`, 3, true, GIVEN_PIN),
+        h('div.sec-act.dc-gv-act', h('small', 'Press Enter to open the first scenario.'),
+          first ? h('button.btn.pri', { type: 'button', onclick: () => openDecision(first.id) }, 'Open the first scenario', h('kbd', 'Enter')) : null),
       ];
     }
 
@@ -531,6 +572,14 @@ export default {
     function openDecision(id) {
       if (!factsDone()) { toast('Answer or defer the facts first. No decision opens while a fact is pending.', { quiet: true }); return; }
       ui.view = 'decision'; ui.decisionId = id; ui.sel = null; ui.thread = null;
+      paint();
+    }
+    function openGiven(id) {
+      if (!factsDone()) { toast('Answer or defer the facts first. No decision opens while a fact is pending.', { quiet: true }); return; }
+      const g = givenOf(view(), id);
+      if (!g) return;
+      current?.player.stop();
+      ui.view = 'given'; ui.givenId = g.id; ui.sel = null; ui.thread = null;
       paint();
     }
     function openLine(id) { ui.view = 'settled'; ui.line = ui.line === id ? null : id; ui.thread = null; paint(true); }
@@ -717,14 +766,15 @@ export default {
       if (ok) { openThread(cid); toast('Proposed as a version. It becomes the choice when both seats back it.'); }
     }
 
-    async function commentOn(on, about, kind = 'question') {
-      const id = await compose(actions, { on, about, kind });
+    async function commentOn(on, about, kind = 'question', pin = undefined) {
+      const id = await compose(actions, { on, about, kind, pin });
       if (id) openThread(id);
     }
     function commentSelected() {
       const m = mode();
       if (m === 'facts') { const f = currentFact(env); if (f) commentOn({ kind: 'fact', ref: f.id }, f.q); return; }
       if (m === 'settled') { const l = ui.line && look().settled(ui.line); if (l) commentOn({ kind: 'decision', ref: l.id }, l.text, 'requirement'); else toast('Pick a line first, or press Disagree on it.', { quiet: true }); return; }
+      if (m === 'given') { const g = givenOf(view(), ui.givenId); if (g) commentOn({ kind: 'decision', ref: g.id }, `The Given: ${g.text}`, 'question', GIVEN_PIN); return; }
       if (m === 'decision') {
         const d = decisionById(ui.decisionId);
         const o = d?.options.find((x) => x.id === ui.sel);
@@ -779,7 +829,8 @@ export default {
         const focused = t?.closest?.('.dc-opt')?.dataset.o;
         if (focused && !ui.sel) selectOption(focused);
         else if (ui.sel) commitOption(ui.sel);
-      } else if (m === 'done') frame.go('scope');
+      } else if (m === 'given') { const g = givenOf(view(), ui.givenId); if (g) openDecision(g.id); }
+      else if (m === 'done') frame.go('scope');
     }));
     const skipSpace = (e) => {
       if (e.key !== ' ' || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey ||
@@ -795,11 +846,14 @@ export default {
       const j = i < 0 ? (dir > 0 ? 0 : entries.length - 1) : Math.max(0, Math.min(entries.length - 1, i + dir));
       if (entries[j]) selectOption(entries[j].key);
     };
+    // the lines of the spec in order: each Given, then the decisions that start from it
     const moveDecision = (dir) => {
-      const path = view().path;
-      const i = path.findIndex((d) => d.id === ui.decisionId);
-      const next = path[i + dir];
-      if (next) openDecision(next.id);
+      const lines = givenRuns(view()).flatMap((r) => [{ given: r.id }, ...r.ids.map((id) => ({ id }))]);
+      const m = mode();
+      const i = lines.findIndex((l) => (m === 'given' ? l.given === ui.givenId : l.id === ui.decisionId));
+      const next = lines[i < 0 ? 0 : i + dir];
+      if (next?.given) openGiven(next.given);
+      else if (next) openDecision(next.id);
     };
     const moveFact = (dir) => {
       const f = currentFact(env);

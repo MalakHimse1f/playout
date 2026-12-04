@@ -23,7 +23,9 @@
 
 /* the Given a run of scenarios shares */
 .spt-given { margin-top: 9px; }
-.spt-given p { font: 400 12px/1.45 var(--mono); color: var(--t2); padding: 5px 8px 3px 46px; text-indent: -38px; }
+/* a Given opens like a When: the same row, its words hung under the word Given, no dot of its own */
+.spt-given .spt-row.spt-grow { padding: 5px 8px 4px 46px; text-indent: -38px; }
+.spt-given .spt-row.spt-grow.on .spt-gt { color: var(--ink); }
 .spt-gt { border-radius: 3px; padding: 0 2px; margin-left: -2px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .spt-given.spt-changed .spt-gt { animation: spt-rewrite 1.6s var(--soft); }
 @keyframes spt-rewrite { 0%, 30% { background: var(--ink); color: var(--paper); } 100% { background: transparent; } }
@@ -74,6 +76,6 @@
   .spt-dot[data-s="cur"]::after, .spt-given.spt-changed .spt-gt, .spt-n.spt-landed .spt-dot { animation: none; }
 }
 @media (pointer: coarse) {
-  .spt-row { padding-top: 11px; padding-bottom: 11px; }
+  .spt-row, .spt-given .spt-row.spt-grow { padding-top: 11px; padding-bottom: 11px; }
   .spt-dot { top: 14px; }
 }

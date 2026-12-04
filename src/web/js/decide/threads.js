@@ -30,9 +30,9 @@ export function badge(list, { onclick, title } = {}) {
 
 /**
  * Asks for a comment and posts it. Resolves with the new comment's id, or null.
- * `on`: { kind, ref }. `about`: what the person is commenting on, in words.
+ * `on`: { kind, ref }. `about`: what the person is commenting on, in words. `pin`: the words it sits on, if any.
  */
-export async function compose(actions, { on, about, kind = 'question', placeholder }) {
+export async function compose(actions, { on, about, kind = 'question', placeholder, pin }) {
   let picked = kind;
   const text = h('textarea.ta', { attrs: { 'aria-label': 'Comment', rows: 4, placeholder: placeholder ?? 'Say what you would change, or ask.' } });
   const kinds = h('div.seg', { attrs: { role: 'radiogroup', 'aria-label': 'Kind' } }, Object.keys(COMMENT_KIND).map((k) => {
@@ -55,7 +55,7 @@ export async function compose(actions, { on, about, kind = 'question', placehold
   });
   requestAnimationFrame(() => text.focus());
   if (!value) return null;
-  const record = await actions.applyOp('comment', { on, kind: value.kind, text: value.text });
+  const record = await actions.applyOp('comment', { on, kind: value.kind, text: value.text, ...(pin ? { pin } : {}) });
   if (!record) return null;
   return record.comments.at(-1)?.id ?? null;
 }

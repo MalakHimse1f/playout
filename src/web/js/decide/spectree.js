@@ -23,11 +23,12 @@ function setBadge(el, node) {
 }
 
 /**
- * createSpecTree({ host, openFact(id), openDecision(id), openSettled() }) → { count, paint(data) }
- * `data`: { view, mode, factId, decisionId, sel, picks, factsDone, settled: { all, scenarios, rules } }
+ * createSpecTree({ host, openFact(id), openDecision(id), openGiven(id), openSettled() }) → { count, paint(data) }
+ * `data`: { view, mode, factId, decisionId, givenId, sel, picks, factsDone, settled: { all, scenarios, rules } }
+ * A Given is opened by its first scenario's id.
  * `count`: the "N of M scenarios decided" meter, placed by the caller under the tree.
  */
-export function createSpecTree({ host, openFact, openDecision, openSettled }) {
+export function createSpecTree({ host, openFact, openDecision, openGiven, openSettled }) {
   host.classList.add('spt-tree');
   const countText = h('span');
   const bar = h('i');
@@ -70,8 +71,19 @@ export function createSpecTree({ host, openFact, openDecision, openSettled }) {
       },
     },
     given: {
-      make: () => line('.spt-given', h('p', word('Given'), ' ', h('span.spt-gt'))),
-      fill: (el, x) => { el.querySelector('.spt-gt').textContent = x.text; },
+      make() {
+        const el = line('.spt-given', h('button.spt-row.spt-grow', { type: 'button', onclick: opens(() => openGiven(el.dataset.g)) }, h('span.spt-body', word('Given'), ' ', h('span.spt-gt'))));
+        return el;
+      },
+      fill(el, x) {
+        el.dataset.g = x.id;
+        const button = el.querySelector('.spt-row');
+        el.querySelector('.spt-gt').textContent = x.text;
+        button.title = `Where ${x.ids.length === 1 ? 'this scenario starts' : `these ${x.ids.length} scenarios start`}. Open it.`;
+        button.classList.toggle('on', x.cur);
+        button.setAttribute('aria-current', x.cur ? 'step' : 'false');
+        setBadge(el, badge(x.threads));
+      },
     },
     scenario: {
       make(x) {
@@ -136,7 +148,8 @@ export function createSpecTree({ host, openFact, openDecision, openSettled }) {
       out.push({ k: 'wait', kind: 'note', text: data.factsDone ? 'The scenarios appear here once the decisions are drawn.' : 'The scenarios start once the facts are confirmed.' });
       return out;
     }
-    out.push(...tree.items.map((x) => ({ ...x, k: x.key, kind: x.type, threads: x.type === 'scenario' ? threadsOfDecision(record, x.id) : undefined })));
+    const onGiven = (ids) => (record.comments ?? []).filter((c) => c.on.kind === 'decision' && ids.includes(c.on.ref) && c.pin?.at === 'given');
+    out.push(...tree.items.map((x) => ({ ...x, k: x.key, kind: x.type, threads: x.type === 'scenario' ? threadsOfDecision(record, x.id) : onGiven(x.ids) })));
     if (tree.dropped.length) {
       out.push({ k: 'h:off', kind: 'head', text: 'Not on the path' });
       out.push(...tree.dropped.map((x) => ({ ...x, k: x.key, kind: 'dropped', threads: threadsOfDecision(record, x.id) })));
