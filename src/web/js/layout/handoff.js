@@ -7,7 +7,7 @@ import { api } from '../api.js';
 import { getState } from '../state.js';
 import { disclosure } from '../controls.js';
 import { jumpForReadyCheck } from '../frame.js';
-import { departureDialog } from '../settings/playbook.js';
+import { departureDialog, departureRequests } from '../settings/playbook.js';
 import { acceptSliceDialog } from '../settings/profile.js';
 import { isSingle } from '/core/single-slice.js';
 import { clear, dialog, h, icon, modKey, plural, relTime, seatName, toast } from '../ui.js';
@@ -182,12 +182,8 @@ export function createSide({ ctx, el, onComment, onSendBack, onExport, acts }) {
         h('a.lk', { href: `/p/${encodeURIComponent(ctx.frame.projectId)}/settings/profile` }, 'Open Project profile'));
     }
     if (!handoff && ['product', 'engineering', 'lead'].includes(seat)) {
+      parts.push(...departureRequests(ctx, record, seat));
       parts.push(h('button.btn.sm', { type: 'button', onclick: () => departureDialog(ctx) }, 'Request to skip a step'));
-      for (const request of record.departures ?? []) {
-        if (request.status !== 'pending') continue;
-        const step = { layout: 'Layout', scope: 'Scope', backlog: 'Backlog' }[request.step] ?? 'a step';
-        parts.push(h('p', h('b', `Request to skip ${step} is awaiting approval. `), request.reason));
-      }
     }
     if (handoff && openComments) parts.push(h('p', h('b', `${plural(openComments, 'comment')} open. `), h('button.lk', { type: 'button', onclick: () => onComment(record.comments.find((c) => c.state === 'open')) }, 'Read it in the spec')));
     if (view.scenarios[1].length) {
