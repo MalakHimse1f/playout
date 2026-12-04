@@ -123,7 +123,7 @@ function pickerPanel({ providers, value, inherit, off, label, commit, close }) {
         p.compatibility && p.compatibility.status !== 'supported' && p.compatibility.status !== 'unknown' ? h('i.agp-warn', { title: p.compatibility.message ?? '' }, '!') : null));
     }
     if (!providers) rows.push(h('div.agp-wait', h('i.skel'), h('i.skel')));
-    else if (!ready.length) rows.push(h('p.agp-none', 'No agent runs on this computer yet. Install Claude Code or Codex and sign in, then reload.'));
+    else if (!ready.length) rows.push(h('p.agp-none', 'No agent runs on this computer yet. Install Claude Code or Codex and sign in, then restart Playout. This page catches up by itself.'));
     if (absent.length) rows.push(h('p.agp-foot', h('b', 'Not set up here'), absent.map((p) => providerName(p)).join(', ')));
     side.replaceChildren(...rows);
   }

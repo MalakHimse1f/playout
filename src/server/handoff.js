@@ -36,7 +36,7 @@ async function handoff(req, helpers) {
   const jobs = helpers.runningOf({ project: params.p, feature: featureId });
   // Updates that arrived since the last look count as where the item stands.
   if (!jobs.length) {
-    try { if (takeUpdates(dir, featureId)) helpers.announce(dir, params.p, featureId, 'An outside agent'); } catch { /* read below as it is */ }
+    try { const took = takeUpdates(dir, featureId); if (took) helpers.announce(dir, params.p, featureId, took.by); } catch { /* read below as it is */ }
   }
 
   let where = null;

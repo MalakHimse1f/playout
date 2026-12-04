@@ -162,9 +162,9 @@ export function updatedNote(by) {
   note(byWords(by));
 }
 
+// No words for an open dialog or popover: a note would sit over it, and the change lands with its own note on close.
 const WAIT_WORDS = {
   typing: 'New changes show when you leave this field.',
-  open: 'New changes show when you close this.',
   selecting: 'New changes show when you clear the selection.',
 };
 
@@ -201,8 +201,8 @@ function attempt() {
     retry ??= setInterval(attempt, 700);
     // Say so only when it has waited a moment: a short press or a quick blur needs no note.
     if (why && WAIT_WORDS[why] && waitingSince && Date.now() - waitingSince > 1000 && noteKind !== 'lost') note(WAIT_WORDS[why], { kind: 'wait', ms: 0 });
-    if (reloadWanted && !waiting.size && noteKind !== 'lost' && noteKind !== 'wait') {
-      note(why === 'open' ? 'A newer Playout opens when you close this.' : 'A newer Playout opens when you finish typing.', { kind: 'wait', ms: 0 });
+    if (reloadWanted && !waiting.size && why !== 'open' && (why === 'typing' || unsaved()) && noteKind !== 'lost' && noteKind !== 'wait') {
+      note('A newer Playout opens when what you typed is sent or cleared.', { kind: 'wait', ms: 0 });
     }
   }
 }

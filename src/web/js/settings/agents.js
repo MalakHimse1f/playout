@@ -150,8 +150,8 @@ export function agentsSection(ctx) {
         h('span', p.available ? `${RATING[p.compatibility?.status ?? 'unknown']}${p.version ? ` · v${p.version}` : ''}` : p.runs === false ? 'Not ported to Playout yet' : 'Not installed'),
         p.compatibility?.message ? h('small', p.compatibility.message) : !p.available && p.note ? h('small', p.note) : null));
     repaint(machine, !ctx.providers() ? [h('div.skel.ag-skel'), h('div.skel.ag-skel')]
-      : !list.length ? note('Nothing was found. Install Claude Code or Codex, sign in, then reload.', 'agent')
-        : [h('div.ag-ready', ready.length ? ready.map(card) : note('No agent runs here yet. Install Claude Code or Codex and sign in, then reload.', 'agent')),
+      : !list.length ? note('Nothing was found. Install Claude Code or Codex, sign in, then restart Playout. This page catches up by itself.', 'agent')
+        : [h('div.ag-ready', ready.length ? ready.map(card) : note('No agent runs here yet. Install Claude Code or Codex and sign in, then restart Playout. This page catches up by itself.', 'agent')),
           absent.length ? disclosure({ key: 'ag-absent', cls: 'ag-absent', open: absentOpen, onToggle: (open) => { absentOpen = open; },
             summary: `${absent.length} more harness${absent.length === 1 ? ' is' : 'es are'} not set up on this computer: ${absent.map((p) => providerName(p)).join(', ')}`,
             body: h('div.ag-ready.dim', absent.map(card)) }) : null]);

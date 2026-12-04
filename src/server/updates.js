@@ -80,7 +80,7 @@ function changedAt(lines, orderId) {
 
 /**
  * Takes every new update for one feature into its record. Returns null when there was none, else
- * { record, taken: [entry] }. Do not call it while a build of the feature runs: the build writes the record too.
+ * { record, taken: [entry], by }, where `by` names who sent them all, or is 'An outside agent' when they differ. Do not call it while a build of the feature runs: the build writes the record too.
  */
 export function takeUpdates(projectDir, featureId, { at = new Date().toISOString() } = {}) {
   const files = readUpdates(projectDir);
@@ -105,7 +105,8 @@ export function takeUpdates(projectDir, featureId, { at = new Date().toISOString
       Promise.resolve().then(() => hook({ projectDir, featureId, record, update: { id: update.id, ...entry } })).catch(() => {});
     }
   }
-  return { record, taken: taken.map((t) => t.entry) };
+  const senders = new Set(taken.map((t) => t.update.by || 'An outside agent'));
+  return { record, taken: taken.map((t) => t.entry), by: senders.size === 1 ? [...senders][0] : 'An outside agent' };
 }
 
 // ---------- while Playout runs ----------
@@ -114,7 +115,7 @@ export function takeUpdates(projectDir, featureId, { at = new Date().toISOString
 const WATCH_MS = 15_000;
 
 /**
- * Looks at every project's update folder when its files change, and every few seconds besides. When a file name is
+ * Looks at every project's update folder when its files change, and every 15 seconds besides. When a file name is
  * new there, the project's features take their updates in and everyone who has one open is told. A feature that is
  * being built waits for the build.
  */
@@ -130,7 +131,8 @@ export function watchUpdates(helpers, { every = WATCH_MS } = {}) {
       for (const { id } of listFeatures(dir)) {
         try {
           if (helpers.runningOf({ project, feature: id }).length) { waiting = true; continue; }
-          if (takeUpdates(dir, id)) helpers.announce(dir, project, id, 'An outside agent');
+          const took = takeUpdates(dir, id);
+          if (took) helpers.announce(dir, project, id, took.by);
         } catch {
           // a feature that cannot be read is left as it is
         }

@@ -103,8 +103,8 @@ test('an outside agent\'s update is taken in at once, not at the next look', asy
   await wait(150);
   const order = readRecord(dir, f).stage.plan.orders[0].id;
   const started = Date.now();
-  writeUpdate(dir, { order, status: 'blocked', why: 'The key is missing.' }); // what `playout update` writes
-  const told = await stream.until((events) => events.find((e) => e.event === 'record' && e.data.by === 'An outside agent'), 'the update');
+  writeUpdate(dir, { order, status: 'blocked', why: 'The key is missing.', by: 'Codex' }); // what `playout update` writes
+  const told = await stream.until((events) => events.find((e) => e.event === 'record' && e.data.by === 'Codex'), 'the update, named by its sender');
   assert.ok(Date.now() - started < 5000, 'well before the safety look every 15 seconds');
   assert.equal(told.data.feature, f);
 });
