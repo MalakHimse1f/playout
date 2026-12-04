@@ -9,8 +9,8 @@ Keep the part’s readable name and its existing selection and highlighting. Rem
 ## Definition of done
 
 ```gherkin
-Scenario: Inspect a part,a selected frame has named parts with internal IDs and kinds,the user reads or selects a part in the inspector,the default row shows a readable name without the internal ID and kind, and selection highlights the right part
-  Given undefined
-  When undefined
-  Then undefined
+Scenario: Inspect a part
+  Given a selected frame has named parts with internal IDs and kinds
+  When the user reads or selects a part in the inspector
+  Then the default row shows a readable name without the internal ID and kind, and selection highlights the right part
 ```

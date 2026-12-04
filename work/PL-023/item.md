@@ -18,8 +18,8 @@ The walk-through pairs the built screen with its wireframe and names the scenari
 ## Definition of done
 
 ```gherkin
-Scenario: Sign off after review,the reviewer has compared the built scenarios with their wireframes,they accept the slice,its sign-off is recorded and visible
-  Given undefined
-  When undefined
-  Then undefined
+Scenario: Sign off after review
+  Given the reviewer has compared the built scenarios with their wireframes
+  When they accept the slice
+  Then its sign-off is recorded and visible
 ```

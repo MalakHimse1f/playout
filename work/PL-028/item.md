@@ -20,8 +20,8 @@ Outcomes displays the measures alongside the existing slice information. Each me
 ## Definition of done
 
 ```gherkin
-Scenario: Check reported measures,a slice has review, merge and linked bug evidence in the chosen sources,the user checks Outcomes,review wait, merged spend and bug causes agree with the source records
-  Given undefined
-  When undefined
-  Then undefined
+Scenario: Check reported measures
+  Given a slice has review, merge and linked bug evidence in the chosen sources
+  When the user checks Outcomes
+  Then review wait, merged spend and bug causes agree with the source records
 ```

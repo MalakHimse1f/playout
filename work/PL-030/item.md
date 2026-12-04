@@ -20,8 +20,8 @@ The export makes its destinations clear. The owner can see where each copy was w
 ## Definition of done
 
 ```gherkin
-Scenario: Confirm export destinations,a project has two code folders,the owner exports the interface profile,the reported destinations match the files written under the chosen policy
-  Given undefined
-  When undefined
-  Then undefined
+Scenario: Confirm export destinations
+  Given a project has two code folders
+  When the owner exports the interface profile
+  Then the reported destinations match the files written under the chosen policy
 ```

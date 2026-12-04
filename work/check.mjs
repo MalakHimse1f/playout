@@ -56,7 +56,10 @@ function hasScenario(section) {
   const blocks = section.split(fence + 'gherkin\n').slice(1);
   return blocks.some((block) => {
     const end = block.indexOf('\n' + fence);
-    return end !== -1 && /^Scenario: .+\n[ \t]+Given .+\n(?:[ \t]+And .+\n)*[ \t]+When .+\n(?:[ \t]+And .+\n)*[ \t]+Then .+/m.test(block.slice(0, end));
+    if (end === -1) return false;
+    const scenario = block.slice(0, end);
+    const placeholder = /^[ \t]+(?:Given|When|Then|And|But)\s+undefined\s*$/m;
+    return !placeholder.test(scenario) && /^Scenario: .+\n[ \t]+Given .+\n(?:[ \t]+And .+\n)*[ \t]+When .+\n(?:[ \t]+And .+\n)*[ \t]+Then .+/m.test(scenario);
   });
 }
 

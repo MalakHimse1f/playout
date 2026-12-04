@@ -20,8 +20,8 @@ The report stays visible at the top of its work order with its original wording.
 ## Definition of done
 
 ```gherkin
-Scenario: Handle an unmatched report,a wrong-line report does not match any line in its order,the owner handles it,the action and its outcome are visible against the original report
-  Given undefined
-  When undefined
-  Then undefined
+Scenario: Handle an unmatched report
+  Given a wrong-line report does not match any line in its order
+  When the owner handles it
+  Then the action and its outcome are visible against the original report
 ```

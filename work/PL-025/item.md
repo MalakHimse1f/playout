@@ -18,8 +18,8 @@ An option’s details put current behavior beside the proposed change. The suppo
 ## Definition of done
 
 ```gherkin
-Scenario: Understand the evidence,one option has supporting code evidence and another lacks it,the user opens their details,the first points to its evidence and the second states what is unknown
-  Given undefined
-  When undefined
-  Then undefined
+Scenario: Understand the evidence
+  Given one option has supporting code evidence and another lacks it
+  When the user opens their details
+  Then the first points to its evidence and the second states what is unknown
 ```

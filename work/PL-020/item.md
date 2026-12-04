@@ -9,8 +9,8 @@ Replace the unexplained Target pose label in the Layout pose picker with wording
 ## Definition of done
 
 ```gherkin
-Scenario: Open the pose picker,a device has a pose the feature ships in and another available pose,the user opens Pose,the picker explains which pose ships and both poses remain selectable
-  Given undefined
-  When undefined
-  Then undefined
+Scenario: Open the pose picker
+  Given a device has a pose the feature ships in and another available pose
+  When the user opens Pose
+  Then the picker explains which pose ships and both poses remain selectable
 ```

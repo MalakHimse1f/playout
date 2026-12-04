@@ -20,8 +20,8 @@ Build and Review continue to show check results. On a multi-folder project, the 
 ## Definition of done
 
 ```gherkin
-Scenario: Understand check coverage,a feature changes the second folder,the user opens Build or Review,the result identifies where applicable checks ran and makes uncovered folders apparent
-  Given undefined
-  When undefined
-  Then undefined
+Scenario: Understand check coverage
+  Given a feature changes the second folder
+  When the user opens Build or Review
+  Then the result identifies where applicable checks ran and makes uncovered folders apparent
 ```

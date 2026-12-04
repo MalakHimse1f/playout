@@ -18,8 +18,8 @@ The current drawing and alternatives are labeled. The versions stay in Layout so
 ## Definition of done
 
 ```gherkin
-Scenario: See alternatives,multiple arrangements were returned for a screen,the user reviews them,each one is distinguishable and shows the same screen and pose for comparison
-  Given undefined
-  When undefined
-  Then undefined
+Scenario: See alternatives
+  Given multiple arrangements were returned for a screen
+  When the user reviews them
+  Then each one is distinguishable and shows the same screen and pose for comparison
 ```

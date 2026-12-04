@@ -18,8 +18,8 @@ The deeper pass is optional and lets the user specify the agent count. The proje
 ## Definition of done
 
 ```gherkin
-Scenario: Compare estimate and actuals,a project has a deeper estimate and recorded usage from a completed slice,the user opens the project’s estimates,the estimate and actual time and cost are available for that project
-  Given undefined
-  When undefined
-  Then undefined
+Scenario: Compare estimate and actuals
+  Given a project has a deeper estimate and recorded usage from a completed slice
+  When the user opens the project’s estimates
+  Then the estimate and actual time and cost are available for that project
 ```

@@ -18,8 +18,8 @@ The Playbook entry indicates that it needs attention. Inside the section, the ex
 ## Definition of done
 
 ```gherkin
-Scenario: Clear the blocking state,the Playbook entry is marked because an input blocks saving,the user corrects the last blocking input,the marker clears and saving is available
-  Given undefined
-  When undefined
-  Then undefined
+Scenario: Clear the blocking state
+  Given the Playbook entry is marked because an input blocks saving
+  When the user corrects the last blocking input
+  Then the marker clears and saving is available
 ```

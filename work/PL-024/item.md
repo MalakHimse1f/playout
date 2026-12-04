@@ -18,8 +18,8 @@ The signed-off slice offers an action to begin the next round. The completed sli
 ## Definition of done
 
 ```gherkin
-Scenario: Record the outcome follow-up,the completed slice has an estimate and measured usage,the user views the result and sets a follow-up date,the estimate, actual time and tokens, and saved date are visible
-  Given undefined
-  When undefined
-  Then undefined
+Scenario: Record the outcome follow-up
+  Given the completed slice has an estimate and measured usage
+  When the user views the result and sets a follow-up date
+  Then the estimate, actual time and tokens, and saved date are visible
 ```
