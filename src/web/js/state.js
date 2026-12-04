@@ -264,6 +264,24 @@ const timers = {};     // what → the timer gathering events that arrive togeth
 const lastReply = {};  // what → the text of the reply last applied, so an unchanged one paints nothing
 let featureRequest = 0;
 let featureResponse = 0;
+let featureVisit = 0;
+
+function observedFeature() {
+  const visit = featureVisit;
+  const project = state.project?.id;
+  const feature = state.feature?.id;
+  const before = state.feature?.fingerprint;
+  const current = () => visit === featureVisit && state.project?.id === project && state.feature?.id === feature;
+  const changedSince = (fingerprint) => state.feature.fingerprint !== before && state.feature.fingerprint !== fingerprint;
+  return { project, feature, current, changedSince };
+}
+
+async function showSavedRecord(scope, { record, fingerprint }) {
+  if (!scope.current()) return;
+  const version = fingerprint ?? R.recordFingerprint(record);
+  if (scope.changedSince(version)) await actions.refreshFeature();
+  else keepPlace(() => set(withRecord(record, version)));
+}
 
 /** Fetches `what` again ('feature', 'project' or 'projects') and applies it when calm. `by` is who changed it. */
 function liveRefresh(what, by) {
@@ -425,14 +443,17 @@ export const actions = {
 
   /** Opens a feature of a project: loads both, and listens to its events. */
   async openFeature(projectId, featureId) {
+    const visit = ++featureVisit;
     const switching = state.feature?.id !== featureId || state.project?.id !== projectId;
     if (switching) set({ feature: null, view: null, job: null });
     setIn('loading', 'feature', true);
     if (state.project?.id !== projectId) await actions.openProject(projectId);
     else actions.openProject(projectId, { quiet: true });
+    if (visit !== featureVisit) return null;
     if (!state.project) { setIn('loading', 'feature', false); return null; }
     try {
       const reply = await api.feature(projectId, featureId);
+      if (visit !== featureVisit) return null;
       changed('feature', reply);
       useDeviceKits(reply.deviceKits);
       const running = reply.jobs?.[0]; // one job per feature runs at a time
@@ -446,15 +467,16 @@ export const actions = {
       listen(projectId, featureId);
       return reply.record;
     } catch (error) {
-      setIn('errors', 'feature', sentence(error));
+      if (visit === featureVisit) setIn('errors', 'feature', sentence(error));
       return null;
     } finally {
-      setIn('loading', 'feature', false);
+      if (visit === featureVisit) setIn('loading', 'feature', false);
     }
   },
 
   /** Leaves the feature: stops its event stream (the project's stays). */
   closeFeature() {
+    featureVisit++;
     const p = state.project?.id;
     useDeviceKits(state.project?.deviceKits);
     set({ feature: null, view: null, job: null });
@@ -463,6 +485,7 @@ export const actions = {
 
   /** Stops listening to everything (home). */
   closeProject() {
+    featureVisit++;
     listen(null, null);
     useDeviceKits();
     set({ project: null, feature: null, view: null, job: null, people: [] });
@@ -473,19 +496,18 @@ export const actions = {
    * a short note, and only when something changed.
    */
   async refreshFeature({ live = false, by } = {}) {
-    const p = state.project?.id, f = state.feature?.id;
+    const scope = observedFeature();
+    const { project: p, feature: f } = scope;
     if (!p || !f) return;
     const request = ++featureRequest;
-    const inSameFeature = () => state.project?.id === p && state.feature?.id === f;
-    const observed = state.feature.fingerprint;
     try {
       const reply = await api.feature(p, f);
-      if (!inSameFeature() || request < featureResponse) return;
+      if (!scope.current() || request < featureResponse) return;
       featureResponse = request;
       const fingerprint = reply.fingerprint ?? R.recordFingerprint(reply.record);
       const apply = () => {
-        if (!inSameFeature() || request !== featureResponse) return;
-        if (live && state.feature.fingerprint !== observed && state.feature.fingerprint !== fingerprint) {
+        if (!scope.current() || request !== featureResponse) return;
+        if (scope.changedSince(fingerprint)) {
           liveRefresh('feature', by);
           return;
         }
@@ -539,12 +561,13 @@ export const actions = {
    * and resolves to null; any other failure does the same with a plain toast. Never throws.
    */
   async applyOp(op, ...args) {
-    const p = state.project?.id, f = state.feature?.id;
+    const scope = observedFeature();
+    const { project: p, feature: f } = scope;
     if (!p || !f) return null;
     try {
-      const { record, fingerprint } = await api.op(p, f, op, args);
-      set(withRecord(record, fingerprint));
-      return record;
+      const reply = await api.op(p, f, op, args);
+      await showSavedRecord(scope, reply);
+      return reply.record;
     } catch (error) {
       toast(sentence(error), { quiet: error instanceof ApiError && error.refused });
       return null;
@@ -556,18 +579,19 @@ export const actions = {
    * On 409 stale input, refreshes the feature and returns null.
    */
   async applyOpChecked(op, args = [], { base = 'current', requestId } = {}) {
-    const p = state.project?.id, f = state.feature?.id;
+    const scope = observedFeature();
+    const { project: p, feature: f } = scope;
     if (!p || !f) return null;
     const observed = base === 'current'
       ? (state.feature?.fingerprint ?? (state.feature?.record ? R.recordFingerprint(state.feature.record) : undefined))
       : base;
     try {
       const reply = await api.op(p, f, op, args, { base: observed, requestId });
-      set(withRecord(reply.record, reply.fingerprint));
+      await showSavedRecord(scope, reply);
       return reply;
     } catch (error) {
       toast(sentence(error), { quiet: error instanceof ApiError && error.refused });
-      if (error instanceof ApiError && error.status === 409) actions.refreshFeature();
+      if (error instanceof ApiError && error.status === 409 && scope.current()) actions.refreshFeature();
       return null;
     }
   },

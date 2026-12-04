@@ -3,7 +3,7 @@
 
 import * as R from '/core/record.js';
 import { api, jobId } from '../api.js';
-import { trackDraft } from '../live.js';
+import { holdReloadForSave, trackDraft } from '../live.js';
 import { dialog, h, icon, relTime, seatName, toast } from '../ui.js';
 import { COMMENT_KIND, COMMENT_KIND_TEXT, VERSION_KIND, long, versionLine } from './words.js';
 
@@ -239,6 +239,7 @@ function replyBox(ctx, comment) {
     if (!text) { ta.focus(); return; }
     if (pendingReplies.has(key)) return;
     pendingReplies.add(key);
+    const releaseReload = holdReloadForSave();
     setBusy(btn, true);
     try {
       const ok = await ctx.actions.applyOp('reply', comment.id, text);
@@ -249,6 +250,7 @@ function replyBox(ctx, comment) {
       pendingReplies.delete(key);
       setBusy(btn, false);
       for (const field of fields()) setBusy(field.nextElementSibling, false);
+      releaseReload();
     }
   };
   ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(); } });

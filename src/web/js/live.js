@@ -185,6 +185,12 @@ export function connection(state) {
 
 const waiting = new Map(); // key → fn
 let reloadWanted = false;
+let pendingSaves = 0;
+
+export function holdReloadForSave() {
+  pendingSaves++;
+  return () => { pendingSaves--; attempt(); };
+}
 let retry = null;
 let waitingSince = 0;
 
@@ -198,7 +204,7 @@ function attempt() {
     if (noteKind === 'wait') note(null);
     for (const fn of all) { try { fn(); } catch (error) { console.error(error); } }
   }
-  if (reloadWanted && !why && !waiting.size && !unsaved()) return reload();
+  if (reloadWanted && !why && !waiting.size && !pendingSaves && !unsaved()) return reload();
   if (why || waiting.size || reloadWanted) {
     retry ??= setInterval(attempt, 700);
     // Say so only when it has waited a moment: a short press or a quick blur needs no note.
