@@ -1,5 +1,5 @@
 // Browser layout checks for the five small fixes (1024px top bar, 390px flow map dock,
-// 390px layout close-up Also-on clearance, and coarse-pointer kbd hiding).
+// 390px Layout canvas clear of the Comment dock, and coarse-pointer kbd hiding).
 
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -67,7 +67,7 @@ test('at 1024px the top bar shows all steps without clipping beside the brand', 
   assert.equal(out, 'true,true,true,true');
 });
 
-test('at 390px the flow map dock keeps Comment label and Fit visible, and Layout close-up clears Also on', { skip }, async (t) => {
+test('at 390px the flow map dock keeps Comment label and Fit visible, and the Layout canvas scrolls its last page clear of the Comment dock', { skip }, async (t) => {
   const dir = await mkdtemp(path.join(tmpdir(), 'playout-390-fixes-'));
   t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
   const css = await loadCss('tokens', 'app', 'bar', 'decide', 'flow', 'layout', 'layout-studio', 'pins');
@@ -77,13 +77,12 @@ test('at 390px the flow map dock keeps Comment label and Fit visible, and Layout
       <div class="shell">
         <main class="center cp-docked" id="ly-host">
           <div class="ly"><div class="ly-body">
-            <div class="ly-close">
-              <div class="ly-ch"><button class="btn quiet sm ly-backbtn"><span>Board</span><kbd>Esc</kbd></button></div>
-              <div class="ly-cc"></div>
-              <div class="ly-stage" data-solo="false">
-                <div class="ly-mainwrap"><div class="ly-main"></div></div>
-                <div class="ly-others"><button class="ly-other" style="width:90px;height:80px">Thumb</button></div>
-              </div>
+            <div class="ly-board">
+              <div class="ly-bar"><button class="btn sm">Devices</button></div>
+              <div class="ly-scroll"><div class="ly-sheet">
+                <div class="ly-rows"><section class="ly-row"><div class="ly-cells"><div class="ly-cell" style="height:1200px">Frame</div></div></section></div>
+                <div class="ly-end"><span>That is every page.</span><button class="btn sm">Read the spec</button></div>
+              </div></div>
             </div>
           </div></div>
           <div class="dc-dock cp-dock"><button class="btn quiet sm">Comment<kbd>C</kbd></button></div>
@@ -101,12 +100,14 @@ test('at 390px the flow map dock keeps Comment label and Fit visible, and Layout
     <script>
       const cmLabel = document.querySelector('#fm-host .dc-dock-l');
       const fitBtn = document.querySelector('#fm-host .zm-fit');
-      const others = document.querySelector('#ly-host .ly-others').getBoundingClientRect();
+      const scroll = document.querySelector('#ly-host .ly-scroll');
+      scroll.scrollTop = scroll.scrollHeight;
+      const last = document.querySelector('#ly-host .ly-end button').getBoundingClientRect();
       const dock = document.querySelector('#ly-host .cp-dock').getBoundingClientRect();
       document.querySelector('output').textContent = [
         getComputedStyle(cmLabel).display !== 'none',
         getComputedStyle(fitBtn).display !== 'none',
-        others.bottom <= dock.top + 1,
+        last.bottom <= dock.top + 1,
       ].join(',');
     </script>`);
   assert.equal(out, 'true,true,true');

@@ -4,7 +4,8 @@
 import * as R from '/core/record.js';
 import { drawnIn } from '../decide/draw.js';
 import { threadSections } from '../decide/threads.js';
-import { wireOf } from '../layout/model.js';
+import { column } from '../layout/model.js';
+import { wireForPose } from '../layout/poses.js';
 import { clear, h, icon, keys, toast } from '../ui.js';
 import { createPins } from './pins.js';
 import { agentChip, askSections, isAsk, layoutModes, layoutThreads } from '../layout/asks.js';
@@ -81,40 +82,29 @@ export function scopeDrawings(ctx, host) {
   };
 }
 
-// The screens of Layout: the board's frames, the large one up close, and the small ones beside it.
-function layoutDrawings(host, read, close) {
+// The frames of Layout's canvas: every page in the state on show, on every device on show, in whatever pose it has.
+function layoutDrawings(host, read) {
   return () => {
     const data = read();
     if (!data) return [];
     const names = new Map((data.layout.parts ?? []).map((p) => [p.id, p.name]));
-    const drawing = (el, screenId, key, more) => {
+    return [...host.querySelectorAll('.ly-cell[data-screen][data-target][data-state] .ly-fw')].flatMap((el) => {
+      const { screen: screenId, target, state } = el.closest('.ly-cell').dataset;
       const entry = data.layout.screens.find((x) => x.id === screenId);
-      const col = data.all.find((c) => c.key === key);
-      let wire = null;
-      try { wire = entry && col ? wireOf(data.layout, entry, col).wire : null; } catch { /* the frame says it is not drawn */ }
-      if (!wire || el.closest('[hidden]')) return []; // hidden: the board while the 3D poses are on show
-      const { target, state } = col;
+      let found = null;
+      try { found = entry ? wireForPose(data.layout, entry, target, state) : null; } catch { /* the frame says it is not drawn */ }
+      if (!found?.wire || el.closest('[hidden]')) return [];
+      const col = column({ target, state });
       return [{
-        el, on: { kind: 'screen', ref: screenId }, target, state, wire, names, about: `${entry.name}, ${col.name}`,
+        el, on: { kind: 'screen', ref: screenId }, target, state, wire: found.wire, names, about: `${entry.name}, ${col.name}`,
         holds: (c) => c.on.kind === 'screen' && c.on.ref === screenId && c.pin.target === target && c.pin.state === state,
-        ...more,
       }];
-    };
-    const found = [...host.querySelectorAll('.ly-cell[data-screen][data-col] .lx-frame')].flatMap((el) => {
-      const { screen, col } = el.closest('.ly-cell').dataset;
-      return drawing(el, screen, col);
     });
-    const up = close();
-    if (up) {
-      for (const el of up.el.querySelectorAll('.ly-flat-hold > .lx-flat, .lx-frame.big')) found.push(...drawing(el, up.screen, up.col));
-      for (const el of up.el.querySelectorAll('.ly-other .lx-frame')) found.push(...drawing(el, up.screen, el.closest('.ly-other').dataset.col, { countOnly: true }));
-    }
-    return found;
   };
 }
 
-/** Comment mode, the pins and their threads for Layout. `read()`: what is on show; `close()`: the screen up close. */
-export function layoutComments(ctx, host, { read, close }) {
+/** Comment mode, the pins and their threads for Layout. `read()`: what is on show. */
+export function layoutComments(ctx, host, { read }) {
   let thread = null; // { id, body } in the drawer
   const showing = () => (thread && ctx.drawer.isOpen && thread.body.isConnected ? thread.id : null);
 
@@ -125,13 +115,13 @@ export function layoutComments(ctx, host, { read, close }) {
   host.classList.add('cp-docked');
 
   const pins = createPins({
-    ctx, host, drawings: layoutDrawings(host, read, close), inside: '.ly-cell, .ly-fig',
+    ctx, host, drawings: layoutDrawings(host, read), inside: '.ly-cell',
     onOpen: open, selected: showing,
     onMode: (on) => { if (on) ctx.drawer.close(); },
     onPaint: (list) => { dock.hidden = !list.length; },
     threads: layoutThreads, modes: layoutModes(ctx),
   });
-  const comment = () => { if (!pins.toggle()) toast('Pins go on the flat wireframes, and none is on show.', { quiet: true }); };
+  const comment = () => { if (!pins.toggle()) toast('Pins go on the drawings, and none is on show.', { quiet: true }); };
 
   function paintThread() {
     if (isAsk(thread.id)) {

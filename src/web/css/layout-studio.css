@@ -89,7 +89,7 @@
 .lr-pane p { color: var(--t3); font-size: var(--fs-xs); }
 
 /* the board's way on: one row, the main button furthest right, so the pane above keeps its room */
-.sec-act.ly-acts { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-end; padding-top: 10px; padding-bottom: 10px; border-top: 1px solid var(--hair); background: var(--paper); }
+.sec-act.ly-acts { z-index: 7; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-end; padding-top: 10px; padding-bottom: 10px; border-top: 1px solid var(--hair); background: var(--paper); }
 .sec-act.ly-acts .btn { flex: 0 1 auto; }
 @container ly (max-width: 560px) {
   .lc-hold { padding: 0 10px 6px; }

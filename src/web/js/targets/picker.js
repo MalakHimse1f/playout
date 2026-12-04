@@ -163,14 +163,14 @@ export function factTargetEffects(record, settings) {
  * Device switches for the Layout left pane (prototype lines 3997 & 4007):
  * switching a device off removes it from the board, the check, and the spec.
  */
-export function layoutDeviceSwitches({ record, settings, actions, closeTarget = null, onSelectDevice = null }) {
+export function layoutDeviceSwitches({ record, settings, actions, closeTarget = null, onSelectDevice = null, title = 'Devices' }) {
   const shipped = projectTargets(settings);
   if (!shipped.length) return null;
   const active = new Set(featureTargetIds(record, settings, R.effects));
   const locked = Boolean(record?.handoff);
 
   return h('div.ly-devs',
-    h('h4', 'Devices'),
+    h('h4', title),
     h('div.lytg', shipped.map((t) => {
       const on = active.has(t.id);
       const name = deviceName(t.id);
@@ -195,7 +195,7 @@ export function layoutDeviceSwitches({ record, settings, actions, closeTarget = 
           onclick: () => on && onSelectDevice?.(t.id),
         }, h('strong', name), h('span', on ? statesText : 'Off for this feature')),
         slip ? h('div.lytr-undo', { attrs: { role: 'status' } },
-          h('span', 'Left out of the board, the check and the spec. Its drawings are kept.'),
+          h('span', 'Left out of the canvas, the check and the spec. Its drawings are kept.'),
           h('button.btn.sm', {
             type: 'button', data: { k: `dev-undo:${t.id}`, keepOpen: '' },
             onclick: () => undoOff(actions, [...active, t.id], t.id),
