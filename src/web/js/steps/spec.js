@@ -502,7 +502,8 @@ export default {
           h('span.sp-tpl', concept ? 'Product concept' : writtenAs(s.project?.settings?.playbook?.template))),
         prototype && current ? h('div.acts',
           h('a.btn.pri', { href: prototype, target: '_blank', rel: 'noopener' }, icon('play'), 'Try the prototype'),
-          h('a.btn', { href: prototype, attrs: { download: 'prototype.html' } }, 'Download HTML')) :
+          h('a.btn', { href: prototype, attrs: { download: 'prototype.html' } }, 'Download HTML'),
+          previous ? h('a.btn.quiet', { href: previous, target: '_blank', rel: 'noopener' }, 'Previous prototype') : null) :
           concept && (prototype || previous || layoutCurrent || !R.conceptDecisionsCurrent(record)) ? h('div.banner.sp-nochoice',
             prototype || previous ? 'The saved prototype is from an earlier revision. ' : 'The current prototype needs an export. ',
             !layoutCurrent || s.me?.owner !== false ? h('button.lk', { type: 'button', onclick: nextMockAction[1] }, nextMockAction[0]) : null,

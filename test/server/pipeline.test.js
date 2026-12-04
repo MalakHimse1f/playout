@@ -54,6 +54,7 @@ test('a concept works without code, starts on one pose and exports a playable sp
   assert.equal(prototypeRevision(featureDir(dir, record.id)), revision);
   await exportOutputs({ ...ctx, record: noted }, { pictures: false });
   assert.equal(prototypeRevision(featureDir(dir, record.id)), specVersion(noted));
+  assert.equal(readOut(ctx, PREVIOUS_PROTOTYPE_FILE), html);
   assert.match(readOut(ctx, 'out/spec.md'), /A failed save keeps the habit name/);
   assert.match(readOut(ctx, 'out/slice.feature'), /A failed save keeps the habit name/);
 

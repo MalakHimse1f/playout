@@ -33,6 +33,10 @@ test('init, projects, new and export work from the command line', (t) => {
   const exported = playout('export', dir, 'streaks');
   assert.equal(exported.status, 0, exported.stderr);
   assert.ok(fs.existsSync(path.join(exported.stdout.trim(), 'record.json')));
+  const machine = JSON.parse(playout('export', dir, 'streaks', '--json').stdout);
+  assert.equal(machine.out, exported.stdout.trim());
+  assert.equal(machine.artifacts.record, path.join(machine.out, 'record.json'));
+  assert.equal(machine.artifacts.spec, null);
 });
 
 test('mistakes exit non-zero and say what to do, on stderr', (t) => {

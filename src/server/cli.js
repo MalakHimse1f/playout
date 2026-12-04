@@ -4,6 +4,9 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { runAttempt } from './attempt.js';
+import { specVersion } from '../core/record.js';
+import { conceptOf } from '../core/concept.js';
+import { PREVIOUS_PROTOTYPE_FILE, PROTOTYPE_FILE } from './prototype.js';
 import { runBuild } from './build.js';
 import { createFeature, exportOutputs, runPipeline } from './pipeline.js';
 import { runChecks } from './review.js';
@@ -175,8 +178,20 @@ const COMMANDS = {
   },
 
   async export(args, values) {
-    const folder = await exportOutputs(context(args, values));
-    return { ok: true, data: { out: folder }, lines: [folder] };
+    const ctx = context(args, values);
+    const out = await exportOutputs(ctx);
+    const { record, project } = ctx;
+    const artifact = (name) => {
+      const file = path.join(out, name);
+      return fs.existsSync(file) ? file : null;
+    };
+    const written = Boolean(record.stage.decisions);
+    const artifacts = { record: artifact('record.json'), spec: written ? artifact('spec.md') : null, gherkin: written ? artifact('slice.feature') : null };
+    if (conceptOf(record)) {
+      artifacts.prototype = artifact(path.basename(PROTOTYPE_FILE));
+      artifacts.previousPrototype = artifact(path.basename(PREVIOUS_PROTOTYPE_FILE));
+    }
+    return { ok: true, data: { out, revision: written ? specVersion(record, project.settings) : null, artifacts }, lines: [out] };
   },
 
   async attempt(args, values, signal) {

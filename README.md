@@ -48,7 +48,7 @@ From the new-feature brief, open **Research and code exploration** to pick the p
 
 From Projects, choose **Design a concept**. Pick the devices you want to reach, then describe who the product is for and what they should be able to do. Choose a design depth and the first device and pose. Turn on market research if you want to explore competing products and positioning. Research distinguishes verified sources from assumptions when the selected provider has web access.
 
-After making your choices, draw the first layout and open **Try the prototype** in Spec. Use the controls on the mock, or press **Play** to watch a journey. Download the standalone HTML to share it. Use **Concept settings** in Brief to deepen research or draw the other poses, and **Start a variant** to try another direction from the original brief.
+After making your choices, draw the first layout and open **Try the prototype** in Spec. Use the controls on the mock, or press **Play** to watch a journey. Download the standalone HTML to share it. Spec links to the previous prototype after you export a new revision. `playout export <dir> <feature> --json` lists the current revision and the paths to the available files. Use **Concept settings** in Brief to deepen research or draw the other poses, and **Start a variant** to try another direction from the original brief.
 
 ## The steps
 
