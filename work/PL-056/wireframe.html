@@ -27,7 +27,7 @@
     <p class="muted">Phone frames are 390 points wide. Grayscale, no styling decisions.</p>
     <div class="frames">
       <section>
-        <h2>Add existing folders</h2>
+        <h2>1 Add existing folders</h2>
         <div class="screen wide">
           <div class="region">
             <h3>Add folders</h3>
@@ -38,13 +38,17 @@
             <p>( ) One primary backlog in [app]   ( ) One backlog in each repository</p>
           </div>
           <div class="region">
-            <p>[Read planning files]</p>
+            <p>[Read planning files]  Nothing is changed by reading</p>
           </div>
         </div>
       </section>
       <section>
-        <h2>Proposal review</h2>
+        <h2>2 Proposed settings and structure</h2>
         <div class="screen wide">
+          <div class="region">
+            <h3>Initial project settings</h3>
+            <p>Name: Habits. Folders: [app] [API]. Backlog: primary, in [app].  [Change]</p>
+          </div>
           <div class="region">
             <h3>Proposed structure</h3>
             <p>BACKLOG.md and work/&lt;ID>/ in app. 14 items found in 6 files.</p>
@@ -54,12 +58,12 @@
             <p>[Preview]  [Accept] [Decline] [Postpone]</p>
           </div>
           <div class="region">
-            <h3>ROADMAP.md  Rewritten</h3>
+            <h3>work/README.md  Merged into the existing file</h3>
             <p>[Diff]  [Accept] [Decline] [Postpone]</p>
           </div>
           <div class="region">
-            <h3>notes/todo.txt  Moved to work/HB-003/</h3>
-            <p>[Diff]  [Accept] [Decline] [Postpone]</p>
+            <h3>ROADMAP.md  Left alone</h3>
+            <p>Your file stays as it is. Read only.</p>
           </div>
           <div class="region">
             <h3>docs/vision.md  Left alone</h3>
@@ -71,25 +75,86 @@
         </div>
       </section>
       <section>
-        <h2>Diff of one file</h2>
+        <h2>3 Import items? (asked on its own)</h2>
         <div class="screen wide">
           <div class="region">
-            <h3>ROADMAP.md  Rewritten</h3>
-            <p>Before | After, side by side</p>
-            <p>Original kept until you remove it</p>
+            <h3>Import items into the Playout backlog?</h3>
+            <p>Separate from accepting the structure above. Only clearly unstarted items are offered. Nothing in your files changes.</p>
+          </div>
+          <div class="region">
+            <p>[Yes, show me] [No, set up without items]</p>
           </div>
         </div>
       </section>
       <section>
-        <h2>Confirm</h2>
+        <h2>4 Import preview</h2>
         <div class="screen wide">
           <div class="region">
-            <h3>Ready to change 3 files</h3>
-            <p>1 created, 1 rewritten, 1 moved. 4 postponed. 2 left alone.</p>
-            <p>Nothing is deleted. Originals are kept.</p>
+            <h3>Unstarted items  9 of 14</h3>
+            <p>[Select all] [Select none]  7 selected</p>
+          </div>
+          <div class="region">
+            <h3>[x] Add reminders  from ROADMAP.md</h3>
+            <p>Will be copied as Open, with fresh decisions and layouts</p>
+          </div>
+          <div class="region">
+            <h3>[x] Export data  from TODO in api/sync.ts and notes/todo.txt</h3>
+            <p>Duplicate, shown once with both sources</p>
+          </div>
+          <div class="region">
+            <h3>[ ] Dark mode  from README.md</h3>
+            <p>Not selected, stays where it is</p>
+          </div>
+          <div class="region">
+            <p>[Continue] [Back]</p>
+          </div>
+        </div>
+      </section>
+      <section>
+        <h2>5 Not imported, with reasons</h2>
+        <div class="screen wide">
+          <div class="region">
+            <h3>Excluded  5</h3>
+            <p>Shown so nothing disappears without a reason</p>
+          </div>
+          <div class="region">
+            <h3>Streak view  In progress</h3>
+            <p>Branch streak-view is open. Stays in ROADMAP.md.</p>
+          </div>
+          <div class="region">
+            <h3>Login  Finished</h3>
+            <p>Marked done in CHANGELOG.md. Stays where it is.</p>
+          </div>
+          <div class="region">
+            <h3>Sync v2  Unclear status</h3>
+            <p>No state found. Stays where it is.</p>
+          </div>
+          <div class="region">
+            <h3>Widgets  Declined</h3>
+            <p>You declined it. Offered again only if you ask.</p>
+          </div>
+        </div>
+      </section>
+      <section>
+        <h2>6 Confirm</h2>
+        <div class="screen wide">
+          <div class="region">
+            <h3>Ready to change 2 files</h3>
+            <p>1 created, 1 merged. 7 items imported as Open. 2 unstarted items not selected. 5 excluded. 4 postponed.</p>
+            <p>Nothing is deleted. Your planning files are not changed. Originals are kept.</p>
           </div>
           <div class="region">
             <p>[Make these changes] [Back]</p>
+          </div>
+        </div>
+      </section>
+      <section>
+        <h2>Diff of one merge</h2>
+        <div class="screen wide">
+          <div class="region">
+            <h3>work/README.md  Merged</h3>
+            <p>Before | After, side by side</p>
+            <p>Original kept until you remove it</p>
           </div>
         </div>
       </section>
@@ -110,7 +175,16 @@
         <div class="screen wide">
           <div class="region">
             <h3>Adopted</h3>
-            <p>3 changes made. 4 postponed, offered again later.  [Undo all]</p>
+            <p>2 changes made, 7 items imported. 4 postponed, offered again later.  [Undo all]</p>
+          </div>
+        </div>
+      </section>
+      <section>
+        <h2>Set up without importing</h2>
+        <div class="screen wide">
+          <div class="region">
+            <h3>Project set up</h3>
+            <p>No items imported. [Import items later]  [Undo all]</p>
           </div>
         </div>
       </section>
@@ -124,16 +198,16 @@
         </div>
       </section>
       <section>
-        <h2>Phone review</h2>
+        <h2>Phone import preview</h2>
         <div class="screen">
           <div class="region">
-            <h3>Proposal  14 items</h3>
-            <p>[Created 1 ▾] [Rewritten 1 ▾] [Moved 1 ▾] [Left alone 2 ▾]</p>
+            <h3>Import  7 of 9 selected</h3>
+            <p>[Unstarted 9 ▾] [Excluded 5 ▾] [Duplicates 1 ▾]</p>
           </div>
           <div class="region sheet">
-            <h3>Drawer: ROADMAP.md</h3>
-            <p>Diff, scrolls inside the drawer</p>
-            <p>[Accept] [Decline] [Postpone]</p>
+            <h3>Drawer: Export data</h3>
+            <p>Sources: api/sync.ts, notes/todo.txt</p>
+            <p>[x] Import as Open  [Close]</p>
           </div>
           <div class="region muted">
             <p>The Mac makes the changes</p>

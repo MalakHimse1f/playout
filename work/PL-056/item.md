@@ -4,20 +4,54 @@ Enhancement
 
 ## Desired behavior
 
-Depends on: PL-050 done. Runs before or alongside PL-051 to PL-054. PL-055 waits on it so the phone app has the same adoption flow. Where several folders are adopted, it uses the answers to PL-029 and PL-030 if they are decided by then.
+Depends on: PL-049 then PL-050 done and merged. This is the next item to build after them, ahead of PL-051 to PL-054. PL-055 waits on it so the phone app has the same adoption flow. Filed only for now: nothing starts before PL-048 has merged. Where several folders are adopted, it uses the answers to PL-029 and PL-030 if they are decided by then.
 
-When the owner adds one or several existing repositories or code folders, each with its label, Playout reads their planning material (BACKLOG files, roadmaps, TODOs, docs, issue lists, READMEs and other planning files) and proposes one structure in the format from PL-049. Nothing changes until the owner says so. The owner chooses one primary backlog for all folders or a backlog in each repository. Desktop and phone show the same proposal and results; on the phone it uses drawers and sections that collapse, and the Mac does every write.
+In the new-project flow the owner adds one or several existing, labeled codebases. Playout reads each one's planning material (BACKLOG files, roadmaps, TODOs, docs, issue lists, READMEs and other planning files) without changing any of it, then proposes the project's initial settings and the standard project and backlog structure in the format from PL-049. Nothing changes until the owner says so. The owner chooses one primary backlog for all folders or a backlog in each repository.
+
+Setting up the project and importing items are two separate questions. Playout asks for consent to create the structure first. It then asks, on its own, whether to import items from the existing material into the Playout backlog. If the answer is no, setup still goes ahead once the owner approves it.
+
+If the answer is yes, Playout offers only items that are clearly unstarted. It previews what would be copied or merged, lets the owner select some or all, removes duplicates, and puts the chosen items in the unified backlog as Open and ready to start, with fresh decisions and layouts. Items that are in progress, finished or of unclear status, items the owner declined and all the original source material stay where they were, in their original context. Every exclusion is listed with its reason. Desktop and phone show the same proposal and results; on the phone it uses drawers and sections that collapse, and the Mac does every write.
 
 ```gherkin
-Scenario: Propose a structure
+Scenario: Propose settings and structure
   Given the owner adds two labeled folders that hold a roadmap, TODO comments and a README with open work
   When Playout reads them
-  Then it proposes one backlog in the shared format and lists each file as created, moved, rewritten or left alone, with a preview or diff of each
+  Then it proposes the project's initial settings and one backlog in the shared format, and lists each file as created, merged or left alone, with a preview or diff of each
 
-Scenario: Nothing changes without permission
-  Given a proposal is shown
-  When the owner has not yet accepted it
-  Then no file in any folder has changed
+Scenario: Reading changes nothing
+  Given the owner has added folders and Playout has read their planning material
+  When the owner has not yet accepted anything
+  Then no file in any folder has changed, including the planning files it read
+
+Scenario: Structure and import are asked separately
+  Given the owner accepts the proposed settings and structure
+  When Playout moves on
+  Then it asks on its own whether to import items into the Playout backlog, and accepting the structure does not count as a yes
+
+Scenario: Only clearly unstarted items are offered
+  Given material with unstarted, in-progress, finished and unclear-status items
+  When the owner says yes to importing
+  Then only the clearly unstarted items are offered, and each other item is listed as excluded with its reason
+
+Scenario: Preview, select and deduplicate
+  Given offered items, some of which appear in more than one folder
+  When the preview opens
+  Then it shows what would be copied or merged, each duplicate once with all its sources, and the owner can select some or all items
+
+Scenario: Imported items start fresh
+  Given the owner imports selected items
+  When the import is made
+  Then each is Open in the unified backlog with its decisions and layouts empty, and its source stays unchanged in its original place
+
+Scenario: Everything else stays put
+  Given in-progress, finished, unclear and declined items, and the original planning files
+  When the import is made
+  Then none is moved, rewritten, deleted or marked, and the exclusions and reasons remain visible
+
+Scenario: No import
+  Given the owner answers no to importing
+  When the owner approves the proposed structure
+  Then the project is set up with no items imported, and importing can be offered again later
 
 Scenario: Accept some
   Given a proposal with several changes
@@ -25,7 +59,7 @@ Scenario: Accept some
   Then only the accepted changes are made, and the postponed ones are offered again later
 
 Scenario: Keep originals and undo
-  Given the owner accepted changes that move or rewrite files
+  Given the owner accepted changes that create or merge files
   When the changes are made
   Then nothing is deleted or overwritten without that change's explicit consent, the originals are kept, and Undo puts every folder back as it was
 
@@ -52,7 +86,7 @@ Scenario: Same on desktop and phone
 
 ## Desired user experience and UI
 
-A review screen opened after adding folders. It shows the proposed structure, then one row per file marked Created, Moved, Rewritten or Left alone, each opening a preview or a diff. Choices per row and for all: Accept, Decline, Postpone. A summary says what will change before the owner confirms, a placement choice sets one primary backlog or one per repository, and Undo stays available afterwards. A separate prompt asks about a recovery commit. On the phone the same screen uses a drawer for each file and sections that collapse. Uses Playout's design tokens and motion in both themes. See wireframe.html.
+A flow opened from the new-project screen after folders are added, in this order: add folders with a label each and a placement choice; a proposal of initial settings and structure, one row per file marked Created, Merged or Left alone, each opening a preview or a diff; a separate question on whether to import items; an import preview listing the clearly unstarted items with a checkbox each, Select all and Select none, duplicates shown once with their sources, and an Excluded section that gives each item's reason; a summary of what will change; then the recovery commit prompt. Choices per row and for all: Accept, Decline, Postpone. Undo stays available afterwards. Saying no to the import question skips straight to the summary. On the phone the same screens use a drawer for each file or item and sections that collapse. Uses Playout's design tokens and motion in both themes. See wireframe.html, an unstyled grayscale sketch.
 
 ## Definition of done
 
@@ -60,8 +94,13 @@ A review screen opened after adding folders. It shows the proposed structure, th
 Scenario: No data lost on real repositories
   Given disposable copies of real repositories, including Playout and ShapeShiftr2 with its legacy planning files
   When each is adopted with all changes accepted and then undone
-  Then every original planning file is present and unchanged after Undo, and every accepted item is in the new backlog
+  Then every original planning file is present and unchanged after Undo, and every item the owner chose to import is in the new backlog
   And the real repositories are never touched
+
+Scenario: Import keeps what it should not take
+  Given disposable copies with in-progress, finished, unclear and duplicated items
+  When the owner imports some of the unstarted items and declines the rest
+  Then only the chosen items are in the backlog, once each, and every other item and every source file is unchanged and its exclusion is listed with a reason
 
 Scenario: Decline everything
   Given a disposable copy with planning material
