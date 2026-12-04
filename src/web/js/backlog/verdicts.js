@@ -20,6 +20,7 @@ const STOPPED = {
   rounds: (n) => `Stopped after ${plural(n, 'fix round')}, the most this project allows. A person decides the rest.`,
   allowance: () => 'Stopped: the agent time spent reached the allowance. A person decides the rest.',
   off: () => 'Fix rounds are off in this project, so misses wait for a person.',
+  outside: () => 'An agent outside Playout built it, so Playout does not send misses to its own builder. A person decides.',
 };
 
 /**

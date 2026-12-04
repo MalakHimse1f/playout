@@ -30,7 +30,8 @@ import { machineFolders, visitorJson } from './mask.js';
 import { createFeature, exportOutputs, runPipeline, stagesBetween } from './pipeline.js';
 import { RESEARCH_MODE, buildPrompt, catalogFor } from './prompt.js';
 import { runChecks } from './review.js';
-import { MAX_ROUNDS, reviewSettings } from '../core/verdicts.js';
+import { MAX_ROUNDS, outsideDoneSince, reviewSettings } from '../core/verdicts.js';
+import { registerUpdateHook, unregisterUpdateHook } from './updates.js';
 import { allowanceChanged, allowanceProblem as allowanceBasisProblem, commitSettings, inverseSettings, prepareSettingsWrite, readSettingsHistory, safeEvidence, settingsRevision } from './settings-log.js';
 import { HttpError, assertSafeReadQuery, createSessions, isLocalHost, isLoopback, may, requireOwner, requireSeat } from './session.js';
 import { RECORD_STAGES, actor, askForShape, emit, lookupFor, openContext, recordRun, routeFor, runStage, summary, update, useCore, withoutEdits } from './stage.js';
@@ -92,6 +93,11 @@ const missing = (message) => new HttpError(404, message);
 // ---------- projects and features ----------
 
 /** Short, stable, and readable: the folder's name and a hash of where it is. */
+/** How long Playout waits after an outside agent's "done" for more before it reviews them all at once. */
+const OUTSIDE_QUIET_MS = 20_000;
+/** Who starts what Playout starts on its own. */
+const PLAYOUT_PERSON = { id: 'owner', name: 'Playout', seat: 'engineering', role: 'owner' };
+
 export function projectId(dir) {
   const full = path.resolve(dir);
   return `${slugify(path.basename(full), 'project')}-${sha(process.platform === 'win32' ? full.toLowerCase() : full).slice(0, 8)}`;
@@ -1111,6 +1117,32 @@ function createApp({ share, deps }) {
     }
   }
 
+  // ---------- an agent outside Playout reports work done ----------
+  // Its "done" gets the same checks, review and verdicts as a Playout build (updates.js calls the hook). Several
+  // that arrive close together start one review, after a quiet spell, since the owner pays for every review run.
+  const outsideQuiet = deps.outsideQuietMs ?? OUTSIDE_QUIET_MS;
+  const outsideWaits = new Map(); // `${p}/${f}` → the timer that starts the review
+  function afterOutside(p, f) {
+    const key = `${p}/${f}`;
+    clearTimeout(outsideWaits.get(key));
+    const timer = setTimeout(() => {
+      outsideWaits.delete(key);
+      const request = { person: PLAYOUT_PERSON, params: { p, f } };
+      let record;
+      try { record = about(request).record; } catch { return; }
+      // Undone in the meantime, or checked since by another review: nothing new to check.
+      if (!outsideDoneSince(record, record.verdicts?.at)) return;
+      // A build or a review of the feature runs: look again once it is quiet.
+      if (runningOf({ project: p, feature: f }).length) return afterOutside(p, f);
+      afterBuild(request, 'outside');
+    }, outsideQuiet);
+    timer.unref?.();
+    outsideWaits.set(key, timer);
+  }
+  registerUpdateHook('after-build', ({ projectDir, featureId, update }) => {
+    if (update.applied && update.status === 'done') afterOutside(projectId(projectDir), featureId);
+  });
+
   /** The project, feature and record a feature route is about. */
   function about({ params }) {
     const dir = projectDirOf(params.p);
@@ -1665,6 +1697,7 @@ function createApp({ share, deps }) {
     sendDownload,
     chosenAgent,
     jobDeps,
+    deps,
     actor,
     HttpError,
     bad,
@@ -1806,6 +1839,8 @@ function createApp({ share, deps }) {
       for (const pkg of packages) pkg.startMonitors?.(projects, packageHelpers);
     },
     async close() {
+      for (const timer of outsideWaits.values()) clearTimeout(timer);
+      unregisterUpdateHook('after-build');
       for (const pkg of packages) pkg.stopMonitors?.();
       await jobs.close();
       hub.close();

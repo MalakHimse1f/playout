@@ -1,6 +1,7 @@
 // What a person starts from the Backlog: a build, a review, the plan, hand-off and acceptance,
 // holding or finishing an order, the in-flight limit, an export. Dialogs say what is about to happen.
 
+import { reviewSettings } from '/core/verdicts.js';
 import { api } from '../api.js';
 import { agentPicker } from '../assist/agent.js';
 import { routingFor } from '../state.js';
@@ -258,15 +259,15 @@ export async function confirmBuild(s, model, set, orderIds, actions, start) {
 export async function confirmReview(s, start) {
   const settings = s.project.settings;
   const commands = checkCommands(settings);
-  const agent = settings.routing?.review;
+  const after = reviewSettings(settings);
   const result = await dialog({
     title: 'Review the build',
-    sub: 'Runs the project’s checks in the repository and holds the app against the wireframes.',
+    sub: 'Runs the project’s checks, holds the app against the wireframes, and gives every scenario a verdict.',
     body: h('div.bl-confirm', facts([
       ['Checks', commands.length ? h('span', commands.map((c) => h('code', c.cmd))) : 'None set'],
       ['Compared', s.view.has.layout ? 'Part ids in the source, and each screenshot beside its wireframe' : 'Nothing to compare: there is no layout'],
-      ['Reviewing agent', agent ? agentLine(s, 'review') : 'None. Add one in project settings'],
-      settings.routing?.fix ? ['Fix round', 'Blocker and major findings get one build call'] : null,
+      ['Reviewing agent', after.agent ? agentLine(s, 'review') : 'Off in project settings. Every scenario waits for a person to look'],
+      ['Fix rounds', after.rounds ? `Up to ${after.rounds} for missed scenarios or failed checks, within the allowance, on ${agentLine(s, 'build')}` : 'None. Misses wait for a person'],
     ])),
     actions: [{ label: 'Cancel' }, { label: 'Run review', primary: true, on: () => true }],
   });

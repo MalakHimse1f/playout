@@ -7,7 +7,6 @@ Last updated 2026-12-03.
 ## Now
 
 - [ ] After a build: automatic checks and review, a verdict with evidence for every scenario, and a limited fix loop (sidequest running).
-- [ ] Copy on every backlog item, in any state, to hand it to any agent harness (sidequest running).
 
 ## Prove with real agents
 
@@ -18,6 +17,7 @@ Tested with stand-in agents only. One real feature from brief to build would cov
 - [ ] A Layout comment sent to an agent and redrawn without a reload.
 - [ ] A comment a drawing cannot show becoming a note, and reaching the right work orders.
 - [ ] Reporting a wrong line from the repository, correcting it, and the next agent reading the change.
+- [ ] A backlog item copied into a real Claude Code or Codex session that has never seen Playout: the agent reads the files, builds, and writes back done or a question. Tested with the text and files only.
 - [ ] A web-only feature in a project that also ships to a phone.
 - [ ] Sizing: a real agent marking an option small, normal or large, and its time and tokens being recorded.
 - [ ] The longer information card fields filled by a real agent.
@@ -39,7 +39,10 @@ Tested with stand-in agents only. One real feature from brief to build would cov
 ## Known limits
 
 - [ ] A web-only feature in a project whose component kit is SwiftUI still says its components are assumed from SwiftUI defaults (seen on the web-only test project).
-- [ ] A correction reported on another machine reaches Playout only if `.playout/reports/` is shared, for example committed.
+- [ ] A correction reported on another machine reaches Playout only if `.playout/reports/` is shared, for example committed. The same holds for an outside agent's update in `.playout/updates/`, and so for an item a visitor copies to an agent on their own machine.
+- [ ] Copy writes the files it points to when it is pressed. A change made after that is in the files only after the next copy or export.
+- [ ] The first copy after the layout changed draws every screen again, which takes some seconds. The text waits for it.
+- [ ] An outside "done" is taken at the agent's word. Nothing checks the work until the automatic review after a build can start from it (the hook is `registerUpdateHook` in src/server/updates.js).
 - [ ] Planning is asked for "done" lines a person can observe, but a "how" line a planner writes is still printed.
 - [ ] Playbook problems that block a save are marked in yellow but put no mark in the settings side menu.
 - [ ] The button order on the "restore an earlier allowance" card has not been seen on screen.
@@ -84,6 +87,8 @@ Each was a judgment call the owner was told about or may want to revisit.
 
 ## Done recently
 
+- Copy on every backlog item, in any state, and on the open item: one button, one kind of copy. A person pastes it into any agent harness. The text says what the item is, where its work order, drawings, spec and code are, where it stands (waits on, held, an open question, the last build and review, changed lines, comments, reported lines), and how to write back. For the person running Playout the files are written fresh first; a visitor gets the work order inside the text and no path of the owner's machine. Scenarios with no build work and slice 2 copy too.
+- An outside agent writes back: a file in `.playout/updates/` or `playout update`, with Playout running or not. Playout takes it in by itself within a few seconds as that order's state only (done, a question that holds what waits on it, or blocked, which holds it), shows who sent it and what it did and ran, and a person can undo it. One that arrives twice, late or for an older version changes nothing and is shown with why. Seen at 1600 and 390 wide.
 - Layout reads as pages and their states. A page's states sit on their own line under its name, so switching states moves nothing in the heading. The scenario numbers, the filter they turned on and the faded, blurred pages are gone. Coming from a scenario in the Spec lands on the page and state that shows it, with the rest of the canvas as normal. Guides show only when Guides is on (iPhone Duo in Vertical controls drew them over the sheet's Save button by itself). Picking a page in the list leaves no ring on it, and the list says "built app captured" in words in place of a dot. Seen at 1600 and 390 wide.
 - The Layout check measures only the devices and screen sizes the feature ships, and its words name them (a web-only feature hears about clicking, 24 × 24 px in a web browser).
 - Layout at phone width: the drawing gets most of the screen and about twice the zoom it had, and every control is still reachable from the bar above it.

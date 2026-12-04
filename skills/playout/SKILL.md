@@ -37,6 +37,13 @@ If a line of an order is wrong or cannot work (a "Done when" line no code can me
 
 Playout does not need to be running. A person sees the report on that line, corrects it or says why it stays, and the next agent is told what changed.
 
+When you finish or stop, tell Playout how the order ended. It changes that order's state and nothing else, and a person can undo it:
+- `playout update "<project>" --order <id> --spec <spec_version> --status done --did "<what you changed>" --checks "<commands you ran and whether they passed>"`
+- Not done: `--status question --why "<your question>"`, or `--status blocked --why "<what blocks it>"`.
+- Without the command, write a file in `<project>/.playout/updates/` (any name ending in `.md`) with the lines `feature:`, `order:`, `spec:`, `status:`, `did:`, `checks:`, `why:` and `by:`.
+
+A person can also copy any backlog item from Playout and paste it to you. That text names the files to read, where the item stands and the same way to report back.
+
 ## Later, when the user comes back
 - "Build the work orders": `playout build "<project>" <feature id>`, then `playout review "<project>" <feature id>`, and report what the checks say.
 - "Export the spec": `playout export "<project>" <feature id>`; the files are in `<project>/.playout/features/<feature id>/out/`.

@@ -54,6 +54,12 @@ export function logWords(line, record, settings = {}) {
     accept: () => 'Accepted the slice',
     'return-for-revision': () => `Returned the slice for revision: ${args.why}`,
     'order-state': () => (args.state === 'question' ? `Asked on ${order(args.order)}: ${quote(args.question)}` : `Marked ${order(args.order)} ${ORDER_WORDS[args.state] ?? args.state}`),
+    'outside-update': () => {
+      if (!args.applied) return `Sent an update on ${order(args.order)} from outside Playout. It changed nothing: ${args.reason}`;
+      if (args.status === 'question') return `Asked on ${order(args.order)} from outside Playout: ${quote(args.question)}`;
+      return args.status === 'done' ? `Reported ${order(args.order)} done from outside Playout` : `Stopped on ${order(args.order)} outside Playout`;
+    },
+    'outside-undo': () => `Undid an outside agent's update on ${order(args.order)}`,
     editLayout: () => `Adjusted the layout${back}`,
     'set-targets': () => {
       const added = (args.added ?? []).map(deviceName);

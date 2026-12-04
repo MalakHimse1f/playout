@@ -23,9 +23,17 @@ export function reviewSettings(settings = {}) {
 
 const at = (iso) => Date.parse(iso ?? '') || 0;
 
-/** Whether the app was built again after the verdicts were given: then they speak of an older app. */
+/** An outside agent's "done" that Playout took in after `when` and nobody undid (core/updates.js). */
+export function outsideDoneSince(record, when) {
+  return Object.values(record.updates ?? {}).some((u) => u.applied && !u.undone && u.status === 'done' && at(u.taken) > at(when));
+}
+
+/**
+ * Whether the app was built again after the verdicts were given, by Playout or by an agent outside it:
+ * then they speak of an older app.
+ */
 export function builtSince(record, when) {
-  return (record.runs ?? []).some((r) => ['build', 'fix'].includes(r.stage) && at(r.at) > at(when));
+  return (record.runs ?? []).some((r) => ['build', 'fix'].includes(r.stage) && at(r.at) > at(when)) || outsideDoneSince(record, when);
 }
 
 /**

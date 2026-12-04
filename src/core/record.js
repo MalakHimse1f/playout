@@ -1852,6 +1852,22 @@ function requeue(record, except) {
   }
 }
 
+/**
+ * Puts one order back to a state it had before (`entry`, as kept in record.orders), and withdraws the question
+ * comment `commentId` if it is still open. For undoing what an outside agent reported (core/updates.js).
+ */
+export function restoreOrder(record, orderId, entry, who, op, args, commentId = null) {
+  if (!planOrders(record).some((o) => o.id === orderId)) refuse(`There is no work order "${orderId}".`);
+  return operate(record, who, op, args, (next) => {
+    const before = next.orders[orderId]?.state ?? 'draft';
+    const open = commentId ? next.comments.find((c) => c.id === commentId && c.state === 'open') : null;
+    if (open) close(next, open, 'withdrawn', who);
+    next.orders[orderId] = structuredClone(entry);
+    requeue(next, orderId);
+    return before;
+  });
+}
+
 /** Pass `project`: the whole ready check, allowance and required states included, must pass. */
 export function handOff(record, who, project) {
   requireSeat(who, ['product'], 'Product hands off.');
@@ -2070,6 +2086,8 @@ export function setVerdicts(record, verdicts, who) {
  * `missed` after looking, or `undo` the call.
  */
 export function judgeScenario(record, scenarioId, call, why, who) {
+  // An agent, Playout's or one outside it, never accepts a miss or gives a verdict in a person's place.
+  if (!who?.seat || who.seat === 'agent') refuse('Only a person can accept a miss or say whether a scenario is met.');
   const scenario = scenarios(record, 1).find((s) => s.id === scenarioId);
   if (!scenario) refuse(`There is no scenario "${scenarioId}" in slice 1.`);
   if (!['accept', 'met', 'missed', 'undo'].includes(call)) refuse('A call is one of: accept, met, missed, undo.');

@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { test } from 'node:test';
 
+import * as R from '../../src/core/record.js';
+import { handoffHttpPackage } from '../../src/server/handoff.js';
+import { readRecord } from '../../src/server/store.js';
+import { takeUpdates, updatesDir, updatesHttpPackage } from '../../src/server/updates.js';
 import { call, finished, world } from './helpers.test.js';
+
+const packages = [handoffHttpPackage, updatesHttpPackage];
 
 const post = (server, url, body = {}) => call(server, 'POST', url, { body });
 // The command the canned build reply says it ran.
@@ -64,4 +72,49 @@ test('a person can send a missed scenario back to a builder, and judge a verdict
   const judged = await op(['history', 'accept', 'Good enough for the first slice.']);
   assert.equal(judged.status, 200, judged.text);
   assert.equal(judged.json.record.verdictCalls.history.why, 'Good enough for the first slice.');
+});
+
+/** Two outside agents report their orders done, close together, as the copied text tells them to. */
+function reportDone(dir, f, orders) {
+  const record = readRecord(dir, f);
+  fs.mkdirSync(updatesDir(dir), { recursive: true });
+  orders.forEach((id, i) => fs.writeFileSync(path.join(updatesDir(dir), `2026120${i}-${id}.md`), `order: ${id}\nspec: ${R.specVersion(record)}\nstatus: done\ndid: Built it.\nby: Codex\n`));
+  return takeUpdates(dir, f);
+}
+
+test('an outside agent\'s "done" starts the same checks and review, once for several close together, and no fix round', async (t) => {
+  const { server, base, dir, f, agent } = await world(t, { ready: true, over: { checks }, files, deps: { packages, outsideQuietMs: 60 } });
+  const orders = R.planOrders(readRecord(dir, f)).map((o) => o.id);
+  const taken = reportDone(dir, f, orders.slice(0, 2));
+  assert.equal(taken.taken.filter((u) => u.applied).length, 2);
+  const review = await next(server, base, null);
+  assert.ok(review, 'a review followed the outside "done"');
+  if (review.id !== 'ended') {
+    assert.deepEqual(review.request, { stage: 'review', trigger: 'outside' });
+    await finished(server, review.id);
+  }
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  const { json } = await call(server, 'GET', base);
+  assert.equal(json.record.verdicts.trigger, 'outside');
+  assert.deepEqual(json.record.verdicts.rounds, [], 'no fix round runs on Playout\'s builder for outside work');
+  assert.equal(agent.calls.filter((c) => c.stage === 'review').length, 1, 'one review for both');
+  assert.ok(!agent.calls.some((c) => c.stage === 'fix'));
+});
+
+test('an outside "done" starts nothing when the project turned the automatic review off, or when it was undone', async (t) => {
+  const { server, base, dir, f, agent } = await world(t, { ready: true, over: { checks, review: { after_build: false } }, files, deps: { packages, outsideQuietMs: 30 } });
+  reportDone(dir, f, [R.planOrders(readRecord(dir, f))[0].id]);
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.deepEqual((await call(server, 'GET', base)).json.jobs, []);
+  assert.ok(!agent.calls.some((c) => c.stage === 'review'));
+
+  const two = await world(t, { ready: true, over: { checks }, files, deps: { packages, outsideQuietMs: 80 } });
+  const id = R.planOrders(readRecord(two.dir, two.f))[0].id;
+  const { taken } = reportDone(two.dir, two.f, [id]);
+  const undo = await post(two.server, `${two.base}/op`, { op: 'undoUpdate', args: [Object.keys(readRecord(two.dir, two.f).updates)[0]] });
+  assert.equal(undo.status, 200, undo.text);
+  assert.equal(taken.length, 1);
+  await new Promise((resolve) => setTimeout(resolve, 250));
+  assert.deepEqual((await call(two.server, 'GET', two.base)).json.jobs, []);
+  assert.ok(!two.agent.calls.some((c) => c.stage === 'review'), 'undone before the quiet spell ended: nothing to check');
 });

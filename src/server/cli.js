@@ -100,7 +100,7 @@ function checkLines(review) {
 }
 
 const VERDICT_MARK = { met: 'met    ', missed: 'MISSED ', unknown: 'unknown' };
-const STOPPED = { rounds: 'the fix rounds are used up', allowance: 'the agent time reached the allowance', off: 'fix rounds are off' };
+const STOPPED = { rounds: 'the fix rounds are used up', allowance: 'the agent time reached the allowance', off: 'fix rounds are off', outside: 'built outside Playout, so misses wait for a person' };
 
 /** The web server is a separate module; until it exists there is nothing to serve. */
 async function serve(args, values) {

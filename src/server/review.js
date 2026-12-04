@@ -1,6 +1,7 @@
 // Holds the built app against the slice: the project's own checks run by Playout, the part ids in the source,
 // wireframes beside screenshots, a reviewing agent's verdict for every scenario, and a limited number of fix
 // rounds for what it finds missed. After a build it starts on its own (http.js), unless the project turns it off.
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -22,6 +23,13 @@ import { actor, askForShape, emit, now, recordRun, routeFor, summary, update, us
 import { foldersFound, isSource, readJson, repoFiles, replaceFolder, writeJson } from './store.js';
 
 export { folders, runCommand, shotStates, writeScreensManifest };
+
+/** What the wireframes are drawn from, as a short hash: when it is the same, the pictures there are current. */
+export function wiresKey(ctx) {
+  const kit = resolveKit(ctx.project, ctx.record);
+  const what = [shippedLayout(ctx.record, ctx.project.settings), kitLabel(kit), libraryKit(kit), ctx.project.settings.layoutComponents ?? null, deviceKitsFor(ctx.project, ctx.record)];
+  return crypto.createHash('sha256').update(JSON.stringify(what)).digest('hex').slice(0, 16);
+}
 
 /**
  * Draws the wireframes with a contact sheet per state and, with `compare`, puts each beside its screenshot.
@@ -288,7 +296,10 @@ export async function runChecks(ctx, { trigger = 'person', send = null, by = nul
   const noFolder = folderProblem(ctx.project);
   if (noFolder) throw new Error(noFolder);
   const opts = reviewSettings(ctx.project.settings);
-  const limits = { rounds: opts.rounds, agent: opts.agent, ...(spend(ctx) ?? {}) };
+  // An agent outside Playout built it and may still be at work there: what it missed goes to a person, not to
+  // Playout's builder.
+  const outside = trigger === 'outside';
+  const limits = { rounds: outside ? 0 : opts.rounds, agent: opts.agent, ...(spend(ctx) ?? {}) };
   const rounds = [];
   if (send?.length) {
     const items = verdictItems(ctx.record).filter((x) => send.includes(x.id) && x.orders.length);
@@ -303,7 +314,7 @@ export async function runChecks(ctx, { trigger = 'person', send = null, by = nul
     const work = fixWork(ctx, result);
     if (!work) break;
     const spent = spend(ctx);
-    const why = rounds.length >= opts.rounds ? (opts.rounds ? 'rounds' : 'off') : spent && spent.spent >= spent.allowance ? 'allowance' : null;
+    const why = outside ? 'outside' : rounds.length >= opts.rounds ? (opts.rounds ? 'rounds' : 'off') : spent && spent.spent >= spent.allowance ? 'allowance' : null;
     if (why) {
       result = save(ctx, { ...result, stopped: why, limits: { ...limits, ...(spent ?? {}) } });
       break;

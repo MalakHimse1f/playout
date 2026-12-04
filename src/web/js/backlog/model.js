@@ -6,6 +6,7 @@ import { blockers, schedule } from '/core/plan.js';
 import { buildSteps, sharesCalls } from '/core/build-steps.js';
 import { formatMinutes, isAgentTime } from '/core/sizing.js';
 import { verdictState } from '/core/verdicts.js';
+import { featureKey } from '/core/handoff.js';
 
 export const DEFAULT_INFLIGHT = 2;
 
@@ -23,12 +24,7 @@ export const unitWord = (settings, n) => {
 };
 export const amount = (settings, n) => (isAgentTime(settings) ? formatMinutes(Number(n)) : `${num(n)} ${unitWord(settings, n)}`);
 
-/** "Habit tracker" → "HT". */
-export function featureKey(title) {
-  const words = String(title ?? '').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-  const key = words.length > 1 ? words.slice(0, 3).map((w) => w[0]).join('') : (words[0] ?? 'WO').slice(0, 2);
-  return key.toUpperCase();
-}
+export { featureKey };
 
 export const inflightOf = (settings) => Math.max(1, settings?.playbook?.inflight ?? DEFAULT_INFLIGHT);
 

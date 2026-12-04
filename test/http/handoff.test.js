@@ -1,0 +1,109 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { test } from 'node:test';
+
+import * as R from '../../src/core/record.js';
+import { main } from '../../src/server/cli.js';
+import { handoffHttpPackage } from '../../src/server/handoff.js';
+import { readRecord } from '../../src/server/store.js';
+import { readUpdates, registerUpdateHook, registerUpdatesServer, takeUpdates, unregisterUpdateHook, unregisterUpdatesServer, updatesDir, updatesHttpPackage } from '../../src/server/updates.js';
+import { VISITOR_ADDRESS, call, join, world } from './helpers.test.js';
+
+const packages = [handoffHttpPackage, updatesHttpPackage];
+const post = (server, url, body, more = {}) => call(server, 'POST', url, { body, ...more });
+
+test('Copy writes the files it points to first, and the text says where the item stands', async (t) => {
+  const { server, base, dir, f } = await world(t, { ready: true, deps: { packages } });
+  const out = path.join(dir, '.playout', 'features', f, 'out');
+  fs.rmSync(out, { recursive: true, force: true }); // nobody exported
+  const record = readRecord(dir, f);
+  const id = R.planOrders(record)[1].id;
+
+  const copied = await post(server, `${base}/handoff`, { order: id });
+  assert.equal(copied.status, 200, copied.text);
+  const file = path.join(out, 'orders', `${id}.md`);
+  assert.ok(copied.json.text.includes(`- The work order: ${file}.`));
+  const goal = R.planOrders(record)[1].goal;
+  assert.ok(fs.readFileSync(file, 'utf8').includes(`## Goal
+
+${goal}`), 'the file is the order as it is now');
+  assert.ok(copied.json.text.includes(`order: ${id}\nspec: ${R.specVersion(record)}`));
+  assert.match(copied.json.text, /## Where it stands\n\n- (Ready|Waiting)/);
+  assert.match(copied.json.text, /update ".+" --order /);
+
+  // A later change to the order is in the file the next copy points to.
+  record.stage.plan.orders.find((o) => o.id === id).goal = 'A changed goal.';
+  fs.writeFileSync(path.join(dir, '.playout', 'features', f, 'record.json'), JSON.stringify(record));
+  await post(server, `${base}/handoff`, { order: id });
+  assert.match(fs.readFileSync(file, 'utf8'), /A changed goal\./);
+
+  const scenario = R.scenarios(record, 1)[0].id;
+  const s = await post(server, `${base}/handoff`, { scenario });
+  assert.equal(s.status, 200, s.text);
+  assert.match(s.json.text, /^# Scenario: /);
+  assert.equal((await post(server, `${base}/handoff`, { order: 'nothing' })).status, 404);
+  assert.equal((await post(server, `${base}/handoff`, {})).status, 400);
+});
+
+test('a visitor copies the order inside the text, with no path of this machine', async (t) => {
+  const { server, base, dir, f } = await world(t, { ready: true, share: true, deps: { packages } });
+  const cookie = await join(server);
+  const id = R.planOrders(readRecord(dir, f))[0].id;
+  const copied = await post(server, `${base}/handoff`, { order: id }, { remote: VISITOR_ADDRESS, cookie });
+  assert.equal(copied.status, 200, copied.text);
+  assert.match(copied.json.text, /## The work order\n\n---\nid: /);
+  const home = process.env.USERPROFILE ?? process.env.HOME;
+  for (const where of [dir, dir.replaceAll('\\', '/'), home, path.resolve('.')]) assert.ok(!copied.json.text.includes(where), `no ${where}`);
+  assert.doesNotMatch(copied.json.text, /node "|key=/);
+});
+
+test('an outside agent writes back with Playout not running; Playout takes it in by itself and a person undoes it', async (t) => {
+  const { server, base, dir, f } = await world(t, { ready: true, deps: { packages } });
+  const record = readRecord(dir, f);
+  const order = R.planOrders(record)[0];
+  const heard = [];
+  registerUpdateHook('test', (event) => heard.push(event));
+  t.after(() => unregisterUpdateHook('test'));
+
+  // The command the copied text gives, run as an agent would, then a hand-written file that repeats it.
+  registerUpdatesServer();
+  t.after(() => unregisterUpdatesServer());
+  const write = process.stdout.write;
+  const printed = [];
+  process.stdout.write = (chunk) => { printed.push(String(chunk)); return true; };
+  let code;
+  try {
+    code = await main(['update', dir, '--order', order.id, '--spec', R.specVersion(record), '--status', 'done', '--did', 'Built the shell.', '--checks', 'npm test passed', '--by', 'Codex']);
+  } finally {
+    process.stdout.write = write;
+  }
+  assert.equal(code, 0, printed.join(''));
+  fs.writeFileSync(path.join(updatesDir(dir), 'zz-again.md'), `order: ${order.id}\nspec: ${R.specVersion(record)}\nstatus: done\ndid: Built the shell.\nchecks: npm test passed\nby: Codex\n`);
+  fs.writeFileSync(path.join(updatesDir(dir), 'zz-other.md'), 'order: not-here\nstatus: done\n');
+  assert.equal(readUpdates(dir).length, 3);
+
+  // Playout picks it up on its own (the watcher looks every few seconds; here it is asked once).
+  const taken = takeUpdates(dir, f);
+  assert.equal(taken.taken.length, 2, 'the one for another feature is left alone');
+  assert.equal(takeUpdates(dir, f), null, 'nothing is taken twice');
+  let now = readRecord(dir, f);
+  assert.equal(now.orders[order.id].state, 'done');
+  const entries = Object.entries(now.updates);
+  assert.deepEqual(entries.map(([, u]) => [u.applied, u.by]), [[true, 'Codex'], [false, 'Codex']]);
+  assert.equal(entries[1][1].reason, 'The same update arrived before.');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(heard.map((e) => [e.featureId, e.update.status, e.update.order]), [[f, 'done', order.id]], 'the hook hears the outside "done"');
+  const log = fs.readFileSync(path.join(dir, '.playout', 'features', f, 'log.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).slice(-2);
+  assert.deepEqual(log.map((l) => [l.op, l.seat, l.args.applied]), [['outside-update', 'agent', true], ['outside-update', 'agent', false]]);
+
+  const copied = await post(server, `${base}/handoff`, { order: order.id });
+  assert.match(copied.json.text, /- Built \(Codex reported it done from outside Playout on [\d-]+\), but not confirmed against the spec yet\./);
+
+  const undo = await post(server, `${base}/op`, { op: 'undoUpdate', args: [entries[0][0]] });
+  assert.equal(undo.status, 200, undo.text);
+  now = readRecord(dir, f);
+  assert.notEqual(now.orders[order.id].state, 'done');
+  assert.equal(now.updates[entries[0][0]].undone.by.length > 0, true);
+  assert.equal((await post(server, `${base}/op`, { op: 'undoUpdate', args: [entries[0][0]] })).status, 409);
+});
