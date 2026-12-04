@@ -1,6 +1,6 @@
 # Repository format: one backlog and one Playout project in a repository
 
-**Status: PROPOSED (PL-049). Lane decided four policy choices (section 14); the contract as a whole is not yet agreed.** Nothing here is in force until Lane agrees and the phone app confirms it can follow it. No code, checker or file in either repository changes because of this draft. Sources read: ShapeShiftr2 `BACKLOG.md` and `work/check.mjs` (read only), Playout `BACKLOG.md`, `work/check.mjs`, PL-049, PL-050, PL-056, `docs/ARCHITECTURE.md` and `src/core/record.js` (merged PL-048). Two read-only reviews (backlog half, project-files half) and ShapeShiftr2's checker run on disposable copies informed this revision. Words in capitals (MUST, SHOULD) bind a client only after agreement.
+**Status: AGREED by Lane on 2026-12-04 (PL-049).** The three-judge panel on PL-049 is still to come. The phone app confirms it can follow this when PL-055 integrates it; ShapeShiftr2's checker change is committed locally there (26c278cc). No code, checker or file in either repository changes because of this draft. Sources read: ShapeShiftr2 `BACKLOG.md` and `work/check.mjs` (read only), Playout `BACKLOG.md`, `work/check.mjs`, PL-049, PL-050, PL-056, `docs/ARCHITECTURE.md` and `src/core/record.js` (merged PL-048). Two read-only reviews (backlog half, project-files half) and ShapeShiftr2's checker run on disposable copies informed this revision. Words in capitals (MUST, SHOULD) bind a client only after agreement.
 
 ## 1. Principles
 
@@ -245,6 +245,6 @@ Also decided the same day:
 7. **Several code folders:** one `.playout/` in the owner-chosen primary repository; other folders by label with a relative path or a local attach. PL-029 and PL-030 still decide per-folder checks and exports.
 8. **Commits:** people and agents commit `.playout/`. Playout commits only when asked separately, each time.
 
-The contract as a whole is not yet agreed. ShapeShiftr2's viewer is parked and no longer a reader of `Choice:`.
+Lane agreed the contract as a whole on 2026-12-04. ShapeShiftr2's viewer is parked and no longer a reader of `Choice:`.
 
 External clients must implement the discriminator and the repository's own semantics before they write either.
