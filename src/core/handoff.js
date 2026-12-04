@@ -7,7 +7,7 @@
 
 import { blockers } from './plan.js';
 import { orderComments, planOrders, scenarios, specVersion } from './record.js';
-import { REPORT_FOLDER, orderChanges, renderOrder } from './render.js';
+import { REPORT_FOLDER, literal, orderChanges, renderOrder } from './render.js';
 import { UPDATE_FOLDER, orderUpdates, updateTemplate } from './updates.js';
 import { verdictOf } from './verdicts.js';
 
@@ -208,7 +208,7 @@ export function renderScenarioHandoff(record, scenarioId, { later = false, where
     '',
     `Given ${s.given}`,
     `When ${s.when}`,
-    `Then ${s.then}`,
+    `Then ${s.own ? literal(s.then) : s.then}`,
     '',
     `The spec of the whole feature: ${spec}`,
   ].join('\n')}\n`;

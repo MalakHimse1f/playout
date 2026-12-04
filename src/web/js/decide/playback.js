@@ -41,8 +41,11 @@ export function decisionPlayback({ stage, canvas, given, when, cards, wires, onP
     return true;
   }
 
+  // While a person writes their own answer, the camera stays with them; the options still arrive in place.
+  const writing = () => Boolean(document.activeElement?.closest?.('.dc-own') && stage.contains(document.activeElement));
+
   function focus(el, { instant = false, center = true } = {}) {
-    if (!el?.isConnected) return;
+    if (!el?.isConnected || writing()) return;
     cancelAnimationFrame(cameraFrame);
     const port = canvas.getBoundingClientRect();
     const box = el.getBoundingClientRect();
@@ -146,7 +149,8 @@ export function decisionPlayback({ stage, canvas, given, when, cards, wires, onP
     return done;
   }
 
-  const interrupt = () => stop();
+  // Writing an answer in own words, or opening its field from the header, lets the options go on arriving.
+  const interrupt = (e) => { if (!e?.target?.closest?.('.dc-own, .dc-own-go')) stop(); };
   canvas.addEventListener('wheel', interrupt, { passive: true });
   canvas.addEventListener('pointerdown', interrupt);
   motionPreference.addEventListener('change', interrupt);

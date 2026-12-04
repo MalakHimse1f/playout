@@ -1,6 +1,7 @@
 // The Markdown the spec renderer writes (and a team's own template may write), read into blocks and
 // shown with h(). Headings, fenced blocks, tables, nested lists, check boxes, paragraphs, **bold** and
-// `code`, and HTTP(S) links. Nothing is parsed as HTML.
+// `code`, HTTP(S) links, and backslash escapes (a person's words are escaped: \*\* shows as **). Nothing is
+// parsed as HTML.
 // ui.js has prose() for plain habits; it has no tables, fences or inline marks.
 
 import { webReference } from '/core/discovery.js';
@@ -90,7 +91,7 @@ export function outline(text) {
   return doc;
 }
 
-const INLINE = /\*\*[^*]+\*\*|`[^`]+`|\[([^\[\]\n]+)\]\((?:<([^\s<>]+)>|([^\s()<>]+))\)/g;
+const INLINE = /\\[!-/:-@[-`{-~]|\*\*[^*]+\*\*|`[^`]+`|\[([^\[\]\n]+)\]\((?:<([^\s<>]+)>|([^\s()<>]+))\)/g;
 
 /** Inline marks and plain HTTP(S) links as DOM nodes. */
 export function inline(text) {
@@ -100,7 +101,8 @@ export function inline(text) {
   for (const match of source.matchAll(INLINE)) {
     const [piece, label, angled, bare] = match;
     if (match.index > end) nodes.push(source.slice(end, match.index));
-    if (piece.startsWith('**')) nodes.push(h('b', piece.slice(2, -2)));
+    if (piece.startsWith('\\')) nodes.push(piece[1]);
+    else if (piece.startsWith('**')) nodes.push(h('b', piece.slice(2, -2)));
     else if (piece.startsWith('`')) nodes.push(h('code', piece.slice(1, -1)));
     else {
       const href = webReference(angled ?? bare);

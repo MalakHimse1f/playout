@@ -118,10 +118,14 @@ const optionOf = (record, core, decisionId, optionId) => core.allDecisions(recor
 
 /** The scenarios of slice 1, decided and by convention; `wires` adds the chosen option's drawing. */
 function slice(record, core, { wires = false } = {}) {
-  return core.scenarios(record, 1).map((s) => ({
-    ...pick(s, ['id', 'kind', 'title', 'given', 'when', 'then', 'source', 'states', 'screen', 'flags', 'cost']),
-    ...(wires ? { wire: optionOf(record, core, s.id, s.option)?.wire } : {}),
-  }));
+  return core.scenarios(record, 1).map((s) => {
+    const option = optionOf(record, core, s.id, s.option);
+    return {
+      ...pick(s, ['id', 'kind', 'title', 'given', 'when', 'then', 'source', 'states', 'screen', 'flags', 'cost', 'own', 'note']),
+      ...(s.own && option?.statesChange ? { states_change: option.statesChange } : {}),
+      ...(wires ? { wire: option?.wire } : {}),
+    };
+  });
 }
 
 /** What waits for a later slice: whole decisions, and the fuller option of one shipped thin. */
@@ -348,6 +352,24 @@ const INPUTS = {
       block('signoff', project.settings.playbook?.signoff ?? []),
       specKitBlock(project, record),
       extra.noWires ? block('this reply', 'Leave out every `wire` and `start`. The wireframes are asked for separately, one decision at a time.') : null,
+    ];
+  },
+
+  estimate({ project, record, core, extra }) {
+    const decision = core.allDecisions(record).find((d) => d.id === extra.decisionId);
+    const answer = core.ownEntry(record, extra.decisionId);
+    if (!decision || !answer) throw new Error(`no answer in own words to "${extra.decisionId}"`);
+    const options = decision.options.filter((o) => !o.own).map((o) => pick(o, ['id', 'name', 'then', 'cost', 'thin', 'tradeoff', 'needs_eng', 'flags', 'states']));
+    return [
+      ...projectBlocks(project),
+      briefBlock(record),
+      block('ground', groundFacts(record, ['footing_line', 'stack', 'navigation', 'conventions', 'risk_areas'])),
+      block('decision', { ...pick(decision, ['id', 'kind', 'title', 'when', 'why', 'screen', 'proposed']), given: core.given(record, decision), options }),
+      block('their answer', answer.text),
+      block('decided', decided(record, core)),
+      block('unit', unit(project)),
+      block('required_states', project.settings.playbook?.required_states ?? []),
+      block('signoff', project.settings.playbook?.signoff ?? []),
     ];
   },
 

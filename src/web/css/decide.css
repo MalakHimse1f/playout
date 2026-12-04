@@ -150,6 +150,9 @@ button.dc-badge:hover { border-color: var(--ink); color: var(--ink); }
 .dc-when.dc-beat-wait .wf-host { visibility: hidden; }
 .dc-thens { position: relative; z-index: 1; display: flex; align-items: flex-start; gap: 22px; padding-top: 30px; }
 .dc-thens.stack { flex-direction: column; align-items: stretch; gap: 18px; padding-top: 34px; }
+/* Room after the last card, as the canvas has before the first: panned to the end, it and its tick stand clear of the edge. */
+.dc-thens:not(.stack)::after { content: ''; flex: none; width: 14px; height: 1px; }
+.dc-own { scroll-margin-inline: 24px; }
 .dc-thens.stack .dc-draft-ghost { width: auto; min-height: 120px; }
 .dc-draft-ghost { display: flex; align-items: center; justify-content: center; gap: 8px; width: 216px; min-height: 240px; padding: 14px; background: var(--f1); border: 1px dashed var(--bd); border-radius: var(--r-l); color: var(--t2); font-size: var(--fs-s); }
 
@@ -208,8 +211,60 @@ button.dc-badge:hover { border-color: var(--ink); color: var(--ink); }
 .dc-pick.pri svg path { stroke: var(--paper); }
 .dc-cmt { width: 28px; height: 28px; }
 /* the cards float a little while the decision is open: never on the chosen or ruled-out ones */
-.dc-stage:not([data-playing]):not(:has(.dc-opt.picked)) .dc-opt:not(.out):not(:hover):not(.is-sel) { animation: dc-float 5.5s ease-in-out infinite alternate; animation-delay: calc(var(--j, 0) * -1.7s); }
+.dc-stage:not([data-playing]):not(:has(.dc-opt.picked)) .dc-opt:not(.out):not(:hover):not(.is-sel):not(.editing) { animation: dc-float 5.5s ease-in-out infinite alternate; animation-delay: calc(var(--j, 0) * -1.7s); }
 @keyframes dc-float { from { translate: 0 0; } to { translate: 0 -3px; } }
+
+/* ---------- the answer in own words: the last card, there from the first beat ---------- */
+.dc-own.blank { background: var(--f1); border-style: dashed; box-shadow: none; }
+.dc-own.blank:hover { border-color: #8e8e8e; box-shadow: var(--sh-card); }
+.dc-own.editing { cursor: default; border-color: var(--ink); box-shadow: var(--sh-lift), 0 0 0 .5px var(--ink); }
+.dc-own.editing:hover { transform: none; }
+.dc-own-invite { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 8px; min-height: 150px; padding: 14px 14px 6px; }
+.dc-own-invite p { font-size: var(--fs-l); font-weight: 500; line-height: 1.35; letter-spacing: -.01em; }
+.dc-own-invite small { font-size: var(--fs-xs); line-height: 1.45; color: var(--t2); }
+.dc-own-mark { display: grid; place-items: center; width: 28px; height: 28px; border: 1px dashed var(--bd); border-radius: 50%; color: var(--t2); transition: transform var(--spring-d) var(--spring), border-color .25s, color .25s; }
+.dc-own-mark svg { width: 13px; height: 13px; }
+.dc-own.blank:hover .dc-own-mark, .dc-own.blank:focus-visible .dc-own-mark { transform: rotate(90deg) scale(1.08); border-color: var(--ink); color: var(--ink); }
+.dc-own-ed { display: flex; flex-direction: column; gap: 6px; padding: 6px 12px 2px; }
+.dc-own-k { font: 600 var(--fs-xs)/1 var(--mono); }
+.dc-own-field { min-height: 96px; max-height: 320px; field-sizing: content; resize: none; font-size: var(--fs-s); line-height: 1.5; }
+.dc-own-field[aria-invalid="true"] { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
+.dc-own-meta { display: flex; align-items: baseline; gap: 8px; min-height: 15px; }
+.dc-own-meta .dc-own-hint { flex: 1; min-width: 0; }
+.dc-own-meta .dc-own-clear { flex: none; font-size: var(--fs-2xs); }
+.dc-own-meta .dc-own-clear:disabled { visibility: hidden; }
+.dc-own-hint, .dc-own-count { font-size: var(--fs-2xs); line-height: 1.4; color: var(--t3); }
+.dc-own-hint.bad, .dc-own-count.bad { color: var(--ink); font-weight: 600; }
+.dc-own-count { font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dc-own-was { display: flex; flex-direction: column; gap: 4px; margin: 4px 12px 2px; padding: 8px 10px; border: 1px solid var(--ink); border-radius: var(--r-m); background: var(--f1); font-size: var(--fs-xs); line-height: 1.45; color: var(--t2); }
+.dc-own-was p { max-height: 120px; overflow: auto; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+.dc-own-was .lk { align-self: flex-start; }
+.dc-note-was { margin: 0 0 8px; }
+.dc-was-acts { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.dc-opt-f .dc-own-cancel { flex: none; }
+.dc-opt-f .dc-note-go { flex: none; padding-inline: 8px; white-space: nowrap; }
+/* The card's buttons stay clear of the dock when the field brings them into view. */
+.dc-own .dc-opt-f { scroll-margin-bottom: 72px; }
+/* The way to answer in own words sits beside the decision itself. */
+.dc-dt { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; }
+.dc-dt h2 { flex: 0 1 auto; min-width: 0; }
+.dc-own-go { flex: none; gap: 5px; transform: translateY(-3px); }
+.dc-own-go svg { width: 12px; height: 12px; }
+.dc-way-own b { font-weight: 600; }
+.dc-way-own:disabled { opacity: .5; }
+.dc-own .dc-oname { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.dc-own-sys { justify-content: flex-start; }
+.dc-own-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.dc-own-change { display: flex; align-items: flex-start; gap: 6px; font-size: var(--fs-xs); line-height: 1.45; color: var(--t2); }
+.dc-own-change svg { flex: none; width: 12px; height: 12px; margin-top: 2px; }
+.dc-own-cost { display: inline-flex; align-items: center; gap: 5px; background: none; border: 1px dashed var(--bd); color: var(--t2); font-weight: 500; }
+.dc-own-cost .job-dot { width: 6px; height: 6px; }
+.dc-opt-f .dc-own-clear, .dc-opt-f .dc-own-edit { flex: none; }
+.dc-own-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.dc-note { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
+.dc-note-field { min-height: 56px; max-height: 200px; field-sizing: content; resize: none; }
+.dc-note-f { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; }
+.dc-note-f small { font-size: var(--fs-xs); line-height: 1.4; color: var(--t3); }
 
 /* ---------- settled by convention ---------- */
 .dc-settled { width: min(820px, 100%); display: flex; flex-direction: column; gap: 22px; }
@@ -389,4 +444,17 @@ button.dc-badge:hover { border-color: var(--ink); color: var(--ink); }
 @media (pointer: coarse) {
   .dc-cmt { width: 34px; height: 34px; }
   .dc-dock .btn.sm { height: 34px; }
+  /* No keyboard to press: no shortcut shown, and fields big enough that iOS Safari does not zoom in on focus. */
+  .dc-own kbd, .dc-kbd-hint { display: none; }
+  .dc-own-field, .dc-note-field { font-size: 16px; }
+  /* While words are typed, the editor keeps its one row of buttons in reach: the dock steps aside, and Cancel and
+     Save stay at the foot of the canvas however tall the words grow or however little the keyboard leaves. */
+  .dc-cv:has(.dc-own-field:focus) { -webkit-mask-image: none; mask-image: none; scroll-padding-bottom: 64px; }
+  .dc-cv:has(.dc-own-field:focus) ~ .dc-dock { display: none; }
+  .dc-own.editing .dc-opt-f { position: sticky; bottom: 0; z-index: 2; background: var(--paper); border-radius: 0 0 var(--r-l) var(--r-l); }
+}
+/* On a phone the panel sits under the canvas, its lines at the foot of the screen: Decide's toasts come down from the
+   top instead, over the canvas, so they never cover what the panel says. */
+@media (max-width: 760px) {
+  body:has(.dc-cv) .toasts, body:has(.dc-cv):has(.dc-dock:not([hidden]):not(.in-bar)) .toasts { top: calc(var(--top-h) + 10px); bottom: auto; }
 }

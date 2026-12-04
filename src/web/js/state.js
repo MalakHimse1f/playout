@@ -17,7 +17,7 @@ import { toast } from './ui.js';
 /** The record stages in pipeline order, and the playbook step that turns each on (as in src/server/pipeline.js). */
 export const STAGES = ['ground', 'research', 'facts', 'decisions', 'layout', 'plan'];
 const STEP_OF = { research: 'research', facts: 'decide', decisions: 'decide', layout: 'layout', plan: 'backlog' };
-export const STAGE_NAMES = { ground: 'Ground', research: 'Research', facts: 'Facts', decisions: 'Decisions', layout: 'Layout', plan: 'Plan', build: 'Build', review: 'Review', ask: 'Ask', draft: 'Draft', setup: 'Set-up', redraw: 'Redraw' };
+export const STAGE_NAMES = { ground: 'Ground', research: 'Research', facts: 'Facts', decisions: 'Decisions', layout: 'Layout', plan: 'Plan', build: 'Build', review: 'Review', ask: 'Ask', draft: 'Draft', estimate: 'Estimate', setup: 'Set-up', redraw: 'Redraw' };
 
 const initial = {
   me: null,            // { name, seat, owner, share: { on, url? }, version }
@@ -571,6 +571,26 @@ export const actions = {
     } catch (error) {
       toast(sentence(error), { quiet: error instanceof ApiError && error.refused });
       return null;
+    }
+  },
+
+  /**
+   * As applyOp, for a caller that shows a refusal where it happened, such as a conflict shown above the words being
+   * written: a refused operation (409) resolves to { refused: sentence } with no toast. Any other failure is toasted
+   * and resolves to {}. Done, it resolves to { record }.
+   */
+  async applyOpHere(op, ...args) {
+    const scope = observedFeature();
+    const { project: p, feature: f } = scope;
+    if (!p || !f) return {};
+    try {
+      const reply = await api.op(p, f, op, args);
+      await showSavedRecord(scope, reply);
+      return { record: reply.record };
+    } catch (error) {
+      if (error instanceof ApiError && error.refused) return { refused: sentence(error) };
+      toast(sentence(error));
+      return {};
     }
   },
 

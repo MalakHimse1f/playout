@@ -30,8 +30,9 @@ import { projectSizing } from './sizing.js';
 import { machineFolders, visitorJson } from './mask.js';
 import { conceptOf } from '../core/concept.js';
 import { PREVIOUS_PROTOTYPE_FILE, PROTOTYPE_CSP, PROTOTYPE_FILE, prototypeRevision } from './prototype.js';
-import { createFeature, exportOutputs, runPipeline, stagesBetween } from './pipeline.js';
+import { createFeature, exportOutputs, priceOwnFirst, runPipeline, stagesBetween } from './pipeline.js';
 import { RESEARCH_MODE, buildPrompt, catalogFor } from './prompt.js';
+import { estimateOwnAnswers } from './estimate.js';
 import { runChecks } from './review.js';
 import { MAX_ROUNDS, outsideDoneSince, reviewSettings } from '../core/verdicts.js';
 import { registerUpdateHook, unregisterUpdateHook } from './updates.js';
@@ -518,6 +519,9 @@ const ARG = {
   version: (v) => (isObject(v) && validate(VERSION_SHAPE, v).ok ? v : undefined),
 };
 
+/** The operations after which an answer in own words may need its estimate. */
+const PRICED_BY = ['writeOwn', 'choose', 'restore'];
+
 const needsEngineering = (record, [fact, answer]) => R.allFacts(record).find((f) => f.id === fact)?.answers.find((a) => a.id === answer)?.needs_eng;
 
 /**
@@ -536,7 +540,13 @@ const OPERATIONS = {
   } },
   changeConcept: { args: ['string', 'boolean', 'string', 'boolean'], lead: 'product', run: (r, args, who, settings) => R.changeConcept(r, args, who, settings) },
   requestTarget: { args: ['string'], lead: 'product', run: (r, [target], who, settings) => R.requestTarget(r, target, who, settings) },
-  choose: { args: ['string', 'string'], lead: 'product', run: (r, [decision, option], who) => R.choose(r, decision, option, who) },
+  // [decision, option, note]: the note travels with the choice.
+  choose: { args: ['string', 'string', 'string?', 'string?', 'string?'], lead: 'product', run: (r, [decision, option, note, seen, noteWas], who) => R.choose(r, decision, option, who, note, seen, noteWas) },
+  // [decision, text, was]: an answer in own words; `was` is the answer the writer started from ('' for none), so a
+  // change made meanwhile by someone else is refused instead of overwritten.
+  writeOwn: { args: ['string', 'string', 'string?', 'string?'], lead: 'product', run: (r, [decision, text, was, seen], who) => R.writeOwn(r, decision, text, was, who, seen) },
+  clearOwn: { args: ['string', 'string?'], lead: 'product', run: (r, [decision, was], who) => R.clearOwn(r, decision, who, was) },
+  noteChoice: { args: ['string', 'string', 'string?', 'string?'], lead: 'product', run: (r, [decision, note, option, was], who) => R.noteChoice(r, decision, note, who, option, was) },
   setSlice: { args: ['string', 'number'], lead: 'product', run: (r, [decision, slice], who) => R.setSlice(r, decision, slice, who) },
   setThin: { args: ['string', 'boolean'], lead: 'product', run: (r, [decision, thin], who) => R.setThin(r, decision, thin, who) },
   // [decision, option, n, why], or [settled line, null, n, why] for a scenario by convention.
@@ -1138,6 +1148,21 @@ function createApp({ share, deps }) {
     return reply;
   }
 
+  const estimateJob = (request) => featureJob(request, 'estimate', 'estimate', (ctx) => estimateOwnAnswers(ctx), { stage: 'estimate' });
+
+  /**
+   * An answer in own words is priced as soon as it is written, so Scope can weigh it. While another job runs on the
+   * feature the answer waits, and Scope offers to estimate it.
+   */
+  function estimateSoon(request, record) {
+    if (!R.unestimated(record).length) return;
+    try {
+      estimateJob(request);
+    } catch (error) {
+      if (!(error instanceof HttpError) || error.status !== 409) throw error;
+    }
+  }
+
   /** The checks, the review and the verdicts as one job: `trigger` is build, outside or person. */
   function reviewJob(request, { trigger, send }) {
     const by = request.person.name;
@@ -1575,7 +1600,15 @@ function createApp({ share, deps }) {
       }
       const outcome = operate(dir, f, request.person, request.body, operations);
       announce(dir, p, f, request.person.name);
+      if (PRICED_BY.includes(request.body.op)) estimateSoon(request, outcome.record);
       return outcome;
+    },
+
+    /** Estimates the answers in own words that have no estimate yet. */
+    estimate(request) {
+      const { record } = about(request);
+      if (!R.unestimated(record).length) throw conflict('Every answer in own words on the path has its estimate.');
+      return estimateJob(request);
     },
 
     run(request) {
@@ -1586,6 +1619,9 @@ function createApp({ share, deps }) {
         if (!stagesBetween(project.settings, stage, stage, record).length) throw conflict('This step is skipped by the slice playbook.');
         requireChoices(record, stage);
         return featureJob(request, 'run', stage, async (ctx) => {
+          // As in a run of several stages: answers in own words are priced before anything weighs them.
+          const priced = await priceOwnFirst(ctx, stage);
+          if (!priced.ok) return { ok: false, result: priced, error: priced.error };
           const entry = await runStage(ctx, stage);
           if (entry.ok && stage === 'layout' && conceptOf(ctx.record)) await exportOutputs(ctx, { pictures: false });
           return { ok: entry.ok, result: entry, error: entry.errors.slice(-5).join('; ') };
@@ -1812,6 +1848,7 @@ function createApp({ share, deps }) {
     ['POST', `${feature}/run`, 'run', 'run'],
     ['POST', `${feature}/ask`, 'ask', 'ask'],
     ['POST', `${feature}/draft`, 'draft', 'draft'],
+    ['POST', `${feature}/estimate`, 'estimate', 'estimate'],
     ['POST', `${feature}/build`, 'build', 'build'],
     ['GET', `${feature}/build/repo`, 'read', 'buildRepo'],
     ['POST', `${feature}/review`, 'review', 'review'],

@@ -125,13 +125,130 @@ function correctedOrders(orders, corrections) {
   return result;
 }
 
-/** Decisions from the decisions stage, plus what settled versions added later. */
+/** Decisions from the decisions stage, plus what settled versions added later and answers in a person's own words. */
 export function allDecisions(record) {
   const base = record.stage.decisions?.decisions ?? [];
   return [...base, ...record.extra.decisions].map((d) => {
-    const added = record.extra.options[d.id];
-    return added?.length ? { ...d, options: [...d.options, ...added] } : d;
+    const own = ownEntry(record, d.id);
+    const added = [...(record.extra.options[d.id] ?? []), ...(own ? [ownOption(own)] : [])];
+    return added.length ? { ...d, options: [...d.options, ...added] } : d;
   });
+}
+
+// ---------- an answer in a person's own words ----------
+// Any decision can be answered in words nobody proposed. The words are kept beside the choices, in `record.own`, and
+// show as one more option of the decision, `own`, so every later step reads them as it reads a proposed option. An
+// agent estimates its cost (`estimateOwn`); until then it costs nothing, says so, and holds the ready check.
+//
+// What the feature record stores, and the one place its shape is written down (older records have neither field):
+//
+//   record.own[decisionId] = {
+//     text,             // the answer as written, tidied (tidyWords), 1 to OWN_MAX characters
+//     by, seat, at,     // who wrote it last, and when
+//     estimate?: {      // an agent's estimate; it counts only while `for` equals `text`
+//       for, cost: { n, lo, hi, basis }, tradeoff, states, states_change, flags, needs_eng, by, at,
+//     },
+//   }
+//   record.choices[decisionId] = { option, by, at, note? }   // option OWN ('_own') chooses the answer above;
+//                                                            // note: up to NOTE_MAX characters, on a proposed
+//                                                            // option only (own words say it all themselves)
+//
+// A price an engineer corrected (record.prices[`${decisionId}/_own`]), sign-offs on the answer and the estimate hold
+// for its words as they were: new words drop them, and an agent estimates the new words; so does a restore that
+// brings back other words. Records saved before Dec 4 2026 used the id 'own'; upgradeOwn reads them.
+// Line breaks are kept in the record and in backlog.json. A Gherkin step is one line, so spec.md, slice.feature and
+// brief.md print a multi-line answer on one line.
+
+/** The option id of an answer in own words. It cannot match a proposed option's id (/^[a-z0-9][a-z0-9-]*$/). */
+export const OWN = '_own';
+const LEGACY_OWN = 'own';
+export const OWN_MAX = 2000;
+export const NOTE_MAX = 500;
+/** The fields of an agent's estimate the record keeps, besides `for`, `by` and `at`. */
+const ESTIMATE_KEYS = ['cost', 'tradeoff', 'states', 'states_change', 'flags', 'needs_eng'];
+
+/** `optionId` as it is read now: the old id of an answer in own words, where no proposed option has it, is OWN. */
+export function ownId(record, decisionId, optionId) {
+  if (optionId !== LEGACY_OWN || !record?.own?.[decisionId]) return optionId;
+  const proposed = [...(record.stage?.decisions?.decisions ?? []), ...(record.extra?.decisions ?? [])].find((d) => d.id === decisionId);
+  const taken = [...(proposed?.options ?? []), ...(record.extra?.options?.[decisionId] ?? [])].some((o) => o.id === LEGACY_OWN);
+  return taken ? optionId : OWN;
+}
+
+/** A record saved with the old id of answers in own words, read with OWN. Others are returned as they are. */
+export function upgradeOwn(record) {
+  if (!record?.own) return record;
+  const ids = Object.keys(record.own).filter((id) => ownId(record, id, LEGACY_OWN) === OWN);
+  if (!ids.length) return record;
+  const next = { ...record, choices: { ...record.choices }, prices: { ...record.prices } };
+  for (const id of ids) {
+    if (next.choices[id]?.option === LEGACY_OWN) next.choices[id] = { ...next.choices[id], option: OWN };
+    const old = priceKey(id, LEGACY_OWN);
+    if (next.prices[old]) { next.prices[priceKey(id, OWN)] = next.prices[old]; delete next.prices[old]; }
+  }
+  next.signoffs = (record.signoffs ?? []).map((x) => (ids.includes(x.decision) && x.option === LEGACY_OWN ? { ...x, option: OWN } : x));
+  return next;
+}
+
+/** The answer in own words to a decision: { text, by, seat, at, estimate? }, or null. Older records have none. */
+export const ownEntry = (record, decisionId) => record?.own?.[decisionId] ?? null;
+
+/** The agent's estimate of an answer in own words, while it is for the words as they stand. */
+export const ownEstimate = (entry) => (entry?.estimate && entry.estimate.for === entry.text ? entry.estimate : null);
+
+/** Words as they are kept: line breaks as \n, no control characters, no trailing spaces, at most one blank line. */
+export function tidyWords(text) {
+  return String(text ?? '').replace(/\r\n?/g, '\n').replace(/\t/g, ' ')
+    // control characters, and the bidirectional overrides that would show the words, or a refusal quoting them, reversed
+    .replace(/[\u0000-\u0008\u000b-\u001f\u007f\u200b\u202a-\u202e\u2028\u2029\u2066-\u2069\ufeff]/g, '')
+    .split('\n').map((line) => line.trimEnd()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+/** Why these words cannot be kept, or null. `what` starts the sentence. An empty note is allowed: it removes the note. */
+export function wordsProblem(text, max, what, { empty = false } = {}) {
+  if (typeof text !== 'string') return `${what} is text.`;
+  const clean = tidyWords(text);
+  if (!clean) return empty ? null : `${what} cannot be empty.`;
+  if (!/[\p{L}\p{N}]/u.test(clean)) return `${what} needs words, not only symbols.`;
+  // Counted as the field's counter counts them: "2,199 / 2,000".
+  if (clean.length > max) return `${what} is ${clean.length.toLocaleString('en-US')} characters long. Keep it to ${max.toLocaleString('en-US')}.`;
+  return null;
+}
+
+function keptWords(text, max, what, options) {
+  const why = wordsProblem(text, max, what, options);
+  if (why) refuse(why);
+  return tidyWords(text);
+}
+
+/** A short name for an answer: its first line, cut at a word near 60 characters. */
+export function ownName(text) {
+  const first = tidyWords(text).split('\n')[0];
+  if (first.length <= 60) return first;
+  const cut = first.slice(0, 60);
+  const space = cut.lastIndexOf(' ');
+  return `${(space > 30 ? cut.slice(0, space) : cut).replace(/[\s,.;:]+$/, '')}…`;
+}
+
+function ownOption(entry) {
+  const estimate = ownEstimate(entry);
+  return {
+    id: OWN, own: true, name: ownName(entry.text), then: entry.text,
+    cost: estimate ? structuredClone(estimate.cost) : { n: 0, lo: 0, hi: 0, basis: 'Not estimated yet' },
+    estimated: Boolean(estimate),
+    thin: false, tradeoff: estimate?.tradeoff ?? '', evidence: `Written by ${entry.by}`, footing: 'stated',
+    needs_eng: estimate?.needs_eng ?? false, flags: [...(estimate?.flags ?? [])], states: structuredClone(estimate?.states ?? []), effects: [],
+    statesChange: estimate?.states_change ?? '',
+    by: entry.by, at: entry.at,
+  };
+}
+
+/** The decisions on the path whose chosen answer is in own words with neither an estimate for those words nor an engineer's price. */
+export function unestimated(record) {
+  const own = Object.keys(record?.own ?? {});
+  if (!own.length) return [];
+  return path(record).map((d) => d.id).filter((id) => own.includes(id) && record.choices[id]?.option === OWN
+    && !ownEstimate(record.own[id]) && !record.prices[priceKey(id, OWN)]);
 }
 
 const findDecision = (record, id) => allDecisions(record).find((d) => d.id === id) ?? refuse(`There is no decision "${id}".`);
@@ -570,6 +687,8 @@ export function optionView(record, decision, option) {
 
 function toScenario(record, decision, optionId, inForce, standIn) {
   const option = findOption(decision, optionId);
+  const choice = record.choices[decision.id];
+  const note = choice?.option === optionId ? choice.note : undefined;
   return {
     id: decision.id,
     kind: decision.kind,
@@ -583,6 +702,8 @@ function toScenario(record, decision, optionId, inForce, standIn) {
     screen: decision.screen ?? null,
     flags: option.flags,
     standIn,
+    ...(option.own ? { own: true } : {}),
+    ...(note ? { note } : {}),
   };
 }
 
@@ -1086,6 +1207,8 @@ export function readyCheck(record, project = {}, opts = {}) {
 
   const byConvention = decided.filter((s) => s.kind === 'settled').length;
   const open = slicePath(record, 1).filter((d) => !record.choices[d.id]).map((d) => `"${d.title}" is not decided`);
+  const sliceOne = new Set(slicePath(record, 1).map((d) => d.id));
+  for (const id of unestimated(record).filter((x) => sliceOne.has(x))) open.push(`The answer to "${findDecision(record, id).title}" is not estimated yet`);
   if (!record.stage.decisions) open.push('There are no decisions yet');
   for (const o of planOrders(record)) {
     if (record.orders[o.id]?.state === 'question') open.push(`A question is open on "${o.title}"`);
@@ -1211,7 +1334,8 @@ export function recordFingerprint(record) {
 /** A short fingerprint of what the layout was drawn to show. */
 const layoutVersion = (record, { legacy = false } = {}) => {
   const selected = scenarios(record, 1);
-  const picks = selected.map((s) => `${s.id}/${s.option ?? ''}`).sort();
+  // An answer in own words is drawn from its words, so new words are a new layout.
+  const picks = selected.map((s) => `${s.id}/${s.option ?? ''}${s.own ? `:${hash(s.then)}` : ''}`).sort();
   const concept = conceptOf(record);
   if (!concept) return hash(JSON.stringify(picks));
   const shown = legacy ? picks : selected.map(({ id, option, given, when, then, states }) => [id, option, given, when, then, states]);
@@ -1242,7 +1366,7 @@ export function conceptLayoutCurrent(record, project) {
 /** A short fingerprint of what slice 1 decided. */
 export const specVersion = (record, project) => {
   const studio = record.stage.layout?.studio;
-  const values = scenarios(record, 1).map((s) => [s.id, s.option ?? null, s.given, s.when, s.then, s.states]);
+  const values = scenarios(record, 1).map((s) => [s.id, s.option ?? null, s.given, s.when, s.then, s.states, ...(s.note ? [s.note] : [])]);
   if (record.targets?.length) values.push(['targets', record.targets]);
   if (conceptOf(record)) {
     const layout = conceptLayoutCurrent(record, project) ? shippedLayout(record, project) : null;
@@ -1410,6 +1534,7 @@ function sweep(record) {
   for (const d of base) {
     if (record.extra.options[d.id]) record.extra.options[d.id] = record.extra.options[d.id].filter((o) => !d.options.some((x) => x.id === o.id));
   }
+  if (record.own) record.own = keep(record.own, (id) => [...base, ...record.extra.decisions].some((d) => d.id === id));
   const decisions = allDecisions(record);
   const exists = (id, option) => decisions.some((d) => d.id === id && (option === undefined || d.options.some((o) => o.id === option)));
   record.facts = keep(record.facts, (id, e) => allFacts(record).some((f) => f.id === id && f.answers.some((a) => a.id === e.answer)));
@@ -1596,23 +1721,168 @@ function requireUnlocked(record, decisionId) {
   if (why) refuse(`"${findDecision(record, decisionId).title}" cannot change directly: ${why}. Propose it as a version.`);
 }
 
-export function choose(record, decisionId, optionId, who) {
-  requireSeat(who, DIRECT, PROPOSE);
+// What choosing anything on a decision needs: the facts answered, the decision on the path, and nothing holding it.
+function requireChoosable(record, decisionId) {
   const waiting = allFacts(record).filter((f) => !isAnswered(record.facts[f.id]));
   if (waiting.length) refuse(`Confirm the facts before choosing. Waiting: ${quoted(waiting.map((f) => f.q))}.`);
   const decision = findDecision(record, decisionId);
-  const option = findOption(decision, optionId);
   if (![...path(record), ...slicePath(record, 1)].some((d) => d.id === decisionId)) refuse(`"${decision.title}" is not on the path of these choices.`);
   requireUnlocked(record, decisionId);
+  return decision;
+}
+
+/**
+ * `note`, when given, is a few words that travel with the choice ('' removes it). Choosing another option leaves
+ * the old note behind: it was about that option. `seen` is the option chosen when the person began the note ('' for
+ * none) and `noteWas` the note on this option then: either changed since, nothing is written.
+ */
+export function choose(record, decisionId, optionId, who, note, seen, noteWas) {
+  requireSeat(who, DIRECT, PROPOSE);
+  const decision = requireChoosable(record, decisionId);
+  const option = findOption(decision, optionId);
   const why = optionView(record, decision, option).ruledOut;
   if (why) refuse(`"${option.name}" is ruled out: ${why}`);
-  const args = { decision: decisionId, option: optionId, undone: [] };
+  if (optionId === OWN && typeof note === 'string' && tidyWords(note)) refuse(OWN_NOTE);
+  const now = record.choices[decisionId];
+  if (typeof seen === 'string' && now && now.option !== seen && now.option !== optionId) {
+    refuse(`${choiceChanged(decision, now, who)} while you were writing your note. Your note is kept: read the new choice, then choose again.`);
+  }
+  if (typeof noteWas === 'string' && now?.option === optionId && (now.note ?? '') !== tidyWords(noteWas)) refuse(noteChanged(now, noteWas));
+  // Only text is a note: the HTTP API and the command line check that before they get here.
+  const said = typeof note === 'string' ? keptWords(note, NOTE_MAX, 'A note', { empty: true }) : undefined;
+  // The same choice with the same note again would only repeat a line of the log.
+  if (said && now?.option === optionId && now.note === said) refuse(`“${option.name}” is already chosen with that note.`);
+  const words = optionId === OWN ? ownEntry(record, decisionId)?.text : undefined;
+  const args = { decision: decisionId, option: optionId, undone: [], ...(said ? { note: said } : {}), ...(words ? { words } : {}) };
   return operate(record, who, 'choose', args, (next) => {
     const before = next.choices[decisionId];
     if (before?.option !== optionId) delete next.thin[decisionId];
-    next.choices[decisionId] = { option: optionId, by: who.by, at: who.at };
+    const kept = said !== undefined ? said : before?.option === optionId ? before.note : undefined;
+    next.choices[decisionId] = { option: optionId, by: who.by, at: who.at, ...(kept ? { note: kept } : {}) };
     args.undone = pruneUnlocked(next, record);
     return before;
+  });
+}
+
+/** Who chose what, for a refusal: someone chose another option while the person was writing. */
+function choiceChanged(decision, choice, who) {
+  const name = decision.options.find((o) => o.id === choice.option)?.name ?? choice.option;
+  return choice.by === who.by ? `“${name}” was chosen in another window` : `${choice.by} chose “${name}”`;
+}
+
+const OWN_NOTE = 'An answer in own words takes no note: put what matters into the answer itself.';
+// A note changed since the person began theirs. The record does not keep who wrote a note, so it says what changed.
+const noteChanged = (choice, was) => `${tidyWords(was) ? `The note on this choice was ${choice.note ? 'changed' : 'removed'}` : 'A note was added to this choice'} while you were writing yours. Your note is kept: read the new one, then save yours again.`;
+
+/**
+ * Answers a decision in the person's own words, and chooses that answer. `was` is the answer in own words the person
+ * started from ('' for none) and `seen` the option chosen then ('' for none). When someone else has changed either
+ * since, nothing is written, so no one's words and no newer choice are lost.
+ */
+export function writeOwn(record, decisionId, text, was, who, seen) {
+  requireSeat(who, DIRECT, 'Only product answers a decision directly. Propose your answer in a comment.');
+  const decision = requireChoosable(record, decisionId);
+  const words = keptWords(text, OWN_MAX, 'An answer');
+  const before = ownEntry(record, decisionId);
+  if (typeof was === 'string' && before && tidyWords(was) !== before.text) {
+    const happened = before.by === who.by ? `This answer was ${tidyWords(was) ? 'changed' : 'written'} in another window` : `${before.by} ${tidyWords(was) ? 'changed' : 'wrote'} this answer`;
+    refuse(`${happened} while you were writing. Your words are kept: read the new answer, then save yours again.`);
+  }
+  // Begun from words that someone has removed since: saving them again is a choice to make knowingly.
+  if (typeof was === 'string' && !before && tidyWords(was)) refuse('This answer was removed while you were writing. Your words are kept: save them again to answer with them.');
+  const choice = record.choices[decisionId];
+  // A choice taken back since is no conflict; other words written meanwhile are caught by `was` above.
+  if (typeof seen === 'string' && choice && choice.option !== seen && choice.option !== OWN) {
+    refuse(`${choiceChanged(decision, choice, who)} while you were writing. Your words are kept: read the new choice, then save yours again.`);
+  }
+  const args = { decision: decisionId, text: words, undone: [] };
+  return operate(record, who, 'write-own', args, (next) => {
+    const choice = next.choices[decisionId] ?? null;
+    // An estimate is for the words it was made for: new words go without one until an agent has priced them.
+    const estimate = before?.estimate?.for === words ? before.estimate : null;
+    next.own = { ...next.own, [decisionId]: { text: words, by: who.by, seat: who.seat, at: who.at, ...(estimate ? { estimate } : {}) } };
+    const forOld = (x) => x.decision === decisionId && x.option === OWN;
+    if (before && before.text !== words && (next.prices[priceKey(decisionId, OWN)] || (next.signoffs ?? []).some(forOld))) {
+      // A correction or a sign-off was for the old words: new words are estimated afresh.
+      args.dropped = { price: Boolean(next.prices[priceKey(decisionId, OWN)]), signoffs: next.signoffs.filter(forOld).length };
+      next.prices = { ...next.prices };
+      delete next.prices[priceKey(decisionId, OWN)];
+      next.signoffs = next.signoffs.filter((x) => !forOld(x));
+    }
+    if (choice?.option !== OWN) delete next.thin[decisionId];
+    next.choices[decisionId] = { option: OWN, by: who.by, at: who.at };
+    args.undone = pruneUnlocked(next, record);
+    return { own: before, choice };
+  });
+}
+
+/**
+ * Removes the answer in own words. When it was the choice, the decision is open again. `was` is the answer the person
+ * saw when they asked to remove it: other words saved since are not removed unseen.
+ */
+export function clearOwn(record, decisionId, who, was) {
+  requireSeat(who, DIRECT, PROPOSE);
+  const decision = findDecision(record, decisionId);
+  const entry = ownEntry(record, decisionId) ?? refuse(`"${decision.title}" has no answer in own words.`);
+  if (typeof was === 'string' && tidyWords(was) !== entry.text) {
+    refuse(`${entry.by === who.by ? 'This answer was changed in another window' : `${entry.by} changed this answer`} since you looked. Nothing was removed: read the new answer first.`);
+  }
+  const chosen = record.choices[decisionId]?.option === OWN;
+  if (chosen) requireUnlocked(record, decisionId);
+  const args = { decision: decisionId, text: entry.text, chosen };
+  return operate(record, who, 'clear-own', args, (next) => {
+    const before = { own: entry, choice: next.choices[decisionId] ?? null };
+    next.own = { ...next.own };
+    delete next.own[decisionId];
+    if (chosen) {
+      delete next.choices[decisionId];
+      delete next.thin[decisionId];
+    }
+    delete next.prices[priceKey(decisionId, OWN)];
+    next.signoffs = next.signoffs.filter((s) => !(s.decision === decisionId && s.option === OWN));
+    return before;
+  });
+}
+
+/**
+ * Sets or removes ('') the note that travels with a decision's choice. `option` is the option the note was written
+ * for and `was` the note it started from: when someone has chosen another option or changed the note since, nothing
+ * is written.
+ */
+export function noteChoice(record, decisionId, note, who, option, was) {
+  requireSeat(who, DIRECT, PROPOSE);
+  const decision = findDecision(record, decisionId);
+  const choice = record.choices[decisionId] ?? refuse(typeof option === 'string'
+    ? 'The choice was taken back while you were writing your note. Your note is kept: choose again to add it.'
+    : `Choose an answer to "${decision.title}" before adding a note to it.`);
+  requireUnlocked(record, decisionId);
+  if (typeof option === 'string' && option !== choice.option) {
+    refuse(`${choiceChanged(decision, choice, who)} while you were writing your note. Your note is kept: read the new choice, then add it again.`);
+  }
+  if (typeof was === 'string' && (choice.note ?? '') !== tidyWords(was)) refuse(noteChanged(choice, was));
+  if (choice.option === OWN && typeof note === 'string' && tidyWords(note)) refuse(OWN_NOTE);
+  const said = keptWords(note, NOTE_MAX, 'A note', { empty: true });
+  if ((choice.note ?? '') === said) refuse(said ? 'The note already says that.' : 'There is no note to remove.');
+  return operate(record, who, 'note-choice', { decision: decisionId, option: choice.option, note: said }, (next) => {
+    const kept = { ...next.choices[decisionId] };
+    const before = kept.note ?? '';
+    if (said) kept.note = said;
+    else delete kept.note;
+    next.choices[decisionId] = kept;
+    return before;
+  });
+}
+
+/** An agent's estimate of an answer in own words, for the words in `estimate.for`. Words changed since: refused. */
+export function estimateOwn(record, decisionId, estimate, who) {
+  requireSeat(who, ['agent'], 'An agent estimates an answer in own words. Engineering corrects the price.');
+  const decision = findDecision(record, decisionId);
+  const entry = ownEntry(record, decisionId) ?? refuse(`"${decision.title}" has no answer in own words to estimate.`);
+  if (estimate?.for !== entry.text) refuse('The answer changed while it was being estimated.');
+  const kept = { for: entry.text, ...structuredClone(Object.fromEntries(ESTIMATE_KEYS.map((k) => [k, estimate[k]]))), by: who.by, at: who.at };
+  return operate(record, who, 'estimate-own', { decision: decisionId, n: kept.cost.n, lo: kept.cost.lo, hi: kept.cost.hi, basis: kept.cost.basis, estimate: kept }, (next) => {
+    next.own = { ...next.own, [decisionId]: { ...entry, estimate: kept } };
+    return entry.estimate ?? null;
   });
 }
 
@@ -1678,7 +1948,9 @@ export function reprice(record, id, optionId, n, why, who) {
   else if (!conventionLines(record).some((l) => l.id === id)) refuse(`There is no scenario by convention "${id}".`);
   if (!Number.isFinite(n) || n < 0) refuse('A price is a number of zero or more.');
   requireText(why, 'The reason for a new price');
-  const args = line ? { scenario: id, n, why } : { decision: id, option: optionId, n, why };
+  // A price on an answer in own words is for those words: the log keeps them, as they may change later.
+  const words = !line && optionId === OWN ? ownEntry(record, id)?.text : undefined;
+  const args = line ? { scenario: id, n, why } : { decision: id, option: optionId, n, why, ...(words ? { words } : {}) };
   return operate(record, who, 'reprice', args, (next) => {
     const key = line ? id : priceKey(id, optionId);
     const before = next.prices[key];

@@ -93,7 +93,7 @@ export const fill = (template, context) => print(parse(template), [context]);
 // ---------- a template that prints raw records ----------
 
 const SENTENCES = ['given', 'when', 'then', 'givenClause', 'whenClause', 'thenClause'];
-const CHOSEN = ['choice', 'cost', 'range', 'reason', 'tradeoff', 'setAside', 'by', 'on', 'fullName'];
+const CHOSEN = ['choice', 'cost', 'range', 'reason', 'tradeoff', 'setAside', 'by', 'on', 'fullName', 'note'];
 const COMMENT = ['author', 'on', 'text', 'outcome', 'backers'];
 
 /**
@@ -182,6 +182,46 @@ const tidy = (text) => `${text.replace(/\n{3,}/g, '\n\n').trim()}\n`;
 // ---------- what the outputs say ----------
 
 const oneLine = (text) => String(text).replace(/\s+/g, ' ').trim();
+
+/**
+ * Words a person wrote (an answer in own words, a note), on one line and printed literally in Markdown: no emphasis,
+ * code, links, tables or HTML. Each such character is escaped with a backslash, which Markdown prints as the character.
+ */
+export const literal = (text) => oneLine(text)
+  .replace(/[\\`*_[\]<>|~]/g, '\\$&')
+  .replace(/&(?=#?[a-z0-9]+;)/gi, '\\&')
+  .replace(/^[#>+=-]/, '\\$&')
+  .replace(/^(\d+)([.)])/, '$1\\$2');
+// While a Markdown output is filled, a person's words are marked (`marked`); `printWords` then prints them as they
+// are inside a code fence, where Markdown is not read, and `literal` everywhere else. JSON outputs never mark them.
+// `screen` is for the web Spec, which reads escapes, and inline marks too, in the Gherkin blocks it shows
+// (web/js/layout/markdown.js, fenceBlock): there the words are escaped inside those fences as well.
+const OPEN = '\uE000';
+const CLOSE = '\uE001';
+const FENCE = /^ {0,3}(`{3,}|~{3,})\s*([\w-]*)/;
+const marked = (text) => `${OPEN}${oneLine(text).replace(/[\uE000\uE001]/g, '')}${CLOSE}`;
+function printWords(markdown, { screen = false } = {}) {
+  const lines = markdown.split('\n');
+  let fence = null;
+  let raw = true;
+  return lines.map((line, i) => {
+    const inside = fence && raw;
+    const open = FENCE.exec(line);
+    if (open && !fence) {
+      fence = open[1][0];
+      raw = !screen || gherkinFence(open[2], lines, i + 1, fence);
+    } else if (open && open[1][0] === fence) fence = null;
+    return line.replace(/\uE000([^\uE001]*)\uE001/g, (_, text) => (inside ? text : literal(text)));
+  }).join('\n');
+}
+// As the web Spec tells a Gherkin block (fenceBlock): its language says so, or it has none and a line starts "Given".
+// True when the block is printed as written.
+function gherkinFence(lang, lines, from, mark) {
+  if (/gherkin|feature/i.test(lang)) return false;
+  if (lang) return true;
+  const end = lines.findIndex((l, i) => i >= from && l.trim().startsWith(mark));
+  return !lines.slice(from, end < 0 ? undefined : end).some((l) => /^\s*Given\b/.test(l));
+}
 const STARTERS = /^(A|An|The|They|Their|There|It|No|Each|Every|One|Two|Some|Someone|All|Only|Nothing|Today)\b/;
 // A sentence made ready to sit inside another one: no final period, and a small first letter
 // when it opens with an ordinary word rather than a name.
@@ -206,14 +246,17 @@ const summaryOf = (record) => oneLine(record.brief.text.split('\n').find((l) => 
 const decisionOf = (record, id) => allDecisions(record).find((d) => d.id === id);
 const optionOf = (record, decisionId, optionId) => decisionOf(record, decisionId).options.find((o) => o.id === optionId);
 
-const sentences = (scenario) => ({
+// An answer in own words is the person's: printed as written, never made into a clause. `mark` prints a person's words.
+const sentences = (scenario, mark = oneLine) => ({
   given: oneLine(scenario.given),
   when: oneLine(scenario.when),
-  then: oneLine(scenario.then),
+  then: scenario.own ? mark(scenario.then) : oneLine(scenario.then),
   givenClause: clause(scenario.given),
   whenClause: clause(scenario.when),
-  thenClause: clause(scenario.then),
+  thenClause: scenario.own ? mark(scenario.then) : clause(scenario.then),
 });
+/** An option's name: the name of an answer in own words is the person's words. */
+const nameOf = (option, mark = oneLine) => (option.own ? mark(option.name) : option.name);
 
 const priced = (project, { cost }) => {
   const unit = project.unit ?? 'days';
@@ -246,7 +289,7 @@ const conventionView = (project, scenario, n) => ({
   states: [],
 });
 
-function scenarioView(record, project, scenario, n) {
+function scenarioView(record, project, scenario, n, mark = oneLine) {
   if (isByConvention(scenario)) return conventionView(project, scenario, n);
   const decision = decisionOf(record, scenario.id);
   const option = optionOf(record, scenario.id, scenario.option);
@@ -259,12 +302,14 @@ function scenarioView(record, project, scenario, n) {
     system: decision.kind === 'system',
     standIn: Boolean(full),
     fullName: full?.name ?? '',
-    ...sentences(scenario),
-    choice: option.name,
+    ...sentences(scenario, mark),
+    choice: option.own ? 'an answer in their own words' : option.name,
     ...priced(project, scenario),
+    ...(option.own && !scenario.cost.by ? { range: option.estimated ? `estimated by an agent${scenario.cost.lo === scenario.cost.hi ? '' : `, ${priced(project, scenario).range}`}` : 'not estimated yet' } : {}),
     reason: decision.proposed === option.id ? oneLine(decision.reason) : '',
-    tradeoff: oneLine(option.tradeoff),
-    setAside: names(decision.options.filter((o) => o !== option && o.id !== scenario.standIn)),
+    tradeoff: oneLine(option.own && !option.estimated ? 'Not estimated yet.' : option.tradeoff),
+    note: scenario.note ? mark(scenario.note) : '',
+    setAside: names(decision.options.filter((o) => o.id !== option.id && o.id !== scenario.standIn).map((o) => ({ name: nameOf(o, mark) }))),
     by: choice?.by ?? '',
     on: choice ? day(choice.at) : '',
     states: scenario.states.map((s) => ({ state: capitalize(s.s), text: oneLine(s.text), ...(s.how === 'na' ? { na: true } : {}) })),
@@ -277,15 +322,15 @@ function against(decision, chosenId, option) {
   return chosen && standsOn(decision, chosen, option) ? `the chosen “${chosen.name}” builds on it` : '';
 }
 
-function outOfScopeList(record, project, now, later) {
+function outOfScopeList(record, project, now, later, mark = oneLine) {
   const deferred = [];
   const refused = [];
   for (const s of now) {
     const decision = decisionOf(record, s.id);
     for (const o of decision.options.filter((x) => x.id !== s.option)) {
       const further = against(decision, s.option, o);
-      if (o.id === s.standIn) deferred.push({ name: o.name, why: `waits in ${wordsOf(project).slice} 2` });
-      else refused.push({ name: o.name, why: `decided against, ${decision.title.toLowerCase()}${further ? ` (${further})` : ''}` });
+      if (o.id === s.standIn) deferred.push({ name: nameOf(o, mark), why: `waits in ${wordsOf(project).slice} 2` });
+      else refused.push({ name: nameOf(o, mark), why: `decided against, ${decision.title.toLowerCase()}${further ? ` (${further})` : ''}` });
     }
   }
   for (const s of later.filter((x) => !now.some((y) => y.id === x.id))) {
@@ -403,6 +448,8 @@ function stateList(screen, screens, allowed) {
 /** Everything a template can name. */
 export function contextOf(record, project = {}, opts = {}) {
   project = settingsForSlice(record, project, opts);
+  // A Markdown output marks a person's words (`marked`) and prints them with printWords; JSON gets them as written.
+  const mark = opts.markdown ? marked : oneLine;
   const now = scenarios(record, 1);
   const decided = now.filter((s) => !isByConvention(s));
   const later = scenarios(record, 2);
@@ -413,17 +460,17 @@ export function contextOf(record, project = {}, opts = {}) {
   const lists = {
     ready: check.map((l) => ({ mark: l.pass ? 'x' : ' ', label: l.label, detail: l.detail })),
     background: background(record, project),
-    scenarios: decided.map((s, i) => scenarioView(record, project, s, i + 1)),
+    scenarios: decided.map((s, i) => scenarioView(record, project, s, i + 1, mark)),
     byConvention: now.filter(isByConvention).map((s, i) => conventionView(project, s, decided.length + i + 1)),
     slice2: later.map((s, i) => ({
-      ...scenarioView(record, project, s, i + 1),
+      ...scenarioView(record, project, s, i + 1, mark),
       why: now.some((x) => x.id === s.id) ? 'the full version of a stand-in' : 'moved out of the first ' + words.slice,
     })),
     open: [1, 2].flatMap((slice) => slicePath(record, slice)
       .filter((d) => !record.choices[d.id])
       .map((d) => ({ title: d.title, slice, choices: names(d.options) })))
       .filter((o, i, all) => all.findIndex((x) => x.title === o.title) === i),
-    outOfScope: outOfScopeList(record, project, decided, later),
+    outOfScope: outOfScopeList(record, project, decided, later, mark),
     screens: (layout?.screens ?? []).map((s) => {
       const enabled = project?.targets?.length ? new Set(targetStates(record, project).map((x) => `${x.target}/${x.state}`)) : null;
       return { name: s.name, route: s.route, states: stateList(s, layout.screens, enabled) };
@@ -554,17 +601,18 @@ function researchSources(record) {
   return section('Research sources', bullets(lines));
 }
 
-/** Markdown, in the project's template: 'gwt', 'ears', 'story', 'checklist' or its own file. */
+/** Markdown, in the project's template: 'gwt', 'ears', 'story', 'checklist' or its own file. opts.screen: for the web Spec. */
 export function renderSpec(record, project = {}, opts = {}) {
   project = settingsForSlice(record, project, opts);
-  const context = contextOf(record, project, opts);
-  if (record.brief?.concept) return conceptSpec(record, context, project);
+  const context = contextOf(record, project, { ...opts, markdown: true });
+  const print = (markdown) => printWords(markdown, { screen: opts.screen });
+  if (record.brief?.concept) return print(conceptSpec(record, context, project));
   const extraBlocks = [...RENDER_EXTENSIONS.values()]
     .flatMap((ext) => (typeof ext.specBlocks === 'function' ? [ext.specBlocks(record, project, context, opts)].flat() : []))
     .filter(Boolean);
   const template = templateOf(project);
   const body = fill(template, context);
-  return tidy([context.footing, kitLine(record), body, ...guarantees(template, body, context), ...extraBlocks, existingScreenEvidence(record, shippedLayout(record, project)?.screens, { showGaps: true }).join('\n'), studioOutput(record, project).join('\n'), researchSources(record).join('\n'), changesBlock(record)].filter(Boolean).join('\n\n'));
+  return print(tidy([context.footing, kitLine(record), body, ...guarantees(template, body, context), ...extraBlocks, existingScreenEvidence(record, shippedLayout(record, project)?.screens, { showGaps: true }).join('\n'), studioOutput(record, project).join('\n'), researchSources(record).join('\n'), changesBlock(record)].filter(Boolean).join('\n\n')));
 }
 
 // Every correction since the slice was planned, newest first: the two versions, what changed, why and who asked.
@@ -759,7 +807,7 @@ export function renderOrder(record, project = {}, orderId, opts = {}) {
   const { order, scenario } = item;
   const layout = shippedLayout(record, project);
   const front = ['---', `id: ${order.id}`, `feature: ${JSON.stringify(record.title)}`, `spec_version: ${item.version}`, '---'];
-  const view = scenario && scenarioView(record, project, scenario, 1);
+  const view = scenario && scenarioView(record, project, scenario, 1, marked);
   const criteria = view
     ? [`Given ${view.givenClause}`, `When ${view.whenClause}`, `Then ${view.thenClause}`]
     : ['Enabling work: the orders after it carry the scenarios.'];
@@ -777,7 +825,7 @@ export function renderOrder(record, project = {}, orderId, opts = {}) {
   const later = (name) => `${name} (later)`;
   const dont = [...order.dont, ...(scenario?.option
     ? decisionOf(record, scenario.id).options.filter((o) => o.id !== scenario.option && !against(decisionOf(record, scenario.id), scenario.option, o))
-      .map((o) => (o.id === scenario.standIn ? later(o.name) : o.name))
+      .map((o) => (o.id === scenario.standIn ? later(nameOf(o, marked)) : nameOf(o, marked)))
     : [])];
   const open = [
     ...(item.question ? [item.question] : []),
@@ -798,6 +846,7 @@ export function renderOrder(record, project = {}, orderId, opts = {}) {
     ...section('Still open', bullets(open)),
     ...section('Goal', [order.goal]),
     ...section('Given, When, Then', criteria),
+    ...section('Note with the choice', view?.note ? [view.note] : []),
     // A state that does not apply is said once, in the spec, for people.
     ...section('States', bullets(view ? view.states.filter((s) => !s.na).map((s) => `${s.state}: ${s.text}`) : [])),
     ...section('Screens', [
@@ -815,7 +864,7 @@ export function renderOrder(record, project = {}, orderId, opts = {}) {
     ...section('Project rules', bullets(rules)),
     ...(forAgent ? [] : section('If a line here is wrong or cannot work', reportLines(order, item.version))),
   ];
-  return tidy([...front, '', ...body].join('\n'));
+  return printWords(tidy([...front, '', ...body].join('\n')));
 }
 
 /** What changed in an order since it was last built: accepted corrections that reopened it. */
@@ -889,6 +938,7 @@ export function renderBacklog(record, project = {}, opts = {}) {
       given: x.scenario?.given ?? null,
       when: x.scenario?.when ?? null,
       then: x.scenario?.then ?? null,
+      note: x.scenario?.note ?? null,
       blocked_by: x.blockedBy,
       parallel_with: x.parallelWith,
       touches: x.order.touches,
@@ -921,7 +971,7 @@ export function renderBacklog(record, project = {}, opts = {}) {
 
 export function renderBrief(record, project = {}, opts = {}) {
   project = settingsForSlice(record, project, opts);
-  const c = contextOf(record, project, opts);
+  const c = contextOf(record, project, { ...opts, markdown: true });
   const unit = project.unit ?? 'days';
   const criteria = (list) => list.flatMap((s) => [
     `${s.n}. ${s.title}${s.system ? ' (system, no screen change)' : ''}${s.source ? ` (${s.source})` : ''}`,
@@ -929,6 +979,7 @@ export function renderBrief(record, project = {}, opts = {}) {
     `   When ${s.whenClause}`,
     `   Then ${s.thenClause}`,
     ...s.states.map((x) => `   ${x.state} state: ${x.text}`),
+    ...(s.note ? [`   Note with the choice: ${s.note}`] : []),
     ...(s.standIn ? [`   Note: a stand-in. Keep it simple. ${s.fullName} is planned for ${c.words.slice} 2.`] : []),
     '',
   ]).slice(0, -1);
@@ -965,5 +1016,5 @@ export function renderBrief(record, project = {}, opts = {}) {
     ...[...RENDER_EXTENSIONS.values()].flatMap((ext) => (typeof ext.briefSections === 'function' ? ext.briefSections(record, project, c, opts) ?? [] : [])),
     ...confirmSection(c),
   ];
-  return tidy(lines.join('\n'));
+  return printWords(tidy(lines.join('\n')));
 }

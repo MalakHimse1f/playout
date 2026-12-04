@@ -244,7 +244,7 @@ test('a visitor changes no files, applies nothing, builds nothing and cannot end
 
 test('the permission table lets a visitor do exactly the listed things', () => {
   const visitors = Object.entries(PERMISSIONS).filter(([, who]) => who !== 'owner').map(([name]) => name).sort();
-  assert.deepEqual(visitors, ['app.load', 'ask', 'draft', 'job.stop', 'join', 'me.read', 'me.write', 'op', 'read']);
+  assert.deepEqual(visitors, ['app.load', 'ask', 'draft', 'estimate', 'job.stop', 'join', 'me.read', 'me.write', 'op', 'read']);
 });
 
 test('a visitor stops only their own jobs', async (t) => {

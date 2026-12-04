@@ -14,7 +14,7 @@ export default `${opening}{{#scenarios}}
 {{#states}}
   - [ ] {{state}} state: {{text}}
 {{/states}}
-  - Chosen: {{choice}}, {{cost}}{{#by}}, by {{by}} on {{on}}{{/by}}. Set aside: {{setAside}}. Trade-off: {{tradeoff}}
+  - Chosen: {{choice}}, {{cost}}{{#by}}, by {{by}} on {{on}}{{/by}}. Set aside: {{setAside}}. Trade-off: {{tradeoff}}{{#note}} Note: {{note}}{{/note}}
 {{/scenarios}}
 
 ${convention}${closing}`;

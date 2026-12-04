@@ -203,6 +203,16 @@ export const outputs = {
     ],
     notes: [],
   },
+  // The price of an answer in own words, as the stand-in agent gives it.
+  estimate: {
+    cost: { n: 2, lo: 1.5, hi: 3, basis: 'one screen state and one rule' },
+    tradeoff: 'Gives up the proposed option’s simpler screen.',
+    states,
+    states_change: '',
+    flags: [],
+    needs_eng: false,
+    notes: [],
+  },
   build: { done: true, summary: 'Built it.', files: ['Sources/Form.swift'], checks: [{ cmd: 'node tools/test.mjs', ok: true }], choices: [], questions: [] },
   review: { verdict: 'fix', findings: [{ sev: 'major', area: 'layout', where: 'habit-form', what: 'The name field is missing its label.', fix: 'Add the label.' }], notes: [] },
 };
