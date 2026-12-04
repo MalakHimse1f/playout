@@ -2,6 +2,7 @@
 // Operations return { record, log }: a new record and the line to append to log.jsonl.
 // Nothing here mutates its input or reads a clock: dates arrive as `who.at`.
 
+import { Refused } from './refused.js';
 import { libraryComponent, screenComponents } from './library.js';
 import { optionExcludedByEngineering } from './engineering-refs.js';
 import { DV } from '../../kits/devices/devices.js';
@@ -25,7 +26,7 @@ import { featureBuildSummary, featureTargets, featureTargetStates, projectTarget
 /** @typedef {{ by: string, seat: 'product'|'engineering'|'lead'|'agent', at: string }} Who */
 
 /** An operation the rules do not allow. The message says why and what to do instead. */
-export class Refused extends Error {}
+export { Refused };
 
 const refuse = (message) => {
   throw new Refused(message);
@@ -1148,7 +1149,7 @@ function layoutLine(record, project, decided, line, opts = {}) {
   const layout = record.stage.layout;
   if (!layout) return line('layout', label, ['There is no layout yet'], '');
   // A layout stored before this was recorded counts as current.
-  const stale = record.layoutFor && record.layoutFor !== layoutVersion(record)
+  const stale = record.layoutFor && (!matchesLayout(record) || !conceptDecisionsCurrent(record))
     ? ['The layout was drawn for earlier choices and has to be laid out again'] : [];
   const gaps = decided.filter((s) => !layout.screens.some((screen) => screen.scenarios.includes(s.id)))
     .map((s) => `"${s.title}" is on no screen`);
@@ -1207,16 +1208,29 @@ export function recordFingerprint(record) {
   return `${hash(text)}${hash2(text)}`;
 }
 
-/** A short fingerprint of what a layout is drawn for: the scenarios of slice 1 and the option chosen in each. */
-const layoutVersion = (record) => {
-  const picks = scenarios(record, 1).map((s) => `${s.id}/${s.option ?? ''}`).sort();
+/** A short fingerprint of what the layout was drawn to show. */
+const layoutVersion = (record, { legacy = false } = {}) => {
+  const selected = scenarios(record, 1);
+  const picks = selected.map((s) => `${s.id}/${s.option ?? ''}`).sort();
   const concept = conceptOf(record);
-  return hash(JSON.stringify(concept ? [picks, concept, record.targets] : picks));
+  if (!concept) return hash(JSON.stringify(picks));
+  const shown = legacy ? picks : selected.map(({ id, option, given, when, then, states }) => [id, option, given, when, then, states]);
+  return hash(JSON.stringify([shown, concept, record.targets]));
 };
 
-/** An interactive concept needs to match the choices and poses the current brief asks for. */
+const matchesLayout = (record) => record.layoutFor === layoutVersion(record)
+  || (conceptOf(record) && record.layoutFor === layoutVersion(record, { legacy: true }));
+
+const conceptInputs = (record) => [conceptOf(record)?.depth, conceptOf(record)?.market];
+
+export function conceptDecisionsCurrent(record) {
+  if (!conceptOf(record) || !record.conceptDecisionsFor) return true;
+  return JSON.stringify(record.conceptDecisionsFor) === JSON.stringify(conceptInputs(record));
+}
+
+/** An interactive concept needs to match the accepted choices and the poses it was drawn for. */
 export function conceptLayoutCurrent(record) {
-  return Boolean(conceptOf(record) && record.stage.layout && record.layoutFor === layoutVersion(record));
+  return Boolean(conceptOf(record) && record.stage.layout && conceptDecisionsCurrent(record) && matchesLayout(record));
 }
 
 /** A short fingerprint of what slice 1 decided. */
@@ -1276,6 +1290,10 @@ function retire(previous, next, who) {
 function operate(record, who, op, args, change) {
   const next = structuredClone(record);
   const before = change(next);
+  // Older concepts saved the choice IDs. Anchor them to the prior behavior before changing it.
+  if (conceptOf(record) && next.layoutFor === record.layoutFor && record.layoutFor === layoutVersion(record, { legacy: true })) {
+    next.layoutFor = layoutVersion(record);
+  }
   const closed = retire(record, next, who);
   if (closed.length) args.closed = closed;
   next.updated = who.at;
@@ -1328,6 +1346,7 @@ export function changeConcept(record, [depth, market, primary, expanded], who, p
   if (!conceptOf(record) || record.handoff) refuse('This brief cannot change its concept settings.');
   return operate(record, who, 'change-concept', { depth, market, primary, expanded }, (next) => {
     const before = next.brief.concept;
+    if (next.stage.decisions && !next.conceptDecisionsFor) next.conceptDecisionsFor = conceptInputs(next);
     next.brief.concept = checkConcept({ depth, market, primary, expanded }, featureTargetStates(record, project, effects));
     if (next.stage.layout && (before.primary !== primary || before.expanded !== expanded || before.depth !== depth || before.market !== market)) {
       next.layoutFor = 'concept-settings-changed';
@@ -1494,6 +1513,7 @@ export function applyStage(record, stageName, output, who = { by: 'agent', seat:
     }
     sweep(next);
     if (stageName === 'layout') next.layoutFor = layoutVersion(from);
+    if (stageName === 'decisions' && conceptOf(from)) next.conceptDecisionsFor = conceptInputs(from);
     if (stageName === 'plan') next.orders = {}; // other work orders, even under the same ids
     // A new plan for the same spec leaves the hand-off and the acceptance as they are.
     if (next.handoff && specVersion(next) !== specVersion(record)) takeBack(next, args);

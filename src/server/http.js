@@ -28,7 +28,7 @@ import { projectOutcomes } from './outcomes.js';
 import { projectSizing } from './sizing.js';
 import { machineFolders, visitorJson } from './mask.js';
 import { conceptOf } from '../core/concept.js';
-import { PROTOTYPE_CSP, PROTOTYPE_FILE } from './prototype.js';
+import { PROTOTYPE_CSP, PROTOTYPE_FILE, prototypeRevision } from './prototype.js';
 import { createFeature, exportOutputs, runPipeline, stagesBetween } from './pipeline.js';
 import { RESEARCH_MODE, buildPrompt, catalogFor } from './prompt.js';
 import { runChecks } from './review.js';
@@ -1526,7 +1526,7 @@ function createApp({ share, deps }) {
         const resolved = resolveKit(project, record);
         if (resolved) componentKit = { ...kitMetadata(resolved), ...(resolved.status !== 'built-in' ? { kit: resolved.kit } : {}) };
       } catch (error) { kitProblem = error.message; }
-      return { record, fingerprint: R.recordFingerprint(record), componentKit, deviceKits: deviceKitsFor(project, record), surfaceKits: surfaceKitsFor(project, record), layoutComponents: project.settings.layoutComponents ?? {}, kitProblem, log: featureLog(dir, f), files: featureFiles(dir, f), jobs: runningOf({ project: p, feature: f }), ...(problem ? { problem } : {}) };
+      return { record, fingerprint: R.recordFingerprint(record), componentKit, deviceKits: deviceKitsFor(project, record), surfaceKits: surfaceKitsFor(project, record), layoutComponents: project.settings.layoutComponents ?? {}, kitProblem, log: featureLog(dir, f), files: featureFiles(dir, f), ...(conceptOf(record) ? { prototypeRevision: prototypeRevision(featureDir(dir, f)) } : {}), jobs: runningOf({ project: p, feature: f }), ...(problem ? { problem } : {}) };
     },
 
     async op(request) {

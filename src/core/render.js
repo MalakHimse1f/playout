@@ -9,10 +9,11 @@ import * as shared from '../../kits/templates/shared.js';
 import { evidenceForPose, shellLabel } from './grounding.js';
 import { kitLabel } from './kit-checks.js';
 import { componentLine, partBinding, screenComponents } from './library.js';
+import { noteLine, notesOf } from './layout-notes.js';
 import { describeEdit } from './layout-studio.js';
 import { blockers, schedule } from './plan.js';
 import {
-  aboutWords, actor, allDecisions, allFacts, assumptions, commentSubjects, conventionLines, effects, exceptionFor, footingLine,
+  aboutWords, actor, allDecisions, allFacts, assumptions, commentSubjects, conceptLayoutCurrent, conventionLines, effects, exceptionFor, footingLine,
   measure, orderComments, planOrders, readyCheck, scenarios, settingsForSlice, shippedLayout, slicePath, sourceWords, specVersion, standsOn, targetStates, templateMissing, totals, wirePartIds,
 } from './record.js';
 import { deviceName, excludedTargets, featureTargets } from './targets.js';
@@ -493,7 +494,10 @@ function guarantees(template, body, context) {
   return blocks.filter(([missing]) => missing).map(([, block, own]) => fill(block, own ?? context));
 }
 
-function conceptSpec(record, context) {
+function conceptSpec(record, context, project) {
+  const first = targetStates(record, project)[0];
+  const pose = first ? `${first.target}/${first.state}` : record.brief.concept.primary;
+  const current = conceptLayoutCurrent(record);
   const scenario = (item) => [
     `### ${item.n}. ${item.title}`, '',
     `Given ${item.givenClause}`,
@@ -503,10 +507,12 @@ function conceptSpec(record, context) {
     '',
   ];
   const lines = [
-    context.footing, '', `# ${record.title}`, '', `Concept revision ${specVersion(record)} · First pose ${record.brief.concept.primary}`, '', context.summary, '',
+    context.footing, '', `# ${record.title}`, '', `Concept revision ${specVersion(record)} · First pose ${pose}`, '', context.summary, '',
     ...section('Background', bullets(context.background.map(({ question, answer }) => `${question} ${answer}`))),
     '## Scenarios', '', ...[...context.scenarios, ...context.byConvention].flatMap(scenario),
-    ...section('Screens', bullets(context.screens.map(({ name, route, states }) => `${name} (${route}) · ${states}`))),
+    ...section('Screens', current ? bullets(context.screens.map(({ name, route, states }) => `${name} (${route}) · ${states}`))
+      : record.stage.layout ? ['The saved layout is from an earlier revision.'] : []),
+    ...section('Notes', bullets(notesOf(record).map((note) => noteLine(record, note)))),
     ...section('Open decisions', bullets(context.open.map(({ title, choices }) => `${title} · ${choices}`))),
     ...section('Assumptions to validate', bullets([...new Set(assumptions(record).map(({ text }) => oneLine(text)))])),
   ];
@@ -535,12 +541,12 @@ function existingScreenEvidence(record, screens, { showGaps = false } = {}) {
 export function renderSpec(record, project = {}, opts = {}) {
   project = settingsForSlice(record, project, opts);
   const context = contextOf(record, project, opts);
-  if (record.brief?.concept) return conceptSpec(record, context);
-  const template = templateOf(project);
-  const body = fill(template, context);
+  if (record.brief?.concept) return conceptSpec(record, context, project);
   const extraBlocks = [...RENDER_EXTENSIONS.values()]
     .flatMap((ext) => (typeof ext.specBlocks === 'function' ? [ext.specBlocks(record, project, context, opts)].flat() : []))
     .filter(Boolean);
+  const template = templateOf(project);
+  const body = fill(template, context);
   return tidy([context.footing, kitLine(record), body, ...guarantees(template, body, context), ...extraBlocks, existingScreenEvidence(record, shippedLayout(record, project)?.screens, { showGaps: true }).join('\n'), studioOutput(record, project).join('\n'), changesBlock(record)].filter(Boolean).join('\n\n'));
 }
 
@@ -566,7 +572,8 @@ export function renderFeature(record, project = {}, opts = {}) {
   const lines = [
     `# ${c.footing}`,
     ...(kitLabel(record.kitWork) ? [`# Component kit · ${kitLabel(record.kitWork)} · ${record.kitWork.digest}`] : []),
-    `# ${c.title}, ${c.words.slice} 1 of ${c.sliceCount}. ${c.size}. Ready check: ${c.readyResult}.`,
+    record.brief?.concept ? `# Concept revision ${specVersion(record)}`
+      : `# ${c.title}, ${c.words.slice} 1 of ${c.sliceCount}. ${c.size}. Ready check: ${c.readyResult}.`,
     ...c.background.map((b) => `# Background: ${b.question} ${b.answer} (${b.how})`),
     ...(c.measure ? [`# Works if: ${c.measure}`] : []),
     `Feature: ${c.title}`,
@@ -585,6 +592,7 @@ export function renderFeature(record, project = {}, opts = {}) {
   for (const s of c.byConvention) scenario(s, ['@convention'], [`By convention: ${s.source}`, ...open(s)]);
   lines.push(...commented('Out of scope. Do not build.', c.outOfScope.map((o) => `${o.name}: ${o.why}`)));
   lines.push(...commented('Not decided', c.open.map((o) => o.title)));
+  lines.push(...commented('Notes', notesOf(record).map((note) => oneLine(noteLine(record, note)))));
   lines.push('', '# For engineering to confirm', ...(c.assumptions.length ? c.assumptions.map((a) => `# - ${a.text}`) : ['# Nothing is assumed.']));
   return `${lines.join('\n')}\n`;
 }

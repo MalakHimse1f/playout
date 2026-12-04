@@ -471,7 +471,10 @@ export default {
       const concept = Boolean(record.brief?.concept);
       const s = state.get();
       const prototype = s.feature?.files?.includes('out/prototype.html') && fileUrl(s, 'out/prototype.html');
-      const current = R.conceptLayoutCurrent(record);
+      const layoutCurrent = R.conceptLayoutCurrent(record);
+      const current = layoutCurrent && s.feature?.prototypeRevision === view.specVersion;
+      const nextMockAction = !R.conceptDecisionsCurrent(record) ? ['Redraw decisions from Brief', () => frame.go('brief')]
+        : layoutCurrent ? ['Export the current prototype', doExport] : ['Update the layout', () => frame.go('layout')];
       const head = h('header.sp-head', { id: 'sp-top', data: { nav: 'sp-top' } },
         spec.lead.map((b) => (b.t === 'p' ? h('p.sp-footing', inline(b.text)) : block(b))),
         h('h1', spec.title ?? record.title),
@@ -481,7 +484,10 @@ export default {
         prototype && current ? h('div.acts',
           h('a.btn.pri', { href: prototype, target: '_blank', rel: 'noopener' }, icon('play'), 'Try the prototype'),
           h('a.btn', { href: prototype, attrs: { download: 'prototype.html' } }, 'Download HTML')) :
-          prototype ? h('div.banner.sp-nochoice', 'The saved prototype is from an earlier revision. ', h('button.lk', { type: 'button', onclick: () => frame.go('layout') }, 'Update the layout'), ' ', h('a.lk', { href: prototype, target: '_blank', rel: 'noopener' }, 'Open the previous mock')) : null,
+          concept && (prototype || layoutCurrent || !R.conceptDecisionsCurrent(record)) ? h('div.banner.sp-nochoice',
+            prototype ? 'The saved prototype is from an earlier revision. ' : 'The current prototype needs an export. ',
+            !layoutCurrent || s.me?.owner !== false ? h('button.lk', { type: 'button', onclick: nextMockAction[1] }, nextMockAction[0]) : null,
+            prototype ? [' ', h('a.lk', { href: prototype, target: '_blank', rel: 'noopener' }, 'Open the previous mock')] : null) : null,
         lock,
         measure ? h('p.sp-measure', h('b', 'Works if'), h('span', measure.replace(/^Works if:\s*/, ''))) : null,
         intro.map(block),
@@ -514,7 +520,7 @@ export default {
         try { text = renderSpec({ ...record, kitWork: s.feature?.componentKit ?? record.kitWork }, R.settingsForSlice(record, { ...s.project?.settings, layoutComponents: s.feature?.layoutComponents })); } catch (error) { failure = error.message; }
       }
       const key = JSON.stringify([text, failure, kitLabel(s.feature?.componentKit), record.comments, record.handoff, view.specVersion, thumbCol()?.key, record.stage.layout, s.me?.seat, view.has.decisions,
-        record.verdicts, record.verdictCalls, record.orders, (record.runs ?? []).length, record.updates, s.feature?.files?.length, s.job?.state === 'running' ? s.job.id : null]);
+        record.verdicts, record.verdictCalls, record.orders, (record.runs ?? []).length, record.updates, s.feature?.files?.length, s.feature?.prototypeRevision, s.job?.state === 'running' ? s.job.id : null]);
       if (key === docKey) return;
       const first = docKey === '';
       docKey = key;
@@ -629,7 +635,7 @@ export default {
       }
     }
 
-    state.select((s) => [s.view, s.feature?.files, s.me, s.project?.settings, s.job], paint, { now: true });
+    state.select((s) => [s.view, s.feature?.files, s.feature?.prototypeRevision, s.me, s.project?.settings, s.job], paint, { now: true });
 
     frame.onCleanup(keys('mod+Enter', () => {
       const s = state.get();

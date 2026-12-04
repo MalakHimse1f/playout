@@ -3,10 +3,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 
-import { changeConcept, changeDiscovery, conceptLayoutCurrent, specVersion, targetStates } from '../../src/core/record.js';
+import { applyStage, changeConcept, changeDiscovery, conceptDecisionsCurrent, conceptLayoutCurrent, specVersion, targetStates } from '../../src/core/record.js';
 import { openContext } from '../../src/server/stage.js';
 import { runBuild } from '../../src/server/build.js';
 import { createFeature, exportOutputs, runPipeline, stagesBetween } from '../../src/server/pipeline.js';
+import { prototypeRevision } from '../../src/server/prototype.js';
 import { featureDir, readRecord, saveRecord } from '../../src/server/store.js';
 import { makeFeature, outputs, readOut, settings, usage } from './helpers.js';
 
@@ -41,10 +42,27 @@ test('a concept works without code, starts on one pose and exports a playable sp
   assert.deepEqual(payload.journeys, [{ label: 'See history', screens: ['habit-form', 'history'] }]);
   assert.match(payload.screens[0].frames['iphone/portrait'].html, /data-part="habit-name" data-wf-tap/);
   assert.throws(() => readOut(ctx, 'out/backlog.json'), /ENOENT/);
+  assert.equal(prototypeRevision(featureDir(dir, record.id)), revision);
+
+  const decisions = structuredClone(ctx.record.stage.decisions);
+  const selected = decisions.decisions[0].options.find(({ id }) => id === ctx.record.choices[decisions.decisions[0].id].option);
+  selected.then = 'The next repeat is visible in Today.';
+  assert.equal(conceptLayoutCurrent(applyStage(ctx.record, 'decisions', decisions).record), false);
+
+  const noted = { ...ctx.record, notes: [{ id: 'note-1', on: { kind: 'screen', ref: 'habit-form' }, by: 'Sam', text: 'A failed save keeps the habit name.' }] };
+  assert.notEqual(specVersion(noted), revision);
+  assert.equal(prototypeRevision(featureDir(dir, record.id)), revision);
+  await exportOutputs({ ...ctx, record: noted }, { pictures: false });
+  assert.equal(prototypeRevision(featureDir(dir, record.id)), specVersion(noted));
+  assert.match(readOut(ctx, 'out/spec.md'), /A failed save keeps the habit name/);
+  assert.match(readOut(ctx, 'out/slice.feature'), /A failed save keeps the habit name/);
 
   const changed = changeConcept(ctx.record, ['deep', true, first.primary, true], { by: 'Sam', seat: 'product', at: '2026-12-04' }, settings());
   assert.equal(changed.record.brief.concept.depth, 'deep');
   assert.equal(changed.record.layoutFor, 'concept-settings-changed');
+  assert.equal(conceptDecisionsCurrent(changed.record), false);
+  const waiting = await runPipeline({ ...ctx, record: changed.record }, { from: 'layout', auto: true });
+  assert.match(waiting.waiting.why, /redraw decisions/);
   assert.equal(conceptLayoutCurrent(changed.record), false);
   assert.notEqual(specVersion(changed.record), revision);
   assert.deepEqual(targetStates(changed.record, settings()).map(({ target, state }) => `${target}/${state}`), ['iphone/portrait', 'duo/closed']);

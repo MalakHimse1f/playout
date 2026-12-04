@@ -1,11 +1,13 @@
 // Builds a self-contained, offline walkthrough from the same device wireframes as Layout.
 import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { DV } from '../../kits/devices/devices.js';
 import { libraryKit, screenLibrary } from '../core/library.js';
 import { componentPaint } from '../core/layout-studio.js';
 import { shippedLayout, specVersion } from '../core/record.js';
 import { frameSize, renderFrame, resolveWire } from '../core/wire.js';
 import { deviceKitsFor, resolveKit } from './component-kits.js';
+import { readText } from './store.js';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const style = read('../../kits/devices/devices.css') + '\n' + read('../web/css/wire.css') + '\n' + read('../web/prototype.css');
@@ -16,6 +18,13 @@ const hex = (value, fallback) => /^#[\da-f]{6}$/i.test(value ?? '') ? value : fa
 
 export const PROTOTYPE_FILE = 'out/prototype.html';
 export const PROTOTYPE_CSP = "sandbox allow-scripts; default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'";
+
+export function prototypeRevision(dir) {
+  const html = readText(path.join(dir, PROTOTYPE_FILE));
+  return html?.match(/<meta name="playout-revision" content="([\da-f]{8})">/)?.[1]
+    ?? html?.match(/<p>Concept prototype · ([\da-f]{8})<\/p>/)?.[1]
+    ?? null;
+}
 
 function pathsFrom(flows, start) {
   return flows.filter((flow) => flow.from === start).map((flow) => {
@@ -38,15 +47,16 @@ function textColor(color) {
 }
 
 export function renderPrototype(record, project) {
+  const drawing = shippedLayout(record, project.settings);
+  if (!drawing?.screens.length) return null;
   const kit = resolveKit(project, record);
   const devices = deviceKitsFor(project, record);
   const layout = {
-    ...shippedLayout(record, project.settings),
+    ...drawing,
     libraryKit: libraryKit(kit),
     appComponents: project.settings.layoutComponents,
     componentKit: kit?.status === 'legacy' ? undefined : kit?.kit,
   };
-  if (!layout.screens.length) return null;
   const poses = new Map();
   const screens = layout.screens.map((entry) => {
     const flows = layout.flows.filter(({ from, part }) => from === entry.id && part);
@@ -72,12 +82,14 @@ export function renderPrototype(record, project) {
   const accent = hex(layout.appearance?.accent, '#274b67');
   const surface = hex(layout.appearance?.surface, '#eef5f9');
   const title = esc(record.title);
+  const revision = specVersion(record);
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="playout-revision" content="${revision}">
 <meta http-equiv="Content-Security-Policy" content="${PROTOTYPE_CSP.split('; ').slice(1).join('; ')}">
 <title>${title} · Prototype</title><style>${style}
 :root{--prototype-accent:${accent};--prototype-text:${textColor(accent)};--prototype-surface:${surface}}</style></head>
-<body><header><div><p>Concept prototype · ${specVersion(record)}</p><h1>${title}</h1></div><div class="toolbar">
+<body><header><div><p>Concept prototype · ${revision}</p><h1>${title}</h1></div><div class="toolbar">
 <select id="screens" aria-label="Screen"></select><select id="poses" aria-label="Device and pose"></select>
 <select id="journeys" aria-label="Journey"></select><button id="next" type="button">Step</button><button id="play" type="button">Play</button></div></header>
 <main aria-label="Device preview"><div id="frame"></div></main>

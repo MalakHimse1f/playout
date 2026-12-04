@@ -155,6 +155,7 @@ function standIn(ctx, core, stage) {
 function waitingFor(ctx, core, stage) {
   const { record } = ctx;
   if (stage === 'decisions' && record.stage.facts?.facts.some((f) => !core.isFactReadyToContinue(record.facts[f.id]))) return 'the facts need a confirmed answer';
+  if (stage === 'layout' && !core.conceptDecisionsCurrent(record)) return 'redraw decisions for the current concept settings';
   if ((stage === 'layout' || stage === 'plan') && record.stage.decisions && undecided(core, record).length) return 'decisions are still open';
   return null;
 }
@@ -176,7 +177,7 @@ export async function runPipeline(ctx, { from, to, auto = false } = {}) {
       current = stage;
       if (auto) standIn(ctx, core, stage);
       if (STEP_OF[stage] && !effectiveSteps(ctx.record, ctx.project.settings).includes(STEP_OF[stage])) continue;
-      if (!auto) {
+      if (!auto || (stage === 'layout' && !core.conceptDecisionsCurrent(ctx.record))) {
         const why = waitingFor(ctx, core, stage);
         if (why) {
           result.waiting = { stage, why };

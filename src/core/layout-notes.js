@@ -8,7 +8,7 @@
 //   { id, on: { kind: 'screen', ref }, pin?, text, by, seat, at, request? }
 // `pin` is the comment pin's: { x, y, label, target, state, part?, n? }. A pin with a part is about that part.
 
-import { Refused } from './record.js';
+import { Refused } from './refused.js';
 
 export const NOTE_CHARS = 1000;
 export const REQUEST_STATES = ['waiting', 'working', 'drawn', 'noted', 'failed'];
