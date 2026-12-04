@@ -1,12 +1,12 @@
 // Runs one agent stage: prompt, agent, JSON out of the reply, checks, one repair call, save.
-import { collectUsedProfileEntries, profileRefFor, projectProfileToGround } from '../core/profile.js';
+import { canonicalValue, collectUsedProfileEntries, profileRefFor, projectProfileToGround } from '../core/profile.js';
 import { resolveProfileForPrompt } from './profile-http.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
 import { settingsForSlice } from '../core/record.js';
 import { STAGES } from '../core/shapes.js';
-import { agentRoute, discoveryOf } from '../core/discovery.js';
+import { agentRoute, canReadCode, discoveryOf } from '../core/discovery.js';
 import { conceptOf } from '../core/concept.js';
 import { buildPrompt, catalogFor, editsPrompt, kitCatalog, loadCore, RESEARCH_MODE, repairPrompt, wiresShape } from './prompt.js';
 import { kitMetadata, resolveKit } from './component-kits.js';
@@ -47,6 +47,7 @@ export function openContext(dir, featureId, { routing, onEvent = () => {}, deps,
     project: { ...project, settings: settingsForSlice(record, project.settings) },
     record,
     discovery: structuredClone(record.brief?.discovery ?? {}),
+    marketResearch: conceptOf(record)?.market ?? (project.settings.research === 'web'),
     routing: mergeRouting(project.settings.routing, routing),
     onEvent,
     deps,
@@ -417,7 +418,7 @@ export function recordRun(ctx, { stage, started, asks, ok, errors = asks.flatMap
  *   `looked` goes to recordRun and `access` to askForShape; `missed` says why a project that asked for the web did not get it
  */
 export function lookupFor(ctx, label, route) {
-  const wanted = conceptOf(ctx.record)?.market ?? (ctx.project.settings.research === 'web');
+  const wanted = ctx.marketResearch ?? conceptOf(ctx.record)?.market ?? (ctx.project.settings.research === 'web');
   const how = (mode, why) => {
     const looked = { lookup: mode, ...(why ? { lookup_why: why } : {}) };
     ctx.onLookup?.(looked);
@@ -463,7 +464,8 @@ export async function runStage(ctx, stageName) {
   const catalog = stageName === 'ground' ? kitCatalog(ctx.project, ctx.record) : catalogFor(ctx.project, ctx.record);
   const given = ctx.record; // what the agent works from; people may change the record meanwhile
   const profile = conceptOf(given) ? null : resolveProfileForPrompt(ctx.project, given);
-  const checkContext = { record: given, project: { ...settings, ...(conceptOf(given) ? { repo: null } : {}), research: lookup?.mode ?? RESEARCH_MODE }, catalog };
+  const noSource = conceptOf(given) || (stageName === 'ground' && sourceAccess.tools !== 'read' && !profile);
+  const checkContext = { record: given, project: { ...settings, ...(noSource ? { repo: null } : {}), research: lookup?.mode ?? RESEARCH_MODE }, catalog };
   const check = (value, mode = checkContext.project.research) => core.checkStage(stageName, value, { ...checkContext, project: { ...checkContext.project, research: mode } });
   emit(ctx, 'stage-start', stageName, `${route.provider} ${route.model ?? ''} ${route.effort ?? ''}`.trim());
 
@@ -522,7 +524,15 @@ export async function runStage(ctx, stageName) {
 export const summary = (entry) =>
   `${entry.ok ? 'done' : 'failed'} in ${Math.round(entry.ms / 1000)} s, ${entry.usage.total} tokens, ${entry.tries} call(s)${entry.ok ? '' : `: ${entry.errors.slice(-3).join('; ')}`}`;
 
+function sourceProblem(route, sourceAccess) {
+  return sourceAccess.tools === 'read' && !canReadCode(route.provider)
+    ? `"${route.provider}" cannot read code here. Choose another code explorer on Brief or in the project routing.`
+    : null;
+}
+
 async function oneReply(ctx, { stageName, route, check, lookup, sourceAccess }) {
+  const problem = sourceProblem(route, sourceAccess);
+  if (problem) return { asks: [{ ...route, ok: false, errors: [problem], tries: 0 }], ok: false };
   const built = await buildPrompt(stageName, { project: ctx.project, record: ctx.record, core: await useCore(ctx), extra: { mode: lookup?.mode } });
   const ask = await askForShape(ctx, { label: stageName, route, ...built, shape: STAGES[stageName], check, ...(lookup?.access ?? sourceAccess) });
   return { asks: [ask], ok: ask.ok, value: ask.value };
@@ -547,13 +557,15 @@ function workerSummary(ask, focus) {
   return { provider: ask.provider, model: ask.model, effort: ask.effort, focus, ok: ask.ok, tries: ask.tries, usage: ask.usage };
 }
 
-function citedRefs(value, at = '') {
-  if (Array.isArray(value)) return value.flatMap((item, i) => citedRefs(item, `${at}[${i}]`));
+function evidenceRows(value, stage, at = '') {
+  if (Array.isArray(value)) return value.flatMap((item, i) => evidenceRows(item, stage, `${at}[${i}]`));
   if (!value || typeof value !== 'object') return [];
-  return Object.entries(value).flatMap(([key, item]) => {
-    const path = at ? `${at}.${key}` : key;
-    return key === 'ref' && typeof item === 'string' ? [{ path, ref: item.trim() }] : citedRefs(item, path);
-  });
+  if (value.footing && (stage === 'research' || value.ref || value.footing !== 'assumed')) {
+    const { id, ...claim } = value;
+    const section = at.replace(/\[\d+\]/g, '');
+    return [{ path: at, key: JSON.stringify([section, canonicalValue(claim)]) }];
+  }
+  return Object.entries(value).flatMap(([key, child]) => evidenceRows(child, stage, at ? `${at}.${key}` : key));
 }
 
 async function gatherDiscovery(ctx, { stageName, crew, check, core, sourceAccess }) {
@@ -566,6 +578,8 @@ async function gatherDiscovery(ctx, { stageName, crew, check, core, sourceAccess
     emit(ctx, 'agent', label, `${worker.provider} ${worker.model ?? ''} ${worker.effort ?? ''} · ${focus}`.trim());
     let ask;
     try {
+      const problem = sourceProblem(worker, sourceAccess);
+      if (problem) throw new Error(problem);
       const built = await buildPrompt(stageName, { ...inputs, extra: { mode, focus } });
       ask = await askForShape(ctx, {
         label, route: worker, ...built, shape: STAGES[stageName], check: (value) => check(value, mode),
@@ -589,14 +603,14 @@ async function gatherDiscovery(ctx, { stageName, crew, check, core, sourceAccess
     return { asks, ok: true, value: warning ? { ...value, notes: [...value.notes, warning] } : value, workers, usedLookup, note: warning };
   }
   const mode = usedLookup?.mode ?? RESEARCH_MODE;
-  const instructions = 'Merge the checked discovery reports. Keep relevant reference strings exactly as reported and retain their footing. Prefer direct evidence over assumptions. Preserve differences between targets and flag unresolved disagreements. Do not make new evidence claims.';
+  const instructions = 'Select useful evidence rows from the checked discovery reports. Copy each complete research finding and settled line, and each Ground row with a citation or stated or read footing, exactly. IDs may change to avoid collisions. Keep the claim and its source together. Prefer direct evidence and preserve differences between targets. Use the summary and notes to describe disagreements.';
   const route = crew[reports.indexOf(qualified[0])];
   const evidence = qualified.map(({ focus, ask }) => ({ focus, report: ask.value }));
-  const refs = new Set(evidence.flatMap(({ report }) => citedRefs(report).map(({ ref }) => ref)));
+  const known = new Set(evidence.flatMap(({ report }) => evidenceRows(report, stageName).map(({ key }) => key)));
   const checkSynthesis = (value) => [
     ...check(value, mode),
-    ...citedRefs(value).filter(({ ref }) => !refs.has(ref))
-      .map(({ path }) => ({ path, msg: 'copy a reference exactly from a checked worker report' })),
+    ...evidenceRows(value, stageName).filter(({ key }) => !known.has(key))
+      .map(({ path }) => ({ path, msg: 'copy the evidence row exactly from a checked worker report, keeping the claim, footing and sources together' })),
   ];
   let combined;
   try {

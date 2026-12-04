@@ -121,7 +121,50 @@ test('running discovery keeps its saved routing and rejects references invented 
   assert.equal(ctx.record.brief.discovery.research[0].provider, 'claude');
   assert.equal(ctx.record.stage.ground.navigation.ref, undefined);
   assert.match(ctx.record.runs[0].note, /kept one checked report/);
-  assert.match(ctx.record.runs[0].errors.join(' '), /copy a reference exactly/);
+  assert.match(ctx.record.runs[0].errors.join(' '), /copy the evidence row exactly/);
+});
+
+test('research synthesis keeps each claim and its citations together', async (t) => {
+  const reports = ['streaks', 'history'].map((id) => ({
+    summary: `Research about ${id}.`,
+    findings: [{ id, claim: `Users revisit ${id}.`, detail: 'The source shows this pattern.', footing: 'read', sources: [
+      { title: id, ref: `https://example.com/${id}` },
+    ] }],
+    settled: [{ id, text: `Keep ${id} visible`, source: `https://example.com/${id}`, footing: 'read' }],
+    notes: [],
+  }));
+  const research = (opts) => {
+    if (opts.prompt.includes('Discovery reports')) {
+      return { ...reports[0], findings: [{ ...reports[0].findings[0], sources: reports[1].findings[0].sources }], settled: [
+        { ...reports[0].settled[0], source: 'made-up source' },
+      ] };
+    }
+    return opts.prompt.includes('comparable products') ? reports[1] : reports[0];
+  };
+  const { dir, deps } = await makeFeature(t, {
+    script: { research },
+    over: { research: 'web', routing: { ...settings().routing, research: { repair: false } } },
+  });
+  const record = await createFeature(dir, { brief: 'Show history', discovery: { research: [null, null] }, deps });
+  const ctx = openContext(dir, record.id, { deps });
+  assert.equal((await runPipeline(ctx, { to: 'research' })).stopped, null);
+  assert.deepEqual(ctx.record.stage.research.findings, reports[0].findings);
+  assert.deepEqual(ctx.record.stage.research.settled, reports[0].settled);
+  assert.match(ctx.record.runs.at(-1).errors.join(' '), /findings\[0\].*settled\[0\]/);
+});
+
+test('a project without available sources cannot acquire read evidence or lose its saved crew', async (t) => {
+  const { dir, deps, agent } = await makeFeature(t, {
+    files: { 'screen.js': 'export const title = "Habits";' },
+    script: { ground: { ...outputs.ground, navigation: { ...outputs.ground.navigation, footing: 'read', ref: 'missing.ts:1' } } },
+  });
+  const record = await createFeature(dir, { brief: 'Show history', discovery: { ground: [null, null] }, deps });
+  fs.unlinkSync(path.join(dir, 'screen.js'));
+  const changed = changeDiscovery(record, { research: [{ provider: 'codex' }] }, { by: 'PM', seat: 'product', at: '2026-12-04' }, false);
+  assert.deepEqual(changed.record.brief.discovery.ground, [null, null]);
+  assert.equal((await runPipeline(openContext(dir, record.id, { deps }), { to: 'ground' })).stopped.stage, 'ground');
+  assert.ok(agent.calls.every(({ tools }) => tools === 'none'));
+  assert.match(readRecord(dir, record.id).runs.at(-1).errors.join(' '), /nothing was read/);
 });
 
 test('the stages follow from, to and the playbook steps', () => {

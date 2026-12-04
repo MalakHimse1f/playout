@@ -305,7 +305,7 @@ const INPUTS = {
       briefBlock(record),
       block('kit', kitCatalog(project, record)),
       block('wire catalog node names', WIRE_CATALOG_NODES),
-      block('Existing screen pose keys (copy the full key)', core.targetStates(record, project.settings).map(({ target, state }) => `${target}/${state}`)),
+      project.settings.targets ? block('Existing screen pose keys (copy the full key)', core.targetStates(record, project.settings).map(({ target, state }) => `${target}/${state}`)) : null,
       block('repo', lines ?? 'null'),
       block('today', new Date().toISOString().slice(0, 10)),
     ];

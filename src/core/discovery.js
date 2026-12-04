@@ -49,6 +49,7 @@ export function discoveryChoices(value) {
 }
 
 export function discoveryOf(choices, stage, { hasCode = true, stageOverride } = {}) {
-  if (!hasCode && (stage === 'ground' || stage === 'facts') && !stageOverride && choices?.research?.[0]) return choices.research.slice(0, 1);
+  if (!hasCode && stage === 'ground') return stageOverride ? [] : (choices?.research?.slice(0, 1) ?? []);
+  if (!hasCode && stage === 'facts' && !stageOverride && choices?.research?.[0]) return choices.research.slice(0, 1);
   return choices?.[stage] ?? [];
 }

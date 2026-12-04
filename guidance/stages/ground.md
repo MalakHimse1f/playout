@@ -7,7 +7,7 @@ Find out what the feature will be built with, and say how each line is known. La
 - The brief.
 - `kit`: the selected component kit. Each entry maps a wireframe node to what it is usually built with.
 - `wire catalog node names`: the allowed standard node names. Use each at most once.
-- `Existing screen pose keys`: the exact keys allowed in `existing_screens[].poses`. Each contains the target and the state separated by `/`.
+- `Existing screen pose keys` (when provided): the exact keys allowed in `existing_screens[].poses`. Each contains the target and the state separated by `/`.
 - `Project profile (pinned revision)` (optional): when the project has a published profile revision, its stack, design system, navigation, conventions, risk areas, component catalog, footing line, and revision digest.
 - `repo`: the folders you may read, one per line with its label and path, or `null`. With several folders, the label says which part of the product each one holds.
 - `today`: the date of this run.

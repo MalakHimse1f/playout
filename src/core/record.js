@@ -1314,6 +1314,7 @@ export function changeDiscovery(record, value, who, canExplore) {
   const problem = discoveryProblem(value, canExplore && !conceptOf(record));
   if (problem) refuse(problem);
   const discovery = discoveryChoices(value);
+  if (!canExplore && record.brief.discovery?.ground) discovery.ground = record.brief.discovery.ground;
   return operate(record, who, 'change-discovery', { discovery }, (next) => {
     const before = next.brief.discovery ?? null;
     if (Object.keys(discovery).length) next.brief.discovery = discovery;

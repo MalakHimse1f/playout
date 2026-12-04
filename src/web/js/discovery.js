@@ -59,7 +59,7 @@ export function discoveryControls({ providers, settings, canExplore, initial }) 
     return h('div.discovery-group', h('div.discovery-title', h('div', h('h4', label), h('small', expl)), picker), rows);
   });
   const el = h('div.discovery-controls', ...groups,
-    h('small.discovery-hint', 'When more than one agent works on a stage, the first to return a valid report in the listed order combines their findings.'));
+    h('small.discovery-hint', 'When reports arrive, the first agent in the list with a valid report combines the evidence.'));
   return {
     el,
     read: () => discoveryChoices({ ...draft, ...(!canExplore ? { ground: undefined } : {}) }),
