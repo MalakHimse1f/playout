@@ -1,10 +1,15 @@
-// The ask box: a question about the open feature, answered by an agent. It never changes the record's
-// decisions; the run's cost is noted like any run's.
+// Ask: a question about the thing on screen, answered by an agent. Not a chat. Each step says what is on screen (a
+// fact, a decision, an option, a Given, or the step itself); Ask opens on that thing, offers the questions worth
+// asking about it, and shows only the answers about it. Each answer stands on its own. The agent is the owner's
+// agent for help, or the project's, with a switcher beside the question. It never changes the record's decisions;
+// the run's cost is noted like any run's.
 
 import * as C from '/core/capabilities.js';
 import * as R from '/core/record.js';
 import { formatOptionSize, isAgentTime } from '/core/sizing.js';
 import { api, jobId } from './api.js';
+import { agentPicker, agentWords } from './assist/agent.js';
+import { questionsFor } from './assist/questions.js';
 import { keepProposal, registerCapabilitiesWeb, reviewAddition } from './capabilities.js';
 import { disclosure } from './controls.js';
 import { getState, select, subscribe } from './state.js';
@@ -13,14 +18,36 @@ import { clear, clock, dialog, footingTag, h, icon, keys, modKey, plural, prose,
 
 const TYPED = 2000;
 const STORE = 'playout.ask.';
+const STEP = { brief: 'Brief', research: 'Research', decide: 'Decide', scope: 'Scope', layout: 'Layout', spec: 'Spec', backlog: 'Backlog' };
+const KIND = { feature: 'Feature', step: 'Step', fact: 'Fact', decision: 'Decision', option: 'Option', given: 'Given', line: 'Settled by convention' };
 
-const threads = new Map(); // "project/feature" → entries of this visit
-let panel = null;          // { key, el, paint, close, input }
+const threads = new Map(); // "project/feature" → every question of this visit, each with what it was about
+let panel = null;          // { key, about, el, paint, close, input }
+let shown = null;          // what the step on screen says is in front of the person
+let picked;                // the agent picked for the questions of this visit; undefined: the default
 
 const currentKey = () => {
   const { project, feature } = getState();
   return project && feature ? `${project.id}/${feature.id}` : null;
 };
+const aboutKey = (about) => `${about.kind}:${about.ref ?? ''}`;
+
+/** What the step on screen shows, when it said nothing more precise: the step itself. */
+function stepAbout() {
+  const step = /\/f\/[^/]+\/([a-z]+)/.exec(location.pathname)?.[1];
+  const title = getState().feature?.record?.title ?? 'this feature';
+  return STEP[step] ? { kind: 'step', ref: step, label: `${STEP[step]} for ${title}` } : { kind: 'feature', ref: '', label: title };
+}
+const onScreen = () => shown ?? stepAbout();
+
+/**
+ * A step says what is on screen, so Ask opens on it: { kind, ref, label, detail? } or null.
+ * kind: fact, decision, option, given, line, step or feature. `label` names it; `detail` is its words.
+ */
+export function setAskSubject(about) {
+  shown = about ? { kind: about.kind, ref: about.ref ?? '', label: about.label, ...(about.detail ? { detail: about.detail } : {}) } : null;
+  panel?.onScreen?.();
+}
 
 function thread(key) {
   if (!threads.has(key)) {
@@ -36,7 +63,7 @@ function thread(key) {
 }
 
 function save(key) {
-  try { sessionStorage.setItem(STORE + key, JSON.stringify(thread(key).slice(-20))); } catch { /* storage full or off: the visit still has it */ }
+  try { sessionStorage.setItem(STORE + key, JSON.stringify(thread(key).slice(-30))); } catch { /* storage full or off: the visit still has it */ }
 }
 
 const changed = (key) => { save(key); if (panel?.key === key) panel.paint(); };
@@ -68,7 +95,7 @@ function lookedFrom(entry, job) {
 function lookedText(looked) {
   if (!looked) return null;
   if (looked.web) return 'Web search was on for this answer.';
-  if (looked.wanted) return `Answered from memory. Web research is on, but only Claude Code can search the web, and the ask box runs on ${providerName({ id: looked.provider })}.`;
+  if (looked.wanted) return `Answered from memory. Web research is on, but only Claude Code can search the web, and this answer ran on ${providerName({ id: looked.provider })}.`;
   return 'Answered from the project files and from memory. The web was not searched.';
 }
 
@@ -89,7 +116,10 @@ function apply(key, entry, job) {
   if (job.state === 'done' && job.result?.proposal && !entry.proposal) keep(key, entry);
   if (job.state === 'failed') entry.error = job.error ?? job.result?.errors?.at(-1) ?? 'The run failed without saying why.';
   changed(key);
-  if (entry.state === 'done' && panel?.key !== key && currentKey() === key) toast('Your question has an answer.', { action: { label: 'Show', on: () => open() }, ms: 6000 });
+  const here = panel?.key === key && aboutKey(panel.about) === aboutKey(entry.about ?? stepAbout());
+  if (entry.state === 'done' && !here && currentKey() === key) {
+    toast(`Your question about ${entry.about?.label ?? 'this feature'} has an answer.`, { action: { label: 'Show', on: () => open(entry.about) }, ms: 6000 });
+  }
 }
 
 function follow(key, entry) {
@@ -114,14 +144,19 @@ function follow(key, entry) {
   const stop = () => { clearInterval(timer); un(); };
 }
 
-async function send(key, question) {
+const owner = () => getState().me?.owner !== false;
+/** The agent a question runs on: the one picked this visit, else the owner's agent for help, else the project's (null). */
+const agentNow = () => (picked !== undefined ? picked : getState().me?.agent ?? null);
+
+async function send(key, question, about) {
   const list = thread(key);
-  const entry = { q: question, at: Date.now(), state: 'sending', looked: lookup(getState().project?.settings, 'ask') };
+  const agent = owner() ? agentNow() : undefined;
+  const entry = { q: question, about, at: Date.now(), state: 'sending', looked: lookup(getState().project?.settings, 'ask'), ...(agent ? { agent } : {}) };
   list.push(entry);
   changed(key);
   try {
     const [p, f] = key.split('/');
-    const reply = await api.ask(p, f, question);
+    const reply = await api.ask(p, f, question, { about, ...(owner() ? { agent } : {}) });
     Object.assign(entry, { state: 'running', job: jobId(reply) });
     follow(key, entry);
   } catch (error) {
@@ -131,19 +166,17 @@ async function send(key, question) {
   changed(key);
 }
 
-// ---------- the panel ----------
+// ---------- the questions worth asking about each kind of thing ----------
 
-function suggestions() {
+function smallest() {
   const { project, kits } = getState();
   const target = project?.settings?.targets?.at(-1);
   const device = kits?.devices?.find((d) => d.id === target?.id);
   const state = device?.states.find((s) => s.id === target?.states?.at(-1));
-  return [
-    device ? `What does this look like on ${device.name}${state && device.states.length > 1 ? `, ${state.label.toLowerCase()}` : ''}?` : 'What does this look like on the smallest screen?',
-    'What is the riskiest assumption in this feature?',
-    'What would it cost to add a reminder notification?',
-  ];
+  return device ? `${device.name}${state && device.states.length > 1 ? `, ${state.label.toLowerCase()}` : ''}` : 'the smallest screen';
 }
+
+// ---------- one answer ----------
 
 function answerView(key, entry) {
   const { result, looked } = entry;
@@ -155,7 +188,7 @@ function answerView(key, entry) {
     looked ? h('p.ak-looked', lookedText(looked)) : null,
     targets.length ? disclosure({
       key: `ak-more-${entry.at}`, cls: 'ak-more', summary: `On each target (${targets.length})`,
-      // kept on the answer itself, so it stays open while the panel repaints
+      // kept on the answer itself, so it stays open while the card repaints
       open: entry.targetsOpen, onToggle: (on) => { entry.targetsOpen = on; save(key); },
       body: targets.map((t) => h('div.ak-t',
         h('b', t.name || t.target, t.exists ? null : h('i.tag', 'no equivalent')),
@@ -193,7 +226,7 @@ function additionView(key, entry) {
     h('button.btn.sm', { type: 'button', data: { k: `ak-review-${entry.at}` }, onclick: () => reviewAddition(proposal.id) }, active ? 'Review the addition' : 'Review addition'));
 }
 
-/** Answers kept on the feature that this visit does not have, newest last: they survive a reload. */
+/** Answers kept on the feature that this visit does not have: they survive a reload, and are about the feature. */
 function keptEntries(list) {
   const record = getState().feature?.record;
   if (!record) return [];
@@ -204,8 +237,13 @@ function keptEntries(list) {
   }));
 }
 
-function entryView(key, entry) {
-  const again = () => h('button.btn.sm', { type: 'button', onclick: () => send(key, entry.q) }, 'Ask again');
+function entryView(key, entry, { folded, onUnfold }) {
+  const agentLine = entry.agent ? h('small.ak-by', icon('agent'), agentWords(entry.agent, getState().providers)) : null;
+  if (folded) {
+    return h('button.ak-fold', { type: 'button', data: { k: `ak-fold-${entry.at}` }, onclick: onUnfold },
+      h('span', entry.q), h('small', entry.state === 'done' ? 'Answered' : entry.state === 'running' ? 'Answering' : 'No answer'));
+  }
+  const again = () => h('button.btn.sm', { type: 'button', onclick: () => send(key, entry.q, entry.about ?? panel.about) }, 'Ask again');
   let body;
   if (entry.state === 'done') body = answerView(key, entry);
   else if (entry.state === 'sending') body = h('p.ak-wait', h('span.su-pulse', h('i'), h('i'), h('i')), 'Sending');
@@ -219,16 +257,35 @@ function entryView(key, entry) {
         }, icon('stop'), 'Stop')));
   } else if (entry.state === 'stopped') body = h('div.ak-bad', h('p', 'Stopped. There is no answer.'), again());
   else body = h('div.ak-bad', { attrs: { role: 'alert' } }, h('p', h('b', entry.state === 'refused' ? 'Not asked. ' : 'No answer. '), entry.error), again());
-  return h('article.ak-e', h('h3', entry.q), body);
+  return h('article.ak-e', h('h3', entry.q), agentLine, body);
 }
 
-function open() {
+// ---------- the card ----------
+
+/** Where the card sits: beside what opened it, or under the top bar; a sheet from the bottom on a phone. */
+function place(el, anchor) {
+  const vw = innerWidth, vh = innerHeight;
+  el.classList.toggle('sheet', vw < 700);
+  if (vw < 700) { el.style.left = el.style.top = el.style.right = el.style.bottom = ''; return; }
+  const r = anchor?.getBoundingClientRect?.();
+  const w = el.offsetWidth;
+  const inRight = anchor?.closest?.('.right');
+  if (r && inRight && r.left - w - 14 > 8) {
+    el.style.left = `${Math.round(r.left - w - 14)}px`;
+    el.style.right = 'auto';
+  } else {
+    el.style.left = 'auto';
+    el.style.right = '8px';
+  }
+}
+
+function open(about = onScreen(), anchor = null) {
   const key = currentKey();
   if (!key) return;
-  if (panel?.key === key) return panel.input.focus();
-  panel?.close();
+  if (panel?.key === key && aboutKey(panel.about) === aboutKey(about)) return panel.input.focus();
+  panel?.close({ quiet: true });
   const before = document.activeElement;
-  const { project, feature, me, view } = getState();
+  const { project, feature, view } = getState();
   if (!view?.has.ground) {
     return dialog({
       title: 'Ask about this feature',
@@ -241,45 +298,85 @@ function open() {
     });
   }
   const cleanups = [];
+  const unfolded = new Set();
 
+  const now = h('div.ak-now');
   const log = h('div.ak-log', { attrs: { 'aria-live': 'polite' } });
-  const input = h('textarea.ta.ak-q', { attrs: { rows: 2, maxlength: TYPED, 'aria-label': 'Your question', placeholder: 'Ask about this feature' } });
+  const qs = h('div.ak-qs');
+  const input = h('textarea.ta.ak-q', { attrs: { rows: 2, maxlength: TYPED, 'aria-label': 'Your question', placeholder: 'Or ask your own about this' } });
   const go = h('button.btn.pri.sm', { type: 'button', onclick: () => submit() }, 'Ask', h('kbd', 'Enter'));
-  const hint = h('p.ak-small', me?.owner === false
-    ? 'Runs an agent on the owner’s subscription. Nothing in the feature changes.'
-    : 'Runs an agent on your own subscription. Nothing in the feature changes.',
-  lookup(getState().project?.settings, 'ask').web ? ' Web search is on: the agent writes search queries from your question, brief and project files.' : null);
-  const el = h('aside.ak', { attrs: { role: 'dialog', 'aria-label': 'Ask about this feature' } },
-    h('header.ak-h', h('div', h('b', 'Ask'), h('span', { title: feature.record.title }, feature.record.title)),
-      h('button.icon-btn', { type: 'button', attrs: { 'aria-label': 'Close' }, onclick: () => close() }, icon('x'))),
-    log,
-    h('footer.ak-f', h('div.ak-c', input, go),
-      h('p.ak-small', 'It reads the whole feature, not the decision on screen. Name the one you mean.'),
-      hint));
+  const agentHost = h('div.ak-agent');
+  const head = h('header.ak-h',
+    h('div.ak-what', h('small', 'Ask about'), h('b'), h('p.ak-detail')),
+    h('button.icon-btn', { type: 'button', attrs: { 'aria-label': 'Close' }, onclick: () => close() }, icon('x')));
+  const el = h('aside.ak', { attrs: { role: 'dialog', 'aria-label': 'Ask about this' } },
+    head, now,
+    h('div.ak-body', qs, h('div.ak-c', input, go), agentHost, log));
+
+  function paintHead() {
+    const a = panel.about;
+    el.setAttribute('aria-label', `Ask about ${a.label}`);
+    head.querySelector('.ak-what small').textContent = `Ask about this ${KIND[a.kind]?.toLowerCase() ?? 'feature'}`;
+    head.querySelector('.ak-what b').textContent = a.label;
+    const detail = head.querySelector('.ak-detail');
+    detail.textContent = a.detail ?? '';
+    detail.hidden = !a.detail;
+    clear(qs, questionsFor(a, smallest()).map((q, i) => h('button.ak-s', { type: 'button', style: { '--i': i }, onclick: () => submit(q) }, h('span', q), icon('arrow'))));
+  }
+
+  function paintAgent() {
+    if (!owner()) {
+      clear(agentHost, h('p.ak-small', 'Runs an agent on the owner’s subscription. Nothing in the feature changes.'));
+      return;
+    }
+    const route = getState().project?.settings?.routing;
+    const ask = { ...route?.default, ...route?.ask };
+    const picker = agentPicker({
+      key: 'ak-agent', label: 'Agent for this question', providers: getState().providers, value: agentNow(),
+      inherit: { label: 'Project setting', hint: ask.provider ? agentWords(ask, getState().providers) : 'Ask in Agents and models' },
+      onPick: (next) => { picked = next; }, cls: 'sm',
+    });
+    clear(agentHost, picker, h('p.ak-small', 'Runs on your own subscription. Nothing in the feature changes.',
+      lookup(getState().project?.settings, 'ask').web ? ' Web search is on: the agent writes search queries from your question, the brief and the project files.' : null));
+  }
+
+  /** When what is on screen changes, the card says so and offers to ask about that instead. */
+  function paintNow() {
+    const here = onScreen();
+    const other = aboutKey(here) !== aboutKey(panel.about);
+    clear(now, other ? [h('span', h('small', 'On screen now'), h('b', here.label)), h('button.btn.sm', { type: 'button', data: { k: 'ak-switch' }, onclick: () => retarget(here) }, 'Ask about this instead')] : null);
+    now.hidden = !other;
+  }
+
+  function retarget(about) {
+    panel.about = about;
+    unfolded.clear();
+    paintHead(); paintNow(); paint();
+    input.focus({ preventScroll: true });
+  }
 
   const busy = () => thread(key).some((e) => e.state === 'running' || e.state === 'sending');
-
   function submit(text) {
     const question = (text ?? input.value).trim();
     if (!question) return input.focus();
     if (busy()) return toast('One question at a time. Wait for the answer, or stop it.', { quiet: true });
     if (text === undefined) input.value = '';
-    send(key, question);
-    input.focus();
+    unfolded.clear();
+    send(key, question, panel.about);
+    input.focus({ preventScroll: true });
   }
 
   let count = -1;
   function paint() {
-    const list = [...keptEntries(thread(key)), ...thread(key)];
+    const mine = thread(key).filter((e) => aboutKey(e.about ?? stepAbout()) === aboutKey(panel.about));
+    const kept = ['step', 'feature'].includes(panel.about.kind) ? keptEntries(thread(key)) : [];
+    const list = [...kept, ...mine].reverse(); // newest first: each answer stands on its own
     const had = log.contains(document.activeElement) ? document.activeElement : null;
-    const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
     clear(log, list.length
-      ? list.map((entry) => entryView(key, entry))
-      : h('div.ak-none', h('p', 'Ask what this feature does on a target, what an addition would cost, or what has been assumed.'),
-        suggestions().map((s) => h('button.ak-s', { type: 'button', onclick: () => submit(s) }, icon('arrow'), h('span', s)))));
-    // A new question or a new answer is brought into view from its top.
-    const last = log.querySelector('.ak-e:last-child');
-    if (last && (list.length !== count || atEnd)) log.scrollTop = Math.min(log.scrollHeight, last.offsetTop - 12);
+      ? [h('div.ak-lh', list.length === 1 ? 'Asked about this' : `Asked about this (${list.length})`),
+        ...list.map((entry, i) => entryView(key, entry, { folded: i > 0 && !unfolded.has(entry.at), onUnfold: () => { unfolded.add(entry.at); paint(); } }))]
+      : null);
+    if (list.length !== count && count >= 0) log.querySelector('.ak-e')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     count = list.length;
     go.disabled = busy();
     if (had && !log.contains(document.activeElement)) {
@@ -288,7 +385,7 @@ function open() {
     }
   }
 
-  function close() {
+  function close({ quiet = false } = {}) {
     if (panel?.el !== el) return;
     panel = null;
     cleanups.forEach((fn) => fn());
@@ -296,45 +393,60 @@ function open() {
     el.classList.add('out');
     el.inert = true;
     setTimeout(() => el.remove(), 260);
-    if (inside) before?.focus?.({ preventScroll: true });
+    if (inside && !quiet) before?.focus?.({ preventScroll: true });
   }
 
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); }
   });
   el.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
+    if (e.key === 'Escape' && !document.querySelector('.agp-pop')) { e.preventDefault(); e.stopPropagation(); close(); }
   });
 
-  panel = { key, el, input, paint, close };
+  panel = { key, about, el, input, paint, close, onScreen: () => paintNow() };
   document.body.append(el);
-  paint();
-  log.scrollTop = log.scrollHeight;
+  paintHead(); paintNow(); paintAgent(); paint();
+  place(el, anchor);
   input.focus({ preventScroll: true });
-  cleanups.push(keys('Escape', close));
+  cleanups.push(keys('Escape', () => { if (!document.querySelector('.agp-pop')) close(); }));
+  const onResize = () => place(el, anchor?.isConnected ? anchor : null);
+  window.addEventListener('resize', onResize);
+  cleanups.push(() => window.removeEventListener('resize', onResize));
   const timer = setInterval(() => { for (const c of log.querySelectorAll('.ak-clock')) c.textContent = clock(Date.now() - Number(c.dataset.at)); }, 500);
   cleanups.push(() => clearInterval(timer));
-  cleanups.push(select(() => currentKey(), (now) => { if (now !== key) close(); }, { now: false }));
+  cleanups.push(select(() => currentKey(), (k) => { if (k !== key) close(); }, { now: false }));
   // An addition added, cut or described elsewhere changes what the foot of its answer says.
   cleanups.push(select((s) => s.view?.fingerprint, () => paint(), { now: false }));
+  cleanups.push(select((s) => [s.providers, s.me?.agent], () => paintAgent(), { now: false }));
+}
+
+/** Opens Ask on a thing, beside the element that asked. For a step's own "Ask about this" button. */
+export function askAbout(about, anchor = null) {
+  open(about ? { kind: about.kind, ref: about.ref ?? '', label: about.label, ...(about.detail ? { detail: about.detail } : {}) } : onScreen(), anchor);
+}
+
+/** A quiet button that asks about one thing, for the pane that shows it. */
+export function askHere(about, text = 'Ask about this') {
+  const btn = h('button.btn.sm.quiet.ak-here', { type: 'button', title: `Ask an agent about this (/)`, onclick: () => askAbout(about, btn) }, icon('agent'), h('span', text));
+  return btn;
 }
 
 /** The top bar button, shown while a feature is open. `cleanups` takes what has to stop when the bar goes. */
 export function askButton(cleanups) {
   registerCapabilitiesWeb();
-  const toggle = () => (panel && panel.key === currentKey() ? panel.close() : open());
+  const toggle = () => (panel && panel.key === currentKey() ? panel.close() : open(onScreen(), btn));
   const btn = h('button.btn.sm.quiet.ak-btn', {
     type: 'button', hidden: true, onclick: toggle,
-    title: `Ask about this feature (/ or ${modKey()} K)`, attrs: { 'aria-haspopup': 'dialog', 'aria-label': 'Ask about this feature' },
+    title: `Ask about what is on screen (/ or ${modKey()} K)`, attrs: { 'aria-haspopup': 'dialog', 'aria-label': 'Ask about what is on screen' },
   }, icon('agent'), h('span', 'Ask'), h('kbd', '/'));
   let bound = [];
   const unbind = () => bound.splice(0).forEach((fn) => fn());
   cleanups.push(select(() => currentKey(), (key) => {
     btn.hidden = !key;
     unbind();
-    if (!key) return;
+    if (!key) { shown = null; return; }
     thread(key); // picks up a question that was running before a reload
-    bound = [keys('/', () => open()), keys('mod+k', toggle, { inFields: true })];
+    bound = [keys('/', () => open(onScreen(), btn)), keys('mod+k', toggle, { inFields: true })];
   }));
   cleanups.push(unbind);
   cleanups.push(() => { if (!currentKey()) panel?.close(); });

@@ -643,56 +643,7 @@ body:has(.sx-dock .sx-card):has(.sx-bar .sx-card) .toasts { bottom: 164px; }
 .join-small { font-size: var(--fs-xs); color: var(--t2); text-align: center; }
 .join-f { padding: 0 22px 18px; }
 
-/* ---------- the ask box ---------- */
-.ak { position: fixed; z-index: var(--z-pop); top: calc(var(--top-h) + 8px); right: 8px; bottom: 8px; width: min(420px, calc(100vw - 16px)); display: flex; flex-direction: column; background: var(--paper); border: 1px solid var(--ink); border-radius: 12px; box-shadow: var(--sh-pop); overflow: hidden; animation: ak-in var(--spring-d) var(--spring) backwards; }
-.ak.out { animation: ak-out .24s var(--soft) forwards; }
-@keyframes ak-in { from { opacity: 0; transform: translateX(28px) scale(.97); filter: blur(var(--blur-in)); } }
-@keyframes ak-out { to { opacity: 0; transform: translateX(18px) scale(.98); filter: blur(7px); } }
-.ak-h { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 11px 10px 10px 14px; border-bottom: 1px solid var(--hair); }
-.ak-h > div { min-width: 0; display: flex; align-items: baseline; gap: 9px; }
-.ak-h b { font-size: var(--fs-l); font-weight: 600; }
-.ak-h span { font-size: var(--fs-s); color: var(--t2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ak-log { position: relative; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 4px 14px 14px; }
-.ak-none { display: flex; flex-direction: column; gap: 7px; padding-top: 12px; }
-.ak-none p { margin-bottom: 5px; font-size: var(--fs-s); line-height: 1.5; color: var(--t2); }
-.ak-s { display: flex; align-items: center; gap: 9px; text-align: left; padding: 9px 11px; border: 1px solid var(--hair); border-radius: var(--r-m); font-size: var(--fs-s); line-height: 1.4; transition: border-color var(--fast), transform .45s var(--spring); animation: sec-in .4s var(--glide) backwards; }
-.ak-s:nth-child(3) { animation-delay: .05s; }
-.ak-s:nth-child(4) { animation-delay: .1s; }
-.ak-s:hover { border-color: var(--ink); transform: translateX(3px); }
-.ak-s svg { flex: none; width: 14px; height: 14px; }
-.ak-e { display: flex; flex-direction: column; gap: 10px; padding: 14px 0; animation: sec-in .4s var(--glide) backwards; }
-.ak-e + .ak-e { border-top: 1px solid var(--hair); }
-.ak-e h3 { font-size: var(--fs-m); font-weight: 600; line-height: 1.45; overflow-wrap: anywhere; white-space: pre-wrap; }
-.ak-e .su-pulse { flex: none; }
-.ak-wait { display: flex; align-items: baseline; gap: 10px; font-size: var(--fs-s); line-height: 1.45; color: var(--t2); overflow-wrap: anywhere; }
-.ak-run { display: flex; flex-direction: column; gap: 9px; }
-.ak-run-f { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.ak-clock { font: 500 var(--fs-xs) var(--mono); color: var(--t3); }
-.ak-bad { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 10px 11px; border: 1px solid var(--ink); border-radius: var(--r-m); background: var(--f1); font-size: var(--fs-s); line-height: 1.5; overflow-wrap: anywhere; }
-.ak-answer { font-size: var(--fs-m); line-height: 1.55; overflow-wrap: anywhere; }
-.ak-foot { display: flex; align-items: center; gap: 8px; font-size: var(--fs-xs); color: var(--t2); }
-.ak-looked { font-size: var(--fs-xs); line-height: 1.4; color: var(--t2); }
-.ak-more { border: 1px solid var(--hair); border-radius: var(--r-m); }
-.ak-more > .dz-h { min-height: 36px; padding: 6px 8px 6px 11px; border-radius: var(--r-m); font-size: var(--fs-s); font-weight: 500; }
-.ak-more > .dz-h:focus-visible { outline-offset: -2px; }
-.ak-more > .dz-b > .dz-in { padding: 0; }
-.ak-t { padding: 9px 11px; border-top: 1px solid var(--hair); font-size: var(--fs-s); line-height: 1.45; overflow-wrap: anywhere; }
-.ak-t b { display: flex; align-items: center; gap: 8px; font-weight: 600; }
-.ak-t dl { display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 3px 8px; margin-top: 5px; }
-.ak-t dt { color: var(--t3); }
-.ak-adds { display: flex; flex-direction: column; gap: 6px; font-size: var(--fs-s); }
-.ak-adds > b { font-weight: 600; }
-.ak-add { display: flex; justify-content: space-between; gap: 12px; padding: 8px 11px; background: var(--f1); border-radius: var(--r-m); line-height: 1.45; overflow-wrap: anywhere; }
-.ak-add strong { display: block; font-weight: 600; }
-.ak-add em { display: block; font-style: normal; color: var(--t2); }
-.ak-cost { flex: none; text-align: right; font: 600 var(--fs-s) var(--mono); }
-.ak-cost small { display: block; font-weight: 400; font-size: var(--fs-xs); color: var(--t3); }
-.ak-src { font-size: var(--fs-xs); line-height: 1.5; color: var(--t2); overflow-wrap: anywhere; }
-.ak-notes { padding-left: 15px; list-style: disc; font-size: var(--fs-xs); line-height: 1.5; color: var(--t2); overflow-wrap: anywhere; }
-.ak-f { flex: none; display: flex; flex-direction: column; gap: 7px; padding: 10px 12px 11px; border-top: 1px solid var(--hair); }
-.ak-c { display: flex; align-items: flex-end; gap: 8px; }
-.ak-q { flex: 1; min-width: 0; min-height: 44px; max-height: 160px; resize: vertical; }
-.ak-small { font-size: var(--fs-xs); line-height: 1.4; color: var(--t3); }
+/* the ask card is in assist.css, with the rest of the help from an agent */
 
 @container app (max-width: 900px) {
   /* the workspace bar is full: sharing is reached through the seat menu there */

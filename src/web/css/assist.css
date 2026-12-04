@@ -329,3 +329,76 @@
   .kr-pick .pk { max-width: 100%; }
   .kt-box { padding: 10px; }
 }
+
+/* ---------- Ask: a card about the thing on screen ---------- */
+.ak { position: fixed; z-index: var(--z-pop); top: calc(var(--top-h) + 8px); right: 8px; max-height: calc(100dvh - var(--top-h) - 16px); width: min(440px, calc(100vw - 16px)); display: flex; flex-direction: column; background: var(--paper); border: 1px solid var(--ink); border-radius: 14px; box-shadow: var(--sh-pop); overflow: hidden; animation: ak-in var(--spring-d) var(--spring) backwards; }
+.ak.out { animation: ak-out .24s var(--soft) forwards; }
+.ak.sheet { top: auto; left: 0; right: 0; bottom: 0; width: 100%; max-height: 82dvh; border-width: 1px 0 0; border-radius: 16px 16px 0 0; animation-name: ak-up; }
+.ak.sheet.out { animation-name: ak-down; }
+@keyframes ak-in { from { opacity: 0; transform: translateY(-8px) scale(.97); filter: blur(var(--blur-in)); } }
+@keyframes ak-out { to { opacity: 0; transform: translateY(-6px) scale(.98); filter: blur(7px); } }
+@keyframes ak-up { from { transform: translateY(40%); opacity: 0; } }
+@keyframes ak-down { to { transform: translateY(30%); opacity: 0; } }
+.ak-h { flex: none; display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 13px 10px 12px 16px; border-bottom: 1px solid var(--hair); }
+.ak-what { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.ak-what small { font: 600 var(--fs-2xs)/1 var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--t3); }
+.ak-what b { font-size: var(--fs-l); font-weight: 600; letter-spacing: -.01em; line-height: 1.3; overflow-wrap: anywhere; }
+.ak-detail { margin-top: 3px; font: 400 12px/1.5 var(--mono); color: var(--t2); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.ak-now { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 12px 9px 16px; background: var(--f1); border-bottom: 1px solid var(--hair); animation: sec-in .35s var(--glide) backwards; }
+.ak-now[hidden] { display: none; }
+.ak-now span { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ak-now small { font-size: var(--fs-2xs); color: var(--t3); }
+.ak-now b { font-size: var(--fs-s); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ak-now .btn { flex: none; }
+.ak-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 12px 16px 16px; display: flex; flex-direction: column; gap: 10px; }
+.ak-qs { display: flex; flex-direction: column; gap: 6px; }
+.ak-s { display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: left; padding: 9px 11px; border: 1px solid var(--hair); border-radius: var(--r-m); font-size: var(--fs-s); line-height: 1.4; transition: border-color var(--fast), background var(--fast), transform .45s var(--spring); animation: sec-in .4s var(--glide) backwards; animation-delay: calc(var(--i, 0) * 45ms); }
+.ak-s:hover { border-color: var(--ink); transform: translateX(3px); }
+.ak-s:active { transform: scale(.985); }
+.ak-s svg { flex: none; width: 14px; height: 14px; color: var(--t3); transition: transform .45s var(--spring), color var(--fast); }
+.ak-s:hover svg { color: var(--ink); transform: translateX(2px); }
+.ak-c { display: flex; align-items: flex-end; gap: 8px; }
+.ak-q { flex: 1; min-width: 0; min-height: 44px; max-height: 160px; resize: vertical; }
+.ak-agent { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; }
+.ak-small { font-size: var(--fs-xs); line-height: 1.4; color: var(--t3); }
+.ak-log { display: flex; flex-direction: column; gap: 8px; }
+.ak-log:empty { display: none; }
+.ak-lh { margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--hair); font: 600 var(--fs-2xs)/1 var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--t3); }
+.ak-e { display: flex; flex-direction: column; gap: 10px; padding: 12px 13px 13px; border: 1px solid var(--bd); border-radius: var(--r-l); box-shadow: var(--sh-card); animation: sec-in .4s var(--glide) backwards; }
+.ak-e h3 { font-size: var(--fs-m); font-weight: 600; line-height: 1.45; overflow-wrap: anywhere; white-space: pre-wrap; }
+.ak-by { display: flex; align-items: center; gap: 6px; margin-top: -6px; font-size: var(--fs-xs); color: var(--t3); }
+.ak-by svg { width: 13px; height: 13px; }
+.ak-fold { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 9px 12px; text-align: left; border: 1px solid var(--hair); border-radius: var(--r-m); font-size: var(--fs-s); transition: border-color var(--fast), background var(--fast); }
+.ak-fold:hover { border-color: var(--ink); }
+.ak-fold span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ak-fold small { flex: none; font-size: var(--fs-xs); color: var(--t3); }
+.ak-e .su-pulse { flex: none; }
+.ak-wait { display: flex; align-items: baseline; gap: 10px; font-size: var(--fs-s); line-height: 1.45; color: var(--t2); overflow-wrap: anywhere; }
+.ak-run { display: flex; flex-direction: column; gap: 9px; }
+.ak-run-f { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.ak-clock { font: 500 var(--fs-xs) var(--mono); color: var(--t3); }
+.ak-bad { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 10px 11px; border: 1px solid var(--ink); border-radius: var(--r-m); background: var(--f1); font-size: var(--fs-s); line-height: 1.5; overflow-wrap: anywhere; }
+.ak-answer { font-size: var(--fs-m); line-height: 1.55; overflow-wrap: anywhere; }
+.ak-foot { display: flex; align-items: center; gap: 8px; font-size: var(--fs-xs); color: var(--t2); }
+.ak-looked { font-size: var(--fs-xs); line-height: 1.4; color: var(--t2); }
+.ak-more { border: 1px solid var(--hair); border-radius: var(--r-m); }
+.ak-more > .dz-h { min-height: 36px; padding: 6px 8px 6px 11px; border-radius: var(--r-m); font-size: var(--fs-s); font-weight: 500; }
+.ak-more > .dz-h:focus-visible { outline-offset: -2px; }
+.ak-more > .dz-b > .dz-in { padding: 0; }
+.ak-t { padding: 9px 11px; border-top: 1px solid var(--hair); font-size: var(--fs-s); line-height: 1.45; overflow-wrap: anywhere; }
+.ak-t b { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.ak-t dl { display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 3px 8px; margin-top: 5px; }
+.ak-t dt { color: var(--t3); }
+.ak-adds { display: flex; flex-direction: column; gap: 6px; font-size: var(--fs-s); }
+.ak-adds > b { font-weight: 600; }
+.ak-add { display: flex; justify-content: space-between; gap: 12px; padding: 8px 11px; background: var(--f1); border-radius: var(--r-m); line-height: 1.45; overflow-wrap: anywhere; }
+.ak-add strong { display: block; font-weight: 600; }
+.ak-add em { display: block; font-style: normal; color: var(--t2); }
+.ak-cost { flex: none; text-align: right; font: 600 var(--fs-s) var(--mono); }
+.ak-cost small { display: block; font-weight: 400; font-size: var(--fs-xs); color: var(--t3); }
+.ak-src { font-size: var(--fs-xs); line-height: 1.5; color: var(--t2); overflow-wrap: anywhere; }
+.ak-notes { padding-left: 15px; list-style: disc; font-size: var(--fs-xs); line-height: 1.5; color: var(--t2); overflow-wrap: anywhere; }
+/* the button in a pane that asks about what it shows */
+.ak-here { align-self: flex-start; margin-top: 10px; }
+.ak-here svg { width: 14px; height: 14px; }
+@media (prefers-reduced-motion: reduce) { .ak, .ak-s, .ak-e, .ak-now { animation: none; } }

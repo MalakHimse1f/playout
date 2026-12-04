@@ -24,6 +24,7 @@ import { toggleTargetByIndex } from '../targets/picker.js';
 import { chooseMode, decisionCanvas } from '../decide/canvas.js';
 import { lineInspector, settledCanvas, settledLines } from '../decide/settled.js';
 import { createSpecTree } from '../decide/spectree.js';
+import { askHere, setAskSubject } from '../ask.js';
 import { givenOf, givenRuns } from '../decide/given-model.js';
 import { givenCanvas, givenThreads } from '../decide/given.js';
 
@@ -390,9 +391,41 @@ export default {
       } else {
         clear(right, explainer());
       }
+      offerAsk(m, selected);
       if (same) right.scrollTop = keep;
       pins.refresh();
     }
+
+    // ---------- what Ask is about: the thing in the inspector ----------
+    function subjectOf(m, selected) {
+      const rec = record();
+      if (m === 'facts') {
+        const f = currentFact(env);
+        return f ? { kind: 'fact', ref: f.id, label: f.q, detail: pickedAnswer(env, f)?.label ?? '' } : null;
+      }
+      if (m === 'decision') {
+        const d = decisionById(ui.decisionId);
+        const o = d && !selected?.thread ? d.options.find((x) => x.id === ui.sel) : null;
+        if (o) return { kind: 'option', ref: `${d.id}/${o.id}`, label: o.name, detail: `${d.title}. Then ${o.then}` };
+        return d ? { kind: 'decision', ref: d.id, label: d.title, detail: `Given ${safe(() => R.given(rec, d), d.given)} When ${d.when}` } : null;
+      }
+      if (m === 'given') {
+        const g = givenOf(view(), ui.givenId);
+        return g ? { kind: 'given', ref: g.id, label: `Where “${g.scenarios[0].title}” starts`, detail: `Given ${g.text}` } : null;
+      }
+      if (m === 'settled' && ui.line) {
+        const line = look().settled(ui.line);
+        return line ? { kind: 'line', ref: line.id, label: line.text, detail: [line.given && `Given ${line.given}`, line.when && `When ${line.when}`, line.then && `Then ${line.then}`].filter(Boolean).join(' ') } : null;
+      }
+      return null;
+    }
+    const ASK_WORD = { fact: 'Ask about this fact', decision: 'Ask about this decision', option: 'Ask about this option', given: 'Ask about this Given', line: 'Ask about this line' };
+    function offerAsk(m, selected) {
+      const subject = ui.thread ? null : subjectOf(m, selected);
+      setAskSubject(subject);
+      if (subject) right.querySelector('.sec')?.append(askHere(subject, ASK_WORD[subject.kind]));
+    }
+    frame.onCleanup(() => setAskSubject(null));
 
     function explainer() {
       return [
