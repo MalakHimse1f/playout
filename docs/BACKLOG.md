@@ -1,3 +1,5 @@
+Superseded by /BACKLOG.md for open work. This file is history.
+
 # Backlog
 
 Everything asked for, left unproved or left open, kept in one list. Reasons and quotes are in [ROADMAP.md](ROADMAP.md) and the living spec. Add to this file when something is found or put off; move a line to Done when it is built and checked.
