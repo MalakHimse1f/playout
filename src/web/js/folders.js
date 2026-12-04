@@ -28,6 +28,9 @@ export function folderEditor({ folders = [], onChange = () => {}, note = () => n
   const value = () => list.map(({ label, path }) => ({ label: label.trim(), path: path.trim() }));
   const tell = () => onChange(value());
 
+  // An empty label suggests the folder's own name, never another row's label.
+  const hint = (where) => (/^\.+$/.test(lastName(where)) ? '' : lastName(where).slice(0, 40)) || 'web app';
+
   function paint() {
     head.hidden = !list.length;
     add.hidden = locked || list.length >= MAX_FOLDERS;
@@ -37,7 +40,7 @@ export function folderEditor({ folders = [], onChange = () => {}, note = () => n
       const label = h('input.in.fo-label', {
         value: folder.label, readOnly: locked, spellcheck: false,
         data: { k: `fo-label-${i}`, block: `folder:${i}:label` },
-        attrs: { maxlength: 40, placeholder: 'web app', 'aria-label': `Label of folder ${n}` },
+        attrs: { maxlength: 40, placeholder: hint(folder.path), 'aria-label': `Label of folder ${n}` },
       });
       const path = h('input.in.mono.fo-path', {
         value: folder.path, readOnly: locked, spellcheck: false,
@@ -48,6 +51,7 @@ export function folderEditor({ folders = [], onChange = () => {}, note = () => n
       label.addEventListener('input', () => { folder.label = label.value; folder.auto = !label.value.trim(); tell(); });
       path.addEventListener('input', () => {
         folder.path = path.value.replace(/^"(.*)"$/, '$1');
+        label.placeholder = hint(folder.path);
         if (folder.auto || !folder.label.trim()) {
           folder.label = lastName(folder.path).slice(0, 40);
           folder.auto = true;

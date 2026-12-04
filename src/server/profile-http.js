@@ -58,9 +58,11 @@ import {
   writeFreshnessConfig,
 } from './profile-store.js';
 import { registerPromptHook } from './prompt.js';
-import { featureDir, readProject, writeFileAtomic } from './store.js';
+import { featureDir, foldersFound, readProject, writeFileAtomic } from './store.js';
 
 const PROFILE_PROMPT_STAGES = ['ground', 'research', 'decisions', 'layout', 'plan', 'build'];
+// The code folders that are there; the profile reads and watches all of them.
+const codeDirs = (project) => foldersFound(project).map((f) => f.dir);
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isText = (v) => typeof v === 'string' && v.trim() !== '';
 
@@ -83,7 +85,7 @@ function safeProjection(dir, project, { rev = null, now = new Date(), forOwner =
   const proposals = listProposals(dir).slice(0, 25);
   const interviewDraft = readInterviewDraft(dir);
   const freshness = freshnessSummary(dir, current?.profile ?? null, now);
-  const hasRepo = Boolean(project.repoDir && fs.existsSync(project.repoDir));
+  const hasRepo = codeDirs(project).length > 0;
   const folderName = path.basename(project.dir);
   const mcpCommand = forOwner ? `playout mcp "${project.dir}"` : `playout mcp ./${folderName}`;
   const scanCommand = forOwner
@@ -140,13 +142,13 @@ export function createProfilePackage(options = {}) {
   function ensureMonitor(dir, project, projectId, helpers) {
     const cfg = readFreshnessConfig(dir);
     const existing = monitors.get(dir);
-    if (!cfg.watchEnabled || !project.repoDir || !fs.existsSync(project.repoDir)) {
+    if (!cfg.watchEnabled || !codeDirs(project).length) {
       if (existing) { existing.stop(); monitors.delete(dir); }
       return null;
     }
     if (existing && existing.active) return existing;
     const monitor = createFreshnessMonitor({
-      repoDir: project.repoDir,
+      repoDir: codeDirs(project),
       debounceMs: options.debounceMs ?? 400,
       intervalMs: cfg.intervalMs,
       initialFingerprint: cfg.lastFingerprint,
@@ -191,7 +193,7 @@ export function createProfilePackage(options = {}) {
           });
           const diff = diffProfiles(current?.profile ?? null, candidate);
           const impact = readProjectImpact(dir, diff, candidate);
-          const fp = computeRepoFingerprint(project.repoDir);
+          const fp = computeRepoFingerprint(codeDirs(project));
           writeFreshnessConfig(dir, {
             lastCheckedAt: clock().toISOString(),
             lastFingerprint: fp,
@@ -355,7 +357,7 @@ export function createProfilePackage(options = {}) {
 
           if (kind === 'scan') {
             helpers.requireOwner(person, 'Only the machine owner can scan the connected repository.');
-            if (!project.repoDir || !fs.existsSync(project.repoDir)) {
+            if (!codeDirs(project).length) {
               throw helpers.conflict('This project has no connected repository folder. Import a scan or answer the five questions instead.');
             }
             return queueScanProposal({ dir, project, projectId: params.p, person, helpers, trigger: 'manual' });
@@ -613,8 +615,8 @@ export function createProfilePackage(options = {}) {
           const updated = writeFreshnessConfig(dir, body ?? {});
           ensureMonitor(dir, project, params.p, helpers);
           let scan = null;
-          if (body?.checkNow === true && project.repoDir && fs.existsSync(project.repoDir)) {
-            const nextFp = computeRepoFingerprint(project.repoDir);
+          if (body?.checkNow === true && codeDirs(project).length) {
+            const nextFp = computeRepoFingerprint(codeDirs(project));
             const changed = Boolean(nextFp && nextFp !== updated.lastFingerprint);
             writeFreshnessConfig(dir, { lastCheckedAt: clock().toISOString(), lastFingerprint: nextFp, staleDetected: changed });
             if (changed || body?.forceScan === true) {

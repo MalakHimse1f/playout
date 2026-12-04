@@ -44,7 +44,8 @@ A project is any folder with a `.playout/` folder in it. The registry of known p
 
 `playout.json`:
 ```json
-{ "v": 1, "name": "Habit tracker", "repo": ".",
+{ "v": 1, "name": "Habit tracker",
+  "folders": [{ "label": "app", "path": "." }, { "label": "API", "path": "C:\\code\\habits-api" }],
   "targets": [{ "id": "iphone", "states": ["portrait"], "min_os": "iOS 27" }],
   "kit": "swiftui",
   "unit": "days",
@@ -62,7 +63,9 @@ A project is any folder with a `.playout/` folder in it. The registry of known p
 ```
 `playbook.template` is `gwt`, `ears`, `story`, `checklist`, or the path of the team's own template under `.playout/` (for example `templates/ours.md`). Saving settings that name anything else is refused. A template under `.playout/templates/` (`templates/<name>.md`) can be read and written through the API and proposed by `setup`; a template is accepted only when the project's newest decided feature (else an empty one) can be written with it, and when it prints no raw record: `{{.}}` on an item of a list, or a list or `words` used as a value, would put "[object Object]" in the spec. Such a template is refused wherever it is saved or applied (the template `PUT`, set-up's reply and apply, and a settings save that names the file), with the lists and the fields to name instead. One that is already on disk still writes a spec; the app warns about it. `research` is `recall` (the default) or `web`: with `web`, the `research` stage and the `ask` operation browse when their route's provider is `claude`; every other case runs from memory and emits a note that says why. Which it was is recorded as `lookup` on the run entry and on the job.
 
-`routing.<stage>` overrides `routing.default` field by field. `checks` are shell commands run in the repository root; each is optional. `checks.allow` lists further command prefixes a build agent may run (for example `["xcodebuild", "xcrun", "swift"]`).
+`folders` are the product's code folders, each with a label of its own (no two alike, no slash). A path is full, or `.` for the project folder itself. The same folder twice, or one folder inside another, is refused. An older project's `"repo": "<path>"` reads as one folder labeled with that folder's name, and is replaced by `folders` the first time folders are saved. Agents read every folder that is there and know each by its label; a build may change them and nothing else (`src/server/folders.js`). The build rules hold in each folder's repository (docs/BUILD-RULES.md).
+
+`routing.<stage>` overrides `routing.default` field by field. `checks` are shell commands run in the first code folder that is there; each is optional. `checks.allow` lists further command prefixes a build agent may run (for example `["xcodebuild", "xcrun", "swift"]`).
 
 ## 2. The record
 
@@ -377,12 +380,16 @@ GET  /api/providers                           detectProviders()
 GET  /api/kits                                { devices: [{ id, name, states }], components: [{ id, name }], templates: [id] }
 
 GET  /api/projects                            [{ id, dir, name, targets, kit, unit, features, updated }]
-POST /api/projects                            { name, dir?, create?, kit?, targets? } → project   (playout init)   kit: null is no component kit
+POST /api/projects                            { name, dir?, folders?, create?, kit?, targets? } → project   (playout init)   kit: null is no component kit
+                                              folders: [{ label, path }] with full paths; Playout's files go in the first one.
+                                              A list that cannot work is refused (400, with `index` and `field` of the row);
+                                              `create` may be a list of the missing folder paths to make
                                               A `dir` that does not exist is refused (400, `missing: true` beside `error`);
                                               with `create: true` it is made, one level only, when its parent is there
                                               the reply adds outcome: 'created' | 'opened an existing project' (a folder with a
                                               playout.json, or a folderless project of that name: it stands as it was)
 GET  /api/projects/:p                         { id, dir, name, settings, projectMd, teamMd, repoAgentsMd, hasRepo,
+                                                folders: [{ label, path, dir, found, agentsMd }],
                                                 templates: ["templates/<name>.md"], features: [{ id, title, size, step, updated }] }
 PUT  /api/projects/:p/files/:name             { text } → project    name: PROJECT.md | AGENTS.md | playout.json  (playout.json is validated first)
                                               A new `allowance.n` needs a new `allowance.basis`, not starting with

@@ -23,6 +23,7 @@ Tested with stand-in agents only. One real feature from brief to build would cov
 - [ ] Sizing: a real agent marking an option small, normal or large, and its time and tokens being recorded.
 - [ ] The longer information card fields filled by a real agent.
 - [ ] The agent connections added last (only Claude Code, Codex and Antigravity have had real runs). Grok Build also needs its packages and a credential.
+- [ ] A build in a project with two code folders, with a real Claude Code and a real Codex agent changing the second folder. The permission each gets for it is tested only as the arguments Playout passes.
 - [ ] Lean work orders against the old ones on the same sample: orders completed, stops, screens matching, time and tokens. Not run, by the owner's choice (no more comparison rounds).
 
 ## Not built
@@ -38,6 +39,10 @@ Tested with stand-in agents only. One real feature from brief to build would cov
 - [ ] Planning is asked for "done" lines a person can observe, but a "how" line a planner writes is still printed.
 - [ ] Playbook problems that block a save are marked in yellow but put no mark in the settings side menu.
 - [ ] The button order on the "restore an earlier allowance" card has not been seen on screen.
+- [ ] Build checks (`checks` in playout.json) run in the first code folder only.
+- [ ] Exporting the interface profile into the code writes it to the first code folder only.
+- [ ] A code folder that sits in the middle of a larger repository counts as not under git (build rule 1).
+- [ ] Removing the first code folder leaves Playout's own files where they are. The project does not move.
 
 ## Kept as built, open to change
 
@@ -62,6 +67,7 @@ Each was a judgment call the owner was told about or may want to revisit.
 
 ## Done recently
 
+- A project takes one or more code folders, each with a label, when it is made and later in its settings. Agents know each folder by its label, and the build rules hold in each one.
 - Allowance and sizing: a mode and a number are enough to save; what blocks a save is marked in yellow.
 - Layout is one canvas from the first page to the last, with comments on every drawing.
 - Each feature chooses its own devices from the project's, from the start. Keeping every device saves that list (owner: fine as it is).

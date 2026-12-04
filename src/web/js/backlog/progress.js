@@ -112,6 +112,7 @@ export function cleanupSteps(save, { git = save?.start?.git !== false, ended = f
 export function cleanupWords(result, keyOf = (id) => id) {
   const c = result?.cleanup;
   const commits = result?.git?.commits ?? [];
+  if (c?.folders) return foldersCleanupWords(c, commits);
   const kept = commits.length ? `${commits.length === 1 ? 'One finished step stays' : `${commits.length} finished steps stay`} committed on ${result.git.branch ?? 'the branch'}. ` : '';
   if (!c) return 'Stopped before it finished. What an agent had already changed in the repository stays.';
   if (c.git === false) return 'Stopped. The folder is not under git, so what the agents changed stays as it is.';
@@ -121,6 +122,23 @@ export function cleanupWords(result, keyOf = (id) => id) {
   const files = c.restored.length + c.removed.length;
   const left = c.left?.length ? ` ${c.left.length} file(s) could not be put back: ${c.left.slice(0, 3).join(', ')}.` : '';
   return `${kept}The unfinished work is saved on the branch ${c.branch}, and ${files === 1 ? 'the one file the agents changed is back as it was' : `the ${files} files the agents changed are back as they were`} at the last commit. Your own changes were not touched.${left}`;
+}
+
+/** How a stopped build left each of several folders, one sentence per folder by its label. */
+function foldersCleanupWords(c, commits) {
+  // A finished step is one commit in each folder it changed: steps are counted by their titles.
+  const steps = new Set(commits.map((commit) => commit.title)).size;
+  const kept = steps ? `${steps === 1 ? 'One finished step stays' : `${steps} finished steps stay`} committed. ` : '';
+  const each = c.folders.map((f) => {
+    if (f.failed) return `${f.label}: the clean-up did not finish (${f.failed}). Nothing was deleted that is not saved.`;
+    if (!f.branch) return `${f.label}: the agents had changed nothing since the last commit.`;
+    if (f.moved) return `${f.label}: the unfinished work is on the branch ${f.branch}. The branch moved during the build, so no file was put back.`;
+    const files = f.restored.length + f.removed.length;
+    const left = f.left?.length ? ` ${f.left.length} file(s) could not be put back: ${f.left.slice(0, 3).join(', ')}.` : '';
+    return `${f.label}: the unfinished work is on the branch ${f.branch}, and ${files === 1 ? 'the one file the agents changed is back' : `the ${files} files the agents changed are back`} as at the last commit.${left}`;
+  });
+  const plain = (c.plain ?? []).map((label) => `${label}: not under git, so what the agents changed there stays as it is.`);
+  return `${kept}${[...each, ...plain].join(' ')} Your own changes were not touched.`;
 }
 
 // ---------- the job strip's words ----------

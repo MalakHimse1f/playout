@@ -229,7 +229,9 @@ export async function confirmBuild(s, model, set, orderIds, actions, start) {
 
   const result = await dialog({
     title: `Build ${plural(set.orders.length, 'work order')}`,
-    sub: 'Coding agents change files in the repository on your subscriptions.',
+    sub: (s.project?.folders ?? []).filter((f) => f.found).length > 1
+      ? 'Coding agents change files in the project’s code folders on your subscriptions.'
+      : 'Coding agents change files in the repository on your subscriptions.',
     wide: true,
     cls: 'bl-dlg',
     body: h('div.bl-confirm',

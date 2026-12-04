@@ -68,7 +68,7 @@ export function mount(root, _params, { navigate }) {
         ? { glyph: 'folder', title: 'Nothing is shared yet', text: 'The owner has no project here yet. It will appear when they add one.' }
         : {
           glyph: 'folder', title: 'No projects yet',
-          text: 'Start one for the product you work on. A folder is optional: with one, research reads the code; without one, it says what it cannot know.',
+          text: 'Start one for the product you work on. Code folders are optional: with them, research reads the code; without them, it says what it cannot know.',
           acts: [h('button.btn.pri', { type: 'button', onclick: create }, 'New project')],
         }));
     }
@@ -113,7 +113,7 @@ function targetsText(targets, kits) {
 
 // ---------- new project ----------
 
-/** The new project dialog: name, an optional folder, where it ships, the kit, and whose rules it starts from. */
+/** The new project dialog: name, its code folders with their labels, where it ships, the kit, and whose rules it starts from. */
 export async function newProject(navigate) {
   if (document.querySelector('.dlg-scrim')) return;
   if (!getState().projects) await actions.loadProjects();

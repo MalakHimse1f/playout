@@ -9,6 +9,7 @@ import { folderProblems, labelOf, storedFolders, withFolders } from '../../src/c
 import { runBuild } from '../../src/server/build.js';
 import { folderTree, settingsFolderProblem, workspace } from '../../src/server/folders.js';
 import { visitorJson } from '../../src/server/mask.js';
+import { collectRepositoryProfile, computeRepoFingerprint } from '../../src/server/profile-scan.js';
 import { runPipeline } from '../../src/server/pipeline.js';
 import { foldersStatus } from '../../src/server/repo-guard.js';
 import { addProject, readProject } from '../../src/server/store.js';
@@ -212,4 +213,26 @@ test('agents work in the folders that are there; with none there, a build does n
   const loose = await makeFeature(t, { over: { folders: [] } });
   assert.equal((await runPipeline(loose.ctx, { auto: true })).ok, true);
   await assert.rejects(runBuild(loose.open(), { orders: ['form'] }), /no folder to build in/);
+});
+
+test('the interface profile reads every folder and cites each file under the label of its folder', (t) => {
+  useHome(t);
+  const web = tempDir(t);
+  const api = tempDir(t);
+  write(web, { 'package.json': { name: 'web', dependencies: { react: '18.0.0' } }, 'src/Badge.jsx': 'export function Badge() { return null; }' });
+  write(api, { 'package.json': { name: 'api', dependencies: { express: '4.0.0' } }, 'AGENTS.md': '- Never log a token.' });
+  const project = addProject(web, { name: 'Habits', folders: [{ label: 'web app', path: web }, { label: 'API', path: api }] });
+  const profile = collectRepositoryProfile(project, { now: new Date('2026-12-01T00:00:00Z') });
+  const cited = JSON.stringify(profile);
+  assert.match(cited, /"repo":"API"/, 'evidence from the API folder names it by its label');
+  assert.match(cited, /"repo":"web app"/);
+  assert.equal(profile.sourceMeta.repoName, 'web app, API');
+  const alone = (dir) => collectRepositoryProfile({ ...project, folders: project.folders.filter((f) => f.dir === dir) }).sourceMeta.filesScanned;
+  assert.equal(profile.sourceMeta.filesScanned, alone(web) + alone(api), 'every file in both folders is read');
+
+  // A change in any folder makes the profile due for a fresh read; one folder prints as it always did.
+  const both = computeRepoFingerprint([web, api]);
+  assert.equal(computeRepoFingerprint([web]), computeRepoFingerprint(web));
+  fs.writeFileSync(path.join(api, 'package.json'), JSON.stringify({ name: 'api', dependencies: { express: '5.0.0', zod: '3.0.0' } }));
+  assert.notEqual(computeRepoFingerprint([web, api]), both);
 });

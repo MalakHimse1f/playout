@@ -41,7 +41,7 @@
 .np-none { font-size: 12px; }
 
 /* A project's code folders (js/folders.js): in the New project dialog and in the project's settings. */
-.fo { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.fo { display: flex; flex-direction: column; gap: 8px; min-width: 0; width: 100%; }
 .fo-h, .fo-row { display: grid; grid-template-columns: minmax(96px, 168px) minmax(0, 1fr) 32px; gap: 8px; align-items: center; }
 .fo-h[hidden] { display: none; }
 .fo-h span { font-size: var(--fs-xs); color: var(--t3); }

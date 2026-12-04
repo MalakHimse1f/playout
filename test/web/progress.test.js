@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { canRunAgain, checkWords, progressOf, sameBuild, stripWords, tally } from '../../src/web/js/backlog/progress.js';
+import { canRunAgain, checkWords, cleanupWords, progressOf, sameBuild, stripWords, tally } from '../../src/web/js/backlog/progress.js';
 
 const plan = { type: 'status', stage: 'build', build: { steps: [['form', 'history'], ['streak']], left: [] } };
 const of = (orders, type = 'status', more = {}) => ({ type, stage: 'build', orders, ...more });
@@ -86,4 +86,19 @@ test('a change to a drawing reads in plain words in the job strip, not by its st
   assert.equal(words({ kind: 'redraw', stage: 'redraw', state: 'done' }).title, 'Drawing changed');
   assert.equal(words({ kind: 'redraw', stage: 'redraw', state: 'stopped' }).title, 'Drawing change stopped');
   assert.equal(words({ kind: 'redraw', stage: 'redraw', state: 'failed', error: 'no reply' }).title, 'Drawing change failed');
+});
+
+test('a stop across several folders says how it left each one, by its label', () => {
+  const words = cleanupWords({
+    git: { commits: [{ label: 'iOS app', title: 'Form' }, { label: 'API', title: 'Form' }] },
+    cleanup: {
+      git: true,
+      folders: [
+        { label: 'iOS app', branch: 'playout/stopped-a', restored: [], removed: ['app/b.swift'], left: [] },
+        { label: 'API', branch: null, restored: [], removed: [], left: [] },
+      ],
+      plain: ['docs'],
+    },
+  });
+  assert.equal(words, 'One finished step stays committed. iOS app: the unfinished work is on the branch playout/stopped-a, and the one file the agents changed is back as at the last commit. API: the agents had changed nothing since the last commit. docs: not under git, so what the agents changed there stays as it is. Your own changes were not touched.');
 });
