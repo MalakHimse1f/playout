@@ -14,10 +14,11 @@ const LOCK_TRIES = 6;
 /** The repositories a build is running in right now: one build per repository. */
 const busy = new Set();
 
-function git(cwd, args, { env = {}, input } = {}) {
+function git(cwd, args, { env = {}, input, bytes = false } = {}) {
   return new Promise((resolve, reject) => {
     const child = execFile('git', ['-c', 'core.quotepath=false', '-c', 'advice.addIgnoredFile=false', ...args], {
       cwd,
+      ...(bytes ? { encoding: 'buffer' } : {}),
       env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_INDEX_FILE: undefined, ...env },
       windowsHide: true,
       maxBuffer: 512 * 1024 * 1024,
@@ -26,7 +27,7 @@ function git(cwd, args, { env = {}, input } = {}) {
       if (error) {
         const why = String(stderr || error.message).trim().split('\n').slice(-3).join(' ');
         reject(Object.assign(new Error(`git ${args[0]}: ${why}`), { stderr: String(stderr ?? '') }));
-      } else resolve(String(stdout));
+      } else resolve(bytes ? stdout : String(stdout));
     });
     if (input !== undefined) child.stdin.end(input);
     else child.stdin.end();
@@ -161,6 +162,19 @@ async function saveTree(repo, { tree, parent, message, ref, zero }) {
 }
 
 /**
+ * The exact bytes of a person's changed files as they are now, kept as git objects: path → blob. Line-ending
+ * rules (core.autocrlf, .gitattributes) are not applied, so a stop can put each file back as it was, not as git
+ * would write it.
+ */
+async function keepBytes(top, paths) {
+  const NL = String.fromCharCode(10);
+  const files = [...paths].filter((p) => !p.includes(NL) && fs.lstatSync(path.join(top, ...p.split('/')), { throwIfNoEntry: false })?.isFile());
+  if (!files.length) return new Map();
+  const shas = (await git(top, ['hash-object', '-w', '--no-filters', '--stdin-paths'], { input: files.join(NL) + NL })).trim().split(NL);
+  return new Map(files.map((p, i) => [p, shas[i]]));
+}
+
+/**
  * What a person should know before a build: whether the folder is under git, the branch and its last commit,
  * and how many files have uncommitted changes. Reads only.
  * @returns {Promise<{ git: boolean, branch?: string|null, head?: { sha: string, subject: string }|null, dirty?: number, problem?: string|null }>}
@@ -214,6 +228,7 @@ export async function guardRepo({ repoDir, projectDir, name, now = new Date() })
         message: `Playout: your uncommitted changes, saved before a build\n\n${theirs.size} file(s). Nothing was changed in your working tree.\n` });
       before = { ...saved, files: theirs.size };
     }
+    const exact = await keepBytes(top, theirs);
     const state = { head, checkpoint: start, commits: [] };
     let released = false;
 
@@ -288,6 +303,10 @@ export async function guardRepo({ repoDir, projectDir, name, now = new Date() })
           { env: { GIT_LITERAL_PATHSPECS: '1' }, input: list.join('\0') + '\0' });
         await restore(fromIndex, []);
         await restore(fromCheckpoint, [`--source=${state.checkpoint}`]);
+        // git writes a file back through its line-ending rules; a person's own file goes back byte for byte.
+        for (const p of restored) {
+          if (exact.has(p)) fs.writeFileSync(path.join(top, ...p.split('/')), await git(top, ['cat-file', 'blob', exact.get(p)], { bytes: true }));
+        }
         for (const p of removed) {
           const file = path.join(top, ...p.split('/'));
           if (fs.lstatSync(file, { throwIfNoEntry: false })?.isDirectory() === false) fs.rmSync(file, { force: true });

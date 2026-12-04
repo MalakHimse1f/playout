@@ -48,8 +48,9 @@ applies). `test/server/build-safety.test.js` proves them on temporary repositori
 16. The whole working tree, as it is at that moment, is saved as one commit on a new branch
     `playout/stopped-<feature>-<time>`. Nothing is pushed.
 17. Each file the agents changed since the last commit is put back as it was then; files they added are
-    deleted. Files they deleted come back. The person's own changes come back exactly as they were, because they
-    are part of the last checkpoint.
+    deleted. Files they deleted come back. The person's own changes come back exactly as they were, byte for
+    byte: Playout keeps their files as they were at the start, so git's line-ending rules (core.autocrlf,
+    .gitattributes) cannot rewrite them. Other files come back as git itself would check them out.
 18. Playout then checks that the working tree reads as the last commit plus the person's changes again, and
     reports any file that does not.
 19. Ignored files (build output, dependencies) are left as they are.

@@ -254,3 +254,35 @@ test('a crew that cannot be used is named', () => {
   assert.match(crewProblem({ lead: { model: 'opus' } }), /"crew.lead" is an agent/);
   assert.equal(crewProblem(undefined), null);
 });
+
+test('a stop puts a person\'s own files back byte for byte, whatever git\'s line-ending rules say', async (t) => {
+  const dir = tempDir(t, 'playout-eol-');
+  git(dir, 'init', '-q', '-b', 'main');
+  git(dir, 'config', 'user.name', 'Sam');
+  git(dir, 'config', 'user.email', 'sam@example.com');
+  git(dir, 'config', 'core.autocrlf', 'true'); // what Git for Windows sets for everyone
+  fs.writeFileSync(path.join(dir, 'notes.txt'), 'notes\n');
+  fs.writeFileSync(path.join(dir, 'crlf.txt'), 'one\r\ntwo\r\n');
+  git(dir, 'add', '--all');
+  git(dir, 'commit', '-q', '-m', 'A person\'s first commit');
+  // The person's own uncommitted work: an LF edit to a tracked file, and a new file with mixed endings.
+  fs.appendFileSync(path.join(dir, 'notes.txt'), 'my edit\n');
+  fs.writeFileSync(path.join(dir, 'mine.txt'), 'lf line\ncrlf line\r\n');
+  const bytes = (name) => fs.readFileSync(path.join(dir, name)).toString('hex');
+  const before = { notes: bytes('notes.txt'), mine: bytes('mine.txt'), crlf: bytes('crlf.txt') };
+
+  const guard = await guardRepo({ repoDir: dir, projectDir: dir, name: 'eol' });
+  t.after(() => guard.release());
+  // An agent changes both of the person's files and adds one of its own.
+  fs.appendFileSync(path.join(dir, 'notes.txt'), 'agent line\n');
+  fs.appendFileSync(path.join(dir, 'mine.txt'), 'agent line\n');
+  fs.writeFileSync(path.join(dir, 'agent.txt'), 'agent\n');
+  const stopped = await guard.stop();
+
+  assert.deepEqual(stopped.left, []);
+  assert.deepEqual(stopped.removed, ['agent.txt']);
+  assert.equal(bytes('notes.txt'), before.notes, 'the tracked file the person changed is exactly as they left it');
+  assert.equal(bytes('mine.txt'), before.mine, 'the new file of the person is exactly as they left it');
+  assert.equal(bytes('crlf.txt'), before.crlf, 'a file nobody touched is not rewritten');
+  assert.deepEqual(git(dir, 'status', '--porcelain').split('\n').map((line) => line.trim()), ['M notes.txt', '?? mine.txt']);
+});
