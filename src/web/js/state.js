@@ -175,8 +175,8 @@ export function routingFor(settings, stage) {
  * { id, kind, state: 'running'|'done'|'failed'|'stopped', stage, plan: [stage], stages: { [stage]: 'waiting'|'running'|'done'|'failed' },
  *   line, lines: [last 40 lines], started, ended, entries: [RunEntry], tokens, error, provider, model, effort, request }
  */
-function newJob(id, request, settings) {
-  const plan = request.stage ? [request.stage] : request.from ? stagesBetween(settings, request.from, request.to) : stagesBetween(settings);
+function newJob(id, request, settings, record) {
+  const plan = request.stage ? [request.stage] : stagesBetween(settings, request.from, request.to, record);
   return {
     id, kind: 'run', state: 'running', stage: plan[0], plan,
     stages: Object.fromEntries(plan.map((s, i) => [s, i === 0 ? 'running' : 'waiting'])),
@@ -192,8 +192,8 @@ const lastLine = (text) => String(text ?? '').split('\n').map((l) => l.trim()).f
 const tokensOf = (entries) => entries.reduce((n, e) => n + (e?.usage?.total ?? 0), 0) || null;
 
 /** A job first heard of halfway: its plan is what was asked for when the server says, else the stages as they are heard. */
-function metJob(data, request, settings) {
-  const job = newJob(data.id, request ?? {}, settings);
+function metJob(data, request, settings, record) {
+  const job = newJob(data.id, request ?? {}, settings, record);
   const asked = Object.keys(job.request).length > 0;
   return { ...job, ...(asked ? {} : { stage: undefined, plan: [], stages: {} }), started: data.started ?? job.started };
 }
@@ -202,16 +202,16 @@ function metJob(data, request, settings) {
  * Folds one job event, or a whole job (a GET /api/jobs/:id reply, one of a feature reply's `jobs`, or its replay on
  * the event stream), into the job the store holds.
  */
-function trackJob(job, data, settings) {
+function trackJob(job, data, settings, record = state.feature?.record) {
   const same = Boolean(job) && !(data.id && job.id && data.id !== job.id);
   if (Array.isArray(data.events)) {
     if (same && job.state !== 'running' && data.state === 'running') return job; // an answer that was overtaken
     // Told again from its first event, so that nothing is counted twice.
     job = data.events.reduce(
-      (told, e) => trackJob(told, { ...e, id: told.id, state: undefined }, settings),
-      metJob(data, data.request ?? (same ? job.request : null), settings),
+      (told, e) => trackJob(told, { ...e, id: told.id, state: undefined }, settings, record),
+      metJob(data, data.request ?? (same ? job.request : null), settings, record),
     );
-  } else if (!same) job = metJob(data, data.request, settings);
+  } else if (!same) job = metJob(data, data.request, settings, record);
   const next = { ...job, stages: { ...job.stages } };
   if (data.kind) next.kind = data.kind;
   if (data.stage && data.stage !== next.stage) {
@@ -462,7 +462,7 @@ export const actions = {
         view: derive(reply.record, { ...settingsOf(s), layoutComponents: reply.layoutComponents, surfaceKits: reply.surfaceKits }),
         errors: { ...s.errors, feature: null },
         // A job heard of while this was loading came from the project's stream, so it is not this feature's.
-        ...(running ? { job: trackJob(s.job, running, settingsOf(s)) } : switching ? { job: null } : {}),
+        ...(running ? { job: trackJob(s.job, running, settingsOf(s), reply.record) } : switching ? { job: null } : {}),
       }));
       listen(projectId, featureId);
       return reply.record;
@@ -621,7 +621,7 @@ export const actions = {
     try {
       const reply = await api.run(p, f, body);
       const id = jobId(reply);
-      let job = newJob(id, body, settingsOf(state));
+      let job = newJob(id, body, settingsOf(state), state.feature?.record);
       if (typeof reply?.job === 'object') job = trackJob(job, reply.job, settingsOf(state));
       set({ job });
       if (id) api.job(id).then((data) => { if (state.job?.id === id) set({ job: trackJob(state.job, data, settingsOf(state)) }); }).catch(() => {});

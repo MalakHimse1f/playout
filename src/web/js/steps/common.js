@@ -143,7 +143,7 @@ export function agentsSection(providers, settings, stage, d = 1) {
         h('span.mono', p.available ? (p.version ?? 'ready') : 'not ready'),
         !p.available && p.note ? h('small', p.note) : null)))
       : h('p', 'None found. Playout runs agents through command line tools you are already signed in to: Claude Code, Codex, or any agent that speaks the Agent Client Protocol.'),
-    h('p.agent-route', icon('agent'), h('span', `${STAGE_NAMES[stage] ?? stage} runs on `, h('b', [a.route.provider, a.route.model, a.route.effort].filter(Boolean).join(' · ')))));
+    stage ? h('p.agent-route', icon('agent'), h('span', `${STAGE_NAMES[stage] ?? stage} runs on `, h('b', [a.route.provider, a.route.model, a.route.effort].filter(Boolean).join(' · ')))) : null);
 }
 
 export const avatar = (p) => h(`i.av${p.seat === 'product' ? '.f' : ''}`, { title: `${p.name}, ${seatName(p.seat)}` }, initials(p.name));

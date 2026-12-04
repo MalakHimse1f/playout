@@ -75,6 +75,11 @@ export default {
       const { project, view } = state.get();
       return stagesBetween(project?.settings, RUN.from, RUN.to, view?.record);
     };
+    const nextStages = (s, ids = stages()) => (
+      ids.includes('facts') && !s.view?.has.facts && ids.every((id) => id === 'facts' || s.view?.has[id])
+        ? ['facts']
+        : ids
+    );
 
     function stageState(stage, s) {
       const job = s.job;
@@ -171,7 +176,7 @@ export default {
         h('button.btn.sm', { type: 'button', onclick: startVariant }, 'Start a variant'),
         record.stage.decisions ? h('button.btn.sm', { type: 'button', disabled: s.job?.state === 'running', onclick: redrawDecisions }, 'Redraw decisions') : null) : null);
       const canEdit = s.me?.owner !== false && s.me?.seat !== 'leadership';
-      clear(crewSlot, discoveryDescription(record, s.project?.settings, s.providers, Boolean(s.project?.canExplore) && !concept, stages()),
+      clear(crewSlot, discoveryDescription(record, s.project?.settings, s.providers, Boolean(s.project?.canExplore) && !concept, nextStages(s)),
         canEdit ? h('button.lk', { type: 'button', disabled: s.job?.state === 'running', onclick: editDiscovery }, 'Change discovery agents') : null);
       footing.hidden = !s.view.has.ground;
       if (s.view.has.ground) clear(footing, h('span.bf-ft-k', 'How the project is known'), h('p', s.view.footing));
@@ -261,11 +266,13 @@ export default {
       const st = s.project?.settings;
       const running = s.job?.state === 'running';
       const code = Boolean(s.project?.canExplore) && !conceptOf(s.view?.record);
-      const blocked = discoveryBlock(s.view?.record, st, s.providers, stages(), code);
+      const ids = stages();
+      const next = nextStages(s, ids);
+      const factsOnly = next[0] === 'facts';
+      const blocked = discoveryBlock(s.view?.record, st, s.providers, next, code);
       const label = blocked === 'ground' && !code ? 'Brief preparation' : discoveryLabel(blocked);
       clear(agents, blocked ? `${label} needs an available agent. ` : '', blocked && s.me?.owner !== false
         ? h('a.lk', { href: `/p/${encodeURIComponent(frame.projectId)}/settings/agents` }, 'Agent settings') : null);
-      const ids = stages();
       const ready = ids.every((id) => s.view?.has[id]);
       const review = ids.includes('research') ? 'research' : ids.includes('facts') ? 'decide' : null;
       const done = ready && Boolean(review);
@@ -273,18 +280,26 @@ export default {
       primary.disabled = running || (Boolean(blocked) && !done);
       if (running) clear(primary, 'Running');
       else if (done) clear(primary, review === 'research' ? 'See what research found' : 'Review the facts', icon('arrow'));
-      else if (s.job && s.job.state !== 'done' && s.job.state !== 'running') clear(primary, 'Run again', h('kbd', `${modKey()} ⏎`));
-      else clear(primary, 'Run research', h('kbd', `${modKey()} ⏎`));
-      primary.onclick = () => (done && !running ? frame.go(review) : start());
+      else {
+        const retry = s.job?.state === 'failed' || s.job?.state === 'stopped';
+        const action = factsOnly ? (retry ? 'Retry facts' : 'Find the facts')
+          : ids.includes('research') ? (retry ? 'Run research again' : 'Run research')
+          : (retry ? 'Run again' : 'Prepare the brief');
+        clear(primary, action, h('kbd', `${modKey()} ⏎`));
+      }
+      primary.onclick = () => (done && !running ? frame.go(review) : start(factsOnly ? { stage: 'facts' } : RUN));
+      again.textContent = ids.includes('research') ? 'Run research again' : 'Prepare the brief again';
       again.hidden = !done || running;
       again.disabled = Boolean(blocked);
+      readResearch.hidden = done || !s.view?.has.research || !ids.includes('research');
     }
     const again = h('button.lk.bf-again', { type: 'button', onclick: () => start(), hidden: true }, 'Run research again');
-    footing.after(h('div.bf-again-row', again));
+    const readResearch = h('button.lk', { type: 'button', onclick: () => frame.go('research'), hidden: true }, 'See what research found');
+    footing.after(h('div.bf-again-row', again, readResearch));
 
-    async function start() {
+    async function start(request = RUN) {
       if (state.get().job?.state === 'running') return;
-      await actions.run(RUN);
+      await actions.run(request);
     }
     frame.onCleanup(keys('mod+Enter', () => { if (!primary.disabled) primary.click(); }, { inFields: true }));
 
@@ -294,7 +309,7 @@ export default {
       const steps = s.view?.effectiveSteps ?? ['brief', 'research', 'decide', 'scope', 'layout', 'spec', 'backlog'];
       clear(right,
         h('div.sec', h('div.sec-k', 'How a run works'), h('h3', conceptOf(s.view?.record) ? 'Decide by trying the concept' : 'Decide by watching, hand off what fits'), howItWorks(steps, 'brief')),
-        agentsSection(s.providers, s.project?.settings, 'ground', 1),
+        agentsSection(s.providers, s.project?.settings, null, 1),
         h('div.sec', { style: { '--d': 2 } }, h('h4', 'Nothing is decided for you'),
           h('p', 'Agents research and draft. Every fact is confirmed and every option is chosen by a person, and the record keeps who it was.')));
     }

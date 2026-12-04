@@ -19,7 +19,7 @@
 .bf-ft-k { font: 500 var(--fs-2xs)/1.2 var(--mono); color: var(--t2); letter-spacing: .01em; }
 .bf-ft p { font-size: var(--fs-s); line-height: 1.45; color: var(--ink); }
 .bf-again-row { display: flex; padding: 0 12px 10px; }
-.bf-again-row:has(.bf-again[hidden]) { display: none; }
+.bf-again-row:not(:has(button:not([hidden]))) { display: none; }
 .bf-agents { max-width: 30ch; }
 .bf-card .card-f .btn { flex: none; }
 .bf-card .card-f .btn svg { width: 14px; height: 14px; }
