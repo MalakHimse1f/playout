@@ -75,7 +75,7 @@ test('an open measured issue blocks readiness and a feature component takes prec
   assert.match(line.detail, /1 layout issue found by measuring the drawings/);
   const saved = { ...next.stage.layout, appComponents: { [`ios/${part}`]: app } };
   assert.equal(componentFor(saved, { id: part }, 'ios').name, team.name);
-  assert.match(renderBrief(next, { ...project, layoutComponents: saved.appComponents }), /TeamWeek.*Atlas\.Week/);
+  assert.doesNotMatch(renderBrief(next, { ...project, layoutComponents: saved.appComponents }), /TeamWeek|Atlas.Week/, 'a person no longer picks components, so an old pick is not written');
   const removed = edit(next, { kind: 'component', platform: 'ios', part, value: null });
   assert.equal(componentFor({ ...removed.stage.layout, appComponents: saved.appComponents }, { id: part }, 'ios').name, app.name);
   removed.stage.layout.studio.check = { states: 11, issues: [], configuration: layoutConfiguration(removed, project) };

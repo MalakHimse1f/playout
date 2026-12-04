@@ -8,7 +8,7 @@ import story from '../../kits/templates/story.js';
 import * as shared from '../../kits/templates/shared.js';
 import { kitLabel } from './kit-checks.js';
 import { componentLine, partBinding, screenComponents } from './library.js';
-import { PLATFORMS, describeEdit, platformOf } from './layout-studio.js';
+import { describeEdit } from './layout-studio.js';
 import { blockers, schedule } from './plan.js';
 import {
   aboutWords, actor, allDecisions, allFacts, assumptions, commentSubjects, conventionLines, effects, exceptionFor, footingLine,
@@ -565,16 +565,10 @@ function studioOutput(record, project, order, { lean = false } = {}) {
     lines.unshift(report.error ? 'Browser layout check did not finish.' : `Browser layout check measured ${report.states} states. ${report.issues.length} open issues.`);
     for (const item of report.issues) lines.push(`${screens.find((screen) => screen.id === item.screen)?.name ?? item.screen} · ${item.target}/${item.state} · ${layout.parts.find((part) => part.id === item.part)?.name ?? item.part}: ${item.detail}`);
   }
-  const platforms = [...new Set(screens.flatMap((screen) => screen.states.map(({ target }) => platformOf(target))).filter(Boolean))];
-  const preferences = platforms.flatMap((platform) => parts.flatMap((part) => {
-    const key = `${platform}/${part.id}`;
-    const feature = studio?.components?.[key];
-    const choice = feature ?? project.layoutComponents?.[key];
-    return choice?.approved ? [`${part.name} · ${PLATFORMS[platform]}: ${choice.name} · ${choice.builtWith}${lean ? '' : ` (${feature ? 'this feature' : 'whole app'}, ${choice.by})`}`] : [];
-  }));
+  // People no longer pick components: the library is the agents' tool, so old picks are not written into the spec.
   const library = screens.flatMap((screen) => screenComponents(layout, screen).map((id) => `${screen.name}: ${componentLine(record, screen, id)}`));
   // A lean order names the picked components on its screens line.
-  return [...section('Layout adjustments', bullets(lines)), ...(lean ? [] : section('Screen components', bullets(library))), ...section('Component preferences', bullets(preferences))];
+  return [...section('Layout adjustments', bullets(lines)), ...(lean ? [] : section('Screen components', bullets(library)))];
 }
 const bullets = (items) => items.map((item) => `- ${item}`);
 const confirmSection = (c) => section('For engineering to confirm', c.assumptions.length ? bullets(c.assumptions.map((a) => a.text)) : ['Nothing is assumed.']);
