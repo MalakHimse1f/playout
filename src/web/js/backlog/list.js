@@ -274,6 +274,13 @@ export function backlogList({ onOpen, onPick, onGroup, onView, onClearPick, onBu
   function lanes(model, live, providers) {
     const working = [...live.orders].filter(([, state]) => state === 'inflight').map(([id]) => model.byId.get(id)).filter(Boolean);
     if (!working.length) return null;
+    // one agent call holding several work orders is one lane
+    if (live.calls === 1 && working.length > 1) {
+      return h('div.bl-lanes', { attrs: { role: 'list', 'aria-label': 'Agents at work' } }, h('div.bl-lane', { attrs: { role: 'listitem' } },
+        agentChip(live.agents?.get(working[0].id), providers, { live: true }) ?? h('span.bl-agent.live', icon('agent'), h('span', 'Agent'), h('i.bl-agent-dot')),
+        h('span.bl-lane-arrow', { attrs: { 'aria-hidden': 'true' } }),
+        h('b', working.map((item) => item.key).join(', ')), h('span', `${working.length} work orders in one call`)));
+    }
     return h('div.bl-lanes', { attrs: { role: 'list', 'aria-label': 'Agents at work' } }, working.map((item, i) => h('div.bl-lane', { attrs: { role: 'listitem' }, style: { '--i': i } },
       agentChip(live.agents?.get(item.id), providers, { live: true }) ?? h('span.bl-agent.live', icon('agent'), h('span', 'Agent'), h('i.bl-agent-dot')),
       h('span.bl-lane-arrow', { attrs: { 'aria-hidden': 'true' } }),
@@ -313,8 +320,9 @@ export function backlogList({ onOpen, onPick, onGroup, onView, onClearPick, onBu
         return;
       }
       const working = [...live.orders].filter(([, s]) => s === 'inflight').length;
+      const agentsNow = Math.min(working, live.calls ?? working);
       const facts = build
-        ? [live.doing === 'lead' ? 'The lead is choosing who builds what' : working ? `${plural(working, 'agent')} working${live.atOnce ? `, up to ${live.atOnce} at once` : ''}` : 'Starting',
+        ? [live.doing === 'lead' ? 'The lead is choosing who builds what' : agentsNow ? `${plural(agentsNow, 'agent')} working${live.atOnce ? `, up to ${live.atOnce} at once` : ''}` : 'Starting',
           live.batches ? `step ${live.batch || live.batches} of ${live.batches}` : null, live.total ? `${live.finished} of ${live.total} finished` : null,
           live.save?.commits?.length ? `${plural(live.save.commits.length, 'commit')} so far` : null]
         : [live.checks.length ? live.checks.map((c) => `${c.name} ${c.state.replace('_', ' ')}`).join(', ') : live.doing ? null : 'Starting', { compare: 'comparing with the wireframes', reviewer: 'a reviewing agent is reading', fix: 'one build call is fixing the findings' }[live.doing]];

@@ -63,9 +63,13 @@ export function buildBatches(record, settings, wanted = null) {
   const waves = schedule(orders, { inflight }).waves.map((w) => w.filter((id) => !done.has(id) && !left.has(id))).filter((w) => w.length);
   const routing = settings?.routing ?? {};
   const mode = { ...routing.default, ...routing.build }.mode ?? 'per-order';
-  const chunk = (list) => Array.from({ length: Math.ceil(list.length / inflight) }, (_, i) => list.slice(i * inflight, (i + 1) * inflight));
-  const batches = mode === 'single' ? (waves.length ? [waves.flat()] : []) : mode === 'waves' ? waves : waves.flatMap(chunk);
-  return { batches, left: [...left], mode };
+  // as the server's batchesFor: `group` above 1 hands that many orders of the schedule in a row to one call
+  const group = Math.max(1, Math.floor(Number({ ...routing.default, ...routing.build }.group) || 1));
+  const chunk = (size) => (list) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
+  const batches = mode === 'single' ? (waves.length ? [waves.flat()] : []) : mode === 'waves' ? waves
+    : group > 1 ? chunk(group)(waves.flat()) : waves.flatMap(chunk(inflight));
+  // a step is one agent call unless each work order gets its own
+  return { batches, left: [...left], mode, oneCall: mode !== 'per-order' || group > 1 };
 }
 
 /** The plan's open questions: notes it left for a person to answer, which no work order carries. */

@@ -386,7 +386,7 @@ export async function runBuild(ctx, { orders: wanted, standIn = false, crew: sen
     const agents = crew.builders.length && perOrder
       ? Object.fromEntries(steps.flat().map((id) => [id, agentOf(routeOf([id]), useOf([id]))])) : null;
     ctx.onEvent?.({ type: 'status', stage: 'build', text: `${steps.flat().length} work order(s) in ${steps.length} step(s)`,
-      build: { steps, left: result.skipped, ...(agents ? { agents, at_once: inflight } : {}) } });
+      build: { steps, calls: batches.map((batch) => batch.length), left: result.skipped, ...(agents ? { agents, at_once: inflight } : {}) } });
 
     for (const batch of batches) {
       current = batch.flat();

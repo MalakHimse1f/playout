@@ -361,7 +361,7 @@ test('the events of a build say its plan, and each call says its orders', async 
   events.length = 0;
   await runBuild(ctx);
   const plans = events.filter((e) => e.build);
-  assert.deepEqual(plans.map((e) => e.build), [{ steps: [['form', 'history']], left: ['streak'] }]);
+  assert.deepEqual(plans.map((e) => e.build), [{ steps: [['form', 'history']], calls: [2], left: ['streak'] }]);
   const of = (type) => events.filter((e) => e.type === type).map((e) => [e.stage, e.orders]);
   assert.deepEqual(of('stage-start'), [['build form', ['form']], ['build history', ['history']]]);
   assert.deepEqual(of('stage-end').sort(), [['build form', ['form']], ['build history', ['history']]]);

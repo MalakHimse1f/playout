@@ -91,6 +91,7 @@ export function liveJobs({ projectId, featureId, state, actions, onChange, onEnd
         doing: p.doing?.kind ?? null,
         // Which agent works on which order, how many may run at once, and how the repository is kept (docs/BUILD-RULES.md).
         agents: p.agents,
+        calls: p.calls,
         atOnce: p.atOnce,
         stopping: Boolean(job?.stopping || p.stopping || stopAsked === tracked.id),
         save: p.save,

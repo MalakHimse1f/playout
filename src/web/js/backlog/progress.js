@@ -8,12 +8,13 @@ export const CHECK_NAMES = { build: 'Build', test: 'Tests', screens: 'Screenshot
  * { steps: [[orderId]], left: [orderId], finished: Map(orderId → ok), step, inflight: [orderId], queued: [orderId],
  *   checks: [{ name, state, command, ms?, why? }], doing: null | { kind: 'check', name } | { kind: 'compare' | 'reviewer' | 'lead' } | { kind: 'fix', orders },
  *   agents: Map(orderId → { provider, model?, effort?, use? }), atOnce: number|null,
- *   stopping: boolean, save: { start, commits: [], phase, branch?, files?, clean? } }
+ *   stopping: boolean, save: { start, commits: [], phase, branch?, files?, clean? }, calls: number }
  * `steps` is empty until the build has said them. `step` is the one running: steps.length when all have ended.
  * `save` follows docs/BUILD-RULES.md: how the build took the repository, what it committed, and how a stop cleaned up.
  */
 export function progressOf(events = []) {
   let steps = [];
+  let calls = [];
   let left = [];
   let doing = null;
   let fixing = false;
@@ -27,6 +28,7 @@ export function progressOf(events = []) {
     const ended = e.type === 'usage';
     if (e.build) {
       ({ steps, left } = e.build);
+      calls = e.build.calls ?? [];
       for (const [id, agent] of Object.entries(e.build.agents ?? {})) agents.set(id, agent);
       atOnce = e.build.at_once ?? atOnce;
     }
@@ -57,9 +59,12 @@ export function progressOf(events = []) {
   }
   const at = steps.findIndex((ids) => ids.some((id) => !finished.has(id)));
   const step = at < 0 ? steps.length : at;
+  const inflight = (steps[step] ?? []).filter((id) => !finished.has(id));
   return {
     steps, left, finished, step, doing, checks: [...checks.values()], agents, atOnce, stopping, save,
-    inflight: (steps[step] ?? []).filter((id) => !finished.has(id)),
+    inflight,
+    // agent calls at work now: one call may hold several work orders (waves, single, or orders grouped per call)
+    calls: calls.length ? Math.min(calls[step] ?? 0, inflight.length) : inflight.length,
     queued: steps.slice(step + 1).flat(),
   };
 }

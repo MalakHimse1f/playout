@@ -156,6 +156,7 @@ export async function confirmBuild(s, model, set, orderIds, actions, start) {
     const plan = buildBatches(record, { ...settings, playbook: { ...settings.playbook, inflight: crew.at_once } }, orderIds);
     clear(stepsHost,
       h('h4', `${plural(plan.batches.length, 'step')}, one after the other`),
+      plan.oneCall && plan.batches.some((b) => b.length > 1) ? h('p.dimmer', 'One agent builds all the work orders of a step together.') : null,
       h('ol.bl-steps', plan.batches.map((batch, i) => h('li', { style: { '--i': i } }, batch.map((id) => h('span', { title: model.byId.get(id).order.title }, h('b', name(id)), ` ${model.byId.get(id).order.title}`))))),
       set.added.length ? h('p.bl-warn-box', h('i.bl-warn-m', '!'), h('span', h('b', `${set.added.map((x) => x.key).join(', ')} ${set.added.length === 1 ? 'is' : 'are'} included `), `because what you picked waits for ${set.added.length === 1 ? 'it' : 'them'}.`)) : null,
       set.left.length ? h('p', `Left out: ${set.left.map((x) => `${x.key} (${x.person ? 'a person first' : x.stored === 'question' ? 'question open' : x.stored === 'held' ? 'held' : 'waits on one of these'})`).join(', ')}.`) : null,
