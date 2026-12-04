@@ -12,7 +12,7 @@ import { picker } from '../controls.js';
 import { allPass, confirmAccept, confirmHandOff, createSide, dayOf, exportFiles, nextAct, released } from '../layout/handoff.js';
 import { jump, takeJump } from '../layout/jump.js';
 import { block, fenceBlock, inline, listBlock, outline as readSpec, tableBlock } from '../layout/markdown.js';
-import { aboutTemplate, columns, fileUrl, frame as drawn, playbookPath, screensFor, sizeOf, wireOf } from '../layout/model.js';
+import { aboutTemplate, column, columns, fileUrl, frame as drawn, playbookPath, screensFor, sizeOf, wireOf } from '../layout/model.js';
 import { targetsOf } from '../layout/poses.js';
 import { flatThumb } from '../layout/studio.js';
 import { specShown, subjectWords } from '../layout/names.js';
@@ -321,6 +321,12 @@ export default {
       }))];
     }
 
+    /** The spec names target poses by id, for agents ("web/laptop"); a person reads the device and pose. */
+    const named = (text) => text.replace(/\b([a-z][a-z0-9-]*)\/([a-z0-9][a-z0-9-]*)\b/g, (whole, target, pose) => {
+      const c = column({ target, state: pose });
+      return c.ok ? c.name : whole;
+    });
+
     function layoutSection(view, section) {
       const layout = view.record.stage.layout;
       const col = layout && thumbCol();
@@ -331,8 +337,8 @@ export default {
         else found.push({ entry, states: i.text.slice(`${entry.name} (${entry.route}): `.length) });
       }
       // when every screen is drawn for the same states, that line is said once
-      const shared = found.length > 1 && found.every((x) => x.states === found[0].states) ? found[0].states : null;
-      const cards = found.map(({ entry, states }) => h('li', thumb(entry, col, false, 132), h('b', entry.name), h('code', { title: entry.route }, entry.route), shared ? null : h('small', states)));
+      const shared = found.length > 1 && found.every((x) => x.states === found[0].states) ? named(found[0].states) : null;
+      const cards = found.map(({ entry, states }) => h('li', thumb(entry, col, false, 132), h('b', entry.name), h('code', { title: entry.route }, entry.route), shared ? null : h('small', named(states))));
       const others = section.blocks.filter((b) => b.t !== 'list').map((b) => (b.t === 'table'
         ? h('div.sp-parts', tableBlock(b, (value) => (FOOTINGS.includes(value) ? footingTag(value) : inline(value))))
         : block(b)));

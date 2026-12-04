@@ -29,7 +29,7 @@ test('setTargets narrows a feature to a subset of project targets and updates la
   // Ready check counts only the enabled target states.
   const layoutCheck = R.readyCheck(record, project).find((l) => l.id === 'layout');
   assert.equal(layoutCheck.pass, true);
-  assert.match(layoutCheck.detail, /1 states/);
+  assert.match(layoutCheck.detail, /on 1 device size$/);
 
   // Spec, .feature and brief drop the switched-off device from layouts and list it out of scope.
   const spec = renderSpec(record, project);

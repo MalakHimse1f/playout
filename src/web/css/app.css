@@ -283,6 +283,8 @@ button.pop-r:hover, .pop-r.hi { background: var(--f1); }
 
 /* ---------- toasts ---------- */
 .toasts { position: fixed; z-index: var(--z-toast); left: 50%; bottom: 28px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; }
+/* a floating comment dock sits at the bottom of the canvas: a toast rises above it rather than covering it */
+body:has(.dc-dock:not([hidden]):not(.in-bar)) .toasts { bottom: 76px; }
 .toast { max-width: min(560px, calc(100vw - 32px)); padding: 8px 13px; border-radius: var(--r-m); background: var(--ink); color: var(--paper); font-size: var(--fs-s); font-weight: 500; line-height: 1.4; animation: pin var(--spring-d) var(--spring) backwards; transition: opacity var(--fade), transform var(--fade), filter var(--fade); pointer-events: auto; display: flex; align-items: center; gap: 12px; }
 .toast.quiet { background: var(--paper); color: var(--ink); border: 1px solid var(--ink); box-shadow: var(--sh-pop); }
 .toast button { flex: none; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }

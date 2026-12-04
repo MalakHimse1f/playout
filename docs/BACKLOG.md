@@ -6,9 +6,7 @@ Last updated 2026-12-03.
 
 ## Now
 
-- [ ] Web-only features: the Layout check measures screen sizes the feature does not ship, and its wording mentions iPhone tap sizes.
-- [ ] Layout is cramped at phone width.
-- [ ] The new Layout and per-feature devices have not been seen together. "Add" and "Leave out" in the Devices menu have not been pressed.
+- [ ] Attach one or more labeled local folders to a project (sidequest running).
 
 ## Prove with real agents
 
@@ -30,6 +28,7 @@ Tested with stand-in agents only. One real feature from brief to build would cov
 - [ ] **Prototype workflow** (living spec, section 18): a new product idea that ends as a saved web mock to click through or play. Brand and color decisions, shallow, moderate or deep, market research on or off, target devices with one chosen first. The reference for Play is the proof of concept on the Mac. Waits for the owner's go. Large.
 - [ ] **Alternative layouts:** ask for a few arrangements of a screen and compare them as versions. Today a Layout comment redraws in place, and versions are drafted only in Decide.
 - [ ] **Deeper estimates** (opt in, after the first version): a cheaper model with many subagents reads the code and estimates cost and time for a chosen number of agents; keep estimates and actuals per project.
+- [ ] Playout's own agents write by the humanizer rules (the owner's rule for all generated text).
 - [ ] Review wait, merged spend and bug causes on the outcomes page. They need a tracker and source control, which Playout does not connect to.
 
 ## Known limits
@@ -38,6 +37,9 @@ Tested with stand-in agents only. One real feature from brief to build would cov
 - [ ] Planning is asked for "done" lines a person can observe, but a "how" line a planner writes is still printed.
 - [ ] Playbook problems that block a save are marked in yellow but put no mark in the settings side menu.
 - [ ] The button order on the "restore an earlier allowance" card has not been seen on screen.
+- [ ] At phone width a toast sits over the step's buttons at the bottom of the screen for up to 8 seconds. Where the Comment button floats over the canvas, toasts now rise above it.
+- [ ] Adding a device to a feature whose pages were not drawn for it: Layout says the drawing is behind the choices, while the check measures the adapted drawings and can say everything fits.
+- [ ] At phone width a device column wider than the screen keeps its pose picker and Play over the middle of the column, so they come into view only when the canvas is panned.
 
 ## Kept as built, open to change
 
@@ -49,6 +51,7 @@ Each was a judgment call the owner was told about or may want to revisit.
 - The allowance reason stays visible, already filled in.
 - An empty request box turns yellow when its button is pressed, not when it opens.
 - Each device on the Layout canvas starts on its target pose.
+- Layout at phone width: one row of controls, with what each frame shows, the guides and the component library in a View menu; zoom floats in the corner of the canvas; a page fills the canvas height and the canvas pans sideways to the other devices; the pane under the canvas takes 30% of the height on this step only.
 - Decide: Given and When use the same screen, arrows step through Givens, and the Ask card stays open until Esc or ×.
 - A layout comment's pin stays after the drawing changes.
 - A corrected project rule is told to every order not yet built and reopens none.
@@ -61,6 +64,10 @@ Each was a judgment call the owner was told about or may want to revisit.
 - [ ] The demo copy (`playout-demo` in the owner's home folder), the untracked `runs/` folder here, and the Mobbin server added to the owner's Claude Code settings: keep or remove.
 
 ## Done recently
+
+- The Layout check measures only the devices and screen sizes the feature ships, and its words name them (a web-only feature hears about clicking, 24 × 24 px in a web browser).
+- Layout at phone width: the drawing gets most of the screen and about twice the zoom it had, and every control is still reachable from the bar above it.
+- Layout and per-feature devices seen together in an app that ships to iPhone and the web: Add and Leave out in the Devices menu work for the lead seat at 1600 and 390 wide. The spec names devices instead of ids like web/laptop.
 
 - Allowance and sizing: a mode and a number are enough to save; what blocks a save is marked in yellow.
 - Layout is one canvas from the first page to the last, with comments on every drawing.

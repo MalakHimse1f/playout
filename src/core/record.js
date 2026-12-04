@@ -1159,7 +1159,7 @@ function layoutLine(record, project, decided, line, opts = {}) {
   const measured = issues ? [`${issues} layout ${issues === 1 ? 'issue' : 'issues'} found by measuring the drawings. Each is listed in Layout`] : [];
   if (report?.configuration && report.configuration !== layoutConfiguration(record, project)) measured.push('Measure the layout with the current project settings');
   if (report?.error) measured.push('The browser layout check did not finish');
-  return line('layout', label, [...stale, ...gaps, ...measured], `${layout.screens.length} screens in ${states.length} states`);
+  return line('layout', label, [...stale, ...gaps, ...measured], `${layout.screens.length} ${layout.screens.length === 1 ? 'screen' : 'screens'} on ${states.length} ${states.length === 1 ? 'device size' : 'device sizes'}`);
 }
 
 export function layoutConfiguration(record, project) {
