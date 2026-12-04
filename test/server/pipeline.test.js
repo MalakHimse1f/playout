@@ -51,6 +51,46 @@ test('a concept works without code, starts on one pose and exports a playable sp
   assert.deepEqual(changed.record.choices, ctx.record.choices);
 });
 
+test('feature discovery runs distinct read-only crews before producing one checked stage', async (t) => {
+  let active = 0, max = 0;
+  const observe = async (opts) => {
+    if (opts.tools === 'read') {
+      active++;
+      max = Math.max(max, active);
+      await new Promise(setImmediate);
+      active--;
+    }
+    return outputs.ground;
+  };
+  const { dir, deps, agent } = await makeFeature(t, {
+    files: { 'screen.js': 'export const title = "Habits";' },
+    script: { ground: observe },
+  });
+  const discovery = {
+    ground: [{ provider: 'codex', model: 'gpt-6.2-sol', effort: 'high' }, { provider: 'claude', model: 'sonnet', effort: 'medium' }],
+    research: [{ provider: 'codex', effort: 'medium' }],
+  };
+  await assert.rejects(createFeature(dir, { brief: 'A large crew', discovery: { ground: Array(5).fill(null) }, deps }), /between one and 4/);
+  const record = await createFeature(dir, { brief: 'Add a habit', discovery, deps });
+  assert.deepEqual(record.brief.discovery, discovery);
+  const ctx = openContext(dir, record.id, { deps });
+  const result = await runPipeline(ctx, { to: 'facts' });
+  assert.equal(result.stopped, null);
+  assert.equal(max, 2);
+  const calls = agent.calls.map(({ stage, tools, provider }) => [stage, tools, provider]);
+  assert.deepEqual(calls, [
+    ['ground', 'read', 'codex'], ['ground', 'read', 'claude'], ['ground', 'none', 'codex'],
+    ['research', 'none', 'codex'], ['facts', 'none', 'claude'],
+  ]);
+  assert.match(agent.calls[0].prompt, /Read the current screen/);
+  assert.match(agent.calls[1].prompt, /layout shell per selected target/);
+  assert.match(agent.calls[2].prompt, /Discovery reports/);
+  assert.deepEqual(ctx.record.runs[0].workers.map(({ focus, ok }) => [focus.split('.')[0], ok]), [
+    ['Read the current screen and how a user reaches it', true],
+    ['Trace the layout shell per selected target and pose', true],
+  ]);
+});
+
 test('the stages follow from, to and the playbook steps', () => {
   assert.deepEqual(stagesBetween(settings()), ['ground', 'research', 'facts', 'decisions', 'layout', 'plan']);
   assert.deepEqual(stagesBetween(settings(), 'facts', 'decisions'), ['facts', 'decisions']);

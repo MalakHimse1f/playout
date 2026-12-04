@@ -18,6 +18,7 @@ import {
   optionSizeLabel,
   optionWeight,
 } from './sizing.js';
+import { discoveryChoices, discoveryProblem } from './discovery.js';
 import { conceptOf, conceptStates, CONCEPT_DEPTHS } from './concept.js';
 import { featureBuildSummary, featureTargets, featureTargetStates, projectTargets, requestTargetOp, setTargetsOp } from './targets.js';
 
@@ -1289,9 +1290,10 @@ const requireText = (text, what) => {
 };
 
 /** `at` is optional here only because there is no `who` yet. */
-export function newRecord({ id, title, brief, size = 'feature', mode, origin, concept, at = '', by = '', seat = 'product' }) {
+export function newRecord({ id, title, brief, size = 'feature', mode, origin, concept, discovery, at = '', by = '', seat = 'product' }) {
   const briefObj = { text: brief, size };
   if (concept) briefObj.concept = concept;
+  if (discovery && Object.keys(discovery).length) briefObj.discovery = discovery;
   if (mode === 'single') briefObj.mode = 'single';
   if (origin && typeof origin === 'object' && origin.feature && origin.version && origin.order) {
     briefObj.origin = { feature: String(origin.feature), version: String(origin.version), order: String(origin.order) };
@@ -1303,8 +1305,21 @@ export function newRecord({ id, title, brief, size = 'feature', mode, origin, co
     signoffs: [], exceptions: [], extra: { decisions: [], options: {} },
     comments: [], handoff: null, orders: {}, runs: [],
   };
-  const logArgs = { id, title, size, ...(concept ? { concept } : {}), ...(briefObj.mode ? { mode: briefObj.mode } : {}), ...(briefObj.origin ? { origin: briefObj.origin } : {}) };
+  const logArgs = { id, title, size, ...(concept ? { concept } : {}), ...(briefObj.discovery ? { discovery: briefObj.discovery } : {}), ...(briefObj.mode ? { mode: briefObj.mode } : {}), ...(briefObj.origin ? { origin: briefObj.origin } : {}) };
   return { record, log: entry({ at, by, seat }, 'new', logArgs) };
+}
+
+export function changeDiscovery(record, value, who, canExplore) {
+  requireSeat(who, ['product', 'engineering'], 'Product and engineering choose how to explore this brief.');
+  const problem = discoveryProblem(value, canExplore && !conceptOf(record));
+  if (problem) refuse(problem);
+  const discovery = discoveryChoices(value);
+  return operate(record, who, 'change-discovery', { discovery }, (next) => {
+    const before = next.brief.discovery ?? null;
+    if (Object.keys(discovery).length) next.brief.discovery = discovery;
+    else delete next.brief.discovery;
+    return before;
+  });
 }
 
 export function changeConcept(record, [depth, market, primary, expanded], who, project) {

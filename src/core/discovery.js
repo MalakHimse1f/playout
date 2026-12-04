@@ -1,0 +1,47 @@
+// The brief can choose workers independently for outside research and read-only source exploration.
+export const DISCOVERY_STAGES = ['ground', 'research'];
+export const MAX_DISCOVERY_WORKERS = 4;
+
+const ROUTE_KEYS = ['provider', 'model', 'effort'];
+const plain = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+export function validAgentChoice(value) {
+  return plain(value) && typeof value.provider === 'string' && Boolean(value.provider.trim()) && value.provider.length <= 60
+    && ['model', 'effort'].every((key) => value[key] === undefined || (typeof value[key] === 'string' && value[key].length <= 120));
+}
+
+export function agentRoute(base, choice) {
+  if (!choice?.provider) return base;
+  const route = { ...base };
+  for (const key of ROUTE_KEYS) {
+    if (choice[key]) route[key] = choice[key];
+    else delete route[key];
+  }
+  return route;
+}
+
+export function discoveryProblem(value, canExplore) {
+  if (value === undefined) return null;
+  if (!plain(value) || Object.keys(value).some((key) => !DISCOVERY_STAGES.includes(key))) return 'Discovery takes separate research and code exploration crews.';
+  if (!canExplore && value.ground !== undefined) return 'Code exploration needs a code folder.';
+  for (const stage of DISCOVERY_STAGES) {
+    const crew = value[stage];
+    if (crew === undefined) continue;
+    if (!Array.isArray(crew) || crew.length < 1 || crew.length > MAX_DISCOVERY_WORKERS) {
+      return `Choose between one and ${MAX_DISCOVERY_WORKERS} ${stage === 'ground' ? 'code explorers' : 'researchers'}.`;
+    }
+    if (!crew.every((worker) => worker === null || validAgentChoice(worker))) return 'Choose a provider for each custom worker.';
+  }
+  return null;
+}
+
+/** Keep just the chosen overrides. A single inherited worker already is the default. */
+export function discoveryChoices(value) {
+  return Object.fromEntries(DISCOVERY_STAGES.flatMap((stage) => {
+    const crew = value?.[stage];
+    if (!crew?.length || (crew.length === 1 && crew[0] === null)) return [];
+    return [[stage, crew.map((worker) => worker && Object.fromEntries(ROUTE_KEYS.filter((key) => worker[key]).map((key) => [key, worker[key]])))]];
+  }));
+}
+
+export const discoveryOf = (record, stage) => record?.brief?.discovery?.[stage] ?? [];

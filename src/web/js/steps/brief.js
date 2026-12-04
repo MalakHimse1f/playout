@@ -3,6 +3,7 @@
 
 import { conceptOf } from '/core/concept.js';
 import { featureTargets } from '/core/targets.js';
+import { discoveryControls, discoveryDescription, discoveryRoutes } from '../discovery.js';
 import { conceptControls } from '../concept.js';
 import { stagesBetween } from '../state.js';
 import { briefTargetPicker } from '../targets/picker.js';
@@ -54,12 +55,14 @@ export default {
     const by = h('span.card-m');
     const footing = h('div.bf-ft', { hidden: true });
     const targetsSlot = h('div.bf-targets');
+    const crewSlot = h('div.bf-discovery');
     const agents = h('span.card-m.bf-agents');
     const primary = h('button.btn.pri', { type: 'button' });
     const card = h('section.card.bf-card', { attrs: { 'aria-label': 'Brief' } },
       h('div.card-h', h('span.bf-h', 'Brief', size), by),
       text,
       targetsSlot,
+      crewSlot,
       footing,
       h('div.card-f', agents, primary));
     const wires = h('svg.wires', { attrs: { 'aria-hidden': 'true' } });
@@ -163,8 +166,34 @@ export default {
         h('button.btn.sm', { type: 'button', onclick: editConcept }, 'Concept settings'),
         h('button.btn.sm', { type: 'button', onclick: startVariant }, 'Start a variant'),
         record.stage.decisions ? h('button.btn.sm', { type: 'button', disabled: s.job?.state === 'running', onclick: redrawDecisions }, 'Redraw decisions') : null) : null);
+      const canEdit = s.me?.owner !== false && s.me?.seat !== 'leadership';
+      clear(crewSlot, discoveryDescription(record, s.project?.settings, s.providers, Boolean(s.project?.hasRepo) && !concept),
+        canEdit ? h('button.lk', { type: 'button', onclick: editDiscovery }, 'Change discovery agents') : null);
       footing.hidden = !s.view.has.ground;
       if (s.view.has.ground) clear(footing, h('span.bf-ft-k', 'How the project is known'), h('p', s.view.footing));
+    }
+
+    async function editDiscovery() {
+      const s = state.get();
+      const record = s.view.record;
+      const form = discoveryControls({
+        providers: s.providers,
+        settings: s.project?.settings,
+        canExplore: Boolean(s.project?.hasRepo) && !conceptOf(record),
+        initial: record.brief.discovery,
+      });
+      await dialog({
+        title: 'Discovery agents',
+        sub: 'These choices apply when you next run research and code exploration.',
+        body: form.el,
+        actions: [
+          { label: 'Cancel' },
+          { label: 'Save agents', primary: true, on: async () => {
+            if (!(await actions.applyOp('changeDiscovery', form.read()))) throw new Error('The choices could not be saved.');
+            return true;
+          } },
+        ],
+      });
     }
 
     async function editConcept() {
@@ -214,6 +243,7 @@ export default {
             brief: brief.value.trim(),
             size: 'concept',
             targets: original.targets,
+            discovery: original.brief.discovery,
             concept: { ...conceptOf(original), expanded: false },
           }) },
         ],
@@ -227,10 +257,12 @@ export default {
       const st = s.project?.settings;
       const running = s.job?.state === 'running';
       const a = agentsState(s.providers, st, 'ground');
-      agents.textContent = agentsLine(s.providers, st, 'ground');
+      const crew = s.view?.record?.brief?.discovery;
+      const ready = crew ? discoveryRoutes(s.view.record, st, 'ground').some((route) => a.ready.some(({ id }) => id === route.provider)) : a.ok;
+      agents.textContent = crew ? 'Uses the discovery agents above.' : agentsLine(s.providers, st, 'ground');
       const done = s.view?.has.ground && s.view?.has.research;
       primary.classList.toggle('busy', running);
-      primary.disabled = running || (!a.ok && s.providers != null && !done);
+      primary.disabled = running || (!ready && s.providers != null && !done);
       if (running) clear(primary, 'Running');
       else if (done) clear(primary, 'See what research found', icon('arrow'));
       else if (s.job && s.job.state !== 'done' && s.job.state !== 'running') clear(primary, 'Run again', h('kbd', `${modKey()} ⏎`));
@@ -258,7 +290,7 @@ export default {
           h('p', 'Agents research and draft. Every fact is confirmed and every option is chosen by a person, and the record keeps who it was.')));
     }
 
-    state.select((s) => [s.view, s.feature?.log, s.project?.settings, s.me?.seat, s.job?.state], paintBrief);
+    state.select((s) => [s.view, s.feature?.log, s.project?.settings, s.me?.seat, s.me?.owner, s.providers, s.job?.state], paintBrief);
     state.select((s) => [s.view, s.job, s.providers, s.project], () => { paintAction(); paintRuns(); });
     state.select((s) => [s.providers, s.project, s.view?.effectiveSteps?.join(',')], paintRight);
   },

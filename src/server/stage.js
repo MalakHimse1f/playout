@@ -6,6 +6,7 @@ import path from 'node:path';
 
 import { settingsForSlice } from '../core/record.js';
 import { STAGES } from '../core/shapes.js';
+import { agentRoute, discoveryOf } from '../core/discovery.js';
 import { conceptOf } from '../core/concept.js';
 import { buildPrompt, catalogFor, editsPrompt, kitCatalog, loadCore, RESEARCH_MODE, repairPrompt, wiresShape } from './prompt.js';
 import { kitMetadata, resolveKit } from './component-kits.js';
@@ -380,7 +381,7 @@ function spent(parts) {
 }
 
 /** Builds the RunEntry of one step from its asks and stores it in the record and in metrics.json. */
-export function recordRun(ctx, { stage, started, asks, ok, errors = asks.flatMap((a) => a.errors), note, looked }) {
+export function recordRun(ctx, { stage, started, asks, ok, errors = asks.flatMap((a) => a.errors), note, looked, workers }) {
   const { provider, model, effort } = asks[0];
   const entry = {
     stage,
@@ -394,6 +395,7 @@ export function recordRun(ctx, { stage, started, asks, ok, errors = asks.flatMap
     tries: asks.reduce((sum, a) => sum + a.tries, 0),
     errors,
     ...(note ? { note } : {}),
+    ...(workers?.length ? { workers } : {}),
     ...looked,
   };
   update(ctx, (record) => ({
@@ -444,20 +446,25 @@ export async function runStage(ctx, stageName) {
   if (!RECORD_STAGES.includes(stageName)) throw new Error(`unknown stage "${stageName}": use one of ${RECORD_STAGES.join(', ')}`);
   const started = Date.now();
   const core = await useCore(ctx);
-  const route = routeFor(ctx, stageName);
+  const baseRoute = routeFor(ctx, stageName);
+  const crew = discoveryOf(ctx.record, stageName).map((choice) => agentRoute(baseRoute, choice));
+  const route = crew[0] ?? baseRoute;
   const { settings } = ctx.project;
-  const lookup = stageName === 'research' ? lookupFor(ctx, stageName, route) : null;
+  const sourceAccess = access(ctx, stageName);
+  const parallel = crew.length > 1 && (stageName !== 'ground' || sourceAccess.tools === 'read');
+  const lookup = stageName === 'research' && !parallel ? lookupFor(ctx, stageName, route) : null;
   // `ground` is held against the kit, also when it runs again; every later stage against what ground found.
   const resolved = resolveKit(ctx.project, ctx.record);
   const catalog = stageName === 'ground' ? kitCatalog(ctx.project, ctx.record) : catalogFor(ctx.project, ctx.record);
   const given = ctx.record; // what the agent works from; people may change the record meanwhile
   const profile = conceptOf(given) ? null : resolveProfileForPrompt(ctx.project, given);
   const checkContext = { record: given, project: { ...settings, ...(conceptOf(given) ? { repo: null } : {}), research: lookup?.mode ?? RESEARCH_MODE }, catalog };
-  const check = (value) => core.checkStage(stageName, value, checkContext);
+  const check = (value, mode = checkContext.project.research) => core.checkStage(stageName, value, { ...checkContext, project: { ...checkContext.project, research: mode } });
   emit(ctx, 'stage-start', stageName, `${route.provider} ${route.model ?? ''} ${route.effort ?? ''}`.trim());
 
-  const run = stageName === 'decisions' && route.split ? splitDecisions : oneReply;
-  const { asks, ok, value, errors } = await run(ctx, { stageName, route, check, core, lookup });
+  const run = parallel ? gatherDiscovery : stageName === 'decisions' && route.split ? splitDecisions : oneReply;
+  const { asks, ok, value, errors, workers, usedLookup, note } = await run(ctx, { stageName, route, crew, check, core, lookup, sourceAccess });
+  if (usedLookup) ctx.onLookup?.(usedLookup.looked);
 
   let applied = ok;
   let problem = null;
@@ -502,7 +509,7 @@ export async function runStage(ctx, stageName) {
     }
   }
   const all = errors ?? asks.flatMap((a) => a.errors);
-  const entry = recordRun(ctx, { stage: stageName, started, asks, ok: applied, errors: problem ? [...all, problem] : all, note: lookup?.missed, looked: lookup?.looked });
+  const entry = recordRun(ctx, { stage: stageName, started, asks, ok: applied, errors: problem ? [...all, problem] : all, note: note ?? (usedLookup ?? lookup)?.missed, looked: (usedLookup ?? lookup)?.looked, workers });
   emit(ctx, 'stage-end', stageName, summary(entry));
   return entry;
 }
@@ -510,10 +517,80 @@ export async function runStage(ctx, stageName) {
 export const summary = (entry) =>
   `${entry.ok ? 'done' : 'failed'} in ${Math.round(entry.ms / 1000)} s, ${entry.usage.total} tokens, ${entry.tries} call(s)${entry.ok ? '' : `: ${entry.errors.slice(-3).join('; ')}`}`;
 
-async function oneReply(ctx, { stageName, route, check, lookup }) {
+async function oneReply(ctx, { stageName, route, check, lookup, sourceAccess }) {
   const built = await buildPrompt(stageName, { project: ctx.project, record: ctx.record, core: await useCore(ctx), extra: { mode: lookup?.mode } });
-  const ask = await askForShape(ctx, { label: stageName, route, ...built, shape: STAGES[stageName], check, ...(lookup?.access ?? access(ctx, stageName)) });
+  const ask = await askForShape(ctx, { label: stageName, route, ...built, shape: STAGES[stageName], check, ...(lookup?.access ?? sourceAccess) });
   return { asks: [ask], ok: ask.ok, value: ask.value };
+}
+
+const DISCOVERY_FOCUS = {
+  ground: [
+    'Read the current screen and how a user reaches it. Trace the controls and observable states nearest the brief.',
+    'Trace the layout shell per selected target and pose. Find existing wide, narrow, folded and desktop differences. Cite where each is drawn.',
+    'Find the actual component and design-system bindings for existing controls the new mock will touch.',
+    'Find adjacent states, empty and failure behavior, and other conventions the proposed change should preserve.',
+  ],
+  research: [
+    'Focus on the audience’s job and the outcomes that would show the proposed change works.',
+    'Focus on comparable products and observable interaction patterns that could change a decision.',
+    'Focus on accessibility, platform conventions and behavior at narrow or uncommon sizes.',
+    'Focus on likely edge cases, uncertainty and what a person could validate cheaply.',
+  ],
+};
+
+function workerSummary(ask, focus) {
+  return { provider: ask.provider, model: ask.model, effort: ask.effort, focus, ok: ask.ok, tries: ask.tries, usage: ask.usage };
+}
+
+async function gatherDiscovery(ctx, { stageName, crew, check, core, sourceAccess }) {
+  const inputs = { project: ctx.project, record: ctx.record, core };
+  const tasks = crew.map(async (worker, i) => {
+    const focus = DISCOVERY_FOCUS[stageName][i];
+    const label = `${stageName} ${i + 1}`;
+    const lookup = stageName === 'research' ? lookupFor({ ...ctx, onLookup: undefined }, label, worker) : null;
+    const mode = lookup?.mode ?? RESEARCH_MODE;
+    emit(ctx, 'agent', label, `${worker.provider} ${worker.model ?? ''} ${worker.effort ?? ''} · ${focus}`.trim());
+    let ask;
+    try {
+      const built = await buildPrompt(stageName, { ...inputs, extra: { mode, focus } });
+      ask = await askForShape(ctx, {
+        label, route: worker, ...built, shape: STAGES[stageName], check: (value) => check(value, mode),
+        ...(lookup?.access ?? sourceAccess),
+      });
+    } catch (error) {
+      ask = { ...worker, ok: false, errors: [error.message], tries: 0 };
+    }
+    return { ask, focus, lookup };
+  });
+  const reports = await Promise.all(tasks);
+  const asks = reports.map(({ ask }) => ask);
+  const qualified = reports.filter(({ ask }) => ask.ok);
+  const workers = reports.map(({ ask, focus }) => workerSummary(ask, focus));
+  const usedLookup = qualified.find(({ lookup }) => lookup?.mode === 'web')?.lookup ?? (qualified[0] ?? reports[0]).lookup;
+  if (!qualified.length || ctx.signal?.aborted) return { asks, ok: false, workers, usedLookup };
+  const missed = reports.length - qualified.length;
+  const warning = missed ? `${missed} of ${reports.length} workers did not finish. Review the run for details.` : null;
+  if (qualified.length === 1) {
+    const value = qualified[0].ask.value;
+    return { asks, ok: true, value: warning ? { ...value, notes: [...value.notes, warning] } : value, workers, usedLookup, note: warning };
+  }
+  const mode = usedLookup?.mode ?? RESEARCH_MODE;
+  const instructions = 'Merge the checked discovery reports. Keep relevant citations and their original footing. Prefer direct evidence over assumptions. Preserve differences between targets and flag unresolved disagreements. Do not make new evidence claims.';
+  const route = crew[reports.indexOf(qualified[0])];
+  const built = await buildPrompt(stageName, { ...inputs, extra: { mode, evidence: qualified.map(({ focus, ask }) => ({ focus, report: ask.value })) } });
+  const combined = await askForShape(ctx, {
+    label: `${stageName} synthesis`, route, ...built, system: `${built.system}\n\n${instructions}`,
+    shape: STAGES[stageName], check: (value) => check(value, mode), tools: 'none',
+  }).catch((error) => ({ ...route, ok: false, errors: [error.message], tries: 0 }));
+  if (ctx.signal?.aborted) return { asks: [combined, ...asks], ok: false, workers, usedLookup };
+  // A checked worker report is useful when a separate synthesis call fails.
+  const fallback = qualified.find(({ lookup }) => lookup === usedLookup) ?? qualified[0];
+  const value = combined.ok ? combined.value : fallback.ask.value;
+  const note = [warning, combined.ok ? null : 'Synthesis failed. Playout kept one checked report.'].filter(Boolean).join(' ') || undefined;
+  return {
+    asks: [combined, ...asks], ok: true, value: note ? { ...value, notes: [...value.notes, note] } : value,
+    workers, usedLookup, note,
+  };
 }
 
 // ---------- decisions in two steps: the questions first, then one call per screen decision for its wireframes ----------

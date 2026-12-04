@@ -112,10 +112,11 @@ export const api = {
   applySetup: (p, changes, options) => post(`${P(p)}/setup/apply`, { changes, ...options }),
 
   // features
-  createFeature: (p, { brief, title, size, mode, origin, targets, concept, requestId }) => post(`${P(p)}/features`, {
+  createFeature: (p, { brief, title, size, mode, origin, targets, concept, discovery, requestId }) => post(`${P(p)}/features`, {
     brief,
     ...(targets?.length ? { targets } : {}),
     ...(concept === undefined ? {} : { concept }),
+    ...(discovery === undefined ? {} : { discovery }),
     ...(title ? { title } : {}),
     ...(size ? { size } : {}),
     ...(mode ? { mode } : {}),

@@ -40,6 +40,8 @@ A project can point at a repository or have none. With a repository, the first s
 
 You can also set a project up by saying how your team works ("we write user stories, not Gherkin; nothing ships without a privacy sign-off"). An agent proposes the changes and you apply them.
 
+From the new-feature brief, open **Research and code exploration** to pick the provider, model, effort and count for each stage. You can change those choices on Brief before running again. Code explorers read the selected project folders. If you choose several workers, the first one in the list with a valid report combines the findings after they finish.
+
 ## Design a concept
 
 From Projects, choose **Design a concept**. Pick the devices you want to reach, then describe who the product is for and what they should be able to do. Choose a design depth and the first device and pose. Turn on market research if you want to explore competing products and positioning. Research distinguishes verified sources from assumptions when the selected provider has web access.

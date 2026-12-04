@@ -539,7 +539,9 @@ export async function buildPrompt(stageName, { project, record, extra = {}, core
       }
     }
   }
-  const prompt = [conceptBlock(record, stageName), devicesBlock(project, record, core), ...(await inputs({ project, record, extra, core })), ...hookBlocks, kit, block('output shape', shape)];
+  const discovery = extra.focus ? block('Your discovery assignment', extra.focus)
+    : extra.evidence ? block('Discovery reports', extra.evidence) : null;
+  const prompt = [conceptBlock(record, stageName), discovery, devicesBlock(project, record, core), ...(await inputs({ project, record, extra, core })), ...hookBlocks, kit, block('output shape', shape)];
   return { system: system.filter(Boolean).join('\n\n'), prompt: prompt.filter(Boolean).join('\n\n') };
 }
 

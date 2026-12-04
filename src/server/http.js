@@ -527,6 +527,10 @@ const OPERATIONS = {
   askFact: { args: ['string', 'string'], lead: 'product', run: (r, [fact, answer], who) => R.askFact(r, fact, answer, who) },
   deferFact: { args: ['string'], lead: 'product', run: (r, [fact], who) => R.deferFact(r, fact, who) },
   setTargets: { args: ['string[]'], lead: 'product', run: (r, [targets], who, settings) => R.setTargets(r, targets, who, settings) },
+  changeDiscovery: { args: ['object'], lead: 'product', run: (r, [crew], who, _, __, { dir, person }) => {
+    if (person.role !== 'owner') throw new R.Refused('The owner chooses the agents that run on this machine.');
+    return R.changeDiscovery(r, crew, who, projectOf(dir).folders.length > 0);
+  } },
   changeConcept: { args: ['string', 'boolean', 'string', 'boolean'], lead: 'product', run: (r, args, who, settings) => R.changeConcept(r, args, who, settings) },
   requestTarget: { args: ['string'], lead: 'product', run: (r, [target], who, settings) => R.requestTarget(r, target, who, settings) },
   choose: { args: ['string', 'string'], lead: 'product', run: (r, [decision, option], who) => R.choose(r, decision, option, who) },
@@ -1470,7 +1474,7 @@ function createApp({ share, deps }) {
     async addFeature({ person, params, body }) {
       const dir = projectDirOf(params.p);
       projectOf(dir);
-      const { brief, title, size = 'feature', mode, origin, targets, concept, requestId } = body;
+      const { brief, title, size = 'feature', mode, origin, targets, concept, discovery, requestId } = body;
       if (!isText(brief)) throw bad('A feature needs a "brief".');
       if (targets !== undefined && (!Array.isArray(targets) || !targets.length || targets.length > 32 || !targets.every((t) => typeof t === 'string'))) {
         throw bad('"targets" lists the ids of the project targets this feature ships to.');
@@ -1485,12 +1489,12 @@ function createApp({ share, deps }) {
         dir,
         scope: 'project',
         requestId,
-        payload: { op: 'addFeature', brief, title: title?.trim() ?? null, size, mode: mode ?? null, origin: origin ?? null, ...(targets ? { targets } : {}), ...(concept !== undefined ? { concept } : {}) },
+        payload: { op: 'addFeature', brief, title: title?.trim() ?? null, size, mode: mode ?? null, origin: origin ?? null, ...(targets ? { targets } : {}), ...(concept !== undefined ? { concept } : {}), ...(discovery !== undefined ? { discovery } : {}) },
       });
       if (check.duplicate) return check.response;
       let record;
       try {
-        record = await createFeature(dir, { brief, title: title?.trim(), size, mode, origin, targets, concept, who: { by: person.name, seat: person.seat }, deps });
+        record = await createFeature(dir, { brief, title: title?.trim(), size, mode, origin, targets, concept, discovery, who: { by: person.name, seat: person.seat }, deps });
       } catch (error) {
         if (error instanceof R.Refused) throw bad(error.message);
         throw error;

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { PROTOTYPE_FILE, renderPrototype } from './prototype.js';
+import { discoveryChoices, discoveryProblem } from '../core/discovery.js';
 import { conceptOf } from '../core/concept.js';
 import { featureTargetStates } from '../core/targets.js';
 import { effectiveSteps } from '../core/record.js';
@@ -37,7 +38,7 @@ const MAX_CUT_ROUNDS = 20;
  * `who` is `{ by, seat }`: the person who asked, when one did. `targets`, when given, are the project targets this
  * feature ships to, chosen before any agent works on it; left out, the feature starts with every one.
  */
-export async function createFeature(projectDir, { brief, title, id, size = 'feature', mode, origin, targets, concept, who = { by: 'playout', seat: 'product' }, deps } = {}) {
+export async function createFeature(projectDir, { brief, title, id, size = 'feature', mode, origin, targets, concept, discovery, who = { by: 'playout', seat: 'product' }, deps } = {}) {
   if (!brief?.trim()) throw new Error('a feature needs a brief');
   const core = await useCore({ deps });
   title ||= briefTitle(brief);
@@ -50,7 +51,9 @@ export async function createFeature(projectDir, { brief, title, id, size = 'feat
     targets ??= [...new Set(states.map(({ target }) => target))];
   }
   else if (concept !== undefined) throw new core.Refused('Concept options belong to a concept brief.');
-  const made = core.newRecord({ id: id || freeFeatureId(projectDir, title), title, brief, size, mode: concept ? undefined : mode ?? (size === 'fix' ? modeFor(size) : undefined), origin, concept, ...actor(who.by, who.seat) });
+  const discoveryError = discoveryProblem(discovery, size !== 'concept' && project.folders.length > 0);
+  if (discoveryError) throw new core.Refused(discoveryError);
+  const made = core.newRecord({ id: id || freeFeatureId(projectDir, title), title, brief, size, mode: concept ? undefined : mode ?? (size === 'fix' ? modeFor(size) : undefined), origin, concept, discovery: discoveryChoices(discovery), ...actor(who.by, who.seat) });
   let record = made.record;
   const log = [made.log];
   if (targets !== undefined && project.settings.targets?.length) {

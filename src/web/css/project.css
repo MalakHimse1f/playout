@@ -65,3 +65,18 @@
 @media (max-width: 600px) {
   .pj-concept-fields { grid-template-columns: 1fr; }
 }
+
+.pj-discovery { padding: 0 16px; }
+.pj-discovery > .dz-h { width: 100%; }
+.discovery-controls { display: grid; gap: 12px; }
+.discovery-group { min-width: 0; padding: 12px; border: 1px solid var(--hair); border-radius: 10px; }
+.discovery-group h4 { margin: 0; font-size: 13px; }
+.discovery-group small, .discovery-hint { color: var(--t2); font-size: 12px; }
+.discovery-title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.discovery-workers { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 10px; }
+.discovery-worker { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+.discovery-worker > span { font-size: 12px; min-width: 44px; }
+.discovery-summary { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0 0 6px; font-size: 12px; }
+.discovery-summary dt { font-weight: 600; }
+.discovery-summary dd { color: var(--t2); margin: 0; overflow-wrap: anywhere; }
+.bf-discovery { padding: 0 16px 12px; }

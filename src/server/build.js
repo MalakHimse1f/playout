@@ -1,6 +1,7 @@
 // Hands the work orders to coding agents, wave by wave, in the project's folders.
 import path from 'node:path';
 
+import { agentRoute as asRoute, validAgentChoice } from '../core/discovery.js';
 import { behaviorCorrectionHold } from '../core/record.js';
 import { BUILD_MODES, buildSteps } from '../core/build-steps.js';
 import { STAGES } from '../core/shapes.js';
@@ -29,7 +30,7 @@ const PLAIN_COMMAND = /^[\w./-]+(?: [\w./-]+)*$/;
 
 export const MAX_AT_ONCE = 8;
 export const MAX_BUILDERS = 8;
-const ROUTE_KEYS = ['provider', 'model', 'effort'];
+
 
 /**
  * Why a crew sent with a build cannot be used, or null. A crew is who builds: `lead` (the agent that decides who
@@ -39,8 +40,7 @@ const ROUTE_KEYS = ['provider', 'model', 'effort'];
 export function crewProblem(crew) {
   if (crew === undefined || crew === null) return null;
   const plain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
-  const agent = (a) => plain(a) && typeof a.provider === 'string' && a.provider.length > 0 && a.provider.length <= 60 &&
-    ['model', 'effort'].every((k) => a[k] === undefined || (typeof a[k] === 'string' && a[k].length <= 120));
+  const agent = validAgentChoice;
   if (!plain(crew)) return '"crew" is an object.';
   if (crew.lead !== undefined && !agent(crew.lead)) return '"crew.lead" is an agent: { "provider", "model"?, "effort"? }.';
   if (crew.at_once !== undefined && !(Number.isInteger(crew.at_once) && crew.at_once >= 1 && crew.at_once <= MAX_AT_ONCE)) return `"crew.at_once" is a whole number from 1 to ${MAX_AT_ONCE}.`;
@@ -51,15 +51,6 @@ export function crewProblem(crew) {
   }
   return null;
 }
-
-/** An agent of the crew as a route: the build's routing, with this agent in place of its provider, model and effort. */
-const asRoute = (base, agent) => {
-  if (!agent?.provider) return base;
-  const route = { ...base };
-  for (const key of ROUTE_KEYS) delete route[key];
-  for (const key of ROUTE_KEYS) if (agent[key]) route[key] = agent[key];
-  return route;
-};
 
 /** The crew of this build: the one sent with it, else the project's, else the build routing alone. */
 function crewFor(ctx, sent) {

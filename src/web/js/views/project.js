@@ -1,6 +1,8 @@
 // One project: its features with the step each has reached, "New feature", and the way into its settings.
 // The settings page itself is js/settings/page.js.
 
+import { discoveryControls } from '../discovery.js';
+import { disclosure } from '../controls.js';
 import { conceptControls } from '../concept.js';
 import { markChanged } from '../live.js';
 import { actions, getState, select } from '../state.js';
@@ -48,7 +50,7 @@ export function mount(root, { project: projectId }, { navigate }) {
   actions.closeFeature();
   actions.openProject(projectId);
   cleanups.push(keys('n', () => { if (getState().me?.owner !== false) briefBox.focus(); }));
-  cleanups.push(select((s) => [s.project, s.loading.project, s.errors.project, s.kits, s.me], paint));
+  cleanups.push(select((s) => [s.project, s.loading.project, s.errors.project, s.kits, s.me, s.providers], paint));
   // Features made in another tab, or files changed on disk, show when the person comes back.
   const look = () => { if (document.visibilityState === 'visible') actions.openProject(projectId, { quiet: true }); };
   addEventListener('focus', look);
@@ -88,7 +90,7 @@ export function mount(root, { project: projectId }, { navigate }) {
         h('a.btn', { href: `/p/${encodeURIComponent(projectId)}/outcomes` }, icon('gauge'), 'Outcomes'),
         h('a.btn', { href: `/p/${encodeURIComponent(projectId)}/settings` }, icon('rules'), visitor ? 'Rules and settings' : 'Settings'),
         visitor ? null : h('button.btn.pri', { type: 'button', onclick: () => briefBox.focus() }, icon('plus'), 'New feature', h('kbd', 'N'))));
-    briefBox.configure(targetList(st, kits), !project.folders?.length);
+    briefBox.configure(targetList(st, kits), { folderless: !project.folders?.length, code: Boolean(project.hasRepo), settings: st, providers: getState().providers });
     paintAside(project, visitor);
     paintFeatures(project);
     if (wantsBrief && !visitor) { wantsBrief = false; requestAnimationFrame(() => briefBox.focus()); }
@@ -156,6 +158,8 @@ function newFeatureBox(projectId, navigate, { concept = false } = {}) {
   let size = concept ? 'concept' : 'feature';
   let allowConcept = concept;
   let settings = null;
+  let crew = null;
+  let crewInputs = null;
   let route = null; // null until the person picks: then the size's default applies
   // The project's devices, and the ones this feature leaves out. Every device is on until the person says otherwise.
   let shipped = [];
@@ -172,11 +176,14 @@ function newFeatureBox(projectId, navigate, { concept = false } = {}) {
   const ships = h('div.pj-ships', { hidden: true }, h('div.pj-ships-h', h('span.pj-ships-k', 'Ships to'), devsHint), devs);
   const heading = h('span', 'New feature');
   const setup = h('div.pj-concept-slot', { hidden: true });
+  const crewSlot = h('div.pj-discovery-slot');
+  const crewSection = disclosure({ key: 'feature-discovery', cls: 'pj-discovery', summary: 'Research and code exploration', body: crewSlot });
   const el = h('section.card.pj-new', { attrs: { 'aria-label': 'New feature' } },
     h('div.card-h', heading, h('span.card-m', 'Say it the way you would to an agent')),
     ta,
     ships,
     setup,
+    crewSection,
     h('div.card-f', h('div.pj-kind', h('div.pj-size', seg, hint), routeRow), start));
   const chosen = () => shipped.filter((t) => !off.has(t.id));
   const paintDevices = () => {
@@ -235,7 +242,7 @@ function newFeatureBox(projectId, navigate, { concept = false } = {}) {
       const mode = modeFor(size, route ?? defaultMode(size));
       // The devices go with the brief when there was a choice, so no agent works on this feature for one it leaves out.
       const targets = shipped.length > 1 ? chosen().map((t) => t.id) : undefined;
-      const record = await actions.createFeature(projectId, { brief, size, ...(offersSingle(size) ? { mode } : {}), ...(targets ? { targets } : {}), ...(size === 'concept' ? { concept: settings.read() } : {}) });
+      const record = await actions.createFeature(projectId, { brief, size, ...(offersSingle(size) ? { mode } : {}), ...(targets ? { targets } : {}), ...(size === 'concept' ? { concept: settings.read() } : {}), ...(crew ? { discovery: crew.read() } : {}) });
       navigate(`/p/${encodeURIComponent(projectId)}/f/${encodeURIComponent(record.id)}/brief`);
     } catch (error) {
       toast(error.message, { quiet: true });
@@ -247,7 +254,13 @@ function newFeatureBox(projectId, navigate, { concept = false } = {}) {
   return {
     el,
     /** The project's devices as `targetList` gives them. A device that is no longer the project's drops out. */
-    configure(list, folderless) {
+    configure(list, { folderless, code, settings: projectSettings, providers }) {
+      const discoveryInputs = JSON.stringify([code, projectSettings.routing, providers]);
+      if (crewInputs !== discoveryInputs) {
+        crewInputs = discoveryInputs;
+        crew = discoveryControls({ settings: projectSettings, providers, canExplore: code, initial: crew?.read() });
+        crewSlot.replaceChildren(crew.el);
+      }
       if (allowConcept !== folderless) {
         allowConcept = folderless;
         if (!allowConcept && size === 'concept') size = 'feature';
