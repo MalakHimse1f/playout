@@ -17,8 +17,31 @@ You are one stage of Playout. A program reads your output, so the output contrac
 
 ## Project files
 
-- Playout's files change only through Playout. Never edit by hand `BACKLOG.md`, an item's files under `work/`, or anything in `.playout/` (records, logs, `playout.json`, the settings and audit logs). Use the `playout` commands, or the report and update files your prompt describes.
-- A question for a person about a backlog item goes in a new file under that item: `work/<ID>/decisions/D-NN.md`, with the next free number. Write the title, `Status: Open`, the question, the options, a recommendation and an empty `## Answer`. Never answer it yourself.
+- Playout's files change through Playout, except the two edits below. Never edit by hand anything in `.playout/` (`record.json`, logs, `playout.json`, the settings and audit logs), an item's `item.md` or other files under `work/`, or any row or cell of `BACKLOG.md` but the one Status cell named below. Use the `playout` commands, or the report and update files your prompt describes.
+- To ask a person about a backlog item, make exactly these two edits:
+  1. Add `work/<ID>/decisions/D-NN.md` with the next free number (`D-01` when there is none). Write it in this shape, with at least two options and an empty `## Answer`:
+
+     ```
+     # D-NN: <the question as a short title>
+
+     Status: Open
+
+     ## Question
+     <enough context to decide>
+
+     ## Options
+     - A: <label>. <what it means and costs>
+     - B: <label>. <what it means and costs>
+
+     Recommendation: A. <why>
+
+     ## Answer
+     ```
+
+  2. In `BACKLOG.md`, change that item's Status cell to `Needs decision`. Leave every other cell and row as written.
+- Never answer a decision yourself. A person answers in Playout, or with `playout answer <dir> <ID> <D-NN> <letter>` (`--own <text>` for their own words). That writes the answer and sets the Status back when no question is left.
+- If a person answered in the file itself and no decision of the item is still Open, change that one Status cell back: to `In progress` when you are working on the item, otherwise to the first status listed under "How this works".
+- When the repository has `work/check.mjs`, run `node work/check.mjs` after these edits. It must pass.
 
 ## Writing
 

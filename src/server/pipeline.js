@@ -253,19 +253,36 @@ export async function runPipeline(ctx, { from, to, auto = false } = {}) {
   return result;
 }
 
+/** Every file under a folder with its bytes, by relative path: what an export may change. */
+function filesUnder(root) {
+  const found = new Map();
+  const walk = (rel) => {
+    let entries = [];
+    try { entries = fs.readdirSync(path.join(root, rel), { withFileTypes: true }); } catch { return; }
+    for (const entry of entries) {
+      const next = rel ? `${rel}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) walk(next);
+      else if (entry.isFile()) found.set(next, fs.readFileSync(path.join(root, next)));
+    }
+  };
+  walk('');
+  return found;
+}
+
 /**
- * A fresh checkout (docs/REPOSITORY-FORMAT.md section 10): outputs rebuilt from the records where one is missing.
- * The tracked outputs come with the repository, so mostly this writes the ones that stay local. Returns feature ids.
+ * A fresh checkout, or outputs edited or deleted by hand (docs/REPOSITORY-FORMAT.md section 10): every generated
+ * output is rendered again from its record. One that is missing or not what the record gives is written; one that
+ * is already right is left byte for byte (an export writes nothing where the bytes are the same). Drawings need a
+ * browser and are left as they are. Returns the ids of features where something was written.
  */
 export async function rebuildOutputs(dir, deps) {
   const rebuilt = [];
   for (const { id } of listFeatures(dir)) {
-    const record = readRecord(dir, id);
     const out = path.join(featureDir(dir, id), 'out');
-    const wanted = [record.stage?.decisions && 'spec.md', record.stage?.decisions && 'slice.feature', record.stage?.plan && 'backlog.json'].filter(Boolean);
-    if (wanted.every((name) => fs.existsSync(path.join(out, name)))) continue;
+    const before = filesUnder(out);
     await exportOutputs(openContext(dir, id, { deps }), { pictures: false });
-    rebuilt.push(id);
+    const after = filesUnder(out);
+    if (after.size !== before.size || [...after].some(([rel, bytes]) => !before.get(rel)?.equals(bytes))) rebuilt.push(id);
   }
   return rebuilt;
 }
@@ -296,7 +313,14 @@ export async function exportOutputs(ctx, { pictures = true } = {}) {
   }
   if (record.stage.plan) {
     writeJson(file('backlog.json'), core.renderBacklog(record, project.settings));
-    fs.rmSync(file('orders'), { recursive: true, force: true });
+    // Playout owns the order files it writes (orders/<id>.md): one for an order that is gone is removed, and
+    // anything else in orders/ (a snapshot, a note) is kept.
+    const ids = new Set(record.stage.plan.orders.map((order) => `${order.id}.md`));
+    for (const entry of fs.existsSync(file('orders')) ? fs.readdirSync(file('orders'), { withFileTypes: true }) : []) {
+      const name = entry.name.replace(/\.md$/, '');
+      const ours = entry.isFile() && entry.name.endsWith('.md') && !ids.has(entry.name) && (readText(file(`orders/${entry.name}`)) ?? '').startsWith(`---\nid: ${name}\n`);
+      if (ours) fs.rmSync(file(`orders/${entry.name}`));
+    }
     for (const order of record.stage.plan.orders) writeFileAtomic(file(`orders/${order.id}.md`), core.renderOrder(record, project.settings, order.id));
   }
   if (prototype) writeFileAtomic(prototypeFile, prototype);

@@ -264,6 +264,11 @@ test('custom Design backer invite binds visitor identity without granting owner 
   const claimed = await post(server, `/api/projects/${p}/playbook/invites/claim`, { code: inv.json.code }, { remote, cookie: visitorDes });
   assert.equal(claimed.status, 200, claimed.text);
   assert.equal(claimed.json.claimed.role, 'design');
+  // Invites (code hashes, who made and claimed them) stay on this Mac; the tracked roles file holds the roles only.
+  const tracked = fs.readFileSync(path.join(dir, '.playout', 'playbook-roles.json'), 'utf8');
+  assert.doesNotMatch(tracked, /codeHash|claimedBy|createdBy|invites/);
+  const local = JSON.parse(fs.readFileSync(path.join(dir, '.playout', 'playbook-invites.json'), 'utf8'));
+  assert.equal(local.invites[0].claimedBy !== null && local.invites[0].codeHash.length, 64);
   const stillVisitor = await post(server, `/api/projects/${p}/playbook/import`, { presetId: 'sprint' }, { remote, cookie: visitorDes });
   assert.equal(stillVisitor.status, 403);
 
@@ -413,4 +418,21 @@ test('feature ops (setSlotAnswer, requestDeparture, approveDeparture), setup cha
   const dep2 = await post(server, `${base2}/op`, { op: 'approveDeparture', args: [depId, 'approved'] }, { remote, cookie: visitorEng });
   assert.equal(dep2.status, 200, dep2.text);
   assert.equal(dep2.json.record.departures[0].status, 'approved');
+});
+
+test('invites an older Playout kept in playbook-roles.json are read once, then moved out of the tracked file', async (t) => {
+  mountCore(t);
+  const { server, p, dir } = await world(t, { share: true, deps: { packages: [createPlaybookPackage()] } });
+  const code = 'older-invite-code';
+  const hash = (await import('node:crypto')).createHash('sha256').update(code).digest('hex');
+  fs.writeFileSync(path.join(dir, '.playout', 'playbook-roles.json'), JSON.stringify({ v: 1, roles: {}, invites: [{ id: 'inv-old', role: 'design', label: 'Sam', codeHash: hash, createdBy: 'Lane', at: '2026-12-01T10:00:00.000Z', claimedBy: null, claimedAt: null }] }));
+  const sam = await join(server, { name: 'Sam', seat: 'product' });
+  const claimed = await post(server, `/api/projects/${p}/playbook/invites/claim`, { code }, { remote, cookie: sam });
+  assert.equal(claimed.status, 200, claimed.text);
+  const tracked = JSON.parse(fs.readFileSync(path.join(dir, '.playout', 'playbook-roles.json'), 'utf8'));
+  assert.equal(tracked.invites, undefined, 'dropped from the tracked file on the next write');
+  assert.equal(tracked.roles.design.length, 1);
+  const local = JSON.parse(fs.readFileSync(path.join(dir, '.playout', 'playbook-invites.json'), 'utf8'));
+  assert.equal(local.invites[0].id, 'inv-old');
+  assert.ok(local.invites[0].claimedBy);
 });

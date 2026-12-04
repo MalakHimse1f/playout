@@ -126,7 +126,8 @@ function textChange(file, before, after) {
 
 function journal(dir) {
   const raw = readText(target(dir, ledger)) ?? '';
-  const events = raw.split('\n').filter((line) => line.trim()).map((line) => JSON.parse(line));
+  // A line cut off by a crash, or edited by hand into something else, is kept in the file and skipped here.
+  const events = raw.split('\n').filter((line) => line.trim()).flatMap((line) => { try { return [JSON.parse(line)]; } catch { return []; } });
   return { raw, events };
 }
 
@@ -179,22 +180,22 @@ function recoverOne(dir, staged, afterFiles) {
 }
 
 /**
- * The version 2 move of playout.json (server/migrate.js): the new settings, and the log with folder paths made
- * portable, in one recoverable transaction. Its event holds a full snapshot, so what the log tracks is the file as
- * it is now and no outside change is seen. Not shown as a save and not restorable.
+ * The settings history as the version 2 move (server/migrate.js) leaves it: { file, text }, the log with folder
+ * paths made portable and the move's event added. migrate.js writes it together with every other file of the move.
+ * The event holds a full snapshot, so what the log tracks is the file as it is now and no outside change is seen.
+ * Not shown as a save and not restorable.
  */
-export function commitMigration(dir, { settings, rewrite, changes, at }) {
-  const state = observed(dir); // what changed outside since the last save is logged before the move
+export function migrationLedger(dir, { settings, rewrite, changes, at }) {
+  // What changed outside since the last save is logged before the move, in the same write as the move.
+  const state = observed(dir, false, true, { dry: true });
   const files = new Map(state.files);
   files.set(SETTINGS, settings);
   const event = {
     id: randomUUID(), at, by: 'Playout', seat: 'system', via: 'migrate',
     changes: [{ file: SETTINGS, path: '/v', before: 1, after: 2 }, ...changes], snapshot: snapshot(files),
   };
-  const raw = readText(target(dir, ledger)) ?? '';
-  const rewritten = rewrite(raw);
-  writeJson(staging(dir), { event, files: [...(rewritten !== raw ? [[ledger, rewritten]] : []), [SETTINGS, settings]] });
-  recoverSettings(dir);
+  const rewritten = rewrite(state.raw);
+  return { file: target(dir, ledger), text: `${rewritten}${rewritten && !rewritten.endsWith('\n') ? '\n' : ''}${JSON.stringify(event)}\n` };
 }
 
 /** A kit trial's record and log line, in one recoverable write; `base` is the revision the record was read at. */
@@ -273,7 +274,7 @@ function tracked(events) {
  * The settings history as it is now, with any change made outside since the last save logged first. Logging is a
  * write: it happens inside the project's lock, after looking again, so two processes log one outside change once.
  */
-function observed(dir, created = false, locked = false) {
+function observed(dir, created = false, locked = false, { dry = false } = {}) {
   recoverSettings(dir);
   const state = journal(dir);
   const files = readFiles(dir);
@@ -304,12 +305,14 @@ function observed(dir, created = false, locked = false) {
     if (changes.length) event = { id: randomUUID(), at, by: 'Unknown', seat: 'unknown', via: 'external', changes };
   }
   if (event) {
-    if (!locked) return withProjectLock(dir, () => observed(dir, created, true));
+    if (!locked && !dry) return withProjectLock(dir, () => observed(dir, created, true));
     event.snapshot = was ? tracking(was, current) : current;
-    append(dir, event, state);
+    // dry: the event goes into the text returned, for a caller that writes the log itself (the version 2 move).
+    if (dry) state.raw = `${state.raw}${state.raw && !state.raw.endsWith('\n') ? '\n' : ''}${JSON.stringify(event)}\n`;
+    else append(dir, event, state);
     state.events.push(event);
   }
-  return { files, events: state.events, revision: state.events.at(-1).id, current };
+  return { files, events: state.events, revision: state.events.at(-1).id, current, raw: state.raw };
 }
 
 export const settingsRevision = (dir, created) => observed(dir, created).revision;

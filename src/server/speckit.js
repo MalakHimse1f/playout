@@ -6,7 +6,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { askForShape, emit, recordRun, routeFor, useCore } from './stage.js';
-import { featureDir, readText, writeFileAtomic, writeJson } from './store.js';
+import { featureDir, readText, writeCanonical, writeFileAtomic, writeJson } from './store.js';
+import { sanitizer } from './migrate.js';
 
 const VENDOR = fileURLToPath(new URL('../../vendor/spec-kit/', import.meta.url));
 
@@ -72,7 +73,8 @@ export async function runSpecKit(ctx) {
     repairTools: 'none',
     repairContext: false,
   });
-  if (ask.ok) writeJson(path.join(dir, 'clarify.json'), ask.value);
+  // A canonical file: written inside the project's lock, with the paths and tokens Playout cleans out of agent output.
+  if (ask.ok) writeCanonical(ctx.projectDir, path.join(dir, 'clarify.json'), `${JSON.stringify(sanitizer(ctx.projectDir)(ask.value), null, 2)}\n`);
   const entry = recordRun(ctx, { stage: 'speckit', started, asks: [ask], ok: ask.ok });
   emit(ctx, 'stage-end', 'speckit', `${entry.ok ? 'done' : 'failed'} in ${Math.round(entry.ms / 1000)} s, ${entry.usage.total} tokens`);
   return entry;

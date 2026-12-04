@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import {
   BacklogRefused, answerDecision, declarationsOf, inlineQuestions, nextDecision, nextId, parseBacklog, parseDecision, patchStatus, statusRole,
 } from '../../src/core/backlog.js';
-import { classifyProjectFile, isTrackedProjectFile } from '../../src/core/project-files.js';
+import { PROJECT_GITIGNORE, classifyProjectFile, isTrackedProjectFile } from '../../src/core/project-files.js';
 
 const SHARED = [
   '# Backlog',
@@ -187,4 +187,12 @@ test('the em dash refusal says nothing was saved, without an em dash of its own'
 test('older inline "Decision needed:" lines are open questions with no options', () => {
   assert.deepEqual(inlineQuestions('# PL-001: One\n\nBug\n\n## Desired behavior\n\nDecision needed: Weekly or monthly?\r\nMore.\n'), ['Weekly or monthly?']);
   assert.deepEqual(inlineQuestions(null), []);
+});
+
+test('the offered .gitignore tracks the order files and keeps anything else in orders/ local', () => {
+  const lines = PROJECT_GITIGNORE.split('\n');
+  const at = (line) => lines.indexOf(line);
+  assert.ok(at('/features/*/out/orders/*') > at('!/features/*/out/orders/'));
+  assert.ok(at('!/features/*/out/orders/*.md') > at('/features/*/out/orders/*'));
+  assert.equal(classifyProjectFile('features/a/out/orders/snapshots/earlier.json'), 'historical');
 });

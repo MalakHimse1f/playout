@@ -339,6 +339,14 @@ function listen(project, feature) {
     projects: () => {
       if (!state.project && state.projects) liveRefresh('projects');
     },
+    // A repository's backlog or an item's files changed outside: the project and an open feature are read again
+    // (its link to an item), the same way as any other outside change.
+    backlog: (data) => {
+      if (!state.project || (data.project && data.project !== state.project.id)) return;
+      dispatchEvent(new CustomEvent('playout:backlog', { detail: data }));
+      liveRefresh('project');
+      if (state.feature) liveRefresh('feature');
+    },
     job: (data) => {
       if (!project) return; // home hears every project's jobs, and shows none
       const f = state.feature;

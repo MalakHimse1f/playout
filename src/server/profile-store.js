@@ -20,6 +20,7 @@ import {
   validateProfile,
 } from '../core/profile.js';
 import { HttpError } from './session.js';
+import { sanitizer } from './migrate.js';
 import {
   StoreError,
   commitTransaction,
@@ -32,6 +33,7 @@ import {
   readText,
   recoverTransactions,
   resolveSafePath,
+  withProjectLock,
   writeFileAtomic,
   writeJson,
 } from './store.js';
@@ -473,20 +475,20 @@ export function exportProfileToRepo(dir, repoDir, { rev = null, includeAgentsSec
   const catDest = resolveSafePath(repoDir, `.playout/profile/revisions/${profile.digest}/catalog.json`, { mustExist: false, forbidExecutable: true, maxBytes: Infinity });
   const curDest = resolveSafePath(repoDir, '.playout/profile/current.json', { mustExist: false, forbidExecutable: true, maxBytes: Infinity });
 
-  writeFileAtomic(mdDest, markdown);
-  writeFileAtomic(catDest, catalogJson);
-  writeFileAtomic(curDest, `${JSON.stringify(pointer, null, 2)}\n`);
+  // Canonical files of that repository: written inside its write lock, the pointer's generated fields cleaned.
+  const agentsFragment = renderAgentsInterfaceSection(profile);
+  withProjectLock(repoDir, () => {
+    writeFileAtomic(mdDest, markdown);
+    writeFileAtomic(catDest, catalogJson);
+    writeFileAtomic(curDest, `${JSON.stringify(sanitizer(repoDir)(pointer), null, 2)}\n`);
+    if (includeAgentsSection) writeFileAtomic(resolveSafePath(repoDir, '.playout/profile/AGENTS-interface.md', { mustExist: false, forbidExecutable: true, maxBytes: Infinity }), agentsFragment);
+  });
 
   const written = [
     `.playout/profile/revisions/${profile.digest}/PROFILE.md`,
     `.playout/profile/revisions/${profile.digest}/catalog.json`,
     '.playout/profile/current.json',
   ];
-  const agentsFragment = renderAgentsInterfaceSection(profile);
-  if (includeAgentsSection) {
-    const fragDest = resolveSafePath(repoDir, '.playout/profile/AGENTS-interface.md', { mustExist: false, forbidExecutable: true, maxBytes: Infinity });
-    writeFileAtomic(fragDest, agentsFragment);
-    written.push('.playout/profile/AGENTS-interface.md');
-  }
+  if (includeAgentsSection) written.push('.playout/profile/AGENTS-interface.md');
   return { digest: profile.digest, written, agentsFragment };
 }

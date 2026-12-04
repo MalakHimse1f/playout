@@ -8,7 +8,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 
-import { tempDir, write } from './helpers.js';
+import { addProject } from '../../src/server/store.js';
+import { projectFiles, tempDir, useHome, write } from './helpers.js';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const fence = '```';
@@ -78,4 +79,65 @@ test('what the format does not allow is reported', (t) => {
 test('this repository passes its own checker', () => {
   const run = spawnSync(process.execPath, [path.join(ROOT, 'work', 'check.mjs')], { encoding: 'utf8' });
   assert.equal(run.status, 0, run.stdout + run.stderr);
+});
+
+// The guidance agents get (guidance/STEERING.md, guidance/stages/build.md, skills/playout/SKILL.md) is followed to the
+// letter on a throwaway Playout project: the checker passes after the question is filed, and again after a person
+// answers with the command the guidance names.
+const GUIDES = ['guidance/STEERING.md', 'guidance/stages/build.md', 'skills/playout/SKILL.md'];
+const guide = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const playout = (...args) => spawnSync(process.execPath, [path.join(ROOT, 'bin', 'playout.js'), ...args], { encoding: 'utf8', env: process.env, timeout: 60_000 });
+
+test('the guidance names only commands that exist, and gives one shape for a decision file', () => {
+  const help = playout('--help').stdout;
+  for (const rel of GUIDES) {
+    for (const [, name] of guide(rel).matchAll(/`playout ([a-z]+)\b/g)) assert.match(help, new RegExp(`^  ${name} `, 'm'), `${rel} names "playout ${name}", which does not exist`);
+  }
+  const shape = (rel) => guide(rel).match(/`{3}\n([ \t]*)# D-NN:[\s\S]*?`{3}/)?.[0].replace(/^[ \t]+/gm, '');
+  assert.ok(shape('guidance/STEERING.md'));
+  assert.equal(shape('skills/playout/SKILL.md'), shape('guidance/STEERING.md'));
+  assert.match(guide('guidance/stages/build.md'), /Status cell set to `Needs decision`/);
+});
+
+test('an agent that follows the guidance leaves node work/check.mjs passing, before and after the answer', (t) => {
+  useHome(t);
+  const dir = tempDir(t);
+  write(dir, {
+    ...projectFiles(),
+    'BACKLOG.md': table([['PL-001', 'Coach charts', 'Bug', 'Open'], ['PL-002', 'Streaks', 'Bug', 'Open']]),
+    'work/PL-001/item.md': bug('PL-001', 'Coach charts'),
+    'work/PL-002/item.md': bug('PL-002', 'Streaks'),
+  });
+  fs.mkdirSync(path.join(dir, 'src', 'core'), { recursive: true });
+  fs.copyFileSync(path.join(ROOT, 'work', 'check.mjs'), path.join(dir, 'work', 'check.mjs'));
+  fs.copyFileSync(path.join(ROOT, 'src', 'core', 'backlog.js'), path.join(dir, 'src', 'core', 'backlog.js'));
+  addProject(dir);
+  const checker = () => spawnSync(process.execPath, [path.join(dir, 'work', 'check.mjs')], { encoding: 'utf8' });
+  const passes = (when) => { const run = checker(); assert.equal(run.status, 0, `${when}: ${run.stdout}${run.stderr}`); };
+  passes('before');
+
+  // Edit 1: the shape from STEERING.md, its placeholders filled in.
+  const shape = guide('guidance/STEERING.md').match(/`{3}\n([ \t]*# D-NN:[\s\S]*?)`{3}/)[1].replace(/^[ \t]+/gm, '');
+  const filled = shape.replace('D-NN', 'D-01').replace(/<the question as a short title>/, 'Weekly or monthly first')
+    .replace(/<enough context to decide>/, 'The coach opens charts once a week.').replace(/<label>/g, 'Weekly').replace(/<what it means and costs>/g, 'One screen.').replace(/<why>/, 'Smaller.');
+  assert.doesNotMatch(filled, /[<>]/);
+  write(dir, { 'work/PL-001/decisions/D-01.md': filled });
+  // Edit 2: only that item's Status cell.
+  const backlog = fs.readFileSync(path.join(dir, 'BACKLOG.md'), 'utf8');
+  const row = backlog.split('\n').find((line) => line.startsWith('| [PL-001]'));
+  write(dir, { 'BACKLOG.md': backlog.replace(row, row.replace(/\| Open \|$/, '| Needs decision |')) });
+  passes('after the question is filed');
+
+  // A person answers with the command the guidance names; the status goes back on its own.
+  const answered = playout('answer', dir, 'PL-001', 'D-01', 'A', '--note', 'weekly is enough');
+  assert.equal(answered.status, 0, answered.stderr);
+  assert.match(answered.stdout, /PL-001 D-01: Decided, option A\.\nPL-001 status: Needs decision to Open\./);
+  assert.match(fs.readFileSync(path.join(dir, 'work/PL-001/decisions/D-01.md'), 'utf8'), /^Status: Decided$[\s\S]*^Choice: A\nDecided: \d{4}-\d{2}-\d{2}\nNote: weekly is enough\n/m);
+  assert.equal(fs.readFileSync(path.join(dir, 'BACKLOG.md'), 'utf8'), backlog, 'the backlog is back as it was');
+  passes('after the answer');
+
+  // The command reads the current revision, so a second answer is refused and the first one stands.
+  const again = playout('answer', dir, 'PL-001', 'D-01', 'B');
+  assert.equal(again.status, 1);
+  assert.match(again.stderr, /answered already/);
 });

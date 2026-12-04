@@ -533,6 +533,28 @@ export const recordRevision = (record) => record?.[REVISION];
 
 const withRevision = (record, text) => Object.defineProperty(record, REVISION, { value: digest(text), configurable: true });
 
+/** The revision (SHA-256 of the text) of any file, or null when it is not there. */
+export const fileRevision = (file) => { const text = readText(file); return text === null ? null : digest(text); };
+
+/** A JSON file's value carrying the revision it was read at (unseen by JSON), or `fallback`. */
+export function readRevisedJson(file, fallback) {
+  const text = readText(file);
+  const value = text === null ? fallback : parseJson(file, text);
+  return value && typeof value === 'object' ? Object.defineProperty(value, REVISION, { value: text === null ? null : digest(text), configurable: true }) : value;
+}
+
+/**
+ * Writes one canonical file under `.playout/` inside the project's write lock. `base`: the revision the change was
+ * based on (default: the one readRevisedJson put on `value`); a file that is not that revision any more is refused.
+ */
+export function writeCanonical(dir, file, text, { base } = {}) {
+  return withProjectLock(dir, () => {
+    if (base !== undefined && fileRevision(file) !== base) throw Object.assign(new StoreError(409, STALE_MESSAGE), { fields: { reason: 'stale' } });
+    writeFileAtomic(file, text);
+    return digest(text);
+  });
+}
+
 /** Refuses with 409 when the record's file is not the revision `base` (null: there is no file yet). */
 export function assertRecordRevision(dir, id, base) {
   const now = readText(path.join(featureDir(dir, id), 'record.json'));

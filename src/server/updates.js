@@ -9,7 +9,8 @@ import path from 'node:path';
 import { UPDATE_FIELDS, UPDATE_FOLDER, parseUpdate, takeUpdate, undoUpdate, updateIsFor } from '../core/updates.js';
 import { registerCliCommand, unregisterCliCommand } from './cli.js';
 import { projectId, registerHttpPackage, unregisterHttpPackage } from './http.js';
-import { featureDir, listFeatures, listProjects, readRecord, readText, recordRevision, saveRecord, writeFileAtomic } from './store.js';
+import { featureDir, listFeatures, listProjects, readRecord, readText, recordRevision, saveRecord, writeCanonical } from './store.js';
+import { sanitizer } from './migrate.js';
 
 const MAX_FILES = 500;
 const MAX_BYTES = 64 * 1024;
@@ -42,7 +43,10 @@ export function writeUpdate(projectDir, fields) {
   fs.mkdirSync(dir, { recursive: true });
   const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..*$/, '');
   const name = `${stamp}-${String(update.order).replace(/[^\w-]+/g, '-').slice(0, 40)}-${crypto.randomBytes(2).toString('hex')}.md`;
-  writeFileAtomic(path.join(dir, name), `${text}\n`);
+  // `checks:` names the commands the agent ran: a machine path or a token in them is cleaned. The rest is its words.
+  const clean = sanitizer(projectDir);
+  const written = text.split('\n').map((l) => (l.startsWith('checks: ') ? `checks: ${clean.text(l.slice(8))}` : l)).join('\n');
+  writeCanonical(projectDir, path.join(dir, name), `${written}\n`);
   return { file: path.join(dir, name), id: name.replace(/\.md$/, '') };
 }
 

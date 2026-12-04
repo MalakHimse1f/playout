@@ -31,10 +31,12 @@ import {
   validatePortableBundle,
 } from '../core/playbook-policy.js';
 import { TEMPLATE_PATH } from '../core/validate.js';
-import { listFeatures, readJson, readProject, readRecord, readText, recordRevision, saveRecord, slugify, writeJson } from './store.js';
+import { listFeatures, readJson, readProject, readRecord, readRevisedJson, readText, recordRevision, saveRecord, slugify, withProjectLock, writeCanonical, writeJson } from './store.js';
+import { sanitizer } from './migrate.js';
 
 const PROPOSALS_FILE = 'playbook-proposals.json';
 const ROLES_FILE = 'playbook-roles.json';
+const INVITES_FILE = 'playbook-invites.json';
 const MAX_PROPOSALS = 50;
 const MAX_BUNDLE_BYTES = 256 * 1024;
 const ROLE_ID_RE = /^[a-z0-9][a-z0-9-]{0,30}$/;
@@ -49,20 +51,24 @@ function sameHash(a, b) {
 
 // ---------- roles & owner-bound invite identities ----------
 
+// Roles are canonical (playbook-roles.json, tracked); invites hold code hashes and who claimed them, so they are
+// this Mac's only (playbook-invites.json, local). An invite an older Playout kept in the roles file is read from
+// there until the next write, which moves it.
 export function readPlaybookRoles(dir) {
-  const saved = readJson(dotFile(dir, ROLES_FILE), null);
-  return {
+  const saved = readRevisedJson(dotFile(dir, ROLES_FILE), null);
+  const local = readJson(dotFile(dir, INVITES_FILE), null);
+  const data = {
     v: 1,
     roles: saved?.roles && typeof saved.roles === 'object' ? saved.roles : {},
-    invites: Array.isArray(saved?.invites) ? saved.invites : [],
+    invites: Array.isArray(local?.invites) ? local.invites : Array.isArray(saved?.invites) ? saved.invites : [],
   };
+  return Object.defineProperty(data, 'base', { value: saved ? recordRevision(saved) : null });
 }
 
 function writePlaybookRoles(dir, data) {
-  writeJson(dotFile(dir, ROLES_FILE), {
-    v: 1,
-    roles: data.roles ?? {},
-    invites: (data.invites ?? []).slice(-100),
+  withProjectLock(dir, () => {
+    writeCanonical(dir, dotFile(dir, ROLES_FILE), `${JSON.stringify(sanitizer(dir)({ v: 1, roles: data.roles ?? {} }), null, 2)}\n`, { base: data.base });
+    writeJson(dotFile(dir, INVITES_FILE), { v: 1, invites: (data.invites ?? []).slice(-100) });
   });
 }
 
@@ -93,15 +99,14 @@ function sanitizedRolesView(data) {
 // ---------- bounded playbook proposals & part approvals ----------
 
 export function readPlaybookProposals(dir) {
-  const saved = readJson(dotFile(dir, PROPOSALS_FILE), null);
-  return Array.isArray(saved?.proposals) ? saved.proposals : [];
+  const saved = readRevisedJson(dotFile(dir, PROPOSALS_FILE), null);
+  const list = Array.isArray(saved?.proposals) ? saved.proposals : [];
+  return Object.defineProperty(list, 'base', { value: saved ? recordRevision(saved) : null });
 }
 
+/** Writes the proposals read by readPlaybookProposals: refused if the file changed since that read. */
 function writePlaybookProposals(dir, proposals) {
-  writeJson(dotFile(dir, PROPOSALS_FILE), {
-    v: 1,
-    proposals: proposals.slice(-MAX_PROPOSALS),
-  });
+  writeCanonical(dir, dotFile(dir, PROPOSALS_FILE), `${JSON.stringify(sanitizer(dir)({ v: 1, proposals: proposals.slice(-MAX_PROPOSALS) }), null, 2)}\n`, { base: proposals.base });
 }
 
 function proposalCanonicalDigest(proposedPlaybook, templates = []) {

@@ -285,29 +285,56 @@ test('a version 1 project moves to version 2 without loss, and a second run chan
   assert.deepEqual(hashTree(path.join(root, '.playout')), before, 'opening it again changes nothing');
 });
 
-test('a move that fails half way leaves every record as it was', (t) => {
+/** A version 1 project with two features; the second's log ends in a line cut off by a crash. */
+function twoFeatures(t) {
   useHome(t);
   const parent = tempDir(t);
   const root = path.join(parent, 'proj');
   fs.mkdirSync(root);
   const at = '2026-12-01T10:00:00.000Z';
-  const good = { v: 1, id: 'a', title: 'A', created: at, updated: at, brief: { text: `in ${root}/x`, size: 'feature' }, stage: {}, facts: {}, choices: {}, comments: [], runs: [] };
+  const record = (id) => ({ v: 1, id, title: id, created: at, updated: at, brief: { text: 'x', size: 'feature' }, stage: {}, facts: {}, choices: {}, comments: [], runs: [{ stage: 'ground', at, ok: true, errors: [`read ${root}/src`] }] });
   write(root, {
     ...projectFiles({ repo: root }),
-    '.playout/features/a/record.json': good,
-    '.playout/features/a/log.jsonl': `${JSON.stringify({ at, op: 'x', args: { p: root } })}\n`,
-    // A metrics file a move cannot read as JSON: the move stops, and what it wrote before is put back.
-    '.playout/features/a/metrics.json': `not json ${root}`,
+    '.playout/settings-log.jsonl': `${JSON.stringify({ id: 'e1', at, by: 'Lane', seat: 'product', via: 'file', changes: [{ file: 'playout.json', path: '/repo', after: root }], snapshot: { fingerprints: {}, config: { repo: root } } })}\n{"id": "e2", "cut`,
+    '.playout/features/a/record.json': record('a'),
+    '.playout/features/a/log.jsonl': `${JSON.stringify({ at, op: 'x', args: { cwd: root } })}\n`,
+    '.playout/features/b/record.json': record('b'),
+    // Not JSON at all: left exactly as it is.
+    '.playout/features/b/metrics.json': `not json ${root}`,
+    '.playout/features/b/log.jsonl': `${JSON.stringify({ at, op: 'x', args: { cwd: root } })}\n{"at": "${at}", "op": "y", "args": {"cwd": "${root}`,
   });
-  const files = ['record.json', 'log.jsonl', 'metrics.json'].map((n) => file(root, `.playout/features/a/${n}`));
-  const was = files.map((f) => fs.readFileSync(f, 'utf8'));
-  const settingsWas = read(root, '.playout/playout.json');
-  assert.throws(() => migrateProject(root));
-  assert.deepEqual(files.map((f) => fs.readFileSync(f, 'utf8')), was);
-  assert.equal(read(root, '.playout/playout.json'), settingsWas);
+  return root;
+}
+
+test('a move is all or nothing: a cut-off log line or a file that is not JSON is kept as it is and does not stop it', (t) => {
+  const root = twoFeatures(t);
+  const cut = `{"at": "2026-12-01T10:00:00.000Z", "op": "y", "args": {"cwd": "${root}`;
+  assert.equal(migrateProject(root).moved, true);
+  assert.equal(JSON.parse(read(root, '.playout/playout.json')).v, 2);
+  for (const id of ['a', 'b']) assert.ok(!read(root, `.playout/features/${id}/record.json`).includes(root), `${id} moved`);
+  const log = read(root, '.playout/features/b/log.jsonl').split('\n');
+  assert.ok(!log[0].includes(root), 'a line that reads is moved');
+  assert.equal(log[1], cut, 'the cut-off line is kept exactly');
+  assert.equal(JSON.parse(log[2]).op, 'migrate', 'the move\'s own line follows on a line of its own');
+  assert.equal(read(root, '.playout/features/b/metrics.json'), `not json ${root}`);
+  const ledger = read(root, '.playout/settings-log.jsonl').split('\n');
+  assert.equal(ledger[1], '{"id": "e2", "cut', 'a cut-off history line is kept too');
+  assert.equal(JSON.parse(ledger.at(-2)).via, 'migrate', 'the move is the last line, after the outside change it saw');
+  assert.equal(migrateProject(root).moved, false, 'and it is done once');
+});
+
+test('a move that fails half way changes no file at all', (t) => {
+  const root = twoFeatures(t);
+  const before = hashTree(path.join(root, '.playout'));
+  const content = (tree) => Object.fromEntries(Object.entries(tree).map(([k, v]) => [k, v.split(' ')[0]]));
+  // The second feature's folder cannot be written: the move stops after the first, and puts it back.
+  const b = path.join(root, '.playout', 'features', 'b');
+  fs.chmodSync(b, 0o555);
+  try { assert.throws(() => migrateProject(root)); } finally { fs.chmodSync(b, 0o755); }
+  assert.deepEqual(content(hashTree(path.join(root, '.playout'))), content(before));
   const opened = readProject(root);
-  assert.match(opened.moveProblem, /could not be moved to version 2/, 'the project still opens, as it was, and says why');
-  assert.deepEqual(files.map((f) => fs.readFileSync(f, 'utf8')), was);
+  assert.equal(opened.moveProblem, undefined, 'once the folder can be written, the next open moves it');
+  assert.equal(JSON.parse(read(root, '.playout/playout.json')).v, 2);
 });
 
 test('a settings transaction an older Playout left in .playout/ is replayed once and removed; new ones stay out of the repository', (t) => {
@@ -452,4 +479,21 @@ test('settings with a credential-named key are refused with the reason, and noth
     );
   }
   assert.equal(read(dir, '.playout/playout.json'), before);
+});
+
+test('report and update files are written inside the lock; a machine path in a report line or in checks never reaches them', async (t) => {
+  const { writeReport } = await import('../../src/server/reports.js');
+  const { writeUpdate } = await import('../../src/server/updates.js');
+  const dir = repo(t);
+  const label = readProject(dir).folders[0].label;
+  const lock = file(dir, '.playout/.write.lock');
+  fs.writeFileSync(lock, JSON.stringify({ owner: 'other', pid: process.pid, host: os.hostname(), at: new Date().toISOString() }));
+  const report = { order: 'form', spec: 'abc12345', line: `Open ${dir}/App/Form.swift and add a field.`, happened: `There is no ${dir}/App/Form.swift.`, fix: 'Name the file.' };
+  assert.throws(() => writeReport(dir, report), (e) => e.status === 409, 'a report waits for the lock like every canonical write');
+  fs.rmSync(lock);
+  const written = fs.readFileSync(writeReport(dir, report).file, 'utf8');
+  assert.match(written, new RegExp(`^line: Open ${label}/App/Form\\.swift and add a field\\.$`, 'm'));
+  assert.match(written, new RegExp(`^happened: There is no ${dir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/App/Form\\.swift\\.$`, 'm'), 'what the agent found is its own words, kept');
+  const update = fs.readFileSync(writeUpdate(dir, { feature: 'charts', order: 'form', spec: 'abc12345', status: 'done', did: 'Added it.', checks: `node ${dir}/tools/test.mjs --token ghp_${'a'.repeat(20)} passed`, by: 'agent' }).file, 'utf8');
+  assert.match(update, new RegExp(`^checks: node ${label}/tools/test\\.mjs --token \\[private\\] passed$`, 'm'));
 });

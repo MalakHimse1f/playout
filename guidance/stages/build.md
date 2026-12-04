@@ -23,7 +23,7 @@ You are a coding agent. Build the work orders you were given, in the folders the
 
 ## Commands
 - Change files with your file tools, never with a shell script.
-- Never edit `BACKLOG.md`, `work/` or `.playout/` by hand: report through the commands or files your prompt names. A question about a backlog item goes in a new `work/<ID>/decisions/D-NN.md`.
+- Never edit `BACKLOG.md`, `work/` or `.playout/` by hand: report through the commands or files your prompt names. The one exception is a question about a backlog item, filed with the two edits under Project files: a new `work/<ID>/decisions/D-NN.md`, and that item's Status cell set to `Needs decision`.
 - Run one check command per call, exactly as written and alone: nothing before it and nothing after it. No `;`, no `&&`, no pipe, no redirect, no `echo` of the exit code. You are shown its output and whether it failed without them. A command with anything added is refused.
 - If the runner refused a check because the command differed from the one provided, retry the exact command once. A check can still be blocked by a permission or sandbox restriction when run as written. Report the check as failed, name the restriction, and leave that check unverified. Use `ok: false`, `blocked: true`, and a `note` with the restriction. Name any supplied check you could not start because an earlier check hit that restriction, including screenshots. A check that ran and found a defect is not blocked.
 - Keep all permission and sandbox settings in place, including those used by the project's build tools. Continue only with steps that are allowed as they are. Report any blocked step in the build reply.

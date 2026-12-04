@@ -13,6 +13,7 @@ import {
   BacklogRefused, answerDecision, decisionNumber, inlineQuestions, openDecisions, parseBacklog, parseDecision, patchStatus, statusRole,
 } from '../core/backlog.js';
 import { PROJECT_GITATTRIBUTES, PROJECT_GITIGNORE } from '../core/project-files.js';
+import { registerCliCommand, unregisterCliCommand } from './cli.js';
 import { registerHttpPackage, unregisterHttpPackage, STALE_MESSAGE } from './http.js';
 import { StoreError, listFeatures, readProject, readRecord, recordRevision, saveRecord, withProjectLock, writeFileAtomic } from './store.js';
 import { recordFingerprint } from '../core/record.js';
@@ -331,10 +332,37 @@ export const repositoryHttpPackage = {
   ],
 };
 
+// ---------- the command line ----------
+
+/**
+ * `playout answer`: a person's answer to a shared decision, written the way Playout writes it (the decision file,
+ * then the item's status when no question is left), from the file's current revision. Playout need not be running.
+ */
+export const ANSWER_CLI = {
+  usage: 'answer <dir> <ID> <D-NN> <letter> [--note T] [--repo label] [--working]\n'
+    + '  answer <dir> <ID> <D-NN> --own <text> [--repo label] [--working]\n'
+    + '                                                          a person\'s answer to work/<ID>/decisions/<D-NN>.md; the status follows',
+  options: { repo: { type: 'string' }, working: { type: 'boolean' } },
+  run(args, values) {
+    const [dir = '.', id, d, letter] = args;
+    if (!id || !d) throw new Error('Name the item and the decision, such as: playout answer . PL-050 D-01 A');
+    if ((letter === undefined) === (values.own === undefined)) throw new Error('Give one option letter, or --own <text>.');
+    const current = readItem(dir, values.repo, id).decisions.find((x) => x.name === `${d}.md`);
+    if (!current) fail(404, `${id} has no decision ${d}.`);
+    const choice = values.own !== undefined ? 'Other' : letter;
+    const { decision, status } = answerItemDecision(dir, values.repo, id, d, { base: current.revision, choice, own: values.own, note: values.note, working: Boolean(values.working) });
+    const lines = [`${id} ${d}: ${decision.status}, ${choice === 'Other' ? 'in their own words' : `option ${choice}`}.`];
+    lines.push(status.changed ? `${id} status: ${status.from} to ${status.to}.` : `${id} status stays ${status.to}${status.why ? `: ${status.why}` : '.'}`);
+    return { ok: true, data: { decision: { id: d, status: decision.status, revision: decision.revision }, status }, lines };
+  },
+};
+
 export function registerRepositoryServer() {
   registerHttpPackage(repositoryHttpPackage);
+  registerCliCommand('answer', ANSWER_CLI);
 }
 
 export function unregisterRepositoryServer() {
   unregisterHttpPackage(repositoryHttpPackage.name);
+  unregisterCliCommand('answer');
 }

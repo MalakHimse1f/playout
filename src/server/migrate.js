@@ -7,8 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { labelOf, storedFolders } from '../core/folders.js';
-import { playoutHome, readText, withProjectLock, writeFileAtomic } from './store.js';
-import { commitMigration } from './settings-log.js';
+import { playoutHome, readText, refreshProjectLock, withProjectLock, writeFileAtomic } from './store.js';
+import { migrationLedger } from './settings-log.js';
 
 export const SETTINGS_VERSION = 2;
 const LOCAL = 'local.json';
@@ -195,23 +195,39 @@ function movedSettingsText(text, before, after) {
   return `${JSON.stringify(wanted, null, 2)}\n`;
 }
 
+const parses = (text) => { try { JSON.parse(text); return true; } catch { return false; } };
+
 /**
- * Replaces files together. Each new text is checked by `verify` before it goes in, the old bytes are kept until
- * every file is written and read back, and on any error every file is put back as it was.
+ * A log's text with paths made portable line by line. A line that does not read as JSON (cut off by a crash, or
+ * edited by hand) is left exactly as it is; every other line is rewritten only if it still reads as JSON after.
  */
-function replaceVerified(changes) {
+export function portableLines(text, pairs) {
+  return text.split('\n').map((line) => {
+    if (!line.trim() || !parses(line)) return line;
+    const next = portableText(line, pairs);
+    return parses(next) ? next : line;
+  }).join('\n');
+}
+
+/**
+ * Replaces files together, all or none. Every new text is checked before any file is written; the old bytes (or
+ * that the file was not there) are kept until every file is written and read back, and on any error every file is
+ * put back as it was.
+ */
+function replaceAll(changes) {
+  for (const { file, text, json } of changes) if (json && !parses(text)) throw new Error(`${file} would not read back as JSON`);
   const done = [];
   try {
     for (const { file, text } of changes) {
-      // A JSON file, or a log whose every line is JSON: what does not read back as JSON is not written.
-      if (file.endsWith('.jsonl')) text.split('\n').filter((l) => l.trim()).forEach((l) => JSON.parse(l));
-      else JSON.parse(text);
-      done.push({ file, old: fs.readFileSync(file) });
+      done.push({ file, old: fs.existsSync(file) ? fs.readFileSync(file) : null });
       writeFileAtomic(file, text);
       if (fs.readFileSync(file, 'utf8') !== text) throw new Error(`${file} did not read back as written`);
     }
   } catch (error) {
-    for (const { file, old } of done.reverse()) writeFileAtomic(file, old);
+    for (const { file, old } of done.reverse()) {
+      if (old === null) fs.rmSync(file, { force: true });
+      else writeFileAtomic(file, old);
+    }
     throw error;
   }
 }
@@ -251,29 +267,38 @@ export function migrateProject(dir) {
     const at = new Date().toISOString();
     const { settings: after, local } = splitFolders(root, before);
     const pairs = knownPaths(root, before, local);
-    // Records, logs and metrics first; playout.json last, so a stop half way leaves a version 1 project to move again.
+    // Every new text is made first; then all of them are written in one replace, playout.json last, or none is.
+    const changes = [];
     for (const { id, files } of featureFiles(root)) {
-      const changes = files.map((file) => ({ file, before: fs.readFileSync(file, 'utf8') }))
-        .map((c) => ({ ...c, text: portableText(c.before, pairs) })).filter((c) => c.text !== c.before);
-      if (!changes.length) continue;
+      refreshProjectLock(root);
+      const edits = files.map((file) => ({ file, before: fs.readFileSync(file, 'utf8') }))
+        .map((c) => ({ ...c, text: c.file.endsWith('.jsonl') ? portableLines(c.before, pairs) : parses(c.before) ? portableText(c.before, pairs) : c.before }))
+        .map((c) => ({ ...c, json: !c.file.endsWith('.jsonl') && parses(c.before) }))
+        .filter((c) => c.text !== c.before);
+      if (!edits.length) continue;
       const log = path.join(dot(root), 'features', id, 'log.jsonl');
-      const logged = changes.find((c) => c.file === log) ?? { file: log, text: readText(log) ?? '' };
-      const line = `${JSON.stringify({ at, by: 'playout', seat: 'agent', op: 'migrate', args: { v: SETTINGS_VERSION, files: changes.length } })}\n`;
+      const logged = edits.find((c) => c.file === log) ?? { file: log, before: readText(log) ?? '', text: readText(log) ?? '' };
+      const line = `${JSON.stringify({ at, by: 'playout', seat: 'agent', op: 'migrate', args: { v: SETTINGS_VERSION, files: edits.length } })}\n`;
+      // A log whose last line was cut off gets the move's line on a line of its own; the cut line stays as it is.
       logged.text = `${logged.text}${logged.text && !logged.text.endsWith('\n') ? '\n' : ''}${line}`;
-      if (!fs.existsSync(log)) fs.writeFileSync(log, '');
-      replaceVerified([...changes.filter((c) => c !== logged), logged]);
+      changes.push(...edits.filter((c) => c !== logged), logged);
     }
-    if (Object.keys(local).length) writeLocalFolders(root, local);
+    if (Object.keys(local).length) {
+      let value = {};
+      try { value = JSON.parse(readText(path.join(dot(root), LOCAL)) ?? '{}') ?? {}; } catch { /* rewritten */ }
+      changes.push({ file: path.join(dot(root), LOCAL), text: `${JSON.stringify({ ...value, v: 1, folders: local }, null, 2)}\n`, json: true });
+    }
     const next = movedSettingsText(text, before, after);
-    JSON.parse(next);
-    commitMigration(root, {
+    changes.push(migrationLedger(root, {
       settings: next,
-      rewrite: (log) => portableText(log, pairs),
+      rewrite: (log) => portableLines(log, pairs),
       changes: storedFolders(before).map((f, i) => ({ f, to: storedFolders(after)[i] }))
         .filter(({ f, to }) => f.path !== (to?.path ?? ''))
         .map(({ f, to }) => ({ file: 'playout.json', path: `/folders/${labelOf(f, root)}`, before: portableText(f.path, pairs), after: to?.path ?? 'kept on this Mac' })),
       at,
-    });
+    }));
+    changes.push({ file: settingsFile, text: next, json: true });
+    replaceAll(changes);
     return { moved: true, local: Object.keys(local) };
   });
 }
