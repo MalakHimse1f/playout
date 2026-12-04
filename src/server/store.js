@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+import { canReadCode } from '../core/discovery.js';
 import { labelOf, storedFolders } from '../core/folders.js';
 import { TEMPLATE_PATH } from '../core/validate.js';
 import { commitSettings, historicalAllowance, prepareSettingsWrite, recoverSettings, settingsRevision } from './settings-log.js';
@@ -132,7 +133,12 @@ export function listProjects() {
   return readJson(registryFile(), { projects: [] }).projects;
 }
 
-export function defaultSettings({ name, kit = null, targets = ['iphone'], folders = [] } = {}) {
+export function defaultSettings({ name, kit = null, targets = ['iphone'], folders = [], providers = [] } = {}) {
+  const available = providers.filter(({ id, available }) => available && (!folders.length || canReadCode(id)));
+  const selected = ['claude', 'codex', 'antigravity'].find((id) => available.some((entry) => entry.id === id)) ?? available[0]?.id;
+  const routing = selected && selected !== 'claude'
+    ? { default: { provider: selected } }
+    : { default: { provider: 'claude', model: 'sonnet', effort: 'medium' }, build: { model: 'haiku' } };
   return {
     v: 1,
     name,
@@ -153,8 +159,7 @@ export function defaultSettings({ name, kit = null, targets = ['iphone'], folder
       backers: ['product', 'engineering'],
     },
     research: 'recall',
-    // The best combination the measured attempts found: a mid-size model plans, a small one builds one work order per call.
-    routing: { default: { provider: 'claude', model: 'sonnet', effort: 'medium' }, build: { model: 'haiku' } },
+    routing,
     checks: {},
   };
 }
@@ -170,7 +175,7 @@ const defaultText = (file, name) =>
  * `folders` ([{ label, path }], full paths) are the code folders it starts with; the one that is `dir` is kept as ".".
  * With a `dir` and no `folders`, `dir` is its one folder, labeled with its name.
  * @param {string|null} dir
- * @param {{ name?: string, kit?: string|null, targets?: Array<string|object>, folders?: Array<{ label: string, path: string }> }} [settings] `kit: null` is no component kit
+ * @param {{ name?: string, kit?: string|null, targets?: Array<string|object>, folders?: Array<{ label: string, path: string }>, providers?: Array<{ id: string, available: boolean }> }} [settings] `kit: null` is no component kit
  * @returns the project, with `outcome`: 'created', or 'opened an existing project' when there was a playout.json
  *   already (the folder's, or that of a folderless project of the same name), whose name, kit and targets stand
  */

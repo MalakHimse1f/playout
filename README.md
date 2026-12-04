@@ -98,7 +98,7 @@ Know what you are sharing:
 - Changing a project's settings, its two project files (`PROJECT.md`, `AGENTS.md`) and its set-up is yours alone too, whatever seat a visitor picks: a project's check commands are shell commands that run on your machine.
 - It is meant for people you trust on a network you trust. Do not put it on the open internet. If you tunnel it, anyone with the link and key is a visitor.
 
-To give someone their own copy, run `npm run package:portable` from a Playout checkout and share `Playout.zip` with them. The archive comes from the latest commit and contains the launchers and runtime. Each person uses their own agent sign-ins. Their project list lives in `~/.playout`, and each project's work lives in its `.playout/` directory, so they can install a newer copy in a separate folder and launch it there. For a prototype review, send the standalone HTML and matching spec from Spec.
+To give someone their own copy, run `npm run package:portable` from a Playout checkout and share `Playout.zip` with them. The archive comes from the latest commit and contains the launchers and runtime. Each person uses their own agent sign-ins. Their project list lives in `~/.playout`, and each project's work lives in its `.playout/` directory, so they can extract a newer copy in a separate folder. Stop the old copy before launching the new one. For a prototype review, send the standalone HTML and matching spec from Spec.
 
 ## How agents are run
 
@@ -106,7 +106,7 @@ To give someone their own copy, run `npm run package:portable` from a Playout ch
 - Claude Code build runs are held to the project folder by its permission rules, not by an operating-system sandbox. Codex runs without network during code exploration. Its read-only sandbox can read files outside the project. Antigravity approves commands inside the project folder.
 - Research runs from the model's memory unless the project sets `"research": "web"` in `playout.json`. From memory, findings are marked as assumed, and the spec says so.
 - Web research is off unless the project turns it on, and works only where the step runs on Claude Code, with web search and web fetch and no access to files. It sends out the search queries the agent writes from the brief and the other project text it is given, and requests the pages it opens.
-- A new project plans with Sonnet at medium effort and builds with Haiku. That is the best combination of completeness and speed the measured attempts found. Change the agent and model of any stage in the project's settings. If you move the default to Codex or Gemini, builds move with it: Haiku does not follow.
+- New projects choose an installed agent. With Claude Code installed, the default is Sonnet for planning and Haiku for builds. A Codex-only installation starts with Codex and uses its configured model. Change the agent and model of any stage under **Agents and models** in project settings.
 - Work orders are built one per call. With `"group": 3` under `routing.build` in `playout.json`, three orders in a row share one call: the agent starts cold less often and takes screenshots once per call, and one open question leaves all three orders open.
 - Every run is recorded with its time and tokens, and with its cost when the provider reports one.
 - A first reply that fails its checks is kept in the feature folder under `replies/`, so you can see what the agent wrote before the repair.
@@ -145,6 +145,8 @@ docs/ARCHITECTURE.md  the contracts between the parts
 Playout keeps its own small files (the list of projects, the seats people picked, and `providers.json` if you add agents of your own) in `~/.playout`. Set `PLAYOUT_HOME` to keep them somewhere else.
 
 ## Tests
+
+From a source checkout, run the test suite.
 
 ```
 node --test

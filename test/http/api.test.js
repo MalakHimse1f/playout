@@ -114,6 +114,24 @@ test('adding a project says whether it was created or one that is there was open
   assert.equal((await add({ name: 'Bad', kit: '' })).status, 400);
 });
 
+test('a Codex-only install starts new projects on Codex and keeps routing on reopen', async (t) => {
+  useHome(t);
+  const providers = [
+    { id: 'claude', available: false },
+    { id: 'codex', available: true },
+  ];
+  const server = await serve(t, { deps: { detectProviders: async () => providers } });
+  const body = { name: 'Solo with Codex' };
+  const added = await call(server, 'POST', '/api/projects', { body });
+  assert.equal(added.status, 200, added.text);
+  assert.deepEqual(added.json.settings.routing, { default: { provider: 'codex' } });
+  providers[0].available = true;
+  const reopened = await call(server, 'POST', '/api/projects', { body });
+  assert.deepEqual(reopened.json.settings.routing, added.json.settings.routing);
+  const second = await call(server, 'POST', '/api/projects', { body: { name: 'Both agents' } });
+  assert.equal(second.json.settings.routing.default.provider, 'claude');
+});
+
 test('a project that cannot be added is refused', async (t) => {
   const server = await serve(t);
   const dir = tempDir(t);

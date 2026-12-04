@@ -115,10 +115,11 @@ const COMMANDS = {
   '': (args, values) => serve(args, { ...values, open: true }),
   serve,
 
-  init(args, values) {
+  async init(args, values) {
     if (!args[0] && !values.name) throw new UsageError('missing <dir> (or --name for a project without a repository)');
     const existed = args[0] && fs.existsSync(path.join(args[0], '.playout', 'playout.json'));
-    const project = addProject(args[0], { name: values.name, kit: values.kit, targets: parseTargets(values.targets) });
+    const providers = await (await useDetect({}))();
+    const project = addProject(args[0], { name: values.name, kit: values.kit, targets: parseTargets(values.targets), providers });
     const note = existed ? 'kept the existing .playout/ files; edit playout.json to change them' : 'next: describe the product in .playout/PROJECT.md';
     return { ok: true, data: { dir: project.dir, name: project.name }, lines: [`${project.name}: ${project.dir}`, note] };
   },

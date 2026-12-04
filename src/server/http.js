@@ -318,7 +318,7 @@ function newFolders(body) {
   return folders;
 }
 
-function newProject(body) {
+async function newProject(body, detect) {
   const { name, kit } = body;
   if (!isText(name) || name.length > 80) throw bad('Give the project a name of up to 80 characters.');
   const folders = newFolders(body);
@@ -327,9 +327,10 @@ function newProject(body) {
   const make = folders.filter((f) => folderToMake(f.path, told(f.path)));
   if (kit !== undefined && kit !== null && !(typeof kit === 'string' && KIT.test(kit))) throw bad('"kit" must be the name of a kit, or null for none.');
   const targets = targetsFrom(body.targets);
+  const providers = await detect();
   for (const f of make) makeFolder(f.path); // last, so that a refused request leaves nothing behind
   const dir = folders[0]?.path ?? null;
-  return addProject(dir, { name: name.trim(), ...(kit !== undefined ? { kit } : {}), ...(targets ? { targets } : {}), ...(body.folders ? { folders } : {}) });
+  return addProject(dir, { name: name.trim(), providers, ...(kit !== undefined ? { kit } : {}), ...(targets ? { targets } : {}), ...(body.folders ? { folders } : {}) });
 }
 
 const isEdit = (c) => isObject(c) && PROJECT_FILES.includes(c.file) && typeof c.replace === 'string' && (c.find === undefined || (typeof c.find === 'string' && c.find !== ''));
@@ -1263,8 +1264,8 @@ function createApp({ share, deps }) {
 
     projects: () => listProjects().map(projectSummary),
 
-    addProject({ body }) {
-      const { dir, outcome } = newProject(body);
+    async addProject({ body }) {
+      const { dir, outcome } = await newProject(body, detect);
       return { ...projectDetail(dir), outcome };
     },
 
