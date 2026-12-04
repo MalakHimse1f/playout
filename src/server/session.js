@@ -34,6 +34,7 @@ export const PERMISSIONS = {
   op: 'visitor', // comment, back, choose: record.js then rules by seat
   ask: 'visitor',
   draft: 'visitor',
+  estimate: 'visitor', // the price of an answer in own words, as a draft prices a version
   'job.stop': 'visitor', // a visitor only the jobs they started
   'op.order-state': 'owner',
   'project.add': 'owner',

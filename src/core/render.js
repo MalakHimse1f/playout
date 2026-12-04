@@ -93,7 +93,7 @@ export const fill = (template, context) => print(parse(template), [context]);
 // ---------- a template that prints raw records ----------
 
 const SENTENCES = ['given', 'when', 'then', 'givenClause', 'whenClause', 'thenClause'];
-const CHOSEN = ['choice', 'cost', 'range', 'reason', 'tradeoff', 'setAside', 'by', 'on', 'fullName'];
+const CHOSEN = ['choice', 'cost', 'range', 'reason', 'tradeoff', 'setAside', 'by', 'on', 'fullName', 'note'];
 const COMMENT = ['author', 'on', 'text', 'outcome', 'backers'];
 
 /**
@@ -260,11 +260,13 @@ function scenarioView(record, project, scenario, n) {
     standIn: Boolean(full),
     fullName: full?.name ?? '',
     ...sentences(scenario),
-    choice: option.name,
+    choice: option.own ? 'an answer in their own words' : option.name,
     ...priced(project, scenario),
+    ...(option.own && !scenario.cost.by ? { range: option.estimated ? `estimated by an agent${scenario.cost.lo === scenario.cost.hi ? '' : `, ${priced(project, scenario).range}`}` : 'not estimated yet' } : {}),
     reason: decision.proposed === option.id ? oneLine(decision.reason) : '',
-    tradeoff: oneLine(option.tradeoff),
-    setAside: names(decision.options.filter((o) => o !== option && o.id !== scenario.standIn)),
+    tradeoff: oneLine(option.own && !option.estimated ? 'Not estimated yet.' : option.tradeoff),
+    note: scenario.note ? oneLine(scenario.note) : '',
+    setAside: names(decision.options.filter((o) => o.id !== option.id && o.id !== scenario.standIn)),
     by: choice?.by ?? '',
     on: choice ? day(choice.at) : '',
     states: scenario.states.map((s) => ({ state: capitalize(s.s), text: oneLine(s.text), ...(s.how === 'na' ? { na: true } : {}) })),

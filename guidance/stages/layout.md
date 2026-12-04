@@ -5,6 +5,7 @@ The decisions are made. Draw every screen of the slice, for every target and sta
 ## You are given
 - The brief.
 - `scenarios`: the scenarios of slice 1, decided and by convention: Given, When, Then, and the chosen option's wireframe where there is one.
+  A scenario with `own: true` was answered in product's own words: its Then is their text and it has no wireframe. Draw it from that text alone, never from a proposed option of the same decision. When it has `states_change`, the answer adds or drops a moment the proposed options had: draw what it adds, leave out what it drops, and say so in `notes`. A `note` on a scenario is product's remark on the choice: follow it where it says what to draw.
 - `settled`: the plain rules convention answers.
 - `states`: each target and state to draw, with its size class and the platform rules that apply to it.
 - `catalog`: component evidence from the project.

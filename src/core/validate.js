@@ -867,8 +867,27 @@ function setup(report, out) {
   });
 }
 
-const CHECKS = { ground, research, facts, decisions, layout, plan, build, review, ask, draft, setup };
-const WRITTEN = ['ground', 'research', 'facts', 'decisions', 'layout', 'plan', 'ask', 'draft'];
+// An estimate of an answer in own words: an option's price, trade-off, states and flags, without its words.
+function estimate(report, out, ctx) {
+  checkCost(report, out.cost, 'cost');
+  if (out.needs_eng && out.cost.hi <= out.cost.lo) report('cost.hi', 'needs_eng is true, so give a range: hi above lo');
+  checkLength(report, out.tradeoff, 15, 'tradeoff');
+  const signoff = ctx.project?.playbook?.signoff;
+  out.flags.forEach((flag, i) => {
+    if (signoff && !signoff.includes(flag)) report(`flags[${i}]`, `"${flag}" is not a sign-off area of this project; remove it`);
+  });
+  uniqueIds(report, out.states, 'states', 's');
+  for (const state of ctx.project?.playbook?.required_states ?? []) {
+    if (!out.states.some((fill) => fill.s === state)) report('states', `add the "${state}" state: how "then", "convention" or "na", with the reason in text`);
+  }
+  out.states.forEach((fill, i) => {
+    if (!fill.text.trim()) report(`states[${i}].text`, 'say what the user sees, which convention covers it, or why it does not apply');
+    checkLength(report, fill.text, fill.how === 'na' ? 6 : 12, `states[${i}].text`);
+  });
+}
+
+const CHECKS = { ground, research, facts, decisions, layout, plan, build, review, ask, draft, setup, estimate };
+const WRITTEN = ['ground', 'research', 'facts', 'decisions', 'layout', 'plan', 'ask', 'draft', 'estimate'];
 
 /**
  * Everything wrong with a stage output beyond its shape. An output of the wrong shape returns the

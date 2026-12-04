@@ -77,7 +77,11 @@ A project is any folder with a `.playout/` folder in it. The registry of known p
   stage: { ground, research, facts, decisions, layout, plan },   // validated stage outputs (shapes.js), each optional
   layoutFor?,                                  // short hash of slice 1's scenario ids and chosen options when the layout was drawn
   facts:   { [factId]: { answer, by, at, state } },              // state: 'confirmed' | 'asked' | 'assumed'
-  choices: { [decisionId]: { option, by, at } },
+  choices: { [decisionId]: { option, by, at, note? } },   // note: a few words that travel with the choice; option 'own': the answer in own words
+  own?:    { [decisionId]: { text, by, seat, at, estimate? } },   // an answer in the person's own words (at most 2000 characters);
+                                                 // estimate: { for, cost, tradeoff, states, states_change, flags, needs_eng, by, at },
+                                                 // counted only while `for` equals text. Shown everywhere as option 'own' of its decision.
+                                                 // The shape is written down once, at the top of record.js's own-words section
   slice:   { [decisionId]: 1 | 2 },            // absent = 1
   thin:    { [decisionId]: true },             // cut to the thin option in slice 1; the chosen option waits in slice 2
   prices:  { ["<decision>/<option>" | "<settled line>"]: { n, by, at, why } },   // an engineer's correction; a key without "/" is a scenario by convention's
@@ -138,7 +142,13 @@ applyStage(record, stageName, output, who?, from?)   // stores output; clears ch
                                                  // from: the record the agent was given (default: record); a layout notes its choices
 confirmFact(record, factId, answerId, who)       // who = { by, seat }
 askFact(record, factId, answerId, who)           // an answer that needs engineering
-choose(record, decisionId, optionId, who)
+choose(record, decisionId, optionId, who, note?)            // note: '' removes it
+writeOwn(record, decisionId, text, was, who, seen?)   // answers in own words and chooses it; was: the words the person started
+                                                 // from ('' for none), seen: the option chosen then ('' for none). Refused when
+                                                 // someone saved other words or chose another option meanwhile. Product seat only
+clearOwn(record, decisionId, who)                // removes it; when it was the choice, the decision is open again
+noteChoice(record, decisionId, note, who, option?)   // option: the one the note was written for; refused when another is chosen now
+estimateOwn(record, decisionId, estimate, who)   // an agent's estimate of the words in estimate.for; unestimated(record) lists the rest
 setSlice(record, decisionId, 1 | 2, who)         // dependents follow their parent to slice 2; refused when that would move a
                                                  // `must` decision (mustStay(record, id) says why; a cut version is held to it too)
 setThin(record, decisionId, boolean, who)
@@ -247,6 +257,10 @@ runStage(ctx, stageName)       // prompt → runAgent → parse → validate →
                                // A first reply that fails its checks is kept as `features/<id>/replies/<step>.txt`, the last one per step.
 // pipeline.js
 runPipeline(ctx, { from, to, auto })    // auto: confirm proposed answers, choose proposed options, apply fitCut
+                                        // before any stage after decisions, answers in own words are estimated (stage 'estimate');
+                                        // auto never chooses or writes one
+// estimate.js
+estimateOwnAnswers(ctx)                 // one `estimate` call per unestimated answer in own words, routed like `decisions`
 createFeature(projectDir, { brief, title, id, size, targets, who })   // who = { by, seat }: logged as the creator; default Playout itself
                                                  // targets: the project targets the feature ships to, chosen with the brief
                                                  // (logged as `set-targets`); left out, it starts with every one
@@ -315,6 +329,8 @@ playout init <dir> [--name N] [--kit K] [--targets a/b,c/d]
 playout projects
 playout new <dir> --brief <file|text> [--title T] [--id ID]
 playout run <dir> <feature> [--from S] [--to S] [--auto] [--config routing.json]
+playout choose <dir> <feature> <decision> <option> [--note T]    choose a proposed option, as product
+playout choose <dir> <feature> <decision> --own <file|text>      answer in own words, as product; run estimates it
 playout build <dir> <feature> [--order <id>]... [--config routing.json] [--all]   --order: only these; --all: a person's too
 playout review <dir> <feature>
 playout export <dir> <feature>
@@ -449,6 +465,9 @@ POST /api/projects/:p/features/:f/op          { op, args } → { record }       
 POST /api/projects/:p/features/:f/run         { stage } | { from, to } | { auto: true } → { job }
                                               409 without `auto`: a `layout` or `plan` run (or a range that starts at one)
                                               while a fact is unconfirmed or a decision of slice 1 unchosen
+POST /api/projects/:p/features/:f/estimate    {} → { job }                                 an agent estimates the answers in own words
+                                              not yet estimated; 409 when there are none. Also started by itself after
+                                              `writeOwn`, `choose` and `restore` when one is unestimated and no job runs
 POST /api/projects/:p/features/:f/ask         { question } → { job }
 POST /api/projects/:p/features/:f/draft       { comment, answer? } → { job }               409 when no version could be put on the
                                               comment (it is settled, or about a line settled by convention or no decision)
@@ -476,7 +495,7 @@ GET  /api/share                               { on, url?, seats: [{ id, name, se
 POST /api/share                               { on: false } | { remove: id } → the same      turn sharing off, or remove one visitor
 GET  /api/events?project=:p&feature=:f        server-sent events
 ```
-`op` is the name of a `record.js` operation (`confirmFact`, `choose`, `setSlice`, `comment`, `back`, `settle`, `handOff`, …) and `args` its arguments after the record, without `who`. The server adds `who` and, for `handOff` and `grantException`, the project settings. A person in the `lead` seat acts in the seat the operation needs, and the log line says `via: "lead"`; backing a version is the exception, since which seat backs is the point of it. A refused operation (wrong seat, ruled out, facts not confirmed) is a 409 with the reason. `reprice` takes `[decision, option, n, why]`, or `[settledLine, null, n, why]` for a scenario by convention.
+`op` is the name of a `record.js` operation (`confirmFact`, `choose`, `setSlice`, `comment`, `back`, `settle`, `handOff`, …) and `args` its arguments after the record, without `who`. The server adds `who` and, for `handOff` and `grantException`, the project settings. A person in the `lead` seat acts in the seat the operation needs, and the log line says `via: "lead"`; backing a version is the exception, since which seat backs is the point of it. A refused operation (wrong seat, ruled out, facts not confirmed) is a 409 with the reason. `reprice` takes `[decision, option, n, why]`, or `[settledLine, null, n, why]` for a scenario by convention. `choose` takes `[decision, option, note?]`, `writeOwn` `[decision, text, was?, seen?]`, `clearOwn` `[decision]` and `noteChoice` `[decision, note, option?]`.
 
 Server-sent events
 ```

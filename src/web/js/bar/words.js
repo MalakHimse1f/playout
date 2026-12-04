@@ -36,7 +36,11 @@ export function logWords(line, record, settings = {}) {
     run: () => `${args.ok === false ? 'A run failed at' : 'Ran'} ${args.stage}`,
     'confirm-fact': () => `${line.seat === 'agent' ? 'Assumed' : 'Confirmed'} ${answer()}${undone}`,
     'ask-fact': () => `Asked engineering to price ${answer()}${undone}`,
-    choose: () => `Chose ${quote(optionOf(args.decision, args.option))} for ${quote(title(args.decision))}${undone}`,
+    choose: () => `Chose ${quote(optionOf(args.decision, args.option))} for ${quote(title(args.decision))}${args.note ? `, noting ${quote(args.note)}` : ''}${undone}`,
+    'write-own': () => `Answered ${quote(title(args.decision))} in own words: ${quote(R.ownName(args.text ?? ''))}${undone}`,
+    'clear-own': () => `Removed the answer in own words to ${quote(title(args.decision))}${args.chosen ? ', so it is open again' : ''}`,
+    'note-choice': () => (args.note ? `Noted on ${quote(optionOf(args.decision, args.option))} for ${quote(title(args.decision))}: ${quote(args.note)}` : `Removed the note on ${quote(title(args.decision))}`),
+    'estimate-own': () => `Estimated the answer in own words to ${quote(title(args.decision))} at ${long(args.n, settings.unit)}`,
     'set-slice': () => `Moved ${quote(title(args.decision))} to slice ${args.slice}${args.with?.length ? `, with ${plural(args.with.length, 'dependent')}` : ''}`,
     'set-thin': () => (args.thin ? `Shipped ${quote(title(args.decision))} thin first` : `Stopped shipping ${quote(title(args.decision))} thin`),
     reprice: () => `Priced ${quote(args.scenario ? lineName(args.scenario) : optionOf(args.decision, args.option))} at ${long(args.n, settings.unit)}: ${args.why}`,
@@ -83,5 +87,5 @@ export function logWords(line, record, settings = {}) {
 }
 
 /** Whether a line changed the choices or cuts: the points of the log there is something to restore to. */
-export const isPoint = (line) => ['choose', 'set-slice', 'set-thin', 'settle', 'restore'].includes(line.op)
+export const isPoint = (line) => ['choose', 'write-own', 'clear-own', 'set-slice', 'set-thin', 'settle', 'restore'].includes(line.op)
   || (['confirm-fact', 'ask-fact'].includes(line.op) && Boolean(line.args?.undone?.length));

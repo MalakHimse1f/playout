@@ -56,7 +56,7 @@ After making your choices, draw the first layout and open **Try the prototype** 
 |---|---|---|
 | Brief | You say what you want, the way you would to an agent. | You |
 | Research | Agents read the project and the brief. Every line says how it is known: read, stated or assumed. | Nobody yet |
-| Decide | Facts first, then each decision with two or three priced, drawn options. | Product. Engineering prices and signs off. |
+| Decide | Facts first, then each decision with two or three priced, drawn options. None fits? Write your own answer: an agent estimates it and Layout draws it. A choice can carry a short note. | Product. Engineering prices and signs off. |
 | Scope | Choices add up against the allowance. What does not fit waits in slice 2, already decided. | Product, with engineering |
 | Layout | The slice on every device and state. | Product, design |
 | Spec | One slice in your template, with a ready check. Hand-off and acceptance. | Product hands off, engineering accepts |
@@ -74,6 +74,8 @@ playout init <dir> [--name N] [--kit K] [--targets iphone/portrait,duo/closed]
 playout projects
 playout new <dir> --brief <file|text> [--title T] [--id ID]
 playout run <dir> <feature> [--from S] [--to S] [--auto] [--config routing.json]
+playout choose <dir> <feature> <decision> <option> [--note T]
+playout choose <dir> <feature> <decision> --own <file|text>
 playout build <dir> <feature> [--order <id>]... [--all]
 playout review <dir> <feature>
 playout export <dir> <feature>
@@ -81,7 +83,7 @@ playout attempt --scaffold <dir> --sample <dir> --out <dir> --config <file> [--i
 playout providers
 ```
 
-`--auto` lets a stand-in confirm the proposed answer to every fact, choose the proposed option at every decision, and apply the smallest cut that fits. It is for unattended runs and measurements, not for product work.
+`--auto` lets a stand-in confirm the proposed answer to every fact, choose the proposed option at every decision, and apply the smallest cut that fits. It is for unattended runs and measurements, not for product work. It never writes an answer of its own: answers in your own words come from `choose --own` or the Decide step, and the next `run` has an agent estimate them before Layout.
 
 ## Sharing
 

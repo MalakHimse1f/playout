@@ -295,6 +295,17 @@ export const STAGES = {
     notes: ['string'],
   },
 
+  // The cost of an answer a person wrote in their own words, estimated as the decisions stage prices an option.
+  estimate: {
+    cost: ['ref', 'Cost'],
+    tradeoff: 'string',
+    states: [['ref', 'StateFill']],
+    states_change: 'string',               // how its states differ from the proposed option's, or '' when they do not
+    flags: [FLAGS],
+    needs_eng: 'boolean',
+    notes: ['string'],
+  },
+
   setup: {
     reply: 'string',
     changes: [{ file: ['enum', 'PROJECT.md', 'AGENTS.md', 'playout.json'], why: 'string', 'find?': 'string', replace: 'string' }],

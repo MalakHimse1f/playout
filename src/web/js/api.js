@@ -63,7 +63,7 @@ const API_BUILTINS = new Set([
   'projects', 'createProject', 'openExample', 'project', 'outcomes', 'sizing', 'projectKits', 'kitRevision',
   'kitDownload', 'proposeKit', 'kitThreads', 'openKitThread', 'kitThread', 'reviewKit',
   'trialKit', 'history', 'writeProjectFile', 'readTemplate', 'writeTemplate', 'setup',
-  'applySetup', 'createFeature', 'feature', 'op', 'run', 'ask', 'draft', 'build', 'buildRepo',
+  'applySetup', 'createFeature', 'feature', 'op', 'run', 'ask', 'draft', 'estimate', 'build', 'buildRepo',
   'review', 'exportFeature', 'fileUrl', 'job', 'stopJob', 'request',
 ]);
 
@@ -136,6 +136,8 @@ export const api = {
   /** extra: { about, agent }: the thing on screen it is about, and the owner's pick of agent (null: the project's). */
   ask: (p, f, question, extra = {}) => post(`${F(p, f)}/ask`, { question, ...extra }),
   draft: (p, f, { comment, answer }) => post(`${F(p, f)}/draft`, { comment, ...(answer ? { answer } : {}) }),
+  /** Prices the answers in own words that have no estimate yet. */
+  estimate: (p, f) => post(`${F(p, f)}/estimate`, {}),
   /** `crew`: { lead?, at_once?, builders? } (docs/BUILD-RULES.md); left out, the project's crew builds. */
   build: (p, f, orders, crew) => post(`${F(p, f)}/build`, { ...(orders ? { orders } : {}), ...(crew ? { crew } : {}) }),
   /** Where a build would put its work: { git, branch, head: { sha, subject }, dirty, problem }. */

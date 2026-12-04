@@ -15,6 +15,7 @@ import { cardBadge, createPins } from '../comments/pins.js';
 import { canvasZoom } from '../zoom.js';
 import { scopeDrawings } from '../comments/steps.js';
 import { repriceDialog } from './decide.js';
+import { api, jobId } from '../api.js';
 import { createScopePictures } from '../scope/picture.js';
 import { overWhy, ruleDetailItems, sliceOneOpenComments, stuckWords } from '../scope/words.js';
 import { allowanceFrom } from '../settings/rules.js';
@@ -288,8 +289,10 @@ export default {
       const sel = ui.sel === d.id;
       const agent = isAgentTime(unit);
       const shippedOpt = d.options.find((o) => o.id === s.option);
-      const cardEst = agent && shippedOpt ? safe(() => R.optionSizing(rec, d, shippedOpt, settings()), null) : null;
-      const cardCostText = cardEst ? `${formatOptionSize(cardEst.size)} · ${formatMinutes(cardEst.minutes.n, { exact: true })}` : short(s.cost.n, unit);
+      // An answer in own words is priced by an agent after it is written: until then it says so, never a made-up 0.
+      const unpriced = Boolean(shippedOpt?.own && !shippedOpt.estimated && !rec.prices[`${d.id}/${shippedOpt.id}`]);
+      const cardEst = agent && shippedOpt && !unpriced ? safe(() => R.optionSizing(rec, d, shippedOpt, settings()), null) : null;
+      const cardCostText = unpriced ? (estimating() ? 'estimating' : 'not priced') : cardEst ? `${formatOptionSize(cardEst.size)} · ${formatMinutes(cardEst.minutes.n, { exact: true })}` : short(s.cost.n, unit);
       if (sel) el.classList.add('is-sel');
       if (c.slice === 1 && c.cut) el.classList.add('cut');
       if (c.full) el.classList.add('full');
@@ -298,6 +301,8 @@ export default {
         h('b.sco-name', d.options.find((o) => o.id === s.option)?.name ?? s.option),
         h('div.sco-tags',
           must ? h('span.tag.ink', { title: 'The feature cannot work without it. It stays in slice 1.' }, 'must') : null,
+          shippedOpt?.own ? h('span.tag', { title: `Written by ${shippedOpt.by}` }, 'own words') : null,
+          shippedOpt?.own && !rec.prices[`${d.id}/${shippedOpt.id}`] ? h(`span.tag${unpriced ? '.ink' : ''}`, { title: unpriced ? 'An agent prices it as it prices an option. Until then it adds nothing to the total.' : 'An agent estimated it from the words, as it prices an option.' }, unpriced ? (estimating() ? 'estimating' : 'not estimated yet') : 'estimate') : null,
           thin && c.slice === 1 ? h('span.tag', `thin for now: ${chosen?.name} waits`) : null,
           c.full ? h('span.tag', `waits for slice 2. ${thinOpt?.name} ships first`) : null,
           followed ? h('span.tag', 'follows its parent') : null,
@@ -648,6 +653,16 @@ export default {
       ];
     }
 
+    const estimating = () => S().job?.state === 'running' && S().job.stage === 'estimate';
+    const unpricedOwn = (d, o) => Boolean(o?.own && !o.estimated && !view().record.prices[`${d.id}/${o.id}`]);
+    async function estimateNow() {
+      try {
+        if (jobId(await api.estimate(frame.projectId, frame.featureId))) toast('Estimating. The price lands on the card.');
+      } catch (error) {
+        toast(error.message, { quiet: error.refused });
+      }
+    }
+
     function cardInspector(d) {
       const v = view();
       const rec = v.record;
@@ -675,11 +690,14 @@ export default {
               const shipEst = agent && ships ? safe(() => R.optionSizing(rec, d, ships, settings()), null) : null;
               const chosenEst = agent && thin && chosen ? safe(() => R.optionSizing(rec, d, chosen, settings()), null) : null;
               return [
-                h('li', h('b', ships?.name), h('em', shipEst ? `${formatOptionSize(shipEst.size)} · ${formatMinutes(shipEst.minutes.n, { exact: true })}` : short(cost(ships)?.n, unit)), h('small', [shipEst ? formatTokenRange(shipEst.tokens) : null, cost(ships)?.basis].filter(Boolean).join(' · '))),
+                unpricedOwn(d, ships)
+                  ? h('li', h('b', ships.name), h('em', estimating() ? 'estimating' : 'not priced'), h('small', estimating() ? 'An agent is estimating it from the words now.' : 'Not estimated yet. It adds nothing to the total until it is.'))
+                  : h('li', h('b', ships?.name), h('em', shipEst ? `${formatOptionSize(shipEst.size)} · ${formatMinutes(shipEst.minutes.n, { exact: true })}` : short(cost(ships)?.n, unit)), h('small', [shipEst ? formatTokenRange(shipEst.tokens) : null, ships?.own ? 'an estimate from the words' : null, cost(ships)?.basis].filter(Boolean).join(' · '))),
                 thin ? h('li.wait', h('b', `${chosen.name}, in slice 2`), h('em', chosenEst ? `${formatOptionSize(chosenEst.size)} · ${formatMinutes(chosenEst.minutes.n, { exact: true })}` : short(cost(chosen)?.n, unit)), h('small', 'Built on the thin one later.')) : null,
               ];
             })()),
-          d.must ? h('p', 'Must decide: it stays in slice 1.') : null),
+          d.must ? h('p', 'Must decide: it stays in slice 1.') : null,
+          unpricedOwn(d, ships) && !estimating() ? h('button.btn.sm', { type: 'button', style: { marginTop: '8px' }, onclick: estimateNow }, 'Estimate now') : null),
         h('div.sec', { style: { '--d': 2 } }, h('h4', 'Move it'),
           why ? h('p.dc-note', `${why} A move goes in as a version on its comment.`) : null,
           h('div.sco-mv',
@@ -687,8 +705,8 @@ export default {
             slice === 1 && thinOpt && thinOpt.id !== chosen.id ? h('button.btn.sm', { type: 'button', class: { on: thin }, onclick: () => setThin(d.id, !thin) }, thin ? `Ship ${chosen.name}` : `Ship ${thinOpt.name} first`) : null,
             h('button.btn.sm.quiet', { type: 'button', onclick: () => frame.go('decide') }, 'Change the choice'))),
         isEng() ? h('div.sec', { style: { '--d': 3 } }, h('h4', 'Price'),
-          h('p', rec.prices[`${d.id}/${ships.id}`] ? `Corrected by ${rec.prices[`${d.id}/${ships.id}`].by}: ${rec.prices[`${d.id}/${ships.id}`].why}` : 'Estimated by the agent.'),
-          h('button.btn.sm', { type: 'button', style: { marginTop: '8px' }, onclick: () => repriceDialog(actions, d, ships, cost(ships), unit) }, `Correct the price of ${ships.name}`)) : null,
+          h('p', rec.prices[`${d.id}/${ships.id}`] ? `Corrected by ${rec.prices[`${d.id}/${ships.id}`].by}: ${rec.prices[`${d.id}/${ships.id}`].why}` : ships.own ? 'Product answered in their own words; an agent estimated the cost from them.' : 'Estimated by the agent.'),
+          h('button.btn.sm', { type: 'button', style: { marginTop: '8px' }, onclick: () => repriceDialog(actions, d, ships, cost(ships), unit) }, ships.own ? 'Correct the estimate' : `Correct the price of ${ships.name}`)) : null,
         h('div.sec', { style: { '--d': 4 } }, h('h4', threads.length ? `Comments (${openOnes(threads).length} open)` : 'Comments'),
           threads.length ? h('div.dc-tl', threads.map((c) => h('button.dc-tli', { type: 'button', onclick: () => { ui.thread = c.id; paintRight(); } }, h('b', c.text), h('span', `${c.author} · ${stateWord(c).toLowerCase()}`)))) : h('p', 'None.'),
           h('button.btn.sm', { type: 'button', style: { marginTop: '10px' }, onclick: async () => { const id = await compose(actions, { on: { kind: 'scope', ref: d.id }, about: d.title, kind: 'scope' }); if (id) { ui.thread = id; paintRight(); } } }, icon('plus'), 'Comment')),

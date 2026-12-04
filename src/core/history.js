@@ -3,7 +3,7 @@
 // { record, log } like the operations of record.js, and refuses with the same Refused.
 
 import {
-  Refused, allDecisions, exceptionFor, locked, optionView, path, settingsForSlice, sliceOf, specVersion,
+  OWN, Refused, allDecisions, exceptionFor, locked, optionView, path, settingsForSlice, sliceOf, specVersion,
   standsOn, thinOption, totals,
 } from './record.js';
 
@@ -18,9 +18,26 @@ function step(record, at, line) {
   const { op, args = {} } = line;
   const drop = (id) => { delete at.choices[id]; delete at.thin[id]; };
   if (op === 'choose') {
-    if (at.choices[args.decision]?.option !== args.option) delete at.thin[args.decision];
-    at.choices[args.decision] = { option: args.option, by: line.by, at: line.at };
+    const before = at.choices[args.decision];
+    if (before?.option !== args.option) delete at.thin[args.decision];
+    const note = args.note ?? (before?.option === args.option ? before.note : undefined);
+    at.choices[args.decision] = { option: args.option, by: line.by, at: line.at, ...(note ? { note } : {}) };
     (args.undone ?? []).forEach(drop);
+  } else if (op === 'write-own') {
+    if (at.choices[args.decision]?.option !== OWN) delete at.thin[args.decision];
+    at.own[args.decision] = { text: args.text, by: line.by, seat: line.seat, at: line.at };
+    at.choices[args.decision] = { option: OWN, by: line.by, at: line.at };
+    (args.undone ?? []).forEach(drop);
+  } else if (op === 'clear-own') {
+    delete at.own[args.decision];
+    if (at.choices[args.decision]?.option === OWN) drop(args.decision);
+  } else if (op === 'note-choice') {
+    const choice = at.choices[args.decision];
+    if (choice?.option === args.option) {
+      at.choices[args.decision] = { ...choice };
+      if (args.note) at.choices[args.decision].note = args.note;
+      else delete at.choices[args.decision].note;
+    }
   } else if (op === 'confirm-fact' || op === 'ask-fact') {
     (args.undone ?? []).forEach(drop);
   } else if (op === 'set-slice') {
@@ -43,13 +60,23 @@ function step(record, at, line) {
   }
 }
 
+// The answers in own words as they stood: each as written then, with an estimate kept now if it is for those words.
+function ownAt(record, own) {
+  return Object.fromEntries(Object.entries(own).map(([id, then]) => {
+    const now = record.own?.[id];
+    return [id, now?.text === then.text ? now : { ...then, ...(now?.estimate ? { estimate: now.estimate } : {}) }];
+  }));
+}
+
 // Keeps only what still exists in the decisions as they are now, and what the choices before it allow.
 function holding(record, at) {
-  const decisions = allDecisions(record);
+  const own = ownAt(record, at.own);
+  const decisions = allDecisions({ ...record, own });
   const find = (id) => decisions.find((d) => d.id === id);
   const keep = (object, test) => Object.fromEntries(Object.entries(object).filter(([id, value]) => test(id, value)));
   const next = {
     ...record,
+    own: keep(own, (id) => find(id)),
     choices: keep(at.choices, (id, c) => find(id)?.options.some((o) => o.id === c.option)),
     slice: keep(at.slice, (id) => find(id)),
     thin: keep(at.thin, (id) => find(id)),
@@ -73,13 +100,13 @@ function holding(record, at) {
 
 /** The record with its choices and cuts as they stood after line `index` of its log. `log` is every line of it. */
 export function standingAt(record, log, index) {
-  const at = { choices: {}, slice: {}, thin: {} };
+  const at = { choices: {}, slice: {}, thin: {}, own: {} };
   for (const line of log.slice(0, index + 1)) {
     step(record, at, line);
     // a version can rule out what an earlier line chose, and the log does not name what that undid
     if (line.op === 'settle') {
       const kept = holding(record, at);
-      Object.assign(at, { choices: { ...kept.choices }, thin: { ...kept.thin } });
+      Object.assign(at, { choices: { ...kept.choices }, thin: { ...kept.thin }, own: { ...kept.own } });
     }
   }
   return holding(record, at);
@@ -91,6 +118,7 @@ function changedBy(record, next) {
   const leaves = new Set(path(record).filter((d) => record.choices[d.id] && !stays.has(d.id)).map((d) => d.id));
   return allDecisions(record).filter(({ id }) => leaves.has(id)
     || (record.choices[id]?.option ?? null) !== (next.choices[id]?.option ?? null)
+    || (record.choices[id]?.option === OWN && record.own?.[id]?.text !== next.own?.[id]?.text)
     || Boolean(record.thin[id]) !== Boolean(next.thin[id])
     || sliceOf(record, id) !== sliceOf(next, id));
 }
@@ -124,8 +152,9 @@ export function restore(record, log, index, who) {
   const to = standingAt(record, log, index);
   const changed = changedBy(record, to).map((d) => d.id);
   const next = structuredClone(record);
-  const before = { choices: record.choices, slice: record.slice, thin: record.thin };
-  Object.assign(next, structuredClone({ choices: to.choices, slice: to.slice, thin: to.thin }));
+  const before = { choices: record.choices, slice: record.slice, thin: record.thin, ...(record.own ? { own: record.own } : {}) };
+  const own = Object.keys(to.own).length || record.own ? { own: to.own } : {};
+  Object.assign(next, structuredClone({ choices: to.choices, slice: to.slice, thin: to.thin, ...own }));
   const cleared = next.exceptions;
   next.exceptions = [];
   next.updated = who.at;
@@ -134,7 +163,7 @@ export function restore(record, log, index, who) {
     record: next,
     log: entry(who, 'restore', {
       index, point: { at: point.at, by: point.by, op: point.op, args: point.args },
-      to: { choices: next.choices, slice: next.slice, thin: next.thin },
+      to: { choices: next.choices, slice: next.slice, thin: next.thin, ...(next.own ? { own: next.own } : {}) },
       changed, ...(cleared.length ? { cleared } : {}),
     }, before),
   };

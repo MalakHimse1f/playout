@@ -3,8 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 
-import { applyStage, changeConcept, changeDiscovery, conceptDecisionsCurrent, conceptLayoutCurrent, specVersion, targetStates } from '../../src/core/record.js';
-import { openContext } from '../../src/server/stage.js';
+import { applyStage, changeConcept, writeOwn, changeDiscovery, conceptDecisionsCurrent, conceptLayoutCurrent, specVersion, targetStates } from '../../src/core/record.js';
+import { actor, openContext, update } from '../../src/server/stage.js';
 import { runBuild } from '../../src/server/build.js';
 import { createFeature, exportOutputs, runPipeline, stagesBetween } from '../../src/server/pipeline.js';
 import { PREVIOUS_PROTOTYPE_FILE, prototypeRevision } from '../../src/server/prototype.js';
@@ -340,4 +340,25 @@ test('a title read off the brief is its first sentence, else its first line cut 
   const long = 'A sentence that runs well past the eighty characters that a title is allowed to take up in the list. Short.';
   assert.equal(await title(long), 'A sentence that runs well past the eighty characters that a title is allowed to');
   assert.equal(await title('x'.repeat(100)), 'x'.repeat(80));
+});
+
+test('an unattended run prices answers in own words before the layout and never writes one itself', async (t) => {
+  // Priced at 3 the slice adds up to what the stand-in plan's orders say.
+  const { ctx, agent } = await makeFeature(t, { script: { estimate: { ...outputs.estimate, cost: { n: 3, lo: 2, hi: 4, basis: 'one screen state and one rule' } } } });
+  await runPipeline(ctx, { to: 'facts', auto: true });
+  await runPipeline(ctx, { to: 'decisions' });
+  const words = 'Count a week as kept when four days are done.';
+  update(ctx, (record) => writeOwn(record, 'frequency', words, '', actor('Lane', 'product')));
+  // Words left behind on a decision that is open again: --auto still takes a proposed option there.
+  update(ctx, (record) => ({ ...record, own: { ...record.own, history: { text: 'A calendar strip.', ...actor('Lane', 'product') } } }));
+  assert.equal(ctx.record.choices.history, undefined);
+  const result = await runPipeline(ctx, { from: 'layout', auto: true });
+  assert.equal(result.ok, true, JSON.stringify(result.stopped));
+  assert.deepEqual(result.ran.map((r) => r.stage), ['estimate', 'layout', 'plan']);
+  const { record } = ctx;
+  assert.equal(record.own.frequency.estimate.for, words);
+  assert.deepEqual(Object.fromEntries(Object.entries(record.choices).map(([k, c]) => [k, c.option])), { frequency: 'own', missed: 'reset', history: 'list' });
+  assert.ok(agent.calls.find((c) => c.stage === 'estimate').prompt.includes(words));
+  assert.ok(agent.calls.find((c) => c.stage === 'layout').prompt.includes(`"own":true`), 'the layout is told the answer is in own words');
+  assert.ok(agent.calls.find((c) => c.stage === 'plan').prompt.includes(words), 'the plan builds the words');
 });

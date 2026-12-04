@@ -17,7 +17,7 @@ import { toast } from './ui.js';
 /** The record stages in pipeline order, and the playbook step that turns each on (as in src/server/pipeline.js). */
 export const STAGES = ['ground', 'research', 'facts', 'decisions', 'layout', 'plan'];
 const STEP_OF = { research: 'research', facts: 'decide', decisions: 'decide', layout: 'layout', plan: 'backlog' };
-export const STAGE_NAMES = { ground: 'Ground', research: 'Research', facts: 'Facts', decisions: 'Decisions', layout: 'Layout', plan: 'Plan', build: 'Build', review: 'Review', ask: 'Ask', draft: 'Draft', setup: 'Set-up', redraw: 'Redraw' };
+export const STAGE_NAMES = { ground: 'Ground', research: 'Research', facts: 'Facts', decisions: 'Decisions', layout: 'Layout', plan: 'Plan', build: 'Build', review: 'Review', ask: 'Ask', draft: 'Draft', estimate: 'Estimate', setup: 'Set-up', redraw: 'Redraw' };
 
 const initial = {
   me: null,            // { name, seat, owner, share: { on, url? }, version }

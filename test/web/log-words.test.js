@@ -28,5 +28,17 @@ test('each line of the log reads as a sentence that names what it was about', ()
   assert.equal(say('set-targets', { targets: ['iphone', 'duo'], added: ['duo'], removed: [] }), 'Added iPhone Duo to this feature');
   assert.equal(say('ask-target', { target: 'ipad' }), 'Asked engineering to price adding iPad 11-inch');
   assert.equal(say('something-new', {}), 'something-new');
-  assert.deepEqual(['choose', 'set-thin', 'comment', 'sign-off'].map((op) => isPoint({ op, args: {} })), [true, true, false, false]);
+  assert.deepEqual(['choose', 'set-thin', 'comment', 'sign-off', 'write-own', 'clear-own', 'note-choice', 'estimate-own'].map((op) => isPoint({ op, args: {} })), [true, true, false, false, true, true, false, false]);
+});
+
+test('answers in own words and notes read as sentences too', () => {
+  const say = (op, args) => logWords({ op, args, seat: 'product' }, record, { unit: 'd' });
+  const title = record.stage.decisions.decisions[0].title;
+  const option = record.stage.decisions.decisions[0].options[1].name;
+  assert.equal(say('choose', { decision: 'frequency', option: 'weekdays', note: 'Fewer taps.', undone: [] }), `Chose “${option}” for “${title}”, noting “Fewer taps.”`);
+  assert.equal(say('write-own', { decision: 'frequency', text: 'A ring fills toward the weekly goal.\nTap it for the days.', undone: [] }), `Answered “${title}” in own words: “A ring fills toward the weekly goal.”`);
+  assert.equal(say('clear-own', { decision: 'frequency', text: 'x', chosen: true }), `Removed the answer in own words to “${title}”, so it is open again`);
+  assert.equal(say('note-choice', { decision: 'frequency', option: 'weekdays', note: 'Fewer taps.' }), `Noted on “${option}” for “${title}”: “Fewer taps.”`);
+  assert.equal(say('note-choice', { decision: 'frequency', option: 'weekdays', note: '' }), `Removed the note on “${title}”`);
+  assert.match(say('estimate-own', { decision: 'frequency', n: 2, lo: 1.5, hi: 3 }), new RegExp(`^Estimated the answer in own words to “${title}” at 2`));
 });

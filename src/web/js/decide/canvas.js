@@ -11,6 +11,7 @@ import { drawnAction, startingWire } from './scene.js';
 import { draftOptions, settledDraft } from './versions.js';
 import { HOW_NAME, STATE_NAME, effectChip, effectLine, range, short } from './words.js';
 import { badge, threadsOfDecision, threadsOn } from './threads.js';
+import { ownCard } from './own.js';
 
 /** The ids of the decisions on the path, in order, and whether each is chosen. */
 export function pathInfo(view) {
@@ -85,7 +86,9 @@ export function decisionCanvas(env, decision, { canvas, height = 360, avail = 0,
   // ---------- one column per Then ----------
   // Each Then gets an equal share of what the canvas has beside (or under) Given and When, so wide frames fit.
   // The numbers follow the layout in decide.css: padding, the setup column and the gaps at each container width.
-  const entries = [...decision.options.map((option) => ({ key: option.id, option })), ...drafts];
+  // The answer in own words is always the last card: proposed options first, then drafted versions.
+  const own = { key: R.OWN, option: decision.options.find((o) => o.own) ?? null, own: true };
+  const entries = [...decision.options.filter((o) => !o.own).map((option) => ({ key: option.id, option })), ...drafts, own];
   const n = entries.length;
   const thensW = !avail ? null : avail > 900 ? avail - 504 : avail > 760 ? avail - 462 : avail - 32;
   // On a phone the Thens stack, one under another, each as wide as the canvas: nothing has to be panned to.
@@ -93,7 +96,8 @@ export function decisionCanvas(env, decision, { canvas, height = 360, avail = 0,
   const per = !thensW ? null : stack ? thensW : Math.floor((thensW - (avail > 760 ? 22 : 14) * (n - 1)) / n);
   const baseMax = isScreen && where.target === 'duo' && /open/.test(where.state) ? 440 : 300;
   const maxW = per ? Math.max(190, Math.min(baseMax, per - 26)) : baseMax;
-  const cards = entries.map(({ key, option: o, thread, version }, j) => {
+  const cards = entries.map(({ key, option: o, thread, version, own: isOwn }, j) => {
+    if (isOwn) return buildOwn();
     const draft = thread && version;
     const authored = version ?? settledDraft(record, decision.id, o.id);
     const v = draft ? safe(() => R.optionView(record, decision, o), {}) : opts[j] ?? {};
@@ -149,7 +153,8 @@ export function decisionCanvas(env, decision, { canvas, height = 360, avail = 0,
         h('dt', 'Trade-off'), h('dd', o.tradeoff),
         h('dt', 'Evidence'), h('dd', footingTag(o.footing), ' ', o.evidence),
         states.length ? [h('dt', 'States'), h('dd', h('ul.dc-states', states.map((st) => h('li', h('b', STATE_NAME[st.s] ?? st.s), ' ', st.how === 'then' ? st.text : `${st.text} (${HOW_NAME[st.how] ?? st.how})`))))] : null,
-        fx.length ? [h('dt', 'Effects'), h('dd', h('ul.dc-fx', fx.map((e) => h('li', effectLine(e, look)))))] : null));
+        fx.length ? [h('dt', 'Effects'), h('dd', h('ul.dc-fx', fx.map((e) => h('li', effectLine(e, look)))))] : null,
+        !draft && chosen === o.id && record.choices[decision.id].note ? [h('dt', 'Note'), h('dd.dc-note', record.choices[decision.id].note)] : null));
 
     const isChosen = !draft && chosen === o.id;
     const btnLabel = ruled ? 'Ruled out' : isChosen ? 'Chosen' : mode.kind === 'propose' ? `Propose ${j + 1}` : mode.kind === 'locked' ? 'Locked' : `Choose ${j + 1}`;
@@ -179,8 +184,28 @@ export function decisionCanvas(env, decision, { canvas, height = 360, avail = 0,
     return card;
   });
 
+  /** The own card as the record is now: built with the others, and again in place when only it changes. */
+  function buildOwn() {
+    const now = env.view();
+    const fresh = now.decisions.find((d) => d.id === decision.id) ?? decision;
+    own.option = fresh.options.find((o) => o.own) ?? null;
+    return ownCard(env, fresh, {
+      n: entries.length,
+      width: stack ? per : per ? Math.max(236, Math.min(300, per)) : 280,
+      mode: chooseMode(env, fresh), onPath, chosen: now.record.choices[decision.id]?.option ?? null,
+      view: now.options.get(decision.id)?.find((x) => x.option.id === R.OWN), estimating: env.estimating?.() ?? false, isScreen,
+    });
+  }
+  function refreshOwn() {
+    const next = buildOwn();
+    cards.at(-1).replaceWith(next);
+    cards[cards.length - 1] = next;
+    wires();
+    return next;
+  }
+
   const ghost = env.drafting(decision.id) ? h('div.dc-draft-ghost', h('i.job-dot'), 'Drafting a version') : null;
-  const thens = h('div.dc-thens', { class: { stack } }, cards, ghost);
+  const thens = h('div.dc-thens', { class: { stack } }, cards.slice(0, -1), ghost, cards.at(-1));
   const svg = h('svg.wires.dc-wires', { attrs: { 'aria-hidden': 'true' } });
   const play_ = h('div.dc-play', svg, setup, thens);
   const el = h('div.dc-stage', { data: { d: decision.id } }, head, play_);
@@ -218,13 +243,15 @@ export function decisionCanvas(env, decision, { canvas, height = 360, avail = 0,
           ? [start, [start[0] + 22, start[1]], [start[0] + 22, busY], [cx, busY], [cx, top - 5]]
           : [start, [start[0], busY], [cx, busY], [cx, top - 5]];
       const card = cards[j];
-      const st = card.classList.contains('out') ? 'pend' : card.classList.contains('aside') ? 'dim' : '';
+      const st = card.classList.contains('out') || card.classList.contains('blank') ? 'pend' : card.classList.contains('aside') ? 'dim' : '';
       return path(pts, st, card.dataset.o);
     });
     svg.replaceChildren(markers('dcw'), lead, ...paths);
   }
 
-  return { el, cards, entries, ghost, wires, player: decisionPlayback({ stage: el, canvas, given, when, cards, wires, onPlayback }) };
+  // The own card is not played: it is there from the first beat, so a person can write while the options arrive.
+  const played = cards.filter((card) => card.dataset.o !== R.OWN);
+  return { el, cards, entries, ghost, wires, refreshOwn, player: decisionPlayback({ stage: el, canvas, given, when, cards: played, wires, onPlayback }) };
 }
 
 const safe = (fn, fallback) => { try { return fn(); } catch { return fallback; } };

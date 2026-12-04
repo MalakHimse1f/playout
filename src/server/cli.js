@@ -4,14 +4,14 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { runAttempt } from './attempt.js';
-import { specVersion } from '../core/record.js';
+import { choose, specVersion, writeOwn } from '../core/record.js';
 import { conceptOf } from '../core/concept.js';
 import { PREVIOUS_PROTOTYPE_FILE, PROTOTYPE_FILE } from './prototype.js';
 import { runBuild } from './build.js';
 import { createFeature, exportOutputs, runPipeline } from './pipeline.js';
 import { runChecks } from './review.js';
 import { reviewSettings } from '../core/verdicts.js';
-import { openContext, useDetect } from './stage.js';
+import { actor, openContext, update, useDetect } from './stage.js';
 import { addProject, listProjects, readJson, readText } from './store.js';
 
 const USAGE = `Usage: playout <command> [options]
@@ -21,6 +21,8 @@ const USAGE = `Usage: playout <command> [options]
   projects
   new <dir> --brief <file|text> [--title T] [--id ID] [--size fix|improvement|feature] [--mode single|standard]
   run <dir> <feature> [--from S] [--to S] [--auto] [--config routing.json]
+  choose <dir> <feature> <decision> <option> [--note T]   pick a proposed option, with an optional note
+  choose <dir> <feature> <decision> --own <file|text>     answer in your own words; run prices it before layout
   build <dir> <feature> [--order <id>]... [--config routing.json] [--all]
                                                           --order builds only the named orders; --all also builds a person's
   review <dir> <feature> [--config routing.json]
@@ -34,7 +36,7 @@ const text = { type: 'string' };
 const flag = { type: 'boolean' };
 const OPTIONS = {
   port: text, share: flag, open: flag, name: text, kit: text, targets: text, brief: text, title: text, id: text,
-  size: text, mode: text,
+  size: text, mode: text, own: text, note: text,
   from: text, to: text, auto: flag, config: text, all: flag, order: { type: 'string', multiple: true }, scaffold: text, sample: text, out: text, json: flag, help: flag,
 };
 
@@ -150,6 +152,20 @@ const COMMANDS = {
     const result = await runPipeline(context(args, values, signal), { from: values.from, to: values.to, auto: values.auto });
     const end = result.stopped ? `stopped at ${result.stopped.stage}: ${result.stopped.why}` : result.waiting ? `waiting before ${result.waiting.stage}: ${result.waiting.why}` : 'done';
     return { ok: result.ok, data: result, lines: [...result.ran.map(runLine), end] };
+  },
+
+  choose(args, values) {
+    const decision = required(args[2], '<decision>');
+    if (values.own !== undefined && args[3]) throw new UsageError('give an <option> or --own, not both');
+    if (values.own !== undefined && values.note !== undefined) throw new UsageError('--note goes with a proposed option: put it in the --own answer');
+    const ctx = context(args, values);
+    const who = actor('command line', 'product');
+    if (values.own !== undefined) {
+      const isFile = !values.own.includes('\n') && fs.statSync(values.own, { throwIfNoEntry: false })?.isFile();
+      update(ctx, (record) => writeOwn(record, decision, isFile ? readText(values.own) : values.own, undefined, who));
+    } else update(ctx, (record) => choose(record, decision, required(args[3], '<option> or --own'), who, values.note));
+    const choice = ctx.record.choices[decision];
+    return { ok: true, data: { decision, ...choice, ...(choice.option === 'own' ? { own: ctx.record.own[decision] } : {}) }, lines: [`${decision}: ${choice.option}`] };
   },
 
   async build(args, values, signal) {

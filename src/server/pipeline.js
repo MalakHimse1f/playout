@@ -14,6 +14,7 @@ import { drawPictures, folders, wiresKey, writeScreensManifest } from './review.
 import { readSpecKit } from './prompt.js';
 import { runSpecKit } from './speckit.js';
 import { RECORD_STAGES, actor, emit, routeFor, runStage, update, useCore } from './stage.js';
+import { estimateOwnAnswers } from './estimate.js';
 import { briefTitle, freeFeatureId, featureDir, readProject, readText, saveRecord, writeFileAtomic, writeJson } from './store.js';
 
 // Registration seam so Wave 2/3 packages emit extra export files without editing pipeline.js.
@@ -109,7 +110,9 @@ function chooseProposed(ctx, core) {
     // The path is read again after every choice: a choice can add or drop decisions.
     const [decision] = undecided(core, ctx.record);
     if (!decision) return;
-    const wanted = [decision.options.find((o) => o.id === decision.proposed), decision.options.find((o) => o.thin), ...decision.options];
+    // The stand-in takes a proposed option and never writes an answer of its own.
+    const proposed = decision.options.filter((o) => !o.own);
+    const wanted = [proposed.find((o) => o.id === decision.proposed), proposed.find((o) => o.thin), ...proposed];
     const option = wanted.find((o) => o && !core.optionView(ctx.record, decision, o).ruledOut);
     if (!option) throw new Error(`every option of "${decision.title}" is ruled out: change the answers that rule them out`);
     update(ctx, (record) => core.choose(record, decision.id, option.id, standInActor()));
@@ -160,6 +163,22 @@ function waitingFor(ctx, core, stage) {
   return null;
 }
 
+/**
+ * Answers people wrote in their own words are priced before anything weighs the slice: the cut to the allowance,
+ * the layout, the plan. False when one could not be priced; `result` says why.
+ */
+async function priceOwnAnswers(ctx, core, result) {
+  if (!core.unestimated(ctx.record).length) return true;
+  const priced = await estimateOwnAnswers(ctx);
+  result.ran.push(...priced.ran);
+  if (priced.ok) return true;
+  result.ok = false;
+  result.stopped = { stage: 'estimate', why: priced.error };
+  return false;
+}
+
+const afterDecisions = (stage) => RECORD_STAGES.indexOf(stage) > RECORD_STAGES.indexOf('decisions');
+
 // ---------- the run ----------
 
 /**
@@ -175,6 +194,7 @@ export async function runPipeline(ctx, { from, to, auto = false } = {}) {
   try {
     for (const stage of stages) {
       current = stage;
+      if (afterDecisions(stage) && !(await priceOwnAnswers(ctx, core, result))) break;
       if (auto) standIn(ctx, core, stage);
       if (STEP_OF[stage] && !effectiveSteps(ctx.record, ctx.project.settings).includes(STEP_OF[stage])) continue;
       if (!auto || (stage === 'layout' && !core.conceptDecisionsCurrent(ctx.record))) {
@@ -204,8 +224,9 @@ export async function runPipeline(ctx, { from, to, auto = false } = {}) {
       }
     }
     // The last stage may be one the stand-in still has to answer.
-    const done = result.ran.at(-1);
-    if (auto && result.ok && done) standIn(ctx, core, RECORD_STAGES[RECORD_STAGES.indexOf(done.stage) + 1] ?? done.stage);
+    const done = result.ran.findLast((entry) => RECORD_STAGES.includes(entry.stage));
+    const next = done && (RECORD_STAGES[RECORD_STAGES.indexOf(done.stage) + 1] ?? done.stage);
+    if (auto && result.ok && done && (!afterDecisions(next) || await priceOwnAnswers(ctx, core, result))) standIn(ctx, core, next);
   } catch (error) {
     result.ok = false;
     result.stopped = { stage: current, why: error.message };

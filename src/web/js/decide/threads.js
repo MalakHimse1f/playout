@@ -217,7 +217,7 @@ function questionBox(ctx, comment, draft) {
     h('button.btn.sm', { type: 'button', onclick: () => { if (ta.value.trim()) askDraft(ctx, comment.id, ta.value.trim()); else ta.focus(); } }, 'Answer and draft'));
 }
 
-async function askDraft(ctx, commentId, answer) {
+export async function askDraft(ctx, commentId, answer) {
   const { projectId, featureId } = ctx.frame;
   const key = draftKey(ctx.frame, commentId);
   try {

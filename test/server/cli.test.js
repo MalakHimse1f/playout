@@ -6,7 +6,9 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { parseTargets } from '../../src/server/cli.js';
-import { tempDir, useHome, write } from './helpers.js';
+import { runPipeline } from '../../src/server/pipeline.js';
+import { readRecord } from '../../src/server/store.js';
+import { makeFeature, tempDir, useHome, write } from './helpers.js';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const playout = (...args) => spawnSync(process.execPath, [path.join(root, 'bin', 'playout.js'), ...args], { encoding: 'utf8', env: process.env, timeout: 60_000 });
@@ -123,4 +125,30 @@ test('build cannot start while a visitor behavior correction awaits approval or 
   fs.writeFileSync(file, JSON.stringify(record));
   const settled = playout('build', dir, 'remind', '--config', config);
   assert.match(settled.stderr, /mode "invalid-if-reached" is unknown/);
+});
+
+test('choose takes a proposed option with a note, or an answer in own words, from text or a file', async (t) => {
+  const { ctx, dir, id } = await makeFeature(t);
+  await runPipeline(ctx, { to: 'facts', auto: true });
+  await runPipeline(ctx, { to: 'decisions' });
+  const record = () => readRecord(dir, id);
+
+  const own = playout('choose', dir, id, 'frequency', '--own', 'Count a week as kept when four days are done.', '--json');
+  assert.equal(own.status, 0, own.stderr);
+  assert.deepEqual([JSON.parse(own.stdout).option, JSON.parse(own.stdout).own.text], ['own', 'Count a week as kept when four days are done.']);
+  write(dir, { 'missed.md': 'Keep the streak for one missed day a week.\n\nSay so on the day.\n' });
+  assert.equal(playout('choose', dir, id, 'missed', '--own', path.join(dir, 'missed.md')).stdout.trim(), 'missed: own');
+  assert.equal(record().own.missed.text, 'Keep the streak for one missed day a week.\n\nSay so on the day.');
+  assert.equal(record().own.missed.by, 'command line');
+
+  assert.equal(playout('choose', dir, id, 'history', 'month', '--note', 'They look back by month.').status, 0);
+  assert.equal(record().choices.history.note, 'They look back by month.');
+
+  assert.equal(playout('choose', dir, id, 'history', 'month', '--own', 'Both.').status, 2);
+  assert.equal(playout('choose', dir, id, 'history', '--own', 'Words.', '--note', 'A note.').status, 2);
+  const blank = playout('choose', dir, id, 'history', '--own', '   ');
+  assert.equal(blank.status, 1);
+  assert.match(blank.stderr, /An answer/);
+  assert.match(playout('choose', dir, id, 'nope', 'month').stderr, /no decision "nope"/);
+  assert.equal(record().choices.history.option, 'month', 'a refused answer changes nothing');
 });

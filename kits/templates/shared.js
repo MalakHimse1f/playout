@@ -10,7 +10,7 @@
 //   Every list holds records, so name a field inside it: {{#settled}}{{text}}{{/settled}}.
 //   The fields of each list are LIST_FIELDS in src/core/render.js.
 // A scenario: n, title, system, standIn, fullName, given, when, then, givenClause, whenClause,
-//   thenClause, choice, cost, range, reason, tradeoff, setAside, by, on, states [state, text].
+//   thenClause, choice, cost, range, reason, tradeoff, setAside, by, on, note, states [state, text].
 // A scenario in byConvention was decided by nobody: it has source instead of a choice.
 //
 // The footing line is always written above a template. Anything the product guarantees that a
@@ -52,6 +52,9 @@ Works if: {{measure}}
 
 // What every built-in prints under a scenario, whatever the form of the sentences.
 export const choiceLines = `- Chosen: {{choice}}, {{cost}} ({{range}}){{#by}}, by {{by}} on {{on}}{{/by}}
+{{#note}}
+- Note: {{note}}
+{{/note}}
 {{#reason}}
 - Why: {{reason}}
 {{/reason}}
@@ -108,7 +111,7 @@ Nothing is assumed.
 export const decisionRecord = `## Decision record
 
 {{#scenarios}}
-- {{title}}: {{choice}}{{#by}}, by {{by}} on {{on}}{{/by}}. {{#reason}}Why: {{reason}} {{/reason}}Trade-off: {{tradeoff}} Set aside: {{setAside}}.
+- {{title}}: {{choice}}{{#by}}, by {{by}} on {{on}}{{/by}}. {{#reason}}Why: {{reason}} {{/reason}}{{#note}}Note: {{note}} {{/note}}Trade-off: {{tradeoff}} Set aside: {{setAside}}.
 {{/scenarios}}
 {{#slice2}}
 - {{title}} ({{words.slice}} 2): {{choice}}{{#by}}, by {{by}} on {{on}}{{/by}}. Set aside: {{setAside}}.

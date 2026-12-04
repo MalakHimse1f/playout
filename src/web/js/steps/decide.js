@@ -6,16 +6,17 @@ import * as E from '/core/engineering-refs.js';
 import * as H from '/core/history.js';
 import * as R from '/core/record.js';
 import { formatMinutes, formatMinutesRange, formatOptionSize, formatTokenRange, isAgentTime } from '/core/sizing.js';
-import { newRequestId } from '../api.js';
+import { api, jobId, newRequestId } from '../api.js';
 import { engineerName, signoffButton } from '../bar/asks.js';
 import { canvasZoom } from '../zoom.js';
 import { stateBlock } from '../chrome.js';
-import { bump, clear, dialog, footingTag, h, icon, keys, plural, reducedMotion, relTime, seatName, toast } from '../ui.js';
+import { bump, clear, dialog, enter, footingTag, h, icon, keys, motion, plural, reducedMotion, relTime, seatName, toast } from '../ui.js';
 import { agentsLine, flagName } from './common.js';
 import { allowanceFrom } from '../settings/rules.js';
 import { openDetail } from '../scope/words.js';
 import { effectLine, long, range, short, STATE_NAME, HOW_NAME } from '../decide/words.js';
-import { badge, compose, draftingOn, openOnes, stateWord, subjectLine, threadSections, threadsOfDecision, threadsOn } from '../decide/threads.js';
+import { askDraft, badge, compose, draftingOn, openOnes, stateWord, subjectLine, threadSections, threadsOfDecision, threadsOn } from '../decide/threads.js';
+import { changed, dropDraft, keepDraft, readDraft } from '../decide/own.js';
 import { cardBadge, createPins } from '../comments/pins.js';
 import { decideDrawings } from '../comments/steps.js';
 import { currentFact, factAction, factInspector, factsCanvas, isConfirmed, isReadyToContinue, pickedAnswer } from '../decide/facts.js';
@@ -56,7 +57,7 @@ export default {
     const { left, center, right, state, actions, frame } = ctx;
 
     // ---------- what the person is looking at ----------
-    const ui = { view: 'auto', factId: null, picks: {}, decisionId: null, givenId: null, sel: null, thread: null, line: null };
+    const ui = { view: 'auto', factId: null, picks: {}, decisionId: null, givenId: null, sel: null, thread: null, line: null, ownEdit: null };
     let settling = null;      // { skip() } while a choice settles in
     let canvasKey = '';
     let current = null;
@@ -84,6 +85,7 @@ export default {
       view, record, settings, seat, look, kits: () => S().kits,
       repaint: () => paint(true),
       openFact, openDecision, openGiven, pickAnswer, factPrimary, askFact, deferFact, confirmAssumedFact, continueFromFacts, openThread, openLine, selectOption, choose, commitOption, commentOn,
+      editOwn, saveOwn, closeOwn, nudgeOwn, estimating,
       pinning: () => pins.on,
       drafting: (id) => draftingOn(frame, record(), id),
       repriceLine: (line, cost) => repriceDialog(actions, { id: line.id, title: line.text }, null, cost, settings().unit ?? 'days'),
@@ -156,12 +158,15 @@ export default {
       if (settling) return;
       const s = S();
       const job = ['running', 'nofacts', 'nodecisions'].includes(m) ? s.job : null;
-      const key = [m, ui.factId, ui.decisionId, m === 'facts' ? JSON.stringify(ui.picks) : '', s.feature?.record?.updated, seat(), job?.state, job?.stage, ui.line, ui.givenId].join('|');
+      const key = [m, ui.factId, ui.decisionId, m === 'facts' ? JSON.stringify(ui.picks) : '', s.feature?.record?.updated, seat(), job?.state, job?.stage, ui.line, ui.givenId, estimating()].join('|');
       if (key === canvasKey && !force) return;
       const prev = canvasKey.split('|');
       const moved = prev[0] !== m || (m === 'decision' && prev[2] !== ui.decisionId) || (m === 'facts' && prev[1] !== String(ui.factId)) || (m === 'given' && prev[9] !== String(ui.givenId));
       canvasKey = key;
       const keep = { top: canvas.scrollTop, left: canvas.scrollLeft };
+      // A repaint rebuilds the cards: the words being written come back from their draft, and so do focus and caret.
+      const field = document.activeElement?.matches?.('.dc-own-field') ? document.activeElement : null;
+      const caret = field ? [field.selectionStart, field.selectionEnd] : null;
       const shown = !moved ? current?.entries : null;
       const hadGhost = Boolean(current?.ghost);
       current?.player.destroy();
@@ -189,6 +194,8 @@ export default {
         } else {
           canvas.scrollTop = keep.top; canvas.scrollLeft = keep.left;
           requestAnimationFrame(() => current?.wires());
+          const again = caret && wrap.querySelector('.dc-own-field');
+          if (again) { again.focus({ preventScroll: true }); again.setSelectionRange(...caret); }
           if (freshDraft) {
             ui.sel = freshDraft.key;
             current.player.play(freshDraft.key);
@@ -383,7 +390,7 @@ export default {
       } else if (m === 'decision') {
         const d = decisionById(ui.decisionId);
         const o = d?.options.find((x) => x.id === ui.sel);
-        clear(right, selected?.thread ? draftInspector(d, selected) : o ? optionInspector(d, o) : decisionInspector(d));
+        clear(right, selected?.thread ? draftInspector(d, selected) : o ? optionInspector(d, o) : ui.sel === R.OWN && d ? ownInvite(d) : decisionInspector(d));
       } else if (m === 'given') {
         clear(right, givenInspector(givenOf(view(), ui.givenId)));
       } else if (m === 'settled') {
@@ -464,7 +471,7 @@ export default {
       const opts = v.options.get(d.id) ?? [];
       const how = chooseMode(env, d);
       const by = rec.choices[d.id];
-      const ways = current?.entries ?? d.options.map((option) => ({ key: option.id, option }));
+      const ways = (current?.entries ?? d.options.map((option) => ({ key: option.id, option }))).filter((entry) => entry.option);
       return [
         h('div.sec', h('div.sec-k', h('span', idx >= 0 ? `Decision ${idx + 1} of ${v.path.length}` : 'Not on the path'), h('span.tag', d.kind === 'screen' ? 'screen' : 'no screen')),
           h('h3', d.title),
@@ -472,10 +479,11 @@ export default {
           by ? h('p', `Chosen by ${by.by}, ${relTime(by.at)}.`) : null),
         h('div.sec', { style: { '--d': 1 } }, h('h4', `${['', 'One way', 'Two ways', 'Three ways', 'Four ways'][ways.length] ?? `${ways.length} ways`} this plays out`),
           h('div.dc-ways', ways.map(({ key, option: o, thread }, j) => {
-            const ov = thread ? safe(() => R.optionView(rec, d, o), {}) : opts[j] ?? {};
-            const optEst = isAgentTime(unit) ? safe(() => R.optionSizing(rec, d, o, settings()), null) : null;
+            const ov = thread ? safe(() => R.optionView(rec, d, o), {}) : opts.find((x) => x.option.id === o.id) ?? {};
+            const unpriced = o.own && !o.estimated && !rec.prices[`${d.id}/${o.id}`];
+            const optEst = isAgentTime(unit) && !unpriced ? safe(() => R.optionSizing(rec, d, o, settings()), null) : null;
             return h(`button.dc-way${chosen?.id === key ? '.on' : ''}${ov.ruledOut ? '.out' : ''}`, { type: 'button', onclick: () => selectOption(key) },
-              h('i.num', String(j + 1)), h('span', h('b', o.name, thread ? h('span.tag', 'draft') : ov.proposed ? h('span.tag', 'proposed') : null), h('small', ov.ruledOut ? `Ruled out: ${ov.ruledOut}` : o.tradeoff)), h('em', optEst ? `${formatOptionSize(optEst.size)} · ${formatMinutes(optEst.minutes.n, { exact: true })}` : short((ov.cost ?? o.cost).n, unit)));
+              h('i.num', String(j + 1)), h('span', h('b', o.name, thread ? h('span.tag', 'draft') : o.own ? h('span.tag', 'own words') : ov.proposed ? h('span.tag', 'proposed') : null), h('small', ov.ruledOut ? `Ruled out: ${ov.ruledOut}` : o.own ? o.then : o.tradeoff)), h('em', unpriced ? 'not priced' : optEst ? `${formatOptionSize(optEst.size)} · ${formatMinutes(optEst.minutes.n, { exact: true })}` : short((ov.cost ?? o.cost).n, unit)));
           }))),
         decisionEngineeringSection(env, d, 2),
         commentsSection(threadsOfDecision(rec, d.id), { kind: 'decision', ref: d.id }, d.title, 3, false),
@@ -525,8 +533,10 @@ export default {
       const rec = v.record;
       const st = settings();
       const unit = st.unit ?? 'days';
-      const j = d.options.indexOf(o);
-      const ov = v.options.get(d.id)?.[j] ?? {};
+      const at = current?.entries.findIndex((entry) => entry.key === o.id) ?? -1;
+      const j = at >= 0 ? at : d.options.indexOf(o);
+      const ov = v.options.get(d.id)?.find((x) => x.option.id === o.id) ?? {};
+      const unpriced = o.own && !o.estimated && !rec.prices[`${d.id}/${o.id}`];
       const cost = ov.cost ?? o.cost;
       const priced = rec.prices[`${d.id}/${o.id}`];
       const agent = isAgentTime(unit);
@@ -542,19 +552,29 @@ export default {
       const lk = look();
       // what choosing it would do to slice 1, asked of core on the record as it would be
       let after = null;
-      if (!chosen && !ruledOut) {
+      if (!chosen && !ruledOut && !unpriced) {
         try { after = R.totals({ ...rec, choices: { ...rec.choices, [d.id]: { option: o.id } }, thin: Object.fromEntries(Object.entries(rec.thin).filter(([k]) => k !== d.id)) }, st); } catch { after = null; }
       }
       const fx = (o.effects ?? []).map((e) => effectLine(e, lk)).filter(Boolean);
       const signoffs = rec.signoffs.filter((x) => x.decision === d.id && x.option === o.id);
       const btn = ruledOut ? null : h('button.btn.pri.wide', { type: 'button', disabled: how.kind === 'locked', onclick: () => choose(d.id, o.id) },
         chosen ? `Keep option ${j + 1}` : how.kind === 'propose' ? `Propose option ${j + 1}` : `Choose option ${j + 1}`, h('kbd', 'Enter'));
+      const ownActs = o.own && how.kind === 'choose' ? h('div.dc-own-acts',
+        h('button.btn.sm', { type: 'button', onclick: () => editOwn(d.id) }, 'Edit the words'),
+        h('button.btn.sm.quiet', { type: 'button', onclick: () => removeOwn(d) }, 'Remove')) : null;
       return [
         h('div.sec', h('div.sec-k', h('span', `${d.title}, option ${j + 1} of ${current?.entries.length ?? d.options.length}`), h('button.lk', { type: 'button', onclick: clearSelection }, 'Back')),
-          h('h3', o.name, ov.proposed ? h('span.tag.dc-h3tag', 'proposed') : null, chosen ? h('span.tag.ink.dc-h3tag', 'chosen') : null),
+          h('h3', o.name, o.own ? h('span.tag.dc-h3tag', 'own words') : ov.proposed ? h('span.tag.dc-h3tag', 'proposed') : null, chosen ? h('span.tag.ink.dc-h3tag', 'chosen') : null),
           h('pre.gkb.dc-gwt', h('b', 'Then '), o.then),
+          o.own ? h('p.dc-by', `Written by ${o.by}, ${relTime(o.at)}. Layout draws it from these words, and the spec keeps them as written.`) : null,
+          o.own && o.statesChange ? h('p.dc-own-change', icon('arrow'), h('span', o.statesChange)) : null,
+          ownActs,
           ruledOut ? h('p.dc-ruled', h('b', 'Ruled out. '), ruledOut) : null,
           ov.proposed ? h('p', h('b', 'Why the research proposes it. '), d.reason) : null),
+        unpriced ? h('div.sec', { style: { '--d': 1 } }, h('h4', 'What it costs'),
+          h('p', estimating() ? 'An agent is estimating it now, as it prices an option.' : 'Not estimated yet. An agent prices it as it prices an option, before Scope weighs the slice.'),
+          estimating() ? h('div.rs-live', h('i.job-dot'), h('span', 'Estimating')) : how.kind === 'choose' ? h('button.btn.sm', { type: 'button', onclick: estimateNow }, 'Estimate now') : null,
+          isEng ? h('button.btn.sm', { type: 'button', style: { marginTop: '8px' }, onclick: () => repriceDialog(actions, d, o, shownCost, unit) }, 'Price it yourself') : null) :
         h('div.sec', { style: { '--d': 1 } }, h('h4', 'What it costs'),
           agent
             ? h('div.dc-bigcost',
@@ -563,10 +583,11 @@ export default {
               formatMinutesRange(shownCost) ? h('small', `${formatMinutesRange(shownCost)} · ${formatTokenRange(optEst?.tokens)}`) : h('small', formatTokenRange(optEst?.tokens)))
             : h('div.dc-bigcost', h('b', num(shownCost.n)), h('span', unit), range(shownCost, unit) ? h('small', range(shownCost, unit)) : null),
           h('p', cost.basis),
-          h('p.dc-by', priced ? `Corrected by ${priced.by}, ${relTime(priced.at)}: ${priced.why}` : 'Estimated by the agent. Engineering corrects it if it is off.'),
+          h('p.dc-by', priced ? `Corrected by ${priced.by}, ${relTime(priced.at)}: ${priced.why}` : o.own ? 'An estimate: an agent priced these words as it prices an option. Engineering corrects it if it is off.' : 'Estimated by the agent. Engineering corrects it if it is off.'),
           isEng ? h('button.btn.sm', { type: 'button', style: { marginTop: '8px' }, onclick: () => repriceDialog(actions, d, o, shownCost, unit) }, 'Correct the price') : null),
-        h('div.sec', { style: { '--d': 2 } }, h('h4', 'Trade-off'), h('p', o.tradeoff),
-          h('h4', { style: { marginTop: '12px' } }, 'Evidence'), h('div.rs-how', footingTag(o.footing), h('span', o.evidence))),
+        o.own ? null : noteSection(d, o, chosen, how),
+        o.own && !o.tradeoff ? null : h('div.sec', { style: { '--d': 2 } }, h('h4', 'Trade-off'), h('p', o.tradeoff),
+          o.own ? null : [h('h4', { style: { marginTop: '12px' } }, 'Evidence'), h('div.rs-how', footingTag(o.footing), h('span', o.evidence))]),
         o.states?.length ? h('div.sec', { style: { '--d': 3 } }, h('h4', 'States'),
           h('ul.dc-istates', o.states.map((x) => h('li', h('b', STATE_NAME[x.s] ?? x.s), h('span', x.text, x.how !== 'then' ? h('em', ` (${HOW_NAME[x.how] ?? x.how})`) : null))))) : null,
         h('div.sec', { style: { '--d': 4 } }, h('h4', 'What choosing it sets in motion'),
@@ -591,6 +612,54 @@ export default {
       ];
     }
 
+    /** The own card selected while it has no words yet: what writing one does. */
+    function ownInvite(d) {
+      const n = current?.entries.length ?? d.options.length + 1;
+      const how = chooseMode(env, d);
+      return [
+        h('div.sec', h('div.sec-k', h('span', `${d.title}, option ${n} of ${n}`), h('button.lk', { type: 'button', onclick: clearSelection }, 'Back')),
+          h('h3', 'Write your own'),
+          h('pre.gkb.dc-gwt', h('b', 'Given '), safe(() => R.given(record(), d), d.given), '\n', h('b', 'When  '), d.when, '\n', h('b', 'Then  '), h('em.dimmer', 'in your words')),
+          h('p', 'Say what the user sees, as the Thens of the options do. One or two sentences are enough.'),
+          h('p', how.kind === 'propose'
+            ? `${how.why} Your words go in as a comment on this decision, and an agent drafts them as a version for both seats to back.`
+            : 'It is chosen like an option. An agent estimates its cost, Scope weighs it, Layout draws it from your words, and the spec and the work orders keep them as you wrote them.')),
+        h('div.sec-act', h('small', 'Cmd or Ctrl and Enter saves it. Esc stops writing; your words stay until you save or clear them.')),
+      ];
+    }
+
+    /** A few words that travel with a proposed option's choice into the log and the spec. */
+    function noteSection(d, o, chosen, how) {
+      if (how.kind !== 'choose') return null;
+      const saved = chosen ? record().choices[d.id]?.note ?? '' : '';
+      const key = `${d.id}/note/${o.id}`;
+      const kept = readDraft(frame, key);
+      const field = h('textarea.ta.dc-note-field', { value: kept?.text ?? saved, attrs: { rows: 2, 'aria-label': 'Note for this choice', placeholder: 'Why this one, or what to keep in mind. Optional.' } });
+      const save = chosen ? h('button.btn.sm', { type: 'button', onclick: () => saveNote(d, o, field.value) }, saved ? 'Save note' : 'Add note') : null;
+      const sync = () => {
+        if (save) save.disabled = !changed(field.value, saved);
+        if (changed(field.value, saved)) keepDraft(frame, key, { text: field.value, was: saved });
+        else dropDraft(frame, key);
+      };
+      field.addEventListener('input', sync);
+      field.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); if (chosen) saveNote(d, o, field.value); else choose(d.id, o.id); } });
+      sync();
+      return h('div.sec', { style: { '--d': 2 } }, h('h4', 'Note'),
+        field,
+        h('div.dc-note-f', h('small', chosen ? 'Travels with the choice into the log and the spec.' : 'Goes in with the choice, into the log and the spec.'), save));
+    }
+
+    async function saveNote(d, o, text) {
+      const why = R.wordsProblem(text, R.NOTE_MAX, 'A note', { empty: true });
+      if (why) { toast(why, { quiet: true }); return; }
+      // The note is for this option: if someone chose another meanwhile it is refused, and the draft stays with it.
+      const rec = await actions.applyOp('noteChoice', d.id, text, o.id);
+      if (!rec) { await actions.refreshFeature(); if (!disposed) paint(true); return; }
+      dropDraft(frame, `${d.id}/note/${o.id}`);
+      toast(rec.choices[d.id]?.note ? 'Note saved. It travels with the choice.' : 'Note removed.');
+      paintRight(mode());
+    }
+
     function settledOverview() {
       const sl = settledLines(record());
       return [
@@ -608,7 +677,7 @@ export default {
     }
     function openDecision(id) {
       if (!factsDone()) { toast('Answer or defer the facts first. No decision opens while a fact is pending.', { quiet: true }); return; }
-      ui.view = 'decision'; ui.decisionId = id; ui.sel = null; ui.thread = null;
+      ui.view = 'decision'; ui.decisionId = id; ui.sel = null; ui.thread = null; ui.ownEdit = null;
       paint();
     }
     function openGiven(id) {
@@ -700,6 +769,8 @@ export default {
 
     function selectOption(oid, { mouse = false } = {}) {
       if (mode() !== 'decision' || settling || !current?.entries.some((entry) => entry.key === oid)) return;
+      // An own card with no words yet opens its field: there is nothing to preview.
+      if (oid === R.OWN && !R.ownEntry(record(), ui.decisionId)) { editOwn(ui.decisionId); return; }
       if (ui.sel === oid && !ui.thread) return;
       ui.sel = oid;
       ui.thread = null;
@@ -715,6 +786,7 @@ export default {
     function commitOption(key) {
       const entry = current?.entries.find((item) => item.key === key);
       if (entry?.thread) openThread(entry.thread.id);
+      else if (entry?.own && (ownOpen(ui.decisionId) || !entry.option)) editOwn(ui.decisionId);
       else if (entry) choose(ui.decisionId, entry.key);
     }
     function applySel() {
@@ -754,10 +826,15 @@ export default {
       const skipped = new Promise((r) => { skip = r; });
       settling = { skip, pick: oid };
       const playback = current?.player.play(oid);
-      const changed = before.choices[did]?.option !== oid;
-      const rec = changed ? await actions.applyOp('choose', did, oid) : before;
+      const note = o.own ? null : readDraft(frame, `${did}/note/${oid}`)?.text;
+      const differs = before.choices[did]?.option !== oid || (note != null && changed(note, before.choices[did]?.note));
+      const rec = differs ? await actions.applyOp('choose', did, oid, ...(note != null ? [note] : [])) : before;
       if (disposed) return;
       if (!rec) { settling = null; canvasKey = ''; paint(true); return; }
+      if (note != null) dropDraft(frame, `${did}/note/${oid}`);
+      // Words being written here go on from this choice: it was made in this window, so it is no conflict.
+      const writing = readDraft(frame, did);
+      if (writing && typeof writing.seen === 'string') keepDraft(frame, did, { ...writing, seen: oid });
       undoneToast(before, rec, did);
       paintOutline('decision'); paintDock('decision'); // its Then lands in the spec tree
       await playback;
@@ -779,7 +856,7 @@ export default {
 
     function advance(did) {
       const next = firstOpen(did);
-      ui.sel = null; ui.thread = null;
+      ui.sel = null; ui.thread = null; ui.ownEdit = null;
       if (next) { ui.view = 'decision'; ui.decisionId = next.id; }
       else { ui.view = 'auto'; ui.decisionId = did; }
       const leaving = current?.el;
@@ -801,6 +878,163 @@ export default {
       if (thread?.versions.some((v) => v.kind === 'other-option' && v.pick === o.id)) { openThread(cid); toast('That option is already proposed on this comment.', { quiet: true }); return; }
       const ok = await actions.applyOp('addVersion', cid, { name: o.name, kind: 'other-option', pick: o.id, decision: d.id, why: `Proposed from the ${seatName(seat()).toLowerCase()} seat.` });
       if (ok) { openThread(cid); toast('Proposed as a version. It becomes the choice when both seats back it.'); }
+    }
+
+    // ---------- the answer in own words ----------
+    function estimating() { return S().job?.state === 'running' && S().job.stage === 'estimate'; }
+    const ownOpen = (did) => ui.ownEdit === did || Boolean(readDraft(frame, did));
+    const ownCardEl = () => current?.cards.find((c) => c.dataset.o === R.OWN) ?? null;
+
+    /** Swaps the own card for its new state in place: the playback, the other cards and the camera carry on. */
+    function refreshOwn({ opening = false } = {}) {
+      if (!current) return null;
+      const before = ownCardEl()?.getBoundingClientRect();
+      const card = current.refreshOwn();
+      if (opening && before && !reducedMotion()) {
+        const after = card.getBoundingClientRect();
+        const grow = Math.max(0, after.height - before.height);
+        card.animate([{ clipPath: `inset(0 0 ${grow}px 0 round 12px)` }, { clipPath: 'inset(0 0 0 0 round 12px)' }], { duration: motion.spring.duration, easing: motion.spring.easing });
+        card.querySelectorAll('.dc-own-ed > *, .dc-own-was, .dc-opt-f > *').forEach((el, i) => enter(el, { i, y: 6, blur: 5, name: 'spring' }));
+      }
+      return card;
+    }
+
+    function focusOwn() {
+      const card = ownCardEl();
+      const field = card?.querySelector('.dc-own-field');
+      if (!field) return;
+      field.focus({ preventScroll: true });
+      field.setSelectionRange(field.value.length, field.value.length);
+      card.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: reducedMotion() ? 'instant' : 'smooth' });
+    }
+
+    function editOwn(did) {
+      if (mode() !== 'decision' || did !== ui.decisionId || settling) return;
+      const d = decisionById(did);
+      const how = chooseMode(env, d);
+      if (how.kind === 'locked') { toast(how.why, { quiet: true }); return; }
+      if (!view().path.some((item) => item.id === did)) return;
+      const entry = R.ownEntry(record(), did);
+      const opening = !ownOpen(did);
+      // Editing saved words starts from them: the draft remembers which, so a change made meanwhile is not overwritten.
+      if (opening && entry) keepDraft(frame, did, { text: entry.text, was: entry.text, seen: record().choices[did]?.option ?? '' });
+      ui.ownEdit = did;
+      ui.sel = R.OWN;
+      ui.thread = null;
+      if (opening) refreshOwn({ opening: true });
+      applySel();
+      paintRight('decision');
+      requestAnimationFrame(focusOwn);
+    }
+
+    /** Esc: unchanged words close the field; changed ones stay, with the field let go. */
+    function closeOwn(did, { discard = false } = {}) {
+      const draft = readDraft(frame, did);
+      const saved = R.ownEntry(record(), did)?.text ?? '';
+      if (discard || !draft || !changed(draft.text, saved)) {
+        dropDraft(frame, did);
+        ui.ownEdit = null;
+        refreshOwn();
+        ownCardEl()?.focus({ preventScroll: true });
+      } else {
+        document.activeElement?.blur();
+        ownCardEl()?.focus({ preventScroll: true });
+        toast('Your words stay here until you save or clear them.', { quiet: true });
+      }
+      paintRight('decision');
+    }
+
+    function nudgeOwn(did, why) {
+      const card = ownCardEl();
+      card?.classList.remove('shake'); void card?.offsetWidth; card?.classList.add('shake');
+      if (why) toast(why, { quiet: true });
+    }
+
+    async function saveOwn(did, text, was, seen) {
+      if (settling) return;
+      const d = decisionById(did);
+      if (!d) return;
+      const why = R.wordsProblem(text, R.OWN_MAX, 'Your answer');
+      if (why) { nudgeOwn(did, why); return; }
+      const how = chooseMode(env, d);
+      if (how.kind === 'locked') { toast(how.why, { quiet: true }); return; }
+      if (how.kind === 'propose') { await proposeOwn(d, text); return; }
+      const before = record();
+      const entry = R.ownEntry(before, did);
+      let skip;
+      const skipped = new Promise((r) => { skip = r; });
+      settling = { skip, pick: R.OWN };
+      current?.player.stop(); // the choice is made: the options still playing in land where they are
+      const same = entry && !changed(text, entry.text) && before.choices[did]?.option === R.OWN;
+      const rec = same ? before : await actions.applyOp('writeOwn', did, text, was, ...(typeof seen === 'string' ? [seen] : []));
+      if (disposed) return;
+      if (!rec) {
+        // Refused or failed: the words stay in the field. A change made meanwhile shows above them.
+        settling = null;
+        await actions.refreshFeature();
+        if (disposed) return;
+        canvasKey = '';
+        paint(true);
+        requestAnimationFrame(focusOwn);
+        return;
+      }
+      dropDraft(frame, did);
+      ui.ownEdit = null;
+      undoneToast(before, rec, did);
+      paintOutline('decision'); paintDock('decision');
+      const card = refreshOwn();
+      for (const c of current?.cards ?? []) {
+        c.classList.toggle('aside', c !== card && !c.hasAttribute('data-draft'));
+        c.classList.remove('is-sel');
+      }
+      card?.classList.add('settle');
+      current?.wires();
+      if (!same) toast(estimating() || R.ownEstimate(R.ownEntry(rec, did)) ? 'Saved in your words.' : 'Saved in your words. An agent is estimating what it costs.');
+      if (!reducedMotion()) await Promise.race([wait(700), skipped]);
+      if (disposed) return;
+      settling = null;
+      advance(did);
+    }
+
+    /** Engineering, or a decision held by a comment: the words go in as a comment, drafted into a version by an agent. */
+    async function proposeOwn(d, text) {
+      const rec = await actions.applyOp('comment', { on: { kind: 'decision', ref: d.id }, kind: 'requirement', text: `In my own words: ${R.tidyWords(text)}` });
+      const cid = rec?.comments.at(-1)?.id;
+      if (!cid) return;
+      dropDraft(frame, d.id);
+      ui.ownEdit = null;
+      refreshOwn();
+      openThread(cid);
+      toast('Proposed as a comment. An agent drafts it as a version for both seats to back.');
+      askDraft(tctx, cid);
+    }
+
+    async function removeOwn(d) {
+      const entry = R.ownEntry(record(), d.id);
+      if (!entry) return;
+      const chosen = record().choices[d.id]?.option === R.OWN;
+      const ok = await dialog({
+        title: 'Remove your answer?',
+        sub: `“${R.ownName(entry.text)}” for “${d.title}”.${chosen ? ' It is the choice now, so the decision is open again.' : ''} The log keeps it, and restoring an earlier point brings it back.`,
+        actions: [{ label: 'Cancel' }, { label: 'Remove', primary: true, on: () => true }],
+      });
+      if (!ok) return;
+      const rec = await actions.applyOp('clearOwn', d.id);
+      if (!rec) return;
+      dropDraft(frame, d.id);
+      ui.ownEdit = null;
+      ui.sel = null;
+      toast(chosen ? 'Answer removed. The decision is open again.' : 'Answer removed.');
+    }
+
+    async function estimateNow() {
+      const { projectId, featureId } = frame;
+      try {
+        const reply = await api.estimate(projectId, featureId);
+        if (jobId(reply)) toast('Estimating. The price lands on the card.');
+      } catch (error) {
+        toast(error.message, { quiet: error.refused });
+      }
     }
 
     async function commentOn(on, about, kind = 'question', pin = undefined) {

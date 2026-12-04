@@ -23,7 +23,7 @@ A person told you how their team works, in their own words. Propose the change t
 
 | List | Fields of one item |
 |---|---|
-| `scenarios` | `n`, `title`, `given`, `when`, `then`, `givenClause`, `whenClause`, `thenClause`, `choice`, `cost`, `range`, `reason`, `tradeoff`, `setAside`, `by`, `on`, `fullName`, `id`; true or false: `system`, `standIn`; a list: `states` |
+| `scenarios` | `n`, `title`, `given`, `when`, `then`, `givenClause`, `whenClause`, `thenClause`, `choice`, `cost`, `range`, `reason`, `tradeoff`, `note`, `setAside`, `by`, `on`, `fullName`, `id`; true or false: `system`, `standIn`; a list: `states` |
 | `states` (inside a scenario) | `state`, `text` |
 | `byConvention` | `n`, `title`, `given`, `when`, `then`, `givenClause`, `whenClause`, `thenClause`, `source`, `cost`, `range`, `fullName` (empty), `id`; a list: `states` (empty) |
 | `slice2` | as `scenarios`, and `why` |

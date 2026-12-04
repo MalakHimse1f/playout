@@ -208,8 +208,44 @@ button.dc-badge:hover { border-color: var(--ink); color: var(--ink); }
 .dc-pick.pri svg path { stroke: var(--paper); }
 .dc-cmt { width: 28px; height: 28px; }
 /* the cards float a little while the decision is open: never on the chosen or ruled-out ones */
-.dc-stage:not([data-playing]):not(:has(.dc-opt.picked)) .dc-opt:not(.out):not(:hover):not(.is-sel) { animation: dc-float 5.5s ease-in-out infinite alternate; animation-delay: calc(var(--j, 0) * -1.7s); }
+.dc-stage:not([data-playing]):not(:has(.dc-opt.picked)) .dc-opt:not(.out):not(:hover):not(.is-sel):not(.editing) { animation: dc-float 5.5s ease-in-out infinite alternate; animation-delay: calc(var(--j, 0) * -1.7s); }
 @keyframes dc-float { from { translate: 0 0; } to { translate: 0 -3px; } }
+
+/* ---------- the answer in own words: the last card, there from the first beat ---------- */
+.dc-own.blank { background: var(--f1); border-style: dashed; box-shadow: none; }
+.dc-own.blank:hover { border-color: #8e8e8e; box-shadow: var(--sh-card); }
+.dc-own.editing { cursor: default; border-color: var(--ink); box-shadow: var(--sh-lift), 0 0 0 .5px var(--ink); }
+.dc-own.editing:hover { transform: none; }
+.dc-own-invite { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 8px; min-height: 150px; padding: 14px 14px 6px; }
+.dc-own-invite p { font-size: var(--fs-l); font-weight: 500; line-height: 1.35; letter-spacing: -.01em; }
+.dc-own-invite small { font-size: var(--fs-xs); line-height: 1.45; color: var(--t2); }
+.dc-own-mark { display: grid; place-items: center; width: 28px; height: 28px; border: 1px dashed var(--bd); border-radius: 50%; color: var(--t2); transition: transform var(--spring-d) var(--spring), border-color .25s, color .25s; }
+.dc-own-mark svg { width: 13px; height: 13px; }
+.dc-own.blank:hover .dc-own-mark, .dc-own.blank:focus-visible .dc-own-mark { transform: rotate(90deg) scale(1.08); border-color: var(--ink); color: var(--ink); }
+.dc-own-ed { display: flex; flex-direction: column; gap: 6px; padding: 6px 12px 2px; }
+.dc-own-k { font: 600 var(--fs-xs)/1 var(--mono); }
+.dc-own-field { min-height: 96px; max-height: 320px; field-sizing: content; resize: none; font-size: var(--fs-s); line-height: 1.5; }
+.dc-own-field[aria-invalid="true"] { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
+.dc-own-meta { display: flex; justify-content: space-between; gap: 8px; min-height: 15px; }
+.dc-own-hint, .dc-own-count { font-size: var(--fs-2xs); line-height: 1.4; color: var(--t3); }
+.dc-own-hint.bad, .dc-own-count.bad { color: var(--ink); font-weight: 600; }
+.dc-own-count { font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dc-own-was { display: flex; flex-direction: column; gap: 4px; margin: 4px 12px 2px; padding: 8px 10px; border: 1px solid var(--ink); border-radius: var(--r-m); background: var(--f1); font-size: var(--fs-xs); line-height: 1.45; color: var(--t2); }
+.dc-own-was p { max-height: 120px; overflow: auto; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+.dc-own-was .lk { align-self: flex-start; }
+.dc-own .dc-oname { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.dc-own-sys { justify-content: flex-start; }
+.dc-own-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.dc-own-change { display: flex; align-items: flex-start; gap: 6px; font-size: var(--fs-xs); line-height: 1.45; color: var(--t2); }
+.dc-own-change svg { flex: none; width: 12px; height: 12px; margin-top: 2px; }
+.dc-own-cost { display: inline-flex; align-items: center; gap: 5px; background: none; border: 1px dashed var(--bd); color: var(--t2); font-weight: 500; }
+.dc-own-cost .job-dot { width: 6px; height: 6px; }
+.dc-opt-f .dc-own-clear, .dc-opt-f .dc-own-edit { flex: none; }
+.dc-own-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.dc-note { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
+.dc-note-field { min-height: 56px; max-height: 200px; field-sizing: content; resize: none; }
+.dc-note-f { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; }
+.dc-note-f small { font-size: var(--fs-xs); line-height: 1.4; color: var(--t3); }
 
 /* ---------- settled by convention ---------- */
 .dc-settled { width: min(820px, 100%); display: flex; flex-direction: column; gap: 22px; }
