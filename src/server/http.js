@@ -21,7 +21,7 @@ import { deviceKitsFor, projectKitPins, kitOwner, libraryKitOptions, listKits, r
 import { Busy, createJobs } from './jobs.js';
 import { COMMENT_CHARS, THREAD_TURNS, agentFailed, checkAgent, closeThread, helpAgentIn, loosens, openThread, readHelpAgent, replyInThread, runKitFeedback, threadsFor, withAgent, writeHelpAgent } from './assist.js';
 import { kitRequest, runKitProposal } from './kit-proposal.js';
-import { checkLayout, chosenComponent, layoutCheckKey, studioOptions, tryLayoutFixes } from './layout-studio.js';
+import { checkLayout, layoutCheckKey } from './layout-studio.js';
 import { projectOutcomes } from './outcomes.js';
 import { projectSizing } from './sizing.js';
 import { machineFolders, visitorJson } from './mask.js';
@@ -1381,7 +1381,7 @@ function createApp({ share, deps }) {
         const resolved = resolveKit(project, record);
         if (resolved) componentKit = { ...kitMetadata(resolved), ...(resolved.status !== 'built-in' ? { kit: resolved.kit } : {}) };
       } catch (error) { kitProblem = error.message; }
-      return { record, fingerprint: R.recordFingerprint(record), componentKit, deviceKits: deviceKitsFor(project, record), surfaceKits: surfaceKitsFor(project, record), studioOptions: studioOptions(project, record), layoutComponents: project.settings.layoutComponents ?? {}, kitProblem, log: featureLog(dir, f), files: featureFiles(dir, f), jobs: runningOf({ project: p, feature: f }), ...(problem ? { problem } : {}) };
+      return { record, fingerprint: R.recordFingerprint(record), componentKit, deviceKits: deviceKitsFor(project, record), surfaceKits: surfaceKitsFor(project, record), layoutComponents: project.settings.layoutComponents ?? {}, kitProblem, log: featureLog(dir, f), files: featureFiles(dir, f), jobs: runningOf({ project: p, feature: f }), ...(problem ? { problem } : {}) };
     },
 
     async op(request) {
@@ -1390,45 +1390,23 @@ function createApp({ share, deps }) {
       if (op === 'layoutStudio' || op === 'layoutTrials') {
         if (!Array.isArray(args) || args.length !== 1 || !isObject(args[0])) throw bad('Send one layout studio action.');
         if (!before.stage.layout) throw conflict('Lay out the slice before adjusting it.');
-        const change = args[0];
-        const who = actor(request.person.name, request.person.seat);
+        // A drawing changes only by comment, through an agent, and the agent picks its components. A person can ask
+        // for the drawings to be measured again, nothing more.
+        if (op !== 'layoutStudio' || args[0].kind !== 'check') throw conflict('Drawings change by comment. Comment on the part and send it to an agent.');
         const original = layoutCheckKey(before, project);
         const prior = before.stage.layout.studio?.check;
-        const measuring = change.kind === 'check';
-        if (op === 'layoutStudio' && measuring && prior?.key === original && !prior.error) return { record: before };
-        if (!measuring && runningOf({ project: p, feature: f }).length) throw conflict('Wait for the feature job to finish before adjusting its layout.');
-        const app = change.kind === 'component' && change.save === 'app';
-        if (app && request.person.role !== 'owner') throw new HttpError(403, 'Only the project owner can save preferences for the app.');
+        if (prior?.key === original && !prior.error) return { record: before };
         try {
-          if (op === 'layoutTrials') return { fixes: await tryLayoutFixes(before, project, change, who, deps.layoutMeasure) };
-          const action = change.kind === 'component' ? { ...change, value: chosenComponent(before, project, change) } : change;
-          const appComponents = { ...project.settings.layoutComponents };
-          if (app) {
-            const key = `${change.platform}/${change.part}`;
-            if (action.value) appComponents[key] = { ...action.value, ...who };
-            else delete appComponents[key];
-          }
-          const settings = app ? { ...project.settings, layoutComponents: appComponents } : project.settings;
-          const candidate = measuring || app ? before : R.editLayout(before, action, who, settings).record;
-          const report = await checkLayout(candidate, { ...project, settings }, deps.layoutMeasure);
+          const report = await checkLayout(before, project, deps.layoutMeasure);
           const fresh = readRecord(dir, f);
-          const current = projectOf(dir);
-          if (!fresh.stage.layout || layoutCheckKey(fresh, current) !== original ||
-            (!measuring && runningOf({ project: p, feature: f }).length)) throw conflict('The layout changed while it was measured. Read the new drawing and try again.');
-          if (app) {
-            const changeSet = prepareSettingsWrite(dir);
-            const config = JSON.parse(changeSet.files.get('playout.json'));
-            commitSettings(dir, changeSet, new Map([['playout.json', JSON.stringify({ ...config, layoutComponents: appComponents })]]), { who, via: 'file' });
-          }
-          const result = measuring || app ? { record: fresh } : R.editLayout(fresh, action, who, current.settings);
-          const layout = result.record.stage.layout;
-          layout.studio = { ...layout.studio, check: report };
-          saveRecord(dir, result.record, result.log);
+          if (!fresh.stage.layout || layoutCheckKey(fresh, projectOf(dir)) !== original) throw conflict('The layout changed while it was measured. Read the new drawing and try again.');
+          fresh.stage.layout.studio = { ...fresh.stage.layout.studio, check: report };
+          saveRecord(dir, fresh);
           announce(dir, p, f, request.person.name);
           let exportProblem;
           try { await exportOutputs(openContext(dir, f, { deps }), { pictures: false }); }
           catch (error) { exportProblem = error.message; }
-          return { record: result.record, exportProblem, ...(app ? { layoutComponents: appComponents } : {}) };
+          return { record: fresh, exportProblem };
         } catch (error) {
           if (error instanceof R.Refused) throw conflict(error.message);
           throw error;

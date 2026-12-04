@@ -29,17 +29,15 @@ function specimen(id, target, pose, kit, deviceKit) {
   return frame;
 }
 
-export function libraryBrowser({ layout, screen, devices = DV.targets, initialTarget, initialPose, change } = {}) {
+export function libraryBrowser({ layout, screen, devices = DV.targets, initialTarget, initialPose } = {}) {
   let kit = layout?.libraryKit ?? '';
   let at = screen?.id ?? layout?.screens[0]?.id;
   let target = initialTarget ?? devices[0]?.id ?? DV.targets[0].id;
   let pose = initialPose ?? (devices.find(({ id }) => id === target) ?? DV.targets[0]).states[0]?.id;
   let id = 'bottom-sheet';
-  let busy = false;
   const filters = h('div.lib-filters');
   const list = h('nav.lib-list', { attrs: { 'aria-label': 'Components' } });
   const preview = h('section.lib-preview');
-  const result = h('p.lib-status', { attrs: { role: 'status' } });
   const root = h('div.lib-browser', filters, h('div.lib-workspace', list, preview));
   const label = (name, input) => h('div.lib-filter', h('span', name), input);
   const device = () => devices.find((item) => item.id === target) ?? DV.targets[0];
@@ -77,7 +75,7 @@ export function libraryBrowser({ layout, screen, devices = DV.targets, initialTa
       components.filter((item) => item.group === group).map((item) =>
         h('button.lib-option', { type: 'button', data: { component: item.id }, attrs: { 'aria-pressed': String(id === item.id) },
           onclick() { id = item.id; paintList(true); paintPreview(); } },
-        h('span', item.title), added.includes(item.id) ? h('small', 'Added') : item.web ? h('small.lib-web', 'Web') : null)))));
+        h('span', item.title), added.includes(item.id) ? h('small', 'On this screen') : item.web ? h('small.lib-web', 'Web') : null)))));
     if (focus) {
       const active = list.querySelector('[aria-pressed="true"]');
       active?.focus({ preventScroll: true });
@@ -92,38 +90,16 @@ export function libraryBrowser({ layout, screen, devices = DV.targets, initialTa
     const shown = placement(id, target, regions, kit);
     const name = nameFor(id, kit, target);
     const source = name && sourceFor(id, kit, target, shown.mode);
-    const added = current() && screenComponents(layout, current()).includes(id);
     const drawing = specimen(id, target, pose, kit, localKit);
     const replay = libraryReplay(() => playLibraryEntries(drawing));
     replay.hidden = !shown.entry;
-    const action = current() && change ? h('button.btn.sm.pri', { type: 'button', disabled: busy,
-      onclick: async () => {
-        const screenId = at, component = id;
-        let addedNow = false;
-        busy = true;
-        paintPreview({ play: false });
-        try {
-          const updated = await change({ kind: 'library', screen: screenId, component, value: !added });
-          if (updated?.record?.stage.layout) {
-            layout = { ...layout, ...updated.record.stage.layout };
-            result.textContent = added ? `${item.title} removed.` : `${item.title} added.`;
-            addedNow = !added && at === screenId && id === component;
-          }
-        } finally {
-          busy = false;
-          paintList();
-          paintPreview({ play: addedNow });
-          preview.querySelector('.lib-actions button')?.focus({ preventScroll: true });
-        }
-      } }, added ? 'Remove from screen' : 'Add to screen') : null;
     clear(preview,
       h('div.lib-detail', h('h2', item.title, item.web ? h('small.lib-web', 'Web pattern') : null), h('p', item.description),
         name ? h('p.lib-api', h('span', kits[kit].name), h('code', name)) :
           kit && kits[kit].targets.includes(target) ? h('p.lib-no-match', `No direct match in ${kits[kit].name}.`) : null),
       h('figure.lib-figure', h('div.lib-stage.dots', drawing),
         h('figcaption', h('span', shown.caption, shown.coverBar ? ' · Controls on the side' : null), replay)),
-      source ? h('a.lk.lib-source', { href: source, target: '_blank', rel: 'noopener noreferrer' }, 'Platform reference') : null,
-      action ? h('div.lib-actions', action, result) : null);
+      source ? h('a.lk.lib-source', { href: source, target: '_blank', rel: 'noopener noreferrer' }, 'Platform reference') : null);
     if (play && shown.entry) requestAnimationFrame(() => playLibraryEntries(drawing));
   }
 
@@ -142,7 +118,7 @@ export function mountLibrary(root) {
   document.title = 'Component library · Playout';
   clear(root, h('main.lib-page.dots', h('div.lib-shell',
     h('header.lib-header', h('a.lk', { href: '/' }, 'Projects'), h('h1', 'Component library'),
-      h('p', 'Browse common patterns and see how they fit different devices. Add them to a screen in Layout.')),
+      h('p', 'Common patterns and how each platform draws and places them. Agents draw from this library when they lay out a screen or answer a comment.')),
     libraryBrowser())));
   return () => clear(root);
 }

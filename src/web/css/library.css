@@ -14,7 +14,7 @@
 .lib-option { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 34px; gap: 6px; padding: 5px 8px; text-align: start; background: transparent; border: 0; color: inherit; border-radius: 7px; cursor: pointer; }
 .lib-option:hover, .lib-option[aria-pressed="true"] { background: color-mix(in srgb, currentColor 8%, transparent); }
 .lib-option:active { transform: scale(.98); }
-.lib-option small, .lib-no-match, .lib-status { color: var(--muted, #5a5a5a); }
+.lib-option small, .lib-no-match { color: var(--muted, #5a5a5a); }
 .lib-preview { padding: 16px; container-type: inline-size; }
 .lib-detail { display: grid; gap: 5px; margin-bottom: 12px; }
 .lib-detail h2 { margin: 0; font-size: 21px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
@@ -28,8 +28,6 @@
 .lib-device { max-width: 100%; font-size: var(--lib-fit); }
 .lib-figure figcaption { display: flex; gap: 6px 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; font-size: 13px; }
 .lib-source { display: inline-block; margin-top: 8px; }
-.lib-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; }
-.lib-status { margin: 0; font-size: 13px; }
 .lib-dialog .lib-stage { --lib-preview-height: 260px; }
 .lib-dialog .lib-list { max-height: 425px; overflow-y: auto; }
 @media (max-width: 620px) {

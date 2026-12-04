@@ -13,7 +13,6 @@ import { createCloseUp } from '../layout/closeup.js';
 import { takeJump } from '../layout/jump.js';
 import { blankFrame, builtOf, columns, scenarioIndex, scenarioOf, sizeOf } from '../layout/model.js';
 import { isTargetPose } from '../layout/poses.js';
-import { componentsPanel } from '../layout/studio.js';
 import { issueBar, layoutCheck, takeCheckFocus } from '../layout/check.js';
 import { asksPane, sendToAgent } from '../layout/asks.js';
 import { infoCard, infoCardDisclosure } from '../layout/info-card.js';
@@ -97,7 +96,7 @@ export default {
       if (busy) return;
       busy = true;
       paintStudioRight();
-      const reply = await actions.layoutStudio({ kind: 'check' }, { trial: false });
+      const reply = await actions.measureLayout();
       busy = false;
       if (!disposed) paintStudioRight();
       return reply;
@@ -134,16 +133,14 @@ export default {
         go: showIssue, send: (key) => sendIssues([key]), done: () => { issueAt = null; close?.setIssue(null); } }) });
     }
     const check = () => layoutCheck(data, state.get().view.record, { busy, canSend: canSend(), measure, send: sendIssues, show: (item, i) => showIssue(i) });
-    const components = (platform) => componentsPanel(ctx, platform);
     function library(screen, target, pose) {
-      const { feature, me, job } = state.get();
+      const { feature } = state.get();
       const chosen = new Set(data.all.map((column) => column.target));
       const devices = DV.targets.filter(({ id }) => chosen.has(id)).map((device) => {
         const kit = feature?.deviceKits?.[device.id]?.kit;
         return kit ? { ...DV.buildTarget(kit), kit } : device;
       });
-      return openComponentLibrary({ layout: data.layout, screen, devices, initialTarget: target, initialPose: pose,
-        change: undefined });
+      return openComponentLibrary({ layout: data.layout, screen, devices, initialTarget: target, initialPose: pose });
     }
 
     const builtCount = (screen = null) => {
@@ -307,8 +304,7 @@ export default {
           h('div.sec-k', h('span', 'The drawing')),
           h('h3', `${plural(layout.screens.length, 'screen')}, ${plural(parts, 'named part')}`),
           h('p', layout.footing_line || view.footing),
-          h('p', 'Open a frame to see its route, its scenarios and what each part is built with. To change a drawing, comment on it and send it to an agent.'),
-          h('button.lk', { type: 'button', onclick: () => components() }, 'Components and preferences')),
+          h('p', 'Open a frame to see its route, its scenarios and what each part is built with. To change a drawing, comment on it and send it to an agent. The agent picks the components from the component library and the app’s own.')),
         check(),
         asksPane(view.record, (id) => comments.open(id)),
         h('div.sec', { style: { '--d': 1 } },

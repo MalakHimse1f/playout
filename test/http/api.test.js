@@ -600,20 +600,34 @@ test('a folder for a new project is made when asked for, one level only', async 
   assert.equal(taken.json.missing, undefined);
 });
 
-test('adding a library component to a screen updates the saved feature and the exported spec', async (t) => {
-  const { server, p, f, base } = await world(t, { ready: true, deps: {
+test('a person cannot pick or add a component, or change a drawing by hand: only the agent that answers a comment does', async (t) => {
+  const { server, base } = await world(t, { ready: true, deps: {
     layoutMeasure: async (_record, _project, layouts) => layouts.map(() => ({ states: 2, issues: [], notes: [] })),
   } });
   const before = (await call(server, 'GET', base)).json.record;
   const screen = before.stage.layout.screens[0];
-  const request = (value) => ({ op: 'layoutStudio', args: [{ kind: 'library', screen: screen.id, component: 'bottom-sheet', value }] });
-  const put = (value) => call(server, 'POST', `${base}/op`, { body: request(value) });
-  const spec = () => call(server, 'GET', `/files/${p}/${f}/out/spec.md`);
-
-  const added = await put(true);
-  assert.equal(added.status, 200, added.text);
-  assert.equal(added.json.record.stage.layout.studio.library[screen.id]['bottom-sheet'], true);
-  assert.ok((await spec()).text.includes(`${screen.name}: Bottom sheet (.sheet)`));
-  assert.equal((await put(false)).status, 200);
-  assert.doesNotMatch((await spec()).text, /Bottom sheet \(\.sheet\)/);
+  const part = before.stage.layout.parts[0].id;
+  const op = (name, change) => call(server, 'POST', `${base}/op`, { body: { op: name, args: [change] } });
+  const direct = [
+    ['layoutStudio', { kind: 'library', screen: screen.id, component: 'bottom-sheet', value: true }],
+    ['layoutStudio', { kind: 'component', part, platform: 'ios', save: 'feature', value: 'sdk' }],
+    ['layoutStudio', { kind: 'component', part, platform: 'ios', save: 'app', value: 'sdk' }],
+    ['layoutStudio', { kind: 'width', screen: screen.id, part, scope: 'all', value: 'fill' }],
+    ['layoutStudio', { kind: 'reset', screen: screen.id, scope: 'all' }],
+    ['layoutTrials', { kind: 'width', screen: screen.id, part, scope: 'all', value: 'fill' }],
+  ];
+  for (const [name, change] of direct) {
+    const reply = await op(name, change);
+    assert.equal(reply.status, 409, `${name} ${change.kind}: ${reply.text}`);
+    assert.match(reply.json.error, /Drawings change by comment/);
+  }
+  const after = (await call(server, 'GET', base)).json;
+  assert.deepEqual(after.record.stage.layout.screens, before.stage.layout.screens, 'no drawing changed');
+  assert.equal(after.record.stage.layout.studio?.library, undefined);
+  assert.equal(after.record.stage.layout.studio?.components, undefined);
+  assert.equal(after.studioOptions, undefined, 'the feature no longer offers component options to pick from');
+  // Measuring the drawings again is still a person's to ask for.
+  const measured = await op('layoutStudio', { kind: 'check' });
+  assert.equal(measured.status, 200, measured.text);
+  assert.equal(measured.json.record.stage.layout.studio.check.states, 2);
 });
