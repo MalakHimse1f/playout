@@ -4,7 +4,7 @@ Enhancement
 
 ## Desired behavior
 
-Depends on: PL-050 done and PL-051 done. Runs in parallel with PL-052 and PL-053. PL-055 puts its button and progress in the app. If PL-047 has been decided by then, builds follow its answer about work trees and merging.
+Depends on: PL-050 done; starting waits only on it. Runs in parallel with PL-051, PL-052 and PL-053: PL-054 and PL-051 each work from the repository contract agreed in PL-049 and saved by PL-050, and neither waits on the other's code. PL-055 integrates their interfaces and puts the build button and progress in the app. If PL-047 has been decided by then, builds follow its answer about work trees and merging.
 
 The phone app can ask the Mac to build a backlog item that is ready, follow the run and stop it. Agents run on the Mac in the item's registered repository and follow that repository's own rules (CLAUDE.md or AGENTS.md). How a run is started is chosen by the implementer from what works on this Mac.
 
