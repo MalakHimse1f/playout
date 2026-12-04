@@ -158,11 +158,11 @@ export default {
     }
 
     // ---------- the compiled mock ----------
-    /** The laid-out screen a scenario plays on, when its decision drew no wireframe of its own. */
-    function covering(view, id) {
+    /** The laid-out screen a scenario is shown on in one pose, when its decision drew none that fits that pose. */
+    function covering(view, id, on) {
       const layout = view.record.stage.layout;
       const entry = layout && screensFor(layout, id)[0];
-      const col = entry && (ownColumn(view, view.scenarios[1].find((s) => s.id === id)) ?? thumbCol());
+      const col = entry && columns(view.record, state.get().project?.settings).find((c) => c.target === on?.target && c.state === on?.state);
       const wire = col && wireOf(layoutNow(), entry, col).wire;
       return wire ? { target: col.target, state: col.state, screen: wire, under: null,
         library: screenLibrary(layoutNow(), entry, col.target) } : null;
@@ -177,7 +177,7 @@ export default {
     page.addEventListener('click', (e) => {
       if (pane.showing() !== 'mock' || e.target.closest('button, a, input, textarea, select, label, [data-comment]')) return;
       const el = e.target.closest('.sp-sc');
-      if (el?.dataset.scenario && !String(getSelection())) pane.play(el.dataset.scenario);
+      if (el?.dataset.scenario && !String(getSelection())) pane.pick(el.dataset.scenario);
     });
 
     // ---------- the scenarios of the text, matched to the scenarios of the record ----------

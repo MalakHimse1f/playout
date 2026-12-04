@@ -1,18 +1,64 @@
-// What the compiled mock plays (spec 7.5): slice 1, scenario by scenario, and for each the drawing it
-// happens on, before and after. `draw` brings the browser-only helpers:
-// { drawnIn(decision, settings), underFor(record, screenId), covering(scenarioId) → { target, state, screen, under } | null }.
+// What the compiled mock shows (spec 7.5): slice 1, scenario by scenario, as plain slides on the device and
+// pose the reader picked. For each scenario, the drawing its Given and When stand on and the drawing its Then
+// leaves. A wireframe is only drawn on a device it was made for: a two-pane drawing for an open Duo is never
+// put on an iPhone. Where a decision's own drawing does not fit, the Layout screen for that device stands in.
+// `draw` brings the browser-only helpers:
+// { drawnIn(decision, settings) → { target, state }, covering(scenarioId, on) → { target, state, screen, under, library } | null }.
 
-import { allDecisions, scenarios } from '../../../core/record.js';
+import { DV } from '../../../../kits/devices/devices.js';
+import { allDecisions } from '../../../core/record.js';
+
+const keyOf = (c) => (c ? `${c.target}/${c.state}` : '');
+
+/** The main screens of a pose (side strips left out), or null when the device kit does not know it. */
+function screensOf({ target, state }) {
+  try {
+    const regions = DV.viewport(target, state).regions.filter((r) => r.role !== 'strip' && r.id !== 'sidebar' && r.id !== 'nav');
+    return regions.length ? regions : null;
+  } catch { return null; }
+}
+
+/**
+ * Can a wireframe drawn in pose `from` be drawn in pose `to`? In its own pose, always. Elsewhere only when it is
+ * one plain screen (no panes) and `to` is one screen of the same size class: a phone drawing fits a closed Duo,
+ * never an open one, and a drawing for an open Duo fits nothing smaller.
+ */
+export function fits(wire, from, to) {
+  if (!wire || !from || !to) return false;
+  if (keyOf(from) === keyOf(to)) return true;
+  if (wire.panes?.length) return false;
+  const a = screensOf(from), b = screensOf(to);
+  if (!a || !b || a.length !== 1 || b.length !== 1) return false;
+  return Boolean(a[0].cls?.h) && a[0].cls.h === b[0].cls?.h;
+}
+
+/** The chosen (else proposed) option of a decision. */
+const picked = (record, d) => {
+  const pick = record.choices[d.id]?.option ?? d.proposed;
+  return d.options.find((o) => o.id === pick) ?? d.options[0];
+};
+
+/** The screen a sheet or alert is presented over, as a decision drew it, when that drawing fits `on`. */
+function underIn(record, screenId, on, settings, draw) {
+  if (!screenId) return null;
+  for (const d of allDecisions(record)) {
+    if (d.screen !== screenId) continue;
+    const wire = picked(record, d)?.wire;
+    if (wire && !wire.over && fits(wire, draw.drawnIn(d, settings), on)) return wire;
+  }
+  return null;
+}
 
 /** The screen as it stands before an option's Then: what the option draws is not there yet. */
-function before(record, path, decision, after, draw) {
+function before(record, path, decision, after, on, settings, draw) {
   const empty = (wire) => ({ nav: wire.nav, tabs: wire.tabs, body: [] });
-  if (after.over) return { screen: draw.underFor(record, after.over) ?? empty(after), under: null };
+  if (after.over) return { screen: underIn(record, after.over, on, settings, draw) ?? empty(after), under: null };
   if (after.sheet || after.alert) return { screen: { ...after, sheet: undefined, alert: undefined }, under: null };
   for (const earlier of path.slice(0, Math.max(0, path.findIndex((d) => d.id === decision.id))).reverse()) {
     if (earlier.screen !== decision.screen) continue;
     const wire = earlier.options.find((o) => o.id === record.choices[earlier.id]?.option)?.wire;
-    if (wire && !wire.over && !wire.sheet && !wire.alert) return { screen: wire, under: null };
+    if (!wire || wire.over || wire.sheet || wire.alert) continue;
+    if (fits(wire, draw.drawnIn(earlier, settings), on)) return { screen: wire, under: null };
   }
   return { screen: empty(after), under: null };
 }
@@ -23,35 +69,45 @@ const standing = ({ target, state, screen, under, library }) => {
   return { type: 'screen', target, state, before: same, after: same };
 };
 
-function picture(view, settings, scenario, draw) {
+function picture(view, settings, scenario, on, draw) {
   const record = view.record;
   const decision = scenario.kind === 'settled' ? null : allDecisions(record).find((d) => d.id === scenario.id);
   const wire = decision?.options.find((o) => o.id === scenario.option)?.wire;
-  if (wire) {
-    const laidOut = draw.covering(scenario.id);
-    const library = laidOut?.library;
-    const { target, state } = draw.drawnIn(decision, settings);
+  const drawn = decision ? draw.drawnIn(decision, settings) : null;
+  if (wire && fits(wire, drawn, on)) {
+    const library = draw.covering(scenario.id, on)?.library;
     return {
-      type: 'screen', target, state,
-      before: before(record, view.path, decision, wire, draw),
-      after: { screen: wire, under: wire.over ? draw.underFor(record, wire.over) : null,
-        ...(library?.ids.length ? { library: { ...library, target } } : {}) },
+      type: 'screen', target: on.target, state: on.state,
+      before: before(record, view.path, decision, wire, on, settings, draw),
+      after: { screen: wire, under: wire.over ? underIn(record, wire.over, on, settings, draw) : null,
+        ...(library?.ids.length ? { library: { ...library, target: on.target } } : {}) },
     };
   }
-  const shown = draw.covering(scenario.id);
-  if (shown) return standing(shown);
-  const built = scenario.kind === 'settled' && scenario.screen ? draw.underFor(record, scenario.screen) : null;
-  return built ? standing({ ...draw.drawnIn(null, settings), screen: built }) : { type: 'diagram' };
+  const shown = draw.covering(scenario.id, on);
+  if (shown) return { ...standing(shown), ...(wire ? { laidOut: true } : {}) };
+  if (wire) return { type: 'elsewhere', target: drawn.target, state: drawn.state };
+  const built = scenario.kind === 'settled' && scenario.screen ? underIn(record, scenario.screen, on, settings, draw) : null;
+  return built ? standing({ ...on, screen: built }) : { type: 'diagram' };
 }
 
-/** mockSteps({ view, settings, draw }) → [{ id, n, kind, title, given, when, then, standIn, rule, picture }] */
-export function mockSteps({ view, settings, draw }) {
+/**
+ * mockSteps({ view, settings, draw, on }) → [{ id, n, kind, title, given, when, then, standIn, rule, drawn, picture }]
+ * `on`: the device and pose the mock is shown on, { target, state }; by default where the first decision draws.
+ * `drawn`: the pose the scenario's decision was drawn in, when it has one. `picture.laidOut`: that drawing does not
+ * fit `on`, and the Layout screen for `on` stands in for it.
+ */
+export function mockSteps({ view, settings, draw, on }) {
   if (!view?.has.decisions) return [];
   const decisions = allDecisions(view.record);
+  const where = on ?? draw.drawnIn(null, settings);
   const rule = (s) => (s.kind === 'settled' ? 'By convention' : decisions.find((d) => d.id === s.id)?.options.find((o) => o.id === s.option)?.name ?? '');
-  return view.scenarios[1].map((s, i) => ({
-    id: s.id, n: i + 1, kind: s.kind, title: s.title.replace(/\.$/, ''),
-    given: s.given, when: s.when, then: s.then, standIn: Boolean(s.standIn), rule: rule(s),
-    picture: picture(view, settings, s, draw),
-  }));
+  return view.scenarios[1].map((s, i) => {
+    const decision = s.kind === 'settled' ? null : decisions.find((d) => d.id === s.id);
+    return {
+      id: s.id, n: i + 1, kind: s.kind, title: s.title.replace(/\.$/, ''),
+      given: s.given, when: s.when, then: s.then, standIn: Boolean(s.standIn), rule: rule(s),
+      drawn: decision?.options.some((o) => o.wire) ? draw.drawnIn(decision, settings) : null,
+      picture: picture(view, settings, s, where, draw),
+    };
+  });
 }

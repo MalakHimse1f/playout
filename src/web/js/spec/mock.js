@@ -1,11 +1,11 @@
-// The compiled mock (spec 7.5): slice 1 played end to end on its drawings. Press play and watch each
-// scenario happen: the screen as it stands (Given), the touch or event (When), then what the Then adds
-// floating in. `mock-model.js` says what each step draws and `mock-clock.js` keeps its time.
+// The compiled mock (spec 7.5): slice 1 as plain slides on the device and pose the reader picks. Each scenario
+// is three slides: its Given and its When on the screen as it stands, its Then on the screen it leaves. Any of
+// the three can be picked, and Play walks the slides in order. Nothing moves on the slides themselves.
+// `mock-model.js` says what each scenario draws and `mock-clock.js` keeps the slide.
 
 import { frameEl } from '../decide/draw.js';
-import { libraryEntryKeys, libraryReplay, playLibraryEntries } from '../library-entry.js';
-import { clear, h, icon, motion, reducedMotion } from '../ui.js';
-import { createClock } from './mock-clock.js';
+import { clear, h, icon } from '../ui.js';
+import { BEATS, createClock } from './mock-clock.js';
 
 const PAUSE = '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="4" y="3" width="3" height="10" rx="1"/><rect x="9" y="3" width="3" height="10" rx="1"/></svg>';
 const pauseIcon = () => {
@@ -13,265 +13,220 @@ const pauseIcon = () => {
   t.innerHTML = PAUSE;
   return t.content.firstElementChild;
 };
-
-const run = (el, frames, name, more = {}) => {
-  if (reducedMotion() || !el.animate) return null;
-  const { easing, duration } = motion[name] ?? motion.glide;
-  return el.animate(frames, { easing, duration, fill: 'backwards', ...more });
-};
-
-const words = (text) => ` ${String(text ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
-
-/** The parts of the new drawing that the old one did not have, each once: never a part inside a new part. */
-function arrivals(from, to) {
-  const had = new Map([...from.querySelectorAll('[data-part]')].map((e) => [e.dataset.part, e.textContent]));
-  const fresh = [], changed = [];
-  for (const el of to.querySelectorAll('[data-part]')) {
-    if (el.classList.contains('wf-sheet') || el.classList.contains('wf-alert')) continue; // they arrive as a whole, below
-    if (fresh.some((f) => f.contains(el))) continue;
-    if (!had.has(el.dataset.part)) fresh.push(el);
-    else if (had.get(el.dataset.part) !== el.textContent && !el.querySelector('[data-part]')) changed.push(el);
-  }
-  return { fresh, changed };
-}
+const keyOf = (c) => (c ? `${c.target}/${c.state}` : '');
+const WORD = { given: 'Given', when: 'When', then: 'Then' };
 
 /**
- * createMock({ onStep(id) }) → { el, set(steps), go(id, { play }), toggle(), next(), prev(), show(), hide(), destroy() }
- * `onStep` hears which scenario is on the stage.
+ * createMock({ onStep(id), onView(key) })
+ * → { el, set(steps), views({ devices, key }), go(id, { play }), toggle(), next(), prev(), show(), hide(), current(), destroy() }
+ * `onStep` hears which scenario is on the stage; `onView` hears the pose ("target/state") the reader picks.
+ * `devices`: [{ id, name, poses: [{ key, label }] }]; `key`: the pose shown.
  */
-export function createMock({ onStep } = {}) {
+export function createMock({ onStep, onView } = {}) {
   const clock = createClock();
   let steps = [];
-  let key = null;
-  let shown = { i: -1, then: false, beat: '' };
-  let live = false;      // the player is on screen
+  let stepsKey = null;
+  let devices = [], viewKey = '';
+  let live = false;
   let frame = 0, last = 0;
-  let started = false;
+  let drawnKey = '';
+  let heard = null;
 
   const count = h('span.pmk-n');
+  const view = h('div.pmk-view');
   const stage = h('div.pmk-stage');
-  const caption = h('div.pmk-cap', ['Given', 'When', 'Then'].map((k) => h('p', { data: { b: k.toLowerCase() } }, h('b', k), h('span'))));
+  const lines = BEATS.map((b) => h('button.pmk-line', { type: 'button', data: { b }, attrs: { 'aria-pressed': 'false' }, onclick: () => pickBeat(b) }, h('b', WORD[b]), h('span')));
+  // where there is little room, the three are a switch over the one statement shown
+  const beatSeg = h('div.seg.pmk-beats', { attrs: { role: 'group', 'aria-label': 'Given, When and Then' } },
+    BEATS.map((b) => h('button', { type: 'button', data: { b }, attrs: { 'aria-pressed': 'false' }, onclick: () => pickBeat(b) }, WORD[b])));
+  const said = h('p.pmk-said');
+  const caption = h('div.pmk-cap', h('div.pmk-lines', { attrs: { role: 'group', 'aria-label': 'Given, When and Then' } }, lines), beatSeg, said);
   const bar = h('div.pmk-bar');
   const button = (act, label, glyph, fn, cls = '') => h(`button.icon-btn.pmk-${act}${cls}`, { type: 'button', attrs: { 'aria-label': label }, title: label, onclick: fn }, glyph);
   const playButton = button('play', 'Play', icon('play'), () => toggle(), '.pri');
-  const replay = libraryReplay(() => { if (stage.lastElementChild) playLibraryEntries(stage.lastElementChild); });
   const controls = h('div.pmk-ctl',
-    button('prev', 'Previous scenario', icon('chev'), () => prev()),
+    button('prev', 'Previous slide', icon('chev'), () => prev()),
     playButton,
-    button('next', 'Next scenario', icon('chev'), () => next()), replay);
+    button('next', 'Next slide', icon('chev'), () => next()));
   const body = h('div.pmk-body', stage, caption, bar, controls);
-  const empty = h('p.pmk-none', 'Nothing to play yet. The mock plays the scenarios of slice 1 once decisions are made.');
+  const empty = h('p.pmk-none', 'Nothing to show yet. The mock shows the scenarios of slice 1 once decisions are made.');
   const el = h('div.pmk', { attrs: { role: 'group', 'aria-label': 'Compiled mock of slice 1' } },
-    h('div.pmk-h', h('h3', 'Compiled mock ', h('span.tag', 'slice 1')), count), body, empty);
+    h('div.pmk-h', h('h3', 'Compiled mock ', h('span.tag', 'slice 1')), count), view, body, empty);
 
-  // ---------- the stage ----------
-  const room = () => ({ height: Math.max(190, Math.min(520, (stage.clientHeight || 400) - 12)), maxWidth: Math.max(150, (stage.clientWidth || 300) - 8) });
+  // ---------- the device and pose ----------
+  const poseName = (key) => {
+    for (const d of devices) {
+      const p = d.poses.find((x) => x.key === key);
+      if (p) return d.poses.length > 1 ? `${d.name}, ${p.label.toLowerCase()}` : d.name;
+    }
+    return '';
+  };
+
+  function paintViews() {
+    const device = devices.find((d) => d.poses.some((p) => p.key === viewKey)) ?? devices[0];
+    if (!device) { clear(view); view.hidden = true; return; }
+    view.hidden = false;
+    const seg = (label, items, on, pick) => h('div.seg', { attrs: { role: 'group', 'aria-label': label } }, items.map((x) => h(`button${x.id === on ? '.on' : ''}`, {
+      type: 'button', data: { k: x.id }, attrs: { 'aria-pressed': String(x.id === on) }, onclick: () => { if (x.id !== on) pick(x.id); },
+    }, x.name)));
+    clear(view,
+      seg('Device', devices.map((d) => ({ id: d.id, name: d.name })), device.id, (id) => {
+        const d = devices.find((x) => x.id === id);
+        onView?.((d.poses.find((p) => p.default) ?? d.poses[0]).key);
+      }),
+      device.poses.length > 1 ? seg('Pose', device.poses.map((p) => ({ id: p.key, name: p.label })), viewKey, (key) => onView?.(key)) : null);
+  }
+
+  // ---------- the slide ----------
+  const room = () => ({ height: Math.max(150, (stage.clientHeight || 400) - 24), maxWidth: Math.max(120, (stage.clientWidth || 300) - 24) });
 
   function diagram(step) {
     const node = (b, small, text) => h('div.pmk-node', { data: { b } }, h('small', small), h('b', text));
     const wire = () => h('i.pmk-wire', { attrs: { 'aria-hidden': 'true' } });
     return h('div.pmk-dia',
       h('p.pmk-dia-h', step.kind === 'screen' ? 'No wireframe drawn' : 'No screen changes'),
-      node('given', 'Starts with', step.title), wire(),
+      node('given', 'Starts with', step.given), wire(),
       node('when', 'Happens', step.when), wire(),
       node('then', step.rule || 'Result', step.then));
   }
 
-  const drawing = (step, side) => {
-    if (step.picture.type === 'diagram') return diagram(step);
-    const { target, state } = step.picture;
-    const { screen, under, library } = step.picture[side];
-    return frameEl(target, state, screen, { ...room(), under, library, cls: 'pmk-frame' });
-  };
-
-  /** Puts a new drawing on the stage; the old one leaves under it. `how`: 'step' slides, 'same' only fades. */
-  function swap(next, how, dir = 1) {
-    const old = [...stage.children];
-    const slot = h('div.pmk-slot', next);
-    stage.append(slot);
-    replay.hidden = !libraryEntryKeys(slot).size;
-    for (const o of old) {
-      const a = run(o, how === 'step'
-        ? [{ opacity: 1 }, { opacity: 0, transform: `translateX(${-30 * dir}px) scale(.96)`, filter: 'blur(7px)' }]
-        : [{ opacity: 1 }, { opacity: 0 }], 'soft', { fill: 'forwards', duration: how === 'step' ? 280 : 200 });
-      if (a) a.finished.then(() => o.remove(), () => o.remove());
-      else o.remove();
-    }
-    if (how === 'step') run(slot, [{ opacity: 0, transform: `translateX(${34 * dir}px) scale(.95)`, filter: 'blur(9px)' }, { opacity: 1, transform: 'none', filter: 'blur(0)' }], 'spring', { duration: 600 });
-    return slot;
+  function away(step) {
+    const there = keyOf(step.picture);
+    const name = poseName(there);
+    return h('div.pmk-away',
+      h('b', name ? `Drawn for ${name}` : 'Drawn for another device'),
+      h('p', `There is no screen for it on ${poseName(viewKey) || 'this device'}.`),
+      name ? h('button.btn.sm', { type: 'button', onclick: () => onView?.(there) }, `Show on ${name}`) : null);
   }
 
-  /** The Then happens: what is new on the drawing floats in. */
-  function happen(step) {
-    if (step.picture.type === 'diagram') return;
-    const was = stage.lastElementChild;
-    if (!was) return;
-    const same = step.picture.before === step.picture.after;
-    if (same) { // nothing is made of anything new: the screen answers with a small bounce
-      run(was.firstElementChild, [{ transform: 'scale(1)' }, { transform: 'scale(1.025)', offset: .35 }, { transform: 'scale(1)' }], 'spring', { duration: 700 });
-      return;
-    }
-    was.querySelector('.pmk-tap')?.remove();
-    const now = swap(drawing(step, 'after'), 'same');
-    playLibraryEntries(now, libraryEntryKeys(was));
-    const { fresh, changed } = arrivals(was, now);
-    const sheet = now.querySelector('.wf-sheet'), alert = now.querySelector('.wf-alert');
-    if (sheet && !was.querySelector('.wf-sheet')) {
-      // a tall sheet glides: a spring's overshoot over that distance would lift it off the foot of the screen
-      run(sheet, [{ transform: 'translateY(96%)' }, { transform: 'none' }], 'glide', { duration: 700 });
-      const dim = now.querySelector('.wf-dim');
-      if (dim) run(dim, [{ opacity: 0 }, { opacity: 1 }], 'soft', { duration: 380 });
-    }
-    if (alert && !was.querySelector('.wf-alert')) run(alert, [{ opacity: 0, transform: 'scale(.82)', filter: 'blur(8px)' }, { opacity: 1, transform: 'none', filter: 'blur(0)' }], 'spring', { duration: 640 });
-    const delay = sheet ? 200 : 60;
-    fresh.forEach((p, i) => run(p, [{ opacity: 0, transform: 'translateY(14px) scale(.94)', filter: 'blur(7px)' }, { opacity: 1, transform: 'none', filter: 'blur(0)' }], 'spring', { duration: 640, delay: delay + Math.min(i, 9) * 75 }));
-    changed.forEach((p) => run(p, [{ transform: 'scale(1)' }, { transform: 'scale(1.09)', offset: .35 }, { transform: 'scale(1)' }], 'spring', { duration: 700, delay: 220 }));
+  function slide(step, beat) {
+    const p = step.picture;
+    if (p.type === 'diagram') return diagram(step);
+    if (p.type === 'elsewhere') return away(step);
+    const { screen, under, library } = p[beat === 'then' ? 'after' : 'before'];
+    return frameEl(p.target, p.state, screen, { ...room(), under, library, cls: 'pmk-frame' });
   }
 
-  /** The When: a ring where the person touches, on the control the sentence names, else on the middle. */
-  function touch(step) {
-    const slot = stage.lastElementChild;
-    if (step.picture.type === 'diagram' || !slot || reducedMotion()) return;
-    slot.querySelector('.pmk-tap')?.remove();
-    const said = words(step.when);
-    const control = [...slot.querySelectorAll('.wf-btn, .wf-nb, .wf-segi, .wf-tbtn, .wf-tab, .wf-entry')]
-      .map((c) => ({ c, label: words(c.getAttribute('aria-label') || c.textContent) }))
-      .filter(({ label }) => label.trim().length > 2 && said.includes(label))
-      .sort((a, b) => b.label.length - a.label.length)[0]?.c;
-    const box = slot.getBoundingClientRect(), at = (control ?? slot.firstElementChild).getBoundingClientRect();
-    if (!box.width) return;
-    slot.append(h('i.pmk-tap', { style: { left: `${at.left + at.width / 2 - box.left}px`, top: `${at.top + at.height * (control ? .5 : .56) - box.top}px` }, attrs: { 'aria-hidden': 'true' } }));
-  }
-
-  // ---------- drawing the moment ----------
-  function paintButton(playing) {
-    const label = playing ? 'Pause' : 'Play';
-    if (playButton.getAttribute('aria-label') === label) return;
-    playButton.setAttribute('aria-label', label);
-    playButton.title = label;
-    clear(playButton, playing ? pauseIcon() : icon('play'));
-    run(playButton.firstElementChild, [{ transform: 'scale(.4)', opacity: 0 }, { transform: 'none', opacity: 1 }], 'spring');
+  /** A line under the slide when the scenario was decided on another device than the one shown. */
+  function note(step) {
+    if (!step.drawn || !step.picture.laidOut) return null;
+    const name = poseName(keyOf(step.drawn));
+    if (!name) return null;
+    return h('p.pmk-note', `Decided on ${name}.`, h('button.lk', { type: 'button', onclick: () => onView?.(keyOf(step.drawn)) }, 'Show there'));
   }
 
   function draw(force = false) {
     if (!steps.length || !live) return;
     const s = clock.at();
     const step = steps[s.i];
-    const moved = s.i !== shown.i;
-    const back = !moved && shown.then && s.beat !== 'then';
-    if (force || moved || back) {
-      const dir = moved && s.i < shown.i ? -1 : 1;
-      if (force && !moved) stage.replaceChildren();
-      const slot = swap(drawing(step, 'before'), moved && shown.i >= 0 ? 'step' : 'same', dir);
-      if (!force) playLibraryEntries(slot);
-      caption.querySelectorAll('p > span').forEach((span, j) => { span.textContent = [step.given, step.when, step.then][j]; });
-      if (moved) {
-        run(caption, [{ opacity: 0, transform: 'translateY(8px)', filter: 'blur(5px)' }, { opacity: 1, transform: 'none', filter: 'blur(0)' }], 'glide', { duration: 500 });
-        count.textContent = `${s.i + 1} of ${steps.length}`;
-        onStep?.(step.id);
-      }
-      shown = { i: s.i, then: false, beat: '' };
+    el.dataset.beat = s.beat;
+    const side = s.beat === 'then' ? 'after' : 'before';
+    const key = JSON.stringify([step.id, step.picture.type === 'diagram' ? s.beat : side, viewKey, step.picture]);
+    if (force || key !== drawnKey) {
+      drawnKey = key;
+      stage.replaceChildren(h('div.pmk-slot', slide(step, s.beat)), note(step) ?? '');
     }
-    if (s.beat !== shown.beat) {
-      shown.beat = s.beat;
-      el.dataset.beat = s.beat;
-      if (s.beat === 'when') touch(step);
-      if (s.beat === 'then' && !shown.then) {
-        shown.then = true;
-        if (force) { // drawn already finished: no motion to watch
-          if (step.picture.type !== 'diagram') {
-            const slot = h('div.pmk-slot', drawing(step, 'after'));
-            stage.replaceChildren(slot);
-            replay.hidden = !libraryEntryKeys(slot).size;
-          }
-        } else happen(step);
-      }
+    lines.forEach((line, j) => {
+      line.lastElementChild.textContent = [step.given, step.when, step.then][j];
+      const on = BEATS[j] === s.beat;
+      line.classList.toggle('on', on);
+      line.setAttribute('aria-pressed', String(on));
+      line.title = `Show the ${WORD[BEATS[j]]} of scenario ${step.n}`;
+    });
+    for (const b of beatSeg.children) {
+      const on = b.dataset.b === s.beat;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', String(on));
     }
+    said.textContent = step[s.beat];
+    count.textContent = `${s.i + 1} of ${steps.length}`;
     [...bar.children].forEach((seg, j) => {
-      seg.firstElementChild.firstElementChild.style.transform = `scaleX(${j < s.i ? 1 : j > s.i ? 0 : s.progress})`;
+      const fill = j < s.i ? 1 : j > s.i ? 0 : (BEATS.indexOf(s.beat) + 1) / BEATS.length;
+      seg.firstElementChild.firstElementChild.style.width = `${fill * 100}%`;
       seg.classList.toggle('on', j === s.i);
       seg.setAttribute('aria-current', j === s.i ? 'step' : 'false');
     });
     paintButton(s.playing);
+    if (heard !== step.id) { heard = step.id; onStep?.(step.id); }
   }
 
+  function paintButton(playing) {
+    const label = playing ? 'Pause' : 'Play';
+    if (playButton.getAttribute('aria-label') === label) return;
+    playButton.setAttribute('aria-label', label);
+    playButton.title = label;
+    clear(playButton, playing ? pauseIcon() : icon('play'));
+  }
+
+  // ---------- time ----------
   function tick(now) {
     frame = 0;
     clock.tick(Math.min(now - last, 100));
     last = now;
     draw();
-    if (live && clock.at().running) frame = requestAnimationFrame(tick);
+    if (live && clock.at().playing) frame = requestAnimationFrame(tick);
   }
   function wake() {
     draw();
-    if (frame || !live || !clock.at().running) return;
+    if (frame || !live || !clock.at().playing) return;
     last = performance.now();
     frame = requestAnimationFrame(tick);
   }
   function sleep() { cancelAnimationFrame(frame); frame = 0; }
 
   // ---------- what a person does ----------
-  const stepping = () => ({ still: reducedMotion() });
   function toggle() { clock.toggle(); wake(); }
-  function next() { clock.next(stepping()); wake(); }
-  function prev() { clock.prev(stepping()); wake(); }
+  function next() { clock.next(); wake(); }
+  function prev() { clock.prev(); wake(); }
+  function pickBeat(beat) { clock.go(clock.at().i, beat); wake(); }
   function go(id, { play = false } = {}) {
     const i = steps.findIndex((s) => s.id === id);
     if (i < 0) return false;
-    started = true;
-    clock.go(i, play ? {} : stepping());
+    clock.go(i, 'given');
     if (play) clock.play();
-    if (shown.i === i) shown = { ...shown, i: -1 }; // the same scenario again: from its Given
     wake();
     return true;
   }
 
-  /** The first sight of it plays from the start; with motion reduced it shows the first Then and waits. */
-  function begin() {
-    if (started || !steps.length || !live) return;
-    started = true;
-    if (reducedMotion()) clock.go(0, { still: true });
-    else clock.play();
-  }
-
   function set(list) {
-    const next = JSON.stringify(list);
-    if (next === key) return;
-    key = next;
-    const id = steps[clock.at().i]?.id;
+    const nextKey = JSON.stringify(list);
+    if (nextKey === stepsKey) return;
+    stepsKey = nextKey;
+    const at = clock.at();
+    const id = steps[at.i]?.id;
     steps = list;
     clock.resize(steps.length);
     const same = steps.findIndex((s) => s.id === id);
-    if (same >= 0 && same !== clock.at().i) clock.go(same, { still: true });
+    if (same >= 0 && same !== clock.at().i) clock.go(same, at.beat);
     body.hidden = !steps.length;
     empty.hidden = Boolean(steps.length);
     count.textContent = '';
-    clear(bar, steps.map((s, i) => h('button.pmk-seg', { type: 'button', title: `${s.n}. ${s.title}`, attrs: { 'aria-label': `Go to scenario ${s.n}: ${s.title}` }, onclick: () => { clock.go(i, stepping()); wake(); } }, h('span', h('i')))));
-    stage.replaceChildren();
-    shown = { i: -1, then: false, beat: '' };
-    begin();
+    clear(bar, steps.map((s, i) => h('button.pmk-seg', { type: 'button', title: `${s.n}. ${s.title}`, attrs: { 'aria-label': `Go to scenario ${s.n}: ${s.title}` }, onclick: () => { clock.go(i, 'given'); wake(); } }, h('span', h('i')))));
+    drawnKey = '';
+    if (!steps.length) stage.replaceChildren();
     wake();
   }
 
-  // the stage is measured when it is on screen, and drawn again when its room changes
+  // the slide is drawn again when the room for it changes
   let size = '';
   const watch = new ResizeObserver(() => {
-    const now = `${Math.round(stage.clientWidth / 12)}x${Math.round(stage.clientHeight / 12)}`;
+    const now = `${Math.round(stage.clientWidth / 8)}x${Math.round(stage.clientHeight / 8)}`;
     if (now === size || !stage.clientHeight) return;
-    const first = size === '';
     size = now;
-    if (!first && shown.i >= 0) {
-      const beat = shown.beat;
-      shown = { ...shown, then: false, beat: '' };
-      draw(true);
-      shown.beat ||= beat;
-    }
+    draw(true);
   });
   watch.observe(stage);
 
   return {
     el, set, go, toggle, next, prev,
-    show() { live = true; begin(); wake(); },
+    views(next) {
+      devices = next.devices;
+      viewKey = next.key;
+      paintViews();
+      drawnKey = '';
+      draw();
+    },
+    show() { live = true; wake(); },
     hide() { live = false; clock.pause(); sleep(); },
     current: () => steps[clock.at().i]?.id ?? null,
     destroy() { live = false; sleep(); watch.disconnect(); },
