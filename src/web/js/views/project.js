@@ -71,7 +71,7 @@ export function mount(root, { project: projectId }, { navigate }) {
     const b = top.querySelector('.crumb b');
     if (b) { b.textContent = project.name; b.title = project.name; }
     const st = project.settings ?? {};
-    const noFolder = project.hasRepo === false || st.repo === null;
+    const noFolder = project.hasRepo === false || !project.folders?.length;
     clear(head,
       h('div',
         h('h1', project.name),

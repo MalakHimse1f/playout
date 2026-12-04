@@ -215,6 +215,77 @@ export async function repoStatus(repoDir, projectDir) {
 }
 
 /**
+ * What a person should know before a build, for each of the project's folders: its label and what repoStatus
+ * says. Two folders in one repository share it, and the second says so with `same`. Reads only.
+ * @param {Array<{ label: string, dir: string }>} folders
+ */
+export async function foldersStatus(folders, projectDir) {
+  const seen = new Map();
+  const out = [];
+  for (const { label, dir } of folders) {
+    const top = await topOf(dir, projectDir).catch(() => null);
+    if (top && seen.has(top)) { out.push({ label, git: true, same: seen.get(top) }); continue; }
+    if (top) seen.set(top, label);
+    out.push({ label, ...(await repoStatus(dir, projectDir)) });
+  }
+  return out;
+}
+
+/**
+ * Takes every folder's repository for one build (docs/BUILD-RULES.md holds in each), or throws, taking none,
+ * when git is in no state for a build in one of them. Folders in one repository share its guard.
+ * `parts` are the repositories under git, each with the `labels` of its folders; `plain` the labels of folders
+ * that are not under git. Call `release()` when the build ends.
+ * @param {{ folders: Array<{ label: string, dir: string }>, projectDir?: string, name?: string, now?: Date }} options
+ */
+export async function guardFolders({ folders, projectDir, name, now = new Date() }) {
+  const parts = [];
+  const plain = [];
+  const release = () => parts.forEach((p) => p.guard.release());
+  try {
+    for (const { label, dir } of folders) {
+      const top = await topOf(dir, projectDir);
+      const shared = top && parts.find((p) => p.guard.top === top);
+      if (shared) { shared.labels.push(label); continue; }
+      const guard = await guardRepo({ repoDir: dir, projectDir, name, now });
+      if (guard) parts.push({ labels: [label], guard });
+      else plain.push(label);
+    }
+  } catch (error) {
+    release();
+    throw error;
+  }
+  const named = (part) => part.labels.join(' and ');
+  return {
+    parts: parts.map((p) => ({ label: named(p), top: p.guard.top, branch: p.guard.branch, head: p.guard.head, theirs: p.guard.theirs, before: p.guard.before })),
+    plain,
+    /** One commit in each repository where something changed: [{ label, sha?, files, kept, moved? }]. */
+    async commit(message) {
+      const made = [];
+      for (const part of parts) made.push({ label: named(part), ...(await part.guard.commit(message)) });
+      return made;
+    },
+    commits: () => parts.flatMap((p) => p.guard.commits().map((c) => ({ label: named(p), ...c }))),
+    /**
+     * Saves and puts back in every repository, one after the other: [{ label, ...what stop() says }], or
+     * { label, failed } for one whose clean-up did not finish. The others are still cleaned up.
+     */
+    async stop(say = () => {}) {
+      const done = [];
+      for (const part of parts) {
+        try {
+          done.push({ label: named(part), ...(await part.guard.stop((phase, about = {}) => say(phase, { ...about, label: named(part) }))) });
+        } catch (error) {
+          done.push({ label: named(part), failed: error.message });
+        }
+      }
+      return done;
+    },
+    release,
+  };
+}
+
+/**
  * Takes the repository for one build, or returns null when the folder is not under git (then nothing is
  * committed, saved or put back). Throws when git is in no state for a build. Call `release()` when the build ends.
  * @param {{ repoDir: string, projectDir?: string, name?: string, now?: Date }} options

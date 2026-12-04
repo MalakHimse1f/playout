@@ -5,7 +5,7 @@ Hold what was built against what was decided. You are the last check before a pe
 ## You are given
 - The project's `PROJECT.md` and the team rules (`.playout/AGENTS.md`).
 - The slice: scenarios, the layout (screens, parts, fixture) and the work orders.
-- The repository at your working directory, after the build.
+- The project's folders after the build: your working directory, and in `repo` every folder you may read, by label.
 - `checks`: the results of the project's build, test and screenshot commands.
 - `parts_report`: for each part id in the layout, whether it was found in the source as an accessibility identifier.
 - `shots`: the list of screenshots taken, by screen, target and state. You may open the images if you can read images.

@@ -6,6 +6,7 @@ import { CHECK_TIMEOUT_MS, runCommand } from './command.js';
 import { folders, writeScreensManifest } from './shots.js';
 import { now } from './stage.js';
 import { addMetric, readJson } from './store.js';
+import { workDir } from './folders.js';
 
 const LABELS = { build: 'Build', test: 'Tests', screens: 'Screenshots' };
 const quote = (file) => process.platform === 'win32' ? `"${file}"` : `'${file.replaceAll("'", "'\\''")}'`;
@@ -45,7 +46,7 @@ export async function runProjectChecks(ctx, { stage = 'review', shots } = {}) {
     const manifest = screens && stage === 'build' ? readJson(shots.file) : null;
     send(name, 'running', `: ${command}`);
     stopIfAsked(ctx, stage);
-    const result = { name, ...(await runCommand(command, { cwd: ctx.project.repoDir, timeoutMs: commands.timeout_ms ?? CHECK_TIMEOUT_MS, signal: ctx.signal })) };
+    const result = { name, ...(await runCommand(command, { cwd: workDir(ctx.project), timeoutMs: commands.timeout_ms ?? CHECK_TIMEOUT_MS, signal: ctx.signal })) };
     if (manifest && result.ok) {
       const { screens: expected, states } = manifest;
       const missing = expected.flatMap(({ id }) => states.map(({ target, state }) => `${id}__${target}__${state}.png`))

@@ -23,9 +23,11 @@ export function codexArgs(opts, instructionsFile, platform = process.platform) {
     ...config('web_search="disabled"'),
     // Without a Windows sandbox chosen, every command is "rejected: blocked by policy".
     ...(platform === 'win32' ? config('windows.sandbox="unelevated"') : []),
-    // Never --add-dir: it makes a directory writable, and both sandboxes can already read it.
+    // --add-dir makes a directory writable, and both sandboxes can already read every folder: only the
+    // project's other folders get it, and only in a run that writes.
     '-s', opts.tools === 'write' ? 'workspace-write' : 'read-only',
     '-C', opts.cwd,
+    ...(opts.tools === 'write' ? (opts.writeDirs ?? []).flatMap((directory) => ['--add-dir', directory]) : []),
     ...(opts.model ? ['-m', opts.model] : []),
     ...(opts.effort ? config(`model_reasoning_effort="${opts.effort}"`) : []),
     ...(instructionsFile ? config(`model_instructions_file=${JSON.stringify(instructionsFile)}`) : []),

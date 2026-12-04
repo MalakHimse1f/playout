@@ -7,7 +7,8 @@ import { libraryKit } from '../core/library.js';
 import { shippedLayout } from '../core/record.js';
 import { STAGES } from '../core/shapes.js';
 import { kitLabel } from '../core/kit-checks.js';
-import { buildCall } from './build.js';
+import { buildCall, folderProblem } from './build.js';
+import { workspace } from './folders.js';
 import { runProjectChecks, stopIfAsked, surfaceCheckResult } from './checks.js';
 import { surfaceProjection } from './capabilities.js';
 import { runCommand } from './command.js';
@@ -15,7 +16,7 @@ import { deviceKitsFor, resolveKit } from './component-kits.js';
 import { buildPrompt } from './prompt.js';
 import { folders, shotStates, writeScreensManifest } from './shots.js';
 import { askForShape, emit, now, recordRun, routeFor, summary, useCore, useSheets } from './stage.js';
-import { isSource, readJson, repoFiles, replaceFolder, writeJson } from './store.js';
+import { foldersFound, isSource, readJson, repoFiles, replaceFolder, writeJson } from './store.js';
 
 export { folders, runCommand, shotStates, writeScreensManifest };
 
@@ -63,8 +64,12 @@ export async function drawPictures(ctx, { compare = false } = {}) {
  * For every part id of the layout: is it in the source as a quoted string? An alert or a dialog is left out:
  * the system presents it and it takes no identifier. Its actions are parts of their own and are looked for.
  */
-export function partsReport(repoDir, parts) {
-  const sources = [...repoFiles(repoDir)].filter(isSource).map((file) => ({ file, text: fs.readFileSync(path.join(repoDir, file), 'utf8') }));
+export function partsReport(where, parts) {
+  // One folder, or the project's folders ([{ label, dir }]): with more than one, a file is "<label>/<path>".
+  const roots = typeof where === 'string' ? [{ dir: where }] : where;
+  const many = roots.length > 1;
+  const sources = roots.flatMap(({ label, dir }) => [...repoFiles(dir)].filter(isSource)
+    .map((file) => ({ file: many ? `${label}/${file}` : file, text: fs.readFileSync(path.join(dir, file), 'utf8') })));
   const list = parts.filter((p) => p.node !== 'alert').map(({ id }) => {
     const quoted = [`"${id}"`, `'${id}'`, `\`${id}\``];
     const files = sources.filter((s) => quoted.some((q) => s.text.includes(q))).map((s) => s.file);
@@ -99,7 +104,7 @@ async function measure(ctx) {
   if (layout) ctx.onEvent?.({ type: 'status', stage: 'review', text: 'comparing the parts and screens with the wireframes', step: 'compare' });
   return {
     checks,
-    parts: layout ? partsReport(ctx.project.repoDir, layout.parts) : null,
+    parts: layout ? partsReport(foldersFound(ctx.project), layout.parts) : null,
     shots: layout ? shotsReport(folders(ctx).shots, layout, checks.find((c) => c.name === 'screens')?.not_run) : null,
     pictures: layout ? await drawPictures(ctx, { compare: true }) : null,
   };
@@ -127,8 +132,8 @@ async function reviewAgent(ctx, measured) {
     check: (value) => core.checkStage('review', value),
     // The review guide works from the repository, so this agent reads it.
     tools: 'read',
-    cwd: ctx.project.repoDir,
-    addDirs: [shots, compare].filter((dir) => fs.existsSync(dir)),
+    cwd: workspace(ctx.project).cwd,
+    addDirs: [...workspace(ctx.project).others, ...[shots, compare].filter((dir) => fs.existsSync(dir))],
   });
   const entry = recordRun(ctx, { stage: 'review', started, asks: [ask], ok: ask.ok });
   emit(reviewer, 'stage-end', 'review', summary(entry));
@@ -143,7 +148,8 @@ const serious = (review) => review?.findings?.filter((f) => f.sev !== 'minor') ?
  * When `ctx.signal` aborts it throws, starts nothing further and leaves review.json as it was.
  */
 export async function runChecks(ctx) {
-  if (!ctx.project.repoDir) throw new Error('this project has no repository: set "repo" in .playout/playout.json');
+  const noFolder = folderProblem(ctx.project);
+  if (noFolder) throw new Error(noFolder);
   let result = { at: now(), ...(await measure(ctx)) };
   if (ctx.routing.review && result.parts && ctx.record.stage.plan) {
     const review = await reviewAgent(ctx, result);

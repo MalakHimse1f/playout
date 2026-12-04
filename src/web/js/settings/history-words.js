@@ -21,6 +21,7 @@ const EXACT_LABELS = {
   '/allowance': 'allowance',
   '/name': 'project name',
   '/repo': 'repository',
+  '/folders': 'code folders',
   '/targets': 'platforms',
   '/kit': 'component kit',
   '/unit': 'size unit',

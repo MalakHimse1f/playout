@@ -61,6 +61,8 @@ function normalize(raw) {
     effort: opts.effort || undefined,
     cwd: directory(opts.cwd, 'cwd'),
     addDirs: (opts.addDirs ?? []).map((value) => directory(value, 'addDirs entry')),
+    // Further folders a write run may change besides cwd. Every other run leaves them alone.
+    writeDirs: opts.tools === 'write' ? (opts.writeDirs ?? []).map((value) => directory(value, 'writeDirs entry')) : [],
     commands,
     timeoutMs: Math.min(timeoutMs, 2 ** 31 - 1),
   };

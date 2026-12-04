@@ -2,6 +2,7 @@
 // how it is undone, how pending changes move onto a file that changed meanwhile, and how the file is written.
 // Pure: no DOM, no server.
 
+import { folderProblems, storedFolders } from '/core/folders.js';
 import { formatMinutes, isAgentTime } from '/core/sizing.js';
 import { flagName, providerName, targetName, templateName } from '../steps/common.js';
 import { basisProblem, handBasis, routeName, settleHand, stampOf } from './rules.js';
@@ -161,7 +162,8 @@ function fields(base, draft) {
   const stages = [...new Set([...ROUTED.map((r) => r.id), ...Object.keys(base.routing ?? {}), ...Object.keys(draft.routing ?? {})])];
   return [
     { sec: 'about', path: ['name'], label: 'Name', say: text },
-    { sec: 'about', path: ['repo'], label: 'Repository', say: (v) => (v === null || v === undefined || v === '' ? 'None' : v === '.' ? 'The project folder' : v) },
+    // The folders, however playout.json names them: an older project's "repo" reads as one folder.
+    { sec: 'about', path: ['folders'], get: storedFolders, label: 'Code folders', say: (v) => (v?.length ? v.map((f) => `${f.label || 'no label'} (${f.path === '.' ? 'the project folder' : f.path})`).join(' · ') : 'None') },
     { sec: 'platforms', path: ['order'], label: 'Drawn first', say: (v, c) => (v ?? []).map((id) => targetName(id, c.kits)).join(', then '), common: true },
     ...ids.map((id) => ({ sec: 'platforms', path: ['targets', id], label: (c) => targetName(id, c.kits), say: (v, c) => targetText(v, c.kits) })),
     { sec: 'allowance', path: ['allowance', 'n'], label: 'Allowance', say: (v, c, s) => (v === undefined ? 'No limit' : isAgentTime(s.unit) ? formatMinutes(v) : `${v} ${s.unit ?? 'days'}`) },
@@ -204,7 +206,8 @@ const norm = (v) => (v === '' || v === null || (Array.isArray(v) && !v.length) |
 
 /** The two values of one field, as compared. Target order only counts among targets both sides have. */
 function sides(f, base, draft) {
-  const a = read(base, f.path), b = read(draft, f.path);
+  const get = f.get ?? ((s) => read(s, f.path));
+  const a = get(base), b = get(draft);
   if (!f.common) return [a, b];
   return [a.filter((id) => b.includes(id)), b.filter((id) => a.includes(id))];
 }
@@ -216,7 +219,6 @@ function sides(f, base, draft) {
 export function changes(base, draft, context = {}) {
   return fields(base, draft).flatMap((f) => {
     const [a, b] = sides(f, base, draft);
-    // An absent `repo` and `"repo": null` both mean none; for the rest norm() decides.
     if (equal(norm(a) ?? null, norm(b) ?? null)) return [];
     return [{
       key: f.path.join('.'), sec: f.sec, path: f.path, minor: f.minor,
@@ -233,6 +235,8 @@ export function revert(base, draft, path) {
   const sized = path[0] === 'unit' || (path[0] === 'allowance' && path[1] === 'n');
   const written = sized && draft.allowance?.basis === handBasis(draft); // the basis Playout wrote, not the person
   write(draft, path, was);
+  // The folders come back as they were written, an older project's "repo" with them.
+  if (path[0] === 'folders') write(draft, ['repo'], read(base, ['repo']));
   // the basis Playout wrote for a change by hand follows the number and mode back
   if (written) settleHand(base, draft);
   // undoing the last change of the allowance also takes back whose it had become
@@ -267,6 +271,9 @@ export function problems(base, draft, context = {}) {
   const out = [];
   const bad = (sec, field, text) => out.push({ sec, field, text });
   if (!String(draft.name ?? '').trim()) bad('about', 'name', 'The project needs a name.');
+  if (Array.isArray(draft.folders)) {
+    for (const p of folderProblems(draft.folders)) bad('about', p.index === null ? 'folders' : `folder:${p.index}:${p.field}`, p.text);
+  }
   const targets = targetList(draft);
   if (!targets.length) bad('platforms', 'targets', 'Pick at least one target the product ships to.');
   for (const t of targets) if (!t.states?.length) bad('platforms', `target:${t.id}`, `${targetName(t.id, context.kits)}: draw at least one state.`);

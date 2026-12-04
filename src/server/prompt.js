@@ -3,7 +3,8 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { featureDir, hasSources, listTemplates, readJson, readText, repoFiles } from './store.js';
+import { featureDir, listTemplates, readJson, readText } from './store.js';
+import { folderLines, folderRules, folderTree, workspace } from './folders.js';
 import { deviceKitsFor, kitMetadata, resolveKit, resolvedCatalog } from './component-kits.js';
 import { componentLine, components, libraryKit, screenComponents } from '../core/library.js';
 import { kitLabel } from '../core/kit-checks.js';
@@ -15,7 +16,6 @@ import { resolveWire } from '../core/wire.js';
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 // Stages that write or read wireframes get the format.
 const DRAWING = ['decisions', 'layout', 'draft', 'build', 'review'];
-const TREE_LIMIT = 400;
 
 /** The core modules as one object. They are loaded on first use. */
 export async function loadCore() {
@@ -145,13 +145,6 @@ function decided(record, core) {
   return parts.length ? parts.join('\n') : undefined;
 }
 
-function tree(repoDir) {
-  if (!hasSources(repoDir)) return null;
-  const files = [...repoFiles(repoDir)];
-  const shown = files.slice(0, TREE_LIMIT);
-  if (files.length > shown.length) shown.push(`and ${files.length - shown.length} more`);
-  return shown.join('\n');
-}
 
 const unit = (project) => {
   if (isAgentTime(project.settings)) {
@@ -261,7 +254,20 @@ function devicesBlock(project, record, core) {
   ].join('\n'));
 }
 
-const repoRules = (project) => (project.repoAgentsMd ? block("Repo rules (the repository's AGENTS.md)", project.repoAgentsMd) : null);
+const repoRules = (project) => folderRules(project).map(([title, text]) => block(title, text));
+
+/** What a build agent is told of the folders it may change, by label. */
+function folderIntro(project) {
+  const space = workspace(project);
+  if (!space || space.folders.length === 1) {
+    return "The repository at your working directory is yours to change. Its AGENTS.md is the law for how code is written here: read it first. Leave your changes in the working tree, and leave commits, branches, pushes and pull requests alone: Playout commits each finished step for the project owner, and nothing is pushed.";
+  }
+  const lines = space.folders.map((f, i) => `- "${f.label}": ${f.dir}${i === 0 ? ' (your working directory)' : ''}`);
+  return [
+    `The product's code is in ${space.folders.length} folders, each known by its label. They are yours to change, and nothing outside them is. Put each change in the folder it belongs to. Each folder's AGENTS.md is the law for how code is written in that folder: read it before you change anything there. Leave your changes in the working tree, and leave commits, branches, pushes and pull requests alone: Playout commits each finished step for the project owner, and nothing is pushed.`,
+    ...lines,
+  ].join('\n');
+}
 
 const settingsText = (project, drop) => JSON.stringify(Object.fromEntries(Object.entries(project.settings).filter(([k]) => !drop.includes(k))));
 
@@ -271,13 +277,13 @@ export const RESEARCH_MODE = 'recall';
 
 const INPUTS = {
   ground({ project, record }) {
-    const readable = hasSources(project.repoDir);
+    const lines = folderLines(project, { sources: true });
     return [
       ...projectBlocks(project),
       block('playout.json', settingsText(project, ['routing', 'templateText'])),
       briefBlock(record),
       block('kit', kitCatalog(project, record)),
-      block('repo', readable ? `${project.repoDir} (your working directory; its name is "${path.basename(project.repoDir)}")` : 'null'),
+      block('repo', lines ?? 'null'),
       block('today', new Date().toISOString().slice(0, 10)),
     ];
   },
@@ -346,7 +352,7 @@ const INPUTS = {
     };
     return [
       ...projectBlocks(project),
-      repoRules(project),
+      ...repoRules(project),
       briefBlock(record),
       block('scenarios', slice(record, core)),
       block('layout', {
@@ -363,7 +369,7 @@ const INPUTS = {
       block('settled', settled(record)),
       block('assumed', core.assumedNotes(record, ['decisions', 'layout'])),
       block('ground', groundFacts(record)),
-      block('tree', tree(project.repoDir) ?? 'null: there are no source files yet'),
+      block('tree', folderTree(project) ?? 'null: there are no source files yet'),
       block('unit', unit(project)),
       block('out', leftOut(record, core)),
     ];
@@ -386,7 +392,7 @@ const INPUTS = {
     // The screenshot command comes complete, with the file that lists these orders' screens (build.js).
     const commands = [build, test, extra.shots?.command ?? shots].filter(Boolean);
     return [
-      "The repository at your working directory is yours to change. Its AGENTS.md is the law for how code is written here: read it first. Leave your changes in the working tree, and leave commits, branches, pushes and pull requests alone: Playout commits each finished step for the project owner, and nothing is pushed.",
+      folderIntro(project),
       block('work orders', orders.map((o) => core.renderOrder(record, project.settings, o.id, { forAgent: true })).join('\n\n')),
       commands.length ? block('check commands (the only commands that go in `checks`)', commands.join('\n')) : null,
       extra.shots ? block('screenshots', `The screenshot command above is complete: its file lists the routes of your orders' screens in every state. Run it as written. It saves one picture for each screen and state in ${extra.shots.folder}/, named <screen>__<target>__<state>.png. Look at each one.`) : null,
@@ -413,6 +419,7 @@ const INPUTS = {
       block('parts', each(layout.parts, ['id', 'name', 'node'])),
       block('fixture', layout.fixture),
       block('work orders', each((need(record, 'plan'), core.planOrders(record)), ['id', 'title', 'goal', 'screens', 'parts', 'done'])),
+      block('repo', folderLines(project)),
       block('checks', extra.checks),
       block('parts_report', extra.parts),
       block('shots', extra.shots),
@@ -459,7 +466,7 @@ const INPUTS = {
     block('spec templates', `Built in: ${core.BUILT_IN_TEMPLATES.join(', ')}.\nThe project's own files: ${listTemplates(project.dir).join(', ') || 'none'}.`),
     project.settings.templateText === undefined ? null : block(`the template in use (${project.settings.playbook.template})`, project.settings.templateText),
     block('examples', extra.examples),
-    block('repo_rules', project.repoAgentsMd ?? undefined),
+    block('repo_rules', folderRules(project).map(([title, text]) => `## ${title}\n\n${text}`).join('\n\n') || undefined),
   ],
 };
 

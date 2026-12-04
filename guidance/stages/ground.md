@@ -7,7 +7,7 @@ Find out what the feature will be built with, and say how each line is known. La
 - The brief.
 - `kit`: the built-in component kit for the project's stack. Each entry maps a wireframe node to what it is usually built with.
 - `Project profile (pinned revision)` (optional): when the project has a published profile revision, its stack, design system, navigation, conventions, risk areas, component catalog, footing line, and revision digest.
-- `repo`: either a path you may read, or `null`.
+- `repo`: the folders you may read, one per line with its label and path, or `null`. With several folders, the label says which part of the product each one holds.
 - `today`: the date of this run.
 
 ## Do

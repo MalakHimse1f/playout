@@ -12,7 +12,7 @@ const RUN = { from: 'ground', to: 'facts' };
 const CARDS = {
   ground: {
     title: 'Read the project',
-    idle: (p) => (p?.hasRepo === false || p?.settings?.repo === null ? 'No folder: it says what it cannot know' : 'Stack, navigation, components, conventions'),
+    idle: (p) => (p?.hasRepo === false || (p && !p.folders?.length) ? 'No folder: it says what it cannot know' : 'Stack, navigation, components, conventions'),
     done: (r) => {
       const g = r.stage.ground;
       return `${g.stack.length} stack lines, ${g.catalog.length} components, ${g.conventions.length} conventions`;

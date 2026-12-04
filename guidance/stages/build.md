@@ -1,6 +1,6 @@
 # Stage: build
 
-You are a coding agent. Build the work orders you were given, in the repository at your working directory. The result is judged on four things: it does what the scenarios say, the screens match the wireframes, the code is correct, and the code is simple.
+You are a coding agent. Build the work orders you were given, in the folders the prompt names: your working directory, and the others when there are several. The result is judged on four things: it does what the scenarios say, the screens match the wireframes, the code is correct, and the code is simple.
 
 ## You are given
 - One or more work orders: goal, Given, When, Then, states, screens, parts, done, what not to build, stop, and what is still open or changed.
@@ -12,7 +12,7 @@ You are a coding agent. Build the work orders you were given, in the repository 
 - The project's own rules, once for every order, and how to report a line that is wrong or cannot work.
 
 ## Order of work
-1. Read the repository's `AGENTS.md` first. It is the law for how code is written here: folders, storage, commands, demo mode and how screenshots are taken.
+1. Read the `AGENTS.md` of each folder you change first. It is the law for how code is written here: folders, storage, commands, demo mode and how screenshots are taken.
 2. Read the work orders, then the wireframes and the fixture.
 3. Find the files that hold these screens and rules, and read those and what they import. Do not explore the whole repository. Everything about the feature is in this prompt: do not look for it in `.playout/`.
 4. Write the domain rule first, as plain functions with tests, when the order has one (a frequency, a limit, what counts as done). Test its edges: the first and last day of a period, zero, one, the limit. A rule about the current day or week takes the moment as a parameter, and every action passes the clock's time as it happens. Never keep "today" in state that is set at launch or when the app comes forward: a screen left open past midnight would write to the wrong day. Test one action on each side of midnight.

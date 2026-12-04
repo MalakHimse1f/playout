@@ -64,7 +64,7 @@ export function projectPane(ctx) {
       h('h4', 'App'),
       h('dl.kvl',
         h('dt', 'Name'), h('dd', project.name),
-        h('dt', 'Folder'), h('dd.mono', { title: project.dir }, project.hasRepo === false || st.repo === null ? 'None, kept in Playout' : shortPath(project.dir)),
+        h('dt', 'Code'), h('dd', { title: (project.folders ?? []).map((f) => `${f.label}: ${f.dir}`).join('\n') }, project.hasRepo === false || !project.folders?.length ? 'None, kept in Playout' : project.folders.map((f) => f.label).join(', ')),
         h('dt', 'Kit'), h('dd', kits?.components?.find((c) => c.id === st.kit)?.name ?? st.kit ?? 'None')),
       h('h4', 'Ships to'),
       h('ul.lr', targets(st, kits).map((t) => (inFeature && !inFeature.has(t.id)
@@ -80,11 +80,6 @@ export function projectPane(ctx) {
     foot.replaceChildren(h('a.lk', { href: `/p/${encodeURIComponent(project.id)}/settings` }, 'Project settings'));
   }, { now: true });
 }
-
-const shortPath = (dir) => {
-  const parts = String(dir ?? '').split(/[\\/]/).filter(Boolean);
-  return parts.length > 2 ? `…/${parts.slice(-2).join('/')}` : dir;
-};
 
 const STEP_TEXT = {
   brief: ['Brief', 'Say what you want built, the way you would to an agent.'],

@@ -32,14 +32,13 @@ export function maskFolders(folders) {
   return (text) => text.replace(pattern, (found) => names.get(key(found)));
 }
 
-/** The folders a reply could mention: every project and its repository, Playout's own two, and the home folder. */
+/** The folders a reply could mention: every project and its code folders, Playout's own two, and the home folder. */
 export function machineFolders() {
   const folders = [[ROOT], [playoutHome()], [os.homedir(), '~']];
   for (const { dir } of listProjects()) {
     folders.push([dir]);
     try {
-      const { repoDir } = readProject(dir);
-      if (repoDir) folders.push([repoDir]);
+      for (const folder of readProject(dir).folders) folders.push([folder.dir]);
     } catch {
       // a project that cannot be read still has its folder
     }
@@ -47,10 +46,10 @@ export function machineFolders() {
   return maskFolders(folders);
 }
 
-/** A value as JSON for a visitor. A `repo` or `dir` that is a full path is cut to its name however it is written. */
+/** A value as JSON for a visitor. A `repo`, `dir` or `path` that is a full path is cut to its name however it is written. */
 export function visitorJson(value, mask = machineFolders()) {
   return JSON.stringify(value, (name, v) => {
     if (typeof v !== 'string') return v;
-    return (name === 'repo' || name === 'dir') && path.isAbsolute(v) ? path.basename(v) : mask(v);
+    return (name === 'repo' || name === 'dir' || name === 'path') && path.isAbsolute(v) ? path.basename(v) : mask(v);
   });
 }
