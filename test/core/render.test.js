@@ -47,11 +47,12 @@ test('source evidence names the exact mock and pose and travels into its work or
 test('Spec keeps cited research claims alongside their source links', () => {
   const r = record();
   r.stage.research.findings = [
-    { id: 'clear', claim: 'A labeled button makes a save action visible.', footing: 'read', sources: [{ title: 'Form guidance', ref: 'https://example.com/forms' }] },
+    { id: 'clear', claim: 'A labeled button makes a save action visible.', footing: 'read', sources: [{ title: 'Form guidance', ref: 'https://example.com/forms' }, { title: 'Pattern', ref: 'https://example.com/forms(cases)?mode=1#input' }] },
     { id: 'recall', claim: 'Users may prefer a shortcut.', footing: 'assumed', sources: [] },
   ];
   const spec = renderSpec(r, project());
   assert.match(spec, /## Research sources\n\n- A labeled button makes a save action visible\. \[Form guidance\]\(https:\/\/example\.com\/forms\)/);
+  assert.ok(spec.includes('[Pattern](<https://example.com/forms(cases)?mode=1#input>)'));
   assert.ok(!spec.split('## Research sources')[1].includes('shortcut'));
 });
 

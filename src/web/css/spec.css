@@ -144,6 +144,7 @@
 .sp .checked > .md-check { background: var(--ink); border-color: var(--ink); }
 .sp .checked > .md-check::after { content: ""; position: absolute; left: 2.8px; top: .4px; width: 2.5px; height: 5px; border: solid var(--paper); border-width: 0 1.4px 1.4px 0; transform: rotate(42deg); }
 .sp .md-list .md-list { grid-column: 2; margin-top: 4px; }
+.sp .md-link { text-decoration: underline; text-underline-offset: 2px; }
 
 .sp-settled li { display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 12px; align-items: start; padding: 9px 0; border-top: 1px solid var(--hair); font-size: var(--fs-s); line-height: 1.5; }
 .sp-settled li > .ft { margin-top: 2px; }

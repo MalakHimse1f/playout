@@ -545,7 +545,7 @@ function researchSources(record) {
     const links = sources.flatMap(({ title, ref }) => {
       const url = webReference(ref);
       if (!url) return [];
-      const href = url.replaceAll('(', '%28').replaceAll(')', '%29');
+      const href = /[()]/.test(url) ? `<${url}>` : url;
       return [`[${oneLine(title).replace(/[\[\]]/g, '')}](${href})`];
     });
     return links.length ? [`${oneLine(claim)} ${links.join(' · ')}`] : [];

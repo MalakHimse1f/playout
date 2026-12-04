@@ -1,8 +1,9 @@
 // The Markdown the spec renderer writes (and a team's own template may write), read into blocks and
 // shown with h(). Headings, fenced blocks, tables, nested lists, check boxes, paragraphs, **bold** and
-// `code`. Nothing is ever parsed as HTML: every piece of text becomes a text node.
+// `code`, and HTTP(S) links. Nothing is parsed as HTML.
 // ui.js has prose() for plain habits; it has no tables, fences or inline marks.
 
+import { webReference } from '/core/discovery.js';
 import { h } from '../ui.js';
 
 const FENCE = /^\s*(~~~+|```+)\s*([\w-]*)\s*$/;
@@ -89,13 +90,26 @@ export function outline(text) {
   return doc;
 }
 
-/** **bold** and `code` inside a line, as nodes. */
+const INLINE = /\*\*[^*]+\*\*|`[^`]+`|\[([^\[\]\n]+)\]\((?:<([^\s<>]+)>|([^\s()<>]+))\)/g;
+
+/** Inline marks and plain HTTP(S) links as DOM nodes. */
 export function inline(text) {
-  return String(text ?? '').split(/(\*\*[^*]+?\*\*|`[^`]+?`)/).filter(Boolean).map((piece) => {
-    if (piece.length > 4 && piece.startsWith('**') && piece.endsWith('**')) return h('b', piece.slice(2, -2));
-    if (piece.length > 2 && piece.startsWith('`') && piece.endsWith('`')) return h('code', piece.slice(1, -1));
-    return piece;
-  });
+  const source = String(text ?? '');
+  const nodes = [];
+  let end = 0;
+  for (const match of source.matchAll(INLINE)) {
+    const [piece, label, angled, bare] = match;
+    if (match.index > end) nodes.push(source.slice(end, match.index));
+    if (piece.startsWith('**')) nodes.push(h('b', piece.slice(2, -2)));
+    else if (piece.startsWith('`')) nodes.push(h('code', piece.slice(1, -1)));
+    else {
+      const href = webReference(angled ?? bare);
+      nodes.push(href ? h('a.md-link', { href, attrs: { target: '_blank', rel: 'noopener noreferrer' } }, label) : piece);
+    }
+    end = match.index + piece.length;
+  }
+  if (end < source.length) nodes.push(source.slice(end));
+  return nodes;
 }
 
 const KEYWORD = /^(\s*)(Given|When|Then|And|But|Scenario|Feature)\b\s*:?\s*(.*)$/;
