@@ -10,8 +10,11 @@ import { platformTap, readMeasurement } from './kit-measure.js';
 const styles = ['../web/css/tokens.css', '../../kits/devices/devices.css', '../web/css/wire.css', '../web/css/layout.css'];
 let css;
 
+// Controls whose size and tap area the platform sets: a drawing cannot make them smaller, so they are not measured.
+export const PLATFORM_SIZED = ['seg', 'toggle', 'stepper'];
+
 // Serialized into the browser fixture. Sizes are unscaled platform units.
-function measure(fixtures, interactive) {
+function measure(fixtures, interactive, platformSized) {
   const results = fixtures.map((meta, index) => {
     const frame = document.getElementById(`layout-${index}`);
     const issues = new Map();
@@ -23,8 +26,11 @@ function measure(fixtures, interactive) {
     for (const region of frame.querySelectorAll('.st-rg')) {
       const measured = region.getBoundingClientRect();
       if (!measured.width || !measured.height) continue;
+      // A moment over another screen is about its sheet or alert: what is beneath is covered and is measured on its own screen.
+      const onTop = (el) => !meta.over || Boolean(el.closest(meta.over));
       for (const part of region.querySelectorAll('[data-part]')) {
         const type = part.dataset.wfNode;
+        if (!onTop(part) || platformSized.includes(type)) continue;
         const children = type === 'seg' ? part.querySelectorAll('.wf-segi') : type === 'chips' ? part.querySelectorAll('.wf-chip') : [part];
         const tap = interactive.includes(type) || part.matches('.wf-nb, .wf-tab, .wf-sideitem, .wf-swipe, .wf-act');
         if (tap && getComputedStyle(part).visibility !== 'hidden') for (const child of children) {
@@ -36,7 +42,7 @@ function measure(fixtures, interactive) {
       const text = document.createTreeWalker(region, NodeFilter.SHOW_TEXT);
       for (let node = text.nextNode(); node; node = text.nextNode()) {
         const el = node.parentElement;
-        if (!node.textContent.trim() || !el.closest('.wf') || el.closest('[data-wf-text="truncate"]') || getComputedStyle(el).visibility === 'hidden') continue;
+        if (!node.textContent.trim() || !el.closest('.wf') || !onTop(el) || el.closest('[data-wf-text="truncate"]') || getComputedStyle(el).visibility === 'hidden') continue;
         const overflow = getComputedStyle(el);
         if (!['hidden', 'clip'].includes(overflow.overflowX) && !['hidden', 'clip'].includes(overflow.overflowY)) continue;
         const horizontal = el.scrollWidth - el.clientWidth;
@@ -46,7 +52,7 @@ function measure(fixtures, interactive) {
       }
       for (const pane of region.querySelectorAll('.wf-body, .wf-shbody')) {
         // A single compact phone surface and a list can scroll on their own.
-        if (getComputedStyle(pane).visibility === 'hidden' || pane.classList.contains('wf-scroll-pane') || (meta.phone && !pane.closest('.wf-pane'))) continue;
+        if (!onTop(pane) || getComputedStyle(pane).visibility === 'hidden' || pane.classList.contains('wf-scroll-pane') || (meta.phone && !pane.closest('.wf-pane'))) continue;
         const bounds = pane.getBoundingClientRect();
         const end = bounds.bottom - parseFloat(getComputedStyle(pane).paddingBottom);
         for (const node of pane.querySelectorAll('[data-part]')) {
@@ -86,30 +92,34 @@ export async function measureLayouts(record, project, layouts) {
     for (const device of devices) for (const { id: state } of device.states) {
       const deviceKit = layout.deviceKits?.[device.id]?.kit;
       for (const entry of layout.screens) {
-        const { wire } = wireForPose(layout, entry, device.id, state);
+        const { wire, raw } = wireForPose(layout, entry, device.id, state);
         if (!wire) continue;
         const { regions } = deviceKit ? DV.viewportForKit(deviceKit, state) : DV.viewport(device.id, state);
         const unit = regions[0]?.unit ?? 'px';
         const flat = renderFlatScreen(device.id, state, wire, { ...componentPaint(layout, device.id), deviceKit, library: screenLibrary(layout, entry, device.id) });
         const id = `layout-${fixtures.length}`;
         drawings.push(`<div id="${id}" style="font-size:${DV.EM}px;position:relative">${flat.html}</div>`);
-        fixtures.push({ variant, screen: entry.id, target: device.id, state, unit, tap: platformTap[unit] ?? 24,
+        fixtures.push({ variant, screen: entry.id, target: device.id, state, unit, tap: platformTap[unit] ?? 24, over: raw?.over ? (raw.alert ? '.wf-alert' : '.wf-sheet') : '',
           phone: device.id === 'iphone' || (device.kind === 'fold' && state.startsWith('closed')) });
         counts[variant].add(`${device.id}/${state}`);
       }
     }
   }
   const input = JSON.stringify(fixtures).replaceAll('<', '\\u003c');
-  const page = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"><style>*{box-sizing:border-box}${await css}</style><body>${drawings.join('')}<script>(${measure})(${input},${JSON.stringify([...INTERACTIVE])})</script></body>`;
+  const page = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"><style>*{box-sizing:border-box}${await css}</style><body>${drawings.join('')}<script>(${measure})(${input},${JSON.stringify([...INTERACTIVE])},${JSON.stringify(PLATFORM_SIZED)})</script></body>`;
   const results = (await readMeasurement(page)).flat();
   return counts.map((states, variant) => {
+    // One finding per part and kind, however many screens and states show that part: it is one thing to fix.
+    // The screen and state shown first are where it is seen first in the layout's order.
     const find = new Map();
     for (const { variant: id, ...item } of results) {
       if (id !== variant) continue;
-      const key = `${item.screen}/${item.part}/${item.kind}`;
+      const key = item.part ? `${item.part}/${item.kind}` : `${item.screen}//${item.kind}`;
       const previous = find.get(key);
       const affected = [...new Set([...(previous?.affected ?? []), `${item.target}/${item.state}`])];
-      find.set(key, { ...(item.amount > (previous?.amount ?? 0) ? item : previous), key, affected });
+      const screens = [...new Set([...(previous?.screens ?? []), item.screen])];
+      const first = previous ?? item;
+      find.set(key, { ...first, amount: Math.max(item.amount, previous?.amount ?? 0), detail: item.amount > (previous?.amount ?? 0) ? item.detail : first.detail, key, affected, screens });
     }
     const findings = [...find.values()].sort((a, b) => b.amount - a.amount);
     return { states: states.size, issues: findings.filter((item) => item.kind !== 'space'), notes: findings.filter((item) => item.kind === 'space') };

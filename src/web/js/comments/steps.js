@@ -7,6 +7,7 @@ import { threadSections } from '../decide/threads.js';
 import { wireOf } from '../layout/model.js';
 import { clear, h, icon, keys, toast } from '../ui.js';
 import { createPins } from './pins.js';
+import { agentChip, askSections, isAsk, layoutModes, layoutThreads } from '../layout/asks.js';
 
 // The words of a play-out: where each is written, what the pin is called and which line it is.
 const WORDS = [
@@ -117,8 +118,9 @@ export function layoutComments(ctx, host, { read, close }) {
   let thread = null; // { id, body } in the drawer
   const showing = () => (thread && ctx.drawer.isOpen && thread.body.isConnected ? thread.id : null);
 
-  const button = h('button.btn.quiet.sm', { type: 'button', title: 'Comment on part of a screen (C)', data: { cpToggle: '' }, onclick: () => comment() }, icon('plus'), 'Comment', h('kbd', 'C'));
-  const dock = h('div.dc-dock.cp-dock', { hidden: true, data: { cp: '' }, attrs: { role: 'toolbar', 'aria-label': 'Comments' } }, button);
+  const button = h('button.btn.quiet.sm', { type: 'button', title: 'Comment on part of a screen: send it to an agent, or add it to the spec (C)', data: { cpToggle: '' }, onclick: () => comment() }, icon('plus'), 'Comment', h('kbd', 'C'));
+  const chip = agentChip(ctx, (id) => open(id));
+  const dock = h('div.dc-dock.cp-dock', { hidden: true, data: { cp: '' }, attrs: { role: 'toolbar', 'aria-label': 'Comments' } }, button, chip);
   host.append(dock);
   host.classList.add('cp-docked');
 
@@ -127,10 +129,16 @@ export function layoutComments(ctx, host, { read, close }) {
     onOpen: open, selected: showing,
     onMode: (on) => { if (on) ctx.drawer.close(); },
     onPaint: (list) => { dock.hidden = !list.length; },
+    threads: layoutThreads, modes: layoutModes(ctx),
   });
   const comment = () => { if (!pins.toggle()) toast('Pins go on the flat wireframes, and none is on show.', { quiet: true }); };
 
   function paintThread() {
+    if (isAsk(thread.id)) {
+      const sections = askSections(ctx, thread.id, { close: () => ctx.drawer.close() });
+      if (sections) clear(thread.body, sections);
+      return;
+    }
     const { view, project, kits } = ctx.state.get();
     const found = view.record.comments.find((c) => c.id === thread.id);
     if (!found) return;
@@ -143,6 +151,15 @@ export function layoutComments(ctx, host, { read, close }) {
     clear(thread.body, threadSections({ ...ctx, repaint: paintThread }, found, look, { onWithdraw: () => ctx.drawer.close() }));
   }
   function open(id) {
+    if (isAsk(id)) {
+      const asks = askSections(ctx, id, { close: () => ctx.drawer.close() });
+      if (!asks) return;
+      thread = { id, body: h('div.cp-thread') };
+      ctx.drawer.open({ title: id.startsWith('note:') ? 'Note in the spec' : 'Change asked of the agent', body: thread.body });
+      clear(thread.body, asks);
+      pins.refresh();
+      return;
+    }
     const found = ctx.state.get().view.record.comments.find((c) => c.id === id);
     if (!found) return;
     thread = { id, body: h('div.cp-thread') };
@@ -156,7 +173,7 @@ export function layoutComments(ctx, host, { read, close }) {
   const panel = host.closest('.shell')?.querySelector(':scope > .drawer');
   if (panel) drawer.observe(panel, { attributes: true, attributeFilter: ['class'] });
 
-  ctx.state.select((s) => s.view, () => { if (showing()) paintThread(); }, { now: false });
+  ctx.state.select((s) => [s.view, s.job?.line, s.job?.state], () => { if (showing()) paintThread(); }, { now: false });
   ctx.frame.onCleanup(keys('c', comment));
   ctx.frame.onCleanup(() => { drawer.disconnect(); host.classList.remove('cp-docked'); });
 }

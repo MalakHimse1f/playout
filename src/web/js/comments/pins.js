@@ -89,19 +89,29 @@ function placeOf(drawing, pin) {
 
 const putAt = (el, { x, y }) => Object.assign(el.style, { left: `${x.toFixed(2)}%`, top: `${y.toFixed(2)}%` });
 
+// What a pin says it is, for each kind of thing pinned: a comment for people, a change asked of an agent, a note.
+const PIN_STATE = {
+  waiting: 'Waiting for the agent', working: 'The agent is working on it', drawn: 'Changed by the agent',
+  failed: 'The agent could not finish it', note: 'In the spec',
+};
+
 function pinEl(comment, drawing, { selected, fresh }) {
-  const done = comment.state === 'settled';
+  const ask = comment.kind === 'request';
+  const note = comment.kind === 'note';
+  const done = comment.state === 'settled' || (ask && comment.state === 'drawn');
   const at = placeOf(drawing, comment.pin);
-  const count = comment.replies.length + 1;
+  const count = ask || note ? 1 : comment.replies.length + 1;
   const first = comment.author.trim().split(/\s+/)[0];
+  const said = ask ? PIN_STATE[comment.state] : note ? PIN_STATE.note : done ? 'Settled' : 'Open';
   const el = h('button.cp-pin', {
     type: 'button', data: { comment: comment.id, cp: '' },
-    class: { done, sel: selected, drop: fresh, fl: at.x > 55 },
-    attrs: { 'aria-label': `${done ? 'Settled' : 'Open'} comment by ${comment.author} on ${comment.pin.label}: ${comment.text}` },
+    class: { done, sel: selected, drop: fresh, fl: at.x > 55, ask, note, work: ask && comment.state === 'working', wait: ask && comment.state === 'waiting', warn: ask && comment.state === 'failed' },
+    attrs: { 'aria-label': `${said}. ${note ? 'Note' : 'Comment'} by ${comment.author} on ${comment.pin.label}: ${comment.text}` },
   },
-  h('i', done ? '✓' : initials(comment.author)),
+  h('i', note ? h('span.cp-lines', { attrs: { 'aria-hidden': 'true' } }, h('i'), h('i'), h('i')) : done ? '✓' : ask && comment.state === 'failed' ? '!' : initials(comment.author)),
   count > 1 ? h('b', String(count)) : null,
-  h('span.cp-bubble', h('strong', `${first} · ${comment.pin.label}`), comment.text));
+  h('span.cp-bubble', h('strong', `${first} · ${comment.pin.label}`), comment.text,
+    ask || note ? h('em.cp-said', comment.reply ? `${said}. ${comment.reply}` : said) : null));
   putAt(el, at);
   return el;
 }
@@ -115,7 +125,7 @@ const entry = (drawing) => !drawing.countOnly && !drawing.pane;
  * `miss` is what it says. `onOpen(id)` shows a thread, `selected()` says which is shown, `onMode(on)` hears the
  * mode change, `onPaint(drawings)` follows every repaint.
  */
-export function createPins({ ctx, host, also = [], drawings, inside, miss = 'Click a part of a wireframe.', onOpen, selected = () => null, onMode, onPaint }) {
+export function createPins({ ctx, host, also = [], drawings, inside, miss = 'Click a part of a wireframe.', onOpen, selected = () => null, onMode, onPaint, threads = (record) => record.comments, modes = null }) {
   const panes = [host, ...also];
   let on = false, box = null, fresh = null, frame = 0, offEscape = null;
   let shown = new Map(); // wrapper element → drawing
@@ -137,20 +147,20 @@ export function createPins({ ctx, host, also = [], drawings, inside, miss = 'Cli
       if (!watched.has(d.el)) { watched.add(d.el); sizes.observe(d.el); }
       if (!d.countOnly) d.el.classList.add('cp-frame');
       if (d.badge) { // the step draws the badge: a new comment only makes it drop in
-        const newest = fresh && record.comments.find((c) => c.id === fresh);
+        const newest = fresh && threads(record).find((c) => c.id === fresh);
         const badge = newest && d.holds(newest) ? d.el.querySelector('.cp-badge') : null;
         if (badge) { badge.classList.add('drop'); fresh = null; }
         continue;
       }
-      const held = record.comments.filter((c) => c.pin && (c.state === 'open' || c.state === 'settled') && d.holds(c));
+      const held = threads(record).filter((c) => c.pin && (c.state === 'open' || c.state === 'settled' || c.kind) && d.holds(c));
       const base = d.el.getBoundingClientRect();
       if (!base.width) continue; // not laid out yet: the size observer comes back to it
-      const mark = JSON.stringify([held.map((c) => [c.id, c.state, c.replies.length, c.id === chosen]), Math.round(base.width), Math.round(base.height)]);
+      const mark = JSON.stringify([held.map((c) => [c.id, c.state, c.replies.length, c.reply ?? '', c.text, c.id === chosen]), Math.round(base.width), Math.round(base.height)]);
       if (d.el.dataset.pins === mark) continue;
       d.el.dataset.pins = mark;
       d.el.querySelectorAll(':scope > .cp-pin[data-comment], :scope > .cp-count').forEach((el) => el.remove());
       if (d.countOnly) {
-        const n = held.filter((c) => c.state === 'open').length;
+        const n = held.filter((c) => c.state === 'open' || c.state === 'working' || c.state === 'waiting').length;
         if (n) d.el.append(h('span.dc-badge.cp-count', { data: { cp: '' }, title: `${n} open ${n === 1 ? 'comment' : 'comments'} pinned here` }, String(n)));
         continue;
       }
@@ -232,8 +242,8 @@ export function createPins({ ctx, host, also = [], drawings, inside, miss = 'Cli
     unlight();
     let kind = 'question';
     const me = ctx.state.get().me?.name ?? '';
-    const text = h('textarea.ta', { value: kept, attrs: { rows: 3, 'aria-label': 'Comment', placeholder: 'What should change, or what is unclear?' } });
-    const kinds = h('div.seg.cp-kinds', { attrs: { role: 'radiogroup', 'aria-label': 'Kind' } }, Object.entries(COMMENT_KIND).map(([id, label]) => h(`button${id === kind ? '.on' : ''}`, {
+    const text = h('textarea.ta', { value: kept, attrs: { rows: 3, 'aria-label': 'Comment', placeholder: modes ? 'What should change here?' : 'What should change, or what is unclear?' } });
+    const kinds = modes ? null : h('div.seg.cp-kinds', { attrs: { role: 'radiogroup', 'aria-label': 'Kind' } }, Object.entries(COMMENT_KIND).map(([id, label]) => h(`button${id === kind ? '.on' : ''}`, {
       type: 'button', title: COMMENT_KIND_TEXT[id], attrs: { role: 'radio', 'aria-checked': String(id === kind) },
       onclick: (e) => {
         kind = id;
@@ -242,27 +252,35 @@ export function createPins({ ctx, host, also = [], drawings, inside, miss = 'Cli
       },
     }, label)));
     const cancel = h('button.btn.quiet.sm', { type: 'button', onclick: () => closeBox() }, 'Cancel');
-    const send = h('button.btn.pri.sm', { type: 'button', onclick: () => post() }, 'Post');
-    const el = h('div.cp-box', { data: { cp: '' }, attrs: { role: 'dialog', 'aria-label': `New comment on ${spot.label}` } },
+    // With modes, each is a way to send what was written; the last is the main one, and Enter presses it.
+    const sends = modes ? modes.map((m, i) => h(`button.btn.sm${i === modes.length - 1 ? '.pri' : ''}`, { type: 'button', title: m.title, onclick: () => post(m) }, m.label))
+      : [h('button.btn.pri.sm', { type: 'button', onclick: () => post() }, 'Post')];
+    const send = sends.at(-1);
+    const el = h('div.cp-box', { data: { cp: '' }, class: { modes: Boolean(modes) }, attrs: { role: 'dialog', 'aria-label': `New comment on ${spot.label}` } },
       h('div.cp-box-h', h('i.av', initials(me)), h('div', h('b', spot.label), h('small', drawing.about))),
       text, kinds,
-      h('div.cp-box-f', h('small', '↵ posts it. Esc cancels'), h('div.cp-box-a', cancel, send)));
+      modes?.hint ? h('p.cp-box-n', modes.hint) : null,
+      h('div.cp-box-f', h('small', modes ? `↵ ${modes.at(-1).enter}. Esc cancels` : '↵ posts it. Esc cancels'), h('div.cp-box-a', cancel, ...sends)));
     const temp = h('i.cp-pin.cp-temp', { data: { cp: '' } }, h('i'));
     const mine = { el, temp, text, drawing, spot };
     box = mine;
 
-    async function post() {
+    async function post(mode) {
       if (!text.value.trim()) {
         el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake');
         text.focus();
         return;
       }
-      if (send.disabled) return;
-      send.disabled = true;
-      const record = await ctx.actions.applyOp('comment', { on: drawing.on, kind, text: text.value.trim(), pin: spot });
-      send.disabled = false;
-      if (!record) return; // the refusal is on screen: keep what was written
-      const { id } = record.comments.at(-1);
+      if (sends.some((b) => b.disabled)) return;
+      for (const b of sends) b.disabled = true;
+      let id = null;
+      if (mode) id = await mode.run({ on: drawing.on, text: text.value.trim(), pin: spot, drawing });
+      else {
+        const record = await ctx.actions.applyOp('comment', { on: drawing.on, kind, text: text.value.trim(), pin: spot });
+        id = record?.comments.at(-1).id ?? null;
+      }
+      for (const b of sends) b.disabled = false;
+      if (!id) return; // the refusal is on screen: keep what was written
       fresh = id;
       if (box === mine) closeBox();
       set(false);
@@ -272,7 +290,7 @@ export function createPins({ ctx, host, also = [], drawings, inside, miss = 'Cli
       if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
       e.preventDefault();
       e.stopPropagation();
-      post();
+      post(modes?.at(-1));
     });
 
     putAt(temp, placeOf(drawing, spot));

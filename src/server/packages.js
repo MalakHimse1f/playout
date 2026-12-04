@@ -7,6 +7,7 @@ import { createKitsHttpPackage } from './component-kits.js';
 import { registerEngineeringRefsServer } from './engineering-refs.js';
 import { registerSmallChangesServer } from './gaps.js';
 import { registerHttpPackage } from './http.js';
+import { registerLayoutRequests } from './layout-requests.js';
 import { registerExportHook } from './pipeline.js';
 import { createPlaybookPackage, exportPlaybookOutputs } from './playbook.js';
 import { registerProfilePackage } from './profile-http.js';
@@ -23,5 +24,6 @@ export function registerBuiltInPackages() {
   registerEngineeringRefsServer();
   registerCapabilitiesServer();
   registerSmallChangesServer();
+  registerLayoutRequests();
   registered = true;
 }
