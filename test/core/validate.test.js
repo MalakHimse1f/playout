@@ -81,6 +81,29 @@ test('describe prints a shape and each name it refers to once', () => {
   assert.match(text, /\| \{ t: "drops", d: id, why: string \}/);
 });
 
+test('a pose that cites repository layout evidence preserves its shell unless a change is named', () => {
+  const record = {
+    stage: { ground: { footing_line: 'Read the thread sidebar.', existing_screens: [{
+      id: 'sidebar-wide', name: 'Wide thread list', layout: 'A fixed sidebar beside the chat.',
+      poses: ['web/wide'], shell: 'docked-sidebar', footing: 'read', ref: 'apps/web/Sidebar.tsx',
+    }] } },
+  };
+  const phone = { target: 'web', state: 'phone', screen: { body: [], sheet: { id: 'threads-drawer', edge: 'left', title: 'Threads', body: [] } } };
+  const wide = { target: 'web', state: 'wide', same_as: 'web/phone', based_on: 'sidebar-wide' };
+  const base = { id: 'thread', name: 'Thread', route: '/thread', scenarios: [], states: [phone, wide] };
+  const layout = { footing_line: record.stage.ground.footing_line, fixture: { today: '2026-12-04', weekday: 'Friday' }, parts: [{ id: 'threads-drawer', name: 'Threads', node: 'sheet', built_with: 'Existing drawer', footing: 'read' }], screens: [base], flows: [], notes: [] };
+  const problems = checkStage('layout', layout, { record });
+  assert.ok(problems.some(({ msg }) => msg.includes('keep the existing sidebar beside the content')));
+  wide.shell_change = 'When the main window is narrow, show the threads in a drawer.';
+  assert.deepEqual(checkStage('layout', layout, { record }), []);
+  delete wide.shell_change;
+  delete wide.same_as;
+  wide.screen = { panes: [{ role: 'sidebar', w: '1/3', body: [] }, { role: 'content', w: '2/3', body: [] }] };
+  assert.deepEqual(checkStage('layout', layout, { record }), []);
+  phone.based_on = 'sidebar-wide';
+  assert.ok(checkStage('layout', layout, { record }).some(({ msg }) => msg.includes('was not observed in web/phone')));
+});
+
 test('catalog rules follow the feature kit after the project default changes', () => {
   const ground = { ...load('habit-record').stage.ground, catalog: [] };
   const catalog = [{ node: 'field' }];

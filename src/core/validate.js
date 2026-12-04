@@ -2,11 +2,12 @@
 // stage guides ask for beyond shape. Every message is written for an agent to act on.
 
 import { libraryComponent } from './library.js';
-import { DEFS, STAGES } from './shapes.js';
+import { DEFS, STAGES, WIRE_CATALOG_NODES, WIRE_REGIONS } from './shapes.js';
 import {
   allDecisions, allFacts, conventionLines, effects, mustStay, scenarios, targetStates, totals,
   wireNavItems, wireNodes, wirePartIds, wireParts,
 } from './record.js';
+import { existingScreen, matchesShell, shellLabel } from './grounding.js';
 import { conceptOf, CONCEPT_DEPTHS } from './concept.js';
 import { featureTargetIds } from './targets.js';
 import { composeOver, resolveWire } from './wire.js';
@@ -177,9 +178,6 @@ const TRAILS = /^(chevron|check|none|badge:.+|button:.+)$/;
 const WEEK_MARKS = ['done', 'missed', 'skipped', 'today', 'none', 'off'];
 const SHARES = { '1/3': 1 / 3, '2/5': 0.4, '1/2': 0.5, '3/5': 0.6, '2/3': 2 / 3 };
 const PLACEHOLDER = /lorem ipsum|\bitem \d+\b/i;
-// Parts that are not wireframe nodes. Component kits list them too.
-const NOT_NODES = ['nav', 'nav-item', 'tabs', 'tab', 'panes', 'sheet', 'alert', 'action'];
-
 function checkNode(report, node, path, catalog) {
   const bad = (key, msg) => report(`${path}.${key}`, msg);
   if (catalog && !catalog.has(node.t) && !ALWAYS_ALLOWED.includes(node.t)) {
@@ -354,7 +352,7 @@ function ground(report, out, ctx) {
   uniqueIds(report, out.conventions, 'conventions');
   uniqueIds(report, out.catalog, 'catalog', 'node');
   const kit = catalogNodes(ctx) ?? new Set();
-  const nodes = new Set([...Object.keys(DEFS.Node[2]), ...NOT_NODES, ...kit]);
+  const nodes = new Set([...WIRE_CATALOG_NODES, ...kit]);
   out.catalog.forEach((entry, i) => {
     if (!nodes.has(entry.node)) report(`catalog[${i}].node`, `"${entry.node}" is not a wireframe node; spell it as the kit does`);
     checkFooting(report, entry, `catalog[${i}]`, project);
@@ -363,7 +361,16 @@ function ground(report, out, ctx) {
   if (missing.length) report('catalog', `keep every kit entry and never rename one; missing: ${list(missing)}`);
   out.stack.forEach((line, i) => checkFooting(report, line, `stack[${i}]`, project));
   out.conventions.forEach((line, i) => checkFooting(report, line, `conventions[${i}]`, project));
-  (out.existing_screens ?? []).forEach((line, i) => checkFooting(report, line, `existing_screens[${i}]`, project));
+  const observedIds = new Set();
+  const wanted = shippedStates(ctx);
+  (out.existing_screens ?? []).forEach((line, i) => {
+    const here = `existing_screens[${i}]`;
+    checkFooting(report, line, here, project);
+    if (line.id && observedIds.has(line.id)) report(`${here}.id`, 'use a unique name for the existing screen');
+    if (line.id) observedIds.add(line.id);
+    if (line.shell && !(line.id && line.poses?.length)) report(here, 'give a shell an id and the poses where it was observed');
+    for (const key of line.poses ?? []) if (wanted && !wanted.includes(key)) report(`${here}.poses`, `"${key}" is outside the selected device poses`);
+  });
   for (const [k, line] of Object.entries(out.supports ?? {})) checkFooting(report, line, `supports.${k}`, project);
   for (const [k, line] of Object.entries(out.fixed ?? {})) checkFooting(report, line, `fixed.${k}`, project);
   checkFooting(report, out.navigation, 'navigation', project);
@@ -599,6 +606,13 @@ function layout(report, out, ctx) {
       if (s.same_as && !screen.states.some((x) => x.screen && `${x.target}/${x.state}` === s.same_as)) {
         report(`${here}.same_as`, `"${s.same_as}" is not a drawn state of this screen`);
       }
+      const source = existingScreen(record?.stage.ground, s.based_on);
+      if (s.based_on && !source) report(`${here}.based_on`, 'choose an existing screen id from Ground');
+      else if (source?.poses?.length && !source.poses.includes(keys[j])) report(`${here}.based_on`, `"${source.id}" was not observed in ${keys[j]}`);
+      else if (source?.shell && !s.shell_change?.trim()) {
+        const wire = resolveWire(screen, s.target, s.state, out);
+        if (wire && !matchesShell(wire, source.shell)) report(here, `keep the existing ${shellLabel(source.shell).toLowerCase()} or explain the change in shell_change`);
+      }
       if (!s.screen) return;
       const { over } = s.screen;
       if (over && (over === screen.id || !screens.includes(over))) report(`${here}.screen.over`, `"${over}" is not another screen of this layout; use one of: ${list(screens.filter((id) => id !== screen.id))}`);
@@ -620,7 +634,7 @@ function layout(report, out, ctx) {
     if (!used.has(part.id)) report(`parts[${i}]`, `part "${part.id}" is on no screen; remove it or draw it`);
     // The layout guide has no word for an alert or a pane, so either may be named freely.
     if (kind && kind !== 'alert' && kind !== 'panes' && kind !== part.node) report(`parts[${i}].node`, `"${part.id}" is drawn as a ${kind}; set node to that`);
-    if (catalog && !catalog.has(part.node) && ![...ALWAYS_ALLOWED, ...NOT_NODES].includes(part.node)) report(`parts[${i}].node`, `"${part.node}" is not in the catalog`);
+    if (catalog && !catalog.has(part.node) && ![...ALWAYS_ALLOWED, ...WIRE_REGIONS].includes(part.node)) report(`parts[${i}].node`, `"${part.node}" is not in the catalog`);
   });
   const concept = conceptOf(record);
   if (concept && !screens.length) report('screens', 'draw at least the entry screen for the concept');

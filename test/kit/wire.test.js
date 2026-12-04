@@ -182,6 +182,7 @@ test('side drawers keep their edge and fill a compact screen without a grabber',
     assert.ok(html.includes(`wf-sheet-${edge}`));
     assert.ok(html.includes(`left:calc(${left}*var(--wp));top:calc(0*var(--wp));width:calc(378*var(--wp));height:calc(844*var(--wp))`));
     assert.doesNotMatch(html, /wf-grabber/);
+    assert.match(html, /wf-shbody wf-scroll-pane/);
   }
 });
 

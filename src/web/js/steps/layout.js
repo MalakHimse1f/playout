@@ -203,7 +203,7 @@ export default {
     function paintRight() {
       const sel = canvas?.selected;
       if (sel && inspector) {
-        const key = JSON.stringify(['sel', sel, data.layout, data.files, data.all.map((c) => c.key), data.view.scenarios[1].map((x) => x.id)]);
+        const key = JSON.stringify(['sel', sel, data.layout, data.files, data.all.map((c) => c.key), data.view.scenarios[1].map((x) => x.id), data.view.record.stage.ground?.existing_screens]);
         if (key === rightKey) return;
         const fresh = !rightKey.startsWith('["sel"');
         rightKey = key;

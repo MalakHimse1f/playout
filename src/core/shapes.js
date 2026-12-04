@@ -11,6 +11,8 @@
 //   ['union', 'tag', { a: {..}, b: {..} }]       an object whose `tag` field picks the variant
 //   ['ref', 'Name']                              a named shape from DEFS (allows recursion)
 
+import { EXISTING_SHELLS } from './grounding.js';
+
 export const FOOTING = ['enum', 'read', 'stated', 'assumed'];
 export const FLAGS = ['enum', 'new-infrastructure', 'billing', 'data-model', 'navigation', 'privacy', 'release'];
 export const STATES = ['enum', 'empty', 'loading', 'error', 'offline'];
@@ -113,6 +115,9 @@ const Node = ['union', 't', {
   custom: { ...base, name: 'string', 'label?': 'string', 'lines?': 'number' },
 }];
 
+export const WIRE_REGIONS = ['nav', 'nav-item', 'tabs', 'tab', 'panes', 'sheet', 'alert', 'action'];
+export const WIRE_CATALOG_NODES = [...Object.keys(Node[2]), ...WIRE_REGIONS];
+
 const Nav = { title: 'string', 'large?': 'boolean', 'back?': 'string', 'lead?': [NavItem], 'trail?': [NavItem] };
 const Sheet = { 'id?': 'id', 'title?': 'string', 'detent?': ['enum', 'medium', 'large'], 'edge?': ['enum', 'left', 'right'], 'lead?': [NavItem], 'trail?': [NavItem], body: [['ref', 'Node']] };
 const Action = { label: 'string', 'role?': ['enum', 'destructive', 'cancel'], 'id?': 'id' };
@@ -170,7 +175,7 @@ export const STAGES = {
       'limits?': 'string', footing: FOOTING, 'ref?': 'string',
     }],
     conventions: [{ id: 'id', text: 'string', footing: FOOTING, 'ref?': 'string' }],
-    'existing_screens?': [{ name: 'string', layout: 'string', footing: FOOTING, 'ref?': 'string' }],
+    'existing_screens?': [{ 'id?': 'id', name: 'string', layout: 'string', footing: FOOTING, 'ref?': 'string', 'poses?': ['string'], 'shell?': ['enum', ...EXISTING_SHELLS] }],
     'supports?': { 'text_size?': InfoLine, 'rtl?': InfoLine, 'longest_language?': InfoLine },
     'fixed?': { 'brand?': InfoLine, 'design_system?': InfoLine, 'accessibility?': InfoLine },
     risk_areas: ['string'],
@@ -220,7 +225,7 @@ export const STAGES = {
       id: 'id', name: 'string', route: 'string', scenarios: ['id'],
       'library?': ['id'],                  // optional static patterns placed by the library
       'setup?': 'string',                  // what demo mode sets up for this route beyond the fixture: the case, the selection, what is presented
-      states: [{ target: 'string', state: 'string', 'same_as?': 'string', 'screen?': ['ref', 'Screen'] }],
+      states: [{ target: 'string', state: 'string', 'same_as?': 'string', 'screen?': ['ref', 'Screen'], 'based_on?': 'id', 'shell_change?': 'string' }],
     }],
     flows: [{ from: 'id', action: 'string', to: 'id', 'part?': 'id' }],
     'appearance?': { accent: 'string', surface: 'string' },

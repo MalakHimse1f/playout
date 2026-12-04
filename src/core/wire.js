@@ -603,7 +603,7 @@ function sheetLayer(ctx, region, safe, sheet, { vertical = false, inset = false 
   const flush = g.kind === 'large' ? ' wf-flush' : '';
   const geo = `left:${pt(g.x)};top:${pt(g.y)};width:${pt(g.w)};height:${pt(g.h)}`;
   const p = part(ctx, sheet.id, 'sheet');
-  return `<div class="wf-dim"></div><div class="wf-sheet wf-sheet-${g.kind}${flush} wf-detent-${sheet.detent === 'medium' ? 'medium' : 'large'}"${p.attr} style="${geo}">${p.pin}${side ? '' : '<i class="wf-grabber"></i>'}<div class="wf-shin" style="${topPad}${leftPad}padding-right:${pt(sidePad)}">${header}<div class="wf-body wf-shbody${studioScrolls(sheet.body) ? ' wf-scroll-pane' : ''}" style="padding-bottom:${pt(bottom)}">${flow(ctx, sheet.body, 1)}</div></div><div class="wf-fade wf-soft" style="height:${pt(bottom)}"></div></div>`;
+  return `<div class="wf-dim"></div><div class="wf-sheet wf-sheet-${g.kind}${flush} wf-detent-${sheet.detent === 'medium' ? 'medium' : 'large'}"${p.attr} style="${geo}">${p.pin}${side ? '' : '<i class="wf-grabber"></i>'}<div class="wf-shin" style="${topPad}${leftPad}padding-right:${pt(sidePad)}">${header}<div class="wf-body wf-shbody${side || studioScrolls(sheet.body) ? ' wf-scroll-pane' : ''}" style="padding-bottom:${pt(bottom)}">${flow(ctx, sheet.body, 1)}</div></div><div class="wf-fade wf-soft" style="height:${pt(bottom)}"></div></div>`;
 }
 
 const DESTRUCTIVE = /^(delete|remove|discard|reset|erase)\b/i;

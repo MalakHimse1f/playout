@@ -6,6 +6,7 @@ import ears from '../../kits/templates/ears.js';
 import gwt from '../../kits/templates/gwt.js';
 import story from '../../kits/templates/story.js';
 import * as shared from '../../kits/templates/shared.js';
+import { existingScreen, shellLabel } from './grounding.js';
 import { kitLabel } from './kit-checks.js';
 import { componentLine, partBinding, screenComponents } from './library.js';
 import { describeEdit } from './layout-studio.js';
@@ -512,6 +513,28 @@ function conceptSpec(record, context) {
   return tidy(lines.join('\n'));
 }
 
+function existingScreenEvidence(record, project) {
+  const layout = shippedLayout(record, project);
+  if (!layout) return '';
+  const rows = new Map();
+  for (const screen of layout.screens) {
+    for (const pose of screen.states) {
+      const source = existingScreen(record.stage.ground, pose.based_on);
+      if (!source) continue;
+      const key = source.id + '/' + (pose.shell_change ?? '');
+      const row = rows.get(key) ?? { source, change: pose.shell_change, poses: new Set() };
+      row.poses.add(`${pose.target}/${pose.state}`);
+      rows.set(key, row);
+    }
+  }
+  return section('Existing screen evidence', bullets([...rows.values()].map(({ source, change, poses }) => [
+    `${source.name} (${source.footing}) on ${[...poses].join(', ')}.`,
+    source.shell ? shellLabel(source.shell) + '.' : '',
+    source.ref ? `Source: ${oneLine(source.ref)}.` : '',
+    change ? `Proposed change: ${oneLine(change)}` : '',
+  ].filter(Boolean).join(' ')))).join('\n');
+}
+
 /** Markdown, in the project's template: 'gwt', 'ears', 'story', 'checklist' or its own file. */
 export function renderSpec(record, project = {}, opts = {}) {
   project = settingsForSlice(record, project, opts);
@@ -522,7 +545,7 @@ export function renderSpec(record, project = {}, opts = {}) {
   const extraBlocks = [...RENDER_EXTENSIONS.values()]
     .flatMap((ext) => (typeof ext.specBlocks === 'function' ? [ext.specBlocks(record, project, context, opts)].flat() : []))
     .filter(Boolean);
-  return tidy([context.footing, kitLine(record), body, ...guarantees(template, body, context), ...extraBlocks, studioOutput(record, project).join('\n'), changesBlock(record)].filter(Boolean).join('\n\n'));
+  return tidy([context.footing, kitLine(record), body, ...guarantees(template, body, context), ...extraBlocks, existingScreenEvidence(record, project), studioOutput(record, project).join('\n'), changesBlock(record)].filter(Boolean).join('\n\n'));
 }
 
 // Every correction since the slice was planned, newest first: the two versions, what changed, why and who asked.

@@ -7,6 +7,7 @@ import { featureDir, listTemplates, readJson, readText } from './store.js';
 import { folderLines, folderRules, folderTree, workspace } from './folders.js';
 import { deviceKitsFor, kitMetadata, resolveKit, resolvedCatalog } from './component-kits.js';
 import { componentLine, components, libraryKit, screenComponents } from '../core/library.js';
+import { WIRE_CATALOG_NODES } from '../core/shapes.js';
 import { kitLabel } from '../core/kit-checks.js';
 import { arrangedWire } from '../core/layout-studio.js';
 import { OPTION_SIZES, OPTION_WEIGHTS, isAgentTime } from '../core/sizing.js';
@@ -303,6 +304,7 @@ const INPUTS = {
       block('playout.json', settingsText(project, ['routing', 'templateText'])),
       briefBlock(record),
       block('kit', kitCatalog(project, record)),
+      block('wire catalog node names', WIRE_CATALOG_NODES),
       block('repo', lines ?? 'null'),
       block('today', new Date().toISOString().slice(0, 10)),
     ];
