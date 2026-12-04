@@ -114,7 +114,7 @@ const Node = ['union', 't', {
 }];
 
 const Nav = { title: 'string', 'large?': 'boolean', 'back?': 'string', 'lead?': [NavItem], 'trail?': [NavItem] };
-const Sheet = { 'id?': 'id', 'title?': 'string', 'detent?': ['enum', 'medium', 'large'], 'lead?': [NavItem], 'trail?': [NavItem], body: [['ref', 'Node']] };
+const Sheet = { 'id?': 'id', 'title?': 'string', 'detent?': ['enum', 'medium', 'large'], 'edge?': ['enum', 'left', 'right'], 'lead?': [NavItem], 'trail?': [NavItem], body: [['ref', 'Node']] };
 const Action = { label: 'string', 'role?': ['enum', 'destructive', 'cancel'], 'id?': 'id' };
 const Alert = { 'id?': 'id', title: 'string', 'text?': 'string', 'style?': ['enum', 'alert', 'dialog'], 'from?': 'id', actions: [Action] };
 const Pane = { 'id?': 'id', role: ['enum', 'sidebar', 'content', 'detail'], w: ['enum', '1/3', '2/5', '1/2', '3/5', '2/3'], 'nav?': Nav, body: [['ref', 'Node']] };

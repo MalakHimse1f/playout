@@ -175,6 +175,16 @@ test('a moment with `over` draws on the screen beneath, or on a named blank', ()
   assert.equal(composeOver(under, null), under);
 });
 
+test('side drawers keep their edge and fill a compact screen without a grabber', () => {
+  for (const [edge, left] of [['left', 0], ['right', 12]]) {
+    const screen = { body: [{ t: 'text', v: 'Chat' }], sheet: { edge, title: 'Threads', body: [] } };
+    const html = renderScreen(screen, { width: 390, height: 844 });
+    assert.ok(html.includes(`wf-sheet-${edge}`));
+    assert.ok(html.includes(`left:calc(${left}*var(--wp));top:calc(0*var(--wp));width:calc(378*var(--wp));height:calc(844*var(--wp))`));
+    assert.doesNotMatch(html, /wf-grabber/);
+  }
+});
+
 const packing = {
   nav: { title: 'Lisbon', trail: [{ label: 'Clear', id: 'clear-list' }] },
   body: [{ t: 'list', id: 'item-list', c: [{ t: 'row', id: 'item-row', title: 'Rain jacket' }, { t: 'row', id: 'item-row', title: 'Walking shoes' }] }],

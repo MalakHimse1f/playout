@@ -341,6 +341,9 @@
 .wf-covered > .wf-screen .wf-navbar { visibility: hidden; }
 .wf-sheet { position: absolute; overflow: hidden; display: flex; flex-direction: column; background: var(--wf-f1); border: var(--wf-line) solid var(--wf-bd); border-radius: calc(36 * var(--wp)); }
 .wf-sheet.wf-flush { border-bottom: 0; border-radius: calc(36 * var(--wp)) calc(36 * var(--wp)) 0 0; }
+.wf-sheet-left, .wf-sheet-right { border-block: 0; border-radius: 0; }
+.wf-sheet-left { border-left: 0; }
+.wf-sheet-right { border-right: 0; }
 .wf-grabber { position: absolute; z-index: 1; left: 50%; top: calc(6 * var(--wp)); width: calc(36 * var(--wp)); height: calc(5 * var(--wp)); margin-left: calc(-18 * var(--wp)); border-radius: calc(3 * var(--wp)); background: var(--wf-bd); }
 .wf-shin { flex: 1; min-height: 0; display: flex; flex-direction: column; padding-top: calc(12 * var(--wp)); }
 .wf-shbar { flex: none; height: calc(56 * var(--wp)); }

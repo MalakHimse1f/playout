@@ -562,10 +562,16 @@ const tabBar = (ctx, tabs, cls) => `<div class="wf-tabs ${cls}"><div class="wf-t
 
 // ---------------------------------------------------------------- sheet, alert
 
+const isSideDrawer = (sheet) => sheet?.edge === 'left' || sheet?.edge === 'right';
+
 function sheetBox(region, safe, sheet, { inset = false } = {}) {
   const { w, h } = region;
   const compactH = region.cls.v === 'compact';
   const medium = sheet.detent === 'medium';
+  if (isSideDrawer(sheet)) {
+    const width = Math.min(420, Math.max(1, w - 12));
+    return { kind: sheet.edge, x: sheet.edge === 'left' ? 0 : w - width, y: 0, w: width, h };
+  }
   if (inset) {
     const height = medium ? h * 0.58 : h - safe.t - 20;
     return { kind: 'inset', x: 10, y: h - height - 10, w: w - safe.r - 20, h: height };
@@ -589,12 +595,15 @@ function sheetLayer(ctx, region, safe, sheet, { vertical = false, inset = false 
   const trail = pick(sheet.trail).map(i => navItem(ctx, i, { prominent: true })).join('');
   const header = str(sheet.title) || lead || trail
     ? `<div class="wf-shbar"><div class="wf-navlead">${lead}</div><div class="wf-navtitle">${esc(sheet.title)}</div><div class="wf-navtrail">${trail}</div></div>` : '';
-  const sidePad = vertical ? safe.r : 0;
-  const bottom = g.kind === 'large' ? safe.b + 12 : g.kind === 'medium' ? Math.max(safe.b - 8, 14) : 18;
+  const side = isSideDrawer(sheet);
+  const sidePad = vertical || sheet.edge === 'right' ? safe.r : 0;
+  const topPad = side ? `padding-top:${pt(safe.t + 8)};` : '';
+  const leftPad = sheet.edge === 'left' ? `padding-left:${pt(safe.l)};` : '';
+  const bottom = g.kind === 'large' || side ? safe.b + 12 : g.kind === 'medium' ? Math.max(safe.b - 8, 14) : 18;
   const flush = g.kind === 'large' ? ' wf-flush' : '';
   const geo = `left:${pt(g.x)};top:${pt(g.y)};width:${pt(g.w)};height:${pt(g.h)}`;
   const p = part(ctx, sheet.id, 'sheet');
-  return `<div class="wf-dim"></div><div class="wf-sheet wf-sheet-${g.kind}${flush} wf-detent-${sheet.detent === 'medium' ? 'medium' : 'large'}"${p.attr} style="${geo}">${p.pin}<i class="wf-grabber"></i><div class="wf-shin" style="padding-right:${pt(sidePad)}">${header}<div class="wf-body wf-shbody${studioScrolls(sheet.body) ? ' wf-scroll-pane' : ''}" style="padding-bottom:${pt(bottom)}">${flow(ctx, sheet.body, 1)}</div></div><div class="wf-fade wf-soft" style="height:${pt(bottom)}"></div></div>`;
+  return `<div class="wf-dim"></div><div class="wf-sheet wf-sheet-${g.kind}${flush} wf-detent-${sheet.detent === 'medium' ? 'medium' : 'large'}"${p.attr} style="${geo}">${p.pin}${side ? '' : '<i class="wf-grabber"></i>'}<div class="wf-shin" style="${topPad}${leftPad}padding-right:${pt(sidePad)}">${header}<div class="wf-body wf-shbody${studioScrolls(sheet.body) ? ' wf-scroll-pane' : ''}" style="padding-bottom:${pt(bottom)}">${flow(ctx, sheet.body, 1)}</div></div><div class="wf-fade wf-soft" style="height:${pt(bottom)}"></div></div>`;
 }
 
 const DESTRUCTIVE = /^(delete|remove|discard|reset|erase)\b/i;
@@ -738,7 +747,7 @@ function surface(ctx, region, o) {
     over += `<div class="wf-fade wf-soft" style="height:${pt(Math.max(safe.b + 4, 16))}"></div>`;
   }
   const sheet = obj(o.sheet);
-  if (sheet) over += sheetLayer(ctx, region, safe, sheet, { vertical: vertical && !o.insetSheet && sheetIsNarrow(region, safe), inset: !!o.insetSheet });
+  if (sheet) over += sheetLayer(ctx, region, safe, sheet, { vertical: vertical && !isSideDrawer(sheet) && !o.insetSheet && sheetIsNarrow(region, safe), inset: !!o.insetSheet });
   // The search ends here: the dialog's own parts are not its control.
   ctx.from = '';
   if (alert) over += alertLayer(ctx, region, alert, safe, ctx.anchor, o.aside);
@@ -766,7 +775,7 @@ function verticalBar(ctx, strip, host, o) {
   const stack = (items, top, confirm = new Set()) => `<div class="wf-stack" style="top:${pt(top)}">${items.map(i => (i.back !== undefined ? backItem(i.back, true) : navItem(ctx, i, { round: true, prominent: confirm.has(i) }))).join('')}</div>`;
 
   const hostSafe = safeOf(host);
-  if (sheet && !o.insetSheet && sheetIsNarrow(host, hostSafe)) {
+  if (sheet && !isSideDrawer(sheet) && !o.insetSheet && sheetIsNarrow(host, hostSafe)) {
     // On a narrow display the sheet's own controls take the bar; the sheet itself is drawn underneath.
     const g = sheetBox(host, hostSafe, sheet);
     const items = [...itemsOf(sheet.lead), ...itemsOf(sheet.trail)].filter(i => str(i.icon));
