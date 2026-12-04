@@ -179,12 +179,21 @@ function featureFiles(root) {
 export function migrateProject(dir) {
   const root = path.resolve(dir);
   const settingsFile = path.join(dot(root), 'playout.json');
-  const text = readText(settingsFile);
-  if (text === null) return { moved: false, local: [] };
-  let before;
-  try { before = JSON.parse(text); } catch { return { moved: false, local: [] }; } // shown as the error it is, elsewhere
-  if (!(before?.v === undefined || before.v === 1)) return { moved: false, local: [] };
+  const versionOne = (text) => {
+    if (text === null) return null;
+    try {
+      const value = JSON.parse(text);
+      return value?.v === undefined || value.v === 1 ? value : null;
+    } catch {
+      return null; // shown as the error it is, elsewhere
+    }
+  };
+  // Looked at once without the lock, so a version 2 project costs one read; again inside it, so two processes move once.
+  if (!versionOne(readText(settingsFile))) return { moved: false, local: [] };
   return withProjectLock(root, () => {
+    const text = readText(settingsFile);
+    const before = versionOne(text);
+    if (!before) return { moved: false, local: [] };
     const at = new Date().toISOString();
     const { settings: after, local } = splitFolders(root, before);
     const pairs = knownPaths(root, before, local);
