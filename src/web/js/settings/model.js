@@ -53,9 +53,9 @@ export const BUILTIN_TEMPLATES = {
 export const nearTemplate = (id) => [['story', /stor/i], ['ears', /ears/i], ['checklist', /check/i], ['gwt', /gwt|gherkin|given/i]].find(([, re]) => re.test(id))?.[0] ?? null;
 
 export const BUILD_MODES = [
-  { id: 'per-order', name: 'One call per work order', what: 'Orders that share no file run side by side, up to the in-flight limit. The default.' },
-  { id: 'waves', name: 'One call per wave', what: 'Each wave of independent orders goes to one agent.' },
-  { id: 'single', name: 'One call for everything', what: 'One agent builds the whole slice. Fewest calls, longest each.' },
+  { id: 'per-order', name: 'One call per work order', what: 'Orders that share no file run side by side, as many as the build dialog allows at once. The default.' },
+  { id: 'waves', name: 'One call per wave', what: 'Each wave of independent orders goes to one agent, or one per builder the lead picks.' },
+  { id: 'single', name: 'One call for everything', what: 'One agent builds the whole slice, or one per builder the lead picks. Fewest calls, longest each.' },
 ];
 
 /** The stages an agent runs, in the order a feature meets them. */
