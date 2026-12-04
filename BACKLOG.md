@@ -62,7 +62,7 @@ Open work on the Playout web app.
 | [PL-045](work/PL-045/) | Compare editable Layout skills and tools for device-aware UX | Enhancement | Open |
 | [PL-046](work/PL-046/) | Guide visual direction for new and early apps | Enhancement | Open |
 | [PL-049](work/PL-049/) | Agree one repository format shared with ShapeShiftr2 | Enhancement | In progress |
-| [PL-050](work/PL-050/) | Save Playout projects in the shared repository format | Enhancement | Open |
+| [PL-050](work/PL-050/) | Save Playout projects in the shared repository format | Enhancement | In progress |
 | [PL-051](work/PL-051/) | Serve every registered project's backlog with safe answers | Enhancement | Open |
 | [PL-052](work/PL-052/) | Decide on a phone | UI refactor | Open |
 | [PL-053](work/PL-053/) | Layout on a phone | UI refactor | Open |
