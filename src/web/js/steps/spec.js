@@ -20,6 +20,11 @@ import { compose, threadCard, threadRef, threadsAbout } from '../layout/threads.
 import { createSpecPane } from '../spec/pane.js';
 import { clear, dialog, enter, footingTag, h, icon, keys, plural, popover, reducedMotion, toast } from '../ui.js';
 import { isOwnTemplate, templateName } from './common.js';
+import { verdictState } from '/core/verdicts.js';
+import { api } from '../api.js';
+import { gates } from '../backlog/commands.js';
+import { startJob } from '../backlog/follow.js';
+import { verdictContext, verdictRow } from '../backlog/verdicts.js';
 
 const THUMB = 132;                 // height of a wireframe thumbnail, px
 const THUMB_W = 200;               // and its widest: a laptop or desktop browser is narrowed to fit, never cut off
@@ -95,6 +100,19 @@ export default {
         toast('Comment posted');
         if (c) setTimeout(() => showComment(c), 80);
       }
+    }
+
+    // ---------- verdicts after a build (backlog/verdicts.js) ----------
+    function verdicts(s) {
+      const has = (path) => (s.feature?.files ?? []).includes(path);
+      return verdictContext({
+        s, actions,
+        live: s.job?.state === 'running' && s.job.kind === 'review' ? s.job : null,
+        why: gates(s, null).review?.text ?? null,
+        files: { has, url: (path) => fileUrl(s, path) },
+        send: async (ids) => { if (await startJob(() => api.review(frame.projectId, frame.featureId, { send: ids }))) jump(frame, 'backlog', { view: 'review' }); },
+        change: (id) => sendBack(id),
+      });
     }
 
     async function doExport() {
@@ -277,6 +295,7 @@ export default {
         if (rest.length) body.push(listBlock({ ...b, items: rest }));
       }
       const threads = s ? threadsAbout(view.record, s.id) : [];
+      const after = s ? verdictOf(view, s.id) : null;
       const article = h('section.sp-sc', { id, data: { scenario: s?.id } },
         h('header',
           n ? h('i.sp-n', String(n)) : null,
@@ -285,6 +304,7 @@ export default {
           threads.some((c) => c.state === 'open') ? h('span.tag.ink', 'open comment') : null,
           s && view.scenarios[1].includes(s) ? h('button.btn.quiet.sm.sp-play', { type: 'button', title: 'Play this scenario in the mock', onclick: () => pane.play(s.id) }, icon('play'), 'Play') : null,
           s ? h('button.btn.quiet.sm.sp-say', { type: 'button', onclick: () => sendBack(s.id), title: 'Comment on this decision' }, view.record.handoff && state.get().me?.seat !== 'product' ? 'Send back' : 'Comment') : null),
+        after ? h('div.sp-vd', h('h4', 'Against the spec'), verdictRow(after, verdicts(state.get()), { title: false })) : null,
         body,
         thumbs(view, s),
         threads.map((c) => {
@@ -367,7 +387,15 @@ export default {
     }
 
     // ---------- the document ----------
+    // The verdict on a scenario once the slice is built or was reviewed, else null.
+    let after = null;
+    const verdictOf = (view, id) => {
+      after ??= verdictState(view.record);
+      return after.built || after.verdicts ? after.items.find((x) => x.id === id) ?? null : null;
+    };
+
     function buildDoc(view) {
+      after = null;
       const record = view.record;
       const spec = readSpec(specShown(record, text));
       nav = [{ id: 'sp-top', title: record.title }];
@@ -452,10 +480,19 @@ export default {
         h('nav.sp-jumps', { attrs: { 'aria-label': 'Go to' } },
           jumps.scenarios ? link(jumps.scenarios, [h('b', String(building)), `${building === 1 ? 'scenario' : 'scenarios'} to build`]) : null,
           jumps.out ? link(jumps.out, [h('b', String(against)), 'not to build']) : null,
-          jumps.confirm && confirm ? link(jumps.confirm, [h('b', String(confirm)), 'assumed, to confirm']) : null),
+          jumps.confirm && confirm ? link(jumps.confirm, [h('b', String(confirm)), 'assumed, to confirm']) : null,
+          verdictJump(view)),
         !anyChoice(view) ? h('div.banner.sp-nochoice', h('b', 'Nothing is chosen yet. '), 'The scenarios fill in as decisions are made. ', h('button.lk', { type: 'button', onclick: () => frame.go('decide') }, 'Go to Decide')) : null);
 
       return [head, ...sections];
+    }
+
+    /** "2 need you" after a build: to the first scenario that was missed or could not be checked. */
+    function verdictJump(view) {
+      const vs = verdictState(view.record);
+      if (!vs.needs.length) return null;
+      return h('button.sp-jump.sp-jump-warn', { type: 'button', onclick: () => goTo(`sp-sc-${slug(vs.needs[0].id)}`, { flash: true }) },
+        h('b', String(vs.needs.length)), vs.needs.length === 1 ? 'scenario needs you' : 'scenarios need you');
     }
 
     function paintDoc() {
@@ -468,7 +505,8 @@ export default {
       if (view.has.decisions) {
         try { text = renderSpec({ ...record, kitWork: s.feature?.componentKit ?? record.kitWork }, R.settingsForSlice(record, { ...s.project?.settings, layoutComponents: s.feature?.layoutComponents })); } catch (error) { failure = error.message; }
       }
-      const key = JSON.stringify([text, failure, kitLabel(s.feature?.componentKit), record.comments, record.handoff, view.specVersion, thumbCol()?.key, record.stage.layout, s.me?.seat, view.has.decisions]);
+      const key = JSON.stringify([text, failure, kitLabel(s.feature?.componentKit), record.comments, record.handoff, view.specVersion, thumbCol()?.key, record.stage.layout, s.me?.seat, view.has.decisions,
+        record.verdicts, record.verdictCalls, record.orders, (record.runs ?? []).length, record.updates, s.feature?.files?.length, s.job?.state === 'running' ? s.job.id : null]);
       if (key === docKey) return;
       const first = docKey === '';
       docKey = key;
@@ -572,9 +610,10 @@ export default {
       checkExport();
       if (wanted && text) {
         const id = `sp-sc-${slug(wanted.scenario)}`;
+        const change = wanted.change ? wanted.scenario : null;
         wanted = null;
         restore = '';
-        setTimeout(() => goTo(id, { smooth: false, flash: true }), 30);
+        setTimeout(() => { goTo(id, { smooth: false, flash: true }); if (change) sendBack(change); }, 30);
       } else if (restore && text) {
         const id = restore;
         restore = '';
@@ -582,7 +621,7 @@ export default {
       }
     }
 
-    state.select((s) => [s.view, s.feature?.files, s.me, s.project?.settings], paint, { now: true });
+    state.select((s) => [s.view, s.feature?.files, s.me, s.project?.settings, s.job], paint, { now: true });
 
     frame.onCleanup(keys('mod+Enter', () => {
       const s = state.get();

@@ -2,13 +2,14 @@
 // where its documents are, where it stands now, and how to tell Playout how it went. The Backlog's Copy button
 // puts this text on the clipboard. Pure functions: they run in the server and in the browser.
 //
-// `itemState` is the one place that says where an item stands for the copied text. What else Playout learns about
-// an item (a verdict per scenario after a build, say) is added there as one more line.
+// `itemState` is the one place that says where an item stands for the copied text, the verdict on its scenario
+// after a build included (core/verdicts.js).
 
 import { blockers } from './plan.js';
 import { orderComments, planOrders, scenarios, specVersion } from './record.js';
 import { REPORT_FOLDER, orderChanges, renderOrder } from './render.js';
 import { UPDATE_FOLDER, orderUpdates, updateTemplate } from './updates.js';
+import { verdictOf } from './verdicts.js';
 
 /** "Habit tracker" → "HT". The prefix of the keys people see on work orders: HT-1, HT-2. */
 export function featureKey(title) {
@@ -35,6 +36,7 @@ export function itemState(record, orderId, facts = {}) {
   const key = (id) => `${prefix}-${orders.findIndex((o) => o.id === id) + 1}`;
   const stored = record.orders[orderId] ?? { state: 'draft' };
   const stateOf = (id) => record.orders[id]?.state ?? 'draft';
+  const verdict = order.scenario ? verdictOf(record, order.scenario) : null;
   const open = (blockers(orders).get(orderId) ?? []).map((b) => orders.find((o) => o.id === b.id)).filter((o) => o && stateOf(o.id) !== 'done');
   const updates = orderUpdates(record, orderId);
   const outside = updates.find((u) => u.applied && !u.undone);
@@ -45,8 +47,13 @@ export function itemState(record, orderId, facts = {}) {
     state = 'building';
     lines.push('Playout is building it right now. Do not start it at the same time.');
   } else if (stored.state === 'done') {
-    state = 'done';
-    lines.push(outside?.status === 'done' ? `Done. ${outside.by} reported it done from outside Playout on ${day(outside.taken)}.` : 'Done: built and marked done in Playout.');
+    // Built is done only once its scenario is met, or a person accepted it as it is.
+    const shown = verdict?.shown ?? 'met';
+    state = ['met', 'accepted'].includes(shown) ? 'done' : shown === 'missed' ? 'missed' : 'unchecked';
+    const said = outside?.status === 'done' ? `${outside.by} reported it done from outside Playout on ${day(outside.taken)}` : null;
+    if (state === 'done') lines.push(said ? `Done. ${said}.` : 'Done: built and marked done in Playout.');
+    else if (state === 'missed') lines.push(`Built${said ? ` (${said})` : ''}, but it does not meet its scenario yet. See the verdict below.`);
+    else lines.push(`Built${said ? ` (${said})` : ''}, but not confirmed against the spec yet. ${shown === 'unknown' ? 'Playout could not check it, and a person looks at it.' : 'Playout checks it after a build.'}`);
   } else if (stored.state === 'question') {
     state = 'question';
     lines.push(`Held by an open question: ${quote(stored.question)} Do not build it until a person answers in Playout.`);
@@ -84,10 +91,42 @@ export function itemState(record, orderId, facts = {}) {
     const verdict = review.review && !review.review.error ? ` The reviewing agent said ${review.review.verdict === 'pass' ? 'pass' : 'fix first'}, with ${findings.length === 1 ? 'one finding' : `${findings.length} findings`} for the whole feature.` : '';
     lines.push(`Last review of the feature, ${day(review.at)}: ${checks.length ? `checks ${list(checks)}.` : 'no checks ran.'}${verdict}`);
   }
+  lines.push(...verdictLines(record, verdict));
   const last = updates[0];
   if (last && last !== outside && !last.applied) lines.push(`An update from ${last.by} on ${day(last.taken)} changed nothing: ${last.reason}`);
   if (outside?.undone) lines.push(`A person undid ${outside.by}'s update on ${day(outside.undone.at)}.`);
   return { state, lines };
+}
+
+const EVIDENCE_WORDS = { test: 'test', code: 'code', screen: 'screen' };
+
+/** The verdict on an order's scenario after a build, as lines: what was found, the evidence, and what a person did. */
+function verdictLines(record, v) {
+  if (!v || (v.shown === 'none' && !v.why)) return [];
+  const at = day(record.verdicts?.at);
+  const screens = new Map(); // a screen in several targets and states is named once
+  for (const e of v.evidence.filter((x) => x.kind === 'screen')) {
+    const name = e.where.split(',')[0];
+    screens.set(name, [...(screens.get(name) ?? []), e.target && e.state ? `${e.target} ${e.state}` : e.where.split(',').slice(1).join(',').trim()]);
+  }
+  const evidence = [
+    ...v.evidence.filter((e) => e.kind !== 'screen').map((e) => `${EVIDENCE_WORDS[e.kind] ?? e.kind} ${e.where}${e.note ? ` (${e.note})` : ''}`),
+    ...[...screens].map(([name, states]) => `screen ${name} (${states.filter(Boolean).join(', ')})`),
+  ];
+  const lines = [];
+  if (v.shown === 'accepted') lines.push(`Its scenario ${quote(v.title)} was not met${v.v === 'unknown' ? ' or could not be checked' : ''}, and ${v.call.by} accepted it as it is on ${day(v.call.at)}: ${quote(v.call.why)} Leave it as it is.`);
+  else if (v.shown === 'none') lines.push(`The last verdict on its scenario ${quote(v.title)} is out of date: ${v.why}`);
+  else {
+    const said = v.call && v.call.call === v.shown ? `${v.call.by} looked on ${day(v.call.at)} and says` : `Playout checked it against the spec on ${at}:`;
+    const word = { met: 'met', missed: 'missed', unknown: 'could not be checked' }[v.shown];
+    lines.push(`${said} its scenario ${quote(v.title)} is ${word}.${v.why && v.shown !== 'met' ? ` ${quote(v.why)}` : ''}`);
+    if (evidence.length && v.shown !== 'met') lines.push(`Evidence: ${list(evidence)}.`);
+  }
+  const sent = (record.verdicts?.rounds ?? []).filter((r) => r.scenarios?.includes(v.id));
+  const round = sent.at(-1);
+  if (round && v.shown !== 'met') lines.push(`It went back to a builder in Playout on ${day(round.at)}${round.by && round.by !== 'playout' ? `, sent by ${round.by}` : ''}. ${round.ok ? 'That round finished.' : 'That round did not finish.'}`);
+  if (v.shown === 'missed') lines.push('A person decides what happens next: accept it, change the spec, or have it built again. If you build it again, report it done the same way.');
+  return lines;
 }
 
 // Whether order `id` waits on `on`, directly or through another order.

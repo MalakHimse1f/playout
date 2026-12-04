@@ -1,22 +1,25 @@
-// Holds the built app against the slice: the project's own checks, the part ids in the source,
-// wireframes beside screenshots, and optionally a reviewing agent and one round of fixes.
+// Holds the built app against the slice: the project's own checks run by Playout, the part ids in the source,
+// wireframes beside screenshots, a reviewing agent's verdict for every scenario, and a limited number of fix
+// rounds for what it finds missed. After a build it starts on its own (http.js), unless the project turns it off.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
 import { libraryKit } from '../core/library.js';
-import { shippedLayout } from '../core/record.js';
+import { scenarios, setVerdicts, shippedLayout, totals } from '../core/record.js';
+import { isAgentTime, measuredTokens } from '../core/sizing.js';
+import { reviewSettings, verdictItems } from '../core/verdicts.js';
 import { STAGES } from '../core/shapes.js';
 import { kitLabel } from '../core/kit-checks.js';
 import { buildCall, folderProblem } from './build.js';
 import { workspace } from './folders.js';
-import { runProjectChecks, stopIfAsked, surfaceCheckResult } from './checks.js';
+import { checkFailure, runProjectChecks, stopIfAsked, surfaceCheckResult } from './checks.js';
 import { surfaceProjection } from './capabilities.js';
 import { runCommand } from './command.js';
 import { deviceKitsFor, resolveKit } from './component-kits.js';
 import { buildPrompt } from './prompt.js';
 import { folders, shotStates, writeScreensManifest } from './shots.js';
-import { askForShape, emit, now, recordRun, routeFor, summary, useCore, useSheets } from './stage.js';
+import { actor, askForShape, emit, now, recordRun, routeFor, summary, update, useCore, useSheets } from './stage.js';
 import { foldersFound, isSource, readJson, repoFiles, replaceFolder, writeJson } from './store.js';
 
 export { folders, runCommand, shotStates, writeScreensManifest };
@@ -126,6 +129,7 @@ async function reviewAgent(ctx, measured) {
   const route = routeFor(ctx, 'review');
   const { shots, compare } = folders(ctx);
   const reviewer = { ...ctx, about: { step: 'reviewer' } };
+  const ids = scenarios(ctx.record, 1).map((s) => s.id);
   emit(reviewer, 'stage-start', 'review', `${route.provider} ${route.model ?? ''} ${route.effort ?? ''}`.trim());
   const extra = {
     checks: measured.checks.map(({ name, ok, code, output, not_run }) => (not_run ? { name, not_run } : { name, ok, code, output: ok ? undefined : output })),
@@ -137,7 +141,7 @@ async function reviewAgent(ctx, measured) {
     route,
     ...(await buildPrompt('review', { project: ctx.project, record: ctx.record, core, extra })),
     shape: STAGES.review,
-    check: (value) => core.checkStage('review', value),
+    check: (value) => core.checkStage('review', value, { scenarios: ids }),
     // The review guide works from the repository, so this agent reads it.
     tools: 'read',
     cwd: workspace(ctx.project).cwd,
@@ -148,36 +152,175 @@ async function reviewAgent(ctx, measured) {
   return ask.ok ? ask.value : { error: entry.errors.at(-1) };
 }
 
-const serious = (review) => review?.findings?.filter((f) => f.sev !== 'minor') ?? [];
+// ---------- a verdict for every scenario ----------
 
-/**
- * Runs the checks and writes review.json. With `routing.review` a reviewing agent follows; with
- * `routing.fix` its blocker and major findings get one build call, and the checks run again.
- * When `ctx.signal` aborts it throws, starts nothing further and leaves review.json as it was.
- */
-export async function runChecks(ctx) {
-  const noFolder = folderProblem(ctx.project);
-  if (noFolder) throw new Error(noFolder);
-  let result = { at: now(), ...(await measure(ctx)) };
-  if (ctx.routing.review && result.parts && ctx.record.stage.plan) {
-    const review = await reviewAgent(ctx, result);
-    stopIfAsked(ctx, 'review');
-    result.review = review;
-    const findings = serious(review);
-    if (ctx.routing.fix && findings.length) {
-      const route = { ...routeFor(ctx, 'build'), ...ctx.routing.fix };
-      const ids = ctx.record.stage.plan.orders.map((o) => o.id);
-      let after;
-      const call = await buildCall(ctx, ids, {
-        route, stage: 'fix', findings,
-        verify: async () => (after = await measure(ctx)).checks,
-      });
-      stopIfAsked(ctx, 'review');
-      const { review: _, ...before } = result;
-      result = { at: now(), ...(after ?? await measure(ctx)), review, fix: { findings, ok: call.ok, reply: call.reply ?? null, ...(call.verified ? { checks_run_by: 'Playout' } : {}) }, before };
+/** Passed, failed and run of the project's checks, as Playout ran them. One that was not run is neither. */
+const checkCount = (checks) => {
+  const ran = checks.filter((c) => !c.not_run);
+  return { passed: ran.filter((c) => c.ok).length, failed: ran.filter((c) => c.ok === false).length, ran: ran.length };
+};
+
+/** The screens and states that show each scenario, and whether the app's screenshot of each was taken. */
+function screenEvidence(record, settings, shots) {
+  const layout = shippedLayout(record, settings);
+  const out = new Map();
+  for (const screen of layout?.screens ?? []) {
+    for (const id of screen.scenarios ?? []) {
+      const list = out.get(id) ?? [];
+      for (const { target, state } of screen.states) {
+        const shot = shots?.list.find((x) => x.screen === screen.id && x.target === target && x.state === state);
+        list.push({ kind: 'screen', where: `${screen.name}, ${target} ${state}`, screen: screen.id, target, state, shot: Boolean(shot?.ok), ...(shot?.ok ? {} : { note: shot?.error ? `No screenshot: ${shot.error}` : 'No screenshot' }) });
+      }
+      out.set(id, list);
     }
   }
+  return out;
+}
+
+/**
+ * One verdict per scenario of slice 1: the reviewing agent's, with the screens Playout knows show it. Without an
+ * agent's word every scenario could not be checked, and says why, so a person looks.
+ */
+function verdictsOf(ctx, measured, review, agentOn) {
+  const screens = screenEvidence(ctx.record, ctx.project.settings, measured.shots);
+  const said = new Map((review && !review.error ? review.scenarios ?? [] : []).map((s) => [s.id, s]));
+  const none = !agentOn ? 'No reviewing agent ran. Look at the evidence and say whether it is met.'
+    : review?.error ? `The reviewing agent did not finish: ${review.error}`
+      : 'The reviewing agent gave no verdict for it.';
+  return scenarios(ctx.record, 1).map((s) => {
+    const own = said.get(s.id);
+    return {
+      id: s.id,
+      v: own?.verdict ?? 'unknown',
+      why: own?.why ?? none,
+      evidence: [...(own?.evidence ?? []).filter((e) => e.kind !== 'screen' || !screens.has(s.id)), ...(screens.get(s.id) ?? [])],
+    };
+  });
+}
+
+// ---------- fix rounds ----------
+
+/** The agent time the feature has used so far against the allowance, when the allowance is in agent time. */
+function spend(ctx) {
+  if (!isAgentTime(ctx.project.settings)) return null;
+  const minutes = totals(ctx.record, ctx.project.settings).allowance;
+  if (!Number.isFinite(minutes)) return null;
+  const ms = (ctx.record.runs ?? []).filter((r) => ['lead', 'build', 'fix', 'review'].includes(r.stage)).reduce((n, r) => n + (r.ms ?? 0), 0);
+  return { allowance: minutes, spent: ms / 60000 };
+}
+
+/**
+ * What a fix round would send back, or null: the missed scenarios nobody accepted that a work order builds,
+ * with the failed build or test command and the serious findings as context. Only misses and failed checks start one.
+ */
+function fixWork(ctx, result) {
+  const items = verdictItems(ctx.record);
+  const misses = items.filter((x) => x.shown === 'missed' && x.orders.length);
+  const failed = result.checks.filter((c) => ['build', 'test'].includes(c.name) && c.ok === false);
+  if (!misses.length && !failed.length) return null;
+  const done = ctx.record.stage.plan.orders.filter((o) => ctx.record.orders[o.id]?.state === 'done').map((o) => o.id);
+  const orders = misses.length ? [...new Set(misses.flatMap((m) => m.orders))] : done;
+  if (!orders.length) return null;
+  const serious = (result.review?.findings ?? []).filter((f) => f.sev !== 'minor' && (!f.scenario || !misses.length || misses.some((m) => m.id === f.scenario)));
+  return {
+    scenarios: misses.map((m) => m.id),
+    orders,
+    findings: [
+      ...misses.map((m) => ({ scenario: m.id, then: m.then, missed: m.why, evidence: m.evidence.filter((e) => e.kind !== 'screen').map((e) => e.where) })),
+      ...serious,
+    ],
+    checkFailures: failed.map((c) => ({ reason: checkFailure(c), output: c.output ?? '' })),
+  };
+}
+
+/** One build call with what the review found missed. Playout runs the checks and the review again after it. */
+async function fixRound(ctx, work, n, by) {
+  const route = { ...routeFor(ctx, 'build'), ...ctx.routing.fix };
+  ctx.onEvent?.({ type: 'status', stage: 'review', text: `Round ${n}: ${work.scenarios.length ? `${work.scenarios.length} missed ${work.scenarios.length === 1 ? 'scenario goes' : 'scenarios go'}` : 'the failed checks go'} back to a builder`, round: { n, by, scenarios: work.scenarios } });
+  const call = await buildCall(ctx, work.orders, {
+    route, stage: 'fix', findings: work.findings,
+    ...(work.checkFailures.length ? { checkFailures: work.checkFailures } : {}),
+  });
+  stopIfAsked(ctx, 'review');
+  const tokens = measuredTokens(call.entry?.usage);
+  return {
+    n, at: now(), by,
+    scenarios: work.scenarios,
+    orders: work.orders,
+    ok: call.ok,
+    summary: call.reply?.summary ?? call.entry?.errors?.at(-1) ?? '',
+    ...(call.reply?.questions?.length ? { questions: call.reply.questions } : {}),
+    ms: call.entry?.ms ?? null,
+    ...(tokens !== null ? { tokens } : {}),
+    ...(typeof call.entry?.cost_usd === 'number' ? { cost_usd: call.entry.cost_usd } : {}),
+  };
+}
+
+/** The checks, the reviewing agent and the verdicts, once. Writes review.json and the record's verdicts. */
+async function reviewPass(ctx, { trigger, rounds, limits, agentOn }) {
+  let result = { at: now(), trigger, ...(await measure(ctx)) };
+  if (agentOn && result.parts && ctx.record.stage.plan) {
+    result.review = await reviewAgent(ctx, result);
+    stopIfAsked(ctx, 'review');
+  }
+  result.scenarios = verdictsOf(ctx, result, result.review, agentOn);
+  result.rounds = rounds;
+  result.limits = limits;
+  return save(ctx, result);
+}
+
+function save(ctx, result) {
   stopIfAsked(ctx, 'review');
   writeJson(path.join(folders(ctx).feature, 'review.json'), result);
+  update(ctx, (record) => setVerdicts(record, {
+    at: result.at, trigger: result.trigger,
+    agent: !result.limits.agent ? 'off' : result.review?.error ? 'failed' : result.review ? 'ran' : 'off',
+    checks: checkCount(result.checks),
+    list: result.scenarios.map(({ id, v, why, evidence }) => ({ id, v, why, evidence })),
+    rounds: result.rounds.map(({ n, at, by, scenarios: ids, ok }) => ({ n, at, by, scenarios: ids, ok })),
+    stopped: result.stopped,
+  }, actor('playout', 'agent')));
+  return result;
+}
+
+/**
+ * Holds the built app against the slice and writes review.json and the record's verdicts.
+ * `trigger` says who started it: `build` (on its own after a build), `outside` (an agent outside Playout said it
+ * was done) or `person`. `send` names missed scenarios a person (`by`) sends back to a builder: one round on those
+ * first, and no automatic round after it.
+ * After the review, misses nobody accepted go back to a builder for at most `review.rounds` rounds, while the agent
+ * time spent stays within the allowance; then it stops and a person decides.
+ * When `ctx.signal` aborts it throws and starts nothing further; review.json keeps the last finished pass.
+ */
+export async function runChecks(ctx, { trigger = 'person', send = null, by = null } = {}) {
+  const noFolder = folderProblem(ctx.project);
+  if (noFolder) throw new Error(noFolder);
+  const opts = reviewSettings(ctx.project.settings);
+  // An agent outside Playout built it and may still be at work there: what it missed goes to a person, not to
+  // Playout's builder.
+  const outside = trigger === 'outside';
+  const limits = { rounds: outside ? 0 : opts.rounds, agent: opts.agent, ...(spend(ctx) ?? {}) };
+  const rounds = [];
+  if (send?.length) {
+    const items = verdictItems(ctx.record).filter((x) => send.includes(x.id) && x.orders.length);
+    if (!items.length) throw new Error('No work order builds those scenarios, so there is nothing to send to a builder.');
+    const work = { scenarios: items.map((x) => x.id), orders: [...new Set(items.flatMap((x) => x.orders))], checkFailures: [],
+      findings: items.map((m) => ({ scenario: m.id, then: m.then, missed: m.why ?? 'A person says it is not met.', evidence: m.evidence.filter((e) => e.kind !== 'screen').map((e) => e.where) })) };
+    rounds.push(await fixRound(ctx, work, 1, by ?? 'a person'));
+  }
+  let result = await reviewPass(ctx, { trigger, rounds, limits, agentOn: opts.agent });
+  if (send?.length) return result;
+  for (;;) {
+    const work = fixWork(ctx, result);
+    if (!work) break;
+    const spent = spend(ctx);
+    const why = outside ? 'outside' : rounds.length >= opts.rounds ? (opts.rounds ? 'rounds' : 'off') : spent && spent.spent >= spent.allowance ? 'allowance' : null;
+    if (why) {
+      result = save(ctx, { ...result, stopped: why, limits: { ...limits, ...(spent ?? {}) } });
+      break;
+    }
+    rounds.push(await fixRound(ctx, work, rounds.length + 1, 'playout'));
+    result = await reviewPass(ctx, { trigger, rounds, limits: { ...limits, ...(spend(ctx) ?? {}) }, agentOn: opts.agent });
+  }
   return result;
 }

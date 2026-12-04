@@ -225,6 +225,19 @@ export const reply = (value, over = {}) => ({
 
 export const stageOf = (opts) => /^# Stage: (\w+)/m.exec(opts.system)[1];
 
+/** The scenario ids a review prompt lists. */
+export const promptScenarios = (prompt) => JSON.parse(/^## scenarios\n(.*)$/m.exec(prompt)[1]).map((s) => s.id);
+
+/** A canned review with a verdict for every scenario of the prompt: `verdicts` maps an id to met, missed or unknown (met when left out). */
+export function withVerdicts(review, prompt, verdicts = {}) {
+  const scenarios = promptScenarios(prompt).map((id) => {
+    const verdict = verdicts[id] ?? 'met';
+    return { id, verdict, why: verdict === 'met' ? 'The code does it.' : verdict === 'missed' ? 'No code does this.' : 'No screenshot.', evidence: verdict === 'met' ? [{ kind: 'code', where: 'Sources/Form.swift:1' }] : [] };
+  });
+  const missed = scenarios.some((s) => s.verdict === 'missed');
+  return { ...review, scenarios, verdict: missed || review.findings.some((f) => f.sev !== 'minor') ? 'fix' : 'pass' };
+}
+
 /**
  * @param {Record<string, any>} script per stage: a value, a list of values taken one per call (the last repeats),
  *   or a function of the call's options. A value that already looks like a result is returned as it is.
@@ -237,6 +250,7 @@ export function fakeAgent(script = {}) {
     let next = script[stage] ?? outputs[stage];
     if (typeof next === 'function') next = await next(opts);
     else if (Array.isArray(next)) next = next[Math.min(calls.filter((c) => c.stage === stage).length - 1, next.length - 1)];
+    if (stage === 'review' && next && typeof next === 'object' && !('ok' in next) && !next.scenarios) next = withVerdicts(next, opts.prompt);
     return next && typeof next === 'object' && 'ok' in next && 'usage' in next ? next : reply(next);
   };
   return { runAgent, calls };

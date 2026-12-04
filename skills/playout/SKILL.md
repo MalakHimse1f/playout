@@ -42,8 +42,10 @@ When you finish or stop, tell Playout how the order ended. It changes that order
 - Not done: `--status question --why "<your question>"`, or `--status blocked --why "<what blocks it>"`.
 - Without the command, write a file in `<project>/.playout/updates/` (any name ending in `.md`) with the lines `feature:`, `order:`, `spec:`, `status:`, `did:`, `checks:`, `why:` and `by:`.
 
+After a "done", Playout checks the work against the spec. Copy the item again to see the verdict on its scenario.
+
 A person can also copy any backlog item from Playout and paste it to you. That text names the files to read, where the item stands and the same way to report back.
 
 ## Later, when the user comes back
-- "Build the work orders": `playout build "<project>" <feature id>`, then `playout review "<project>" <feature id>`, and report what the checks say.
+- "Build the work orders": `playout build "<project>" <feature id>`. Playout then runs the checks and the review on its own and gives every scenario a verdict (unless the project turned that off; then run `playout review "<project>" <feature id>`). Report the checks and any scenario that was missed or could not be checked.
 - "Export the spec": `playout export "<project>" <feature id>`; the files are in `<project>/.playout/features/<feature id>/out/`.
