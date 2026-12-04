@@ -269,3 +269,13 @@ test('renderFlatScreen draws every state of every device cleanly with chrome, fo
     }
   }
 });
+
+test('a pose that draws its own guides leaves them out when asked, so Layout shows guides only when Guides is on', () => {
+  const fill = () => '';
+  assert.match(DV.render('duo', 'vertical-controls', fill), /dv-g-res/, 'the kit still draws them by default');
+  assert.doesNotMatch(DV.render('duo', 'vertical-controls', fill, { poseGuides: false }), /dv-g-res/);
+  assert.match(DV.render('duo', 'vertical-controls', fill, { guides: true, poseGuides: false }), /dv-g-res/, 'Guides on still draws them');
+  const wire = wireForPose(layout, layout.screens[0], 'duo', 'vertical-controls').wire;
+  assert.doesNotMatch(renderFlatScreen('duo', 'vertical-controls', wire, { poseGuides: false }).html, /st-guides/);
+  assert.match(renderFlatScreen('duo', 'vertical-controls', wire, {}).html, /st-guides/);
+});

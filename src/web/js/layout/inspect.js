@@ -1,5 +1,5 @@
 // The right pane while a frame on the canvas is selected: its page and state, the device and pose it is in and how
-// the slice adapts there, the scenarios it covers, its named parts (lit on the drawing as the pointer passes),
+// the slice adapts there, the scenarios of the spec it shows (in words), its named parts (lit on the drawing as the pointer passes),
 // where it leads and how you get there, and the built app. Reading only: a drawing changes by comment.
 
 import { DV } from '/kits/devices/devices.js';
@@ -72,7 +72,7 @@ export function createInspector({ ctx, right, cellOf, onGo, onClear, onLight }) 
         head.setAttribute('aria-expanded', String(to));
         if (to) enter(body, { y: -6, blur: 5 });
       },
-    }, h('i.num', { class: { later: !c.n } }, c.n ?? '·'), h('span', c.s.title), disclosureMark());
+    }, h('span', c.s.title), disclosureMark());
     return h('li.ly-sc', head, body);
   }
 
@@ -139,7 +139,9 @@ export function createInspector({ ctx, right, cellOf, onGo, onClear, onLight }) 
         h('div.ly-insh', h('div.sec-k', h('span', 'Page')),
           h('button.btn.quiet.sm.ly-whole', { type: 'button', title: 'Back to the whole layout (Esc)', onclick: onClear }, icon('back'), 'Whole layout')),
         h('h3', page?.name ?? e.name),
-        h('p.ly-path', h('code', e.route)),
+        platformOf(sel.target) === 'web'
+          ? h('p.ly-path', h('code', e.route))
+          : h('p.ly-path', { title: 'A review opens the built app at this link to take its screenshot.' }, h('span', 'Screenshot link '), h('code', e.route)),
         page && page.states.length > 1 ? h('p.ly-instate', h('b', 'State '), state?.label ?? e.name, state && state.label !== 'Default' ? h('span', ` · ${e.name}`) : null) : null,
         h('p', e.setup ? e.setup : 'Shown with the sample data as it is.'),
         raw?.over ? h('p', `${overKind(raw) === 'Alert' ? 'An' : 'A'} ${overKind(raw).toLowerCase()} over `, under ? h('button.lk', { type: 'button', onclick: () => onGo(under.id) }, under.name) : h('b', raw.over), '.') : null),
@@ -150,8 +152,10 @@ export function createInspector({ ctx, right, cellOf, onGo, onClear, onLight }) 
       poseSection(),
       adaptation(data.layout, e, sel.target, sel.state),
       h('div.sec', { style: { '--d': 2 } },
-        h('h4', `Covers ${plural(e.scenarios.length, 'scenario')}`),
-        h('ul.ly-scs', [...e.scenarios].sort((a, b) => (data.index.get(a)?.n ?? 999) - (data.index.get(b)?.n ?? 999)).map(scenarioRow))),
+        h('h4', 'Scenarios drawn here'),
+        e.scenarios.length
+          ? h('ul.ly-scs', [...e.scenarios].sort((a, b) => (data.index.get(a)?.n ?? 999) - (data.index.get(b)?.n ?? 999)).map(scenarioRow))
+          : h('p', 'No scenario of the spec is drawn on this screen.')),
       h('div.sec', { style: { '--d': 3 } },
         h('h4', own.length ? `${plural(own.length, 'part')} ${raw?.over ? `in the ${overKind(raw).toLowerCase()}` : 'on this screen'}` : 'Parts'),
         own.length ? h('div.ly-parts', own.map((p) => partRow(p, here(p.id)))) : h('p', wire ? 'No part on this screen has a name.' : 'Nothing is drawn in this pose.'),

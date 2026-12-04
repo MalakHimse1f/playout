@@ -444,7 +444,7 @@ export function renderFlatScreen(targetId, stateId, wire, opts = {}) {
   const geo = flatGeo(targetId, stateId, opts.deviceKit);
   const corners = screenCorners(targetId, stateId, opts.deviceKit);
   const fill = poseFill(targetId, stateId, wire, opts);
-  const showGuides = Boolean(opts.guides || geo.st.guides);
+  const showGuides = Boolean(opts.guides || (opts.poseGuides !== false && geo.st.guides));
 
   const regions = geo.items.map((item) => {
     const r = item.r;

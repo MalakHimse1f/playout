@@ -38,7 +38,7 @@ DV.setState(el, targetId, stateId, fill, opts?)   update a mounted .dv in place,
 DV.EM                           19.65
 ```
 
-`opts`: `{guides, pad, cls}`. `guides` draws the safe area (dashed) and reserved regions (hatched). `pad` is the clear margin around the hardware in em (default 0.5, windows 0.6). `cls` adds a class to the root. Unknown ids throw.
+`opts`: `{guides, poseGuides, pad, cls}`. `guides` draws the safe area (dashed) and reserved regions (hatched). A pose that is about its reserved regions (iPhone Duo, Vertical controls) draws them even without `guides`; `poseGuides: false` stops that, so they show only when asked. `pad` is the clear margin around the hardware in em (default 0.5, windows 0.6). `cls` adds a class to the root. Unknown ids throw.
 
 A region (as `fill` and `DV.state` see it) has `id`, `role` (`main | top | bottom | left | right | cover | strip`), `x y w h` in em, `pt {w,h}`, `safe` (em) and `safePt` (pt), `cls {h,v}` (the platform's size class), `reserved` and `note`. A region is the whole area the app's window covers, as the platform reports it: on a phone that includes the space under the status bar and home indicator, so content stays inside `safe`. `strip` is the vertical bar on iPhone Duo; it lies over the trailing edge of the region beside it.
 
