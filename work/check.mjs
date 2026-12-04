@@ -198,9 +198,6 @@ if (parsed.declarations.statuses) {
 }
 for (const problem of parsed.problems) errors.push(problem);
 // Columns beyond ID, Title, Type, Area and Status are kept as written: another tool's column is not an error.
-if (parsed.header >= 0) {
-  if (new Set(parsed.columns).size !== parsed.columns.length) errors.push('BACKLOG.md: a column is named twice');
-}
 const rowLines = parsed.rows.length;
 const tableLines = backlog.split(/\r?\n/).filter((line) => line.trimStart().startsWith('|')).length;
 if (parsed.header >= 0 && tableLines !== rowLines + 2) errors.push('BACKLOG.md: expected a single table');

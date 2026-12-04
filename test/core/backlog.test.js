@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  BacklogRefused, answerDecision, declarationsOf, nextDecision, nextId, parseBacklog, parseDecision, patchStatus, statusRole,
+  BacklogRefused, answerDecision, declarationsOf, inlineQuestions, nextDecision, nextId, parseBacklog, parseDecision, patchStatus, statusRole,
 } from '../../src/core/backlog.js';
 import { classifyProjectFile, isTrackedProjectFile } from '../../src/core/project-files.js';
 
@@ -150,4 +150,41 @@ test('project files are classified by the table in section 5', () => {
   for (const [file, kind] of Object.entries(cases)) assert.equal(classifyProjectFile(file), kind, file);
   assert.equal(isTrackedProjectFile('features/a/out/brief.md'), true);
   assert.equal(isTrackedProjectFile('.settings-transaction.json'), false);
+});
+
+test('a malformed file is read only: never answered or patched, and never a TypeError', () => {
+  const twoStatus = SHARED.replace('| Owner | Status |', '| Status | Status |').replace('| --- | --- | --- | --- | --- | --- |', '| --- | --- | --- | --- | --- | --- |');
+  const parsed = parseBacklog(twoStatus);
+  assert.equal(parsed.readOnly, true);
+  assert.match(parsed.problems.join(), /Status is named twice/);
+  assert.throws(() => patchStatus(twoStatus, 'SS-042', 'Queued', 'Done'), (e) => e instanceof BacklogRefused && e.fields.reason === 'invalid');
+  const broken = {
+    'a letter used twice': decision().replace('- B: Monthly', '- A: Monthly'),
+    'no Question': decision().replace('## Question\nWhich chart do coaches see first?\n\n', ''),
+    'no Options': decision().replace(/## Options[\s\S]*?(?=## Answer)/, ''),
+    'no Answer': decision().replace('## Answer\n', ''),
+    'out of order': decision().replace('## Question\nWhich chart do coaches see first?\n\n', '').replace('## Answer\n', '## Answer\n\n## Question\nWhich chart?\n'),
+  };
+  for (const [what, text] of Object.entries(broken)) {
+    assert.equal(parseDecision(text, 'D-01.md').outcome, 'invalid', what);
+    assert.throws(() => answerDecision(text, { choice: 'A', date: '2026-12-04' }), (e) => e instanceof BacklogRefused && e.fields.reason === 'invalid', what);
+  }
+});
+
+test('lines the format does not name in an Open answer are kept when it is answered', () => {
+  const text = `${decision()}<!-- Lane answers this one -->\n`;
+  assert.equal(parseDecision(text).outcome, 'open');
+  const answered = answerDecision(text, { choice: 'B', date: '2026-12-04' });
+  assert.match(answered, /## Answer\n\n<!-- Lane answers this one -->\n\nChoice: B\nDecided: 2026-12-04\n$/);
+  assert.equal(parseDecision(answered).outcome, 'option');
+  assert.equal(parseDecision(decision('Choice: A\n').replace('Status: Decided', 'Status: Open')).outcome, 'invalid', 'an Open file with a Choice line is not open');
+});
+
+test('the em dash refusal says nothing was saved, without an em dash of its own', () => {
+  assert.throws(() => answerDecision(decision(), { choice: 'A', note: 'one \u2014 two', date: '2026-12-04' }), (e) => /Nothing was saved\. Use another dash or a comma\./.test(e.message) && !/\u2014/.test(e.message));
+});
+
+test('older inline "Decision needed:" lines are open questions with no options', () => {
+  assert.deepEqual(inlineQuestions('# PL-001: One\n\nBug\n\n## Desired behavior\n\nDecision needed: Weekly or monthly?\r\nMore.\n'), ['Weekly or monthly?']);
+  assert.deepEqual(inlineQuestions(null), []);
 });

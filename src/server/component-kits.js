@@ -8,7 +8,7 @@ import { changedPlaybookParts, checkPartOwnership } from '../core/playbook-polic
 import { kitRegions, measureDeviceKit, measureKit, measureSurfaceKit, simulatePresetKit } from './kit-measure.js';
 import { HttpError } from './session.js';
 import { appendKitDecision, commitKitTrial, commitSettings, kitDecisions, prepareSettingsWrite, safeEvidence } from './settings-log.js';
-import { listFeatures, readJson, readRecord, writeJson } from './store.js';
+import { listFeatures, readJson, readRecord, recordRevision, writeJson } from './store.js';
 
 const shipped = fileURLToPath(new URL('../../kits/components/', import.meta.url));
 const SHIPPED_DIRS = {
@@ -287,7 +287,7 @@ export function trialKit(project, featureId, id, digest, { end, confirm, who }) 
   commitKitTrial(project.dir, next, {
     ...who, op: end ? 'kit-trial-end' : 'kit-trial-start', args: { kit: { id, digest }, pin },
     before: { stage, facts, choices, slice, thin, prices, signoffs, extra, orders, layoutFor, kitWork, kitGround },
-  });
+  }, { base: recordRevision(record) });
   return next;
 }
 
@@ -746,7 +746,7 @@ export function trialKitByKind(project, kind, featureId, id, digest, { end = fal
     ...who,
     op: end ? 'kit-trial-end' : 'kit-trial-start',
     args: { kind, kit: { id, target: logical, digest }, pin },
-  });
+  }, { base: recordRevision(record) });
   return { record: next };
 }
 

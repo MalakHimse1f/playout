@@ -10,11 +10,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import {
-  BacklogRefused, answerDecision, decisionNumber, openDecisions, parseBacklog, parseDecision, patchStatus, statusRole,
+  BacklogRefused, answerDecision, decisionNumber, inlineQuestions, openDecisions, parseBacklog, parseDecision, patchStatus, statusRole,
 } from '../core/backlog.js';
 import { PROJECT_GITATTRIBUTES, PROJECT_GITIGNORE } from '../core/project-files.js';
 import { registerHttpPackage, unregisterHttpPackage, STALE_MESSAGE } from './http.js';
-import { StoreError, listFeatures, readProject, readRecord, saveRecord, withProjectLock, writeFileAtomic } from './store.js';
+import { StoreError, listFeatures, readProject, readRecord, recordRevision, saveRecord, withProjectLock, writeFileAtomic } from './store.js';
+import { recordFingerprint } from '../core/record.js';
 
 const ITEM_ID = /^[A-Z][A-Z0-9]*-\d+$/;
 const DECISION_ID = /^D-\d{2,}$/;
@@ -71,6 +72,12 @@ const backlogFile = (folder) => path.join(folder.dir, 'BACKLOG.md');
 const itemDir = (folder, id) => path.join(folder.dir, 'work', id);
 const decisionFile = (folder, id, d) => path.join(itemDir(folder, id), 'decisions', `${d}.md`);
 
+/** The item's older inline "Decision needed:" questions: [{ question, readOnly: true }]. */
+function readQuestions(folder, id) {
+  const item = readRevised(path.join(itemDir(folder, id), 'item.md'));
+  return inlineQuestions(item?.text).map((question) => ({ question, options: [], readOnly: true }));
+}
+
 function readDecisions(folder, id) {
   const dir = path.join(itemDir(folder, id), 'decisions');
   let names = [];
@@ -117,12 +124,13 @@ export function readBacklog(projectDir, repo) {
       id: row.id, title: row.title, type: row.type, status: row.status, role: row.role, area: row.area, extra: row.extra,
       problems: row.problems, folder: Boolean(row.id && fs.existsSync(itemDir(folder, row.id))), feature: row.id ? links.get(row.id) ?? null : null,
       decisions: decisions.map(({ id, name, title, status, outcome }) => ({ id, name, title, status, outcome })),
+      questions: row.id ? readQuestions(folder, row.id) : [],
     };
   });
   return {
     repo: folder.label, revision: file.revision, conflict: parsed.conflict, declarations: parsed.declarations,
     statuses: parsed.vocabulary.known, waiting: parsed.vocabulary.waiting, finished: parsed.vocabulary.finished,
-    columns: parsed.columns, rows, problems: parsed.problems,
+    columns: parsed.columns, rows, problems: parsed.problems, readOnly: parsed.readOnly,
   };
 }
 
@@ -139,12 +147,13 @@ export function readItem(projectDir, repo, id) {
     repo: folder.label, id, title: row.title, type: row.type, status: row.status, role: row.role, area: row.area,
     item: item && { text: item.text, revision: item.revision },
     decisions: readDecisions(folder, id),
+    questions: readQuestions(folder, id),
   };
 }
 
 function refused(error, draft) {
   if (!(error instanceof BacklogRefused)) throw error;
-  const conflict = ['stale', 'decided', 'conflict-markers', 'duplicate'].includes(error.fields.reason);
+  const conflict = ['stale', 'decided', 'conflict-markers', 'duplicate', 'invalid'].includes(error.fields.reason);
   fail(conflict ? 409 : 400, error.fields.reason === 'stale' || error.fields.reason === 'decided' ? `${STALE_MESSAGE} ${error.message}` : error.message, { ...error.fields, ...(draft !== undefined ? { draft } : {}) });
 }
 
@@ -185,6 +194,7 @@ export function answerItemDecision(projectDir, repo, id, d, { base, choice, own,
     const row = parsed?.rows.find((r) => r.id === id);
     if (!row) fail(404, `${id} is not in ${folder.label}'s BACKLOG.md.`);
     if (parsed.conflict) fail(409, `${folder.label}'s BACKLOG.md has Git conflict markers. Resolve them first.`, { reason: 'conflict' });
+    if (parsed.readOnly) fail(409, `${folder.label}'s BACKLOG.md cannot be changed until it is fixed: ${parsed.problems.join('; ')}.`, { reason: 'conflict' });
     if (parsed.rows.filter((r) => r.id === id).length > 1) fail(409, `${id} is listed twice in ${folder.label}'s BACKLOG.md. Fix the file first.`, { reason: 'conflict' });
     const file = decisionFile(folder, id, d);
     const now = readRevised(file);
@@ -198,7 +208,8 @@ export function answerItemDecision(projectDir, repo, id, d, { base, choice, own,
 
     const status = { changed: false, from: row.status, to: row.status };
     const left = openDecisions(readDecisions(folder, id));
-    if (!left.length && statusRole(parsed.vocabulary, row.status) === 'needs-decision') {
+    // An older inline question still open keeps the item waiting on a decision.
+    if (!left.length && !readQuestions(folder, id).length && statusRole(parsed.vocabulary, row.status) === 'needs-decision') {
       const to = working ? 'In progress' : parsed.vocabulary.waiting;
       try {
         const fresh = readRevised(backlogFile(folder));
@@ -220,9 +231,16 @@ export function answerItemDecision(projectDir, repo, id, d, { base, choice, own,
  * identity, never a path, so a clone elsewhere keeps the link. One feature links to at most one item, and one item
  * to at most one feature. The item folder is not touched.
  */
-export function linkFeature(projectDir, featureId, link, who) {
+export function linkFeature(projectDir, featureId, link, who, { base } = {}) {
   const project = readProject(projectDir);
+  if (typeof base !== 'string') fail(400, 'Send the feature\'s revision you changed it from as "base".');
+  return withProjectLock(project.dir, () => linkLocked(project, featureId, link, who, base));
+}
+
+function linkLocked(project, featureId, link, who, base) {
   const record = readRecord(project.dir, featureId);
+  // The draft's revision is the file's SHA-256 (or the fingerprint the app shows): anything else is a newer file.
+  if (base !== recordRevision(record) && base !== recordFingerprint(record)) fail(409, STALE_MESSAGE, { reason: 'stale', draft: { link } });
   if (link !== null) {
     if (!link || typeof link !== 'object' || typeof link.repo !== 'string' || !ITEM_ID.test(link.item ?? '')) fail(400, 'A link is { "repo": "<folder label>", "item": "<ID>" }.');
     const folder = backlogFolder(project, link.repo);
@@ -236,8 +254,7 @@ export function linkFeature(projectDir, featureId, link, who) {
   const at = new Date().toISOString();
   const { link: _, ...rest } = record;
   const next = { ...rest, ...(value ? { link: value } : {}), updated: at };
-  saveRecord(project.dir, next, { at, by: who.by, seat: who.seat, op: 'link', args: { link: value } });
-  return next;
+  return saveRecord(project.dir, next, { at, by: who.by, seat: who.seat, op: 'link', args: { link: value } }, { base: recordRevision(record) });
 }
 
 // ---------- what Git tracks ----------
@@ -303,9 +320,10 @@ export const repositoryHttpPackage = {
       handler(req, h) {
         const dir = h.projectDirOf(req.params.p);
         const feature = h.featureOf(dir, req.params.f);
-        const record = linkFeature(dir, feature, req.body?.item ? { repo: req.body.repo, item: req.body.item } : null, h.actor(req.person.name, req.person.seat));
+        const link = req.body?.item ? { repo: req.body.repo, item: req.body.item } : null;
+        const record = linkFeature(dir, feature, link, h.actor(req.person.name, req.person.seat), { base: req.body?.base });
         h.announce(dir, req.params.p, feature, req.person.name);
-        return { record };
+        return { record, fingerprint: recordFingerprint(record), revision: recordRevision(record) };
       },
     },
     { method: 'GET', path: '/api/projects/:p/tracking', action: 'project.write', priority: 'before', handler: (req, h) => trackingOffer(h.projectDirOf(req.params.p)) },

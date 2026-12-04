@@ -6,8 +6,8 @@ import { isDeepStrictEqual as equal } from 'node:util';
 import { TEMPLATE_PATH } from '../core/validate.js';
 import { formatSize } from '../core/record.js';
 import { prepareKitChange } from './component-kits.js';
-import { assertRecordUnchanged, readJson, readText, recordWritten, recoveryFiles, withProjectLock, writeFileAtomic, writeJson } from './store.js';
-import { localFolders, sanitizer, splitFolders, writeLocalFolders } from './migrate.js';
+import { STALE_MESSAGE, assertRecordRevision, readJson, readText, recoveryFiles, withProjectLock, writeFileAtomic, writeJson } from './store.js';
+import { isCredentialKey, localFolders, sanitizer, splitFolders, writeLocalFolders } from './migrate.js';
 
 const SETTINGS = 'playout.json';
 const FILES = [SETTINGS, 'PROJECT.md', 'AGENTS.md'];
@@ -17,7 +17,7 @@ const target = (dir, file) => path.join(dir, '.playout', file);
 const staging = (dir) => recoveryFiles(dir, pending)[1];
 const hash = (text) => text === null ? null : createHash('sha256').update(text).digest('hex');
 const json = (value) => JSON.stringify(value, null, 2) + '\n';
-const fail = (status, message) => { throw Object.assign(new Error(message), { name: 'SettingsHistoryError', status }); };
+const fail = (status, message, fields) => { throw Object.assign(new Error(message), { name: 'SettingsHistoryError', status }, fields ? { fields } : {}); };
 const own = (value, key) => Object.hasOwn(value ?? {}, key);
 const object = (value) => value && typeof value === 'object' && !Array.isArray(value);
 const PRIVATE = 'Private value changed';
@@ -197,23 +197,23 @@ export function commitMigration(dir, { settings, rewrite, changes, at }) {
   recoverSettings(dir);
 }
 
-export function commitKitTrial(dir, record, entry) {
+/** A kit trial's record and log line, in one recoverable write; `base` is the revision the record was read at. */
+export function commitKitTrial(dir, record, entry, { base } = {}) {
   if (!/^[a-z0-9][a-z0-9-]*$/.test(record.id)) fail(400, 'A valid feature ID is required.');
-  withProjectLock(dir, () => commitKitTrialLocked(dir, record, entry));
+  withProjectLock(dir, () => commitKitTrialLocked(dir, record, entry, base));
 }
 
-function commitKitTrialLocked(dir, given, logEntry) {
+function commitKitTrialLocked(dir, given, logEntry, base) {
   const clean = sanitizer(dir);
   const record = clean(given);
   const entry = clean(logEntry);
   recoverSettings(dir);
-  assertRecordUnchanged(dir, record.id);
+  if (base !== undefined) assertRecordRevision(dir, record.id, base);
   const recordFile = `features/${record.id}/record.json`;
   const logFile = `features/${record.id}/log.jsonl`;
   const log = readText(target(dir, logFile)) ?? '';
   writeJson(staging(dir), { files: [[recordFile, json(record)], [logFile, log + JSON.stringify(entry) + '\n']] });
   recoverSettings(dir);
-  recordWritten(dir, record.id, json(record));
 }
 
 const readFiles = (dir) => {
@@ -318,7 +318,7 @@ export function prepareSettingsWrite(dir, { base, requestId } = {}) {
   const state = observed(dir);
   if (requestId !== undefined && (typeof requestId !== 'string' || !/^[\w-]{1,120}$/.test(requestId))) fail(400, 'Give the save a valid request ID.');
   const duplicate = requestId && state.events.find((event) => event.requestId === requestId);
-  if (!duplicate && base !== undefined && base !== state.revision) fail(409, 'Project settings changed since this draft was opened. Read the latest settings and try again.');
+  if (!duplicate && base !== undefined && base !== state.revision) fail(409, STALE_MESSAGE, { reason: 'stale' });
   return { ...state, requestId, duplicate };
 }
 
@@ -326,8 +326,23 @@ export function commitSettings(dir, state, files, options = {}) {
   return withProjectLock(dir, () => commitSettingsLocked(dir, state, files, options));
 }
 
+/** The dotted name of the first key in `value` that names a credential, or null. */
+function credentialIn(value, at = '') {
+  if (!object(value) && !Array.isArray(value)) return null;
+  for (const [key, item] of Object.entries(value)) {
+    const name = Array.isArray(value) ? `${at}[${key}]` : at ? `${at}.${key}` : key;
+    if (!Array.isArray(value) && isCredentialKey(key)) return name;
+    const inner = credentialIn(item, name);
+    if (inner) return inner;
+  }
+  return null;
+}
+
 function commitSettingsLocked(dir, state, files, { who, via, proposedBy, why, evidence, reviewOf, afterFiles } = {}) {
   if (state.duplicate) return receipt(state.duplicate);
+  // The draft was read at state.revision: if the settings changed since (another save, an edit outside Playout),
+  // nothing is written and the draft goes back with the refusal. Looked at here, inside the lock, right before writing.
+  if (observed(dir).revision !== state.revision) fail(409, STALE_MESSAGE, { reason: 'stale', draft: Object.fromEntries(files) });
   const proof = safeEvidence(evidence);
   const changes = [];
   const actual = new Map();
@@ -343,6 +358,8 @@ function commitSettingsLocked(dir, state, files, { who, via, proposedBy, why, ev
       // Full paths come in from the app; playout.json keeps portable ones and local.json this Mac's (section 9).
       const split = splitFolders(path.resolve(dir), settingsValue(next));
       const after = split.settings;
+      const credential = credentialIn(after);
+      if (credential) fail(400, `Nothing was saved: "${credential}" looks like a credential, and playout.json is shared through the repository.`, { reason: 'credential', draft: Object.fromEntries(files) });
       if (JSON.stringify(split.local) !== JSON.stringify(localFolders(path.resolve(dir)))) localChange = split.local;
       stamp(before, after, who);
       pins = prepareKitChange(dir, before, after, state.events);

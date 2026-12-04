@@ -210,11 +210,19 @@ test('history masks paths for visitors and redacts private changes before they r
   const visitor = await join(server);
   const start = (await get(server, url)).json;
   const placeholder = 'synthetic-private-value';
-  const added = await put(server, `${url}/files/playout.json`, { ...start.settings, custom: { api_key: placeholder }, repo: dir });
+  // A credential never goes into playout.json through Playout: the save is refused and nothing is written.
+  const before = fs.readFileSync(file(dir, 'playout.json'), 'utf8');
+  const refused = await put(server, `${url}/files/playout.json`, { ...start.settings, custom: { api_key: placeholder }, repo: dir });
+  assert.equal(refused.status, 400, refused.text);
+  assert.equal(refused.json.error, 'Nothing was saved: "custom.api_key" looks like a credential, and playout.json is shared through the repository.');
+  assert.equal(fs.readFileSync(file(dir, 'playout.json'), 'utf8'), before);
+  // Put there by hand, it is seen as an outside change, and its value never reaches the history.
+  fs.writeFileSync(file(dir, 'playout.json'), JSON.stringify({ ...JSON.parse(before), custom: { api_key: placeholder } }, null, 2));
+  const added = await get(server, `${url}/history`);
   assert.equal(added.status, 200, added.text);
   const text = fs.readFileSync(file(dir, 'settings-log.jsonl'), 'utf8');
   assert.equal(text.includes(placeholder), false);
-  assert.ok(added.json.receipt.changes.some((change) => change.private));
+  assert.ok(added.json.events.some((event) => event.changes.some((change) => change.private)));
   const guest = await call(server, 'GET', `${url}/history`, { cookie: visitor, remote: VISITOR_ADDRESS });
   assert.equal(guest.status, 200, guest.text);
   assert.equal(guest.text.includes(JSON.stringify(dir).slice(1, -1)), false);

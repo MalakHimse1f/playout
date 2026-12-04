@@ -31,7 +31,7 @@ import {
   validatePortableBundle,
 } from '../core/playbook-policy.js';
 import { TEMPLATE_PATH } from '../core/validate.js';
-import { listFeatures, readJson, readProject, readRecord, readText, saveRecord, slugify, writeJson } from './store.js';
+import { listFeatures, readJson, readProject, readRecord, readText, recordRevision, saveRecord, slugify, writeJson } from './store.js';
 
 const PROPOSALS_FILE = 'playbook-proposals.json';
 const ROLES_FILE = 'playbook-roles.json';
@@ -173,7 +173,7 @@ export function pinLegacyActiveSlices(dir, beforeSettings, revision, who) {
   for (const record of allFeatureRecords(dir)) {
     if (record.handoff || record.playbookPin) continue;
     const { record: next, log } = pinPlaybook(record, beforeSettings, revision, who);
-    saveRecord(dir, next, log);
+    saveRecord(dir, next, log, { base: recordRevision(record) });
     pinned.push(record.id);
   }
   return pinned;

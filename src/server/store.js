@@ -23,6 +23,8 @@ const TXN_FILE = '.transaction.json';
 const AUDIT_LOG = 'audit-log.jsonl';
 const MAX_REQUESTS = 200;
 
+export const STALE_MESSAGE = 'This changed. Review the latest version.';
+
 export class StoreError extends Error {
   constructor(status, message) {
     super(message);
@@ -130,52 +132,107 @@ export function replaceFolder(next, target) {
 // ---------- the per-project write lock ----------
 
 const LOCK_FILE = '.write.lock';
-const LOCK_STALE_MS = 10_000;
-const LOCK_WAIT_MS = 5_000;
-const held = new Map(); // project folder → depth, so a save inside a save in this process does not wait on itself
+const LOCK_STALE_MS = 10_000; // a holder that has not refreshed its lock for this long is taken to be stuck
+const LOCK_REFRESH_MS = 2_000; // a holder refreshes at most this often, from every nested save
+// The longest a save waits on another process, all of it blocking: a save takes milliseconds, so a lock held longer
+// is long work, and the save is refused with a reason instead of stopping the server.
+const LOCK_WAIT_MS = 250;
+const held = new Map(); // project folder → { depth, owner, refreshed }, so a save inside a save does not wait on itself
 
 const alive = (pid) => {
   try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; }
 };
 
+const readLock = (file) => {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } // gone, or half written
+};
+
+/** Whether a lock may be taken over: its process is gone, or it was not refreshed for LOCK_STALE_MS. */
+function abandoned(file) {
+  const lock = readLock(file);
+  const stat = fs.statSync(file, { throwIfNoEntry: false });
+  if (!stat) return null;
+  const since = Math.max(Date.parse(lock?.at ?? '') || 0, stat.mtimeMs);
+  const dead = Number.isInteger(lock?.pid) && lock.host === os.hostname() && !alive(lock.pid);
+  return dead || Date.now() - since > LOCK_STALE_MS ? { owner: lock?.owner ?? null, mtimeMs: stat.mtimeMs } : null;
+}
+
 /**
- * Runs `fn` holding `.playout/.write.lock`: made exclusively, holding pid and time, stale after 10 seconds or when its
- * process is gone, never committed. Every save of a canonical file takes it, and so does the command line.
+ * Takes over an abandoned lock. Only the process that makes `<lock>.takeover` exclusively may remove the lock, and
+ * only if it is still the abandoned one it saw: two waiters never both take it, and a refreshed lock is never removed.
+ */
+function takeOver(file, seen) {
+  const marker = `${file}.takeover`;
+  try {
+    fs.writeFileSync(marker, String(process.pid), { flag: 'wx' });
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+    // A taker that died half way leaves its marker: it is cleared once it is as old as a stuck lock.
+    const stat = fs.statSync(marker, { throwIfNoEntry: false });
+    if (stat && Date.now() - stat.mtimeMs > LOCK_STALE_MS) fs.rmSync(marker, { force: true });
+    return;
+  }
+  try {
+    const still = abandoned(file);
+    if (still && still.owner === seen.owner && still.mtimeMs === seen.mtimeMs) fs.rmSync(file, { force: true });
+  } finally {
+    fs.rmSync(marker, { force: true });
+  }
+}
+
+/** Writes the lock's time again, if it is still ours. Throws when another process took it over meanwhile. */
+function refresh(root, file) {
+  const mine = held.get(root);
+  if (Date.now() - mine.refreshed < LOCK_REFRESH_MS) return;
+  if (readLock(file)?.owner !== mine.owner) throw new StoreError(409, 'Another Playout process took over saving this project. Nothing more was saved. Try again.');
+  const temp = `${file}.${mine.owner}.tmp`;
+  fs.writeFileSync(temp, JSON.stringify({ owner: mine.owner, pid: process.pid, host: os.hostname(), at: new Date().toISOString() }));
+  fs.renameSync(temp, file);
+  mine.refreshed = Date.now();
+}
+
+/** Keeps this process's hold on a project's lock fresh during long work. A no-op when it holds none. */
+export function refreshProjectLock(dir) {
+  const root = path.resolve(dir);
+  if (held.has(root)) refresh(root, path.join(root, '.playout', LOCK_FILE));
+}
+
+/**
+ * Runs `fn` holding `.playout/.write.lock`: made exclusively, holding an owner id, pid, host and time, never
+ * committed. Every save of a canonical file takes it, and so does the command line. A lock is taken over only when
+ * its process is gone or it was not refreshed for 10 seconds; a holder refreshes it from each save inside it (and
+ * refreshProjectLock), and removes it only while it still carries its own owner id.
  */
 export function withProjectLock(dir, fn) {
   const root = path.resolve(dir);
-  const depth = held.get(root) ?? 0;
-  if (depth) {
-    held.set(root, depth + 1);
-    try { return fn(); } finally { held.set(root, held.get(root) - 1); }
-  }
   const file = path.join(root, '.playout', LOCK_FILE);
+  const mine = held.get(root);
+  if (mine) {
+    refresh(root, file);
+    mine.depth += 1;
+    try { return fn(); } finally { mine.depth -= 1; }
+  }
+  const owner = randomUUID();
   const until = Date.now() + LOCK_WAIT_MS;
   fs.mkdirSync(path.dirname(file), { recursive: true });
   for (;;) {
     try {
-      fs.writeFileSync(file, JSON.stringify({ pid: process.pid, at: new Date().toISOString() }), { flag: 'wx' });
+      fs.writeFileSync(file, JSON.stringify({ owner, pid: process.pid, host: os.hostname(), at: new Date().toISOString() }), { flag: 'wx' });
       break;
     } catch (error) {
       if (error.code !== 'EEXIST') throw error;
-      let lock = null;
-      try { lock = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* half written, or gone */ }
-      const stat = fs.statSync(file, { throwIfNoEntry: false });
-      const since = Date.parse(lock?.at ?? '') || stat?.mtimeMs || 0;
-      if (stat && (Date.now() - since > LOCK_STALE_MS || (Number.isInteger(lock?.pid) && !alive(lock.pid)))) {
-        fs.rmSync(file, { force: true });
-        continue;
-      }
-      if (Date.now() > until) throw new StoreError(409, 'Another Playout process is saving this project. Try again in a moment.');
-      sleep(20);
+      const seen = abandoned(file);
+      if (seen) { takeOver(file, seen); continue; }
+      if (Date.now() > until) throw Object.assign(new StoreError(409, 'Another Playout process is saving this project. Try again in a moment.'), { fields: { reason: 'busy' } });
+      sleep(10);
     }
   }
-  held.set(root, 1);
+  held.set(root, { depth: 1, owner, refreshed: Date.now() });
   try {
     return fn();
   } finally {
     held.delete(root);
-    fs.rmSync(file, { force: true });
+    if (readLock(file)?.owner === owner) fs.rmSync(file, { force: true });
   }
 }
 
@@ -465,23 +522,22 @@ export function listFeatures(dir) {
     .sort((a, b) => String(a.created).localeCompare(String(b.created)));
 }
 
-// The bytes of each record.json as this process last read or wrote them, by file: a save refuses when the file is
-// not those bytes any more, so an edit made outside Playout since (an agent's, by hand) is never written over.
-// ponytail: one entry per file, not per reader; a read after the outside edit accepts it, as it has seen it.
-const seenRecords = new Map();
-const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
+// A record's revision is the SHA-256 of its file as read. readRecord puts it on the record it returns, unseen by
+// JSON (recordRevision); a save names the revision its draft was based on and is refused, under the project's write
+// lock, when the file is not that revision any more: an edit made since (an agent's, by hand, another Playout) stays.
+const REVISION = Symbol('revision');
+const digest = (text) => createHash('sha256').update(text).digest('hex');
 
-/** Refuses with 409 when the record's file changed since this process last read or wrote it. */
-export function assertRecordUnchanged(dir, id) {
-  const file = path.join(featureDir(dir, id), 'record.json');
-  const seen = seenRecords.get(file);
-  if (seen === undefined) return;
-  const now = readText(file);
-  if (now === null || digest(now) !== seen) throw new StoreError(409, 'This changed. Review the latest version.');
+/** The revision a record was read at, or undefined for a record not read from its file. */
+export const recordRevision = (record) => record?.[REVISION];
+
+const withRevision = (record, text) => Object.defineProperty(record, REVISION, { value: digest(text), configurable: true });
+
+/** Refuses with 409 when the record's file is not the revision `base` (null: there is no file yet). */
+export function assertRecordRevision(dir, id, base) {
+  const now = readText(path.join(featureDir(dir, id), 'record.json'));
+  if ((now === null ? null : digest(now)) !== base) throw Object.assign(new StoreError(409, STALE_MESSAGE), { fields: { reason: 'stale' } });
 }
-
-/** Notes the bytes Playout wrote to a record, so its next save compares with them. */
-export const recordWritten = (dir, id, text) => seenRecords.set(path.join(featureDir(dir, id), 'record.json'), digest(text));
 
 export function readRecord(dir, id) {
   recoverSettings(dir);
@@ -492,8 +548,7 @@ export function readRecord(dir, id) {
     throw new Error(`no feature "${id}" in ${path.resolve(dir)} (features: ${known})`);
   }
   const text = readText(file) ?? '';
-  const record = upgradeOwn(parseJson(file, text));
-  seenRecords.set(file, digest(text));
+  const record = withRevision(upgradeOwn(parseJson(file, text)), text);
   if (record.handoff && !record.handoff.limit) {
     const value = historicalAllowance(dir, record.handoff.at);
     if (value) record.handoff.limit = { n: value.n ?? null, unit: value.unit };
@@ -501,19 +556,23 @@ export function readRecord(dir, id) {
   return record;
 }
 
-/** Saves the record and appends what happened to the log. `logEntry` is one entry, a list, or nothing. */
-export function saveRecord(dir, given, logEntry) {
+/**
+ * Saves the record and appends what happened to the log. `logEntry` is one entry, a list, or nothing. `base` is the
+ * revision the draft was read at (default: the one readRecord put on `given`; null for a new feature): checked under
+ * the lock right before writing. Returns the record as written, with its new revision.
+ */
+export function saveRecord(dir, given, logEntry, { base = recordRevision(given) } = {}) {
   const folder = featureDir(dir, given.id);
   const clean = sanitizer(dir);
   const record = clean(given);
+  const text = `${JSON.stringify(record, null, 2)}\n`;
   withProjectLock(dir, () => {
-    assertRecordUnchanged(dir, record.id);
-    const text = `${JSON.stringify(record, null, 2)}\n`;
+    if (base !== undefined) assertRecordRevision(dir, record.id, base);
     writeFileAtomic(path.join(folder, 'record.json'), text);
-    recordWritten(dir, record.id, text);
     const lines = [logEntry].flat().filter(Boolean).map((entry) => `${JSON.stringify(clean(entry))}\n`);
     if (lines.length) fs.appendFileSync(path.join(folder, 'log.jsonl'), lines.join(''));
   });
+  return withRevision(record, text);
 }
 
 /** A free feature id near the wanted one. */
@@ -693,9 +752,9 @@ function commitTransactionLocked(dir, { files = [], featureRecord = null, audit 
   }
   const clean = sanitizer(dir);
   if (featureRecord) {
-    const { id, record, logEntry } = featureRecord;
+    const { id, record, logEntry, base = recordRevision(record) } = featureRecord;
     if (!ID.test(id ?? '')) throw new StoreError(400, 'A valid feature ID is required.');
-    assertRecordUnchanged(dir, id);
+    if (base !== undefined) assertRecordRevision(dir, id, base);
     stagedFiles.push([`features/${id}/record.json`, `${JSON.stringify(clean(record), null, 2)}\n`]);
     const lines = [logEntry].flat().filter(Boolean).map((e) => `${JSON.stringify(clean(e))}\n`);
     if (lines.length) {
@@ -734,8 +793,8 @@ function commitTransactionLocked(dir, { files = [], featureRecord = null, audit 
   }) : null;
   writeJson(recoveryFiles(dir, TXN_FILE)[1], { id: auditEntry?.id ?? randomUUID(), files: stagedFiles, audit: auditEntry });
   recoverTransactions(dir, afterFiles);
-  if (featureRecord) recordWritten(dir, featureRecord.id, stagedFiles.find(([rel]) => rel === `features/${featureRecord.id}/record.json`)[1]);
-  return { id: auditEntry?.id ?? null, audit: auditEntry };
+  const written = featureRecord && stagedFiles.find(([rel]) => rel === `features/${featureRecord.id}/record.json`)[1];
+  return { id: auditEntry?.id ?? null, audit: auditEntry, ...(written ? { record: withRevision(JSON.parse(written), written) } : {}) };
 }
 
 /** Reads the project audit log (newest last, capped to `limit`). */

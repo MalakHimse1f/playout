@@ -9,7 +9,7 @@ import path from 'node:path';
 import { UPDATE_FIELDS, UPDATE_FOLDER, parseUpdate, takeUpdate, undoUpdate, updateIsFor } from '../core/updates.js';
 import { registerCliCommand, unregisterCliCommand } from './cli.js';
 import { projectId, registerHttpPackage, unregisterHttpPackage } from './http.js';
-import { featureDir, listFeatures, listProjects, readRecord, readText, saveRecord, writeFileAtomic } from './store.js';
+import { featureDir, listFeatures, listProjects, readRecord, readText, recordRevision, saveRecord, writeFileAtomic } from './store.js';
 
 const MAX_FILES = 500;
 const MAX_BYTES = 64 * 1024;
@@ -86,6 +86,7 @@ export function takeUpdates(projectDir, featureId, { at = new Date().toISOString
   const files = readUpdates(projectDir);
   if (!files.length) return null;
   let record = readRecord(projectDir, featureId);
+  const base = recordRevision(record);
   const fresh = files.filter((u) => !record.updates?.[u.id] && updateIsFor(record, u));
   if (!fresh.length) return null;
   const lines = logLines(projectDir, featureId);
@@ -98,7 +99,7 @@ export function takeUpdates(projectDir, featureId, { at = new Date().toISOString
     added.push({ ...result.log, args: { ...result.log.args, written: update.written } });
     taken.push({ update, entry: result.entry });
   }
-  saveRecord(projectDir, record, added);
+  saveRecord(projectDir, record, added, { base });
   for (const { update, entry } of taken) {
     if (!entry.applied) continue;
     for (const hook of HOOKS.values()) {

@@ -11,7 +11,7 @@ import { correctLine, openReport, parseReport, rejectReport, reportIsFor, report
 import { REPORT_FOLDER } from '../core/render.js';
 import { registerCliCommand, unregisterCliCommand } from './cli.js';
 import { registerHttpPackage, unregisterHttpPackage } from './http.js';
-import { writeFileAtomic } from './store.js';
+import { recordRevision, writeFileAtomic } from './store.js';
 
 const MAX_FILES = 500;
 const MAX_BYTES = 64 * 1024;
@@ -101,7 +101,7 @@ function apply(req, helpers, run) {
     if (error instanceof R.Refused) throw helpers.conflict(error.message);
     throw error;
   }
-  helpers.saveRecord(dir, result.record, result.log);
+  result.record = helpers.saveRecord(dir, result.record, result.log, { base: recordRevision(record) });
   let remembered = false;
   const made = result.log.op === 'correct' ? result.record.corrections.at(-1) : null;
   if (made && body?.remember) remembered = rememberCorrection(dir, memoryLine(made));

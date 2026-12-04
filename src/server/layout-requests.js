@@ -12,6 +12,7 @@ import { checkLayout } from './layout-studio.js';
 import { deviceKitsFor } from './component-kits.js';
 import { catalogFor, libraryBlock } from './prompt.js';
 import { actor, askForShape, emit, recordRun, routeFor, summary, update, useCore } from './stage.js';
+import { recordRevision } from './store.js';
 
 const guide = (name) => fs.readFileSync(new URL(`../../guidance/${name}`, import.meta.url), 'utf8');
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -192,7 +193,7 @@ function redraw({ person, params, body }, helpers) {
   let record = helpers.readRecord(dir, f);
   if (!record.stage.layout) throw helpers.conflict('Lay out the slice before commenting on it.');
   const added = [];
-  const save = (result) => { helpers.saveRecord(dir, result.record, result.log); record = result.record; added.push(result.record.requests.at(-1).id); };
+  const save = (result) => { record = helpers.saveRecord(dir, result.record, result.log, { base: recordRevision(record) }); added.push(record.requests.at(-1).id); };
   if (body.text !== undefined) {
     refusing(() => save(N.askAgent(record, { on: body.on, pin: body.pin, text: body.text }, who)), helpers);
   } else if (body.issues !== undefined) {

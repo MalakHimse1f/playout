@@ -119,19 +119,34 @@ export function portableText(text, pairs) {
   return out;
 }
 
-// Secrets as they show up in text an agent or a check wrote: the value goes, what it was stays readable.
-const SECRETS = [
-  [/((?:access[_-]?key|api[_-]?key|password|passwd|token|secret|private[_-]?key|authorization)\s*["']?\s*[=:]\s*["']?)[^\s"',;&]+/gi, '$1[private]'],
-  [/(Bearer\s+)[^\s"']+/g, '$1[private]'],
+// Secrets as they show up in what Playout records of a run: real token shapes anywhere in such a field, and the
+// value after a credential name in a command line or its output.
+const TOKENS = [
   [/-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?(?:-----END [^-]*PRIVATE KEY-----|$)/g, '[private key]'],
-  [/(https?:\/\/)[^/\s@"']+@/g, '$1[private]@'],
-  [/\b(?:sk-[\w-]{16,}|gh[pousr]_\w{16,}|github_pat_\w{16,})/g, '[private]'],
+  [/(\w+:\/\/)[^/\s@"']+:[^/\s@"']+@/g, '$1[private]@'],
+  [/\b(?:sk-[\w-]{16,}|gh[pousr]_\w{16,}|github_pat_\w{16,}|xox[abprs]-[\w-]{10,}|AKIA[0-9A-Z]{16})/g, '[private]'],
+  [/((?:access[_-]?key|api[_-]?key|password|passwd|token|secret|private[_-]?key)\s*=\s*["']?)[^\s"',;&]+/gi, '$1[private]'],
+  [/(Authorization:\s*Bearer\s+|--token[= ]\s*)[^\s"']+/gi, '$1[private]'],
 ];
+const CREDENTIAL_KEY = /^(?:.*[_-])?(?:access[_-]?key|api[_-]?key|password|passwd|token|secret|credentials?|private[_-]?key|authorization|cookie)(?:[_-].*)?$|(?:AccessKey|ApiKey|PrivateKey|Token|Password|Secret|Credentials?)$/i;
+export const isCredentialKey = (key) => CREDENTIAL_KEY.test(key);
 
 /**
- * The one cleaner of what goes into a project's canonical files (records, logs, metrics, the audit log): every
- * string with a known folder's full path written "<label>/<relative path>", the project folder ".", Playout's
- * home "$PLAYOUT_HOME" and the home folder "~", and secrets cut out. Returns value => cleaned copy.
+ * Fields Playout itself fills in (docs/REPOSITORY-FORMAT.md section 10): where files are, what was run and what it
+ * printed. Only these are cleaned. What a person or an agent wrote (a brief, a choice, own words, a note, a comment,
+ * layout text, a report) is never rewritten, a full path or a word like "password" in it included.
+ */
+const GENERATED = new Set([
+  'path', 'paths', 'dir', 'cwd', 'repo', 'ref', 'refs', 'file', 'files', 'folder', 'where',
+  'cmd', 'command', 'commands', 'env', 'output', 'stdout', 'stderr', 'error', 'errors', 'raw', 'url',
+]);
+
+/**
+ * The cleaner of what Playout writes into a project's canonical files (records, logs, metrics, the audit log and
+ * the other canonical files under .playout/). In a generated field: a known folder's full path becomes
+ * "<label>/<relative path>", the project folder ".", Playout's home "$PLAYOUT_HOME", the home folder "~"; real
+ * token shapes and credentials become "[private]". Returns value => cleaned copy; `.text(string)` cleans one string
+ * that is generated as a whole.
  */
 export function sanitizer(dir) {
   const root = path.resolve(dir);
@@ -142,14 +157,19 @@ export function sanitizer(dir) {
     if (full !== path.parse(full).root && !pairs.has(full)) pairs.set(full, label);
   }
   const sorted = [...pairs].sort((a, b) => b[0].length - a[0].length);
-  const text = (value) => SECRETS.reduce((out, [pattern, to]) => out.replace(pattern, to), portableText(value, sorted));
-  const clean = (value) => {
-    if (typeof value === 'string') return text(value);
-    if (Array.isArray(value)) return value.map(clean);
-    if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, clean(item)]));
+  const text = (value) => TOKENS.reduce((out, [pattern, to]) => out.replace(pattern, to), portableText(value, sorted));
+  const deep = (value, key) => {
+    if (typeof value === 'string') return key !== undefined && isCredentialKey(key) ? '[private]' : text(value);
+    if (Array.isArray(value)) return value.map((item) => deep(item));
+    if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, item]) => [k, deep(item, k)]));
     return value;
   };
-  return clean;
+  const clean = (value) => {
+    if (Array.isArray(value)) return value.map(clean);
+    if (!value || typeof value !== 'object') return value;
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, GENERATED.has(key) ? deep(item) : clean(item)]));
+  };
+  return Object.assign(clean, { text });
 }
 
 /** Text of playout.json with only what the move needs changed: "v", and folder paths. Verified by parsing. */

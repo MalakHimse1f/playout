@@ -58,7 +58,7 @@ import {
   writeFreshnessConfig,
 } from './profile-store.js';
 import { registerPromptHook } from './prompt.js';
-import { featureDir, foldersFound, readProject, writeFileAtomic } from './store.js';
+import { featureDir, foldersFound, readProject, recordRevision, writeFileAtomic } from './store.js';
 
 const PROFILE_PROMPT_STAGES = ['ground', 'research', 'decisions', 'layout', 'plan', 'build'];
 // The code folders that are there; the profile reads and watches all of them.
@@ -677,7 +677,7 @@ export function createProfilePackage(options = {}) {
           };
           const response = { record: next, fingerprint: nextFp, profileRef: next.profileRef };
           helpers.commitTransaction(dir, {
-            featureRecord: { id: featureId, record: next, logEntry },
+            featureRecord: { id: featureId, record: next, logEntry, base: recordRevision(record) },
             audit: {
               at: nowIso,
               by: person.name,
@@ -899,7 +899,7 @@ export function createProfilePackage(options = {}) {
         };
         helpers.commitTransaction(dir, {
           files: [[`profile/proposals/${proposalId}.json`, `${JSON.stringify(proposal, null, 2)}\n`]],
-          featureRecord: { id: featureId, record: nextRec, logEntry },
+          featureRecord: { id: featureId, record: nextRec, logEntry, base: recordRevision(record) },
           audit: {
             at: nowIso,
             by: person.name,
@@ -970,7 +970,7 @@ export function createProfilePackage(options = {}) {
         };
         helpers.commitTransaction(dir, {
           files,
-          featureRecord: { id: featureId, record: nextRec, logEntry: returned.log },
+          featureRecord: { id: featureId, record: nextRec, logEntry: returned.log, base: recordRevision(record) },
           audit: {
             at: nowIso,
             by: person.name,
@@ -1042,7 +1042,7 @@ export function createProfilePackage(options = {}) {
 
       helpers.commitTransaction(dir, {
         files,
-        featureRecord: { id: featureId, record: nextRec, logEntry: finalLog },
+        featureRecord: { id: featureId, record: nextRec, logEntry: finalLog, base: recordRevision(record) },
         audit: {
           at: nowIso,
           by: person.name,

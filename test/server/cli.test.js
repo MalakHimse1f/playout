@@ -148,8 +148,8 @@ test('choose takes a proposed option with a note, or an answer in own words as t
   assert.equal(record().own.missed.text, long);
   write(dir, { 'missed.md': 'Keep the streak for one missed day a week.\n\nSay so on the day.\n' });
   assert.equal(playout('choose', dir, id, 'missed', '--own', path.join(dir, 'missed.md')).status, 0);
-  // The words are kept, with this Mac's path written as the project's folder label (docs/REPOSITORY-FORMAT.md section 10).
-  assert.equal(record().own.missed.text, `${path.basename(dir)}/missed.md`, 'a file name given to --own is the words');
+  // The person's words are kept exactly, a path in them included.
+  assert.equal(record().own.missed.text, path.join(dir, 'missed.md'), 'a file name given to --own is the words');
   assert.equal(playout('choose', dir, id, 'missed', '--own-file', path.join(dir, 'missed.md')).status, 0);
   assert.equal(record().own.missed.text, 'Keep the streak for one missed day a week.\n\nSay so on the day.');
   assert.equal(record().own.missed.by, 'command line');

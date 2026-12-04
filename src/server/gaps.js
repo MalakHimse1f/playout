@@ -11,7 +11,7 @@ import { featureTargetIds } from '../core/targets.js';
 import { createFeature } from './pipeline.js';
 import { registerHttpPackage, unregisterHttpPackage } from './http.js';
 import { registerPromptHook, unregisterPromptHook } from './prompt.js';
-import { listFeatures } from './store.js';
+import { listFeatures, recordRevision } from './store.js';
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
@@ -81,7 +81,7 @@ async function openGap({ person, params, body }, helpers) {
     if (!['held', 'done', 'question'].includes(stored)) {
       const who = helpers.actor(person.name, person.seat);
       const { record, log } = R.setOrderState(now, request.order, 'held', who);
-      helpers.saveRecord(dir, record, log);
+      helpers.saveRecord(dir, record, log, { base: recordRevision(now) });
       helpers.announce(dir, params.p, featureId, person.name);
       held = true;
     }

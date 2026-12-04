@@ -164,12 +164,16 @@ export function parseBacklog(text) {
       rows.push(row);
     }
   }
+  const twice = columns.filter((c, i) => columns.indexOf(c) !== i);
+  if (twice.length) problems.push(`BACKLOG.md: the column ${[...new Set(twice)].join(', ')} is named twice`);
   const vocabulary = statusVocabulary(declarations, rows);
   for (const row of rows) {
     row.role = statusRole(vocabulary, row.status);
     if (!row.role) row.problems.push(`status "${row.status}" is not one this backlog declares`);
   }
-  return { bom, conflict, declarations, vocabulary, columns, header, rows, problems };
+  // A file Playout cannot read with certainty is shown as written and never patched.
+  const readOnly = conflict || twice.length > 0;
+  return { bom, conflict, readOnly, declarations, vocabulary, columns, header, rows, problems };
 }
 
 /** The next unused ID: one more than the highest ever used, `used` including deleted ones (folders, Git). */
@@ -186,6 +190,7 @@ export function patchCell(text, id, column, expected, next) {
   if (hasConflictMarkers(text)) refuse('BACKLOG.md has Git conflict markers. Resolve them first.', { reason: 'conflict-markers' });
   if (/[|\r\n]/.test(next)) refuse(`A ${column} cell cannot hold a line break or "|".`);
   const parsed = parseBacklog(text);
+  if (parsed.readOnly) refuse(`BACKLOG.md cannot be changed until it is fixed: ${parsed.problems.join('; ')}.`, { reason: 'invalid' });
   const index = parsed.columns.indexOf(column);
   if (index < 0) refuse(`BACKLOG.md has no ${column} column.`);
   const found = parsed.rows.filter((r) => r.id === id);
@@ -279,19 +284,22 @@ export function parseDecision(text, name = '') {
   const optionLines = body('Options') ?? [];
   const answerLines = body('Answer');
   const order = sections.map((s) => s.heading).filter((h) => ['Question', 'Options', 'Answer'].includes(h));
-  if (order.join() !== 'Question,Options,Answer') problems.push('needs the sections ## Question, ## Options, ## Answer in that order');
+  const shaped = order.join() === 'Question,Options,Answer';
+  if (!shaped) problems.push('needs the sections ## Question, ## Options, ## Answer, each once and in that order');
   const question = (questionLines ?? []).join('\n').trim();
   if (questionLines && !question) problems.push('empty Question');
   // An option is a whole line: "label. text", "label text" and "label" are all the option's text (section 3).
   const options = optionLines.map((l) => /^- ([A-Z]): (.*)$/.exec(l)).filter(Boolean).map((m) => ({ letter: m[1], text: m[2] }));
   const letters = options.map((o) => o.letter);
-  if (new Set(letters).size !== letters.length) problems.push('an option letter is used twice');
+  const twice = new Set(letters).size !== letters.length;
+  if (twice) problems.push('an option letter is used twice');
   const recommendationLine = optionLines.find((l) => /^Recommendation: /.test(l));
   const recommendation = recommendationLine ? (/^Recommendation: ([A-Z]|none)\b/.exec(recommendationLine)?.[1] ?? null) : null;
   const answer = parseAnswer(answerLines ?? []);
   let outcome = 'invalid';
   if (status === 'Open') {
-    if ((answerLines ?? []).some((l) => l.trim())) problems.push('Open but the Answer is not empty');
+    // Lines the format does not name may stand in an Open answer (section 3); a field there means it was answered.
+    if ([answer.choice, answer.own, answer.decided, answer.note].some((v) => v !== null)) problems.push('Open but the Answer has a Choice, Own answer, Decided or Note line');
     else outcome = 'open';
   } else if (status === 'Decided') {
     if (!answer.choice) problems.push('Decided but no "Choice:" line');
@@ -305,8 +313,9 @@ export function parseDecision(text, name = '') {
       else outcome = 'unrecognized';
     }
   }
-  // Conflict markers, or a file whose title names another D-NN, are shown read only, never answered.
-  if (hasConflictMarkers(text) || !title || (wanted && title[1] !== `D-${wanted}`)) outcome = 'invalid';
+  // Conflict markers, a title naming another D-NN, missing or misordered sections, or one letter for two options:
+  // shown read only, never answered.
+  if (hasConflictMarkers(text) || !title || (wanted && title[1] !== `D-${wanted}`) || !shaped || twice) outcome = 'invalid';
   return { id: title?.[1] ?? (wanted ? `D-${wanted}` : null), title: title?.[2] ?? '', status, question, options, recommendation, answer, outcome, problems };
 }
 
@@ -353,7 +362,7 @@ export function answerDecision(text, answer, { customAnswers = false } = {}) {
   // The repository's checker skips the person's own words for the em dash rule only where custom answers are declared.
   const words = [own, note].filter((w) => typeof w === 'string').join('\n');
   if (!customAnswers && EM_DASH.test(words)) {
-    refuse('This backlog\'s checker does not accept an em dash yet. Use another dash or a comma; your words are kept as they are until then.', { reason: 'em-dash' });
+    refuse('This backlog\'s checker does not accept an em dash yet. Nothing was saved. Use another dash or a comma.', { reason: 'em-dash' });
   }
 
   const lines = linesOf(text);
@@ -363,12 +372,23 @@ export function answerDecision(text, answer, { customAnswers = false } = {}) {
   const eol = lines[section.line].eol || lines[statusIndex].eol || '\n';
   const statusLine = lines[statusIndex];
   const following = section.to < lines.length;
-  let body = eol + fields.join(eol) + eol + (following ? eol : '');
+  // Lines already in the Answer that the format does not name are kept, above the answer.
+  const kept = lines.slice(section.from, section.to).map((l) => l.text);
+  while (kept.length && !kept[0].trim()) kept.shift();
+  while (kept.length && !kept.at(-1).trim()) kept.pop();
+  let body = eol + [...(kept.length ? [...kept, ''] : []), ...fields].join(eol) + eol + (following ? eol : '');
   const headingEnd = lines[section.line].end + lines[section.line].eol.length;
   const bodyEnd = following ? lines[section.to].start : text.length;
   if (!lines[section.line].eol) body = eol + body; // "## Answer" was the last line, with no ending
   return text.slice(0, statusLine.start) + 'Status: Decided' + text.slice(statusLine.end, headingEnd) + body + text.slice(bodyEnd);
 }
+
+/**
+ * An item's older inline questions (section 3): each `Decision needed: <question>` line of its item.md. Shown as
+ * open questions with no options, read only: a client never invents options for them or answers them.
+ */
+export const inlineQuestions = (itemText) => linesOf(itemText ?? '')
+  .map((l) => /^Decision needed: (.+?)\s*$/.exec(l.text)?.[1]).filter(Boolean);
 
 /** Whether an item still has an Open decision, given its parsed decisions. */
 export const openDecisions = (decisions) => decisions.filter((d) => d.outcome === 'open');

@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import * as H from '../core/history.js';
 import * as R from '../core/record.js';
 import { registerBuiltInPackages } from './packages.js';
+import { sanitizer } from './migrate.js';
 import { surfaceKitsFor } from './capabilities.js';
 import { printsObjects, renderSpec } from '../core/render.js';
 import { STAGES } from '../core/shapes.js';
@@ -39,9 +40,9 @@ import { registerUpdateHook, unregisterUpdateHook } from './updates.js';
 import { allowanceChanged, allowanceProblem as allowanceBasisProblem, commitSettings, inverseSettings, prepareSettingsWrite, readSettingsHistory, safeEvidence, settingsRevision } from './settings-log.js';
 import { HttpError, assertSafeReadQuery, createSessions, isLocalHost, isLoopback, may, requireOwner, requireSeat } from './session.js';
 import { RECORD_STAGES, actor, askForShape, emit, lookupFor, openContext, recordRun, routeFor, runStage, summary, update, useCore, withoutEdits } from './stage.js';
-import { StoreError, addProject, commitTransaction, featureDir, findRequestReceipt, hashRequestPayload, isValidRequestId, listFeatures, listProjects, listTemplates, localFeatureDir, projectId, readProject, readRecord, readText, resolveSafePath, saveRecord, saveRequestReceipt, slugify, templateFile } from './store.js';
+import { STALE_MESSAGE, StoreError, addProject, commitTransaction, featureDir, findRequestReceipt, hashRequestPayload, isValidRequestId, listFeatures, listProjects, listTemplates, localFeatureDir, projectId, readProject, readRecord, recordRevision, readText, resolveSafePath, saveRecord, saveRequestReceipt, slugify, templateFile } from './store.js';
 
-export const STALE_MESSAGE = 'This changed. Review the latest version.';
+export { STALE_MESSAGE };
 
 // Registration seam so Wave 2/3 packages attach routes, ops, settings validators, kit kinds, and accept hooks without editing http.js.
 const HTTP_PACKAGES = new Map(); // name -> PackageDescriptor
@@ -645,10 +646,14 @@ function operate(dir, featureId, person, body, ops = OPERATIONS) {
     throw error;
   }
   const finalLog = asLead ? { ...result.log, via: 'lead' } : result.log;
-  const nextFingerprint = R.recordFingerprint(result.record);
+  // The record as it will be written, so the app's copy and its fingerprint match the file.
+  const saved = sanitizer(dir)(result.record);
+  const nextFingerprint = R.recordFingerprint(saved);
+  // Written only if record.json is still the revision read above: checked under the project's lock.
+  const base = recordRevision(record);
   if (body.requestId) {
     commitTransaction(dir, {
-      featureRecord: { id: featureId, record: result.record, logEntry: finalLog },
+      featureRecord: { id: featureId, record: saved, logEntry: finalLog, base },
       request: {
         scope: `feature:${featureId}`,
         requestId: body.requestId,
@@ -658,13 +663,13 @@ function operate(dir, featureId, person, body, ops = OPERATIONS) {
         seat: person.seat,
         at: finalLog.at,
         version: nextFingerprint,
-        response: { record: result.record, fingerprint: nextFingerprint },
+        response: { record: saved, fingerprint: nextFingerprint },
       },
     });
   } else {
-    saveRecord(dir, result.record, finalLog);
+    saveRecord(dir, saved, finalLog, { base });
   }
-  return { record: result.record, fingerprint: nextFingerprint };
+  return { record: saved, fingerprint: nextFingerprint };
 }
 
 // ---------- the work behind the job routes ----------
@@ -1557,7 +1562,7 @@ function createApp({ share, deps }) {
         const resolved = resolveKit(project, record);
         if (resolved) componentKit = { ...kitMetadata(resolved), ...(resolved.status !== 'built-in' ? { kit: resolved.kit } : {}) };
       } catch (error) { kitProblem = error.message; }
-      return { record, fingerprint: R.recordFingerprint(record), componentKit, deviceKits: deviceKitsFor(project, record), surfaceKits: surfaceKitsFor(project, record), layoutComponents: project.settings.layoutComponents ?? {}, kitProblem, log: featureLog(dir, f), files: featureFiles(dir, f), ...(conceptOf(record) ? { prototypeRevision: prototypeRevision(featureDir(dir, f)) } : {}), jobs: runningOf({ project: p, feature: f }), ...(problem ? { problem } : {}) };
+      return { record, fingerprint: R.recordFingerprint(record), revision: recordRevision(record), componentKit, deviceKits: deviceKitsFor(project, record), surfaceKits: surfaceKitsFor(project, record), layoutComponents: project.settings.layoutComponents ?? {}, kitProblem, log: featureLog(dir, f), files: featureFiles(dir, f), ...(conceptOf(record) ? { prototypeRevision: prototypeRevision(featureDir(dir, f)) } : {}), jobs: runningOf({ project: p, feature: f }), ...(problem ? { problem } : {}) };
     },
 
     async op(request) {

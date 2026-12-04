@@ -10,7 +10,7 @@ import { agentRoute, canBrowse, canReadCode, discoveryOf, stageRoute, webReferen
 import { conceptOf } from '../core/concept.js';
 import { buildPrompt, catalogFor, editsPrompt, kitCatalog, loadCore, RESEARCH_MODE, repairPrompt, wiresShape } from './prompt.js';
 import { kitMetadata, resolveKit } from './component-kits.js';
-import { addMetric, localFeatureDir, playoutHome, readProject, readRecord, saveRecord } from './store.js';
+import { addMetric, localFeatureDir, playoutHome, readProject, readRecord, recordRevision, saveRecord } from './store.js';
 import { workspace } from './folders.js';
 
 export const RECORD_STAGES = ['ground', 'research', 'facts', 'decisions', 'layout', 'plan'];
@@ -75,10 +75,12 @@ const unwrap = (result) => (result?.record ? result : { record: result, log: nul
 
 /** Applies one operation to the record as it is on disk now, so changes made meanwhile are kept. */
 export function update(ctx, operation) {
-  const { record, log } = unwrap(operation(readRecord(ctx.projectDir, ctx.featureId)));
-  saveRecord(ctx.projectDir, record, log);
-  ctx.record = record;
-  return record;
+  const read = readRecord(ctx.projectDir, ctx.featureId);
+  const { record, log } = unwrap(operation(read));
+  // Saved only if the file is still what was read: an edit made outside in between is kept, and this one refused.
+  const saved = saveRecord(ctx.projectDir, record, log, { base: recordRevision(read) });
+  ctx.record = saved;
+  return saved;
 }
 
 // ---------- one shaped reply ----------

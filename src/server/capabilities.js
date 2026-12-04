@@ -17,7 +17,7 @@ import { resolveKitByKind } from './component-kits.js';
 import { registerHttpPackage, unregisterHttpPackage } from './http.js';
 import { registerExportHook, unregisterExportHook } from './pipeline.js';
 import { registerPromptHook, unregisterPromptHook } from './prompt.js';
-import { listFeatures, readRecord } from './store.js';
+import { listFeatures, readRecord, recordRevision } from './store.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const SURFACE_DIR = path.join(ROOT, 'kits', 'surfaces');
@@ -125,7 +125,7 @@ function keepRoute({ person, params, body }, helpers) {
     throw error;
   }
   if (kept.created) {
-    helpers.saveRecord(dir, kept.record, kept.log);
+    kept.record = helpers.saveRecord(dir, kept.record, kept.log, { base: recordRevision(record) });
     helpers.announce(dir, p, f, person.name);
   }
   return { proposal: kept.proposal, created: kept.created, record: kept.record, fingerprint: recordFingerprint(kept.record) };
