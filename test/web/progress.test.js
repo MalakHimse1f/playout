@@ -80,3 +80,10 @@ test('run again is offered where the same run can be started, and builds what it
   record.orders.form = { state: 'held', by: 'Lane' };
   assert.deepEqual(sameBuild({}, [plan], record), ['history']);
 });
+
+test('a change to a drawing reads in plain words in the job strip, not by its stage name', () => {
+  assert.equal(words({ kind: 'redraw', stage: 'redraw', state: 'running' }).title, 'Changing the drawing');
+  assert.equal(words({ kind: 'redraw', stage: 'redraw', state: 'done' }).title, 'Drawing changed');
+  assert.equal(words({ kind: 'redraw', stage: 'redraw', state: 'stopped' }).title, 'Drawing change stopped');
+  assert.equal(words({ kind: 'redraw', stage: 'redraw', state: 'failed', error: 'no reply' }).title, 'Drawing change failed');
+});

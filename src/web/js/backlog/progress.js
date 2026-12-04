@@ -126,7 +126,9 @@ export function cleanupWords(result, keyOf = (id) => id) {
 // ---------- the job strip's words ----------
 
 const STAGES = { ground: 'Ground', research: 'Research', facts: 'Facts', decisions: 'Decisions', layout: 'Layout', plan: 'Plan', export: 'Export', speckit: 'Spec Kit' };
-const KINDS = { build: 'Build', review: 'Review', ask: 'Ask', draft: 'Draft', setup: 'Set-up' };
+const KINDS = { build: 'Build', review: 'Review', ask: 'Ask', draft: 'Draft', setup: 'Set-up', redraw: 'Changing the drawing' };
+// how a kind reads once it has ended, where '<kind> done' would not
+const ENDED = { redraw: { done: 'Drawing changed', stopped: 'Drawing change stopped', failed: 'Drawing change failed' } };
 const DOING = { compare: 'Comparing', reviewer: 'Reviewing agent', fix: 'Fix round' };
 
 const stageName = (stage) => STAGES[stage] ?? stage ?? 'Agent';
@@ -173,7 +175,7 @@ export function stripWords(job, reply, keyOf = (id) => id) {
       return { title: 'Build done', what: !result?.built ? '' : result.built.length ? keys(result.built) : 'nothing to build', agent: false, line: null };
     }
     if (job.kind === 'review') return { title: 'Review done', what: result?.checks ? checkWords(result.checks) : '', agent: false, line: null };
-    if (kind) return { title: `${kind} done`, what: '', agent: false, line: null };
+    if (kind) return { title: ENDED[job.kind]?.done ?? `${kind} done`, what: '', agent: false, line: null };
     const ran = [...new Set((job.entries ?? []).map((e) => e.stage))].filter((s) => planned.includes(s));
     const names = ran.length > 1 ? `${stageName(ran[0])} to ${stageName(ran.at(-1))}` : ran.length || planned.length < 2 ? stageName(ran[0] ?? planned[0] ?? job.stage) : 'Run';
     const waiting = /^stopping before (\w+)/.exec((job.lines ?? []).findLast((l) => l.startsWith('stopping before ')) ?? '');
@@ -188,7 +190,7 @@ export function stripWords(job, reply, keyOf = (id) => id) {
   }[job.kind] ?? 'Stopped before it finished. Nothing it had not finished was kept.';
   const error = job.error || 'The agent stopped without saying why.';
   return {
-    title: `${name} ${failed ? 'failed' : 'stopped'}`,
+    title: ENDED[job.kind]?.[failed ? 'failed' : 'stopped'] ?? `${name} ${failed ? 'failed' : 'stopped'}`,
     what: job.kind === 'build' && failed ? keys(reply?.result?.stopped?.orders ?? []) : '',
     agent: false,
     line: !failed ? stopped : job.kind === 'build' ? keyed(error, keyOf) : sentence(error),
