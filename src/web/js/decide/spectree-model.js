@@ -18,7 +18,9 @@ function background(view, { mode, factId, picks }) {
     const answer = fact.answers.find((a) => a.id === shown);
     return {
       key: `f:${fact.id}`, id: fact.id, label: KIND[fact.kind] ?? fact.kind, question: fact.q,
-      text: answer?.label ?? 'Not answered', state, assumed: entry?.state === 'assumed',
+      // The Platforms fact reads as the devices this feature ships to, however they were chosen.
+      text: (fact.kind === 'platforms' && view.devices?.length ? view.devices.join(', ') : answer?.label) ?? 'Not answered',
+      state, assumed: entry?.state === 'assumed',
       cur: mode === 'facts' && factId === fact.id,
     };
   });

@@ -160,6 +160,8 @@ test('a gap opens one child, twice reported; the parent release is untouched and
   assert.equal(R.briefMode(child), 'single');
   assert.equal(child.brief.size, 'fix');
   assert.deepEqual(R.briefOrigin(child), { feature: f, version: JSON.parse(parentBefore).handoff.version, order: 'history' });
+  // The gap ships where its parent ships: the fixture's platforms fact keeps the iPhone only.
+  assert.deepEqual(child.targets, ['iphone']);
 
   // The parent release is unchanged: same record bytes (beyond the visitor's comment), same spec version.
   assert.equal(fs.readFileSync(parentFile, 'utf8'), afterComment);

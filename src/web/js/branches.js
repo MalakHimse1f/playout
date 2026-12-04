@@ -246,7 +246,7 @@ const changeLabels = { added: 'New step', reopened: 'Needs a new choice', given:
 function stepCard(step, record, settings, change, active, main) {
   const { decision, option, slice1, slice2 } = step;
   const unit = settings?.unit;
-  const { target, state } = drawnIn(decision, settings);
+  const { target, state } = drawnIn(decision, settings, record);
   const thumb = option?.wire ? frameEl(target, state, option.wire, { height: 59, maxWidth: 36, under: underFor(record, option.wire.over, { target, state }, settings) }) : icon('doc');
   return h('div.br-card.br-solid', { class: { on: active }, data: { main } },
     h('span.br-thumb', { attrs: { 'aria-hidden': 'true' } }, thumb),

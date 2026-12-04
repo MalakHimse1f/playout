@@ -1,15 +1,20 @@
 // Drawing for Decide and Scope: an option's wireframe in its real device frame (through /core/wire.js),
 // orthogonal wires between cards, and the arrival motion of the play-out.
 
+import { effects } from '/core/record.js';
+import { featureTargets } from '/core/targets.js';
 import { renderFrame, frameSize } from '/core/wire.js';
 import { underIn } from '../spec/mock-model.js';
 import { h, motion, reducedMotion } from '../ui.js';
 
-/** Where a decision's wireframes are drawn: its `drawn_in`, else the project's first target and its first state. */
-export function drawnIn(decision, settings) {
+/**
+ * Where a decision's wireframes are drawn: its `drawn_in`, else the first device this feature ships to (`record`)
+ * and its first state, as the decisions were told. Without a record, the project's first target.
+ */
+export function drawnIn(decision, settings, record = null) {
   const [t, s] = String(decision?.drawn_in ?? '').split('/');
   if (t && s) return { target: t, state: s };
-  const first = settings?.targets?.[0];
+  const first = (record && settings?.targets?.length ? featureTargets(record, settings, effects)[0] : null) ?? settings?.targets?.[0];
   if (!first) return { target: 'iphone', state: 'portrait' };
   const id = typeof first === 'string' ? first : first.id;
   const states = typeof first === 'string' ? [] : first.states ?? [];

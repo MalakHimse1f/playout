@@ -12,6 +12,17 @@
 .pj-ta::placeholder { color: var(--t3); }
 .pj-size { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .pj-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the devices the new feature ships to: every one of the project's, until the person leaves one out */
+.pj-ships { display: flex; flex-direction: column; gap: 7px; padding: 10px 12px 12px; border-top: 1px solid var(--hair); }
+.pj-ships[hidden] { display: none; }
+.pj-ships-h { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; }
+.pj-ships-k { font: 500 var(--fs-2xs)/1.2 var(--mono); color: var(--t2); }
+.pj-ships-m { min-width: 0; font-size: var(--fs-xs); line-height: 1.35; color: var(--t3); }
+.pj-devs { display: flex; flex-wrap: wrap; gap: 6px; }
+.pj-devs .tp-dev { max-width: 100%; }
+.pj-devs .tp-dev.on { background: var(--f1); }
+.pj-devs .tp-dn { min-width: 0; }
+.pj-devs .tp-dn b, .pj-devs .tp-dn small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .pj-lh { display: flex; align-items: baseline; gap: 10px; margin: 6px 2px -10px; }
 .pj-lh h2 { font-size: var(--fs-l); font-weight: 600; letter-spacing: -.015em; }

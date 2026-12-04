@@ -108,8 +108,9 @@ export const api = {
   applySetup: (p, changes, options) => post(`${P(p)}/setup/apply`, { changes, ...options }),
 
   // features
-  createFeature: (p, { brief, title, size, mode, origin, requestId }) => post(`${P(p)}/features`, {
+  createFeature: (p, { brief, title, size, mode, origin, targets, requestId }) => post(`${P(p)}/features`, {
     brief,
+    ...(targets?.length ? { targets } : {}),
     ...(title ? { title } : {}),
     ...(size ? { size } : {}),
     ...(mode ? { mode } : {}),

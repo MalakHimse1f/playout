@@ -34,7 +34,7 @@ export function decideDrawings(ctx, host, list) {
       const option = decision?.options.find((o) => o.id === el.closest('.dc-opt').dataset.o);
       if (!option) return [];
       const ref = `${decision.id}/${option.id}`;
-      const { target, state } = drawnIn(decision, project?.settings ?? {});
+      const { target, state } = drawnIn(decision, project?.settings ?? {}, view.record);
       return [{ el, on: { kind: 'option', ref }, target, state, wire: option.wire, about: `${decision.title}: ${option.name}`, holds: (c) => !c.pin.at && c.on.kind === 'option' && c.on.ref === ref }];
     });
 

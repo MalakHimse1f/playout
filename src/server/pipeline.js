@@ -30,14 +30,24 @@ const standInActor = () => actor('auto', 'product');
 const MAX_CHOICES = 200;
 const MAX_CUT_ROUNDS = 20;
 
-/** `who` is `{ by, seat }`: the person who asked, when one did. */
-export async function createFeature(projectDir, { brief, title, id, size = 'feature', mode, origin, who = { by: 'playout', seat: 'product' }, deps } = {}) {
+/**
+ * `who` is `{ by, seat }`: the person who asked, when one did. `targets`, when given, are the project targets this
+ * feature ships to, chosen before any agent works on it; left out, the feature starts with every one.
+ */
+export async function createFeature(projectDir, { brief, title, id, size = 'feature', mode, origin, targets, who = { by: 'playout', seat: 'product' }, deps } = {}) {
   if (!brief?.trim()) throw new Error('a feature needs a brief');
   const core = await useCore({ deps });
   title ||= briefTitle(brief);
   if (id && fs.existsSync(featureDir(projectDir, id))) throw new Error(`feature "${id}" exists already: choose another --id`);
-  const { record, log } = core.newRecord({ id: id || freeFeatureId(projectDir, title), title, brief, size, mode: mode ?? (size === 'fix' ? modeFor(size) : undefined), origin, ...actor(who.by, who.seat) });
+  const made = core.newRecord({ id: id || freeFeatureId(projectDir, title), title, brief, size, mode: mode ?? (size === 'fix' ? modeFor(size) : undefined), origin, ...actor(who.by, who.seat) });
+  let record = made.record;
+  const log = [made.log];
   const project = readProject(projectDir);
+  if (targets !== undefined && project.settings.targets?.length) {
+    const chosen = core.startTargets(record, targets, actor(who.by, who.seat), project.settings);
+    record = chosen.record;
+    log.push(chosen.log);
+  }
   record.kitPin = kitReference(resolveKit(project, null, { forNew: true }));
   const pins = projectKitPins(project);
   if (Object.keys(pins).length) record.kitPins = pins;

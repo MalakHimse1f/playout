@@ -7,6 +7,7 @@ import {
   GAP_CAUSES, gapCause, gapChildBody, gapChildView, gapRequest, isGapChildOf, isSingle, registerSingleSliceCore,
   singleShape, unregisterSingleSliceCore, useFullPath,
 } from '../core/single-slice.js';
+import { featureTargetIds } from '../core/targets.js';
 import { createFeature } from './pipeline.js';
 import { registerHttpPackage, unregisterHttpPackage } from './http.js';
 import { registerPromptHook, unregisterPromptHook } from './prompt.js';
@@ -38,7 +39,7 @@ async function openGap({ person, params, body }, helpers) {
   if (!cause) throw helpers.bad(`"cause" is one of: ${GAP_CAUSES.map((c) => c.id).join(', ')}.`);
   if (!cause.creates) throw helpers.bad(NOT_A_SLICE[cause.id]);
   const dir = helpers.projectDirOf(params.p);
-  helpers.projectOf(dir);
+  const project = helpers.projectOf(dir);
   const featureId = helpers.featureOf(dir, params.f);
   const parent = helpers.readRecord(dir, featureId);
   if (!parent.handoff?.released && !parent.handoff?.accepted) {
@@ -57,7 +58,9 @@ async function openGap({ person, params, body }, helpers) {
   const check = helpers.checkBaseAndRequest({ dir, scope: 'project', requestId: request.requestId, payload });
   if (check.duplicate) return check.response;
 
-  const childBody = gapChildBody(parent, request.order, request.state);
+  // The gap ships where its parent ships: a web-only feature's gap is web only too.
+  const parentTargets = featureTargetIds(parent, project?.settings ?? {}, R.effects);
+  const childBody = { ...gapChildBody(parent, request.order, request.state), ...(parentTargets.length ? { targets: parentTargets } : {}) };
   let child;
   let existed = false;
   try {

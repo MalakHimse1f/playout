@@ -104,7 +104,7 @@ export function platformsSection(ctx) {
           h('div.pf-add', rest.map((d) => h('button.pf-addb', {
             type: 'button', data: { k: `add-${d.id}` },
             onclick: () => { draft().set(['targets', d.id], { id: d.id, states: firstStates(d) }); },
-          }, outline(d.id, firstStates(d)[0], { height: 44, width: 64 }), h('span', h('b', d.name), h('small', plural(d.states.length, 'state'))), icon('plus')))),
+          }, outline(d.id, firstStates(d)[0], { height: 44, width: 64 }), h('span', h('b', d.name), h('small', plural(d.states.length, 'pose'))), icon('plus')))),
         ] : null,
       note('Outlines are the device kit’s own, at each state’s real proportions. Surface kits are managed in Kits.', 'device'));
   }

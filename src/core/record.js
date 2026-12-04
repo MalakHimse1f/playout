@@ -866,6 +866,32 @@ export const measure = (record) => effects(record).find((e) => e.t === 'measure'
 /** The target states this feature ships to, after per-feature target picks or `targets` effects. */
 export const targetStates = (record, project) => featureTargetStates(record, project, effects);
 
+/**
+ * The layout as this feature ships it: only the poses of its own devices. Leaving a device out keeps its drawings
+ * in the record, so switching it back brings them back, but nothing a person or an agent reads from the layout
+ * names it meanwhile. A kept pose drawn `same_as` a pose that is left out takes that drawing as its own.
+ * The layout itself when the project names no targets, or when nothing is left out.
+ */
+export function shippedLayout(record, project) {
+  const layout = record?.stage?.layout;
+  if (!layout || !project?.targets?.length) return layout;
+  const keep = new Set(targetStates(record, project).map(({ target, state }) => `${target}/${state}`));
+  const key = (pose) => `${pose.target}/${pose.state}`;
+  if (layout.screens.every((screen) => screen.states.every((pose) => keep.has(key(pose))))) return layout;
+  return {
+    ...layout,
+    screens: layout.screens.map((screen) => ({
+      ...screen,
+      states: screen.states.filter((pose) => keep.has(key(pose))).map((pose) => {
+        if (!pose.same_as || keep.has(pose.same_as)) return pose;
+        const drawn = screen.states.find((other) => other.screen && key(other) === pose.same_as)?.screen;
+        const { same_as: _, ...rest } = pose;
+        return drawn ? { ...rest, screen: drawn } : rest;
+      }),
+    })),
+  };
+}
+
 function usedNodes(record) {
   if (record.stage.layout) return new Set(record.stage.layout.parts.map((p) => p.node));
   const wires = scenarios(record, 1).filter((s) => s.option)
@@ -1475,6 +1501,8 @@ export function deferFact(record, factId, who) {
 }
 
 export const setTargets = (record, targetIds, who, project) => setTargetsOp(record, targetIds, who, project, { effectsFn: effects, refuse });
+/** The targets a new feature starts with, chosen with its brief before any agent works on it. */
+export const startTargets = (record, targetIds, who, project) => setTargetsOp(record, targetIds, who, project, { effectsFn: effects, refuse, starting: true });
 export const requestTarget = (record, targetId, who, project) => requestTargetOp(record, targetId, who, project, { refuse });
 
 const DIRECT = ['product', 'agent'];

@@ -154,7 +154,7 @@ export default {
       size.title = { feature: 'A feature: a path of decisions', improvement: 'An improvement to something that exists', fix: 'A fix: one scenario, no ceremony' }[record.brief?.size] ?? '';
       const first = (s.feature?.log ?? []).find((e) => e.op === 'new') ?? null;
       by.textContent = [first?.by, first?.by ? seatName(first.seat).toLowerCase() : '', record.created ? relTime(record.created) : ''].filter(Boolean).join(', ');
-      const picker = briefTargetPicker({ record, settings: s.project?.settings ?? {}, actions, readOnly: s.me?.seat === 'agent' });
+      const picker = briefTargetPicker({ record, settings: s.project?.settings ?? {}, actions, seat: s.me?.seat });
       clear(targetsSlot, picker);
       footing.hidden = !s.view.has.ground;
       if (s.view.has.ground) clear(footing, h('span.bf-ft-k', 'How the project is known'), h('p', s.view.footing));

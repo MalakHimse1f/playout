@@ -22,6 +22,7 @@ import { clear, dialog, enter, footingTag, h, icon, keys, plural, popover, reduc
 import { isOwnTemplate, templateName } from './common.js';
 
 const THUMB = 132;                 // height of a wireframe thumbnail, px
+const THUMB_W = 200;               // and its widest: a laptop or desktop browser is narrowed to fit, never cut off
 const shownOn = new Map();         // feature id → the target state thumbnails are drawn in
 
 const FOOTINGS = ['read', 'stated', 'assumed'];
@@ -199,12 +200,13 @@ export default {
       return all.find((c) => c.key === shownOn.get(frame.featureId)) ?? all[0] ?? null;
     };
 
-    function thumb(entry, col, caption = true) {
+    function thumb(entry, col, caption = true, wide = THUMB_W) {
       const size = sizeOf(col);
+      const scale = Math.min(THUMB / size.h, wide / size.w);
       return h('button.sp-thumb', {
         type: 'button', title: `Open ${entry.name} on ${col.name} in Layout`, attrs: { 'aria-label': `${entry.name} on ${col.name}. Open it in Layout` },
         onclick: () => jump(frame, 'layout', { screen: entry.id, state: col.key }),
-      }, drawn(layoutNow(), entry, col, THUMB / size.h), caption ? h('span', entry.name) : null);
+      }, drawn(layoutNow(), entry, col, scale), caption ? h('span', entry.name) : null);
     }
 
     /** The state a scenario was drawn in, when its decision names one (a scenario of a wide state) and it ships. */
@@ -330,7 +332,7 @@ export default {
       }
       // when every screen is drawn for the same states, that line is said once
       const shared = found.length > 1 && found.every((x) => x.states === found[0].states) ? found[0].states : null;
-      const cards = found.map(({ entry, states }) => h('li', thumb(entry, col, false), h('b', entry.name), h('code', { title: entry.route }, entry.route), shared ? null : h('small', states)));
+      const cards = found.map(({ entry, states }) => h('li', thumb(entry, col, false, 132), h('b', entry.name), h('code', { title: entry.route }, entry.route), shared ? null : h('small', states)));
       const others = section.blocks.filter((b) => b.t !== 'list').map((b) => (b.t === 'table'
         ? h('div.sp-parts', tableBlock(b, (value) => (FOOTINGS.includes(value) ? footingTag(value) : inline(value))))
         : block(b)));

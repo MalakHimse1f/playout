@@ -7,6 +7,7 @@
 import * as C from '/core/capabilities.js';
 import * as R from '/core/record.js';
 import { formatOptionSize, isAgentTime } from '/core/sizing.js';
+import { featureTargets, projectTargets } from '/core/targets.js';
 import { api, jobId } from './api.js';
 import { agentPicker, agentWords } from './assist/agent.js';
 import { questionsFor } from './assist/questions.js';
@@ -169,8 +170,11 @@ async function send(key, question, about) {
 // ---------- the questions worth asking about each kind of thing ----------
 
 function smallest() {
-  const { project, kits } = getState();
-  const target = project?.settings?.targets?.at(-1);
+  const { project, kits, view } = getState();
+  const settings = project?.settings;
+  // The open feature's own devices: a question is never suggested for one it leaves out.
+  const shipped = view?.record && projectTargets(settings).length ? featureTargets(view.record, settings, R.effects) : projectTargets(settings);
+  const target = shipped.at(-1);
   const device = kits?.devices?.find((d) => d.id === target?.id);
   const state = device?.states.find((s) => s.id === target?.states?.at(-1));
   return device ? `${device.name}${state && device.states.length > 1 ? `, ${state.label.toLowerCase()}` : ''}` : 'the smallest screen';

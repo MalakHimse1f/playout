@@ -1,6 +1,7 @@
 // Where a feature's pictures go, and the file that tells the project's screenshot command what to take.
 import path from 'node:path';
 
+import { shippedLayout } from '../core/record.js';
 import { kitMetadata, resolveKit } from './component-kits.js';
 import { now } from './stage.js';
 import { featureDir, writeJson } from './store.js';
@@ -36,7 +37,7 @@ export const fromRepo = (ctx, file) => path.relative(ctx.project.repoDir ?? ctx.
  * build-shots/<name>/, apart from the review's.
  */
 export function writeScreensManifest(ctx, { screens, name } = {}) {
-  const layout = ctx.record.stage.layout;
+  const layout = shippedLayout(ctx.record, ctx.project.settings);
   const { out, shots, buildShots } = folders(ctx);
   const into = name ? path.join(buildShots, name) : shots;
   const file = path.join(out, name ? `screens-${name}.json` : 'screens.json');

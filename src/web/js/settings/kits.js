@@ -94,7 +94,7 @@ export function kitsSection(ctx) {
         const ov = overlays[t.id];
         return h('li',
           h('b', ov?.name || t.name, ov ? h('i.tag', 'overlay') : null),
-          h('span', plural(t.states.length, 'state')),
+          h('span', plural(t.states.length, 'pose')),
           h('span.kt-src', `${n('published')} published · ${n('derived')} derived · ${n('estimate')} estimated`),
           disclosure({ key: `kt-f-${t.id}`, cls: 'kt-nums', summary: 'Numbers',
             body: () => h('dl', facts.flatMap((f) => [h('dt', f.label), h('dd', `${f.v}${f.unit ? ` ${f.unit}` : ''}`, h(`i.ft.${f.src === 'published' ? 'read' : f.src === 'derived' ? 'stated' : 'assumed'}`, f.src))])) }));

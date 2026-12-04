@@ -142,6 +142,9 @@ setOrderState(record, orderId, state, who, question?)
 
 // derived (never stored)
 effects(record)                                  // every effect of confirmed answers and chosen options
+shippedLayout(record, project)                   // the layout with only the poses of the feature's own devices: what the
+                                                 // spec, work orders, screenshots and every agent read. A left-out device's
+                                                 // drawings stay in the record and come back when it is switched on again
 path(record)                                     // decisions that apply, in order, after needs / adds / drops
 given(record, decision)                          // the Given after `given` effects
 optionView(record, decision, option)             // { cost, ruledOut: null | why, needsSignoff: [flags], chosen, proposed }
@@ -232,7 +235,9 @@ runStage(ctx, stageName)       // prompt → runAgent → parse → validate →
                                // A first reply that fails its checks is kept as `features/<id>/replies/<step>.txt`, the last one per step.
 // pipeline.js
 runPipeline(ctx, { from, to, auto })    // auto: confirm proposed answers, choose proposed options, apply fitCut
-createFeature(projectDir, { brief, title, id, size, who })   // who = { by, seat }: logged as the creator; default Playout itself
+createFeature(projectDir, { brief, title, id, size, targets, who })   // who = { by, seat }: logged as the creator; default Playout itself
+                                                 // targets: the project targets the feature ships to, chosen with the brief
+                                                 // (logged as `set-targets`); left out, it starts with every one
 // build.js
 runBuild(ctx, { orders, standIn, crew })   // work orders → agents with tools:'write' in the repository. mode: 'per-order' | 'waves' | 'single'; group: n takes n orders of the schedule in a row per call
                                // crew: { lead, at_once, builders: [{ provider, model?, effort?, use }] }. With builders the lead's one
@@ -392,7 +397,7 @@ POST /api/projects/:p/setup/apply             { changes } → project           
                                               A proposed template comes first in `changes`. `apply` takes the same
                                               objects (`why` may be left out); 409 when a template is no longer `before`
 
-POST /api/projects/:p/features                { brief, title?, size? } → { record }
+POST /api/projects/:p/features                { brief, title?, size?, targets? } → { record }   400 a target the project does not ship to
 GET  /api/projects/:p/features/:f             { record, log: [last 200 entries], files: [review.json and metrics.json when there,
                                                 then the names in out/ (out/builds.json is the build replies), shots/, compare/],
                                                 jobs: [running jobs of this feature: RunningJob], problem? }

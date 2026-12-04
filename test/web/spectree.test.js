@@ -127,3 +127,12 @@ test('before the decisions are drawn there is only the Background', () => {
   assert.deepEqual([tree.drawn, tree.items.length, tree.total], [false, 0, 0]);
   assert.equal(tree.background.lines.length, 4);
 });
+
+test('the Platforms line of the Background names the devices this feature ships to', () => {
+  const record = load();
+  const plain = specTree({ view: viewOf(record), mode: 'facts', factId: 'audience' }).background.lines.find((l) => l.id === 'platforms');
+  const fact = R.allFacts(record).find((f) => f.id === 'platforms');
+  assert.equal(plain.text, fact.answers.find((a) => a.id === record.facts.platforms.answer).label, 'without devices, the answer as written');
+  const chosen = specTree({ view: { ...viewOf(record), devices: ['Web browser'] }, mode: 'facts', factId: 'audience' });
+  assert.equal(chosen.background.lines.find((l) => l.id === 'platforms').text, 'Web browser');
+});

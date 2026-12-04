@@ -158,11 +158,39 @@ export async function serve(t, { deps = {}, ...options } = {}) {
 }
 
 /**
+ * A canned Ask answer, given for the devices the feature ships to: the prompt's `targets` block lists them, and an
+ * answer covers each of them once, in that order. A device the canned answer leaves out copies its first entry.
+ * Takes what a fake agent's script takes for a stage: a value, a list taken one per call, or a function.
+ */
+export function askFor(script) {
+  const fit = (value, opts) => {
+    // A whole agent result carries the answer as its text.
+    if (value?.ok && typeof value.text === 'string' && value.text.startsWith('{')) {
+      return { ...value, text: JSON.stringify(fit(JSON.parse(value.text), opts)) };
+    }
+    if (!value || typeof value !== 'object' || !Array.isArray(value.per_target)) return value;
+    const listed = /^## targets\n(.*)$/m.exec(opts.prompt ?? '')?.[1];
+    if (!listed) return value;
+    const ids = JSON.parse(listed).map((t) => t.id ?? t);
+    const line = (id) => value.per_target.find((x) => x.target === id) ?? { ...value.per_target[0], target: id };
+    return { ...value, per_target: ids.map(line) };
+  };
+  if (script === undefined) return undefined;
+  let calls = 0;
+  return async (opts) => {
+    const next = Array.isArray(script) ? script[Math.min(calls, script.length - 1)] : script;
+    calls++;
+    return fit(typeof next === 'function' ? await next(opts) : next, opts);
+  };
+}
+
+/**
  * A server with one registered project and one feature. `ready` runs the pipeline first, so that the
  * record holds every stage.
  */
 export async function world(t, { ready = false, script = {}, share = false, over, files, deps = {} } = {}) {
-  const feature = await makeFeature(t, { script: { ground, layout, ...interactive, ...script }, over, files });
+  const asks = { ...interactive, ...script };
+  const feature = await makeFeature(t, { script: { ground, layout, ...asks, ask: askFor(asks.ask) }, over, files });
   addProject(feature.dir);
   if (ready) {
     const result = await runPipeline(feature.open(), { auto: true });

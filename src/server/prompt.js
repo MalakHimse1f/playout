@@ -9,6 +9,7 @@ import { componentLine, components, libraryKit, screenComponents } from '../core
 import { kitLabel } from '../core/kit-checks.js';
 import { arrangedWire } from '../core/layout-studio.js';
 import { OPTION_SIZES, OPTION_WEIGHTS, isAgentTime } from '../core/sizing.js';
+import { deviceName, featureTargets, projectTargets } from '../core/targets.js';
 import { resolveWire } from '../core/wire.js';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -52,7 +53,7 @@ async function deviceStates(project, record, core) {
   const { DV } = await import('../../kits/devices/devices.js');
   const kits = deviceKitsFor(project, record);
   return core.targetStates(record, project.settings).map(({ target, state: id }) => {
-    const min_os = project.settings.targets.find((t) => t.id === target)?.min_os;
+    const min_os = projectTargets(project.settings).find((t) => t.id === target)?.min_os;
     const kit = kits[target]?.kit;
     const device = kit ?? DV.targets.find((t) => t.id === target);
     const known = device?.states.some((s) => s.id === id);
@@ -75,6 +76,9 @@ async function deviceStates(project, record, core) {
 
 const pick = (object, keys) => Object.fromEntries(keys.filter((k) => object?.[k] !== undefined).map((k) => [k, object[k]]));
 const each = (list, keys) => (list ?? []).map((item) => pick(item, keys));
+
+/** The layout with only the poses of the devices this feature ships to (see `shippedLayout`). */
+const shipped = (record, project, core) => (need(record, 'layout'), core.shippedLayout(record, project.settings));
 
 function need(record, stage) {
   if (!record.stage[stage]) throw new Error(`this needs the output of "${stage}": run that stage first`);
@@ -237,6 +241,26 @@ const briefBlock = (record) => block(`Brief (size: ${record.brief.size})`, recor
 
 const projectBlocks = (project) => [block('PROJECT.md', project.projectMd), block('Team rules (.playout/AGENTS.md)', project.teamMd)];
 
+/** The targets this feature ships to, as `{ id, states, min_os }`: a person may have left some of the project's out. */
+const targetsOf = (project, record, core) => featureTargets(record, project.settings, core.effects);
+
+/**
+ * When the feature leaves some of the project's devices out, every stage hears it once, plainly: the project files
+ * still name every platform the app ships to.
+ */
+function devicesBlock(project, record, core) {
+  if (!record) return null;
+  const all = projectTargets(project.settings);
+  const on = targetsOf(project, record, core);
+  const off = all.filter((t) => !on.some((x) => x.id === t.id));
+  if (!on.length || !off.length) return null;
+  const names = (list) => list.map((t) => deviceName(t.id)).join(', ');
+  return block('Devices this feature ships to', [
+    `${names(on)}. A person chose these for this feature.`,
+    `The app also ships to ${names(off)}, but this feature does not. Leave ${off.length > 1 ? 'them' : 'it'} out of everything you write for this feature.`,
+  ].join('\n'));
+}
+
 const repoRules = (project) => (project.repoAgentsMd ? block("Repo rules (the repository's AGENTS.md)", project.repoAgentsMd) : null);
 
 const settingsText = (project, drop) => JSON.stringify(Object.fromEntries(Object.entries(project.settings).filter(([k]) => !drop.includes(k))));
@@ -265,13 +289,13 @@ const INPUTS = {
     block('mode', extra.mode ?? RESEARCH_MODE),
   ],
 
-  facts: ({ project, record }) => [
+  facts: ({ project, record, core }) => [
     ...projectBlocks(project),
     briefBlock(record),
     block('ground', groundFacts(record)),
     block('research', researchFacts(record)),
     block('kinds', project.settings.playbook?.facts ?? []),
-    block('targets', project.settings.targets),
+    block('targets', targetsOf(project, record, core)),
   ],
 
   async decisions({ project, record, core, extra }) {
@@ -312,7 +336,7 @@ const INPUTS = {
   },
 
   plan({ project, record, core }) {
-    const layout = need(record, 'layout');
+    const layout = shipped(record, project, core);
     record = { ...record, kitWork: kitMetadata(resolveKit(project, record)) };
     // The planner gets no drawings, only which parts each screen draws and their labels: enough to keep a
     // `done` line from naming something a screen leaves out.
@@ -346,7 +370,7 @@ const INPUTS = {
   },
 
   build({ project, record, core, extra }) {
-    const layout = need(record, 'layout');
+    const layout = shipped(record, project, core);
     const plan = need(record, 'plan');
     record = { ...record, kitWork: kitMetadata(resolveKit(project, record)) };
     const orders = plan.orders.filter((o) => extra.orders.includes(o.id));
@@ -381,7 +405,7 @@ const INPUTS = {
   },
 
   review({ project, record, core, extra }) {
-    const layout = need(record, 'layout');
+    const layout = shipped(record, project, core);
     return [
       ...projectBlocks(project),
       block('scenarios', slice(record, core)),
@@ -403,7 +427,7 @@ const INPUTS = {
     block('ground', groundFacts(record)),
     block('decided', decided(record, core)),
     block('unit', unit(project)),
-    block('targets', project.settings.targets),
+    block('targets', targetsOf(project, record, core)),
     block('mode', extra.mode ?? RESEARCH_MODE),
   ],
 
@@ -413,7 +437,7 @@ const INPUTS = {
     const { kind, ref } = thread.on;
     const decisionId = extra.decisionId ?? (['decision', 'option', 'scope'].includes(kind) ? ref.split('/')[0] : undefined);
     const layoutComment = kind === 'part' || kind === 'screen';
-    const screens = record.stage.layout?.screens.filter((s) => s.id === ref || JSON.stringify(s.states).includes(`"id":"${ref}"`));
+    const screens = (record.stage.layout ? core.shippedLayout(record, project.settings) : null)?.screens.filter((s) => s.id === ref || JSON.stringify(s.states).includes(`"id":"${ref}"`));
     const decision = core.allDecisions(record).find((d) => d.id === decisionId);
     return [
       ...projectBlocks(project),
@@ -488,7 +512,7 @@ export async function buildPrompt(stageName, { project, record, extra = {}, core
       }
     }
   }
-  const prompt = [...(await inputs({ project, record, extra, core })), ...hookBlocks, kit, block('output shape', shape)];
+  const prompt = [devicesBlock(project, record, core), ...(await inputs({ project, record, extra, core })), ...hookBlocks, kit, block('output shape', shape)];
   return { system: system.filter(Boolean).join('\n\n'), prompt: prompt.filter(Boolean).join('\n\n') };
 }
 

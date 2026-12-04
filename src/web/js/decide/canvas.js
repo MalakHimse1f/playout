@@ -41,7 +41,7 @@ export function decisionCanvas(env, decision, { canvas, height = 360, avail = 0,
   const onPath = idx >= 0;
   const chosen = record.choices[decision.id]?.option ?? null;
   const opts = view.options.get(decision.id) ?? [];
-  const where = drawnIn(decision, settings);
+  const where = drawnIn(decision, settings, record);
   const mode = chooseMode(env, decision);
   const slice = safe(() => R.sliceOf(record, decision.id), 1);
   const thin = Boolean(record.thin[decision.id]);
