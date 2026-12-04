@@ -1852,6 +1852,22 @@ function requeue(record, except) {
   }
 }
 
+/**
+ * Puts one order back to a state it had before (`entry`, as kept in record.orders), and withdraws the question
+ * comment `commentId` if it is still open. For undoing what an outside agent reported (core/updates.js).
+ */
+export function restoreOrder(record, orderId, entry, who, op, args, commentId = null) {
+  if (!planOrders(record).some((o) => o.id === orderId)) refuse(`There is no work order "${orderId}".`);
+  return operate(record, who, op, args, (next) => {
+    const before = next.orders[orderId]?.state ?? 'draft';
+    const open = commentId ? next.comments.find((c) => c.id === commentId && c.state === 'open') : null;
+    if (open) close(next, open, 'withdrawn', who);
+    next.orders[orderId] = structuredClone(entry);
+    requeue(next, orderId);
+    return before;
+  });
+}
+
 /** Pass `project`: the whole ready check, allowance and required states included, must pass. */
 export function handOff(record, who, project) {
   requireSeat(who, ['product'], 'Product hands off.');

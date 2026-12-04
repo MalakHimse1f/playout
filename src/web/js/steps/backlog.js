@@ -2,14 +2,15 @@
 // selected order on the right, and two pages of measurement: what the review found and what it all cost.
 // Left: views. Center: the list, Review, or Runs and cost. Right: the slice, one order, or the page's summary.
 
-import { renderBacklog, renderOrder } from '/core/render.js';
+import { renderBacklog } from '/core/render.js';
 import { skeleton, stateBlock } from '../chrome.js';
 import { disclosure } from '../controls.js';
 import { compose, threadSections } from '../decide/threads.js';
 import { clear, clock, enter, h, icon, keys, plural, toast } from '../ui.js';
 import { agentsState } from './common.js';
-import { accept, confirmBuild, confirmReview, copyText, exportFiles, gates, handOff, isOwner, kbd, planAgain, setInflight, setOrder } from '../backlog/commands.js';
+import { accept, confirmBuild, confirmReview, exportFiles, gates, handOff, isOwner, kbd, planAgain, setInflight, setOrder } from '../backlog/commands.js';
 import { featureFiles, recall, remember } from '../backlog/files.js';
+import { copyItem } from '../backlog/handoff.js';
 import { tally } from '../backlog/progress.js';
 import { backlogList, viewButton } from '../backlog/list.js';
 import { liveJobs } from '../backlog/live.js';
@@ -93,6 +94,7 @@ export default {
       onView: (id) => showView(id),
       onClearPick: () => { picked.clear(); render(); },
       onBuildPicked: () => { const set = buildSet(model, [...picked]); build(set.orders.map((x) => x.id), set); },
+      onCopy: (what, label) => copy(what, label),
     });
     const strip = planStrip({
       onSelect: (id) => open(id, { reveal: true }),
@@ -186,39 +188,28 @@ export default {
         drawer.open({
           title, sub: path, body: h('pre.bl-md', text),
           foot: [
-            h('button.btn.pri', { type: 'button', onclick: () => copyText(text, `Copied ${item.key}.`) }, 'Copy'),
             h('a.btn', { href: files.url(path), target: '_blank', rel: 'noopener' }, 'Open in a tab'),
+            h('button.btn.pri', { type: 'button', onclick: () => copy({ order: item.id }, item.key) }, 'Copy'),
           ],
         });
       } catch (error) {
         drawer.open({ title, sub: path, body: stateBlock({ title: 'The file could not be read', text: error.message, acts: [h('button.btn.sm', { type: 'button', onclick: () => readOrder(item, path) }, 'Try again')] }) });
       }
     }
-    async function copyOrder(item, path) {
-      try {
-        const text = await files.text(path);
-        if (text == null) throw new Error('The file is gone. Export the files again.');
-        await copyText(text, `Copied ${item.key}.`);
-      } catch (error) {
-        toast(error.message, { quiet: true });
-      }
-    }
 
     const reload = () => files.sync(state.get(), { force: true });
 
-    // ---------- one work order: copied, downloaded with the rest, asked about ----------
-    // Written here from the record, so both are there at any time, exported to the feature folder or not.
+    // ---------- one work order: copied for an agent, downloaded with the rest, asked about ----------
+    // The download is written here from the record. A copy asks the server, which writes the files it points to first.
     const forFiles = () => {
       const s = state.get();
       return { record: s.view.record, settings: { ...s.project.settings, layoutComponents: s.feature.layoutComponents ?? s.project.settings.layoutComponents } };
     };
-    async function copyWorkOrder(item) {
-      try {
-        const { record, settings } = forFiles();
-        await copyText(renderOrder(record, settings, item.id), `Copied ${item.key}.`);
-      } catch (error) {
-        toast(error.message, { quiet: true });
-      }
+    /** One item for any coding agent: what it is, where its files are, where it stands, how to report back. */
+    function copy(what, label) {
+      const now = live.get();
+      const building = now?.kind === 'build' ? [...now.orders].filter(([, st]) => st === 'inflight' || st === 'queued').map(([id]) => id) : [];
+      return copyItem(state.get(), what, { label, building });
     }
     function downloadBacklog() {
       try {
@@ -267,8 +258,8 @@ export default {
         go: (to) => frame.go(to),
         openDecision: frame.openDecision,
         close,
-        build, review, reload, readOrder, copyOrder,
-        copyWorkOrder, downloadBacklog, openThread, ask, comment: commentOnOrder,
+        build, review, reload, readOrder,
+        copy, downloadBacklog, openThread, ask, comment: commentOnOrder,
         handOff: () => handOff(actions, state.get().view),
         accept: () => accept(actions, state.get().view),
         export: async () => { await exportFiles(actions, state.get()); reload(); },
@@ -545,7 +536,7 @@ export default {
       const button = right.querySelector('[data-copy]');
       if (button) { e.preventDefault(); button.click(); }
     }
-    // Enter opens a row, or a bar of the plan. On the one that is open already, it copies the work order.
+    // Enter opens a row, or a bar of the plan. On the one that is open already, it copies it for an agent.
     const again = (e) => {
       if (e.key !== 'Enter' || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
       const at = e.target.closest?.('.bl-r, .bl-bar');

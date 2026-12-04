@@ -7,6 +7,7 @@ import { clear, clock, enter, flip, h, icon, menu, plural, toast } from '../ui.j
 import { GROUPINGS, STATES, VIEWS, amount, groupsOf, num, unitShort, unitWord, viewById, viewCount, whyNotBuild } from './model.js';
 import { checkWords, cleanupSteps, cleanupWords } from './progress.js';
 import { kbd } from './commands.js';
+import { outsideWords, rowCopy } from './handoff.js';
 
 /** The agent on a work order, as a small chip: its mark and its model, the rest in the tooltip. */
 export function agentChip(agent, providers, { live = false } = {}) {
@@ -43,7 +44,7 @@ export function viewButton(model, current, onView, label) {
   return btn;
 }
 
-export function backlogList({ onOpen, onPick, onGroup, onView, onClearPick, onBuildPicked }) {
+export function backlogList({ onOpen, onPick, onGroup, onView, onClearPick, onBuildPicked, onCopy }) {
   const top = h('header.bl-top');
   const banner = h('div.bl-banner-host');
   const bar = h('div.bl-bar-h');
@@ -111,6 +112,7 @@ export function backlogList({ onOpen, onPick, onGroup, onView, onClearPick, onBu
     let under;
     if (item.state === 'question') under = h('span.bl-under.bl-asks', item.question || 'An open question.');
     else if (item.state === 'held' && item.askedUpstream.length) under = h('span.bl-under', `Held behind the question on ${item.askedUpstream.map((id) => model.byId.get(id).key).join(', ')}`);
+    else if (outsideWords(ctx.record, item)) under = h('span.bl-under', outsideWords(ctx.record, item));
     else if (item.gone) under = h('span.bl-under', 'Its scenario is no longer in slice 1');
     else if (!item.scenario) under = h('span.bl-under', 'Enabling work, no scenario of its own');
     else if (item.scenario.kind === 'settled') under = h('span.bl-under', { title: item.scenario.title }, `By convention: ${item.scenario.title}`);
@@ -139,6 +141,7 @@ export function backlogList({ onOpen, onPick, onGroup, onView, onClearPick, onBu
       h('span.bl-est', `${num(item.order.est)} ${u}`),
       h(`span.bl-own${item.person ? '.p' : ''}`, { title: item.person ? `A person first: ${item.personBecause}` : 'A coding agent can take it' }, icon(item.person ? 'seat' : 'agent')),
       h('span.bl-days', { title: `Day ${num(item.start)} to day ${num(item.end)} of the plan, wave ${item.wave}` }, `${num(item.start)}–${num(item.end)}`),
+      rowCopy(item.key, () => onCopy({ order: item.id }, item.key)),
     ];
   }
 
@@ -170,7 +173,8 @@ export function backlogList({ onOpen, onPick, onGroup, onView, onClearPick, onBu
         const el = row(`none:${s.id}`, '.bl-r-x', { scenario: s.id }, () => onOpen(`none:${s.id}`));
         el.classList.toggle('on', ctx.selected === `none:${s.id}`);
         refill(el, [h('span'), glyph('waiting'), h('span.bl-id', 'check'), h('span.bl-t', h('b', s.title), h('span.bl-under', s.then)),
-          h('span.bl-tags', h('span.tag', 'at release')), h('span.bl-by'), h('span.bl-est', `${num(s.cost?.n ?? 0)} ${u}`), h('span'), h('span.bl-days')]);
+          h('span.bl-tags', h('span.tag', 'at release')), h('span.bl-by'), h('span.bl-est', `${num(s.cost?.n ?? 0)} ${u}`), h('span'), h('span.bl-days'),
+          rowCopy('this scenario', () => onCopy({ scenario: s.id }, 'the scenario'))]);
         out.push(el);
       }
     }
@@ -181,7 +185,8 @@ export function backlogList({ onOpen, onPick, onGroup, onView, onClearPick, onBu
         const el = row(`s2:${s.id}`, '.bl-r-x', { scenario: s.id }, () => onOpen(`s2:${s.id}`));
         el.classList.toggle('on', ctx.selected === `s2:${s.id}`);
         refill(el, [h('span'), glyph('held'), h('span.bl-id', 'S2'), h('span.bl-t', h('b', s.title), h('span.bl-under', s.choice ?? s.then)),
-          h('span.bl-tags', h('span.tag', 'already decided')), h('span.bl-by', h('span.dimmer', 'slice 1')), h('span.bl-est', `${num(s.cost?.n ?? 0)} ${u}`), h('span'), h('span.bl-days', 'later')]);
+          h('span.bl-tags', h('span.tag', 'already decided')), h('span.bl-by', h('span.dimmer', 'slice 1')), h('span.bl-est', `${num(s.cost?.n ?? 0)} ${u}`), h('span'), h('span.bl-days', 'later'),
+          rowCopy('this scenario', () => onCopy({ scenario: s.id, later: true }, 'the scenario'))]);
         out.push(el);
       }
     }
@@ -211,7 +216,7 @@ export function backlogList({ onOpen, onPick, onGroup, onView, onClearPick, onBu
         h('div.seg', { attrs: { role: 'group', 'aria-label': 'Group by' } }, GROUPINGS.map((g) => h(`button${ctx.group === g.id ? '.on' : ''}`, {
           type: 'button', attrs: { 'aria-pressed': String(ctx.group === g.id) }, onclick: () => onGroup(g.id),
         }, g.label)))));
-    clear(cols, h('span'), h('span'), h('span', 'ID'), h('span', 'Work order'), h('span.bl-tags', 'Labels'), h('span.bl-by', 'Blocked by'), h('span.bl-est', 'Est.'), h('span.bl-own'), h('span.bl-days', 'Days'));
+    clear(cols, h('span'), h('span'), h('span', 'ID'), h('span', 'Work order'), h('span.bl-tags', 'Labels'), h('span.bl-by', 'Blocked by'), h('span.bl-est', 'Est.'), h('span.bl-own'), h('span.bl-days', 'Days'), h('span.bl-copy-h'));
 
     cols.hidden = notesOnly;
 

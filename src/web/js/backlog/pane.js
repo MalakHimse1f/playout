@@ -13,6 +13,7 @@ import { money, runTotals } from './runs.js';
 import { reviewHeadline } from './review.js';
 import { gapSection } from './gap.js';
 import { historySection, lineReports, reportSection, reportSummary } from './reports.js';
+import { outsideSection } from './handoff.js';
 
 const sec = (d, ...children) => h('div.sec', { style: { '--d': d } }, ...children);
 const bullets = (items, cls = 'bl-ul') => h(`ul.${cls}`, items.map((t) => h('li', t)));
@@ -222,7 +223,6 @@ function orderFile(item, ctx) {
       ? [h('p.bl-path', h('code', path)),
         h('div.bl-act',
           h('button.btn.sm', { type: 'button', onclick: () => ctx.readOrder(item, path) }, icon('doc'), 'Read'),
-          h('button.btn.sm', { type: 'button', onclick: () => ctx.copyOrder(item, path) }, 'Copy'),
           h('a.btn.sm', { href: ctx.files.url(path), target: '_blank', rel: 'noopener' }, 'Open')),
         h('p.bl-after', 'As last written to the feature folder. ', isOwner(ctx.s.me) ? h('button.lk', { type: 'button', onclick: ctx.export }, 'Export the files') : null)]
       : [h('p', 'Not written yet.'), isOwner(ctx.s.me) ? h('div.bl-act', h('button.btn.sm', { type: 'button', onclick: ctx.export }, 'Export the files')) : null]);
@@ -310,6 +310,7 @@ export function orderPane(item, model, ctx) {
     item.comments.length ? sec(1, h('h4', item.comments.length > 1 ? 'Open comments' : 'Open comment'),
       item.comments.map((c) => h('div.bl-cm', h('p', c.text), h('p.bl-after', `${c.author} on ${aboutWords(record, c)} `, h('button.lk', { type: 'button', onclick: () => ctx.openThread(c.id) }, 'Open the thread')))),
       h('p.bl-after', h('button.lk', { type: 'button', onclick: () => ctx.go('spec') }, 'Read it in the spec'))) : null,
+    outsideSection(item, ctx, 1),
     reportSection(item, ctx, 1),
     sec(1, h('h4', 'Scenario'),
       item.scenario ? [
@@ -350,7 +351,7 @@ export function orderPane(item, model, ctx) {
         ? primary('Review the build', ctx.review, gate.review)
         : primary(set.added.length && !why ? `Build with ${set.added.length} it waits for` : 'Build this order', () => ctx.build(set.orders.map((x) => x.id), set), gate.build || why),
       reason(item.stored === 'done' ? gate.review : why ? { text: why } : gate.build, ctx),
-      h('button.btn.wide', { type: 'button', data: { copy: '1' }, onclick: () => ctx.copyWorkOrder(item) }, 'Copy work order', h('kbd', '⏎')),
+      h('button.btn.wide', { type: 'button', data: { copy: '1' }, title: 'For any coding agent: what it is, where to read, where it stands, and how to report back', onclick: () => ctx.copy({ order: item.id }, item.key) }, 'Copy', h('kbd', '⏎')),
       h('div.bl-acts',
         h('button.btn.sm', { type: 'button', title: 'Comment on this work order (C)', onclick: () => ctx.comment(item) }, 'Comment', h('kbd', 'C')),
         owner && item.stored !== 'done' && item.stored !== 'question'
@@ -381,6 +382,7 @@ export function scenarioPane(model, key, ctx) {
       s.choice ? h('p.bl-after', 'Chosen: ', h('b', s.choice), '.') : null,
       h('p.bl-after', `${amount(ctx.s.project.settings, s.cost?.n ?? 0)} of work.`)),
     h('div.sec-act',
+      h('button.btn.wide', { type: 'button', data: { copy: '1' }, title: 'For any coding agent: what it is and where it stands', onclick: () => ctx.copy({ scenario: s.id, ...(later ? { later: true } : {}) }, 'the scenario') }, 'Copy', h('kbd', '⏎')),
       h('button.btn.wide', { type: 'button', onclick: () => ctx.go(later ? 'scope' : 'spec') }, later ? 'Open Scope' : 'Open the spec'),
       h('button.btn.wide.quiet', { type: 'button', onclick: ctx.close }, 'Close')),
   ];
