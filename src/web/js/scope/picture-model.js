@@ -1,5 +1,5 @@
 // Which small mock a Scope card carries: the option it ships, as it was drawn in Decide. `draw` brings the
-// browser-only helpers of decide/draw.js: { drawnIn(decision, settings), underFor(record, screenId) }.
+// browser-only helpers of decide/draw.js: { drawnIn(decision, settings), underFor(record, screenId, on, settings) }.
 
 import { given } from '../../../core/record.js';
 
@@ -45,6 +45,6 @@ export function scopePicture({ record, settings, card, draw }) {
     return { type: 'diagram', key: JSON.stringify([d.id, option.id, diagram]), diagram };
   }
   const { target, state } = draw.drawnIn(d, settings);
-  const under = option.wire.over ? draw.underFor(record, option.wire.over) : null;
+  const under = option.wire.over ? draw.underFor(record, option.wire.over, { target, state }, settings) : null;
   return { type: 'screen', key: JSON.stringify([d.id, option.id, target, state, option.wire, under]), target, state, screen: option.wire, under };
 }

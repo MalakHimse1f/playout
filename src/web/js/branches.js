@@ -247,7 +247,7 @@ function stepCard(step, record, settings, change, active, main) {
   const { decision, option, slice1, slice2 } = step;
   const unit = settings?.unit;
   const { target, state } = drawnIn(decision, settings);
-  const thumb = option?.wire ? frameEl(target, state, option.wire, { height: 59, maxWidth: 36, under: underFor(record, option.wire.over) }) : icon('doc');
+  const thumb = option?.wire ? frameEl(target, state, option.wire, { height: 59, maxWidth: 36, under: underFor(record, option.wire.over, { target, state }, settings) }) : icon('doc');
   return h('div.br-card.br-solid', { class: { on: active }, data: { main } },
     h('span.br-thumb', { attrs: { 'aria-hidden': 'true' } }, thumb),
     h('div.br-card-copy', h('small', decision.title), h('strong', option?.name ?? 'Needs a choice'),

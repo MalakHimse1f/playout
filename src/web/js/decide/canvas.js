@@ -132,7 +132,7 @@ export function decisionCanvas(env, decision, { canvas, height = 360, avail = 0,
 
     let picture;
     if (isScreen && o.wire) {
-      picture = frameEl(where.target, where.state, o.wire, { height, maxWidth: maxW, under: o.wire.over ? underFor(record, o.wire.over) : null });
+      picture = frameEl(where.target, where.state, o.wire, { height, maxWidth: maxW, under: o.wire.over ? underFor(record, o.wire.over, where, settings) : null });
     } else if (isScreen) {
       picture = h('div.dc-sys', h('small', 'No wireframe'), h('p', 'The agent drew nothing for this option.'));
     } else {

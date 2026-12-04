@@ -4,7 +4,7 @@ import test from 'node:test';
 
 import * as R from '../../src/core/record.js';
 import { BEATS, createClock } from '../../src/web/js/spec/mock-clock.js';
-import { fits, mockSteps } from '../../src/web/js/spec/mock-model.js';
+import { fits, mockSteps, underIn } from '../../src/web/js/spec/mock-model.js';
 
 const load = () => JSON.parse(readFileSync(new URL('../core/fixtures/habit-record.json', import.meta.url)));
 const viewOf = (record) => ({ record, has: { decisions: Boolean(record.stage.decisions) }, decisions: R.allDecisions(record), path: R.path(record), scenarios: { 1: R.scenarios(record, 1) } });
@@ -200,4 +200,15 @@ test('a shorter slice keeps the clock on a slide that exists', () => {
   assert.deepEqual([where(clock), clock.at().playing], ['0:given', false]);
   clock.play();
   assert.equal(clock.at().playing, false, 'nothing plays with nothing to show');
+});
+
+test('the screen behind a sheet comes from a drawing that fits the device, whichever decision is listed first', () => {
+  const record = withDuo();
+  const list = record.stage.decisions.decisions;
+  const duo = list.find((d) => d.id === 'open-duo');
+  list.splice(list.indexOf(duo), 1);
+  list.unshift(duo);
+  const behind = underIn(record, duo.screen, PHONE, {}, draw());
+  assert.ok(behind && !behind.panes, 'an iPhone never gets the open Duo panes behind a sheet');
+  assert.deepEqual(underIn(record, duo.screen, OPEN, {}, draw()), chosenWire(record, 'open-duo'));
 });

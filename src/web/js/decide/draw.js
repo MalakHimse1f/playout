@@ -2,7 +2,7 @@
 // orthogonal wires between cards, and the arrival motion of the play-out.
 
 import { renderFrame, frameSize } from '/core/wire.js';
-import { allDecisions } from '/core/record.js';
+import { underIn } from '../spec/mock-model.js';
 import { h, motion, reducedMotion } from '../ui.js';
 
 /** Where a decision's wireframes are drawn: its `drawn_in`, else the project's first target and its first state. */
@@ -17,19 +17,10 @@ export function drawnIn(decision, settings) {
 }
 
 /**
- * The screen a sheet or alert is presented over (`over`), drawn from the decision that lives on that screen:
- * its chosen option, else its proposed one. Null when no decision draws it.
+ * The screen a sheet or alert is presented over (`over`) on the pose `on`, drawn from a decision that lives on
+ * that screen and whose drawing fits there. Null when no decision draws one that fits.
  */
-export function underFor(record, screenId) {
-  if (!screenId) return null;
-  for (const d of allDecisions(record)) {
-    if (d.screen !== screenId) continue;
-    const pick = record.choices[d.id]?.option ?? d.proposed;
-    const o = d.options.find((x) => x.id === pick) ?? d.options[0];
-    if (o?.wire && !o.wire.over) return o.wire;
-  }
-  return null;
-}
+export const underFor = (record, screenId, on, settings) => underIn(record, screenId, on, settings, { drawnIn });
 
 /**
  * A wireframe inside its device frame, as an element. Sized to `height` px, narrowed to `maxWidth`.

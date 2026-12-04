@@ -39,7 +39,7 @@ const picked = (record, d) => {
 };
 
 /** The screen a sheet or alert is presented over, as a decision drew it, when that drawing fits `on`. */
-function underIn(record, screenId, on, settings, draw) {
+export function underIn(record, screenId, on, settings, draw) {
   if (!screenId) return null;
   for (const d of allDecisions(record)) {
     if (d.screen !== screenId) continue;
