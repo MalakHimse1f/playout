@@ -303,7 +303,7 @@ test('work orders are built, all of them or the ones named', async (t) => {
   assert.deepEqual(rest.result.built, ['form']);
   assert.deepEqual(rest.result.skipped, ['streak']);
   assert.equal(rest.events.find((e) => e.entry).entry.stage, 'build');
-  assert.deepEqual(rest.events.find((e) => e.build).build, { steps: [['form']], calls: [1], left: ['streak'] });
+  assert.deepEqual(rest.events.find((e) => e.build).build, { steps: [['form']], calls: [1], left: ['streak'], at_once: 2 });
   assert.deepEqual([rest.events.find((e) => e.entry).orders, one.events.find((e) => e.entry).orders], [['form'], ['history']]);
   record = await readRecord(server, base);
   assert.equal(record.orders.form.state, 'done');
@@ -329,7 +329,7 @@ test('a running build says what was asked, and each of its events says its order
   assert.deepEqual(running.request, { stage: 'build', orders: ['history'] });
   assert.deepEqual(running.events.filter((e) => ['tool', 'text'].includes(e.type)).map((e) => [e.type, e.stage, e.orders]), [['tool', 'build', ['history']], ['text', 'build', ['history']]]);
   const live = await stream.until((events) => events.find((e) => e.event === 'job' && e.data.build), 'the plan of the build');
-  assert.deepEqual([live.data.request, live.data.build], [running.request, { steps: [['history']], calls: [1], left: [] }]);
+  assert.deepEqual([live.data.request, live.data.build], [running.request, { steps: [['history']], calls: [1], left: [], at_once: 2 }]);
 
   stage.release();
   await finished(server, job.id);
