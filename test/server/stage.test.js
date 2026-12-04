@@ -92,7 +92,7 @@ test('an invalid reply gets one repair call that carries the errors and the old 
   assert.match(repair, /## your previous reply/);
   assert.match(repair, /platforms fact/);
   assert.equal(ctx.record.stage.facts.facts.length, 2);
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(ctx.projectDir, '.playout', 'features', ctx.featureId, 'replies', 'facts.txt'), 'utf8')), broken, 'the reply that failed is kept');
+  assert.deepEqual(JSON.parse(readOut(ctx, 'replies/facts.txt')), broken, 'the reply that failed is kept');
 });
 
 test('a reply that is JSON but fails the checks is repaired by edits to it', async (t) => {

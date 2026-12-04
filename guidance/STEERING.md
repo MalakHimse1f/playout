@@ -15,6 +15,11 @@ You are one stage of Playout. A program reads your output, so the output contrac
 5. **Lo-fi only.** Wireframes describe structure and content. No colors, fonts, brand or pixel nudging. In any interface you draw or write, never put a line down the left edge of a row, card, quote or message to mark it. Use a fill, or a border on all four sides.
 6. **The record is fixed, the way there is the team's.** Two files are called AGENTS.md. The *team rules* are `.playout/AGENTS.md`: how this team wants specs made. The *repo rules* are the repository's own `AGENTS.md`: how code is written there. Use the project's unit, words and spec format from `playout.json` and the team rules. The team rules outrank this file where they are more specific, except rules 1 to 4. If they ask for something those rules forbid, keep the rule and say so.
 
+## Project files
+
+- Playout's files change only through Playout. Never edit by hand `BACKLOG.md`, an item's files under `work/`, or anything in `.playout/` (records, logs, `playout.json`, the settings and audit logs). Use the `playout` commands, or the report and update files your prompt describes.
+- A question for a person about a backlog item goes in a new file under that item: `work/<ID>/decisions/D-NN.md`, with the next free number. Write the title, `Status: Open`, the question, the options, a recommendation and an empty `## Answer`. Never answer it yourself.
+
 ## Writing
 
 - Plain words and short sentences. American spelling. No hype, no filler, no em dashes.

@@ -5,6 +5,7 @@ import path from 'node:path';
 
 import { createFeature } from '../../src/server/pipeline.js';
 import { openContext } from '../../src/server/stage.js';
+import { historicalFile } from '../../src/server/store.js';
 
 export function tempDir(t, name = 'playout-test-') {
   const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), name)));
@@ -305,4 +306,5 @@ export async function makeFeature(t, { script, over, files = {}, routing } = {})
   return { dir, id: record.id, agent, sheets, events, deps, open, ctx: open() };
 }
 
-export const readOut = (ctx, name) => fs.readFileSync(path.join(ctx.projectDir, '.playout', 'features', ctx.featureId, name), 'utf8');
+/** A feature's file as Playout reads it: what it keeps on this Mac under $PLAYOUT_HOME, else the repository's. */
+export const readOut = (ctx, name) => fs.readFileSync(historicalFile(ctx.projectDir, ctx.featureId, name), 'utf8');

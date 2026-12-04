@@ -271,7 +271,7 @@ async function reviewPass(ctx, { trigger, rounds, limits, agentOn }) {
 
 function save(ctx, result) {
   stopIfAsked(ctx, 'review');
-  writeJson(path.join(folders(ctx).feature, 'review.json'), result);
+  writeJson(path.join(folders(ctx).local, 'review.json'), result);
   update(ctx, (record) => setVerdicts(record, {
     at: result.at, trigger: result.trigger,
     agent: !result.limits.agent ? 'off' : result.review?.error ? 'failed' : result.review ? 'ran' : 'off',

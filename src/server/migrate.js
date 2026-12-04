@@ -3,10 +3,11 @@
 // files name a known folder's files as "<label>/<relative path>". Opening a version 1 project moves it over once:
 // the move is idempotent, validates every file before it replaces it, and on any error leaves every file as it was.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 import { labelOf, storedFolders } from '../core/folders.js';
-import { readText, withProjectLock, writeFileAtomic } from './store.js';
+import { playoutHome, readText, withProjectLock, writeFileAtomic } from './store.js';
 import { commitMigration } from './settings-log.js';
 
 export const SETTINGS_VERSION = 2;
@@ -116,6 +117,39 @@ export function portableText(text, pairs) {
     }
   }
   return out;
+}
+
+// Secrets as they show up in text an agent or a check wrote: the value goes, what it was stays readable.
+const SECRETS = [
+  [/((?:access[_-]?key|api[_-]?key|password|passwd|token|secret|private[_-]?key|authorization)\s*["']?\s*[=:]\s*["']?)[^\s"',;&]+/gi, '$1[private]'],
+  [/(Bearer\s+)[^\s"']+/g, '$1[private]'],
+  [/-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?(?:-----END [^-]*PRIVATE KEY-----|$)/g, '[private key]'],
+  [/(https?:\/\/)[^/\s@"']+@/g, '$1[private]@'],
+  [/\b(?:sk-[\w-]{16,}|gh[pousr]_\w{16,}|github_pat_\w{16,})/g, '[private]'],
+];
+
+/**
+ * The one cleaner of what goes into a project's canonical files (records, logs, metrics, the audit log): every
+ * string with a known folder's full path written "<label>/<relative path>", the project folder ".", Playout's
+ * home "$PLAYOUT_HOME" and the home folder "~", and secrets cut out. Returns value => cleaned copy.
+ */
+export function sanitizer(dir) {
+  const root = path.resolve(dir);
+  let settings = {};
+  try { settings = JSON.parse(readText(path.join(dot(root), 'playout.json')) ?? '{}') ?? {}; } catch { /* no folders then */ }
+  const pairs = new Map(knownPaths(root, settings, localFolders(root)).map(([full, label]) => [full, label]));
+  for (const [full, label] of [[root, '.'], [playoutHome(), '$PLAYOUT_HOME'], [os.homedir(), '~']]) {
+    if (full !== path.parse(full).root && !pairs.has(full)) pairs.set(full, label);
+  }
+  const sorted = [...pairs].sort((a, b) => b[0].length - a[0].length);
+  const text = (value) => SECRETS.reduce((out, [pattern, to]) => out.replace(pattern, to), portableText(value, sorted));
+  const clean = (value) => {
+    if (typeof value === 'string') return text(value);
+    if (Array.isArray(value)) return value.map(clean);
+    if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, clean(item)]));
+    return value;
+  };
+  return clean;
 }
 
 /** Text of playout.json with only what the move needs changed: "v", and folder paths. Verified by parsing. */

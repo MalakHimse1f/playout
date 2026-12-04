@@ -6,14 +6,15 @@ import { isDeepStrictEqual as equal } from 'node:util';
 import { TEMPLATE_PATH } from '../core/validate.js';
 import { formatSize } from '../core/record.js';
 import { prepareKitChange } from './component-kits.js';
-import { readJson, readText, withProjectLock, writeFileAtomic, writeJson } from './store.js';
-import { localFolders, splitFolders, writeLocalFolders } from './migrate.js';
+import { assertRecordUnchanged, readJson, readText, recordWritten, recoveryFiles, withProjectLock, writeFileAtomic, writeJson } from './store.js';
+import { localFolders, sanitizer, splitFolders, writeLocalFolders } from './migrate.js';
 
 const SETTINGS = 'playout.json';
 const FILES = [SETTINGS, 'PROJECT.md', 'AGENTS.md'];
 const ledger = 'settings-log.jsonl';
 const pending = '.settings-transaction.json';
 const target = (dir, file) => path.join(dir, '.playout', file);
+const staging = (dir) => recoveryFiles(dir, pending)[1];
 const hash = (text) => text === null ? null : createHash('sha256').update(text).digest('hex');
 const json = (value) => JSON.stringify(value, null, 2) + '\n';
 const fail = (status, message) => { throw Object.assign(new Error(message), { name: 'SettingsHistoryError', status }); };
@@ -140,7 +141,11 @@ export function kitDecisions(dir) {
   return journal(dir).events.filter((event) => ['kit-approve', 'kit-changes'].includes(event.op)).map(receipt);
 }
 
-export function appendKitDecision(dir, { op, kit, digest, who, note }) {
+export function appendKitDecision(dir, decision) {
+  return withProjectLock(dir, () => appendKitDecisionLocked(dir, decision));
+}
+
+function appendKitDecisionLocked(dir, { op, kit, digest, who, note }) {
   observed(dir);
   const event = {
     id: randomUUID(), op, kit, digest, at: who.at, by: clean(who.by), seat: who.seat, via: 'kit',
@@ -150,10 +155,15 @@ export function appendKitDecision(dir, { op, kit, digest, who, note }) {
   return receipt(event);
 }
 
+/** Replays an unfinished settings transaction: one left in `.playout/` by an older Playout, then the current one. */
 export function recoverSettings(dir, afterFiles) {
-  const staged = target(dir, pending);
+  const found = recoveryFiles(dir, pending).filter((file) => fs.existsSync(file));
+  if (found.length) withProjectLock(dir, () => found.forEach((staged) => recoverOne(dir, staged, afterFiles)));
+}
+
+function recoverOne(dir, staged, afterFiles) {
   const txn = readJson(staged, null);
-  if (!txn) return;
+  if (!txn) return; // another process finished it first
   const state = txn.event ? journal(dir) : null;
   if (!state?.events.some((event) => event.id === txn.event.id)) {
     for (const [file, text] of txn.files) {
@@ -183,18 +193,27 @@ export function commitMigration(dir, { settings, rewrite, changes, at }) {
   };
   const raw = readText(target(dir, ledger)) ?? '';
   const rewritten = rewrite(raw);
-  writeJson(target(dir, pending), { event, files: [...(rewritten !== raw ? [[ledger, rewritten]] : []), [SETTINGS, settings]] });
+  writeJson(staging(dir), { event, files: [...(rewritten !== raw ? [[ledger, rewritten]] : []), [SETTINGS, settings]] });
   recoverSettings(dir);
 }
 
 export function commitKitTrial(dir, record, entry) {
   if (!/^[a-z0-9][a-z0-9-]*$/.test(record.id)) fail(400, 'A valid feature ID is required.');
+  withProjectLock(dir, () => commitKitTrialLocked(dir, record, entry));
+}
+
+function commitKitTrialLocked(dir, given, logEntry) {
+  const clean = sanitizer(dir);
+  const record = clean(given);
+  const entry = clean(logEntry);
   recoverSettings(dir);
+  assertRecordUnchanged(dir, record.id);
   const recordFile = `features/${record.id}/record.json`;
   const logFile = `features/${record.id}/log.jsonl`;
   const log = readText(target(dir, logFile)) ?? '';
-  writeJson(target(dir, pending), { files: [[recordFile, json(record)], [logFile, log + JSON.stringify(entry) + '\n']] });
+  writeJson(staging(dir), { files: [[recordFile, json(record)], [logFile, log + JSON.stringify(entry) + '\n']] });
   recoverSettings(dir);
+  recordWritten(dir, record.id, json(record));
 }
 
 const readFiles = (dir) => {
@@ -250,7 +269,11 @@ function tracked(events) {
   return result;
 }
 
-function observed(dir, created = false) {
+/**
+ * The settings history as it is now, with any change made outside since the last save logged first. Logging is a
+ * write: it happens inside the project's lock, after looking again, so two processes log one outside change once.
+ */
+function observed(dir, created = false, locked = false) {
   recoverSettings(dir);
   const state = journal(dir);
   const files = readFiles(dir);
@@ -281,6 +304,7 @@ function observed(dir, created = false) {
     if (changes.length) event = { id: randomUUID(), at, by: 'Unknown', seat: 'unknown', via: 'external', changes };
   }
   if (event) {
+    if (!locked) return withProjectLock(dir, () => observed(dir, created, true));
     event.snapshot = was ? tracking(was, current) : current;
     append(dir, event, state);
     state.events.push(event);
@@ -340,7 +364,7 @@ function commitSettingsLocked(dir, state, files, { who, via, proposedBy, why, ev
     ...(state.requestId ? { requestId: state.requestId } : {}), changes,
     snapshot: tracking(state.current, snapshot(new Map([...state.files, ...actual]))),
   };
-  writeJson(target(dir, pending), { event, files: [...pins, ...actual] });
+  writeJson(staging(dir), { event, files: [...pins, ...actual] });
   recoverSettings(dir, afterFiles);
   return receipt(event);
 }

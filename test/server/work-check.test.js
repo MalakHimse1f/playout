@@ -47,6 +47,13 @@ test('the table is read by header with or without Area, and CRLF line endings', 
   assert.ok(result.ok, result.out);
 });
 
+test('a column the format does not name is kept, not reported', (t) => {
+  const backlog = table([['PL-001', 'One', 'Bug', 'Open']]).replace('| Status |\n| --- | --- | --- | --- | --- |', '| Status | Owner |\n| --- | --- | --- | --- | --- | --- |').replace('| Open |', '| Open | Sam |');
+  assert.match(backlog, /\| Owner \|\n.*\n.*\| Sam \|/);
+  const result = check(t, { 'BACKLOG.md': backlog, 'work/PL-001/item.md': bug('PL-001', 'One') });
+  assert.ok(result.ok, result.out);
+});
+
 test('what the format does not allow is reported', (t) => {
   const result = check(t, {
     'BACKLOG.md': table([['PL-001', 'Answered', 'Bug', 'Needs decision'], ['PL-002', 'Open question', 'Bug', 'Open'], ['PL-003', 'Bad choice', 'Bug', 'Open'], ['PL-004', 'Light but started', 'Bug', 'In progress'], ['PL-005', 'Dash', 'Bug', 'Needs decision']]),

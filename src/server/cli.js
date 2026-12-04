@@ -12,7 +12,7 @@ import { createFeature, exportOutputs, runPipeline } from './pipeline.js';
 import { runChecks } from './review.js';
 import { reviewSettings } from '../core/verdicts.js';
 import { actor, openContext, update, useDetect } from './stage.js';
-import { addProject, listProjects, readJson, readText } from './store.js';
+import { addProject, historicalFile, listProjects, readJson, readText } from './store.js';
 
 const USAGE = `Usage: playout <command> [options]
 
@@ -202,15 +202,14 @@ const COMMANDS = {
     const ctx = context(args, values);
     const out = await exportOutputs(ctx);
     const { record, project } = ctx;
-    const artifact = (name) => {
-      const file = path.join(out, name);
-      return fs.existsSync(file) ? file : null;
-    };
+    const artifact = (name, file = path.join(out, name)) => (fs.existsSync(file) ? file : null);
+    // The record copy and the earlier prototype are history, kept on this Mac (or where an older Playout left them).
+    const kept = (name) => artifact(name, historicalFile(ctx.projectDir, ctx.featureId, `out/${name}`));
     const written = Boolean(record.stage.decisions);
-    const artifacts = { record: artifact('record.json'), spec: written ? artifact('spec.md') : null, gherkin: written ? artifact('slice.feature') : null };
+    const artifacts = { record: kept('record.json'), spec: written ? artifact('spec.md') : null, gherkin: written ? artifact('slice.feature') : null };
     if (conceptOf(record)) {
       artifacts.prototype = artifact(path.basename(PROTOTYPE_FILE));
-      artifacts.previousPrototype = artifact(path.basename(PREVIOUS_PROTOTYPE_FILE));
+      artifacts.previousPrototype = kept(path.basename(PREVIOUS_PROTOTYPE_FILE));
     }
     return { ok: true, data: { out, revision: written ? specVersion(record, project.settings) : null, artifacts }, lines: [out] };
   },

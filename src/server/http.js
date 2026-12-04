@@ -39,7 +39,7 @@ import { registerUpdateHook, unregisterUpdateHook } from './updates.js';
 import { allowanceChanged, allowanceProblem as allowanceBasisProblem, commitSettings, inverseSettings, prepareSettingsWrite, readSettingsHistory, safeEvidence, settingsRevision } from './settings-log.js';
 import { HttpError, assertSafeReadQuery, createSessions, isLocalHost, isLoopback, may, requireOwner, requireSeat } from './session.js';
 import { RECORD_STAGES, actor, askForShape, emit, lookupFor, openContext, recordRun, routeFor, runStage, summary, update, useCore, withoutEdits } from './stage.js';
-import { StoreError, addProject, commitTransaction, featureDir, findRequestReceipt, hashRequestPayload, isValidRequestId, listFeatures, listProjects, listTemplates, readProject, readRecord, readText, resolveSafePath, saveRecord, saveRequestReceipt, slugify, templateFile } from './store.js';
+import { StoreError, addProject, commitTransaction, featureDir, findRequestReceipt, hashRequestPayload, isValidRequestId, listFeatures, listProjects, listTemplates, localFeatureDir, projectId, readProject, readRecord, readText, resolveSafePath, saveRecord, saveRequestReceipt, slugify, templateFile } from './store.js';
 
 export const STALE_MESSAGE = 'This changed. Review the latest version.';
 
@@ -120,16 +120,12 @@ const missing = (message) => new HttpError(404, message);
 
 // ---------- projects and features ----------
 
-/** Short, stable, and readable: the folder's name and a hash of where it is. */
 /** How long Playout waits after an outside agent's "done" for more before it reviews them all at once. */
 const OUTSIDE_QUIET_MS = 20_000;
 /** Who starts what Playout starts on its own. */
 const PLAYOUT_PERSON = { id: 'owner', name: 'Playout', seat: 'engineering', role: 'owner' };
 
-export function projectId(dir) {
-  const full = path.resolve(dir);
-  return `${slugify(path.basename(full), 'project')}-${sha(process.platform === 'win32' ? full.toLowerCase() : full).slice(0, 8)}`;
-}
+export { projectId };
 
 function projectDirOf(id) {
   const found = listProjects().find((p) => projectId(p.dir) === id);
@@ -445,22 +441,23 @@ function proposalOf(dir, { template, allowanceEvidence, ...proposal }) {
   return { ...proposal, changes: [{ file: template.path, why: template.why, before, after: template.text }, ...proposal.changes] };
 }
 
+/** A feature's files: the repository's and the ones kept on this Mac under $PLAYOUT_HOME, each path once. */
 function featureFiles(dir, id) {
-  const root = featureDir(dir, id);
-  const found = [];
-  const walk = (relative) => {
+  const roots = [localFeatureDir(dir, id), featureDir(dir, id)];
+  const found = new Set();
+  const walk = (relative) => roots.forEach((root) => {
     const folder = path.join(root, relative);
     if (!fs.existsSync(folder)) return;
     for (const entry of fs.readdirSync(folder, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
-      if (found.length >= LISTED_FILES || entry.name.startsWith('.')) continue;
+      if (found.size >= LISTED_FILES || entry.name.startsWith('.')) continue;
       if (entry.isDirectory()) walk(`${relative}/${entry.name}`);
-      else if (entry.isFile()) found.push(`${relative}/${entry.name}`);
+      else if (entry.isFile()) found.add(`${relative}/${entry.name}`);
     }
-  };
+  });
   // The two results kept at the top of the feature first, so the cap never cuts them.
-  found.push(...FEATURE_RESULTS.filter((name) => fs.existsSync(path.join(root, name))));
+  for (const name of FEATURE_RESULTS) if (roots.some((root) => fs.existsSync(path.join(root, name)))) found.add(name);
   FEATURE_FOLDERS.forEach(walk);
-  return found;
+  return [...found];
 }
 
 function logLines(dir, id) {
@@ -1763,8 +1760,8 @@ function createApp({ share, deps }) {
     featureFile({ params, rest, res }) {
       const dir = projectDirOf(params.p);
       const id = featureOf(dir, params.f);
-      const root = featureDir(dir, id);
-      const file = rest.some((s) => s.startsWith('.')) ? null : fileUnder(root, rest);
+      // A new historical output is under $PLAYOUT_HOME; one an older Playout left in the repository is read there.
+      const file = rest.some((s) => s.startsWith('.')) ? null : fileUnder(localFeatureDir(dir, id), rest) ?? fileUnder(featureDir(dir, id), rest);
       if (!file) throw missing('There is no such file.');
       // Agent-produced pages stay scriptless. The concept player runs in an opaque origin, offline.
       const prototype = [PROTOTYPE_FILE, PREVIOUS_PROTOTYPE_FILE].includes(rest.join('/')) && conceptOf(readRecord(dir, id));

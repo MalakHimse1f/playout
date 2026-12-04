@@ -1,16 +1,21 @@
 // The repository format on the server (docs/REPOSITORY-FORMAT.md sections 6, 7 and 10), on throwaway folders only.
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
 import { parseDecision } from '../../src/core/backlog.js';
+import { isTrackedProjectFile } from '../../src/core/project-files.js';
+import { runPipeline } from '../../src/server/pipeline.js';
+import { update } from '../../src/server/stage.js';
 import { migrateProject } from '../../src/server/migrate.js';
 import { answerItemDecision, linkFeature, readBacklog, readItem, revisionOf, setStatus, writeRevised } from '../../src/server/repository.js';
-import { readSettingsHistory, settingsRevision } from '../../src/server/settings-log.js';
-import { addProject, readProject, readRecord, saveRecord, withProjectLock } from '../../src/server/store.js';
-import { projectFiles, settings, tempDir, useHome, write } from './helpers.js';
+import { readSettingsHistory, recoverSettings, settingsRevision } from '../../src/server/settings-log.js';
+import { addMetric, addProject, commitTransaction, localDir, playoutHome, readProject, readRecord, saveRecord, withProjectLock } from '../../src/server/store.js';
+import { makeFeature, projectFiles, settings, tempDir, useHome, write } from './helpers.js';
 
 const OPEN = (n, title) => `# D-${n}: ${title}\n\nStatus: Open\n\n## Question\n${title}?\n\n## Options\n- A: Yes. Do it.\n- B: No\n\nRecommendation: A. Simpler.\n\n## Answer\n`;
 const BACKLOG = (custom = true) => [
@@ -266,4 +271,85 @@ test('a move that fails half way leaves every record as it was', (t) => {
   const opened = readProject(root);
   assert.match(opened.moveProblem, /could not be moved to version 2/, 'the project still opens, as it was, and says why');
   assert.deepEqual(files.map((f) => fs.readFileSync(f, 'utf8')), was);
+});
+
+test('a settings transaction an older Playout left in .playout/ is replayed once and removed; new ones stay out of the repository', (t) => {
+  const dir = repo(t);
+  const leftover = path.join(dir, '.playout', '.settings-transaction.json');
+  const next = read(dir, '.playout/playout.json').replace('"name"', '"note": "from the leftover",\n  "name"');
+  fs.writeFileSync(leftover, JSON.stringify({ files: [['playout.json', next]] }));
+  recoverSettings(dir);
+  assert.ok(!fs.existsSync(leftover));
+  assert.equal(read(dir, '.playout/playout.json'), next);
+  assert.ok(!fs.existsSync(path.join(localDir(dir), '.settings-transaction.json')));
+  assert.equal(fs.readdirSync(path.join(dir, '.playout')).filter((f) => f.includes('transaction')).length, 0);
+});
+
+test('an outside settings change is logged inside the write lock, once, after another process lets go', async (t) => {
+  const dir = repo(t);
+  const before = settingsRevision(dir);
+  const lock = file(dir, '.playout/.write.lock');
+  // Another process holds the lock for a moment.
+  const other = spawn(process.execPath, ['-e', `const fs = require('node:fs'); fs.writeFileSync(${JSON.stringify(lock)}, JSON.stringify({ pid: process.pid, at: new Date().toISOString() }), { flag: 'wx' }); setTimeout(() => fs.rmSync(${JSON.stringify(lock)}), 600);`]);
+  while (!fs.existsSync(lock)) await new Promise((resolve) => setTimeout(resolve, 10));
+  let started = Date.now();
+  assert.equal(settingsRevision(dir), before, 'a read with nothing to log does not wait');
+  assert.ok(Date.now() - started < 400);
+  write(dir, { '.playout/playout.json': read(dir, '.playout/playout.json').replace('"name"', '"note": "by hand",\n  "name"') });
+  started = Date.now();
+  const after = settingsRevision(dir);
+  assert.ok(Date.now() - started >= 300, 'logging the outside change waited for the lock');
+  assert.notEqual(after, before);
+  assert.equal(settingsRevision(dir), after, 'logged once');
+  assert.equal(readSettingsHistory(dir).events.filter((e) => e.via === 'external').length, 1);
+  await new Promise((resolve) => other.once('exit', resolve));
+});
+
+test('a record saved over an edit made outside Playout since it was read is refused, and the edit kept', (t) => {
+  const dir = repo(t);
+  const at = new Date().toISOString();
+  write(dir, { '.playout/features/charts/record.json': { v: 1, id: 'charts', title: 'Charts', created: at, updated: at, brief: { text: 'x', size: 'feature' }, stage: {}, facts: {}, choices: {}, comments: [], runs: [] } });
+  const record = readRecord(dir, 'charts');
+  // An agent edits the file by hand; the same JSON value, other bytes, is still an edit.
+  const edited = read(dir, '.playout/features/charts/record.json').replace('"Charts"', '"Charts by the agent"');
+  write(dir, { '.playout/features/charts/record.json': edited });
+  const stale = (error) => error.status === 409 && error.message === 'This changed. Review the latest version.';
+  assert.throws(() => saveRecord(dir, { ...record, title: 'Mine' }), stale);
+  assert.throws(() => commitTransaction(dir, { featureRecord: { id: 'charts', record: { ...record, title: 'Mine' } } }), stale);
+  assert.equal(read(dir, '.playout/features/charts/record.json'), edited);
+  // Read again, the save goes in; and saving twice in a row needs no read in between.
+  const fresh = readRecord(dir, 'charts');
+  saveRecord(dir, { ...fresh, updated: new Date().toISOString() });
+  saveRecord(dir, { ...fresh, title: 'Charts by both' });
+  assert.equal(readRecord(dir, 'charts').title, 'Charts by both');
+});
+
+test('no full path and no secret reaches a tracked file: every canonical write goes through one cleaner', async (t) => {
+  const { ctx, dir } = await makeFeature(t);
+  assert.equal((await runPipeline(ctx, { auto: true })).ok, true);
+  const home = playoutHome();
+  const key = 'sk-' + 'a'.repeat(24);
+  const dirty = `read ${dir}/src/app.js, ${home}/state/x.json and ${os.homedir()}/notes.md; api_key=${key}; Bearer abc.def`;
+  update(ctx, (record) => ({ record: { ...record, runs: [...record.runs, { ...record.runs.at(-1), note: dirty }] }, log: { at: new Date().toISOString(), by: 'agent', seat: 'agent', op: 'note', args: { text: dirty } } }));
+  addMetric(dir, ctx.featureId, { stage: 'check:build', ok: false, output: dirty });
+  commitTransaction(dir, { audit: { op: 'note', reason: dirty, affected: [ctx.featureId] } });
+  const record = readRecord(dir, ctx.featureId);
+  assert.equal(record.runs.at(-1).note, `read ${readProject(dir).folders[0].label}/src/app.js, $PLAYOUT_HOME/state/x.json and ~/notes.md; api_key=[private]; Bearer [private]`);
+
+  const tracked = [];
+  const walk = (rel) => {
+    for (const entry of fs.readdirSync(path.join(dir, '.playout', rel), { withFileTypes: true })) {
+      const next = rel ? `${rel}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) walk(next);
+      else if (isTrackedProjectFile(next)) tracked.push(next);
+    }
+  };
+  walk('');
+  assert.ok(tracked.includes(`features/${ctx.featureId}/record.json`) && tracked.includes('audit-log.jsonl') && tracked.includes(`features/${ctx.featureId}/metrics.json`));
+  const machine = [dir, home, os.homedir(), fs.realpathSync(os.tmpdir()), os.tmpdir()];
+  for (const rel of tracked) {
+    const text = fs.readFileSync(path.join(dir, '.playout', rel), 'utf8');
+    for (const where of machine) assert.ok(!text.includes(where) && !text.includes(JSON.stringify(where).slice(1, -1)), `${rel} names ${where}`);
+    assert.doesNotMatch(text, /sk-a{24}|Bearer abc/, `${rel} holds a secret`);
+  }
 });

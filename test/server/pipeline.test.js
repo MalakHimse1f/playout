@@ -8,7 +8,7 @@ import { actor, openContext, update } from '../../src/server/stage.js';
 import { runBuild } from '../../src/server/build.js';
 import { createFeature, exportOutputs, runPipeline, stagesBetween } from '../../src/server/pipeline.js';
 import { PREVIOUS_PROTOTYPE_FILE, prototypeRevision } from '../../src/server/prototype.js';
-import { featureDir, readRecord, saveRecord } from '../../src/server/store.js';
+import { featureDir, localFeatureDir, readRecord, saveRecord } from '../../src/server/store.js';
 import { makeFeature, outputs, readOut, settings, usage } from './helpers.js';
 
 
@@ -234,11 +234,17 @@ test('an unattended run confirms, chooses, cuts to the allowance and writes ever
   assert.equal(record.runs.reduce((sum, r) => sum + r.usage.total, 0), 6 * usage.total);
 
   const out = path.join(featureDir(dir, id), 'out');
-  for (const file of ['spec.md', 'slice.feature', 'brief.md', 'backlog.json', 'record.json', 'screens.json', 'orders/form.md', 'orders/streak.md', 'orders/history.md']) {
+  for (const file of ['spec.md', 'slice.feature', 'brief.md', 'backlog.json', 'screens.json', 'orders/form.md', 'orders/streak.md', 'orders/history.md']) {
     assert.ok(fs.existsSync(path.join(out, file)), file);
   }
-  assert.deepEqual(JSON.parse(readOut(ctx, 'out/screens.json')), {
-    out: '.playout/features/habit-tracker/shots',
+  const local = localFeatureDir(dir, id);
+  assert.ok(fs.existsSync(path.join(local, 'out', 'record.json')), 'the record copy is history, kept on this Mac');
+  assert.ok(!fs.existsSync(path.join(out, 'record.json')));
+  // The command's file names where the pictures go on this Mac; the tracked copy is the same list without it.
+  const { out: shots, ...listed } = JSON.parse(readOut(ctx, 'out/screens.json'));
+  assert.equal(shots, path.join(local, 'shots'));
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(out, 'screens.json'), 'utf8')), listed);
+  assert.deepEqual(listed, {
     today: '2026-12-03',
     states: [{ target: 'iphone', state: 'portrait' }],
     screens: [{ id: 'habit-form', route: '/habits/new' }, { id: 'history', route: '/history' }],

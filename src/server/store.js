@@ -11,7 +11,7 @@ import { TEMPLATE_PATH } from '../core/validate.js';
 import { upgradeOwn } from '../core/record.js';
 import { commitSettings, historicalAllowance, prepareSettingsWrite, recoverSettings, settingsRevision } from './settings-log.js';
 import { shippedKit } from './component-kits.js';
-import { SETTINGS_VERSION, detachedFolders, joinFolders, migrateProject, splitFolders, writeLocalFolders } from './migrate.js';
+import { SETTINGS_VERSION, detachedFolders, joinFolders, migrateProject, sanitizer, splitFolders, writeLocalFolders } from './migrate.js';
 
 const PROJECT_FILES = ['PROJECT.md', 'AGENTS.md', 'playout.json'];
 const ID = /^[a-z0-9][a-z0-9-]*$/;
@@ -49,6 +49,25 @@ export const playoutHome = (env = process.env, home = os.homedir()) => path.reso
 
 export const slugify = (text, fallback = 'feature') =>
   String(text ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '') || fallback;
+
+/** Short, stable, and readable: the folder's name and a hash of where it is. */
+export function projectId(dir) {
+  const full = path.resolve(dir);
+  const key = process.platform === 'win32' ? full.toLowerCase() : full;
+  return `${slugify(path.basename(full), 'project')}-${createHash('sha1').update(key).digest('hex').slice(0, 8)}`;
+}
+
+/**
+ * What Playout keeps about a project on this Mac only, outside the repository (docs/REPOSITORY-FORMAT.md section 10):
+ * recovery state of a write in progress and historical outputs (replies, pictures, earlier copies).
+ */
+export const localDir = (dir) => path.join(playoutHome(), 'state', projectId(dir));
+
+/**
+ * Where a pending transaction file lives: an old one left in `.playout/` (read once, then removed) and the current
+ * one under $PLAYOUT_HOME. Recovery replays them in that order.
+ */
+export const recoveryFiles = (dir, name) => [path.join(path.resolve(dir), '.playout', name), path.join(localDir(dir), name)];
 
 const TITLE = 80;
 
@@ -177,6 +196,10 @@ export function readJson(file, fallback) {
     if (fallback !== undefined) return fallback;
     throw new Error(`${file} does not exist`);
   }
+  return parseJson(file, text);
+}
+
+function parseJson(file, text) {
   try {
     return JSON.parse(text);
   } catch (error) {
@@ -410,6 +433,25 @@ export function featureDir(dir, id) {
   return path.join(dotDir(dir), 'features', id);
 }
 
+/**
+ * Where a feature's new historical outputs go, on this Mac only: replies, screenshots, review.json, out/builds.json,
+ * the out/record.json copy and out/prototype.previous.html. Laid out as the feature folder is.
+ */
+export function localFeatureDir(dir, id) {
+  featureDir(dir, id); // the same id check
+  return path.join(localDir(dir), 'features', id);
+}
+
+/**
+ * A feature's historical output to read: the one under $PLAYOUT_HOME, else one an older Playout left in the
+ * repository (kept where it is, never moved or deleted). The $PLAYOUT_HOME path when neither is there.
+ */
+export function historicalFile(dir, id, rel) {
+  const local = path.join(localFeatureDir(dir, id), rel);
+  const kept = path.join(featureDir(dir, id), rel);
+  return !fs.existsSync(local) && fs.existsSync(kept) ? kept : local;
+}
+
 export function listFeatures(dir) {
   const root = path.join(dotDir(dir), 'features');
   if (!fs.existsSync(root)) return [];
@@ -423,6 +465,24 @@ export function listFeatures(dir) {
     .sort((a, b) => String(a.created).localeCompare(String(b.created)));
 }
 
+// The bytes of each record.json as this process last read or wrote them, by file: a save refuses when the file is
+// not those bytes any more, so an edit made outside Playout since (an agent's, by hand) is never written over.
+// ponytail: one entry per file, not per reader; a read after the outside edit accepts it, as it has seen it.
+const seenRecords = new Map();
+const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
+
+/** Refuses with 409 when the record's file changed since this process last read or wrote it. */
+export function assertRecordUnchanged(dir, id) {
+  const file = path.join(featureDir(dir, id), 'record.json');
+  const seen = seenRecords.get(file);
+  if (seen === undefined) return;
+  const now = readText(file);
+  if (now === null || digest(now) !== seen) throw new StoreError(409, 'This changed. Review the latest version.');
+}
+
+/** Notes the bytes Playout wrote to a record, so its next save compares with them. */
+export const recordWritten = (dir, id, text) => seenRecords.set(path.join(featureDir(dir, id), 'record.json'), digest(text));
+
 export function readRecord(dir, id) {
   recoverSettings(dir);
   recoverTransactions(dir);
@@ -431,7 +491,9 @@ export function readRecord(dir, id) {
     const known = listFeatures(dir).map((f) => f.id).join(', ') || 'none yet';
     throw new Error(`no feature "${id}" in ${path.resolve(dir)} (features: ${known})`);
   }
-  const record = upgradeOwn(readJson(file));
+  const text = readText(file) ?? '';
+  const record = upgradeOwn(parseJson(file, text));
+  seenRecords.set(file, digest(text));
   if (record.handoff && !record.handoff.limit) {
     const value = historicalAllowance(dir, record.handoff.at);
     if (value) record.handoff.limit = { n: value.n ?? null, unit: value.unit };
@@ -440,11 +502,16 @@ export function readRecord(dir, id) {
 }
 
 /** Saves the record and appends what happened to the log. `logEntry` is one entry, a list, or nothing. */
-export function saveRecord(dir, record, logEntry) {
-  const folder = featureDir(dir, record.id);
+export function saveRecord(dir, given, logEntry) {
+  const folder = featureDir(dir, given.id);
+  const clean = sanitizer(dir);
+  const record = clean(given);
   withProjectLock(dir, () => {
-    writeJson(path.join(folder, 'record.json'), record);
-    const lines = [logEntry].flat().filter(Boolean).map((entry) => `${JSON.stringify(entry)}\n`);
+    assertRecordUnchanged(dir, record.id);
+    const text = `${JSON.stringify(record, null, 2)}\n`;
+    writeFileAtomic(path.join(folder, 'record.json'), text);
+    recordWritten(dir, record.id, text);
+    const lines = [logEntry].flat().filter(Boolean).map((entry) => `${JSON.stringify(clean(entry))}\n`);
     if (lines.length) fs.appendFileSync(path.join(folder, 'log.jsonl'), lines.join(''));
   });
 }
@@ -460,7 +527,7 @@ export function freeFeatureId(dir, wanted) {
 export const metricsFile = (dir, id) => path.join(featureDir(dir, id), 'metrics.json');
 
 export function addMetric(dir, id, entry) {
-  withProjectLock(dir, () => writeJson(metricsFile(dir, id), [...readJson(metricsFile(dir, id), []), entry]));
+  withProjectLock(dir, () => writeJson(metricsFile(dir, id), [...readJson(metricsFile(dir, id), []), sanitizer(dir)(entry)]));
 }
 
 // ---------- safe paths, request ledger, and recoverable cross-file transactions ----------
@@ -579,9 +646,13 @@ function readAuditEntries(dir) {
   return { raw, entries };
 }
 
-/** Replays any unfinished cross-file transaction under `.playout/.transaction.json`. */
+/** Replays any unfinished cross-file transaction: one left in `.playout/` by an older Playout, then the current one. */
 export function recoverTransactions(dir, afterFiles) {
-  const staged = path.join(dotDir(dir), TXN_FILE);
+  const found = recoveryFiles(dir, TXN_FILE).filter((file) => fs.existsSync(file));
+  if (found.length) withProjectLock(dir, () => found.forEach((staged) => recoverTransaction(dir, staged, afterFiles)));
+}
+
+function recoverTransaction(dir, staged, afterFiles) {
   const txn = readJson(staged, null);
   if (!txn) return;
   const auditState = txn.audit ? readAuditEntries(dir) : null;
@@ -620,11 +691,13 @@ function commitTransactionLocked(dir, { files = [], featureRecord = null, audit 
     dotRelativeSafe(dir, rel);
     stagedFiles.push([rel, content]);
   }
+  const clean = sanitizer(dir);
   if (featureRecord) {
     const { id, record, logEntry } = featureRecord;
     if (!ID.test(id ?? '')) throw new StoreError(400, 'A valid feature ID is required.');
-    stagedFiles.push([`features/${id}/record.json`, `${JSON.stringify(record, null, 2)}\n`]);
-    const lines = [logEntry].flat().filter(Boolean).map((e) => `${JSON.stringify(e)}\n`);
+    assertRecordUnchanged(dir, id);
+    stagedFiles.push([`features/${id}/record.json`, `${JSON.stringify(clean(record), null, 2)}\n`]);
+    const lines = [logEntry].flat().filter(Boolean).map((e) => `${JSON.stringify(clean(e))}\n`);
     if (lines.length) {
       const logRel = `features/${id}/log.jsonl`;
       const prev = readText(path.join(dotDir(dir), logRel)) ?? '';
@@ -648,7 +721,7 @@ function commitTransactionLocked(dir, { files = [], featureRecord = null, audit 
     });
     stagedFiles.push([rel, `${JSON.stringify({ v: 1, items: items.slice(-MAX_REQUESTS) }, null, 2)}\n`]);
   }
-  const auditEntry = audit ? {
+  const auditEntry = audit ? clean({
     id: audit.id ?? randomUUID(),
     at: audit.at ?? new Date().toISOString(),
     by: audit.by ?? 'Playout',
@@ -658,9 +731,10 @@ function commitTransactionLocked(dir, { files = [], featureRecord = null, audit 
     affected: Array.isArray(audit.affected) ? audit.affected : [],
     version: audit.version ?? null,
     ...(audit.requestId ? { requestId: audit.requestId } : {}),
-  } : null;
-  writeJson(path.join(dotDir(dir), TXN_FILE), { id: auditEntry?.id ?? randomUUID(), files: stagedFiles, audit: auditEntry });
+  }) : null;
+  writeJson(recoveryFiles(dir, TXN_FILE)[1], { id: auditEntry?.id ?? randomUUID(), files: stagedFiles, audit: auditEntry });
   recoverTransactions(dir, afterFiles);
+  if (featureRecord) recordWritten(dir, featureRecord.id, stagedFiles.find(([rel]) => rel === `features/${featureRecord.id}/record.json`)[1]);
   return { id: auditEntry?.id ?? null, audit: auditEntry };
 }
 

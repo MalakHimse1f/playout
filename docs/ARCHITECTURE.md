@@ -25,7 +25,11 @@ scaffolds/, samples/      the sample app's starting point and brief
 
 A project is any folder with a `.playout/` folder in it. The registry of known projects is `$PLAYOUT_HOME/projects.json` (`PLAYOUT_HOME` defaults to `~/.playout`). A project with no repository lives in `$PLAYOUT_HOME/projects/<slug>/`.
 
-Which of these files are repository data, and how they are read and written by every client, is the agreed repository format in `docs/REPOSITORY-FORMAT.md` (canonical, tracked outputs, regenerable, historical, local-only: `src/core/project-files.js`). Playout offers a `.playout/.gitignore` and `.playout/.gitattributes` written from that table (`GET` and `POST /api/projects/:p/tracking`, the second only with `{ "consent": true }`, and never over a file that is there). Every save of a canonical file holds the project's `.playout/.write.lock` (`withProjectLock` in `store.js`: made exclusively with pid and time, stale after 10 seconds or once its process is gone, never committed), and a write whose bytes equal the file's writes nothing.
+Which of these files are repository data, and how they are read and written by every client, is the agreed repository format in `docs/REPOSITORY-FORMAT.md` (canonical, tracked outputs, regenerable, historical, local-only: `src/core/project-files.js`). Playout offers a `.playout/.gitignore` and `.playout/.gitattributes` written from that table (`GET` and `POST /api/projects/:p/tracking`, the second only with `{ "consent": true }`, and never over a file that is there). Every save of a canonical file holds the project's `.playout/.write.lock` (`withProjectLock` in `store.js`: made exclusively with pid and time, stale after 10 seconds or once its process is gone, never committed), and a write whose bytes equal the file's writes nothing. The settings reads that log a change made outside Playout take it too, after looking again inside it, so two processes log one change once.
+
+What is only about this Mac stays out of the repository, under `$PLAYOUT_HOME/state/<project id>/` (`localDir` in `store.js`; the id is the folder's name and a hash of its path): the recovery state of a save in progress (`.transaction.json`, `.settings-transaction.json`) and, under `features/<id>/`, a feature's historical outputs: the failed first replies in `replies/`, the screenshots in `shots/`, `build-shots/` and `compare/`, `review.json`, `out/builds.json`, the `out/record.json` copy and `out/prototype.previous.html`. Such files an older Playout left in the repository stay where they are and are still read (`historicalFile` reads the `$PLAYOUT_HOME` copy first); a recovery file left in `.playout/` is replayed once and then only it is removed.
+
+Everything written into a canonical file (a record, its log, `metrics.json`, the audit log) goes through one cleaner first, `sanitizer(dir)` in `migrate.js`: a known folder's full path becomes `<label>/<relative path>`, the project folder `.`, Playout's home `$PLAYOUT_HOME` and the home folder `~`, and secrets (a key or token after `=` or `:`, a bearer token, a private key, a password in a URL) are cut to `[private]`. A record save is refused with 409 when `record.json` is not the bytes Playout last read or wrote, so an edit made outside Playout since (an agent's, by hand) is never written over.
 
 ```
 <project>/
@@ -38,11 +42,15 @@ Which of these files are repository data, and how they are read and written by e
     features/<feature-id>/
       record.json                the record (section 2)
       log.jsonl                  append-only: one line per operation
-      out/                       rendered outputs: spec.md, slice.feature, backlog.json, orders/<id>.md, brief.md, record.json copy, screens.json, wires/*.png
-      shots/                     screenshots of the built app
-      compare/                   wireframe beside screenshot
+      out/                       rendered outputs: spec.md, slice.feature, backlog.json, orders/<id>.md, brief.md, screens.json, wires/*.png
       metrics.json               one entry per agent call and per check
     local.json                   this Mac only: the full path of each folder playout.json names without one (never committed)
+
+$PLAYOUT_HOME/state/<project id>/   this Mac only (above)
+  .transaction.json  .settings-transaction.json   a save in progress, replayed on the next read
+  features/<feature-id>/
+    replies/  shots/  build-shots/  compare/  review.json
+    out/                         builds.json, the record.json copy, prototype.previous.html, the screens files the screenshot command reads
 ```
 
 `playout.json`:
@@ -262,9 +270,14 @@ listProjects()  addProject(dir, settings)  readProject(dir)  writeProjectFile(di
                    // returns); writeProjectFile never saves that field. `name` is a project file or "templates/<name>.md"
 templateFile(dir, name)  listTemplates(dir)   // the file a playbook.template names, or null; ["templates/<name>.md"]
 listFeatures(dir)  readRecord(dir, id)  saveRecord(dir, record, logEntry)  featureDir(dir, id)
-withProjectLock(dir, fn)   // runs fn holding .playout/.write.lock; saveRecord, addMetric, commitTransaction and commitSettings take it
+                   // saveRecord cleans the record and log entry (sanitizer) and refuses 409 when record.json changed since read
+withProjectLock(dir, fn)   // runs fn holding .playout/.write.lock; saveRecord, addMetric, commitTransaction, commitSettings,
+                           // commitKitTrial, appendKitDecision, recovery and logging an outside settings change take it
+projectId(dir)  localDir(dir)  localFeatureDir(dir, id)   // $PLAYOUT_HOME/state/<project id>[/features/<id>]
+historicalFile(dir, id, rel)   // a historical output to read: the $PLAYOUT_HOME copy, else the one left in the repository
 // migrate.js: the version 2 move (section 1)
 migrateProject(dir)  splitFolders(root, settings)  joinFolders(root, settings)  detachedFolders(root, settings)  portableText(text, pairs)
+sanitizer(dir)     // value => copy with portable paths and no secrets: every canonical write uses it
 // repository.js: the repository's own files by the repository format (docs/REPOSITORY-FORMAT.md)
 readBacklog(dir, repo)  readItem(dir, repo, id)       // rows read by header, each with its decisions; revisions are SHA-256 of the bytes
 setStatus(dir, repo, id, from, to)                    // one cell; refused unless it still holds `from`
@@ -277,7 +290,7 @@ writeRevised(dir, file, base, text)                   // the precondition write 
 // POST .../backlog/:id/decisions/:d { base, choice, own?, note?, working? }, PUT .../features/:f/link { repo, item },
 // GET and POST .../tracking. A refused write answers 409 with "This changed. Review the latest version.", the newer
 // file in `current` and the unsaved answer in `draft`. The pure reader and patcher is src/core/backlog.js, which
-// work/check.mjs uses too.
+// work/check.mjs uses too; the checker keeps columns it does not name, as the format asks.
 // pipeline.js
 rebuildOutputs(dir)   // outputs missing from a feature's out/ rebuilt from its record: adding a fresh clone calls it
 // prompt.js
@@ -287,7 +300,7 @@ runStage(ctx, stageName)       // prompt → runAgent → parse → validate →
                                // repair: edits to the reply first (SEARCH and REPLACE blocks on its compact JSON), then one full rewrite if errors remain;
                                // `routing.<stage>.repair: "full"` skips the edits. At most three calls.
                                // parse: a quote or a line break left unescaped inside a string is mended by the program, with no call.
-                               // A first reply that fails its checks is kept as `features/<id>/replies/<step>.txt`, the last one per step.
+                               // A first reply that fails its checks is kept as `replies/<step>.txt` under $PLAYOUT_HOME, the last one per step.
 // pipeline.js
 runPipeline(ctx, { from, to, auto })    // auto: confirm proposed answers, choose proposed options, apply fitCut
                                         // before any stage after decisions, answers in own words are estimated (stage 'estimate');
@@ -379,15 +392,15 @@ playout providers                         what is installed and signed in
 
 ## 7. The project's check commands
 
-`checks.screens` is called as `<command> <path to screens.json>`:
+`checks.screens` is called as `<command> <path to screens.json>`. That file is under `$PLAYOUT_HOME` (it names where the pictures go on this Mac); the tracked `out/screens.json` is the same list without `out`:
 ```json
-{ "out": ".playout/features/<id>/shots", "today": "2026-12-03",
+{ "out": "<$PLAYOUT_HOME>/state/<project id>/features/<id>/shots", "today": "2026-12-03",
   "states": [{ "target": "iphone", "state": "portrait" }],
   "screens": [{ "id": "today", "route": "/today" }] }
 ```
 It writes `<out>/<screen>__<target>__<state>.png` and `<out>/shots.json` (`[{ screen, target, state, ok, file, ms, error? }]`).
 
-A build call is handed the same command complete (`src/server/shots.js`): `<command> <path to out/screens-<order>.json>`, a file that lists only the screens of that call's orders, in every state, with `out` set to `.playout/features/<id>/build-shots/<order>`. The agent runs it as written and looks at those pictures. They are kept apart from the review's `shots/`. An order without a screen, or a screenshot command that is not a plain command, gets no file.
+A build call is handed the same command complete (`src/server/shots.js`): `<command> <path to out/screens-<order>.json>`, a file that lists only the screens of that call's orders, in every state, with `out` set to that feature's `build-shots/<order>` under `$PLAYOUT_HOME`. Both are named in full, and the agent is given that folder to write in. The agent runs it as written and looks at those pictures. They are kept apart from the review's `shots/`. An order without a screen, or a screenshot command that is not a plain command, gets no file.
 
 A review runs `checks.build`, `checks.test` and `checks.screens` in that order. After a failed build the other two are not started, since they cannot pass without it. In `review.json` a check is `{ name, cmd, ok, code, ms, timed_out, output }`; one that was not started has `ok: null`, `ms: 0` and `not_run`, the reason, and counts as neither passed nor failed. The screenshot report then carries `not_run` too, and pictures of an earlier run are removed.
 
@@ -492,7 +505,8 @@ POST /api/projects/:p/setup/apply             { changes } → project           
 
 POST /api/projects/:p/features                { brief, title?, size?, targets? } → { record }   400 a target the project does not ship to
 GET  /api/projects/:p/features/:f             { record, log: [last 200 entries], files: [review.json and metrics.json when there,
-                                                then the names in out/ (out/builds.json is the build replies), shots/, compare/],
+                                                then the names in out/ (out/builds.json is the build replies), shots/, compare/,
+                                                from the feature folder and its $PLAYOUT_HOME copy, each once],
                                                 jobs: [running jobs of this feature: RunningJob], problem? }
                                               problem: the project's spec template is missing, so the spec cannot be
                                               written and `handOff` is refused with this sentence
@@ -518,7 +532,7 @@ POST /api/projects/:p/features/:f/corrections { order?, field, before, after, wh
 POST /api/projects/:p/features/:f/handoff     { order, building? } | { scenario, later? } → { text, state?, problem? }   the Copy text;
                                               for the owner it writes out/ first (pictures only when the layout changed) and
                                               points at the files; a visitor gets the order inside the text
-GET  /files/:p/:f/*                           a file of the feature folder (out/, shots/, compare/)
+GET  /files/:p/:f/*                           a file of the feature (out/, shots/, compare/): the $PLAYOUT_HOME copy first, else the repository's
 
 GET  /api/jobs/:id                            { id, kind, stage, state: 'running'|'done'|'failed'|'stopped', started, ended?, request?,
                                                 events: [...], result?, error?, lookup?, lookup_why? }

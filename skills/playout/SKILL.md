@@ -23,6 +23,8 @@ The command is `playout`. If it is not on the PATH, use `node "<PLAYOUT_DIR>/bin
 5. **Hand over.** Give the user the link and stop. Say that research starts when they open it, and that the facts and decisions are theirs to make there.
 
 ## Rules
+- Change Playout's files only through `playout` commands: never edit `BACKLOG.md`, an item's files under `work/`, or anything in `.playout/` by hand (records, logs, `playout.json`, the settings and audit logs). Setting up a new project (step 2) is the one exception.
+- A question for a person about a backlog item goes in a new file `work/<ID>/decisions/D-NN.md` under that item, with the next free number: a title, `Status: Open`, the question, the options, a recommendation and an empty `## Answer`. Never answer it yourself.
 - Never answer the facts or choose the options yourself. Those are the user's decisions.
 - Never start building the feature. Building starts from the work orders, after the user hands off the slice.
 - Do not run `playout run --auto` unless the user asks for an unattended run.

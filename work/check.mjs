@@ -197,10 +197,8 @@ if (parsed.declarations.statuses) {
   finished = parsed.declarations.finished ?? [];
 }
 for (const problem of parsed.problems) errors.push(problem);
-const known = ['ID', 'Title', 'Type', 'Area', 'Status'];
+// Columns beyond ID, Title, Type, Area and Status are kept as written: another tool's column is not an error.
 if (parsed.header >= 0) {
-  const unknown = parsed.columns.filter((column) => !known.includes(column));
-  if (unknown.length) errors.push('BACKLOG.md: unknown column ' + unknown.join(', ') + ' (columns are ID, Title, Type, Status and an optional Area)');
   if (new Set(parsed.columns).size !== parsed.columns.length) errors.push('BACKLOG.md: a column is named twice');
 }
 const rowLines = parsed.rows.length;

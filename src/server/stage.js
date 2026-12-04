@@ -10,7 +10,7 @@ import { agentRoute, canBrowse, canReadCode, discoveryOf, stageRoute, webReferen
 import { conceptOf } from '../core/concept.js';
 import { buildPrompt, catalogFor, editsPrompt, kitCatalog, loadCore, RESEARCH_MODE, repairPrompt, wiresShape } from './prompt.js';
 import { kitMetadata, resolveKit } from './component-kits.js';
-import { addMetric, featureDir, playoutHome, readProject, readRecord, saveRecord } from './store.js';
+import { addMetric, localFeatureDir, playoutHome, readProject, readRecord, saveRecord } from './store.js';
 import { workspace } from './folders.js';
 
 export const RECORD_STAGES = ['ground', 'research', 'facts', 'decisions', 'layout', 'plan'];
@@ -278,7 +278,7 @@ export function withoutEdits() {
 function keepReply(ctx, label, text) {
   if (!ctx.projectDir || !ctx.featureId) return;
   try {
-    const folder = path.join(featureDir(ctx.projectDir, ctx.featureId), 'replies');
+    const folder = path.join(localFeatureDir(ctx.projectDir, ctx.featureId), 'replies');
     fs.mkdirSync(folder, { recursive: true });
     fs.writeFileSync(path.join(folder, `${label.replace(/[^\w-]+/g, '-')}.txt`), text);
   } catch {

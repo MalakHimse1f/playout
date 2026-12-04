@@ -10,7 +10,7 @@ import { test } from 'node:test';
 import { isTrackedProjectFile } from '../../src/core/project-files.js';
 import { liveHttpPackage } from '../../src/server/live.js';
 import { repositoryHttpPackage } from '../../src/server/repository.js';
-import { readRecord } from '../../src/server/store.js';
+import { localFeatureDir, readRecord } from '../../src/server/store.js';
 import { tempDir, write } from '../server/helpers.js';
 import { call, join, listen, serve, world, VISITOR_ADDRESS } from './helpers.test.js';
 
@@ -177,4 +177,22 @@ test('a clone whose folder was attached by a full path elsewhere reports it as a
   assert.equal(attached.status, 200, attached.text);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, '.playout', 'local.json'), 'utf8')).folders, { API: far });
   assert.ok(!fs.readFileSync(path.join(dir, '.playout', 'playout.json'), 'utf8').includes(far));
+});
+
+test('historical outputs: new ones go under $PLAYOUT_HOME, older ones stay in the repository and are still read', async (t) => {
+  const { server, p, f, dir, base } = await world(t, { ready: true });
+  const kept = path.join(dir, '.playout', 'features', f);
+  // What an older Playout left in the repository: never moved, never deleted.
+  write(kept, { 'review.json': '{"old":true}', 'out/builds.json': '[{"old":true}]', 'shots/old.png': 'old' });
+  write(localFeatureDir(dir, f), { 'shots/new.png': 'new', 'replies/facts.txt': 'raw' });
+  const files = (await call(server, 'GET', base)).json.files;
+  for (const name of ['review.json', 'out/builds.json', 'shots/old.png', 'shots/new.png']) assert.ok(files.includes(name), name);
+  assert.equal((await call(server, 'GET', `/files/${p}/${f}/shots/old.png`)).text, 'old');
+  assert.equal((await call(server, 'GET', `/files/${p}/${f}/shots/new.png`)).text, 'new');
+  assert.equal((await call(server, 'GET', `/files/${p}/${f}/review.json`)).text, '{"old":true}');
+  // A newer copy under $PLAYOUT_HOME wins; the old one is still there.
+  write(localFeatureDir(dir, f), { 'review.json': '{"new":true}' });
+  assert.equal((await call(server, 'GET', `/files/${p}/${f}/review.json`)).text, '{"new":true}');
+  assert.equal(fs.readFileSync(path.join(kept, 'review.json'), 'utf8'), '{"old":true}');
+  assert.equal(fs.readFileSync(path.join(kept, 'shots', 'old.png'), 'utf8'), 'old');
 });

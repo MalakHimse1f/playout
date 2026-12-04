@@ -15,7 +15,7 @@ import { readSpecKit } from './prompt.js';
 import { runSpecKit } from './speckit.js';
 import { RECORD_STAGES, actor, emit, openContext, routeFor, runStage, update, useCore } from './stage.js';
 import { estimateOwnAnswers } from './estimate.js';
-import { briefTitle, freeFeatureId, featureDir, listFeatures, readProject, readRecord, readText, saveRecord, writeFileAtomic, writeJson } from './store.js';
+import { briefTitle, freeFeatureId, featureDir, listFeatures, localFeatureDir, readProject, readRecord, readText, saveRecord, writeFileAtomic, writeJson } from './store.js';
 
 // Registration seam so Wave 2/3 packages emit extra export files without editing pipeline.js.
 const EXPORT_HOOKS = new Map(); // id -> async ({ ctx, core, record, project, out }) => void
@@ -277,16 +277,18 @@ export async function exportOutputs(ctx, { pictures = true } = {}) {
   const record = { ...ctx.record, kitWork: kitMetadata(resolveKit(project, ctx.record)) };
   const { out } = folders(ctx);
   const file = (name) => path.join(out, name);
+  // Earlier copies are history: they stay on this Mac (docs/REPOSITORY-FORMAT.md section 5).
+  const kept = (name) => path.join(localFeatureDir(ctx.projectDir, ctx.featureId), 'out', name);
   const concept = conceptOf(record);
   const prototypeFile = file(path.basename(PROTOTYPE_FILE));
   const prototype = core.conceptLayoutCurrent(record, project.settings) ? renderPrototype(record, project) : null;
   const previous = concept ? readText(prototypeFile) : null;
   if (previous && previous !== prototype) {
-    writeFileAtomic(file(path.basename(PREVIOUS_PROTOTYPE_FILE)), previous);
+    writeFileAtomic(kept(path.basename(PREVIOUS_PROTOTYPE_FILE)), previous);
     if (!prototype) fs.rmSync(prototypeFile, { force: true });
   }
   // A trial change clears the stages. Keep the already-exported record alongside its spec and sheets.
-  if (record.stage.decisions || record.stage.layout || !fs.existsSync(file('spec.md'))) writeJson(file('record.json'), record);
+  if (record.stage.decisions || record.stage.layout || !fs.existsSync(file('spec.md'))) writeJson(kept('record.json'), record);
   if (record.stage.decisions) {
     writeFileAtomic(file('spec.md'), core.renderSpec(record, project.settings));
     writeFileAtomic(file('slice.feature'), core.renderFeature(record, project.settings));
