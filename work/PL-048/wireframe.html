@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PL-048 Write your own answer in Decide wireframe</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { padding: 1rem; margin: 0; background: #fff; color: #222; font: 1rem/1.4 system-ui, sans-serif; }
+    main { max-width: 68rem; margin-inline: auto; }
+    h1 { font-size: 1.25rem; }
+    h2, h3 { margin: 0; font-size: 1rem; }
+    .frames { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 25rem), 1fr)); gap: 1rem; align-items: start; }
+    .screen { margin-top: .5rem; display: grid; gap: .5rem; border: 1px solid #555; padding: .5rem; }
+    .region { padding: .5rem; border: 1px solid #777; background: #eee; overflow-wrap: anywhere; }
+    .field { min-height: 3rem; padding: .5rem; border: 1px solid #777; background: #fff; }
+    .drawing { min-height: 3.5rem; border-style: dashed; }
+    p { margin: .25rem 0 0; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>PL-048 Write your own answer in Decide</h1>
+    <div class="frames">
+      <section>
+        <h2>Decision shown while drawings load</h2>
+        <div class="screen">
+          <div class="region">
+            <h3>Decide</h3>
+            <p>When should we send a habit reminder?</p>
+            <p>[Write your own]</p>
+          </div>
+          <div class="region drawing">Drawing option wireframes…</div>
+        </div>
+      </section>
+      <section>
+        <h2>Writing a custom answer</h2>
+        <div class="screen">
+          <div class="region">
+            <h3>When should we send a habit reminder?</h3>
+            <p>Write your own</p>
+            <p class="field">Let people pick a reminder time for each habit.</p>
+            <p>[Save answer] [Cancel]</p>
+          </div>
+        </div>
+      </section>
+      <section>
+        <h2>Choosing a proposal with a note</h2>
+        <div class="screen">
+          <div class="region">
+            <h3>Send an evening reminder</h3>
+            <p>Note (optional)</p>
+            <p class="field">Skip reminders for habits already checked off.</p>
+            <p>[Choose option] [Cancel]</p>
+          </div>
+        </div>
+      </section>
+      <section>
+        <h2>Newer choice with draft restored</h2>
+        <div class="screen">
+          <div class="region">
+            <h3>A newer choice was saved</h3>
+            <p>Current choice: Send an evening reminder.</p>
+          </div>
+          <div class="region">
+            <h3>Your draft</h3>
+            <p class="field">Let people pick a reminder time for each habit.</p>
+            <p>[Review current choice]</p>
+          </div>
+        </div>
+      </section>
+      <section>
+        <h2>Saved custom answer</h2>
+        <div class="screen">
+          <div class="region">
+            <h3>Chosen answer</h3>
+            <p>Let people pick a reminder time for each habit.</p>
+            <p>[Revise] [Undo]</p>
+          </div>
+        </div>
+      </section>
+      <section>
+        <h2>Custom answer in Scope</h2>
+        <div class="screen">
+          <div class="region">
+            <h3>Scope</h3>
+            <p>Let people pick a reminder time for each habit.</p>
+            <p>Estimated cost [Estimate]</p>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

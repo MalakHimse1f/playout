@@ -61,3 +61,4 @@ Open work on the Playout web app.
 | [PL-044](work/PL-044/) | Verify a real agent sees a corrected work order | Enhancement | Open |
 | [PL-045](work/PL-045/) | Compare editable Layout skills and tools for device-aware UX | Enhancement | Open |
 | [PL-046](work/PL-046/) | Guide visual direction for new and early apps | Enhancement | Open |
+| [PL-048](work/PL-048/) | Write your own answer in Decide | Enhancement | In progress |
