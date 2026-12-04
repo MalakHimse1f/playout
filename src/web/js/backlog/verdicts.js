@@ -58,10 +58,19 @@ const KIND_WORDS = { test: 'Test', code: 'Code', screen: 'Screen' };
 
 function evidenceList(item, ctx) {
   if (!item.evidence.length) return null;
-  return h('ul.vd-ev', item.evidence.map((e) => h('li',
-    h('span.vd-k', KIND_WORDS[e.kind]),
-    evidenceLink(e, ctx),
-    e.kind === 'screen' && !e.shot ? h('small', e.note ?? 'No screenshot') : e.note ? h('small', e.note) : null)));
+  // A screen in several targets and states is one line: its name, then a link per state.
+  const screens = new Map();
+  for (const e of item.evidence.filter((x) => x.kind === 'screen')) {
+    const name = e.where.split(',')[0];
+    if (!screens.has(name)) screens.set(name, []);
+    screens.get(name).push(e);
+  }
+  const shotless = item.evidence.some((e) => e.kind === 'screen' && !e.shot);
+  return h('ul.vd-ev',
+    item.evidence.filter((e) => e.kind !== 'screen').map((e) => h('li', h('span.vd-k', KIND_WORDS[e.kind]), evidenceLink(e, ctx), e.note ? h('small', e.note) : null)),
+    [...screens].map(([name, list]) => h('li', h('span.vd-k', KIND_WORDS.screen), h('span.vd-where', `${name}: `,
+      list.flatMap((e, i) => [i ? ', ' : null, evidenceLink(e, ctx, `${targetName(e.target, ctx.kits)} ${e.state}`)])))),
+    shotless ? h('li', h('small', 'This review took no screenshot of some of them.')) : null);
 }
 
 /** The pictures of a scenario's screens, large: the side-by-side when there is one, else the wireframe and the screenshot. */
@@ -149,14 +158,19 @@ function callLine(item) {
   return h('p.vd-call', `${c.by} looked ${relTime(c.at)} and says it is ${c.call}.${c.why ? ` ${c.why}` : ''}`);
 }
 
+// A person's call stands over what the review said; the review's words are kept beside it.
+const overruled = (item) => Boolean(item.v && item.v !== item.shown);
+const REVIEW_SAID = { met: 'it is met', missed: 'it is missed', unknown: 'it could not be checked' };
+
 /** One scenario's verdict: the mark, the scenario, why, the evidence, and what a person can do. */
 export function verdictRow(item, ctx, { number = true, title = true } = {}) {
   return h(`div.vd-row${item.needs ? '.needs' : ''}`, { data: { v: item.shown, scenario: item.id } },
     verdictMark(item.shown),
     h('div.vd-t',
       title ? h('b', number ? h('span.vd-n', String(item.n)) : null, item.title) : null,
-      h('span.vd-word', SHOWN_WORDS[item.shown], item.why && item.shown !== 'accepted' ? h('span', `. ${item.why}`) : '.'),
+      h('span.vd-word', SHOWN_WORDS[item.shown], item.why && !overruled(item) ? h('span', `. ${item.why}`) : '.'),
       callLine(item),
+      overruled(item) ? h('p.vd-call', `The review said ${REVIEW_SAID[item.v]}${item.why ? `: ${item.why}` : '.'}`) : null,
       evidenceList(item, ctx)),
     actionsFor(item, ctx));
 }

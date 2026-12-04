@@ -697,8 +697,9 @@ a.bl-shot:hover .bl-shot-i { transform: translateY(-3px); box-shadow: var(--sh-l
 .vd-pic { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .vd-pic figcaption { display: flex; flex-wrap: wrap; gap: 2px 8px; font-size: var(--fs-xs); }
 .vd-pic figcaption small { color: var(--t3); }
-.vd-pic-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; }
-.vd-pic-row img { display: block; width: 100%; height: auto; border: 1px solid var(--bd); border-radius: var(--r-s); background: var(--f1); }
+.vd-pic-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; }
+.vd-pics { max-width: 100%; }
+.vd-pic-row img { display: block; width: 100%; height: auto; max-height: 340px; object-fit: contain; border: 1px solid var(--bd); border-radius: var(--r-s); background: var(--f1); }
 .bl-verdict { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
 .right .vd-row, .vd-row.narrow { grid-template-columns: 16px minmax(0, 1fr); }
 .right .vd-acts { grid-column: 1 / -1; }

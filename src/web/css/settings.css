@@ -424,6 +424,7 @@ dl.hs-evidence { display: grid; grid-template-columns: auto minmax(0, 1fr); gap:
 .ag-extra { grid-column: 2; display: flex; flex-direction: column; gap: 2px; }
 .ag-opt { display: flex; align-items: center; gap: 10px; font-size: var(--fs-xs); line-height: 1.4; color: var(--t2); }
 .ag-opt .sx-sw { flex: none; }
+.ag-opt .seg { flex: none; }
 
 /* ---------- checks ---------- */
 .ck-allow { width: 100%; }

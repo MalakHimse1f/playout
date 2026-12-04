@@ -2,11 +2,11 @@
 
 Everything asked for, left unproved or left open, kept in one list. Reasons and quotes are in [ROADMAP.md](ROADMAP.md) and the living spec. Add to this file when something is found or put off; move a line to Done when it is built and checked.
 
-Last updated 2026-12-03.
+Last updated 2026-12-04.
 
 ## Now
 
-- [ ] After a build: automatic checks and review, a verdict with evidence for every scenario, and a limited fix loop (sidequest running).
+Nothing running.
 
 ## Prove with real agents
 
@@ -17,6 +17,7 @@ Tested with stand-in agents only. One real feature from brief to build would cov
 - [ ] A Layout comment sent to an agent and redrawn without a reload.
 - [ ] A comment a drawing cannot show becoming a note, and reaching the right work orders.
 - [ ] Reporting a wrong line from the repository, correcting it, and the next agent reading the change.
+- [ ] After a build with a real reviewing agent: a verdict for every scenario with evidence a person can open, and a fix round on a real miss. Tested with stand-in agents only.
 - [ ] A backlog item copied into a real Claude Code or Codex session that has never seen Playout: the agent reads the files, builds, and writes back done or a question. Tested with the text and files only.
 - [ ] A web-only feature in a project that also ships to a phone.
 - [ ] Sizing: a real agent marking an option small, normal or large, and its time and tokens being recorded.
@@ -42,7 +43,10 @@ Tested with stand-in agents only. One real feature from brief to build would cov
 - [ ] A correction reported on another machine reaches Playout only if `.playout/reports/` is shared, for example committed. The same holds for an outside agent's update in `.playout/updates/`, and so for an item a visitor copies to an agent on their own machine.
 - [ ] Copy writes the files it points to when it is pressed. A change made after that is in the files only after the next copy or export.
 - [ ] The first copy after the layout changed draws every screen again, which takes some seconds. The text waits for it.
-- [ ] An outside "done" is taken at the agent's word. Nothing checks the work until the automatic review after a build can start from it (the hook is `registerUpdateHook` in src/server/updates.js).
+- [ ] After an outside "done" Playout waits 20 seconds for more before it reviews them all at once, and runs no fix round: an outside agent may still be at work, so its misses go to a person. A person can still send a miss to Playout's builder.
+- [ ] Fix rounds start only on a missed scenario or a failed build or test check, not on findings alone. They stop at the project's number of rounds (0 to 3, 2 by default) or when agent time reaches the allowance. With an allowance in days or another unit that is not agent time, only the number of rounds limits them.
+- [ ] A fix round does not commit. Its changes stay in the working tree for the next build or a person.
+- [ ] The reviewing agent judges every scenario of slice 1, also the ones no work order builds; those can read as missed or unchecked before a person checks them at release.
 - [ ] Planning is asked for "done" lines a person can observe, but a "how" line a planner writes is still printed.
 - [ ] Playbook problems that block a save are marked in yellow but put no mark in the settings side menu.
 - [ ] The button order on the "restore an earlier allowance" card has not been seen on screen.
@@ -87,6 +91,7 @@ Each was a judgment call the owner was told about or may want to revisit.
 
 ## Done recently
 
+- After a build, Playout runs the project's checks and the review on its own, and gives every scenario of the slice a verdict: met, missed, or could not be checked, each with evidence a person can open (a test, the code, the screen beside its wireframe). Backlog, Review, Spec and the copied text show it, and nothing reads as finished while a scenario is missed or has no verdict. A miss can be accepted with a reason, sent to the spec as a comment, or sent back to a builder; one that could not be checked can be looked at and judged. Misses go back for a few fix rounds at most, within the allowance, and the rounds show and can be stopped. A project can turn the automatic review, the reviewing agent and the rounds off. An outside agent's "done" starts the same review. Only a person accepts a miss or gives a verdict. Seen at 1600 and 390 wide with stand-in agents.
 - Copy on every backlog item, in any state, and on the open item: one button, one kind of copy. A person pastes it into any agent harness. The text says what the item is, where its work order, drawings, spec and code are, where it stands (waits on, held, an open question, the last build and review, changed lines, comments, reported lines), and how to write back. For the person running Playout the files are written fresh first; a visitor gets the work order inside the text and no path of the owner's machine. Scenarios with no build work and slice 2 copy too.
 - An outside agent writes back: a file in `.playout/updates/` or `playout update`, with Playout running or not. Playout takes it in by itself within a few seconds as that order's state only (done, a question that holds what waits on it, or blocked, which holds it), shows who sent it and what it did and ran, and a person can undo it. One that arrives twice, late or for an older version changes nothing and is shown with why. Seen at 1600 and 390 wide.
 - Layout reads as pages and their states. A page's states sit on their own line under its name, so switching states moves nothing in the heading. The scenario numbers, the filter they turned on and the faded, blurred pages are gone. Coming from a scenario in the Spec lands on the page and state that shows it, with the rest of the canvas as normal. Guides show only when Guides is on (iPhone Duo in Vertical controls drew them over the sheet's Save button by itself). Picking a page in the list leaves no ring on it, and the list says "built app captured" in words in place of a dot. Seen at 1600 and 390 wide.

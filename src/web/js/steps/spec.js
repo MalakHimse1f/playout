@@ -304,8 +304,8 @@ export default {
           threads.some((c) => c.state === 'open') ? h('span.tag.ink', 'open comment') : null,
           s && view.scenarios[1].includes(s) ? h('button.btn.quiet.sm.sp-play', { type: 'button', title: 'Play this scenario in the mock', onclick: () => pane.play(s.id) }, icon('play'), 'Play') : null,
           s ? h('button.btn.quiet.sm.sp-say', { type: 'button', onclick: () => sendBack(s.id), title: 'Comment on this decision' }, view.record.handoff && state.get().me?.seat !== 'product' ? 'Send back' : 'Comment') : null),
-        body,
         after ? h('div.sp-vd', h('h4', 'Against the spec'), verdictRow(after, verdicts(state.get()), { title: false })) : null,
+        body,
         thumbs(view, s),
         threads.map((c) => {
           const at = written.get(c.id);

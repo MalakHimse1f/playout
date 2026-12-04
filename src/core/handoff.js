@@ -104,7 +104,15 @@ const EVIDENCE_WORDS = { test: 'test', code: 'code', screen: 'screen' };
 function verdictLines(record, v) {
   if (!v || (v.shown === 'none' && !v.why)) return [];
   const at = day(record.verdicts?.at);
-  const evidence = v.evidence.map((e) => `${EVIDENCE_WORDS[e.kind] ?? e.kind} ${e.where}${e.note ? ` (${e.note})` : ''}`);
+  const screens = new Map(); // a screen in several targets and states is named once
+  for (const e of v.evidence.filter((x) => x.kind === 'screen')) {
+    const name = e.where.split(',')[0];
+    screens.set(name, [...(screens.get(name) ?? []), e.target && e.state ? `${e.target} ${e.state}` : e.where.split(',').slice(1).join(',').trim()]);
+  }
+  const evidence = [
+    ...v.evidence.filter((e) => e.kind !== 'screen').map((e) => `${EVIDENCE_WORDS[e.kind] ?? e.kind} ${e.where}${e.note ? ` (${e.note})` : ''}`),
+    ...[...screens].map(([name, states]) => `screen ${name} (${states.filter(Boolean).join(', ')})`),
+  ];
   const lines = [];
   if (v.shown === 'accepted') lines.push(`Its scenario ${quote(v.title)} was not met${v.v === 'unknown' ? ' or could not be checked' : ''}, and ${v.call.by} accepted it as it is on ${day(v.call.at)}: ${quote(v.call.why)} Leave it as it is.`);
   else if (v.shown === 'none') lines.push(`The last verdict on its scenario ${quote(v.title)} is out of date: ${v.why}`);

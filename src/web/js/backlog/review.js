@@ -10,7 +10,7 @@ import { keyChip, viewButton } from './list.js';
 import { primary, reason } from './pane.js';
 import { CHECK_NAMES, tally } from './progress.js';
 import { took } from './runs.js';
-import { reviewSettings } from '/core/verdicts.js';
+import { builtSince, reviewSettings } from '/core/verdicts.js';
 import { countWords, pictureName, roundsBlock, sendAll, verdictList, verdictState } from './verdicts.js';
 
 export { pictureName };
@@ -24,9 +24,12 @@ function checksPassed(checks) {
   return `${t.passed} of ${t.ran} checks passed${t.notRun ? `, ${t.notRun} not run` : ''}`;
 }
 
-export function reviewHeadline(rv) {
+export function reviewHeadline(rv, record = null) {
+  // With the record, a person's calls count too: a scenario they accepted or judged met.
+  const vs = record?.verdicts ? verdictState(record) : null;
   const bits = [
-    rv.scenarios?.length ? `${rv.scenarios.filter((s) => s.v === 'met').length} of ${rv.scenarios.length} scenarios met` : null,
+    vs ? `${vs.counts.met + vs.counts.accepted} of ${vs.items.length} scenarios met or accepted`
+      : rv.scenarios?.length ? `${rv.scenarios.filter((s) => s.v === 'met').length} of ${rv.scenarios.length} scenarios met` : null,
     rv.checks?.length ? checksPassed(rv.checks) : 'no checks ran',
     rv.parts ? `${rv.parts.found} of ${rv.parts.total} parts` : null,
     rv.shots ? (rv.shots.not_run ? 'screenshots not taken' : `${rv.shots.ok} of ${rv.shots.total} screenshots`) : null,
@@ -35,7 +38,7 @@ export function reviewHeadline(rv) {
 }
 
 /** Whether the app was built again after this review. */
-const stale = (rv, record) => (record.runs ?? []).some((r) => r.stage === 'build' && Date.parse(r.at) > Date.parse(rv.at));
+const stale = (rv, record) => builtSince(record, rv.at);
 
 const section = (title, count, ...body) => h('section.bl-rv-s', h('h2', title, count != null ? h('em', count) : null), ...body);
 const meter = (found, total) => h('div.meter.bl-meter', h('i', { style: { '--v': total ? found / total : 0 } }));
@@ -181,7 +184,10 @@ function specBlock(ctx) {
   return section('Against the spec', countWords(vs.counts),
     h(`p.bl-p${vs.needs.length || vs.checksFailed ? '.vd-state' : ''}`, h('b', `${vs.label}. `),
       vs.stale ? 'Built again since this review: run it again to check what is there now.'
-        : vs.needs.length ? 'Accept a miss with a reason, change the spec, or send it back to a builder. Look at what could not be checked.'
+        : vs.needs.length ? [
+          vs.counts.missed ? 'Accept a miss with a reason, change the spec, or send it back to a builder.' : null,
+          vs.counts.unknown ? 'Look at what could not be checked and say whether it is met.' : null,
+        ].filter(Boolean).join(' ')
           : vs.checksFailed ? 'The project’s own checks fail when Playout runs them.'
             : vs.finished ? 'Every scenario is met or accepted, and the checks pass.' : ''),
     verdictList(vs, vctx),
@@ -258,7 +264,7 @@ export function reviewPane(model, ctx) {
                 : 'Checks pass, nothing missing';
   return [
     h('div.sec', h('div.sec-k', h('span', 'Review'), rv ? h('span.tag', relTime(rv.at)) : null), h('h3', title),
-      h('p', live?.kind === 'review' ? 'The checks run in the repository, one after the other.' : unread ? 'Running the review again writes a new one.' : rv ? reviewHeadline(rv) : 'Build first, then review. The review runs the project’s own commands in its repository.')),
+      h('p', live?.kind === 'review' ? 'The checks run in the repository, one after the other.' : unread ? 'Running the review again writes a new one.' : rv ? reviewHeadline(rv, ctx.s.view.record) : 'Build first, then review. The review runs the project’s own commands in its repository.')),
     rv?.parts ? h('div.sec', { style: { '--d': 1 } }, h('h4', 'How to read it'),
       h('ul.kv',
         h('li', h('b', 'Scenarios'), ' each get a verdict: met, missed, or could not be checked. Nothing counts as finished while one is missed or has none.'),

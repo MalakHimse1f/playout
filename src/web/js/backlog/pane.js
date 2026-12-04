@@ -138,7 +138,7 @@ export function summaryPane(model, ctx) {
     sec(4, h('h4', 'Measured so far'),
       h('ul.kv',
         h('li', h('b', `${compact(runs.total)} tokens`), `, ${clock(runs.ms)} of agent time over ${plural(runs.runs, 'run')}${runs.priced ? `, ${money(runs.cost)}` : ''}. `, h('button.lk', { type: 'button', onclick: () => ctx.view('runs') }, 'Runs and cost')),
-        h('li', rv ? reviewHeadline(rv) : ctx.files.errors.review ? 'The last review could not be read.' : 'Not reviewed yet.', ' ', h('button.lk', { type: 'button', onclick: () => ctx.view('review') }, 'Review')))),
+        h('li', rv ? reviewHeadline(rv, s.view.record) : ctx.files.errors.review ? 'The last review could not be read.' : 'Not reviewed yet.', ' ', h('button.lk', { type: 'button', onclick: () => ctx.view('review') }, 'Review')))),
     sec(5, h('h4', 'Files'),
       h('div.bl-links',
         h('button.lk', { type: 'button', onclick: ctx.downloadBacklog }, 'Download backlog.json'),
