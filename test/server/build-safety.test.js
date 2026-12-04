@@ -235,6 +235,38 @@ test('the lead says who builds each order, builders run with their own agent, an
   assert.ok(feature.open().record.runs.some((r) => r.stage === 'lead' && r.ok), 'the lead call is measured like any other');
 });
 
+test('builders govern a project that builds several work orders in one call, and the cap still holds', async (t) => {
+  for (const atOnce of [1, 2]) {
+    let running = 0;
+    let most = 0;
+    const build = async () => {
+      most = Math.max(most, ++running);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      running -= 1;
+      return reply(outputs.build);
+    };
+    const lead = () => ({ assign: [{ order: 'form', builder: 1 }, { order: 'history', builder: 0 }] });
+    const feature = await makeFeature(t, { routing: { build: { group: 3 } }, script: { build, lead } });
+    assert.equal((await runPipeline(feature.ctx, { auto: true })).ok, true);
+    const events = [];
+    const crew = { lead: { provider: 'claude', model: 'opus' }, at_once: atOnce, builders: [{ provider: 'codex', model: 'gpt-6.2-sol', use: 'Forms and input' }] };
+    const result = await runBuild(feature.open({ onEvent: (e) => events.push(e) }), { orders: ['form', 'history'], crew });
+    assert.equal(result.ok, true);
+    const builds = feature.agent.calls.filter((c) => c.stage === 'build');
+    assert.equal(feature.agent.calls.filter((c) => c.stage === 'lead').length, 1, 'the lead says who builds what');
+    assert.deepEqual(builds.map((c) => [c.about.orders.join(), c.provider]).sort(), [['form', 'codex'], ['history', 'claude']], 'one call per agent');
+    assert.equal(most, atOnce, `${atOnce} at once`);
+    const plan = events.find((e) => e.build).build;
+    assert.deepEqual(plan.calls, atOnce === 2 ? [2] : [1, 1]);
+    assert.equal(plan.agents.form.use, 'Forms and input');
+    assert.equal(plan.at_once, atOnce);
+  }
+  const alone = await makeFeature(t, { routing: { build: { group: 3 } }, script: { build: reply(outputs.build) } });
+  assert.equal((await runPipeline(alone.ctx, { auto: true })).ok, true);
+  await runBuild(alone.open(), { orders: ['form', 'history'], crew: { lead: { provider: 'claude' }, at_once: 2 } });
+  assert.deepEqual(alone.agent.calls.filter((c) => c.stage === 'build').map((c) => c.about.orders.join()), ['form,history'], 'without builders the lead takes three in a call');
+});
+
 test('when the lead cannot say who builds what, the lead builds every order', async (t) => {
   const feature = await makeFeature(t, { script: { build: reply(outputs.build), lead: { nope: true } } });
   assert.equal((await runPipeline(feature.ctx, { auto: true })).ok, true);

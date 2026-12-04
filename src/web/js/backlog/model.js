@@ -3,6 +3,7 @@
 
 import * as R from '/core/record.js';
 import { blockers, schedule } from '/core/plan.js';
+import { buildSteps, sharesCalls } from '/core/build-steps.js';
 import { formatMinutes, isAgentTime } from '/core/sizing.js';
 
 export const DEFAULT_INFLIGHT = 2;
@@ -61,15 +62,12 @@ export function buildBatches(record, settings, wanted = null) {
   const left = leftForPeople(orders.filter((o) => !done.has(o.id)), seen, !wanted);
   const inflight = inflightOf(settings);
   const waves = schedule(orders, { inflight }).waves.map((w) => w.filter((id) => !done.has(id) && !left.has(id))).filter((w) => w.length);
-  const routing = settings?.routing ?? {};
-  const mode = { ...routing.default, ...routing.build }.mode ?? 'per-order';
-  // as the server's batchesFor: `group` above 1 hands that many orders of the schedule in a row to one call
-  const group = Math.max(1, Math.floor(Number({ ...routing.default, ...routing.build }.group) || 1));
-  const chunk = (size) => (list) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
-  const batches = mode === 'single' ? (waves.length ? [waves.flat()] : []) : mode === 'waves' ? waves
-    : group > 1 ? chunk(group)(waves.flat()) : waves.flatMap(chunk(inflight));
-  // a step is one agent call unless each work order gets its own
-  return { batches, left: [...left], mode, oneCall: mode !== 'per-order' || group > 1 };
+  const route = { ...settings?.routing?.default, ...settings?.routing?.build };
+  const mode = route.mode ?? 'per-order';
+  const group = Math.max(1, Math.floor(Number(route.group) || 1));
+  // the calls the server makes (core/build-steps.js), before the lead has said who builds what
+  const steps = buildSteps({ orders, waves, mode, group, atOnce: inflight });
+  return { batches: steps.map((step) => step.flat()), steps, left: [...left], mode, group, oneCall: sharesCalls(mode, group) };
 }
 
 /** The plan's open questions: notes it left for a person to answer, which no work order carries. */

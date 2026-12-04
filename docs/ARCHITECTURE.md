@@ -234,7 +234,11 @@ runStage(ctx, stageName)       // prompt → runAgent → parse → validate →
 runPipeline(ctx, { from, to, auto })    // auto: confirm proposed answers, choose proposed options, apply fitCut
 createFeature(projectDir, { brief, title, id, size, who })   // who = { by, seat }: logged as the creator; default Playout itself
 // build.js
-runBuild(ctx, { orders, standIn })   // work orders → agents with tools:'write' in the repository. mode: 'per-order' | 'waves' | 'single'; group: n takes n orders of the schedule in a row per call
+runBuild(ctx, { orders, standIn, crew })   // work orders → agents with tools:'write' in the repository. mode: 'per-order' | 'waves' | 'single'; group: n takes n orders of the schedule in a row per call
+                               // crew: { lead, at_once, builders: [{ provider, model?, effort?, use }] }. With builders the lead's one
+                               // call says who builds each order, in every mode; a call is always one agent. core/build-steps.js
+                               // makes the calls and steps (the build dialog shows the same): calls that wait on nothing in a
+                               // step run side by side, up to at_once
                                // orders: ids to build, else every open one. One that waits for an order neither done nor named
                                // is refused before any agent starts (orderProblem(record, ids) says why)
                                // a build of every open order leaves held ones and what waits on them (`held`, also in `skipped`);

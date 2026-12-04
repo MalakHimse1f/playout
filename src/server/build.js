@@ -2,6 +2,7 @@
 import path from 'node:path';
 
 import { behaviorCorrectionHold } from '../core/record.js';
+import { BUILD_MODES, buildSteps } from '../core/build-steps.js';
 import { STAGES } from '../core/shapes.js';
 import { SIZING_METHOD, classifyOrderKind, measuredTokens } from '../core/sizing.js';
 import { featureBuildSummary } from '../core/targets.js';
@@ -13,7 +14,7 @@ import { folders, fromRepo, writeScreensManifest } from './shots.js';
 import { actor, askForShape, emit, now, recordRun, routeFor, summary, update, useCore } from './stage.js';
 import { featureDir, readJson, writeJson } from './store.js';
 
-export const BUILD_MODES = ['per-order', 'waves', 'single'];
+export { BUILD_MODES };
 
 // What the runner accepts as a command prefix: plain words, no quotes, pipes or variables.
 const PLAIN_COMMAND = /^[\w./-]+(?: [\w./-]+)*$/;
@@ -113,21 +114,6 @@ async function assignBuilders(ctx, crew, ids, orders) {
   }
   for (const { order, builder } of ask.value.assign) all.set(order, builder);
   return all;
-}
-
-const chunks = (list, size) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
-
-/**
- * The calls to make: a list of batches run one after the other; a batch is a list of calls run side by side.
- * Orders of one wave share no file (plan.js sees to that), so only `inflight` limits them.
- * With `routing.build.group` above 1, per-order mode takes that many orders of the schedule in a row per call.
- */
-function batchesFor(mode, waves, inflight, group = 1) {
-  if (mode === 'single') return [[waves.flat()]];
-  if (mode === 'waves') return waves.map((wave) => [wave]);
-  // `group` orders in a row share one call, one after the other: fewer cold starts and fewer rounds of checks.
-  if (group > 1) return chunks(waves.flat(), group).map((ids) => [ids]);
-  return waves.flatMap((wave) => chunks(wave, inflight).map((group) => group.map((id) => [id])));
 }
 
 /** Orders an agent must leave alone (a person's, one with an open question, or a held one), and all that wait on them. */
@@ -362,8 +348,6 @@ export async function runBuild(ctx, { orders: wanted, standIn = false, crew: sen
   if (!waves.length) return result;
 
   const group = Math.max(1, Math.floor(Number(route.group) || 1));
-  const batches = batchesFor(mode, waves, inflight, group);
-  const steps = batches.map((batch) => batch.flat());
 
   // docs/BUILD-RULES.md: the repository is taken for this build, a person's uncommitted changes are saved first.
   const guard = await guardRepo({ repoDir: ctx.project.repoDir, projectDir: ctx.projectDir, name: ctx.record.title });
@@ -376,17 +360,19 @@ export async function runBuild(ctx, { orders: wanted, standIn = false, crew: sen
   let current = [];
 
   try {
-    // Builders take orders only when each call is one order: other modes hand several orders to one agent.
-    const perOrder = mode === 'per-order' && group === 1;
-    const assigned = perOrder ? await assignBuilders(ctx, crew, steps.flat(), orders) : new Map();
+    // With builders the lead first says who builds each order. One call is always one agent, so orders of
+    // different agents go in different calls, side by side when they do not wait on each other (core/build-steps.js).
+    const assigned = await assignBuilders(ctx, crew, waves.flat(), orders);
     stopIfAsked(ctx, 'build');
-    const builderOf = (ids) => (ids.length === 1 && assigned.get(ids[0])) || 0;
+    const batches = buildSteps({ orders, waves, mode, group, atOnce: inflight, agentOf: (id) => assigned.get(id) ?? 0 });
+    const steps = batches.map((batch) => batch.flat());
+    const builderOf = (ids) => assigned.get(ids[0]) ?? 0;
     const routeOf = (ids) => (builderOf(ids) ? crew.builders[builderOf(ids) - 1].route : route);
     const useOf = (ids) => (builderOf(ids) ? crew.builders[builderOf(ids) - 1].use : null);
-    const agents = crew.builders.length && perOrder
+    const agents = crew.builders.length
       ? Object.fromEntries(steps.flat().map((id) => [id, agentOf(routeOf([id]), useOf([id]))])) : null;
     ctx.onEvent?.({ type: 'status', stage: 'build', text: `${steps.flat().length} work order(s) in ${steps.length} step(s)`,
-      build: { steps, calls: batches.map((batch) => batch.length), left: result.skipped, ...(agents ? { agents, at_once: inflight } : {}) } });
+      build: { steps, calls: batches.map((batch) => batch.length), left: result.skipped, at_once: inflight, ...(agents ? { agents } : {}) } });
 
     for (const batch of batches) {
       current = batch.flat();

@@ -24,6 +24,7 @@ test('orders grouped per call make one step per group, as the server builds them
   const grouped = buildBatches(record, settings({ group: 3 }));
   assert.deepEqual(grouped.batches, [['a', 'b', 'c'], ['d']], 'routing.build.group 3: three orders in a row per call');
   assert.equal(grouped.oneCall, true);
+  assert.deepEqual(grouped.steps, [[['a', 'b', 'c']], [['d']]], 'each step lists its calls');
   assert.equal(buildBatches(record, settings({ mode: 'single' })).oneCall, true);
 });
 

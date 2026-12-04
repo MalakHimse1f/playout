@@ -39,7 +39,8 @@ const agentLine = (s, stage) => {
 
 const facts = (rows) => h('dl.bl-facts', rows.filter(Boolean).map(([k, v]) => [h('dt', k), h('dd', v)]));
 
-const AT_ONCE = [1, 2, 3, 4, 5, 6];
+// As the server allows (src/server/build.js MAX_AT_ONCE and MAX_BUILDERS).
+const AT_ONCE = [1, 2, 3, 4, 5, 6, 7, 8];
 const MAX_BUILDERS = 8;
 const agentOnly = (a) => (a?.provider ? { provider: a.provider, ...(a.model ? { model: a.model } : {}), ...(a.effort ? { effort: a.effort } : {}) } : null);
 
@@ -103,8 +104,42 @@ function repoSection(s, host) {
   return api.buildRepo(s.project.id, s.feature.id).then(paint, (error) => paint({ git: true, problem: error.message }));
 }
 
+/** How this project hands work orders to calls: { mode, group }, as playout.json says. */
+function callsOf(settings) {
+  const route = routingFor(settings, 'build');
+  return { mode: route.mode ?? 'per-order', group: Math.max(1, Math.floor(Number(route.group) || 1)) };
+}
+
+/** What adding builders changes, in this project's way of handing work orders to calls. */
+function builderNote({ mode, group }) {
+  const first = 'Before the first step, the lead picks who builds each work order.';
+  if (mode === 'single') return `${first} Each builder then gets one call for all of its work orders, and builders whose work does not overlap work side by side.`;
+  if (mode === 'waves') return `${first} Each step then gives every builder one call for its share of the step.`;
+  if (group > 1) return `${first} Each builder still takes up to ${group} work orders in a call, and builders whose work does not overlap work side by side.`;
+  return `${first} Each work order then gets its own call with its builder.`;
+}
+
+/** The "at once" row: how many calls may run side by side, said for how this project hands out its work orders. */
+function atOnceRow(crew, { mode, group }, onPick) {
+  const oneAgent = (mode === 'single' || mode === 'waves') && !crew.builders.length;
+  const what = oneAgent ? (mode === 'single' ? 'This project builds every work order in one call, so one agent works. Add a builder to have more side by side.' : 'This project builds each step in one call, so one agent works at a time. Add a builder to have more side by side.')
+    : crew.builders.length ? 'How many agents, the lead and its builders, may build side by side.'
+    : group > 1 ? `How many agents may build side by side. Each takes up to ${group} work orders in a row.`
+    : 'How many agents may build side by side.';
+  return h('div.bl-crew-lead.bl-crew-once',
+    h('div.bl-crew-k', h('b', 'At once'), h('small', what)),
+    oneAgent ? null : h('div.seg.bl-atonce', { attrs: { role: 'radiogroup', 'aria-label': 'Agents at once' } }, AT_ONCE.map((n) => h(`button${crew.at_once === n ? '.on' : ''}`, {
+      type: 'button', attrs: { role: 'radio', 'aria-checked': String(crew.at_once === n) },
+      onclick: () => { crew.at_once = n; onPick(); },
+    }, String(n)))));
+}
+
+/** A step of the dialog's list: its calls, each one agent, side by side. */
+const stepItem = (model, step, i) => h('li', { style: { '--i': i } }, step.length > 1 ? h('em.bl-side', `${step.length} side by side`) : null,
+  step.map((call) => h(`span.bl-call${call.length > 1 ? '.many' : ''}`, call.map((id) => h('span', { title: model.byId.get(id).order.title }, h('b', model.byId.get(id).key), ` ${model.byId.get(id).order.title}`)))));
+
 /** The crew editor: the lead, how many at once, and builders with a line each saying what they are for. */
-function crewSection(s, crew, { onChange, perOrder }) {
+function crewSection(s, crew, { onChange, how }) {
   const providers = s.providers;
   const host = h('div.bl-crew');
   const paint = () => {
@@ -122,15 +157,10 @@ function crewSection(s, crew, { onChange, perOrder }) {
       h('div.bl-crew-lead',
         h('div.bl-crew-k', h('b', 'Lead'), h('small', crew.builders.length ? 'Decides who builds each work order, and builds whatever no builder fits.' : 'Builds every work order.')),
         agentPicker({ key: 'bl-lead', label: 'Lead agent', providers, value: crew.lead, onPick: (v) => { crew.lead = agentOnly(v); onChange(); } })),
-      h('div.bl-crew-lead',
-        h('div.bl-crew-k', h('b', 'At once'), h('small', 'How many agents may build side by side.')),
-        h('div.seg.bl-atonce', { attrs: { role: 'radiogroup', 'aria-label': 'Agents at once' } }, AT_ONCE.map((n) => h(`button${crew.at_once === n ? '.on' : ''}`, {
-          type: 'button', attrs: { role: 'radio', 'aria-checked': String(crew.at_once === n) },
-          onclick: () => { crew.at_once = n; paint(); onChange(); },
-        }, String(n))))),
+      atOnceRow(crew, how, () => { paint(); onChange(); }),
       h('div.bl-crew-sub', h('b', 'Builders'), h('small', 'Each takes the work its line describes.')),
       h('div.bl-crew-bs', builders.length ? builders : h('p.bl-crew-none', 'None yet: the lead builds everything. Add one for a kind of work, like tests or UI and animation.')),
-      !perOrder && crew.builders.length ? h('p.bl-warn-box', h('i.bl-warn-m', '!'), h('span', 'This project hands several work orders to one agent call, so only the lead builds. Builders take work when each work order gets its own call.')) : null,
+      crew.builders.length ? h('p.bl-crew-note', builderNote(how)) : null,
       h('button.btn.sm.bl-crew-add', { type: 'button', disabled: crew.builders.length >= MAX_BUILDERS, data: { k: 'bl-add' },
         onclick: () => { crew.builders.push({ ...(crew.lead ?? {}), use: '' }); paint(); onChange(); host.querySelector(`[data-k="bl-use${crew.builders.length - 1}"]`)?.focus(); } }, icon('plus'), 'Add a builder'));
     if (focus) host.querySelector(`[data-k="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
@@ -144,20 +174,23 @@ export async function confirmBuild(s, model, set, orderIds, actions, start) {
   const settings = s.project.settings;
   const record = s.view.record;
   if (!set.orders.length) { toast('No work order here can be built by an agent now.', { quiet: true }); return false; }
-  const name = (id) => model.byId.get(id).key;
   const days = set.orders.reduce((n, x) => n + x.order.est, 0);
   const commands = checkCommands(settings);
   const crew = startingCrew(settings);
-  const route = routingFor(settings, 'build');
-  const perOrder = (route.mode ?? 'per-order') === 'per-order' && !(Number(route.group) > 1);
+  const how = callsOf(settings);
 
   const stepsHost = h('div.bl-cf-steps');
   const paintSteps = () => {
     const plan = buildBatches(record, { ...settings, playbook: { ...settings.playbook, inflight: crew.at_once } }, orderIds);
+    const most = Math.max(...plan.steps.map((step) => step.length));
+    const together = plan.steps.some((step) => step.some((call) => call.length > 1));
+    const capped = !crew.builders.length && crew.at_once > most && plan.batches.flat().length > most && !(how.mode === 'single' || how.mode === 'waves');
     clear(stepsHost,
-      h('h4', `${plural(plan.batches.length, 'step')}, one after the other`),
-      plan.oneCall && plan.batches.some((b) => b.length > 1) ? h('p.dimmer', 'One agent builds all the work orders of a step together.') : null,
-      h('ol.bl-steps', plan.batches.map((batch, i) => h('li', { style: { '--i': i } }, batch.map((id) => h('span', { title: model.byId.get(id).order.title }, h('b', name(id)), ` ${model.byId.get(id).order.title}`))))),
+      h('h4', `${plural(plan.steps.length, 'step')}, one after the other`),
+      together ? h('p.dimmer', 'Work orders in one box are built by one agent in one call.') : null,
+      h('ol.bl-steps', plan.steps.map((step, i) => stepItem(model, step, i))),
+      crew.builders.length && plan.oneCall ? h('p.dimmer', 'The lead picks builders when the build starts, so a step can split into one call per builder.') : null,
+      capped ? h('p.dimmer', `No more than ${plural(most, 'agent')} can build side by side here: the rest wait on each other or change the same files.`) : null,
       set.added.length ? h('p.bl-warn-box', h('i.bl-warn-m', '!'), h('span', h('b', `${set.added.map((x) => x.key).join(', ')} ${set.added.length === 1 ? 'is' : 'are'} included `), `because what you picked waits for ${set.added.length === 1 ? 'it' : 'them'}.`)) : null,
       set.left.length ? h('p', `Left out: ${set.left.map((x) => `${x.key} (${x.person ? 'a person first' : x.stored === 'question' ? 'question open' : x.stored === 'held' ? 'held' : 'waits on one of these'})`).join(', ')}.`) : null,
       h('dl.bl-facts',
@@ -169,7 +202,7 @@ export async function confirmBuild(s, model, set, orderIds, actions, start) {
   const repoHost = h('div.bl-cf-repo');
   let repoInfo = null;
   const looked = repoSection(s, repoHost).then((info) => (repoInfo = info));
-  const crewHost = crewSection(s, crew, { perOrder, onChange: ({ quiet } = {}) => { if (!quiet) paintSteps(); } });
+  const crewHost = crewSection(s, crew, { how, onChange: ({ quiet } = {}) => { if (!quiet) paintSteps(); } });
 
   const result = await dialog({
     title: `Build ${plural(set.orders.length, 'work order')}`,
