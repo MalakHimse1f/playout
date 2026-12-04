@@ -1623,6 +1623,7 @@ function createApp({ share, deps }) {
     sendDownload,
     chosenAgent,
     jobDeps,
+    deps,
     actor,
     HttpError,
     bad,

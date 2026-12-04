@@ -5,11 +5,11 @@ import path from 'node:path';
 import { effectiveSteps } from '../core/record.js';
 import { modeFor, singleAutoStop } from '../core/single-slice.js';
 import { kitMetadata, kitReference, projectKitPins, resolveKit } from './component-kits.js';
-import { drawPictures, folders, writeScreensManifest } from './review.js';
+import { drawPictures, folders, wiresKey, writeScreensManifest } from './review.js';
 import { readSpecKit } from './prompt.js';
 import { runSpecKit } from './speckit.js';
 import { RECORD_STAGES, actor, emit, routeFor, runStage, update, useCore } from './stage.js';
-import { briefTitle, freeFeatureId, featureDir, readProject, saveRecord, writeFileAtomic, writeJson } from './store.js';
+import { briefTitle, freeFeatureId, featureDir, readProject, readText, saveRecord, writeFileAtomic, writeJson } from './store.js';
 
 // Registration seam so Wave 2/3 packages emit extra export files without editing pipeline.js.
 const EXPORT_HOOKS = new Map(); // id -> async ({ ctx, core, record, project, out }) => void
@@ -231,7 +231,13 @@ export async function exportOutputs(ctx, { pictures = true } = {}) {
   }
   if (record.stage.layout && pictures) {
     writeScreensManifest(ctx);
-    await drawPictures(ctx);
+    // 'stale' draws only when what the pictures are drawn from changed since they were last drawn.
+    const key = wiresKey(ctx);
+    const drawn = path.join(folders(ctx).feature, 'wires.key');
+    if (pictures !== 'stale' || !fs.existsSync(file('wires')) || readText(drawn) !== key) {
+      fs.rmSync(drawn, { force: true });
+      if ((await drawPictures(ctx))?.ok) writeFileAtomic(drawn, key);
+    }
   }
   for (const hook of EXPORT_HOOKS.values()) {
     await hook({ ctx, core, record, project, out, writeFileAtomic, writeJson });

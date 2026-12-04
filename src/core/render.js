@@ -716,7 +716,7 @@ export function renderOrder(record, project = {}, orderId, opts = {}) {
     // A state that does not apply is said once, in the spec, for people.
     ...section('States', bullets(view ? view.states.filter((s) => !s.na).map((s) => `${s.state}: ${s.text}`) : [])),
     ...section('Screens', [
-      ...(screenLines.length && !forAgent ? [`Each drawing is \`../wires/<screen>__<target>__<state>.png\`, beside this folder.`, ''] : []),
+      ...(screenLines.length && !forAgent ? [opts.wires ? `Each drawing is \`${opts.wires}/<screen>__<target>__<state>.png\`.` : `Each drawing is \`../wires/<screen>__<target>__<state>.png\`, beside this folder.`, ''] : []),
       ...bullets(screenLines),
     ]),
     ...section('Parts', partLines.length ? ['Give each part its id as its accessibility identifier.', '', ...bullets(partLines)] : []),

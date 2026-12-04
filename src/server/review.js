@@ -1,5 +1,6 @@
 // Holds the built app against the slice: the project's own checks, the part ids in the source,
 // wireframes beside screenshots, and optionally a reviewing agent and one round of fixes.
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -19,6 +20,13 @@ import { askForShape, emit, now, recordRun, routeFor, summary, useCore, useSheet
 import { foldersFound, isSource, readJson, repoFiles, replaceFolder, writeJson } from './store.js';
 
 export { folders, runCommand, shotStates, writeScreensManifest };
+
+/** What the wireframes are drawn from, as a short hash: when it is the same, the pictures there are current. */
+export function wiresKey(ctx) {
+  const kit = resolveKit(ctx.project, ctx.record);
+  const what = [shippedLayout(ctx.record, ctx.project.settings), kitLabel(kit), libraryKit(kit), ctx.project.settings.layoutComponents ?? null, deviceKitsFor(ctx.project, ctx.record)];
+  return crypto.createHash('sha256').update(JSON.stringify(what)).digest('hex').slice(0, 16);
+}
 
 /**
  * Draws the wireframes with a contact sheet per state and, with `compare`, puts each beside its screenshot.
