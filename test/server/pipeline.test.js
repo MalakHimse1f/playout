@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 
-import { applyStage, changeConcept, writeOwn, changeDiscovery, conceptDecisionsCurrent, conceptLayoutCurrent, specVersion, targetStates } from '../../src/core/record.js';
+import { OWN, applyStage, changeConcept, writeOwn, changeDiscovery, conceptDecisionsCurrent, conceptLayoutCurrent, specVersion, targetStates } from '../../src/core/record.js';
 import { actor, openContext, update } from '../../src/server/stage.js';
 import { runBuild } from '../../src/server/build.js';
 import { createFeature, exportOutputs, runPipeline, stagesBetween } from '../../src/server/pipeline.js';
@@ -357,7 +357,7 @@ test('an unattended run prices answers in own words before the layout and never 
   assert.deepEqual(result.ran.map((r) => r.stage), ['estimate', 'layout', 'plan']);
   const { record } = ctx;
   assert.equal(record.own.frequency.estimate.for, words);
-  assert.deepEqual(Object.fromEntries(Object.entries(record.choices).map(([k, c]) => [k, c.option])), { frequency: 'own', missed: 'reset', history: 'list' });
+  assert.deepEqual(Object.fromEntries(Object.entries(record.choices).map(([k, c]) => [k, c.option])), { frequency: OWN, missed: 'reset', history: 'list' });
   assert.ok(agent.calls.find((c) => c.stage === 'estimate').prompt.includes(words));
   assert.ok(agent.calls.find((c) => c.stage === 'layout').prompt.includes(`"own":true`), 'the layout is told the answer is in own words');
   assert.ok(agent.calls.find((c) => c.stage === 'plan').prompt.includes(words), 'the plan builds the words');

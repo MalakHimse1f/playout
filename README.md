@@ -75,7 +75,7 @@ playout projects
 playout new <dir> --brief <file|text> [--title T] [--id ID]
 playout run <dir> <feature> [--from S] [--to S] [--auto] [--config routing.json]
 playout choose <dir> <feature> <decision> <option> [--note T]
-playout choose <dir> <feature> <decision> --own <file|text>
+playout choose <dir> <feature> <decision> --own <text> | --own-file <file>
 playout build <dir> <feature> [--order <id>]... [--all]
 playout review <dir> <feature>
 playout export <dir> <feature>

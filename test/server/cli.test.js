@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { parseTargets } from '../../src/server/cli.js';
 import { runPipeline } from '../../src/server/pipeline.js';
 import { readRecord } from '../../src/server/store.js';
+import { OWN } from '../../src/core/record.js';
 import { makeFeature, tempDir, useHome, write } from './helpers.js';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -127,7 +128,7 @@ test('build cannot start while a visitor behavior correction awaits approval or 
   assert.match(settled.stderr, /mode "invalid-if-reached" is unknown/);
 });
 
-test('choose takes a proposed option with a note, or an answer in own words, from text or a file', async (t) => {
+test('choose takes a proposed option with a note, or an answer in own words as text or from a file', async (t) => {
   const { ctx, dir, id } = await makeFeature(t);
   await runPipeline(ctx, { to: 'facts', auto: true });
   await runPipeline(ctx, { to: 'decisions' });
@@ -135,16 +136,29 @@ test('choose takes a proposed option with a note, or an answer in own words, fro
 
   const own = playout('choose', dir, id, 'frequency', '--own', 'Count a week as kept when four days are done.', '--json');
   assert.equal(own.status, 0, own.stderr);
-  assert.deepEqual([JSON.parse(own.stdout).option, JSON.parse(own.stdout).own.text], ['own', 'Count a week as kept when four days are done.']);
+  assert.deepEqual([JSON.parse(own.stdout).option, JSON.parse(own.stdout).own.text], [OWN, 'Count a week as kept when four days are done.']);
+  // --own is always the words: a long line is not taken for a path, nor a word that names a file.
+  const long = `Keep the streak ${'for one missed day a week, '.repeat(14)}and say so on the day.`;
+  assert.ok(long.length > 380);
+  const written = playout('choose', dir, id, 'missed', '--own', long);
+  assert.equal(written.status, 0, written.stderr);
+  assert.equal(written.stdout.trim(), 'missed: own words');
+  assert.equal(record().own.missed.text, long);
   write(dir, { 'missed.md': 'Keep the streak for one missed day a week.\n\nSay so on the day.\n' });
-  assert.equal(playout('choose', dir, id, 'missed', '--own', path.join(dir, 'missed.md')).stdout.trim(), 'missed: own');
+  assert.equal(playout('choose', dir, id, 'missed', '--own', path.join(dir, 'missed.md')).status, 0);
+  assert.equal(record().own.missed.text, path.join(dir, 'missed.md'), 'a file name given to --own is the words');
+  assert.equal(playout('choose', dir, id, 'missed', '--own-file', path.join(dir, 'missed.md')).status, 0);
   assert.equal(record().own.missed.text, 'Keep the streak for one missed day a week.\n\nSay so on the day.');
   assert.equal(record().own.missed.by, 'command line');
+  const missing = playout('choose', dir, id, 'missed', '--own-file', path.join(dir, 'nope.md'));
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /no file/);
 
   assert.equal(playout('choose', dir, id, 'history', 'month', '--note', 'They look back by month.').status, 0);
   assert.equal(record().choices.history.note, 'They look back by month.');
 
   assert.equal(playout('choose', dir, id, 'history', 'month', '--own', 'Both.').status, 2);
+  assert.equal(playout('choose', dir, id, 'history', '--own', 'Words.', '--own-file', path.join(dir, 'missed.md')).status, 2);
   assert.equal(playout('choose', dir, id, 'history', '--own', 'Words.', '--note', 'A note.').status, 2);
   const blank = playout('choose', dir, id, 'history', '--own', '   ');
   assert.equal(blank.status, 1);

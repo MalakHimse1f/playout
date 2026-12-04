@@ -226,13 +226,29 @@ button.dc-badge:hover { border-color: var(--ink); color: var(--ink); }
 .dc-own-k { font: 600 var(--fs-xs)/1 var(--mono); }
 .dc-own-field { min-height: 96px; max-height: 320px; field-sizing: content; resize: none; font-size: var(--fs-s); line-height: 1.5; }
 .dc-own-field[aria-invalid="true"] { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
-.dc-own-meta { display: flex; justify-content: space-between; gap: 8px; min-height: 15px; }
+.dc-own-meta { display: flex; align-items: baseline; gap: 8px; min-height: 15px; }
+.dc-own-meta .dc-own-hint { flex: 1; min-width: 0; }
+.dc-own-meta .dc-own-clear { flex: none; font-size: var(--fs-2xs); }
+.dc-own-meta .dc-own-clear:disabled { visibility: hidden; }
 .dc-own-hint, .dc-own-count { font-size: var(--fs-2xs); line-height: 1.4; color: var(--t3); }
 .dc-own-hint.bad, .dc-own-count.bad { color: var(--ink); font-weight: 600; }
 .dc-own-count { font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .dc-own-was { display: flex; flex-direction: column; gap: 4px; margin: 4px 12px 2px; padding: 8px 10px; border: 1px solid var(--ink); border-radius: var(--r-m); background: var(--f1); font-size: var(--fs-xs); line-height: 1.45; color: var(--t2); }
 .dc-own-was p { max-height: 120px; overflow: auto; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
 .dc-own-was .lk { align-self: flex-start; }
+.dc-note-was { margin: 0 0 8px; }
+.dc-was-acts { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.dc-opt-f .dc-own-cancel { flex: none; }
+.dc-opt-f .dc-note-go { flex: none; font-size: var(--fs-2xs); color: var(--t2); white-space: nowrap; }
+/* The card's buttons stay clear of the dock when the field brings them into view. */
+.dc-own .dc-opt-f { scroll-margin-bottom: 72px; }
+/* The way to answer in own words sits beside the decision itself. */
+.dc-dt { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; }
+.dc-dt h2 { flex: 0 1 auto; min-width: 0; }
+.dc-own-go { flex: none; gap: 5px; transform: translateY(-3px); }
+.dc-own-go svg { width: 12px; height: 12px; }
+.dc-way-own b { font-weight: 600; }
+.dc-way-own:disabled { opacity: .5; }
 .dc-own .dc-oname { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .dc-own-sys { justify-content: flex-start; }
 .dc-own-text { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -425,4 +441,7 @@ button.dc-badge:hover { border-color: var(--ink); color: var(--ink); }
 @media (pointer: coarse) {
   .dc-cmt { width: 34px; height: 34px; }
   .dc-dock .btn.sm { height: 34px; }
+  /* No keyboard to press: no shortcut shown, and fields big enough that iOS Safari does not zoom in on focus. */
+  .dc-own kbd, .dc-kbd-hint { display: none; }
+  .dc-own-field, .dc-note-field { font-size: 16px; }
 }

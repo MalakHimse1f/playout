@@ -77,10 +77,12 @@ A project is any folder with a `.playout/` folder in it. The registry of known p
   stage: { ground, research, facts, decisions, layout, plan },   // validated stage outputs (shapes.js), each optional
   layoutFor?,                                  // short hash of slice 1's scenario ids and chosen options when the layout was drawn
   facts:   { [factId]: { answer, by, at, state } },              // state: 'confirmed' | 'asked' | 'assumed'
-  choices: { [decisionId]: { option, by, at, note? } },   // note: a few words that travel with the choice; option 'own': the answer in own words
+  choices: { [decisionId]: { option, by, at, note? } },   // note: a few words that travel with the choice; option '_own': the answer in own words
   own?:    { [decisionId]: { text, by, seat, at, estimate? } },   // an answer in the person's own words (at most 2000 characters);
                                                  // estimate: { for, cost, tradeoff, states, states_change, flags, needs_eng, by, at },
-                                                 // counted only while `for` equals text. Shown everywhere as option 'own' of its decision.
+                                                 // counted only while `for` equals text. Shown everywhere as option '_own' of its decision,
+                                                 // an id no proposed option can have; records saved with 'own' are read by upgradeOwn.
+                                                 // New words drop an engineer's price and sign-offs on the old ones.
                                                  // The shape is written down once, at the top of record.js's own-words section
   slice:   { [decisionId]: 1 | 2 },            // absent = 1
   thin:    { [decisionId]: true },             // cut to the thin option in slice 1; the chosen option waits in slice 2
@@ -142,7 +144,8 @@ applyStage(record, stageName, output, who?, from?)   // stores output; clears ch
                                                  // from: the record the agent was given (default: record); a layout notes its choices
 confirmFact(record, factId, answerId, who)       // who = { by, seat }
 askFact(record, factId, answerId, who)           // an answer that needs engineering
-choose(record, decisionId, optionId, who, note?)            // note: '' removes it
+choose(record, decisionId, optionId, who, note?, seen?)     // note: '' removes it; seen: the option chosen when the note was
+                                                 // begun: another chosen since is refused, so a note never replaces it unseen
 writeOwn(record, decisionId, text, was, who, seen?)   // answers in own words and chooses it; was: the words the person started
                                                  // from ('' for none), seen: the option chosen then ('' for none). Refused when
                                                  // someone saved other words or chose another option meanwhile. Product seat only
@@ -204,6 +207,8 @@ describe(shape)                        // compact text of a shape for a prompt
 renderSpec(record, project)            // Markdown, in the project's template: 'gwt' | 'ears' | 'story' | 'checklist' | a custom template, whose text is project.templateText
 renderFeature(record, project)         // .feature text
 renderOrder(record, project, orderId, { forAgent })   // Markdown with front matter: what to build and what to leave, not how.
+                                       // Words a person wrote (answers in own words, notes) print literally in every Markdown
+                                       // output: escaped with backslashes (`literal`), or as written inside a code fence
                                        // Estimates, waits, files, assumed conventions and components nobody chose stay in
                                        // Playout. forAgent (a Playout build) leaves out the project rules, the drawing file
                                        // names and the report block, which the build prompt gives once
@@ -330,7 +335,8 @@ playout projects
 playout new <dir> --brief <file|text> [--title T] [--id ID]
 playout run <dir> <feature> [--from S] [--to S] [--auto] [--config routing.json]
 playout choose <dir> <feature> <decision> <option> [--note T]    choose a proposed option, as product
-playout choose <dir> <feature> <decision> --own <file|text>      answer in own words, as product; run estimates it
+playout choose <dir> <feature> <decision> --own <text>           answer in own words, as product; run estimates it
+playout choose <dir> <feature> <decision> --own-file <file>      the same, the words read from a file (a missing file is refused)
 playout build <dir> <feature> [--order <id>]... [--config routing.json] [--all]   --order: only these; --all: a person's too
 playout review <dir> <feature>
 playout export <dir> <feature>
@@ -495,7 +501,7 @@ GET  /api/share                               { on, url?, seats: [{ id, name, se
 POST /api/share                               { on: false } | { remove: id } → the same      turn sharing off, or remove one visitor
 GET  /api/events?project=:p&feature=:f        server-sent events
 ```
-`op` is the name of a `record.js` operation (`confirmFact`, `choose`, `setSlice`, `comment`, `back`, `settle`, `handOff`, …) and `args` its arguments after the record, without `who`. The server adds `who` and, for `handOff` and `grantException`, the project settings. A person in the `lead` seat acts in the seat the operation needs, and the log line says `via: "lead"`; backing a version is the exception, since which seat backs is the point of it. A refused operation (wrong seat, ruled out, facts not confirmed) is a 409 with the reason. `reprice` takes `[decision, option, n, why]`, or `[settledLine, null, n, why]` for a scenario by convention. `choose` takes `[decision, option, note?]`, `writeOwn` `[decision, text, was?, seen?]`, `clearOwn` `[decision]` and `noteChoice` `[decision, note, option?]`.
+`op` is the name of a `record.js` operation (`confirmFact`, `choose`, `setSlice`, `comment`, `back`, `settle`, `handOff`, …) and `args` its arguments after the record, without `who`. The server adds `who` and, for `handOff` and `grantException`, the project settings. A person in the `lead` seat acts in the seat the operation needs, and the log line says `via: "lead"`; backing a version is the exception, since which seat backs is the point of it. A refused operation (wrong seat, ruled out, facts not confirmed) is a 409 with the reason. `reprice` takes `[decision, option, n, why]`, or `[settledLine, null, n, why]` for a scenario by convention. `choose` takes `[decision, option, note?, seen?]`, `writeOwn` `[decision, text, was?, seen?]`, `clearOwn` `[decision]` and `noteChoice` `[decision, note, option?]`.
 
 Server-sent events
 ```

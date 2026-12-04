@@ -3,7 +3,7 @@
 // { record, log } like the operations of record.js, and refuses with the same Refused.
 
 import {
-  OWN, Refused, allDecisions, exceptionFor, locked, optionView, path, settingsForSlice, sliceOf, specVersion,
+  OWN, Refused, allDecisions, ownId, exceptionFor, locked, optionView, path, settingsForSlice, sliceOf, specVersion,
   standsOn, thinOption, totals,
 } from './record.js';
 
@@ -19,21 +19,27 @@ function step(record, at, line) {
   const drop = (id) => { delete at.choices[id]; delete at.thin[id]; };
   if (op === 'choose') {
     const before = at.choices[args.decision];
-    if (before?.option !== args.option) delete at.thin[args.decision];
-    const note = args.note ?? (before?.option === args.option ? before.note : undefined);
-    at.choices[args.decision] = { option: args.option, by: line.by, at: line.at, ...(note ? { note } : {}) };
+    const option = ownId(record, args.decision, args.option);
+    if (before?.option !== option) delete at.thin[args.decision];
+    const note = args.note ?? (before?.option === option ? before.note : undefined);
+    at.choices[args.decision] = { option, by: line.by, at: line.at, ...(note ? { note } : {}) };
     (args.undone ?? []).forEach(drop);
   } else if (op === 'write-own') {
-    if (at.choices[args.decision]?.option !== OWN) delete at.thin[args.decision];
-    at.own[args.decision] = { text: args.text, by: line.by, seat: line.seat, at: line.at };
-    at.choices[args.decision] = { option: OWN, by: line.by, at: line.at };
+    const choice = at.choices[args.decision];
+    if (choice?.option !== OWN) delete at.thin[args.decision];
+    const kept = at.own[args.decision]?.estimate;
+    at.own[args.decision] = { text: args.text, by: line.by, seat: line.seat, at: line.at, ...(kept ? { estimate: kept } : {}) };
+    at.choices[args.decision] = { option: OWN, by: line.by, at: line.at, ...(choice?.option === OWN && choice.note ? { note: choice.note } : {}) };
     (args.undone ?? []).forEach(drop);
   } else if (op === 'clear-own') {
     delete at.own[args.decision];
     if (at.choices[args.decision]?.option === OWN) drop(args.decision);
+  } else if (op === 'estimate-own') {
+    const entry = at.own[args.decision];
+    if (entry && args.estimate?.for === entry.text) at.own[args.decision] = { ...entry, estimate: args.estimate };
   } else if (op === 'note-choice') {
     const choice = at.choices[args.decision];
-    if (choice?.option === args.option) {
+    if (choice?.option === ownId(record, args.decision, args.option)) {
       at.choices[args.decision] = { ...choice };
       if (args.note) at.choices[args.decision].note = args.note;
       else delete at.choices[args.decision].note;
@@ -60,17 +66,21 @@ function step(record, at, line) {
   }
 }
 
-// The answers in own words as they stood: each as written then, with an estimate kept now if it is for those words.
-function ownAt(record, own) {
+// The answers in own words as they stood: each as written then, with the latest estimate made for those words, from
+// the record now or anywhere in the log, so going back never pays an agent for words already estimated.
+function ownAt(record, own, estimates = []) {
   return Object.fromEntries(Object.entries(own).map(([id, then]) => {
     const now = record.own?.[id];
-    return [id, now?.text === then.text ? now : { ...then, ...(now?.estimate ? { estimate: now.estimate } : {}) }];
+    if (now?.text === then.text) return [id, now];
+    const estimate = [then.estimate, ...estimates.filter((e) => e.decision === id).map((e) => e.estimate).reverse()].find((e) => e?.for === then.text);
+    const { estimate: _, ...words } = then;
+    return [id, { ...words, ...(estimate ? { estimate } : {}) }];
   }));
 }
 
 // Keeps only what still exists in the decisions as they are now, and what the choices before it allow.
-function holding(record, at) {
-  const own = ownAt(record, at.own);
+function holding(record, at, estimates) {
+  const own = ownAt(record, at.own, estimates);
   const decisions = allDecisions({ ...record, own });
   const find = (id) => decisions.find((d) => d.id === id);
   const keep = (object, test) => Object.fromEntries(Object.entries(object).filter(([id, value]) => test(id, value)));
@@ -101,15 +111,16 @@ function holding(record, at) {
 /** The record with its choices and cuts as they stood after line `index` of its log. `log` is every line of it. */
 export function standingAt(record, log, index) {
   const at = { choices: {}, slice: {}, thin: {}, own: {} };
+  const estimates = log.filter((l) => l.op === 'estimate-own' && l.args?.estimate).map((l) => ({ decision: l.args.decision, estimate: l.args.estimate }));
   for (const line of log.slice(0, index + 1)) {
     step(record, at, line);
     // a version can rule out what an earlier line chose, and the log does not name what that undid
     if (line.op === 'settle') {
-      const kept = holding(record, at);
+      const kept = holding(record, at, estimates);
       Object.assign(at, { choices: { ...kept.choices }, thin: { ...kept.thin }, own: { ...kept.own } });
     }
   }
-  return holding(record, at);
+  return holding(record, at, estimates);
 }
 
 // The decisions that would not stand as they do now: another option, slice or cut, or no longer on the path.

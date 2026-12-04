@@ -108,14 +108,18 @@ function editor(env, decision, { n, mode, onPath, entry, draft, isChosen, choice
   trackDraft(field);
   const hint = h('small.dc-own-hint', { id: `${FIELD_ID(did)}-hint`, attrs: { 'aria-live': 'polite' } });
   const count = h('small.dc-own-count');
-  const clearBtn = h('button.btn.sm.quiet.dc-own-clear', { type: 'button', onclick: (e) => { e.stopPropagation(); setText(''); field.focus(); } }, 'Clear');
+  const clearBtn = h('button.lk.dc-own-clear', { type: 'button', onclick: (e) => { e.stopPropagation(); setText(''); field.focus(); } }, 'Clear');
+  // Cancel drops what was written since the field opened; Esc only lets go of the field and keeps the words.
+  const cancel = h('button.btn.sm.dc-own-cancel', { type: 'button', onclick: (e) => { e.stopPropagation(); env.closeOwn(did, { discard: true }); } }, 'Cancel');
+  const me = env.me?.();
   const label = mode.kind === 'propose' ? `Propose ${n}` : theirs ? 'Save mine' : newer ? 'Choose mine' : isChosen ? 'Save' : `Choose ${n}`;
   const confirm = h('button.btn.sm.pri.dc-pick', { type: 'button', onclick: (e) => { e.stopPropagation(); env.saveOwn(did, field.value, theirs ? saved : start.was, newer ? chosenNow : start.seen); } },
     label, h('kbd', navigator.platform?.startsWith('Mac') ? '⌘↵' : 'Ctrl ↵'));
 
   function check() {
     const text = field.value;
-    const why = R.tidyWords(text) ? R.wordsProblem(text, R.OWN_MAX, 'Your answer') : null;
+    // Nothing typed yet is no mistake; spaces only, or symbols only, are, and say so.
+    const why = text ? R.wordsProblem(text, R.OWN_MAX, 'Your answer') : null;
     const length = R.tidyWords(text).length;
     const empty = !R.tidyWords(text);
     confirm.disabled = empty || Boolean(why) || !onPath || mode.kind === 'locked';
@@ -142,7 +146,7 @@ function editor(env, decision, { n, mode, onPath, entry, draft, isChosen, choice
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
       if (!confirm.disabled) confirm.click();
-      else env.nudgeOwn(did, hint.textContent);
+      else env.nudgeOwn(did, R.wordsProblem(field.value, R.OWN_MAX, 'Your answer') ?? hint.textContent);
     } else if (e.key === 'Escape') {
       e.preventDefault();
       env.closeOwn(did);
@@ -152,18 +156,18 @@ function editor(env, decision, { n, mode, onPath, entry, draft, isChosen, choice
   return [
     h('div.dc-opt-h', h('i.num', String(n)), h('b.dc-oname', entry ? 'Your own answer' : 'Write your own'), entry ? h('span.dc-cost.dc-own-cost', 'editing') : null),
     theirs ? h('div.dc-own-was', { attrs: { role: 'status' } },
-      h('small', `${theirs.by} saved other words while you wrote, ${relTime(theirs.at)}:`),
+      h('small', `${theirs.by === me ? 'You saved other words in another window' : `${theirs.by} saved other words while you wrote`}, ${relTime(theirs.at)}:`),
       h('p', theirs.text),
       h('button.lk', { type: 'button', onclick: (e) => { e.stopPropagation(); env.closeOwn(did, { discard: true }); } }, 'Use theirs')) : null,
     newer && !theirs ? h('div.dc-own-was', { attrs: { role: 'status' } },
-      h('small', `${newer.by} chose this while you wrote, ${relTime(newer.at)}:`),
+      h('small', `${newer.by === me ? 'You chose this in another window' : `${newer.by} chose this while you wrote`}, ${relTime(newer.at)}:`),
       h('p', decision.options.find((o) => o.id === newer.option)?.name ?? newer.option),
       h('button.lk', { type: 'button', onclick: (e) => { e.stopPropagation(); env.closeOwn(did, { discard: true }); } }, 'Keep their choice')) : null,
     h('div.dc-own-ed',
       h('label.dc-own-k', { htmlFor: FIELD_ID(did) }, 'Then'),
       field,
-      h('div.dc-own-meta', hint, count)),
-    h('div.dc-opt-f', clearBtn, confirm),
+      h('div.dc-own-meta', hint, count, clearBtn)),
+    h('div.dc-opt-f', cancel, confirm),
   ];
 }
 

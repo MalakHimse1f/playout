@@ -541,7 +541,7 @@ const OPERATIONS = {
   changeConcept: { args: ['string', 'boolean', 'string', 'boolean'], lead: 'product', run: (r, args, who, settings) => R.changeConcept(r, args, who, settings) },
   requestTarget: { args: ['string'], lead: 'product', run: (r, [target], who, settings) => R.requestTarget(r, target, who, settings) },
   // [decision, option, note]: the note travels with the choice.
-  choose: { args: ['string', 'string', 'string?'], lead: 'product', run: (r, [decision, option, note], who) => R.choose(r, decision, option, who, note) },
+  choose: { args: ['string', 'string', 'string?', 'string?'], lead: 'product', run: (r, [decision, option, note, seen], who) => R.choose(r, decision, option, who, note, seen) },
   // [decision, text, was]: an answer in own words; `was` is the answer the writer started from ('' for none), so a
   // change made meanwhile by someone else is refused instead of overwritten.
   writeOwn: { args: ['string', 'string', 'string?', 'string?'], lead: 'product', run: (r, [decision, text, was, seen], who) => R.writeOwn(r, decision, text, was, who, seen) },

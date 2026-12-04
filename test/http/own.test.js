@@ -4,6 +4,7 @@ import { test } from 'node:test';
 
 import { call, join, world } from './helpers.test.js';
 import { outputs } from '../server/helpers.js';
+import { OWN } from '../../src/core/record.js';
 
 const WORDS = 'A ring fills toward the weekly goal.';
 
@@ -24,7 +25,7 @@ test('an answer in own words is saved as the choice, estimated by an agent, and 
 
   const written = await op('writeOwn', 'frequency', WORDS, '');
   assert.equal(written.status, 200, written.text);
-  assert.equal(written.json.record.choices.frequency.option, 'own');
+  assert.equal(written.json.record.choices.frequency.option, OWN);
   assert.equal(written.json.record.own.frequency.text, WORDS);
   const run = await estimated(server, base);
   assert.ok(run.ok, JSON.stringify(run.errors));
@@ -73,6 +74,12 @@ test('a note travels with a choice, and the answer can be removed again', async 
   assert.equal(chose.json.record.choices.history.note, 'They look back by month.');
   assert.equal((await op('noteChoice', 'history', '')).json.record.choices.history.note, undefined);
   assert.equal((await op('choose', 'history', 'month', 7)).status, 400);
+  // A note written while "month" was chosen, sent after another window chose "list": refused, "list" stands.
+  assert.equal((await op('choose', 'history', 'list')).status, 200);
+  const late = await op('choose', 'history', 'month', 'Months.', 'month');
+  assert.equal(late.status, 409);
+  assert.match(late.json.error, /was chosen in another window while you were writing your note\. Your note is kept/);
+  assert.equal((await call(server, 'GET', base)).json.record.choices.history.option, 'list');
 
   await op('writeOwn', 'frequency', WORDS, '');
   await estimated(server, base);

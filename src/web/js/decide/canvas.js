@@ -62,7 +62,10 @@ export function decisionCanvas(env, decision, { canvas, height = 360, avail = 0,
       slice === 2 ? h('span.tag', 'slice 2') : null,
       thin ? h('span.tag', 'ships thin for now') : null,
       badge(threads, { onclick: () => env.openThread(threads.find((c) => c.state === 'open')?.id) })),
-    h('h2', decision.title),
+    h('div.dc-dt', h('h2', decision.title),
+      // The way to answer in own words, beside the decision from its first beat: it opens the card and its field.
+      h('button.btn.sm.dc-own-go', { type: 'button', disabled: !onPath || mode.kind === 'locked', onclick: () => env.editOwn(decision.id) },
+        icon('plus'), R.ownEntry(record, decision.id) ? 'Edit your own answer' : 'Write your own')),
     h('p.dc-dwhy', decision.why),
     proposed ? h('p.dc-prop', h('i.num', String(proposedIdx + 1)), h('span', h('b', `The research proposes “${proposed.name}”. `), decision.reason)) : null,
     !onPath ? h('p.dc-prop', h('span', 'An earlier answer took this decision off the path. It comes back if that answer changes.')) : null,
@@ -165,6 +168,9 @@ export function decisionCanvas(env, decision, { canvas, height = 360, avail = 0,
         class: { pri: !ruled && !isChosen && env.ui.sel === key, on: isChosen },
         onclick: (e) => { e.stopPropagation(); env.choose(decision.id, o.id); },
       }, isChosen ? icon('ok') : null, btnLabel, !ruled && !isChosen && mode.kind !== 'locked' ? h('kbd', 'Enter') : null),
+      // A note goes with a choice: offered on the card, it opens the option's note field, in view and focused.
+      !draft && !ruled && onPath && mode.kind === 'choose' ? h('button.lk.dc-note-go', { type: 'button', title: 'Add a note that goes with this choice', attrs: { 'aria-label': `Add a note to ${o.name}` }, onclick: (e) => { e.stopPropagation(); env.openNote(key); } },
+        'Note') : null,
       draft ? null : h('button.icon-btn.dc-cmt', { type: 'button', title: 'Comment on this option', attrs: { 'aria-label': `Comment on ${o.name}` }, onclick: (e) => { e.stopPropagation(); env.commentOn({ kind: 'option', ref: `${decision.id}/${o.id}` }, `${decision.title}: ${o.name}`); } }, icon('plus')));
 
     const card = h('article.dc-opt', {

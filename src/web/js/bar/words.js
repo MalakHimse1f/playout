@@ -17,6 +17,8 @@ export function logWords(line, record, settings = {}) {
   const decisions = R.allDecisions(record);
   const title = (id) => decisions.find((d) => d.id === id)?.title ?? id;
   const optionOf = (d, o) => decisions.find((x) => x.id === d)?.options.find((x) => x.id === o)?.name ?? o;
+  // An answer in own words is named by the words the line was about, not the words it has now.
+  const named = (a) => (a.words ? R.ownName(a.words) : optionOf(a.decision, a.option));
   const fact = R.allFacts(record).find((f) => f.id === args.fact);
   const answer = () => `${quote(fact?.answers.find((a) => a.id === args.answer)?.label ?? args.answer)} for ${quote(fact?.q ?? args.fact)}`;
   const comment = (id) => record.comments.find((c) => c.id === id);
@@ -36,14 +38,14 @@ export function logWords(line, record, settings = {}) {
     run: () => `${args.ok === false ? 'A run failed at' : 'Ran'} ${args.stage}`,
     'confirm-fact': () => `${line.seat === 'agent' ? 'Assumed' : 'Confirmed'} ${answer()}${undone}`,
     'ask-fact': () => `Asked engineering to price ${answer()}${undone}`,
-    choose: () => `Chose ${quote(optionOf(args.decision, args.option))} for ${quote(title(args.decision))}${args.note ? `, noting ${quote(args.note)}` : ''}${undone}`,
+    choose: () => `Chose ${quote(named(args))} for ${quote(title(args.decision))}${args.note ? `, noting ${quote(args.note)}` : ''}${undone}`,
     'write-own': () => `Answered ${quote(title(args.decision))} in own words: ${quote(R.ownName(args.text ?? ''))}${undone}`,
     'clear-own': () => `Removed the answer in own words to ${quote(title(args.decision))}${args.chosen ? ', so it is open again' : ''}`,
     'note-choice': () => (args.note ? `Noted on ${quote(optionOf(args.decision, args.option))} for ${quote(title(args.decision))}: ${quote(args.note)}` : `Removed the note on ${quote(title(args.decision))}`),
     'estimate-own': () => `Estimated the answer in own words to ${quote(title(args.decision))} at ${long(args.n, settings.unit)}`,
     'set-slice': () => `Moved ${quote(title(args.decision))} to slice ${args.slice}${args.with?.length ? `, with ${plural(args.with.length, 'dependent')}` : ''}`,
     'set-thin': () => (args.thin ? `Shipped ${quote(title(args.decision))} thin first` : `Stopped shipping ${quote(title(args.decision))} thin`),
-    reprice: () => `Priced ${quote(args.scenario ? lineName(args.scenario) : optionOf(args.decision, args.option))} at ${long(args.n, settings.unit)}: ${args.why}`,
+    reprice: () => `Priced ${quote(args.scenario ? lineName(args.scenario) : named(args))} at ${long(args.n, settings.unit)}: ${args.why}`,
     'sign-off': () => `Signed off ${flagName(args.flag).toLowerCase()} on ${quote(optionOf(args.decision, args.option))}`,
     'ask-signoff': () => `Requested sign-off for ${quote(optionOf(args.decision, args.option))}: ${flagName(args.flag).toLowerCase()}`,
     exception: () => `Granted an exception: ${args.why}`,

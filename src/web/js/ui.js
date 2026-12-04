@@ -67,7 +67,7 @@ export const $$ = (selector, root = document) => [...root.querySelectorAll(selec
 
 const ICONS = {
   brand: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 10h4c3.5 0 3.5-6 7-6M8 10h7M8 10c3.5 0 3.5 6 7 6"/><circle cx="4" cy="10" r="2" fill="currentColor" stroke="none"/><circle cx="16" cy="4" r="1.6" fill="#fff"/><circle cx="16" cy="10" r="2" fill="currentColor" stroke="none"/><circle cx="16" cy="16" r="1.6" fill="#fff"/></svg>',
-  ok: '<svg viewBox="0 0 10 10" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.2 5.2l1.9 1.9 3.8-4.2"/></svg>',
+  ok: '<svg class="i-ok" viewBox="0 0 10 10" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.2 5.2l1.9 1.9 3.8-4.2"/></svg>',
   x: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
   plus: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg>',
   minus: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M3 8h10"/></svg>',

@@ -149,7 +149,8 @@ export function decisionPlayback({ stage, canvas, given, when, cards, wires, onP
     return done;
   }
 
-  const interrupt = (e) => { if (!e?.target?.closest?.('.dc-own')) stop(); };
+  // Writing an answer in own words, or opening its field from the header, lets the options go on arriving.
+  const interrupt = (e) => { if (!e?.target?.closest?.('.dc-own, .dc-own-go')) stop(); };
   canvas.addEventListener('wheel', interrupt, { passive: true });
   canvas.addEventListener('pointerdown', interrupt);
   motionPreference.addEventListener('change', interrupt);

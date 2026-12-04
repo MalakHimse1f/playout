@@ -8,6 +8,7 @@ import path from 'node:path';
 import { canReadCode } from '../core/discovery.js';
 import { labelOf, storedFolders } from '../core/folders.js';
 import { TEMPLATE_PATH } from '../core/validate.js';
+import { upgradeOwn } from '../core/record.js';
 import { commitSettings, historicalAllowance, prepareSettingsWrite, recoverSettings, settingsRevision } from './settings-log.js';
 import { shippedKit } from './component-kits.js';
 
@@ -352,7 +353,7 @@ export function readRecord(dir, id) {
     const known = listFeatures(dir).map((f) => f.id).join(', ') || 'none yet';
     throw new Error(`no feature "${id}" in ${path.resolve(dir)} (features: ${known})`);
   }
-  const record = readJson(file);
+  const record = upgradeOwn(readJson(file));
   if (record.handoff && !record.handoff.limit) {
     const value = historicalAllowance(dir, record.handoff.at);
     if (value) record.handoff.limit = { n: value.n ?? null, unit: value.unit };

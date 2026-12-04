@@ -41,4 +41,7 @@ test('answers in own words and notes read as sentences too', () => {
   assert.equal(say('note-choice', { decision: 'frequency', option: 'weekdays', note: 'Fewer taps.' }), `Noted on “${option}” for “${title}”: “Fewer taps.”`);
   assert.equal(say('note-choice', { decision: 'frequency', option: 'weekdays', note: '' }), `Removed the note on “${title}”`);
   assert.match(say('estimate-own', { decision: 'frequency', n: 2, lo: 1.5, hi: 3 }), new RegExp(`^Estimated the answer in own words to “${title}” at 2`));
+  // A line about an answer in own words names the words it was about, whatever they say now.
+  assert.equal(say('reprice', { decision: 'frequency', option: '_own', n: 9, why: 'A custom ring.', words: 'Old words.\nMore.' }), 'Priced “Old words.” at 9 d: A custom ring.');
+  assert.equal(say('choose', { decision: 'frequency', option: '_own', undone: [], words: 'Old words.' }), `Chose “Old words.” for “${title}”`);
 });

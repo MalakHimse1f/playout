@@ -6,7 +6,7 @@ import test from 'node:test';
 
 import * as H from '../../src/core/history.js';
 import * as R from '../../src/core/record.js';
-import { renderSpec } from '../../src/core/render.js';
+import { literal, renderOrder, renderSpec } from '../../src/core/render.js';
 import { checkStage } from '../../src/core/validate.js';
 
 const load = (name) => JSON.parse(readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url)));
@@ -179,7 +179,7 @@ test('the words reach the spec on one line, the layout is drawn again when they 
   const record = load('habit-record');
   const written = own(record, 'A ring fills.\n# Not a heading', product);
   const spec = renderSpec(written.record, project());
-  assert.match(spec, /^Then a ring fills\. # Not a heading$/m, 'one line: the words cannot start a heading of their own');
+  assert.match(spec, /^~~~gherkin\n.*\n.*\nThen A ring fills\. # Not a heading\n~~~$/m, 'one line, as written, inside the scenario’s code fence: it cannot start a heading of its own');
   assert.ok(!/^# Not a heading/m.test(spec));
   assert.match(spec, /- Chosen: an answer in their own words, .*\(not estimated yet\)/);
   assert.match(spec, /- Set aside: Daily or weekly count, Chosen weekdays, Every few days\n/, 'the chosen answer is not set aside');
@@ -204,3 +204,117 @@ function layoutFor(record) {
   const next = R.applyStage(record, 'layout', record.stage.layout, { by: 'agent', seat: 'agent', at: at(5) });
   return (next.record ?? next).layoutFor;
 }
+
+test('a note is not saved over a choice made meanwhile by choosing again', () => {
+  const record = load('habit-record');
+  // Lane drafts a note while "month" is chosen; Mia then chooses "week".
+  const moved = R.choose(record, 'history', 'week', mia).record;
+  assert.throws(() => R.choose(moved, 'history', 'month', product, 'Months are enough.', 'month'), /Mia chose “[^”]+” while you were writing your note\. Your note is kept/);
+  assert.equal(R.choose(moved, 'history', 'month', product, 'Months are enough.', 'week').record.choices.history.note, 'Months are enough.', 'chosen knowingly, from the newer choice');
+  assert.equal(R.choose(moved, 'history', 'week', product, 'Weeks.', 'month').record.choices.history.note, 'Weeks.', 'the same choice is no conflict');
+  assert.equal(R.choose(moved, 'history', 'month', product, 'Plain.').record.choices.history.option, 'month', 'a caller that does not say (the command line) just chooses');
+});
+
+test('new words drop the price and sign-offs given for the old ones, so they are estimated afresh', () => {
+  const written = own(load('habit-record'), 'A ring.').record;
+  const priced = R.reprice(written, 'frequency', R.OWN, 7, 'The ring needs a custom shape.', eng).record;
+  const signed = { ...priced, signoffs: [...priced.signoffs, { decision: 'frequency', option: R.OWN, flag: 'data-model', by: 'Dev', at: at(4) }] };
+  assert.deepEqual(R.unestimated(signed), [], 'an engineer’s price stands in for an estimate');
+  const same = own(signed, 'A ring.', product, 'A ring.').record;
+  assert.equal(same.prices[`frequency/${R.OWN}`].n, 7, 'the same words keep it');
+  const { record, log } = own(signed, 'A ring and a list of days.', product, 'A ring.');
+  assert.equal(record.prices[`frequency/${R.OWN}`], undefined);
+  assert.deepEqual(record.signoffs.filter((x) => x.option === R.OWN), []);
+  assert.deepEqual(log.args.dropped, { price: true, signoffs: 1 });
+  assert.deepEqual(R.unestimated(record), ['frequency'], 'the new words wait for an estimate');
+});
+
+test('the answer’s id cannot be a proposed option’s, and records saved with the old id are read', () => {
+  assert.doesNotMatch(R.OWN, /^[a-z0-9][a-z0-9-]*$/, 'no proposed option can have it');
+  const record = load('habit-record');
+  const decisions = structuredClone(record.stage.decisions);
+  const frequency = decisions.decisions.find((d) => d.id === 'frequency');
+  frequency.options.push({ ...frequency.options[0], id: 'own', name: 'A proposal called own', thin: false });
+  const both = own({ ...record, stage: { ...record.stage, decisions } }).record;
+  const options = R.allDecisions(both).find((d) => d.id === 'frequency').options;
+  assert.deepEqual(options.filter((o) => o.id === 'own' || o.own).map((o) => o.name), ['A proposal called own', WORDS.split('\n')[0]]);
+  assert.ok(renderSpec(both, project()).includes(`Then ${literal(WORDS)}`), 'the spec reads the answer, not the proposal called own');
+
+  // Saved with the old id: read as the answer, with its price and sign-offs.
+  const old = { ...own(record).record };
+  old.choices = { ...old.choices, frequency: { ...old.choices.frequency, option: 'own' } };
+  old.prices = { 'frequency/own': { n: 3, by: 'Dev', at: at(), why: 'x' } };
+  old.signoffs = [{ decision: 'frequency', option: 'own', flag: 'data-model', by: 'Dev', at: at() }];
+  const read = R.upgradeOwn(old);
+  assert.equal(read.choices.frequency.option, R.OWN);
+  assert.equal(read.prices[`frequency/${R.OWN}`].n, 3);
+  assert.equal(read.signoffs[0].option, R.OWN);
+  assert.equal(R.upgradeOwn(record), record, 'a record without answers is returned as it is');
+  // Where a proposed option really is called "own", the old id stays that option.
+  const proposal = { ...both, choices: { ...both.choices, frequency: { option: 'own', by: 'Lane', at: at() } } };
+  assert.equal(R.upgradeOwn(proposal).choices.frequency.option, 'own');
+});
+
+test('words people write print literally in the spec and the work orders, as written', () => {
+  const words = 'A missed day keeps the ring grey. **bold** <b>b</b> <script>alert(1)</script> [x](javascript:alert(1)) a_b `c` | ~s~';
+  const written = own(load('habit-record'), words).record;
+  const noted = R.choose(written, 'history', 'month', product, '# Heads <img src=x onerror=alert(1)> **loud**').record;
+  const escaped = literal(words);
+  assert.equal(escaped, 'A missed day keeps the ring grey. \\*\\*bold\\*\\* \\<b\\>b\\</b\\> \\<script\\>alert(1)\\</script\\> \\[x\\](javascript:alert(1)) a\\_b \\`c\\` \\| \\~s\\~');
+  assert.equal(literal('1. one'), '1\\. one');
+  assert.equal(literal('- two'), '\\- two');
+  assert.equal(literal('&amp; & more'), '\\&amp; & more');
+
+  const spec = renderSpec(noted, project());
+  // Inside the scenario's code fence Markdown is not read: the words stand as written, capital and full stop kept.
+  assert.ok(spec.includes(`~~~gherkin\nGiven a person building habits is adding a habit to do\nWhen they choose how often it repeats\nThen ${words}\n~~~`));
+  assert.ok(spec.includes('- Note: \\# Heads \\<img src=x onerror=alert(1)\\> \\*\\*loud\\*\\*'), 'outside it, escaped');
+  const outside = spec.replace(/^~~~[^\n]*\n[\s\S]*?\n~~~$/gm, '');
+  const unescaped = [/\*\*bold/, /(?<!\\)<b>/, /(?<!\\)<script/, /(?<!\\)\]\(javascript:/, /(?<!\\)<img/, /\*\*loud/];
+  for (const raw of unescaped) assert.doesNotMatch(outside, raw);
+  assert.ok(!/[\uE000\uE001]/.test(spec), 'no marks left behind');
+
+  const order = renderOrder(noted, project(), 'frequency');
+  assert.ok(order.includes(`Then ${escaped}`), 'the work order is plain Markdown: escaped, capital and full stop kept');
+  assert.doesNotMatch(order, /(?<!\\)<script/);
+  const history = renderOrder(noted, project(), 'history');
+  assert.match(history, /## Note with the choice\n\n\\# Heads \\<img src=x onerror=alert\(1\)\\> \\\*\\\*loud\\\*\\\*\n/, 'the work order carries the note');
+  assert.doesNotMatch(history, /(?<!\\)<img/);
+
+  const set = R.choose(written, 'frequency', 'count', product).record;
+  assert.ok(renderOrder(set, project(), 'frequency').includes('\\*\\*bold\\*\\*'), 'set aside, its name is escaped in Do not build');
+  assert.ok(!renderOrder(set, project(), 'frequency').includes('**bold**'));
+});
+
+test('restore brings back the estimate made for the words, from anywhere in the log, without asking an agent again', () => {
+  const first = own(load('habit-record'), 'Words A.');
+  const priced = R.estimateOwn(first.record, 'frequency', estimate('Words A.'), agent);
+  const second = own(priced.record, 'Words B.', product, 'Words A.');
+  const log = [first.log, priced.log, second.log];
+  assert.deepEqual(priced.log.args.estimate.cost, estimate('Words A.').cost, 'the log keeps the whole estimate');
+  for (const index of [0, 1]) {
+    const back = H.restore(second.record, log, index, { ...product, at: at(9) }).record;
+    assert.equal(back.own.frequency.text, 'Words A.');
+    assert.equal(R.ownEstimate(back.own.frequency)?.tradeoff, 'Gives up the plain counter.', `restored to line ${index}`);
+    assert.deepEqual(R.unestimated(back), []);
+  }
+  assert.equal(H.standingAt(second.record, log, 1).own.frequency.estimate.for, 'Words A.');
+});
+
+test('the log keeps the words a price or a choice was for, and restore keeps the note on the words', () => {
+  const first = own(load('habit-record'), 'Words A.');
+  const priced = R.reprice(first.record, 'frequency', R.OWN, 9, 'A custom ring.', eng);
+  assert.equal(priced.log.args.words, 'Words A.', 'a price names the words it was for');
+  const other = R.choose(priced.record, 'frequency', 'count', product).record;
+  assert.equal(R.choose(other, 'frequency', R.OWN, product).log.args.words, 'Words A.');
+  assert.equal(R.choose(other, 'history', 'week', product).log.args.words, undefined, 'a proposed option needs none');
+
+  const noted = R.noteChoice(first.record, 'frequency', 'Keep it calm.', product);
+  const second = own(noted.record, 'Words B.', product, 'Words A.');
+  assert.equal(second.record.choices.frequency.note, 'Keep it calm.', 'new words keep the note');
+  const cleared = R.clearOwn(second.record, 'frequency', product);
+  const log = [first.log, noted.log, second.log, cleared.log];
+  const back = H.restore(cleared.record, log, 2, { ...product, at: at(9) }).record;
+  assert.equal(back.own.frequency.text, 'Words B.');
+  assert.equal(back.choices.frequency.note, 'Keep it calm.', 'restore keeps it too');
+});
