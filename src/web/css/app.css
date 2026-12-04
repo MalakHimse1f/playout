@@ -6,6 +6,9 @@
 *, *::before, *::after { box-sizing: border-box; margin: 0; }
 [hidden] { display: none !important; }
 html, body { height: 100%; background: var(--paper); }
+:root { color-scheme: light dark; }
+html[data-theme="light"] { color-scheme: light; }
+html[data-theme="dark"] { color-scheme: dark; }
 body { font: var(--fs-m)/var(--lh) var(--sans); color: var(--ink); -webkit-font-smoothing: antialiased; overflow: hidden; overflow: clip; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: inherit; }
 a { color: inherit; text-decoration: none; }
@@ -261,9 +264,16 @@ button.pop-r:hover, .pop-r.hi { background: var(--f1); }
 .pop-sep { height: 1px; margin: 5px 4px; background: var(--hair); }
 .pop-f { padding: 6px 10px 8px; font-size: var(--fs-xs); line-height: 1.4; color: var(--t3); }
 .pop-b { padding: 4px 10px 8px; display: flex; flex-direction: column; gap: 10px; }
+.theme-picker { border: 0; padding: 4px 10px 8px; min-inline-size: 0; }
+.theme-picker legend { padding: 4px 0 2px; color: var(--t2); font-size: var(--fs-xs); }
+.theme-picker .seg { display: flex; }
+.theme-choice { position: relative; flex: 1; display: grid; place-items: center; min-height: 34px; padding: 0 6px; border-radius: 7px; font-size: var(--fs-m); color: var(--t2); cursor: pointer; }
+.theme-choice:hover { color: var(--ink); }
+.theme-choice:has(:checked) { background: var(--paper); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgb(0 0 0 / 24%); }
+.theme-choice:has(:focus-visible) { outline: 2px solid var(--ink); outline-offset: -2px; }
 
 /* ---------- dialogs ---------- */
-.dlg-scrim { position: fixed; z-index: var(--z-dialog); inset: 0; display: grid; place-items: center; padding: 24px 16px; background: rgba(243, 243, 243, .6); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); animation: fade-in .3s var(--soft) backwards; overflow: auto; }
+.dlg-scrim { position: fixed; z-index: var(--z-dialog); inset: 0; display: grid; place-items: center; padding: 24px 16px; background: color-mix(in srgb, var(--bg) 60%, transparent); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); animation: fade-in .3s var(--soft) backwards; overflow: auto; }
 .dlg-scrim.out { animation: fade-out .25s var(--soft) forwards; }
 @keyframes fade-in { from { opacity: 0; } }
 @keyframes fade-out { to { opacity: 0; } }
@@ -424,7 +434,7 @@ button.rw:hover { background: var(--f1); border-radius: var(--r-m); }
 
 /* ---------- placeholder for a step that has no module yet ---------- */
 .ph { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; }
-.ph-c { width: min(460px, 100%); padding: 22px 22px 20px; border: 1.5px dashed #b4b4b4; border-radius: var(--r-xl); background: rgba(255, 255, 255, .6); display: flex; flex-direction: column; gap: 8px; animation: rise .8s var(--glide) backwards; }
+.ph-c { width: min(460px, 100%); padding: 22px 22px 20px; border: 1.5px dashed var(--bd); border-radius: var(--r-xl); background: color-mix(in srgb, var(--paper) 60%, transparent); display: flex; flex-direction: column; gap: 8px; animation: rise .8s var(--glide) backwards; }
 .ph-c .sec-k { justify-content: flex-start; }
 .ph-c h2 { font-size: var(--fs-2xl); font-weight: 600; letter-spacing: -.03em; }
 .ph-c p { font-size: var(--fs-s); line-height: var(--lh-text); color: var(--t2); }

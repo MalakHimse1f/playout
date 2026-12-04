@@ -20,6 +20,8 @@ Playout is self-hosted. It runs on your machine and uses the agent tools you are
 2. Extract `Playout.zip`, or open your Playout checkout. On Windows, double-click **Start Playout.cmd**. On macOS, open **Start Playout.command**. You can also open a terminal in the Playout folder and run `node bin/playout.js serve --open` on any platform.
 3. Open `http://localhost:4747` if the browser does not open automatically. Choose **Design a concept** to start with an idea, or add a project that points to an existing codebase.
 
+Open the menu with your initials and choose **Appearance** to follow your system theme or set Light or Dark for this browser.
+
 Keep the launcher window open while you work. To stop Playout, close it or press Ctrl+C. Run `node bin/playout.js providers` from the Playout folder to see which agents it found. After installing or signing in to an agent, restart Playout. If another program uses port 4747, run `node bin/playout.js serve --open --port 4777` and use the printed address.
 
 From a repository, with Claude Code, the skill does the same in one line: `/playout <what you want built>`. To install the skill, copy `skills/playout/` to `~/.claude/skills/playout/` and put this folder's path in `playout-dir.txt` beside `SKILL.md`.

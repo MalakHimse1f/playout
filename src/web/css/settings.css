@@ -63,7 +63,7 @@
 .hs-actions { display: flex; align-items: center; gap: 8px 13px; flex-wrap: wrap; }
 .hs-basis { display: grid; gap: 6px; font-size: 13px; }
 .hs-basis > :is(.ta, .in), .hs-file-note .in { width: 100%; }
-.hs-error { color: #952a21; }
+.hs-error { color: light-dark(#952a21, #ffaaa1); }
 .hs-error:empty { display: none; }
 .al-history-link { align-self: start; }
 .hs-file-note { margin: 0 18px 8px; font-size: 12px; }
@@ -525,7 +525,7 @@ div.su-refused { display: flex; flex-direction: column; align-items: flex-start;
 .sx-foot { position: absolute; z-index: var(--z-top); left: 0; right: 0; bottom: 14px; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 0 14px; pointer-events: none; }
 .sx-dock, .sx-bar { display: flex; justify-content: center; width: 100%; }
 .sx-dock:empty, .sx-bar:empty { display: none; }
-.sx-card { pointer-events: auto; width: min(660px, 100%); background: rgba(255, 255, 255, .9); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1px solid var(--ink); border-radius: 14px; box-shadow: var(--sh-lift); overflow: hidden; }
+.sx-card { pointer-events: auto; width: min(660px, 100%); background: color-mix(in srgb, var(--paper) 90%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1px solid var(--ink); border-radius: 14px; box-shadow: var(--sh-lift); overflow: hidden; }
 .sx-card.ok { border-color: var(--bd); }
 .sx-card-b { max-height: min(300px, 40cqh); overflow: auto; padding: 6px 14px; border-bottom: 1px solid var(--hair); animation: rise .45s var(--glide) backwards; }
 .sx-card-f { display: flex; align-items: center; gap: 10px; padding: 9px 10px 9px 12px; }
@@ -560,7 +560,7 @@ body:has(.sx-dock .sx-card):has(.sx-bar .sx-card) .toasts { bottom: 164px; }
 /* ---------- narrower ---------- */
 @container app (max-width: 900px) {
   .st-in { grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 0 14px 190px; }
-  .st-nav { top: 0; z-index: 5; flex-direction: row; align-items: center; gap: 6px; max-height: none; margin: 0 -14px; padding: 8px 14px; border-width: 0 0 1px; border-radius: 0; background: rgba(255, 255, 255, .92); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); overflow: visible; }
+  .st-nav { top: 0; z-index: 5; flex-direction: row; align-items: center; gap: 6px; max-height: none; margin: 0 -14px; padding: 8px 14px; border-width: 0 0 1px; border-radius: 0; background: color-mix(in srgb, var(--paper) 92%, transparent); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); overflow: visible; }
   .st-back, .st-ask { flex: none; }
   .st-back span { display: none; }
   .st-ask { padding: 5px 9px; white-space: nowrap; }
@@ -735,7 +735,7 @@ po-tools { display: contents; }
 /* ---------- what holds up a save: the warning yellow, as a full border and fill, never an edge ---------- */
 .sx-block { border-radius: var(--r-m); background-color: var(--bl-warn-fill); box-shadow: 0 0 0 4px var(--bl-warn-fill), 0 0 0 5px var(--bl-warn-bd); transition: background-color var(--fast), box-shadow var(--fast); }
 .in.sx-block, .ta.sx-block { border-color: var(--bl-warn-bd); box-shadow: 0 0 0 1px var(--bl-warn-bd); }
-.sx-block .in, .sx-block .ta, .sx-block .seg, .sx-block .sx-step { background-color: #fff; }
+.sx-block .in, .sx-block .ta, .sx-block .seg, .sx-block .sx-step { background-color: var(--paper); }
 .sx-block-pulse { animation: sx-block-pop .8s var(--spring); }
 @keyframes sx-block-pop {
   0% { transform: none; }

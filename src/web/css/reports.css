@@ -32,7 +32,7 @@
 /* ---------- the slice summary: orders with reported lines ---------- */
 .rp-orders { display: flex; flex-direction: column; gap: 4px; list-style: none; padding: 0; }
 .rp-orders button { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto auto; align-items: center; gap: 8px; width: 100%; padding: 8px 10px; border: 1px solid var(--rp-bd); border-radius: var(--r-m); background: var(--rp-fill); text-align: left; font-size: var(--fs-s); color: var(--ink); transition: background var(--fast), transform .35s var(--spring); }
-.rp-orders button:hover { background: #fff0b0; }
+.rp-orders button:hover { background: var(--bl-warn-hot); }
 .rp-orders button:active { transform: scale(.985); }
 .rp-orders code { font-size: var(--fs-xs); color: var(--rp-ink); }
 .rp-orders b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }

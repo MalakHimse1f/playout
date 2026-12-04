@@ -48,6 +48,36 @@ export function seatControl(cleanups) {
   return btn;
 }
 
+const THEME_KEY = 'playout-theme';
+const applyTheme = (theme) => {
+  const root = document.documentElement;
+  if (theme === 'light' || theme === 'dark') root.dataset.theme = theme;
+  else delete root.dataset.theme;
+};
+globalThis.addEventListener?.('storage', (event) => {
+  if (event.key !== null && event.key !== THEME_KEY) return;
+  applyTheme(event.newValue);
+  const choice = document.querySelector(`.theme-picker input[value="${document.documentElement.dataset.theme ?? 'system'}"]`);
+  if (choice) choice.checked = true;
+});
+
+function themePicker() {
+  const selected = document.documentElement.dataset.theme ?? 'system';
+  return h('fieldset.theme-picker', {
+    onchange: (event) => {
+      const theme = event.target.value;
+      applyTheme(theme);
+      try { localStorage.setItem(THEME_KEY, theme); } catch {}
+    },
+  }, h('legend', 'Appearance'), h('div.seg',
+    ['System', 'Light', 'Dark'].map((label) => {
+      const value = label.toLowerCase();
+      return h('label.theme-choice',
+        h('input.sr', { type: 'radio', name: 'playout-theme', value, checked: selected === value }),
+        label);
+    })));
+}
+
 function openSeat(anchor) {
   popover(anchor, (close) => {
     const me = getState().me ?? { name: '', seat: 'product', owner: true };
@@ -81,6 +111,8 @@ function openSeat(anchor) {
         h('strong', SEATS[seat].name),
         h('span', SEATS[seat].does),
         seat === me.seat ? h('i.dot') : null)),
+      h('div.pop-sep'),
+      themePicker(),
       h('div.pop-sep'),
       outcomesHref ? h('a.pop-r', { href: outcomesHref, onclick: () => close() },
         icon('gauge'),

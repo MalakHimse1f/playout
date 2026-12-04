@@ -14,8 +14,8 @@
 .sco-head .sco-why { font-size: var(--fs-xs); line-height: var(--lh-text); color: var(--t3); max-width: 36ch; text-align: right; }
 
 .sco-board { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: start; }
-.sco-col { position: relative; display: flex; flex-direction: column; gap: 10px; padding: 14px 14px 16px; border: 1.5px dashed #c4c4c4; border-radius: var(--r-xl); background: rgba(255, 255, 255, .55); transition: border-color .25s, background .25s, transform .4s var(--spring); min-height: 240px; }
-.sco-col.drop { border-color: var(--ink); background: rgba(255, 255, 255, .9); transform: scale(1.01); }
+.sco-col { position: relative; display: flex; flex-direction: column; gap: 10px; padding: 14px 14px 16px; border: 1.5px dashed #c4c4c4; border-radius: var(--r-xl); background: color-mix(in srgb, var(--paper) 55%, transparent); transition: border-color .25s, background .25s, transform .4s var(--spring); min-height: 240px; }
+.sco-col.drop { border-color: var(--ink); background: color-mix(in srgb, var(--paper) 90%, transparent); transform: scale(1.01); }
 .sco-col-h { display: flex; align-items: baseline; gap: 8px; font-size: 13px; line-height: 1.2; font-weight: 500; color: var(--t2); }
 .sco-col-h b { color: var(--ink); font-weight: 600; }
 .sco-total { display: flex; align-items: baseline; gap: 4px; }
@@ -39,7 +39,7 @@
 .sco-card.sco-new { animation: sco-in .6s var(--spring) backwards; }
 @keyframes sco-in { from { opacity: 0; transform: translateY(10px) scale(.96); filter: blur(6px); } }
 .sco-card.cut { outline: 1.5px dashed var(--ink); outline-offset: 3px; }
-.sco-card.full { border-style: dashed; box-shadow: none; cursor: default; touch-action: auto; background: rgba(255, 255, 255, .7); }
+.sco-card.full { border-style: dashed; box-shadow: none; cursor: default; touch-action: auto; background: color-mix(in srgb, var(--paper) 70%, transparent); }
 .sco-card.conv { cursor: pointer; touch-action: auto; box-shadow: none; background: var(--f1); border-color: var(--hair); padding: 8px 12px; }
 .sco-card.conv:hover { border-color: #b4b4b4; }
 .sco-card.conv.is-sel { border-color: var(--ink); box-shadow: 0 0 0 .5px var(--ink); background: var(--paper); }

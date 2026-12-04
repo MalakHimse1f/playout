@@ -11,7 +11,7 @@
 .bud-m i { position: absolute; inset: 0; background: currentColor; transform-origin: left; transform: scaleX(0); transition: transform var(--glide-d) var(--glide); }
 .bud-m i.t { opacity: .38; }
 .bud.over { background: var(--ink); color: var(--paper); border-color: var(--ink); }
-.bud.over em { color: #bdbdbd; }
+.bud.over em { color: color-mix(in srgb, var(--paper) 74%, var(--ink)); }
 
 /* ---------- the buttons ---------- */
 .fb-btn { flex: none; }

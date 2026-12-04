@@ -58,7 +58,7 @@
 .cp-hover span { position: absolute; left: -1.5px; bottom: calc(100% + 5px); padding: 3px 7px; border-radius: 5px; background: var(--ink); color: var(--paper); font: 500 11px/1.4 var(--sans); white-space: nowrap; }
 .cp-hover.under span { bottom: auto; top: calc(100% + 5px); }
 .cp-hint { position: absolute; z-index: 5; left: 50%; top: 12px; transform: translateX(-50%); display: flex; align-items: center; gap: 9px; padding: 7px 9px 7px 14px; border-radius: 999px; background: var(--ink); color: var(--paper); font-size: var(--fs-s); white-space: nowrap; pointer-events: none; box-shadow: var(--sh-float); animation: cp-hint .5s var(--spring) backwards; }
-.cp-hint kbd { background: transparent; border-color: rgba(255, 255, 255, .45); color: var(--paper); }
+.cp-hint kbd { background: transparent; border-color: color-mix(in srgb, var(--paper) 45%, transparent); color: var(--paper); }
 @keyframes cp-hint { from { transform: translate(-50%, -14px) scale(.9); opacity: 0; filter: blur(6px); } }
 
 /* ---------- the box a comment is written in ---------- */

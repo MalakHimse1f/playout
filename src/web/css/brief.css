@@ -28,7 +28,7 @@
 .bf-runs { display: flex; flex-direction: column; gap: 12px; }
 .rn { display: grid; grid-template-columns: 1fr auto; gap: 3px 10px; align-items: center; min-height: 70px; padding: 10px 12px; border-color: var(--bd); animation: rn-in .7s var(--glide) backwards; animation-delay: calc(var(--i, 0) * 90ms + 120ms); transition: border-color .3s, opacity .4s, filter .4s, box-shadow .4s, border-style 0s; }
 @keyframes rn-in { from { opacity: 0; transform: translateX(-18px) scale(.96); filter: blur(8px); } }
-.rn[data-s="idle"] { border-style: dashed; border-color: #b4b4b4; box-shadow: none; background: rgba(255, 255, 255, .55); }
+.rn[data-s="idle"] { border-style: dashed; border-color: #b4b4b4; box-shadow: none; background: color-mix(in srgb, var(--paper) 55%, transparent); }
 .rn[data-s="idle"] .rn-t { color: var(--t2); }
 .rn[data-s="waiting"] { opacity: .55; }
 .rn[data-s="running"] { border-color: var(--ink); box-shadow: var(--sh-lift); }

@@ -3,19 +3,20 @@
    The two spring curves are replaced at boot by real spring curves (ui.js, installSprings). */
 
 :root {
+  color-scheme: light;
   /* ---------- color ---------- */
-  --paper: #fff;        /* panes, cards, documents */
-  --bg: #f3f3f3;        /* the canvas under the dot grid */
-  --dot: #c2c2c2;       /* the dot grid */
-  --ink: #000;          /* text, strong lines, the one filled control */
-  --t2: #555;           /* secondary text */
-  --t3: #8c8c8c;        /* tertiary text, hints, empty states */
-  --bd: #cfcfcf;        /* borders */
-  --hair: #e6e6e6;      /* hairlines inside a pane or card */
-  --f1: #f7f7f7;        /* the quiet fill: hover, selected row */
-  --f2: #ededed;        /* the second fill: segmented tracks, chips */
-  --wire: #dedede;      /* bars and placeholder blocks */
-  --scrim: rgba(255, 255, 255, .34);
+  --paper: light-dark(#fff, #191919); /* panes, cards, documents */
+  --bg: light-dark(#f3f3f3, #121212); /* the canvas under the dot grid */
+  --dot: light-dark(#c2c2c2, #3b3b3b); /* the dot grid */
+  --ink: light-dark(#000, #f1f1f1); /* text, strong lines, the one filled control */
+  --t2: light-dark(#555, #b8b8b8); /* secondary text */
+  --t3: light-dark(#8c8c8c, #9a9a9a); /* tertiary text, hints, empty states */
+  --bd: light-dark(#cfcfcf, #494949); /* borders */
+  --hair: light-dark(#e6e6e6, #333); /* hairlines inside a pane or card */
+  --f1: light-dark(#f7f7f7, #222); /* the quiet fill: hover, selected row */
+  --f2: light-dark(#ededed, #2d2d2d); /* the second fill: segmented tracks, chips */
+  --wire: light-dark(#dedede, #3c3c3c); /* bars and placeholder blocks */
+  --scrim: light-dark(rgb(255 255 255 / 34%), rgb(0 0 0 / 44%));
 
   /* ---------- type ---------- */
   --sans: "Geist", "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
@@ -75,6 +76,9 @@
   --z-dialog: 50;
   --z-toast: 60;
 }
+
+/* Device drawings use the same palette as their exported snapshots. */
+:where(.dv, .wf, .st-rg) { color-scheme: light; }
 
 @media (prefers-reduced-motion: reduce) {
   :root { --spring-d: .01s; --glide-d: .01s; --fade: .01s; --fast: .01s; --blur-in: 0px; --stagger: 0ms; }
