@@ -1,9 +1,10 @@
 import { newRequestId } from './api.js';
 import { holdReloadForSave, trackDraft } from './live.js';
-import { h } from './ui.js';
+import { h, toast } from './ui.js';
 
 const values = new Map();
 const pending = new Set();
+const replyKey = (frame, id) => `reply/${frame.projectId}/${frame.featureId}/${id}`;
 
 function saved(key) {
   if (values.has(key)) return values.get(key);
@@ -38,11 +39,28 @@ function requestFor(key, text) {
   return id;
 }
 
+/** Keep the draft readable if this discussion closes while it is being written. */
+export function closedReply({ frame }, commentId) {
+  const value = saved(replyKey(frame, commentId));
+  if (!value.trim()) return null;
+  const text = h('textarea.ta', { value, readOnly: true, rows: 2, attrs: { 'aria-label': 'Unsent reply' } });
+  return h('div.closed-reply', h('small', 'Unsent reply'), text,
+    h('button.btn.sm', { type: 'button', onclick: async () => {
+      try {
+        await navigator.clipboard.writeText(value);
+        toast('Reply draft copied', { quiet: true });
+      } catch {
+        text.focus();
+        text.select();
+      }
+    } }, 'Copy draft'));
+}
+
 /** One reply draft and one pending send per thread, wherever the thread is shown. */
 export function replyComposer({ frame, actions }, commentId, {
   wrapper, field = 'textarea.ta', rows = 2, label = 'Reply', placeholder = 'Reply', maxLength,
 }) {
-  const key = `reply/${frame.projectId}/${frame.featureId}/${commentId}`;
+  const key = replyKey(frame, commentId);
   const attemptKey = `reply-request/${frame.projectId}/${frame.featureId}/${commentId}`;
   const ta = h(field, { value: saved(key), data: { k: key }, attrs: { rows, 'aria-label': label, placeholder, maxlength: maxLength } });
   if (ta.value) trackDraft(ta);

@@ -4,7 +4,7 @@
 import * as R from '/core/record.js';
 import { formPicker } from '../controls.js';
 import { stateWord } from '../decide/threads.js';
-import { replyComposer } from '../reply.js';
+import { closedReply, replyComposer } from '../reply.js';
 import { dialog, h, relTime, seatName, toast } from '../ui.js';
 
 export const KINDS = [
@@ -107,7 +107,7 @@ export function threadCard(ctx, comment) {
       onclick: async () => { if (await ctx.actions.applyOp('withdraw', comment.id)) toast('Withdrawn.'); },
     }, 'Withdraw this comment') : null,
     comment.replies.length ? h('div.sp-replies', comment.replies.map((r) => said(r, r.text))) : null,
-    open ? replyComposer(ctx, comment.id, { wrapper: 'sp-reply', rows: 1 }) : null,
+    open ? replyComposer(ctx, comment.id, { wrapper: 'sp-reply', rows: 1 }) : closedReply(ctx, comment.id),
     open ? [
       h('ul.sp-outcomes', outcome('keep', correction ? 'Review the correction and update the spec as needed before backing this.' : 'Nothing changes.'),
         comment.versions.map((v) => outcome(v.id, v.why))),

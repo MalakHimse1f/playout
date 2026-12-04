@@ -316,6 +316,8 @@ body:has(.dc-dock:not([hidden]):not(.in-bar)) .toasts { bottom: 76px; }
 .field small { font-size: var(--fs-xs); line-height: 1.45; color: var(--t3); }
 .in, .ta, .sel { display: block; width: 100%; height: 34px; border: 1px solid var(--bd); border-radius: var(--r-m); padding: 0 10px; font-size: var(--fs-m); background: var(--paper); outline: 0; transition: border-color var(--fast), box-shadow var(--fast); }
 .in:focus, .ta:focus, .sel:focus { border-color: var(--ink); }
+.closed-reply { display: grid; gap: 6px; }
+.closed-reply .btn { justify-self: end; }
 .in.mono { font: 400 12px var(--mono); }
 .in[aria-invalid="true"] { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
 .ta { height: auto; min-height: 84px; padding: 9px 10px; line-height: 1.45; resize: vertical; }

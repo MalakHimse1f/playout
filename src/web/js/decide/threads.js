@@ -3,7 +3,7 @@
 
 import * as R from '/core/record.js';
 import { api, jobId } from '../api.js';
-import { replyComposer } from '../reply.js';
+import { closedReply, replyComposer } from '../reply.js';
 import { dialog, h, icon, relTime, seatName, toast } from '../ui.js';
 import { COMMENT_KIND, COMMENT_KIND_TEXT, VERSION_KIND, long, versionLine } from './words.js';
 
@@ -117,15 +117,16 @@ export function threadSections(ctx, comment, look, { onClose, onWithdraw = onClo
     h('div.dc-msg', h('p', comment.text), h('small', `${comment.author}, ${seatName(comment.seat).toLowerCase()}, ${relTime(comment.at)}`)),
     R.canWithdraw(comment, s.me?.name) ? h('button.lk.dc-withdraw', { type: 'button', onclick: withdraw }, 'Withdraw this comment') : null);
 
+  const unsent = open ? null : closedReply(ctx, comment.id);
   const replies = h('div.sec', { style: { '--d': 1 } },
     h('h4', comment.replies.length ? `Replies (${comment.replies.length})` : 'Replies'),
     comment.replies.length ? h('div.dc-replies', comment.replies.map((r) => h('div.dc-msg', h('p', r.text), h('small', `${r.author}, ${seatName(r.seat).toLowerCase()}, ${relTime(r.at)}`)))) : h('p', 'No replies yet.'),
-    open ? replyComposer(ctx, comment.id, { wrapper: 'dc-reply' }) : null);
+    open ? replyComposer(ctx, comment.id, { wrapper: 'dc-reply' }) : unsent);
 
   // withdrawn, or its step left the path: there is nothing to settle
   if (comment.state === 'withdrawn' || comment.state === 'moot') {
     const why = comment.state === 'withdrawn' ? `${comment.author} withdrew it.` : `Its step left the path with a change by ${comment.closed?.by ?? 'someone'}.`;
-    return [head, comment.replies.length ? replies : null, h('div.sec', { style: { '--d': 2 } }, h('h4', stateWord(comment)), h('p', `${why} It holds nothing any more.`))];
+    return [head, comment.replies.length || unsent ? replies : null, h('div.sec', { style: { '--d': 2 } }, h('h4', stateWord(comment)), h('p', `${why} It holds nothing any more.`))];
   }
 
   // the outcomes: keep it, or one of the versions
