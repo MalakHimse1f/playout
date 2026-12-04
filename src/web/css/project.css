@@ -79,4 +79,7 @@
 .discovery-summary { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0 0 6px; font-size: 12px; }
 .discovery-summary dt { font-weight: 600; }
 .discovery-summary dd { color: var(--t2); margin: 0; overflow-wrap: anywhere; }
+.discovery-plan h4 { margin: 0 0 6px; font-size: var(--fs-xs); }
+.discovery-route + .discovery-route { margin-top: 4px; }
+.discovery-route small { display: block; color: var(--t2); font-size: var(--fs-xs); }
 .bf-discovery { padding: 0 16px 12px; }

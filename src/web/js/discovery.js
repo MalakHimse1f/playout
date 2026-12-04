@@ -1,4 +1,5 @@
-import { agentRoute, canReadCode, DISCOVERY_STAGES, discoveryChoices, discoveryOf, MAX_DISCOVERY_WORKERS } from '/core/discovery.js';
+import { agentRoute, canBrowse, canReadCode, DISCOVERY_STAGES, discoveryChoices, discoveryOf, MAX_DISCOVERY_WORKERS } from '/core/discovery.js';
+import { conceptOf } from '/core/concept.js';
 import { agentPicker, agentWords } from './assist/agent.js';
 import { formPicker } from './controls.js';
 import { routingFor } from './state.js';
@@ -19,13 +20,21 @@ export function discoveryBlock(record, settings, providers, stages, hasCode) {
     .some(({ provider }) => ready.has(provider) && (stage !== 'ground' || !hasCode || canReadCode(provider)))) ?? null;
 }
 
-export function discoveryDescription(record, settings, providers, canExplore) {
-  return h('dl.discovery-summary', DISCOVERY_STAGES.map((stage) => [
-    h('dt', discoveryLabel(stage)),
-    h('dd', stage === 'ground' && !canExplore
-      ? 'Available with a code folder'
-      : discoveryRoutes(record, settings, stage, canExplore).map((worker) => agentWords(worker, providers)).join(' + ')),
-  ]));
+export function discoveryDescription(record, settings, providers, canExplore, stages) {
+  const available = providers && new Set(providers.filter(({ available }) => available).map(({ id }) => id));
+  const web = conceptOf(record)?.market ?? (settings?.research === 'web');
+  return h('div.discovery-plan',
+    h('h4', 'Next run'),
+    h('dl.discovery-summary', stages.map((stage) => [
+      h('dt', stage === 'ground' && !canExplore ? 'Brief preparation' : discoveryLabel(stage)),
+      h('dd', discoveryRoutes(record, settings, stage, canExplore).map((worker) => {
+        const access = stage === 'ground' ? (canExplore ? 'Read source files' : 'Brief and project notes')
+          : stage === 'research' ? (web && canBrowse(worker.provider) ? 'Web search' : 'From memory') : 'Find facts for confirmation';
+        const blocked = (available && !available.has(worker.provider)) || (stage === 'ground' && canExplore && !canReadCode(worker.provider));
+        return h('div.discovery-route', agentWords(worker, providers),
+          h('small', blocked ? 'Needs an available agent' : access));
+      })),
+    ])));
 }
 
 export function discoveryControls({ providers, settings, canExplore, initial }) {

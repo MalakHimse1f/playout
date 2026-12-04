@@ -99,6 +99,7 @@ export default {
         const was = el.dataset.s;
         el.dataset.s = st;
         const tick = el.querySelector('.rn-tick');
+        if (id === 'ground') el.querySelector('.rn-t').textContent = s.project?.canExplore && !conceptOf(s.view?.record) ? 'Read the project' : 'Prepare from the brief';
         const line =
           st === 'running' ? (s.job?.line || 'Starting') :
           st === 'done' ? (s.view?.has[id] ? CARDS[id]?.done?.(s.view.record) : 'Done') :
@@ -167,7 +168,7 @@ export default {
         h('button.btn.sm', { type: 'button', onclick: startVariant }, 'Start a variant'),
         record.stage.decisions ? h('button.btn.sm', { type: 'button', disabled: s.job?.state === 'running', onclick: redrawDecisions }, 'Redraw decisions') : null) : null);
       const canEdit = s.me?.owner !== false && s.me?.seat !== 'leadership';
-      clear(crewSlot, discoveryDescription(record, s.project?.settings, s.providers, Boolean(s.project?.canExplore) && !concept),
+      clear(crewSlot, discoveryDescription(record, s.project?.settings, s.providers, Boolean(s.project?.canExplore) && !concept, stages()),
         canEdit ? h('button.lk', { type: 'button', disabled: s.job?.state === 'running', onclick: editDiscovery }, 'Change discovery agents') : null);
       footing.hidden = !s.view.has.ground;
       if (s.view.has.ground) clear(footing, h('span.bf-ft-k', 'How the project is known'), h('p', s.view.footing));
@@ -259,7 +260,8 @@ export default {
       const code = Boolean(s.project?.canExplore) && !conceptOf(s.view?.record);
       const blocked = discoveryBlock(s.view?.record, st, s.providers, stages(), code);
       const label = blocked === 'ground' && !code ? 'Brief preparation' : discoveryLabel(blocked);
-      agents.textContent = blocked ? `${label} needs an available agent. Check the discovery choices or project settings.` : '';
+      clear(agents, blocked ? `${label} needs an available agent. ` : '', blocked && s.me?.owner !== false
+        ? h('a.lk', { href: `/p/${encodeURIComponent(frame.projectId)}/settings/agents` }, 'Agent settings') : null);
       const done = s.view?.has.ground && s.view?.has.research;
       primary.classList.toggle('busy', running);
       primary.disabled = running || (Boolean(blocked) && !done);
