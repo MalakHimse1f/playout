@@ -18,7 +18,7 @@ Playout is self-hosted. It runs on your machine and uses the agent tools you are
 
 1. Install Node 22 or later and sign in to your agent tool. For example, run `codex login` for Codex, or run `claude` and follow its sign-in prompts.
 2. Extract `Playout.zip`, or open your Playout checkout. On Windows, double-click **Start Playout.cmd**. On macOS, open **Start Playout.command**. You can also open a terminal in the Playout folder and run `node bin/playout.js serve --open` on any platform.
-3. Open `http://localhost:4747` if the browser does not open automatically. Choose **Design a concept** to start with an idea, or add a project that points to an existing codebase.
+3. Open `http://localhost:4747` if the browser does not open automatically. Choose **Open Trail Notes example** to explore a finished layout and its playable Spec without signing in. Choose **Design a concept** to start with an idea, or **New project** to point to an existing codebase.
 
 Open the menu with your initials and choose **Appearance** to follow your system theme or set Light or Dark for this browser.
 

@@ -114,6 +114,24 @@ test('adding a project says whether it was created or one that is there was open
   assert.equal((await add({ name: 'Bad', kit: '' })).status, 400);
 });
 
+test('the bundled example opens a local project and matching prototype without agents', async (t) => {
+  useHome(t);
+  const server = await serve(t, { deps: { detectProviders: async () => [] } });
+  const open = () => call(server, 'POST', '/api/examples/trail-notes', { body: {} });
+  const [first, second] = await Promise.all([open(), open()]);
+  assert.equal(first.status, 200, first.text);
+  assert.deepEqual(first.json, second.json);
+  const { projectId, featureId } = first.json;
+  const project = (await call(server, 'GET', `/api/projects/${projectId}`)).json;
+  assert.equal(project.hasRepo, false);
+  assert.equal(project.features.length, 1);
+  const feature = (await call(server, 'GET', `/api/projects/${projectId}/features/${featureId}`)).json;
+  assert.deepEqual(feature.record.runs, []);
+  assert.equal(feature.prototypeRevision, R.specVersion(feature.record));
+  assert.ok(feature.files.includes('out/spec.md'));
+  assert.ok(feature.files.includes('out/prototype.html'));
+});
+
 test('a Codex-only install starts new projects on Codex and keeps routing on reopen', async (t) => {
   useHome(t);
   const providers = [

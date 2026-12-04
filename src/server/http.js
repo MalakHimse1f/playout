@@ -24,6 +24,7 @@ import { Busy, createJobs } from './jobs.js';
 import { COMMENT_CHARS, THREAD_TURNS, agentFailed, checkAgent, closeThread, helpAgentIn, loosens, openThread, readHelpAgent, replyInThread, runKitFeedback, threadsFor, withAgent, writeHelpAgent } from './assist.js';
 import { kitRequest, runKitProposal } from './kit-proposal.js';
 import { checkLayout, layoutCheckKey } from './layout-studio.js';
+import { openExample } from './example.js';
 import { projectOutcomes } from './outcomes.js';
 import { projectSizing } from './sizing.js';
 import { machineFolders, visitorJson } from './mask.js';
@@ -1269,6 +1270,11 @@ function createApp({ share, deps }) {
       return { ...projectDetail(dir), outcome };
     },
 
+    async example() {
+      const { dir, featureId } = await openExample();
+      return { projectId: projectId(dir), featureId };
+    },
+
     project: ({ params }) => projectDetail(projectDirOf(params.p)),
 
     outcomes: ({ params }) => projectOutcomes(projectDirOf(params.p), params.p),
@@ -1781,6 +1787,7 @@ function createApp({ share, deps }) {
     ['GET', '/api/kits', 'read', 'kits'],
     ['GET', '/api/projects', 'read', 'projects'],
     ['POST', '/api/projects', 'project.add', 'addProject'],
+    ['POST', '/api/examples/trail-notes', 'project.add', 'example'],
     ['GET', '/api/projects/:p', 'read', 'project'],
     ['GET', '/api/projects/:p/outcomes', 'read', 'outcomes'],
     ['GET', '/api/projects/:p/sizing', 'read', 'sizing'],

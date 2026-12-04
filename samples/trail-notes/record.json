@@ -1,0 +1,1975 @@
+{
+  "v": 1,
+  "id": "trail-notes",
+  "title": "Trail Notes",
+  "created": "2026-12-04T08:49:33.638Z",
+  "updated": "2026-12-04T09:06:34.653Z",
+  "brief": {
+    "text": "# Trail Notes\n\nA concept for volunteer trail stewards to record a trail condition while offline, confirm that the report is saved on this device, and return later to review or share the report. Design the first-time visit, the online and offline save experience, and the report history including an empty history. The primary use is in a narrow phone browser outdoors.",
+    "size": "concept",
+    "concept": {
+      "depth": "shallow",
+      "market": false,
+      "primary": "web/phone",
+      "expanded": false
+    }
+  },
+  "stage": {
+    "ground": {
+      "footing_line": "No repository was read. Components are assumed from web browser defaults.",
+      "stack": [
+        {
+          "k": "platform",
+          "v": "Web, with phone and wide layouts.",
+          "footing": "stated",
+          "ref": "playout.json"
+        },
+        {
+          "k": "primary use",
+          "v": "A narrow phone browser outdoors.",
+          "footing": "stated",
+          "ref": "Brief"
+        }
+      ],
+      "navigation": {
+        "pattern": "Two top-level links in a single-pane layout.",
+        "places": [
+          "New report",
+          "History"
+        ],
+        "footing": "assumed"
+      },
+      "catalog": [],
+      "conventions": [
+        {
+          "id": "save-confirmation",
+          "text": "After an online or offline save succeeds, confirm that the report is saved on this device.",
+          "footing": "stated",
+          "ref": "Brief"
+        },
+        {
+          "id": "empty-history",
+          "text": "History shows an empty state when there are no reports.",
+          "footing": "stated",
+          "ref": "Brief"
+        }
+      ],
+      "risk_areas": [
+        "new-infrastructure",
+        "data-model",
+        "privacy"
+      ],
+      "notes": [
+        "Assumed the concept uses standard browser controls because no kit was selected.",
+        "Assumed New report and History stay visible as links so stewards can switch between them without opening a menu.",
+        "The sign-off areas are stated in playout.json."
+      ]
+    },
+    "research": {
+      "summary": "Trail Notes is a phone browser concept for recording trail conditions offline and returning to saved reports. The choices are how stewards start, what happens to unfinished reports, and what sharing sends. Web conventions cover status announcements, field errors, and which destinations appear in a device share sheet.",
+      "findings": [
+        {
+          "id": "first-visit",
+          "claim": "Guidance can appear with the first field or on a separate welcome screen.",
+          "detail": "Google Forms can show instructions above the first question. Typeform can put instructions on a welcome screen before any questions. A separate screen gives guidance more room but adds a tap before a steward can record a condition.",
+          "footing": "assumed",
+          "sources": []
+        },
+        {
+          "id": "empty-history-start",
+          "claim": "An empty list can offer a direct way to create something or leave that action in the surrounding navigation.",
+          "detail": "Trello puts Create new board in its boards area. Gmail keeps Compose outside Drafts. An inline New report action would give stewards who open empty History a direct way to start.",
+          "footing": "assumed",
+          "sources": []
+        },
+        {
+          "id": "unfinished-report",
+          "claim": "Unfinished entries can appear separately from completed items or in the same list.",
+          "detail": "Gmail keeps unfinished messages in Drafts. Apple Notes lists notes even while they are unfinished. If a steward leaves before saving, keeping unfinished reports separate makes it easier to tell what was saved.",
+          "footing": "assumed",
+          "sources": []
+        },
+        {
+          "id": "share-copy",
+          "claim": "Sharing a copy gives the recipient the content, while sharing a link leaves access subject to permissions.",
+          "detail": "Apple Notes offers Send Copy. Google Docs can share a link governed by access settings. A copy can leave Trail Notes without giving the recipient access to the saved original. A live Trail Notes link would need engineering review.",
+          "footing": "assumed",
+          "sources": []
+        }
+      ],
+      "settled": [
+        {
+          "id": "status-announcement",
+          "text": "Make save status available to screen readers without moving focus.",
+          "source": "WCAG 2.2: Status Messages",
+          "footing": "assumed"
+        },
+        {
+          "id": "field-errors",
+          "text": "If a field has an error, identify the field and describe the error in text.",
+          "source": "WCAG 2.2: Error Identification",
+          "footing": "assumed"
+        },
+        {
+          "id": "share-destinations",
+          "text": "If sharing opens the device share sheet, the device controls which destinations appear.",
+          "source": "Web Share API: device share targets",
+          "footing": "assumed"
+        }
+      ],
+      "notes": [
+        "Assumed stewards share from a saved report in History because the brief describes sharing after they return."
+      ]
+    },
+    "facts": {
+      "facts": [
+        {
+          "id": "audience",
+          "kind": "audience",
+          "q": "Who needs to record trail conditions offline?",
+          "found": "The brief calls for “volunteer trail stewards to record a trail condition while offline.”",
+          "footing": "stated",
+          "ref": "Brief",
+          "answers": [
+            {
+              "id": "volunteer-stewards",
+              "label": "Volunteer trail stewards",
+              "detail": "A steward needs to record a trail condition without a connection.",
+              "needs_eng": false,
+              "effects": [
+                {
+                  "t": "given",
+                  "from": "the user",
+                  "to": "a volunteer trail steward"
+                }
+              ]
+            }
+          ],
+          "proposed": "volunteer-stewards",
+          "why": "The brief names both the audience and the problem."
+        },
+        {
+          "id": "outcome",
+          "kind": "outcome",
+          "q": "What would show that the concept solves the steward’s problem?",
+          "found": "The brief asks stewards to “confirm that the report is saved on this device, and return later to review or share the report.”",
+          "footing": "stated",
+          "ref": "Brief",
+          "answers": [
+            {
+              "id": "find-report",
+              "label": "Find the report later",
+              "detail": "A first-time steward saves a report offline, leaves, and finds it on the same device when they return.",
+              "needs_eng": false,
+              "effects": [
+                {
+                  "t": "measure",
+                  "text": "In the concept, a first-time steward saves one report offline and finds it after returning to Trail Notes on the same device without help."
+                }
+              ]
+            },
+            {
+              "id": "understand-save",
+              "label": "Know where it was saved",
+              "detail": "After their first offline save, a steward can say where the report was saved.",
+              "needs_eng": false,
+              "effects": [
+                {
+                  "t": "measure",
+                  "text": "After their first offline save in the concept, a steward says the report was saved on this device without prompting."
+                }
+              ]
+            }
+          ],
+          "proposed": "find-report",
+          "why": "It checks the full save-and-return journey, not just whether the steward understood the confirmation."
+        },
+        {
+          "id": "platforms",
+          "kind": "platforms",
+          "q": "Which browser layouts should the concept cover?",
+          "found": "The web target includes phone and wide layouts. The brief says, “The primary use is in a narrow phone browser outdoors.”",
+          "footing": "stated",
+          "ref": "playout.json; Brief",
+          "answers": [
+            {
+              "id": "web",
+              "label": "Phone and wide web",
+              "detail": "Cover both layouts and make the narrow phone browser the primary experience.",
+              "needs_eng": false,
+              "effects": [
+                {
+                  "t": "targets",
+                  "keep": [
+                    "web"
+                  ]
+                }
+              ]
+            }
+          ],
+          "proposed": "web",
+          "why": "This keeps the supplied web scope and gives priority to the steward’s outdoor use."
+        }
+      ],
+      "notes": [
+        "Assumed that finding one saved report on return is the primary success measure because the brief asks for that journey but names no measure."
+      ]
+    },
+    "decisions": {
+      "decisions": [
+        {
+          "id": "first-visit",
+          "kind": "screen",
+          "title": "Where does guidance go?",
+          "given": "A volunteer trail steward has not used Trail Notes before.",
+          "when": "They open the Trail Notes home page.",
+          "why": "The team decides whether offline guidance is worth a tap before the steward can start typing.",
+          "must": true,
+          "screen": "new-report",
+          "drawn_in": "web/phone",
+          "options": [
+            {
+              "id": "inline-guidance",
+              "name": "Guidance on form",
+              "then": "New report opens with blank fields and guidance above them: “You can save a report on this device without a connection.”",
+              "cost": {
+                "n": 42,
+                "lo": 35,
+                "hi": 55,
+                "basis": "One guidance block on the shared report form.",
+                "size": "small"
+              },
+              "thin": true,
+              "tradeoff": "Guidance shares space with the form.",
+              "evidence": "Google Forms can show instructions above the first question.",
+              "footing": "assumed",
+              "needs_eng": false,
+              "flags": [],
+              "states": [
+                {
+                  "s": "empty",
+                  "how": "then",
+                  "text": "Trail name and Condition start blank."
+                },
+                {
+                  "s": "error",
+                  "how": "convention",
+                  "text": "WCAG error identification: show a message beside each missing field."
+                }
+              ],
+              "effects": [],
+              "wire": {
+                "nav": {
+                  "title": "New report",
+                  "large": true
+                },
+                "tabs": {
+                  "items": [
+                    {
+                      "label": "New",
+                      "id": "tab-new"
+                    },
+                    {
+                      "label": "History",
+                      "id": "tab-history"
+                    }
+                  ],
+                  "active": 0
+                },
+                "body": [
+                  {
+                    "t": "text",
+                    "id": "offline-guidance",
+                    "v": "You can save a report on this device without a connection."
+                  },
+                  {
+                    "t": "field",
+                    "id": "trail-name",
+                    "label": "Trail name"
+                  },
+                  {
+                    "t": "field",
+                    "id": "trail-condition",
+                    "label": "Condition"
+                  },
+                  {
+                    "t": "button",
+                    "id": "save-report",
+                    "label": "Save",
+                    "kind": "primary"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "welcome-page",
+              "name": "Welcome before form",
+              "then": "A welcome page says “You can save a report on this device without a connection.” Start report opens a blank New report form.",
+              "cost": {
+                "n": 60,
+                "lo": 48,
+                "hi": 76,
+                "basis": "One welcome page and its transition to the shared form.",
+                "size": "normal"
+              },
+              "thin": false,
+              "tradeoff": "The steward takes one more step before typing.",
+              "evidence": "Typeform can show instructions on a welcome screen before the first question.",
+              "footing": "assumed",
+              "needs_eng": false,
+              "flags": [],
+              "states": [
+                {
+                  "s": "empty",
+                  "how": "then",
+                  "text": "Start report opens blank Trail name and Condition fields."
+                },
+                {
+                  "s": "error",
+                  "how": "convention",
+                  "text": "WCAG error identification: show missing-field messages on the form."
+                }
+              ],
+              "effects": [],
+              "wire": {
+                "nav": {
+                  "title": "New report",
+                  "large": true
+                },
+                "tabs": {
+                  "items": [
+                    {
+                      "label": "New",
+                      "id": "tab-new"
+                    },
+                    {
+                      "label": "History",
+                      "id": "tab-history"
+                    }
+                  ],
+                  "active": 0
+                },
+                "body": [
+                  {
+                    "t": "text",
+                    "id": "offline-guidance",
+                    "v": "You can save a report on this device without a connection."
+                  },
+                  {
+                    "t": "button",
+                    "id": "start-report",
+                    "label": "Start report",
+                    "kind": "primary"
+                  }
+                ]
+              }
+            }
+          ],
+          "proposed": "inline-guidance",
+          "reason": "Use some form space to let the steward start typing without an extra tap."
+        },
+        {
+          "id": "empty-history",
+          "kind": "screen",
+          "title": "How does empty History help?",
+          "given": "A volunteer trail steward is on New report with no saved reports.",
+          "when": "They select History.",
+          "why": "The team decides whether empty History should offer a second way to start a report.",
+          "must": true,
+          "screen": "history",
+          "drawn_in": "web/phone",
+          "start": {
+            "action": "tab-history",
+            "wire": {
+              "nav": {
+                "title": "New report",
+                "large": true
+              },
+              "tabs": {
+                "items": [
+                  {
+                    "label": "New",
+                    "id": "tab-new"
+                  },
+                  {
+                    "label": "History",
+                    "id": "tab-history"
+                  }
+                ],
+                "active": 0
+              },
+              "body": [
+                {
+                  "t": "field",
+                  "id": "trail-name",
+                  "label": "Trail name"
+                },
+                {
+                  "t": "field",
+                  "id": "trail-condition",
+                  "label": "Condition"
+                },
+                {
+                  "t": "button",
+                  "id": "save-report",
+                  "label": "Save",
+                  "kind": "primary"
+                }
+              ]
+            }
+          },
+          "options": [
+            {
+              "id": "tab-only",
+              "name": "New tab only",
+              "then": "History shows “No reports yet” and leaves New in the tab bar as the only way to open a blank report.",
+              "cost": {
+                "n": 42,
+                "lo": 35,
+                "hi": 55,
+                "basis": "Empty and unavailable History states using the existing tabs.",
+                "size": "small"
+              },
+              "thin": true,
+              "tradeoff": "The steward must spot New in the tab bar.",
+              "evidence": "Gmail keeps Compose outside the Drafts list.",
+              "footing": "assumed",
+              "needs_eng": false,
+              "flags": [],
+              "states": [
+                {
+                  "s": "empty",
+                  "how": "then",
+                  "text": "History shows “No reports yet.”"
+                },
+                {
+                  "s": "error",
+                  "how": "then",
+                  "text": "“Couldn’t open History” and Retry replace the empty message."
+                }
+              ],
+              "effects": [],
+              "wire": {
+                "nav": {
+                  "title": "History",
+                  "large": true
+                },
+                "tabs": {
+                  "items": [
+                    {
+                      "label": "New",
+                      "id": "tab-new"
+                    },
+                    {
+                      "label": "History",
+                      "id": "tab-history"
+                    }
+                  ],
+                  "active": 1
+                },
+                "body": [
+                  {
+                    "t": "empty",
+                    "id": "history-empty",
+                    "title": "No reports yet",
+                    "text": "Reports saved on this device appear here."
+                  }
+                ]
+              }
+            },
+            {
+              "id": "inline-start",
+              "name": "Inline report button",
+              "then": "History shows “No reports yet” with a New report button. The button and the New tab each open a blank report.",
+              "cost": {
+                "n": 60,
+                "lo": 46,
+                "hi": 72,
+                "basis": "Empty and unavailable History states plus a direct form action.",
+                "size": "normal"
+              },
+              "thin": false,
+              "builds_on": "tab-only",
+              "tradeoff": "History repeats an action already visible in the tab bar.",
+              "evidence": "Trello offers Create new board in its boards area.",
+              "footing": "assumed",
+              "needs_eng": false,
+              "flags": [],
+              "states": [
+                {
+                  "s": "empty",
+                  "how": "then",
+                  "text": "“No reports yet” appears with a New report button."
+                },
+                {
+                  "s": "error",
+                  "how": "then",
+                  "text": "“Couldn’t open History” and Retry replace the empty message."
+                }
+              ],
+              "effects": [],
+              "wire": {
+                "nav": {
+                  "title": "History",
+                  "large": true
+                },
+                "tabs": {
+                  "items": [
+                    {
+                      "label": "New",
+                      "id": "tab-new"
+                    },
+                    {
+                      "label": "History",
+                      "id": "tab-history"
+                    }
+                  ],
+                  "active": 1
+                },
+                "body": [
+                  {
+                    "t": "empty",
+                    "id": "history-empty",
+                    "title": "No reports yet",
+                    "text": "Reports saved on this device appear here."
+                  },
+                  {
+                    "t": "button",
+                    "id": "new-from-history",
+                    "label": "New report",
+                    "kind": "primary"
+                  }
+                ]
+              }
+            }
+          ],
+          "proposed": "tab-only",
+          "reason": "Keep one way to start from History, even if the tab is less noticeable."
+        },
+        {
+          "id": "share-report",
+          "kind": "screen",
+          "title": "What does sharing send?",
+          "given": "A volunteer trail steward is viewing a saved report.",
+          "when": "They select Share report.",
+          "why": "The team decides whether a recipient gets the report itself or a link they can reopen.",
+          "must": true,
+          "screen": "share-report",
+          "drawn_in": "web/phone",
+          "start": {
+            "action": "open-share",
+            "wire": {
+              "nav": {
+                "title": "Report",
+                "back": "History"
+              },
+              "tabs": {
+                "items": [
+                  {
+                    "label": "New",
+                    "id": "tab-new"
+                  },
+                  {
+                    "label": "History",
+                    "id": "tab-history"
+                  }
+                ],
+                "active": 1
+              },
+              "body": [
+                {
+                  "t": "text",
+                  "id": "report-trail",
+                  "v": "Juniper Ridge",
+                  "s": "title"
+                },
+                {
+                  "t": "text",
+                  "id": "report-condition",
+                  "v": "A fallen branch blocks the trail near the creek crossing."
+                },
+                {
+                  "t": "text",
+                  "id": "save-status",
+                  "v": "Saved on this device"
+                },
+                {
+                  "t": "button",
+                  "id": "open-share",
+                  "label": "Share report",
+                  "kind": "primary"
+                }
+              ]
+            }
+          },
+          "options": [
+            {
+              "id": "text-copy",
+              "name": "Copy report text",
+              "then": "Share report previews the report text. Copy report puts it on the clipboard online or offline and shows “Report copied.”",
+              "cost": {
+                "n": 42,
+                "lo": 35,
+                "hi": 55,
+                "basis": "One share preview with copy confirmation and failure states.",
+                "size": "small"
+              },
+              "thin": true,
+              "tradeoff": "The steward must paste the text into a message or another app.",
+              "evidence": "Apple Notes offers Send Copy to share the note itself.",
+              "footing": "assumed",
+              "needs_eng": false,
+              "flags": [],
+              "states": [
+                {
+                  "s": "empty",
+                  "how": "na",
+                  "text": "Sharing requires a saved report."
+                },
+                {
+                  "s": "error",
+                  "how": "then",
+                  "text": "“Couldn’t copy report. Try again.” The preview stays open."
+                }
+              ],
+              "effects": [],
+              "wire": {
+                "over": "report",
+                "sheet": {
+                  "id": "share-sheet",
+                  "title": "Share report",
+                  "lead": [
+                    {
+                      "label": "Close",
+                      "id": "close-share"
+                    }
+                  ],
+                  "body": [
+                    {
+                      "t": "card",
+                      "id": "share-preview",
+                      "c": [
+                        {
+                          "t": "text",
+                          "id": "share-trail",
+                          "v": "Juniper Ridge",
+                          "s": "headline"
+                        },
+                        {
+                          "t": "text",
+                          "id": "share-condition",
+                          "v": "A fallen branch blocks the trail near the creek crossing."
+                        }
+                      ]
+                    },
+                    {
+                      "t": "text",
+                      "v": "Paste the copied report into a message to share it."
+                    },
+                    {
+                      "t": "button",
+                      "id": "copy-report",
+                      "label": "Copy report",
+                      "kind": "primary"
+                    }
+                  ]
+                },
+                "notes": [
+                  {
+                    "part": "copy-report",
+                    "text": "After Share report, while offline. Copy report remains available."
+                  }
+                ]
+              }
+            },
+            {
+              "id": "report-link",
+              "name": "Share report link",
+              "then": "Create and copy puts a read-only report link on the clipboard that anyone with the link can open. Offline, the button is disabled.",
+              "cost": {
+                "n": 96,
+                "lo": 60,
+                "hi": 165,
+                "basis": "Share preview, offline block, link results, and a recipient view.",
+                "size": "large"
+              },
+              "thin": false,
+              "tradeoff": "Sharing needs a connection, and anyone who gets the link can read the report.",
+              "evidence": "Google Docs can share a view-only link with anyone who has it.",
+              "footing": "assumed",
+              "needs_eng": true,
+              "flags": [
+                "new-infrastructure",
+                "privacy"
+              ],
+              "states": [
+                {
+                  "s": "empty",
+                  "how": "na",
+                  "text": "Sharing requires a saved report."
+                },
+                {
+                  "s": "error",
+                  "how": "then",
+                  "text": "“Couldn’t create or copy the link. Try again.”"
+                }
+              ],
+              "effects": [],
+              "wire": {
+                "over": "report",
+                "sheet": {
+                  "id": "share-sheet",
+                  "title": "Share report",
+                  "lead": [
+                    {
+                      "label": "Close",
+                      "id": "close-share"
+                    }
+                  ],
+                  "body": [
+                    {
+                      "t": "card",
+                      "id": "share-preview",
+                      "c": [
+                        {
+                          "t": "text",
+                          "id": "share-trail",
+                          "v": "Juniper Ridge",
+                          "s": "headline"
+                        },
+                        {
+                          "t": "text",
+                          "id": "share-condition",
+                          "v": "A fallen branch blocks the trail near the creek crossing."
+                        }
+                      ]
+                    },
+                    {
+                      "t": "text",
+                      "v": "Anyone with the link can read this report."
+                    },
+                    {
+                      "t": "text",
+                      "id": "link-offline",
+                      "v": "Connect to create a link."
+                    },
+                    {
+                      "t": "button",
+                      "id": "create-copy-link",
+                      "label": "Create and copy",
+                      "kind": "primary",
+                      "disabled": true
+                    }
+                  ]
+                },
+                "notes": [
+                  {
+                    "part": "create-copy-link",
+                    "text": "After Share report, while offline. Online, creating and copying a link shows “Link copied.”"
+                  }
+                ]
+              }
+            }
+          ],
+          "proposed": "text-copy",
+          "reason": "Keep the copy available offline, even though the steward must paste it elsewhere."
+        }
+      ],
+      "settled": [
+        {
+          "id": "save-on-device",
+          "text": "A successful save opens the report and confirms where it was saved.",
+          "source": "Brief: confirm that online and offline reports are saved on this device.",
+          "footing": "stated",
+          "given": "A volunteer trail steward has entered a trail name and condition, with or without a connection.",
+          "when": "They select Save and the save succeeds.",
+          "then": "Report opens with the entered trail name, the condition, and “Saved on this device.”",
+          "cost": {
+            "n": 60,
+            "lo": 48,
+            "hi": 76,
+            "basis": "Shared form and report detail with online and offline success.",
+            "size": "normal"
+          },
+          "screen": "report"
+        },
+        {
+          "id": "missing-fields",
+          "text": "Keep the steward on New report when required fields are blank.",
+          "source": "WCAG 2.2: identify each field error in text.",
+          "footing": "assumed",
+          "given": "A volunteer trail steward leaves at least one New report field blank.",
+          "when": "They select Save.",
+          "then": "No report is saved. Blank Trail name shows “Enter a trail name.” Blank Condition shows “Describe the condition.”",
+          "cost": {
+            "n": 42,
+            "lo": 35,
+            "hi": 52,
+            "basis": "Two field messages on the shared form.",
+            "size": "small"
+          },
+          "screen": "new-report"
+        },
+        {
+          "id": "save-failed",
+          "text": "A failed save leaves the report text available for retry.",
+          "source": "Web form convention: keep entered text when a save fails.",
+          "footing": "assumed",
+          "given": "A volunteer trail steward has filled both fields, but the device cannot save the report.",
+          "when": "They select Save.",
+          "then": "New report keeps both entries and shows “Couldn’t save on this device. Try again.” Save remains available.",
+          "cost": {
+            "n": 42,
+            "lo": 35,
+            "hi": 56,
+            "basis": "One failed-save state with retry on the shared form.",
+            "size": "small"
+          },
+          "screen": "new-report"
+        },
+        {
+          "id": "find-saved-report",
+          "text": "A steward can find a saved report after leaving and returning.",
+          "source": "Brief and confirmed outcome: find a saved report later on the same device.",
+          "footing": "stated",
+          "given": "A volunteer trail steward leaves after saving a report and returns on the same device.",
+          "when": "They select History with or without a connection.",
+          "then": "History lists the saved report by trail name with a condition preview.",
+          "cost": {
+            "n": 42,
+            "lo": 35,
+            "hi": 55,
+            "basis": "One saved-report row and the return visit in History.",
+            "size": "small"
+          },
+          "screen": "history"
+        },
+        {
+          "id": "review-saved-report",
+          "text": "Selecting a saved report opens it for review.",
+          "source": "Brief: return later to review or share the report.",
+          "footing": "stated",
+          "given": "A volunteer trail steward sees their saved report in History.",
+          "when": "They select the report row.",
+          "then": "The report opens with its trail name, full condition, and Share report button.",
+          "cost": {
+            "n": 42,
+            "lo": 34,
+            "hi": 50,
+            "basis": "Open the shared report detail from a History row.",
+            "size": "small"
+          },
+          "screen": "report"
+        }
+      ],
+      "notes": [
+        "Assumed each report needs a trail name and condition so the steward can recognize it in History.",
+        "Assumed wide web keeps navigation beside the active page because no wide state was supplied.",
+        "The thin options and settled scenarios total 354 minutes for the concept, above the 60-minute allowance."
+      ]
+    },
+    "layout": {
+      "fixture": {
+        "today": "2026-12-04",
+        "weekday": "Friday",
+        "report": {
+          "id": "juniper-ridge",
+          "trail_name": "Juniper Ridge",
+          "condition": "A fallen branch blocks the trail near the creek crossing.",
+          "condition_preview": "A fallen branch blocks the trail…"
+        }
+      },
+      "footing_line": "No repository was read. Components are assumed from web browser defaults.",
+      "parts": [
+        {
+          "id": "tab-new",
+          "name": "New tab",
+          "node": "tab",
+          "built_with": "Tab bar item",
+          "footing": "assumed"
+        },
+        {
+          "id": "tab-history",
+          "name": "History tab",
+          "node": "tab",
+          "built_with": "Tab bar item",
+          "footing": "assumed"
+        },
+        {
+          "id": "offline-guidance",
+          "name": "Offline save guidance",
+          "node": "text",
+          "built_with": "Text above the fields",
+          "footing": "assumed"
+        },
+        {
+          "id": "trail-name",
+          "name": "Trail name",
+          "node": "field",
+          "built_with": "Single-line text field",
+          "footing": "assumed"
+        },
+        {
+          "id": "trail-condition",
+          "name": "Condition",
+          "node": "field",
+          "built_with": "Text area",
+          "footing": "assumed"
+        },
+        {
+          "id": "save-report",
+          "name": "Save",
+          "node": "button",
+          "built_with": "Primary button",
+          "footing": "assumed"
+        },
+        {
+          "id": "save-status",
+          "name": "Save confirmation",
+          "node": "text",
+          "built_with": "Inline status text",
+          "footing": "assumed"
+        },
+        {
+          "id": "report-condition",
+          "name": "Full condition",
+          "node": "text",
+          "built_with": "Text paragraph",
+          "footing": "assumed"
+        },
+        {
+          "id": "open-share",
+          "name": "Share report",
+          "node": "button",
+          "built_with": "Primary button",
+          "footing": "assumed"
+        },
+        {
+          "id": "history-list",
+          "name": "Saved reports",
+          "node": "list",
+          "built_with": "List of report links",
+          "footing": "assumed"
+        },
+        {
+          "id": "report-row",
+          "name": "Saved report row",
+          "node": "row",
+          "built_with": "Link row with a title and preview",
+          "footing": "assumed"
+        },
+        {
+          "id": "share-sheet",
+          "name": "Share report sheet",
+          "node": "sheet",
+          "built_with": "Bottom sheet",
+          "footing": "assumed"
+        },
+        {
+          "id": "close-share",
+          "name": "Close",
+          "node": "nav-item",
+          "built_with": "Sheet header button",
+          "footing": "assumed"
+        },
+        {
+          "id": "share-preview",
+          "name": "Report text preview",
+          "node": "card",
+          "built_with": "Card with a border on all sides",
+          "footing": "assumed"
+        },
+        {
+          "id": "share-trail",
+          "name": "Trail name in preview",
+          "node": "text",
+          "built_with": "Text heading",
+          "footing": "assumed"
+        },
+        {
+          "id": "share-condition",
+          "name": "Condition in preview",
+          "node": "text",
+          "built_with": "Text paragraph",
+          "footing": "assumed"
+        },
+        {
+          "id": "share-guidance",
+          "name": "Copy guidance",
+          "node": "text",
+          "built_with": "Text paragraph",
+          "footing": "assumed"
+        },
+        {
+          "id": "copy-report",
+          "name": "Copy report",
+          "node": "button",
+          "built_with": "Primary button",
+          "footing": "assumed"
+        },
+        {
+          "id": "copy-status",
+          "name": "Copy confirmation",
+          "node": "text",
+          "built_with": "Inline status text",
+          "footing": "assumed"
+        },
+        {
+          "id": "history-empty",
+          "name": "Empty History message",
+          "node": "empty",
+          "built_with": "Empty state without an action",
+          "footing": "assumed"
+        },
+        {
+          "id": "history-error-message",
+          "name": "History unavailable message",
+          "node": "text",
+          "built_with": "Error heading",
+          "footing": "assumed"
+        },
+        {
+          "id": "retry-history",
+          "name": "Retry",
+          "node": "button",
+          "built_with": "Primary button",
+          "footing": "assumed"
+        },
+        {
+          "id": "save-error-message",
+          "name": "Save failure message",
+          "node": "text",
+          "built_with": "Inline error text",
+          "footing": "assumed"
+        },
+        {
+          "id": "copy-error-message",
+          "name": "Copy failure message",
+          "node": "text",
+          "built_with": "Inline error text",
+          "footing": "assumed"
+        }
+      ],
+      "screens": [
+        {
+          "id": "new-report",
+          "name": "New report",
+          "route": "/",
+          "scenarios": [
+            "first-visit"
+          ],
+          "setup": "On the first visit, leave the fixture report unsaved and both fields blank.",
+          "states": [
+            {
+              "target": "web",
+              "state": "phone",
+              "screen": {
+                "nav": {
+                  "title": "New report",
+                  "large": true
+                },
+                "tabs": {
+                  "items": [
+                    {
+                      "label": "New",
+                      "id": "tab-new"
+                    },
+                    {
+                      "label": "History",
+                      "id": "tab-history"
+                    }
+                  ],
+                  "active": 0
+                },
+                "body": [
+                  {
+                    "t": "text",
+                    "id": "offline-guidance",
+                    "v": "You can save a report on this device without a connection."
+                  },
+                  {
+                    "t": "field",
+                    "id": "trail-name",
+                    "label": "Trail name",
+                    "value": ""
+                  },
+                  {
+                    "t": "field",
+                    "id": "trail-condition",
+                    "label": "Condition",
+                    "value": ""
+                  },
+                  {
+                    "t": "button",
+                    "id": "save-report",
+                    "label": "Save",
+                    "kind": "primary"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "report",
+          "name": "Saved report",
+          "route": "/history/juniper-ridge",
+          "scenarios": [
+            "save-on-device",
+            "review-saved-report"
+          ],
+          "setup": "Open the fixture report as a saved report on this device.",
+          "states": [
+            {
+              "target": "web",
+              "state": "phone",
+              "screen": {
+                "nav": {
+                  "title": "Juniper Ridge"
+                },
+                "tabs": {
+                  "items": [
+                    {
+                      "label": "New",
+                      "id": "tab-new"
+                    },
+                    {
+                      "label": "History",
+                      "id": "tab-history"
+                    }
+                  ],
+                  "active": 1
+                },
+                "body": [
+                  {
+                    "t": "text",
+                    "id": "save-status",
+                    "v": "Saved on this device.",
+                    "s": "headline"
+                  },
+                  {
+                    "t": "text",
+                    "id": "report-condition",
+                    "v": "A fallen branch blocks the trail near the creek crossing."
+                  },
+                  {
+                    "t": "button",
+                    "id": "open-share",
+                    "label": "Share report",
+                    "kind": "primary"
+                  }
+                ],
+                "notes": [
+                  {
+                    "part": "save-status",
+                    "text": "A successful Save opens this report with the same confirmation online or offline."
+                  },
+                  {
+                    "part": "save-status",
+                    "text": "Announce the save confirmation to screen readers without moving focus to the message."
+                  },
+                  {
+                    "part": "report-condition",
+                    "text": "Selecting the History row also opens this report for review."
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "history",
+          "name": "History",
+          "route": "/history",
+          "scenarios": [
+            "find-saved-report"
+          ],
+          "setup": "Make the fixture report the only report saved on this device.",
+          "states": [
+            {
+              "target": "web",
+              "state": "phone",
+              "screen": {
+                "nav": {
+                  "title": "History",
+                  "large": true
+                },
+                "tabs": {
+                  "items": [
+                    {
+                      "label": "New",
+                      "id": "tab-new"
+                    },
+                    {
+                      "label": "History",
+                      "id": "tab-history"
+                    }
+                  ],
+                  "active": 1
+                },
+                "body": [
+                  {
+                    "t": "list",
+                    "id": "history-list",
+                    "c": [
+                      {
+                        "t": "row",
+                        "id": "report-row",
+                        "title": "Juniper Ridge",
+                        "sub": "A fallen branch blocks the trail…",
+                        "trail": "chevron"
+                      }
+                    ]
+                  }
+                ],
+                "notes": [
+                  {
+                    "part": "report-row",
+                    "text": "After returning to this device, selecting History shows the saved report with or without a connection."
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "share-report",
+          "name": "Share report",
+          "route": "/history/juniper-ridge?share=preview",
+          "scenarios": [
+            "share-report"
+          ],
+          "states": [
+            {
+              "target": "web",
+              "state": "phone",
+              "screen": {
+                "over": "report",
+                "sheet": {
+                  "id": "share-sheet",
+                  "title": "Share report",
+                  "detent": "medium",
+                  "lead": [
+                    {
+                      "label": "Close",
+                      "id": "close-share"
+                    }
+                  ],
+                  "body": [
+                    {
+                      "t": "card",
+                      "id": "share-preview",
+                      "c": [
+                        {
+                          "t": "text",
+                          "id": "share-trail",
+                          "v": "Juniper Ridge",
+                          "s": "headline"
+                        },
+                        {
+                          "t": "text",
+                          "id": "share-condition",
+                          "v": "A fallen branch blocks the trail near the creek crossing."
+                        }
+                      ]
+                    },
+                    {
+                      "t": "text",
+                      "id": "share-guidance",
+                      "v": "Paste the copied report into a message to share it."
+                    },
+                    {
+                      "t": "button",
+                      "id": "copy-report",
+                      "label": "Copy report",
+                      "kind": "primary"
+                    }
+                  ]
+                },
+                "notes": [
+                  {
+                    "part": "copy-report",
+                    "text": "Selecting Share report opens this preview. Copy report is available online and offline."
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "report-copied",
+          "name": "Report copied",
+          "route": "/history/juniper-ridge?share=copied",
+          "scenarios": [
+            "share-report"
+          ],
+          "states": [
+            {
+              "target": "web",
+              "state": "phone",
+              "screen": {
+                "over": "report",
+                "sheet": {
+                  "id": "share-sheet",
+                  "title": "Share report",
+                  "detent": "medium",
+                  "lead": [
+                    {
+                      "label": "Close",
+                      "id": "close-share"
+                    }
+                  ],
+                  "body": [
+                    {
+                      "t": "card",
+                      "id": "share-preview",
+                      "c": [
+                        {
+                          "t": "text",
+                          "id": "share-trail",
+                          "v": "Juniper Ridge",
+                          "s": "headline"
+                        },
+                        {
+                          "t": "text",
+                          "id": "share-condition",
+                          "v": "A fallen branch blocks the trail near the creek crossing."
+                        }
+                      ]
+                    },
+                    {
+                      "t": "text",
+                      "id": "share-guidance",
+                      "v": "Paste the copied report into a message to share it."
+                    },
+                    {
+                      "t": "button",
+                      "id": "copy-report",
+                      "label": "Copy report",
+                      "kind": "primary"
+                    },
+                    {
+                      "t": "text",
+                      "id": "copy-status",
+                      "v": "Report copied."
+                    }
+                  ]
+                },
+                "notes": [
+                  {
+                    "part": "copy-status",
+                    "text": "After Copy report succeeds, the clipboard holds the preview text, online or offline."
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "empty-history",
+          "name": "Empty History",
+          "route": "/history?state=empty",
+          "scenarios": [
+            "empty-history"
+          ],
+          "setup": "Start with no reports saved on this device.",
+          "states": [
+            {
+              "target": "web",
+              "state": "phone",
+              "screen": {
+                "nav": {
+                  "title": "History",
+                  "large": true
+                },
+                "tabs": {
+                  "items": [
+                    {
+                      "label": "New",
+                      "id": "tab-new"
+                    },
+                    {
+                      "label": "History",
+                      "id": "tab-history"
+                    }
+                  ],
+                  "active": 1
+                },
+                "body": [
+                  {
+                    "t": "empty",
+                    "id": "history-empty",
+                    "title": "No reports yet",
+                    "text": "Reports saved on this device appear here."
+                  }
+                ],
+                "notes": [
+                  {
+                    "part": "history-empty",
+                    "text": "Selecting History with no saved reports shows this message. Only the New tab opens a blank report."
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "history-unavailable",
+          "name": "History unavailable",
+          "route": "/history?state=error",
+          "scenarios": [
+            "empty-history"
+          ],
+          "setup": "Make History unavailable without changing which reports are saved.",
+          "states": [
+            {
+              "target": "web",
+              "state": "phone",
+              "screen": {
+                "nav": {
+                  "title": "History",
+                  "large": true
+                },
+                "tabs": {
+                  "items": [
+                    {
+                      "label": "New",
+                      "id": "tab-new"
+                    },
+                    {
+                      "label": "History",
+                      "id": "tab-history"
+                    }
+                  ],
+                  "active": 1
+                },
+                "body": [
+                  {
+                    "t": "text",
+                    "id": "history-error-message",
+                    "v": "Couldn’t open History",
+                    "s": "headline"
+                  },
+                  {
+                    "t": "button",
+                    "id": "retry-history",
+                    "label": "Retry",
+                    "kind": "primary"
+                  }
+                ],
+                "notes": [
+                  {
+                    "part": "history-error-message",
+                    "text": "When opening History fails, this message and Retry appear instead of the empty state."
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "missing-report-fields",
+          "name": "Missing report fields",
+          "route": "/?state=missing-fields",
+          "scenarios": [
+            "first-visit",
+            "missing-fields"
+          ],
+          "setup": "Show the result of selecting Save with both fields blank.",
+          "states": [
+            {
+              "target": "web",
+              "state": "phone",
+              "screen": {
+                "nav": {
+                  "title": "New report",
+                  "large": true
+                },
+                "tabs": {
+                  "items": [
+                    {
+                      "label": "New",
+                      "id": "tab-new"
+                    },
+                    {
+                      "label": "History",
+                      "id": "tab-history"
+                    }
+                  ],
+                  "active": 0
+                },
+                "body": [
+                  {
+                    "t": "text",
+                    "id": "offline-guidance",
+                    "v": "You can save a report on this device without a connection."
+                  },
+                  {
+                    "t": "field",
+                    "id": "trail-name",
+                    "label": "Trail name",
+                    "value": "",
+                    "error": "Enter a trail name."
+                  },
+                  {
+                    "t": "field",
+                    "id": "trail-condition",
+                    "label": "Condition",
+                    "value": "",
+                    "error": "Describe the condition."
+                  },
+                  {
+                    "t": "button",
+                    "id": "save-report",
+                    "label": "Save",
+                    "kind": "primary"
+                  }
+                ],
+                "notes": [
+                  {
+                    "part": "save-report",
+                    "text": "Selecting Save with either field blank creates no report. Only blank fields show errors."
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "report-save-failed",
+          "name": "Save failed",
+          "route": "/?state=save-failed",
+          "scenarios": [
+            "save-failed"
+          ],
+          "setup": "Fill both fields with the fixture report and show the result of a failed save.",
+          "states": [
+            {
+              "target": "web",
+              "state": "phone",
+              "screen": {
+                "nav": {
+                  "title": "New report",
+                  "large": true
+                },
+                "tabs": {
+                  "items": [
+                    {
+                      "label": "New",
+                      "id": "tab-new"
+                    },
+                    {
+                      "label": "History",
+                      "id": "tab-history"
+                    }
+                  ],
+                  "active": 0
+                },
+                "body": [
+                  {
+                    "t": "text",
+                    "id": "offline-guidance",
+                    "v": "You can save a report on this device without a connection."
+                  },
+                  {
+                    "t": "field",
+                    "id": "trail-name",
+                    "label": "Trail name",
+                    "value": "Juniper Ridge"
+                  },
+                  {
+                    "t": "field",
+                    "id": "trail-condition",
+                    "label": "Condition",
+                    "value": "A fallen branch blocks the trail near the creek crossing."
+                  },
+                  {
+                    "t": "text",
+                    "id": "save-error-message",
+                    "v": "Couldn’t save on this device. Try again."
+                  },
+                  {
+                    "t": "button",
+                    "id": "save-report",
+                    "label": "Save",
+                    "kind": "primary"
+                  }
+                ],
+                "notes": [
+                  {
+                    "part": "save-report",
+                    "text": "After Save fails, both entries remain and Save is still available."
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "copy-failed",
+          "name": "Copy failed",
+          "route": "/history/juniper-ridge?share=error",
+          "scenarios": [
+            "share-report"
+          ],
+          "states": [
+            {
+              "target": "web",
+              "state": "phone",
+              "screen": {
+                "over": "report",
+                "sheet": {
+                  "id": "share-sheet",
+                  "title": "Share report",
+                  "detent": "medium",
+                  "lead": [
+                    {
+                      "label": "Close",
+                      "id": "close-share"
+                    }
+                  ],
+                  "body": [
+                    {
+                      "t": "card",
+                      "id": "share-preview",
+                      "c": [
+                        {
+                          "t": "text",
+                          "id": "share-trail",
+                          "v": "Juniper Ridge",
+                          "s": "headline"
+                        },
+                        {
+                          "t": "text",
+                          "id": "share-condition",
+                          "v": "A fallen branch blocks the trail near the creek crossing."
+                        }
+                      ]
+                    },
+                    {
+                      "t": "text",
+                      "id": "share-guidance",
+                      "v": "Paste the copied report into a message to share it."
+                    },
+                    {
+                      "t": "button",
+                      "id": "copy-report",
+                      "label": "Copy report",
+                      "kind": "primary"
+                    },
+                    {
+                      "t": "text",
+                      "id": "copy-error-message",
+                      "v": "Couldn’t copy report. Try again."
+                    }
+                  ]
+                },
+                "notes": [
+                  {
+                    "part": "copy-error-message",
+                    "text": "If Copy report fails, the preview stays open and Copy report is still available."
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "flows": [
+        {
+          "from": "new-report",
+          "action": "Select Save after filling both fields and the report saves.",
+          "to": "report",
+          "part": "save-report"
+        },
+        {
+          "from": "new-report",
+          "action": "Select Save with either field blank.",
+          "to": "missing-report-fields"
+        },
+        {
+          "from": "new-report",
+          "action": "Select Save with both fields filled and the save fails.",
+          "to": "report-save-failed"
+        },
+        {
+          "from": "new-report",
+          "action": "Select History when reports are saved.",
+          "to": "history",
+          "part": "tab-history"
+        },
+        {
+          "from": "new-report",
+          "action": "Select History when there are no saved reports.",
+          "to": "empty-history"
+        },
+        {
+          "from": "new-report",
+          "action": "Select History when it can’t open.",
+          "to": "history-unavailable"
+        },
+        {
+          "from": "report",
+          "action": "Select History to open the list.",
+          "to": "history",
+          "part": "tab-history"
+        },
+        {
+          "from": "report",
+          "action": "Select History when it can’t open.",
+          "to": "history-unavailable"
+        },
+        {
+          "from": "report",
+          "action": "Select New.",
+          "to": "new-report",
+          "part": "tab-new"
+        },
+        {
+          "from": "report",
+          "action": "Select Share report.",
+          "to": "share-report",
+          "part": "open-share"
+        },
+        {
+          "from": "history",
+          "action": "Select Juniper Ridge.",
+          "to": "report",
+          "part": "report-row"
+        },
+        {
+          "from": "history",
+          "action": "Select New.",
+          "to": "new-report",
+          "part": "tab-new"
+        },
+        {
+          "from": "share-report",
+          "action": "Select Copy report and copying succeeds.",
+          "to": "report-copied",
+          "part": "copy-report"
+        },
+        {
+          "from": "share-report",
+          "action": "Select Copy report and copying fails.",
+          "to": "copy-failed"
+        },
+        {
+          "from": "share-report",
+          "action": "Select Close.",
+          "to": "report",
+          "part": "close-share"
+        },
+        {
+          "from": "report-copied",
+          "action": "Select Copy report again and copying fails.",
+          "to": "copy-failed",
+          "part": "copy-report"
+        },
+        {
+          "from": "report-copied",
+          "action": "Select Close.",
+          "to": "report",
+          "part": "close-share"
+        },
+        {
+          "from": "empty-history",
+          "action": "Select New.",
+          "to": "new-report",
+          "part": "tab-new"
+        },
+        {
+          "from": "history-unavailable",
+          "action": "Select Retry and History opens with no saved reports.",
+          "to": "empty-history",
+          "part": "retry-history"
+        },
+        {
+          "from": "history-unavailable",
+          "action": "Select Retry and History opens with saved reports.",
+          "to": "history"
+        },
+        {
+          "from": "history-unavailable",
+          "action": "Select New.",
+          "to": "new-report",
+          "part": "tab-new"
+        },
+        {
+          "from": "missing-report-fields",
+          "action": "Select Save after filling both fields and the report saves.",
+          "to": "report",
+          "part": "save-report"
+        },
+        {
+          "from": "missing-report-fields",
+          "action": "Select Save after filling both fields and the save fails.",
+          "to": "report-save-failed"
+        },
+        {
+          "from": "missing-report-fields",
+          "action": "Select History when reports are saved.",
+          "to": "history",
+          "part": "tab-history"
+        },
+        {
+          "from": "missing-report-fields",
+          "action": "Select History when there are no saved reports.",
+          "to": "empty-history"
+        },
+        {
+          "from": "missing-report-fields",
+          "action": "Select History when it can’t open.",
+          "to": "history-unavailable"
+        },
+        {
+          "from": "report-save-failed",
+          "action": "Select Save again and the report saves.",
+          "to": "report",
+          "part": "save-report"
+        },
+        {
+          "from": "report-save-failed",
+          "action": "Select Save after clearing either field.",
+          "to": "missing-report-fields"
+        },
+        {
+          "from": "report-save-failed",
+          "action": "Select History when reports are saved.",
+          "to": "history",
+          "part": "tab-history"
+        },
+        {
+          "from": "report-save-failed",
+          "action": "Select History when there are no saved reports.",
+          "to": "empty-history"
+        },
+        {
+          "from": "report-save-failed",
+          "action": "Select History when it can’t open.",
+          "to": "history-unavailable"
+        },
+        {
+          "from": "copy-failed",
+          "action": "Select Copy report again and copying succeeds.",
+          "to": "report-copied",
+          "part": "copy-report"
+        },
+        {
+          "from": "copy-failed",
+          "action": "Select Close.",
+          "to": "report",
+          "part": "close-share"
+        }
+      ],
+      "appearance": {
+        "accent": "#193C2E",
+        "surface": "#F7F5EF"
+      },
+      "notes": [
+        "Assumed saved reports open under History so stewards can select History to return to the list.",
+        "Assumed the preview stays open after a successful copy so stewards can see what they copied.",
+        "Assumed a light surface and dark pine accent to make the main actions easy to distinguish outdoors."
+      ]
+    }
+  },
+  "facts": {
+    "audience": {
+      "answer": "volunteer-stewards",
+      "by": "auto",
+      "at": "2026-12-04T08:51:39.367Z",
+      "state": "confirmed"
+    },
+    "outcome": {
+      "answer": "find-report",
+      "by": "auto",
+      "at": "2026-12-04T08:51:39.370Z",
+      "state": "confirmed"
+    },
+    "platforms": {
+      "answer": "web",
+      "by": "auto",
+      "at": "2026-12-04T08:51:39.372Z",
+      "state": "confirmed"
+    }
+  },
+  "choices": {
+    "first-visit": {
+      "option": "inline-guidance",
+      "by": "auto",
+      "at": "2026-12-04T08:56:07.840Z"
+    },
+    "empty-history": {
+      "option": "tab-only",
+      "by": "auto",
+      "at": "2026-12-04T08:56:07.843Z"
+    },
+    "share-report": {
+      "option": "text-copy",
+      "by": "auto",
+      "at": "2026-12-04T08:56:07.847Z"
+    }
+  },
+  "slice": {},
+  "thin": {},
+  "prices": {},
+  "signoffs": [],
+  "exceptions": [],
+  "extra": {
+    "decisions": [],
+    "options": {}
+  },
+  "comments": [],
+  "handoff": null,
+  "orders": {},
+  "runs": [],
+  "targets": [
+    "web"
+  ],
+  "kitPin": {
+    "id": null
+  },
+  "playbookPin": {
+    "v": 1,
+    "revision": "5356669b-7c8c-4c90-8c29-04790d8e3708",
+    "playbook": {
+      "steps": [
+        "brief",
+        "research",
+        "decide",
+        "scope",
+        "layout",
+        "spec",
+        "backlog"
+      ],
+      "facts": [
+        "audience",
+        "outcome",
+        "data",
+        "platforms"
+      ],
+      "required_states": [
+        "empty",
+        "error"
+      ],
+      "signoff": [
+        "new-infrastructure",
+        "data-model",
+        "privacy"
+      ],
+      "template": "gwt",
+      "words": {},
+      "acceptance": true,
+      "inflight": 2,
+      "backers": [
+        "product",
+        "engineering"
+      ]
+    },
+    "templateText": null,
+    "scale": null
+  },
+  "kitWork": null,
+  "kitGround": null,
+  "layoutFor": "021be7dd"
+}

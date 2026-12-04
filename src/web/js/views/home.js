@@ -23,6 +23,7 @@ export function mount(root, _params, { navigate }) {
   const filter = h('input.in.hm-filter', { type: 'search', hidden: true, attrs: { 'aria-label': 'Filter projects', placeholder: 'Filter by name, folder or target' } });
   const create = () => { if (getState().me?.owner !== false) newProject(navigate); };
   const newConcept = h('button.btn', { type: 'button', onclick: () => newProject(navigate, { concept: true }) }, 'Design a concept');
+  let openingExample = false;
   const newBtn = h('button.btn.pri', { type: 'button', onclick: create }, icon('plus'), 'New project', h('kbd', 'N'));
   const view = h('div.view',
     topBar({ crumbs: [{ label: 'Projects' }], right: [seatControl(cleanups)] }),
@@ -45,6 +46,23 @@ export function mount(root, _params, { navigate }) {
   const look = () => { if (document.visibilityState === 'visible') actions.loadProjects(); };
   addEventListener('focus', look);
   cleanups.push(() => removeEventListener('focus', look));
+
+  async function example(button) {
+    if (openingExample) return;
+    openingExample = true;
+    button.disabled = true;
+    button.classList.add('busy');
+    try {
+      const { projectId, featureId } = await api.openExample();
+      navigate(`/p/${encodeURIComponent(projectId)}/f/${encodeURIComponent(featureId)}/layout`);
+    } catch (error) {
+      toast(error.message, { quiet: true });
+    } finally {
+      openingExample = false;
+      button.disabled = false;
+      button.classList.remove('busy');
+    }
+  }
 
   function paint() {
     const { projects, errors, kits, me } = getState();
@@ -71,8 +89,8 @@ export function mount(root, _params, { navigate }) {
         ? { glyph: 'folder', title: 'Nothing is shared yet', text: 'The owner has no project here yet. It will appear when they add one.' }
         : {
           glyph: 'folder', title: 'No projects yet',
-          text: 'Start one for the product you work on. Code folders are optional: with them, research reads the code; without them, it says what it cannot know.',
-          acts: [h('button.btn.pri', { type: 'button', onclick: create }, 'New project')],
+          text: 'Start your own project or explore a finished phone prototype and its spec. The example opens without signing in to an agent.',
+          acts: [h('button.btn.pri', { type: 'button', disabled: openingExample, onclick: (event) => example(event.currentTarget) }, icon('play'), 'Open Trail Notes example')],
         }));
     }
     const q = filter.value.trim().toLowerCase();

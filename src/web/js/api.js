@@ -60,7 +60,7 @@ const T = (p, name) => `${P(p)}/files/templates/${enc(String(name).replace(/^tem
 
 const API_BUILTINS = new Set([
   'me', 'setMe', 'setHelpAgent', 'join', 'providers', 'kits', 'share', 'setShare',
-  'projects', 'createProject', 'project', 'outcomes', 'sizing', 'projectKits', 'kitRevision',
+  'projects', 'createProject', 'openExample', 'project', 'outcomes', 'sizing', 'projectKits', 'kitRevision',
   'kitDownload', 'proposeKit', 'kitThreads', 'openKitThread', 'kitThread', 'reviewKit',
   'trialKit', 'history', 'writeProjectFile', 'readTemplate', 'writeTemplate', 'setup',
   'applySetup', 'createFeature', 'feature', 'op', 'run', 'ask', 'draft', 'build', 'buildRepo',
@@ -85,6 +85,7 @@ export const api = {
 
   // projects
   projects: () => get('/api/projects'),
+  openExample: () => post('/api/examples/trail-notes'),
   /** `kit: null` is no component kit; leaving it out takes the server's default. The reply says `outcome`. */
   createProject: ({ name, dir, folders, create, kit, targets }) => post('/api/projects', {
     name, ...(folders ? { folders } : dir ? { dir } : {}),
