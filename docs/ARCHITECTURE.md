@@ -83,9 +83,18 @@ A project is any folder with a `.playout/` folder in it. The registry of known p
   extra: { decisions: [], options: { [decisionId]: [] } },       // added later by versions
   comments: [Comment],
   handoff: null | { by, at, version, accepted: null | { by, at } },
-  orders: { [orderId]: { state, question?, by? } },              // state: 'draft'|'waiting'|'ready'|'held'|'question'|'done'
+  orders: { [orderId]: { state, question?, by?, changes? } },    // state: 'draft'|'waiting'|'ready'|'held'|'question'|'done'
                                                                  // by: who put it on hold (a person, or `agent` after a failed build)
+                                                                 // changes: correction ids its next agent is told about; cleared when it is done
+  corrections: [Correction],                   // lines of work orders changed after hand-off; the agent's plan is kept as written
+  reports: { [reportId]: { state: 'corrected'|'opened'|'rejected', by, at, correction?, comment?, why?, report } },
+                                               // the answer to a report from the repository, with a copy of the report
   runs: [RunEntry] }
+
+Correction = { id: 'x<n>', field: 'title'|'goal'|'done'|'dont'|'stop'|'rule', order?, before, after, why, by, seat, at,
+               from, to, report?, remember? }
+             // from, to: spec versions. after '' removes the line (not a title or goal). 'rule' has no order: a stated
+             // project rule, told to every order not yet built
 
 Comment  = { id, on: { kind, ref }, kind, author, seat, text, at, replies: [{ author, seat, text, at }],
              versions: [Version], backing: { product: null|string, engineering: null|string },
@@ -169,11 +178,26 @@ describe(shape)                        // compact text of a shape for a prompt
 // render.js
 renderSpec(record, project)            // Markdown, in the project's template: 'gwt' | 'ears' | 'story' | 'checklist' | a custom template, whose text is project.templateText
 renderFeature(record, project)         // .feature text
-renderOrder(record, project, orderId)  // Markdown with front matter
+renderOrder(record, project, orderId, { forAgent })   // Markdown with front matter: what to build and what to leave, not how.
+                                       // Estimates, waits, files, assumed conventions and components nobody chose stay in
+                                       // Playout. forAgent (a Playout build) leaves out the project rules, the drawing file
+                                       // names and the report block, which the build prompt gives once
+                                       // extensions' orderSections get opts.lean = true and print only what an agent needs
+renderSpec ends with "## Changes" when there are corrections: version, from, day, order, the change, who, the report
 renderBacklog(record, project)         // object for backlog.json
 renderBrief(record, project)           // agent brief
 printsObjects(template)                // why its spec would hold "[object Object]", naming lists and fields, or null
 LIST_FIELDS                            // the fields of an item of each list a template can repeat
+// record.js
+planOrders(record)                     // the plan's orders with corrections applied; read orders through this, never stage.plan.orders
+// reports.js
+parseReport(text, name)                // a report file, "key: value" lines → { id, order, spec?, line, happened, fix?, by?, feature? } or { error }
+locate(record, report)                 // the line it means → { field, text, how: 'correct'|'decision'|'drawing', ... } or null
+correctLine(record, { order, field, before, after, why, report?, remember? }, who)   // engineering or lead; a new version,
+                                       // only that order reopens (a 'rule' reopens none); logged as op 'correct'
+openReport(record, report, who)        // a scenario line → comment on its decision; a drawing line → comment on its part or screen
+rejectReport(record, report, why, who) // keeps the line; anyone but the agent
+versions(record)  asOf(record, correctionId)   // the change list, and the record as it was before a correction
 // plan.js
 schedule(orders, { inflight })         // → { waves: [[orderId]], rows: [{ id, start, end, lane }], days }
 // wire.js
@@ -221,7 +245,12 @@ runBuild(ctx, { orders, standIn })   // work orders → agents with tools:'write
                                // Its orders keep their state, are not in `built`, and are returned in `open: [{ orders, why }]`
 // prompt.js
 //   plan is given no drawings: each screen carries `shows`, the id and label of every part drawn on it in any state
-//   build is given the flows to and from its orders' screens
+//   build is given the flows to and from its orders' screens, its lean orders, the project rules once and how to
+//   report a line that is wrong or cannot work. It is not given the spec
+// reports.js
+readReports(dir)  writeReport(dir, report)     // .playout/reports/*.md, newest first; README.md, files over 64 KB and
+                                               // past the 500th are skipped. Written by hand or by `playout report`
+rememberCorrection(dir, correction)            // adds the corrected line to .playout/AGENTS.md under "Learned from builds"
 // review.js
 runChecks(ctx)                 // build, test, screens commands; parts report; wires and compare sheets. When ctx.signal aborts it
                                // starts nothing further, throws "the review was stopped" and leaves review.json as it was
@@ -245,6 +274,8 @@ playout run <dir> <feature> [--from S] [--to S] [--auto] [--config routing.json]
 playout build <dir> <feature> [--order <id>]... [--config routing.json] [--all]   --order: only these; --all: a person's too
 playout review <dir> <feature>
 playout export <dir> <feature>
+playout report <dir> --order <id> --line <text> --happened <text> [--fix T] [--feature F] [--spec V] [--by B]
+                                          writes a report to .playout/reports/; needs no running Playout
 playout attempt --scaffold <dir> --sample <dir> --out <dir> --config <file>     copy, init, run --auto, build, review; writes attempt.json
 playout providers                         what is installed and signed in
 ```
@@ -299,7 +330,7 @@ What each stage is given (the guides list it; `prompt.js` must match)
 - `ask`: adds `unit` (with the allowance and its basis) and `decided` (when there is anything): confirmed facts, each decision on the path with its chosen option or "open" and, under it, every option with its present cost (n, lo to hi) and which is thin and which chosen, the scenarios settled by convention, and the layout's screen names and routes.
 
 What the program adds, so the agent does not have to write it
-- Each rendered work order ends with "Check": the part ids it must place (as accessibility identifiers), and for each of its screens the route and the states that are captured.
+- Each rendered work order lists its screens with their routes and states, and its parts with "Give each part its id as its accessibility identifier." (Since lean orders, 2026-12-03, there is no separate "Check" section.)
 - The parts list of a layout includes ids that are not on nodes: nav items, tabs, sheets, alerts, alert actions, panes, and a row's `act`.
 
 Drawing (`src/core/wire.js`)
@@ -373,6 +404,12 @@ POST /api/projects/:p/features/:f/draft       { comment, answer? } → { job }  
 POST /api/projects/:p/features/:f/build       { orders? } → { job }                       400 unknown id; 409 an order waits for one neither done nor named
 POST /api/projects/:p/features/:f/review      {} → { job }
 POST /api/projects/:p/features/:f/export      {} → { files }                               409 with `problem`'s sentence when there is a spec to write and no template
+GET  /api/projects/:p/features/:f/reports     { reports: [report + { at, stale, outcome } | { id, error }], versions }
+POST /api/projects/:p/features/:f/reports/:id { action: 'correct', field, before, after, why, remember? } | { action: 'open' }
+                                              | { action: 'reject', why } → { record, remembered? }
+                                              403 remember from anyone but the owner; 404 no such report; 400 unreadable;
+                                              409 refused (answered already, a seat that may not, the line is gone)
+POST /api/projects/:p/features/:f/corrections { order?, field, before, after, why, remember? } → { record, remembered? }   with no report
 GET  /files/:p/:f/*                           a file of the feature folder (out/, shots/, compare/)
 
 GET  /api/jobs/:id                            { id, kind, stage, state: 'running'|'done'|'failed'|'stopped', started, ended?, request?,
