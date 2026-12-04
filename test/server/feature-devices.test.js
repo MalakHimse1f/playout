@@ -68,6 +68,7 @@ test('a web-only billing feature: every stage, estimate, spec and work order use
     assert.match(devices, /also ships to iPhone 17, but this feature does not/);
   }
   const told = (stage) => agent.calls.find((c) => c.stage === stage).prompt;
+  assert.deepEqual(JSON.parse(block(told('ground'), 'Existing screen pose keys (copy the full key)')), ['web/laptop']);
   assert.deepEqual(JSON.parse(block(told('facts'), 'targets')).map((x) => x.id), ['web']);
   assert.match(block(told('decisions'), 'primary (draw in this target and state)'), /"target":"web","state":"laptop"/);
   assert.deepEqual(JSON.parse(block(told('layout'), 'states')).map((s) => `${s.target}/${s.state}`), ['web/laptop']);

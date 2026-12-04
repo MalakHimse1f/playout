@@ -297,7 +297,7 @@ const settingsText = (project, drop) => JSON.stringify(Object.fromEntries(Object
 export const RESEARCH_MODE = 'recall';
 
 const INPUTS = {
-  ground({ project, record }) {
+  ground({ project, record, core }) {
     const lines = conceptOf(record) ? null : folderLines(project, { sources: true });
     return [
       ...projectBlocks(project),
@@ -305,6 +305,7 @@ const INPUTS = {
       briefBlock(record),
       block('kit', kitCatalog(project, record)),
       block('wire catalog node names', WIRE_CATALOG_NODES),
+      block('Existing screen pose keys (copy the full key)', core.targetStates(record, project.settings).map(({ target, state }) => `${target}/${state}`)),
       block('repo', lines ?? 'null'),
       block('today', new Date().toISOString().slice(0, 10)),
     ];

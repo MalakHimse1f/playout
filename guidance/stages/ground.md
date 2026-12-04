@@ -7,6 +7,7 @@ Find out what the feature will be built with, and say how each line is known. La
 - The brief.
 - `kit`: the selected component kit. Each entry maps a wireframe node to what it is usually built with.
 - `wire catalog node names`: the allowed standard node names. Use each at most once.
+- `Existing screen pose keys`: the exact keys allowed in `existing_screens[].poses`. Each contains the target and the state separated by `/`.
 - `Project profile (pinned revision)` (optional): when the project has a published profile revision, its stack, design system, navigation, conventions, risk areas, component catalog, footing line, and revision digest.
 - `repo`: the folders you may read, one per line with its label and path, or `null`. With several folders, the label says which part of the product each one holds.
 - `today`: the date of this run.
@@ -29,7 +30,7 @@ Find out what the feature will be built with, and say how each line is known. La
 - `navigation`: how the app moves between its top-level places today, and what those places are. For a new app, the pattern the platform expects for the brief's size.
 - `catalog`: retain every selected `kit` entry. When a repository supplies its own component, name it in `built_with`, cite where it is used, and set `kind` and `footing` accordingly. With no selected kit, map the existing controls that matter to this brief onto the standard wireframe node names, such as `list`, `row`, `field`, `button`, `sheet` or `nav-item`. Leave unmatched controls to later stages as assumptions.
 - `conventions`: what the app already does the same way everywhere and a spec should not ask again: how empty lists look, how deletes are confirmed, where "add" lives, date and week rules. Each with its footing.
-- `existing_screens` (optional): existing screens that matter to this brief. Give each observed configuration a stable `id`, exact `poses` from the selected targets, and a source `ref`. Record the visible `shell` when known: a fixed sidebar, left or right drawer, or single pane. Use separate entries where the same screen adapts to a different shell.
+- `existing_screens` (optional): existing screens that matter to this brief. Give each observed configuration a stable `id`, `poses` copied exactly from `Existing screen pose keys` (for example, `web/phone`, including `web/`), and a source `ref`. Record the visible `shell` when known: a fixed sidebar, left or right drawer, or single pane. Use separate entries where the same screen adapts to a different shell.
 - `supports` (optional): what the app supports that changes what fits: `text_size` (largest text size / Dynamic Type), `rtl` (right to left), `longest_language` (longest supported locale). Each carries `v`, `footing` and `ref` when read or stated.
 - `fixed` (optional): what is fixed for layout: `brand` (brand rules), `design_system` (whether custom components are allowed or forbidden), `accessibility` (accessibility standard). Each carries `v`, `footing` and `ref` when read or stated.
 - `risk_areas`: areas PROJECT.md or the team rules name as needing a named engineer's sign-off.
