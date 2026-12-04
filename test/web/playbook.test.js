@@ -45,3 +45,27 @@ test('all built-in playbook presets validate cleanly and simulate without throwi
     assert.ok(trial.selected);
   }
 });
+
+test('a request to skip a step says which approvals it needs, and offers Approve only to a seat it waits on', async () => {
+  const { departureState } = await import('../../src/web/js/settings/departures.js');
+  const asked = { id: 'dep-1', step: 'layout', reason: 'Nothing new to lay out.', status: 'pending', requiredRoles: ['product', 'engineering'], approvals: {} };
+  const product = departureState(asked, { seat: 'product', name: 'Mira' });
+  assert.deepEqual([product.what, product.status, product.canAct, product.note], ['Skip Layout', 'waiting for 2 approvals', true, null]);
+  const lead = departureState(asked, { seat: 'lead', name: 'Lane' });
+  assert.equal(lead.canAct, false);
+  assert.match(lead.note, /Switch your seat to product or engineering/);
+
+  const half = { ...asked, approvals: { product: { by: 'Mira', seat: 'product', role: 'product', at: '2026-12-03T10:00:00Z' } } };
+  const again = departureState(half, { seat: 'product', name: 'Mira' });
+  assert.equal(again.canAct, false, 'one person approves once');
+  assert.equal(again.note, 'You approved as product. Engineering approves next, from their own seat.');
+  const engineer = departureState(half, { seat: 'engineering', name: 'Sam' });
+  assert.deepEqual([engineer.status, engineer.canAct, engineer.waiting], ['waiting for one approval', true, ['engineering']]);
+
+  const custom = departureState({ ...asked, requiredRoles: ['product', 'engineering', 'design'] }, { seat: 'engineering', name: 'Sam' });
+  assert.deepEqual(custom.waiting, ['product', 'engineering', 'design']);
+  const viewer = departureState({ ...asked, requiredRoles: ['product', 'engineering', 'design'], approvals: { product: {}, engineering: {} } }, { seat: 'product', name: 'Ana' });
+  assert.equal(viewer.note, 'Waiting for design.');
+  assert.equal(departureState({ ...asked, status: 'approved' }, { seat: 'product' }).status, 'approved');
+  assert.equal(departureState({ ...asked, status: 'rejected' }, { seat: 'engineering' }).canAct, false);
+});

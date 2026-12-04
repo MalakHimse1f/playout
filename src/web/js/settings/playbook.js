@@ -27,7 +27,8 @@ import { api, newRequestId, registerApi } from '../api.js';
 import { disclosure, picker } from '../controls.js';
 import { registerReadyJump } from '../frame.js';
 import { actions, getState, registerDeriveSelector } from '../state.js';
-import { dialog, h, icon, toast } from '../ui.js';
+import { dialog, h, icon, relTime, toast } from '../ui.js';
+import { STEP_NAME, departureState, roleName } from './departures.js';
 import { flagName, isOwnTemplate, joinWords, templateName } from '../steps/common.js';
 import { FACT_KINDS, GUARANTEES, REQUIRED_STATES, SIGNOFF, STEPS } from './model.js';
 import { chips, copyText, note, reflect, repaint, row, sectionBox, stepper, toggle } from './parts.js';
@@ -340,6 +341,50 @@ export function departureDialog(ctx) {
         },
       },
     ],
+  });
+}
+
+/**
+ * Every request on this feature to skip a step, as a card: why, who asked, each approval it needs and who gave it,
+ * and Approve and Turn down for a person whose seat it waits on. Each approval comes from a different person, in
+ * their own seat, so a request is never approved by one person alone.
+ */
+export function departureRequests(ctx, record, seat) {
+  ensurePlaybookCss();
+  const me = getState().me ?? {};
+  const list = [...(record.departures ?? [])].sort((a, b) => (a.status === 'pending' ? 0 : 1) - (b.status === 'pending' ? 0 : 1));
+  return list.map((d) => {
+    const { what, pending, status, required, approvals, canAct, note } = departureState(d, { seat, name: me.name });
+
+    async function decide(decision) {
+      if (decision === 'rejected') {
+        const sure = await dialog({
+          title: 'Turn down this request?',
+          sub: `${what} for slice 1. The step stays in the playbook for this feature, and the request closes.`,
+          actions: [{ label: 'Cancel' }, { label: 'Turn down', primary: true, on: () => true }],
+        });
+        if (!sure) return;
+      }
+      const done = await ctx.actions.applyOp('approveDeparture', d.id, decision);
+      if (!done) return;
+      const after = done.departures?.find((x) => x.id === d.id);
+      toast(decision === 'rejected' ? 'Request turned down.' : after?.status === 'approved' ? `Approved. ${STEP_NAME[d.step] ?? 'The step'} is skipped for slice 1.` : `Approved as ${roleName(seat).toLowerCase()}. It needs one more person.`, { quiet: true });
+    }
+
+    return h(`div.pb-dep${pending ? '' : d.status === 'approved' ? '.done' : '.off'}`, { data: { dep: d.id } },
+      h('div.pb-dep-h', h('b', `${what} for slice 1`), h(`span.tag${pending ? '.ink' : ''}`, status)),
+      h('p.pb-dep-why', d.reason),
+      h('small.pb-dep-by', `Asked by ${d.requested?.by ?? 'someone'}, ${roleName(d.requested?.seat ?? 'product').toLowerCase()}, ${relTime(d.requested?.at)}`),
+      d.status === 'rejected'
+        ? h('small.pb-dep-by', `Turned down by ${d.rejected?.by ?? 'someone'}, ${relTime(d.rejected?.at)}.`)
+        : h('ul.pb-dep-roles', required.map((r) => {
+          const a = approvals[r];
+          return h('li', h('i.dc-st', { data: { s: a ? 'done' : 'open' } }), h('span', h('b', roleName(r)), h('small', a ? `Approved by ${a.by}, ${relTime(a.at)}` : 'Not yet')));
+        })),
+      note ? h('p.pb-dep-note', note) : null,
+      canAct ? h('div.pb-dep-acts',
+        h('button.btn.sm', { type: 'button', data: { k: `dep-no-${d.id}` }, onclick: () => decide('rejected') }, 'Turn down'),
+        h('button.btn.sm.pri', { type: 'button', data: { k: `dep-yes-${d.id}` }, onclick: () => decide('approved') }, `Approve as ${roleName(seat).toLowerCase()}`)) : null);
   });
 }
 
