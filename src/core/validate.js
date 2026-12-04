@@ -341,8 +341,8 @@ function checkSameThing(report, screens) {
 }
 
 const catalogNodes = (ctx) => {
-  const entries = ctx.catalog ?? ctx.record?.stage.ground?.catalog;
-  return entries ? new Set(entries.map((e) => (typeof e === 'string' ? e : e.node))) : null;
+  const entries = ctx.project?.kit === null ? null : (ctx.catalog ?? ctx.record?.stage.ground?.catalog);
+  return entries?.length ? new Set(entries.map((e) => (typeof e === 'string' ? e : e.node))) : null;
 };
 
 // ---------- stages ----------
@@ -639,7 +639,7 @@ function layout(report, out, ctx) {
       report(`flows[${i}].part`, `"${flow.part}" is not drawn on "${flow.from}"`);
     }
     const key = `${flow.from}/${flow.part}`;
-    if (mapped.has(key)) report(`flows[${i}].part`, 'a control on a screen can lead to one destination');
+    if (concept && mapped.has(key)) report(`flows[${i}].part`, 'a control on a screen can lead to one destination');
     mapped.add(key);
   });
 }

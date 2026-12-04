@@ -16,7 +16,7 @@ test('a concept works without code, starts on one pose and exports a playable sp
   layout.appearance = { accent: '#355e55', surface: '#e8f3ef' };
   layout.flows = [{ from: 'habit-form', part: 'habit-name', action: 'See history', to: 'history' }];
   const allowance = { ...settings().allowance, n: 1 };
-  const { dir, deps, agent } = await makeFeature(t, { over: { repo: null, kit: null, allowance }, script: { layout } });
+  const { dir, deps, agent } = await makeFeature(t, { over: { repo: null, kit: null, allowance }, script: { ground: { ...outputs.ground, catalog: [] }, layout } });
   const first = { depth: 'shallow', market: false, primary: 'iphone/portrait' };
   await assert.rejects(createFeature(dir, { brief: 'New concept', size: 'concept', concept: { ...first, primary: 'web/wide' }, deps }), /first device state/);
   const record = await createFeature(dir, { brief: 'Start a habit', size: 'concept', concept: first, deps });

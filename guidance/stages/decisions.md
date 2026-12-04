@@ -54,7 +54,7 @@ If any fails, it is settled.
 - Draw every option of one decision on the same surrounding screen, so the only difference a person sees is the decision itself. Draw the screen once, then copy it into each option and change only the decided parts.
 - The same part has the same id in every option and every decision.
 - A decision about a sheet draws only the sheet, with `over`.
-- Use only nodes in `catalog`.
+- With a selected component kit, use its catalog. With no selected kit, use the standard wireframe nodes. Reuse the catalog's read components where they fit and label other bindings as assumptions.
 
 ## One scenario
 When the prompt has a block named "One scenario", the record is a fix or a small improvement that ships as exactly one observable Given, When, Then.
