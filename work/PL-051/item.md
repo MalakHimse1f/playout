@@ -4,7 +4,7 @@ Enhancement
 
 ## Desired behavior
 
-Depends on: PL-050 done and PL-048 done (own answers and notes in Decide). Runs in parallel with PL-052 and PL-053 and with PL-054. PL-054 and PL-055 use it.
+Depends on: PL-050 done and PL-048 done (own answers and notes in Decide). Runs in parallel with PL-052, PL-053 and PL-054: PL-051 and PL-054 each work from the repository contract agreed in PL-049 and saved by PL-050, and neither waits on the other's code. PL-055 integrates their interfaces.
 
 The phone app (the Playout Remote fork in `/Users/lane/Documents/playout-remote`) and agents get one documented way to read and answer every registered project's backlog: all projects, their items, each item's spec, decisions and wireframes, lifecycle status, and live changes. The fork's `docs/REMOTE.md` on branch `t3/pr-data-layer` is a starting point; PL-049's contract wins where they differ. A request from another device needs the access key, and every write checks it.
 
