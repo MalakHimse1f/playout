@@ -1,14 +1,14 @@
-import { agentRoute, canBrowse, canReadCode, DISCOVERY_STAGES, discoveryChoices, discoveryOf, MAX_DISCOVERY_WORKERS } from '/core/discovery.js';
+import { agentRoute, canBrowse, canReadCode, DISCOVERY_STAGES, discoveryChoices, discoveryOf, MAX_DISCOVERY_WORKERS, stageRoute } from '/core/discovery.js';
 import { conceptOf } from '/core/concept.js';
 import { agentPicker, agentWords } from './assist/agent.js';
 import { formPicker } from './controls.js';
-import { routingFor } from './state.js';
 import { h } from './ui.js';
 
 export const discoveryLabel = (stage) => ({ ground: 'Code exploration', research: 'Research', facts: 'Find the facts' })[stage];
 
 export function discoveryRoutes(record, settings, stage, hasCode) {
-  const base = routingFor(settings, stage);
+  const base = stageRoute(settings?.routing, stage);
+  if (!base.provider) return [base];
   const chosen = discoveryOf(record?.brief?.discovery, stage, { hasCode, stageOverride: settings?.routing?.[stage] });
   return chosen.length ? chosen.map((worker) => agentRoute(base, worker)) : [base];
 }
@@ -30,9 +30,11 @@ export function discoveryDescription(record, settings, providers, canExplore, st
       h('dd', discoveryRoutes(record, settings, stage, canExplore).map((worker) => {
         const access = stage === 'ground' ? (canExplore ? 'Read source files' : 'Brief and project notes')
           : stage === 'research' ? (web && canBrowse(worker.provider) ? 'Web search' : 'From memory') : 'Find facts for confirmation';
-        const blocked = (available && !available.has(worker.provider)) || (stage === 'ground' && canExplore && !canReadCode(worker.provider));
-        return h('div.discovery-route', agentWords(worker, providers),
-          h('small', blocked ? 'Needs an available agent' : access));
+        const status = !worker.provider ? 'Set a default agent'
+          : available && !available.has(worker.provider) ? 'Agent is unavailable'
+          : stage === 'ground' && canExplore && !canReadCode(worker.provider) ? 'Needs source-reading support'
+          : access;
+        return h('div.discovery-route', agentWords(worker, providers), h('small', status));
       })),
     ])));
 }
@@ -54,7 +56,7 @@ export function discoveryControls({ providers, settings, canExplore, initial }) 
           key: `discovery-${stage}-${i}`, label: `${label} agent ${i + 1}`,
           providers: stage === 'ground' ? providers?.filter(({ id }) => canReadCode(id)) : providers,
           value: draft[stage][i] ?? null,
-          inherit: { label: 'Project default', hint: agentWords(routingFor(settings, stage), providers) },
+          inherit: { label: 'Project default', hint: agentWords(stageRoute(settings?.routing, stage), providers) },
           onPick: (chosen) => { draft[stage][i] = chosen; },
         }))));
     };

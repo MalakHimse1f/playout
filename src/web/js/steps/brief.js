@@ -71,7 +71,10 @@ export default {
     center.append(h('div.canvas', h('div.bf-board', board)));
 
     const cards = new Map();
-    const stages = () => stagesBetween(state.get().project?.settings, RUN.from, RUN.to);
+    const stages = () => {
+      const { project, view } = state.get();
+      return stagesBetween(project?.settings, RUN.from, RUN.to, view?.record);
+    };
 
     function stageState(stage, s) {
       const job = s.job;
@@ -262,14 +265,17 @@ export default {
       const label = blocked === 'ground' && !code ? 'Brief preparation' : discoveryLabel(blocked);
       clear(agents, blocked ? `${label} needs an available agent. ` : '', blocked && s.me?.owner !== false
         ? h('a.lk', { href: `/p/${encodeURIComponent(frame.projectId)}/settings/agents` }, 'Agent settings') : null);
-      const done = s.view?.has.ground && s.view?.has.research;
+      const ids = stages();
+      const ready = ids.every((id) => s.view?.has[id]);
+      const review = ids.includes('research') ? 'research' : ids.includes('facts') ? 'decide' : null;
+      const done = ready && Boolean(review);
       primary.classList.toggle('busy', running);
       primary.disabled = running || (Boolean(blocked) && !done);
       if (running) clear(primary, 'Running');
-      else if (done) clear(primary, 'See what research found', icon('arrow'));
+      else if (done) clear(primary, review === 'research' ? 'See what research found' : 'Review the facts', icon('arrow'));
       else if (s.job && s.job.state !== 'done' && s.job.state !== 'running') clear(primary, 'Run again', h('kbd', `${modKey()} ⏎`));
       else clear(primary, 'Run research', h('kbd', `${modKey()} ⏎`));
-      primary.onclick = () => (done && !running ? frame.go('research') : start());
+      primary.onclick = () => (done && !running ? frame.go(review) : start());
       again.hidden = !done || running;
       again.disabled = Boolean(blocked);
     }

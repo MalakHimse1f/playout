@@ -48,6 +48,14 @@ export function discoveryProblem(value, canExplore) {
   return null;
 }
 
+/** Merge one stage's override with the project default. Claude's model aliases only run on Claude. */
+export function stageRoute(routing, stage) {
+  const own = routing?.[stage];
+  const route = { ...routing?.default, ...own };
+  if (!own?.provider && route.provider !== 'claude' && ['haiku', 'sonnet', 'opus'].includes(own?.model)) delete route.model;
+  return route;
+}
+
 /** Keep just the chosen overrides. A single inherited worker already is the default. */
 export function discoveryChoices(value) {
   return Object.fromEntries(DISCOVERY_STAGES.flatMap((stage) => {

@@ -6,7 +6,7 @@ import path from 'node:path';
 
 import { settingsForSlice } from '../core/record.js';
 import { STAGES } from '../core/shapes.js';
-import { agentRoute, canBrowse, canReadCode, discoveryOf, webReference } from '../core/discovery.js';
+import { agentRoute, canBrowse, canReadCode, discoveryOf, stageRoute, webReference } from '../core/discovery.js';
 import { conceptOf } from '../core/concept.js';
 import { buildPrompt, catalogFor, editsPrompt, kitCatalog, loadCore, RESEARCH_MODE, repairPrompt, wiresShape } from './prompt.js';
 import { kitMetadata, resolveKit } from './component-kits.js';
@@ -55,15 +55,10 @@ export function openContext(dir, featureId, { routing, onEvent = () => {}, deps,
   };
 }
 
-const CLAUDE_MODELS = ['haiku', 'sonnet', 'opus'];
-
 /** The routing of one step: the default, overridden field by field by `routing.<name>`. */
 export function routeFor(ctx, name) {
-  const own = ctx.routing?.[name];
-  const route = { ...ctx.routing?.default, ...own };
+  const route = stageRoute(ctx.routing, name);
   if (!route.provider) throw new Error(`no agent for "${name}": set routing.default.provider in .playout/playout.json`);
-  // A step that names only a Claude model borrowed Claude: when the default moves to another agent, the model stays behind.
-  if (!own?.provider && route.provider !== 'claude' && CLAUDE_MODELS.includes(own?.model)) delete route.model;
   return route;
 }
 
