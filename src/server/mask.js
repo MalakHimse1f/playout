@@ -46,10 +46,11 @@ export function machineFolders() {
   return maskFolders(folders);
 }
 
-/** A value as JSON for a visitor. A `repo`, `dir` or `path` that is a full path is cut to its name however it is written. */
+/** A value as JSON for a visitor. A `repo`, `dir` or `path` that is a full or "../" path is cut to its name however it is written. */
 export function visitorJson(value, mask = machineFolders()) {
   return JSON.stringify(value, (name, v) => {
     if (typeof v !== 'string') return v;
-    return (name === 'repo' || name === 'dir' || name === 'path') && path.isAbsolute(v) ? path.basename(v) : mask(v);
+    // A folder beside the project ("../habits-api") is told by its name too.
+    return (name === 'repo' || name === 'dir' || name === 'path') && (path.isAbsolute(v) || /^\.\.[\\/]/.test(v)) ? path.basename(v) : mask(v);
   });
 }

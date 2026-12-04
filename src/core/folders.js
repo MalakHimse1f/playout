@@ -44,8 +44,9 @@ function samePathKey(p) {
 /**
  * What has to change before these folders can be saved, each { index, field: 'label'|'path'|null, text }.
  * `full`: every path must be a full path (a new project has no folder yet to start a short one from).
+ * `detached`: labels of folders attached on another Mac, which may stay without a path until attached here.
  */
-export function folderProblems(folders, { full = false } = {}) {
+export function folderProblems(folders, { full = false, detached = [] } = {}) {
   const out = [];
   const list = Array.isArray(folders) ? folders : [];
   if (list.length > MAX_FOLDERS) out.push({ index: null, field: null, text: `A project takes up to ${MAX_FOLDERS} folders.` });
@@ -63,6 +64,7 @@ export function folderProblems(folders, { full = false } = {}) {
       if (labels.has(key)) out.push({ index, field: 'label', text: `Two folders are labeled “${label}”. Give each its own label.` });
       else labels.set(key, index);
     }
+    if (!where && detached.includes(label)) return;
     if (!where) out.push({ index, field: 'path', text: `Say where folder ${n}${label ? ` (${label})` : ''} is.` });
     else if (full && !isFull(where)) out.push({ index, field: 'path', text: `“${where}” is not a full path. Start it with the drive, such as C:\\.` });
     else {

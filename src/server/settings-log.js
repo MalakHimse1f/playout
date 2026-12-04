@@ -6,7 +6,8 @@ import { isDeepStrictEqual as equal } from 'node:util';
 import { TEMPLATE_PATH } from '../core/validate.js';
 import { formatSize } from '../core/record.js';
 import { prepareKitChange } from './component-kits.js';
-import { readJson, readText, writeFileAtomic, writeJson } from './store.js';
+import { readJson, readText, withProjectLock, writeFileAtomic, writeJson } from './store.js';
+import { localFolders, splitFolders, writeLocalFolders } from './migrate.js';
 
 const SETTINGS = 'playout.json';
 const FILES = [SETTINGS, 'PROJECT.md', 'AGENTS.md'];
@@ -161,9 +162,29 @@ export function recoverSettings(dir, afterFiles) {
       else writeFileAtomic(dest, text);
     }
     afterFiles?.();
-    if (txn.event) append(dir, txn.event, state);
+    // A transaction that rewrites the log itself (the version 2 move) appends to the log as it now is.
+    if (txn.event) append(dir, txn.event, txn.files.some(([file]) => file === ledger) ? undefined : state);
   }
   fs.rmSync(staged);
+}
+
+/**
+ * The version 2 move of playout.json (server/migrate.js): the new settings, and the log with folder paths made
+ * portable, in one recoverable transaction. Its event holds a full snapshot, so what the log tracks is the file as
+ * it is now and no outside change is seen. Not shown as a save and not restorable.
+ */
+export function commitMigration(dir, { settings, rewrite, changes, at }) {
+  const state = observed(dir); // what changed outside since the last save is logged before the move
+  const files = new Map(state.files);
+  files.set(SETTINGS, settings);
+  const event = {
+    id: randomUUID(), at, by: 'Playout', seat: 'system', via: 'migrate',
+    changes: [{ file: SETTINGS, path: '/v', before: 1, after: 2 }, ...changes], snapshot: snapshot(files),
+  };
+  const raw = readText(target(dir, ledger)) ?? '';
+  const rewritten = rewrite(raw);
+  writeJson(target(dir, pending), { event, files: [...(rewritten !== raw ? [[ledger, rewritten]] : []), [SETTINGS, settings]] });
+  recoverSettings(dir);
 }
 
 export function commitKitTrial(dir, record, entry) {
@@ -277,19 +298,28 @@ export function prepareSettingsWrite(dir, { base, requestId } = {}) {
   return { ...state, requestId, duplicate };
 }
 
-export function commitSettings(dir, state, files, { who, via, proposedBy, why, evidence, reviewOf, afterFiles } = {}) {
+export function commitSettings(dir, state, files, options = {}) {
+  return withProjectLock(dir, () => commitSettingsLocked(dir, state, files, options));
+}
+
+function commitSettingsLocked(dir, state, files, { who, via, proposedBy, why, evidence, reviewOf, afterFiles } = {}) {
   if (state.duplicate) return receipt(state.duplicate);
   const proof = safeEvidence(evidence);
   const changes = [];
   const actual = new Map();
   let pins = [];
+  let localChange = null;
   for (const [file, next] of files) {
     if (!FILES.includes(file) && !TEMPLATE_PATH.test(file)) fail(400, 'Only project settings and templates can be written.');
     const previous = state.files.get(file) ?? null;
     let text = next;
     let delta;
     if (file === SETTINGS) {
-      const before = settingsValue(previous), after = settingsValue(next);
+      const before = settingsValue(previous);
+      // Full paths come in from the app; playout.json keeps portable ones and local.json this Mac's (section 9).
+      const split = splitFolders(path.resolve(dir), settingsValue(next));
+      const after = split.settings;
+      if (JSON.stringify(split.local) !== JSON.stringify(localFolders(path.resolve(dir)))) localChange = split.local;
       stamp(before, after, who);
       pins = prepareKitChange(dir, before, after, state.events);
       delta = configChanges(before, after);
@@ -302,6 +332,7 @@ export function commitSettings(dir, state, files, { who, via, proposedBy, why, e
     }));
     actual.set(file, text);
   }
+  if (localChange) writeLocalFolders(path.resolve(dir), localChange);
   if (!changes.length) return null;
   const event = {
     id: randomUUID(), at: who.at, by: clean(who.by), seat: who.seat, via,
@@ -349,7 +380,7 @@ function reverseField(settings, change) {
 
 export function inverseSettings(state, id, basis, preview) {
   const event = state.events.find((item) => item.id === id);
-  if (!event || ['default', 'observed', 'external'].includes(event.via)) fail(404, 'That save has no available previous value.');
+  if (!event || ['default', 'observed', 'external', 'migrate'].includes(event.via)) fail(404, 'That save has no available previous value.');
   if (event.changes.some((change) => change.private || change.unavailable)) fail(409, 'This save includes a value that cannot be restored.');
   const files = new Map();
   const settings = settingsValue(state.files.get(SETTINGS));
@@ -524,7 +555,7 @@ export function readSettingsHistory(dir, { before, allowanceOnly, entry, now } =
   const { events, revision, current } = observed(dir);
   const periods = allowances(events).map((event) => ({ ...event, reviews: [], grants: [] }));
   const result = outcomes(dir, periods, events, { now: now ?? Date.now(), currentScale: current.config.playbook?.scale ?? null });
-  const saved = events.filter((event) => event.via !== 'observed');
+  const saved = events.filter((event) => event.via !== 'observed' && event.via !== 'migrate');
   const selected = entry && saved.find((event) => event.id === entry);
   const saves = saved.filter((event) => !allowanceOnly || event.changes.some((change) => change.path === '/allowance')).reverse();
   const cursor = before ? saves.findIndex((event) => event.id === before) : -1;

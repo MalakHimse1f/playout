@@ -11,6 +11,7 @@ import { TEMPLATE_PATH } from '../core/validate.js';
 import { upgradeOwn } from '../core/record.js';
 import { commitSettings, historicalAllowance, prepareSettingsWrite, recoverSettings, settingsRevision } from './settings-log.js';
 import { shippedKit } from './component-kits.js';
+import { SETTINGS_VERSION, detachedFolders, joinFolders, migrateProject, splitFolders, writeLocalFolders } from './migrate.js';
 
 const PROJECT_FILES = ['PROJECT.md', 'AGENTS.md', 'playout.json'];
 const ID = /^[a-z0-9][a-z0-9-]*$/;
@@ -79,9 +80,16 @@ function rename(from, to) {
   }
 }
 
-/** Writes beside the target, then renames over it, so a reader never sees half a file. */
+/**
+ * Writes beside the target, then renames over it, so a reader never sees half a file. Bytes identical to the file's
+ * write nothing and leave its time as it was (docs/REPOSITORY-FORMAT.md section 6).
+ */
 export function writeFileAtomic(file, text) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
+  try {
+    const now = fs.readFileSync(file);
+    if (now.equals(Buffer.isBuffer(text) ? text : Buffer.from(String(text)))) return;
+  } catch { /* not there yet */ }
   const temp = `${file}.${process.pid}.${++writes}.tmp`;
   fs.writeFileSync(temp, text);
   try {
@@ -98,6 +106,58 @@ export function replaceFolder(next, target) {
   if (fs.existsSync(target)) rename(target, old);
   rename(next, target);
   fs.rmSync(old, { recursive: true, force: true });
+}
+
+// ---------- the per-project write lock ----------
+
+const LOCK_FILE = '.write.lock';
+const LOCK_STALE_MS = 10_000;
+const LOCK_WAIT_MS = 5_000;
+const held = new Map(); // project folder → depth, so a save inside a save in this process does not wait on itself
+
+const alive = (pid) => {
+  try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; }
+};
+
+/**
+ * Runs `fn` holding `.playout/.write.lock`: made exclusively, holding pid and time, stale after 10 seconds or when its
+ * process is gone, never committed. Every save of a canonical file takes it, and so does the command line.
+ */
+export function withProjectLock(dir, fn) {
+  const root = path.resolve(dir);
+  const depth = held.get(root) ?? 0;
+  if (depth) {
+    held.set(root, depth + 1);
+    try { return fn(); } finally { held.set(root, held.get(root) - 1); }
+  }
+  const file = path.join(root, '.playout', LOCK_FILE);
+  const until = Date.now() + LOCK_WAIT_MS;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  for (;;) {
+    try {
+      fs.writeFileSync(file, JSON.stringify({ pid: process.pid, at: new Date().toISOString() }), { flag: 'wx' });
+      break;
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+      let lock = null;
+      try { lock = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* half written, or gone */ }
+      const stat = fs.statSync(file, { throwIfNoEntry: false });
+      const since = Date.parse(lock?.at ?? '') || stat?.mtimeMs || 0;
+      if (stat && (Date.now() - since > LOCK_STALE_MS || (Number.isInteger(lock?.pid) && !alive(lock.pid)))) {
+        fs.rmSync(file, { force: true });
+        continue;
+      }
+      if (Date.now() > until) throw new StoreError(409, 'Another Playout process is saving this project. Try again in a moment.');
+      sleep(20);
+    }
+  }
+  held.set(root, 1);
+  try {
+    return fn();
+  } finally {
+    held.delete(root);
+    fs.rmSync(file, { force: true });
+  }
 }
 
 export const writeJson = (file, value) => writeFileAtomic(file, `${JSON.stringify(value, null, 2)}\n`);
@@ -141,7 +201,7 @@ export function defaultSettings({ name, kit = null, targets = ['iphone'], folder
     ? { default: { provider: selected } }
     : { default: { provider: 'claude', model: 'sonnet', effort: 'medium' }, build: { model: 'haiku' } };
   return {
-    v: 1,
+    v: SETTINGS_VERSION,
     name,
     folders,
     targets: targets.map((t) => (typeof t === 'string' ? { id: t, states: t === 'duo' ? ['closed', 'open-landscape'] : ['portrait'] } : t)),
@@ -198,7 +258,12 @@ export function addProject(dir, settings = {}) {
   for (const file of PROJECT_FILES) {
     const target = path.join(dot, file);
     if (fs.existsSync(target)) continue;
-    if (file === 'playout.json') writeJson(target, wanted);
+    if (file === 'playout.json') {
+      // A path only this Mac knows is kept in local.json, never in the repository (docs/REPOSITORY-FORMAT.md section 9).
+      const { settings: portable, local } = splitFolders(root, wanted);
+      if (Object.keys(local).length) writeLocalFolders(root, local);
+      writeJson(target, portable);
+    }
     else writeFileAtomic(target, defaultText(file, name));
   }
   if (outcome === 'created') settingsRevision(root, true);
@@ -245,7 +310,11 @@ export function readProject(dir) {
   recoverTransactions(root);
   const settingsFile = path.join(dotDir(root), 'playout.json');
   if (!fs.existsSync(settingsFile)) throw new Error(`${root} is not a Playout project. Run: playout init "${root}"`);
-  const settings = withTemplate(root, readJson(settingsFile));
+  migrateProject(root);
+  const stored = readJson(settingsFile);
+  // Playout works with full folder paths: those only this Mac knows come back from local.json.
+  const settings = withTemplate(root, joinFolders(root, stored));
+  const absent = detachedFolders(root, stored).map((label) => ({ label, file: 'local.json', why: `The folder "${label}" was attached on another Mac. Attach it again on this one.` }));
   let revision;
   try { revision = settingsRevision(root); } catch { /* A journal read error does not hide current settings. */ }
   const folders = foldersOf(root, settings);
@@ -260,6 +329,8 @@ export function readProject(dir) {
     // The first folder: where agents start, checks run, and what works in one folder only (the profile export).
     repoDir: folders[0]?.dir ?? null,
     repoAgentsMd: folders[0]?.agentsMd ?? null,
+    // Local-only files a fresh checkout does not have: reported as absent, not as errors.
+    absent,
   };
 }
 
@@ -364,9 +435,11 @@ export function readRecord(dir, id) {
 /** Saves the record and appends what happened to the log. `logEntry` is one entry, a list, or nothing. */
 export function saveRecord(dir, record, logEntry) {
   const folder = featureDir(dir, record.id);
-  writeJson(path.join(folder, 'record.json'), record);
-  const lines = [logEntry].flat().filter(Boolean).map((entry) => `${JSON.stringify(entry)}\n`);
-  if (lines.length) fs.appendFileSync(path.join(folder, 'log.jsonl'), lines.join(''));
+  withProjectLock(dir, () => {
+    writeJson(path.join(folder, 'record.json'), record);
+    const lines = [logEntry].flat().filter(Boolean).map((entry) => `${JSON.stringify(entry)}\n`);
+    if (lines.length) fs.appendFileSync(path.join(folder, 'log.jsonl'), lines.join(''));
+  });
 }
 
 /** A free feature id near the wanted one. */
@@ -380,7 +453,7 @@ export function freeFeatureId(dir, wanted) {
 export const metricsFile = (dir, id) => path.join(featureDir(dir, id), 'metrics.json');
 
 export function addMetric(dir, id, entry) {
-  writeJson(metricsFile(dir, id), [...readJson(metricsFile(dir, id), []), entry]);
+  withProjectLock(dir, () => writeJson(metricsFile(dir, id), [...readJson(metricsFile(dir, id), []), entry]));
 }
 
 // ---------- safe paths, request ledger, and recoverable cross-file transactions ----------
@@ -525,7 +598,11 @@ export function recoverTransactions(dir, afterFiles) {
  * Atomically and recoverably writes files under `.playout/` together with an optional feature record/log update,
  * audit-log entry, and request-ID receipt.
  */
-export function commitTransaction(dir, { files = [], featureRecord = null, audit = null, request = null, afterFiles } = {}) {
+export function commitTransaction(dir, options = {}) {
+  return withProjectLock(dir, () => commitTransactionLocked(dir, options));
+}
+
+function commitTransactionLocked(dir, { files = [], featureRecord = null, audit = null, request = null, afterFiles } = {}) {
   recoverSettings(dir);
   recoverTransactions(dir);
   const stagedFiles = [];

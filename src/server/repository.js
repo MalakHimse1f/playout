@@ -1,0 +1,314 @@
+// The repository's own files, on the server (docs/REPOSITORY-FORMAT.md): its backlog, item folders and decision
+// files, read and written by revision; the link from a feature to an item; and the `.playout/.gitignore` offered
+// with consent. Desktop and phone call these routes; agents and editors write the files directly and are seen by
+// the watcher (live.js).
+//
+// A revision is the SHA-256 of a file's bytes. Every write names the revision (or, for a status cell, the value) it
+// was based on, and is refused when the file changed since: the newer file is kept and sent back with the draft.
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+
+import {
+  BacklogRefused, answerDecision, decisionNumber, openDecisions, parseBacklog, parseDecision, patchStatus, statusRole,
+} from '../core/backlog.js';
+import { PROJECT_GITATTRIBUTES, PROJECT_GITIGNORE } from '../core/project-files.js';
+import { registerHttpPackage, unregisterHttpPackage, STALE_MESSAGE } from './http.js';
+import { StoreError, listFeatures, readProject, readRecord, saveRecord, withProjectLock, writeFileAtomic } from './store.js';
+
+const ITEM_ID = /^[A-Z][A-Z0-9]*-\d+$/;
+const DECISION_ID = /^D-\d{2,}$/;
+const MAX_TEXT = 4000;
+
+export const revisionOf = (bytes) => createHash('sha256').update(bytes).digest('hex');
+
+const fail = (status, message, fields) => { throw Object.assign(new StoreError(status, message), fields ? { fields } : {}); };
+
+/** A file's text and revision, or null when it is not there. Text that is not UTF-8 cannot be patched byte for byte. */
+function readRevised(file) {
+  let bytes;
+  try { bytes = fs.readFileSync(file); } catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+  const text = bytes.toString('utf8');
+  return { text, revision: revisionOf(bytes), utf8: Buffer.from(text, 'utf8').equals(bytes) };
+}
+
+/**
+ * Writes `next` over `file` if the file still has revision `base`, inside the project's write lock. Bytes identical
+ * to the file write nothing. Read again after the rename: a writer that does not take the lock and wrote in between
+ * is reported, not hidden. Returns { revision, written }.
+ */
+export function writeRevised(projectDir, file, base, next, { draft } = {}) {
+  return withProjectLock(projectDir, () => {
+    const now = readRevised(file);
+    if ((now?.revision ?? null) !== base) {
+      fail(409, STALE_MESSAGE, { reason: 'stale', current: now && { text: now.text, revision: now.revision }, ...(draft !== undefined ? { draft } : {}) });
+    }
+    if (now && !now.utf8) fail(409, `${path.basename(file)} is not UTF-8 text, so Playout cannot change it without changing other bytes.`);
+    if (now && now.text === next) return { revision: now.revision, written: false };
+    writeFileAtomic(file, next);
+    const after = readRevised(file);
+    if (after?.text !== next) {
+      fail(409, 'This file changed while Playout was saving it. Review the latest version.', { reason: 'changed-while-saving', current: after && { text: after.text, revision: after.revision } });
+    }
+    return { revision: after.revision, written: true };
+  });
+}
+
+// ---------- where a backlog is ----------
+
+/** The folder whose backlog is meant: the one labeled `repo`, else the project's own folder (the primary repository). */
+export function backlogFolder(project, repo) {
+  if (repo !== undefined && repo !== null && repo !== '') {
+    const folder = project.folders.find((f) => f.label === repo);
+    if (!folder) fail(404, `This project has no folder labeled "${repo}".`);
+    return { label: folder.label, dir: folder.dir };
+  }
+  const own = project.folders.find((f) => f.dir === project.dir);
+  return { label: own?.label ?? path.basename(project.dir), dir: project.dir };
+}
+
+const backlogFile = (folder) => path.join(folder.dir, 'BACKLOG.md');
+const itemDir = (folder, id) => path.join(folder.dir, 'work', id);
+const decisionFile = (folder, id, d) => path.join(itemDir(folder, id), 'decisions', `${d}.md`);
+
+function readDecisions(folder, id) {
+  const dir = path.join(itemDir(folder, id), 'decisions');
+  let names = [];
+  try { names = fs.readdirSync(dir).filter((n) => n.endsWith('.md')).sort(); } catch { /* none */ }
+  const seen = new Map();
+  return names.map((name) => {
+    const file = readRevised(path.join(dir, name));
+    const parsed = parseDecision(file.text, name);
+    if (!decisionNumber(name)) parsed.problems.push(`${name} is not named D-NN.md`);
+    const twice = seen.has(parsed.id);
+    seen.set(parsed.id, name);
+    if (twice) { parsed.problems.push(`${parsed.id} is used by two files`); parsed.outcome = 'invalid'; }
+    return { name, revision: file.revision, text: file.text, ...parsed };
+  });
+}
+
+/** Which feature links each item of this folder's backlog: Map of item ID → feature id. */
+function linksOf(projectDir, label) {
+  const links = new Map();
+  for (const { id } of listFeatures(projectDir)) {
+    try {
+      const link = readRecord(projectDir, id).link;
+      if (link?.repo === label && link.item) links.set(link.item, id);
+    } catch { /* an unreadable record is shown where it is */ }
+  }
+  return links;
+}
+
+/** The backlog of a folder: { repo, revision, declarations, columns, rows, problems }, or { repo, missing: true }. */
+export function readBacklog(projectDir, repo) {
+  const project = readProject(projectDir);
+  const folder = backlogFolder(project, repo);
+  const file = readRevised(backlogFile(folder));
+  if (!file) return { repo: folder.label, missing: true };
+  const parsed = parseBacklog(file.text);
+  const links = linksOf(project.dir, folder.label);
+  const rows = parsed.rows.map((row) => {
+    const decisions = row.id ? readDecisions(folder, row.id) : [];
+    return {
+      id: row.id, title: row.title, type: row.type, status: row.status, role: row.role, area: row.area, extra: row.extra,
+      problems: row.problems, folder: Boolean(row.id && fs.existsSync(itemDir(folder, row.id))), feature: row.id ? links.get(row.id) ?? null : null,
+      decisions: decisions.map(({ id, name, title, status, outcome }) => ({ id, name, title, status, outcome })),
+    };
+  });
+  return {
+    repo: folder.label, revision: file.revision, conflict: parsed.conflict, declarations: parsed.declarations,
+    statuses: parsed.vocabulary.known, waiting: parsed.vocabulary.waiting, finished: parsed.vocabulary.finished,
+    columns: parsed.columns, rows, problems: parsed.problems,
+  };
+}
+
+/** One item: its row, its item.md, and every decision with its text and revision. */
+export function readItem(projectDir, repo, id) {
+  if (!ITEM_ID.test(id ?? '')) fail(400, `"${id}" is not an item ID.`);
+  const project = readProject(projectDir);
+  const folder = backlogFolder(project, repo);
+  const backlog = readRevised(backlogFile(folder));
+  const row = backlog && parseBacklog(backlog.text).rows.find((r) => r.id === id);
+  if (!row) fail(404, `${id} is not in ${folder.label}'s BACKLOG.md.`);
+  const item = readRevised(path.join(itemDir(folder, id), 'item.md'));
+  return {
+    repo: folder.label, id, title: row.title, type: row.type, status: row.status, role: row.role, area: row.area,
+    item: item && { text: item.text, revision: item.revision },
+    decisions: readDecisions(folder, id),
+  };
+}
+
+function refused(error, draft) {
+  if (!(error instanceof BacklogRefused)) throw error;
+  const conflict = ['stale', 'decided', 'conflict-markers', 'duplicate'].includes(error.fields.reason);
+  fail(conflict ? 409 : 400, error.fields.reason === 'stale' || error.fields.reason === 'decided' ? `${STALE_MESSAGE} ${error.message}` : error.message, { ...error.fields, ...(draft !== undefined ? { draft } : {}) });
+}
+
+/**
+ * Sets one item's status. `from` is the value the writer saw: the cell must still hold it, and only that cell
+ * changes, so a row added or changed at the same time is kept (section 6).
+ */
+export function setStatus(projectDir, repo, id, from, to) {
+  const project = readProject(projectDir);
+  const folder = backlogFolder(project, repo);
+  return withProjectLock(project.dir, () => {
+    const file = readRevised(backlogFile(folder));
+    if (!file) fail(404, `${folder.label} has no BACKLOG.md.`);
+    let next;
+    try { next = patchStatus(file.text, id, from, to); } catch (error) { refused(error, { from, to }); }
+    return writeRevised(project.dir, backlogFile(folder), file.revision, next);
+  });
+}
+
+const today = () => new Date().toLocaleDateString('sv');
+
+/**
+ * Answers a decision, then its item's status: two writes, the decision file first (section 4). The decision write
+ * names the revision it was based on, so a second answer to one decision is refused and the first one stands. The
+ * status follows only when no Open decision is left and the cell still says Needs decision; otherwise it is left
+ * and `status.changed` is false (any client, or the checker, can finish it later).
+ */
+export function answerItemDecision(projectDir, repo, id, d, { base, choice, own, note, working = false, date = today() }) {
+  if (!ITEM_ID.test(id ?? '') || !DECISION_ID.test(d ?? '')) fail(400, 'Name the item and the decision, such as PL-050 and D-01.');
+  if (typeof base !== 'string') fail(400, 'Send the decision\'s revision you answered from as "base".');
+  for (const text of [own, note]) if (text !== undefined && text !== null && (typeof text !== 'string' || text.length > MAX_TEXT)) fail(400, `An answer is text of at most ${MAX_TEXT} characters.`);
+  const project = readProject(projectDir);
+  const folder = backlogFolder(project, repo);
+  const draft = { choice, own, note };
+  return withProjectLock(project.dir, () => {
+    const backlog = readRevised(backlogFile(folder));
+    const parsed = backlog && parseBacklog(backlog.text);
+    const row = parsed?.rows.find((r) => r.id === id);
+    if (!row) fail(404, `${id} is not in ${folder.label}'s BACKLOG.md.`);
+    const file = decisionFile(folder, id, d);
+    const now = readRevised(file);
+    if (!now) fail(404, `${id} has no decision ${d}.`);
+    if (now.revision !== base) fail(409, STALE_MESSAGE, { reason: 'stale', current: { text: now.text, revision: now.revision, ...parseDecision(now.text, `${d}.md`) }, draft });
+    let next;
+    try { next = answerDecision(now.text, { choice, own: own ?? undefined, note: note ?? undefined, date }, { customAnswers: parsed.declarations.customAnswers }); } catch (error) { refused(error, draft); }
+    const decision = writeRevised(project.dir, file, base, next, { draft });
+
+    const status = { changed: false, from: row.status, to: row.status };
+    const left = openDecisions(readDecisions(folder, id));
+    if (!left.length && statusRole(parsed.vocabulary, row.status) === 'needs-decision') {
+      const to = working ? 'In progress' : parsed.vocabulary.waiting;
+      try {
+        const fresh = readRevised(backlogFile(folder));
+        writeRevised(project.dir, backlogFile(folder), fresh.revision, patchStatus(fresh.text, id, row.status, to));
+        Object.assign(status, { changed: true, to });
+      } catch (error) {
+        if (!(error instanceof BacklogRefused) && !(error instanceof StoreError)) throw error;
+        status.why = error.message;
+      }
+    }
+    return { decision: { ...decision, ...parseDecision(next, `${d}.md`) }, status };
+  });
+}
+
+// ---------- a feature's link to an item ----------
+
+/**
+ * Links a feature to an item ({ repo: folder label, item: ID }) or unlinks it (null). The label and ID are the
+ * identity, never a path, so a clone elsewhere keeps the link. One feature links to at most one item, and one item
+ * to at most one feature. The item folder is not touched.
+ */
+export function linkFeature(projectDir, featureId, link, who) {
+  const project = readProject(projectDir);
+  const record = readRecord(project.dir, featureId);
+  if (link !== null) {
+    if (!link || typeof link !== 'object' || typeof link.repo !== 'string' || !ITEM_ID.test(link.item ?? '')) fail(400, 'A link is { "repo": "<folder label>", "item": "<ID>" }.');
+    const folder = backlogFolder(project, link.repo);
+    const backlog = readRevised(backlogFile(folder));
+    if (!backlog || !parseBacklog(backlog.text).rows.some((r) => r.id === link.item)) fail(404, `${link.item} is not in ${folder.label}'s BACKLOG.md.`);
+    const other = linksOf(project.dir, folder.label).get(link.item);
+    if (other && other !== featureId) fail(409, `${link.item} is linked to the feature "${other}" already. An item links to one feature.`);
+  }
+  const value = link && { repo: link.repo, item: link.item };
+  if (JSON.stringify(record.link ?? null) === JSON.stringify(value)) return record;
+  const at = new Date().toISOString();
+  const { link: _, ...rest } = record;
+  const next = { ...rest, ...(value ? { link: value } : {}), updated: at };
+  saveRecord(project.dir, next, { at, by: who.by, seat: who.seat, op: 'link', args: { link: value } });
+  return next;
+}
+
+// ---------- what Git tracks ----------
+
+const trackingFiles = (dir) => [
+  [path.join(dir, '.playout', '.gitignore'), PROJECT_GITIGNORE],
+  [path.join(dir, '.playout', '.gitattributes'), PROJECT_GITATTRIBUTES],
+];
+
+/** The ignore and attribute files Playout offers, and whether the project has them as offered. Nothing is written. */
+export function trackingOffer(projectDir) {
+  const project = readProject(projectDir);
+  return {
+    files: trackingFiles(project.dir).map(([file, text]) => {
+      const now = readRevised(file);
+      return { file: path.relative(project.dir, file).split(path.sep).join('/'), text, present: Boolean(now), same: now?.text === text, current: now?.text ?? null };
+    }),
+  };
+}
+
+/** Writes the offered files, only with consent and only where the project has none: a file someone wrote is kept. */
+export function acceptTracking(projectDir, consent) {
+  if (consent !== true) fail(400, 'Playout writes .playout/.gitignore only when you agree: send { "consent": true }.');
+  const project = readProject(projectDir);
+  withProjectLock(project.dir, () => {
+    for (const [file, text] of trackingFiles(project.dir)) if (!fs.existsSync(file)) writeFileAtomic(file, text);
+  });
+  return trackingOffer(project.dir);
+}
+
+// ---------- routes ----------
+
+const repoOf = (req) => req.query?.get('repo') ?? req.body?.repo ?? undefined;
+
+export const repositoryHttpPackage = {
+  name: 'repository',
+  routes: [
+    { method: 'GET', path: '/api/projects/:p/backlog', action: 'read', priority: 'before', handler: (req, h) => readBacklog(h.projectDirOf(req.params.p), repoOf(req)) },
+    { method: 'GET', path: '/api/projects/:p/backlog/:id', action: 'read', priority: 'before', handler: (req, h) => readItem(h.projectDirOf(req.params.p), repoOf(req), req.params.id) },
+    {
+      method: 'POST', path: '/api/projects/:p/backlog/:id/status', action: 'op', priority: 'before',
+      handler(req, h) {
+        const { from, to } = req.body ?? {};
+        if (typeof from !== 'string' || typeof to !== 'string') throw h.bad('Send the status you saw as "from" and the new one as "to".');
+        const dir = h.projectDirOf(req.params.p);
+        const result = setStatus(dir, repoOf(req), req.params.id, from, to);
+        h.tell('backlog', { project: req.params.p, repo: repoOf(req) ?? null, item: req.params.id }, { project: req.params.p, wide: true });
+        return { ...result, backlog: readBacklog(dir, repoOf(req)) };
+      },
+    },
+    {
+      method: 'POST', path: '/api/projects/:p/backlog/:id/decisions/:d', action: 'op', priority: 'before',
+      handler(req, h) {
+        const { base, choice, own, note, working } = req.body ?? {};
+        const dir = h.projectDirOf(req.params.p);
+        const result = answerItemDecision(dir, repoOf(req), req.params.id, req.params.d, { base, choice, own, note, working: working === true });
+        h.tell('backlog', { project: req.params.p, repo: repoOf(req) ?? null, item: req.params.id }, { project: req.params.p, wide: true });
+        return result;
+      },
+    },
+    {
+      method: 'PUT', path: '/api/projects/:p/features/:f/link', action: 'project.write', priority: 'before',
+      handler(req, h) {
+        const dir = h.projectDirOf(req.params.p);
+        const feature = h.featureOf(dir, req.params.f);
+        const record = linkFeature(dir, feature, req.body?.item ? { repo: req.body.repo, item: req.body.item } : null, h.actor(req.person.name, req.person.seat));
+        h.announce(dir, req.params.p, feature, req.person.name);
+        return { record };
+      },
+    },
+    { method: 'GET', path: '/api/projects/:p/tracking', action: 'project.write', priority: 'before', handler: (req, h) => trackingOffer(h.projectDirOf(req.params.p)) },
+    { method: 'POST', path: '/api/projects/:p/tracking', action: 'project.write', priority: 'before', handler: (req, h) => acceptTracking(h.projectDirOf(req.params.p), req.body?.consent) },
+  ],
+};
+
+export function registerRepositoryServer() {
+  registerHttpPackage(repositoryHttpPackage);
+}
+
+export function unregisterRepositoryServer() {
+  unregisterHttpPackage(repositoryHttpPackage.name);
+}

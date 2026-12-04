@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { projectId, registerHttpPackage, unregisterHttpPackage } from './http.js';
-import { listProjects, playoutHome } from './store.js';
+import { listProjects, playoutHome, readProject } from './store.js';
 import { lookForUpdates } from './updates.js';
 
 const SETTLE_MS = 250;     // changes this close together are told once
@@ -43,6 +43,18 @@ export function classify(name) {
   return { kind: 'project', file: parts.join('/') };
 }
 
+/**
+ * What a changed path in a code folder is about: { item: ID | null } for BACKLOG.md or a file under work/, or null.
+ * `name` is from the folder for the backlog (`BACKLOG.md`) or from `work/` for an item's files.
+ */
+export function classifyRepo(name, { inWork = false } = {}) {
+  if (!name) return inWork ? { item: null } : null;
+  const parts = String(name).split(/[\\/]+/).filter(Boolean);
+  if (parts.some((p) => p.startsWith('.') || /\.(tmp|old)$/i.test(p))) return null;
+  if (!inWork) return parts.length === 1 && parts[0] === 'BACKLOG.md' ? { item: null } : null;
+  return { item: /^[A-Z][A-Z0-9]*-\d+$/.test(parts[0]) ? parts[0] : null };
+}
+
 /** Who wrote the last line of a feature's log, when that was a moment ago. */
 function recentBy(dir, feature, now = Date.now()) {
   let fd;
@@ -70,6 +82,7 @@ function recentBy(dir, feature, now = Date.now()) {
  */
 export function watchLive(helpers, { home = playoutHome(), settle = SETTLE_MS, retry = RETRY_MS, watch = fs.watch } = {}) {
   const watchers = new Map(); // project folder → fs.FSWatcher
+  const repoWatchers = new Map(); // project folder → Map of watched path → fs.FSWatcher (BACKLOG.md and work/** of each code folder)
   const pending = new Map();  // project folder → { features: Map<id, Set<file>>, kinds: Set, first, timer }
   let wanted = [];            // the project folders listed last
   let homeWatcher = null;
@@ -95,23 +108,31 @@ export function watchLive(helpers, { home = playoutHome(), settle = SETTLE_MS, r
         helpers.announce(dir, project, feature, by, { force: [...files].some((f) => !RECORD_FILES.has(f)) });
       } catch { /* a feature that cannot be read now is told with its next change */ }
     }
-    const what = [...waiting.kinds].filter((k) => k !== 'feature' && k !== 'updates');
+    for (const [repo, items] of waiting.backlog) {
+      helpers.tell('backlog', { project, repo, items: [...items].filter(Boolean) }, { project, wide: true });
+    }
+    const what = [...waiting.kinds].filter((k) => k !== 'feature' && k !== 'updates' && k !== 'backlog');
     if (what.length) helpers.tell('project', { project, what }, { project, wide: true });
     if (waiting.kinds.has('updates') || waiting.kinds.has('feature')) lookForUpdates();
     tellProjects();
   }
 
-  function noticed(dir, name) {
+  function noticed(dir, name, repo) {
     if (stopped) return;
-    const about = classify(name);
+    const about = repo ? { kind: 'backlog', ...repo } : classify(name);
     if (!about) return;
     let waiting = pending.get(dir);
-    if (!waiting) pending.set(dir, (waiting = { features: new Map(), kinds: new Set(), first: Date.now(), timer: null }));
+    if (!waiting) pending.set(dir, (waiting = { features: new Map(), backlog: new Map(), kinds: new Set(), first: Date.now(), timer: null }));
     waiting.kinds.add(about.kind);
     if (about.kind === 'feature') {
       const files = waiting.features.get(about.feature) ?? new Set();
       files.add(about.file);
       waiting.features.set(about.feature, files);
+    }
+    if (about.kind === 'backlog') {
+      const items = waiting.backlog.get(about.repo) ?? new Set();
+      items.add(about.item);
+      waiting.backlog.set(about.repo, items);
     }
     clearTimeout(waiting.timer);
     const wait = Math.max(0, Math.min(settle, waiting.first + LONGEST_MS - Date.now()));
@@ -133,13 +154,57 @@ export function watchLive(helpers, { home = playoutHome(), settle = SETTLE_MS, r
     }
   }
 
+  // The repository's own files: each code folder's BACKLOG.md (its folder, not recursively) and everything under work/.
+  function watchRepo(dir) {
+    let folders;
+    try {
+      folders = readProject(dir).folders;
+    } catch {
+      return;
+    }
+    if (!folders.some((f) => f.dir === dir)) folders = [{ label: path.basename(dir), dir }, ...folders];
+    const open = repoWatchers.get(dir) ?? new Map();
+    repoWatchers.set(dir, open);
+    const add = (where, recursive, onName) => {
+      if (open.has(where)) return;
+      try {
+        const watcher = watch(where, { recursive, persistent: false }, (_type, name) => onName(name));
+        watcher.on('error', () => { watcher.close(); if (open.get(where) === watcher) open.delete(where); });
+        open.set(where, watcher);
+      } catch {
+        // not there yet: tried again when its folder changes, or with the list
+      }
+    };
+    for (const { label, dir: folder } of folders) {
+      const work = path.join(folder, 'work');
+      const inWork = (name) => {
+        const about = classifyRepo(name, { inWork: true });
+        if (about) noticed(dir, null, { repo: label, item: about.item });
+      };
+      add(folder, false, (name) => {
+        if (name === 'work') add(work, true, inWork);
+        const about = classifyRepo(name);
+        if (about) noticed(dir, null, { repo: label, item: null });
+      });
+      add(work, true, inWork);
+    }
+  }
+
   function syncProjects() {
     wanted = listed();
-    for (const dir of wanted) watchProject(dir);
+    for (const dir of wanted) {
+      watchProject(dir);
+      watchRepo(dir);
+    }
     for (const [dir, watcher] of watchers) {
       if (wanted.includes(dir)) continue;
       watcher.close();
       watchers.delete(dir);
+    }
+    for (const [dir, open] of repoWatchers) {
+      if (wanted.includes(dir)) continue;
+      for (const watcher of open.values()) watcher.close();
+      repoWatchers.delete(dir);
     }
   }
 
@@ -185,6 +250,8 @@ export function watchLive(helpers, { home = playoutHome(), settle = SETTLE_MS, r
       homeWatcher?.close();
       for (const watcher of watchers.values()) watcher.close();
       watchers.clear();
+      for (const open of repoWatchers.values()) for (const watcher of open.values()) watcher.close();
+      repoWatchers.clear();
     },
   };
 }

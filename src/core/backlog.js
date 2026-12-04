@@ -1,0 +1,372 @@
+// A repository's backlog as docs/REPOSITORY-FORMAT.md agrees it: BACKLOG.md with one table read by header,
+// "How this works" declarations, and one file per question in work/<ID>/decisions/D-NN.md.
+// Pure: no file system. The server, the checker (work/check.mjs) and the browser read and patch the same way.
+//
+// A patch changes only the cells or lines it means to change and keeps every other byte: prose, unknown columns,
+// alignment spaces, blank lines, the BOM and each line's own ending. An edit that cannot be made that way is refused.
+
+export class BacklogRefused extends Error {
+  constructor(message, fields = {}) {
+    super(message);
+    this.name = 'BacklogRefused';
+    this.fields = fields;
+  }
+}
+
+const refuse = (message, fields) => { throw new BacklogRefused(message, fields); };
+
+export const REQUIRED_COLUMNS = ['ID', 'Title', 'Type', 'Status'];
+// The two sets known before any declaration (section 4): ShapeShiftr2's six and Playout's Open-era three.
+export const SHARED_STATUSES = ['Queued', 'In progress', 'Needs decision', 'Done', 'Installed', 'Deployed'];
+export const SHARED_FINISHED = ['Done', 'Installed', 'Deployed'];
+export const LEGACY_STATUSES = ['Open', 'In progress', 'Needs decision'];
+const EM_DASH = /—|&mdash;|&#8212;|&#x2014;/i;
+const CONFLICT_MARKER = /^(?:<{7}|={7}|>{7})(?: |\r?$)/m;
+const ID_CELL = /^\[([A-Z][A-Z0-9]*-\d+)\]\(work\/([A-Z][A-Z0-9]*-\d+)\/\)$/;
+
+/** Lines with their offsets and their own endings: { text, start, end (after the text), eol }. */
+export function linesOf(text) {
+  const out = [];
+  const pattern = /([^\r\n]*)(\r\n|\n|\r|$)/g;
+  let match;
+  while ((match = pattern.exec(text)) && match.index < text.length) {
+    out.push({ text: match[1], start: match.index, end: match.index + match[1].length, eol: match[2] });
+    if (!match[2]) break;
+  }
+  return out;
+}
+
+export const hasConflictMarkers = (text) => CONFLICT_MARKER.test(text);
+
+/** The cells of a table line with their offsets in the line, or null when it is not a table line. */
+function cellsOf(line) {
+  const first = line.indexOf('|');
+  if (first < 0 || line.slice(0, first).trim()) return null;
+  const bars = [];
+  for (let i = first; i < line.length; i++) if (line[i] === '|') bars.push(i);
+  const closed = !line.slice(bars.at(-1) + 1).trim();
+  const ends = closed ? bars : [...bars, line.length];
+  const cells = [];
+  for (let i = 0; i + 1 < ends.length; i++) {
+    const raw = line.slice(ends[i] + 1, ends[i + 1]);
+    const lead = raw.length - raw.trimStart().length;
+    cells.push({ value: raw.trim(), start: ends[i] + 1 + lead, end: ends[i] + 1 + lead + raw.trim().length });
+  }
+  return cells;
+}
+
+/** A list in words: "A, B and C" or "A, B or C" → ['A', 'B', 'C']. */
+const listed = (words) => words.split(/,\s*(?:and\s+|or\s+)?|\s+(?:and|or)\s+/).map((w) => w.trim()).filter(Boolean);
+
+/**
+ * What "How this works" declares (section 4), or nulls: { statuses: string[]|null, finished: string[]|null,
+ * customAnswers: boolean }. Only these lines are read; the rest of the prose is for people.
+ */
+export function declarationsOf(text) {
+  const lines = linesOf(text).map((l) => l.text);
+  const head = lines.findIndex((l) => /^#{1,6}\s+How this works\s*$/i.test(l));
+  const section = [];
+  if (head >= 0) {
+    for (const line of lines.slice(head + 1)) {
+      if (/^#{1,6}\s/.test(line) || line.trimStart().startsWith('|')) break;
+      section.push(line);
+    }
+  }
+  let statuses = null, finished = null, customAnswers = false;
+  for (const line of section) {
+    const status = /^\s*[-*]\s+Status is one of (.+?)\.?\s*$/.exec(line);
+    if (status) statuses = listed(status[1]);
+    const done = /^\s*[-*]\s+(.+?) (?:are|is) finished\.?\s*$/.exec(line);
+    if (done) finished = listed(done[1]);
+    if (/^\s*[-*]\s+Custom answers: Choice Other with Own answer\.?\s*$/.test(line)) customAnswers = true;
+  }
+  return { statuses, finished, customAnswers };
+}
+
+/**
+ * The statuses a client may read and write here, and what each means: { known, finished, waiting, declared }.
+ * With no declaration: the labels of the two known sets; legacy Open reads as Queued.
+ */
+export function statusVocabulary(declarations, rows = []) {
+  const declared = Boolean(declarations?.statuses?.length);
+  if (declared) {
+    return { declared, known: declarations.statuses, finished: declarations.finished ?? [], waiting: declarations.statuses[0] };
+  }
+  // A repository keeps its own labels: one that still says Open is written Open.
+  const legacy = rows.some((r) => r.status === 'Open') && !rows.some((r) => r.status === 'Queued');
+  return { declared, known: [...new Set([...SHARED_STATUSES, ...LEGACY_STATUSES])], finished: SHARED_FINISHED, waiting: legacy ? 'Open' : 'Queued' };
+}
+
+/** 'waiting' | 'in-progress' | 'needs-decision' | 'finished' | null (shown as written, never written by a client). */
+export function statusRole(vocabulary, status) {
+  if (!vocabulary.known.includes(status)) return null;
+  if (status === 'In progress') return 'in-progress';
+  if (status === 'Needs decision') return 'needs-decision';
+  if (vocabulary.finished.includes(status)) return 'finished';
+  if (status === vocabulary.waiting || (!vocabulary.declared && (status === 'Open' || status === 'Queued'))) return 'waiting';
+  return null;
+}
+
+/**
+ * Reads BACKLOG.md. Never throws: what cannot be read is a problem in `problems`, and a row that cannot be read is
+ * shown as written. Returns { bom, declarations, vocabulary, columns, header, rows, problems, conflict }.
+ * Each row: { id, title, type, status, area, cells: { [column]: value }, line, extra: { [unknown column]: value } }.
+ */
+export function parseBacklog(text) {
+  const problems = [];
+  const bom = text.startsWith('﻿');
+  const conflict = hasConflictMarkers(text);
+  if (conflict) problems.push('BACKLOG.md has Git conflict markers');
+  const lines = linesOf(text);
+  const declarations = declarationsOf(text);
+  let header = -1;
+  let columns = [];
+  for (const [index, line] of lines.entries()) {
+    const cells = cellsOf(line.text);
+    if (!cells) continue;
+    const labels = cells.map((c) => c.value);
+    if (REQUIRED_COLUMNS.every((c) => labels.includes(c))) {
+      header = index;
+      columns = labels;
+      break;
+    }
+  }
+  const rows = [];
+  if (header < 0) {
+    problems.push(`BACKLOG.md has no table with the columns ${REQUIRED_COLUMNS.join(', ')}`);
+  } else {
+    const separator = cellsOf(lines[header + 1]?.text ?? '');
+    if (!separator || separator.length !== columns.length || !separator.every((c) => /^:?-{3,}:?$/.test(c.value))) {
+      problems.push('BACKLOG.md: the table header is not followed by a separator row');
+    }
+    const seen = new Set();
+    for (let index = header + 2; index < lines.length; index++) {
+      const cells = cellsOf(lines[index].text);
+      if (!cells) break;
+      const row = { line: index, cells: {}, extra: {}, problems: [] };
+      if (cells.length !== columns.length) row.problems.push(`row has ${cells.length} cells, the header has ${columns.length}`);
+      columns.forEach((column, i) => {
+        const value = cells[i]?.value ?? '';
+        row.cells[column] = value;
+        if (![...REQUIRED_COLUMNS, 'Area'].includes(column)) row.extra[column] = value;
+      });
+      const match = ID_CELL.exec(row.cells.ID);
+      if (!match || match[1] !== match[2]) row.problems.push(`the ID cell does not link its own work folder: ${row.cells.ID}`);
+      row.id = match?.[1] ?? null;
+      row.title = row.cells.Title;
+      row.type = row.cells.Type;
+      row.status = row.cells.Status;
+      row.area = columns.includes('Area') ? row.cells.Area : undefined;
+      if (row.id && seen.has(row.id)) row.problems.push(`${row.id} is listed twice`);
+      if (row.id) seen.add(row.id);
+      if (!row.title) row.problems.push('no title');
+      rows.push(row);
+    }
+  }
+  const vocabulary = statusVocabulary(declarations, rows);
+  for (const row of rows) {
+    row.role = statusRole(vocabulary, row.status);
+    if (!row.role) row.problems.push(`status "${row.status}" is not one this backlog declares`);
+  }
+  return { bom, conflict, declarations, vocabulary, columns, header, rows, problems };
+}
+
+/** The next unused ID: one more than the highest ever used, `used` including deleted ones (folders, Git). */
+export function nextId(prefix, width, used) {
+  const highest = Math.max(0, ...used.map((id) => Number(new RegExp(`^${prefix}-(\\d+)$`).exec(id)?.[1] ?? 0)));
+  return `${prefix}-${String(highest + 1).padStart(width, '0')}`;
+}
+
+/**
+ * Changes one cell of one row, and nothing else. `expected` is the value the writer read: if the cell holds
+ * anything else now, the write is refused, so a change made since is never overwritten.
+ */
+export function patchCell(text, id, column, expected, next) {
+  if (hasConflictMarkers(text)) refuse('BACKLOG.md has Git conflict markers. Resolve them first.', { reason: 'conflict-markers' });
+  if (/[|\r\n]/.test(next)) refuse(`A ${column} cell cannot hold a line break or "|".`);
+  const parsed = parseBacklog(text);
+  const index = parsed.columns.indexOf(column);
+  if (index < 0) refuse(`BACKLOG.md has no ${column} column.`);
+  const found = parsed.rows.filter((r) => r.id === id);
+  if (!found.length) refuse(`${id} is not in BACKLOG.md.`, { reason: 'missing' });
+  if (found.length > 1) refuse(`${id} is listed twice in BACKLOG.md. Fix the file first.`, { reason: 'duplicate' });
+  const row = found[0];
+  if (row.cells[column] !== expected) {
+    refuse(`${id}'s ${column} is "${row.cells[column]}" now, not "${expected}".`, { reason: 'stale', current: row.cells[column] });
+  }
+  const line = linesOf(text)[row.line];
+  const cell = cellsOf(line.text)[index];
+  return text.slice(0, line.start + cell.start) + next + text.slice(line.start + cell.end);
+}
+
+/** Sets one item's status, checking the old value and that a client may write the new one (section 4). */
+export function patchStatus(text, id, from, to) {
+  const { vocabulary } = parseBacklog(text);
+  if (!statusRole(vocabulary, to)) refuse(`"${to}" is not a status this backlog declares (${vocabulary.known.join(', ')}).`, { reason: 'unknown-status' });
+  return patchCell(text, id, 'Status', from, to);
+}
+
+// ---------- decisions ----------
+
+const DECISION_FILE = /^D-(\d{2,})\.md$/;
+export const decisionNumber = (name) => DECISION_FILE.exec(name)?.[1] ?? null;
+
+/** The next D-NN for an item whose decisions folder holds `names`. Numbers are never reused. */
+export function nextDecision(names) {
+  const highest = Math.max(0, ...names.map((n) => Number(decisionNumber(n) ?? 0)));
+  return `D-${String(highest + 1).padStart(2, '0')}`;
+}
+
+/** Sections of a markdown file by its `## ` headings: [{ heading, line (of the heading), from, to (line indexes of the body) }]. */
+function sectionsOf(lines) {
+  const heads = [];
+  lines.forEach((l, i) => { const m = /^## (.+?)\s*$/.exec(l.text); if (m) heads.push({ heading: m[1], line: i }); });
+  return heads.map((h, i) => ({ ...h, from: h.line + 1, to: heads[i + 1]?.line ?? lines.length }));
+}
+
+/**
+ * Reads the `## Answer` body: { choice, own, decided, note, unknown: string[] }. `own` is the Own answer text
+ * exactly as stored: its lines without their four-space indent, blank lines kept, never trimmed or wrapped.
+ */
+export function parseAnswer(bodyLines) {
+  const answer = { choice: null, own: null, decided: null, note: null, unknown: [] };
+  for (let i = 0; i < bodyLines.length; i++) {
+    const line = bodyLines[i];
+    let m;
+    if ((m = /^Choice: (.*)$/.exec(line)) && answer.choice === null) answer.choice = m[1];
+    else if (/^Own answer:[ \t]*$/.test(line) && answer.own === null) {
+      const body = [];
+      let j = i + 1;
+      for (; j < bodyLines.length; j++) {
+        const next = bodyLines[j];
+        if (next.startsWith('    ')) body.push(next.slice(4));
+        else if (/^[ \t]*$/.test(next)) body.push('');
+        else break;
+      }
+      // Blank lines after the text separate it from the next field: they are layout, not words.
+      while (body.length && body.at(-1) === '') { body.pop(); }
+      answer.own = body.join('\n');
+      i = j - 1;
+    } else if ((m = /^Decided: (.*)$/.exec(line)) && answer.decided === null) answer.decided = m[1];
+    else if ((m = /^Note: (.*)$/.exec(line)) && answer.note === null) answer.note = m[1];
+    else if (line.trim()) answer.unknown.push(line);
+  }
+  return answer;
+}
+
+/**
+ * Reads one D-NN file. Never throws. Returns { id, title, status, question, options: [{ letter, text }],
+ * recommendation, answer, outcome, problems } where outcome is 'open' | 'option' | 'own' | 'unrecognized' | 'invalid'.
+ */
+export function parseDecision(text, name = '') {
+  const problems = [];
+  if (hasConflictMarkers(text)) problems.push('has Git conflict markers');
+  const lines = linesOf(text);
+  const title = /^# (D-\d{2,}): (.*)$/.exec(lines[0]?.text.replace(/^﻿/, '') ?? '');
+  if (!title) problems.push('first line is not "# D-NN: <title>"');
+  const wanted = decisionNumber(name);
+  if (title && wanted && title[1] !== `D-${wanted}`) problems.push(`the title says ${title[1]}`);
+  const sections = sectionsOf(lines);
+  const statusLine = lines.findIndex((l, i) => /^Status: /.test(l.text) && (!sections.length || i < sections[0].line));
+  const status = statusLine >= 0 ? lines[statusLine].text.slice('Status: '.length).trim() : null;
+  if (!['Open', 'Decided'].includes(status)) problems.push('Status is not Open or Decided');
+  const body = (heading) => {
+    const s = sections.find((x) => x.heading === heading);
+    return s ? lines.slice(s.from, s.to).map((l) => l.text) : null;
+  };
+  const questionLines = body('Question');
+  const optionLines = body('Options') ?? [];
+  const answerLines = body('Answer');
+  const order = sections.map((s) => s.heading).filter((h) => ['Question', 'Options', 'Answer'].includes(h));
+  if (order.join() !== 'Question,Options,Answer') problems.push('needs the sections ## Question, ## Options, ## Answer in that order');
+  const question = (questionLines ?? []).join('\n').trim();
+  if (questionLines && !question) problems.push('empty Question');
+  // An option is a whole line: "label. text", "label text" and "label" are all the option's text (section 3).
+  const options = optionLines.map((l) => /^- ([A-Z]): (.*)$/.exec(l)).filter(Boolean).map((m) => ({ letter: m[1], text: m[2] }));
+  const letters = options.map((o) => o.letter);
+  if (new Set(letters).size !== letters.length) problems.push('an option letter is used twice');
+  const recommendationLine = optionLines.find((l) => /^Recommendation: /.test(l));
+  const recommendation = recommendationLine ? (/^Recommendation: ([A-Z]|none)\b/.exec(recommendationLine)?.[1] ?? null) : null;
+  const answer = parseAnswer(answerLines ?? []);
+  let outcome = 'invalid';
+  if (status === 'Open') {
+    if ((answerLines ?? []).some((l) => l.trim())) problems.push('Open but the Answer is not empty');
+    else outcome = 'open';
+  } else if (status === 'Decided') {
+    if (!answer.choice) problems.push('Decided but no "Choice:" line');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(answer.decided ?? '')) problems.push('Decided but no "Decided: YYYY-MM-DD" line');
+    if (answer.choice && answer.decided) {
+      if (answer.choice === 'Other') {
+        if (answer.own === null || !answer.own.trim()) problems.push('Choice Other needs "Own answer:" then a body indented four spaces');
+        else outcome = 'own';
+      } else if (letters.includes(answer.choice)) outcome = 'option';
+      // A letter that is not listed, or free text: shown with its exact text, never mapped to an option.
+      else outcome = 'unrecognized';
+    }
+  }
+  if (hasConflictMarkers(text) || !title) outcome = 'invalid';
+  return { id: title?.[1] ?? (wanted ? `D-${wanted}` : null), title: title?.[2] ?? '', status, question, options, recommendation, answer, outcome, problems };
+}
+
+/**
+ * Text of an answer in the person's own words that the format can hold exactly, or a refusal. Line breaks are
+ * kept; a first or last blank line would read back as layout, so it is refused rather than changed.
+ */
+function ownLines(text) {
+  if (typeof text !== 'string' || !text.trim()) refuse('Write the answer in your own words.');
+  const lines = text.split(/\r\n|\n|\r/);
+  if (!lines[0].trim() || !lines.at(-1).trim()) refuse('An answer in your own words cannot start or end with an empty line.');
+  return lines;
+}
+
+/**
+ * Answers an Open decision. Touches only the `Status:` line and the `## Answer` body (section 3).
+ * `answer`: { choice: 'A'..'Z' | 'Other', own?, note?, date: 'YYYY-MM-DD' }. `customAnswers`: the backlog declares
+ * Choice Other with Own answer. A decided file is refused: changing an answer is a separate action.
+ */
+export function answerDecision(text, answer, { customAnswers = false } = {}) {
+  const parsed = parseDecision(text);
+  if (hasConflictMarkers(text)) refuse('This decision has Git conflict markers. Resolve them first.', { reason: 'conflict-markers' });
+  if (parsed.outcome !== 'open') {
+    refuse(parsed.status === 'Decided' ? 'This decision was answered already.' : `This decision cannot be answered: ${parsed.problems.join('; ')}.`, { reason: parsed.status === 'Decided' ? 'decided' : 'invalid' });
+  }
+  const { choice, own, note, date } = answer ?? {};
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date ?? '')) refuse('An answer needs the day it was given.');
+  const fields = [];
+  if (choice === 'Other') {
+    if (!customAnswers) refuse('This backlog does not take answers in your own words. Pick one of the options.', { reason: 'no-custom-answers' });
+    if (note) refuse('An answer in your own words takes no note: put what matters into the answer itself.');
+    const lines = ownLines(own);
+    fields.push('Choice: Other', 'Own answer:', ...lines.map((l) => (l === '' ? '' : `    ${l}`)));
+  } else {
+    if (!parsed.options.some((o) => o.letter === choice)) refuse(`"${choice}" is not one of this decision's options.`);
+    if (own) refuse('Own words go with Choice Other.');
+    fields.push(`Choice: ${choice}`);
+  }
+  fields.push(`Decided: ${date}`);
+  if (note !== undefined && note !== null && note !== '') {
+    if (typeof note !== 'string' || /[\r\n]/.test(note)) refuse('A note is one line.');
+    fields.push(`Note: ${note}`);
+  }
+  // The repository's checker skips the person's own words for the em dash rule only where custom answers are declared.
+  const words = [own, note].filter((w) => typeof w === 'string').join('\n');
+  if (!customAnswers && EM_DASH.test(words)) {
+    refuse('This backlog\'s checker does not accept an em dash yet. Use another dash or a comma; your words are kept as they are until then.', { reason: 'em-dash' });
+  }
+
+  const lines = linesOf(text);
+  const sections = sectionsOf(lines);
+  const section = sections.find((s) => s.heading === 'Answer');
+  const statusIndex = lines.findIndex((l, i) => /^Status: /.test(l.text) && i < sections[0].line);
+  const eol = lines[section.line].eol || lines[statusIndex].eol || '\n';
+  const statusLine = lines[statusIndex];
+  const following = section.to < lines.length;
+  let body = eol + fields.join(eol) + eol + (following ? eol : '');
+  const headingEnd = lines[section.line].end + lines[section.line].eol.length;
+  const bodyEnd = following ? lines[section.to].start : text.length;
+  if (!lines[section.line].eol) body = eol + body; // "## Answer" was the last line, with no ending
+  return text.slice(0, statusLine.start) + 'Status: Decided' + text.slice(statusLine.end, headingEnd) + body + text.slice(bodyEnd);
+}
+
+/** Whether an item still has an Open decision, given its parsed decisions. */
+export const openDecisions = (decisions) => decisions.filter((d) => d.outcome === 'open');

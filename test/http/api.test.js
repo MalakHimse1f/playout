@@ -220,7 +220,7 @@ test('approved set-up changes are applied, all or none', async (t) => {
   assert.match(missing.json.error, /PROJECT\.md/);
   assert.equal(fs.readFileSync(file('AGENTS.md'), 'utf8'), before);
 
-  assert.equal((await apply([{ file: 'playout.json', find: '"v": 1', replace: '"v": ,' }])).status, 400);
+  assert.equal((await apply([{ file: 'playout.json', find: '"v": 2', replace: '"v": ,' }])).status, 400);
   for (const changes of [undefined, [], [{ file: '../x', replace: 'y' }], [{ file: 'AGENTS.md' }], [{ file: 'AGENTS.md', find: '', replace: 'y' }], 'x']) {
     assert.equal((await apply(changes)).status, 400, JSON.stringify(changes));
   }

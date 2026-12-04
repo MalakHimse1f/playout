@@ -58,7 +58,8 @@ test('a new project keeps its files in the first folder and remembers every fold
   assert.equal(project.dir, web);
   assert.ok(fs.existsSync(path.join(web, '.playout', 'playout.json')));
   assert.equal(fs.existsSync(path.join(api, '.playout')), false, 'Playout writes nothing in the other folders');
-  assert.deepEqual(project.settings.folders, [{ label: 'web app', path: '.' }, { label: 'API', path: api }]);
+  // A folder beside the project is kept by a path from it, so a clone elsewhere finds it (docs/REPOSITORY-FORMAT.md section 9).
+  assert.deepEqual(project.settings.folders, [{ label: 'web app', path: '.' }, { label: 'API', path: `../${path.basename(api)}` }]);
   assert.equal(project.settings.repo, undefined);
   assert.deepEqual(project.folders.map((f) => [f.label, f.dir]), [['web app', web], ['API', api]]);
 

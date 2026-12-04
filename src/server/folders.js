@@ -5,6 +5,7 @@ import path from 'node:path';
 
 import { folderProblems, storedFolders } from '../core/folders.js';
 import { foldersFound, foldersOf, hasSources, repoFiles } from './store.js';
+import { detachedFolders } from './migrate.js';
 
 const TREE_LIMIT = 400;
 
@@ -63,7 +64,9 @@ export function settingsFolderProblem(root, settings, { known = [], full = false
     return '"folders" is a list of { "label", "path" }';
   }
   const stored = storedFolders(settings);
-  const first = folderProblems(Array.isArray(settings.folders) ? stored : [], { full })[0];
+  let detached = [];
+  try { detached = detachedFolders(root, JSON.parse(fs.readFileSync(path.join(root, '.playout', 'playout.json'), 'utf8'))); } catch { /* a new project */ }
+  const first = folderProblems(Array.isArray(settings.folders) ? stored : [], { full, detached })[0];
   if (first) return first.text;
   const list = foldersOf(root, settings);
   const had = new Set(known.map((f) => path.resolve(root, f.path)));

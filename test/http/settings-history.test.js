@@ -142,7 +142,7 @@ test('allowance routes preserve answer evidence, stamp identity, keep same-limit
   const history = (await get(server, `${url}/history?filter=allowance`)).json;
   assert.deepEqual(history.periods.map((period) => [period.value.n, period.value.unit]), [[6, 'days'], [8, 'days'], [8, 'days'], [8, 'points']]);
   assert.deepEqual(history.periods[1].changes[0].evidence, evidence);
-  assert.equal(ledger(dir).length, 4);
+  assert.equal(ledger(dir).length, 5, 'four saves and the move to version 2 files when the project was first opened');
 });
 
 test('first decisions use the first handoff period, missing logs are flagged, and agent review needs a separate acceptance', async (t) => {
@@ -150,9 +150,10 @@ test('first decisions use the first handoff period, missing logs are flagged, an
   const { server, p, dir, f } = await world(t, { script: { setup: review }, ready: true });
   const url = `/api/projects/${p}`;
   await get(server, url);
-  const [baseline] = ledger(dir);
+  const [baseline, moved] = ledger(dir);
   baseline.at = at(-105);
-  fs.writeFileSync(file(dir, 'settings-log.jsonl'), JSON.stringify(baseline) + '\n');
+  assert.equal(moved.via, 'migrate', 'the project was moved to version 2 files when it was first opened');
+  fs.writeFileSync(file(dir, 'settings-log.jsonl'), JSON.stringify(baseline) + '\n' + JSON.stringify(moved) + '\n');
   const writeFeature = (id, logs) => {
     write(dir, {
       [`.playout/features/${id}/record.json`]: { id, title: id, stage: {}, created: at(-100), updated: at(-5), brief: { size: 'feature' } },
@@ -182,7 +183,7 @@ test('first decisions use the first handoff period, missing logs are flagged, an
   assert.equal(job.state, 'done', job.error);
   assert.equal((await post(server, `${url}/setup`, { review: true })).json.job.id, job.id);
   assert.equal((await get(server, url)).json.settings.allowance.n, original.settings.allowance.n);
-  assert.equal(ledger(dir).length, 1);
+  assert.equal(ledger(dir).length, 2);
   const kept = await put(server, `${url}/files/playout.json`, withBasis(original.settings, 'Reviewed the sample and kept the current limit.'), { body: { reviewJob: job.id, base: job.result.base } });
   assert.equal(kept.status, 200, kept.text);
   assert.equal(kept.json.receipt.via, 'review');

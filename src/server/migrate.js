@@ -1,0 +1,214 @@
+// Version 2 of a project's files (docs/REPOSITORY-FORMAT.md sections 5, 9 and 10): playout.json holds only portable
+// folder paths, a path that exists only on this Mac lives in the local-only `.playout/local.json`, and canonical
+// files name a known folder's files as "<label>/<relative path>". Opening a version 1 project moves it over once:
+// the move is idempotent, validates every file before it replaces it, and on any error leaves every file as it was.
+import fs from 'node:fs';
+import path from 'node:path';
+
+import { labelOf, storedFolders } from '../core/folders.js';
+import { readText, withProjectLock, writeFileAtomic } from './store.js';
+import { commitMigration } from './settings-log.js';
+
+export const SETTINGS_VERSION = 2;
+const LOCAL = 'local.json';
+const dot = (root) => path.join(root, '.playout');
+const isFull = (p) => path.isAbsolute(p) || /^[A-Za-z]:[\\/]/.test(p);
+
+/** This Mac's folder paths by label: `.playout/local.json`, local-only. An empty object when there is none. */
+export function localFolders(root) {
+  try {
+    const value = JSON.parse(readText(path.join(dot(root), LOCAL)) ?? '{}');
+    return value && typeof value.folders === 'object' && !Array.isArray(value.folders) ? { ...value.folders } : {};
+  } catch {
+    return {};
+  }
+}
+
+export function writeLocalFolders(root, folders) {
+  const file = path.join(dot(root), LOCAL);
+  let value = {};
+  try { value = JSON.parse(readText(file) ?? '{}') ?? {}; } catch { /* rewritten below */ }
+  writeFileAtomic(file, `${JSON.stringify({ ...value, v: 1, folders }, null, 2)}\n`);
+}
+
+/**
+ * Where a folder's path goes: the same path when it is short already, "." for the project folder, a relative path
+ * for a folder inside it or beside it, or null when only this Mac knows it (it moves to local.json).
+ */
+export function portablePath(root, where) {
+  if (!isFull(where)) return where;
+  const full = path.resolve(where);
+  if (full === root) return '.';
+  const rel = path.relative(root, full);
+  const inside = !rel.startsWith('..') && !path.isAbsolute(rel);
+  const beside = path.dirname(full) === path.dirname(root);
+  return inside || beside ? rel.split(path.sep).join('/') : null;
+}
+
+/**
+ * Settings as playout.json keeps them: portable paths only. Returns { settings, local } where `local` is this Mac's
+ * paths by label, to be kept in local.json. `known` is what local.json holds now: a label it knows stays there.
+ */
+export function splitFolders(root, settings, known = localFolders(root)) {
+  const local = { ...known };
+  if (!Array.isArray(settings.folders)) {
+    const repo = typeof settings.repo === 'string' ? settings.repo.trim() : '';
+    const short = repo ? portablePath(root, repo) : repo;
+    if (short !== null) return { settings: repo === short ? settings : { ...settings, repo: short }, local };
+    // An older "repo" that only this Mac knows becomes one labeled folder, its path kept here.
+    const { repo: _, ...rest } = settings;
+    const label = labelOf({ label: '', path: repo }, root);
+    local[label] = path.resolve(repo);
+    return { settings: { ...rest, folders: [{ label }] }, local };
+  }
+  const folders = storedFolders(settings).map((f) => {
+    const label = labelOf(f, root);
+    if (!f.path) return { label };
+    const short = portablePath(root, f.path);
+    if (short === null) {
+      local[label] = path.resolve(f.path);
+      return { label };
+    }
+    delete local[label];
+    return { label, path: short };
+  });
+  return { settings: { ...settings, folders }, local };
+}
+
+/** Settings as Playout works with them: a folder whose path only this Mac knows gets it back from local.json. */
+export function joinFolders(root, settings) {
+  if (!Array.isArray(settings?.folders) || settings.folders.every((f) => f?.path)) return settings;
+  const local = localFolders(root);
+  return { ...settings, folders: settings.folders.map((f) => (f?.path || !local[f?.label] ? f : { ...f, path: local[f.label] })) };
+}
+
+/** Labels of folders playout.json names with no path that local.json does not know: on this Mac, reattach them. */
+export function detachedFolders(root, settings) {
+  if (!Array.isArray(settings?.folders)) return [];
+  const local = localFolders(root);
+  return settings.folders.filter((f) => f && !f.path && !local[f.label]).map((f) => f.label);
+}
+
+/** Every spelling of known folders' full paths, longest first: [[full, label]]. */
+function knownPaths(root, settings, local) {
+  const pairs = new Map();
+  for (const f of storedFolders(settings)) {
+    const label = labelOf(f, root);
+    const where = f.path ? path.resolve(root, f.path) : local[label];
+    if (where && isFull(where)) pairs.set(path.resolve(where), label);
+  }
+  for (const [label, where] of Object.entries(local)) pairs.set(path.resolve(where), label);
+  return [...pairs].sort((a, b) => b[0].length - a[0].length);
+}
+
+const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * Text with each known folder's full path written "<label>/<relative path>" (or "<label>" for the folder itself).
+ * Works on JSON text as it is, so the rest of each line keeps its bytes.
+ */
+export function portableText(text, pairs) {
+  let out = text;
+  for (const [full, label] of pairs) {
+    for (const spelled of new Set([full, JSON.stringify(full).slice(1, -1)])) {
+      const sep = spelled === full ? '/' : JSON.stringify('/').slice(1, -1);
+      out = out.replace(new RegExp(`${escape(spelled)}(?=${escape(sep)}|[^\\w./-]|$)`, 'g'), label);
+    }
+  }
+  return out;
+}
+
+/** Text of playout.json with only what the move needs changed: "v", and folder paths. Verified by parsing. */
+function movedSettingsText(text, before, after) {
+  let out = text.replace(/("v"\s*:\s*)1(?=\s*[,}])/, `$1${SETTINGS_VERSION}`);
+  const was = storedFolders(before);
+  const now = Array.isArray(after.folders) ? after.folders : null;
+  if (now && Array.isArray(before.folders)) {
+    was.forEach((f, i) => {
+      if (!f.path || now[i]?.path === f.path) return;
+      const quoted = JSON.stringify(f.path);
+      out = now[i]?.path !== undefined
+        ? out.replace(new RegExp(`("path"\\s*:\\s*)${escape(quoted)}`), `$1${JSON.stringify(now[i].path)}`)
+        : out.replace(new RegExp(`,\\s*"path"\\s*:\\s*${escape(quoted)}|"path"\\s*:\\s*${escape(quoted)}\\s*,\\s*`), '');
+    });
+  } else if (typeof before.repo === 'string' && after.repo !== undefined && after.repo !== before.repo) {
+    out = out.replace(new RegExp(`("repo"\\s*:\\s*)${escape(JSON.stringify(before.repo))}`), `$1${JSON.stringify(after.repo)}`);
+  }
+  const wanted = { ...after, v: SETTINGS_VERSION };
+  try {
+    if (JSON.stringify(JSON.parse(out)) === JSON.stringify(wanted)) return out;
+  } catch { /* written in full below */ }
+  return `${JSON.stringify(wanted, null, 2)}\n`;
+}
+
+/**
+ * Replaces files together. Each new text is checked by `verify` before it goes in, the old bytes are kept until
+ * every file is written and read back, and on any error every file is put back as it was.
+ */
+function replaceVerified(changes) {
+  const done = [];
+  try {
+    for (const { file, text } of changes) {
+      JSON.parse(text.split('\n').find((l) => l.trim()) ?? '{}'); // a JSON file, or a log whose lines are JSON
+      done.push({ file, old: fs.readFileSync(file) });
+      writeFileAtomic(file, text);
+      if (fs.readFileSync(file, 'utf8') !== text) throw new Error(`${file} did not read back as written`);
+    }
+  } catch (error) {
+    for (const { file, old } of done.reverse()) writeFileAtomic(file, old);
+    throw error;
+  }
+}
+
+/** The canonical JSON files of features that can name a folder: records, their logs and their metrics. */
+function featureFiles(root) {
+  const folder = path.join(dot(root), 'features');
+  if (!fs.existsSync(folder)) return [];
+  return fs.readdirSync(folder, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => ({
+    id: e.name,
+    files: ['record.json', 'log.jsonl', 'metrics.json'].map((name) => path.join(folder, e.name, name)).filter((f) => fs.existsSync(f)),
+  }));
+}
+
+/**
+ * Moves a version 1 project to version 2. Does nothing for a project that is version 2 already (or newer), so a
+ * second run changes no byte. Returns { moved: boolean, local: string[] (labels now kept in local.json) }.
+ */
+export function migrateProject(dir) {
+  const root = path.resolve(dir);
+  const settingsFile = path.join(dot(root), 'playout.json');
+  const text = readText(settingsFile);
+  if (text === null) return { moved: false, local: [] };
+  let before;
+  try { before = JSON.parse(text); } catch { return { moved: false, local: [] }; } // shown as the error it is, elsewhere
+  if (!(before?.v === undefined || before.v === 1)) return { moved: false, local: [] };
+  return withProjectLock(root, () => {
+    const at = new Date().toISOString();
+    const { settings: after, local } = splitFolders(root, before);
+    const pairs = knownPaths(root, before, local);
+    // Records, logs and metrics first; playout.json last, so a stop half way leaves a version 1 project to move again.
+    for (const { id, files } of featureFiles(root)) {
+      const changes = files.map((file) => ({ file, before: fs.readFileSync(file, 'utf8') }))
+        .map((c) => ({ ...c, text: portableText(c.before, pairs) })).filter((c) => c.text !== c.before);
+      if (!changes.length) continue;
+      const log = path.join(dot(root), 'features', id, 'log.jsonl');
+      const logged = changes.find((c) => c.file === log) ?? { file: log, text: readText(log) ?? '' };
+      const line = `${JSON.stringify({ at, by: 'playout', seat: 'agent', op: 'migrate', args: { v: SETTINGS_VERSION, files: changes.length } })}\n`;
+      logged.text = `${logged.text}${logged.text && !logged.text.endsWith('\n') ? '\n' : ''}${line}`;
+      if (!fs.existsSync(log)) fs.writeFileSync(log, '');
+      replaceVerified([...changes.filter((c) => c !== logged), logged]);
+    }
+    if (Object.keys(local).length) writeLocalFolders(root, local);
+    const next = movedSettingsText(text, before, after);
+    JSON.parse(next);
+    commitMigration(root, {
+      settings: next,
+      rewrite: (log) => portableText(log, pairs),
+      changes: storedFolders(before).map((f, i) => ({ f, to: storedFolders(after)[i] }))
+        .filter(({ f, to }) => f.path !== (to?.path ?? ''))
+        .map(({ f, to }) => ({ file: 'playout.json', path: `/folders/${labelOf(f, root)}`, before: portableText(f.path, pairs), after: to?.path ?? 'kept on this Mac' })),
+      at,
+    });
+    return { moved: true, local: Object.keys(local) };
+  });
+}
