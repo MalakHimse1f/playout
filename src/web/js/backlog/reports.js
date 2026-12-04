@@ -159,7 +159,7 @@ function card(ctx, item, report, { quote = true } = {}) {
     h('p.rp-said', report.happened),
     report.fix ? h('p.rp-fix', h('span', 'Suggested'), report.fix) : null,
     report.stale ? h('p.rp-old', 'Written against an earlier version of the spec. The line may have changed since.') : null,
-    !at ? h('p.rp-old', 'No line of this work order reads like it now. Keep it, or correct the line by hand.') : null,
+    !at ? h('p.rp-old', 'No line of this work order reads like it now. It may have been changed already.') : null,
     how === 'correct' && !engineer(ctx) ? h('p.rp-old', 'Engineering corrects this line.') : null,
     h('div.rp-act',
       h('button.btn.sm', { type: 'button', onclick: () => reject(ctx, report) }, 'Keep the line'),

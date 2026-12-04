@@ -46,6 +46,8 @@ Wanted:
 
 Accept when: "the avatar and title bar shrink on scroll", written as a comment on a profile screen, is answered plainly, reaches the agent that builds that screen, appears in no other order and holds nothing up.
 
+Status, 2026-12-03: built. A comment on a screen or part goes to an agent that redraws it in place. What a drawing cannot show becomes a note in the person's words, under "Notes for what you build" in only the orders that build that screen or part, and in the brief. Notes count in the spec version and block nothing. Lean orders keep them.
+
 ## 1. Lean work orders
 
 Where we are, from the 12 work orders of measured attempt 7 (branch `attempts`):
@@ -67,6 +69,8 @@ Wanted:
 - Estimates, ready checks, who confirmed what and why options were set aside stay with people.
 
 Accept when: the same record is built from today's orders and from lean ones by the same agent, more than once each, and the lean ones are no worse on orders completed, stops, screens matching their drawings and code simplicity, with less time and fewer tokens.
+
+Status, 2026-12-03: built, not yet proved. Every point under "Wanted" is how orders are written now. On the habit tracker demo, the 11 orders went from 59,526 to 17,390 characters, and repeated lines from 59% to 19%. Before and after orders, side by side: [research/lean-orders.md](research/lean-orders.md). The owner chose not to run the A/B build this round, so the acceptance test above is still open. Planning guidance now asks for observable "done" lines, but Playout still prints a "how" line if a planner writes one.
 
 ## 2. Correcting a spec after it leaves Playout
 
@@ -90,3 +94,11 @@ Wanted:
 - A correction that is true of the project is remembered, so the next spec does not repeat the mistake.
 
 Accept when: an agent in a plain repository reports a line that cannot work, a person corrects it in Playout, the history shows both versions and the reason, and only the affected orders change.
+
+Status, 2026-12-03: built, and passes on the habit tracker demo. Tried in the app: a report about a "Done when" line of the delete-habit order was corrected, and only that order reopened.
+
+- An exported order ends with a short block to copy into `.playout/reports/`. `playout report` writes the same file. Neither needs Playout running. The `/playout` skill says how.
+- The report shows in the Backlog on its line, and in the slice summary. Engineering corrects a work order line directly. A line from a scenario goes to its decision as a comment. A line about a drawing goes to its screen or part as a comment. Anyone can keep the line, with a reason.
+- A correction is a new spec version with a "Changes" list in the spec, and the version before stays readable. Only the order the line is in reopens, and its next agent reads "Changed since you last saw it". A corrected project rule tells every order not yet built and reopens none.
+- The owner can mark a correction true of the whole project. It is added to `.playout/AGENTS.md` under "Learned from builds".
+- Not covered yet: a report written on another machine reaches Playout only if `.playout/reports/` is shared, for example committed. A report whose line cannot be found is shown at the top of its order, and can only be kept, with a reason.
