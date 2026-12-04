@@ -262,6 +262,7 @@ function trackJob(job, data, settings) {
 let stream = null;     // { key, stop }
 const timers = {};     // what → the timer gathering events that arrive together
 const lastReply = {};  // what → the text of the reply last applied, so an unchanged one paints nothing
+let liveFeatureRequest = 0;
 
 /** Fetches `what` again ('feature', 'project' or 'projects') and applies it when calm. `by` is who changed it. */
 function liveRefresh(what, by) {
@@ -473,13 +474,24 @@ export const actions = {
   async refreshFeature({ live = false, by } = {}) {
     const p = state.project?.id, f = state.feature?.id;
     if (!p || !f) return;
+    const request = live ? ++liveFeatureRequest : null;
+    const observed = state.feature.fingerprint;
     try {
       const reply = await api.feature(p, f);
-      if (state.feature?.id !== f) return;
-      if (!changed('feature', reply) && live) return;
-      useDeviceKits(reply.deviceKits);
-      (live ? keepPlace : (fn) => fn())(() => set((s) => ({ feature: { ...s.feature, record: reply.record, fingerprint: reply.fingerprint ?? R.recordFingerprint(reply.record), log: reply.log ?? s.feature.log, files: reply.files ?? s.feature.files, componentKit: reply.componentKit, deviceKits: reply.deviceKits, surfaceKits: reply.surfaceKits, layoutComponents: reply.layoutComponents, kitProblem: reply.kitProblem }, view: derive(reply.record, { ...settingsOf(s), layoutComponents: reply.layoutComponents, surfaceKits: reply.surfaceKits }) })));
-      if (live && fromElsewhere(by)) updatedNote(by);
+      const fingerprint = reply.fingerprint ?? R.recordFingerprint(reply.record);
+      const apply = () => {
+        if (state.project?.id !== p || state.feature?.id !== f || (live && request !== liveFeatureRequest)) return;
+        if (live && state.feature.fingerprint !== observed && state.feature.fingerprint !== fingerprint) {
+          liveRefresh('feature', by);
+          return;
+        }
+        if (!changed('feature', reply) && live) return;
+        useDeviceKits(reply.deviceKits);
+        set((s) => ({ feature: { ...s.feature, record: reply.record, fingerprint, log: reply.log ?? s.feature.log, files: reply.files ?? s.feature.files, componentKit: reply.componentKit, deviceKits: reply.deviceKits, surfaceKits: reply.surfaceKits, layoutComponents: reply.layoutComponents, kitProblem: reply.kitProblem }, view: derive(reply.record, { ...settingsOf(s), layoutComponents: reply.layoutComponents, surfaceKits: reply.surfaceKits }) }));
+        if (live && fromElsewhere(by)) updatedNote(by);
+      };
+      if (live) whenCalm(`feature-reply:${p}/${f}`, () => keepPlace(apply));
+      else apply();
     } catch (error) {
       console.warn('refresh failed:', sentence(error));
     }

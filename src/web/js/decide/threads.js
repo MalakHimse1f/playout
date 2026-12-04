@@ -63,6 +63,7 @@ export async function compose(actions, { on, about, kind = 'question', placehold
 // ---------- the thread in the inspector ----------
 
 const drafts = new Map();
+const replyDrafts = new Map();
 const draftKey = (frame, id) => `${frame.projectId}/${frame.featureId}/${id}`;
 
 export const draftingOn = (frame, record, decisionId) => threadsOfDecision(record, decisionId)
@@ -207,14 +208,25 @@ export function subjectLine(comment, look) {
 }
 
 function replyBox(ctx, comment) {
-  const ta = h('textarea.ta', { attrs: { rows: 2, 'aria-label': 'Reply', placeholder: 'Reply' } });
+  const key = `reply/${draftKey(ctx.frame, comment.id)}`;
+  const ta = h('textarea.ta', { value: replyDrafts.get(key) ?? '', data: { k: key }, attrs: { rows: 2, 'aria-label': 'Reply', placeholder: 'Reply' } });
+  ta.addEventListener('input', () => {
+    if (ta.value) replyDrafts.set(key, ta.value);
+    else replyDrafts.delete(key);
+  });
   const send = async () => {
-    const text = ta.value.trim();
+    const typed = ta.value;
+    const text = typed.trim();
     if (!text) { ta.focus(); return; }
+    if (btn.classList.contains('busy')) return;
     btn.classList.add('busy');
     const ok = await ctx.actions.applyOp('reply', comment.id, text);
     btn.classList.remove('busy');
-    if (ok) ta.value = '';
+    if (ok && replyDrafts.get(key) === typed) {
+      replyDrafts.delete(key);
+      const field = document.querySelector(`textarea[data-k="${CSS.escape(key)}"]`);
+      if (field?.value === typed) field.value = '';
+    }
   };
   ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(); } });
   const btn = h('button.btn.sm', { type: 'button', onclick: send }, 'Reply');
