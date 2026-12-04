@@ -10,6 +10,8 @@ const status = document.querySelector('#nextLabel');
 const play = document.querySelector('#play');
 const back = document.querySelector('#back');
 const next = document.querySelector('#next');
+const zoom = document.querySelector('#zoom');
+let actualSize = false;
 let page = model.screens[0].id;
 let pose = model.poses[0].key;
 let last = [];
@@ -65,6 +67,7 @@ function show(id, remember = true) {
 }
 function fit() {
   if (!shown) return;
+  if (actualSize) { frame.style.fontSize = model.em + 'px'; return; }
   const style = getComputedStyle(stage);
   const width = stage.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
   const height = stage.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
@@ -72,6 +75,14 @@ function fit() {
   frame.style.fontSize = size + 'px';
 }
 new ResizeObserver(fit).observe(stage);
+zoom.onclick = () => {
+  actualSize = !actualSize;
+  stage.classList.toggle('actual-size', actualSize);
+  stage.tabIndex = actualSize ? 0 : -1;
+  zoom.textContent = actualSize ? 'Fit to window' : 'Actual size';
+  if (!actualSize) stage.scrollTo(0, 0);
+  fit();
+};
 
 function usePart(event) {
   const part = event.target.closest('[data-wf-tap]');

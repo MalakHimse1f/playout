@@ -586,7 +586,7 @@
                 {
                   "t": "text",
                   "id": "report-condition",
-                  "v": "A fallen branch blocks the trail near the creek crossing."
+                  "v": "Fallen branch by the creek."
                 },
                 {
                   "t": "text",
@@ -658,7 +658,7 @@
                         {
                           "t": "text",
                           "id": "share-condition",
-                          "v": "A fallen branch blocks the trail near the creek crossing."
+                          "v": "Fallen branch by the creek."
                         }
                       ]
                     },
@@ -740,7 +740,7 @@
                         {
                           "t": "text",
                           "id": "share-condition",
-                          "v": "A fallen branch blocks the trail near the creek crossing."
+                          "v": "Fallen branch by the creek."
                         }
                       ]
                     },
@@ -875,7 +875,7 @@
         "report": {
           "id": "juniper-ridge",
           "trail_name": "Juniper Ridge",
-          "condition": "A fallen branch blocks the trail near the creek crossing.",
+          "condition": "Fallen branch by the creek.",
           "condition_preview": "A fallen branch blocks the trail…"
         }
       },
@@ -1150,7 +1150,7 @@
                   {
                     "t": "text",
                     "id": "report-condition",
-                    "v": "A fallen branch blocks the trail near the creek crossing."
+                    "v": "Fallen branch by the creek."
                   },
                   {
                     "t": "button",
@@ -1269,7 +1269,7 @@
                         {
                           "t": "text",
                           "id": "share-condition",
-                          "v": "A fallen branch blocks the trail near the creek crossing."
+                          "v": "Fallen branch by the creek."
                         }
                       ]
                     },
@@ -1333,7 +1333,7 @@
                         {
                           "t": "text",
                           "id": "share-condition",
-                          "v": "A fallen branch blocks the trail near the creek crossing."
+                          "v": "Fallen branch by the creek."
                         }
                       ]
                     },
@@ -1581,7 +1581,7 @@
                     "t": "field",
                     "id": "trail-condition",
                     "label": "Condition",
-                    "value": "A fallen branch blocks the trail near the creek crossing."
+                    "value": "Fallen branch by the creek."
                   },
                   {
                     "t": "text",
@@ -1642,7 +1642,7 @@
                         {
                           "t": "text",
                           "id": "share-condition",
-                          "v": "A fallen branch blocks the trail near the creek crossing."
+                          "v": "Fallen branch by the creek."
                         }
                       ]
                     },
@@ -1678,18 +1678,18 @@
       "flows": [
         {
           "from": "new-report",
-          "action": "Select Save after filling both fields and the report saves.",
+          "action": "Save a filled sample report",
           "to": "report",
           "part": "save-report"
         },
         {
           "from": "new-report",
-          "action": "Select Save with either field blank.",
+          "action": "Try saving with a blank field",
           "to": "missing-report-fields"
         },
         {
           "from": "new-report",
-          "action": "Select Save with both fields filled and the save fails.",
+          "action": "Simulate a failed save",
           "to": "report-save-failed"
         },
         {
@@ -1797,7 +1797,7 @@
         },
         {
           "from": "missing-report-fields",
-          "action": "Select Save after filling both fields and the report saves.",
+          "action": "Save a filled sample report",
           "to": "report",
           "part": "save-report"
         },

@@ -88,13 +88,13 @@ export function renderPrototype(record, project) {
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="playout-revision" content="${revision}">
 <meta http-equiv="Content-Security-Policy" content="${PROTOTYPE_CSP.split('; ').slice(1).join('; ')}">
-<title>${title} · Prototype</title><style>${style}
+<title>${title} · ${revision}</title><style>${style}
 :root{--prototype-accent:${accent};--prototype-text:${textColor(accent)};--prototype-surface:${surface}}</style></head>
 <body><header><div><p>Concept prototype · ${revision}</p><h1>${title}</h1></div><div class="toolbar">
 <select id="screens" aria-label="Screen"></select><select id="poses" aria-label="Device and pose"></select>
-<select id="journeys" aria-label="Journey"></select><button id="next" type="button">Step</button><button id="play" type="button">Play</button></div></header>
+<select id="journeys" aria-label="Journey"></select><button id="zoom" type="button">Actual size</button><button id="next" type="button">Step</button><button id="play" type="button">Play</button></div></header>
 <main aria-label="Device preview"><div id="frame"></div></main>
-<footer><div class="toolbar"><button id="back" type="button">Back</button><span id="nextLabel" role="status"></span></div>
+<footer><div class="toolbar"><button id="back" type="button">Back</button><span id="nextLabel" role="status"></span><span id="fixtureNote">Sample data</span></div>
 <div id="actions" aria-label="Actions on this screen"></div></footer>
 <script id="model" type="application/json">${model}</script><script>${player}</script></body></html>`;
 }
