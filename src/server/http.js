@@ -30,7 +30,7 @@ import { projectSizing } from './sizing.js';
 import { machineFolders, visitorJson } from './mask.js';
 import { conceptOf } from '../core/concept.js';
 import { PREVIOUS_PROTOTYPE_FILE, PROTOTYPE_CSP, PROTOTYPE_FILE, prototypeRevision } from './prototype.js';
-import { createFeature, exportOutputs, priceOwnFirst, runPipeline, stagesBetween } from './pipeline.js';
+import { createFeature, exportOutputs, priceOwnFirst, rebuildOutputs, runPipeline, stagesBetween } from './pipeline.js';
 import { RESEARCH_MODE, buildPrompt, catalogFor } from './prompt.js';
 import { estimateOwnAnswers } from './estimate.js';
 import { runChecks } from './review.js';
@@ -180,13 +180,13 @@ function projectDetail(dir, receipt) {
     const record = readRecord(dir, id);
     return { id, title, size: record.brief?.size, mode: R.briefMode(record), origin: R.briefOrigin(record), step: stepOf(record), updated };
   });
-  const { name, settings, projectMd, teamMd, repoAgentsMd, revision } = project;
+  const { name, settings, projectMd, teamMd, repoAgentsMd, revision, absent, moveProblem } = project;
   // Each code folder: its label, where it is, whether it is there, and its own AGENTS.md.
   const folders = project.folders.map(({ label, path: where, dir: full, agentsMd }) => ({ label, path: where, dir: full, found: isFolder(full), agentsMd }));
   const hasRepo = folders.some((f) => f.found);
   const canExplore = Boolean(workspace(project, { sources: true }));
   const sizing = projectSizing(dir);
-  return { id: projectId(dir), dir, name, settings, projectMd, teamMd, repoAgentsMd, folders, hasRepo, canExplore, templates: listTemplates(dir), features, sizing, revision, deviceKits: deviceKitsFor(project), ...(receipt ? { receipt } : {}) };
+  return { id: projectId(dir), dir, name, settings, projectMd, teamMd, repoAgentsMd, folders, hasRepo, canExplore, templates: listTemplates(dir), features, sizing, revision, deviceKits: deviceKitsFor(project), absent, ...(moveProblem ? { moveProblem } : {}), ...(receipt ? { receipt } : {}) };
 }
 
 /** A built-in template, a file the project has, or one of those about to be written (`proposed`). */
@@ -1293,7 +1293,9 @@ function createApp({ share, deps }) {
 
     async addProject({ body }) {
       const { dir, outcome } = await newProject(body, detect);
-      return { ...projectDetail(dir), outcome };
+      // A project that is there already, such as a fresh clone: outputs missing from it are rebuilt from its records.
+      const rebuilt = outcome === 'created' ? [] : await rebuildOutputs(dir, deps);
+      return { ...projectDetail(dir), outcome, rebuilt };
     },
 
     async example() {

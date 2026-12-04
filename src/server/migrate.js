@@ -149,7 +149,9 @@ function replaceVerified(changes) {
   const done = [];
   try {
     for (const { file, text } of changes) {
-      JSON.parse(text.split('\n').find((l) => l.trim()) ?? '{}'); // a JSON file, or a log whose lines are JSON
+      // A JSON file, or a log whose every line is JSON: what does not read back as JSON is not written.
+      if (file.endsWith('.jsonl')) text.split('\n').filter((l) => l.trim()).forEach((l) => JSON.parse(l));
+      else JSON.parse(text);
       done.push({ file, old: fs.readFileSync(file) });
       writeFileAtomic(file, text);
       if (fs.readFileSync(file, 'utf8') !== text) throw new Error(`${file} did not read back as written`);

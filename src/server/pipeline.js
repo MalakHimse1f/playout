@@ -13,9 +13,9 @@ import { kitMetadata, kitReference, projectKitPins, resolveKit } from './compone
 import { drawPictures, folders, wiresKey, writeScreensManifest } from './review.js';
 import { readSpecKit } from './prompt.js';
 import { runSpecKit } from './speckit.js';
-import { RECORD_STAGES, actor, emit, routeFor, runStage, update, useCore } from './stage.js';
+import { RECORD_STAGES, actor, emit, openContext, routeFor, runStage, update, useCore } from './stage.js';
 import { estimateOwnAnswers } from './estimate.js';
-import { briefTitle, freeFeatureId, featureDir, readProject, readText, saveRecord, writeFileAtomic, writeJson } from './store.js';
+import { briefTitle, freeFeatureId, featureDir, listFeatures, readProject, readRecord, readText, saveRecord, writeFileAtomic, writeJson } from './store.js';
 
 // Registration seam so Wave 2/3 packages emit extra export files without editing pipeline.js.
 const EXPORT_HOOKS = new Map(); // id -> async ({ ctx, core, record, project, out }) => void
@@ -251,6 +251,23 @@ export async function runPipeline(ctx, { from, to, auto = false } = {}) {
     emit(ctx, 'note', 'export', `outputs were not written: ${error.message}`);
   }
   return result;
+}
+
+/**
+ * A fresh checkout (docs/REPOSITORY-FORMAT.md section 10): outputs rebuilt from the records where one is missing.
+ * The tracked outputs come with the repository, so mostly this writes the ones that stay local. Returns feature ids.
+ */
+export async function rebuildOutputs(dir, deps) {
+  const rebuilt = [];
+  for (const { id } of listFeatures(dir)) {
+    const record = readRecord(dir, id);
+    const out = path.join(featureDir(dir, id), 'out');
+    const wanted = [record.stage?.decisions && 'spec.md', record.stage?.decisions && 'slice.feature', record.stage?.plan && 'backlog.json'].filter(Boolean);
+    if (wanted.every((name) => fs.existsSync(path.join(out, name)))) continue;
+    await exportOutputs(openContext(dir, id, { deps }), { pictures: false });
+    rebuilt.push(id);
+  }
+  return rebuilt;
 }
 
 /** Renders everything the record allows so far into the feature's out/ folder. Returns that folder. */

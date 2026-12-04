@@ -73,12 +73,13 @@ export function declarationsOf(text) {
     }
   }
   let statuses = null, finished = null, customAnswers = false;
+  // Each declaration is the first sentence of its line; more prose may follow it on the same line.
   for (const line of section) {
-    const status = /^\s*[-*]\s+Status is one of (.+?)\.?\s*$/.exec(line);
+    const status = /^\s*[-*]\s+Status is one of ([^.]+?)(?:\.(?:\s|$)|\s*$)/.exec(line);
     if (status) statuses = listed(status[1]);
-    const done = /^\s*[-*]\s+(.+?) (?:are|is) finished\.?\s*$/.exec(line);
+    const done = /^\s*[-*]\s+([^.]+?) (?:are|is) finished(?:\.|\s*$)/.exec(line);
     if (done) finished = listed(done[1]);
-    if (/^\s*[-*]\s+Custom answers: Choice Other with Own answer\.?\s*$/.test(line)) customAnswers = true;
+    if (/^\s*[-*]\s+Custom answers: Choice Other with Own answer(?:\.|\s*$)/.test(line)) customAnswers = true;
   }
   return { statuses, finished, customAnswers };
 }
@@ -304,7 +305,8 @@ export function parseDecision(text, name = '') {
       else outcome = 'unrecognized';
     }
   }
-  if (hasConflictMarkers(text) || !title) outcome = 'invalid';
+  // Conflict markers, or a file whose title names another D-NN, are shown read only, never answered.
+  if (hasConflictMarkers(text) || !title || (wanted && title[1] !== `D-${wanted}`)) outcome = 'invalid';
   return { id: title?.[1] ?? (wanted ? `D-${wanted}` : null), title: title?.[2] ?? '', status, question, options, recommendation, answer, outcome, problems };
 }
 

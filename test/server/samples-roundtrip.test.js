@@ -1,0 +1,115 @@
+// PL-050's round trip: every sample and test project, in throwaway folders, is moved, saved, cloned fresh and
+// opened again, and nothing is lost (docs/REPOSITORY-FORMAT.md sections 5 and 10).
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { test } from 'node:test';
+
+import { PROJECT_GITATTRIBUTES, PROJECT_GITIGNORE, isTrackedProjectFile } from '../../src/core/project-files.js';
+import { exportOutputs, rebuildOutputs } from '../../src/server/pipeline.js';
+import { openContext } from '../../src/server/stage.js';
+import { addProject, listFeatures, readProject, readRecord, saveRecord, writeProjectFile } from '../../src/server/store.js';
+import { tempDir, useHome } from './helpers.js';
+
+const ROOT = fileURLToPath(new URL('../../', import.meta.url));
+const from = (rel) => path.join(ROOT, rel);
+const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'init.defaultBranch=main', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+
+const RECORDS = ['samples/trail-notes/record.json', 'test/core/fixtures/habit-record.json', 'test/core/fixtures/legacy-v1-handoff.json'];
+const PROJECTS = [
+  { name: 'habit-tracker sample', files: { 'PROJECT.md': 'samples/habit-tracker/project/PROJECT.md', 'AGENTS.md': 'samples/habit-tracker/project/AGENTS.md', 'playout.json': 'samples/habit-tracker/project/playout.json' } },
+  { name: 'habit test project', files: { 'playout.json': 'test/core/fixtures/habit-project.json' } },
+];
+
+function hashTree(root) {
+  const out = {};
+  const walk = (rel) => {
+    for (const entry of fs.readdirSync(path.join(root, rel), { withFileTypes: true })) {
+      const next = rel ? `${rel}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) walk(next);
+      else out[next] = `${createHash('sha256').update(fs.readFileSync(path.join(root, next))).digest('hex')} ${fs.statSync(path.join(root, next)).mtimeMs}`;
+    }
+  };
+  walk('');
+  return out;
+}
+
+/** What a person sees of a record: everything but the times a save moves. */
+const content = ({ updated: _, ...rest }) => rest;
+
+for (const sample of PROJECTS) {
+  test(`round trip: ${sample.name} with every sample record moves, saves, clones fresh and opens the same`, async (t) => {
+    useHome(t);
+    const dir = path.join(tempDir(t), 'project');
+    const dot = path.join(dir, '.playout');
+    fs.mkdirSync(dot, { recursive: true });
+    for (const [name, source] of Object.entries(sample.files)) fs.copyFileSync(from(source), path.join(dot, name));
+    if (!sample.files['PROJECT.md']) fs.writeFileSync(path.join(dot, 'PROJECT.md'), '# Habits\n');
+    if (!sample.files['AGENTS.md']) fs.writeFileSync(path.join(dot, 'AGENTS.md'), 'Given, When, Then.\n');
+    for (const source of RECORDS) {
+      const record = JSON.parse(fs.readFileSync(from(source), 'utf8'));
+      // Two fixtures share an id: the copy of the second gets one of its own, as a second feature would.
+      if (fs.existsSync(path.join(dot, 'features', record.id))) record.id = `${record.id}-2`;
+      fs.mkdirSync(path.join(dot, 'features', record.id), { recursive: true });
+      fs.writeFileSync(path.join(dot, 'features', record.id, 'record.json'), `${JSON.stringify(record, null, 2)}\n`);
+      fs.writeFileSync(path.join(dot, 'features', record.id, 'log.jsonl'), `${JSON.stringify({ at: record.created, by: 'playout', seat: 'agent', op: 'example', args: {} })}\n`);
+    }
+    const ids = listFeatures(dir).map((f) => f.id);
+    assert.equal(ids.length, RECORDS.length);
+    const before = Object.fromEntries(ids.map((id) => [id, readRecord(dir, id)]));
+    const settingsBefore = JSON.parse(fs.readFileSync(path.join(dot, 'playout.json'), 'utf8'));
+    assert.equal(settingsBefore.v, 1);
+
+    // Moved: version 2, and every record reads the same.
+    addProject(dir);
+    const moved = JSON.parse(fs.readFileSync(path.join(dot, 'playout.json'), 'utf8'));
+    assert.deepEqual({ ...moved, v: 1 }, settingsBefore, 'only "v" changed: these settings name no full path');
+    assert.equal(moved.v, 2);
+    for (const id of ids) assert.deepEqual(readRecord(dir, id), before[id], `${id} reads the same after the move`);
+    const afterMove = hashTree(dot);
+    readProject(dir);
+    assert.deepEqual(hashTree(dot), afterMove, 'opening it again changes nothing');
+
+    // Saved: outputs written, a record and the project prose saved the usual way.
+    for (const id of ids) await exportOutputs(openContext(dir, id), { pictures: false });
+    const first = ids[0];
+    saveRecord(dir, { ...readRecord(dir, first), updated: new Date().toISOString() }, { at: new Date().toISOString(), by: 'Lane', seat: 'lead', op: 'touch', args: {} });
+    writeProjectFile(dir, 'PROJECT.md', `${fs.readFileSync(path.join(dot, 'PROJECT.md'), 'utf8')}\nSaved once more.\n`);
+    const outputs = Object.fromEntries(ids.flatMap((id) => ['spec.md', 'slice.feature', 'backlog.json'].map((name) => [`${id}/${name}`, path.join(dot, 'features', id, 'out', name)]))
+      .filter(([, file]) => fs.existsSync(file)).map(([key, file]) => [key, fs.readFileSync(file, 'utf8')]));
+    assert.ok(Object.keys(outputs).length >= 2, 'the decided samples have specs');
+
+    // Committed with the offered ignore file, cloned fresh, and opened with an empty Playout home.
+    fs.writeFileSync(path.join(dot, '.gitignore'), PROJECT_GITIGNORE);
+    fs.writeFileSync(path.join(dot, '.gitattributes'), PROJECT_GITATTRIBUTES);
+    git(dir, 'init', '-q');
+    git(dir, 'add', '-A');
+    git(dir, 'commit', '-q', '-m', 'throwaway');
+    for (const file of git(dir, 'ls-files').trim().split('\n')) {
+      assert.ok(isTrackedProjectFile(file.replace(/^\.playout\//, '')), `${file} is tracked by the format`);
+      assert.ok(!fs.readFileSync(path.join(dir, file), 'utf8').includes(dir), `${file} names the machine folder`);
+    }
+    const clone = path.join(tempDir(t), 'clone');
+    git(path.dirname(clone), 'clone', '-q', dir, clone);
+    const home = process.env.PLAYOUT_HOME;
+    process.env.PLAYOUT_HOME = tempDir(t);
+    try {
+      for (const id of ids) fs.rmSync(path.join(clone, '.playout', 'features', id, 'out'), { recursive: true, force: true });
+      addProject(clone);
+      const rebuilt = await rebuildOutputs(clone);
+      assert.ok(rebuilt.length >= 2);
+      for (const id of ids) assert.deepEqual(content(readRecord(clone, id)), content(readRecord(dir, id)), `${id} reads the same in the clone`);
+      for (const [key, text] of Object.entries(outputs)) {
+        const [id, name] = key.split('/');
+        assert.equal(fs.readFileSync(path.join(clone, '.playout', 'features', id, 'out', name), 'utf8'), text, `${key} rebuilt as it was`);
+      }
+      assert.equal(fs.readFileSync(path.join(clone, '.playout', 'PROJECT.md'), 'utf8'), fs.readFileSync(path.join(dot, 'PROJECT.md'), 'utf8'));
+      assert.deepEqual(readProject(clone).absent, []);
+    } finally {
+      process.env.PLAYOUT_HOME = home;
+    }
+  });
+}

@@ -60,12 +60,14 @@ export function folderRules(project) {
  */
 export function settingsFolderProblem(root, settings, { known = [], full = false, mustExist = false } = {}) {
   if (settings.folders !== undefined && !Array.isArray(settings.folders)) return '"folders" is a list of { "label", "path" }';
-  if (Array.isArray(settings.folders) && settings.folders.some((f) => f === null || typeof f !== 'object' || typeof f.label !== 'string' || typeof f.path !== 'string')) {
+  // A folder attached on another Mac has no path here until it is attached again.
+  let detached = [];
+  try { detached = detachedFolders(root, JSON.parse(fs.readFileSync(path.join(root, '.playout', 'playout.json'), 'utf8'))); } catch { /* a new project */ }
+  const pathless = (f) => f.path === undefined && detached.includes(f.label);
+  if (Array.isArray(settings.folders) && settings.folders.some((f) => f === null || typeof f !== 'object' || typeof f.label !== 'string' || (typeof f.path !== 'string' && !pathless(f)))) {
     return '"folders" is a list of { "label", "path" }';
   }
   const stored = storedFolders(settings);
-  let detached = [];
-  try { detached = detachedFolders(root, JSON.parse(fs.readFileSync(path.join(root, '.playout', 'playout.json'), 'utf8'))); } catch { /* a new project */ }
   const first = folderProblems(Array.isArray(settings.folders) ? stored : [], { full, detached })[0];
   if (first) return first.text;
   const list = foldersOf(root, settings);

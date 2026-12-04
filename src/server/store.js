@@ -310,7 +310,13 @@ export function readProject(dir) {
   recoverTransactions(root);
   const settingsFile = path.join(dotDir(root), 'playout.json');
   if (!fs.existsSync(settingsFile)) throw new Error(`${root} is not a Playout project. Run: playout init "${root}"`);
-  migrateProject(root);
+  let moveProblem = null;
+  try {
+    migrateProject(root);
+  } catch (error) {
+    // Every file is as it was: the project opens as version 1 and the move is tried again next time.
+    moveProblem = `The project's files could not be moved to version 2: ${error.message}`;
+  }
   const stored = readJson(settingsFile);
   // Playout works with full folder paths: those only this Mac knows come back from local.json.
   const settings = withTemplate(root, joinFolders(root, stored));
@@ -331,6 +337,7 @@ export function readProject(dir) {
     repoAgentsMd: folders[0]?.agentsMd ?? null,
     // Local-only files a fresh checkout does not have: reported as absent, not as errors.
     absent,
+    ...(moveProblem ? { moveProblem } : {}),
   };
 }
 

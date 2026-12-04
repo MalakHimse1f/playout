@@ -75,16 +75,20 @@ function readDecisions(folder, id) {
   const dir = path.join(itemDir(folder, id), 'decisions');
   let names = [];
   try { names = fs.readdirSync(dir).filter((n) => n.endsWith('.md')).sort(); } catch { /* none */ }
-  const seen = new Map();
-  return names.map((name) => {
+  const list = names.map((name) => {
     const file = readRevised(path.join(dir, name));
     const parsed = parseDecision(file.text, name);
     if (!decisionNumber(name)) parsed.problems.push(`${name} is not named D-NN.md`);
-    const twice = seen.has(parsed.id);
-    seen.set(parsed.id, name);
-    if (twice) { parsed.problems.push(`${parsed.id} is used by two files`); parsed.outcome = 'invalid'; }
     return { name, revision: file.revision, text: file.text, ...parsed };
   });
+  // Two files that say the same D-NN: neither is taken for the real one.
+  for (const d of list) {
+    if (d.id && list.filter((x) => x.id === d.id).length > 1) {
+      d.problems.push(`${d.id} is used by two files`);
+      d.outcome = 'invalid';
+    }
+  }
+  return list;
 }
 
 /** Which feature links each item of this folder's backlog: Map of item ID → feature id. */
@@ -180,9 +184,13 @@ export function answerItemDecision(projectDir, repo, id, d, { base, choice, own,
     const parsed = backlog && parseBacklog(backlog.text);
     const row = parsed?.rows.find((r) => r.id === id);
     if (!row) fail(404, `${id} is not in ${folder.label}'s BACKLOG.md.`);
+    if (parsed.conflict) fail(409, `${folder.label}'s BACKLOG.md has Git conflict markers. Resolve them first.`, { reason: 'conflict' });
+    if (parsed.rows.filter((r) => r.id === id).length > 1) fail(409, `${id} is listed twice in ${folder.label}'s BACKLOG.md. Fix the file first.`, { reason: 'conflict' });
     const file = decisionFile(folder, id, d);
     const now = readRevised(file);
     if (!now) fail(404, `${id} has no decision ${d}.`);
+    const listed = readDecisions(folder, id).find((x) => x.name === `${d}.md`);
+    if (listed.outcome === 'invalid') fail(409, `${d} cannot be answered until it is fixed: ${listed.problems.join('; ')}.`, { reason: 'conflict', current: { text: now.text, revision: now.revision } });
     if (now.revision !== base) fail(409, STALE_MESSAGE, { reason: 'stale', current: { text: now.text, revision: now.revision, ...parseDecision(now.text, `${d}.md`) }, draft });
     let next;
     try { next = answerDecision(now.text, { choice, own: own ?? undefined, note: note ?? undefined, date }, { customAnswers: parsed.declarations.customAnswers }); } catch (error) { refused(error, draft); }

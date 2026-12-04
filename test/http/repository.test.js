@@ -1,0 +1,180 @@
+// The repository format through the web server (docs/REPOSITORY-FORMAT.md, PL-050): two writers on one throwaway
+// repository, outside edits seen live, a fresh clone with an empty Playout home, and what Git is offered to track.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+
+import { isTrackedProjectFile } from '../../src/core/project-files.js';
+import { liveHttpPackage } from '../../src/server/live.js';
+import { repositoryHttpPackage } from '../../src/server/repository.js';
+import { readRecord } from '../../src/server/store.js';
+import { tempDir, write } from '../server/helpers.js';
+import { call, join, listen, serve, world, VISITOR_ADDRESS } from './helpers.test.js';
+
+const packages = [liveHttpPackage, repositoryHttpPackage];
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const remote = VISITOR_ADDRESS;
+
+const OPEN = (title) => `# D-01: ${title}\n\nStatus: Open\n\n## Question\n${title}?\n\n## Options\n- A: Weekly. One chart a week.\n- B: Monthly\n\nRecommendation: A. Coaches plan by week.\n\n## Answer\n`;
+const BACKLOG = [
+  '# Backlog', '', '## How this works', '',
+  '- Status is one of Queued, In progress, Needs decision, Done, Installed, Deployed.',
+  '- Done, Installed and Deployed are finished.',
+  '- Custom answers: Choice Other with Own answer.',
+  '', '| ID | Title | Type | Status |', '| --- | --- | --- | --- |',
+  '| [SS-040](work/SS-040/) | Coach charts | Enhancement | Needs decision |',
+  '| [SS-042](work/SS-042/) | Streak badge | Bug | Queued |', '',
+].join('\n');
+const backlogFiles = {
+  'BACKLOG.md': BACKLOG,
+  'work/SS-040/item.md': '# SS-040: Coach charts\n\nEnhancement\n',
+  'work/SS-040/decisions/D-01.md': OPEN('Which chart first'),
+  'work/SS-042/item.md': '# SS-042: Streak badge\n\nBug\n',
+};
+
+const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'init.defaultBranch=main', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+
+test('desktop and phone each save; the other hears it; a write based on an older version is refused', async (t) => {
+  const { server, p, dir } = await world(t, { share: true, files: backlogFiles, deps: { packages } });
+  const phone = await join(server, { name: 'Mira', seat: 'product' });
+  const desktop = listen(t, server, `?project=${p}`);
+  const onPhone = listen(t, server, `?project=${p}`, { remote, cookie: phone });
+  await Promise.all([desktop.opened, onPhone.opened]);
+  await wait(300);
+
+  const seen = (await call(server, 'GET', `/api/projects/${p}/backlog`, { remote, cookie: phone })).json;
+  assert.deepEqual(seen.rows.map((r) => [r.id, r.status, r.decisions.map((d) => d.outcome)]), [['SS-040', 'Needs decision', ['open']], ['SS-042', 'Queued', []]]);
+  const item = (await call(server, 'GET', `/api/projects/${p}/backlog/SS-040`)).json;
+  const base = item.decisions[0].revision;
+
+  // The phone answers first, in its own words; the desktop, still on the older version, is refused.
+  const own = 'B\nwith the date each number was made';
+  const answered = await call(server, 'POST', `/api/projects/${p}/backlog/SS-040/decisions/D-01`, { remote, cookie: phone, body: { base, choice: 'Other', own } });
+  assert.equal(answered.status, 200, answered.text);
+  assert.deepEqual(answered.json.status, { changed: true, from: 'Needs decision', to: 'Queued' });
+  const late = await call(server, 'POST', `/api/projects/${p}/backlog/SS-040/decisions/D-01`, { body: { base, choice: 'A' } });
+  assert.equal(late.status, 409);
+  assert.equal(late.json.error, 'This changed. Review the latest version.');
+  assert.equal(late.json.current.answer.own, own, 'the first answer is shown');
+  assert.deepEqual(late.json.draft, { choice: 'A' }, 'the desktop keeps its unsaved answer');
+  await desktop.until((events) => events.find((e) => e.event === 'backlog'), 'the desktop hears the phone');
+
+  // The desktop moves the other item; the phone hears it. A status write from an older value is refused.
+  const moved = await call(server, 'POST', `/api/projects/${p}/backlog/SS-042/status`, { body: { from: 'Queued', to: 'In progress' } });
+  assert.equal(moved.status, 200, moved.text);
+  await onPhone.until((events) => events.find((e) => e.event === 'backlog' && e.data.item === 'SS-042'), 'the phone hears the desktop');
+  const stale = await call(server, 'POST', `/api/projects/${p}/backlog/SS-042/status`, { remote, cookie: phone, body: { from: 'Queued', to: 'Done' } });
+  assert.equal(stale.status, 409);
+  assert.match(stale.json.error, /^This changed\. Review the latest version\./);
+  assert.match(fs.readFileSync(path.join(dir, 'BACKLOG.md'), 'utf8'), /\| \[SS-042\]\(work\/SS-042\/\) \| Streak badge \| Bug \| In progress \|/);
+});
+
+test('an edit made outside Playout shows within two seconds, without a reload', async (t) => {
+  const { server, p, dir } = await world(t, { files: backlogFiles, deps: { packages } });
+  const stream = listen(t, server, `?project=${p}`);
+  await stream.opened;
+  await wait(300);
+  for (const [what, change] of [
+    ['an agent edits a decision', () => fs.writeFileSync(path.join(dir, 'work/SS-040/decisions/D-01.md'), OPEN('Which chart first').replace('Status: Open', 'Status: Decided').concat('\nChoice: B\nDecided: 2026-12-04\n'))],
+    ['an editor edits the backlog', () => fs.writeFileSync(path.join(dir, 'BACKLOG.md'), BACKLOG.replace('| Bug | Queued |', '| Bug | Done |'))],
+    ['an agent adds an item folder', () => write(dir, { 'work/SS-043/item.md': '# SS-043: New\n\nBug\n' })],
+  ]) {
+    const before = stream.events.length;
+    const started = Date.now();
+    change();
+    await stream.until((events) => events.slice(before).find((e) => e.event === 'backlog'), what);
+    assert.ok(Date.now() - started < 2000, `${what}: seen in ${Date.now() - started} ms`);
+  }
+  const read = (await call(server, 'GET', `/api/projects/${p}/backlog`)).json;
+  assert.deepEqual(read.rows.map((r) => [r.id, r.status, r.decisions.map((d) => d.outcome)]), [['SS-040', 'Needs decision', ['option']], ['SS-042', 'Done', []]]);
+});
+
+/** Every file Git would commit under .playout/, and their text. */
+function trackedSet(dir) {
+  return git(dir, 'ls-files').trim().split('\n').filter((f) => f.startsWith('.playout/'))
+    .map((f) => ({ file: f.slice('.playout/'.length), text: fs.readFileSync(path.join(dir, f), 'utf8') }));
+}
+
+test('a project committed by the contract and cloned to a Mac with an empty Playout home restores as it was', async (t) => {
+  const { server, p, f, dir } = await world(t, { ready: true, files: backlogFiles, deps: { packages } });
+  // Local-only material a run leaves: raw replies, screenshots, a draft, a request ledger, historical build output.
+  write(path.join(dir, '.playout'), {
+    [`features/${f}/replies/stage-1.txt`]: `raw reply from ${dir}`, [`features/${f}/build-shots/home.png`]: 'png',
+    [`features/${f}/out/builds.json`]: JSON.stringify({ reply: `built in ${dir}` }), 'profile/interview-draft.json': '{}',
+    'playbook-invites.json': JSON.stringify({ token: 'sk-abcdefghijklmnopqrstu' }),
+  });
+  const offer = await call(server, 'GET', `/api/projects/${p}/tracking`);
+  assert.equal(offer.status, 200, offer.text);
+  assert.deepEqual(offer.json.files.map((x) => [x.file, x.present]), [['.playout/.gitignore', false], ['.playout/.gitattributes', false]], 'shown, not written');
+  assert.equal(fs.existsSync(path.join(dir, '.playout', '.gitignore')), false);
+  assert.equal((await call(server, 'POST', `/api/projects/${p}/tracking`, { body: {} })).status, 400, 'nothing without consent');
+  const accepted = await call(server, 'POST', `/api/projects/${p}/tracking`, { body: { consent: true } });
+  assert.deepEqual(accepted.json.files.map((x) => x.same), [true, true]);
+
+  const original = readRecord(dir, f);
+  const spec = fs.readFileSync(path.join(dir, '.playout', 'features', f, 'out', 'spec.md'), 'utf8');
+  git(dir, 'init', '-q');
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-q', '-m', 'throwaway');
+
+  // Nothing sensitive in the tracked set: no machine paths, no keys, no raw replies or screenshots, no local files.
+  const tracked = trackedSet(dir);
+  assert.ok(tracked.some((x) => x.file === `features/${f}/record.json`) && tracked.some((x) => x.file === `features/${f}/out/spec.md`));
+  for (const { file, text } of tracked) {
+    assert.ok(isTrackedProjectFile(file), `${file} is not a file the format tracks`);
+    for (const where of [dir, os.homedir(), process.env.PLAYOUT_HOME]) assert.ok(!text.includes(where), `${file} names ${where}`);
+    assert.doesNotMatch(text, /sk-[\w-]{16,}|-----BEGIN [^-]*PRIVATE KEY-----|Bearer \S+/, file);
+  }
+  await server.close();
+
+  // A new Mac: a clone somewhere else, and a Playout home with nothing in it.
+  const clone = path.join(tempDir(t), 'clone');
+  git(path.dirname(clone), 'clone', '-q', dir, clone);
+  const firstHome = process.env.PLAYOUT_HOME;
+  process.env.PLAYOUT_HOME = tempDir(t);
+  try {
+    assert.deepEqual(fs.readdirSync(process.env.PLAYOUT_HOME), []);
+    fs.rmSync(path.join(clone, '.playout', 'features', f, 'out', 'spec.md')); // a regenerable output to be rebuilt
+    const fresh = await serve(t, { deps: { packages, runAgent: () => { throw new Error('no agent runs on a restore'); } } });
+    const added = await call(fresh, 'POST', '/api/projects', { body: { name: 'Clone', dir: clone } });
+    assert.equal(added.status, 200, added.text);
+    assert.equal(added.json.outcome, 'opened an existing project');
+    assert.deepEqual(added.json.rebuilt, [f]);
+    assert.deepEqual(added.json.absent, [], 'nothing local-only is missing for a project whose folder is itself');
+    const id = added.json.id;
+    const restored = (await call(fresh, 'GET', `/api/projects/${id}/features/${f}`)).json.record;
+    for (const key of ['brief', 'stage', 'facts', 'choices', 'own', 'slice', 'thin', 'prices', 'orders', 'comments', 'runs']) {
+      assert.deepEqual(restored[key], original[key], `${key} reads the same`);
+    }
+    assert.equal(fs.readFileSync(path.join(clone, '.playout', 'features', f, 'out', 'spec.md'), 'utf8'), spec, 'rebuilt as it was');
+    const backlog = (await call(fresh, 'GET', `/api/projects/${id}/backlog`)).json;
+    assert.deepEqual(backlog.rows.map((r) => r.id), ['SS-040', 'SS-042']);
+    assert.equal(git(clone, 'status', '--porcelain', '--', '.playout').trim(), '', 'opening the clone changes no tracked file');
+  } finally {
+    process.env.PLAYOUT_HOME = firstHome;
+  }
+});
+
+test('a clone whose folder was attached by a full path elsewhere reports it as absent, not as an error', async (t) => {
+  const far = path.join(tempDir(t, 'far-'), 'nested', 'api'); // neither inside the project nor beside it
+  fs.mkdirSync(far, { recursive: true });
+  const { server, p, dir } = await world(t, { over: { repo: undefined, folders: [{ label: 'app', path: '.' }, { label: 'API', path: far }] }, deps: { packages } });
+  const first = (await call(server, 'GET', `/api/projects/${p}`)).json;
+  assert.deepEqual(first.folders.map((x) => [x.label, x.found]), [['app', true], ['API', true]]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, '.playout', 'playout.json'), 'utf8')).folders, [{ label: 'app', path: '.' }, { label: 'API' }]);
+  fs.rmSync(path.join(dir, '.playout', 'local.json'));
+  const detached = (await call(server, 'GET', `/api/projects/${p}`)).json;
+  assert.deepEqual(detached.absent.map((x) => x.label), ['API']);
+  assert.deepEqual(detached.folders.map((x) => x.label), ['app']);
+  // Settings still save while the folder waits to be attached again, and attaching it puts its path back in local.json.
+  const saved = await call(server, 'PUT', `/api/projects/${p}/files/playout.json`, { body: { text: JSON.stringify({ ...detached.settings, name: 'Renamed' }) } });
+  assert.equal(saved.status, 200, saved.text);
+  const settings = { ...saved.json.settings, folders: [{ label: 'app', path: '.' }, { label: 'API', path: far }] };
+  const attached = await call(server, 'PUT', `/api/projects/${p}/files/playout.json`, { body: { text: JSON.stringify(settings) } });
+  assert.equal(attached.status, 200, attached.text);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, '.playout', 'local.json'), 'utf8')).folders, { API: far });
+  assert.ok(!fs.readFileSync(path.join(dir, '.playout', 'playout.json'), 'utf8').includes(far));
+});
