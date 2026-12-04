@@ -80,7 +80,8 @@ export default {
       projectId: p, featureId: f, state, actions,
       onChange: () => {
         const now = live.get();
-        const sig = now ? JSON.stringify([now.id, [...now.orders], now.checks.map((c) => [c.name, c.state]), now.doing]) : 'none';
+        const sig = now ? JSON.stringify([now.id, [...now.orders], now.checks.map((c) => [c.name, c.state]), now.doing,
+          [...(now.agents ?? [])], now.stopping, now.save?.phase, now.save?.branch, now.save?.commits?.length]) : 'none';
         if (sig !== liveSig) { liveSig = sig; paint(); } else if (now) list.tick(now);
       },
       onEnd: () => { files.sync(state.get(), { force: true }); paint(); },
@@ -133,7 +134,13 @@ export default {
     function pick(id) {
       const item = model?.byId.get(id);
       if (!item) return;
-      if (picked.has(id)) picked.delete(id);
+      const added = !picked.has(id) && buildSet(model, [...picked]).added.some((x) => x.id === id);
+      if (added) {
+        // An order that comes first is unselected with whatever picked order waits for it.
+        const needing = [...picked].filter((p) => model.byId.get(p)?.unbuiltBefore.includes(id));
+        for (const p of needing) picked.delete(p);
+        toast(`${needing.map((p) => model.byId.get(p).key).join(', ')} ${needing.length === 1 ? 'waits' : 'wait'} for ${item.key}, so ${needing.length === 1 ? 'it is' : 'they are'} unselected too.`, { quiet: true });
+      } else if (picked.has(id)) picked.delete(id);
       else {
         const why = live.get() ? 'A build is running.' : gates(state.get(), null).build?.text ?? whyNotBuild(model, item);
         if (why) { toast(why, { quiet: true }); return; }
@@ -148,8 +155,8 @@ export default {
       if (why) { toast(why.text, { quiet: true }); return; }
       if (!model) return;
       const what = set ?? openOrders(model);
-      await confirmBuild(s, model, what, ids, async () => {
-        const started = await live.build(ids);
+      await confirmBuild(s, model, what, ids, actions, async (crew) => {
+        const started = await live.build(ids, crew);
         if (started) {
           picked.clear();
           strip.reset();
@@ -403,7 +410,7 @@ export default {
       return {
         record: s.view.record, settings: s.project.settings, viewId, group, selected, picked,
         pickedSet: buildSet(model, [...picked]),
-        live: now, last: live.last(), preview,
+        live: now, last: live.last(), preview, providers: s.providers,
         canBuild: now ? isOwner(s.me) : !gates(s, null).build,
         onStop: () => live.stop(),
         onDismiss: () => { live.dismiss(); render(); },

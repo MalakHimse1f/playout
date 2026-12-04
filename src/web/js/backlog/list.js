@@ -1,9 +1,20 @@
 // The backlog page: the slice as the parent item, the running or last build, the plan strip, one row per
 // work order in groups, then what needs no build work and slice 2. A page, not a canvas.
 
-import { clear, clock, enter, flip, h, icon, menu, plural } from '../ui.js';
+import { agentWords, harnessMark, modelName } from '../assist/agent.js';
+import { providerName } from '../steps/common.js';
+import { clear, clock, enter, flip, h, icon, menu, plural, toast } from '../ui.js';
 import { GROUPINGS, STATES, VIEWS, amount, groupsOf, num, unitShort, unitWord, viewById, viewCount, whyNotBuild } from './model.js';
-import { checkWords } from './progress.js';
+import { checkWords, cleanupSteps, cleanupWords } from './progress.js';
+
+/** The agent on a work order, as a small chip: its mark and its model, the rest in the tooltip. */
+export function agentChip(agent, providers, { live = false } = {}) {
+  if (!agent?.provider) return null;
+  const p = providers?.find((x) => x.id === agent.provider);
+  const name = agent.model ? modelName(p, agent.model) : providerName(p ?? { id: agent.provider });
+  return h(`span.bl-agent${live ? '.live' : ''}`, { title: `${agentWords(agent, providers)}${agent.use ? `, for ${agent.use}` : ''}` },
+    harnessMark(agent.provider), h('span', name), live ? h('i.bl-agent-dot', { attrs: { 'aria-hidden': 'true' } }) : null);
+}
 
 /** The round mark of a state, drawn in CSS from data-s. */
 export const glyph = (state) => h('i.bl-g', { data: { s: state }, title: STATES[state]?.name ?? state, attrs: { 'aria-label': STATES[state]?.name ?? state, role: 'img' } });
@@ -80,13 +91,19 @@ export function backlogList({ onOpen, onPick, onGroup, onView, onClearPick, onBu
     const u = unitShort(ctx.settings);
     const tags = [];
     if (ctx.preview?.get(item.id)) tags.push(h(`span.tag.bl-pre`, { data: { p: ctx.preview.get(item.id) } }, ctx.preview.get(item.id) === 'merged' ? 'merged' : 'in flight'));
-    if (item.state === 'inflight') tags.push(h('span.tag.ink.bl-flying', 'in flight'));
+    const working = ctx.live?.kind === 'build' && item.state === 'inflight';
+    if (working && ctx.live.stopping) tags.push(h('span.tag.bl-warn-tag', 'cleaning up'));
+    else if (working) tags.push(agentChip(ctx.live.agents?.get(item.id), ctx.providers, { live: true }) ?? h('span.tag.ink.bl-flying', 'in flight'));
+    else if (item.state === 'inflight') tags.push(h('span.tag.ink.bl-flying', 'in flight'));
+    const comesFirst = ctx.pickedSet?.added.some((x) => x.id === item.id);
+    if (comesFirst) tags.push(h('span.tag.bl-warn-tag', { title: 'Selected because a work order you picked waits for it' }, 'comes first'));
     if (item.state === 'queued') tags.push(h('span.tag', 'in this build'));
     if (item.state === 'failed') tags.push(h('span.tag.ink', 'stopped'));
     if (item.state === 'question') tags.push(h('span.tag.bl-q', 'question'));
     if (item.state === 'held') tags.push(h('span.tag.ink', 'held'));
     if (item.comments.length) tags.push(h('span.tag.ink', { title: item.comments.map((c) => `${c.author}: ${c.text}`).join('\n') }, item.comments.length > 1 ? `${item.comments.length} open comments` : 'open comment'));
-    tags.push(item.person ? h('span.tag.ink', { title: item.personBecause }, 'person first') : h('span.tag', 'agent-ready'));
+    if (item.person) tags.push(h('span.tag.ink', { title: item.personBecause }, 'person first'));
+    else if (!comesFirst && !working && item.state !== 'queued') tags.push(h('span.tag', 'agent-ready'));
     if (item.order.kind === 'enabling') tags.push(h('span.tag', { title: 'A foundation several scenarios need' }, 'enabling'));
     if (item.scenario?.standIn) tags.push(h('span.tag', { title: 'Ships a thinner option for now' }, 'stand-in'));
 
@@ -102,13 +119,15 @@ export function backlogList({ onOpen, onPick, onGroup, onView, onClearPick, onBu
     const shown = blockers.slice(0, blockers.length > 3 ? 2 : 3);
     const waitTitle = blockers.map((b) => `${model.byId.get(b.id).key}: ${b.file ? `both change ${b.file}` : 'must be done first'}`).join('\n');
     const pickable = !ctx.live && ctx.canBuild && !whyNotBuild(model, item);
+    const added = ctx.pickedSet?.added.some((x) => x.id === item.id);
+    const checked = ctx.picked.has(item.id) || added;
     return [
       h('button.bl-ck', {
         type: 'button', disabled: !pickable, tabIndex: -1,
-        attrs: { 'aria-label': `Select ${item.key} for a build`, 'aria-pressed': String(ctx.picked.has(item.id)) },
-        title: pickable ? 'Select for a build (X)' : '',
+        attrs: { 'aria-label': added ? `${item.key} comes first: unselect it and what waits for it` : `Select ${item.key} for a build`, 'aria-pressed': String(checked) },
+        title: !pickable ? '' : added ? 'Comes first, because a work order you picked waits for it' : 'Select for a build (X)',
         onclick: (e) => { e.stopPropagation(); onPick(item.id); },
-      }, h(`i.box${ctx.picked.has(item.id) ? '.on' : ''}`)),
+      }, h(`i.box${checked ? '.on' : ''}${added ? '.warn' : ''}`)),
       glyph(item.state),
       h('span.bl-id', { title: item.id }, item.key),
       h('span.bl-t', h('b', { title: item.order.title }, item.order.title), under),
@@ -207,6 +226,16 @@ export function backlogList({ onOpen, onPick, onGroup, onView, onClearPick, onBu
         el.dataset.state = item.state;
         el.classList.toggle('on', ctx.selected === item.id);
         el.classList.toggle('picked', ctx.picked.has(item.id));
+        const added = ctx.pickedSet?.added.findIndex((x) => x.id === item.id) ?? -1;
+        const wasAdded = el.classList.contains('added');
+        el.classList.toggle('added', added >= 0);
+        if (added >= 0 && !wasAdded) {
+          // Each order that has to come first lights up in turn, from the first of the plan down.
+          el.style.setProperty('--k', String(added));
+          el.classList.remove('arrive');
+          void el.offsetWidth;
+          el.classList.add('arrive');
+        } else if (added < 0) el.classList.remove('arrive');
         el.setAttribute('aria-label', `${item.key} ${item.order.title}, ${STATES[item.state].name.toLowerCase()}`);
         refill(el, rowParts(item, model, ctx));
         next.push(el);
@@ -240,26 +269,70 @@ export function backlogList({ onOpen, onPick, onGroup, onView, onClearPick, onBu
 
   // ---------- the running or last job, above the plan ----------
   let bannerKey = '';
+
+  /** Who is working on what right now: one lane per agent, its model and its work order. */
+  function lanes(model, live, providers) {
+    const working = [...live.orders].filter(([, state]) => state === 'inflight').map(([id]) => model.byId.get(id)).filter(Boolean);
+    if (!working.length) return null;
+    return h('div.bl-lanes', { attrs: { role: 'list', 'aria-label': 'Agents at work' } }, working.map((item, i) => h('div.bl-lane', { attrs: { role: 'listitem' }, style: { '--i': i } },
+      agentChip(live.agents?.get(item.id), providers, { live: true }) ?? h('span.bl-agent.live', icon('agent'), h('span', 'Agent'), h('i.bl-agent-dot')),
+      h('span.bl-lane-arrow', { attrs: { 'aria-hidden': 'true' } }),
+      h('b', item.key), h('span', { title: item.order.title }, item.order.title))));
+  }
+
+  /** The clean-up after a stop, as steps that tick off one after another. */
+  function cleanupList(live, { ended = false, result } = {}) {
+    const git = result ? result.cleanup?.git !== false : live?.save?.start?.git !== false;
+    const steps = cleanupSteps(live?.save, { git, ended });
+    return h('ol.bl-clean', steps.map((step, i) => h(`li.${step.state}`, { style: { '--i': i } },
+      h('i.bl-clean-m', { attrs: { 'aria-hidden': 'true' } }, step.state === 'done' ? icon('ok') : null),
+      h('div', h('b', step.name), h('span', step.id === 'save' && live?.save?.branch ? `On the branch ${live.save.branch}` : step.hint)))));
+  }
+
   function paintBanner(model, ctx) {
     const { live, last } = ctx;
     if (live) {
       const build = live.kind === 'build';
-      const running = [...live.orders].filter(([, s]) => s === 'inflight').map(([id]) => model.byId.get(id)?.key).filter(Boolean);
+      if (build && live.stopping) {
+        const key = `stop|${live.id}|${live.save?.phase}|${live.save?.branch ?? ''}`;
+        if (key !== bannerKey) {
+          const fresh = !bannerKey.startsWith(`stop|${live.id}|`);
+          bannerKey = key;
+          const el = h('div.bl-banner.run.bl-cleaning', { attrs: { role: 'status', 'aria-live': 'polite' } },
+            h('div.bl-banner-top',
+              h('i.job-dot'),
+              h('div.bl-banner-t', h('b', 'Cleaning up'), h('span', 'The build was stopped. Nothing is lost: unfinished work is saved before any file is put back.'), h('code.bl-line')),
+              h('span.bl-clock'),
+              h('button.btn.sm', { type: 'button', disabled: true }, 'Stopping')),
+            cleanupList(live),
+            h('div.meter.run', h('i')));
+          banner.replaceChildren(el);
+          if (fresh) enter(el, { y: -6 });
+        }
+        tick(live);
+        return;
+      }
+      const working = [...live.orders].filter(([, s]) => s === 'inflight').length;
       const facts = build
-        ? [running.length ? `${running.join(' and ')} in flight` : 'Starting', live.batches ? `step ${live.batch || live.batches} of ${live.batches}` : null, live.total ? `${live.finished} of ${live.total} finished` : null]
+        ? [live.doing === 'lead' ? 'The lead is choosing who builds what' : working ? `${plural(working, 'agent')} working${live.atOnce ? `, up to ${live.atOnce} at once` : ''}` : 'Starting',
+          live.batches ? `step ${live.batch || live.batches} of ${live.batches}` : null, live.total ? `${live.finished} of ${live.total} finished` : null,
+          live.save?.commits?.length ? `${plural(live.save.commits.length, 'commit')} so far` : null]
         : [live.checks.length ? live.checks.map((c) => `${c.name} ${c.state.replace('_', ' ')}`).join(', ') : live.doing ? null : 'Starting', { compare: 'comparing with the wireframes', reviewer: 'a reviewing agent is reading', fix: 'one build call is fixing the findings' }[live.doing]];
-      const key = `live|${live.id}|${facts.join()}`;
+      const who = build ? [...live.orders].filter(([, s]) => s === 'inflight').map(([id]) => `${id}:${JSON.stringify(live.agents?.get(id) ?? null)}`).join() : '';
+      const key = `live|${live.id}|${facts.join()}|${who}`;
       if (key !== bannerKey) {
         const fresh = !bannerKey.startsWith(`live|${live.id}|`);
         bannerKey = key;
         const el = h('div.bl-banner.run', { attrs: { role: 'status' } },
-          h('i.job-dot'),
-          h('div.bl-banner-t',
-            h('b', build ? 'Building' : 'Reviewing'),
-            h('span', facts.filter(Boolean).join(' · ')),
-            h('code.bl-line')),
-          h('span.bl-clock'),
-          ctx.canBuild ? h('button.btn.sm', { type: 'button', onclick: ctx.onStop }, icon('stop'), 'Stop') : null,
+          h('div.bl-banner-top',
+            h('i.job-dot'),
+            h('div.bl-banner-t',
+              h('b', build ? 'Building' : 'Reviewing'),
+              h('span', facts.filter(Boolean).join(' · ')),
+              h('code.bl-line')),
+            h('span.bl-clock'),
+            ctx.canBuild ? h('button.btn.sm', { type: 'button', onclick: ctx.onStop, title: 'Agents end, unfinished work is saved on a branch, and files go back to the last commit' }, icon('stop'), 'Stop') : null),
+          build ? lanes(model, live, ctx.providers) : null,
           h(`div.meter${build && live.total ? '' : '.run'}`, h('i', { style: { '--v': build && live.total ? Math.max(0.02, live.finished / live.total) : 0 } })));
         banner.replaceChildren(el);
         if (fresh) enter(el, { y: -6 });
@@ -275,15 +348,19 @@ export function backlogList({ onOpen, onPick, onGroup, onView, onClearPick, onBu
     const r = last.result;
     const name = (id) => model.byId.get(id)?.key ?? id;
     const took = last.started && last.ended ? clock(Date.parse(last.ended) - Date.parse(last.started)) : null;
+    const commits = r?.git?.commits ?? [];
+    const committed = commits.length ? `${plural(commits.length, 'commit')} on ${r.git.branch ?? 'the branch'}. Nothing was pushed.` : null;
     let title, text;
-    if (last.state === 'stopped') [title, text] = build ? ['Build stopped', 'Stopped before it finished. What an agent had already changed in the repository stays.'] : ['Review stopped', 'Nothing further started. The last result is unchanged.'];
+    if (last.state === 'stopped') [title, text] = build ? [r?.cleanup?.git ? 'Build stopped and cleaned up' : 'Build stopped', cleanupWords(r, name)] : ['Review stopped', 'Nothing further started. The last result is unchanged.'];
     else if (build) {
       const asked = (r?.stopped?.orders ?? []).filter((id) => model.byId.get(id)?.stored === 'question');
       const people = (r?.skipped ?? []).filter((id) => !r.held?.includes(id));
       title = last.state === 'done' ? 'Build finished' : asked.length ? 'Build stopped at a question' : 'Build stopped';
       text = [
         r ? `${plural(r.built.length, 'work order')} built${r.built.length ? `: ${r.built.map(name).join(', ')}` : ''}.` : null,
+        committed,
         asked.length ? `${asked.map(name).join(', ')} asked a question.` : r?.stopped ? `Not finished: ${r.stopped.why}` : null,
+        r?.stopped && r.git ? 'That step’s changes are uncommitted in the working tree, for you to look at.' : null,
         people.length ? `Left for a person, or waiting on one: ${people.map(name).join(', ')}.` : null,
         r?.held?.length ? `Held, or waiting on a held order: ${r.held.map(name).join(', ')}.` : null,
         !r ? last.error : null,
@@ -292,14 +369,27 @@ export function backlogList({ onOpen, onPick, onGroup, onView, onClearPick, onBu
       title = last.state === 'done' ? 'Review finished' : 'Review failed';
       text = last.state === 'done' ? `Checks: ${checkWords(r?.checks)}. The app was held against the wireframes.` : last.error;
     }
+    const branch = build && last.state === 'stopped' ? r?.cleanup?.branch : null;
     const el = h(`div.bl-banner.end${last.state === 'done' ? '' : '.bad'}`, { attrs: { role: 'status' } },
-      h('div.bl-banner-t', h('b', title, took ? h('span.bl-took', ` in ${took}`) : null), h('span', { title: text }, text)),
-      h('div.bl-banner-acts',
-        build ? h('button.btn.sm', { type: 'button', onclick: () => onView('runs') }, 'What it cost') : null,
-        build && !ctx.last.result?.built?.length ? null : h('button.btn.sm', { type: 'button', onclick: () => onView('review') }, build ? 'Review it' : last.state === 'done' ? 'See the result' : 'Open Review'),
-        h('button.icon-btn', { type: 'button', attrs: { 'aria-label': 'Dismiss' }, onclick: ctx.onDismiss }, icon('x'))));
+      h('div.bl-banner-top',
+        h('div.bl-banner-t', h('b', title, took ? h('span.bl-took', ` in ${took}`) : null), h('span', { title: text }, text)),
+        h('div.bl-banner-acts',
+          branch ? h('button.btn.sm', { type: 'button', onclick: () => copyBranch(branch) }, 'Copy branch name') : null,
+          build ? h('button.btn.sm', { type: 'button', onclick: () => onView('runs') }, 'What it cost') : null,
+          build && !ctx.last.result?.built?.length ? null : h('button.btn.sm', { type: 'button', onclick: () => onView('review') }, build ? 'Review it' : last.state === 'done' ? 'See the result' : 'Open Review'),
+          h('button.icon-btn', { type: 'button', attrs: { 'aria-label': 'Dismiss' }, onclick: ctx.onDismiss }, icon('x')))),
+      build && last.state === 'stopped' && r?.cleanup ? cleanupList(null, { ended: true, result: r }) : null);
     banner.replaceChildren(el);
     enter(el, { y: -6 });
+  }
+
+  async function copyBranch(branch) {
+    try {
+      await navigator.clipboard.writeText(branch);
+      toast('Copied the branch name.');
+    } catch {
+      toast(`The branch is ${branch}.`, { quiet: true });
+    }
   }
 
   function tick(live) {
@@ -315,9 +405,16 @@ export function backlogList({ onOpen, onPick, onGroup, onView, onClearPick, onBu
     if (picks.hidden) return;
     const set = ctx.pickedSet;
     const days = set.orders.reduce((n, x) => n + x.order.est, 0);
+    const more = set.added.length;
+    picks.classList.toggle('warn', more > 0);
+    const keys = (list) => list.map((x) => x.key).join(', ');
     clear(picks,
-      h('div', h('b', `${ids.length} selected`),
-        h('span', `${set.added.length ? `plus ${set.added.map((x) => x.key).join(', ')} that ${set.added.length === 1 ? 'it waits' : 'they wait'} for · ` : ''}${amount(ctx.settings, days)} of work`)),
+      more ? h('i.bl-warn-m', { attrs: { 'aria-hidden': 'true' } }, '!') : null,
+      h('div',
+        h('b', more ? `Builds ${set.orders.length}, not ${ids.length}` : `${ids.length} selected`),
+        h('span', more
+          ? `${keys(set.added)} ${more === 1 ? 'comes' : 'come'} first: ${ids.length === 1 ? 'the order you picked waits' : 'what you picked waits'} for ${more === 1 ? 'it' : 'them'}. ${amount(ctx.settings, days)} of work in all.`
+          : `${amount(ctx.settings, days)} of work`)),
       h('button.btn.sm.quiet', { type: 'button', onclick: onClearPick }, 'Clear'),
       h('button.btn.sm.pri', { type: 'button', onclick: onBuildPicked, disabled: !set.orders.length }, `Build ${plural(set.orders.length, 'order')}`));
   }

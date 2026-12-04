@@ -8,8 +8,8 @@ import { clear, clock, compact, h, plural } from '../ui.js';
 import { copyText, kbd } from './commands.js';
 import { viewButton } from './list.js';
 
-const ORDER = [...STAGES, 'ask', 'draft', 'setup', 'build', 'fix', 'review'];
-const stageName = (s) => STAGE_NAMES[s] ?? (s === 'fix' ? 'Fix' : s);
+const ORDER = [...STAGES, 'ask', 'draft', 'setup', 'lead', 'build', 'fix', 'review'];
+const stageName = (s) => STAGE_NAMES[s] ?? ({ fix: 'Fix', lead: 'Lead' }[s] ?? s);
 
 /** 12806 → "12,806". */
 export const exact = (n) => Math.round(n || 0).toLocaleString('en-US');
@@ -87,7 +87,8 @@ const checkRuns = (metrics) => (Array.isArray(metrics) ? metrics.filter((m) => /
 function measures(ctx) {
   const runs = ctx.s.view.record.runs ?? [];
   const checks = checkRuns(ctx.files.metrics);
-  const build = runs.filter((r) => r.stage === 'build' || r.stage === 'fix');
+  // The lead's call that says who builds what is part of the build.
+  const build = runs.filter((r) => ['build', 'fix', 'lead'].includes(r.stage));
   const review = runs.filter((r) => r.stage === 'review');
   return {
     runs, checks, all: runTotals(runs), build: runTotals(build), review: runTotals(review),

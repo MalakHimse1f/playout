@@ -5,7 +5,8 @@ import { clear, compact, clock, dialog, h, icon, plural, prose, relTime, seatNam
 import { engineeringRefsForOrder } from '/core/engineering-refs.js';
 import { agentsState, flagName, providerName, targetName } from '../steps/common.js';
 import { buildsFor } from './files.js';
-import { checkCommands, isOwner, kbd } from './commands.js';
+import { agentWords } from '../assist/agent.js';
+import { checkCommands, isOwner, kbd, startingCrew } from './commands.js';
 import { STATES, amount, buildSet, num, openOrders, waitReason, whyNotBuild } from './model.js';
 import { glyph, keyChip } from './list.js';
 import { money, runTotals } from './runs.js';
@@ -80,12 +81,19 @@ export function setupSection(ctx, d) {
   const settings = s.project.settings;
   const commands = checkCommands(settings);
   const agent = agentsState(s.providers, settings, 'build');
+  // The crew last sent with a build is the one the next build starts from (the build dialog can change it).
+  const crew = settings.crew?.lead ? startingCrew(settings) : null;
+  const ready = (a) => !s.providers || s.providers.some((p) => p.id === a?.provider && p.available);
   const line = (ok, name, value) => h(`li${ok ? '.ok' : ''}`, h('i.agent-dot'), h('b', name), value);
   return sec(d, h('h4', 'What a build uses'),
     h('ul.bl-setup',
       line(s.project.hasRepo, 'Folder', s.project.hasRepo ? h('code', { title: s.project.dir }, settings.repo === '.' ? 'the project folder' : settings.repo) : h('span', 'none')),
       line(commands.length > 0, 'Checks', commands.length ? h('span', commands.map((c) => h('code', { title: c.name }, c.cmd))) : h('span', 'none')),
-      line(agent.ok, 'Agent', h('code', [agent.routed ? providerName(agent.routed) : agent.route.provider, agent.route.model, agent.route.effort].filter(Boolean).join(' · ')))),
+      crew
+        ? [line(ready(crew.lead), 'Lead', h('code', agentWords(crew.lead, s.providers))),
+          ...crew.builders.map((b, i) => line(ready(b), `Builder ${i + 1}`, h('span', h('code', agentWords(b, s.providers)), h('small.bl-setup-use', `for ${b.use}`)))),
+          line(true, 'At once', h('code', plural(crew.at_once, 'agent')))]
+        : line(agent.ok, 'Agent', h('code', [agent.routed ? providerName(agent.routed) : agent.route.provider, agent.route.model, agent.route.effort].filter(Boolean).join(' · ')))),
     !s.project.hasRepo || !commands.length ? h('p.bl-setup-note', 'A build needs a folder and check commands. ', h('a.lk', { href: `/p/${encodeURIComponent(s.project.id)}/settings` }, 'Project settings')) : null);
 }
 

@@ -6,8 +6,11 @@ export const CHECK_NAMES = { build: 'Build', test: 'Tests', screens: 'Screenshot
 /**
  * The job so far:
  * { steps: [[orderId]], left: [orderId], finished: Map(orderId → ok), step, inflight: [orderId], queued: [orderId],
- *   checks: [{ name, state, command, ms?, why? }], doing: null | { kind: 'check', name } | { kind: 'compare' | 'reviewer' } | { kind: 'fix', orders } }
+ *   checks: [{ name, state, command, ms?, why? }], doing: null | { kind: 'check', name } | { kind: 'compare' | 'reviewer' | 'lead' } | { kind: 'fix', orders },
+ *   agents: Map(orderId → { provider, model?, effort?, use? }), atOnce: number|null,
+ *   stopping: boolean, save: { start, commits: [], phase, branch?, files?, clean? } }
  * `steps` is empty until the build has said them. `step` is the one running: steps.length when all have ended.
+ * `save` follows docs/BUILD-RULES.md: how the build took the repository, what it committed, and how a stop cleaned up.
  */
 export function progressOf(events = []) {
   let steps = [];
@@ -16,9 +19,30 @@ export function progressOf(events = []) {
   let fixing = false;
   const finished = new Map();
   const checks = new Map();
+  const agents = new Map();
+  let atOnce = null;
+  let stopping = false;
+  const save = { start: null, commits: [], phase: null };
   for (const e of events) {
     const ended = e.type === 'usage';
-    if (e.build) ({ steps, left } = e.build);
+    if (e.build) {
+      ({ steps, left } = e.build);
+      for (const [id, agent] of Object.entries(e.build.agents ?? {})) agents.set(id, agent);
+      atOnce = e.build.at_once ?? atOnce;
+    }
+    if (e.agent && e.orders) for (const id of e.orders) agents.set(id, e.agent);
+    if (e.stopping) stopping = true;
+    if (e.lead) doing = ended ? null : { kind: 'lead' };
+    if (e.save) {
+      const { phase, ...about } = e.save;
+      if (phase === 'start') save.start = about;
+      else if (phase === 'commit') save.commits.push(about);
+      else {
+        save.phase = phase;
+        Object.assign(save, about);
+        if (phase === 'clean') save.clean = about;
+      }
+    }
     if (ended && e.stage === 'build') for (const id of e.orders ?? []) finished.set(id, e.entry?.ok !== false);
     if (e.check) {
       checks.set(e.check.name, e.check);
@@ -34,7 +58,7 @@ export function progressOf(events = []) {
   const at = steps.findIndex((ids) => ids.some((id) => !finished.has(id)));
   const step = at < 0 ? steps.length : at;
   return {
-    steps, left, finished, step, doing, checks: [...checks.values()],
+    steps, left, finished, step, doing, checks: [...checks.values()], agents, atOnce, stopping, save,
     inflight: (steps[step] ?? []).filter((id) => !finished.has(id)),
     queued: steps.slice(step + 1).flat(),
   };
@@ -54,6 +78,44 @@ export function checkWords(checks) {
   if (!t.total) return 'no checks ran';
   if (!t.failed && !t.notRun) return `${t.passed} of ${t.ran} passed`;
   return [t.passed ? `${t.passed} passed` : null, t.failed ? `${t.failed} failed` : null, t.notRun ? `${t.notRun} not run` : null].filter(Boolean).join(', ');
+}
+
+// ---------- a stop and its clean-up (docs/BUILD-RULES.md) ----------
+
+/** The steps of a clean-up after a stop, and which one is at hand: 'done', 'now' or 'next' for each. */
+export const CLEANUP_STEPS = [
+  { id: 'end', name: 'End the agents', hint: 'Each one is told to stop. Playout waits until it has exited.' },
+  { id: 'save', name: 'Save unfinished work', hint: 'The working tree as it is goes on a new branch.' },
+  { id: 'revert', name: 'Put files back', hint: 'Files the agents changed go back to the last commit.' },
+  { id: 'clean', name: 'Clean', hint: 'Your own changes are as you left them.' },
+];
+
+export function cleanupSteps(save, { git = save?.start?.git !== false, ended = false } = {}) {
+  const phase = ended ? 'clean' : save?.phase;
+  const at = phase === 'clean' ? 4 : phase === 'reverting' ? 2 : phase === 'saved' ? 2 : phase === 'saving' || phase === 'cleaning' ? 1 : 0;
+  return CLEANUP_STEPS.filter((s) => git || s.id === 'end' || s.id === 'clean')
+    .map((s) => {
+      const i = CLEANUP_STEPS.indexOf(s);
+      return { ...s, state: i < at ? 'done' : i === at ? 'now' : 'next' };
+    });
+}
+
+/**
+ * How a stopped build left the repository, in a sentence or two. `result` is the build's result (its `cleanup`
+ * and `git`); `keyOf` writes an order id as the Backlog does.
+ */
+export function cleanupWords(result, keyOf = (id) => id) {
+  const c = result?.cleanup;
+  const commits = result?.git?.commits ?? [];
+  const kept = commits.length ? `${commits.length === 1 ? 'One finished step stays' : `${commits.length} finished steps stay`} committed on ${result.git.branch ?? 'the branch'}. ` : '';
+  if (!c) return 'Stopped before it finished. What an agent had already changed in the repository stays.';
+  if (c.git === false) return 'Stopped. The folder is not under git, so what the agents changed stays as it is.';
+  if (c.failed) return `${kept}The clean-up did not finish: ${c.failed} Nothing was deleted that is not saved.`;
+  if (!c.branch) return `${kept}The agents had changed nothing since the last commit, so there was nothing to save or put back.`;
+  if (c.moved) return `${kept}The unfinished work is saved on the branch ${c.branch}. The branch moved during the build, so no file was put back.`;
+  const files = c.restored.length + c.removed.length;
+  const left = c.left?.length ? ` ${c.left.length} file(s) could not be put back: ${c.left.slice(0, 3).join(', ')}.` : '';
+  return `${kept}The unfinished work is saved on the branch ${c.branch}, and ${files === 1 ? 'the one file the agents changed is back as it was' : `the ${files} files the agents changed are back as they were`} at the last commit. Your own changes were not touched.${left}`;
 }
 
 // ---------- the job strip's words ----------
@@ -82,6 +144,10 @@ export function stripWords(job, reply, keyOf = (id) => id) {
 
   if (job.state === 'running') {
     const line = sentence(job.line || 'Working');
+    if (job.kind === 'build' && (job.stopping || p.stopping)) {
+      const now = cleanupSteps(p.save).find((s) => s.state === 'now');
+      return { title: 'Cleaning up', what: now?.name ?? '', agent: false, line: now?.hint ?? line };
+    }
     if (job.kind === 'build') {
       const at = p.steps.length ? p.inflight : job.request?.orders ?? [];
       return { title: kind, what: keys(at), agent: true, line };
@@ -112,7 +178,7 @@ export function stripWords(job, reply, keyOf = (id) => id) {
   const failed = job.state === 'failed';
   const name = kind ?? stageName(Object.keys(job.stages ?? {}).find((s) => job.stages[s] === 'failed') ?? job.stage);
   const stopped = {
-    build: 'Stopped. What an agent had already changed in the repository stays.',
+    build: cleanupWords(reply?.result, keyOf),
     review: 'Stopped. The last result is unchanged.',
   }[job.kind] ?? 'Stopped before it finished. Nothing it had not finished was kept.';
   const error = job.error || 'The agent stopped without saying why.';

@@ -16,6 +16,7 @@ export function liveJobs({ projectId, featureId, state, actions, onChange, onEnd
   let last = recall(LAST);                   // the outcome of the one that ended last
   let alive = true;
   const seen = new Set();                    // job ids already finished with
+  let stopAsked = null;                      // the job a person asked to stop, before the server says so
 
   /** The store's job changed, or more is known of the one followed. */
   function look() {
@@ -88,6 +89,11 @@ export function liveJobs({ projectId, featureId, state, actions, onChange, onEnd
           text: c.state === 'running' ? '' : c.state === 'not_run' ? 'not run' : `${c.state} in ${Math.round(c.ms / 1000)} s`,
         })),
         doing: p.doing?.kind ?? null,
+        // Which agent works on which order, how many may run at once, and how the repository is kept (docs/BUILD-RULES.md).
+        agents: p.agents,
+        atOnce: p.atOnce,
+        stopping: Boolean(job?.stopping || p.stopping || stopAsked === tracked.id),
+        save: p.save,
       };
     },
     last: () => last,
@@ -95,11 +101,13 @@ export function liveJobs({ projectId, featureId, state, actions, onChange, onEnd
     /** The store's job changed. */
     adopt: look,
 
-    /** Starts a build of `orders` (null: every open one). Returns true when it started. */
-    build: (orders) => startJob(() => api.build(projectId, featureId, orders ?? undefined)),
+    /** Starts a build of `orders` (null: every open one) with a crew. Returns true when it started. */
+    build: (orders, crew) => startJob(() => api.build(projectId, featureId, orders ?? undefined, crew ?? undefined)),
     review: () => startJob(() => api.review(projectId, featureId)),
     async stop() {
       if (!tracked) return;
+      stopAsked = tracked.id;
+      onChange();
       if (state.get().job?.id === tracked.id) return actions.stopJob();
       try { await api.stopJob(tracked.id); } catch (error) { toast(error.message, { quiet: true }); }
     },
