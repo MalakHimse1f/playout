@@ -167,8 +167,9 @@ export const jobId = (reply) => (typeof reply?.job === 'string' ? reply.job : re
 
 /**
  * Listens to the server-sent events of a project, or of one feature.
- * handlers: { job(data), record(data), presence(data), open(), lost() }.
- * Reconnects with a growing pause (0.5 s up to 10 s) whenever the stream drops. Returns a function that stops it.
+ * handlers: { hello(data), job(data), record(data), project(data), projects(data), presence(data), open(), lost() }.
+ * `lost` is called once the stream has been down for a moment. Reconnects with a growing pause (0.5 s up to 5 s)
+ * whenever the stream drops, and `open` is called on every connection. Returns a function that stops it.
  */
 export function events({ project, feature } = {}, handlers = {}) {
   const q = new URLSearchParams();
@@ -180,28 +181,30 @@ export function events({ project, feature } = {}, handlers = {}) {
   let pause = 500;
   let timer = null;
   let wasOpen = false;
+  let lostTimer = null;
 
   const parse = (e) => { try { return JSON.parse(e.data); } catch { return null; } };
   const connect = () => {
     if (stopped) return;
     source = new EventSource(url, { withCredentials: true });
-    source.addEventListener('open', () => { pause = 500; wasOpen = true; handlers.open?.(); });
-    for (const type of ['job', 'record', 'presence']) {
+    source.addEventListener('open', () => { pause = 500; wasOpen = true; clearTimeout(lostTimer); lostTimer = null; handlers.open?.(); });
+    for (const type of ['hello', 'job', 'record', 'project', 'projects', 'presence']) {
       source.addEventListener(type, (e) => { const data = parse(e); if (data) handlers[type]?.(data); });
     }
     source.addEventListener('error', () => {
+      // A short drop is not worth saying: only one that lasts a moment is lost.
+      if (wasOpen && !lostTimer) lostTimer = setTimeout(() => { lostTimer = null; if (wasOpen && source?.readyState !== EventSource.OPEN) { wasOpen = false; handlers.lost?.(); } }, 2500);
       // EventSource retries by itself while the server is up; when it gives up (closed), we take over.
       if (source.readyState !== EventSource.CLOSED) return;
       source.close();
-      if (wasOpen) { wasOpen = false; handlers.lost?.(); }
       if (stopped) return;
       timer = setTimeout(connect, pause);
-      pause = Math.min(pause * 2, 10000);
+      pause = Math.min(pause * 2, 5000);
     });
   };
   // A page left for another one may sit in the back/forward cache. It must not keep its stream open meanwhile:
   // a browser allows six connections to one host, and the seventh page would wait for them.
-  const hide = () => { clearTimeout(timer); source?.close(); source = null; };
+  const hide = () => { clearTimeout(timer); clearTimeout(lostTimer); lostTimer = null; source?.close(); source = null; };
   const show = (e) => { if (e.persisted && !stopped && !source) connect(); };
   addEventListener('pagehide', hide);
   addEventListener('pageshow', show);
@@ -209,6 +212,7 @@ export function events({ project, feature } = {}, handlers = {}) {
   return () => {
     stopped = true;
     clearTimeout(timer);
+    clearTimeout(lostTimer);
     source?.close();
     removeEventListener('pagehide', hide);
     removeEventListener('pageshow', show);

@@ -1,5 +1,6 @@
 // Home: every project Playout knows, and "New project".
 
+import { markChanged } from '../live.js';
 import { TEMPLATE_PATH } from '/core/validate.js';
 import { api } from '../api.js';
 import { actions, getState, select } from '../state.js';
@@ -82,7 +83,7 @@ export function mount(root, _params, { navigate }) {
     // Two projects with one name are told apart by their folder, which is always shown.
     repaint(list, h(`div.lst.hm-lst${list.dataset.rows ? '.still' : ''}`, { attrs: { role: 'table' } },
       h('div.lst-h', { attrs: { role: 'row' } }, ['Project', 'Ships to', 'Kit', 'Features', 'Last change'].map((t) => h('span', { attrs: { role: 'columnheader' } }, t))),
-      sorted.map((p, i) => h(`a.lst-r${p.error ? '.broken' : ''}`, { href: `/p/${encodeURIComponent(p.id)}`, data: { k: `p-${p.id}` }, style: { '--i': Math.min(i, 12) }, attrs: { role: 'row' } },
+      sorted.map((p, i) => h(`a.lst-r${p.error ? '.broken' : ''}`, { href: `/p/${encodeURIComponent(p.id)}`, data: { k: `p-${p.id}`, v: `${p.updated ?? ''}|${p.name}|${Array.isArray(p.features) ? p.features.length : p.features ?? 0}|${p.error ?? ''}` }, style: { '--i': Math.min(i, 12) }, attrs: { role: 'row' } },
         h('span.lst-t', h('strong', { title: p.name }, p.name), h('span', { title: p.dir ?? '' }, p.dir ? tailDir(p.dir) : 'No folder')),
         p.error
           ? h('span.hm-err', { title: p.error }, h('i.tag.ink', 'cannot be read'), h('span', p.error))
@@ -93,6 +94,7 @@ export function mount(root, _params, { navigate }) {
           ],
         h('span.lst-n', p.updated ? relTime(p.updated) : 'Never')))));
     list.dataset.rows = '1';
+    markChanged(list, '.lst-r');
   }
 
   return () => cleanups.forEach((fn) => fn());

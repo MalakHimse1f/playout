@@ -11,6 +11,7 @@ import { DV } from '../../../kits/devices/devices.js';
 import * as R from '/core/record.js';
 import { deviceName, featureTargets } from '/core/targets.js';
 import { api, ApiError, events, jobId } from './api.js';
+import { connection, keepPlace, reloadWhenCalm, updatedNote, whenCalm } from './live.js';
 import { toast } from './ui.js';
 
 /** The record stages in pipeline order, and the playbook step that turns each on (as in src/server/pipeline.js). */
@@ -255,34 +256,77 @@ function trackJob(job, data, settings) {
 
 // ---------- the event stream ----------
 
+// Live by default (docs/ARCHITECTURE.md): every page listens, home included. A change made elsewhere is fetched and
+// applied by itself when the person is not in the middle of something (live.js); after a drop the page catches up,
+// and a page opened on an older build of the app takes up the newer one.
 let stream = null;     // { key, stop }
-let refetchTimer = null;
+const timers = {};     // what → the timer gathering events that arrive together
+const lastReply = {};  // what → the text of the reply last applied, so an unchanged one paints nothing
+
+/** Fetches `what` again ('feature', 'project' or 'projects') and applies it when calm. `by` is who changed it. */
+function liveRefresh(what, by) {
+  clearTimeout(timers[what]);
+  timers[what] = setTimeout(() => whenCalm(what, () => {
+    if (what === 'feature') actions.refreshFeature({ live: true, by });
+    else if (what === 'project' && state.project) actions.openProject(state.project.id, { quiet: true, live: true, by });
+    else if (what === 'projects') actions.loadProjects({ live: true });
+  }), 120);
+}
+
+/** Whether a reply differs from the one last applied for `what`, and remembers it. */
+function changed(what, reply) {
+  const text = JSON.stringify(reply);
+  if (lastReply[what] === text) return false;
+  lastReply[what] = text;
+  return true;
+}
+
+const fromElsewhere = (by) => !by || by !== state.me?.name;
 
 function listen(project, feature) {
   const key = `${project ?? ''}/${feature ?? ''}`;
   if (stream?.key === key) return;
   stream?.stop();
   stream = null;
-  if (!project) { set({ conn: 'idle', people: [] }); return; }
+  if (!project) set({ people: [] });
+  let opened = false;
   const stop = events({ project, feature }, {
     open: () => {
       set({ conn: 'live' });
+      connection('back');
+      // Every connection after the first may have missed something: the server restarted, or the line dropped.
+      if (opened) actions.catchUp();
+      opened = true;
       actions.checkJob();
     },
-    lost: () => set({ conn: 'lost' }),
+    lost: () => { set({ conn: 'lost' }); connection('lost'); },
+    hello: (data) => {
+      if (data.build && state.me?.build && data.build !== state.me.build) reloadWhenCalm();
+    },
     record: (data) => {
       const f = state.feature;
-      if (!f || (data.feature && data.feature !== f.id)) return;
-      clearTimeout(refetchTimer);
-      refetchTimer = setTimeout(() => actions.refreshFeature(), 120);
+      if (!state.project) return;
+      if (!f) { liveRefresh('project', data.by); return; } // the project page lists every feature
+      if (data.feature && data.feature !== f.id) return;
+      liveRefresh('feature', data.by);
+    },
+    project: (data) => {
+      if (!state.project) return;
+      if (data.what?.includes('reports')) whenCalm('reports', () => keepPlace(() => dispatchEvent(new CustomEvent('playout:reports'))));
+      liveRefresh('project');
+      if (state.feature) liveRefresh('feature');
+    },
+    projects: () => {
+      if (!state.project && state.projects) liveRefresh('projects');
     },
     job: (data) => {
+      if (!project) return; // home hears every project's jobs, and shows none
       const f = state.feature;
       if (data.feature && f && data.feature !== f.id) return;
       const was = state.job;
       const job = trackJob(was, data, settingsOf(state));
       set({ job });
-      if (was?.state === 'running' && job.state !== 'running') actions.refreshFeature();
+      if (was?.state === 'running' && job.state !== 'running') liveRefresh('feature');
     },
     presence: (data) => {
       const me = state.me;
@@ -329,15 +373,18 @@ export const actions = {
     return saved;
   },
 
-  async loadProjects() {
-    setIn('loading', 'projects', true);
+  /** `live`: a change made elsewhere, applied keeping the person's place, and only when the list changed. */
+  async loadProjects({ live = false } = {}) {
+    if (!live) setIn('loading', 'projects', true);
     try {
       const projects = await api.projects();
-      set((s) => ({ projects, errors: { ...s.errors, projects: null } }));
+      if (!changed('projects', projects) && live) return;
+      const apply = () => set((s) => ({ projects, errors: { ...s.errors, projects: null } }));
+      if (live) { keepPlace(apply); updatedNote(); } else apply();
     } catch (error) {
       setIn('errors', 'projects', sentence(error));
     } finally {
-      setIn('loading', 'projects', false);
+      if (!live) setIn('loading', 'projects', false);
     }
   },
 
@@ -349,17 +396,21 @@ export const actions = {
   },
 
   /** Loads one project. Keeps the feature open only when it belongs to this project. */
-  async openProject(id, { quiet = false } = {}) {
+  async openProject(id, { quiet = false, live = false, by } = {}) {
     if (!quiet) setIn('loading', 'project', true);
     try {
       const project = { ...(await api.project(id)), id };
+      // A change made elsewhere that left the project as it was paints nothing.
+      if (!changed(`project ${id}`, project) && live && state.project?.id === id) return state.project;
+      if (live && state.project?.id !== id) return null;
       useDeviceKits(state.project?.id === id && state.feature?.record ? (state.feature.deviceKits ?? project.deviceKits) : project.deviceKits);
-      set((s) => ({
+      (live ? keepPlace : (fn) => fn())(() => set((s) => ({
         project,
         errors: { ...s.errors, project: null },
         ...(s.feature && s.project?.id !== id ? { feature: null, view: null, job: null } : {}),
         ...(s.feature?.record ? { view: derive(s.feature.record, { ...project.settings, ...(project.sizing?.samples ? { calibrationSamples: project.sizing.samples } : {}), ...(s.feature.layoutComponents ? { layoutComponents: s.feature.layoutComponents } : {}), surfaceKits: s.feature.surfaceKits }) } : {}),
-      }));
+      })));
+      if (live && !state.feature && fromElsewhere(by)) updatedNote(by);
       if (!state.feature) listen(id, null);
       return project;
     } catch (error) {
@@ -380,6 +431,7 @@ export const actions = {
     if (!state.project) { setIn('loading', 'feature', false); return null; }
     try {
       const reply = await api.feature(projectId, featureId);
+      changed('feature', reply);
       useDeviceKits(reply.deviceKits);
       const running = reply.jobs?.[0]; // one job per feature runs at a time
       set((s) => ({
@@ -414,17 +466,40 @@ export const actions = {
     set({ project: null, feature: null, view: null, job: null, people: [] });
   },
 
-  async refreshFeature() {
+  /**
+   * Reads the open feature again. `live`: a change made elsewhere (by `by`): applied keeping the person's place, with
+   * a short note, and only when something changed.
+   */
+  async refreshFeature({ live = false, by } = {}) {
     const p = state.project?.id, f = state.feature?.id;
     if (!p || !f) return;
     try {
       const reply = await api.feature(p, f);
       if (state.feature?.id !== f) return;
+      if (!changed('feature', reply) && live) return;
       useDeviceKits(reply.deviceKits);
-      set((s) => ({ feature: { ...s.feature, record: reply.record, fingerprint: reply.fingerprint ?? R.recordFingerprint(reply.record), log: reply.log ?? s.feature.log, files: reply.files ?? s.feature.files, componentKit: reply.componentKit, deviceKits: reply.deviceKits, surfaceKits: reply.surfaceKits, layoutComponents: reply.layoutComponents, kitProblem: reply.kitProblem }, view: derive(reply.record, { ...settingsOf(s), layoutComponents: reply.layoutComponents, surfaceKits: reply.surfaceKits }) }));
+      (live ? keepPlace : (fn) => fn())(() => set((s) => ({ feature: { ...s.feature, record: reply.record, fingerprint: reply.fingerprint ?? R.recordFingerprint(reply.record), log: reply.log ?? s.feature.log, files: reply.files ?? s.feature.files, componentKit: reply.componentKit, deviceKits: reply.deviceKits, surfaceKits: reply.surfaceKits, layoutComponents: reply.layoutComponents, kitProblem: reply.kitProblem }, view: derive(reply.record, { ...settingsOf(s), layoutComponents: reply.layoutComponents, surfaceKits: reply.surfaceKits }) })));
+      if (live && fromElsewhere(by)) updatedNote(by);
     } catch (error) {
       console.warn('refresh failed:', sentence(error));
     }
+  },
+
+  /**
+   * After the stream came back (Playout restarted, or the line dropped): whatever the page shows is read again,
+   * and a newer build of the app is taken up.
+   */
+  async catchUp() {
+    try {
+      const me = await api.me();
+      if (me?.build && state.me?.build && me.build !== state.me.build) reloadWhenCalm();
+      if (me) set({ me: { ...state.me, ...me, build: state.me?.build ?? me.build } });
+    } catch { /* the stream answered, so the next look will */ }
+    // The agents installed on this machine are looked for again when Playout starts.
+    api.providers().then((providers) => { if (JSON.stringify(providers) !== JSON.stringify(state.providers)) set({ providers }); }).catch(() => {});
+    if (state.feature) liveRefresh('feature');
+    if (state.project) liveRefresh('project');
+    else if (state.projects) liveRefresh('projects');
   },
 
   /** Asks about the job held as running: one that ended while no stream was connected says nothing more. */
