@@ -6,6 +6,7 @@ Last updated 2026-12-03.
 
 ## Now
 
+- [ ] Standard: every change shows on an open page by itself, with no reload (command line, project files, restarts and updates included; sidequest running).
 - [ ] After a build: automatic checks and review, a verdict with evidence for every scenario, and a limited fix loop (sidequest running).
 
 ## Prove with real agents
