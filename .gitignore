@@ -2,6 +2,7 @@ node_modules/
 .DS_Store
 *.log
 /data/
+/Playout.zip
 .tmp/
 DerivedData/
 build/

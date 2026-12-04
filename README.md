@@ -16,11 +16,11 @@ Playout is self-hosted. It runs on your machine and uses the agent tools you are
 
 ## Start
 
-```
-node bin/playout.js serve --open
-```
+1. Install Node 22 or later and sign in to your agent tool. For example, run `codex login` for Codex, or run `claude` and follow its sign-in prompts.
+2. Extract `Playout.zip`, or open your Playout checkout. On Windows, double-click **Start Playout.cmd**. On macOS, open **Start Playout.command**. You can also open a terminal in the Playout folder and run `node bin/playout.js serve --open` on any platform.
+3. Open `http://localhost:4747` if the browser does not open automatically. Choose **Design a concept** to start with an idea, or add a project that points to an existing codebase.
 
-This opens the app at `http://localhost:4747`. Make a project, write a brief, and follow the steps across the top: Brief, Research, Decide, Scope, Layout, Spec, Backlog.
+Keep the launcher window open while you work. To stop Playout, close it or press Ctrl+C. Run `node bin/playout.js providers` from the Playout folder to see which agents it found. After installing or signing in to an agent, restart Playout. If another program uses port 4747, run `node bin/playout.js serve --open --port 4777` and use the printed address.
 
 From a repository, with Claude Code, the skill does the same in one line: `/playout <what you want built>`. To install the skill, copy `skills/playout/` to `~/.claude/skills/playout/` and put this folder's path in `playout-dir.txt` beside `SKILL.md`.
 
@@ -96,7 +96,7 @@ Know what you are sharing:
 - Changing a project's settings, its two project files (`PROJECT.md`, `AGENTS.md`) and its set-up is yours alone too, whatever seat a visitor picks: a project's check commands are shell commands that run on your machine.
 - It is meant for people you trust on a network you trust. Do not put it on the open internet. If you tunnel it, anyone with the link and key is a visitor.
 
-To give the whole tool to someone else, give them this folder. They run it with their own sign-ins.
+To give someone their own copy, run `npm run package:portable` from a Playout checkout and share `Playout.zip` with them. The archive comes from the latest commit and contains the launchers and runtime. Each person uses their own agent sign-ins. Their project list lives in `~/.playout`, and each project's work lives in its `.playout/` directory, so they can install a newer copy in a separate folder and launch it there. For a prototype review, send the standalone HTML and matching spec from Spec.
 
 ## How agents are run
 
