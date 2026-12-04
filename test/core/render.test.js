@@ -27,6 +27,23 @@ function holdsEveryScenario(output, r) {
   }
 }
 
+test('source evidence names the exact mock and pose and travels into its work order', () => {
+  const r = record();
+  const [first, second] = r.stage.layout.screens;
+  const pose = first.states[0];
+  const key = `${pose.target}/${pose.state}`;
+  pose.based_on = 'example';
+  r.stage.ground.existing_screens = [{
+    id: 'example', name: 'Current habit form', layout: 'The toolbar sits above the form.',
+    footing: 'read', ref: 'HabitForm.swift:20', poses: [key],
+  }];
+  const spec = renderSpec(r, project());
+  assert.ok(spec.includes(`**${first.name} · ${key}**. Existing: Current habit form (read). The toolbar sits above the form. Source: HabitForm.swift:20.`));
+  assert.ok(spec.includes(`**${second.name} · ${key}**. No existing screen linked.`));
+  const linked = r.stage.plan.orders.find((order) => order.screens.includes(first.id));
+  assert.match(renderOrder(r, project(), linked.id), /Existing screen evidence[\s\S]*HabitForm\.swift:20/);
+});
+
 test('the template syntax', () => {
   const template = 'A {{name}}\n{{#items}}\n- {{.}} of {{name}}\n{{/items}}\n{{^none}}\nEmpty\n{{/none}}\n{{#deep.er}}yes{{/deep.er}}{{missing}}';
   assert.equal(fill(template, { name: 'list', items: ['a', 'b'], none: [], deep: { er: true } }), 'A list\n- a of list\n- b of list\nEmpty\nyes');

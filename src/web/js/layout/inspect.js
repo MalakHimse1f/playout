@@ -4,16 +4,21 @@
 
 import { DV } from '/kits/devices/devices.js';
 import { libraryComponent, placement, screenComponents } from '/core/library.js';
-import { existingScreen, shellLabel } from '/core/grounding.js';
+import { evidenceForPose, shellLabel } from '/core/grounding.js';
 import { platformOf } from '/core/layout-studio.js';
 import { disclosure, disclosureMark } from '../controls.js';
-import { clear, enter, footingTag, h, icon, plural } from '../ui.js';
+import { clear, enter, footingTag, h, icon, plural, toast } from '../ui.js';
 import { jump } from './jump.js';
 import { builtOf, fileUrl, gwt, partsOf, scenarioOf } from './model.js';
 import { pageOf } from './pages.js';
 import { poseSummary, shortLabel, wireForPose } from './poses.js';
 import { adaptation } from './studio.js';
 import { overKind } from './words.js';
+
+const copySource = async (ref) => {
+  try { await navigator.clipboard.writeText(ref); toast('Source location copied'); }
+  catch { toast('Select the source location to copy it.', { quiet: true }); }
+};
 
 const hostOf = (url) => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; } };
 
@@ -125,7 +130,7 @@ export function createInspector({ ctx, right, cellOf, onGo, onClear, onLight }) 
     const state = page?.states.find((s) => s.id === e.id);
     const { raw, under, wire } = wireForPose(data.layout, e, sel.target, sel.state);
     const pose = e.states.find(({ target, state }) => target === sel.target && state === sel.state);
-    const observed = existingScreen(data.view.record.stage.ground, pose?.based_on);
+    const { source: observed, available } = evidenceForPose(data.view.record.stage.ground, pose);
     const own = partsOf(data.layout, raw, platformOf(sel.target));
     const beneath = under ? partsOf(data.layout, wireForPose(data.layout, under, sel.target, sel.state).wire, platformOf(sel.target)).filter((p) => !own.some((o) => o.id === p.id)) : [];
     const built = builtOf(data.files, e.id, sel);
@@ -152,12 +157,18 @@ export function createInspector({ ctx, right, cellOf, onGo, onClear, onLight }) 
         const place = placement(id, sel.target, viewport.regions, data.layout.libraryKit);
         return h('li', h('span', h('b', libraryComponent(id).title), ` · ${place.caption}`));
       }))) : null,
+      observed ? h('div.sec',
+        h('h4', 'Existing screen evidence'),
+        h('p', h('b', observed.name), ' ', footingTag(observed.footing)),
+        observed.shell ? h('p', shellLabel(observed.shell)) : null,
+        h('p', observed.layout),
+        observed.ref ? [
+          h('p.ly-path', h('code', observed.ref)),
+          h('button.lk', { type: 'button', onclick: () => copySource(observed.ref) }, 'Copy source location'),
+        ] : null,
+        pose.shell_change ? h('p', h('b', 'Proposed change '), pose.shell_change) : null)
+        : available ? h('div.sec', h('h4', 'Existing screen evidence'), h('p', 'No existing screen linked to this mock.')) : null,
       poseSection(),
-      observed ? fold(`existing:${observed.id}`, 'ly-rules', 'Existing screen evidence',
-        h('div.sec', h('b', observed.name), footingTag(observed.footing),
-          observed.shell ? h('p', shellLabel(observed.shell)) : null,
-          h('p', observed.layout), observed.ref ? h('p.ly-path', h('code', observed.ref)) : null,
-          pose.shell_change ? h('p', h('b', 'Proposed change '), pose.shell_change) : null)) : null,
       adaptation(data.layout, e, sel.target, sel.state),
       h('div.sec', { style: { '--d': 2 } },
         h('h4', 'Scenarios drawn here'),

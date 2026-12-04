@@ -12,6 +12,14 @@ export function existingScreen(ground, source) {
   return source ? (ground?.existing_screens ?? []).find((screen) => screen.id === source) ?? null : null;
 }
 
+export function evidenceForPose(ground, pose) {
+  if (!pose) return { source: null, available: false };
+  const source = existingScreen(ground, pose.based_on);
+  const key = `${pose.target}/${pose.state}`;
+  const available = (ground?.existing_screens ?? []).some(({ poses, footing }) => footing === 'read' && poses?.includes(key));
+  return { source, available };
+}
+
 export function matchesShell(wire, shell) {
   if (!wire) return false;
   const sidebar = wire.panes?.some(({ role }) => role === 'sidebar');
