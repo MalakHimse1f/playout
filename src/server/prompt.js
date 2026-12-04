@@ -30,6 +30,14 @@ export const wiresShape = { 'start?': ['ref', 'DecisionStart'], wires: [{ option
 /** The entries of the project's component kit: what `ground` is given, and has to keep. */
 export const kitCatalog = (project, record) => resolvedCatalog(resolveKit(project, record));
 
+/** The component library agents draw from, with each pattern's name in the project's kit when it has one. */
+export function libraryBlock(project, record) {
+  const selected = libraryKit(resolveKit(project, record));
+  return block('component library', components.map(({ id, title, node, description, names }) => ({
+    id, title, description, ...(node ? { node } : {}), ...(selected && names[selected] ? { name: names[selected] } : {}),
+  })));
+}
+
 /** The wireframe nodes this project can use: what `ground` found, else the kit's own list. */
 export function catalogFor(project, record) {
   const resolved = resolveKit(project, record);
@@ -291,7 +299,6 @@ const INPUTS = {
   },
 
   async layout({ project, record, core }) {
-    const selected = libraryKit(resolveKit(project, record));
     return [
       ...projectBlocks(project),
       briefBlock(record),
@@ -299,9 +306,7 @@ const INPUTS = {
       block('settled', settled(record)),
       block('states', await deviceStates(project, record, core)),
       block('catalog', catalogFor(project, record)),
-      block('component library', components.map(({ id, title, node, description, names }) => ({
-        id, title, description, ...(node ? { node } : {}), ...(selected && names[selected] ? { name: names[selected] } : {}),
-      }))),
+      libraryBlock(project, record),
       block('ground', groundFacts(record, ['footing_line', 'navigation', 'conventions', 'existing_screens', 'supports', 'fixed'])),
     ];
   },

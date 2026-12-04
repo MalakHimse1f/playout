@@ -10,7 +10,7 @@ import { registerRenderExtension, unregisterRenderExtension } from '../core/rend
 import { registerHttpPackage, unregisterHttpPackage } from './http.js';
 import { checkLayout } from './layout-studio.js';
 import { deviceKitsFor } from './component-kits.js';
-import { catalogFor } from './prompt.js';
+import { catalogFor, libraryBlock } from './prompt.js';
 import { actor, askForShape, emit, recordRun, routeFor, summary, update, useCore } from './stage.js';
 
 const guide = (name) => fs.readFileSync(new URL(`../../guidance/${name}`, import.meta.url), 'utf8');
@@ -65,6 +65,8 @@ export function redrawPrompt(core, project, record, requests) {
     block('comments', comments),
     block('screens', layout.screens.filter((s) => ids.has(s.id))),
     block('parts', layout.parts),
+    block('catalog', catalogFor(project, record)),
+    libraryBlock(project, record),
     block('states', statesOf(core, project, record)),
     block('fixture', layout.fixture ?? {}),
     block('output shape', core.describe(REDRAW_SHAPE)),

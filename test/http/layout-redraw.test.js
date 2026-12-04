@@ -102,3 +102,29 @@ test('measured issues go to the agent in plain words, once each', async (t) => {
   const gone = await post(server, `${base}/redraw`, { issues: ['not-measured'] });
   assert.equal(gone.status, 409);
 });
+
+test('the redraw agent draws from the component library: "make this a bottom sheet" gets the kit\'s sheet, and the spec names it', async (t) => {
+  registerLayoutRequests();
+  t.after(() => unregisterLayoutRequests());
+  let seen = null;
+  const sheet = (opts) => {
+    seen = opts.prompt;
+    const [comment] = section(opts.prompt, 'comments');
+    const screen = section(opts.prompt, 'screens').find((s) => s.id === comment.screen);
+    return { screens: [{ ...screen, library: ['bottom-sheet'] }], answers: [{ request: comment.id, outcome: 'drawn', reply: 'It opens as a bottom sheet now.' }] };
+  };
+  const { server, base, f, dir } = await world(t, { ready: true, script: { redraw: sheet }, deps: { packages: [layoutRequestsPackage], layoutMeasure: measured } });
+  const sent = await post(server, `${base}/redraw`, { text: 'Make this a bottom sheet', on: { kind: 'screen', ref: 'habit-form' } });
+  assert.equal(sent.status, 200, sent.text);
+  assert.equal((await finished(server, sent.json.job.id)).state, 'done');
+
+  const library = section(seen, 'component library');
+  assert.equal(library.find((c) => c.id === 'bottom-sheet').name, '.sheet', 'the agent is told the component by its SwiftUI name');
+  assert.ok(Array.isArray(section(seen, 'catalog')), 'and the app\'s own components');
+  const record = readRecord(dir, f);
+  assert.deepEqual(record.stage.layout.screens.find((s) => s.id === 'habit-form').library, ['bottom-sheet']);
+  const screenName = record.stage.layout.screens.find((s) => s.id === 'habit-form').name;
+  const spec = renderSpec(record);
+  assert.ok(spec.includes(`${screenName}: Bottom sheet (.sheet)`), `the spec names the component under the kit rules:
+${spec.slice(-1500)}`);
+});

@@ -6,6 +6,8 @@ People looked at the drawings of this slice and commented on a screen or a part.
 - `comments`: each comment's id, the screen and part it is on, the device it was seen on, and the person's words.
 - `screens`: the screens the comments are on, as drawn now, with every state. A screen drawn `over` another names it, and that screen is given too.
 - `parts`: every named part of the layout.
+- `catalog`: the app's own components, when it has any.
+- `component library`: common patterns, each drawn in the platform's own shape and where that platform puts it, with the component's name in the project's kit when it has one.
 - `states`: the devices and states the slice ships to, with their rules.
 - `fixture`: the sample data the drawings show.
 
@@ -20,5 +22,6 @@ People looked at the drawings of this slice and commented on a screen or a part.
 
 ## Rules
 - A part you add has a plain name and says what builds it in `built_with`, with a footing.
+- When a comment asks for a common pattern (a bottom sheet, a tab bar, a search field), use the app's own component from `catalog` if it has one, else the pattern from `component library`: put its id in the screen's `library` list, or on the part's `library` field when you draw it yourself. The library draws and places it on every device, so do not draw it again.
 - Keep the platform's own structure for each state. Where the device puts a control is the device's: on iPhone Duo, controls in a navigation bar sit in the vertical bar on the trailing side.
 - Do not answer with a question. If a comment is unclear, do what it most likely means and say what you did.
