@@ -2,6 +2,9 @@
 export const DISCOVERY_STAGES = ['ground', 'research'];
 export const MAX_DISCOVERY_WORKERS = 4;
 
+const READ_UNAVAILABLE = new Set(['cursor', 'muse', 'opencode', 'pi']);
+export const canReadCode = (provider) => !READ_UNAVAILABLE.has(provider);
+
 const ROUTE_KEYS = ['provider', 'model', 'effort'];
 const plain = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
@@ -31,6 +34,7 @@ export function discoveryProblem(value, canExplore) {
       return `Choose between one and ${MAX_DISCOVERY_WORKERS} ${stage === 'ground' ? 'code explorers' : 'researchers'}.`;
     }
     if (!crew.every((worker) => worker === null || validAgentChoice(worker))) return 'Choose a provider for each custom worker.';
+    if (stage === 'ground' && crew.some((worker) => worker && !canReadCode(worker.provider))) return 'Choose providers with read access for code exploration.';
   }
   return null;
 }
@@ -44,4 +48,7 @@ export function discoveryChoices(value) {
   }));
 }
 
-export const discoveryOf = (record, stage) => record?.brief?.discovery?.[stage] ?? [];
+export function discoveryOf(choices, stage, { hasCode = true, stageOverride } = {}) {
+  if (!hasCode && (stage === 'ground' || stage === 'facts') && !stageOverride && choices?.research?.[0]) return choices.research.slice(0, 1);
+  return choices?.[stage] ?? [];
+}

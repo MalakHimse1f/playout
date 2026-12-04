@@ -3,12 +3,12 @@
 
 import { conceptOf } from '/core/concept.js';
 import { featureTargets } from '/core/targets.js';
-import { discoveryControls, discoveryDescription, discoveryRoutes } from '../discovery.js';
+import { discoveryBlock, discoveryControls, discoveryDescription, discoveryLabel } from '../discovery.js';
 import { conceptControls } from '../concept.js';
 import { stagesBetween } from '../state.js';
 import { briefTargetPicker } from '../targets/picker.js';
 import { clear, h, icon, keys, modKey, prose, relTime, seatName, dialog, toast } from '../ui.js';
-import { agentsLine, agentsSection, agentsState, howItWorks, projectPane, targetName } from './common.js';
+import { agentsSection, howItWorks, projectPane, targetName } from './common.js';
 
 const RUN = { from: 'ground', to: 'facts' };
 
@@ -167,8 +167,8 @@ export default {
         h('button.btn.sm', { type: 'button', onclick: startVariant }, 'Start a variant'),
         record.stage.decisions ? h('button.btn.sm', { type: 'button', disabled: s.job?.state === 'running', onclick: redrawDecisions }, 'Redraw decisions') : null) : null);
       const canEdit = s.me?.owner !== false && s.me?.seat !== 'leadership';
-      clear(crewSlot, discoveryDescription(record, s.project?.settings, s.providers, Boolean(s.project?.hasRepo) && !concept),
-        canEdit ? h('button.lk', { type: 'button', onclick: editDiscovery }, 'Change discovery agents') : null);
+      clear(crewSlot, discoveryDescription(record, s.project?.settings, s.providers, Boolean(s.project?.canExplore) && !concept),
+        canEdit ? h('button.lk', { type: 'button', disabled: s.job?.state === 'running', onclick: editDiscovery }, 'Change discovery agents') : null);
       footing.hidden = !s.view.has.ground;
       if (s.view.has.ground) clear(footing, h('span.bf-ft-k', 'How the project is known'), h('p', s.view.footing));
     }
@@ -179,7 +179,7 @@ export default {
       const form = discoveryControls({
         providers: s.providers,
         settings: s.project?.settings,
-        canExplore: Boolean(s.project?.hasRepo) && !conceptOf(record),
+        canExplore: Boolean(s.project?.canExplore) && !conceptOf(record),
         initial: record.brief.discovery,
       });
       await dialog({
@@ -256,19 +256,20 @@ export default {
       const s = state.get();
       const st = s.project?.settings;
       const running = s.job?.state === 'running';
-      const a = agentsState(s.providers, st, 'ground');
-      const crew = s.view?.record?.brief?.discovery;
-      const ready = crew ? discoveryRoutes(s.view.record, st, 'ground').some((route) => a.ready.some(({ id }) => id === route.provider)) : a.ok;
-      agents.textContent = crew ? 'Uses the discovery agents above.' : agentsLine(s.providers, st, 'ground');
+      const code = Boolean(s.project?.canExplore) && !conceptOf(s.view?.record);
+      const blocked = discoveryBlock(s.view?.record, st, s.providers, stages(), code);
+      const label = blocked === 'ground' && !code ? 'Brief preparation' : discoveryLabel(blocked);
+      agents.textContent = blocked ? `${label} needs an available agent. Check the discovery choices or project settings.` : '';
       const done = s.view?.has.ground && s.view?.has.research;
       primary.classList.toggle('busy', running);
-      primary.disabled = running || (!ready && s.providers != null && !done);
+      primary.disabled = running || (Boolean(blocked) && !done);
       if (running) clear(primary, 'Running');
       else if (done) clear(primary, 'See what research found', icon('arrow'));
       else if (s.job && s.job.state !== 'done' && s.job.state !== 'running') clear(primary, 'Run again', h('kbd', `${modKey()} ⏎`));
       else clear(primary, 'Run research', h('kbd', `${modKey()} ⏎`));
       primary.onclick = () => (done && !running ? frame.go('research') : start());
       again.hidden = !done || running;
+      again.disabled = Boolean(blocked);
     }
     const again = h('button.lk.bf-again', { type: 'button', onclick: () => start(), hidden: true }, 'Run research again');
     footing.after(h('div.bf-again-row', again));

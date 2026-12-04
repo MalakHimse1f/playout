@@ -46,6 +46,7 @@ export function openContext(dir, featureId, { routing, onEvent = () => {}, deps,
     featureId,
     project: { ...project, settings: settingsForSlice(record, project.settings) },
     record,
+    discovery: structuredClone(record.brief?.discovery ?? {}),
     routing: mergeRouting(project.settings.routing, routing),
     onEvent,
     deps,
@@ -447,10 +448,14 @@ export async function runStage(ctx, stageName) {
   const started = Date.now();
   const core = await useCore(ctx);
   const baseRoute = routeFor(ctx, stageName);
-  const crew = discoveryOf(ctx.record, stageName).map((choice) => agentRoute(baseRoute, choice));
-  const route = crew[0] ?? baseRoute;
   const { settings } = ctx.project;
   const sourceAccess = access(ctx, stageName);
+  const choices = ctx.discovery ?? ctx.record.brief?.discovery ?? {};
+  const hasCode = stageName === 'ground' ? sourceAccess.tools === 'read'
+    : stageName !== 'facts' || !choices.research?.[0] || (!conceptOf(ctx.record) && Boolean(workspace(ctx.project, { sources: true })));
+  const crew = discoveryOf(choices, stageName, { hasCode, stageOverride: ctx.routing?.[stageName] })
+    .map((choice) => agentRoute(baseRoute, choice));
+  const route = crew[0] ?? baseRoute;
   const parallel = crew.length > 1 && (stageName !== 'ground' || sourceAccess.tools === 'read');
   const lookup = stageName === 'research' && !parallel ? lookupFor(ctx, stageName, route) : null;
   // `ground` is held against the kit, also when it runs again; every later stage against what ground found.
@@ -542,6 +547,15 @@ function workerSummary(ask, focus) {
   return { provider: ask.provider, model: ask.model, effort: ask.effort, focus, ok: ask.ok, tries: ask.tries, usage: ask.usage };
 }
 
+function citedRefs(value, at = '') {
+  if (Array.isArray(value)) return value.flatMap((item, i) => citedRefs(item, `${at}[${i}]`));
+  if (!value || typeof value !== 'object') return [];
+  return Object.entries(value).flatMap(([key, item]) => {
+    const path = at ? `${at}.${key}` : key;
+    return key === 'ref' && typeof item === 'string' ? [{ path, ref: item.trim() }] : citedRefs(item, path);
+  });
+}
+
 async function gatherDiscovery(ctx, { stageName, crew, check, core, sourceAccess }) {
   const inputs = { project: ctx.project, record: ctx.record, core };
   const tasks = crew.map(async (worker, i) => {
@@ -575,13 +589,25 @@ async function gatherDiscovery(ctx, { stageName, crew, check, core, sourceAccess
     return { asks, ok: true, value: warning ? { ...value, notes: [...value.notes, warning] } : value, workers, usedLookup, note: warning };
   }
   const mode = usedLookup?.mode ?? RESEARCH_MODE;
-  const instructions = 'Merge the checked discovery reports. Keep relevant citations and their original footing. Prefer direct evidence over assumptions. Preserve differences between targets and flag unresolved disagreements. Do not make new evidence claims.';
+  const instructions = 'Merge the checked discovery reports. Keep relevant reference strings exactly as reported and retain their footing. Prefer direct evidence over assumptions. Preserve differences between targets and flag unresolved disagreements. Do not make new evidence claims.';
   const route = crew[reports.indexOf(qualified[0])];
-  const built = await buildPrompt(stageName, { ...inputs, extra: { mode, evidence: qualified.map(({ focus, ask }) => ({ focus, report: ask.value })) } });
-  const combined = await askForShape(ctx, {
-    label: `${stageName} synthesis`, route, ...built, system: `${built.system}\n\n${instructions}`,
-    shape: STAGES[stageName], check: (value) => check(value, mode), tools: 'none',
-  }).catch((error) => ({ ...route, ok: false, errors: [error.message], tries: 0 }));
+  const evidence = qualified.map(({ focus, ask }) => ({ focus, report: ask.value }));
+  const refs = new Set(evidence.flatMap(({ report }) => citedRefs(report).map(({ ref }) => ref)));
+  const checkSynthesis = (value) => [
+    ...check(value, mode),
+    ...citedRefs(value).filter(({ ref }) => !refs.has(ref))
+      .map(({ path }) => ({ path, msg: 'copy a reference exactly from a checked worker report' })),
+  ];
+  let combined;
+  try {
+    const built = await buildPrompt(stageName, { ...inputs, extra: { mode, evidence } });
+    combined = await askForShape(ctx, {
+      label: `${stageName} synthesis`, route, ...built, system: `${built.system}\n\n${instructions}`,
+      shape: STAGES[stageName], check: checkSynthesis, tools: 'none',
+    });
+  } catch (error) {
+    combined = { ...route, ok: false, errors: [error.message], tries: 0 };
+  }
   if (ctx.signal?.aborted) return { asks: [combined, ...asks], ok: false, workers, usedLookup };
   // A checked worker report is useful when a separate synthesis call fails.
   const fallback = qualified.find(({ lookup }) => lookup === usedLookup) ?? qualified[0];

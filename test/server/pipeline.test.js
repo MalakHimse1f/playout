@@ -3,11 +3,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 
-import { changeConcept, conceptLayoutCurrent, specVersion, targetStates } from '../../src/core/record.js';
+import { changeConcept, changeDiscovery, conceptLayoutCurrent, specVersion, targetStates } from '../../src/core/record.js';
 import { openContext } from '../../src/server/stage.js';
 import { runBuild } from '../../src/server/build.js';
 import { createFeature, exportOutputs, runPipeline, stagesBetween } from '../../src/server/pipeline.js';
-import { featureDir } from '../../src/server/store.js';
+import { featureDir, readRecord, saveRecord } from '../../src/server/store.js';
 import { makeFeature, outputs, readOut, settings, usage } from './helpers.js';
 
 
@@ -89,6 +89,39 @@ test('feature discovery runs distinct read-only crews before producing one check
     ['Read the current screen and how a user reaches it', true],
     ['Trace the layout shell per selected target and pose', true],
   ]);
+});
+
+test('running discovery keeps its saved routing and rejects references invented in synthesis', async (t) => {
+  let id, where, changed = false;
+  const initial = { ground: [null, null], research: [{ provider: 'codex', effort: 'high' }] };
+  const ground = async (opts) => {
+    if (opts.prompt.includes('Discovery reports')) return {
+      ...outputs.ground,
+      navigation: { ...outputs.ground.navigation, footing: 'read', ref: 'invented.ts' },
+    };
+    if (!changed) {
+      changed = true;
+      const record = readRecord(where, id);
+      const route = { ground: [null, null], research: [{ provider: 'claude', effort: 'medium' }] };
+      saveRecord(where, changeDiscovery(record, route, { by: 'Sam', seat: 'product', at: '2026-12-04' }, true).record);
+    }
+    return outputs.ground;
+  };
+  const { dir, deps, agent } = await makeFeature(t, {
+    files: { 'screen.js': 'export const title = "Habits";' }, script: { ground },
+    over: { routing: { ...settings().routing, ground: { repair: false } } },
+  });
+  where = dir;
+  const record = await createFeature(dir, { brief: 'Show habit history', discovery: initial, deps });
+  id = record.id;
+  const ctx = openContext(dir, id, { deps });
+  const result = await runPipeline(ctx, { to: 'facts' });
+  assert.equal(result.stopped, null);
+  assert.equal(agent.calls.find(({ stage }) => stage === 'research').provider, 'codex');
+  assert.equal(ctx.record.brief.discovery.research[0].provider, 'claude');
+  assert.equal(ctx.record.stage.ground.navigation.ref, undefined);
+  assert.match(ctx.record.runs[0].note, /kept one checked report/);
+  assert.match(ctx.record.runs[0].errors.join(' '), /copy a reference exactly/);
 });
 
 test('the stages follow from, to and the playbook steps', () => {

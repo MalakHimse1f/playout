@@ -4,6 +4,7 @@ import path from 'node:path';
 
 import { PROTOTYPE_FILE, renderPrototype } from './prototype.js';
 import { discoveryChoices, discoveryProblem } from '../core/discovery.js';
+import { workspace } from './folders.js';
 import { conceptOf } from '../core/concept.js';
 import { featureTargetStates } from '../core/targets.js';
 import { effectiveSteps } from '../core/record.js';
@@ -51,7 +52,7 @@ export async function createFeature(projectDir, { brief, title, id, size = 'feat
     targets ??= [...new Set(states.map(({ target }) => target))];
   }
   else if (concept !== undefined) throw new core.Refused('Concept options belong to a concept brief.');
-  const discoveryError = discoveryProblem(discovery, size !== 'concept' && project.folders.length > 0);
+  const discoveryError = discoveryProblem(discovery, size !== 'concept' && (!discovery?.ground || Boolean(workspace(project, { sources: true }))));
   if (discoveryError) throw new core.Refused(discoveryError);
   const made = core.newRecord({ id: id || freeFeatureId(projectDir, title), title, brief, size, mode: concept ? undefined : mode ?? (size === 'fix' ? modeFor(size) : undefined), origin, concept, discovery: discoveryChoices(discovery), ...actor(who.by, who.seat) });
   let record = made.record;

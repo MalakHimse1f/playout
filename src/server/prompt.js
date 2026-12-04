@@ -95,7 +95,7 @@ function researchFacts(record) {
   if (!research) return undefined;
   return {
     summary: research.summary,
-    findings: each(research.findings, ['id', 'claim', 'detail', 'footing']),
+    findings: each(research.findings, ['id', 'claim', 'detail', 'footing', 'sources']),
     settled: each(research.settled, ['id', 'text', 'source']),
   };
 }

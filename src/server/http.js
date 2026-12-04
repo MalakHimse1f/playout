@@ -17,7 +17,7 @@ import { STAGES } from '../core/shapes.js';
 import { BUILT_IN_TEMPLATES, TEMPLATE_PATH, stageShape, validate } from '../core/validate.js';
 import { crewProblem, folderProblem, orderProblem, runBuild } from './build.js';
 import { foldersStatus, repoStatus } from './repo-guard.js';
-import { overlapProblem, settingsFolderProblem } from './folders.js';
+import { overlapProblem, settingsFolderProblem, workspace } from './folders.js';
 import { folderProblems } from '../core/folders.js';
 import { deviceKitsFor, projectKitPins, kitOwner, libraryKitOptions, listKits, readKitRevision, resolveKit, kitMetadata, reviewKit, storeRevision, trialKit } from './component-kits.js';
 import { Busy, createJobs } from './jobs.js';
@@ -182,8 +182,9 @@ function projectDetail(dir, receipt) {
   // Each code folder: its label, where it is, whether it is there, and its own AGENTS.md.
   const folders = project.folders.map(({ label, path: where, dir: full, agentsMd }) => ({ label, path: where, dir: full, found: isFolder(full), agentsMd }));
   const hasRepo = folders.some((f) => f.found);
+  const canExplore = Boolean(workspace(project, { sources: true }));
   const sizing = projectSizing(dir);
-  return { id: projectId(dir), dir, name, settings, projectMd, teamMd, repoAgentsMd, folders, hasRepo, templates: listTemplates(dir), features, sizing, revision, deviceKits: deviceKitsFor(project), ...(receipt ? { receipt } : {}) };
+  return { id: projectId(dir), dir, name, settings, projectMd, teamMd, repoAgentsMd, folders, hasRepo, canExplore, templates: listTemplates(dir), features, sizing, revision, deviceKits: deviceKitsFor(project), ...(receipt ? { receipt } : {}) };
 }
 
 /** A built-in template, a file the project has, or one of those about to be written (`proposed`). */
@@ -529,7 +530,7 @@ const OPERATIONS = {
   setTargets: { args: ['string[]'], lead: 'product', run: (r, [targets], who, settings) => R.setTargets(r, targets, who, settings) },
   changeDiscovery: { args: ['object'], lead: 'product', run: (r, [crew], who, _, __, { dir, person }) => {
     if (person.role !== 'owner') throw new R.Refused('The owner chooses the agents that run on this machine.');
-    return R.changeDiscovery(r, crew, who, projectOf(dir).folders.length > 0);
+    return R.changeDiscovery(r, crew, who, Boolean(workspace(projectOf(dir), { sources: true })));
   } },
   changeConcept: { args: ['string', 'boolean', 'string', 'boolean'], lead: 'product', run: (r, args, who, settings) => R.changeConcept(r, args, who, settings) },
   requestTarget: { args: ['string'], lead: 'product', run: (r, [target], who, settings) => R.requestTarget(r, target, who, settings) },

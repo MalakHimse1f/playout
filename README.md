@@ -40,7 +40,7 @@ A project can point at a repository or have none. With a repository, the first s
 
 You can also set a project up by saying how your team works ("we write user stories, not Gherkin; nothing ships without a privacy sign-off"). An agent proposes the changes and you apply them.
 
-From the new-feature brief, open **Research and code exploration** to pick the provider, model, effort and count for each stage. You can change those choices on Brief before running again. Code explorers read the selected project folders. If you choose several workers, the first one in the list with a valid report combines the findings after they finish.
+From the new-feature brief, open **Research and code exploration** to pick the provider, model, effort and count for each stage. You can change those choices on Brief before running again. Playout directs code explorers to the project’s configured source folders. Read access is managed by each agent tool. If you choose several workers, the first one in the list with a valid report combines the findings after they finish.
 
 ## Design a concept
 
@@ -101,7 +101,7 @@ To give the whole tool to someone else, give them this folder. They run it with 
 ## How agents are run
 
 - Each stage is one call to an agent tool on the command line, with a lean set of flags: no connectors, no user settings, only the tools the stage needs. Stages that only think get no tools. Build stages get file editing and the project's own build, test and screenshot commands, inside the project's repository.
-- Claude Code build runs are held to the project folder by its permission rules, not by an operating-system sandbox. Codex runs in its own sandbox, without network. Antigravity approves commands inside the project folder.
+- Claude Code build runs are held to the project folder by its permission rules, not by an operating-system sandbox. Codex runs without network during code exploration. Its read-only sandbox can read files outside the project. Antigravity approves commands inside the project folder.
 - Research runs from the model's memory unless the project sets `"research": "web"` in `playout.json`. From memory, findings are marked as assumed, and the spec says so.
 - Web research is off unless the project turns it on, and works only where the step runs on Claude Code, with web search and web fetch and no access to files. It sends out the search queries the agent writes from the brief and the other project text it is given, and requests the pages it opens.
 - A new project plans with Sonnet at medium effort and builds with Haiku. That is the best combination of completeness and speed the measured attempts found. Change the agent and model of any stage in the project's settings. If you move the default to Codex or Gemini, builds move with it: Haiku does not follow.

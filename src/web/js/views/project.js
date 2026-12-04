@@ -90,7 +90,7 @@ export function mount(root, { project: projectId }, { navigate }) {
         h('a.btn', { href: `/p/${encodeURIComponent(projectId)}/outcomes` }, icon('gauge'), 'Outcomes'),
         h('a.btn', { href: `/p/${encodeURIComponent(projectId)}/settings` }, icon('rules'), visitor ? 'Rules and settings' : 'Settings'),
         visitor ? null : h('button.btn.pri', { type: 'button', onclick: () => briefBox.focus() }, icon('plus'), 'New feature', h('kbd', 'N'))));
-    briefBox.configure(targetList(st, kits), { folderless: !project.folders?.length, code: Boolean(project.hasRepo), settings: st, providers: getState().providers });
+    briefBox.configure(targetList(st, kits), { folderless: !project.folders?.length, code: Boolean(project.canExplore), settings: st, providers: getState().providers });
     paintAside(project, visitor);
     paintFeatures(project);
     if (wantsBrief && !visitor) { wantsBrief = false; requestAnimationFrame(() => briefBox.focus()); }
