@@ -46,6 +46,20 @@ export function dropDraft(frame, did) {
 /** Whether these words differ from the saved answer, as the server would keep them. */
 export const changed = (text, saved) => R.tidyWords(text) !== (saved ?? '');
 
+/**
+ * After `sent` was saved as `saved`: drops the draft at `key` when it still holds what was sent. Words typed while the
+ * save was on its way stay, now going on from what was saved (and `seen`, the option chosen then). True when they did.
+ */
+export function settleDraft(frame, key, sent, saved, seen) {
+  const now = readDraft(frame, key);
+  if (!now || !changed(now.text, R.tidyWords(sent))) {
+    dropDraft(frame, key);
+    return false;
+  }
+  keepDraft(frame, key, { ...now, was: saved, ...(seen === undefined ? {} : { seen }) });
+  return true;
+}
+
 // ---------- the card ----------
 
 const FIELD_ID = (did) => `dc-own-${did}`;
@@ -99,6 +113,7 @@ function editor(env, decision, { n, mode, onPath, entry, draft, isChosen, choice
   // Someone saved other words, or chose another option, since this writing began: show theirs, and saving now
   // replaces them knowingly.
   const theirs = entry && start.was !== saved ? entry : null;
+  const removed = !entry && Boolean(start.was);
   const newer = typeof start.seen === 'string' && choice && chosenNow !== start.seen && chosenNow !== R.OWN ? choice : null;
   const field = h('textarea.ta.dc-own-field', {
     id: FIELD_ID(did),
@@ -112,8 +127,8 @@ function editor(env, decision, { n, mode, onPath, entry, draft, isChosen, choice
   // Cancel drops what was written since the field opened; Esc only lets go of the field and keeps the words.
   const cancel = h('button.btn.sm.dc-own-cancel', { type: 'button', onclick: (e) => { e.stopPropagation(); env.closeOwn(did, { discard: true }); } }, 'Cancel');
   const me = env.me?.();
-  const label = mode.kind === 'propose' ? `Propose ${n}` : theirs ? 'Save mine' : newer ? 'Choose mine' : isChosen ? 'Save' : `Choose ${n}`;
-  const confirm = h('button.btn.sm.pri.dc-pick', { type: 'button', onclick: (e) => { e.stopPropagation(); env.saveOwn(did, field.value, theirs ? saved : start.was, newer ? chosenNow : start.seen); } },
+  const label = mode.kind === 'propose' ? `Propose ${n}` : theirs || removed ? 'Save mine' : newer ? 'Choose mine' : isChosen ? 'Save' : `Choose ${n}`;
+  const confirm = h('button.btn.sm.pri.dc-pick', { type: 'button', onclick: (e) => { e.stopPropagation(); env.saveOwn(did, field.value, theirs || removed ? saved : start.was, newer ? chosenNow : start.seen); } },
     label, h('kbd', navigator.platform?.startsWith('Mac') ? '⌘↵' : 'Ctrl ↵'));
 
   function check() {
@@ -137,9 +152,10 @@ function editor(env, decision, { n, mode, onPath, entry, draft, isChosen, choice
     check();
   }
   function remember() {
-    // An empty field over no saved answer is nothing being written.
+    // An empty field over no saved answer is nothing being written. Where the writing started comes from the draft as
+    // it is now: a save that landed while typing went on moves it on to what was saved.
     if (!field.value && !saved) dropDraft(env.frame, did);
-    else keepDraft(env.frame, did, { text: field.value, was: start.was, ...(typeof start.seen === 'string' ? { seen: start.seen } : {}) });
+    else keepDraft(env.frame, did, { ...(readDraft(env.frame, did) ?? start), text: field.value });
   }
   field.addEventListener('input', () => { remember(); check(); });
   field.addEventListener('keydown', (e) => {
@@ -163,6 +179,9 @@ function editor(env, decision, { n, mode, onPath, entry, draft, isChosen, choice
       h('small', `${newer.by === me ? 'You chose this in another window' : `${newer.by} chose this while you wrote`}, ${relTime(newer.at)}:`),
       h('p', decision.options.find((o) => o.id === newer.option)?.name ?? newer.option),
       h('button.lk', { type: 'button', onclick: (e) => { e.stopPropagation(); env.closeOwn(did, { discard: true }); } }, 'Keep their choice')) : null,
+    removed ? h('div.dc-own-was', { attrs: { role: 'status' } },
+      h('small', 'The answer you were editing was removed meanwhile. Save to answer with your words again.'),
+      h('button.lk', { type: 'button', onclick: (e) => { e.stopPropagation(); env.closeOwn(did, { discard: true }); } }, 'Leave it removed')) : null,
     h('div.dc-own-ed',
       h('label.dc-own-k', { htmlFor: FIELD_ID(did) }, 'Then'),
       field,

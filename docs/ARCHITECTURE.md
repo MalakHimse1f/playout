@@ -77,12 +77,14 @@ A project is any folder with a `.playout/` folder in it. The registry of known p
   stage: { ground, research, facts, decisions, layout, plan },   // validated stage outputs (shapes.js), each optional
   layoutFor?,                                  // short hash of slice 1's scenario ids and chosen options when the layout was drawn
   facts:   { [factId]: { answer, by, at, state } },              // state: 'confirmed' | 'asked' | 'assumed'
-  choices: { [decisionId]: { option, by, at, note? } },   // note: a few words that travel with the choice; option '_own': the answer in own words
+  choices: { [decisionId]: { option, by, at, note? } },   // note: a few words that travel with a proposed option's choice; option '_own': the answer in own words (no note)
   own?:    { [decisionId]: { text, by, seat, at, estimate? } },   // an answer in the person's own words (at most 2000 characters);
                                                  // estimate: { for, cost, tradeoff, states, states_change, flags, needs_eng, by, at },
                                                  // counted only while `for` equals text. Shown everywhere as option '_own' of its decision,
                                                  // an id no proposed option can have; records saved with 'own' are read by upgradeOwn.
-                                                 // New words drop an engineer's price and sign-offs on the old ones.
+                                                 // New words, also brought back by a restore, drop the estimate, an engineer's
+                                                 // price and sign-offs made for the old ones. Line breaks stay in the record and
+                                                 // backlog.json; spec.md, slice.feature and brief.md print the words on one line.
                                                  // The shape is written down once, at the top of record.js's own-words section
   slice:   { [decisionId]: 1 | 2 },            // absent = 1
   thin:    { [decisionId]: true },             // cut to the thin option in slice 1; the chosen option waits in slice 2
@@ -144,13 +146,16 @@ applyStage(record, stageName, output, who?, from?)   // stores output; clears ch
                                                  // from: the record the agent was given (default: record); a layout notes its choices
 confirmFact(record, factId, answerId, who)       // who = { by, seat }
 askFact(record, factId, answerId, who)           // an answer that needs engineering
-choose(record, decisionId, optionId, who, note?, seen?)     // note: '' removes it; seen: the option chosen when the note was
-                                                 // begun: another chosen since is refused, so a note never replaces it unseen
+choose(record, decisionId, optionId, who, note?, seen?, noteWas?)   // note: '' removes it; seen: the option chosen when the note
+                                                 // was begun, noteWas: this option's note then. Either changed since is refused,
+                                                 // so a note never replaces a choice or note unseen. No note on '_own'
 writeOwn(record, decisionId, text, was, who, seen?)   // answers in own words and chooses it; was: the words the person started
                                                  // from ('' for none), seen: the option chosen then ('' for none). Refused when
                                                  // someone saved other words or chose another option meanwhile. Product seat only
-clearOwn(record, decisionId, who)                // removes it; when it was the choice, the decision is open again
-noteChoice(record, decisionId, note, who, option?)   // option: the one the note was written for; refused when another is chosen now
+clearOwn(record, decisionId, who, was?)          // removes it; when it was the choice, the decision is open again; was: the words
+                                                 // the person saw: other words saved since are refused
+noteChoice(record, decisionId, note, who, option?, was?)   // option: the one the note was written for, was: the note it started
+                                                 // from; refused when another option is chosen or the note changed since
 estimateOwn(record, decisionId, estimate, who)   // an agent's estimate of the words in estimate.for; unestimated(record) lists the rest
 setSlice(record, decisionId, 1 | 2, who)         // dependents follow their parent to slice 2; refused when that would move a
                                                  // `must` decision (mustStay(record, id) says why; a cut version is held to it too)
@@ -336,6 +341,7 @@ playout new <dir> --brief <file|text> [--title T] [--id ID]
 playout run <dir> <feature> [--from S] [--to S] [--auto] [--config routing.json]
 playout choose <dir> <feature> <decision> <option> [--note T]    choose a proposed option, as product
 playout choose <dir> <feature> <decision> --own <text>           answer in own words, as product; run estimates it
+                                                                 (--own=<text> when the words start with a dash)
 playout choose <dir> <feature> <decision> --own-file <file>      the same, the words read from a file (a missing file is refused)
 playout build <dir> <feature> [--order <id>]... [--config routing.json] [--all]   --order: only these; --all: a person's too
 playout review <dir> <feature>
@@ -501,7 +507,7 @@ GET  /api/share                               { on, url?, seats: [{ id, name, se
 POST /api/share                               { on: false } | { remove: id } → the same      turn sharing off, or remove one visitor
 GET  /api/events?project=:p&feature=:f        server-sent events
 ```
-`op` is the name of a `record.js` operation (`confirmFact`, `choose`, `setSlice`, `comment`, `back`, `settle`, `handOff`, …) and `args` its arguments after the record, without `who`. The server adds `who` and, for `handOff` and `grantException`, the project settings. A person in the `lead` seat acts in the seat the operation needs, and the log line says `via: "lead"`; backing a version is the exception, since which seat backs is the point of it. A refused operation (wrong seat, ruled out, facts not confirmed) is a 409 with the reason. `reprice` takes `[decision, option, n, why]`, or `[settledLine, null, n, why]` for a scenario by convention. `choose` takes `[decision, option, note?, seen?]`, `writeOwn` `[decision, text, was?, seen?]`, `clearOwn` `[decision]` and `noteChoice` `[decision, note, option?]`.
+`op` is the name of a `record.js` operation (`confirmFact`, `choose`, `setSlice`, `comment`, `back`, `settle`, `handOff`, …) and `args` its arguments after the record, without `who`. The server adds `who` and, for `handOff` and `grantException`, the project settings. A person in the `lead` seat acts in the seat the operation needs, and the log line says `via: "lead"`; backing a version is the exception, since which seat backs is the point of it. A refused operation (wrong seat, ruled out, facts not confirmed) is a 409 with the reason. `reprice` takes `[decision, option, n, why]`, or `[settledLine, null, n, why]` for a scenario by convention. `choose` takes `[decision, option, note?, seen?, noteWas?]`, `writeOwn` `[decision, text, was?, seen?]`, `clearOwn` `[decision, was?]` and `noteChoice` `[decision, note, option?, was?]`. `POST /run` with `{ "stage" }` after the decisions has an agent estimate unestimated answers in own words first, as a run of several stages does.
 
 Server-sent events
 ```

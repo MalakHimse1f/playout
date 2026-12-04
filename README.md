@@ -83,7 +83,7 @@ playout attempt --scaffold <dir> --sample <dir> --out <dir> --config <file> [--i
 playout providers
 ```
 
-`--auto` lets a stand-in confirm the proposed answer to every fact, choose the proposed option at every decision, and apply the smallest cut that fits. It is for unattended runs and measurements, not for product work. It never writes an answer of its own: answers in your own words come from `choose --own` or the Decide step, and the next `run` has an agent estimate them before Layout.
+`--auto` lets a stand-in confirm the proposed answer to every fact, choose the proposed option at every decision, and apply the smallest cut that fits. It is for unattended runs and measurements, not for product work. It never writes an answer of its own: answers in your own words come from `choose --own` or the Decide step, and the next `run` has an agent estimate them before Layout. Words that start with a dash go in as `--own=<text>`.
 
 ## Sharing
 

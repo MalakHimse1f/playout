@@ -23,6 +23,7 @@ const USAGE = `Usage: playout <command> [options]
   run <dir> <feature> [--from S] [--to S] [--auto] [--config routing.json]
   choose <dir> <feature> <decision> <option> [--note T]   pick a proposed option, with an optional note
   choose <dir> <feature> <decision> --own <text>          answer in your own words; run prices it before layout
+                                                          (--own=<text> when the words start with a dash)
   choose <dir> <feature> <decision> --own-file <file>     the same, with the words read from a file
   build <dir> <feature> [--order <id>]... [--config routing.json] [--all]
                                                           --order builds only the named orders; --all also builds a person's

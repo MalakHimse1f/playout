@@ -30,7 +30,7 @@ import { projectSizing } from './sizing.js';
 import { machineFolders, visitorJson } from './mask.js';
 import { conceptOf } from '../core/concept.js';
 import { PREVIOUS_PROTOTYPE_FILE, PROTOTYPE_CSP, PROTOTYPE_FILE, prototypeRevision } from './prototype.js';
-import { createFeature, exportOutputs, runPipeline, stagesBetween } from './pipeline.js';
+import { createFeature, exportOutputs, priceOwnFirst, runPipeline, stagesBetween } from './pipeline.js';
 import { RESEARCH_MODE, buildPrompt, catalogFor } from './prompt.js';
 import { estimateOwnAnswers } from './estimate.js';
 import { runChecks } from './review.js';
@@ -541,12 +541,12 @@ const OPERATIONS = {
   changeConcept: { args: ['string', 'boolean', 'string', 'boolean'], lead: 'product', run: (r, args, who, settings) => R.changeConcept(r, args, who, settings) },
   requestTarget: { args: ['string'], lead: 'product', run: (r, [target], who, settings) => R.requestTarget(r, target, who, settings) },
   // [decision, option, note]: the note travels with the choice.
-  choose: { args: ['string', 'string', 'string?', 'string?'], lead: 'product', run: (r, [decision, option, note, seen], who) => R.choose(r, decision, option, who, note, seen) },
+  choose: { args: ['string', 'string', 'string?', 'string?', 'string?'], lead: 'product', run: (r, [decision, option, note, seen, noteWas], who) => R.choose(r, decision, option, who, note, seen, noteWas) },
   // [decision, text, was]: an answer in own words; `was` is the answer the writer started from ('' for none), so a
   // change made meanwhile by someone else is refused instead of overwritten.
   writeOwn: { args: ['string', 'string', 'string?', 'string?'], lead: 'product', run: (r, [decision, text, was, seen], who) => R.writeOwn(r, decision, text, was, who, seen) },
-  clearOwn: { args: ['string'], lead: 'product', run: (r, [decision], who) => R.clearOwn(r, decision, who) },
-  noteChoice: { args: ['string', 'string', 'string?'], lead: 'product', run: (r, [decision, note, option], who) => R.noteChoice(r, decision, note, who, option) },
+  clearOwn: { args: ['string', 'string?'], lead: 'product', run: (r, [decision, was], who) => R.clearOwn(r, decision, who, was) },
+  noteChoice: { args: ['string', 'string', 'string?', 'string?'], lead: 'product', run: (r, [decision, note, option, was], who) => R.noteChoice(r, decision, note, who, option, was) },
   setSlice: { args: ['string', 'number'], lead: 'product', run: (r, [decision, slice], who) => R.setSlice(r, decision, slice, who) },
   setThin: { args: ['string', 'boolean'], lead: 'product', run: (r, [decision, thin], who) => R.setThin(r, decision, thin, who) },
   // [decision, option, n, why], or [settled line, null, n, why] for a scenario by convention.
@@ -1619,6 +1619,9 @@ function createApp({ share, deps }) {
         if (!stagesBetween(project.settings, stage, stage, record).length) throw conflict('This step is skipped by the slice playbook.');
         requireChoices(record, stage);
         return featureJob(request, 'run', stage, async (ctx) => {
+          // As in a run of several stages: answers in own words are priced before anything weighs them.
+          const priced = await priceOwnFirst(ctx, stage);
+          if (!priced.ok) return { ok: false, result: priced, error: priced.error };
           const entry = await runStage(ctx, stage);
           if (entry.ok && stage === 'layout' && conceptOf(ctx.record)) await exportOutputs(ctx, { pictures: false });
           return { ok: entry.ok, result: entry, error: entry.errors.slice(-5).join('; ') };

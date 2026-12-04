@@ -150,6 +150,9 @@ button.dc-badge:hover { border-color: var(--ink); color: var(--ink); }
 .dc-when.dc-beat-wait .wf-host { visibility: hidden; }
 .dc-thens { position: relative; z-index: 1; display: flex; align-items: flex-start; gap: 22px; padding-top: 30px; }
 .dc-thens.stack { flex-direction: column; align-items: stretch; gap: 18px; padding-top: 34px; }
+/* Room after the last card, as the canvas has before the first: panned to the end, it and its tick stand clear of the edge. */
+.dc-thens:not(.stack)::after { content: ''; flex: none; width: 14px; height: 1px; }
+.dc-own { scroll-margin-inline: 24px; }
 .dc-thens.stack .dc-draft-ghost { width: auto; min-height: 120px; }
 .dc-draft-ghost { display: flex; align-items: center; justify-content: center; gap: 8px; width: 216px; min-height: 240px; padding: 14px; background: var(--f1); border: 1px dashed var(--bd); border-radius: var(--r-l); color: var(--t2); font-size: var(--fs-s); }
 
@@ -239,7 +242,7 @@ button.dc-badge:hover { border-color: var(--ink); color: var(--ink); }
 .dc-note-was { margin: 0 0 8px; }
 .dc-was-acts { display: flex; flex-wrap: wrap; gap: 4px 14px; }
 .dc-opt-f .dc-own-cancel { flex: none; }
-.dc-opt-f .dc-note-go { flex: none; font-size: var(--fs-2xs); color: var(--t2); white-space: nowrap; }
+.dc-opt-f .dc-note-go { flex: none; padding-inline: 8px; white-space: nowrap; }
 /* The card's buttons stay clear of the dock when the field brings them into view. */
 .dc-own .dc-opt-f { scroll-margin-bottom: 72px; }
 /* The way to answer in own words sits beside the decision itself. */
@@ -444,4 +447,14 @@ button.dc-badge:hover { border-color: var(--ink); color: var(--ink); }
   /* No keyboard to press: no shortcut shown, and fields big enough that iOS Safari does not zoom in on focus. */
   .dc-own kbd, .dc-kbd-hint { display: none; }
   .dc-own-field, .dc-note-field { font-size: 16px; }
+  /* While words are typed, the editor keeps its one row of buttons in reach: the dock steps aside, and Cancel and
+     Save stay at the foot of the canvas however tall the words grow or however little the keyboard leaves. */
+  .dc-cv:has(.dc-own-field:focus) { -webkit-mask-image: none; mask-image: none; scroll-padding-bottom: 64px; }
+  .dc-cv:has(.dc-own-field:focus) ~ .dc-dock { display: none; }
+  .dc-own.editing .dc-opt-f { position: sticky; bottom: 0; z-index: 2; background: var(--paper); border-radius: 0 0 var(--r-l) var(--r-l); }
+}
+/* On a phone the panel sits under the canvas, its lines at the foot of the screen: Decide's toasts come down from the
+   top instead, over the canvas, so they never cover what the panel says. */
+@media (max-width: 760px) {
+  body:has(.dc-cv) .toasts, body:has(.dc-cv):has(.dc-dock:not([hidden]):not(.in-bar)) .toasts { top: calc(var(--top-h) + 10px); bottom: auto; }
 }

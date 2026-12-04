@@ -11,7 +11,7 @@ import { drawnAction, startingWire } from './scene.js';
 import { draftOptions, settledDraft } from './versions.js';
 import { HOW_NAME, STATE_NAME, effectChip, effectLine, range, short } from './words.js';
 import { badge, threadsOfDecision, threadsOn } from './threads.js';
-import { ownCard } from './own.js';
+import { ownCard, readDraft } from './own.js';
 
 /** The ids of the decisions on the path, in order, and whether each is chosen. */
 export function pathInfo(view) {
@@ -99,6 +99,8 @@ export function decisionCanvas(env, decision, { canvas, height = 360, avail = 0,
   const per = !thensW ? null : stack ? thensW : Math.floor((thensW - (avail > 760 ? 22 : 14) * (n - 1)) / n);
   const baseMax = isScreen && where.target === 'duo' && /open/.test(where.state) ? 440 : 300;
   const maxW = per ? Math.max(190, Math.min(baseMax, per - 26)) : baseMax;
+  const widths = []; // the cards before the own card, which takes the widest of them
+  const noteDraft = (key) => Boolean(readDraft(env.frame, `${decision.id}/note/${key}`));
   const cards = entries.map(({ key, option: o, thread, version, own: isOwn }, j) => {
     if (isOwn) return buildOwn();
     const draft = thread && version;
@@ -111,6 +113,7 @@ export function decisionCanvas(env, decision, { canvas, height = 360, avail = 0,
     const ruled = v.ruledOut;
     const fw = isScreen && o.wire ? frameWidth(where.target, where.state, o.wire, height, maxW) : 0;
     const width = stack ? per : Math.max(isScreen ? fw + 26 : 0, per ? Math.max(216, Math.min(262, per)) : 262);
+    widths.push(width);
     const optThreads = draft ? [] : threadsOn(record, 'option', `${decision.id}/${o.id}`);
     const priced = draft ? null : record.prices[`${decision.id}/${o.id}`];
     const states = o.states ?? [];
@@ -168,9 +171,10 @@ export function decisionCanvas(env, decision, { canvas, height = 360, avail = 0,
         class: { pri: !ruled && !isChosen && env.ui.sel === key, on: isChosen },
         onclick: (e) => { e.stopPropagation(); env.choose(decision.id, o.id); },
       }, isChosen ? icon('ok') : null, btnLabel, !ruled && !isChosen && mode.kind !== 'locked' ? h('kbd', 'Enter') : null),
-      // A note goes with a choice: offered on the card, it opens the option's note field, in view and focused.
-      !draft && !ruled && onPath && mode.kind === 'choose' ? h('button.lk.dc-note-go', { type: 'button', title: 'Add a note that goes with this choice', attrs: { 'aria-label': `Add a note to ${o.name}` }, onclick: (e) => { e.stopPropagation(); env.openNote(key); } },
-        'Note') : null,
+      // A note goes with a choice: offered on the card, it opens the option's note field, in view and focused. A note
+      // begun and not sent yet (kept over a reload too) says so here.
+      !draft && !ruled && onPath && mode.kind === 'choose' ? h('button.btn.sm.dc-note-go', { type: 'button', title: 'Add a note that goes with this choice', attrs: { 'aria-label': `${noteDraft(key) ? 'Your unsent note on' : 'Add a note to'} ${o.name}` }, onclick: (e) => { e.stopPropagation(); env.openNote(key); } },
+        noteDraft(key) ? 'Note draft' : 'Note') : null,
       draft ? null : h('button.icon-btn.dc-cmt', { type: 'button', title: 'Comment on this option', attrs: { 'aria-label': `Comment on ${o.name}` }, onclick: (e) => { e.stopPropagation(); env.commentOn({ kind: 'option', ref: `${decision.id}/${o.id}` }, `${decision.title}: ${o.name}`); } }, icon('plus')));
 
     const card = h('article.dc-opt', {
@@ -197,7 +201,8 @@ export function decisionCanvas(env, decision, { canvas, height = 360, avail = 0,
     own.option = fresh.options.find((o) => o.own) ?? null;
     return ownCard(env, fresh, {
       n: entries.length,
-      width: stack ? per : per ? Math.max(236, Math.min(300, per)) : 280,
+      // As wide as the widest card beside it: the same column, so the row ends where it would without it.
+      width: stack ? per : widths.length ? Math.max(...widths) : 262,
       mode: chooseMode(env, fresh), onPath, chosen: now.record.choices[decision.id]?.option ?? null,
       view: now.options.get(decision.id)?.find((x) => x.option.id === R.OWN), estimating: env.estimating?.() ?? false, isScreen,
     });

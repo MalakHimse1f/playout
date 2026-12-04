@@ -575,6 +575,26 @@ export const actions = {
   },
 
   /**
+   * As applyOp, for a caller that shows a refusal where it happened, such as a conflict shown above the words being
+   * written: a refused operation (409) resolves to { refused: sentence } with no toast. Any other failure is toasted
+   * and resolves to {}. Done, it resolves to { record }.
+   */
+  async applyOpHere(op, ...args) {
+    const scope = observedFeature();
+    const { project: p, feature: f } = scope;
+    if (!p || !f) return {};
+    try {
+      const reply = await api.op(p, f, op, args);
+      await showSavedRecord(scope, reply);
+      return { record: reply.record };
+    } catch (error) {
+      if (error instanceof ApiError && error.refused) return { refused: sentence(error) };
+      toast(sentence(error));
+      return {};
+    }
+  },
+
+  /**
    * Applies one record operation with observed fingerprint (`base`) and idempotency (`requestId`).
    * Pass base: null for a change that can apply to the latest record. On 409, refreshes and returns null.
    */

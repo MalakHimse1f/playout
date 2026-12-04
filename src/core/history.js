@@ -28,8 +28,8 @@ function step(record, at, line) {
     const choice = at.choices[args.decision];
     if (choice?.option !== OWN) delete at.thin[args.decision];
     const kept = at.own[args.decision]?.estimate;
-    at.own[args.decision] = { text: args.text, by: line.by, seat: line.seat, at: line.at, ...(kept ? { estimate: kept } : {}) };
-    at.choices[args.decision] = { option: OWN, by: line.by, at: line.at, ...(choice?.option === OWN && choice.note ? { note: choice.note } : {}) };
+    at.own[args.decision] = { text: args.text, by: line.by, seat: line.seat, at: line.at, ...(kept?.for === args.text ? { estimate: kept } : {}) };
+    at.choices[args.decision] = { option: OWN, by: line.by, at: line.at };
     (args.undone ?? []).forEach(drop);
   } else if (op === 'clear-own') {
     delete at.own[args.decision];
@@ -129,6 +129,7 @@ function changedBy(record, next) {
   const leaves = new Set(path(record).filter((d) => record.choices[d.id] && !stays.has(d.id)).map((d) => d.id));
   return allDecisions(record).filter(({ id }) => leaves.has(id)
     || (record.choices[id]?.option ?? null) !== (next.choices[id]?.option ?? null)
+    || (record.choices[id]?.note ?? '') !== (next.choices[id]?.note ?? '')
     || (record.choices[id]?.option === OWN && record.own?.[id]?.text !== next.own?.[id]?.text)
     || Boolean(record.thin[id]) !== Boolean(next.thin[id])
     || sliceOf(record, id) !== sliceOf(next, id));
@@ -154,7 +155,9 @@ export function restoreWhy(record, log, index) {
 
 /**
  * Brings back the choices and cuts from after line `index` of the log. Prices, sign-offs, comments and facts
- * stay as they are; an exception was granted for the cuts of its time, so it goes. Nothing leaves the log.
+ * stay as they are, except on an answer in own words whose words change: as when the words are edited, a price or
+ * sign-off given for the other words goes. An exception was granted for the cuts of its time, so it goes. Nothing
+ * leaves the log.
  */
 export function restore(record, log, index, who) {
   requireProduct(who, 'Only product restores an earlier point');
@@ -166,6 +169,10 @@ export function restore(record, log, index, who) {
   const before = { choices: record.choices, slice: record.slice, thin: record.thin, ...(record.own ? { own: record.own } : {}) };
   const own = Object.keys(to.own).length || record.own ? { own: to.own } : {};
   Object.assign(next, structuredClone({ choices: to.choices, slice: to.slice, thin: to.thin, ...own }));
+  const reworded = Object.keys(record.own ?? {}).filter((id) => record.own[id].text !== next.own?.[id]?.text);
+  const dropped = reworded.filter((id) => next.prices[`${id}/${OWN}`] || next.signoffs.some((x) => x.decision === id && x.option === OWN));
+  for (const id of reworded) delete next.prices[`${id}/${OWN}`];
+  next.signoffs = next.signoffs.filter((x) => !(x.option === OWN && reworded.includes(x.decision)));
   const cleared = next.exceptions;
   next.exceptions = [];
   next.updated = who.at;
@@ -175,7 +182,7 @@ export function restore(record, log, index, who) {
     log: entry(who, 'restore', {
       index, point: { at: point.at, by: point.by, op: point.op, args: point.args },
       to: { choices: next.choices, slice: next.slice, thin: next.thin, ...(next.own ? { own: next.own } : {}) },
-      changed, ...(cleared.length ? { cleared } : {}),
+      changed, ...(cleared.length ? { cleared } : {}), ...(dropped.length ? { dropped } : {}),
     }, before),
   };
 }

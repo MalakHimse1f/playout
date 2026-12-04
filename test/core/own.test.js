@@ -6,7 +6,7 @@ import test from 'node:test';
 
 import * as H from '../../src/core/history.js';
 import * as R from '../../src/core/record.js';
-import { literal, renderOrder, renderSpec } from '../../src/core/render.js';
+import { literal, renderBacklog, renderBrief, renderOrder, renderSpec } from '../../src/core/render.js';
 import { checkStage } from '../../src/core/validate.js';
 
 const load = (name) => JSON.parse(readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url)));
@@ -47,7 +47,7 @@ test('an answer in own words is chosen like an option, and an old record without
 
 test('the words are checked and tidied, never rewritten', () => {
   const record = load('habit-record');
-  for (const [text, why] of [['', /cannot be empty/], ['   \n\t ', /cannot be empty/], ['<> ** ## --', /needs words, not only symbols/], ['x'.repeat(R.OWN_MAX + 1), /2001 characters long/], [42, /is text/]]) {
+  for (const [text, why] of [['', /cannot be empty/], ['   \n\t ', /cannot be empty/], ['<> ** ## --', /needs words, not only symbols/], ['x'.repeat(R.OWN_MAX + 1), /is 2,001 characters long\. Keep it to 2,000/], [42, /is text/]]) {
     assert.throws(() => own(record, text), why);
   }
   const html = '<img src=x onerror=alert(1)> **bold** & "quotes"';
@@ -55,6 +55,8 @@ test('the words are checked and tidied, never rewritten', () => {
   const messy = '  First line\r\n\r\n\r\n\r\nSecond​ line\u0007   \t\nthird  ';
   assert.equal(own(record, messy).record.own.frequency.text, 'First line\n\nSecond line\nthird');
   assert.equal(own(record, 'x'.repeat(R.OWN_MAX)).record.own.frequency.text.length, R.OWN_MAX);
+  // Bidirectional overrides would show the words, and a refusal quoting them, reversed.
+  assert.equal(own(record, 'Ring\u202e gnol\u202c and \u2066days\u2069.').record.own.frequency.text, 'Ring gnol and days.');
 });
 
 test('only product answers directly; engineering proposes, and a locked decision refuses', () => {
@@ -301,7 +303,7 @@ test('restore brings back the estimate made for the words, from anywhere in the 
   assert.equal(H.standingAt(second.record, log, 1).own.frequency.estimate.for, 'Words A.');
 });
 
-test('the log keeps the words a price or a choice was for, and restore keeps the note on the words', () => {
+test('the log keeps the words a price or a choice was for, and an answer in own words takes no note', () => {
   const first = own(load('habit-record'), 'Words A.');
   const priced = R.reprice(first.record, 'frequency', R.OWN, 9, 'A custom ring.', eng);
   assert.equal(priced.log.args.words, 'Words A.', 'a price names the words it was for');
@@ -309,12 +311,88 @@ test('the log keeps the words a price or a choice was for, and restore keeps the
   assert.equal(R.choose(other, 'frequency', R.OWN, product).log.args.words, 'Words A.');
   assert.equal(R.choose(other, 'history', 'week', product).log.args.words, undefined, 'a proposed option needs none');
 
-  const noted = R.noteChoice(first.record, 'frequency', 'Keep it calm.', product);
-  const second = own(noted.record, 'Words B.', product, 'Words A.');
-  assert.equal(second.record.choices.frequency.note, 'Keep it calm.', 'new words keep the note');
-  const cleared = R.clearOwn(second.record, 'frequency', product);
-  const log = [first.log, noted.log, second.log, cleared.log];
-  const back = H.restore(cleared.record, log, 2, { ...product, at: at(9) }).record;
-  assert.equal(back.own.frequency.text, 'Words B.');
-  assert.equal(back.choices.frequency.note, 'Keep it calm.', 'restore keeps it too');
+  // The words say it all: the app, the HTTP API and the command line all refuse a note on them.
+  assert.throws(() => R.noteChoice(first.record, 'frequency', 'Keep it calm.', product), /takes no note/);
+  assert.throws(() => R.choose(other, 'frequency', R.OWN, product, 'Keep it calm.'), /takes no note/);
+  assert.equal(R.choose(other, 'frequency', R.OWN, product, '').record.choices.frequency.note, undefined, 'an empty one is no note');
+});
+
+test('a note never replaces a newer note unseen, a choice taken back refuses it, and the same note twice is refused', () => {
+  const record = load('habit-record');
+  const lanes = R.choose(record, 'history', 'week', product, 'Weeks.').record;
+  const mias = R.noteChoice(lanes, 'history', 'Weeks start on Monday.', mia, 'week', 'Weeks.').record;
+  // Lane's open field still started from "Weeks.": refused, Mia's note stands.
+  assert.throws(() => R.noteChoice(mias, 'history', 'Weeks, Sunday first.', product, 'week', 'Weeks.'), /The note on this choice was changed while you were writing yours\. Your note is kept/);
+  assert.equal(R.noteChoice(mias, 'history', 'Weeks, Sunday first.', product, 'week', 'Weeks start on Monday.').record.choices.history.note, 'Weeks, Sunday first.', 'knowingly, from hers');
+  assert.throws(() => R.noteChoice(R.noteChoice(lanes, 'history', '', mia).record, 'history', 'More.', product, 'week', 'Weeks.'), /was removed while you were writing/);
+  // Choosing with a note begun while "week" had none, after Mia chose it with one.
+  const chosen = R.choose(record, 'history', 'week', mia, 'Mia’s reason.').record;
+  assert.throws(() => R.choose(chosen, 'history', 'week', product, 'Lane’s reason.', '', ''), /A note was added to this choice while you were writing yours/);
+  assert.equal(R.choose(chosen, 'history', 'week', product, 'Lane’s reason.', 'week', 'Mia’s reason.').record.choices.history.note, 'Lane’s reason.');
+  // The choice was taken back meanwhile.
+  const open = { ...lanes, choices: Object.fromEntries(Object.entries(lanes.choices).filter(([id]) => id !== 'history')) };
+  assert.throws(() => R.noteChoice(open, 'history', 'Late.', product, 'week', 'Weeks.'), /taken back while you were writing your note\. Your note is kept/);
+  // The same choice with the same note only repeats a line of the log.
+  assert.throws(() => R.choose(lanes, 'history', 'week', product, 'Weeks.'), /already chosen with that note/);
+});
+
+// The log of a record that starts as the fixture stands.
+const startLine = (record) => ({ at: at(), by: 'Lane', seat: 'product', op: 'restore', args: { to: { choices: record.choices, slice: record.slice, thin: record.thin } } });
+
+test('a note is a point of the log to go back to', () => {
+  const record = load('habit-record');
+  const first = R.choose(record, 'history', 'week', product, 'Weeks.');
+  const second = R.noteChoice(first.record, 'history', 'Weeks start on Monday.', product);
+  const log = [startLine(record), first.log, second.log];
+  assert.equal(H.restoreWhy(second.record, log, 2), 'The choices and cuts already stand as they did then');
+  assert.equal(H.restoreWhy(second.record, log, 1), null, 'only the note differs, and that is a change');
+  const back = H.restore(second.record, log, 1, { ...product, at: at(9) });
+  assert.equal(back.record.choices.history.note, 'Weeks.');
+  assert.deepEqual(back.log.args.changed, ['history']);
+});
+
+test('removing or rewriting words that changed, or went, meanwhile is refused', () => {
+  const first = own(load('habit-record'), 'Mine.').record;
+  const second = own(first, 'Hers.', mia, 'Mine.').record;
+  assert.throws(() => R.clearOwn(second, 'frequency', product, 'Mine.'), /Mia changed this answer since you looked\. Nothing was removed/);
+  assert.equal(R.clearOwn(second, 'frequency', product, 'Hers.').record.own.frequency, undefined);
+  assert.equal(R.clearOwn(second, 'frequency', product).record.own.frequency, undefined, 'a caller that does not say just removes');
+  const gone = R.clearOwn(second, 'frequency', mia).record;
+  assert.throws(() => own(gone, 'Mine, edited.', product, 'Hers.'), /This answer was removed while you were writing\. Your words are kept/);
+  assert.equal(own(gone, 'Mine, edited.', product, '').record.own.frequency.text, 'Mine, edited.', 'saved again knowingly');
+});
+
+test('new words leave the old estimate behind; a restore to other words drops a price and sign-offs given for the newer ones', () => {
+  const record = load('habit-record');
+  const a = own(record, 'Words A.');
+  const estimated = R.estimateOwn(a.record, 'frequency', estimate('Words A.'), agent);
+  assert.equal(own(estimated.record, 'Words A.', product, 'Words A.').record.own.frequency.estimate.for, 'Words A.', 'the same words keep it');
+  const b = own(estimated.record, 'Words B.', product, 'Words A.');
+  assert.equal(b.record.own.frequency.estimate, undefined, 'no estimate for other words is kept: --json shows none');
+  const priced = R.reprice(b.record, 'frequency', R.OWN, 9, 'B needs a sheet.', eng);
+  const signed = { ...priced.record, signoffs: [...priced.record.signoffs, { decision: 'frequency', option: R.OWN, flag: 'data-model', by: 'Dev', at: at(5) }] };
+  const log = [startLine(record), a.log, estimated.log, b.log, priced.log];
+  const back = H.restore(signed, log, 2, { ...product, at: at(9) });
+  assert.equal(back.record.own.frequency.text, 'Words A.');
+  assert.equal(back.record.prices[`frequency/${R.OWN}`], undefined, 'B’s 9-day correction is not A’s');
+  assert.deepEqual(back.record.signoffs.filter((x) => x.option === R.OWN), []);
+  assert.deepEqual(back.log.args.dropped, ['frequency']);
+  assert.equal(R.optionView(back.record, R.allDecisions(back.record).find((d) => d.id === 'frequency'), optionOf(back.record)).cost.n, 2, 'A is priced by its own estimate');
+  assert.match(String(H.restoreWhy(signed, log, 4)), /already stand/, 'B as it stands, with its price, is no point to go back to');
+});
+
+test('the note reaches backlog.json and the brief; the web Spec gets the words escaped inside its Gherkin too', () => {
+  const words = 'Keep the ring **steady** & calm.';
+  const written = own(load('habit-record'), words).record;
+  const noted = R.choose(written, 'history', 'month', product, 'Months *only*, <b>please</b>.').record;
+  const backlog = renderBacklog(noted, project());
+  assert.equal(backlog.work_orders.find((o) => o.scenario === 'history').note, 'Months *only*, <b>please</b>.', 'JSON: as written');
+  assert.equal(backlog.work_orders.find((o) => o.scenario === 'frequency').note, null);
+  const brief = renderBrief(noted, project());
+  assert.ok(brief.includes('   Note with the choice: Months \\*only\\*, \\<b\\>please\\</b\\>.'), 'the brief: escaped');
+  // Exported, the Then stands as written inside the Gherkin fence; for the web Spec, which reads inline marks there, it is escaped.
+  assert.ok(renderSpec(noted, project()).includes(`Then ${words}\n~~~`));
+  const screen = renderSpec(noted, project(), { screen: true });
+  assert.ok(screen.includes(`Then ${literal(words)}\n~~~`));
+  assert.ok(screen.includes('Months \\*only\\*'));
 });

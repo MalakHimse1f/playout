@@ -88,6 +88,6 @@ export function logWords(line, record, settings = {}) {
   return `${(words[line.op] ?? (() => line.op))()}${closed}`;
 }
 
-/** Whether a line changed the choices or cuts: the points of the log there is something to restore to. */
-export const isPoint = (line) => ['choose', 'write-own', 'clear-own', 'set-slice', 'set-thin', 'settle', 'restore'].includes(line.op)
+/** Whether a line changed the choices (their notes too) or cuts: the points of the log there is something to restore to. */
+export const isPoint = (line) => ['choose', 'write-own', 'clear-own', 'note-choice', 'set-slice', 'set-thin', 'settle', 'restore'].includes(line.op)
   || (['confirm-fact', 'ask-fact'].includes(line.op) && Boolean(line.args?.undone?.length));

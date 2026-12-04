@@ -536,7 +536,7 @@ export default {
       text = null;
       failure = null;
       if (view.has.decisions) {
-        try { text = renderSpec({ ...record, kitWork: s.feature?.componentKit ?? record.kitWork }, R.settingsForSlice(record, { ...s.project?.settings, layoutComponents: s.feature?.layoutComponents })); } catch (error) { failure = error.message; }
+        try { text = renderSpec({ ...record, kitWork: s.feature?.componentKit ?? record.kitWork }, R.settingsForSlice(record, { ...s.project?.settings, layoutComponents: s.feature?.layoutComponents }), { screen: true }); } catch (error) { failure = error.message; }
       }
       const key = JSON.stringify([text, failure, kitLabel(s.feature?.componentKit), record.comments, record.handoff, view.specVersion, thumbCol()?.key, record.stage.layout, s.me?.seat, view.has.decisions,
         record.verdicts, record.verdictCalls, record.orders, (record.runs ?? []).length, record.updates, s.feature?.files?.length, s.feature?.prototypeRevision, s.job?.state === 'running' ? s.job.id : null]);

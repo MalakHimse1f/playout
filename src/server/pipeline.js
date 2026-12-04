@@ -179,6 +179,13 @@ async function priceOwnAnswers(ctx, core, result) {
 
 const afterDecisions = (stage) => RECORD_STAGES.indexOf(stage) > RECORD_STAGES.indexOf('decisions');
 
+/** Before one stage run on its own: the answers in own words priced first, as runPipeline does. { ok, ran, error? } */
+export async function priceOwnFirst(ctx, stage) {
+  const result = { ok: true, ran: [], stopped: null };
+  if (afterDecisions(stage)) await priceOwnAnswers(ctx, await useCore(ctx), result);
+  return { ok: result.ok, ran: result.ran, ...(result.stopped ? { error: result.stopped.why } : {}) };
+}
+
 // ---------- the run ----------
 
 /**

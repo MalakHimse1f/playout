@@ -194,18 +194,33 @@ export const literal = (text) => oneLine(text)
   .replace(/^(\d+)([.)])/, '$1\\$2');
 // While a Markdown output is filled, a person's words are marked (`marked`); `printWords` then prints them as they
 // are inside a code fence, where Markdown is not read, and `literal` everywhere else. JSON outputs never mark them.
+// `screen` is for the web Spec, which reads escapes, and inline marks too, in the Gherkin blocks it shows
+// (web/js/layout/markdown.js, fenceBlock): there the words are escaped inside those fences as well.
 const OPEN = '\uE000';
 const CLOSE = '\uE001';
+const FENCE = /^ {0,3}(`{3,}|~{3,})\s*([\w-]*)/;
 const marked = (text) => `${OPEN}${oneLine(text).replace(/[\uE000\uE001]/g, '')}${CLOSE}`;
-function printWords(markdown) {
+function printWords(markdown, { screen = false } = {}) {
+  const lines = markdown.split('\n');
   let fence = null;
-  return markdown.split('\n').map((line) => {
-    const inside = fence;
-    const mark = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
-    if (mark && !fence) fence = mark[0];
-    else if (mark && mark[0] === fence) fence = null;
+  let raw = true;
+  return lines.map((line, i) => {
+    const inside = fence && raw;
+    const open = FENCE.exec(line);
+    if (open && !fence) {
+      fence = open[1][0];
+      raw = !screen || gherkinFence(open[2], lines, i + 1, fence);
+    } else if (open && open[1][0] === fence) fence = null;
     return line.replace(/\uE000([^\uE001]*)\uE001/g, (_, text) => (inside ? text : literal(text)));
   }).join('\n');
+}
+// As the web Spec tells a Gherkin block (fenceBlock): its language says so, or it has none and a line starts "Given".
+// True when the block is printed as written.
+function gherkinFence(lang, lines, from, mark) {
+  if (/gherkin|feature/i.test(lang)) return false;
+  if (lang) return true;
+  const end = lines.findIndex((l, i) => i >= from && l.trim().startsWith(mark));
+  return !lines.slice(from, end < 0 ? undefined : end).some((l) => /^\s*Given\b/.test(l));
 }
 const STARTERS = /^(A|An|The|They|Their|There|It|No|Each|Every|One|Two|Some|Someone|All|Only|Nothing|Today)\b/;
 // A sentence made ready to sit inside another one: no final period, and a small first letter
@@ -586,17 +601,18 @@ function researchSources(record) {
   return section('Research sources', bullets(lines));
 }
 
-/** Markdown, in the project's template: 'gwt', 'ears', 'story', 'checklist' or its own file. */
+/** Markdown, in the project's template: 'gwt', 'ears', 'story', 'checklist' or its own file. opts.screen: for the web Spec. */
 export function renderSpec(record, project = {}, opts = {}) {
   project = settingsForSlice(record, project, opts);
   const context = contextOf(record, project, { ...opts, markdown: true });
-  if (record.brief?.concept) return printWords(conceptSpec(record, context, project));
+  const print = (markdown) => printWords(markdown, { screen: opts.screen });
+  if (record.brief?.concept) return print(conceptSpec(record, context, project));
   const extraBlocks = [...RENDER_EXTENSIONS.values()]
     .flatMap((ext) => (typeof ext.specBlocks === 'function' ? [ext.specBlocks(record, project, context, opts)].flat() : []))
     .filter(Boolean);
   const template = templateOf(project);
   const body = fill(template, context);
-  return printWords(tidy([context.footing, kitLine(record), body, ...guarantees(template, body, context), ...extraBlocks, existingScreenEvidence(record, shippedLayout(record, project)?.screens, { showGaps: true }).join('\n'), studioOutput(record, project).join('\n'), researchSources(record).join('\n'), changesBlock(record)].filter(Boolean).join('\n\n')));
+  return print(tidy([context.footing, kitLine(record), body, ...guarantees(template, body, context), ...extraBlocks, existingScreenEvidence(record, shippedLayout(record, project)?.screens, { showGaps: true }).join('\n'), studioOutput(record, project).join('\n'), researchSources(record).join('\n'), changesBlock(record)].filter(Boolean).join('\n\n')));
 }
 
 // Every correction since the slice was planned, newest first: the two versions, what changed, why and who asked.
@@ -922,6 +938,7 @@ export function renderBacklog(record, project = {}, opts = {}) {
       given: x.scenario?.given ?? null,
       when: x.scenario?.when ?? null,
       then: x.scenario?.then ?? null,
+      note: x.scenario?.note ?? null,
       blocked_by: x.blockedBy,
       parallel_with: x.parallelWith,
       touches: x.order.touches,
@@ -962,6 +979,7 @@ export function renderBrief(record, project = {}, opts = {}) {
     `   When ${s.whenClause}`,
     `   Then ${s.thenClause}`,
     ...s.states.map((x) => `   ${x.state} state: ${x.text}`),
+    ...(s.note ? [`   Note with the choice: ${s.note}`] : []),
     ...(s.standIn ? [`   Note: a stand-in. Keep it simple. ${s.fullName} is planned for ${c.words.slice} 2.`] : []),
     '',
   ]).slice(0, -1);

@@ -2,9 +2,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { call, join, world } from './helpers.test.js';
+import { call, finished, join, world } from './helpers.test.js';
 import { outputs } from '../server/helpers.js';
-import { OWN } from '../../src/core/record.js';
+import { OWN, writeOwn } from '../../src/core/record.js';
+import { actor, update } from '../../src/server/stage.js';
 
 const WORDS = 'A ring fills toward the weekly goal.';
 
@@ -80,13 +81,38 @@ test('a note travels with a choice, and the answer can be removed again', async 
   assert.equal(late.status, 409);
   assert.match(late.json.error, /was chosen in another window while you were writing your note\. Your note is kept/);
   assert.equal((await call(server, 'GET', base)).json.record.choices.history.option, 'list');
+  // A note begun from no note, sent after someone noted "list": refused, theirs stands; begun from theirs, it is saved.
+  assert.equal((await op('noteChoice', 'history', 'Theirs.', 'list', '')).status, 200);
+  const over = await op('noteChoice', 'history', 'Mine.', 'list', '');
+  assert.equal(over.status, 409);
+  assert.match(over.json.error, /A note was added to this choice while you were writing yours/);
+  assert.equal((await op('choose', 'history', 'list', 'Mine.', 'list', '')).status, 409, 'choosing with it is refused the same way');
+  assert.equal((await op('noteChoice', 'history', 'Mine.', 'list', 'Theirs.')).json.record.choices.history.note, 'Mine.');
+  assert.equal((await op('choose', 'history', 'list', 'Mine.')).status, 409, 'the same note again only repeats the log');
 
   await op('writeOwn', 'frequency', WORDS, '');
   await estimated(server, base);
-  const removed = await op('clearOwn', 'frequency');
+  // Removing words someone changed since they were read is refused.
+  assert.match((await op('clearOwn', 'frequency', 'Older words.')).json.error, /changed in another window since you looked\. Nothing was removed/);
+  const removed = await op('clearOwn', 'frequency', WORDS);
   assert.equal(removed.status, 200, removed.text);
   assert.equal(removed.json.record.own.frequency, undefined);
   assert.equal(removed.json.record.choices.frequency, undefined, 'the decision is open again');
+  // Words begun from the answer just removed are not saved unseen.
+  assert.match((await op('writeOwn', 'frequency', 'Edited.', WORDS)).json.error, /removed while you were writing/);
+  assert.match((await op('choose', 'frequency', OWN, 'A note.')).json.error, /has no option|no answer|There is no option/i);
+});
+
+test('one stage run on its own prices answers in own words first, as a run of several does', async (t) => {
+  const { server, base, agent, open } = await world(t, { ready: true });
+  // Written straight into the record, so no estimate has started by itself.
+  update(open(), (record) => writeOwn(record, 'frequency', WORDS, '', actor('Lane', 'product')));
+  const calls = agent.calls.length;
+  const run = await call(server, 'POST', `${base}/run`, { body: { stage: 'layout' } });
+  assert.equal(run.status, 200, run.text);
+  assert.equal((await finished(server, run.json.job.id)).state, 'done');
+  assert.deepEqual(agent.calls.slice(calls).map((c) => c.stage), ['estimate', 'layout']);
+  assert.equal((await call(server, 'GET', base)).json.record.own.frequency.estimate.for, WORDS);
 });
 
 test('engineering cannot answer directly; a visitor in the product seat can', async (t) => {

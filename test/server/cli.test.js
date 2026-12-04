@@ -150,6 +150,10 @@ test('choose takes a proposed option with a note, or an answer in own words as t
   assert.equal(playout('choose', dir, id, 'missed', '--own-file', path.join(dir, 'missed.md')).status, 0);
   assert.equal(record().own.missed.text, 'Keep the streak for one missed day a week.\n\nSay so on the day.');
   assert.equal(record().own.missed.by, 'command line');
+  // Words that start with a dash go in after "=".
+  assert.equal(playout('choose', dir, id, 'missed', '--own=--note keeps the streak').status, 0);
+  assert.equal(record().own.missed.text, '--note keeps the streak');
+  assert.match(playout('--help').stdout, /--own=<text> when the words start with a dash/);
   const missing = playout('choose', dir, id, 'missed', '--own-file', path.join(dir, 'nope.md'));
   assert.equal(missing.status, 1);
   assert.match(missing.stderr, /no file/);
