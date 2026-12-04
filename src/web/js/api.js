@@ -125,7 +125,8 @@ export const api = {
   }),
   /** body: { stage } | { from, to } | { auto: true } */
   run: (p, f, body) => post(`${F(p, f)}/run`, body),
-  ask: (p, f, question) => post(`${F(p, f)}/ask`, { question }),
+  /** extra: { about, agent }: the thing on screen it is about, and the owner's pick of agent (null: the project's). */
+  ask: (p, f, question, extra = {}) => post(`${F(p, f)}/ask`, { question, ...extra }),
   draft: (p, f, { comment, answer }) => post(`${F(p, f)}/draft`, { comment, ...(answer ? { answer } : {}) }),
   /** `crew`: { lead?, at_once?, builders? } (docs/BUILD-RULES.md); left out, the project's crew builds. */
   build: (p, f, orders, crew) => post(`${F(p, f)}/build`, { ...(orders ? { orders } : {}), ...(crew ? { crew } : {}) }),
