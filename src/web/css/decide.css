@@ -456,7 +456,8 @@ button.dc-badge:hover { border-color: var(--ink); color: var(--ink); }
   .dc-own.editing .dc-opt-f { position: sticky; bottom: 0; z-index: 2; background: var(--paper); border-radius: 0 0 var(--r-l) var(--r-l); }
 }
 /* On a phone the panel sits under the canvas, its lines at the foot of the screen: Decide's toasts come down from the
-   top instead, over the canvas, so they never cover what the panel says. */
+   top instead, over the canvas, so they never cover what the panel says. A live note there pushes them below it
+   (dropBelow in ui.js). */
 @media (max-width: 760px) {
   body:has(.dc-cv) .toasts, body:has(.dc-cv):has(.dc-dock:not([hidden]):not(.in-bar)) .toasts { top: calc(var(--top-h) + 10px); bottom: auto; }
 }
