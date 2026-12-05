@@ -10,6 +10,8 @@ PL-014 runner, 2026-12-04. In a device column wider than the viewport, the devic
 
 The device name, Pose and Play line up as one group at every pan position.
 
+Decided 2026-12-05 by the orchestrator for Lane (overnight run; Lane may change it): the device name, the pose with Play and the notes under them share one width, the pose's existing 320px (or the column, when narrower), so they stick to the view's edge together. A device name longer than 320px in a wider column now ends in an ellipsis at 320px instead of using the column's full width.
+
 ## Definition of done
 
 ```gherkin

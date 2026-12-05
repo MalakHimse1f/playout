@@ -85,11 +85,12 @@
 /* the devices on show, each with its pose: they stay at the top while the pages scroll under them */
 .ly-cols { position: sticky; top: 0; z-index: 4; display: grid; grid-template-columns: var(--ly-cols); justify-content: center; align-items: start; column-gap: var(--ly-gap); padding: 8px var(--ly-pad) 8px; background: color-mix(in srgb, var(--bg) 86%, transparent); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-bottom: 1px solid var(--hair); }
 .ly-col { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; text-align: center; line-height: 1.35; container-type: inline-size; }
-/* a column wider than the view keeps its device name, pose and Play in the view, so they never need a pan to the column's middle */
-.ly-col > * { position: sticky; left: 8px; right: 8px; }
+/* a column wider than the view keeps its device name, pose and Play in the view, so they never need a pan to the column's middle;
+   one width for all of them, so they stick to the view's edge together and stay lined up as one group at every pan position */
+.ly-col > * { position: sticky; left: 8px; right: 8px; width: min(100%, 320px); }
 .ly-col > b { font-size: 12px; font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* in a narrow column Play drops below the pose, so the pose keeps room for its name */
-.ly-colc { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px; width: min(100%, 320px); min-width: 0; }
+.ly-colc { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px; min-width: 0; }
 .ly-col .ly-posepk { flex: 0 1 auto; max-width: 100%; min-width: 0; height: auto; min-height: 28px; padding-block: 4px; font-size: 12.5px; }
 /* the pose keeps its name; the note that the feature ships in it gives way first */
 /* a long pose name takes a second line rather than being cut */
