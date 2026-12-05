@@ -93,3 +93,18 @@ export function pagesOf(layout) {
 
 /** The page a screen is a state of. */
 export const pageOf = (pages, screenId) => pages.find((p) => p.screens.some((s) => s.id === screenId)) ?? null;
+
+/**
+ * Where a scenario is drawn: one place per state of a page that shows it, in page order, as
+ * [{ page, label, screen, col }]. `col` is the column (of `columns`, as Layout lists them) the place opens on: the
+ * scenario's own `drawnIn` ("target/state") when the screen is drawn there, else the first column with the screen's
+ * own drawing, else the first column that lists the screen, else the first column.
+ */
+export function scenarioPlaces(pages, columns, scenarioId, drawnIn = null) {
+  return pages.flatMap((page) => page.states.filter((x) => x.screen.scenarios?.includes(scenarioId)).map((x) => {
+    const own = (c) => (x.screen.states ?? []).find((s) => s.target === c.target && s.state === c.state);
+    const col = columns.find((c) => `${c.target}/${c.state}` === drawnIn && own(c))
+      ?? columns.find((c) => own(c)?.screen) ?? columns.find(own) ?? columns[0] ?? null;
+    return { page, label: page.states.length > 1 ? x.label : null, screen: x.screen.id, col };
+  }));
+}
