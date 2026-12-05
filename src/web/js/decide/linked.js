@@ -53,7 +53,7 @@ export function createLinked({ projectId, record, paint, openDecision, deps = { 
       for (const d of item.decisions ?? []) {
         const key = keyOf(item, d);
         // A new revision Playout did not write: an agent, an editor or Git changed the file.
-        if (seen.has(key) && seen.get(key) !== d.revision && !saving.has(key)) outside.set(key, new Date().toISOString());
+        if (seen.has(key) && seen.get(key) !== d.revision && !saving.has(key) && !d.own) outside.set(key, new Date().toISOString());
         seen.set(key, d.revision);
       }
     }

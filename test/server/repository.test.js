@@ -17,7 +17,7 @@ import { cleanJsonText, migrateProject, sanitizer, splitFolders as splitFoldersO
 import { settingsFolderProblem } from '../../src/server/folders.js';
 import { acceptTracking, answerItemDecision, linkFeature, readBacklog, readItem, revisionOf, setStatus, trackingOffer, writeRevised } from '../../src/server/repository.js';
 import { commitSettings, prepareSettingsWrite, readSettingsHistory, recoverSettings, settingsRevision } from '../../src/server/settings-log.js';
-import { STALE_MESSAGE, addMetric, addProject, commitTransaction, localDir, readAuditLog, playoutHome, readProject, readRecord, recordRevision, saveRecord, withProjectLock, writeCanonical, writeProjectFile } from '../../src/server/store.js';
+import { STALE_MESSAGE, addMetric, addProject, commitTransaction, decisionView, localDir, readAuditLog, playoutHome, readProject, readRecord, recordRevision, saveRecord, withProjectLock, writeCanonical, writeProjectFile } from '../../src/server/store.js';
 import { makeFeature, projectFiles, settings, tempDir, useHome, write } from './helpers.js';
 
 const OPEN = (n, title) => `# D-${n}: ${title}\n\nStatus: Open\n\n## Question\n${title}?\n\n## Options\n- A: Yes. Do it.\n- B: No\n\nRecommendation: A. Simpler.\n\n## Answer\n`;
@@ -1591,4 +1591,35 @@ test('a decision its linked D-NN answers counts as answered through the link\'s 
   assert.equal(readRecord(dir, 'trail-notes').choices['share-report'], undefined);
   assert.equal(notDecided(), true);
   assert.match(shown('D-02').conflict, /stays open: this file is answered in own words/);
+});
+
+test('the D-NN view of a decision Playout answers reads back as written, and an answer it cannot hold leaves it Open (PL-107)', () => {
+  const decision = {
+    id: 'share', title: 'How a report\nis shared', given: 'A steward — new to it — has a report.', when: 'They tap Share.', why: 'Products differ.',
+    proposed: 'link', reason: 'Fewer steps.', options: [{ id: 'copy', name: 'Copy text', then: 'The text is copied.' }, { id: 'link', name: 'Send a link', then: 'A link is sent.' }],
+  };
+  const record = (choice, own) => ({ stage: { decisions: { decisions: [decision] } }, extra: { options: { share: [{ id: 'print', name: 'Print', then: 'It prints.' }] } }, choices: choice ? { share: choice } : {}, ...(own ? { own: { share: { text: own } } } : {}) });
+  const open = decisionView(record(), decision, 'D-03');
+  assert.equal(open, '# D-03: How a report is shared\n\nAuthority: record\nStatus: Open\n\n## Question\nA steward, new to it, has a report. They tap Share.\n\nProducts differ.\n\n## Options\n- A: Copy text. The text is copied.\n- B: Send a link. A link is sent.\n- C: Print. It prints.\n\nRecommendation: B. Fewer steps.\n\n## Answer\n');
+  assert.equal(parseDecision(open, 'D-03.md').outcome, 'open');
+  const at = '2026-12-05T12:00:00';
+  const chosen = parseDecision(decisionView(record({ option: 'print', by: 'Lane', at, note: 'Only on paper — for now' }), decision, 'D-03'), 'D-03.md');
+  assert.deepEqual([chosen.outcome, chosen.answer.choice, chosen.answer.decided, chosen.answer.note], ['option', 'C', '2026-12-05', 'Only on paper, for now']);
+  const own = { option: '_own', by: 'Lane', at };
+  assert.equal(parseDecision(decisionView(record(own, 'Both.'), decision, 'D-03', { customAnswers: true }), 'D-03.md', { customAnswers: true }).answer.own, 'Both.');
+  assert.equal(decisionView(record(own, 'Both.'), decision, 'D-03'), open, 'own words where the backlog takes none: Open, never another answer');
+  assert.equal(decisionView(record({ option: 'gone', by: 'Lane', at }), decision, 'D-03'), open, 'an option no letter names');
+});
+
+test('a D-NN view is written only into an item folder that exists (PL-107)', (t) => {
+  const dir = repo(t);
+  const label = readProject(dir).folders[0].label;
+  const sample = JSON.parse(fs.readFileSync(new URL('../../samples/trail-notes/record.json', import.meta.url), 'utf8'));
+  delete sample.kitPin;
+  const decisions = sample.stage.decisions.decisions.map((d) => (d.id === 'share-report' ? { ...d, link: { repo: label, item: 'SS-099', decision: 'D-01', authority: 'record' } } : d));
+  write(dir, { '.playout/features/trail-notes/record.json': { ...sample, stage: { ...sample.stage, decisions: { ...sample.stage.decisions, decisions } } } });
+  const before = read(dir, 'BACKLOG.md');
+  saveRecord(dir, readRecord(dir, 'trail-notes'));
+  assert.equal(fs.existsSync(file(dir, 'work/SS-099')), false);
+  assert.equal(read(dir, 'BACKLOG.md'), before);
 });
