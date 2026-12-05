@@ -10,6 +10,7 @@ import { registerHttpPackage } from './http.js';
 import { registerLayoutRequests } from './layout-requests.js';
 import { registerLiveServer } from './live.js';
 import { registerConceptsServer } from './concepts.js';
+import { registerRefactorServer } from './refactor.js';
 import { registerHandoffServer } from './handoff.js';
 import { registerReportsServer } from './reports.js';
 import { registerRepositoryServer } from './repository.js';
@@ -45,5 +46,6 @@ export function registerBuiltInPackages() {
   registerHandoffServer();
   registerLiveServer();
   registerConceptsServer();
+  registerRefactorServer();
   registered = true;
 }

@@ -10,6 +10,10 @@ The refactor research (PL-196) opens as a board that is more visual than Playout
 
 Decided 2026-12-05 by the orchestrator for Lane (daytime run; Lane may change it): the board is its own canvas module with its own data file, not a reuse of the concepts canvas, because it needs free placement, stickies and connectors.
 
+Decided 2026-12-05 by the orchestrator for Lane (daytime run; Lane may change it): `board.json` holds no coordinates. The research says what is on the board (groups, cards, stickies, arrows with from/to anchors) and Playout lays it out: "Yours" on the left, pattern stickies in the middle, one group per app in up to three columns, arrows as curves between the facing sides. Agents cannot misplace or overlap things, and hand placement (x and y per group) can be added later as optional fields. The shape is in docs/REPOSITORY-FORMAT.md, section 5.
+
+Decided 2026-12-05 by the orchestrator for Lane (daytime run; Lane may change it): stickies stay in Playout's grays (no yellow), tilted a little, so the board keeps Playout's tokens while reading as a whiteboard; the board opens only from its address (/p/<project>/f/<feature>/refactor) until PL-196 adds the way in. It opens fitted to the window, or at 60% from "Yours" when fitting all of it would be smaller than 45% (a phone), so its words stay readable.
+
 ```gherkin
 Scenario: Board shows examples and yours
   Given refactor research for "onboarding" found 5 apps
