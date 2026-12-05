@@ -130,7 +130,7 @@ button.dc-badge:hover { border-color: var(--ink); color: var(--ink); }
 .dc-prop { display: flex; gap: 8px; align-items: flex-start; font-size: var(--fs-s); line-height: 1.45; color: var(--t2); max-width: 70ch; }
 .dc-prop b { color: var(--ink); font-weight: 600; }
 .dc-prop .num { margin-top: 0; }
-.dc-prop.dc-lock svg { flex: none; width: 15px; height: 15px; margin-top: 1px; color: var(--ink); }
+.dc-prop.dc-lock svg, .dc-prop.dc-linkp > svg { flex: none; width: 15px; height: 15px; margin-top: 1px; color: var(--ink); }
 
 .dc-play { width: max-content; position: relative; display: grid; grid-template-columns: 384px max-content; gap: 0 48px; align-items: start; }
 .dc-wires { z-index: 0; }
@@ -490,6 +490,7 @@ button.dc-badge:hover { border-color: var(--ink); color: var(--ink); }
 .dc-lopt:not(:disabled):hover { border-color: var(--ink); }
 .dc-lopt.on { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); background: var(--f1); }
 .dc-lopt:disabled { cursor: default; }
+.dc-linkpick .dc-lopt { grid-template-columns: auto minmax(0, 1fr); }
 .dc-lans { font-size: var(--fs-s); color: var(--t2); }
 .dc-lown { white-space: pre-wrap; color: var(--ink); }
 .dc-lform { display: flex; flex-direction: column; gap: 8px; }

@@ -105,6 +105,8 @@ export const api = {
   backlogItem: (p, id, repo) => get(`${P(p)}/backlog/${enc(id)}${repo ? `?repo=${enc(repo)}` : ''}`),
   /** Answers a D-NN file from the revision it was read at: { base, choice, own?, note? }. A 409 carries `current` and `draft`. */
   answerItemDecision: (p, id, d, body, repo) => post(`${P(p)}/backlog/${enc(id)}/decisions/${enc(d)}${repo ? `?repo=${enc(repo)}` : ''}`, body),
+  /** Links a feature decision to a D-NN of the feature's item, or unlinks it: { base, decision: 'D-NN' | null } (PL-109). */
+  linkDecision: (p, f, d, body) => put(`${F(p, f)}/decisions/${enc(d)}/link`, body),
   outcomes: (p) => get(`${P(p)}/outcomes`),
   sizing: (p) => get(`${P(p)}/sizing`),
   projectKits: (p) => get(`${P(p)}/kits`),

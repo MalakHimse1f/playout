@@ -366,3 +366,24 @@ test('a decision Playout answers keeps its read-only D-NN view current on every 
   assert.equal(fs.readFileSync(path.join(dir, 'work/SS-040/decisions/D-01.md'), 'utf8'), backlogFile);
   assert.equal(backlogOf(), BACKLOG, 'BACKLOG.md is never written');
 });
+
+test('a decision is linked to a D-NN of the feature\'s item and unlinked through the API, from the revision on screen (PL-109)', async (t) => {
+  const { server, f, dir, base } = await world(t, { ready: true, files: backlogFiles, deps: { packages } });
+  const file = path.join(dir, '.playout', 'features', f, 'record.json');
+  const record = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const label = readProject(dir).folders[0].label;
+  const decision = record.stage.decisions.decisions.find((d) => !record.choices[d.id]) ?? record.stage.decisions.decisions[0];
+  delete record.choices[decision.id];
+  fs.writeFileSync(file, `${JSON.stringify({ ...record, link: { repo: label, item: 'SS-040' } }, null, 2)}\n`);
+  const route = `${base}/decisions/${encodeURIComponent(decision.id)}/link`;
+  const read = await call(server, 'GET', base);
+  assert.equal((await call(server, 'PUT', route, { body: { decision: 'D-01' } })).status, 400, 'a link names the revision it was based on');
+  const linked = await call(server, 'PUT', route, { body: { base: read.json.revision, decision: 'D-01' } });
+  assert.equal(linked.status, 200, linked.text);
+  assert.deepEqual(linked.json.record.stage.decisions.decisions.find((d) => d.id === decision.id).link, { repo: label, item: 'SS-040', decision: 'D-01', authority: 'backlog', options: {} });
+  assert.equal(linked.json.revision, createHash('sha256').update(fs.readFileSync(file)).digest('hex'));
+  assert.equal((await call(server, 'PUT', route, { body: { base: read.json.revision, decision: null } })).status, 409, 'an older revision is refused');
+  const unlinked = await call(server, 'PUT', route, { body: { base: linked.json.revision, decision: null } });
+  assert.equal(unlinked.status, 200, unlinked.text);
+  assert.equal(unlinked.json.record.stage.decisions.decisions.find((d) => d.id === decision.id).link, undefined);
+});

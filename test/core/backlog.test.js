@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  BacklogRefused, answerDecision, declarationsOf, hasConflictMarkers, inlineQuestions, nextDecision, nextId, openDecisions, parseBacklog, parseDecision, patchStatus, statusRole,
+  BacklogRefused, answerDecision, askedAgain, declarationsOf, hasConflictMarkers, inlineQuestions, letterMap, nextDecision, nextId, openDecisions, parseBacklog, parseDecision, patchStatus, statusRole,
 } from '../../src/core/backlog.js';
 import { PROJECT_GITIGNORE, classifyProjectFile, isTrackedProjectFile } from '../../src/core/project-files.js';
 
@@ -333,4 +333,22 @@ test('PL-101: conflict markers are a <<<<<<< line outside a quoting fence and an
   // Inline code is not a fence opener (CommonMark), so the markers after it are outside any fence.
   assert.equal(hasConflictMarkers(`${fence}x${fence} text\n${hunk}`), true);
   assert.equal(hasConflictMarkers('>>>>>>> theirs\n<<<<<<< HEAD\n'), false, 'out of order is not a conflict');
+});
+
+test('a drafted decision asks a D-NN again only by an explicit reference or the same words, and its letters map only one to one (PL-109)', () => {
+  const files = [{ id: 'D-01', title: 'Weekly first', question: 'Show the weekly chart first?' }, { id: 'D-02', title: 'Show totals', question: 'Show totals?' }];
+  const ask = (d) => askedAgain(d, 'SS-040', files)?.id ?? null;
+  assert.equal(ask({ title: 'Weekly first?' }), 'D-01', 'case and punctuation aside');
+  assert.equal(ask({ title: 'show the weekly CHART first' }), 'D-01', 'the question\'s words');
+  assert.equal(ask({ title: 'Weekly first, maybe' }), null, 'close is not the same');
+  assert.equal(ask({ title: 'Anything', why: 'SS-040 D-02 asks it.' }), 'D-02');
+  assert.equal(ask({ title: 'Weekly first', reason: 'As D-02 says.' }), 'D-02', 'an explicit reference wins over the words');
+  assert.equal(ask({ title: 'Weekly first', reason: 'As D-09 says.' }), null, 'a named file not open here: none, never the words instead');
+  assert.equal(ask({ title: 'Weekly first', reason: 'D-01 or D-02.' }), null);
+  assert.equal(ask({ title: 'Weekly first', reason: 'Unlike SS-041 D-02.' }), 'D-01', 'another item\'s file is no reference here');
+  assert.equal(askedAgain({ title: 'Show totals' }, 'SS-040', [...files, { id: 'D-03', title: 'Show totals.', question: '' }]), null, 'two candidates are none');
+
+  const options = [{ id: 'week', name: 'Weekly' }, { id: 'month', name: 'Monthly' }, { id: 'both', name: 'Both' }];
+  assert.deepEqual(letterMap([{ letter: 'A', text: 'Weekly. One chart a week.' }, { letter: 'B', text: 'monthly' }, { letter: 'C', text: 'Neither' }], options), { A: 'week', B: 'month' });
+  assert.deepEqual(letterMap([{ letter: 'A', text: 'Weekly' }, { letter: 'B', text: 'Weekly. Again.' }], options), {}, 'an option two letters name is mapped by neither');
 });

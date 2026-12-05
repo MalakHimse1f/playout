@@ -11,15 +11,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import {
-  BacklogRefused, answerDecision, decisionAuthority, decisionNumber, declarationsOf, hasConflictMarkers, inlineQuestions, isLightItem, itemSections, itemSummary, missingForm, openDecisions, parseBacklog, parseDecision, patchStatus, statusRole,
+  BacklogRefused, answerDecision, decisionAuthority, decisionNumber, declarationsOf, hasConflictMarkers, inlineQuestions, isLightItem, itemSections, itemSummary, letterMap, missingForm, openDecisions, parseBacklog, parseDecision, patchStatus, statusRole,
 } from '../core/backlog.js';
 import { PROJECT_GITATTRIBUTES, PROJECT_GITIGNORE, classifyProjectFile } from '../core/project-files.js';
 import { registerCliCommand, unregisterCliCommand } from './cli.js';
 import { registerHttpPackage, unregisterHttpPackage, STALE_MESSAGE } from './http.js';
-import { StoreError, backlogFolder, decisionLinks, listFeatures, ownRevision, readProject, readRecord, readText, recordRevision, saveRecord, withProjectLock, writeFileAtomic } from './store.js';
+import { StoreError, backlogFolder, decisionLinks, linkableOptions, listFeatures, ownRevision, readProject, readRecord, readText, recordRevision, saveRecord, withProjectLock, writeFileAtomic } from './store.js';
 
 export { backlogFolder };
-import { recordFingerprint } from '../core/record.js';
+import { Refused, recordFingerprint, requireLinkable } from '../core/record.js';
 import { labelOf, storedFolders, withFolders } from '../core/folders.js';
 import { commitSettings, prepareSettingsWrite } from './settings-log.js';
 
@@ -397,6 +397,54 @@ function linkLocked(project, featureId, link, who, base) {
 }
 
 /**
+ * Links one drafted feature decision to an Open D-NN file of the feature's linked item (`file`, "D-NN"), or unlinks
+ * it (null), by hand (PL-109). The link's authority is "backlog": the question was born in the item (section 8). Its
+ * letters are mapped by option name (letterMap); a letter that maps no option is left out and shows as the "maps no
+ * option" conflict if the file is answered with it. Refused: a file that is not Open, is linked already or is
+ * Playout's view, and a decision chosen in Playout already, since both copies would then be written.
+ */
+export function linkDecision(projectDir, featureId, decisionId, file, who, { base } = {}) {
+  const project = readProject(projectDir);
+  if (typeof base !== 'string') fail(400, 'Send the feature\'s revision you changed it from as "base".');
+  if (file !== null && !/^D-\d{2,}$/.test(file ?? '')) fail(400, 'Send the D-NN to link as "decision", or null to unlink.');
+  return withProjectLock(project.dir, () => {
+    const record = readRecord(project.dir, featureId);
+    if (base !== recordRevision(record)) fail(409, STALE_MESSAGE, { reason: 'stale', draft: { decision: file }, current: { record, revision: recordRevision(record) } });
+    const decisions = record.stage?.decisions?.decisions ?? [];
+    const d = decisions.find((x) => x.id === decisionId) ?? fail(404, `This feature has no drafted decision "${decisionId}".`);
+    try { requireLinkable(record, decisionId, who); } catch (error) { if (error instanceof Refused) fail(409, error.message); throw error; }
+    let link = null;
+    if (file !== null) {
+      const target = record.link ?? fail(409, 'Link the feature to a backlog item first: a decision links to a question of that item.');
+      if (d.link?.repo === target.repo && d.link.item === target.item && d.link.decision === file) return record;
+      const f = readLinkedDecisions(project.dir, backlogFolder(project, target.repo), target.item).find((x) => x.id === file);
+      if (!f) fail(404, `${target.item} has no decision ${file}.`);
+      if (f.outcome !== 'open' || f.problems?.length) fail(409, `${target.item} ${file} is not an Open question Playout can read, so it is not linked.`);
+      if (f.links.length || f.authority === 'record') fail(409, `${target.item} ${file} is linked already${f.links[0] ? `, from “${f.links[0].title}” in ${f.links[0].feature}` : ''}. A question links to one decision.`);
+      if (record.choices?.[d.id] && !record.choices[d.id].from) fail(409, `“${d.title}” is chosen in Playout already. Linking it would keep two answers; clear the choice first.`);
+      link = { repo: target.repo, item: target.item, decision: file, authority: 'backlog', options: letterMap(f.options, linkableOptions(record, d)) };
+    }
+    if (!link && !d.link) return record;
+    const at = new Date().toISOString();
+    const next = structuredClone(record);
+    const nd = next.stage.decisions.decisions.find((x) => x.id === decisionId);
+    // An unlink is kept as the person's: a later draft never links that pair again (linkDrafted). Linking it again clears it.
+    const pair = link ?? d.link;
+    const same = (u) => u?.decision === decisionId && u.repo === pair.repo && u.item === pair.item && u.file === pair.decision;
+    const unlinked = (next.unlinked ?? []).filter((u) => !same(u));
+    if (link) nd.link = link;
+    else {
+      delete nd.link;
+      unlinked.push({ decision: decisionId, repo: pair.repo, item: pair.item, file: pair.decision });
+    }
+    if (unlinked.length) next.unlinked = unlinked;
+    else delete next.unlinked;
+    next.updated = at;
+    return saveRecord(project.dir, next, { at, by: who.by, seat: who.seat, op: 'link-decision', args: { decision: decisionId, link } }, { base: recordRevision(record) });
+  });
+}
+
+/**
  * A link names its folder by label, so the label is kept in playout.json: one taken from the folder's own name (an
  * older project's "repo", a folder saved with no label) is written there first, before the link, so a copy of the
  * project in a folder named otherwise keeps the link (section 7).
@@ -504,6 +552,19 @@ export const repositoryHttpPackage = {
         const feature = h.featureOf(dir, req.params.f);
         const link = req.body?.item ? { repo: req.body.repo, item: req.body.item } : null;
         const record = linkFeature(dir, feature, link, h.actor(req.person.name, req.person.seat), { base: req.body?.base });
+        h.announce(dir, req.params.p, feature, req.person.name);
+        return { record, fingerprint: recordFingerprint(record), revision: recordRevision(record) };
+      },
+    },
+    {
+      method: 'PUT', path: '/api/projects/:p/features/:f/decisions/:d/link', action: 'op', priority: 'before',
+      handler(req, h) {
+        const dir = h.projectDirOf(req.params.p);
+        const feature = h.featureOf(dir, req.params.f);
+        const file = req.body?.decision ?? null;
+        // The seat that chooses a decision (record.js requireLinkable); the lead acts as product, as for a choice.
+        const seat = req.person.seat === 'lead' ? 'product' : req.person.seat;
+        const record = linkDecision(dir, feature, req.params.d, file, h.actor(req.person.name, seat), { base: req.body?.base });
         h.announce(dir, req.params.p, feature, req.person.name);
         return { record, fingerprint: recordFingerprint(record), revision: recordRevision(record) };
       },

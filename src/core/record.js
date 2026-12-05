@@ -1804,6 +1804,15 @@ function requireUnlocked(record, decisionId) {
   if (why) refuse(`"${findDecision(record, decisionId).title}" cannot change directly: ${why}. Propose it as a version.`);
 }
 
+/**
+ * What linking a drafted decision to a backlog question, or unlinking it, needs (PL-109): the seat that chooses a
+ * decision directly, and nothing holding the decision (a hand-off, an open or settled comment), as for a choice.
+ */
+export function requireLinkable(record, decisionId, who) {
+  requireSeat(who, DIRECT, PROPOSE);
+  requireUnlocked(record, decisionId);
+}
+
 // What choosing anything on a decision needs: the facts answered, the decision on the path, and nothing holding it.
 function requireChoosable(record, decisionId) {
   const waiting = allFacts(record).filter((f) => !isAnswered(record.facts[f.id]));

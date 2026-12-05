@@ -9,13 +9,13 @@ import { test } from 'node:test';
 
 import { parseDecision } from '../../src/core/backlog.js';
 import { PROJECT_GITIGNORE, classifyProjectFile, isTrackedProjectFile } from '../../src/core/project-files.js';
-import { comment, noteChoice, readyCheck, recordFingerprint } from '../../src/core/record.js';
+import { applyStage, comment, noteChoice, readyCheck, recordFingerprint } from '../../src/core/record.js';
 import { prepareKitChange } from '../../src/server/component-kits.js';
 import { runPipeline } from '../../src/server/pipeline.js';
 import { update } from '../../src/server/stage.js';
 import { cleanJsonText, migrateProject, sanitizer, splitFolders as splitFoldersOf } from '../../src/server/migrate.js';
 import { settingsFolderProblem } from '../../src/server/folders.js';
-import { acceptTracking, answerItemDecision, linkFeature, readBacklog, readItem, revisionOf, setStatus, trackingOffer, writeRevised } from '../../src/server/repository.js';
+import { acceptTracking, answerItemDecision, linkDecision, linkFeature, readBacklog, readItem, revisionOf, setStatus, trackingOffer, writeRevised } from '../../src/server/repository.js';
 import { commitSettings, prepareSettingsWrite, readSettingsHistory, recoverSettings, settingsRevision } from '../../src/server/settings-log.js';
 import { STALE_MESSAGE, addMetric, addProject, commitTransaction, decisionView, newDecisionView, localDir, readAuditLog, playoutHome, readProject, readRecord, recordRevision, saveRecord, withProjectLock, writeCanonical, writeProjectFile } from '../../src/server/store.js';
 import { makeFeature, projectFiles, settings, tempDir, useHome, write } from './helpers.js';
@@ -1662,4 +1662,140 @@ test('a D-NN view is written only into an item folder that exists (PL-107)', (t)
   saveRecord(dir, readRecord(dir, 'trail-notes'));
   assert.equal(fs.existsSync(file(dir, 'work/SS-099')), false);
   assert.equal(read(dir, 'BACKLOG.md'), before);
+});
+
+// PL-109: a feature decision Decide drafts that asks a linked item's Open D-NN again is linked to it, not copied.
+function drafting(t) {
+  const dir = repo(t);
+  const label = readProject(dir).folders[0].label;
+  const sample = JSON.parse(fs.readFileSync(new URL('../../samples/trail-notes/record.json', import.meta.url), 'utf8'));
+  write(dir, {
+    'work/SS-040/decisions/D-03.md': '# D-03: What does sharing send?\n\nStatus: Open\n\n## Question\nWhat does a shared report carry?\n\n## Options\n- A: Copy report text. The words are copied.\n- B: Share report link\n- C: Print it\n\nRecommendation: B. Fewer steps.\n\n## Answer\n',
+    'work/SS-040/decisions/D-04.md': '# D-04: Guidance placement\n\nStatus: Open\n\n## Question\nWhere should first-visit help sit?\n\n## Options\n- A: Guidance on form\n- B: Welcome before form\n\nRecommendation: A. Less in the way.\n\n## Answer\n',
+    '.playout/features/trail-notes/record.json': { ...sample, choices: {}, link: { repo: label, item: 'SS-040' } },
+  });
+  // The decisions Decide drafts: as the sample's, one of them naming its file in its words.
+  const output = structuredClone(sample.stage.decisions);
+  const draft = (change) => {
+    const decisions = output.decisions.map((d) => change(structuredClone(d)) ?? d);
+    return update({ projectDir: dir, featureId: 'trail-notes' }, (record) => applyStage(record, 'decisions', { ...output, decisions }, { by: 'agent', seat: 'agent', at: new Date().toISOString() }));
+  };
+  return { dir, label, draft };
+}
+
+test('a drafted decision that asks a linked item\'s Open D-NN again is linked to it, not copied, with its letters mapped (PL-109)', (t) => {
+  const { dir, label, draft } = drafting(t);
+  const saved = draft((d) => (d.id === 'first-visit' ? { ...d, why: `${d.why} Asked in SS-040 D-04.` } : null));
+  const link = (id) => saved.stage.decisions.decisions.find((d) => d.id === id).link;
+  // The same question in other punctuation and case: linked, authority backlog, the letters it can map.
+  assert.deepEqual(link('share-report'), { repo: label, item: 'SS-040', decision: 'D-03', authority: 'backlog', options: { A: 'text-copy', B: 'report-link' } });
+  // Named in its words, whatever its title: linked.
+  assert.deepEqual(link('first-visit'), { repo: label, item: 'SS-040', decision: 'D-04', authority: 'backlog', options: { A: 'inline-guidance', B: 'welcome-page' } });
+  assert.equal(link('empty-history'), undefined, 'a question the item does not ask stays the feature\'s own');
+  assert.deepEqual(JSON.parse(read(dir, '.playout/features/trail-notes/record.json')).stage.decisions.decisions.map((d) => d.link?.decision ?? null), ['D-04', null, 'D-03']);
+  const logged = read(dir, '.playout/features/trail-notes/log.jsonl').trim().split('\n').map((l) => JSON.parse(l)).findLast((l) => l.op === 'stage');
+  assert.deepEqual(logged.args.linked, [{ decision: 'first-visit', file: 'D-04' }, { decision: 'share-report', file: 'D-03' }]);
+  const shown = (d) => readItem(dir, undefined, 'SS-040').decisions.find((x) => x.id === d);
+  assert.deepEqual(shown('D-03').links, [{ feature: 'trail-notes', decision: 'share-report', title: 'What does sharing send?', authority: 'backlog' }]);
+  assert.equal(shown('D-03').writable, true, 'one copy: the file answers it');
+
+  // Answered in the file with a letter no option maps: linked all the same, and the conflict says so.
+  answerItemDecision(dir, undefined, 'SS-040', 'D-03', { base: shown('D-03').revision, choice: 'C', date: '2026-12-05' });
+  assert.match(shown('D-03').conflict, /maps no option to the answer C/);
+  assert.equal(readRecord(dir, 'trail-notes').choices['share-report'], undefined);
+  // Answered with a mapped letter: the feature's decision is answered by the file.
+  answerItemDecision(dir, undefined, 'SS-040', 'D-04', { base: shown('D-04').revision, choice: 'B', date: '2026-12-05' });
+  assert.equal(readRecord(dir, 'trail-notes').choices['first-visit'].option, 'welcome-page');
+});
+
+test('a drafted decision is linked only when one Open, unlinked D-NN surely is its question (PL-109)', (t) => {
+  const { dir, label, draft } = drafting(t);
+  const links = (record) => record.stage.decisions.decisions.map((d) => d.link?.decision ?? null);
+  // Two drafted decisions ask the same file again: neither is linked.
+  assert.deepEqual(links(draft((d) => (d.id === 'empty-history' ? { ...d, title: 'What does sharing send' } : null))), [null, null, null]);
+  // It names a file that is not Open: not linked, and its title is not tried instead.
+  write(dir, { 'work/SS-040/decisions/D-04.md': read(dir, 'work/SS-040/decisions/D-04.md').replace('Status: Open', 'Status: Decided').concat('Choice: A\nDecided: 2026-12-05\n') });
+  assert.deepEqual(links(draft((d) => (d.id === 'share-report' ? { ...d, reason: 'As D-04 asks.' } : null))), [null, null, null]);
+  // It names two files, or another item's: never a guess.
+  assert.deepEqual(links(draft((d) => (d.id === 'share-report' ? { ...d, reason: 'See D-03 and D-01.' } : null))), [null, null, null]);
+  // A file another feature links already is not linked twice (PL-166).
+  const other = JSON.parse(fs.readFileSync(new URL('../../samples/trail-notes/record.json', import.meta.url), 'utf8'));
+  other.id = 'other';
+  other.stage.decisions.decisions[0].link = { repo: label, item: 'SS-040', decision: 'D-03', authority: 'backlog', options: {} };
+  write(dir, { '.playout/features/other/record.json': other });
+  assert.deepEqual(links(draft(() => null)), [null, null, null]);
+  fs.rmSync(file(dir, '.playout/features/other'), { recursive: true });
+  // A feature that links no item links nothing.
+  const record = JSON.parse(read(dir, '.playout/features/trail-notes/record.json'));
+  write(dir, { '.playout/features/trail-notes/record.json': { ...record, link: undefined } });
+  assert.deepEqual(links(draft(() => null)), [null, null, null]);
+  write(dir, { '.playout/features/trail-notes/record.json': record });
+  assert.deepEqual(links(draft((d) => (d.id === 'share-report' ? { ...d, reason: 'Like SS-041 D-07.' } : null))), [null, null, 'D-03'], 'another item\'s file is not this one\'s: the same question still links');
+});
+
+test('a person links a drafted decision to an Open D-NN of the feature\'s item by hand, and unlinks it (PL-109)', (t) => {
+  const { dir, label, draft } = drafting(t);
+  const who = { by: 'Lane', seat: 'product' };
+  const rev = () => ({ base: recordRevision(readRecord(dir, 'trail-notes')) });
+  draft((d) => ({ ...d, title: `${d.title} now` })); // nothing matches: nothing linked
+  const linked = linkDecision(dir, 'trail-notes', 'share-report', 'D-03', who, rev());
+  assert.deepEqual(linked.stage.decisions.decisions.find((d) => d.id === 'share-report').link, { repo: label, item: 'SS-040', decision: 'D-03', authority: 'backlog', options: { A: 'text-copy', B: 'report-link' } });
+  assert.equal(JSON.parse(read(dir, '.playout/features/trail-notes/log.jsonl').trim().split('\n').at(-1)).op, 'link-decision');
+  // Refused: an older revision, a file linked already, one that is not Open, one not there, a decision chosen here.
+  assert.throws(() => linkDecision(dir, 'trail-notes', 'share-report', null, who, { base: 'old' }), (e) => e.status === 409 && e.fields.reason === 'stale');
+  assert.throws(() => linkDecision(dir, 'trail-notes', 'first-visit', 'D-03', who, rev()), (e) => e.status === 409 && /linked already, from “What does sharing send\? now”/.test(e.message));
+  write(dir, { 'work/SS-040/decisions/D-04.md': read(dir, 'work/SS-040/decisions/D-04.md').replace('Status: Open', 'Status: Decided').concat('Choice: A\nDecided: 2026-12-05\n') });
+  assert.throws(() => linkDecision(dir, 'trail-notes', 'first-visit', 'D-04', who, rev()), (e) => e.status === 409 && /not an Open question/.test(e.message));
+  assert.throws(() => linkDecision(dir, 'trail-notes', 'first-visit', 'D-09', who, rev()), (e) => e.status === 404);
+  assert.throws(() => linkDecision(dir, 'trail-notes', 'nope', 'D-01', who, rev()), (e) => e.status === 404);
+  assert.throws(() => linkDecision(dir, 'trail-notes', 'first-visit', 'mine', who, rev()), (e) => e.status === 400);
+  const record = readRecord(dir, 'trail-notes');
+  saveRecord(dir, { ...record, choices: { 'first-visit': { option: 'welcome-page', by: 'Lane', at: new Date().toISOString() } } });
+  assert.throws(() => linkDecision(dir, 'trail-notes', 'first-visit', 'D-01', who, rev()), (e) => e.status === 409 && /chosen in Playout already/.test(e.message));
+  // Unlinked: the decision is the feature's own again, and the file has no link.
+  const unlinked = linkDecision(dir, 'trail-notes', 'share-report', null, who, rev());
+  assert.equal(unlinked.stage.decisions.decisions.find((d) => d.id === 'share-report').link, undefined);
+  assert.deepEqual(readItem(dir, undefined, 'SS-040').decisions.find((x) => x.id === 'D-03').links, []);
+});
+
+test('a person\'s unlink stays when Decide drafts again, and a link survives a redraw while its decision does (PL-109)', (t) => {
+  const { dir, label, draft } = drafting(t);
+  const who = { by: 'Lane', seat: 'product' };
+  const rev = () => ({ base: recordRevision(readRecord(dir, 'trail-notes')) });
+  const links = (record) => Object.fromEntries(record.stage.decisions.decisions.map((d) => [d.id, d.link?.decision ?? null]));
+  const logged = () => read(dir, '.playout/features/trail-notes/log.jsonl').trim().split('\n').map((l) => JSON.parse(l)).findLast((l) => l.op === 'stage');
+  assert.equal(links(draft(() => null))['share-report'], 'D-03', 'drafted: the same question links');
+
+  // Unlinked by hand: kept as the person's, and a new draft of the same question does not link it again.
+  const unlinked = linkDecision(dir, 'trail-notes', 'share-report', null, who, rev());
+  assert.deepEqual(unlinked.unlinked, [{ decision: 'share-report', repo: label, item: 'SS-040', file: 'D-03' }]);
+  assert.equal(links(draft(() => null))['share-report'], null);
+  assert.equal(logged().args.linked, undefined);
+
+  // Linked by hand to a file its words do not match: a redraw under the same id keeps it, its map cut to the options left.
+  const linked = linkDecision(dir, 'trail-notes', 'empty-history', 'D-04', who, rev());
+  assert.equal(linked.unlinked.length, 1, 'another pair\'s unlink stays');
+  const kept = draft((d) => (d.id === 'empty-history' ? { ...d, title: 'History when empty' } : null));
+  assert.equal(links(kept)['empty-history'], 'D-04');
+  assert.deepEqual(kept.stage.decisions.decisions.find((d) => d.id === 'empty-history').link, { repo: label, item: 'SS-040', decision: 'D-04', authority: 'backlog', options: {} });
+  // Linking a pair again clears its unlink.
+  assert.equal(linkDecision(dir, 'trail-notes', 'share-report', 'D-03', who, rev()).unlinked, undefined);
+  assert.equal(links(draft(() => null))['share-report'], 'D-03');
+
+  // A redraw without the decision drops its link, and the log says so.
+  const gone = draft((d) => (d.id === 'empty-history' ? { ...d, id: 'history-empty' } : null));
+  assert.equal(links(gone)['history-empty'], null);
+  assert.deepEqual(logged().args.dropped, [{ decision: 'empty-history', file: 'D-04' }]);
+});
+
+test('linking or unlinking needs the seat that chooses, and nothing holding the decision (PL-109)', (t) => {
+  const { dir, draft } = drafting(t);
+  draft((d) => ({ ...d, title: `${d.title} now` }));
+  const rev = () => ({ base: recordRevision(readRecord(dir, 'trail-notes')) });
+  assert.throws(() => linkDecision(dir, 'trail-notes', 'share-report', 'D-03', { by: 'Sam', seat: 'engineering' }, rev()), (e) => e.status === 409 && /Only product changes a decision directly/.test(e.message));
+  assert.throws(() => linkDecision(dir, 'trail-notes', 'share-report', 'D-03', { by: 'Lee', seat: 'leadership' }, rev()), (e) => e.status === 409);
+  const record = JSON.parse(read(dir, '.playout/features/trail-notes/record.json'));
+  write(dir, { '.playout/features/trail-notes/record.json': { ...record, handoff: { by: 'Lane', at: '2026-12-05T12:00:00Z', version: 1, accepted: null } } });
+  assert.throws(() => linkDecision(dir, 'trail-notes', 'share-report', 'D-03', { by: 'Lane', seat: 'product' }, rev()), (e) => e.status === 409 && /the slice is handed off/.test(e.message));
+  assert.equal(readRecord(dir, 'trail-notes').stage.decisions.decisions.find((d) => d.id === 'share-report').link, undefined, 'nothing written');
 });
