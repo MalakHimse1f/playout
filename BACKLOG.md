@@ -78,3 +78,8 @@ Open work on the Playout web app.
 | [PL-102](work/PL-102/) | Desktop never shows repository backlog rows or their conflicts | Bug | Open |
 | [PL-103](work/PL-103/) | A row folder without item.md stays writable | Bug | Open |
 | [PL-104](work/PL-104/) | Record conflict messages use code wording | Bug | Open |
+| [PL-105](work/PL-105/) | Open linked backlog questions don't mark Decide as waiting | Bug | Open |
+| [PL-106](work/PL-106/) | A decision answered in its backlog file still blocks the Spec gate | Bug | Open |
+| [PL-107](work/PL-107/) | Playout never writes the read-only copy of a question it answers | Bug | Open |
+| [PL-108](work/PL-108/) | Linked backlog questions lose focus and order on refresh | Bug | Open |
+| [PL-109](work/PL-109/) | Nothing links a feature decision to a backlog question | Bug | Open |
