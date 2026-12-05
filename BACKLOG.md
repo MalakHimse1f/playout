@@ -67,3 +67,9 @@ Open work on the Playout web app.
 | [PL-089](work/PL-089/) | Visual direction checks don't match their guidance | Bug | Open |
 | [PL-090](work/PL-090/) | Project page progress dots ignore per-feature stages | Bug | Open |
 | [PL-091](work/PL-091/) | Concept prototype ignores the accepted visual direction | Bug | Open |
+| [PL-092](work/PL-092/) | Build work trees lack ignored files the checks need | Bug | Open |
+| [PL-093](work/PL-093/) | Feature work trees and branches are never cleaned up | Bug | Open |
+| [PL-094](work/PL-094/) | Merge back includes edits made after the review | Bug | Open |
+| [PL-095](work/PL-095/) | A partial multi-repository merge says nothing was merged | Bug | Open |
+| [PL-096](work/PL-096/) | Phone backlog builds have no merge back | Bug | Open |
+| [PL-097](work/PL-097/) | Reports request 404s when the reports package is not loaded | Bug | Open |
