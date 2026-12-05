@@ -380,6 +380,7 @@ export function toast(message, { quiet = false, action, ms = 3200 } = {}) {
 function clearActions(box) {
   box.style.bottom = '';
   box.style.top = '';
+  if (getComputedStyle(stack()).display !== 'contents') return; // on a phone the stack keeps clear of them
   const at = box.getBoundingClientRect();
   const over = (r, a) => r.width && r.left < a.right && r.right > a.left && r.top < a.bottom && r.bottom > a.top;
   const covered = [...document.querySelectorAll('.sec-act, .bl-picks:not([hidden]), .sx-card, .ak.sheet:not(.out)')].map((el) => el.getBoundingClientRect())
@@ -393,29 +394,40 @@ function clearActions(box) {
 }
 
 /**
- * Toasts and live notes share one stack (PL-119). Elsewhere each keeps its own place (the stack is display: contents);
- * on a phone in Decide, where both come down from the top, it is one column across the screen. Its height stops above
- * the panel and an open Ask sheet, and is measured again whenever either changes size, opens or closes.
+ * Toasts and live notes share one stack (PL-119). On a wide screen each keeps its own place (the stack is display:
+ * contents); on a phone it is one column under the top bar, across the screen, the toast first so its action is never
+ * cut off. Its height stops above whatever sits at the foot of the step (the panel, its actions, an open Ask sheet), and
+ * is measured again when any of them changes size, a view or sheet comes or goes, or the window turns.
  */
 let stackEl;
+const BELOW = '.right, .sec-act, .bl-picks:not([hidden]), .sx-card, .ak';
 export function stack() {
   if (stackEl) return stackEl;
   stackEl = document.body.appendChild(h('div.toast-stack'));
   const watch = new ResizeObserver(fitStack);
-  const follow = () => { for (const el of document.querySelectorAll('.right, .ak')) watch.observe(el); fitStack(); };
-  new MutationObserver(follow).observe(document.body, { childList: true });
+  const seen = new WeakSet();
+  let queued = false;
+  const follow = () => {
+    queued = false;
+    for (const el of document.querySelectorAll(BELOW)) if (!seen.has(el)) { seen.add(el); watch.observe(el); }
+    fitStack();
+  };
+  new MutationObserver(() => { if (!queued) { queued = true; setTimeout(follow); } }).observe(document.body, { childList: true, subtree: true });
   addEventListener('resize', fitStack);
   follow();
   return stackEl;
 }
 
 function fitStack() {
+  if (getComputedStyle(stackEl).display === 'contents') return;
   const top = stackEl.getBoundingClientRect().top;
   let floor = innerHeight;
-  const sheet = document.querySelector('.ak.sheet:not(.out)');
-  if (sheet) floor = Math.min(floor, innerHeight - sheet.offsetHeight);
-  const panel = document.querySelector('.right')?.getBoundingClientRect();
-  if (panel?.height && panel.top > top) floor = Math.min(floor, panel.top);
+  for (const el of document.querySelectorAll(BELOW)) {
+    if (el.matches('.ak.out, .ak:not(.sheet)')) continue;
+    // The sheet slides up with a transform: where it comes to rest is the bottom of the screen less its height.
+    const r = el.matches('.ak') ? { top: innerHeight - el.offsetHeight, height: el.offsetHeight } : el.getBoundingClientRect();
+    if (r.height && r.top > top) floor = Math.min(floor, r.top);
+  }
   // ponytail: never under 48px, one line of toast, so on a sheet near full height it sits over the sheet's header.
   stackEl.style.maxHeight = `${Math.max(floor - 8 - top, 48)}px`;
 }

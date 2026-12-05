@@ -186,7 +186,7 @@ function note(text, { kind = 'info', ms = 2600 } = {}) {
     noteKind = null;
     return;
   }
-  if (!noteEl) stack().prepend(noteEl = h('div.live-note', { attrs: { role: 'status', 'aria-live': 'polite' } }));
+  if (!noteEl) stack().append(noteEl = h('div.live-note', { attrs: { role: 'status', 'aria-live': 'polite' } }));
   const fresh = noteEl.hidden || noteEl.classList.contains('out') || noteEl.textContent !== text;
   noteEl.hidden = false;
   noteEl.classList.remove('out');

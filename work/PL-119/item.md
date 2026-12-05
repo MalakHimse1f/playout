@@ -10,7 +10,7 @@ On a phone, toasts and live notes sit at left: 50% (app.css ~297, ~307), so they
 
 On a phone, toasts and live notes share one stack that uses the full width with side margins, stays clear of the Ask sheet and the Decide panel, never leaves the screen, and re-places itself when a note or the sheet changes.
 
-Decided 2026-12-05 by the orchestrator for Lane (overnight run; Lane may change it): the shared stack applies only in Decide on a phone, where both come down from the top; on other phone steps toasts stay at the bottom (with their lift above actions and the Ask sheet) and notes at the top, both now full width. In the stack the live note is always above the toast, whichever showed first. When an Ask sheet leaves less than 48px of room, the stack keeps 48px and sits over the sheet's header.
+Decided 2026-12-05 by the orchestrator for Lane (overnight run; Lane may change it): the shared stack applies on every phone step (up to 760px wide), not just Decide: one column under the top bar, across the screen inside 16px side margins. Its height stops above whatever sits at the foot of the step: the Details panel, its actions, Backlog's selected-orders bar, Settings' dock and an open Ask sheet. On a phone toasts no longer sit at the bottom and lift. In the stack the toast comes before the note, so its action is always in reach; when room is short the note gives way and is cut off. When an Ask sheet leaves less than 48px of room, the stack keeps 48px and sits over the sheet's header.
 
 ## Definition of done
 

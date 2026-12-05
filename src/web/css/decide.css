@@ -455,14 +455,6 @@ button.dc-badge:hover { border-color: var(--ink); color: var(--ink); }
   .dc-cv:has(.dc-own-field:focus) ~ .dc-dock { display: none; }
   .dc-own.editing .dc-opt-f { position: sticky; bottom: 0; z-index: 2; background: var(--paper); border-radius: 0 0 var(--r-l) var(--r-l); }
 }
-/* On a phone the panel sits under the canvas, its lines at the foot of the screen: Decide's toasts come down from the
-   top instead, over the canvas, so they never cover what the panel says. There toasts and live notes are one column,
-   the note first; ui.js stops its height above the panel and an open Ask sheet, and it scrolls inside past that. */
-@media (max-width: 760px) {
-  body:has(.dc-cv) .toast-stack { position: fixed; z-index: var(--z-toast); top: calc(var(--top-h) + 10px); inset-inline: var(--s4); display: flex; flex-direction: column; gap: 6px; overflow-y: auto; overscroll-behavior: contain; pointer-events: none; }
-  body:has(.dc-cv) .toast-stack > * { position: static; }
-}
-
 /* A linked backlog item's questions (PL-058): listed under the spec, answered in their D-NN files. */
 .dc-linked { margin: 4px 8px 8px; padding-top: 10px; border-top: 1px solid var(--hair); display: flex; flex-direction: column; gap: 6px; }
 .dc-linked h4 { font-size: 12px; font-weight: 600; color: var(--t2); }

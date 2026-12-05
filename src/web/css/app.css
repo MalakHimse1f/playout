@@ -308,10 +308,15 @@ body:has(.dc-dock:not([hidden]):not(.in-bar)) .toasts { bottom: 76px; }
 .live-note { position: fixed; z-index: var(--z-toast); top: calc(var(--top-h) + 10px); left: 50%; translate: -50% 0; max-width: min(520px, calc(100vw - 32px)); padding: 6px 12px; border: 1px solid var(--bd); border-radius: var(--r-l); background: var(--paper); color: var(--ink); box-shadow: var(--sh-pop); font-size: var(--fs-s); font-weight: 500; line-height: 1.35; text-align: center; overflow-wrap: anywhere; pointer-events: none; animation: live-in var(--spring-d) var(--spring) backwards; transition: opacity var(--fade), filter var(--fade); }
 .live-note.out { opacity: 0; filter: blur(4px); }
 @keyframes live-in { from { opacity: 0; transform: translateY(-8px) scale(.96); filter: blur(5px); } }
-/* On a phone both span the screen inside its side margins, so a short message reads on one line (PL-119). */
+/* On a phone toasts and live notes are one column under the top bar, across the screen inside its side margins, the
+   toast first so its action stays in reach (PL-119). ui.js stops its height above whatever sits at the foot of the step;
+   when room is short the note gives way and is cut off. */
 @media (max-width: 760px) {
-  .toasts, .live-note { inset-inline: var(--s4); translate: none; max-width: none; }
-  .toasts { align-items: stretch; }
+  .toast-stack { position: fixed; z-index: var(--z-toast); top: calc(var(--top-h) + 10px); inset-inline: var(--s4); display: flex; flex-direction: column; gap: 6px; overflow-y: auto; overscroll-behavior: contain; pointer-events: none; }
+  .toast-stack > * { position: static; translate: none; max-width: none; }
+  .toast-stack > :empty { display: none; }
+  .toast-stack > .toasts { order: -1; flex: none; align-items: stretch; }
+  .toast-stack > .live-note { min-height: 0; overflow: hidden; }
   .toast { max-width: none; justify-content: space-between; }
 }
 /* A row that is new or changed since the last paint springs in once; the rest of the list stays still. */
