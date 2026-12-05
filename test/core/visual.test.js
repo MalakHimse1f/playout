@@ -100,6 +100,26 @@ test('directions are checked: one to three approaches, a font per target, the co
   }
 });
 
+test('directions hold the guide: text reads at 4.5:1 or more on background and surface, and a summary is 30 words or fewer', () => {
+  const ctx = { record: early(), project };
+  const bad = structuredClone(visual);
+  const color = (o, name) => bad.options[o].tokens.color.find((c) => c.name === name);
+  color(0, 'text').value = '#9a9a9a';       // grey on near-white: about 2.6:1
+  color(1, 'surface').value = '#8a8a88';     // light text on a mid-grey card: about 3.2:1
+  bad.options[1].summary = Array.from({ length: 31 }, (_, i) => `word${i}`).join(' ');
+  const problems = checkStage('visual', bad, ctx).map((p) => `${p.path}: ${p.msg}`);
+  for (const wanted of [/options\[0\]\.tokens\.color: "text" on "background" has contrast 2\.\d+:1; make it 4\.5:1 or more/,
+    /options\[0\]\.tokens\.color: "text" on "surface" has contrast 2\.\d+:1/,
+    /options\[1\]\.tokens\.color: "text" on "surface" has contrast 3\.\d+:1/,
+    /options\[1\]\.summary: is 31 words; keep it to 30 or fewer/]) {
+    assert.ok(problems.some((p) => wanted.test(p)), `${wanted} in ${problems.join('\n')}`);
+  }
+  assert.ok(!problems.some((p) => /options\[1\]\.tokens\.color: "text" on "background"/.test(p)), 'a pair that reads is not named');
+  const thirty = structuredClone(visual);
+  thirty.options[0].summary = Array.from({ length: 30 }, (_, i) => `word${i}`).join(' ');
+  assert.deepEqual(checkStage('visual', thirty, ctx), []);
+});
+
 test('a sample is drawn in the device frame with the direction’s tokens: one column on a phone, a sidebar when wide', () => {
   const [paper] = visual.options;
   const phone = sampleHTML(paper, 'iphone', 'portrait');

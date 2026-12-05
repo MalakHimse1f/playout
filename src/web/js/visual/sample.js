@@ -2,6 +2,7 @@
 // Only the Visual step draws these. Layout's wireframes never read a direction, so they stay plain.
 
 import { DV } from '../../../../kits/devices/devices.js';
+import { luminance } from '../../../core/color.js';
 
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -23,14 +24,7 @@ const rgba = (hex, alpha) => {
 };
 
 /** Black or white, whichever reads on `hex`. */
-export function onColor(hex) {
-  const lin = (i) => {
-    const c = parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16) / 255;
-    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  };
-  const l = 0.2126 * lin(0) + 0.7152 * lin(1) + 0.0722 * lin(2);
-  return l > 0.4 ? '#111111' : '#ffffff';
-}
+export const onColor = (hex) => (luminance(hex) > 0.4 ? '#111111' : '#ffffff');
 
 /** The `fill` for DV.render: the sample screen in every region of the frame, one column on a phone, a sidebar when wide (the frame's own, when it has one). */
 export function sampleFill(option, target, state) {
