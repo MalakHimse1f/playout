@@ -511,6 +511,8 @@ export function answerDecision(text, answer, { customAnswers = false } = {}) {
   fields.push(`Decided: ${date}`);
   if (note !== undefined && note !== null && note !== '') {
     if (typeof note !== 'string' || /[\r\n]/.test(note)) refuse('A note is one line.');
+    // Section 14, decision 3: until the checker skips answer text (the Custom answers line), an em dash would fail it.
+    if (!customAnswers && note.includes('\u2014')) refuse('This backlog\'s checker does not accept an em dash (\u2014). Use a comma, colon or period in the note instead.', { reason: 'em-dash' });
     fields.push(`Note: ${note}`);
   }
 
