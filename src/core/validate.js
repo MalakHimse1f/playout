@@ -462,6 +462,14 @@ function checkThen(report, then, path) {
   if (words(then) > 30) report(path, `is ${words(then)} words; keep a Then to 30 or fewer`);
 }
 
+/** Every `ref` ground read, profile evidence included (it is merged into ground). */
+function groundRefs(record) {
+  const g = record.stage?.ground ?? {};
+  const rows = [...(g.stack ?? []), g.navigation, ...(g.catalog ?? []), ...(g.conventions ?? []), ...(g.existing_screens ?? []),
+    ...Object.values(g.supports ?? {}), ...Object.values(g.fixed ?? {})];
+  return new Set(rows.map((row) => row?.ref).filter(Boolean));
+}
+
 // `decision` is null for a drafted option whose decision is not known.
 function checkOption(report, option, path, decision, ctx, catalog) {
   checkCost(report, option.cost, `${path}.cost`);
@@ -473,6 +481,7 @@ function checkOption(report, option, path, decision, ctx, catalog) {
   checkLength(report, option.today ?? '', 15, `${path}.today`);
   checkLength(report, option.change ?? '', 15, `${path}.change`);
   if (option.today_ref && !option.today?.trim()) report(`${path}.today`, 'say what the file shows exists today');
+  if (option.today_ref && ctx.record && !groundRefs(ctx.record).has(option.today_ref)) report(`${path}.today_ref`, 'name a file ground read, or leave today_ref out');
   const signoff = ctx.project?.playbook?.signoff;
   option.flags.forEach((flag, i) => {
     if (signoff && !signoff.includes(flag)) report(`${path}.flags[${i}]`, `"${flag}" is not a sign-off area of this project; remove it`);

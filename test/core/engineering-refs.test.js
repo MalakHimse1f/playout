@@ -331,3 +331,17 @@ test('filterAcceptedProfileRecords keeps only accepted non-superseded records an
   assert.equal(filtered[0].commit, '61d0cee');
   assert.equal(filtered[0].date, '2026-12-01');
 });
+
+test('the engineering drafts carry what exists today, marked unconfirmed when no file was read', () => {
+  const draft = load('habit-record');
+  const history = draft.stage.decisions.decisions.find((d) => d.id === 'history');
+  Object.assign(history.options[0], { today: 'History shows the current week.', today_ref: 'PROJECT.md' });
+  Object.assign(history.options[1], { today: 'Unknown whether past months are kept.' });
+  const withRef = E.flagEngineeringQuestion(draft, { title: 'Past months', question: 'Are past months kept?', decisions: ['history'], owner: 'Morgan' }, product).record;
+  const ref = withRef.engineeringRefs[0];
+  const project = load('habit-project');
+  for (const text of [E.renderEngineeringAdrDraft(withRef, ref, { project }), E.renderEngineeringIssueDraft(withRef, ref, { project }).text]) {
+    assert.match(text, /Today: History shows the current week \(PROJECT\.md\)\./);
+    assert.match(text, /Today: Unknown whether past months are kept \(unconfirmed\)\./);
+  }
+});
