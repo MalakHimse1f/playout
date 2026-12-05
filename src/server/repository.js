@@ -476,7 +476,7 @@ export const ANSWER_CLI = {
   options: { repo: { type: 'string' }, working: { type: 'boolean' }, revision: { type: 'string' } },
   run(args, values) {
     const [dir = '.', id, d, letter] = args;
-    if (!id || !d) throw new Error('Name the item and the decision, such as: playout answer . PL-050 D-01 A');
+    if (!id || !d) throw new Error('Name the item and the decision, such as: playout answer . PL-050 D-01, then answer with the revision it shows.');
     const file = values['own-file'];
     if (values.own !== undefined && file !== undefined) throw new Error('Give --own <text> or --own-file <file>, not both.');
     // --own is always the words themselves; only --own-file reads a file, whose last line ending is the file's, not theirs.

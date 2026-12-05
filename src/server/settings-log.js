@@ -184,15 +184,15 @@ function recoverOne(dir, staged, afterFiles) {
     } catch (error) {
       // Another writer wrote right after a rename (of a file or of the history): the save is refused, the newer file
       // stays, and the refused draft stays a draft in the client. What this save already wrote, and still holds its
-      // bytes, goes back, and the staged save is dropped, so no later read writes it.
+      // bytes, goes back. The staged save is dropped first, so no later read writes it, even if putting back fails.
       if (error.fields?.reason !== 'changed-while-saving') throw error;
+      fs.rmSync(staged, { force: true });
       for (const { dest, text, old } of done.reverse()) {
         const now = fs.existsSync(dest) ? fs.readFileSync(dest, 'utf8') : null;
         if (now !== text) continue;
         if (old === null) fs.rmSync(dest, { force: true });
         else writeFileAtomic(dest, old);
       }
-      fs.rmSync(staged, { force: true });
       throw error;
     }
   }

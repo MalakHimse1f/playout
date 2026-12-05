@@ -323,6 +323,30 @@ test('a settings save refused because the history changed right after Playout re
   assert.equal(fs.readdirSync(localDir(dir)).filter((name) => name.includes('transaction')).length, 0, 'nothing left to replay');
 });
 
+test('a refused settings save whose putting back fails too still leaves nothing for the next read to write', (t) => {
+  const dir = repo(t);
+  const project = file(dir, '.playout/PROJECT.md');
+  const history = file(dir, '.playout/settings-log.jsonl');
+  const draft = prepareSettingsWrite(dir, { base: settingsRevision(dir) });
+  const rename = fs.renameSync;
+  let renames = 0;
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    rename(from, to);
+    // The history changes right after its rename, so the save is refused; then a third writer saves PROJECT.md right
+    // after Playout puts it back, so putting back fails as well.
+    if (to === history && renames++ === 0) fs.writeFileSync(to, `${fs.readFileSync(to, 'utf8')}written by someone else\n`);
+    if (to === project && renames === 1 && fs.readFileSync(to, 'utf8') !== 'My draft.\n') { renames++; fs.writeFileSync(to, 'A third writer.\n'); }
+  });
+  assert.throws(() => commitSettings(dir, draft, new Map([['PROJECT.md', 'My draft.\n']]), { who: { by: 'Lane', seat: 'product', at: new Date().toISOString() }, via: 'file' }),
+    (e) => e.status === 409 && e.fields?.reason === 'changed-while-saving');
+  t.mock.restoreAll();
+  assert.equal(renames, 2, 'putting back was interrupted');
+  assert.equal(fs.readdirSync(localDir(dir)).filter((name) => name.includes('transaction')).length, 0, 'nothing left to replay');
+  readProject(dir);
+  settingsRevision(dir);
+  assert.equal(read(dir, '.playout/PROJECT.md'), 'A third writer.\n', 'the next read does not write the refused draft');
+});
+
 test('two answers to one decision: the first wins, the second is refused with the first shown and the draft kept', (t) => {
   const dir = repo(t);
   const [d1] = readItem(dir, undefined, 'SS-040').decisions;
@@ -861,7 +885,10 @@ test('a move keeps an edit to playout.json made while it reads the settings hist
   const history = path.join(root, '.playout', 'settings-log.jsonl');
   const records = ['a', 'b'].map((id) => read(root, `.playout/features/${id}/record.json`));
   const readFile = fs.readFileSync;
+  const rename = fs.renameSync;
   let edited = null;
+  let written = 0;
+  t.mock.method(fs, 'renameSync', (from, to) => { if (edited) written++; rename(from, to); });
   t.mock.method(fs, 'readFileSync', (name, ...rest) => {
     if (!edited && name === history) {
       edited = readFile(settingsFile, 'utf8').replace('"Habits"', '"Edited meanwhile"');
@@ -877,6 +904,7 @@ test('a move keeps an edit to playout.json made while it reads the settings hist
   assert.ok(error, 'the move does not report success');
   assert.ok(error.conflicts?.includes(settingsFile), 'and names the file');
   assert.deepEqual(['a', 'b'].map((id) => read(root, `.playout/features/${id}/record.json`)), records, 'nothing else of the move is written');
+  assert.equal(written, 0, 'not even for a moment: every file is compared before any is written');
 });
 
 test('a settings transaction an older Playout left in .playout/ is replayed once and removed; new ones stay out of the repository', (t) => {

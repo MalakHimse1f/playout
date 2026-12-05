@@ -385,6 +385,11 @@ function replaceAll(changes) {
     if (before === undefined) throw new Error(`${file}: the move must name the bytes it read`);
     if (json && !parses(text)) throw new Error(`${file} would not read back as JSON`);
   }
+  // Every file is compared before any is written; each again right before its own write.
+  const changed = changes.filter(({ file, before }) => bytesOf(file) !== before).map(({ file }) => file);
+  if (changed.length) {
+    throw Object.assign(new Error(`${changed.map((file) => path.basename(file)).join(', ')} changed while the project was being moved, so it was not moved.`), { conflicts: changed });
+  }
   const done = [];
   try {
     for (const { file, text, before } of changes) {
