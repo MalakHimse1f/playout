@@ -7,6 +7,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { checkCandidate, listKits, readKitRevision, storeRevision } from './component-kits.js';
+import { humanizer } from './prompt.js';
 import { HttpError } from './session.js';
 import { safeEvidence } from './settings-log.js';
 import { askForShape, emit, routeFor, summary } from './stage.js';
@@ -207,6 +208,9 @@ function freeId(project, wanted, from) {
  * The agent's turn in a thread: an answer, and a revised kit when the comment asks for a change.
  * `ctx` is { project, projectDir, routing, signal, deps, onEvent, report }.
  */
+/** The kit-feedback guide, then the humanizer rules its reply follows. */
+export const kitFeedbackSystem = async () => `${(await readFile(guide, 'utf8')).trim()}\n\n${humanizer()}`;
+
 export async function runKitFeedback(ctx, threadId) {
   const started = Date.now();
   const label = 'kit-feedback';
@@ -215,7 +219,7 @@ export async function runKitFeedback(ctx, threadId) {
   const current = await readKitRevision(ctx.project, latest, ctx.deps?.kitOptions);
   const part = current.kit.catalog.find((p) => p?.node === thread.part);
   emit(ctx, 'status', label, `Reading the ${part?.name ?? thread.part} component`);
-  const [system, schema] = await Promise.all([readFile(guide, 'utf8'), readFile(schemaFile, 'utf8')]);
+  const [system, schema] = await Promise.all([kitFeedbackSystem(), readFile(schemaFile, 'utf8')]);
   const prompt = [
     `Component in question: ${thread.part}${part ? ` (${part.name})` : ''}`,
     `Kit revision ${current.id}: ${JSON.stringify(current.kit)}`,

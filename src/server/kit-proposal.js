@@ -5,6 +5,7 @@ import { BlockList } from 'node:net';
 import path from 'node:path';
 import { KIT_ID } from '../core/kit-checks.js';
 import { checkCandidate, checkTypedCandidate, listKits, listKitsByKind, readKitRevision, readKitRevisionByKind, storeRevision, storeRevisionByKind } from './component-kits.js';
+import { humanizer } from './prompt.js';
 import { askForShape, emit, routeFor, summary } from './stage.js';
 import { safeEvidence } from './settings-log.js';
 
@@ -112,7 +113,7 @@ export async function runKitProposal(ctx, request) {
     return { ok: false, error: 'The source could not be read. Attach a static story, token file or pasted design notes. Public HTTPS also needs web access enabled in Settings.' };
   }
   ctx.signal.throwIfAborted();
-  const [system, schema, shipped] = await Promise.all([readFile(guide, 'utf8'), readFile(schemaFile, 'utf8'), readFile(referenceFile, 'utf8').then(JSON.parse)]);
+  const [system, schema, shipped] = await Promise.all([componentKitSystem(), readFile(schemaFile, 'utf8'), readFile(referenceFile, 'utf8').then(JSON.parse)]);
   const prior = request.previous ? await readKitRevision(ctx.project, request.previous, ctx.deps?.kitOptions) : null;
   const kit = { ...shipped, catalog: shipped.catalog.filter((part) => ['button', 'field'].includes(part.node)) };
   const existing = listKits(ctx.project).kits.map(({ id }) => id);
@@ -141,7 +142,10 @@ export async function runKitProposal(ctx, request) {
   return { ok: true, result: { id, digest: checked.digest, entry } };
 }
 
-function typedSystemPrompt(kind) {
+/** The component-kit guide, then the humanizer rules its `summary` and `missing` follow. */
+export const componentKitSystem = async () => `${(await readFile(guide, 'utf8')).trim()}\n\n${humanizer()}`;
+
+export function typedSystemPrompt(kind) {
   const meta = KIND_FILES[kind];
   const extra = kind === 'devices'
     ? 'Include target, platform, group, kind (slab, fold, or win), unit, min_os, minimum tap/text facts, declarative frame geometry, states with regions/safe/reserved/size classes/sharedParts, and motion (either static with staticReason or a pose/fold/resize transition sharing part IDs). Mark speculative numbers as estimate with source.'
@@ -155,6 +159,8 @@ function typedSystemPrompt(kind) {
     '- Put the opened source in `sources`. Give every numeric dimension or rule count a sourced fact (published, derived, or estimate).',
     `- ${extra}`,
     '- Keep all text monochrome and plain, with no HTML, scripts, or inline color styles.',
+    '- Write `summary`, `missing` and other prose by the humanizer rules below. Copy sources, names and quoted evidence exactly.',
+    humanizer(),
   ].join('\n');
 }
 

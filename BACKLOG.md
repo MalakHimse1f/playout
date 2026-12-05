@@ -15,7 +15,6 @@ Open work on the Playout web app.
 
 | ID | Title | Type | Status |
 | --- | --- | --- | --- |
-| [PL-032](work/PL-032/) | Apply the humanizer rules to agent-generated text | Enhancement | In progress |
 | [PL-033](work/PL-033/) | Decide how outside submissions reach another machine | Enhancement | In progress |
 | [PL-034](work/PL-034/) | Verify parallel builders and stop recovery with real agents | Enhancement | Open |
 | [PL-035](work/PL-035/) | Verify a full automatic fix and re-review with real agents | Enhancement | Open |
@@ -29,7 +28,7 @@ Open work on the Playout web app.
 | [PL-043](work/PL-043/) | Verify live Layout comments and notes with a real agent | Enhancement | Open |
 | [PL-044](work/PL-044/) | Verify a real agent sees a corrected work order | Enhancement | Open |
 | [PL-045](work/PL-045/) | Compare editable Layout skills and tools for device-aware UX | Enhancement | Open |
-| [PL-046](work/PL-046/) | Guide visual direction for new and early apps | Enhancement | Open |
+| [PL-046](work/PL-046/) | Guide visual direction for new and early apps | Enhancement | In progress |
 | [PL-047](work/PL-047/) | Build in an isolated work tree and offer a safe merge back | Enhancement | Open |
 | [PL-049](work/PL-049/) | Agree one repository format shared with ShapeShiftr2 | Enhancement | In progress |
 | [PL-052](work/PL-052/) | Decide on a phone | UI refactor | Open |

@@ -143,14 +143,26 @@ function shippedStates({ record, project }) {
 }
 
 // Strings quoted from elsewhere may hold anything.
-const QUOTED = new Set(['ref', 'today_ref', 'sources', 'fixture', 'evidence']);
+const QUOTED = new Set(['ref', 'today_ref', 'sources', 'source', 'fixture', 'evidence']);
+// Words in double quotes, straight or curly, are someone else's and keep their punctuation.
+const QUOTE_SPANS = /"[^"]*"|“[^”]*”/g;
 
-function checkWriting(report, value, path = '') {
+/** Every string in a value, such as the fixture a wireframe copies its text from. */
+const stringsIn = (value, into = new Set()) => {
+  if (typeof value === 'string') into.add(value);
+  else if (value && typeof value === 'object') Object.values(value).forEach((v) => stringsIn(v, into));
+  return into;
+};
+
+function checkWriting(report, value, path = '', verbatim = new Set()) {
   if (typeof value === 'string') {
-    if (value.includes('—')) report(path, 'uses an em dash; rewrite it with a period, a comma or a colon');
-  } else if (Array.isArray(value)) value.forEach((v, i) => checkWriting(report, v, at(path, i)));
+    if (verbatim.has(value)) return;
+    const own = value.replace(QUOTE_SPANS, '');
+    if (own.includes('—')) report(path, 'uses an em dash; rewrite it with a period, a comma or a colon');
+    if (own.includes('–')) report(path, 'uses an en dash; write "to" for a range, or use a period, a comma or a colon');
+  } else if (Array.isArray(value)) value.forEach((v, i) => checkWriting(report, v, at(path, i), verbatim));
   else if (isObject(value)) {
-    for (const [key, v] of Object.entries(value)) if (!QUOTED.has(key)) checkWriting(report, v, at(path, key));
+    for (const [key, v] of Object.entries(value)) if (!QUOTED.has(key)) checkWriting(report, v, at(path, key), verbatim);
   }
 }
 
@@ -953,6 +965,6 @@ export function checkStage(stageName, output, ctx = {}) {
   const report = (path, msg) => problems.push({ path, msg });
   CHECKS[stageName](report, output, ctx);
   for (const check of STAGE_CHECKS.get(stageName)?.values() ?? []) check(report, output, ctx);
-  if (WRITTEN.includes(stageName)) checkWriting(report, output);
+  if (WRITTEN.includes(stageName)) checkWriting(report, output, '', stringsIn([output.fixture, ctx.record?.stage?.layout?.fixture]));
   return problems;
 }
