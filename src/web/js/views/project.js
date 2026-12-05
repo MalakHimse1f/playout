@@ -9,7 +9,6 @@ import { actions, getState, select } from '../state.js';
 import { topBar, seatControl, peopleList, stateBlock, skeleton } from '../chrome.js';
 import { clear, enter, h, icon, keys, modKey, plural, relTime, shortDir, toast } from '../ui.js';
 import { fileInfo } from '../settings/files.js';
-import { DEFAULT_STEPS } from '../frame.js';
 import { stepModule } from '../steps/index.js';
 import { targets as targetList } from '../steps/common.js';
 import { machinePathsIn } from '/core/folders.js';
@@ -124,7 +123,6 @@ export function mount(root, { project: projectId }, { navigate }) {
 
   function paintFeatures(project) {
     const list = project.features ?? [];
-    const steps = project.settings?.playbook?.steps ?? DEFAULT_STEPS;
     features.previousElementSibling.lastChild.textContent = list.length ? plural(list.length, 'feature') : '';
     if (!list.length) {
       const visitor = getState().me?.owner === false;
@@ -135,7 +133,7 @@ export function mount(root, { project: projectId }, { navigate }) {
       h('div.lst-h', { attrs: { role: 'row' } }, ['Feature', 'Kind', 'Reached', 'Last change'].map((t) => h('span', t))),
       sorted.map((f, i) => {
         const past = { 'handed-off': 'Handed off', accepted: 'Accepted' }[f.step];
-        const own = f.size === 'concept' ? ['brief', 'research', 'decide', 'layout', 'spec'] : f.mode === 'single' ? steps.filter((id) => id !== 'scope') : steps;
+        const own = f.steps;
         const mine = past ? own.length : Math.max(0, own.indexOf(f.step));
         const label = past ?? stepModule(own[mine] ?? 'brief').label;
         const from = f.origin?.feature ? list.find((x) => x.id === f.origin.feature) : null;
