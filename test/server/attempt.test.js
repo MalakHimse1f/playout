@@ -21,9 +21,9 @@ function setup(t, { script } = {}) {
   const { '.playout/playout.json': playout, ...files } = projectFiles({ checks: { build: 'node tools/ok.mjs' } });
   write(path.join(root, 'sample'), {
     'brief.md': '# Habit tracker\n\nSet habits and check in daily.\n',
-    'project/PROJECT.md': files['.playout/PROJECT.md'],
-    'project/AGENTS.md': files['.playout/AGENTS.md'],
-    'project/playout.json': playout,
+    '.playout/PROJECT.md': files['.playout/PROJECT.md'],
+    '.playout/AGENTS.md': files['.playout/AGENTS.md'],
+    '.playout/playout.json': playout,
   });
   write(root, { 'config.json': { routing: { default: { model: 'haiku' } }, research: 'recall', playbook: { inflight: 1 } } });
   // The build reply names the project's own check command, as the build check asks.

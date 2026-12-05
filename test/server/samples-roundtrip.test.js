@@ -20,7 +20,7 @@ const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=Test', '-c',
 
 const RECORDS = ['samples/trail-notes/record.json', 'test/core/fixtures/habit-record.json', 'test/core/fixtures/legacy-v1-handoff.json'];
 const PROJECTS = [
-  { name: 'habit-tracker sample', files: { 'PROJECT.md': 'samples/habit-tracker/project/PROJECT.md', 'AGENTS.md': 'samples/habit-tracker/project/AGENTS.md', 'playout.json': 'samples/habit-tracker/project/playout.json' } },
+  { name: 'habit-tracker sample', files: { 'PROJECT.md': 'samples/habit-tracker/.playout/PROJECT.md', 'AGENTS.md': 'samples/habit-tracker/.playout/AGENTS.md', 'playout.json': 'samples/habit-tracker/.playout/playout.json' } },
   { name: 'habit test project', files: { 'playout.json': 'test/core/fixtures/habit-project.json' } },
 ];
 
