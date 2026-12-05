@@ -37,6 +37,7 @@ test('the slice summary lists a report it cannot place, with why', { skip }, asy
           { ...base, id: 'feature-only', feature: 'streaks', line: 'x', happened: 'No order says when a day ends.' },
           { ...base, id: 'gone', feature: 'streaks', order: 'o9', line: 'x', happened: 'y' },
           { ...base, id: 'huge', error: 'It is larger than 64 KB, so Playout does not read it.', skipped: true },
+          { ...base, id: 'redone', order: 'old', line: 'x', happened: 'z', error: 'It names old, which is not a work order of any feature.', nowhere: true },
           { ...base, id: 'answered', feature: 'streaks', line: 'x', happened: 'y', outcome: { state: 'rejected' } },
         ];
         api.reports = { list: async () => ({ reports: list, versions: [] }) };
@@ -48,7 +49,7 @@ test('the slice summary lists a report it cannot place, with why', { skip }, asy
         ctx.repaint();
         await wait(50);
         const rows = [...main.querySelectorAll('.rp-unplaced li')].map((li) => li.textContent);
-        document.querySelector('output').textContent = JSON.stringify({ text: main.textContent, rows, orders: main.querySelectorAll('.rp-orders li').length });
+        document.querySelector('output').textContent = JSON.stringify({ text: main.textContent, rows, orders: main.querySelectorAll('.rp-orders li').length, buttons: main.querySelectorAll('.rp-unplaced button').length });
       </script>`,
   });
   const { stdout } = await promisify(execFile)(browser, [
@@ -60,10 +61,12 @@ test('the slice summary lists a report it cannot place, with why', { skip }, asy
   assert.equal(result.error, undefined);
   assert.match(result.text, /1 line reported from the repository/);
   assert.equal(result.orders, 1);
-  assert.match(result.text, /3 reports could not be placed/);
+  assert.match(result.text, /4 reports could not be placed/);
   assert.deepEqual(result.rows, [
     'feature-onlyIt names no work order.No order says when a day ends.',
     'goneIt names o9, which is not a work order of this feature.y',
     'hugeIt is larger than 64 KB, so Playout does not read it.',
+    'redoneIt names old, which is not a work order of any feature.z',
   ]);
+  assert.equal(result.buttons, 0, 'fixed or removed in the folder, not answered here');
 });

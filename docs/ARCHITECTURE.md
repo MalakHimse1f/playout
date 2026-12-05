@@ -426,8 +426,10 @@ runBuild(ctx, { orders, standIn, crew })   // work orders → agents with tools:
 //   report a line that is wrong or cannot work. It is not given the spec
 // reports.js
 readReports(dir)  writeReport(dir, report)     // .playout/reports/*.md, newest first; README.md and files past the 500th
-                                               // are skipped. A file over 64 KB or not a file is listed as { id, error,
-                                               // skipped }. One that is skipped or names no feature or order is listed for
+                                               // are skipped. A file over 64 KB, not a file, a link (never followed) or
+                                               // with a name NAME does not read is listed as { id, error, skipped }. One
+                                               // no feature claims (no feature of the project, no order of any plan) is
+                                               // marked `nowhere`, with why. Skipped and nowhere reports are listed for
                                                // every feature, in the slice summary, and cannot be answered (400).
                                                // Written by hand or by `playout report`
 rememberCorrection(dir, correction)            // adds the corrected line to .playout/AGENTS.md under "Learned from builds"

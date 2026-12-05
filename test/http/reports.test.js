@@ -102,14 +102,36 @@ test('PL-084: a report file that cannot be placed on an order or read is still l
   fs.mkdirSync(path.join(reportsDir(dir), 'folder.md'));
   fs.writeFileSync(path.join(reportsDir(dir), 'nameless.md'), 'line: x\nhappened: y\n');
   fs.writeFileSync(path.join(reportsDir(dir), 'other.md'), 'feature: someone-else\nline: x\nhappened: y\n');
+  fs.writeFileSync(path.join(reportsDir(dir), 'gone.md'), 'order: gone\nline: x\nhappened: The plan was redone.\n');
 
   const listed = await call(server, 'GET', `${base}/reports`);
   assert.equal(listed.status, 200, listed.text);
   const byId = Object.fromEntries(listed.json.reports.map((r) => [r.id, r]));
-  assert.deepEqual(Object.keys(byId).sort(), ['feature-only', 'folder', 'huge', 'nameless'], 'every file is listed; another feature\'s report is not');
+  assert.deepEqual(Object.keys(byId).sort(), ['feature-only', 'folder', 'gone', 'huge', 'nameless', 'other'], 'every report file is listed');
   assert.equal(byId['feature-only'].order, undefined);
+  assert.equal(byId['feature-only'].error, undefined, 'it is this feature\'s, so it is not about no feature');
   assert.equal(byId.huge.error, 'It is larger than 64 KB, so Playout does not read it.');
   assert.equal(byId.folder.error, 'It is not a file.');
   assert.equal(byId.nameless.error, 'It does not name a work order.');
-  for (const id of ['huge', 'nameless']) assert.equal((await post(server, `${base}/reports/${id}`, { action: 'reject', why: 'x' })).status, 400, 'a file about no one feature is fixed in the folder, not answered here');
+  assert.equal(byId.gone.error, 'It names gone, which is not a work order of any feature.');
+  assert.equal(byId.other.error, 'It names someone-else, which is not a feature of this project.');
+  for (const id of ['huge', 'nameless', 'gone']) assert.equal((await post(server, `${base}/reports/${id}`, { action: 'reject', why: 'x' })).status, 400, `${id}: a file about no one feature is fixed in the folder, not answered here`);
+});
+
+test('PL-084: a link is never followed, and a file whose name is not read is listed unread, with why', async (t) => {
+  const { server, base, dir, f } = await world(t, { ready: true, deps: { packages: [reportsHttpPackage] } });
+  fs.mkdirSync(reportsDir(dir), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'outside.md'), `feature: ${f}\norder: history\nline: x\nhappened: secret outside the folder\n`);
+  fs.symlinkSync(path.join(dir, 'outside.md'), path.join(reportsDir(dir), 'link.md'));
+  fs.writeFileSync(path.join(reportsDir(dir), 'my report.md'), `feature: ${f}\nline: x\nhappened: y\n`);
+  fs.writeFileSync(path.join(reportsDir(dir), '.DS_Store'), 'not a report');
+
+  const listed = await call(server, 'GET', `${base}/reports`);
+  assert.equal(listed.status, 200, listed.text);
+  const byId = Object.fromEntries(listed.json.reports.map((r) => [r.id, r]));
+  assert.deepEqual(Object.keys(byId).sort(), ['link', 'my report'], 'only .md and .txt files are reports');
+  assert.equal(byId.link.error, 'It is a link; Playout does not follow links.');
+  assert.doesNotMatch(listed.text, /secret outside the folder/, 'the file it points to is not read');
+  assert.equal(byId['my report'].error, 'Its name is not read: use letters, digits and dashes.');
+  assert.equal((await post(server, `${base}/reports/link`, { action: 'reject', why: 'x' })).status, 400);
 });
