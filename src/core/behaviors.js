@@ -14,6 +14,8 @@
 export const BEHAVIOR_KINDS = ['collapse-on-scroll', 'hide-on-scroll', 'show-on-scroll', 'sticky', 'parallax'];
 /** Parts that are not nodes but can carry a behavior. A library pattern on the screen can too, by its id. */
 export const BEHAVIOR_BARS = ['nav', 'tabs'];
+/** What a bar can do: it is pinned to its edge already, so it only hides or shows (PL-207). */
+export const BAR_KINDS = ['hide-on-scroll', 'show-on-scroll'];
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const num = (v, fallback, lo, hi) => {
@@ -51,14 +53,16 @@ const pct = (rate) => `${Math.round(rate * 100)}%`;
 export function describeBehavior(b) {
   switch (b.kind) {
     case 'collapse-on-scroll': {
-      const shrinks = b.to < b.from;
+      // `drawn`: the height the drawing stands at when it is taller than `from` (measured, PL-207). It plays from there.
+      const from = b.drawn > b.from ? b.drawn : b.from;
+      const shrinks = b.to < from;
       return {
         label: shrinks ? 'shrinks on scroll' : 'grows on scroll',
         name: shrinks ? 'Collapse on scroll' : 'Grow on scroll',
         trigger: 'Scroll down; scrolling back up reverses it',
-        start: `${b.from} pt tall`,
+        start: from === b.from ? `${b.from} pt tall` : `${from} pt tall as drawn (stated ${b.from} pt)`,
         end: shrinks ? `${b.to} pt tall, pinned to the top as a compact bar` : `${b.to} pt tall`,
-        distance: `Over the first ${Math.abs(b.from - b.to)} pt of scroll`,
+        distance: `Over the first ${Math.abs(from - b.to)} pt of scroll`,
       };
     }
     case 'hide-on-scroll':

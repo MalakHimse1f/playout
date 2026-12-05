@@ -431,6 +431,8 @@
    drawings use the platform's own sizes. Layers sit over a device region; inline drawings sit in
    the screen's content. Grayscale only. They stay settled until a preview plays their entry. */
 .lbc-layer { --wp: calc(1em / 19.65); position: absolute; inset: 0; z-index: 5; pointer-events: none; overflow: hidden; }
+/* A pattern a flow starts from, such as a floating button, takes taps in the prototype like a drawn part. */
+.lbc[data-wf-tap] { pointer-events: auto; cursor: pointer; }
 .lbc {
   --lk-ink: var(--ink, #111); --lk-t2: var(--t2, #5c5c5c); --lk-t3: var(--t3, #8e8e8e); --lk-hair: var(--hair, #e4e4e4);
   --lk-bd: var(--bd, #cdcdcd); --lk-f1: var(--f1, #f6f6f6); --lk-f2: var(--f2, #ebebeb); --lk-bg: var(--bg, #fff);
@@ -858,20 +860,23 @@
    data-wf-y while it plays, data-wf-dir (down or up) and data-wf-moving while scrolled. Grayscale only. */
 :where([data-wf-behavior]) { position: relative; }
 :where([data-wf-behavior="sticky"], [data-wf-behavior="collapse-on-scroll"]) { background-color: var(--wf-f1, #f7f7f7); }
-.wf-behave {
-  position: absolute; right: calc(8 * var(--wp)); top: calc(8 * var(--wp)); z-index: 3;
-  display: flex; align-items: center; gap: calc(3 * var(--wp)); max-width: calc(100% - 16 * var(--wp));
-  padding: calc(2 * var(--wp)) calc(7 * var(--wp)) calc(2 * var(--wp)) calc(5 * var(--wp));
-  border: var(--wf-line, 1px) dashed var(--wf-bd, #cfcfcf); border-radius: calc(10 * var(--wp)); background: #fff;
-  color: var(--wf-t2, #555); font-size: calc(11 * var(--wp)); font-weight: 500; line-height: 1.3; letter-spacing: 0; white-space: nowrap;
+/* The marker is a direct child of the part that moves; the doubled selector outranks a part's own "> span" rule
+   (such as .wf-image > span), which would otherwise put it in the part's flow, over its label (PL-207). */
+[data-wf-behavior] > .wf-behave, .wf-behave {
+  position: absolute; right: calc(8 * var(--wp)); top: calc(8 * var(--wp)); bottom: auto; left: auto; z-index: 3;
+  display: flex; align-items: center; gap: calc(4 * var(--wp)); max-width: calc(100% - 16 * var(--wp));
+  padding: calc(3 * var(--wp)) calc(8 * var(--wp)) calc(3 * var(--wp)) calc(6 * var(--wp));
+  border: var(--wf-line, 1px) dashed var(--wf-bd, #cfcfcf); border-radius: calc(12 * var(--wp)); background: #fff;
+  color: var(--wf-ink, #000); font-size: calc(13 * var(--wp)); font-weight: 500; line-height: 1.3; letter-spacing: 0; white-space: nowrap;
   pointer-events: none; transition: opacity var(--fade, .35s) var(--soft, ease);
 }
-.wf-behave > svg { flex: none; width: calc(12 * var(--wp)); height: calc(12 * var(--wp)); }
+.wf-behave > svg { flex: none; width: calc(14 * var(--wp)); height: calc(14 * var(--wp)); }
 .wf-behave > span { overflow: hidden; text-overflow: ellipsis; }
 [data-wf-moving] .wf-behave { opacity: 0; }
 .wf-edge > .wf-behave { top: auto; right: calc(16 * var(--wp)); bottom: calc(-12 * var(--wp)); }
-.wf-tabslot > .wf-behave { right: calc(24 * var(--wp)); top: calc(-24 * var(--wp)); }
-.lbc > .wf-behave { right: calc(100% + 8 * var(--wp)); top: 50%; transform: translateY(-50%); max-width: none; }
+.wf-tabslot > .wf-behave { top: auto; right: calc(24 * var(--wp)); bottom: calc(100% + 8 * var(--wp)); }
+/* A floating button's marker stands above it, clear of the tab bar or bottom edge it floats over. */
+.lbc > .wf-behave { top: auto; right: 0; bottom: calc(100% + 8 * var(--wp)); max-width: none; }
 
 /* The still is at least `from` tall and never cut: a drawing may hold more than the stated height. While it plays,
    it goes from the height it was drawn at (--wf-start, measured by the player) to `to`. */
@@ -888,12 +893,20 @@
 [data-wf-behavior="sticky"] { position: sticky; top: 0; z-index: 2; }
 [data-wf-behavior="parallax"] { transform: translateY(calc(var(--wf-y, 0) * var(--wf-lag) * var(--wp))); }
 [data-wf-behavior="parallax"] ~ * { position: relative; z-index: 1; }
-[data-wf-behavior="hide-on-scroll"] { transition: transform var(--fade, .35s) var(--soft, ease), opacity var(--fade, .35s) var(--soft, ease); }
-[data-wf-dir="down"] [data-wf-behavior="hide-on-scroll"] { opacity: 0; transform: translateY(calc(100% + 24 * var(--wp))); }
+[data-wf-behavior="hide-on-scroll"] { transition: transform var(--fade, .35s) var(--soft, ease), opacity var(--fade, .35s) var(--soft, ease), visibility 0s; }
+/* Hidden is gone, not only faded: neither clickable nor reachable with Tab once it has slid away (PL-207). */
+[data-wf-dir="down"] [data-wf-behavior="hide-on-scroll"] {
+  opacity: 0; transform: translateY(calc(100% + 24 * var(--wp))); visibility: hidden;
+  transition-property: transform, opacity, visibility; transition-delay: 0s, 0s, var(--fade, .35s);
+}
 [data-wf-dir="down"] [data-wf-behavior="hide-on-scroll"][data-wf-edge="top"] { transform: translateY(-100%); }
 /* Not there at first: the still draws it faintly. While playing, it fades in once the content has scrolled far enough. */
 [data-wf-behavior="show-on-scroll"] { opacity: .5; }
 [data-wf-y] [data-wf-behavior="show-on-scroll"] { opacity: clamp(0, calc((var(--wf-y, 0) - var(--wf-at)) / 24), 1); }
+/* Not yet shown is not there to click or Tab to: the player marks it shown once the content has scrolled past `at`. */
+[data-wf-y] [data-wf-behavior="show-on-scroll"]:not([data-wf-shown]) { visibility: hidden; }
+/* Reduced motion: nothing slides or drifts. A parallax layer scrolls with the content, the rest switch at once. */
 @media print, (prefers-reduced-motion: reduce) {
   .wf-behave, [data-wf-behavior="hide-on-scroll"] { transition: none; }
+  [data-wf-behavior="parallax"] { transform: none; }
 }
