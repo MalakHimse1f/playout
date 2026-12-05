@@ -76,7 +76,9 @@
 .ly-zb:hover, .ly-pct:hover { background: var(--paper); color: var(--ink); }
 .ly-zb:active, .ly-pct:active { transform: scale(.92); }
 .ly-zb:disabled { opacity: .3; pointer-events: none; }
-.ly-scroll { position: relative; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; touch-action: pan-x pan-y; cursor: grab; scroll-padding: calc(var(--ly-heads, 0px) + 88px) 24px 24px; }
+/* its own size container, with its scrollbar's room kept: 100cqw inside is the view beside the scrollbar, so a
+   heading stuck to the left edge never outgrows the view and slips past that edge once panned fully right */
+.ly-scroll { position: relative; flex: 1; min-height: 0; container-type: inline-size; scrollbar-gutter: stable; overflow: auto; overscroll-behavior: contain; touch-action: pan-x pan-y; cursor: grab; scroll-padding: calc(var(--ly-heads, 0px) + 88px) 24px 24px; }
 /* ponytail: 88px covers a stuck page heading with its name and a one-line state picker; a picker that wraps can still cover a focused frame's top */
 .ly-scroll.panning, .ly-scroll.panning * { cursor: grabbing !important; user-select: none; }
 .ly-sheet { position: relative; width: max(100%, var(--ly-width, 100%)); padding-bottom: 40px; }
