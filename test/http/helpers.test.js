@@ -113,12 +113,12 @@ export function listen(t, server, query = '', { remote, cookie } = {}) {
     request.on('error', (error) => (state.status ? null : reject(error)));
   });
   t.after(() => request.destroy());
-  const until = (predicate, what = 'an event') =>
+  const until = (predicate, what = 'an event', ms = HANG_MS) =>
     new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         waiting.delete(check);
-        reject(new Error(`timed out waiting for ${what}; got ${JSON.stringify(events).slice(0, 2000)}`));
-      }, 5000);
+        reject(new Error(`timed out after ${ms} ms waiting for ${what}; got ${JSON.stringify(events).slice(0, 2000)}`));
+      }, ms);
       const check = () => {
         const found = predicate(events, state);
         if (!found) return;
@@ -130,6 +130,28 @@ export function listen(t, server, query = '', { remote, cookie } = {}) {
       check();
     });
   return { events, state, opened, until, close: () => request.destroy() };
+}
+
+// How long a wait on an event may take before the test is called hung. Not a measure of speed: an event comes in
+// milliseconds on an idle Mac and in seconds on a loaded one, and a wait ends as soon as it comes.
+const HANG_MS = 30_000;
+
+/**
+ * Waits until the server is watching a folder, by making a change that is not the one under test until the page is
+ * told of it. The system starts watching a moment after the server asks it to, with no word when it has, and a change
+ * made before then is never seen: on a busy Mac that moment can come after a test's first change. The change under
+ * test is then made once, and must be told without a second try. Each try waits twice as long as the one before.
+ */
+export async function watching(stream, change, predicate, what) {
+  const end = Date.now() + HANG_MS;
+  for (let ms = 500; ; ms = Math.min(ms * 2, 8000)) {
+    change();
+    try {
+      return await stream.until(predicate, what, Math.max(1, Math.min(ms, end - Date.now())));
+    } catch (error) {
+      if (Date.now() >= end) throw error;
+    }
+  }
 }
 
 /** Waits until a job has ended and returns it. */

@@ -10,6 +10,8 @@ test/http/repository.test.js (3 places) and test/http/backlogs.test.js sleep 300
 
 These tests first prove the watcher is live with an unrelated change, then make the change under test once, and use bounded condition waits instead of fixed sleeps.
 
+Decided 2026-12-05 by the orchestrator for Lane (overnight run; Lane may change it): a headless-Chrome run's time limit (25 s to measure, 60 s for a picture) grows with the machine's load, by the load over its cores (the busier of the last 1 and 5 minutes), from 1 to 4 times, and is worked out again while the browser runs; a browser that runs out of time is tried once more in a fresh profile, as under load a few browsers never finish while the next takes seconds. The Chrome tests lose their own fixed 60 s and 180 s limits, as each browser run is bounded by its own. Rejected: one browser at a time across processes through a lock in a temp dir; under load from other processes a lone Chrome still took over 25 s, and queueing cut the suite's share of the processor. The 2-second checks in the repository and backlogs tests stay: they held under load. The live update test checks it was told before the 15-second safety look first ran, in place of under 5 seconds.
+
 ## Definition of done
 
 ```gherkin

@@ -31,10 +31,10 @@ test('a browser that will not stop when asked is killed at the timeout, not wait
   const before = process.env.PLAYOUT_CHROME;
   process.env.PLAYOUT_CHROME = stuck;
   t.after(() => (before === undefined ? delete process.env.PLAYOUT_CHROME : (process.env.PLAYOUT_CHROME = before)));
-  await assert.rejects(htmlToPng('<p>x</p>', { width: 10, height: 10, out: path.join(dir, 'x.png'), timeoutMs: 200 }), /timed out after 200 ms/);
+  await assert.rejects(htmlToPng('<p>x</p>', { width: 10, height: 10, out: path.join(dir, 'x.png'), timeoutMs: 200 }), /timed out after \d+ ms/);
 });
 
-test('wireframes, contact sheet and comparisons come out as PNG files', { skip: none, timeout: 180000 }, async t => {
+test('wireframes, contact sheet and comparisons come out as PNG files', { skip: none }, async t => {
   const dir = await mkdtemp(path.join(tmpdir(), 'playout-kit-test-'));
   t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
   const wires = path.join(dir, 'wires');

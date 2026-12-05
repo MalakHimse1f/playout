@@ -26,7 +26,7 @@ const record = { stage: { layout }, choices: {}, facts: {}, slice: {}, thin: {},
 const measure = async (states) => (await measureLayouts(record, { targets: [{ id: 'duo', states }] }, [layout]))[0];
 const sheetGeometry = (html) => /class="wf-sheet[^"]*"[^>]*style="([^"]+)"/.exec(html)[1];
 
-test('a control under a camera in a shipped pose is an issue that names the screen, pose and control, Guides off', { skip: noBrowser, timeout: 60000 }, async () => {
+test('a control under a camera in a shipped pose is an issue that names the screen, pose and control, Guides off', { skip: noBrowser }, async () => {
   // Vertical controls is the one pose where the inner camera is reserved. It draws Guides by itself; the check draws
   // none and reads the camera from the kit.
   const report = await measure(['vertical-controls']);
@@ -43,12 +43,12 @@ test('a control under a camera in a shipped pose is an issue that names the scre
   assert.match(howText(report.devices), /no control sits under a camera/);
 });
 
-test('the New habit sheet keeps Save clear of the inner camera in Vertical controls', { skip: noBrowser, timeout: 60000 }, async () => {
+test('the New habit sheet keeps Save clear of the inner camera in Vertical controls', { skip: noBrowser }, async () => {
   const report = await measure(['vertical-controls']);
   assert.deepEqual(report.issues.filter((item) => item.kind === 'reserved' && item.screen === 'new-habit'), []);
 });
 
-test('Open, portrait and Open, landscape do not count the inner camera, and draw their sheets as before', { skip: noBrowser, timeout: 60000 }, async () => {
+test('Open, portrait and Open, landscape do not count the inner camera, and draw their sheets as before', { skip: noBrowser }, async () => {
   const report = await measure(['open-portrait', 'open-landscape']);
   assert.deepEqual(report.issues.filter((item) => item.kind === 'reserved'), []);
   // The sheets where ccb9c3d drew them, before PL-011.

@@ -249,7 +249,7 @@ test('kitRegions skips non-content chrome rails and keeps every content pane', (
   ]);
 });
 
-test('buttons and fields pass Measurable on iPhone Duo states while a real overflow still fails', { skip: noBrowser, timeout: 60000 }, async () => {
+test('buttons and fields pass Measurable on iPhone Duo states while a real overflow still fails', { skip: noBrowser }, async () => {
   const buttonsAndFields = {
     ...kit,
     id: 'team-controls-r1',
