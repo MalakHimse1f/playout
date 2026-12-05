@@ -6,7 +6,7 @@ import test from 'node:test';
 
 import * as R from '../../src/core/record.js';
 import { renderBrief, renderFeature, renderSpec } from '../../src/core/render.js';
-import { excludedTargets, featureTargetIds, groupedFeatureTargets, unshippedDevices } from '../../src/core/targets.js';
+import { excludedTargets, featureTargetIds, groupedFeatureTargets, targetsAnswerNote, unshippedDevices } from '../../src/core/targets.js';
 
 const project = JSON.parse(readFileSync(new URL('./fixtures/habit-project.json', import.meta.url)));
 const baseRecord = JSON.parse(readFileSync(new URL('./fixtures/habit-record.json', import.meta.url)));
@@ -70,4 +70,21 @@ test('requestTarget logs an engineering pricing ask for an unshipped platform an
   assert.equal(record.targetRequests[0].target, 'ipad');
 
   assert.throws(() => R.requestTarget(baseRecord, 'iphone', pm, project), /already a target of this project/);
+});
+
+// PL-117: the feature's own list wins over a facts answer about targets, and the facts answer says so.
+test('a facts answer the feature\'s own targets override says it did not change them', () => {
+  const answered = structuredClone(baseRecord);
+  answered.facts.platforms.answer = 'iphone';
+  // Without the feature's own list the answer narrows, and there is nothing to note.
+  assert.deepEqual(featureTargetIds(answered, project, R.effects), ['iphone']);
+  assert.equal(targetsAnswerNote(answered, project, R.effects), null);
+
+  // The feature names both devices: they stay, and the answer notes it changed nothing.
+  const own = { ...answered, targets: ['iphone', 'duo'] };
+  assert.deepEqual(featureTargetIds(own, project, R.effects), ['iphone', 'duo']);
+  assert.equal(targetsAnswerNote(own, project, R.effects), 'The answer “iPhone first” did not change this feature\'s devices. The devices picked for this feature win.');
+
+  // The same devices as the answer: nothing to note.
+  assert.equal(targetsAnswerNote({ ...answered, targets: ['iphone'] }, project, R.effects), null);
 });

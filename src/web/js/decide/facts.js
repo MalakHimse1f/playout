@@ -4,7 +4,7 @@
 // An answer that needs engineering is not product's to confirm: product asks engineering to price it.
 
 import * as R from '/core/record.js';
-import { deviceName, featureTargetIds, projectTargets } from '/core/targets.js';
+import { deviceName, featureTargetIds, projectTargets, targetsAnswerNote } from '/core/targets.js';
 import { factTargetEffects, factTargetPicker } from '../targets/picker.js';
 import { footingTag, h, icon, plural, relTime, seatName } from '../ui.js';
 import { FACT_KIND, effectLine } from './words.js';
@@ -197,7 +197,8 @@ function factCard(env, fact, i) {
 
   const fx = isPlatforms
     ? factTargetEffects(record, env.settings())
-    : (picked.effects ?? []).map((e) => effectLine(e, look)).filter(Boolean);
+    : [...(picked.effects ?? []).map((e) => effectLine(e, look)),
+      entry?.answer === picked.id && picked.effects?.some((e) => e.t === 'targets') ? targetsAnswerNote(record, env.settings(), R.effects) : null].filter(Boolean);
   const sets = h('div.dc-sets',
     h('small', isPlatforms ? 'What these targets set' : `What “${picked.label}” sets`),
     fx.length ? h('ul', fx.map((t) => h('li', t))) : h('p', 'Nothing further down changes with this answer.'));
