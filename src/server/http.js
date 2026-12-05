@@ -18,7 +18,7 @@ import { STAGES } from '../core/shapes.js';
 import { BUILT_IN_TEMPLATES, TEMPLATE_PATH, stageShape, validate } from '../core/validate.js';
 import { crewProblem, folderProblem, orderProblem, runBuild } from './build.js';
 import { foldersStatus, repoStatus } from './repo-guard.js';
-import { mergeSpace, onSpace, openSpace, readSpace, spaceView } from './work-trees.js';
+import { discardSpace, discardView, markSpace, mergeSpace, onSpace, openSpace, readSpace, spaceView } from './work-trees.js';
 import { overlapProblem, settingsFolderProblem, workspace } from './folders.js';
 import { folderProblems } from '../core/folders.js';
 import { deviceKitsFor, projectKitPins, kitOwner, libraryKitOptions, listKits, readKitRevision, resolveKit, kitMetadata, reviewKit, storeRevision, trialKit } from './component-kits.js';
@@ -1186,6 +1186,7 @@ function createApp({ share, deps }) {
         try {
           return await work(await featureContext(job, { dir, p, f, by, looked }));
         } finally {
+          if (kind === 'build' || kind === 'review') markSpace(dir, f); // what a discard may take as the build's (PL-093)
           announce(dir, p, f, by);
         }
       },
@@ -1794,6 +1795,26 @@ function createApp({ share, deps }) {
       return { workTree: space ? spaceView(project, space, record.title, { ready: state.finished }) : null, ready: state.finished, why: state.finished ? null : state.label };
     },
 
+    /** What discarding the feature's work tree would lose, or why it is refused (PL-093): read when the dialog opens. */
+    discardInfo(request) {
+      if (request.person.role !== 'owner') throw new HttpError(403, 'Only the person running Playout sees where the work tree is.');
+      const { dir, f } = about(request);
+      return { discard: discardView(dir, f) };
+    },
+
+    /** Removes the feature's work tree and branch without merging, once the owner confirmed (PL-093). */
+    discard(request) {
+      if (request.person.role !== 'owner') throw new HttpError(403, 'Only the person running Playout can discard a work tree.');
+      if (request.body?.confirm !== true) throw bad('Confirm the discard: send "confirm": true.');
+      const { dir, p, f } = about(request);
+      if (runningOf({ project: p, feature: f }).length) throw conflict('Something is running on this feature. Wait for it to end, then discard.');
+      try {
+        return discardSpace(dir, f);
+      } catch (error) {
+        throw error.status === 409 ? conflict(error.message) : error;
+      }
+    },
+
     /** Merges the feature's work tree back, once the review found it matches the spec and the owner confirmed. */
     async merge(request) {
       if (request.person.role !== 'owner') throw new HttpError(403, 'Only the person running Playout can merge.');
@@ -1960,6 +1981,8 @@ function createApp({ share, deps }) {
     ['GET', `${feature}/build/repo`, 'read', 'buildRepo'],
     ['GET', `${feature}/build/work-tree`, 'read', 'workTree'],
     ['POST', `${feature}/build/merge`, 'build', 'merge'],
+    ['GET', `${feature}/build/discard`, 'read', 'discardInfo'],
+    ['POST', `${feature}/build/discard`, 'build', 'discard'],
     ['POST', `${feature}/review`, 'review', 'review'],
     ['POST', `${feature}/export`, 'export', 'export'],
     ['GET', '/api/jobs/:id', 'read', 'job'],

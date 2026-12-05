@@ -46,6 +46,30 @@ export function confirmMerge(s, tree) {
   });
 }
 
+/**
+ * The confirmation before a work tree is discarded (PL-093): what goes, and the build's uncommitted files it loses. A
+ * work tree with changes made outside Playout is refused, and the dialog says why. Resolves with the reply or null.
+ */
+export async function confirmDiscard(s, tree) {
+  // Read when the dialog opens, not with the page: it looks through the work tree (PL-093).
+  const { parts = [], why = null } = (await api.discardInfo(s.project.id, s.feature.id)).discard ?? {};
+  const lost = parts.flatMap((p) => p.changes.map((file) => (parts.length > 1 ? `${p.label}: ${file}` : file)));
+  return dialog({
+    title: 'Discard work tree',
+    sub: `${tree.branch}, not merged`,
+    cls: 'mg-dlg',
+    body: h('div.mg-b',
+      h('p.bl-p', 'Removes the work tree ', tree.parts.map((p) => h('code', { title: p.tree }, p.tree.split(/[\\/]/).pop())), ' and the branch ', h('code', tree.branch), ' with every commit on it. Your folder, branch and files are not touched.'),
+      why ? h('p.bl-warn-box', { data: { k: 'dc-why' } }, h('i.bl-warn-m', '!'), h('span', why))
+        : lost.length ? h('div', { data: { k: 'dc-lost' } }, h('p', h('b', `The build's uncommitted changes are lost too (${lost.length}):`)), h('ul', lost.map((file) => h('li', h('code', file)))))
+          : h('p.dimmer', 'The work tree has no uncommitted changes.')),
+    actions: [
+      { label: 'Cancel' },
+      ...(why ? [] : [{ label: 'Discard', primary: true, on: () => api.discardBuild(s.project.id, s.feature.id) }]),
+    ],
+  });
+}
+
 /** On the Review page: where the work was built and, once it matches the spec, the two ways to bring it back. */
 export function mergeBlock(vs, ctx) {
   const s = ctx.s;
@@ -63,11 +87,17 @@ export function mergeBlock(vs, ctx) {
       toast(`Merged into ${done.merged.map((m) => m.target).join(' and ')}${done.left?.length ? `. Edits made during the merge are kept in ${done.left.map((l) => l.tree).join(' and ')}` : ''}`);
       load();
     } }, 'Merge back');
+    const discard = h('button.btn', { type: 'button', data: { k: 'mg-discard' }, onclick: async () => {
+      const done = await confirmDiscard(s, tree).catch((error) => { toast(error.message); return null; });
+      if (!done) return;
+      toast(`Discarded ${tree.branch}`);
+      load();
+    } }, 'Discard');
     clear(host,
       h('h2', ready ? 'Ready to merge' : 'Built in its own work tree', h('em', tree.branch)),
       h('p.bl-p', ready ? [h('b', 'Done and reviewed. '), 'It matches the spec. '] : null,
         'Built in its own work tree ', where, '. Your branch and files were not touched.'),
-      ready ? h('div.bl-act', merge, copy) : h('p.dimmer', 'Merge and instructions for another harness are offered once the review finds it matches the spec.'));
+      ready ? h('div.bl-act', merge, copy, discard) : [h('p.dimmer', 'Merge and instructions for another harness are offered once the review finds it matches the spec.'), h('div.bl-act', discard)]);
   };
   const load = () => api.workTree(s.project.id, s.feature.id).then(paint, () => clear(host));
   load();

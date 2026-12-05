@@ -13,7 +13,7 @@ import { runChecks } from './review.js';
 import { reviewSettings } from '../core/verdicts.js';
 import { actor, openContext, update, useDetect } from './stage.js';
 import { addProject, historicalFile, listProjects, readJson, readText } from './store.js';
-import { openSpace } from './work-trees.js';
+import { markSpace, openSpace } from './work-trees.js';
 
 const USAGE = `Usage: playout <command> [options]
 
@@ -178,6 +178,7 @@ const COMMANDS = {
     const building = context(args, values, signal);
     await openSpace(building); // every build in its own work tree and branch (PL-047)
     const result = await runBuild(building, { orders: values.order, standIn: values.all });
+    markSpace(building.projectDir, building.featureId); // what a discard may take as the build's (PL-093)
     const lines = [
       ...result.entries.map(runLine),
       `built: ${result.built.join(', ') || 'nothing'}`,
@@ -191,13 +192,16 @@ const COMMANDS = {
     const ctx = context(args, values, signal);
     if (result.ok && result.built.length && reviewSettings(ctx.project.settings).afterBuild) {
       const review = await runChecks(ctx, { trigger: 'build' });
+      markSpace(ctx.projectDir, ctx.featureId);
       return { ok: result.ok, data: { ...result, review }, lines: [...lines, ...checkLines(review)] };
     }
     return { ok: result.ok, data: result, lines };
   },
 
   async review(args, values, signal) {
-    const result = await runChecks(context(args, values, signal));
+    const ctx = context(args, values, signal);
+    const result = await runChecks(ctx);
+    markSpace(ctx.projectDir, ctx.featureId);
     return { ok: result.checks.every((c) => c.ok), data: result, lines: checkLines(result) };
   },
 
