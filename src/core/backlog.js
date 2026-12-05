@@ -562,23 +562,38 @@ export const AUTHORITIES = ['backlog', 'record'];
 
 /**
  * Who answers one D-NN file (section 8), given the feature decisions that link it:
- * `links`: [{ feature, decision, title, authority, chosen }]. Returns { authority, writable, conflict }.
+ * `links`: [{ feature, decision, title, authority, chosen, options, optionIds }]. Returns { authority, writable, conflict, option }.
  * A file is a generated, read-only view of a Playout answer when it says `Authority: record` above its first section.
  * A conflict is any state where both copies can be written, or the links disagree: shown, never resolved.
+ * `option`: the feature option a Decided file answers through its one "backlog" link, by the link's map of letters
+ * to option ids (`options`, e.g. { A: 'cards' }; `optionIds` are the feature decision's own). A Decided file the
+ * link cannot map (a letter it does not name, own words, an answer that is no letter) is a conflict, so the
+ * feature's decision stays open and says why; it is never passed as answered.
  */
 export function decisionAuthority(decision, links = []) {
   const marked = /^Authority: record[ \t]*\r?$/m.test(String(decision.text ?? '').split(/^## /m)[0]);
   const [first] = links;
   const where = (l) => `"${l.title}" in the feature ${l.feature}`;
   let conflict = null;
+  let option = null;
   const bad = links.find((l) => !AUTHORITIES.includes(l.authority));
   if (bad) conflict = `${where(bad)} links it with authority "${bad.authority ?? ''}", which must be "backlog" or "record"`;
   else if (links.length > 1) conflict = `it is linked from ${links.map(where).join(' and ')}, so more than one copy can be written`;
   else if (first?.authority === 'record' && !marked) conflict = `${where(first)} answers it in Playout, but the file is not marked "Authority: record", so both copies can be written`;
   else if (first?.authority === 'backlog' && marked) conflict = `the file says Playout answers it, but ${where(first)} says this file does`;
   else if (first?.authority === 'backlog' && first.chosen) conflict = `${where(first)} has its own choice too, so both copies were written`;
+  else if (first?.authority === 'backlog' && decision.status === 'Decided') {
+    const choice = decision.answer?.choice;
+    const mapped = first.options?.[choice];
+    const open = `${where(first)} stays open`;
+    if (decision.outcome === 'option' && typeof mapped === 'string' && first.optionIds?.includes(mapped)) option = mapped;
+    else if (decision.outcome === 'option') conflict = `${open}: its link maps no option to the answer ${choice}. Add ${choice} to the link's options`;
+    else if (decision.outcome === 'own') conflict = `${open}: this file is answered in own words, and only a letter its link maps chooses an option there`;
+    else if (decision.outcome === 'unrecognized') conflict = `${open}: the answer "${choice}" is not one of this file's letters`;
+    else conflict = `${open}: this file cannot be read${decision.problems?.length ? ` (${decision.problems.join('; ')})` : ''}`;
+  }
   const authority = AUTHORITIES.includes(first?.authority) ? first.authority : marked ? 'record' : 'backlog';
-  return { authority, writable: !conflict && authority === 'backlog' && decision.outcome === 'open', conflict };
+  return { authority, writable: !conflict && authority === 'backlog' && decision.outcome === 'open', conflict, option };
 }
 
 /**

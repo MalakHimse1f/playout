@@ -286,3 +286,28 @@ test('a record of the wrong shape (choices as a list) reads as a conflict with i
   assert.equal(write.status, 409, write.json?.error);
   assert.equal(fs.readFileSync(file, 'utf8'), outside, 'nothing written');
 });
+
+test('a decision a linked D-NN answers: each edit returns the revision of the bytes written, and a note on it is refused (PL-106)', async (t) => {
+  const { server, f, dir, base } = await world(t, { ready: true, files: backlogFiles, deps: { packages } });
+  const file = path.join(dir, '.playout', 'features', f, 'record.json');
+  const record = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const label = readProject(dir).folders[0].label;
+  const [decision] = Object.keys(record.choices);
+  const options = record.stage.decisions.decisions.find((d) => d.id === decision).options.map((o) => o.id);
+  const { [decision]: _, ...choices } = record.choices;
+  const decisions = record.stage.decisions.decisions.map((d) => (d.id === decision ? { ...d, link: { repo: label, item: 'SS-040', decision: 'D-01', authority: 'backlog', options: { A: options[0], B: options[1] } } } : d));
+  fs.writeFileSync(file, `${JSON.stringify({ ...record, choices, stage: { ...record.stage, decisions: { ...record.stage.decisions, decisions } } }, null, 2)}\n`);
+  fs.writeFileSync(path.join(dir, 'work/SS-040/decisions/D-01.md'), OPEN('Which chart first').replace('Status: Open', 'Status: Decided').concat('Choice: B\nDecided: 2026-12-05\n'));
+  const read = await call(server, 'GET', base);
+  assert.equal(read.json.record.choices[decision].option, options[1]);
+  const first = await call(server, 'POST', `${base}/op`, { body: { op: 'setTargets', args: [['iphone']], base: read.json.revision } });
+  assert.equal(first.status, 200, first.text);
+  assert.equal(first.json.revision, createHash('sha256').update(fs.readFileSync(file)).digest('hex'), 'the revision of the bytes written');
+  assert.equal(first.json.record.choices[decision].option, options[1], 'still answered by the file');
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).choices[decision], undefined, 'never written');
+  const second = await call(server, 'POST', `${base}/op`, { body: { op: 'comment', args: [{ on: { kind: 'decision', ref: decision }, kind: 'scope', text: 'A thought.' }], base: first.json.revision } });
+  assert.equal(second.status, 200, second.text);
+  const note = await call(server, 'POST', `${base}/op`, { body: { op: 'noteChoice', args: [decision, 'Only coaches'], base: second.json.revision } });
+  assert.equal(note.status, 409, note.text);
+  assert.match(note.json.error, /answered in SS-040 D-01\. Change its note there/);
+});

@@ -6,7 +6,7 @@ import { isDeepStrictEqual as equal } from 'node:util';
 import { TEMPLATE_PATH } from '../core/validate.js';
 import { formatSize } from '../core/record.js';
 import { prepareKitChange } from './component-kits.js';
-import { NO_BASE_MESSAGE, STALE_MESSAGE, assertRecordRevision, assertWritten, dotRelativeSafe, readJson, readText, recoveryFiles, withProjectLock, writeFileAtomic, writeJson } from './store.js';
+import { NO_BASE_MESSAGE, STALE_MESSAGE, assertRecordRevision, recordJson, assertWritten, dotRelativeSafe, readJson, readText, recoveryFiles, withProjectLock, writeFileAtomic, writeJson } from './store.js';
 import { isCredentialKey, localChecks, localFolders, localText, sanitizer, splitFolders, writeLocalFolders } from './migrate.js';
 
 const SETTINGS = 'playout.json';
@@ -243,7 +243,7 @@ function commitKitTrialLocked(dir, given, logEntry, base) {
   const recordFile = `features/${record.id}/record.json`;
   const logFile = `features/${record.id}/log.jsonl`;
   const log = readText(target(dir, logFile)) ?? '';
-  writeJson(staging(dir), { files: [[recordFile, json(record)], [logFile, log + JSON.stringify(entry) + '\n']] });
+  writeJson(staging(dir), { files: [[recordFile, recordJson(record)], [logFile, log + JSON.stringify(entry) + '\n']] });
   recoverSettings(dir);
 }
 
