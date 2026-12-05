@@ -102,6 +102,6 @@ Open work on the Playout web app.
 | [PL-212](work/PL-212/) | The refactor board is too busy: make it simple to read at a glance | Enhancement | Open |
 | [PL-213](work/PL-213/) | Connect Mobbin from inside Playout | Enhancement | Open |
 | [PL-214](work/PL-214/) | Refactor research picks off-topic examples and has loose ends in the Mobbin check, downloads and file names | Bug | Open |
-| [PL-215](work/PL-215/) | Make a backlog sets up the project folder on the person's machine and shows where it goes | Enhancement | Open |
 | [PL-216](work/PL-216/) | One place that shows everything agents are working on | Enhancement | Open |
 | [PL-217](work/PL-217/) | Show-on-scroll parts can be tapped while nearly invisible, and scroll markers still crowd each other | Bug | Open |
+| [PL-218](work/PL-218/) | Backlog folder edge cases: nested repos, other projects' folders, Windows names, partial moves and no folder picker | Bug | Open |
