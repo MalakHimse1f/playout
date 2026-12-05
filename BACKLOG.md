@@ -114,4 +114,4 @@ Open work on the Playout web app.
 | [PL-226](work/PL-226/) | One set of readiness fields rendered as PRD, pitch or RFC, plus an API-first start with no screens | Enhancement | Open |
 | [PL-227](work/PL-227/) | Team build policy: trunk or branches, tests first, cloud workers and a headless CI check | Enhancement | Open |
 | [PL-228](work/PL-228/) | Figma frames, design-system packages and existing code as pinned sources, with Compose and React Native examples | Enhancement | Open |
-| [PL-229](work/PL-229/) | Agent activity loose ends: phone builds can't stop, the sheet closes on resize, and some rows stay on Starting | Bug | Open |
+| [PL-229](work/PL-229/) | Agent activity is two UIs for one thing, Stop runs off the edge, and loose ends remain | Bug | Open |
