@@ -1056,6 +1056,8 @@ function createApp({ share, deps }) {
     ...(person.role === 'owner' ? { agent: readHelpAgent() } : {}),
     version: VERSION,
     build,
+    // The optional packages this server loaded, so the page asks no route a missing one would answer (PL-097).
+    packages: packages.map((pkg) => pkg.name),
   });
 
   const detect = async () => (deps.detectProviders ?? (await import('./runner/index.js')).detectProviders)();

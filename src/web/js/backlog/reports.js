@@ -41,7 +41,13 @@ if (typeof window !== 'undefined') {
   });
 }
 
+// A server without the reports package has no reports route: nothing is asked (PL-097). An older server that names
+// no packages is asked as before.
+const NONE = Object.freeze({ list: [], versions: [], unread: null, loading: false, error: null });
+
 function entryOf(ctx) {
+  const loaded = ctx.s.me?.packages;
+  if (Array.isArray(loaded) && !loaded.includes('reports')) return NONE;
   const p = ctx.s.project.id;
   const record = ctx.s.view.record;
   const key = `${p}/${record.id}`;
