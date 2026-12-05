@@ -342,10 +342,10 @@ export function createCanvas({ ctx, prefs, tools = [], onSelect, onPart, onHover
       const onShow = screensOnShow();
       const hereCount = (p) => pinned((c) => c.pin.target === t.id && c.pin.state === p && onShow.has(c.on.ref)).length;
       const options = [
-        ...(t.shipped.length > 1 ? [{ id: EVERY, name: 'Every target pose', hint: plural(t.shipped.length, 'pose') }] : []),
+        ...(t.shipped.length > 1 ? [{ id: EVERY, name: 'Every pose it ships in', hint: plural(t.shipped.length, 'pose') }] : []),
         ...t.poses.map((p) => {
           const n = hereCount(p.id);
-          return { id: p.id, name: shortLabel(t.id, p.id), hint: [t.shipped.includes(p.id) ? 'Target pose' : null, n ? words(n) : null].filter(Boolean).join(' · ') || undefined };
+          return { id: p.id, name: shortLabel(t.id, p.id), hint: [t.shipped.includes(p.id) ? 'Ships in this feature' : null, n ? words(n) : null].filter(Boolean).join(' · ') || undefined };
         }),
       ];
       const on = playing === t.id && player.playing;
