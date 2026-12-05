@@ -365,22 +365,28 @@ export function toast(message, { quiet = false, action, ms = 3200 } = {}) {
   const t = h(`div.toast${quiet ? '.quiet' : ''}`, h('span', message), action ? h('button', { type: 'button', onclick: () => { action.on(); out(); } }, action.label) : null);
   toastBox.append(t);
   clearActions(toastBox);
-  const out =() => { t.classList.add('out'); setTimeout(() => t.remove(), 400); };
+  const out = () => { t.classList.add('out'); setTimeout(() => t.remove(), 400); };
   setTimeout(out, action ? ms + 2000 : ms);
   return t;
 }
 
 /**
  * A toast never sits on a step's bottom actions: where its place in the CSS would cover them (a narrow screen puts the
- * panel's buttons at the foot of the screen), it rises to just above the highest one it would cover.
+ * panel's buttons at the foot of the screen), it rises to just above the highest one it would cover. It stays put when
+ * rising would cover the field being typed in, such as a reply just above the actions.
  * ponytail: measured once when the toast shows; a pane that grows while it is up is not followed.
  */
 function clearActions(box) {
   box.style.bottom = '';
   const at = box.getBoundingClientRect();
-  const covered = [...document.querySelectorAll('.sec-act, .bl-picks:not([hidden])')].map((el) => el.getBoundingClientRect())
-    .filter((r) => r.width && r.left < at.right && r.right > at.left && r.top < at.bottom && r.bottom > at.top);
-  if (covered.length) box.style.bottom = `${innerHeight - Math.min(...covered.map((r) => r.top)) + 8}px`;
+  const over = (r, a) => r.width && r.left < a.right && r.right > a.left && r.top < a.bottom && r.bottom > a.top;
+  const covered = [...document.querySelectorAll('.sec-act, .bl-picks:not([hidden]), .sx-card')].map((el) => el.getBoundingClientRect())
+    .filter((r) => over(r, at));
+  if (!covered.length) return;
+  const bottom = Math.min(...covered.map((r) => r.top)) - 8;
+  const focused = document.activeElement;
+  if (focused && focused !== document.body && over(focused.getBoundingClientRect(), { left: at.left, right: at.right, top: bottom - at.height, bottom })) return;
+  box.style.bottom = `${innerHeight - bottom}px`;
 }
 
 // ---------- keyboard shortcuts ----------
