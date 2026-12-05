@@ -32,10 +32,9 @@ Open work on the Playout web app.
 | [PL-052](work/PL-052/) | Decide on a phone | UI refactor | Open |
 | [PL-053](work/PL-053/) | Layout on a phone | UI refactor | Open |
 | [PL-055](work/PL-055/) | Use Playout from an iPhone at home, away and offline | Enhancement | Open |
-| [PL-065](work/PL-065/) | Web features can still see platform names from profiles and team kits | Bug | In progress |
 | [PL-067](work/PL-067/) | Layout page heading slips past the left edge when panned fully right | Bug | In progress |
 | [PL-068](work/PL-068/) | Wide device column head looks uneven once panned | Bug | Open |
-| [PL-069](work/PL-069/) | Layout inspector squeezes the canvas at phone width | Bug | Open |
+| [PL-069](work/PL-069/) | Layout inspector squeezes the canvas at phone width | Bug | In progress |
 | [PL-070](work/PL-070/) | Comment pin bubbles can be hidden under the next page's frames | Bug | Open |
 | [PL-071](work/PL-071/) | Decide toasts and live notes overlap on a phone | Bug | Open |
 | [PL-072](work/PL-072/) | Toasts cover the Ask sheet on a phone | Bug | Open |
