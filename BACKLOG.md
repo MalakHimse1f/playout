@@ -69,3 +69,4 @@ Open work on the Playout web app.
 | [PL-061](work/PL-061/) | Machine paths and small format leftovers | Bug | Open |
 | [PL-062](work/PL-062/) | A decision note with an em dash is saved instead of refused | Bug | Open |
 | [PL-063](work/PL-063/) | A settled question still offers Undo in the outside agent section | Bug | Open |
+| [PL-064](work/PL-064/) | Review redraws pictures without rewriting the exported orders | Bug | Open |
