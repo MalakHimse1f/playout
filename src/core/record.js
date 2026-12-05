@@ -1474,6 +1474,11 @@ export function recordShapeProblem(record) {
   if (typeof record.id !== 'string' || !record.id) return '"id" is not text';
   for (const key of ['brief', 'stage', 'facts', 'choices', 'slice', 'thin', 'prices', 'orders', 'own', 'extra']) if (key in record && !isMap(record[key])) return key === 'brief' ? '"brief" is not an object' : `"${key}" is not a map by id`;
   for (const key of ['signoffs', 'exceptions', 'comments', 'runs', 'pastSlices', 'deeperEstimates', 'buildCommits']) if (key in record && !Array.isArray(record[key])) return `"${key}" is not a list`;
+  // One decision's answer of the wrong shape is as unreadable as the whole map (`choices[id]` and `own[id]` above).
+  for (const [key, field] of [['choices', 'option'], ['own', 'text']]) {
+    const bad = Object.keys(record[key] ?? {}).find((id) => !isMap(record[key][id]) || typeof record[key][id][field] !== 'string');
+    if (bad !== undefined) return `"${key}" has an entry for "${bad}" that is not { ${field}, ... }`;
+  }
   return null;
 }
 

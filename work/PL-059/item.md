@@ -15,6 +15,10 @@ Found by the final judge panel on PL-050 (GPT-6.2 sol), 2026-12-04. Not yet repr
 
 docs/REPOSITORY-FORMAT.md section 6: a file with conflict markers, invalid shape or a colliding ID is shown as a visible conflict, read only, with its problem.
 
+Decided 2026-12-05 by the orchestrator for Lane (overnight run; Lane may change it): a row whose `work/<ID>/` folder is missing is read only on its own; the rest of BACKLOG.md stays writable. Section 6 makes a file read only when Playout cannot read it with certainty, and a missing folder does not stop Playout from reading the table: every other row's cell is found and patched alone (section 6, status cell writes). The row carries `readOnly: true` and its problem, as does a row whose `item.md` has Git conflict markers. To make the whole backlog read only instead, set the backlog's `readOnly` when any row has no folder.
+
+Reproduced 2026-12-05: all four cases stayed writable on disposable copies before this fix.
+
 ## Definition of done
 
 ```gherkin

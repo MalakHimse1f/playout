@@ -229,9 +229,11 @@ export const ITEM_FORMS = {
 /**
  * What an item still lacks of its full form (section 2), in words: each required file not in `files`, and each
  * required heading that is not there in order with text under it. Extra sections are kept and allowed. An
- * Enhancement that says "No UI change" needs no wireframe. An unknown type lacks nothing this can name.
+ * Enhancement that says "No UI change" needs no wireframe. An unknown type lacks nothing this can name. A UI
+ * refactor's `current` (the text of current.html) also lacks each image it shows from the item's folder that is not
+ * in `files` (paths inside the folder, such as shots/home.png).
  */
-export function missingForm(type, text, files) {
+export function missingForm(type, text, files, current = '') {
   const form = ITEM_FORMS[type];
   if (!form) return [];
   const item = String(text ?? '').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
@@ -239,6 +241,14 @@ export function missingForm(type, text, files) {
   const sections = found.map((m, i) => ({ heading: m[1].trim(), body: item.slice(m.index + m[0].length, found[i + 1]?.index).trim() }));
   const noUI = type === 'Enhancement' && /^No UI change\b/.test(sections.find((x) => x.heading === 'Desired user experience and UI')?.body ?? '');
   const missing = form.files.filter((name) => !files.includes(name) && !(noUI && name === 'wireframe.html'));
+  if (type === 'UI refactor') {
+    // As work/check.mjs reads them. A link to another site or a data: image is not the folder's to hold.
+    for (const [, src] of String(current ?? '').matchAll(/<img\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi)) {
+      if (/^(?:[a-z][a-z0-9+.-]*:|\/)/i.test(src)) continue;
+      const name = src.replace(/[?#].*$/, '').replace(/^(?:\.\/)+/, '');
+      if (!files.includes(name) && !missing.includes(`current.html image ${name}`)) missing.push(`current.html image ${name}`);
+    }
+  }
   let at = 0;
   for (const heading of form.headings) {
     const index = sections.findIndex((x, i) => i >= at && x.heading === heading);
