@@ -10,7 +10,7 @@ import { api, jobId, newRequestId } from '../api.js';
 import { engineerName, signoffButton } from '../bar/asks.js';
 import { canvasZoom } from '../zoom.js';
 import { stateBlock } from '../chrome.js';
-import { bump, clear, dialog, enter, footingTag, h, icon, keys, motion, plural, reducedMotion, relTime, seatName, toast } from '../ui.js';
+import { bump, clear, dialog, enter, flip, footingTag, h, icon, keys, motion, plural, reducedMotion, relTime, seatName, toast } from '../ui.js';
 import { agentsLine, flagName } from './common.js';
 import { allowanceFrom } from '../settings/rules.js';
 import { openDetail } from '../scope/words.js';
@@ -65,6 +65,7 @@ export default {
     let settling = null;      // { skip() } while a choice settles in
     let refusedPick = null;   // { did, oid, text }: a choice the server refused, shown with its decision until chosen again or dismissed
     let canvasKey = '';
+    let factFrom = null;      // where the confirmed fact card sat: the next open fact takes its place
     let current = null;
     let disposed = false;
 
@@ -179,7 +180,7 @@ export default {
       const key = [m, ui.factId, ui.decisionId, m === 'facts' ? JSON.stringify(ui.picks) : '', s.feature?.record?.updated, seat(), job?.state, job?.stage, ui.line, ui.givenId, estimating()].join('|');
       if (key === canvasKey && !force) return;
       const prev = canvasKey.split('|');
-      const moved = prev[0] !== m || (m === 'decision' && prev[2] !== ui.decisionId) || (m === 'facts' && prev[1] !== String(ui.factId)) || (m === 'given' && prev[9] !== String(ui.givenId));
+      const moved = prev[0] !== m || (m === 'decision' && prev[2] !== ui.decisionId) || (m === 'facts' && prev[1] !== String(ui.factId ?? '')) || (m === 'given' && prev[9] !== String(ui.givenId));
       canvasKey = key;
       const keep = { top: canvas.scrollTop, left: canvas.scrollLeft };
       // A repaint rebuilds the cards: the words being written come back from their draft, and so do focus and caret.
@@ -194,9 +195,11 @@ export default {
         clear(wrap, factsCanvas(env));
         wrap.dataset.m = 'facts';
         const card = wrap.querySelector('.dc-fc');
-        if (moved) {
-          wrap.querySelectorAll('.dc-fhead, .dc-frow, .dc-fc').forEach((el, i) => el.animate?.([{ opacity: 0, transform: 'translateY(10px)', filter: 'blur(6px)' }, { opacity: 1, transform: 'none', filter: 'blur(0)' }], { duration: 520, delay: i * 40, easing: 'cubic-bezier(.22,1,.36,1)', fill: 'backwards' }));
-          requestAnimationFrame(() => card?.scrollIntoView({ block: 'center', behavior: 'smooth' }));
+        // After a confirm the next open fact takes the confirmed card's place; nextFact glides everything there.
+        if (moved && factFrom != null && card) canvas.scrollTop += card.getBoundingClientRect().top - factFrom;
+        else if (moved) {
+          if (!reducedMotion()) wrap.querySelectorAll('.dc-fhead, .dc-frow, .dc-fc').forEach((el, i) => el.animate?.([{ opacity: 0, transform: 'translateY(10px)', filter: 'blur(6px)' }, { opacity: 1, transform: 'none', filter: 'blur(0)' }], { duration: 520, delay: i * 40, easing: 'cubic-bezier(.22,1,.36,1)', fill: 'backwards' }));
+          requestAnimationFrame(() => card?.scrollIntoView({ block: 'center', behavior: reducedMotion() ? 'instant' : 'smooth' }));
         } else Object.assign(canvas, { scrollTop: keep.top });
         return;
       }
@@ -872,6 +875,8 @@ export default {
       if (act.kind === 'ask') return askFact(fid, a.id);
       if (act.kind === 'keep') { nextFact(fid); return; }
       if (act.kind !== 'confirm') { if (act.kind === 'waiting') toast('Engineering answers this one by confirming it.', { quiet: true }); return; }
+      // Pinned: the repaint the confirm brings keeps this card in place, and nextFact glides on from it.
+      ui.factId = fid;
       const card = wrap.querySelector(`.dc-fc[data-fact="${CSS.escape(fid)}"] .dc-fcard`);
       card?.classList.add('dc-confirming');
       const before = record();
@@ -886,15 +891,25 @@ export default {
       const rec = record();
       const i = facts.findIndex((x) => x.id === fid);
       const next = [...facts.slice(i + 1), ...facts.slice(0, i)].find((x) => !isReadyToContinue(rec, x));
-      if (next) { ui.factId = next.id; ui.view = 'facts'; }
-      else { ui.factId = null; ui.view = 'auto'; ui.decisionId = null; }
-      paint();
+      if (!next) { ui.factId = null; ui.view = 'auto'; ui.decisionId = null; paint(); return; }
+      // One slide, as a decision leaves: every fact glides from where it was, and the next sits where the confirmed one was.
+      // A frame later, once the confirm's repaint has had its scroll put back (keepPlace), so the glide starts from what is seen.
+      requestAnimationFrame(() => {
+        if (disposed) return;
+        ui.factId = next.id; ui.view = 'facts';
+        const parts = () => wrap.querySelectorAll('.dc-fhead, .dc-flist > li');
+        // Where the confirmed card starts, but never above the canvas: the next one's question is always in view.
+        const top = wrap.querySelector('.dc-fc')?.getBoundingClientRect().top;
+        const from = top == null ? null : Math.max(top, canvas.getBoundingClientRect().top + 16);
+        flip(parts(), () => { factFrom = from; paint(); factFrom = null; }, { key: (el) => el.dataset.fact ?? 'head', now: parts });
+      });
     }
     async function askFact(fid, aid) {
       const rec = await actions.applyOp('askFact', fid, aid);
       if (rec) toast('Asked engineering to price it. The fact keeps its place until engineering confirms it.');
     }
     async function confirmAssumedFact(fid, aid) {
+      ui.factId = fid;
       const before = record();
       const rec = await actions.applyOp('confirmFact', fid, aid);
       if (!rec) return;
@@ -930,6 +945,7 @@ export default {
         ],
       });
       if (!ok) return;
+      ui.factId = fid;
       const before = record();
       const reply = await actions.applyOpChecked('deferFact', [fid], { requestId: newRequestId('defer-fact') });
       if (!reply) return;
