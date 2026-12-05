@@ -33,8 +33,7 @@ Open work on the Playout web app.
 | [PL-053](work/PL-053/) | Layout on a phone | UI refactor | Open |
 | [PL-055](work/PL-055/) | Use Playout from an iPhone at home, away and offline | Enhancement | Open |
 | [PL-070](work/PL-070/) | Comment pin bubbles can be hidden under the next page's frames | Bug | In progress |
-| [PL-071](work/PL-071/) | Decide toasts and live notes overlap on a phone | Bug | In progress |
-| [PL-072](work/PL-072/) | Toasts cover the Ask sheet on a phone | Bug | Open |
+| [PL-072](work/PL-072/) | Toasts cover the Ask sheet on a phone | Bug | In progress |
 | [PL-073](work/PL-073/) | A second holding gap can be released past | Bug | Open |
 | [PL-074](work/PL-074/) | Timing tests fail now and then under full-suite load | Bug | Open |
 | [PL-075](work/PL-075/) | Phone detail sheet footer covers its last section | Bug | Open |
@@ -81,3 +80,4 @@ Open work on the Playout web app.
 | [PL-116](work/PL-116/) | Out-of-date Ground: pricing runs first and the card still shows done | Bug | Open |
 | [PL-117](work/PL-117/) | A facts answer that narrows targets is ignored when the feature names its own | Bug | Open |
 | [PL-118](work/PL-118/) | Other-platform wording still reaches web-only features | Bug | Open |
+| [PL-119](work/PL-119/) | Phone toasts and notes are half-width and can stack off screen | Bug | Open |
