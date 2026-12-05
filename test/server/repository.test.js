@@ -1462,16 +1462,22 @@ test('PL-101: a UI refactor finds each image current.html shows that is on disk,
 test('a record whose answer to one decision is malformed is a conflict, read only: a comment is refused and the file kept', (t) => {
   const dir = repo(t);
   const at = new Date().toISOString();
-  const record = { v: 1, id: 'charts', title: 'Charts', created: at, updated: at, brief: { text: 'x', size: 'feature' }, stage: {}, facts: {}, choices: { chart: [] }, comments: [], runs: [] };
+  const stage = { decisions: { decisions: [{ id: 'chart', title: 'Chart type', options: [] }] } };
+  const record = { v: 1, id: 'charts', title: 'Charts', created: at, updated: at, brief: { text: 'x', size: 'feature' }, stage, facts: {}, choices: { chart: [] }, comments: [], runs: [] };
   write(dir, { '.playout/features/charts/record.json': record });
   const before = read(dir, '.playout/features/charts/record.json');
-  const conflict = (e) => e.status === 409 && e.fields.reason === 'invalid' && /"choices" has an entry for "chart"/.test(e.message);
+  // In plain words (PL-104): the decision by its title and what is wrong, never a code shape such as { option, ... }.
+  const plain = (e, problem) => e.message.includes(`cannot be used: ${problem}.`) && !/[{}]|"choices"|"own"/.test(e.message);
+  const conflict = (e) => e.status === 409 && e.fields.reason === 'invalid' && plain(e, 'the answer saved for the decision "Chart type" does not say which option was chosen');
   assert.throws(() => readRecord(dir, 'charts'), conflict);
   const who = { by: 'Lane', seat: 'product', at };
   assert.throws(() => update({ projectDir: dir, featureId: 'charts' }, (r) => comment(r, { on: { kind: 'brief', ref: 'brief' }, kind: 'scope', text: 'Hi' }, who)), conflict);
   assert.equal(read(dir, '.playout/features/charts/record.json'), before);
   write(dir, { '.playout/features/charts/record.json': { ...record, choices: {}, own: { chart: { by: 'Lane' } } } });
-  assert.throws(() => readRecord(dir, 'charts'), (e) => e.status === 409 && /"own" has an entry for "chart"/.test(e.message));
+  assert.throws(() => readRecord(dir, 'charts'), (e) => e.status === 409 && plain(e, 'the answer in own words saved for the decision "Chart type" has no words'));
+  // A decision the record does not list is named by its id.
+  write(dir, { '.playout/features/charts/record.json': { ...record, choices: { gone: { by: 'Lane' } } } });
+  assert.throws(() => readRecord(dir, 'charts'), (e) => e.status === 409 && plain(e, 'the answer saved for the decision "gone" does not say which option was chosen'));
 });
 
 test('a decision-level link says who answers a D-NN: the file answers for "backlog", Playout for "record", and two writable copies are a conflict (PL-058)', (t) => {
