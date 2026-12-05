@@ -8,5 +8,6 @@ main.actual-size{display:block;overflow:auto;scroll-padding:12px}main.actual-siz
 @keyframes arrive{from{opacity:0;transform:translateY(12px) scale(.985);filter:blur(5px)}to{opacity:1;transform:translateY(0) scale(1);filter:none}}
 [data-wf-tap]{cursor:pointer}[data-wf-tap]:hover{filter:brightness(.91)}.wf .wf-fab,.wf .wf-act.wf-pri,.wf .wf-btn-primary,.wf .wf-nb.wf-on{background:var(--prototype-accent);color:var(--prototype-text);border-color:var(--prototype-accent)}
 .wf{--f1:color-mix(in srgb,#fff 78%,var(--prototype-surface));--f2:color-mix(in srgb,#eee 75%,var(--prototype-surface))}
+#scrollBox{display:flex;align-items:center;gap:8px;font-size:13px;color:#555}#scrollBox[hidden]{display:none}#scroll{width:140px;accent-color:#191919}#frame.scrolls{touch-action:pinch-zoom}
 @media(max-width:600px){header,footer{gap:8px;padding:8px 12px}main{padding:12px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}

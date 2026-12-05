@@ -336,7 +336,7 @@ export function appendRows(text, rows) {
 export const idsIn = (text, prefix) => [...String(text ?? '').matchAll(new RegExp(`\\b${prefix}-\\d+\\b`, 'g'))].map((m) => m[0]);
 
 /** The prefix and width a backlog's rows use: the most common prefix, the widest number. */
-function idShape(rows, fallback) {
+export function idShape(rows, fallback) {
   const counts = new Map();
   let width = 3;
   for (const r of rows) {

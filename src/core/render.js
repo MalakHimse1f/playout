@@ -9,7 +9,8 @@ import * as shared from '../../kits/templates/shared.js';
 import { webReference } from './discovery.js';
 import { evidenceForPose, shellLabel } from './grounding.js';
 import { kitLabel } from './kit-checks.js';
-import { componentLine, partBinding, screenComponents } from './library.js';
+import { componentLine, libraryComponent, partBinding, screenComponents } from './library.js';
+import { behaviorSentence, behaviorsOf } from './behaviors.js';
 import { noteLine, notesOf } from './layout-notes.js';
 import { describeEdit } from './layout-studio.js';
 import { blockers, schedule } from './plan.js';
@@ -565,6 +566,7 @@ function conceptSpec(record, context, project) {
     '## Scenarios', '', ...[...context.scenarios, ...context.byConvention].flatMap(scenario),
     ...section('Screens', current ? bullets(context.screens.map(({ name, route, states }) => `${name} (${route}) · ${states}`))
       : record.stage.layout ? ['The saved layout is from an earlier revision.'] : []),
+    ...(current ? section('Scroll and motion', bullets(behaviorLines(record.stage.layout))) : []),
     ...visualSection(record),
     ...section('Notes', bullets(notesOf(record).map((note) => noteLine(record, note)))),
     ...section('Open decisions', bullets(context.open.map(({ title, choices }) => `${title} · ${choices}`))),
@@ -710,9 +712,29 @@ function studioOutput(record, project, order, { lean = false } = {}) {
   // People no longer pick components: the library is the agents' tool, so old picks are not written into the spec.
   const library = screens.flatMap((screen) => screenComponents(layout, screen).map((id) => `${screen.name}: ${componentLine(record, screen, id)}`));
   // A lean order names the picked components on its screens line.
-  return [...section('Layout adjustments', bullets(lines)), ...(lean ? [] : section('Screen components', bullets(library)))];
+  return [...section('Layout adjustments', bullets(lines)), ...section('Scroll and motion', bullets(behaviorLines(layout, screens))),
+    ...(lean ? [] : section('Screen components', bullets(library)))];
 }
 const bullets = (items) => items.map((item) => `- ${item}`);
+
+// PL-195: how parts move as the person scrolls, once per screen and part, with its trigger and its start and end
+// states. A behavior drawn in only some poses names them.
+export function behaviorLines(layout, screens = layout?.screens ?? []) {
+  if (!layout) return [];
+  const nameOf = (id) => layout.parts?.find((p) => p.id === id)?.name ?? ({ nav: 'Navigation bar', tabs: 'Tab bar' })[id] ?? libraryComponent(id)?.title ?? id;
+  return screens.flatMap((screen) => {
+    const drawn = screen.states.filter((pose) => pose.screen);
+    const said = new Map();
+    for (const pose of drawn) {
+      for (const b of behaviorsOf(pose.screen)) {
+        const line = behaviorSentence(b, nameOf(b.part));
+        if (!said.has(line)) said.set(line, []);
+        said.get(line).push(`${pose.target}/${pose.state}`);
+      }
+    }
+    return [...said].map(([line, poses]) => `${screen.name}. ${line}${poses.length < drawn.length ? ` Drawn in ${poses.join(', ')}.` : ''}`);
+  });
+}
 const confirmSection = (c) => section('For engineering to confirm', c.assumptions.length ? bullets(c.assumptions.map((a) => a.text)) : ['Nothing is assumed.']);
 
 /** Every work order with what the plan works out about it. */

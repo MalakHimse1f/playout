@@ -135,6 +135,10 @@ const Screen = {
   'sheet?': Sheet,
   'alert?': Alert,
   'notes?': [{ 'part?': 'id', text: 'string' }],
+  // How parts move as the person scrolls (src/core/behaviors.js). `part`: a part id on the screen, `nav`, `tabs` or a
+  // library pattern of the screen (`fab`). from/to: heights in points (collapse-on-scroll). at: points of scroll before
+  // a part shows (show-on-scroll). rate: the share of the scroll speed a parallax layer moves at, 0 to 1.
+  'behaviors?': [{ part: 'id', kind: ['enum', 'collapse-on-scroll', 'hide-on-scroll', 'show-on-scroll', 'sticky', 'parallax'], 'from?': 'number', 'to?': 'number', 'at?': 'number', 'rate?': 'number' }],
 };
 
 // One answer to a decision.

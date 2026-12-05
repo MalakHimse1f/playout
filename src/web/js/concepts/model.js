@@ -6,6 +6,8 @@
 
 /** No allow-same-origin: a screen lives in an opaque origin and cannot reach Playout's page or API. */
 export const SCREEN_SANDBOX = 'allow-scripts';
+/** The working prototype (PL-185) runs its own scripts and forms, still in an opaque origin: no Playout page or API. */
+export const APP_SANDBOX = 'allow-scripts allow-forms';
 
 export const showTabs = (concepts) => concepts.length > 1;
 export const tabLabel = (c) => `${c.n} · ${c.name}`;
@@ -58,4 +60,16 @@ export function specFor(md, screen, screens = [screen]) {
     (entries.at(-1)?.text ?? intro).push(line.replace(/^\s{2,}/, '')); // an item's own lines, out of its indent
   }
   return { intro: intro.join('\n').trim(), entries: entries.map((e) => ({ id: e.id, text: e.text.join('\n').trim() })) };
+}
+
+/** The screen whose spec describes this data-el (a tap in the working prototype, PL-185), else the first screen. */
+export function screenOf(md, screens, el) {
+  return screens.find((s) => specFor(md, s, screens).entries.some((e) => e.id === el)) ?? screens[0];
+}
+
+/** The Make it work run of concept n from the job the store holds: { state, steps, now, error }, or null. */
+export function appRun(job, n) {
+  if (job?.kind !== 'concept-app' || (job.app?.n ?? job.request?.concept) !== n) return null;
+  const run = job.app ?? { state: 'running', now: [{ worker: 'app', label: 'Starting' }], steps: [] };
+  return { ...run, state: job.state === 'running' ? 'running' : job.state, error: job.state === 'running' ? null : run.error ?? job.error };
 }

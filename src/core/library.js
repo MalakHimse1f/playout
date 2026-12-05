@@ -546,7 +546,7 @@ const styleOf = (o = {}) => Object.entries(o).map(([k, v]) => `${k}:${typeof v =
  * Draw settled components and mark entries that an interactive preview can play.
  * push: per region, how far fixed bars and columns move the content in, in points.
  */
-export function libraryDrawing(library, regions) {
+export function libraryDrawing(library, regions, behave = () => null) {
   const inline = new Map();
   const top = new Map();
   const layers = new Map();
@@ -568,10 +568,12 @@ export function libraryDrawing(library, regions) {
       }
       const inner = piece.html ?? drawPart(id, result.look, piece.p ?? {});
       const flow = piece.kind === 'inline' || piece.kind === 'top';
-      const own = piece === result.main ? ` data-library-component="${id}"` : '';
+      // The main piece carries the pattern's scroll or motion behavior (PL-195), with its marker.
+      const moves = piece === result.main ? behave(id) : null;
+      const own = piece === result.main ? ` data-library-component="${id}"${moves?.attr ?? ''}` : '';
       const cls = `lbc lbc-${flow ? 'inline' : piece.mode} lbc-kind-${id} lk-${result.look}${flow ? ` lk-inline-${id}` : ` lk-piece ${piece.cls ?? ''}`}`;
-      const style = flow ? styleOf(piece.style) : [box(piece.box, piece.center), styleOf(piece.style)].filter(Boolean).join(';');
-      const html = `<div class="${cls}"${own} data-entry="${entry}"${style ? ` style="${style}"` : ''}>${inner}</div>`;
+      const style = flow ? styleOf(piece.style) : [box(piece.box, piece.center), styleOf(piece.style), moves?.style].filter(Boolean).join(';');
+      const html = `<div class="${cls}"${own} data-entry="${entry}"${style ? ` style="${style}"` : ''}>${inner}${moves?.mark ?? ''}</div>`;
       if (flow) append(piece.kind === 'top' ? top : inline, piece.host.id, html);
       else append(layers, piece.host.id, `<div class="lbc-layer">${html}</div>`);
     }
