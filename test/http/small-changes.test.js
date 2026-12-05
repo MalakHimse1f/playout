@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
@@ -472,4 +473,45 @@ test('a gap child keeps the parent engineering references and records, and stops
   // A feature that is not a gap still falls back to the current profile, as before.
   const plain = { ...readRecord(dir, f), handoff: null, profileRef: { digest: pinned.digest } };
   assert.match(JSON.stringify(resolveProfileForPrompt(readProject(dir), plain)), /DGCharts/);
+});
+
+// PL-123: every missing or unreadable pinned revision stops the stage and names it, handed off or not.
+test('a gap child whose handed-off revision is missing or corrupted stops naming that revision', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'playout-pl123-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const pinned = commitProfileRevision(dir, {
+    route: 'manual', author: 'Morgan', reason: 'Stated', parentDigest: null,
+    stack: [{ id: 'charts', key: 'Charts', value: 'Swift Charts', category: 'other', evidence: { kind: 'stated', by: 'Morgan', date: '2026-12-01' } }],
+  }, { baseDigest: null, who: { by: 'Morgan', seat: 'engineering' }, reason: 'First scan' }).profile;
+  const project = { dir };
+  const handoff = { by: 'Lane', at: '2026-12-03T12:00:00Z', snapshot: { profile: { digest: pinned.digest } } };
+  const gapChild = { brief: { origin: { feature: 'parent' } }, profileRef: { digest: pinned.digest }, handoff };
+  assert.match(JSON.stringify(resolveProfileForPrompt(project, gapChild)), /Swift Charts/);
+
+  const folder = path.join(dir, '.playout', 'profile', 'revisions', pinned.digest);
+  fs.writeFileSync(path.join(folder, 'catalog.json'), '{ not json');
+  for (const record of [gapChild, { ...gapChild, handoff: null }, { profileRef: { digest: pinned.digest } }]) {
+    assert.throws(() => resolveProfileForPrompt(project, record), (err) => err.message.includes(pinned.digest));
+  }
+
+  fs.rmSync(folder, { recursive: true, force: true });
+  assert.throws(() => resolveProfileForPrompt(project, gapChild), (err) => err.message.includes(pinned.digest));
+  // A handed-off feature that is not a gap keeps its old quiet behavior.
+  assert.equal(resolveProfileForPrompt(project, { profileRef: { digest: pinned.digest }, handoff }), null);
+});
+
+// PL-123: a gap opened before PL-076 has no pinned engineering context; its prompts flag the live settings.
+test('a gap child opened before PL-076 flags that its engineering records are today\'s settings', () => {
+  const block = (title, data) => ({ title, data });
+  const project = { settings: { engineeringRecords: [{ id: 'adr-2', title: 'Cloud sync', status: 'accepted', link: 'docs/adr/0002-cloud.md' }] } };
+  const refs = [{ id: 'eng-1', question: 'Page the list?', owner: 'Morgan', status: 'open', decisions: ['history'] }];
+  const older = { brief: { origin: { feature: 'parent', order: 'history' } }, stage: {}, engineeringRefs: refs };
+  const flagged = /opened before Playout pinned/;
+  assert.match(researchEngineeringPromptHook({ project, record: older, block }).data.note, flagged);
+  assert.match(buildEngineeringPromptHook({ project, record: older, block }).data.note, flagged);
+  // A pinned gap child and a feature that is not a gap carry no flag.
+  for (const record of [{ ...older, engineeringContext: { refs: [], records: project.settings.engineeringRecords } }, { stage: {}, engineeringRefs: refs }]) {
+    assert.equal(researchEngineeringPromptHook({ project, record, block }).data.note, undefined);
+    assert.equal(buildEngineeringPromptHook({ project, record, block }).data.note, undefined);
+  }
 });
