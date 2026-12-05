@@ -270,9 +270,35 @@ test('plan: a route inside a longer route, or in the order\'s own screens, is no
   order(output, 'frequency').done.push('The screenshot of /habits/new shows Save disabled.', 'Opening /habits/new/extra or /today?state=empty changes nothing.');
   assert.deepEqual(checkStage('plan', output, ctx), []);
 });
-breaks('plan', 'a done line names no file', (o) => { order(o, 'history').done.push("Demo mode's fixture.json carries the habits."); }, /done\[\d+\]: says how to build it \("fixture\.json"\)/);
-breaks('plan', 'a done line names no code', (o) => { order(o, 'history').done.push('The dialog keeps a Cancel button in code.'); }, /says how to build it \("in code"\)/);
-breaks('plan', 'a done line names no storage API or call', (o) => { order(o, 'history').done.push('Habits are saved with SwiftData.', 'Each tap calls save().'); }, /\("SwiftData"\)[\s\S]*\("save\(\)"\)/);
+// A done line that says how to build is refused, naming what gave it away; a line about what the user sees passes.
+const HOW = [
+  ["Demo mode's fixture.json carries the habits.", 'fixture.json'],
+  ['The placeholder is removed with: rm App/Screens/PlaceholderScreen.swift', 'App/Screens/PlaceholderScreen.swift'],
+  ['The dialog keeps a Cancel button in code.', 'in code'],
+  ['Habits are saved with SwiftData.', 'SwiftData'],
+  ['Each tap calls save().', 'save()'],
+  ['Save stores the habit with @AppStorage.', '@AppStorage'],
+  ['Habits persist with CoreData.', 'CoreData'],
+  ['Save calls store.save(habit).', 'store.save(habit)'],
+  ['Habits are kept in a Room database.', 'Room database'],
+  ['The list uses a NavigationSplitView.', 'NavigationSplitView'],
+  ['Check-ins are saved in local storage.', 'local storage'],
+];
+const SEEN = [
+  'Export saves a file named habits.json to Files.',
+  'A link to example.md opens the note.',
+  'The six digits appear in the code field.',
+  'Errors are underlined in the code editor.',
+];
+for (const [line, how] of HOW) {
+  breaks('plan', `a done line that says how to build is refused: ${line}`, (o) => { order(o, 'history').done.push(line); }, new RegExp(`done\\[\\d+\\]: says how to build it \\("${how.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"\\)`));
+}
+test('plan: a done line about what the user sees passes, file names and the word code included', () => {
+  const ctx = context();
+  const output = structuredClone(ctx.record.stage.plan);
+  order(output, 'history').done.push(...SEEN);
+  assert.deepEqual(checkStage('plan', output, ctx), []);
+});
 breaks('plan', 'every layout part is built', (o) => { order(o, 'history').parts = ['streak-stat']; }, /no order builds part "history-month"/);
 breaks('plan', 'screens and parts exist', (o) => { order(o, 'history').parts.push('ghost'); }, /no part "ghost"/);
 breaks('plan', 'scenario orders name a scenario', (o) => { delete order(o, 'history').scenario; }, /names its scenario/);

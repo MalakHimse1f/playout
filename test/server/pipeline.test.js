@@ -379,7 +379,7 @@ test('a done line that says how to build is sent back, and the exported order ke
   assert.equal(result.ok, true, JSON.stringify(result.stopped));
 
   const repair = agent.calls.filter((c) => c.stage === 'plan').at(-1).prompt;
-  assert.match(repair, /orders\[0\]\.done\[0\]: says how to build it \("Store\.swift"\)/);
+  assert.match(repair, /orders\[0\]\.done\[0\]: says how to build it \("Sources\/Store\.swift"\)/);
   const order = fs.readFileSync(path.join(featureDir(dir, id), 'out', 'orders', 'form.md'), 'utf8');
   const section = (name) => new RegExp(`## ${name}\\n\\n([\\s\\S]*?)(?:\\n## |$)`).exec(order)?.[1] ?? '';
   assert.equal(section('Done when').trim(), '- A saved habit is still listed after the app is opened again.');
