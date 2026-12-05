@@ -15,9 +15,8 @@ Open work on the Playout web app.
 
 | ID | Title | Type | Status |
 | --- | --- | --- | --- |
-| [PL-015](work/PL-015/) | Layout comment prompt covers toolbar controls | Bug | In progress |
 | [PL-017](work/PL-017/) | Builder engineering stops appear as generic product questions | Bug | In progress |
-| [PL-018](work/PL-018/) | A different gap can release a held work order | Bug | Open |
+| [PL-018](work/PL-018/) | A different gap can release a held work order | Bug | In progress |
 | [PL-019](work/PL-019/) | Gap child can lose the parent order’s pinned context | Bug | Open |
 | [PL-020](work/PL-020/) | Explain which Layout poses the feature ships | UI refactor | Open |
 | [PL-021](work/PL-021/) | Keep internal part identifiers out of default Layout rows | UI refactor | Open |
