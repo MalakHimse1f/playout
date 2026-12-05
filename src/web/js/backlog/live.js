@@ -48,7 +48,7 @@ export function liveJobs({ projectId, featureId, state, actions, onChange, onEnd
       id, kind, state: reply.state, started: reply.started, ended: reply.ended,
       error: reply.error ?? null,
       // Of a review only how the checks came out: review.json holds the rest.
-      result: kind === 'build' ? reply.result ?? null : reply.result ? { checks: reply.result.checks.map(({ name, ok, not_run }) => ({ name, ok, not_run })) } : null,
+      result: kind === 'build' ? reply.result ?? null : reply.result ? { checks: reply.result.checks.map(({ name, folder, ok, not_run }) => ({ name, folder, ok, not_run })), uncovered: reply.result.uncovered } : null,
       notes: reply.events.filter((e) => e.type === 'status' && NOTES.test(e.text ?? '')).map((e) => e.text),
     };
     remember(LAST, last);
@@ -85,7 +85,7 @@ export function liveJobs({ projectId, featureId, state, actions, onChange, onEnd
         batch: Math.min(p.step + 1, p.steps.length),
         batches: p.steps.length,
         checks: p.checks.map((c) => ({
-          name: c.name, cmd: c.command, state: c.state,
+          name: c.name, folder: c.folder, cmd: c.command, state: c.state,
           text: c.state === 'running' ? '' : c.state === 'not_run' ? 'not run' : `${c.state} in ${Math.round(c.ms / 1000)} s`,
         })),
         doing: p.doing?.kind ?? null,

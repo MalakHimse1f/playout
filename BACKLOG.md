@@ -15,9 +15,8 @@ Open work on the Playout web app.
 
 | ID | Title | Type | Status |
 | --- | --- | --- | --- |
-| [PL-029](work/PL-029/) | Decide how build checks apply to multiple code folders | Enhancement | In progress |
 | [PL-031](work/PL-031/) | Decide how to handle wrong-line reports whose line moved | Enhancement | In progress |
-| [PL-032](work/PL-032/) | Apply the humanizer rules to agent-generated text | Enhancement | Open |
+| [PL-032](work/PL-032/) | Apply the humanizer rules to agent-generated text | Enhancement | In progress |
 | [PL-033](work/PL-033/) | Decide how outside submissions reach another machine | Enhancement | Open |
 | [PL-034](work/PL-034/) | Verify parallel builders and stop recovery with real agents | Enhancement | Open |
 | [PL-035](work/PL-035/) | Verify a full automatic fix and re-review with real agents | Enhancement | Open |
@@ -63,3 +62,4 @@ Open work on the Playout web app.
 | [PL-080](work/PL-080/) | New layout-check problems are matched by message text only | Bug | Open |
 | [PL-081](work/PL-081/) | A new slice still carries slice 1 labels and exceptions | Bug | Open |
 | [PL-082](work/PL-082/) | A second profile export is refused until the page reloads | Bug | Open |
+| [PL-083](work/PL-083/) | Other folders' checks only run when Playout runs them | Bug | Open |

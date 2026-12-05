@@ -26,6 +26,23 @@ export function checksSection(ctx) {
     return { c, input, say };
   });
 
+  // With several folders the commands above are the first folder's; each other folder has its own (PL-029).
+  const others = h('div.ck-folders');
+  body.append(others);
+  let othersKey = null;
+  let otherFields = [];
+  const paintOthers = (labels) => {
+    otherFields = labels.slice(1).flatMap((label) => COMMANDS.slice(0, 2).map((c) => {
+      const input = h('input.in.mono', { spellcheck: false, data: { k: `ck-${label}-${c.id}`, block: `check:${label}:${c.id}` }, attrs: { 'aria-label': `${c.name} command in ${label}`, placeholder: c.hint, autocapitalize: 'off' } });
+      input.addEventListener('input', () => draft().set(['checks', 'folders', label, c.id], input.value.trim() || undefined));
+      return { label, c, input, say: h('small.sx-under') };
+    }));
+    repaint(others, labels.length > 1 ? [
+      note(`The commands above are the first folder's, now ${labels[0]}: moving another folder to first place gives it these commands. Another folder's commands run in that folder when a build changes it. A changed folder with none shows as not covered.`, 'folder'),
+      ...labels.slice(1).map((label) => row(label, 'Build and test commands for this folder.', ...otherFields.filter((f) => f.label === label).flatMap((f) => [f.input, f.say]))),
+    ] : []);
+  };
+
   const list = h('div.ck-allow');
   const add = h('input.in.mono', { spellcheck: false, attrs: { 'aria-label': 'Another command a build agent may run', placeholder: 'swift build', autocapitalize: 'off' } });
   const addSay = h('small.sx-under', { attrs: { role: 'status' } });
@@ -50,6 +67,17 @@ export function checksSection(ctx) {
   function sync() {
     const checks = draft().now.checks ?? {};
     const dis = ctx.readOnly();
+    const labels = (draft().now.folders ?? []).map((f) => f.label).filter(Boolean);
+    if (labels.join('\n') !== othersKey) { othersKey = labels.join('\n'); paintOthers(labels); }
+    for (const { label, c, input, say } of otherFields) {
+      const value = checks.folders?.[label]?.[c.id] ?? '';
+      if (document.activeElement !== input) reflect(input, value);
+      input.readOnly = dis;
+      const bad = Boolean(value) && !PLAIN_COMMAND.test(value);
+      input.setAttribute('aria-invalid', String(bad));
+      say.classList.toggle('bad', bad);
+      say.textContent = bad ? `Not a plain command. ${RULE}` : '';
+    }
     for (const { c, input, say } of fields) {
       const value = checks[c.id] ?? '';
       if (document.activeElement !== input) reflect(input, value);
