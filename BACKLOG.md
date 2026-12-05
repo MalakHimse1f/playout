@@ -85,7 +85,6 @@ Open work on the Playout web app.
 | [PL-177](work/PL-177/) | Gap children's pinned parent references don't show outside the stop | Bug | Open |
 | [PL-178](work/PL-178/) | Some missing-project errors give no next step | Bug | Open |
 | [PL-179](work/PL-179/) | A failed agent start can leave a grandchild running | Bug | Open |
-| [PL-181](work/PL-181/) | Hand a concept to the agent: autopilot research and concepts | Enhancement | Open |
 | [PL-183](work/PL-183/) | Autopilot toolbox: turn tools and skills on or off, add your own, pick a visual-design model | Enhancement | Open |
 | [PL-184](work/PL-184/) | Ask to change a concept and watch it rework live | Enhancement | Open |
 | [PL-185](work/PL-185/) | Turn a concept into a working prototype on the canvas | Enhancement | Open |
@@ -96,3 +95,5 @@ Open work on the Playout web app.
 | [PL-190](work/PL-190/) | The selected concept screen shows a double ring | Bug | Open |
 | [PL-191](work/PL-191/) | Standalone feature pages show the feature id in the crumb | Bug | Open |
 | [PL-192](work/PL-192/) | Browser tests can't click inside zoomed concept screens | Bug | Open |
+| [PL-193](work/PL-193/) | Autopilot research shows one coarse line instead of what it is reading | Bug | Open |
+| [PL-194](work/PL-194/) | Autopilot mode still shows the guided run's agents and an open Brief | Bug | Open |
