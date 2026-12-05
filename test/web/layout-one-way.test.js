@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 
-import { pageOf, pagesOf, scenarioPlaces, stateLabel } from '../../src/web/js/layout/pages.js';
+import { markedPage, pageOf, pagesOf, scenarioPlaces, stateLabel } from '../../src/web/js/layout/pages.js';
 
 const read = (rel) => fs.readFileSync(new URL(`../../src/web/js/${rel}`, import.meta.url), 'utf8');
 const layoutSources = () => fs.readdirSync(new URL('../../src/web/js/layout/', import.meta.url)).filter((f) => f.endsWith('.js'))
@@ -182,4 +182,42 @@ test('a scenario drawn in several states lists each state as its own place', () 
     ['Today', 'All done', 'today-done'],
     ['Settings', null, 'settings'],
   ]);
+});
+
+// PL-013: a frame jump marks its page in the page list.
+test('a jump to a frame on a lower page marks that page, even when the view cannot scroll it to the top', () => {
+  const rows = [{ id: 'today', top: 0 }, { id: 'habits', top: 900 }];
+  const view = { top: 60, bottom: 860 };
+  assert.equal(markedPage(rows, 120), 'today', 'the first page is current before the jump');
+  assert.equal(markedPage(rows, 120, { id: 'habits', top: 300, bottom: 800 }, view), 'habits', 'the jumped-to frame is whole in view, so its page is marked');
+  assert.equal(markedPage(rows, 120, { id: 'habits', top: 200, bottom: 1400 }, view), 'habits', 'a frame taller than the view marks its page while it fills most of the view');
+  assert.equal(markedPage(rows, 120, { id: 'gone', top: 300, bottom: 800 }, view), 'today', 'a page not on the canvas is never marked');
+});
+
+test('a sliver of the selected frame does not keep its page marked', () => {
+  const rows = [{ id: 'today', top: 0 }, { id: 'habits', top: 900 }, { id: 'history', top: 1800 }];
+  const view = { top: 60, bottom: 860 };
+  // reading page 2 while page 3's selected frame peeks in at the bottom
+  assert.equal(markedPage(rows, 1000, { id: 'history', top: 780, bottom: 1300 }, view), 'habits');
+  // page 1's selected frame peeks out under the device heads
+  assert.equal(markedPage(rows, 1000, { id: 'today', top: -400, bottom: 100 }, view), 'habits');
+  // a tall frame showing in less than half the view
+  assert.equal(markedPage(rows, 1000, { id: 'history', top: 600, bottom: 2000 }, view), 'habits');
+});
+
+test('the page in view is the lowest page above the line, whatever order the rows were made in', () => {
+  // a page put back on the canvas is made last, though it is drawn first
+  const rows = [{ id: 'habits', top: 900 }, { id: 'today', top: 0 }];
+  assert.equal(markedPage(rows, 1000), 'habits');
+  assert.equal(markedPage(rows, 120), 'today');
+  assert.equal(markedPage([{ id: 'habits', top: 900 }, { id: 'today', top: 300 }], 100), 'today', 'above every page, the first is marked');
+});
+
+test('a selection or a refit marks the page in the list even when the canvas does not scroll', () => {
+  const step = read('steps/layout.js');
+  assert.match(step, /function selected\(sel\) \{\n\s+requestAnimationFrame\(markInView\)/);
+  assert.match(step, /onUpdate: \(\) => \{ if \(canvas\) \{ paintLeft\(\); markInView\(\); \} \}/);
+  assert.match(step, /canvas\.scroll\.addEventListener\('scroll', markInView/);
+  assert.match(read('layout/canvas.js'), /markedPage\(tops, scroll\.scrollTop \+ heads\.offsetHeight \+ 40, picked, view\)/);
+  assert.match(read('layout/canvas.js'), /new ResizeObserver\(\(\) => \{ refit\(\); onUpdate\?\.\(\); \}\)/);
 });
