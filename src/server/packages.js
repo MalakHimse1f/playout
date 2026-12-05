@@ -10,6 +10,7 @@ import { registerHttpPackage } from './http.js';
 import { registerLayoutRequests } from './layout-requests.js';
 import { registerLiveServer } from './live.js';
 import { registerConceptsServer } from './concepts.js';
+import { registerRefactorServer } from './refactor.js';
 import { registerHandoffServer } from './handoff.js';
 import { registerReportsServer } from './reports.js';
 import { registerRepositoryServer } from './repository.js';
@@ -17,6 +18,7 @@ import { registerBacklogsServer } from './backlogs.js';
 import { adoptHttpPackage } from './adopt.js';
 import { createBacklogBuildsPackage } from './backlog-builds.js';
 import { registerUpdatesServer } from './updates.js';
+import { registerRefactorResearchServer } from './refactor-research.js';
 import { submissionsHttpPackage } from './submissions.js';
 import { registerExportHook } from './pipeline.js';
 import { createPlaybookPackage, exportPlaybookOutputs } from './playbook.js';
@@ -41,9 +43,11 @@ export function registerBuiltInPackages() {
   registerHttpPackage(adoptHttpPackage);
   registerHttpPackage(createBacklogBuildsPackage());
   registerUpdatesServer();
+  registerRefactorResearchServer();
   registerHttpPackage(submissionsHttpPackage);
   registerHandoffServer();
   registerLiveServer();
   registerConceptsServer();
+  registerRefactorServer();
   registered = true;
 }

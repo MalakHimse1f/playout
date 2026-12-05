@@ -161,3 +161,28 @@ test('a run whose reply never passes, or that is stopped, writes nothing', async
   assert.equal(stopped.state, 'stopped');
   assert.deepEqual(filesOf(slow.autopilot), beforeSlow, 'a reply that lands after Stop is not written');
 });
+
+test('review of PL-205: a concepts/ folder that is a link out is never built into, up front or right before the write', async (t) => {
+  const outside = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'pl205-outside-'));
+  t.after(() => fs.rmSync(outside, { recursive: true, force: true }));
+  const junction = (target, at) => fs.symlinkSync(target, at, process.platform === 'win32' ? 'junction' : 'dir');
+  let linkNow;
+  const { server, base, autopilot } = await drawnConcept(t, { app: () => { linkNow?.(); return reply({ html: APP }); } });
+  const concepts = path.join(autopilot, 'concepts');
+  fs.cpSync(concepts, outside, { recursive: true });
+  const before = filesOf(outside);
+  fs.rmSync(concepts, { recursive: true, force: true });
+  junction(outside, concepts);
+  const refused = await call(server, 'POST', `${base}/concepts/1/app`, { body: {} });
+  assert.equal(refused.status, 409, refused.text);
+  assert.match(refused.json.error, /link/);
+
+  fs.rmSync(concepts, { recursive: true, force: true });
+  fs.cpSync(outside, concepts, { recursive: true });
+  linkNow = () => { fs.rmSync(concepts, { recursive: true, force: true }); junction(outside, concepts); }; // while the agent works
+  const started = await call(server, 'POST', `${base}/concepts/1/app`, { body: {} });
+  assert.equal(started.status, 200, started.text);
+  const job = await finished(server, started.json.job.id);
+  assert.equal(job.state, 'failed');
+  assert.deepEqual(filesOf(outside), before, 'nothing was written outside the project');
+});

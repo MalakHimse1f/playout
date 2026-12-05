@@ -2,6 +2,7 @@
 // checks, bumps its revision and keeps the revision before for Undo; other concepts and failed changes stay as they were.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
@@ -104,4 +105,213 @@ test('a change only reaches concepts 1 to 3 inside the autopilot folder, and wri
   await changeConcept(ctx, { ...planChange(dir, id, '1', 'make the balance today bigger', null), change: 'x' });
   assert.deepEqual(fs.readdirSync(path.join(root, '1', 'screens')), ['ledger.html']);
   assert.deepEqual(fs.readdirSync(autopilotDir(dir, id)).sort(), ['concepts']);
+});
+
+// PL-186: a concept with a working prototype changes as a whole, in the same one run.
+// PL-208: its screens are marked with data-screen, as Make it work now asks.
+const APP = '<!doctype html><html><body><main data-screen="ledger"><h1 data-el="title">Runway</h1><p data-el="balance-today">$1,240</p></main><script>let n=0</script></body></html>';
+const WEEKLY = '<!doctype html><html><body><h1 data-el="title">Runway</h1><p data-el="balance-today">$1,240</p><button data-el="week-toggle">Week</button></body></html>';
+const weekly = {
+  screens: [{ id: 'ledger', html: WEEKLY }],
+  spec: '## Ledger\n\n### title\nThe name.\n\n### balance-today\nEnding balance for today.\n\n### week-toggle\nShows the weekly view: seven days of balances.\n',
+  app: APP.replace('<script>', '<button data-el="week-toggle">Week</button><section data-el="weekly-view" hidden></section><script>'),
+};
+
+test('a change to a concept with a prototype updates the screens, spec and app together, and Undo puts all three back', async (t) => {
+  const { ctx, dir, id, root, files, agent, events } = await threeConcepts(t, { draw: weekly });
+  fs.mkdirSync(path.join(root, '1', 'app'));
+  fs.writeFileSync(path.join(root, '1', 'app', 'index.html'), APP);
+  const before = files(1);
+  const plan = planChange(dir, id, '1', 'add a weekly view', null);
+  const result = await changeConcept(ctx, { ...plan, change: 'add a weekly view' });
+  assert.equal(result.ok, true, result.error);
+  assert.deepEqual(result.result, { n: 1, revision: 2, els: [], app: true });
+  assert.equal(agent.calls.length, 1, 'one agent run');
+  assert.match(agent.calls[0].system, /# Stage: app/, 'with the prototype guidance as well as the drawing one');
+  assert.match(agent.calls[0].prompt, /## current app\n<!doctype html>.*<script>let n=0/);
+
+  const app = () => fs.readFileSync(path.join(root, '1', 'app', 'index.html'), 'utf8');
+  assert.equal(app(), weekly.app);
+  assert.match(files(1)['spec.md'], /### week-toggle\nShows the weekly view/, 'the spec describes the weekly view');
+  assert.match(files(1)['screens/ledger.html'], /data-el="week-toggle"/);
+  assert.equal(JSON.parse(files(1)['concept.json']).revision, 2);
+  assert.equal(fs.readFileSync(path.join(root, '1', 'previous', 'app', 'index.html'), 'utf8'), APP);
+  assert.ok(events.some((e) => e.text === 'Reworking Runway and its prototype'));
+
+  assert.deepEqual(undoChange(dir, id, '1'), { n: 1, revision: 1 });
+  assert.deepEqual(files(1), before);
+  assert.equal(app(), APP, 'Undo puts the prototype back exactly');
+});
+
+test('a prototype that misses an element of the new screens is sent back, and a failed change leaves all three as they were', async (t) => {
+  const stale = { ...weekly, app: APP }; // the screens gained week-toggle, the app did not
+  const { ctx, dir, id, root, files, agent } = await threeConcepts(t, { draw: stale });
+  fs.mkdirSync(path.join(root, '1', 'app'));
+  fs.writeFileSync(path.join(root, '1', 'app', 'index.html'), APP);
+  const before = files(1);
+  const result = await changeConcept(ctx, { ...planChange(dir, id, '1', 'add a weekly view', null), change: 'add a weekly view' });
+  assert.equal(result.ok, false);
+  assert.match(result.error, /missing: week-toggle.*Runway is as it was\./);
+  assert.ok(agent.calls.length > 1, 'the check went back to the agent');
+  assert.deepEqual(files(1), before);
+  assert.equal(fs.readFileSync(path.join(root, '1', 'app', 'index.html'), 'utf8'), APP);
+  assert.equal(fs.existsSync(path.join(root, '1', 'previous')), false);
+});
+
+test('a change never writes the prototype through a link out of the concept folder', async (t) => {
+  const { ctx, dir, id, root, files, agent } = await threeConcepts(t, { draw: weekly });
+  const outside = fs.mkdtempSync(path.join(path.dirname(root), 'outside-'));
+  fs.writeFileSync(path.join(outside, 'index.html'), APP);
+  fs.symlinkSync(outside, path.join(root, '1', 'app'));
+  const before = files(1);
+  const result = await changeConcept(ctx, { ...planChange(dir, id, '1', 'add a weekly view', null), change: 'add a weekly view' });
+  assert.equal(result.ok, false);
+  assert.match(result.error, /^The change did not apply: Playout does not write in concepts\/1\/app: it is a link/);
+  assert.equal(agent.calls.length, 0, 'refused before any agent runs');
+  assert.equal(fs.readFileSync(path.join(outside, 'index.html'), 'utf8'), APP, 'the file outside is untouched');
+  assert.deepEqual(files(1), before);
+});
+
+test('PL-205: a concept whose screens or previous folder is a link out is refused; the outside folder is unchanged', async (t) => {
+  for (const part of ['screens', 'previous']) {
+    const outside = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'pl205-outside-'));
+    t.after(() => fs.rmSync(outside, { recursive: true, force: true }));
+    fs.writeFileSync(path.join(outside, 'ledger.html'), 'outside');
+    const { ctx, dir, id, root, agent } = await threeConcepts(t, { draw: bigger });
+    if (part === 'screens') fs.cpSync(path.join(root, '1', 'screens'), outside, { recursive: true });
+    fs.rmSync(path.join(root, '1', part), { recursive: true, force: true });
+    fs.symlinkSync(outside, path.join(root, '1', part));
+    const before = fs.readFileSync(path.join(outside, 'ledger.html'), 'utf8');
+    const result = await changeConcept(ctx, { ...planChange(dir, id, '1', 'make the balance today bigger', null), change: 'x' });
+    assert.equal(result.ok, false, part);
+    assert.match(result.error, new RegExp(`^The change did not apply: Playout does not write in concepts/1/${part}: it is a link`));
+    assert.equal(agent.calls.length, 0, 'refused before the agent runs');
+    assert.deepEqual(fs.readdirSync(outside), ['ledger.html']);
+    assert.equal(fs.readFileSync(path.join(outside, 'ledger.html'), 'utf8'), before);
+    if (part === 'previous') assert.equal(undoChange(dir, id, '1'), null, 'Undo does not read or write through the link either');
+  }
+});
+
+test('PL-203: a change is written all-or-nothing: a disk failure partway leaves the concept as it was', async (t) => {
+  const { ctx, dir, id, root, files } = await threeConcepts(t, { draw: bigger });
+  const before = files(1);
+  const write = fs.writeFileSync;
+  t.mock.method(fs, 'writeFileSync', (file, ...rest) => {
+    if (String(file).includes(`${path.sep}spec.md.`)) throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+    return write(file, ...rest);
+  });
+  const result = await changeConcept(ctx, { ...planChange(dir, id, '1', 'make the balance today bigger', null), change: 'x' });
+  t.mock.restoreAll();
+  assert.equal(result.ok, false);
+  assert.match(result.error, /^The change did not apply: ENOSPC.* Runway is as it was\.$/);
+  assert.deepEqual(files(1), before, 'the screen written before the failure did not reach the concept');
+  assert.deepEqual(fs.readdirSync(path.join(root, '1')).sort(), ['concept.json', 'screens', 'spec.md'], 'no previous/, no temp folder left');
+});
+
+test('PL-203: a change whose first reply fixes the page size is sent back, and the fixed reply is written', async (t) => {
+  const fixedSize = { ...bigger, screens: [{ id: 'ledger', html: bigger.screens[0].html.replace('<html>', '<html><style>html, body { width: 402px; height: 874px }</style>') }] };
+  const { ctx, dir, id, agent, files } = await threeConcepts(t, { draw: [fixedSize, bigger] });
+  const result = await changeConcept(ctx, { ...planChange(dir, id, '1', 'make the balance today bigger', null), change: 'x' });
+  assert.equal(result.ok, true, result.error);
+  assert.equal(agent.calls.length, 2);
+  assert.match(agent.calls[1].prompt, /remove width, height from html and body/);
+  assert.doesNotMatch(files(1)['screens/ledger.html'], /402px/);
+});
+
+// Review of PL-205/PL-203: the swap into place and Undo are all-or-nothing too, not only the write to .next/.
+const bigger48 = { ...bigger, screens: [{ id: 'ledger', html: LEDGER.replace('font-size:16px', 'font-size:48px') }], spec: `${bigger.spec}\nNow 48px.\n` };
+const failRename = (t, ending) => {
+  const rename = fs.renameSync;
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    if (String(from).endsWith(ending)) throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' });
+    return rename(from, to);
+  });
+  const cp = fs.cpSync;
+  t.mock.method(fs, 'cpSync', (from, to, ...rest) => {
+    if (String(from).endsWith(ending)) throw Object.assign(new Error('EPERM: operation not permitted, copyfile'), { code: 'EPERM' });
+    return cp(from, to, ...rest);
+  });
+};
+
+test('review: a swap that fails partway puts the concept back, keeps the last Undo, and leaves no .next/', async (t) => {
+  const { ctx, dir, id, root, files } = await threeConcepts(t, { draw: [bigger, bigger48] });
+  const original = files(1);
+  assert.equal((await changeConcept(ctx, { ...planChange(dir, id, '1', 'make the balance today bigger', null), change: 'x' })).ok, true);
+  const changed = files(1);
+  failRename(t, `${path.sep}.next${path.sep}spec.md`); // the new spec cannot be moved in, after the new screens were
+  const result = await changeConcept(ctx, { ...planChange(dir, id, '1', 'make the balance today bigger', null), change: 'y' });
+  t.mock.restoreAll();
+  assert.equal(result.ok, false);
+  assert.match(result.error, /^The change did not apply: EPERM.* Runway is as it was\.$/);
+  assert.deepEqual(files(1), changed, 'the concept is whole, as it was before this change');
+  assert.deepEqual(fs.readdirSync(path.join(root, '1')).sort(), ['concept.json', 'previous', 'screens', 'spec.md'], 'no .next/ left');
+  assert.deepEqual(undoChange(dir, id, '1'), { n: 1, revision: 1 }, 'the change before can still be undone');
+  assert.deepEqual(files(1), original);
+});
+
+test('review: Undo that fails partway leaves the changed concept whole, and can run again', async (t) => {
+  const { ctx, dir, id, root, files } = await threeConcepts(t, { draw: bigger });
+  const original = files(1);
+  assert.equal((await changeConcept(ctx, { ...planChange(dir, id, '1', 'make the balance today bigger', null), change: 'x' })).ok, true);
+  const changed = files(1);
+  failRename(t, `${path.sep}previous${path.sep}screens`);
+  assert.throws(() => undoChange(dir, id, '1'), /EPERM/);
+  t.mock.restoreAll();
+  assert.deepEqual(files(1), changed);
+  assert.deepEqual(fs.readdirSync(path.join(root, '1')).sort(), ['concept.json', 'previous', 'screens', 'spec.md'], 'no .next/ left');
+  assert.deepEqual(undoChange(dir, id, '1'), { n: 1, revision: 1 });
+  assert.deepEqual(files(1), original);
+  assert.deepEqual(fs.readdirSync(path.join(root, '1')).sort(), ['concept.json', 'screens', 'spec.md']);
+});
+
+test('review: a concepts/ folder that is a link out is never changed or undone through', async (t) => {
+  const outside = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'pl205-outside-'));
+  t.after(() => fs.rmSync(outside, { recursive: true, force: true }));
+  const { ctx, dir, id, root, agent } = await threeConcepts(t, { draw: bigger });
+  fs.cpSync(root, outside, { recursive: true });
+  fs.mkdirSync(path.join(outside, '1', 'previous'));
+  fs.cpSync(path.join(outside, '1', 'concept.json'), path.join(outside, '1', 'previous', 'concept.json'));
+  fs.rmSync(root, { recursive: true, force: true });
+  fs.symlinkSync(outside, root, process.platform === 'win32' ? 'junction' : 'dir');
+  const before = fs.readdirSync(outside, { recursive: true }).sort();
+  const result = await changeConcept(ctx, { ...planChange(dir, id, '1', 'make the balance today bigger', null), change: 'x' });
+  assert.equal(result.ok, false);
+  assert.match(result.error, /link/);
+  assert.equal(agent.calls.length, 0);
+  assert.equal(undoChange(dir, id, '1'), null);
+  assert.deepEqual(fs.readdirSync(outside, { recursive: true }).sort(), before);
+});
+
+test('review of PL-186: a prototype change whose swap fails partway leaves the old prototype, screens and spec, and no .next/', async (t) => {
+  const { ctx, dir, id, root, files } = await threeConcepts(t, { draw: weekly });
+  fs.mkdirSync(path.join(root, '1', 'app'));
+  fs.writeFileSync(path.join(root, '1', 'app', 'index.html'), APP);
+  fs.writeFileSync(path.join(root, '1', 'app', 'data.json'), '{"kept":true}');
+  const before = files(1);
+  const rename = fs.renameSync;
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    if (String(from).endsWith(`${path.sep}.next${path.sep}concept.json`)) throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' });
+    return rename(from, to);
+  });
+  const result = await changeConcept(ctx, { ...planChange(dir, id, '1', 'add a weekly view', null), change: 'add a weekly view' });
+  t.mock.restoreAll();
+  assert.equal(result.ok, false);
+  assert.match(result.error, /^The change did not apply: EPERM.* Runway is as it was\.$/);
+  assert.deepEqual(files(1), before);
+  assert.equal(fs.readFileSync(path.join(root, '1', 'app', 'index.html'), 'utf8'), APP, 'the old prototype is still there');
+  assert.deepEqual(fs.readdirSync(path.join(root, '1')).sort(), ['app', 'concept.json', 'screens', 'spec.md'], 'no .next/ or previous/');
+});
+
+test('review of PL-186: Undo puts app/ back exactly, every file in it, and leaves no .next/ or previous/', async (t) => {
+  const { ctx, dir, id, root } = await threeConcepts(t, { draw: weekly });
+  fs.mkdirSync(path.join(root, '1', 'app'));
+  fs.writeFileSync(path.join(root, '1', 'app', 'index.html'), APP);
+  fs.writeFileSync(path.join(root, '1', 'app', 'data.json'), '{"kept":true}');
+  const tree = () => Object.fromEntries(fs.readdirSync(path.join(root, '1'), { recursive: true }).sort()
+    .filter((f) => fs.statSync(path.join(root, '1', f)).isFile()).map((f) => [f, fs.readFileSync(path.join(root, '1', f), 'utf8')]));
+  const before = tree();
+  assert.equal((await changeConcept(ctx, { ...planChange(dir, id, '1', 'add a weekly view', null), change: 'add a weekly view' })).ok, true);
+  assert.equal(fs.readFileSync(path.join(root, '1', 'app', 'data.json'), 'utf8'), '{"kept":true}', 'the change keeps what it does not rewrite');
+  assert.deepEqual(undoChange(dir, id, '1'), { n: 1, revision: 1 });
+  assert.deepEqual(tree(), before);
 });

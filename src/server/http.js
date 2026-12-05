@@ -33,6 +33,7 @@ import { machineFolders, visitorJson } from './mask.js';
 import { conceptOf } from '../core/concept.js';
 import { PREVIOUS_PROTOTYPE_FILE, PROTOTYPE_CSP, PROTOTYPE_FILE, prototypeRevision } from './prototype.js';
 import { readAutopilot, runAutopilot } from './autopilot.js';
+import { readRefactorRun } from './refactor-run.js';
 import { proposeBacklog, writeBacklog } from './concept-backlog.js';
 import { changeConcept, planChange, undoChange } from './concept-change.js';
 import { autopilotProblem, visualRoute } from '../core/autopilot.js';
@@ -1622,7 +1623,7 @@ function createApp({ share, deps }) {
         const resolved = featureKit(project, record);
         if (resolved) componentKit = { ...kitMetadata(resolved), ...(resolved.status !== 'built-in' ? { kit: resolved.kit } : {}) };
       } catch (error) { kitProblem = error.message; }
-      return { record, fingerprint: R.recordFingerprint(record), revision: recordRevision(record), componentKit, deviceKits: deviceKitsFor(project, record), surfaceKits: surfaceKitsFor(project, record), layoutComponents: project.settings.layoutComponents ?? {}, kitProblem, log: featureLog(dir, f), files: featureFiles(dir, f), ...(conceptOf(record) ? { prototypeRevision: prototypeRevision(featureDir(dir, f)), autopilot: readAutopilot(dir, f) } : {}), jobs: runningOf({ project: p, feature: f }), ...(problem ? { problem } : {}) };
+      return { record, fingerprint: R.recordFingerprint(record), revision: recordRevision(record), componentKit, deviceKits: deviceKitsFor(project, record), surfaceKits: surfaceKitsFor(project, record), layoutComponents: project.settings.layoutComponents ?? {}, kitProblem, log: featureLog(dir, f), files: featureFiles(dir, f), ...(conceptOf(record) ? { prototypeRevision: prototypeRevision(featureDir(dir, f)), autopilot: readAutopilot(dir, f) } : {}), refactor: readRefactorRun(dir, f), jobs: runningOf({ project: p, feature: f }), ...(problem ? { problem } : {}) };
     },
 
     async op(request) {

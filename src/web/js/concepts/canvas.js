@@ -9,6 +9,9 @@
 // elements it names carry a dashed outline and a "working…" tag and their spec entries dim; when it lands, the
 // screens reload in place and a toast offers Undo. The job is the feature's job in the store, so this holds after a
 // reload and while the person browses the other concepts.
+// PL-186: a change to a concept with a working prototype changes the app too. With the prototype shown, it is covered
+// by a calm "Working on this change" layer that takes no taps (the elements it names outlined beneath); when the change
+// lands the app reloads, the layer fades and a toast offers Undo; a failed change uncovers the old app.
 //
 //   /p/:project/f/:feature/concepts      conceptsPath(project, feature): the one way in (PL-181 opens it on finish)
 //   …/concepts?c=<n>                      the same, on concept n's tab (PL-208: each tab is a link)
@@ -24,7 +27,7 @@ import { segmented } from '../settings/parts.js';
 import { actions, getState, select, subscribe } from '../state.js';
 import { canvasZoom } from '../zoom.js';
 import { clear, dialog, h, icon, reducedMotion, toast } from '../ui.js';
-import { APP_SANDBOX, SCREEN_SANDBOX, appRun, conceptIndex, rowColumns, screenOf, showTabs, specFor, swatches, tabLabel } from './model.js';
+import { APP_SANDBOX, SCREEN_SANDBOX, appRun, conceptIndex, landedText, prototypeLocked, rowColumns, screenOf, showTabs, specFor, swatches, tabLabel } from './model.js';
 import { backlogButton } from './backlog.js'; // PL-187
 
 const enc = encodeURIComponent;
@@ -84,9 +87,13 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
   function paintWorking() {
     const here = Boolean(working && concept()?.n === working.n);
     const els = here ? working.els : [];
-    for (const [, frame] of frames) {
+    const locked = prototypeLocked(working, concept(), concept() && viewOf(concept()));
+    for (const [id, frame] of frames) {
       frame.contentWindow?.postMessage({ playout: 'work', els }, '*');
-      frame.closest('.cx-frame')?.classList.toggle('working', here && !els.length);
+      frame.closest('.cx-frame')?.classList.toggle('working', here && !els.length && id !== 'app');
+      if (id !== 'app') continue;
+      frame.inert = locked; // no taps or keys reach the app while it is being replaced
+      frame.closest('.cx-device')?.classList.toggle('locked', locked);
     }
     for (const entry of spec.querySelectorAll('.cx-entry')) entry.classList.toggle('working', els.includes(entry.dataset.el));
     for (const [i, tab] of [...tabs.children].entries()) tab.classList.toggle('working', Boolean(working) && data.concepts[i]?.n === working.n);
@@ -100,8 +107,8 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
     const c = concept();
     if (c?.n !== n) return;
     for (const [id, frame] of frames) {
-      if (id === 'app') continue; // a change redraws the screens; the working prototype stays as Make it work built it
-      frame.src = `${apiBase(projectId, featureId)}/${c.n}/screens/${enc(id)}?r=${c.revision ?? ''}`;
+      frame.src = id === 'app' ? `${apiBase(projectId, featureId)}/${c.n}/app?v=${enc(c.app ?? '')}` // the change rewrote the app too
+        : `${apiBase(projectId, featureId)}/${c.n}/screens/${enc(id)}?r=${c.revision ?? ''}`;
       const fig = frame.closest('.cx-frame');
       fig.classList.remove('settle');
       void fig.offsetWidth; // restart the settle
@@ -132,12 +139,17 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
     const { n } = working;
     working = null;
     if (!data) return;
-    paintWorking();
     const name = data.concepts.find((c) => c.n === n)?.name ?? `Concept ${n}`;
     if (change?.state === 'done') {
-      reload(n).catch((error) => toast(error.message));
-      toast('Concept updated', { action: { label: 'Undo', on: () => undo(n, name) }, ms: 8000 });
-    } else if (change?.state === 'failed') toast(change.error || `The change did not apply. ${name} is as it was.`, { ms: 8000 });
+      const c = concept();
+      const said = landedText(c?.n === n ? c : null, c && viewOf(c));
+      // The layer stays until the new app is loading, then fades.
+      reload(n).catch((error) => toast(error.message)).finally(paintWorking);
+      toast(said, { action: { label: 'Undo', on: () => undo(n, name) }, ms: 8000 });
+      return;
+    }
+    paintWorking();
+    if (change?.state === 'failed') toast(change.error || `The change did not apply. ${name} is as it was.`, { ms: 8000 });
     else if (change?.state === 'stopped') toast(`Stopped. ${name} is as it was.`);
   }));
 
@@ -226,6 +238,7 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
   function prototypeFrame(concept) {
     const { box, iframe } = deviceBox('app', concept.n, `${concept.name}: working prototype`, `${apiBase(projectId, featureId)}/${concept.n}/app?v=${enc(concept.app)}`, APP_SANDBOX);
     frames.set('app', iframe);
+    box.append(h('div.cx-lock', { attrs: { role: 'status' } }, h('span', h('i.ap-spin'), 'Working on this change')));
     return h('figure.cx-frame.on', { style: { '--i': 0 } }, h('figcaption', 'Prototype'), box);
   }
 

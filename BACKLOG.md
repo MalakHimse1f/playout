@@ -85,22 +85,22 @@ Open work on the Playout web app.
 | [PL-177](work/PL-177/) | Gap children's pinned parent references don't show outside the stop | Bug | Open |
 | [PL-178](work/PL-178/) | Some missing-project errors give no next step | Bug | Open |
 | [PL-179](work/PL-179/) | A failed agent start can leave a grandchild running | Bug | Open |
-| [PL-186](work/PL-186/) | Ask to change the working prototype, locked while it changes | Enhancement | Open |
 | [PL-188](work/PL-188/) | A confirmed fact card snaps shut while the rest glides | Bug | Open |
 | [PL-189](work/PL-189/) | Facts canvas entrances use their own fade instead of the motion tokens | Bug | Open |
 | [PL-190](work/PL-190/) | The selected concept screen shows a double ring | Bug | Open |
 | [PL-191](work/PL-191/) | Standalone feature pages show the feature id in the crumb | Bug | Open |
 | [PL-192](work/PL-192/) | Browser tests can't click inside zoomed concept screens | Bug | Open |
-| [PL-196](work/PL-196/) | Refactor UI/UX: research how others do a feature and where ours breaks convention | Enhancement | Open |
-| [PL-197](work/PL-197/) | The refactor board: a whiteboard of how other apps do it, compared with yours | Enhancement | Open |
 | [PL-198](work/PL-198/) | The refactored version on the board, explained with arrows and stickies, changeable from Ask | Enhancement | Open |
 | [PL-199](work/PL-199/) | Turn an accepted refactor into backlog items | Enhancement | Open |
 | [PL-200](work/PL-200/) | Custom autopilot MCP servers and keyed tools are only suggested to the agent, never connected | Bug | Open |
 | [PL-201](work/PL-201/) | Autopilot tool picks: recommendation ignores effort, web sources offered without web, saved tools reorder | Bug | Open |
 | [PL-202](work/PL-202/) | Undo for a concept change disappears with its toast | Bug | Open |
-| [PL-203](work/PL-203/) | Concept drawings can still fix the page size and show scrollbars | Bug | Open |
-| [PL-204](work/PL-204/) | A concept's working prototype goes stale after an Ask change, silently | Bug | Open |
-| [PL-205](work/PL-205/) | Autopilot and concept writes can follow a symlinked folder out of the concept | Bug | Open |
 | [PL-206](work/PL-206/) | Backlog items made from a concept can't be opened from the project's Backlog list | Bug | Open |
 | [PL-207](work/PL-207/) | Scroll behaviors ignore reduced motion and leave a hidden button clickable | Bug | Open |
 | [PL-208](work/PL-208/) | Autopilot QA: thin research, lost concepts on re-run, wrong default agent and an extra click | Bug | Open |
+| [PL-209](work/PL-209/) | A concept change killed mid-swap leaves a mixed concept, and a stray .next/ can be committed | Bug | Open |
+| [PL-210](work/PL-210/) | Concept checks miss script-set page sizes and never check the prototype; errors show local paths | Bug | Open |
+| [PL-211](work/PL-211/) | Undo after a change and a Make it work rebuild drops the rebuild; big prototypes may not fit one reply | Bug | Open |
+| [PL-212](work/PL-212/) | The refactor board is too busy: make it simple to read at a glance | Enhancement | Open |
+| [PL-213](work/PL-213/) | Connect Mobbin from inside Playout | Enhancement | Open |
+| [PL-214](work/PL-214/) | Refactor research picks off-topic examples and has loose ends in the Mobbin check, downloads and file names | Bug | Open |

@@ -16,7 +16,7 @@ import { deviceById, featureTargetIds } from '../core/targets.js';
 import { DV } from '../../kits/devices/devices.js';
 import { block, guide, steering } from './prompt.js';
 import { askForShape, emit, lookupFor, now, recordRun, routeFor, summary, useCore } from './stage.js';
-import { featureDir, readJson, writeFileAtomic, writeJson } from './store.js';
+import { featureDir, readJson, writeFileAtomic, writeJson, writeTarget } from './store.js';
 
 export const autopilotDir = (projectDir, featureId) => path.join(featureDir(projectDir, featureId), 'autopilot');
 /** Where a run draws its concepts until it swaps them in (PL-208). */
@@ -104,8 +104,9 @@ export async function runAutopilot(ctx) {
   const drawing = path.join(dir, DRAWING);
 
   emit(ctx, 'stage-start', 'autopilot', `${researchRoute.provider} ${researchRoute.model ?? ''} ${researchRoute.effort ?? ''}`.trim());
+  const at = (file) => writeTarget(dir, path.join(dir, file)); // every write: no link on the way out of autopilot/ (PL-205)
   const save = (text) => {
-    writeJson(path.join(dir, 'run.json'), run);
+    writeJson(at('run.json'), run);
     ctx.onEvent?.({ type: 'status', stage: 'autopilot', text: text ?? run.now.at(-1)?.label ?? 'Autopilot', autopilot: readAutopilot(ctx.projectDir, ctx.featureId) });
   };
   const begin = (id, label, worker) => {
@@ -138,8 +139,9 @@ export async function runAutopilot(ctx) {
     const fresh = fs.existsSync(drawing) && fs.readdirSync(path.join(drawing)).some((n) => fs.existsSync(path.join(drawing, n, 'concept.json')));
     const earlier = readAutopilot(ctx.projectDir, ctx.featureId)?.concepts.length ?? 0;
     if (fresh && (state === 'done' || (state === 'stopped' && !earlier))) {
-      fs.rmSync(path.join(dir, 'concepts'), { recursive: true, force: true });
-      fs.renameSync(drawing, path.join(dir, 'concepts'));
+      const concepts = at('concepts'); // never through a link (PL-205)
+      fs.rmSync(concepts, { recursive: true, force: true });
+      fs.renameSync(drawing, concepts);
     }
     fs.rmSync(drawing, { recursive: true, force: true });
     save(state === 'done' ? 'Autopilot finished' : state === 'stopped' ? 'Autopilot stopped' : error);
@@ -210,7 +212,7 @@ export async function runAutopilot(ctx) {
   if (!field.reply.ok) return close('failed', `Research failed: ${field.reply.errors.at(-1) ?? 'no reply'}`);
   const reports = researched.filter((r) => r.source.shape === 'complaints' && r.reply.ok).map((r) => ({ label: r.source.id === 'reviews' ? 'App Store reviews' : 'Community posts', value: r.reply.value }));
   const research = researchMarkdown({ field: field.reply.value, reports, web });
-  writeFileAtomic(path.join(dir, 'research.md'), research);
+  writeFileAtomic(at('research.md'), research);
 
   // 2. The orchestrator answers the research's questions and decides the concepts.
   begin('concepts', 'Answering open questions and choosing concepts', 'orchestrator');
@@ -267,10 +269,16 @@ export async function runAutopilot(ctx) {
     const parts = [first, ...rest.filter(Boolean)];
     const html = new Map(parts.flatMap((p) => p.value.screens.filter((s) => p.screens.some((x) => x.id === s.id)).map((s) => [s.id, s.html])));
     const screens = c.screens.filter((s) => html.has(s.id)).map((s) => ({ ...s, file: `screens/${s.id}.html` }));
-    const folder = path.join(drawing, String(n));
-    for (const screen of screens) writeFileAtomic(path.join(folder, screen.file), html.get(screen.id));
-    writeFileAtomic(path.join(folder, 'spec.md'), joinSpecs(parts.map((p) => p.value.spec), screens));
-    writeJson(path.join(folder, 'concept.json'), { id: conceptSlug(c.name, n), name: c.name, pitch: c.pitch, wedge: c.wedge, direction: c.direction, screens, revision: 1 });
+    const folder = path.join(DRAWING, String(n));
+    try {
+      for (const screen of screens) writeFileAtomic(at(path.join(folder, screen.file)), html.get(screen.id));
+      writeFileAtomic(at(path.join(folder, 'spec.md')), joinSpecs(parts.map((p) => p.value.spec), screens));
+      writeJson(at(path.join(folder, 'concept.json')), { id: conceptSlug(c.name, n), name: c.name, pitch: c.pitch, wedge: c.wedge, direction: c.direction, screens, revision: 1 });
+    } catch (error) {
+      begin(`save-${n}`, `Saving concept ${n}: ${c.name}`, `concept-${n}`);
+      end(`save-${n}`, 'failed', `Concept ${n}: ${c.name} could not be saved: ${error.message}`);
+      return false;
+    }
     return true;
   }
   }

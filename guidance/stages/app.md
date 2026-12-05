@@ -15,3 +15,6 @@ You turn one drawn concept into a working web prototype a person can tap through
 4. Every element in the drawn screens keeps its `data-el="<element-id>"` with the same id, so the spec stays tied to the prototype. Write each one literally as `data-el="<element-id>"` in the HTML or in the template strings your script renders (not through `dataset` or `setAttribute`): the reply is checked for every id. Elements you add for the app to work get their own data-el ids.
 5. Handle forms in JavaScript (`submit` with `preventDefault`); a form that submits to a page goes nowhere.
 6. Show the states the spec names (empty, error) when the data leads there.
+
+## When you are given a `change`
+You are also reworking the concept's drawn screens and spec (the draw stage's change rules above), and `current app` is the working prototype on disk. Return it as `app`: the same app with exactly the same change made, so the screens, the spec and the prototype say the same thing. Keep everything the change does not touch as it is (its screens, sample data, state and data-el ids), and keep every rule above: the app must still work end to end, and it carries every data-el of the screens you return.

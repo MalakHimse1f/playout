@@ -18,6 +18,7 @@ import { defaultMode, modeFor, offersSingle } from '/core/single-slice.js';
 import { ensureSmallChangesStyle } from '../single.js';
 import { pathWarning } from '../path-warn.js';
 import { backlogSection } from './project-backlog.js';
+import { refactorDialog } from '../refactor.js';
 
 // Until app.js registers it at startup (wiring/small-changes.md), the project page does, before any frame mounts.
 
@@ -46,6 +47,7 @@ export function mount(root, { project: projectId }, { navigate }) {
   const briefBox = newFeatureBox(projectId, navigate, { concept: query.has('concept') });
   const aside = h('div.pj-aside');
   let wantsBrief = query.has('brief') || query.has('concept');
+  let wantsRefactor = query.has('refactor');
   const features = h('section.card.soft.pj-list', { attrs: { 'aria-label': 'Features' } });
   const backlogs = h('div.pj-bls');
   const top = topBar({ crumbs: [{ label: 'Projects', href: '/' }, { label: '…' }], right: [peopleList(cleanups), seatControl(cleanups)] });
@@ -94,11 +96,14 @@ export function mount(root, { project: projectId }, { navigate }) {
       h('div.acts',
         h('a.btn', { href: `/p/${encodeURIComponent(projectId)}/outcomes` }, icon('gauge'), 'Outcomes'),
         h('a.btn', { href: `/p/${encodeURIComponent(projectId)}/settings` }, icon('rules'), visitor ? 'Rules and settings' : 'Settings'),
+        // PL-196: research how others do a feature this project already has, beside starting a new one.
+        visitor || !project.canExplore ? null : h('button.btn', { type: 'button', title: 'Research how other apps do a feature you have, and where yours breaks convention', onclick: () => refactorDialog(projectId, navigate) }, icon('search'), 'Refactor UI/UX'),
         visitor ? null : h('button.btn.pri', { type: 'button', onclick: () => briefBox.focus() }, icon('plus'), 'New feature', h('kbd', 'N'))));
     briefBox.configure(targetList(st, kits), { folderless: !project.folders?.length, code: Boolean(project.canExplore), settings: st, providers: getState().providers });
     paintAside(project, visitor);
     paintFeatures(project);
     if (wantsBrief && !visitor) { wantsBrief = false; requestAnimationFrame(() => briefBox.focus()); }
+    if (wantsRefactor && !visitor && project.canExplore) { wantsRefactor = false; requestAnimationFrame(() => refactorDialog(projectId, navigate)); }
   }
 
   /** What stands between the person and a good first brief: for a visitor, what they may do here. */

@@ -2,6 +2,7 @@
 // worker per concept draw them at the same time. A fake agent stands in for every call.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -192,4 +193,36 @@ test('a new run that stops or fails before drawing keeps the last run\'s concept
   const run = readAutopilot(dir, id);
   assert.equal(run.state, 'failed');
   assert.deepEqual(run.concepts.map((c) => c.name), ['Runway'], 'the last concepts are still there');
+});
+
+test('PL-203: a drawing that fixes the page size or overflow on html or body is sent back to fix', () => {
+  const screens = concept('X', 'y').screens;
+  const fixed = (css) => ({ ...drawing, screens: [{ ...drawing.screens[0], html: drawing.screens[0].html.replace('<html>', `<html><style>${css}</style>`) }, drawing.screens[1]] });
+  const problems = (css) => drawProblems(fixed(css), screens).map((p) => p.msg);
+  assert.match(problems('html { width: 402px; height: 874px }').join(), /^remove width, height from html and body/);
+  assert.match(problems('body.dark { overflow-y: auto }').join(), /^remove overflow-y /);
+  assert.match(drawProblems({ ...drawing, screens: [{ ...drawing.screens[0], html: drawing.screens[0].html.replace('<body>', '<body style="overflow:hidden">') }, drawing.screens[1]] }, screens)[0].msg, /^remove overflow /);
+  for (const fine of ['body { margin: 0; min-height: 100vh; box-sizing: border-box; display: flex }', '.card { width: 120px; overflow: hidden }', '/* body { width: 1px } */', 'body::before { content: ""; position: fixed; width: 100%; height: 100% }', 'body:after { width: 4px }', 'html.dark .card, .x { height: 40px }', '.sheet { overflow-y: auto }']) {
+    assert.deepEqual(problems(fine), [], fine);
+  }
+});
+
+test('PL-205: a screens folder that turns into a link to outside is never drawn into; the outside folder is unchanged', async (t) => {
+  const outside = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'pl205-outside-'));
+  t.after(() => fs.rmSync(outside, { recursive: true, force: true }));
+  let folder;
+  let linked = false;
+  const draw = () => { // the link appears while the first of the concept's workers draws
+    fs.mkdirSync(path.join(folder, '.drawing', '1'), { recursive: true }); // PL-208: a run draws in .drawing/
+    if (!linked) fs.symlinkSync(outside, path.join(folder, '.drawing', '1', 'screens'));
+    linked = true;
+    return reply(drawing);
+  };
+  const { ctx, dir, id } = await conceptFeature(t, { scout, concepts: decided([concept('Runway', 'Paycheck runway')]), draw });
+  folder = autopilotDir(dir, id);
+  const result = await runAutopilot(ctx);
+  assert.equal(result.ok, false);
+  assert.deepEqual(fs.readdirSync(outside), [], 'nothing was written outside the concept folder');
+  assert.match(readAutopilot(dir, id).steps.find((s) => s.id === 'save-1').label, /could not be saved: Playout does not write in \.drawing[\\/]1[\\/]screens/);
+  assert.equal(fs.existsSync(path.join(folder, 'concepts', '1', 'concept.json')), false);
 });
