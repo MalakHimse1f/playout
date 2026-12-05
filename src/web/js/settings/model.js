@@ -224,9 +224,11 @@ function fields(base, draft) {
     { sec: 'checks', path: ['checks', 'build'], label: 'Build command', say: text },
     { sec: 'checks', path: ['checks', 'test'], label: 'Test command', say: text },
     { sec: 'checks', path: ['checks', 'screens'], label: 'Screenshot command', say: text },
+    { sec: 'checks', path: ['checks', 'setup'], label: 'Setup command', say: text },
     ...checked.flatMap((label) => [
       { sec: 'checks', path: ['checks', 'folders', label, 'build'], label: `Build command in ${label}`, say: text },
       { sec: 'checks', path: ['checks', 'folders', label, 'test'], label: `Test command in ${label}`, say: text },
+      { sec: 'checks', path: ['checks', 'folders', label, 'setup'], label: `Setup command in ${label}`, say: text },
     ]),
     { sec: 'checks', path: ['checks', 'allow'], label: 'Also allowed', say: (v) => list(v) },
     { sec: 'kits', path: ['kit'], label: 'Component kit', say: (v, c) => (v ? c.kits?.components?.find((k) => k.id === v)?.name ?? v : 'None') },

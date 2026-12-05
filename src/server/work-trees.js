@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { CHECK_TIMEOUT_MS, runCommand } from './command.js';
 import { unfinished } from './repo-guard.js';
 import { foldersFound, localFeatureDir, projectId, readJson, readProject, readText, treesHome, writeJson } from './store.js';
 
@@ -76,14 +77,54 @@ export function onSpace(project, space) {
  * work tree's folders. A folder not under git is built in where it is, as before.
  * @returns {object|null} the space, or null when no folder is under git
  */
-export function openSpace(ctx, now = new Date()) {
+export async function openSpace(ctx, now = new Date()) {
   const home = { ...ctx.project, folders: readProject(ctx.projectDir).folders };
   const space = spaceFor(ctx, home, readSpace(ctx.projectDir, ctx.featureId), now);
   if (!space) return null;
   ctx.project = { ...onSpace(home, space), settings: ctx.project.settings };
   const from = space.parts.map((p) => `${p.from ?? 'a detached HEAD'} at ${p.base.slice(0, 7)}`).join(' and ');
-  ctx.onEvent?.({ type: 'note', stage: 'build', text: `Playout builds in its own work tree on ${space.branch}, from ${from}. Your branch and files are not touched` });
+  const labels = space.parts.flatMap((p) => p.labels);
+  const bare = labels.some((label) => setupCommand(home, label)) ? '' : `. Files git ignores, such as node_modules or .env, are not in it: name a setup command in Checks if the checks need them`;
+  ctx.onEvent?.({ type: 'note', stage: 'build', text: `Playout builds in its own work tree on ${space.branch}, from ${from}. Your branch and files are not touched${bare}` });
+  // Each folder's setup command runs once per work tree, and again when the command changes or last failed.
+  for (const part of space.parts) {
+    for (const label of part.labels) {
+      const command = setupCommand(home, label);
+      if (!command || part.setUp?.[label] === command) continue;
+      const owner = home.folders.find((f) => f.label === label).dir;
+      const dir = ctx.project.folders.find((f) => f.label === label).dir;
+      const text = await runSetup(home, { command, label, owner, dir, signal: ctx.signal });
+      part.setUp = { ...part.setUp, [label]: command };
+      writeJson(spaceFile(ctx.projectDir, ctx.featureId), space);
+      ctx.onEvent?.({ type: 'note', stage: 'build', text });
+    }
+  }
   return space;
+}
+
+/**
+ * A folder's setup command (PL-092): "checks.setup" for the first folder, "checks.folders.<label>.setup" for another,
+ * or null. A new work tree has none of the files git ignores (node_modules, .env); the owner's command prepares them.
+ */
+export function setupCommand(project, label) {
+  const checks = project.settings?.checks ?? {};
+  const command = label === foldersFound(project)[0]?.label ? checks.setup : checks.folders?.[label]?.setup;
+  return typeof command === 'string' && command.trim() ? command.trim() : null;
+}
+
+/**
+ * Runs a setup command in the folder's work tree, with PLAYOUT_OWNER_DIR set to the owner's folder so that a script
+ * can link or copy what it needs from there. Nothing is linked or copied by Playout itself.
+ * @returns {Promise<string>} the note that says what was done; throws when the command fails
+ */
+export async function runSetup(project, { command, label, owner, dir, signal }) {
+  const result = await runCommand(command, { cwd: dir, timeoutMs: project.settings?.checks?.timeout_ms ?? CHECK_TIMEOUT_MS, signal, env: { PLAYOUT_OWNER_DIR: owner } });
+  if (!result.ok) {
+    const last = result.output.trim().split('\n').at(-1);
+    const how = result.timed_out ? 'timed out' : `failed${result.code === null ? '' : ` (exit ${result.code})`}`;
+    throw new Error(`The work tree's setup for ${label} ${how}: ${command}${last ? `. ${last}` : ''}`);
+  }
+  return `Playout set up the work tree for ${label}: ran ${command} in ${(result.ms / 1000).toFixed(1)} s`;
 }
 
 /** `had`, with a work tree for every repository of the project's folders, saved; or a new one; or null. */

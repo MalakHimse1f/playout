@@ -80,7 +80,7 @@ Version 2 (`"v": 2`) keeps only portable paths in `playout.json`: `.` for the pr
 
 `folders` are the product's code folders, each with a label of its own (no two alike, no slash). A path is full, or `.` for the project folder itself. The same folder twice, or one folder inside another, is refused, except a folder inside the project folder, which is stored relative to it (section 9 of the format). A backlog read without a label names the primary by its label, and that label is accepted back by every backlog route and link, also when no folder is the project folder. An older project's `"repo": "<path>"` reads as one folder labeled with that folder's name, and is replaced by `folders` the first time folders are saved. Agents read every folder that is there and know each by its label; a build may change them and nothing else (`src/server/folders.js`). The build rules hold in each folder's repository (docs/BUILD-RULES.md).
 
-`routing.<stage>` overrides `routing.default` field by field. `checks` are shell commands run in the first code folder that is there; each is optional. `checks.allow` lists further command prefixes a build agent may run (for example `["xcodebuild", "xcrun", "swift"]`).
+`routing.<stage>` overrides `routing.default` field by field. `checks` are shell commands run in the first code folder that is there; each is optional. `checks.allow` lists further command prefixes a build agent may run (for example `["xcodebuild", "xcrun", "swift"]`). `checks.setup` (and `checks.folders.<label>.setup`) prepares a new build work tree, where git-ignored files such as `node_modules` are missing; it is never offered to agents (docs/BUILD-RULES.md, PL-092).
 
 ## 2. The record
 

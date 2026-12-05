@@ -9,12 +9,12 @@ const OUTPUT_LINES = 60;
 const LINE_CHARS = 2000;
 
 /** Runs a shell command and keeps its exit code, time and last lines. Kills the whole tree on timeout. */
-export function runCommand(command, { cwd, timeoutMs, signal }) {
+export function runCommand(command, { cwd, timeoutMs, signal, env }) {
   const started = Date.now();
   return new Promise((resolve) => {
     const kept = [];
     let timedOut = false;
-    const child = spawn(command, { cwd, shell: true, detached: process.platform !== 'win32', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(command, { cwd, env: env && { ...process.env, ...env }, shell: true, detached: process.platform !== 'win32', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     const flushers = [child.stdout, child.stderr].map((stream) => {
       let rest = '';
       const keep = (line) => {

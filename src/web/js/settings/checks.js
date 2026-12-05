@@ -11,6 +11,9 @@ const COMMANDS = [
   { id: 'screens', name: 'Screenshots', about: 'Produces the pictures the review compares with the layout.', hint: './scripts/screens.sh' },
 ];
 
+// Not run by agents, so not held to plain commands: it prepares a build's new work tree (PL-092).
+const SETUP = { id: 'setup', name: 'Setup', about: 'Prepares a build\'s new work tree, which has none of the files git ignores (node_modules, .env). Runs there once before the agent starts, with PLAYOUT_OWNER_DIR set to your folder. Agents never run it.', hint: 'npm ci' };
+
 const RULE = 'Plain commands only: letters, numbers, spaces and . / - _. For pipes, quotes, = or &&, put them in a script and name the script.';
 
 export function checksSection(ctx) {
@@ -25,6 +28,9 @@ export function checksSection(ctx) {
     body.append(row(c.name, c.about, input, say));
     return { c, input, say };
   });
+  const setup = h('input.in.mono', { spellcheck: false, data: { k: 'ck-setup', block: 'check:setup' }, attrs: { 'aria-label': 'Setup command', placeholder: SETUP.hint, autocapitalize: 'off' } });
+  setup.addEventListener('input', () => draft().set(['checks', 'setup'], setup.value.trim() || undefined));
+  body.append(row(SETUP.name, SETUP.about, setup));
 
   // With several folders the commands above are the first folder's; each other folder has its own (PL-029).
   const others = h('div.ck-folders');
@@ -32,14 +38,14 @@ export function checksSection(ctx) {
   let othersKey = null;
   let otherFields = [];
   const paintOthers = (labels) => {
-    otherFields = labels.slice(1).flatMap((label) => COMMANDS.slice(0, 2).map((c) => {
+    otherFields = labels.slice(1).flatMap((label) => [...COMMANDS.slice(0, 2), SETUP].map((c) => {
       const input = h('input.in.mono', { spellcheck: false, data: { k: `ck-${label}-${c.id}`, block: `check:${label}:${c.id}` }, attrs: { 'aria-label': `${c.name} command in ${label}`, placeholder: c.hint, autocapitalize: 'off' } });
       input.addEventListener('input', () => draft().set(['checks', 'folders', label, c.id], input.value.trim() || undefined));
       return { label, c, input, say: h('small.sx-under') };
     }));
     repaint(others, labels.length > 1 ? [
       note(`The commands above are the first folder's, now ${labels[0]}: moving another folder to first place gives it these commands. Another folder's commands run in that folder when a build changes it. A changed folder with none shows as not covered.`, 'folder'),
-      ...labels.slice(1).map((label) => row(label, 'Build and test commands for this folder.', ...otherFields.filter((f) => f.label === label).flatMap((f) => [f.input, f.say]))),
+      ...labels.slice(1).map((label) => row(label, 'Build, test and setup commands for this folder.', ...otherFields.filter((f) => f.label === label).flatMap((f) => [f.input, f.say]))),
     ] : []);
   };
 
@@ -73,7 +79,7 @@ export function checksSection(ctx) {
       const value = checks.folders?.[label]?.[c.id] ?? '';
       if (document.activeElement !== input) reflect(input, value);
       input.readOnly = dis;
-      const bad = Boolean(value) && !PLAIN_COMMAND.test(value);
+      const bad = c !== SETUP && Boolean(value) && !PLAIN_COMMAND.test(value);
       input.setAttribute('aria-invalid', String(bad));
       say.classList.toggle('bad', bad);
       say.textContent = bad ? `Not a plain command. ${RULE}` : '';
@@ -88,10 +94,12 @@ export function checksSection(ctx) {
       say.classList.toggle('bad', Boolean(bad));
       say.textContent = !bad ? '' : kept ? 'The review runs this, but a build agent is not allowed to: it is not a plain command.' : `Not a plain command. ${RULE}`;
     }
+    if (document.activeElement !== setup) reflect(setup, checks.setup ?? '');
+    setup.readOnly = dis;
     const allow = checks.allow ?? [];
     repaint(list, allow.length
       ? h('ul.pb-stops', allow.map((cmd, i) => h('li', { data: { block: `allow:${cmd}` } }, h('span.mono', cmd), PLAIN_COMMAND.test(cmd) ? null : h('i.tag', 'ignored: not plain'), dis ? null : h('button.pb-x', { type: 'button', data: { k: `allow-${i}` }, attrs: { 'aria-label': `Stop allowing ${cmd}` }, onclick: () => draft().set(['checks', 'allow'], allow.filter((_, k) => k !== i)) }, icon('x')))))
-      : h('span.sx-quiet', 'Nothing beyond the three commands above.'));
+      : h('span.sx-quiet', 'Nothing beyond the build, test and screenshot commands.'));
     addRow.hidden = dis;
     if (!ctx.project().hasRepo) list.append(note('There is no folder yet, so nothing runs until one is set above.', 'folder'));
   }

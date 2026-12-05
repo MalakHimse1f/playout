@@ -50,3 +50,13 @@ test('a folder renamed in place keeps its check commands under its new label', (
   assert.equal(followRenames(before, before, byFolder), byFolder, 'nothing renamed, nothing moved');
   assert.equal(followRenames(before, [{ label: 'iOS app', path: '.' }, { label: 'Server', path: '../other' }], byFolder), byFolder, 'another folder is not a rename');
 });
+
+test('PL-092: a setup command is a change to save, for the first folder and another, and is not held to plain commands', () => {
+  const base = clone(two);
+  const draft = clone(base);
+  write(draft, ['checks', 'setup'], 'npm ci && cp "$PLAYOUT_OWNER_DIR/.env" .');
+  write(draft, ['checks', 'folders', 'API', 'setup'], 'npm ci');
+  assert.deepEqual(changes(base, draft).map((c) => [c.label, c.after]), [['Setup command', 'npm ci && cp "$PLAYOUT_OWNER_DIR/.env" .'], ['Setup command in API', 'npm ci']]);
+  assert.deepEqual(problems(base, draft).map((p) => p.field).filter((f) => f.startsWith('check')), []);
+  assert.deepEqual(checkCommands(draft).map(commandText), ['iOS app: swift build', 'API: npm test'], 'a setup command is not a check');
+});

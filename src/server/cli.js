@@ -176,7 +176,7 @@ const COMMANDS = {
 
   async build(args, values, signal) {
     const building = context(args, values, signal);
-    openSpace(building); // every build in its own work tree and branch (PL-047)
+    await openSpace(building); // every build in its own work tree and branch (PL-047)
     const result = await runBuild(building, { orders: values.order, standIn: values.all });
     const lines = [
       ...result.entries.map(runLine),
