@@ -31,8 +31,7 @@ Open work on the Playout web app.
 | [PL-052](work/PL-052/) | Decide on a phone | UI refactor | Open |
 | [PL-053](work/PL-053/) | Layout on a phone | UI refactor | Open |
 | [PL-055](work/PL-055/) | Use Playout from an iPhone at home, away and offline | Enhancement | Open |
-| [PL-105](work/PL-105/) | Open linked backlog questions don't mark Decide as waiting | Bug | In progress |
-| [PL-106](work/PL-106/) | A decision answered in its backlog file still blocks the Spec gate | Bug | Open |
+| [PL-106](work/PL-106/) | A decision answered in its backlog file still blocks the Spec gate | Bug | In progress |
 | [PL-107](work/PL-107/) | Playout never writes the read-only copy of a question it answers | Bug | Open |
 | [PL-108](work/PL-108/) | Linked backlog questions lose focus and order on refresh | Bug | Open |
 | [PL-109](work/PL-109/) | Nothing links a feature decision to a backlog question | Bug | Open |
@@ -87,3 +86,4 @@ Open work on the Playout web app.
 | [PL-159](work/PL-159/) | Broken backlog rows give the wrong refusal or none at build | Bug | Open |
 | [PL-160](work/PL-160/) | Headless Chrome runs can still hang or start slowly | Bug | Open |
 | [PL-161](work/PL-161/) | Whole-section record conflicts still use code wording | Bug | Open |
+| [PL-162](work/PL-162/) | The project page doesn't show a feature waiting on a backlog question | Bug | Open |
