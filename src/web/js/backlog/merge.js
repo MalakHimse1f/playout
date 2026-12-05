@@ -34,10 +34,10 @@ export function confirmMerge(s, tree) {
     sub: `${tree.branch} into ${targets(tree)}`,
     cls: 'mg-dlg',
     body: h('div.mg-b',
-      h('dl.bl-facts', tree.parts.flatMap((p) => [h('dt', tree.parts.length > 1 ? `Merge ${p.label} into` : 'Merge into'), h('dd', h('b', p.target ?? 'No branch: name one in the project settings'))])),
+      h('dl.bl-facts', tree.parts.flatMap((p) => [h('dt', tree.parts.length > 1 ? `Merge ${p.label} into` : 'Merge into'), h('dd', h('b', p.target ?? 'No branch: name one in the project settings'), p.merged ? ` (merged already, ${p.merged.sha})` : null)])),
       later ? laterBlock(tree) : null,
       h('p.bl-warn-box', { data: { k: 'mg-warn' } }, h('i.bl-warn-m', '!'), h('span', h('b', 'Check first. '), WARNING)),
-      h('p.dimmer', 'Your uncommitted changes are left as they are. If the merge would change them, or conflicts, nothing is merged.')),
+      h('p.dimmer', 'Your uncommitted changes are left as they are. If the merge would change them, or conflicts, ', tree.parts.length > 1 ? 'that repository is not merged, and the ones merged before it stay merged.' : 'nothing is merged.')),
     actions: [
       { label: 'Cancel' },
       ...(later ? [{ label: 'Review again', on: () => ({ review: true }) }] : []),

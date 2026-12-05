@@ -235,7 +235,7 @@ export function spaceView(project, space, title, { ready = false } = {}) {
   return {
     branch: space.branch,
     at: space.at,
-    parts: space.parts.map((p) => ({ label: named(p), tree: p.tree, repo: p.top, base: p.base.slice(0, 7), from: p.from, target: targetOf(project, p) })),
+    parts: space.parts.map((p) => ({ label: named(p), tree: p.tree, repo: p.top, base: p.base.slice(0, 7), from: p.from, target: targetOf(project, p), merged: p.merged ? { target: p.merged.target, sha: p.merged.sha.slice(0, 7) } : null })),
     instructions: instructionsFor(project, space, title),
     unreviewed: changes.map(({ label, files }) => ({ label, files })),
     seen: changes.length ? seenOf(changes) : null,
@@ -364,38 +364,51 @@ export async function mergeSpace(project, projectDir, featureId, { seen = null }
   const late = space.parts.map(lookAt).filter((l) => l.changed || l.head !== tips.get(l.part.tree));
   if (late.length) throw refused(`Changed during the merge: ${listOf(late)}. Nothing was merged. Look at it, then merge again.`);
   const merged = [];
-  for (const p of plans) {
-    const mine = tips.get(p.tree);
-    const moved = () => refused(`${named(p)} changed during the merge. Nothing was merged there. Look at it, then merge again.`);
-    if (git(p.tree, ['rev-parse', 'HEAD']) !== mine) throw moved();
-    const onto = git(p.top, ['rev-parse', `refs/heads/${p.target}`]);
-    if (!isAncestor(p.tree, onto, 'HEAD')) {
-      try {
-        // The commit itself, not the name: a tag of the same name must not stand in for the branch.
-        git(p.tree, ['-c', 'merge.autoStash=false', 'merge', '-q', '--no-autostash', '--no-verify', '--no-gpg-sign', '-m', `Merge branch '${p.target}' into ${space.branch}`, onto], AUTHOR);
-      } catch {
-        tryGit(p.tree, 'merge', '--abort');
-        throw refused(`${p.target} has changes that conflict with this build in ${named(p)}. Nothing was merged there. Copy the instructions and settle it in the work tree with another harness.`);
+  try {
+    for (const p of plans) {
+      const mine = tips.get(p.tree);
+      const moved = () => refused(`${named(p)} changed during the merge. Nothing was merged there. Look at it, then merge again.`);
+      if (git(p.tree, ['rev-parse', 'HEAD']) !== mine) throw moved();
+      const onto = git(p.top, ['rev-parse', `refs/heads/${p.target}`]);
+      if (!isAncestor(p.tree, onto, 'HEAD')) {
+        try {
+          // The commit itself, not the name: a tag of the same name must not stand in for the branch.
+          git(p.tree, ['-c', 'merge.autoStash=false', 'merge', '-q', '--no-autostash', '--no-verify', '--no-gpg-sign', '-m', `Merge branch '${p.target}' into ${space.branch}`, onto], AUTHOR);
+        } catch {
+          tryGit(p.tree, 'merge', '--abort');
+          throw refused(`${p.target} has changes that conflict with this build in ${named(p)}. Nothing was merged there. Copy the instructions and settle it in the work tree with another harness.`);
+        }
       }
+      const tip = git(p.tree, ['rev-parse', 'HEAD']);
+      // What merges is the commit looked at, or Playout's merge of the target onto it: never a commit added since.
+      if (tip !== mine && tip !== onto && tryGit(p.tree, 'rev-parse', '-q', '--verify', `${tip}^1`) !== mine) throw moved();
+      // Playout's own commit and merge are not edits after the review: should moving the target fail, a second try
+      // does not name them.
+      space.parts.find((x) => x.tree === p.tree).reviewed = git(p.tree, ['rev-parse', 'HEAD^{tree}']);
+      writeJson(spaceFile(projectDir, featureId), space);
+      // The target only moves forward: every commit it had is in what it moves to.
+      if (!isAncestor(p.tree, onto, tip)) throw refused(`${p.target} would lose commits in ${named(p)}. Nothing was merged there.`);
+      const holder = holderOf(p.top, p.target);
+      try {
+        // No autostash: git must refuse rather than set the person's changes aside and put them back with conflicts.
+        if (holder) git(holder, ['-c', 'merge.autoStash=false', 'merge', '-q', '--ff-only', '--no-autostash', tip]);
+        else git(p.top, ['update-ref', `refs/heads/${p.target}`, tip, onto]);
+      } catch (error) {
+        throw refused(`${p.target} could not be moved in ${named(p)}: ${why(error)} Nothing of yours was changed. Commit or set aside your changes there, or merge with another harness.`);
+      }
+      merged.push({ label: named(p), target: p.target, sha: tip.slice(0, 7) });
+      // Recorded at once: should a later part fail, the record and a retry know this one is in (PL-095).
+      space.parts.find((x) => x.tree === p.tree).merged = { target: p.target, sha: tip };
+      writeJson(spaceFile(projectDir, featureId), space);
     }
-    const tip = git(p.tree, ['rev-parse', 'HEAD']);
-    // What merges is the commit looked at, or Playout's merge of the target onto it: never a commit added since.
-    if (tip !== mine && tip !== onto && tryGit(p.tree, 'rev-parse', '-q', '--verify', `${tip}^1`) !== mine) throw moved();
-    // Playout's own commit and merge are not edits after the review: should moving the target fail, a second try
-    // does not name them.
-    space.parts.find((x) => x.tree === p.tree).reviewed = git(p.tree, ['rev-parse', 'HEAD^{tree}']);
-    writeJson(spaceFile(projectDir, featureId), space);
-    // The target only moves forward: every commit it had is in what it moves to.
-    if (!isAncestor(p.tree, onto, tip)) throw refused(`${p.target} would lose commits in ${named(p)}. Nothing was merged there.`);
-    const holder = holderOf(p.top, p.target);
-    try {
-      // No autostash: git must refuse rather than set the person's changes aside and put them back with conflicts.
-      if (holder) git(holder, ['-c', 'merge.autoStash=false', 'merge', '-q', '--ff-only', '--no-autostash', tip]);
-      else git(p.top, ['update-ref', `refs/heads/${p.target}`, tip, onto]);
-    } catch (error) {
-      throw refused(`${p.target} could not be moved in ${named(p)}: ${why(error)} Nothing of yours was changed. Commit or set aside your changes there, or merge with another harness.`);
+  } catch (error) {
+    // A later part failed after earlier ones merged: say which, so "Nothing was merged there" is not read as nothing
+    // at all. A retry leaves the merged parts as they are: their target already has their commit.
+    if (merged.length) {
+      const rest = plans.slice(merged.length).map(named);
+      error.message += ` ${merged.map((m) => `${m.label} was merged into ${m.target}.`).join(' ')} ${rest.join(' and ')} ${rest.length > 1 ? 'were' : 'was'} not merged.`;
     }
-    merged.push({ label: named(p), target: p.target, sha: tip.slice(0, 7) });
+    throw error;
   }
   // Without --force: anything that landed in a work tree during the merge is kept, never deleted.
   const left = plans.filter((p) => tryGit(p.top, 'worktree', 'remove', p.tree) === null);
