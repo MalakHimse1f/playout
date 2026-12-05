@@ -21,8 +21,8 @@ test('the habit tracker goes from brief to work orders on the real modules, with
   const dir = tempDir(t);
   const fixture = JSON.parse(read('test/core/fixtures/habit-record.json'));
   write(dir, {
-    '.playout/PROJECT.md': read('samples/habit-tracker/project/PROJECT.md'),
-    '.playout/AGENTS.md': read('samples/habit-tracker/project/AGENTS.md'),
+    '.playout/PROJECT.md': read('samples/habit-tracker/.playout/PROJECT.md'),
+    '.playout/AGENTS.md': read('samples/habit-tracker/.playout/AGENTS.md'),
     '.playout/playout.json': read('test/core/fixtures/habit-project.json'),
   });
   const sizes = [];

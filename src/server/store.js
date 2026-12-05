@@ -443,7 +443,7 @@ export function readProject(dir) {
   recoverSettings(root);
   recoverTransactions(root);
   const settingsFile = path.join(dotDir(root), 'playout.json');
-  if (!fs.existsSync(settingsFile)) throw new Error(`${root} is not a Playout project. Run: playout init "${root}"`);
+  if (!fs.existsSync(settingsFile)) throw new Error(`${root} is not a Playout project: there is no ${settingsFile}. Run: playout init "${root}"`);
   let moveProblem = null;
   try {
     migrateProject(root);

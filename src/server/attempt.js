@@ -124,7 +124,7 @@ export async function runAttempt({ scaffold, sample, out, config, id, to, onEven
 
     begin('copy');
     copyScaffold(source, app);
-    fs.cpSync(path.join(path.resolve(sample), 'project'), path.join(app, '.playout'), { recursive: true });
+    fs.cpSync(path.join(path.resolve(sample), '.playout'), path.join(app, '.playout'), { recursive: true });
     configure(app, attempt.config);
     await snapshot(app, 'scaffold and project files');
 
