@@ -36,16 +36,20 @@ export function localChecks(root) {
   }
 }
 
-/** Writes local.json: this Mac's folders, and (when given, null to clear) its own check commands. */
-export function writeLocalFolders(root, folders, checks) {
-  const file = path.join(dot(root), LOCAL);
+/** local.json's text with this Mac's folders, and (when given, null to clear) its own check commands. */
+export function localText(root, folders, checks) {
   let value = {};
-  try { value = JSON.parse(readText(file) ?? '{}') ?? {}; } catch { /* rewritten below */ }
+  try { value = JSON.parse(readText(path.join(dot(root), LOCAL)) ?? '{}') ?? {}; } catch { /* rewritten below */ }
   if (checks !== undefined) {
     delete value.checks;
     if (checks) value.checks = checks;
   }
-  writeFileAtomic(file, `${JSON.stringify({ ...value, v: 1, folders }, null, 2)}\n`);
+  return `${JSON.stringify({ ...value, v: 1, folders }, null, 2)}\n`;
+}
+
+/** Writes local.json: this Mac's folders, and (when given, null to clear) its own check commands. */
+export function writeLocalFolders(root, folders, checks) {
+  writeFileAtomic(path.join(dot(root), LOCAL), localText(root, folders, checks));
 }
 
 // A command that holds this Mac's own things: an absolute path (a tool under /opt, a home folder, a mounted volume, a
