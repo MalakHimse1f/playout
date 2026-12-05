@@ -299,6 +299,54 @@ test('a settings save refused because someone wrote right after Playout\'s renam
   assert.equal(fs.readdirSync(localDir(dir)).filter((name) => name.includes('transaction')).length, 0, 'nothing left to replay');
 });
 
+test('a settings save refused because the history changed right after Playout renamed it leaves nothing behind', (t) => {
+  const dir = repo(t);
+  const before = read(dir, '.playout/PROJECT.md');
+  const history = file(dir, '.playout/settings-log.jsonl');
+  const draft = prepareSettingsWrite(dir, { base: settingsRevision(dir) });
+  const rename = fs.renameSync;
+  let theirs = null;
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    rename(from, to);
+    // Right after Playout renames the history with the save's event, another writer puts its own history there.
+    if (!theirs && to === history) { theirs = `${fs.readFileSync(to, 'utf8').split('\n').slice(0, -2).join('\n')}\nwritten by someone else\n`; fs.writeFileSync(to, theirs); }
+  });
+  assert.throws(() => commitSettings(dir, draft, new Map([['PROJECT.md', 'My draft.\n']]), { who: { by: 'Lane', seat: 'product', at: new Date().toISOString() }, via: 'file' }),
+    (e) => e.status === 409 && e.fields?.reason === 'changed-while-saving');
+  t.mock.restoreAll();
+  assert.ok(theirs);
+  assert.equal(read(dir, '.playout/PROJECT.md'), before, 'the settings file is unchanged');
+  readProject(dir);
+  settingsRevision(dir);
+  assert.equal(read(dir, '.playout/PROJECT.md'), before, 'the next read does not write the refused draft');
+  assert.ok(read(dir, '.playout/settings-log.jsonl').startsWith(theirs), 'the newer history stays');
+  assert.equal(fs.readdirSync(localDir(dir)).filter((name) => name.includes('transaction')).length, 0, 'nothing left to replay');
+});
+
+test('a refused settings save whose putting back fails too still leaves nothing for the next read to write', (t) => {
+  const dir = repo(t);
+  const project = file(dir, '.playout/PROJECT.md');
+  const history = file(dir, '.playout/settings-log.jsonl');
+  const draft = prepareSettingsWrite(dir, { base: settingsRevision(dir) });
+  const rename = fs.renameSync;
+  let renames = 0;
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    rename(from, to);
+    // The history changes right after its rename, so the save is refused; then a third writer saves PROJECT.md right
+    // after Playout puts it back, so putting back fails as well.
+    if (to === history && renames++ === 0) fs.writeFileSync(to, `${fs.readFileSync(to, 'utf8')}written by someone else\n`);
+    if (to === project && renames === 1 && fs.readFileSync(to, 'utf8') !== 'My draft.\n') { renames++; fs.writeFileSync(to, 'A third writer.\n'); }
+  });
+  assert.throws(() => commitSettings(dir, draft, new Map([['PROJECT.md', 'My draft.\n']]), { who: { by: 'Lane', seat: 'product', at: new Date().toISOString() }, via: 'file' }),
+    (e) => e.status === 409 && e.fields?.reason === 'changed-while-saving');
+  t.mock.restoreAll();
+  assert.equal(renames, 2, 'putting back was interrupted');
+  assert.equal(fs.readdirSync(localDir(dir)).filter((name) => name.includes('transaction')).length, 0, 'nothing left to replay');
+  readProject(dir);
+  settingsRevision(dir);
+  assert.equal(read(dir, '.playout/PROJECT.md'), 'A third writer.\n', 'the next read does not write the refused draft');
+});
+
 test('two answers to one decision: the first wins, the second is refused with the first shown and the draft kept', (t) => {
   const dir = repo(t);
   const [d1] = readItem(dir, undefined, 'SS-040').decisions;
@@ -495,7 +543,8 @@ test('playout answer takes own words from a file, like playout choose', (t) => {
   const cli = (...args) => spawnSync(process.execPath, [new URL('../../bin/playout.js', import.meta.url).pathname, ...args], { encoding: 'utf8', env: process.env });
   assert.match(cli('answer', dir, 'SS-040', 'D-01', '--own', 'x', '--own-file', answers).stderr, /not both/);
   assert.match(cli('answer', dir, 'SS-040', 'D-01', '--own-file', path.join(dir, 'nope.txt')).stderr, /no file/);
-  const run = cli('answer', dir, 'SS-040', 'D-01', '--own-file', answers);
+  const revision = /^revision ([0-9a-f]{64})$/m.exec(cli('answer', dir, 'SS-040', 'D-01').stdout)[1];
+  const run = cli('answer', dir, 'SS-040', 'D-01', '--own-file', answers, '--revision', revision);
   assert.equal(run.status, 0, run.stderr);
   const decided = parseDecision(read(dir, 'work/SS-040/decisions/D-01.md'), 'D-01.md');
   assert.equal(decided.outcome, 'own');
@@ -523,7 +572,16 @@ test('playout answer shows the revision it read, and an answer naming it is refu
   assert.match(stale.stderr, /This changed\. Review the latest version\./);
   assert.equal(fs.readFileSync(file, 'utf8'), changed, 'nothing is written');
 
+  // Without --revision the command cannot know what was read: nothing is answered, and the decision is shown as it
+  // is now, the changed option with it.
+  const blind = cli('answer', dir, 'SS-040', 'D-01', 'A');
+  assert.equal(blind.status, 1);
+  assert.match(blind.stderr, /Nothing was answered: give --revision/);
+  assert.match(blind.stderr, /^ {2}A: Monthly, with yearly totals$/m, 'the change is named');
+  assert.equal(fs.readFileSync(file, 'utf8'), changed, 'nothing is written');
+
   const latest = /^revision ([0-9a-f]{64})$/m.exec(cli('answer', dir, 'SS-040', 'D-01').stdout)[1];
+  assert.match(blind.stderr, new RegExp(`answer with: playout answer \\S+ SS-040 D-01 A --revision ${latest}$`, 'm'));
   const run = cli('answer', dir, 'SS-040', 'D-01', 'A', '--revision', latest);
   assert.equal(run.status, 0, run.stderr);
   assert.equal(parseDecision(fs.readFileSync(file, 'utf8'), 'D-01.md').answer.choice, 'A');
@@ -819,6 +877,34 @@ test('a move writes no file that changed after it was read: an edit made before 
   assert.ok(error, 'the move does not report success');
   assert.ok(error.conflicts?.includes(b), 'and names the file');
   assert.equal(JSON.parse(read(root, '.playout/playout.json')).v ?? 1, 1, 'playout.json is not marked moved');
+});
+
+test('a move keeps an edit to playout.json made while it reads the settings history, and stops without writing', (t) => {
+  const root = twoFeatures(t);
+  const settingsFile = path.join(root, '.playout', 'playout.json');
+  const history = path.join(root, '.playout', 'settings-log.jsonl');
+  const records = ['a', 'b'].map((id) => read(root, `.playout/features/${id}/record.json`));
+  const readFile = fs.readFileSync;
+  const rename = fs.renameSync;
+  let edited = null;
+  let written = 0;
+  t.mock.method(fs, 'renameSync', (from, to) => { if (edited) written++; rename(from, to); });
+  t.mock.method(fs, 'readFileSync', (name, ...rest) => {
+    if (!edited && name === history) {
+      edited = readFile(settingsFile, 'utf8').replace('"Habits"', '"Edited meanwhile"');
+      fs.writeFileSync(settingsFile, edited);
+    }
+    return readFile(name, ...rest);
+  });
+  let error;
+  try { migrateProject(root); } catch (e) { error = e; }
+  t.mock.restoreAll();
+  assert.ok(edited, 'the history was read during the move');
+  assert.equal(read(root, '.playout/playout.json'), edited, 'the edit stays');
+  assert.ok(error, 'the move does not report success');
+  assert.ok(error.conflicts?.includes(settingsFile), 'and names the file');
+  assert.deepEqual(['a', 'b'].map((id) => read(root, `.playout/features/${id}/record.json`)), records, 'nothing else of the move is written');
+  assert.equal(written, 0, 'not even for a moment: every file is compared before any is written');
 });
 
 test('a settings transaction an older Playout left in .playout/ is replayed once and removed; new ones stay out of the repository', (t) => {

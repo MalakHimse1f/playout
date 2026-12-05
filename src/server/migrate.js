@@ -362,6 +362,8 @@ function movedSettingsText(raw, before, after) {
   return `${bom}${JSON.stringify(wanted, null, 2)}\n`;
 }
 
+/** A file's text as it is, a byte order mark included, or null when there is none. */
+const bytesOf = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null);
 const parses = (text) => { try { JSON.parse(text.replace(/^\uFEFF/, '')); return true; } catch { return false; } };
 
 /**
@@ -375,18 +377,23 @@ export function portableLines(text, clean) {
 /**
  * Replaces files together, all or none. Every new text is checked before any file is written; the old bytes (or
  * that the file was not there) are kept until every file is written and read back, and on any error every file is
- * put back as it was.
+ * put back as it was. Each change names `before`: the bytes its new text was made from (null: no file). A file that
+ * is not those bytes any more (an edit made while the move read or wrote others) is not written, and the move stops.
  */
 function replaceAll(changes) {
-  for (const { file, text, json } of changes) if (json && !parses(text)) throw new Error(`${file} would not read back as JSON`);
-  const bytes = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null);
-  // What the move read of each file: a file changed since (an edit made while the move writes others) is not written.
-  // ponytail: a file without `before` is read here, right after its new text was made, inside the lock.
-  const seen = changes.map((c) => (c.before !== undefined ? c.before : bytes(c.file)));
+  for (const { file, text, json, before } of changes) {
+    if (before === undefined) throw new Error(`${file}: the move must name the bytes it read`);
+    if (json && !parses(text)) throw new Error(`${file} would not read back as JSON`);
+  }
+  // Every file is compared before any is written; each again right before its own write.
+  const changed = changes.filter(({ file, before }) => bytesOf(file) !== before).map(({ file }) => file);
+  if (changed.length) {
+    throw Object.assign(new Error(`${changed.map((file) => path.basename(file)).join(', ')} changed while the project was being moved, so it was not moved.`), { conflicts: changed });
+  }
   const done = [];
   try {
-    for (const [i, { file, text }] of changes.entries()) {
-      if (bytes(file) !== seen[i]) {
+    for (const { file, text, before } of changes) {
+      if (bytesOf(file) !== before) {
         throw Object.assign(new Error(`${path.basename(file)} changed while the project was being moved, so it was not moved.`), { conflicts: [file] });
       }
       done.push({ file, text, old: fs.existsSync(file) ? fs.readFileSync(file) : null });
@@ -428,19 +435,21 @@ function featureFiles(root) {
  */
 function inviteMove(root) {
   const rolesFile = path.join(dot(root), 'playbook-roles.json');
+  const rolesWas = bytesOf(rolesFile);
   let roles;
-  try { roles = JSON.parse(readText(rolesFile) ?? 'null'); } catch { return []; }
+  try { roles = JSON.parse((rolesWas ?? 'null').replace(/^\uFEFF/, '')); } catch { return []; }
   if (!roles || typeof roles !== 'object' || !Object.hasOwn(roles, 'invites')) return [];
   const invitesFile = path.join(dot(root), 'playbook-invites.json');
+  const invitesWas = bytesOf(invitesFile);
   let local = null;
-  try { local = JSON.parse(readText(invitesFile) ?? 'null'); } catch { /* rewritten */ }
+  try { local = JSON.parse((invitesWas ?? 'null').replace(/^\uFEFF/, '')); } catch { /* rewritten */ }
   const seen = new Set();
   const invites = [...(Array.isArray(local?.invites) ? local.invites : []), ...(Array.isArray(roles.invites) ? roles.invites : [])]
     .filter((invite) => { const key = JSON.stringify(invite); return !seen.has(key) && seen.add(key); });
   const { invites: _, ...rest } = roles;
   return [
-    { file: invitesFile, text: `${JSON.stringify({ ...(local ?? {}), v: 1, invites: invites.slice(-100) }, null, 2)}\n`, json: true },
-    { file: rolesFile, text: `${JSON.stringify(rest, null, 2)}\n`, json: true },
+    { file: invitesFile, before: invitesWas, text: `${JSON.stringify({ ...(local ?? {}), v: 1, invites: invites.slice(-100) }, null, 2)}\n`, json: true },
+    { file: rolesFile, before: rolesWas, text: `${JSON.stringify(rest, null, 2)}\n`, json: true },
   ];
 }
 
@@ -500,16 +509,18 @@ export function migrateProject(dir) {
       const edits = made.filter((c) => c.text !== c.before);
       if (!edits.length) continue;
       const log = path.join(dot(root), 'features', id, 'log.jsonl');
-      const logged = edits.find((c) => c.file === log) ?? { file: log, before: readText(log) ?? '', text: readText(log) ?? '' };
+      const was = bytesOf(log);
+      const logged = edits.find((c) => c.file === log) ?? { file: log, before: was, text: (was ?? '').replace(/^\uFEFF/, '') };
       const line = `${JSON.stringify({ at, by: 'playout', seat: 'agent', op: 'migrate', args: { v: SETTINGS_VERSION, files: edits.length } })}\n`;
       // A log whose last line was cut off gets the move's line on a line of its own; the cut line stays as it is.
       logged.text = `${logged.text}${logged.text && !logged.text.endsWith('\n') ? '\n' : ''}${line}`;
       changes.push(...edits.filter((c) => c !== logged), logged);
     }
     if (Object.keys(local).length || localChecks) {
+      const was = bytesOf(path.join(dot(root), LOCAL));
       let value = {};
-      try { value = JSON.parse(readText(path.join(dot(root), LOCAL)) ?? '{}') ?? {}; } catch { /* rewritten */ }
-      changes.push({ file: path.join(dot(root), LOCAL), text: `${JSON.stringify({ ...value, v: 1, folders: local, ...(localChecks ? { checks: localChecks } : {}) }, null, 2)}\n`, json: true });
+      try { value = JSON.parse((was ?? '{}').replace(/^\uFEFF/, '')) ?? {}; } catch { /* rewritten */ }
+      changes.push({ file: path.join(dot(root), LOCAL), before: was, text: `${JSON.stringify({ ...value, v: 1, folders: local, ...(localChecks ? { checks: localChecks } : {}) }, null, 2)}\n`, json: true });
     }
     changes.push(...inviteMove(root));
     const next = movedSettingsText(text, before, after);
@@ -521,7 +532,7 @@ export function migrateProject(dir) {
         .map(({ f, to }) => ({ file: 'playout.json', path: `/folders/${labelOf(f, root)}`, before: portableText(f.path, pairs), after: to?.path ?? 'kept on this Mac' })),
       at,
     }));
-    changes.push({ file: settingsFile, text: next, json: true });
+    changes.push({ file: settingsFile, before: text, text: next, json: true });
     replaceAll(changes);
     return { moved: true, local: Object.keys(local) };
   });

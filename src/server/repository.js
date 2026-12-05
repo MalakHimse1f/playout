@@ -464,19 +464,19 @@ export const repositoryHttpPackage = {
 
 /**
  * `playout answer`: a person's answer to a shared decision, written the way Playout writes it (the decision file,
- * then the item's status when no question is left), from the file's current revision. Playout need not be running.
+ * then the item's status when no question is left), on the revision the person read. Playout need not be running.
  */
 export const ANSWER_CLI = {
   usage: 'answer <dir> <ID> <D-NN> [--repo label]          shows the decision and its revision\n'
-    + '  answer <dir> <ID> <D-NN> <letter> [--note T] [--revision R] [--repo label] [--working]\n'
-    + '  answer <dir> <ID> <D-NN> --own <text> [--revision R] [--repo label] [--working]\n'
-    + '  answer <dir> <ID> <D-NN> --own-file <file> [--revision R] [--repo label] [--working]\n'
+    + '  answer <dir> <ID> <D-NN> <letter> --revision R [--note T] [--repo label] [--working]\n'
+    + '  answer <dir> <ID> <D-NN> --own <text> --revision R [--repo label] [--working]\n'
+    + '  answer <dir> <ID> <D-NN> --own-file <file> --revision R [--repo label] [--working]\n'
     + '                                                          a person\'s answer to work/<ID>/decisions/<D-NN>.md; the status follows.\n'
-    + '                                                          With --revision, refused if the decision changed since it was shown',
+    + '                                                          --revision is the one shown; refused if the decision changed since',
   options: { repo: { type: 'string' }, working: { type: 'boolean' }, revision: { type: 'string' } },
   run(args, values) {
     const [dir = '.', id, d, letter] = args;
-    if (!id || !d) throw new Error('Name the item and the decision, such as: playout answer . PL-050 D-01 A');
+    if (!id || !d) throw new Error('Name the item and the decision, such as: playout answer . PL-050 D-01, then answer with the revision it shows.');
     const file = values['own-file'];
     if (values.own !== undefined && file !== undefined) throw new Error('Give --own <text> or --own-file <file>, not both.');
     // --own is always the words themselves; only --own-file reads a file, whose last line ending is the file's, not theirs.
@@ -491,14 +491,21 @@ export const ANSWER_CLI = {
     const current = readItem(dir, values.repo, id).decisions.find((x) => x.name === `${d}.md`);
     if (!current) fail(404, `${id} has no decision ${d}.`);
     // Reading: the decision as it is now, with the revision an answer can name so a change in between is refused.
+    const shown = [`${id} ${d}: ${current.status ?? 'unreadable'}. ${current.question}`.trim(), ...current.options.map((o) => `  ${o.letter}: ${o.text}`), `revision ${current.revision}`];
     if (letter === undefined && own === undefined) {
       if (values.revision !== undefined || values.note !== undefined || values.working) throw new Error('Give one option letter, or your own answer with --own <text> or --own-file <file>.');
-      const lines = [`${id} ${d}: ${current.status ?? 'unreadable'}. ${current.question}`.trim(), ...current.options.map((o) => `  ${o.letter}: ${o.text}`), `revision ${current.revision}`];
-      if (current.open) lines.push(`Answer with: playout answer ${dir} ${id} ${d} <letter> --revision ${current.revision}`);
-      return { ok: true, data: { decision: { id: d, status: current.status, question: current.question, options: current.options, revision: current.revision } }, lines };
+      if (current.open) shown.push(`Answer with: playout answer ${dir} ${id} ${d} <letter> --revision ${current.revision}`);
+      return { ok: true, data: { decision: { id: d, status: current.status, question: current.question, options: current.options, revision: current.revision } }, lines: shown };
     }
     const choice = own !== undefined ? 'Other' : letter;
-    // With --revision, the answer stands only on the decision as it was shown; without it, on the decision as it is now.
+    // An open decision is answered only on the revision the person read (section 6): without --revision the command
+    // cannot tell whether the options changed since, so it refuses and shows the decision as it is now. A decided
+    // one goes on to be refused as answered already.
+    if (values.revision === undefined && current.open) {
+      const how = file !== undefined ? `--own-file ${file}` : own !== undefined ? '--own <text>' : `${choice}${values.note !== undefined ? ' --note <text>' : ''}`;
+      const again = `playout answer ${dir} ${id} ${d} ${how} --revision ${current.revision}`;
+      fail(409, [`Nothing was answered: give --revision, the revision of ${d} you read, so an answer to options that changed since is refused. As it is now:`, ...shown, `If this is what you read, answer with: ${again}`].join('\n'), { reason: 'no-revision', current: { id: d, status: current.status, question: current.question, options: current.options, revision: current.revision } });
+    }
     const base = values.revision ?? current.revision;
     const { decision, status } = answerItemDecision(dir, values.repo, id, d, { base, choice, own, note: values.note, working: Boolean(values.working) });
     const lines = [`${id} ${d}: ${decision.status}, ${choice === 'Other' ? 'in their own words' : `option ${choice}`}.`];
