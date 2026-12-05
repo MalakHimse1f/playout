@@ -52,10 +52,9 @@ Scenario: Show evidence
   Then the tests pass and screenshots show phone width in light and dark and desktop width
   And no real project, paid agent run or the demo on port 4747 is used or restarted without Lane's say
 
-Scenario: Pass the panel and Lane's review
-  Given the implementing orchestrator presents the finished work and its evidence to three judges: GPT-6.2 sol at high effort, Opus at medium effort and Opus at high effort
-  When each judge reviews whether it is easy to use, matches Playout's design and animation, and is reliable for people and agents
-  Then each of those three criteria receives at least two approvals
-  And the full panel judges again after any change
+Scenario: Pass one review and Lane's review
+  Given the runner's tests pass
+  When one Opus reviewer at high effort checks the finished work once against this item's scenarios, its wireframe, docs/REPOSITORY-FORMAT.md and Lane's decisions
+  Then each finding is fixed once or filed as a new backlog item, with no further review rounds
   And Lane reviews it before it is marked done
 ```

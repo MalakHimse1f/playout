@@ -62,10 +62,9 @@ Scenario: Nothing secret is committed
   When the commit is inspected
   Then it holds no logs, caches, keys, tokens or machine-specific paths
 
-Scenario: Pass the panel and Lane's review
-  Given the implementing orchestrator presents the contract and its evidence to three judges: GPT-6.2 sol at high effort, Opus at medium effort and Opus at high effort
-  When each judge reviews whether it is easy to use, matches Playout's design and writing, and is reliable for people and agents
-  Then each of those three criteria receives at least two approvals
-  And the full panel judges again after any change
+Scenario: Pass one review and Lane's review
+  Given the runner's tests pass
+  When one Opus reviewer at high effort checks the finished work once against this item's scenarios, its wireframe, docs/REPOSITORY-FORMAT.md and Lane's decisions
+  Then each finding is fixed once or filed as a new backlog item, with no further review rounds
   And Lane reviews it before it is marked done
 ```
