@@ -822,15 +822,32 @@ function recoverTransaction(dir, staged, afterFiles) {
   const auditState = txn.audit ? readAuditEntries(dir) : null;
   const alreadyLogged = Boolean(txn.audit && auditState.entries.some((e) => e.id === txn.audit.id));
   if (!alreadyLogged) {
-    for (const [rel, content] of txn.files ?? []) {
-      const dest = dotRelativeSafe(dir, rel);
-      if (content === null) fs.rmSync(dest, { force: true });
-      else writeFileAtomic(dest, content);
-    }
-    afterFiles?.();
-    if (txn.audit) {
-      const prefix = auditState.raw && !auditState.raw.endsWith('\n') ? `${auditState.raw}\n` : auditState.raw;
-      writeFileAtomic(path.join(dotDir(dir), AUDIT_LOG), `${prefix}${JSON.stringify(txn.audit)}\n`);
+    const done = [];
+    try {
+      for (const [rel, content] of txn.files ?? []) {
+        const dest = dotRelativeSafe(dir, rel);
+        done.push({ dest, content, old: fs.existsSync(dest) ? fs.readFileSync(dest) : null });
+        if (content === null) fs.rmSync(dest, { force: true });
+        else writeFileAtomic(dest, content);
+      }
+      afterFiles?.();
+      if (txn.audit) {
+        const prefix = auditState.raw && !auditState.raw.endsWith('\n') ? `${auditState.raw}\n` : auditState.raw;
+        writeFileAtomic(path.join(dotDir(dir), AUDIT_LOG), `${prefix}${JSON.stringify(txn.audit)}\n`);
+      }
+    } catch (error) {
+      // Another writer wrote right after a rename (of a file or of the audit log): the transaction is refused and the
+      // newer file stays (docs/REPOSITORY-FORMAT.md section 6). The staged transaction is dropped first, so no later
+      // read writes it even if putting back fails; then what it already wrote, and still holds its bytes, goes back.
+      if (error.fields?.reason !== 'changed-while-saving') throw error;
+      fs.rmSync(staged, { force: true });
+      for (const { dest, content, old } of done.reverse()) {
+        const now = fs.existsSync(dest) ? fs.readFileSync(dest, 'utf8') : null;
+        if (now !== content) continue;
+        if (old === null) fs.rmSync(dest, { force: true });
+        else writeFileAtomic(dest, old);
+      }
+      throw error;
     }
   }
   fs.rmSync(staged, { force: true });

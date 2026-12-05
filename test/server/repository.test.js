@@ -16,7 +16,7 @@ import { cleanJsonText, migrateProject, sanitizer, splitFolders as splitFoldersO
 import { settingsFolderProblem } from '../../src/server/folders.js';
 import { acceptTracking, answerItemDecision, linkFeature, readBacklog, readItem, revisionOf, setStatus, trackingOffer, writeRevised } from '../../src/server/repository.js';
 import { commitSettings, prepareSettingsWrite, readSettingsHistory, recoverSettings, settingsRevision } from '../../src/server/settings-log.js';
-import { STALE_MESSAGE, addMetric, addProject, commitTransaction, localDir, playoutHome, readProject, readRecord, recordRevision, saveRecord, withProjectLock, writeCanonical, writeProjectFile } from '../../src/server/store.js';
+import { STALE_MESSAGE, addMetric, addProject, commitTransaction, localDir, readAuditLog, playoutHome, readProject, readRecord, recordRevision, saveRecord, withProjectLock, writeCanonical, writeProjectFile } from '../../src/server/store.js';
 import { makeFeature, projectFiles, settings, tempDir, useHome, write } from './helpers.js';
 
 const OPEN = (n, title) => `# D-${n}: ${title}\n\nStatus: Open\n\n## Question\n${title}?\n\n## Options\n- A: Yes. Do it.\n- B: No\n\nRecommendation: A. Simpler.\n\n## Answer\n`;
@@ -346,6 +346,31 @@ test('a refused settings save whose putting back fails too still leaves nothing 
   settingsRevision(dir);
   assert.equal(read(dir, '.playout/PROJECT.md'), 'A third writer.\n', 'the next read does not write the refused draft');
 });
+
+for (const refused of ['b.json', 'audit-log.jsonl']) {
+  test(`a transaction refused because ${refused} changed right after its rename is dropped and what it wrote goes back`, (t) => {
+    const dir = repo(t);
+    write(dir, { '.playout/a.json': 'old a\n', '.playout/b.json': 'old b\n' });
+    const target = file(dir, `.playout/${refused}`);
+    const rename = fs.renameSync;
+    let theirs = null;
+    t.mock.method(fs, 'renameSync', (from, to) => {
+      rename(from, to);
+      if (!theirs && to === target) { theirs = 'written by someone else\n'; fs.writeFileSync(to, theirs); }
+    });
+    assert.throws(() => commitTransaction(dir, { files: [['a.json', 'new a\n'], ['b.json', 'new b\n']], audit: { op: 'note' } }),
+      (e) => e.status === 409 && e.fields?.reason === 'changed-while-saving');
+    t.mock.restoreAll();
+    assert.equal(read(dir, `.playout/${refused}`), theirs, 'the newer file stays');
+    assert.equal(read(dir, '.playout/a.json'), 'old a\n', 'the part already written goes back');
+    if (refused !== 'b.json') assert.equal(read(dir, '.playout/b.json'), 'old b\n');
+    assert.equal(fs.readdirSync(localDir(dir)).filter((name) => name.includes('transaction')).length, 0, 'nothing left to replay');
+    readAuditLog(dir);
+    readProject(dir);
+    assert.equal(read(dir, `.playout/${refused}`), theirs, 'later reads do not write the refused content');
+    assert.equal(read(dir, '.playout/a.json'), 'old a\n');
+  });
+}
 
 test('two answers to one decision: the first wins, the second is refused with the first shown and the draft kept', (t) => {
   const dir = repo(t);
