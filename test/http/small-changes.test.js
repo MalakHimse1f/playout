@@ -259,26 +259,26 @@ test('another gap on a held order leaves the hold alone; the blocking gap offers
   assert.equal(other.status, 200, other.text);
   const held = readRecord(dir, f);
   assert.equal(held.orders.form.state, 'held');
-  assert.equal(held.orders.form.heldByGap, blocking.json.child.id);
+  assert.deepEqual(held.orders.form.heldByGaps, [blocking.json.child.id]);
 
   // The unrelated gap is released first: the order stays held and its dependent still waits.
   release(dir, other.json.child.id);
   const afterOther = readRecord(dir, f);
   assert.equal(afterOther.orders.form.state, 'held');
   assert.notEqual(afterOther.orders.streak?.state, 'ready');
-  const holder = S.gapHolding(afterOther, 'form', await gaps());
-  assert.equal(holder.id, blocking.json.child.id);
-  assert.equal(holder.released, false, 'no release is offered while the blocking gap is open');
+  const hold = S.gapRelease(afterOther, 'form', await gaps());
+  assert.deepEqual(hold.holders.map((c) => c.id), [blocking.json.child.id]);
+  assert.equal(hold.offered, false, 'no release is offered while the blocking gap is open');
 
   // The blocking gap is released: the owner can release the order, and the other orders keep their state.
   release(dir, blocking.json.child.id);
   const settled = readRecord(dir, f);
-  assert.equal(S.gapHolding(settled, 'form', await gaps()).released, true);
+  assert.equal(S.gapRelease(settled, 'form', await gaps()).offered, true);
   const historyBefore = settled.orders.history?.state;
   const freed = await post(server, `${parentUrl}/op`, { op: 'setOrderState', args: ['form', 'ready'] });
   assert.equal(freed.status, 200, freed.text);
   assert.equal(freed.json.record.orders.form.state, 'ready');
-  assert.equal(freed.json.record.orders.form.heldByGap, undefined);
+  assert.equal(freed.json.record.orders.form.heldByGaps, undefined);
   assert.equal(freed.json.record.orders.history?.state, historyBefore);
   assert.equal(freed.json.record.orders.streak?.state, 'waiting');
 });
@@ -320,4 +320,86 @@ test('a gap child keeps the parent release pinned profile evidence after the pro
   const handed = await post(server, `/api/projects/${p}/features/${childId}/op`, { op: 'handOff', args: [] });
   assert.equal(handed.status, 200, handed.text);
   assert.equal(R.handoffSnapshot(handed.json.record).profile?.digest, pinned.digest);
+});
+
+// PL-073: an order keeps every gap that holds it, and a hand hold takes in a gap opened with Hold.
+test('an order held by two gaps offers its release only once both are released', async (t) => {
+  S.registerSingleSliceCore();
+  t.after(() => S.unregisterSingleSliceCore());
+  const { server, dir, f, base: parentUrl } = await world(t, { ready: true, over, deps: { packages: [smallChangesHttpPackage] } });
+  release(dir, f);
+  const gaps = async () => (await call(server, 'GET', `${parentUrl}/gaps`)).json.children;
+
+  const first = await post(server, `${parentUrl}/gaps`, { cause: 'uncovered', order: 'form', state: 'Name taken by another habit', blocks: true });
+  assert.equal(first.status, 200, first.text);
+  const second = await post(server, `${parentUrl}/gaps`, { cause: 'uncovered', order: 'form', state: 'Name pasted with emoji', blocks: true });
+  assert.equal(second.status, 200, second.text);
+  assert.equal(second.json.parent.held, true);
+  const held = readRecord(dir, f);
+  assert.equal(held.orders.form.state, 'held');
+  assert.deepEqual(held.orders.form.heldByGaps, [first.json.child.id, second.json.child.id]);
+
+  release(dir, first.json.child.id);
+  const afterFirst = S.gapRelease(readRecord(dir, f), 'form', await gaps());
+  assert.deepEqual(afterFirst.holders.map((c) => c.id), [first.json.child.id, second.json.child.id]);
+  assert.equal(afterFirst.offered, false, 'no release while the second gap is open');
+  assert.equal(readRecord(dir, f).orders.form.state, 'held');
+
+  release(dir, second.json.child.id);
+  assert.equal(S.gapRelease(readRecord(dir, f), 'form', await gaps()).offered, true);
+});
+
+test('a gap opened with Hold on an order held by hand is tied to the hold', async (t) => {
+  S.registerSingleSliceCore();
+  t.after(() => S.unregisterSingleSliceCore());
+  const { server, dir, f, base: parentUrl } = await world(t, { ready: true, over, deps: { packages: [smallChangesHttpPackage] } });
+  release(dir, f);
+  const gaps = async () => (await call(server, 'GET', `${parentUrl}/gaps`)).json.children;
+
+  const byHand = await post(server, `${parentUrl}/op`, { op: 'setOrderState', args: ['form', 'held'] });
+  assert.equal(byHand.status, 200, byHand.text);
+  const holder = byHand.json.record.orders.form.by;
+  assert.ok(holder);
+  assert.equal(S.gapRelease(byHand.json.record, 'form', []).offered, false, 'a hand hold alone offers no gap release');
+
+  const gap = await post(server, `${parentUrl}/gaps`, { cause: 'uncovered', order: 'form', state: 'Name taken by another habit', blocks: true });
+  assert.equal(gap.status, 200, gap.text);
+  const held = readRecord(dir, f);
+  assert.equal(held.orders.form.state, 'held');
+  assert.equal(held.orders.form.by, holder, 'the hand hold keeps who held it');
+  assert.deepEqual(held.orders.form.heldByGaps, [gap.json.child.id]);
+  assert.equal(S.gapRelease(held, 'form', await gaps()).offered, false);
+
+  release(dir, gap.json.child.id);
+  assert.equal(S.gapRelease(readRecord(dir, f), 'form', await gaps()).offered, true);
+});
+
+test('a record from before PL-073 keeps its single holding gap', async (t) => {
+  S.registerSingleSliceCore();
+  t.after(() => S.unregisterSingleSliceCore());
+  const { server, dir, f, base: parentUrl } = await world(t, { ready: true, over, deps: { packages: [smallChangesHttpPackage] } });
+  release(dir, f);
+  const gaps = async () => (await call(server, 'GET', `${parentUrl}/gaps`)).json.children;
+
+  // Write the hold the way PL-018 stored it: one gap id in `heldByGap`.
+  const old = await post(server, `${parentUrl}/gaps`, { cause: 'uncovered', order: 'form', state: 'Name taken by another habit', blocks: true });
+  assert.equal(old.status, 200, old.text);
+  const record = readRecord(dir, f);
+  record.orders.form = { state: 'held', by: record.orders.form.by, heldByGap: old.json.child.id };
+  saveRecord(dir, record);
+  const legacy = S.gapRelease(readRecord(dir, f), 'form', await gaps());
+  assert.deepEqual(legacy.holders.map((c) => c.id), [old.json.child.id]);
+  assert.equal(legacy.offered, false);
+
+  // A second holding gap joins the old one; both must be released.
+  const next = await post(server, `${parentUrl}/gaps`, { cause: 'uncovered', order: 'form', state: 'Name pasted with emoji', blocks: true });
+  assert.equal(next.status, 200, next.text);
+  const joined = readRecord(dir, f).orders.form;
+  assert.deepEqual(joined.heldByGaps, [old.json.child.id, next.json.child.id]);
+  assert.equal(joined.heldByGap, undefined);
+
+  release(dir, old.json.child.id);
+  assert.equal(S.gapRelease(readRecord(dir, f), 'form', await gaps()).offered, false);
+  release(dir, next.json.child.id);
+  assert.equal(S.gapRelease(readRecord(dir, f), 'form', await gaps()).offered, true);
 });

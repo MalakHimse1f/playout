@@ -4,7 +4,7 @@
 
 import * as R from '../core/record.js';
 import {
-  GAP_CAUSES, gapCause, gapChildBody, gapChildView, gapRequest, isGapChildOf, isSingle, registerSingleSliceCore,
+  GAP_CAUSES, gapCause, gapChildBody, gapChildView, gapRequest, holdingGapIds, isGapChildOf, isSingle, registerSingleSliceCore,
   singleShape, unregisterSingleSliceCore, useFullPath,
 } from '../core/single-slice.js';
 import { featureTargetIds } from '../core/targets.js';
@@ -85,12 +85,17 @@ async function openGap({ person, params, body }, helpers) {
   let held = false;
   if (request.blocks) {
     const now = helpers.readRecord(dir, featureId);
-    const stored = now.orders?.[request.order]?.state;
-    if (!['held', 'done', 'question'].includes(stored)) {
+    const was = now.orders?.[request.order];
+    const gaps = holdingGapIds(was);
+    held = gaps.includes(child.id);
+    // A held order (by hand, or by another gap) takes this gap into its hold too (PL-073).
+    if (!held && !['done', 'question'].includes(was?.state)) {
       const who = helpers.actor(person.name, person.seat);
       const { record, log } = R.setOrderState(now, request.order, 'held', who);
-      // Name the gap that holds it: only that gap's release offers to release the order (PL-018).
-      record.orders[request.order].heldByGap = child.id;
+      // Name the gaps that hold it: the order offers its release once every one is released (PL-018).
+      const entry = record.orders[request.order];
+      if (was?.state === 'held' && was.by) entry.by = was.by;
+      entry.heldByGaps = [...gaps, child.id];
       log.args.gap = child.id;
       helpers.saveRecord(dir, record, log, { base: body.base });
       helpers.announce(dir, params.p, featureId, person.name);

@@ -10,6 +10,8 @@ Since PL-018 an order records the one gap that holds it (`heldByGap`). If a seco
 
 An order held by several gaps offers its release only once every holding gap is released, and a gap opened with Hold on an order held by hand is still tied to the hold.
 
+Decided 2026-12-05 by the orchestrator for Lane (overnight run; Lane may change it): the order keeps a list of its holding gaps, `heldByGaps`; a record from before keeps working from its single `heldByGap`, which moves into the list when another gap joins. A gap opened with Hold on an order held by hand joins the hand hold, which keeps who held it; once every holding gap is released the owner is offered the release, so the hand hold's own reason no longer keeps the prompt back.
+
 ## Definition of done
 
 ```gherkin
