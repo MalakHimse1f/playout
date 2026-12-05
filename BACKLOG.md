@@ -68,3 +68,4 @@ Open work on the Playout web app.
 | [PL-062](work/PL-062/) | A decision note with an em dash is saved instead of refused | Bug | Open |
 | [PL-063](work/PL-063/) | A settled question still offers Undo in the outside agent section | Bug | Open |
 | [PL-064](work/PL-064/) | Review redraws pictures without rewriting the exported orders | Bug | Open |
+| [PL-065](work/PL-065/) | Web features can still see platform names from profiles and team kits | Bug | Open |
