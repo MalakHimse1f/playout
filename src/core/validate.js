@@ -143,7 +143,7 @@ function shippedStates({ record, project }) {
 }
 
 // Strings quoted from elsewhere may hold anything.
-const QUOTED = new Set(['ref', 'sources', 'fixture', 'evidence']);
+const QUOTED = new Set(['ref', 'today_ref', 'sources', 'fixture', 'evidence']);
 
 function checkWriting(report, value, path = '') {
   if (typeof value === 'string') {
@@ -462,6 +462,14 @@ function checkThen(report, then, path) {
   if (words(then) > 30) report(path, `is ${words(then)} words; keep a Then to 30 or fewer`);
 }
 
+/** Every `ref` ground read, profile evidence included (it is merged into ground). */
+function groundRefs(record) {
+  const g = record.stage?.ground ?? {};
+  const rows = [...(g.stack ?? []), g.navigation, ...(g.catalog ?? []), ...(g.conventions ?? []), ...(g.existing_screens ?? []),
+    ...Object.values(g.supports ?? {}), ...Object.values(g.fixed ?? {})];
+  return new Set(rows.map((row) => row?.ref).filter(Boolean));
+}
+
 // `decision` is null for a drafted option whose decision is not known.
 function checkOption(report, option, path, decision, ctx, catalog) {
   checkCost(report, option.cost, `${path}.cost`);
@@ -470,6 +478,10 @@ function checkOption(report, option, path, decision, ctx, catalog) {
   if (words(option.name) > 4) report(`${path}.name`, 'name an option in two to four words');
   checkLength(report, option.tradeoff, 15, `${path}.tradeoff`);
   checkLength(report, option.evidence, 15, `${path}.evidence`);
+  checkLength(report, option.today ?? '', 15, `${path}.today`);
+  checkLength(report, option.change ?? '', 15, `${path}.change`);
+  if (option.today_ref && !option.today?.trim()) report(`${path}.today`, 'say what the file shows exists today');
+  if (option.today_ref && ctx.record && !groundRefs(ctx.record).has(option.today_ref)) report(`${path}.today_ref`, 'name a file ground read, or leave today_ref out');
   const signoff = ctx.project?.playbook?.signoff;
   option.flags.forEach((flag, i) => {
     if (signoff && !signoff.includes(flag)) report(`${path}.flags[${i}]`, `"${flag}" is not a sign-off area of this project; remove it`);

@@ -238,6 +238,15 @@
 .ly-flow span { color: var(--t2); }
 .ly-flow b { font-weight: 600; }
 .ly-golink { margin-top: 8px; }
+.ly-arract { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+/* Compare versions: the current drawing and each alternative, in one pose, side by side */
+.ly-cmp.dlg.wide { width: min(960px, 100%); }
+.ly-alts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 16px; align-items: start; }
+.ly-alt { margin: 0; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.ly-alt h4 { margin: 0; font-size: var(--fs-s); }
+.ly-altf { display: flex; justify-content: center; padding: 8px; border: 1px solid var(--hair); border-radius: var(--r-m); background: var(--f1); }
+.ly-alt figcaption { display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-s); line-height: 1.4; color: var(--t2); }
+.ly-alt figcaption b { color: var(--ink); font-weight: 600; }
 
 /* ---------- before there is a layout ---------- */
 .ly-empty { position: absolute; inset: 0; overflow: auto; display: flex; }

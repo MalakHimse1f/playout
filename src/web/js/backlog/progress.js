@@ -146,9 +146,10 @@ function foldersCleanupWords(c, commits) {
 // ---------- the job strip's words ----------
 
 const STAGES = { ground: 'Ground', research: 'Research', facts: 'Facts', decisions: 'Decisions', layout: 'Layout', plan: 'Plan', export: 'Export', speckit: 'Spec Kit' };
-const KINDS = { build: 'Build', review: 'Review', ask: 'Ask', draft: 'Draft', setup: 'Set-up', redraw: 'Changing the drawing' };
+const KINDS = { build: 'Build', review: 'Review', ask: 'Ask', draft: 'Draft', setup: 'Set-up', redraw: 'Changing the drawing', arrange: 'Drawing alternatives' };
 // how a kind reads once it has ended, where '<kind> done' would not
-const ENDED = { redraw: { done: 'Drawing changed', stopped: 'Drawing change stopped', failed: 'Drawing change failed' } };
+const ENDED = { redraw: { done: 'Drawing changed', stopped: 'Drawing change stopped', failed: 'Drawing change failed' },
+  arrange: { done: 'Alternatives drawn', stopped: 'Alternatives stopped', failed: 'Alternatives failed' } };
 const DOING = { compare: 'Comparing', reviewer: 'Reviewing agent', fix: 'Fix round' };
 
 const stageName = (stage) => STAGES[stage] ?? stage ?? 'Agent';

@@ -9,7 +9,7 @@ import { drawnIn, frameEl, frameWidth, markers, orth, underFor } from './draw.js
 import { decisionPlayback } from './playback.js';
 import { drawnAction, startingWire } from './scene.js';
 import { draftOptions, settledDraft } from './versions.js';
-import { HOW_NAME, STATE_NAME, effectChip, effectLine, range, short } from './words.js';
+import { HOW_NAME, NO_CODE_SOURCE, STATE_NAME, effectChip, effectLine, range, short, todayAndChange } from './words.js';
 import { badge, threadsOfDecision, threadsOn } from './threads.js';
 import { ownCard, readDraft } from './own.js';
 
@@ -152,12 +152,15 @@ export function decisionCanvas(env, decision, { canvas, height = 360, avail = 0,
         fx.length ? h('ul.dc-sys-fx', fx.map((e) => h('li', icon('arrow'), h('span', effectChip(e, look))))) : h('p.dc-sys-none', 'Changes nothing else on the path.'));
     }
 
+    const now = todayAndChange(o);
     const body = h('div.dc-opt-b',
       h('p.dc-then', h('b', 'Then '), o.then),
       h('dl.dc-dl',
         h('dt', 'Costs'), h('dd', h('b', costText), costRangeText ? ` (${costRangeText})` : '', tokText ? h('span.dc-basis', tokText) : null, cost.basis ? h('span.dc-basis', cost.basis) : null),
         h('dt', 'Trade-off'), h('dd', o.tradeoff),
         h('dt', 'Evidence'), h('dd', footingTag(o.footing), ' ', o.evidence),
+        now ? [h('dt', 'Today'), h('dd', now.today, h('span.dc-basis', now.source ?? NO_CODE_SOURCE))] : null,
+        now?.change ? [h('dt', 'Changes'), h('dd', now.change)] : null,
         states.length ? [h('dt', 'States'), h('dd', h('ul.dc-states', states.map((st) => h('li', h('b', STATE_NAME[st.s] ?? st.s), ' ', st.how === 'then' ? st.text : `${st.text} (${HOW_NAME[st.how] ?? st.how})`))))] : null,
         fx.length ? [h('dt', 'Effects'), h('dd', h('ul.dc-fx', fx.map((e) => h('li', effectLine(e, look)))))] : null,
         !draft && chosen === o.id && record.choices[decision.id].note ? [h('dt', 'Note'), h('dd.dc-note', record.choices[decision.id].note)] : null));

@@ -36,6 +36,7 @@ If any fails, it is settled.
    - `cost`: `n` is the most likely cost in `unit`, `lo` and `hi` the range, `basis` what it is made of ("two row states, one rule with tests"). When `unit.unit` is `"agent-time"`, set `size` to `"small"` (0.7 of a normal order), `"normal"` (1), or `"large"` (1.6) instead of estimating engineer days, and set `n`, `lo`, `hi` to the corresponding minutes. Price only what this option adds: its parts, states and rules. A screen shared with another decision is priced once. A custom component costs more than a catalog one. Make the range wide when `needs_eng` is true.
    - `thin`: exactly one option per decision is thin: the least work that still meets the Given and When for what the brief requires. Other options set `builds_on` to the thin option's id when they can be added on top of it later without rework.
    - `tradeoff`: what this option gives up. `evidence`: which shipped products do it this way, with `footing`.
+   - `today`: what the product does today where this option lands, read from a `ref` in `ground` (or the project profile); copy that ref exactly into `today_ref`. When nothing was read for it, leave out `today_ref` and say in `today` what is unknown ("Unknown whether reminders exist"). `change`: what choosing this option changes from today ("Adds an evening time").
    - `states`: one entry per required state, on every option, system decisions too. `how` is `then` (text says what the user sees), `convention` (text names the convention that covers it) or `na` (text says why it does not apply).
    - `flags`: usually `[]`. Only areas listed in `signoff`, and only when the team rules say that kind of change needs a named engineer. A new app's first data model and local storage take none.
    - `needs_eng`: true only when it cannot be built without an engineering decision nobody has made.
@@ -64,7 +65,7 @@ When the prompt has a block named "One scenario", the record is a fix or a small
 - If the brief needs more than one scenario, write the one that matters most and say in `notes` that the rest needs the full feature path. Product chooses; never fold a second behavior into the one Then.
 
 ## Limits
-- `basis`, `tradeoff`, `evidence`, `reason`: at most 15 words each. A state's `text`: at most 12 words, and 6 for `na`.
+- `basis`, `tradeoff`, `evidence`, `today`, `change`, `reason`: at most 15 words each. A state's `text`: at most 12 words, and 6 for `na`.
 - Never offer an option the team rules exclude.
 - If the thin options and the settled scenarios together cost more than the allowance, say so in `notes`. Do not make a required decision optional to fit.
 - A note is true whichever option is chosen: the spec prints every note for engineering to confirm. What only one option needs (the edges of a count that only that option has) is said in that option's Then, never in a note.

@@ -144,6 +144,9 @@ const Option = {
   thin: 'boolean',                   // the thinnest option that still works
   'builds_on?': 'id',                // the thinner option this one can be built on later
   tradeoff: 'string', evidence: 'string', footing: FOOTING,
+  'today?': 'string',                // what the product does today where this option lands, or what is unknown
+  'today_ref?': 'string',            // the file `today` was read from; left out when nothing was read
+  'change?': 'string',               // what choosing this option changes from today
   needs_eng: 'boolean', flags: [FLAGS],
   states: [['ref', 'StateFill']],
   effects: [['ref', 'Effect']],

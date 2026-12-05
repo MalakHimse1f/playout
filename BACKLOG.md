@@ -16,9 +16,7 @@ Open work on the Playout web app.
 | ID | Title | Type | Status |
 | --- | --- | --- | --- |
 | [PL-024](work/PL-024/) | Start the next slice after sign-off | Enhancement | In progress |
-| [PL-025](work/PL-025/) | Show what each Decide option reuses or changes | Enhancement | In progress |
-| [PL-026](work/PL-026/) | Compare alternative arrangements in Layout | Enhancement | Open |
-| [PL-027](work/PL-027/) | Offer deeper estimates based on repository evidence | Enhancement | Open |
+| [PL-027](work/PL-027/) | Offer deeper estimates based on repository evidence | Enhancement | In progress |
 | [PL-028](work/PL-028/) | Fill in Outcomes from tracker and source-control evidence | Enhancement | Open |
 | [PL-029](work/PL-029/) | Decide how build checks apply to multiple code folders | Enhancement | Open |
 | [PL-030](work/PL-030/) | Decide where multi-folder profile exports belong | Enhancement | Open |
@@ -66,3 +64,4 @@ Open work on the Playout web app.
 | [PL-077](work/PL-077/) | Serving the habit-tracker sample says it is not a Playout project | Bug | Open |
 | [PL-078](work/PL-078/) | HTTP tests fail when another Playout server is running | Bug | Open |
 | [PL-079](work/PL-079/) | Some Playbook problems point nowhere in the section | Bug | Open |
+| [PL-080](work/PL-080/) | New layout-check problems are matched by message text only | Bug | Open |
