@@ -32,8 +32,7 @@ Open work on the Playout web app.
 | [PL-053](work/PL-053/) | Layout on a phone | UI refactor | Open |
 | [PL-055](work/PL-055/) | Use Playout from an iPhone at home, away and offline | Enhancement | Open |
 | [PL-109](work/PL-109/) | Nothing links a feature decision to a backlog question | Bug | In progress |
-| [PL-116](work/PL-116/) | Out-of-date Ground: pricing runs first and the card still shows done | Bug | In progress |
-| [PL-117](work/PL-117/) | A facts answer that narrows targets is ignored when the feature names its own | Bug | Open |
+| [PL-117](work/PL-117/) | A facts answer that narrows targets is ignored when the feature names its own | Bug | In progress |
 | [PL-118](work/PL-118/) | Other-platform wording still reaches web-only features | Bug | Open |
 | [PL-119](work/PL-119/) | Phone toasts and notes are half-width and can stack off screen | Bug | Open |
 | [PL-120](work/PL-120/) | Pin bubbles can run off the canvas or under headings | Bug | Open |
@@ -85,3 +84,4 @@ Open work on the Playout web app.
 | [PL-167](work/PL-167/) | Some own-words fields still lack the path warning or trim | Bug | Open |
 | [PL-168](work/PL-168/) | A record-authority question file can quietly stay Open | Bug | Open |
 | [PL-169](work/PL-169/) | One order file that can't be written stops the whole rebuild | Bug | Open |
+| [PL-170](work/PL-170/) | A single decisions run can redo Ground while facts wait for people | Bug | Open |

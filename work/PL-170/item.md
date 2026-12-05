@@ -1,0 +1,21 @@
+# PL-170: A single decisions run can redo Ground while facts wait for people
+
+Bug
+
+## Current behavior
+
+Since PL-116 single and range runs share `groundThenPrice`, but a single run of decisions (`src/server/http.js` ~721) doesn't check unconfirmed facts the way a range does (`waitingFor`, `src/server/pipeline.js` ~162), so a stale Ground can re-run (a paid call) where a range would wait. When an `--auto` range stops to wait, the step after the loop (~260) still runs Ground, pricing and the stand-in for the next stage (not reachable today). The Brief wire drawing (`src/web/js/steps/brief.js` ~146) counts only done cards as live, so a feature whose only finished card is a stale Ground replays the wire animation on every repaint, and the Brief tab keeps its done tick while Ground is out of date. Found by the PL-116 run and review, 2026-12-05.
+
+## Desired behavior
+
+No run redoes Ground or prices anything while people are waited on, and the Brief tab and wires agree with a stale Ground.
+
+## Definition of done
+
+```gherkin
+Scenario: Single decisions run waits for facts
+  Given a feature with unconfirmed facts and an out-of-date Ground
+  When a single decisions run starts
+  Then no agent call is made
+  And the run says it is waiting for people
+```
