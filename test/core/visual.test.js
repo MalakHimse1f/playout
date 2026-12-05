@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import test from 'node:test';
 
 import * as R from '../../src/core/record.js';
-import { renderBrief, renderSpec } from '../../src/core/render.js';
+import { renderBrief, renderOrder, renderSpec } from '../../src/core/render.js';
 import { checkStage } from '../../src/core/validate.js';
 import { sampleHTML } from '../../src/web/js/visual/sample.js';
 
@@ -128,4 +128,16 @@ test('Layout never draws with a direction: no layout file reads the samples or t
     }
   }
   assert.doesNotMatch(readFileSync(new URL('../../src/core/wire.js', import.meta.url), 'utf8'), /approvedVisual|\.visual\b/);
+});
+
+test('an order file for an outside agent lists the accepted direction’s tokens; the built-in build states them once in its prompt', () => {
+  let record = R.setVisual(early(), visual, agent).record;
+  assert.doesNotMatch(renderOrder(record, project, 'history'), /Visual direction/, 'none until one is accepted');
+  record = R.reviewVisual(record, 'paper', 'accepted', product).record;
+  const order = renderOrder(record, project, 'history');
+  assert.match(order, /## Visual direction\n\nAccepted direction: /);
+  assert.match(order, /Type title: 28 pt, weight 700, line 34\. iPhone 17: New York\./);
+  assert.match(order, /Color: background #faf7f2/);
+  assert.match(order, /Shadow card: x 0, y 4, blur 12/);
+  assert.doesNotMatch(renderOrder(record, project, 'history', { forAgent: true }), /Visual direction/);
 });
