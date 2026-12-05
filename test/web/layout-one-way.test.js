@@ -122,6 +122,25 @@ test('a page heading keeps its name on one line and its states on the next, so a
   assert.match(css, /\.ly-rh \{[^}]*flex-direction: column/);
 });
 
+test('a device column wider than the view keeps its name, pose and Play in the view', () => {
+  const css = fs.readFileSync(new URL('../../src/web/css/layout.css', import.meta.url), 'utf8');
+  assert.match(css, /\.ly-col > \* \{[^}]*position: sticky;[^}]*left: [^;]+;[^}]*right: [^;]+;/);
+  assert.match(read('layout/canvas.js'), /h\('div\.ly-col',[\s\S]*?h\('div\.ly-colc',\s*picker\(`pose:/, 'the pose and Play sit in a child of the column');
+});
+
+test('a page heading sticks under the device heads, so a state picker in view always shows its page name', () => {
+  const css = fs.readFileSync(new URL('../../src/web/css/layout.css', import.meta.url), 'utf8');
+  assert.match(css, /\.ly-rh \{[^}]*position: sticky;[^}]*top: var\(--ly-heads/);
+  const canvas = read('layout/canvas.js');
+  assert.match(canvas, /scroll\.style\.setProperty\('--ly-heads', `\$\{heads\.offsetHeight\}px`\)/, 'the heading sticks just under the device heads');
+  // focus scrolls a frame clear of the device heads and the stuck heading, and comment pins stay under both
+  assert.match(css, /\.ly-scroll \{[^}]*scroll-padding: calc\(var\(--ly-heads, 0px\) \+ \d+px\)/);
+  assert.match(css, /\.ly-cells \{[^}]*isolation: isolate/);
+  assert.match(canvas, /getComputedStyle\(head\)\.marginTop/, 'the unstuck heading includes its own top margin');
+  // bringing a frame into view keeps it clear of a stuck heading
+  assert.match(canvas, /const below = top \+ \(head\?\.offsetHeight \?\? 0\)/);
+});
+
 test('no scenario numbers, filter, chip or fade on the canvas or the page list', () => {
   const canvas = read('layout/canvas.js'), step = read('steps/layout.js');
   for (const gone of [/ly-covers/, /faint/, /ly-chip/, /data\.scenario/, /covers\(/]) assert.doesNotMatch(canvas, gone, `canvas still has ${gone}`);
