@@ -24,3 +24,5 @@ Also: `test/http/component-kits.test.js` \"buttons and fields pass Measurable on
 Also: `test/http/kits-by-kind.test.js` "headless Chrome measures speculative foldable device kit and surface kit" failed once in the full suite on the PL-087 merge (2026-12-05) and passed twice alone. Both overnight Chrome measurement flakes happen only under full-suite load.
 
 Also (2026-12-05): the PL-085 runner's first full suite had 3 headless-Chrome timeouts (~25 s) in `kits-by-kind`, `camera-cutouts` and `feature-devices` while another full suite ran in parallel; all passed alone and on rerun.
+
+Also (2026-12-05, PL-101 merge and PL-100 run): `component-kits` Measurable and `kits-by-kind` foldable tests failed together in one merge suite while the PL-100 runner ran its suite; `component-kits.test.js:252` timed out taking a headless-Chrome screenshot after 25 s in both of the PL-100 runner's full runs. All pass alone. The 25 s raster timeout should be bounded by load, not fixed.

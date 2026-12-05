@@ -32,7 +32,6 @@ Open work on the Playout web app.
 | [PL-053](work/PL-053/) | Layout on a phone | UI refactor | Open |
 | [PL-055](work/PL-055/) | Use Playout from an iPhone at home, away and offline | Enhancement | Open |
 | [PL-100](work/PL-100/) | A desktop settings save drops outside formatting edits | Bug | In progress |
-| [PL-101](work/PL-101/) | Read-only checks flag healthy item files | Bug | In progress |
 | [PL-102](work/PL-102/) | Desktop never shows repository backlog rows or their conflicts | Bug | Open |
 | [PL-103](work/PL-103/) | A row folder without item.md stays writable | Bug | Open |
 | [PL-104](work/PL-104/) | Record conflict messages use code wording | Bug | Open |
@@ -53,7 +52,7 @@ Open work on the Playout web app.
 | [PL-119](work/PL-119/) | Phone toasts and notes are half-width and can stack off screen | Bug | Open |
 | [PL-120](work/PL-120/) | Pin bubbles can run off the canvas or under headings | Bug | Open |
 | [PL-121](work/PL-121/) | Backlog sheet footer buttons are small and wrap on a phone | Bug | Open |
-| [PL-122](work/PL-122/) | More tests wait on fixed sleeps for file watchers | Bug | Open |
+| [PL-122](work/PL-122/) | More tests wait on fixed sleeps for file watchers | Bug | In progress |
 | [PL-123](work/PL-123/) | Gap children lose their parent reference on an engineering stop | Bug | Open |
 | [PL-124](work/PL-124/) | Serving the sample in place rewrites its files | Bug | Open |
 | [PL-125](work/PL-125/) | The opencode adapter's port can be taken before opencode starts | Bug | Open |
@@ -87,3 +86,4 @@ Open work on the Playout web app.
 | [PL-153](work/PL-153/) | Transaction recovery can still lose or overwrite edits after a crash | Bug | Open |
 | [PL-154](work/PL-154/) | Phone builds can't be seen or merged from the desktop, and finish as Done regardless | Bug | Open |
 | [PL-155](work/PL-155/) | Project setup can leave local.json without playout.json | Bug | Open |
+| [PL-156](work/PL-156/) | Image path checks disagree between the server and the repo checker | Bug | Open |
