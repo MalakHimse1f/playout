@@ -65,3 +65,4 @@ Open work on the Playout web app.
 | [PL-078](work/PL-078/) | HTTP tests fail when another Playout server is running | Bug | Open |
 | [PL-079](work/PL-079/) | Some Playbook problems point nowhere in the section | Bug | Open |
 | [PL-080](work/PL-080/) | New layout-check problems are matched by message text only | Bug | Open |
+| [PL-081](work/PL-081/) | A new slice still carries slice 1 labels and exceptions | Bug | Open |
