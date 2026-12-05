@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { projectId, registerHttpPackage, unregisterHttpPackage } from './http.js';
-import { fileRevision, listProjects, ownRevision, playoutHome, readProject } from './store.js';
+import { fileRevision, listProjects, ownRevision, playoutHome, readProject, seenOutside } from './store.js';
 import { lookForUpdates } from './updates.js';
 
 const SETTLE_MS = 250;     // changes this close together are told once
@@ -102,11 +102,11 @@ export function watchLive(helpers, { home = playoutHome(), settle = SETTLE_MS, r
     for (const [feature, files] of waiting.features) {
       // A job of this server tells its own changes when it ends; its writes in between are not news. A record.json or
       // log.jsonl this process did not write (an agent's edit, one by hand, an earlier line of the history changed
-      // with the record as it was) is told at once all the same.
-      const outside = ['record.json', 'log.jsonl'].some((name) => {
+      // with the record as it was, a line just before one of the job's own) is told at once all the same.
+      const outside = ['record.json', 'log.jsonl'].filter((name) => {
         const file = path.join(dir, '.playout', 'features', feature, name);
-        return files.has(name) && fileRevision(file) !== ownRevision(file);
-      });
+        return files.has(name) && (seenOutside(file) || fileRevision(file) !== ownRevision(file));
+      }).length > 0;
       if (helpers.runningOf({ project, feature }).length && !outside) continue;
       try {
         // The log's last line names who changed it, when it was written with this change.

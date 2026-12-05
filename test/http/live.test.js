@@ -152,6 +152,43 @@ test('an outside edit to an earlier line of the history is told, though record.j
   assert.ok(fs.readFileSync(path.join(dir, '.playout', 'features', id, 'record.json')).equals(record));
 });
 
+test('an outside log line right before the job\'s own append is told at once, and the job\'s next append is not (PL-111)', async (t) => {
+  const { dir, id } = await makeFeature(t);
+  addProject(dir);
+  const told = [];
+  const heard = new Map();
+  const watch = (where, _options, onChange) => {
+    heard.set(where, onChange);
+    return { on() {}, close() {} };
+  };
+  const helpers = { announce: (...args) => told.push(args), tell() {}, runningOf: () => [{ id: 'job' }] };
+  const live = watchLive(helpers, { watch, settle: 10, retry: 60_000 });
+  t.after(() => live.stop());
+  const changed = (...files) => files.forEach((file) => heard.get(path.join(dir, '.playout'))('change', `features/${id}/${file}`));
+  const log = path.join(dir, '.playout', 'features', id, 'log.jsonl');
+  const entry = () => ({ at: new Date().toISOString(), by: 'playout', op: 'rename', args: {} });
+
+  // The job saves: not news until it ends.
+  saveRecord(dir, { ...readRecord(dir, id), title: 'Saved by the job' }, entry());
+  changed('record.json', 'log.jsonl');
+  live.flush();
+  assert.equal(told.length, 0);
+
+  // An agent appends a line, and the job appends its own right after, before the watcher looks.
+  fs.appendFileSync(log, `${JSON.stringify({ at: new Date().toISOString(), by: 'agent', op: 'note', args: {} })}\n`);
+  saveRecord(dir, { ...readRecord(dir, id), title: 'Saved by the job again' }, entry());
+  changed('log.jsonl', 'record.json');
+  live.flush();
+  assert.equal(told.length, 1, 'the outside line is told while the job runs');
+  assert.equal(told[0][4].force, true);
+
+  // Once told, the job's own appends are not news again.
+  saveRecord(dir, { ...readRecord(dir, id), title: 'Saved by the job a third time' }, entry());
+  changed('record.json', 'log.jsonl');
+  live.flush();
+  assert.equal(told.length, 1);
+});
+
 test('an earlier history line edited on disk reaches the open feature page (PL-060)', async (t) => {
   const { server, p, f, dir, base } = await world(t, { ready: true, deps: { packages } });
   const stream = listen(t, server, `?project=${p}&feature=${f}`);
