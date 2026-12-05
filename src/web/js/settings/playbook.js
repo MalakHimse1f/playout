@@ -21,7 +21,6 @@ import {
   playbookReadyChecks,
   slotAnswerKey,
   renderMappedOutputsMarkdown,
-  validatePlaybook,
 } from '/core/playbook-policy.js';
 import { api, newRequestId, registerApi } from '../api.js';
 import { disclosure, picker } from '../controls.js';
@@ -30,7 +29,7 @@ import { actions, getState, registerDeriveSelector } from '../state.js';
 import { dialog, h, icon, relTime, toast } from '../ui.js';
 import { STEP_NAME, departureState, roleName } from './departures.js';
 import { flagName, isOwnTemplate, joinWords, templateName } from '../steps/common.js';
-import { FACT_KINDS, GUARANTEES, REQUIRED_STATES, SIGNOFF, STEPS } from './model.js';
+import { FACT_KINDS, GUARANTEES, REQUIRED_STATES, SIGNOFF, STEPS, playbookProblems } from './model.js';
 import { chips, copyText, note, reflect, repaint, row, sectionBox, stepper, toggle } from './parts.js';
 import { featureRecords, simulateLocalTrial } from './records.js';
 import { isMissing, missingTemplate, templateCards } from './templates.js';
@@ -1155,12 +1154,10 @@ export function playbookSection(ctx) {
     if (!project?.id) return;
     const ro = ctx.readOnly();
     const diffParts = changedPlaybookParts(project.settings, draft().now);
-    const val = validatePlaybook(pb());
-    // What holds the playbook back, each marked where it is shown. Messages that name the same part are said once.
-    const blockKey = (path) => String(path).replace(/\[.*$/, '').split('.').slice(0, 2).join('.');
-    const blocks = val.ok || ro ? [] : [...new Map(val.errors.map((e) => [e.msg, { key: blockKey(e.path), text: e.msg }])).values()];
+    // What holds the playbook back, each marked where it is shown.
+    const blocks = ro ? [] : playbookProblems(pb()).map((p) => ({ key: p.field, text: p.text }));
     markBlocking(body, blocks.map((b) => b.key), (key) => key.startsWith('playbook.'));
-    const waits = { ready: () => val.ok, missing: () => blocks.map((b) => ({ el: body.querySelector(`[data-block="${CSS.escape(b.key)}"]`), fixed: () => validatePlaybook(pb()).ok })) };
+    const waits = { ready: () => !blocks.length, missing: () => blocks.map((b) => ({ el: body.querySelector(`[data-block="${CSS.escape(b.key)}"]`), fixed: () => !playbookProblems(pb()).length })) };
 
     const savePlaybookDirect = async () => {
       try {
