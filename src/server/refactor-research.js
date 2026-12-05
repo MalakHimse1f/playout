@@ -30,7 +30,7 @@ import { checkMobbin, searchMobbin } from './mobbin.js';
 import { createFeature } from './pipeline.js';
 import { block, guide, steering } from './prompt.js';
 import { askForShape, emit, now, recordRun, routeFor, summary, useCore } from './stage.js';
-import { readRefactorRun, refactorFolder, runFile } from './refactor-run.js';
+import { readRefactorRun, refactorFolder, refactorFolderProblem, runFile, writeOwnFile } from './refactor-run.js';
 import { readJson, writeFileAtomic, writeJson } from './store.js';
 
 export { readRefactorRun, refactorFolder };
@@ -78,6 +78,9 @@ export async function runRefactorResearch(ctx) {
   const started = Date.now();
   const dir = refactorFolder(ctx.projectDir, ctx.featureId);
   const imagesDir = path.join(dir, 'images');
+  // Nothing is written, or cleaned up, through a link out of the feature's folder.
+  const folderProblem = refactorFolderProblem(ctx.projectDir, ctx.featureId);
+  if (folderProblem) return { ok: false, result: { state: 'failed' }, error: folderProblem };
   const run = readJson(path.join(dir, 'run.json'), null);
   if (!run) throw new Error('This feature has no refactor to research.');
   const about = run.about;
@@ -227,7 +230,7 @@ export async function runRefactorResearch(ctx) {
     const collected = await pool(apps.map((app) => app.steps.slice(0, IMAGES_PER_APP).map((step, i) => ({ app, step, i }))).flat(), 6, async ({ app, step, i }) => {
       const url = appAddress(step.image);
       const got = url && (await download(url.href, `${slugOf(app.name, 'app')}-${i + 1}`, { fetch: fetcher, signal: ctx.signal }));
-      if (got) { fs.mkdirSync(imagesDir, { recursive: true }); fs.writeFileSync(path.join(imagesDir, got.name), got.bytes); }
+      if (got) { fs.mkdirSync(imagesDir, { recursive: true }); writeOwnFile(path.join(imagesDir, got.name), got.bytes); }
       return { app: app.name, i, image: got ? `images/${got.name}` : null };
     });
     const imageOf = (name, i) => collected.find((c) => c.app === name && c.i === i)?.image ?? null;
@@ -346,6 +349,8 @@ export const refactorResearchPackage = {
         const dir = helpers.projectDirOf(params.p);
         const f = helpers.featureOf(dir, params.f);
         const file = runFile(dir, f);
+        const folderProblem = refactorFolderProblem(dir, f);
+        if (folderProblem) throw helpers.conflict(folderProblem);
         const run = readJson(file, null);
         if (!run) throw helpers.missing('This feature has no refactor.');
         if (!['new', 'waiting'].includes(run.state)) throw helpers.conflict('Screens are added before research starts.');
@@ -358,7 +363,7 @@ export const refactorResearchPackage = {
         const name = `yours-upload-${n}.${kind}`;
         const images = path.join(refactorFolder(dir, f), 'images');
         fs.mkdirSync(images, { recursive: true });
-        fs.writeFileSync(path.join(images, name), bytes);
+        writeOwnFile(path.join(images, name), bytes);
         const title = typeof body.name === 'string' && body.name.trim() ? body.name.trim().replace(/\.(png|jpe?g)$/i, '').slice(0, 80) : `Screen ${n}`;
         run.uploads = [...(run.uploads ?? []), { id: `upload-${n}`, title, file: name }];
         writeJson(file, run);
@@ -374,6 +379,8 @@ export const refactorResearchPackage = {
         const dir = helpers.projectDirOf(params.p);
         const f = helpers.featureOf(dir, params.f);
         if (body.choice != null && !['recheck', 'web'].includes(body.choice)) throw helpers.bad('"choice" is "recheck" or "web".');
+        const folderProblem = refactorFolderProblem(dir, f);
+        if (folderProblem) throw helpers.conflict(folderProblem);
         const run = readJson(runFile(dir, f), null);
         if (run && !run.app && !(run.uploads ?? []).length) throw helpers.bad('Give the address of your running app or upload screenshots of it first.');
         return checkThenStart(request, helpers, { dir, p: params.p, f }, body.choice);

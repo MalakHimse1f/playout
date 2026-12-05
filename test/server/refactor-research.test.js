@@ -9,6 +9,7 @@ import { boardOf, compareProblems, refactorBrief } from '../../src/core/refactor
 import { checkMobbin, searchMobbin } from '../../src/server/mobbin.js';
 import { imageKind, refactorFolder, runRefactorResearch } from '../../src/server/refactor-research.js';
 import { appAddress } from '../../src/server/capture.js';
+import { readBoard } from '../../src/server/refactor.js';
 import { makeFeature } from './helpers.js';
 import { PNG, TOKEN, capturePlan, compared, conventions, examples, fakeCapture, fakeMobbin } from './refactor-fakes.js';
 
@@ -110,7 +111,12 @@ async function refactorFeature(t, { script, run, mode = 'connected' }) {
 test('refactor research captures your screens, finds flows and examples in parallel, compares and writes the board', async (t) => {
   let active = 0;
   let most = 0;
-  const parallel = (value) => async () => { active++; most = Math.max(most, active); await new Promise((r) => setTimeout(r, 30)); active--; return value; };
+  // Each worker holds on until the other has started (or 5 s pass), so a busy machine cannot make them look sequential.
+  const parallel = (value) => async () => {
+    active++; most = Math.max(most, active);
+    for (const until = Date.now() + 5000; active < 2 && most < 2 && Date.now() < until;) await new Promise((r) => setTimeout(r, 10));
+    active--; return value;
+  };
   let base;
   const script = { capture: capturePlan, examples: (opts) => parallel(examples(base))(opts), conventions: parallel(conventions), compare: compared() };
   const f = await refactorFeature(t, { script });
@@ -155,6 +161,11 @@ test('refactor research captures your screens, finds flows and examples in paral
   for (const card of board.cards.filter((c) => c.kind === 'image' && c.image)) assert.ok(fs.existsSync(path.join(f.folder, card.image)), `${card.image} is on disk`);
   const sticky = board.cards.find((c) => c.label === 'Breaks convention');
   assert.ok(board.arrows.some((a) => a.from === sticky.id && a.to.card === 'yours-signup'));
+
+  // The refactor board (PL-197) reads all of it: no group, card, image or arrow is dropped.
+  const read = readBoard(f.dir, f.id);
+  assert.deepEqual([read.groups.length, read.cards.length, read.arrows.length], [board.groups.length, board.cards.length, board.arrows.length]);
+  assert.deepEqual(read.cards.filter((c) => c.kind === 'image').map((c) => c.image), board.cards.filter((c) => c.kind === 'image').map((c) => c.image?.replace('images/', '') ?? null));
 });
 
 test('without Mobbin access the run uses web sources only and never calls Mobbin', async (t) => {
@@ -211,4 +222,39 @@ test('the capture opens the app headless, follows the plan by selector and by te
   });
   assert.deepEqual(shots.map((s) => [s.id, Boolean(s.file), s.error ?? null]), [['welcome', true, null], ['email', true, null], ['blank', false, 'the page showed nothing'], ['away', false, 'stays on the app\'s own address']]);
   assert.equal(imageKind(fs.readFileSync(shots[1].file)), 'png');
+});
+
+test('a refactor folder whose images/ is a link out of the feature is refused, and nothing outside is touched', async (t) => {
+  let base;
+  const script = { capture: capturePlan, examples: () => examples(base), conventions, compare: compared() };
+  const f = await refactorFeature(t, { script });
+  base = f.mobbin.base;
+  const outside = fs.mkdtempSync(path.join((await import('node:os')).tmpdir(), 'playout-outside-'));
+  t.after(() => fs.rmSync(outside, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(outside, 'keep.png'), PNG);
+  const images = path.join(f.folder, 'images');
+  fs.rmSync(images, { recursive: true, force: true });
+  fs.symlinkSync(outside, images, 'junction');
+  const result = await runRefactorResearch(f.ctx);
+  assert.equal(result.ok, false);
+  assert.match(result.error, /link/);
+  assert.deepEqual(fs.readdirSync(outside), ['keep.png'], 'the outside folder is unchanged');
+  assert.equal(f.capture.calls.length, 0, 'nothing is captured into it');
+});
+
+test('an image file that is a link (symbolic or hard) is replaced, never written through', async (t) => {
+  const { writeOwnFile } = await import('../../src/server/refactor-run.js');
+  const outside = fs.mkdtempSync(path.join((await import('node:os')).tmpdir(), 'playout-outside-'));
+  t.after(() => fs.rmSync(outside, { recursive: true, force: true }));
+  const target = path.join(outside, 'secret.txt');
+  fs.writeFileSync(target, 'keep');
+  const folder = path.join(outside, 'images');
+  fs.mkdirSync(folder);
+  const link = path.join(folder, 'yours-welcome.png');
+  // A symbolic link needs a privilege Windows often withholds; a hard link to the same file shows the same thing.
+  try { fs.symlinkSync(target, link, 'file'); } catch { fs.linkSync(target, link); }
+  writeOwnFile(link, PNG);
+  assert.equal(fs.readFileSync(target, 'utf8'), 'keep');
+  assert.ok(!fs.lstatSync(link).isSymbolicLink());
+  assert.deepEqual(fs.readFileSync(link), PNG);
 });

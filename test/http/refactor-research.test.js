@@ -5,18 +5,18 @@ import { test } from 'node:test';
 
 import { refactorResearchPackage } from '../../src/server/refactor-research.js';
 import { PNG, capturePlan, compared, conventions, examples, fakeCapture } from '../server/refactor-fakes.js';
-import { call, finished, world } from './helpers.test.js';
+import { VISITOR_ADDRESS, call, finished, join, world } from './helpers.test.js';
 
 const post = (server, url, body = {}) => call(server, 'POST', url, { body });
 const CODE = { 'web/app.js': 'export const onboarding = ["welcome", "signup"];\n' };
 
-async function refactorWorld(t, { files = CODE, access } = {}) {
+async function refactorWorld(t, { files = CODE, access, share = false } = {}) {
   const checks = [];
   const web = compared(['upload-1']);
   web.patterns[0].apps = ['Duolingo', 'Calm'];
   const capture = fakeCapture();
   const w = await world(t, {
-    files,
+    files, share,
     script: { capture: capturePlan, examples: examples('https://example.invalid'), conventions, compare: web },
     deps: {
       packages: [refactorResearchPackage],
@@ -100,4 +100,39 @@ test('Refactor UI/UX needs a project with code, a feature name and a known libra
   assert.equal((await post(coded.server, `/api/projects/${coded.p}/refactors`, { about: ' ', library: 'web' })).status, 400);
   assert.equal((await post(coded.server, `/api/projects/${coded.p}/refactors`, { about: 'onboarding', library: 'dribbble' })).status, 400);
   assert.equal((await post(coded.server, `/api/projects/${coded.p}/refactors`, { about: 'onboarding', library: 'web', app: 'file:///etc' })).status, 400);
+});
+
+test('uploads and research refuse a refactor folder that is a link out of the feature', async (t) => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { refactorFolder } = await import('../../src/server/refactor-run.js');
+  const { server, p, dir } = await refactorWorld(t);
+  const made = await post(server, `/api/projects/${p}/refactors`, { about: 'onboarding', library: 'web' });
+  const f = made.json.record.id;
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'playout-outside-'));
+  t.after(() => fs.rmSync(outside, { recursive: true, force: true }));
+  const folder = refactorFolder(dir, f);
+  fs.cpSync(folder, outside, { recursive: true });
+  fs.rmSync(folder, { recursive: true, force: true });
+  fs.symlinkSync(outside, folder, 'junction');
+  const before = fs.readdirSync(outside).sort();
+  const up = await post(server, `/api/projects/${p}/features/${f}/refactor/uploads`, { name: 'Welcome.png', data: PNG.toString('base64') });
+  assert.equal(up.status, 409, up.text);
+  assert.match(up.json.error, /link/);
+  const started = await post(server, `/api/projects/${p}/features/${f}/refactor/start`, { choice: 'web' });
+  assert.equal(started.status, 409, started.text);
+  assert.deepEqual(fs.readdirSync(outside).sort(), before, 'nothing was written outside');
+});
+
+test('a visitor cannot start or change a refactor', async (t) => {
+  const { server, p } = await refactorWorld(t, { share: true });
+  const made = await post(server, `/api/projects/${p}/refactors`, { about: 'onboarding', library: 'web' });
+  const base = `/api/projects/${p}/features/${made.json.record.id}/refactor`;
+  const cookie = await join(server);
+  for (const [url, body] of [[`/api/projects/${p}/refactors`, { about: 'x', library: 'web' }], [`${base}/uploads`, { name: 'a.png', data: PNG.toString('base64') }], [`${base}/start`, { choice: 'web' }]]) {
+    const r = await call(server, 'POST', url, { body, remote: VISITOR_ADDRESS, cookie });
+    assert.equal(r.status, 403, `${url}: ${r.text}`);
+  }
+  assert.equal((await call(server, 'GET', `${base}/run`, { remote: VISITOR_ADDRESS, cookie })).status, 200, 'a visitor may watch');
 });

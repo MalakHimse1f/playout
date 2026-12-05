@@ -8,10 +8,12 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { findBrowser } from './raster.js';
+import { writeOwnFile } from './refactor-run.js';
 
 const START_MS = 15_000;
 const LOAD_MS = 12_000;
 const SETTLE_MS = 600;
+const CALL_MS = 20_000; // one DevTools call: a page that hangs (a script in a loop) never holds the capture longer
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** The address as the capture may open it: http or https only. Null otherwise. */
@@ -44,8 +46,15 @@ async function connect(port) {
   const ws = new WebSocket(page.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = () => reject(new Error('Could not reach the browser.')); });
   let next = 1;
+  let closed = null;
   const waiting = new Map();
   const listeners = new Set();
+  // The browser gone (Stop ended it, or it crashed): every call still waiting ends now instead of never.
+  ws.onclose = () => {
+    closed = new Error('The browser closed.');
+    for (const { reject } of waiting.values()) reject(closed);
+    waiting.clear();
+  };
   ws.onmessage = (event) => {
     const msg = JSON.parse(String(event.data));
     if (msg.id && waiting.has(msg.id)) {
@@ -55,23 +64,27 @@ async function connect(port) {
     } else if (msg.method) for (const fn of listeners) fn(msg);
   };
   const send = (method, params = {}) => new Promise((resolve, reject) => {
+    if (closed) return reject(closed);
     const id = next++;
-    waiting.set(id, { resolve, reject });
+    const timer = setTimeout(() => { waiting.delete(id); reject(new Error(`the page did not answer (${method})`)); }, CALL_MS);
+    const settle = (fn) => (value) => { clearTimeout(timer); fn(value); };
+    waiting.set(id, { resolve: settle(resolve), reject: settle(reject) });
     ws.send(JSON.stringify({ id, method, params }));
   });
+  const on = (method, fn) => listeners.add((msg) => { if (msg.method === method) fn(msg.params); });
   const once = (method, ms) => new Promise((resolve) => {
     const timer = setTimeout(() => { listeners.delete(fn); resolve(false); }, ms);
     const fn = (msg) => { if (msg.method === method) { clearTimeout(timer); listeners.delete(fn); resolve(true); } };
     listeners.add(fn);
   });
-  return { send, once, close: () => ws.close() };
+  return { send, once, on, close: () => ws.close() };
 }
 
 /** Browser.close over the browser's own DevTools connection. */
 async function closeBrowser(port) {
-  const { webSocketDebuggerUrl } = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
+  const { webSocketDebuggerUrl } = await (await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(3000) })).json();
   const ws = new WebSocket(webSocketDebuggerUrl);
-  await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
+  await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; setTimeout(() => reject(new Error('no answer')), 3000); });
   ws.send(JSON.stringify({ id: 1, method: 'Browser.close' }));
 }
 
@@ -132,6 +145,23 @@ export async function captureApp({ base, plan, outDir, onState, signal, browser 
     page = await connect(port);
     const { w, h } = plan.viewport;
     await page.send('Page.enable');
+    // The capture stays on the app's own address: the page's own navigations elsewhere (a link, a redirect, a script)
+    // are refused before they are sent, so no other site is opened, shown, clicked or typed into.
+    const { frameTree } = await page.send('Page.getFrameTree');
+    const left = [];
+    page.on('Fetch.requestPaused', ({ requestId, request, frameId }) => {
+      let origin = null;
+      try { origin = new URL(request.url).origin; } catch { /* not a web address */ }
+      if (frameId === frameTree.frame.id && origin !== start.origin) {
+        left.push(origin && origin !== 'null' ? origin : request.url.slice(0, 60));
+        page.send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' }).catch(() => {});
+      } else page.send('Fetch.continueRequest', { requestId }).catch(() => {});
+    });
+    await page.send('Fetch.enable', { patterns: [{ urlPattern: '*', resourceType: 'Document', requestStage: 'Request' }] });
+    const onApp = async () => {
+      const { result } = await page.send('Runtime.evaluate', { expression: 'location.origin', returnByValue: true });
+      if (result?.value !== start.origin) throw new Error(`left the app's address${left.length ? ` for ${left.at(-1)}` : ''}`);
+    };
     await page.send('Emulation.setDeviceMetricsOverride', { width: Math.round(w), height: Math.round(h), deviceScaleFactor: w < 700 ? 2 : 1, mobile: w < 700 });
     const go = async (url) => {
       const loaded = page.once('Page.loadEventFired', LOAD_MS);
@@ -144,22 +174,26 @@ export async function captureApp({ base, plan, outDir, onState, signal, browser 
     for (const [i, state] of plan.states.entries()) {
       if (signal?.aborted) break;
       onState?.(state, i);
+      left.length = 0;
       try {
         if (state.path) {
           const url = new URL(state.path, start);
           if (url.origin !== start.origin) throw new Error('stays on the app\'s own address');
           await go(url.href);
         }
-        for (const action of state.actions ?? []) await act(page, action);
+        for (const action of state.actions ?? []) { await onApp(); await act(page, action); }
+        await onApp();
         // A page that shows nothing (a script that did not load, a blank route) is a miss, not a screen to compare.
         const { result: shows } = await page.send('Runtime.evaluate', { returnByValue: true, expression: '(document.body?.innerText ?? "").trim().length + document.querySelectorAll("img,svg,canvas,video").length' });
         if (!shows?.value) throw new Error('the page showed nothing');
         const { data } = await page.send('Page.captureScreenshot', { format: 'png' });
         const file = path.join(outDir, `yours-${state.id}.png`);
-        fs.writeFileSync(file, Buffer.from(data, 'base64'));
+        writeOwnFile(file, Buffer.from(data, 'base64'));
         shots.push({ id: state.id, title: state.title, file });
       } catch (error) {
         shots.push({ id: state.id, title: state.title, error: error.message });
+        // Off the app (or on the error page of a refused address): the next state starts from the app again.
+        if (!signal?.aborted && /app's address/.test(error.message)) await go(start.href).catch(() => {});
       }
     }
     return shots;
