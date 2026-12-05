@@ -358,6 +358,8 @@ function sectionsOf(lines) {
   return heads.map((h, i) => ({ ...h, from: h.line + 1, to: heads[i + 1]?.line ?? lines.length }));
 }
 
+const BLANK_EDGE = /^[ \t]*(?:\r\n|\n|\r)|(?:\r\n|\n|\r)[ \t]*$/;
+
 /**
  * Reads the `## Answer` body: { choice, own, decided, note, unknown: string[] }. `own` is the Own answer text
  * exactly as stored: its lines without their four-space indent, blank lines kept, never trimmed or wrapped.
@@ -370,15 +372,18 @@ export function parseAnswer(bodyLines, breaks = []) {
     if ((m = /^Choice: (.*)$/.exec(line)) && answer.choice === null) answer.choice = m[1];
     else if (/^Own answer:[ \t]*$/.test(line) && answer.own === null) {
       const body = [];
+      const indented = [];
       let j = i + 1;
       for (; j < bodyLines.length; j++) {
         const next = bodyLines[j];
         if (next.startsWith('    ')) body.push(next.slice(4));
         else if (/^[ \t]*$/.test(next)) body.push('');
         else break;
+        indented.push(next.startsWith('    '));
       }
-      // Blank lines after the text separate it from the next field: they are layout, not words.
-      while (body.length && body.at(-1) === '') { body.pop(); }
+      // Blank lines after the text that are not indented separate it from the next field: they are layout, not
+      // words. An indented blank line is part of the words and is kept (parseDecision shows it as a problem).
+      while (body.length && !indented.at(-1)) { body.pop(); indented.pop(); }
       // Each line break inside the words is the one written (section 3.1: read back byte for byte).
       answer.own = body.map((line, k) => (k ? (breaks[i + k] || '\n') : '') + line).join('');
       i = j - 1;
@@ -449,7 +454,10 @@ export function parseDecision(text, name = '', { customAnswers = false } = {}) {
     if (answer.choice && answer.decided) {
       if (answer.choice === 'Other') {
         if (answer.note !== null) problems.push('a custom answer has no "Note:" line: the words say it all');
-        if (answer.own !== null && answer.own.trim()) outcome = 'own';
+        // Own words never start or end with an empty line (the writer refuses them, section 3.1): such a file is
+        // read as written and shown, never trimmed.
+        if (answer.own !== null && answer.own.trim() && BLANK_EDGE.test(answer.own)) problems.push('the Own answer starts or ends with an empty line');
+        else if (answer.own !== null && answer.own.trim()) outcome = 'own';
         else if (customAnswers) problems.push('Choice Other needs "Own answer:" then a body indented four spaces');
         else outcome = 'unrecognized';
       } else if (letters.includes(answer.choice)) outcome = 'option';

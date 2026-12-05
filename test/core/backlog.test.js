@@ -108,6 +108,21 @@ test('own answers are stored and read back exactly: a lone B, several lines, a l
   assert.throws(() => answerDecision(decision(), { choice: 'Other', own: 'B', note: 'x', date: '2026-12-04' }, { customAnswers: true }), BacklogRefused);
 });
 
+test('one rule for blank edges in own answers: a file whose words start or end with an empty line is read as written and shown, never trimmed', () => {
+  const answered = (own) => decision(`\nChoice: Other\nOwn answer:\n${own}Decided: 2026-12-04\n`);
+  for (const [own, words] of [['    Keep it.\n    \n', 'Keep it.\n'], ['    Keep it.\n      \n', 'Keep it.\n  '], ['\n    Keep it.\n', '\nKeep it.'], ['    \n    Keep it.\n', '\nKeep it.']]) {
+    const read = parseDecision(answered(own), 'D-01.md', { customAnswers: true });
+    assert.equal(read.answer.own, words, 'kept as written');
+    assert.equal(read.outcome, 'invalid', JSON.stringify(own));
+    assert.ok(read.problems.includes('the Own answer starts or ends with an empty line'), read.problems.join('; '));
+  }
+  // A blank line that is not indented, between the words and the next field, is layout.
+  const layout = parseDecision(answered('    Keep it.\n\n'), 'D-01.md', { customAnswers: true });
+  assert.equal(layout.outcome, 'own');
+  assert.equal(layout.answer.own, 'Keep it.');
+  assert.throws(() => answerDecision(decision(), { choice: 'Other', own: 'Keep it.\n  ', date: '2026-12-04' }, { customAnswers: true }), BacklogRefused, 'the writer refuses the same edge');
+});
+
 test('a letter answer with a note, which keeps any punctuation, an em dash included, with or without custom answers', () => {
   const text = answerDecision(decision(), { choice: 'A', note: 'Update line must say how many entries changed.', date: '2026-12-04' });
   assert.match(text, /## Answer\n\nChoice: A\nDecided: 2026-12-04\nNote: Update line must say how many entries changed\.\n$/);
