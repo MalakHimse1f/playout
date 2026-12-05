@@ -12,8 +12,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { registerHttpPackage } from './http.js';
+import { autopilotDir } from './autopilot.js';
 import { machineFolders } from './mask.js';
-import { featureDir } from './store.js';
 
 const N = /^[1-9]\d?$/;
 const SCREEN = /^[a-z0-9][a-z0-9-]*$/i;
@@ -30,7 +30,6 @@ function inside(base, file) {
 const readText = (base, file) => { const real = inside(base, file); try { return real && fs.readFileSync(real, 'utf8'); } catch { return null; } };
 const readJson = (base, file) => { try { return JSON.parse(readText(base, file)); } catch { return null; } };
 
-export const autopilotDir = (dir, id) => path.join(featureDir(dir, id), 'autopilot');
 
 /** The screen file a concept names, kept inside its screens/ folder. Null when the screen is not listed. */
 function screenFile(conceptDir, concept, screenId) {

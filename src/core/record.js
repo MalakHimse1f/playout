@@ -1556,13 +1556,13 @@ export function changeDiscovery(record, value, who, canExplore) {
   });
 }
 
-export function changeConcept(record, [depth, market, primary, expanded], who, project) {
+export function changeConcept(record, [depth, market, primary, expanded, autopilot = conceptOf(record)?.autopilot ?? false], who, project) {
   requireSeat(who, ['product'], 'Product sets how to explore a concept.');
   if (!conceptOf(record) || record.handoff) refuse('This brief cannot change its concept settings.');
-  return operate(record, who, 'change-concept', { depth, market, primary, expanded }, (next) => {
+  return operate(record, who, 'change-concept', { depth, market, primary, expanded, autopilot }, (next) => {
     const before = next.brief.concept;
     if (next.stage.decisions && !next.conceptDecisionsFor) next.conceptDecisionsFor = conceptInputs(next);
-    next.brief.concept = checkConcept({ depth, market, primary, expanded }, featureTargetStates(record, project, effects));
+    next.brief.concept = checkConcept({ depth, market, primary, expanded, autopilot }, featureTargetStates(record, project, effects));
     if (next.stage.layout && (before.primary !== primary || before.expanded !== expanded || before.depth !== depth || before.market !== market)) {
       next.layoutFor = 'concept-settings-changed';
     }
@@ -1571,12 +1571,13 @@ export function changeConcept(record, [depth, market, primary, expanded], who, p
 }
 
 export function checkConcept(concept, states) {
-  const { depth, market, primary, expanded = false } = concept ?? {};
-  if (!CONCEPT_DEPTHS.some(({ id }) => id === depth) || typeof market !== 'boolean' || typeof expanded !== 'boolean') {
+  const { depth, market, primary, expanded = false, autopilot = false } = concept ?? {};
+  if (!CONCEPT_DEPTHS.some(({ id }) => id === depth) || typeof market !== 'boolean' || typeof expanded !== 'boolean' || typeof autopilot !== 'boolean') {
     refuse('Choose a concept depth, whether to research the market, and the first device state.');
   }
   if (!states.some(({ target, state }) => `${target}/${state}` === primary)) refuse('The first device state must be one of the project targets.');
-  return { depth, market, primary, expanded };
+  // `autopilot`: the person chose "Let the agent run it" (PL-181). Left out when off, so older records read the same.
+  return { depth, market, primary, expanded, ...(autopilot ? { autopilot } : {}) };
 }
 
 // Drops choices that the choices before them rule out, and cuts that no longer hold. Returns the undone decisions.
