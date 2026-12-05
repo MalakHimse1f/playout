@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { createFeature, priceOwnFirst, runPipeline } from '../../src/server/pipeline.js';
-import { confirmFact, groundCurrent, readyCheck, setTargets } from '../../src/core/record.js';
+import { confirmFact, groundCurrent, readyCheck, setTargets, unestimated, writeOwn } from '../../src/core/record.js';
 import { openContext, update } from '../../src/server/stage.js';
 import { fakeAgent, fakeSheets, outputs, projectFiles, tempDir, useHome, write } from './helpers.js';
 
@@ -87,4 +87,26 @@ test('a run of later stages redoes out-of-date ground first', async (t) => {
   assert.equal(agent.calls.length, before, 'a run that waits for people runs nothing, ground neither');
   await runPipeline(ctx, { from: 'decisions', to: 'decisions', auto: true });
   assert.deepEqual(agent.calls.slice(before).map((c) => c.stage), ['ground', 'decisions']);
+});
+
+// PL-116: a range prices answers in own words only after it is not waiting for people and ground is current again.
+test('a range waits before pricing, then redoes out-of-date ground before it prices answers in own words', async (t) => {
+  const { ctx, agent } = await grounded(t);
+  assert.equal((await runPipeline(ctx, { from: 'decisions', to: 'decisions', auto: true })).ok, true);
+  update(ctx, (record) => setTargets(record, ['iphone'], who, ctx.project.settings));
+  update(ctx, (record) => writeOwn(record, 'frequency', 'Count a week as kept when four days are done.', '', who));
+  update(ctx, (record) => {
+    const { history, ...choices } = record.choices;
+    return { ...record, choices };
+  });
+  assert.equal(groundCurrent(ctx.record, ctx.project.settings), false);
+  assert.equal(unestimated(ctx.record).length, 1);
+
+  const before = agent.calls.length;
+  assert.equal((await runPipeline(ctx, { from: 'layout', to: 'layout' })).waiting.stage, 'layout');
+  assert.equal(agent.calls.length, before, 'a run that waits for people prices nothing and runs no ground');
+
+  const result = await runPipeline(ctx, { from: 'layout', to: 'layout', auto: true });
+  assert.equal(result.ok, true, JSON.stringify(result.stopped));
+  assert.deepEqual(agent.calls.slice(before).map((c) => c.stage), ['ground', 'estimate', 'layout']);
 });

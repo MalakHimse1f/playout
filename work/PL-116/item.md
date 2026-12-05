@@ -10,6 +10,8 @@ In a range run (src/server/pipeline.js:217) own-words answers are priced, an age
 
 Range and single runs redo out-of-date Ground before pricing, and only when not waiting for people; the Brief card shows out of date instead of done.
 
+Decided 2026-12-05 by the orchestrator for Lane (overnight run; Lane may change it): one shared step (ground again, then price) runs before every stage of a range, after the waiting check and before the --auto stand-in, and also before the stand-in answers the stage after a range's last one. A stage the playbook skips still gets that step when the run goes past it, since the stand-in may weigh the slice there. The Brief card gets its own "stale" look: dashed border, no tick.
+
 ## Definition of done
 
 ```gherkin

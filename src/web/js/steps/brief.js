@@ -36,6 +36,18 @@ const CARDS = {
   },
 };
 
+/** What a stage card shows: idle, waiting, running, done, failed, or stale (ground the targets put out of date). */
+export function stageState(stage, s) {
+  const job = s.job;
+  if (job && job.plan?.includes(stage) && (job.state === 'running' || job.state === 'failed' || job.state === 'stopped')) return job.stages?.[stage] ?? 'waiting';
+  if (stage === 'facts' && factsRetry(job, s.view?.record)) return 'failed';
+  // Ground the targets put out of date is not done: the next run reads the project again.
+  if (stage === 'ground' && s.view?.has.ground && s.view.groundCurrent === false) return 'stale';
+  if (s.view?.has[stage]) return 'done';
+  if (job?.state === 'done' && job.plan?.includes(stage)) return 'done';
+  return 'idle';
+}
+
 export default {
   id: 'brief',
   label: 'Brief',
@@ -88,15 +100,6 @@ export default {
         : ids
     );
 
-    function stageState(stage, s) {
-      const job = s.job;
-      if (job && job.plan?.includes(stage) && (job.state === 'running' || job.state === 'failed' || job.state === 'stopped')) return job.stages?.[stage] ?? 'waiting';
-      if (stage === 'facts' && factsRetry(job, s.view?.record)) return 'failed';
-      if (s.view?.has[stage]) return 'done';
-      if (job?.state === 'done' && job.plan?.includes(stage)) return 'done';
-      return 'idle';
-    }
-
     function paintRuns() {
       const s = state.get();
       const ids = stages();
@@ -118,7 +121,7 @@ export default {
         if (id === 'ground') el.querySelector('.rn-t').textContent = s.project?.canExplore && !conceptOf(s.view?.record) ? 'Read the project' : 'Prepare from the brief';
         const line =
           st === 'running' ? (s.job?.line || 'Starting') :
-          st === 'done' && id === 'ground' && s.view?.groundCurrent === false ? 'Out of date: the targets changed which kit builds this feature' :
+          st === 'stale' ? 'Out of date: the targets changed which kit builds this feature' :
           st === 'done' ? (s.view?.has[id] ? CARDS[id]?.done?.(s.view.record) : 'Done') :
           st === 'failed' ? ((s.job?.plan?.includes(id) ? s.job.error : s.view?.record?.runs?.findLast((run) => run.stage === id)?.errors?.at(-1)) || 'Stopped without saying why') :
           st === 'waiting' ? (s.job?.state === 'running' ? 'Waiting for the stage before' : 'Not run') :

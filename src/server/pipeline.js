@@ -196,11 +196,14 @@ async function groundAgain(ctx, core, stage, result) {
   return false;
 }
 
+/** Before any stage, once the run is not waiting for people: out-of-date ground run again, then answers in own words priced. */
+const groundThenPrice = async (ctx, core, stage, result) =>
+  await groundAgain(ctx, core, stage, result) && (!afterDecisions(stage) || await priceOwnAnswers(ctx, core, result));
+
 /** Before one stage run on its own, as runPipeline does: out-of-date ground run again, answers in own words priced. { ok, ran, error? } */
 export async function priceOwnFirst(ctx, stage) {
   const result = { ok: true, ran: [], stopped: null };
-  const core = await useCore(ctx);
-  if (await groundAgain(ctx, core, stage, result) && afterDecisions(stage)) await priceOwnAnswers(ctx, core, result);
+  await groundThenPrice(ctx, await useCore(ctx), stage, result);
   return { ok: result.ok, ran: result.ran, ...(result.stopped ? { error: result.stopped.why } : {}) };
 }
 
@@ -219,10 +222,9 @@ export async function runPipeline(ctx, { from, to, auto = false } = {}) {
   try {
     for (const stage of stages) {
       current = stage;
-      if (afterDecisions(stage) && !(await priceOwnAnswers(ctx, core, result))) break;
-      if (auto) standIn(ctx, core, stage);
-      if (STEP_OF[stage] && !effectiveSteps(ctx.record, ctx.project.settings).includes(STEP_OF[stage])) continue;
-      if (!auto || (stage === 'layout' && !core.conceptDecisionsCurrent(ctx.record))) {
+      // The stand-in's choices can change which steps the slice takes, so this is asked again after it.
+      const skipped = () => STEP_OF[stage] && !effectiveSteps(ctx.record, ctx.project.settings).includes(STEP_OF[stage]);
+      if (!skipped() && (!auto || (stage === 'layout' && !core.conceptDecisionsCurrent(ctx.record)))) {
         const why = waitingFor(ctx, core, stage);
         if (why) {
           result.waiting = { stage, why };
@@ -230,7 +232,10 @@ export async function runPipeline(ctx, { from, to, auto = false } = {}) {
           break;
         }
       }
-      if (!(await groundAgain(ctx, core, stage, result))) break;
+      // Priced before the stand-in cuts to the allowance, as a stage on its own is (priceOwnFirst).
+      if (!(await groundThenPrice(ctx, core, stage, result))) break;
+      if (auto) standIn(ctx, core, stage);
+      if (skipped()) continue;
       // An option of the decide round: Spec Kit's specify and clarify run first, and decisions is given what they wrote.
       if (stage === 'decisions' && routeFor(ctx, 'decisions').speckit && !readSpecKit(ctx.projectDir, ctx.featureId)) {
         const before = await runSpecKit(ctx);
@@ -252,7 +257,7 @@ export async function runPipeline(ctx, { from, to, auto = false } = {}) {
     // The last stage may be one the stand-in still has to answer.
     const done = result.ran.findLast((entry) => RECORD_STAGES.includes(entry.stage));
     const next = done && (RECORD_STAGES[RECORD_STAGES.indexOf(done.stage) + 1] ?? done.stage);
-    if (auto && result.ok && done && (!afterDecisions(next) || await priceOwnAnswers(ctx, core, result))) standIn(ctx, core, next);
+    if (auto && result.ok && done && await groundThenPrice(ctx, core, next, result)) standIn(ctx, core, next);
   } catch (error) {
     result.ok = false;
     result.stopped = { stage: current, why: error.message };

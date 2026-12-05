@@ -34,6 +34,7 @@
 .rn[data-s="running"] { border-color: var(--ink); box-shadow: var(--sh-lift); }
 .rn[data-s="done"] { border-color: var(--ink); }
 .rn[data-s="failed"] { border-color: var(--ink); border-style: dashed; }
+.rn[data-s="stale"] { border-color: var(--ink); border-style: dashed; }
 .rn-t { font-size: var(--fs-m); font-weight: 600; }
 .rn-ok { width: 16px; height: 16px; border-radius: 50%; background: var(--ink); display: grid; place-items: center; transform: scale(0); transition: transform var(--spring-d) var(--spring); }
 .rn-ok svg { width: 9px; height: 9px; }
