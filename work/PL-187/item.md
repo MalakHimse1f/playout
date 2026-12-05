@@ -38,6 +38,8 @@ The autopilot folder (shared by PL-181 to PL-187; PL-181 adds it to `docs/REPOSI
 
 Concept tab: **Make a backlog** button. Opens a sheet listing proposed items (title, type, screens covered) with checkboxes; Write backlog writes them and links to the Backlog step. See wireframe.html.
 
+Decided 2026-12-05 by the orchestrator for Lane (daytime run; Lane may change it): the button sits on the concepts canvas's tab bar beside Research and Answered for you, for the owner only, and acts on the concept shown. Every proposed item is an Enhancement in its full form (item.md with scenarios under Desired behavior and Definition of done, and a wireframe.html showing the covered screens as drawn with their data-el elements outlined), Queued, so it can start without being filled out. The proposal lives in the job (kept in memory; a server restart forgets it, and Make a backlog runs again). "Links to the Backlog step" is the toast's Open the backlog, which opens the project page's Backlog list where BACKLOG.md rows show; the feature's own Backlog step holds work orders, not BACKLOG.md rows. Before anything is written, each item.md is checked against the format with Playout's own readers (missingForm, its sections in order, every scenario read back from one gherkin block), and agent text cannot add a heading or a code fence. Playout never runs the project's own check (it runs only the commands the owner set in settings.checks); the owner can run theirs. A proposal is written once; pressing Write backlog again is refused. The agent's route is the project's plan route.
+
 ## Definition of done
 
 ```gherkin
