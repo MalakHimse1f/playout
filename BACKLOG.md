@@ -42,12 +42,12 @@ Open work on the Playout web app.
 | [PL-025](work/PL-025/) | Show what each Decide option reuses or changes | Enhancement | Open |
 | [PL-026](work/PL-026/) | Compare alternative arrangements in Layout | Enhancement | Open |
 | [PL-027](work/PL-027/) | Offer deeper estimates based on repository evidence | Enhancement | Open |
-| [PL-028](work/PL-028/) | Fill in Outcomes from tracker and source-control evidence | Enhancement | Needs decision |
-| [PL-029](work/PL-029/) | Decide how build checks apply to multiple code folders | Enhancement | Needs decision |
-| [PL-030](work/PL-030/) | Decide where multi-folder profile exports belong | Enhancement | Needs decision |
-| [PL-031](work/PL-031/) | Decide how to handle wrong-line reports whose line moved | Enhancement | Needs decision |
-| [PL-032](work/PL-032/) | Apply the humanizer rules to agent-generated text | Enhancement | Needs decision |
-| [PL-033](work/PL-033/) | Decide how outside submissions reach another machine | Enhancement | Needs decision |
+| [PL-028](work/PL-028/) | Fill in Outcomes from tracker and source-control evidence | Enhancement | Open |
+| [PL-029](work/PL-029/) | Decide how build checks apply to multiple code folders | Enhancement | Open |
+| [PL-030](work/PL-030/) | Decide where multi-folder profile exports belong | Enhancement | Open |
+| [PL-031](work/PL-031/) | Decide how to handle wrong-line reports whose line moved | Enhancement | Open |
+| [PL-032](work/PL-032/) | Apply the humanizer rules to agent-generated text | Enhancement | Open |
+| [PL-033](work/PL-033/) | Decide how outside submissions reach another machine | Enhancement | Open |
 | [PL-034](work/PL-034/) | Verify parallel builders and stop recovery with real agents | Enhancement | Open |
 | [PL-035](work/PL-035/) | Verify a full automatic fix and re-review with real agents | Enhancement | Open |
 | [PL-036](work/PL-036/) | Verify copied orders with a real outside agent | Enhancement | Open |
@@ -61,6 +61,7 @@ Open work on the Playout web app.
 | [PL-044](work/PL-044/) | Verify a real agent sees a corrected work order | Enhancement | Open |
 | [PL-045](work/PL-045/) | Compare editable Layout skills and tools for device-aware UX | Enhancement | Open |
 | [PL-046](work/PL-046/) | Guide visual direction for new and early apps | Enhancement | Open |
+| [PL-047](work/PL-047/) | Build in an isolated work tree and offer a safe merge back | Enhancement | Open |
 | [PL-049](work/PL-049/) | Agree one repository format shared with ShapeShiftr2 | Enhancement | In progress |
 | [PL-052](work/PL-052/) | Decide on a phone | UI refactor | Open |
 | [PL-053](work/PL-053/) | Layout on a phone | UI refactor | Open |

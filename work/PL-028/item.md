@@ -4,7 +4,9 @@ Enhancement
 
 ## Desired behavior
 
-Decision needed: Which tracker and source-control sources should Playout support first for these measures?
+Decided 2026-12-04 by the orchestrator for Lane (overnight run; Lane may change it): GitHub first, read through the gh command already signed in on this Mac: review wait from pull request times, merged slices from merged pull requests (local git merges as the fallback), bug causes from GitHub issues that link the slice. Spend comes from Playout's own run records. Other trackers come later.
+
+The question was: Which tracker and source-control sources should Playout support first for these measures?
 
 ```gherkin
 Scenario: Read delivery outcomes

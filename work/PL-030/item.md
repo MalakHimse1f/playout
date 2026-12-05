@@ -4,7 +4,9 @@ Enhancement
 
 ## Desired behavior
 
-Decision needed: Should the interface profile go to every code folder, selected folders, or only the first folder?
+Decided 2026-12-04 by the orchestrator for Lane (overnight run; Lane may change it): Only the primary code folder by default. The export dialog lists the other folders unticked, so the owner can add them, and the result lists every file written.
+
+The question was: Should the interface profile go to every code folder, selected folders, or only the first folder?
 
 ```gherkin
 Scenario: Export the shared profile

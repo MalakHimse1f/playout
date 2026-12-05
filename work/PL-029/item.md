@@ -4,7 +4,9 @@ Enhancement
 
 ## Desired behavior
 
-Decision needed: Should checks be assigned to named code folders, run in every changed folder, or stay in the first folder?
+Decided 2026-12-04 by the orchestrator for Lane (overnight run; Lane may change it): Each check belongs to a named code folder, and the first folder is the default, so existing projects behave as today. A build runs the checks of every folder it changed, and Build and Review name each check's folder and show changed folders with no checks as not covered.
+
+The question was: Should checks be assigned to named code folders, run in every changed folder, or stay in the first folder?
 
 ```gherkin
 Scenario: Build a change in another folder

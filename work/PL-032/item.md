@@ -4,7 +4,9 @@ Enhancement
 
 ## Desired behavior
 
-Decision needed: Which humanizer rules should Playout use as the source of truth?
+Decided 2026-12-04 by the orchestrator for Lane (overnight run; Lane may change it): Lane's humanizer skill is the source of truth. Playout keeps a copy of its rules in the repository (docs/HUMANIZER.md, refreshed from ~/.claude/skills/humanizer/SKILL.md by hand), and every agent prompt that writes text for people includes it. Quoted evidence and the user's own words are never rewritten.
+
+The question was: Which humanizer rules should Playout use as the source of truth?
 
 ```gherkin
 Scenario: Generate Playout content

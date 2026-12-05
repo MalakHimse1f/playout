@@ -4,7 +4,9 @@ Enhancement
 
 ## Desired behavior
 
-Decision needed: Should users on other machines keep sharing their report and update files themselves, or should Playout let them submit those directly?
+Decided 2026-12-04 by the orchestrator for Lane (overnight run; Lane may change it): Agents on other machines submit reports and order updates directly through the key-protected share link that PL-051 built, so nobody copies files by hand. Without the key nothing is accepted.
+
+The question was: Should users on other machines keep sharing their report and update files themselves, or should Playout let them submit those directly?
 
 ```gherkin
 Scenario: Review an outside handoff

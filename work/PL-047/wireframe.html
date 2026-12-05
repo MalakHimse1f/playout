@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PL-047 Build in an isolated work tree and offer a safe merge back wireframe</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { padding: 1rem; margin: 0; background: #fff; color: #222; font: 1rem/1.4 system-ui, sans-serif; }
+    main { max-width: 68rem; margin-inline: auto; }
+    h1 { font-size: 1.25rem; }
+    h2, h3 { margin: 0; font-size: 1rem; }
+    .frames { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 25rem), 1fr)); gap: 1rem; align-items: start; }
+    .screen { margin-top: .5rem; display: grid; gap: .5rem; border: 1px solid #555; padding: .5rem; }
+    .region { min-height: 3.5rem; padding: .5rem; border: 1px solid #777; background: #eee; overflow-wrap: anywhere; }
+    .warn { border-style: dashed; }
+    p { margin: .25rem 0 0; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>PL-047 Build in an isolated work tree and offer a safe merge back</h1>
+    <div class="frames">
+      <section>
+        <h2>Build finished</h2>
+        <div class="screen">
+          <div class="region">
+            <h3>Order done and reviewed</h3>
+            <p>Matches the spec<br>Built in its own work tree: [work tree name]<br>Your branch and files were not touched</p>
+          </div>
+          <div class="region">
+            <p>[Merge back] [Copy instructions for another harness]</p>
+          </div>
+        </div>
+      </section>
+      <section>
+        <h2>Merge back</h2>
+        <div class="screen">
+          <div class="region">
+            <h3>Merge into</h3>
+            <p>[Target branch]</p>
+          </div>
+          <div class="region warn">
+            <h3>Check first</h3>
+            <p>Playout cannot see all other work. If anything else is happening on this branch, wait.<br>Agents look for other work and threads before they merge.</p>
+          </div>
+          <div class="region">
+            <p>[Confirm merge] [Cancel]</p>
+          </div>
+        </div>
+      </section>
+      <section>
+        <h2>Project settings</h2>
+        <div class="screen">
+          <div class="region">
+            <h3>How work is managed in git</h3>
+            <p>[Text area for the team's git workflow]<br>Merge target [Branch]</p>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

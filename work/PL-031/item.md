@@ -4,7 +4,9 @@ Enhancement
 
 ## Desired behavior
 
-Decision needed: Should a reviewer be able to point an unmatched report at another line, or should it remain a record they can only keep with a reason?
+Decided 2026-12-04 by the orchestrator for Lane (overnight run; Lane may change it): An unmatched report stays a record the owner keeps or dismisses with a reason. It cannot be pointed at another line. Re-pointing can be added later without changing stored reports.
+
+The question was: Should a reviewer be able to point an unmatched report at another line, or should it remain a record they can only keep with a reason?
 
 ```gherkin
 Scenario: Report loses its location
