@@ -85,7 +85,7 @@ GET /api/projects/:p/backlog?repo=api   the backlog of the code folder labeled "
 - `statuses`, `waiting` and `finished` come from the file's "How this works" declarations (contract section 4). Show a status you do not know as written.
 - `declarations.customAnswers` is true when the backlog takes answers in a person's own words (contract section 3.1).
 - `problems` on a row is a warning about that item: `work/SS-050/ is missing`, `work/SS-051/item.md is missing`, a malformed cell, an undeclared status. The rest of the list still loads.
-- `readOnly: true` on a row means that item is a conflict (contract section 6): its folder is missing or its `item.md` has Git conflict markers (said in its `problems`), or the whole file is read only. Its status cannot change and its decisions cannot be answered. The other rows stay writable.
+- `readOnly: true` on a row means that item is a conflict (contract section 6): its folder is missing, its `item.md` is missing, or its `item.md` has Git conflict markers (said in its `problems`), or the whole file is read only. Its status cannot change and its decisions cannot be answered. The other rows stay writable.
 - `readOnly: true` on the backlog means the file cannot be changed safely (conflict markers, a row of the wrong shape, an ID listed twice). Every write to it is refused until a person fixes the file. `problems` says why.
 - A decision's `outcome` is `open`, `option`, `own`, `unrecognized` or `invalid`. An invalid one has its reasons in `problems`.
 - `feature` is the id of the Playout feature linked to the item (contract section 7), or null. `extra` holds the cells of columns the contract does not name, kept as written.
@@ -190,6 +190,7 @@ Nothing is written in every case below.
 | 409 | `stale` | The decision file changed after you read it (another answer, an agent's edit) | `current` holds the newer decision (text, revision, options, answer). Keep the person's words (`draft`), show both, and send again only from `current.revision` after the person confirms |
 | 409 | `decided` | The decision was answered already, from the same revision | `current` shows the saved answer. The first valid answer stands. Changing it is a separate action |
 | 409 | `conflict-markers` | `BACKLOG.md` or the item's `item.md` has Git conflict markers | `error` names the file to resolve |
+| 409 | `missing-item` | The item's folder has no `item.md` | `error` names the file to add |
 | 409 | `conflict` | The backlog is read only, the ID is listed twice, the decision file is invalid, or the decision's links conflict (`conflict` above) | `error` says what to fix in the file or the link |
 | 409 | `authority` | A feature answers this decision in Playout (`authority: "record"`) | Answer it in that feature's Decide step |
 | 404 | (none) | No such project, item or decision | |
@@ -212,7 +213,7 @@ POST /api/projects/:p/backlog/:id/status[?repo=label]
 { "from": "Queued", "to": "In progress" }
 ```
 
-`from` is the status you saw. If the cell holds anything else now, the change is refused with 409 and nothing is written. Only that one cell changes. A status the backlog does not use is refused with 400. `Needs decision` follows the open decisions and is set or cleared by answering, not by hand. Starting an item (leaving the waiting status) needs its full form for its type (contract section 2), and for a UI refactor every image its `current.html` shows from the folder, at any depth and percent-decoded: 409 `light` with each one in `missing`. A row that is read only is refused with 409 (`missing-folder`, `conflict-markers`). The reply holds the new `backlog`.
+`from` is the status you saw. If the cell holds anything else now, the change is refused with 409 and nothing is written. Only that one cell changes. A status the backlog does not use is refused with 400. `Needs decision` follows the open decisions and is set or cleared by answering, not by hand. Starting an item (leaving the waiting status) needs its full form for its type (contract section 2), and for a UI refactor every image its `current.html` shows from the folder, at any depth and percent-decoded: 409 `light` with each one in `missing`. A row that is read only is refused with 409 (`missing-folder`, `missing-item`, `conflict-markers`). The reply holds the new `backlog`.
 
 ## 7. Hear changes live
 

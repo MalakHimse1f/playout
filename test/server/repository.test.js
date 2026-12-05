@@ -1371,6 +1371,25 @@ test('a row whose work folder is missing is a read only conflict with its proble
   assert.equal(read(dir, 'BACKLOG.md'), BACKLOG().replace('| Bug | | Queued |', '| Bug | | In progress |'), 'only the other row\'s cell changed');
 });
 
+test('a row whose work folder has no item.md is read only with its problem: its status and decisions are refused (PL-103)', (t) => {
+  const dir = repo(t);
+  write(dir, { 'BACKLOG.md': BACKLOG().replace('| Bug | | Queued |', '| Bug | | In progress |') });
+  fs.rmSync(file(dir, 'work/SS-042/item.md'));
+  fs.rmSync(file(dir, 'work/SS-040/item.md'));
+  const backlog = readBacklog(dir);
+  assert.deepEqual(backlog.rows.map((r) => [r.id, r.readOnly, r.problems]), [
+    ['SS-040', true, ['work/SS-040/item.md is missing']], ['SS-042', true, ['work/SS-042/item.md is missing']]]);
+  const item = readItem(dir, undefined, 'SS-040');
+  assert.deepEqual([item.readOnly, item.problems], [true, ['work/SS-040/item.md is missing']]);
+  const before = read(dir, 'BACKLOG.md');
+  // A move between statuses other than the starting one, which the full-form check never looks at.
+  assert.throws(() => setStatus(dir, undefined, 'SS-042', 'In progress', 'Done'), (e) => e.status === 409 && e.fields.reason === 'missing-item' && /work\/SS-042\/item\.md is missing/.test(e.message));
+  const decision = read(dir, 'work/SS-040/decisions/D-01.md');
+  assert.throws(() => answerItemDecision(dir, undefined, 'SS-040', 'D-01', { base: item.decisions[0].revision, choice: 'A', date: '2026-12-05' }), (e) => e.status === 409 && e.fields.reason === 'missing-item' && e.fields.draft.choice === 'A');
+  assert.equal(read(dir, 'BACKLOG.md'), before, 'nothing written');
+  assert.equal(read(dir, 'work/SS-040/decisions/D-01.md'), decision);
+});
+
 test('a UI refactor whose current.html shows an image that is not in its folder cannot start, and the image is named', (t) => {
   const dir = repo(t);
   write(dir, {
