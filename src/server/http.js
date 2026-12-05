@@ -32,6 +32,7 @@ import { projectSizing } from './sizing.js';
 import { machineFolders, visitorJson } from './mask.js';
 import { conceptOf } from '../core/concept.js';
 import { PREVIOUS_PROTOTYPE_FILE, PROTOTYPE_CSP, PROTOTYPE_FILE, prototypeRevision } from './prototype.js';
+import { readAutopilot, runAutopilot } from './autopilot.js';
 import { createFeature, exportOutputs, priceOwnFirst, rebuildOutputs, runPipeline, stagesBetween } from './pipeline.js';
 import { RESEARCH_MODE, buildPrompt, catalogFor, featureKit } from './prompt.js';
 import { estimateDeeper, estimateOwnAnswers } from './estimate.js';
@@ -544,7 +545,7 @@ const OPERATIONS = {
     if (person.role !== 'owner') throw new R.Refused('The owner chooses the agents that run on this machine.');
     return R.changeDiscovery(r, crew, who, Boolean(workspace(projectOf(dir), { sources: true })));
   } },
-  changeConcept: { args: ['string', 'boolean', 'string', 'boolean'], lead: 'product', run: (r, args, who, settings) => R.changeConcept(r, args, who, settings) },
+  changeConcept: { args: ['string', 'boolean', 'string', 'boolean', 'boolean?'], lead: 'product', run: (r, args, who, settings) => R.changeConcept(r, args, who, settings) },
   requestTarget: { args: ['string'], lead: 'product', run: (r, [target], who, settings) => R.requestTarget(r, target, who, settings) },
   // [decision, option, note]: the note travels with the choice.
   choose: { args: ['string', 'string', 'string?', 'string?', 'string?'], lead: 'product', run: (r, [decision, option, note, seen, noteWas], who) => R.choose(r, decision, option, who, note, seen, noteWas) },
@@ -1610,7 +1611,7 @@ function createApp({ share, deps }) {
         const resolved = featureKit(project, record);
         if (resolved) componentKit = { ...kitMetadata(resolved), ...(resolved.status !== 'built-in' ? { kit: resolved.kit } : {}) };
       } catch (error) { kitProblem = error.message; }
-      return { record, fingerprint: R.recordFingerprint(record), revision: recordRevision(record), componentKit, deviceKits: deviceKitsFor(project, record), surfaceKits: surfaceKitsFor(project, record), layoutComponents: project.settings.layoutComponents ?? {}, kitProblem, log: featureLog(dir, f), files: featureFiles(dir, f), ...(conceptOf(record) ? { prototypeRevision: prototypeRevision(featureDir(dir, f)) } : {}), jobs: runningOf({ project: p, feature: f }), ...(problem ? { problem } : {}) };
+      return { record, fingerprint: R.recordFingerprint(record), revision: recordRevision(record), componentKit, deviceKits: deviceKitsFor(project, record), surfaceKits: surfaceKitsFor(project, record), layoutComponents: project.settings.layoutComponents ?? {}, kitProblem, log: featureLog(dir, f), files: featureFiles(dir, f), ...(conceptOf(record) ? { prototypeRevision: prototypeRevision(featureDir(dir, f)), autopilot: readAutopilot(dir, f) } : {}), jobs: runningOf({ project: p, feature: f }), ...(problem ? { problem } : {}) };
     },
 
     async op(request) {
@@ -1678,6 +1679,14 @@ function createApp({ share, deps }) {
       if (record.handoff) throw conflict('This slice is handed off, so its estimate is frozen. A deeper estimate is for a slice before hand-off.');
       if (!R.scenarios(record, 1).length) throw conflict('This slice has no first estimate yet. Decide what it ships first.');
       return featureJob(request, 'deeper', 'deeper', (ctx) => estimateDeeper(ctx, agents), { stage: 'deeper', agents });
+    },
+
+    /** Concept autopilot (PL-181): one orchestrator run researches and draws one to three concepts. Stop is the job's stop. */
+    autopilot(request) {
+      const { record } = about(request);
+      if (!conceptOf(record)) throw conflict('Autopilot designs concepts: start a concept to use it.');
+      if (record.handoff) throw conflict('This slice is handed off, so its concepts are frozen.');
+      return featureJob(request, 'autopilot', 'autopilot', (ctx) => runAutopilot(ctx), { stage: 'autopilot' });
     },
 
     /** Visual directions for a new or early app, from one to three named design approaches. */
@@ -1980,6 +1989,7 @@ function createApp({ share, deps }) {
     ['POST', `${feature}/estimate`, 'estimate', 'estimate'],
     ['POST', `${feature}/deeper`, 'run', 'deeper'],
     ['POST', `${feature}/visual`, 'run', 'visual'],
+    ['POST', `${feature}/autopilot`, 'run', 'autopilot'],
     ['POST', `${feature}/build`, 'build', 'build'],
     ['GET', `${feature}/build/repo`, 'read', 'buildRepo'],
     ['GET', `${feature}/build/work-tree`, 'read', 'workTree'],

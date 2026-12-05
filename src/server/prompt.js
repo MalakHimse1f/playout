@@ -583,7 +583,7 @@ function wireInputs({ record, extra, common, states }) {
   ];
 }
 
-const guide = (name) => {
+export const guide = (name) => {
   const file = path.join(ROOT, 'guidance', name);
   const text = readText(file);
   if (text === null) throw new Error(`${file} is missing`);

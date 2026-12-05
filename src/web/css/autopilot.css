@@ -1,0 +1,27 @@
+/* Concept autopilot on the Brief canvas (PL-181): a quiet live list, not a transcript. */
+.bf-mode { display: flex; flex-direction: column; gap: 6px; padding: 0 12px 12px; }
+.bf-mode small { color: var(--t2); font-size: var(--fs-xs); }
+.bf-mode .seg { align-self: flex-start; }
+.bf-pilot { align-self: center; }
+.ap { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-color: var(--ink); animation: rn-in .7s var(--glide) backwards; }
+.ap-idle { border-style: dashed; border-color: #b4b4b4; box-shadow: none; }
+.ap-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.ap-h { font-size: var(--fs-m); font-weight: 600; }
+.ap-note { font-size: var(--fs-s); line-height: 1.45; color: var(--t2); }
+.ap ul { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.ap-done li { display: flex; align-items: center; gap: 6px; font-size: var(--fs-s); color: var(--t2); opacity: .7; }
+.ap-done li svg { width: 11px; height: 11px; flex: none; stroke: var(--ink); }
+.ap-done li[data-s="failed"], .ap-done li[data-s="stopped"] { text-decoration: line-through; }
+.ap-x { width: 11px; text-align: center; }
+.ap-now li { display: flex; align-items: center; gap: 8px; font-size: var(--fs-s); font-weight: 500; animation: sec-in .5s var(--glide) backwards; }
+.ap-spin { flex: none; width: 11px; height: 11px; border-radius: 50%; border: 1.5px solid currentColor; border-right-color: transparent; animation: spin .8s linear infinite; }
+.ap-concepts li { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: var(--r-m); background: var(--f1); }
+.ap-name { font-weight: 600; color: var(--ink); }
+.ap-pitch { font-size: var(--fs-s); color: var(--t2); }
+.ap-links { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: var(--fs-xs); }
+.ap-links a, .ap-research { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
+.ap-answers { border-top: 1px solid var(--bd); padding-top: 10px; display: flex; flex-direction: column; gap: 6px; }
+.ap-answers h4 { font: 500 var(--fs-2xs)/1.2 var(--mono); color: var(--t2); letter-spacing: .01em; }
+.ap-answers li { font-size: var(--fs-s); line-height: 1.4; }
+.ap-answers b { font-weight: 600; }
+@media (prefers-reduced-motion: reduce) { .ap-spin { animation-duration: 2.4s; } .ap, .ap-now li { animation: none; } }

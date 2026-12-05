@@ -36,6 +36,8 @@ The autopilot folder (shared by PL-181 to PL-187; PL-181 adds it to `docs/REPOSI
 
 Decided 2026-12-05 by the orchestrator for Lane (daytime run; Lane may change it): the orchestrator answers skill questions itself and records them as assumptions, rather than pausing to ask the person, because Lane asked to hand over the reins.
 
+Decided 2026-12-05 by the orchestrator for Lane (daytime run; Lane may change it): the choice is stored as `autopilot: true` in the concept settings (left out for Guide each step), so the Brief, Concept settings and Design a concept share it. Research is one worker on the brief's first research agent; the orchestrator and the drawing workers use the `visual` route until PL-183 adds a visual-design model. Concepts count as near-duplicates when their names or direction names match or their wedges share 60% or more of their words. Starting autopilot again replaces the last run's concepts.
+
 ```gherkin
 Scenario: Hand the concept to the agent
   Given a concept with a brief
