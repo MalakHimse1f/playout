@@ -1657,7 +1657,8 @@ function createApp({ share, deps }) {
           const priced = await priceOwnFirst(ctx, stage);
           if (!priced.ok) return { ok: false, result: priced, error: priced.error };
           const entry = await runStage(ctx, stage);
-          if (entry.ok && stage === 'layout' && conceptOf(ctx.record)) await exportOutputs(ctx, { pictures: false });
+          // New facts change the exported record and spec, as a run of several stages writes them.
+          if (entry.ok && (stage === 'facts' || (stage === 'layout' && conceptOf(ctx.record)))) await exportOutputs(ctx, { pictures: false });
           return { ok: entry.ok, result: entry, error: entry.errors.slice(-5).join('; ') };
         }, { stage });
       }
