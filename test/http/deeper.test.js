@@ -8,6 +8,7 @@ const post = (server, url, body = {}) => call(server, 'POST', url, { body });
 /** A canned deeper estimate, as an agent that read the code would reply. */
 const deeper = {
   minutes: { n: 40, lo: 30, hi: 55 },
+  wall: { n: 18, lo: 14, hi: 25 },
   tokens: { n: 2_000_000, lo: 1_500_000, hi: 3_000_000 },
   basis: 'Two new views; the store already keeps habits.',
   evidence: [{ file: 'Sources/HabitStore.swift', why: 'Habits already persist, so check-ins add one field.' }],
@@ -30,6 +31,7 @@ test('a deeper estimate reads the code for the chosen agent count, and the proje
   const asked = agent.calls.find((c) => c.stage === 'deeper');
   assert.equal(asked.tools, 'read');
   assert.match(asked.prompt, /^## agents\n3$/m);
+  assert.match(asked.prompt, /^## slice\n1$/m);
   assert.match(asked.prompt, /^## first estimate\n/m);
   assert.match(asked.prompt, /HabitStore|your working directory/);
 
@@ -37,6 +39,7 @@ test('a deeper estimate reads the code for the chosen agent count, and the proje
   assert.equal(record.deeperEstimates.length, 1);
   assert.equal(record.deeperEstimates[0].agents, 3);
   assert.deepEqual(record.deeperEstimates[0].minutes, deeper.minutes);
+  assert.deepEqual(record.deeperEstimates[0].wall, deeper.wall);
   assert.equal(record.deeperEstimates[0].evidence[0].file, 'Sources/HabitStore.swift');
   assert.ok(record.runs.some((r) => r.stage === 'deeper' && r.ok));
 
@@ -51,6 +54,10 @@ test('a deeper estimate reads the code for the chosen agent count, and the proje
     const done = await post(server, `${base}/op`, { op, args: [] });
     assert.equal(done.status, 200, done.text);
   }
+  // A handed-off slice's estimate is frozen: no deeper estimate runs for it.
+  const frozen = await post(server, `${base}/deeper`, { agents: 2 });
+  assert.equal(frozen.status, 409);
+  assert.match(frozen.json.error, /handed off/);
   record = (await call(server, 'GET', base)).json.record;
   // Agents build their orders; a person marks theirs done.
   const [agents, people] = [false, true].map((person) => record.stage.plan.orders.filter((o) => (o.owner === 'person') === person).map((o) => o.id));
@@ -62,6 +69,7 @@ test('a deeper estimate reads the code for the chosen agent count, and the proje
   const [row] = sizing.estimates;
   assert.equal(row.agents, 3);
   assert.deepEqual(row.minutes, deeper.minutes);
+  assert.deepEqual(row.wall, deeper.wall);
   assert.deepEqual(row.tokens, deeper.tokens);
   assert.ok(Number.isFinite(row.actualMinutes) && row.actualMinutes >= 0, 'actual time is there');
   assert.ok(row.actualTokens > 0, 'actual tokens are there');
@@ -75,4 +83,17 @@ test('a project without code has no deeper estimate to run', async (t) => {
   assert.equal(refused.status, 409);
   assert.match(refused.json.error, /no code/);
   assert.ok(!agent.calls.some((c) => c.stage === 'deeper'));
+});
+
+test('every file a deeper estimate rests on is in the code folders: a repair fixes or drops any other', async (t) => {
+  const made = { ...deeper, evidence: [...deeper.evidence, { file: 'Sources/Nowhere.swift', why: 'Made up.' }, { file: '../../etc/hosts', why: 'Outside.' }] };
+  const { server, base, agent } = await world(t, { ready: true, over, files, script: { deeper: [made, deeper] } });
+  const job = await finished(server, (await post(server, `${base}/deeper`, { agents: 2 })).json.job.id);
+  assert.equal(job.state, 'done', job.error);
+  const calls = agent.calls.filter((c) => c.stage === 'deeper');
+  assert.equal(calls.length, 2, 'one repair');
+  assert.match(calls[1].prompt, /Sources\/Nowhere\.swift" is not a file in the code folders/);
+  assert.match(calls[1].prompt, /etc\/hosts" is not a file in the code folders/);
+  const { record } = (await call(server, 'GET', base)).json;
+  assert.deepEqual(record.deeperEstimates[0].evidence.map((e) => e.file), ['Sources/HabitStore.swift']);
 });

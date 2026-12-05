@@ -1650,7 +1650,7 @@ function createApp({ share, deps }) {
       return estimateJob(request);
     },
 
-    /** A deeper estimate of slice 1 for the agent count a person chose, from what an agent reads in the code. */
+    /** A deeper estimate of the slice for the agent count a person chose, from what an agent reads in the code. */
     deeper(request) {
       const { project, record } = about(request);
       let agents;
@@ -1661,7 +1661,8 @@ function createApp({ share, deps }) {
         throw error;
       }
       if (!workspace(project, { sources: true })) throw conflict('This project has no code to read. Add a code folder in Settings first.');
-      if (!R.scenarios(record, 1).length) throw conflict('Slice 1 has no first estimate yet. Decide what it ships first.');
+      if (record.handoff) throw conflict('This slice is handed off, so its estimate is frozen. A deeper estimate is for a slice before hand-off.');
+      if (!R.scenarios(record, 1).length) throw conflict('This slice has no first estimate yet. Decide what it ships first.');
       return featureJob(request, 'deeper', 'deeper', (ctx) => estimateDeeper(ctx, agents), { stage: 'deeper', agents });
     },
 

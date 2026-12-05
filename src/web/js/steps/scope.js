@@ -585,11 +585,15 @@ export default {
       return secs;
     }
 
-    /** Optional: an agent reads the code and estimates slice 1 for the number of agents chosen here. Projects with code only. */
+    /**
+     * Optional: an agent reads the code and estimates the slice for the number of agents chosen here. Projects with code
+     * only, before hand-off; after it, the last estimate stays to read.
+     */
     function deeper() {
       if (!S().project?.canExplore) return null;
       const rec = view().record;
       const last = (rec.deeperEstimates ?? []).filter((e) => e.slice === R.sliceNumber(rec)).at(-1);
+      if (rec.handoff && !last) return null;
       const running = S().job?.state === 'running' && S().job.stage === 'deeper';
       const count = h('input.in.sco-agents', {
         type: 'number', min: '1', max: String(R.DEEPER_MAX_AGENTS), step: '1', data: { k: 'deeper-agents' },
@@ -605,13 +609,14 @@ export default {
       }
       return h('div.sec', { style: { '--d': 1 }, data: { k: 'deeper' } },
         h('h4', 'Deeper estimate'),
-        last ? h('p.sco-tok-line', `${plural(last.agents, 'agent')}: ${formatMinutes(last.minutes.n, { about: true })} · ${formatTokenRange(last.tokens)} (${formatMinutesRange(last.minutes)})`) : null,
+        last ? h('p.sco-tok-line', `${formatMinutes(last.minutes.n, { about: true })} of agent time · ${formatTokenRange(last.tokens)} (${formatMinutesRange(last.minutes)})`) : null,
+        last?.wall ? h('p.sco-tok-line', `with ${plural(last.agents, 'agent')} ≈ ${formatMinutes(last.wall.n)} (${formatMinutesRange(last.wall)})`) : null,
         h('p', last ? last.basis : 'Optional. An agent reads the code and estimates time and tokens for the number of agents you choose.'),
         last?.evidence?.length ? disclosure({
           key: 'deeper-evidence', summary: `From ${plural(last.evidence.length, 'file')}`, open: Boolean(ui.evidence), onToggle: (open) => { ui.evidence = open; },
           body: h('ul.kv', last.evidence.map((e) => h('li', h('b.mono', e.file), ` ${e.why}`))),
         }) : null,
-        h('div.sco-deeper',
+        rec.handoff ? h('p.dc-note', 'Handed off: the estimate is kept beside what the slice takes.') : h('div.sco-deeper',
           h('label', h('span', 'Number of agents'), count),
           h('button.btn.sm', { type: 'button', disabled: running, onclick: run }, running ? 'Estimating' : last ? 'Run again' : 'Run deeper estimate')));
     }

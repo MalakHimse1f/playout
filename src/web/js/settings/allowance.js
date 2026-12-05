@@ -258,12 +258,15 @@ export function allowanceSection(ctx) {
         h('td', h(`span.tag${f.inMinutesRange === false ? '.ink' : ''}`, status)));
     });
 
-    // Deeper estimates, each beside what its slice took once it took anything: time, tokens, and dollars when reported.
-    const spent = (e) => [e.actualTokens !== null ? `${formatTokens(e.actualTokens)} tokens` : 'tokens unknown', e.costUsd !== null ? `$${e.costUsd.toFixed(2)}` : null].filter(Boolean).join(' · ');
+    // Deeper estimates, each beside what its slice took once it took anything: agent time against agent time, tokens,
+    // and dollars beside known tokens when reported. Wall-clock with N agents is estimated only: nothing measures it.
+    const spent = (e) => (e.actualTokens === null ? 'tokens unknown'
+      : [`${formatTokens(e.actualTokens)} tokens`, e.costUsd !== null ? `$${e.costUsd.toFixed(2)}` : null].filter(Boolean).join(' · '));
     const deeperRows = estimates.map((e) => h('tr', { data: { k: 'deeper-row' } },
       h('td', h('a.lk', { href: `/p/${encodeURIComponent(ctx.project().id)}/f/${encodeURIComponent(e.featureId)}` }, e.title)),
       h('td.mono', String(e.agents)),
-      h('td.mono', `${formatMinutes(e.minutes.n, { about: true })} (${formatMinutesRange(e.minutes)})`, h('br'), formatTokenRange(e.tokens)),
+      h('td.mono', `${formatMinutes(e.minutes.n, { about: true })} (${formatMinutesRange(e.minutes)})`, h('br'), formatTokenRange(e.tokens),
+        e.wall ? [h('br'), h('small', `with ${plural(e.agents, 'agent')} ≈ ${formatMinutes(e.wall.n)}`)] : null),
       e.actualMinutes === null
         ? h('td', h('span.tag', 'Not built yet'))
         : h('td.mono', `${formatMinutes(e.actualMinutes, { exact: e.actualMinutes < 10 })}${e.complete ? '' : ' so far'}`, h('br'), spent(e))));
@@ -277,8 +280,8 @@ export function allowanceSection(ctx) {
           h('thead', h('tr',
             h('th', 'Feature'),
             h('th', 'Agents'),
-            h('th', 'Estimated'),
-            h('th', 'Actual'))),
+            h('th', 'Estimated agent time'),
+            h('th', 'Actual agent time'))),
           h('tbody', deeperRows))) : null,
       rows.length ? h('div.al-tbl-w',
         h('table.al-tbl',

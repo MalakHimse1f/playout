@@ -402,6 +402,7 @@ const INPUTS = {
       block('scenarios', slice(record, core)),
       block('screens', (record.stage.layout?.screens ?? []).map((s) => pick(s, ['id', 'name', 'route']))),
       block('first estimate', first.sizing ? pick(first.sizing, ['minutes', 'tokens', 'counts', 'assumptions']) : { slice1: first.slice1, unit: first.unit }),
+      block('slice', core.sliceNumber(record)),
       block('agents', extra.agents),
       block('repo', folderLines(project, { sources: true })),
     ];

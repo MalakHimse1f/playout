@@ -312,7 +312,8 @@ export const STAGES = {
 
   // A deeper estimate of slice 1 for the number of agents a person chose, from what the code shows.
   deeper: {
-    minutes: { n: 'number', lo: 'number', hi: 'number' },  // wall-clock minutes with that many agents at once
+    minutes: { n: 'number', lo: 'number', hi: 'number' },  // total agent time: every agent's minutes added together
+    wall: { n: 'number', lo: 'number', hi: 'number' },     // wall-clock minutes with that many agents at once
     tokens: { n: 'number', lo: 'number', hi: 'number' },   // every agent's tokens together
     basis: 'string',
     evidence: [{ file: 'string', why: 'string' }],         // files read, and what each showed about the work

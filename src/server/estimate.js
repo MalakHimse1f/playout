@@ -1,4 +1,7 @@
 // Prices the answers people wrote in their own words, as the decisions stage prices an option, so Scope can weigh them.
+import fs from 'node:fs';
+import path from 'node:path';
+
 import { buildPrompt } from './prompt.js';
 import { stageShape } from '../core/validate.js';
 import { canReadCode } from '../core/discovery.js';
@@ -50,8 +53,22 @@ export async function estimateOwnAnswers(ctx) {
   return bad.length ? { ok: false, ran, error: bad.flatMap((e) => e.errors).slice(-5).join('; ') } : { ok: true, ran };
 }
 
+/** True when `file` names a file inside one of the code folders `roots`, never a path out of them. */
+export function inFolders(file, roots) {
+  return roots.some((root) => {
+    const full = path.resolve(root, String(file));
+    const rel = path.relative(root, full);
+    if (!rel || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) return false;
+    try {
+      return fs.statSync(full).isFile();
+    } catch {
+      return false;
+    }
+  });
+}
+
 /**
- * A deeper estimate of slice 1 for `agents` agents: an agent reads the code folders and estimates time and tokens from
+ * A deeper estimate of the slice for `agents` agents: an agent reads the code folders and estimates time and tokens from
  * what it finds. It plans as the plan stage does, so it takes the plan route; `routing.deeper` overrides it.
  * @returns {Promise<{ ok: boolean, ran: object[], error?: string }>}
  */
@@ -66,7 +83,13 @@ export async function estimateDeeper(ctx, agents) {
     : !canReadCode(route.provider) ? `"${route.provider}" cannot read code here. Choose another agent for planning.` : null;
   const ask = why ? { ...route, ok: false, errors: [why], tries: 0 } : await askForShape(ctx, {
     label: 'deeper', route, ...(await buildPrompt('deeper', { project: ctx.project, record: ctx.record, core, extra: { agents } })),
-    shape: stageShape('deeper'), check: (value) => core.checkStage('deeper', value),
+    shape: stageShape('deeper'),
+    // The files it rests on are files of the code folders: a repair fixes or drops any other.
+    check: (value) => [
+      ...core.checkStage('deeper', value),
+      ...(value.evidence ?? []).flatMap((e, i) => (inFolders(e?.file, [space.cwd, ...space.others]) ? []
+        : [{ path: `evidence[${i}].file`, msg: `"${e?.file}" is not a file in the code folders; name a file you read, relative to its folder, or drop this line` }])),
+    ],
     tools: 'read', cwd: space.cwd, addDirs: space.others, repairTools: 'none',
   });
   const problems = [];

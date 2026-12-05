@@ -921,12 +921,13 @@ function estimate(report, out, ctx) {
   });
 }
 
-// A deeper estimate: ranges in order, and the files of the repository it rests on.
+// A deeper estimate: ranges in order, wall-clock no longer than the agent time it shares out, and the files it rests on.
 function deeper(report, out) {
-  for (const key of ['minutes', 'tokens']) {
+  for (const key of ['minutes', 'wall', 'tokens']) {
     const { n, lo, hi } = out[key];
     if (!(lo > 0 && lo <= n && n <= hi)) report(key, `needs 0 < lo <= n <= hi, got lo ${lo}, n ${n}, hi ${hi}`);
   }
+  if (out.wall.n > out.minutes.n) report('wall.n', 'agents working at once finish no later than one agent doing all of it: keep wall.n at or below minutes.n');
   checkLength(report, out.basis, 25, 'basis');
   if (!out.evidence.length) report('evidence', 'name at least one file you read and what it showed about the work');
   out.evidence.forEach((e, i) => {

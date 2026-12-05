@@ -1920,20 +1920,21 @@ export function agentCount(value) {
 export const sliceNumber = (record) => (record.pastSlices?.length ?? 0) + 1;
 
 /**
- * Keeps a deeper estimate of slice 1 for `agents` agents, made by an agent that read the code. Every estimate is kept,
+ * Keeps a deeper estimate of the slice for `agents` agents (before its hand-off), made by an agent that read the code. Every estimate is kept,
  * with the slice it was for, so the project can hold each one against what that slice took (server/sizing.js).
  */
 export function addDeeperEstimate(record, estimate, who) {
   requireSeat(who, ['agent'], 'An agent makes a deeper estimate from the code.');
-  if (!scenarios(record, 1).length) refuse('Slice 1 has nothing to estimate yet.');
+  if (record.handoff) refuse('This slice is handed off, so its estimate is frozen. A deeper estimate is for a slice before hand-off.');
+  if (!scenarios(record, 1).length) refuse('This slice has nothing to estimate yet.');
   const kept = {
     agents: agentCount(estimate?.agents),
     slice: sliceNumber(record),
-    ...structuredClone(Object.fromEntries(['minutes', 'tokens', 'basis', 'evidence'].map((k) => [k, estimate[k]]))),
+    ...structuredClone(Object.fromEntries(['minutes', 'wall', 'tokens', 'basis', 'evidence'].map((k) => [k, estimate[k]]))),
     by: who.by,
     at: who.at,
   };
-  return operate(record, who, 'deeper-estimate', { agents: kept.agents, minutes: kept.minutes.n, tokens: kept.tokens.n }, (next) => {
+  return operate(record, who, 'deeper-estimate', { agents: kept.agents, slice: kept.slice, minutes: kept.minutes.n, wall: kept.wall.n, tokens: kept.tokens.n }, (next) => {
     next.deeperEstimates = [...(next.deeperEstimates ?? []), kept];
   });
 }
