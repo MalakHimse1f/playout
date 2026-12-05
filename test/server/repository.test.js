@@ -207,6 +207,15 @@ test('a custom answer with a Note line shows its problem in the backlog summary,
   assert.deepEqual(summary.problems, detail.problems);
 });
 
+test('PL-105: each decision in a backlog row says whether it is Open, as the item detail does, even when malformed', (t) => {
+  const dir = repo(t);
+  write(dir, { 'work/SS-040/decisions/D-02.md': OPEN('02', 'Who sees it').replace('Status: Open', 'status:open') });
+  const row = readBacklog(dir).rows.find((r) => r.id === 'SS-040');
+  assert.deepEqual(row.decisions.map((d) => [d.id, d.open, d.outcome]), [['D-01', true, 'open'], ['D-02', true, 'invalid']]);
+  const detail = readItem(dir, undefined, 'SS-040').decisions;
+  assert.deepEqual(row.decisions.map((d) => d.open), detail.map((d) => d.open));
+});
+
 test('a light Queued item does not start until it has its full form: the status write says why and changes nothing', (t) => {
   const dir = repo(t);
   write(dir, { 'work/SS-042/item.md': '# SS-042: Streak badge\n\nBug\n\n## Source\n\nSS-041 in another backlog.\n\n## Desired behavior\n\nStreaks reset at midnight.\n' });

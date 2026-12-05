@@ -20,6 +20,17 @@ export function linkedTargets(record) {
 }
 
 /**
+ * Whether a linked item has an Open D-NN file, from the backlogs already read (`state.backlogs`, by folder label).
+ * A file this record answers (authority "record") is left out: Decide's own decision says whether it waits.
+ */
+export function linkedOpen(record, backlogs) {
+  const ours = new Set((record?.stage?.decisions?.decisions ?? []).map((d) => d?.link)
+    .filter((l) => l?.authority === 'record').map((l) => `${l.repo}|${l.item}|${l.decision}`));
+  return linkedTargets(record).some((t) => backlogs?.[t.repo]?.rows?.find((r) => r.id === t.item)?.decisions
+    ?.some((d) => d.open && !ours.has(`${t.repo}|${t.item}|${d.id}`)));
+}
+
+/**
  * createLinked({ projectId(), record(), paint(), openDecision(id), deps? }) → { refresh, list, get, outline, card, inspector }
  * `deps`: { item(p, id, repo), answer(p, id, d, body, repo) }, the API by default.
  */

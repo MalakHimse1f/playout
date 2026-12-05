@@ -75,7 +75,7 @@ GET /api/projects/:p/backlog?repo=api   the backlog of the code folder labeled "
     { "id": "SS-040", "title": "Coach charts", "type": "Enhancement", "status": "Needs decision", "role": "needs-decision",
       "summary": "Coaches see a chart of each client's week.",
       "extra": {}, "folder": true, "feature": null, "problems": [], "readOnly": false, "questions": [],
-      "decisions": [ { "id": "D-01", "name": "D-01.md", "title": "Which chart first", "status": "Open", "outcome": "open", "problems": [] } ] }
+      "decisions": [ { "id": "D-01", "name": "D-01.md", "title": "Which chart first", "status": "Open", "open": true, "outcome": "open", "problems": [] } ] }
   ] }
 ```
 
@@ -87,7 +87,7 @@ GET /api/projects/:p/backlog?repo=api   the backlog of the code folder labeled "
 - `problems` on a row is a warning about that item: `work/SS-050/ is missing`, `work/SS-051/item.md is missing`, a malformed cell, an undeclared status. The rest of the list still loads.
 - `readOnly: true` on a row means that item is a conflict (contract section 6): its folder is missing, its `item.md` is missing, or its `item.md` has Git conflict markers (said in its `problems`), or the whole file is read only. Its status cannot change and its decisions cannot be answered. The other rows stay writable.
 - `readOnly: true` on the backlog means the file cannot be changed safely (conflict markers, a row of the wrong shape, an ID listed twice). Every write to it is refused until a person fixes the file. `problems` says why.
-- A decision's `outcome` is `open`, `option`, `own`, `unrecognized` or `invalid`. An invalid one has its reasons in `problems`.
+- A decision's `outcome` is `open`, `option`, `own`, `unrecognized` or `invalid`. An invalid one has its reasons in `problems`. `open` is true while its Status says Open, in any spelling, even when the file is malformed.
 - `feature` is the id of the Playout feature linked to the item (contract section 7), or null. `extra` holds the cells of columns the contract does not name, kept as written.
 - `questions` are older inline `Decision needed:` lines. They are read only, with no options (contract section 3.2).
 

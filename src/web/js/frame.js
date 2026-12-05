@@ -308,7 +308,7 @@ export function mountFrame(root, { project: projectId, feature: featureId, step 
     await mountStep(id);
   }
 
-  cleanups.push(select((s) => s.view, () => { if (current) syncSteps(); }, { now: false }));
+  cleanups.push(select((s) => [s.view, s.backlogs], () => { if (current) syncSteps(); }, { now: false }));
   cleanups.push(select((s) => s.job, () => { if (current) syncSteps(); }, { now: false }));
   cleanups.push(select((s) => [s.project?.settings?.playbook?.steps, s.view?.effectiveSteps?.join(',')], () => {
     if (!current) return;
