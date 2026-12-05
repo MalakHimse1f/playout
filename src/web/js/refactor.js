@@ -108,7 +108,7 @@ function accessCard(run, { onChoose, checking }) {
 
 const HEADS = {
   running: (run) => `Researching ${run.about}`,
-  done: (run) => `${run.about}: research ready`,
+  done: (run) => `Research ready: ${run.about}`,
   stopped: () => 'Research stopped',
   failed: () => 'Research could not finish',
   new: (run) => `Refactor ${run.about}`,

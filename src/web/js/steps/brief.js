@@ -103,10 +103,15 @@ export default {
     function paintPilot(s) {
       if (refactoring(s)) {
         const live = s.job?.kind === 'refactor' && s.job.state === 'running';
-        const run = (s.job?.kind === 'refactor' && s.job.refactor) || s.feature.refactor || { about: '', state: 'running', now: [{ worker: 'capture', label: 'Starting' }], steps: [] };
-        return clear(pilot, refactorPanel(live ? { ...run, state: 'running' } : run, {
-          running: live, checking,
-          stopping: Boolean(s.job?.line?.startsWith('Stopping')),
+        let run = (s.job?.kind === 'refactor' && s.job.refactor) || s.feature.refactor || { about: '', state: 'running', now: [{ worker: 'capture', label: 'Starting' }], steps: [] };
+        // Painted again only when what it shows changed: every agent event would otherwise restart its entrance.
+        const stopping = Boolean(s.job?.line?.startsWith('Stopping'));
+        const key = JSON.stringify([run, live, checking, stopping, s.job?.kind === 'refactor' ? s.job.error : null]);
+        if (pilot.dataset.rf === key && pilot.firstChild) return;
+        pilot.dataset.rf = key;
+        if (live) run = { ...run, state: 'running' };
+        return clear(pilot, refactorPanel(run, {
+          running: live, checking, stopping,
           onStop: () => actions.stopJob(),
           onChoose: choose,
           fileUrl: (file) => api.fileUrl(frame.projectId, s.feature.id, file),
