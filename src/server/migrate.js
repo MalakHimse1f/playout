@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
-import { labelOf, lastName, storedFolders } from '../core/folders.js';
+import { HOST_ROOTS, labelOf, lastName, replaceMachinePaths, storedFolders } from '../core/folders.js';
 import { playoutHome, readText, refreshProjectLock, withProjectLock, writeFileAtomic } from './store.js';
 import { migrationLedger } from './settings-log.js';
 
@@ -53,9 +53,11 @@ export function writeLocalFolders(root, folders, checks) {
 // token, a key, a password). It runs on this Mac only, so it is kept, as written, in the local-only local.json and
 // never in the shared playout.json (section 5: absolute paths are removed before a canonical file is written).
 const secretIn = (text) => TOKENS.some(([pattern, to]) => text.replace(pattern, to) !== text);
-const ABSOLUTE = /(?:^|[\s"'=:(<>|;&])(?:\/(?!\/|dev\/)[^\s/"'`]|[A-Za-z]:[\\/])/u;
-// A home folder however a shell spells it: ~ or ~name as a path start, $HOME, ${HOME}, %USERPROFILE%, %HOMEPATH%.
-const HOME = /(?:^|[\s"'=:(<>|;&])~[\w.-]*(?=$|[\s/\\"';&|)])|\$HOME\b|\$\{HOME\}|%(?:USERPROFILE|HOMEPATH|HOMEDRIVE)%/i;
+// A path may follow a separator, a quote, a backtick, `@` (curl's file argument), a comma or a short option (-I/usr);
+// a quoted one may start with a folder whose name begins with a space ("/ My Tools/lint").
+const ABSOLUTE = /(?:^|[\s"'=:(<>|;&,@`]|(?:^|\s)-[A-Za-z])(?:\/(?!\/|dev\/)[^\s/"'`]|[A-Za-z]:[\\/])|["'`]\/ +[^\s/"'`]/u;
+// A home folder however a shell spells it: ~ or ~name (any language: ~jörg) as a path start, $HOME, ${HOME}, %USERPROFILE%, %HOMEPATH%.
+const HOME = /(?:^|[\s"'=:(<>|;&,@`])~[\p{L}\p{N}_.-]*(?=$|[\s/\\"'`;&|)])|\$HOME\b|\$\{HOME\}|%(?:USERPROFILE|HOMEPATH|HOMEDRIVE)%/iu;
 const machinePath = (root, folders = []) => (command) => typeof command === 'string'
   && (ABSOLUTE.test(command) || HOME.test(command) || command.includes(root) || command.includes(os.homedir())
     || folders.some((full) => full !== path.parse(full).root && command.includes(full)) || secretIn(command));
@@ -196,11 +198,8 @@ export const isCredentialKey = (key) => CREDENTIAL_KEY.test(key);
 // A full path outside every known folder (a helper's cache under /opt, a temp file): in a generated field it is this
 // Mac's, so only its last name is kept. A path counts when it starts at a folder this machine has at its root, or one
 // machines have there (section 5); "GET /api/items" in a server's output is not one.
-const ROOTS = new Set(['Applications', 'Library', 'System', 'Users', 'Volumes', 'bin', 'cores', 'dev', 'etc', 'home', 'mnt', 'nix', 'opt', 'private', 'root', 'sbin', 'srv', 'tmp', 'usr', 'var']);
-const hostRoot = (name) => ROOTS.has(name) || fs.existsSync(path.join(path.parse(process.cwd()).root, name));
-const HOST_PATH = /(^|[\s"'`=:(,[{<])(\/([\p{L}\p{N}_.@+-]+)(?:\/[\p{L}\p{N}_.@+~-]*)+|[A-Za-z]:\\(?:[\p{L}\p{N}_.@+-]+\\?)+)/gu;
-const hostPaths = (text) => text.replace(HOST_PATH, (all, before, full, first) => (
-  full.includes('\\') || hostRoot(first) ? `${before}[path]/${lastName(full)}` : all));
+const hostRoot = (name) => HOST_ROOTS.has(name) || fs.existsSync(path.join(path.parse(process.cwd()).root, name));
+const hostPaths = (text) => replaceMachinePaths(text, (full, before) => `${before}[path]/${lastName(full)}`, hostRoot);
 
 /**
  * Fields Playout itself fills in (docs/REPOSITORY-FORMAT.md section 10): where files are, what was run and what it

@@ -75,6 +75,8 @@ export const PROJECT_GITIGNORE = `# Written by Playout with your consent (docs/R
 !/profile/AGENTS-interface.md
 !/profile/revisions/
 !/features/
+/features/*
+!/features/*/
 /features/*/*
 !/features/*/record.json
 !/features/*/log.jsonl

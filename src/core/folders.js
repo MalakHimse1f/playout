@@ -9,6 +9,20 @@ const BAD_LABEL = /[\\/\u0000-\u001f\u007f]/;
 /** The last name in a path. */
 export const lastName = (text) => String(text ?? '').split(/[\\/]+/).filter(Boolean).at(-1) ?? '';
 
+// A full path of one machine: it starts at a folder a Mac has at its root, or one machines have there (section 5), or
+// at a drive letter. "GET /api/items" is not one.
+export const HOST_ROOTS = new Set(['Applications', 'Library', 'System', 'Users', 'Volumes', 'bin', 'cores', 'dev', 'etc', 'home', 'mnt', 'nix', 'opt', 'private', 'root', 'sbin', 'srv', 'tmp', 'usr', 'var']);
+export const HOST_PATH = /(^|[\s"'`=:(,[{<])(\/([\p{L}\p{N}_.@+-]+)(?:\/[\p{L}\p{N}_.@+~-]*)+|[A-Za-z]:\\(?:[\p{L}\p{N}_.@+-]+\\?)+)/gu;
+const isHostPath = (full, first, isRoot) => full.includes('\\') || isRoot(first);
+
+/** The full machine paths in a text, as written ("/Users/lane/app"). `isRoot` may know more root folders. */
+export const machinePathsIn = (text, isRoot = (name) => HOST_ROOTS.has(name)) => [...String(text ?? '').matchAll(HOST_PATH)]
+  .filter(([, , full, first]) => isHostPath(full, first, isRoot)).map(([, , full]) => full);
+
+/** The text with each full machine path replaced by `to(full, before)`; the rest is kept. */
+export const replaceMachinePaths = (text, to, isRoot = (name) => HOST_ROOTS.has(name)) => text.replace(HOST_PATH, (all, before, full, first) => (
+  isHostPath(full, first, isRoot) ? to(full, before) : all));
+
 /** The folders as playout.json holds them: `folders`, else the one `repo` older projects name, else none. Labels may be empty. */
 export function storedFolders(settings) {
   if (Array.isArray(settings?.folders)) {

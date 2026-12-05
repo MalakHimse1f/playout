@@ -12,6 +12,7 @@ import { fileInfo } from '../settings/files.js';
 import { DEFAULT_STEPS } from '../frame.js';
 import { stepModule } from '../steps/index.js';
 import { targets as targetList } from '../steps/common.js';
+import { machinePathsIn } from '/core/folders.js';
 import { platformGroupOf } from '/core/targets.js';
 import { defaultMode, modeFor, offersSingle } from '/core/single-slice.js';
 import { ensureSmallChangesStyle } from '../single.js';
@@ -175,6 +176,17 @@ function newFeatureBox(projectId, navigate, { concept = false } = {}) {
   let shipped = [];
   const off = new Set();
   const ta = h('textarea.pj-ta', { rows: 2, attrs: { placeholder: 'What should it do, and for whom? A few sentences is enough.', 'aria-label': 'Brief' } });
+  // A full path from this Mac in the brief: the words are kept as written, but the person is told before saving that
+  // the record is shared and other machines may not have that folder (section 5).
+  const pathWarn = h('p.bl-warn-box.pj-path-warn', { hidden: true, attrs: { role: 'status' } });
+  const paintPaths = () => {
+    const found = [...new Set(machinePathsIn(ta.value))];
+    pathWarn.hidden = !found.length;
+    if (found.length) {
+      clear(pathWarn, h('i.bl-warn-m', '!'), h('span', h('b', `This brief names a full path on this Mac: ${found.join(', ')}. `),
+        'It is saved as you wrote it and shared with the project, where other Macs may not have it.'));
+    }
+  };
   const hint = h('span.card-m.pj-hint');
   const seg = h('div.seg', { attrs: { role: 'radiogroup', 'aria-label': 'Kind' } });
   const routeSeg = h('div.seg.pj-route', { attrs: { role: 'radiogroup', 'aria-label': 'Route' } });
@@ -191,6 +203,7 @@ function newFeatureBox(projectId, navigate, { concept = false } = {}) {
   const el = h('section.card.pj-new', { attrs: { 'aria-label': 'New feature' } },
     h('div.card-h', heading, h('span.card-m', 'Say it the way you would to an agent')),
     ta,
+    pathWarn,
     ships,
     setup,
     crewSection,
@@ -240,7 +253,7 @@ function newFeatureBox(projectId, navigate, { concept = false } = {}) {
   };
   paintSeg();
   const grow = () => { ta.style.height = 'auto'; ta.style.height = `${Math.min(ta.scrollHeight + 2, innerHeight * 0.5)}px`; };
-  ta.addEventListener('input', () => { grow(); el.classList.toggle('typed', Boolean(ta.value.trim())); });
+  ta.addEventListener('input', () => { grow(); paintPaths(); el.classList.toggle('typed', Boolean(ta.value.trim())); });
   ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); submit(); } });
   start.addEventListener('click', submit);
   async function submit() {

@@ -17,6 +17,8 @@ Follow docs/REPOSITORY-FORMAT.md sections 3.1 and 5 in these cases: machine path
 
 Decided 2026-12-05 by the orchestrator for Lane (overnight run; Lane may change it): the agreed clarification wins. Own words that start or end with an empty line are refused when sent, and a decision file whose own answer starts or ends with an empty line (indented or not) is read as written and shown as a problem rather than silently trimmed. Section 3.1 gets a note pointing to that clarification.
 
+Decided 2026-12-05 by the orchestrator for Lane (overnight run; Lane may change it): a blank line after the own words that is not indented stays layout (the reader drops it, as the PL-050 clarification says); an indented one is part of the words, so it is kept and shown as a problem. The Mac path warning is a live inline warning under the New feature brief, shown while typing and before Start; it does not block saving and does not change the words. Other own-words fields (own answers, comments, notes) do not warn yet.
+
 ## Definition of done
 
 ```gherkin

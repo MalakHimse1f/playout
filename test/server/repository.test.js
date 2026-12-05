@@ -1105,20 +1105,24 @@ test('a check command with a home path or an absolute path in any characters sta
   const mine = {
     tilde: '~ --check', home: '~/bin/lint', var: '$HOME/bin/lint', braces: 'sh "${HOME}/x.sh"', windows: '%USERPROFILE%\\bin\\lint.cmd',
     unicode: '/\u5de5\u5177/deploy-check', accented: 'run /\u00e9t\u00e9/check',
+    include: 'cc -I/usr/local/include x.c', comma: 'lint a.js,/opt/tools/x', at: 'curl -d @/Users/bob/x.json', backtick: 'run `/opt/bin/lint`',
+    spaced: 'run "/ My Tools/lint"', jorg: '~j\u00f6rg/bin/lint',
   };
+  // Look-alikes that are not machine paths stay shared.
+  const portable = { scoped: 'npm i @scope/pkg', divide: 'echo 4 / 2', relative: 'tsc -p ./tsconfig.json', list: 'eslint a.js,b.js', option: 'cc -Iinclude x.c' };
   const shared = { test: 'npm test', tilde: 'node a~b.js' };
   const dir = repo(t);
   const project = readProject(dir);
-  const next = JSON.stringify({ ...project.settings, checks: { ...shared, ...mine, tilde: mine.tilde } }, null, 2);
+  const next = JSON.stringify({ ...project.settings, checks: { ...shared, ...mine, tilde: mine.tilde, ...portable } }, null, 2);
   commitSettings(dir, prepareSettingsWrite(dir), new Map([['playout.json', next]]), { who: { by: 'Lane', seat: 'product', at: new Date().toISOString() }, via: 'file' });
-  assert.deepEqual(JSON.parse(read(dir, '.playout/playout.json')).checks, { test: 'npm test' });
+  assert.deepEqual(JSON.parse(read(dir, '.playout/playout.json')).checks, { test: 'npm test', ...portable });
   assert.deepEqual(JSON.parse(read(dir, '.playout/local.json')).checks, mine);
 
   const root = twoFeatures(t);
   const v1 = JSON.parse(read(root, '.playout/playout.json'));
-  write(root, { '.playout/playout.json': { ...v1, checks: { ...mine, keep: 'node a~b.js' } } });
+  write(root, { '.playout/playout.json': { ...v1, checks: { ...mine, keep: 'node a~b.js', ...portable } } });
   assert.equal(migrateProject(root).moved, true);
-  assert.deepEqual(JSON.parse(read(root, '.playout/playout.json')).checks, { keep: 'node a~b.js' });
+  assert.deepEqual(JSON.parse(read(root, '.playout/playout.json')).checks, { keep: 'node a~b.js', ...portable });
   assert.deepEqual(JSON.parse(read(root, '.playout/local.json')).checks, mine);
 });
 
@@ -1218,12 +1222,12 @@ test('report and update files are written inside the lock; a machine path in a r
   assert.match(update, new RegExp(`^checks: node ${label}/tools/test\\.mjs --token \\[private\\] passed$`, 'm'));
 });
 
-test('the offered .gitignore ignores hidden files at any depth, as the classifier does, and keeps its own two', (t) => {
+test('the offered .gitignore ignores hidden files at any depth and stray files in features/, as the classifier does, and keeps its own two', (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'playout-ignore-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const dot = path.join(dir, '.playout');
   const files = ['kits/.DS_Store', 'features/f/evidence/.DS_Store', 'profile/revisions/abc/.DS_Store', 'features/f/.hidden/x.json', '.DS_Store',
-    'kits/team.json', 'features/f/evidence/sketch.png', 'profile/revisions/abc/r.json', '.gitignore', '.gitattributes'];
+    'features/stray.txt', 'features/notes.md', 'kits/team.json', 'features/f/evidence/sketch.png', 'features/f/record.json', 'profile/revisions/abc/r.json', '.gitignore', '.gitattributes'];
   for (const rel of files) {
     fs.mkdirSync(path.dirname(path.join(dot, rel)), { recursive: true });
     fs.writeFileSync(path.join(dot, rel), rel === '.gitignore' ? PROJECT_GITIGNORE : 'x');

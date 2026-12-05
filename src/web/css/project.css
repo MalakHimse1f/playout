@@ -10,6 +10,7 @@
 .pj-new.shake { animation: shake .45s var(--soft); }
 .pj-ta { display: block; width: 100%; min-height: 64px; border: 0; outline: 0; resize: none; padding: 12px; font: 500 var(--fs-l)/1.45 var(--sans); letter-spacing: -.01em; background: none; }
 .pj-ta::placeholder { color: var(--t3); }
+.pj-path-warn { margin: 0 12px 10px; }
 .pj-size { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .pj-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* the devices the new feature ships to: every one of the project's, until the person leaves one out */
