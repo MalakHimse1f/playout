@@ -15,7 +15,7 @@ import { dialog, h, icon, plural, shortDir, toast } from '../ui.js';
 const enc = encodeURIComponent;
 const POLL_MS = 1500;
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const MAX_PATH = 52;
+const MAX_PATH = 40; // what fits the sheet's line in monospace, so the folder's own name always shows
 /** A long path shortened in the middle, its start and its last folders kept. */
 const middle = (text, max = MAX_PATH) => (text.length <= max ? text : `${text.slice(0, Math.ceil(max * 0.35))}…${text.slice(text.length - Math.floor(max * 0.65) + 1)}`);
 
@@ -160,7 +160,7 @@ export function backlogButton({ projectId, featureId, concept }) {
       ],
     });
     if (!written) return;
-    const folder = shortDir(written.dir) || written.repo;
+    const folder = middle(shortDir(written.dir) || written.repo);
     const made = written.setUp?.created ? ' Playout made the folder, with Git.' : '';
     toast(`Wrote ${plural(written.items.length, 'item')} to ${folder}: ${written.items.map((x) => x.id).join(', ')}.${made} Not committed.`, {
       action: owner

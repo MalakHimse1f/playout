@@ -18,9 +18,27 @@ Scenario: A concept with no folder gets one when its backlog is written
   And the project opens that folder as its code folder
 ```
 
+Decided 2026-12-05 by the orchestrator for Lane (daytime run; Lane may change it): Playout had no default projects place, so the proposal is ~/Projects/<slug> (%USERPROFILE%\Projects\<slug> on Windows), with <slug> the project's own folder name in Playout's home; when that folder already has files the next free <slug>-2 … <slug>-9 is proposed instead.
+
+Decided 2026-12-05 by the orchestrator for Lane (daytime run; Lane may change it): Attaching the folder means saving it as the project's first code folder (its full path in .playout/local.json, as Settings does), under the label the project's backlog already went by, so links to its items keep working. The project's .playout/ stays in Playout's home: Playout has no move of a project's own files, and that would change the project's id. A project that lives in Playout's home now keeps its backlog in its first code folder; the BACKLOG.md and work/ an earlier Make a backlog left in Playout's home move into the new folder at Write backlog, each only when the folder has none of its own.
+
+Decided 2026-12-05 by the orchestrator for Lane (daytime run; Lane may change it): Write backlog makes missing parent folders too (~/Projects may not exist yet), runs git init only when the folder has no .git, and commits nothing. Every item is checked before any folder is made, and when Git cannot be set up a folder Playout just made is removed again.
+
+Decided 2026-12-05 by the orchestrator for Lane (daytime run; Lane may change it): A folder is refused when it is not a full path (~/ is read as the home folder), is a disk's top, the home folder or a folder above it, holds Playout's own home, is a system folder (Windows, Program Files, ProgramData; /System, /Library, /usr, /etc, /var and the like, except under the home or temporary folder), is a link, or is inside a folder that is a link (writeTarget). Every write inside it goes through writeTarget from the folder's real path, so a work/ that is a link out is refused too.
+
+Decided 2026-12-05 by the orchestrator for Lane (daytime run; Lane may change it): Items written into a folder outside Playout's home name the spec by its feature ("spec in Playout (feature `<id>`)") instead of a path, so no path of this machine enters the repository.
+
 ## Desired user experience and UI
 
 In the Make a backlog panel, above the item list: a "Saved to" line with the folder icon, the full path in monospace (shortened in the middle when long, full path on hover), and a Change button. When the folder is new, a quiet note says "Playout creates this folder when you write the backlog." Choosing an existing folder with files asks once before using it. After writing, the toast says where it went and offers Open folder. See wireframe.html.
+
+Decided 2026-12-05 by the orchestrator for Lane (daytime run; Lane may change it): Change opens a text field for the path; there is no system folder picker yet, because a browser cannot hand a folder's path to the page and Playout has no native picker. Filed as a candidate.
+
+Decided 2026-12-05 by the orchestrator for Lane (daytime run; Lane may change it): The yes for a folder with files is asked inside the same sheet ("<path> already has files. Use it for this backlog? …" with Use this folder and Choose another), not a second dialog. The server refuses such a folder without the yes, so nothing is written on cancel whatever the page does.
+
+Decided 2026-12-05 by the orchestrator for Lane (daytime run; Lane may change it): Open folder in the toast asks the server to open the project's folder in this machine's file manager (Explorer, Finder, xdg-open); it takes no path from the page. A visitor's toast keeps Open the backlog. The path is shortened in the middle to 40 characters so the folder's own name always shows.
+
+Decided 2026-12-05 by the orchestrator for Lane (daytime run; Lane may change it): Only the owner may set up the folder: for a project with none, Write backlog by anyone else is refused (403). Visitors are told only the folder's name.
 
 ## Definition of done
 
@@ -47,3 +65,5 @@ Scenario: Non-empty folder needs a yes
   When I select Write backlog
   Then Playout asks before using it, and writes nothing if I cancel
 ```
+
+Decided 2026-12-05 by the orchestrator for Lane (daytime run; Lane may change it): The scenarios are covered by test/http/backlog-folder.test.js with fake agents, and were checked once with a real Claude Code run (Opus, high) on a disposable home and folder.
