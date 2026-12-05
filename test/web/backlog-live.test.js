@@ -41,7 +41,8 @@ test('on a backlog event the app fetches that folder\'s backlog into its state',
   assert.match(handler, /actions\.refreshBacklog\(data\.repo/);
   const refresh = /async refreshBacklog\(repo\) \{([\s\S]*?)\n  \},/.exec(source)?.[1] ?? '';
   assert.match(refresh, /api\.backlog\(project, repo\)/);
-  assert.match(refresh, /backlogs: \{ \.\.\.s\.backlogs, \[repo \?\? ''\]: backlog \}/);
+  // Keyed by the label the server gives, so the primary read with no repo and an event naming it are one entry (PL-102).
+  assert.match(refresh, /backlogs: \{ \.\.\.s\.backlogs, \[backlog\.repo \?\? repo \?\? ''\]: backlog \}/);
 });
 
 test('the project page says when the files could not be moved over, and which folder was attached on another Mac', () => {

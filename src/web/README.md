@@ -21,6 +21,7 @@ js/steps/<id>.js      one module per step (brief, research; placeholder.js stand
 js/steps/common.js    pieces shared by steps: the Project pane, agents section, target and provider names
 js/views/home.js      the project list and the "New project" dialog
 js/views/project.js   one project's features, "New feature", and the settings page (one function per section)
+js/views/project-backlog.js  a code folder's BACKLOG.md rows on the project page, read only rows with their reason
 ```
 
 ## Routes
@@ -55,7 +56,7 @@ To build decide, scope, layout, spec or backlog:
 `state.js` holds one object:
 
 ```
-{ me, providers, kits, projects, project, feature: { id, record, log, files }, view, job, people, conn, loading, errors }
+{ me, providers, kits, projects, project, feature: { id, record, log, files }, view, job, backlogs, people, conn, loading, errors }
 ```
 
 - `view = derive(record, settings)` is computed from `/core/record.js` each time the record changes. It is never stored on the server. It holds:

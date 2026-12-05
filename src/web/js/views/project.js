@@ -15,6 +15,7 @@ import { machinePathsIn } from '/core/folders.js';
 import { platformGroupOf } from '/core/targets.js';
 import { defaultMode, modeFor, offersSingle } from '/core/single-slice.js';
 import { ensureSmallChangesStyle } from '../single.js';
+import { backlogSection } from './project-backlog.js';
 
 // Until app.js registers it at startup (wiring/small-changes.md), the project page does, before any frame mounts.
 
@@ -44,13 +45,15 @@ export function mount(root, { project: projectId }, { navigate }) {
   const aside = h('div.pj-aside');
   let wantsBrief = query.has('brief') || query.has('concept');
   const features = h('section.card.soft.pj-list', { attrs: { 'aria-label': 'Features' } });
+  const backlogs = h('div.pj-bls');
   const top = topBar({ crumbs: [{ label: 'Projects', href: '/' }, { label: '…' }], right: [peopleList(cleanups), seatControl(cleanups)] });
-  root.append(h('div.view', top, h('div.page.dots', h('div.page-in', head, aside, briefBox.el, h('div.pj-lh', h('h2', 'Features'), h('span.dimmer')), features))));
+  root.append(h('div.view', top, h('div.page.dots', h('div.page-in', head, aside, briefBox.el, h('div.pj-lh', h('h2', 'Features'), h('span.dimmer')), features, backlogs))));
 
   actions.closeFeature();
-  actions.openProject(projectId);
+  actions.openProject(projectId).then((p) => p && actions.loadBacklogs());
   cleanups.push(keys('n', () => { if (getState().me?.owner !== false) briefBox.focus(); }));
   cleanups.push(select((s) => [s.project, s.loading.project, s.errors.project, s.kits, s.me, s.providers], paint));
+  cleanups.push(select((s) => [s.project?.id, s.backlogs], paintBacklogs));
   // Features made in another tab, or files changed on disk, show when the person comes back.
   const look = () => { if (document.visibilityState === 'visible') actions.openProject(projectId, { quiet: true }); };
   addEventListener('focus', look);
@@ -147,6 +150,13 @@ export function mount(root, { project: projectId }, { navigate }) {
       })));
     features.dataset.rows = '1';
     markChanged(features, '.lst-r');
+  }
+
+  /** Each code folder's backlog under the features (PL-102), read only rows said with their reason. */
+  function paintBacklogs() {
+    const { project, backlogs: all } = getState();
+    const shown = project?.id === projectId ? Object.values(all ?? {}).filter((b) => b && !b.missing) : [];
+    clear(backlogs, shown.map((b) => backlogSection(b, { named: shown.length > 1 })));
   }
 
   return () => cleanups.forEach((fn) => fn());

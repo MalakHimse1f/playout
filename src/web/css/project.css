@@ -57,6 +57,23 @@
 /* after the first paint the list stays still; a new or changed feature lands by itself (live.js) */
 .pj-lst.still .lst-r { animation: none; }
 
+/* a code folder's backlog (PL-102): its rows with their status, and why a row or the file is read only */
+.pj-bls:empty { display: none; }
+.pj-bls, .pj-bl { display: flex; flex-direction: column; gap: 22px; }
+.pj-bl-lst { grid-template-columns: max-content minmax(0, 1fr) max-content; }
+.pj-bl-lst .lst-r:hover { background: none; }
+.pj-bl-lst .lst-r.ro { background: var(--bl-warn-fill); }
+.pj-bl-why { display: flex; align-items: flex-start; gap: 7px; margin-top: 4px; font-size: var(--fs-xs); line-height: 1.45; color: var(--ink); overflow-wrap: anywhere; }
+.pj-bl-why .bl-warn-m { width: 16px; height: 16px; font-size: 10px; }
+.lst-t .pj-bl-why > span { font: inherit; color: inherit; white-space: normal; overflow: visible; }
+.pj-bl-why b { font-weight: 600; }
+.pj-bl-st { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+.tag.pj-ro { border-color: var(--bl-warn-bd); color: var(--bl-warn-ink); }
+.pj-bl-none { padding: 14px; font-size: var(--fs-s); color: var(--t3); }
+@container pj (max-width: 600px) {
+  .pj-bl-lst .lst-t > :is(strong, span) { white-space: normal; overflow-wrap: anywhere; }
+}
+
 .pj-concept-slot:not([hidden]) { padding: 0 16px 14px; }
 .pj-concept { display: grid; gap: 12px; }
 .pj-concept-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }

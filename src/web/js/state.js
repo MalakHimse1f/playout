@@ -28,6 +28,7 @@ const initial = {
   feature: null,       // { id, record, log, files }
   view: null,          // derive(feature.record, project.settings)
   job: null,           // see trackJob below
+  backlogs: {},        // the open project's code folders' backlogs by folder label: GET /api/projects/:p/backlog
   people: [],          // others present: [{ name, seat, feature? }]
   conn: 'idle',        // the event stream: 'idle' | 'live' | 'lost'
   refused: false,      // true when the server asked for the access key at start
@@ -448,15 +449,24 @@ export const actions = {
   },
 
   /** Loads one project. Keeps the feature open only when it belongs to this project. */
-  /** Reads a code folder's backlog into `state.backlogs[label]` (the project's own folder: `state.backlogs['']`). */
+  /**
+   * Reads a code folder's backlog into `state.backlogs[label]`, under the label the server gives (no `repo`: the
+   * project's own folder), so the primary read either way is one entry. A folder with no BACKLOG.md is `missing`.
+   */
   async refreshBacklog(repo) {
     const project = state.project?.id;
     if (!project) return;
     try {
       const backlog = await api.backlog(project, repo);
       if (state.project?.id !== project) return;
-      keepPlace(() => set((s) => ({ backlogs: { ...s.backlogs, [repo ?? '']: backlog } })));
+      keepPlace(() => set((s) => ({ backlogs: { ...s.backlogs, [backlog.repo ?? repo ?? '']: backlog } })));
     } catch { /* a folder with no backlog, or one being written: the next event reads it again */ }
+  },
+
+  /** Reads the backlog of the project's own folder and of each code folder (PL-102). */
+  loadBacklogs() {
+    const labels = new Set([undefined, ...(state.project?.folders ?? []).map((f) => f.label).filter(Boolean)]);
+    return Promise.all([...labels].map((label) => actions.refreshBacklog(label)));
   },
 
   async openProject(id, { quiet = false, live = false, by } = {}) {
@@ -471,6 +481,7 @@ export const actions = {
         project,
         errors: { ...s.errors, project: null },
         ...(s.feature && s.project?.id !== id ? { feature: null, view: null, job: null } : {}),
+        ...(s.project?.id !== id ? { backlogs: {} } : {}),
         ...(s.feature?.record ? { view: derive(s.feature.record, { ...project.settings, ...(project.sizing?.samples ? { calibrationSamples: project.sizing.samples } : {}), ...(s.feature.layoutComponents ? { layoutComponents: s.feature.layoutComponents } : {}), surfaceKits: s.feature.surfaceKits }) } : {}),
       })));
       if (live && !state.feature && fromElsewhere(by)) updatedNote(by);
