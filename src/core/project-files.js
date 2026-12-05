@@ -32,6 +32,7 @@ export function classifyProjectFile(rel) {
   const inner = parts.slice(2).join('/');
   if (['record.json', 'log.jsonl', 'metrics.json'].includes(inner)) return 'canonical';
   if (parts[2] === 'evidence') return 'canonical';
+  if (parts[2] === 'autopilot') return 'canonical'; // concept autopilot (PL-181); run.json's now list is live state
   if (inner === 'speckit/spec.md' || inner === 'speckit/clarify.json') return 'canonical';
   if (inner === 'wires.key' || inner === 'speckit/context.md' || parts[2] === 'speckit' && parts[3] === 'commands') return 'regenerable';
   if (parts[2] === 'out') {
@@ -92,6 +93,7 @@ export const PROJECT_GITIGNORE = `# Written by Playout with your consent (docs/R
 !/features/*/log.jsonl
 !/features/*/metrics.json
 !/features/*/evidence/
+!/features/*/autopilot/
 !/features/*/speckit/
 /features/*/speckit/*
 !/features/*/speckit/spec.md

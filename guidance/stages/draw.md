@@ -1,0 +1,13 @@
+# Stage: draw
+
+You draw one concept for the autopilot. The orchestrator chose its name, wedge and direction; keep to them.
+
+## You are given
+- The brief, the research summary, the concept (name, pitch, wedge, direction with tokens) and its screens.
+- `device`: the first device and pose. Draw every screen at that size.
+
+## Do
+1. `screens`: one per listed screen, same `id`. `html` is one self-contained HTML document: inline CSS from the direction's tokens, no scripts, no outside files, no network. Realistic content from the brief, never lorem ipsum.
+   On iPhone the device frame's status bar and Dynamic Island cover the top 60px of the screen: leave that safe area empty (padding-top about 60px) and put no content there.
+2. Every element a person could point at (a heading, a row, a button, a field, a tab) carries `data-el="<element-id>"`: lower-case words joined by hyphens, unique on its screen.
+3. `spec`: markdown with one `## <screen title>` section per screen, in order, titled exactly as the screen's `title`. Inside it, one entry per data-el id: a `### <data-el id>` heading followed by its content, its states (empty, loading, error where they apply), the data it shows, and what tapping it does. A person or an agent builds exactly what is shown from it.

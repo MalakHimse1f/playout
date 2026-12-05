@@ -4,7 +4,10 @@
 import { conceptOf } from '/core/concept.js';
 import { featureTargets } from '/core/targets.js';
 import { discoveryBlock, discoveryControls, discoveryDescription, discoveryLabel } from '../discovery.js';
-import { conceptControls } from '../concept.js';
+import { AUTOPILOT_HINT, CONCEPT_MODES, conceptControls } from '../concept.js';
+import { autopilotPanel } from '../autopilot.js';
+import { api } from '../api.js';
+import { segmented } from '../settings/parts.js';
 import { factsRetry } from '../backlog/progress.js';
 import { stagesBetween } from '../state.js';
 import { briefTargetPicker } from '../targets/picker.js';
@@ -54,7 +57,7 @@ export default {
 
   status(view, state) {
     const job = state?.job;
-    if (job?.state === 'running' && ['ground', 'research', 'facts'].includes(job.stage)) return 'running';
+    if (job?.state === 'running' && ['ground', 'research', 'facts', 'autopilot'].includes(job.stage)) return 'running';
     if (!view) return 'empty';
     return view.has.ground ? 'done' : 'needs you';
   },
@@ -71,6 +74,7 @@ export default {
     const targetsSlot = h('div.bf-targets');
     const crewSlot = h('div.bf-discovery');
     const agents = h('span.card-m.bf-agents');
+    const modeSlot = h('div.bf-mode', { hidden: true });
     const primary = h('button.btn.pri', { type: 'button' });
     const card = h('section.card.bf-card', { attrs: { 'aria-label': 'Brief' } },
       h('div.card-h', h('span.bf-h', 'Brief', size), by),
@@ -78,13 +82,29 @@ export default {
       targetsSlot,
       crewSlot,
       footing,
+      modeSlot,
       h('div.card-f', agents, primary));
     const wires = h('svg.wires', { attrs: { 'aria-hidden': 'true' } });
     const runs = h('div.bf-runs', { attrs: { 'aria-label': 'What the run does' } });
-    const board = h('div.bf-in', wires, card, runs);
+    const pilot = h('div.bf-pilot', { hidden: true });
+    const board = h('div.bf-in', wires, card, runs, pilot);
     center.append(h('div.canvas', h('div.bf-board', board)));
 
     const cards = new Map();
+    // PL-181: a concept the agent runs shows the autopilot's live list beside the brief instead of the stage cards.
+    const piloting = (s) => (s.job?.kind === 'autopilot' && s.job.state === 'running') || Boolean(conceptOf(s.view?.record)?.autopilot);
+    const STARTING = { state: 'running', now: [{ worker: 'orchestrator', label: 'Starting' }], steps: [], assumptions: [], concepts: [] };
+    function paintPilot(s) {
+      const running = s.job?.kind === 'autopilot' && s.job.state === 'running';
+      const run = running ? (s.job.autopilot ?? STARTING) : s.feature?.autopilot ?? null;
+      clear(pilot, autopilotPanel(run, {
+        running,
+        stopping: Boolean(s.job?.line?.startsWith('Stopping')),
+        onStop: () => actions.stopJob(),
+        fileUrl: (file) => api.fileUrl(frame.projectId, s.feature.id, file),
+        error: s.job?.kind === 'autopilot' ? s.job.error : null,
+      }));
+    }
     const stages = () => {
       const { project, view } = state.get();
       return stagesBetween(project?.settings, RUN.from, RUN.to, view?.record);
@@ -102,6 +122,14 @@ export default {
 
     function paintRuns() {
       const s = state.get();
+      const pilotOn = piloting(s);
+      runs.hidden = pilotOn;
+      pilot.hidden = !pilotOn;
+      if (pilotOn) {
+        paintPilot(s);
+        wires.replaceChildren();
+        return;
+      }
       const ids = stages();
       if ([...cards.keys()].join() !== ids.join()) {
         cards.clear();
@@ -138,7 +166,7 @@ export default {
     // orthogonal wires from the brief to each stage, drawn when a run starts
     let drawnFor = '';
     function drawWires() {
-      if (!board.isConnected) return;
+      if (!board.isConnected || runs.hidden) return;
       const s = state.get();
       const o = board.getBoundingClientRect();
       const b = card.getBoundingClientRect();
@@ -188,6 +216,14 @@ export default {
         h('button.btn.sm', { type: 'button', onclick: startVariant }, 'Start a variant'),
         record.stage.decisions ? h('button.btn.sm', { type: 'button', disabled: s.job?.state === 'running', onclick: redrawDecisions }, 'Redraw decisions') : null) : null);
       const canEdit = s.me?.owner !== false && s.me?.seat !== 'leadership';
+      const product = concept && s.me?.owner !== false && (!s.me?.seat || ['lead', 'product'].includes(s.me.seat));
+      modeSlot.hidden = !product;
+      if (product) {
+        clear(modeSlot, h('span.lbl', 'How should this run?'),
+          segmented('bf-mode', 'How should this run?', CONCEPT_MODES.map((m) => ({ ...m, disabled: s.job?.state === 'running' })), concept.autopilot ? 'autopilot' : 'guide',
+            (id) => actions.applyOp('changeConcept', concept.depth, concept.market, concept.primary, concept.expanded, id === 'autopilot')),
+          concept.autopilot ? h('small', AUTOPILOT_HINT) : null);
+      }
       clear(crewSlot, discoveryDescription(record, s.project?.settings, s.providers, Boolean(s.project?.canExplore) && !concept, nextStages(s)),
         canEdit ? h('button.lk', { type: 'button', disabled: s.job?.state === 'running', onclick: editDiscovery }, 'Change discovery agents') : null);
       footing.hidden = !s.view.has.ground;
@@ -232,8 +268,8 @@ export default {
         actions: [
           { label: 'Cancel' },
           { label: 'Save settings', primary: true, on: async () => {
-            const { depth, market, primary, expanded } = controls.read();
-            if (!(await actions.applyOp('changeConcept', depth, market, primary, expanded))) throw new Error('The settings could not be saved.');
+            const { depth, market, primary, expanded, autopilot } = controls.read();
+            if (!(await actions.applyOp('changeConcept', depth, market, primary, expanded, autopilot))) throw new Error('The settings could not be saved.');
             return true;
           } },
         ],
@@ -301,6 +337,13 @@ export default {
         clear(primary, action, h('kbd', `${modKey()} ⏎`));
       }
       primary.onclick = () => (done && !running ? frame.go(review) : start(factsOnly ? { from: 'facts', to: 'facts' } : RUN));
+      if (piloting(s)) {
+        primary.disabled = running || Boolean(blocked);
+        if (!running) clear(primary, s.feature?.autopilot ? 'Run autopilot again' : 'Start autopilot', h('kbd', `${modKey()} ⏎`));
+        primary.onclick = () => { if (state.get().job?.state !== 'running') actions.autopilot(); };
+        again.hidden = readResearch.hidden = readFacts.hidden = true;
+        return;
+      }
       again.textContent = ids.includes('research') ? 'Run research again' : 'Prepare the brief again';
       again.hidden = !done || running;
       again.disabled = Boolean(blocked);
@@ -330,7 +373,7 @@ export default {
     }
 
     state.select((s) => [s.view, s.feature?.log, s.project?.settings, s.me?.seat, s.me?.owner, s.providers, s.job?.state], paintBrief);
-    state.select((s) => [s.view, s.job, s.providers, s.project], () => { paintAction(); paintRuns(); });
+    state.select((s) => [s.view, s.job, s.providers, s.project, s.feature?.autopilot], () => { paintAction(); paintRuns(); });
     state.select((s) => [s.providers, s.project, s.view?.effectiveSteps?.join(',')], paintRight);
   },
 };

@@ -69,7 +69,7 @@ const API_BUILTINS = new Set([
   'projects', 'createProject', 'openExample', 'project', 'outcomes', 'sizing', 'projectKits', 'kitRevision',
   'kitDownload', 'proposeKit', 'kitThreads', 'openKitThread', 'kitThread', 'reviewKit',
   'trialKit', 'history', 'writeProjectFile', 'readTemplate', 'writeTemplate', 'setup',
-  'applySetup', 'createFeature', 'feature', 'op', 'run', 'ask', 'draft', 'estimate', 'deeper', 'visual', 'build', 'buildRepo', 'workTree', 'mergeBuild', 'discardInfo', 'discardBuild',
+  'applySetup', 'createFeature', 'feature', 'op', 'run', 'ask', 'draft', 'estimate', 'deeper', 'visual', 'autopilot', 'build', 'buildRepo', 'workTree', 'mergeBuild', 'discardInfo', 'discardBuild',
   'review', 'exportFeature', 'fileUrl', 'job', 'stopJob', 'request',
 ]);
 
@@ -147,6 +147,8 @@ export const api = {
   }),
   /** body: { stage } | { from, to } | { auto: true } */
   run: (p, f, body) => post(`${F(p, f)}/run`, body),
+  /** Concept autopilot (PL-181): one orchestrator run that researches and draws one to three concepts. */
+  autopilot: (p, f) => post(`${F(p, f)}/autopilot`, {}),
   /** extra: { about, agent }: the thing on screen it is about, and the owner's pick of agent (null: the project's). */
   ask: (p, f, question, extra = {}) => post(`${F(p, f)}/ask`, { question, ...extra }),
   draft: (p, f, { comment, answer }) => post(`${F(p, f)}/draft`, { comment, ...(answer ? { answer } : {}) }),
