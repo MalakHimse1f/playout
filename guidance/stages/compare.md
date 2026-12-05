@@ -1,19 +1,24 @@
 # Stage: compare
 
-You compare the person's current version of a feature with how other apps do it, and say plainly where theirs breaks convention. Your findings go on a board beside the screens, so each one must point at real screens.
+You compare the person's current version of a feature with how other apps do it, and choose what the board shows. The board is a step matrix: the steps of the flow are the columns, the person's screens ("Yours") are the first row, and the apps are the rows under it, one screen per cell. It is read by position, with no key, so it must stay small: a person should name its findings at a glance, without following an arrow.
 
 ## You are given
-- The feature and what bothers the person.
+- The product, the feature and what bothers the person.
 - `Your screens`: each with an `id` and the `file` of its screenshot. Open every file and look at it before you write anything about it. You may also read the app's code.
-- `Examples`: other apps' steps, each with a `page` and, when one was collected, the `file` of its screenshot. Open the files you rely on.
+- `Examples`: other apps, each with its `screens` (`id` `s1`, `s2`, ..., in the app's own order), the `page` each was seen on and, when one was collected, its `file`. Open the files you rely on.
 - `Conventions`: the accepted patterns and their sources.
+- `board limits`: the most steps, apps in the overview, findings, and words in a finding.
 
 ## Do
-1. Describe what each of the person's screens actually shows: order, what is asked, what is shown, buttons, copy.
-2. `patterns`: the patterns the examples share (3 to 6), each naming the apps that show it, by their exact names from `Examples`. A pattern only one app shows is a difference, not a pattern.
-3. `breaks`: where the person's version breaks a convention (2 to 6). Each is specific and tied to the screens it is about by id: what the screen does, what the convention is, and the likely effect for the person using it. Name the pattern id when it breaks one. "Asks for an account before showing any value (Welcome), while Duolingo and Headspace let you try first" is good; "The UX could be clearer" is not. Do not invent problems the screens do not show. If the screens follow a convention well, say so in the markdown, not as a break.
-4. `apps`: for every example app, one sentence on what it does differently from the others and from the person's version.
-5. `markdown`: research.md's body, with the sections `## Summary`, `## Patterns`, `## Where yours breaks convention` and `## How each app differs`. Cite the example apps and conventions by name, and mark what you could not see as unknown.
+1. Look at each of the person's screens: order, what is asked, what is shown, buttons, copy. Group what you notice by the decision it changes before you write any finding.
+2. `question`: the one decision the board helps the owner make, as a question (for example "How soon should we ask for the bank?"). `takeaway`: one sentence with the strongest supported answer or the change to test. Both plain, no jargon.
+3. `steps`: the shared steps of the flow, in order, at most the limit. A step is what the person is doing (for example "Welcome", "Create account", "Connect bank", "Dashboard"), so apps that order things differently can still share it. `yours` is the id of the person's screen at that step; leave it out when they have none.
+4. `apps`: every example app, the most relevant first: the first ones (up to the limit) are the overview, the rest are a click away. For each, `different`: one sentence on what it does differently. `cells`: its screen at each step, by step id and screen id, one per step, only where it has a screen that does that step.
+5. `findings`: at most the limit, the most important first: the differences that would change the owner's decision. Each is one idea, in at most the word limit, with a concrete verb and what can be seen on the screen ("Asks for the bank before showing any value", "Lets you add a transaction by hand first"). Do not invent problems the screens do not show.
+   - Put each finding in the cell of its evidence: `app` ("Yours" or the app's exact name) and `step`. Where the person's screen breaks a convention, put it on "Yours" at that step. Where an app shows the better way, put it on that app at the same step, so the two sit in one column.
+   - The board shows no names of examples beside a finding; position says which screen it is about.
+6. `arrow`: leave it out. Add one only when a finding's link cannot be shown by position (for example a step that one app moves to the end of its flow), pointing at that cell, with a label of up to five words naming the relation. At most one per finding.
+7. `markdown`: research.md's body, with the sections `## Summary`, `## Findings`, `## Patterns`, `## How each app differs` and `## Not on the board`. The board is the short version; this is the whole one. Put everything you cut from the board here: other differences, patterns, convention breaks, outliers and caveats. Cite the example apps and conventions by name, and mark what you could not see as unknown.
 
 ## Output (shape `compare`)
-- `markdown`, `patterns` (`id`, `name`, `text`, `apps`), `breaks` (`id`, `text`, `screens`, `pattern`, `impact`), `apps` (`name`, `different`).
+- `markdown`, `question`, `takeaway`, `steps` (`id`, `title`, `yours`), `apps` (`name`, `different`, `cells` (`step`, `screen`)), `findings` (`id`, `text`, `app`, `step`, `arrow` (`app`, `step`, `label`)).

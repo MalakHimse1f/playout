@@ -20,8 +20,8 @@ import path from 'node:path';
 
 import { canBrowse } from '../core/discovery.js';
 import {
-  ACCESS_OUTCOMES, LIBRARIES, MAX_APPS, MAX_UPLOADS, REFACTOR_SHAPES, boardOf, captureProblems, compareProblems,
-  libraryById, refactorBrief, slugOf,
+  ACCESS_OUTCOMES, BOARD_LIMITS, LIBRARIES, MAX_APPS, MAX_UPLOADS, REFACTOR_SHAPES, boardOf, budgetProblems, captureProblems,
+  compareProblems, exampleProblems, libraryById, refactorBrief, slugOf,
 } from '../core/refactor.js';
 import { appAddress, captureApp } from './capture.js';
 import { workspace } from './folders.js';
@@ -137,7 +137,9 @@ export async function runRefactorResearch(ctx) {
   }
 
   async function drive() {
-    const brief = block('Feature to refactor', { feature: about, what_bothers_the_person: run.bothers || null, platforms: ctx.project.settings.targets?.map((t) => t.id) ?? [] });
+    // What the product is comes from its code (the capture plan reads it); until then, and without a capture, its name.
+    let product = ctx.project.name || null;
+    const brief = () => block('Feature to refactor', { product, feature: about, what_bothers_the_person: run.bothers || null, platforms: ctx.project.settings.targets?.map((t) => t.id) ?? [] });
 
     // A new run starts from the person's uploads only: images an earlier run collected or captured go, so two runs never mix.
     const kept = new Set((run.uploads ?? []).map((u) => u.file));
@@ -150,11 +152,12 @@ export async function runRefactorResearch(ctx) {
       const plan = await askForShape(ctx, {
         label: 'capture', route, system: system('capture'), shape: REFACTOR_SHAPES.capture, check: captureProblems,
         tools: space ? 'read' : 'none', cwd: space?.cwd, addDirs: space?.others,
-        prompt: [brief, block('app address', run.app), shapeOf('capture')].join('\n\n'),
+        prompt: [brief(), block('app address', run.app), shapeOf('capture')].join('\n\n'),
       });
       asks.push(plan);
       if (stopped()) return close('stopped');
       if (plan.ok) {
+        if (plan.value.product?.trim()) product = plan.value.product.trim().slice(0, 200);
         writeJson(path.join(dir, 'capture.json'), { app: run.app, ...plan.value }); // how the screens were reached, to capture them again
         const capture = ctx.deps?.captureApp ?? captureApp;
         const shots = await capture({
@@ -186,8 +189,8 @@ export async function runRefactorResearch(ctx) {
       begin('examples', `Finding how other apps do ${about}`, 'examples');
       const ask = await askForShape(ctx, {
         label: 'examples', route, system: system('examples'), shape: REFACTOR_SHAPES.examples, ...web,
-        check: (v) => (v.apps.length + mobbinFlows.length < 3 ? [{ path: 'apps', msg: 'find at least three real apps' }] : []),
-        prompt: [brief, block('mode', web.tools === 'web' ? 'web' : 'recall'),
+        check: (v) => exampleProblems(v, { mobbinApps: mobbinFlows.length }),
+        prompt: [brief(), block('mode', web.tools === 'web' ? 'web' : 'recall'),
           mobbinFlows.length ? block('Already found on Mobbin', mobbinFlows.map((f) => ({ app: f.app, flow: f.title, platform: f.platform, link: f.url, steps: f.screens.map((s) => s.title) }))) : null,
           block('apps wanted', Math.max(3, MAX_APPS - mobbinFlows.length)), shapeOf('examples')].filter(Boolean).join('\n\n'),
       });
@@ -200,7 +203,7 @@ export async function runRefactorResearch(ctx) {
       begin('conventions', `Reading the conventions for ${about}`, 'conventions');
       const ask = await askForShape(ctx, {
         label: 'conventions', route, system: system('conventions'), shape: REFACTOR_SHAPES.conventions, ...web,
-        prompt: [brief, block('mode', web.tools === 'web' ? 'web' : 'recall'), shapeOf('conventions')].join('\n\n'),
+        prompt: [brief(), block('mode', web.tools === 'web' ? 'web' : 'recall'), shapeOf('conventions')].join('\n\n'),
       });
       asks.push(ask);
       if (stopped()) return null;
@@ -238,37 +241,56 @@ export async function runRefactorResearch(ctx) {
     end('images', 'done', `Collected ${plural(shown, 'screen')} of other apps`);
     if (stopped()) return close('stopped');
 
-    // 4. The comparison: the orchestrator looks at the person's screens and the examples.
+    // 4. The comparison: the orchestrator looks at the person's screens and the examples, and lines them up by step.
     begin('compare', `Comparing ${plural(apps.length, 'app')} with your ${about}`, 'orchestrator');
-    const screens = yours.map((s) => s.id);
-    const compared = await askForShape(ctx, {
-      label: 'compare', route, system: system('compare'), shape: REFACTOR_SHAPES.compare,
-      check: (v) => compareProblems(v, { screens, apps: apps.map((a) => a.name) }),
-      tools: 'read', cwd: dir, addDirs: space ? [space.cwd, ...space.others] : undefined,
-      prompt: [brief,
-        block('Your screens', yours.map((s) => ({ id: s.id, title: s.title, file: s.image }))),
-        block('Examples', apps.map((a) => ({ app: a.name, platform: a.platform, what: a.what, source: a.source, steps: a.steps.slice(0, IMAGES_PER_APP).map((s, i) => ({ title: s.title, page: s.page ?? null, file: imageOf(a.name, i) })) }))),
-        block('Conventions', conventions.patterns),
-        shapeOf('compare')].join('\n\n'),
+    const appsOut = apps.map((a) => ({
+      name: a.name, platform: a.platform, what: a.what, source: a.source, different: '',
+      screens: a.steps.slice(0, IMAGES_PER_APP).map((s, i) => ({ id: `s${i + 1}`, title: s.title, image: imageOf(a.name, i), source: { name: a.source.name, url: s.page ?? a.source.url } })),
+    }));
+    const known = { screens: yours.map((s) => s.id), apps: new Map(appsOut.map((a) => [a.name, a.screens.map((s) => s.id)])) };
+    const comparePrompt = [brief(),
+      block('Your screens', yours.map((s) => ({ id: s.id, title: s.title, file: s.image }))),
+      block('Examples', appsOut.map((a) => ({ app: a.name, platform: a.platform, what: a.what, source: a.source, screens: a.screens.map((s) => ({ id: s.id, title: s.title, page: s.source.url, file: s.image })) }))),
+      block('Conventions', conventions.patterns),
+      block('board limits', BOARD_LIMITS),
+      shapeOf('compare')].join('\n\n');
+    const compareAsk = (prompt) => askForShape(ctx, {
+      label: 'compare', route, system: system('compare'), shape: REFACTOR_SHAPES.compare, check: (v) => compareProblems(v, known),
+      tools: 'read', cwd: dir, addDirs: space ? [space.cwd, ...space.others] : undefined, prompt,
     });
+    const compared = await compareAsk(comparePrompt);
     asks.push(compared);
     if (stopped()) return close('stopped');
     if (!compared.ok) return close('failed', `Comparing failed: ${compared.errors.at(-1) ?? 'no reply'}`);
-    const c = compared.value;
-    end('compare', 'done', `Found ${plural(c.patterns.length, 'pattern')} and ${plural(c.breaks.length, 'convention break')}`);
+    let c = compared.value;
+    // Over the board's limits: asked once to cut it down. What is still over is trimmed when the board is written.
+    const over = budgetProblems(c);
+    if (over.length) {
+      relabel('orchestrator', 'Cutting the board down to what matters most');
+      const cut = await compareAsk([comparePrompt,
+        block('Your comparison', c),
+        block('Over the board\'s limits', over.map((p) => `${p.path}: ${p.msg}`)),
+        'Cut the comparison down to the board limits: keep what matters most, first, and move the rest to markdown. Reply with the whole comparison again.'].join('\n\n'));
+      asks.push(cut);
+      if (stopped()) return close('stopped');
+      if (cut.ok) c = cut.value;
+    }
+    const different = new Map(c.apps.map((a) => [a.name.toLowerCase(), a.different]));
+    for (const a of appsOut) a.different = different.get(a.name.toLowerCase()) ?? '';
+    const board = boardOf({
+      about, updated: now(), question: c.question, takeaway: c.takeaway, yours, apps: appsOut, steps: c.steps, order: c.apps.map((a) => a.name),
+      cells: c.apps.flatMap((a) => a.cells.map((cell) => ({ app: a.name, ...cell }))), findings: c.findings,
+    });
+    end('compare', 'done', `Found ${plural(board.findings.length, 'finding')} across ${plural(board.steps.length, 'step')}`);
 
     // 5. The files.
-    const different = new Map(c.apps.map((a) => [a.name.toLowerCase(), a.different]));
-    const appsOut = apps.map((a) => ({
-      name: a.name, platform: a.platform, what: a.what, source: a.source, different: different.get(a.name.toLowerCase()) ?? '',
-      screens: a.steps.slice(0, IMAGES_PER_APP).map((s, i) => ({ id: `s${i + 1}`, title: s.title, image: imageOf(a.name, i), source: { name: a.source.name, url: s.page ?? a.source.url } })),
-    }));
     const sources = [...examples.sources, ...conventions.sources, ...conventions.patterns.flatMap((p) => p.sources)];
     const unique = [...new Map(sources.filter((s) => s.ref).map((s) => [s.ref, s])).values()];
     const link = (s) => (s.url ? `[${s.name}](${s.url})` : s.name);
     const markdown = [
       `# Refactor research: ${about}`,
       run.bothers ? `What bothers the owner: ${run.bothers}` : null,
+      c.question ? `**${c.question.trim()}** ${c.takeaway?.trim() ?? ''}`.trim() : null,
       c.markdown.trim(),
       '## Your screens',
       yours.map((s) => `- **${s.title}** (\`${s.id}\`): ${s.image}`).join('\n'),
@@ -279,9 +301,12 @@ export async function runRefactorResearch(ctx) {
       unique.map((s) => `- [${s.title}](${s.ref})`).join('\n') || '- None: the conventions are written from what the agent knows, so they are assumed.',
     ].filter(Boolean).join('\n\n');
     writeFileAtomic(path.join(dir, 'research.md'), `${markdown}\n`);
-    writeJson(path.join(dir, 'findings.json'), { about, bothers: run.bothers || null, yours, apps: appsOut, patterns: c.patterns, breaks: c.breaks, conventions: conventions.patterns, sources: unique });
-    writeJson(path.join(dir, 'board.json'), boardOf({ about, yours, apps: appsOut, patterns: c.patterns, breaks: c.breaks, updated: now() }));
-    run.counts = { screens: yours.length, apps: apps.length, images: shown, patterns: c.patterns.length, breaks: c.breaks.length };
+    writeJson(path.join(dir, 'findings.json'), {
+      about, bothers: run.bothers || null, product, question: c.question, takeaway: c.takeaway, yours, apps: appsOut,
+      steps: c.steps, findings: c.findings, conventions: conventions.patterns, sources: unique,
+    });
+    writeJson(path.join(dir, 'board.json'), board);
+    run.counts = { screens: yours.length, apps: apps.length, images: shown, findings: board.findings.length };
     return close('done');
   }
 }

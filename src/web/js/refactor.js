@@ -134,7 +134,7 @@ export function refactorPanel(run, { running, stopping, checking, onStop, onChoo
     h('p.rf-via', h('span.rf-dot', { data: { s: via === 'Web sources only' ? 'web' : 'on' } }), via),
     finished.length ? h('ul.ap-done', finished.map((s) => h('li', { data: { s: s.state } }, s.state === 'done' ? icon('ok') : h('span.ap-x', '–'), s.label))) : null,
     running && run.now?.length ? h('ul.ap-now', run.now.map((n) => h('li', h('i.ap-spin'), h('span', n.label)))) : null,
-    state === 'done' && c ? h('p.ap-note', `${c.screens} of your screens, ${c.apps} apps, ${c.patterns} pattern${c.patterns === 1 ? '' : 's'} and ${c.breaks} convention break${c.breaks === 1 ? '' : 's'}.`) : null,
+    state === 'done' && c ? h('p.ap-note', `${c.screens} of your screens, ${c.apps} apps, ${c.findings ?? 0} finding${c.findings === 1 ? '' : 's'} on the board.`) : null,
     state === 'failed' && (error || run.error) ? h('p.ap-note', error || run.error) : null,
     run.captureMisses?.length && !running ? h('p.rf-fine', `Not captured: ${run.captureMisses.join('; ')}`) : null,
     state === 'done' ? h('div.ap-open',

@@ -1,4 +1,5 @@
 // PL-197: the refactor board reads what the refactor research wrote under refactor/, and serves its images as files.
+// PL-212: board.json is a step matrix within the board's limits; a board in the first shape is still read.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -32,54 +33,103 @@ function png(w, h) {
 }
 
 const APPS = [['headspace', 'Headspace'], ['duolingo', 'Duolingo'], ['notion', 'Notion'], ['strava', 'Strava'], ['calm', 'Calm']];
+const STEPS = [['account', 'Create account'], ['verify', 'Verify email'], ['home', 'Home']];
 
-/** Refactor research for "onboarding" that found five apps. */
+/** Refactor research for "onboarding" that found five apps, as a step matrix (PL-212). */
 function writeOnboardingBoard(dir, f) {
   const root = path.join(featureDir(dir, f), 'refactor');
   fs.mkdirSync(path.join(root, 'images'), { recursive: true });
-  const groups = [{ id: 'yours', kind: 'yours', title: 'Yours' }];
-  const cards = [];
-  for (const n of [1, 2, 3]) {
-    fs.writeFileSync(path.join(root, 'images', `yours-${n}.png`), png(39, 84));
-    cards.push({ id: `yours-${n}`, kind: 'image', group: 'yours', image: `images/yours-${n}.png`, title: ['Create account', 'Verify email', 'Home'][n - 1], app: 'Yours' });
-  }
-  cards.push({ id: 'finding-account', kind: 'sticky', group: 'yours', label: 'Breaks convention', text: 'Asks for an account before showing any value' });
+  const rows = [{ id: 'yours', kind: 'yours', title: 'Yours', screens: [] }];
+  const cells = [];
+  STEPS.forEach(([step, title], i) => {
+    fs.writeFileSync(path.join(root, 'images', `yours-${i + 1}.png`), png(39, 84));
+    rows[0].screens.push({ id: step, title, image: `images/yours-${i + 1}.png` });
+    cells.push({ row: 'yours', step, screen: step });
+  });
   for (const [id, title] of APPS) {
-    groups.push({ id, kind: 'app', title, source: { name: 'Mobbin', url: `https://mobbin.com/apps/${id}` } });
+    const row = { id, kind: 'app', title, source: { name: 'Mobbin', url: `https://mobbin.com/apps/${id}` }, note: `${title} shows value first`, screens: [] };
     for (const n of [1, 2]) {
       fs.writeFileSync(path.join(root, 'images', `${id}-${n}.png`), png(39, 84));
-      cards.push({ id: `${id}-${n}`, kind: 'image', group: id, image: `images/${id}-${n}.png`, title: `Step ${n}`, app: title, source: { name: 'Mobbin', url: `https://mobbin.com/screens/${id}-${n}` } });
+      row.screens.push({ id: `s${n}`, title: `Step ${n}`, image: `images/${id}-${n}.png`, source: { name: 'Mobbin', url: `https://mobbin.com/screens/${id}-${n}` } });
     }
-    cards.push({ id: `${id}-note`, kind: 'sticky', group: id, text: `${title} shows value first and asks for a name after` });
+    rows.push(row);
+    cells.push({ row: id, step: 'account', screen: 's1' }, { row: id, step: 'home', screen: 's2' });
   }
-  cards.push({ id: 'pattern-value-first', kind: 'sticky', label: 'Pattern', text: 'Value first: sign-up comes after the first session' });
-  const arrows = [
-    { id: 'a1', from: 'finding-account', to: { card: 'yours-1', side: 'top' } },
-    { id: 'a2', from: { card: 'pattern-value-first' }, to: 'headspace-1' },
-    { id: 'a3', from: 'pattern-value-first', to: 'calm' },
-    { id: 'gone', from: 'pattern-value-first', to: 'nowhere' },
+  const findings = [
+    { id: 'account-first', text: 'Asks for an account before showing any value', row: 'yours', step: 'account' },
+    { id: 'value-first', text: 'Shows a session before the account', row: 'headspace', step: 'account' },
   ];
-  fs.writeFileSync(path.join(root, 'board.json'), JSON.stringify({ title: 'Onboarding: yours vs 5 apps', about: 'onboarding', groups, cards, arrows }));
+  const arrows = [{ id: 'a1', from: 'value-first', to: { row: 'yours', step: 'home' }, label: 'skips ahead' }, { id: 'gone', from: 'account-first', to: { row: 'nowhere', step: 'home' } }];
+  fs.writeFileSync(path.join(root, 'board.json'), JSON.stringify({
+    title: 'Onboarding: yours vs 5 apps', about: 'onboarding', question: 'Account first or value first?', takeaway: 'Show a session before the account.',
+    steps: STEPS.map(([id, title]) => ({ id, title })), rows, cells, findings, arrows,
+  }));
   return root;
 }
 
-test('the board shows your screens in one group and each app in its own, with its name and source', async (t) => {
+test('the board is a step matrix: yours first, an app per row, a screen per cell with its source and size', async (t) => {
   const { server, dir, f, base } = await world(t, { deps });
   assert.deepEqual((await call(server, 'GET', `${base}/refactor`)).json, { board: null }, 'no research yet');
   writeOnboardingBoard(dir, f);
   const { status, json: { board } } = await call(server, 'GET', `${base}/refactor`);
   assert.equal(status, 200);
-  assert.deepEqual(board.groups.map((g) => [g.kind, g.title]), [['yours', 'Yours'], ...APPS.map(([, title]) => ['app', title])]);
-  for (const g of board.groups.slice(1)) assert.deepEqual(g.source, { name: 'Mobbin', url: `https://mobbin.com/apps/${g.id}` });
-  const shots = (group) => board.cards.filter((c) => c.group === group && c.kind === 'image');
-  assert.deepEqual(shots('yours').map((c) => c.title), ['Create account', 'Verify email', 'Home']);
-  for (const [id, title] of APPS) {
-    assert.equal(shots(id).length, 2);
-    assert.ok(shots(id).every((c) => c.app === title && c.source.name === 'Mobbin' && c.w === 39 && c.h === 84), 'each image has its app, source and size');
+  assert.deepEqual([board.question, board.takeaway], ['Account first or value first?', 'Show a session before the account.']);
+  assert.deepEqual(board.steps.map((s) => s.title), ['Create account', 'Verify email', 'Home']);
+  assert.deepEqual(board.rows.map((r) => [r.kind, r.title, r.more]), [['yours', 'Yours', false], ...APPS.map(([, title], i) => ['app', title, i >= 3])], 'three apps in the overview, the rest a click away');
+  for (const r of board.rows.slice(1)) {
+    assert.deepEqual(r.source, { name: 'Mobbin', url: `https://mobbin.com/apps/${r.id}` });
+    assert.ok(r.screens.every((s) => s.source.name === 'Mobbin' && s.w === 39 && s.h === 84 && s.image), 'each screen has its source, size and file');
   }
-  const finding = board.cards.find((c) => c.id === 'finding-account');
-  assert.deepEqual([finding.kind, finding.group, finding.text], ['sticky', 'yours', 'Asks for an account before showing any value']);
-  assert.deepEqual(board.arrows.map((a) => [a.from.id, a.to.id, a.to.side]), [['finding-account', 'yours-1', 'top'], ['pattern-value-first', 'headspace-1', 'auto'], ['pattern-value-first', 'calm', 'auto']], 'an arrow to nothing is left out');
+  assert.deepEqual(board.rows[0].screens.map((s) => s.title), ['Create account', 'Verify email', 'Home']);
+  assert.equal(board.cells.length, 3 + APPS.length * 2);
+  assert.deepEqual(board.findings.map((x) => [x.row, x.step]), [['yours', 'account'], ['headspace', 'account']]);
+  assert.deepEqual(board.arrows.map((a) => [a.from, a.to]), [['value-first', { row: 'yours', step: 'home' }]], 'an arrow to nothing is left out');
+});
+
+test('an over-full board.json is drawn within the limits: the first findings, short, one arrow each', async (t) => {
+  const { server, dir, f, base } = await world(t, { deps });
+  const root = writeOnboardingBoard(dir, f);
+  const board = JSON.parse(fs.readFileSync(path.join(root, 'board.json'), 'utf8'));
+  board.findings = [
+    { id: 'f1', text: 'one two three four five six seven eight nine ten eleven twelve thirteen', row: 'yours', step: 'account' },
+    { id: 'f2', text: 'On an app past the overview', row: 'calm', step: 'account' },
+    { id: 'f3', text: 'Second', row: 'duolingo', step: 'account' },
+    { id: 'f4', text: 'Third', row: 'notion', step: 'home' },
+    { id: 'f5', text: 'Fourth', row: 'yours', step: 'home' },
+  ];
+  board.arrows = [{ id: 'x1', from: 'f1', to: { row: 'duolingo', step: 'account' } }, { id: 'x2', from: 'f1', to: { row: 'notion', step: 'home' } }, { id: 'x3', from: 'f3', to: { row: 'duolingo', step: 'account' } }];
+  board.steps.push(...['a', 'b', 'c', 'd'].map((id) => ({ id, title: id })));
+  fs.writeFileSync(path.join(root, 'board.json'), JSON.stringify(board));
+  const read = (await call(server, 'GET', `${base}/refactor`)).json.board;
+  assert.equal(read.steps.length, 6);
+  assert.deepEqual(read.findings.map((x) => [x.id, x.text]), [['f1', 'one two three four five six seven eight nine ten eleven twelve…'], ['f3', 'Second'], ['f4', 'Third']]);
+  assert.deepEqual(read.arrows.map((a) => a.id), ['x1'], 'one arrow per finding, none to its own cell');
+  assert.ok(!JSON.stringify(read).includes('legend'));
+});
+
+test('a board in the first shape (groups, cards, arrows) is read as a matrix, its screens lined up by order', async (t) => {
+  const { server, dir, f, base } = await world(t, { deps });
+  const root = path.join(featureDir(dir, f), 'refactor');
+  fs.mkdirSync(path.join(root, 'images'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'images', 'y1.png'), png(39, 84));
+  const cards = [
+    { id: 'y1', kind: 'image', group: 'yours', image: 'images/y1.png', title: 'Welcome' },
+    { id: 'y2', kind: 'image', group: 'yours', image: 'images/y2.png', title: 'Sign up' },
+    { id: 'h1', kind: 'image', group: 'headspace', image: null, title: 'Start', source: { name: 'Mobbin', url: 'https://mobbin.com/x' } },
+    { id: 'h-note', kind: 'sticky', group: 'headspace', label: 'Different', text: 'A session first.' },
+    { id: 'pattern', kind: 'sticky', label: 'Pattern', text: 'Value first' },
+    { id: 'break', kind: 'sticky', label: 'Breaks convention', text: 'Asks for an account first' },
+  ];
+  const arrows = [{ id: 'a1', from: 'break', to: { card: 'y2', side: 'auto' } }, { id: 'a2', from: 'pattern', to: 'headspace', label: 'shows it' }];
+  fs.writeFileSync(path.join(root, 'board.json'), JSON.stringify({ title: 'Old', about: 'onboarding', groups: [{ id: 'yours', kind: 'yours', title: 'Yours' }, { id: 'headspace', kind: 'app', title: 'Headspace', source: { name: 'Mobbin', url: 'https://mobbin.com/h' } }], cards, arrows }));
+  const board = (await call(server, 'GET', `${base}/refactor`)).json.board;
+  assert.equal(board.legacy, true);
+  assert.deepEqual(board.steps.map((s) => s.title), ['Welcome', 'Sign up']);
+  assert.deepEqual(board.rows.map((r) => [r.title, r.screens.length, r.note]), [['Yours', 2, ''], ['Headspace', 1, 'A session first.']]);
+  assert.deepEqual(board.cells.map((c) => [c.row, c.step, c.screen]), [['yours', 'step-1', 'y1'], ['yours', 'step-2', 'y2'], ['headspace', 'step-1', 'h1']]);
+  assert.deepEqual(board.findings.map((x) => [x.text, x.row, x.step]), [['Asks for an account first', 'yours', 'step-2']], 'the break, on the screen its arrow pointed at; no pattern stickies');
+  assert.deepEqual(board.arrows, []);
+  assert.equal(board.rows[0].screens[0].image, 'y1.png');
 });
 
 test('images are served as files from refactor/images and nothing else', async (t) => {
@@ -96,15 +146,14 @@ test('images are served as files from refactor/images and nothing else', async (
     assert.ok([400, 404].includes((await call(server, 'GET', `${base}/refactor/images/${wrong}`)).status), wrong);
   }
 
-  // A card may name an image Playout does not serve: it stays on the board, without a picture.
+  // A screen may name an image Playout does not serve: it stays on the board, without a picture.
   const board = JSON.parse(fs.readFileSync(path.join(root, 'board.json'), 'utf8'));
-  board.cards.push({ id: 'svg-card', kind: 'image', group: 'yours', image: 'images/trap.svg', title: 'Trap' });
-  board.cards.push({ id: 'out-card', kind: 'image', group: 'yours', image: '../secret.png', title: 'Out' });
-  board.groups.push({ id: 'evil', kind: 'app', title: 'Evil', source: { name: 'Evil', url: 'javascript:alert(1)' } });
+  board.rows[0].screens.push({ id: 'svg-card', image: 'images/trap.svg', title: 'Trap' }, { id: 'out-card', image: '../secret.png', title: 'Out' });
+  board.rows.push({ id: 'evil', kind: 'app', title: 'Evil', source: { name: 'Evil', url: 'javascript:alert(1)' }, screens: [] });
   fs.writeFileSync(path.join(root, 'board.json'), JSON.stringify(board));
   const read = (await call(server, 'GET', `${base}/refactor`)).json.board;
-  assert.deepEqual(read.cards.filter((c) => c.id.endsWith('-card')).map((c) => c.image), [null, null]);
-  assert.deepEqual(read.groups.find((g) => g.id === 'evil').source, { name: 'Evil', url: '' }, 'only http and https links');
+  assert.deepEqual(read.rows[0].screens.filter((c) => c.id.endsWith('-card')).map((c) => c.image), [null, null]);
+  assert.deepEqual(read.rows.find((g) => g.id === 'evil').source, { name: 'Evil', url: '' }, 'only http and https links');
 });
 
 test('image sizes are read from PNG, GIF, JPEG and WebP headers', (t) => {
@@ -130,9 +179,9 @@ test('an image is served only when its bytes are the image its name says', async
   for (const name of ['page.png', 'gif.png']) assert.equal((await call(server, 'GET', `${base}/refactor/images/${name}`)).status, 404, name);
 
   const board = JSON.parse(fs.readFileSync(path.join(root, 'board.json'), 'utf8'));
-  board.cards.push({ id: 'page-card', kind: 'image', group: 'yours', image: 'images/page.png', title: 'Page' });
+  board.rows[0].screens.push({ id: 'page-card', image: 'images/page.png', title: 'Page' });
   fs.writeFileSync(path.join(root, 'board.json'), JSON.stringify(board));
-  assert.equal((await call(server, 'GET', `${base}/refactor`)).json.board.cards.find((c) => c.id === 'page-card').image, null);
+  assert.equal((await call(server, 'GET', `${base}/refactor`)).json.board.rows[0].screens.find((c) => c.id === 'page-card').image, null);
 
 });
 
@@ -144,7 +193,7 @@ test('a link in refactor/images to a picture outside it is not followed', async 
   fs.writeFileSync(outside, png(4, 4));
   try { fs.symlinkSync(outside, path.join(root, 'images', 'link.png')); } catch (error) { t.skip(`no symlinks here: ${error.code}`); return; }
   assert.equal((await call(server, 'GET', `${base}/refactor/images/link.png`)).status, 404);
-  board.cards.push({ id: 'link-card', kind: 'image', group: 'yours', image: 'images/link.png', title: 'Link' });
+  board.rows[0].screens.push({ id: 'link-card', image: 'images/link.png', title: 'Link' });
   fs.writeFileSync(path.join(root, 'board.json'), JSON.stringify(board));
-  assert.equal((await call(server, 'GET', `${base}/refactor`)).json.board.cards.find((c) => c.id === 'link-card').image, null);
+  assert.equal((await call(server, 'GET', `${base}/refactor`)).json.board.rows[0].screens.find((c) => c.id === 'link-card').image, null);
 });
