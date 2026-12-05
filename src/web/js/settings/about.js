@@ -50,10 +50,15 @@ export function aboutSection(ctx) {
   folders.el.dataset.block = 'folders';
   const rules = h('div.sx-under');
 
+  // Where a finished build merges back (PL-047). Empty: the branch the folder was on when the build started.
+  const target = h('input.in.mono', { spellcheck: false, data: { k: 'ab-merge', block: 'merge_target' }, attrs: { 'aria-label': 'Merge into', placeholder: 'The branch the folder was on', autocapitalize: 'off' } });
+  target.addEventListener('input', () => draft().set(['merge_target'], target.value.trim() || undefined));
+
   body.append(
     row('Name', 'Shown in the app and written at the top of what agents produce.', name),
     row('Folder', 'Playout keeps everything in a .playout folder here, as plain files you can commit.', h('div.sx-inline', folder, copy)),
-    row('Code folders', 'Where the product’s code is: research reads these folders and build agents change them, nothing else. The label tells people and agents which is which. Use a full path, or one from the folder above.', folders.el, rules));
+    row('Code folders', 'Where the product’s code is: research reads these folders and build agents change them, nothing else. The label tells people and agents which is which. Use a full path, or one from the folder above.', folders.el, rules),
+    row('Merge into', 'Every build works in its own work tree and branch. Once reviewed, it merges back into this branch. Leave it empty for the branch the folder was on when the build started.', target));
 
   const openRules = new Set();
   function sync() {
@@ -61,6 +66,8 @@ export function aboutSection(ctx) {
     const now = draft().now;
     reflect(name, now.name);
     name.readOnly = ctx.readOnly();
+    reflect(target, now.merge_target);
+    target.readOnly = ctx.readOnly();
     folders.set(shown(now, p.dir), { readOnly: ctx.readOnly() });
     folders.refresh();
     folder.title = p.dir ?? '';

@@ -13,6 +13,7 @@ import { runChecks } from './review.js';
 import { reviewSettings } from '../core/verdicts.js';
 import { actor, openContext, update, useDetect } from './stage.js';
 import { addProject, historicalFile, listProjects, readJson, readText } from './store.js';
+import { openSpace } from './work-trees.js';
 
 const USAGE = `Usage: playout <command> [options]
 
@@ -174,7 +175,9 @@ const COMMANDS = {
   },
 
   async build(args, values, signal) {
-    const result = await runBuild(context(args, values, signal), { orders: values.order, standIn: values.all });
+    const building = context(args, values, signal);
+    openSpace(building); // every build in its own work tree and branch (PL-047)
+    const result = await runBuild(building, { orders: values.order, standIn: values.all });
     const lines = [
       ...result.entries.map(runLine),
       `built: ${result.built.join(', ') || 'nothing'}`,

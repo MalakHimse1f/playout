@@ -739,3 +739,7 @@ a.bl-shot:hover .bl-shot-i { transform: translateY(-3px); box-shadow: var(--sh-l
   .vd-row { grid-template-columns: 16px minmax(0, 1fr); }
   .vd-acts { grid-column: 1 / -1; }
 }
+
+/* PL-047: the merge confirmation */
+.mg-b { display: flex; flex-direction: column; gap: 12px; }
+.mg-b p { margin: 0; }

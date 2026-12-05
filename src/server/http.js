@@ -18,6 +18,7 @@ import { STAGES } from '../core/shapes.js';
 import { BUILT_IN_TEMPLATES, TEMPLATE_PATH, stageShape, validate } from '../core/validate.js';
 import { crewProblem, folderProblem, orderProblem, runBuild } from './build.js';
 import { foldersStatus, repoStatus } from './repo-guard.js';
+import { mergeSpace, onSpace, openSpace, readSpace, spaceView } from './work-trees.js';
 import { overlapProblem, settingsFolderProblem, workspace } from './folders.js';
 import { folderProblems } from '../core/folders.js';
 import { deviceKitsFor, projectKitPins, kitOwner, libraryKitOptions, listKits, readKitRevision, resolveKit, kitMetadata, reviewKit, storeRevision, trialKit } from './component-kits.js';
@@ -35,7 +36,7 @@ import { createFeature, exportOutputs, priceOwnFirst, rebuildOutputs, runPipelin
 import { RESEARCH_MODE, buildPrompt, catalogFor } from './prompt.js';
 import { estimateDeeper, estimateOwnAnswers } from './estimate.js';
 import { runChecks } from './review.js';
-import { MAX_ROUNDS, outsideDoneSince, reviewSettings } from '../core/verdicts.js';
+import { MAX_ROUNDS, outsideDoneSince, reviewSettings, verdictState } from '../core/verdicts.js';
 import { registerUpdateHook, unregisterUpdateHook } from './updates.js';
 import { allowanceChanged, allowanceProblem as allowanceBasisProblem, commitSettings, inverseSettings, prepareSettingsWrite, readSettingsHistory, safeEvidence, settingsRevision } from './settings-log.js';
 import { HttpError, assertSafeReadQuery, createSessions, isLocalHost, isLoopback, may, requireOwner, requireSeat, sameKey } from './session.js';
@@ -236,6 +237,8 @@ function checkSettings(dir, text, proposed = [], person) {
   if (!Array.isArray(settings.targets) || !settings.targets.every(target)) throw refuse('"targets" must be a list of { "id", "states" }');
   if (settings.kit != null && !(typeof settings.kit === 'string' && KIT.test(settings.kit))) throw refuse('"kit" must be the name of a kit');
   if (settings.repo != null && typeof settings.repo !== 'string') throw refuse('"repo" must be a folder or null');
+  // Where finished work merges back (PL-047): a branch name, never something git could read as an option.
+  if (settings.merge_target != null && !(typeof settings.merge_target === 'string' && /^[^\s~^:?*[\\-][^\s~^:?*[\\]*$/.test(settings.merge_target))) throw refuse('"merge_target" must be a branch name');
   // A folder agents may change: only one that is there, never the same one twice, never one inside another.
   const folderWhy = settingsFolderProblem(dir, settings, { known: projectOf(dir).folders });
   if (folderWhy) throw refuse(folderWhy.replace(/[.]$/, ''));
@@ -1745,6 +1748,7 @@ function createApp({ share, deps }) {
       const crewWhy = crewProblem(crew);
       if (crewWhy) throw bad(crewWhy);
       const reply = featureJob(request, 'build', 'build', async (ctx) => {
+        openSpace(ctx); // every build in its own work tree and branch (PL-047)
         const result = await runBuild(ctx, { orders: orders ?? undefined, crew: crew ?? undefined });
         return { ok: result.ok, result, error: result.stopped?.why };
       }, { stage: 'build', ...(orders ? { orders } : {}) });
@@ -1758,12 +1762,40 @@ function createApp({ share, deps }) {
 
     /** Where a build would put its work: the repository's branch, last commit and uncommitted files. Reads only. */
     async buildRepo(request) {
-      const { project } = about(request);
-      const found = project.folders.filter((f) => isFolder(f.dir));
+      const { dir, f, project: own } = about(request);
+      // A feature already built goes on in its own work tree; else the build starts one from the folder as it is now.
+      const space = readSpace(dir, f);
+      const project = onSpace(own, space);
+      const tree = space ? { tree: { branch: space.branch } } : {};
+      const found = project.folders.filter((folder) => isFolder(folder.dir));
       if (!found.length) return { git: false, folder: false };
-      if (project.folders.length === 1) return { label: found[0].label, ...(await repoStatus(found[0].dir, project.dir)) };
+      if (project.folders.length === 1) return { label: found[0].label, ...(await repoStatus(found[0].dir, project.dir)), ...tree };
       const folders = await foldersStatus(found, project.dir);
-      return { git: folders.some((f) => f.git), problem: folders.find((f) => f.problem)?.problem ?? null, folders };
+      return { git: folders.some((x) => x.git), problem: folders.find((x) => x.problem)?.problem ?? null, folders, ...tree };
+    },
+
+    /** The feature's work tree, for the owner: where it is, where it merges, and instructions for another harness. */
+    workTree(request) {
+      if (request.person.role !== 'owner') throw new HttpError(403, 'Only the person running Playout sees where the work tree is.');
+      const { dir, f, project, record } = about(request);
+      const space = readSpace(dir, f);
+      const state = verdictState(record);
+      return { workTree: space ? spaceView(project, space, record.title) : null, ready: state.finished, why: state.finished ? null : state.label };
+    },
+
+    /** Merges the feature's work tree back, once the review found it matches the spec and the owner confirmed. */
+    merge(request) {
+      if (request.person.role !== 'owner') throw new HttpError(403, 'Only the person running Playout can merge.');
+      if (request.body?.confirm !== true) throw bad('Confirm the merge: send "confirm": true.');
+      const { dir, p, f, project, record } = about(request);
+      if (runningOf({ project: p, feature: f }).length) throw conflict('Something is running on this feature. Wait for it to end, then merge.');
+      const state = verdictState(record);
+      if (!state.finished) throw conflict(`It is not ready to merge: ${state.label}.`);
+      try {
+        return mergeSpace(project, dir, f);
+      } catch (error) {
+        throw error.status === 409 ? conflict(error.message) : error;
+      }
     },
 
     /** A review a person starts. `send` names missed scenarios to send back to a builder first. */
@@ -1914,6 +1946,8 @@ function createApp({ share, deps }) {
     ['POST', `${feature}/deeper`, 'run', 'deeper'],
     ['POST', `${feature}/build`, 'build', 'build'],
     ['GET', `${feature}/build/repo`, 'read', 'buildRepo'],
+    ['GET', `${feature}/build/work-tree`, 'read', 'workTree'],
+    ['POST', `${feature}/build/merge`, 'build', 'merge'],
     ['POST', `${feature}/review`, 'review', 'review'],
     ['POST', `${feature}/export`, 'export', 'export'],
     ['GET', '/api/jobs/:id', 'read', 'job'],
