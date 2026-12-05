@@ -1,6 +1,6 @@
 // PNG output. Needs a Chrome, Edge or chrome-headless-shell on the machine; skipped without one.
 import assert from 'node:assert/strict';
-import { copyFile, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -21,6 +21,17 @@ test('a browser path that does not exist is a clear error', () => {
 test('htmlToPng asks for a size and an output', async () => {
   await assert.rejects(htmlToPng('<p>x</p>', { out: 'x.png' }), /width and height/);
   await assert.rejects(htmlToPng('<p>x</p>', { width: 10, height: 10 }), /output path/);
+});
+
+test('a browser that will not stop when asked is killed at the timeout, not waited on (PL-074)', { skip: process.platform === 'win32', timeout: 30000 }, async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'playout-stuck-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const stuck = path.join(dir, 'stuck-browser');
+  await writeFile(stuck, `#!${process.execPath}\nprocess.on('SIGTERM', () => {});\nsetTimeout(() => {}, 600000);\n`, { mode: 0o755 });
+  const before = process.env.PLAYOUT_CHROME;
+  process.env.PLAYOUT_CHROME = stuck;
+  t.after(() => (before === undefined ? delete process.env.PLAYOUT_CHROME : (process.env.PLAYOUT_CHROME = before)));
+  await assert.rejects(htmlToPng('<p>x</p>', { width: 10, height: 10, out: path.join(dir, 'x.png'), timeoutMs: 200 }), /timed out after 200 ms/);
 });
 
 test('wireframes, contact sheet and comparisons come out as PNG files', { skip: none, timeout: 180000 }, async t => {

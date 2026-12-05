@@ -73,14 +73,29 @@ async function start(t, { limit = 2 } = {}) {
 
 const statusIn = (dir, id) => new RegExp(`\\| \\[${id}\\]\\(work/${id}/\\) \\| [^|]+ \\| Bug \\| ([^|]+) \\|`).exec(fs.readFileSync(path.join(dir, 'BACKLOG.md'), 'utf8'))[1].trim();
 
-async function until(phone, id, check) {
-  for (let i = 0; i < 400; i++) {
-    const { json } = await phone('GET', `/api/builds/${id}`);
-    if (check(json)) return json;
-    await wait(25);
+/**
+ * Waits for `check` to hold, however long this machine takes to get there. The limit only stops a test that hangs:
+ * no step here should come near it, even on a Mac running many other things.
+ */
+async function waitFor(check, what) {
+  for (const end = Date.now() + HANG_MS; Date.now() < end; await wait(25)) {
+    const found = await check();
+    if (found) return found;
   }
-  throw new Error(`build ${id} never got there: ${JSON.stringify((await phone('GET', `/api/builds/${id}`)).json)}`);
+  throw new Error(`never got there: ${typeof what === 'function' ? what() : what}`);
 }
+const HANG_MS = 120000;
+
+const until = async (phone, id, check) => {
+  let last;
+  return waitFor(async () => check((last = (await phone('GET', `/api/builds/${id}`)).json)) && last, () => `build ${id}: ${JSON.stringify(last)}`);
+};
+
+/** The stand-in's pid and its child's, once it has written them. */
+const pidsIn = async (file) => (await waitFor(() => fs.existsSync(file), `the stand-in to write ${file}`), fs.readFileSync(file, 'utf8').split(' ').map(Number));
+
+/** Waits until both processes are gone: the stand-in, which the runner reaps, and its child, which the system reaps. */
+const gone = (...pids) => waitFor(() => pids.every((pid) => !isAlive(pid)), `processes ${pids.join(' ')} to end`);
 
 test('end to end: a ready item is built on its own branch by a stand-in that follows the rules, and reaches Done', async (t) => {
   const { dir, server, p, phone } = await setUp(t);
@@ -183,8 +198,7 @@ test('one at a time, then a confirmed Stop leaves no agent process and puts the 
 
   const started = await phone('POST', `/api/projects/${p}/backlog/SS-004/build`, { confirm: true });
   assert.equal(started.status, 200, started.text);
-  for (let i = 0; i < 400 && !fs.existsSync(pids); i++) await wait(25);
-  const [agentPid, childPid] = fs.readFileSync(pids, 'utf8').split(' ').map(Number);
+  const [agentPid, childPid] = await pidsIn(pids);
   assert.ok(isAlive(agentPid) && isAlive(childPid));
   assert.equal(statusIn(dir, 'SS-004'), 'In progress');
 
@@ -195,9 +209,10 @@ test('one at a time, then a confirmed Stop leaves no agent process and puts the 
   assert.equal(other.status, 429);
   assert.equal(other.json.reason, 'limit');
   assert.equal(statusIn(dir, 'SS-005'), 'Queued');
-  const still = await phone('GET', `/api/builds/${started.json.id}`);
-  assert.equal(still.json.state, 'running', 'the running build continues');
-  assert.equal(still.json.agents[0].lastActivity, 'Waiting');
+  // The stand-in says it is waiting just after it writes its pids: the build shows that once the line reaches it.
+  const still = await until(phone, started.json.id, (b) => b.state !== 'running' || b.agents[0].lastActivity === 'Waiting');
+  assert.equal(still.state, 'running', 'the running build continues');
+  assert.equal(still.agents[0].lastActivity, 'Waiting');
 
   const unconfirmed = await phone('POST', `/api/builds/${started.json.id}/stop`, {});
   assert.equal(unconfirmed.status, 400);
@@ -210,7 +225,7 @@ test('one at a time, then a confirmed Stop leaves no agent process and puts the 
   assert.equal(stopped.json.agents[0].state, 'stopped');
   assert.equal(stopped.json.status, 'Queued');
   assert.match(stopped.json.note, /^Stopped from Lane iPad at .+\. 1 commit on playout\/ss-004-\d+ is kept, and changes not committed stay in the work tree on the Mac\.$/);
-  assert.ok(await waitFor(() => !isAlive(agentPid) && !isAlive(childPid)), 'no agent process is left running');
+  await gone(agentPid, childPid); // no agent process is left running
   assert.equal(statusIn(dir, 'SS-004'), 'Queued');
   assert.equal(git(dir, 'show', `${stopped.json.branch}:SS-004.txt`), 'SS-004 built by the stand-in', 'what was committed is kept');
 
@@ -228,17 +243,11 @@ test('closing the server stops a running build and leaves no agent process', asy
   process.env.STAND_IN_PIDS = pids;
   t.after(() => delete process.env.STAND_IN_PIDS);
   await phone('POST', `/api/projects/${p}/backlog/SS-004/build`, { confirm: true });
-  for (let i = 0; i < 400 && !fs.existsSync(pids); i++) await wait(25);
-  const [agentPid, childPid] = fs.readFileSync(pids, 'utf8').split(' ').map(Number);
+  const [agentPid, childPid] = await pidsIn(pids);
   await server.close();
-  assert.ok(await waitFor(() => !isAlive(agentPid) && !isAlive(childPid)));
+  await gone(agentPid, childPid);
   assert.equal(statusIn(dir, 'SS-004'), 'Queued', 'the item is back to waiting before the server is gone');
 });
-
-async function waitFor(check, ms = 3000) {
-  for (const end = Date.now() + ms; Date.now() < end; await wait(25)) if (check()) return true;
-  return check();
-}
 
 test('after a restart the builds and their notes are still there, and one cut off by a crash is closed', async (t) => {
   const { dir, p, phone, server } = await setUp(t);
@@ -250,7 +259,7 @@ test('after a restart the builds and their notes are still there, and one cut of
   const done = await until(phone, first.json.id, (b) => b.state !== 'running');
   assert.equal(done.state, 'done');
   const cut = await phone('POST', `/api/projects/${p}/backlog/SS-004/build`, { confirm: true });
-  for (let i = 0; i < 400 && !fs.existsSync(pids); i++) await wait(25);
+  await pidsIn(pids);
   // What a crash leaves on disk: the build still marked running and its item In progress, with no one to close them.
   const crashed = fs.readFileSync(runsFile(), 'utf8');
   assert.equal(JSON.parse(crashed)[cut.json.id].state, 'running');
@@ -276,7 +285,7 @@ test('after a restart the builds and their notes are still there, and one cut of
   const next = await again.phone('POST', `/api/projects/${p}/backlog/SS-004/build`, { confirm: true });
   assert.equal(next.status, 200, next.text);
   assert.notEqual(next.json.id, cut.json.id);
-  for (let i = 0; i < 400 && !fs.existsSync(pids); i++) await wait(25);
+  await pidsIn(pids);
   const stopped = await again.phone('POST', `/api/builds/${next.json.id}/stop`, { confirm: true });
   assert.equal(stopped.json.state, 'stopped');
   await again.server.close();

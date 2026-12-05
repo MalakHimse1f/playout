@@ -16,6 +16,22 @@ import { call, listen, world } from './helpers.test.js';
 const packages = [liveHttpPackage, updatesHttpPackage, reportsHttpPackage];
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/**
+ * Makes a change on disk until the page is told of it. The system starts watching a folder a moment after the server
+ * asks it to, with no word when it has, and a change made before then is never seen: on a busy Mac that moment can
+ * come after the test's first change. Each try waits as long as one would; what was told earlier still counts.
+ */
+async function changeUntil(stream, change, predicate, what) {
+  for (let tries = 1; ; tries++) {
+    change();
+    try {
+      return await stream.until(predicate, what);
+    } catch (error) {
+      if (tries === 6) throw error;
+    }
+  }
+}
+
 test('a changed path is sorted by what it is about, and half-written files are passed over', () => {
   assert.deepEqual(classify('features/habits/record.json'), { kind: 'feature', feature: 'habits', file: 'record.json' });
   assert.deepEqual(classify('features\\habits\\out\\spec.md'), { kind: 'feature', feature: 'habits', file: 'out/spec.md' });
@@ -56,11 +72,10 @@ test('a record changed by another process reaches the feature page and the proje
   const feature = listen(t, server, `?project=${p}&feature=${f}`);
   const project = listen(t, server, `?project=${p}`);
   await Promise.all([feature.opened, project.opened]);
-  await wait(150);
   // What the command line or the /playout skill does: write the record, with nothing of the server running it.
   const record = readRecord(dir, f);
-  saveRecord(dir, { ...record, title: 'Habits, renamed outside' }, { at: new Date().toISOString(), by: 'Sam', seat: 'lead', op: 'rename', args: {} });
-  const told = await feature.until((events) => events.find((e) => e.event === 'record'), 'the record event');
+  const rename = () => saveRecord(dir, { ...record, title: 'Habits, renamed outside' }, { at: new Date().toISOString(), by: 'Sam', seat: 'lead', op: 'rename', args: {} });
+  const told = await changeUntil(feature, rename, (events) => events.find((e) => e.event === 'record'), 'the record event');
   assert.equal(told.data.feature, f);
   assert.equal(told.data.by, 'Sam', 'who wrote the last line of the log, a moment ago');
   await project.until((events) => events.find((e) => e.event === 'record' && e.data.feature === f), 'the project page hears it too');
@@ -180,10 +195,9 @@ test('project files and wrong-line reports changed on disk reach every page of t
   const feature = listen(t, server, `?project=${p}&feature=${f}`);
   const elsewhere = listen(t, server, `?project=${p}&feature=another`);
   await Promise.all([feature.opened, elsewhere.opened]);
-  await wait(150);
   const file = path.join(dir, '.playout', 'PROJECT.md');
-  fs.writeFileSync(file, `${fs.readFileSync(file, 'utf8')}\nEdited in an editor.\n`);
-  const told = await feature.until((events) => events.find((e) => e.event === 'project'), 'the project event');
+  const edit = () => fs.writeFileSync(file, `${fs.readFileSync(file, 'utf8')}\nEdited in an editor.\n`);
+  const told = await changeUntil(feature, edit, (events) => events.find((e) => e.event === 'project'), 'the project event');
   assert.deepEqual(told.data, { project: p, what: ['project'] });
   await elsewhere.until((events) => events.find((e) => e.event === 'project'), 'inside another feature too');
 

@@ -70,7 +70,9 @@ export async function pngSize(file) {
 
 function run(browser, args, timeoutMs) {
   return new Promise((resolve, reject) => {
-    execFile(browser, args, { timeout: timeoutMs, windowsHide: true, maxBuffer: 8 * 1024 * 1024 }, (error, stdout, stderr) => {
+    // Killed outright at the timeout: a browser told to stop politely can stall while it shuts down, and this would
+    // wait for it with no end.
+    execFile(browser, args, { timeout: timeoutMs, killSignal: 'SIGKILL', windowsHide: true, maxBuffer: 8 * 1024 * 1024 }, (error, stdout, stderr) => {
       if (error) {
         const why = error.killed ? `timed out after ${timeoutMs} ms` : String(stderr || error.message).trim().split('\n').slice(-5).join('\n');
         reject(new Error(`Screenshot failed with ${browser}: ${why}`));
