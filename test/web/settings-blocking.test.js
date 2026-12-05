@@ -181,3 +181,22 @@ test('a Playbook setting that blocks saving marks the Playbook entry, and the ma
   assert.match(src('js/settings/playbook.js'), /playbookProblems\(pb\(\)\)/);
   assert.ok(src('js/settings/playbook.js').includes("el.dataset.block = `playbook.${key}`"));
 });
+
+test('a check and the Playbook both block: fixing one leaves the other, fixing both frees the save', () => {
+  const base = { ...saved(), playbook: { backers: ['product', 'engineering'] } };
+  const draft = clone(base);
+  write(draft, ['playbook', 'backers'], ['product']);
+  write(draft, ['checks', 'build'], 'npm run build | tee out');
+  assert.deepEqual([...new Set(problems(base, draft).map((p) => p.sec))], ['checks', 'playbook']);
+  write(draft, ['playbook', 'backers'], ['product', 'engineering']);
+  assert.deepEqual(problems(base, draft).map((p) => p.field), ['check:build'], 'the Playbook fixed: only the check is left');
+  write(draft, ['checks', 'build'], 'npm run build');
+  assert.deepEqual(problems(base, draft), []);
+});
+
+test('on phones the folded section picker marks every blocked section, closed and open', () => {
+  const page = src('js/settings/page.js');
+  assert.match(page, /blocked\.has\(id\) \? \(horizontal \? h\('i\.mk', \{ data: \{ s: 'needs you' \}/, 'the phone row marks it the way the picker reads');
+  assert.match(page, /h\('div\.seg\.st-tabs', \{ data: \{ flag: 'needs you'/, 'and asks the closed picker to show it too');
+  assert.match(src('css/settings.css'), /:is\(\.st-tabs, \.pk-list\[aria-label="Settings section"\]\) \.mk\[data-s="needs you"\] \{[^}]*var\(--bl-warn-mark\)/, 'in the desktop dot’s yellow');
+});
