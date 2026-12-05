@@ -166,7 +166,6 @@ test('end-to-end ask, review, stale digest, one-feature trial, overlay, remeasur
   const kitsPkg = createKitsHttpPackage({ kitOptions: { deviceCheck: passingDevice, surfaceCheck: passingSurface } });
 
   const server = await serve(t, {
-    port: 4856,
     share: true,
     deps: {
       packages: [kitsPkg],
@@ -205,7 +204,7 @@ test('end-to-end ask, review, stale digest, one-feature trial, overlay, remeasur
   assert.equal(traversalDone.state, 'failed');
   assert.match(traversalDone.error, /Unsafe|source/i);
 
-  const privUrlJob = (await post(server, `${base}/kits`, { kind: 'devices', said: 'Add device', source: 'http://127.0.0.1:4856/api/me' })).json;
+  const privUrlJob = (await post(server, `${base}/kits`, { kind: 'devices', said: 'Add device', source: `http://127.0.0.1:${server.port}/api/me` })).json;
   const privUrlDone = await finished(server, privUrlJob.job.id);
   assert.equal(privUrlDone.state, 'failed');
   assert.equal(seen.length, 0);
@@ -382,7 +381,7 @@ test('headless Chrome measures speculative foldable device kit and surface kit (
 
 test('preset apply enforces part ownership and new kit web/css files follow interface rules', async (t) => {
   const kitsPkg = createKitsHttpPackage({ kitOptions: { deviceCheck: passingDevice, surfaceCheck: passingSurface } });
-  const server = await serve(t, { port: 4857, deps: { packages: [kitsPkg] } });
+  const server = await serve(t, { deps: { packages: [kitsPkg] } });
   const dir = tempDir(t);
   addProject(dir, { name: 'Preset ownership' });
   const base = `/api/projects/${projectId(dir)}`;

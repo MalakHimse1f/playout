@@ -57,6 +57,13 @@ test('when Playout already answers on the port, --open reuses it', async (t) => 
   await assert.rejects(startServer({ port: first.port, deps }), /already running/);
 });
 
+test('a test server takes a port the OS picks, even beside another Playout on the port it names', async (t) => {
+  const first = await serve(t);
+  const second = await serve(t, { port: first.port });
+  assert.notEqual(second.port, first.port);
+  assert.equal((await call(second, 'GET', '/api/me')).status, 200);
+});
+
 test('a port taken by another program is an error', async (t) => {
   useHome(t); // starting a server reads the seats kept there
   const other = http.createServer((req, res) => res.end('{"name":"someone else"}'));

@@ -10,6 +10,8 @@ Bug
 
 Tests start their servers on a port the OS picks, so a full suite passes while other Playout servers or test runs are up.
 
+Decided 2026-12-05 by the orchestrator for Lane (overnight run; Lane may change it): the shared `serve` test helper always asks for port 0 and ignores a port a test passes, so no HTTP test can pin a port again; tests that need a specific port (the already-running and in-use checks in `test/http/open.test.js`) call `startServer` directly with a port the OS handed out. `playout serve` itself is unchanged.
+
 ## Definition of done
 
 ```gherkin
