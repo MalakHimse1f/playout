@@ -13,7 +13,7 @@ import { STAGES } from '../core/shapes.js';
 import { kitLabel } from '../core/kit-checks.js';
 import { buildCall, folderProblem } from './build.js';
 import { workspace } from './folders.js';
-import { checkFailure, runProjectChecks, stopIfAsked, surfaceCheckResult } from './checks.js';
+import { changedFolders, checkFailure, runProjectChecks, stopIfAsked, surfaceCheckResult, uncoveredFolders } from './checks.js';
 import { surfaceProjection } from './capabilities.js';
 import { runCommand } from './command.js';
 import { deviceKitsFor, resolveKit } from './component-kits.js';
@@ -232,12 +232,15 @@ function shotsReport(shotsDir, layout, notRun) {
 async function measure(ctx) {
   const layout = shippedLayout(ctx.record, ctx.project.settings);
   const checks = await runProjectChecks(ctx);
+  // Folders the feature's builds changed that no check covers (PL-029).
+  const uncovered = uncoveredFolders(ctx.project, changedFolders(ctx));
   const surfaces = surfaceCheckResult(surfaceProjection(ctx.project, ctx.record));
   if (surfaces) checks.push(surfaces);
   stopIfAsked(ctx, 'review');
   if (layout) ctx.onEvent?.({ type: 'status', stage: 'review', text: 'comparing the parts and screens with the wireframes', step: 'compare' });
   return {
     checks,
+    ...(uncovered.length ? { uncovered } : {}),
     parts: layout ? partsReport(foldersFound(ctx.project), layout.parts) : null,
     shots: layout ? shotsReport(folders(ctx).shots, layout, checks.find((c) => c.name === 'screens')?.not_run) : null,
     pictures: layout ? await drawPictures(ctx, { compare: true }) : null,
@@ -255,7 +258,7 @@ async function reviewAgent(ctx, measured) {
   const ids = scenarios(ctx.record, 1).map((s) => s.id);
   emit(reviewer, 'stage-start', 'review', `${route.provider} ${route.model ?? ''} ${route.effort ?? ''}`.trim());
   const extra = {
-    checks: measured.checks.map(({ name, ok, code, output, not_run }) => (not_run ? { name, not_run } : { name, ok, code, output: ok ? undefined : output })),
+    checks: measured.checks.map(({ name, folder, ok, code, output, not_run }) => (not_run ? { name, folder, not_run } : { name, folder, ok, code, output: ok ? undefined : output })),
     parts: { found: measured.parts.found, total: measured.parts.total, missing: measured.parts.list.filter((p) => !p.found).map((p) => p.id) },
     shots: { folder: shots, taken: measured.shots.list },
   };

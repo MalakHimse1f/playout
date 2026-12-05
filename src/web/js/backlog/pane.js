@@ -7,7 +7,7 @@ import { engineeringRefsForOrder } from '/core/engineering-refs.js';
 import { agentsState, flagName, poseText, providerName } from '../steps/common.js';
 import { buildsFor } from './files.js';
 import { agentWords } from '../assist/agent.js';
-import { checkCommands, isOwner, kbd, startingCrew } from './commands.js';
+import { checkCommands, commandText, isOwner, kbd, startingCrew } from './commands.js';
 import { STATES, amount, buildSet, num, openOrders, waitReason, whyNotBuild } from './model.js';
 import { glyph, keyChip } from './list.js';
 import { money, runTotals } from './runs.js';
@@ -101,7 +101,7 @@ export function setupSection(ctx, d) {
       line(s.project.hasRepo, s.project.folders?.length > 1 ? 'Folders' : 'Folder', s.project.hasRepo
         ? h('span', s.project.folders.filter((f) => f.found).map((f) => h('code', { title: f.dir }, f.label)))
         : h('span', 'none')),
-      line(commands.length > 0, 'Checks', commands.length ? h('span', commands.map((c) => h('code', { title: c.name }, c.cmd))) : h('span', 'none')),
+      line(commands.length > 0, 'Checks', commands.length ? h('span', commands.map((c) => h('code', { title: c.name }, commandText(c)))) : h('span', 'none')),
       crew
         ? [line(ready(crew.lead), 'Lead', h('code', agentWords(crew.lead, s.providers))),
           ...crew.builders.map((b, i) => line(ready(b), `Builder ${i + 1}`, h('span', h('code', agentWords(b, s.providers)), h('small.bl-setup-use', `for ${b.use}`)))),
@@ -246,6 +246,11 @@ function lastBuild(item, ctx) {
     reply ? [
       h('p.bl-said', reply.summary),
       reply.checks?.length ? h('ul.bl-ran', reply.checks.map((c) => h(`li${c.ok ? '.ok' : ''}`, h('i', c.ok ? 'passed' : 'failed'), h('code', c.cmd), c.note ? h('small', c.note) : null))) : null,
+      // What Playout ran itself, each in its folder, and the changed folders no check covers (PL-029).
+      report.checks?.length || report.uncovered?.length ? h('ul.bl-ran', [
+        ...(report.checks?.at(-1) ?? []).map((c) => h(`li${c.ok ? '.ok' : ''}`, h('i', c.not_run ? 'not run' : c.ok ? 'passed' : 'failed'), h('code', c.cmd), h('small', `Playout ran it${c.folder ? ` in ${c.folder}` : ''}`))),
+        ...(report.uncovered ?? []).map((label) => h('li', h('i', 'not covered'), h('code', label), h('small', 'Changed, and no check runs in this folder'))),
+      ]) : null,
       reply.choices?.length ? [h('h5', 'Choices the agent made'), bullets(reply.choices.map((c) => `${c.what}: ${c.why}`))] : null,
       reply.files?.length ? ctx.fold({ key: `files:${item.id}`, cls: 'bl-more-d', summary: plural(reply.files.length, 'file changed', 'files changed'), body: () => bullets(reply.files, 'bl-files') }) : null,
     ] : run?.errors?.length ? h('p.bl-said', run.errors.at(-1)) : null);
@@ -376,7 +381,7 @@ export function orderPane(item, model, ctx) {
     sec(7, h('h4', 'Checks'),
       parts.length ? [h('h5', 'Part ids to place'), h('div.bl-chips', parts.map((p) => h(`span.bl-part${found.has(p.id) ? (found.get(p.id) ? '.found' : '.missing') : ''}`, { title: [p.name, p.built_with, found.has(p.id) ? (found.get(p.id) ? 'found in the source' : 'missing from the source') : null].filter(Boolean).join(' · ') }, p.id)))] : null,
       screens.length ? [h('h5', 'Screens captured'), h('ul.bl-screens', screens.map((x) => h('li', h('b', x.name), h('code', x.route), h('span', x.states.map((t) => poseText(t.target, t.state, s.kits)).join(', ')))))] : null,
-      commands.length ? [h('h5', 'Project commands'), bullets(commands.map((c) => c.cmd), 'bl-files')] : null,
+      commands.length ? [h('h5', 'Project commands'), bullets(commands.map(commandText), 'bl-files')] : null,
       !parts.length && !screens.length ? h('p.bl-after', 'No part or screen to check. The lines under Done means are the check.') : null),
     item.order.dont.length || item.order.stop.length ? sec(7,
       item.order.dont.length ? [h('h4', 'Do not build'), h('ul.bl-ul', item.order.dont.map((t) => h('li', t, lineReports(ctx, item, 'dont', t))))] : null,

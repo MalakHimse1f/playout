@@ -4,6 +4,7 @@ import { labelOf, storedFolders, usesRepo } from '/core/folders.js';
 import { h, prose, shortDir } from '../ui.js';
 import { disclosure } from '../controls.js';
 import { folderEditor } from '../folders.js';
+import { followRenames } from './model.js';
 import { copyText, note, reflect, repaint, row, sectionBox } from './parts.js';
 
 /** The folders as the editor shows them. An older project's one folder shows under its own name. */
@@ -27,8 +28,15 @@ export function aboutSection(ctx) {
     empty: 'No folder. Research says what it cannot know, and nothing can be built until there is one.',
     placeholder: 'C:\\code\\habit-tracker',
     onChange: (list) => {
+      // A renamed folder keeps its own check commands (PL-029).
+      const byFolder = draft().now.checks?.folders;
+      const moved = followRenames(shown(draft().now, ctx.project().dir), list, byFolder);
       // Saved the current way: "folders" with a label each. An older project's "repo" goes.
-      draft().edit((set) => { set(['folders'], list); if (usesRepo(draft().base)) set(['repo'], undefined); });
+      draft().edit((set) => {
+        set(['folders'], list);
+        if (usesRepo(draft().base)) set(['repo'], undefined);
+        if (moved !== byFolder) set(['checks', 'folders'], moved);
+      });
       folders.refresh();
     },
     note: (f) => {

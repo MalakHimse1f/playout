@@ -9,9 +9,9 @@ import { clear, dialog, h, icon, modKey, plural, toast } from '../ui.js';
 import { agentsState, providerName } from '../steps/common.js';
 import { confirmAccept, confirmHandOff } from '../layout/handoff.js';
 import { amount, buildBatches, inflightOf } from './model.js';
+import { checkCommands, commandText } from './progress.js';
 
-export const CHECKS = ['build', 'test', 'screens'];
-export const checkCommands = (settings) => CHECKS.filter((n) => settings?.checks?.[n]).map((n) => ({ name: n, cmd: settings.checks[n] }));
+export { checkCommands, commandText } from './progress.js';
 export const isOwner = (me) => me?.owner !== false;
 
 /** Why a build and a review cannot start now: each one sentence, or null. */
@@ -221,7 +221,7 @@ export async function confirmBuild(s, model, set, orderIds, actions, start) {
       set.left.length ? h('p', `Left out: ${set.left.map((x) => `${x.key} (${x.person ? 'a person first' : x.stored === 'question' ? 'question open' : x.stored === 'held' ? 'held' : 'waits on one of these'})`).join(', ')}.`) : null,
       h('dl.bl-facts',
         h('dt', 'Estimated'), h('dd', `${amount(settings, days)} of work`),
-        h('dt', 'Checks'), h('dd', commands.length ? h('span', commands.map((c) => h('code', c.cmd))) : 'None')),
+        h('dt', 'Checks'), h('dd', commands.length ? h('span', commands.map((c) => h('code', commandText(c)))) : 'None')),
       h('p.dimmer', 'The first work order that asks a question or fails stops the build. The ones after it stay as they are.'));
   };
   paintSteps();
@@ -266,7 +266,7 @@ export async function confirmReview(s, start) {
     title: 'Review the build',
     sub: 'Runs the project’s checks, holds the app against the wireframes, and gives every scenario a verdict.',
     body: h('div.bl-confirm', facts([
-      ['Checks', commands.length ? h('span', commands.map((c) => h('code', c.cmd))) : 'None set'],
+      ['Checks', commands.length ? h('span', commands.map((c) => h('code', commandText(c)))) : 'None set'],
       ['Compared', s.view.has.layout ? 'Part ids in the source, and each screenshot beside its wireframe' : 'Nothing to compare: there is no layout'],
       ['Reviewing agent', after.agent ? agentLine(s, 'review') : 'Off in project settings. Every scenario waits for a person to look'],
       ['Fix rounds', after.rounds ? `Up to ${after.rounds} for missed scenarios or failed checks, within the allowance, on ${agentLine(s, 'build')}` : 'None. Misses wait for a person'],

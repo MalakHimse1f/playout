@@ -8,14 +8,14 @@ import { BUILD_MODES, buildSteps } from '../core/build-steps.js';
 import { STAGES } from '../core/shapes.js';
 import { SIZING_METHOD, classifyOrderKind, measuredTokens } from '../core/sizing.js';
 import { featureBuildSummary } from '../core/targets.js';
-import { checkFailure, runProjectChecks, stopIfAsked } from './checks.js';
+import { checkFailure, checkedFolders, folderPrints, noteChanged, otherChecked, runProjectChecks, stopIfAsked, uncoveredFolders } from './checks.js';
 import { CHECK_TIMEOUT_MS, runCommand } from './command.js';
 import { buildPrompt } from './prompt.js';
 import { guardFolders } from './repo-guard.js';
 import { folders, fromRepo, writeScreensManifest } from './shots.js';
 import { actor, askForShape, emit, now, recordRun, routeFor, summary, update, useCore } from './stage.js';
 import { foldersFound, historicalFile, localFeatureDir, readJson, writeJson } from './store.js';
-import { workDir, workspace } from './folders.js';
+import { workspace } from './folders.js';
 
 /** Why the project's folders cannot take a build, or null. */
 export function folderProblem(project) {
@@ -198,6 +198,8 @@ async function askBuild(ctx, ids, options) {
   const agentShots = screens && PLAIN_COMMAND.test(screens) ? shots : null;
   const projectChecks = [build, test, screens, agentShots?.command].filter(Boolean);
   emit(call, 'stage-start', label, `${route.provider} ${route.model ?? ''} ${route.effort ?? ''}`.trim());
+  // With several folders: which of them this call changed, whose checks then run (PL-029).
+  const before = await folderPrints(ctx.project);
   const ask = await askForShape(call, {
     label,
     route,
@@ -214,7 +216,7 @@ async function askBuild(ctx, ids, options) {
     repairTools: 'none',
     repairContext: false,
   });
-  return { started, ids, stage, call, label, ask, projectChecks };
+  return { started, ids, stage, call, label, ask, projectChecks, changed: await noteChanged(ctx, before) };
 }
 
 // Product questions, then the questions for an engineering record's owner.
@@ -231,6 +233,8 @@ function failedChecks(checks) {
 
 function saveBuild(ctx, build, { fix, checks = [], failure } = {}) {
   const { started, ids, stage, call, label, ask } = build;
+  const uncovered = uncoveredFolders(ctx.project, [...build.changed, ...(fix?.changed ?? [])]);
+  if (uncovered.length) emit(call, 'note', label, `${uncovered.join(' and ')} changed, and no check covers ${uncovered.length === 1 ? 'it' : 'them'}: set one in the project's settings`);
   const last = fix?.ask ?? ask;
   const reply = last.value;
   const verified = checks.length > 0;
@@ -248,13 +252,16 @@ function saveBuild(ctx, build, { fix, checks = [], failure } = {}) {
     at: now(), stage, orders: ids, reply: ask.value ?? null,
     ...(fix ? { fix: reply ?? null } : {}),
     ...(verified ? { checks_run_by: 'Playout', checks } : {}),
+    ...(uncovered.length ? { uncovered } : {}),
   }]);
   emit(call, 'stage-end', label, `${summary(entry)}${verified ? '. Playout ran the project checks.' : ''}`);
-  return { ids, ok, valid: last.ok, reply, entry, failure, verified };
+  return { ids, ok, valid: last.ok, reply, entry, failure, verified, changed: build.changed, uncovered };
 }
 
-function announceChecks(build) {
-  emit(build.call, 'note', build.label, 'Playout is running the project checks after the agent reported a permission or sandbox restriction.');
+function announceChecks(build, others = []) {
+  emit(build.call, 'note', build.label, needsChecks(build)
+    ? 'Playout is running the project checks after the agent reported a permission or sandbox restriction.'
+    : `Playout is running the checks of ${others.join(' and ')}, which this build changed.`);
 }
 
 const failureText = (failures) => failures.map(({ reason, output }) => [reason, output.trim().split('\n').slice(-3).join('\n')].filter(Boolean).join('\n')).join('\n');
@@ -268,11 +275,16 @@ export async function buildCall(ctx, ids, { verify, ...options }) {
   return saveBuild(ctx, build, { checks: [checks], failure: failureText(failedChecks(checks)) });
 }
 
+const ownChecksPassed = (build) => build.ask.value?.checks?.length > 0 && build.ask.value.checks.every((c) => c.ok);
+
 async function verifyBuild(ctx, build, route) {
-  if (!needsChecks(build)) return saveBuild(ctx, build);
-  announceChecks(build);
-  const run = () => runProjectChecks(build.call, { stage: 'build', shots: shotsFor(ctx, build.ids) });
-  const first = await run();
+  // The agent ran the first folder's checks; Playout runs another changed folder's itself.
+  const others = closedLines(build.ask.value) ? otherChecked(ctx.project, build.changed) : [];
+  if (!needsChecks(build) && !others.length) return saveBuild(ctx, build);
+  announceChecks(build, others);
+  // The first folder's checks again only when the agent did not report them all passed.
+  const run = (b, changed) => runProjectChecks(build.call, { stage: 'build', shots: shotsFor(ctx, build.ids), changed, first: needsChecks(b) || !ownChecksPassed(b) });
+  const first = await run(build, build.changed);
   const failures = failedChecks(first);
   if (!failures.length) return saveBuild(ctx, build, { checks: [first] });
   if (!first.some((c) => c.ok === false)) return saveBuild(ctx, build, { checks: [first], failure: failureText(failures) });
@@ -280,7 +292,7 @@ async function verifyBuild(ctx, build, route) {
   const fix = await askBuild(ctx, build.ids, { route: { ...route, ...ctx.routing.fix }, stage: 'fix', checkFailures: failures });
   stopIfAsked(ctx, 'build');
   emit(build.call, 'note', build.label, 'Playout is running the project checks again after one fix round.');
-  const after = await run();
+  const after = await run(fix, [...build.changed, ...fix.changed]);
   return saveBuild(ctx, build, { fix, checks: [first, after], failure: failureText(failedChecks(after)) });
 }
 
@@ -293,13 +305,13 @@ const builtButOpen = (call) => !call.ok && call.valid && call.reply.checks.lengt
  * not run may only have run it in a form its permission rules refuse. What counts is whether the checks pass.
  * @returns {Promise<null|string>} null when they pass, or what did not
  */
-async function checksFail(ctx) {
-  const { build, test, timeout_ms: timeoutMs = CHECK_TIMEOUT_MS } = ctx.project.settings.checks ?? {};
-  const commands = [build, test].filter(Boolean);
-  if (!commands.length) return 'the project names no build or test command';
-  for (const command of commands) {
+async function checksFail(ctx, changed = []) {
+  const { timeout_ms: timeoutMs = CHECK_TIMEOUT_MS } = ctx.project.settings.checks ?? {};
+  const runs = checkedFolders(ctx.project, changed).flatMap((f) => [f.commands.build, f.commands.test].filter(Boolean).map((command) => ({ command, cwd: f.dir })));
+  if (!runs.length) return 'the project names no build or test command';
+  for (const { command, cwd } of runs) {
     stopIfAsked(ctx, 'build');
-    const result = await runCommand(command, { cwd: workDir(ctx.project), timeoutMs, signal: ctx.signal });
+    const result = await runCommand(command, { cwd, timeoutMs, signal: ctx.signal });
     stopIfAsked(ctx, 'build');
     if (!result.ok) return checkFailure(result);
   }
@@ -423,6 +435,7 @@ export async function runBuild(ctx, { orders: wanted, standIn = false, crew: sen
         const callRoute = routeOf(build.ids);
         const call = await verifyBuild(ctx, build, callRoute);
         calls.push(call);
+        if (call.uncovered.length) result.uncovered = [...new Set([...(result.uncovered ?? []), ...call.uncovered])];
         result.entries.push(call.entry);
         if (call.reply) {
           const state = call.ok ? 'done' : asked(call.reply).length ? 'question' : 'held';
@@ -479,7 +492,7 @@ export async function runBuild(ctx, { orders: wanted, standIn = false, crew: sen
         let sound = builtButOpen(call) ? 'its checks passed' : null;
         if (!sound) {
           emit(ctx, 'note', 'build', `${ids} reports a check as failed or not run: the program runs the build and the tests itself`);
-          call.failure = await checksFail(ctx);
+          call.failure = await checksFail(ctx, call.changed);
           if (!call.failure) sound = 'the build and the tests pass when the program runs them';
         }
         if (!sound) continue;
