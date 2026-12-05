@@ -17,7 +17,7 @@ import { cleanJsonText, migrateProject, sanitizer, splitFolders as splitFoldersO
 import { settingsFolderProblem } from '../../src/server/folders.js';
 import { acceptTracking, answerItemDecision, linkFeature, readBacklog, readItem, revisionOf, setStatus, trackingOffer, writeRevised } from '../../src/server/repository.js';
 import { commitSettings, prepareSettingsWrite, readSettingsHistory, recoverSettings, settingsRevision } from '../../src/server/settings-log.js';
-import { STALE_MESSAGE, addMetric, addProject, commitTransaction, decisionView, localDir, readAuditLog, playoutHome, readProject, readRecord, recordRevision, saveRecord, withProjectLock, writeCanonical, writeProjectFile } from '../../src/server/store.js';
+import { STALE_MESSAGE, addMetric, addProject, commitTransaction, decisionView, newDecisionView, localDir, readAuditLog, playoutHome, readProject, readRecord, recordRevision, saveRecord, withProjectLock, writeCanonical, writeProjectFile } from '../../src/server/store.js';
 import { makeFeature, projectFiles, settings, tempDir, useHome, write } from './helpers.js';
 
 const OPEN = (n, title) => `# D-${n}: ${title}\n\nStatus: Open\n\n## Question\n${title}?\n\n## Options\n- A: Yes. Do it.\n- B: No\n\nRecommendation: A. Simpler.\n\n## Answer\n`;
@@ -1593,22 +1593,62 @@ test('a decision its linked D-NN answers counts as answered through the link\'s 
   assert.match(shown('D-02').conflict, /stays open: this file is answered in own words/);
 });
 
-test('the D-NN view of a decision Playout answers reads back as written, and an answer it cannot hold leaves it Open (PL-107)', () => {
+test('a new D-NN view is generated whole; after that only its Status and Answer change, by the link\'s letters or the file\'s own (PL-107)', () => {
   const decision = {
-    id: 'share', title: 'How a report\nis shared', given: 'A steward — new to it — has a report.', when: 'They tap Share.', why: 'Products differ.',
+    id: 'share', title: 'How a report\nis shared', given: 'A steward \u2014 new to it \u2014 has a report.', when: 'They tap Share.', why: 'Products differ.',
     proposed: 'link', reason: 'Fewer steps.', options: [{ id: 'copy', name: 'Copy text', then: 'The text is copied.' }, { id: 'link', name: 'Send a link', then: 'A link is sent.' }],
   };
+  const at = '2026-12-05T12:00:00';
   const record = (choice, own) => ({ stage: { decisions: { decisions: [decision] } }, extra: { options: { share: [{ id: 'print', name: 'Print', then: 'It prints.' }] } }, choices: choice ? { share: choice } : {}, ...(own ? { own: { share: { text: own } } } : {}) });
-  const open = decisionView(record(), decision, 'D-03');
+  const link = { repo: 'app', item: 'SS-040', decision: 'D-03', authority: 'record' };
+  const open = newDecisionView(record(), decision, 'D-03');
   assert.equal(open, '# D-03: How a report is shared\n\nAuthority: record\nStatus: Open\n\n## Question\nA steward, new to it, has a report. They tap Share.\n\nProducts differ.\n\n## Options\n- A: Copy text. The text is copied.\n- B: Send a link. A link is sent.\n- C: Print. It prints.\n\nRecommendation: B. Fewer steps.\n\n## Answer\n');
   assert.equal(parseDecision(open, 'D-03.md').outcome, 'open');
-  const at = '2026-12-05T12:00:00';
-  const chosen = parseDecision(decisionView(record({ option: 'print', by: 'Lane', at, note: 'Only on paper — for now' }), decision, 'D-03'), 'D-03.md');
-  assert.deepEqual([chosen.outcome, chosen.answer.choice, chosen.answer.decided, chosen.answer.note], ['option', 'C', '2026-12-05', 'Only on paper, for now']);
+  assert.equal(decisionView(open, record(), decision, link), open);
+
+  // A note is the person's words: written exactly where the backlog takes custom answers, else left out.
+  const note = 'Only on paper \u2014 for now';
+  const plain = parseDecision(decisionView(open, record({ option: 'print', by: 'Lane', at, note }), decision, link), 'D-03.md');
+  assert.deepEqual([plain.outcome, plain.answer.choice, plain.answer.decided, plain.answer.note], ['option', 'C', '2026-12-05', null]);
+  const custom = parseDecision(decisionView(open, record({ option: 'print', by: 'Lane', at, note }), decision, link, { customAnswers: true }), 'D-03.md', { customAnswers: true });
+  assert.equal(custom.answer.note, note);
+
   const own = { option: '_own', by: 'Lane', at };
-  assert.equal(parseDecision(decisionView(record(own, 'Both.'), decision, 'D-03', { customAnswers: true }), 'D-03.md', { customAnswers: true }).answer.own, 'Both.');
-  assert.equal(decisionView(record(own, 'Both.'), decision, 'D-03'), open, 'own words where the backlog takes none: Open, never another answer');
-  assert.equal(decisionView(record({ option: 'gone', by: 'Lane', at }), decision, 'D-03'), open, 'an option no letter names');
+  assert.equal(parseDecision(decisionView(open, record(own, 'Both.'), decision, link, { customAnswers: true }), 'D-03.md', { customAnswers: true }).answer.own, 'Both.');
+  assert.equal(decisionView(open, record(own, 'Both.'), decision, link), open, 'own words where the backlog takes none: Open, never another answer');
+  assert.equal(decisionView(open, record({ option: 'gone', by: 'Lane', at }), decision, link), open, 'an option no letter names');
+
+  // A hand-written view: its question, letters and order stay; only Status and Answer change.
+  const hand = '# D-03: Sharing\n\nAuthority: record\nStatus: Decided\n\n## Question\nHow do stewards share a report? Written by hand.\n\n## Options\n- A: Print\n- B: Copy text. Plain text.\n- C: Send a link\n\nRecommendation: none\n\n## Answer\n\nSeen by Lane.\nChoice: A\nDecided: 2026-12-01\n';
+  const [head] = hand.split('Status:');
+  const tail = (text) => text.slice(text.indexOf('\n', text.indexOf('Status:')), text.indexOf('## Answer'));
+  const byName = decisionView(hand, record({ option: 'copy', by: 'Lane', at }), decision, link);
+  assert.ok(byName.startsWith(head));
+  assert.equal(tail(byName), tail(hand), 'every line between Status and Answer is kept');
+  assert.match(byName, /## Answer\n\nSeen by Lane\.\n\nChoice: B\nDecided: 2026-12-05\n$/);
+  const byMap = parseDecision(decisionView(hand, record({ option: 'link', by: 'Lane', at }), decision, { ...link, options: { C: 'link' } }), 'D-03.md');
+  assert.equal(byMap.answer.choice, 'C', 'the link\'s map first');
+  const reopened = decisionView(hand, record(), decision, link);
+  assert.equal(reopened, hand.replace('Status: Decided', 'Status: Open').replace('Seen by Lane.\nChoice: A\nDecided: 2026-12-01\n', 'Seen by Lane.\n'), 'taken back: Open, other lines kept');
+});
+
+test('a D-NN view linked from two features is never written (PL-107)', (t) => {
+  const dir = repo(t);
+  const label = readProject(dir).folders[0].label;
+  const sample = JSON.parse(fs.readFileSync(new URL('../../samples/trail-notes/record.json', import.meta.url), 'utf8'));
+  delete sample.kitPin;
+  const linked = (id, authority, decision) => ({ ...sample, id, stage: { ...sample.stage, decisions: { ...sample.stage.decisions, decisions: sample.stage.decisions.decisions.map((d) => (d.id === 'share-report' ? { ...d, link: { repo: label, item: 'SS-042', decision, authority } } : d)) } } });
+  write(dir, { '.playout/features/trail-notes/record.json': linked('trail-notes', 'record', 'D-01'), '.playout/features/other/record.json': linked('other', 'backlog', 'D-01') });
+  saveRecord(dir, readRecord(dir, 'trail-notes'));
+  assert.equal(fs.existsSync(file(dir, 'work/SS-042/decisions/D-01.md')), false, 'not created');
+  const view = '# D-01: Share\n\nAuthority: record\nStatus: Open\n\n## Question\nHow?\n\n## Options\n- A: Copy report text\n\nRecommendation: none\n\n## Answer\n';
+  write(dir, { 'work/SS-042/decisions/D-01.md': view });
+  saveRecord(dir, readRecord(dir, 'trail-notes'));
+  assert.equal(read(dir, 'work/SS-042/decisions/D-01.md'), view, 'not answered');
+  // Once only this feature links it, its answer is written.
+  write(dir, { '.playout/features/other/record.json': linked('other', 'backlog', 'D-02') });
+  saveRecord(dir, readRecord(dir, 'trail-notes'));
+  assert.equal(parseDecision(read(dir, 'work/SS-042/decisions/D-01.md'), 'D-01.md').answer.choice, 'A');
 });
 
 test('a D-NN view is written only into an item folder that exists (PL-107)', (t) => {

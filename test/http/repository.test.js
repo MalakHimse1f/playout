@@ -313,7 +313,7 @@ test('a decision a linked D-NN answers: each edit returns the revision of the by
   assert.match(note.json.error, /answered in SS-040 D-01\. Change its note there/);
 });
 
-test('a decision Playout answers keeps its read-only D-NN view current on every save, and its item\'s status follows (PL-107)', async (t) => {
+test('a decision Playout answers keeps its read-only D-NN view current on every save, and leaves the item\'s status as it is (PL-107)', async (t) => {
   const { server, f, dir, base } = await world(t, { ready: true, files: backlogFiles, deps: { packages } });
   const file = path.join(dir, '.playout', 'features', f, 'record.json');
   const record = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -326,7 +326,6 @@ test('a decision Playout answers keeps its read-only D-NN view current on every 
   fs.writeFileSync(file, `${JSON.stringify({ ...record, choices, stage: { ...record.stage, decisions: { ...record.stage.decisions, decisions } } }, null, 2)}\n`);
   const view = path.join(dir, 'work/SS-042/decisions/D-01.md');
   const backlogOf = () => fs.readFileSync(path.join(dir, 'BACKLOG.md'), 'utf8');
-  const status = (id) => new RegExp(`\\| \\[${id}\\][^\\n]*\\| ([^|]+) \\|\\n`).exec(backlogOf())[1];
   const shown = () => { const text = fs.readFileSync(view, 'utf8'); return { text, ...parseDecision(text, 'D-01.md', { customAnswers: true }) }; };
   const backlogFile = fs.readFileSync(path.join(dir, 'work/SS-040/decisions/D-01.md'), 'utf8');
   // Read first each time: an answer in own words is priced by an agent run that saves the record too.
@@ -335,13 +334,12 @@ test('a decision Playout answers keeps its read-only D-NN view current on every 
     assert.equal(reply.status, 200, reply.text);
   };
 
-  // Any save writes the view of the open question, marked read only, and the item waits on it.
+  // Any save writes the view of the open question, marked read only. The item's status is not Playout's to change here.
   await op('setTargets', [['iphone']]);
   let d = shown();
   assert.equal(d.outcome, 'open', d.problems.join('; '));
   assert.match(d.text, /^# D-01: .+\n\nAuthority: record\nStatus: Open\n\n## Question\n/);
   assert.equal(d.options.length, options.length);
-  assert.equal(status('SS-042'), 'Needs decision');
   const item = (await call(server, 'GET', `/api/projects/${(await call(server, 'GET', '/api/projects')).json[0].id}/backlog/SS-042`)).json;
   const listed = item.decisions.find((x) => x.id === 'D-01');
   assert.deepEqual([listed.authority, listed.conflict, listed.own], ['record', null, true], 'Playout\'s own write, not an outside edit');
@@ -351,23 +349,20 @@ test('a decision Playout answers keeps its read-only D-NN view current on every 
   d = shown();
   assert.deepEqual([d.status, d.outcome, d.answer.choice], ['Decided', 'option', 'B']);
   assert.match(d.answer.decided, /^\d{4}-\d{2}-\d{2}$/);
-  assert.equal(status('SS-042'), 'Queued');
 
-  // Own words, then taking them back: the view follows, and the item waits again.
+  // Own words, then taking them back: the view follows.
   await op('writeOwn', [decision, 'Keep both.\nWeekly first.']);
   d = shown();
   assert.deepEqual([d.outcome, d.answer.choice, d.answer.own], ['own', 'Other', 'Keep both.\nWeekly first.']);
   await op('clearOwn', [decision]);
   assert.equal(shown().outcome, 'open');
-  assert.equal(status('SS-042'), 'Needs decision');
 
   // Restoring the point where B was chosen brings the answer back.
   const lines = fs.readFileSync(path.join(dir, '.playout', 'features', f, 'log.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   await op('restore', [lines.findLastIndex((l) => l.op === 'choose' && l.args?.decision === decision)]);
   assert.deepEqual([shown().outcome, shown().answer.choice], ['option', 'B']);
-  assert.equal(status('SS-042'), 'Queued');
 
   // A D-NN the backlog answers (not marked as Playout's view) is never written, whatever the link says.
   assert.equal(fs.readFileSync(path.join(dir, 'work/SS-040/decisions/D-01.md'), 'utf8'), backlogFile);
-  assert.equal(status('SS-040'), 'Needs decision');
+  assert.equal(backlogOf(), BACKLOG, 'BACKLOG.md is never written');
 });

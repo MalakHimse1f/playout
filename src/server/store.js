@@ -8,7 +8,7 @@ import path from 'node:path';
 import { canReadCode } from '../core/discovery.js';
 import { labelOf, storedFolders } from '../core/folders.js';
 import { TEMPLATE_PATH } from '../core/validate.js';
-import { answerDecision, declarationsOf, decisionAuthority, decisionNumber, hasConflictMarkers, inlineQuestions, parseBacklog, parseDecision, patchStatus, statusRole } from '../core/backlog.js';
+import { answerDecision, declarationsOf, decisionAuthority, hasConflictMarkers, parseDecision, reopenDecision } from '../core/backlog.js';
 import { OWN, recordShapeProblem, upgradeOwn } from '../core/record.js';
 import { commitSettings, historicalAllowance, prepareSettingsWrite, recoverSettings, settingsRevision } from './settings-log.js';
 import { shippedKit } from './component-kits.js';
@@ -724,47 +724,80 @@ function withBacklogAnswers(dir, given) {
 
 // ---------- the read-only D-NN view of a decision a feature answers ----------
 
-// One line of generated text: no line breaks, and a comma for an em dash, which the repositories' checkers refuse.
+// One line of text Playout generates: no line breaks, and a comma for an em dash, which the repositories' checkers
+// refuse. Never applied to a person's words (an answer, a note).
 const viewLine = (text) => String(text ?? '').replace(/\s*\u2014\s*/g, ', ').replace(/\s+/g, ' ').trim();
 
 /**
- * The D-NN file Playout writes for a feature decision it answers (link authority "record", section 8): marked
- * `Authority: record`, its options lettered A, B, ... in the record's order, and Open, or Decided with the record's
- * answer. An answer the file cannot hold (own words where the backlog takes none, an option no letter names) leaves
- * it Open: the item keeps waiting on the question rather than show another answer.
+ * The D-NN file Playout makes for a feature decision it answers (link authority "record", section 8) when there is
+ * none yet: marked `Authority: record`, Open, its options lettered A, B, ... in the record's order. decisionView
+ * then writes the answer into it like into any other view.
  */
-export function decisionView(record, decision, name, { customAnswers = false } = {}) {
+export function newDecisionView(record, decision, name) {
   const options = [...(decision.options ?? []), ...(record.extra?.options?.[decision.id] ?? [])].filter((o) => o.id !== OWN).slice(0, 26);
-  const letter = (id) => String.fromCharCode(65 + options.findIndex((o) => o.id === id));
-  const proposed = options.some((o) => o.id === decision.proposed) ? letter(decision.proposed) : null;
+  const letter = (i) => String.fromCharCode(65 + i);
+  const proposed = options.findIndex((o) => o.id === decision.proposed);
   const title = viewLine(decision.title) || decision.id;
-  const open = [
+  return [
     `# ${name}: ${title}`, '', 'Authority: record', 'Status: Open', '',
     '## Question', [viewLine(`${decision.given ?? ''} ${decision.when ?? ''}`) || title, viewLine(decision.why)].filter(Boolean).join('\n\n'), '',
-    '## Options', ...options.map((o, i) => `- ${String.fromCharCode(65 + i)}: ${[viewLine(o.name), viewLine(o.then)].filter(Boolean).join('. ') || o.id}`), '',
-    proposed ? `Recommendation: ${[proposed, viewLine(decision.reason)].filter(Boolean).join('. ')}` : 'Recommendation: none', '',
+    '## Options', ...options.map((o, i) => `- ${letter(i)}: ${[viewLine(o.name), viewLine(o.then)].filter(Boolean).join('. ') || o.id}`), '',
+    proposed >= 0 ? `Recommendation: ${[letter(proposed), viewLine(decision.reason)].filter(Boolean).join('. ')}` : 'Recommendation: none', '',
     '## Answer', '',
   ].join('\n');
-  const choice = record.choices?.[decision.id];
-  if (!choice || choice.from) return open;
-  const at = new Date(Number.isNaN(Date.parse(choice.at)) ? Date.now() : choice.at).toLocaleDateString('sv');
-  const answer = choice.option === OWN ? { choice: 'Other', own: record.own?.[decision.id]?.text } : { choice: letter(choice.option), note: viewLine(choice.note) || undefined };
-  try { return answerDecision(open, { ...answer, date: at }, { customAnswers }); } catch { return open; }
 }
 
 /**
- * Brings each D-NN view this record answers up to date, then its item's Status cell (section 4: Needs decision
- * exactly while a question is open). Runs under the project's write lock right after record.json is written, from
- * every save. Writes only a file that is not there yet or is marked `Authority: record`, inside an item folder that
- * exists: a file the backlog answers is never written. A view that cannot be written now does not fail the save; the
- * next save writes it, and Decide shows the file as it is meanwhile.
+ * A view's text with the record's answer: only its Status line and its Answer change (section 3), every other line
+ * is kept as written. The letter is the one the link's `options` map gives the chosen option, else the one file
+ * option whose text is the option's name (alone or followed by a period). A note goes in only where the backlog
+ * takes custom answers, exactly as written. An answer the file cannot hold (no letter found, own words where the
+ * backlog takes none) leaves it Open: the item keeps waiting rather than show a guessed answer.
+ */
+export function decisionView(text, record, decision, link, { customAnswers = false } = {}) {
+  const open = reopenDecision(text);
+  const choice = record.choices?.[decision.id];
+  if (!choice || choice.from) return open;
+  const date = new Date(Number.isNaN(Date.parse(choice.at)) ? Date.now() : choice.at).toLocaleDateString('sv');
+  let answer;
+  if (choice.option === OWN) answer = { choice: 'Other', own: record.own?.[decision.id]?.text };
+  else {
+    const letters = parseDecision(open).options;
+    const mapped = Object.entries(link.options ?? {}).find(([l, id]) => id === choice.option && letters.some((o) => o.letter === l))?.[0];
+    const option = [...(decision.options ?? []), ...(record.extra?.options?.[decision.id] ?? [])].find((o) => o.id === choice.option);
+    const names = [option?.name, viewLine(option?.name)].filter(Boolean);
+    const named = letters.filter((o) => names.some((n) => o.text.trim() === n || o.text.startsWith(`${n}.`)));
+    const letter = mapped ?? (named.length === 1 ? named[0].letter : null);
+    if (!letter) return open;
+    answer = { choice: letter, note: customAnswers ? choice.note || undefined : undefined };
+  }
+  try { return answerDecision(open, { ...answer, date }, { customAnswers }); } catch { return open; }
+}
+
+/** Every decision-level link to a D-NN in the project, from each feature's record as saved, with `record`'s own. */
+function projectDecisionLinks(dir, record) {
+  const links = decisionLinks(record.id, record);
+  for (const { id } of listFeatures(dir)) {
+    if (id === record.id) continue;
+    try { links.push(...decisionLinks(id, readJson(path.join(featureDir(dir, id), 'record.json'), null))); } catch { /* an unreadable record is shown where it is */ }
+  }
+  return links;
+}
+
+/**
+ * Brings each D-NN view this record answers up to date. Runs under the project's write lock right after
+ * record.json is written, from every save. Writes only a file that is not there yet or is marked
+ * `Authority: record`, linked from this one decision in the whole project, inside an item folder that exists: a file
+ * the backlog answers, or one two decisions link, is never written. The item's Status cell is left as it is (section 4:
+ * any client may finish it). A view that cannot be written now does not fail the save; the next save writes it, and
+ * Decide shows the file as it is meanwhile.
  */
 function writeDecisionViews(dir, record) {
-  const links = decisionLinks(record.id, record).filter((l) => l.authority === 'record' && /^[A-Z][A-Z0-9]*-\d+$/.test(l.item ?? '') && /^D-\d{2,}$/.test(l.file));
-  if (!links.length) return;
-  let project;
-  try { project = readProject(dir); } catch { return; }
-  for (const l of links) {
+  const ours = decisionLinks(record.id, record).filter((l) => l.authority === 'record' && /^[A-Z][A-Z0-9]*-\d+$/.test(l.item ?? '') && /^D-\d{2,}$/.test(l.file));
+  if (!ours.length) return;
+  let project, links;
+  try { project = readProject(dir); links = projectDecisionLinks(dir, record); } catch { return; }
+  for (const l of ours) {
     try {
       const folder = backlogFolder(project, l.repo);
       const item = path.join(folder.dir, 'work', l.item);
@@ -775,25 +808,12 @@ function writeDecisionViews(dir, record) {
       // The file is Playout's only while it is marked as its view (or not there yet) and this is its one link.
       const same = links.filter((x) => x.repo === l.repo && x.item === l.item && x.file === l.file);
       if (decisionAuthority({ text: now ?? 'Authority: record\n' }, same).conflict) continue;
-      const backlogFile = path.join(folder.dir, 'BACKLOG.md');
-      const bytes = readBytes(backlogFile) ?? Buffer.alloc(0);
-      const backlog = bytes.toString('utf8');
       const decision = record.stage.decisions.decisions.find((d) => d.id === l.decision);
-      const text = decisionView(record, decision, l.file, declarationsOf(backlog));
+      const { customAnswers } = declarationsOf(readText(path.join(folder.dir, 'BACKLOG.md')) ?? '');
+      const text = decisionView(now ?? newDecisionView(record, decision, l.file), record, decision, l, { customAnswers });
       writeFileAtomic(file, text);
       // Playout's own write: Decide does not tell it as a change made outside (repository.js, `own`).
       ownRecords.set(path.resolve(file), digest(text));
-
-      const rows = parseBacklog(backlog);
-      const row = rows.rows.find((r) => r.id === l.item);
-      // Text that is not UTF-8 cannot be patched byte for byte (repository.js, writeRevised).
-      if (!row || rows.readOnly || !Buffer.from(backlog).equals(bytes)) continue;
-      const decisions = path.join(item, 'decisions');
-      const open = fs.readdirSync(decisions).filter((n) => decisionNumber(n)).some((n) => parseDecision(readText(path.join(decisions, n)), n).open)
-        || inlineQuestions(readText(path.join(item, 'item.md'))).length > 0;
-      const role = statusRole(rows.vocabulary, row.status);
-      const to = open && ['waiting', 'in-progress'].includes(role) ? 'Needs decision' : !open && role === 'needs-decision' ? rows.vocabulary.waiting : null;
-      if (to) writeFileAtomic(backlogFile, patchStatus(backlog, l.item, row.status, to, { open }));
     } catch { /* ponytail: silent; show a note in Decide if a view that will not write ever matters */ }
   }
 }
