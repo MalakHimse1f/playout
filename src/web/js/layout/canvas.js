@@ -16,6 +16,7 @@ import { libraryEntryKeys, libraryReplay, playLibraryEntries } from '../library-
 import { toggleFeatureTarget } from '../targets/picker.js';
 import { clear, h, enter, icon, keys, plural, popover, reducedMotion, spring } from '../ui.js';
 import { builtOf, column, fileUrl, flatFrame, morphFrame } from './model.js';
+import { markedPage } from './pages.js';
 import { createPosePlayer } from './player.js';
 import { flatGeo, nextPose, shortLabel, targetsOf, wireForPose } from './poses.js';
 import { createOutside } from './surfaces.js';
@@ -918,12 +919,12 @@ export function createCanvas({ ctx, prefs, tools = [], onSelect, onPart, onHover
       markIssue();
     },
     reveal,
-    /** The page at the top of the view. */
+    /** The page the list marks: the selected frame's while it is in view, else the page at the top of the view. */
     pageInView() {
-      const top = scroll.scrollTop + heads.offsetHeight + 40;
-      let hit = null;
-      for (const [id, r] of rows) if (r.el.offsetTop <= top) hit = id;
-      return hit ?? shownPages()[0]?.id ?? null;
+      const view = scroll.getBoundingClientRect(), box = cellOf(sel)?.getBoundingClientRect();
+      const picked = box && box.bottom > view.top + heads.offsetHeight && box.top < view.bottom ? data.pages.find((p) => p.screens.some((s) => s.id === sel.screen))?.id : null;
+      const tops = [...rows].map(([id, r]) => ({ id, top: r.el.offsetTop }));
+      return markedPage(tops, scroll.scrollTop + heads.offsetHeight + 40, picked) ?? shownPages()[0]?.id ?? null;
     },
     stop: () => player.stop(),
     destroy() {

@@ -108,3 +108,16 @@ export function scenarioPlaces(pages, columns, scenarioId, drawnIn = null) {
     return { page, label: page.states.length > 1 ? x.label : null, screen: x.screen.id, col };
   }));
 }
+
+/**
+ * The page the page list marks. `rows` are the pages on the canvas as [{ id, top }] in any order; `line` is how far
+ * down the canvas the view starts. The selected frame's page (`picked`) while that frame is in view, so a jump marks
+ * the page it went to even when the view cannot scroll that page to the top; else the lowest page starting above the
+ * line; else the first page.
+ */
+export function markedPage(rows, line, picked = null) {
+  if (picked && rows.some((r) => r.id === picked)) return picked;
+  let hit = null;
+  for (const r of rows) if (r.top <= line && (!hit || r.top >= hit.top)) hit = r;
+  return hit?.id ?? [...rows].sort((a, b) => a.top - b.top)[0]?.id ?? null;
+}

@@ -436,7 +436,14 @@ export default {
       canvas.select({ screen: asked.screen, target: col.target, state: target === col.target && pose ? pose : col.state }, { take: true });
     }
 
+    /** Marks the page in view in the list. A selection marks its page too, even when the canvas does not scroll. */
+    function markInView() {
+      const now = canvas?.pageInView();
+      if (now && now !== inView) { inView = now; paintLeft(); list.querySelector(`[data-page="${CSS.escape(now)}"]`)?.scrollIntoView({ block: 'nearest' }); }
+    }
+
     function selected(sel) {
+      queueMicrotask(markInView); // after the canvas has drawn and placed the frame
       history.replaceState(history.state, '', urlFor(sel));
       if (!sel) inspector.reset();
       rightKey = '';
@@ -494,10 +501,7 @@ export default {
         body.replaceChildren(canvas.el);
         canvas.update(data);
         placeDock();
-        canvas.scroll.addEventListener('scroll', () => {
-          const now = canvas.pageInView();
-          if (now !== inView) { inView = now; paintLeft(); list.querySelector(`[data-page="${CSS.escape(now)}"]`)?.scrollIntoView({ block: 'nearest' }); }
-        }, { passive: true });
+        canvas.scroll.addEventListener('scroll', markInView, { passive: true });
         inView = data.pages[0]?.id ?? null;
         canvas.enter();
         rightKey = leftKey = '';
