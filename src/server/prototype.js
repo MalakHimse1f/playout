@@ -7,13 +7,16 @@ import { contrast } from '../core/color.js';
 import { componentPaint } from '../core/layout-studio.js';
 import { approvedVisual, shippedLayout, specVersion } from '../core/record.js';
 import { frameSize, renderFrame, resolveWire } from '../core/wire.js';
+import { behaviorsOf, scrollRange } from '../core/behaviors.js';
 import { deviceKitsFor, resolveKit } from './component-kits.js';
 import { readText } from './store.js';
 import { familyFor, tokenValue, typeRole } from '../web/js/visual/sample.js';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const style = read('../../kits/devices/devices.css') + '\n' + read('../web/css/wire.css') + '\n' + read('../web/prototype.css');
-const player = read('../web/prototype.js');
+// The scroll player is Layout's own (PL-195), inlined: the prototype runs offline from one file.
+const player = `${read('../web/js/layout/scroll.js').replace(/^export /gm, '')}
+${read('../web/prototype.js')}`;
 const esc = (value) => String(value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const safeJson = (value) => JSON.stringify(value).replace(/</g, '\\u003c');
 const hex = (value, fallback) => /^#[\da-f]{6}$/i.test(value ?? '') ? value : fallback;
@@ -111,7 +114,8 @@ export function renderPrototype(record, project) {
       const opts = { ...componentPaint(layout, target), deviceKit, library: screenLibrary(layout, entry, target) };
       const drew = { ...wire, studioTaps: flows.map(({ part }) => part) };
       const html = renderFrame(target, state, drew, opts);
-      return [[key, { ...frameSize(target, state, drew, opts), html }]];
+      const moves = behaviorsOf(wire);
+      return [[key, { ...frameSize(target, state, drew, opts), html, ...(moves.length ? { scroll: scrollRange(moves) } : {}) }]];
     }));
     return { id: entry.id, name: entry.name, frames };
   });
@@ -132,7 +136,8 @@ ${prototypeLook(record, layout.appearance)}</style></head>
 <select id="screens" aria-label="Screen"></select><select id="poses" aria-label="Device and pose"></select>
 <select id="journeys" aria-label="Journey"></select><button id="zoom" type="button">Actual size</button><button id="next" type="button">Step</button><button id="play" type="button">Play</button></div></header>
 <main tabindex="-1" aria-label="Device preview"><div id="frame"></div></main>
-<footer><div class="toolbar"><button id="back" type="button">Back</button><span id="nextLabel" role="status"></span><span id="fixtureNote">Sample data</span></div>
+<footer><div class="toolbar"><button id="back" type="button">Back</button><span id="nextLabel" role="status"></span><span id="fixtureNote">Sample data</span>
+<label id="scrollBox" hidden title="Scroll the device to play how its parts move">Scroll <input id="scroll" type="range" min="0" max="320" step="1" value="0"></label></div>
 <div id="actions" aria-label="Actions on this screen"></div></footer>
 <script id="model" type="application/json">${model}</script><script>${player}</script></body></html>`;
 }
