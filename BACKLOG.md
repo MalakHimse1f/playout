@@ -32,9 +32,8 @@ Open work on the Playout web app.
 | [PL-052](work/PL-052/) | Decide on a phone | UI refactor | Open |
 | [PL-053](work/PL-053/) | Layout on a phone | UI refactor | Open |
 | [PL-055](work/PL-055/) | Use Playout from an iPhone at home, away and offline | Enhancement | Open |
-| [PL-078](work/PL-078/) | HTTP tests fail when another Playout server is running | Bug | In progress |
 | [PL-079](work/PL-079/) | Some Playbook problems point nowhere in the section | Bug | In progress |
-| [PL-080](work/PL-080/) | New layout-check problems are matched by message text only | Bug | Open |
+| [PL-080](work/PL-080/) | New layout-check problems are matched by message text only | Bug | In progress |
 | [PL-081](work/PL-081/) | A new slice still carries slice 1 labels and exceptions | Bug | Open |
 | [PL-082](work/PL-082/) | A second profile export is refused until the page reloads | Bug | Open |
 | [PL-083](work/PL-083/) | Other folders' checks only run when Playout runs them | Bug | Open |
@@ -79,3 +78,4 @@ Open work on the Playout web app.
 | [PL-122](work/PL-122/) | More tests wait on fixed sleeps for file watchers | Bug | Open |
 | [PL-123](work/PL-123/) | Gap children lose their parent reference on an engineering stop | Bug | Open |
 | [PL-124](work/PL-124/) | Serving the sample in place rewrites its files | Bug | Open |
+| [PL-125](work/PL-125/) | The opencode adapter's port can be taken before opencode starts | Bug | Open |
