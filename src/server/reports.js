@@ -122,13 +122,14 @@ function apply(req, helpers, run) {
 
 function actOnReport(req, helpers) {
   const { body, params } = req;
-  if (!body || typeof body !== 'object') throw helpers.bad('Send { action, why?, after?, before?, field?, remember? }.');
+  if (!body || typeof body !== 'object') throw helpers.bad('Send { action, why?, keep?, after?, before?, field?, remember? }.');
   const { dir } = context(req, helpers);
   const report = readReports(dir).find((r) => r.id === params.id);
   if (!report) throw helpers.missing('There is no such report.');
-  if (report.error) throw helpers.bad(`This report cannot be read: ${report.error}`);
+  // An unreadable report names no line, so it can still be kept or dismissed with a reason, and nothing else.
+  if (report.error && body.action !== 'reject') throw helpers.bad(`This report cannot be read: ${report.error}`);
   return apply(req, helpers, (record, who) => {
-    if (body.action === 'reject') return rejectReport(record, report, body.why, who);
+    if (body.action === 'reject') return rejectReport(record, report, body.why, who, { keep: Boolean(body.keep) });
     if (body.action === 'open') return openReport(record, report, who);
     if (body.action === 'correct') {
       return correctLine(record, {

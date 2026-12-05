@@ -26,6 +26,9 @@
 .rp-said { overflow-wrap: anywhere; white-space: pre-wrap; }
 .rp-fix { display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
 .rp-old { font-size: var(--fs-xs); color: var(--rp-ink); }
+/* A dismissed report: answered, so no longer a warning, but still kept where it was. */
+.rp-done { border-color: var(--bd); background: var(--f1); }
+.rp-done .rp-m { background: var(--bd); }
 .rp-act { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-top: 4px; }
 .rp-act .btn:not(.pri) { background: var(--paper); }
 

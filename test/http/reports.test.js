@@ -74,5 +74,22 @@ test('playout report writes the file, and a malformed one is shown as unreadable
   const listed = await call(server, 'GET', `${base}/reports`);
   const broken = listed.json.reports.find((r) => r.id === 'broken');
   assert.equal(broken.error, 'It does not say which line.');
-  assert.equal((await post(server, `${base}/reports/broken`, { action: 'reject', why: 'x' })).status, 400);
+  assert.equal((await post(server, `${base}/reports/broken`, { action: 'open' })).status, 400, 'it names no line to take anywhere');
+  const kept = await post(server, `${base}/reports/broken`, { action: 'reject', why: 'Kept to ask Codex what it meant.', keep: true });
+  assert.equal(kept.status, 200, kept.text);
+  const outcome = (await call(server, 'GET', `${base}/reports`)).json.reports.find((r) => r.id === 'broken').outcome;
+  assert.deepEqual([outcome.state, outcome.unmatched, outcome.kept, outcome.why], ['rejected', true, true, 'Kept to ask Codex what it meant.']);
+});
+
+test('a report whose line moved is dismissed with a reason, and the listing keeps it with its outcome', async (t) => {
+  const { server, base, dir } = await world(t, { ready: true, deps: { packages: [reportsHttpPackage] } });
+  const { id } = writeReport(dir, { order: 'history', line: 'The streak resets at midnight on a weekend.', happened: 'No line says this now.', by: 'Codex' });
+  const [listed] = (await call(server, 'GET', `${base}/reports`)).json.reports;
+  assert.deepEqual([listed.id, listed.at, listed.outcome], [id, null, null]);
+  assert.equal((await post(server, `${base}/reports/${id}`, { action: 'open' })).status, 409, 'it cannot be taken to another line');
+  const dismissed = await post(server, `${base}/reports/${id}`, { action: 'reject', why: 'The order was rewritten.' });
+  assert.equal(dismissed.status, 200, dismissed.text);
+  const [after] = (await call(server, 'GET', `${base}/reports`)).json.reports;
+  assert.equal(after.line, 'The streak resets at midnight on a weekend.');
+  assert.deepEqual([after.outcome.state, after.outcome.why, after.outcome.unmatched], ['rejected', 'The order was rewritten.', true]);
 });
