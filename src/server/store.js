@@ -73,16 +73,16 @@ export function projectId(dir) {
   return `${slugify(path.basename(full), 'project')}-${createHash('sha1').update(key).digest('hex').slice(0, 8)}`;
 }
 
-/**
- * What Playout keeps about a project on this Mac only, outside the repository (docs/REPOSITORY-FORMAT.md section 10):
- * recovery state of a write in progress and historical outputs (replies, pictures, earlier copies).
- */
 /** Whether the project lives in Playout's home ($PLAYOUT_HOME/projects/<slug>/): one made without a folder. */
 export const isHomeProject = (dir) => {
   const rel = path.relative(path.join(playoutHome(), 'projects'), path.resolve(dir));
   return Boolean(rel) && !rel.includes(path.sep) && rel !== '..' && !path.isAbsolute(rel);
 };
 
+/**
+ * What Playout keeps about a project on this Mac only, outside the repository (docs/REPOSITORY-FORMAT.md section 10):
+ * recovery state of a write in progress and historical outputs (replies, pictures, earlier copies).
+ */
 export const localDir = (dir) => path.join(playoutHome(), 'state', projectId(dir));
 
 /**
