@@ -12,6 +12,7 @@ import { existingScreen, matchesShell, shellLabel } from './grounding.js';
 import { conceptOf, CONCEPT_DEPTHS } from './concept.js';
 import { featureTargetIds } from './targets.js';
 import { composeOver, resolveWire } from './wire.js';
+import { contrast } from './color.js';
 
 export { BUILT_IN_TEMPLATES } from './record.js';
 
@@ -951,6 +952,8 @@ function deeper(report, out) {
 /** The color and type names every direction has, so its samples and the build agent can rely on them. */
 export const VISUAL_COLORS = ['background', 'surface', 'text', 'accent'];
 export const VISUAL_ROLES = ['title', 'body'];
+/** The colors `text` is drawn on, each held to contrast 4.5:1 or more. */
+const VISUAL_TEXT_ON = ['background', 'surface'];
 
 // Visual directions: one to three named approaches, two to four options, tokens complete for every target it ships to.
 function visual(report, out, { project, record }) {
@@ -962,7 +965,8 @@ function visual(report, out, { project, record }) {
   const targets = project?.targets ? featureTargetIds(record, project, effects) : null;
   out.options.forEach((o, i) => {
     const at = (key) => `options[${i}].${key}`;
-    checkLength(report, o.summary, 40, at('summary'));
+    // ponytail: held to the guide's 30 words exactly, without the half-again slack checkLength gives.
+    if (words(o.summary) > 30) report(at('summary'), `is ${words(o.summary)} words; keep it to 30 or fewer`);
     if (!o.skills.length || o.skills.some((id) => !skills.has(id))) report(at('skills'), `name the approaches it draws on, from: ${list([...skills])}`);
     if (!o.sample.items.length) report(at('sample.items'), 'give one to four sample lines from the brief');
     const { type, spacing, radius, color, shadow } = o.tokens;
@@ -981,6 +985,13 @@ function visual(report, out, { project, record }) {
       const value = c.value ?? c.color;
       if (!/^#[\da-f]{6}$/i.test(value)) report(at(`tokens.${c.value === undefined ? 'shadow' : 'color'}`), `"${c.name}": use a six-digit hex color`);
     });
+    // Text sits on the background and on surfaces (cards). A color that is not six-digit hex is refused above, so it is not measured.
+    const hex = (name) => color.find((c) => c.name === name && /^#[\da-f]{6}$/i.test(c.value))?.value;
+    for (const on of VISUAL_TEXT_ON) {
+      if (!hex('text') || !hex(on)) continue;
+      const ratio = contrast(hex('text'), hex(on));
+      if (ratio < 4.5) report(at('tokens.color'), `"text" on "${on}" has contrast ${Math.floor(ratio * 100) / 100}:1; make it 4.5:1 or more`);
+    }
     shadow.forEach((s, k) => { if (!(s.opacity >= 0 && s.opacity <= 1)) report(at(`tokens.shadow[${k}].opacity`), 'use an opacity from 0 to 1'); });
     [...spacing, ...radius].forEach((x) => { if (!(x.value >= 0)) report(at('tokens'), `"${x.name}": use a value of 0 or more`); });
   });
