@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { appProblems } from '../../src/core/autopilot.js';
+import { appProblems, demoHtml, demoProblems } from '../../src/core/autopilot.js';
 import { APP_POLICY, conceptsHttpPackage } from '../../src/server/concepts.js';
 import { featureDir } from '../../src/server/store.js';
 import { reply } from '../server/helpers.js';
@@ -17,8 +17,12 @@ const SCREEN = '<!doctype html><html><body><p data-el="balance-today">$1,240</p>
 const APP = '<!doctype html><html><body><main data-screen="ledger"><p data-el="balance-today">$1,240</p><button data-el="plan-purchase">+ Plan a purchase</button></main>'
   + '<script>let b=1240;document.querySelector(\'[data-el="plan-purchase"]\').onclick=()=>{b-=100;document.querySelector(\'[data-el="balance-today"]\').textContent="$"+b;};</script></body></html>';
 
-/** A fake agent that replies with the demo as html, after `before` runs. */
-const answers = (html, before) => () => { before?.(); return reply({ html }); };
+// PL-208: the agent wires the drawn screens into a demo; Playout builds the page from them.
+const WIRING = { start: 'ledger', taps: [{ screen: 'ledger', el: 'plan-purchase', set: [{ screen: 'ledger', el: 'balance-today', text: '$1,140' }] }] };
+const DEMO = demoHtml([{ id: 'ledger', html: SCREEN }], WIRING, 'Runway');
+
+/** A fake agent that replies with `value`, after `before` runs. */
+const answers = (value, before) => () => { before?.(); return reply(value); };
 
 /** A concept feature with one drawn concept on disk, as autopilot leaves it. */
 async function drawnConcept(t, script = {}) {
@@ -40,7 +44,7 @@ async function drawnConcept(t, script = {}) {
 const filesOf = (root) => Object.fromEntries(fs.readdirSync(root, { recursive: true }).filter((f) => fs.statSync(path.join(root, f)).isFile()).map((f) => [f, fs.readFileSync(path.join(root, f), 'utf8')]));
 
 test('Make it work: one agent on the visual route builds the app, the job shows progress, and only app/index.html is written', async (t) => {
-  const { server, base, folder, autopilot, agent } = await drawnConcept(t, { app: answers(APP) });
+  const { server, base, folder, autopilot, agent } = await drawnConcept(t, { app: answers(WIRING) });
   const before = filesOf(autopilot);
   assert.equal((await call(server, 'GET', `${base}/concepts`)).json.concepts[0].app, null, 'no prototype yet');
 
@@ -57,25 +61,26 @@ test('Make it work: one agent on the visual route builds the app, the job shows 
   assert.match(calls[0].prompt, /data-el="plan-purchase"/, 'it is given the drawn screens');
   assert.match(calls[0].prompt, /### plan-purchase/, 'and the spec');
   assert.match(calls[0].prompt, /^## device\niPhone 17, portrait/m);
-  assert.match(calls[0].system, /data-screen="<screen id>"/, 'and is told to reach every screen');
+  assert.match(calls[0].system, /Every drawn screen is reachable by taps from `start`/, 'and is told to reach every screen');
   // PL-208 (Lane): a quick clickable demo of the happy paths, not the app, written in one reply with no tools.
   assert.match(calls[0].system, /quick clickable demo/);
   assert.match(calls[0].system, /happy paths/);
-  assert.match(calls[0].system, /No real validation, no edge cases, no full business logic/);
-  assert.match(calls[0].system, /in one short reply/);
+  assert.match(calls[0].system, /no validation, no edge cases, no business logic/);
+  assert.match(calls[0].system, /you write only how taps tie them together/);
+  assert.match(calls[0].prompt, /taps/, 'it replies with taps, not the page');
   assert.equal(calls[0].tools, 'none');
   assert.equal(calls[0].timeoutMs, 20 * 60_000, "a stage's time, not a build's");
 
   const after = filesOf(autopilot);
   assert.deepEqual(Object.keys(after).filter((f) => before[f] !== after[f]), [path.join('concepts', '1', 'app', 'index.html')]);
-  assert.equal(fs.readFileSync(path.join(folder, 'app', 'index.html'), 'utf8'), APP);
+  assert.equal(fs.readFileSync(path.join(folder, 'app', 'index.html'), 'utf8'), DEMO, 'the demo Playout built from the drawn screen and the taps');
   assert.match((await call(server, 'GET', `${base}/concepts`)).json.concepts[0].app, /^\d+$/, 'the canvas learns it has a prototype');
 
   const app = await call(server, 'GET', `${base}/concepts/1/app`);
   assert.equal(app.status, 200);
-  assert.ok(app.text.startsWith(APP.replace('</body></html>', '')), 'served as written, its own script included');
+  assert.ok(app.text.startsWith(DEMO.replace('</body></html>', '')), 'served as written, its own script included');
   assert.match(app.text, /parent\.postMessage\(\{playout:'pick'/, 'the picker ties taps to the spec');
-  assert.doesNotMatch(app.text.slice(APP.length - 14), /preventDefault/, 'and lets the tap through to the app');
+  assert.doesNotMatch(app.text.slice(DEMO.length - 14, -14), /preventDefault/, 'and lets the tap through to the demo');
   assert.match(app.text, /d\.playout==='work'/, 'and shows what an Ask change is working on (PL-184), as screens do');
 });
 
@@ -126,7 +131,7 @@ test('a link standing in for app/ is never written through: refused up front, an
   const outside = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'pl185-outside-'));
   t.after(() => fs.rmSync(outside, { recursive: true, force: true }));
   let linkNow;
-  const { server, base, folder } = await drawnConcept(t, { app: answers(APP, () => linkNow?.()) });
+  const { server, base, folder } = await drawnConcept(t, { app: answers(WIRING, () => linkNow?.()) });
   fs.symlinkSync(outside, path.join(folder, 'app'));
   const refused = await call(server, 'POST', `${base}/concepts/1/app`, { body: {} });
   assert.equal(refused.status, 409);
@@ -143,7 +148,7 @@ test('a link standing in for app/ is never written through: refused up front, an
 });
 
 test('a run whose reply never passes, or that is stopped, writes nothing', async (t) => {
-  const { server, base, autopilot } = await drawnConcept(t, { app: answers('<p>no ids, nothing tied to the spec</p>') });
+  const { server, base, autopilot } = await drawnConcept(t, { app: answers({ start: 'nowhere', taps: [] }) });
   const before = filesOf(autopilot);
   const failed = await finished(server, (await call(server, 'POST', `${base}/concepts/1/app`, { body: {} })).json.job.id);
   assert.equal(failed.state, 'failed');
@@ -153,7 +158,7 @@ test('a run whose reply never passes, or that is stopped, writes nothing', async
 
   let started;
   const waiting = new Promise((resolve) => (started = resolve));
-  const slow = await drawnConcept(t, { app: (opts) => new Promise((resolve) => { started(); opts.signal.addEventListener('abort', () => resolve(answers(APP)()), { once: true }); }) });
+  const slow = await drawnConcept(t, { app: (opts) => new Promise((resolve) => { started(); opts.signal.addEventListener('abort', () => resolve(answers(WIRING)()), { once: true }); }) });
   const beforeSlow = filesOf(slow.autopilot);
   const job = (await call(slow.server, 'POST', `${slow.base}/concepts/1/app`, { body: {} })).json.job.id;
   await waiting;
@@ -168,7 +173,7 @@ test('review of PL-205: a concepts/ folder that is a link out is never built int
   t.after(() => fs.rmSync(outside, { recursive: true, force: true }));
   const junction = (target, at) => fs.symlinkSync(target, at, process.platform === 'win32' ? 'junction' : 'dir');
   let linkNow;
-  const { server, base, autopilot } = await drawnConcept(t, { app: () => { linkNow?.(); return reply({ html: APP }); } });
+  const { server, base, autopilot } = await drawnConcept(t, { app: () => { linkNow?.(); return reply(WIRING); } });
   const concepts = path.join(autopilot, 'concepts');
   fs.cpSync(concepts, outside, { recursive: true });
   const before = filesOf(outside);
@@ -186,4 +191,30 @@ test('review of PL-205: a concepts/ folder that is a link out is never built int
   const job = await finished(server, started.json.job.id);
   assert.equal(job.state, 'failed');
   assert.deepEqual(filesOf(outside), before, 'nothing was written outside the project');
+});
+
+test('PL-208: a demo is the drawn screens tied by taps; every screen must be reachable from the start', () => {
+  const screens = [
+    { id: 'ledger', html: '<!doctype html><html class="dark"><head><style>body{background:#111}</style></head><body class="x"><p data-el="balance">$1</p><button data-el="plan">Plan</button><a data-el="gear" href="#">S</a></body></html>' },
+    { id: 'plan', html: '<body><input data-el="amount"><button data-el="save">Save</button></body>' },
+    { id: 'settings', html: '<body><button data-el="close">Close</button></body>' },
+  ];
+  const wiring = { start: 'ledger', taps: [
+    { screen: 'ledger', el: 'plan', go: 'plan' },
+    { screen: 'plan', el: 'save', go: 'ledger', set: [{ screen: 'ledger', el: 'balance', text: '$0' }] },
+    { screen: 'ledger', el: 'gear', go: 'settings' },
+    { screen: 'settings', el: 'close', go: 'back' },
+  ] };
+  assert.deepEqual(demoProblems(wiring, screens), []);
+  const unreached = { ...wiring, taps: wiring.taps.filter((t) => t.el !== 'gear') };
+  assert.match(demoProblems(unreached, screens).at(-1).msg, /reachable by taps from "ledger"; no path reaches: settings/);
+  assert.match(demoProblems({ ...wiring, start: 'home' }, screens)[0].msg, /start on a drawn screen/);
+  assert.match(demoProblems({ ...wiring, taps: [...wiring.taps, { screen: 'plan', el: 'nope', go: 'ledger' }] }, screens)[0].msg, /no data-el "nope"/);
+  assert.match(demoProblems({ ...wiring, taps: [...wiring.taps, { screen: 'plan', el: 'save', go: 'moon' }] }, screens)[0].msg, /go to a drawn screen or "back"/);
+
+  const html = demoHtml(screens, wiring, 'Runway');
+  assert.deepEqual(appProblems({ html }, screens), [], 'every data-el and screen is in it, nothing loads or leaves');
+  assert.equal([...html.matchAll(/<template data-screen="/g)].length, 3, 'one template per drawn screen');
+  assert.match(html, /<template data-screen="ledger" data-html="class=&quot;dark&quot;" data-body="class=&quot;x&quot;"><style>body\{background:#111\}<\/style><p data-el="balance">/, 'with its styles and the attributes of its html and body');
+  assert.doesNotMatch(html, /<template[^>]*>[^]*<\/body>[^]*<\/template>/, 'no body tag inside a template');
 });

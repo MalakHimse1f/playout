@@ -180,8 +180,11 @@ export const AUTOPILOT_SHAPES = {
   },
   // One drawing worker: the concept's screens and its spec.
   draw: { screens: [{ id: 'id', html: 'string' }], spec: 'string' },
-  // Make a demo (PL-185, PL-208): the concept as one self-contained clickable demo of its happy paths.
-  app: { html: 'string' },
+  // Make a demo (PL-208): the taps that tie the drawn screens into a clickable demo; Playout builds the page.
+  demo: {
+    start: 'id',
+    taps: [{ screen: 'id', el: 'string', 'go?': 'string', 'set?': [{ screen: 'id', el: 'string', text: 'string' }] }],
+  },
   // Ask changes a concept that has a working prototype (PL-186): screens, spec and the app in one reply.
   change: { screens: [{ id: 'id', html: 'string' }], spec: 'string', app: 'string' },
   // Make a backlog (PL-187): one item per buildable slice of a concept, each naming its screens, elements and scenarios.
@@ -424,6 +427,67 @@ export function appProblems(value, screens) {
     problems.push({ path: 'html', msg: 'stay inside the app: links only to #, none to other pages or windows, no location changes, no window.open; move between screens in JavaScript' });
   }
   return problems;
+}
+
+/**
+ * What a demo's wiring gets wrong (PL-208): a tap on a screen or element the drawings do not have, a tap that goes to
+ * no screen, or a drawn screen that no path of taps from the start reaches.
+ */
+export function demoProblems(value, screens) {
+  const problems = [];
+  const ids = new Map(screens.map((s) => [s.id, new Set(elementIds(s.html))]));
+  if (!ids.has(value.start)) problems.push({ path: 'start', msg: `start on a drawn screen: ${[...ids.keys()].join(', ')}` });
+  value.taps.forEach((tap, i) => {
+    if (!ids.has(tap.screen)) problems.push({ path: `taps[${i}].screen`, msg: `no drawn screen "${tap.screen}"` });
+    else if (!ids.get(tap.screen).has(tap.el)) problems.push({ path: `taps[${i}].el`, msg: `screen "${tap.screen}" has no data-el "${tap.el}"` });
+    if (tap.go !== undefined && tap.go !== 'back' && !ids.has(tap.go)) problems.push({ path: `taps[${i}].go`, msg: `go to a drawn screen or "back", not "${tap.go}"` });
+    (tap.set ?? []).forEach((s, k) => {
+      if (!ids.get(s.screen)?.has(s.el)) problems.push({ path: `taps[${i}].set[${k}]`, msg: `screen "${s.screen}" has no data-el "${s.el}"` });
+    });
+  });
+  const reached = new Set(ids.has(value.start) ? [value.start] : []);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const tap of value.taps) if (reached.has(tap.screen) && ids.has(tap.go) && !reached.has(tap.go)) { reached.add(tap.go); grew = true; }
+  }
+  const unreached = [...ids.keys()].filter((id) => !reached.has(id));
+  if (ids.has(value.start) && unreached.length) problems.push({ path: 'taps', msg: `make every screen reachable by taps from "${value.start}"; no path reaches: ${unreached.join(', ')}` });
+  return problems;
+}
+
+const attrText = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+
+/** One drawn screen as a template of the demo: its styles and body, the attributes of its html and body kept. */
+function screenTemplate({ id, html }) {
+  const src = String(html).replace(/<!--[\s\S]*?-->/g, '').replace(/<script\b[\s\S]*?<\/script\s*>/gi, '');
+  const head = /<head\b[^>]*>([\s\S]*?)<\/head\s*>/i.exec(src)?.[1] ?? '';
+  const styles = [...head.matchAll(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi)].map((m) => m[0]).join('');
+  const body = /<body\b([^>]*)>([\s\S]*?)(?:<\/body\s*>|$)/i.exec(src);
+  const inner = body ? body[2].replace(/<\/html\s*>\s*$/i, '') : src.replace(/<!doctype[^>]*>|<\/?html\b[^>]*>|<head\b[\s\S]*?<\/head\s*>/gi, '');
+  const htmlAttrs = /<html\b([^>]*)>/i.exec(src)?.[1].trim() ?? '';
+  return `<template data-screen="${attrText(id)}" data-html="${attrText(htmlAttrs)}" data-body="${attrText(body?.[1].trim() ?? '')}">${styles}${inner}</template>`;
+}
+
+// Shows one screen's template at a time in the page's own body; a tap on a wired data-el (the innermost wired one)
+// sets its canned texts (the element's first text, so labels inside it stay) and goes where the wiring says; "back"
+// goes to the screen before; forms never submit.
+const DEMO_PLAYER = `addEventListener('DOMContentLoaded',()=>{const W=JSON.parse(document.getElementById('po-wiring').textContent);const S=new Map();const hist=[];let cur=null;
+const put=(el,s)=>{for(const a of [...el.attributes])el.removeAttribute(a.name);const t=document.createElement('template');t.innerHTML='<i '+(s||'')+'></i>';for(const a of t.content.firstChild.attributes)el.setAttribute(a.name,a.value);};
+const show=(id,back)=>{const t=document.querySelector('template[data-screen="'+id+'"]');if(!t)return;if(cur&&!back&&cur!==id)hist.push(cur);cur=id;put(document.documentElement,t.dataset.html);put(document.body,t.dataset.body);document.body.replaceChildren(t.content.cloneNode(true));
+for(const [k,v] of S){const [s,el]=k.split('\\n');if(s===id)for(const e of document.body.querySelectorAll('[data-el]'))if(e.dataset.el===el)txt(e,v);}scrollTo(0,0);};
+const txt=(e,v)=>{const w=document.createTreeWalker(e,4);let n;while((n=w.nextNode())&&!n.nodeValue.trim());if(n)n.nodeValue=v;else e.textContent=v;};
+document.addEventListener('click',(e)=>{for(let t=e.target.closest('[data-el]');t;t=t.parentElement&&t.parentElement.closest('[data-el]')){const w=W.taps.find((x)=>x.screen===cur&&x.el===t.dataset.el);if(!w)continue;e.preventDefault();for(const s of w.set||[])S.set(s.screen+'\\n'+s.el,s.text);if(w.go==='back'){const p=hist.pop();if(p)show(p,true);}else show(w.go||cur,!w.go);return;}});
+document.addEventListener('submit',(e)=>e.preventDefault());show(W.start);});`;
+
+/**
+ * The clickable demo (PL-208, Lane: "a functional mock that the user can press buttons and go through the happy
+ * paths"): the drawn screens themselves, one shown at a time, tied together by the agent's wiring. Playout builds it,
+ * so the agent writes only the taps and it takes a minute or two, not the whole app.
+ */
+export function demoHtml(screens, wiring, title = 'Demo') {
+  const data = JSON.stringify({ start: wiring.start, taps: wiring.taps }).replace(/</g, '\\u003c');
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${attrText(title).replace(/</g, '&lt;')}</title>`
+    + `${screens.map(screenTemplate).join('\n')}<script type="application/json" id="po-wiring">${data}</script><script>${DEMO_PLAYER}</script></head><body></body></html>`;
 }
 
 /** A folder-safe id for a concept name. */

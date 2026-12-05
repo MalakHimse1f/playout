@@ -1,12 +1,13 @@
 // Make a demo (PL-185, "Make it work" until PL-208): one agent turns a drawn concept (its screens and spec) into a quick
 // clickable demo of its happy paths, concepts/<n>/app/index.html, which the concepts canvas runs sandboxed in a device
-// frame. PL-208: a demo, not the app (Lane): canned data, only the state the happy paths need, written in one reply.
+// frame. PL-208: a demo, not the app (Lane). The agent replies with the taps that tie the drawn screens together (where
+// each goes, and canned texts a tap changes); Playout builds the page from the drawn screens and that wiring.
 // It runs on the Visual design agent, as drawing does, and tells the job what it is doing in the shape of autopilot's
 // live list. It writes nothing but that one file in the concept's folder (and the run's entry, as every agent run does).
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { AUTOPILOT_SHAPES, appProblems } from '../core/autopilot.js';
+import { AUTOPILOT_SHAPES, demoHtml, demoProblems } from '../core/autopilot.js';
 import { conceptOf } from '../core/concept.js';
 import { deviceSize } from './autopilot.js';
 import { block, guide, steering } from './prompt.js';
@@ -47,19 +48,19 @@ export async function runConceptApp(ctx, { n, root, folder, concept, screens, sp
 
   const primary = conceptOf(ctx.record)?.primary ?? 'iphone/portrait';
   const ask = await askForShape(ctx, {
-    label: 'app', route, system: `${steering()}\n\n${guide('stages/app.md')}`, shape: AUTOPILOT_SHAPES.app,
-    check: (value) => appProblems(value, screens),
+    label: 'app', route, system: `${steering()}\n\n${guide('stages/app.md')}`, shape: AUTOPILOT_SHAPES.demo,
+    check: (value) => demoProblems(value, screens),
     prompt: [block('Brief', ctx.record.brief.text),
       block('Concept', { name: concept.name, pitch: concept.pitch, wedge: concept.wedge, direction: concept.direction }),
       block('device', deviceSize(primary)),
       ...screens.map((s) => block(`screen ${s.id}: ${s.title}`, s.html)),
       block('spec', spec),
-      block('output shape', core.describe(AUTOPILOT_SHAPES.app))].join('\n\n'),
+      block('output shape', core.describe(AUTOPILOT_SHAPES.demo))].join('\n\n'),
   });
   const stopped = Boolean(ctx.signal?.aborted);
   const target = ask.ok && !stopped ? appTarget(root, folder) : null; // checked again right before writing
   const ok = Boolean(target);
-  if (ok) writeFileAtomic(target, ask.value.html);
+  if (ok) writeFileAtomic(target, demoHtml(screens, ask.value, concept.name));
   const error = ok ? undefined : stopped ? 'Stopped'
     : ask.ok ? 'The prototype was not written: app/ in the concept folder is a link or not a folder.'
     : `The prototype could not be built: ${ask.errors.at(-1) ?? 'no reply'}`;
