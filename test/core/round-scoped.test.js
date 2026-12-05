@@ -1,10 +1,12 @@
 // PL-081: after "Start next round", an allowance exception granted for slice 1 no longer covers slice 2, and the
 // labels the core gives name the current slice.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import * as R from '../../src/core/record.js';
 import * as H from '../../src/core/history.js';
+import { contextOf, renderBacklog, renderBrief, renderFeature, renderSpec } from '../../src/core/render.js';
 import { signedOff } from './next-round-fixture.js';
 
 const eve = { by: 'Eve', seat: 'engineering', at: '2026-12-04T08:20:00Z' };
@@ -43,4 +45,35 @@ test('the core names the current slice: slice 2 after the next round', () => {
   assert.throws(() => R.judgeScenario(next, 'nope', 'met', '', lane), /no scenario "nope" in slice 2/);
   assert.throws(() => R.startNextRound(next, lane), /Sign off the built slice/);
   assert.throws(() => H.requestException(next, lane, {}), /Slice 2 is within the limit/);
+});
+
+test('in round 2 the spec, the task and backlog.json say slice 2 of 3, and what waits is slice 3', () => {
+  const project = JSON.parse(readFileSync(new URL('./fixtures/habit-project.json', import.meta.url)));
+  const waiting = R.setSlice(secondRound(), 'history', 2, { ...lane, at: '2026-12-04T12:30:00Z' }).record;
+  assert.equal(R.scenarios(waiting, 2)[0]?.id, 'history');
+  const c = contextOf(waiting, project);
+  assert.deepEqual([c.sliceNumber, c.nextSlice, c.sliceCount], [2, 3, 3]);
+  for (const template of ['gwt', 'ears', 'story', 'checklist']) {
+    const spec = renderSpec(waiting, { ...project, playbook: { ...project.playbook, template } });
+    assert.match(spec, /Slice 2 of 3\./, template);
+    assert.doesNotMatch(spec, /\bslice 1\b/i, `${template} does not name slice 1`);
+    assert.match(spec, /Slice 3, already decided|\(slice 3\)/, template);
+  }
+  assert.match(renderSpec(waiting, project), /Month grid: waits in slice 3/);
+  const feature = renderFeature(waiting, project);
+  assert.match(feature, /slice 2 of 3\./);
+  assert.match(renderBrief(waiting, project), /^# Task: .*, slice 2 of 3$/m);
+  const backlog = renderBacklog(waiting, project);
+  assert.deepEqual([backlog.slice.number, backlog.slice.of], [2, 3]);
+  assert.ok(c.slice2.every((s) => /slice 2$/.test(s.why) || s.why === 'the full version of a stand-in'));
+});
+
+test('an old exception does not cover the current slice when a round has no start time', () => {
+  const next = secondRound({ legacy: true });
+  delete next.pastSlices[0].started;
+  assert.equal(R.sliceAt(next, '2026-12-04T13:00:00Z'), null);
+  assert.equal(R.exceptionFor(next, 1), undefined);
+  assert.deepEqual(R.sliceExceptions(next), []);
+  // Without any round, the slice open at any time is slice 1.
+  assert.equal(R.sliceAt(signedOff(), undefined), 1);
 });

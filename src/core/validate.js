@@ -5,7 +5,7 @@ import { libraryComponent } from './library.js';
 import { webReference } from './discovery.js';
 import { DEFS, STAGES, WIRE_CATALOG_NODES, WIRE_REGIONS } from './shapes.js';
 import {
-  allDecisions, allFacts, conventionLines, effects, mustStay, scenarios, targetStates, totals,
+  allDecisions, allFacts, conventionLines, effects, mustStay, scenarios, sliceNumber, targetStates, totals,
   wireNavItems, wireNodes, wirePartIds, wireParts,
 } from './record.js';
 import { existingScreen, matchesShell, shellLabel } from './grounding.js';
@@ -779,7 +779,7 @@ function plan(report, out, ctx) {
       }
     });
     const scenario = decided?.find((s) => s.id === order.scenario);
-    if (order.scenario && decided && !scenario) report(`${path}.scenario`, `"${order.scenario}" is not a scenario of slice 1; use one of: ${list(decided.map((s) => s.id))}`);
+    if (order.scenario && decided && !scenario) report(`${path}.scenario`, `"${order.scenario}" is not a scenario of slice ${sliceNumber(record)}; use one of: ${list(decided.map((s) => s.id))}`);
     if (scenario) {
       if (order.est > scenario.cost.hi) report(`${path}.est`, `is larger than the option it implements (at most ${scenario.cost.hi}); move shared work to an enabling order or lower it`);
       const signoff = project?.playbook?.signoff;

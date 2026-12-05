@@ -57,7 +57,7 @@ export function logWords(line, record, settings = {}) {
     'add-version': () => `Drafted a version on ${about(comment(args.comment))}`,
     back: () => (args.outcome === 'keep' ? `Backed keeping ${about(comment(args.comment))} as it is` : `Backed ${quote(version(args.comment, args.outcome))}`),
     settle: () => (args.outcome === 'keep' ? `Settled ${about(comment(args.comment))}: kept as it is${back}` : `Settled ${about(comment(args.comment))}: ${quote(version(args.comment, args.outcome))}${back}`),
-    'hand-off': () => `Handed off slice ${R.sliceAt(record, line.at)}`,
+    'hand-off': () => `Handed off ${R.sliceAt(record, line.at) ? `slice ${R.sliceAt(record, line.at)}` : 'the slice'}`,
     accept: () => 'Accepted the slice',
     'return-for-revision': () => `Returned the slice for revision: ${args.why}`,
     'order-state': () => (args.state === 'question' ? `Asked on ${order(args.order)}: ${quote(args.question)}` : `Marked ${order(args.order)} ${ORDER_WORDS[args.state] ?? args.state}`),

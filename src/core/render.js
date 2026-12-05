@@ -14,7 +14,7 @@ import { noteLine, notesOf } from './layout-notes.js';
 import { describeEdit } from './layout-studio.js';
 import { blockers, schedule } from './plan.js';
 import {
-  aboutWords, actor, allDecisions, allFacts, assumptions, commentSubjects, conceptLayoutCurrent, conventionLines, effects, exceptionFor, footingLine, sliceExceptions, layoutMatchesChoices,
+  aboutWords, actor, allDecisions, sliceNumber, allFacts, assumptions, commentSubjects, conceptLayoutCurrent, conventionLines, effects, exceptionFor, footingLine, sliceExceptions, layoutMatchesChoices,
   approvedVisual, measure, orderComments, planOrders, readyCheck, scenarios, settingsForSlice, shippedLayout, slicePath, sourceWords, specVersion, standsOn, targetStates, templateMissing, totals, wirePartIds,
 } from './record.js';
 import { deviceName, excludedTargets, featureTargets } from './targets.js';
@@ -120,7 +120,7 @@ export const LIST_FIELDS = {
   states: ['state', 'text'],
 };
 
-const ROOT_VALUES = ['title', 'summary', 'size', 'sliceCount', 'readyResult', 'handoff', 'measure', 'actor'];
+const ROOT_VALUES = ['title', 'summary', 'size', 'sliceNumber', 'nextSlice', 'sliceCount', 'readyResult', 'handoff', 'measure', 'actor'];
 const WITH_STATES = ['scenarios', 'byConvention', 'slice2'];
 
 // The shape of contextOf, as far as it matters here: what is text, what is a record and what is a list of records.
@@ -329,12 +329,12 @@ function outOfScopeList(record, project, now, later, mark = oneLine) {
     const decision = decisionOf(record, s.id);
     for (const o of decision.options.filter((x) => x.id !== s.option)) {
       const further = against(decision, s.option, o);
-      if (o.id === s.standIn) deferred.push({ name: nameOf(o, mark), why: `waits in ${wordsOf(project).slice} 2` });
+      if (o.id === s.standIn) deferred.push({ name: nameOf(o, mark), why: `waits in ${wordsOf(project).slice} ${sliceNumber(record) + 1}` });
       else refused.push({ name: nameOf(o, mark), why: `decided against, ${decision.title.toLowerCase()}${further ? ` (${further})` : ''}` });
     }
   }
   for (const s of later.filter((x) => !now.some((y) => y.id === x.id))) {
-    deferred.push({ name: optionOf(record, s.id, s.option).name, why: `waits in ${wordsOf(project).slice} 2` });
+    deferred.push({ name: optionOf(record, s.id, s.option).name, why: `waits in ${wordsOf(project).slice} ${sliceNumber(record) + 1}` });
   }
   const inForce = effects(record);
   const dropped = inForce.filter((e) => e.t === 'drops' && decisionOf(record, e.d))
@@ -456,6 +456,8 @@ export function contextOf(record, project = {}, opts = {}) {
   const size = totals(record, project, opts);
   const check = readyCheck(record, project, opts);
   const words = wordsOf(project);
+  // The slice is numbered by round: slice 2 after one round, with what waits in slice 3 (`slice2` lists it).
+  const n = sliceNumber(record);
   const layout = shippedLayout(record, project);
   const lists = {
     ready: check.map((l) => ({ mark: l.pass ? 'x' : ' ', label: l.label, detail: l.detail })),
@@ -464,11 +466,11 @@ export function contextOf(record, project = {}, opts = {}) {
     byConvention: now.filter(isByConvention).map((s, i) => conventionView(project, s, decided.length + i + 1)),
     slice2: later.map((s, i) => ({
       ...scenarioView(record, project, s, i + 1, mark),
-      why: now.some((x) => x.id === s.id) ? 'the full version of a stand-in' : 'moved out of the first ' + words.slice,
+      why: now.some((x) => x.id === s.id) ? 'the full version of a stand-in' : `moved out of ${words.slice} ${n}`,
     })),
     open: [1, 2].flatMap((slice) => slicePath(record, slice)
       .filter((d) => !record.choices[d.id])
-      .map((d) => ({ title: d.title, slice, choices: names(d.options) })))
+      .map((d) => ({ title: d.title, slice: n + slice - 1, choices: names(d.options) })))
       .filter((o, i, all) => all.findIndex((x) => x.title === o.title) === i),
     outOfScope: outOfScopeList(record, project, decided, later, mark),
     screens: (layout?.screens ?? []).map((s) => {
@@ -497,7 +499,9 @@ export function contextOf(record, project = {}, opts = {}) {
     title: record.title,
     summary: summaryOf(record),
     footing: footingLine(record),
-    sliceCount: later.length ? 2 : 1,
+    sliceNumber: n,
+    nextSlice: n + 1,
+    sliceCount: later.length ? n + 1 : n,
     size: sizeLine(record, size),
     readyResult: check.every((l) => l.pass) ? 'passed' : 'not passed',
     failing: check.filter((l) => !l.pass),
@@ -662,7 +666,7 @@ export function renderFeature(record, project = {}, opts = {}) {
     `# ${c.footing}`,
     ...(kitLabel(record.kitWork) ? [`# Component kit · ${kitLabel(record.kitWork)} · ${record.kitWork.digest}`] : []),
     record.brief?.concept ? `# Concept revision ${specVersion(record, project)}`
-      : `# ${c.title}, ${c.words.slice} 1 of ${c.sliceCount}. ${c.size}. Ready check: ${c.readyResult}.`,
+      : `# ${c.title}, ${c.words.slice} ${c.sliceNumber} of ${c.sliceCount}. ${c.size}. Ready check: ${c.readyResult}.`,
     ...c.background.map((b) => `# Background: ${b.question} ${b.answer} (${b.how})`),
     ...(c.measure ? [`# Works if: ${c.measure}`] : []),
     `Feature: ${c.title}`,
@@ -743,7 +747,7 @@ function ordersOf(record, project) {
         ? decisionOf(record, scenario.id).options.filter((o) => o.id !== scenario.option)
           .map((o) => {
             const further = against(decisionOf(record, scenario.id), scenario.option, o);
-            return `${o.name} (${o.id === scenario.standIn ? `waits in ${wordsOf(project).slice} 2` : `decided against${further ? `: ${further}` : ''}`})`;
+            return `${o.name} (${o.id === scenario.standIn ? `waits in ${wordsOf(project).slice} ${sliceNumber(record) + 1}` : `decided against${further ? `: ${further}` : ''}`})`;
           })
         : [])],
       start: row.start,
@@ -963,7 +967,7 @@ export function renderBacklog(record, project = {}, opts = {}) {
     feature: record.title,
     app: project.name ?? record.title,
     slice: {
-      number: 1,
+      number: c.sliceNumber,
       of: c.sliceCount,
       size: size.slice1,
       allowance: size.allowance,
@@ -1039,7 +1043,7 @@ export function renderBrief(record, project = {}, opts = {}) {
     `   Then ${s.thenClause}`,
     ...s.states.map((x) => `   ${x.state} state: ${x.text}`),
     ...(s.note ? [`   Note with the choice: ${s.note}`] : []),
-    ...(s.standIn ? [`   Note: a stand-in. Keep it simple. ${s.fullName} is planned for ${c.words.slice} 2.`] : []),
+    ...(s.standIn ? [`   Note: a stand-in. Keep it simple. ${s.fullName} is planned for ${c.words.slice} ${c.nextSlice}.`] : []),
     '',
   ]).slice(0, -1);
   const size = totals(record, project, opts);
@@ -1053,7 +1057,7 @@ export function renderBrief(record, project = {}, opts = {}) {
     c.footing,
     '',
     ...(kitLine(record) ? [kitLine(record), ''] : []),
-    `# Task: ${c.title}, ${c.words.slice} 1 of ${c.sliceCount}`,
+    `# Task: ${c.title}, ${c.words.slice} ${c.sliceNumber} of ${c.sliceCount}`,
     '',
     `Build the scenarios below in ${project.name ?? c.title}, and nothing else.`,
     `Size: ${c.size}.${allowance === null ? '' : ` The limit for one ${c.words.slice} is ${amount(allowance, unit)}.`}`,

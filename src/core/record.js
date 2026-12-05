@@ -1221,12 +1221,22 @@ export function locked(record, decisionId) {
 
 const quoted = (titles) => titles.map((t) => `"${t}"`).join(', ');
 
-/** Which slice was open at `at`: 1, plus each later round started by then (record.pastSlices). */
-export const sliceAt = (record, at) => 1 + (record.pastSlices ?? []).filter((p) => String(p.started?.at ?? '') <= String(at ?? '')).length;
+/**
+ * Which slice was open at `at`: 1, plus each later round started by then (record.pastSlices). Null when that cannot
+ * be told: `at` is missing, or a round has no start time.
+ */
+export function sliceAt(record, at) {
+  let n = 1;
+  for (const p of record.pastSlices ?? []) {
+    if (!at || !p.started?.at) return null;
+    if (String(p.started.at) <= String(at)) n += 1;
+  }
+  return n;
+}
 
 /**
  * The exceptions granted for the current slice. Each holds for the slice it was granted in (`slice`); one kept before
- * PL-081 has none, so it holds for the slice that was open when it was granted.
+ * PL-081 has none, so it holds for the slice that was open when it was granted; when that cannot be told, for none.
  */
 export const sliceExceptions = (record) => record.exceptions.filter((x) => (x.slice ?? sliceAt(record, x.at)) === sliceNumber(record));
 
@@ -2040,7 +2050,7 @@ const requireCanWait = (record, decisionId) => {
 /** Moves a decision between slices. Decisions that depend on it follow (see sliceOf). */
 export function setSlice(record, decisionId, slice, who) {
   requireSeat(who, DIRECT, PROPOSE);
-  if (slice !== 1 && slice !== 2) refuse('A decision ships in slice 1 or slice 2.');
+  if (slice !== 1 && slice !== 2) refuse(`A decision ships in slice ${sliceNumber(record)} or slice ${sliceNumber(record) + 1}.`);
   findDecision(record, decisionId);
   if (slice === 2) requireCanWait(record, decisionId);
   const dependents = dependentsOf(record, decisionId);

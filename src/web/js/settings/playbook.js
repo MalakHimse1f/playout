@@ -355,13 +355,14 @@ export function departureRequests(ctx, record, seat) {
   const list = [...(record.departures ?? [])].sort((a, b) => (a.status === 'pending' ? 0 : 1) - (b.status === 'pending' ? 0 : 1));
   return list.map((d) => {
     const { what, pending, status, required, approvals, canAct, note } = departureState(d, { seat, name: me.name });
-    const n = R.sliceAt(record, d.requested?.at);
+    const asked = R.sliceAt(record, d.requested?.at);
+    const forSlice = asked ? `for slice ${asked}` : 'for the slice';
 
     async function decide(decision) {
       if (decision === 'rejected') {
         const sure = await dialog({
           title: 'Turn down this request?',
-          sub: `${what} for slice ${n}. The step stays in the playbook for this feature, and the request closes.`,
+          sub: `${what} ${forSlice}. The step stays in the playbook for this feature, and the request closes.`,
           actions: [{ label: 'Cancel' }, { label: 'Turn down', primary: true, on: () => true }],
         });
         if (!sure) return;
@@ -369,11 +370,11 @@ export function departureRequests(ctx, record, seat) {
       const done = await ctx.actions.applyOp('approveDeparture', d.id, decision);
       if (!done) return;
       const after = done.departures?.find((x) => x.id === d.id);
-      toast(decision === 'rejected' ? 'Request turned down.' : after?.status === 'approved' ? `Approved. ${STEP_NAME[d.step] ?? 'The step'} is skipped for slice ${n}.` : `Approved as ${roleName(seat).toLowerCase()}. It needs one more person.`, { quiet: true });
+      toast(decision === 'rejected' ? 'Request turned down.' : after?.status === 'approved' ? `Approved. ${STEP_NAME[d.step] ?? 'The step'} is skipped ${forSlice}.` : `Approved as ${roleName(seat).toLowerCase()}. It needs one more person.`, { quiet: true });
     }
 
     return h(`div.pb-dep${pending ? '' : d.status === 'approved' ? '.done' : '.off'}`, { data: { dep: d.id } },
-      h('div.pb-dep-h', h('b', `${what} for slice ${n}`), h(`span.tag${pending ? '.ink' : ''}`, status)),
+      h('div.pb-dep-h', h('b', `${what} ${forSlice}`), h(`span.tag${pending ? '.ink' : ''}`, status)),
       h('p.pb-dep-why', d.reason),
       h('small.pb-dep-by', `Asked by ${d.requested?.by ?? 'someone'}, ${roleName(d.requested?.seat ?? 'product').toLowerCase()}, ${relTime(d.requested?.at)}`),
       d.status === 'rejected'
