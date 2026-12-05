@@ -103,6 +103,8 @@ export default {
         stopping: Boolean(s.job?.line?.startsWith('Stopping')),
         onStop: () => actions.stopJob(),
         fileUrl: (file) => api.fileUrl(frame.projectId, s.feature.id, file),
+        // conceptsPath() of concepts/canvas.js, spelled out: importing it here loops back to this step through the canvas.
+        conceptsUrl: `/p/${encodeURIComponent(frame.projectId)}/f/${encodeURIComponent(s.feature.id)}/concepts`,
         error: s.job?.kind === 'autopilot' ? s.job.error : null,
       }));
     }

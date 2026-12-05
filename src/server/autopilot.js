@@ -5,9 +5,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { AUTOPILOT_SHAPES, conceptSlug, distinctConcepts, drawProblems, runTools, shipsToIos, toolsFor } from '../core/autopilot.js';
-import { featureTargetIds } from '../core/targets.js';
 import { agentRoute } from '../core/discovery.js';
 import { conceptOf } from '../core/concept.js';
+import { deviceById, featureTargetIds } from '../core/targets.js';
+import { DV } from '../../kits/devices/devices.js';
 import { block, guide, steering } from './prompt.js';
 import { askForShape, emit, lookupFor, now, recordRun, routeFor, summary, useCore } from './stage.js';
 import { featureDir, readJson, writeFileAtomic, writeJson } from './store.js';
@@ -29,6 +30,14 @@ export function readAutopilot(projectDir, featureId) {
 }
 
 const system = (name) => `${steering()}\n\n${guide(`stages/${name}.md`)}`;
+
+/** The first device and pose with its screen size from the device kit, as the drawing workers draw at it. */
+export function deviceSize(primary) {
+  const [target, state] = primary.split('/');
+  const region = DV.viewport(target, state)?.regions?.find((r) => r.role === 'main');
+  const name = `${deviceById(target)?.name ?? target}, ${state}`;
+  return region ? `${name}: ${region.w} x ${region.h} ${region.unit} (draw each screen at this size, 1 ${region.unit} = 1 CSS px)` : name;
+}
 
 export async function runAutopilot(ctx) {
   const started = Date.now();
@@ -67,15 +76,23 @@ export async function runAutopilot(ctx) {
     run.state = state;
     run.finished = now();
     run.now = [];
+    if (error) run.error = error;
     for (const step of run.steps) if (step.state === 'running') step.state = state === 'stopped' ? 'stopped' : 'failed';
     save(state === 'done' ? 'Autopilot finished' : state === 'stopped' ? 'Autopilot stopped' : error);
     const entry = recordRun(ctx, { stage: 'autopilot', started, asks, ok: state === 'done', errors: error ? [error] : [] });
     emit(ctx, 'stage-end', 'autopilot', summary(entry));
     return { ok: state === 'done', result: { state, concepts: readAutopilot(ctx.projectDir, ctx.featureId).concepts.length }, error };
   };
+  try {
+    return await drive();
+  } catch (error) {
+    // Anything unexpected still ends the run: run.json never stays "running" behind a finished job.
+    if (run.state === 'running') return close('failed', `Autopilot failed: ${error.message}`);
+    throw error;
+  }
 
-  // A rerun starts clean: concepts of an earlier run are not mixed with this one's.
-  fs.rmSync(path.join(dir, 'concepts'), { recursive: true, force: true });
+  async function drive() {
+
   run.steps.push({ id: 'brief', label: 'Read the brief', state: 'done', worker: 'orchestrator' });
   const brief = block('Brief', record.brief.text);
   const settings = block('Concept settings', { depth: concept.depth, first_device: concept.primary, market_research: concept.market });
@@ -113,7 +130,9 @@ export async function runAutopilot(ctx) {
   const dropped = decided.value.concepts.length - chosen.length;
   end('concepts', 'done', `${chosen.length} concept${chosen.length === 1 ? '' : 's'} chosen${dropped ? ` (${dropped} too alike dropped)` : ''}`);
 
-  // 3. One worker per concept, all at once.
+  // 3. One worker per concept, all at once. Only now are the last run's concepts cleared, so a run that stops or fails
+  // before drawing keeps them; concepts of two runs are never mixed.
+  fs.rmSync(path.join(dir, 'concepts'), { recursive: true, force: true });
   const drawn = await Promise.all(chosen.map(async (c, i) => {
     const n = i + 1;
     const id = `draw-${n}`;
@@ -121,7 +140,7 @@ export async function runAutopilot(ctx) {
     const ask = await askForShape(ctx, {
       label: `draw ${n}`, route, system: system('draw'), shape: AUTOPILOT_SHAPES.draw,
       check: (value) => drawProblems(value, c.screens),
-      prompt: [brief, block('Research', research), block('Concept', c), block('device', concept.primary),
+      prompt: [brief, block('Research', research), block('Concept', c), block('device', deviceSize(concept.primary)),
         block('tools', toolsFor(tools, 'draw')),
         shapeOf('draw')].join('\n\n'),
     });
@@ -143,4 +162,5 @@ export async function runAutopilot(ctx) {
   }));
   if (stopped()) return close('stopped');
   return drawn.some(Boolean) ? close('done') : close('failed', 'No concept could be drawn.');
+  }
 }
