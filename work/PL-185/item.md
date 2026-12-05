@@ -38,6 +38,8 @@ The autopilot folder (shared by PL-181 to PL-187; PL-181 adds it to `docs/REPOSI
 
 Concept tab header gains **Make it work** (primary once screens exist). While building: live progress lines. After: a Screens | Prototype switch; Prototype shows the running app in a device frame with a Reload control. See wireframe.html.
 
+Decided 2026-12-05 by the orchestrator for Lane (daytime run; Lane may change it): a concept that has a prototype opens on Prototype; once it exists, Make it work becomes a secondary **Rebuild**, which replaces app/index.html with no Undo (PL-184's previous/ could cover it later). In the prototype a tap does what the app does and also selects its data-el's spec entry (the spec shows the screen whose section names that id) and outlines it. The sandbox allows scripts and forms (submit handlers run; form-action 'none' sends nothing), nothing else: no same origin, no network, no top navigation, no popups, so localStorage, alert and confirm are unavailable and the agent is told so. The run is logged in the record's runs like every agent run; its only file is concepts/<n>/app/index.html. The toolbox's Playwright prototype check is not used yet: the agent writes the app without a browser.
+
 ## Definition of done
 
 ```gherkin

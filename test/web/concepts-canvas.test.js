@@ -56,3 +56,27 @@ test('a spec whose headings name no screen is read in screen order', () => {
   const screens = [{ id: 'a', title: 'First' }, { id: 'b', title: 'Second' }];
   assert.deepEqual(specFor('## One\n### x\nX.\n## Two\n### y\nY.', screens[1], screens).entries.map((e) => e.id), ['y']);
 });
+
+// PL-185: the working prototype.
+import { APP_SANDBOX, appRun, screenOf } from '../../src/web/js/concepts/model.js';
+
+test('the working prototype runs its scripts and forms, still without allow-same-origin, top navigation or popups', () => {
+  assert.deepEqual(APP_SANDBOX.split(/\s+/), ['allow-scripts', 'allow-forms']);
+});
+
+test('a tap in the prototype shows the spec of the screen that describes it', () => {
+  const screens = [{ id: 'ledger', title: 'Ledger' }, { id: 'add', title: 'Add purchase' }];
+  assert.equal(screenOf(SPEC, screens, 'amount-field').id, 'add');
+  assert.equal(screenOf(SPEC, screens, 'balance-today').id, 'ledger');
+  assert.equal(screenOf(SPEC, screens, 'made-up').id, 'ledger', 'an element the spec does not name keeps the first screen');
+});
+
+test('Make it work shows its live list from the job, for its own concept only', () => {
+  const live = { n: 2, state: 'running', now: [{ worker: 'app', label: 'Building concept 2: Daybook as a working app' }], steps: [{ id: 'read', label: 'Read 2 screens and the spec', state: 'done' }] };
+  const job = { id: 'j1', kind: 'concept-app', state: 'running', stage: 'app', request: { stage: 'app', concept: 2 }, app: live };
+  assert.deepEqual(appRun(job, 2).now.map((x) => x.label), ['Building concept 2: Daybook as a working app']);
+  assert.equal(appRun(job, 1), null, 'another concept shows none');
+  assert.equal(appRun({ ...job, state: 'failed', error: 'no reply' }, 2).state, 'failed');
+  assert.equal(appRun({ kind: 'concept-app', state: 'running', request: { concept: 2 } }, 2).now[0].label, 'Starting', 'before its first event');
+  assert.equal(appRun({ kind: 'autopilot', state: 'running' }, 2), null);
+});
