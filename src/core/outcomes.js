@@ -8,10 +8,68 @@ const round = (n) => Math.round(n * 100) / 100;
 
 /** Closed bug causes traced back to the spec (SPEC.md 7.9, 12.1; prototype line 2595). */
 export const BUG_CAUSES = [
-  { id: 'build-missed', cause: 'The build missed a written scenario', before: null, after: null, next: 'Fixed in the tracker. The spec was right' },
-  { id: 'spec-gap', cause: 'Spec gap: a state nobody decided', before: null, after: null, next: 'Comes back to Playout as one decision' },
-  { id: 'wrong-decision', cause: 'The decision was wrong', before: null, after: null, next: 'The decision reopens, with its record' },
+  { id: 'build-missed', short: 'Build missed', cause: 'The build missed a written scenario', before: null, after: null, next: 'Fixed in the tracker. The spec was right' },
+  { id: 'spec-gap', short: 'Spec gap', cause: 'Spec gap: a state nobody decided', before: null, after: null, next: 'Comes back to Playout as one decision' },
+  { id: 'wrong-decision', short: 'Wrong decision', cause: 'The decision was wrong', before: null, after: null, next: 'The decision reopens, with its record' },
 ];
+
+const NOT_READ = { state: 'not-read', note: 'Source control was not read' };
+
+/** Whether any of the texts names the feature id as a whole word (a branch, title, body or commit message). */
+function namer(id) {
+  const safe = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(`(^|[^a-z0-9-])${safe}($|[^a-z0-9-])`, 'i');
+  return (...texts) => texts.some((t) => typeof t === 'string' && re.test(t));
+}
+
+/** Hours under a day, days above ("5 h", "1.5 d"). */
+export function formatWait(ms) {
+  if (!Number.isFinite(ms) || ms < 0) return null;
+  const hours = ms / 3_600_000;
+  return hours < 24 ? `${Math.round(hours * 10) / 10} h` : `${Math.round((hours / 24) * 10) / 10} d`;
+}
+
+const labelNames = (issue) => (issue.labels ?? []).map((l) => String(l?.name ?? l).toLowerCase());
+const causeOf = (issue) => BUG_CAUSES.find((c) => labelNames(issue).some((name) => name.includes(c.id)))?.id ?? null;
+const isBug = (issue) => labelNames(issue).includes('bug') || causeOf(issue) !== null;
+
+/**
+ * Review wait, merged spend and bug causes for one slice, each from its source or null with the reason.
+ * A pull request, merge commit or closed bug issue belongs to the slice when it names the feature id.
+ */
+function deliveryFor(row, { github = NOT_READ, merges = null } = {}) {
+  const names = namer(row.id);
+  const ok = github.state === 'ok';
+  const pull = ok
+    ? (github.pulls ?? []).filter((p) => p.mergedAt && names(p.headRefName, p.title, p.body))
+      .sort((a, b) => String(a.mergedAt).localeCompare(String(b.mergedAt))).at(-1) ?? null
+    : null;
+  const merge = pull ? null : (merges ?? []).find((m) => names(m.message)) ?? null;
+  const nothing = ok ? `No merged pull request${merges ? ' or merge commit' : ''} names ${row.id}`
+    : merges ? `${github.note}, and no merge commit names ${row.id}` : github.note;
+
+  const reviewWait = pull
+    ? { value: formatWait(Date.parse(pull.mergedAt) - Date.parse(pull.createdAt)), note: `PR #${pull.number} opened ${String(pull.createdAt).slice(0, 10)}, merged ${String(pull.mergedAt).slice(0, 10)}`, url: /^https:\/\//.test(pull.url ?? '') ? pull.url : null }
+    : { value: null, note: ok ? `No merged pull request names ${row.id}` : github.note };
+
+  const mergedBy = pull ? `merged in PR #${pull.number}` : merge ? `merged in commit ${merge.sha.slice(0, 7)}` : null;
+  const spend = formatSpend(row.spendUsd);
+  const mergedSpend = !mergedBy
+    ? { value: null, note: nothing }
+    : spend
+      ? { value: spend, note: `Playout run records, ${mergedBy}` }
+      : { value: null, note: `No run costs recorded, ${mergedBy}` };
+
+  const bugs = ok ? (github.issues ?? []).filter((i) => isBug(i) && names(i.title, i.body)) : [];
+  const counts = [...BUG_CAUSES.map((c) => ({ id: c.id, short: c.short })), { id: null, short: 'Cause not set' }]
+    .map((c) => ({ ...c, count: bugs.filter((i) => causeOf(i) === c.id).length }))
+    .filter((c) => c.count);
+  const bugCauses = bugs.length
+    ? { value: `${bugs.length} ${bugs.length === 1 ? 'bug' : 'bugs'}`, note: counts.map((c) => `${c.short} ${c.count}`).join(' · '), causes: counts, issues: bugs.map((i) => i.number) }
+    : { value: null, note: ok ? `No closed bug issue names ${row.id}` : github.note };
+
+  return { merged: Boolean(mergedBy), reviewWait, mergedSpend, bugCauses };
+}
 
 /** Median of a list of finite numbers, or null when empty. */
 export function median(values) {
@@ -129,12 +187,17 @@ function summarizeFeature({ id, record, log = [], metrics = [] }, settings = {})
  * Computes the project Outcomes summary from real feature records and logs.
  * Keeps Playout-known figures separate from fields that need a tracker or source control.
  */
-export function computeOutcomes({ projectId, projectName, settings = {}, features = [] }) {
+export function computeOutcomes({ projectId, projectName, settings = {}, features = [], evidence = {} }) {
   const unit = settings.unit ?? 'days';
   const limit = settings.allowance?.n ?? null;
   const rows = features
     .map((item) => summarizeFeature(item, settings))
+    .map((row) => {
+      const delivery = deliveryFor(row, evidence);
+      return { ...row, delivery, shipped: row.everHandedOff || delivery.merged };
+    })
     .sort((a, b) => String(b.updated).localeCompare(String(a.updated)));
+  const github = evidence.github ?? NOT_READ;
 
   // Chart bars: oldest first, every slice that has a size (handed off or decided).
   const bars = [...rows]
@@ -215,7 +278,13 @@ export function computeOutcomes({ projectId, projectName, settings = {}, feature
     slices: rows,
     exceptions,
     sendBacks,
-    bugs: BUG_CAUSES,
-    integrations: { tracker: false, sourceControl: false },
+    bugs: github.state === 'ok'
+      ? BUG_CAUSES.map((c) => {
+        const count = (when) => rows.filter((r) => r.beforeRules === when)
+          .reduce((n, r) => n + (r.delivery.bugCauses.causes?.find((x) => x.id === c.id)?.count ?? 0), 0);
+        return { ...c, before: count(true), after: count(false) };
+      })
+      : BUG_CAUSES,
+    integrations: { tracker: github.state === 'ok', sourceControl: github.state === 'ok' || Boolean(evidence.merges), note: github.note },
   };
 }

@@ -1341,7 +1341,7 @@ function createApp({ share, deps }) {
 
     project: ({ params }) => projectDetail(projectDirOf(params.p)),
 
-    outcomes: ({ params }) => projectOutcomes(projectDirOf(params.p), params.p),
+    outcomes: ({ params }) => projectOutcomes(projectDirOf(params.p), params.p, { run: deps.sourceCommand }),
 
     projectKits({ params, person }) {
       return listKits(projectOf(projectDirOf(params.p)), person);
@@ -2029,7 +2029,7 @@ const listen = (server, port, host) =>
 /**
  * @param {{ port?: number, share?: boolean, host?: string, open?: boolean, projectDir?: string, featureId?: string,
  *   deps?: object }} [options] `deps` may replace `runAgent`, `detectProviders`, `sheets`, `print`, `openUrl`,
- *   `webDir` and `remoteAddress`.
+ *   `webDir`, `remoteAddress` and `sourceCommand` (the git and gh runner behind Outcomes).
  * @returns {Promise<{ url: string, shareUrl?: string, host?: string, reused?: boolean, close: () => Promise<void> }>}
  */
 export async function startServer({ port = 4747, share = false, host, open = false, projectDir, featureId, deps = {} } = {}) {

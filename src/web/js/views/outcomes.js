@@ -27,6 +27,14 @@ function outcomeLabel(row) {
   return 'Brief';
 }
 
+/** One measure from its source, or plainly unavailable with the reason. */
+function measure(label, m) {
+  const value = m.value
+    ? (m.url ? h('a.lk', { href: m.url, attrs: { target: '_blank', rel: 'noopener' } }, m.value) : h('b', m.value))
+    : h('b.out-na', 'Unavailable');
+  return h('div.out-m', h('h3', label), value, h('small', m.note));
+}
+
 function sizeChart(chart) {
   const { bars, limit, unit, rulesOnIndex } = chart;
   if (!bars.length) {
@@ -170,11 +178,11 @@ export function mountOutcomes(root, { project: projectId }, { navigate }) {
 
     const slicesPanel = h('section.out-panel',
       h('h2', 'Recent slices'),
-      h('p', 'Size, send-backs and exceptions come from Playout. Review wait and merged-slice agent spend need your tracker and source control connected.'),
+      h('p', 'Size, send-backs, exceptions and agent spend come from Playout.'),
       data.slices.length
         ? h('div.out-tblw',
           h('table.out-tbl',
-            h('thead', h('tr', ['Feature', 'Slice', 'Size', 'Outcome', 'Review wait', 'Agent spend'].map((col) => h('th', col)))),
+            h('thead', h('tr', ['Feature', 'Slice', 'Size', 'Outcome', 'Agent spend'].map((col) => h('th', col)))),
             h('tbody', data.slices.map((r) => {
               const sizeText = Number.isFinite(r.size)
                 ? `${shortAmount(r.size, r.unit)}${r.hasException ? ', exception' : ''}`
@@ -185,10 +193,24 @@ export function mountOutcomes(root, { project: projectId }, { navigate }) {
                 h('td', r.sliceLabel),
                 h('td.n', { title: r.exceptions.map((x) => `Exception by ${x.by}: ${x.why}`).join('\n') || '' }, sizeText),
                 h('td', outcomeLabel(r)),
-                h('td.n', { title: 'Needs source control connected' }, '–'),
                 h('td.n', spendText));
             }))))
         : h('p.out-none', 'No features in this project yet.'));
+
+    const shipped = data.slices.filter((r) => r.shipped);
+    const shippedPanel = h('section.out-panel',
+      h('h2', 'Shipped slices'),
+      h('p', 'Review wait and merges come from pull requests on GitHub, or local merge commits. Bug causes come from closed GitHub issues. A pull request, commit or issue counts when it names the feature id. Spend comes from Playout’s own run records.'),
+      shipped.length
+        ? h('ul.out-ships', shipped.map((r) => h('li.out-ship',
+          h('div.out-ship-k',
+            h('a.lk', { href: `/p/${encodeURIComponent(projectId)}/f/${encodeURIComponent(r.id)}` }, r.title),
+            h('small', `Slice ${r.sliceLabel} · ${r.id}`)),
+          h('div.out-ms',
+            measure('Review wait', r.delivery.reviewWait),
+            measure('Merged spend', r.delivery.mergedSpend),
+            measure('Bug causes', r.delivery.bugCauses)))))
+        : h('p.out-none', 'No slice has been handed off or merged yet.'));
 
     const events = [
       ...data.exceptions.map((x) => ({ kind: 'Exception', featureId: x.featureId, featureTitle: x.featureTitle, by: x.by, at: x.at, why: x.why })),
@@ -209,7 +231,7 @@ export function mountOutcomes(root, { project: projectId }, { navigate }) {
 
     const bugsPanel = h('section.out-panel',
       h('h2', 'Bugs traced back to their cause'),
-      h('p', 'Every closed bug on a Playout slice gets one of three causes. The middle row is the one a spec tool answers for: a state nobody decided. Needs your tracker connected.'),
+      h('p', `Every closed bug on a Playout slice gets one of three causes. The middle row is the one a spec tool answers for: a state nobody decided. ${data.integrations.tracker ? 'Counted from closed GitHub issues labeled with their cause, before and after team rules turned on.' : `Unavailable: ${data.integrations.note ?? 'GitHub was not read'}.`}`),
       h('div.out-tblw',
         h('table.out-tbl',
           h('thead', h('tr', ['Cause', 'Before', 'After', 'What happens next'].map((col) => h('th', col)))),
@@ -229,6 +251,7 @@ export function mountOutcomes(root, { project: projectId }, { navigate }) {
       tiles,
       chartPanel,
       slicesPanel,
+      shippedPanel,
       auditPanel,
       bugsPanel);
 
@@ -244,12 +267,14 @@ export function mountOutcomes(root, { project: projectId }, { navigate }) {
           h('li', h('b', 'Hand-offs, send-backs, exceptions'), ' and who made them'),
           h('li', h('b', 'Agent spend'), ' recorded on runs in this project'))),
       h('div.sec', { style: { '--d': 2 } },
-        h('h4', 'Needs your tracker and source control'),
+        h('h4', 'Read from GitHub and git'),
         h('ul.kv',
           h('li', h('b', 'Review wait'), ' from pull request open to merge'),
           h('li', h('b', 'Merged-slice spend'), ' across every build and fix'),
           h('li', h('b', 'Bugs by cause:'), ' build, spec gap or decision')),
-        h('p', { style: { marginTop: '10px' } }, 'Neither is connected yet. Playout shows only what it knows from its own records.')),
+        h('p', { style: { marginTop: '10px' } }, data.integrations.tracker
+          ? 'Read through the gh command signed in on this Mac.'
+          : `${data.integrations.note ?? 'GitHub was not read'}.${data.integrations.sourceControl ? ' Merges come from local git.' : ''} Each measure stays unavailable until there is evidence for it.`)),
       h('div.sec-act',
         h('button.btn.pri.wide', { type: 'button', onclick: () => navigate(backHref) }, backLabel)));
   }
