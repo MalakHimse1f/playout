@@ -9,6 +9,8 @@ import { plural } from '../ui.js';
 
 const quote = (text) => `“${text}”`;
 const STAGE_WORDS = { ground: 'how the project is known', research: 'the research', facts: 'the facts', decisions: 'the decisions', layout: 'the layout', plan: 'the work orders' };
+const RUN_WORDS = { visual: 'visual directions' };
+const VISUAL_WORDS = { accepted: 'Accepted', rejected: 'Rejected', clear: 'Took back the verdict on' };
 const ORDER_WORDS = { draft: 'back to draft', waiting: 'as waiting', ready: 'as ready', held: 'as held', done: 'as done' };
 
 /** What happened in one line of the log, as a sentence without who did it. */
@@ -30,12 +32,13 @@ export function logWords(line, record, settings = {}) {
   };
   const undone = args.undone?.length ? `, which undid ${args.undone.map((id) => quote(title(id))).join(', ')}` : '';
   const back = args.took_back ? '. The hand-off was taken back' : '';
+  const direction = (id) => quote(record.visual?.options.find((o) => o.id === id)?.name ?? id);
   const lineName = (id) => (R.conventionLines(record).find((l) => l.id === id)?.text ?? id).replace(/\.$/, '');
 
   const words = {
     new: () => 'Started the feature',
     stage: () => `Wrote ${STAGE_WORDS[args.stage] ?? args.stage}`,
-    run: () => `${args.ok === false ? 'A run failed at' : 'Ran'} ${args.stage}`,
+    run: () => `${args.ok === false ? 'A run failed at' : 'Ran'} ${RUN_WORDS[args.stage] ?? args.stage}`,
     'confirm-fact': () => `${line.seat === 'agent' ? 'Assumed' : 'Confirmed'} ${answer()}${undone}`,
     'ask-fact': () => `Asked engineering to price ${answer()}${undone}`,
     choose: () => `Chose ${quote(named(args))} for ${quote(title(args.decision))}${args.note ? `, noting ${quote(args.note)}` : ''}${undone}`,
@@ -85,6 +88,8 @@ export function logWords(line, record, settings = {}) {
     },
     'slice-signoff': () => 'Signed off the built slice after walking through its scenarios',
     'next-round': () => `Started the next round: slice ${args.slice}`,
+    visual: () => `Proposed ${plural(args.options?.length ?? 0, 'visual direction')}`,
+    'review-visual': () => `${VISUAL_WORDS[args.verdict] ?? args.verdict} the visual direction ${direction(args.option)}`,
     'follow-up': () => (args.date ? `Set the follow-up date to ${args.date}` : 'Cleared the follow-up date'),
     restore: () => `Restored the point: ${logWords(args.point ?? { op: 'new' }, record, settings)}`,
   };
