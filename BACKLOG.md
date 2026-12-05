@@ -31,10 +31,9 @@ Open work on the Playout web app.
 | [PL-052](work/PL-052/) | Decide on a phone | UI refactor | Open |
 | [PL-053](work/PL-053/) | Layout on a phone | UI refactor | Open |
 | [PL-055](work/PL-055/) | Use Playout from an iPhone at home, away and offline | Enhancement | Open |
-| [PL-091](work/PL-091/) | Concept prototype ignores the accepted visual direction | Bug | In progress |
 | [PL-092](work/PL-092/) | Build work trees lack ignored files the checks need | Bug | In progress |
 | [PL-093](work/PL-093/) | Feature work trees and branches are never cleaned up | Bug | Open |
-| [PL-094](work/PL-094/) | Merge back includes edits made after the review | Bug | Open |
+| [PL-094](work/PL-094/) | Merge back includes edits made after the review | Bug | In progress |
 | [PL-095](work/PL-095/) | A partial multi-repository merge says nothing was merged | Bug | Open |
 | [PL-096](work/PL-096/) | Phone backlog builds have no merge back | Bug | Open |
 | [PL-097](work/PL-097/) | Reports request 404s when the reports package is not loaded | Bug | Open |
@@ -86,3 +85,6 @@ Open work on the Playout web app.
 | [PL-143](work/PL-143/) | Older projects' .gitignore drops settled reports and taken updates from Git | Bug | Open |
 | [PL-144](work/PL-144/) | Updates for no feature never leave the waiting folder | Bug | Open |
 | [PL-145](work/PL-145/) | Project page shows features at Scope or Visual as still deciding | Bug | Open |
+| [PL-146](work/PL-146/) | Prototype player throws a focus error on load | Bug | Open |
+| [PL-147](work/PL-147/) | Visual sample and prototype disagree on dark and accent text | Bug | Open |
+| [PL-148](work/PL-148/) | A cloned project's commands run without asking | Bug | Open |
