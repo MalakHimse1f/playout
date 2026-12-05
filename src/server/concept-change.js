@@ -16,11 +16,11 @@ import path from 'node:path';
 import { AUTOPILOT_SHAPES, appProblems, drawProblems, elementIds } from '../core/autopilot.js';
 import { conceptOf } from '../core/concept.js';
 import { autopilotDir, deviceSize } from './autopilot.js';
-import { APP_FILE, appTarget } from './concept-app.js';
+import { APP_FILE } from './concept-app.js';
 import { inside } from './concepts.js';
 import { block, guide, steering } from './prompt.js';
 import { askForShape, emit, recordRun, routeFor, summary, useCore } from './stage.js';
-import { readJson, writeFileAtomic, writeJson } from './store.js';
+import { StoreError, readJson, renamePath, writeFileAtomic, writeJson, writeTarget } from './store.js';
 
 const N = /^[1-3]$/;
 const SCREEN = /^[a-z0-9][a-z0-9-]*$/i;
@@ -62,13 +62,65 @@ export function planChange(projectDir, featureId, n, change, picked) {
   return { n: Number(n), name: found.concept.name, els: affectedElements(change, ids, picked) };
 }
 
-const copyIn = (from, to) => {
-  fs.rmSync(to, { recursive: true, force: true });
-  fs.mkdirSync(to, { recursive: true });
-  for (const name of ['concept.json', 'spec.md', 'screens', 'app']) {
-    if (fs.existsSync(path.join(from, name))) fs.cpSync(path.join(from, name), path.join(to, name), { recursive: true });
+// What a change rewrites, concept.json last: the new revision shows once the rest is in. A concept with a working
+// prototype (PL-186) changes its app/ too.
+const PARTS = ['screens', 'spec.md', 'concept.json'];
+const APP_PARTS = ['screens', 'spec.md', 'app', 'concept.json'];
+const NEXT = '.next';
+
+/** Writes inside one concept's folder only, through no link (PL-205). Throws a StoreError otherwise. */
+const writerFor = (projectDir, featureId, folder) => (file) => writeTarget(autopilotDir(projectDir, featureId), path.join(folder, file));
+const guard = (at) => { for (const dir of ['screens', 'app', 'previous', NEXT]) at(path.join(dir, '-')); };
+
+const has = (file) => Boolean(fs.lstatSync(file, { throwIfNoEntry: false }));
+
+/**
+ * Moves each of `parts` from the concept's `from` folder into the concept, the part it replaces going to `aside`:
+ * all or nothing. A rename that fails moves back what was already moved, last first, and throws.
+ */
+function swapIn(at, from, aside, parts) {
+  const moved = [];
+  const move = (a, b) => { renamePath(at(a), at(b)); moved.push([b, a]); };
+  try {
+    for (const part of parts) {
+      if (has(at(part))) move(part, path.join(aside, part));
+      if (has(at(path.join(from, part)))) move(path.join(from, part), part);
+    }
+  } catch (error) {
+    for (const [a, b] of moved.reverse()) { try { renamePath(at(a), at(b)); } catch { /* a crash-like mix: Undo puts it back */ } }
+    throw error;
   }
-};
+}
+
+/**
+ * Writes a change all-or-nothing (PL-203): the new revision is written whole to .next/ inside the concept first, so a
+ * failed write leaves the concept as it was; then the parts are swapped in by rename (swapIn), the ones they replace
+ * going to .next/previous/, which becomes previous/ for Undo once all are in. A failed swap moves everything back and
+ * keeps the last change's previous/. .next/ never stays. ponytail: a crash (not an error) between two renames leaves
+ * a mix that Undo puts back.
+ */
+function writeChange(at, { screens, spec, concept, app }) {
+  const parts = app == null ? PARTS : APP_PARTS;
+  const next = at(NEXT);
+  fs.rmSync(next, { recursive: true, force: true });
+  try {
+    fs.mkdirSync(next);
+    for (const part of parts) if (has(at(part))) fs.cpSync(at(part), at(path.join(NEXT, part)), { recursive: true });
+    for (const [id, html] of screens) writeFileAtomic(at(path.join(NEXT, 'screens', `${id}.html`)), html);
+    writeFileAtomic(at(path.join(NEXT, 'spec.md')), spec);
+    if (app != null) writeFileAtomic(at(path.join(NEXT, APP_FILE)), app);
+    writeJson(at(path.join(NEXT, 'concept.json')), concept);
+    fs.mkdirSync(at(path.join(NEXT, 'previous')));
+    swapIn(at, NEXT, path.join(NEXT, 'previous'), parts);
+    // The change is in. If its revision before cannot become previous/, there is no Undo rather than a stale one.
+    try {
+      fs.rmSync(at('previous'), { recursive: true, force: true });
+      renamePath(at(path.join(NEXT, 'previous')), at('previous'));
+    } catch { fs.rmSync(at('previous'), { recursive: true, force: true }); }
+  } finally {
+    fs.rmSync(next, { recursive: true, force: true });
+  }
+}
 
 /** Runs the change as one agent call. Writes only inside concepts/<n>/, and only when the reply passes the checks. */
 export async function changeConcept(ctx, { n, change, els }) {
@@ -76,12 +128,8 @@ export async function changeConcept(ctx, { n, change, els }) {
   const found = conceptFolder(ctx.projectDir, ctx.featureId, n);
   if (!found) return { ok: false, error: 'The change did not apply: that concept is not there.' };
   const { folder, concept, screens, app } = found;
-  const screensDir = path.join(folder, 'screens');
-  if (fs.existsSync(screensDir) && !inside(folder, screensDir)) return { ok: false, error: 'The change did not apply: the concept\'s screens folder points outside it.' };
-  const appLink = 'The change did not apply: app/ in the concept\'s folder is a link or not a folder.';
-  let appDir = false;
-  try { appDir = Boolean(fs.lstatSync(path.join(folder, 'app'))); } catch { /* no prototype */ }
-  if (appDir && !appTarget(fs.realpathSync(folder))) return { ok: false, error: appLink }; // never read or copied through a link
+  const at = writerFor(ctx.projectDir, ctx.featureId, folder); // screens/, app/, previous/ and .next/: never a link
+  try { guard(at); } catch (refused) { return { ok: false, error: `The change did not apply: ${refused.message}` }; }
   const shape = app ? AUTOPILOT_SHAPES.change : AUTOPILOT_SHAPES.draw;
   const core = await useCore(ctx);
   const route = routeFor(ctx, 'visual');
@@ -104,39 +152,47 @@ export async function changeConcept(ctx, { n, change, els }) {
     ].join('\n\n'),
   });
   const stopped = Boolean(ctx.signal?.aborted);
-  const target = app && ask.ok && !stopped ? appTarget(fs.realpathSync(folder)) : null; // checked again right before writing
-  const linked = Boolean(app && ask.ok && !stopped && !target);
-  const ok = ask.ok && !stopped && !linked;
-  const error = stopped ? null : linked ? appLink : ask.ok ? null : `The change did not apply: ${ask.errors.at(-1) ?? 'no reply'}. ${concept.name} is as it was.`;
-  if (ok) {
-    copyIn(folder, path.join(folder, 'previous'));
-    if (target) writeFileAtomic(target, ask.value.app);
-    for (const screen of ask.value.screens) {
-      if (screens.some((s) => s.id === screen.id)) writeFileAtomic(path.join(screensDir, `${screen.id}.html`), screen.html);
+  let error = stopped ? null : ask.ok ? null : `The change did not apply: ${ask.errors.at(-1) ?? 'no reply'}. ${concept.name} is as it was.`;
+  if (ask.ok && !stopped) {
+    try {
+      writeChange(at, {
+        screens: ask.value.screens.filter((screen) => screens.some((s) => s.id === screen.id)).map((s) => [s.id, s.html]),
+        spec: `${ask.value.spec.trim()}\n`,
+        concept: { ...concept, revision: (Number(concept.revision) || 1) + 1 },
+        app: app ? ask.value.app : null,
+      });
+    } catch (failed) {
+      error = `The change did not apply: ${failed.message} ${concept.name} is as it was.`;
     }
-    writeFileAtomic(path.join(folder, 'spec.md'), `${ask.value.spec.trim()}\n`);
-    writeJson(path.join(folder, 'concept.json'), { ...concept, revision: (Number(concept.revision) || 1) + 1 });
   }
-  const entry = recordRun(ctx, { stage: 'change', started, asks: [ask], ok, errors: error ? [error] : [] });
+  const entry = recordRun(ctx, { stage: 'change', started, asks: [ask], ok: !stopped && !error, errors: error ? [error] : [] });
   emit(ctx, 'stage-end', 'change', summary(entry));
   if (stopped) return { ok: false, error: `Stopped. ${concept.name} is as it was.` };
-  if (!ok) return { ok: false, error };
+  if (error) return { ok: false, error };
   return { ok: true, result: { n, revision: (Number(concept.revision) || 1) + 1, els, ...(app ? { app: true } : {}) } };
 }
 
-/** Undo: puts back the files of the revision before the last change. Returns the revision now on disk, or null. */
+/**
+ * Undo: puts back the files of the revision before the last change, all or nothing (swapIn), through no link. A part
+ * the revision before did not have (a spec.md the change wrote first) goes too. Returns the revision now on disk, or
+ * null when there is nothing to undo; throws when the disk refuses, leaving the concept as it was.
+ */
 export function undoChange(projectDir, featureId, n) {
   const found = conceptFolder(projectDir, featureId, n);
   if (!found) return null;
-  const previous = path.join(found.folder, 'previous');
-  if (!inside(found.folder, previous) || !fs.existsSync(path.join(previous, 'concept.json'))) return null;
-  // A file the revision before did not have (a spec.md the change wrote first) goes too. The prototype goes back only
-  // when the change replaced it: one built by Make it work after the change stays.
-  const names = ['concept.json', 'spec.md', 'screens', ...(fs.existsSync(path.join(previous, 'app')) ? ['app'] : [])];
-  for (const name of names) {
-    if (name !== 'concept.json') fs.rmSync(path.join(found.folder, name), { recursive: true, force: true });
-    if (fs.existsSync(path.join(previous, name))) fs.cpSync(path.join(previous, name), path.join(found.folder, name), { recursive: true });
+  const at = writerFor(projectDir, featureId, found.folder);
+  try { guard(at); } catch { return null; }
+  if (!has(at(path.join('previous', 'concept.json')))) return null;
+  fs.rmSync(at(NEXT), { recursive: true, force: true });
+  try {
+    fs.mkdirSync(at(NEXT));
+    // The prototype goes back only when the change replaced it: one built by Make it work after the change stays.
+    swapIn(at, 'previous', NEXT, has(at(path.join('previous', 'app'))) ? APP_PARTS : PARTS);
+  } catch (error) {
+    throw new StoreError(500, `Undo did not apply: ${error.message} ${found.concept.name} is as it was.`);
+  } finally {
+    fs.rmSync(at(NEXT), { recursive: true, force: true });
   }
-  fs.rmSync(previous, { recursive: true, force: true });
-  return { n: Number(n), revision: readJson(path.join(found.folder, 'concept.json'), {}).revision ?? null };
+  fs.rmSync(at('previous'), { recursive: true, force: true });
+  return { n: Number(n), revision: readJson(at('concept.json'), {}).revision ?? null };
 }

@@ -208,9 +208,28 @@ export function distinctConcepts(concepts) {
 /** The data-el ids on a screen, in order, each once. */
 export const elementIds = (html) => [...new Set([...String(html).matchAll(/data-el\s*=\s*["']([^"']+)["']/g)].map((m) => m[1]))];
 
+// A selector whose last part is html or body itself, not a pseudo-element of it (body::before is an element of its own).
+const PAGE = /(?:^|[\s>+~])(?:html|body|:root)(?=$|[.#:[])(?![^\s>+~]*:(?::|before\b|after\b|first-line\b|first-letter\b))[^\s>+~]*$/i;
+const SIZING = /(?:^|;)\s*(width|height|overflow(?:-x|-y)?)\s*:/gi;
+
 /**
- * What a drawing reply gets wrong: a screen missing, a screen with nothing to point at, a screen without its
- * `## <title>` section in the spec, or an element without its `### <data-el id>` entry there (the format PL-182 reads).
+ * The width, height and overflow a screen sets on html or body (PL-203), in a style block or a style attribute. The
+ * frame sets the screen's size; a page that fixes its own shows scrollbars in it (guidance/stages/draw.md).
+ * ponytail: a text check of rules and style attributes, not a CSS parser; enough for what agents write.
+ */
+export function pageSizing(html) {
+  const found = new Set();
+  const css = [...String(html).matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)].map((m) => m[1]).join('\n').replace(/\/\*[\s\S]*?\*\//g, '');
+  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1].split(',').some((sel) => PAGE.test(sel.trim())));
+  const inline = [...String(html).matchAll(/<(?:html|body)\b[^>]*?\sstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)].map((m) => m[1] ?? m[2]);
+  for (const decls of [...rules.map((m) => m[2]), ...inline]) for (const m of decls.matchAll(SIZING)) found.add(m[1].toLowerCase());
+  return [...found];
+}
+
+/**
+ * What a drawing reply gets wrong: a screen missing, a screen with nothing to point at, a screen that sets its own
+ * size or overflow on html or body, a screen without its `## <title>` section in the spec, or an element without its
+ * `### <data-el id>` entry there (the format PL-182 reads).
  */
 export function drawProblems(value, screens) {
   const problems = [];
@@ -223,6 +242,8 @@ export function drawProblems(value, screens) {
   value.screens.forEach((screen, i) => {
     const ids = elementIds(screen.html);
     if (!ids.length) report(`screens[${i}].html`, 'mark every element a person could point at with data-el="<element-id>"');
+    const sizing = pageSizing(screen.html);
+    if (sizing.length) report(`screens[${i}].html`, `remove ${sizing.join(', ')} from html and body: the frame sets the screen's size, so never set a width or height on them and let nothing overflow (use min-height: 100vh to pin to the bottom)`);
     const title = screens.find((s) => s.id === screen.id)?.title;
     const section = sections.find((s) => s.title === title);
     if (title && !section) return report('spec', `add a "## ${title}" section for the screen "${screen.id}"`);

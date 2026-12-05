@@ -126,6 +126,9 @@ function rename(from, to) {
   }
 }
 
+/** fs.renameSync that waits out a Windows program holding the file or folder for a moment. */
+export const renamePath = rename;
+
 /**
  * Writes beside the target, then renames over it, so a reader never sees half a file. Bytes identical to the file's
  * write nothing and leave its time as it was (docs/REPOSITORY-FORMAT.md section 6). Read again after the rename:
@@ -963,6 +966,38 @@ function nearestExistingDir(filePath) {
     current = parent;
   }
   return current;
+}
+
+/** The real path `p` has or will have: the real path of its nearest existing part (a dangling link throws), plus the rest. */
+function realOrFuture(p) {
+  let existing = p;
+  while (!fs.lstatSync(existing, { throwIfNoEntry: false })) {
+    const parent = path.dirname(existing);
+    if (parent === existing) break;
+    existing = parent;
+  }
+  return path.join(fs.realpathSync.native(existing), path.relative(existing, p));
+}
+
+/**
+ * Where to write `file` inside `root` (PL-205): its real path, or a StoreError when `file` is outside `root`, or when
+ * `root` or any folder between it and `file` is a link, so a write never follows a link out of (or around inside) the
+ * folder. Folders still to be made count as plain folders; the file itself may be a link, as the write renames over it.
+ */
+export function writeTarget(root, file) {
+  const base = path.resolve(root);
+  const full = path.resolve(base, file);
+  const refuse = () => new StoreError(400, `Playout does not write in ${path.relative(base, path.dirname(full)) || path.basename(base)}: it is a link, or leads out of ${path.basename(base)}/.`);
+  if (full === base || !insideDir(base, full)) throw refuse();
+  let real;
+  try {
+    const expected = path.join(realOrFuture(path.dirname(base)), path.relative(path.dirname(base), path.dirname(full)));
+    real = realOrFuture(path.dirname(full));
+    if (real !== expected) throw refuse();
+  } catch (error) {
+    throw error instanceof StoreError ? error : refuse();
+  }
+  return path.join(real, path.basename(full));
 }
 
 /**

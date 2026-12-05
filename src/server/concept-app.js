@@ -10,32 +10,28 @@ import { conceptOf } from '../core/concept.js';
 import { deviceSize } from './autopilot.js';
 import { block, guide, steering } from './prompt.js';
 import { askForShape, emit, now, recordRun, routeFor, summary, useCore } from './stage.js';
-import { writeFileAtomic } from './store.js';
+import { writeFileAtomic, writeTarget } from './store.js';
 
 export const APP_FILE = 'app/index.html';
 
 /**
- * Where the prototype is written: app/index.html of the concept's folder, or null when app/ (or the folder) is a link
- * or leads out of it, so nothing is ever written through a link to another place.
+ * Where the prototype is written: app/index.html of the concept's folder, or null when app/, the folder, or a folder
+ * between it and the autopilot folder `root` (concepts/) is a link or leads out of it, so nothing is ever written
+ * through a link to another place.
  */
-export function appTarget(folder) {
+export function appTarget(root, folder) {
   try {
-    const real = fs.realpathSync(folder);
-    if (real !== path.resolve(folder)) return null; // the folder was read at its real path; a link now stands there
-    const dir = path.join(folder, 'app');
-    let stat = null;
-    try { stat = fs.lstatSync(dir); } catch (error) { if (error.code !== 'ENOENT') throw error; }
-    if (stat && (!stat.isDirectory() || fs.realpathSync(dir) !== path.join(real, 'app'))) return null;
-    return path.join(real, APP_FILE);
+    const target = writeTarget(root, path.join(folder, APP_FILE));
+    return fs.statSync(path.dirname(target), { throwIfNoEntry: false })?.isDirectory() === false ? null : target;
   } catch { return null; }
 }
 
 /**
  * @param {object} ctx the job's feature context
- * @param {{ n: number, folder: string, concept: object, screens: { id: string, title: string, html: string }[], spec: string }} source
+ * @param {{ n: number, root: string, folder: string, concept: object, screens: { id: string, title: string, html: string }[], spec: string }} source
  *   the concept as the canvas read it from its folder
  */
-export async function runConceptApp(ctx, { n, folder, concept, screens, spec }) {
+export async function runConceptApp(ctx, { n, root, folder, concept, screens, spec }) {
   const started = Date.now();
   const route = routeFor(ctx, 'visual');
   const core = await useCore(ctx);
@@ -60,7 +56,7 @@ export async function runConceptApp(ctx, { n, folder, concept, screens, spec }) 
       block('output shape', core.describe(AUTOPILOT_SHAPES.app))].join('\n\n'),
   });
   const stopped = Boolean(ctx.signal?.aborted);
-  const target = ask.ok && !stopped ? appTarget(folder) : null; // checked again right before writing
+  const target = ask.ok && !stopped ? appTarget(root, folder) : null; // checked again right before writing
   const ok = Boolean(target);
   if (ok) writeFileAtomic(target, ask.value.html);
   const error = ok ? undefined : stopped ? 'Stopped'
