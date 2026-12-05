@@ -10,6 +10,8 @@ The opencode adapter asks the OS for a free port, closes it, then hands the numb
 
 The run does not fail because the port was taken between picking and starting; opencode picks its own port, or Playout retries with a fresh one.
 
+Decided 2026-12-05 by the orchestrator for Lane (overnight run; Lane may change it): Playout retries, up to 3 starts, each on a fresh port, and only when opencode's output says the address is in use (EADDRINUSE, "address already in use" or "port N in use"). Letting opencode pick its own port (`--port=0`) was not used because its bound-port report could not be checked without running real opencode.
+
 ## Definition of done
 
 ```gherkin
