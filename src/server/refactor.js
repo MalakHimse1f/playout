@@ -10,7 +10,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { boardWithinLimits } from '../core/refactor.js';
+import { BOARD_LIMITS, boardWithinLimits } from '../core/refactor.js';
 import { inside } from './concepts.js';
 import { registerHttpPackage } from './http.js';
 import { featureDir } from './store.js';
@@ -136,7 +136,7 @@ export function readBoard(dir, featureId) {
   const cells = [];
   for (const c of list(raw.cells, LIMITS.rows * LIMITS.steps)) {
     const where = at(c);
-    if (!where || !rowOf.get(where.row).screens.some((x) => x.id === c.screen) || cells.some((x) => x.row === where.row && x.step === where.step)) continue;
+    if (!where || !rowOf.get(where.row).screens.some((x) => x.id === c.screen) || cells.some((x) => x.row === where.row && x.step === where.step && x.screen === c.screen)) continue;
     cells.push({ ...where, screen: c.screen });
   }
   const findings = [];
@@ -184,7 +184,9 @@ export function legacyBoard(raw) {
   const stepOf = new Map(cellsOut.map((c) => [c.screen, c]));
   const target = (end) => (typeof end === 'string' ? end : end?.card ?? end?.id);
   const findings = cards.filter((c) => c.kind === 'sticky' && (c.group === yours?.id || !c.group) && /break/i.test(c.label ?? '')).flatMap((c) => {
-    const at = arrows.map((a) => (target(a.from) === c.id ? stepOf.get(target(a.to)) : null)).find((x) => x && x.row === yours?.id);
+    // Of the screens it pointed at, the first one the board shows a step for.
+    const ends = arrows.map((a) => (target(a.from) === c.id ? stepOf.get(target(a.to)) : null)).filter((x) => x && x.row === yours?.id);
+    const at = ends.find((x) => Number(x.step.slice(5)) <= BOARD_LIMITS.steps) ?? ends[0];
     return at ? [{ id: c.id, text: c.text, row: at.row, step: at.step }] : [];
   });
   return { title: raw.title, about: raw.about ?? raw.feature, updated: raw.updated, legacy: true, steps, rows, cells: cellsOut, findings, arrows: [] };

@@ -171,13 +171,21 @@ export function budgetProblems(value) {
     if (!isYours(f.app) && !featured.has(f.app.toLowerCase())) problems.push({ path: `findings[${i}].app`, msg: `put it on "Yours" or one of the first ${L.apps} apps: only they are on the board` });
     if (f.arrow && f.arrow.step === f.step && f.arrow.app.toLowerCase() === f.app.toLowerCase()) problems.push({ path: `findings[${i}].arrow`, msg: 'an arrow to its own cell adds nothing: leave it out' });
   });
+  // An app's finding answers a problem of "Yours": it sits in that problem's column, so the two read as one comparison.
+  const problemSteps = [...new Set(value.findings.filter((f) => isYours(f.app)).map((f) => f.step))];
+  if (problemSteps.length) value.findings.forEach((f, i) => {
+    if (!isYours(f.app) && !problemSteps.includes(f.step)) problems.push({ path: `findings[${i}].step`, msg: `put it in the step of the "Yours" finding it answers (${problemSteps.join(', ')}), so the two sit in one column` });
+  });
   return problems;
 }
 
 /**
  * A board within BOARD_LIMITS, most important first: the first steps, rows past the first apps marked `more` (shown on
  * request, not in the overview), findings only on a step and a shown row, at most one per cell, cut to the word limit,
- * and at most one arrow per finding, to another shown cell. Used when the board is written and when it is read.
+ * and at most one arrow per finding, to another shown cell. A cell is one screen per row and step, one with an image
+ * when there is a choice; an app's screen with no image is left out of its cell (it stays in the row's flow) unless a
+ * finding or an arrow is about it, so the matrix shows screens, not "Image missing". Used when the board is written
+ * and when it is read.
  */
 export function boardWithinLimits(board) {
   const L = BOARD_LIMITS;
@@ -186,7 +194,6 @@ export function boardWithinLimits(board) {
   let apps = 0;
   const rows = board.rows.map((r) => ({ ...r, more: r.kind !== 'yours' && ++apps > L.apps }));
   const shown = new Set(rows.filter((r) => !r.more).map((r) => r.id));
-  const cells = board.cells.filter((c) => stepIds.has(c.step) && rows.some((r) => r.id === c.row));
   const taken = new Set();
   const findings = [];
   for (const f of board.findings) {
@@ -206,6 +213,18 @@ export function boardWithinLimits(board) {
     from.add(a.from);
     return true;
   });
+  const rowOf = new Map(rows.map((r) => [r.id, r]));
+  const pictured = (c) => Boolean(rowOf.get(c.row).screens.find((s) => s.id === c.screen)?.image);
+  const about = new Set([...findings.map((f) => `${f.row}/${f.step}`), ...arrows.map((a) => `${a.to.row}/${a.to.step}`)]);
+  const chosen = new Map();
+  for (const c of board.cells) {
+    if (!stepIds.has(c.step) || !rowOf.has(c.row)) continue;
+    const at = `${c.row}/${c.step}`;
+    const was = chosen.get(at);
+    if (!was || (!pictured(was) && pictured(c))) chosen.set(at, c);
+  }
+  const cells = [...chosen.values()].filter((c) => pictured(c) || rowOf.get(c.row).kind === 'yours' || about.has(`${c.row}/${c.step}`))
+    .map((c) => ({ row: c.row, step: c.step, screen: c.screen }));
   return { ...board, steps, rows, cells, findings, arrows };
 }
 
@@ -244,7 +263,7 @@ export function boardOf({ about, updated, question = '', takeaway = '', yours, a
   for (const s of steps) if (s.yours) out.push({ row: YOURS, step: stepIds.get(s.id), screen: s.yours });
   for (const c of cells) {
     const row = rowOf.get(c.app.toLowerCase());
-    if (row && stepIds.has(c.step) && !out.some((x) => x.row === row && x.step === stepIds.get(c.step))) out.push({ row, step: stepIds.get(c.step), screen: c.screen });
+    if (row && stepIds.has(c.step)) out.push({ row, step: stepIds.get(c.step), screen: c.screen });
   }
   const rowFor = (name) => rowOf.get(String(name).trim().toLowerCase());
   const placed = findings.filter((f) => rowFor(f.app) && stepIds.has(f.step)).map((f) => ({ ...f, id: fresh(`finding-${f.id}`) }));
@@ -260,10 +279,14 @@ export function boardOf({ about, updated, question = '', takeaway = '', yours, a
   return boardWithinLimits(board);
 }
 
-/** At least two places the examples come from: Mobbin counts as one, and each web gallery or site as another. */
-export function exampleProblems(value, { mobbinApps = 0 } = {}) {
+/**
+ * At least three apps, from at least two places: Mobbin counts as one, and each web gallery or site as another.
+ * `sources: false` checks the count alone: the run asks once more for a second source, and does not fail without one.
+ */
+export function exampleProblems(value, { mobbinApps = 0, sources = true } = {}) {
   const problems = [];
   if (value.apps.length + mobbinApps < 3) problems.push({ path: 'apps', msg: 'find at least three real apps' });
+  if (!sources) return problems;
   const hosts = new Set(value.apps.map((a) => { try { return new URL(a.source.url).hostname.replace(/^www\./, ''); } catch { return a.source.name.toLowerCase(); } }));
   if (hosts.size + (mobbinApps ? 1 : 0) < 2) problems.push({ path: 'apps', msg: 'draw the apps from at least two sources (galleries, help centers or teardowns), not one' });
   return problems;

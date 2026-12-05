@@ -187,15 +187,29 @@ export async function runRefactorResearch(ctx) {
         if (stopped()) return null;
       }
       begin('examples', `Finding how other apps do ${about}`, 'examples');
-      const ask = await askForShape(ctx, {
-        label: 'examples', route, system: system('examples'), shape: REFACTOR_SHAPES.examples, ...web,
-        check: (v) => exampleProblems(v, { mobbinApps: mobbinFlows.length }),
-        prompt: [brief(), block('mode', web.tools === 'web' ? 'web' : 'recall'),
-          mobbinFlows.length ? block('Already found on Mobbin', mobbinFlows.map((f) => ({ app: f.app, flow: f.title, platform: f.platform, link: f.url, steps: f.screens.map((s) => s.title) }))) : null,
-          block('apps wanted', Math.max(3, MAX_APPS - mobbinFlows.length)), shapeOf('examples')].filter(Boolean).join('\n\n'),
+      const examplesPrompt = [brief(), block('mode', web.tools === 'web' ? 'web' : 'recall'),
+        mobbinFlows.length ? block('Already found on Mobbin', mobbinFlows.map((f) => ({ app: f.app, flow: f.title, platform: f.platform, link: f.url, steps: f.screens.map((s) => s.title) }))) : null,
+        block('apps wanted', Math.max(3, MAX_APPS - mobbinFlows.length)), shapeOf('examples')].filter(Boolean).join('\n\n');
+      const examplesAsk = (prompt) => askForShape(ctx, {
+        label: 'examples', route, system: system('examples'), shape: REFACTOR_SHAPES.examples, ...web, prompt,
+        check: (v) => exampleProblems(v, { mobbinApps: mobbinFlows.length, sources: false }),
       });
+      let ask = await examplesAsk(examplesPrompt);
       asks.push(ask);
       if (stopped()) return null;
+      // Drawn from one source: asked once more, with the same tools, for apps from another. A reply that still has one
+      // source is kept rather than failing the run: a repair without the web could only make a second source up.
+      const thin = ask.ok ? exampleProblems(ask.value, { mobbinApps: mobbinFlows.length }) : [];
+      if (thin.length) {
+        relabel('examples', 'Looking for a second source of examples');
+        const again = await examplesAsk([examplesPrompt,
+          block('Your examples', ask.value),
+          block('Problems', thin.map((p) => `${p.path}: ${p.msg}`)),
+          'Find apps from another source (another gallery, help centers or teardowns), replacing ones from the first where needed. Reply with all the examples again.'].join('\n\n'));
+        asks.push(again);
+        if (stopped()) return null;
+        if (again.ok && !exampleProblems(again.value, { mobbinApps: mobbinFlows.length }).length) ask = again;
+      }
       end('examples', ask.ok ? 'done' : 'failed', ask.ok ? `Found ${plural(ask.value.apps.length, 'app')} on the web` : 'Web examples could not be found');
       return ask.ok ? ask.value : { apps: [], sources: [] };
     })();

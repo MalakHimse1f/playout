@@ -103,11 +103,11 @@ export const compared = (yours = ['welcome', 'signup', 'goals']) => ({
     { id: 'goals', title: 'Pick goals', ...(yours[2] ? { yours: yours[2] } : {}) },
   ],
   apps: [
-    { name: 'Duolingo', different: 'A lesson comes before the account.', cells: [{ step: 'start', screen: 's1' }, { step: 'goals', screen: 's2' }] },
+    { name: 'Duolingo', different: 'A lesson comes before the account.', cells: [{ step: 'start', screen: 's1' }, { step: yours[1] ? 'account' : 'goals', screen: 's2' }] },
     { name: 'Calm', different: 'One question, then a session.', cells: [{ step: 'goals', screen: 's1' }] },
   ],
   findings: [
     { id: 'account-first', text: 'Asks for an account before showing any value', app: 'Yours', step: yours[1] ? 'account' : 'start' },
-    { id: 'lesson-first', text: 'A first lesson comes before the account', app: 'Duolingo', step: 'start' },
+    { id: 'lesson-first', text: 'A first lesson comes before the account', app: 'Duolingo', step: yours[1] ? 'account' : 'start' },
   ],
 });

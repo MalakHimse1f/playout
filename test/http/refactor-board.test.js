@@ -126,10 +126,24 @@ test('a board in the first shape (groups, cards, arrows) is read as a matrix, it
   assert.equal(board.legacy, true);
   assert.deepEqual(board.steps.map((s) => s.title), ['Welcome', 'Sign up']);
   assert.deepEqual(board.rows.map((r) => [r.title, r.screens.length, r.note]), [['Yours', 2, ''], ['Headspace', 1, 'A session first.']]);
-  assert.deepEqual(board.cells.map((c) => [c.row, c.step, c.screen]), [['yours', 'step-1', 'y1'], ['yours', 'step-2', 'y2'], ['headspace', 'step-1', 'h1']]);
+  assert.deepEqual(board.cells.map((c) => [c.row, c.step, c.screen]), [['yours', 'step-1', 'y1'], ['yours', 'step-2', 'y2']], 'an app\'s screen with no image stays in its flow, not in a cell');
   assert.deepEqual(board.findings.map((x) => [x.text, x.row, x.step]), [['Asks for an account first', 'yours', 'step-2']], 'the break, on the screen its arrow pointed at; no pattern stickies');
   assert.deepEqual(board.arrows, []);
   assert.equal(board.rows[0].screens[0].image, 'y1.png');
+});
+
+test('a first-shape break pointing at several screens is kept on one the board shows', async (t) => {
+  const { server, dir, f, base } = await world(t, { deps });
+  const root = path.join(featureDir(dir, f), 'refactor');
+  fs.mkdirSync(root, { recursive: true });
+  const cards = Array.from({ length: 8 }, (_, i) => ({ id: `y${i + 1}`, kind: 'image', group: 'yours', image: `images/y${i + 1}.png`, title: `Screen ${i + 1}` }));
+  cards.push({ id: 'break', kind: 'sticky', label: 'Breaks convention', text: 'Asks for the bank twice' });
+  const arrows = [{ id: 'a1', from: 'break', to: { card: 'y8', side: 'auto' } }, { id: 'a2', from: 'break', to: { card: 'y2', side: 'auto' } }];
+  fs.writeFileSync(path.join(root, 'board.json'), JSON.stringify({ title: 'Old', about: 'onboarding', groups: [{ id: 'yours', kind: 'yours', title: 'Yours' }], cards, arrows }));
+  const board = (await call(server, 'GET', `${base}/refactor`)).json.board;
+  assert.equal(board.steps.length, 6);
+  assert.equal(board.rows[0].screens.length, 8, 'the whole flow is kept');
+  assert.deepEqual(board.findings.map((x) => [x.text, x.step]), [['Asks for the bank twice', 'step-2']]);
 });
 
 test('images are served as files from refactor/images and nothing else', async (t) => {

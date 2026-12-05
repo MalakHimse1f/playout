@@ -104,6 +104,31 @@ test('an over-full board is trimmed to the limits, most important first', () => 
   assert.equal(shortText('Short enough.'), 'Short enough.');
 });
 
+test('a step shows a screen that has an image: an app\'s cell with none is left out unless a finding is on it', () => {
+  const pic = (id, image) => ({ id, title: id, image, source: { name: 'UI Lane', url: 'https://uilane.com/x' } });
+  const calm = { name: 'Calm', source: { name: 'UI Lane', url: 'https://uilane.com/c' }, screens: [pic('s1', null), pic('s2', 'images/calm-2.png'), pic('s3', null)] };
+  const headspace = { name: 'Headspace', source: { name: 'UI Lane', url: 'https://uilane.com/h' }, screens: [pic('s1', null)] };
+  const board = boardOf({
+    about: 'onboarding', updated: 'now', yours: [{ id: 'welcome', title: 'Welcome', image: null }], apps: [calm, headspace],
+    steps: [{ id: 'start', title: 'Start', yours: 'welcome' }, { id: 'goal', title: 'Goal' }],
+    cells: [{ app: 'Calm', step: 'start', screen: 's1' }, { app: 'Calm', step: 'start', screen: 's2' }, { app: 'Calm', step: 'goal', screen: 's3' }, { app: 'Headspace', step: 'goal', screen: 's1' }],
+    findings: [{ id: 'ask', text: 'Asks a goal first', app: 'Headspace', step: 'goal' }],
+  });
+  assert.deepEqual(board.cells.map((c) => [c.row, c.step, c.screen]), [
+    ['yours', 'step-start', 'welcome'],
+    ['app-calm', 'step-start', 's2'],
+    ['app-headspace', 'step-goal', 's1'],
+  ], 'yours always shows; Calm\'s step shows the screen with an image, its imageless goal is blank; Headspace keeps the screen its finding is about');
+  assert.equal(board.rows[1].screens.length, 3, 'every screen stays in the row\'s whole flow');
+});
+
+test('an app\'s finding sits in the column of the "Yours" problem it answers', () => {
+  const value = compared();
+  const off = { ...value, findings: [value.findings[0], { ...value.findings[1], step: 'goals' }] };
+  assert.deepEqual(budgetProblems(off).map((p) => [p.path, p.msg]), [['findings[1].step', 'put it in the step of the "Yours" finding it answers (account), so the two sit in one column']]);
+  assert.deepEqual(budgetProblems({ ...value, findings: [{ ...value.findings[1], step: 'goals' }] }), [], 'with no "Yours" finding, an app\'s finding can sit at any step');
+});
+
 test('a comparison names only steps, screens, apps and cells that exist, and its budget problems are its own', () => {
   const known = { screens: ['welcome', 'signup', 'goals'], apps: new Map([['Duolingo', ['s1', 's2']], ['Calm', ['s1']], ['Headspace', ['s1', 's2']]]) };
   const value = compared();
@@ -209,7 +234,7 @@ test('refactor research captures your screens, finds flows and examples in paral
   assert.deepEqual(board.steps.map((s) => s.title), ['Get started', 'Create account', 'Pick goals']);
   assert.deepEqual(board.cells.filter((c) => c.row === 'yours').map((c) => c.screen), ['welcome', 'signup', 'goals']);
   for (const row of board.rows) for (const s of row.screens.filter((x) => x.image)) assert.ok(fs.existsSync(path.join(f.folder, s.image)), `${s.image} is on disk`);
-  assert.deepEqual(board.findings.map((x) => [x.row, x.step, x.text]), [['yours', 'step-account', 'Asks for an account before showing any value'], ['app-duolingo', 'step-start', 'A first lesson comes before the account']]);
+  assert.deepEqual(board.findings.map((x) => [x.row, x.step, x.text]), [['yours', 'step-account', 'Asks for an account before showing any value'], ['app-duolingo', 'step-account', 'A first lesson comes before the account']]);
   assert.deepEqual(board.arrows, []);
   assert.equal(f.agent.calls.filter((c) => c.stage === 'compare').length, 1, 'a board within the limits is not sent back');
   assert.match(compare.prompt, /board limits[\s\S]*"findings":3/);
@@ -255,6 +280,37 @@ test('the examples are told what the product is, from its code, to find its dire
   assert.equal(result.ok, true, result.error);
   for (const stage of ['examples', 'conventions', 'compare']) assert.match(f.agent.calls.find((c) => c.stage === stage).prompt, /"product":"Pennywise: a consumer personal-finance app"/, stage);
   assert.match(f.agent.calls.find((c) => c.stage === 'examples').system, /direct competitors[\s\S]*at least two sources/);
+});
+
+test('examples drawn from one source are sent back once, with the web, and the run goes on with them if no other is found', async (t) => {
+  let base;
+  const single = () => { const e = examples(base); return { ...e, apps: e.apps.map((a) => ({ ...a, source: { name: 'UI Lane', url: `https://uilane.com/apps/${a.name.toLowerCase()}/` } })) }; };
+  const script = { capture: capturePlan, examples: () => single(), conventions, compare: compared(['upload-1']) };
+  const f = await refactorFeature(t, { script, run: { choice: 'web', access: { ok: false, outcome: 'unconfigured' }, app: null } });
+  base = f.mobbin.base;
+  const result = await runRefactorResearch(f.ctx);
+  assert.equal(result.ok, true, result.error);
+  const asks = f.agent.calls.filter((c) => c.stage === 'examples');
+  assert.equal(asks.length, 2, 'asked once more, and only once');
+  assert.equal(asks[1].tools, 'web', 'it can look for another source');
+  assert.match(asks[1].prompt, /at least two sources/);
+  const board = JSON.parse(fs.readFileSync(path.join(f.folder, 'board.json'), 'utf8'));
+  assert.deepEqual(board.rows.map((r) => r.title), ['Yours', 'Duolingo', 'Calm', 'Fabulous'], 'the first reply is kept');
+});
+
+test('examples drawn from one source take the second reply when it adds another source', async (t) => {
+  let base;
+  const single = () => { const e = examples(base); return { ...e, apps: e.apps.map((a) => ({ ...a, source: { name: 'UI Lane', url: 'https://uilane.com/apps/x/' } })) }; };
+  const wider = () => { const e = examples(base); return { ...e, apps: [...e.apps, { ...e.apps[1], name: 'Noom' }] }; };
+  const calls = [];
+  const script = { capture: capturePlan, examples: () => (calls.push(1) === 1 ? single() : wider()), conventions, compare: compared(['upload-1']) };
+  const f = await refactorFeature(t, { script, run: { choice: 'web', access: { ok: false, outcome: 'unconfigured' }, app: null } });
+  base = f.mobbin.base;
+  const result = await runRefactorResearch(f.ctx);
+  assert.equal(result.ok, true, result.error);
+  assert.equal(f.agent.calls.filter((c) => c.stage === 'examples').length, 2);
+  const board = JSON.parse(fs.readFileSync(path.join(f.folder, 'board.json'), 'utf8'));
+  assert.ok(board.rows.some((r) => r.title === 'Noom'), 'the reply from two sources is used');
 });
 
 test('without Mobbin access the run uses web sources only and never calls Mobbin', async (t) => {

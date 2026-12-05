@@ -152,9 +152,11 @@ export function mountRefactorBoard(root, { project: projectId, feature: featureI
         h('a.lk', { href: api.fileUrl(projectId, featureId, 'refactor/research.md'), target: '_blank', attrs: { rel: 'noopener' } }, 'Read the research')));
   }
 
-  /** Drawn again after a row opens or more apps show, keeping the place in view. */
+  /** Drawn again after a row opens or more apps show, keeping the zoom and the place in view. A board at Fit is not
+   *  fitted again: the taller board brings a scroll bar, and refitting to it would shrink everything under the reader. */
   function redraw() {
     const keep = { left: canvas.scrollLeft, top: canvas.scrollTop };
+    zoom.keep();
     draw();
     canvas.scrollTo({ ...keep, behavior: 'instant' });
   }

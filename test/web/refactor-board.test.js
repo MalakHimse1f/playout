@@ -137,3 +137,20 @@ test('the board opens at /p/:project/f/:feature/refactor and pans and zooms like
   const index = fs.readFileSync(new URL('../../src/web/index.html', import.meta.url), 'utf8');
   assert.match(index, /\/web\/css\/board\.css/);
 });
+
+test('opening a row or more apps keeps the zoom: a board at Fit is not fitted again when it grows', () => {
+  const canvas = fs.readFileSync(new URL('../../src/web/js/board/canvas.js', import.meta.url), 'utf8');
+  const redraw = canvas.slice(canvas.indexOf('function redraw()'), canvas.indexOf('function paint('));
+  assert.match(redraw, /zoom\.keep\(\)[\s\S]*draw\(\)/, 'redraw keeps the zoom before it draws');
+  const zoom = fs.readFileSync(new URL('../../src/web/js/zoom.js', import.meta.url), 'utf8');
+  assert.match(zoom, /keep\(\) \{ fitted = false; \}/, 'keep() stops refitting when the canvas changes size');
+});
+
+test('row names stay pinned at the left edge while the matrix scrolls across (a phone)', () => {
+  const css = fs.readFileSync(new URL('../../src/web/css/board.css', import.meta.url), 'utf8');
+  const rule = css.match(/\.rb-row header \{([^}]*)\}/)?.[1] ?? '';
+  assert.match(rule, /position: sticky/);
+  assert.match(rule, /left: 0/);
+  assert.match(rule, /background:/, 'readable over the screens it passes');
+  assert.match(rule, /z-index: [5-9]/, 'above the screens and findings');
+});
