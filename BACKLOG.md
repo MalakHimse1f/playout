@@ -15,9 +15,8 @@ Open work on the Playout web app.
 
 | ID | Title | Type | Status |
 | --- | --- | --- | --- |
-| [PL-003](work/PL-003/) | Settled product answers are missing from builder handoffs | Bug | In progress |
 | [PL-005](work/PL-005/) | Standalone walkthrough can hide copy results and share controls | Bug | In progress |
-| [PL-006](work/PL-006/) | Work orders can link to drawings that failed to export | Bug | Open |
+| [PL-006](work/PL-006/) | Work orders can link to drawings that failed to export | Bug | In progress |
 | [PL-007](work/PL-007/) | Web-only features can claim SwiftUI components by default | Bug | Open |
 | [PL-008](work/PL-008/) | Work orders can use implementation instructions as done criteria | Bug | Open |
 | [PL-009](work/PL-009/) | Copy waits for every drawing after a Layout edit | Bug | Open |
