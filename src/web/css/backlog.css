@@ -570,6 +570,8 @@ a.bl-shot:hover .bl-shot-i { transform: translateY(-3px); box-shadow: var(--sh-l
 .bl-warn-m { flex: none; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--bl-warn-mark); color: var(--bl-warn-mark-ink); font: 700 11px/1 var(--sans); font-style: normal; }
 .bl-warn-box { display: flex; align-items: flex-start; gap: 9px; padding: 9px 11px; border: 1px solid var(--bl-warn-bd); border-radius: var(--r-m); background: var(--bl-warn-fill); font-size: var(--fs-s); line-height: 1.45; color: var(--ink); overflow-wrap: anywhere; animation: bl-pop var(--spring-d) var(--spring) backwards; }
 .bl-warn-box b { font-weight: 600; }
+/* a person's words that name a full path on this Mac (path-warn.js): full width under the field, in any composer */
+.path-warn { align-self: stretch; }
 .tag.bl-warn-tag { background: var(--bl-warn-fill); border-color: var(--bl-warn-bd); color: var(--bl-warn-ink); }
 
 /* An order that has to come first when its dependent is picked: selected for the build, in yellow, one after another. */

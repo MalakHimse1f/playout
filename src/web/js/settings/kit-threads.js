@@ -7,6 +7,7 @@ import { getState } from '../state.js';
 import { enter, h, icon, plural, relTime } from '../ui.js';
 import { disclosure } from '../controls.js';
 import { agentPicker, agentWords } from '../assist/agent.js';
+import { pathWarning } from '../path-warn.js';
 import { repaint } from './parts.js';
 
 const drafts = new Map(); // `${project}/${kit}/${part}` → unsent text
@@ -59,7 +60,7 @@ export function kitThreads(ctx, { project, kit, part, partName, open, canWrite }
     update();
     const picker = agentPicker({ key: thread ? `kt-agent-${thread.id}` : 'kt-agent', label: 'Agent for this comment', providers: ctx.providers(), value: agent !== undefined ? agent : mine(),
       inherit: mine() ? null : { label: 'Component kit routing', hint: 'from Agents and models' }, onPick: (next) => { agent = next; }, cls: 'sm' });
-    return h('div.kt-compose', area, h('div.kt-go', picker, count, thread ? null : h('button.btn.sm.quiet', { type: 'button', data: { k: 'kt-cancel' }, onclick: () => { composing = false; paint(); } }, 'Cancel'), submit));
+    return h('div.kt-compose', area, pathWarning(area), h('div.kt-go', picker, count, thread ? null : h('button.btn.sm.quiet', { type: 'button', data: { k: 'kt-cancel' }, onclick: () => { composing = false; paint(); } }, 'Cancel'), submit));
   }
 
   async function send(thread, text) {

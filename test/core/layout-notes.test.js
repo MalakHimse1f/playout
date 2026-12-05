@@ -10,7 +10,7 @@ const pin = (part) => ({ x: 0.4, y: 0.2, label: 'Name', target: 'iphone', state:
 
 test('a note keeps the words as written, on a screen or a part of this layout', () => {
   const { record, log } = N.addNote(base(), { on: { kind: 'screen', ref: 'habit-form' }, pin: pin('habit-name'), text: '  Fade the field in.  ' }, who());
-  assert.equal(record.notes[0].text, 'Fade the field in.');
+  assert.equal(record.notes[0].text, '  Fade the field in.  ', 'PL-114: not trimmed');
   assert.equal(record.notes[0].pin.part, 'habit-name');
   assert.equal(log.op, 'addNote');
   assert.throws(() => N.addNote(base(), { on: { kind: 'screen', ref: 'nope' }, text: 'x' }, who()), N.NoteRefused);

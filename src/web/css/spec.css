@@ -169,7 +169,8 @@
 .sp-msg p { font-size: var(--fs-m); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .sp-msg small { font-size: var(--fs-xs); color: var(--t3); }
 .sp-replies { display: flex; flex-direction: column; gap: 8px; padding-left: 14px; }
-.sp-reply { display: flex; gap: 8px; align-items: flex-start; }
+.sp-reply { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
+.sp-reply .path-warn { flex-basis: 100%; }
 .sp-reply .ta { flex: 1; min-width: 0; min-height: 34px; height: 34px; padding: 7px 10px; }
 .sp-reply:focus-within .ta { height: 72px; }
 .sp-reply .btn { height: 34px; }

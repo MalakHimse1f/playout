@@ -29,6 +29,7 @@ import { askHere, setAskSubject } from '../ask.js';
 import { givenOf, givenRuns } from '../decide/given-model.js';
 import { givenCanvas, givenThreads } from '../decide/given.js';
 import { createLinked, linkedOpen } from '../decide/linked.js';
+import { pathWarning } from '../path-warn.js';
 
 const STAGES = ['facts', 'decisions'];
 const running = (state, stages = STAGES) => state?.job?.state === 'running' && stages.includes(state.job.stage);
@@ -753,6 +754,7 @@ export default {
           h('span.dc-was-acts', drop(saved ? 'Use theirs' : 'Leave it removed'),
             h('button.lk', { type: 'button', onclick: send }, chosen ? 'Save mine' : `Choose “${o.name}” with my note`))) : null,
         field,
+        pathWarning(field),
         h('div.dc-note-f', h('small', chosen ? 'Travels with the choice into the log and the spec.' : 'Goes in with the choice, into the log and the spec.'), save));
     }
 

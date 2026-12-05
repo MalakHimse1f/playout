@@ -18,6 +18,7 @@ test('Copy draft selects the whole draft and says how to copy it when the clipbo
   const reply = new URL('../../src/web/js/reply.js', import.meta.url).href;
   write(dir, {
     'page.html': `<!doctype html><meta charset="utf-8"><output>Waiting</output>
+      <script type="importmap">${JSON.stringify({ imports: { '/core/': new URL('../../src/core/', import.meta.url).href } })}</script>
       <script>
         const report = (error) => { document.querySelector('output').textContent = JSON.stringify({ error }); };
         addEventListener('error', (event) => report(event.message));
