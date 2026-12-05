@@ -51,7 +51,6 @@ Open work on the Playout web app.
 | [PL-206](work/PL-206/) | Backlog items made from a concept can't be opened from the project's Backlog list | Bug | Open |
 | [PL-219](work/PL-219/) | Ready check passes when a slice says it has no screen but has wireframes, and when assumptions change the build | Bug | Open |
 | [PL-200](work/PL-200/) | Custom autopilot MCP servers and keyed tools are only suggested to the agent, never connected | Bug | Open |
-| [PL-208](work/PL-208/) | Autopilot QA: thin research, lost concepts on re-run, wrong default agent and an extra click | Bug | Open |
 | [PL-190](work/PL-190/) | The selected concept screen shows a double ring | Bug | Open |
 | [PL-191](work/PL-191/) | Standalone feature pages show the feature id in the crumb | Bug | Open |
 | [PL-127](work/PL-127/) | Output mapping squashes the Choose picker for a disallowed source field | Bug | Open |
@@ -65,8 +64,8 @@ Open work on the Playout web app.
 | [PL-176](work/PL-176/) | Small buttons are under the touch size outside the Backlog sheet | Bug | Open |
 | [PL-217](work/PL-217/) | Show-on-scroll parts can be tapped while nearly invisible, and scroll markers still crowd each other | Bug | Open |
 | [PL-229](work/PL-229/) | Agent activity is two UIs for one thing, Stop runs off the edge, and loose ends remain | Bug | Open |
+| [PL-235](work/PL-235/) | Refactor board loose ends: unreadable captions at Fit, unexplained blank cells, raw research file and lost old findings | Bug | Open |
 | [PL-234](work/PL-234/) | Make a demo loose ends: canned text on fields, a long way back, shared tab ids and old prototypes | Bug | Open |
-| [PL-212](work/PL-212/) | The refactor board is too busy: make it simple to read at a glance | Enhancement | Open |
 | [PL-052](work/PL-052/) | Decide on a phone | UI refactor | Open |
 | [PL-053](work/PL-053/) | Layout on a phone | UI refactor | Open |
 | [PL-139](work/PL-139/) | A dismissed report with no order disappears from view | Bug | Open |
