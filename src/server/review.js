@@ -16,9 +16,9 @@ import { workspace } from './folders.js';
 import { changedFolders, checkFailure, runProjectChecks, stopIfAsked, surfaceCheckResult, uncoveredFolders } from './checks.js';
 import { surfaceProjection } from './capabilities.js';
 import { runCommand } from './command.js';
-import { deviceKitsFor, resolveKit } from './component-kits.js';
+import { deviceKitsFor } from './component-kits.js';
 import { writeOrders } from './pipeline.js';
-import { buildPrompt } from './prompt.js';
+import { buildPrompt, featureKit } from './prompt.js';
 import { folders, shotStates, writeScreensManifest } from './shots.js';
 import { wireInput, wireName } from './sheets.js';
 import { actor, askForShape, emit, now, recordRun, routeFor, summary, update, useCore, useSheets } from './stage.js';
@@ -28,7 +28,7 @@ export { folders, runCommand, shotStates, writeScreensManifest };
 
 /** What the wireframes are drawn from, as a short hash: when it is the same, the pictures there are current. */
 export function wiresKey(ctx) {
-  const kit = resolveKit(ctx.project, ctx.record);
+  const kit = featureKit(ctx.project, ctx.record);
   const what = [shippedLayout(ctx.record, ctx.project.settings), kitLabel(kit), libraryKit(kit), ctx.project.settings.layoutComponents ?? null, deviceKitsFor(ctx.project, ctx.record)];
   return crypto.createHash('sha256').update(JSON.stringify(what)).digest('hex').slice(0, 16);
 }
@@ -38,7 +38,7 @@ const sha = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex');
 /** The layout as the wireframes take it, and the kit's options for drawing it. */
 function drawing(ctx) {
   const layout = shippedLayout(ctx.record, ctx.project.settings);
-  const kit = resolveKit(ctx.project, ctx.record);
+  const kit = featureKit(ctx.project, ctx.record);
   const proof = kitLabel(kit);
   return {
     layout: layout && { ...layout, libraryKit: libraryKit(kit), appComponents: ctx.project.settings.layoutComponents, deviceKits: deviceKitsFor(ctx.project, ctx.record) },

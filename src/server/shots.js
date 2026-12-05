@@ -2,7 +2,8 @@
 import path from 'node:path';
 
 import { shippedLayout } from '../core/record.js';
-import { kitMetadata, resolveKit } from './component-kits.js';
+import { kitMetadata } from './component-kits.js';
+import { featureKit } from './prompt.js';
 import { now } from './stage.js';
 import { featureDir, localFeatureDir, writeJson } from './store.js';
 import { workDir } from './folders.js';
@@ -50,7 +51,7 @@ export function writeScreensManifest(ctx, { screens, name } = {}) {
   const { out, local, shots, buildShots } = folders(ctx);
   const into = name ? path.join(buildShots, name) : shots;
   const base = name ? `screens-${name}.json` : 'screens.json';
-  const kit = kitMetadata(resolveKit(ctx.project, ctx.record));
+  const kit = kitMetadata(featureKit(ctx.project, ctx.record));
   const list = {
     ...(kit && kit.status !== 'built-in' ? { component_kit: kit } : {}),
     today: typeof layout.fixture?.today === 'string' ? layout.fixture.today : now().slice(0, 10),
