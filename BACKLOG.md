@@ -35,8 +35,7 @@ Open work on the Playout web app.
 | [PL-107](work/PL-107/) | Playout never writes the read-only copy of a question it answers | Bug | Open |
 | [PL-108](work/PL-108/) | Linked backlog questions lose focus and order on refresh | Bug | Open |
 | [PL-109](work/PL-109/) | Nothing links a feature decision to a backlog question | Bug | Open |
-| [PL-113](work/PL-113/) | Machine-path detection misses some paths and flags some commands | Bug | In progress |
-| [PL-114](work/PL-114/) | Mac path warning covers only the new feature brief | Bug | Open |
+| [PL-114](work/PL-114/) | Mac path warning covers only the new feature brief | Bug | In progress |
 | [PL-115](work/PL-115/) | A failed order rewrite fails the whole review | Bug | Open |
 | [PL-116](work/PL-116/) | Out-of-date Ground: pricing runs first and the card still shows done | Bug | Open |
 | [PL-117](work/PL-117/) | A facts answer that narrows targets is ignored when the feature names its own | Bug | Open |
@@ -86,3 +85,4 @@ Open work on the Playout web app.
 | [PL-162](work/PL-162/) | The project page doesn't show a feature waiting on a backlog question | Bug | Open |
 | [PL-163](work/PL-163/) | Typed words can still be lost on a refresh | Bug | Open |
 | [PL-164](work/PL-164/) | Own-write tracking lacks tests for its edge cases | Bug | Open |
+| [PL-165](work/PL-165/) | Some Linux and lowercase machine paths stay in shared check commands | Bug | Open |

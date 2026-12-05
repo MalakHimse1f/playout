@@ -18,3 +18,5 @@ Scenario: Warn in every own-words field
   When they look at the field
   Then a warning names the path and their words are kept as written
 ```
+
+Also (PL-113 run, 2026-12-05): the brief warning's separate path check in `src/core/folders.js` still misses `file:///`, `\\server\share`, `$USERPROFILE` and `%LOCALAPPDATA%`, which the check-command detector in `src/server/migrate.js` now catches; share one detector.

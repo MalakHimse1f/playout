@@ -19,3 +19,5 @@ Scenario: Chrome helper keeps pipes open
   Then every process in the run is stopped
   And the run fails with its time in the message
 ```
+
+Also (PL-113 run, 2026-12-05): after PL-122, `test/kit/sheets.test.js` "a browser that runs out of time" still failed once under a full suite and passed 6/6 alone.
