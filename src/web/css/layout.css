@@ -76,12 +76,15 @@
 .ly-zb:hover, .ly-pct:hover { background: var(--paper); color: var(--ink); }
 .ly-zb:active, .ly-pct:active { transform: scale(.92); }
 .ly-zb:disabled { opacity: .3; pointer-events: none; }
-.ly-scroll { position: relative; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; touch-action: pan-x pan-y; cursor: grab; scroll-padding: 96px 24px 24px; }
+.ly-scroll { position: relative; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; touch-action: pan-x pan-y; cursor: grab; scroll-padding: calc(var(--ly-heads, 0px) + 88px) 24px 24px; }
+/* ponytail: 88px covers a stuck page heading with its name and a one-line state picker; a picker that wraps can still cover a focused frame's top */
 .ly-scroll.panning, .ly-scroll.panning * { cursor: grabbing !important; user-select: none; }
 .ly-sheet { position: relative; width: max(100%, var(--ly-width, 100%)); padding-bottom: 40px; }
 /* the devices on show, each with its pose: they stay at the top while the pages scroll under them */
 .ly-cols { position: sticky; top: 0; z-index: 4; display: grid; grid-template-columns: var(--ly-cols); justify-content: center; align-items: start; column-gap: var(--ly-gap); padding: 8px var(--ly-pad) 8px; background: color-mix(in srgb, var(--bg) 86%, transparent); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-bottom: 1px solid var(--hair); }
 .ly-col { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; text-align: center; line-height: 1.35; container-type: inline-size; }
+/* a column wider than the view keeps its device name, pose and Play in the view, so they never need a pan to the column's middle */
+.ly-col > * { position: sticky; left: 8px; right: 8px; }
 .ly-col > b { font-size: 12px; font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* in a narrow column Play drops below the pose, so the pose keeps room for its name */
 .ly-colc { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px; width: min(100%, 320px); min-width: 0; }
@@ -104,7 +107,8 @@
 .ly-row + .ly-row { border-top: 1px solid var(--bd); }
 .ly-row.wait > * { opacity: 0; }
 /* a page's heading: its name on one line, its states always on the line under it, so a state never moves the name */
-.ly-rh { position: sticky; left: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; width: max-content; max-width: 100cqw; padding: 0 var(--ly-pad); margin-bottom: 12px; box-sizing: border-box; }
+/* it stays under the device heads while its frames scroll by, so a state picker in view always shows its page's name */
+.ly-rh { position: sticky; left: 0; top: var(--ly-heads, 0px); z-index: 3; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; width: max-content; max-width: 100cqw; padding: 6px var(--ly-pad); margin: -6px 0 6px; box-sizing: border-box; border-radius: 0 0 var(--r-l) 0; background: color-mix(in srgb, var(--bg) 86%, transparent); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
 .ly-rt { display: flex; align-items: baseline; gap: 12px; min-width: 0; max-width: 100%; }
 .ly-rt .ly-pnum { align-self: center; }
 .ly-rn:focus { outline: none; }
@@ -117,7 +121,8 @@
 .ly-sub { position: sticky; left: 0; display: flex; align-items: baseline; gap: 10px; width: max-content; max-width: 100cqw; margin: 14px 0 10px; padding: 0 var(--ly-pad); font-size: var(--fs-s); }
 .ly-sub:first-of-type { margin-top: 0; }
 .ly-sub code { font: 400 var(--fs-2xs) var(--mono); color: var(--t3); overflow-wrap: anywhere; }
-.ly-cells { display: grid; grid-template-columns: var(--ly-cols); justify-content: center; align-items: start; column-gap: var(--ly-gap); padding: 0 var(--ly-pad); }
+/* its own layer, so comment pins never paint over the stuck page heading or the device heads */
+.ly-cells { isolation: isolate; display: grid; grid-template-columns: var(--ly-cols); justify-content: center; align-items: start; column-gap: var(--ly-gap); padding: 0 var(--ly-pad); }
 /* the selected frame sits on a quiet fill, which reaches into the gap so nothing moves */
 .ly-cell { display: flex; flex-direction: column; align-items: center; min-width: 0; padding: 12px; margin: -12px; border-radius: var(--r-xl); cursor: pointer; outline: none; transition: background .3s var(--soft); }
 .ly-cell.on { background: color-mix(in srgb, var(--ink) 6%, transparent); }
@@ -155,7 +160,7 @@
   .ly-col { gap: 2px; }
   .ly-colc { flex-wrap: nowrap; }
   .ly-row { padding: 12px 0 10px; }
-  .ly-rh { margin-bottom: 8px; }
+  .ly-rh { margin-bottom: 2px; }
 }
 /* stacked on a phone, the drawing gets the larger share; the pane under it scrolls */
 @container app (max-width: 760px) {
