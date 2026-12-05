@@ -31,9 +31,8 @@ Open work on the Playout web app.
 | [PL-052](work/PL-052/) | Decide on a phone | UI refactor | Open |
 | [PL-053](work/PL-053/) | Layout on a phone | UI refactor | Open |
 | [PL-055](work/PL-055/) | Use Playout from an iPhone at home, away and offline | Enhancement | Open |
-| [PL-095](work/PL-095/) | A partial multi-repository merge says nothing was merged | Bug | In progress |
 | [PL-096](work/PL-096/) | Phone backlog builds have no merge back | Bug | In progress |
-| [PL-098](work/PL-098/) | A refused transaction can be replayed over a newer edit | Bug | Open |
+| [PL-098](work/PL-098/) | A refused transaction can be replayed over a newer edit | Bug | In progress |
 | [PL-099](work/PL-099/) | A refused settings save still writes local folders | Bug | Open |
 | [PL-100](work/PL-100/) | A desktop settings save drops outside formatting edits | Bug | Open |
 | [PL-101](work/PL-101/) | Read-only checks flag healthy item files | Bug | Open |
@@ -87,3 +86,4 @@ Open work on the Playout web app.
 | [PL-149](work/PL-149/) | Checks settings say every command is offered to agents | Bug | Open |
 | [PL-150](work/PL-150/) | Other optional packages' requests can 404 when the package is absent | Bug | Open |
 | [PL-151](work/PL-151/) | Work tree cleanup misses some cases | Bug | Open |
+| [PL-152](work/PL-152/) | After a partial merge, Discard, instructions and retries tell the old story | Bug | Open |
