@@ -10,6 +10,7 @@
 import { DV } from '/kits/devices/devices.js';
 import * as R from '/core/record.js';
 import { customLayout, platformOf } from '/core/layout-studio.js';
+import { behaviorsOf, scrollRange } from '/core/behaviors.js';
 import { deviceName, featureTargetIds, projectTargets } from '/core/targets.js';
 import { picker } from '../controls.js';
 import { libraryEntryKeys, libraryReplay, playLibraryEntries } from '../library-entry.js';
@@ -18,6 +19,7 @@ import { clear, h, enter, icon, keys, plural, popover, reducedMotion, spring } f
 import { builtOf, column, fileUrl, flatFrame, morphFrame } from './model.js';
 import { markedPage, pageOf } from './pages.js';
 import { createPosePlayer } from './player.js';
+import { pointsPerPixel, scrollFrame } from './scroll.js';
 import { flatGeo, nextPose, shortLabel, targetsOf, wireForPose } from './poses.js';
 import { createOutside } from './surfaces.js';
 import { wireNote } from './words.js';
@@ -455,12 +457,40 @@ export function createCanvas({ ctx, prefs, tools = [], onSelect, onPart, onHover
   }
 
   function cell(screen, col) {
+    const fig = figure(screen, col);
     const c = h('div.ly-cell', {
       data: { screen: screen.id, target: col.target, state: col.state, col: col.id },
       attrs: { role: 'button', tabindex: '-1' },
-    }, figure(screen, col), h('p.ly-cap'));
+    }, fig, h('p.ly-cap'), scrub(screen, col, fig));
     paintCaption(c, screen, col);
     return c;
+  }
+
+  // PL-195: a frame whose parts move as the content scrolls has a Scroll control under it. Dragging it, or the
+  // wheel over the selected frame, scrolls the device and plays each behavior.
+  function scrub(screen, col, fig) {
+    if (prefs.show === 'shot') return null;
+    const list = behaviorsOf(wireForPose(data.layout, screen, col.target, col.state).wire);
+    if (!list.length) return null;
+    const max = scrollRange(list);
+    const input = h('input.ly-scrubr', {
+      type: 'range', min: 0, max, step: 1, value: 0,
+      attrs: { 'aria-label': `Scroll ${screen.name} on ${col.device} (${col.label})`, 'aria-valuetext': '0 points scrolled' },
+      oninput: () => to(input.valueAsNumber),
+    });
+    const to = (y) => {
+      const at = scrollFrame(fig, Math.min(max, y));
+      input.value = String(at);
+      input.setAttribute('aria-valuetext', `${at} points scrolled`);
+    };
+    fig.addEventListener('wheel', (e) => {
+      if (e.ctrlKey || e.metaKey || !sel || keyOf(sel) !== keyOf({ screen: screen.id, target: col.target, state: col.state })) return;
+      e.preventDefault();
+      to(Number(input.value) + e.deltaY * pointsPerPixel(fig));
+    }, { passive: false });
+    const hold = (e) => e.stopPropagation();
+    return h('label.ly-scrub', { onclick: hold, onkeydown: hold, title: 'Scroll the device to play how its parts move' },
+      h('span', 'Scroll'), input);
   }
 
   function stateSeg(page, screens) {

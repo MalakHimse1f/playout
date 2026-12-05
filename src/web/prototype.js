@@ -11,6 +11,8 @@ const play = document.querySelector('#play');
 const back = document.querySelector('#back');
 const next = document.querySelector('#next');
 const zoom = document.querySelector('#zoom');
+const scrollBox = document.querySelector('#scrollBox');
+const scroller = document.querySelector('#scroll');
 let actualSize = false;
 let page = model.screens[0].id;
 let pose = model.poses[0].key;
@@ -47,6 +49,12 @@ function show(id, remember = true, { part, scroll } = {}) {
   const before = new Set([...frame.querySelectorAll('[data-part]')].map((element) => element.dataset.part));
   frame.innerHTML = drawing?.html ?? '';
   shown = drawing;
+  // A screen whose parts move as it scrolls starts still; the wheel, a finger or Scroll plays it.
+  stillFrame(frame);
+  scrollBox.hidden = !drawing?.scroll;
+  scroller.max = String(drawing?.scroll ?? 320);
+  scroller.value = '0';
+  frame.classList.toggle('scrolls', Boolean(drawing?.scroll));
   screens.value = page;
   back.disabled = !last.length;
   status.textContent = drawing ? item.name : 'This screen has no drawing in this pose.';
@@ -119,6 +127,7 @@ function follow(flow) {
   else if (!frame.contains(document.activeElement)) stage.focus({ preventScroll: true });
 }
 function usePart(event) {
+  if (dragged) return;
   const part = event.target.closest('[data-wf-tap]');
   const flow = part && outgoing().find((link) => link.part === part.dataset.part);
   if (!flow) return;
@@ -126,6 +135,30 @@ function usePart(event) {
   follow(flow);
 }
 frame.addEventListener('click', usePart);
+// PL-195: scrolling over the device scrolls its screen and plays each behavior there.
+function scrollScreen(y) {
+  if (!shown?.scroll) return;
+  scroller.value = String(scrollFrame(frame, Math.min(shown.scroll, y)));
+}
+scroller.addEventListener('input', () => scrollScreen(scroller.valueAsNumber));
+frame.addEventListener('wheel', (event) => {
+  if (!shown?.scroll || event.ctrlKey || event.metaKey) return;
+  event.preventDefault();
+  scrollScreen(Number(scroller.value) + event.deltaY * pointsPerPixel(frame));
+}, { passive: false });
+let finger = null;
+let dragged = false; // a finger that scrolled the screen does not also tap what it lifted from
+frame.addEventListener('pointerdown', (event) => {
+  if (shown?.scroll && event.pointerType !== 'mouse') finger = { y: event.clientY, from: Number(scroller.value) };
+});
+frame.addEventListener('pointermove', (event) => {
+  if (!finger) return;
+  if (Math.abs(event.clientY - finger.y) > 6) dragged = true;
+  scrollScreen(finger.from - (event.clientY - finger.y) * pointsPerPixel(frame));
+});
+for (const type of ['pointerup', 'pointercancel']) {
+  frame.addEventListener(type, () => { finger = null; setTimeout(() => { dragged = false; }); });
+}
 frame.addEventListener('keydown', (event) => {
   if (['Enter', ' '].includes(event.key) && !event.target.matches('button,a,input')) usePart(event);
 });
