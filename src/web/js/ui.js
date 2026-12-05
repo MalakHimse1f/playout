@@ -164,13 +164,15 @@ export async function leave(el, { remove = true } = {}) {
 
 /**
  * FLIP: records where `els` are, runs `mutate`, then glides each one from where it was to where it is.
- * Elements are matched by identity; new ones blur in, missing ones are left to the caller.
+ * Elements are matched by identity, or by `key` when `mutate` rebuilds them and `now()` returns the new ones.
+ * Missing ones are left to the caller.
  */
-export function flip(els, mutate) {
-  const before = new Map([...els].map((el) => [el, el.getBoundingClientRect()]));
+export function flip(els, mutate, { key = (el) => el, now = () => els } = {}) {
+  const before = new Map([...els].map((el) => [key(el), el.getBoundingClientRect()]));
   mutate();
-  for (const [el, a] of before) {
-    if (!el.isConnected) continue;
+  for (const el of [...now()]) {
+    const a = before.get(key(el));
+    if (!a || !el.isConnected) continue;
     const b = el.getBoundingClientRect();
     const zoom = el.currentCSSZoom || 1; // inside a zoomed canvas a translate is scaled with the rest
     const dx = (a.left - b.left) / zoom, dy = (a.top - b.top) / zoom;
