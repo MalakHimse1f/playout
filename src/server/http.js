@@ -34,6 +34,7 @@ import { conceptOf } from '../core/concept.js';
 import { PREVIOUS_PROTOTYPE_FILE, PROTOTYPE_CSP, PROTOTYPE_FILE, prototypeRevision } from './prototype.js';
 import { readAutopilot, runAutopilot } from './autopilot.js';
 import { changeConcept, planChange, undoChange } from './concept-change.js';
+import { autopilotProblem } from '../core/autopilot.js';
 import { createFeature, exportOutputs, priceOwnFirst, rebuildOutputs, runPipeline, stagesBetween } from './pipeline.js';
 import { RESEARCH_MODE, buildPrompt, catalogFor, featureKit } from './prompt.js';
 import { estimateDeeper, estimateOwnAnswers } from './estimate.js';
@@ -252,6 +253,8 @@ function checkSettings(dir, text, proposed = [], person) {
   const byFolder = settings.checks?.folders;
   const commandsOf = (c) => isObject(c) && ['build', 'test'].every((k) => c[k] === undefined || typeof c[k] === 'string');
   if (byFolder !== undefined && !(isObject(byFolder) && Object.values(byFolder).every(commandsOf))) throw refuse('"checks.folders" must name each folder by its label, with its "build" and "test" commands');
+  const autopilotWhy = autopilotProblem(settings.autopilot);
+  if (autopilotWhy) throw refuse(autopilotWhy.replace(/[.]$/, ''));
   const review = settings.review ?? {};
   for (const key of ['after_build', 'agent']) if (review[key] !== undefined && typeof review[key] !== 'boolean') throw refuse(`"review.${key}" must be true or false`);
   if (review.rounds !== undefined && !(Number.isInteger(review.rounds) && review.rounds >= 0 && review.rounds <= MAX_ROUNDS)) throw refuse(`"review.rounds" must be a whole number from 0 to ${MAX_ROUNDS}`);

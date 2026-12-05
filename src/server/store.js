@@ -12,7 +12,7 @@ import { answerDecision, askedAgain, declarationsOf, decisionAuthority, hasConfl
 import { OWN, recordShapeProblem, upgradeOwn } from '../core/record.js';
 import { commitSettings, historicalAllowance, prepareSettingsWrite, recoverSettings, settingsRevision } from './settings-log.js';
 import { shippedKit } from './component-kits.js';
-import { SETTINGS_VERSION, detachedFolders, joinFolders, migrateProject, moveLegacyInvites, sanitizer, splitFolders, writeLocalFolders } from './migrate.js';
+import { SETTINGS_VERSION, detachedFolders, joinFolders, readLocalTools, migrateProject, moveLegacyInvites, sanitizer, splitFolders, writeLocalFolders } from './migrate.js';
 
 const PROJECT_FILES = ['PROJECT.md', 'AGENTS.md', 'playout.json'];
 const ID = /^[a-z0-9][a-z0-9-]*$/;
@@ -469,7 +469,11 @@ export function readProject(dir) {
   const stored = readJson(settingsFile);
   // Playout works with full folder paths: those only this Mac knows come back from local.json.
   const settings = withTemplate(root, joinFolders(root, stored));
-  const absent = detachedFolders(root, stored).map((label) => ({ label, file: 'local.json', why: `The folder "${label}" was attached on another Mac. Attach it again on this one.` }));
+  const absent = [
+    ...detachedFolders(root, stored).map((label) => ({ label, file: 'local.json', why: `The folder "${label}" was attached on another Mac. Attach it again on this one.` })),
+    // An autopilot tool in local.json that a save would refuse is left out of runs (PL-183), and said here.
+    ...readLocalTools(root).skipped.map(({ name, why }) => ({ label: name, file: 'local.json', tool: true, why: `The autopilot tool "${name}" is left out: ${why}` })),
+  ];
   let revision;
   try { revision = settingsRevision(root); } catch { /* A journal read error does not hide current settings. */ }
   const folders = foldersOf(root, settings);

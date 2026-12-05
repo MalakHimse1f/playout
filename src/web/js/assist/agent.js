@@ -60,8 +60,9 @@ const chev = () => {
  *   inherit: { label, hint } offers "use what something else uses" (value null).
  *   off: { label, hint } offers "no agent" (value 'off').
  *   onPick(value): every change, as it is made.
+ *   recommend(slug): true tags that model "Recommended".
  */
-export function agentPicker({ key, label = 'Agent', providers, value, inherit, off, disabled = false, onPick, cls = '' }) {
+export function agentPicker({ key, label = 'Agent', providers, value, inherit, off, disabled = false, onPick, cls = '', recommend }) {
   let chosen = value;
   const trigger = h(`button.ag-t${cls ? `.${cls}` : ''}`, { type: 'button', disabled, data: { k: key }, attrs: { 'aria-haspopup': 'dialog', 'aria-expanded': 'false' } });
   const paint = () => {
@@ -77,7 +78,7 @@ export function agentPicker({ key, label = 'Agent', providers, value, inherit, o
   paint();
   const commit = (next) => { chosen = next; paint(); onPick?.(next); };
   trigger.addEventListener('click', () => {
-    const shown = popover(trigger, (close) => pickerPanel({ providers, value: chosen, inherit, off, label, commit, close: () => { close(); trigger.focus({ preventScroll: true }); } }), { align: 'start', cls: 'agp-pop' });
+    const shown = popover(trigger, (close) => pickerPanel({ providers, value: chosen, inherit, off, label, recommend, commit, close: () => { close(); trigger.focus({ preventScroll: true }); } }), { align: 'start', cls: 'agp-pop' });
     if (!shown) return;
     trigger.setAttribute('aria-expanded', 'true');
     const done = new MutationObserver(() => { if (!shown.el.isConnected || shown.el.classList.contains('out')) { trigger.setAttribute('aria-expanded', 'false'); done.disconnect(); } });
@@ -87,7 +88,7 @@ export function agentPicker({ key, label = 'Agent', providers, value, inherit, o
   return Object.assign(trigger, { setValue: (next) => { chosen = next; paint(); } });
 }
 
-function pickerPanel({ providers, value, inherit, off, label, commit, close }) {
+function pickerPanel({ providers, value, inherit, off, label, recommend, commit, close }) {
   const ready = (providers ?? []).filter((p) => p.available);
   const absent = (providers ?? []).filter((p) => !p.available);
   let chosen = value;
@@ -136,7 +137,8 @@ function pickerPanel({ providers, value, inherit, off, label, commit, close }) {
       type: 'button', data: { m: m.slug }, attrs: { role: 'option', 'aria-selected': String(isChosen(m.slug)) },
       onclick: () => pickModel(m.slug),
     }, h('span.agp-ck', isChosen(m.slug) ? icon('ok') : null), h('span.agp-mn', h('b', m.name), m.slug !== m.name ? h('small', m.slug) : null),
-      m.badge === 'new' ? h('em.agp-tag', 'New') : null, m.isDefault ? h('em.agp-tag.q', 'Default') : null);
+      m.badge === 'new' ? h('em.agp-tag', 'New') : null, m.isDefault ? h('em.agp-tag.q', 'Default') : null,
+      recommend?.(m.slug) ? h('em.agp-tag', 'Recommended') : null);
     const current = all.filter((m) => m.status === 'current');
     const aliases = all.filter((m) => m.status === 'alias');
     const legacy = all.filter((m) => m.status === 'legacy');
