@@ -193,13 +193,13 @@ export function createCanvas({ ctx, prefs, tools = [], onSelect, onPart, onHover
         h('div.pk-g', 'On the canvas'),
         shipped.map((t) => {
           const row = h('button.pk-o', { type: 'button', attrs: { role: 'menuitemcheckbox' }, onclick: () => { toggleShown(t); paint(); } },
-            h('span.pk-on'), h('span.pk-n', t.name, h('span.ly-rowcnt')), h('small', plural(t.shipped.length, 'target pose')));
+            h('span.pk-on'), h('span.pk-n', t.name, h('span.ly-rowcnt')), h('small', `${plural(t.shipped.length, 'pose')} it ships in`));
           rowsEl.push({ row, t });
           return h('div.ly-devrow', row,
             shipped.length > 1 && !locked ? h('button.btn.quiet.sm', { type: 'button', title: `Leave ${t.name} out of this feature`, onclick: () => feature(t.id) }, 'Leave out') : null);
         }),
         others.length ? [h('div.pk-g', 'Not in this feature'), others.map((t) => h('div.ly-devrow.off',
-          h('span.ly-devoff', h('b', deviceName(t.id)), h('small', plural(t.states.length, 'target pose'))),
+          h('span.ly-devoff', h('b', deviceName(t.id)), h('small', plural(t.states.length, 'pose'))),
           locked ? null : h('button.btn.sm', { type: 'button', title: `Add ${deviceName(t.id)} to this feature`, onclick: () => feature(t.id) }, 'Add')))] : null,
         h('p.ly-devnote', 'Leaving a device out also takes it out of the check and the spec. Its drawings are kept.'));
       paint();

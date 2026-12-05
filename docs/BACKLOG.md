@@ -65,7 +65,6 @@ Real Codex runs covered a folderless concept and two changes in [T3 Code at 5a84
 - [ ] Exporting the interface profile into the code writes it to the first code folder only.
 - [ ] A code folder that sits in the middle of a larger repository counts as not under git (build rule 1).
 - [ ] Removing the first code folder leaves Playout's own files where they are. The project does not move.
-- [ ] Layout: a device's pose picker says "Target pose" beside the poses the feature ships in, and nothing on screen says what that means.
 - [ ] Layout: each part in the right pane shows its id and kind (for example cancel-habit, nav-item). Agents and comments use them; a person reading the pane has no use for them.
 - [ ] Layout: the page list marks the page at the top of the canvas. After a jump to a frame lower down, the list can still mark the page above it.
 - [ ] iPhone Duo in Vertical controls: the New habit sheet's Save button sits under the inner camera in the habit tracker drawing. The Layout check does not look for that, so it shows only with Guides on.

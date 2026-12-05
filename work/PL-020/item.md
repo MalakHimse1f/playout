@@ -6,7 +6,7 @@ UI refactor
 
 Replace the unexplained Target pose label in the Layout pose picker with wording that tells the reader which poses the feature ships in.
 
-Decided 2026-12-05 by the orchestrator for Lane (overnight run; Lane may change it): a pose the feature ships in reads "Ships in this feature" in the pose picker, as in the wireframe, and the "Every target pose" option reads "Every pose it ships in" so the picker no longer says "target pose" anywhere. Other "target pose" wording outside the pose picker (device menu counts, inspector, Layout step copy) is left as it is.
+Decided 2026-12-05 by the orchestrator for Lane (overnight run; Lane may change it): a pose the feature ships in reads "Ships in this feature" in the pose picker, as in the wireframe, and the "Every target pose" option reads "Every pose it ships in" so the picker no longer says "target pose" anywhere. The device menu, inspector and Layout step say the same, so no user-visible text says "target pose" any more.
 
 ## Definition of done
 

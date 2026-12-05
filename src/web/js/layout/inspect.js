@@ -186,8 +186,8 @@ export function createInspector({ ctx, right, cellOf, onGo, onClear, onLight }) 
           ? [h('p', 'This frame has a screenshot of the built app. In Show above the canvas, choose Device and built app to see it beside the drawing.'),
             h('p.ly-path', h('code', built.shot)),
             built.compare ? h('a.lk', { href: fileUrl(ctx.state.get(), built.compare), target: '_blank', rel: 'noopener' }, 'Comparison sheet') : null]
-          : nBuilt ? h('p', `${nBuilt} of ${plural(data.all.length, 'target pose')} of this screen ${nBuilt === 1 ? 'has' : 'have'} a screenshot. A review takes them in target poses only.`)
-            : [h('p', 'No screenshot of this screen yet. A build writes the code, and a review runs the app and captures each route in each target pose.'),
+          : nBuilt ? h('p', `${nBuilt} of ${plural(data.all.length, 'pose')} of this screen ${nBuilt === 1 ? 'has' : 'have'} a screenshot. A review takes them only in the poses the feature ships in.`)
+            : [h('p', 'No screenshot of this screen yet. A build writes the code, and a review runs the app and captures each route in each pose the feature ships in.'),
               h('button.lk.ly-golink', { type: 'button', onclick: () => ctx.frame.go('backlog') }, 'Go to the backlog')]));
     right.scrollTop = fresh || changedScreen ? 0 : scroll;
     onLight(lit());
