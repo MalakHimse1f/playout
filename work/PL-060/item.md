@@ -13,6 +13,10 @@ Found by the final judge panel on PL-050 (GPT-6.2 sol), 2026-12-04. Not yet repr
 
 docs/REPOSITORY-FORMAT.md section 6: outside edits are shown on desktop and phone within two seconds. The feature underneath a focused field refreshes on time and keeps the field and its draft.
 
+Both cases reproduced 2026-12-05: `busy()` in `src/web/js/live.js` held every change while a focused field had text, and `src/server/live.js` counted a `log.jsonl`-only change as the record's, so `announce` skipped it when the record's fingerprint was the one last told.
+
+Decided 2026-12-05 by the orchestrator for Lane (overnight run; Lane may change it): a focused field with typed text no longer holds a change back at all; only an input-method composition still waits. `keepPlace` puts the focus, caret and draft back into the same field (same path and same name, placeholder, label and key) and fires an `input` event so the view hears the draft. If the repaint removes the field, its draft is not put anywhere else on screen. An outside change to `log.jsonl` is now told like an outside `record.json` change: this process remembers the log revisions it wrote.
+
 ## Definition of done
 
 ```gherkin

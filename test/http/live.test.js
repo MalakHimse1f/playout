@@ -114,6 +114,67 @@ test('while a job runs, its own record writes wait for its end, and an outside e
   assert.equal(told[0][4].force, true);
 });
 
+test('an outside edit to an earlier line of the history is told, though record.json is the same (PL-060)', async (t) => {
+  const { dir, id } = await makeFeature(t);
+  addProject(dir);
+  const told = [];
+  const heard = new Map();
+  const watch = (where, _options, onChange) => {
+    heard.set(where, onChange);
+    return { on() {}, close() {} };
+  };
+  const helpers = { announce: (...args) => told.push(args), tell() {}, runningOf: () => [] };
+  const live = watchLive(helpers, { watch, settle: 10, retry: 60_000 });
+  t.after(() => live.stop());
+  const changed = (...files) => files.forEach((file) => heard.get(path.join(dir, '.playout'))('change', `features/${id}/${file}`));
+  const log = path.join(dir, '.playout', 'features', id, 'log.jsonl');
+
+  // This server's own save: its log line is not an outside edit.
+  saveRecord(dir, { ...readRecord(dir, id), title: 'Saved here' }, { at: new Date().toISOString(), by: 'Sam', op: 'rename', args: {} });
+  saveRecord(dir, { ...readRecord(dir, id), title: 'Saved here again' }, { at: new Date().toISOString(), by: 'Sam', op: 'rename', args: {} });
+  changed('record.json', 'log.jsonl');
+  live.flush();
+  assert.equal(told.length, 1);
+  assert.equal(told[0][4].force, false, 'told only when the record changed');
+
+  // An editor changes an earlier line of the history; record.json is untouched.
+  const record = fs.readFileSync(path.join(dir, '.playout', 'features', id, 'record.json'));
+  const lines = fs.readFileSync(log, 'utf8').split('\n');
+  assert.ok(lines.filter(Boolean).length >= 2);
+  lines[0] = lines[0].replace('"by":', '"note":"fixed by hand","by":');
+  fs.writeFileSync(log, lines.join('\n'));
+  changed('log.jsonl');
+  live.flush();
+  assert.equal(told.length, 2);
+  assert.equal(told[1][2], id);
+  assert.equal(told[1][4].force, true, 'told even though the record is the one last told');
+  assert.ok(fs.readFileSync(path.join(dir, '.playout', 'features', id, 'record.json')).equals(record));
+});
+
+test('an earlier history line edited on disk reaches the open feature page (PL-060)', async (t) => {
+  const { server, p, f, dir, base } = await world(t, { ready: true, deps: { packages } });
+  const stream = listen(t, server, `?project=${p}&feature=${f}`);
+  await stream.opened;
+  const records = () => stream.events.filter((e) => e.event === 'record').length;
+  // A save of this server's own first, so the record on disk is the one it last told.
+  const saved = await call(server, 'POST', `${base}/op`, { body: { op: 'comment', args: [{ on: { kind: 'decision', ref: 'missed' }, kind: 'scope', text: 'x' }] } });
+  assert.equal(saved.status, 200, saved.text);
+  await stream.until(() => records() > 0, 'the save is told');
+  let seen;
+  do { seen = stream.events.length; await wait(600); } while (stream.events.length !== seen);
+  const before = records();
+  const log = path.join(dir, '.playout', 'features', f, 'log.jsonl');
+  const lines = fs.readFileSync(log, 'utf8').split('\n');
+  assert.ok(lines.filter(Boolean).length >= 2, 'a history with an earlier line');
+  lines[0] = lines[0].replace('"by":', '"note":"fixed by hand","by":');
+  const started = Date.now();
+  fs.writeFileSync(log, lines.join('\n'));
+  await stream.until(() => records() > before, 'the record event');
+  assert.ok(Date.now() - started < 5000, `told after ${Date.now() - started} ms`); // ponytail: generous for a loaded Mac (PL-074); the rule is two seconds
+  const reply = await call(server, 'GET', `/api/projects/${p}/features/${f}`);
+  assert.match(JSON.stringify(reply.json.log), /fixed by hand/);
+});
+
 test('project files and wrong-line reports changed on disk reach every page of the project', async (t) => {
   const { server, p, f, dir } = await world(t, { deps: { packages } });
   const feature = listen(t, server, `?project=${p}&feature=${f}`);

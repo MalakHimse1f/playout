@@ -1,10 +1,11 @@
 // Live by default, in the browser. A change made elsewhere is applied by itself, at a moment the person is not in the
-// middle of something; it keeps scroll, focus and the caret, and a short note says what happened.
+// middle of something; it keeps scroll, focus, the caret and the focused field's draft, and a short note says what
+// happened.
 // The standard is in docs/ARCHITECTURE.md, "Live by default".
 //
 //   whenCalm(key, fn, since) runs fn now, or as soon as the person is not typing, pressing, selecting or in a dialog.
 //                            A later fn with the same key replaces a waiting one.
-//   keepPlace(fn)            runs fn (a repaint) and puts scroll positions and focus back where they were
+//   keepPlace(fn)            runs fn (a repaint) and puts scroll positions, focus, the caret and the draft back
 //   updatedNote(by)          the short note after a change from elsewhere
 //   connection(state)        'lost' or 'back': says that Playout stopped, and that the page caught up
 //   reloadWhenCalm()         takes up a newer Playout: reloads when nothing typed would be lost, keeping the place
@@ -26,14 +27,15 @@ export const trackDraft = (field) => { typed.add(field); };
 const textOf = (el) => (el.matches?.('[contenteditable]') ? el.textContent : el.value) ?? '';
 
 /**
- * Why a change should wait now, or null. A focused field with text in it waits (a repaint could take the text);
- * an empty one does not: focus and caret are put back. So do an open dialog or popover, a press, and a selection.
+ * Why a change should wait now, or null. A focused field does not hold a change back (two seconds, section 6): the
+ * repaint puts its focus, caret and draft back (keepPlace). Only a word being composed (an input method) waits, as do
+ * an open dialog or popover, a press, and a selection.
  */
 export function busy() {
   if (typeof document === 'undefined') return null;
   if (document.querySelector('.dlg-scrim:not(.out), .pop:not(.out)')) return 'open'; // before typing: the note says close this
   const active = document.activeElement;
-  if (active?.matches?.(EDITABLE) && !active.readOnly && !active.disabled && (composing || textOf(active).trim())) return 'typing';
+  if (active?.matches?.(EDITABLE) && !active.readOnly && !active.disabled && composing) return 'typing';
   if (pressed) return 'pressing';
   const selection = getSelection?.();
   if (selection && !selection.isCollapsed && selection.rangeCount && document.getElementById('app')?.contains(selection.anchorNode)) return 'selecting';
@@ -97,7 +99,10 @@ function putBack(kept) {
   }
 }
 
-/** Runs a repaint and puts scroll positions, focus and the caret back where they were. */
+/** The same field after a repaint: its path, and the same kind of field (a row added above could shift the path). */
+const sameField = (a, b) => b?.matches?.(EDITABLE) && ['name', 'placeholder', 'aria-label', 'data-k'].every((n) => a.getAttribute?.(n) === b.getAttribute?.(n));
+
+/** Runs a repaint and puts scroll positions, focus, the caret and the focused field's draft back where they were. */
 export function keepPlace(fn) {
   if (typeof document === 'undefined') return fn();
   const kept = placeNow();
@@ -105,7 +110,7 @@ export function keepPlace(fn) {
   const active = document.activeElement;
   const app = document.getElementById('app');
   const focus = active && active !== document.body && app?.contains(active)
-    ? { el: active, path: pathOf(active), caret: 'selectionStart' in active ? [active.selectionStart, active.selectionEnd] : null }
+    ? { el: active, path: pathOf(active), caret: 'selectionStart' in active ? [active.selectionStart, active.selectionEnd] : null, text: active.matches?.(EDITABLE) ? textOf(active) : null }
     : null;
   try {
     return fn();
@@ -113,12 +118,18 @@ export function keepPlace(fn) {
     putBack(kept);
     requestAnimationFrame(() => putBack(kept)); // some panes paint their content a frame later
     if (scrollX !== page[0] || scrollY !== page[1]) scrollTo(page[0], page[1]);
-    if (focus && !focus.el.isConnected) {
-      const next = find(focus.path);
-      if (next && next.tabIndex >= 0) {
-        next.focus({ preventScroll: true });
-        if (focus.caret && 'setSelectionRange' in next) { try { next.setSelectionRange(...focus.caret); } catch { /* not a text field */ } }
-      }
+    const next = !focus ? null : focus.el.isConnected ? focus.el : find(focus.path);
+    // What the person typed stays: a field drawn again from the record, or replaced by the repaint, gets it back.
+    // ponytail: a field the repaint removed loses its draft on screen; views that keep drafts (reply.js) still have it.
+    const draft = focus?.text != null && next && (next === focus.el || sameField(focus.el, next)) && textOf(next) !== focus.text;
+    if (draft) {
+      if (next.matches('[contenteditable]')) next.textContent = focus.text;
+      else next.value = focus.text;
+      next.dispatchEvent(new Event('input', { bubbles: true })); // the view's own state (a draft, a Send button) follows
+    }
+    if (next && (next !== focus.el || draft) && next.tabIndex >= 0) {
+      if (next !== document.activeElement) next.focus({ preventScroll: true });
+      if (focus.caret && 'setSelectionRange' in next) { try { next.setSelectionRange(...focus.caret); } catch { /* not a text field */ } }
     }
   }
 }
