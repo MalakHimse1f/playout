@@ -406,14 +406,17 @@ test('conflict markers, a colliding D-NN and an ID listed twice are shown read o
   assert.equal(read(dir, 'work/SS-040/decisions/D-02.md'), OPEN('02', 'Show totals'));
 });
 
-test('without the declaration Playout does not write Other and changes nothing; a Note keeps an em dash', (t) => {
+test('without the declaration Playout does not write Other or a Note with an em dash and changes nothing; with it the Note is kept', (t) => {
   const dir = repo(t, { custom: false });
   const [d1] = readItem(dir, undefined, 'SS-040').decisions;
   const before = read(dir, 'work/SS-040/decisions/D-01.md');
   assert.throws(() => answerItemDecision(dir, undefined, 'SS-040', 'D-01', { base: d1.revision, choice: 'Other', own: 'B', date: '2026-12-04' }), (e) => e.status === 400);
   assert.equal(read(dir, 'work/SS-040/decisions/D-01.md'), before);
-  answerItemDecision(dir, undefined, 'SS-040', 'D-01', { base: d1.revision, choice: 'A', note: 'a \u2014 b', date: '2026-12-04' });
-  assert.equal(readItem(dir, undefined, 'SS-040').decisions[0].answer.note, 'a \u2014 b');
+  assert.throws(() => answerItemDecision(dir, undefined, 'SS-040', 'D-01', { base: d1.revision, choice: 'A', note: 'a \u2014 b', date: '2026-12-04' }), (e) => e.status === 400 && /em dash/.test(e.message));
+  assert.equal(read(dir, 'work/SS-040/decisions/D-01.md'), before, 'nothing is written');
+  const custom = repo(t, { custom: true });
+  answerItemDecision(custom, undefined, 'SS-040', 'D-01', { base: readItem(custom, undefined, 'SS-040').decisions[0].revision, choice: 'A', note: 'a \u2014 b', date: '2026-12-04' });
+  assert.equal(readItem(custom, undefined, 'SS-040').decisions[0].answer.note, 'a \u2014 b');
 });
 
 test('the write lock: a live holder is waited on briefly, never overlapped; a dead or stuck one is taken over; only the owner releases', (t) => {

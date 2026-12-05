@@ -108,11 +108,11 @@ test('own answers are stored and read back exactly: a lone B, several lines, a l
   assert.throws(() => answerDecision(decision(), { choice: 'Other', own: 'B', note: 'x', date: '2026-12-04' }, { customAnswers: true }), BacklogRefused);
 });
 
-test('a letter answer with a note, which keeps any punctuation, an em dash included, with or without custom answers', () => {
+test('a letter answer with a note keeps any punctuation; an em dash only with custom answers (section 14, decision 3)', () => {
   const text = answerDecision(decision(), { choice: 'A', note: 'Update line must say how many entries changed.', date: '2026-12-04' });
   assert.match(text, /## Answer\n\nChoice: A\nDecided: 2026-12-04\nNote: Update line must say how many entries changed\.\n$/);
   assert.equal(parseDecision(text).outcome, 'option');
-  assert.equal(parseDecision(answerDecision(decision(), { choice: 'A', note: 'one \u2014 two', date: '2026-12-04' })).answer.note, 'one \u2014 two', 'section 3: a Note may keep any punctuation');
+  assert.throws(() => answerDecision(decision(), { choice: 'A', note: 'one \u2014 two', date: '2026-12-04' }), (e) => e.fields.reason === 'em-dash' && /em dash/.test(e.message), 'refused with the reason without the Custom answers line');
   assert.equal(parseDecision(answerDecision(decision(), { choice: 'A', note: 'one \u2014 two', date: '2026-12-04' }, { customAnswers: true })).answer.note, 'one \u2014 two');
   assert.throws(() => answerDecision(decision(), { choice: 'C', date: '2026-12-04' }), BacklogRefused);
   assert.throws(() => answerDecision(text, { choice: 'B', date: '2026-12-05' }), (e) => e.fields.reason === 'decided', 'a second answer is refused');
