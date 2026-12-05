@@ -28,7 +28,8 @@ const types = new Map([
 let statuses = [...new Set([...LEGACY_STATUSES, ...SHARED_STATUSES])];
 let finished = ['Done', 'Installed', 'Deployed'];
 let customAnswers = false;
-const idPattern = /^PL-\d{3}$/;
+// The ID prefix belongs to the repository (section 2): Playout's own, or the one its first row uses.
+let idPattern = /^PL-\d{3}$/;
 const imagePattern = /^[\w.-]+\.(?:avif|gif|jpe?g|png|webp)$/i;
 const forbiddenHeading = /\b(?:Plan|Steps)\b/i;
 const fence = String.fromCharCode(96).repeat(3);
@@ -207,6 +208,8 @@ if (parsed.declarations.statuses) {
   finished = parsed.declarations.finished ?? [];
 }
 customAnswers = parsed.declarations.customAnswers;
+const firstId = parsed.rows.find((row) => row.id)?.id;
+if (firstId && !firstId.startsWith('PL-')) idPattern = new RegExp('^' + firstId.split('-')[0] + '-\\d{3,}$');
 for (const problem of parsed.problems) errors.push(problem);
 // Columns beyond ID, Title, Type, Area and Status are kept as written: another tool's column is not an error.
 const rowLines = parsed.rows.length;

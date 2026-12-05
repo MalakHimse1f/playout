@@ -12,6 +12,7 @@ import { registerLiveServer } from './live.js';
 import { registerHandoffServer } from './handoff.js';
 import { registerReportsServer } from './reports.js';
 import { registerRepositoryServer } from './repository.js';
+import { adoptHttpPackage } from './adopt.js';
 import { registerUpdatesServer } from './updates.js';
 import { registerExportHook } from './pipeline.js';
 import { createPlaybookPackage, exportPlaybookOutputs } from './playbook.js';
@@ -32,6 +33,7 @@ export function registerBuiltInPackages() {
   registerLayoutRequests();
   registerReportsServer();
   registerRepositoryServer();
+  registerHttpPackage(adoptHttpPackage);
   registerUpdatesServer();
   registerHandoffServer();
   registerLiveServer();

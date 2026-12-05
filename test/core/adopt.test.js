@@ -1,0 +1,133 @@
+// Reading existing planning material and proposing a structure from it (PL-056). Pure: no files are read here.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { appendRows, backlogSkeleton, itemKey, lightItem, lineDiff, planningKind, prefixFor, proposeAdoption, readPlanning, statusState, titleOf } from '../../src/core/adopt.js';
+import { isLightItem, parseBacklog } from '../../src/core/backlog.js';
+
+const isSource = (name) => /\.(?:js|ts|swift|py)$/.test(name);
+
+test('planning files are found by name and folder; tests, hidden folders and item folders are not read', () => {
+  const kinds = Object.fromEntries(['README.md', 'ROADMAP.md', 'TODO', 'todo.txt', 'docs/vision.md', 'backlog/coach/quick.md', 'notes/todo.txt', 'src/app.js', 'api/sync.ts', 'test/fixtures/BACKLOG.md', 'work/PL-001/item.md', '.github/TODO.md', 'src/logo.png', 'src/web/README.md', 'CHANGELOG.md', 'package.json']
+    .map((rel) => [rel, planningKind(rel, isSource)]));
+  assert.deepEqual(kinds, {
+    'README.md': 'planning', 'ROADMAP.md': 'planning', TODO: 'planning', 'todo.txt': 'planning', 'docs/vision.md': 'planning', 'backlog/coach/quick.md': 'planning', 'notes/todo.txt': 'planning',
+    'src/app.js': 'source', 'api/sync.ts': 'source', 'test/fixtures/BACKLOG.md': null, 'work/PL-001/item.md': null, '.github/TODO.md': null, 'src/logo.png': null, 'src/web/README.md': 'planning', 'CHANGELOG.md': 'planning', 'package.json': null,
+  });
+});
+
+test('a status in words is read only when it says one thing', () => {
+  const states = Object.fromEntries(['Queued', 'Open', 'Idea', 'In progress', 'Building', 'Done', 'Installed', 'Needs decision', 'waiting on Lane', 'blocked by coach', 'Mock approved', 'built, not yet proved', 'not started', ''].map((w) => [w, statusState(w).state]));
+  assert.deepEqual(states, {
+    Queued: 'unstarted', Open: 'unstarted', Idea: 'unstarted', 'In progress': 'in-progress', Building: 'in-progress', Done: 'finished', Installed: 'finished', 'Needs decision': 'decision',
+    'waiting on Lane': 'decision', 'blocked by coach': 'unclear', 'Mock approved': 'unclear', 'built, not yet proved': 'unclear', 'not started': 'unstarted', '': 'unclear',
+  });
+  assert.match(statusState('Mock approved').why, /"Mock approved" is not one Playout can read/);
+});
+
+test('checkboxes, lists under a heading that says their state, tables with a Status column, and TODO comments', () => {
+  const roadmap = readPlanning('ROADMAP.md', '# Roadmap\n\n## Reminders\n\n- [ ] Add reminders\n  at a time the person picks\n- [x] Login\n- [~] Streak view\n\n## Sync v2\n\nWe may redo sync.\n\n## Widgets\n\nStatus: planned\n');
+  assert.deepEqual(roadmap.items.map((i) => [i.title, i.state, i.line]), [
+    ['Add reminders', 'unstarted', 5], ['Login', 'finished', 7], ['Streak view', 'in-progress', 8], ['Sync v2', 'unclear', 10], ['Widgets', 'unstarted', 14],
+  ]);
+  assert.equal(roadmap.items[0].detail, 'at a time the person picks');
+  assert.equal(roadmap.items[3].why, 'No state found in its section.');
+
+  const readme = readPlanning('README.md', '# Habits\n\nA habit tracker.\n\n## Open work\n\n- Dark mode\n- Export data\n\n## Done\n\n- Login\n\n## Known limits\n\n- Slow on old phones\n');
+  assert.deepEqual(readme.items.map((i) => [i.title, i.state]), [['Dark mode', 'unstarted'], ['Export data', 'unstarted'], ['Login', 'finished']]);
+
+  const ideas = readPlanning('docs/ideas.md', '| Feature | Status | Notes |\n|---|---|---|\n| Coach line | Idea | not built |\n| Library pages | Done | merged |\n| Duo layout | Building | part 3 |\n| Charts | Mock approved | |\n');
+  assert.deepEqual(ideas.items.map((i) => [i.title, i.state]), [['Coach line', 'unstarted'], ['Library pages', 'finished'], ['Duo layout', 'in-progress'], ['Charts', 'unclear']]);
+
+  const code = readPlanning('api/sync.ts', 'export function sync() {\n  // TODO: export data\n  const s = "// TODO not a comment";\n  /* FIXME(sam): retries forever */\n}\n', 'source');
+  assert.deepEqual(code.items.map((i) => [i.title, i.state, i.line, i.type]), [['Export data', 'unstarted', 2, undefined], ['Retries forever', 'unstarted', 4, 'Bug']]);
+});
+
+test('material that does not fit is left alone with the reason', () => {
+  assert.match(readPlanning('docs/vision.md', '# Vision\n\nWe help people keep habits.\n').leftAlone, /^No open work found/);
+  assert.equal(readPlanning('backlog/ideas.md', 'Superseded by /BACKLOG.md for open work. This file is history.\n\n- [ ] Old idea\n').leftAlone, 'It says it is history. Kept as it is.');
+  assert.match(readPlanning('backlog/archive/roadmap.md', '- [ ] Old\n').leftAlone, /archive/);
+  assert.equal(readPlanning('src/app.js', 'const a = 1;\n', 'source').leftAlone, 'No TODO comment.');
+});
+
+test('an older backlog\'s item file is one item, its state from its Status line or its done/ folder', () => {
+  const queued = readPlanning('backlog/coach/quick.md', '# Quick replies\nStatus: queued\nArea: Coach\n\n## Lane\'s words\n"Make replies short" (Dec 1)\n');
+  assert.deepEqual(queued.items.map((i) => [i.title, i.state]), [['Quick replies', 'unstarted']]);
+  assert.equal(readPlanning('backlog/coach/run.md', '# Worker speed\nStatus: running\n').items[0].state, 'in-progress');
+  assert.equal(readPlanning('backlog/done/x.md', '# Old thing\nStatus: queued\n').items[0].state, 'finished');
+});
+
+test('titles become one line a backlog row takes', () => {
+  assert.equal(titleOf('**Export** data | as CSV — for coaches.'), 'Export data / as CSV, for coaches');
+  assert.equal(itemKey('Export data!'), itemKey('export   DATA'));
+  assert.equal(prefixFor('Habits'), 'HA');
+  assert.equal(prefixFor('Habit tracker'), 'HT');
+});
+
+const folder = (label, files, extra = {}) => ({ label, project: false, git: true, backlog: null, workIds: [], historyIds: [], ...extra, files: Object.entries(files).map(([rel, text]) => ({ rel, text, revision: `r-${rel}`, kind: planningKind(rel, isSource) })) });
+
+test('two folders: one proposal with settings and one backlog, every file listed, duplicates once with all sources', () => {
+  const app = folder('app', { 'ROADMAP.md': '# Roadmap\n\n## Next\n\n- [ ] Add reminders\n- [ ] Export data\n- [~] Streak view\n- [x] Login\n', 'README.md': '# Habits\n\n## Open work\n\n- Dark mode\n', 'docs/vision.md': '# Vision\n\nWhy.\n' });
+  const api = folder('API', { 'api/sync.ts': '// TODO: export data\n', 'notes/todo.txt': '- Sync v2 maybe\n' });
+  const plan = proposeAdoption({ name: 'Habits', primary: 'app', folders: [app, api], projectFiles: { 'playout.json': '{}\n', 'PROJECT.md': '# Habits\n' } });
+  assert.deepEqual(plan.changes.map((c) => [c.id, c.kind, c.label, c.rel]), [['project', 'create', 'app', '.playout/'], ['backlog:app', 'create', 'app', 'BACKLOG.md']]);
+  assert.ok(plan.changes.every((c) => c.kind === 'create'), 'nothing is moved or rewritten unless the plan needs it');
+  assert.deepEqual(plan.files.map((f) => `${f.label}:${f.rel}`).sort(), ['API:api/sync.ts', 'API:notes/todo.txt', 'app:README.md', 'app:ROADMAP.md', 'app:docs/vision.md']);
+  assert.match(plan.files.find((f) => f.rel === 'docs/vision.md').why, /^No open work found/);
+  assert.deepEqual(plan.offered.map((o) => [o.title, o.sources.map((s) => `${s.label}:${s.rel}`)]), [
+    ['Add reminders', ['app:ROADMAP.md']], ['Export data', ['app:ROADMAP.md', 'API:api/sync.ts']], ['Dark mode', ['app:README.md']], ['Sync v2 maybe', ['API:notes/todo.txt']],
+  ]);
+  assert.deepEqual(plan.excluded.map((e) => [e.title, e.reason]), [['Streak view', 'in-progress'], ['Login', 'finished']]);
+  assert.equal(plan.backlogs[0].prefix, 'HA');
+});
+
+test('importing selected items adds light items and their rows; the new backlog passes the format', () => {
+  const app = folder('app', { 'TODO.md': '- [ ] Add reminders\n- [ ] Export data\n- [ ] Dark mode\n' });
+  const plan = proposeAdoption({ name: 'Habits', primary: 'app', folders: [app], selected: [itemKey('Add reminders'), itemKey('Dark mode')], declined: [] });
+  const backlog = plan.changes.find((c) => c.id === 'backlog:app').text;
+  const parsed = parseBacklog(backlog);
+  assert.deepEqual(parsed.problems, []);
+  assert.deepEqual(parsed.rows.map((r) => [r.id, r.title, r.type, r.status, r.role]), [['HA-001', 'Add reminders', 'Enhancement', 'Queued', 'waiting'], ['HA-002', 'Dark mode', 'Enhancement', 'Queued', 'waiting']]);
+  const items = plan.changes.filter((c) => c.import);
+  assert.deepEqual(items.map((c) => c.rel), ['work/HA-001/item.md', 'work/HA-002/item.md']);
+  assert.ok(isLightItem(items[0].text), items[0].text);
+  assert.match(items[0].text, /^# HA-001: Add reminders\n\nEnhancement\n\n## Source\n\nCopied from TODO\.md, line 1 in the folder "app"\. The source stays as it is\.\n\n## Desired behavior\n\nAdd reminders\.\n$/);
+});
+
+test('an existing shared backlog is left alone, its items are not offered again, and an import appends rows byte for byte', () => {
+  const text = '# B\r\n\r\n## How this works\r\n\r\n- Status is one of Open, In progress, Needs decision.\r\n\r\n| ID | Title | Type | Status |\r\n| --- | --- | --- | --- |\r\n| [PL-007](work/PL-007/) | Dark mode | Bug | Open |\r\n\r\nAfter the table.\r\n';
+  const app = folder('app', { 'BACKLOG.md': text, 'docs/BACKLOG.md': '## Not built\n\n- [ ] Dark mode\n- [ ] Widgets\n' }, { backlog: { text, revision: 'r-b' }, workIds: ['PL-007'], historyIds: ['PL-009'] });
+  const plan = proposeAdoption({ name: 'Playout', primary: 'app', folders: [app], selected: [itemKey('Widgets')] });
+  assert.deepEqual(plan.excluded.map((e) => [e.title, e.why]), [['Dark mode', 'Already in the backlog as PL-007.']]);
+  const rows = plan.changes.find((c) => c.id === 'rows:app');
+  assert.equal(rows.kind, 'rewrite');
+  assert.equal(rows.base, 'r-b');
+  assert.equal(rows.text, text.replace('| Open |\r\n', '| Open |\r\n| [PL-010](work/PL-010/) | Widgets | Enhancement | Open |\r\n'), 'the next ID skips one used before; the row takes CRLF and the waiting status Open');
+  assert.deepEqual(lineDiff(rows.before, rows.text).filter((l) => l.op !== ' '), [{ op: '+', text: '| [PL-010](work/PL-010/) | Widgets | Enhancement | Open |' }]);
+});
+
+test('a BACKLOG.md of another shape is moved aside only as a change of its own, and the new backlog needs it', () => {
+  const app = folder('app', { 'BACKLOG.md': '# Backlog\n\n- [ ] Dark mode\n' }, { backlog: { text: '# Backlog\n\n- [ ] Dark mode\n', revision: 'r-old' } });
+  const plan = proposeAdoption({ name: 'Habits', primary: 'app', folders: [app] });
+  const move = plan.changes.find((c) => c.kind === 'move');
+  assert.deepEqual([move.rel, move.to, move.base], ['BACKLOG.md', 'BACKLOG.before-playout.md', 'r-old']);
+  assert.deepEqual(plan.changes.find((c) => c.id === 'backlog:app').needs, ['move:app']);
+  assert.deepEqual(plan.offered.map((o) => o.title), ['Dark mode']);
+});
+
+test('a backlog per repository: each folder gets its own, items go to the folder they came from', () => {
+  const app = folder('app', { 'TODO.md': '- [ ] Add reminders\n' });
+  const api = folder('API', { 'TODO.md': '- [ ] Rate limits\n' });
+  const plan = proposeAdoption({ name: 'Habits', primary: 'app', placement: 'each', folders: [app, api], selected: [itemKey('Add reminders'), itemKey('Rate limits')] });
+  assert.deepEqual(plan.changes.filter((c) => c.kind === 'create').map((c) => `${c.label}:${c.rel}`), ['app:.playout/', 'app:BACKLOG.md', 'API:BACKLOG.md', 'app:work/AP-001/item.md', 'API:work/AP-001/item.md']);
+  assert.deepEqual(plan.backlogs.map((b) => [b.label, b.prefix]), [['app', 'AP'], ['API', 'AP']]);
+  assert.match(plan.changes.find((c) => c.id === 'backlog:API').text, /\| \[AP-001\]\(work\/AP-001\/\) \| Rate limits \|/);
+});
+
+test('appendRows keeps a file with no last line ending and refuses one it cannot read', () => {
+  const text = '| ID | Title | Type | Status |\n| --- | --- | --- | --- |\n| [A-001](work/A-001/) | One | Bug | Queued |';
+  assert.equal(appendRows(text, [{ id: 'A-002', title: 'Two', type: 'Bug', status: 'Queued' }]), `${text}\n| [A-002](work/A-002/) | Two | Bug | Queued |`);
+  assert.equal(appendRows('<<<<<<< HEAD\n', []), null);
+  assert.equal(parseBacklog(appendRows(backlogSkeleton('X'), [{ id: 'XX-001', title: 'T', type: 'Bug', status: 'Queued' }])).rows.length, 1);
+  assert.ok(isLightItem(lightItem('XX-001', { title: 'T', type: 'Bug', detail: '', sources: [{ label: 'a', rel: 'TODO', line: 1 }] })));
+});
