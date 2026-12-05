@@ -47,6 +47,14 @@
 .cx-answers p { color: var(--t2); }
 .cx-answers small { color: var(--t3); }
 
+/* PL-184: a change Ask asked for is working on this concept; the elements it names are marked inside the screen. */
+.cx-entry.working { opacity: .45; }
+.cx-tab.working::after { content: "working…"; margin-left: 6px; font-size: var(--fs-xs); color: var(--t3); font-weight: 400; }
+.cx-frame.working .cx-device { outline: 3px dashed var(--t3); outline-offset: 10px; }
+.cx-frame.working figcaption::after { content: "working…"; font-size: 18px; color: var(--t3); }
+.cx-frame.settle .cx-device { animation: cx-settle var(--glide-d) var(--glide); }
+@keyframes cx-settle { from { opacity: .6; transform: scale(.985); } }
+
 @media (max-width: 760px) {
   .cx-body { grid-template: minmax(0, 3fr) minmax(0, 2fr) / minmax(0, 1fr); }
   .cx-stage { border-right: 0; }
@@ -54,4 +62,4 @@
   .cx-bar { flex-wrap: wrap; }
   .cx-links { margin-left: 0; }
 }
-@media (prefers-reduced-motion: reduce) { .cx-frame { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .cx-frame, .cx-frame.settle .cx-device { animation: none; } }

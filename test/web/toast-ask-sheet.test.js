@@ -26,7 +26,7 @@ async function run(t, width, height = 780) {
         <header class="ak-h"><b>Brief for Habit tracker</b><button class="icon-btn" type="button">x</button></header>
         <div class="ak-body">
           <div class="ak-qs"><button type="button">What is the riskiest assumption in this feature?</button></div>
-          <div class="ak-c"><textarea class="ta ak-q" rows="2"></textarea><button class="btn pri sm" type="button">Ask</button></div>
+          <div class="ak-c compose"><textarea class="ta ak-q" rows="2" placeholder="Or ask your own about this"></textarea><button class="send" type="button" aria-label="Ask">↑</button></div>
           <div class="ak-agent"><button type="button">Project setting</button></div>
           <div class="ak-log">${height < 500 ? '<p>An earlier answer that runs long.</p>'.repeat(40) : ''}</div>
         </div>

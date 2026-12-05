@@ -33,6 +33,7 @@ import { machineFolders, visitorJson } from './mask.js';
 import { conceptOf } from '../core/concept.js';
 import { PREVIOUS_PROTOTYPE_FILE, PROTOTYPE_CSP, PROTOTYPE_FILE, prototypeRevision } from './prototype.js';
 import { readAutopilot, runAutopilot } from './autopilot.js';
+import { changeConcept, planChange, undoChange } from './concept-change.js';
 import { autopilotProblem } from '../core/autopilot.js';
 import { createFeature, exportOutputs, priceOwnFirst, rebuildOutputs, runPipeline, stagesBetween } from './pipeline.js';
 import { RESEARCH_MODE, buildPrompt, catalogFor, featureKit } from './prompt.js';
@@ -1692,6 +1693,29 @@ function createApp({ share, deps }) {
       return featureJob(request, 'autopilot', 'autopilot', (ctx) => runAutopilot(ctx), { stage: 'autopilot' });
     },
 
+    /** Ask to change a concept (PL-184): one agent run reworks concept n's screens and spec; the job names the elements it marks. */
+    changeConcept(request) {
+      const { dir, f, record } = about(request);
+      if (!conceptOf(record)) throw conflict('Only a concept has concepts to change.');
+      if (record.handoff) throw conflict('This slice is handed off, so its concepts are frozen.');
+      const { change, el } = request.body ?? {};
+      if (!isText(change) || change.length > 4000) throw bad('Say the "change" in up to 4000 characters.');
+      const plan = planChange(dir, f, request.params.n, change, typeof el === 'string' ? el : null);
+      if (!plan) throw missing('There is no such concept.');
+      return featureJob(request, 'change', 'change', (ctx) => changeConcept(ctx, { ...plan, change }), { stage: 'change', n: plan.n, els: plan.els, change });
+    },
+
+    /** Undo the last change to concept n: its files go back to the revision before. */
+    undoConceptChange(request) {
+      const { params } = request;
+      const { dir, f, record } = about(request);
+      if (record.handoff) throw conflict('This slice is handed off, so its concepts are frozen.');
+      if (runningOf({ project: params.p, feature: f }).length) throw conflict('Wait for the run on this feature to finish, then undo.');
+      const undone = undoChange(dir, f, params.n);
+      if (!undone) throw conflict('There is no change to undo on this concept.');
+      return undone;
+    },
+
     /** Visual directions for a new or early app, from one to three named design approaches. */
     visual(request) {
       const { record } = about(request);
@@ -1993,6 +2017,8 @@ function createApp({ share, deps }) {
     ['POST', `${feature}/deeper`, 'run', 'deeper'],
     ['POST', `${feature}/visual`, 'run', 'visual'],
     ['POST', `${feature}/autopilot`, 'run', 'autopilot'],
+    ['POST', `${feature}/concepts/:n/change`, 'run', 'changeConcept'],
+    ['POST', `${feature}/concepts/:n/undo`, 'run', 'undoConceptChange'],
     ['POST', `${feature}/build`, 'build', 'build'],
     ['GET', `${feature}/build/repo`, 'read', 'buildRepo'],
     ['GET', `${feature}/build/work-tree`, 'read', 'workTree'],
