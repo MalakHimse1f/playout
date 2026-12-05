@@ -1,0 +1,160 @@
+// Decide's questions from a linked backlog item (docs/REPOSITORY-FORMAT.md sections 7 and 8). A question born in an
+// item lives only in its work/<ID>/decisions/D-NN.md file: Decide shows it by the feature's link and answers it
+// through the same Mac API as the phone, from the revision it was read at. Playout keeps no copy of it.
+// The server says who answers each file (`authority`, `writable`, `conflict`); this file only draws and sends.
+
+import { api } from '../api.js';
+import { h, relTime } from '../ui.js';
+
+const short = (revision) => String(revision ?? '').slice(0, 7);
+const keyOf = (item, d) => `${item.repo}|${item.id}|${d.id}`;
+
+/** The items a record links: its own link, then each decision-level link's item, once each. */
+export function linkedTargets(record) {
+  const all = [record?.link, ...(record?.stage?.decisions?.decisions ?? []).map((d) => d?.link)]
+    .filter((l) => l && typeof l.repo === 'string' && typeof l.item === 'string');
+  return [...new Map(all.map((l) => [`${l.repo}|${l.item}`, { repo: l.repo, item: l.item }])).values()];
+}
+
+/**
+ * createLinked({ projectId(), record(), paint(), openDecision(id), deps? }) → { refresh, list, get, outline, card, inspector }
+ * `deps`: { item(p, id, repo), answer(p, id, d, body, repo) }, the API by default.
+ */
+export function createLinked({ projectId, record, paint, openDecision, deps = { item: api.backlogItem, answer: api.answerItemDecision } }) {
+  let items = [];             // [{ ...item, error? }]
+  const seen = new Map();     // key → the revision last shown
+  const drafts = new Map();   // key → { choice, note, own, base }
+  const outside = new Map();  // key → when the file changed outside Playout
+  const refused = new Map();  // key → the server's sentence for a refused answer
+  const saving = new Set();
+  let loaded = '';
+
+  async function refresh() {
+    const targets = linkedTargets(record());
+    loaded = JSON.stringify(targets);
+    const next = await Promise.all(targets.map(async (t) => {
+      try { return await deps.item(projectId(), t.item, t.repo); } catch (error) { return { repo: t.repo, id: t.item, decisions: [], error: error.message }; }
+    }));
+    for (const item of next) {
+      for (const d of item.decisions ?? []) {
+        const key = keyOf(item, d);
+        // A new revision Playout did not write: an agent, an editor or Git changed the file.
+        if (seen.has(key) && seen.get(key) !== d.revision && !saving.has(key)) outside.set(key, new Date().toISOString());
+        seen.set(key, d.revision);
+      }
+    }
+    const shown = items.length || next.length;
+    items = next;
+    if (shown) paint();
+  }
+  /** Read again when the record's links changed since the last read. */
+  const follow = () => { if (JSON.stringify(linkedTargets(record())) !== loaded) refresh(); };
+
+  const list = () => items.flatMap((item) => (item.decisions ?? []).map((d) => ({ key: keyOf(item, d), item, d })));
+  const get = (key) => list().find((x) => x.key === key) ?? null;
+
+  const stateOf = (d) => (d.conflict || d.outcome === 'invalid' ? 'conflict' : d.authority === 'record' ? 'record' : d.open ? 'open' : 'decided');
+  const STATE_WORD = { conflict: 'Conflict', record: 'Answered in Playout', open: 'Open', decided: 'Decided' };
+
+  /** The left pane's list: each linked item and its D-NN files. Null when the feature links none. */
+  function outline(current, open) {
+    if (!items.length) return null;
+    return h('section.dc-linked', { attrs: { 'aria-label': 'Backlog questions' } },
+      h('h4', 'Backlog questions'),
+      items.map((item) => h('div.dc-linked-i',
+        h('p', h('b', item.id), ' ', item.title ?? ''),
+        item.error ? h('p.dc-linked-err', item.error) : null,
+        !item.error && !(item.decisions ?? []).length ? h('p.pane-note', 'No decision files.') : null,
+        (item.decisions ?? []).map((d) => {
+          const key = keyOf(item, d);
+          return h(`button.dc-linked-r${key === current ? '.on' : ''}`, { type: 'button', data: { k: key, s: stateOf(d) }, onclick: () => open(key) },
+            h('i.dc-ldot', { data: { s: stateOf(d) } }), h('span', h('b', d.id), ' ', d.title), h('em', STATE_WORD[stateOf(d)]));
+        }))));
+  }
+
+  async function save(key) {
+    const x = get(key);
+    const draft = drafts.get(key);
+    if (!x || !draft?.choice) return;
+    saving.add(key);
+    refused.delete(key);
+    paint();
+    try {
+      const body = { base: draft.base, choice: draft.choice, ...(draft.choice === 'Other' ? { own: draft.own } : draft.note ? { note: draft.note } : {}) };
+      const reply = await deps.answer(projectId(), x.item.id, x.d.id, body, x.item.repo);
+      seen.set(key, reply.decision.revision);
+      drafts.delete(key);
+      outside.delete(key);
+    } catch (error) {
+      // Refused: the file changed, was answered first, or is in conflict. The draft stays, with the newer file.
+      refused.set(key, error.message);
+    } finally {
+      saving.delete(key);
+    }
+    await refresh();
+  }
+
+  /** The canvas card of one D-NN file. */
+  function card(key) {
+    const x = get(key);
+    if (!x) return h('p.dc-none', 'This decision file is no longer there.');
+    const { item, d } = x;
+    const draft = drafts.get(key);
+    const writable = d.writable && !saving.has(key);
+    const edit = (patch) => {
+      drafts.set(key, { base: d.revision, ...drafts.get(key), ...patch });
+      paint();
+    };
+    const linkedHere = d.links?.find((l) => l.authority === 'record');
+    const stale = draft && draft.base !== d.revision;
+    const answered = d.answer?.choice;
+    const option = (o) => h(`button.dc-lopt${(draft?.choice ?? answered) === o.letter ? '.on' : ''}`, {
+      type: 'button', disabled: !writable, attrs: { 'aria-pressed': String((draft?.choice ?? answered) === o.letter) },
+      onclick: () => edit({ choice: o.letter }),
+    }, h('b', o.letter), h('span', o.text), d.recommendation === o.letter ? h('span.tag', 'recommended') : null);
+
+    return h('article.card.soft.dc-lcard', { data: { k: key } },
+      h('header.dc-lhead',
+        h('div.doc-k', h('span', `${item.id} · ${d.id}`), h('span', '·'), h('b', STATE_WORD[stateOf(d)])),
+        h('h2', d.title || d.id)),
+      d.conflict || d.problems?.length ? h('div.dc-lnote.bad', { attrs: { role: 'alert' } },
+        h('b', 'Conflict. '), [d.conflict, ...(d.problems ?? [])].filter(Boolean).join('. '), '. Playout does not answer it until the file or the link is fixed.') : null,
+      d.authority === 'record' && !d.conflict ? h('div.dc-lnote',
+        'This file is a read-only view. ', linkedHere ? `The answer is written in Playout, in “${linkedHere.title}”.` : 'The answer is written in Playout.',
+        linkedHere && openDecision ? h('button.btn.sm', { type: 'button', onclick: () => openDecision(linkedHere.decision, linkedHere.feature) }, 'Open it') : null) : null,
+      outside.has(key) ? h('div.dc-lnote', { attrs: { role: 'status' } }, `Changed outside Playout ${relTime(outside.get(key))}. This is the file as it is now.`) : null,
+      refused.has(key) ? h('div.dc-lnote.bad', { attrs: { role: 'alert' } }, refused.get(key)) : null,
+      stale && draft ? h('div.dc-lnote', 'Your answer was started on an older version of this file and is kept. ',
+        d.writable ? h('button.btn.sm', { type: 'button', onclick: () => edit({ base: d.revision }) }, 'Answer from this version') : null,
+        h('button.btn.sm.quiet', { type: 'button', onclick: () => { drafts.delete(key); paint(); } }, 'Drop my answer')) : null,
+      h('p.dc-lq', d.question),
+      h('div.dc-lopts', d.options.map(option),
+        item.customAnswers && (writable || answered === 'Other') ? h(`button.dc-lopt${(draft?.choice ?? answered) === 'Other' ? '.on' : ''}`, { type: 'button', disabled: !writable, onclick: () => edit({ choice: 'Other' }) }, h('b', '…'), h('span', 'Your own answer')) : null),
+      answered ? h('p.dc-lans', `Decided ${d.answer.decided ?? ''}: `, answered === 'Other' ? h('span.dc-lown', d.answer.own ?? '') : `option ${answered}`, d.answer.note ? `. Note: ${d.answer.note}` : '') : null,
+      d.outcome === 'unrecognized' ? h('p.dc-lans', `Unrecognized answer, shown as written: ${d.answer.choice}`) : null,
+      writable && draft?.choice ? h('div.dc-lform',
+        draft.choice === 'Other'
+          ? h('textarea.ta.dc-lown-field', { value: draft.own ?? '', attrs: { 'aria-label': 'Your own answer' }, oninput: (e) => { drafts.get(key).own = e.target.value; } })
+          : h('input.in.dc-lnote-field', { value: draft.note ?? '', placeholder: 'Note (optional)', attrs: { 'aria-label': 'Note', maxlength: 4000 }, oninput: (e) => { drafts.get(key).note = e.target.value; } }),
+        h('div.dc-lact',
+          h('button.btn.pri', { type: 'button', disabled: stale, onclick: () => save(key) }, 'Save answer'),
+          h('small', `Writes work/${item.id}/decisions/${d.id}.md from revision ${short(draft.base)}.`))) : null);
+  }
+
+  /** The right pane for one D-NN file: where it is, who answers it, what saving does. */
+  function inspector(key) {
+    const x = get(key);
+    if (!x) return [];
+    const { item, d } = x;
+    return [
+      h('div.sec', h('div.sec-k', h('span', 'Backlog decision')), h('h3', `${item.id} ${d.id}`),
+        h('p', 'This question lives in the item’s decision file only. Playout shows it by the feature’s link and answers it through the same API as the phone. It keeps no copy.')),
+      h('div.sec', h('h4', 'File'), h('p.mono', `${item.repo}/work/${item.id}/decisions/${d.id}.md`), h('p', `Revision ${short(d.revision)}`)),
+      h('div.sec', h('h4', 'Who answers it'),
+        h('p', d.authority === 'record' ? 'Playout, in the feature’s own decision. The file is a read-only view.' : 'This file. Saving here writes only its Status line and its Answer.'),
+        (d.links ?? []).map((l) => h('p', `Linked from “${l.title}” in ${l.feature}, authority ${l.authority ?? 'not given'}.`))),
+    ];
+  }
+
+  return { refresh, follow, list, get, outline, card, inspector };
+}
