@@ -15,9 +15,8 @@ Open work on the Playout web app.
 
 | ID | Title | Type | Status |
 | --- | --- | --- | --- |
-| [PL-005](work/PL-005/) | Standalone walkthrough can hide copy results and share controls | Bug | In progress |
 | [PL-007](work/PL-007/) | Web-only features can claim SwiftUI components by default | Bug | In progress |
-| [PL-008](work/PL-008/) | Work orders can use implementation instructions as done criteria | Bug | Open |
+| [PL-008](work/PL-008/) | Work orders can use implementation instructions as done criteria | Bug | In progress |
 | [PL-009](work/PL-009/) | Copy waits for every drawing after a Layout edit | Bug | Open |
 | [PL-010](work/PL-010/) | Layout check can show a pass for stale drawings | Bug | Open |
 | [PL-011](work/PL-011/) | Layout check misses a Save button under the device camera | Bug | Open |
