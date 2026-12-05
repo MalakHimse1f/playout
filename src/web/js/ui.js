@@ -360,12 +360,11 @@ function trapFocus(e, box) {
 let toastBox;
 /** A short message at the bottom. `quiet` is the white one used for refusals. `action` = { label, on }. */
 export function toast(message, { quiet = false, action, ms = 3200 } = {}) {
-  toastBox ??= document.body.appendChild(h('div.toasts', { attrs: { role: 'status', 'aria-live': 'polite' } }));
+  toastBox ??= stack().appendChild(h('div.toasts', { attrs: { role: 'status', 'aria-live': 'polite' } }));
   for (const old of [...toastBox.children]) old.remove();
   const t = h(`div.toast${quiet ? '.quiet' : ''}`, h('span', message), action ? h('button', { type: 'button', onclick: () => { action.on(); out(); } }, action.label) : null);
   toastBox.append(t);
   clearActions(toastBox);
-  dropBelow(toastBox, document.querySelector('.live-note:not([hidden]):not(.out)'));
   const out = () => { t.classList.add('out'); setTimeout(() => t.remove(), 400); };
   setTimeout(out, action ? ms + 2000 : ms);
   return t;
@@ -394,18 +393,31 @@ function clearActions(box) {
 }
 
 /**
- * A toast and a live note never cover each other (PL-071): where both are placed at the top (Decide on a phone), the
- * one shown second drops to just below the other. Layout boxes, not transforms, so an entry animation does not count.
- * ponytail: measured once when `el` shows; it stays put when `over` later goes.
+ * Toasts and live notes share one stack (PL-119). Elsewhere each keeps its own place (the stack is display: contents);
+ * on a phone in Decide, where both come down from the top, it is one column across the screen. Its height stops above
+ * the panel and an open Ask sheet, and is measured again whenever either changes size, opens or closes.
  */
-export function dropBelow(el, over) {
-  el.style.top = '';
-  if (!over) return;
-  const top = el.offsetTop;
-  const bottom = over.offsetTop + over.offsetHeight;
-  if (!over.offsetHeight || top >= bottom || top + el.offsetHeight <= over.offsetTop) return;
-  el.style.top = `${bottom + 6}px`;
-  el.style.bottom = 'auto';
+let stackEl;
+export function stack() {
+  if (stackEl) return stackEl;
+  stackEl = document.body.appendChild(h('div.toast-stack'));
+  const watch = new ResizeObserver(fitStack);
+  const follow = () => { for (const el of document.querySelectorAll('.right, .ak')) watch.observe(el); fitStack(); };
+  new MutationObserver(follow).observe(document.body, { childList: true });
+  addEventListener('resize', fitStack);
+  follow();
+  return stackEl;
+}
+
+function fitStack() {
+  const top = stackEl.getBoundingClientRect().top;
+  let floor = innerHeight;
+  const sheet = document.querySelector('.ak.sheet:not(.out)');
+  if (sheet) floor = Math.min(floor, innerHeight - sheet.offsetHeight);
+  const panel = document.querySelector('.right')?.getBoundingClientRect();
+  if (panel?.height && panel.top > top) floor = Math.min(floor, panel.top);
+  // ponytail: never under 48px, one line of toast, so on a sheet near full height it sits over the sheet's header.
+  stackEl.style.maxHeight = `${Math.max(floor - 8 - top, 48)}px`;
 }
 
 // ---------- keyboard shortcuts ----------
