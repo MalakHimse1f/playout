@@ -6,7 +6,7 @@ import { Refused } from './refused.js';
 import { libraryComponent, screenComponents } from './library.js';
 import { optionExcludedByEngineering } from './engineering-refs.js';
 import { DV } from '../../kits/devices/devices.js';
-import { PLATFORMS, TEXT_FIXES, WIDTHS, componentChoicesFor, platformOf, siblingLists } from './layout-studio.js';
+import { PLATFORMS, TEXT_FIXES, WIDTHS, componentChoicesFor, platformOf, servesTargets, siblingLists } from './layout-studio.js';
 import {
   SIZING_METHOD,
   classifyOrderKind,
@@ -1012,6 +1012,18 @@ export const measure = (record) => effects(record).find((e) => e.t === 'measure'
 export const targetStates = (record, project) => conceptStates(conceptOf(record), featureTargetStates(record, project, effects));
 
 /**
+ * Ground is current while the project's kit builds, or does not build, for the feature's targets as it did when
+ * ground ran: a target change that does not change that leaves it current. Ground stored before the kit's platform
+ * was recorded counts as current.
+ */
+export function groundCurrent(record, project) {
+  const kit = record.kitGround;
+  if (!record.stage.ground || !kit?.platform) return true;
+  const targets = [...new Set(targetStates(record, project).map(({ target }) => target))];
+  return (kit.fits !== false) === servesTargets(kit.platform, targets);
+}
+
+/**
  * The layout as this feature ships it: only the poses of its own devices. Leaving a device out keeps its drawings
  * in the record, so switching it back brings them back, but nothing a person or an agent reads from the layout
  * names it meanwhile. A kept pose drawn `same_as` a pose that is left out takes that drawing as its own.
@@ -1257,7 +1269,8 @@ export function readyCheck(record, project = {}, opts = {}) {
 
   const silent = decided.filter((s) => ![s.given, s.when, s.then].every((t) => t.trim())).map((s) => `"${s.title}" is missing its Given, When or Then`);
 
-  const footing = record.stage.ground ? [] : ['Nothing says how the project is known: run the ground stage'];
+  const footing = !record.stage.ground ? ['Nothing says how the project is known: run the ground stage']
+    : groundCurrent(record, project) ? [] : ['The targets changed which kit builds this feature: run ground again'];
   const toConfirm = assumptions(record).length;
 
   const comments = record.comments.filter((c) => c.state === 'open'
