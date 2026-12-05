@@ -7,7 +7,7 @@ Open work on the Playout web app.
 - Each row links to an item folder. Give the folder path to the agent as its brief.
 - A Bug has current behavior, desired behavior and a definition of done. An Enhancement has desired behavior, the user experience and a definition of done, plus a wireframe for UI changes. A UI refactor has intent, a definition of done, a current screenshot page and a wireframe. Keep only the files the item type calls for.
 - Write short, observable Gherkin scenarios. Wireframes are standalone grayscale still frames with a label per state. Use existing screenshots for current UI. If none are available, put “Screenshots needed” at the top of the page. Write “No UI change” for an enhancement without a wireframe.
-- Use Open, In progress or Needs decision. Start a Needs decision item with the product question. After it is answered, record the decision and move the item to Open.
+- Status is one of Open, In progress, Needs decision. Start a Needs decision item with the product question. After it is answered, record the decision and move the item to Open.
 - Give each new item the next unused ID. File unrelated problems as new rows and folders. Run `node work/check.mjs` after editing the backlog.
 - A panel judges finished work against the item’s definition of done. After it passes, delete the row and folder. Git keeps the history.
 
@@ -62,10 +62,14 @@ Open work on the Playout web app.
 | [PL-045](work/PL-045/) | Compare editable Layout skills and tools for device-aware UX | Enhancement | Open |
 | [PL-046](work/PL-046/) | Guide visual direction for new and early apps | Enhancement | Open |
 | [PL-049](work/PL-049/) | Agree one repository format shared with ShapeShiftr2 | Enhancement | In progress |
-| [PL-050](work/PL-050/) | Save Playout projects in the shared repository format | Enhancement | In progress |
 | [PL-051](work/PL-051/) | Serve every registered project's backlog with safe answers | Enhancement | Open |
 | [PL-052](work/PL-052/) | Decide on a phone | UI refactor | Open |
 | [PL-053](work/PL-053/) | Layout on a phone | UI refactor | Open |
 | [PL-054](work/PL-054/) | Start builds on the Mac from a phone | Enhancement | Open |
 | [PL-055](work/PL-055/) | Use Playout from an iPhone at home, away and offline | Enhancement | Open |
 | [PL-056](work/PL-056/) | Adopt existing projects with a consent-first migration | Enhancement | Open |
+| [PL-057](work/PL-057/) | A refused save or the version move can still lose an edit | Bug | Open |
+| [PL-058](work/PL-058/) | Decide shows and answers a backlog item's decision files | Enhancement | Open |
+| [PL-059](work/PL-059/) | Broken files stay writable | Bug | Open |
+| [PL-060](work/PL-060/) | Outside edits can wait past two seconds on the desktop | Bug | Open |
+| [PL-061](work/PL-061/) | Machine paths and small format leftovers | Bug | Open |
