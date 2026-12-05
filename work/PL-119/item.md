@@ -4,11 +4,11 @@ Bug
 
 ## Current behavior
 
-On a phone, toasts and live notes sit at left: 50% (app.css ~297, ~307), so they get about 195px and short messages wrap to 3-5 lines. Since PL-071, dropBelow (src/web/js/ui.js) places the later one below the other but never caps it to the screen, so on a short landscape phone a long note plus a toast with an action can reach the Decide panel or leave the screen; a note that grows after a toast was dropped below it jumps below the toast and leaves a gap. Found by the PL-071 run and review, 2026-12-05.
+On a phone, toasts and live notes sit at left: 50% (app.css ~297, ~307), so they get about 195px and short messages wrap to 3-5 lines. Since PL-071, dropBelow (src/web/js/ui.js) places the later one below the other but never caps it to the screen, so on a short landscape phone a long note plus a toast with an action can reach the Decide panel or leave the screen; a note that grows after a toast was dropped below it jumps below the toast and leaves a gap. Since PL-072, toasts lift above an open Ask sheet, but in Decide with a live note showing, dropBelow undoes the lift and the toast (or a note shown after it) lands on the sheet's header; and a toast is placed once, so if the sheet opens or grows while it shows, it can cover the sheet. Found by the PL-071 and PL-072 runs and reviews, 2026-12-05.
 
 ## Desired behavior
 
-On a phone, toasts and live notes use the full width with side margins, never go past the panel or the screen bottom, and keep their order when a note's text changes.
+On a phone, toasts and live notes share one stack that uses the full width with side margins, stays clear of the Ask sheet and the Decide panel, never leaves the screen, and re-places itself when a note or the sheet changes.
 
 ## Definition of done
 
