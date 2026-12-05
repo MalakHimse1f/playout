@@ -10,7 +10,7 @@ import { registerRenderExtension, unregisterRenderExtension } from '../core/rend
 import { registerHttpPackage, unregisterHttpPackage } from './http.js';
 import { checkLayout } from './layout-studio.js';
 import { deviceKitsFor } from './component-kits.js';
-import { catalogFor, libraryBlock } from './prompt.js';
+import { catalogFor, libraryBlock, steering } from './prompt.js';
 import { actor, askForShape, emit, recordRun, routeFor, summary, update, useCore } from './stage.js';
 import { recordRevision } from './store.js';
 
@@ -61,7 +61,7 @@ export function redrawPrompt(core, project, record, requests) {
     ...(r.pin?.target ? { seen_on: stateName(r.pin.target, r.pin.state) } : {}),
     says: r.text,
   }));
-  const system = [guide('STEERING.md'), guide('stages/redraw.md'), guide('wire.md')].join('\n\n');
+  const system = [steering(), guide('stages/redraw.md'), guide('wire.md')].join('\n\n');
   const prompt = [
     block('comments', comments),
     block('screens', layout.screens.filter((s) => ids.has(s.id))),
@@ -169,7 +169,7 @@ export function arrangePrompt(core, project, record, asked) {
   const layout = record.stage.layout;
   const screen = layout.screens.find((s) => s.id === asked.screen);
   const over = new Set(screen.states.map((s) => s.screen?.over).filter(Boolean));
-  const system = [guide('STEERING.md'), guide('stages/arrange.md'), guide('wire.md')].join('\n\n');
+  const system = [steering(), guide('stages/arrange.md'), guide('wire.md')].join('\n\n');
   const prompt = [
     block('screen', screen),
     asked.pin?.target ? block('seen on', stateName(asked.pin.target, asked.pin.state)) : null,

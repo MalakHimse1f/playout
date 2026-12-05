@@ -148,6 +148,7 @@ const QUOTED = new Set(['ref', 'today_ref', 'sources', 'fixture', 'evidence']);
 function checkWriting(report, value, path = '') {
   if (typeof value === 'string') {
     if (value.includes('—')) report(path, 'uses an em dash; rewrite it with a period, a comma or a colon');
+    if (value.includes('–')) report(path, 'uses an en dash; write "to" for a range, or use a period, a comma or a colon');
   } else if (Array.isArray(value)) value.forEach((v, i) => checkWriting(report, v, at(path, i)));
   else if (isObject(value)) {
     for (const [key, v] of Object.entries(value)) if (!QUOTED.has(key)) checkWriting(report, v, at(path, key));

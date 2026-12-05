@@ -580,6 +580,17 @@ const guide = (name) => {
   return text.trim();
 };
 
+/** Lane's humanizer rules, copied by hand into docs/HUMANIZER.md, without the line that says where they came from. */
+export const humanizer = () => {
+  const file = path.join(ROOT, 'docs', 'HUMANIZER.md');
+  const text = readText(file);
+  if (text === null) throw new Error(`${file} is missing`);
+  return text.replace(/^<!--.*?-->\s*/s, '').trim();
+};
+
+/** The start of every stage's system text: steering, then the humanizer rules its Writing section points to. */
+export const steering = () => `${guide('STEERING.md')}\n\n${humanizer()}`;
+
 /**
  * @param {string} stageName
  * @param {{ project: object, record: object, extra?: object, core?: object }} input
@@ -590,7 +601,7 @@ export async function buildPrompt(stageName, { project, record, extra = {}, core
   if (!inputs) throw new Error(`no prompt for stage "${stageName}"`);
   core ??= await loadCore();
   const draws = DRAWING.includes(stageName) && !extra.noWires;
-  const system = [guide('STEERING.md'), guide(`stages/${stageName}.md`), draws ? guide('wire.md') : null];
+  const system = [steering(), guide(`stages/${stageName}.md`), draws ? guide('wire.md') : null];
   const shape = core.describe(extra.wiresFor ? wiresShape : core.stageShape(stageName));
   const resolved = record ? featureKit(project, record) : null;
   const kit = resolved ? block('Component kit revision', {

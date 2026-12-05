@@ -8,6 +8,8 @@ Decided 2026-12-04 by the orchestrator for Lane (overnight run; Lane may change 
 
 The question was: Which humanizer rules should Playout use as the source of truth?
 
+Decided 2026-12-05 by the orchestrator for Lane (overnight run; Lane may change it): the rules go into the system text right after STEERING.md, so every stage that loads steering gets them once (ground to review, layout comment replies, arranged versions), plus kit comment replies. Component, device and surface kit proposals, the build lead's routing call, backlog builds in other repositories and the Spec Kit comparison run are left out: they return schema data, follow another repository's rules, or must stay as Spec Kit ships. docs/HUMANIZER.md drops the skill's frontmatter and its "How to work" and "What to return" steps, which are about rewriting pasted text. The validator now also rejects en dashes in the agent's own words; the other rules stay in the prompt, with no new linter.
+
 ```gherkin
 Scenario: Generate Playout content
   Given a Playout agent produces text for the user
