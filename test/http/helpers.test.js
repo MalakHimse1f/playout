@@ -175,8 +175,8 @@ export async function serve(t, { deps = {}, ...options } = {}) {
   const printed = [];
   const opened = [];
   const server = await startServer({
-    port: 0,
     ...options,
+    port: 0, // the OS picks a free one, so a test never meets another Playout or test run on a fixed port
     deps: {
       print: (line) => printed.push(line),
       openUrl: (url) => opened.push(url),

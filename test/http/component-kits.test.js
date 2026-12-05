@@ -52,7 +52,7 @@ test('the schema separates completeness, provenance, primitive style and continu
 
 test('local source and attachment proposals, named approval, trials and pinning share project scope', async (t) => {
   const seen = [];
-  const server = await serve(t, { port: 4822, share: true, deps: {
+  const server = await serve(t, { share: true, deps: {
     runAgent: async (options) => {
       seen.push(options);
       const id = options.prompt.includes('Attached export') ? 'atlas-r2' : kit.id;
@@ -150,7 +150,7 @@ test('local source and attachment proposals, named approval, trials and pinning 
 
 test('a clipped label blocks trial and approval, while browser unavailability can retry', async (t) => {
   let result = 'unavailable';
-  const server = await serve(t, { port: 4822, deps: { kitOptions: {
+  const server = await serve(t, { deps: { kitOptions: {
     browserCheck: async () => {
       if (result === 'unavailable') throw new Error('No Chrome');
       return { style: [], moves: [], sizing: result === 'clipped' ? ['Action · iphone/portrait · rest: long label clips.'] : [], fixtures: 2 };
