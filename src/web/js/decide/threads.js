@@ -149,14 +149,14 @@ export function threadSections(ctx, comment, look, { onClose, onWithdraw = onClo
   const versions = comment.versions.map((v) => {
     let after = null;
     try { after = total(ifWon(record, v)); } catch { after = null; }
-    const cons = after && now ? `Slice 1 becomes ${long(after.slice1, after.unit)}${after.allowance != null ? ` of ${after.allowance}` : ''}${after.over ? `, ${long(after.over, after.unit)} over` : ''}. Slice 2 is ${long(after.slice2, after.unit)}.` : '';
+    const cons = after && now ? `Slice ${R.sliceNumber(record)} becomes ${long(after.slice1, after.unit)}${after.allowance != null ? ` of ${after.allowance}` : ''}${after.over ? `, ${long(after.over, after.unit)} over` : ''}. Slice ${R.sliceNumber(record) + 1} is ${long(after.slice2, after.unit)}.` : '';
     return outcomeRowFull(v, cons);
   });
   function outcomeRowFull(v, cons) {
     const who = backers(v.id);
     return h(`div.dc-ver${comment.outcome === v.id ? '.won' : ''}`,
       h('div.dc-ver-h', h('b', v.name), h('span.tag', VERSION_KIND[v.kind] ?? v.kind)),
-      h('p', versionLine(v, look)),
+      h('p', versionLine(v, look, R.sliceNumber(record))),
       v.why ? h('p.dc-why', v.why) : null,
       cons ? h('p.dc-cons', cons) : null,
       h('small.dc-by', v.author === 'agent' ? 'Drafted by an agent' : `Proposed by ${v.author}`),

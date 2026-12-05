@@ -3,6 +3,7 @@
 // sheet with one row per required outcome, and an inspector with the measured report of the frame picked.
 
 import * as C from '/core/capabilities.js';
+import { sliceNumber } from '/core/record.js';
 import { deviceName } from '/core/targets.js';
 import { SUPPORT_WORDS, describeOutcomeDialog, ensureCapabilityStyles, formSize, loadSurfaces, requestSurfaceKit, reviewAddition, surfaceFrame } from '../capabilities.js';
 import { actions, getState } from '../state.js';
@@ -50,7 +51,7 @@ export function createOutside({ onOpenScreen } = {}) {
     const settings = getState().project?.settings ?? {};
     const active = C.activeAdditions(record, settings);
     clear(el,
-      h('header.cp-oh', h('h2', 'Outside the app'), h('p', 'Surfaces, permission outcomes and absent targets from additions in slice 1.')),
+      h('header.cp-oh', h('h2', 'Outside the app'), h('p', `Surfaces, permission outcomes and absent targets from additions in slice ${sliceNumber(record)}.`)),
       active.map((a) => addition(a, data)));
   }
 

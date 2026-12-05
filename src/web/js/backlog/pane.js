@@ -31,7 +31,7 @@ export const primary = (label, run, off) => h('button.btn.pri.wide', { type: 'bu
 
 // ---------- the slice ----------
 
-function headline(model, ctx) {
+export function headline(model, ctx) {
   const { s, live } = ctx;
   const n = plural(model.items.length, 'work order');
   const names = (list) => list.map((x) => x.key).join(', ');
@@ -42,6 +42,7 @@ function headline(model, ctx) {
   switch (model.slice.id) {
     case 'question': return [`${plural(model.questions.length, 'question')} open`, questionText(model)];
     case 'built':
+      if (vs.signoff) return ['Signed off', `${vs.signoff.by} signed it off ${relTime(vs.signoff.at)}. Every scenario is met or accepted: ${countWords(vs.counts)}.`];
       if (vs.finished) return ['Built and checked', `${n} done. Every scenario is met or accepted: ${countWords(vs.counts)}.`];
       if (vs.needs.length) return [vs.label.replace(/^./, (c) => c.toUpperCase()), 'Everything is built, but not every scenario is met. Each one below needs a decision.'];
       if (vs.checksFailed) return ['Built, but checks fail', `${vs.label}. The slice is not finished until they pass. See Review.`];
@@ -72,7 +73,7 @@ function handoffAction(model, ctx) {
     const can = seat === 'product' || seat === 'lead';
     // A slice is handed off as a spec: with the project's template missing there is none.
     if (can && templateMissing(settingsForSlice(ctx.s.view.record, ctx.s.project.settings))) return h('div.bl-act', h('button.btn.sm', { type: 'button', onclick: () => ctx.go('spec') }, 'See the spec'), h('small', 'The spec cannot be written, so nothing can be handed off yet.'));
-    return h('div.bl-act', h('button.btn.sm', { type: 'button', disabled: !can, onclick: ctx.handOff }, 'Hand off slice 1'), can ? null : h('small', 'Product hands off.'));
+    return h('div.bl-act', h('button.btn.sm', { type: 'button', disabled: !can, onclick: ctx.handOff }, `Hand off slice ${model.n}`), can ? null : h('small', 'Product hands off.'));
   }
   if (model.slice.id === 'waiting') {
     if (ctx.s.view.record.profilePendingCorrection?.status === 'pending') {
@@ -123,7 +124,7 @@ export function summaryPane(model, ctx) {
   const chain = model.chain.ids.map((id) => model.byId.get(id).key);
 
   return [
-    sec(0, h('div.sec-k', h('span', 'Slice 1'), h('span.tag', `${model.inflight} in flight`)), h('h3', title), h('p', text), live ? null : handoffAction(model, ctx)),
+    sec(0, h('div.sec-k', h('span', `Slice ${model.n}`), h('span.tag', `${model.inflight} in flight`)), h('h3', title), h('p', text), live ? null : handoffAction(model, ctx)),
     specSection(model, ctx),
     reportSummary(model, ctx, 1),
     sec(1, h('h4', live ? 'Ready after this' : 'Can start now'),
@@ -362,7 +363,7 @@ export function orderPane(item, model, ctx) {
           : h('p.bl-after', 'Chosen: ', h('b', item.choice), '. ', h('button.lk', { type: 'button', onclick: () => ctx.go('decide') }, 'Open in Decide')),
         item.scenario.states?.length ? h('ul.bl-states', item.scenario.states.filter((x) => x.how !== 'na').map((x) => h('li', h('i', x.s), h('span', x.text)))) : null,
         orderVerdict(item, model, ctx),
-      ] : h('p', item.gone ? 'The scenario this order was planned from is no longer in slice 1. Plan again.' : 'Enabling work. It has no scenario of its own; the orders that wait for it do.')),
+      ] : h('p', item.gone ? `The scenario this order was planned from is no longer in slice ${model.n}. Plan again.` : 'Enabling work. It has no scenario of its own; the orders that wait for it do.')),
     sec(2, h('h4', 'Who can take it'),
       h('p.bl-who', h(`span.bl-own${item.person ? '.p' : ''}`, icon(item.person ? 'seat' : 'agent')),
         item.person ? h('span', h('b', 'A person first'), `, because ${item.personBecause}. A build leaves it, and what waits for it.`) : h('span', h('b', 'A coding agent'), ', or a person.')),
@@ -426,8 +427,8 @@ export function scenarioPane(model, key, ctx) {
   const s = (later ? model.slice2 : model.without).find((x) => x.id === id);
   if (!s) return null;
   return [
-    sec(0, h('div.sec-k', h('span', later ? 'Slice 2' : 'No build work'), h('span.tag', later ? 'already decided' : 'checked at release')),
-      h('h3', s.title), h('p', later ? 'Decided and priced. It waits until slice 1 ships, or until the team pulls it forward.' : 'This scenario needs nothing built. Somebody checks it when the slice is released.')),
+    sec(0, h('div.sec-k', h('span', later ? `Slice ${model.n + 1}` : 'No build work'), h('span.tag', later ? 'already decided' : 'checked at release')),
+      h('h3', s.title), h('p', later ? `Decided and priced. It waits until slice ${model.n} ships, or until the team pulls it forward.` : 'This scenario needs nothing built. Somebody checks it when the slice is released.')),
     sec(1, h('dl.bl-gwt', h('dt', 'Given'), h('dd', s.given), h('dt', 'When'), h('dd', s.when), h('dt', 'Then'), h('dd', s.then)),
       s.choice ? h('p.bl-after', 'Chosen: ', h('b', s.choice), '.') : null,
       h('p.bl-after', `${amount(ctx.s.project.settings, s.cost?.n ?? 0)} of work.`)),

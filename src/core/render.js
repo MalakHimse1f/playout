@@ -14,7 +14,7 @@ import { noteLine, notesOf } from './layout-notes.js';
 import { describeEdit } from './layout-studio.js';
 import { blockers, schedule } from './plan.js';
 import {
-  aboutWords, actor, allDecisions, allFacts, assumptions, commentSubjects, conceptLayoutCurrent, conventionLines, effects, exceptionFor, footingLine, layoutMatchesChoices,
+  aboutWords, actor, allDecisions, allFacts, assumptions, commentSubjects, conceptLayoutCurrent, conventionLines, effects, exceptionFor, footingLine, sliceExceptions, layoutMatchesChoices,
   approvedVisual, measure, orderComments, planOrders, readyCheck, scenarios, settingsForSlice, shippedLayout, slicePath, sourceWords, specVersion, standsOn, targetStates, templateMissing, totals, wirePartIds,
 } from './record.js';
 import { deviceName, excludedTargets, featureTargets } from './targets.js';
@@ -486,7 +486,7 @@ export function contextOf(record, project = {}, opts = {}) {
     signoffs: record.signoffs
       .filter((s) => now.some((x) => x.id === s.decision && x.option === s.option))
       .map((s) => ({ option: optionOf(record, s.decision, s.option).name, flag: s.flag, by: s.by })),
-    exceptions: record.exceptions.map((x) => ({ by: x.by, why: oneLine(x.why) })),
+    exceptions: sliceExceptions(record).map((x) => ({ by: x.by, why: oneLine(x.why) })),
     assumptions: confirmList(record),
   };
   const flags = Object.fromEntries(Object.entries(lists).map(([name, list]) => [`has${capitalize(name)}`, list.length > 0]));

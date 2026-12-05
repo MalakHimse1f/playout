@@ -2,6 +2,7 @@
 // files. The one next step for the seat stays at the foot of the pane in both. The mock is shown on the device
 // and pose the reader picks, from the states the feature ships to; the pick is kept per feature while the app is open.
 
+import { sliceNumber } from '/core/record.js';
 import { drawnIn } from '../decide/draw.js';
 import { columns } from '../layout/model.js';
 import { shortLabel } from '../layout/poses.js';
@@ -88,7 +89,7 @@ export function createSpecPane({ host, covering, onStep }) {
     const devices = devicesOf(cols);
     const key = JSON.stringify([devices, col?.key]);
     if (key !== viewsKey) { viewsKey = key; mock.views({ devices, key: col?.key ?? '' }); }
-    mock.set(mockSteps({ view: v, settings, on, draw: { drawnIn, covering: (id, where) => covering(v, id, where) } }));
+    mock.set(mockSteps({ view: v, settings, on, draw: { drawnIn, covering: (id, where) => covering(v, id, where) } }), sliceNumber(v.record));
   }
 
   let was = null;

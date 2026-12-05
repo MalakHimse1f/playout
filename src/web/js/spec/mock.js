@@ -50,8 +50,9 @@ export function createMock({ onStep, onView } = {}) {
     button('next', 'Next slide', icon('chev'), () => next()));
   const body = h('div.pmk-body', stage, caption, bar, controls);
   const empty = h('p.pmk-none', 'Nothing to show yet. The mock shows the scenarios of slice 1 once decisions are made.');
+  const sliceTag = h('span.tag', 'slice 1');
   const el = h('div.pmk', { attrs: { role: 'group', 'aria-label': 'Compiled mock of slice 1' } },
-    h('div.pmk-h', h('h3', 'Compiled mock ', h('span.tag', 'slice 1')), count), view, body, empty);
+    h('div.pmk-h', h('h3', 'Compiled mock ', sliceTag), count), view, body, empty);
 
   // ---------- the device and pose ----------
   const poseName = (key) => {
@@ -188,7 +189,11 @@ export function createMock({ onStep, onView } = {}) {
     return true;
   }
 
-  function set(list) {
+  /** `n` is the current slice, named in the tag and the words. */
+  function set(list, n = 1) {
+    sliceTag.textContent = `slice ${n}`;
+    el.setAttribute('aria-label', `Compiled mock of slice ${n}`);
+    empty.textContent = `Nothing to show yet. The mock shows the scenarios of slice ${n} once decisions are made.`;
     const nextKey = JSON.stringify(list);
     if (nextKey === stepsKey) return;
     stepsKey = nextKey;

@@ -230,16 +230,16 @@ export async function reviewAddition(proposalId) {
     if (firstUse && !signed && isEngineering()) actionsList.push({ label: 'Sign off first use', on: async () => (await actions.applyOp('signOff', decision.id, 'add', C.FIRST_USE_FLAG)) ? true : undefined });
     actionsList.push({ label: 'Open in Layout', primary: true, on: () => { openLayout(); return true; } });
   } else if (canAdd() && !stale) {
-    actionsList.push({ label: 'Add to slice 1', primary: true, on: async () => {
+    actionsList.push({ label: `Add to slice ${R.sliceNumber(record() ?? {})}`, primary: true, on: async () => {
       const reply = await actions.applyOpChecked('addAskProposal', [proposal.id], { requestId: `add-${proposal.id}-${Date.now().toString(36)}` });
       if (!reply) return undefined;
       const missing = C.activeAdditions(reply.record, settings()).find((a) => a.proposal.id === proposal.id)?.missing.length ?? 0;
-      toast(missing ? `Added to slice 1. ${missing === 1 ? 'One outcome needs' : `${missing} outcomes need`} describing.` : 'Added to slice 1.');
+      toast(missing ? `Added to slice ${R.sliceNumber(reply.record)}. ${missing === 1 ? 'One outcome needs' : `${missing} outcomes need`} describing.` : `Added to slice ${R.sliceNumber(reply.record)}.`);
       return true;
     } });
   }
   return dialog({
-    title: active ? 'Addition in slice 1' : 'Review addition',
+    title: active ? `Addition in slice ${R.sliceNumber(record() ?? {})}` : 'Review addition',
     sub: decision.title,
     body: h('div', body, !active && !canAdd() ? h('p.cp-note', `Only product adds to the slice. Your seat is ${seat() ?? 'not chosen'}.`) : null),
     actions: actionsList,

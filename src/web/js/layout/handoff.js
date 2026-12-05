@@ -1,7 +1,7 @@
 // The right pane of the Spec: the ready check first and always, then the hand-off for the seat you are in,
 // then the files. The check itself comes from record.js; nothing here decides whether a line passes.
 
-import { conceptLayoutCurrent, settingsForSlice, templateMissing } from '/core/record.js';
+import { conceptLayoutCurrent, settingsForSlice, sliceNumber, templateMissing } from '/core/record.js';
 import { renderBrief, renderFeature } from '/core/render.js';
 import { api } from '../api.js';
 import { getState } from '../state.js';
@@ -63,7 +63,7 @@ export async function copy(text, what) {
 /** Says what a hand-off will lock and what is assumed, then hands off. Resolves true when it was done. */
 export async function confirmHandOff(actions, view) {
   const done = await dialog({
-    title: 'Hand off slice 1',
+    title: `Hand off slice ${sliceNumber(view.record)}`,
     sub: `Spec version ${view.specVersion}. The slice is locked, and engineering accepts it or sends one decision back.`,
     body: h('p.dim', `${plural(view.scenarios[1].length, 'scenario')} to build. ${view.assumptions.length ? `${plural(view.assumptions.length, 'assumption')} for engineering to confirm.` : 'Nothing is assumed.'}`),
     actions: [{ label: 'Not yet' }, { label: 'Hand it off', primary: true, on: async () => ((await actions.applyOp('handOff')) ? true : null) }],
@@ -95,11 +95,11 @@ export function nextAct(ctx, view, seat, { handOffNow, acceptNow }, settings) {
     if (!products(seat)) return left ? null : { label: 'Waiting for product to hand off', disabled: true };
     // A slice is handed off as a spec: with the project's template missing there is none.
     if (!left && templateMissing(settingsForSlice(view.record, settings ?? {}))) return { label: 'No spec to hand off', disabled: true };
-    return { label: left ? `${plural(left, 'check')} left before hand-off` : 'Hand off slice 1', disabled: Boolean(left), run: handOffNow };
+    return { label: left ? `${plural(left, 'check')} left before hand-off` : `Hand off slice ${sliceNumber(view.record)}`, disabled: Boolean(left), run: handOffNow };
   }
   if (!released(handoff)) {
     if (view.record.profilePendingCorrection?.status === 'pending') return { label: 'Waiting for profile correction', disabled: true };
-    if (engineers(seat)) return { label: 'Accept slice 1', run: acceptNow };
+    if (engineers(seat)) return { label: `Accept slice ${sliceNumber(view.record)}`, run: acceptNow };
     return { label: 'Waiting for an engineer to accept', disabled: true };
   }
   return { label: 'See the work orders', run: () => ctx.frame.go('backlog') };

@@ -11,7 +11,7 @@ import {
   firstUseEstablished, keepAskProposal, measureSurface, registerCapabilitiesCore, registerSurfaceKit,
   setSurfaceContent, surfaceContent, unregisterCapabilitiesCore,
 } from '../core/capabilities.js';
-import { Refused, askProposals, effects, recordFingerprint, surfaceInstances } from '../core/record.js';
+import { Refused, askProposals, effects, recordFingerprint, sliceNumber, surfaceInstances } from '../core/record.js';
 import { deviceName, featureTargets } from '../core/targets.js';
 import { resolveKitByKind } from './component-kits.js';
 import { registerHttpPackage, unregisterHttpPackage } from './http.js';
@@ -186,7 +186,7 @@ export function layoutPromptHook({ project, record, block }) {
     outcomes: a.coverage.map((c) => ({ id: c.id, outcome: c.outcome, given: c.given, when: c.when, then: c.then || null, na: c.na?.reason ?? null, targets: c.targets })),
     surfaces: surfaceInstances(record).filter((s) => s.subjectId === a.decision.id).map((s) => ({ target: s.target, kit: s.kitId, form: s.form })),
   }));
-  return block('Additions from Ask in slice 1', JSON.stringify(value));
+  return block(`Additions from Ask in slice ${sliceNumber(record)}`, JSON.stringify(value));
 }
 
 let registered = false;

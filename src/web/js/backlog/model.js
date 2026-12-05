@@ -186,6 +186,7 @@ export function backlogModel(view, settings = {}, live = null) {
     moreSaves: round(plan.days - more),
     shortest, chain,
     without, slice2, counts,
+    n: R.sliceNumber(record),
     // built, whatever the verdict says; `verdicts` says whether built is finished
     done: items.filter((x) => x.stored === 'done').length,
     verdicts: vs,
@@ -228,6 +229,9 @@ export const VIEWS = [
   { id: 'review', label: 'Review', group: 'Build', page: true },
   { id: 'runs', label: 'Runs and cost', group: 'Build', page: true },
 ];
+/** A view's name: the later slice is named by its number, the one after the current slice `n`. */
+export const viewLabel = (v, n) => (v.id === 'slice2' && n ? `Slice ${n + 1}` : v.label);
+
 export const viewById = (id) => VIEWS.find((v) => v.id === id) ?? VIEWS[0];
 
 export function viewCount(model, id) {

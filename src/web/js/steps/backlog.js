@@ -16,7 +16,7 @@ import { copyItem } from '../backlog/handoff.js';
 import { tally } from '../backlog/progress.js';
 import { backlogList, viewButton } from '../backlog/list.js';
 import { liveJobs } from '../backlog/live.js';
-import { GROUPINGS, VIEWS, backlogModel, buildSet, openOrders, viewById, viewCount, whyNotBuild } from '../backlog/model.js';
+import { GROUPINGS, VIEWS, backlogModel, buildSet, openOrders, viewById, viewCount, viewLabel, whyNotBuild } from '../backlog/model.js';
 import { orderPane, scenarioPane, setupSection, summaryPane } from '../backlog/pane.js';
 import { reviewPage, reviewPane } from '../backlog/review.js';
 import { nextSlice, pastSlice, sliceNumber } from '../backlog/signoff.js';
@@ -307,12 +307,12 @@ export default {
         h('h4', name === 'Work' ? 'Views' : name),
         VIEWS.filter((v) => v.group === name).map((v) => h(`button.bl-view${viewId === v.id ? '.on' : ''}`, {
           type: 'button', data: { view: v.id }, attrs: { 'aria-current': viewId === v.id ? 'page' : 'false' }, onclick: () => showView(v.id),
-        }, h('span', v.label), h('em', String(count(v))))),
+        }, h('span', viewLabel(v, record && sliceNumber(record))), h('em', String(count(v))))),
       ]));
       if (model && !model.broken) {
         const h0 = model.slice.handoff;
         views.append(h('h4', 'Parent item'), h('dl.kvl',
-          h('dt', 'Slice 1'), h('dd', model.slice.label),
+          h('dt', `Slice ${sliceNumber(record)}`), h('dd', model.slice.label),
           h('dt', 'Spec'), h('dd.mono', model.specVersion || 'none'),
           h('dt', 'Handed off'), h('dd', h0 ? h0.by : 'not yet'),
           h('dt', 'Accepted'), h('dd', h0?.accepted ? h0.accepted.by : h0?.released ? 'not asked for' : 'not yet'),
@@ -380,7 +380,7 @@ export default {
       const fresh = setScreen(running ? 'planning' : 'noplan');
       const head = h('header.bl-page-h',
         h('div.bl-page-t', viewButton(null, viewId, showView, 'Views'), h('h1', running ? 'Planning the work orders' : 'No work orders yet')),
-        h('p', 'The plan splits slice 1 into work orders, one per scenario, and works out what waits for what and what can run side by side.'));
+        h('p', `The plan splits slice ${sliceNumber(s.view.record)} into work orders, one per scenario, and works out what waits for what and what can run side by side.`));
       if (running) {
         const mine = s.job.stage === 'plan';
         repaintPage([head, ghost(true),

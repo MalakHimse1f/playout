@@ -22,11 +22,13 @@ test('no native disclosure, select, left-edge line, em dash or arrow text in the
 test('every control in the addition UI says what it does, and no two read the same', () => {
   const labels = new Set();
   for (const f of files.filter((x) => x.endsWith('.js'))) {
-    for (const [, label] of read(f).matchAll(/label: '([^']+)'/g)) labels.add(label);
+    for (const [, plain, template] of read(f).matchAll(/label: '([^']+)'|label: `([^`]+)`/g)) labels.add(plain ?? template);
     for (const [, label] of read(f).matchAll(/\}, '([A-Z][^']+)'\)/g)) labels.add(label);
   }
   for (const vague of ['OK', 'Confirm', 'Correct', 'Submit', 'Done', 'Yes', 'Edit']) assert.ok(!labels.has(vague), `vague label "${vague}"`);
-  for (const wanted of ['Add to slice 1', 'Save outcome', 'Request surface kit', 'Measure this text', 'Sign off first use', 'Save corrected price', 'Say what happens', 'Does not apply']) {
+  // The slice is named by its number (PL-081).
+  assert.ok([...labels].some((l) => l.startsWith('Add to slice ')), 'missing control "Add to slice"');
+  for (const wanted of ['Save outcome', 'Request surface kit', 'Measure this text', 'Sign off first use', 'Save corrected price', 'Say what happens', 'Does not apply']) {
     assert.ok(labels.has(wanted), `missing control "${wanted}"`);
   }
 });

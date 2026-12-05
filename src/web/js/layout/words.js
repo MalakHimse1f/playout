@@ -13,7 +13,7 @@ export function byException(view) {
 /** The intro once the choices are made and layout can run. */
 export function readyWords(view) {
   const x = byException(view);
-  const start = x ? `The choices are made. Slice 1 is ${x.over} over the allowance, by an exception from ${x.by}.` : 'The choices are made and they fit.';
+  const start = x ? `The choices are made. Slice ${R.sliceNumber(view.record)} is ${x.over} over the allowance, by an exception from ${x.by}.` : 'The choices are made and they fit.';
   return `${start} An agent now draws every screen of the slice on every device and pose, and names each part.`;
 }
 

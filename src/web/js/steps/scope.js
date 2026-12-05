@@ -45,6 +45,7 @@ export default {
     const S = () => state.get();
     const view = () => S().view;
     const record = () => S().view?.record;
+    const sn = () => R.sliceNumber(record() ?? {});
     const settings = () => S().project?.settings ?? {};
     const seat = () => S().me?.seat ?? 'lead';
     const isEng = () => ['engineering', 'lead'].includes(seat());
@@ -126,7 +127,7 @@ export default {
           text: v.has.facts ? 'Scope adds your choices up against the allowance. Choose in Decide first.' : 'Scope comes after Decide. The facts and the decisions come first.',
           acts: [h('button.btn.pri', { type: 'button', onclick: () => frame.go('decide') }, 'Go to Decide')],
         })));
-        clear(right, h('div.sec', h('div.sec-k', 'Scope'), h('h3', 'Budgets, not gates'), h('p', 'Your choices add up against the allowance. Over it, the smallest cut that fits is proposed. Nothing is thrown away: what does not fit waits in slice 2, already decided.')));
+        clear(right, h('div.sec', h('div.sec-k', 'Scope'), h('h3', 'Budgets, not gates'), h('p', `Your choices add up against the allowance. Over it, the smallest cut that fits is proposed. Nothing is thrown away: what does not fit waits in slice ${sn() + 1}, already decided.`)));
         clear(lbody, h('p.pane-note', 'The slices show here once there are decisions.'));
         return;
       }
@@ -149,12 +150,12 @@ export default {
       const ex = exceptionFor(t);
       const openN = v.path.filter((d) => !v.record.choices[d.id]).length;
       const limText = t.allowance != null ? (agent ? formatMinutes(t.allowance) : long(t.allowance, unit)) : '';
-      const title = t.allowance == null ? `${long(t.slice1, unit)} in slice 1`
+      const title = t.allowance == null ? `${long(t.slice1, unit)} in slice ${sn()}`
         : t.over ? `${long(t.over, unit, { about: false })} over${ex ? ', by exception' : ' the allowance'}`
           : agent ? `Fits: ${formatMinutes(t.slice1, { about: true })} of ${limText}` : `Fits: ${num(t.slice1)} of ${limText}`;
       const lead = t.allowance == null ? `No allowance is set, so nothing is checked against one. Engineering sets it in the project settings.${tok ? ` ${tok}.` : ''}`
-        : t.over ? (ex ? `${ex.by} granted an exception: ${ex.why}` : `Your choices add up to ${long(t.slice1, unit)}${tok ? ` (${tok})` : ''}. Engineering takes ${limText} in one hand-off. Nothing you decided is thrown away: what does not fit waits in slice 2, already decided.`)
-          : `${t.allowance - t.slice1 > 0 ? `Slice 1 has room for ${long(t.allowance - t.slice1, unit, { about: false })} more.` : 'Slice 1 uses the whole allowance.'}${tok ? ` ${tok}.` : ''}${counts ? ` Based on ${counts}.` : ''}${openN ? ` ${plural(openN, 'decision')} ${openN === 1 ? 'is' : 'are'} still open and not counted.` : ''}`;
+        : t.over ? (ex ? `${ex.by} granted an exception: ${ex.why}` : `Your choices add up to ${long(t.slice1, unit)}${tok ? ` (${tok})` : ''}. Engineering takes ${limText} in one hand-off. Nothing you decided is thrown away: what does not fit waits in slice ${sn() + 1}, already decided.`)
+          : `${t.allowance - t.slice1 > 0 ? `Slice ${sn()} has room for ${long(t.allowance - t.slice1, unit, { about: false })} more.` : `Slice ${sn()} uses the whole allowance.`}${tok ? ` ${tok}.` : ''}${counts ? ` Based on ${counts}.` : ''}${openN ? ` ${plural(openN, 'decision')} ${openN === 1 ? 'is' : 'are'} still open and not counted.` : ''}`;
       const go = layoutReady();
       clear(head,
         h('div.doc-k', h('span', 'Scope'), h('span', '·'), h('b', `allowance ${t.allowance != null ? limText : 'not set'}`), tok ? h('span', `· ${tok}`) : null, allowanceFrom(settings().allowance) ? h('span', `· ${allowanceFrom(settings().allowance)}`) : null),
@@ -174,13 +175,13 @@ export default {
       }
       if (!line('allowance').pass) {
         const cut = proposal();
-        return { ok: false, why: overWhy(Array.isArray(cut) && cut.length > 0, seat()) };
+        return { ok: false, why: overWhy(Array.isArray(cut) && cut.length > 0, seat(), sn()) };
       }
       return { ok: true };
     }
 
     function exceptionFor(t) {
-      return record().exceptions.find((x) => x.over === null || x.over >= t.over) ?? null;
+      return R.exceptionFor(record(), t.over) ?? null;
     }
 
     function paintBoard(animate) {
@@ -227,7 +228,7 @@ export default {
           t.allowance != null ? h('i.sco-limit', { style: { left: `${t.allowance / scale * 100}%` }, title: `Allowance: ${limLabel}` }) : null);
         col.note.textContent = n === 1
           ? (t.allowance == null ? 'No allowance set' : over ? `${long(over, unit, { about: false })} over the allowance` : t.allowance - total > 0 ? `${long(t.allowance - total, unit, { about: false })} left` : 'Exactly at the allowance')
-          : (total ? 'Decided, waiting for the next hand-off' : 'Nothing waiting. Everything ships in slice 1.');
+          : (total ? 'Decided, waiting for the next hand-off' : `Nothing waiting. Everything ships in slice ${sn()}.`);
         col.note.classList.toggle('over', Boolean(over));
       }
       col1.convHead.textContent = conv.length ? `By convention, ${long(t.settled, unit, { about: false })}. These never move.` : '';
@@ -263,7 +264,7 @@ export default {
           h('b.sco-name', c.s.title),
           h('span.sco-src', { title: sourceWords(rec, c.s.source) }, sourceWords(rec, c.s.source)),
           priced ? h('div.sco-tags', h('span.tag', { title: priced.why }, `priced by ${priced.by}`)) : null, cardBadge(threads)].filter(Boolean));
-        el.setAttribute('aria-label', `${c.s.title}, by convention, ${convCostText}. Fixed in slice 1.`);
+        el.setAttribute('aria-label', `${c.s.title}, by convention, ${convCostText}. Fixed in slice ${sn()}.`);
         el.title = 'Settled by convention. It never moves.';
         el.onclick = () => select(key);
         el.onkeydown = (e) => { if (e.target === el && e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); el.click(); } };
@@ -301,20 +302,20 @@ export default {
         h('div.sco-card-h', h('small', d.title), h('span.sco-cost', { title: [cardEst ? `${formatMinutesRange(cardEst.minutes)} · ${formatTokenRange(cardEst.tokens)}` : range(s.cost, unit), s.cost.basis].filter(Boolean).join('. ') }, cardCostText)),
         h('b.sco-name', d.options.find((o) => o.id === s.option)?.name ?? s.option),
         h('div.sco-tags',
-          must ? h('span.tag.ink', { title: 'The feature cannot work without it. It stays in slice 1.' }, 'must') : null,
+          must ? h('span.tag.ink', { title: `The feature cannot work without it. It stays in slice ${sn()}.` }, 'must') : null,
           shippedOpt?.own ? h('span.tag', { title: `Written by ${shippedOpt.by}` }, 'own words') : null,
           shippedOpt?.own && !rec.prices[`${d.id}/${shippedOpt.id}`] ? h(`span.tag${unpriced ? '.ink' : ''}`, { title: unpriced ? 'An agent prices it as it prices an option. Until then it adds nothing to the total.' : 'An agent estimated it from the words, as it prices an option.' }, unpriced ? (estimating() ? 'estimating' : 'not estimated yet') : 'estimate') : null,
           thin && c.slice === 1 ? h('span.tag', `thin for now: ${chosen?.name} waits`) : null,
-          c.full ? h('span.tag', `waits for slice 2. ${thinOpt?.name} ships first`) : null,
+          c.full ? h('span.tag', `waits for slice ${sn() + 1}. ${thinOpt?.name} ships first`) : null,
           followed ? h('span.tag', 'follows its parent') : null,
           rec.prices[`${d.id}/${s.option}`] ? h('span.tag', { title: rec.prices[`${d.id}/${s.option}`].why }, `priced by ${rec.prices[`${d.id}/${s.option}`].by}`) : null,
           ...needs.map((f) => h('span.tag.ink', `needs ${flagName(f).toLowerCase()} sign-off`)),
           c.cut ? h('span.tag.sco-cuttag', c.cut.action === 'thin' ? `proposed: ship ${thinOpt?.name}` : 'proposed: later') : null),
         c.full ? null : h('div.sco-acts',
           c.slice === 1
-            ? h('button.btn.sm', { type: 'button', disabled: must, title: must ? 'Must decide: it cannot leave slice 1' : 'Ship it in slice 2 (→)', onclick: (e) => { e.stopPropagation(); move(d.id, 2); } }, 'Later', icon('arrow'))
-            : h('button.btn.sm', { type: 'button', title: 'Ship it in slice 1 (←)', onclick: (e) => { e.stopPropagation(); move(d.id, 1); } }, icon('back'), 'Now'),
-          canThin ? h('button.btn.sm', { type: 'button', class: { on: thin }, title: thin ? `Ship ${chosen.name} in slice 1 again (T)` : `Ship ${thinOpt.name} first; ${chosen.name} waits in slice 2 (T)`, onclick: (e) => { e.stopPropagation(); setThin(d.id, !thin); } }, thin ? 'Ship full' : 'Ship thin') : null),
+            ? h('button.btn.sm', { type: 'button', disabled: must, title: must ? `Must decide: it cannot leave slice ${sn()}` : `Ship it in slice ${sn() + 1} (→)`, onclick: (e) => { e.stopPropagation(); move(d.id, 2); } }, 'Later', icon('arrow'))
+            : h('button.btn.sm', { type: 'button', title: `Ship it in slice ${sn()} (←)`, onclick: (e) => { e.stopPropagation(); move(d.id, 1); } }, icon('back'), 'Now'),
+          canThin ? h('button.btn.sm', { type: 'button', class: { on: thin }, title: thin ? `Ship ${chosen.name} in slice ${sn()} again (T)` : `Ship ${thinOpt.name} first; ${chosen.name} waits in slice ${sn() + 1} (T)`, onclick: (e) => { e.stopPropagation(); setThin(d.id, !thin); } }, thin ? 'Ship full' : 'Ship thin') : null),
         cardBadge(threads)].filter(Boolean));
       pictures.into(el, c, rec, settings()); // the mock it ships
       el.setAttribute('aria-label', `${d.title}: ${d.options.find((o) => o.id === s.option)?.name}, ${short(s.cost.n, unit)}, slice ${c.slice}${must ? ', must' : ''}`);
@@ -415,7 +416,7 @@ export default {
     async function move(id, to) {
       const d = decisionById(id);
       if (!d) return;
-      if (to === 2 && d.must) { toast(`“${d.title}” must be decided in slice 1. It cannot leave it.`, { quiet: true }); return; }
+      if (to === 2 && d.must) { toast(`“${d.title}” must be decided in slice ${sn()}. It cannot leave it.`, { quiet: true }); return; }
       const why = locked(d);
       if (why) return proposeCut(d, { slice: to }, why);
       const before = record();
@@ -450,7 +451,7 @@ export default {
         const ok = c.action === 'thin' ? await actions.applyOp('setThin', c.decision, true) : await actions.applyOp('setSlice', c.decision, 2);
         if (!ok) { toast(`The cut stopped at “${d?.title ?? c.decision}”.`, { quiet: true }); return; }
       }
-      toast('The cut is applied. Slice 2 holds the rest, already decided.');
+      toast(`The cut is applied. Slice ${sn() + 1} holds the rest, already decided.`);
     }
 
     async function exceptionDialog() {
@@ -458,7 +459,7 @@ export default {
       const why = h('textarea.ta', { attrs: { rows: 3, 'aria-label': 'Why', placeholder: 'Why this slice may go over' } });
       const value = await dialog({
         title: 'Grant an exception',
-        sub: `Slice 1 is ${long(t.slice1, t.unit)}, ${long(t.over, t.unit)} over the allowance of ${t.allowance}. The exception carries your name and covers up to this much over.`,
+        sub: `Slice ${sn()} is ${long(t.slice1, t.unit)}, ${long(t.over, t.unit)} over the allowance of ${t.allowance}. The exception carries your name and covers up to this much over.`,
         body: h('div.dc-compose', h('div.field', h('label', 'Why'), why)),
         actions: [{ label: 'Cancel' }, { label: 'Grant the exception', primary: true, on: () => { if (!why.value.trim()) throw new Error('Say why.'); return why.value.trim(); } }],
       });
@@ -546,11 +547,11 @@ export default {
       }
       const secs = [];
       secs.push(h('div.sec', h('div.sec-k', h('span', 'Scope'), h('span.tag', t.allowance != null ? `allowance ${short(t.allowance, unit)}` : 'no allowance')),
-        h('h3', t.over ? `${long(t.over, unit, { about: false })} over${ex ? ', by exception' : ''}` : v.path.some((d) => !v.record.choices[d.id]) ? 'Slice 1 fits so far' : 'Slice 1 fits'),
+        h('h3', t.over ? `${long(t.over, unit, { about: false })} over${ex ? ', by exception' : ''}` : v.path.some((d) => !v.record.choices[d.id]) ? `Slice ${sn()} fits so far` : `Slice ${sn()} fits`),
         isAgentTime(unit) && t.sizing?.tokens ? h('p.sco-tok-line', `${formatMinutes(t.slice1, { about: true })} · ${formatTokenRange(t.sizing.tokens)} (${formatMinutesRange(t.sizing.minutes)})`) : null,
-        h('p', t.over && ex ? `${ex.by} let slice 1 go over: ${ex.why} Cards can still move by hand.`
+        h('p', t.over && ex ? `${ex.by} let slice ${sn()} go over: ${ex.why} Cards can still move by hand.`
           : t.over && cut?.stuck ? 'Going over is never a rejection, but here no proposed cut fits.'
-            : t.over ? 'Going over produces a proposed cut, never a rejection. Apply it, move cards by hand, change a choice in Decide, or ask engineering for an exception.' : 'Cards can still be moved to slice 2 by hand. A card marked must stays in slice 1.')));
+            : t.over ? 'Going over produces a proposed cut, never a rejection. Apply it, move cards by hand, change a choice in Decide, or ask engineering for an exception.' : `Cards can still be moved to slice ${sn() + 1} by hand. A card marked must stays in slice ${sn()}.`)));
       secs.push(deeper());
       if (showCut) {
         if (cut?.stuck) {
@@ -566,9 +567,9 @@ export default {
             h('ul.sco-cuts', cut.map((c) => {
               const d = decisionById(c.decision);
               const thin = R.thinOption(d);
-              return h('li', h('b', d?.title ?? c.decision), h('span', c.action === 'thin' ? `ships “${thin?.name}” for now; “${d.options.find((o) => o.id === v.record.choices[d.id]?.option)?.name}” waits in slice 2` : 'moves to slice 2, with anything that depends on it'), h('em', `saves ${short(c.saves, unit)}`));
+              return h('li', h('b', d?.title ?? c.decision), h('span', c.action === 'thin' ? `ships “${thin?.name}” for now; “${d.options.find((o) => o.id === v.record.choices[d.id]?.option)?.name}” waits in slice ${sn() + 1}` : `moves to slice ${sn() + 1}, with anything that depends on it`), h('em', `saves ${short(c.saves, unit)}`));
             })),
-            after ? h('p.sco-after', `Slice 1 becomes ${num(after.slice1)} of ${long(after.allowance, unit)}. Slice 2 is ${long(after.slice2, unit)}.${after.slice1 + after.slice2 > t.slice1 + t.slice2 ? ` The stand-in adds ${long(Math.round((after.slice1 + after.slice2 - t.slice1 - t.slice2) * 100) / 100, unit)} overall.` : ''}`) : null,
+            after ? h('p.sco-after', `Slice ${sn()} becomes ${num(after.slice1)} of ${long(after.allowance, unit)}. Slice ${sn() + 1} is ${long(after.slice2, unit)}.${after.slice1 + after.slice2 > t.slice1 + t.slice2 ? ` The stand-in adds ${long(Math.round((after.slice1 + after.slice2 - t.slice1 - t.slice2) * 100) / 100, unit)} overall.` : ''}`) : null,
             h('div.sco-prop-a',
               h('button.btn.pri', { type: 'button', onclick: () => applyCut(cut) }, 'Apply the cut', h('kbd', `${modKey()} ⏎`)),
               h('button.btn.quiet', { type: 'button', onclick: () => { ui.ignored = sigCut; paint(false); } }, 'Ignore')),
@@ -639,9 +640,9 @@ export default {
           return h('li', h('i.dc-st', { data: { s: done ? 'done' : 'open' } }), h('span', h('b', `${flagName(f)}: ${name}`), h('small', done ? `Signed off by ${done.by}, ${relTime(done.at)}` : waits)),
             done ? null : eng ? h('button.btn.sm', { type: 'button', onclick: () => actions.applyOp('signOff', s.id, s.option, f) }, 'Sign off')
               : seat() === 'product' && !asked ? signoffButton(actions, S, s.id, s.option, f) : null);
-        })) : h('p', 'Nothing in slice 1 needs a sign-off. A flagged option in slice 2 needs none yet.'),
+        })) : h('p', `Nothing in slice ${sn()} needs a sign-off. A flagged option in slice ${sn() + 1} needs none yet.`),
         prices.length ? h('ul.sco-prices', prices.map(([k, p]) => h('li', h('b', `${pricedName(k)}: ${long(p.n, unit)}`), h('small', `${p.by}, ${relTime(p.at)}: ${p.why}`)))) : null,
-        rec.exceptions.length ? h('ul.sco-prices', rec.exceptions.map((x) => h('li', h('b', `Exception${x.over != null ? ` for up to ${long(x.over, unit)} over` : ''}`), h('small', `${x.by}, ${relTime(x.at)}: ${x.why}`)))) : null,
+        R.sliceExceptions(rec).length ? h('ul.sco-prices', R.sliceExceptions(rec).map((x) => h('li', h('b', `Exception${x.over != null ? ` for up to ${long(x.over, unit)} over` : ''}`), h('small', `${x.by}, ${relTime(x.at)}: ${x.why}`)))) : null,
         eng && t.over && !ex && H.pendingException(rec) ? h('p.dc-note.sco-asked', `${H.pendingException(rec).by} asked for an exception, ${relTime(H.pendingException(rec).at)}.`) : null,
         t.over && !ex ? (eng
           ? h('button.btn.sm', { type: 'button', style: { marginTop: '10px' }, onclick: exceptionDialog }, `Grant an exception for ${long(t.slice1, unit)}`)
@@ -677,7 +678,7 @@ export default {
       const title = lineName(s.id);
       const threads = threadsOn(rec, 'decision', s.id);
       return [
-        h('div.sec', h('div.sec-k', h('span', 'By convention, slice 1'), h('button.lk', { type: 'button', onclick: () => select(ui.sel) }, 'Close')),
+        h('div.sec', h('div.sec-k', h('span', `By convention, slice ${sn()}`), h('button.lk', { type: 'button', onclick: () => select(ui.sel) }, 'Close')),
           h('h3', title),
           h('pre.gkb.dc-gwt', h('b', 'Given '), s.given, '\n', h('b', 'When  '), s.when, '\n', h('b', 'Then  '), s.then),
           h('p', `Nobody decides it, and it never moves between slices. Source: ${sourceWords(rec, s.source)}`)),
@@ -731,10 +732,10 @@ export default {
                 unpricedOwn(d, ships)
                   ? h('li', h('b', ships.name), h('em', estimating() ? 'estimating' : 'not priced'), h('small', estimating() ? 'An agent is estimating it from the words now.' : 'Not estimated yet. It adds nothing to the total until it is.'))
                   : h('li', h('b', ships?.name), h('em', shipEst ? `${formatOptionSize(shipEst.size)} · ${formatMinutes(shipEst.minutes.n, { exact: true })}` : short(cost(ships)?.n, unit)), h('small', [shipEst ? formatTokenRange(shipEst.tokens) : null, ships?.own ? 'an estimate from the words' : null, cost(ships)?.basis].filter(Boolean).join(' · '))),
-                thin ? h('li.wait', h('b', `${chosen.name}, in slice 2`), h('em', chosenEst ? `${formatOptionSize(chosenEst.size)} · ${formatMinutes(chosenEst.minutes.n, { exact: true })}` : short(cost(chosen)?.n, unit)), h('small', 'Built on the thin one later.')) : null,
+                thin ? h('li.wait', h('b', `${chosen.name}, in slice ${sn() + 1}`), h('em', chosenEst ? `${formatOptionSize(chosenEst.size)} · ${formatMinutes(chosenEst.minutes.n, { exact: true })}` : short(cost(chosen)?.n, unit)), h('small', 'Built on the thin one later.')) : null,
               ];
             })()),
-          d.must ? h('p', 'Must decide: it stays in slice 1.') : null,
+          d.must ? h('p', `Must decide: it stays in slice ${sn()}.`) : null,
           unpricedOwn(d, ships) && !estimating() ? h('button.btn.sm', { type: 'button', style: { marginTop: '8px' }, onclick: estimateNow }, 'Estimate now') : null),
         h('div.sec', { style: { '--d': 2 } }, h('h4', 'Move it'),
           why ? h('p.dc-note', `${why} A move goes in as a version on its comment.`) : null,

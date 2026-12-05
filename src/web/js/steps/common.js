@@ -92,7 +92,7 @@ const STEP_TEXT = {
   brief: ['Brief', 'Say what you want built, the way you would to an agent.'],
   research: ['Research', 'Reads the project and the brief before asking anything. Every line says how it is known.'],
   decide: ['Decide', 'Facts first, then each decision plays out as Given, When and every Then, with what it costs.'],
-  scope: ['Scope', 'Your choices add up against the allowance. What does not fit waits in slice 2, already decided.'],
+  scope: ['Scope', 'Your choices add up against the allowance. What does not fit waits for the next slice, already decided.'],
   layout: ['Layout', 'The slice on every device and pose the feature ships to.'],
   spec: ['Spec', 'One slice, written in your template and checked against your rules.'],
   backlog: ['Backlog', 'Work orders, one per scenario, for a person or a coding agent.'],
