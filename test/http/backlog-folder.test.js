@@ -54,6 +54,13 @@ async function folderless(t, { opened = [] } = {}) {
   return { ...w, home, project, p, base, job, opened };
 }
 
+/** A file of the folderless project's concept 1, where Playout keeps it. */
+function conceptFile(w, ...parts) {
+  const features = path.join(w.project.dir, '.playout', 'features');
+  const [feature] = fs.readdirSync(features);
+  return path.join(features, feature, 'autopilot', 'concepts', '1', ...parts);
+}
+
 const write = (w, body = {}, options) => post(w.server, `${w.base}/concepts/1/backlog/write`, { job: w.job.id, picked: [0], ...body }, options);
 const git = (dir, ...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' });
 
@@ -77,8 +84,14 @@ test('PL-215: a folderless project is shown ~/Projects/<slug> before writing, an
   assert.deepEqual(backlog.rows.map((r) => [r.id, r.status]), [[wrote.json.items[0].id, 'Queued']]);
   const item = fs.readFileSync(path.join(proposed, 'work', wrote.json.items[0].id, 'item.md'), 'utf8');
   assert.deepEqual(missingForm('Enhancement', item, ['item.md', 'wireframe.html']), []);
-  assert.match(item, /spec in Playout \(feature `[^`]+`\)/, 'the spec is named by its feature');
   assert.ok(!item.includes(playoutHome()) && !item.includes('..'), 'no path of this machine goes into the repository');
+  // A place to work: the concept's spec and screens are copied into the folder, and the item names them there.
+  const specLine = item.match(/From the concept Runway, spec `([^`]+)`/);
+  assert.ok(specLine, item);
+  assert.equal(specLine[1], 'docs/runway/spec.md');
+  assert.equal(fs.readFileSync(path.join(proposed, ...specLine[1].split('/')), 'utf8'), fs.readFileSync(conceptFile(w, 'spec.md'), 'utf8'));
+  assert.match(item, /screens `docs\/runway\/screens\/`/);
+  assert.equal(fs.readFileSync(path.join(proposed, 'docs', 'runway', 'screens', 'ledger.html'), 'utf8'), fs.readFileSync(conceptFile(w, 'screens', 'ledger.html'), 'utf8'));
 
   // The project now opens that folder, under the label its backlog went by, and the folder is shown read only.
   const project = readProject(w.project.dir);
@@ -98,6 +111,15 @@ test('PL-215: a folderless project is shown ~/Projects/<slug> before writing, an
   assert.equal(second.json.dir, proposed);
   assert.equal(fs.existsSync(path.join(w.home, 'Elsewhere')), false);
   assert.equal(parseBacklog(fs.readFileSync(path.join(proposed, 'BACKLOG.md'), 'utf8')).rows.length, 2);
+  // The same spec is not copied twice; a spec that changed since goes beside it, never over it.
+  assert.deepEqual(fs.readdirSync(path.join(proposed, 'docs')), ['runway']);
+  fs.appendFileSync(conceptFile(w, 'spec.md'), '\nChanged.\n');
+  const third = await finished(w.server, (await post(w.server, `${w.base}/concepts/1/backlog`)).json.job.id);
+  const changed = await post(w.server, `${w.base}/concepts/1/backlog/write`, { job: third.id, picked: [0] });
+  assert.equal(changed.status, 200, changed.text);
+  assert.deepEqual(fs.readdirSync(path.join(proposed, 'docs')).sort(), ['runway', 'runway-2']);
+  assert.doesNotMatch(fs.readFileSync(path.join(proposed, 'docs', 'runway', 'spec.md'), 'utf8'), /Changed/);
+  assert.match(fs.readFileSync(path.join(proposed, 'work', changed.json.items[0].id, 'item.md'), 'utf8'), /spec `docs\/runway-2\/spec\.md`/);
 
   // Open folder opens it in the file manager, for the owner only.
   const open = await post(w.server, `/api/projects/${w.p}/backlog-folder/open`);
@@ -159,6 +181,37 @@ test('PL-215: a path that is not a full path of the person\'s own, or that leads
   const res = await write(w, { folder: chosen, confirm: true });
   assert.equal(res.status, 400, res.text);
   assert.deepEqual(fs.readdirSync(outside), []);
+  // Refused up front: the folder gets no Git and is not linked, so the next try still asks where.
+  assert.deepEqual(fs.readdirSync(chosen), ['work']);
+  assert.deepEqual(readProject(w.project.dir).folders, []);
+});
+
+test('PL-215: a folder whose BACKLOG.md cannot be added to is refused before Git or a link is set up', async (t) => {
+  const w = await folderless(t);
+  const chosen = path.join(w.home, 'Projects', 'ledger');
+  fs.mkdirSync(chosen, { recursive: true });
+  fs.writeFileSync(path.join(chosen, 'BACKLOG.md'), 'not a backlog\n');
+  const res = await write(w, { folder: chosen, confirm: true });
+  assert.equal(res.status, 409, res.text);
+  assert.deepEqual(fs.readdirSync(chosen), ['BACKLOG.md']);
+  assert.deepEqual(readProject(w.project.dir).folders, []);
+});
+
+test('PL-215: an earlier backlog Playout kept is never split from the folder\'s own: such a folder is refused and nothing moves', async (t) => {
+  const w = await folderless(t);
+  const own = w.project.dir;
+  fs.writeFileSync(path.join(own, 'BACKLOG.md'), '# Cash Ledger backlog\n\n## Items\n\n| ID | Title | Type | Status |\n| --- | --- | --- | --- |\n| [CL-001](work/CL-001/) | Import a bank file | Bug | Queued |\n');
+  fs.mkdirSync(path.join(own, 'work', 'CL-001'), { recursive: true });
+  fs.writeFileSync(path.join(own, 'work', 'CL-001', 'item.md'), '# CL-001: Import a bank file\n');
+  const chosen = path.join(w.home, 'code', 'ledger');
+  fs.mkdirSync(path.join(chosen, 'work', 'LG-001'), { recursive: true });
+  const res = await write(w, { folder: chosen, confirm: true });
+  assert.equal(res.status, 409, res.text);
+  assert.equal(res.json.reason, 'backlog-there');
+  assert.ok(fs.existsSync(path.join(own, 'BACKLOG.md')) && fs.existsSync(path.join(own, 'work', 'CL-001', 'item.md')), 'the earlier backlog stays whole');
+  assert.deepEqual(fs.readdirSync(chosen), ['work']);
+  assert.deepEqual(fs.readdirSync(path.join(chosen, 'work')), ['LG-001']);
+  assert.deepEqual(readProject(w.project.dir).folders, []);
 });
 
 test('PL-215: what Playout kept for a folderless project moves into its new folder, and the next IDs follow it', async (t) => {

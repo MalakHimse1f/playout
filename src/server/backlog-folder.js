@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+import { parseBacklog } from '../core/backlog.js';
 import { withFolders } from '../core/folders.js';
 import { commitSettings, prepareSettingsWrite } from './settings-log.js';
 import { StoreError, backlogFolder, isHomeProject, playoutHome, readProject, readText, withProjectLock, writeTarget } from './store.js';
@@ -119,6 +120,20 @@ export function setUpBacklogFolder(projectDir, typed, { confirm = false, who, ho
   const there = entries(dir);
   if (there?.length && !confirm) {
     fail(409, `${dir} already has files. Use it for this backlog? Playout adds BACKLOG.md and work/ there and never overwrites a file.`, { reason: 'not-empty', folder: dir });
+  }
+  // Everything Write backlog will need of the folder is checked before Git or a link is set up, so a refusal leaves it
+  // as it was and the next try still asks where.
+  for (const file of ['BACKLOG.md', path.join('work', 'X', 'item.md'), path.join('docs', 'x', 'spec.md')]) writeTarget(dir, file);
+  const theirs = ['BACKLOG.md', 'work'].filter((name) => fs.existsSync(path.join(dir, name)));
+  const backlogText = theirs.includes('BACKLOG.md') ? readText(path.join(dir, 'BACKLOG.md')) : null;
+  if (backlogText !== null) {
+    const parsed = parseBacklog(backlogText);
+    if (parsed.readOnly || parsed.header < 0) fail(409, `${dir} has a BACKLOG.md Playout cannot add to (${parsed.problems.join('; ') || 'no item table'}). Fix it or choose another folder.`);
+  }
+  // An earlier backlog Playout kept for the project moves only whole, into a folder with none of its own.
+  const kept = ['BACKLOG.md', 'work'].filter((name) => fs.existsSync(path.join(project.dir, name)));
+  if (kept.length && theirs.length) {
+    fail(409, `${dir} has a backlog of its own (${theirs.join(', ')}), and Playout keeps an earlier backlog for this project (${kept.join(', ')}). Choose a folder with no backlog, so neither is split.`, { reason: 'backlog-there', folder: dir });
   }
   const created = !there;
   if (created) fs.mkdirSync(dir, { recursive: true });
