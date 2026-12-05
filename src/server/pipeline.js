@@ -43,7 +43,7 @@ const MAX_CUT_ROUNDS = 20;
  * `who` is `{ by, seat }`: the person who asked, when one did. `targets`, when given, are the project targets this
  * feature ships to, chosen before any agent works on it; left out, the feature starts with every one.
  */
-export async function createFeature(projectDir, { brief, title, id, size = 'feature', mode, origin, targets, concept, discovery, profileRef, who = { by: 'playout', seat: 'product' }, deps } = {}) {
+export async function createFeature(projectDir, { brief, title, id, size = 'feature', mode, origin, targets, concept, discovery, profileRef, engineeringContext, who = { by: 'playout', seat: 'product' }, deps } = {}) {
   if (!brief?.trim()) throw new Error('a feature needs a brief');
   const core = await useCore({ deps });
   title ||= briefTitle(brief);
@@ -67,6 +67,7 @@ export async function createFeature(projectDir, { brief, title, id, size = 'feat
     log.push(chosen.log);
   }
   if (profileRef) record.profileRef = structuredClone(profileRef);
+  if (engineeringContext) record.engineeringContext = structuredClone(engineeringContext);
   record.kitPin = kitReference(resolveKit(project, null, { forNew: true }));
   const pins = projectKitPins(project);
   if (Object.keys(pins).length) record.kitPins = pins;

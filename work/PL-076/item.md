@@ -13,6 +13,8 @@ Since PL-019 a gap child pins its parent release's profile revision. Three gaps 
 
 A gap child works from the parent release's engineering context, and a missing pinned revision is reported instead of silently replaced.
 
+Decided 2026-12-05 by the orchestrator for Lane (overnight run; Lane may change it): the child's engineering context is copied onto it when the gap opens (`record.engineeringContext`: the parent's released references for that order, as the build prompt lists them, and the accepted records the parent sees at that moment, including `settings.engineeringRecords` as they are then). A release does not freeze its settings records, so "the parent's records" means the records at gap-open time; later settings changes never reach the child. The missing-revision stop applies to gap children only; other features still fall back to the current profile as before.
+
 ## Definition of done
 
 ```gherkin

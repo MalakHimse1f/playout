@@ -1150,6 +1150,10 @@ export function resolveProfileForPrompt(project, record) {
   if (record?.profileRef?.digest) {
     const pinned = readProfileRevision(project.dir, record.profileRef.digest)?.profile;
     if (pinned) return pinned;
+    // A gap child works from its parent release's revision: a missing one stops it, never swaps in today's (PL-076).
+    if (R.briefOrigin(record)) {
+      throw new Error(`The profile revision "${record.profileRef.digest}" this gap pinned from its parent release can no longer be read. Restore it in .playout/profile/revisions/ and run the stage again.`);
+    }
   }
   return readCurrentProfile(project.dir)?.profile ?? null;
 }

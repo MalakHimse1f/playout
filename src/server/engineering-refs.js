@@ -76,6 +76,8 @@ export function readRegisteredEngineeringTemplate(projectDir, settings, template
 
 /** Collects accepted engineering/architecture records from a project profile (B) or project metadata. */
 export function collectAcceptedProfileRecords(project, record) {
+  // A gap child keeps the records its parent had when the gap opened, never the live settings (PL-076).
+  if (Array.isArray(record?.engineeringContext?.records)) return record.engineeringContext.records;
   const candidates = [];
   if (Array.isArray(project?.profile?.records)) candidates.push(...project.profile.records);
   if (Array.isArray(project?.profileRef?.records)) candidates.push(...project.profileRef.records);
@@ -139,6 +141,19 @@ export function researchEngineeringPromptHook({ project, record, block }) {
   );
 }
 
+/** Engineering refs as the build prompt lists them, with their effects named from `record`. */
+export function engineeringRefLines(refs, record, project) {
+  const unit = project?.settings?.unit ?? 'days';
+  return refs.map((r) => ({
+    id: r.id,
+    question: r.question,
+    owner: r.owner || 'Engineering',
+    link: r.link || null,
+    status: r.status,
+    consequences: (r.effects ?? []).map((e) => formatEngineeringEffect(e, record, unit)).filter(Boolean),
+  }));
+}
+
 /** Prompt hook for the `build` stage: lists applicable engineering records and the engineering stop rule. */
 export function buildEngineeringPromptHook({ project, record, extra, block }) {
   const orders = planOrders(record);
@@ -153,18 +168,11 @@ export function buildEngineeringPromptHook({ project, record, extra, block }) {
   } else {
     for (const ref of activeEngineeringRefs(record)) seen.set(ref.id, ref);
   }
-  const refs = [...seen.values()];
-  if (!refs.length) return null;
-  const unit = project?.settings?.unit ?? 'days';
+  // A gap child also works under the parent's references for its order, as pinned when the gap opened (PL-076).
+  const lines = [...engineeringRefLines([...seen.values()], record, project), ...(record?.engineeringContext?.refs ?? [])];
+  if (!lines.length) return null;
   return block('Engineering records', {
-    records: refs.map((r) => ({
-      id: r.id,
-      question: r.question,
-      owner: r.owner || 'Engineering',
-      link: r.link || null,
-      status: r.status,
-      consequences: (r.effects ?? []).map((e) => formatEngineeringEffect(e, record, unit)).filter(Boolean),
-    })),
+    records: lines,
     stop_rule: 'If you hit an unmade architecture or engineering decision, stop: list it in `engineering` with the record id as `ref`, for the record owner. Do not put it in `questions`, which are for product.',
   });
 }
