@@ -13,7 +13,7 @@ register(`data:text/javascript,${encodeURIComponent(hook)}`);
 globalThis.document ??= { addEventListener() {}, removeEventListener() {}, querySelector: () => null };
 globalThis.addEventListener ??= () => {};
 const { basisProblem, handBasis, routeName, settleHand, sizeWords, stampOf } = await import('../../src/web/js/settings/rules.js');
-const { changes, clone, problems, revert, write } = await import('../../src/web/js/settings/model.js');
+const { changes, clone, playbookProblems, problems, revert, write } = await import('../../src/web/js/settings/model.js');
 const { allowanceProblem } = await import('../../src/server/settings-log.js');
 
 const src = (path) => readFileSync(new URL(`../../src/web/${path}`, import.meta.url), 'utf8');
@@ -180,6 +180,42 @@ test('a Playbook setting that blocks saving marks the Playbook entry, and the ma
   assert.match(src('js/settings/page.js'), /const blocked = new Set\(blockers\(\)\.map\(\(p\) => p\.sec\)\)/);
   assert.match(src('js/settings/playbook.js'), /playbookProblems\(pb\(\)\)/);
   assert.ok(src('js/settings/playbook.js').includes("el.dataset.block = `playbook.${key}`"));
+});
+
+test('every blocking Playbook problem marks a part the Playbook section shows, so Show me lands on it', () => {
+  const pb = src('js/settings/playbook.js');
+  const map = pb.match(/Object\.entries\(\{([^}]*)\}\)\s*\.forEach\(\(\[key, el\]\) => \{ el\.dataset\.block = `playbook\.\$\{key\}`/);
+  assert.ok(map, 'the Playbook names the parts it marks in one place');
+  const shown = new Set([...map[1].matchAll(/(\w+)(?:\s*:\s*\w+)?/g)].map((m) => `playbook.${m[1]}`));
+  const blocking = {
+    backingRules: [{ id: 'rule-screen-1', when: 'screen', roles: ['product'] }],
+    checklistDefs: { 'perf-budget': { label: '', evidence: ['decision'] } },
+    outputs: { format: 'tracker-json', fields: { title: 'title', body: 'secretField' } },
+  };
+  const found = playbookProblems(blocking);
+  assert.deepEqual(found.map((p) => p.field), ['playbook.checklists', 'playbook.backingRules', 'playbook.outputs'],
+    'custom checklist items are fixed with the decision checklists; rules and outputs at their own inputs');
+  for (const p of found) assert.ok(shown.has(p.field), `${p.field} is marked in the Playbook section`);
+});
+
+test('backing rules that are not a list still show where Show me lands, and the page does not throw', () => {
+  assert.deepEqual(playbookProblems({ backingRules: {} }).map((p) => p.field), ['playbook.backingRules']);
+  assert.deepEqual(playbookProblems({ backingRules: [{ when: 'screen', roles: 'product' }] }).map((p) => p.field), ['playbook.backingRules']);
+  const pb = src('js/settings/playbook.js');
+  assert.match(pb, /const rules = Array\.isArray\(p\.backingRules\) \? p\.backingRules : \[\];/, 'an object or text is read as no rules');
+  assert.match(pb, /rulesBox\.hidden = !rules\.length && !rulesWrong;/, 'the list stays visible while it has a problem');
+  assert.match(pb, /'Not a list of rules in playout\.json\.'/, 'and says what is wrong, with a way to remove it');
+  assert.match(pb, /Array\.isArray\(r\?\.roles\) \? r\.roles\.join\(', '\) : 'none'/, 'roles that are not a list do not throw');
+});
+
+test('Add rule is held until the new backing rule passes the playbook checks', () => {
+  assert.ok(playbookProblems({ backingRules: [{ when: 'screen', roles: ['product'] }] }).length, 'one role is not a valid rule');
+  assert.deepEqual(playbookProblems({ backingRules: [{ when: 'screen', roles: ['product', 'engineering'] }] }), []);
+  const pb = src('js/settings/playbook.js');
+  const twenty = Array.from({ length: 20 }, (_, i) => ({ id: `rule-${i}`, when: 'screen', roles: ['product', 'engineering'] }));
+  assert.ok(playbookProblems({ backingRules: [...twenty, twenty[0]] }).length, 'a 21st rule is too many');
+  assert.match(pb, /const ruleValid = \(\) => !playbookProblems\(\{ backingRules: \[\.\.\.rules, newRule\(\)\] \}\)\.length;/, 'the same checks on the list it would save, not a copy of them');
+  assert.match(pb, /held\(h\('button\.btn\.sm', \{ type: 'button', data: \{ k: 'pb-rule-add' \}, onclick: addRule \}, 'Add rule'\), \{ ready: ruleValid,/);
 });
 
 test('a check and the Playbook both block: fixing one leaves the other, fixing both frees the save', () => {

@@ -338,7 +338,10 @@ export function problems(base, draft, context = {}) {
  */
 export function playbookProblems(playbook) {
   const val = validatePlaybook(playbook ?? {});
-  const field = (path) => String(path).replace(/\[.*$/, '').split('.').slice(0, 2).join('.');
+  // Custom checklist items have no inputs of their own: they are shown, and fixed, with the decision checklists.
+  const shownAt = { 'playbook.checklistDefs': 'playbook.checklists' };
+  const part = (path) => String(path).replace(/\[.*$/, '').split('.').slice(0, 2).join('.');
+  const field = (path) => shownAt[part(path)] ?? part(path);
   return [...new Map(val.errors.map((e) => [e.msg, { field: field(e.path), text: e.msg }])).values()];
 }
 
