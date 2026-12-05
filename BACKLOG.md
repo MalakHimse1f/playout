@@ -31,8 +31,7 @@ Open work on the Playout web app.
 | [PL-052](work/PL-052/) | Decide on a phone | UI refactor | Open |
 | [PL-053](work/PL-053/) | Layout on a phone | UI refactor | Open |
 | [PL-055](work/PL-055/) | Use Playout from an iPhone at home, away and offline | Enhancement | Open |
-| [PL-106](work/PL-106/) | A decision answered in its backlog file still blocks the Spec gate | Bug | In progress |
-| [PL-107](work/PL-107/) | Playout never writes the read-only copy of a question it answers | Bug | Open |
+| [PL-107](work/PL-107/) | Playout never writes the read-only copy of a question it answers | Bug | In progress |
 | [PL-108](work/PL-108/) | Linked backlog questions lose focus and order on refresh | Bug | Open |
 | [PL-109](work/PL-109/) | Nothing links a feature decision to a backlog question | Bug | Open |
 | [PL-114](work/PL-114/) | Mac path warning covers only the new feature brief | Bug | In progress |
@@ -86,3 +85,4 @@ Open work on the Playout web app.
 | [PL-163](work/PL-163/) | Typed words can still be lost on a refresh | Bug | Open |
 | [PL-164](work/PL-164/) | Own-write tracking lacks tests for its edge cases | Bug | Open |
 | [PL-165](work/PL-165/) | Some Linux and lowercase machine paths stay in shared check commands | Bug | Open |
+| [PL-166](work/PL-166/) | Two features linking one backlog question both count it as answered | Bug | Open |

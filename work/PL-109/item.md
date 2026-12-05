@@ -18,3 +18,5 @@ Scenario: Matching question is linked not copied
   When Decide drafts the same question
   Then the feature decision is linked to that D-NN file
 ```
+
+Also (PL-106, 2026-12-05): a link with authority backlog now needs `options: { "<letter>": "<option id>" }` mapping the D-NN file's letters to the feature's options; links this item creates must write that map, or every answer shows the "maps no option" conflict.
