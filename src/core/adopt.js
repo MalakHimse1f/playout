@@ -474,3 +474,23 @@ export function lineDiff(before, after) {
     ...a.slice(a.length - end, a.length - end + 3).map((text) => ({ op: ' ', text })),
   ];
 }
+
+// ---------- after Undo ----------
+
+const shellWord = (p) => (/^[\w./@+-]+$/.test(p) ? p : `'${p.replace(/'/g, `'\\''`)}'`);
+
+/**
+ * After Undo, what to say about each recovery commit: it stays in Git, and the commands that drop it. `latest` works
+ * while it is still the folder's latest commit and keeps every file as it is now (it unstages, it changes no file);
+ * `later` records the Undo as a new commit of only those files. `git revert` refuses here, because Undo already put
+ * the files back. Playout runs none of these.
+ */
+export function recoveryCommitNote(commits = []) {
+  return commits.filter((c) => c.sha).map((c) => ({
+    label: c.label,
+    sha: c.sha,
+    words: `The recovery commit ${c.sha.slice(0, 7)} in "${c.label}" is still in Git. Git shows the adopted files as deleted or changed compared with it.`,
+    latest: 'git reset HEAD~1',
+    later: `git commit -m "Undo adopting into Playout" -- ${(c.files ?? []).map(shellWord).join(' ')}`,
+  }));
+}

@@ -37,7 +37,7 @@
 .ad-sec { background: var(--paper); border: 1px solid var(--bd); border-radius: var(--r-l); box-shadow: var(--sh-card); overflow: hidden; }
 .ad-sec > .dz-h { width: 100%; min-height: 40px; padding: 0 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: var(--fs-s); font-weight: 600; }
 .ad-sec > .dz-h em { font-style: normal; font-weight: 400; color: var(--t3); margin-left: 4px; }
-.ad-sec .dz-in { border-top: 1px solid var(--hair); }
+.ad-sec .dz-in { border-top: 1px solid var(--hair); padding: 0; } /* the rows reach the edge: no empty band under the last one */
 
 /* the import question, asked on its own */
 .ad-ask { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 16px; animation: rise .6s var(--glide) backwards; }
@@ -63,6 +63,10 @@
 .ad-warn { font-size: var(--fs-s); padding: 8px 10px; border: 1px solid var(--ink); border-radius: var(--r-m); }
 .ad-done { border-color: var(--ink); }
 .ad-done .card-f { flex-wrap: wrap; }
+.ad-undone { border-color: var(--ink); }
+.ad-note-b { display: flex; flex-direction: column; gap: 6px; }
+.ad-note-b + .ad-note-b { border-top: 1px solid var(--hair); padding-top: 10px; }
+.ad-cmd { display: block; padding: 8px 10px; border: 1px solid var(--hair); border-radius: var(--r-m); background: var(--f1); font: 400 11.5px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
 .ad-commit { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-top: 6px; padding: 12px; border: 1px dashed var(--bd); border-radius: var(--r-m); animation: rise .6s var(--glide) backwards; }
 
 /* the drawer: one file or item, over the page */

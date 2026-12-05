@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { appendRows, backlogSkeleton, itemKey, lightItem, lineDiff, planningKind, prefixFor, proposeAdoption, readPlanning, statusState, titleOf } from '../../src/core/adopt.js';
+import { appendRows, backlogSkeleton, itemKey, lightItem, lineDiff, planningKind, prefixFor, proposeAdoption, readPlanning, recoveryCommitNote, statusState, titleOf } from '../../src/core/adopt.js';
 import { isLightItem, parseBacklog } from '../../src/core/backlog.js';
 
 const isSource = (name) => /\.(?:js|ts|swift|py)$/.test(name);
@@ -134,4 +134,14 @@ test('appendRows keeps a file with no last line ending and refuses one it cannot
   assert.equal(appendRows('<<<<<<< HEAD\n', []), null);
   assert.equal(parseBacklog(appendRows(backlogSkeleton('X'), [{ id: 'XX-001', title: 'T', type: 'Bug', status: 'Queued' }])).rows.length, 1);
   assert.ok(isLightItem(lightItem('XX-001', { title: 'T', type: 'Bug', detail: '', sources: [{ label: 'a', rel: 'TODO', line: 1 }] })));
+});
+
+test('after Undo, a recovery commit is named with the Git commands that drop it; Playout runs none of them', () => {
+  const sha = 'a'.repeat(40);
+  const [note] = recoveryCommitNote([{ label: 'app', sha, files: ['.playout/playout.json', 'BACKLOG.md', 'work/HA-001/item.md', "notes/it's.md"] }, { label: 'API', sha: null, files: [] }]);
+  assert.equal(note.label, 'app');
+  assert.match(note.words, /^The recovery commit aaaaaaa in "app" is still in Git\. Git shows the adopted files as deleted or changed compared with it\./);
+  assert.equal(note.latest, 'git reset HEAD~1');
+  assert.equal(note.later, `git commit -m "Undo adopting into Playout" -- .playout/playout.json BACKLOG.md work/HA-001/item.md 'notes/it'\\''s.md'`);
+  assert.deepEqual(recoveryCommitNote([]), []);
 });

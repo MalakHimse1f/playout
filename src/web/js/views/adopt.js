@@ -4,11 +4,11 @@
 // Desktop and phone open the same page on the same proposal: every answer is saved on the Mac by revision, and each
 // screen repaints when the other answers. At phone width each file or item opens in a drawer and sections collapse.
 
-import { STATE_WORDS } from '/core/adopt.js';
+import { STATE_WORDS, recoveryCommitNote } from '/core/adopt.js';
 import { events, request } from '../api.js';
 import { seatControl, skeleton, stateBlock, topBar } from '../chrome.js';
 import { disclosure } from '../controls.js';
-import { clear, h, icon, plural, relTime, shortDir, toast } from '../ui.js';
+import { clear, dialog, h, icon, plural, relTime, shortDir, toast } from '../ui.js';
 
 const KIND = { create: 'Created', move: 'Moved', rewrite: 'Rewritten' };
 const ANSWERS = [['accept', 'Accept'], ['decline', 'Decline'], ['postpone', 'Postpone']];
@@ -172,6 +172,8 @@ export function mountAdopt(root, { id }, { navigate }) {
     h('div.acts', h('button.btn', { type: 'button', onclick: (e) => send('again', { what: 'read' }, e.currentTarget) }, icon('replay'), 'Read again'))));
 
     if (live) parts.push(doneCard(d, live));
+    const notes = last?.undone ? recoveryCommitNote(last.commits) : [];
+    if (notes.length) parts.push(undoneCard(notes));
     if (d.open) {
       parts.push(settingsCard(d, Boolean(live)));
       parts.push(h('section.card.soft.ad-card',
@@ -264,10 +266,31 @@ export function mountAdopt(root, { id }, { navigate }) {
         d.project ? h('button.btn.sm.pri', { type: 'button', onclick: () => navigate(`/p/${encodeURIComponent(d.project.id)}`) }, 'Open project') : null,
         postponed ? h('button.btn.sm', { type: 'button', onclick: (e) => send('again', { what: 'postponed' }, e.currentTarget) }, 'Review postponed') : null,
         h('button.btn.sm', { type: 'button', onclick: (e) => send('again', { what: 'import' }, e.currentTarget) }, d.import.answer === 'no' || !imported ? 'Import items later' : 'Import more items')),
-      d.rounds.some((r) => !r.undone && r.made.length) ? h('button.btn.sm', { type: 'button', onclick: async (e) => {
-        const v = await send('undo', {}, e.currentTarget);
-        if (v) toast(v.kept?.length ? `Undone, except ${plural(v.kept.length, 'file')} changed since, kept as they are.` : 'Undone. Every folder is as it was.', { quiet: true, ms: 6000 });
-      } }, icon('replay'), 'Undo all') : null));
+      d.rounds.some((r) => !r.undone && r.made.length) ? h('button.btn.sm', { type: 'button', onclick: (e) => undoAll(e.currentTarget) }, icon('replay'), 'Undo all') : null));
+  }
+
+  // Undo asks first. Cancel, Escape or a tap outside leave every folder as it is.
+  async function undoAll(button) {
+    const sure = await dialog({
+      title: 'Put every folder back as it was?',
+      body: h('p.ad-note', 'Files Playout created are removed, and moved or changed files are put back. A file changed since is kept as it is.'),
+      actions: [{ label: 'Cancel' }, { label: 'Undo all', primary: true, on: () => true }],
+    });
+    if (sure !== true) return;
+    const v = await send('undo', {}, button);
+    if (v) toast(v.kept?.length ? `Undone, except ${plural(v.kept.length, 'file')} changed since, kept as they are.` : 'Undone. Every folder is as it was.', { quiet: true, ms: 6000 });
+  }
+
+  // After Undo: a recovery commit stays in Git. Say so, and how to drop it; Playout runs no Git command for this.
+  function undoneCard(notes) {
+    const cmd = (text) => h('code.ad-cmd', text);
+    return h('section.card.ad-card.ad-undone.rise',
+      h('div.card-h', h('span', 'Undone'), h('span.card-m', 'The recovery commit stays')),
+      h('div.ad-sum-b', notes.map((n) => h('div.ad-note-b',
+        h('p', n.words),
+        h('p.ad-k', `To drop it, run one of these in "${n.label}". Playout runs no Git command for this.`),
+        h('p.ad-k', 'If it is still the latest commit there (every file stays as it is now):'), cmd(n.latest),
+        h('p.ad-k', 'If commits came after it (this records the Undo as a new commit of only these files):'), cmd(n.later)))));
   }
 
   return () => { closeDrawer(); cleanups.forEach((fn) => fn()); };

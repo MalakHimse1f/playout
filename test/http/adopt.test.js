@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 
 import { isLightItem, parseBacklog } from '../../src/core/backlog.js';
-import { itemKey } from '../../src/core/adopt.js';
+import { itemKey, recoveryCommitNote } from '../../src/core/adopt.js';
 import { adoptHttpPackage } from '../../src/server/adopt.js';
 import { tempDir, write } from '../server/helpers.js';
 import { call, listen, serve } from './helpers.test.js';
@@ -163,6 +163,22 @@ test('Preview, select, deduplicate; imported items start fresh; everything else 
   assert.deepEqual(Object.keys(snapshot(app)).filter((r) => !r.startsWith('.git')).sort(), Object.keys(before.app).filter((r) => !r.startsWith('.git')).sort());
   assert.equal(undone.project, null);
   assert.equal((await call(server, 'GET', '/api/projects')).json.length, 0, 'the project is no longer registered');
+
+  // The recovery commit stays in Git after Undo, and the result says so with the commands that drop it. Playout runs
+  // none of them; here each is run on a copy to show it leaves Git clean.
+  assert.equal(git(app, 'rev-parse', 'HEAD').trim(), committed.commits[0].sha, 'Undo makes and removes no commit');
+  const [note] = recoveryCommitNote(undone.rounds.at(-1).commits);
+  assert.equal(note.sha, committed.commits[0].sha);
+  assert.ok(status(app).trim(), 'Git shows the adopted files as deleted compared with the commit');
+  for (const [which, extra] of [['latest', []], ['later', [['commit', '-q', '--allow-empty', '-m', 'after']]]]) {
+    const copy = `${app}-${which}`;
+    fs.cpSync(app, copy, { recursive: true });
+    for (const args of extra) git(copy, ...args);
+    const args = note[which].replace(/^git /, '').match(/"[^"]*"|'[^']*'|\S+/g).map((a) => a.replace(/^["']|["']$/g, ''));
+    git(copy, ...args);
+    assert.equal(status(copy), '', `${note[which]} leaves Git clean`);
+    for (const [rel, hash] of Object.entries(before.app)) if (!rel.startsWith('.git')) assert.equal(snapshot(copy)[rel], hash, rel);
+  }
 });
 
 test('Accept some: postponed changes are offered again later; declined ones are not made', async (t) => {
