@@ -5,7 +5,7 @@ Find out what the feature will be built with, and say how each line is known. La
 ## You are given
 - `PROJECT.md`, the team rules and `playout.json` of the project.
 - The brief.
-- `kit`: the selected component kit. Each entry maps a wireframe node to what it is usually built with.
+- `kit`: the selected component kit. Each entry maps a wireframe node to what it is usually built with. It is empty when the project's kit builds for none of the feature's targets, for example a SwiftUI kit for a web-only feature.
 - `wire catalog node names`: the allowed standard node names. Use each at most once.
 - `Existing screen pose keys` (when provided): the exact keys allowed in `existing_screens[].poses`. Each contains the target and the state separated by `/`.
 - `Project profile (pinned revision)` (optional): when the project has a published profile revision, its stack, design system, navigation, conventions, risk areas, component catalog, footing line, and revision digest.
@@ -22,10 +22,10 @@ Find out what the feature will be built with, and say how each line is known. La
 3. The design system, if there is one: its package, its tokens, its component list and previews.
 4. The app's root navigation, and two existing screens most like the feature in the brief.
 
-**When no project profile is given and `repo` is `null`.** Read nothing. Take the stack from PROJECT.md (footing `stated`) and the components from `kit` (footing `assumed`).
+**When no project profile is given and `repo` is `null`.** Read nothing. Take the stack from PROJECT.md (footing `stated`) and the components from `kit` (footing `assumed`). When `kit` is empty, assume the components from the usual controls of the feature's targets (for the web, HTML elements), never from another platform's kit or framework.
 
 ## Output (shape `ground`)
-- `footing_line`: one sentence that opens every later output. With a repository that has components of its own: "Components read from <repo name> on <today>." With a repository that has none yet (a new app): "<repo name> read on <today>. It has no components yet: they are assumed from <stack> defaults." Without a repository: "No repository was read. Components are assumed from <stack> defaults."
+- `footing_line`: one sentence that opens every later output. With a repository that has components of its own: "Components read from <repo name> on <today>." With a repository that has none yet (a new app): "<repo name> read on <today>. It has no components yet: they are assumed from <stack> defaults." Without a repository: "No repository was read. Components are assumed from <stack> defaults." `<stack>` is what builds the feature's targets: a web-only feature in a SwiftUI app says web defaults, not SwiftUI.
 - `stack`: one line per fact that changes what can be drawn or built: platforms and oldest OS versions, UI framework, navigation, storage if PROJECT.md states it, design system. Not a dependency dump.
 - `navigation`: how the app moves between its top-level places today, and what those places are. For a new app, the pattern the platform expects for the brief's size.
 - `catalog`: retain every selected `kit` entry. When a repository supplies its own component, name it in `built_with`, cite where it is used, and set `kind` and `footing` accordingly. With no selected kit, map the existing controls that matter to this brief onto the standard wireframe node names, such as `list`, `row`, `field`, `button`, `sheet` or `nav-item`. Leave unmatched controls to later stages as assumptions.

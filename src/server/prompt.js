@@ -9,7 +9,8 @@ import { deviceKitsFor, kitMetadata, resolveKit, resolvedCatalog } from './compo
 import { componentLine, components, libraryKit, screenComponents } from '../core/library.js';
 import { WIRE_CATALOG_NODES } from '../core/shapes.js';
 import { kitLabel } from '../core/kit-checks.js';
-import { arrangedWire } from '../core/layout-studio.js';
+import { arrangedWire, servesTargets } from '../core/layout-studio.js';
+import { targetStates } from '../core/record.js';
 import { OPTION_SIZES, OPTION_WEIGHTS, isAgentTime } from '../core/sizing.js';
 import { conceptOf, CONCEPT_DEPTHS } from '../core/concept.js';
 import { deviceName, featureTargets, projectTargets } from '../core/targets.js';
@@ -30,12 +31,21 @@ export const wiresShape = { 'start?': ['ref', 'DecisionStart'], wires: [{ option
 
 // ---------- kits ----------
 
-/** The entries of the project's component kit: what `ground` is given, and has to keep. */
-export const kitCatalog = (project, record) => resolvedCatalog(resolveKit(project, record));
+/** The targets a feature ships to: which kit and profile components can describe it. */
+export const shipsTo = (project, record) => [...new Set(targetStates(record, project.settings).map(({ target }) => target))];
+
+/** The project's kit when it builds for a target of the feature. A web-only feature in a SwiftUI project has none. */
+export const featureKit = (project, record) => {
+  const resolved = resolveKit(project, record);
+  return servesTargets(resolved?.kit?.platform, shipsTo(project, record)) ? resolved : null;
+};
+
+/** The entries of the feature's component kit: what `ground` is given, and has to keep. */
+export const kitCatalog = (project, record) => resolvedCatalog(featureKit(project, record));
 
 /** The component library agents draw from, with each pattern's name in the project's kit when it has one. */
 export function libraryBlock(project, record) {
-  const selected = libraryKit(resolveKit(project, record));
+  const selected = libraryKit(featureKit(project, record));
   return block('component library', components.map(({ id, title, node, description, names }) => ({
     id, title, description, ...(node ? { node } : {}), ...(selected && names[selected] ? { name: names[selected] } : {}),
   })));
@@ -47,7 +57,7 @@ export function catalogFor(project, record) {
   const grounded = record.stage.ground?.catalog;
   const source = record.kitGround ?? record.kitWork;
   if (grounded && (!source || source.digest === resolved?.digest)) return grounded;
-  return resolvedCatalog(resolved);
+  return kitCatalog(project, record);
 }
 
 /** Size class and platform rules, from the device kit, of each state the feature ships to. */
@@ -554,7 +564,7 @@ export async function buildPrompt(stageName, { project, record, extra = {}, core
   const draws = DRAWING.includes(stageName) && !extra.noWires;
   const system = [guide('STEERING.md'), guide(`stages/${stageName}.md`), draws ? guide('wire.md') : null];
   const shape = core.describe(extra.wiresFor ? wiresShape : core.stageShape(stageName));
-  const resolved = record ? resolveKit(project, record) : null;
+  const resolved = record ? featureKit(project, record) : null;
   const kit = resolved ? block('Component kit revision', {
     ...kitMetadata(resolved), label: kitLabel(resolved),
     ...(resolved.status === 'built-in' ? {} : { catalog: resolvedCatalog(resolved), facts: resolved.kit.facts, minimum: resolved.kit.minimum }),

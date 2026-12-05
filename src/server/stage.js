@@ -1,6 +1,6 @@
 // Runs one agent stage: prompt, agent, JSON out of the reply, checks, one repair call, save.
 import { canonicalValue, collectUsedProfileEntries, profileRefFor, projectProfileToGround } from '../core/profile.js';
-import { resolveProfileForPrompt } from './profile-http.js';
+import { profileForFeature, resolveProfileForPrompt } from './profile-http.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -8,7 +8,7 @@ import { settingsForSlice } from '../core/record.js';
 import { STAGES } from '../core/shapes.js';
 import { agentRoute, canBrowse, canReadCode, discoveryOf, stageRoute, webReference } from '../core/discovery.js';
 import { conceptOf } from '../core/concept.js';
-import { buildPrompt, catalogFor, editsPrompt, kitCatalog, loadCore, RESEARCH_MODE, repairPrompt, wiresShape } from './prompt.js';
+import { buildPrompt, catalogFor, editsPrompt, featureKit, kitCatalog, loadCore, RESEARCH_MODE, repairPrompt, wiresShape } from './prompt.js';
 import { kitMetadata, resolveKit } from './component-kits.js';
 import { addMetric, localFeatureDir, playoutHome, readProject, readRecord, recordRevision, saveRecord } from './store.js';
 import { workspace } from './folders.js';
@@ -509,7 +509,7 @@ export async function runStage(ctx, stageName) {
         }
         let output = value;
         if (stageName === 'ground' && profile) {
-          const grounded = projectProfileToGround(profile);
+          const grounded = projectProfileToGround(profileForFeature(profile, ctx.project, given));
           const merge = (agentRows, profileRows, key) => {
             const rows = new Map(agentRows.map((row) => [row[key], row]));
             for (const row of profileRows) rows.set(row[key], row);
@@ -532,7 +532,8 @@ export async function runStage(ctx, stageName) {
           changed.record.profileRef = profileRefFor(profile, collectUsedProfileEntries(changed.record, profile).used);
         }
         changed.record.kitWork = kitMetadata(resolved);
-        if (stageName === 'ground') changed.record.kitGround = kitMetadata(resolved);
+        // `fits: false` when the kit builds for none of the feature's targets: what ground found then limits no later drawing
+        if (stageName === 'ground') changed.record.kitGround = resolved && !featureKit(ctx.project, given) ? { ...kitMetadata(resolved), fits: false } : kitMetadata(resolved);
         if (changed.record.kitWork) changed.log.args.kit = changed.record.kitWork;
         return changed;
       });
