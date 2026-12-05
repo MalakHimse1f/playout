@@ -144,6 +144,23 @@ export function write(settings, path, value) {
   } else parents.at(-1)[leaf] = clone(value);
 }
 
+/**
+ * "checks.folders" after the code folders were edited: a folder that kept its path but got a new label keeps its
+ * check commands under the new label. The same object when nothing moved.
+ */
+export function followRenames(before, after, byFolder) {
+  if (!byFolder) return byFolder;
+  let out = byFolder;
+  for (const f of after) {
+    const was = f.path && before.find((b) => b.path === f.path);
+    if (!was || was.label === f.label || !byFolder[was.label] || f.label in byFolder) continue;
+    if (out === byFolder) out = { ...byFolder };
+    out[f.label] = byFolder[was.label];
+    delete out[was.label];
+  }
+  return out;
+}
+
 // ---------- the fields, with how they read ----------
 
 const list = (items) => (items?.length ? items.join(', ') : 'None');

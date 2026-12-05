@@ -2,12 +2,14 @@
 // folder always had; another folder has its own under "checks.folders". A build runs the checks of every folder it
 // changed, and a changed folder with no check reads as not covered.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 
 import { runBuild } from '../../src/server/build.js';
 import { runPipeline } from '../../src/server/pipeline.js';
+import { changedLabels, folderPrints } from '../../src/server/checks.js';
 import { runChecks } from '../../src/server/review.js';
 import { localFeatureDir } from '../../src/server/store.js';
 import { makeFeature, outputs, readOut, reply, tempDir, write } from './helpers.js';
@@ -59,11 +61,12 @@ test('a build runs the checks of the folders it changed, and names a changed fol
   assert.match(agent.calls.find((c) => c.stage === 'build').prompt, /"API": node where\.mjs\n"Web": node where\.mjs/, 'the builder is told the other folders\' checks');
   assert.deepEqual(result.uncovered, ['Docs']);
 
-  // Playout ran the API's check in the API folder; the web app was not changed, so its check did not run.
+  // Playout ran the API's check in the API folder; the agent's own first-folder checks passed, so those did not
+  // run again, and the web app was not changed, so its check did not run.
   const [last] = JSON.parse(readOut(open(), 'out/builds.json')).slice(-1);
   assert.equal(last.checks_run_by, 'Playout');
-  assert.deepEqual(where(last.checks[0]), [['iOS app', 'test', true], ['API', 'test', true]]);
-  assert.equal(ranIn(last.checks[0][1]), fs.realpathSync(api));
+  assert.deepEqual(where(last.checks[0]), [['API', 'test', true]]);
+  assert.equal(ranIn(last.checks[0][0]), fs.realpathSync(api));
   assert.deepEqual(last.uncovered, ['Docs']);
   assert.ok(events.some((e) => e.check?.folder === 'API' && e.check.state === 'passed' && /Tests in API passed/.test(e.text)));
   assert.ok(events.some((e) => /Docs changed, and no check covers it/.test(e.text ?? '')));
@@ -86,4 +89,37 @@ test('a project with one folder runs its checks as before: no folder named, noth
   assert.equal(fs.existsSync(path.join(localFeatureDir(ctx.projectDir, ctx.featureId), 'out', 'changed-folders.json')), false);
   const review = await runChecks(feature.open());
   assert.deepEqual(review.checks.map((c) => [c.name, c.ok, 'folder' in c]), [['test', true, false]]);
+});
+
+test('a git folder reads as changed after an edit, a second edit of a changed file, and a commit; a folder outside git past the cap always does', async (t) => {
+  const app = tempDir(t, 'playout-app-');
+  const api = tempDir(t, 'playout-api-');
+  const git = (...args) => execFileSync('git', args, { cwd: app, stdio: 'ignore' });
+  write(app, { 'notes.txt': 'notes\n' });
+  git('init', '-q', '-b', 'main');
+  git('-c', 'user.name=Sam', '-c', 'user.email=sam@example.com', 'add', '--all');
+  git('-c', 'user.name=Sam', '-c', 'user.email=sam@example.com', 'commit', '-q', '-m', 'first');
+  write(api, { 'a.js': '1', 'b.js': '2' });
+  const project = { settings: {}, folders: [{ label: 'App', dir: app }, { label: 'API', dir: api }] };
+  const notes = path.join(app, 'notes.txt');
+  const changes = async (step, options) => {
+    const before = await folderPrints(project, options);
+    step();
+    return changedLabels(before, await folderPrints(project, options));
+  };
+
+  const now = await folderPrints(project);
+  assert.match(now.App, /^git /, 'a git folder is read from git');
+  assert.match(now.API, /^files\n/, 'a folder outside git is walked');
+  assert.deepEqual(await changes(() => {}), [], 'nothing changed');
+  assert.deepEqual(await changes(() => fs.writeFileSync(notes, 'notes, edited\n')), ['App'], 'an edit');
+  assert.deepEqual(await changes(() => {
+    fs.writeFileSync(notes, 'notes, EDITED\n');
+    fs.utimesSync(notes, new Date(), new Date(Date.now() + 5000));
+  }), ['App'], 'the same size again, of a file already changed');
+  assert.deepEqual(await changes(() => git('-c', 'user.name=Sam', '-c', 'user.email=sam@example.com', 'commit', '-q', '-am', 'second')), ['App'], 'a commit');
+  assert.deepEqual(await changes(() => fs.writeFileSync(path.join(api, 'c.js'), '3')), ['API'], 'a new file outside git');
+  const capped = await folderPrints(project, { cap: 2 });
+  assert.equal(capped.API, null, 'past the cap the folder is not walked to the end');
+  assert.deepEqual(await changes(() => {}, { cap: 2 }), ['API'], 'and it counts as changed');
 });

@@ -1,11 +1,12 @@
 // Runs only the commands configured by the project owner.
+import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
 import { CHECK_TIMEOUT_MS, runCommand } from './command.js';
 import { folders, writeScreensManifest } from './shots.js';
 import { now } from './stage.js';
-import { addMetric, foldersFound, localFeatureDir, readJson, repoFiles, writeJson } from './store.js';
+import { addMetric, foldersFound, localFeatureDir, readJson, writeJson } from './store.js';
 import { workDir } from './folders.js';
 
 const LABELS = { build: 'Build', test: 'Tests', screens: 'Screenshots' };
@@ -44,33 +45,98 @@ export function folderChecks(project) {
 
 const covered = (f) => Object.values(f.commands).some(Boolean);
 
+const GIT_TIMEOUT_MS = 30_000;
+/** Past this many files a folder outside git is not walked to the end: it counts as changed. */
+export const WALK_CAP = 20_000;
+const SKIPPED = new Set(['node_modules', 'build', 'DerivedData', 'dist', 'target', 'Pods', 'vendor', 'xcuserdata']);
+
+const git = (cwd, args) => new Promise((resolve, reject) => {
+  execFile('git', ['--no-optional-locks', '-c', 'core.quotepath=false', ...args], {
+    cwd, timeout: GIT_TIMEOUT_MS, maxBuffer: 256 * 1024 * 1024, windowsHide: true, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_INDEX_FILE: undefined },
+  }, (error, stdout) => (error ? reject(error) : resolve(String(stdout))));
+});
+
+const stamp = async (file) => {
+  const stat = await fs.promises.stat(file).catch(() => null);
+  return stat ? `${stat.size}:${stat.mtimeMs}` : 'gone';
+};
+
 /**
- * What each file of every folder looks like now (size and time), to tell later which folders a build changed.
- * A folder inside another one counts for itself only. Null with one folder: then nothing needs telling apart.
+ * A git folder: the tree HEAD has for it, and git's list of its changed files with their size and time. Only the
+ * files git already sees as changed are looked at, so a big repository costs what its changes cost. Null when the
+ * folder is not under git, or git did not answer in time.
+ */
+async function gitPrint(dir, nested) {
+  try {
+    const [top, tree, status] = await Promise.all([
+      git(dir, ['rev-parse', '--show-toplevel']).then((s) => s.trim()),
+      git(dir, ['rev-parse', 'HEAD:./']).then((s) => s.trim(), () => 'no commit'),
+      git(dir, ['status', '--porcelain', '-z', '--untracked-files=all', '--', '.']),
+    ]);
+    const entries = [];
+    const parts = status.split('\0');
+    for (let i = 0; i < parts.length; i++) {
+      const entry = parts[i];
+      if (!entry) continue;
+      const file = entry.slice(3);
+      if (/^[RC]/.test(entry)) i++; // a rename or copy names where it came from next
+      if (nested.some((n) => path.join(top, file).startsWith(n))) continue;
+      entries.push(`${entry.slice(0, 2)} ${file} ${await stamp(path.join(top, file))}`);
+    }
+    return `git ${tree}\n${entries.sort().join('\n')}`;
+  } catch {
+    return null;
+  }
+}
+
+/** A folder outside git: every file's size and time, walked without blocking. Null past WALK_CAP files. */
+async function walkPrint(dir, nested, cap) {
+  const lines = [];
+  const walk = async (folder) => {
+    const entries = await fs.promises.readdir(folder, { withFileTypes: true }).catch(() => []);
+    for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+      const full = path.join(folder, entry.name);
+      if (entry.isDirectory()) {
+        if (!entry.name.startsWith('.') && !SKIPPED.has(entry.name) && !nested.some((n) => full + path.sep === n)) {
+          if (!(await walk(full))) return false;
+        }
+      } else if (entry.isFile() && entry.name !== '.DS_Store') {
+        if (lines.length >= cap) return false;
+        lines.push(`${path.relative(dir, full)} ${await stamp(full)}`);
+      }
+    }
+    return true;
+  };
+  return (await walk(dir)) ? `files\n${lines.join('\n')}` : null;
+}
+
+/**
+ * A short print of each folder now, to tell later which folders a build changed: from git where the folder is
+ * under git, else from its files' sizes and times. A folder inside another one counts for itself only. A null
+ * print (too many files outside git) always counts as changed. Null with one folder: nothing needs telling apart.
  * ponytail: size and modified time, not contents; hash the files if an edit that keeps both ever goes unseen.
  */
-export function folderPrints(project) {
+export async function folderPrints(project, { cap = WALK_CAP } = {}) {
   const found = foldersFound(project);
   if (found.length < 2) return null;
   const within = (dir, parent) => { const rel = path.relative(parent, dir); return rel && !rel.startsWith('..') && !path.isAbsolute(rel); };
-  return Object.fromEntries(found.map((f) => {
-    const nested = found.filter((o) => within(o.dir, f.dir)).map((o) => path.relative(f.dir, o.dir).split(path.sep).join('/') + '/');
-    const prints = {};
-    for (const file of repoFiles(f.dir)) {
-      if (nested.some((n) => file.startsWith(n))) continue;
-      const stat = fs.statSync(path.join(f.dir, file), { throwIfNoEntry: false });
-      if (stat) prints[file] = `${stat.size}:${stat.mtimeMs}`;
-    }
-    return [f.label, prints];
+  // Real paths, as git gives them (a temporary folder on a Mac is under a link).
+  const real = (dir) => { try { return fs.realpathSync.native(dir); } catch { return dir; } };
+  const prints = await Promise.all(found.map(async (f) => {
+    const dir = real(f.dir);
+    const nested = found.filter((o) => within(o.dir, f.dir)).map((o) => real(o.dir) + path.sep);
+    return [f.label, (await gitPrint(dir, nested)) ?? (await walkPrint(dir, nested, cap))];
   }));
+  return Object.fromEntries(prints);
 }
 
-/** The labels of the folders whose files differ from `before` (folderPrints), and notes them for the feature. */
-export function noteChanged(ctx, before) {
+/** The labels of the folders whose print in `after` differs from `before`. A null print always does. */
+export const changedLabels = (before, after) => Object.keys(after).filter((label) => after[label] === null || before[label] === null || after[label] !== before[label]);
+
+/** The labels of the folders whose print differs from `before` (folderPrints), and notes them for the feature. */
+export async function noteChanged(ctx, before, options) {
   if (!before) return [];
-  const after = folderPrints(ctx.project) ?? {};
-  const differ = (a = {}, b = {}) => Object.keys(a).length !== Object.keys(b).length || Object.entries(a).some(([k, v]) => b[k] !== v);
-  const labels = Object.keys(after).filter((label) => differ(before[label], after[label]));
+  const labels = changedLabels(before, (await folderPrints(ctx.project, options)) ?? {});
   if (labels.length) {
     const was = changedFolders(ctx) ?? [];
     writeJson(changedFile(ctx), [...was, ...labels.filter((l) => !was.includes(l))]);
@@ -84,10 +150,11 @@ const changedFile = (ctx) => path.join(localFeatureDir(ctx.projectDir, ctx.featu
 export const changedFolders = (ctx) => readJson(changedFile(ctx), null);
 
 /**
- * The folders whose checks run: the first folder's always, and another folder's when it changed. `changed` is
- * null when nobody noted what changed (a build outside Playout): then every folder's checks run.
+ * The folders whose checks run: the first folder's (unless `first` is false: its checks already passed), and
+ * another folder's when it changed. `changed` is null when nobody noted what changed (a build outside Playout):
+ * then every folder's checks run.
  */
-export const checkedFolders = (project, changed) => folderChecks(project).filter((f, i) => i === 0 || !changed || changed.includes(f.label));
+export const checkedFolders = (project, changed, { first = true } = {}) => folderChecks(project).filter((f, i) => (i === 0 ? first : !changed || changed.includes(f.label)));
 
 /** Changed folders that have no check: nothing proves the work there. */
 export const uncoveredFolders = (project, changed) => folderChecks(project).filter((f) => f.label && changed?.includes(f.label) && !covered(f)).map((f) => f.label);
@@ -100,10 +167,10 @@ export const otherChecked = (project, changed) => folderChecks(project).slice(1)
  * folder and in each changed folder that has them (`changed`: labels; by default what this feature's builds changed).
  * A result names its `folder` when the project has more than one.
  */
-export async function runProjectChecks(ctx, { stage = 'review', shots, changed = changedFolders(ctx) } = {}) {
+export async function runProjectChecks(ctx, { stage = 'review', shots, changed = changedFolders(ctx), first = true } = {}) {
   const { timeout_ms: timeoutMs = CHECK_TIMEOUT_MS } = ctx.project.settings.checks ?? {};
   const results = [];
-  for (const { label, dir, commands } of checkedFolders(ctx.project, changed)) {
+  for (const { label, dir, commands } of checkedFolders(ctx.project, changed, { first })) {
     const where = label ? { folder: label } : {};
     const send = (name, state, text, details = {}) => ctx.onEvent?.({
       type: 'check', stage, ...ctx.about, text: `${stage === 'build' ? 'Playout: ' : ''}${LABELS[name]}${label ? ` in ${label}` : ''}${text}`,

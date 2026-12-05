@@ -38,7 +38,7 @@ export function checksSection(ctx) {
       return { label, c, input, say: h('small.sx-under') };
     }));
     repaint(others, labels.length > 1 ? [
-      note(`The commands above run in ${labels[0]}. Another folder's commands run in that folder when a build changes it. A changed folder with none shows as not covered.`, 'folder'),
+      note(`The commands above are the first folder's, now ${labels[0]}: moving another folder to first place gives it these commands. Another folder's commands run in that folder when a build changes it. A changed folder with none shows as not covered.`, 'folder'),
       ...labels.slice(1).map((label) => row(label, 'Build and test commands for this folder.', ...otherFields.filter((f) => f.label === label).flatMap((f) => [f.input, f.say]))),
     ] : []);
   };

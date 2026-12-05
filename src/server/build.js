@@ -199,7 +199,7 @@ async function askBuild(ctx, ids, options) {
   const projectChecks = [build, test, screens, agentShots?.command].filter(Boolean);
   emit(call, 'stage-start', label, `${route.provider} ${route.model ?? ''} ${route.effort ?? ''}`.trim());
   // With several folders: which of them this call changed, whose checks then run (PL-029).
-  const before = folderPrints(ctx.project);
+  const before = await folderPrints(ctx.project);
   const ask = await askForShape(call, {
     label,
     route,
@@ -216,7 +216,7 @@ async function askBuild(ctx, ids, options) {
     repairTools: 'none',
     repairContext: false,
   });
-  return { started, ids, stage, call, label, ask, projectChecks, changed: noteChanged(ctx, before) };
+  return { started, ids, stage, call, label, ask, projectChecks, changed: await noteChanged(ctx, before) };
 }
 
 // Product questions, then the questions for an engineering record's owner.
@@ -261,7 +261,7 @@ function saveBuild(ctx, build, { fix, checks = [], failure } = {}) {
 function announceChecks(build, others = []) {
   emit(build.call, 'note', build.label, needsChecks(build)
     ? 'Playout is running the project checks after the agent reported a permission or sandbox restriction.'
-    : `Playout is running the project checks, with those of ${others.join(' and ')}, which this build changed.`);
+    : `Playout is running the checks of ${others.join(' and ')}, which this build changed.`);
 }
 
 const failureText = (failures) => failures.map(({ reason, output }) => [reason, output.trim().split('\n').slice(-3).join('\n')].filter(Boolean).join('\n')).join('\n');
@@ -275,13 +275,16 @@ export async function buildCall(ctx, ids, { verify, ...options }) {
   return saveBuild(ctx, build, { checks: [checks], failure: failureText(failedChecks(checks)) });
 }
 
+const ownChecksPassed = (build) => build.ask.value?.checks?.length > 0 && build.ask.value.checks.every((c) => c.ok);
+
 async function verifyBuild(ctx, build, route) {
   // The agent ran the first folder's checks; Playout runs another changed folder's itself.
   const others = closedLines(build.ask.value) ? otherChecked(ctx.project, build.changed) : [];
   if (!needsChecks(build) && !others.length) return saveBuild(ctx, build);
   announceChecks(build, others);
-  const run = () => runProjectChecks(build.call, { stage: 'build', shots: shotsFor(ctx, build.ids), changed: build.changed });
-  const first = await run();
+  // The first folder's checks again only when the agent did not report them all passed.
+  const run = (b, changed) => runProjectChecks(build.call, { stage: 'build', shots: shotsFor(ctx, build.ids), changed, first: needsChecks(b) || !ownChecksPassed(b) });
+  const first = await run(build, build.changed);
   const failures = failedChecks(first);
   if (!failures.length) return saveBuild(ctx, build, { checks: [first] });
   if (!first.some((c) => c.ok === false)) return saveBuild(ctx, build, { checks: [first], failure: failureText(failures) });
@@ -289,7 +292,7 @@ async function verifyBuild(ctx, build, route) {
   const fix = await askBuild(ctx, build.ids, { route: { ...route, ...ctx.routing.fix }, stage: 'fix', checkFailures: failures });
   stopIfAsked(ctx, 'build');
   emit(build.call, 'note', build.label, 'Playout is running the project checks again after one fix round.');
-  const after = await run();
+  const after = await run(fix, [...build.changed, ...fix.changed]);
   return saveBuild(ctx, build, { fix, checks: [first, after], failure: failureText(failedChecks(after)) });
 }
 

@@ -10,7 +10,7 @@ register(`data:text/javascript,${encodeURIComponent(hook)}`);
 globalThis.document ??= { addEventListener() {}, removeEventListener() {}, querySelector: () => null };
 globalThis.addEventListener ??= () => {};
 const { checkCommands, checkName, commandText, progressOf, uncoveredWords } = await import('../../src/web/js/backlog/progress.js');
-const { changes, clone, problems, write } = await import('../../src/web/js/settings/model.js');
+const { changes, clone, followRenames, problems, write } = await import('../../src/web/js/settings/model.js');
 
 const two = { folders: [{ label: 'iOS app', path: '.' }, { label: 'API', path: '../api' }], checks: { build: 'swift build', folders: { API: { test: 'npm test' } } } };
 
@@ -41,4 +41,12 @@ test('a folder\'s own commands are a change to save, are held to plain commands,
   write(draft, ['checks', 'folders', 'API', 'test'], undefined);
   write(draft, ['checks', 'folders', 'API', 'build'], undefined);
   assert.equal(draft.checks.folders, undefined, 'no folder with no command is kept');
+});
+
+test('a folder renamed in place keeps its check commands under its new label', () => {
+  const before = [{ label: 'iOS app', path: '.' }, { label: 'API', path: '../api' }];
+  const byFolder = { API: { test: 'npm test' } };
+  assert.deepEqual(followRenames(before, [{ label: 'iOS app', path: '.' }, { label: 'Server', path: '../api' }], byFolder), { Server: { test: 'npm test' } });
+  assert.equal(followRenames(before, before, byFolder), byFolder, 'nothing renamed, nothing moved');
+  assert.equal(followRenames(before, [{ label: 'iOS app', path: '.' }, { label: 'Server', path: '../other' }], byFolder), byFolder, 'another folder is not a rename');
 });
