@@ -225,9 +225,6 @@
 .ly-pn b { font-size: var(--fs-s); font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
 .ly-pn em { font: 500 var(--fs-2xs) var(--mono); font-style: normal; color: var(--t3); }
 .ly-pn .ft { margin-left: auto; }
-.ly-pi { display: flex; align-items: center; gap: 7px; min-width: 0; }
-.ly-pi code { font: 400 var(--fs-2xs) var(--mono); color: var(--t3); overflow-wrap: anywhere; min-width: 0; }
-.ly-pi .tag { margin-left: auto; }
 .ly-pb { font-size: 12px; line-height: 1.45; color: var(--t2); display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .ly-part:hover .ly-pb, .ly-part.lit .ly-pb, .ly-part.pinned .ly-pb { -webkit-line-clamp: unset; line-clamp: unset; }
 .ly-pa { font-size: var(--fs-xs); color: var(--t3); }
