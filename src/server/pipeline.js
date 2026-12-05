@@ -11,7 +11,7 @@ import { featureTargetStates } from '../core/targets.js';
 import { effectiveSteps } from '../core/record.js';
 import { modeFor, singleAutoStop } from '../core/single-slice.js';
 import { kitMetadata, kitReference, projectKitPins, resolveKit } from './component-kits.js';
-import { drawnFiles, drawPictures, drawStale, folders, pictureKeys, readWiresKey, wiresKey, writeScreensManifest } from './review.js';
+import { drawnKey, drawPictures, drawScreens, folders, wirePictures, writeScreensManifest } from './review.js';
 import { readSpecKit } from './prompt.js';
 import { restoreSpecKit, runSpecKit } from './speckit.js';
 import { RECORD_STAGES, actor, emit, openContext, routeFor, runStage, update, useCore } from './stage.js';
@@ -256,30 +256,6 @@ export async function runPipeline(ctx, { from, to, auto = false } = {}) {
   return result;
 }
 
-// wires.key: what the drawings were drawn from (wiresKey), then a line per file of the wires folder: its SHA-256, its
-// name and, for a picture, what that picture was drawn from (pictureKeys). `pick(name, sha)` says it for each file.
-function drawnKey(ctx, first = wiresKey(ctx), pick = null) {
-  const keys = pictureKeys(ctx);
-  pick ??= (rel) => keys.get(rel)?.pick;
-  const lines = [...filesUnder(folders(ctx).wires)].sort(([a], [b]) => a.localeCompare(b)).map(([rel, bytes]) => {
-    const sha = digest(bytes);
-    return [sha, rel, pick(rel, sha)].filter(Boolean).join(' ');
-  });
-  return `${[first, ...lines].join('\n')}\n`;
-}
-
-/**
- * Draws again only the given screens' pictures that are not current and notes them in wires.key. The rest stay as
- * they are with what they were drawn from, and the first line stays, so a full export still draws what is left.
- */
-async function drawScreens(ctx, screens) {
-  const keys = pictureKeys(ctx);
-  const done = await drawStale(ctx, [...keys].filter(([, k]) => screens.includes(k.screen)).map(([name]) => name));
-  if (!done.length) return;
-  const key = readWiresKey(ctx);
-  writeFileAtomic(path.join(folders(ctx).feature, 'wires.key'), drawnKey(ctx, key?.first ?? 'some drawn', (rel, d) => (done.includes(rel) ? keys.get(rel).pick : key?.files.get(rel)?.digest === d ? key.files.get(rel).pick : null)));
-}
-
 /** Every file under a folder with its bytes, by relative path: what an export may change. */
 function filesUnder(root) {
   const found = new Map();
@@ -344,9 +320,9 @@ function writeOrders(ctx, core) {
     if (bytes && digest(bytes) === sha) fs.rmSync(file(rel));
     delete owned[rel];
   }
-  const drawn = drawnFiles(ctx);
+  const { drawn, stale } = wirePictures(ctx);
   for (const order of record.stage.plan.orders) {
-    const text = core.renderOrder(record, project.settings, order.id, { drawn });
+    const text = core.renderOrder(record, project.settings, order.id, { drawn, stale });
     writeFileAtomic(file(`orders/${order.id}.md`), text);
     owned[`orders/${order.id}.md`] = digest(text);
   }
@@ -388,10 +364,7 @@ export async function exportOutputs(ctx, { pictures = true, screens = null } = {
     // With `screens` (a copy), only their pictures that are not current are drawn: other screens do not hold it up.
     const drawn = path.join(folders(ctx).feature, 'wires.key');
     if (screens) await drawScreens(ctx, screens);
-    else if (pictures !== 'stale' || !fs.existsSync(file('wires')) || readText(drawn) !== drawnKey(ctx)) {
-      fs.rmSync(drawn, { force: true });
-      if ((await drawPictures(ctx))?.ok) writeFileAtomic(drawn, drawnKey(ctx));
-    }
+    else if (pictures !== 'stale' || !fs.existsSync(file('wires')) || readText(drawn) !== drawnKey(ctx)) await drawPictures(ctx);
   }
   // After the pictures: an order links only the drawings this export has.
   writeOrders(ctx, core);

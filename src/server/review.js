@@ -21,7 +21,7 @@ import { buildPrompt } from './prompt.js';
 import { folders, shotStates, writeScreensManifest } from './shots.js';
 import { wireInput, wireName } from './sheets.js';
 import { actor, askForShape, emit, now, recordRun, routeFor, summary, update, useCore, useSheets } from './stage.js';
-import { foldersFound, isSource, readJson, readText, repoFiles, replaceFolder, writeJson } from './store.js';
+import { foldersFound, isSource, readJson, readText, repoFiles, replaceFolder, writeFileAtomic, writeJson } from './store.js';
 
 export { folders, runCommand, shotStates, writeScreensManifest };
 
@@ -58,52 +58,81 @@ export function pictureKeys(ctx) {
   return keys;
 }
 
-/**
- * wires.key, read: its first line (what all the drawings were drawn from) and, by file name, each file's SHA-256 and,
- * for a picture, what it was drawn from. Null when there is none.
- */
+// wires.key, on this Mac beside out/: its first line is wiresKey when every drawing was drawn from the layout as it is,
+// and anything else when some may not be (a copy drew a few, or some failed), so a full export draws them all again.
+// Then a line per file of the wires folder: its SHA-256, its name and, for a picture, what it was drawn from (pictureKeys).
+const keyFile = (ctx) => path.join(folders(ctx).feature, 'wires.key');
+export const SOME_DRAWN = 'some drawn';
+
+/** wires.key, read: its first line and, by file name, each file's SHA-256 and source hash. Null when there is none. */
 export function readWiresKey(ctx) {
-  const text = readText(path.join(folders(ctx).feature, 'wires.key'));
+  const text = readText(keyFile(ctx));
   if (!text) return null;
   const [first, ...rest] = text.split('\n');
   const files = new Map(rest.map((line) => line.match(/^(\S+) (\S+)(?: (\S+))?$/)).filter(Boolean).map(([, digest, name, pick]) => [name, { digest, pick }]));
   return { first, files };
 }
 
-/** The pictures in the wires folder that wires.key says are current: drawn from what the layout is now and not changed since. */
+/** wires.key as it would be written now. `pick(name, sha)` gives a file's source hash, or none. */
+export function drawnKey(ctx, first = wiresKey(ctx), pick = null) {
+  const keys = pictureKeys(ctx);
+  pick ??= (name) => keys.get(name)?.pick;
+  const { wires } = folders(ctx);
+  let names = [];
+  try { names = fs.readdirSync(wires, { withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name).sort((a, b) => a.localeCompare(b)); } catch { /* none */ }
+  const lines = names.map((name) => {
+    const digest = sha(fs.readFileSync(path.join(wires, name)));
+    return [digest, name, pick(name, digest)].filter(Boolean).join(' ');
+  });
+  return `${[first, ...lines].join('\n')}\n`;
+}
+
+/**
+ * The pictures in the wires folder that wires.key says are current: drawn from what the layout is now and not changed
+ * since. An older wires.key has no source hashes: its pictures count when its first line says the layout is the same.
+ */
 export function currentFiles(ctx, key = readWiresKey(ctx)) {
   const keys = pictureKeys(ctx);
+  const files = [...key?.files ?? []];
+  const older = key?.first === wiresKey(ctx) && !files.some(([, f]) => f.pick);
   const { wires } = folders(ctx);
-  return new Set([...key?.files ?? []].filter(([name, { digest, pick }]) => {
-    if (!pick || keys.get(name)?.pick !== pick) return false;
+  return new Set(files.filter(([name, { digest, pick }]) => {
+    if (!keys.has(name) || (pick ? keys.get(name).pick !== pick : !older)) return false;
     try { return sha(fs.readFileSync(path.join(wires, name))) === digest; } catch { return false; }
   }).map(([name]) => name));
 }
 
 /**
- * The wireframe pictures an order can link to, by file name: those that are current. With no wires.key (a clone where
- * nothing could draw, or a drawing that broke off), every picture in the wires folder.
+ * The pictures in the wires folder, by file name: `drawn`, those an order can link (the current ones), and `stale`,
+ * those there that are older than the layout. With no wires.key (a clone where nothing could draw) all are linked.
  */
-export function drawnFiles(ctx) {
+export function wirePictures(ctx) {
+  let names = [];
+  try { names = fs.readdirSync(folders(ctx).wires).filter((name) => name.includes('__') && name.endsWith('.png')); } catch { /* none */ }
   const key = readWiresKey(ctx);
-  if (key) return currentFiles(ctx, key);
-  try { return new Set(fs.readdirSync(folders(ctx).wires).filter((name) => name.includes('__') && name.endsWith('.png'))); } catch { return new Set(); }
+  if (!key) return { drawn: new Set(names), stale: new Set() };
+  const drawn = currentFiles(ctx, key);
+  return { drawn, stale: new Set(names.filter((name) => !drawn.has(name))) };
 }
 
 /**
- * Draws the pictures named that are not current, in place, and leaves every other picture as it is. A contact sheet
- * of a state drawn again is removed, as is a picture that failed. Returns the names drawn.
+ * Draws the given screens' pictures that are not current, in place, and leaves every other picture as it is. A contact
+ * sheet of a state drawn again is removed, as is a picture that failed. wires.key then keeps every other picture's
+ * source hash, and its first line says some were drawn alone, so the next full export draws all and the sheets again.
  */
-export async function drawStale(ctx, names) {
+export async function drawScreens(ctx, screens) {
   const { layout, options } = drawing(ctx);
-  const current = currentFiles(ctx);
-  const only = names.filter((name) => !current.has(name));
-  if (!layout || !only.length) return [];
+  const keys = pictureKeys(ctx);
+  const key = readWiresKey(ctx);
+  const current = currentFiles(ctx, key);
+  const only = [...keys].filter(([name, k]) => screens.includes(k.screen) && !current.has(name)).map(([name]) => name);
+  if (!layout || !only.length) return;
   const { out, wires } = folders(ctx);
   fs.mkdirSync(wires, { recursive: true });
   const next = fs.mkdtempSync(path.join(out, '.wires-'));
+  let drawn = [];
   try {
-    const drawn = await (await useSheets(ctx)).renderWires(layout, { outDir: next, only, ...options });
+    drawn = await (await useSheets(ctx)).renderWires(layout, { outDir: next, only, ...options });
     for (const d of drawn) {
       const name = path.basename(d.file);
       if (d.ok) fs.renameSync(d.file, path.join(wires, name));
@@ -112,23 +141,26 @@ export async function drawStale(ctx, names) {
     }
     const failed = drawn.filter((d) => !d.ok);
     if (failed.length) emit(ctx, 'note', 'wires', `pictures are incomplete: ${failed.length} of ${drawn.length} wireframes failed, first ${failed[0].screen}: ${failed[0].error}`);
-    return drawn.filter((d) => d.ok).map((d) => path.basename(d.file));
   } catch (error) {
     emit(ctx, 'note', 'wires', `pictures are incomplete: ${error.message}`);
-    return [];
   } finally {
     fs.rmSync(next, { recursive: true, force: true });
   }
+  if (!drawn.length) return;
+  const fresh = new Set([...current, ...drawn.filter((d) => d.ok).map((d) => path.basename(d.file))]);
+  const kept = (name, digest) => (key?.files.get(name)?.digest === digest ? key.files.get(name).pick : null);
+  writeFileAtomic(keyFile(ctx), drawnKey(ctx, SOME_DRAWN, (name, digest) => (fresh.has(name) ? keys.get(name).pick : kept(name, digest))));
 }
 
 /**
- * Draws the wireframes with a contact sheet per state and, with `compare`, puts each beside its screenshot.
- * Reports instead of failing, since drawing needs a browser on this machine.
+ * Draws the wireframes with a contact sheet per state and, with `compare`, puts each beside its screenshot, and writes
+ * wires.key for what was drawn. Reports instead of failing, since drawing needs a browser on this machine.
  */
 export async function drawPictures(ctx, { compare = false } = {}) {
   const { layout, options } = drawing(ctx);
   const { out, wires, shots, compare: compared } = folders(ctx);
   try {
+    fs.rmSync(keyFile(ctx), { force: true });
     const sheets = await useSheets(ctx);
     // Drawn aside and swapped in when done, so the pictures that are there stay readable meanwhile.
     fs.mkdirSync(out, { recursive: true });
@@ -143,11 +175,15 @@ export async function drawPictures(ctx, { compare = false } = {}) {
     } finally {
       replaceFolder(next, wires); // also when drawing broke off: older pictures would show an older layout
     }
+    const failed = drawn.filter((d) => !d.ok);
+    // Each picture that rendered is current. With none, no key: a clone's tracked pictures can still be put back.
+    const ok = new Set(drawn.filter((d) => d.ok).map((d) => path.basename(d.file)));
+    const keys = pictureKeys(ctx);
+    if (ok.size) writeFileAtomic(keyFile(ctx), drawnKey(ctx, failed.length ? SOME_DRAWN : wiresKey(ctx), (name) => (ok.has(name) ? keys.get(name)?.pick : null)));
     if (compare) {
       fs.rmSync(compared, { recursive: true, force: true });
       await sheets.compareAll({ wiresDir: wires, shotsDir: shots, outDir: compared });
     }
-    const failed = drawn.filter((d) => !d.ok);
     if (failed.length) throw new Error(`${failed.length} of ${drawn.length} wireframes failed, first ${failed[0].screen}: ${failed[0].error}`);
     return { ok: true };
   } catch (error) {

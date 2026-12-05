@@ -92,7 +92,8 @@ test('Copy after a Layout edit draws only the drawings the order needs and links
   assert.match(fs.readFileSync(path.join(out, 'orders', 'history.md'), 'utf8'), /History: route `\/history`, in iphone\/portrait\n/, 'the order links its drawing');
   assert.doesNotMatch(copied.json.text, /did not render/);
   const form = fs.readFileSync(path.join(out, 'orders', 'form.md'), 'utf8');
-  assert.match(form, /iphone\/portrait \(drawing missing, it did not render\)/, 'the other order does not link a drawing older than the layout');
+  assert.match(form, /iphone\/portrait \(drawing out of date, copy this order or export to redraw it\)/, 'the other order does not link a drawing older than the layout');
+  assert.doesNotMatch(form, /did not render/, 'a picture older than the layout did not fail to render');
 
   await post(server, `${base}/handoff`, { order: 'history' });
   assert.equal(drew().length, before + 1, 'a drawing that is current is not drawn again');

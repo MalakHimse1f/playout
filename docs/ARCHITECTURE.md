@@ -352,7 +352,8 @@ rebuildOutputs(dir)   // every feature's generated outputs written again from it
                       // drawings (out/wires/ and wires.key) are drawn again when missing or drawn from something else;
                       // wires.key names what they were drawn from and each picture's SHA-256 and own source hash
                       // (pictureKeys), so a clone (no key), a picture edited by hand or a missing one is drawn again and
-                      // the record wins. An order links only the pictures wires.key says are current (drawnFiles). Where nothing can
+                      // the record wins. Every drawing writes wires.key. An order links only the pictures it says are current
+                      // and calls one that is there but older than the layout out of date (wirePictures). Where nothing can
                       // draw, a clone's tracked pictures stay as they are, with no key. Spec Kit's working commands and
                       // context are written again for a feature with canonical speckit files (`restoreSpecKit`).
                       // Returns the ids whose out/ bytes changed, so a deleted order or a spec edited by hand comes

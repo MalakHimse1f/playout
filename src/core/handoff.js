@@ -7,7 +7,7 @@
 
 import { blockers } from './plan.js';
 import { orderComments, planOrders, scenarios, specVersion } from './record.js';
-import { NOT_RENDERED, REPORT_FOLDER, literal, orderAnswers, orderChanges, renderOrder } from './render.js';
+import { NOT_RENDERED, OUT_OF_DATE, REPORT_FOLDER, literal, orderAnswers, orderChanges, renderOrder } from './render.js';
 import { UPDATE_FOLDER, orderUpdates, updateTemplate } from './updates.js';
 import { verdictOf } from './verdicts.js';
 
@@ -146,19 +146,22 @@ const fence = (lines) => ['```', ...lines, '```'];
  * where: the files on this machine, { order, wires, spec, review, code: [{ label, dir }], project, updates, command },
  * each written fresh before the copy. Without it (a visitor, or files that could not be written) the order is
  * written into the text, and the rest is named inside the project's `.playout` folder.
- * drawn: the picture files in the feature's wires folder, by name; a drawing without its file is said to be missing.
+ * drawn: the current picture files in the feature's wires folder, by name; stale: those there that are older than the
+ * layout. A drawing in neither is said to be missing, one in stale to be out of date.
  */
-export function renderHandoff(record, settings, orderId, { state, where = null, drawn } = {}) {
+export function renderHandoff(record, settings, orderId, { state, where = null, drawn, stale } = {}) {
   const orders = planOrders(record);
   const order = orders.find((o) => o.id === orderId);
   if (!order) throw new Error(`There is no work order "${orderId}".`);
   const key = `${featureKey(record.title)}-${orders.indexOf(order) + 1}`;
   const out = `.playout/features/${record.id}/out`;
   const version = specVersion(record);
+  const linked = drawn ? renderOrder(record, settings, orderId, { drawn, stale }) : '';
+  const gaps = [linked.includes(NOT_RENDERED) && 'some did not render', linked.includes(OUT_OF_DATE) && 'some are out of date'].filter(Boolean);
   const read = where
     ? [
       `- The work order: ${where.order}. It says what a person should be able to do and see, what not to build, and when it is done.`,
-      order.screens.length ? `- The drawings it names: ${where.wires}${drawn && renderOrder(record, settings, orderId, { drawn }).includes(NOT_RENDERED) ? ' (some did not render, and the work order says which)' : ''}` : null,
+      order.screens.length ? `- The drawings it names: ${where.wires}${gaps.length ? ` (${gaps.join(' and ')}, and the work order says which)` : ''}` : null,
       where.spec ? `- The spec of the whole feature: ${where.spec}` : null,
       where.review ? `- The last review: ${where.review}` : null,
       ...(where.code ?? []).map((c, i, all) => `- ${all.length > 1 ? `Code (${c.label})` : 'The code'}: ${c.dir}`),
@@ -191,7 +194,7 @@ export function renderHandoff(record, settings, orderId, { state, where = null, 
     '',
     `If a line of the order is wrong or cannot work, do not edit the order. Report it as its last section says, in \`${REPORT_FOLDER}/\`${where?.command ? ` or with \`${where.command} report\`` : ''}.`,
   ];
-  if (!where) lines.push('', '## The work order', '', renderOrder(record, settings, orderId, { wires: `${out}/wires`, drawn }));
+  if (!where) lines.push('', '## The work order', '', renderOrder(record, settings, orderId, { wires: `${out}/wires`, drawn, stale }));
   return `${lines.join('\n').replace(/\n{3,}/g, '\n\n').trim()}\n`;
 }
 

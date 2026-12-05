@@ -3,8 +3,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 
-import { exportOutputs, runPipeline } from '../../src/server/pipeline.js';
-import { folders } from '../../src/server/review.js';
+import { exportOutputs, rebuildOutputs, runPipeline } from '../../src/server/pipeline.js';
+import { drawPictures, folders, wirePictures } from '../../src/server/review.js';
+import { readRecord } from '../../src/server/store.js';
 import { makeFeature } from './helpers.js';
 
 test('a copy redraws the screens only when what they are drawn from changed', async (t) => {
@@ -23,4 +24,53 @@ test('a copy redraws the screens only when what they are drawn from changed', as
   assert.equal(drawn(), before + 1);
   await exportOutputs(feature.open());
   assert.equal(drawn(), before + 2, 'an export draws every time');
+});
+
+/** A feature drawn once, then its two screens edited as a Layout change does. */
+async function edited(t) {
+  const feature = await makeFeature(t);
+  assert.equal((await runPipeline(feature.ctx, { auto: true })).ok, true);
+  const record = readRecord(feature.dir, feature.id);
+  for (const screen of record.stage.layout.screens) screen.states[0].screen.nav = { title: `${screen.name}, edited` };
+  fs.writeFileSync(path.join(folders(feature.ctx).feature, 'record.json'), JSON.stringify(record));
+  return feature;
+}
+const both = ['habit-form__iphone__portrait.png', 'history__iphone__portrait.png'];
+const order = (feature, id) => fs.readFileSync(path.join(folders(feature.ctx).out, 'orders', `${id}.md`), 'utf8');
+
+test('a review redraws every picture and they are current after it', async (t) => {
+  const feature = await edited(t);
+  assert.deepEqual([...wirePictures(feature.open()).drawn], [], 'the edit made them older than the layout');
+  assert.equal((await drawPictures(feature.open(), { compare: true })).ok, true);
+  assert.deepEqual([...wirePictures(feature.open()).drawn].sort(), both);
+});
+
+test('a copy keeps as current the pictures a failed export did render', async (t) => {
+  const feature = await edited(t);
+  const draw = feature.sheets.renderWires;
+  feature.sheets.renderWires = async (shape, opts) => (await draw(shape, opts)).map((d) => {
+    if (d.screen !== 'history') return d;
+    fs.rmSync(d.file);
+    return { ...d, ok: false, error: 'the browser closed' };
+  });
+  await exportOutputs(feature.open());
+  assert.deepEqual([...wirePictures(feature.open()).drawn], ['habit-form__iphone__portrait.png']);
+  feature.sheets.renderWires = draw;
+  await exportOutputs(feature.open(), { pictures: 'stale', screens: ['history'] });
+  assert.deepEqual([...wirePictures(feature.open()).drawn].sort(), both);
+  assert.match(order(feature, 'form'), /New habit: route `[^`]+`, in iphone\/portrait\n/, 'the form order links its drawing');
+});
+
+test('a contact sheet a copy removed is drawn again by the next rebuild', async (t) => {
+  const feature = await makeFeature(t);
+  assert.equal((await runPipeline(feature.ctx, { auto: true })).ok, true);
+  const { wires } = folders(feature.ctx);
+  const sheet = path.join(wires, 'sheet-iphone-portrait.png');
+  assert.ok(fs.existsSync(sheet));
+  fs.writeFileSync(path.join(wires, 'history__iphone__portrait.png'), 'edited by hand');
+  await exportOutputs(feature.open(), { pictures: 'stale', screens: ['history'] });
+  assert.equal(fs.existsSync(sheet), false, 'the sheet showed the picture as it was');
+  assert.notEqual(fs.readFileSync(path.join(wires, 'history__iphone__portrait.png'), 'utf8'), 'edited by hand');
+  await rebuildOutputs(feature.dir, feature.deps);
+  assert.ok(fs.existsSync(sheet), 'drawn again');
 });
