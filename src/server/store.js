@@ -105,7 +105,12 @@ let writes = 0;
 // of these as an outside edit (an agent's, by hand) at once, even while a job runs or when only the log changed.
 const OWN_FILES = new Set(['record.json', 'log.jsonl']);
 const ownRecords = new Map();
-export const ownRevision = (file) => ownRecords.get(path.resolve(file));
+// Logs Playout appended to after bytes it did not write (an outside line just before, or a log it had not written
+// since it started): not its own until the watcher has seen them (seenOutside), whatever Playout appends next.
+const mixed = new Set();
+export const ownRevision = (file) => (mixed.has(path.resolve(file)) ? undefined : ownRecords.get(path.resolve(file)));
+/** Whether a log held outside bytes the watcher had not seen yet; from now on it has. */
+export const seenOutside = (file) => mixed.delete(path.resolve(file));
 
 function rename(from, to) {
   for (let attempt = 1; ; attempt++) {
@@ -150,8 +155,14 @@ export function appendChecked(file, text) {
   fence();
   fs.appendFileSync(file, text);
   const bytes = readBytes(file) ?? Buffer.alloc(0);
-  if (OWN_FILES.has(path.basename(file))) ownRecords.set(path.resolve(file), digest(bytes));
-  if (bytes.length !== before + Buffer.byteLength(text) || !bytes.subarray(before).equals(Buffer.from(text))) {
+  const appended = bytes.length === before + Buffer.byteLength(text) && bytes.subarray(before).equals(Buffer.from(text));
+  if (OWN_FILES.has(path.basename(file))) {
+    const key = path.resolve(file);
+    // Only bytes this process wrote are its own: what was there before must be the revision it last wrote.
+    if (!appended || (before && ownRecords.get(key) !== digest(bytes.subarray(0, before)))) mixed.add(key);
+    ownRecords.set(key, digest(bytes));
+  }
+  if (!appended) {
     throw Object.assign(new StoreError(409, 'This file changed while Playout was saving it. Review the latest version.'), {
       fields: { reason: 'changed-while-saving', current: { text: bytes.toString('utf8'), revision: digest(bytes) } },
     });
