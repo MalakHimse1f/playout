@@ -32,8 +32,7 @@ Open work on the Playout web app.
 | [PL-052](work/PL-052/) | Decide on a phone | UI refactor | Open |
 | [PL-053](work/PL-053/) | Layout on a phone | UI refactor | Open |
 | [PL-055](work/PL-055/) | Use Playout from an iPhone at home, away and offline | Enhancement | Open |
-| [PL-084](work/PL-084/) | Some outside reports are never shown | Bug | In progress |
-| [PL-085](work/PL-085/) | Report and update files are never cleared | Bug | Open |
+| [PL-085](work/PL-085/) | Report and update files are never cleared | Bug | In progress |
 | [PL-087](work/PL-087/) | Proposing new directions drops the accepted one without asking | Bug | In progress |
 | [PL-088](work/PL-088/) | History shows raw names for visual direction runs | Bug | Open |
 | [PL-089](work/PL-089/) | Visual direction checks don't match their guidance | Bug | Open |
@@ -86,3 +85,4 @@ Open work on the Playout web app.
 | [PL-136](work/PL-136/) | Some slice tags say slice 1 until their first update | Bug | Open |
 | [PL-137](work/PL-137/) | Other agent adapters may not run other folders' checks | Bug | Open |
 | [PL-138](work/PL-138/) | Wrong-line reports can't name a visual direction line | Bug | Open |
+| [PL-139](work/PL-139/) | A dismissed report with no order disappears from view | Bug | Open |
