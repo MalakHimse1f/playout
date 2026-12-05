@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { DV } from '../../kits/devices/devices.js';
 import { INTERACTIVE } from '../core/kit-checks.js';
 import { componentPaint } from '../core/layout-studio.js';
+import { heldViewport } from '../core/wire.js';
 import { targetStates } from '../core/record.js';
 import { deviceName } from '../core/targets.js';
 import { renderFlatScreen, wireForPose } from '../web/js/layout/poses.js';
@@ -112,9 +113,10 @@ export async function measureLayouts(record, project, layouts) {
       for (const entry of layout.screens) {
         const { wire, raw } = wireForPose(layout, entry, device.id, state);
         if (!wire) continue;
-        const { regions } = deviceKit ? DV.viewportForKit(deviceKit, state) : DV.viewport(device.id, state);
+        const { regions } = heldViewport(device.id, state, deviceKit);
         const unit = regions[0]?.unit ?? 'px';
-        const flat = renderFlatScreen(device.id, state, wire, { ...componentPaint(layout, device.id), deviceKit, library: screenLibrary(layout, entry, device.id) });
+        // Guides off: the check reads the reserved regions from the kit, never from what Guides draw.
+        const flat = renderFlatScreen(device.id, state, wire, { ...componentPaint(layout, device.id), deviceKit, library: screenLibrary(layout, entry, device.id), poseGuides: false });
         const id = `layout-${fixtures.length}`;
         drawings.push(`<div id="${id}" style="font-size:${DV.EM}px;position:relative">${flat.html}</div>`);
         fixtures.push({ variant, screen: entry.id, target: device.id, state, unit, tap: platformTap[unit] ?? 24, over: raw?.over ? (raw.alert ? '.wf-alert' : '.wf-sheet') : '',

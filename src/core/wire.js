@@ -897,10 +897,24 @@ export function composeOver(screen, under) {
   return out;
 }
 
+/**
+ * The viewport of one pose with the reserved regions a screen keeps clear of. A region there only while it is active,
+ * like the iPhone Duo's inner camera, counts only in a pose that draws its reserved regions (Vertical controls):
+ * elsewhere the system moves the interface aside when it appears. Regions that are always there always count.
+ */
+export function heldViewport(targetId, stateId, deviceKit) {
+  const viewport = deviceKit ? DV.viewportForKit(deviceKit, stateId) : DV.viewport(targetId, stateId);
+  const state = deviceKit ? DV.stateForKit(deviceKit, stateId) : DV.state(targetId, stateId);
+  if (state.guides) return viewport;
+  const passing = new Set(state.regions.flatMap(r => arr(r.reserved).filter(q => /\bonly while\b/i.test(str(q.note))).map(q => `${r.id}/${q.id}`)));
+  if (!passing.size) return viewport;
+  return { ...viewport, regions: viewport.regions.map(r => ({ ...r, reserved: arr(r.reserved).filter(q => !passing.has(`${r.id}/${q.id}`)) })) };
+}
+
 /** fill(region) for DV.render and DV.setState: the screen laid out in the regions of one state. */
 export function frameFill(targetId, stateId, screen, opts = {}) {
   const shown = composeOver(screen, obj(opts)?.under);
-  const viewport = opts.deviceKit ? DV.viewportForKit(opts.deviceKit, stateId) : DV.viewport(targetId, stateId);
+  const viewport = heldViewport(targetId, stateId, opts.deviceKit);
   const drawing = libraryDrawing(opts.library, viewport.regions);
   const ctx = context(shown, opts);
   ctx.libraryInline = drawing.inline;
