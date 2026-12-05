@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 
-import { boardOf, compareProblems, refactorBrief } from '../../src/core/refactor.js';
+import { BOARD_LIMITS, boardOf, budgetProblems, compareProblems, exampleProblems, refactorBrief, shortText } from '../../src/core/refactor.js';
 import { checkMobbin, searchMobbin } from '../../src/server/mobbin.js';
 import { imageKind, refactorFolder, runRefactorResearch } from '../../src/server/refactor-research.js';
 import { appAddress } from '../../src/server/capture.js';
@@ -55,30 +55,102 @@ test('a Mobbin search gives each flow its app, link and ordered screens on iOS a
   assert.deepEqual(flows.map((f) => [f.app, f.platform, f.url, f.screens.length]), [['Headspace', 'ios', 'https://mobbin.com/flows/ios-1', 2], ['Notion', 'web', 'https://mobbin.com/flows/web-1', 2]]);
 });
 
-test('findings become a board: yours, a group per app with its source, pattern and break stickies with arrows', () => {
+const YOURS = [{ id: 'welcome', title: 'Welcome', image: 'images/yours-welcome.png' }, { id: 'signup', title: 'Sign up', image: 'images/yours-signup.png' }];
+const DUO = { name: 'Duolingo', source: { name: 'UI Lane', url: 'https://uilane.com/x' }, different: 'Lesson first.', screens: [{ id: 's1', title: 'Pick', image: 'images/duolingo-1.png', source: { name: 'UI Lane', url: 'https://uilane.com/x' } }, { id: 's2', title: 'Lesson', image: null, source: { name: 'UI Lane', url: 'https://uilane.com/x' } }] };
+const app = (name) => ({ name, source: { name: 'Mobbin', url: `https://mobbin.com/${name}` }, screens: [{ id: 's1', title: 'Start', image: null, source: { name: 'Mobbin', url: '' } }] });
+
+test('findings become a step matrix: yours first, a row per app, a screen per cell, each finding in its cell, no arrows', () => {
   const board = boardOf({
-    about: 'onboarding', updated: '2026-12-05T10:00:00Z',
-    yours: [{ id: 'welcome', title: 'Welcome', image: 'images/yours-welcome.png' }, { id: 'signup', title: 'Sign up', image: 'images/yours-signup.png' }],
-    apps: [{ name: 'Duolingo', source: { name: 'UI Lane', url: 'https://uilane.com/x' }, different: 'Lesson first.', screens: [{ id: 's1', title: 'Pick', image: 'images/duolingo-1.png', source: { name: 'UI Lane', url: 'https://uilane.com/x' } }] }],
-    patterns: [{ id: 'value-first', name: 'Value first', text: 'Try before sign up.', apps: ['duolingo'] }],
-    breaks: [{ id: 'account-first', text: 'Account before value.', screens: ['signup'], pattern: 'value-first' }],
+    about: 'onboarding', updated: '2026-12-05T10:00:00Z', question: 'Try first?', takeaway: 'Let people try first.',
+    yours: YOURS, apps: [DUO], steps: [{ id: 'start', title: 'Get started', yours: 'welcome' }, { id: 'account', title: 'Account', yours: 'signup' }],
+    cells: [{ app: 'duolingo', step: 'start', screen: 's1' }],
+    findings: [{ id: 'account-first', text: 'Account before value.', app: 'Yours', step: 'account' }, { id: 'lesson', text: 'A lesson first.', app: 'Duolingo', step: 'start' }],
   });
-  assert.deepEqual(board.groups.map((g) => [g.id, g.kind, g.title]), [['yours', 'yours', 'Yours'], ['app-duolingo', 'app', 'Duolingo']]);
-  assert.deepEqual(board.groups[1].source, { name: 'UI Lane', url: 'https://uilane.com/x' });
-  const ids = [...board.groups, ...board.cards].map((x) => x.id);
-  assert.equal(new Set(ids).size, ids.length, 'ids are unique across groups and cards');
+  assert.deepEqual([board.question, board.takeaway], ['Try first?', 'Let people try first.']);
+  assert.deepEqual(board.rows.map((r) => [r.id, r.kind, r.title, r.screens.length]), [['yours', 'yours', 'Yours', 2], ['app-duolingo', 'app', 'Duolingo', 2]]);
+  assert.deepEqual(board.rows[1].source, { name: 'UI Lane', url: 'https://uilane.com/x' });
+  assert.equal(board.rows[1].note, 'Lesson first.', 'what an app does differently is its row\'s note, not a sticky');
+  assert.deepEqual(board.steps, [{ id: 'step-start', title: 'Get started' }, { id: 'step-account', title: 'Account' }]);
+  assert.deepEqual(board.cells, [{ row: 'yours', step: 'step-start', screen: 'welcome' }, { row: 'yours', step: 'step-account', screen: 'signup' }, { row: 'app-duolingo', step: 'step-start', screen: 's1' }]);
+  assert.deepEqual(board.findings.map((f) => [f.row, f.step, f.text]), [['yours', 'step-account', 'Account before value.'], ['app-duolingo', 'step-start', 'A lesson first.']]);
+  assert.deepEqual(board.arrows, [], 'no arrows unless a finding asks for one');
+  const ids = [...board.steps, ...board.rows, ...board.findings].map((x) => x.id);
+  assert.equal(new Set(ids).size, ids.length, 'ids are unique across steps, rows and findings');
   assert.ok(ids.every((id) => /^[a-z0-9][a-z0-9_-]{0,63}$/i.test(id)));
-  const sticky = board.cards.find((c) => c.label === 'Breaks convention');
-  assert.deepEqual(board.arrows.filter((a) => a.from === sticky.id).map((a) => a.to), [{ card: 'yours-signup', side: 'auto' }], 'the break points at the screen it is about');
-  assert.ok(board.arrows.some((a) => a.from === 'pattern-value-first' && a.to === 'app-duolingo'));
-  assert.ok(board.cards.some((c) => c.group === 'app-duolingo' && c.kind === 'sticky' && c.text === 'Lesson first.'));
 });
 
-test('a comparison names only screens and apps that exist', () => {
+test('an over-full board is trimmed to the limits, most important first', () => {
+  assert.deepEqual(BOARD_LIMITS, { steps: 6, apps: 3, findings: 3, words: 12 });
+  const apps = [DUO, app('Headspace'), app('Calm'), app('Noom'), app('Fabulous')];
+  const steps = Array.from({ length: 8 }, (_, i) => ({ id: `s${i + 1}`, title: `Step ${i + 1}` }));
+  const board = boardOf({
+    about: 'onboarding', updated: 'now', yours: YOURS, apps, steps, order: ['Calm', 'Duolingo'],
+    cells: apps.map((a) => ({ app: a.name, step: 's1', screen: 's1' })),
+    findings: [
+      { id: 'a', text: 'One two three four five six seven eight nine ten eleven twelve thirteen fourteen.', app: 'Yours', step: 's1', arrow: { app: 'Calm', step: 's1' } },
+      { id: 'b', text: 'On the seventh step.', app: 'Yours', step: 's7' },
+      { id: 'c', text: 'On an app past the overview.', app: 'Fabulous', step: 's1' },
+      { id: 'd', text: 'A second one in the same cell.', app: 'Yours', step: 's1' },
+      { id: 'e', text: 'Second.', app: 'Calm', step: 's1', arrow: { app: 'Calm', step: 's1' } },
+      { id: 'f', text: 'Third.', app: 'Duolingo', step: 's2' },
+      { id: 'g', text: 'Fourth.', app: 'Headspace', step: 's1' },
+    ],
+  });
+  assert.equal(board.steps.length, 6);
+  assert.deepEqual(board.rows.map((r) => [r.title, r.more]), [['Yours', false], ['Calm', false], ['Duolingo', false], ['Headspace', false], ['Noom', true], ['Fabulous', true]], 'the comparison\'s order, three apps in the overview');
+  assert.deepEqual(board.findings.map((f) => f.id), ['finding-a', 'finding-e', 'finding-f']);
+  assert.equal(board.findings[0].text, 'One two three four five six seven eight nine ten eleven twelve…');
+  assert.deepEqual(board.arrows.map((a) => [a.from, a.to]), [['finding-a', { row: 'app-calm', step: 'step-s1' }]], 'one arrow per finding, never to its own cell');
+  assert.equal(shortText('Short enough.'), 'Short enough.');
+});
+
+test('a step shows a screen that has an image: an app\'s cell with none is left out unless a finding is on it', () => {
+  const pic = (id, image) => ({ id, title: id, image, source: { name: 'UI Lane', url: 'https://uilane.com/x' } });
+  const calm = { name: 'Calm', source: { name: 'UI Lane', url: 'https://uilane.com/c' }, screens: [pic('s1', null), pic('s2', 'images/calm-2.png'), pic('s3', null)] };
+  const headspace = { name: 'Headspace', source: { name: 'UI Lane', url: 'https://uilane.com/h' }, screens: [pic('s1', null)] };
+  const board = boardOf({
+    about: 'onboarding', updated: 'now', yours: [{ id: 'welcome', title: 'Welcome', image: null }], apps: [calm, headspace],
+    steps: [{ id: 'start', title: 'Start', yours: 'welcome' }, { id: 'goal', title: 'Goal' }],
+    cells: [{ app: 'Calm', step: 'start', screen: 's1' }, { app: 'Calm', step: 'start', screen: 's2' }, { app: 'Calm', step: 'goal', screen: 's3' }, { app: 'Headspace', step: 'goal', screen: 's1' }],
+    findings: [{ id: 'ask', text: 'Asks a goal first', app: 'Headspace', step: 'goal' }],
+  });
+  assert.deepEqual(board.cells.map((c) => [c.row, c.step, c.screen]), [
+    ['yours', 'step-start', 'welcome'],
+    ['app-calm', 'step-start', 's2'],
+    ['app-headspace', 'step-goal', 's1'],
+  ], 'yours always shows; Calm\'s step shows the screen with an image, its imageless goal is blank; Headspace keeps the screen its finding is about');
+  assert.equal(board.rows[1].screens.length, 3, 'every screen stays in the row\'s whole flow');
+});
+
+test('an app\'s finding sits in the column of the "Yours" problem it answers', () => {
   const value = compared();
-  assert.deepEqual(compareProblems(value, { screens: ['welcome', 'signup', 'goals'], apps: ['Duolingo', 'Headspace', 'Calm'] }), []);
-  const wrong = compareProblems({ ...value, breaks: [{ ...value.breaks[0], screens: ['home'], pattern: 'nope' }] }, { screens: ['welcome'], apps: ['Duolingo'] });
-  assert.deepEqual(wrong.map((p) => p.path), ['breaks[0].screens', 'breaks[0].pattern', 'patterns[0].apps']);
+  const off = { ...value, findings: [value.findings[0], { ...value.findings[1], step: 'goals' }] };
+  assert.deepEqual(budgetProblems(off).map((p) => [p.path, p.msg]), [['findings[1].step', 'put it in the step of the "Yours" finding it answers (account), so the two sit in one column']]);
+  assert.deepEqual(budgetProblems({ ...value, findings: [{ ...value.findings[1], step: 'goals' }] }), [], 'with no "Yours" finding, an app\'s finding can sit at any step');
+});
+
+test('a comparison names only steps, screens, apps and cells that exist, and its budget problems are its own', () => {
+  const known = { screens: ['welcome', 'signup', 'goals'], apps: new Map([['Duolingo', ['s1', 's2']], ['Calm', ['s1']], ['Headspace', ['s1', 's2']]]) };
+  const value = compared();
+  assert.deepEqual(compareProblems(value, known), []);
+  assert.deepEqual(budgetProblems(value), []);
+  const wrong = {
+    ...value,
+    steps: [...value.steps, { id: 'home', title: 'Home', yours: 'nope' }],
+    apps: [{ ...value.apps[0], cells: [{ step: 'nowhere', screen: 's9' }] }, { name: 'Spotify', different: '', cells: [] }],
+    findings: [{ id: 'x', text: 'x', app: 'Strava', step: 'nowhere', arrow: { app: 'Yours', step: 'later' } }],
+  };
+  assert.deepEqual(compareProblems(wrong, known).map((p) => p.path), ['steps[3].yours', 'apps[0].cells[0].step', 'apps[0].cells[0].screen', 'apps[1].name', 'findings[0].app', 'findings[0].step', 'findings[0].arrow']);
+  const long = { ...value, findings: [...value.findings, { id: 'c', text: 'c', app: 'Yours', step: 'goals' }, { id: 'd', text: 'one two three four five six seven eight nine ten eleven twelve thirteen', app: 'Yours', step: 'goals', arrow: { app: 'Yours', step: 'goals' } }] };
+  assert.deepEqual(budgetProblems(long).map((p) => p.path), ['findings', 'findings[3].text', 'findings[3].arrow']);
+});
+
+test('examples come from at least two sources', () => {
+  const one = examples('https://x.test');
+  assert.deepEqual(exampleProblems(one), [], 'UI Lane and ScreensDesign');
+  const single = { ...one, apps: one.apps.map((a) => ({ ...a, source: { name: 'SaaSFrame', url: 'https://www.saasframe.io/x' } })) };
+  assert.deepEqual(exampleProblems(single).map((p) => p.msg), ['draw the apps from at least two sources (galleries, help centers or teardowns), not one']);
+  assert.deepEqual(exampleProblems(single, { mobbinApps: 2 }), [], 'Mobbin is a second source');
 });
 
 test('only http and https app addresses are captured, and only images are kept', () => {
@@ -140,12 +212,12 @@ test('refactor research captures your screens, finds flows and examples in paral
   assert.deepEqual(run.now, []);
   assert.deepEqual(run.steps.map((s) => [s.id, s.state]), [['capture', 'done'], ['mobbin', 'done'], ['conventions', 'done'], ['examples', 'done'], ['images', 'done'], ['compare', 'done']]);
   assert.equal(run.steps[0].label, 'Captured 4 of your screens');
-  assert.deepEqual(run.counts, { screens: 4, apps: 5, images: 5, patterns: 1, breaks: 1 });
+  assert.deepEqual(run.counts, { screens: 4, apps: 5, images: 5, findings: 2 });
   const labels = f.events.filter((e) => e.refactor).flatMap((e) => e.refactor.now.map((n) => n.label));
   for (const label of ['Capturing your onboarding screens', 'Finding onboarding flows on Mobbin', 'Comparing 5 apps with your onboarding']) assert.ok(labels.includes(label), `shows "${label}" while it runs`);
 
   const research = fs.readFileSync(path.join(f.folder, 'research.md'), 'utf8');
-  for (const part of ['# Refactor research: onboarding', '## Patterns', '## Where yours breaks convention', '## Your screens', '## Examples and their sources', '### Headspace (ios)', '[Mobbin](https://mobbin.com/flows/ios-1)', '## Sources', '[NN/g onboarding](https://www.nngroup.com/articles/mobile-app-onboarding/)']) {
+  for (const part of ['# Refactor research: onboarding', '**Should people try the app before making an account?** Let people try', '## Patterns', '## Not on the board', '## Your screens', '## Examples and their sources', '### Headspace (ios)', '[Mobbin](https://mobbin.com/flows/ios-1)', '## Sources', '[NN/g onboarding](https://www.nngroup.com/articles/mobile-app-onboarding/)']) {
     assert.ok(research.includes(part), `research.md has ${part}`);
   }
   const images = fs.readdirSync(path.join(f.folder, 'images')).sort();
@@ -156,22 +228,94 @@ test('refactor research captures your screens, finds flows and examples in paral
 
   const board = JSON.parse(fs.readFileSync(path.join(f.folder, 'board.json'), 'utf8'));
   assert.equal(board.about, 'onboarding');
-  assert.deepEqual(board.groups.map((g) => g.title), ['Yours', 'Headspace', 'Notion', 'Duolingo', 'Calm', 'Fabulous']);
-  assert.equal(board.cards.filter((c) => c.group === 'yours').length, 4);
-  for (const card of board.cards.filter((c) => c.kind === 'image' && c.image)) assert.ok(fs.existsSync(path.join(f.folder, card.image)), `${card.image} is on disk`);
-  const sticky = board.cards.find((c) => c.label === 'Breaks convention');
-  assert.ok(board.arrows.some((a) => a.from === sticky.id && a.to.card === 'yours-signup'));
+  assert.equal(board.question, 'Should people try the app before making an account?');
+  assert.deepEqual(board.rows.map((r) => [r.title, r.more]), [['Yours', false], ['Duolingo', false], ['Calm', false], ['Headspace', false], ['Notion', true], ['Fabulous', true]], 'the apps the comparison ranked first');
+  assert.equal(board.rows[0].screens.length, 4);
+  assert.deepEqual(board.steps.map((s) => s.title), ['Get started', 'Create account', 'Pick goals']);
+  assert.deepEqual(board.cells.filter((c) => c.row === 'yours').map((c) => c.screen), ['welcome', 'signup', 'goals']);
+  for (const row of board.rows) for (const s of row.screens.filter((x) => x.image)) assert.ok(fs.existsSync(path.join(f.folder, s.image)), `${s.image} is on disk`);
+  assert.deepEqual(board.findings.map((x) => [x.row, x.step, x.text]), [['yours', 'step-account', 'Asks for an account before showing any value'], ['app-duolingo', 'step-account', 'A first lesson comes before the account']]);
+  assert.deepEqual(board.arrows, []);
+  assert.equal(f.agent.calls.filter((c) => c.stage === 'compare').length, 1, 'a board within the limits is not sent back');
+  assert.match(compare.prompt, /board limits[\s\S]*"findings":3/);
+  assert.match(compare.prompt, /"app":"Duolingo"[\s\S]*"screens":\[\{"id":"s1"/, 'each example screen has an id to line it up by');
+  assert.equal(findings.findings.length, 2);
 
-  // The refactor board (PL-197) reads all of it: no group, card, image or arrow is dropped.
+  // The refactor board (PL-197) reads all of it: no row, cell, screen or finding is dropped.
   const read = readBoard(f.dir, f.id);
-  assert.deepEqual([read.groups.length, read.cards.length, read.arrows.length], [board.groups.length, board.cards.length, board.arrows.length]);
-  assert.deepEqual(read.cards.filter((c) => c.kind === 'image').map((c) => c.image), board.cards.filter((c) => c.kind === 'image').map((c) => c.image?.replace('images/', '') ?? null));
+  assert.deepEqual([read.rows.length, read.cells.length, read.findings.length, read.steps.length], [board.rows.length, board.cells.length, board.findings.length, board.steps.length]);
+  assert.deepEqual(read.rows[0].screens.map((s) => s.image), board.rows[0].screens.map((s) => s.image.replace('images/', '')));
+});
+
+test('an over-full comparison is sent back once to be cut down, and what is still over is trimmed', async (t) => {
+  let base;
+  const full = compared();
+  full.findings = [
+    { id: 'one', text: 'Asks for an account before showing any value at all, which loses people early on', app: 'Yours', step: 'account', arrow: { app: 'Yours', step: 'account' } },
+    { id: 'two', text: 'A first lesson comes before the account', app: 'Duolingo', step: 'start' },
+    { id: 'three', text: 'Goals are asked one at a time', app: 'Calm', step: 'goals' },
+    { id: 'four', text: 'A fourth finding', app: 'Yours', step: 'goals' },
+  ];
+  const script = { capture: capturePlan, examples: () => examples(base), conventions, compare: [full, full] };
+  const f = await refactorFeature(t, { script });
+  base = f.mobbin.base;
+  const result = await runRefactorResearch(f.ctx);
+  assert.equal(result.ok, true, result.error);
+  const asks = f.agent.calls.filter((c) => c.stage === 'compare');
+  assert.equal(asks.length, 2, 'asked once to cut it down, and only once');
+  assert.match(asks[1].prompt, /Over the board's limits[\s\S]*keep the 3 findings that matter most[\s\S]*at most 12 words/);
+  const board = JSON.parse(fs.readFileSync(path.join(f.folder, 'board.json'), 'utf8'));
+  assert.deepEqual(board.findings.map((x) => x.id), ['finding-one', 'finding-two', 'finding-three'], 'the first three: the most important');
+  assert.ok(board.findings.every((x) => x.text.split(/\s+/).length <= 12));
+  assert.deepEqual(board.arrows, [], 'an arrow to its own cell is left out');
+});
+
+test('the examples are told what the product is, from its code, to find its direct competitors', async (t) => {
+  let base;
+  const plan = { ...capturePlan, product: 'Pennywise: a consumer personal-finance app' };
+  const script = { capture: plan, examples: () => examples(base), conventions, compare: compared() };
+  const f = await refactorFeature(t, { script });
+  base = f.mobbin.base;
+  const result = await runRefactorResearch(f.ctx);
+  assert.equal(result.ok, true, result.error);
+  for (const stage of ['examples', 'conventions', 'compare']) assert.match(f.agent.calls.find((c) => c.stage === stage).prompt, /"product":"Pennywise: a consumer personal-finance app"/, stage);
+  assert.match(f.agent.calls.find((c) => c.stage === 'examples').system, /direct competitors[\s\S]*at least two sources/);
+});
+
+test('examples drawn from one source are sent back once, with the web, and the run goes on with them if no other is found', async (t) => {
+  let base;
+  const single = () => { const e = examples(base); return { ...e, apps: e.apps.map((a) => ({ ...a, source: { name: 'UI Lane', url: `https://uilane.com/apps/${a.name.toLowerCase()}/` } })) }; };
+  const script = { capture: capturePlan, examples: () => single(), conventions, compare: compared(['upload-1']) };
+  const f = await refactorFeature(t, { script, run: { choice: 'web', access: { ok: false, outcome: 'unconfigured' }, app: null } });
+  base = f.mobbin.base;
+  const result = await runRefactorResearch(f.ctx);
+  assert.equal(result.ok, true, result.error);
+  const asks = f.agent.calls.filter((c) => c.stage === 'examples');
+  assert.equal(asks.length, 2, 'asked once more, and only once');
+  assert.equal(asks[1].tools, 'web', 'it can look for another source');
+  assert.match(asks[1].prompt, /at least two sources/);
+  const board = JSON.parse(fs.readFileSync(path.join(f.folder, 'board.json'), 'utf8'));
+  assert.deepEqual(board.rows.map((r) => r.title), ['Yours', 'Duolingo', 'Calm', 'Fabulous'], 'the first reply is kept');
+});
+
+test('examples drawn from one source take the second reply when it adds another source', async (t) => {
+  let base;
+  const single = () => { const e = examples(base); return { ...e, apps: e.apps.map((a) => ({ ...a, source: { name: 'UI Lane', url: 'https://uilane.com/apps/x/' } })) }; };
+  const wider = () => { const e = examples(base); return { ...e, apps: [...e.apps, { ...e.apps[1], name: 'Noom' }] }; };
+  const calls = [];
+  const script = { capture: capturePlan, examples: () => (calls.push(1) === 1 ? single() : wider()), conventions, compare: compared(['upload-1']) };
+  const f = await refactorFeature(t, { script, run: { choice: 'web', access: { ok: false, outcome: 'unconfigured' }, app: null } });
+  base = f.mobbin.base;
+  const result = await runRefactorResearch(f.ctx);
+  assert.equal(result.ok, true, result.error);
+  assert.equal(f.agent.calls.filter((c) => c.stage === 'examples').length, 2);
+  const board = JSON.parse(fs.readFileSync(path.join(f.folder, 'board.json'), 'utf8'));
+  assert.ok(board.rows.some((r) => r.title === 'Noom'), 'the reply from two sources is used');
 });
 
 test('without Mobbin access the run uses web sources only and never calls Mobbin', async (t) => {
   let base;
   const web = compared(['upload-1']);
-  web.patterns[0].apps = ['Duolingo', 'Calm'];
   const script = { capture: capturePlan, examples: () => examples(base), conventions, compare: web };
   const f = await refactorFeature(t, { script, run: { choice: 'web', access: { ok: false, outcome: 'unconfigured' }, app: null } });
   base = f.mobbin.base;

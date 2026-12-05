@@ -94,8 +94,20 @@ export const conventions = {
 };
 
 export const compared = (yours = ['welcome', 'signup', 'goals']) => ({
-  markdown: '## Summary\n\nYours asks for an account first.\n\n## Patterns\n\nValue first.\n\n## Where yours breaks convention\n\nAccount first.\n\n## How each app differs\n\nDuolingo lets you try.',
-  patterns: [{ id: 'value-first', name: 'Value before account', text: 'Try first, sign up after.', apps: ['Duolingo', 'Headspace'] }],
-  breaks: [{ id: 'account-first', text: 'Asks for an account on the second screen before showing any value.', screens: [yours[1] ?? yours[0]], pattern: 'value-first', impact: 'People leave before they see what the app does.' }],
-  apps: [{ name: 'Duolingo', different: 'A lesson comes before the account.' }, { name: 'Calm', different: 'One question, then a session.' }],
+  markdown: '## Summary\n\nYours asks for an account first.\n\n## Findings\n\nAccount first.\n\n## Patterns\n\nValue first.\n\n## How each app differs\n\nDuolingo lets you try.\n\n## Not on the board\n\nNothing else.',
+  question: 'Should people try the app before making an account?',
+  takeaway: 'Let people try a first lesson, then ask for the account.',
+  steps: [
+    { id: 'start', title: 'Get started', yours: yours[0] },
+    { id: 'account', title: 'Create account', ...(yours[1] ? { yours: yours[1] } : {}) },
+    { id: 'goals', title: 'Pick goals', ...(yours[2] ? { yours: yours[2] } : {}) },
+  ],
+  apps: [
+    { name: 'Duolingo', different: 'A lesson comes before the account.', cells: [{ step: 'start', screen: 's1' }, { step: yours[1] ? 'account' : 'goals', screen: 's2' }] },
+    { name: 'Calm', different: 'One question, then a session.', cells: [{ step: 'goals', screen: 's1' }] },
+  ],
+  findings: [
+    { id: 'account-first', text: 'Asks for an account before showing any value', app: 'Yours', step: yours[1] ? 'account' : 'start' },
+    { id: 'lesson-first', text: 'A first lesson comes before the account', app: 'Duolingo', step: yours[1] ? 'account' : 'start' },
+  ],
 });
