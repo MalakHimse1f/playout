@@ -68,3 +68,4 @@ Open work on the Playout web app.
 | [PL-075](work/PL-075/) | Phone detail sheet footer covers its last section | Bug | Open |
 | [PL-076](work/PL-076/) | Gap child mixes live engineering context into its pinned parent context | Bug | Open |
 | [PL-077](work/PL-077/) | Serving the habit-tracker sample says it is not a Playout project | Bug | Open |
+| [PL-078](work/PL-078/) | HTTP tests fail when another Playout server is running | Bug | Open |
