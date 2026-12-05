@@ -453,7 +453,8 @@ function keepLabel(project, label, who) {
   const stored = JSON.parse(readText(path.join(project.dir, '.playout', 'playout.json')));
   const folders = storedFolders(stored);
   // The primary with no folder of its own is labeled by its host folder's name: kept as the folder ".".
-  const primary = !project.folders.some((f) => f.dir === project.dir) && label === backlogFolder(project).label;
+  const home = backlogFolder(project);
+  const primary = !project.folders.some((f) => f.dir === project.dir) && home.dir === project.dir && label === home.label;
   if (!primary && !folders.some((f) => !f.label && labelOf(f, project.dir) === label)) return;
   const named = [...folders.map((f) => ({ label: labelOf(f, project.dir), path: f.path })), ...(primary ? [{ label, path: '.' }] : [])];
   commitSettings(project.dir, prepareSettingsWrite(project.dir), new Map([['playout.json', `${JSON.stringify(withFolders(stored, named), null, 2)}\n`]]), {
