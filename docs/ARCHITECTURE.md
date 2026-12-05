@@ -125,9 +125,16 @@ Version 2 (`"v": 2`) keeps only portable paths in `playout.json`: `.` for the pr
   verdictCalls?: { [scenarioId]: { call: 'accept'|'met'|'missed', by, seat, at, why?, then?, review? } }
              // a person's call: an accept (with why) holds while the Then is `then`; met or missed holds for the review `review`.
              // Only a person makes one; an agent seat is refused
-  sliceSignoff?: { by, seat, at, review } }
+  sliceSignoff?: { by, seat, at, review, followUp?: { date, by, at } }
              // a person signed off the built slice after walking through its scenarios beside their wireframes. Only once
-             // the slice is finished; holds for the review `review` until a build comes after it. Only a person signs off
+             // the slice is finished; holds for the review `review` until a build comes after it. Only a person signs off.
+             // followUp: the day (YYYY-MM-DD) to ask whether the slice worked
+  pastSlices?: [{ n, version, signoff, built: [{ id, title, option }], estimate: { minutes, tokens } | null,
+                  actual: { minutes, tokens } | null, started: { by, seat, at } }] }
+             // slices before this one. A person starts the next round once the slice is signed off and slice 2 has work:
+             // the slice is kept here with its estimate (frozen at hand-off) against the time and tokens it took, slice 2
+             // becomes the slice (`slice` and `thin` empty), and the hand-off, plan, orders and verdicts go. Agents read
+             // `built` with the ground facts (server/prompt.js). Runs before `started.at` belong to the earlier slice
 
 Correction = { id: 'x<n>', field: 'title'|'goal'|'done'|'dont'|'stop'|'rule', order?, before, after, why, by, seat, at,
                from, to, report?, remember? }

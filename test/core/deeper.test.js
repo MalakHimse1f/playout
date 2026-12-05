@@ -42,7 +42,8 @@ test('a deeper estimate is paired with the actuals of its own slice only', () =>
   const [row] = deeperRows(next, took);
   assert.deepEqual([row.agents, row.minutes.n, row.actualMinutes, row.actualTokens, row.costUsd, row.complete], [2, 40, 35, 1_800_000, 4.2, true]);
   assert.equal(deeperRows(next, null)[0].actualMinutes, null, 'nothing built yet');
-  // After the next round, the current actuals are another slice's.
-  const [old] = deeperRows({ ...next, pastSlices: [{}] }, took);
-  assert.equal(old.actualMinutes, null);
+  // After the next round the current actuals are another slice's: the estimate keeps what its own slice took.
+  const [kept] = deeperRows({ ...next, pastSlices: [{ actual: { minutes: 33, tokens: 1_700_000 } }] }, took);
+  assert.deepEqual([kept.actualMinutes, kept.actualTokens, kept.complete], [33, 1_700_000, true]);
+  assert.equal(deeperRows({ ...next, pastSlices: [{ actual: null }] }, took)[0].actualMinutes, null);
 });

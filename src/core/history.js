@@ -61,6 +61,10 @@ function step(record, at, line) {
     if (version.kind !== 'cut') at.choices[id] = { option: version.kind === 'new-option' ? version.option.id : version.pick, by: line.by, at: line.at };
     else if (version.slice === 2) at.slice[id] = 2;
     else delete at.slice[id];
+  } else if (op === 'next-round') {
+    // What waited in slice 2 became the slice, thinned options in full (record.js, startNextRound).
+    at.slice = {};
+    at.thin = {};
   } else if (op === 'restore' && args.to) {
     Object.assign(at, structuredClone(args.to));
   }
@@ -144,6 +148,9 @@ const LOCKED = {
 export function restoreWhy(record, log, index) {
   if (record.handoff) return 'Handed off already. Propose a change on the step instead';
   if (!Number.isInteger(index) || index < 0 || index >= log.length) return 'There is no such point in the log.';
+  // A slice before the last round was built and signed off: its cuts no longer stand for anything.
+  const round = log.findLastIndex((l) => l.op === 'next-round');
+  if (index < round) return `Slice ${log[round].args?.slice - 1} was built and signed off after that point. Restore a point after the next round started`;
   const changed = changedBy(record, standingAt(record, log, index));
   if (!changed.length) return 'The choices and cuts already stand as they did then';
   for (const d of changed) {
