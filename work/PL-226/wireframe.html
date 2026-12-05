@@ -1,0 +1,20 @@
+<!doctype html><html><head><meta charset="utf-8"><title>PL-226 document views</title>
+<style>body{font:13px system-ui;margin:0;color:#222;background:#fff;padding:16px}.state{font-size:11px;color:#888;text-transform:uppercase;letter-spacing:.04em;margin:18px 0 6px}.card{border:1px solid #bbb;border-radius:10px;padding:12px;max-width:620px}.opts{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:8px}.o{border:1px solid #bbb;border-radius:8px;padding:8px;font-size:12px}.o.on{border:2px solid #333}.muted{color:#777;font-size:12px}.req{margin-top:10px}.req span{display:inline-block;border:1px solid #999;border-radius:10px;padding:1px 8px;margin:2px;font-size:12px}.req .on{background:#333;color:#fff;border-color:#333}.doc{background:#f7f7f7;border-radius:6px;padding:10px;margin-top:6px}.doc .h{font-weight:600;margin-top:6px}.ns{color:#888;font-style:italic}.two{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}.ch{border:1px solid #bbb;border-radius:8px;padding:10px}.ch.on{border:2px solid #333}</style></head><body>
+
+<div class="state">State 1: Settings, Playbook, document view</div>
+<div class="card"><b>Document view</b> <span class="muted">Same fields, different shape. Gherkin and orders do not change.</span>
+<div class="opts"><div class="o">Spec<div class="muted">Default</div></div><div class="o">PRD<div class="muted">Goals, users, metrics</div></div><div class="o">Pitch<div class="muted">Appetite, no-gos</div></div><div class="o on">RFC<div class="muted">Alternatives, rollout</div></div></div>
+<div class="req">Required in this view: <span class="on">Alternatives</span><span class="on">Affected owners</span><span>Migration and rollout</span><span>Approval</span></div></div>
+
+<div class="state">State 2: RFC view of a feature</div>
+<div class="card"><div class="doc">
+<div class="h">Problem</div><div>People lose track of their habit streak.</div>
+<div class="h">Alternatives</div><div>A. Count calendar days (chosen) &middot; B. Count scheduled days</div>
+<div class="h">Affected owners</div><div>Sam (platform), Ana (iOS)</div>
+<div class="h">Migration and rollout</div><div class="ns">Not stated</div>
+<div class="h">Approval</div><div>Product signed 2026-12-05. Engineering pending.</div></div></div>
+
+<div class="state">State 3: New feature, start choice</div>
+<div class="card"><b>New feature</b>
+<div class="two"><div class="ch">Start with screens<div class="muted">Research, Decide, Layout, Spec</div></div><div class="ch on">Start without screens<div class="muted">API or data. Contract and consumer examples instead of layouts.</div></div></div></div>
+</body></html>

@@ -1,17 +1,18 @@
 // The top bar's shared pieces, used by every view: brand, breadcrumb, the seat switch, and the people present.
 
+import { activityButton } from './activity.js';
 import { askButton } from './ask.js';
 import './settings/join.js';
 import { openShare, shareButton } from './settings/share.js';
 import { actions, getState, select } from './state.js';
 import { h, icon, initials, popover, SEATS, seatName, toast } from './ui.js';
 
-// Ask and Share are on every bar. As an element they start when the bar is on the page and stop when
+// Agent activity (PL-216), Ask and Share are on every bar. As an element they start when the bar is on the page and stop when
 // it leaves, so no view has to pass them anything.
 customElements.define('po-tools', class extends HTMLElement {
   connectedCallback() {
     this.cleanups = [];
-    this.replaceChildren(askButton(this.cleanups), shareButton(this.cleanups));
+    this.replaceChildren(activityButton(this.cleanups), askButton(this.cleanups), shareButton(this.cleanups));
   }
 
   disconnectedCallback() {

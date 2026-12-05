@@ -1,0 +1,22 @@
+<!doctype html><html><head><meta charset="utf-8"><title>PL-223 readiness profiles</title>
+<style>body{font:13px system-ui;margin:0;color:#222;background:#fff;padding:16px}.state{font-size:11px;color:#888;text-transform:uppercase;letter-spacing:.04em;margin:18px 0 6px}.card{border:1px solid #bbb;border-radius:10px;padding:12px;max-width:600px}.opts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}.o{border:1px solid #bbb;border-radius:8px;padding:8px}.o.on{border:2px solid #333}.muted{color:#777;font-size:12px}.l{display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid #eee}.tg{width:26px;height:14px;border-radius:7px;background:#333;display:inline-block}.tg.off{background:#ccc}.seg{display:flex;margin:8px 0}.seg span{border:1px solid #888;padding:3px 12px}.seg .on{background:#333;color:#fff}.f{display:flex;gap:8px;margin:6px 0}.f label{width:110px;color:#666}.f .in{flex:1;border:1px solid #bbb;border-radius:6px;padding:3px 8px}.mark{display:inline-block;width:22px;font-weight:700}</style></head><body>
+
+<div class="state">State 1: Settings, Playbook, readiness profile</div>
+<div class="card"><b>Readiness profile</b> <span class="muted">Default for new features</span>
+<div class="opts">
+<div class="o on"><b>Local UI change</b><div class="muted">Accessibility, Measurement</div></div>
+<div class="o"><b>Product permissions</b><div class="muted">Access, Accessibility, Privacy, Measurement</div></div>
+<div class="o"><b>API or data change</b><div class="muted">Performance, Privacy, Reliability</div></div>
+<div class="o"><b>New product</b><div class="muted">All six</div></div></div>
+<div style="margin-top:10px"><div class="l"><span>Accessibility</span><span class="tg"></span></div><div class="l"><span>Measurement</span><span class="tg"></span></div><div class="l"><span>Access</span><span class="tg off"></span></div><div class="l"><span>Performance</span><span class="tg off"></span></div></div></div>
+
+<div class="state">State 2: ready check, Measurement form</div>
+<div class="card"><div class="l"><span><span class="mark">ok</span>Accessibility described</span><span class="muted">Owner Ana</span></div>
+<div class="l"><span><span class="mark">x</span>Measurement decided</span><span></span></div>
+<div class="seg"><span>Instrumented</span><span class="on">Not measured</span></div>
+<div class="f"><label>Reason</label><span class="in">Local only, no analytics</span></div>
+<div class="f"><label>Owner</label><span class="in">Lane</span></div></div>
+
+<div class="state">State 3: handoff shows the choice</div>
+<div class="card"><b>Measurement</b><div>Not measured: Local only, no analytics. Owner Lane.</div><div class="muted">Playout adds no events for this slice.</div></div>
+</body></html>

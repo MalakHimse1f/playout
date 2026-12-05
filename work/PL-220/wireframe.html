@@ -1,0 +1,29 @@
+<!doctype html><html><head><meta charset="utf-8"><title>PL-220 acceptance trace</title>
+<style>body{font:13px system-ui;margin:0;color:#222;background:#fff;padding:16px}.state{font-size:11px;color:#888;text-transform:uppercase;letter-spacing:.04em;margin:18px 0 6px}.card{border:1px solid #bbb;border-radius:10px;padding:12px;max-width:560px}.line{display:flex;gap:8px;padding:6px 0;border-bottom:1px solid #eee}.mark{width:16px;font-weight:700}.sub{color:#777;font-size:12px;margin:2px 0 0 24px}.gap{display:flex;justify-content:space-between;align-items:center;margin:6px 0 0 24px;padding:6px 8px;background:#f3f3f3;border-radius:6px}.btn{border:1px solid #888;border-radius:6px;padding:2px 10px;font-size:12px}.box{border:1px dashed #999;border-radius:8px;padding:10px;margin-top:8px}.row{display:flex;justify-content:space-between;padding:4px 0}.muted{color:#777}.note{font-size:12px;color:#555;margin-top:8px;border-left:3px solid #999;padding-left:8px}</style></head><body>
+
+<div class="state">State 1: ready check, an action has no example</div>
+<div class="card">
+<div class="line"><span class="mark">ok</span>Every Then present</div>
+<div class="line"><span class="mark">x</span>Every action and state has an example</div>
+<div class="gap"><span>Undo on Today: no scenario says what it does</span><span><span class="btn">Open screen</span> <span class="btn">Add scenario</span></span></div>
+<div class="gap"><span>Loading state on Streak: no example</span><span><span class="btn">N/A for this slice</span> <span class="btn">Add scenario</span></span></div>
+</div>
+
+<div class="state">State 2: ready check passes</div>
+<div class="card">
+<div class="line"><span class="mark">ok</span>Every action and state has an example</div>
+<div class="sub">9 actions, 5 states, 1 N/A (loading: "Reads a local value")</div>
+</div>
+
+<div class="state">State 3: concept backlog confirm, promise not carried</div>
+<div class="card">
+<b>Make a backlog: 3 items</b>
+<div class="box"><b>Promised in the spec</b>
+<div class="row"><span>Check-ins are saved on this device</span><span class="muted">No item carries this yet</span></div>
+<div class="row"><span></span><span class="btn">Add reload scenario</span></div>
+<div class="row"><span>Undo after saving</span><span>Item 3: Undo a check-in</span></div>
+<div class="note">The demo keeps check-ins in memory. It is a happy-path demo, so the backlog item must carry saving.</div>
+</div>
+<div class="row" style="margin-top:10px"><span></span><span class="btn">Write backlog</span></div>
+</div>
+</body></html>

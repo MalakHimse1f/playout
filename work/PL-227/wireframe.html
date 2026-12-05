@@ -1,0 +1,23 @@
+<!doctype html><html><head><meta charset="utf-8"><title>PL-227 build policy</title>
+<style>body{font:13px system-ui;margin:0;color:#222;background:#fff;padding:16px}.state{font-size:11px;color:#888;text-transform:uppercase;letter-spacing:.04em;margin:18px 0 6px}.card{border:1px solid #bbb;border-radius:10px;padding:12px;max-width:620px}.r{display:flex;gap:10px;padding:8px 0;border-bottom:1px solid #eee;align-items:flex-start}.r label{width:110px;color:#666}.seg{display:flex;flex-wrap:wrap}.seg span{border:1px solid #888;padding:3px 10px;font-size:12px}.seg .on{background:#333;color:#fff}.tg{width:26px;height:14px;border-radius:7px;background:#333;display:inline-block;vertical-align:middle}.muted{color:#777;font-size:12px}.in{border:1px solid #bbb;border-radius:6px;padding:3px 8px;display:inline-block;min-width:200px}.chk span{display:block}.term{background:#222;color:#ddd;font:12px ui-monospace,monospace;border-radius:8px;padding:10px;max-width:600px;white-space:pre}.res{border-left:3px solid #666;background:#f3f3f3;padding:8px 10px}</style></head><body>
+
+<div class="state">State 1: Settings, Playbook, How we build</div>
+<div class="card"><b>How we build</b>
+<div class="r"><label>Where</label><div><div class="seg"><span>Playout feature branch</span><span class="on">Short-lived branch to trunk</span><span>Outside cloud worker</span></div><div class="muted">Trunk: main</div></div></div>
+<div class="r"><label>Tests first</label><div><span class="tg"></span> On <div class="muted">Record a failing test before the change and a passing rerun after.</div></div></div>
+<div class="r"><label>Merge gate</label><div class="chk"><span>[x] npm test</span><span>[x] Scenarios pass</span><span>[ ] Screenshot review</span></div></div></div>
+
+<div class="state">State 2: outside cloud worker chosen</div>
+<div class="card"><div class="r"><label>Where</label><div class="seg"><span>Playout feature branch</span><span>Short-lived branch to trunk</span><span class="on">Outside cloud worker</span></div></div>
+<div class="r"><label>Setup command</label><span class="in">npm ci</span></div>
+<div class="r"><label>Result fields</label><span class="muted">branch, pull request, checks, notes</span></div></div>
+
+<div class="state">State 3: CI terminal, waiting for approval</div>
+<div class="term">$ playout verify . out/handoff --json
+{ "schema": 1, "status": "waiting", "revision": "ab0f02e4",
+  "reason": "Engineering has not accepted this handoff" }
+exit code 2</div>
+
+<div class="state">State 4: build result without a failing test</div>
+<div class="card"><div class="res"><b>count-streak</b>: No failing test recorded before the change. Not marked done.</div></div>
+</body></html>

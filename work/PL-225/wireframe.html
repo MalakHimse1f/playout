@@ -1,0 +1,31 @@
+<!doctype html><html><head><meta charset="utf-8"><title>PL-225 publish to GitHub Issues</title>
+<style>body{font:13px system-ui;margin:0;color:#222;background:#fff;padding:16px}.state{font-size:11px;color:#888;text-transform:uppercase;letter-spacing:.04em;margin:18px 0 6px}.card{border:1px solid #bbb;border-radius:10px;padding:12px;max-width:620px}.f{display:flex;gap:8px;margin:6px 0;align-items:center}.f label{width:120px;color:#666}.in{flex:1;border:1px solid #bbb;border-radius:6px;padding:3px 8px}.btn{border:1px solid #888;border-radius:6px;padding:2px 10px;font-size:12px}.map{width:100%;border-collapse:collapse;margin:8px 0}.map td{border-bottom:1px solid #eee;padding:4px}.map td:first-child{color:#666;width:140px}.muted{color:#777;font-size:12px}.row{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #eee}.pill{border:1px solid #999;border-radius:10px;padding:1px 8px;font-size:12px}.cols{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}.col{background:#f3f3f3;border-radius:6px;padding:8px;font-size:12px}</style></head><body>
+
+<div class="state">State 1: Settings, issue tracker connection</div>
+<div class="card"><b>Issue tracker</b>
+<div class="f"><label>Tracker</label><span class="in">GitHub Issues</span></div>
+<div class="f"><label>Repository</label><span class="in">team/habit-app</span><span class="btn">Test connection</span></div>
+<div class="muted">Linear and Jira come later. Decisions stay in the repo.</div></div>
+
+<div class="state">State 2: publish preview</div>
+<div class="card"><b>Publish to GitHub: count-streak</b>
+<table class="map">
+<tr><td>Title</td><td>Count the current streak</td></tr>
+<tr><td>Body</td><td>Acceptance scenarios, Not in this item, spec link at ab0f02e4</td></tr>
+<tr><td>Labels</td><td>playout, slice-1</td></tr>
+<tr><td>Estimate</td><td>2 points (in body)</td></tr>
+<tr><td>Waits on</td><td>#141 Check in</td></tr>
+<tr><td>Drawings</td><td>2 links at ab0f02e4</td></tr></table>
+<div class="f" style="justify-content:flex-end"><span class="btn">Cancel</span><span class="btn">Publish</span></div></div>
+
+<div class="state">State 3: backlog rows with status read back</div>
+<div class="card">
+<div class="row"><span>Check in</span><span class="pill">#141 closed &middot; PR #149 merged</span></div>
+<div class="row"><span>Count the current streak</span><span class="pill">#142 open &middot; Sam &middot; PR #150 linked</span></div>
+<div class="row"><span>Undo a check-in</span><span class="btn">Publish to GitHub</span></div></div>
+
+<div class="state">State 4: acceptance edited in GitHub</div>
+<div class="card"><b>#142 acceptance differs from the repo</b>
+<div class="cols"><div class="col"><b>In the repo</b><br>Then the streak shows 3 days</div><div class="col"><b>In GitHub</b><br>Then the streak shows 3 days or more</div></div>
+<div class="f" style="justify-content:flex-end"><span class="btn">Keep repo version</span></div></div>
+</body></html>

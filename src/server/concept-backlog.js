@@ -14,9 +14,10 @@ import { itemSections, missingForm, nextId, parseBacklog } from '../core/backlog
 import { scanFolder } from './adopt.js';
 import { conceptFolder } from './concept-change.js';
 import { block, guide, steering } from './prompt.js';
+import { needsFolder, setUpBacklogFolder } from './backlog-folder.js';
 import { backlogFolder, revisionOf, writeRevised } from './repository.js';
 import { askForShape, emit, recordRun, routeFor, summary, useCore } from './stage.js';
-import { StoreError, readProject, readText, withProjectLock, writeFileAtomic } from './store.js';
+import { StoreError, readProject, readText, slugify, withProjectLock, writeFileAtomic, writeTarget } from './store.js';
 
 const MAX_SCENARIOS = 6;
 const fail = (status, message) => { throw new StoreError(status, message); };
@@ -62,7 +63,7 @@ const gherkin = (s) => [
 const fence = (scenarios) => ['```gherkin', scenarios.map(gherkin).join('\n\n'), '```'].join('\n');
 
 /** item.md of an Enhancement in its full form (section 2): Desired behavior, Desired user experience and UI, Definition of done. */
-export function itemText(id, item, { concept, screens, specFile }) {
+export function itemText(id, item, { concept, screens, specFile, screensDir }) {
   const titles = item.screens.map((sid) => `${screens.find((s) => s.id === sid)?.title ?? sid} (\`${sid}\`)`);
   return [
     `# ${id}: ${oneLine(item.title)}`,
@@ -73,7 +74,8 @@ export function itemText(id, item, { concept, screens, specFile }) {
     '',
     prose(item.behavior),
     '',
-    `From the concept ${oneLine(concept.name)}, spec \`${specFile}\`.`,
+    // Paths from the backlog folder's root: the concept's own spec, or the copy of it and its screens under docs/ (PL-215).
+    `From the concept ${oneLine(concept.name)}, spec \`${specFile}\`${screensDir ? `, screens \`${screensDir}\`` : ''}.`,
     '',
     fence(item.scenarios.slice(0, 1)),
     '',
@@ -112,6 +114,26 @@ export function wireframeHtml(id, item, screens) {
   return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(`${id} ${oneLine(item.title)}`)}</title><style>body{font:14px -apple-system,system-ui,sans-serif;background:#f4f4f4;color:#222;margin:24px}.row{display:flex;gap:24px;flex-wrap:wrap}figure{margin:0}figcaption{font-weight:600;margin:0 0 8px}iframe{width:393px;height:852px;border:2px solid #444;border-radius:28px;background:#fff}</style></head><body><p><b>${esc(oneLine(item.title))}</b></p><div class="row">${frames.join('')}</div></body></html>\n`;
 }
 
+/**
+ * Where a concept's spec and screens go in a backlog folder that does not hold them (PL-215): docs/<concept>/, laid
+ * out as the concept's own folder (spec.md, screens/<id>.html), so the folder alone has what its items are built from.
+ * Item folders are removed when an item is done; the spec several items share outlives them, so it is not in work/.
+ * A docs/<concept>/ that already holds exactly these files is used again; otherwise the next free docs/<concept>-<n>/
+ * is made, so no file there is ever overwritten. Returns { rel, dir, files: [[name, text]], fresh }.
+ */
+function conceptDocs(root, found) {
+  const files = [['spec.md', readText(path.join(found.folder, 'spec.md')) ?? ''], ...found.screens.filter((s) => s.html).map((s) => [`screens/${s.id}.html`, s.html])];
+  const slug = slugify(found.concept.name, 'concept');
+  for (let n = 1; n < 100; n++) {
+    const rel = `docs/${n === 1 ? slug : `${slug}-${n}`}`;
+    const dir = path.dirname(writeTarget(root, path.join(...rel.split('/'), 'spec.md')));
+    if (!fs.existsSync(dir)) return { rel, dir, files, fresh: true };
+    const same = (name, text) => { try { return fs.readFileSync(path.join(dir, ...name.split('/')), 'utf8') === text; } catch { return false; } };
+    if (files.every(([name, text]) => same(name, text))) return { rel, dir, files, fresh: false };
+  }
+  return fail(409, `docs/ has no free folder for ${oneLine(found.concept.name)}'s spec, so nothing was written.`);
+}
+
 /** The proposal, as one agent run: { n, name, items }. Writes nothing. */
 export async function proposeBacklog(ctx, { n }) {
   const started = Date.now();
@@ -148,18 +170,42 @@ export async function proposeBacklog(ctx, { n }) {
 /**
  * Writes the items picked from a proposal into the project's backlog: rows at the end of BACKLOG.md (made in the
  * shared format when the folder has none) and one folder each. Writes only BACKLOG.md and work/<new ID>/. Returns
- * { repo, items: [{ id, title }] }.
+ * { repo, dir, items: [{ id, title }], setUp }.
+ *
+ * A project with no code folder (PL-215) first gets `folder` set up as its own (backlog-folder.js): made, with Git,
+ * and saved as its code folder; a folder with files only with `confirm`. `setUp` says what was done: { created, moved }.
+ * Every write goes through writeTarget, so none follows a link out of the folder.
  */
-export function writeBacklog(projectDir, featureId, proposal, picked) {
+export function writeBacklog(projectDir, featureId, proposal, picked, { folder: typed, confirm = false, who, home } = {}) {
   const items = picked.map((i) => proposal.items[i]);
   if (!items.length || items.some((x) => !x)) fail(400, 'Pick at least one proposed item.');
   const found = conceptFolder(projectDir, featureId, proposal.n);
   if (!found) fail(404, 'There is no such concept.');
-  const project = readProject(projectDir);
+  let project = readProject(projectDir);
+  // Every item is checked before anything is made, a folder included.
+  for (const item of items) {
+    const why = formProblem(itemText('X-1', item, { concept: found.concept, screens: found.screens, specFile: 'spec.md' }), item);
+    if (why) fail(500, `The item "${item.title}" did not come out in the backlog's format (${why}), so nothing was written.`);
+  }
+  let setUp = null;
+  if (needsFolder(project)) {
+    if (typed === undefined || typed === null || typed === '') fail(400, 'Say where to save the backlog: "folder", the full path of a folder on this machine.');
+    const { created, moved } = setUpBacklogFolder(projectDir, typed, { confirm, who, home });
+    setUp = { created, moved };
+    project = readProject(projectDir);
+  }
   const folder = backlogFolder(project);
-  const file = path.join(folder.dir, 'BACKLOG.md');
-  const specFile = path.relative(folder.dir, path.join(found.folder, 'spec.md')).split(path.sep).join('/');
+  // Paths are checked from the folder's real path: a link inside it (work/, BACKLOG.md's folder) is refused.
+  const root = fs.realpathSync.native(folder.dir);
+  const file = writeTarget(root, 'BACKLOG.md');
+  const rel = path.relative(folder.dir, path.join(found.folder, 'spec.md'));
+  const inFolder = !rel.startsWith('..') && !path.isAbsolute(rel);
   return withProjectLock(project.dir, () => {
+    // A spec outside the folder (a project that lived in Playout's home) is copied in with its screens, never named by
+    // a path of this machine: an engineer or agent opening the folder alone has what each item is built from.
+    const docs = inFolder ? null : conceptDocs(root, found);
+    const specFile = docs ? `${docs.rel}/spec.md` : rel.split(path.sep).join('/');
+    const screensDir = docs ? `${docs.rel}/screens/` : null;
     const before = fs.existsSync(file) ? fs.readFileSync(file) : null;
     const text = before ? before.toString('utf8') : backlogSkeleton(project.name || path.basename(folder.dir));
     const parsed = parseBacklog(text);
@@ -171,12 +217,16 @@ export function writeBacklog(projectDir, featureId, proposal, picked) {
     const rows = [];
     const made = [];
     try {
+      if (docs?.fresh) {
+        made.push(docs.dir);
+        for (const [name, text] of docs.files) writeFileAtomic(writeTarget(root, path.join(docs.rel, name)), text);
+      }
       for (const item of items) {
         const id = nextId(shape.prefix, shape.width, used);
         used.push(id);
-        const dir = path.join(folder.dir, 'work', id);
+        const dir = path.dirname(writeTarget(root, path.join('work', id, 'item.md')));
         if (fs.existsSync(dir)) fail(409, `work/${id}/ is there already.`);
-        const itemMd = itemText(id, item, { concept: found.concept, screens: found.screens, specFile });
+        const itemMd = itemText(id, item, { concept: found.concept, screens: found.screens, specFile, screensDir });
         if (formProblem(itemMd, item)) fail(500, `The item "${item.title}" did not come out in the backlog's format (${formProblem(itemMd, item)}), so nothing was written.`);
         fs.mkdirSync(dir, { recursive: true });
         made.push(dir);
@@ -191,6 +241,6 @@ export function writeBacklog(projectDir, featureId, proposal, picked) {
       for (const dir of made) fs.rmSync(dir, { recursive: true, force: true });
       throw error;
     }
-    return { repo: folder.label, items: rows.map(({ id, title }) => ({ id, title })) };
+    return { repo: folder.label, dir: folder.dir, items: rows.map(({ id, title }) => ({ id, title })), setUp };
   });
 }

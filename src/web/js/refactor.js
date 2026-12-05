@@ -3,7 +3,7 @@
 import { LIBRARIES } from '/core/refactor.js';
 import { request } from './api.js';
 import { formPicker } from './controls.js';
-import { dialog, h, icon } from './ui.js';
+import { dialog, h, icon, spinner } from './ui.js';
 
 const enc = encodeURIComponent;
 const UPLOAD_MAX = 1_400_000;
@@ -133,7 +133,7 @@ export function refactorPanel(run, { running, stopping, checking, onStop, onChoo
       running ? h('button.btn.sm', { type: 'button', disabled: stopping, onclick: onStop }, stopping ? 'Stopping' : 'Stop') : null),
     h('p.rf-via', h('span.rf-dot', { data: { s: via === 'Web sources only' ? 'web' : 'on' } }), via),
     finished.length ? h('ul.ap-done', finished.map((s) => h('li', { data: { s: s.state } }, s.state === 'done' ? icon('ok') : h('span.ap-x', '–'), s.label))) : null,
-    running && run.now?.length ? h('ul.ap-now', run.now.map((n) => h('li', h('i.ap-spin'), h('span', n.label)))) : null,
+    running && run.now?.length ? h('ul.ap-now', run.now.map((n) => h('li', spinner(), h('span', n.label)))) : null,
     state === 'done' && c ? h('p.ap-note', `${c.screens} of your screens, ${c.apps} apps, ${c.patterns} pattern${c.patterns === 1 ? '' : 's'} and ${c.breaks} convention break${c.breaks === 1 ? '' : 's'}.`) : null,
     state === 'failed' && (error || run.error) ? h('p.ap-note', error || run.error) : null,
     run.captureMisses?.length && !running ? h('p.rf-fine', `Not captured: ${run.captureMisses.join('; ')}`) : null,

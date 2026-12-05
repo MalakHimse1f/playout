@@ -91,8 +91,25 @@ const ICONS = {
   chev: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 6.2L8 9.7l3.5-3.5"/></svg>',
   dots: '<svg viewBox="0 0 16 16" fill="currentColor"><circle cx="3.5" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="12.5" cy="8" r="1.3"/></svg>',
   seat: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="8" cy="5.4" r="2.6"/><path d="M3 13.6c.6-2.7 2.6-4 5-4s4.4 1.3 5 4"/></svg>',
+  activity: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.8 8.4h2.6l1.8-4.6 3.4 8.6 1.8-4h2.8"/></svg>',
   enter: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12.5 3.5v4.2a1.6 1.6 0 0 1-1.6 1.6H4"/><path d="M6.4 6.6L3.6 9.3l2.8 2.8"/></svg>',
 };
+
+// ---------- agent work: one sign for it everywhere (PL-216) ----------
+
+/** The spinner that says an agent is working: in a tab, a live list, the activity button. */
+export const spinner = () => h('i.wk-spin', { attrs: { 'aria-hidden': 'true' } });
+
+/** An agent at work: the spinner and what it is doing. */
+export const working = (text = 'working') => h('span.wk', spinner(), h('span', text));
+
+/** Puts the working sign at the end of `el` (a tab, a caption), or takes it off. */
+export function markWorking(el, on, text = 'working') {
+  if (!el) return;
+  const sign = [...el.children].find((c) => c.classList.contains('wk'));
+  if (on && !sign) el.append(working(text));
+  if (!on) sign?.remove();
+}
 
 /** An icon as an element. Names are listed in ICONS. */
 export function icon(name, cls) {

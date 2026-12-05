@@ -102,8 +102,18 @@ Open work on the Playout web app.
 | [PL-212](work/PL-212/) | The refactor board is too busy: make it simple to read at a glance | Enhancement | Open |
 | [PL-213](work/PL-213/) | Connect Mobbin from inside Playout | Enhancement | Open |
 | [PL-214](work/PL-214/) | Refactor research picks off-topic examples and has loose ends in the Mobbin check, downloads and file names | Bug | Open |
-| [PL-215](work/PL-215/) | Make a backlog sets up the project folder on the person's machine and shows where it goes | Enhancement | Open |
-| [PL-216](work/PL-216/) | One place that shows everything agents are working on | Enhancement | Open |
 | [PL-217](work/PL-217/) | Show-on-scroll parts can be tapped while nearly invisible, and scroll markers still crowd each other | Bug | Open |
-| [PL-218](work/PL-218/) | Research lists one competitor under two names and finds no complaints for the alias | Bug | Open |
-| [PL-219](work/PL-219/) | Ask's changes skip autopilot's stricter drawing checks | Bug | Open |
+| [PL-218](work/PL-218/) | Backlog folder edge cases: nested repos, other projects' folders, Windows names, partial moves and no folder picker | Bug | Open |
+| [PL-219](work/PL-219/) | Ready check passes when a slice says it has no screen but has wireframes, and when assumptions change the build | Bug | Open |
+| [PL-220](work/PL-220/) | Every action and state in a slice traces to an acceptance example | Enhancement | Open |
+| [PL-221](work/PL-221/) | Data and integration contracts travel with each work order | Enhancement | Open |
+| [PL-222](work/PL-222/) | Concept backlog items carry assumptions, exclusions, size, dependencies and the approved revision | Enhancement | Open |
+| [PL-223](work/PL-223/) | Readiness profiles for roles, accessibility, performance, privacy and success measurement | Enhancement | Open |
+| [PL-224](work/PL-224/) | A portable, revision-pinned package for each work item, also readable over MCP | Enhancement | Open |
+| [PL-225](work/PL-225/) | Publish work items to one issue tracker and read status back | Enhancement | Open |
+| [PL-226](work/PL-226/) | One set of readiness fields rendered as PRD, pitch or RFC, plus an API-first start with no screens | Enhancement | Open |
+| [PL-227](work/PL-227/) | Team build policy: trunk or branches, tests first, cloud workers and a headless CI check | Enhancement | Open |
+| [PL-228](work/PL-228/) | Figma frames, design-system packages and existing code as pinned sources, with Compose and React Native examples | Enhancement | Open |
+| [PL-229](work/PL-229/) | Agent activity loose ends: phone builds can't stop, the sheet closes on resize, and some rows stay on Starting | Bug | Open |
+| [PL-230](work/PL-230/) | Research lists one competitor under two names and finds no complaints for the alias | Bug | Open |
+| [PL-231](work/PL-231/) | Ask's changes skip autopilot's stricter drawing checks | Bug | Open |

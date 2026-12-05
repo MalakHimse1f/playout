@@ -73,6 +73,12 @@ export function projectId(dir) {
   return `${slugify(path.basename(full), 'project')}-${createHash('sha1').update(key).digest('hex').slice(0, 8)}`;
 }
 
+/** Whether the project lives in Playout's home ($PLAYOUT_HOME/projects/<slug>/): one made without a folder. */
+export const isHomeProject = (dir) => {
+  const rel = path.relative(path.join(playoutHome(), 'projects'), path.resolve(dir));
+  return Boolean(rel) && !rel.includes(path.sep) && rel !== '..' && !path.isAbsolute(rel);
+};
+
 /**
  * What Playout keeps about a project on this Mac only, outside the repository (docs/REPOSITORY-FORMAT.md section 10):
  * recovery state of a write in progress and historical outputs (replies, pictures, earlier copies).
@@ -668,8 +674,9 @@ export function assertRecordRevision(dir, id, base) {
 
 /** The folder whose backlog is meant: the one labeled `repo`, else the project's own folder (the primary repository). */
 export function backlogFolder(project, repo) {
-  const own = project.folders.find((f) => f.dir === project.dir);
-  const primary = { label: own?.label ?? path.basename(project.dir), dir: project.dir };
+  // A project that lives in Playout's home keeps its backlog in its first code folder once it has one (PL-215).
+  const own = project.folders.find((f) => f.dir === project.dir) ?? (isHomeProject(project.dir) ? project.folders[0] : undefined);
+  const primary = { label: own?.label ?? path.basename(project.dir), dir: own?.dir ?? project.dir };
   if (repo !== undefined && repo !== null && repo !== '') {
     const folder = project.folders.find((f) => f.label === repo);
     // The primary's label, as a backlog read gave it, names the primary even when no folder is the project folder.

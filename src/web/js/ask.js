@@ -21,7 +21,7 @@ import { disclosure } from './controls.js';
 import { segmented } from './settings/parts.js';
 import { getState, select, subscribe } from './state.js';
 import { lookedAs, lookup, providerName } from './steps/common.js';
-import { clear, clock, dialog, footingTag, h, icon, keys, modKey, plural, prose, toast } from './ui.js';
+import { clear, clock, dialog, footingTag, h, icon, keys, modKey, plural, prose, spinner, toast } from './ui.js';
 
 const TYPED = 2000;
 const STORE = 'playout.ask.';
@@ -294,7 +294,7 @@ function entryView(key, entry, { folded, onUnfold }) {
   else if (entry.state === 'sending') body = h('p.ak-wait', h('span.su-pulse', h('i'), h('i'), h('i')), 'Sending');
   else if (entry.state === 'running') {
     body = h('div.ak-run',
-      h('p.ak-wait', h('span.su-pulse', h('i'), h('i'), h('i')), h('span', entry.line ?? 'An agent is reading the product files, the brief and research')),
+      h('p.ak-wait', spinner(), h('span', entry.line ?? 'An agent is reading the product files, the brief and research')),
       h('div.ak-run-f', h('span.ak-clock', { data: { at: entry.at } }, clock(Date.now() - entry.at)),
         h('button.btn.sm', {
           type: 'button', data: { k: 'ak-stop' },
