@@ -70,7 +70,7 @@ export function specTree({ view, mode, factId = null, decisionId = null, givenId
     const tags = [
       d.kind === 'screen' ? null : 'diagram',
       onPath ? null : 'new',
-      done && safe(() => R.sliceOf(record, d.id), 1) === 2 ? 'slice 2' : null,
+      done && safe(() => R.sliceOf(record, d.id), 1) === 2 ? `slice ${R.sliceNumber(record) + 1}` : null,
       thin && option ? 'for now' : null,
     ].filter(Boolean);
     items.push({

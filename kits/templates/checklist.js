@@ -7,7 +7,7 @@ const convention = byConvention(`- [ ] **{{title}}**
   - Check: {{then}}`);
 
 export default `${opening}{{#scenarios}}
-- [ ] **{{title}}**{{#system}} (system){{/system}}{{#standIn}} (for now, {{fullName}} waits in {{words.slice}} 2){{/standIn}}
+- [ ] **{{title}}**{{#system}} (system){{/system}}{{#standIn}} (for now, {{fullName}} waits in {{words.slice}} {{nextSlice}}){{/standIn}}
   - Situation: {{given}}
   - Trigger: {{when}}
   - Check: {{then}}

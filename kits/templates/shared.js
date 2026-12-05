@@ -4,7 +4,7 @@
 //   {{^list}} ... {{/list}}        only when the value is empty or false
 // A line holding only a section tag leaves no blank line behind. ~~~ fences code, as ``` does.
 //
-// Values: title, summary, sliceCount, size, readyResult, handoff, measure, actor, words.
+// Values: title, summary, sliceNumber, nextSlice (the slice after it), sliceCount, size, readyResult, handoff, measure, actor, words.
 // Lists: ready, background, scenarios, byConvention, slice2, open, outOfScope, screens, parts,
 //   settled, comments, openComments, signoffs, exceptions, assumptions (each with a has... flag).
 //   Every list holds records, so name a field inside it: {{#settled}}{{text}}{{/settled}}.
@@ -16,7 +16,7 @@
 // The footing line is always written above a template. Anything the product guarantees that a
 // template leaves out is appended below it.
 
-export const status = `**{{words.Slice}} 1 of {{sliceCount}}.** {{size}}. Ready check: {{readyResult}}.
+export const status = `**{{words.Slice}} {{sliceNumber}} of {{sliceCount}}.** {{size}}. Ready check: {{readyResult}}.
 `;
 
 export const opening = `# {{title}}
@@ -60,7 +60,7 @@ export const choiceLines = `- Chosen: {{choice}}, {{cost}} ({{range}}){{#by}}, b
 {{/reason}}
 - Trade-off: {{tradeoff}}
 {{#standIn}}
-- Stand-in for now. Full version in {{words.slice}} 2: {{fullName}}
+- Stand-in for now. Full version in {{words.slice}} {{nextSlice}}: {{fullName}}
 {{/standIn}}
 - Set aside: {{setAside}}
 `;
@@ -114,7 +114,7 @@ export const decisionRecord = `## Decision record
 - {{title}}: {{choice}}{{#by}}, by {{by}} on {{on}}{{/by}}. {{#reason}}Why: {{reason}} {{/reason}}{{#note}}Note: {{note}} {{/note}}Trade-off: {{tradeoff}} Set aside: {{setAside}}.
 {{/scenarios}}
 {{#slice2}}
-- {{title}} ({{words.slice}} 2): {{choice}}{{#by}}, by {{by}} on {{on}}{{/by}}. Set aside: {{setAside}}.
+- {{title}} ({{words.slice}} {{nextSlice}}): {{choice}}{{#by}}, by {{by}} on {{on}}{{/by}}. Set aside: {{setAside}}.
 {{/slice2}}
 
 `;
@@ -151,7 +151,7 @@ export const asByConvention = byConvention(`### {{n}}. {{title}}
 - Then: {{then}}`);
 
 const slice2 = `{{#hasSlice2}}
-## {{words.Slice}} 2, already decided
+## {{words.Slice}} {{nextSlice}}, already decided
 
 {{#slice2}}
 - {{title}}: {{choice}}, {{cost}} ({{why}})

@@ -876,7 +876,7 @@ export function setSlotAnswer(record, input, who, project = {}) {
   if (!scopeId) throw new R.Refused('Name the scenario or slice scope for this slot.');
   if (slot.level === 'scenario') {
     const exists = R.scenarios(record, 1).some((s) => s.id === scopeId) || R.allDecisions(record).some((d) => d.id === scopeId);
-    if (!exists) throw new R.Refused(`There is no scenario "${scopeId}" in slice 1.`);
+    if (!exists) throw new R.Refused(`There is no scenario "${scopeId}" in slice ${R.sliceNumber(record)}.`);
   }
 
   const entry = {
@@ -1106,7 +1106,7 @@ function applicableSlotsFor(record, playbook) {
   const expected = [];
   for (const slot of slots) {
     if (slot.level === 'slice') {
-      expected.push({ slot, scopeId: 'slice-1', scopeTitle: record?.title || 'Slice 1' });
+      expected.push({ slot, scopeId: 'slice-1', scopeTitle: record?.title || `Slice ${R.sliceNumber(record ?? {})}` });
     } else {
       const targets = slot.screenOnly ? decided.filter((s) => s.kind === 'screen') : decided;
       for (const s of targets) {

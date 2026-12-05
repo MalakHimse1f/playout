@@ -48,7 +48,7 @@ export function settledCanvas(env) {
       h('div.dc-count', h('b', String(scenarios.length + rules.length)), h('span', 'settled by convention')),
       h('p', 'Nobody has to decide these. Convention, the platform or the project already answers them. They are listed so you can disagree: disagreeing opens a comment on that line.')),
     scenarios.length ? h('section.dc-sset',
-      h('h3', 'Scenarios by convention', h('em', `${plural(scenarios.length, 'scenario')}, ${long(total, unit)} in slice 1`)),
+      h('h3', 'Scenarios by convention', h('em', `${plural(scenarios.length, 'scenario')}, ${long(total, unit)} in slice ${R.sliceNumber(record)}`)),
       h('p', 'Behavior to build that nobody has to choose. Each has a price and is built like a decided scenario.'),
       h('div.dc-convs', scenarios.map(card))) : null,
     rules.length ? h('section.dc-sset',
@@ -66,7 +66,7 @@ export function lineInspector(env, line) {
   const isEng = ['engineering', 'lead'].includes(env.seat());
   return [
     h('div.sec', h('div.sec-k', h('span', line.then ? 'Scenario by convention' : 'Plain rule'), footingTag(line.footing)), h('h3', line.text),
-      h('p', line.then ? 'Built in slice 1 without anyone choosing it. It never moves between slices.' : 'A rule the agents follow. It costs nothing on its own.')),
+      h('p', line.then ? `Built in slice ${R.sliceNumber(record)} without anyone choosing it. It never moves between slices.` : 'A rule the agents follow. It costs nothing on its own.')),
     line.then ? h('div.sec', { style: { '--d': 1 } }, h('h4', 'As a scenario'),
       h('pre.gkb', h('b', 'Given '), given, '\n', h('b', 'When  '), line.when, '\n', h('b', 'Then  '), line.then),
       line.screen ? h('p', `On the screen “${screenName(record, line.screen)}”.`) : null) : null,

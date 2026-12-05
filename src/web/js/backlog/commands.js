@@ -1,6 +1,7 @@
 // What a person starts from the Backlog: a build, a review, the plan, hand-off and acceptance,
 // holding or finishing an order, the in-flight limit, an export. Dialogs say what is about to happen.
 
+import { sliceNumber } from '/core/record.js';
 import { reviewSettings } from '/core/verdicts.js';
 import { api, fileBase } from '../api.js';
 import { agentPicker } from '../assist/agent.js';
@@ -284,7 +285,7 @@ export async function confirmReview(s, start) {
 export async function planAgain(s, actions) {
   const ok = await dialog({
     title: 'Plan the work orders again',
-    sub: 'An agent splits slice 1 anew. Every work order goes back to draft, and the hand-off is undone.',
+    sub: `An agent splits slice ${sliceNumber(s.view.record)} anew. Every work order goes back to draft, and the hand-off is undone.`,
     actions: [{ label: 'Cancel' }, { label: 'Run plan', primary: true, on: () => true }],
   });
   if (ok) await actions.run({ stage: 'plan' });

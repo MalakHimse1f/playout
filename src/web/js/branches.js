@@ -1,5 +1,5 @@
 import { branchBoard } from '/core/branches.js';
-import { subjectWords } from '/core/record.js';
+import { sliceNumber, subjectWords } from '/core/record.js';
 import { drawnIn, frameEl, markers, orth, underFor } from './decide/draw.js';
 import { threadSections } from './decide/threads.js';
 import { COMMENT_KIND, long, short, VERSION_KIND } from './decide/words.js';
@@ -251,7 +251,7 @@ function stepCard(step, record, settings, change, active, main) {
   return h('div.br-card.br-solid', { class: { on: active }, data: { main } },
     h('span.br-thumb', { attrs: { 'aria-hidden': 'true' } }, thumb),
     h('div.br-card-copy', h('small', decision.title), h('strong', option?.name ?? 'Needs a choice'),
-      h('div.br-tags', slice1 ? h('span.tag', short(slice1.cost.n, unit)) : slice2 ? h('span.tag', 'Slice 2') : null,
+      h('div.br-tags', slice1 ? h('span.tag', short(slice1.cost.n, unit)) : slice2 ? h('span.tag', `Slice ${sliceNumber(record) + 1}`) : null,
         slice1 && slice2 ? h('span.tag', 'For now') : null, changeLabels[change] ? h('span.tag', changeLabels[change]) : null)));
 }
 
@@ -278,11 +278,11 @@ function overview({ main, versions, open }, step, openThread, close) {
   section(action(['Back to ', step, h('kbd', 'B')], close))];
 }
 
-function changeWords(kind, before, after) {
+function changeWords(kind, before, after, n) {
   if (kind === 'dropped') return ' drops out.';
   if (kind === 'reopened') return ' needs a new choice.';
   if (kind === 'added' || kind === 'choice') return after.option ? ` uses “${after.option.name}”.` : ' is a new step and needs a choice.';
-  if (kind === 'slice') return !after.slice1 ? ' waits in slice 2.' : after.slice2 ? ` ships as “${after.option.name}” in slice 1, with the fuller option in slice 2.` : ' ships in full in slice 1.';
+  if (kind === 'slice') return !after.slice1 ? ` waits in slice ${n + 1}.` : after.slice2 ? ` ships as “${after.option.name}” in slice ${n}, with the fuller option in slice ${n + 1}.` : ` ships in full in slice ${n}.`;
   if (kind === 'given') return ` has a revised Given. ${before.given === after.given ? after.slice2.given : after.given}`;
   return ' has a revised estimate.';
 }
@@ -294,13 +294,14 @@ function versionDetails(col, { main, rows }, seat, busy, back, openThread, all) 
   const canBack = seats.includes(seat) && !col.error;
   const size = (value) => long(value, main.stats.unit);
   const changes = rows.filter((d) => col.changes?.get(d.id));
+  const n = sliceNumber(main.record);
   const author = version.author === 'agent' ? 'Drafted by an agent' : `Version by ${version.author}`;
   return [section(h('div.sec-k', author, h('span.tag', VERSION_KIND[version.kind] ?? version.kind)), h('h3', version.name), version.why ? h('p', version.why) : null),
     section(h('h4', 'The comment it answers'), commentLink(main.record, comment, openThread)),
     section(h('h4', 'What changes if this wins'), col.error ? h('p', col.error) : [
-      changes.length ? h('ul.br-changes', changes.map(({ id, title }) => h('li', h('b', title), changeWords(col.changes.get(id), main.steps.get(id), col.steps.get(id))))) : h('p', 'The choices and slices stay as they are.'),
-      h('p', `Slice 1 goes from ${main.stats.slice1} to ${size(stats.slice1)}${stats.allowance === null ? '' : ` against an allowance of ${size(stats.allowance)}`}.${stats.over ? ` That's ${size(stats.over)} over.` : ''}`),
-      h('p', `Slice 2 goes from ${main.stats.slice2} to ${size(stats.slice2)}.`), h('p', `The scenario costs give an estimate of ${headStats(stats)}.`),
+      changes.length ? h('ul.br-changes', changes.map(({ id, title }) => h('li', h('b', title), changeWords(col.changes.get(id), main.steps.get(id), col.steps.get(id), n)))) : h('p', 'The choices and slices stay as they are.'),
+      h('p', `Slice ${n} goes from ${main.stats.slice1} to ${size(stats.slice1)}${stats.allowance === null ? '' : ` against an allowance of ${size(stats.allowance)}`}.${stats.over ? ` That's ${size(stats.over)} over.` : ''}`),
+      h('p', `Slice ${n + 1} goes from ${main.stats.slice2} to ${size(stats.slice2)}.`), h('p', `The scenario costs give an estimate of ${headStats(stats)}.`),
     ]),
     section(h('h4', 'Who backs it'), h('ul.lr', seats.map((s) => {
       const other = comment.backing[s];

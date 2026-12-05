@@ -3,6 +3,7 @@
 // Pattern B inline correction under one entry, Pattern C inline diff/impact review.
 // Zero native <details> or <select> elements; uses disclosure() and picker() from controls.js.
 
+import { sliceNumber } from '/core/record.js';
 import {
   INTERVIEW_QUESTIONS,
   formatEvidence,
@@ -555,7 +556,7 @@ export function acceptSliceDialog(ctx, { view, profile, onDone } = {}) {
 
   paint();
   return dialog({
-    title: 'Accept slice 1',
+    title: `Accept slice ${view?.record ? sliceNumber(view.record) : 1}`,
     sub: list.length
       ? 'The agent guessed these while writing the spec. Fix any that are wrong. Accepting says the rest are right, under your name.'
       : 'Accept this slice to release its work orders.',

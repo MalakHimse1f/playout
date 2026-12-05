@@ -8,7 +8,7 @@ import { discoveryChoices, discoveryProblem } from '../core/discovery.js';
 import { workspace } from './folders.js';
 import { conceptOf } from '../core/concept.js';
 import { featureTargetStates } from '../core/targets.js';
-import { effectiveSteps } from '../core/record.js';
+import { effectiveSteps, sliceNumber } from '../core/record.js';
 import { modeFor, singleAutoStop } from '../core/single-slice.js';
 import { kitMetadata, kitReference, projectKitPins, resolveKit } from './component-kits.js';
 import { drawnKey, drawPictures, drawScreens, folders, wirePictures, writeScreensManifest } from './review.js';
@@ -143,7 +143,7 @@ function cutToFit(ctx, core) {
   const { slice1, allowance, over, unit } = totals();
   if (!over) return;
   throw new Error(
-    `slice 1 is ${slice1} ${unit} against an allowance of ${allowance} and no cut brings it within. Raise "allowance" in .playout/playout.json, grant an exception, or cut by hand.`,
+    `slice ${sliceNumber(ctx.record)} is ${slice1} ${unit} against an allowance of ${allowance} and no cut brings it within. Raise "allowance" in .playout/playout.json, grant an exception, or cut by hand.`,
   );
 }
 

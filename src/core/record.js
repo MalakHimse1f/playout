@@ -1221,8 +1221,27 @@ export function locked(record, decisionId) {
 
 const quoted = (titles) => titles.map((t) => `"${t}"`).join(', ');
 
-/** The exception that lets slice 1 be this far over the allowance, if there is one. */
-export const exceptionFor = (record, over) => record.exceptions.find((x) => x.over === null || x.over >= over);
+/**
+ * Which slice was open at `at`: 1, plus each later round started by then (record.pastSlices). Null when that cannot
+ * be told: `at` is missing, or a round has no start time.
+ */
+export function sliceAt(record, at) {
+  let n = 1;
+  for (const p of record.pastSlices ?? []) {
+    if (!at || !p.started?.at) return null;
+    if (String(p.started.at) <= String(at)) n += 1;
+  }
+  return n;
+}
+
+/**
+ * The exceptions granted for the current slice. Each holds for the slice it was granted in (`slice`); one kept before
+ * PL-081 has none, so it holds for the slice that was open when it was granted; when that cannot be told, for none.
+ */
+export const sliceExceptions = (record) => record.exceptions.filter((x) => (x.slice ?? sliceAt(record, x.at)) === sliceNumber(record));
+
+/** The exception that lets the current slice be this far over the allowance, if there is one. */
+export const exceptionFor = (record, over) => sliceExceptions(record).find((x) => x.over === null || x.over >= over);
 
 /** The ready check for slice 1, line by line: [{ id, label, pass, detail }]. */
 export function readyCheck(record, project = {}, opts = {}) {
@@ -1289,7 +1308,7 @@ export function readyCheck(record, project = {}, opts = {}) {
     layoutLine(record, project, decided, line, opts),
     line('footing', 'Footing stated', footing, footingLine(record)),
     line('assumptions', 'Assumptions listed', [], toConfirm ? `${toConfirm} for engineering to confirm` : 'Nothing is assumed'),
-    line('comments', 'No open comment on slice 1', comments, 'None'),
+    line('comments', `No open comment on slice ${sliceNumber(record)}`, comments, 'None'),
   ];
   for (const extraCheck of READY_CHECK_EXTENSIONS.values()) {
     const added = extraCheck(record, project, opts);
@@ -2020,7 +2039,7 @@ export function reviewVisual(record, optionId, verdict, who) {
 /** Why this decision cannot move to slice 2, or null: it, or one that would follow it, is marked `must`. */
 export function mustStay(record, decisionId) {
   const must = [decisionId, ...dependentsOf(record, decisionId)].map((id) => findDecision(record, id)).find((d) => d.must);
-  return must ? `“${must.title}” must be decided in slice 1. It cannot leave it.` : null;
+  return must ? `“${must.title}” must be decided in slice ${sliceNumber(record)}. It cannot leave it.` : null;
 }
 
 const requireCanWait = (record, decisionId) => {
@@ -2031,14 +2050,14 @@ const requireCanWait = (record, decisionId) => {
 /** Moves a decision between slices. Decisions that depend on it follow (see sliceOf). */
 export function setSlice(record, decisionId, slice, who) {
   requireSeat(who, DIRECT, PROPOSE);
-  if (slice !== 1 && slice !== 2) refuse('A decision ships in slice 1 or slice 2.');
+  if (slice !== 1 && slice !== 2) refuse(`A decision ships in slice ${sliceNumber(record)} or slice ${sliceNumber(record) + 1}.`);
   findDecision(record, decisionId);
   if (slice === 2) requireCanWait(record, decisionId);
   const dependents = dependentsOf(record, decisionId);
   [decisionId, ...dependents].forEach((id) => requireUnlocked(record, id));
   if (slice === 1) {
     const held = parentsOf(record, decisionId).find((p) => sliceOf(record, p) === 2);
-    if (held) refuse(`It depends on "${findDecision(record, held).title}", which is in slice 2. Move that one first.`);
+    if (held) refuse(`It depends on "${findDecision(record, held).title}", which is in slice ${sliceNumber(record) + 1}. Move that one first.`);
   }
   return operate(record, who, 'set-slice', { decision: decisionId, slice, with: dependents }, (next) => {
     const before = sliceOf(next, decisionId);
@@ -2056,7 +2075,7 @@ export function setThin(record, decisionId, thin, who) {
   const decision = findDecision(record, decisionId);
   requireUnlocked(record, decisionId);
   if (thin) {
-    if (sliceOf(record, decisionId) === 2) refuse(`"${decision.title}" is already in slice 2.`);
+    if (sliceOf(record, decisionId) === 2) refuse(`"${decision.title}" is already in slice ${sliceNumber(record) + 1}.`);
     const why = whyNotThin(record, decision);
     if (why) refuse(why);
   }
@@ -2105,7 +2124,7 @@ export function grantException(record, why, who, project) {
   requireText(why, 'The reason for an exception');
   const over = project ? totals(record, project).over : null;
   return operate(record, who, 'exception', { why, over }, (next) => {
-    next.exceptions.push({ by: who.by, at: who.at, why, over });
+    next.exceptions.push({ by: who.by, at: who.at, why, over, slice: sliceNumber(record) });
   });
 }
 
@@ -2575,7 +2594,7 @@ export function judgeScenario(record, scenarioId, call, why, who) {
   // An agent, Playout's or one outside it, never accepts a miss or gives a verdict in a person's place.
   if (!who?.seat || who.seat === 'agent') refuse('Only a person can accept a miss or say whether a scenario is met.');
   const scenario = scenarios(record, 1).find((s) => s.id === scenarioId);
-  if (!scenario) refuse(`There is no scenario "${scenarioId}" in slice 1.`);
+  if (!scenario) refuse(`There is no scenario "${scenarioId}" in slice ${sliceNumber(record)}.`);
   if (!['accept', 'met', 'missed', 'undo'].includes(call)) refuse('A call is one of: accept, met, missed, undo.');
   if (call === 'accept') requireText(why, 'The reason to accept it');
   if (call !== 'accept' && call !== 'undo' && !record.verdicts) refuse('There is no review to answer yet.');
@@ -2620,7 +2639,7 @@ export function startNextRound(record, who) {
   if (!who?.seat || who.seat === 'agent') refuse('Only a person can start the next round.');
   const signoff = signoffOf(record);
   if (!signoff) refuse('Sign off the built slice before starting the next round.');
-  if (!scenarios(record, 2).length) refuse('Nothing waits in slice 2.');
+  if (!scenarios(record, 2).length) refuse(`Nothing waits in slice ${sliceNumber(record) + 1}.`);
   const n = (record.pastSlices?.length ?? 0) + 1;
   const outcome = sliceOutcome(record);
   const built = scenarios(record, 1).map((s) => ({ id: s.id, title: s.title, option: s.option ?? null }));

@@ -20,13 +20,14 @@ export function stillCuttable(view, settings) {
 /** The panel for a slice that no proposed cut brings inside the allowance: { title, why, way }. */
 export function stuckWords(view, settings, seat) {
   const left = stillCuttable(view, settings).length;
+  const n = R.sliceNumber(view.record);
   const exception = seat === 'engineering' ? 'propose another choice in Decide, or grant an exception below.'
     : seat === 'lead' ? 'change a choice in Decide, or grant an exception below.'
       : 'change a choice in Decide, or get an exception. An exception is engineering’s to grant. Switch your seat to engineering to grant one, if that is you.';
   return {
     title: left ? 'No cut is enough' : 'Nothing more can be cut',
-    why: left ? 'Slice 1 stays over the allowance even with every card that can still go later or ship thin.'
-      : 'Every card left in slice 1 is required, locked or already at its thinnest.',
+    why: left ? `Slice ${n} stays over the allowance even with every card that can still go later or ship thin.`
+      : `Every card left in slice ${n} is required, locked or already at its thinnest.`,
     way: `Two ways out: ${exception}`,
   };
 }
@@ -39,7 +40,7 @@ export function openDetail(view, line) {
   if (line.id !== 'open' || !line.pass) return line.detail;
   const chosen = view.path.filter((d) => view.record.choices[d.id]);
   const later = chosen.filter((d) => R.sliceOf(view.record, d.id) === 2).length;
-  return later ? line.detail.replace(/^\d+ decided/, `${chosen.length} decided (${later} in slice 2)`) : line.detail;
+  return later ? line.detail.replace(/^\d+ decided/, `${chosen.length} decided (${later} in slice ${R.sliceNumber(view.record) + 1})`) : line.detail;
 }
 
 /** Open comments on slice 1, matching readyCheck's rule. */
@@ -55,8 +56,8 @@ export function ruleDetailItems(detail) {
 }
 
 /** Why a slice over its allowance cannot be laid out yet, said beside the button. */
-export function overWhy(canCut, seat) {
+export function overWhy(canCut, seat, n = 1) {
   const exception = seat === 'engineering' || seat === 'lead' ? 'grant an exception' : 'get an exception from engineering';
-  return canCut ? `Slice 1 is over the allowance. Apply the cut, move a card, change a choice, or ${exception}.`
-    : `Slice 1 is over the allowance. Change a choice, or ${exception}.`;
+  return canCut ? `Slice ${n} is over the allowance. Apply the cut, move a card, change a choice, or ${exception}.`
+    : `Slice ${n} is over the allowance. Change a choice, or ${exception}.`;
 }

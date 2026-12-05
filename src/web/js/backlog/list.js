@@ -1,10 +1,11 @@
 // The backlog page: the slice as the parent item, the running or last build, the plan strip, one row per
 // work order in groups, then what needs no build work and slice 2. A page, not a canvas.
 
+import { sliceNumber } from '/core/record.js';
 import { agentWords, harnessMark, modelName } from '../assist/agent.js';
 import { providerName } from '../steps/common.js';
 import { clear, clock, enter, flip, h, icon, menu, plural, toast } from '../ui.js';
-import { GROUPINGS, STATES, VIEWS, amount, groupsOf, num, unitShort, unitWord, viewById, viewCount, whyNotBuild } from './model.js';
+import { GROUPINGS, STATES, VIEWS, amount, groupsOf, num, unitShort, unitWord, viewById, viewCount, viewLabel, whyNotBuild } from './model.js';
 import { checkWords, cleanupSteps, cleanupWords, uncoveredWords } from './progress.js';
 import { kbd } from './commands.js';
 import { outsideWords, rowCopy } from './handoff.js';
@@ -29,7 +30,7 @@ export const keyChip = (item, onOpen) => h('button.bl-k', {
 
 /** The view menu, for the widths where the left pane is a drawer. */
 export function viewButton(model, current, onView, label) {
-  const btn = h('button.btn.sm.bl-viewbtn', { type: 'button', attrs: { 'aria-label': 'Choose a view', 'aria-haspopup': 'menu' } }, label ?? (viewById(current).page ? 'Views' : viewById(current).label), icon('chev'));
+  const btn = h('button.btn.sm.bl-viewbtn', { type: 'button', attrs: { 'aria-label': 'Choose a view', 'aria-haspopup': 'menu' } }, label ?? (viewById(current).page ? 'Views' : viewLabel(viewById(current), model?.n)), icon('chev'));
   btn.addEventListener('click', () => {
     const items = [];
     let group = null;
@@ -37,7 +38,7 @@ export function viewButton(model, current, onView, label) {
       if (group && v.group !== group) items.push('sep');
       group = v.group;
       const n = viewCount(model, v.id);
-      items.push({ label: n == null ? v.label : `${v.label} (${n})`, checked: v.id === current, on: () => onView(v.id) });
+      items.push({ label: n == null ? viewLabel(v, model?.n) : `${viewLabel(v, model?.n)} (${n})`, checked: v.id === current, on: () => onView(v.id) });
     }
     menu(btn, items, { align: 'start' });
   });
@@ -69,7 +70,7 @@ export function backlogList({ onOpen, onPick, onGroup, onView, onClearPick, onBu
 
   function paintTop(model, ctx) {
     const { record, settings } = ctx;
-    const slices = model.slice2.length ? 2 : 1;
+    const n = sliceNumber(record);
     const more = model.moreSaves > 0
       ? h('b', `${model.inflight + 1} in flight would finish ${amount(settings, model.moreSaves)} sooner.`)
       : h('b', 'More in flight would not finish sooner.');
@@ -78,7 +79,7 @@ export function backlogList({ onOpen, onPick, onGroup, onView, onClearPick, onBu
       h('div.bl-title',
         h('span.bl-chip', model.key),
         h('h1', record.title),
-        h('span.bl-of', `${settings.playbook?.words?.slice ?? 'slice'} 1 of ${slices}`),
+        h('span.bl-of', `${settings.playbook?.words?.slice ?? 'slice'} ${n} of ${model.slice2.length ? n + 1 : n}`),
         h('span.bl-state', { data: { s: ctx.live?.kind === 'build' ? 'building' : model.slice.id } }, h('i'), ctx.live?.kind === 'build' ? 'Building' : model.slice.label)),
       h('div.bl-nums',
         stat(String(model.items.length), model.items.length === 1 ? 'work order' : 'work orders'),
@@ -116,7 +117,7 @@ export function backlogList({ onOpen, onPick, onGroup, onView, onClearPick, onBu
     if (item.state === 'question') under = h('span.bl-under.bl-asks', item.question || 'An open question.');
     else if (item.state === 'held' && item.askedUpstream.length) under = h('span.bl-under', `Held behind the question on ${item.askedUpstream.map((id) => model.byId.get(id).key).join(', ')}`);
     else if (outsideWords(ctx.record, item)) under = h('span.bl-under', outsideWords(ctx.record, item));
-    else if (item.gone) under = h('span.bl-under', 'Its scenario is no longer in slice 1');
+    else if (item.gone) under = h('span.bl-under', `Its scenario is no longer in slice ${sliceNumber(ctx.record)}`);
     else if (!item.scenario) under = h('span.bl-under', 'Enabling work, no scenario of its own');
     else if (item.scenario.kind === 'settled') under = h('span.bl-under', { title: item.scenario.title }, `By convention: ${item.scenario.title}`);
     else under = h('span.bl-under', { title: `${item.scenario.title}: ${item.choice}` }, `${item.scenario.title} · ${item.choice ?? ''}`);
@@ -171,7 +172,7 @@ export function backlogList({ onOpen, onPick, onGroup, onView, onClearPick, onBu
     const out = [];
     if (viewId === 'all') {
       out.push(groupHead('none', 'No build work', 'checked at release', model.without.length));
-      if (!model.without.length) out.push(h('p.bl-none', 'Every scenario in slice 1 has a work order.'));
+      if (!model.without.length) out.push(h('p.bl-none', `Every scenario in slice ${sliceNumber(ctx.record)} has a work order.`));
       for (const s of model.without) {
         const el = row(`none:${s.id}`, '.bl-r-x', { scenario: s.id }, () => onOpen(`none:${s.id}`));
         el.classList.toggle('on', ctx.selected === `none:${s.id}`);
@@ -182,13 +183,13 @@ export function backlogList({ onOpen, onPick, onGroup, onView, onClearPick, onBu
       }
     }
     if (viewId === 'all' || viewId === 'slice2') {
-      out.push(groupHead('slice2', 'Slice 2', 'decided, waits until slice 1 ships', model.slice2.length));
+      out.push(groupHead('slice2', `Slice ${sliceNumber(ctx.record) + 1}`, `decided, waits until slice ${sliceNumber(ctx.record)} ships`, model.slice2.length));
       if (!model.slice2.length) out.push(h('p.bl-none', 'Nothing waits for a later slice.'));
       for (const s of model.slice2) {
         const el = row(`s2:${s.id}`, '.bl-r-x', { scenario: s.id }, () => onOpen(`s2:${s.id}`));
         el.classList.toggle('on', ctx.selected === `s2:${s.id}`);
         refill(el, [h('span'), glyph('held'), h('span.bl-id', 'S2'), h('span.bl-t', h('b', s.title), h('span.bl-under', s.choice ?? s.then)),
-          h('span.bl-tags', h('span.tag', 'already decided')), h('span.bl-by', h('span.dimmer', 'slice 1')), h('span.bl-est', `${num(s.cost?.n ?? 0)} ${u}`), h('span'), h('span.bl-days', 'later'),
+          h('span.bl-tags', h('span.tag', 'already decided')), h('span.bl-by', h('span.dimmer', `slice ${sliceNumber(ctx.record)}`)), h('span.bl-est', `${num(s.cost?.n ?? 0)} ${u}`), h('span'), h('span.bl-days', 'later'),
           rowCopy('this scenario', () => onCopy({ scenario: s.id, later: true }, 'the scenario'))]);
         out.push(el);
       }

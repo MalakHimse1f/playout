@@ -89,15 +89,15 @@ export function effectChip(e, look) {
   }
 }
 
-/** What a version does, as one sentence. */
-export function versionLine(v, look) {
+/** What a version does, as one sentence. `n` is the current slice: a version's slice 1 is it, its slice 2 the next. */
+export function versionLine(v, look, n = 1) {
   const d = look.decision(v.decision);
   const name = (id) => d?.options.find((o) => o.id === id)?.name ?? id;
   if (v.kind === 'other-option') return `Choose “${name(v.pick)}” for “${d?.title ?? v.decision}”.`;
   if (v.kind === 'new-option') return `A new option for “${d?.title ?? v.decision}”: “${v.option?.name ?? v.name}”. ${v.option?.then ?? ''}`.trim();
   if (v.kind === 'cut') {
-    if (v.pick) return `Ship “${name(v.pick)}” first in slice 1. The chosen option waits in slice 2.`;
-    return `Move “${d?.title ?? v.decision}” to slice ${v.slice}.`;
+    if (v.pick) return `Ship “${name(v.pick)}” first in slice ${n}. The chosen option waits in slice ${n + 1}.`;
+    return `Move “${d?.title ?? v.decision}” to slice ${n + v.slice - 1}.`;
   }
   return v.name;
 }

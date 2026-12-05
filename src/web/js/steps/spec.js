@@ -476,7 +476,7 @@ export default {
         h('p', h('code', view.specVersion)),
         h('p', moved
           ? `The slice was handed off as version ${record.handoff.version} and has changed since.`
-          : 'A fingerprint of what slice 1 decided. It changes when a choice, a Given, When or Then, or a state changes. Hand-off records it.')));
+          : `A fingerprint of what slice ${R.sliceNumber(record)} decided. It changes when a choice, a Given, When or Then, or a state changes. Hand-off records it.`)));
 
       const lock = record.handoff ? h('div.sp-lock', { attrs: { role: 'status' } },
         h('i.sp-lockmark'),

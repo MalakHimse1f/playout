@@ -30,7 +30,8 @@ export function mountTools({ state, actions, frame, flow }) {
   const sure = h('i');
   const maybe = h('i.t');
   const meter = h('span.bud-m', { attrs: { 'aria-hidden': 'true' } }, maybe, sure);
-  const total = h('button.bud.fb-total', { type: 'button', hidden: true, onclick: () => openTotal() }, totalN, meter, h('em', 'slice 1'));
+  const sliceK = h('em', 'slice 1');
+  const total = h('button.bud.fb-total', { type: 'button', hidden: true, onclick: () => openTotal() }, totalN, meter, sliceK);
 
   // Slice 1 as it stands, and as it would with the option being looked at.
   function sizes() {
@@ -51,7 +52,7 @@ export function mountTools({ state, actions, frame, flow }) {
     }
     const lim = t.allowance;
     const over = lim !== null && at > lim && !R.exceptionFor(rec, Math.round((at - lim) * 100) / 100);
-    return { now: t.slice1, at, lim, unit: t.unit, over, sizing };
+    return { now: t.slice1, at, lim, unit: t.unit, over, sizing, n: R.sliceNumber(rec) };
   }
 
   function syncTotal() {
@@ -68,6 +69,7 @@ export function mountTools({ state, actions, frame, flow }) {
       totalN.textContent = text;
       if (had) bump(total);
     }
+    sliceK.textContent = `slice ${s.n}`;
     total.classList.toggle('over', s.over);
     meter.hidden = s.lim === null;
     if (s.lim) {
@@ -76,10 +78,10 @@ export function mountTools({ state, actions, frame, flow }) {
     }
     total.title = agent
       ? (s.lim === null
-        ? `Slice 1 is ${formatMinutes(s.at, { about: true })}${tok ? ` (${tok})` : ''} of one agent’s time. No limit is set.`
-        : `Slice 1 is ${formatMinutes(s.at, { about: true })}${tok ? ` (${tok})` : ''} of ${formatMinutes(s.lim)}. The limit is set by engineering.`)
-      : (s.lim === null ? `Slice 1 is ${long(s.at, s.unit)}. No limit is set.`
-        : `Slice 1 is ${num(s.at)} of ${long(s.lim, s.unit)}. The limit is set by engineering.`);
+        ? `Slice ${s.n} is ${formatMinutes(s.at, { about: true })}${tok ? ` (${tok})` : ''} of one agent’s time. No limit is set.`
+        : `Slice ${s.n} is ${formatMinutes(s.at, { about: true })}${tok ? ` (${tok})` : ''} of ${formatMinutes(s.lim)}. The limit is set by engineering.`)
+      : (s.lim === null ? `Slice ${s.n} is ${long(s.at, s.unit)}. No limit is set.`
+        : `Slice ${s.n} is ${num(s.at)} of ${long(s.lim, s.unit)}. The limit is set by engineering.`);
   }
 
   // With everything decided the total leads to Scope, where it is worked; before that, to the rule it counts against.
@@ -98,7 +100,7 @@ export function mountTools({ state, actions, frame, flow }) {
   more.addEventListener('click', () => {
     const s = sizes();
     menu(more, [
-      s ? { label: 'Running total', hint: isAgentTime(s.unit) ? `Slice 1: ${formatMinutes(s.at, { about: true })}${s.sizing?.tokens ? ` (${formatTokenRange(s.sizing.tokens)})` : ''}${s.lim === null ? '' : ` of ${formatMinutes(s.lim)}`}${s.over ? ', over' : ''}` : `Slice 1: ${s.lim === null ? long(s.at, s.unit) : `${num(s.at)} of ${long(s.lim, s.unit)}${s.over ? ', over' : ''}`}`, icon: 'gauge', on: openTotal } : null,
+      s ? { label: 'Running total', hint: isAgentTime(s.unit) ? `Slice ${s.n}: ${formatMinutes(s.at, { about: true })}${s.sizing?.tokens ? ` (${formatTokenRange(s.sizing.tokens)})` : ''}${s.lim === null ? '' : ` of ${formatMinutes(s.lim)}`}${s.over ? ', over' : ''}` : `Slice ${s.n}: ${s.lim === null ? long(s.at, s.unit) : `${num(s.at)} of ${long(s.lim, s.unit)}${s.over ? ', over' : ''}`}`, icon: 'gauge', on: openTotal } : null,
       { label: 'Team rules', icon: 'rules', on: () => open('rules') },
       flow && !flow.button.disabled ? { label: 'Flow map', hint: 'Every path through this feature', icon: 'brand', on: () => flow.toggle() } : null,
       { label: 'Log', hint: 'Who did what, and Restore', icon: 'log', on: () => open('log') },
@@ -178,8 +180,8 @@ export function mountTools({ state, actions, frame, flow }) {
           h('span', isAgentTime(unit) ? 'of one agent’s time in one hand-off' : `engineering ${unit} in one hand-off`)),
         h('p', `${chosen && t
           ? (isAgentTime(unit)
-            ? `${feature.record.title}, slice 1, stands at ${formatMinutes(t.slice1, { about: true })}${t.sizing?.tokens ? ` (${formatTokenRange(t.sizing.tokens)})` : ''}${t.allowance === null ? '' : ` of ${formatMinutes(t.allowance)}`}.`
-            : `${feature.record.title}, slice 1, stands at ${num(t.slice1)}${t.allowance === null ? ` ${unit}` : ` of ${long(t.allowance, unit)}`}.`)
+            ? `${feature.record.title}, slice ${R.sliceNumber(feature.record)}, stands at ${formatMinutes(t.slice1, { about: true })}${t.sizing?.tokens ? ` (${formatTokenRange(t.sizing.tokens)})` : ''}${t.allowance === null ? '' : ` of ${formatMinutes(t.allowance)}`}.`
+            : `${feature.record.title}, slice ${R.sliceNumber(feature.record)}, stands at ${num(t.slice1)}${t.allowance === null ? ` ${unit}` : ` of ${long(t.allowance, unit)}`}.`)
           : 'Estimated live while product decides.'} Going over is not refused: the app proposes what to ship first.`),
         canChangeAllowance(me) ? h('p', h('a.lk', { href: `/p/${encodeURIComponent(project.id)}/settings/allowance`, onclick: () => frame.drawer.close() }, 'Change the limit, with its basis')) : null),
       sec('Needs an engineer’s sign-off', h('div', SIGNOFF.map((f) => sw(`area-${f.id}`, flagName(f.id), f.what, asked.includes(f.id),

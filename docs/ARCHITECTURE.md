@@ -105,7 +105,7 @@ Version 2 (`"v": 2`) keeps only portable paths in `playout.json`: `.` for the pr
   thin:    { [decisionId]: true },             // cut to the thin option in slice 1; the chosen option waits in slice 2
   prices:  { ["<decision>/<option>" | "<settled line>"]: { n, by, at, why } },   // an engineer's correction; a key without "/" is a scenario by convention's
   signoffs: [{ decision, option, flag, by, at }],
-  exceptions: [{ by, at, why, over }],
+  exceptions: [{ by, at, why, over, slice }],   // each for the slice it was granted in (sliceExceptions)
   extra: { decisions: [], options: { [decisionId]: [] } },       // added later by versions
   comments: [Comment],
   handoff: null | { by, at, version, accepted: null | { by, at } },
@@ -212,7 +212,7 @@ scenarios(record, slice)                         // decided scenarios: { id, kin
                                                  // as { id, kind: 'settled', title: text, given, when, then, source, cost, screen, states: [], flags: [] }
 assumptions(record)                              // every `assumed` footing the slice relies on
 readyCheck(record, project)                      // [{ id, label, pass, detail }]
-exceptionFor(record, over)                       // the exception that allows slice 1 to be `over` its allowance, or undefined
+exceptionFor(record, over)                       // the exception that allows the current slice to be `over` its allowance, or undefined
 specVersion(record)                              // short hash of what slice 1 decided
 templateMissing(project)                         // why there is no spec template to write with, or null
 ```
@@ -223,7 +223,7 @@ Rules that live here: a fact must be confirmed before any decision can be chosen
 
 `fitCut` never cuts a scenario by convention, and never moves a `must: true` decision to slice 2. `fitCut`: while slice 1 is over the allowance, (1) take the chosen option whose switch to its thin option saves the most, where `builds_on` allows it; (2) when no switch is left, move the last `must: false` decision on the path to slice 2 together with the decisions that need it; (3) if still over, `{ stuck: true }`.
 
-`readyCheck` lines: facts confirmed · nothing left open · fits the allowance (or an exception) · sign-offs given · required states filled · every Then present · layouts cover every scenario and every state, and were drawn for the slice's present choices (a record without `layoutFor` counts as current) · footing stated · assumptions listed · no open comment on slice 1.
+`readyCheck` lines: facts confirmed · nothing left open · fits the allowance (or an exception) · sign-offs given · required states filled · every Then present · layouts cover every scenario and every state, and were drawn for the slice's present choices (a record without `layoutFor` counts as current) · footing stated · assumptions listed · no open comment on the current slice.
 
 ## 4. Other core modules
 

@@ -156,7 +156,7 @@ function decided(record, core) {
   const facts = confirmedFacts(record).filter((f) => f.state === 'confirmed').map((f) => `${f.q}: ${f.answer}`);
   const decisions = core.path(record).map((d) => {
     const chosen = optionOf(record, core, d.id, record.choices[d.id]?.option)?.name;
-    const later = core.sliceOf(record, d.id) === 2 ? ' (slice 2)' : record.thin[d.id] ? ` (slice 1 ships "${core.thinOption(d).name}" first)` : '';
+    const later = core.sliceOf(record, d.id) === 2 ? ` (slice ${core.sliceNumber(record) + 1})` : record.thin[d.id] ? ` (slice ${core.sliceNumber(record)} ships "${core.thinOption(d).name}" first)` : '';
     // Without the prices an answer makes its own up.
     const options = d.options.map((o) => {
       const { cost, chosen: picked } = core.optionView(record, d, o);

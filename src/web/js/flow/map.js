@@ -2,6 +2,7 @@
 // from keeps its state. Opened from the top bar or F, from Decide, Scope or Spec. F or Esc goes back.
 
 import { canVisit, flowMap, flowWhyNot } from '/core/flow.js';
+import { sliceNumber } from '/core/record.js';
 import { createPins, cardBadge } from '../comments/pins.js';
 import { markers, orth } from '../decide/draw.js';
 import { threadSections, threadsOfDecision } from '../decide/threads.js';
@@ -304,7 +305,7 @@ function build(world, map, record, current, pick) {
 
 function node(step, i, record, current, pick) {
   const kind = step.kind === 'system' ? 'Diagram decision' : 'Screen decision';
-  const state = step.chosen ? (step.later ? 'slice 2' : 'decided') : null;
+  const state = step.chosen ? (step.later ? `slice ${sliceNumber(record) + 1}` : 'decided') : null;
   const el = h(`div.fm-node${step.on ? '' : '.ghost'}${current ? '.cur' : ''}`, {
     data: { node: step.id }, tabIndex: 0, style: { '--d': i },
     attrs: { role: 'button', 'aria-label': `${step.title}. ${kind}${state ? `, ${state}` : ''}${step.on ? '' : `. ${step.condition}`}` },

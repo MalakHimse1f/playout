@@ -6,7 +6,7 @@
 // after a build included (core/verdicts.js).
 
 import { blockers } from './plan.js';
-import { orderComments, planOrders, scenarios, specVersion } from './record.js';
+import { orderComments, planOrders, scenarios, sliceNumber, specVersion } from './record.js';
 import { NOT_RENDERED, OUT_OF_DATE, REPORT_FOLDER, literal, orderAnswers, orderChanges, renderOrder } from './render.js';
 import { UPDATE_FOLDER, orderUpdates, updateTemplate } from './updates.js';
 import { verdictOf } from './verdicts.js';
@@ -211,7 +211,7 @@ export function renderScenarioHandoff(record, scenarioId, { later = false, where
     '',
     '## Where it stands',
     '',
-    later ? '- In slice 2: decided and priced, and not to be built until slice 1 ships.' : '- It needs no build work. Someone checks it when the slice is released.',
+    later ? `- In slice ${sliceNumber(record) + 1}: decided and priced, and not to be built until slice ${sliceNumber(record)} ships.` : '- It needs no build work. Someone checks it when the slice is released.',
     '',
     `Given ${s.given}`,
     `When ${s.when}`,

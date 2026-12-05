@@ -234,9 +234,10 @@ function additionView(key, entry) {
   const active = C.additionActive(record, proposal) && C.appliedFor(record, proposal.key)?.id === proposal.id;
   const other = !active && C.appliedFor(record, proposal.key) && C.additionActive(record, C.appliedFor(record, proposal.key));
   const missing = active ? (C.activeAdditions(record, project?.settings ?? {}).find((a) => a.proposal.id === proposal.id)?.missing.length ?? 0) : 0;
+  const n = R.sliceNumber(record);
   const state = active
-    ? (missing ? `In slice 1. ${missing === 1 ? 'One outcome needs' : `${missing} outcomes need`} describing.` : 'In slice 1.')
-    : other ? 'An earlier answer about this is already in slice 1.' : 'Not in the slice. Nothing was added.';
+    ? (missing ? `In slice ${n}. ${missing === 1 ? 'One outcome needs' : `${missing} outcomes need`} describing.` : `In slice ${n}.`)
+    : other ? `An earlier answer about this is already in slice ${n}.` : 'Not in the slice. Nothing was added.';
   return h('div.ak-rev', h('p', state),
     h('button.btn.sm', { type: 'button', data: { k: `ak-review-${entry.at}` }, onclick: () => reviewAddition(proposal.id) }, active ? 'Review the addition' : 'Review addition'));
 }

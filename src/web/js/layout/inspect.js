@@ -4,6 +4,7 @@
 
 import { DV } from '/kits/devices/devices.js';
 import { libraryComponent, placement, screenComponents } from '/core/library.js';
+import { sliceNumber } from '/core/record.js';
 import { evidenceForPose, shellLabel } from '/core/grounding.js';
 import { platformOf } from '/core/layout-studio.js';
 import { arrangementFor, arrangementStale, mergeLayout } from '/core/layout-notes.js';
@@ -68,7 +69,7 @@ export function createInspector({ ctx, right, cellOf, onGo, onClear, onLight }) 
     const fill = () => clear(body, gwt(c.s, 'sm'),
       h('div.ly-sclinks',
         h('button.lk', { type: 'button', onclick: () => jump(ctx.frame, 'spec', { scenario: id }) }, 'Read it in the spec'),
-        c.slice === 2 ? h('span.tag', 'waits in slice 2') : c.slice === null ? h('span.tag', 'not in this slice') : null));
+        c.slice === 2 ? h('span.tag', `waits in slice ${sliceNumber(data.view.record) + 1}`) : c.slice === null ? h('span.tag', 'not in this slice') : null));
     if (isOpen) fill();
     const head = h('button.ly-sch', {
       type: 'button', attrs: { 'aria-expanded': String(isOpen) },

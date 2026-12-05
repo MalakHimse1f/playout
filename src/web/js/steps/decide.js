@@ -303,14 +303,14 @@ export default {
       const tok = agent && t?.sizing?.tokens ? ` (${formatTokenRange(t.sizing.tokens)})` : '';
       const limWords = t?.allowance != null ? (agent ? formatMinutes(t.allowance) : String(t.allowance)) : '';
       const over = t?.over > 0;
-      const granted = over ? v.record.exceptions?.find((x) => x.over === null || x.over >= t.over) : null;
+      const granted = over ? R.exceptionFor(v.record, t.over) : null;
       return h('div.dc-done',
         h('div.doc-k', h('span', 'Decide'), h('span', '·'), h('b', 'every decision made')),
         h('h2', 'Every decision is made'),
         h('p', granted
           ? `Your choices add up to ${long(t.slice1, unit)}${tok}, ${long(t.over, unit, { about: false })} over the allowance of ${limWords}. ${granted.by} granted an exception for that, so nothing has to be cut.`
           : over
-          ? `Your choices add up to ${long(t.slice1, unit)}${tok}, ${long(t.over, unit, { about: false })} over the allowance of ${limWords}. Scope proposes the smallest cut that fits. Nothing you chose is thrown away: what does not fit waits in slice 2, already decided.`
+          ? `Your choices add up to ${long(t.slice1, unit)}${tok}, ${long(t.over, unit, { about: false })} over the allowance of ${limWords}. Scope proposes the smallest cut that fits. Nothing you chose is thrown away: what does not fit waits in slice ${R.sliceNumber(v.record) + 1}, already decided.`
           : t?.allowance != null ? `Your choices add up to ${long(t.slice1, unit)}${tok} of the ${limWords} allowed. Scope checks the slice before it is laid out on every device.` : `Your choices add up to ${long(t?.slice1 ?? 0, unit)}${tok}. No allowance is set.`),
         h('ol.dc-done-l', v.path.map((d, i) => {
           const o = d.options.find((x) => x.id === v.record.choices[d.id]?.option);
@@ -367,12 +367,12 @@ export default {
       const tok = agent && t.sizing?.tokens ? formatTokenRange(t.sizing.tokens) : '';
       const over = t.over > 0;
       const v = t.allowance ? Math.min(1, t.slice1 / t.allowance) : 0;
-      return h(`div.dc-total${over ? '.over' : ''}${cls ? `.${cls}` : ''}`, { title: t.allowance != null ? `Slice 1 is ${long(t.slice1, unit)}${tok ? ` (${tok})` : ''} of ${agent ? formatMinutes(t.allowance) : `the ${long(t.allowance, unit)} allowed`}${over ? `, ${long(t.over, unit, { about: false })} over` : ''}. ${long(t.settled, unit, { about: false })} of it is settled by convention.` : 'No allowance is set for this project.' },
+      return h(`div.dc-total${over ? '.over' : ''}${cls ? `.${cls}` : ''}`, { title: t.allowance != null ? `Slice ${R.sliceNumber(record())} is ${long(t.slice1, unit)}${tok ? ` (${tok})` : ''} of ${agent ? formatMinutes(t.allowance) : `the ${long(t.allowance, unit)} allowed`}${over ? `, ${long(t.over, unit, { about: false })} over` : ''}. ${long(t.settled, unit, { about: false })} of it is settled by convention.` : 'No allowance is set for this project.' },
         agent
           ? h('span.dc-total-n', h('b', formatMinutes(t.slice1, { about: true })), t.allowance != null ? ` / ${formatMinutes(t.allowance)}` : '')
           : h('span.dc-total-n', h('b', short(t.slice1, unit).split(' ')[0]), t.allowance != null ? ` / ${short(t.allowance, unit)}` : ` ${unit}`),
         t.allowance != null ? h('span.dc-meter', h('i', { style: { '--v': v } })) : null,
-        h('span.dc-total-k', over ? `${short(t.over, unit)} over` : 'slice 1'));
+        h('span.dc-total-k', over ? `${short(t.over, unit)} over` : `slice ${R.sliceNumber(record())}`));
     }
     function paintFoot() {
       if (concept()) return clear(foot);
@@ -657,7 +657,7 @@ export default {
         h('div.sec', { style: { '--d': 4 } }, h('h4', 'What choosing it sets in motion'),
           h('ul.dc-motion',
             fx.length ? fx.map((t) => h('li', icon('arrow'), h('span', t))) : h('li', icon('arrow'), h('span', 'No other decision changes.')),
-            after ? h(`li${after.over ? '.b' : ''}`, icon('gauge'), h('span', `Slice 1 comes to ${long(after.slice1, unit)}${agent && after.sizing?.tokens ? ` (${formatTokenRange(after.sizing.tokens)})` : ''}${after.allowance != null ? ` of ${agent ? formatMinutes(after.allowance) : after.allowance}` : ''}${after.over ? `, ${long(after.over, unit, { about: false })} over. Scope will propose a cut` : ''}.`)) : null,
+            after ? h(`li${after.over ? '.b' : ''}`, icon('gauge'), h('span', `Slice ${R.sliceNumber(record())} comes to ${long(after.slice1, unit)}${agent && after.sizing?.tokens ? ` (${formatTokenRange(after.sizing.tokens)})` : ''}${after.allowance != null ? ` of ${agent ? formatMinutes(after.allowance) : after.allowance}` : ''}${after.over ? `, ${long(after.over, unit, { about: false })} over. Scope will propose a cut` : ''}.`)) : null,
             (ov.needsSignoff ?? []).map((f) => h('li.b', icon('rules'), h('span', `Touches ${flagName(f).toLowerCase()}: needs an engineer’s sign-off before hand-off.`))),
             o.needs_eng ? h('li', icon('agent'), h('span', 'Needs engineering work. Engineering decides how it is built.')) : null)),
         o.flags?.length ? h('div.sec', { style: { '--d': 5 } }, h('h4', 'Sign-off'),
@@ -783,7 +783,7 @@ export default {
       return [
         h('div.sec', h('div.sec-k', 'Settled by convention'), h('h3', 'Listed, not asked'),
           h('p', 'You are asked only what is yours to decide. Everything convention answers is written down here instead, with its source.'),
-          h('p', `${plural(sl.scenarios.length, 'scenario')} by convention ${sl.scenarios.length === 1 ? 'is' : 'are'} built in slice 1 and never move.${sl.rules.length ? ` ${plural(sl.rules.length, 'plain rule')} ${sl.rules.length === 1 ? 'costs nothing on its own' : 'cost nothing on their own'}.` : ''}`)),
+          h('p', `${plural(sl.scenarios.length, 'scenario')} by convention ${sl.scenarios.length === 1 ? 'is' : 'are'} built in slice ${R.sliceNumber(record())} and never move.${sl.rules.length ? ` ${plural(sl.rules.length, 'plain rule')} ${sl.rules.length === 1 ? 'costs nothing on its own' : 'cost nothing on their own'}.` : ''}`)),
         h('div.sec', { style: { '--d': 1 } }, h('h4', 'Disagree with one'), h('p', 'Press Disagree on any line. It opens a comment on that line for product and engineering to settle.')),
       ];
     }

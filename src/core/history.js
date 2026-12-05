@@ -3,7 +3,7 @@
 // { record, log } like the operations of record.js, and refuses with the same Refused.
 
 import {
-  OWN, Refused, allDecisions, ownId, exceptionFor, locked, optionView, path, settingsForSlice, sliceOf, specVersion,
+  OWN, Refused, allDecisions, ownId, exceptionFor, locked, sliceExceptions, sliceNumber, optionView, path, settingsForSlice, sliceOf, specVersion,
   standsOn, thinOption, totals,
 } from './record.js';
 
@@ -180,8 +180,9 @@ export function restore(record, log, index, who) {
   const dropped = reworded.filter((id) => next.prices[`${id}/${OWN}`] || next.signoffs.some((x) => x.decision === id && x.option === OWN));
   for (const id of reworded) delete next.prices[`${id}/${OWN}`];
   next.signoffs = next.signoffs.filter((x) => !(x.option === OWN && reworded.includes(x.decision)));
-  const cleared = next.exceptions;
-  next.exceptions = [];
+  // The exceptions for this slice go; an earlier slice's stay, as history.
+  const cleared = sliceExceptions(next);
+  next.exceptions = next.exceptions.filter((x) => !cleared.includes(x));
   next.updated = who.at;
   const point = log[index];
   return {
@@ -225,7 +226,7 @@ export function requestException(record, who, project) {
   requireProduct(who, 'Product asks for an exception. Engineering grants it.');
   if (record.handoff) refuse('This slice is already handed off.');
   const { over } = totals(record, project);
-  if (!over) refuse('Slice 1 is within the limit. There is nothing to ask for.');
+  if (!over) refuse(`Slice ${sliceNumber(record)} is within the limit. There is nothing to ask for.`);
   if (exceptionFor(record, over)) refuse('Engineering has already granted an exception that covers this.');
   if (pendingException(record)) refuse('Engineering has already been asked.');
   return ask(record, who, 'ask-exception', { over }, { kind: 'exception', over, version: specVersion(record) });
