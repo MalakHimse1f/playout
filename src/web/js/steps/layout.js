@@ -268,7 +268,7 @@ export default {
           h('h4', 'Built app'),
           h('p', n
             ? `${n} of ${plural(layout.screens.length * data.all.length, 'frame')} have a screenshot of the built app. In Show above the canvas, choose Device and built app to see them beside the drawings, or Built app only.`
-            : 'No screenshot yet. After a build, a review runs the app and captures each route in each target pose.'),
+            : 'No screenshot yet. After a build, a review runs the app and captures each route in each pose the feature ships in.'),
           sheets().length ? h('ul.ly-sheets', sheets().map((p) => h('li', h('a.lk', { href: `/files/${encodeURIComponent(s.project.id)}/${encodeURIComponent(s.feature.id)}/${p.split('/').map(encodeURIComponent).join('/')}`, target: '_blank', rel: 'noopener' }, p.replace(/^compare\//, ''))))) : null),
         h('div.sec-act.ly-acts', actsOf(redraw, s.job?.state === 'running' || s.me?.owner === false)));
       right.scrollTop = scroll;
@@ -410,7 +410,7 @@ export default {
         h('div.sec',
           h('div.sec-k', h('span', 'What you get')),
           h('h3', 'The slice, on every device'),
-          h('p', 'One wireframe for each screen in each target pose, drawn from the choices you made.')),
+          h('p', 'One wireframe for each screen in each pose the feature ships in, drawn from the choices you made.')),
         h('div.sec', { style: { '--d': 1 } },
           h('h4', 'With it'),
           h('ul.ly-notes',

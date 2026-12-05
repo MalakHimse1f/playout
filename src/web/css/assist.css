@@ -42,6 +42,8 @@
 .pk-n .mk[data-s="empty"] { display: none; }
 .pk-pop .pk-o.on { background: var(--f1); }
 .pk-o small { color: var(--t3); font: 400 11px var(--mono); white-space: nowrap; }
+/* a long hint wraps at its spaces, so the option's name keeps room and never breaks mid-word */
+.pk-pop .pk-o small { white-space: normal; text-align: right; }
 .pk-on { display: grid; place-items: center; }
 .pk-on svg { width: 13px; height: 13px; stroke: currentColor; animation: land .6s var(--spring); }
 

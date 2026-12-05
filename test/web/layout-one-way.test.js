@@ -76,7 +76,14 @@ test('devices are picked for the canvas, poses with a picker, and a page state i
   assert.match(canvas, /'On the canvas'/);
   assert.match(canvas, /menuitemcheckbox/);
   assert.match(canvas, /picker\(`pose:\$\{t\.id\}`/);
-  assert.match(canvas, /'Every target pose'/);
+  assert.match(canvas, /'Every pose it ships in'/);
+  assert.match(canvas, /t\.shipped\.includes\(p\.id\) \? 'Ships in this feature' : null/, 'the picker says which poses the feature ships in');
+  assert.match(canvas, /\.\.\.t\.poses\.map\(\(p\) =>/, 'every pose of the device stays in the picker');
+  assert.doesNotMatch(canvas, /'Target pose'|'Every target pose'/);
+  for (const f of ['layout/canvas.js', 'layout/inspect.js', 'steps/layout.js']) {
+    const shown = read(f).split('\n').filter((l) => !/^\s*(\/\/|\/?\*)/.test(l)).map((l) => l.replace(/\/\/.*$/, '')).join('\n');
+    assert.doesNotMatch(shown, /target pose/i, `${f} shows "target pose"`);
+  }
   assert.match(canvas, /div\.seg\.ly-pstates/);
   assert.match(canvas, /if \(page\.states\.length < 2\) return null;/);
   assert.match(canvas, /'Every state'/, 'a page shows every state at once');

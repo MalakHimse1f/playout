@@ -89,7 +89,7 @@
 /* in a narrow column Play drops below the pose, so the pose keeps room for its name */
 .ly-colc { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px; width: min(100%, 320px); min-width: 0; }
 .ly-col .ly-posepk { flex: 0 1 auto; max-width: 100%; min-width: 0; height: auto; min-height: 28px; padding-block: 4px; font-size: 12.5px; }
-/* the pose keeps its name; the note that it is a target pose gives way first */
+/* the pose keeps its name; the note that the feature ships in it gives way first */
 /* a long pose name takes a second line rather than being cut */
 .ly-posepk .pk-v { flex: 0 1 auto; white-space: normal; line-height: 1.2; }
 .ly-posepk .pk-h { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
