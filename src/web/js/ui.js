@@ -373,7 +373,7 @@ export function toast(message, { quiet = false, action, ms = 3200 } = {}) {
 
 /**
  * A toast never sits on a step's bottom actions: where its place in the CSS would cover them (a narrow screen puts the
- * panel's buttons at the foot of the screen), it rises to just above the highest one it would cover. It stays put when
+ * panel's buttons at the foot of the screen, and Ask opens as a sheet from the bottom on a phone), it rises to just above the highest one it would cover. It stays put when
  * rising would cover the field being typed in, such as a reply just above the actions.
  * ponytail: measured once when the toast shows; a pane that grows while it is up is not followed.
  */
@@ -382,7 +382,7 @@ function clearActions(box) {
   box.style.top = '';
   const at = box.getBoundingClientRect();
   const over = (r, a) => r.width && r.left < a.right && r.right > a.left && r.top < a.bottom && r.bottom > a.top;
-  const covered = [...document.querySelectorAll('.sec-act, .bl-picks:not([hidden]), .sx-card')].map((el) => el.getBoundingClientRect())
+  const covered = [...document.querySelectorAll('.sec-act, .bl-picks:not([hidden]), .sx-card, .ak.sheet:not(.out)')].map((el) => el.getBoundingClientRect())
     .filter((r) => over(r, at));
   if (!covered.length) return;
   const bottom = Math.min(...covered.map((r) => r.top)) - 8;
