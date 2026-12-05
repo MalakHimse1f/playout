@@ -103,3 +103,4 @@ Open work on the Playout web app.
 | [PL-210](work/PL-210/) | Concept checks miss script-set page sizes and never check the prototype; errors show local paths | Bug | Open |
 | [PL-211](work/PL-211/) | Undo after a change and a Make it work rebuild drops the rebuild; big prototypes may not fit one reply | Bug | Open |
 | [PL-212](work/PL-212/) | The refactor board is too busy: make it simple to read at a glance | Enhancement | Open |
+| [PL-213](work/PL-213/) | Connect Mobbin from inside Playout | Enhancement | Open |
