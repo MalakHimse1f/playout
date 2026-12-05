@@ -150,7 +150,7 @@ export function orderProblem(record, wanted) {
 }
 
 /** What a build agent may run besides its usual tools: the project's check commands and `checks.allow`. */
-function commandsFor(ctx, label) {
+export function commandsFor(ctx, label) {
   const { build, test, screens, allow = [] } = ctx.project.settings.checks ?? {};
   const all = [build, test, screens, ...allow].filter(Boolean);
   const unfit = all.filter((command) => !PLAIN_COMMAND.test(command));

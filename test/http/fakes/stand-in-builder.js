@@ -1,0 +1,33 @@
+// A stand-in builder that speaks Claude Code's stream-json, so builds from the phone run through the real runner
+// (spawn, events, stop). It makes one tiny commit on the branch it is given. A prompt that says "hang" makes it
+// write its pid and a child's pid, then wait, so a test can stop it and check that no process is left.
+import { execFileSync, spawn } from 'node:child_process';
+import fs from 'node:fs';
+
+if (!process.argv.includes('-p')) process.exit(0); // the test runner loads every file here; only a build runs it
+
+let prompt = '';
+process.stdin.setEncoding('utf8');
+for await (const chunk of process.stdin) prompt += chunk;
+const out = (value) => process.stdout.write(`${JSON.stringify(value)}\n`);
+const say = (text) => out({ type: 'assistant', message: { content: [{ type: 'text', text }] } });
+const git = (...args) => execFileSync('git', ['-c', 'user.name=Stand-in', '-c', 'user.email=stand-in@example.invalid', '-c', 'commit.gpgsign=false', ...args], { stdio: 'ignore' });
+
+out({ type: 'system', subtype: 'init', model: 'stand-in' });
+const id = /^Build ([A-Z]+-\d+):/m.exec(prompt)?.[1] ?? 'item';
+const rules = fs.existsSync('CLAUDE.md') ? fs.readFileSync('CLAUDE.md', 'utf8').trim() : 'none';
+say(`Read the rules: ${rules}`);
+say(`Allowed: ${process.argv.filter((a) => a.startsWith('Bash(')).join(' ')}`);
+fs.writeFileSync(`${id}.txt`, `${id} built by the stand-in\n`);
+git('add', '-A');
+git('commit', '-m', `${id}: stand-in change`);
+say(`Committed ${id}.txt`);
+
+if (/\bhang\b/.test(prompt)) {
+  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+  fs.writeFileSync(process.env.STAND_IN_PIDS ?? 'pids.txt', `${process.pid} ${child.pid}`);
+  say('Waiting');
+  setInterval(() => {}, 1000);
+} else {
+  out({ type: 'result', subtype: 'success', is_error: false, result: 'done', num_turns: 1, usage: {} });
+}
