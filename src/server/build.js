@@ -510,6 +510,10 @@ export async function runBuild(ctx, { orders: wanted, standIn = false, crew: sen
         const named = done.map((id) => orders.find((o) => o.id === id));
         const title = named.length === 1 ? named[0].title : `${named.length} work orders: ${named.map((o) => o.title).join('; ')}`;
         const commits = await guard.commit({ title: title.length > 72 ? `${title.slice(0, 69)}...` : title, lines: named.map((o) => `- ${o.id}: ${o.title}`) });
+        // Kept on the record so Outcomes can find the pull request that merged this slice (PL-028).
+        const branchOf = (label) => all.parts.find((p) => p.label === label)?.branch ?? null;
+        const shas = commits.filter((made) => made.sha).map((made) => ({ sha: made.sha, branch: branchOf(made.label), at: now() }));
+        if (shas.length) update(ctx, (record) => ({ ...record, buildCommits: [...(record.buildCommits ?? []), ...shas] }));
         for (const made of commits) {
           const where = one ? '' : ` in ${made.label}`;
           const label = one ? {} : { label: made.label };

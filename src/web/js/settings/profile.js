@@ -568,6 +568,79 @@ export function acceptSliceDialog(ctx, { view, profile, onDone } = {}) {
   });
 }
 
+// ---------- Export to more than one code folder (PL-030) ----------
+
+const EXPORT_FILES = (digest) => [
+  `.playout/profile/revisions/${digest}/PROFILE.md`,
+  `.playout/profile/revisions/${digest}/catalog.json`,
+  '.playout/profile/current.json',
+  '.playout/profile/AGENTS-interface.md',
+];
+
+/** Lists the code folders, the primary one ticked; after the export, lists every file written in each. */
+function openExportDialog(ctx, { data, rev, onDone }) {
+  const projectId = ctx.project().id;
+  const profile = data.selected?.profile ?? data.current?.profile;
+  const ticked = new Set(data.exportFolders.filter((f) => f.primary).map((f) => f.label));
+  const files = EXPORT_FILES(profile?.digest ?? '');
+  const pathOf = (label) => data.exportFolders.find((f) => f.label === label)?.path;
+  const folderHead = (label, extra) => h('div', h('b', label), extra, pathOf(label) ? h('div.pr-row-meta', pathOf(label)) : null);
+  const list = h('div.pr-accept-list');
+  const paint = () => repaint(list, data.exportFolders.map((f) => h('div.pr-accept-row',
+    h('label.pr-accept-check',
+      h('input', {
+        type: 'checkbox',
+        checked: ticked.has(f.label),
+        data: { k: `pe-folder-${f.label}` },
+        onchange: (e) => { if (e.target.checked) ticked.add(f.label); else ticked.delete(f.label); },
+      }),
+      folderHead(f.label, f.primary ? h('span', ' Primary code folder') : null)),
+    h('pre.pr-pre', files.join('\n')))));
+  const written = (destinations) => h('div.pr-dlg-fields', destinations.map((d) => h('div.pr-dlg-field', { data: { k: `pe-written-${d.label}` } },
+    folderHead(d.label),
+    h('pre.pr-pre', d.written.join('\n')))));
+  paint();
+  return dialog({
+    title: 'Export to code folders',
+    sub: `Revision ${String(profile?.digest ?? '').slice(0, 12)}. Each ticked folder gets its own copy in .playout/profile/.`,
+    wide: true,
+    body: list,
+    actions: [
+      { label: 'Cancel' },
+      {
+        label: 'Export profile',
+        primary: true,
+        on: async () => {
+          const folders = data.exportFolders.filter((f) => ticked.has(f.label)).map((f) => ({ label: f.label, base: f.revision }));
+          if (!folders.length) throw new Error('Tick at least one code folder.');
+          try {
+            return await api.profile.exportLocal(projectId, { mode: 'repo', rev, includeAgentsSection: true, folders });
+          } catch (problem) {
+            // Some folders were written before the error: the report names them.
+            if (problem.body?.destinations?.length) return { failed: problem.message, destinations: problem.body.destinations };
+            // A folder changed since this dialog opened: close it so a retry reads fresh revisions.
+            if (problem.status === 409) return { stale: problem.message };
+            throw problem;
+          }
+        },
+      },
+    ],
+  }).then((res) => {
+    if (!res) return;
+    onDone?.();
+    if (res.stale) return toast(res.stale, { quiet: true });
+    const count = res.destinations.reduce((n, d) => n + d.written.length, 0);
+    return dialog({
+      title: res.failed ? 'Export stopped' : 'Profile exported',
+      sub: res.failed ? res.failed : `${plural(count, 'file')} written in ${plural(res.destinations.length, 'code folder')}.`,
+      body: res.failed
+        ? h('div.pr-dlg-fields', h('p.pr-row-meta', `Written before the error: ${plural(count, 'file')} in ${plural(res.destinations.length, 'code folder')}.`), written(res.destinations))
+        : written(res.destinations),
+      actions: [{ label: 'Done', primary: true }],
+    });
+  });
+}
+
 // ---------- Settings -> Project profile section ----------
 
 export function profileSection(ctx) {
@@ -1094,6 +1167,7 @@ export function profileSection(ctx) {
               type: 'button',
               data: { k: 'pr-export-repo' },
               onclick: async () => {
+                if (data.exportFolders?.length > 1) return openExportDialog(ctx, { data, rev: selectedRev, onDone: () => refresh(selectedRev) });
                 try {
                   const res = await api.profile.exportLocal(ctx.project().id, { mode: 'repo', rev: selectedRev, includeAgentsSection: true, base: data.repoRevision });
                   toast(`Exported ${res.written.length} files into repository .playout/profile/.`);
