@@ -303,8 +303,11 @@ export async function rebuildOutputs(dir, deps) {
   return rebuilt;
 }
 
-/** Writes the work orders into out/orders/, each linking only the drawings the wires folder has. */
-function writeOrders(ctx, core) {
+/**
+ * Writes the work orders into out/orders/, each linking only the drawings the wires folder has. With `existing`
+ * (pictures redrawn outside an export, as the review does), only orders already on disk are written again.
+ */
+export function writeOrders(ctx, core, { existing = false } = {}) {
   const { project } = ctx;
   const record = { ...ctx.record, kitWork: kitMetadata(resolveKit(project, ctx.record)) };
   if (!record.stage.plan) return;
@@ -323,6 +326,7 @@ function writeOrders(ctx, core) {
   }
   const { drawn, stale } = wirePictures(ctx);
   for (const order of record.stage.plan.orders) {
+    if (existing && !fs.existsSync(file(`orders/${order.id}.md`))) continue;
     const text = core.renderOrder(record, project.settings, order.id, { drawn, stale });
     writeFileAtomic(file(`orders/${order.id}.md`), text);
     owned[`orders/${order.id}.md`] = digest(text);

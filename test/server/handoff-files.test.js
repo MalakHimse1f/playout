@@ -4,7 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 
 import { exportOutputs, rebuildOutputs, runPipeline } from '../../src/server/pipeline.js';
-import { drawPictures, folders, wirePictures } from '../../src/server/review.js';
+import { drawPictures, folders, runChecks, wirePictures } from '../../src/server/review.js';
 import { readRecord } from '../../src/server/store.js';
 import { makeFeature } from './helpers.js';
 
@@ -73,4 +73,43 @@ test('a contact sheet a copy removed is drawn again by the next rebuild', async 
   assert.notEqual(fs.readFileSync(path.join(wires, 'history__iphone__portrait.png'), 'utf8'), 'edited by hand');
   await rebuildOutputs(feature.dir, feature.deps);
   assert.ok(fs.existsSync(sheet), 'drawn again');
+});
+
+/** The review's renderer with the history picture failing while `failing()` says so. */
+function historyFails(feature, failing) {
+  const draw = feature.sheets.renderWires;
+  feature.sheets.renderWires = async (shape, opts) => (await draw(shape, opts)).map((d) => {
+    if (d.screen !== 'history' || !failing()) return d;
+    fs.rmSync(d.file);
+    return { ...d, ok: false, error: 'the browser closed' };
+  });
+}
+const historyLinked = /History: route `[^`]+`, in iphone\/portrait\n/;
+
+test('a review redraw writes the exported orders again: a failed picture is missing, a recovered one linked (PL-064)', async (t) => {
+  const feature = await makeFeature(t, { over: { review: { agent: false, rounds: 0 } } });
+  assert.equal((await runPipeline(feature.ctx, { auto: true })).ok, true);
+  assert.match(order(feature, 'history'), historyLinked);
+  let failing = true;
+  historyFails(feature, () => failing);
+
+  await runChecks(feature.open());
+  assert.doesNotMatch(order(feature, 'history'), historyLinked, 'the failed picture is not linked');
+  assert.match(order(feature, 'history'), /drawing missing.*it did not render/);
+
+  failing = false;
+  await runChecks(feature.open());
+  assert.match(order(feature, 'history'), historyLinked, 'the recovered picture is linked');
+  assert.doesNotMatch(order(feature, 'history'), /drawing missing/);
+});
+
+test('a review redraw writes no order the person never exported (PL-064)', async (t) => {
+  const feature = await makeFeature(t, { over: { review: { agent: false, rounds: 0 } } });
+  assert.equal((await runPipeline(feature.ctx, { auto: true })).ok, true);
+  const orders = path.join(folders(feature.ctx).out, 'orders');
+  fs.rmSync(path.join(orders, 'streak.md'));
+  historyFails(feature, () => true);
+  await runChecks(feature.open());
+  assert.deepEqual(fs.readdirSync(orders).sort(), ['form.md', 'history.md']);
+  assert.match(order(feature, 'history'), /drawing missing/);
 });
