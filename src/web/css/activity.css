@@ -17,8 +17,8 @@
 .act-t { display: flex; align-items: center; gap: 8px; font-size: var(--fs-m); font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
 .act-row:not([data-s="running"]) .act-t { font-weight: 500; color: var(--t2); }
 .act-m { display: flex; flex-wrap: wrap; gap: 2px 0; font-size: var(--fs-xs); line-height: 1.4; color: var(--t2); overflow-wrap: anywhere; }
-.act-m > span + span::before { content: "·"; margin: 0 6px; color: var(--t3); }
-.act-w { color: var(--t3); }
+.act-w { flex: 0 0 100%; color: var(--t3); }
+.act-c::before { content: "·"; margin: 0 6px; color: var(--t3); }
 .act-c { font-family: var(--mono); color: var(--t3); }
 .act-row[data-s="failed"] .act-d { color: var(--ink); }
 .act-line { height: 3px; border-radius: 2px; background: var(--f2); overflow: hidden; }

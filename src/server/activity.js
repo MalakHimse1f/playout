@@ -61,14 +61,14 @@ export const KINDS = {
 export const insidePlayout = (route) => typeof route === 'string' && /^\/(?![/\\])[^\\\s:]*$/.test(route) && !route.split('/').includes('..');
 
 /**
- * The label and the page of a job that is starting. A spec may bring its own label; the page always comes from KINDS.
- * Throws for a kind KINDS does not name, so no kind of job can run without saying what it is and where it lands.
+ * The label and the page of a job, from KINDS. A job that moves through stages (a run) says the stage it is on now.
+ * Throws for a kind KINDS does not name: a job is described as it starts, so no kind can run without saying what it
+ * is and where it lands.
  */
-export function describeJob(spec) {
-  const about = Object.hasOwn(KINDS, spec.kind) ? KINDS[spec.kind](spec) : null;
-  if (!about) throw new Error(`A "${spec.kind}" job has no label or page in src/server/activity.js: add it to KINDS.`);
-  const open = insidePlayout(about.open) ? about.open : '/';
-  return { label: String(spec.label || about.label).slice(0, 120), open };
+export function describeJob(job) {
+  const about = Object.hasOwn(KINDS, job.kind) ? KINDS[job.kind](job) : null;
+  if (!about) throw new Error(`A "${job.kind}" job has no label or page in src/server/activity.js: add it to KINDS.`);
+  return { label: String(about.label).slice(0, 120), open: insidePlayout(about.open) ? about.open : '/' };
 }
 
 // A stage saying which agent it runs on ("claude opus high") is not a step.
@@ -99,13 +99,14 @@ function progressOf(job) {
 
 /** One job as the activity panel shows it. `owner`: the person may stop it from the panel. */
 export function activityRow(job, owner) {
-  const { label, open } = job.label && job.open ? job : describeJob(job);
+  const { label, open } = describeJob(job);
   const running = job.state === 'running';
   const progress = running ? progressOf(job) : null;
   return {
     id: job.id,
     label,
     project: job.project ?? null,
+    ...(job.projectName ? { projectName: job.projectName } : {}),
     feature: job.feature ?? null,
     kind: job.kind,
     state: job.state,

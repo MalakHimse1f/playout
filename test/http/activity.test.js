@@ -51,6 +51,7 @@ test('a running job is listed on every page with its label, project, feature, st
     { label: 'Reading the brief', project: p, feature: f, kind: 'run', state: 'running', step: 'Reading the brief and PROJECT.md', open: `/p/${p}/f/${f}/brief`, stoppable: true },
   );
   assert.ok(Date.parse(row.started));
+  assert.equal(row.projectName, (await call(server, 'GET', '/api/projects')).json.find((x) => x.id === p).name, 'the project by its name');
 
   for (const stream of [elsewhere, home]) {
     const told = await stream.until((events) => events.find((e) => e.event === 'activity' && e.data.job?.id === id), 'an activity event');

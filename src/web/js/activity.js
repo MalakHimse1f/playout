@@ -107,7 +107,7 @@ function rowView(close) {
     if (label !== row.label || running !== (row.state === 'running')) {
       label = row.label;
       running = row.state === 'running';
-      title.replaceChildren(running ? spinner() : null, h('span', row.label));
+      title.replaceChildren(...(running ? [spinner()] : []), h('span', row.label));
     }
     tick();
     line.hidden = !row.progress;

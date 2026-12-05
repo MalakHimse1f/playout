@@ -49,7 +49,7 @@ const OUTCOME = { done: 'Done', failed: 'Failed', stopped: 'Stopped' };
 
 /** What a row's second line says: project / feature, then what it is doing and for how long, or how it ended. */
 export function rowWords(row, now = Date.now()) {
-  const where = [row.project, row.feature].filter(Boolean).join(' / ');
+  const where = [row.projectName || row.project, row.feature].filter(Boolean).join(' / ');
   if (row.state === 'running') {
     const doing = row.stopping ? 'Stopping' : row.step || 'Starting';
     return { where, doing, time: elapsed(now - Date.parse(row.started)) };

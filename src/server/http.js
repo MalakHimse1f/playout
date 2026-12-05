@@ -1153,10 +1153,16 @@ function createApp({ share, deps }) {
   const jobReply = (job) => withLookup(jobs.view(job));
   const runningOf = (about) => jobs.running(about).map(withLookup);
 
-  /** Starts a job. What it is in plain words and the page its result lands on come with it (PL-216). */
+  /**
+   * Starts a job. It says what it is in plain words and the page its result lands on (src/server/activity.js), and
+   * keeps its project's name for the activity panel (PL-216).
+   */
   function startJob(spec) {
+    describeJob(spec);
+    let projectName;
+    try { projectName = spec.project ? projectOf(projectDirOf(spec.project)).name : undefined; } catch { projectName = undefined; }
     try {
-      return { job: jobs.view(jobs.start({ ...spec, ...describeJob(spec) })) };
+      return { job: jobs.view(jobs.start({ ...spec, ...(projectName ? { projectName } : {}) })) };
     } catch (error) {
       if (error instanceof Busy) throw conflict(error.message);
       throw error;
