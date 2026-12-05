@@ -10,6 +10,8 @@ In src/server/store.js recoverTransaction, a refused writeFileAtomic (on a file 
 
 A refused transaction is dropped and rolled back, so later reads never write its content, as docs/REPOSITORY-FORMAT.md section 6 says.
 
+Decided 2026-12-05 by the orchestrator for Lane (overnight run; Lane may change it): "refused" means writeFileAtomic reports `changed-while-saving` (another writer wrote right after a rename), the same rule settings-log.js recoverOne uses. Any other error (lock lost, disk full) still leaves the staged transaction for the next read to replay. A transaction left by a crash is still replayed without comparing each file to the revision it was staged against; that is a separate gap.
+
 ## Definition of done
 
 ```gherkin
