@@ -32,9 +32,8 @@ Open work on the Playout web app.
 | [PL-052](work/PL-052/) | Decide on a phone | UI refactor | Open |
 | [PL-053](work/PL-053/) | Layout on a phone | UI refactor | Open |
 | [PL-055](work/PL-055/) | Use Playout from an iPhone at home, away and offline | Enhancement | Open |
-| [PL-060](work/PL-060/) | Outside edits can wait past two seconds on the desktop | Bug | In progress |
 | [PL-061](work/PL-061/) | Machine paths and small format leftovers | Bug | In progress |
-| [PL-062](work/PL-062/) | A decision note with an em dash is saved instead of refused | Bug | Open |
+| [PL-062](work/PL-062/) | A decision note with an em dash is saved instead of refused | Bug | In progress |
 | [PL-063](work/PL-063/) | A settled question still offers Undo in the outside agent section | Bug | Open |
 | [PL-064](work/PL-064/) | Review redraws pictures without rewriting the exported orders | Bug | Open |
 | [PL-065](work/PL-065/) | Web features can still see platform names from profiles and team kits | Bug | Open |
@@ -82,3 +81,6 @@ Open work on the Playout web app.
 | [PL-107](work/PL-107/) | Playout never writes the read-only copy of a question it answers | Bug | Open |
 | [PL-108](work/PL-108/) | Linked backlog questions lose focus and order on refresh | Bug | Open |
 | [PL-109](work/PL-109/) | Nothing links a feature decision to a backlog question | Bug | Open |
+| [PL-110](work/PL-110/) | A refresh can drop typing in fields with no draft store | Bug | Open |
+| [PL-111](work/PL-111/) | An outside history edit can be counted as Playout's own | Bug | Open |
+| [PL-112](work/PL-112/) | The held-change note talks about leaving the field | Bug | Open |
