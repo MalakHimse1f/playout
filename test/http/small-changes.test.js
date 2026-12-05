@@ -4,15 +4,18 @@ import path from 'node:path';
 import { test } from 'node:test';
 
 import * as R from '../../src/core/record.js';
+import { profileFootingLine, profileRefFor } from '../../src/core/profile.js';
 import * as S from '../../src/core/single-slice.js';
 import { buildPrompt } from '../../src/server/prompt.js';
 import {
   singleDecisionsPromptHook, singlePlanPromptHook, smallChangesHttpPackage,
 } from '../../src/server/gaps.js';
+import { profilePromptBlock } from '../../src/server/profile-http.js';
+import { commitProfileRevision } from '../../src/server/profile-store.js';
 import { registerPromptHook, unregisterPromptHook } from '../../src/server/prompt.js';
 import { runPipeline, stagesBetween } from '../../src/server/pipeline.js';
 import { openContext } from '../../src/server/stage.js';
-import { readRecord, saveRecord } from '../../src/server/store.js';
+import { readProject, readRecord, saveRecord } from '../../src/server/store.js';
 import { VISITOR_ADDRESS, call, fakeAgent, fakeSheets, join, layout as layoutOut, outputs, world } from './helpers.test.js';
 
 const remote = VISITOR_ADDRESS;
@@ -27,8 +30,8 @@ const singleScript = {
   plan: { orders: [{ ...outputs.plan.orders.find((o) => o.scenario === 'missed'), waits: [], screens: ['history'], parts: ['history-list', 'history-row'] }], notes: [] },
 };
 
-async function runSingle(dir, id) {
-  const agent = fakeAgent(singleScript);
+async function runSingle(dir, id, script = singleScript) {
+  const agent = fakeAgent(script);
   const result = await runPipeline(openContext(dir, id, { deps: { runAgent: agent.runAgent, sheets: fakeSheets() } }), { auto: true });
   assert.ok(result.ok, result.stopped?.why);
   return readRecord(dir, id);
@@ -278,4 +281,43 @@ test('another gap on a held order leaves the hold alone; the blocking gap offers
   assert.equal(freed.json.record.orders.form.heldByGap, undefined);
   assert.equal(freed.json.record.orders.history?.state, historyBefore);
   assert.equal(freed.json.record.orders.streak?.state, 'waiting');
+});
+
+// PL-019: the gap child works from the parent release's pinned profile, not the project's live one.
+test('a gap child keeps the parent release pinned profile evidence after the project profile changes', async (t) => {
+  S.registerSingleSliceCore();
+  registerPromptHook('decisions', 'profile', profilePromptBlock);
+  t.after(() => { S.unregisterSingleSliceCore(); unregisterPromptHook('decisions', 'profile'); });
+  const { server, p, dir, f, base: parentUrl } = await world(t, { ready: true, over, deps: { packages: [smallChangesHttpPackage] } });
+  const who = { by: 'Morgan', seat: 'engineering' };
+  const profile = (value, evidence) => ({
+    route: 'manual', author: 'Morgan', reason: 'Stated', parentDigest: null,
+    stack: [{ id: 'charts', key: 'Charts', value, category: 'other', evidence }],
+  });
+  const pinned = commitProfileRevision(dir, profile('Swift Charts', { kind: 'read', file: 'Sources/Charts.swift', commit: 'abc1234def', date: '2026-12-01' }), { baseDigest: null, who, reason: 'First scan' }).profile;
+  const parent = readRecord(dir, f);
+  parent.profileRef = profileRefFor(pinned);
+  saveRecord(dir, parent);
+  release(dir, f);
+
+  const opened = await post(server, `${parentUrl}/gaps`, { cause: 'uncovered', order: 'history', state: 'Chart shown with no history' });
+  assert.equal(opened.status, 200, opened.text);
+  const childId = opened.json.record.id;
+  // Project context changes after the gap is opened.
+  const later = commitProfileRevision(dir, profile('DGCharts', { kind: 'stated', by: 'Morgan', date: '2026-12-04' }), { baseDigest: pinned.digest, who, reason: 'Switched library' }).profile;
+  assert.notEqual(later.digest, pinned.digest);
+
+  assert.equal(R.profileReference(readRecord(dir, childId), readProject(dir).settings)?.digest, pinned.digest);
+  const child = await runSingle(dir, childId, { ...singleScript, layout: { ...singleScript.layout, footing_line: profileFootingLine(pinned) } });
+  assert.equal(child.profileRef?.digest, pinned.digest, 'running the stages keeps the pinned revision');
+  // Decisions read the pinned evidence with its source.
+  const decisions = await buildPrompt('decisions', { project: openContext(dir, childId).project, record: child });
+  assert.match(decisions.prompt, /Swift Charts/);
+  assert.match(decisions.prompt, /Read · Sources\/Charts\.swift · abc1234/);
+  assert.doesNotMatch(decisions.prompt, /DGCharts/);
+
+  // The work order is released against the same pinned revision.
+  const handed = await post(server, `/api/projects/${p}/features/${childId}/op`, { op: 'handOff', args: [] });
+  assert.equal(handed.status, 200, handed.text);
+  assert.equal(R.handoffSnapshot(handed.json.record).profile?.digest, pinned.digest);
 });
