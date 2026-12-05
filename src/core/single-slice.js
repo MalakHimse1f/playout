@@ -310,6 +310,13 @@ export function gapChildView(child) {
   };
 }
 
+/** The gap child that holds a work order, from `children` (as gapChildView lists them). Null when no gap holds it. */
+export function gapHolding(record, orderId, children) {
+  const entry = record?.orders?.[orderId];
+  if (entry?.state !== 'held' || !entry.heldByGap) return null;
+  return children.find((c) => c.id === entry.heldByGap) ?? null;
+}
+
 // ---------- stage checks: what an agent may write for a one-scenario record ----------
 
 /** Extra checks on the decisions stage output when the record is single. */

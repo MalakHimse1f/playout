@@ -1,7 +1,7 @@
 // Report a gap: the part of a released work order's inspector that says what to do when the build finds
 // something the spec did not expect. Three routes, and only "No scenario covers this state" opens anything.
 
-import { GAP_CAUSES, gapBugReport, gapRequest, registerSingleSliceCore, singleSliceRegistered } from '/core/single-slice.js';
+import { GAP_CAUSES, gapBugReport, gapHolding, gapRequest, registerSingleSliceCore, singleSliceRegistered } from '/core/single-slice.js';
 import { api, registerApi } from '../api.js';
 import { h, icon, toast } from '../ui.js';
 import { isOwner } from './commands.js';
@@ -156,17 +156,18 @@ function newRoute(item, ctx) {
 function childRows(item, ctx, entry) {
   const mine = entry.list.filter((c) => c.order === item.id);
   if (!mine.length) return entry.error ? h('p.bl-after', entry.error) : null;
-  const held = item.stored === 'held';
-  const settled = mine.some((c) => c.released);
+  // Only the gap that held the order settles it; another gap's release leaves the hold alone.
+  const holder = gapHolding(ctx.s.view.record, item.id, mine);
   const p = encodeURIComponent(ctx.s.project.id);
   return [
     h('h5', mine.length === 1 ? 'Opened from this order' : `${mine.length} opened from this order`),
     h('ul.gp-kids', mine.map((c) => h('li',
       h('a.gp-kid', { href: `/p/${p}/f/${encodeURIComponent(c.id)}` },
         h('b', c.title),
-        h('span.gp-st', c.released ? `Released · ${c.workOrders === 1 ? 'one work order' : `${c.workOrders} work orders`}` : c.handedOff ? 'Handed off' : 'Deciding'),
+        h('span.gp-st', c.released ? `Released · ${c.workOrders === 1 ? 'one work order' : `${c.workOrders} work orders`}` : c.handedOff ? 'Handed off' : 'Deciding',
+          c === holder ? ` · holds ${item.key}` : ''),
         icon('arrow'))))),
-    held && settled && isOwner(ctx.s.me)
+    holder?.released && isOwner(ctx.s.me)
       ? h('div.bl-act', h('button.btn.sm', { type: 'button', onclick: () => ctx.setOrder(item, 'release') }, `Release ${item.key}`), h('small', 'The gap is settled.'))
       : null,
   ];

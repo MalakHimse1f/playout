@@ -15,10 +15,8 @@ Open work on the Playout web app.
 
 | ID | Title | Type | Status |
 | --- | --- | --- | --- |
-| [PL-015](work/PL-015/) | Layout comment prompt covers toolbar controls | Bug | In progress |
 | [PL-017](work/PL-017/) | Builder engineering stops appear as generic product questions | Bug | In progress |
-| [PL-018](work/PL-018/) | A different gap can release a held work order | Bug | Open |
-| [PL-019](work/PL-019/) | Gap child can lose the parent order’s pinned context | Bug | Open |
+| [PL-019](work/PL-019/) | Gap child can lose the parent order’s pinned context | Bug | In progress |
 | [PL-020](work/PL-020/) | Explain which Layout poses the feature ships | UI refactor | Open |
 | [PL-021](work/PL-021/) | Keep internal part identifiers out of default Layout rows | UI refactor | Open |
 | [PL-022](work/PL-022/) | Mark the Playbook section when a save is blocked | Enhancement | Open |
@@ -67,3 +65,6 @@ Open work on the Playout web app.
 | [PL-070](work/PL-070/) | Comment pin bubbles can be hidden under the next page's frames | Bug | Open |
 | [PL-071](work/PL-071/) | Decide toasts and live notes overlap on a phone | Bug | Open |
 | [PL-072](work/PL-072/) | Toasts cover the Ask sheet on a phone | Bug | Open |
+| [PL-073](work/PL-073/) | A second holding gap can be released past | Bug | Open |
+| [PL-074](work/PL-074/) | Review allowance test fails now and then under full-suite load | Bug | Open |
+| [PL-075](work/PL-075/) | Phone detail sheet footer covers its last section | Bug | Open |
