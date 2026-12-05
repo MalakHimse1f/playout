@@ -10,6 +10,8 @@ When a merge across several repositories fails partway, the earlier parts are al
 
 The message names which repositories merged and which did not.
 
+Decided 2026-12-05 by the orchestrator for Lane (overnight run; Lane may change it): the reason the failing part gave is kept, and the message ends with "app was merged into main. server was not merged.". Each part is recorded as merged (target and commit) in work-tree.json as soon as its target moves, and the merge dialog shows "(merged already, sha)" beside it. A retry runs every part again rather than skipping merged ones: for a merged part its target already has the commit, so nothing moves.
+
 ## Definition of done
 
 ```gherkin
