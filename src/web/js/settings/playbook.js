@@ -431,6 +431,7 @@ export function playbookSection(ctx) {
   const accept = h('div');
   const inflight = h('div');
   const backers = h('div');
+  const rulesBox = h('div.pb-list');
   const outputsBox = h('div.pb-list');
   const notesBox = h('div.pb-list');
   const stop = h('div.pb-stop');
@@ -479,7 +480,7 @@ export function playbookSection(ctx) {
   studio.append(studioBar, trialHost, proposalsHost, inviteHost);
   // Each part a check can hold against the playbook, marked where it is shown.
   Object.entries({ steps, skipWhen: skipBox, facts, required_states: states, signoff, slots: slotsBox, checklists: checklistsBox,
-    maxLines: budgetBox, template: templates, inflight, backers, outputs: outputsBox, writingNotes: notesBox, stop })
+    maxLines: budgetBox, template: templates, inflight, backers, backingRules: rulesBox, outputs: outputsBox, writingNotes: notesBox, stop })
     .forEach(([key, el]) => { el.dataset.block = `playbook.${key}`; });
 
   body.append(
@@ -959,6 +960,20 @@ export function playbookSection(ctx) {
       },
     });
 
+    repaint(rulesBox, rules.map((r, i) => h('div.pb-item',
+      h('div.pb-item-main',
+        h('b', `When: ${r.when}`),
+        h('small', `Required roles: ${r.roles.join(', ')}`)),
+      dis ? null : h('button.pb-x', {
+        type: 'button',
+        data: { k: `rule-rm-${i}` },
+        attrs: { 'aria-label': `Remove backing rule ${r.when}` },
+        onclick: () => {
+          const next = rules.filter((_, k) => k !== i);
+          set('backingRules', next.length ? next : undefined);
+        },
+      }, icon('x')))));
+    rulesBox.hidden = !rules.length;
     repaint(backers,
       h('div.chips', who.map((s) => h('span.chip.on.lock', s.replace(/^./, (c) => c.toUpperCase())))),
       h('button.lk.pb-why', {
@@ -966,38 +981,25 @@ export function playbookSection(ctx) {
         data: { k: 'why-backers' },
         onclick: () => toast(`"${GUARANTEES[4]}" Two distinct people must back each agreed change.`, { quiet: true, ms: 5200 }),
       }, 'Why two distinct people stay fixed'),
-      rules.length
-        ? h('div.pb-list', rules.map((r, i) => h('div.pb-item',
-            h('div.pb-item-main',
-              h('b', `When: ${r.when}`),
-              h('small', `Required roles: ${r.roles.join(', ')}`)),
-            dis ? null : h('button.pb-x', {
-              type: 'button',
-              data: { k: `rule-rm-${i}` },
-              attrs: { 'aria-label': `Remove backing rule ${r.when}` },
-              onclick: () => {
-                const next = rules.filter((_, k) => k !== i);
-                set('backingRules', next.length ? next : undefined);
-              },
-            }, icon('x')))))
-        : null,
+      rulesBox,
       rolesPanel);
 
     ruleAddForm.hidden = dis;
     if (!dis) {
-      const addRule = () => {
-        const roles = [...new Set(['product', 'engineering', ...newRuleExtra])];
-        set('backingRules', [...rules, { id: `rule-${newRuleWhen}-${rules.length + 1}`, when: newRuleWhen, roles }]);
-      };
+      const newRule = () => ({ id: `rule-${newRuleWhen}-${rules.length + 1}`, when: newRuleWhen, roles: [...new Set(['product', 'engineering', ...newRuleExtra])] });
+      // Held until the rule would pass the playbook's own checks, so Add rule never adds a problem.
+      const ruleValid = () => !playbookProblems({ backingRules: [newRule()] }).length;
+      const addRule = () => set('backingRules', [...rules, newRule()]);
+      const extra = chips('rule-extra', ['design', 'qa'].map((r) => ({ id: r, name: r, on: newRuleExtra.includes(r) })), (id, on) => {
+        newRuleExtra = on ? [...new Set([...newRuleExtra, id])] : newRuleExtra.filter((x) => x !== id);
+        paintBackers();
+      });
       repaint(ruleAddForm,
         h('div.pb-add-row',
           h('small.sx-quiet', 'Extra rule when:'),
           picker('pb-rule-when', 'Backing predicate', BACKING_WHEN.map((w) => ({ id: w, name: w })), newRuleWhen, (v) => { newRuleWhen = v; paintBackers(); }),
-          chips('rule-extra', ['design', 'qa'].map((r) => ({ id: r, name: r, on: newRuleExtra.includes(r) })), (id, on) => {
-            newRuleExtra = on ? [...new Set([...newRuleExtra, id])] : newRuleExtra.filter((x) => x !== id);
-            paintBackers();
-          }),
-          h('button.btn.sm', { type: 'button', data: { k: 'pb-rule-add' }, onclick: addRule }, 'Add rule')));
+          extra,
+          held(h('button.btn.sm', { type: 'button', data: { k: 'pb-rule-add' }, onclick: addRule }, 'Add rule'), { ready: ruleValid, missing: () => [{ el: extra, fixed: ruleValid }] })));
     }
   }
 
