@@ -744,6 +744,8 @@ po-tools { display: contents; }
 }
 .btn.held[aria-disabled="true"] { opacity: .45; pointer-events: auto; cursor: not-allowed; }
 .st-warn { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--bl-warn-mark); box-shadow: 0 0 0 1px var(--bl-warn-bd); animation: land .8s var(--spring); }
+/* The same dot on phones, where the section row folds into a picker: in the row, on the closed picker, and in its list. */
+:is(.st-tabs, .pk-list[aria-label="Settings section"]) .mk[data-s="needs you"] { width: 8px; height: 8px; border: 0; background: var(--bl-warn-mark); box-shadow: 0 0 0 1px var(--bl-warn-bd); }
 .sx-blocks { margin: 10px 12px 0; padding: 9px 12px; border: 1px solid var(--bl-warn-bd); border-radius: var(--r-m); background: var(--bl-warn-fill); font-size: var(--fs-s); line-height: 1.45; overflow-wrap: anywhere; animation: rise .45s var(--spring) backwards; }
 .sx-blocks > b { font-weight: 600; }
 .sx-blocks ul { margin: 4px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 3px; }

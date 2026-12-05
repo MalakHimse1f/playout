@@ -37,6 +37,8 @@ const HELP = {
   kits: { hints: ['New features use our Atlas kit.'], placeholder: 'New features use our Atlas kit.' },
 };
 
+const WARN = 'Needs a change before you can save';
+
 const GROUPS = [
   { name: 'The product', items: [['about', 'About'], ['profile', 'Project profile'], ['product', 'What it is', 'PROJECT.md'], ['platforms', 'Where it ships']] },
   { name: 'How we work', items: [['team', 'Our rules', 'AGENTS.md'], ['allowance', 'Allowance'], ['playbook', 'Playbook']] },
@@ -237,13 +239,15 @@ export function mountSettings(root, { project: projectId, section }, { navigate 
       href: `${home}/settings/${id}`, data: { sec: id, k: `${horizontal ? 'tab' : 'nav'}-${id}` }, onclick: (e) => pick(e, id),
       attrs: { 'aria-current': spied === id ? 'true' : null },
     }, h('strong', name,
-      blocked.has(id) ? h('i.st-warn', { title: 'Needs a change before you can save', attrs: { 'aria-label': 'Needs a change before you can save' } })
+      // The phone row folds into a picker, which reads a section's state from its .mk (segmented.js).
+      blocked.has(id) ? (horizontal ? h('i.mk', { data: { s: 'needs you' }, title: WARN })
+        : h('i.st-warn', { title: WARN, attrs: { 'aria-label': WARN } }))
         : pending.has(id) ? h('i.st-dot', { title: 'Unsaved changes' }) : null,
       !horizontal && file ? h('em', file) : null));
     repaint(nav,
       h('a.st-back', { href: home, data: { k: 'st-back' }, attrs: { 'aria-label': `Back to ${project.name}` } }, icon('back'), h('span', project.name)),
       GROUPS.map((g) => h('div.st-grp', h('h3', g.name), h('div.ot', g.items.map((item) => sectionLink(item))))),
-      h('div.seg.st-tabs', { attrs: { 'aria-label': 'Settings section', role: 'group' } }, GROUPS.flatMap((g) => g.items.map((item) => sectionLink(item, true)))));
+      h('div.seg.st-tabs', { data: { flag: 'needs you', flagSay: 'Another section needs a change before you can save' }, attrs: { 'aria-label': 'Settings section', role: 'group' } }, GROUPS.flatMap((g) => g.items.map((item) => sectionLink(item, true)))));
   }
 
   function pick(e, id) {

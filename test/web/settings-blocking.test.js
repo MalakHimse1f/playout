@@ -165,3 +165,38 @@ test('other settings screens that wait on input mark what is missing instead of 
   assert.match(src('js/settings/history.js'), /Back to the earlier \$\{amount\(limit\.before\)\}/, 'restoring says what it returns to');
   assert.doesNotMatch(src('js/settings/allowance.js'), /What unit do you size in\?/, 'the mode chosen above is not asked again');
 });
+
+test('a Playbook setting that blocks saving marks the Playbook entry, and the mark clears once fixed', () => {
+  const base = { ...saved(), playbook: { backers: ['product', 'engineering', 'design'] } };
+  const draft = clone(base);
+  write(draft, ['playbook', 'backers'], ['product']);
+  const found = problems(base, draft);
+  assert.ok(found.length, 'the server would refuse it, so the page holds the save');
+  assert.ok(found.every((p) => p.sec === 'playbook' && p.field === 'playbook.backers' && p.text), 'the Playbook section, at the backers it shows');
+  assert.equal(new Set(found.map((p) => p.text)).size, found.length, 'each message said once');
+  write(draft, ['playbook', 'backers'], ['product', 'engineering']);
+  assert.deepEqual(problems(base, draft), [], 'the last blocking input corrected: nothing holds the save');
+  // the Settings menu marks a section from the same list, and the Playbook marks its own parts from it too
+  assert.match(src('js/settings/page.js'), /const blocked = new Set\(blockers\(\)\.map\(\(p\) => p\.sec\)\)/);
+  assert.match(src('js/settings/playbook.js'), /playbookProblems\(pb\(\)\)/);
+  assert.ok(src('js/settings/playbook.js').includes("el.dataset.block = `playbook.${key}`"));
+});
+
+test('a check and the Playbook both block: fixing one leaves the other, fixing both frees the save', () => {
+  const base = { ...saved(), playbook: { backers: ['product', 'engineering'] } };
+  const draft = clone(base);
+  write(draft, ['playbook', 'backers'], ['product']);
+  write(draft, ['checks', 'build'], 'npm run build | tee out');
+  assert.deepEqual([...new Set(problems(base, draft).map((p) => p.sec))], ['checks', 'playbook']);
+  write(draft, ['playbook', 'backers'], ['product', 'engineering']);
+  assert.deepEqual(problems(base, draft).map((p) => p.field), ['check:build'], 'the Playbook fixed: only the check is left');
+  write(draft, ['checks', 'build'], 'npm run build');
+  assert.deepEqual(problems(base, draft), []);
+});
+
+test('on phones the folded section picker marks every blocked section, closed and open', () => {
+  const page = src('js/settings/page.js');
+  assert.match(page, /blocked\.has\(id\) \? \(horizontal \? h\('i\.mk', \{ data: \{ s: 'needs you' \}/, 'the phone row marks it the way the picker reads');
+  assert.match(page, /h\('div\.seg\.st-tabs', \{ data: \{ flag: 'needs you'/, 'and asks the closed picker to show it too');
+  assert.match(src('css/settings.css'), /:is\(\.st-tabs, \.pk-list\[aria-label="Settings section"\]\) \.mk\[data-s="needs you"\] \{[^}]*var\(--bl-warn-mark\)/, 'in the desktop dot’s yellow');
+});
