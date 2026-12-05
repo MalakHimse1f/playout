@@ -193,3 +193,103 @@ test('the feature workspace reads the backlogs and repaints its step marks when 
   assert.match(read('state.js'), /if \(await actions\.openProject\(projectId\)\) actions\.loadBacklogs\(\);/, 'a feature opened straight from its link reads them, without waiting for them');
   assert.match(read('frame.js'), /select\(\(s\) => \[s\.view, s\.backlogs\], \(\) => \{ if \(current\) syncSteps\(\); \}/);
 });
+
+// PL-108: a backlog refresh keeps the field being typed in, its caret and its words, and a late older read never
+// replaces a newer one or shows Playout's own save as an outside edit.
+test('a backlog refresh keeps the note being typed, and an older read never replaces a newer one', { skip }, async (t) => {
+  const dir = tempDir(t);
+  const linked = new URL('../../src/web/js/decide/linked.js', import.meta.url).href;
+  const imports = { '/core/': new URL('../../src/core/', import.meta.url).href, '/kits/': new URL('../../kits/', import.meta.url).href };
+  write(dir, {
+    'page.html': `<!doctype html><meta charset="utf-8"><div id="app"></div><output>Waiting</output>
+      <script type="importmap">${JSON.stringify({ imports })}</script>
+      <script>
+        const report = (error) => { document.querySelector('output').textContent = JSON.stringify({ error }); };
+        addEventListener('error', (event) => report(event.message));
+        addEventListener('unhandledrejection', (event) => report(event.reason.message));
+      </script>
+      <script type="module">
+        import { createLinked } from ${JSON.stringify(linked)};
+        const decision = (id, revision, extra = {}) => ({
+          id, name: id + '.md', title: 'Weekly first', status: 'Open', open: true, question: 'Weekly or monthly?',
+          options: [{ letter: 'A', text: 'Weekly' }, { letter: 'B', text: 'Monthly' }], recommendation: 'A',
+          answer: { choice: null }, outcome: 'open', problems: [], revision, authority: 'backlog', writable: true, conflict: null, links: [], ...extra,
+        });
+        let file = { repo: 'app', id: 'SS-040', title: 'Coach charts', customAnswers: false, decisions: [decision('D-01', 'r1'), decision('D-02', 'q1')] };
+        // A read can be held: it answers with the file as it was when asked, when released.
+        let hold = false;
+        const held = [];
+        const deps = {
+          item: async () => {
+            const copy = structuredClone(file);
+            if (!hold) return copy;
+            return new Promise((resolve) => held.push(() => resolve(copy)));
+          },
+          answer: async (p, id, d, body) => {
+            file.decisions[0] = decision('D-01', 'r9', { status: 'Decided', open: false, outcome: 'option', writable: false, answer: { choice: body.choice, decided: '2026-12-05', note: body.note ?? null } });
+            return { decision: file.decisions[0] };
+          },
+        };
+        const record = { link: { repo: 'app', item: 'SS-040' } };
+        const host = document.getElementById('app');
+        const key = 'app|SS-040|D-01';
+        const L = createLinked({ projectId: () => 'habits', record: () => record, paint: () => host.replaceChildren(L.outline(key, () => {}), L.card(key)), deps });
+        const tick = () => new Promise((r) => setTimeout(r, 10));
+        const out = {};
+        await L.refresh();
+
+        // Typing a note when a backlog event reads the item again (another file changed).
+        host.querySelector('.dc-lopt').click();
+        let field = host.querySelector('.dc-lnote-field');
+        field.focus();
+        field.value = 'only coaches';
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+        field.setSelectionRange(4, 4);
+        file.decisions[1] = decision('D-02', 'q2', { title: 'Monthly totals' });
+        await L.refresh();
+        field = host.querySelector('.dc-lnote-field');
+        out.typing = { focused: document.activeElement === field, value: field.value, caret: [field.selectionStart, field.selectionEnd], outline: host.querySelector('.dc-linked').textContent };
+
+        // Two reads in flight: the newer answers first, the older last. The newer stays.
+        hold = true;
+        const older = L.refresh();
+        file.decisions[1] = decision('D-02', 'q3', { title: 'Totals by month' });
+        const newer = L.refresh();
+        hold = false;
+        held.pop()();
+        await newer;
+        held.pop()();
+        await older;
+        out.order = { outline: host.querySelector('.dc-linked').textContent, card: host.querySelector('.dc-lcard').textContent };
+
+        // A read asked before Playout's own save answers after the save, before the save's own read: the saved file
+        // stays, not "changed outside".
+        hold = true;
+        const before = L.refresh();
+        host.querySelector('.dc-lact .btn.pri').click();
+        await tick();
+        held.shift()();
+        await before;
+        held.shift()();
+        await tick();
+        out.save = host.querySelector('.dc-lcard').textContent;
+        document.querySelector('output').textContent = JSON.stringify(out);
+      </script>`,
+  });
+  const { stdout } = await promisify(execFile)(browser, [
+    '--headless', '--dump-dom', '--allow-file-access-from-files', '--disable-gpu',
+    '--disable-background-networking', '--no-first-run', '--virtual-time-budget=1500',
+    `--user-data-dir=${path.join(dir, 'browser')}`, pathToFileURL(path.join(dir, 'page.html')).href,
+  ], { timeout: 30_000 });
+  const raw = stdout.match(/<output>([^<]*)<\/output>/)?.[1].replaceAll('&quot;', '"').replaceAll('&amp;', '&');
+  const result = JSON.parse(raw);
+  assert.equal(result.error, undefined);
+  assert.match(result.typing.outline, /Monthly totals/, 'the refresh did land');
+  assert.equal(result.typing.focused, true, 'the note keeps focus');
+  assert.equal(result.typing.value, 'only coaches', 'and its words');
+  assert.deepEqual(result.typing.caret, [4, 4], 'and its caret');
+  assert.match(result.order.outline, /Totals by month/, 'the newer read stays');
+  assert.doesNotMatch(result.order.card, /Changed outside Playout/, 'an older read is not an outside edit');
+  assert.match(result.save, /Decided 2026-12-05: option A\. Note: only coaches/, 'the saved answer stays');
+  assert.doesNotMatch(result.save, /Changed outside Playout/, 'Playout\'s own save is not an outside edit');
+});

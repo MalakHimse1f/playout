@@ -4,6 +4,7 @@
 // The server says who answers each file (`authority`, `writable`, `conflict`); this file only draws and sends.
 
 import { api } from '../api.js';
+import { keepPlace } from '../live.js';
 import { h, relTime } from '../ui.js';
 import { pathWarning } from '../path-warn.js';
 
@@ -45,13 +46,18 @@ export function createLinked({ projectId, record, paint, openDecision, deps = { 
   const refused = new Map();  // key → the server's sentence for a refused answer
   const saving = new Set();
   let loaded = '';
+  let asked = 0;   // reads started
+  let applied = 0; // the newest read shown; a read started before it is older and dropped
 
   async function refresh() {
+    const n = ++asked;
     const targets = linkedTargets(record());
     loaded = JSON.stringify(targets);
     const next = await Promise.all(targets.map(async (t) => {
       try { return await deps.item(projectId(), t.item, t.repo); } catch (error) { return { repo: t.repo, id: t.item, decisions: [], error: error.message }; }
     }));
+    if (n <= applied) return;
+    applied = n;
     for (const item of next) {
       for (const d of item.decisions ?? []) {
         const key = keyOf(item, d);
@@ -62,7 +68,8 @@ export function createLinked({ projectId, record, paint, openDecision, deps = { 
     }
     const shown = items.length || next.length;
     items = next;
-    if (shown) paint();
+    // A backlog event can land mid-typing: the note or own answer keeps its focus, caret and words.
+    if (shown) keepPlace(paint);
   }
   /** Read again when the record's links changed since the last read. */
   const follow = () => { if (JSON.stringify(linkedTargets(record())) !== loaded) refresh(); };
@@ -100,6 +107,7 @@ export function createLinked({ projectId, record, paint, openDecision, deps = { 
       const body = { base: draft.base, choice: draft.choice, ...(draft.choice === 'Other' ? { own: draft.own } : draft.note ? { note: draft.note } : {}) };
       const reply = await deps.answer(projectId(), x.item.id, x.d.id, body, x.item.repo);
       seen.set(key, reply.decision.revision);
+      applied = asked; // a read asked before this write is older than it
       drafts.delete(key);
       outside.delete(key);
     } catch (error) {
@@ -155,8 +163,8 @@ export function createLinked({ projectId, record, paint, openDecision, deps = { 
       d.outcome === 'unrecognized' ? h('p.dc-lans', `Unrecognized answer, shown as written: ${d.answer.choice}`) : null,
       writable && draft?.choice ? h('div.dc-lform',
         withPathWarning(draft.choice === 'Other'
-          ? h('textarea.ta.dc-lown-field', { value: draft.own ?? '', attrs: { 'aria-label': 'Your own answer' }, oninput: (e) => { drafts.get(key).own = e.target.value; } })
-          : h('input.in.dc-lnote-field', { value: draft.note ?? '', placeholder: 'Note (optional)', attrs: { 'aria-label': 'Note', maxlength: 4000 }, oninput: (e) => { drafts.get(key).note = e.target.value; } })),
+          ? h('textarea.ta.dc-lown-field', { value: draft.own ?? '', data: { k: key }, attrs: { 'aria-label': 'Your own answer' }, oninput: (e) => { drafts.get(key).own = e.target.value; } })
+          : h('input.in.dc-lnote-field', { value: draft.note ?? '', data: { k: key }, placeholder: 'Note (optional)', attrs: { 'aria-label': 'Note', maxlength: 4000 }, oninput: (e) => { drafts.get(key).note = e.target.value; } })),
         h('div.dc-lact',
           h('button.btn.pri', { type: 'button', disabled: stale, onclick: () => save(key) }, 'Save answer'),
           h('small', `Writes work/${item.id}/decisions/${d.id}.md from revision ${short(draft.base)}.`))) : null);
