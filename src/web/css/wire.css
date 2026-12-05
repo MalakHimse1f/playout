@@ -431,6 +431,8 @@
    drawings use the platform's own sizes. Layers sit over a device region; inline drawings sit in
    the screen's content. Grayscale only. They stay settled until a preview plays their entry. */
 .lbc-layer { --wp: calc(1em / 19.65); position: absolute; inset: 0; z-index: 5; pointer-events: none; overflow: hidden; }
+/* A pattern a flow starts from, such as a floating button, takes taps in the prototype like a drawn part. */
+.lbc[data-wf-tap] { pointer-events: auto; cursor: pointer; }
 .lbc {
   --lk-ink: var(--ink, #111); --lk-t2: var(--t2, #5c5c5c); --lk-t3: var(--t3, #8e8e8e); --lk-hair: var(--hair, #e4e4e4);
   --lk-bd: var(--bd, #cdcdcd); --lk-f1: var(--f1, #f6f6f6); --lk-f2: var(--f2, #ebebeb); --lk-bg: var(--bg, #fff);

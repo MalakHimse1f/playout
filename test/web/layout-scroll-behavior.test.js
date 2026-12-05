@@ -172,8 +172,11 @@ function profilePrototype(behaviors) {
   const drawn = today.states.find((s) => s.target === 'iphone').screen;
   drawn.body.unshift({ t: 'image', id: 'cover', label: 'Cover photo', ratio: '3:2' });
   drawn.behaviors = behaviors;
+  // The floating button leads somewhere: in the prototype it is a control like any other.
+  record.stage.layout.flows.push({ from: 'today', action: 'Tap the add button', to: 'habit-form', part: 'fab' });
   const project = { dir: '/nonexistent', settings: { ...load('habit-project'), kit: null, targets: [{ id: 'iphone', states: ['portrait'] }] } };
-  return renderPrototype(record, project);
+  // Errors the player throws as it loads are kept for the probe.
+  return renderPrototype(record, project).replace('<script id="model"', `<script>window.errors = []; addEventListener('error', (e) => errors.push(e.message));</script><script id="model"`);
 }
 const probe = (body) => `<script>
   const out = document.createElement('output');
@@ -209,10 +212,7 @@ test('a floating button hidden on scroll cannot be clicked or reached with Tab, 
   const page = html.replace('</body>', `<style>*{transition:none!important}</style>${probe(`
     const fab = () => document.querySelector('#frame [data-library-component="fab"]');
     const state = () => {
-      // Made a button the way the prototype makes a part that leads somewhere, taking clicks and Tab.
       const button = fab();
-      button.tabIndex = 0;
-      button.style.pointerEvents = 'auto';
       document.activeElement?.blur();
       button.focus();
       const box = button.getBoundingClientRect();
@@ -304,4 +304,33 @@ test('the layout check measures how tall a collapsing part is drawn, and the spe
   assert.deepEqual(report.issues.filter((item) => item.kind === 'drawn'), [], 'a measurement, not an issue');
   layout.studio = { check: report };
   assert.match(behaviorLines(layout)[0], new RegExp(`Start: ${drawn.height} pt tall as drawn \\(stated 280 pt\\)\\. .* Over the first ${drawn.height - 64} pt of scroll\\.`));
+});
+
+test('the floating button of the prototype leads where its flow goes, and the player loads with no error', { skip }, async (t) => {
+  const html = profilePrototype([]);
+  const page = html.replace('</body>', `${probe(`
+    const button = frame.querySelector('[data-library-component="fab"]');
+    const box = button.getBoundingClientRect();
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    const loaded = { errors: [...errors], tab: button.tabIndex, role: button.getAttribute('role'), label: button.getAttribute('aria-label'), hit: Boolean(hit && button.contains(hit)) };
+    hit?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    out.textContent = JSON.stringify({ ...loaded, after: screens.value, errors: [...errors] });
+  `)}</body>`);
+  const result = await run(t, page);
+  assert.equal(result.error, undefined, result.error);
+  assert.deepEqual(result, { errors: [], tab: 0, role: 'button', label: 'Tap the add button', hit: true, after: 'habit-form' });
+});
+
+test('with reduced motion a part hidden on scroll is gone at once, not after its slide', { skip }, async (t) => {
+  const html = profilePrototype([{ part: 'fab', kind: 'hide-on-scroll' }]);
+  const page = html.replace('</body>', `${probe(`
+    const button = frame.querySelector('[data-library-component="fab"]');
+    wheel(60); wheel(60);
+    const box = button.getBoundingClientRect();
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    out.textContent = JSON.stringify({ visibility: getComputedStyle(button).visibility, clicked: Boolean(hit && button.contains(hit)) });
+  `)}</body>`);
+  const result = await run(t, page, ['--force-prefers-reduced-motion']);
+  assert.equal(result.error, undefined, result.error);
+  assert.deepEqual(result, { visibility: 'hidden', clicked: false });
 });

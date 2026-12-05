@@ -721,7 +721,9 @@ function layout(report, out, ctx) {
     }
     if (!flow.part) return;
     const source = out.screens.find(({ id }) => id === flow.from);
-    if (source && !source.states.some(({ screen }) => screen && wirePartIds(screen).includes(flow.part))) {
+    // A library pattern the screen lists, such as its floating button, is drawn on it and can lead somewhere too.
+    const listed = source?.library?.includes(flow.part) && libraryComponent(flow.part);
+    if (source && !listed && !source.states.some(({ screen }) => screen && wirePartIds(screen).includes(flow.part))) {
       report(`flows[${i}].part`, `"${flow.part}" is not drawn on "${flow.from}"`);
     }
     const key = `${flow.from}/${flow.part}`;

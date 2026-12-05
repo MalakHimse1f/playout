@@ -208,3 +208,20 @@ test('records drawn before PL-195 draw byte for byte as they did before it, on e
   assert.ok(Object.keys(before).length > 400);
   assert.deepEqual(Object.keys(now).filter((key) => now[key] !== before[key]), [], 'these frames draw differently than before PL-195');
 });
+
+test('a flow can start from a library pattern the screen lists, such as its floating button', () => {
+  const record = load('habit-record');
+  const layout = structuredClone(record.stage.layout);
+  layout.flows.push({ from: 'today', action: 'Tap the add button', to: 'habit-form', part: 'fab' });
+  const problems = () => checkStage('layout', layout, { record }).filter((p) => /^flows/.test(p.path)).map((p) => `${p.path}: ${p.msg ?? p.message}`);
+  assert.deepEqual(problems().filter((p) => /flows\[2\]\.part/.test(p)), [`flows[2].part: "fab" is not drawn on "today"`], 'not listed on the screen: not drawn');
+  layout.screens[0].library = ['fab'];
+  assert.deepEqual(problems(), []);
+  // The prototype marks the floating button as the control the flow starts from, only where a flow does.
+  const screen = layout.screens[0].states[0].screen;
+  const library = { ids: ['fab'], kit: null, target: 'iphone' };
+  const tapped = renderFrame('iphone', 'portrait', { ...screen, studioTaps: ['fab'] }, { library });
+  assert.match(tapped, /<div class="lbc [^"]*" data-library-component="fab" data-part="fab" data-wf-tap /);
+  assert.doesNotMatch(renderFrame('iphone', 'portrait', screen, { library }), /data-part="fab"/);
+  assert.match(readFileSync(new URL('../../guidance/wire.md', import.meta.url), 'utf8'), /give the behavior, or a flow that starts from it, `"part": "fab"`/);
+});

@@ -935,7 +935,8 @@ export function frameFill(targetId, stateId, screen, opts = {}) {
   const viewport = heldViewport(targetId, stateId, opts.deviceKit);
   const ctx = context(shown, opts);
   // A library pattern, such as a floating button, can carry a behavior too.
-  const drawing = libraryDrawing(opts.library, viewport.regions, id => behave(ctx, id));
+  // It can lead somewhere too: a flow from it makes it a control in the prototype.
+  const drawing = libraryDrawing(opts.library, viewport.regions, id => behave(ctx, id), id => ctx.taps.has(id));
   ctx.libraryInline = drawing.inline;
   ctx.libraryTop = drawing.top;
   // Fixed library bars and columns move the screen's content out of their way.
