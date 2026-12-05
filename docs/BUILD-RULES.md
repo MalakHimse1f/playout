@@ -5,6 +5,22 @@ follows these rules is `src/server/repo-guard.js` (git) and `runBuild` in `src/s
 applies). `test/server/build-safety.test.js` proves them on temporary repositories, a dirty one included.
 `test/server/folders.test.js` proves them for a project with several code folders.
 
+## Its own work tree (PL-047)
+
+Every build of a feature works in its own Git work tree and branch, `playout/<feature>-<time>`, made from the
+repository's last commit under `$PLAYOUT_HOME/builds/trees` (`src/server/work-trees.js`). The rules below hold in
+that work tree: "the branch" is the build's branch, never the person's. The person's folder, branch, files and
+uncommitted changes are not touched, and uncommitted changes are not in the build. The feature keeps its work tree
+for its later builds, the review and the fix rounds, until it is merged.
+
+Once the review finds the slice matches the spec, the Review page shows Ready to merge with two actions: Copy
+instructions (the work tree, its branch, where it merges and what to check first, for another harness) and Merge.
+Merge warns that Playout cannot see all other work and waits for a confirmation. The target branch is the
+project's "Merge into" setting, else the branch the folder was on when the build started. The target is brought
+into the work tree first, so a conflict stays there and nothing is merged; the target then only moves forward, and
+where it is checked out git refuses rather than change the person's uncommitted files. After the merge the work
+tree and its branch are removed. Nothing is pushed.
+
 ## A project with several code folders
 
 A project can have several code folders, each with a label (the app and its API, say). Every rule below holds
@@ -91,4 +107,4 @@ person asks (docs/ARCHITECTURE.md, review.js).
   `git checkout playout/stopped-... -- <file>` to take one file.
 - Uncommitted changes as they were before a build: `git for-each-ref refs/playout/before` lists the snapshots;
   `git checkout <ref> -- <file>` takes a file back.
-- Finished steps are ordinary commits on the branch.
+- Finished steps are ordinary commits on the build's branch, in its work tree until it is merged.

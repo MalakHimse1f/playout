@@ -87,20 +87,21 @@ async function rememberCrew(actions, s, crew) {
 const warn = (bold, text) => h('p.bl-warn-box', h('i.bl-warn-m', '!'), h('span', h('b', bold), text));
 
 /** Where the work goes in each of several folders: its branch and last commit, or why it cannot take a build. */
-function foldersRows(list) {
+function foldersRows(list, tree) {
   const rows = [];
   const facts = [];
   for (const f of list) {
     if (f.same) facts.push(h('dt', f.label), h('dd', 'In the same repository as ', h('b', f.same), '.'));
     else if (!f.git) facts.push(h('dt', f.label), h('dd', 'Not under git: nothing is committed here, and a stop cannot put files back.'));
-    else facts.push(h('dt', f.label), h('dd', 'Commits on ', h('b', f.branch ?? 'the current commit'), f.head ? [' after ', h('code', f.head.sha), ` ${f.head.subject}`] : null, '.'));
+    else if (tree) facts.push(h('dt', f.label), h('dd', 'Commits in this feature’s own work tree on ', h('b', tree.branch), '.'));
+    else facts.push(h('dt', f.label), h('dd', 'Commits on a new branch in its own work tree, started from ', h('b', f.branch ?? 'the current commit'), f.head ? [' at ', h('code', f.head.sha), ` ${f.head.subject}`] : null, '.'));
   }
   rows.push(h('dl.bl-facts', facts,
     h('dt', 'If you stop'), h('dd', 'Agents end. In each folder under git, their unfinished work is saved on a new branch and the files they changed go back to the last commit. Nothing is pushed.')));
   for (const f of list) {
     if (f.problem) rows.push(warn(`${f.label}: the build cannot start. `, f.problem));
     if (!f.git) rows.push(warn(`${f.label} is not under git. `, 'Agents still build there, but Playout cannot keep a copy of your own changes in it, so save one yourself before you start.'));
-    if (f.dirty) rows.push(warn(`You have uncommitted changes in ${plural(f.dirty, 'file')} in ${f.label}. `, 'Playout saves a copy first and never commits, changes back or deletes them. Leave the folder alone while it builds.'));
+    if (f.dirty && !tree) rows.push(warn(`You have uncommitted changes in ${plural(f.dirty, 'file')} in ${f.label}. `, 'The build starts from your last commit in its own work tree, so they are not in it, and it never touches them.'));
   }
   return rows;
 }
@@ -112,16 +113,19 @@ function repoSection(s, host) {
   const paint = (info) => {
     const rows = [];
     if (!info) rows.push(h('p.bl-cf-wait', h('i.skel'), h('i.skel')));
-    else if (info.folders) rows.push(...foldersRows(info.folders));
+    else if (info.folders) rows.push(...foldersRows(info.folders, info.tree));
     else if (!info.git) {
       // Without git nothing can keep a copy of the person's own changes, so the dialog says so whatever the folder holds.
       rows.push(h('p.bl-warn-box', h('i.bl-warn-m', '!'), h('span', h('b', 'This folder is not under git. '), 'Agents still build, but nothing is committed, and a stop cannot put files back. Playout cannot keep a copy of your own changes either, so save one yourself before you start.')));
     } else {
       if (info.problem) rows.push(h('p.bl-warn-box', h('i.bl-warn-m', '!'), h('span', h('b', 'The build cannot start. '), info.problem)));
       rows.push(h('dl.bl-facts',
-        h('dt', 'Commits'), h('dd', 'One per finished step, on ', h('b', info.branch ?? 'the current commit'), info.head ? [' after ', h('code', info.head.sha), ` ${info.head.subject}`] : null, '. Nothing is pushed.'),
-        h('dt', 'If you stop'), h('dd', 'Agents end, their unfinished work is saved on a new branch, and the files they changed go back to the last commit.')));
-      if (info.dirty) rows.push(h('p.bl-warn-box', h('i.bl-warn-m', '!'), h('span', h('b', `You have uncommitted changes in ${plural(info.dirty, 'file')}. `), 'Playout saves a copy first and never commits, changes back or deletes them. Leave the repository alone while it builds.')));
+        // Every build works in its own work tree and branch (PL-047): the feature's, or a new one from the folder's last commit.
+        h('dt', 'Commits'), info.tree
+          ? h('dd', 'One per finished step, in this feature’s own work tree on ', h('b', info.tree.branch), '. Your branch and files are not touched. Nothing is pushed.')
+          : h('dd', 'One per finished step, on a new branch in its own work tree, started from ', h('b', info.branch ?? 'the current commit'), info.head ? [' at ', h('code', info.head.sha), ` ${info.head.subject}`] : null, '. Your branch and files are not touched. Nothing is pushed.'),
+        h('dt', 'If you stop'), h('dd', 'Agents end, their unfinished work is saved on a new branch, and the work tree goes back to the last commit.')));
+      if (info.dirty && !info.tree) rows.push(h('p.bl-warn-box', h('i.bl-warn-m', '!'), h('span', h('b', `You have uncommitted changes in ${plural(info.dirty, 'file')}. `), 'The build starts from your last commit in its own work tree, so they are not in it, and it never touches them.')));
     }
     clear(host, h('h4', 'Where the work goes'), ...rows, info?.folders ? null : h('p.dimmer.bl-cf-folder', 'Repository ', folder));
     return info;

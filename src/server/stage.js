@@ -12,6 +12,7 @@ import { buildPrompt, catalogFor, editsPrompt, featureKit, kitCatalog, loadCore,
 import { kitMetadata, resolveKit } from './component-kits.js';
 import { addMetric, localFeatureDir, playoutHome, readProject, readRecord, recordRevision, saveRecord } from './store.js';
 import { workspace } from './folders.js';
+import { onSpace, readSpace } from './work-trees.js';
 
 export const RECORD_STAGES = ['ground', 'research', 'facts', 'decisions', 'layout', 'plan'];
 
@@ -41,10 +42,12 @@ export function mergeRouting(base = {}, over = {}) {
 export function openContext(dir, featureId, { routing, onEvent = () => {}, deps, signal } = {}) {
   const project = readProject(dir);
   const record = readRecord(project.dir, featureId);
+  // Once the feature has its own work tree (work-trees.js), its builds, checks and review work there.
+  const built = onSpace(project, readSpace(project.dir, featureId));
   return {
     projectDir: project.dir,
     featureId,
-    project: { ...project, settings: settingsForSlice(record, project.settings) },
+    project: { ...built, settings: settingsForSlice(record, project.settings) },
     record,
     discovery: structuredClone(record.brief?.discovery ?? {}),
     marketResearch: conceptOf(record)?.market ?? (project.settings.research === 'web'),

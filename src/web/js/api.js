@@ -69,7 +69,7 @@ const API_BUILTINS = new Set([
   'projects', 'createProject', 'openExample', 'project', 'outcomes', 'sizing', 'projectKits', 'kitRevision',
   'kitDownload', 'proposeKit', 'kitThreads', 'openKitThread', 'kitThread', 'reviewKit',
   'trialKit', 'history', 'writeProjectFile', 'readTemplate', 'writeTemplate', 'setup',
-  'applySetup', 'createFeature', 'feature', 'op', 'run', 'ask', 'draft', 'estimate', 'deeper', 'visual', 'build', 'buildRepo',
+  'applySetup', 'createFeature', 'feature', 'op', 'run', 'ask', 'draft', 'estimate', 'deeper', 'visual', 'build', 'buildRepo', 'workTree', 'mergeBuild',
   'review', 'exportFeature', 'fileUrl', 'job', 'stopJob', 'request',
 ]);
 
@@ -154,6 +154,8 @@ export const api = {
   build: (p, f, orders, crew) => post(`${F(p, f)}/build`, { ...(orders ? { orders } : {}), ...(crew ? { crew } : {}) }),
   /** Where a build would put its work: { git, branch, head: { sha, subject }, dirty, problem }. */
   buildRepo: (p, f) => get(`${F(p, f)}/build/repo`),
+  workTree: (p, f) => get(`${F(p, f)}/build/work-tree`),
+  mergeBuild: (p, f) => post(`${F(p, f)}/build/merge`, { confirm: true }),
   review: (p, f, body = {}) => post(`${F(p, f)}/review`, body),
   exportFeature: (p, f) => post(`${F(p, f)}/export`, {}),
   /** A file of the feature folder: out/…, shots/…, compare/… */

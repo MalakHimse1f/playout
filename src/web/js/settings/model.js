@@ -187,6 +187,7 @@ function fields(base, draft) {
   return [
     { sec: 'about', path: ['name'], label: 'Name', say: text },
     // The folders, however playout.json names them: an older project's "repo" reads as one folder.
+    { sec: 'about', path: ['merge_target'], label: 'Merge into', say: (v) => v || 'The branch the folder was on' },
     { sec: 'about', path: ['folders'], get: storedFolders, label: 'Code folders', say: (v) => (v?.length ? v.map((f) => `${f.label || 'no label'} (${f.path === '.' ? 'the project folder' : f.path})`).join(' · ') : 'None') },
     { sec: 'platforms', path: ['order'], label: 'Drawn first', say: (v, c) => (v ?? []).map((id) => targetName(id, c.kits)).join(', then '), common: true },
     ...ids.map((id) => ({ sec: 'platforms', path: ['targets', id], label: (c) => targetName(id, c.kits), say: (v, c) => targetText(v, c.kits) })),

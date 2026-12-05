@@ -1,6 +1,7 @@
 // Builds of backlog items asked for from the phone (PL-054). The phone names a ready item; the Mac starts an agent
 // in that item's registered repository, on a new branch in its own Git work tree, and reports each agent's last
-// activity until the run ends. Nothing is merged or pushed: the branch is left for a person (PL-047 is undecided).
+// activity until the run ends. Nothing is merged or pushed: the branch is left for a person. The work tree is made
+// as every build makes its own (work-trees.js, PL-047).
 //
 // Every request carries the access key that sharing made (session.js). The route is open to anyone so that a
 // refusal reaches this handler and is written down: the time, the reason and the asking device, never the key.
@@ -13,6 +14,7 @@ import { stageRoute } from '../core/discovery.js';
 import { commandsFor } from './build.js';
 import { backlogFolder, readItem, setStatus } from './repository.js';
 import { listProjects, playoutHome, projectId, readJson, readProject, readText, writeFileAtomic } from './store.js';
+import { addWorkTree, treesHome } from './work-trees.js';
 
 const ITEM_ID = /^[A-Z][A-Z0-9]*-\d+$/;
 // ponytail: one fixed limit for the whole Mac; make it a setting when someone needs more than two at once.
@@ -233,7 +235,7 @@ export function createBacklogBuildsPackage({ limit = MAX_RUNNING } = {}) {
     while (runs.has(`${stamp}-${++counter}`));
     const runId = `${stamp}-${counter}`;
     const branch = `playout/${id.toLowerCase()}-${stamp}${counter > 1 ? `-${counter}` : ''}`;
-    const tree = path.join(buildsHome(), 'trees', req.params.p, `${id}-${stamp}-${counter}`);
+    const tree = path.join(treesHome(), req.params.p, `${id}-${stamp}-${counter}`);
     const run = {
       id: runId, scope, project: req.params.p, projectDir: project.dir, repo: folder.label, item: id, title: item.title,
       state: 'running', branch, base, tree, started: now(), status: item.status, device: deviceOf(req), controller: new AbortController(),
@@ -243,8 +245,7 @@ export function createBacklogBuildsPackage({ limit = MAX_RUNNING } = {}) {
     const moved = moveTo(run, 'In progress');
     if (moved) refuse(409, 'not-ready', moved);
     try {
-      fs.mkdirSync(path.dirname(tree), { recursive: true });
-      git(folder.dir, 'worktree', 'add', '-b', branch, tree, base);
+      addWorkTree(folder.dir, { branch, tree, base });
     } catch (error) {
       moveTo(run, vocabulary.waiting);
       throw new h.HttpError(500, `The branch could not be made: ${String(error.stderr ?? error.message).trim().split('\n')[0]}`);

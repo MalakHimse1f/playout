@@ -354,13 +354,24 @@ writeRevised(dir, file, base, text)                   // the precondition write 
 // A build moves the item to In progress, makes a branch playout/<id>-<time> in its own Git work tree under
 // $PLAYOUT_HOME/builds/trees, and runs the project's build agent there through runAgent, so the agent reads the
 // repository's CLAUDE.md or AGENTS.md. Besides git it may run the project's check commands and checks.allow, the same
-// list a feature build gets (`commandsFor` in build.js). Nothing is merged or pushed (PL-047 is undecided). With a commit the item
+// list a feature build gets (`commandsFor` in build.js). Nothing is merged or pushed. With a commit the item
 // becomes the backlog's first finished status; a failure or a Stop kills the agent's process group and puts the item
 // back to its waiting status with a note in the build; the branch and the work tree stay. At most MAX_RUNNING (2)
 // builds run at once and one per item. Each build (state, note, branch, device, times) is kept in
 // $PLAYOUT_HOME/builds/runs.json, so GET /api/builds still shows it after a restart. Closing the server stops running
 // builds first; one still marked running at the next start was cut off by a crash: it is marked stopped with a note,
 // and its item goes back to waiting if it is still In progress.
+// work-trees.js (PL-047): every feature build works in its own Git work tree and branch, made with the same
+// addWorkTree as backlog-builds.js under $PLAYOUT_HOME/builds/trees. The HTTP build and `playout build` call
+// openSpace(ctx) before runBuild: the feature's work tree (kept in its local work-tree.json) is made from each
+// repository's last commit on branch playout/<feature>-<time>, or reused, and openContext maps the project's folders
+// to it from then on, so later builds, the checks, the review and its fix rounds all work there. The person's folder,
+// branch, files and uncommitted changes are never touched. GET .../build/work-tree (owner) gives the work tree, its
+// target and instructions for another harness; POST .../build/merge { confirm: true } (owner, only once verdictState
+// is finished) commits what the fix rounds left, brings the target into the work tree (a conflict stays there and
+// merges nothing), then moves the target forward (git merge --ff-only where it is checked out, so git refuses
+// rather than overwrite the person's changes), and removes the work tree and its branch. The target is
+// "merge_target" in playout.json, else the branch the folder was on when the build started.
 // pipeline.js
 rebuildOutputs(dir)   // every feature's generated outputs written again from its record (screens.json included); the
                       // drawings (out/wires/ and wires.key) are drawn again when missing or drawn from something else;
