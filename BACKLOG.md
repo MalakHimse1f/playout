@@ -63,3 +63,4 @@ Open work on the Playout web app.
 | [PL-079](work/PL-079/) | Some Playbook problems point nowhere in the section | Bug | Open |
 | [PL-080](work/PL-080/) | New layout-check problems are matched by message text only | Bug | Open |
 | [PL-081](work/PL-081/) | A new slice still carries slice 1 labels and exceptions | Bug | Open |
+| [PL-082](work/PL-082/) | A second profile export is refused until the page reloads | Bug | Open |
