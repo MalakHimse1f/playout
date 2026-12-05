@@ -22,7 +22,7 @@ import { discardSpace, discardView, markSpace, mergeSpace, onSpace, openSpace, r
 import { overlapProblem, settingsFolderProblem, workspace } from './folders.js';
 import { folderProblems } from '../core/folders.js';
 import { deviceKitsFor, projectKitPins, kitOwner, libraryKitOptions, listKits, readKitRevision, resolveKit, kitMetadata, reviewKit, storeRevision, trialKit } from './component-kits.js';
-import { activityFeed, activityList, activityRow, buildRow, describeJob } from './activity.js';
+import { activityFeed, activityList, activityRow, agentWords, buildRow, byAudience, describeJob } from './activity.js';
 import { Busy, createJobs } from './jobs.js';
 import { COMMENT_CHARS, THREAD_TURNS, agentFailed, checkAgent, closeThread, helpAgentIn, loosens, openThread, readHelpAgent, replyInThread, runKitFeedback, threadsFor, withAgent, writeHelpAgent } from './assist.js';
 import { kitRequest, runKitProposal } from './kit-proposal.js';
@@ -32,6 +32,7 @@ import { projectOutcomes } from './outcomes.js';
 import { projectSizing } from './sizing.js';
 import { machineFolders, visitorJson } from './mask.js';
 import { conceptOf } from '../core/concept.js';
+import { stageRoute } from '../core/discovery.js';
 import { PREVIOUS_PROTOTYPE_FILE, PROTOTYPE_CSP, PROTOTYPE_FILE, prototypeRevision } from './prototype.js';
 import { readAutopilot, runAutopilot } from './autopilot.js';
 import { readRefactorRun } from './refactor-run.js';
@@ -1026,7 +1027,11 @@ function createApp({ share, deps }) {
   const build = appBuild(Object.values(roots));
   const hub = createHub(sessions, build);
   // Every page hears of every agent job in a few words, for the activity panel (PL-216).
-  const feed = activityFeed((job) => hub.sendEach('activity', (stream) => ({ job: activityRow(job, stream.res.forOwner) })));
+  // Each row is made once for the owner and once for visitors, however many pages listen (PL-229).
+  const feed = activityFeed((job) => {
+    const rowFor = byAudience((owner) => ({ job: activityRow(job, owner) }));
+    hub.sendEach('activity', (stream) => rowFor(stream.res.forOwner));
+  });
   const jobs = createJobs({ publish: (job, event) => hub.send('job', event, { project: job.project, feature: job.feature }), changed: (job) => feed.changed(job) });
   // Builds of backlog items from the phone run outside jobs.js (backlog-builds.js). Each is kept here as last told, one
   // object per build that the feed reads when it tells, so the panel lists them with every other job.
@@ -1034,7 +1039,8 @@ function createApp({ share, deps }) {
   const nameOf = (p) => { try { return p ? projectOf(projectDirOf(p)).name : undefined; } catch { return undefined; } };
   const buildFeed = activityFeed((view) => {
     const name = nameOf(view.project);
-    hub.sendEach('activity', (stream) => ({ job: buildRow(view, stream.res.forOwner, name) }));
+    const rowFor = byAudience((owner) => ({ job: buildRow(view, owner, name) }));
+    hub.sendEach('activity', (stream) => rowFor(stream.res.forOwner));
   });
   const heardBuild = (view) => {
     const held = phoneBuilds.get(view.id) ?? {};
@@ -1175,14 +1181,19 @@ function createApp({ share, deps }) {
 
   /**
    * Starts a job. It says what it is in plain words and the page its result lands on (src/server/activity.js), and
-   * keeps its project's name for the activity panel (PL-216).
+   * keeps its project's name for the activity panel (PL-216), and the agent its kind is routed to, so a job that
+   * prints no stage line still names it (PL-229).
    */
   function startJob(spec) {
     describeJob(spec);
-    let projectName;
-    try { projectName = spec.project ? projectOf(projectDirOf(spec.project)).name : undefined; } catch { projectName = undefined; }
+    let projectName, agent;
     try {
-      return { job: jobs.view(jobs.start({ ...spec, ...(projectName ? { projectName } : {}) })) };
+      const project = spec.project ? projectOf(projectDirOf(spec.project)) : undefined;
+      projectName = project?.name;
+      agent = agentWords(spec.request?.agent?.provider ? spec.request.agent : stageRoute(project?.settings?.routing, spec.stage ?? spec.kind));
+    } catch { projectName = undefined; }
+    try {
+      return { job: jobs.view(jobs.start({ ...spec, ...(projectName ? { projectName } : {}), ...(agent ? { agent } : {}) })) };
     } catch (error) {
       if (error instanceof Busy) throw conflict(error.message);
       throw error;

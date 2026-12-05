@@ -1,14 +1,37 @@
-/* Agent activity (PL-216): the top bar's button and its panel. A popover on a wide screen, a sheet on a phone. */
+/*
+ * Agent activity (PL-216, PL-229): the top bar's one control and its panel. The control is the status line: the
+ * spinner, the title of the job that matters here and its time, a count when more than one runs. It never pushes the
+ * bar's other controls off: its title has a cap that narrows with the bar, cuts with an ellipsis, and gives way, with
+ * the time, below 761px, where the spinner and the count are left. The panel is a popover on a wide screen and a sheet
+ * on a phone, and every button in it stays whole.
+ */
 
-.act-btn { position: relative; gap: 6px; }
-.act-btn .act-i { display: inline-grid; place-items: center; width: 15px; height: 15px; }
+.act-btn { position: relative; flex: 0 1 auto; min-width: 0; gap: 6px; }
+.act-btn .act-i { flex: none; display: inline-grid; place-items: center; width: 15px; height: 15px; }
 .act-btn .act-i svg { width: 15px; height: 15px; }
 .act-btn .act-i .wk-spin { width: 12px; height: 12px; }
-.act-btn[data-s="running"] { color: var(--ink); }
-.act-n { font-style: normal; min-width: 15px; height: 15px; padding: 0 3px; border-radius: 8px; background: var(--ink); color: var(--paper); font: 600 9px/15px var(--mono); text-align: center; }
+.act-btn[data-s="running"], .act-btn.named { color: var(--ink); }
+.act-btn.named { border-color: var(--bd); }
+.act-btn.named:hover { border-color: var(--ink); }
+.act-bt { min-width: 0; max-width: var(--act-title, 220px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.act-bc { flex: none; font: 500 var(--fs-xs)/1 var(--mono); color: var(--t2); font-variant-numeric: tabular-nums; }
+.act-n { flex: none; font-style: normal; min-width: 15px; height: 15px; padding: 0 3px; border-radius: 8px; background: var(--ink); color: var(--paper); font: 600 9px/15px var(--mono); text-align: center; }
+.act-n.solo { display: none; } /* one job: its title says so */
 .act-dot { position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 2px var(--paper); }
+.act-btn.named .act-dot { top: -3px; right: -3px; }
 
-.pop.act-pop { width: 400px; max-width: calc(100vw - 16px); max-height: min(70vh, 560px); overflow: auto; overscroll-behavior: contain; }
+/* the title's room narrows with the bar; the workspace bar, with its steps, has least */
+@container app (max-width: 1500px) { .act-btn { --act-title: 180px; } .top:has(.steps) .act-btn { --act-title: 150px; } }
+@container app (max-width: 1280px) { .top:has(.steps) .act-btn { --act-title: 120px; } }
+@container app (max-width: 1120px) { .act-btn { --act-title: 140px; } .top:has(.steps) .act-btn { --act-title: 110px; } }
+@container app (max-width: 900px) { .act-btn { --act-title: 110px; } .top:has(.steps) .act-btn { --act-title: 84px; } }
+@container app (max-width: 760px) {
+  .act-btn :is(.act-bt, .act-bc) { display: none; }
+  .act-btn.named { padding: 0 8px; }
+  .act-n.solo { display: inline-block; }
+}
+
+.pop.act-pop { width: 400px; max-width: calc(100vw - 16px); box-sizing: border-box; max-height: min(70vh, 560px); overflow: auto; overscroll-behavior: contain; }
 .act:focus:not(:focus-visible) { outline: none; }
 .act-list { display: flex; flex-direction: column; }
 .act-h { padding: 10px 10px 4px; font-size: var(--fs-2xs); font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--t3); }
@@ -24,7 +47,9 @@
 .act-row[data-s="failed"] .act-d { color: var(--ink); }
 .act-line { height: 3px; border-radius: 2px; background: var(--f2); overflow: hidden; }
 .act-line i { display: block; height: 100%; width: 0; border-radius: 2px; background: var(--ink); transition: width .4s var(--glide); }
-.act-b { display: flex; justify-content: flex-end; gap: 6px; }
+.act-row.here { background: var(--f1); }
+.act-b { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.act-b .btn { flex: none; max-width: 100%; }
 .act-b .btn svg { width: 13px; height: 13px; }
 
 @media (max-width: 640px) {

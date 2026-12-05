@@ -437,7 +437,8 @@ export function createBacklogBuildsPackage({ limit = MAX_RUNNING } = {}) {
       { method: 'GET', path: '/api/builds/refused', action: ACTION, priority: 'before', handler: (req, h) => guarded(req, h, () => ({ refused: readRefusals() }), about(req)) },
       { method: 'GET', path: '/api/builds', action: ACTION, priority: 'before', handler: (req, h) => guarded(req, h, () => ({ limit, builds: [...runs.values()].map(view) }), about(req)) },
       { method: 'GET', path: '/api/builds/:run', action: ACTION, priority: 'before', handler: (req, h) => guarded(req, h, () => view(findRun(req)), about(req)) },
-      { method: 'POST', path: '/api/builds/:run/stop', action: ACTION, priority: 'before', bodyLimit: BODY_LIMIT, handler: (req, h) => guarded(req, h, () => stop(req, h), about(req)) },
+      // The owner, at the Mac, stops a phone's build from Agent activity without the key (PL-229).
+      { method: 'POST', path: '/api/builds/:run/stop', action: ACTION, priority: 'before', bodyLimit: BODY_LIMIT, handler: (req, h) => guarded(req, h, () => stop(req, h), about(req), { owner: true }) },
       { method: 'GET', path: '/api/builds/:run/merge', action: ACTION, priority: 'before', handler: (req, h) => guarded(req, h, () => mergeInfo(req), about(req), { owner: true }) },
       { method: 'POST', path: '/api/builds/:run/merge', action: ACTION, priority: 'before', bodyLimit: BODY_LIMIT, handler: (req, h) => guarded(req, h, () => merge(req, h), about(req), { owner: true }) },
     ],
