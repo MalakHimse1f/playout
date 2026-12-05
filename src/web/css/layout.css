@@ -288,6 +288,13 @@
 @container ly (max-height: 520px) {
   .ly-blanks { display: none; }
 }
+/* On a phone the page list rises over the details pane, the app's place for a pane there, and leaves the canvas whole
+   and live: it is an index of the canvas, so the frames stay in sight as it marks the page in view (PL-069). */
+@container app (max-width: 760px) {
+  .shell:has(> .center > .ly) .left { grid-row: 2; right: 0; width: auto; max-width: none; border-right: 0; border-top: 1px solid var(--bd); box-shadow: 0 -24px 50px -36px rgba(0, 0, 0, .5); transform: translateY(104%); }
+  .shell:has(> .center > .ly).left-open .left { transform: none; }
+  .shell:has(> .center > .ly).left-open .scrim.for-left { opacity: 0; visibility: hidden; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .ly-blanks figure, .ly-blanks .ly-blank { animation: none !important; }
