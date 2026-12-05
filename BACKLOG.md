@@ -15,9 +15,8 @@ Open work on the Playout web app.
 
 | ID | Title | Type | Status |
 | --- | --- | --- | --- |
-| [PL-008](work/PL-008/) | Work orders can use implementation instructions as done criteria | Bug | In progress |
 | [PL-009](work/PL-009/) | Copy waits for every drawing after a Layout edit | Bug | In progress |
-| [PL-010](work/PL-010/) | Layout check can show a pass for stale drawings | Bug | Open |
+| [PL-010](work/PL-010/) | Layout check can show a pass for stale drawings | Bug | In progress |
 | [PL-011](work/PL-011/) | Layout check misses a Save button under the device camera | Bug | Open |
 | [PL-012](work/PL-012/) | Layout scenario links can select the wrong device | Bug | Open |
 | [PL-013](work/PL-013/) | Layout page list can highlight the page above a jump | Bug | Open |
