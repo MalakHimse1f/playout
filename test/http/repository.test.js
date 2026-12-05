@@ -14,10 +14,9 @@ import { repositoryHttpPackage } from '../../src/server/repository.js';
 import { localFeatureDir, readProject, readRecord } from '../../src/server/store.js';
 import { commitSettings, prepareSettingsWrite } from '../../src/server/settings-log.js';
 import { fakeSheets, tempDir, write } from '../server/helpers.js';
-import { call, join, listen, serve, world, VISITOR_ADDRESS } from './helpers.test.js';
+import { call, join, listen, serve, watching, world, VISITOR_ADDRESS } from './helpers.test.js';
 
 const packages = [liveHttpPackage, repositoryHttpPackage];
-const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const remote = VISITOR_ADDRESS;
 
 const OPEN = (title) => `# D-01: ${title}\n\nStatus: Open\n\n## Question\n${title}?\n\n## Options\n- A: Weekly. One chart a week.\n- B: Monthly\n\nRecommendation: A. Coaches plan by week.\n\n## Answer\n`;
@@ -45,7 +44,6 @@ test('desktop and phone each save; the other hears it; a write based on an older
   const desktop = listen(t, server, `?project=${p}`);
   const onPhone = listen(t, server, `?project=${p}`, { remote, cookie: phone });
   await Promise.all([desktop.opened, onPhone.opened]);
-  await wait(300);
 
   const seen = (await call(server, 'GET', `/api/projects/${p}/backlog`, { remote, cookie: phone })).json;
   assert.deepEqual(seen.rows.map((r) => [r.id, r.status, r.decisions.map((d) => d.outcome)]), [['SS-040', 'Needs decision', ['open']], ['SS-042', 'Queued', []]]);
@@ -78,16 +76,20 @@ test('an edit made outside Playout shows within two seconds, without a reload', 
   const { server, p, dir } = await world(t, { files: backlogFiles, deps: { packages } });
   const stream = listen(t, server, `?project=${p}`);
   await stream.opened;
-  await wait(300);
-  for (const [what, change] of [
-    ['an agent edits a decision', () => fs.writeFileSync(path.join(dir, 'work/SS-040/decisions/D-01.md'), OPEN('Which chart first').replace('Status: Open', 'Status: Decided').concat('\nChoice: B\nDecided: 2026-12-04\n'))],
-    ['an editor edits the backlog', () => fs.writeFileSync(path.join(dir, 'BACKLOG.md'), BACKLOG.replace('| Bug | Queued |', '| Bug | Done |'))],
-    ['an agent adds an item folder', () => write(dir, { 'work/SS-043/item.md': '# SS-043: New\n\nBug\n' })],
+  const unchanged = path.join(dir, 'work/SS-042/item.md');
+  await watching(stream, () => fs.writeFileSync(unchanged, fs.readFileSync(unchanged)), (events) => events.find((e) => e.event === 'backlog' && e.data.items.includes('SS-042')), 'the watcher');
+  // Each change is told by what it changed: an item, or the backlog file itself (no item). A late copy of the warm-up
+  // change can be told in the same event, so its item is left out before comparing.
+  const own = (e) => String(e.data.items.filter((item) => item !== 'SS-042'));
+  for (const [what, items, change] of [
+    ['an agent edits a decision', ['SS-040'], () => fs.writeFileSync(path.join(dir, 'work/SS-040/decisions/D-01.md'), OPEN('Which chart first').replace('Status: Open', 'Status: Decided').concat('\nChoice: B\nDecided: 2026-12-04\n'))],
+    ['an editor edits the backlog', [], () => fs.writeFileSync(path.join(dir, 'BACKLOG.md'), BACKLOG.replace('| Bug | Queued |', '| Bug | Done |'))],
+    ['an agent adds an item folder', ['SS-043'], () => write(dir, { 'work/SS-043/item.md': '# SS-043: New\n\nBug\n' })],
   ]) {
     const before = stream.events.length;
     const started = Date.now();
     change();
-    await stream.until((events) => events.slice(before).find((e) => e.event === 'backlog'), what);
+    await stream.until((events) => events.slice(before).find((e) => e.event === 'backlog' && own(e) === String(items)), what);
     assert.ok(Date.now() - started < 2000, `${what}: seen in ${Date.now() - started} ms`);
   }
   const read = (await call(server, 'GET', `/api/projects/${p}/backlog`)).json;
@@ -98,18 +100,22 @@ test('a code folder attached while the server runs is watched from then on: its 
   const { server, p, dir } = await world(t, { files: backlogFiles, deps: { packages } });
   const stream = listen(t, server, `?project=${p}`);
   await stream.opened;
-  await wait(300);
+  // Attaching is noticed by the watcher on .playout: wait until it is live.
+  const notes = path.join(dir, '.playout', 'PROJECT.md');
+  await watching(stream, () => fs.appendFileSync(notes, '\nEdited in an editor.\n'), (events) => events.find((e) => e.event === 'project'), 'the watcher');
   const api = path.join(tempDir(t), 'api');
   write(api, { 'BACKLOG.md': BACKLOG, 'work/SS-040/item.md': '# SS-040: Coach charts\n\nEnhancement\n' });
   const project = readProject(dir);
   const { repo: _, ...rest } = project.settings;
   const next = { ...rest, folders: [...project.folders.map((f) => ({ label: f.label, path: f.dir })), { label: 'api', path: api }] };
   commitSettings(dir, prepareSettingsWrite(dir), new Map([['playout.json', `${JSON.stringify(next, null, 2)}\n`]]), { who: { by: 'Lane', seat: 'lead', at: new Date().toISOString() }, via: 'file' });
-  await wait(400);
+  const apiItem = path.join(api, 'work/SS-040/item.md');
+  await watching(stream, () => fs.writeFileSync(apiItem, fs.readFileSync(apiItem)), (events) => events.find((e) => e.event === 'backlog' && e.data.repo === 'api'), 'the new folder\'s watcher');
   const before = stream.events.length;
   const started = Date.now();
+  // Told with no item; a late copy of the warm-up change can add SS-040 to the same event.
   fs.writeFileSync(path.join(api, 'BACKLOG.md'), BACKLOG.replace('| Bug | Queued |', '| Bug | Done |'));
-  const told = await stream.until((events) => events.slice(before).find((e) => e.event === 'backlog' && e.data.repo === 'api'), 'the new folder\'s backlog');
+  const told = await stream.until((events) => events.slice(before).find((e) => e.event === 'backlog' && e.data.repo === 'api' && e.data.items.every((item) => item === 'SS-040')), 'the new folder\'s backlog');
   assert.ok(Date.now() - started < 2000, `seen in ${Date.now() - started} ms`);
   assert.equal(told.data.project, p);
 });

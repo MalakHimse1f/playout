@@ -364,7 +364,7 @@ test('end-to-end ask, review, stale digest, one-feature trial, overlay, remeasur
 let noBrowser = false;
 try { findBrowser(); } catch (error) { noBrowser = error.message; }
 
-test('headless Chrome measures speculative foldable device kit and surface kit (valid passes, overflowing fails)', { skip: noBrowser, timeout: 60000 }, async () => {
+test('headless Chrome measures speculative foldable device kit and surface kit (valid passes, overflowing fails)', { skip: noBrowser }, async () => {
   const fold = speculativeFoldable('chrome-fold-r1');
   const foldReport = await measureDeviceKit(fold);
   assert.deepEqual({ style: foldReport.style, moves: foldReport.moves, sizing: foldReport.sizing }, { style: [], moves: [], sizing: [] });

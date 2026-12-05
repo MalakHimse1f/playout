@@ -11,11 +11,10 @@ import { liveHttpPackage } from '../../src/server/live.js';
 import { readBacklog, repositoryHttpPackage } from '../../src/server/repository.js';
 import { addProject } from '../../src/server/store.js';
 import { projectFiles, tempDir, useHome, write } from '../server/helpers.js';
-import { VISITOR_ADDRESS, call, join, keyOf, listen, world } from './helpers.test.js';
+import { VISITOR_ADDRESS, call, join, keyOf, listen, watching, world } from './helpers.test.js';
 
 const packages = [liveHttpPackage, repositoryHttpPackage, backlogsHttpPackage];
 const remote = VISITOR_ADDRESS;
-const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const today = () => new Date().toLocaleDateString('sv');
 
 const DECISION = (n, title, answer = '') => `# D-${n}: ${title}\n\nStatus: ${answer ? 'Decided' : 'Open'}\n\n## Question\n${title}?\n\n## Options\n- A: Weekly. One chart a week.\n- B: Monthly\n\nRecommendation: A. Coaches plan by week.\n\n## Answer\n${answer}`;
@@ -196,7 +195,8 @@ test('live changes: the phone hears which items changed within two seconds, whoe
   const { p, dir, server, phone } = await setup(t);
   const stream = listen(t, server, `?project=${p}`, { remote, cookie: phone });
   await stream.opened;
-  await wait(300);
+  const backlog = path.join(dir, 'BACKLOG.md');
+  await watching(stream, () => fs.writeFileSync(backlog, fs.readFileSync(backlog)), (events) => events.find((e) => e.event === 'backlog' && e.data.items.length === 0), 'the watcher');
   for (const [what, item, change] of [
     ['an editor changes a wireframe', 'SS-040', () => fs.writeFileSync(path.join(dir, 'work/SS-040/wireframe.html'), '<p>new</p>')],
     ['an agent answers a decision', 'SS-044', () => fs.writeFileSync(path.join(dir, 'work/SS-044/decisions/D-01.md'), DECISION('01', 'Which tint', '\nChoice: A\nDecided: 2026-12-04\n'))],

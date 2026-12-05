@@ -11,27 +11,10 @@ import { reportsHttpPackage } from '../../src/server/reports.js';
 import { addProject, readRecord, saveRecord } from '../../src/server/store.js';
 import { updatesHttpPackage, writeUpdate } from '../../src/server/updates.js';
 import { makeFeature } from '../server/helpers.js';
-import { call, listen, world } from './helpers.test.js';
+import { call, listen, watching, world } from './helpers.test.js';
 
 const packages = [liveHttpPackage, updatesHttpPackage, reportsHttpPackage];
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-/**
- * Waits until the server is watching the project's folder, by making a change that is not the one under test until the
- * page is told of it. The system starts watching a moment after the server asks it to, with no word when it has, and
- * a change made before then is never seen: on a busy Mac that moment can come after a test's first change. The change
- * under test is then made once, and must be told without a second try.
- */
-async function watching(stream, change, predicate, what) {
-  for (let tries = 1; ; tries++) {
-    change();
-    try {
-      return await stream.until(predicate, what);
-    } catch (error) {
-      if (tries === 6) throw error;
-    }
-  }
-}
 
 test('a changed path is sorted by what it is about, and half-written files are passed over', () => {
   assert.deepEqual(classify('features/habits/record.json'), { kind: 'feature', feature: 'habits', file: 'record.json' });
@@ -213,15 +196,19 @@ test('project files and wrong-line reports changed on disk reach every page of t
 });
 
 test('an outside agent\'s update is taken in at once, not at the next look', async (t) => {
-  const { server, p, f, dir } = await world(t, { ready: true, deps: { packages } });
+  // When the safety look starts counting: it first looks again 15 seconds on, and an update told before then was
+  // taken in by the watcher.
+  let looks;
+  const updates = { ...updatesHttpPackage, startMonitors: (...args) => { looks = Date.now(); return updatesHttpPackage.startMonitors(...args); } };
+  const { server, p, f, dir } = await world(t, { ready: true, deps: { packages: [liveHttpPackage, updates, reportsHttpPackage] } });
   const stream = listen(t, server, `?project=${p}&feature=${f}`);
   await stream.opened;
-  await wait(150);
+  const notes = path.join(dir, '.playout', 'PROJECT.md');
+  await watching(stream, () => fs.appendFileSync(notes, '\nEdited in an editor.\n'), (events) => events.find((e) => e.event === 'project'), 'the watcher');
   const order = readRecord(dir, f).stage.plan.orders[0].id;
-  const started = Date.now();
   writeUpdate(dir, { order, status: 'blocked', why: 'The key is missing.', by: 'Codex' }); // what `playout update` writes
   const told = await stream.until((events) => events.find((e) => e.event === 'record' && e.data.by === 'Codex'), 'the update, named by its sender');
-  assert.ok(Date.now() - started < 5000, 'well before the safety look every 15 seconds');
+  assert.ok(Date.now() < looks + 15_000, `told ${Date.now() - looks} ms after the safety look started: it, not the watcher, may have taken the update in`);
   assert.equal(told.data.feature, f);
 });
 
@@ -229,16 +216,21 @@ test('a project added by the command line reaches the home page, and its changes
   const { server } = await world(t, { deps: { packages } });
   const homePage = listen(t, server, '');
   await homePage.opened;
-  await wait(150);
   const home = process.env.PLAYOUT_HOME;
+  const list = path.join(home, 'projects.json');
+  await watching(homePage, () => fs.writeFileSync(list, fs.readFileSync(list)), (events) => events.find((e) => e.event === 'projects'), 'the list watcher');
   const other = await makeFeature(t, {});
   process.env.PLAYOUT_HOME = home; // one home, as on the owner's machine
+  const before = homePage.events.length;
   addProject(other.dir);
-  await homePage.until((events) => events.find((e) => e.event === 'projects'), 'the projects event');
+  // The projects event names nothing, so a late one from the warm-up could stand in for it here. What follows cannot:
+  // the new project is watched only once the list watcher has seen this change.
+  await homePage.until((events) => events.slice(before).find((e) => e.event === 'projects'), 'the projects event');
   const p = (await call(server, 'GET', '/api/projects')).json.find((x) => path.resolve(x.dir) === path.resolve(other.dir)).id;
   const stream = listen(t, server, `?project=${p}&feature=${other.id}`);
   await stream.opened;
-  await wait(400);
+  const notes = path.join(other.dir, '.playout', 'PROJECT.md');
+  await watching(stream, () => fs.appendFileSync(notes, '\nEdited in an editor.\n'), (events) => events.find((e) => e.event === 'project'), 'the new project\'s watcher');
   const record = readRecord(other.dir, other.id);
   saveRecord(other.dir, { ...record, title: 'Seen in the new project' });
   await stream.until((events) => events.find((e) => e.event === 'record'), 'a change in the new project');

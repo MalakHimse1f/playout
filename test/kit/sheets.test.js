@@ -31,10 +31,47 @@ test('a browser that will not stop when asked is killed at the timeout, not wait
   const before = process.env.PLAYOUT_CHROME;
   process.env.PLAYOUT_CHROME = stuck;
   t.after(() => (before === undefined ? delete process.env.PLAYOUT_CHROME : (process.env.PLAYOUT_CHROME = before)));
-  await assert.rejects(htmlToPng('<p>x</p>', { width: 10, height: 10, out: path.join(dir, 'x.png'), timeoutMs: 200 }), /timed out after 200 ms/);
+  await assert.rejects(htmlToPng('<p>x</p>', { width: 10, height: 10, out: path.join(dir, 'x.png'), timeoutMs: 200 }), /timed out after \d+ ms/);
 });
 
-test('wireframes, contact sheet and comparisons come out as PNG files', { skip: none, timeout: 180000 }, async t => {
+test('a browser that runs out of time is tried once more in a fresh profile; one that fails otherwise is not (PL-122)', { skip: process.platform === 'win32' }, async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'playout-retry-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const log = path.join(dir, 'profiles.txt');
+  const browser = path.join(dir, 'stand-in-browser');
+  // Writes down its profile; then fails, hangs on its first run, or draws a 10 × 10 PNG.
+  await writeFile(browser, `#!${process.execPath}
+const fs = require('node:fs');
+const arg = (name) => process.argv.find((a) => a.startsWith(name + '='))?.slice(name.length + 1);
+fs.appendFileSync(${JSON.stringify(log)}, arg('--user-data-dir') + '\\n');
+if (process.env.STAND_IN_FAIL) { console.error('broken'); process.exit(1); }
+if (fs.readFileSync(${JSON.stringify(log)}, 'utf8').trim().split('\\n').length === 1) setTimeout(() => {}, 600000);
+else {
+  const png = Buffer.alloc(24);
+  Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex').copy(png);
+  png.writeUInt32BE(10, 16);
+  png.writeUInt32BE(10, 20);
+  fs.writeFileSync(arg('--screenshot'), png);
+}
+`, { mode: 0o755 });
+  const before = process.env.PLAYOUT_CHROME;
+  process.env.PLAYOUT_CHROME = browser;
+  t.after(() => (before === undefined ? delete process.env.PLAYOUT_CHROME : (process.env.PLAYOUT_CHROME = before)));
+  const profiles = async () => (await readFile(log, 'utf8')).trim().split('\n');
+
+  const shot = await htmlToPng('<p>x</p>', { width: 10, height: 10, out: path.join(dir, 'x.png'), timeoutMs: 200 });
+  assert.deepEqual([shot.width, shot.height], [10, 10]);
+  const [first, second] = await profiles();
+  assert.equal(second, `${first}-again`, 'the second try has a profile of its own');
+
+  await rm(log);
+  process.env.STAND_IN_FAIL = '1';
+  t.after(() => delete process.env.STAND_IN_FAIL);
+  await assert.rejects(htmlToPng('<p>x</p>', { width: 10, height: 10, out: path.join(dir, 'y.png'), timeoutMs: 5000 }), /broken/);
+  assert.equal((await profiles()).length, 1, 'a browser that fails is not tried again');
+});
+
+test('wireframes, contact sheet and comparisons come out as PNG files', { skip: none }, async t => {
   const dir = await mkdtemp(path.join(tmpdir(), 'playout-kit-test-'));
   t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
   const wires = path.join(dir, 'wires');

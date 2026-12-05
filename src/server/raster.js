@@ -3,7 +3,7 @@
 import { execFile } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
 import { mkdir, mkdtemp, open, rename, copyFile, rm, stat, writeFile } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import { availableParallelism, homedir, loadavg, tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -68,16 +68,44 @@ export async function pngSize(file) {
   }
 }
 
-function run(browser, args, timeoutMs) {
+// How many times its time limit a browser may take: the load over this machine's cores, from 1 to 4. A busy Mac runs
+// a browser slowly, not wrongly (PL-122). The busier of the last one and five minutes counts, as the last minute's load
+// lags behind a sudden rise. Windows reports no load, so its limits stay as given.
+function busy() {
+  const [one, five] = loadavg();
+  return Math.min(4, Math.max(1, Math.max(one, five) / availableParallelism()));
+}
+
+// On a busy Mac a browser now and then never finishes while the next one takes seconds (PL-122): one that runs out of
+// time is tried once more, in a profile of its own.
+async function run(browser, args, timeoutMs) {
+  try {
+    return await runOnce(browser, args, timeoutMs);
+  } catch (error) {
+    if (!error.timedOut) throw error;
+    return runOnce(browser, args.map((arg) => (arg.startsWith('--user-data-dir=') ? `${arg}-again` : arg)), timeoutMs);
+  }
+}
+
+function runOnce(browser, args, timeoutMs) {
   return new Promise((resolve, reject) => {
-    // Killed outright at the timeout: a browser told to stop politely can stall while it shuts down, and this would
-    // wait for it with no end.
-    execFile(browser, args, { timeout: timeoutMs, killSignal: 'SIGKILL', windowsHide: true, maxBuffer: 8 * 1024 * 1024 }, (error, stdout, stderr) => {
+    const started = Date.now();
+    let timer;
+    const child = execFile(browser, args, { windowsHide: true, maxBuffer: 8 * 1024 * 1024 }, (error, stdout, stderr) => {
+      clearTimeout(timer);
       if (error) {
-        const why = error.killed ? `timed out after ${timeoutMs} ms` : String(stderr || error.message).trim().split('\n').slice(-5).join('\n');
-        reject(new Error(`Screenshot failed with ${browser}: ${why}`));
+        const why = error.killed ? `timed out after ${Date.now() - started} ms` : String(stderr || error.message).trim().split('\n').slice(-5).join('\n');
+        reject(Object.assign(new Error(`Screenshot failed with ${browser}: ${why}`), { timedOut: error.killed }));
       } else resolve(stdout);
     });
+    // Killed outright at the limit, worked out again as the load changes: a browser told to stop politely can stall
+    // while it shuts down, and this would wait for it with no end.
+    const watch = () => {
+      const left = timeoutMs * busy() - (Date.now() - started);
+      if (left > 0) timer = setTimeout(watch, left);
+      else child.kill('SIGKILL');
+    };
+    watch();
   });
 }
 

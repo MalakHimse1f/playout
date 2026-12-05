@@ -169,7 +169,7 @@ test('a device left out after the layout was drawn is left out of the work order
   assert.doesNotMatch(block(build, 'wireframes'), /iphone/);
 });
 
-test('the layout check of a web-only feature measures the web at the size the project draws it, and says so', { skip: noBrowser, timeout: 60000 }, async (t) => {
+test('the layout check of a web-only feature measures the web at the size the project draws it, and says so', { skip: noBrowser }, async (t) => {
   const { dir, deps, open } = await saas(t);
   const record = await createFeature(dir, { brief: billingBrief, targets: ['web'], deps });
   const ctx = open(record.id);
@@ -192,7 +192,7 @@ test('the layout check of a web-only feature measures the web at the size the pr
   assert.match(howText(checkedDevices(null, columns)), /tap or click is big enough to hit \(44 × 44 pt on iPhone 17 and 24 × 24 px in a web browser\)/);
 });
 
-test('Device added after drawing: the layout check says the drawing is stale and passes nothing for the new device', { skip: noBrowser, timeout: 60000 }, async (t) => {
+test('Device added after drawing: the layout check says the drawing is stale and passes nothing for the new device', { skip: noBrowser }, async (t) => {
   const { dir, deps, open } = await saas(t);
   const record = await createFeature(dir, { brief: billingBrief, targets: ['web'], deps });
   const ctx = open(record.id);
