@@ -85,3 +85,4 @@ Open work on the Playout web app.
 | [PL-177](work/PL-177/) | Gap children's pinned parent references don't show outside the stop | Bug | Open |
 | [PL-178](work/PL-178/) | Some missing-project errors give no next step | Bug | Open |
 | [PL-179](work/PL-179/) | A failed agent start can leave a grandchild running | Bug | Open |
+| [PL-180](work/PL-180/) | Confirming a fact slides smoothly to the next one | Enhancement | Open |
