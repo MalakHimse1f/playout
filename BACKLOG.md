@@ -15,8 +15,8 @@ Open work on the Playout web app.
 
 | ID | Title | Type | Status |
 | --- | --- | --- | --- |
-| [PL-001](work/PL-001/) | Facts retry can rerun discovery or leave stale exports | Bug | Open |
-| [PL-002](work/PL-002/) | Backlog hides drafts when someone else settles a question | Bug | Open |
+| [PL-001](work/PL-001/) | Facts retry can rerun discovery or leave stale exports | Bug | In progress |
+| [PL-002](work/PL-002/) | Backlog hides drafts when someone else settles a question | Bug | In progress |
 | [PL-003](work/PL-003/) | Settled product answers are missing from builder handoffs | Bug | Open |
 | [PL-004](work/PL-004/) | Copy draft gives no feedback when clipboard access is blocked | Bug | Open |
 | [PL-005](work/PL-005/) | Standalone walkthrough can hide copy results and share controls | Bug | Open |
