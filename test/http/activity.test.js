@@ -123,6 +123,9 @@ test('every kind of job the server starts says what it is and where its result s
   assert.equal(describeJob({ kind: 'concept-app', project: 'a', feature: 'b', request: { concept: 2, name: 'Ledger' } }).label, 'Building concept 2: Ledger');
   assert.equal(describeJob({ kind: 'autopilot', project: 'a', feature: 'b' }).open, '/p/a/f/b/concepts');
   assert.equal(describeJob({ kind: 'run', stage: 'facts', project: 'a b', feature: 'c' }).open, '/p/a%20b/f/c/decide');
+  for (const stage of ['ground', 'research', 'facts', 'decisions', 'layout', 'plan', 'estimate', 'speckit', 'export']) {
+    assert.notEqual(describeJob({ kind: 'run', stage, project: 'a', feature: 'b' }).label, 'Working on the feature', `a run on ${stage} says so`);
+  }
   assert.throws(() => describeJob({ kind: 'mystery', project: 'a' }), /KINDS/);
   for (const out of ['//evil.example/x', 'https://evil.example', '/\\evil', '/p/../../etc', 'javascript:alert(1)', 'p/a', '', null]) {
     assert.equal(insidePlayout(out), false, String(out));

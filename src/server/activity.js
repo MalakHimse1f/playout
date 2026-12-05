@@ -26,6 +26,9 @@ const RUN_STAGES = {
   decisions: ['decide', 'Drafting the decisions'],
   layout: ['layout', 'Drawing the layout'],
   plan: ['backlog', 'Planning the backlog'],
+  estimate: ['scope', 'Estimating the answers'],
+  speckit: ['decide', 'Running Spec Kit'],
+  export: ['', 'Writing the outputs'],
 };
 
 /** kind → (job) → { label, open }. `open` is a page inside Playout where the job's result shows up. */
