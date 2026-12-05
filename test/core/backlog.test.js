@@ -284,3 +284,16 @@ test('reports and updates track their .md files only: anything else there stays 
     assert.ok(lines.indexOf(`!/${top}/*.md`) > lines.indexOf(`/${top}/*`));
   }
 });
+
+test('a recommendation keeps its reason, in every spelling the contract accepts', () => {
+  const decision = (line) => parseDecision(`# D-01: Pick\n\nStatus: Open\n\n## Question\nWhich?\n\n## Options\n- A: One\n- B: Two\n\n${line}\n\n## Answer\n`, 'D-01.md');
+  for (const [line, letter, why] of [
+    ['Recommendation: A. Coaches plan by week.', 'A', 'Coaches plan by week.'],
+    ['Recommendation: B, it costs less', 'B', 'it costs less'],
+    ['Recommendation: A', 'A', null],
+    ['Recommendation: none', 'none', null],
+  ]) {
+    const { recommendation, recommendationWhy } = decision(line);
+    assert.deepEqual([recommendation, recommendationWhy], [letter, why], line);
+  }
+});

@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import {
-  BacklogRefused, answerDecision, decisionNumber, declarationsOf, inlineQuestions, isLightItem, missingForm, openDecisions, parseBacklog, parseDecision, patchStatus, statusRole,
+  BacklogRefused, answerDecision, decisionNumber, declarationsOf, inlineQuestions, isLightItem, itemSections, itemSummary, missingForm, openDecisions, parseBacklog, parseDecision, patchStatus, statusRole,
 } from '../core/backlog.js';
 import { PROJECT_GITATTRIBUTES, PROJECT_GITIGNORE, classifyProjectFile } from '../core/project-files.js';
 import { registerCliCommand, unregisterCliCommand } from './cli.js';
@@ -136,9 +136,12 @@ export function readBacklog(projectDir, repo) {
   const links = linksOf(project.dir, folder.label);
   const rows = parsed.rows.map((row) => {
     const decisions = row.id ? readDecisions(folder, row.id, parsed.declarations.customAnswers) : [];
+    const item = row.id ? readRevised(path.join(itemDir(folder, row.id), 'item.md')) : null;
+    const hasFolder = Boolean(row.id && fs.existsSync(itemDir(folder, row.id)));
     return {
       id: row.id, title: row.title, type: row.type, status: row.status, role: row.role, area: row.area, extra: row.extra,
-      problems: row.problems, folder: Boolean(row.id && fs.existsSync(itemDir(folder, row.id))), feature: row.id ? links.get(row.id) ?? null : null,
+      summary: itemSummary(item?.text), problems: [...row.problems, ...missingFiles(row.id, hasFolder, item)],
+      folder: hasFolder, feature: row.id ? links.get(row.id) ?? null : null,
       decisions: decisions.map(({ id, name, title, status, outcome, problems }) => ({ id, name, title, status, outcome, problems })),
       questions: row.id ? readQuestions(folder, row.id) : [],
     };
@@ -159,12 +162,50 @@ export function readItem(projectDir, repo, id) {
   const row = backlog && parseBacklog(backlog.text).rows.find((r) => r.id === id);
   if (!row) fail(404, `${id} is not in ${folder.label}'s BACKLOG.md.`);
   const item = readRevised(path.join(itemDir(folder, id), 'item.md'));
+  const sections = itemSections(item?.text);
+  const section = (...headings) => headings.map((h) => sections.find((s) => s.heading === h)?.text).find((t) => t !== undefined) ?? null;
+  const hasFolder = fs.existsSync(itemDir(folder, id));
   return {
     repo: folder.label, id, title: row.title, type: row.type, status: row.status, role: row.role, area: row.area,
+    summary: itemSummary(item?.text),
     item: item && { text: item.text, revision: item.revision },
+    // The parts a reader looks for by name; every section is in `sections` as written, extra ones included.
+    description: section('Desired behavior', 'Intent', 'Source'), current: section('Current behavior'),
+    experience: section('Desired user experience and UI'), done: section('Definition of done'), sections,
+    files: itemFiles(itemDir(folder, id)),
     decisions: readDecisions(folder, id),
     questions: readQuestions(folder, id),
+    problems: [...row.problems, ...missingFiles(id, hasFolder, item)],
   };
+}
+
+/** What a row lacks on disk, said as a warning: its folder, or its item.md. */
+const missingFiles = (id, hasFolder, item) => (!id ? [] : !hasFolder ? [`work/${id}/ is missing`] : !item ? [`work/${id}/item.md is missing`] : []);
+
+// What an item's folder may serve (section 2: wireframe.html, current.html and the images and styles they show).
+// Scripts are never served, and pages are sent with a policy that stops any script in them (backlogs.js).
+export const ITEM_FILE = /\.(?:html|css|png|jpe?g|gif|webp|svg|woff2?)$/i;
+const IMAGE = /\.(?:png|jpe?g|gif|webp|svg)$/i;
+
+/**
+ * The item folder's wireframe, current screen and images, by their path in the folder: { wireframe, current, images }.
+ * Hidden files, links and the decisions folder are left out; folders are looked in three levels deep.
+ */
+function itemFiles(dir) {
+  const images = [];
+  const walk = (at, depth) => {
+    let entries = [];
+    try { entries = fs.readdirSync(path.join(dir, at), { withFileTypes: true }); } catch { return; }
+    for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+      if (entry.name.startsWith('.')) continue;
+      const name = at ? `${at}/${entry.name}` : entry.name;
+      if (entry.isDirectory() && depth < 3 && !(depth === 0 && entry.name === 'decisions')) walk(name, depth + 1);
+      else if (entry.isFile() && IMAGE.test(entry.name)) images.push(name);
+    }
+  };
+  walk('', 0);
+  const page = (name) => (fs.statSync(path.join(dir, name), { throwIfNoEntry: false })?.isFile() ? name : null);
+  return { wireframe: page('wireframe.html'), current: page('current.html'), images };
 }
 
 function refused(error, draft) {
@@ -220,6 +261,8 @@ export function answerItemDecision(projectDir, repo, id, d, { base, choice, own,
   if (!ITEM_ID.test(id ?? '') || !DECISION_ID.test(d ?? '')) fail(400, 'Name the item and the decision, such as PL-050 and D-01.');
   if (typeof base !== 'string') fail(400, 'Send the decision\'s revision you answered from as "base".');
   for (const text of [own, note]) if (text !== undefined && text !== null && (typeof text !== 'string' || text.length > MAX_TEXT)) fail(400, `An answer is text of at most ${MAX_TEXT} characters.`);
+  if (typeof choice !== 'string' || !choice.trim()) fail(400, 'Pick one of the options by its letter, such as "A", or send "Other" with your own words in "own".');
+  if (typeof note === 'string' && note !== '' && !note.trim()) fail(400, 'A note needs words. Leave it out for no note.');
   const project = readProject(projectDir);
   const folder = backlogFolder(project, repo);
   const draft = { choice, own, note };
@@ -238,7 +281,13 @@ export function answerItemDecision(projectDir, repo, id, d, { base, choice, own,
     const now = readRevised(file);
     if (now.revision !== base) fail(409, STALE_MESSAGE, { reason: 'stale', current: { text: now.text, revision: now.revision, ...parseDecision(now.text, `${d}.md`, parsed.declarations) }, draft });
     let next;
-    try { next = answerDecision(now.text, { choice, own: own ?? undefined, note: note ?? undefined, date }, { customAnswers: parsed.declarations.customAnswers }); } catch (error) { refused(error, draft); }
+    try {
+      next = answerDecision(now.text, { choice, own: own ?? undefined, note: note ?? undefined, date }, { customAnswers: parsed.declarations.customAnswers });
+    } catch (error) {
+      // Answered already from this very revision: the saved answer is shown with the draft, as for a stale one.
+      if (error instanceof BacklogRefused && error.fields.reason === 'decided') Object.assign(error.fields, { current: { text: now.text, revision: now.revision, ...parseDecision(now.text, `${d}.md`, parsed.declarations) } });
+      refused(error, draft);
+    }
     const decision = writeRevised(project.dir, file, base, next, { draft });
 
     const status = { changed: false, from: row.status, to: row.status };
@@ -363,6 +412,12 @@ export function acceptTracking(projectDir, consent) {
 
 const repoOf = (req) => req.query?.get('repo') ?? req.body?.repo ?? undefined;
 
+/** Tells every open page of the project that one item changed, as the watcher tells an outside change (live.js). */
+function tellItem(req, h, dir) {
+  const repo = backlogFolder(readProject(dir), repoOf(req)).label;
+  h.tell('backlog', { project: req.params.p, repo, item: req.params.id, items: [req.params.id] }, { project: req.params.p, wide: true });
+}
+
 export const repositoryHttpPackage = {
   name: 'repository',
   routes: [
@@ -375,7 +430,7 @@ export const repositoryHttpPackage = {
         if (typeof from !== 'string' || typeof to !== 'string') throw h.bad('Send the status you saw as "from" and the new one as "to".');
         const dir = h.projectDirOf(req.params.p);
         const result = setStatus(dir, repoOf(req), req.params.id, from, to);
-        h.tell('backlog', { project: req.params.p, repo: repoOf(req) ?? null, item: req.params.id }, { project: req.params.p, wide: true });
+        tellItem(req, h, dir);
         return { ...result, backlog: readBacklog(dir, repoOf(req)) };
       },
     },
@@ -385,7 +440,7 @@ export const repositoryHttpPackage = {
         const { base, choice, own, note, working } = req.body ?? {};
         const dir = h.projectDirOf(req.params.p);
         const result = answerItemDecision(dir, repoOf(req), req.params.id, req.params.d, { base, choice, own, note, working: working === true });
-        h.tell('backlog', { project: req.params.p, repo: repoOf(req) ?? null, item: req.params.id }, { project: req.params.p, wide: true });
+        tellItem(req, h, dir);
         return result;
       },
     },
