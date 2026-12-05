@@ -85,7 +85,6 @@ Open work on the Playout web app.
 | [PL-177](work/PL-177/) | Gap children's pinned parent references don't show outside the stop | Bug | Open |
 | [PL-178](work/PL-178/) | Some missing-project errors give no next step | Bug | Open |
 | [PL-179](work/PL-179/) | A failed agent start can leave a grandchild running | Bug | Open |
-| [PL-185](work/PL-185/) | Turn a concept into a working prototype on the canvas | Enhancement | Open |
 | [PL-186](work/PL-186/) | Ask to change the working prototype, locked while it changes | Enhancement | Open |
 | [PL-187](work/PL-187/) | Turn a concept's spec into a backlog | Enhancement | Open |
 | [PL-188](work/PL-188/) | A confirmed fact card snaps shut while the rest glides | Bug | Open |
@@ -104,3 +103,5 @@ Open work on the Playout web app.
 | [PL-201](work/PL-201/) | Autopilot tool picks: recommendation ignores effort, web sources offered without web, saved tools reorder | Bug | Open |
 | [PL-202](work/PL-202/) | Undo for a concept change disappears with its toast | Bug | Open |
 | [PL-203](work/PL-203/) | Concept drawings can still fix the page size and show scrollbars | Bug | Open |
+| [PL-204](work/PL-204/) | A concept's working prototype goes stale after an Ask change, silently | Bug | Open |
+| [PL-205](work/PL-205/) | Autopilot and concept writes can follow a symlinked folder out of the concept | Bug | Open |
