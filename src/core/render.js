@@ -883,7 +883,9 @@ export function renderOrder(record, project = {}, orderId, opts = {}) {
       .map((x) => `${x.author} on ${aboutWords(record, x)}: "${oneLine(x.text)}"`),
   ];
   const changed = orderChanges(record, order.id);
+  // The built-in build prompt states these once for every order.
   const rules = forAgent ? [] : projectRules(record);
+  const visual = forAgent ? [] : visualLines(record);
   const body = [
     ...(kitLabel(record.kitWork) ? [`Component kit: ${kitLabel(record.kitWork)}`, ''] : []),
     `# ${order.title}`,
@@ -911,6 +913,7 @@ export function renderOrder(record, project = {}, orderId, opts = {}) {
     ...section('Stop and ask a person when', bullets(order.stop)),
     ...section('Done when', bullets(order.done.map(observable))),
     ...[...RENDER_EXTENSIONS.values()].flatMap((ext) => (typeof ext.orderSections === 'function' ? ext.orderSections(record, project, item, c, { ...opts, lean: true }) ?? [] : [])),
+    ...section('Visual direction', visual),
     ...section('Project rules', bullets(rules)),
     ...(forAgent ? [] : section('If a line here is wrong or cannot work', reportLines(order, item.version))),
   ];
