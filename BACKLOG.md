@@ -32,9 +32,8 @@ Open work on the Playout web app.
 | [PL-052](work/PL-052/) | Decide on a phone | UI refactor | Open |
 | [PL-053](work/PL-053/) | Layout on a phone | UI refactor | Open |
 | [PL-055](work/PL-055/) | Use Playout from an iPhone at home, away and offline | Enhancement | Open |
-| [PL-062](work/PL-062/) | A decision note with an em dash is saved instead of refused | Bug | In progress |
 | [PL-063](work/PL-063/) | A settled question still offers Undo in the outside agent section | Bug | In progress |
-| [PL-064](work/PL-064/) | Review redraws pictures without rewriting the exported orders | Bug | Open |
+| [PL-064](work/PL-064/) | Review redraws pictures without rewriting the exported orders | Bug | In progress |
 | [PL-065](work/PL-065/) | Web features can still see platform names from profiles and team kits | Bug | Open |
 | [PL-066](work/PL-066/) | Research stays grounded in a kit after facts narrows the targets | Bug | Open |
 | [PL-067](work/PL-067/) | Layout page heading slips past the left edge when panned fully right | Bug | Open |
