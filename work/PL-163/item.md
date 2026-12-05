@@ -18,3 +18,5 @@ Scenario: Short answer in a removed field
   When the refresh happens
   Then the person can still get "Yes" back
 ```
+
+Also (PL-108 run, 2026-12-05): `paintCanvas` in `src/web/js/steps/decide.js` has its own focus and caret restore for `.dc-own-field` that duplicates `keepPlace`; the backlog repaint in `src/web/js/state.js` ~462 doesn't wait for an input method to finish a word.

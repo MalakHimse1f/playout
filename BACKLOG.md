@@ -31,8 +31,7 @@ Open work on the Playout web app.
 | [PL-052](work/PL-052/) | Decide on a phone | UI refactor | Open |
 | [PL-053](work/PL-053/) | Layout on a phone | UI refactor | Open |
 | [PL-055](work/PL-055/) | Use Playout from an iPhone at home, away and offline | Enhancement | Open |
-| [PL-108](work/PL-108/) | Linked backlog questions lose focus and order on refresh | Bug | In progress |
-| [PL-109](work/PL-109/) | Nothing links a feature decision to a backlog question | Bug | Open |
+| [PL-109](work/PL-109/) | Nothing links a feature decision to a backlog question | Bug | In progress |
 | [PL-115](work/PL-115/) | A failed order rewrite fails the whole review | Bug | In progress |
 | [PL-116](work/PL-116/) | Out-of-date Ground: pricing runs first and the card still shows done | Bug | Open |
 | [PL-117](work/PL-117/) | A facts answer that narrows targets is ignored when the feature names its own | Bug | Open |
