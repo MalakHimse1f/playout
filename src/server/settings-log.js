@@ -7,7 +7,7 @@ import { TEMPLATE_PATH } from '../core/validate.js';
 import { formatSize } from '../core/record.js';
 import { prepareKitChange } from './component-kits.js';
 import { NO_BASE_MESSAGE, STALE_MESSAGE, assertRecordRevision, assertWritten, readJson, readText, recoveryFiles, withProjectLock, writeFileAtomic, writeJson } from './store.js';
-import { isCredentialKey, localChecks, localFolders, sanitizer, splitFolders, writeLocalFolders } from './migrate.js';
+import { isCredentialKey, localChecks, localFolders, localText, sanitizer, splitFolders, writeLocalFolders } from './migrate.js';
 
 const SETTINGS = 'playout.json';
 const FILES = [SETTINGS, 'PROJECT.md', 'AGENTS.md'];
@@ -432,17 +432,23 @@ function commitSettingsLocked(dir, state, files, { who, via, proposedBy, why, ev
     }));
     actual.set(file, text);
   }
-  if (localChange) writeLocalFolders(path.resolve(dir), localChange.local, localChange.localChecks);
-  if (!changes.length) return null;
+  // Only this Mac's folders or checks changed: there is no shared save to refuse, so local.json is written alone.
+  if (!changes.length) {
+    if (localChange) writeLocalFolders(path.resolve(dir), localChange.local, localChange.localChecks);
+    return null;
+  }
+  // Otherwise local.json is one more file of the save's transaction: a refused save puts it back with the rest, and
+  // one cut short is replayed whole, so it never holds folders that playout.json does not name, or misses ones it does.
+  const local = localChange ? [['local.json', localText(path.resolve(dir), localChange.local, localChange.localChecks)]] : [];
   const event = {
     id: randomUUID(), at: who.at, by: clean(who.by), seat: who.seat, via,
     ...(proposedBy ? { proposedBy: clean(proposedBy) } : {}), ...(reviewOf ? { reviewOf } : {}),
     ...(state.requestId ? { requestId: state.requestId } : {}), changes,
     snapshot: tracking(state.current, snapshot(new Map([...state.files, ...actual]), new Map([...now.rawFiles, ...actual]))),
   };
-  writeJson(staging(dir), { event, files: [...pins, ...actual] });
+  writeJson(staging(dir), { event, files: [...pins, ...actual, ...local] });
   recoverSettings(dir, afterFiles);
-  for (const [file, text] of [...pins, ...actual]) assertWritten(target(dir, file), text);
+  for (const [file, text] of [...pins, ...actual, ...local]) assertWritten(target(dir, file), text);
   return receipt(event);
 }
 

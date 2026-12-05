@@ -323,6 +323,31 @@ test('a settings save refused because the history changed right after Playout re
   assert.equal(fs.readdirSync(localDir(dir)).filter((name) => name.includes('transaction')).length, 0, 'nothing left to replay');
 });
 
+test('PL-099: a settings save refused because the history changed right after its rename leaves local.json alone', (t) => {
+  const dir = repo(t);
+  const far = '/Volumes/Elsewhere/notes'; // a path only this Mac has: kept in local.json
+  const localFile = file(dir, '.playout/local.json');
+  const before = fs.existsSync(localFile) ? read(dir, '.playout/local.json') : null;
+  const history = file(dir, '.playout/settings-log.jsonl');
+  const draft = prepareSettingsWrite(dir, { base: settingsRevision(dir) });
+  const settings = JSON.parse(read(dir, '.playout/playout.json'));
+  const next = { ...settings, folders: [...(settings.folders ?? []), { label: 'notes', path: far }], checks: { ...settings.checks, lint: '/opt/tools/lint' } };
+  const rename = fs.renameSync;
+  let theirs = null;
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    rename(from, to);
+    if (!theirs && to === history) { theirs = `${fs.readFileSync(to, 'utf8')}written by someone else\n`; fs.writeFileSync(to, theirs); }
+  });
+  assert.throws(() => commitSettings(dir, draft, new Map([['playout.json', `${JSON.stringify(next, null, 2)}\n`]]), { who: { by: 'Lane', seat: 'product', at: new Date().toISOString() }, via: 'settings' }),
+    (e) => e.status === 409 && e.fields?.reason === 'changed-while-saving');
+  t.mock.restoreAll();
+  assert.ok(theirs);
+  assert.equal(fs.existsSync(localFile) ? read(dir, '.playout/local.json') : null, before, 'local.json is unchanged');
+  readProject(dir);
+  settingsRevision(dir);
+  assert.equal(fs.existsSync(localFile) ? read(dir, '.playout/local.json') : null, before, 'the next read does not write it either');
+});
+
 test('a refused settings save whose putting back fails too still leaves nothing for the next read to write', (t) => {
   const dir = repo(t);
   const project = file(dir, '.playout/PROJECT.md');
