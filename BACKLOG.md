@@ -33,8 +33,7 @@ Open work on the Playout web app.
 | [PL-053](work/PL-053/) | Layout on a phone | UI refactor | Open |
 | [PL-055](work/PL-055/) | Use Playout from an iPhone at home, away and offline | Enhancement | Open |
 | [PL-074](work/PL-074/) | Timing tests fail now and then under full-suite load | Bug | In progress |
-| [PL-075](work/PL-075/) | Phone detail sheet footer covers its last section | Bug | In progress |
-| [PL-076](work/PL-076/) | Gap child mixes live engineering context into its pinned parent context | Bug | Open |
+| [PL-076](work/PL-076/) | Gap child mixes live engineering context into its pinned parent context | Bug | In progress |
 | [PL-077](work/PL-077/) | Serving the habit-tracker sample says it is not a Playout project | Bug | Open |
 | [PL-078](work/PL-078/) | HTTP tests fail when another Playout server is running | Bug | Open |
 | [PL-079](work/PL-079/) | Some Playbook problems point nowhere in the section | Bug | Open |
