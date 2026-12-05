@@ -32,7 +32,7 @@ export function registerReportsApi() {
 
 // The reports of each feature, read again when the record changes, when a report file changes (the server tells,
 // see "Live by default" in docs/ARCHITECTURE.md), or after a few seconds.
-const known = new Map(); // `${p}/${f}` -> { at, updated, list, versions, loading, error }
+const known = new Map(); // `${p}/${f}` -> { at, updated, list, versions, unread, loading, error }
 const repaints = new Map(); // `${p}/${f}` -> the repaint of the pane that shows them
 
 if (typeof window !== 'undefined') {
@@ -48,11 +48,11 @@ function entryOf(ctx) {
   repaints.set(key, ctx.repaint);
   const was = known.get(key);
   if (was && (was.loading || (was.updated === record.updated && Date.now() - was.at < 10000))) return was;
-  const entry = { at: Date.now(), updated: record.updated, list: was?.list ?? [], versions: was?.versions ?? [], loading: true, error: null };
+  const entry = { at: Date.now(), updated: record.updated, list: was?.list ?? [], versions: was?.versions ?? [], unread: was?.unread ?? null, loading: true, error: null };
   known.set(key, entry);
   registerReportsApi();
   api.reports.list(p, record.id)
-    .then((reply) => { entry.list = reply.reports ?? []; entry.versions = reply.versions ?? []; })
+    .then((reply) => { entry.list = reply.reports ?? []; entry.versions = reply.versions ?? []; entry.unread = reply.unread ?? null; })
     .catch((error) => { entry.error = error.status === 404 ? null : error.message; })
     .finally(() => { entry.loading = false; entry.at = Date.now(); ctx.repaint?.(); });
   return entry;
@@ -239,7 +239,10 @@ const unplacedWhy = (r) => r.error ?? (r.order ? `It names ${r.order}, which is 
 /** In the slice summary: which orders have reported lines, and every report that could not be placed on one, with why. */
 export function reportSummary(model, ctx, d = 1) {
   const open = openReports(ctx);
-  if (!open.length) return null;
+  // A waiting folder holding more than Playout reads says so, in one line, instead of dropping the rest (PL-085).
+  const unread = Object.entries(ctx.s.view?.record ? entryOf(ctx).unread ?? {} : {}).filter(([, n]) => n > 0)
+    .map(([folder, n]) => h('p.rp-lead', `${plural(n, 'more file')} in .playout/${folder}/ ${n === 1 ? 'was' : 'were'} not read. Playout reads 500 at a time: answer or remove some to read the rest.`));
+  if (!open.length && !unread.length) return null;
   const placed = open.filter((r) => model.byId.has(r.order));
   const unplaced = open.filter((r) => !model.byId.has(r.order));
   const by = new Map();
@@ -250,7 +253,8 @@ export function reportSummary(model, ctx, d = 1) {
         h('i.rp-m', { attrs: { 'aria-hidden': 'true' } }, '!'), h('code', item.key), h('b', item.order.title), h('em', plural(n, 'line')), icon('arrow'))); }))] : null,
     unplaced.length ? [h('h4', unplaced.length === 1 ? 'A report could not be placed' : `${unplaced.length} reports could not be placed`),
       h('p.rp-lead', 'Fix or remove the file in .playout/reports/ to clear it.'),
-      h('ul.rp-unplaced', unplaced.map((r) => h('li', { data: { report: r.id } }, h('code', r.id), h('span', unplacedWhy(r)), r.happened ? h('q', r.happened) : null)))] : null);
+      h('ul.rp-unplaced', unplaced.map((r) => h('li', { data: { report: r.id } }, h('code', r.id), h('span', unplacedWhy(r)), r.happened ? h('q', r.happened) : null)))] : null,
+    unread);
 }
 
 function readVersion(ctx, item, record, label) {

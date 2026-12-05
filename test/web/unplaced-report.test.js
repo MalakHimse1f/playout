@@ -40,7 +40,7 @@ test('the slice summary lists a report it cannot place, with why', { skip }, asy
           { ...base, id: 'redone', order: 'old', line: 'x', happened: 'z', error: 'It names old, which is not a work order of any feature.', nowhere: true },
           { ...base, id: 'answered', feature: 'streaks', line: 'x', happened: 'y', outcome: { state: 'rejected' } },
         ];
-        api.reports = { list: async () => ({ reports: list, versions: [] }) };
+        api.reports = { list: async () => ({ reports: list, versions: [], unread: { reports: 12, updates: 1 } }) };
         const main = document.querySelector('main');
         const item = { id: 'o1', key: 'O1', order: { title: 'Streaks' } };
         const model = { byId: new Map([['o1', item]]) };
@@ -69,4 +69,7 @@ test('the slice summary lists a report it cannot place, with why', { skip }, asy
     'redoneIt names old, which is not a work order of any feature.z',
   ]);
   assert.equal(result.buttons, 0, 'fixed or removed in the folder, not answered here');
+  // PL-085: a folder holding more than Playout reads says how many it left, in one line each.
+  assert.match(result.text, /12 more files in \.playout\/reports\/ were not read\./);
+  assert.match(result.text, /1 more file in \.playout\/updates\/ was not read\./);
 });

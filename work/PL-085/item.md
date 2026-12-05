@@ -10,6 +10,8 @@ Taken order updates and settled (kept or dismissed) wrong-line reports stay in `
 
 Taken updates and settled reports move out of the waiting folders, kept for history but no longer counted, so new submissions keep working.
 
+Decided 2026-12-05 by the orchestrator for Lane (overnight run; Lane may change it): an answered report (corrected, taken to its decision or drawing, kept or dismissed) moves to `.playout/reports/settled/` and a taken update to `.playout/updates/taken/`, by a hard link then removing the old name; a clash takes `<name>-N` unless the bytes are the same. Moves happen when reports are listed or answered, when a feature takes updates in, and before a submission counts the folder. History is shown from the copy of the report the record keeps (now with its error and time written), not by reading the moved files, so the history folders can grow without a cap. A waiting folder past 500 files says "N more files in .playout/<folder>/ were not read" in the slice summary.
+
 ## Definition of done
 
 ```gherkin

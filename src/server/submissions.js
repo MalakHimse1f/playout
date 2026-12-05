@@ -8,14 +8,15 @@ import { planOrders } from '../core/record.js';
 import { REPORT_FIELDS, parseReport, reportView } from '../core/reports.js';
 import { UPDATE_FIELDS } from '../core/updates.js';
 import { keyOf } from './backlog-builds.js';
-import { NAME, reportsDir, writeReport } from './reports.js';
+import { NAME, moveSettled, reportsDir, writeReport } from './reports.js';
 import { StoreError } from './store.js';
 import { takeUpdates, updatesDir, writeUpdate } from './updates.js';
 
 const MAX_FIELD = 4000; // what a report or update file keeps of each field
 const MAX_BODY = 64 * 1024; // what Playout reads of a report or update file
 // ponytail: a cap on waiting files, not a rate per sender: Playout reads only the first 500 files of a folder, so a
-// 501st would be lost. Add a per-key rate when a key is shared with agents that misbehave.
+// 501st would wait unread. Answered and taken files move aside first, so only waiting ones count (PL-085). Add a
+// per-key rate when a key is shared with agents that misbehave.
 const MAX_FILES = 500;
 
 /** The key, the size, the fields and the order: a refusal names what is wrong and nothing is written. */
@@ -37,9 +38,10 @@ function checked(req, h, folder, fields, required) {
   const featureId = h.featureOf(dir, params.f);
   const record = h.readRecord(dir, featureId);
   if (!planOrders(record).some((o) => o.id === body.order)) throw h.missing(`There is no work order "${body.order}" in ${featureId}.`);
+  moveSettled(dir, folder === reportsDir ? 'reports' : 'updates');
   let waiting = 0;
   try { waiting = fs.readdirSync(folder(dir)).filter((n) => NAME.test(n) && n.toLowerCase() !== 'readme.md').length; } catch { /* no folder yet */ }
-  if (waiting >= MAX_FILES) throw new h.HttpError(429, `This project's folder for these already holds ${MAX_FILES} files, the most Playout reads, so it is full. The owner must tidy it on the Mac before more can arrive.`);
+  if (waiting >= MAX_FILES) throw new h.HttpError(429, `This project's folder for these already holds ${MAX_FILES} files, the most Playout reads, so it is full. The owner must answer or remove some on the Mac before more can arrive.`);
   return { dir, featureId, record, by: body.by || person.name || undefined };
 }
 

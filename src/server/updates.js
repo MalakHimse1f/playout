@@ -11,6 +11,7 @@ import { registerCliCommand, unregisterCliCommand } from './cli.js';
 import { projectId, registerHttpPackage, unregisterHttpPackage } from './http.js';
 import { featureDir, listFeatures, listProjects, readRecord, readText, recordRevision, saveRecord, writeCanonical } from './store.js';
 import { sanitizer } from './migrate.js';
+import { moveSettled } from './reports.js';
 
 const MAX_FILES = 500;
 const MAX_BYTES = 64 * 1024;
@@ -92,7 +93,10 @@ export function takeUpdates(projectDir, featureId, { at = new Date().toISOString
   let record = readRecord(projectDir, featureId);
   const base = recordRevision(record);
   const fresh = files.filter((u) => !record.updates?.[u.id] && updateIsFor(record, u));
-  if (!fresh.length) return null;
+  if (!fresh.length) {
+    moveSettled(projectDir, 'updates', [record]); // what it took in before
+    return null;
+  }
   const lines = logLines(projectDir, featureId);
   const added = [];
   const taken = [];
@@ -104,6 +108,7 @@ export function takeUpdates(projectDir, featureId, { at = new Date().toISOString
     taken.push({ update, entry: result.entry });
   }
   saveRecord(projectDir, record, added, { base });
+  moveSettled(projectDir, 'updates', [record]);
   for (const { update, entry } of taken) {
     if (!entry.applied) continue;
     for (const hook of HOOKS.values()) {
