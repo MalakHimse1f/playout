@@ -773,11 +773,13 @@ export function optionSizing(record, decision, option, project = {}, opts = {}) 
 }
 
 /** The size of each slice. `slice1` includes `settled`, the cost of the scenarios by convention. */
+/** Whether an earlier slice built this scenario with the same option (record.pastSlices): it is in the code already. */
+export const builtEarlier = (record, s) => (record.pastSlices ?? []).some((p) => p.built.some((b) => b.id === s.id && b.option === (s.option ?? null)));
+
 export function totals(record, project = {}, opts = {}) {
   const size = (list) => sum(list.map((s) => s.cost.n));
-  // A scenario an earlier slice built with the same option is in the code already (record.pastSlices): it costs nothing.
-  const built = new Set((record.pastSlices ?? []).flatMap((p) => p.built.map((b) => `${b.id}/${b.option}`)));
-  const now = scenarios(record, 1).filter((s) => !built.has(`${s.id}/${s.option ?? null}`));
+  // A scenario an earlier slice built is in the code already: it costs nothing.
+  const now = scenarios(record, 1).filter((s) => !builtEarlier(record, s));
   const later = scenarios(record, 2);
   const frozenPricing = !opts.ignoreFrozenPolicy ? record.handoff?.snapshot?.pricing : null;
   const frozenSizing = !opts.ignoreFrozenPolicy ? record.handoff?.snapshot?.sizing : null;
@@ -2500,8 +2502,8 @@ export function signOffSlice(record, who) {
 /**
  * The next round, after a person signed off the built slice: the slice is kept in `pastSlices` with what it built
  * and its estimate against what it took, and what waited in slice 2 becomes the slice (thinned options ship in full).
- * Its hand-off, plan, work orders and verdicts were for the old slice, so they go: the new slice is laid out,
- * planned and handed off again, and agents read what was built before (server/prompt.js, groundFacts).
+ * Its hand-off, plan, work orders and verdicts were for the old slice: they move to its entry (`archived`), and the new
+ * slice is laid out, planned and handed off again. Agents read what was built before (server/prompt.js, groundFacts).
  */
 export function startNextRound(record, who) {
   if (!who?.seat || who.seat === 'agent') refuse('Only a person can start the next round.');
@@ -2516,6 +2518,11 @@ export function startNextRound(record, who) {
       n, version: record.handoff?.version ?? null, signoff: structuredClone(signoff), built,
       estimate: outcome?.estimate ?? null, actual: outcome?.actual ?? null,
       started: { by: who.by, seat: who.seat, at: who.at },
+      // What belonged to that slice, kept as it was: the new slice starts without it.
+      archived: structuredClone({
+        handoff: record.handoff, plan: record.stage.plan ?? null, orders: record.orders,
+        verdicts: record.verdicts ?? null, verdictCalls: record.verdictCalls ?? {},
+      }),
     }];
     next.slice = {};
     next.thin = {};

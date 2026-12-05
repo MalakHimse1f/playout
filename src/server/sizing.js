@@ -9,6 +9,7 @@ import {
   featureComparison,
   hitRate,
   isAgentTime,
+  pastComparisons,
   modelFamily,
   recordOrderSamples,
 } from '../core/sizing.js';
@@ -32,6 +33,8 @@ export function projectSizing(dir) {
     try {
       const record = readRecord(dir, entry.id);
       samples.push(...recordOrderSamples(record, primaryBuild));
+      // Each slice before this round counts as a finished feature of its own.
+      features.push(...pastComparisons(record));
       const cmp = featureComparison(record);
       if (cmp) features.push(cmp);
     } catch {

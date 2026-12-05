@@ -593,9 +593,9 @@ export function featureComparison(record) {
   const planOrders = record?.stage?.plan?.orders ?? [];
   const totalOrders = planOrders.length;
   const doneOrders = planOrders.filter((o) => record?.orders?.[o.id]?.state === 'done').length;
-  const orderSamples = recordOrderSamples(record);
-  // A later slice counts only the runs since its round started (record.pastSlices).
+  // A later slice counts only the work orders and runs since its round started (record.pastSlices).
   const since = Date.parse(record?.pastSlices?.at(-1)?.started?.at ?? '') || 0;
+  const orderSamples = recordOrderSamples(record).filter((s) => !since || Date.parse(s.at ?? '') > since);
   const runs = (Array.isArray(record?.runs) ? record.runs : []).filter((r) => !since || Date.parse(r.at ?? '') > since);
   const buildRuns = runs.filter((r) => r.stage === 'build' || r.stage === 'fix');
   const planRuns = runs.filter((r) => ['ground', 'research', 'facts', 'decisions', 'layout', 'plan'].includes(r.stage));
@@ -673,6 +673,27 @@ export function featureComparison(record) {
     inMinutesRange,
     inTokensRange,
   };
+}
+
+/** The slices before this round as featureComparison reads a finished one, from what each kept (record.pastSlices). */
+export function pastComparisons(record) {
+  return (record?.pastSlices ?? []).filter((p) => p.estimate?.minutes).map((p) => {
+    const est = p.estimate;
+    const minutes = p.actual?.minutes ?? null;
+    const tokens = p.actual?.tokens ?? null;
+    const orders = p.archived?.plan?.orders ?? [];
+    return {
+      featureId: record.id, title: `${record.title}, slice ${p.n}`, slice: p.n,
+      handedOffAt: p.archived?.handoff?.at ?? null,
+      method: SIZING_METHOD, source: null, model: null, counts: null,
+      estimatedMinutes: est.minutes, estimatedTokens: est.tokens ?? null,
+      actualMinutes: minutes, actualTokens: tokens, tokensUnknown: tokens === null, costUsd: null,
+      completedOrders: orders.filter((o) => p.archived.orders?.[o.id]?.state === 'done').length, totalOrders: orders.length,
+      complete: Number.isFinite(minutes),
+      inMinutesRange: Number.isFinite(minutes) ? minutes >= est.minutes.lo && minutes <= est.minutes.hi : null,
+      inTokensRange: est.tokens && tokens !== null ? tokens >= est.tokens.lo && tokens <= est.tokens.hi : null,
+    };
+  });
 }
 
 /** A slice's estimate, frozen at hand-off, beside the time and tokens it took; null without a frozen estimate. */

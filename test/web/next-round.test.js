@@ -73,7 +73,7 @@ test('the completed slice shows its estimate, actual time and tokens and a saved
   // The signed-off slice: its estimate beside the actual time and tokens, and a date field; what waits comes next.
   assert.match(result.start.text, /Slice 1Signed off/);
   assert.match(result.start.text, /Estimate40 min to 1h 10m, 700k to 1\.2M tokens/);
-  assert.match(result.start.text, /Actual54 min, 1M tokens/);
+  assert.match(result.start.text, /Actual36 min, 520k tokens/);
   assert.equal(result.start.date, 'date');
   assert.match(result.start.text, /Up nextSlice 21 scenario waits, already decided\.Looking back at a habit: Month gridStart next round/);
 
@@ -90,6 +90,6 @@ test('the completed slice shows its estimate, actual time and tokens and a saved
   assert.match(result.next.opened, /Built in slice 1How a habit repeats: Chosen weekdays/);
   assert.match(result.next.opened, /Changes from slice 1Looking back at a habit: Month grid/);
   assert.match(result.next.past, /Slice 1Signed off/);
-  assert.match(result.next.past, /Estimate40 min to 1h 10m, 700k to 1\.2M tokens.*Actual54 min, 1M tokens/);
+  assert.match(result.next.past, /Estimate40 min to 1h 10m, 700k to 1\.2M tokens.*Actual36 min, 520k tokens/);
   assert.match(result.next.past, /Saved\. On Jan 15, 2027, ask whether it worked\./);
 });

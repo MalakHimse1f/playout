@@ -5,6 +5,7 @@ Turn the slice into work orders. One work order is one pull request that a perso
 ## You are given
 - The brief.
 - `scenarios`: the scenarios of slice 1, decided and by convention.
+  After a round, the scenarios an earlier slice built are left out: `ground.built_in_earlier_slices` names them, and the code has them. Write no order for them; build on them.
   A scenario with `own: true` was answered in product's own words: its Then is their text, and its cost is an estimate. Write its order from that text, never from a proposed option of the same decision. A `note` on a scenario is product's remark on the choice: keep it in the order where it changes what is built.
 - `layout`: `states`, every target and state that was drawn and will be captured. Then screen ids with their routes and scenario ids, and for each screen `shows`: the id and the label of every part drawn on it. Then the parts, the flows and the fixture. No drawings.
 - `settled`, `ground`, the team rules and the repo rules.

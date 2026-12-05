@@ -132,9 +132,12 @@ function confirmedFacts(record) {
 
 const optionOf = (record, core, decisionId, optionId) => core.allDecisions(record).find((d) => d.id === decisionId)?.options.find((o) => o.id === optionId);
 
-/** The scenarios of slice 1, decided and by convention; `wires` adds the chosen option's drawing. */
-function slice(record, core, { wires = false } = {}) {
-  return core.scenarios(record, 1).map((s) => {
+/**
+ * The scenarios of slice 1, decided and by convention; `wires` adds the chosen option's drawing. `fresh` leaves out
+ * those an earlier slice built (the plan writes no order for them; core/record.js, totals leaves them out too).
+ */
+function slice(record, core, { wires = false, fresh = false } = {}) {
+  return core.scenarios(record, 1).filter((s) => !fresh || !core.builtEarlier(record, s)).map((s) => {
     const option = optionOf(record, core, s.id, s.option);
     return {
       ...pick(s, ['id', 'kind', 'title', 'given', 'when', 'then', 'source', 'states', 'screen', 'flags', 'cost', 'own', 'note']),
@@ -415,7 +418,7 @@ const INPUTS = {
       ...projectBlocks(project),
       ...repoRules(project),
       briefBlock(record),
-      block('scenarios', slice(record, core)),
+      block('scenarios', slice(record, core, { fresh: true })),
       block('layout', {
         // Without these a `done` line asks for a state nobody drew and no screenshot shows.
         states: [...new Set(layout.screens.flatMap((s) => s.states.map((x) => `${x.target}/${x.state}`)))],
