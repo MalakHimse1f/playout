@@ -54,6 +54,22 @@ export function featureTargetIds(record, project, effectsFn) {
   return ids;
 }
 
+/**
+ * PL-117: a plain note when the feature's own list keeps a facts answer about targets from changing them, else null.
+ * ponytail: the feature's own list keeps winning. Applying the answer on top would lock the Platforms fact's device
+ * picker, its only answer control, so a device left out by the answer could never be switched back on.
+ */
+export function targetsAnswerNote(record, project, effectsFn) {
+  if (!Array.isArray(record?.targets) || !record.targets.length) return null;
+  const effect = effectsFn?.(record).filter((e) => e.t === 'targets').at(-1);
+  if (!effect) return null;
+  const answered = projectTargets(project).map((t) => t.id).filter((id) => effect.keep.includes(id));
+  if (!answered.length || answered.join() === featureTargetIds(record, project, effectsFn).join()) return null;
+  const fact = (record.stage?.facts?.facts ?? []).find((f) => f.id === effect.source?.id);
+  const label = fact?.answers.find((a) => a.id === effect.source.answer)?.label ?? effect.source?.answer;
+  return `The answer “${label}” did not change this feature's devices. The devices picked for this feature win.`;
+}
+
 /** The project target objects enabled for this feature. */
 export function featureTargets(record, project, effectsFn) {
   const active = new Set(featureTargetIds(record, project, effectsFn));

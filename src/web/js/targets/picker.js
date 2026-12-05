@@ -3,7 +3,7 @@
 // and ask engineering to price a platform the app does not ship to yet.
 
 import * as R from '/core/record.js';
-import { deviceName, featureTargetIds, groupedFeatureTargets, projectTargets, unshippedDevices } from '/core/targets.js';
+import { deviceName, featureTargetIds, groupedFeatureTargets, projectTargets, targetsAnswerNote, unshippedDevices } from '/core/targets.js';
 import { disclosure } from '../controls.js';
 import { h, plural, toast } from '../ui.js';
 
@@ -165,6 +165,8 @@ export function factTargetEffects(record, settings) {
     'Each device follows its own platform rules and SDK components.',
   ];
   if (off.length) lines.push(`Left out of this feature: ${off.map((t) => deviceName(t.id)).join(', ')}.`);
+  const note = targetsAnswerNote(record, settings, R.effects);
+  if (note) lines.push(note);
   return lines;
 }
 
