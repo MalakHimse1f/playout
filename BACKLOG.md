@@ -104,3 +104,5 @@ Open work on the Playout web app.
 | [PL-212](work/PL-212/) | The refactor board is too busy: make it simple to read at a glance | Enhancement | Open |
 | [PL-213](work/PL-213/) | Connect Mobbin from inside Playout | Enhancement | Open |
 | [PL-214](work/PL-214/) | Refactor research picks off-topic examples and has loose ends in the Mobbin check, downloads and file names | Bug | Open |
+| [PL-215](work/PL-215/) | Research lists one competitor under two names and finds no complaints for the alias | Bug | Open |
+| [PL-216](work/PL-216/) | Ask's changes skip autopilot's stricter drawing checks | Bug | Open |
