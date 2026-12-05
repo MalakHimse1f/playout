@@ -58,5 +58,18 @@ export function rowWords(row, now = Date.now()) {
   return { where, doing: row.state === 'failed' && row.error ? `${outcome}: ${row.error}` : outcome, time: ago(now - Date.parse(row.ended)) };
 }
 
+/**
+ * What to say aloud when the list changes from `before` to `rows`: each job that was running and has ended, by name
+ * and outcome ("Drawing concepts: Done."). A list a page opens with (no `before`) is not news.
+ */
+export function announcement(before, rows) {
+  if (!before) return '';
+  const wasRunning = new Set(before.filter((r) => r.state === 'running').map((r) => r.id));
+  return (rows ?? [])
+    .filter((r) => r.state !== 'running' && wasRunning.has(r.id))
+    .map((r) => `${r.label}: ${rowWords(r).doing}.`)
+    .join(' ');
+}
+
 /** A route the panel may go to: a page of this Playout, never another site. */
 export const insidePlayout = (route) => typeof route === 'string' && /^\/(?![/\\])[^\\\s:]*$/.test(route) && !route.split('/').includes('..');

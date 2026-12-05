@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { ago, elapsed, insidePlayout, merge, ordered, rowWords, unseen } from '../../src/web/js/activity-model.js';
+import { ago, announcement, elapsed, insidePlayout, merge, ordered, rowWords, unseen } from '../../src/web/js/activity-model.js';
 
 const read = (file) => readFileSync(new URL(`../../src/web/${file}`, import.meta.url), 'utf8');
 const NOW = Date.parse('2026-12-05T12:00:00Z');
@@ -76,5 +76,42 @@ test('a concept tab, an Ask change, autopilot, Make it work, refactor research a
   const css = read('css/concepts.css') + read('css/autopilot.css');
   assert.doesNotMatch(css, /content: "working…"/);
   assert.doesNotMatch(css, /\.ap-spin/);
-  assert.match(read('css/app.css'), /\.wk-spin \{/);
+  assert.match(read('css/app.css'), /^\.wk-spin[,\s{]/m);
+});
+
+test('a job that ends while I am on a page is said aloud once, by name and outcome; the list a page opens with is not', () => {
+  const before = [row('a', 'running', 3, null, { label: 'Drawing concepts' }), row('b', 'running', 2, null, { label: 'Researching the refactor' }), row('c', 'done', 9, 5)];
+  const after = [row('b', 'running', 2, null, { label: 'Researching the refactor' }), row('a', 'failed', 3, 0, { label: 'Drawing concepts', error: 'not signed in' }), row('c', 'done', 9, 5)];
+  assert.equal(announcement(before, after), 'Drawing concepts: Failed: not signed in.');
+  assert.equal(announcement(after, after), '');
+  assert.equal(announcement(undefined, after), '', 'what a page opens with is not news');
+  assert.equal(announcement(before, [...after, row('d', 'done', 1, 0, { label: 'Building SS-1' })]), 'Drawing concepts: Failed: not signed in.', 'a job never seen running is not said');
+  const panel = read('js/activity.js');
+  assert.match(panel, /role: 'status', 'aria-live': 'polite'/, 'one polite live region');
+  assert.match(panel, /announcement\(/);
+});
+
+test('the panel is a labelled dialog that takes the focus, so the keyboard can reach its rows; Escape closes it', () => {
+  const panel = read('js/activity.js');
+  assert.match(panel, /setAttribute\('aria-label', 'Agent activity'\)/, 'the dialog has a name');
+  assert.match(panel, /h\('div\.act', \{ attrs: \{ tabindex: '-1'/, 'the panel itself takes the focus, whatever rows it has');
+  assert.match(read('js/ui.js'), /e\.key === 'Escape'[^\n]*close\(\)/);
+});
+
+test('on a phone the sheet is the screen\'s width, however narrow', () => {
+  assert.match(read('css/activity.css'), /@media \(max-width: 640px\)[\s\S]*\.pop\.act-pop \{[\s\S]*min-width: 0 !important/);
+});
+
+test('builds, reviews and backlog markers that show work under way use the one working sign', () => {
+  const app = read('css/app.css');
+  const shared = /([^{}]*)\{[^{}]*animation: spin \.8s linear infinite; \}\n\/\* end of the working sign \*\//.exec(app);
+  assert.ok(shared, 'one rule says how the working sign looks');
+  for (const marker of ['.wk-spin', '.job-dot', '.mk[data-s="running"]', '.bl-g[data-s="inflight"]', '.bl-progress li.running i', '.bl-state[data-s="building"] i']) {
+    assert.ok(shared[1].includes(marker), `${marker} takes the working sign`);
+  }
+  const backlog = read('css/backlog.css');
+  assert.doesNotMatch(app + backlog, /animation: breathe/, 'no running marker breathes any more');
+  assert.doesNotMatch(backlog, /animation: spin/, 'the backlog has no spinner of its own');
+  assert.doesNotMatch(backlog, /bl-blink/);
+  assert.match(read('js/backlog/list.js'), /h\('span\.tag\.ink', spinner\(\), 'in flight'\)/);
 });

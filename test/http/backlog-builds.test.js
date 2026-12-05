@@ -407,3 +407,23 @@ test('PL-096: a phone build whose checks fail is not offered for merge', async (
   assert.equal(refused.json.reason, 'not-ready');
   assert.equal(git(dir, 'log', '--format=%s', 'main'), 'start');
 });
+
+test('Agent activity lists a build from the phone, live, with its item and the project page (PL-216)', async (t) => {
+  const { dir, server, p, phone } = await setUp(t);
+  const home = listen(t, server);
+  await home.opened;
+  const started = await phone('POST', `/api/projects/${p}/backlog/SS-001/build`, { confirm: true });
+  assert.equal(started.status, 200, started.text);
+  const id = `backlog-build-${started.json.id}`;
+  await until(phone, started.json.id, (b) => b.state !== 'running');
+  const row = (await call(server, 'GET', '/api/activity')).json.jobs.find((j) => j.id === id);
+  assert.ok(row, 'the build is in the list');
+  assert.deepEqual({ label: row.label, kind: row.kind, state: row.state, project: row.project, open: row.open }, { label: 'Building SS-001: Tiny change', kind: 'backlog-build', state: 'done', project: p, open: `/p/${p}` });
+  const told = (state) => home.until((events) => events.find((e) => e.event === 'activity' && e.data.job?.id === id && e.data.job.state === state), `the build ${state}`);
+  assert.equal((await told('running')).data.job.label, 'Building SS-001: Tiny change', 'it was told while it ran');
+  await told('done');
+  const late = listen(t, server);
+  const first = await late.until((events) => events.find((e) => e.event === 'activity'), 'the list');
+  assert.ok(first.data.jobs.some((j) => j.id === id), 'a page that opens later is told of it');
+  assert.ok(!JSON.stringify(first.data).includes(dir), 'no machine path');
+});

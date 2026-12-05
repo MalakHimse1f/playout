@@ -4,7 +4,7 @@
 // that just ended, each with Open (the page where its result shows up) and, for the owner, Stop.
 // The rows come from the event stream every page keeps (state.js `activity`), else from GET /api/activity.
 
-import { insidePlayout, rowWords, unseen } from './activity-model.js';
+import { announcement, insidePlayout, rowWords, unseen } from './activity-model.js';
 import { actions, getState, select } from './state.js';
 import { h, icon, popover, spinner, toast } from './ui.js';
 
@@ -35,6 +35,17 @@ function markSeen() {
   painters.forEach((paint) => paint());
 }
 
+/** One polite live region for the page: a job that ends is said once, whichever top bar is on the page. */
+let spoken; // the rows last heard
+let voice = null;
+function sayEndings(rows) {
+  const words = announcement(spoken, rows);
+  spoken = rows;
+  if (!words) return;
+  voice ??= document.body.appendChild(h('div.sr', { attrs: { role: 'status', 'aria-live': 'polite' } }));
+  voice.textContent = words;
+}
+
 const inside = (me) => Boolean(me && (me.owner !== false || me.name));
 
 /** The activity button. Keeps itself up to date while it is on the page. */
@@ -51,6 +62,7 @@ export function activityButton(cleanups) {
     if (btn.hidden) return;
     if (activity === undefined && !asked) { asked = true; actions.loadActivity(); }
     const rows = activity ?? [];
+    if (activity && spoken !== activity) sayEndings(activity);
     const running = rows.filter((r) => r.state === 'running').length;
     const fresh = unseen(rows, seen()).length;
     if (spinning !== Boolean(running)) { // the spinner is put in once, so it keeps turning while the count changes
@@ -121,13 +133,14 @@ function rowView(close) {
 
 /** Opens the panel under the button. It follows the jobs while it is open. */
 export function openActivity(anchor) {
-  return popover(anchor, (close) => {
+  const pop = popover(anchor, (close) => {
     const views = new Map(); // job id → rowView
     const working = h('div.act-h', 'Working');
     const ended = h('div.act-h', 'Recently');
     const empty = h('p.act-empty', 'No agents are working.');
     const list = h('div.act-list');
-    const box = h('div.act', { attrs: { 'aria-label': 'Agent activity' } },
+    // The panel itself takes the focus as it opens, so Tab goes on to its rows whatever they hold.
+    const box = h('div.act', { attrs: { tabindex: '-1', 'aria-label': 'Agent activity' } },
       h('div.pop-h', h('b', 'Agent activity'), 'What agents are doing in this Playout, and what they just finished.'), list);
     const paint = () => {
       const rows = getState().activity ?? [];
@@ -157,4 +170,6 @@ export function openActivity(anchor) {
     const stopFollowing = () => { unsubscribe(); clearInterval(timer); };
     return box;
   }, { cls: 'act-pop', minWidth: 340 });
+  pop?.el.setAttribute('aria-label', 'Agent activity');
+  return pop;
 }

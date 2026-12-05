@@ -4,6 +4,7 @@
 //   describeJob(spec)          the label in plain words and the page its result shows up on, when a job starts.
 //                              Every kind of job is named in KINDS; a kind that is not cannot start.
 //   activityRow(job, owner)    one job as the panel shows it
+//   buildRow(view, owner)      a build of a backlog item from the phone (backlog-builds.js), which runs outside jobs.js
 //   activityList(jobs, owner)  running jobs first, then the jobs that ended in the last hour, at most RECENT of them
 //   activityFeed(send)         tells every page when a job starts, moves on to a new step, or ends
 
@@ -77,10 +78,15 @@ export function describeJob(job) {
 // A stage saying which agent it runs on ("claude opus high") is not a step.
 const ROUTE_LINE = /^[a-z][\w-]*(?: \S+)?(?: (?:low|medium|high|max|xhigh|minimal))?$/;
 
-/** What the job is doing now: its last status line in plain words, else the label. */
+/**
+ * What the job is doing now: its last status line in plain words. Before an agent's first line, the agent it is
+ * waiting on ("Working with claude opus high"), so the first step never reads Starting all through. Null when
+ * nothing has happened yet.
+ */
 function stepOf(job) {
   for (let i = job.events.length - 1; i >= 0; i--) {
     const e = job.events[i];
+    if (e.type === 'stage-start' && e.text) return `Working with ${String(e.text).trim()}`.slice(0, STEP_LIMIT);
     if (e.type !== 'status' || !e.text) continue;
     const line = String(e.text).split('\n').map((l) => l.trim()).filter(Boolean).at(-1) ?? '';
     if (line && !ROUTE_LINE.test(line)) return line.slice(0, STEP_LIMIT);
@@ -124,14 +130,43 @@ export function activityRow(job, owner) {
   };
 }
 
-/** Running jobs first, oldest first; then those that ended in the last hour, newest first, at most RECENT. */
-export function activityList(jobs, owner, now = Date.now()) {
-  const running = jobs.filter((j) => j.state === 'running').sort((a, b) => a.started.localeCompare(b.started));
-  const ended = jobs
-    .filter((j) => j.state !== 'running' && j.ended && now - Date.parse(j.ended) <= RECENT_MS)
-    .sort((a, b) => b.ended.localeCompare(a.ended))
+/**
+ * A build of a backlog item asked for from the phone (PL-054) as the panel shows it. It runs outside jobs.js, so its
+ * id is its own; it is stopped from the phone with the access key, so the panel offers no Stop. `view` is what
+ * backlog-builds.js tells, with no machine path in it.
+ */
+export function buildRow(view, owner, projectName) {
+  const running = view.state === 'running';
+  const last = view.agents?.[0]?.lastActivity;
+  return {
+    id: `backlog-build-${view.id}`,
+    label: `Building ${view.item}: ${view.title}`.slice(0, 120),
+    project: view.project ?? null,
+    ...(projectName ? { projectName } : {}),
+    feature: null,
+    kind: 'backlog-build',
+    state: view.state,
+    ...(running && view.stopping ? { stopping: true } : {}),
+    step: running ? (view.stopping ? 'Stopping' : last ? String(last).slice(0, STEP_LIMIT) : null) : null,
+    started: view.started,
+    ...(view.ended ? { ended: view.ended } : {}),
+    ...(view.state === 'failed' && view.note ? { error: String(view.note).slice(0, STEP_LIMIT) } : {}),
+    open: insidePlayout(`/p/${enc(view.project ?? '')}`) ? `/p/${enc(view.project)}` : '/',
+  };
+}
+
+/**
+ * Running jobs first, oldest first; then those that ended in the last hour, newest first, at most RECENT. `extra` are
+ * rows of work that runs outside jobs.js (buildRow), ordered with the rest.
+ */
+export function activityList(jobs, owner, now = Date.now(), extra = []) {
+  const all = [...jobs.map((job) => [job, () => activityRow(job, owner)]), ...extra.map((row) => [row, () => row])];
+  const running = all.filter(([x]) => x.state === 'running').sort(([a], [b]) => a.started.localeCompare(b.started));
+  const ended = all
+    .filter(([x]) => x.state !== 'running' && x.ended && now - Date.parse(x.ended) <= RECENT_MS)
+    .sort(([a], [b]) => b.ended.localeCompare(a.ended))
     .slice(0, RECENT);
-  return [...running, ...ended].map((j) => activityRow(j, owner));
+  return [...running, ...ended].map(([, row]) => row());
 }
 
 /**

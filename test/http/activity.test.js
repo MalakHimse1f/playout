@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { activityFeed, describeJob, insidePlayout, KINDS } from '../../src/server/activity.js';
+import { activityFeed, activityList, activityRow, buildRow, describeJob, insidePlayout, KINDS } from '../../src/server/activity.js';
 import { reply } from '../server/helpers.js';
 import { VISITOR_ADDRESS, call, finished, ground, join, listen, world } from './helpers.test.js';
 
@@ -89,7 +89,7 @@ test('a visitor sees the jobs without Stop and without the machine\'s folders', 
   const { id } = (await post(server, `${base}/run`, { stage: 'ground' })).json.job;
   const cookie = await join(server);
   const visitor = { remote: VISITOR_ADDRESS, cookie };
-  const row = await until(async () => (await call(server, 'GET', '/api/activity', visitor)).json.jobs.find((j) => j.id === id && j.step), 'the step');
+  const row = await until(async () => (await call(server, 'GET', '/api/activity', visitor)).json.jobs.find((j) => j.id === id && j.step?.includes('PROJECT.md')), 'the step');
   assert.equal(row.stoppable, undefined, 'no Stop for a visitor');
   assert.ok(!row.step.includes(dir), row.step);
   assert.match(row.step, /PROJECT\.md/);
@@ -153,4 +153,31 @@ test('the activity feed tells a start, a stop and an end at once, and a running 
   await new Promise((resolve) => setTimeout(resolve, 80));
   assert.equal(sent.length, 4);
   feed.close();
+});
+
+test('the first step says the agent at work, not Starting; a newer stage says its own agent', () => {
+  const job = (events) => ({ id: 'j', kind: 'run', stage: 'research', state: 'running', started: new Date().toISOString(), project: 'a', feature: 'b', events });
+  assert.equal(activityRow(job([{ type: 'stage-start', stage: 'research', text: 'claude opus high' }]), true).step, 'Working with claude opus high');
+  assert.equal(activityRow(job([{ type: 'status', text: 'Reading the brief' }, { type: 'stage-end', stage: 'ground' }, { type: 'stage-start', stage: 'research', text: 'codex gpt-5 medium' }]), true).step, 'Working with codex gpt-5 medium');
+  assert.equal(activityRow(job([{ type: 'stage-start', stage: 'research', text: 'claude' }, { type: 'status', text: 'claude opus high' }, { type: 'status', text: 'Reading reviews' }]), true).step, 'Reading reviews');
+  assert.equal(activityRow(job([]), true).step, null, 'nothing has happened yet: the panel says Starting');
+});
+
+test('a build of a backlog item from the phone is a row too: its item, the project page, no Stop and no machine path', () => {
+  const view = {
+    id: '20261205120000-1', project: 'pennywise', repo: 'app', item: 'SS-001', title: 'Tiny change', state: 'running',
+    branch: 'playout/ss-001-20261205120000', started: '2026-12-05T12:00:00.000Z', status: 'In progress',
+    agents: [{ name: 'builder', provider: 'claude', state: 'running', lastActivity: 'Committed SS-001.txt', at: '2026-12-05T12:01:00.000Z' }],
+  };
+  assert.deepEqual(buildRow(view, true, 'Pennywise'), {
+    id: 'backlog-build-20261205120000-1', label: 'Building SS-001: Tiny change', project: 'pennywise', projectName: 'Pennywise', feature: null,
+    kind: 'backlog-build', state: 'running', step: 'Committed SS-001.txt', started: view.started, open: '/p/pennywise',
+  });
+  const failed = buildRow({ ...view, state: 'failed', ended: '2026-12-05T12:05:00.000Z', note: 'The agent did not finish: not signed in.' }, false);
+  assert.equal(failed.step, null);
+  assert.equal(failed.error, 'The agent did not finish: not signed in.');
+  assert.equal(failed.stoppable, undefined);
+  assert.equal(buildRow({ ...view, stopping: true }, true).step, 'Stopping');
+  const list = activityList([], true, Date.parse('2026-12-05T12:30:00Z'), [failed, buildRow({ ...view, state: 'done', ended: '2026-12-05T09:00:00.000Z' }, true)]);
+  assert.deepEqual(list.map((r) => r.state), ['failed'], 'an hour after it ended a build is gone');
 });

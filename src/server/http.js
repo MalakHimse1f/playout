@@ -22,7 +22,7 @@ import { discardSpace, discardView, markSpace, mergeSpace, onSpace, openSpace, r
 import { overlapProblem, settingsFolderProblem, workspace } from './folders.js';
 import { folderProblems } from '../core/folders.js';
 import { deviceKitsFor, projectKitPins, kitOwner, libraryKitOptions, listKits, readKitRevision, resolveKit, kitMetadata, reviewKit, storeRevision, trialKit } from './component-kits.js';
-import { activityFeed, activityList, activityRow, describeJob } from './activity.js';
+import { activityFeed, activityList, activityRow, buildRow, describeJob } from './activity.js';
 import { Busy, createJobs } from './jobs.js';
 import { COMMENT_CHARS, THREAD_TURNS, agentFailed, checkAgent, closeThread, helpAgentIn, loosens, openThread, readHelpAgent, replyInThread, runKitFeedback, threadsFor, withAgent, writeHelpAgent } from './assist.js';
 import { kitRequest, runKitProposal } from './kit-proposal.js';
@@ -1028,6 +1028,25 @@ function createApp({ share, deps }) {
   // Every page hears of every agent job in a few words, for the activity panel (PL-216).
   const feed = activityFeed((job) => hub.sendEach('activity', (stream) => ({ job: activityRow(job, stream.res.forOwner) })));
   const jobs = createJobs({ publish: (job, event) => hub.send('job', event, { project: job.project, feature: job.feature }), changed: (job) => feed.changed(job) });
+  // Builds of backlog items from the phone run outside jobs.js (backlog-builds.js). Each is kept here as last told, one
+  // object per build that the feed reads when it tells, so the panel lists them with every other job.
+  const phoneBuilds = new Map(); // run id → its view
+  const nameOf = (p) => { try { return p ? projectOf(projectDirOf(p)).name : undefined; } catch { return undefined; } };
+  const buildFeed = activityFeed((view) => {
+    const name = nameOf(view.project);
+    hub.sendEach('activity', (stream) => ({ job: buildRow(view, stream.res.forOwner, name) }));
+  });
+  const heardBuild = (view) => {
+    const held = phoneBuilds.get(view.id) ?? {};
+    for (const key of Object.keys(held)) delete held[key];
+    phoneBuilds.set(view.id, Object.assign(held, view));
+    buildFeed.changed(held);
+  };
+  /** Every agent job in this Playout, the phone's builds among them, as the person sees the panel. */
+  const activityOf = (owner, now = Date.now()) => {
+    for (const [id, view] of phoneBuilds) if (view.ended && now - Date.parse(view.ended) > 60 * 60 * 1000) phoneBuilds.delete(id);
+    return activityList(jobs.all(), owner, now, [...phoneBuilds.values()].map((view) => buildRow(view, owner, nameOf(view.project))));
+  };
   const allowanceReviews = new Map();
   const versions = new Map(); // feature → fingerprint of the record last announced
   let port = 0;
@@ -1965,12 +1984,12 @@ function createApp({ share, deps }) {
 
     /** Every agent job in this Playout: running first, then the last ones that ended (PL-216). */
     activity({ person }) {
-      return { jobs: activityList(jobs.all(), person.role === 'owner') };
+      return { jobs: activityOf(person.role === 'owner') };
     },
 
     events({ person, query, res }) {
       const about = { project: query.get('project') || undefined, feature: query.get('feature') || undefined };
-      hub.add(res, person, about, runningOf(about), activityList(jobs.all(), person.role === 'owner'));
+      hub.add(res, person, about, runningOf(about), activityOf(person.role === 'owner'));
     },
 
     appFile({ rest, root, res }) {
@@ -2013,7 +2032,10 @@ function createApp({ share, deps }) {
     announce,
     fingerprint,
     /** One event on the stream. `about` as the hub takes it: { project, feature?, wide? }, or nothing for everyone. */
-    tell: (event, data, about) => hub.send(event, data, about),
+    tell: (event, data, about) => {
+      hub.send(event, data, about);
+      if (event === 'backlog-build') heardBuild(data); // the activity panel lists these too (PL-216)
+    },
     sendJson,
     sendDownload,
     chosenAgent,
@@ -2185,6 +2207,7 @@ function createApp({ share, deps }) {
       await Promise.all(packages.map((pkg) => pkg.stopMonitors?.(packageHelpers))); // a build puts its item back first
       await jobs.close();
       feed.close();
+      buildFeed.close();
       hub.close();
     },
   };
