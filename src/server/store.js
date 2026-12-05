@@ -8,7 +8,7 @@ import path from 'node:path';
 import { canReadCode } from '../core/discovery.js';
 import { labelOf, storedFolders } from '../core/folders.js';
 import { TEMPLATE_PATH } from '../core/validate.js';
-import { declarationsOf, decisionAuthority, parseDecision } from '../core/backlog.js';
+import { answerDecision, declarationsOf, decisionAuthority, hasConflictMarkers, parseDecision, reopenDecision } from '../core/backlog.js';
 import { OWN, recordShapeProblem, upgradeOwn } from '../core/record.js';
 import { commitSettings, historicalAllowance, prepareSettingsWrite, recoverSettings, settingsRevision } from './settings-log.js';
 import { shippedKit } from './component-kits.js';
@@ -722,6 +722,102 @@ function withBacklogAnswers(dir, given) {
   return { ...record, choices };
 }
 
+// ---------- the read-only D-NN view of a decision a feature answers ----------
+
+// One line of text Playout generates: no line breaks, and a comma for an em dash, which the repositories' checkers
+// refuse. Never applied to a person's words (an answer, a note).
+const viewLine = (text) => String(text ?? '').replace(/\s*\u2014\s*/g, ', ').replace(/\s+/g, ' ').trim();
+
+/**
+ * The D-NN file Playout makes for a feature decision it answers (link authority "record", section 8) when there is
+ * none yet: marked `Authority: record`, Open, its options lettered A, B, ... in the record's order. decisionView
+ * then writes the answer into it like into any other view.
+ */
+export function newDecisionView(record, decision, name) {
+  const options = [...(decision.options ?? []), ...(record.extra?.options?.[decision.id] ?? [])].filter((o) => o.id !== OWN).slice(0, 26);
+  const letter = (i) => String.fromCharCode(65 + i);
+  const proposed = options.findIndex((o) => o.id === decision.proposed);
+  const title = viewLine(decision.title) || decision.id;
+  return [
+    `# ${name}: ${title}`, '', 'Authority: record', 'Status: Open', '',
+    '## Question', [viewLine(`${decision.given ?? ''} ${decision.when ?? ''}`) || title, viewLine(decision.why)].filter(Boolean).join('\n\n'), '',
+    '## Options', ...options.map((o, i) => `- ${letter(i)}: ${[viewLine(o.name), viewLine(o.then)].filter(Boolean).join('. ') || o.id}`), '',
+    proposed >= 0 ? `Recommendation: ${[letter(proposed), viewLine(decision.reason)].filter(Boolean).join('. ')}` : 'Recommendation: none', '',
+    '## Answer', '',
+  ].join('\n');
+}
+
+/**
+ * A view's text with the record's answer: only its Status line and its Answer change (section 3), every other line
+ * is kept as written. The letter is the one the link's `options` map gives the chosen option, else the one file
+ * option whose text is the option's name (alone or followed by a period). A note goes in only where the backlog
+ * takes custom answers, exactly as written. An answer the file cannot hold (no letter found, own words where the
+ * backlog takes none) leaves it Open: the item keeps waiting rather than show a guessed answer.
+ */
+export function decisionView(text, record, decision, link, { customAnswers = false } = {}) {
+  const open = reopenDecision(text);
+  const choice = record.choices?.[decision.id];
+  if (!choice || choice.from) return open;
+  const date = new Date(Number.isNaN(Date.parse(choice.at)) ? Date.now() : choice.at).toLocaleDateString('sv');
+  let answer;
+  if (choice.option === OWN) answer = { choice: 'Other', own: record.own?.[decision.id]?.text };
+  else {
+    const letters = parseDecision(open).options;
+    const mapped = Object.entries(link.options ?? {}).find(([l, id]) => id === choice.option && letters.some((o) => o.letter === l))?.[0];
+    const option = [...(decision.options ?? []), ...(record.extra?.options?.[decision.id] ?? [])].find((o) => o.id === choice.option);
+    const names = [option?.name, viewLine(option?.name)].filter(Boolean);
+    const named = letters.filter((o) => names.some((n) => o.text.trim() === n || o.text.startsWith(`${n}.`)));
+    const letter = mapped ?? (named.length === 1 ? named[0].letter : null);
+    if (!letter) return open;
+    answer = { choice: letter, note: customAnswers ? choice.note || undefined : undefined };
+  }
+  try { return answerDecision(open, { ...answer, date }, { customAnswers }); } catch { return open; }
+}
+
+/** Every decision-level link to a D-NN in the project, from each feature's record as saved, with `record`'s own. */
+function projectDecisionLinks(dir, record) {
+  const links = decisionLinks(record.id, record);
+  for (const { id } of listFeatures(dir)) {
+    if (id === record.id) continue;
+    try { links.push(...decisionLinks(id, readJson(path.join(featureDir(dir, id), 'record.json'), null))); } catch { /* an unreadable record is shown where it is */ }
+  }
+  return links;
+}
+
+/**
+ * Brings each D-NN view this record answers up to date. Runs under the project's write lock right after
+ * record.json is written, from every save. Writes only a file that is not there yet or is marked
+ * `Authority: record`, linked from this one decision in the whole project, inside an item folder that exists: a file
+ * the backlog answers, or one two decisions link, is never written. The item's Status cell is left as it is (section 4:
+ * any client may finish it). A view that cannot be written now does not fail the save; the next save writes it, and
+ * Decide shows the file as it is meanwhile.
+ */
+function writeDecisionViews(dir, record) {
+  const ours = decisionLinks(record.id, record).filter((l) => l.authority === 'record' && /^[A-Z][A-Z0-9]*-\d+$/.test(l.item ?? '') && /^D-\d{2,}$/.test(l.file));
+  if (!ours.length) return;
+  let project, links;
+  try { project = readProject(dir); links = projectDecisionLinks(dir, record); } catch { return; }
+  for (const l of ours) {
+    try {
+      const folder = backlogFolder(project, l.repo);
+      const item = path.join(folder.dir, 'work', l.item);
+      if (!fs.statSync(item, { throwIfNoEntry: false })?.isDirectory()) continue;
+      const file = path.join(item, 'decisions', `${l.file}.md`);
+      const now = readText(file);
+      if (now !== null && hasConflictMarkers(now)) continue;
+      // The file is Playout's only while it is marked as its view (or not there yet) and this is its one link.
+      const same = links.filter((x) => x.repo === l.repo && x.item === l.item && x.file === l.file);
+      if (decisionAuthority({ text: now ?? 'Authority: record\n' }, same).conflict) continue;
+      const decision = record.stage.decisions.decisions.find((d) => d.id === l.decision);
+      const { customAnswers } = declarationsOf(readText(path.join(folder.dir, 'BACKLOG.md')) ?? '');
+      const text = decisionView(now ?? newDecisionView(record, decision, l.file), record, decision, l, { customAnswers });
+      writeFileAtomic(file, text);
+      // Playout's own write: Decide does not tell it as a change made outside (repository.js, `own`).
+      ownRecords.set(path.resolve(file), digest(text));
+    } catch { /* ponytail: silent; show a note in Decide if a view that will not write ever matters */ }
+  }
+}
+
 export function readRecord(dir, id) {
   recoverSettings(dir);
   recoverTransactions(dir);
@@ -760,6 +856,7 @@ export function saveRecord(dir, given, logEntry, { base = recordRevision(given) 
     writeFileAtomic(path.join(folder, 'record.json'), text);
     const lines = [logEntry].flat().filter(Boolean).map((entry) => `${JSON.stringify(clean(entry))}\n`);
     if (lines.length) appendChecked(path.join(folder, 'log.jsonl'), lines.join(''));
+    writeDecisionViews(dir, record);
   });
   return withRevision(withBacklogAnswers(dir, record), text);
 }
@@ -1001,6 +1098,7 @@ function commitTransactionLocked(dir, { files = [], featureRecord = null, audit 
   recoverTransactions(dir, afterFiles);
   for (const [rel, content] of stagedFiles) assertWritten(dotRelativeSafe(dir, rel), content);
   const written = featureRecord && stagedFiles.find(([rel]) => rel === `features/${featureRecord.id}/record.json`)[1];
+  if (written) writeDecisionViews(dir, JSON.parse(written));
   return { id: auditEntry?.id ?? null, audit: auditEntry, ...(written ? { record: withRevision(withBacklogAnswers(dir, JSON.parse(written)), written) } : {}) };
 }
 

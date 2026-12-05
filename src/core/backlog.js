@@ -557,6 +557,27 @@ export function answerDecision(text, answer, { customAnswers = false } = {}) {
   return text.slice(0, statusLine.start) + 'Status: Decided' + text.slice(statusLine.end, headingEnd) + body + text.slice(bodyEnd);
 }
 
+/**
+ * The decision Open again: `Status: Open` and an `## Answer` body holding only the lines the format does not name.
+ * Touches nothing else (section 3). For a view Playout writes when the feature's answer changes or is taken back.
+ */
+export function reopenDecision(text) {
+  const parsed = parseDecision(text);
+  if (parsed.outcome === 'invalid') refuse(`This decision cannot be changed: ${parsed.problems.join('; ')}.`, { reason: 'invalid' });
+  const lines = linesOf(text);
+  const sections = sectionsOf(lines);
+  const section = sections.find((s) => s.heading === 'Answer');
+  const statusLine = lines.find((l, i) => /^Status: /.test(l.text) && i < sections[0].line);
+  const eol = lines[section.line].eol || statusLine.eol || '\n';
+  const following = section.to < lines.length;
+  const kept = parsed.answer.unknown;
+  let body = (kept.length ? eol + kept.join(eol) + eol : '') + (following ? eol : '');
+  const headingEnd = lines[section.line].end + lines[section.line].eol.length;
+  const bodyEnd = following ? lines[section.to].start : text.length;
+  if (body && !lines[section.line].eol) body = eol + body;
+  return text.slice(0, statusLine.start) + 'Status: Open' + text.slice(statusLine.end, headingEnd) + body + text.slice(bodyEnd);
+}
+
 /** The two places a linked decision can be answered (section 7): its D-NN file, or the feature's record. */
 export const AUTHORITIES = ['backlog', 'record'];
 

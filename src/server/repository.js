@@ -16,7 +16,7 @@ import {
 import { PROJECT_GITATTRIBUTES, PROJECT_GITIGNORE, classifyProjectFile } from '../core/project-files.js';
 import { registerCliCommand, unregisterCliCommand } from './cli.js';
 import { registerHttpPackage, unregisterHttpPackage, STALE_MESSAGE } from './http.js';
-import { StoreError, backlogFolder, decisionLinks, listFeatures, readProject, readRecord, readText, recordRevision, saveRecord, withProjectLock, writeFileAtomic } from './store.js';
+import { StoreError, backlogFolder, decisionLinks, listFeatures, ownRevision, readProject, readRecord, readText, recordRevision, saveRecord, withProjectLock, writeFileAtomic } from './store.js';
 
 export { backlogFolder };
 import { recordFingerprint } from '../core/record.js';
@@ -90,7 +90,8 @@ function readDecisions(folder, id, customAnswers = customAnswersOf(folder)) {
     const file = readRevised(path.join(dir, name));
     const parsed = parseDecision(file.text, name, { customAnswers });
     if (!decisionNumber(name)) parsed.problems.push(`${name} is not named D-NN.md`);
-    return { name, revision: file.revision, text: file.text, ...parsed };
+    // `own`: this revision is the view Playout wrote for a feature that answers it (store.js, writeDecisionViews).
+    return { name, revision: file.revision, text: file.text, ...parsed, own: ownRevision(path.join(dir, name)) === file.revision };
   });
   // Two files that say the same D-NN: neither is taken for the real one.
   for (const d of list) {

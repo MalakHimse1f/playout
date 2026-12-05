@@ -79,10 +79,14 @@ test('Decide answers a linked D-NN by its revision, keeps the answer over an out
         await L.refresh();
         const record2 = { text: host.querySelector('.dc-lcard').textContent, enabled: host.querySelectorAll('.dc-lopt:not(:disabled)').length };
         host.querySelector('.dc-lnote button').click();
+        // Playout rewrote its own view after the feature chose (PL-107): a new revision, but not an outside edit.
+        file.decisions[1] = decision('D-02', 'q1b', { authority: 'record', writable: false, own: true, status: 'Decided', open: false, outcome: 'option', answer: { choice: 'B', decided: '2026-12-05', note: null }, links: file.decisions[1].links });
+        await L.refresh();
+        const view = host.querySelector('.dc-lcard').textContent;
         file.decisions[1] = decision('D-02', 'q2', { conflict: 'it is linked from two features', writable: false });
         await L.refresh();
         const conflict = { text: host.querySelector('.dc-lcard').textContent, enabled: host.querySelectorAll('.dc-lopt:not(:disabled)').length, who: L.inspector(key).map((el) => el.textContent).join(' ') };
-        document.querySelector('output').textContent = JSON.stringify({ targets: linkedTargets(record), outline, afterEdit, sent, saved, first, record2, opened, conflict });
+        document.querySelector('output').textContent = JSON.stringify({ targets: linkedTargets(record), outline, afterEdit, sent, saved, first, record2, view, opened, conflict });
       </script>`,
   });
   const { stdout } = await promisify(execFile)(browser, [
@@ -118,6 +122,8 @@ test('Decide answers a linked D-NN by its revision, keeps the answer over an out
 
   assert.match(result.record2.text, /read-only view\. The answer is written in Playout, in “Show totals”/);
   assert.equal(result.record2.enabled, 0);
+  assert.match(result.view, /Decided 2026-12-05: option B/);
+  assert.doesNotMatch(result.view, /Changed outside Playout/, 'Playout\'s own view of its answer is not an outside edit');
   assert.deepEqual(result.opened, [['totals', 'charts']]);
   assert.match(result.conflict.text, /Conflict\. It is linked from two features/);
   assert.match(result.conflict.who, /No one until the conflict is fixed\./);
