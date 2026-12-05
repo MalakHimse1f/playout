@@ -4,6 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 
 import { exportOutputs, rebuildOutputs, runPipeline } from '../../src/server/pipeline.js';
+import { loadCore } from '../../src/server/prompt.js';
 import { drawPictures, folders, runChecks, wirePictures } from '../../src/server/review.js';
 import { readRecord } from '../../src/server/store.js';
 import { makeFeature } from './helpers.js';
@@ -128,5 +129,18 @@ test('a review whose orders cannot be written again saves its results and says s
     fs.chmodSync(orders, 0o755); // before the fixture is removed
   }
   assert.ok(fs.existsSync(review), 'the results are saved');
+  const saved = JSON.parse(fs.readFileSync(review, 'utf8'));
+  assert.equal(saved.orders.ok, false);
+  assert.match(saved.orders.error, /^EACCES/, 'the results say why');
   assert.ok(feature.events.some((e) => e.type === 'note' && /orders were not written again: /.test(e.text)));
+
+  await runChecks(feature.open());
+  assert.equal(JSON.parse(fs.readFileSync(review, 'utf8')).orders, undefined, 'written again: no warning kept');
+});
+
+test('a bug rendering an order still fails the review (PL-115)', async (t) => {
+  const feature = await makeFeature(t, { over: { review: { agent: false, rounds: 0 } } });
+  assert.equal((await runPipeline(feature.ctx, { auto: true })).ok, true);
+  const core = { ...(await loadCore()), renderOrder: () => { throw new TypeError('order is undefined'); } };
+  await assert.rejects(runChecks(feature.open({ deps: { ...feature.deps, core } })), /order is undefined/);
 });

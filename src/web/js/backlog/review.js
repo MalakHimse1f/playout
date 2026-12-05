@@ -209,6 +209,11 @@ function specBlock(ctx) {
     roundsBlock(vs, vctx, { onStop: ctx.stop }));
 }
 
+/** The review redrew the pictures and could not write the exported orders again: they link the earlier ones (PL-115). */
+export function ordersWarning(rv) {
+  return rv.orders && !rv.orders.ok ? h('p.bl-warn', h('b', 'The orders were not written again. '), `${rv.orders.error}. Export again to update them.`) : null;
+}
+
 export function reviewPage(model, ctx) {
   const rv = ctx.files.review;
   const record = ctx.s.view.record;
@@ -247,6 +252,7 @@ export function reviewPage(model, ctx) {
     top,
     reviewing ? runningBlock(ctx) : null,
     stale(rv, record) ? h('p.bl-warn', h('b', 'Built again since this review. '), 'Run it again to measure what is there now.') : null,
+    ordersWarning(rv),
     specBlock(ctx),
     h('div.bl-tiles',
       tile('Scenarios met', `${metOrAccepted} of ${vs.items.length}`, vs.needs.length ? `${vs.needs.length} need you` : vs.counts.none ? `${vs.counts.none} not checked` : 'none missed', vs.needs.length > 0),
