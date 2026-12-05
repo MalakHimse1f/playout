@@ -2,6 +2,7 @@
 // worker per concept draw them at the same time. A fake agent stands in for every call.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -190,4 +191,23 @@ test('a new run that stops or fails before drawing keeps the last run\'s concept
   const run = readAutopilot(dir, id);
   assert.equal(run.state, 'failed');
   assert.deepEqual(run.concepts.map((c) => c.name), ['Runway'], 'the last concepts are still there');
+});
+
+
+test('PL-205: a screens folder that turns into a link to outside is never drawn into; the outside folder is unchanged', async (t) => {
+  const outside = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'pl205-outside-'));
+  t.after(() => fs.rmSync(outside, { recursive: true, force: true }));
+  let folder;
+  const draw = () => { // the link appears while the worker draws
+    fs.mkdirSync(path.join(folder, 'concepts', '1'), { recursive: true });
+    fs.symlinkSync(outside, path.join(folder, 'concepts', '1', 'screens'));
+    return reply(drawing);
+  };
+  const { ctx, dir, id } = await conceptFeature(t, { scout, concepts: decided([concept('Runway', 'Paycheck runway')]), draw });
+  folder = autopilotDir(dir, id);
+  const result = await runAutopilot(ctx);
+  assert.equal(result.ok, false);
+  assert.deepEqual(fs.readdirSync(outside), [], 'nothing was written outside the concept folder');
+  assert.match(readAutopilot(dir, id).steps.find((s) => s.id === 'draw-1').label, /could not be saved: Playout does not write in concepts\/1\/screens/);
+  assert.equal(fs.existsSync(path.join(folder, 'concepts', '1', 'concept.json')), false);
 });

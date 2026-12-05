@@ -10,7 +10,7 @@ import { conceptOf } from '../core/concept.js';
 import { deviceSize } from './autopilot.js';
 import { block, guide, steering } from './prompt.js';
 import { askForShape, emit, now, recordRun, routeFor, summary, useCore } from './stage.js';
-import { writeFileAtomic } from './store.js';
+import { writeFileAtomic, writeTarget } from './store.js';
 
 export const APP_FILE = 'app/index.html';
 
@@ -20,13 +20,8 @@ export const APP_FILE = 'app/index.html';
  */
 export function appTarget(folder) {
   try {
-    const real = fs.realpathSync(folder);
-    if (real !== path.resolve(folder)) return null; // the folder was read at its real path; a link now stands there
-    const dir = path.join(folder, 'app');
-    let stat = null;
-    try { stat = fs.lstatSync(dir); } catch (error) { if (error.code !== 'ENOENT') throw error; }
-    if (stat && (!stat.isDirectory() || fs.realpathSync(dir) !== path.join(real, 'app'))) return null;
-    return path.join(real, APP_FILE);
+    const target = writeTarget(folder, path.join(folder, APP_FILE));
+    return fs.statSync(path.dirname(target), { throwIfNoEntry: false })?.isDirectory() === false ? null : target;
   } catch { return null; }
 }
 

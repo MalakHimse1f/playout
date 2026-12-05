@@ -2,6 +2,7 @@
 // checks, bumps its revision and keeps the revision before for Undo; other concepts and failed changes stay as they were.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
@@ -105,3 +106,25 @@ test('a change only reaches concepts 1 to 3 inside the autopilot folder, and wri
   assert.deepEqual(fs.readdirSync(path.join(root, '1', 'screens')), ['ledger.html']);
   assert.deepEqual(fs.readdirSync(autopilotDir(dir, id)).sort(), ['concepts']);
 });
+
+test('PL-205: a concept whose screens or previous folder is a link out is refused; the outside folder is unchanged', async (t) => {
+  for (const part of ['screens', 'previous']) {
+    const outside = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'pl205-outside-'));
+    t.after(() => fs.rmSync(outside, { recursive: true, force: true }));
+    fs.writeFileSync(path.join(outside, 'ledger.html'), 'outside');
+    const { ctx, dir, id, root, agent } = await threeConcepts(t, { draw: bigger });
+    if (part === 'screens') fs.cpSync(path.join(root, '1', 'screens'), outside, { recursive: true });
+    fs.rmSync(path.join(root, '1', part), { recursive: true, force: true });
+    fs.symlinkSync(outside, path.join(root, '1', part));
+    const before = fs.readFileSync(path.join(outside, 'ledger.html'), 'utf8');
+    const result = await changeConcept(ctx, { ...planChange(dir, id, '1', 'make the balance today bigger', null), change: 'x' });
+    assert.equal(result.ok, false, part);
+    assert.match(result.error, new RegExp(`^The change did not apply: Playout does not write in concepts/1/${part}: it is a link`));
+    assert.equal(agent.calls.length, 0, 'refused before the agent runs');
+    assert.deepEqual(fs.readdirSync(outside), ['ledger.html']);
+    assert.equal(fs.readFileSync(path.join(outside, 'ledger.html'), 'utf8'), before);
+    if (part === 'previous') assert.equal(undoChange(dir, id, '1'), null, 'Undo does not read or write through the link either');
+  }
+});
+
+

@@ -15,7 +15,7 @@ import { autopilotDir, deviceSize } from './autopilot.js';
 import { inside } from './concepts.js';
 import { block, guide, steering } from './prompt.js';
 import { askForShape, emit, recordRun, routeFor, summary, useCore } from './stage.js';
-import { readJson, writeFileAtomic, writeJson } from './store.js';
+import { readJson, writeFileAtomic, writeJson, writeTarget } from './store.js';
 
 const N = /^[1-3]$/;
 const SCREEN = /^[a-z0-9][a-z0-9-]*$/i;
@@ -54,13 +54,22 @@ export function planChange(projectDir, featureId, n, change, picked) {
   return { n: Number(n), name: found.concept.name, els: affectedElements(change, ids, picked) };
 }
 
-const copyIn = (from, to) => {
-  fs.rmSync(to, { recursive: true, force: true });
-  fs.mkdirSync(to, { recursive: true });
+/** Writes inside one concept's folder only, through no link (PL-205). Throws a StoreError otherwise. */
+const writerFor = (projectDir, featureId, folder) => (file) => writeTarget(autopilotDir(projectDir, featureId), path.join(folder, file));
+const guard = (at) => { for (const dir of ['screens', 'previous']) at(path.join(dir, '-')); };
+
+function writeChange(at, screens, spec, concept) {
+  const folder = path.dirname(at('concept.json'));
+  const previous = at('previous');
+  fs.rmSync(previous, { recursive: true, force: true });
+  fs.mkdirSync(previous);
   for (const name of ['concept.json', 'spec.md', 'screens']) {
-    if (fs.existsSync(path.join(from, name))) fs.cpSync(path.join(from, name), path.join(to, name), { recursive: true });
+    if (fs.existsSync(path.join(folder, name))) fs.cpSync(path.join(folder, name), at(path.join('previous', name)), { recursive: true });
   }
-};
+  for (const [id, html] of screens) writeFileAtomic(at(path.join('screens', `${id}.html`)), html);
+  writeFileAtomic(at('spec.md'), spec);
+  writeJson(at('concept.json'), concept);
+}
 
 /** Runs the change as one agent call. Writes only inside concepts/<n>/, and only when the reply passes the checks. */
 export async function changeConcept(ctx, { n, change, els }) {
@@ -68,8 +77,8 @@ export async function changeConcept(ctx, { n, change, els }) {
   const found = conceptFolder(ctx.projectDir, ctx.featureId, n);
   if (!found) return { ok: false, error: 'The change did not apply: that concept is not there.' };
   const { folder, concept, screens } = found;
-  const screensDir = path.join(folder, 'screens');
-  if (fs.existsSync(screensDir) && !inside(folder, screensDir)) return { ok: false, error: 'The change did not apply: the concept\'s screens folder points outside it.' };
+  const at = writerFor(ctx.projectDir, ctx.featureId, folder);
+  try { guard(at); } catch (refused) { return { ok: false, error: `The change did not apply: ${refused.message}` }; }
   const core = await useCore(ctx);
   const route = routeFor(ctx, 'visual');
   emit(ctx, 'stage-start', 'change', `${route.provider} ${route.model ?? ''} ${route.effort ?? ''}`.trim());
@@ -89,19 +98,19 @@ export async function changeConcept(ctx, { n, change, els }) {
     ].join('\n\n'),
   });
   const stopped = Boolean(ctx.signal?.aborted);
-  const error = stopped ? null : ask.ok ? null : `The change did not apply: ${ask.errors.at(-1) ?? 'no reply'}. ${concept.name} is as it was.`;
+  let error = stopped ? null : ask.ok ? null : `The change did not apply: ${ask.errors.at(-1) ?? 'no reply'}. ${concept.name} is as it was.`;
   if (ask.ok && !stopped) {
-    copyIn(folder, path.join(folder, 'previous'));
-    for (const screen of ask.value.screens) {
-      if (screens.some((s) => s.id === screen.id)) writeFileAtomic(path.join(screensDir, `${screen.id}.html`), screen.html);
+    try {
+      writeChange(at, ask.value.screens.filter((screen) => screens.some((s) => s.id === screen.id)).map((s) => [s.id, s.html]),
+        `${ask.value.spec.trim()}\n`, { ...concept, revision: (Number(concept.revision) || 1) + 1 });
+    } catch (failed) {
+      error = `The change did not apply: ${failed.message} ${concept.name} is as it was.`;
     }
-    writeFileAtomic(path.join(folder, 'spec.md'), `${ask.value.spec.trim()}\n`);
-    writeJson(path.join(folder, 'concept.json'), { ...concept, revision: (Number(concept.revision) || 1) + 1 });
   }
-  const entry = recordRun(ctx, { stage: 'change', started, asks: [ask], ok: ask.ok && !stopped, errors: error ? [error] : [] });
+  const entry = recordRun(ctx, { stage: 'change', started, asks: [ask], ok: !stopped && !error, errors: error ? [error] : [] });
   emit(ctx, 'stage-end', 'change', summary(entry));
   if (stopped) return { ok: false, error: `Stopped. ${concept.name} is as it was.` };
-  if (!ask.ok) return { ok: false, error };
+  if (error) return { ok: false, error };
   return { ok: true, result: { n, revision: (Number(concept.revision) || 1) + 1, els } };
 }
 
@@ -110,7 +119,8 @@ export function undoChange(projectDir, featureId, n) {
   const found = conceptFolder(projectDir, featureId, n);
   if (!found) return null;
   const previous = path.join(found.folder, 'previous');
-  if (!inside(found.folder, previous) || !fs.existsSync(path.join(previous, 'concept.json'))) return null;
+  try { guard(writerFor(projectDir, featureId, found.folder)); } catch { return null; }
+  if (!fs.existsSync(path.join(previous, 'concept.json'))) return null;
   // A file the revision before did not have (a spec.md the change wrote first) goes too.
   for (const name of ['concept.json', 'spec.md', 'screens']) {
     if (name !== 'concept.json') fs.rmSync(path.join(found.folder, name), { recursive: true, force: true });
