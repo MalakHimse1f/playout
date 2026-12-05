@@ -31,8 +31,7 @@ Open work on the Playout web app.
 | [PL-052](work/PL-052/) | Decide on a phone | UI refactor | Open |
 | [PL-053](work/PL-053/) | Layout on a phone | UI refactor | Open |
 | [PL-055](work/PL-055/) | Use Playout from an iPhone at home, away and offline | Enhancement | Open |
-| [PL-099](work/PL-099/) | A refused settings save still writes local folders | Bug | In progress |
-| [PL-100](work/PL-100/) | A desktop settings save drops outside formatting edits | Bug | Open |
+| [PL-100](work/PL-100/) | A desktop settings save drops outside formatting edits | Bug | In progress |
 | [PL-101](work/PL-101/) | Read-only checks flag healthy item files | Bug | In progress |
 | [PL-102](work/PL-102/) | Desktop never shows repository backlog rows or their conflicts | Bug | Open |
 | [PL-103](work/PL-103/) | A row folder without item.md stays writable | Bug | Open |
