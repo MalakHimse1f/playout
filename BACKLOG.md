@@ -33,8 +33,7 @@ Open work on the Playout web app.
 | [PL-053](work/PL-053/) | Layout on a phone | UI refactor | Open |
 | [PL-055](work/PL-055/) | Use Playout from an iPhone at home, away and offline | Enhancement | Open |
 | [PL-068](work/PL-068/) | Wide device column head looks uneven once panned | Bug | In progress |
-| [PL-069](work/PL-069/) | Layout inspector squeezes the canvas at phone width | Bug | In progress |
-| [PL-070](work/PL-070/) | Comment pin bubbles can be hidden under the next page's frames | Bug | Open |
+| [PL-070](work/PL-070/) | Comment pin bubbles can be hidden under the next page's frames | Bug | In progress |
 | [PL-071](work/PL-071/) | Decide toasts and live notes overlap on a phone | Bug | Open |
 | [PL-072](work/PL-072/) | Toasts cover the Ask sheet on a phone | Bug | Open |
 | [PL-073](work/PL-073/) | A second holding gap can be released past | Bug | Open |
