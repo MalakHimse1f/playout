@@ -601,8 +601,14 @@ const digest = (text) => createHash('sha256').update(text).digest('hex');
 /** The revision a record was read at, or undefined for a record not read from its file. */
 export const recordRevision = (record) => record?.[REVISION];
 
+/**
+ * The bytes record.json holds for `record`: every writer serializes through this, so a choice a linked backlog
+ * file answers (withBacklogAnswers) is never written and the revision of what was written is known.
+ */
+export const recordJson = (record) => `${JSON.stringify(withoutBacklogAnswers(record), null, 2)}\n`;
+
 /** The revision record.json has once `record` (cleaned) is saved: the SHA-256 of the bytes a save writes. */
-export const savedRevision = (record) => digest(`${JSON.stringify(record, null, 2)}\n`);
+export const savedRevision = (record) => digest(recordJson(record));
 
 const withRevision = (record, text) => Object.defineProperty(record, REVISION, { value: digest(text), configurable: true });
 
@@ -680,7 +686,7 @@ export function decisionLinks(feature, record) {
 }
 
 /** The record without the choices withBacklogAnswers adds: what is saved. The file stays their only copy (section 8). */
-function withoutBacklogAnswers(record) {
+export function withoutBacklogAnswers(record) {
   const entries = Object.entries(record?.choices ?? {});
   if (!entries.some(([, c]) => c?.from)) return record;
   return { ...record, choices: Object.fromEntries(entries.filter(([, c]) => !c?.from)) };
@@ -747,8 +753,8 @@ export function readRecord(dir, id) {
 export function saveRecord(dir, given, logEntry, { base = recordRevision(given) } = {}) {
   const folder = featureDir(dir, given.id);
   const clean = sanitizer(dir);
-  const record = clean(withoutBacklogAnswers(given));
-  const text = `${JSON.stringify(record, null, 2)}\n`;
+  const record = clean(given);
+  const text = recordJson(record);
   withProjectLock(dir, () => {
     if (base !== undefined) assertRecordRevision(dir, record.id, base);
     writeFileAtomic(path.join(folder, 'record.json'), text);
@@ -955,7 +961,7 @@ function commitTransactionLocked(dir, { files = [], featureRecord = null, audit 
     const { id, record, logEntry, base = recordRevision(record) } = featureRecord;
     if (!ID.test(id ?? '')) throw new StoreError(400, 'A valid feature ID is required.');
     if (base !== undefined) assertRecordRevision(dir, id, base);
-    stagedFiles.push([`features/${id}/record.json`, `${JSON.stringify(clean(withoutBacklogAnswers(record)), null, 2)}\n`]);
+    stagedFiles.push([`features/${id}/record.json`, recordJson(clean(record))]);
     const lines = [logEntry].flat().filter(Boolean).map((e) => `${JSON.stringify(clean(e))}\n`);
     if (lines.length) {
       const logRel = `features/${id}/log.jsonl`;

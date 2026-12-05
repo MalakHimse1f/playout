@@ -8,7 +8,7 @@ import { changedPlaybookParts, checkPartOwnership } from '../core/playbook-polic
 import { kitRegions, measureDeviceKit, measureKit, measureSurfaceKit, simulatePresetKit } from './kit-measure.js';
 import { HttpError } from './session.js';
 import { appendKitDecision, commitKitTrial, commitSettings, kitDecisions, prepareSettingsWrite, safeEvidence } from './settings-log.js';
-import { assertBase, listFeatures, readJson, readRecord, readRevisedJson, recordRevision, saveRecord, writeCanonical } from './store.js';
+import { assertBase, listFeatures, readJson, readRecord, readRevisedJson, recordJson, recordRevision, saveRecord, withoutBacklogAnswers, writeCanonical } from './store.js';
 import { sanitizer } from './migrate.js';
 
 const shipped = fileURLToPath(new URL('../../kits/components/', import.meta.url));
@@ -154,7 +154,7 @@ export function prepareKitChange(dir, before, after, events) {
   const pin = old ? kitReference(old) : { id: before.kit ?? null };
   return listFeatures(dir).flatMap(({ id }) => {
     const record = readRecord(dir, id);
-    return record.kitPin ? [] : [[`features/${id}/record.json`, JSON.stringify({ ...record, kitPin: pin }, null, 2) + '\n']];
+    return record.kitPin ? [] : [[`features/${id}/record.json`, recordJson({ ...record, kitPin: pin })]];
   });
 }
 
@@ -753,7 +753,7 @@ export function trialKitByKind(project, kind, featureId, id, digest, { end = fal
     if (!Object.keys(nextBackup).length) delete next.kitTrialBackup;
   } else {
     const backupSnapshot = {
-      stage: record.stage, facts: record.facts, choices: record.choices, slice: record.slice,
+      stage: record.stage, facts: record.facts, choices: withoutBacklogAnswers(record).choices, slice: record.slice,
       thin: record.thin, prices: record.prices, signoffs: record.signoffs, extra: record.extra,
       orders: record.orders, layoutFor: record.layoutFor,
     };

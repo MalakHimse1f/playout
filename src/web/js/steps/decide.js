@@ -350,7 +350,7 @@ export default {
     }
     async function confirmLinked(d) {
       const l = backlogLink(d);
-      if (!l || record().choices[d.id]) return true;
+      if (!l || (record().choices[d.id] && !record().choices[d.id].from)) return true;
       return Boolean(await dialog({
         title: 'Answer it in the decision file?',
         sub: `“${d.title}” is linked to ${l.item} ${l.decision}, which is answered in its file. Choosing here too writes a second copy, and Playout shows both as a conflict until one is removed.`,

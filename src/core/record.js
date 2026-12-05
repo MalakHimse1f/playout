@@ -1938,6 +1938,8 @@ export function noteChoice(record, decisionId, note, who, option, was) {
   const choice = record.choices[decisionId] ?? refuse(typeof option === 'string'
     ? 'The choice was taken back while you were writing your note. Your note is kept: choose again to add it.'
     : `Choose an answer to "${decision.title}" before adding a note to it.`);
+  // A choice a linked backlog file answers is that file's (docs/REPOSITORY-FORMAT.md section 8): its note is written there.
+  if (choice.from) refuse(`"${decision.title}" is answered in ${choice.from.item} ${choice.from.decision}. Change its note there.`);
   requireUnlocked(record, decisionId);
   if (typeof option === 'string' && option !== choice.option) {
     refuse(`${choiceChanged(decision, choice, who)} while you were writing your note. Your note is kept: read the new choice, then add it again.`);

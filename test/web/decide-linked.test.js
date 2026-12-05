@@ -138,7 +138,7 @@ test('a feature decision linked to a D-NN the file answers says so, opens it, an
     assert.ok(body.indexOf('await confirmLinked(d)') > 0 && body.indexOf('await confirmLinked(d)') < body.indexOf('const before = record()'), 'asked before anything is written');
   }
   const confirm = /async function confirmLinked\(d\) \{([\s\S]*?)\n    \}/.exec(decide)?.[1] ?? '';
-  assert.match(confirm, /record\(\)\.choices\[d\.id\]\) return true/, 'once chosen, the conflict is shown already');
+  assert.match(confirm, /\(record\(\)\.choices\[d\.id\] && !record\(\)\.choices\[d\.id\]\.from\)\) return true/, 'once chosen here, the conflict is shown already; a choice the file answers (PL-106) still warns');
   assert.match(confirm, /\{ label: 'Cancel' \}/);
 });
 

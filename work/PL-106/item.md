@@ -12,6 +12,8 @@ A decision answered in its linked D-NN file counts as answered for the feature, 
 
 Decided 2026-12-05 by the orchestrator for Lane (overnight run; Lane may change it): the mapping is explicit, on the link: `options: { "A": "<option id>", ... }` beside `{ repo, item, decision, authority }`. Option order was not used: adding, removing or reordering an option would silently change what a letter means, while a map is edited where it is read. The answer is derived each time the record is read (`readRecord` and every save's return value) and dropped on every save, so `record.json` never holds a second copy and every reader of `choices` (Spec gate, pipeline, Decide, spec writer) sees the same answer. A Decided file the link cannot map (unmapped letter, a letter mapped to no option, own words, a non-letter answer, an unreadable file) leaves the decision open and is reported as a `conflict` on the D-NN, which Decide shows on the file and on the feature's decision. Only the record's own links are weighed; another feature linking the same file reads it on its own.
 
+Decided 2026-12-05 by the orchestrator for Lane (overnight run; Lane may change it), after review: every writer of `record.json` serializes through one helper (`recordJson` in store.js), which leaves the derived choice out, and the revision a save returns is of those bytes. A note on a derived choice is refused with 409 ("answered in <ID> D-NN. Change its note there"), since the file holds the note. Choosing in Playout keeps PL-058's rule: Decide warns, also when the only choice is the derived one, and a choice made anyway is the feature's own and shows as a conflict. Restoring an earlier point keeps the derived choice, since the log never held it.
+
 ## Definition of done
 
 ```gherkin

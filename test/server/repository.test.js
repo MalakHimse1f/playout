@@ -9,7 +9,8 @@ import { test } from 'node:test';
 
 import { parseDecision } from '../../src/core/backlog.js';
 import { PROJECT_GITIGNORE, classifyProjectFile, isTrackedProjectFile } from '../../src/core/project-files.js';
-import { comment, readyCheck, recordFingerprint } from '../../src/core/record.js';
+import { comment, noteChoice, readyCheck, recordFingerprint } from '../../src/core/record.js';
+import { prepareKitChange } from '../../src/server/component-kits.js';
 import { runPipeline } from '../../src/server/pipeline.js';
 import { update } from '../../src/server/stage.js';
 import { cleanJsonText, migrateProject, sanitizer, splitFolders as splitFoldersOf } from '../../src/server/migrate.js';
@@ -1538,6 +1539,7 @@ test('a decision its linked D-NN answers counts as answered through the link\'s 
   const label = readProject(dir).folders[0].label;
   const sample = JSON.parse(fs.readFileSync(new URL('../../samples/trail-notes/record.json', import.meta.url), 'utf8'));
   const { 'share-report': _, ...choices } = sample.choices;
+  delete sample.kitPin; // so a kit change writes it again
   const feature = (decision, options) => write(dir, { '.playout/features/trail-notes/record.json': {
     ...sample, choices,
     stage: { ...sample.stage, decisions: { ...sample.stage.decisions, decisions: sample.stage.decisions.decisions.map((d) => (d.id === 'share-report' ? { ...d, link: { repo: label, item: 'SS-040', decision, authority: 'backlog', options } } : d)) } },
@@ -1558,6 +1560,12 @@ test('a decision its linked D-NN answers counts as answered through the link\'s 
   assert.equal(JSON.parse(read(dir, '.playout/features/trail-notes/record.json')).choices['share-report'], undefined);
   assert.equal(readRecord(dir, 'trail-notes').choices['share-report'].option, 'report-link');
   assert.equal(shown('D-01').conflict, null);
+  // A kit change writes every record again: never with the choice the file answers.
+  const pinned = prepareKitChange(dir, { kit: 'old-kit' }, { kit: null }, []).find(([rel]) => rel.includes('trail-notes'));
+  assert.equal(JSON.parse(pinned[1]).choices['share-report'], undefined);
+  assert.equal(JSON.parse(pinned[1]).kitPin.id, 'old-kit');
+  // Its note is the file's: a note on it here is refused, never kept for a moment and lost on save.
+  assert.throws(() => noteChoice(record, 'share-report', 'Only coaches', { by: 'Lane', seat: 'product', at: new Date().toISOString() }), /answered in SS-040 D-01\. Change its note there/);
 
   // A letter the link does not map: the decision stays open, and says why.
   feature('D-01', { A: 'text-copy' });

@@ -127,6 +127,13 @@ export function standingAt(record, log, index) {
   return holding(record, at, estimates);
 }
 
+// A choice a linked backlog file answers (`from`) is not in the log: it stands at every point the log restores.
+function standingWith(record, log, index) {
+  const to = standingAt(record, log, index);
+  const derived = Object.entries(record.choices).filter(([id, c]) => c?.from && !to.choices[id]);
+  return derived.length ? { ...to, choices: { ...to.choices, ...Object.fromEntries(derived) } } : to;
+}
+
 // The decisions that would not stand as they do now: another option, slice or cut, or no longer on the path.
 function changedBy(record, next) {
   const stays = new Set(path(next).map((d) => d.id));
@@ -151,7 +158,7 @@ export function restoreWhy(record, log, index) {
   // A slice before the last round was built and signed off: its cuts no longer stand for anything.
   const round = log.findLastIndex((l) => l.op === 'next-round');
   if (index < round) return `Slice ${log[round].args?.slice - 1} was built and signed off after that point. Restore a point after the next round started`;
-  const changed = changedBy(record, standingAt(record, log, index));
+  const changed = changedBy(record, standingWith(record, log, index));
   if (!changed.length) return 'The choices and cuts already stand as they did then';
   for (const d of changed) {
     const why = locked(record, d.id);
@@ -170,7 +177,7 @@ export function restore(record, log, index, who) {
   requireProduct(who, 'Only product restores an earlier point');
   const why = restoreWhy(record, log, index);
   if (why) refuse(why);
-  const to = standingAt(record, log, index);
+  const to = standingWith(record, log, index);
   const changed = changedBy(record, to).map((d) => d.id);
   const next = structuredClone(record);
   const before = { choices: record.choices, slice: record.slice, thin: record.thin, ...(record.own ? { own: record.own } : {}) };
