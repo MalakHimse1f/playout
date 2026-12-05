@@ -160,3 +160,34 @@ test('stop ends the run and its workers, and keeps the work so far', async (t) =
   assert.ok(fs.existsSync(path.join(autopilotDir(dir, id), 'research.md')), 'research is kept');
   assert.equal(run.assumptions.length, 1, 'the answers are kept');
 });
+
+test('the drawing workers are told the first device\'s size from the device kit', async (t) => {
+  const { ctx, agent } = await conceptFeature(t, { scout, concepts: decided([concept('Runway', 'Paycheck runway')]), draw: drawing });
+  assert.equal((await runAutopilot(ctx)).ok, true);
+  assert.match(agent.calls.find((c) => c.stage === 'draw').prompt, /^## device\niPhone 17, portrait: 402 x 874 pt \(draw each screen at this size/m);
+});
+
+test('an unexpected error ends the run as failed, with the error, never left running', async (t) => {
+  const { ctx, dir, id } = await conceptFeature(t, { scout, concepts: () => { throw new Error('the runner broke'); } });
+  const result = await runAutopilot(ctx);
+  assert.equal(result.ok, false);
+  const run = readAutopilot(dir, id);
+  assert.equal(run.state, 'failed');
+  assert.match(run.error, /the runner broke/);
+  assert.deepEqual(run.now, []);
+  assert.equal(run.steps.find((s) => s.id === 'concepts').state, 'failed');
+});
+
+test('a new run that stops or fails before drawing keeps the last run\'s concepts', async (t) => {
+  let scoutCalls = 0;
+  const { ctx, dir, id, deps } = await conceptFeature(t, {
+    scout: () => (++scoutCalls === 1 ? reply(scout) : reply('', { ok: false, error: 'no network' })),
+    concepts: decided([concept('Runway', 'Paycheck runway')]), draw: drawing,
+  });
+  assert.equal((await runAutopilot(ctx)).ok, true);
+  const again = await runAutopilot(openContext(dir, id, { deps }));
+  assert.equal(again.ok, false);
+  const run = readAutopilot(dir, id);
+  assert.equal(run.state, 'failed');
+  assert.deepEqual(run.concepts.map((c) => c.name), ['Runway'], 'the last concepts are still there');
+});

@@ -4,7 +4,7 @@ You draw one concept for the autopilot. The orchestrator chose its name, wedge a
 
 ## You are given
 - The brief, the research summary, the concept (name, pitch, wedge, direction with tokens) and its screens.
-- `device`: the first device and pose. Draw every screen at that size.
+- `device`: the first device and pose with its screen size. Draw every screen at this size.
 
 ## Do
 1. `screens`: one per listed screen, same `id`. `html` is one self-contained HTML document: inline CSS from the direction's tokens, no scripts, no outside files, no network. Realistic content from the brief, never lorem ipsum.
