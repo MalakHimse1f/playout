@@ -9,6 +9,7 @@ import { registerSmallChangesServer } from './gaps.js';
 import { registerHttpPackage } from './http.js';
 import { registerLayoutRequests } from './layout-requests.js';
 import { registerLiveServer } from './live.js';
+import { registerConceptsServer } from './concepts.js';
 import { registerHandoffServer } from './handoff.js';
 import { registerReportsServer } from './reports.js';
 import { registerRepositoryServer } from './repository.js';
@@ -43,5 +44,6 @@ export function registerBuiltInPackages() {
   registerHttpPackage(submissionsHttpPackage);
   registerHandoffServer();
   registerLiveServer();
+  registerConceptsServer();
   registered = true;
 }

@@ -39,6 +39,8 @@ The autopilot folder (shared by PL-181 to PL-187; PL-181 adds it to `docs/REPOSI
 
 Top: tabs (Concept 1 · Runway, Concept 2 · Daybook…). Left 70%: canvas with device-framed screens in a row, pannable like Layout. Right 30%: spec panel for the selected screen, element entries listed in order; selected element highlighted on both sides. Header line: pitch and wedge, direction name with 4 swatches, Research link. See wireframe.html.
 
+Decided 2026-12-05 by the orchestrator for Lane (daytime run; Lane may change it): the canvas is its own page at `/p/<project>/f/<feature>/concepts` (`conceptsPath()` in `src/web/js/concepts/canvas.js`, the link PL-181 opens on finish), not a playbook step, so it needs no playbook change and stays out of the Brief's run flow. spec.md marks each element entry inside a screen's `##` section as a `### <data-el>` heading or a top-level list item starting with the id in backticks or bold; PL-181's drawing workers should write it that way. A screen's own scripts never run: it is served in an opaque origin with only Playout's picker script (by nonce) and no network, so screens are static pictures and `app/index.html` (PL-185) stays the place for behavior.
+
 ## Definition of done
 
 ```gherkin
