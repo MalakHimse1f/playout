@@ -142,3 +142,23 @@ test('a line about what the product does goes to its decision; a drawing to its 
   assert.equal(reportView(record, { ...done, spec: 'old0' }).stale, true, 'written against an older version');
   assert.equal(reportView(record, { ...done, spec: R.specVersion(record) }).stale, false);
 });
+
+test('a report whose line is not found cannot be opened; it is dismissed with a reason and marked unmatched', () => {
+  const record = released();
+  const lost = parseReport('order: check-in\nline: The streak resets at midnight.\nhappened: Nothing says when.', 'lost.md');
+  assert.equal(reportView(record, lost).at, null);
+  assert.throws(() => openReport(record, lost, product), /names no line of its work order/);
+  assert.throws(() => rejectReport(record, lost, ' ', product), /Say why the report is dismissed/);
+  assert.throws(() => rejectReport(record, lost, 'x', agent), /The agent never edits the spec/);
+  const made = rejectReport(record, lost, 'The order was rewritten.', product);
+  assert.deepEqual(made.record.reports.lost, {
+    state: 'rejected', by: 'Lane', at: product.at, why: 'The order was rewritten.', unmatched: true,
+    report: { id: 'lost', order: 'check-in', line: 'The streak resets at midnight.', happened: 'Nothing says when.' },
+  });
+  assert.equal(made.log.args.unmatched, true);
+  assert.equal(R.specVersion(made.record), R.specVersion(record), 'nothing in the spec changes');
+  assert.equal(reportView(made.record, lost).outcome.unmatched, true);
+
+  const found = parseReport(`order: check-in\nline: ${checkIn(record).done[0]}\nhappened: x`, 'found.md');
+  assert.equal(rejectReport(record, found, 'It works.', product).record.reports.found.unmatched, undefined, 'a found line is kept, not dismissed');
+});

@@ -121,6 +121,27 @@ function correct(ctx, item, report) {
   });
 }
 
+/** A report whose line is in no line of its order: it cannot be moved to another line, only kept open or dismissed. */
+function dismiss(ctx, report) {
+  const why = h('textarea.ta.rp-ta', { rows: 3, maxLength: 600, attrs: { 'aria-label': 'Why it is dismissed' } });
+  dialog({
+    title: 'Dismiss the report',
+    sub: 'Its line is not in this work order any more.',
+    body: h('div.rp-dlg',
+      h('div.rp-was', h('span.lbl', 'It reported'), h('q', report.line)),
+      h('label.field', h('span.lbl', 'Why it is dismissed'), why),
+      h('p.rp-note', 'The report stays at the top of this work order, with your reason.')),
+    actions: [{ label: 'Cancel' }, {
+      label: 'Dismiss the report', primary: true,
+      on: async () => {
+        if (!why.value.trim()) { why.focus(); throw new Error('Say why the report is dismissed.'); }
+        await act(ctx, report, { action: 'reject', why: why.value.trim() }, () => 'Report dismissed. The reason is kept with it.');
+        return true;
+      },
+    }],
+  });
+}
+
 function reject(ctx, report) {
   const why = h('textarea.ta.rp-ta', { rows: 3, maxLength: 600, attrs: { 'aria-label': 'Why the line stays' } });
   dialog({
@@ -160,7 +181,7 @@ function card(ctx, item, report, { quote = true } = {}) {
     : how === 'correct'
       ? (engineer(ctx) ? h('button.btn.sm.pri', { type: 'button', onclick: () => correct(ctx, item, report) }, 'Correct the line') : null)
       : h('button.btn.sm.pri', { type: 'button', onclick: (e) => take(ctx, report, e.currentTarget) }, how === 'decision' ? 'Take it to the decision' : 'Comment on the drawing');
-  return h('div.rp-card', { data: { report: report.id } },
+  return h(`div.rp-card${report.outcome ? '.rp-done' : ''}`, { data: { report: report.id } },
     h('div.rp-k', h('i.rp-m', { attrs: { 'aria-hidden': 'true' } }, '!'),
       h('span', h('b', report.by || 'Someone in the repository'), ' reported this line'), h('time', relTime(report.written))),
     quote && at ? h('p.rp-line', h('span', WHERE[at.field]), h('q', at.text)) : null,
@@ -168,11 +189,15 @@ function card(ctx, item, report, { quote = true } = {}) {
     h('p.rp-said', report.happened),
     report.fix ? h('p.rp-fix', h('span', 'Suggested'), report.fix) : null,
     report.stale ? h('p.rp-old', 'Written against an earlier version of the spec. The line may have changed since.') : null,
-    !at ? h('p.rp-old', 'No line of this work order reads like it now. It may have been changed already.') : null,
+    !at && !report.outcome ? h('p.rp-old', 'No line of this work order reads like it now. It may have been changed already. It cannot be moved to another line: it stays here until someone dismisses it, with a reason.') : null,
     how === 'correct' && !engineer(ctx) ? h('p.rp-old', 'Engineering corrects this line.') : null,
-    h('div.rp-act',
-      h('button.btn.sm', { type: 'button', onclick: () => reject(ctx, report) }, 'Keep the line'),
-      primary));
+    report.outcome
+      ? h('p.rp-fix.rp-out', h('span', `Dismissed by ${report.outcome.by} · ${relTime(report.outcome.at)}`), report.outcome.why)
+      : h('div.rp-act',
+        !at
+          ? h('button.btn.sm', { type: 'button', onclick: () => dismiss(ctx, report) }, 'Dismiss with a reason')
+          : h('button.btn.sm', { type: 'button', onclick: () => reject(ctx, report) }, 'Keep the line'),
+        primary));
 }
 
 /** The cards for the reports on one line of the order, placed under that line. */
@@ -189,13 +214,17 @@ const SHOWN = new Set(['done', 'dont', 'stop', 'given', 'when', 'then']);
  */
 export function reportSection(item, ctx, d = 1) {
   const open = openReports(ctx, item.id);
-  if (!open.length) return null;
+  // ponytail: a dismissed report whose line was not found stays here for good; fold them away if they pile up.
+  const dismissed = ctx.s.view?.record ? entryOf(ctx).list.filter((r) => r.order === item.id && r.outcome?.unmatched) : [];
+  if (!open.length && !dismissed.length) return null;
   const elsewhere = open.filter((r) => !r.at || !SHOWN.has(r.at.field));
   const below = open.length - elsewhere.length;
   return h('div.sec.rp', { style: { '--d': d } },
-    h('h4', open.length === 1 ? 'A line is reported' : `${open.length} lines are reported`),
+    h('h4', open.length === 1 ? 'A line is reported' : open.length ? `${open.length} lines are reported`
+      : dismissed.length === 1 ? 'A report was dismissed' : `${dismissed.length} reports were dismissed`),
     h('p.rp-lead', `From the repository, by an agent or a person working outside Playout.${below ? ` ${below === 1 ? 'It is marked' : `${below} are marked`} on ${below === 1 ? 'its line' : 'their lines'} below.` : ''}`),
-    elsewhere.map((r) => card(ctx, item, r)));
+    elsewhere.map((r) => card(ctx, item, r)),
+    dismissed.map((r) => card(ctx, item, r)));
 }
 
 /** In the slice summary: which orders have reported lines. */

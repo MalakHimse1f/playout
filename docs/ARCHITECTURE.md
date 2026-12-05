@@ -113,7 +113,7 @@ Version 2 (`"v": 2`) keeps only portable paths in `playout.json`: `.` for the pr
                                                                  // by: who put it on hold (a person, or `agent` after a failed build)
                                                                  // changes: correction ids its next agent is told about; cleared when it is done
   corrections: [Correction],                   // lines of work orders changed after hand-off; the agent's plan is kept as written
-  reports: { [reportId]: { state: 'corrected'|'opened'|'rejected', by, at, correction?, comment?, why?, report } },
+  reports: { [reportId]: { state: 'corrected'|'opened'|'rejected', by, at, correction?, comment?, why?, unmatched?, report } },
                                                // the answer to a report from the repository, with a copy of the report
   runs: [RunEntry],
   verdicts?: { at, trigger: 'build'|'outside'|'person', agent: 'ran'|'off'|'failed', checks: { passed, failed, ran } | null,
@@ -259,7 +259,8 @@ locate(record, report)                 // the line it means → { field, text, h
 correctLine(record, { order, field, before, after, why, report?, remember? }, who)   // engineering or lead; a new version,
                                        // only that order reopens (a 'rule' reopens none); logged as op 'correct'
 openReport(record, report, who)        // a scenario line → comment on its decision; a drawing line → comment on its part or screen
-rejectReport(record, report, why, who) // keeps the line; anyone but the agent
+rejectReport(record, report, why, who) // keeps the line; anyone but the agent. A report whose line is not found is
+                                       // dismissed (unmatched: true) and stays shown with its reason; it is never re-pointed
 versions(record)  asOf(record, correctionId)   // the change list, and the record as it was before a correction
 // plan.js
 schedule(orders, { inflight })         // → { waves: [[orderId]], rows: [{ id, start, end, lane }], days }
