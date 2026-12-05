@@ -129,7 +129,7 @@ const typeFor = (title, hint) => (TYPES.includes(hint) ? hint : BUG.test(`${hint
 // ---------- reading one file ----------
 
 const HISTORY = /\b(?:superseded|this file is history|archived|no longer (?:used|maintained))\b/i;
-const CHECKBOX = /^(\s*)(?:[-*+]|\d+[.)])\s+\[([ xX~/-])\]\s+(.+?)\s*$/;
+const CHECKBOX = /^(\s*)(?:[-*+]|\d+[.)])\s+\[([^\]])\]\s+(.+?)\s*$/; // any one mark; an unknown one reads as unclear
 const BULLET = /^ ?(?:[-*+]|\d+[.)])\s+(.+?)\s*$/;
 const HEADING = /^(#{1,6})\s+(.+?)\s*#*\s*$/;
 const STATUS_LINE = /^\**\s*(?:status|state)\b[^:]{0,40}:\**\s*(.+)$/i;
@@ -178,6 +178,7 @@ export function readPlanning(rel, text, kind = planningKind(rel)) {
   const sections = [];
   let table = null; // { title, status, header }
   let last = null;
+  const sectionOf = new Map(); // an open box → its section, to read the section's Status line once it is known
   lines.forEach((line, i) => {
     const h = HEADING.exec(line);
     if (h) {
@@ -211,6 +212,7 @@ export function readPlanning(rel, text, kind = planningKind(rel)) {
       // An open box under a section that says it started, finished or waits: the section outweighs the box.
       if (state === 'unstarted' && heading?.read && heading.read.state !== 'unstarted') { state = 'unclear'; why = `Its box is open, but it is listed under "${plainWords(heading.text)}".`; }
       last = item(box[3], state, why, i + 1, { type: heading && BUG.test(heading.text) ? 'Bug' : undefined, detail: '' });
+      if (heading) sectionOf.set(last, heading);
       items.push(last);
       if (heading) heading.items += 1;
       return;
@@ -230,6 +232,13 @@ export function readPlanning(rel, text, kind = planningKind(rel)) {
     const status = STATUS_LINE.exec(line);
     if (heading && status && !heading.status) heading.status = status[1];
   });
+  // An open box under a section whose Status line says it started, finished or waits: the section outweighs the box.
+  for (const [it, section] of sectionOf) {
+    if (it.state !== 'unstarted' || !section.status) continue;
+    if (statusState(section.status).state === 'unstarted') continue;
+    it.state = 'unclear';
+    it.why = `Its box is open, but its section says "Status: ${plainWords(section.status)}".`;
+  }
   // A roadmap's sections are its items when they hold no list of their own: the state is what its Status line says.
   if (roadmap) {
     for (const s of sections.filter((x) => x.level === 2 && !x.items)) {
@@ -383,7 +392,7 @@ export function proposeAdoption({ name, primary, placement = 'primary', folders,
       changes.push({ id: `move:${folder.label}`, kind: 'move', label: folder.label, rel: 'BACKLOG.md', to: 'BACKLOG.before-playout.md', base: folder.backlog.revision, text: folder.backlog.text, why: `It is not a backlog in the shared format${existing?.problems?.length ? ` (${existing.problems[0]})` : ''}. Moving it aside makes room for one. Its bytes do not change, and Undo moves it back.` });
       target.after = `move:${folder.label}`;
     }
-    changes.push({ id: `backlog:${folder.label}`, kind: 'create', label: folder.label, rel: 'BACKLOG.md', base: null, text: backlogSkeleton(placement === 'each' && folders.length > 1 ? `${name} ${folder.label}` : name), why: folders.length > 1 && placement === 'primary' ? `One backlog for every folder, in "${folder.label}".` : 'The backlog in the shared format, empty until you import items.', ...(target.after ? { needs: [target.after] } : {}) });
+    changes.push({ id: `backlog:${folder.label}`, kind: 'create', label: folder.label, rel: 'BACKLOG.md', base: null, text: backlogSkeleton(placement === 'each' && folders.length > 1 ? `${name} ${folder.label}` : name), why: `${folders.length > 1 && placement === 'primary' ? `One backlog for every folder, in "${folder.label}".` : 'The backlog in the shared format, empty until you import items.'}${target.after ? ' It is made in place of the one moved aside to BACKLOG.before-playout.md, only if that move is accepted.' : ''}`, ...(target.after ? { needs: [target.after] } : {}) });
     target.create = `backlog:${folder.label}`;
   }
 
@@ -449,7 +458,7 @@ export function proposeAdoption({ name, primary, placement = 'primary', folders,
     target.used.push(id);
     offer.id = id;
     rowsFor.set(target.label, [...(rowsFor.get(target.label) ?? []), { id, title: offer.title, type: offer.type, status: target.status }]);
-    itemChanges.push({ id: `item:${offer.key}`, kind: 'create', label: target.label, rel: `work/${id}/item.md`, base: null, text: lightItem(id, offer), why: `${offer.title}, imported as ${target.status}.`, import: true, key: offer.key, needs: [target.create ?? `rows:${target.label}`] });
+    itemChanges.push({ id: `item:${offer.key}`, kind: 'create', label: target.label, rel: `work/${id}/item.md`, base: null, text: lightItem(id, offer), why: `${offer.title}, imported as ${target.status}.`, import: true, key: offer.key, title: offer.title, needs: [target.create ?? `rows:${target.label}`] });
   }
   for (const [label, rows] of rowsFor) {
     const target = targets.get(label);
@@ -464,6 +473,9 @@ export function proposeAdoption({ name, primary, placement = 'primary', folders,
     }
   }
   changes.push(...itemChanges);
+  // One row per file: a file the plan moves or rewrites is that change's row, not also a file left alone.
+  const touched = new Set(changes.filter((c) => c.kind === 'move' || c.kind === 'rewrite').map((c) => `${c.label}\n${c.rel}`));
+  for (let i = files.length - 1; i >= 0; i--) if (touched.has(`${files[i].label}\n${files[i].rel}`)) files.splice(i, 1);
   return {
     backlogs: [...targets.values()].map((t) => ({ label: t.label, prefix: t.prefix, status: t.status, existing: Boolean(t.existing), next: nextId(t.prefix, t.width, t.used) })),
     changes, files, offered, excluded,
@@ -511,4 +523,43 @@ export function undoneCommits(rounds = []) {
   const last = rounds.at(-1);
   if (!last?.undone) return [];
   return rounds.filter((r) => r.undone === last.undone).flatMap((r) => r.commits ?? []).filter((c) => c.sha);
+}
+
+// ---------- what will not be made ----------
+
+const actionOf = (c) => (c.kind === 'move' ? `moving ${c.rel} aside` : c.id === 'project' ? 'setting up .playout/' : c.id.startsWith('rows:') ? `adding its row to ${c.rel}` : `creating ${c.rel}`);
+const answered = (d) => ({ decline: 'declined', postpone: 'postponed' })[d] ?? 'have not answered';
+
+/**
+ * Accepted changes that cannot be made because a change they need is not accepted: [{ id, rel, label, title?,
+ * why }], in the order given. The reason names the action that is missing and the answer that stopped it, once.
+ */
+export function blockedBy(changes, decisionOf = (c) => c.decision) {
+  const byId = new Map(changes.map((c) => [c.id, c]));
+  const root = (c, seen = new Set()) => {
+    for (const n of c.needs ?? []) {
+      const need = byId.get(n);
+      if (!need || decisionOf(need) !== 'accept') return need ?? { id: n, rel: n, kind: 'create' };
+      if (seen.has(n)) continue;
+      seen.add(n);
+      const deeper = root(need, seen);
+      if (deeper) return deeper;
+    }
+    return null;
+  };
+  return changes.filter((c) => decisionOf(c) === 'accept').map((c) => {
+    const missing = root(c);
+    if (!missing) return null;
+    const who = c.import && c.kind === 'create' ? 'Not imported' : 'Not made';
+    return { id: c.id, rel: c.rel, label: c.label, ...(c.title ? { title: c.title } : {}), why: `${who}: it needs ${actionOf(missing)}, which you ${answered(decisionOf(missing))}.` };
+  }).filter(Boolean);
+}
+
+/** The files the latest Undo kept because they changed since, each named once: [{ label, rel, why }]. */
+export function undoneKept(rounds = []) {
+  const last = rounds.at(-1);
+  if (!last?.undone) return [];
+  const seen = new Map();
+  for (const r of rounds.filter((x) => x.undone === last.undone)) for (const k of r.kept ?? []) seen.set(`${k.label}\n${k.rel}`, k);
+  return [...seen.values()];
 }

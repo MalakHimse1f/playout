@@ -19,7 +19,14 @@ test('Undo all opens a confirm, and only its Undo all button sends the undo', ()
 });
 
 test('after Undo, the page says the recovery commit is still in Git and how to drop it', () => {
-  assert.match(source, /const notes = recoveryCommitNote\(undoneCommits\(d\.rounds\)\);\n\s*if \(notes\.length\) parts\.push\(undoneCard\(notes\)\);/, 'every round the Undo reversed, not only the last');
-  const card = /function undoneCard\(notes\) \{([\s\S]*?)\n  \}/.exec(source)?.[1] ?? '';
+  assert.match(source, /const notes = recoveryCommitNote\(undoneCommits\(d\.rounds\)\);/, 'every round the Undo reversed, not only the last');
+  const card = /function undoneCard\(notes, kept\) \{([\s\S]*?)\n  \}/.exec(source)?.[1] ?? '';
   for (const said of ['n.words', 'Playout runs no Git command for this.', 'If it is still the latest commit there', 'cmd(n.latest)', 'If commits came after it', 'cmd(n.later)']) assert.ok(card.includes(said), said);
+});
+
+test('after Undo, a file Undo kept is named on the page with why, not only counted in a passing message', () => {
+  assert.match(source, /const kept = undoneKept\(d\.rounds\);/);
+  assert.match(source, /if \(notes\.length \|\| kept\.length\) parts\.push\(undoneCard\(notes, kept\)\);/);
+  const card = /function undoneCard\(notes, kept\) \{([\s\S]*?)\n  \}/.exec(source)?.[1] ?? '';
+  assert.match(card, /kept\.map\(\(k\) => h\('li', h\('code', k\.rel\), ` in "\$\{k\.label\}": \$\{k\.why\}`\)\)/);
 });

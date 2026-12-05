@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { appendRows, backlogSkeleton, itemKey, lightItem, lineDiff, planningKind, prefixFor, proposeAdoption, readPlanning, recoveryCommitNote, statusState, titleOf, undoneCommits } from '../../src/core/adopt.js';
+import { appendRows, backlogSkeleton, blockedBy, itemKey, lightItem, lineDiff, planningKind, prefixFor, proposeAdoption, readPlanning, recoveryCommitNote, statusState, titleOf, undoneCommits, undoneKept } from '../../src/core/adopt.js';
 import { isLightItem, parseBacklog } from '../../src/core/backlog.js';
 
 const isSource = (name) => /\.(?:js|ts|swift|py)$/.test(name);
@@ -180,4 +180,63 @@ test('after Undo over several rounds, every recovery commit they left is named, 
   ];
   assert.deepEqual(undoneCommits(rounds).map((c) => c.sha[0]), ['a']);
   assert.deepEqual(undoneCommits([...rounds.slice(0, 2), { commits: [] }]), [], 'nothing while the last round stands');
+});
+
+// Panel 2, item 2: a section's own Status line says its state as plainly as its heading does.
+test('an open box under a section whose Status line says In progress, Done or Waiting is unclear, with the reason', () => {
+  const read = readPlanning('ROADMAP.md', '# Roadmap\n\n## Streaks\n\nStatus: In progress\n\n- [ ] Streak view\n\n## Login\n\n- [ ] Sign in\n\nStatus: Done\n\n## Sync\n\nStatus: Waiting on the API\n\n- [ ] Sync v2\n\n## Reminders\n\nStatus: planned\n\n- [ ] Add reminders\n');
+  assert.deepEqual(read.items.map((i) => [i.title, i.state]), [['Streak view', 'unclear'], ['Sign in', 'unclear'], ['Sync v2', 'unclear'], ['Add reminders', 'unstarted']]);
+  assert.equal(read.items[0].why, 'Its box is open, but its section says "Status: In progress".');
+});
+
+// Panel 2, item 3: a mark Playout does not know is unclear, not unstarted.
+test('a checkbox with a mark Playout does not read is unclear, and its title has no mark in it', () => {
+  const read = readPlanning('TODO.md', '- [?] Maybe charts\n- [!] Urgent fix\n- [>] Moved on\n- [ ] Plain\n');
+  assert.deepEqual(read.items.map((i) => [i.title, i.state]), [['Maybe charts', 'unclear'], ['Urgent fix', 'unclear'], ['Moved on', 'unclear'], ['Plain', 'unstarted']]);
+  assert.equal(read.items[0].why, 'It is marked [?], which is not a state Playout reads.');
+});
+
+// Panel 2, item 4: what will not be made, and the action it waits on, said once.
+test('an accepted change whose need is not accepted is named with the action it needs and the answer that stopped it', () => {
+  const changes = [
+    { id: 'project', kind: 'create', label: 'app', rel: '.playout/', decision: 'decline' },
+    { id: 'tracking', kind: 'create', label: 'app', rel: '.playout/.gitignore', decision: 'accept', needs: ['project'] },
+    { id: 'move:app', kind: 'move', label: 'app', rel: 'BACKLOG.md', to: 'BACKLOG.before-playout.md', decision: 'postpone' },
+    { id: 'backlog:app', kind: 'create', label: 'app', rel: 'BACKLOG.md', decision: 'accept', needs: ['move:app'] },
+    { id: 'item:a', kind: 'create', label: 'app', rel: 'work/HA-001/item.md', decision: 'accept', import: true, title: 'Add export', needs: ['backlog:app'] },
+  ];
+  assert.deepEqual(blockedBy(changes).map((b) => [b.id, b.why]), [
+    ['tracking', 'Not made: it needs setting up .playout/, which you declined.'],
+    ['backlog:app', 'Not made: it needs moving BACKLOG.md aside, which you postponed.'],
+    ['item:a', 'Not imported: it needs moving BACKLOG.md aside, which you postponed.'],
+  ]);
+  const rows = [{ id: 'rows:app', kind: 'rewrite', label: 'app', rel: 'BACKLOG.md', decision: 'decline', import: true }, { id: 'item:b', kind: 'create', rel: 'work/HA-002/item.md', decision: 'accept', import: true, title: 'Add export', needs: ['rows:app'] }];
+  assert.deepEqual(blockedBy(rows).map((b) => b.why), ['Not imported: it needs adding its row to BACKLOG.md, which you declined.']);
+});
+
+// Panel 2, item 5: a file the plan moves or rewrites is not also listed as left alone; a move and its replacement
+// are shown together, each with its own answer, in words that agree.
+test('a moved BACKLOG.md is not also left alone, and the new one says it takes the moved one\'s place', () => {
+  const text = '# Backlog\n\n## Todo\n\n- Dark mode\n';
+  const app = folder('app', { 'BACKLOG.md': text, 'README.md': '# App\n' }, { backlog: { text, revision: 'r-b' } });
+  const plan = proposeAdoption({ name: 'Habits', primary: 'app', folders: [app] });
+  assert.deepEqual(plan.files.map((f) => f.rel), ['README.md'], 'BACKLOG.md is a Moved row, not Left alone');
+  const at = plan.changes.findIndex((c) => c.id === 'move:app');
+  assert.equal(plan.changes[at + 1].id, 'backlog:app', 'the replacement comes right after the move');
+  assert.match(plan.changes[at + 1].why, /in place of the one moved aside to BACKLOG\.before-playout\.md/);
+
+  const shared = backlogSkeleton('Habits');
+  const app2 = folder('app', { 'BACKLOG.md': shared, 'TODO.md': '- Widgets\n' }, { backlog: { text: shared, revision: 'r-s' } });
+  const withRows = proposeAdoption({ name: 'Habits', primary: 'app', folders: [app2], selected: ['widgets'] });
+  assert.ok(withRows.changes.some((c) => c.id === 'rows:app'));
+  assert.ok(!withRows.files.some((f) => f.rel === 'BACKLOG.md'), 'a rewritten backlog is not also left alone');
+});
+
+// Panel 2, item 8: what Undo kept, and why, stays on the page.
+test('after Undo, each file it kept is named once with why', () => {
+  const at = '2026-12-04T10:00:00.000Z';
+  const kept = [{ label: 'app', rel: '.playout/local.json', why: 'It changed since, so it was kept.' }];
+  const rounds = [{ undone: at, kept, commits: [] }, { undone: at, kept, commits: [] }];
+  assert.deepEqual(undoneKept(rounds), kept, 'Undo all stores one list on each round it reversed: named once');
+  assert.deepEqual(undoneKept([{ commits: [] }]), []);
 });

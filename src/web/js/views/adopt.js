@@ -4,7 +4,7 @@
 // Desktop and phone open the same page on the same proposal: every answer is saved on the Mac by revision, and each
 // screen repaints when the other answers. At phone width each file or item opens in a drawer and sections collapse.
 
-import { STATE_WORDS, recoveryCommitNote, undoneCommits } from '/core/adopt.js';
+import { STATE_WORDS, recoveryCommitNote, undoneCommits, undoneKept } from '/core/adopt.js';
 import { proposalRows, summaryWords } from '../adopt-rows.js';
 import { events, request } from '../api.js';
 import { seatControl, skeleton, stateBlock, topBar } from '../chrome.js';
@@ -13,7 +13,7 @@ import { clear, dialog, h, icon, plural, relTime, shortDir, toast } from '../ui.
 
 const KIND = { create: 'Created', move: 'Moved', rewrite: 'Rewritten', kept: 'Left alone' };
 const ANSWERS = [['accept', 'Accept'], ['decline', 'Decline'], ['postpone', 'Postpone']];
-const REASON = { 'in-progress': 'In progress', finished: 'Finished', decision: 'Waits on a decision', unclear: 'Unclear status', already: 'Already in the backlog', declined: 'Declined', 'not-asked': 'Not imported' };
+const REASON = { 'in-progress': 'In progress', finished: 'Finished', decision: 'Waits on a decision', unclear: 'Unclear status', already: 'Already in the backlog', declined: 'Declined', 'not-asked': 'Not imported', blocked: 'Not imported' };
 
 export function mountAdopt(root, { id }, { navigate }) {
   const cleanups = [];
@@ -212,7 +212,8 @@ export function mountAdopt(root, { id }, { navigate }) {
 
     if (live) parts.push(doneCard(d, live));
     const notes = recoveryCommitNote(undoneCommits(d.rounds));
-    if (notes.length) parts.push(undoneCard(notes));
+    const kept = undoneKept(d.rounds);
+    if (notes.length || kept.length) parts.push(undoneCard(notes, kept));
     if (d.open) {
       parts.push(settingsCard(d, Boolean(live)));
       parts.push(h('section.card.soft.ad-card',
@@ -220,7 +221,7 @@ export function mountAdopt(root, { id }, { navigate }) {
         h('div.ad-rows', structure.length ? fileRows.map(fileRow) : h('p.ad-none', 'Every part of the structure is there already.')),
         structure.length > 1 ? h('div.card-f', h('span.card-m', 'Answer each, or all at once.'), h('div.ad-all', ANSWERS.map(([value, words]) => h('button.btn.sm', { type: 'button', onclick: (e) => send('decide', { choices: Object.fromEntries(structure.map((c) => [c.id, value])) }, e.currentTarget) }, `${words} all`)))) : null));
       if (d.files.length) parts.push(section('left', h('span', 'Left alone ', h('em', `${d.files.length}`)), h('div.ad-rows', d.files.map(leftRow)), { start: false }));
-      if (d.structureAnswered) parts.push(importCard(d));
+      if (d.structureAnswered && !d.noPlanning) parts.push(importCard(d));
       if (d.structureAnswered && d.import.answer === 'yes') {
         const selected = d.offered.filter((o) => o.selected).length;
         parts.push(section('offered', h('span', 'Unstarted items ', h('em', `${selected} of ${d.offered.length} selected`)), [
@@ -229,7 +230,7 @@ export function mountAdopt(root, { id }, { navigate }) {
         ]));
         parts.push(section('excluded', h('span', 'Not imported, with reasons ', h('em', `${d.excluded.length}`)), h('div.ad-rows', d.excluded.length ? d.excluded.map(excludedRow) : h('p.ad-none', 'Nothing is excluded.')), { start: false }));
       }
-      if (d.structureAnswered && d.import.answer) parts.push(summaryCard(d, structure, importChanges, rewrites));
+      if (d.structureAnswered && (d.import.answer || d.noPlanning)) parts.push(summaryCard(d, structure, importChanges, rewrites));
     }
     clear(body, parts);
     painted = true;
@@ -263,18 +264,16 @@ export function mountAdopt(root, { id }, { navigate }) {
   }
 
   function summaryCard(d, structure, importChanges, rewrites) {
-    const accepted = structure.filter((c) => c.decision === 'accept');
-    const said = summaryWords(structure, rewrites);
-    const items = importChanges.filter((c) => c.kind === 'create').length;
+    const said = summaryWords(structure, rewrites, importChanges.filter((c) => c.kind === 'create'));
+    const items = importChanges.filter((c) => c.kind === 'create' && !said.blocked.some((b) => b.id === c.id)).length;
     const postponed = structure.filter((c) => c.decision === 'postpone' || !c.decision).length;
-    const declinedItems = d.import.answer === 'yes' ? d.offered.length - items : 0;
-    const blocked = importChanges.filter((c) => c.kind === 'create' && (c.needs ?? []).some((n) => d.changes.find((x) => x.id === n)?.decision !== 'accept'));
+    const declinedItems = d.import.answer === 'yes' ? d.offered.filter((o) => !o.selected).length : 0;
     const words = [
       said.counts,
       d.import.answer === 'yes' ? `${plural(items, 'item')} imported as unstarted. ${plural(declinedItems, 'unstarted item')} not selected. ${d.excluded.filter((e) => e.reason !== 'declined').length} excluded.` : 'No items imported.',
       `${postponed} postponed.`,
     ].join(' ');
-    const nothing = !accepted.length && !items;
+    const nothing = !said.counts.match(/[1-9]/) && !items;
     return h('section.card.ad-card.ad-sum',
       h('div.card-h', h('span', nothing ? 'Nothing will change' : 'Ready to change'), h('span.card-m', 'Summary')),
       h('div.ad-sum-b',
@@ -282,7 +281,8 @@ export function mountAdopt(root, { id }, { navigate }) {
         said.changed.length ? h('ul.ad-src.ad-changed', said.changed.map((line) => h('li', line))) : null,
         h('p.ad-k', said.promise),
         rewrites.length ? h('div.ad-rows', rewrites.map(changeRow)) : null,
-        blocked.length ? h('p.ad-warn', `${plural(blocked.length, 'item')} cannot be imported until you accept ${[...new Set(blocked.flatMap((c) => c.needs).map((n) => d.changes.find((x) => x.id === n)?.rel ?? n))].join(' and ')}.`) : null),
+        // What will not be made, each with the change it waits on: said before anything is made.
+        said.notMade.length ? [h('p.ad-k', 'Will not be made'), h('ul.ad-src.ad-notmade', said.notMade.map((line) => h('li', line)))] : null),
       h('div.card-f', h('span.card-m', 'The Mac makes every change.'), h('button.btn.pri', { type: 'button', onclick: (e) => send('apply', {}, e.currentTarget).then((v) => { if (v) body.closest('.page').scrollTo({ top: 0, behavior: 'smooth' }); }) }, nothing ? 'Finish without changes' : 'Make these changes')));
   }
 
@@ -323,12 +323,17 @@ export function mountAdopt(root, { id }, { navigate }) {
     if (v) toast(v.kept?.length ? `Undone, except ${plural(v.kept.length, 'file')} changed since, kept as they are.` : 'Undone. Every folder is as it was.', { quiet: true, ms: 6000 });
   }
 
-  // After Undo: a recovery commit stays in Git. Say so, and how to drop it; Playout runs no Git command for this.
-  function undoneCard(notes) {
+  // After Undo: each file it kept because it changed since, and why; and a recovery commit, which stays in Git, with
+  // how to drop it. Playout runs no Git command for this.
+  function undoneCard(notes, kept) {
     const cmd = (text) => h('code.ad-cmd', text);
     return h('section.card.ad-card.ad-undone.rise',
-      h('div.card-h', h('span', 'Undone'), h('span.card-m', 'The recovery commit stays')),
-      h('div.ad-sum-b', notes.map((n) => h('div.ad-note-b',
+      h('div.card-h', h('span', 'Undone'), h('span.card-m', kept.length ? `${plural(kept.length, 'file')} kept as ${kept.length === 1 ? 'it is' : 'they are'}` : 'The recovery commit stays')),
+      h('div.ad-sum-b',
+        kept.length ? h('div.ad-note-b',
+          h('p', kept.length === 1 ? 'Every folder is as it was, except one file that changed after the adoption. Undo never overwrites a newer file.' : 'Every folder is as it was, except these files that changed after the adoption. Undo never overwrites a newer file.'),
+          h('ul.ad-src', kept.map((k) => h('li', h('code', k.rel), ` in "${k.label}": ${k.why}`)))) : null,
+        notes.map((n) => h('div.ad-note-b',
         h('p', n.words),
         h('p.ad-k', `To drop it, run one of these in "${n.label}". Playout runs no Git command for this.`),
         h('p.ad-k', 'If it is still the latest commit there (every file stays as it is now):'), cmd(n.latest),

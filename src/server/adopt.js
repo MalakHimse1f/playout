@@ -11,7 +11,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { lineDiff, planningKind, proposeAdoption, stayWords } from '../core/adopt.js';
+import { blockedBy, lineDiff, planningKind, proposeAdoption, stayWords } from '../core/adopt.js';
 import { folderProblems } from '../core/folders.js';
 import { PROJECT_GITATTRIBUTES, PROJECT_GITIGNORE, classifyProjectFile } from '../core/project-files.js';
 import { overlapProblem } from './folders.js';
@@ -69,8 +69,19 @@ export function scanFolder(label, dir) {
   // commit, also when the backlog or its folders were deleted since.
   if (git) {
     const ids = new Set();
-    try { for (const m of gitIn(dir, ['log', '--all', '--format=', '-p', '--', 'BACKLOG.md']).matchAll(/\]\(work\/([A-Z][A-Z0-9]*-\d+)\//g)) ids.add(m[1]); } catch { /* no history */ }
+    try {
+      const text = gitIn(dir, ['log', '--all', '--format=', '-p', '--', 'BACKLOG.md']);
+      for (const m of text.matchAll(/\]\(work\/([A-Z][A-Z0-9]*-\d+)\//g)) ids.add(m[1]);
+      // A legacy backlog's row whose first cell is an ID in plain text, in any commit.
+      for (const m of text.matchAll(/^[-+ ]?\s*\|\s*([A-Z][A-Z0-9]*-\d+)\s*\|/gm)) ids.add(m[1]);
+    } catch { /* no history */ }
     try { for (const m of gitIn(dir, ['log', '--all', '--format=', '--name-only', '--', 'work']).matchAll(/^work\/([A-Z][A-Z0-9]*-\d+)\//gm)) ids.add(m[1]); } catch { /* no history */ }
+    historyIds = [...ids];
+  }
+  // The backlog as it is now, committed or not: its plain-text first cells are IDs in use too.
+  if (backlog?.text) {
+    const ids = new Set(historyIds);
+    for (const m of backlog.text.matchAll(/^\s*\|\s*([A-Z][A-Z0-9]*-\d+)\s*\|/gm)) ids.add(m[1]);
     historyIds = [...ids];
   }
   // Playout's own files that are there already (a folder half set up): what setting up would meet, read only.
@@ -126,7 +137,8 @@ function projectParts(preview, dot = {}) {
     if (name === 'local.json') {
       let held = {};
       try { held = there ? JSON.parse(there.text ?? '') ?? {} : {}; } catch { held = null; }
-      if (there && (held === null || typeof held !== 'object' || Array.isArray(held))) return { rel, kind: 'kept', why: 'It is there, and Playout cannot read it as settings. Setting up leaves it as it is.', base: there.revision };
+      // Left alone means not written: setting up, which needs to add this Mac's paths here, is blocked instead.
+      if (there && (held === null || typeof held !== 'object' || Array.isArray(held))) return { rel, kind: 'kept', why: 'It is there, and Playout cannot read it as settings. It is left as it is.', base: there.revision, text: there.text, blocks: 'Setting up needs to add this Mac\'s folder paths to .playout/local.json, which Playout cannot read. Fix that file or move it aside, then read again.' };
       const text = `${JSON.stringify({ ...held, v: 1, folders: { ...(held.folders ?? {}), ...value.folders } }, null, 2)}\n`;
       return there ? { rel, kind: 'rewrite', base: there.revision, before: there.text, text, diff: lineDiff(there.text, text), why: 'It is there already. The folders only this Mac knows are added; everything it holds stays.' }
         : { rel, kind: 'create', base: null, text, why: 'The folders only this Mac knows. Never shared or committed.' };
@@ -148,10 +160,15 @@ function planOf(doc, read) {
     projectFiles: doc.preview ?? {}, selected: doc.import.answer === 'yes' ? doc.import.selected : [], declined: doc.declined ?? [],
   });
   const main = folders.find((f) => f.label === doc.primary) ?? folders[0];
+  // No planning material anywhere: the backlog is offered as an empty skeleton, and there is nothing to import.
+  plan.noPlanning = folders.every((f) => !f.files.length);
+  if (plan.noPlanning) for (const c of plan.changes) if (c.id.startsWith('backlog:')) c.why = 'No planning files found. Create an empty backlog skeleton here?';
   const project = plan.changes.find((c) => c.id === 'project');
   if (project) {
     project.parts = projectParts(doc.preview ?? {}, main?.dot);
     project.files = project.parts.map((p) => p.rel);
+    const blocks = project.parts.find((p) => p.blocks)?.blocks;
+    if (blocks) project.blocked = blocks;
   }
   // The files that tell Git what of .playout/ to track (section 5): offered with the project, written only on consent.
   const making = plan.changes.some((c) => c.id === 'project');
@@ -171,7 +188,10 @@ const answerFor = (doc, change) => {
   const d = doc.decisions[change.id];
   return d && typeof d === 'object' && d.shown === shownAs(change) ? d.answer : null;
 };
-const decisionOf = (doc, change) => (change.import && change.kind === 'create' ? 'accept' : answerFor(doc, change));
+const decisionOf = (doc, change) => {
+  const answer = change.import && change.kind === 'create' ? 'accept' : answerFor(doc, change);
+  return change.blocked && answer === 'accept' ? null : answer; // a blocked change is never made
+};
 
 /** What every client shows: the proposal, each change with its answer, the import, and each round made. */
 export function adoptionView(id) {
@@ -194,7 +214,9 @@ export function adoptionView(id) {
     // Open: the proposal is asked; closed after changes are made, until the owner asks again or undoes them.
     open: doc.open !== false,
     // The import question comes only once every change of the structure has an answer.
-    structureAnswered: structure.every((c) => c.decision),
+    structureAnswered: structureAnswered(doc, plan),
+    // Nothing was read: no import question; the summary follows the structure.
+    noPlanning: plan.noPlanning,
     rounds: doc.rounds.map(({ made, ...r }) => ({ ...r, made: made.map(({ before, ...m }) => m) })),
     project: doc.project ?? null,
   };
@@ -250,6 +272,7 @@ export function decide(id, base, choices) {
     if (!found) fail(400, `There is no change "${change}" in this proposal. Review the latest version.`);
     if (found.import && found.kind === 'create') fail(400, 'An imported item is chosen in the import preview.');
     if (choice !== null && !DECISIONS.includes(choice)) fail(400, 'An answer is accept, decline or postpone.');
+    if (choice === 'accept' && found.blocked) fail(409, found.blocked, { reason: 'blocked' });
   }
   save(doc, base, (now) => {
     const decisions = { ...now.decisions };
@@ -259,9 +282,14 @@ export function decide(id, base, choices) {
   return adoptionView(id);
 }
 
+/** Every change of the structure has an answer: only then is the import asked, and only then are changes made. */
+const structureAnswered = (doc, plan) => plan.changes.filter((c) => !c.import).every((c) => decisionOf(doc, c));
+const IN_ORDER = 'Answer every change of the structure first: accept, decline or postpone each one. Then the import question is asked.';
+
 /** The import question, asked on its own: { answer: 'yes' | 'no' | null, selected: [item keys] }. */
 export function answerImport(id, base, { answer, selected } = {}) {
   const doc = load(id);
+  if (!structureAnswered(doc, planOf(doc, loadRead(id)))) fail(409, IN_ORDER, { reason: 'order' });
   if (answer !== undefined && ![null, 'yes', 'no'].includes(answer)) fail(400, 'The answer to importing is yes or no.');
   if (selected !== undefined && (!Array.isArray(selected) || selected.some((k) => typeof k !== 'string'))) fail(400, '"selected" is a list of item keys.');
   if (selected !== undefined) {
@@ -299,24 +327,9 @@ function makeDirs(file) {
 
 /** Which accepted changes can be made: each needs every change it names to be made too. */
 function toMake(doc, plan) {
-  const ok = new Set();
-  const skipped = [];
-  let grew = true;
-  const wanted = plan.changes.filter((c) => decisionOf(doc, c) === 'accept');
-  while (grew) {
-    grew = false;
-    for (const c of wanted) {
-      if (ok.has(c.id) || !(c.needs ?? []).every((n) => ok.has(n))) continue;
-      ok.add(c.id);
-      grew = true;
-    }
-  }
-  for (const c of wanted) {
-    if (ok.has(c.id)) continue;
-    const missing = (c.needs ?? []).filter((n) => !ok.has(n)).map((n) => plan.changes.find((x) => x.id === n)?.rel ?? n);
-    skipped.push({ id: c.id, rel: c.rel, label: c.label, why: `Not made: it needs ${missing.join(', ')}, which you did not accept.` });
-  }
-  return { make: plan.changes.filter((c) => ok.has(c.id)), skipped };
+  const skipped = blockedBy(plan.changes, (c) => decisionOf(doc, c));
+  const out = new Set(skipped.map((s) => s.id));
+  return { make: plan.changes.filter((c) => decisionOf(doc, c) === 'accept' && !out.has(c.id)), skipped };
 }
 
 /** A file that changed since it was read, or is in the way: why, or null. Nothing is written when there is one. */
@@ -354,6 +367,8 @@ export function applyAdoption(id, base, providers = []) {
   const read = loadRead(id);
   const plan = planOf(doc, read);
   const dirOf = (label) => path.resolve(doc.folders.find((f) => f.label === label).path);
+  if (!structureAnswered(doc, plan)) fail(409, IN_ORDER, { reason: 'order' });
+  if (!doc.import.answer && !plan.noPlanning) fail(409, 'Answer whether to import items first, yes or no.', { reason: 'order' });
   const { make, skipped } = toMake(doc, plan);
   const stale = make.map((c) => staleWhy(dirOf, c, make)).filter(Boolean);
   if (stale.length) fail(409, `Files changed since Playout read them, so nothing was changed: ${stale.join(' ')} Read the folders again.`, { reason: 'stale-files', files: stale });
@@ -376,6 +391,15 @@ export function applyAdoption(id, base, providers = []) {
       if (local) writeFileAtomic(path.join(dir, local.rel), local.text);
       const after = listFiles(dot);
       const files = after.filter((f) => !before.has(f)).map((f) => ({ rel: rel(added.dir, f), revision: revisionOf(fs.readFileSync(f)) }));
+      // A file shown as Left alone is never written: if setting up changed one, it is put back and nothing stays made.
+      for (const part of make.find((c) => c.id === 'project').parts.filter((p) => p.kind === 'kept')) {
+        const file = path.join(dir, part.rel);
+        if (before.has(file) && !before.get(file).equals(fs.readFileSync(file))) {
+          writeFileAtomic(file, before.get(file));
+          made.push({ kind: 'project', label: main.label, dir: added.dir, files: after.filter((f) => !before.has(f)).map((f) => ({ rel: rel(added.dir, f), revision: revisionOf(fs.readFileSync(f)) })), changed: [], createdDot: !hadDot });
+          throw new StoreError(409, `${part.rel} is left alone, and setting up would have changed it. Nothing was made.`);
+        }
+      }
       // Files that were there and changed: their bytes before, for Undo.
       const changed = after.filter((f) => before.has(f) && !before.get(f).equals(fs.readFileSync(f))).map((f) => ({ rel: rel(added.dir, f), before: before.get(f).toString('base64'), revision: revisionOf(fs.readFileSync(f)) }));
       project = { id: projectId(added.dir), dir: added.dir };
@@ -423,6 +447,8 @@ export function applyAdoption(id, base, providers = []) {
   const brief = (e, reason, why) => ({ key: e.key, title: e.title, reason, why, sources: e.sources.map((s) => ({ label: s.label, rel: at(s), line: s.line })) });
   round.excluded = [
     ...plan.excluded.map((e) => brief(e, e.reason, e.sources.some((s) => s.to && movedIn.has(s.label)) && ['in-progress', 'decision', 'finished'].includes(e.reason) ? stayWords(e.reason, e.sources.map((s) => ({ ...s, rel: at(s) }))) : e.why)),
+    // Selected, and blocked by a change that was not accepted: listed by title with that change.
+    ...skipped.filter((s) => s.title).map((s) => brief(plan.offered.find((o) => `item:${o.key}` === s.id) ?? { key: s.id, title: s.title, sources: [] }, 'blocked', s.why)),
     ...plan.offered.filter((o) => !(doc.import.answer === 'yes' && doc.import.selected.includes(o.key)))
       .map((o) => (doc.import.answer === 'yes' ? brief(o, 'declined', 'You declined it. Offered again only if you ask.') : brief(o, 'not-asked', 'Not imported: you chose to set up without items. Offered again if you import later.'))),
   ];

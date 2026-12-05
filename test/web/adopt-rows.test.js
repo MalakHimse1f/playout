@@ -52,9 +52,33 @@ test('the page draws one row per file, names each moved or rewritten file in the
   const source = fs.readFileSync(new URL('../../src/web/js/views/adopt.js', import.meta.url), 'utf8');
   assert.match(source, /const fileRows = proposalRows\(structure\);/);
   assert.match(source, /fileRows\.map\(fileRow\)/);
-  assert.match(source, /const said = summaryWords\(structure, rewrites\);/);
+  assert.match(source, /const said = summaryWords\(structure, rewrites, importChanges\.filter\(\(c\) => c\.kind === 'create'\)\);/);
+  assert.match(source, /said\.notMade\.map\(\(line\) => h\('li', line\)\)/, 'what will not be made is listed before Apply');
   assert.match(source, /said\.changed\.map\(\(line\) => h\('li', line\)\)/);
   assert.match(source, /h\('p\.ad-k', said\.promise\)/);
   assert.match(source, /round\.excluded\?\.length \? section\('done-excluded', h\('span', 'Not imported, with reasons '/);
   assert.match(source, /async function showLeft\(f\) \{[\s\S]*?\/file\?label=/, 'a file left alone opens with its content');
+});
+
+// Panel 2, item 4a: the summary counts only what will be made, and says what will not, with the reason.
+test('the summary does not count a change that will not be made, and names it with the action it needs', () => {
+  const structure = [
+    { ...move, decision: 'postpone' },
+    { ...backlog, needs: ['move:app'] },
+    { ...project, decision: 'decline' },
+    { ...tracking, needs: ['project'] },
+  ];
+  const said = summaryWords(structure, []);
+  assert.equal(said.counts, '0 created, 0 moved, 0 rewritten.');
+  assert.deepEqual(said.notMade, [
+    'BACKLOG.md in "app": Not made: it needs moving BACKLOG.md aside, which you postponed.',
+    '.playout/.gitignore in "app": Not made: it needs setting up .playout/, which you declined.',
+  ]);
+});
+
+test('with no planning files the page skips the import question and goes to the summary', async () => {
+  const fs = await import('node:fs');
+  const source = fs.readFileSync(new URL('../../src/web/js/views/adopt.js', import.meta.url), 'utf8');
+  assert.match(source, /if \(d\.structureAnswered && !d\.noPlanning\) parts\.push\(importCard\(d\)\);/);
+  assert.match(source, /if \(d\.structureAnswered && \(d\.import\.answer \|\| d\.noPlanning\)\) parts\.push\(summaryCard\(d, structure, importChanges, rewrites\)\);/);
 });

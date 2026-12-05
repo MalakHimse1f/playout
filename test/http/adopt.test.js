@@ -222,7 +222,7 @@ test('No import: the project is set up with no items, and importing can be offer
   // Not accepted: the item needs its row, so nothing is made.
   let skipped = await post(server, view.id, 'apply', { base: v.rev });
   assert.equal(fs.existsSync(path.join(dirs.app, 'work')), false);
-  assert.match(skipped.rounds.at(-1).skipped[0].why, /needs BACKLOG\.md, which you did not accept/);
+  assert.equal(skipped.rounds.at(-1).skipped[0].why, 'Not imported: it needs adding its row to BACKLOG.md, which you have not answered.');
   skipped = await post(server, view.id, 'again', { base: skipped.rev, what: 'import' });
   v = await post(server, view.id, 'import', { base: skipped.rev, answer: 'yes' });
   v = await post(server, view.id, 'import', { base: v.rev, selected: [itemKey('Widgets')] });
@@ -399,7 +399,8 @@ test('an approval does not carry over to a different change: another selection o
   assert.equal(stopped.status, 409);
   w = await post(second.server, w.id, 'again', { base: w.rev, what: 'read' });
   assert.equal(w.changes.find((c) => c.id === 'move:app').decision, null, 'the file changed since it was approved: asked again');
-  w = await post(second.server, w.id, 'apply', { base: w.rev });
+  const again = await call(second.server, 'POST', `/api/adoptions/${w.id}/apply`, { body: { base: w.rev } });
+  assert.equal(again.status, 409, 'the move is unanswered again, so nothing is made until it is answered');
   assert.equal(fs.readFileSync(path.join(second.dirs.app, 'BACKLOG.md'), 'utf8'), `${odd}- [ ] Widgets\n`, 'the edited file is not moved');
 });
 
@@ -482,4 +483,76 @@ test('after a BACKLOG.md is moved aside, the reasons kept with the round name th
   v = await post(server, view.id, 'import', { base: v.rev, answer: 'yes', selected: [itemKey('Dark mode')] });
   v = await post(server, view.id, 'apply', { base: v.rev });
   assert.deepEqual(v.rounds.at(-1).excluded.map((e) => [e.title, e.why, e.sources[0].rel]), [['Login', 'Finished in BACKLOG.before-playout.md. Stays where it is.', 'BACKLOG.before-playout.md']]);
+});
+
+// Panel 2, item 7: a plain-text ID in a legacy backlog's first cell is used too, and never given again.
+test('an ID written as plain text in an old backlog row, deleted since, is not given again', async (t) => {
+  const server = await serve(t, { deps: { packages: [adoptHttpPackage] } });
+  const dir = repo(tempDir(t), 'hike', { 'BACKLOG.md': '# Hike it\n\n| ID | Title | Status |\n|---|---|---|\n| HI-001 | Old | Open |\n' });
+  git(dir, 'rm', '-q', 'BACKLOG.md');
+  write(dir, { 'TODO.md': '- Trail map\n' });
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-q', '-m', 'drop the old backlog');
+  const started = await call(server, 'POST', '/api/adoptions', { body: { name: 'Hike it', folders: [{ label: 'app', path: dir }] } });
+  let v = await acceptAll(server, started.json);
+  v = await post(server, v.id, 'import', { base: v.rev, answer: 'yes', selected: v.offered.map((o) => o.key) });
+  assert.deepEqual(v.changes.filter((c) => c.import).map((c) => c.rel), ['work/HI-002/item.md']);
+});
+
+// Panel 2, item 6: the import question comes after every structure change has an answer, on the server too.
+test('the server refuses the import question, and making changes, before every structure change has an answer', async (t) => {
+  const { server, dirs, view } = await start(t);
+  const early = await call(server, 'POST', `/api/adoptions/${view.id}/import`, { body: { base: view.rev, answer: 'yes', selected: [itemKey('Dark mode')] } });
+  assert.equal(early.status, 409);
+  assert.match(early.json.error, /Answer every change of the structure first/);
+  const v = await post(server, view.id, 'decide', { base: view.rev, choices: { 'backlog:app': 'accept' } });
+  const apply = await call(server, 'POST', `/api/adoptions/${view.id}/apply`, { body: { base: v.rev } });
+  assert.equal(apply.status, 409);
+  assert.equal(fs.existsSync(path.join(dirs.app, 'BACKLOG.md')), false, 'nothing is written');
+});
+
+// Panel 2, item 1: a file shown as Left alone is never written. A change that would need to write it is blocked.
+test('an unreadable local.json is left alone: setting up that needs it is blocked with the reason, and nothing writes it', async (t) => {
+  const server = await serve(t, { deps: { packages: [adoptHttpPackage] } });
+  const odd = 'this is not JSON\n';
+  const app = repo(tempDir(t), 'app', { 'README.md': '# App\n', '.playout/local.json': odd });
+  const far = repo(tempDir(t), 'api', { 'README.md': '# API\n' });
+  let v = (await call(server, 'POST', '/api/adoptions', { body: { name: 'Habits', folders: [{ label: 'app', path: app }, { label: 'API', path: far }] } })).json;
+  const project = v.changes.find((c) => c.id === 'project');
+  assert.equal(project.parts.find((p) => p.rel === '.playout/local.json').kind, 'kept');
+  assert.match(project.blocked, /needs to add this Mac's folder paths to \.playout\/local\.json, which Playout cannot read/);
+  const refused = await call(server, 'POST', `/api/adoptions/${v.id}/decide`, { body: { base: v.rev, choices: { project: 'accept' } } });
+  assert.equal(refused.status, 409, 'a blocked change cannot be accepted');
+  v = await post(server, v.id, 'decide', { base: v.rev, choices: Object.fromEntries(v.changes.filter((c) => !c.import && c.id !== 'project').map((c) => [c.id, 'accept'])) });
+  v = await post(server, v.id, 'decide', { base: v.rev, choices: { project: 'decline' } });
+  v = await post(server, v.id, 'import', { base: v.rev, answer: 'no' });
+  v = await post(server, v.id, 'apply', { base: v.rev });
+  assert.equal(fs.readFileSync(path.join(app, '.playout', 'local.json'), 'utf8'), odd, 'left alone: not one byte changed');
+  assert.equal(fs.existsSync(path.join(app, '.playout', 'playout.json')), false);
+});
+
+// Panel 2, item 4b: an item that could not be imported is listed by title with the declined change that blocked it.
+test('an item blocked by a declined row is listed as not imported, by title, with the change that blocked it', async (t) => {
+  const { server, view } = await start(t);
+  let v = await acceptAll(server, view);
+  v = await post(server, view.id, 'import', { base: v.rev, answer: 'no' });
+  v = await post(server, view.id, 'apply', { base: v.rev });
+  v = await post(server, view.id, 'again', { base: v.rev, what: 'import' });
+  v = await post(server, view.id, 'import', { base: v.rev, answer: 'yes', selected: [itemKey('Widgets')] });
+  v = await post(server, view.id, 'decide', { base: v.rev, choices: { 'rows:app': 'decline' } });
+  v = await post(server, view.id, 'apply', { base: v.rev });
+  const round = v.rounds.at(-1);
+  assert.deepEqual(round.skipped.map((s) => s.why), ['Not imported: it needs adding its row to BACKLOG.md, which you declined.']);
+  assert.deepEqual(round.excluded.filter((e) => e.reason === 'blocked').map((e) => [e.title, e.why]), [['Widgets', 'Not imported: it needs adding its row to BACKLOG.md, which you declined.']]);
+});
+
+// Panel 2, item 9: wireframe "No planning history": the backlog row asks to create a skeleton, and there is no import
+// question to answer.
+test('a folder with no planning files: the backlog row offers an empty skeleton, and no import question is asked', async (t) => {
+  const { server, dirs, view } = await start(t, { app: { 'a.py': 'print(1)\n' } });
+  assert.equal(view.noPlanning, true);
+  assert.equal(view.changes.find((c) => c.id === 'backlog:app').why, 'No planning files found. Create an empty backlog skeleton here?');
+  let v = await acceptAll(server, view);
+  v = await post(server, view.id, 'apply', { base: v.rev });
+  assert.deepEqual(parseBacklog(fs.readFileSync(path.join(dirs.app, 'BACKLOG.md'), 'utf8')).rows, []);
 });
