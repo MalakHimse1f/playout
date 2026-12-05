@@ -33,8 +33,7 @@ Open work on the Playout web app.
 | [PL-053](work/PL-053/) | Layout on a phone | UI refactor | Open |
 | [PL-055](work/PL-055/) | Use Playout from an iPhone at home, away and offline | Enhancement | Open |
 | [PL-081](work/PL-081/) | A new slice still carries slice 1 labels and exceptions | Bug | In progress |
-| [PL-082](work/PL-082/) | A second profile export is refused until the page reloads | Bug | In progress |
-| [PL-083](work/PL-083/) | Other folders' checks only run when Playout runs them | Bug | Open |
+| [PL-083](work/PL-083/) | Other folders' checks only run when Playout runs them | Bug | In progress |
 | [PL-084](work/PL-084/) | Some outside reports are never shown | Bug | Open |
 | [PL-085](work/PL-085/) | Report and update files are never cleared | Bug | Open |
 | [PL-086](work/PL-086/) | Outside agents' orders miss the accepted visual direction | Bug | Open |
@@ -81,3 +80,4 @@ Open work on the Playout web app.
 | [PL-127](work/PL-127/) | Output mapping squashes the Choose picker for a disallowed source field | Bug | Open |
 | [PL-128](work/PL-128/) | Playbook blocking tests read source text instead of using the page | Bug | Open |
 | [PL-129](work/PL-129/) | Inserting a list item flags existing layout problems as new | Bug | Open |
+| [PL-130](work/PL-130/) | Reloading the profile view drops focus and typed corrections | Bug | Open |
