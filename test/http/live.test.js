@@ -223,6 +223,8 @@ test('a project added by the command line reaches the home page, and its changes
   process.env.PLAYOUT_HOME = home; // one home, as on the owner's machine
   const before = homePage.events.length;
   addProject(other.dir);
+  // The projects event names nothing, so a late one from the warm-up could stand in for it here. What follows cannot:
+  // the new project is watched only once the list watcher has seen this change.
   await homePage.until((events) => events.slice(before).find((e) => e.event === 'projects'), 'the projects event');
   const p = (await call(server, 'GET', '/api/projects')).json.find((x) => path.resolve(x.dir) === path.resolve(other.dir)).id;
   const stream = listen(t, server, `?project=${p}&feature=${other.id}`);

@@ -78,7 +78,9 @@ test('an edit made outside Playout shows within two seconds, without a reload', 
   await stream.opened;
   const unchanged = path.join(dir, 'work/SS-042/item.md');
   await watching(stream, () => fs.writeFileSync(unchanged, fs.readFileSync(unchanged)), (events) => events.find((e) => e.event === 'backlog' && e.data.items.includes('SS-042')), 'the watcher');
-  // Each change is told by what it changed: an item, or the backlog file itself (no item).
+  // Each change is told by what it changed: an item, or the backlog file itself (no item). A late copy of the warm-up
+  // change can be told in the same event, so its item is left out before comparing.
+  const own = (e) => String(e.data.items.filter((item) => item !== 'SS-042'));
   for (const [what, items, change] of [
     ['an agent edits a decision', ['SS-040'], () => fs.writeFileSync(path.join(dir, 'work/SS-040/decisions/D-01.md'), OPEN('Which chart first').replace('Status: Open', 'Status: Decided').concat('\nChoice: B\nDecided: 2026-12-04\n'))],
     ['an editor edits the backlog', [], () => fs.writeFileSync(path.join(dir, 'BACKLOG.md'), BACKLOG.replace('| Bug | Queued |', '| Bug | Done |'))],
@@ -87,7 +89,7 @@ test('an edit made outside Playout shows within two seconds, without a reload', 
     const before = stream.events.length;
     const started = Date.now();
     change();
-    await stream.until((events) => events.slice(before).find((e) => e.event === 'backlog' && String(e.data.items) === String(items)), what);
+    await stream.until((events) => events.slice(before).find((e) => e.event === 'backlog' && own(e) === String(items)), what);
     assert.ok(Date.now() - started < 2000, `${what}: seen in ${Date.now() - started} ms`);
   }
   const read = (await call(server, 'GET', `/api/projects/${p}/backlog`)).json;
@@ -111,8 +113,9 @@ test('a code folder attached while the server runs is watched from then on: its 
   await watching(stream, () => fs.writeFileSync(apiItem, fs.readFileSync(apiItem)), (events) => events.find((e) => e.event === 'backlog' && e.data.repo === 'api'), 'the new folder\'s watcher');
   const before = stream.events.length;
   const started = Date.now();
+  // Told with no item; a late copy of the warm-up change can add SS-040 to the same event.
   fs.writeFileSync(path.join(api, 'BACKLOG.md'), BACKLOG.replace('| Bug | Queued |', '| Bug | Done |'));
-  const told = await stream.until((events) => events.slice(before).find((e) => e.event === 'backlog' && e.data.repo === 'api' && e.data.items.length === 0), 'the new folder\'s backlog');
+  const told = await stream.until((events) => events.slice(before).find((e) => e.event === 'backlog' && e.data.repo === 'api' && e.data.items.every((item) => item === 'SS-040')), 'the new folder\'s backlog');
   assert.ok(Date.now() - started < 2000, `seen in ${Date.now() - started} ms`);
   assert.equal(told.data.project, p);
 });
