@@ -16,8 +16,7 @@ Open work on the Playout web app.
 | ID | Title | Type | Status |
 | --- | --- | --- | --- |
 | [PL-029](work/PL-029/) | Decide how build checks apply to multiple code folders | Enhancement | In progress |
-| [PL-030](work/PL-030/) | Decide where multi-folder profile exports belong | Enhancement | In progress |
-| [PL-031](work/PL-031/) | Decide how to handle wrong-line reports whose line moved | Enhancement | Open |
+| [PL-031](work/PL-031/) | Decide how to handle wrong-line reports whose line moved | Enhancement | In progress |
 | [PL-032](work/PL-032/) | Apply the humanizer rules to agent-generated text | Enhancement | Open |
 | [PL-033](work/PL-033/) | Decide how outside submissions reach another machine | Enhancement | Open |
 | [PL-034](work/PL-034/) | Verify parallel builders and stop recovery with real agents | Enhancement | Open |
