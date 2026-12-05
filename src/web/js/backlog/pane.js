@@ -280,8 +280,8 @@ function stopAndAsk(item, model, ctx) {
   const field = h('input.in.bl-reply', { value: ctx.drafts.get(key) ?? '', maxLength: 4000, attrs: { placeholder: 'What is unclear in this scenario?', 'aria-label': `Ask product a question about ${item.order.title}` } });
   field.addEventListener('input', () => ctx.drafts.set(key, field.value));
   return sec(4, h('h4', 'Stop and ask'),
-    h('form.bl-ask', { onsubmit: (e) => { e.preventDefault(); if (!field.value.trim()) { field.focus(); return; } ctx.ask(item, field.value.trim(), holds, key); } },
-      field, h('button.btn.sm', { type: 'submit' }, 'Ask')),
+    h('form.bl-ask.compose', { onsubmit: (e) => { e.preventDefault(); if (!field.value.trim()) { field.focus(); return; } ctx.ask(item, field.value.trim(), holds, key); } },
+      field, h('button.send', { type: 'submit', title: 'Ask', attrs: { 'aria-label': 'Ask' } }, icon('arrow-up'))),
     h('p.bl-after', holds ? 'A harness asks the same way. The question goes to the decision, not to a chat'
       : 'Only the person running Playout can hold an order. Your question goes on the work order, not to a chat.'));
 }

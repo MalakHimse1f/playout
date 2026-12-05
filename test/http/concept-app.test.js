@@ -2,12 +2,14 @@
 // (a fake here), served to the canvas sandboxed: its scripts run, but never with Playout's origin, cookies or API.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
 import { appProblems } from '../../src/core/autopilot.js';
 import { APP_POLICY, conceptsHttpPackage } from '../../src/server/concepts.js';
 import { featureDir } from '../../src/server/store.js';
+import { reply } from '../server/helpers.js';
 import { call, finished, world } from './helpers.test.js';
 
 const deps = { packages: [conceptsHttpPackage] };
@@ -63,6 +65,7 @@ test('Make it work: one agent on the visual route builds the app, the job shows 
   assert.ok(app.text.startsWith(APP.replace('</body></html>', '')), 'served as written, its own script included');
   assert.match(app.text, /parent\.postMessage\(\{playout:'pick'/, 'the picker ties taps to the spec');
   assert.doesNotMatch(app.text.slice(APP.length - 14), /preventDefault/, 'and lets the tap through to the app');
+  assert.match(app.text, /d\.playout==='work'/, 'and shows what an Ask change is working on (PL-184), as screens do');
 });
 
 test('Sandboxed: the prototype runs in an opaque origin with no network, no top navigation and no popups', async (t) => {
@@ -94,9 +97,55 @@ test('Make it work needs a drawn concept, and a reply that drops a data-el or lo
   assert.deepEqual(appProblems({ html: APP }, screens), []);
   assert.match(appProblems({ html: '<p data-el="balance-today">x</p>' }, screens)[0].msg, /missing: plan-purchase/);
   assert.match(appProblems({ html: `${APP}<script src="https://cdn.example/x.js"></script>` }, screens)[0].msg, /network/);
+  for (const out of ['<a href="/api/projects">x</a>', '<a href="other.html">x</a>', '<a href="#" target="_blank">x</a>', '<script>location.href="/api/me"</script>', '<script>window.location = "x"</script>', '<script>location.assign("x")</script>', '<script>window.open("x")</script>']) {
+    assert.ok(appProblems({ html: APP + out }, screens).some((p) => /stay inside the app/.test(p.msg)), out);
+  }
+  for (const fine of ['<a href="#plan">x</a>', '<script>if (location.hash === "#a") go();</script>']) assert.deepEqual(appProblems({ html: APP + fine }, screens), [], fine);
 });
 
 test('Make it work is for concepts only', async (t) => {
   const { server, base } = await world(t, { deps });
   assert.equal((await call(server, 'POST', `${base}/concepts/1/app`, { body: {} })).status, 409);
+});
+
+test('a link standing in for app/ is never written through: refused up front, and checked again before the write', async (t) => {
+  const outside = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'pl185-outside-'));
+  t.after(() => fs.rmSync(outside, { recursive: true, force: true }));
+  let linkNow;
+  const { server, base, folder } = await drawnConcept(t, { app: () => { linkNow?.(); return reply({ html: APP }); } });
+  fs.symlinkSync(outside, path.join(folder, 'app'));
+  const refused = await call(server, 'POST', `${base}/concepts/1/app`, { body: {} });
+  assert.equal(refused.status, 409);
+  assert.match(refused.json.error, /link/);
+
+  fs.rmSync(path.join(folder, 'app'));
+  linkNow = () => fs.symlinkSync(outside, path.join(folder, 'app')); // app/ turns into a link while the agent works
+  const started = await call(server, 'POST', `${base}/concepts/1/app`, { body: {} });
+  assert.equal(started.status, 200, started.text);
+  const job = await finished(server, started.json.job.id);
+  assert.equal(job.state, 'failed');
+  assert.match(job.error, /not written/);
+  assert.deepEqual(fs.readdirSync(outside), [], 'nothing was written outside the concept folder');
+});
+
+test('a run whose reply never passes, or that is stopped, writes nothing', async (t) => {
+  const bad = { html: '<p>no ids, nothing tied to the spec</p>' };
+  const { server, base, autopilot } = await drawnConcept(t, { app: bad });
+  const before = filesOf(autopilot);
+  const failed = await finished(server, (await call(server, 'POST', `${base}/concepts/1/app`, { body: {} })).json.job.id);
+  assert.equal(failed.state, 'failed');
+  assert.match(failed.error, /could not be built/);
+  assert.equal(failed.events.findLast((e) => e.app).app.state, 'failed', 'the live list ends failed');
+  assert.deepEqual(filesOf(autopilot), before);
+
+  let started;
+  const waiting = new Promise((resolve) => (started = resolve));
+  const slow = await drawnConcept(t, { app: (opts) => new Promise((resolve) => { started(); opts.signal.addEventListener('abort', () => resolve(reply({ html: APP })), { once: true }); }) });
+  const beforeSlow = filesOf(slow.autopilot);
+  const job = (await call(slow.server, 'POST', `${slow.base}/concepts/1/app`, { body: {} })).json.job.id;
+  await waiting;
+  assert.equal((await call(slow.server, 'POST', `/api/jobs/${job}/stop`, { body: {} })).status, 200);
+  const stopped = await finished(slow.server, job);
+  assert.equal(stopped.state, 'stopped');
+  assert.deepEqual(filesOf(slow.autopilot), beforeSlow, 'a reply that lands after Stop is not written');
 });

@@ -17,7 +17,7 @@ import path from 'node:path';
 import { conceptOf } from '../core/concept.js';
 import { registerHttpPackage } from './http.js';
 import { autopilotDir } from './autopilot.js';
-import { APP_FILE, runConceptApp } from './concept-app.js';
+import { APP_FILE, appTarget, runConceptApp } from './concept-app.js';
 import { machineFolders } from './mask.js';
 
 const N = /^[1-9]\d?$/;
@@ -26,7 +26,7 @@ const FILE = /^screens\/[a-z0-9][a-z0-9-]*\.html$/i;
 
 const str = (v, max = 2000) => (typeof v === 'string' ? v.slice(0, max) : '');
 /** `file` when, with symlinks followed, it is really inside `base`; else null. */
-function inside(base, file) {
+export function inside(base, file) {
   try {
     const real = fs.realpathSync(file);
     return real.startsWith(fs.realpathSync(base) + path.sep) ? real : null;
@@ -91,12 +91,13 @@ export function readConcepts(dir, id) {
   });
 }
 
-// Posts the data-el a click lands on to the parent; outlines the element the parent names (hover or selected). On a
-// drawn screen a click only picks; in the working prototype it also does what the app does.
-const picker = (prevent) => `(()=>{const s=document.createElement('style');s.textContent='[data-el]{cursor:pointer}[data-po-on]{outline:2px solid #2f6fed!important;outline-offset:2px}[data-po-hover]{outline:2px dashed #2f6fed!important;outline-offset:2px}';document.head.append(s);
+// Posts the data-el a click lands on to the parent; outlines the element the parent names (hover or selected), and
+// marks the elements a change is working on (PL-184) with a dashed outline and a small "working…" tag. On a drawn
+// screen a click only picks; in the working prototype (PL-185) it also does what the app does.
+const picker = (prevent) => `(()=>{const s=document.createElement('style');s.textContent='[data-el]{cursor:pointer}[data-po-on]{outline:2px solid #2f6fed!important;outline-offset:2px}[data-po-hover]{outline:2px dashed #2f6fed!important;outline-offset:2px}[data-po-work]{outline:2px dashed #666!important;outline-offset:2px}[data-po-work]::after{content:"working…";position:absolute;right:0;top:-18px;font:500 10px/1.4 system-ui,sans-serif;background:#444;color:#fff;padding:1px 5px;border-radius:4px;pointer-events:none;z-index:9}';document.head.append(s);
 const mark=(a,id)=>{for(const e of document.querySelectorAll('['+a+']'))e.removeAttribute(a);if(id)for(const e of document.querySelectorAll('[data-el]'))if(e.dataset.el===id){e.setAttribute(a,'');if(a==='data-po-on')e.scrollIntoView({block:'nearest'});}};
 addEventListener('click',(e)=>{${prevent ? 'e.preventDefault();' : ''}const t=e.target.closest('[data-el]');parent.postMessage({playout:'pick',el:t?t.dataset.el:null},'*');},true);
-addEventListener('message',(e)=>{if(e.source!==parent)return;const d=e.data||{};if(d.playout==='mark')mark(d.hover?'data-po-hover':'data-po-on',typeof d.el==='string'?d.el:null);});})();`;
+addEventListener('message',(e)=>{if(e.source!==parent)return;const d=e.data||{};if(d.playout==='mark')mark(d.hover?'data-po-hover':'data-po-on',typeof d.el==='string'?d.el:null);if(d.playout==='work'){for(const e of document.querySelectorAll('[data-po-work]')){e.removeAttribute('data-po-work');if(e.dataset.poRel)e.style.position='';}const w=Array.isArray(d.els)?d.els:[];for(const e of document.querySelectorAll('[data-el]'))if(w.includes(e.dataset.el)){e.setAttribute('data-po-work','');if(getComputedStyle(e).position==='static'){e.style.position='relative';e.dataset.poRel='1';}}}});})();`;
 const PICKER = picker(true);
 
 /**
@@ -108,9 +109,10 @@ export const SCREEN_POLICY = `sandbox allow-scripts; default-src 'none'; style-s
 
 /**
  * The policy the working prototype is served under (PL-185). Its own inline scripts and styles run, as an app's must,
- * but in an opaque origin (no allow-same-origin: no Playout cookies, storage or page) with nothing to load or call
- * (default-src 'none' covers fetch, XHR, WebSocket, frames and workers), no navigating the top page, no popups, and
- * forms that run their handlers but submit nowhere.
+ * but in an opaque origin (no allow-same-origin: no Playout cookies, storage or page, and requests it makes carry a
+ * null origin) with nothing to load or call (default-src 'none' covers fetch, XHR, WebSocket, frames and workers), no
+ * navigating the top page, no popups, and forms that run their handlers but submit nowhere. CSP cannot stop the frame
+ * following a link to another page inside itself; appProblems sends a reply with such a link back to the agent.
  */
 export const APP_POLICY = "sandbox allow-scripts allow-forms; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; base-uri 'none'; form-action 'none'";
 
@@ -186,6 +188,7 @@ export const conceptsHttpPackage = {
         const source = conceptSource(dir, id, params.n);
         if (!source) throw missing('There is no such concept.');
         if (!source.screens.length) throw conflict('This concept has no screens yet: draw them first.');
+        if (!appTarget(source.folder)) throw conflict('app/ in this concept\'s folder is a link or not a folder. Remove it, then Make it work.');
         return featureJob(request, 'concept-app', 'app', (ctx) => runConceptApp(ctx, source), { stage: 'app', concept: source.n });
       },
     },

@@ -84,6 +84,8 @@
 }
 
 /* ---------- on a work order, and beside a proposed cut ---------- */
-.bl-ask { display: flex; gap: 8px; margin-bottom: 8px; }
-.bl-ask .in { flex: 1; min-width: 0; height: 28px; min-height: 0; }
+.bl-ask { margin-bottom: 8px; }
+.bl-ask .in { height: 32px; min-height: 0; padding-right: 34px; }
+.bl-ask .send { right: 4px; bottom: 4px; width: 24px; height: 24px; }
+.bl-ask .send svg { width: 14px; height: 14px; }
 .sco-ask { margin-top: 8px; }

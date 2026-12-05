@@ -5,17 +5,23 @@
 // Make it work (PL-185) has an agent turn the concept into a working app; a Screens | Prototype switch then shows the
 // drawn screens or the app running in one device frame, sandboxed, with taps on its data-el ids tied to the spec.
 //
+// PL-184: Ask on this canvas can change the concept shown (src/server/concept-change.js). While that job runs, the
+// elements it names carry a dashed outline and a "working…" tag and their spec entries dim; when it lands, the
+// screens reload in place and a toast offers Undo. The job is the feature's job in the store, so this holds after a
+// reload and while the person browses the other concepts.
+//
 //   /p/:project/f/:feature/concepts      conceptsPath(project, feature): the one way in (PL-181 opens it on finish)
 
 import { DV } from '/kits/devices/devices.js';
 import { request } from '../api.js';
+import { setAskSubject } from '../ask.js';
 import { peopleList, seatControl, skeleton, stateBlock, topBar } from '../chrome.js';
 import { drawnIn } from '../decide/draw.js';
 import { block, parse } from '../layout/markdown.js';
 import { segmented } from '../settings/parts.js';
-import { actions, getState, subscribe } from '../state.js';
+import { actions, getState, select, subscribe } from '../state.js';
 import { canvasZoom } from '../zoom.js';
-import { clear, dialog, h, icon, reducedMotion } from '../ui.js';
+import { clear, dialog, h, icon, reducedMotion, toast } from '../ui.js';
 import { APP_SANDBOX, SCREEN_SANDBOX, appRun, screenOf, showTabs, specFor, swatches, tabLabel } from './model.js';
 
 const enc = encodeURIComponent;
@@ -59,8 +65,78 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
   const acts = h('div.cx-acts');
   const build = h('div.cx-build');
   const viewOf = (concept) => (concept.app ? views.get(concept.n) ?? 'prototype' : 'screens');
+  let working = null;      // { id, n, els } of the change job running on a concept (PL-184)
 
   const post = (screenId, message) => frames.get(screenId)?.contentWindow?.postMessage({ playout: 'mark', ...message }, '*');
+  const concept = () => data?.concepts[on];
+
+  /** Ask is about the concept on screen, and the element picked on it, which a change starts from. */
+  const tellAsk = () => {
+    const c = concept();
+    setAskSubject(c ? { kind: 'concept', ref: String(c.n), label: c.name, el: picked.el, detail: picked.el ? `Selected: ${picked.el}` : '' } : null);
+  };
+  cleanups.push(() => setAskSubject(null));
+
+  /** Marks what the running change touches on the concept shown: its elements, their spec entries, or its screens. */
+  function paintWorking() {
+    const here = Boolean(working && concept()?.n === working.n);
+    const els = here ? working.els : [];
+    for (const [, frame] of frames) {
+      frame.contentWindow?.postMessage({ playout: 'work', els }, '*');
+      frame.closest('.cx-frame')?.classList.toggle('working', here && !els.length);
+    }
+    for (const entry of spec.querySelectorAll('.cx-entry')) entry.classList.toggle('working', els.includes(entry.dataset.el));
+    for (const [i, tab] of [...tabs.children].entries()) tab.classList.toggle('working', Boolean(working) && data.concepts[i]?.n === working.n);
+  }
+
+  /** The concepts as they are on disk now; the concept shown keeps its tab, and its screens reload in place. */
+  async function reload(n) {
+    const reply = await request('GET', apiBase(projectId, featureId));
+    if (!alive) return;
+    data = reply;
+    const c = concept();
+    if (c?.n !== n) return;
+    for (const [id, frame] of frames) {
+      if (id === 'app') continue; // a change redraws the screens; the working prototype stays as Make it work built it
+      frame.src = `${apiBase(projectId, featureId)}/${c.n}/screens/${enc(id)}?r=${c.revision ?? ''}`;
+      const fig = frame.closest('.cx-frame');
+      fig.classList.remove('settle');
+      void fig.offsetWidth; // restart the settle
+      fig.classList.add('settle');
+    }
+    paintSpec();
+    pick(picked.screen, picked.el);
+  }
+
+  async function undo(n, name) {
+    try {
+      await request('POST', `${apiBase(projectId, featureId)}/${n}/undo`, {});
+      await reload(n);
+      toast(`${name} is back as it was.`);
+    } catch (error) {
+      toast(error.message);
+    }
+  }
+
+  /** Follows the feature's job: a change to a concept marks it while it runs, and lands or fails once. */
+  cleanups.push(select((s) => s.job, (job) => {
+    const change = job?.kind === 'change' && job.request?.n ? job : null;
+    if (change?.state === 'running') {
+      if (working?.id !== change.id) { working = { id: change.id, n: Number(change.request.n), els: change.request.els ?? [] }; if (data) paintWorking(); }
+      return;
+    }
+    if (!working || (change && change.id !== working.id)) return;
+    const { n } = working;
+    working = null;
+    if (!data) return;
+    paintWorking();
+    const name = data.concepts.find((c) => c.n === n)?.name ?? `Concept ${n}`;
+    if (change?.state === 'done') {
+      reload(n).catch((error) => toast(error.message));
+      toast('Concept updated', { action: { label: 'Undo', on: () => undo(n, name) }, ms: 8000 });
+    } else if (change?.state === 'failed') toast(change.error || `The change did not apply. ${name} is as it was.`, { ms: 8000 });
+    else if (change?.state === 'stopped') toast(`Stopped. ${name} is as it was.`);
+  }));
 
   function onMessage(e) {
     const d = e.data;
@@ -86,6 +162,7 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
     const entry = [...spec.querySelectorAll('.cx-entry')].find((x) => x.dataset.el === el);
     if (entry) entry.scrollIntoView({ block: 'nearest', behavior: reducedMotion() ? 'auto' : 'smooth' });
     else if (el) spec.querySelector('.cx-entries')?.before(h('p.cx-gap', `The spec has no entry for “${el}”.`));
+    tellAsk();
   }
 
   function paintSpec(screenId = specScreen) {
@@ -106,10 +183,11 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
         onclick: () => pick(target, entry.id),
         onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(target, entry.id); } },
       }, h('h3', h('code', entry.id)), markdown(entry.text)))) : h('p.cx-quiet', 'spec.md has no entries for this screen.'));
+    if (working) paintWorking();
   }
 
-  /** A device of the feature's first device and pose with a sandboxed iframe in its screen. */
-  function deviceBox(title, src, sandbox) {
+  /** A device of the feature's first device and pose with a sandboxed iframe in its screen: frame `id` of concept `n`. */
+  function deviceBox(id, n, title, src, sandbox) {
     const size = DV.size(device.target, device.state);
     let html;
     let first = true;
@@ -120,13 +198,21 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
     }
     const box = h('div.cx-device', { style: { width: `${size.w}em`, height: `${size.h}em` } });
     box.innerHTML = html; // the device kit's own markup; the screen goes in the iframe below
-    const iframe = h('iframe.cx-screen', { title, src, attrs: { sandbox, referrerpolicy: 'no-referrer', loading: 'lazy' } });
+    const iframe = h('iframe.cx-screen', {
+      title, src,
+      attrs: { sandbox, referrerpolicy: 'no-referrer', loading: 'lazy' },
+      // A frame that loads (first, or again after a change or a Reload) is told what is picked and what is being worked on.
+      onload: () => {
+        if (picked.screen === id && picked.el) post(id, { el: picked.el });
+        if (working?.n === n) iframe.contentWindow?.postMessage({ playout: 'work', els: working.els }, '*');
+      },
+    });
     box.querySelector('.cx-slot')?.append(iframe);
     return { box, iframe };
   }
 
   function frame(concept, screen, i) {
-    const { box, iframe } = deviceBox(`${concept.name}: ${screen.title}`, `${apiBase(projectId, featureId)}/${concept.n}/screens/${enc(screen.id)}`, SCREEN_SANDBOX);
+    const { box, iframe } = deviceBox(screen.id, concept.n, `${concept.name}: ${screen.title}`, `${apiBase(projectId, featureId)}/${concept.n}/screens/${enc(screen.id)}`, SCREEN_SANDBOX);
     frames.set(screen.id, iframe);
     return h('figure.cx-frame', { style: { '--i': i }, onclick: (e) => { if (!e.target.closest('iframe') && picked.screen !== screen.id) pick(screen.id, null); } },
       h('figcaption', h('b', String(i + 1)), screen.title), box);
@@ -134,7 +220,7 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
 
   /** The working prototype in one device frame: the app's own scripts run, in an opaque origin with no network. */
   function prototypeFrame(concept) {
-    const { box, iframe } = deviceBox(`${concept.name}: working prototype`, `${apiBase(projectId, featureId)}/${concept.n}/app?v=${enc(concept.app)}`, APP_SANDBOX);
+    const { box, iframe } = deviceBox('app', concept.n, `${concept.name}: working prototype`, `${apiBase(projectId, featureId)}/${concept.n}/app?v=${enc(concept.app)}`, APP_SANDBOX);
     frames.set('app', iframe);
     return h('figure.cx-frame.on', { style: { '--i': 0 } }, h('figcaption', 'Prototype'), box);
   }
@@ -153,7 +239,8 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
     const concept = data?.concepts[on];
     if (!concept) return;
     const run = appRun(s.job, concept.n);
-    const key = JSON.stringify([concept.n, concept.app, viewOf(concept), run, s.job?.state === 'running']);
+    const owner = s.me?.owner === true; // Make it work starts an agent run: the owner's to start
+    const key = JSON.stringify([concept.n, concept.app, viewOf(concept), run, s.job?.state === 'running', owner]);
     if (key === buildKey) return;
     buildKey = key;
     if (run?.state === 'running') built.add(concept.n);
@@ -163,7 +250,7 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
     clear(acts,
       concept.app ? segmented('cx-view', 'Show', [{ id: 'screens', name: 'Screens' }, { id: 'prototype', name: 'Prototype' }], view, (id) => { views.set(concept.n, id); show(on); }) : null,
       concept.app && view === 'prototype' ? h('button.btn.sm.cx-reload', { type: 'button', title: 'Run the prototype again from its start', onclick: reloadApp }, icon('replay'), 'Reload') : null,
-      concept.screens.length ? h(`button.btn.sm${concept.app ? '' : '.pri'}`, {
+      owner && concept.screens.length ? h(`button.btn.sm${concept.app ? '' : '.pri'}`, {
         type: 'button', disabled: busy,
         title: concept.app ? 'Build the working prototype again from the screens and spec' : 'Have an agent turn the screens and spec into a working app',
         onclick: () => makeItWork(concept),
@@ -208,6 +295,8 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
     buildKey = '';
     paintActs();
     paintSpec(concept.screens[0]?.id ?? null);
+    paintWorking();
+    tellAsk();
     requestAnimationFrame(() => zoom.fit({ animate: false }));
   }
 

@@ -225,7 +225,10 @@ export function drawProblems(value, screens) {
 
 /**
  * What a working prototype gets wrong (PL-185): an element of the drawn screens without its data-el in the app, so
- * the spec would lose it, or a file it loads from the network, which the sandbox blocks.
+ * the spec would lose it; a file it loads from the network, which the sandbox blocks; or a way out of the app (a link
+ * anywhere but `#`, a link that opens another window, setting `location` or `window.open`). The sandbox blocks top
+ * navigation and popups either way; what it cannot block is the frame following a link to another page inside itself,
+ * which is what this check sends back to the agent (a text check of the reply, not a guarantee).
  */
 export function appProblems(value, screens) {
   const problems = [];
@@ -234,6 +237,11 @@ export function appProblems(value, screens) {
   if (missing.length) problems.push({ path: 'html', msg: `keep data-el on every element of the drawn screens; missing: ${missing.join(', ')}` });
   if (/\b(?:src|href)\s*=\s*["']?(?:https?:)?\/\/|url\(\s*["']?(?:https?:)?\/\/|@import/i.test(value.html)) {
     problems.push({ path: 'html', msg: 'inline everything: the prototype runs offline and loads nothing from the network' });
+  }
+  if (/\bhref\s*=\s*["']?(?!#|javascript:void)[^\s"'>]/i.test(value.html)
+    || /\btarget\s*=\s*["']?_(?:blank|top|parent)/i.test(value.html)
+    || /\b(?:window\.|document\.|top\.|parent\.|self\.)?location(?:\.href)?\s*=(?!=)|\blocation\.(?:assign|replace)\s*\(|\bwindow\.open\s*\(/.test(value.html)) {
+    problems.push({ path: 'html', msg: 'stay inside the app: links only to #, none to other pages or windows, no location changes, no window.open; move between screens in JavaScript' });
   }
   return problems;
 }

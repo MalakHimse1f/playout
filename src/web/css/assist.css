@@ -354,13 +354,16 @@
 .ak-now .btn { flex: none; }
 .ak-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 12px 16px 16px; display: flex; flex-direction: column; gap: 10px; }
 .ak-qs { display: flex; flex-direction: column; gap: 6px; }
+.ak-qs[hidden], .ak-agent[hidden], .ak-mode[hidden] { display: none; }
+.ak-mode .seg { align-self: flex-start; } /* PL-184: change the concept, or ask about it */
+.ak-changed { display: flex; align-items: center; gap: 8px; font-size: var(--fs-s); color: var(--t2); }
+.ak-changed svg { width: 16px; height: 16px; flex: none; }
 .ak-s { display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: left; padding: 9px 11px; border: 1px solid var(--hair); border-radius: var(--r-m); font-size: var(--fs-s); line-height: 1.4; transition: border-color var(--fast), background var(--fast), transform .45s var(--spring); animation: sec-in .4s var(--glide) backwards; animation-delay: calc(var(--i, 0) * 45ms); }
 .ak-s:hover { border-color: var(--ink); transform: translateX(3px); }
 .ak-s:active { transform: scale(.985); }
 .ak-s svg { flex: none; width: 14px; height: 14px; color: var(--t3); transition: transform .45s var(--spring), color var(--fast); }
 .ak-s:hover svg { color: var(--ink); transform: translateX(2px); }
-.ak-c { display: flex; align-items: flex-end; gap: 8px; }
-.ak-q { flex: 1; min-width: 0; min-height: 44px; max-height: 160px; resize: vertical; }
+.ak-q { min-height: 44px; max-height: 160px; }
 .ak-agent { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; }
 .ak-small { font-size: var(--fs-xs); line-height: 1.4; color: var(--t3); }
 .ak-log { display: flex; flex-direction: column; gap: 8px; }
