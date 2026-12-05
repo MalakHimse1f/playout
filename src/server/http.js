@@ -35,6 +35,7 @@ import { conceptOf } from '../core/concept.js';
 import { PREVIOUS_PROTOTYPE_FILE, PROTOTYPE_CSP, PROTOTYPE_FILE, prototypeRevision } from './prototype.js';
 import { readAutopilot, runAutopilot } from './autopilot.js';
 import { readRefactorRun } from './refactor-run.js';
+import { backlogFolderView, needsFolder, openBacklogFolder } from './backlog-folder.js';
 import { proposeBacklog, writeBacklog } from './concept-backlog.js';
 import { changeConcept, planChange, undoChange } from './concept-change.js';
 import { autopilotProblem } from '../core/autopilot.js';
@@ -1748,17 +1749,30 @@ function createApp({ share, deps }) {
 
     /** Writes the items picked from a finished proposal (`job`, `picked`: their indexes) into the project's backlog. */
     writeConceptBacklog(request) {
-      const { params, body } = request;
-      const { dir, f } = about(request);
+      const { params, body, person } = request;
+      const { dir, f, project } = about(request);
+      // Only the owner says where on this machine a project's folder goes (PL-215).
+      if (needsFolder(project)) requireOwner(person, 'Only the person running Playout chooses where this backlog is saved.');
       const job = jobs.get(body?.job);
       const proposal = job?.kind === 'backlog' && job.state === 'done' && job.project === params.p && job.feature === f && job.request?.n === Number(params.n) ? job.result : null;
       if (!proposal) throw missing('That proposal is gone. Press Make a backlog again.');
       if (job.written) throw conflict(`This proposal is in the backlog already as ${job.written.join(', ')}. Press Make a backlog again for new items.`);
       if (!Array.isArray(body.picked) || !body.picked.every((i) => Number.isInteger(i))) throw bad('Send "picked": the indexes of the proposed items to write.');
       // ponytail: writeBacklog is synchronous, so no second write can start between the check above and this mark.
-      const written = writeBacklog(dir, f, proposal, [...new Set(body.picked)]);
+      const written = writeBacklog(dir, f, proposal, [...new Set(body.picked)], { folder: body.folder, confirm: body.confirm === true, who: { by: person.name, seat: person.seat } });
       job.written = written.items.map((x) => x.id);
       return written;
+    },
+
+    /** Where Make a backlog writes (PL-215): the project's folder, or the one proposed for a project with none. */
+    backlogFolder({ params }) {
+      return backlogFolderView(projectDirOf(params.p));
+    },
+
+    /** Opens the project's backlog folder in this machine's file manager. The owner's only. */
+    openBacklogFolder({ params, person }) {
+      requireOwner(person);
+      return openBacklogFolder(projectDirOf(params.p), deps.openFolder);
     },
 
     /** Visual directions for a new or early app, from one to three named design approaches. */
@@ -2043,6 +2057,8 @@ function createApp({ share, deps }) {
     ['GET', '/api/projects/:p', 'read', 'project'],
     ['GET', '/api/projects/:p/outcomes', 'read', 'outcomes'],
     ['GET', '/api/projects/:p/sizing', 'read', 'sizing'],
+    ['GET', '/api/projects/:p/backlog-folder', 'read', 'backlogFolder'],
+    ['POST', '/api/projects/:p/backlog-folder/open', 'run', 'openBacklogFolder'],
     ['GET', '/api/projects/:p/kits', 'read', 'projectKits'],
     ['POST', '/api/projects/:p/kits', 'setup', 'proposeKit'],
     ['GET', '/api/projects/:p/kits/:k', 'read', 'kitRevision'],
