@@ -273,10 +273,10 @@ Report body (all text; `fix`, `spec` and `by` may be left out):
 
 Reply **200** `{ "report": { "id": "...", "order": "history", "at": { "field": "done", "...": "where the line is" }, "stale": false, "outcome": null, "...": "the fields sent" } }`. `at` is null when the line was not found on the order; a person still sees the report and keeps or dismisses it.
 
-Update body (`why` is needed unless `status` is `done`; `did`, `checks`, `spec` and `by` may be left out):
+Update body (`why` is needed unless `status` is `done`; `did`, `checks`, `folders`, `spec` and `by` may be left out). `folders` names the labels of the code folders the build changed, comma separated: Review then runs those folders' checks and shows a named folder with no check as not covered, as for Playout's own builds. Without it, Review runs every folder's checks:
 
 ```json
-{ "order": "history", "spec": "3", "status": "blocked", "did": "what you changed", "checks": "npm test: 2 failing", "why": "The calendar package is missing.", "by": "Codex" }
+{ "order": "history", "spec": "3", "status": "blocked", "did": "what you changed", "checks": "npm test: 2 failing", "folders": "Web, API", "why": "The calendar package is missing.", "by": "Codex" }
 ```
 
 Reply **200** `{ "update": { "id": "...", "applied": true, "...": "the fields sent" } }`. `applied: false` comes with a `reason`: an update for an older spec version, one that arrived twice, or an order with an open question. It is kept all the same. `waiting: true` means a build of the feature is running and the update is taken in when it ends.

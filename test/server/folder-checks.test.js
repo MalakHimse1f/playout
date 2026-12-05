@@ -123,3 +123,24 @@ test('a git folder reads as changed after an edit, a second edit of a changed fi
   assert.equal(capped.API, null, 'past the cap the folder is not walked to the end');
   assert.deepEqual(await changes(() => {}, { cap: 2 }), ['API'], 'and it counts as changed');
 });
+
+// PL-083: the build agent may run every folder's checks, not only the first folder's.
+test('a build agent may run the checks of every folder, and is told to run them in the folders it changes', async (t) => {
+  const { open, agent } = await threeFolders(t);
+  await runBuild(open(), { orders: ['form'] });
+  const call = agent.calls.find((c) => c.stage === 'build');
+  assert.deepEqual(call.commands, ['node tools/test.mjs', 'node where.mjs'], 'each folder\'s command is allowed, once');
+  assert.match(call.prompt, /run them in that folder/);
+});
+
+// PL-083: an outside build names the folders it changed in its update, and Review shows them as covered or not.
+test('an update from outside Playout names the folders it changed, and Review shows a changed folder with no check as not covered', async (t) => {
+  const { open } = await threeFolders(t);
+  const { writeUpdate, takeUpdates } = await import('../../src/server/updates.js');
+  const ctx = open();
+  writeUpdate(ctx.projectDir, { feature: ctx.featureId, order: 'form', status: 'done', did: 'Built it.', folders: 'API, Docs', by: 'Codex' });
+  assert.ok(takeUpdates(ctx.projectDir, ctx.featureId));
+  const review = await runChecks(open(), { trigger: 'outside' });
+  assert.deepEqual(where(review.checks), [['iOS app', 'test', true], ['API', 'test', true]], 'the web app was not named, so its check does not run');
+  assert.deepEqual(review.uncovered, ['Docs']);
+});

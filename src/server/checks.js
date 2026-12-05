@@ -3,6 +3,7 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { updateFolders } from '../core/updates.js';
 import { CHECK_TIMEOUT_MS, runCommand } from './command.js';
 import { folders, writeScreensManifest } from './shots.js';
 import { now } from './stage.js';
@@ -138,7 +139,7 @@ export async function noteChanged(ctx, before, options) {
   if (!before) return [];
   const labels = changedLabels(before, (await folderPrints(ctx.project, options)) ?? {});
   if (labels.length) {
-    const was = changedFolders(ctx) ?? [];
+    const was = readJson(changedFile(ctx), []);
     writeJson(changedFile(ctx), [...was, ...labels.filter((l) => !was.includes(l))]);
   }
   return labels;
@@ -146,12 +147,19 @@ export async function noteChanged(ctx, before, options) {
 
 const changedFile = (ctx) => path.join(localFeatureDir(ctx.projectDir, ctx.featureId), 'out', 'changed-folders.json');
 
-/** The labels of the folders Playout's builds of this feature changed, or null when none was noted. */
-export const changedFolders = (ctx) => readJson(changedFile(ctx), null);
+/**
+ * The labels of the folders this feature's builds changed: Playout's own, noted, and those outside builds' updates
+ * name (PL-083). Null when neither says.
+ */
+export function changedFolders(ctx) {
+  const noted = readJson(changedFile(ctx), null);
+  const told = updateFolders(ctx.record);
+  return noted || told ? [...new Set([...(noted ?? []), ...(told ?? [])])] : null;
+}
 
 /**
  * The folders whose checks run: the first folder's (unless `first` is false: its checks already passed), and
- * another folder's when it changed. `changed` is null when nobody noted what changed (a build outside Playout):
+ * another folder's when it changed. `changed` is null when nobody said what changed (a build outside Playout that named no folders):
  * then every folder's checks run.
  */
 export const checkedFolders = (project, changed, { first = true } = {}) => folderChecks(project).filter((f, i) => (i === 0 ? first : !changed || changed.includes(f.label)));

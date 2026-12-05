@@ -488,7 +488,7 @@ const INPUTS = {
       folderIntro(project),
       block('work orders', orders.map((o) => core.renderOrder(record, project.settings, o.id, { forAgent: true })).join('\n\n')),
       commands.length ? block('check commands (the only commands that go in `checks`)', commands.join('\n')) : null,
-      others.length ? block('checks of the other folders (Playout runs them in each folder you change, after you reply)', others.map((f) => `"${f.label}": ${[f.commands.build, f.commands.test].filter(Boolean).join(', ')}`).join('\n')) : null,
+      others.length ? block('checks of the other folders (when you change a folder, run them in that folder before you reply, and list them in `checks` too; Playout runs them again after you reply)', others.map((f) => `"${f.label}": ${[f.commands.build, f.commands.test].filter(Boolean).join(', ')}`).join('\n')) : null,
       extra.shots ? block('screenshots', `The screenshot command above is complete: its file lists the routes of your orders' screens in every state. Run it as written. It saves one picture for each screen and state in ${extra.shots.folder}/, named <screen>__<target>__<state>.png. Look at each one.`) : null,
       elsewhere.length ? block('parts on these screens that other orders build (leave them out)', elsewhere.join('\n')) : null,
       block('wireframes', screensOf(layout, screens, { drawn: true })),

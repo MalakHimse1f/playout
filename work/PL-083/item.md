@@ -12,6 +12,8 @@ Since PL-029 each code folder can have its own checks. Two gaps were found by th
 
 A build agent can run the checks of every folder it changes while it works. Builds reported from outside Playout can say which folders they changed, so Review shows coverage for them too.
 
+Decided 2026-12-05 by the orchestrator for Lane (overnight run; Lane may change it): the build agent may run every folder's build and test commands (the prompt asks it to run them in each folder it changes, and they count in its `checks`), but Playout still runs the other changed folders' checks itself after the call, as PL-029 does, so nothing rests on the agent's word alone. An outside build names its changed folders in a new optional `folders:` line of its update (comma separated labels; `--folders` on `playout update`, `"folders"` in the HTTP body). Review adds every kept update's folders to the folders Playout's own builds noted. An update without `folders` changes nothing: with no folders known at all, Review still runs every folder's checks.
+
 ## Definition of done
 
 ```gherkin
