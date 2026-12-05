@@ -183,6 +183,7 @@ noteChoice(record, decisionId, note, who, option?, was?)   // option: the one th
                                                  // from; refused when another option is chosen or the note changed since
 estimateOwn(record, decisionId, estimate, who)   // an agent's estimate of the words in estimate.for; unestimated(record) lists the rest
 addDeeperEstimate(record, estimate, who)         // an agent's estimate of slice 1 for estimate.agents agents, read from the code; kept in deeperEstimates with its slice
+setVisual(record, output, who) · reviewVisual(record, option, 'accepted'|'rejected'|'clear', who)   // visual directions for a new or early app (visualEligible); approvedVisual is the one accepted, whose tokens renderSpec, renderBrief and the build prompt carry
 setSlice(record, decisionId, 1 | 2, who)         // dependents follow their parent to slice 2; refused when that would move a
                                                  // `must` decision (mustStay(record, id) says why; a cut version is held to it too)
 setThin(record, decisionId, boolean, who)

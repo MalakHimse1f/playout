@@ -33,6 +33,7 @@ Find out what the feature will be built with, and say how each line is known. La
 - `existing_screens` (optional): existing screens that matter to this brief. Give each observed configuration a stable `id`, `poses` copied exactly from `Existing screen pose keys` (for example, `web/phone`, including `web/`), and a source `ref`. Record the visible `shell` when known: a fixed sidebar, left or right drawer, or single pane. Use separate entries where the same screen adapts to a different shell.
 - `supports` (optional): what the app supports that changes what fits: `text_size` (largest text size / Dynamic Type), `rtl` (right to left), `longest_language` (longest supported locale). Each carries `v`, `footing` and `ref` when read or stated.
 - `fixed` (optional): what is fixed for layout: `brand` (brand rules), `design_system` (whether custom components are allowed or forbidden), `accessibility` (accessibility standard). Each carries `v`, `footing` and `ref` when read or stated.
+- `visual` (optional): `established` when the app has a visual language a spec can follow (shared colors, type and spacing in code or a design system), `early` when it has little or none yet, or no repository was read. Playout offers an early app a visual direction step.
 - `risk_areas`: areas PROJECT.md or the team rules name as needing a named engineer's sign-off.
 
 ## Quality bar

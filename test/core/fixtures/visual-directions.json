@@ -1,0 +1,193 @@
+{
+  "skills": [
+    {
+      "id": "hig",
+      "name": "Apple Human Interface Guidelines",
+      "why": "The app ships to iPhone first, so native type and spacing feel at home."
+    },
+    {
+      "id": "swiss",
+      "name": "Swiss typography",
+      "why": "A calm grid keeps a daily list easy to scan."
+    }
+  ],
+  "options": [
+    {
+      "id": "paper",
+      "name": "Calm paper",
+      "summary": "Warm paper tones and rounded cards for people who check in every morning.",
+      "skills": [
+        "hig"
+      ],
+      "sample": {
+        "title": "Today",
+        "items": [
+          "Read 20 pages",
+          "Walk 5000 steps"
+        ],
+        "action": "Check in"
+      },
+      "tokens": {
+        "type": [
+          {
+            "role": "title",
+            "size": 28,
+            "weight": 700,
+            "line": 34,
+            "font": [
+              {
+                "target": "iphone",
+                "family": "New York"
+              }
+            ]
+          },
+          {
+            "role": "body",
+            "size": 17,
+            "weight": 400,
+            "line": 22,
+            "font": [
+              {
+                "target": "iphone",
+                "family": "SF Pro Text"
+              }
+            ]
+          }
+        ],
+        "spacing": [
+          {
+            "name": "s",
+            "value": 8
+          },
+          {
+            "name": "m",
+            "value": 16
+          }
+        ],
+        "radius": [
+          {
+            "name": "card",
+            "value": 14
+          }
+        ],
+        "color": [
+          {
+            "name": "background",
+            "value": "#faf7f2"
+          },
+          {
+            "name": "surface",
+            "value": "#ffffff"
+          },
+          {
+            "name": "text",
+            "value": "#1c1b19"
+          },
+          {
+            "name": "accent",
+            "value": "#2f6b4f"
+          }
+        ],
+        "shadow": [
+          {
+            "name": "card",
+            "x": 0,
+            "y": 4,
+            "blur": 12,
+            "color": "#000000",
+            "opacity": 0.12
+          }
+        ]
+      }
+    },
+    {
+      "id": "night",
+      "name": "Bold night",
+      "summary": "High contrast type on a dark grid for people who track at night.",
+      "skills": [
+        "swiss"
+      ],
+      "sample": {
+        "title": "Today",
+        "items": [
+          "Read 20 pages",
+          "Walk 5000 steps"
+        ],
+        "action": "Check in"
+      },
+      "tokens": {
+        "type": [
+          {
+            "role": "title",
+            "size": 28,
+            "weight": 700,
+            "line": 34,
+            "font": [
+              {
+                "target": "iphone",
+                "family": "Helvetica Neue"
+              }
+            ]
+          },
+          {
+            "role": "body",
+            "size": 17,
+            "weight": 400,
+            "line": 22,
+            "font": [
+              {
+                "target": "iphone",
+                "family": "SF Pro Text"
+              }
+            ]
+          }
+        ],
+        "spacing": [
+          {
+            "name": "s",
+            "value": 8
+          },
+          {
+            "name": "m",
+            "value": 16
+          }
+        ],
+        "radius": [
+          {
+            "name": "card",
+            "value": 4
+          }
+        ],
+        "color": [
+          {
+            "name": "background",
+            "value": "#111214"
+          },
+          {
+            "name": "surface",
+            "value": "#1d1f23"
+          },
+          {
+            "name": "text",
+            "value": "#f4f4f2"
+          },
+          {
+            "name": "accent",
+            "value": "#ff5a36"
+          }
+        ],
+        "shadow": [
+          {
+            "name": "card",
+            "x": 0,
+            "y": 2,
+            "blur": 0,
+            "color": "#000000",
+            "opacity": 0.6
+          }
+        ]
+      }
+    }
+  ],
+  "notes": []
+}

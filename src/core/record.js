@@ -409,6 +409,20 @@ export function effectivePlaybook(record, project = {}, opts = {}) {
 }
 
 export function effectiveSteps(record, project = {}, opts = {}) {
+  return withVisualStep(record, playbookSteps(record, project, opts));
+}
+
+/**
+ * A new or early app gets the visual direction step: before Layout, else before Spec, else last. It stays while the
+ * record holds directions, also once a later ground run calls the app established, so an accepted one stays in sight.
+ */
+function withVisualStep(record, steps) {
+  if (!(visualEligible(record) || record?.visual) || steps.includes('visual')) return steps;
+  const at = ['layout', 'spec'].map((id) => steps.indexOf(id)).find((i) => i >= 0) ?? steps.length;
+  return [...steps.slice(0, at), 'visual', ...steps.slice(at)];
+}
+
+function playbookSteps(record, project = {}, opts = {}) {
   if (conceptOf(record)) return ['brief', 'research', 'decide', 'layout', 'spec'];
   const playbook = effectivePlaybook(record, project, opts);
   let steps = Array.isArray(playbook.steps) && playbook.steps.length ? [...playbook.steps] : [...DEFAULT_STEPS];
@@ -1374,6 +1388,9 @@ export const specVersion = (record, project) => {
   const studio = record.stage.layout?.studio;
   const values = scenarios(record, 1).map((s) => [s.id, s.option ?? null, s.given, s.when, s.then, s.states, ...(s.note ? [s.note] : [])]);
   if (record.targets?.length) values.push(['targets', record.targets]);
+  // The accepted visual direction's tokens are in the spec and the build input.
+  const visual = approvedVisual(record);
+  if (visual) values.push(['visual', visual.id, visual.tokens]);
   if (conceptOf(record)) {
     const layout = conceptLayoutCurrent(record, project) ? shippedLayout(record, project) : null;
     values.push(['concept', conceptOf(record), layout && hash(JSON.stringify([layout.screens, layout.flows, layout.appearance]))]);
@@ -1936,6 +1953,49 @@ export function addDeeperEstimate(record, estimate, who) {
   };
   return operate(record, who, 'deeper-estimate', { agents: kept.agents, slice: kept.slice, minutes: kept.minutes.n, wall: kept.wall.n, tokens: kept.tokens.n }, (next) => {
     next.deeperEstimates = [...(next.deeperEstimates ?? []), kept];
+  });
+}
+
+// ---------- visual direction ----------
+
+/**
+ * Whether the feature gets the visual direction step: a concept is a new app with no repository, and for any other
+ * feature the ground agent judged whether the app has a visual language a spec can follow (`stage.ground.visual`).
+ */
+export const visualEligible = (record) => Boolean(conceptOf(record)) || record?.stage?.ground?.visual === 'early';
+
+/** The direction a person accepted, or null. */
+export function approvedVisual(record) {
+  const id = Object.entries(record?.visual?.verdicts ?? {}).find(([, v]) => v.verdict === 'accepted')?.[0];
+  return record?.visual?.options.find((o) => o.id === id) ?? null;
+}
+
+/** Keeps the directions an agent proposed. New directions start unreviewed. */
+export function setVisual(record, output, who) {
+  requireSeat(who, ['agent'], 'An agent proposes visual directions.');
+  if (!visualEligible(record)) refuse('This app already has a visual direction to follow.');
+  const kept = { ...structuredClone({ skills: output.skills, options: output.options }), by: who.by, at: who.at, verdicts: {} };
+  return operate(record, who, 'visual', { skills: kept.skills.map((x) => x.name), options: kept.options.map((o) => o.id) }, (next) => {
+    next.visual = kept;
+  });
+}
+
+/**
+ * A person accepts or rejects a direction, or takes the verdict back ('clear'). One direction is accepted at a time:
+ * accepting another one leaves the first unreviewed.
+ */
+export function reviewVisual(record, optionId, verdict, who) {
+  requireSeat(who, DIRECT, 'Only product accepts or rejects a visual direction.');
+  if (!['accepted', 'rejected', 'clear'].includes(verdict)) refuse('A direction is accepted, rejected or cleared.');
+  if (record.handoff) refuse('This slice is handed off, so its visual direction is frozen.');
+  const option = record.visual?.options.find((o) => o.id === optionId) ?? refuse(`There is no visual direction "${optionId}".`);
+  return operate(record, who, 'review-visual', { option: optionId, verdict }, (next) => {
+    const before = next.visual.verdicts[optionId]?.verdict ?? null;
+    const verdicts = Object.fromEntries(Object.entries(next.visual.verdicts)
+      .filter(([id, v]) => id !== optionId && !(verdict === 'accepted' && v.verdict === 'accepted')));
+    if (verdict !== 'clear') verdicts[option.id] = { verdict, by: who.by, at: who.at };
+    next.visual.verdicts = verdicts;
+    return before;
   });
 }
 

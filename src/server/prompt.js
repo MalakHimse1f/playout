@@ -267,8 +267,8 @@ function conceptBlock(record, stage, market) {
       ? 'Explore adjacent products, positioning and the smallest plausible wedge. Mark unverified claims as assumptions and suggest what a person can validate.'
       : 'Focus on interaction conventions and design risks. Skip competitor and market analysis.',
     facts: 'Ask about the audience, their problem, the core journey and the outcome that would validate it. Leave technical choices for later.',
-    decisions: 'Use the chosen depth in place of the default decision counts. Demonstrate the product journey with observable behavior. Include an optional final visual direction decision when it materially changes the mock.',
-    layout: 'Draw a cohesive standalone prototype. Put the entry screen first. Link each user action with a flow and name the actionable part ID on its source screen. Include a light surface and a dark accent as six-digit hex colors in appearance, matching the chosen visual direction.',
+    decisions: 'Use the chosen depth in place of the default decision counts. Demonstrate the product journey with observable behavior. Leave visual style out: the visual direction step covers it.',
+    layout: 'Draw a cohesive standalone prototype. Put the entry screen first. Link each user action with a flow and name the actionable part ID on its source screen. Include a light surface and a dark accent as six-digit hex colors in appearance.',
   };
   return block('New product concept', [
     'A clickable concept and a behavior spec are the deliverables. Keep technical implementation, staffing and delivery plans out.',
@@ -409,6 +409,14 @@ const INPUTS = {
     ];
   },
 
+  visual: ({ project, record, core }) => [
+    ...projectBlocks(project),
+    briefBlock(record),
+    record.stage.ground ? block('ground', groundFacts(record, ['footing_line', 'stack', 'supports', 'fixed'])) : null,
+    block('research', researchFacts(record)),
+    block('targets', targetsOf(project, record, core).map((t) => ({ id: t.id, name: deviceName(t.id) }))),
+  ],
+
   async layout({ project, record, core }) {
     return [
       ...projectBlocks(project),
@@ -490,6 +498,7 @@ const INPUTS = {
       block('flows (the taps that lead to and from these screens)', layout.flows.filter((f) => screens.includes(f.from) || screens.includes(f.to))),
       block('fixture', layout.fixture),
       // Stated once for every order. Platform practice and the repository's own rules are not repeated.
+      core.visualLines(record).length ? block('visual direction (accepted tokens: style what you build with these)', core.visualLines(record).join('\n')) : null,
       core.projectRules(record).length ? block('project rules (for every order)', core.projectRules(record).map((r) => `- ${r}`).join('\n')) : null,
       block('a line that is wrong or cannot work', `Write a short file in \`${core.REPORT_FOLDER}/\` with the lines "order:", "spec:" (the order's spec_version), "line:" (copied as written), "happened:" and "fix:". Then go on with the rest, or stop if the order cannot be built without it. A person corrects the line.`),
       extra.findings ? block('review findings to fix now', extra.findings) : null,
