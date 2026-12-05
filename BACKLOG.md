@@ -115,3 +115,4 @@ Open work on the Playout web app.
 | [PL-227](work/PL-227/) | Team build policy: trunk or branches, tests first, cloud workers and a headless CI check | Enhancement | Open |
 | [PL-228](work/PL-228/) | Figma frames, design-system packages and existing code as pinned sources, with Compose and React Native examples | Enhancement | Open |
 | [PL-229](work/PL-229/) | Agent activity is two UIs for one thing, Stop runs off the edge, and loose ends remain | Bug | Open |
+| [PL-232](work/PL-232/) | An ended run in Agent activity is named after its last stage, "Writing the outputs" | Bug | Open |
