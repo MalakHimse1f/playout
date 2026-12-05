@@ -72,6 +72,11 @@ test('a person can send a missed scenario back to a builder, and judge a verdict
   const judged = await op(['history', 'accept', 'Good enough for the first slice.']);
   assert.equal(judged.status, 200, judged.text);
   assert.equal(judged.json.record.verdictCalls.history.why, 'Good enough for the first slice.');
+
+  // The slice is signed off only once it is finished: here an order is still not built.
+  const signed = await post(server, `${base}/op`, { op: 'signOffSlice', args: [] });
+  assert.equal(signed.status, 409, signed.text);
+  assert.match(signed.json.error, /cannot be signed off yet: not every work order is built/);
 });
 
 /** Two outside agents report their orders done, close together, as the copied text tells them to. */

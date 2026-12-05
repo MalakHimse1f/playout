@@ -109,3 +109,24 @@ test('the copied text says how its scenario came out, with the evidence and what
   assert.ok(met.lines.some((l) => /its scenario ".+" is met\.$/.test(l)));
   for (const line of [...state.lines, ...after.lines]) assert.doesNotMatch(line, /—/);
 });
+
+test('a person signs off the finished slice after the walk-through; the sign-off shows until it is built again', () => {
+  const missed = judged(built(), { 'week-boundary': 'missed' });
+  assert.throws(() => R.signOffSlice(missed, lane), /cannot be signed off yet: 1 scenario needs you/);
+  const done = R.judgeScenario(missed, 'week-boundary', 'accept', 'Sunday is fine for now.', lane).record;
+  assert.throws(() => R.signOffSlice(done, codex), /Only a person/);
+  assert.equal(verdictState(done).signoff, null);
+
+  const { record, log } = R.signOffSlice(done, lane);
+  assert.equal(log.op, 'slice-signoff');
+  assert.deepEqual(record.sliceSignoff, { by: 'Lane', seat: 'product', at: lane.at, review: done.verdicts.at });
+  assert.deepEqual(verdictState(record).signoff, record.sliceSignoff);
+  assert.throws(() => R.signOffSlice(record, lane), /already signed off/);
+
+  // A build after the review: the sign-off speaks of an older app.
+  const rebuilt = structuredClone(record);
+  rebuilt.runs = [...(rebuilt.runs ?? []), { stage: 'build', at: '2026-12-06T13:00:00Z', ms: 1000 }];
+  assert.equal(verdictState(rebuilt).signoff, null);
+  // A new review: the sign-off answered the old one.
+  assert.equal(verdictState(judged(record, {}, { at: '2026-12-06T14:00:00Z' })).signoff, null);
+});

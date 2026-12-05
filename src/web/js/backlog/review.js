@@ -12,6 +12,7 @@ import { CHECK_NAMES, tally } from './progress.js';
 import { took } from './runs.js';
 import { builtSince, reviewSettings } from '/core/verdicts.js';
 import { countWords, pictureName, roundsBlock, sendAll, verdictList, verdictState } from './verdicts.js';
+import { signoffLine, signoffPage } from './signoff.js';
 
 export { pictureName };
 
@@ -191,7 +192,7 @@ function specBlock(ctx) {
           : vs.checksFailed ? 'The project’s own checks fail when Playout runs them.'
             : vs.finished ? 'Every scenario is met or accepted, and the checks pass.' : ''),
     verdictList(vs, vctx),
-    h('div.bl-act', sendAll(vs, vctx)),
+    h('div.bl-act', sendAll(vs, vctx), signoffLine(vs, ctx)),
     roundsBlock(vs, vctx, { onStop: ctx.stop }));
 }
 
@@ -199,6 +200,7 @@ export function reviewPage(model, ctx) {
   const rv = ctx.files.review;
   const record = ctx.s.view.record;
   const reviewing = ctx.live?.kind === 'review';
+  if (ctx.walk && record.verdicts && !reviewing) return signoffPage(ctx);
   const top = h('header.bl-page-h',
     h('div.bl-page-t', viewButton(model, 'review', ctx.view), h('h1', 'Review')),
     h('p', rv ? `The built app held against the project’s checks and the wireframes, ${relTime(rv.at)}.` : 'The built app, held against the project’s checks and the wireframes.'));
@@ -258,6 +260,7 @@ export function reviewPane(model, ctx) {
   const title = live?.kind === 'review' ? (live.round ? `Fix round ${live.round.n}` : 'Reviewing') : unread ? 'The review could not be read' : !rv ? 'Not reviewed yet'
       : vs.needs.length ? vs.label
         : failed ? `${plural(failed, 'check')} failed`
+          : vs.signoff ? 'Slice accepted'
           : vs.finished ? (vs.counts.accepted ? 'Every scenario is met or accepted' : 'Every scenario is met')
             : rv.review?.verdict === 'fix' ? 'Checks pass, findings to fix'
               : (rv.shots && rv.shots.ok < rv.shots.total) ? 'Checks pass, screenshot gaps remain'
