@@ -125,7 +125,8 @@ export function reportView(record, report) {
 // ---------- what people do with a report ----------
 
 const entry = (who, op, args) => ({ at: who.at, by: who.by, seat: who.seat, op, args });
-const kept = (report) => report && Object.fromEntries(['id', 'order', 'spec', 'line', 'happened', 'fix', 'by'].filter((k) => report[k]).map((k) => [k, report[k]]));
+// What an answer keeps of its report: the file moves out of the waiting folder, and is shown from this (PL-085).
+const kept = (report) => report && Object.fromEntries(['id', 'order', 'spec', 'line', 'happened', 'fix', 'by', 'error', 'written'].filter((k) => report[k]).map((k) => [k, report[k]]));
 const requirePerson = (who) => { if (!who?.seat || who.seat === 'agent') refuse('A person decides what happens to a report. The agent never edits the spec.'); };
 const requireOpenReport = (record, report) => {
   if (report && record.reports?.[report.id]) refuse('This report has already been answered.');

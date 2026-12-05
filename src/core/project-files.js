@@ -17,7 +17,11 @@ export function classifyProjectFile(rel) {
   }
   const [top, second] = parts;
   if (top === 'kits') return 'canonical';
-  if (top === 'reports' || top === 'updates') return parts.length === 2 && name.endsWith('.md') ? 'canonical' : 'local';
+  // An answered report and a taken update move into `reports/settled/` and `updates/taken/` (PL-085).
+  if (top === 'reports' || top === 'updates') {
+    const kept = parts.length === 2 || (parts.length === 3 && second === (top === 'reports' ? 'settled' : 'taken'));
+    return kept && name.endsWith('.md') ? 'canonical' : 'local';
+  }
   if (top === 'templates') return parts.length === 2 && name.endsWith('.md') ? 'canonical' : 'local';
   if (top === 'profile') {
     if (p === 'profile/current.json' || p === 'profile/AGENTS-interface.md' || second === 'revisions') return 'canonical';
@@ -63,9 +67,15 @@ export const PROJECT_GITIGNORE = `# Written by Playout with your consent (docs/R
 !/reports/
 /reports/*
 !/reports/*.md
+!/reports/settled/
+/reports/settled/*
+!/reports/settled/*.md
 !/updates/
 /updates/*
 !/updates/*.md
+!/updates/taken/
+/updates/taken/*
+!/updates/taken/*.md
 !/templates/
 /templates/*
 !/templates/*.md

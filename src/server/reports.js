@@ -9,6 +9,7 @@ import path from 'node:path';
 import * as R from '../core/record.js';
 import { correctLine, openReport, parseReport, rejectReport, reportIsFor, reportView, versions } from '../core/reports.js';
 import { REPORT_FOLDER } from '../core/render.js';
+import { UPDATE_FOLDER, parseUpdate } from '../core/updates.js';
 import { registerCliCommand, unregisterCliCommand } from './cli.js';
 import { registerHttpPackage, unregisterHttpPackage } from './http.js';
 import { assertBase, listFeatures, readRecord, recordRevision, withProjectLock, writeCanonical } from './store.js';
@@ -21,6 +22,98 @@ export const NAME = /^[\w.-]{1,120}\.(md|txt)$/i;
 
 export const reportsDir = (projectDir) => path.join(projectDir, ...REPORT_FOLDER.split('/'));
 
+// The waiting files of each folder: what the readers read, at most MAX_FILES of them, and what the cap counts.
+const isReport = (n) => /\.(md|txt)$/i.test(n) && n.toLowerCase() !== 'readme.md';
+const isUpdate = (n) => NAME.test(n) && n.toLowerCase() !== 'readme.md';
+// Where an answered report and a taken update go (PL-085): kept beside the waiting files, read from the record.
+export const HISTORY = { reports: 'settled', updates: 'taken' };
+
+/**
+ * Moves a file into `toDir` without ever replacing one: a hard link, then the old name removed. On a name clash it
+ * takes the next free `<name>-N`, unless the file there has the same bytes. A file already gone is left alone.
+ * Where the file system has no hard links, the file is copied (never over another) and flushed before the old name
+ * is removed: a crash mid-copy leaves the original waiting and a partial copy that the next move steps past.
+ */
+export function moveAside(file, toDir) {
+  fs.mkdirSync(toDir, { recursive: true });
+  const { name, ext } = path.parse(file);
+  for (let i = 0; ; i++) {
+    const to = path.join(toDir, i ? `${name}-${i}${ext}` : `${name}${ext}`);
+    try {
+      place(file, to);
+      break;
+    } catch (error) {
+      if (error.code === 'ENOENT') return;
+      if (error.code !== 'EEXIST') throw error;
+      if (sameBytes(file, to)) break;
+    }
+  }
+  fs.rmSync(file, { force: true });
+}
+
+function place(file, to) {
+  try {
+    fs.linkSync(file, to);
+  } catch (error) {
+    if (!['EPERM', 'ENOTSUP', 'EXDEV'].includes(error.code)) throw error;
+    fs.copyFileSync(file, to, fs.constants.COPYFILE_EXCL);
+    const fd = fs.openSync(to, 'r');
+    try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+  }
+}
+
+function sameBytes(a, b) {
+  try { return fs.readFileSync(a).equals(fs.readFileSync(b)); } catch { return false; }
+}
+
+const allRecords = (projectDir) => listFeatures(projectDir).flatMap((f) => { try { return [readRecord(projectDir, f.id)]; } catch { return []; } });
+
+// A waiting file is the one a record answered or took in only when it says what the record kept and names no other
+// feature: agents reuse names such as report.md, so a name alone could move another feature's new file. Answers from
+// before PL-085 kept these same fields, so they match the same way. The order is not looked up in the plan, so a
+// file answered before its plan was redone still moves.
+const SAME = {
+  reports: { parse: parseReport, kept: (done) => done.report, fields: ['order', 'spec', 'line', 'happened', 'fix', 'by'] },
+  updates: { parse: parseUpdate, kept: (entry) => entry, fields: ['order', 'spec', 'status', 'did', 'checks', 'why'] },
+};
+const namesOther = (record, file) => Boolean(file.feature) && file.feature !== record.id && file.feature !== record.title;
+
+/**
+ * Moves the files of a project's reports some feature answered (`kind` 'reports') or updates a feature took in
+ * ('updates') out of the waiting folder, so they no longer count against the files Playout reads and accepts.
+ * A file whose name was answered but whose words differ stays waiting, so it shows as open.
+ */
+export function moveSettled(projectDir, kind, records = allRecords(projectDir)) {
+  const dir = kind === 'reports' ? reportsDir(projectDir) : path.join(projectDir, ...UPDATE_FOLDER.split('/'));
+  const { parse, kept, fields } = SAME[kind];
+  let names;
+  try { names = fs.readdirSync(dir); } catch { return; }
+  for (const name of names.filter(kind === 'reports' ? isReport : isUpdate)) {
+    const id = name.replace(/\.(md|txt)$/i, '');
+    const answered = records.filter((r) => r[kind]?.[id]);
+    if (!answered.length) continue;
+    const file = path.join(dir, name);
+    try {
+      const stat = fs.lstatSync(file);
+      if (!stat.isFile() || stat.size > MAX_BYTES) continue;
+      const read = parse(fs.readFileSync(file, 'utf8'), name);
+      const same = answered.some((r) => {
+        const was = kept(r[kind][id]);
+        return was && !namesOther(r, read) && fields.every((k) => (was[k] ?? '') === (read[k] ?? ''));
+      });
+      if (same) moveAside(file, path.join(dir, HISTORY[kind]));
+    } catch {
+      // left waiting; the next read tries again
+    }
+  }
+}
+
+/** How many files of a waiting folder are past the MAX_FILES Playout reads. */
+export function unreadFiles(projectDir) {
+  const over = (dir, keep) => { try { return Math.max(0, fs.readdirSync(dir).filter(keep).length - MAX_FILES); } catch { return 0; } };
+  return { reports: over(reportsDir(projectDir), isReport), updates: over(path.join(projectDir, ...UPDATE_FOLDER.split('/')), isUpdate) };
+}
+
 /**
  * Every report file in the project, parsed, newest first. A file Playout does not read (too large, not a file, a
  * link, a name it does not read) is still listed, as { id, error, skipped: true }, so it is shown with the reason
@@ -28,10 +121,12 @@ export const reportsDir = (projectDir) => path.join(projectDir, ...REPORT_FOLDER
  */
 export function readReports(projectDir) {
   const dir = reportsDir(projectDir);
+  const records = allRecords(projectDir);
+  moveSettled(projectDir, 'reports', records);
   let names;
   try { names = fs.readdirSync(dir); } catch { return []; }
   const out = [];
-  for (const name of names.filter((n) => /\.(md|txt)$/i.test(n) && n.toLowerCase() !== 'readme.md').slice(0, MAX_FILES)) {
+  for (const name of names.filter(isReport).slice(0, MAX_FILES)) {
     const file = path.join(dir, name);
     const skip = (error, at) => out.push({ id: name.replace(/\.(md|txt)$/i, ''), error, skipped: true, written: (at ?? new Date(0)).toISOString() });
     let stat;
@@ -42,7 +137,7 @@ export function readReports(projectDir) {
     if (stat.size > MAX_BYTES) { skip(`It is larger than ${MAX_BYTES / 1024} KB, so Playout does not read it.`, stat.mtime); continue; }
     out.push({ ...parseReport(fs.readFileSync(file, 'utf8'), name), written: stat.mtime.toISOString() });
   }
-  markNowhere(projectDir, out);
+  markNowhere(records, out);
   return out.sort((a, b) => b.written.localeCompare(a.written));
 }
 
@@ -51,10 +146,9 @@ export function readReports(projectDir) {
  * feature that is gone) is about no one feature: it is marked `nowhere` and says why.
  */
 // ponytail: reads every feature's record on each listing; keep them by revision if a project grows many features.
-function markNowhere(projectDir, reports) {
+function markNowhere(records, reports) {
   const named = reports.filter((r) => !r.skipped);
   if (!named.length) return;
-  const records = listFeatures(projectDir).flatMap((f) => { try { return [readRecord(projectDir, f.id)]; } catch { return []; } });
   for (const r of named) {
     if (records.some((record) => reportIsFor(record, r))) continue;
     r.nowhere = true;
@@ -65,9 +159,16 @@ function markNowhere(projectDir, reports) {
 // A file that could not be read, or is about no feature, could be about any feature: every feature lists it.
 const anyFeature = (r) => r.skipped || r.nowhere;
 
-/** The reports about one feature, each with where its line is and what people did with it. */
+/**
+ * The reports about one feature, each with where its line is and what people did with it. An answered report's
+ * file has moved out of the waiting folder: it is shown from the copy its answer keeps in the record.
+ */
 export function featureReports(projectDir, record) {
-  return readReports(projectDir).filter((r) => anyFeature(r) || reportIsFor(record, r)).map((r) => reportView(record, r));
+  const waiting = readReports(projectDir).filter((r) => anyFeature(r) || reportIsFor(record, r));
+  const shown = new Set(waiting.map((r) => r.id));
+  const answered = Object.entries(record.reports ?? {}).filter(([id, done]) => !shown.has(id) && done.report)
+    .map(([id, done]) => ({ ...done.report, id, written: done.report.written ?? done.at }));
+  return [...waiting, ...answered].sort((a, b) => String(b.written).localeCompare(String(a.written))).map((r) => reportView(record, r));
 }
 
 /** Writes one report file: what `playout report` and a person without the command both produce. */
@@ -124,7 +225,7 @@ function context({ params }, helpers) {
 
 function listReports(req, helpers) {
   const { dir, record } = context(req, helpers);
-  return { reports: featureReports(dir, record), versions: versions(record) };
+  return { reports: featureReports(dir, record), versions: versions(record), unread: unreadFiles(dir) };
 }
 
 function apply(req, helpers, run) {
@@ -142,6 +243,7 @@ function apply(req, helpers, run) {
     throw error;
   }
   result.record = helpers.saveRecord(dir, result.record, result.log, { base: recordRevision(record) });
+  if (result.log.args?.report) moveSettled(dir, 'reports', [result.record]);
   let remembered = false;
   const made = result.log.op === 'correct' ? result.record.corrections.at(-1) : null;
   if (made && body?.remember) remembered = rememberCorrection(dir, memoryLine(made));
@@ -152,8 +254,10 @@ function apply(req, helpers, run) {
 function actOnReport(req, helpers) {
   const { body, params } = req;
   if (!body || typeof body !== 'object') throw helpers.bad('Send { action, why?, keep?, after?, before?, field?, remember? }.');
-  const { dir } = context(req, helpers);
+  const { dir, record } = context(req, helpers);
   const report = readReports(dir).find((r) => r.id === params.id);
+  // An answered report's file has moved to `settled/`: it is answered, not missing.
+  if (!report && record.reports?.[params.id]) throw helpers.conflict('This report has already been answered.');
   if (!report) throw helpers.missing('There is no such report.');
   if (anyFeature(report)) throw helpers.bad(`This report is about no one feature: ${report.error ?? 'it names no feature or order.'} Fix or remove its file.`);
   // An unreadable report names no line, so it can still be kept or dismissed with a reason, and nothing else.

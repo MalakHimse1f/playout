@@ -293,10 +293,17 @@ test('reports and updates track their .md files only: anything else there stays 
     assert.equal(classifyProjectFile(`${top}/2026-12-04-ss.md`), 'canonical');
     for (const other of [`${top}/raw.json`, `${top}/shots/home.png`, `${top}/nested/a.md`]) assert.equal(classifyProjectFile(other), 'local', other);
   }
+  assert.equal(classifyProjectFile('reports/settled/a.md'), 'canonical', 'an answered report is kept');
+  assert.equal(classifyProjectFile('updates/taken/a.md'), 'canonical', 'a taken update is kept');
+  assert.equal(classifyProjectFile('reports/taken/a.md'), 'local');
   const lines = PROJECT_GITIGNORE.split('\n');
   for (const top of ['reports', 'updates']) {
     assert.ok(lines.indexOf(`/${top}/*`) > lines.indexOf(`!/${top}/`));
     assert.ok(lines.indexOf(`!/${top}/*.md`) > lines.indexOf(`/${top}/*`));
+  }
+  for (const kept of ['reports/settled', 'updates/taken']) {
+    assert.ok(lines.indexOf(`!/${kept}/`) > lines.indexOf(`/${kept.split('/')[0]}/*`));
+    assert.ok(lines.indexOf(`!/${kept}/*.md`) > lines.indexOf(`/${kept}/*`));
   }
 });
 
