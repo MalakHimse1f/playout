@@ -335,6 +335,26 @@ function checkScreen(report, screen, path, catalog) {
   screen.notes?.forEach((note, i) => {
     if (note.part && !ids.includes(note.part)) report(`${path}.notes[${i}].part`, `there is no part "${note.part}" on this screen`);
   });
+  checkBehaviors(report, screen, path, ids);
+}
+
+// PL-195: each behavior moves one part the screen draws, with the numbers its kind needs.
+function checkBehaviors(report, screen, path, ids) {
+  const seen = new Set();
+  screen.behaviors?.forEach((b, i) => {
+    const here = `${path}.behaviors[${i}]`;
+    const bar = (b.part === 'nav' && screen.nav) || (b.part === 'tabs' && screen.tabs);
+    if (!bar && !ids.includes(b.part) && !libraryComponent(b.part)) report(`${here}.part`, `there is no part "${b.part}" on this screen; use a part id, "nav", "tabs" or a library pattern such as "fab"`);
+    if (seen.has(b.part)) report(`${here}.part`, `"${b.part}" has a behavior already; give a part one behavior`);
+    seen.add(b.part);
+    if (b.kind === 'collapse-on-scroll') {
+      if (!(b.from > 0) || !(b.to > 0)) report(here, 'give "from" and "to", the heights in points before and after, such as 280 and 64');
+      else if (b.from === b.to) report(here, '"from" and "to" are the same height; nothing would move');
+    }
+    if (b.kind === 'parallax' && b.rate !== undefined && !(b.rate >= 0 && b.rate <= 1)) report(`${here}.rate`, 'is the share of the scroll speed, 0 to 1');
+    if (b.kind === 'show-on-scroll' && b.at !== undefined && !(b.at >= 0)) report(`${here}.at`, 'is the points scrolled before it shows, 0 or more');
+  });
+  if ((screen.behaviors?.length ?? 0) > 4) report(`${path}.behaviors`, 'at most four behaviors on a screen');
 }
 
 // One part id means one kind of thing everywhere.

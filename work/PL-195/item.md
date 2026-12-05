@@ -19,6 +19,8 @@ Scenario: Collapsing hero
 
 In Layout, an element with a behavior carries a small marker (a curved arrow glyph and a short label such as "shrinks on scroll"). Selecting it shows the behavior in the inspector: trigger (scroll down, scroll up, tap), from and to states, distance. A **Scroll** scrub control under the device (or scrolling inside the device) plays it. Still frames for the start and end states can be shown side by side. Grayscale only, as today. See wireframe.html.
 
+Decided 2026-12-05 by the orchestrator for Lane (daytime run; Lane may change it): behaviors are a screen-level list in the drawn screen, `behaviors: [{ part, kind, from?, to?, at?, rate? }]`, keyed by part id like `notes`, so one list covers body parts, the navigation bar (`nav`), the tab bar (`tabs`) and library patterns such as the floating button (`fab`). Five kinds: collapse-on-scroll, hide-on-scroll, show-on-scroll, sticky, parallax; the trigger follows from the kind (scroll down, reversed on scroll up), so a tap trigger is left for later. Layout puts a Scroll slider under each frame that has behaviors, and the wheel scrubs only over the selected frame, so the canvas still scrolls and pans as before. Start and end stills side by side are left out: the slider shows both ends.
+
 ## Definition of done
 
 ```gherkin
