@@ -27,14 +27,12 @@ Open work on the Playout web app.
 | [PL-043](work/PL-043/) | Verify live Layout comments and notes with a real agent | Enhancement | Open |
 | [PL-044](work/PL-044/) | Verify a real agent sees a corrected work order | Enhancement | Open |
 | [PL-045](work/PL-045/) | Compare editable Layout skills and tools for device-aware UX | Enhancement | Open |
-| [PL-047](work/PL-047/) | Build in an isolated work tree and offer a safe merge back | Enhancement | In progress |
 | [PL-049](work/PL-049/) | Agree one repository format shared with ShapeShiftr2 | Enhancement | In progress |
 | [PL-052](work/PL-052/) | Decide on a phone | UI refactor | Open |
 | [PL-053](work/PL-053/) | Layout on a phone | UI refactor | Open |
 | [PL-055](work/PL-055/) | Use Playout from an iPhone at home, away and offline | Enhancement | Open |
-| [PL-090](work/PL-090/) | Project page progress dots ignore per-feature stages | Bug | In progress |
 | [PL-091](work/PL-091/) | Concept prototype ignores the accepted visual direction | Bug | In progress |
-| [PL-092](work/PL-092/) | Build work trees lack ignored files the checks need | Bug | Open |
+| [PL-092](work/PL-092/) | Build work trees lack ignored files the checks need | Bug | In progress |
 | [PL-093](work/PL-093/) | Feature work trees and branches are never cleaned up | Bug | Open |
 | [PL-094](work/PL-094/) | Merge back includes edits made after the review | Bug | Open |
 | [PL-095](work/PL-095/) | A partial multi-repository merge says nothing was merged | Bug | Open |
@@ -87,3 +85,4 @@ Open work on the Playout web app.
 | [PL-142](work/PL-142/) | Visual direction checks miss some of the guide's limits | Bug | Open |
 | [PL-143](work/PL-143/) | Older projects' .gitignore drops settled reports and taken updates from Git | Bug | Open |
 | [PL-144](work/PL-144/) | Updates for no feature never leave the waiting folder | Bug | Open |
+| [PL-145](work/PL-145/) | Project page shows features at Scope or Visual as still deciding | Bug | Open |
