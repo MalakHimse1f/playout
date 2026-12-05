@@ -68,7 +68,7 @@ test('a status write based on an older value is refused, and a row added meanwhi
   const next = patchStatus(added, 'SS-042', 'Queued', 'Done');
   assert.ok(next.includes('[SS-043](work/SS-043/)'));
   assert.throws(() => patchStatus(next, 'SS-042', 'Queued', 'In progress'), (error) => error.fields.reason === 'stale' && error.fields.current === 'Done');
-  assert.throws(() => patchStatus(`${SHARED}<<<<<<< HEAD\n`, 'SS-042', 'Queued', 'Done'), (error) => error.fields.reason === 'conflict-markers');
+  assert.throws(() => patchStatus(`${SHARED}<<<<<<< HEAD\n=======\n>>>>>>> theirs\n`, 'SS-042', 'Queued', 'Done'), (error) => error.fields.reason === 'conflict-markers');
   const twice = SHARED.replace('[SS-042](work/SS-042/)', '[SS-040](work/SS-040/)');
   // One ID on two rows makes the whole file read only (section 6), every row of it.
   assert.ok(parseBacklog(twice).readOnly);
@@ -154,7 +154,7 @@ test('real files differ in small ways and are read; unknown choices are shown, n
     assert.equal(odd.answer.choice, choice, 'with its exact text');
   }
   assert.equal(parseDecision(decision('\nChoice: A\n')).outcome, 'invalid', 'decided with no date is invalid, shown and not repaired');
-  assert.equal(parseDecision(`${decision()}=======\n`).outcome, 'invalid');
+  assert.equal(parseDecision(`${decision()}<<<<<<< HEAD\n=======\n>>>>>>> theirs\n`).outcome, 'invalid');
 });
 
 test('a declaration is the first sentence of its line, as ShapeShiftr2 writes it', () => {

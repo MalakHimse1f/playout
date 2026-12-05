@@ -10,6 +10,8 @@ The PL-059 checks mark healthy files read only: a markdown heading underlined wi
 
 Only real conflicts (both <<<<<<< and >>>>>>> lines outside code blocks) and truly missing local images make a file read only, and both refusals use one reason.
 
+Decided 2026-12-05 by the orchestrator for Lane (overnight run; Lane may change it): the one reason is `conflict-markers`, already documented for status changes, so answers now use it too (for BACKLOG.md and item.md markers; an invalid decision file stays `conflict`). An image counts as present when its percent-decoded path is a file inside the item folder on disk, at any depth and with any extension; a path that leaves the folder (`../`) still counts as missing. A conflict whose hunk leaves a code fence open could hide its `>>>>>>>` line inside that fence and be missed; this follows the rule above as written.
+
 ## Definition of done
 
 ```gherkin

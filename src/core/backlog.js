@@ -20,7 +20,6 @@ export const REQUIRED_COLUMNS = ['ID', 'Title', 'Type', 'Status'];
 export const SHARED_STATUSES = ['Queued', 'In progress', 'Needs decision', 'Done', 'Installed', 'Deployed'];
 export const SHARED_FINISHED = ['Done', 'Installed', 'Deployed'];
 export const LEGACY_STATUSES = ['Open', 'In progress', 'Needs decision'];
-const CONFLICT_MARKER = /^(?:<{7}|={7}|>{7})(?: |\r?$)/m;
 const ID_CELL = /^\[([A-Z][A-Z0-9]*-\d+)\]\(work\/([A-Z][A-Z0-9]*-\d+)\/\)$/;
 
 /** Lines with their offsets and their own endings: { text, start, end (after the text), eol }. */
@@ -35,7 +34,22 @@ export function linesOf(text) {
   return out;
 }
 
-export const hasConflictMarkers = (text) => CONFLICT_MARKER.test(text);
+/**
+ * Whether the text holds a Git conflict: a `<<<<<<<` line and a `>>>>>>>` line, both outside fenced code blocks. A
+ * lone `=======` is a setext heading's underline, and markers quoted in a code block are an example, not a conflict.
+ */
+export function hasConflictMarkers(text) {
+  const seen = new Set();
+  let fence = null;
+  for (const line of String(text ?? '').split(/\r\n|\n|\r/)) {
+    const f = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (fence) {
+      if (f && f[1][0] === fence[0] && f[1].length >= fence.length && !f[2].trim()) fence = null;
+    } else if (f) fence = f[1];
+    else if (/^(?:<{7}|>{7})(?: |$)/.test(line)) seen.add(line[0]);
+  }
+  return seen.size === 2;
+}
 
 /** The cells of a table line with their offsets in the line, or null when it is not a table line. */
 function cellsOf(line) {
@@ -230,10 +244,10 @@ export const ITEM_FORMS = {
  * What an item still lacks of its full form (section 2), in words: each required file not in `files`, and each
  * required heading that is not there in order with text under it. Extra sections are kept and allowed. An
  * Enhancement that says "No UI change" needs no wireframe. An unknown type lacks nothing this can name. A UI
- * refactor's `current` (the text of current.html) also lacks each image it shows from the item's folder that is not
- * in `files` (paths inside the folder, such as shots/home.png).
+ * refactor's `current` (the text of current.html) also lacks each image it shows from the item's folder for which
+ * `has(path)` is false (decoded paths inside the folder, such as shots/my home.png; by default, those in `files`).
  */
-export function missingForm(type, text, files, current = '') {
+export function missingForm(type, text, files, current = '', has = (name) => files.includes(name)) {
   const form = ITEM_FORMS[type];
   if (!form) return [];
   const item = String(text ?? '').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
@@ -245,8 +259,9 @@ export function missingForm(type, text, files, current = '') {
     // As work/check.mjs reads them. A link to another site or a data: image is not the folder's to hold.
     for (const [, src] of String(current ?? '').matchAll(/<img\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi)) {
       if (/^(?:[a-z][a-z0-9+.-]*:|\/)/i.test(src)) continue;
-      const name = src.replace(/[?#].*$/, '').replace(/^(?:\.\/)+/, '');
-      if (!files.includes(name) && !missing.includes(`current.html image ${name}`)) missing.push(`current.html image ${name}`);
+      let name = src.replace(/[?#].*$/, '').replace(/^(?:\.\/)+/, '');
+      try { name = decodeURIComponent(name); } catch { /* a stray % is a literal one */ }
+      if (!has(name) && !missing.includes(`current.html image ${name}`)) missing.push(`current.html image ${name}`);
     }
   }
   let at = 0;
