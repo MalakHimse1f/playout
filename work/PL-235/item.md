@@ -45,3 +45,4 @@ Scenario: Arrow labels follow the guidance
   Given an arrow label of nine words
   When the board is drawn
   Then the label shows at most five words and the rest on hover
+```
