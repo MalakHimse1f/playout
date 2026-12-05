@@ -54,6 +54,7 @@ export const PERMISSIONS = {
   'playbook.import': 'owner',
   'kit.write': 'owner',
   'template.read': 'owner',
+  'outside.submit': 'anyone', // reports and updates from another machine: the handler checks the access key (submissions.js)
   'backlog.build': 'anyone', // builds from the phone: the handler checks the access key on each request and records each refusal
 };
 

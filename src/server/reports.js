@@ -16,7 +16,8 @@ import { sanitizer } from './migrate.js';
 
 const MAX_FILES = 500;
 const MAX_BYTES = 64 * 1024;
-const NAME = /^[\w.-]{1,120}\.(md|txt)$/i;
+/** The files Playout reads in the report and update folders. */
+export const NAME = /^[\w.-]{1,120}\.(md|txt)$/i;
 
 export const reportsDir = (projectDir) => path.join(projectDir, ...REPORT_FOLDER.split('/'));
 

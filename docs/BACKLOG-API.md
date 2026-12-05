@@ -247,3 +247,60 @@ An agent may also edit the files by hand as the contract describes. The server s
 3. `GET /api/projects/<id>/backlog/<ID>?repo=<repo>` and read the decision's `question`, `options`, `recommendation` and `revision`.
 4. `POST /api/projects/<id>/backlog/<ID>/decisions/<D-NN>?repo=<repo>` with `{ "base": "<revision>", "choice": "<letter>" }`.
 5. On 200, the file and the status are written. On 409, read `current`, show it with `draft`, and ask before trying again.
+
+## 10. Send a wrong-line report or an order update from another machine
+
+An agent building a work order on another machine sends what it found straight to the Mac, so nobody copies files by hand. These two routes take the access key from the share link (section 1) in an `x-playout-key` header on every request; no join is needed. A joined session's cookie works too, and on the Mac itself `localhost` needs no key. Without the key the answer is **401** and nothing is written.
+
+```
+POST /api/projects/:p/features/:f/reports    a line of a work order is wrong or cannot work
+POST /api/projects/:p/features/:f/updates    how a work order ended: done, question or blocked
+```
+
+`:p` and `:f` are in the address of the feature's page in Playout: `/p/<project>/f/<feature>`. The work order's id (`order`) and spec version (`spec`) are in the order's hand-off text.
+
+Each one is written as the same file `playout report` or `playout update` writes in `.playout/reports/` or `.playout/updates/`, with the same rules, and goes the same way from there. A report shows on its line of the order until a person corrects the line or says why it stays. An update is taken into the order at once (or when a running build of the feature ends), is kept with who sent it, and a person can undo it.
+
+Report body (all text; `fix`, `spec` and `by` may be left out):
+
+```json
+{ "order": "history", "line": "the line, copied as written", "happened": "what you found", "fix": "what it should say", "spec": "3", "by": "Codex" }
+```
+
+Reply **200** `{ "report": { "id": "...", "order": "history", "at": { "field": "done", "...": "where the line is" }, "stale": false, "outcome": null, "...": "the fields sent" } }`. `at` is null when the line was not found on the order; a person still sees the report and keeps or dismisses it.
+
+Update body (`why` is needed unless `status` is `done`; `did`, `checks`, `spec` and `by` may be left out):
+
+```json
+{ "order": "history", "spec": "3", "status": "blocked", "did": "what you changed", "checks": "npm test: 2 failing", "why": "The calendar package is missing.", "by": "Codex" }
+```
+
+Reply **200** `{ "update": { "id": "...", "applied": true, "...": "the fields sent" } }`. `applied: false` comes with a `reason`: an update for an older spec version, one that arrived twice, or an order with an open question. It is kept all the same. `waiting: true` means a build of the feature is running and the update is taken in when it ends.
+
+Refused, with nothing written:
+
+| Status | When |
+| --- | --- |
+| 401 | No key, or a wrong one |
+| 404 | No such project, feature or work order |
+| 400 | A field the route does not take, a field that is not text or is over 4000 characters, a missing `order`, `line`, `happened` or `status`, a status other than `done`, `question` or `blocked`, or `question` or `blocked` without `why` |
+| 413 | A body over 64 KB |
+| 429 | The project already holds 500 report (or update) files |
+
+With curl, from the other machine:
+
+```sh
+KEY=AbC...                      # the key in the share link
+MAC=http://192.168.1.20:4747
+F=$MAC/api/projects/shapeshiftr2-1a2b3c4d/features/streaks
+
+curl -s -H "x-playout-key: $KEY" -H 'content-type: application/json' \
+  -d '{"order":"history","line":"The month shows each day it was done.","happened":"No screen shows a month.","by":"Codex"}' \
+  $F/reports
+
+curl -s -H "x-playout-key: $KEY" -H 'content-type: application/json' \
+  -d '{"order":"history","status":"blocked","why":"The calendar package is missing.","by":"Codex"}' \
+  $F/updates
+```
+
+An agent with the project's folder on its own machine can keep using `playout report` and `playout update` instead; the files reach the Mac however that folder does.

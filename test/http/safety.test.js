@@ -245,8 +245,8 @@ test('a visitor changes no files, applies nothing, builds nothing and cannot end
 
 test('the permission table lets a visitor do exactly the listed things', () => {
   const visitors = Object.entries(PERMISSIONS).filter(([, who]) => who !== 'owner').map(([name]) => name).sort();
-  // backlog.build reaches its handler without a session so a refusal can be recorded; the handler checks the key itself.
-  assert.deepEqual(visitors, ['app.load', 'ask', 'backlog.build', 'draft', 'estimate', 'job.stop', 'join', 'me.read', 'me.write', 'op', 'read']);
+  // backlog.build and outside.submit reach their handlers without a session: each handler checks the key itself.
+  assert.deepEqual(visitors, ['app.load', 'ask', 'backlog.build', 'draft', 'estimate', 'job.stop', 'join', 'me.read', 'me.write', 'op', 'outside.submit', 'read']);
 });
 
 test('a visitor stops only their own jobs', async (t) => {
