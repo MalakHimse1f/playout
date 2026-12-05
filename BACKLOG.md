@@ -67,7 +67,7 @@ Open work on the Playout web app.
 | [PL-053](work/PL-053/) | Layout on a phone | UI refactor | Open |
 | [PL-054](work/PL-054/) | Start builds on the Mac from a phone | Enhancement | Open |
 | [PL-055](work/PL-055/) | Use Playout from an iPhone at home, away and offline | Enhancement | Open |
-| [PL-056](work/PL-056/) | Adopt existing projects with a consent-first migration | Enhancement | Open |
+| [PL-056](work/PL-056/) | Adopt existing projects with a consent-first migration | Enhancement | In progress |
 | [PL-057](work/PL-057/) | A refused save or the version move can still lose an edit | Bug | Open |
 | [PL-058](work/PL-058/) | Decide shows and answers a backlog item's decision files | Enhancement | Open |
 | [PL-059](work/PL-059/) | Broken files stay writable | Bug | Open |
