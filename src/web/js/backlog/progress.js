@@ -224,6 +224,23 @@ export function canRunAgain(job) {
   return ['build', 'review'].includes(job.kind) && Boolean(request.stage);
 }
 
+/** The request that runs a job again. A run that stopped in Facts saved everything before it, so it starts at Facts. */
+export function runAgainRequest(job) {
+  const request = job.request ?? {};
+  return factsStopped(job) && !request.stage ? { ...request, from: 'facts' } : request;
+}
+
+const factsStopped = (job) => job?.kind === 'run' && (job.state === 'failed' || job.state === 'stopped') && job.stage === 'facts';
+
+/**
+ * The latest Facts run failed or was stopped: the run job on screen stopped in Facts, or, with no such job, the
+ * record's last Facts run did not succeed. Earlier Facts stay saved either way.
+ */
+export function factsRetry(job, record) {
+  if (job?.kind === 'run' && job.plan?.includes('facts')) return factsStopped(job);
+  return record?.runs?.findLast((run) => run.stage === 'facts')?.ok === false;
+}
+
 /**
  * The orders that start the same build again: the ones it named, else the ones it set out to build, so that one
  * its agent left held is tried again. What a person has put on hold since stays out. Null: every open order.

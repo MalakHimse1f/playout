@@ -5,6 +5,7 @@ import { conceptOf } from '/core/concept.js';
 import { featureTargets } from '/core/targets.js';
 import { discoveryBlock, discoveryControls, discoveryDescription, discoveryLabel } from '../discovery.js';
 import { conceptControls } from '../concept.js';
+import { factsRetry } from '../backlog/progress.js';
 import { stagesBetween } from '../state.js';
 import { briefTargetPicker } from '../targets/picker.js';
 import { clear, h, icon, keys, modKey, prose, relTime, seatName, dialog, toast } from '../ui.js';
@@ -75,8 +76,13 @@ export default {
       const { project, view } = state.get();
       return stagesBetween(project?.settings, RUN.from, RUN.to, view?.record);
     };
+    const saved = (s, ids) => ids.every((id) => id === 'facts' || s.view?.has[id]);
+    // The latest Facts run failed: it runs again alone. A job that stopped in Facts saved what came before it, also
+    // when the record on screen has not caught up yet.
+    const retryingFacts = (s, ids = stages()) => ids.includes('facts') && factsRetry(s.job, s.view?.record)
+      && (s.job?.stage === 'facts' || saved(s, ids));
     const nextStages = (s, ids = stages()) => (
-      ids.includes('facts') && !s.view?.has.facts && ids.every((id) => id === 'facts' || s.view?.has[id])
+      ids.includes('facts') && (retryingFacts(s, ids) || (!s.view?.has.facts && saved(s, ids)))
         ? ['facts']
         : ids
     );
@@ -84,6 +90,7 @@ export default {
     function stageState(stage, s) {
       const job = s.job;
       if (job && job.plan?.includes(stage) && (job.state === 'running' || job.state === 'failed' || job.state === 'stopped')) return job.stages?.[stage] ?? 'waiting';
+      if (stage === 'facts' && factsRetry(job, s.view?.record)) return 'failed';
       if (s.view?.has[stage]) return 'done';
       if (job?.state === 'done' && job.plan?.includes(stage)) return 'done';
       return 'idle';
@@ -111,7 +118,7 @@ export default {
         const line =
           st === 'running' ? (s.job?.line || 'Starting') :
           st === 'done' ? (s.view?.has[id] ? CARDS[id]?.done?.(s.view.record) : 'Done') :
-          st === 'failed' ? (s.job?.error || 'Stopped without saying why') :
+          st === 'failed' ? ((s.job?.plan?.includes(id) ? s.job.error : s.view?.record?.runs?.findLast((run) => run.stage === id)?.errors?.at(-1)) || 'Stopped without saying why') :
           st === 'waiting' ? (s.job?.state === 'running' ? 'Waiting for the stage before' : 'Not run') :
           CARDS[id]?.idle?.(s.project) ?? '';
         if (tick.textContent !== line) {
@@ -275,13 +282,14 @@ export default {
         ? h('a.lk', { href: `/p/${encodeURIComponent(frame.projectId)}/settings/agents` }, 'Agent settings') : null);
       const ready = ids.every((id) => s.view?.has[id]);
       const review = ids.includes('research') ? 'research' : ids.includes('facts') ? 'decide' : null;
-      const done = ready && Boolean(review);
+      const retrying = retryingFacts(s, ids);
+      const done = ready && Boolean(review) && !retrying;
       primary.classList.toggle('busy', running);
       primary.disabled = running || (Boolean(blocked) && !done);
       if (running) clear(primary, 'Running');
       else if (done) clear(primary, review === 'research' ? 'See what research found' : 'Review the facts', icon('arrow'));
       else {
-        const retry = s.job?.state === 'failed' || s.job?.state === 'stopped';
+        const retry = retrying || s.job?.state === 'failed' || s.job?.state === 'stopped';
         const action = factsOnly ? (retry ? 'Retry facts' : 'Find the facts')
           : ids.includes('research') ? (retry ? 'Run research again' : 'Run research')
           : (retry ? 'Run again' : 'Prepare the brief');
@@ -292,10 +300,12 @@ export default {
       again.hidden = !done || running;
       again.disabled = Boolean(blocked);
       readResearch.hidden = done || !s.view?.has.research || !ids.includes('research');
+      readFacts.hidden = running || !retrying || !s.view?.has.facts;
     }
     const again = h('button.lk.bf-again', { type: 'button', onclick: () => start(), hidden: true }, 'Run research again');
     const readResearch = h('button.lk', { type: 'button', onclick: () => frame.go('research'), hidden: true }, 'See what research found');
-    footing.after(h('div.bf-again-row', again, readResearch));
+    const readFacts = h('button.lk', { type: 'button', onclick: () => frame.go('decide'), hidden: true }, 'Review the earlier facts');
+    footing.after(h('div.bf-again-row', again, readResearch, readFacts));
 
     async function start(request = RUN) {
       if (state.get().job?.state === 'running') return;

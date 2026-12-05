@@ -26,7 +26,7 @@ import { api } from './api.js';
 import { followed, startJob, watch } from './backlog/follow.js';
 import { featureKey } from './backlog/model.js';
 import { mountBranches } from './branches.js';
-import { canRunAgain, sameBuild, stripWords } from './backlog/progress.js';
+import { canRunAgain, runAgainRequest, sameBuild, stripWords } from './backlog/progress.js';
 import { actions, getState, select, subscribe } from './state.js';
 import { topBar, seatControl, peopleList, stateBlock, skeleton } from './chrome.js';
 import { clear, clock, compact, enter, h, icon, keys, toast } from './ui.js';
@@ -360,12 +360,7 @@ export function jobStrip(host) {
 
   async function runAgain(job) {
     const { project, feature } = getState();
-    if (job.kind === 'run') {
-      const saved = feature?.record?.stage;
-      const retryFacts = job.stage === 'facts' && job.request?.from === 'ground' && job.request.to === 'facts'
-        && saved?.ground && (!job.plan.includes('research') || saved.research);
-      await actions.run(retryFacts ? { from: 'facts', to: 'facts' } : job.request);
-    }
+    if (job.kind === 'run') await actions.run(runAgainRequest(job));
     else if (job.kind === 'review') await startJob(() => api.review(project.id, feature.id));
     else await startJob(() => api.build(project.id, feature.id, sameBuild(job.request, followed(job.id)?.events, feature.record) ?? undefined));
   }
