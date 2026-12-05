@@ -4,10 +4,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { AUTOPILOT_SHAPES, conceptSlug, distinctConcepts, drawProblems, runTools } from '../core/autopilot.js';
+import { AUTOPILOT_SHAPES, conceptSlug, distinctConcepts, drawProblems, runTools, shipsToIos, toolsFor } from '../core/autopilot.js';
 import { agentRoute } from '../core/discovery.js';
 import { conceptOf } from '../core/concept.js';
-import { deviceById } from '../core/targets.js';
+import { deviceById, featureTargetIds } from '../core/targets.js';
 import { DV } from '../../kits/devices/devices.js';
 import { block, guide, steering } from './prompt.js';
 import { askForShape, emit, lookupFor, now, recordRun, routeFor, summary, useCore } from './stage.js';
@@ -47,7 +47,9 @@ export async function runAutopilot(ctx) {
   if (!concept) throw new Error('Autopilot designs concepts: this brief is not a concept.');
   const researchRoute = agentRoute(routeFor(ctx, 'research'), ctx.discovery?.research?.[0]);
   const lookup = lookupFor(ctx, 'scout', researchRoute);
-  const tools = runTools({ web: lookup.mode === 'web' });
+  // The toolbox as the project set it (PL-183): what is on, plus the person's own; App Store reviews only for iOS.
+  const ios = shipsToIos(featureTargetIds(record, ctx.project.settings));
+  const tools = runTools({ web: lookup.mode === 'web', ios, choices: ctx.project.settings.autopilot });
   const run = { state: 'running', started: now(), finished: null, tools: tools.map((t) => t.id), now: [], steps: [], assumptions: [] };
   const asks = [];
   const stopped = () => Boolean(ctx.signal?.aborted);
@@ -99,7 +101,7 @@ export async function runAutopilot(ctx) {
   begin('research', 'Researching competitors, reviews and complaints', 'research');
   const scout = await askForShape(ctx, {
     label: 'scout', route: researchRoute, system: system('scout'), shape: AUTOPILOT_SHAPES.scout, ...lookup.access,
-    prompt: [brief, settings, block('tools', tools.filter((t) => t.step === 'research').map(({ id, name, how }) => ({ id, name, how }))),
+    prompt: [brief, settings, block('tools', toolsFor(tools, 'research')),
       block('mode', lookup.mode), shapeOf('scout')].join('\n\n'),
   });
   asks.push(scout);
@@ -139,7 +141,7 @@ export async function runAutopilot(ctx) {
       label: `draw ${n}`, route, system: system('draw'), shape: AUTOPILOT_SHAPES.draw,
       check: (value) => drawProblems(value, c.screens),
       prompt: [brief, block('Research', research), block('Concept', c), block('device', deviceSize(concept.primary)),
-        block('tools', tools.filter((t) => t.step === 'draw').map(({ id: tool, name, how }) => ({ id: tool, name, how }))),
+        block('tools', toolsFor(tools, 'draw')),
         shapeOf('draw')].join('\n\n'),
     });
     asks.push(ask);

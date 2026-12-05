@@ -4,9 +4,10 @@
 import { conceptOf } from '/core/concept.js';
 import { featureTargets } from '/core/targets.js';
 import { discoveryBlock, discoveryControls, discoveryDescription, discoveryLabel } from '../discovery.js';
-import { AUTOPILOT_HINT, CONCEPT_MODES, conceptControls } from '../concept.js';
+import { AUTOPILOT_HINT, CONCEPT_MODES, conceptControls, toolboxControls } from '../concept.js';
+import { shipsToIos } from '/core/autopilot.js';
 import { autopilotPanel } from '../autopilot.js';
-import { api } from '../api.js';
+import { api, fileBase } from '../api.js';
 import { segmented } from '../settings/parts.js';
 import { factsRetry } from '../backlog/progress.js';
 import { stagesBetween } from '../state.js';
@@ -258,10 +259,13 @@ export default {
     async function editConcept() {
       const s = state.get();
       const record = s.view.record;
+      const targets = featureTargets(record, s.project.settings);
+      const toolbox = toolboxControls({ choices: s.project.settings.autopilot, ios: shipsToIos(targets.map((t) => t.id)) });
       const controls = conceptControls({
-        targets: featureTargets(record, s.project.settings).map((target) => ({ ...target, name: targetName(target.id, s.kits) })),
+        targets: targets.map((target) => ({ ...target, name: targetName(target.id, s.kits) })),
         initial: conceptOf(record),
         edit: true,
+        toolbox,
       });
       const updated = await dialog({
         title: 'Concept settings',
@@ -271,6 +275,13 @@ export default {
           { label: 'Cancel' },
           { label: 'Save settings', primary: true, on: async () => {
             const { depth, market, primary, expanded, autopilot } = controls.read();
+            // The toolbox is the project's (playout.json `autopilot`): written only when it changed.
+            const tools = toolbox.read();
+            if (JSON.stringify(tools) !== JSON.stringify(s.project.settings.autopilot)) {
+              const { autopilot: _, ...rest } = s.project.settings;
+              await api.writeProjectFile(s.project.id, 'playout.json', `${JSON.stringify(tools ? { ...rest, autopilot: tools } : rest, null, 2)}\n`, fileBase(s.project, 'playout.json', 'toolbox'));
+              await actions.openProject(s.project.id, { quiet: true });
+            }
             if (!(await actions.applyOp('changeConcept', depth, market, primary, expanded, autopilot))) throw new Error('The settings could not be saved.');
             return true;
           } },

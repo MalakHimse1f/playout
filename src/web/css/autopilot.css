@@ -23,3 +23,25 @@
 .ap-answers li { font-size: var(--fs-s); line-height: 1.4; }
 .ap-answers b { font-weight: 600; }
 @media (prefers-reduced-motion: reduce) { .ap-spin { animation-duration: 2.4s; } .ap, .ap-now li { animation: none; } }
+
+/* Advanced in Concept settings (PL-183): the toolbox, a switch per tool, and Add your own. */
+.ap-adv { border-top: 1px solid var(--hair); padding-top: 4px; }
+.ap-adv .dz-s { font-size: var(--fs-s); font-weight: 600; }
+.ap-lead { font-size: var(--fs-xs); color: var(--t2); margin: 0 0 6px; }
+.ap-tools { display: flex; flex-direction: column; }
+.ap-tg { margin: 10px 0 2px; font-size: var(--fs-xs); font-weight: 600; color: var(--t3); text-transform: uppercase; letter-spacing: .04em; }
+.ap-tool { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px solid var(--hair); }
+.ap-tool.na { opacity: .55; }
+.ap-tn { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.ap-tn b { font-size: var(--fs-s); font-weight: 500; }
+.ap-tn small { font-size: var(--fs-xs); color: var(--t3); overflow-wrap: anywhere; }
+.ap-tk { flex: none; font-size: var(--fs-xs); color: var(--t3); }
+.ap-tool input[role="switch"] { flex: none; margin: 0; accent-color: var(--ink); width: 16px; height: 16px; }
+.ap-add { margin-top: 4px; }
+.ap-add-row { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 2fr) auto; gap: 6px; align-items: center; }
+.ap-why { display: block; min-height: 1em; margin-top: 4px; font-size: var(--fs-xs); color: var(--ink); font-weight: 500; }
+.ag-note { grid-column: 2; font-size: var(--fs-xs); line-height: 1.4; color: var(--t2); margin: 0; }
+@media (max-width: 560px) {
+  .ap-add-row { grid-template-columns: 1fr; }
+  .ag-note { grid-column: 1; }
+}

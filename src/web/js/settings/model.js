@@ -68,6 +68,7 @@ export const ROUTED = [
   { id: 'facts', name: 'Facts', what: 'Three to six facts to confirm', group: 'feature' },
   { id: 'decisions', name: 'Decisions', what: 'Priced options with wireframes', group: 'feature' },
   { id: 'layout', name: 'Layout', what: 'Every screen, target and state', group: 'feature' },
+  { id: 'visual', name: 'Visual design', what: 'Visual directions, and the concepts autopilot draws', group: 'feature' },
   { id: 'plan', name: 'Plan', what: 'Work orders', group: 'feature' },
   { id: 'build', name: 'Build', what: 'Writes code in your repository', group: 'build' },
   { id: 'review', name: 'Review', what: 'An agent holds what was built against every scenario', group: 'build', optional: true },

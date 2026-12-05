@@ -7,7 +7,7 @@ import { TEMPLATE_PATH } from '../core/validate.js';
 import { formatSize } from '../core/record.js';
 import { prepareKitChange } from './component-kits.js';
 import { NO_BASE_MESSAGE, STALE_MESSAGE, assertRecordRevision, recordJson, assertWritten, dotRelativeSafe, readJson, readText, recoveryFiles, withProjectLock, writeFileAtomic, writeJson } from './store.js';
-import { isCredentialKey, localChecks, localFolders, localText, sanitizer, splitFolders, writeLocalFolders } from './migrate.js';
+import { isCredentialKey, localChecks, localFolders, localText, localTools, sanitizer, splitFolders, writeLocalFolders } from './migrate.js';
 
 const SETTINGS = 'playout.json';
 const FILES = [SETTINGS, 'PROJECT.md', 'AGENTS.md'];
@@ -428,7 +428,8 @@ function commitSettingsLocked(dir, state, files, { who, via, proposedBy, why, ev
       const credential = credentialIn(after);
       if (credential) fail(400, `Nothing was saved: "${credential}" looks like a credential, and playout.json is shared through the repository.`, { reason: 'credential', draft: Object.fromEntries(files) });
       if (JSON.stringify(split.local) !== JSON.stringify(localFolders(path.resolve(dir)))
-        || JSON.stringify(split.localChecks) !== JSON.stringify(localChecks(path.resolve(dir)))) localChange = split;
+        || JSON.stringify(split.localChecks) !== JSON.stringify(localChecks(path.resolve(dir)))
+        || JSON.stringify(split.localTools) !== JSON.stringify(localTools(path.resolve(dir)))) localChange = split;
       stamp(before, after, who);
       pins = prepareKitChange(dir, before, after, state.events);
       delta = configChanges(before, after);
@@ -444,12 +445,12 @@ function commitSettingsLocked(dir, state, files, { who, via, proposedBy, why, ev
   }
   // Only this Mac's folders or checks changed: there is no shared save to refuse, so local.json is written alone.
   if (!changes.length) {
-    if (localChange) writeLocalFolders(path.resolve(dir), localChange.local, localChange.localChecks);
+    if (localChange) writeLocalFolders(path.resolve(dir), localChange.local, localChange.localChecks, localChange.localTools);
     return null;
   }
   // Otherwise local.json is one more file of the save's transaction: a refused save puts it back with the rest, and
   // one cut short is replayed whole, so it never holds folders that playout.json does not name, or misses ones it does.
-  const local = localChange ? [['local.json', localText(path.resolve(dir), localChange.local, localChange.localChecks)]] : [];
+  const local = localChange ? [['local.json', localText(path.resolve(dir), localChange.local, localChange.localChecks, localChange.localTools)]] : [];
   const event = {
     id: randomUUID(), at: who.at, by: clean(who.by), seat: who.seat, via,
     ...(proposedBy ? { proposedBy: clean(proposedBy) } : {}), ...(reviewOf ? { reviewOf } : {}),

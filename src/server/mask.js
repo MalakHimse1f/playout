@@ -3,6 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { MASKED_SOURCE } from '../core/autopilot.js';
+import { privateSource } from './migrate.js';
 import { listProjects, playoutHome, readProject } from './store.js';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -48,8 +50,10 @@ export function machineFolders() {
 
 /** A value as JSON for a visitor. A `repo`, `dir` or `path` that is a full or "../" path is cut to its name however it is written. */
 export function visitorJson(value, mask = machineFolders()) {
-  return JSON.stringify(value, (name, v) => {
+  return JSON.stringify(value, function visitor(name, v) {
     if (typeof v !== 'string') return v;
+    // An autopilot tool's path, command or URL that is the owner's own or holds a key (PL-183): not shown at all.
+    if (name === 'source' && typeof this?.kind === 'string' && typeof this.id === 'string' && this.id.startsWith('custom-') && privateSource(v)) return MASKED_SOURCE;
     // A folder beside the project ("../habits-api") is told by its name too.
     return (name === 'repo' || name === 'dir' || name === 'path') && (path.isAbsolute(v) || /^\.\.[\\/]/.test(v)) ? path.basename(v) : mask(v);
   });
