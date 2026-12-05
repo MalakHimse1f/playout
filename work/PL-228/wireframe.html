@@ -1,0 +1,21 @@
+<!doctype html><html><head><meta charset="utf-8"><title>PL-228 pinned sources</title>
+<style>body{font:13px system-ui;margin:0;color:#222;background:#fff;padding:16px}.state{font-size:11px;color:#888;text-transform:uppercase;letter-spacing:.04em;margin:18px 0 6px}.card{border:1px solid #bbb;border-radius:10px;padding:12px;max-width:660px}.tabs{display:flex;gap:14px;border-bottom:1px solid #ddd;padding-bottom:6px;margin-bottom:8px}.tabs .on{font-weight:600;border-bottom:2px solid #333}.row{display:grid;grid-template-columns:80px 1fr 90px 110px 40px 60px;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid #eee}.k{font-size:11px;border:1px solid #999;border-radius:10px;padding:1px 6px;text-align:center}.muted{color:#777;font-size:12px}.tg{width:26px;height:14px;border-radius:7px;background:#333;display:inline-block}.tg.off{background:#ccc}.btn{border:1px solid #888;border-radius:6px;padding:2px 10px;font-size:12px}.notice{border-left:3px solid #666;background:#f3f3f3;padding:8px 10px;display:flex;justify-content:space-between;align-items:center}.box{border-left:3px solid #666;background:#f3f3f3;padding:8px 10px;margin-top:6px}.opts{display:flex;gap:8px}.o{border:1px solid #bbb;border-radius:8px;padding:6px 12px}.o.on{border:2px solid #333}</style></head><body>
+
+<div class="state">State 1: Layout, Sources tab</div>
+<div class="card"><div class="tabs"><span>Drawings</span><span class="on">Sources</span><span>Check</span></div>
+<div class="row muted"><span>Kind</span><span>Source</span><span>Pinned</span><span>Maps to</span><span>Auth.</span><span></span></div>
+<div class="row"><span class="k">Figma</span><span>Streak / Week view</span><span>v412</span><span>Streak</span><span class="tg"></span><span class="btn">Remove</span></div>
+<div class="row"><span class="k">Package</span><span>@acme/ui</span><span>4.2.0</span><span>Today, Streak</span><span class="tg off"></span><span class="btn">Remove</span></div>
+<div class="row"><span class="k">Code</span><span>src/screens/Streak.tsx</span><span>63de0a5</span><span>Streak</span><span class="tg off"></span><span class="btn">Remove</span></div>
+<div class="row"><span class="k">Figma</span><span>Settings sheet <span class="muted">version not checked</span></span><span>?</span><span>Settings</span><span class="tg off"></span><span class="btn">Remove</span></div>
+<div style="margin-top:8px"><span class="btn">Add source</span></div></div>
+
+<div class="state">State 2: source changed</div>
+<div class="card"><div class="notice"><span>Figma frame "Streak / Week view" changed: version 412 to 418. Orders still use 412.</span><span><span class="btn">Show changes</span> <span class="btn">Refresh</span></span></div></div>
+
+<div class="state">State 3: work order Sources box</div>
+<div class="card"><b>count-streak</b><div class="box"><b>Sources</b><br>Build from Figma "Streak / Week view" v412 (authoritative).<br>Components: @acme/ui 4.2.0. Existing code: src/screens/Streak.tsx at 63de0a5.<br><span class="muted">Playout drawing is a reference.</span></div></div>
+
+<div class="state">State 4: Settings, Targets kit choice</div>
+<div class="card"><b>Native kit</b><div class="opts" style="margin-top:6px"><span class="o">SwiftUI</span><span class="o on">Jetpack Compose</span><span class="o">React Native</span></div><div class="muted" style="margin-top:6px">Compose example: Gradle check with a demo fixture.</div></div>
+</body></html>

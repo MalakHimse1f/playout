@@ -1,0 +1,28 @@
+<!doctype html><html><head><meta charset="utf-8"><title>PL-221 data and integrations</title>
+<style>body{font:13px system-ui;margin:0;color:#222;background:#fff;padding:16px}.state{font-size:11px;color:#888;text-transform:uppercase;letter-spacing:.04em;margin:18px 0 6px}.card{border:1px solid #bbb;border-radius:10px;padding:12px;max-width:560px}.head{display:flex;justify-content:space-between;align-items:center}.tag{font-size:11px;border:1px solid #999;border-radius:10px;padding:1px 8px;color:#555}.seg{display:flex;gap:0;margin:10px 0}.seg span{border:1px solid #888;padding:3px 12px}.seg .on{background:#333;color:#fff}.f{display:flex;gap:8px;margin:6px 0}.f label{width:120px;color:#666}.f .in{flex:1;border:1px solid #bbb;border-radius:6px;padding:3px 8px}.btn{border:1px solid #888;border-radius:6px;padding:2px 10px;font-size:12px}.muted{color:#777}.contract{border-left:3px solid #666;background:#f3f3f3;padding:8px 10px;margin-top:6px}.warn{font-size:12px;color:#333;margin-top:6px}</style></head><body>
+
+<div class="state">State 1: Decide card, not decided</div>
+<div class="card"><div class="head"><b>Data and integrations</b><span class="tag">Engineering owns this</span></div>
+<div class="seg"><span class="on">Not decided</span><span>N/A</span><span>Applicable</span></div>
+<div class="muted">This slice saves check-ins. Engineering decides how.</div></div>
+
+<div class="state">State 2: applicable, linked file</div>
+<div class="card"><div class="head"><b>Data and integrations</b><span class="tag">Engineering owns this</span></div>
+<div class="seg"><span>Not decided</span><span>N/A</span><span class="on">Applicable</span></div>
+<div class="f"><label>Source</label><span class="btn">Link a file</span> <span class="btn" style="opacity:.6">Write a record</span></div>
+<div class="f"><label>File</label><span class="in">api/openapi.yaml</span></div>
+<div class="f"><label>Version</label><span class="in">3.2</span></div>
+<div class="f"><label>Owner</label><span class="in">Sam (platform)</span></div>
+<div class="f"><label>Operations</label><span class="in">POST /checkins, GET /checkins?from=</span></div>
+<div class="f"><label>Failure cases</label><span class="in">409 duplicate day, offline: retry on reconnect</span></div></div>
+
+<div class="state">State 3: N/A</div>
+<div class="card"><div class="head"><b>Data and integrations</b><span class="tag">Engineering owns this</span></div>
+<div class="seg"><span>Not decided</span><span class="on">N/A</span><span>Applicable</span></div>
+<div class="f"><label>Reason</label><span class="in">Display only, no stored data</span></div></div>
+
+<div class="state">State 4: work order Contract box, file changed</div>
+<div class="card"><b>Save a check-in</b>
+<div class="contract"><b>Contract</b><br>api/openapi.yaml v3.2, POST /checkins<br><span class="muted">Owner Sam. Failure: 409 duplicate day; offline retry.</span>
+<div class="warn">The file changed since approval. <span class="btn">Show change</span></div></div></div>
+</body></html>
