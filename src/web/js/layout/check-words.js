@@ -35,6 +35,18 @@ export function howText(devices) {
 /** What was measured, by name: "Measured on Web browser (1366 px)." `name(key)` names one "target/state". */
 export const measuredText = (sizes, name) => (sizes?.length ? `Measured on ${list(sizes.map(name))}.` : '');
 
+/**
+ * What the check left out because it is not drawn yet, such as a device added after the drawing: the heading in place of
+ * "Everything fits" and the sentence that says why. Null when everything shipped is drawn. `name(key)` names one "target/state".
+ */
+export function undrawnText(undrawn, name, issues = 0) {
+  if (!undrawn?.length) return null;
+  const names = undrawn.length > 3 ? plural(undrawn.length, 'screen size') : list(undrawn.map(name));
+  const them = undrawn.length === 1 ? 'it' : 'them';
+  return { title: issues ? null : `Not checked on ${names}`,
+    body: `The drawing is behind the choices. It is not drawn for ${names}, so the check left ${them} out${issues ? '' : ' and passes nothing there'}. Lay it out again to check ${them}.` };
+}
+
 /** The issue in a short title and a sentence: what is wrong, where, by how much. */
 export function issueText(layout, item) {
   const part = nameOf(layout, item.part);

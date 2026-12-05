@@ -676,7 +676,7 @@ function studioOutput(record, project, order, { lean = false } = {}) {
   const lines = edits.map((edit) => `${screens.find((screen) => screen.id === edit.screen).name}: ${describeEdit(edit, layout.parts)}${lean ? '' : ` (${edit.by})`}`);
   const report = studio?.check;
   if (!order && report) {
-    lines.unshift(report.error ? 'Browser layout check did not finish.' : `Browser layout check measured ${report.states} states. ${report.issues.length} open issues.`);
+    lines.unshift(report.error ? 'Browser layout check did not finish.' : `Browser layout check measured ${report.states} states. ${report.issues.length} open issues.${report.undrawn?.length ? ` Not measured because not drawn yet: ${report.undrawn.join(', ')}.` : ''}`);
     for (const item of report.issues) lines.push(`${screens.find((screen) => screen.id === item.screen)?.name ?? item.screen} · ${item.target}/${item.state} · ${layout.parts.find((part) => part.id === item.part)?.name ?? item.part}: ${item.detail}`);
   }
   // People no longer pick components: the library is the agents' tool, so old picks are not written into the spec.

@@ -3,7 +3,7 @@
 
 import { requestsOf } from '/core/layout-notes.js';
 import { h, icon, plural } from '../ui.js';
-import { checkedDevices, howText, issueText, measuredText } from './check-words.js';
+import { checkedDevices, howText, issueText, measuredText, undrawnText } from './check-words.js';
 import { column } from './model.js';
 import { flatThumb } from './studio.js';
 
@@ -46,12 +46,15 @@ export function layoutCheck(data, record, { busy, canSend, show, send, measure }
   const name = (key) => column({ target: key.split('/')[0], state: key.split('/')[1] }).name;
   const sizes = report?.sizes ?? [];
   const measured = sizes.length && sizes.length <= 3 ? h('p.lc-sizes', measuredText(sizes, name)) : null;
+  // Poses not drawn yet are never measured, so they never read as fitting.
+  const undrawn = undrawnText(report?.undrawn, name, items.length);
+  const stale = undrawn ? h('p.lc-stale', undrawn.body) : null;
   return h('div.sec.lc', { attrs: { 'aria-label': 'Layout check' } },
     h('div.sec-k', h('span', 'Layout check'), report?.states ? h('span.tag', { title: sizes.map(name).join(', ') || null }, plural(report.states, 'screen size')) : null),
     busy ? h('p.lc-busy', { attrs: { role: 'status' } }, h('i.job-dot'), 'Measuring the drawings')
       : report?.error ? [h('p', 'Chrome could not finish measuring the drawings.'), h('div.lc-acts', h('button.btn.sm', { type: 'button', onclick: measure }, 'Measure again'))]
         : !report ? [how, h('div.lc-acts', h('button.btn.sm', { type: 'button', onclick: measure }, 'Measure the drawings'))]
-          : [h('h3', items.length ? plural(items.length, 'issue') : 'Everything fits'), measured, how],
+          : [h('h3', items.length ? plural(items.length, 'issue') : undrawn?.title ?? 'Everything fits'), stale, measured, how],
     busy ? null : cards,
     !busy && open.length > 1 ? h('div.lc-acts.lc-all', h('button.btn.sm.pri', { type: 'button', disabled: !canSend, onclick: () => send(open.map((x) => x.key)) }, `Send all ${open.length} to agent`)) : null,
     !busy && report?.notes?.length ? h('div.lc-notes', h('h4', 'Spacing notes'), h('p', 'Not problems. Places where parts sit closer than the platform usually spaces them.'),
