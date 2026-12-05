@@ -80,3 +80,18 @@ test('Make it work shows its live list from the job, for its own concept only', 
   assert.equal(appRun({ kind: 'concept-app', state: 'running', request: { concept: 2 } }, 2).now[0].label, 'Starting', 'before its first event');
   assert.equal(appRun({ kind: 'autopilot', state: 'running' }, 2), null);
 });
+
+// PL-186: an Ask change to a concept with a prototype locks the prototype on screen while it runs.
+import { landedText, prototypeLocked } from '../../src/web/js/concepts/model.js';
+
+test('the prototype is locked only while a change to its own concept runs, and only where it is shown', () => {
+  const runway = { n: 1, app: '123' };
+  assert.equal(prototypeLocked({ n: 1, els: [] }, runway, 'prototype'), true);
+  assert.equal(prototypeLocked(null, runway, 'prototype'), false, 'no change running');
+  assert.equal(prototypeLocked({ n: 2, els: [] }, runway, 'prototype'), false, 'a change to another concept');
+  assert.equal(prototypeLocked({ n: 1, els: [] }, runway, 'screens'), false, 'the screens view shows its own working marks');
+  assert.equal(prototypeLocked({ n: 1, els: [] }, { n: 1, app: null }, 'prototype'), false, 'no prototype yet');
+  assert.equal(landedText(runway, 'prototype'), 'Prototype updated');
+  assert.equal(landedText(runway, 'screens'), 'Concept updated');
+  assert.equal(landedText(null, 'prototype'), 'Concept updated');
+});

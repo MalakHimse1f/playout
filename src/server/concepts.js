@@ -62,7 +62,8 @@ function conceptSource(dir, id, n) {
     const html = readText(folder, screenFile(folder, concept, s.id));
     return html == null ? [] : [{ id: s.id, title: str(s.title, 120) || s.id, html }];
   });
-  return { n: Number(n), folder: fs.realpathSync(folder), concept: { ...concept, name: str(concept.name, 120) || `Concept ${n}` }, screens, spec: readText(folder, path.join(folder, 'spec.md')) ?? '' };
+  // root: Make it work checks for links from the autopilot folder down (appTarget), concepts/ included.
+  return { n: Number(n), root: autopilotDir(dir, id), folder, concept: { ...concept, name: str(concept.name, 120) || `Concept ${n}` }, screens, spec: readText(folder, path.join(folder, 'spec.md')) ?? '' };
 }
 
 /** Every concepts/<n>/ with a readable concept.json, in number order. */
@@ -188,7 +189,7 @@ export const conceptsHttpPackage = {
         const source = conceptSource(dir, id, params.n);
         if (!source) throw missing('There is no such concept.');
         if (!source.screens.length) throw conflict('This concept has no screens yet: draw them first.');
-        if (!appTarget(source.folder)) throw conflict('app/ in this concept\'s folder is a link or not a folder. Remove it, then Make it work.');
+        if (!appTarget(source.root, source.folder)) throw conflict('app/ in this concept\'s folder is a link or not a folder. Remove it, then Make it work.');
         return featureJob(request, 'concept-app', 'app', (ctx) => runConceptApp(ctx, source), { stage: 'app', concept: source.n });
       },
     },

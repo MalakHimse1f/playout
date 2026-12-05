@@ -11,7 +11,7 @@ import { deviceById, featureTargetIds } from '../core/targets.js';
 import { DV } from '../../kits/devices/devices.js';
 import { block, guide, steering } from './prompt.js';
 import { askForShape, emit, lookupFor, now, recordRun, routeFor, summary, useCore } from './stage.js';
-import { featureDir, readJson, writeFileAtomic, writeJson } from './store.js';
+import { featureDir, readJson, writeFileAtomic, writeJson, writeTarget } from './store.js';
 
 export const autopilotDir = (projectDir, featureId) => path.join(featureDir(projectDir, featureId), 'autopilot');
 
@@ -57,8 +57,9 @@ export async function runAutopilot(ctx) {
   const shapeOf = (name) => block('output shape', core.describe(AUTOPILOT_SHAPES[name]));
 
   emit(ctx, 'stage-start', 'autopilot', `${researchRoute.provider} ${researchRoute.model ?? ''} ${researchRoute.effort ?? ''}`.trim());
+  const at = (file) => writeTarget(dir, path.join(dir, file)); // every write: no link on the way out of autopilot/ (PL-205)
   const save = (text) => {
-    writeJson(path.join(dir, 'run.json'), run);
+    writeJson(at('run.json'), run);
     ctx.onEvent?.({ type: 'status', stage: 'autopilot', text: text ?? run.now.at(-1)?.label ?? 'Autopilot', autopilot: readAutopilot(ctx.projectDir, ctx.featureId) });
   };
   const begin = (id, label, worker) => {
@@ -109,7 +110,7 @@ export async function runAutopilot(ctx) {
   if (!scout.ok) return close('failed', `Research failed: ${scout.errors.at(-1) ?? 'no reply'}`);
   const sources = scout.value.sources.map((s) => `- ${s.ref ? `[${s.title}](${s.ref})` : s.title}`).join('\n');
   const research = `${scout.value.markdown.trim()}\n\n## Sources\n\n${sources || '- None: written from what the agent knows, so every claim is assumed.'}\n`;
-  writeFileAtomic(path.join(dir, 'research.md'), research);
+  writeFileAtomic(at('research.md'), research);
   const read = scout.value.sources.length;
   end('research', 'done', `Researched ${read} source${read === 1 ? '' : 's'}`);
 
@@ -132,7 +133,7 @@ export async function runAutopilot(ctx) {
 
   // 3. One worker per concept, all at once. Only now are the last run's concepts cleared, so a run that stops or fails
   // before drawing keeps them; concepts of two runs are never mixed.
-  fs.rmSync(path.join(dir, 'concepts'), { recursive: true, force: true });
+  fs.rmSync(at('concepts'), { recursive: true, force: true });
   const drawn = await Promise.all(chosen.map(async (c, i) => {
     const n = i + 1;
     const id = `draw-${n}`;
@@ -150,13 +151,18 @@ export async function runAutopilot(ctx) {
       end(id, 'failed', `Concept ${n}: ${c.name} could not be drawn`);
       return false;
     }
-    const folder = path.join(dir, 'concepts', String(n));
+    const folder = path.join('concepts', String(n));
     const screens = c.screens.map((s) => ({ ...s, file: `screens/${s.id}.html` }));
-    for (const screen of ask.value.screens) {
-      if (screens.some((s) => s.id === screen.id)) writeFileAtomic(path.join(folder, 'screens', `${screen.id}.html`), screen.html);
+    try {
+      for (const screen of ask.value.screens) {
+        if (screens.some((s) => s.id === screen.id)) writeFileAtomic(at(path.join(folder, 'screens', `${screen.id}.html`)), screen.html);
+      }
+      writeFileAtomic(at(path.join(folder, 'spec.md')), `${ask.value.spec.trim()}\n`);
+      writeJson(at(path.join(folder, 'concept.json')), { id: conceptSlug(c.name, n), name: c.name, pitch: c.pitch, wedge: c.wedge, direction: c.direction, screens, revision: 1 });
+    } catch (error) {
+      end(id, 'failed', `Concept ${n}: ${c.name} could not be saved: ${error.message}`);
+      return false;
     }
-    writeFileAtomic(path.join(folder, 'spec.md'), `${ask.value.spec.trim()}\n`);
-    writeJson(path.join(folder, 'concept.json'), { id: conceptSlug(c.name, n), name: c.name, pitch: c.pitch, wedge: c.wedge, direction: c.direction, screens, revision: 1 });
     end(id, 'done', `Drew concept ${n}: ${c.name}`);
     return true;
   }));
