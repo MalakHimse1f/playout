@@ -476,6 +476,7 @@ function access(ctx, stage) {
 export async function runStage(ctx, stageName) {
   if (!RECORD_STAGES.includes(stageName)) throw new Error(`unknown stage "${stageName}": use one of ${RECORD_STAGES.join(', ')}`);
   const started = Date.now();
+  ctx.project = { ...ctx.project }; // a fresh object per run: kitPlatforms is read once for it
   const core = await useCore(ctx);
   const baseRoute = routeFor(ctx, stageName);
   const { settings } = ctx.project;

@@ -325,7 +325,8 @@ const INPUTS = {
     const lines = conceptOf(record) ? null : folderLines(project, { sources: true });
     return [
       ...projectBlocks(project),
-      block('playout.json', settingsText(project, ['routing', 'templateText'])),
+      // The kit's id is left out: the kit block names it when it builds for the feature (PL-118).
+      block('playout.json', settingsText(project, ['routing', 'templateText', 'kit'])),
       briefBlock(record),
       block('kit', kitCatalog(project, record)),
       block('wire catalog node names', WIRE_CATALOG_NODES),
@@ -432,7 +433,7 @@ const INPUTS = {
 
   plan({ project, record, core }) {
     const layout = shipped(record, project, core);
-    record = { ...record, kitWork: kitMetadata(resolveKit(project, record)) };
+    record = { ...record, kitWork: kitMetadata(featureKit(project, record)) };
     // The planner gets no drawings, only which parts each screen draws and their labels: enough to keep a
     // `done` line from naming something a screen leaves out.
     const shows = (screen) => {
@@ -467,7 +468,7 @@ const INPUTS = {
   build({ project, record, core, extra }) {
     const layout = shipped(record, project, core);
     const plan = need(record, 'plan');
-    record = { ...record, kitWork: kitMetadata(resolveKit(project, record)) };
+    record = { ...record, kitWork: kitMetadata(featureKit(project, record)) };
     const orders = plan.orders.filter((o) => extra.orders.includes(o.id));
     const parts = new Set(orders.flatMap((o) => o.parts));
     const screens = [...new Set(orders.flatMap((o) => o.screens))];

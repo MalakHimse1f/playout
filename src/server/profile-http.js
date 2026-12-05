@@ -59,7 +59,8 @@ import {
   writeFreshnessConfig,
 } from './profile-store.js';
 import { registerPromptHook, shipsTo } from './prompt.js';
-import { servesTargets } from '../core/layout-studio.js';
+import { platformOf, servesTargets } from '../core/layout-studio.js';
+import { projectTargets } from '../core/targets.js';
 import { HttpError } from './session.js';
 import { assertBase, featureDir, foldersFound, readProject, recordRevision, savedRevision, withProjectLock, writeFileAtomic } from './store.js';
 import { sanitizer } from './migrate.js';
@@ -68,6 +69,8 @@ import { sanitizer } from './migrate.js';
 const revisionOnceSaved = (dir, record) => savedRevision(sanitizer(dir)(record));
 
 const PROFILE_PROMPT_STAGES = ['ground', 'research', 'decisions', 'layout', 'plan', 'build'];
+// Stack lines that belong to a platform even when they name none.
+const PLATFORM_LINES = ['platform', 'framework', 'ui-library'];
 // The code folders that are there; the profile reads and watches all of them.
 const codeDirs = (project) => foldersFound(project).map((f) => f.dir);
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -1166,11 +1169,15 @@ export function resolveProfileForPrompt(project, record) {
 export function profileForFeature(profile, project, record) {
   if (!profile) return profile;
   const targets = shipsTo(project, record);
-  const kits = kitPlatforms(project);
+  // An interview's Platforms, UI framework and OS lines name every platform of the project, and name none: a
+  // feature that leaves one of the project's platforms out is not told them (PL-118).
+  const shipped = new Set(targets.map(platformOf));
+  const leavesOut = projectTargets(project.settings).some(({ id }) => platformOf(id) && !shipped.has(platformOf(id)));
+  const serves = (s) => (s.platform ? servesTargets(s.platform, targets) : !(leavesOut && PLATFORM_LINES.includes(s.category)));
   return {
     ...profile,
-    stack: (profile.stack ?? []).filter((s) => servesTargets(s.platform, targets)),
-    catalog: (profile.catalog ?? []).filter((c) => servesTargets(c.platform === 'unknown' ? kits.get(c.source) : c.platform, targets)),
+    stack: (profile.stack ?? []).filter(serves),
+    catalog: (profile.catalog ?? []).filter((c) => servesTargets(c.platform === 'unknown' ? kitPlatforms(project).get(c.source) : c.platform, targets)),
   };
 }
 

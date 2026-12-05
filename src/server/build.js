@@ -342,6 +342,7 @@ export async function runBuild(ctx, { orders: wanted, standIn = false, crew: sen
   const correctionHold = behaviorCorrectionHold(ctx.record);
   if (correctionHold) throw new Error(correctionHold);
   const core = await useCore(ctx);
+  ctx.project = { ...ctx.project }; // a fresh object per run: kitPlatforms is read once for it
   const orders = ctx.record.stage.plan?.orders;
   if (!orders) throw new Error('there are no work orders yet: run the pipeline up to "plan" first');
   const noFolder = folderProblem(ctx.project);
