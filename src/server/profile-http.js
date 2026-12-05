@@ -1156,7 +1156,7 @@ export function resolveProfileForPrompt(project, record) {
 
 /**
  * The profile with only the stack lines and components that serve the feature's targets: SwiftUI controls say
- * nothing about a web-only feature. A component that names no platform is judged by the kit it came from, as an
+ * nothing about a web-only feature. A component of unknown platform is judged by the kit it came from, as an
  * interview's components name the project's kit as their source.
  */
 export function profileForFeature(profile, project, record) {
@@ -1166,7 +1166,7 @@ export function profileForFeature(profile, project, record) {
   return {
     ...profile,
     stack: (profile.stack ?? []).filter((s) => servesTargets(s.platform, targets)),
-    catalog: (profile.catalog ?? []).filter((c) => servesTargets(c.platform, targets) && servesTargets(kits.get(c.source), targets)),
+    catalog: (profile.catalog ?? []).filter((c) => servesTargets(c.platform === 'unknown' ? kits.get(c.source) : c.platform, targets)),
   };
 }
 

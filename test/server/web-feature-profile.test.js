@@ -5,13 +5,17 @@ import path from 'node:path';
 import test from 'node:test';
 
 import { buildInterviewProfile } from '../../src/core/profile.js';
+import { settingsForSlice } from '../../src/core/record.js';
+import { renderBacklog, renderSpec } from '../../src/core/render.js';
 import { listKits, resolveKit, resolvedCatalog } from '../../src/server/component-kits.js';
 import { createFeature, exportOutputs, runPipeline } from '../../src/server/pipeline.js';
 import { profileForFeature, profilePromptBlock } from '../../src/server/profile-http.js';
 import { commitProfileRevision } from '../../src/server/profile-store.js';
 import { appendKitDecision } from '../../src/server/settings-log.js';
 import { openContext } from '../../src/server/stage.js';
-import { featureDir, readProject } from '../../src/server/store.js';
+import { addProject, featureDir, readProject } from '../../src/server/store.js';
+import { projectId } from '../../src/server/http.js';
+import { call, serve } from '../http/helpers.test.js';
 import { fakeAgent, fakeSheets, outputs, projectFiles, tempDir, useHome, write } from './helpers.js';
 
 const targets = [
@@ -67,6 +71,9 @@ test('interview components with SwiftUI names and an unknown platform are not of
   assert.deepEqual(profileForFeature(stored, ctx.project, ctx.record).catalog, []);
   // A new interview names the kit's platform on each component.
   assert.ok(profile.catalog.every((c) => c.platform === 'ios'));
+  // A component that names its own platform is judged by it, whatever kit it names as its source.
+  const named = { ...stored, catalog: [{ ...stored.catalog[0], platform: 'web' }, stored.catalog[1]] };
+  assert.deepEqual(profileForFeature(named, ctx.project, ctx.record).catalog.map((c) => c.id), [stored.catalog[0].id]);
 
   commitProfileRevision(ctx.projectDir, stored, { baseDigest: null, who, reason: 'Interview' });
   const block = profilePromptBlock({ stageName: 'layout', project: ctx.project, record: ctx.record });
@@ -116,4 +123,13 @@ test('a team-approved iOS kit is not named as a web-only feature\'s kit in its e
   for (const file of fs.readdirSync(out, { recursive: true }).filter((f) => /\.(md|json|feature)$/.test(f))) {
     assert.doesNotMatch(fs.readFileSync(path.join(out, file), 'utf8'), /atlas|Atlas/, file);
   }
+  // What the browser renders from the saved record and the feature response.
+  const settings = settingsForSlice(ctx.record, ctx.project.settings);
+  assert.doesNotMatch(JSON.stringify(renderBacklog(ctx.record, settings)), /atlas|Atlas/);
+  assert.doesNotMatch(renderSpec(ctx.record, settings), /atlas|Atlas/);
+  const server = await serve(t);
+  addProject(dir);
+  const shown = (await call(server, 'GET', `/api/projects/${projectId(dir)}/features/${id}`)).json;
+  assert.ok(shown.record, 'the feature response came back');
+  assert.equal(shown.componentKit, undefined);
 });
