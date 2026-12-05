@@ -14,7 +14,7 @@ import { bump, clear, dialog, enter, footingTag, h, icon, keys, motion, plural, 
 import { agentsLine, flagName } from './common.js';
 import { allowanceFrom } from '../settings/rules.js';
 import { openDetail } from '../scope/words.js';
-import { effectLine, long, range, short, STATE_NAME, HOW_NAME } from '../decide/words.js';
+import { effectLine, long, range, short, STATE_NAME, HOW_NAME, todaySection } from '../decide/words.js';
 import { askDraft, badge, compose, draftingOn, openOnes, stateWord, subjectLine, threadSections, threadsOfDecision, threadsOn } from '../decide/threads.js';
 import { changed, dropDraft, keepDraft, readDraft, settleDraft } from '../decide/own.js';
 import { cardBadge, createPins } from '../comments/pins.js';
@@ -596,6 +596,7 @@ export default {
           ownActs,
           ruledOut ? h('p.dc-ruled', h('b', 'Ruled out. '), ruledOut) : null,
           ov.proposed ? h('p', h('b', 'Why the research proposes it. '), d.reason) : null),
+        todaySection(o),
         unpriced ? h('div.sec', { style: { '--d': 1 } }, h('h4', 'What it costs'),
           h('p', estimating() ? 'An agent is estimating it now, as it prices an option.' : 'Not estimated yet. An agent prices it as it prices an option, before Scope weighs the slice.'),
           estimating() ? h('div.rs-live', h('i.job-dot'), h('span', 'Estimating')) : how.kind === 'choose' ? h('button.btn.sm', { type: 'button', onclick: estimateNow }, 'Estimate now') : null,

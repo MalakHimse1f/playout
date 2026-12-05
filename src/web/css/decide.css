@@ -193,6 +193,8 @@ button.dc-badge:hover { border-color: var(--ink); color: var(--ink); }
 .dc-opt-b { padding: 10px 12px 4px; display: flex; flex-direction: column; gap: 10px; }
 .dc-then { font-size: var(--fs-s); line-height: 1.5; color: var(--ink); }
 .dc-then b { font: 600 var(--fs-xs)/1 var(--mono); }
+.dc-now { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr)); gap: 12px; }
+.dc-now .src { margin-top: 4px; }
 .dc-dl { display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 6px 10px; font-size: var(--fs-xs); line-height: 1.45; color: var(--t2); }
 .dc-dl dt { color: var(--t3); }
 .dc-dl dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }

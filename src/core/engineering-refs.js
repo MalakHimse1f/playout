@@ -712,7 +712,8 @@ function buildDraftContext(record, ref, project = {}) {
     const hi = pending?.hi ?? ov.cost.hi;
     const price = lo !== hi ? `${lo} to ${hi} ${unit}` : `${ov.cost.n} ${unit}`;
     const targeted = (ref.options ?? []).includes(`${d.id}/${o.id}`) ? ' [needs engineering decision]' : '';
-    return `- ${d.title} / ${o.name}: ${price}${targeted}. ${o.tradeoff}`;
+    const today = o.today ? ` Today: ${o.today.replace(/[.\s]+$/, '')} (${o.today_ref || 'unconfirmed'}).` : '';
+    return `- ${d.title} / ${o.name}: ${price}${targeted}. ${o.tradeoff}${today}`;
   }));
   const rangeNote = ref.priceRange ? `${ref.priceRange.lo} to ${ref.priceRange.hi} ${unit}` : '';
   const needBack = [

@@ -9,6 +9,7 @@ import {
   isAgentTime,
 } from '/core/sizing.js';
 import { targetName } from '../steps/common.js';
+import { h } from '../ui.js';
 
 const UNIT_SHORT = { days: 'd', day: 'd', points: 'pt', point: 'pt', hours: 'h', hour: 'h', weeks: 'w', week: 'w' };
 
@@ -106,4 +107,24 @@ export const VERSION_KIND = { 'new-option': 'New option', 'other-option': 'Other
 /** "Lane, product, 4 minutes ago" from a person and a time. */
 export function byLine(by, seat, at, relTime, seatName) {
   return [by, seat ? seatName(seat).toLowerCase() : null, at ? relTime(at) : null].filter(Boolean).join(', ');
+}
+
+export const NO_CODE_SOURCE = 'No source in the code. Engineering confirms what exists today.';
+
+/**
+ * What exists today where an option lands, and what choosing it changes, as the decisions stage wrote them.
+ * `source` is the file it was read from; without one, `gap` says so. Null for own words and older options.
+ */
+export function todayAndChange(o) {
+  if (!o || o.own || !(o.today || o.change)) return null;
+  return { today: o.today ?? '', source: o.today_ref || null, gap: o.today_ref ? null : NO_CODE_SOURCE, change: o.change ?? '' };
+}
+
+/** In an option's details: what exists today, with its file or the gap, beside what choosing it would change. */
+export function todaySection(o) {
+  const now = todayAndChange(o);
+  return now ? h('div.sec.dc-now', { style: { '--d': 1 } },
+    h('div', h('h4', 'Exists today'), now.today ? h('p', now.today) : null,
+      now.source ? h('ul.src', h('li', h('code', now.source))) : h('p.dc-by', now.gap)),
+    now.change ? h('div', h('h4', 'Would change'), h('p', now.change)) : null) : null;
 }
