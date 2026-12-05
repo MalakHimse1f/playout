@@ -97,7 +97,8 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
     }
     for (const entry of spec.querySelectorAll('.cx-entry')) entry.classList.toggle('working', els.includes(entry.dataset.el));
     for (const [i, tab] of [...tabs.children].entries()) {
-      const on = Boolean(working) && data.concepts[i]?.n === working.n;
+      const n = data.concepts[i]?.n;
+      const on = (Boolean(working) && n === working.n) || appRun(getState().job, n)?.state === 'running'; // a change, or Make it work
       tab.classList.toggle('working', on);
       markWorking(tab, on);
     }
@@ -131,6 +132,9 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
       toast(error.message);
     }
   }
+
+  // The tab of a concept Make it work is building shows the working sign too (PL-216).
+  cleanups.push(select((s) => (s.job?.kind === 'concept-app' ? `${s.job.id} ${s.job.state}` : null), () => { if (data) paintWorking(); }));
 
   /** Follows the feature's job: a change to a concept marks it while it runs, and lands or fails once. */
   cleanups.push(select((s) => s.job, (job) => {

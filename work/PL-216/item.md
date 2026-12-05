@@ -28,7 +28,7 @@ Decided 2026-12-05 by the orchestrator for Lane (daytime run; Lane may change it
 
 Decided 2026-12-05 by the orchestrator for Lane (daytime run; Lane may change it): the dot means "ended since this browser last opened the panel"; the first visit counts as seen, so old jobs do not light it. Stop shows for the owner only. A visitor still stops a job they started where it shows (Ask), as before.
 
-Decided 2026-12-05 by the orchestrator for Lane (daytime run; Lane may change it): the shared working sign is one spinner (`spinner()`, `working()`, `markWorking()` in ui.js, `.wk-spin` in app.css). It replaces autopilot's, Make it work's and refactor research's spinners, the concept tab's and screen caption's "working…" text, the prototype lock, Ask's running dots, and the kit and profile agents' dots. Ask's "Sending" keeps its dots: no agent is working yet. Build and review progress lists keep their own step markers.
+Decided 2026-12-05 by the orchestrator for Lane (daytime run; Lane may change it): the shared working sign is one spinner (`spinner()`, `working()`, `markWorking()` in ui.js, `.wk-spin` in app.css). It replaces autopilot's, Make it work's and refactor research's spinners, the concept tab's and screen caption's "working…" text (a concept's tab now shows it while Make it work builds it, as well as for a change), the prototype lock, Ask's running dots, and the kit and profile agents' dots. Ask's "Sending" keeps its dots: no agent is working yet. Build and review progress lists keep their own step markers.
 
 ## Definition of done
 

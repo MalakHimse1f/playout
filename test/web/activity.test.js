@@ -72,6 +72,7 @@ test('a concept tab, an Ask change, autopilot, Make it work, refactor research a
   assert.doesNotMatch(read('js/ask.js'), /entry\.state === 'running'\) \{\s*body = h\('div\.ak-run',\s*h\('p\.ak-wait', h\('span\.su-pulse'/);
   const canvas = read('js/concepts/canvas.js');
   assert.match(canvas, /markWorking\(tab, on\)/, 'a concept tab a change works on');
+  assert.match(canvas, /appRun\(getState\(\)\.job, n\)\?\.state === 'running'/, 'and the tab of a concept Make it work is building');
   const css = read('css/concepts.css') + read('css/autopilot.css');
   assert.doesNotMatch(css, /content: "working…"/);
   assert.doesNotMatch(css, /\.ap-spin/);
