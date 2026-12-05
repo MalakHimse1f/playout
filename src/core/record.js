@@ -412,9 +412,12 @@ export function effectiveSteps(record, project = {}, opts = {}) {
   return withVisualStep(record, playbookSteps(record, project, opts));
 }
 
-/** A new or early app gets the visual direction step: before Layout, else before Spec, else last. */
+/**
+ * A new or early app gets the visual direction step: before Layout, else before Spec, else last. It stays while the
+ * record holds directions, also once a later ground run calls the app established, so an accepted one stays in sight.
+ */
 function withVisualStep(record, steps) {
-  if (!visualEligible(record) || steps.includes('visual')) return steps;
+  if (!(visualEligible(record) || record?.visual) || steps.includes('visual')) return steps;
   const at = ['layout', 'spec'].map((id) => steps.indexOf(id)).find((i) => i >= 0) ?? steps.length;
   return [...steps.slice(0, at), 'visual', ...steps.slice(at)];
 }
@@ -1385,6 +1388,9 @@ export const specVersion = (record, project) => {
   const studio = record.stage.layout?.studio;
   const values = scenarios(record, 1).map((s) => [s.id, s.option ?? null, s.given, s.when, s.then, s.states, ...(s.note ? [s.note] : [])]);
   if (record.targets?.length) values.push(['targets', record.targets]);
+  // The accepted visual direction's tokens are in the spec and the build input.
+  const visual = approvedVisual(record);
+  if (visual) values.push(['visual', visual.id, visual.tokens]);
   if (conceptOf(record)) {
     const layout = conceptLayoutCurrent(record, project) ? shippedLayout(record, project) : null;
     values.push(['concept', conceptOf(record), layout && hash(JSON.stringify([layout.screens, layout.flows, layout.appearance]))]);

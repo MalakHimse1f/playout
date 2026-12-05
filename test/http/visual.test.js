@@ -54,9 +54,14 @@ test('an early app gets a visual direction step; accepted tokens reach the spec 
   assert.match(spec, /Shadow card: x 0, y 4, blur 12, #000000 at 0.12 opacity/);
   assert.doesNotMatch(spec, /Bold night/, 'a rejected direction stays out');
 
-  // Layout's wireframes are drawn without the direction: the layout agent is never told about it.
-  const layoutCall = agent.calls.filter((c) => c.stage === 'layout').at(-1);
-  assert.doesNotMatch(layoutCall.prompt, /Calm paper|#2f6b4f/);
+  // Layout's wireframes are drawn without the direction: drawn again after the accept, the layout agent is not told it.
+  const before = agent.calls.filter((c) => c.stage === 'layout').length;
+  const relaid = await finished(server, (await post(server, `${base}/run`, { stage: 'layout' })).json.job.id);
+  assert.equal(relaid.state, 'done', relaid.error);
+  const layoutCalls = agent.calls.filter((c) => c.stage === 'layout');
+  assert.ok(layoutCalls.length > before, 'Layout ran after the direction was accepted');
+  assert.doesNotMatch(layoutCalls.at(-1).prompt, /Calm paper|New York|#2f6b4f|#faf7f2|visual direction/i);
+  assert.equal(R.approvedVisual((await call(server, 'GET', base)).json.record).id, 'paper', 'drawing Layout again keeps the accepted direction');
 
   // Hand off and build: the build agent gets the accepted tokens.
   for (const op of ['handOff', 'accept']) assert.equal((await post(server, `${base}/op`, { op, args: [] })).status, 200);

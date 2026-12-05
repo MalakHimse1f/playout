@@ -268,7 +268,7 @@ function conceptBlock(record, stage, market) {
       : 'Focus on interaction conventions and design risks. Skip competitor and market analysis.',
     facts: 'Ask about the audience, their problem, the core journey and the outcome that would validate it. Leave technical choices for later.',
     decisions: 'Use the chosen depth in place of the default decision counts. Demonstrate the product journey with observable behavior. Leave visual style out: the visual direction step covers it.',
-    layout: 'Draw a cohesive standalone prototype. Put the entry screen first. Link each user action with a flow and name the actionable part ID on its source screen. Include a light surface and a dark accent as six-digit hex colors in appearance, matching the chosen visual direction.',
+    layout: 'Draw a cohesive standalone prototype. Put the entry screen first. Link each user action with a flow and name the actionable part ID on its source screen. Include a light surface and a dark accent as six-digit hex colors in appearance.',
   };
   return block('New product concept', [
     'A clickable concept and a behavior spec are the deliverables. Keep technical implementation, staffing and delivery plans out.',

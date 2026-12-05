@@ -134,7 +134,7 @@ export default {
           h('p', 'The samples stay in this step. Layout keeps unstyled wireframes, so you judge structure apart from style.'),
           R.effectiveSteps(record, state.get().project?.settings ?? {}).includes('layout')
             ? h('div.sec-act', h('button.btn.wide', { type: 'button', onclick: () => frame.go('layout') }, 'Go to Layout')) : null),
-        record.visual && !record.handoff ? h('div.sec',
+        record.visual && !record.handoff && R.visualEligible(record) ? h('div.sec',
           h('div.sec-k', 'Other directions'),
           h('p', 'Ask again for a new set. The verdicts here are cleared.'),
           h('div.sec-act', h('button.btn.wide', { type: 'button', disabled: running(state.get()), onclick: propose }, 'Propose new directions'))) : null);

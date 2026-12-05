@@ -33,6 +33,31 @@ test('a concept and an app the ground agent judged early get the visual step bef
   assert.deepEqual(R.effectiveSteps(early(), noLayout), ['brief', 'research', 'decide', 'visual', 'spec']);
 });
 
+test('directions on the record keep the step after a later ground run calls the app established, so an accepted one can be cleared', () => {
+  let record = R.setVisual(early(), visual, agent).record;
+  record = R.reviewVisual(record, 'paper', 'accepted', product).record;
+  record.stage.ground = { ...record.stage.ground, visual: 'established' };
+  assert.equal(R.visualEligible(record), false);
+  assert.ok(R.effectiveSteps(record, project).includes('visual'), 'the accepted direction stays in sight');
+  assert.match(renderSpec(record, project), /## Visual direction/);
+  record = R.reviewVisual(record, 'paper', 'clear', product).record;
+  assert.doesNotMatch(renderSpec(record, project), /Visual direction/);
+  assert.throws(() => R.setVisual(record, visual, agent), /already has a visual direction/, 'no new directions for an established app');
+});
+
+test('the spec version moves when a direction is accepted or switched, and not when one is rejected', () => {
+  const proposed = R.setVisual(early(), visual, agent).record;
+  const v0 = R.specVersion(proposed, project);
+  const rejected = R.reviewVisual(proposed, 'night', 'rejected', product).record;
+  assert.equal(R.specVersion(rejected, project), v0);
+  const paper = R.reviewVisual(rejected, 'paper', 'accepted', product).record;
+  const v1 = R.specVersion(paper, project);
+  assert.notEqual(v1, v0);
+  const night = R.reviewVisual(paper, 'night', 'accepted', product).record;
+  assert.notEqual(R.specVersion(night, project), v1);
+  assert.equal(R.specVersion(R.reviewVisual(night, 'night', 'clear', product).record, project), v0);
+});
+
 test('one direction is accepted at a time, a rejected one stays out, and only product reviews', () => {
   let record = R.setVisual(early(), visual, agent).record;
   assert.throws(() => R.setVisual(load('habit-record'), visual, agent), /already has a visual direction/);
