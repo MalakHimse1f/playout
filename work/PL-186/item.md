@@ -38,6 +38,8 @@ The autopilot folder (shared by PL-181 to PL-187; PL-181 adds it to `docs/REPOSI
 
 Over the device frame: a translucent white layer, a small spinner and "Working on this change", affected elements outlined beneath. Ask panel shows the request. On landing: reload, layer fades out, toast "Prototype updated". See wireframe.html.
 
+Decided 2026-12-05 by the orchestrator for Lane (daytime run; Lane may change it): a change to a concept that has a working prototype always updates the prototype too, in the same one agent run as the screens and spec, whichever view (Screens or Prototype) is open, so the three never drift apart (this also closes the stale prototype part of PL-204). The cost is time: such a change returns the whole app as well (about 50 s to 2.5 min with Opus high, against well under a minute for screens alone). The app is checked as Make it work checks it, against the new screens (every data-el they draw is in it). The lock shows only over the prototype; on the Screens view the PL-184 working marks show as before. The toast says "Prototype updated" when the prototype is on screen, "Concept updated" otherwise. A concept whose app/ is a link is refused before any agent runs. Undo puts app/ back only when the change rewrote it, so a prototype Make it work built after the change stays.
+
 ## Definition of done
 
 ```gherkin

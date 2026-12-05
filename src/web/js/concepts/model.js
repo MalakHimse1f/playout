@@ -73,3 +73,12 @@ export function appRun(job, n) {
   const run = job.app ?? { state: 'running', now: [{ worker: 'app', label: 'Starting' }], steps: [] };
   return { ...run, state: job.state === 'running' ? 'running' : job.state, error: job.state === 'running' ? null : run.error ?? job.error };
 }
+
+/**
+ * PL-186: while an Ask change runs on a concept, its working prototype is covered and takes no taps, so nobody plays
+ * with a version about to be replaced. `working` is { n, els } of the running change; `view` is 'screens' | 'prototype'.
+ */
+export const prototypeLocked = (working, concept, view) => Boolean(working && concept?.app && working.n === concept.n && view === 'prototype');
+
+/** What the toast says when a change lands: the prototype when it was on screen, else the concept. */
+export const landedText = (concept, view) => (concept?.app && view === 'prototype' ? 'Prototype updated' : 'Concept updated');

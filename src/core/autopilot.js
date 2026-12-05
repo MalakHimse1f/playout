@@ -167,6 +167,8 @@ export const AUTOPILOT_SHAPES = {
   draw: { screens: [{ id: 'id', html: 'string' }], spec: 'string' },
   // Make it work (PL-185): the concept as one self-contained working app.
   app: { html: 'string' },
+  // Ask changes a concept that has a working prototype (PL-186): screens, spec and the app in one reply.
+  change: { screens: [{ id: 'id', html: 'string' }], spec: 'string', app: 'string' },
 };
 
 const words = (text) => new Set(String(text).toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2));
