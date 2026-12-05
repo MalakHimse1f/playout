@@ -98,7 +98,8 @@ export async function claudeAdapter(opts, install, { signal, emit }) {
       command: install.command,
       args: claudeArgs(opts, systemFile),
       cwd: opts.cwd,
-      env: { ...withoutEnv(process.env, REMOVED_ENV), CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' },
+      // A whole-app prototype or a batch of drawn screens is one long reply (PL-208): room for it unless set otherwise.
+      env: { CLAUDE_CODE_MAX_OUTPUT_TOKENS: '64000', ...withoutEnv(process.env, REMOVED_ENV), CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' },
       input: opts.prompt,
       signal,
       maxLineBytes: install.maxLineBytes,

@@ -14,7 +14,7 @@ import { call, finished, world } from './helpers.test.js';
 
 const deps = { packages: [conceptsHttpPackage] };
 const SCREEN = '<!doctype html><html><body><p data-el="balance-today">$1,240</p><button data-el="plan-purchase">+ Plan a purchase</button></body></html>';
-const APP = '<!doctype html><html><body><p data-el="balance-today">$1,240</p><button data-el="plan-purchase">+ Plan a purchase</button>'
+const APP = '<!doctype html><html><body><main data-screen="ledger"><p data-el="balance-today">$1,240</p><button data-el="plan-purchase">+ Plan a purchase</button></main>'
   + '<script>let b=1240;document.querySelector(\'[data-el="plan-purchase"]\').onclick=()=>{b-=100;document.querySelector(\'[data-el="balance-today"]\').textContent="$"+b;};</script></body></html>';
 
 /** A concept feature with one drawn concept on disk, as autopilot leaves it. */
@@ -54,6 +54,8 @@ test('Make it work: one agent on the visual route builds the app, the job shows 
   assert.match(calls[0].prompt, /data-el="plan-purchase"/, 'it is given the drawn screens');
   assert.match(calls[0].prompt, /### plan-purchase/, 'and the spec');
   assert.match(calls[0].prompt, /^## device\niPhone 17, portrait/m);
+  assert.equal(calls[0].timeoutMs, 45 * 60_000, 'a whole-app prototype gets 45 minutes (PL-208)');
+  assert.match(calls[0].system, /data-screen="<screen id>"/, 'and is told to reach every screen');
 
   const after = filesOf(autopilot);
   assert.deepEqual(Object.keys(after).filter((f) => before[f] !== after[f]), [path.join('concepts', '1', 'app', 'index.html')]);
@@ -93,8 +95,11 @@ test('Make it work needs a drawn concept, and a reply that drops a data-el or lo
   const { server, base } = await drawnConcept(t);
   assert.equal((await call(server, 'POST', `${base}/concepts/2/app`, { body: {} })).status, 404);
   assert.equal((await call(server, 'GET', `${base}/concepts/1/app`)).status, 404, 'no prototype yet');
-  const screens = [{ html: SCREEN }];
+  const screens = [{ id: 'ledger', html: SCREEN }];
   assert.deepEqual(appProblems({ html: APP }, screens), []);
+  // PL-208: every drawn screen is part of the app, its root marked with the screen's id.
+  assert.match(appProblems({ html: APP.replace(' data-screen="ledger"', '') }, screens)[0].msg, /data-screen="<screen id>"; missing: ledger/);
+  assert.match(appProblems({ html: APP }, [...screens, { id: 'settings', html: '<h1 data-el="balance-today">S</h1>' }])[0].msg, /missing: settings/);
   assert.match(appProblems({ html: '<p data-el="balance-today">x</p>' }, screens)[0].msg, /missing: plan-purchase/);
   assert.match(appProblems({ html: `${APP}<script src="https://cdn.example/x.js"></script>` }, screens)[0].msg, /network/);
   for (const out of ['<a href="/api/projects">x</a>', '<a href="other.html">x</a>', '<a href="#" target="_blank">x</a>', '<script>location.href="/api/me"</script>', '<script>window.location = "x"</script>', '<script>location.assign("x")</script>', '<script>window.open("x")</script>']) {

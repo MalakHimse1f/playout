@@ -11,8 +11,10 @@
 // reload and while the person browses the other concepts.
 //
 //   /p/:project/f/:feature/concepts      conceptsPath(project, feature): the one way in (PL-181 opens it on finish)
+//   …/concepts?c=<n>                      the same, on concept n's tab (PL-208: each tab is a link)
 
 import { DV } from '/kits/devices/devices.js';
+import { darkBackground } from '/core/autopilot.js';
 import { request } from '../api.js';
 import { setAskSubject } from '../ask.js';
 import { peopleList, seatControl, skeleton, stateBlock, topBar } from '../chrome.js';
@@ -22,7 +24,7 @@ import { segmented } from '../settings/parts.js';
 import { actions, getState, select, subscribe } from '../state.js';
 import { canvasZoom } from '../zoom.js';
 import { clear, dialog, h, icon, reducedMotion, toast } from '../ui.js';
-import { APP_SANDBOX, SCREEN_SANDBOX, appRun, screenOf, showTabs, specFor, swatches, tabLabel } from './model.js';
+import { APP_SANDBOX, SCREEN_SANDBOX, appRun, conceptIndex, rowColumns, screenOf, showTabs, specFor, swatches, tabLabel } from './model.js';
 import { backlogButton } from './backlog.js'; // PL-187
 
 const enc = encodeURIComponent;
@@ -197,7 +199,8 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
     } catch {
       html = DV.render('iphone', 'portrait', () => '<div class="cx-slot"></div>');
     }
-    const box = h('div.cx-device', { style: { width: `${size.w}em`, height: `${size.h}em` } });
+    // PL-208: the status bar reads on the screen under it: light on a dark direction.
+    const box = h(`div.cx-device${darkBackground(data?.concepts.find((c) => c.n === n)?.direction?.tokens) ? '.dark' : ''}`, { style: { width: `${size.w}em`, height: `${size.h}em` } });
     box.innerHTML = html; // the device kit's own markup; the screen goes in the iframe below
     const iframe = h('iframe.cx-screen', {
       title, src,
@@ -277,6 +280,11 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
   function show(index) {
     on = index;
     const concept = data.concepts[on];
+    // PL-208: the tab shown is in the address, so a link opens it; the spec starts at its top.
+    const url = new URL(location.href);
+    url.searchParams.set('c', String(concept.n));
+    if (url.href !== location.href) history.replaceState(history.state, '', url);
+    spec.scrollTop = 0;
     for (const [i, tab] of [...tabs.children].entries()) { tab.setAttribute('aria-selected', String(i === on)); tab.tabIndex = i === on ? 0 : -1; }
     const swatchList = swatches(concept.direction.tokens);
     clear(head,
@@ -290,6 +298,7 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
     const prototype = viewOf(concept) === 'prototype';
     picked = { screen: prototype ? 'app' : concept.screens[0]?.id ?? null, el: null };
     canvas.setAttribute('aria-label', prototype ? 'Prototype' : 'Screens');
+    row.style.setProperty('--cols', String(prototype ? 1 : rowColumns(concept.screens.length)));
     clear(row, prototype ? prototypeFrame(concept)
       : concept.screens.length ? concept.screens.map((s, i) => frame(concept, s, i)) : h('div.fill', stateBlock({ glyph: 'doc', title: 'No screens yet', text: 'This concept has no screens on disk.' })));
     frames.get(picked.screen)?.closest('.cx-frame').classList.add('on');
@@ -325,7 +334,7 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
       data.research ? h('button.lk', { type: 'button', onclick: () => dialog({ title: 'Research', wide: true, cls: 'cx-doc', body: h('div.cx-md', markdown(data.research)) }) }, 'Research') : null,
       data.assumptions.length ? h('button.lk', { type: 'button', onclick: () => dialog({ title: 'Answered for you', sub: 'What autopilot decided on its own, and why.', cls: 'cx-doc', body: h('ol.cx-answers', data.assumptions.map((a) => h('li', h('b', a.question), h('p', a.answer), a.why ? h('small', a.why) : null))) }) }, 'Answered for you') : null);
     if (getState().me?.owner !== false) links.append(backlogButton({ projectId, featureId, concept })); // PL-187: owner only, like every agent run
-    show(0);
+    show(conceptIndex(concepts, new URLSearchParams(location.search).get('c')));
   }
 
   cleanups.push(subscribe((s) => paintActs(s)));

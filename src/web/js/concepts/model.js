@@ -10,6 +10,12 @@ export const SCREEN_SANDBOX = 'allow-scripts';
 export const APP_SANDBOX = 'allow-scripts allow-forms';
 
 export const showTabs = (concepts) => concepts.length > 1;
+
+/** The tab a link opens (PL-208): `?c=<n>` names concept n; anything else opens the first. */
+export const conceptIndex = (concepts, c) => Math.max(0, concepts.findIndex((x) => String(x.n) === String(c ?? '')));
+
+/** How many device frames stand side by side (PL-208): one row up to six screens, then rows as even as they go. */
+export const rowColumns = (count) => (count <= 6 ? Math.max(1, count) : Math.ceil(count / Math.ceil(count / 6)));
 export const tabLabel = (c) => `${c.n} · ${c.name}`;
 
 const COLOR = /^(#[\da-f]{3,8}|(rgb|hsl|oklch|oklab|lab|lch)a?\(.*\))$/i;

@@ -14,13 +14,34 @@ A real end-to-end QA run of concept autopilot on the Windows desktop, 2026-12-05
 - Medium: after Stop, the live list keeps "Autopilot is working" for about 20s after run.json says stopped, with no sign Stop was received.
 - Low: "Research the market and competitors" is off by default in autopilot mode, so autopilot researches from memory; the live list renders below the fold after Start; the run pill shows "scout 2 of 2" / "draw 4 of 4" jargon and the stopped message is cut off; the spec pane keeps the previous concept's scroll on tab switch; the device status bar is dark on dark concepts; concept tabs have no deep link; the autopilot hint shows in guide mode; the Brief says "every option is chosen by a person" during autopilot; drawn screens clip content at 874px with no scroll; icons are blank and undescribed in specs; a few visible texts lack data-el.
 
+Decided 2026-12-05 by the orchestrator for Lane (daytime run; Lane may change it): the whole-app rule (6 to 14 screens, typically 8 to 12) is checked at Moderate and Deep depth, the default; Shallow depth keeps its "shortest journey" of 3 to 5 screens, because a person who picks Shallow asked for less.
+
+Decided 2026-12-05 by the orchestrator for Lane (daytime run; Lane may change it): each concept's entry screen is drawn first by one worker, alone, so it can be the style reference; the rest are split into parts of at most 4 screens drawn at once, each part given the concept, its direction tokens and the entry screen's HTML. A part that fails leaves the concept with the screens that were drawn.
+
+Decided 2026-12-05 by the orchestrator for Lane (daytime run; Lane may change it): a run draws into `autopilot/.drawing/` and swaps it in as `concepts/` only when it finishes. A stopped run keeps the earlier concepts; when there were none, it keeps the concepts it finished. Stop ends the run (and run.json) at once; the agents it started are told to stop and nothing they return afterwards is written.
+
+Decided 2026-12-05 by the orchestrator for Lane (daytime run; Lane may change it): research is three workers under the orchestrator, each an agent with web tools: competitors (the `scout` stage, which also asks the questions), App Store reviews (iOS only, from the toolbox's App Store tool) and community posts (from the toolbox's web search tool). research.md is joined by Playout, not by another agent call: the competitors' sections, then `## First-hand complaints` with a section per competitor, saying plainly when none were found. A reviews or community worker that returns no complaints, or fails, is tried once more with its fallbacks spelled out. Live lines come from the agents' own tool calls ("Reading App Store reviews for YNAB").
+
+Decided 2026-12-05 by the orchestrator for Lane (daytime run; Lane may change it): the recommended visual agent (Claude Opus, high) applies to a concept whenever the project's playout.json names no visual design agent and Claude Code is available; the new-concept form shows it, and picking another there writes `routing.visual` to playout.json, so the choice is the project's, as on the Agents settings page. Claude Code runs with CLAUDE_CODE_MAX_OUTPUT_TOKENS=64000 unless set, and Make it work gets 45 minutes, so a whole-app prototype fits in one reply.
+
+Decided 2026-12-05 by the orchestrator for Lane (daytime run; Lane may change it): the stricter drawing checks (every visible text inside a data-el; every icon named with aria-label, every img with alt) apply to autopilot's drawing workers; Ask's changes keep the checks they had. Whether a screen scrolls is asked of the spec in the guidance, not checked. The prototype is checked for a `data-screen="<id>"` per drawn screen.
+
 ## Desired behavior
+
+Each concept covers the whole app a person would use, not three screens of one path (Lane: "the prototyping feature seems a bit too basic... I see only 3 screens for the Budgeting app"): every screen of its core journeys plus first run or onboarding, detail, add and edit, settings, and the empty or error states that matter, typically 8 to 12 screens, the entry screen first. Drawing that many stays fast and consistent: one orchestrator, workers drawing a few screens each in parallel, all given the same direction tokens and the first drawn screen as their style reference, with a live line per worker. The canvas, the spec and Make it work handle every screen; the prototype reaches all of them.
 
 Autopilot keeps the previous concepts until a new run has written its own (swap at the end, never an empty canvas); research runs as parallel workers per source (competitors, App Store reviews with retry/fallback, community posts) under the orchestrator, each with live lines like "Reading App Store reviews for YNAB", and requires sourced first-hand complaints per main competitor or says plainly it could not find them; visual design defaults to the recommended agent (Opus, high) when available, shown and settable on the form; the form shows Advanced and Start starts autopilot at once; Stop is acknowledged at once and the list ends within a second of the server stopping; market research is on by default in autopilot mode; the live list scrolls into view; plain-language status; the spec pane resets on tab switch; status bar contrast follows the screen; tabs deep-link; guide-mode wording hidden in autopilot; screens may scroll and the spec says so; icons are described; every visible text has a data-el.
 
 ## Definition of done
 
 ```gherkin
+Scenario: A concept is the whole app
+  Given autopilot at Moderate depth for the finance brief
+  When it draws its concepts
+  Then each concept has 8 to 12 screens on the canvas, the entry screen first, including first run, detail, add or edit, settings and an empty or error state
+  And the live list showed a line per drawing worker, each drawing a few screens at once after the entry screen
+  And Make it work on one concept builds a prototype that reaches every one of its screens
+
 Scenario: Re-run keeps the old concepts until the new ones exist
   Given a concept with 3 autopilot concepts
   When I run autopilot again and press Stop while it draws

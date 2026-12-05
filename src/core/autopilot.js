@@ -148,12 +148,27 @@ export function autopilotProblem(value) {
 }
 
 export const MAX_CONCEPTS = 3;
+/**
+ * PL-208: a concept covers the whole app a person would use, typically 8 to 12 screens; at Moderate and Deep depth
+ * fewer than 6 is sent back. Shallow, the shortest journey that shows the idea, keeps 3 to 5 and is not counted.
+ */
+export const MIN_SCREENS = 6;
+export const MAX_SCREENS = 14;
+export const screensFor = (depth) => (depth === 'shallow' ? { min: 1, typical: '3 to 5', whole: false } : { min: MIN_SCREENS, typical: '8 to 12', whole: true });
+/** How many screens one drawing worker draws after the entry screen (drawn first, alone, as the style reference). */
+export const BATCH_SCREENS = 4;
 
 const Tokens = STAGES.visual.options[0].tokens;
 
 export const AUTOPILOT_SHAPES = {
-  // The research worker: research.md, and the questions it would have asked the person.
-  scout: { markdown: 'string', sources: [{ title: 'string', 'ref?': 'string' }], questions: ['string'] },
+  // The competitors worker: the start of research.md, the competitors it names, and the questions it would have asked.
+  // PL-208: research runs as one worker per source; the reviews and community workers bring first-hand complaints
+  // per competitor (`complaints`), or say they found none.
+  scout: { markdown: 'string', 'competitors?': ['string'], sources: [{ title: 'string', 'ref?': 'string' }], questions: ['string'] },
+  complaints: {
+    complaints: [{ competitor: 'string', complaint: 'string', source: { title: 'string', 'ref?': 'string' } }],
+    missing: [{ competitor: 'string', why: 'string' }],
+  },
   // The orchestrator: its answers to those questions, and one to three concepts.
   concepts: {
     assumptions: [{ question: 'string', answer: 'string', why: 'string' }],
@@ -206,21 +221,68 @@ export function distinctConcepts(concepts) {
 /** The data-el ids on a screen, in order, each once. */
 export const elementIds = (html) => [...new Set([...String(html).matchAll(/data-el\s*=\s*["']([^"']+)["']/g)].map((m) => m[1]))];
 
+const VOID = /^(?:area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr)$/i;
+
+/**
+ * Visible text on a screen that sits in no element with a data-el (PL-208): a person can see it, so the spec must be
+ * able to name it. Each piece once, in order. Icons (svg), styles, scripts and the head are left out.
+ * ponytail: a tag scanner, not an HTML parser; unclosed tags close with their parent, as agents' markup needs.
+ */
+export function unmarkedText(html) {
+  const src = String(html).replace(/<!--[\s\S]*?-->/g, ' ').replace(/<[!?][^>]*>/g, ' ').replace(/<(script|style|head|title|template|svg|noscript)\b[\s\S]*?<\/\1\s*>/gi, ' ');
+  const open = []; // { tag, marked }
+  const found = [];
+  for (const m of src.matchAll(/<(\/?)([a-zA-Z][\w-]*)((?:"[^"]*"|'[^']*'|[^'">])*)>|([^<]+)/g)) {
+    if (m[4] !== undefined) {
+      const text = m[4].replace(/&nbsp;|&#160;/gi, ' ').replace(/&[a-z]+;|&#\d+;/gi, '·').replace(/\s+/g, ' ').trim();
+      if (text && /[\p{L}\p{N}]/u.test(text) && !open.some((o) => o.marked) && !found.includes(text)) found.push(text);
+      continue;
+    }
+    const [, close, tag, attrs] = m;
+    if (close) {
+      const at = open.map((o) => o.tag).lastIndexOf(tag.toLowerCase());
+      if (at >= 0) open.length = at;
+    } else if (!VOID.test(tag) && !/\/\s*$/.test(attrs)) {
+      open.push({ tag: tag.toLowerCase(), marked: /(?:^|\s)data-el\s*=/.test(attrs) });
+    }
+  }
+  return found;
+}
+
+/** Icons a screen leaves unnamed (PL-208): an svg with neither aria-label nor aria-hidden="true", an img without alt. */
+export const unnamedIcons = (html) => [...String(html).matchAll(/<(svg|img)\b((?:"[^"]*"|'[^']*'|[^'">])*)>/gi)]
+  .filter(([, tag, attrs]) => (tag.toLowerCase() === 'svg' ? !/\saria-(?:label\s*=|hidden\s*=\s*["']?true)/i.test(attrs) : !/\salt\s*=/i.test(attrs))).length;
+
+/** spec.md's `## <title>` sections: their title, their text, and the `### <id>` entries in them. */
+function specSections(spec) {
+  return String(spec).split(/^## /m).slice(1).map((part) => {
+    const [title, ...rest] = part.split('\n');
+    const text = rest.join('\n');
+    return { title: title.trim(), text, entries: new Set([...text.matchAll(/^### +`?([^`\s]+)`?\s*$/gm)].map((m) => m[1])) };
+  });
+}
+
 /**
  * What a drawing reply gets wrong: a screen missing, a screen with nothing to point at, a screen without its
  * `## <title>` section in the spec, or an element without its `### <data-el id>` entry there (the format PL-182 reads).
+ * `strict` (autopilot's drawing workers, PL-208) also sends back visible text outside every data-el and icons with
+ * no name.
  */
-export function drawProblems(value, screens) {
+export function drawProblems(value, screens, { strict = false } = {}) {
   const problems = [];
   const report = (path, msg) => problems.push({ path, msg });
   for (const { id } of screens) if (!value.screens.some((s) => s.id === id)) report('screens', `draw the screen "${id}"`);
-  const sections = value.spec.split(/^## /m).slice(1).map((part) => {
-    const [title, ...rest] = part.split('\n');
-    return { title: title.trim(), entries: new Set([...rest.join('\n').matchAll(/^### +`?([^`\s]+)`?\s*$/gm)].map((m) => m[1])) };
-  });
+  const sections = specSections(value.spec);
   value.screens.forEach((screen, i) => {
+    if (!screens.some((s) => s.id === screen.id)) return; // a screen it was not asked for is left out when saved
     const ids = elementIds(screen.html);
     if (!ids.length) report(`screens[${i}].html`, 'mark every element a person could point at with data-el="<element-id>"');
+    if (strict) {
+      const loose = unmarkedText(screen.html);
+      if (loose.length) report(`screens[${i}].html`, `put every visible text inside an element with a data-el; these have none: ${loose.slice(0, 6).map((t) => JSON.stringify(t.slice(0, 40))).join(', ')}`);
+      const icons = unnamedIcons(screen.html);
+      if (icons) report(`screens[${i}].html`, `name ${icons === 1 ? 'the icon' : `all ${icons} icons`}: aria-label="<what it shows>" on each svg (aria-hidden="true" only beside text that says the same), alt on each img`);
+    }
     const title = screens.find((s) => s.id === screen.id)?.title;
     const section = sections.find((s) => s.title === title);
     if (title && !section) return report('spec', `add a "## ${title}" section for the screen "${screen.id}"`);
@@ -228,6 +290,91 @@ export function drawProblems(value, screens) {
     if (missing.length) report('spec', `add a "### <id>" entry under "## ${title}" for: ${missing.join(', ')}`);
   });
   return problems;
+}
+
+/** The spec of a concept drawn in parts: the first part's preamble, then each screen's `##` section in screen order. */
+export function joinSpecs(specs, screens) {
+  const preamble = String(specs[0] ?? '').split(/^## /m)[0].trim();
+  const sections = specs.flatMap((spec) => String(spec).split(/^## /m).slice(1).map((part) => ({ title: part.split('\n')[0].trim(), text: `## ${part.trim()}` })));
+  const ordered = screens.flatMap((s) => sections.filter((x) => x.title === s.title).slice(0, 1).map((x) => x.text));
+  return `${[preamble, ...ordered].filter(Boolean).join('\n\n')}\n`;
+}
+
+/**
+ * How a concept's screens are drawn (PL-208): the entry screen first, alone, so it can be every other worker's style
+ * reference; then the rest in parallel, a few screens each (sizes as even as BATCH_SCREENS allows).
+ */
+export function screenBatches(screens, size = BATCH_SCREENS) {
+  const [first, ...rest] = screens;
+  if (!first) return [];
+  const count = Math.ceil(rest.length / size);
+  const batches = [[first]];
+  for (let i = 0, at = 0; i < count; i++) {
+    const take = Math.ceil((rest.length - at) / (count - i));
+    batches.push(rest.slice(at, at + take));
+    at += take;
+  }
+  return batches;
+}
+
+/** What the orchestrator's concepts get wrong beyond their shape: how many, and each one's screens for the depth (PL-208). */
+export function conceptsProblems(value, depth) {
+  const problems = [];
+  const { min } = screensFor(depth);
+  if (value.concepts.length < 1 || value.concepts.length > MAX_CONCEPTS) problems.push({ path: 'concepts', msg: 'decide one to three concepts' });
+  value.concepts.forEach((c, i) => {
+    const ids = c.screens.map((s) => s.id);
+    if (ids.length < min || ids.length > MAX_SCREENS) {
+      problems.push({ path: `concepts[${i}].screens`, msg: `cover the whole app a person would use in ${min} to ${MAX_SCREENS} screens (typically 8 to 12): every screen of its core journeys, first run, detail, add/edit, settings and the empty or error states that matter; this has ${ids.length}` });
+    }
+    if (new Set(ids).size !== ids.length) problems.push({ path: `concepts[${i}].screens`, msg: 'give each screen its own id' });
+  });
+  return problems;
+}
+
+/**
+ * The live line of a research worker for one thing its agent does (PL-208): "Reading App Store reviews for YNAB".
+ * `memo` carries what earlier lines learned (an App Store search names the app whose reviews come next). Null when
+ * the event says nothing a person would follow.
+ */
+export function researchLine(text, memo = {}) {
+  const [tool, ...rest] = String(text ?? '').trim().split(/\s+/);
+  const arg = rest.join(' ');
+  if (/^web_?search$/i.test(tool)) return arg ? `Searching for “${arg.slice(0, 60)}”` : 'Searching the web';
+  if (!/^(web_?fetch|fetch)$/i.test(tool)) return null;
+  let url;
+  try { url = new URL(arg); } catch { return 'Reading a page'; }
+  const host = url.hostname.replace(/^www\./, '');
+  const term = url.searchParams.get('term');
+  if (host === 'itunes.apple.com' && term) {
+    memo.app = term.replace(/\+/g, ' ');
+    return `Finding ${memo.app} on the App Store`;
+  }
+  const id = /id=?(\d{5,})/.exec(url.pathname + url.search)?.[1];
+  if (/customerreviews/i.test(url.pathname)) {
+    memo.names ??= {};
+    if (id && !memo.names[id] && memo.app) memo.names[id] = memo.app;
+    return memo.names[id] ? `Reading App Store reviews for ${memo.names[id]}` : 'Reading App Store reviews';
+  }
+  if (host === 'apps.apple.com') {
+    const slug = /\/app\/([^/]+)\//.exec(url.pathname)?.[1];
+    return `Reading the App Store page${slug ? ` for ${decodeURIComponent(slug).replace(/-/g, ' ')}` : ''}`;
+  }
+  if (/(^|\.)reddit\.com$/.test(host)) {
+    const sub = /\/r\/([^/]+)/.exec(url.pathname)?.[1];
+    return `Reading Reddit posts${sub ? ` in r/${sub}` : ''}`;
+  }
+  return `Reading ${host}`;
+}
+
+/** Whether a direction's background is dark, so the device's status bar is drawn light on it (PL-208). */
+export function darkBackground(tokens) {
+  const colors = Array.isArray(tokens?.color) ? tokens.color : [];
+  const hex = colors.find((c) => c?.name === 'background')?.value ?? (typeof tokens?.background === 'string' ? tokens.background : null);
+  const m = /^#?([\da-f]{6})$/i.exec(String(hex ?? '').trim());
+  if (!m) return false;
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.18;
 }
 
 /**
@@ -242,6 +389,10 @@ export function appProblems(value, screens) {
   const have = new Set(elementIds(value.html));
   const missing = [...new Set(screens.flatMap((s) => elementIds(s.html)))].filter((id) => !have.has(id));
   if (missing.length) problems.push({ path: 'html', msg: `keep data-el on every element of the drawn screens; missing: ${missing.join(', ')}` });
+  // PL-208: the prototype reaches every drawn screen; each screen's root carries data-screen="<screen id>".
+  const views = new Set([...String(value.html).matchAll(/data-screen\s*=\s*["']([^"']+)["']/g)].map((m) => m[1]));
+  const unreached = screens.map((s) => s.id).filter((id) => !views.has(id));
+  if (unreached.length) problems.push({ path: 'html', msg: `make every drawn screen part of the app, its root marked data-screen="<screen id>"; missing: ${unreached.join(', ')}` });
   if (/\b(?:src|href)\s*=\s*["']?(?:https?:)?\/\/|url\(\s*["']?(?:https?:)?\/\/|@import/i.test(value.html)) {
     problems.push({ path: 'html', msg: 'inline everything: the prototype runs offline and loads nothing from the network' });
   }
@@ -257,6 +408,19 @@ export function appProblems(value, screens) {
 export const conceptSlug = (name, n) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || `concept-${n}`;
 
 /** Visual design (PL-183): Claude Opus or Gemini Neon at high effort or higher are recommended; nothing is blocked. */
+export const RECOMMENDED_VISUAL = { provider: 'claude', model: 'opus', effort: 'high' };
+
+/**
+ * The route visual design runs on (PL-208): the project's own `routing.visual` when it names a provider or model,
+ * else the recommended Claude Opus at high effort when Claude Code is available here, else every stage's default.
+ */
+export function visualRoute(routing, providers) {
+  const own = routing?.visual;
+  if (own?.provider || own?.model) return { ...routing?.default, ...own };
+  const claude = (providers ?? []).find((p) => p.id === RECOMMENDED_VISUAL.provider);
+  if (claude?.available && (claude.models ?? []).includes(RECOMMENDED_VISUAL.model)) return { ...routing?.default, ...own, ...RECOMMENDED_VISUAL };
+  return { ...routing?.default, ...own };
+}
 export const VISUAL_NOTE = 'GPT models are weaker at visual design. Recommended: Claude Opus (high or higher) or Gemini Neon (high or higher).';
 export const recommendedForVisual = (slug) => /opus|neon/i.test(String(slug ?? ''));
 /** Whether a route runs visual design on a GPT model (Codex's own default is one). */

@@ -13,6 +13,7 @@ import { askForShape, emit, now, recordRun, routeFor, summary, useCore } from '.
 import { writeFileAtomic } from './store.js';
 
 export const APP_FILE = 'app/index.html';
+export const APP_TIMEOUT_MS = 45 * 60_000;
 
 /**
  * Where the prototype is written: app/index.html of the concept's folder, or null when app/ (or the folder) is a link
@@ -37,7 +38,9 @@ export function appTarget(folder) {
  */
 export async function runConceptApp(ctx, { n, folder, concept, screens, spec }) {
   const started = Date.now();
-  const route = routeFor(ctx, 'visual');
+  // PL-208: a concept is the whole app (8 to 12 screens), so its prototype gets longer than a stage's 20 minutes.
+  const visual = routeFor(ctx, 'visual');
+  const route = { ...visual, timeout_ms: visual.timeout_ms ?? APP_TIMEOUT_MS };
   const core = await useCore(ctx);
   const run = { n, state: 'running', started: now(), now: [], steps: [{ id: 'read', label: `Read ${screens.length} screen${screens.length === 1 ? '' : 's'} and the spec`, state: 'done', worker: 'app' }] };
   const tell = (text) => ctx.onEvent?.({ type: 'status', stage: 'app', text, app: structuredClone(run) });
