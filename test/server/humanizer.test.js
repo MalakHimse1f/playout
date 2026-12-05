@@ -4,7 +4,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 
+import { checkStage } from '../../src/core/validate.js';
 import { kitFeedbackSystem } from '../../src/server/assist.js';
+import { componentKitSystem, typedSystemPrompt } from '../../src/server/kit-proposal.js';
 import { arrangePrompt, redrawPrompt } from '../../src/server/layout-requests.js';
 import { runPipeline } from '../../src/server/pipeline.js';
 import { buildPrompt, humanizer, loadCore } from '../../src/server/prompt.js';
@@ -48,10 +50,39 @@ test('every stage of a run is given the humanizer rules once, after steering tha
   assert.match(kit, /owner's own words exactly/);
 });
 
-test("the user's own words reach the agent untouched, dashes, curly quotes and stock phrases included", async (t) => {
+test('words the agent quotes keep their dashes: a found that quotes the brief, a settled source, fixture text', () => {
+  const record = JSON.parse(fs.readFileSync(new URL('../core/fixtures/habit-record.json', import.meta.url), 'utf8'));
+  const project = JSON.parse(fs.readFileSync(new URL('../core/fixtures/habit-project.json', import.meta.url), 'utf8'));
+  record.brief.text += '\n- Habits live 2–4 weeks.';
+  const ctx = { record, project };
+  const facts = structuredClone(record.stage.facts);
+  facts.facts[0].found = 'The brief says “Habits live 2–4 weeks.” and "one person — on their phone".';
+  assert.deepEqual(checkStage('facts', facts, ctx), []);
+  facts.facts[0].found = 'Habits live 2–4 weeks.';
+  assert.match(checkStage('facts', facts, ctx).map((p) => `${p.path}: ${p.msg}`).join('\n'), /found: uses an en dash/, 'unquoted, the rule stands');
+
+  const research = structuredClone(record.stage.research);
+  research.settled[0].source = 'Apple HIG – Tab bars';
+  assert.deepEqual(checkStage('research', research, ctx), []);
+
+  const layout = structuredClone(record.stage.layout);
+  layout.fixture = { ...layout.fixture, sample: 'Run – 5 km' };
+  layout.screens[0].states[0].screen.body.push({ t: 'text', v: 'Run – 5 km' });
+  assert.deepEqual(checkStage('layout', layout, ctx).filter((p) => /dash/.test(p.msg)), [], 'fixture text copied into a wire');
+  layout.fixture.sample = 'Run 5 km';
+  assert.ok(checkStage('layout', layout, ctx).some((p) => /en dash/.test(p.msg)), 'text not in the fixture is checked');
+});
+
+test('per-screen wireframe calls get steering without the rules', async (t) => {
   const { ctx } = await makeFeature(t);
-  const own = 'Let’s dive in — habits live 2–4 weeks. “Not just a tracker, a coach.”';
-  const record = { ...ctx.record, brief: { ...ctx.record.brief, text: own } };
-  const { prompt } = await buildPrompt('ground', { project: ctx.project, record });
-  assert.ok(prompt.includes(own));
+  await runPipeline(ctx, { auto: true });
+  const { system } = await buildPrompt('decisions', { project: ctx.project, record: ctx.record, extra: { wiresFor: ctx.record.stage.decisions.decisions.find((d) => d.kind === 'screen').id, drafted: ctx.record.stage.decisions } });
+  assert.ok(system.startsWith('# Steering for every Playout agent'));
+  assert.equal(times(system, humanizer()), 0);
+});
+
+test('kit proposals get the rules for their summary and missing prose', async () => {
+  const rules = humanizer();
+  assert.equal(times(await componentKitSystem(), rules), 1, 'component kit');
+  for (const kind of ['devices', 'surfaces', 'presets']) assert.equal(times(typedSystemPrompt(kind), rules), 1, kind);
 });

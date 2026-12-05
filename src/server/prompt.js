@@ -601,7 +601,8 @@ export async function buildPrompt(stageName, { project, record, extra = {}, core
   if (!inputs) throw new Error(`no prompt for stage "${stageName}"`);
   core ??= await loadCore();
   const draws = DRAWING.includes(stageName) && !extra.noWires;
-  const system = [steering(), guide(`stages/${stageName}.md`), draws ? guide('wire.md') : null];
+  // A per-screen drawing call returns only wireframes, so it skips the writing rules.
+  const system = [extra.wiresFor ? guide('STEERING.md') : steering(), guide(`stages/${stageName}.md`), draws ? guide('wire.md') : null];
   const shape = core.describe(extra.wiresFor ? wiresShape : core.stageShape(stageName));
   const resolved = record ? featureKit(project, record) : null;
   const kit = resolved ? block('Component kit revision', {
