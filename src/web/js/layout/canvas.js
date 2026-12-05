@@ -16,6 +16,7 @@ import { libraryEntryKeys, libraryReplay, playLibraryEntries } from '../library-
 import { toggleFeatureTarget } from '../targets/picker.js';
 import { clear, h, enter, icon, keys, plural, popover, reducedMotion, spring } from '../ui.js';
 import { builtOf, column, fileUrl, flatFrame, morphFrame } from './model.js';
+import { markedPage, pageOf } from './pages.js';
 import { createPosePlayer } from './player.js';
 import { flatGeo, nextPose, shortLabel, targetsOf, wireForPose } from './poses.js';
 import { createOutside } from './surfaces.js';
@@ -896,7 +897,7 @@ export function createCanvas({ ctx, prefs, tools = [], onSelect, onPart, onHover
     keys('-', () => shown() && setZoom(prefs.zoom / STEP)),
     keys('0', () => shown() && setZoom(1)));
 
-  const ro = new ResizeObserver(() => refit());
+  const ro = new ResizeObserver(() => { refit(); onUpdate?.(); }); // a refit moves the frames, so the step re-reads the page in view
   ro.observe(scroll);
   // a page's heading sticks just under the device heads, however tall they grow
   const headsRo = new ResizeObserver(() => sheet.style.setProperty('--ly-heads', `${heads.offsetHeight}px`));
@@ -925,12 +926,13 @@ export function createCanvas({ ctx, prefs, tools = [], onSelect, onPart, onHover
       markIssue();
     },
     reveal,
-    /** The page at the top of the view. */
+    /** The page the list marks: the selected frame's while it is whole in view, else the page at the top of the view. */
     pageInView() {
-      const top = scroll.scrollTop + heads.offsetHeight + 40;
-      let hit = null;
-      for (const [id, r] of rows) if (r.el.offsetTop <= top) hit = id;
-      return hit ?? shownPages()[0]?.id ?? null;
+      const r = scroll.getBoundingClientRect(), box = cellOf(sel)?.getBoundingClientRect();
+      const picked = box && { id: pageOf(data.pages, sel.screen)?.id, top: box.top, bottom: box.bottom };
+      const tops = [...rows].map(([id, row]) => ({ id, top: row.el.offsetTop }));
+      const view = { top: r.top + heads.offsetHeight, bottom: r.bottom };
+      return markedPage(tops, scroll.scrollTop + heads.offsetHeight + 40, picked, view) ?? shownPages()[0]?.id ?? null;
     },
     stop: () => player.stop(),
     destroy() {
