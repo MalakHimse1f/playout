@@ -271,10 +271,10 @@ export function fakeSheets() {
   const calls = [];
   return {
     calls,
-    async renderWires(layout, { outDir }) {
-      calls.push('renderWires');
+    async renderWires(layout, { outDir, only }) {
+      calls.push(only ? `renderWires of ${only.join(' ')}` : 'renderWires');
       return layout.screens.flatMap((screen) =>
-        screen.states.map(({ target, state }) => {
+        screen.states.filter(({ target, state }) => !only || only.includes(`${screen.id}__${target}__${state}.png`)).map(({ target, state }) => {
           const name = `${screen.id}__${target}__${state}.png`;
           write(outDir, { [name]: 'png' });
           return { screen: screen.id, target, state, ok: true, file: path.join(outDir, name) };

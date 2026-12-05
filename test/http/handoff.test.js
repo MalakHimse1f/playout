@@ -75,6 +75,35 @@ test('a drawing that did not render is named missing in the exported order and t
   assert.doesNotMatch(`${fixed}${again.json.text}`, /did not render/);
 });
 
+test('Copy after a Layout edit draws only the drawings the order needs and links no drawing older than the layout', async (t) => {
+  // PL-009. The history order shows History; the form order shows New habit. Both screens change, as a Layout edit can.
+  const { server, base, dir, f, sheets } = await world(t, { ready: true, deps: { packages } });
+  const out = path.join(dir, '.playout', 'features', f, 'out');
+  const file = path.join(dir, '.playout', 'features', f, 'record.json');
+  const record = readRecord(dir, f);
+  for (const screen of record.stage.layout.screens) screen.states[0].screen.nav = { title: `${screen.name}, edited` };
+  fs.writeFileSync(file, JSON.stringify(record));
+  const drew = () => sheets.calls.filter((c) => c.startsWith('renderWires'));
+  const before = drew().length;
+
+  const copied = await post(server, `${base}/handoff`, { order: 'history' });
+  assert.equal(copied.status, 200, copied.text);
+  assert.deepEqual(drew().slice(before), ['renderWires of history__iphone__portrait.png'], 'only the drawing the order needs');
+  assert.match(fs.readFileSync(path.join(out, 'orders', 'history.md'), 'utf8'), /History: route `\/history`, in iphone\/portrait\n/, 'the order links its drawing');
+  assert.doesNotMatch(copied.json.text, /did not render/);
+  const form = fs.readFileSync(path.join(out, 'orders', 'form.md'), 'utf8');
+  assert.match(form, /iphone\/portrait \(drawing out of date, copy this order or export to redraw it\)/, 'the other order does not link a drawing older than the layout');
+  assert.doesNotMatch(form, /did not render/, 'a picture older than the layout did not fail to render');
+
+  await post(server, `${base}/handoff`, { order: 'history' });
+  assert.equal(drew().length, before + 1, 'a drawing that is current is not drawn again');
+  const second = await post(server, `${base}/handoff`, { order: 'form' });
+  assert.deepEqual(drew().slice(before + 1), ['renderWires of habit-form__iphone__portrait.png']);
+  assert.doesNotMatch(`${second.json.text}${fs.readFileSync(path.join(out, 'orders', 'form.md'), 'utf8')}`, /did not render/);
+  await post(server, `${base}/handoff`, { scenario: R.scenarios(record, 1)[0].id });
+  assert.equal(drew().length, before + 2, 'a scenario links no drawing, so its copy draws none');
+});
+
 test('a visitor copies the order inside the text, with no path of this machine', async (t) => {
   const { server, base, dir, f } = await world(t, { ready: true, share: true, deps: { packages } });
   const cookie = await join(server);

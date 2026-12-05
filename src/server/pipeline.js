@@ -11,7 +11,7 @@ import { featureTargetStates } from '../core/targets.js';
 import { effectiveSteps } from '../core/record.js';
 import { modeFor, singleAutoStop } from '../core/single-slice.js';
 import { kitMetadata, kitReference, projectKitPins, resolveKit } from './component-kits.js';
-import { drawnFiles, drawPictures, folders, wiresKey, writeScreensManifest } from './review.js';
+import { drawnKey, drawPictures, drawScreens, folders, wirePictures, writeScreensManifest } from './review.js';
 import { readSpecKit } from './prompt.js';
 import { restoreSpecKit, runSpecKit } from './speckit.js';
 import { RECORD_STAGES, actor, emit, openContext, routeFor, runStage, update, useCore } from './stage.js';
@@ -256,8 +256,6 @@ export async function runPipeline(ctx, { from, to, auto = false } = {}) {
   return result;
 }
 
-const drawnKey = (ctx) => `${[wiresKey(ctx), ...[...filesUnder(folders(ctx).wires)].sort(([a], [b]) => a.localeCompare(b)).map(([rel, bytes]) => `${digest(bytes)} ${rel}`)].join('\n')}\n`;
-
 /** Every file under a folder with its bytes, by relative path: what an export may change. */
 function filesUnder(root) {
   const found = new Map();
@@ -322,9 +320,9 @@ function writeOrders(ctx, core) {
     if (bytes && digest(bytes) === sha) fs.rmSync(file(rel));
     delete owned[rel];
   }
-  const drawn = drawnFiles(ctx);
+  const { drawn, stale } = wirePictures(ctx);
   for (const order of record.stage.plan.orders) {
-    const text = core.renderOrder(record, project.settings, order.id, { drawn });
+    const text = core.renderOrder(record, project.settings, order.id, { drawn, stale });
     writeFileAtomic(file(`orders/${order.id}.md`), text);
     owned[`orders/${order.id}.md`] = digest(text);
   }
@@ -332,7 +330,7 @@ function writeOrders(ctx, core) {
 }
 
 /** Renders everything the record allows so far into the feature's out/ folder. Returns that folder. */
-export async function exportOutputs(ctx, { pictures = true } = {}) {
+export async function exportOutputs(ctx, { pictures = true, screens = null } = {}) {
   const core = await useCore(ctx);
   const { project } = ctx;
   const record = { ...ctx.record, kitWork: kitMetadata(resolveKit(project, ctx.record)) };
@@ -363,11 +361,10 @@ export async function exportOutputs(ctx, { pictures = true } = {}) {
   if (record.stage.layout && pictures && (!concept || prototype)) {
     // 'stale' draws only when what the pictures are drawn from changed since they were last drawn.
     // The key names what they were drawn from and every picture's bytes: a picture edited or deleted since is drawn again.
+    // With `screens` (a copy), only their pictures that are not current are drawn: other screens do not hold it up.
     const drawn = path.join(folders(ctx).feature, 'wires.key');
-    if (pictures !== 'stale' || !fs.existsSync(file('wires')) || readText(drawn) !== drawnKey(ctx)) {
-      fs.rmSync(drawn, { force: true });
-      if ((await drawPictures(ctx))?.ok) writeFileAtomic(drawn, drawnKey(ctx));
-    }
+    if (screens) await drawScreens(ctx, screens);
+    else if (pictures !== 'stale' || !fs.existsSync(file('wires')) || readText(drawn) !== drawnKey(ctx)) await drawPictures(ctx);
   }
   // After the pictures: an order links only the drawings this export has.
   writeOrders(ctx, core);

@@ -6,10 +6,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { planOrders } from '../core/record.js';
+import { planOrders, shippedLayout } from '../core/record.js';
 import { itemState, renderHandoff, renderScenarioHandoff } from '../core/handoff.js';
 import { exportOutputs } from './pipeline.js';
-import { drawnFiles } from './review.js';
+import { wirePictures } from './review.js';
 import { featureReports } from './reports.js';
 import { foldersFound, historicalFile, readJson } from './store.js';
 import { registerHttpPackage, unregisterHttpPackage } from './http.js';
@@ -19,10 +19,24 @@ import { takeUpdates, updatesDir } from './updates.js';
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const exporting = new Map(); // feature folder -> the export under way, so two copies do not write at once
 
-/** Writes the feature's files as the record is now. Pictures are drawn again only when the layout changed. */
-async function freshFiles(dir, featureId, deps) {
+/** The screens an order's text links drawings of: its own and those its scenario goes between. */
+function orderScreens(ctx, orderId) {
+  const order = planOrders(ctx.record).find((o) => o.id === orderId);
+  const flows = (shippedLayout(ctx.record, ctx.project.settings)?.flows ?? []).filter((f) => order?.scenario && f.scenario === order.scenario);
+  return [...new Set([...(order?.screens ?? []), ...flows.flatMap((f) => [f.from, f.to])])];
+}
+
+/**
+ * Writes the feature's files as the record is now. Only the drawings the order links are drawn again, and only when
+ * what they are drawn from changed: other screens do not hold up a copy. A scenario's text links none.
+ */
+async function freshFiles(dir, featureId, deps, orderId) {
   const key = path.join(dir, featureId);
-  const run = (exporting.get(key) ?? Promise.resolve()).catch(() => {}).then(() => exportOutputs(openContext(dir, featureId, { deps }), { pictures: 'stale' }));
+  const write = () => {
+    const ctx = openContext(dir, featureId, { deps });
+    return exportOutputs(ctx, { pictures: 'stale', screens: orderId ? orderScreens(ctx, orderId) : [] });
+  };
+  const run = (exporting.get(key) ?? Promise.resolve()).catch(() => {}).then(write);
   exporting.set(key, run);
   try { return await run; } finally { if (exporting.get(key) === run) exporting.delete(key); }
 }
@@ -43,7 +57,7 @@ async function handoff(req, helpers) {
   let problem = null;
   if (owner) {
     try {
-      const out = await freshFiles(dir, featureId, helpers.deps);
+      const out = await freshFiles(dir, featureId, helpers.deps, typeof body.order === 'string' ? body.order : null);
       where = {
         order: body.order ? path.join(out, 'orders', `${body.order}.md`) : null,
         wires: `${path.join(out, 'wires')}${path.sep}`,
@@ -74,7 +88,7 @@ async function handoff(req, helpers) {
     running,
     reports: featureReports(dir, record).filter((r) => r.order === order.id && !r.outcome && !r.error),
   });
-  return { text: renderHandoff(record, project.settings, order.id, { state, where, drawn: drawnFiles(ctx) }), state: state.state, ...(problem ? { problem } : {}) };
+  return { text: renderHandoff(record, project.settings, order.id, { state, where, ...wirePictures(ctx) }), state: state.state, ...(problem ? { problem } : {}) };
 }
 
 export const handoffHttpPackage = {
