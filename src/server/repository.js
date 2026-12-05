@@ -208,20 +208,21 @@ export function readItem(projectDir, repo, id) {
 }
 
 /** What a row lacks or breaks on disk, said as a problem: its folder, its item.md, or the markers in it. */
-const missingFiles = (id, hasFolder, item) => [id && (itemConflict(id, hasFolder, item) ?? (!item && `work/${id}/item.md is missing`))].filter(Boolean);
+const missingFiles = (id, hasFolder, item) => [id && itemConflict(id, hasFolder, item)].filter(Boolean);
 
 /**
- * Why one row is a visible conflict, read only (section 6), or null: its folder is missing (section 2), or its
- * item.md has Git conflict markers. Only that row is read only; the other rows stay writable, since a status write
- * patches its own cell and nothing else.
+ * Why one row is a visible conflict, read only (section 6), or null: its folder is missing (section 2), its item.md
+ * is missing, or its item.md has Git conflict markers. Only that row is read only; the other rows stay writable,
+ * since a status write patches its own cell and nothing else.
  */
-const itemConflict = (id, hasFolder, item) => (!hasFolder ? `work/${id}/ is missing` : item && hasConflictMarkers(item.text) ? `work/${id}/item.md has Git conflict markers` : null);
+const itemConflict = (id, hasFolder, item) => (!hasFolder ? `work/${id}/ is missing` : !item ? `work/${id}/item.md is missing`
+  : hasConflictMarkers(item.text) ? `work/${id}/item.md has Git conflict markers` : null);
 
-/** Refuses any write to an item whose item.md has Git conflict markers: Playout never resolves it (section 6). */
-function refuseMarkedItem(folder, id, fields = {}) {
-  if (hasConflictMarkers(readText(path.join(itemDir(folder, id), 'item.md')) ?? '')) {
-    fail(409, `work/${id}/item.md has Git conflict markers. Resolve them first.`, { reason: 'conflict-markers', ...fields });
-  }
+/** Refuses any write to an item with no item.md or one with Git conflict markers: Playout never resolves it (section 6). */
+function refuseBrokenItem(folder, id, fields = {}) {
+  const text = readText(path.join(itemDir(folder, id), 'item.md'));
+  if (text === null) fail(409, `work/${id}/item.md is missing. Add it first.`, { reason: 'missing-item', ...fields });
+  if (hasConflictMarkers(text)) fail(409, `work/${id}/item.md has Git conflict markers. Resolve them first.`, { reason: 'conflict-markers', ...fields });
 }
 
 // What an item's folder may serve (section 2: wireframe.html, current.html and the images and styles they show).
@@ -286,7 +287,7 @@ export function setStatus(projectDir, repo, id, from, to) {
     if (ITEM_ID.test(id ?? '') && !fs.statSync(itemDir(folder, id), { throwIfNoEntry: false })?.isDirectory()) {
       fail(409, `${id} has no folder work/${id}/ in ${folder.label}. Add it before changing the status.`, { reason: 'missing-folder' });
     }
-    if (ITEM_ID.test(id ?? '')) refuseMarkedItem(folder, id);
+    if (ITEM_ID.test(id ?? '')) refuseBrokenItem(folder, id);
     // A light imported item is valid only while it waits (Lane's decision 6): it starts once item.md has its full form.
     const parsed = parseBacklog(file.text);
     const { vocabulary } = parsed;
@@ -334,7 +335,7 @@ export function answerItemDecision(projectDir, repo, id, d, { base, choice, own,
     if (parsed.conflict) fail(409, `${folder.label}'s BACKLOG.md has Git conflict markers. Resolve them first.`, { reason: 'conflict-markers', draft });
     if (parsed.readOnly) fail(409, `${folder.label}'s BACKLOG.md cannot be changed until it is fixed: ${parsed.problems.join('; ')}.`, { reason: 'conflict' });
     if (parsed.rows.filter((r) => r.id === id).length > 1) fail(409, `${id} is listed twice in ${folder.label}'s BACKLOG.md. Fix the file first.`, { reason: 'conflict' });
-    refuseMarkedItem(folder, id, { draft });
+    refuseBrokenItem(folder, id, { draft });
     const file = decisionFile(folder, id, d);
     const listed = readDecisions(folder, id).find((x) => x.name === `${d}.md`);
     if (!listed) fail(404, `${id} has no decision ${d}.`);

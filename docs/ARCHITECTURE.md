@@ -305,7 +305,7 @@ setStatus(dir, repo, id, from, to)                    // one cell; refused unles
                    // question exists, and no other status while one does (reasons `unknown-status`,
                    // `no-question`, `open-question`). A Status line saying open in any case, or with no space,
                    // and anything named D-NN.md under decisions/ that is not a file count as open. A row whose
-                   // work/<ID>/ folder is missing is refused (`missing-folder`). With no declaration the waiting
+                   // work/<ID>/ folder is missing is refused (`missing-folder`), one with no item.md (`missing-item`). With no declaration the waiting
                    // status is Open when a row says Open and none says Queued, Queued otherwise, also after the
                    // last answer. An ID listed twice, a row with more or fewer cells than the header (a "|" in a
                    // title), an ID cell that does not link its own work folder, or a row with no title makes the
