@@ -34,6 +34,14 @@ uncommitted and untracked files). Anything changed in the work tree since then, 
 is listed by file in the merge confirmation; it merges only after a new review, or once the owner confirms those
 changes as shown.
 
+Discard (PL-093), beside Merge and on a work tree not yet reviewed, removes the feature's work trees and branch
+without merging, after a confirmation that names the build's uncommitted files it loses. Only the paths and branch
+Playout recorded for the feature are removed, never the person's folder. It goes ahead only when the work tree,
+commits included, is as Playout's last build, review or merge left it; anything changed since refuses the discard
+and names the files, and so does a work tree Playout cannot reach. When a part of a work tree was removed by hand, the next build removes the rest and its branch before it makes
+a new one. A deleted feature (its record gone from the folder and from every branch but `playout/` ones) loses its
+work tree at the next build in the project.
+
 ## A project with several code folders
 
 A project can have several code folders, each with a label (the app and its API, say). Every rule below holds

@@ -69,7 +69,7 @@ const API_BUILTINS = new Set([
   'projects', 'createProject', 'openExample', 'project', 'outcomes', 'sizing', 'projectKits', 'kitRevision',
   'kitDownload', 'proposeKit', 'kitThreads', 'openKitThread', 'kitThread', 'reviewKit',
   'trialKit', 'history', 'writeProjectFile', 'readTemplate', 'writeTemplate', 'setup',
-  'applySetup', 'createFeature', 'feature', 'op', 'run', 'ask', 'draft', 'estimate', 'deeper', 'visual', 'build', 'buildRepo', 'workTree', 'mergeBuild',
+  'applySetup', 'createFeature', 'feature', 'op', 'run', 'ask', 'draft', 'estimate', 'deeper', 'visual', 'build', 'buildRepo', 'workTree', 'mergeBuild', 'discardInfo', 'discardBuild',
   'review', 'exportFeature', 'fileUrl', 'job', 'stopJob', 'request',
 ]);
 
@@ -161,6 +161,8 @@ export const api = {
   workTree: (p, f) => get(`${F(p, f)}/build/work-tree`),
   /** `seen`: the work tree as the owner saw it, when it changed since the review and they confirmed those changes. */
   mergeBuild: (p, f, seen) => post(`${F(p, f)}/build/merge`, { confirm: true, ...(seen ? { seen } : {}) }),
+  discardInfo: (p, f) => get(`${F(p, f)}/build/discard`),
+  discardBuild: (p, f) => post(`${F(p, f)}/build/discard`, { confirm: true }),
   review: (p, f, body = {}) => post(`${F(p, f)}/review`, body),
   exportFeature: (p, f) => post(`${F(p, f)}/export`, {}),
   /** A file of the feature folder: out/…, shots/…, compare/… */
