@@ -79,6 +79,34 @@ test('a person can send a missed scenario back to a builder, and judge a verdict
   assert.match(signed.json.error, /cannot be signed off yet: not every work order is built/);
 });
 
+test('a person signs off a finished slice once; an agent seat never reaches the operation', async (t) => {
+  const { server, base } = await world(t, { ready: true, over: { checks, review: { after_build: false, rounds: 0 } }, files });
+  const { record } = (await call(server, 'GET', base)).json;
+  const built = await finished(server, (await post(server, `${base}/build`, { orders: record.stage.plan.orders.map((o) => o.id) })).json.job.id);
+  assert.equal(built.state, 'done', built.error);
+  const reviewed = await finished(server, (await post(server, `${base}/review`)).json.job.id);
+  assert.equal(reviewed.state, 'done', reviewed.error);
+  const op = (name, args) => post(server, `${base}/op`, { op: name, args });
+  // The canned build leaves an order it did not reach: a person marks it done, as after building it outside.
+  const after = (await call(server, 'GET', base)).json.record;
+  for (const o of after.stage.plan.orders.filter((x) => after.orders[x.id]?.state !== 'done')) {
+    assert.equal((await op('setOrderState', [o.id, 'done'])).status, 200);
+  }
+  for (const v of (await call(server, 'GET', base)).json.record.verdicts.list.filter((x) => x.v !== 'met')) {
+    assert.equal((await op('judgeScenario', [v.id, 'accept', 'Fine for the first slice.'])).status, 200);
+  }
+  const signed = await op('signOffSlice', []);
+  assert.equal(signed.status, 200, signed.text);
+  assert.equal(signed.json.record.sliceSignoff.review, signed.json.record.verdicts.at);
+  assert.ok(signed.json.record.sliceSignoff.by);
+  const again = await op('signOffSlice', []);
+  assert.equal(again.status, 409);
+  assert.match(again.json.error, /already signed off/);
+  // A browser session cannot take the agent seat, so an agent never signs off through /op (core/verdicts.test.js
+  // covers the refusal in the record itself).
+  assert.equal((await call(server, 'POST', '/api/me', { body: { name: 'Codex', seat: 'agent' } })).status, 400);
+});
+
 /** Two outside agents report their orders done, close together, as the copied text tells them to. */
 function reportDone(dir, f, orders) {
   const record = readRecord(dir, f);

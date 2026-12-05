@@ -2433,7 +2433,7 @@ export function setVerdicts(record, verdicts, who) {
       kind: e.kind,
       where: clip(e.where, 300),
       ...(e.note ? { note: clip(e.note, 300) } : {}),
-      ...(e.kind === 'screen' && e.screen ? { screen: e.screen, target: e.target, state: e.state, shot: Boolean(e.shot) } : {}),
+      ...(e.kind === 'screen' && e.screen ? { screen: e.screen, target: e.target, state: e.state, shot: Boolean(e.shot), ...(e.shot && e.file ? { file: clip(e.file, 200) } : {}) } : {}),
     })),
   }));
   const count = (v) => list.filter((x) => x.v === v).length;

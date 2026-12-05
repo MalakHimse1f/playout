@@ -127,6 +127,13 @@ test('a person signs off the finished slice after the walk-through; the sign-off
   const rebuilt = structuredClone(record);
   rebuilt.runs = [...(rebuilt.runs ?? []), { stage: 'build', at: '2026-12-06T13:00:00Z', ms: 1000 }];
   assert.equal(verdictState(rebuilt).signoff, null);
+  // A person's call after the sign-off changes what was signed: it no longer holds, and can be given again.
+  const later = { ...lane, at: '2026-12-06T12:30:00Z' };
+  const recalled = R.judgeScenario(record, 'week-boundary', 'undo', '', later).record;
+  const reaccepted = R.judgeScenario(recalled, 'week-boundary', 'accept', 'Sunday is still fine.', later).record;
+  assert.equal(verdictState(reaccepted).finished, true);
+  assert.equal(verdictState(reaccepted).signoff, null);
+  assert.equal(verdictState(R.signOffSlice(reaccepted, { ...lane, at: '2026-12-06T12:45:00Z' }).record).signoff.at, '2026-12-06T12:45:00Z');
   // A new review: the sign-off answered the old one.
   assert.equal(verdictState(judged(record, {}, { at: '2026-12-06T14:00:00Z' })).signoff, null);
 });

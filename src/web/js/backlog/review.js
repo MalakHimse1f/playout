@@ -200,7 +200,7 @@ export function reviewPage(model, ctx) {
   const rv = ctx.files.review;
   const record = ctx.s.view.record;
   const reviewing = ctx.live?.kind === 'review';
-  if (ctx.walk && record.verdicts && !reviewing) return signoffPage(ctx);
+  if (ctx.walk && record.verdicts && !reviewing && !builtSince(record, record.verdicts.at)) return signoffPage(ctx);
   const top = h('header.bl-page-h',
     h('div.bl-page-t', viewButton(model, 'review', ctx.view), h('h1', 'Review')),
     h('p', rv ? `The built app held against the project’s checks and the wireframes, ${relTime(rv.at)}.` : 'The built app, held against the project’s checks and the wireframes.'));

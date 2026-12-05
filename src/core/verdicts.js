@@ -106,10 +106,12 @@ export function verdictState(record) {
   return { id, label, built, finished, checked, checksFailed, items, counts, needs, verdicts, signoff, stale: Boolean(verdicts) && builtSince(record, verdicts.at) };
 }
 
-/** A person's sign-off on the built slice (record.sliceSignoff) while it holds: for the review it answered, before any build since. */
+/** A person's sign-off on the built slice (record.sliceSignoff) while it holds: for the review it answered, before any build or call since. */
 export function signoffOf(record) {
   const sign = record.sliceSignoff ?? null;
   if (!sign || !record.verdicts || sign.review !== record.verdicts.at || builtSince(record, record.verdicts.at)) return null;
+  // A person's call on a scenario after the sign-off changed what was signed: it no longer holds.
+  if (Object.values(record.verdictCalls ?? {}).some((c) => at(c.at) > at(sign.at))) return null;
   return sign;
 }
 

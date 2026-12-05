@@ -25,7 +25,7 @@ function reviewed() {
   const list = R.scenarios(record, 1).map((s, i) => ({
     id: s.id, v: 'met', why: 'It does what the scenario says.',
     evidence: i ? [{ kind: 'test', where: 'test/week.test.js' }]
-      : [{ kind: 'screen', where: 'Habit form, phone', screen: 'form', target: 'phone', state: 'default', shot: true }],
+      : [{ kind: 'screen', where: 'Habit form, phone', screen: 'form', target: 'phone', state: 'default', shot: true, file: 'form-phone.png' }],
   }));
   return R.setVerdicts(record, { at: playout.at, trigger: 'build', list }, playout).record;
 }
@@ -48,7 +48,7 @@ test('the reviewer walks through the built scenarios beside their wireframes, th
         import { signoffLine, signoffPage } from ${JSON.stringify(signoff)};
         import { verdictState } from '/core/verdicts.js';
         const records = { before: ${JSON.stringify(before)}, after: ${JSON.stringify(after)} };
-        const files = new Set(['shots/form__phone__default.png', 'out/wires/form__phone__default.png']);
+        const files = new Set(['shots/form-phone.png', 'out/wires/form__phone__default.png']);
         const ops = [];
         const root = document.body.appendChild(document.createElement('main'));
         const ctx = {
@@ -63,7 +63,7 @@ test('the reviewer walks through the built scenarios beside their wireframes, th
         paint();
         const start = root.textContent;
         button('so-start').click();
-        const first = { text: root.textContent, labels: [...root.querySelectorAll('figcaption')].map((x) => x.textContent), images: root.querySelectorAll('img').length, accept: button('so-accept').disabled, prev: button('so-prev').disabled };
+        const first = { src: [...root.querySelectorAll('img')].map((x) => x.getAttribute('src')), evidence: root.querySelectorAll('.vd-ev').length, text: root.textContent, labels: [...root.querySelectorAll('figcaption')].map((x) => x.textContent), images: root.querySelectorAll('img').length, accept: button('so-accept').disabled, prev: button('so-prev').disabled };
         while (!button('so-next').disabled) button('so-next').click();
         const last = { text: root.textContent, accept: button('so-accept').disabled };
         button('so-accept').click();
@@ -89,6 +89,8 @@ test('the reviewer walks through the built scenarios beside their wireframes, th
   assert.ok(result.first.text.includes(`Scenario: ${title}`));
   assert.deepEqual(result.first.labels, ['Built screen', 'Wireframe']);
   assert.equal(result.first.images, 2);
+  assert.deepEqual(result.first.src, ['data:,shots/form-phone.png', 'data:,out/wires/form__phone__default.png'], 'the shot the review took, by its own file');
+  assert.equal(result.first.evidence, 0, 'the screen is named once, over its pictures');
   assert.equal(result.first.prev, true);
   assert.equal(result.first.accept, true, 'the slice is accepted only once every scenario was looked at');
   assert.match(result.first.text, new RegExp(`${n - 1} scenarios? not seen yet`));

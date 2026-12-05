@@ -33,7 +33,7 @@ function screens(item, ctx) {
     return h('div.so-screen',
       h('h3', `${e.where.split(',')[0]}, ${poseText(e.target, e.state, ctx.kits)}`),
       h('div.so-pair',
-        picture(e.shot ? `shots/${name}` : null, 'Built screen', ctx, e.note ?? 'No screenshot'),
+        picture(e.shot ? `shots/${e.file ?? name}` : null, 'Built screen', ctx, e.note ?? 'No screenshot'),
         picture(`out/wires/${name}`, 'Wireframe', ctx, 'The wireframe is not drawn yet. Run the review again to draw it.')));
   });
 }
@@ -68,7 +68,7 @@ export function signoffPage(ctx) {
       h('h1', `Scenario: ${item.title}`),
       h('dl.vd-then', h('dt', 'Then'), h('dd', item.then)),
       back),
-    verdictRow(item, vctx, { title: false }),
+    verdictRow(item, vctx, { title: false, evidence: false }),
     h('section.so-screens', screens(item, vctx)),
     h('div.bl-act.so-acts',
       h('button.btn', { type: 'button', data: { k: 'so-prev' }, disabled: i === 0, onclick: () => go(i - 1) }, 'Previous scenario'),
