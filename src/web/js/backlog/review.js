@@ -5,10 +5,10 @@
 import { skeleton } from '../chrome.js';
 import { poseText } from '../steps/common.js';
 import { h, icon, plural, relTime } from '../ui.js';
-import { checkCommands } from './commands.js';
+import { checkCommands, commandText } from './commands.js';
 import { keyChip, viewButton } from './list.js';
 import { primary, reason } from './pane.js';
-import { CHECK_NAMES, tally } from './progress.js';
+import { checkName, tally } from './progress.js';
 import { took } from './runs.js';
 import { builtSince, reviewSettings } from '/core/verdicts.js';
 import { countWords, pictureName, roundsBlock, sendAll, verdictList, verdictState } from './verdicts.js';
@@ -32,6 +32,7 @@ export function reviewHeadline(rv, record = null) {
     vs ? `${vs.counts.met + vs.counts.accepted} of ${vs.items.length} scenarios met or accepted`
       : rv.scenarios?.length ? `${rv.scenarios.filter((s) => s.v === 'met').length} of ${rv.scenarios.length} scenarios met` : null,
     rv.checks?.length ? checksPassed(rv.checks) : 'no checks ran',
+    rv.uncovered?.length ? `${rv.uncovered.join(' and ')} not covered by any check` : null,
     rv.parts ? `${rv.parts.found} of ${rv.parts.total} drawing IDs located` : null,
     rv.shots ? (rv.shots.not_run ? 'screenshots not taken' : `${rv.shots.ok} of ${rv.shots.total} screenshots`) : null,
   ];
@@ -52,19 +53,23 @@ function checkList(rv, ctx) {
   return h('ul.bl-checks', rv.checks.map((c) => (c.not_run ? h('li.skip',
     h('div.bl-check-h',
       h('i.bl-mark', 'not run'),
-      h('b', CHECK_NAMES[c.name] ?? c.name),
+      h('b', checkName(c)),
       h('code', { title: c.cmd }, c.cmd)),
     h('p.dimmer', `Not started: ${c.not_run}.`)) : h(`li${c.ok ? '.ok' : '.bad'}`,
     h('div.bl-check-h',
       h('i.bl-mark', c.ok ? 'passed' : 'failed'),
-      h('b', CHECK_NAMES[c.name] ?? c.name),
+      h('b', checkName(c)),
       h('code', { title: c.cmd }, c.cmd),
       h('span.bl-n', took(c.ms)),
       c.ok ? null : h('span.bl-n', c.timed_out ? 'timed out' : c.code == null ? 'did not start' : `exit ${c.code}`)),
     c.output?.trim()
       // a failed check starts open; the key carries the review, so a new one starts over
-      ? ctx.fold({ key: `check:${rv.at}:${c.name}`, cls: 'bl-out', open: !c.ok, summary: `Last ${plural(c.output.trim().split('\n').length, 'line')} of output`, body: () => h('pre', c.output.trim()) })
-      : h('p.dimmer', 'It printed nothing.')))));
+      ? ctx.fold({ key: `check:${rv.at}:${c.folder ?? ''}:${c.name}`, cls: 'bl-out', open: !c.ok, summary: `Last ${plural(c.output.trim().split('\n').length, 'line')} of output`, body: () => h('pre', c.output.trim()) })
+      : h('p.dimmer', 'It printed nothing.')))),
+  // A folder the feature's builds changed that has no check: nothing above proves the work there (PL-029).
+  (rv.uncovered ?? []).map((label) => h('li.skip',
+    h('div.bl-check-h', h('i.bl-mark', 'not covered'), h('b', label)),
+    h('p.dimmer', 'The build changed this folder, and it has no check. Set its commands in the project’s settings.'))));
 }
 
 function partsBlock(rv, model, ctx) {
@@ -167,7 +172,7 @@ const DOING = {
 function runningBlock(ctx) {
   const live = ctx.live;
   return section('Running now', live.round ? `fix round ${live.round.n}` : null,
-    h('ul.bl-progress', live.checks.map((c) => h(`li.${c.state}`, h('i'), h('b', CHECK_NAMES[c.name] ?? c.name), h('code', c.cmd), h('span', c.state === 'running' ? 'running' : c.text)))),
+    h('ul.bl-progress', live.checks.map((c) => h(`li.${c.state}`, h('i'), h('b', checkName(c)), h('code', c.cmd), h('span', c.state === 'running' ? 'running' : c.text)))),
     DOING[live.doing] ? h('p.bl-p', DOING[live.doing]) : null,
     live.round?.scenarios?.length ? h('p.bl-p', 'Sent back: ', live.round.scenarios.map((id) => scenarioTitle(ctx, id)).join('; '), '.') : null,
     !live.checks.length && !live.doing ? h('p.bl-p', 'Starting.') : null,
@@ -219,7 +224,7 @@ export function reviewPage(model, ctx) {
       reviewing ? runningBlock(ctx) : h('div.bl-empty.bl-start', h('h3', 'Not reviewed yet'),
         h('p', 'A review changes nothing unless the project asks for a fix round. It measures:'),
         h('ul.bl-will',
-          h('li', h('b', plural(commands.length, 'check command')), commands.length ? h('span', commands.map((c) => h('code', c.cmd))) : h('span', 'none set in project settings')),
+          h('li', h('b', plural(commands.length, 'check command')), commands.length ? h('span', commands.map((c) => h('code', commandText(c)))) : h('span', 'none set in project settings')),
           h('li', h('b', plural(layout?.parts.length ?? 0, 'part id')), h('span', 'looked for in the source')),
           h('li', h('b', plural(states, 'screenshot')), h('span', `${plural(layout?.screens.length ?? 0, 'screen')} in every state, each put beside its wireframe`)),
           h('li', h('b', reviewSettings(ctx.s.project.settings).agent ? 'A reviewing agent' : 'No reviewing agent'), h('span', reviewSettings(ctx.s.project.settings).agent ? 'gives every scenario a verdict: met, missed, or could not be checked' : 'turned off in project settings: every scenario waits for a person to look')),
@@ -238,13 +243,13 @@ export function reviewPage(model, ctx) {
     specBlock(ctx),
     h('div.bl-tiles',
       tile('Scenarios met', `${metOrAccepted} of ${vs.items.length}`, vs.needs.length ? `${vs.needs.length} need you` : vs.counts.none ? `${vs.counts.none} not checked` : 'none missed', vs.needs.length > 0),
-      tile('Checks passed', rv.checks.length ? `${checked.passed} of ${checked.ran}` : 'None set', !rv.checks.length ? 'no commands ran' : checked.notRun ? `${checked.notRun} not run` : took(rv.checks.reduce((n, c) => n + c.ms, 0)), checked.failed > 0),
+      tile('Checks passed', rv.checks.length ? `${checked.passed} of ${checked.ran}` : 'None set', !rv.checks.length ? 'no commands ran' : rv.uncovered?.length ? `${rv.uncovered.join(' and ')} not covered` : checked.notRun ? `${checked.notRun} not run` : took(rv.checks.reduce((n, c) => n + c.ms, 0)), checked.failed > 0),
       tile('Drawing IDs in source', rv.parts ? `${rv.parts.found} of ${rv.parts.total}` : 'No layout', rv.parts ? `${rv.parts.total - rv.parts.found} IDs not located` : ''),
       rv.shots?.not_run
         ? tile('Screenshots', 'Not run', rv.shots.not_run, false)
         : tile('Screenshots', rv.shots ? `${rv.shots.ok} of ${rv.shots.total}` : 'No layout', rv.shots ? `${rv.shots.total - rv.shots.ok} missing` : '', rv.shots && rv.shots.ok < rv.shots.total),
       tile('Reviewing agent', verdict, rv.review?.findings ? plural(rv.review.findings.length, 'finding') : rv.review?.error ? 'see below' : 'did not run', verdict === 'Fix' || verdict === 'Failed')),
-    section('Checks', rv.checks.length ? `${checked.passed} of ${checked.ran}${checked.notRun ? `, ${checked.notRun} not run` : ''}` : 'none', rv.checks.length ? checkList(rv, ctx) : h('p.bl-p', 'The project has no build, test or screens command.')),
+    section('Checks', rv.checks.length ? `${checked.passed} of ${checked.ran}${checked.notRun ? `, ${checked.notRun} not run` : ''}${rv.uncovered?.length ? `, ${rv.uncovered.length} ${rv.uncovered.length === 1 ? 'folder' : 'folders'} not covered` : ''}` : 'none', rv.checks.length || rv.uncovered?.length ? checkList(rv, ctx) : h('p.bl-p', 'The project has no build, test or screens command.')),
     findingsBlock(rv, ctx),
     fixBlock(rv),
     partsBlock(rv, model, ctx),

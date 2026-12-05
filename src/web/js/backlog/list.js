@@ -5,7 +5,7 @@ import { agentWords, harnessMark, modelName } from '../assist/agent.js';
 import { providerName } from '../steps/common.js';
 import { clear, clock, enter, flip, h, icon, menu, plural, toast } from '../ui.js';
 import { GROUPINGS, STATES, VIEWS, amount, groupsOf, num, unitShort, unitWord, viewById, viewCount, whyNotBuild } from './model.js';
-import { checkWords, cleanupSteps, cleanupWords } from './progress.js';
+import { checkWords, cleanupSteps, cleanupWords, uncoveredWords } from './progress.js';
 import { kbd } from './commands.js';
 import { outsideWords, rowCopy } from './handoff.js';
 
@@ -334,7 +334,7 @@ export function backlogList({ onOpen, onPick, onGroup, onView, onClearPick, onBu
         ? [live.doing === 'lead' ? 'The lead is choosing who builds what' : agentsNow ? `${plural(agentsNow, 'agent')} working${live.atOnce ? `, up to ${live.atOnce} at once` : ''}` : 'Starting',
           live.batches ? `step ${live.batch || live.batches} of ${live.batches}` : null, live.total ? `${live.finished} of ${live.total} finished` : null,
           live.save?.commits?.length ? `${plural(live.save.commits.length, 'commit')} so far` : null]
-        : [live.checks.length ? live.checks.map((c) => `${c.name} ${c.state.replace('_', ' ')}`).join(', ') : live.doing ? null : 'Starting', { compare: 'comparing with the wireframes', reviewer: 'a reviewing agent is reading', fix: 'one build call is fixing the findings' }[live.doing]];
+        : [live.checks.length ? live.checks.map((c) => `${c.folder ? `${c.folder} ` : ''}${c.name} ${c.state.replace('_', ' ')}`).join(', ') : live.doing ? null : 'Starting', { compare: 'comparing with the wireframes', reviewer: 'a reviewing agent is reading', fix: 'one build call is fixing the findings' }[live.doing]];
       const who = build ? [...live.orders].filter(([, s]) => s === 'inflight').map(([id]) => `${id}:${JSON.stringify(live.agents?.get(id) ?? null)}`).join() : '';
       const key = `live|${live.id}|${facts.join()}|${who}`;
       if (key !== bannerKey) {
@@ -380,11 +380,12 @@ export function backlogList({ onOpen, onPick, onGroup, onView, onClearPick, onBu
         r?.stopped && r.git ? 'That step’s changes are uncommitted in the working tree, for you to look at.' : null,
         people.length ? `Left for a person, or waiting on one: ${people.map(name).join(', ')}.` : null,
         r?.held?.length ? `Held, or waiting on a held order: ${r.held.map(name).join(', ')}.` : null,
+        uncoveredWords(r?.uncovered).trim() || null,
         !r ? last.error : null,
       ].filter(Boolean).join(' ');
     } else {
       title = last.state === 'done' ? 'Review finished' : 'Review failed';
-      text = last.state === 'done' ? `Checks: ${checkWords(r?.checks)}. The app was held against the wireframes.` : last.error;
+      text = last.state === 'done' ? `Checks: ${checkWords(r?.checks)}.${uncoveredWords(r?.uncovered)} The app was held against the wireframes.` : last.error;
     }
     const branch = build && last.state === 'stopped' ? r?.cleanup?.branch : null;
     const el = h(`div.bl-banner.end${last.state === 'done' ? '' : '.bad'}`, { attrs: { role: 'status' } },

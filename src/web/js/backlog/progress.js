@@ -6,7 +6,7 @@ export const CHECK_NAMES = { build: 'Build', test: 'Tests', screens: 'Screenshot
 /**
  * The job so far:
  * { steps: [[orderId]], left: [orderId], finished: Map(orderId → ok), step, inflight: [orderId], queued: [orderId],
- *   checks: [{ name, state, command, ms?, why? }], doing: null | { kind: 'check', name } | { kind: 'compare' | 'reviewer' | 'lead' } | { kind: 'fix', orders },
+ *   checks: [{ name, folder?, state, command, ms?, why? }], doing: null | { kind: 'check', name } | { kind: 'compare' | 'reviewer' | 'lead' } | { kind: 'fix', orders },
  *   agents: Map(orderId → { provider, model?, effort?, use? }), atOnce: number|null, round: null | { n, by, scenarios } (a review's fix round),
  *   stopping: boolean, save: { start, commits: [], phase, branch?, files?, clean? }, calls: number }
  * `steps` is empty until the build has said them. `step` is the one running: steps.length when all have ended.
@@ -49,8 +49,8 @@ export function progressOf(events = []) {
     }
     if (ended && e.stage === 'build') for (const id of e.orders ?? []) finished.set(id, e.entry?.ok !== false);
     if (e.check) {
-      checks.set(e.check.name, e.check);
-      doing = e.check.state === 'running' ? { kind: 'check', name: e.check.name } : null;
+      checks.set(`${e.check.folder ?? ''}/${e.check.name}`, e.check);
+      doing = e.check.state === 'running' ? { kind: 'check', name: e.check.name, ...(e.check.folder ? { folder: e.check.folder } : {}) } : null;
     }
     if (e.step) doing = ended ? null : { kind: e.step };
     if (e.stage === 'fix' && e.orders) {
@@ -78,6 +78,30 @@ export function tally(checks = []) {
   const passed = ran.filter((c) => c.ok);
   return { passed: passed.length, failed: ran.length - passed.length, ran: ran.length, notRun: notRun.length, total: checks.length };
 }
+
+export const CHECKS = ['build', 'test', 'screens'];
+
+/**
+ * Every check command, with the `folder` it runs in when the project has several: the first folder has those of
+ * "checks", another folder those under "checks.folders" by its label (PL-029).
+ */
+export function checkCommands(settings) {
+  const checks = settings?.checks ?? {};
+  const [first, ...others] = (settings?.folders ?? []).map((f) => f.label);
+  const where = others.length ? { folder: first } : {};
+  return [
+    ...CHECKS.filter((n) => checks[n]).map((n) => ({ name: n, cmd: checks[n], ...where })),
+    ...others.flatMap((label) => ['build', 'test'].filter((n) => checks.folders?.[label]?.[n]).map((n) => ({ name: n, cmd: checks.folders[label][n], folder: label }))),
+  ];
+}
+/** A command as it reads beside others: "API: npm test" when the project has several folders. */
+export const commandText = (c) => (c.folder ? `${c.folder}: ${c.cmd}` : c.cmd);
+
+/** " API changed, and no check covers it.": folders a build changed that have no check, or nothing (PL-029). */
+export const uncoveredWords = (labels) => (labels?.length ? ` ${labels.join(' and ')} changed, and no check covers ${labels.length === 1 ? 'it' : 'them'}.` : '');
+
+/** "Tests in API": a check's name, with its folder when the project has several. */
+export const checkName = (c) => `${CHECK_NAMES[c.name] ?? c.name}${c.folder ? ` in ${c.folder}` : ''}`;
 
 /** "3 of 3 passed", "1 failed, 2 not run". */
 export function checkWords(checks) {
@@ -181,7 +205,7 @@ export function stripWords(job, reply, keyOf = (id) => id) {
       return { title: kind, what: keys(at), agent: true, line };
     }
     if (job.kind === 'review') {
-      const what = !p.doing ? '' : p.doing.kind === 'check' ? CHECK_NAMES[p.doing.name] : DOING[p.doing.kind];
+      const what = !p.doing ? '' : p.doing.kind === 'check' ? `${CHECK_NAMES[p.doing.name]}${p.doing.folder ? ` in ${p.doing.folder}` : ''}` : DOING[p.doing.kind];
       return { title: kind, what, agent: ['reviewer', 'fix'].includes(p.doing?.kind), line };
     }
     if (kind) return { title: kind, what: '', agent: true, line };

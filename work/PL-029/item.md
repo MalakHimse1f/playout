@@ -8,6 +8,8 @@ Decided 2026-12-04 by the orchestrator for Lane (overnight run; Lane may change 
 
 The question was: Should checks be assigned to named code folders, run in every changed folder, or stay in the first folder?
 
+Decided 2026-12-05 by the orchestrator for Lane (overnight run; Lane may change it): The first folder keeps the build, test and screenshot commands of "checks", so saved settings work unchanged; another folder gets its own build and test commands under "checks.folders", keyed by its label, set in Settings → Checks. The first folder's checks always run; another folder's run when a Playout build changed it, which Playout tells by comparing each folder's file sizes and times before and after every build call. A review runs the checks of every folder the feature's builds changed, or of every folder that has checks when no Playout build was recorded (a build outside Playout).
+
 ```gherkin
 Scenario: Build a change in another folder
   Given a project has labeled code folders and configured checks

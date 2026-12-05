@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 import { featureDir, listTemplates, readJson, readText } from './store.js';
 import { folderLines, folderRules, folderTree, workspace } from './folders.js';
+import { folderChecks } from './checks.js';
 import { deviceKitsFor, kitMetadata, resolveKit, resolvedCatalog } from './component-kits.js';
 import { componentLine, components, libraryKit, screenComponents } from '../core/library.js';
 import { WIRE_CATALOG_NODES } from '../core/shapes.js';
@@ -474,10 +475,12 @@ const INPUTS = {
     const { build, test, screens: shots } = project.settings.checks ?? {};
     // The screenshot command comes complete, with the file that lists these orders' screens (build.js).
     const commands = [build, test, extra.shots?.command ?? shots].filter(Boolean);
+    const others = folderChecks(project).slice(1).filter((f) => f.commands.build || f.commands.test);
     return [
       folderIntro(project),
       block('work orders', orders.map((o) => core.renderOrder(record, project.settings, o.id, { forAgent: true })).join('\n\n')),
       commands.length ? block('check commands (the only commands that go in `checks`)', commands.join('\n')) : null,
+      others.length ? block('checks of the other folders (Playout runs them in each folder you change, after you reply)', others.map((f) => `"${f.label}": ${[f.commands.build, f.commands.test].filter(Boolean).join(', ')}`).join('\n')) : null,
       extra.shots ? block('screenshots', `The screenshot command above is complete: its file lists the routes of your orders' screens in every state. Run it as written. It saves one picture for each screen and state in ${extra.shots.folder}/, named <screen>__<target>__<state>.png. Look at each one.`) : null,
       elsewhere.length ? block('parts on these screens that other orders build (leave them out)', elsewhere.join('\n')) : null,
       block('wireframes', screensOf(layout, screens, { drawn: true })),

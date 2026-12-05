@@ -136,6 +136,11 @@ export function write(settings, path, value) {
     delete parents.at(-1)[leaf];
     // "routing.layout": {} says nothing: drop it.
     if (path[0] === 'routing' && path.length === 3 && !Object.keys(parents.at(-1)).length) delete parents[1][path[1]];
+    // A folder with no check command left, and then "checks.folders" with no folder, say nothing either.
+    if (path[0] === 'checks' && path[1] === 'folders' && path.length === 4) {
+      if (!Object.keys(parents[3]).length) delete parents[2][path[2]];
+      if (!Object.keys(parents[2]).length) delete parents[1].folders;
+    }
   } else parents.at(-1)[leaf] = clone(value);
 }
 
@@ -161,6 +166,7 @@ export function targetText(target, kits) {
 function fields(base, draft) {
   const ids = [...new Set([...targetList(base), ...targetList(draft)].map((t) => t.id))];
   const stages = [...new Set([...ROUTED.map((r) => r.id), ...Object.keys(base.routing ?? {}), ...Object.keys(draft.routing ?? {})])];
+  const checked = [...new Set([...Object.keys(base.checks?.folders ?? {}), ...Object.keys(draft.checks?.folders ?? {})])];
   return [
     { sec: 'about', path: ['name'], label: 'Name', say: text },
     // The folders, however playout.json names them: an older project's "repo" reads as one folder.
@@ -200,6 +206,10 @@ function fields(base, draft) {
     { sec: 'checks', path: ['checks', 'build'], label: 'Build command', say: text },
     { sec: 'checks', path: ['checks', 'test'], label: 'Test command', say: text },
     { sec: 'checks', path: ['checks', 'screens'], label: 'Screenshot command', say: text },
+    ...checked.flatMap((label) => [
+      { sec: 'checks', path: ['checks', 'folders', label, 'build'], label: `Build command in ${label}`, say: text },
+      { sec: 'checks', path: ['checks', 'folders', label, 'test'], label: `Test command in ${label}`, say: text },
+    ]),
     { sec: 'checks', path: ['checks', 'allow'], label: 'Also allowed', say: (v) => list(v) },
     { sec: 'kits', path: ['kit'], label: 'Component kit', say: (v, c) => (v ? c.kits?.components?.find((k) => k.id === v)?.name ?? v : 'None') },
   ];
@@ -289,6 +299,12 @@ export function problems(base, draft, context = {}) {
   for (const key of ['build', 'test', 'screens']) {
     const cmd = draft.checks?.[key];
     if (cmd && cmd !== base.checks?.[key] && !PLAIN_COMMAND.test(cmd)) bad('checks', `check:${key}`, `The ${key === 'screens' ? 'screenshot' : key} command must be a plain command. Put the rest in a script and name the script.`);
+  }
+  for (const [label, commands] of Object.entries(draft.checks?.folders ?? {})) {
+    for (const key of ['build', 'test']) {
+      const cmd = commands?.[key];
+      if (cmd && cmd !== base.checks?.folders?.[label]?.[key] && !PLAIN_COMMAND.test(cmd)) bad('checks', `check:${label}:${key}`, `The ${key} command in ${label} must be a plain command. Put the rest in a script and name the script.`);
+    }
   }
   for (const cmd of draft.checks?.allow ?? []) {
     if (!base.checks?.allow?.includes(cmd) && !PLAIN_COMMAND.test(cmd)) bad('checks', `allow:${cmd}`, `"${cmd}" is not a plain command prefix.`);
