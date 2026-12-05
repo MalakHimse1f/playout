@@ -31,9 +31,8 @@ Open work on the Playout web app.
 | [PL-052](work/PL-052/) | Decide on a phone | UI refactor | Open |
 | [PL-053](work/PL-053/) | Layout on a phone | UI refactor | Open |
 | [PL-055](work/PL-055/) | Use Playout from an iPhone at home, away and offline | Enhancement | Open |
-| [PL-121](work/PL-121/) | Backlog sheet footer buttons are small and wrap on a phone | Bug | In progress |
 | [PL-123](work/PL-123/) | Gap children lose their parent reference on an engineering stop | Bug | In progress |
-| [PL-124](work/PL-124/) | Serving the sample in place rewrites its files | Bug | Open |
+| [PL-124](work/PL-124/) | Serving the sample in place rewrites its files | Bug | In progress |
 | [PL-125](work/PL-125/) | The opencode adapter's port can be taken before opencode starts | Bug | Open |
 | [PL-126](work/PL-126/) | Custom checklist definitions can't be seen or edited in Settings | Bug | Open |
 | [PL-127](work/PL-127/) | Output mapping squashes the Choose picker for a disallowed source field | Bug | Open |
@@ -85,3 +84,4 @@ Open work on the Playout web app.
 | [PL-173](work/PL-173/) | Some iOS wording still reaches web-only features | Bug | Open |
 | [PL-174](work/PL-174/) | The phone toast stack can still cover the Ask card or the top bar | Bug | Open |
 | [PL-175](work/PL-175/) | A downward pin bubble points away from its pin | Bug | Open |
+| [PL-176](work/PL-176/) | Small buttons are under the touch size outside the Backlog sheet | Bug | Open |
