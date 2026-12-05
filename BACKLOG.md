@@ -15,10 +15,8 @@ Open work on the Playout web app.
 
 | ID | Title | Type | Status |
 | --- | --- | --- | --- |
-| [PL-011](work/PL-011/) | Layout check misses a Save button under the device camera | Bug | In progress |
-| [PL-012](work/PL-012/) | Layout scenario links can select the wrong device | Bug | In progress |
-| [PL-013](work/PL-013/) | Layout page list can highlight the page above a jump | Bug | Open |
-| [PL-014](work/PL-014/) | Layout controls are hard to reach on a narrow viewport | Bug | Open |
+| [PL-013](work/PL-013/) | Layout page list can highlight the page above a jump | Bug | In progress |
+| [PL-014](work/PL-014/) | Layout controls are hard to reach on a narrow viewport | Bug | In progress |
 | [PL-015](work/PL-015/) | Layout comment prompt covers toolbar controls | Bug | Open |
 | [PL-016](work/PL-016/) | Phone-width toasts can cover step actions | Bug | Open |
 | [PL-017](work/PL-017/) | Builder engineering stops appear as generic product questions | Bug | Open |
