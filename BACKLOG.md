@@ -104,3 +104,4 @@ Open work on the Playout web app.
 | [PL-201](work/PL-201/) | Autopilot tool picks: recommendation ignores effort, web sources offered without web, saved tools reorder | Bug | Open |
 | [PL-202](work/PL-202/) | Undo for a concept change disappears with its toast | Bug | Open |
 | [PL-203](work/PL-203/) | Concept drawings can still fix the page size and show scrollbars | Bug | Open |
+| [PL-204](work/PL-204/) | Connect Mobbin from inside Playout | Enhancement | Open |

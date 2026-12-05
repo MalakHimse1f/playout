@@ -7,6 +7,7 @@ import { discoveryBlock, discoveryControls, discoveryDescription, discoveryLabel
 import { AUTOPILOT_HINT, CONCEPT_MODES, conceptControls, toolboxControls } from '../concept.js';
 import { shipsToIos } from '/core/autopilot.js';
 import { autopilotPanel } from '../autopilot.js';
+import { refactorBoardUrl, refactorPanel } from '../refactor.js';
 import { api, fileBase } from '../api.js';
 import { segmented } from '../settings/parts.js';
 import { factsRetry } from '../backlog/progress.js';
@@ -93,9 +94,26 @@ export default {
 
     const cards = new Map();
     // PL-181: a concept the agent runs shows the autopilot's live list beside the brief instead of the stage cards.
-    const piloting = (s) => (s.job?.kind === 'autopilot' && s.job.state === 'running') || Boolean(conceptOf(s.view?.record)?.autopilot);
+    const piloting = (s) => (s.job?.kind === 'autopilot' && s.job.state === 'running') || Boolean(conceptOf(s.view?.record)?.autopilot) || refactoring(s);
+    // PL-196: a Refactor UI/UX feature shows its access check and research's live list in the same place.
+    const refactoring = (s) => (s.job?.kind === 'refactor' && s.job.state === 'running') || Boolean(s.feature?.refactor);
+    let checking = false;
+    const choose = async (choice) => { checking = true; paintRuns(); try { await actions.refactor(choice); } finally { checking = false; paintRuns(); } };
     const STARTING = { state: 'running', now: [{ worker: 'orchestrator', label: 'Starting' }], steps: [], assumptions: [], concepts: [] };
     function paintPilot(s) {
+      if (refactoring(s)) {
+        const live = s.job?.kind === 'refactor' && s.job.state === 'running';
+        const run = (s.job?.kind === 'refactor' && s.job.refactor) || s.feature.refactor || { about: '', state: 'running', now: [{ worker: 'capture', label: 'Starting' }], steps: [] };
+        return clear(pilot, refactorPanel(live ? { ...run, state: 'running' } : run, {
+          running: live, checking,
+          stopping: Boolean(s.job?.line?.startsWith('Stopping')),
+          onStop: () => actions.stopJob(),
+          onChoose: choose,
+          fileUrl: (file) => api.fileUrl(frame.projectId, s.feature.id, file),
+          boardUrl: refactorBoardUrl(frame.projectId, s.feature.id),
+          error: s.job?.kind === 'refactor' ? s.job.error : null,
+        }));
+      }
       const running = s.job?.kind === 'autopilot' && s.job.state === 'running';
       const run = running ? (s.job.autopilot ?? STARTING) : s.feature?.autopilot ?? null;
       clear(pilot, autopilotPanel(run, {
@@ -350,6 +368,17 @@ export default {
         clear(primary, action, h('kbd', `${modKey()} ⏎`));
       }
       primary.onclick = () => (done && !running ? frame.go(review) : start(factsOnly ? { from: 'facts', to: 'facts' } : RUN));
+      if (refactoring(s) && !conceptOf(s.view?.record)) {
+        // PL-196: the brief's one action is the refactor research; while access waits, the choice is in its card.
+        const run = s.feature?.refactor;
+        primary.hidden = run?.state === 'waiting';
+        primary.disabled = running || checking;
+        if (!running) clear(primary, run?.state === 'done' ? 'Research again' : 'Start research', h('kbd', `${modKey()} ⏎`));
+        primary.onclick = () => { if (state.get().job?.state !== 'running') choose(); };
+        again.hidden = readResearch.hidden = readFacts.hidden = true;
+        return;
+      }
+      primary.hidden = false;
       if (piloting(s)) {
         primary.disabled = running || Boolean(blocked);
         if (!running) clear(primary, s.feature?.autopilot ? 'Run autopilot again' : 'Start autopilot', h('kbd', `${modKey()} ⏎`));
