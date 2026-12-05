@@ -12,7 +12,7 @@
 //   restorePlace()           after such a reload, scrolls back to where the person was
 //   markChanged(box, rows)   rows that are new or changed since the last paint land with the spring
 
-import { h } from './ui.js';
+import { dropBelow, h } from './ui.js';
 
 // ---------- is the person in the middle of something ----------
 
@@ -163,6 +163,7 @@ function note(text, { kind = 'info', ms = 2600 } = {}) {
     void noteEl.offsetWidth;
     noteEl.style.animation = '';
   }
+  dropBelow(noteEl, document.querySelector('.toasts:has(.toast:not(.out))'));
   noteKind = kind;
   if (ms) noteTimer = setTimeout(() => note(null), ms);
 }

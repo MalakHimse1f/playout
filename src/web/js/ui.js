@@ -365,6 +365,7 @@ export function toast(message, { quiet = false, action, ms = 3200 } = {}) {
   const t = h(`div.toast${quiet ? '.quiet' : ''}`, h('span', message), action ? h('button', { type: 'button', onclick: () => { action.on(); out(); } }, action.label) : null);
   toastBox.append(t);
   clearActions(toastBox);
+  dropBelow(toastBox, document.querySelector('.live-note:not([hidden]):not(.out)'));
   const out = () => { t.classList.add('out'); setTimeout(() => t.remove(), 400); };
   setTimeout(out, action ? ms + 2000 : ms);
   return t;
@@ -378,6 +379,7 @@ export function toast(message, { quiet = false, action, ms = 3200 } = {}) {
  */
 function clearActions(box) {
   box.style.bottom = '';
+  box.style.top = '';
   const at = box.getBoundingClientRect();
   const over = (r, a) => r.width && r.left < a.right && r.right > a.left && r.top < a.bottom && r.bottom > a.top;
   const covered = [...document.querySelectorAll('.sec-act, .bl-picks:not([hidden]), .sx-card')].map((el) => el.getBoundingClientRect())
@@ -387,6 +389,21 @@ function clearActions(box) {
   const focused = document.activeElement;
   if (focused && focused !== document.body && over(focused.getBoundingClientRect(), { left: at.left, right: at.right, top: bottom - at.height, bottom })) return;
   box.style.bottom = `${innerHeight - bottom}px`;
+}
+
+/**
+ * A toast and a live note never cover each other (PL-071): where both are placed at the top (Decide on a phone), the
+ * one shown second drops to just below the other. Layout boxes, not transforms, so an entry animation does not count.
+ * ponytail: measured once when `el` shows; it stays put when `over` later goes.
+ */
+export function dropBelow(el, over) {
+  el.style.top = '';
+  if (!over) return;
+  const top = el.offsetTop;
+  const bottom = over.offsetTop + over.offsetHeight;
+  if (!over.offsetHeight || top >= bottom || top + el.offsetHeight <= over.offsetTop) return;
+  el.style.top = `${bottom + 6}px`;
+  el.style.bottom = 'auto';
 }
 
 // ---------- keyboard shortcuts ----------
