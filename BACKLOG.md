@@ -31,8 +31,7 @@ Open work on the Playout web app.
 | [PL-052](work/PL-052/) | Decide on a phone | UI refactor | Open |
 | [PL-053](work/PL-053/) | Layout on a phone | UI refactor | Open |
 | [PL-055](work/PL-055/) | Use Playout from an iPhone at home, away and offline | Enhancement | Open |
-| [PL-100](work/PL-100/) | A desktop settings save drops outside formatting edits | Bug | In progress |
-| [PL-102](work/PL-102/) | Desktop never shows repository backlog rows or their conflicts | Bug | Open |
+| [PL-102](work/PL-102/) | Desktop never shows repository backlog rows or their conflicts | Bug | In progress |
 | [PL-103](work/PL-103/) | A row folder without item.md stays writable | Bug | Open |
 | [PL-104](work/PL-104/) | Record conflict messages use code wording | Bug | Open |
 | [PL-105](work/PL-105/) | Open linked backlog questions don't mark Decide as waiting | Bug | Open |
@@ -87,3 +86,4 @@ Open work on the Playout web app.
 | [PL-154](work/PL-154/) | Phone builds can't be seen or merged from the desktop, and finish as Done regardless | Bug | Open |
 | [PL-155](work/PL-155/) | Project setup can leave local.json without playout.json | Bug | Open |
 | [PL-156](work/PL-156/) | Image path checks disagree between the server and the repo checker | Bug | Open |
+| [PL-157](work/PL-157/) | Settings transactions and drafts still have rough edges | Bug | Open |
