@@ -443,7 +443,7 @@ export default {
     }
 
     function selected(sel) {
-      queueMicrotask(markInView); // after the canvas has drawn and placed the frame
+      requestAnimationFrame(markInView); // after the canvas has laid out and placed the frame
       history.replaceState(history.state, '', urlFor(sel));
       if (!sel) inspector.reset();
       rightKey = '';
@@ -490,7 +490,7 @@ export default {
           onPart: (id) => inspector.pin(id),
           onHover: (id) => inspector.hover(id),
           onEnd: () => frame.go('spec'),
-          onUpdate: () => { if (canvas) paintLeft(); },
+          onUpdate: () => { if (canvas) { paintLeft(); markInView(); } },
         });
         inspector = createInspector({
           ctx, right, cellOf: (sel) => canvas.cellOf(sel),

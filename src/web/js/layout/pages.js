@@ -111,12 +111,18 @@ export function scenarioPlaces(pages, columns, scenarioId, drawnIn = null) {
 
 /**
  * The page the page list marks. `rows` are the pages on the canvas as [{ id, top }] in any order; `line` is how far
- * down the canvas the view starts. The selected frame's page (`picked`) while that frame is in view, so a jump marks
- * the page it went to even when the view cannot scroll that page to the top; else the lowest page starting above the
- * line; else the first page.
+ * down the canvas the view starts. `picked` is the selected frame, { id (its page), top, bottom }, and `view` the part
+ * of the canvas a person sees, { top, bottom }, on the same scale. The selected frame's page wins while the frame is
+ * whole in view, or fills at least half the view when it is taller than the view, so a jump marks the page it went
+ * to even when the view cannot scroll that page to the top. A sliver of the frame does not win; then the lowest page
+ * starting above the line is marked, else the first page.
  */
-export function markedPage(rows, line, picked = null) {
-  if (picked && rows.some((r) => r.id === picked)) return picked;
+export function markedPage(rows, line, picked = null, view = null) {
+  if (picked && view && rows.some((r) => r.id === picked.id)) {
+    const whole = picked.top >= view.top - 1 && picked.bottom <= view.bottom + 1;
+    const fills = (Math.min(picked.bottom, view.bottom) - Math.max(picked.top, view.top)) * 2 >= view.bottom - view.top;
+    if (whole || fills) return picked.id;
+  }
   let hit = null;
   for (const r of rows) if (r.top <= line && (!hit || r.top >= hit.top)) hit = r;
   return hit?.id ?? [...rows].sort((a, b) => a.top - b.top)[0]?.id ?? null;
