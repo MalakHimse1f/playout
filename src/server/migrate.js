@@ -8,6 +8,7 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
 import { HOME_VAR, HOST_ROOTS, SHARE, labelOf, lastName, replaceMachinePaths, storedFolders } from '../core/folders.js';
+import { AUTOPILOT_TOOLS, MASKED_SOURCE, customId, customToolProblem } from '../core/autopilot.js';
 import { playoutHome, readText, refreshProjectLock, withProjectLock, writeFileAtomic } from './store.js';
 import { migrationLedger } from './settings-log.js';
 
@@ -36,20 +37,65 @@ export function localChecks(root) {
   }
 }
 
-/** local.json's text with this Mac's folders, and (when given, null to clear) its own check commands. */
-export function localText(root, folders, checks) {
+/**
+ * This Mac's own autopilot tools (PL-183) as local.json holds them: { tools, skipped }. A tool that fails the checks
+ * a save makes is skipped, with why, so one bad line neither blocks every save nor reaches a run.
+ */
+export function readLocalTools(root) {
+  let custom;
+  try { custom = JSON.parse(readText(path.join(dot(root), LOCAL)) ?? '{}')?.autopilot?.custom; } catch { return { tools: [], skipped: [] }; }
+  if (!Array.isArray(custom)) return { tools: [], skipped: [] };
+  const tools = [];
+  const skipped = [];
+  for (const tool of custom) {
+    const why = customToolProblem(tool) ?? (tools.some((t) => t.id === tool.id) ? 'Another tool here has the same id.' : null);
+    if (why) skipped.push({ name: typeof tool?.name === 'string' ? tool.name : String(tool?.id ?? 'a tool'), why });
+    else tools.push(tool);
+  }
+  return { tools, skipped };
+}
+
+/** This Mac's own autopilot tools that pass the checks, or null. */
+export function localTools(root) {
+  const { tools } = readLocalTools(root);
+  return tools.length ? tools : null;
+}
+
+// A web address that carries a key: a query value named like one, or a long opaque value. It stays on this Mac.
+const SECRET_PARAM = /^(?:key|api[_-]?key|apikey|token|access[_-]?token|auth|secret|client[_-]?secret|sig|signature|password|passwd)$/i;
+export function secretQuery(source) {
+  if (typeof source !== 'string' || !/^https?:\/\//i.test(source)) return false;
+  let url;
+  try { url = new URL(source); } catch { return false; }
+  return [...url.searchParams].some(([name, value]) => SECRET_PARAM.test(name)
+    || (/^[\w-]{24,}$/.test(value) && /\d/.test(value) && /[a-z]/i.test(value)));
+}
+
+/** Whether a tool's path, command or URL is this Mac's own or holds a secret: a visitor is not shown it. */
+export const privateSource = (source) => typeof source === 'string' && (ABSOLUTE.test(source.replace(QUOTED_REGEX, '$1'))
+  || HOME.test(source) || source.includes(os.homedir()) || secretIn(source) || secretQuery(source));
+
+/**
+ * local.json's text with this Mac's folders, and (when given, null to clear) its own check commands and its own
+ * autopilot tools.
+ */
+export function localText(root, folders, checks, tools) {
   let value = {};
   try { value = JSON.parse(readText(path.join(dot(root), LOCAL)) ?? '{}') ?? {}; } catch { /* rewritten below */ }
   if (checks !== undefined) {
     delete value.checks;
     if (checks) value.checks = checks;
   }
+  if (tools !== undefined) {
+    delete value.autopilot;
+    if (tools) value.autopilot = { custom: tools };
+  }
   return `${JSON.stringify({ ...value, v: 1, folders }, null, 2)}\n`;
 }
 
-/** Writes local.json: this Mac's folders, and (when given, null to clear) its own check commands. */
-export function writeLocalFolders(root, folders, checks) {
-  writeFileAtomic(path.join(dot(root), LOCAL), localText(root, folders, checks));
+/** Writes local.json: this Mac's folders, and (when given, null to clear) its own check commands and autopilot tools. */
+export function writeLocalFolders(root, folders, checks, tools) {
+  writeFileAtomic(path.join(dot(root), LOCAL), localText(root, folders, checks, tools));
 }
 
 // A command that holds this Mac's own things: an absolute path (a tool under /opt, a home folder, a mounted volume, a
@@ -130,7 +176,20 @@ export function splitFolders(root, settings, known = localFolders(root)) {
     .filter((where) => where && isFull(where));
   const { portable, local: localChecks } = splitChecks(root, settings?.checks, full);
   const split = splitFolderPaths(root, settings?.checks === undefined ? settings : { ...settings, checks: portable }, known);
-  return { ...split, localChecks };
+  // An autopilot tool the person added (PL-183) whose path or command only this Mac has stays in local.json too.
+  let custom = split.settings?.autopilot?.custom;
+  if (!Array.isArray(custom)) return { ...split, localChecks, localTools: null };
+  // A source a visitor was shown masked comes back as it is on this Mac; one this Mac does not know is dropped.
+  if (custom.some((tool) => tool?.source === MASKED_SOURCE)) {
+    const held = localTools(root) ?? [];
+    custom = custom.flatMap((tool) => (tool?.source !== MASKED_SOURCE ? [tool] : held.filter((t) => t.id === tool.id).map((t) => ({ ...tool, source: t.source }))));
+  }
+  const mine = machinePath(root, full);
+  const here = custom.filter((tool) => mine(tool?.source) || secretQuery(tool?.source));
+  if (!here.length) return { ...split, localChecks, localTools: null };
+  const autopilot = { ...split.settings.autopilot, custom: custom.filter((tool) => !here.includes(tool)) };
+  if (!autopilot.custom.length) delete autopilot.custom;
+  return { ...split, settings: { ...split.settings, autopilot }, localChecks, localTools: here };
 }
 
 function splitFolderPaths(root, settings, known) {
@@ -161,6 +220,21 @@ function splitFolderPaths(root, settings, known) {
 
 /** Settings as Playout works with them: a folder whose path only this Mac knows gets it back from local.json. */
 export function joinFolders(root, settings) {
+  const tools = localTools(root);
+  if (!tools || !settings || typeof settings !== 'object') return joinFolderPaths(root, settings);
+  // A tool shared in playout.json may have the id of one of this Mac's: this Mac's takes a free id, so saves still pass.
+  const shared = Array.isArray(settings.autopilot?.custom) ? settings.autopilot.custom : [];
+  const taken = [...AUTOPILOT_TOOLS, ...shared].map((t) => t?.id);
+  const mine = tools.map((tool) => {
+    if (!taken.includes(tool.id)) { taken.push(tool.id); return tool; }
+    const id = customId(tool.name, taken);
+    taken.push(id);
+    return { ...tool, id };
+  });
+  return joinFolderPaths(root, { ...settings, autopilot: { ...settings.autopilot, custom: [...shared, ...mine] } });
+}
+
+function joinFolderPaths(root, settings) {
   const checks = localChecks(root);
   const joined = checks && settings && typeof settings === 'object' ? {
     ...settings,

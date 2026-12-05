@@ -8,6 +8,7 @@ export function questionsFor(about, device = 'the smallest screen') {
     case 'option': return [`What does this option look like on ${device}?`, 'What could go wrong with this option?', 'What would make it cheaper without losing the point?'];
     case 'given': return ['What else has to be true for this to hold?', 'Who does this leave out?', 'Which facts would change it?'];
     case 'line': return ['Why is this settled by convention?', 'When would a team decide this differently?'];
+    case 'concept': return ['Which screen carries the wedge best, and which least?', 'What would a first-time user miss here?', `What changes on ${device}?`];
     default: return [`What does this look like on ${device}?`, 'What is the riskiest assumption in this feature?', 'What would it cost to add a reminder notification?'];
   }
 }

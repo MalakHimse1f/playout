@@ -335,6 +335,16 @@ body:has(.dc-dock:not([hidden]):not(.in-bar)) .toasts { bottom: 76px; }
 .in.mono { font: 400 12px var(--mono); }
 .in[aria-invalid="true"] { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
 .ta { height: auto; min-height: 84px; padding: 9px 10px; line-height: 1.45; resize: vertical; }
+/* A field with its send button inside, at its bottom-right edge, as chat composers have it. Dim while the field is empty. */
+.compose { position: relative; display: flex; }
+.compose > .in, .compose > .ta { flex: 1; min-width: 0; padding-right: 44px; }
+.compose > .ta { resize: none; field-sizing: content; }
+.send { position: absolute; right: 6px; bottom: 6px; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--ink); color: var(--paper); transition: transform .4s var(--spring), opacity var(--fast); }
+.send svg { width: 16px; height: 16px; }
+.send:hover { transform: translateY(-1px); }
+.send:active { transform: scale(.9); }
+.compose > :placeholder-shown ~ .send, .send:disabled { opacity: .3; }
+.send:disabled { cursor: default; transform: none; }
 .sel { appearance: none; padding-right: 30px; background-image: linear-gradient(45deg, transparent 50%, var(--t2) 50%), linear-gradient(135deg, var(--t2) 50%, transparent 50%); background-position: calc(100% - 15px) 15px, calc(100% - 11px) 15px; background-size: 4px 4px; background-repeat: no-repeat; }
 /* segmented control: the same track and white indicator as the steps */
 .seg { display: inline-flex; padding: 3px; border-radius: 9px; background: var(--f2); gap: 2px; }

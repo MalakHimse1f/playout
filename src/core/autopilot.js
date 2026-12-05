@@ -1,28 +1,151 @@
 // Concept autopilot (PL-181): the toolbox, the shapes of the orchestrator's calls, and the check that keeps concepts distinct.
+import { DV } from '../../kits/devices/devices.js';
 import { STAGES } from './shapes.js';
 
 /**
- * The autopilot toolbox, read from this one place. The default set is the scout's (docs/research/concept-autopilot-tools.md).
- * `web` tools need a route that can browse; `step` says which part of a run uses it. PL-183 adds the toggles on top.
+ * The autopilot toolbox, read from this one place (docs/research/concept-autopilot-tools.md). `default` is the scout's
+ * recommendation; `web` tools need a route that can browse; `ios` ones apply only to a concept that ships to iOS;
+ * `needs` says what the person has to bring ('key' or 'account'); `step` says which part of a run uses it. `what` is for
+ * the person, `how` for the agent. PL-183 lets the project turn each on or off and add its own (`autopilot` in playout.json).
  */
 export const AUTOPILOT_TOOLS = [
   { id: 'web-search', name: 'Web search and page reading', step: 'research', web: true, default: true,
+    what: 'Current competitors, help pages and public discussions.',
     how: 'Search the web for current competitors, their help pages and public discussions (Reddit, forums), and read the pages you cite.' },
-  { id: 'app-store-reviews', name: 'App Store search and customer reviews', step: 'research', web: true, default: true,
+  { id: 'app-store-reviews', name: 'App Store search and customer reviews', step: 'research', web: true, ios: true, default: true,
+    what: 'Recent iOS reviews of each named app.',
     how: 'For iOS, find each named app with https://itunes.apple.com/search?entity=software&term=<name> and read recent reviews from https://itunes.apple.com/us/rss/customerreviews/id=<app id>/sortBy=mostRecent/json.' },
   { id: 'research-workflow', name: 'Playout research and assumptions', step: 'research', default: true,
+    what: 'Keeps claims traceable and records what was assumed.',
     how: 'Keep every claim traceable to a source, and record what you assumed instead of asking.' },
+  { id: 'google-play', name: 'Google Play listings', step: 'research', web: true, default: false,
+    what: 'Android listings and a few review leads.',
+    how: 'Open https://play.google.com/store/apps/details?id=<package>&hl=en_US&gl=US for each named app to confirm what it offers and read the reviews shown.' },
+  { id: 'hacker-news', name: 'Hacker News search', step: 'research', web: true, default: false,
+    what: 'Niche tools and open-source alternatives.',
+    how: 'Search https://hn.algolia.com/api/v1/search?query=<words>&tags=story for niche tools and alternatives; check a product\'s homepage before counting it as active.' },
+  { id: 'jina-reader', name: 'Jina Reader', step: 'research', web: true, default: false,
+    what: 'Readable text from bulky pages. The page address goes to Jina.',
+    how: 'When a page is too bulky to read, fetch https://r.jina.ai/<page url> for its text; cite the original page.' },
+  { id: 'search-api', name: 'Brave Search, Tavily or Firecrawl', step: 'research', web: true, needs: 'key', default: false,
+    what: 'Search and page extraction when plain web search falls short.',
+    how: 'If BRAVE_API_KEY, TAVILY_API_KEY or FIRECRAWL_API_KEY is set where you run, use that service for search or extraction; otherwise skip it and say so.' },
   { id: 'frontend-design', name: 'Frontend design guidance', step: 'draw', default: true,
+    what: 'An intentional visual direction for each concept.',
     how: 'Give each screen an intentional, specific look from the direction: real type hierarchy, spacing rhythm and color, no generic template look.' },
+  { id: 'impeccable', name: 'Impeccable design pass', step: 'draw', default: false,
+    what: 'A focused polish pass on hierarchy, contrast and craft.',
+    how: 'Before you finish a screen, check its hierarchy, alignment, contrast and spacing as a careful product designer would, and fix what falls short.' },
+  { id: 'figma', name: 'Figma MCP', step: 'draw', needs: 'account', default: false,
+    what: 'Reads an existing Figma design system for reference.',
+    how: 'If a Figma MCP server is connected, read the owner\'s design file for reference; otherwise skip it and say so.' },
   { id: 'playwright', name: 'Playwright prototype check', step: 'prototype', default: true,
+    what: 'Clicks through the working prototype.',
     how: 'Click through the working prototype and check what it shows.' },
 ];
 
 /** The steps a PL-181 run has; a tool for a later step (the working prototype) waits for that step. */
 const RUN_STEPS = ['research', 'draw'];
 
-/** The tools one run uses: the defaults for its steps, and the web tools only when its research route can browse. */
-export const runTools = ({ web }) => AUTOPILOT_TOOLS.filter((tool) => tool.default && RUN_STEPS.includes(tool.step) && (web || !tool.web));
+/** Whether a concept with these targets ships to iOS: an Apple phone, foldable or tablet. */
+export const shipsToIos = (targetIds) => targetIds.some((id) => {
+  const target = DV.targets.find((t) => t.id === id);
+  return target?.vendor === 'Apple' && target.group !== 'desktop';
+});
+
+export const CUSTOM_KINDS = [
+  { id: 'skill', name: 'Skill', source: 'Folder path or git URL' },
+  { id: 'mcp', name: 'MCP server', source: 'Command, e.g. npx -y @playwright/mcp@0.0.41' },
+  { id: 'http', name: 'Web source', source: 'URL, e.g. https://hn.algolia.com/api/v1/search?query={query}' },
+];
+export const MAX_CUSTOM_TOOLS = 20;
+
+/** What the agent is told to do with a tool the person added. Their text is data in the prompt; Playout runs nothing. */
+const customHow = ({ kind, source }) => ({
+  skill: `Read the skill at ${source} (its SKILL.md) and follow it where it helps; answer its questions yourself and record them as assumptions.`,
+  mcp: `If an MCP server started with \`${source}\` is connected where you run, use its tools; otherwise skip it and say so.`,
+  http: `Fetch ${source} (put your search words in place of {query}) and use what it returns as evidence, citing it.`,
+})[kind];
+
+/** Whether a tool is on: the project's choice, else its default. A tool the person added starts on. */
+export const toolOn = (choices, tool) => choices?.tools?.[tool.id] ?? tool.default ?? true;
+
+/**
+ * The tools one run uses: the ones that are on for its steps, the web tools only when its research route can browse,
+ * App Store reviews only for a concept that ships to iOS, and the person's own (in every step, while on).
+ */
+export function runTools({ web, ios = true, choices } = {}) {
+  const builtIn = AUTOPILOT_TOOLS.filter((tool) => toolOn(choices, tool) && RUN_STEPS.includes(tool.step) && (web || !tool.web) && (ios || !tool.ios));
+  const own = (choices?.custom ?? []).filter((tool) => toolOn(choices, tool))
+    .map((tool) => ({ id: tool.id, name: tool.name, step: 'any', custom: tool.kind, how: customHow(tool) }));
+  return [...builtIn, ...own];
+}
+
+/** A tool list for one step's prompt: its own tools and the person's. */
+export const toolsFor = (tools, step) => tools.filter((t) => t.step === step || t.step === 'any').map(({ id, name, how }) => ({ id, name, how }));
+
+const CUSTOM_ID = /^custom-[a-z0-9][a-z0-9-]{0,40}$/;
+// eslint-disable-next-line no-control-regex
+const CONTROL = /[\u0000-\u001f\u007f]/;
+const GIT_URL = /^(?:https:\/\/[^\s@]+|git@[\w.-]+:[\w./-]+)$/;
+
+/** The id a tool the person adds gets: from its name, kept apart from every id in use. */
+export function customId(name, taken = []) {
+  const base = `custom-${String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30) || 'tool'}`;
+  let id = base;
+  for (let n = 2; taken.includes(id); n++) id = `${base}-${n}`;
+  return id;
+}
+
+/** What a visitor sees in place of a tool's path, command or URL that is the owner's own. */
+export const MASKED_SOURCE = '(kept on the owner\'s computer)';
+
+/** Why one tool the person adds cannot be saved, or null. Only its shape is checked: nothing is run or fetched. */
+export function customToolProblem(tool) {
+  if (!tool || typeof tool !== 'object' || Array.isArray(tool)) return 'Each tool you add is { id, kind, name, source }.';
+  if (!CUSTOM_KINDS.some((k) => k.id === tool.kind)) return 'Choose Skill, MCP server or Web source.';
+  if (typeof tool.name !== 'string' || !tool.name.trim() || tool.name.length > 60 || CONTROL.test(tool.name)) return 'Give it a name of up to 60 characters.';
+  if (!CUSTOM_ID.test(tool.id ?? '')) return `"${tool.name}" needs an id such as custom-${customId(tool.name).slice(7)}.`;
+  const source = tool.source;
+  if (typeof source !== 'string' || !source.trim() || source !== source.trim() || source.length > 500 || CONTROL.test(source)) {
+    return `Give "${tool.name}" ${tool.kind === 'skill' ? 'a folder path or git URL' : tool.kind === 'mcp' ? 'the command that starts it' : 'a URL'} on one line, up to 500 characters.`;
+  }
+  if (source === MASKED_SOURCE) return null; // put back from this Mac's local.json when saved
+  if (tool.kind === 'skill' && /^[a-z][a-z0-9+.-]*:\/\//i.test(source) && !GIT_URL.test(source)) return `"${tool.name}": a skill's git URL starts with https://.`;
+  if (tool.kind === 'skill' && /^[a-z][a-z0-9+.-]*:\/\//i.test(source) && /\/\/[^/]*@/.test(source)) return `"${tool.name}": keep sign-in details out of the git URL.`;
+  if (tool.kind === 'http') {
+    let url;
+    try { url = new URL(source); } catch { return `"${tool.name}": the web source is a full http or https URL.`; }
+    if (!['http:', 'https:'].includes(url.protocol)) return `"${tool.name}": the web source is a full http or https URL.`;
+    if (url.username || url.password) return `"${tool.name}": keep sign-in details out of the URL.`;
+  }
+  return null;
+}
+
+/** Why `autopilot` in playout.json cannot be saved, or null: { tools: { <id>: true|false }, custom: [tool] }. */
+export function autopilotProblem(value) {
+  if (value === undefined) return null;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return '"autopilot" must be an object';
+  const extra = Object.keys(value).find((key) => !['tools', 'custom'].includes(key));
+  if (extra) return `"autopilot.${extra}" is not an autopilot setting; use "tools" and "custom"`;
+  const custom = value.custom ?? [];
+  if (!Array.isArray(custom) || custom.length > MAX_CUSTOM_TOOLS) return `"autopilot.custom" must be a list of up to ${MAX_CUSTOM_TOOLS} tools`;
+  for (const tool of custom) {
+    const why = customToolProblem(tool);
+    if (why) return why.replace(/[.]$/, '');
+  }
+  const ids = custom.map((t) => t.id);
+  if (new Set(ids).size !== ids.length) return 'each tool in "autopilot.custom" needs its own id';
+  const tools = value.tools ?? {};
+  if (!tools || typeof tools !== 'object' || Array.isArray(tools)) return '"autopilot.tools" must be an object of tool ids, each true or false';
+  // A custom id may name a tool only another Mac has (its path is in that Mac's local.json).
+  const known = new Set(AUTOPILOT_TOOLS.map((t) => t.id));
+  for (const [id, on] of Object.entries(tools)) {
+    if (!known.has(id) && !CUSTOM_ID.test(id)) return `"autopilot.tools" names "${id}", which is not in the toolbox`;
+    if (typeof on !== 'boolean') return `"autopilot.tools.${id}" must be true or false`;
+  }
+  return null;
+}
 
 export const MAX_CONCEPTS = 3;
 
@@ -42,6 +165,8 @@ export const AUTOPILOT_SHAPES = {
   },
   // One drawing worker: the concept's screens and its spec.
   draw: { screens: [{ id: 'id', html: 'string' }], spec: 'string' },
+  // Make it work (PL-185): the concept as one self-contained working app.
+  app: { html: 'string' },
 };
 
 const words = (text) => new Set(String(text).toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2));
@@ -98,5 +223,34 @@ export function drawProblems(value, screens) {
   return problems;
 }
 
+/**
+ * What a working prototype gets wrong (PL-185): an element of the drawn screens without its data-el in the app, so
+ * the spec would lose it; a file it loads from the network, which the sandbox blocks; or a way out of the app (a link
+ * anywhere but `#`, a link that opens another window, setting `location` or `window.open`). The sandbox blocks top
+ * navigation and popups either way; what it cannot block is the frame following a link to another page inside itself,
+ * which is what this check sends back to the agent (a text check of the reply, not a guarantee).
+ */
+export function appProblems(value, screens) {
+  const problems = [];
+  const have = new Set(elementIds(value.html));
+  const missing = [...new Set(screens.flatMap((s) => elementIds(s.html)))].filter((id) => !have.has(id));
+  if (missing.length) problems.push({ path: 'html', msg: `keep data-el on every element of the drawn screens; missing: ${missing.join(', ')}` });
+  if (/\b(?:src|href)\s*=\s*["']?(?:https?:)?\/\/|url\(\s*["']?(?:https?:)?\/\/|@import/i.test(value.html)) {
+    problems.push({ path: 'html', msg: 'inline everything: the prototype runs offline and loads nothing from the network' });
+  }
+  if (/\bhref\s*=\s*["']?(?!#|javascript:void)[^\s"'>]/i.test(value.html)
+    || /\btarget\s*=\s*["']?_(?:blank|top|parent)/i.test(value.html)
+    || /\b(?:window\.|document\.|top\.|parent\.|self\.)?location(?:\.href)?\s*=(?!=)|\blocation\.(?:assign|replace)\s*\(|\bwindow\.open\s*\(/.test(value.html)) {
+    problems.push({ path: 'html', msg: 'stay inside the app: links only to #, none to other pages or windows, no location changes, no window.open; move between screens in JavaScript' });
+  }
+  return problems;
+}
+
 /** A folder-safe id for a concept name. */
 export const conceptSlug = (name, n) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || `concept-${n}`;
+
+/** Visual design (PL-183): Claude Opus or Gemini Neon at high effort or higher are recommended; nothing is blocked. */
+export const VISUAL_NOTE = 'GPT models are weaker at visual design. Recommended: Claude Opus (high or higher) or Gemini Neon (high or higher).';
+export const recommendedForVisual = (slug) => /opus|neon/i.test(String(slug ?? ''));
+/** Whether a route runs visual design on a GPT model (Codex's own default is one). */
+export const weakAtVisual = (route) => (route?.model ? /gpt/i.test(route.model) : route?.provider === 'codex');

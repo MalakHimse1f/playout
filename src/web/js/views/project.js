@@ -113,7 +113,7 @@ export function mount(root, { project: projectId }, { navigate }) {
     if (problems.length) {
       return clear(aside, h('div.pj-note.card.soft', { attrs: { role: 'status' } }, icon('doc'),
         ...problems.map((text) => h('p', text)),
-        project.absent?.length ? h('div.pj-note-a', h('a.btn.sm', { href: `/p/${encodeURIComponent(project.id)}/settings/about` }, 'Attach the folder')) : null));
+        project.absent?.some((a) => !a.tool) ? h('div.pj-note-a', h('a.btn.sm', { href: `/p/${encodeURIComponent(project.id)}/settings/about` }, 'Attach the folder')) : null));
     }
     const blank = (name, text) => !String(text ?? '').trim() || fileInfo(name).placeholder.test(text);
     const empty = [blank('PROJECT.md', project.projectMd) ? ['product', 'PROJECT.md', 'what the product is'] : null, blank('AGENTS.md', project.teamMd) ? ['team', 'AGENTS.md', 'how your team writes specs'] : null].filter(Boolean);

@@ -9,6 +9,12 @@
 .cx-links { margin-left: auto; display: flex; gap: var(--s4); padding-bottom: 11px; }
 .cx-head { padding: var(--s3) var(--s4); border-bottom: 1px solid var(--hair); display: flex; flex-direction: column; gap: 4px; }
 .cx-pitch { font-size: var(--fs-l); font-weight: 600; letter-spacing: var(--track-tight); }
+.cx-headline { display: flex; align-items: center; gap: var(--s3); }
+.cx-acts { margin-left: auto; display: flex; align-items: center; gap: var(--s2); flex: none; }
+.cx-reload svg { width: 12px; height: 12px; }
+.cx-build:empty { display: none; }
+.cx-build .ap { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px var(--s4); padding: 6px 0 0; }
+.cx-build .ap-done, .cx-build .ap-now { flex-direction: row; flex-wrap: wrap; gap: 6px var(--s4); }
 .cx-meta { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); font-size: var(--fs-s); color: var(--t2); }
 .cx-meta b { color: var(--t3); font-weight: 500; }
 .cx-dir { display: inline-flex; align-items: center; gap: 6px; }
@@ -47,11 +53,21 @@
 .cx-answers p { color: var(--t2); }
 .cx-answers small { color: var(--t3); }
 
+/* PL-184: a change Ask asked for is working on this concept; the elements it names are marked inside the screen. */
+.cx-entry.working { opacity: .45; }
+.cx-tab.working::after { content: "working…"; margin-left: 6px; font-size: var(--fs-xs); color: var(--t3); font-weight: 400; }
+.cx-frame.working .cx-device { outline: 3px dashed var(--t3); outline-offset: 10px; }
+.cx-frame.working figcaption::after { content: "working…"; font-size: 18px; color: var(--t3); }
+.cx-frame.settle .cx-device { animation: cx-settle var(--glide-d) var(--glide); }
+@keyframes cx-settle { from { opacity: .6; transform: scale(.985); } }
+
 @media (max-width: 760px) {
   .cx-body { grid-template: minmax(0, 3fr) minmax(0, 2fr) / minmax(0, 1fr); }
   .cx-stage { border-right: 0; }
   .cx-spec { border-top: 1px solid var(--hair); }
   .cx-bar { flex-wrap: wrap; }
   .cx-links { margin-left: 0; }
+  .cx-headline { flex-wrap: wrap; }
+  .cx-acts { margin-left: 0; flex-wrap: wrap; }
 }
-@media (prefers-reduced-motion: reduce) { .cx-frame { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .cx-frame, .cx-frame.settle .cx-device { animation: none; } }
