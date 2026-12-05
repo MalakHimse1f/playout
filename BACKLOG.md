@@ -31,10 +31,9 @@ Open work on the Playout web app.
 | [PL-052](work/PL-052/) | Decide on a phone | UI refactor | Open |
 | [PL-053](work/PL-053/) | Layout on a phone | UI refactor | Open |
 | [PL-055](work/PL-055/) | Use Playout from an iPhone at home, away and offline | Enhancement | Open |
-| [PL-096](work/PL-096/) | Phone backlog builds have no merge back | Bug | In progress |
 | [PL-099](work/PL-099/) | A refused settings save still writes local folders | Bug | In progress |
 | [PL-100](work/PL-100/) | A desktop settings save drops outside formatting edits | Bug | Open |
-| [PL-101](work/PL-101/) | Read-only checks flag healthy item files | Bug | Open |
+| [PL-101](work/PL-101/) | Read-only checks flag healthy item files | Bug | In progress |
 | [PL-102](work/PL-102/) | Desktop never shows repository backlog rows or their conflicts | Bug | Open |
 | [PL-103](work/PL-103/) | A row folder without item.md stays writable | Bug | Open |
 | [PL-104](work/PL-104/) | Record conflict messages use code wording | Bug | Open |
@@ -87,3 +86,5 @@ Open work on the Playout web app.
 | [PL-151](work/PL-151/) | Work tree cleanup misses some cases | Bug | Open |
 | [PL-152](work/PL-152/) | After a partial merge, Discard, instructions and retries tell the old story | Bug | Open |
 | [PL-153](work/PL-153/) | Transaction recovery can still lose or overwrite edits after a crash | Bug | Open |
+| [PL-154](work/PL-154/) | Phone builds can't be seen or merged from the desktop, and finish as Done regardless | Bug | Open |
+| [PL-155](work/PL-155/) | Project setup can leave local.json without playout.json | Bug | Open |
