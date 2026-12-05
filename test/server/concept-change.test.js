@@ -127,4 +127,28 @@ test('PL-205: a concept whose screens or previous folder is a link out is refuse
   }
 });
 
+test('PL-203: a change is written all-or-nothing: a disk failure partway leaves the concept as it was', async (t) => {
+  const { ctx, dir, id, root, files } = await threeConcepts(t, { draw: bigger });
+  const before = files(1);
+  const write = fs.writeFileSync;
+  t.mock.method(fs, 'writeFileSync', (file, ...rest) => {
+    if (String(file).includes(`${path.sep}spec.md.`)) throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+    return write(file, ...rest);
+  });
+  const result = await changeConcept(ctx, { ...planChange(dir, id, '1', 'make the balance today bigger', null), change: 'x' });
+  t.mock.restoreAll();
+  assert.equal(result.ok, false);
+  assert.match(result.error, /^The change did not apply: ENOSPC.* Runway is as it was\.$/);
+  assert.deepEqual(files(1), before, 'the screen written before the failure did not reach the concept');
+  assert.deepEqual(fs.readdirSync(path.join(root, '1')).sort(), ['concept.json', 'screens', 'spec.md'], 'no previous/, no temp folder left');
+});
 
+test('PL-203: a change whose first reply fixes the page size is sent back, and the fixed reply is written', async (t) => {
+  const fixedSize = { ...bigger, screens: [{ id: 'ledger', html: bigger.screens[0].html.replace('<html>', '<html><style>html, body { width: 402px; height: 874px }</style>') }] };
+  const { ctx, dir, id, agent, files } = await threeConcepts(t, { draw: [fixedSize, bigger] });
+  const result = await changeConcept(ctx, { ...planChange(dir, id, '1', 'make the balance today bigger', null), change: 'x' });
+  assert.equal(result.ok, true, result.error);
+  assert.equal(agent.calls.length, 2);
+  assert.match(agent.calls[1].prompt, /remove width, height from html and body/);
+  assert.doesNotMatch(files(1)['screens/ledger.html'], /402px/);
+});

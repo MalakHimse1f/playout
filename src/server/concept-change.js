@@ -54,21 +54,39 @@ export function planChange(projectDir, featureId, n, change, picked) {
   return { n: Number(n), name: found.concept.name, els: affectedElements(change, ids, picked) };
 }
 
+const PARTS = ['screens', 'spec.md', 'concept.json']; // concept.json last: the new revision shows once the rest is in
+const NEXT = '.next';
+
 /** Writes inside one concept's folder only, through no link (PL-205). Throws a StoreError otherwise. */
 const writerFor = (projectDir, featureId, folder) => (file) => writeTarget(autopilotDir(projectDir, featureId), path.join(folder, file));
-const guard = (at) => { for (const dir of ['screens', 'previous']) at(path.join(dir, '-')); };
+const guard = (at) => { for (const dir of ['screens', 'previous', NEXT]) at(path.join(dir, '-')); };
 
+/**
+ * Writes a change all-or-nothing (PL-203): the new revision is written whole to .next/ inside the concept first, so a
+ * failed write leaves the concept as it was; then each part is swapped in by rename, the part it replaces going to
+ * previous/ for Undo. ponytail: per-part renames, so a crash between two of them leaves a mix that Undo puts back.
+ */
 function writeChange(at, screens, spec, concept) {
   const folder = path.dirname(at('concept.json'));
-  const previous = at('previous');
-  fs.rmSync(previous, { recursive: true, force: true });
-  fs.mkdirSync(previous);
-  for (const name of ['concept.json', 'spec.md', 'screens']) {
-    if (fs.existsSync(path.join(folder, name))) fs.cpSync(path.join(folder, name), at(path.join('previous', name)), { recursive: true });
+  const next = at(NEXT);
+  try {
+    fs.rmSync(next, { recursive: true, force: true });
+    fs.mkdirSync(next);
+    for (const part of PARTS) if (fs.existsSync(path.join(folder, part))) fs.cpSync(path.join(folder, part), at(path.join(NEXT, part)), { recursive: true });
+    for (const [id, html] of screens) writeFileAtomic(at(path.join(NEXT, 'screens', `${id}.html`)), html);
+    writeFileAtomic(at(path.join(NEXT, 'spec.md')), spec);
+    writeJson(at(path.join(NEXT, 'concept.json')), concept);
+  } catch (error) {
+    fs.rmSync(next, { recursive: true, force: true });
+    throw error;
   }
-  for (const [id, html] of screens) writeFileAtomic(at(path.join('screens', `${id}.html`)), html);
-  writeFileAtomic(at('spec.md'), spec);
-  writeJson(at('concept.json'), concept);
+  fs.rmSync(at('previous'), { recursive: true, force: true });
+  fs.mkdirSync(at('previous'));
+  for (const part of PARTS) {
+    if (fs.existsSync(path.join(folder, part))) fs.renameSync(path.join(folder, part), at(path.join('previous', part)));
+    if (fs.existsSync(path.join(next, part))) fs.renameSync(path.join(next, part), at(part));
+  }
+  fs.rmSync(next, { recursive: true, force: true });
 }
 
 /** Runs the change as one agent call. Writes only inside concepts/<n>/, and only when the reply passes the checks. */

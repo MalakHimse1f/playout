@@ -193,6 +193,17 @@ test('a new run that stops or fails before drawing keeps the last run\'s concept
   assert.deepEqual(run.concepts.map((c) => c.name), ['Runway'], 'the last concepts are still there');
 });
 
+test('PL-203: a drawing that fixes the page size or overflow on html or body is sent back to fix', () => {
+  const screens = concept('X', 'y').screens;
+  const fixed = (css) => ({ ...drawing, screens: [{ ...drawing.screens[0], html: drawing.screens[0].html.replace('<html>', `<html><style>${css}</style>`) }, drawing.screens[1]] });
+  const problems = (css) => drawProblems(fixed(css), screens).map((p) => p.msg);
+  assert.match(problems('html { width: 402px; height: 874px }').join(), /^remove width, height from html and body/);
+  assert.match(problems('body.dark { overflow-y: auto }').join(), /^remove overflow-y /);
+  assert.match(drawProblems({ ...drawing, screens: [{ ...drawing.screens[0], html: drawing.screens[0].html.replace('<body>', '<body style="overflow:hidden">') }, drawing.screens[1]] }, screens)[0].msg, /^remove overflow /);
+  for (const fine of ['body { margin: 0; min-height: 100vh; box-sizing: border-box; display: flex }', '.card { width: 120px; overflow: hidden }', '/* body { width: 1px } */']) {
+    assert.deepEqual(problems(fine), [], fine);
+  }
+});
 
 test('PL-205: a screens folder that turns into a link to outside is never drawn into; the outside folder is unchanged', async (t) => {
   const outside = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'pl205-outside-'));
