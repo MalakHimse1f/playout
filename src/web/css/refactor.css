@@ -1,0 +1,20 @@
+/* Refactor UI/UX (PL-196): the short form, the access check card and the research panel on the Brief canvas.
+   The panel reuses autopilot's quiet live list (.ap, autopilot.css). */
+.rf-dlg .dlg { max-width: 520px; }
+.rf-form { display: flex; flex-direction: column; gap: 14px; }
+.rf-form .field small { display: block; margin-top: 4px; color: var(--t2); font-size: var(--fs-xs); line-height: 1.4; }
+.rf-ta { resize: vertical; min-height: 54px; font: inherit; }
+.rf-up { display: flex; align-items: center; gap: 10px; margin-top: 8px; flex-wrap: wrap; }
+.rf-up .btn { display: inline-flex; align-items: center; gap: 6px; }
+.rf-files { font-size: var(--fs-xs); color: var(--t2); overflow-wrap: anywhere; min-width: 0; }
+.rf, .rf-access { width: min(420px, calc(100vw - 32px)); }
+.rf-access { border-style: solid; }
+.rf-access .ap-h, .rf-via { display: flex; align-items: center; gap: 8px; }
+.rf-via { font: 500 var(--fs-2xs)/1.2 var(--mono); color: var(--t2); margin: -4px 0 0; }
+.rf-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--ink); }
+.rf-dot[data-s="on"] { background: var(--ink); }
+.rf-dot[data-s="off"] { border-style: dashed; }
+.rf-said { margin: 0; padding: 8px 10px; border-radius: 6px; background: var(--bg2, rgba(0,0,0,.03)); font: var(--fs-xs)/1.45 var(--mono); color: var(--t1, var(--ink)); white-space: pre-wrap; overflow-wrap: anywhere; }
+.rf-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.rf-acts .btn { display: inline-flex; align-items: center; text-decoration: none; }
+.rf-fine { margin: 0; font-size: var(--fs-xs); line-height: 1.45; color: var(--t3); }
