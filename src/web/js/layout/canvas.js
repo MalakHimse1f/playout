@@ -748,8 +748,8 @@ export function createCanvas({ ctx, prefs, tools = [], onSelect, onPart, onHover
     const box = c.getBoundingClientRect();
     const top = view.top + heads.offsetHeight + 8;
     const below = top + (head?.offsetHeight ?? 0); // a stuck heading covers this much of the view
-    // where the heading sits unstuck: the top of its row, past the row's padding
-    const from = head ? Math.min(row.getBoundingClientRect().top + parseFloat(getComputedStyle(row).paddingTop), box.top) : box.top;
+    // where the heading sits unstuck: the top of its row, past the row's padding and the heading's own top margin
+    const from = head ? Math.min(row.getBoundingClientRect().top + parseFloat(getComputedStyle(row).paddingTop) + parseFloat(getComputedStyle(head).marginTop), box.top) : box.top;
     let dy = 0;
     if (box.top < below || box.bottom > view.bottom - 8) dy = box.top - from <= (view.bottom - top) / 2 ? from - top : box.top - below;
     let dx = 0;
@@ -899,8 +899,8 @@ export function createCanvas({ ctx, prefs, tools = [], onSelect, onPart, onHover
 
   const ro = new ResizeObserver(() => { refit(); onUpdate?.(); }); // a refit moves the frames, so the step re-reads the page in view
   ro.observe(scroll);
-  // a page's heading sticks just under the device heads, however tall they grow
-  const headsRo = new ResizeObserver(() => sheet.style.setProperty('--ly-heads', `${heads.offsetHeight}px`));
+  // a page's heading sticks just under the device heads, however tall they grow, and focus scrolls a frame clear of both
+  const headsRo = new ResizeObserver(() => scroll.style.setProperty('--ly-heads', `${heads.offsetHeight}px`));
   headsRo.observe(heads);
 
   return {

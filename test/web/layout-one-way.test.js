@@ -132,7 +132,11 @@ test('a page heading sticks under the device heads, so a state picker in view al
   const css = fs.readFileSync(new URL('../../src/web/css/layout.css', import.meta.url), 'utf8');
   assert.match(css, /\.ly-rh \{[^}]*position: sticky;[^}]*top: var\(--ly-heads/);
   const canvas = read('layout/canvas.js');
-  assert.match(canvas, /setProperty\('--ly-heads', `\$\{heads\.offsetHeight\}px`\)/, 'the heading sticks just under the device heads');
+  assert.match(canvas, /scroll\.style\.setProperty\('--ly-heads', `\$\{heads\.offsetHeight\}px`\)/, 'the heading sticks just under the device heads');
+  // focus scrolls a frame clear of the device heads and the stuck heading, and comment pins stay under both
+  assert.match(css, /\.ly-scroll \{[^}]*scroll-padding: calc\(var\(--ly-heads, 0px\) \+ \d+px\)/);
+  assert.match(css, /\.ly-cells \{[^}]*isolation: isolate/);
+  assert.match(canvas, /getComputedStyle\(head\)\.marginTop/, 'the unstuck heading includes its own top margin');
   // bringing a frame into view keeps it clear of a stuck heading
   assert.match(canvas, /const below = top \+ \(head\?\.offsetHeight \?\? 0\)/);
 });

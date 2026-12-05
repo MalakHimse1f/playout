@@ -76,7 +76,8 @@
 .ly-zb:hover, .ly-pct:hover { background: var(--paper); color: var(--ink); }
 .ly-zb:active, .ly-pct:active { transform: scale(.92); }
 .ly-zb:disabled { opacity: .3; pointer-events: none; }
-.ly-scroll { position: relative; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; touch-action: pan-x pan-y; cursor: grab; scroll-padding: 96px 24px 24px; }
+.ly-scroll { position: relative; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; touch-action: pan-x pan-y; cursor: grab; scroll-padding: calc(var(--ly-heads, 0px) + 88px) 24px 24px; }
+/* ponytail: 88px covers a stuck page heading with its name and a one-line state picker; a picker that wraps can still cover a focused frame's top */
 .ly-scroll.panning, .ly-scroll.panning * { cursor: grabbing !important; user-select: none; }
 .ly-sheet { position: relative; width: max(100%, var(--ly-width, 100%)); padding-bottom: 40px; }
 /* the devices on show, each with its pose: they stay at the top while the pages scroll under them */
@@ -120,7 +121,8 @@
 .ly-sub { position: sticky; left: 0; display: flex; align-items: baseline; gap: 10px; width: max-content; max-width: 100cqw; margin: 14px 0 10px; padding: 0 var(--ly-pad); font-size: var(--fs-s); }
 .ly-sub:first-of-type { margin-top: 0; }
 .ly-sub code { font: 400 var(--fs-2xs) var(--mono); color: var(--t3); overflow-wrap: anywhere; }
-.ly-cells { display: grid; grid-template-columns: var(--ly-cols); justify-content: center; align-items: start; column-gap: var(--ly-gap); padding: 0 var(--ly-pad); }
+/* its own layer, so comment pins never paint over the stuck page heading or the device heads */
+.ly-cells { isolation: isolate; display: grid; grid-template-columns: var(--ly-cols); justify-content: center; align-items: start; column-gap: var(--ly-gap); padding: 0 var(--ly-pad); }
 /* the selected frame sits on a quiet fill, which reaches into the gap so nothing moves */
 .ly-cell { display: flex; flex-direction: column; align-items: center; min-width: 0; padding: 12px; margin: -12px; border-radius: var(--r-xl); cursor: pointer; outline: none; transition: background .3s var(--soft); }
 .ly-cell.on { background: color-mix(in srgb, var(--ink) 6%, transparent); }
