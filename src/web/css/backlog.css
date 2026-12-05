@@ -352,6 +352,8 @@
 .bl-thread p { margin-top: 3px; line-height: 1.45; overflow-wrap: anywhere; white-space: pre-wrap; }
 .bl-reply-box { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; margin-top: 10px; }
 .bl-reply { width: 100%; min-height: 54px; font-size: var(--fs-s); background: var(--paper); }
+.bl-qsec .closed-reply { margin-top: 10px; }
+.bl-qsec .closed-reply .ta { font-size: var(--fs-s); background: var(--paper); }
 .bl-backs { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; margin-top: 12px; font-size: 12px; }
 .bl-backs dt { color: var(--t2); }
 .bl-backs dd { margin: 0; text-align: right; overflow-wrap: anywhere; }

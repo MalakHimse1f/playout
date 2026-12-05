@@ -15,7 +15,7 @@ import { countWords, roundsBlock, sendAll, verdictRow } from './verdicts.js';
 import { gapSection } from './gap.js';
 import { historySection, lineReports, reportSection, reportSummary } from './reports.js';
 import { outsideSection } from './handoff.js';
-import { replyComposer } from '../reply.js';
+import { closedReply, replyComposer } from '../reply.js';
 
 const sec = (d, ...children) => h('div.sec', { style: { '--d': d } }, ...children);
 const bullets = (items, cls = 'bl-ul') => h(`ul.${cls}`, items.map((t) => h('li', t)));
@@ -202,6 +202,20 @@ function question(item, model, ctx) {
     ] : h('p.bl-qby', 'No open thread holds this question.'));
 }
 
+/** The question closed while a reply was being written: the thread takes no more replies, the draft stays copyable. */
+export function closedQuestion(item, ctx) {
+  const comment = ctx.s.view.record.comments.filter((c) => c.on.kind === 'order' && c.on.ref === item.id && c.kind === 'question' && c.state !== 'open').at(-1);
+  const unsent = comment ? closedReply(ctx, comment.id) : null;
+  if (!unsent) return null;
+  const backers = [...new Set(Object.values(comment.backedBy ?? {}).filter(Boolean))].join(' and ');
+  const how = comment.state === 'settled' ? `${backers || 'Product and engineering'} settled it`
+    : comment.state === 'withdrawn' ? `${comment.closed?.by ?? comment.author} withdrew it` : 'It no longer applies';
+  return h('div.sec.bl-qsec', { style: { '--d': 1 } }, h('h4', 'The question'),
+    prose(comment.text, 'bl-qtext'),
+    h('p.bl-qby', `${how}, so it takes no more replies. `, h('button.lk', { type: 'button', onclick: () => ctx.openThread(comment.id) }, 'Open it')),
+    unsent);
+}
+
 function lastBuild(item, ctx) {
   const reports = buildsFor(ctx.files.builds, item.id);
   const runs = (ctx.s.view.record.runs ?? []).filter((r) => ['build', 'fix'].includes(r.stage) && /^orders: /.test(r.note ?? '') && r.note.slice(8).split(', ').includes(item.id));
@@ -317,7 +331,7 @@ export function orderPane(item, model, ctx) {
   return [
     sec(0, h('div.sec-k', h('span', `Work order ${item.key}`), h('span.bl-stag', glyph(item.state), STATES[item.state].name)),
       h('h3', item.order.title), h('p', item.order.goal), h('p.bl-slug', h('code', item.id), ` · ${amount(settings, item.order.est)}`)),
-    item.question && record.orders[item.id]?.kind !== 'engineering' ? question(item, model, ctx) : null,
+    record.orders[item.id]?.kind === 'engineering' ? null : item.question ? question(item, model, ctx) : closedQuestion(item, ctx),
     item.comments.length ? sec(1, h('h4', item.comments.length > 1 ? 'Open comments' : 'Open comment'),
       item.comments.map((c) => h('div.bl-cm', h('p', c.text), h('p.bl-after', `${c.author} on ${aboutWords(record, c)} `, h('button.lk', { type: 'button', onclick: () => ctx.openThread(c.id) }, 'Open the thread')))),
       h('p.bl-after', h('button.lk', { type: 'button', onclick: () => ctx.go('spec') }, 'Read it in the spec'))) : null,
