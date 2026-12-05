@@ -113,3 +113,20 @@ test('a review redraw writes no order the person never exported (PL-064)', async
   assert.deepEqual(fs.readdirSync(orders).sort(), ['form.md', 'history.md']);
   assert.match(order(feature, 'history'), /drawing missing/);
 });
+
+test('a review whose orders cannot be written again saves its results and says so (PL-115)', async (t) => {
+  const feature = await makeFeature(t, { over: { review: { agent: false, rounds: 0 } } });
+  assert.equal((await runPipeline(feature.ctx, { auto: true })).ok, true);
+  const orders = path.join(folders(feature.ctx).out, 'orders');
+  historyFails(feature, () => true); // the history order changes, so it is written again
+  const review = path.join(folders(feature.ctx).local, 'review.json');
+  fs.rmSync(review, { force: true });
+  fs.chmodSync(orders, 0o555);
+  try {
+    await runChecks(feature.open());
+  } finally {
+    fs.chmodSync(orders, 0o755); // before the fixture is removed
+  }
+  assert.ok(fs.existsSync(review), 'the results are saved');
+  assert.ok(feature.events.some((e) => e.type === 'note' && /orders were not written again: /.test(e.text)));
+});

@@ -243,8 +243,15 @@ async function measure(ctx) {
   stopIfAsked(ctx, 'review');
   if (layout) ctx.onEvent?.({ type: 'status', stage: 'review', text: 'comparing the parts and screens with the wireframes', step: 'compare' });
   const pictures = layout ? await drawPictures(ctx, { compare: true }) : null;
-  // The exported orders link only the drawings there are: written again for what this redraw changed.
-  if (layout) writeOrders(ctx, await useCore(ctx), { existing: true });
+  // The exported orders link only the drawings there are: written again for what this redraw changed. A failed
+  // write is a note, as in an export, and the review goes on (PL-115).
+  if (layout) {
+    try {
+      writeOrders(ctx, await useCore(ctx), { existing: true });
+    } catch (error) {
+      emit(ctx, 'note', 'export', `orders were not written again: ${error.message}`);
+    }
+  }
   return {
     checks,
     ...(uncovered.length ? { uncovered } : {}),
