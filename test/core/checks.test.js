@@ -60,6 +60,14 @@ breaks('ground', 'every kit entry is kept', (o) => { o.catalog = o.catalog.filte
 breaks('ground', 'one catalog line per node', (o) => { o.catalog[1].node = o.catalog[0].node; }, /used twice/);
 breaks('ground', 'convention ids are unique', (o) => { o.conventions[1].id = o.conventions[0].id; }, /used twice/);
 breaks('ground', 'no em dashes', (o) => { o.footing_line = 'Nothing read — assumed.'; }, /em dash/);
+breaks('ground', 'no en dashes', (o) => { o.footing_line = 'Read 2–4 files.'; }, /footing_line: uses an en dash/);
+
+test('quoted refs and evidence keep their dashes: only the agent’s own words are checked', () => {
+  const ctx = context();
+  const ground = structuredClone(ctx.record.stage.ground);
+  ground.stack[0].ref = 'Package.swift — lines 2–4';
+  assert.deepEqual(checkStage('ground', ground, ctx), []);
+});
 
 breaks('research', 'recall mode only assumes', (o) => { o.findings[0].footing = 'read'; o.findings[0].sources = [{ title: 'a' }]; }, /recall mode/);
 breaks('research', 'recall mode only assumes what is settled, too', (o) => { o.settled[0].footing = 'stated'; }, /settled\[0\]\.footing: nothing was read in recall mode/);
