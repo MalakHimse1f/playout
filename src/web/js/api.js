@@ -159,7 +159,8 @@ export const api = {
   /** Where a build would put its work: { git, branch, head: { sha, subject }, dirty, problem }. */
   buildRepo: (p, f) => get(`${F(p, f)}/build/repo`),
   workTree: (p, f) => get(`${F(p, f)}/build/work-tree`),
-  mergeBuild: (p, f) => post(`${F(p, f)}/build/merge`, { confirm: true }),
+  /** `seen`: the work tree as the owner saw it, when it changed since the review and they confirmed those changes. */
+  mergeBuild: (p, f, seen) => post(`${F(p, f)}/build/merge`, { confirm: true, ...(seen ? { seen } : {}) }),
   review: (p, f, body = {}) => post(`${F(p, f)}/review`, body),
   exportFeature: (p, f) => post(`${F(p, f)}/export`, {}),
   /** A file of the feature folder: out/…, shots/…, compare/… */

@@ -1791,7 +1791,7 @@ function createApp({ share, deps }) {
       const { dir, f, project, record } = about(request);
       const space = readSpace(dir, f);
       const state = verdictState(record);
-      return { workTree: space ? spaceView(project, space, record.title) : null, ready: state.finished, why: state.finished ? null : state.label };
+      return { workTree: space ? spaceView(project, space, record.title, { ready: state.finished }) : null, ready: state.finished, why: state.finished ? null : state.label };
     },
 
     /** Merges the feature's work tree back, once the review found it matches the spec and the owner confirmed. */
@@ -1803,7 +1803,7 @@ function createApp({ share, deps }) {
       const state = verdictState(record);
       if (!state.finished) throw conflict(`It is not ready to merge: ${state.label}.`);
       try {
-        return await mergeSpace(project, dir, f);
+        return await mergeSpace(project, dir, f, { seen: typeof request.body.seen === 'string' ? request.body.seen : null });
       } catch (error) {
         throw error.status === 409 ? conflict(error.message) : error;
       }

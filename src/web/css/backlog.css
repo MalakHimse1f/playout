@@ -746,3 +746,5 @@ a.bl-shot:hover .bl-shot-i { transform: translateY(-3px); box-shadow: var(--sh-l
 /* PL-047: the merge confirmation */
 .mg-b { display: flex; flex-direction: column; gap: 12px; }
 .mg-b p { margin: 0; }
+.mg-later > div { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.mg-later .bl-ul { margin: 0; }
