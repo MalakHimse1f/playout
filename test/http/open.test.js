@@ -43,6 +43,17 @@ test('the habit-tracker sample serves as shipped and leaves its files unchanged'
   assert.equal(git('status', '--porcelain', '--untracked-files=all'), '');
 });
 
+test('a project whose file is gone says how to set it up from the web page, not the command line', async (t) => {
+  const { dir } = await makeFeature(t);
+  const server = await serve(t, { projectDir: dir });
+  const [project] = (await call(server, 'GET', '/api/projects')).json;
+  fs.rmSync(path.join(dir, '.playout', 'playout.json'));
+  const { status, json } = await call(server, 'GET', `/api/projects/${project.id}`);
+  assert.equal(status, 409);
+  assert.match(json.error, /New project/);
+  assert.doesNotMatch(json.error, /playout init/);
+});
+
 test('a folder without a project says where it looked for the project file', async (t) => {
   const dir = tempDir(t);
   await assert.rejects(serve(t, { projectDir: dir }), (error) => error.message.includes(path.join(dir, '.playout', 'playout.json')));

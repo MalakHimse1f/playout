@@ -272,7 +272,8 @@ export async function main(argv) {
     return result.ok ? 0 : 1;
   } catch (error) {
     const usage = error instanceof UsageError || error.code?.startsWith('ERR_PARSE_ARGS');
-    process.stderr.write(`playout: ${error.message}\n${usage ? `\n${fullUsage}\n` : ''}`);
+    const hint = error.noProject ? ` Run: playout init "${error.noProject}"` : '';
+    process.stderr.write(`playout: ${error.message}${hint}\n${usage ? `\n${fullUsage}\n` : ''}`);
     return usage ? 2 : 1;
   } finally {
     process.removeListener('SIGINT', onInterrupt);

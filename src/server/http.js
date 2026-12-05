@@ -140,7 +140,8 @@ function projectOf(dir) {
   try {
     return readProject(dir);
   } catch (error) {
-    throw conflict(`That project cannot be read: ${error.message}`);
+    const hint = error.noProject ? ' To set it up again, choose New project on the home page and add this folder.' : '';
+    throw conflict(`That project cannot be read: ${error.message}${hint}`);
   }
 }
 
