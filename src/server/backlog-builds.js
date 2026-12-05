@@ -62,7 +62,7 @@ function deviceOf(req) {
   return { address: req.address ?? null, name };
 }
 
-const keyOf = (req) => {
+export const keyOf = (req) => {
   const header = req.req.headers['x-playout-key'];
   return typeof header === 'string' && header ? header : req.query?.get('key') ?? undefined;
 };
