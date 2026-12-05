@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { planOrders } from '../core/record.js';
 import { itemState, renderHandoff, renderScenarioHandoff } from '../core/handoff.js';
 import { exportOutputs } from './pipeline.js';
+import { drawnFiles } from './review.js';
 import { featureReports } from './reports.js';
 import { foldersFound, historicalFile, readJson } from './store.js';
 import { registerHttpPackage, unregisterHttpPackage } from './http.js';
@@ -73,7 +74,7 @@ async function handoff(req, helpers) {
     running,
     reports: featureReports(dir, record).filter((r) => r.order === order.id && !r.outcome && !r.error),
   });
-  return { text: renderHandoff(record, project.settings, order.id, { state, where }), state: state.state, ...(problem ? { problem } : {}) };
+  return { text: renderHandoff(record, project.settings, order.id, { state, where, drawn: drawnFiles(ctx) }), state: state.state, ...(problem ? { problem } : {}) };
 }
 
 export const handoffHttpPackage = {

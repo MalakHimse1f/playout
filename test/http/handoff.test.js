@@ -8,7 +8,7 @@ import { main } from '../../src/server/cli.js';
 import { handoffHttpPackage } from '../../src/server/handoff.js';
 import { readRecord } from '../../src/server/store.js';
 import { readUpdates, registerUpdateHook, registerUpdatesServer, takeUpdates, unregisterUpdateHook, unregisterUpdatesServer, updatesDir, updatesHttpPackage } from '../../src/server/updates.js';
-import { VISITOR_ADDRESS, call, join, world } from './helpers.test.js';
+import { VISITOR_ADDRESS, call, join, layout, world } from './helpers.test.js';
 
 const packages = [handoffHttpPackage, updatesHttpPackage];
 const post = (server, url, body, more = {}) => call(server, 'POST', url, { body, ...more });
@@ -44,6 +44,35 @@ ${goal}`), 'the file is the order as it is now');
   assert.match(s.json.text, /^# Scenario: /);
   assert.equal((await post(server, `${base}/handoff`, { order: 'nothing' })).status, 404);
   assert.equal((await post(server, `${base}/handoff`, {})).status, 400);
+});
+
+test('a drawing that did not render is named missing in the exported order and the copied text, until an export draws it', async (t) => {
+  // The history order goes from New habit (Before) to History (After). New habit fails to render.
+  const flows = [{ from: 'habit-form', action: 'Save the habit', to: 'history', scenario: 'history' }];
+  const { server, base, dir, f, sheets } = await world(t, { ready: true, script: { layout: { ...layout, flows } }, deps: { packages } });
+  const out = path.join(dir, '.playout', 'features', f, 'out');
+  const draw = sheets.renderWires;
+  sheets.renderWires = async (shape, opts) => (await draw(shape, opts)).map((d) => {
+    if (d.screen !== 'habit-form') return d;
+    fs.rmSync(d.file);
+    return { ...d, ok: false, error: 'the browser closed' };
+  });
+  fs.rmSync(path.join(out, '..', 'wires.key'), { force: true }); // what was drawn before no longer counts
+
+  const copied = await post(server, `${base}/handoff`, { order: 'history' });
+  assert.equal(copied.status, 200, copied.text);
+  const order = fs.readFileSync(path.join(out, 'orders', 'history.md'), 'utf8');
+  assert.match(order, /Before drawing missing for New habit, it did not render\. After History \(`\.\.\/wires\/history__iphone__portrait\.png`\)/);
+  assert.ok(fs.existsSync(path.join(out, 'wires', 'history__iphone__portrait.png')), 'the drawing it links opens');
+  assert.doesNotMatch(order, /habit-form__iphone__portrait\.png/);
+  assert.match(copied.json.text, /The drawings it names: .+ \(some did not render, and the work order says which\)/);
+
+  sheets.renderWires = draw;
+  const again = await post(server, `${base}/handoff`, { order: 'history' });
+  const fixed = fs.readFileSync(path.join(out, 'orders', 'history.md'), 'utf8');
+  assert.match(fixed, /Before New habit \(`\.\.\/wires\/habit-form__iphone__portrait\.png`\)\. After History/);
+  assert.ok(fs.existsSync(path.join(out, 'wires', 'habit-form__iphone__portrait.png')));
+  assert.doesNotMatch(`${fixed}${again.json.text}`, /did not render/);
 });
 
 test('a visitor copies the order inside the text, with no path of this machine', async (t) => {

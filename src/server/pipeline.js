@@ -11,7 +11,7 @@ import { featureTargetStates } from '../core/targets.js';
 import { effectiveSteps } from '../core/record.js';
 import { modeFor, singleAutoStop } from '../core/single-slice.js';
 import { kitMetadata, kitReference, projectKitPins, resolveKit } from './component-kits.js';
-import { drawPictures, folders, wiresKey, writeScreensManifest } from './review.js';
+import { drawnFiles, drawPictures, folders, wiresKey, writeScreensManifest } from './review.js';
 import { readSpecKit } from './prompt.js';
 import { restoreSpecKit, runSpecKit } from './speckit.js';
 import { RECORD_STAGES, actor, emit, openContext, routeFor, runStage, update, useCore } from './stage.js';
@@ -295,12 +295,40 @@ export async function rebuildOutputs(dir, deps) {
     if (tracked.length && !fs.existsSync(path.join(folders(ctx).feature, 'wires.key'))) {
       fs.rmSync(wires, { recursive: true, force: true });
       for (const [rel, bytes] of tracked) writeFileAtomic(path.join(out, rel), bytes);
+      writeOrders(ctx, await useCore(ctx)); // they link the pictures that are back
     }
     restoreSpecKit(ctx);
     const after = filesUnder(out);
     if (after.size !== before.size || [...after].some(([rel, bytes]) => !before.get(rel)?.equals(bytes))) rebuilt.push(id);
   }
   return rebuilt;
+}
+
+/** Writes the work orders into out/orders/, each linking only the drawings the wires folder has. */
+function writeOrders(ctx, core) {
+  const { project } = ctx;
+  const record = { ...ctx.record, kitWork: kitMetadata(resolveKit(project, ctx.record)) };
+  if (!record.stage.plan) return;
+  const file = (name) => path.join(folders(ctx).out, name);
+  // Playout owns only the order files it wrote, by name and bytes, as its manifest on this Mac says. One that
+  // left the plan is removed if it is still as written; anything else in orders/ (a saved snapshot, a note, an
+  // order edited by hand, a file a clone brought) is kept.
+  const manifest = path.join(localFeatureDir(ctx.projectDir, ctx.featureId), 'out', 'generated.json');
+  const owned = readJson(manifest, {}) ?? {};
+  const ids = new Set(record.stage.plan.orders.map((order) => `orders/${order.id}.md`));
+  for (const [rel, sha] of Object.entries(owned)) {
+    if (ids.has(rel)) continue;
+    const bytes = fs.existsSync(file(rel)) ? fs.readFileSync(file(rel)) : null;
+    if (bytes && digest(bytes) === sha) fs.rmSync(file(rel));
+    delete owned[rel];
+  }
+  const drawn = drawnFiles(ctx);
+  for (const order of record.stage.plan.orders) {
+    const text = core.renderOrder(record, project.settings, order.id, { drawn });
+    writeFileAtomic(file(`orders/${order.id}.md`), text);
+    owned[`orders/${order.id}.md`] = digest(text);
+  }
+  writeJson(manifest, owned);
 }
 
 /** Renders everything the record allows so far into the feature's out/ folder. Returns that folder. */
@@ -327,27 +355,7 @@ export async function exportOutputs(ctx, { pictures = true } = {}) {
     writeFileAtomic(file('slice.feature'), core.renderFeature(record, project.settings));
     if (!conceptOf(record)) writeFileAtomic(file('brief.md'), core.renderBrief(record, project.settings));
   }
-  if (record.stage.plan) {
-    writeJson(file('backlog.json'), core.renderBacklog(record, project.settings));
-    // Playout owns only the order files it wrote, by name and bytes, as its manifest on this Mac says. One that
-    // left the plan is removed if it is still as written; anything else in orders/ (a saved snapshot, a note, an
-    // order edited by hand, a file a clone brought) is kept.
-    const manifest = kept('generated.json');
-    const owned = readJson(manifest, {}) ?? {};
-    const ids = new Set(record.stage.plan.orders.map((order) => `orders/${order.id}.md`));
-    for (const [rel, sha] of Object.entries(owned)) {
-      if (ids.has(rel)) continue;
-      const bytes = fs.existsSync(file(rel)) ? fs.readFileSync(file(rel)) : null;
-      if (bytes && digest(bytes) === sha) fs.rmSync(file(rel));
-      delete owned[rel];
-    }
-    for (const order of record.stage.plan.orders) {
-      const text = core.renderOrder(record, project.settings, order.id);
-      writeFileAtomic(file(`orders/${order.id}.md`), text);
-      owned[`orders/${order.id}.md`] = digest(text);
-    }
-    writeJson(manifest, owned);
-  }
+  if (record.stage.plan) writeJson(file('backlog.json'), core.renderBacklog(record, project.settings));
   if (prototype) writeFileAtomic(prototypeFile, prototype);
   if (concept && !prototype) fs.rmSync(file('screens.json'), { force: true });
   // screens.json comes from the record alone: written also when pictures are not drawn (a rebuild, no browser).
@@ -361,6 +369,8 @@ export async function exportOutputs(ctx, { pictures = true } = {}) {
       if ((await drawPictures(ctx))?.ok) writeFileAtomic(drawn, drawnKey(ctx));
     }
   }
+  // After the pictures: an order links only the drawings this export has.
+  writeOrders(ctx, core);
   for (const hook of EXPORT_HOOKS.values()) {
     await hook({ ctx, core, record, project, out, writeFileAtomic, writeJson });
   }
