@@ -148,6 +148,23 @@ test('a feature decision linked to a D-NN the file answers says so, opens it, an
   assert.match(confirm, /\{ label: 'Cancel' \}/);
 });
 
+// PL-109: a decision is linked by hand to an Open, unlinked D-NN of the feature's own item, and unlinked.
+test('a decision card offers a link to an Open backlog question of the feature\'s item, and an Unlink once linked', () => {
+  const read = (rel) => fs.readFileSync(new URL(`../../src/web/js/${rel}`, import.meta.url), 'utf8');
+  const decide = read('steps/decide.js');
+  const note = /function linkNote\(d\) \{([\s\S]*?)\n    \}/.exec(decide)?.[1] ?? '';
+  assert.match(note, /if \(d\?\.link \|\| !linkable\(\)\.length\) return null;/, 'offered only to an unlinked decision, when there is a question to link');
+  assert.match(note, /'Link to a backlog question'/);
+  assert.match(note, /onclick: \(\) => unlink\(d\) \}, 'Unlink'/);
+  assert.match(note, /no option here/, 'letters the link cannot map are said before an answer');
+  const linkable = /const linkable = \(\) => \{([\s\S]*?)\n    \};/.exec(decide)?.[1] ?? '';
+  assert.match(linkable, /item\.repo === t\.repo && item\.id === t\.item && d\.outcome === 'open' && d\.authority === 'backlog' && !d\.conflict && !d\.links\?\.length/);
+  assert.match(decide, /await actions\.linkDecision\(d\.id, picked\); linked\.refresh\(\); return true;/, 'a refusal stays in the chooser');
+  assert.match(decide, /await actions\.linkDecision\(d\.id, null\);/);
+  assert.match(read('state.js'), /api\.linkDecision\(p, f, decisionId, \{ base: state\.feature\?\.revision, decision: file \}\)/, 'from the revision on screen');
+  assert.match(read('api.js'), /linkDecision: \(p, f, d, body\) => put\(`\$\{F\(p, f\)\}\/decisions\/\$\{enc\(d\)\}\/link`, body\)/);
+});
+
 // PL-105: an Open D-NN of a linked item marks Decide as needing the person, read from the backlogs the store holds.
 test('Decide shows as needing the person while a linked D-NN is Open', { skip }, async (t) => {
   const dir = tempDir(t);

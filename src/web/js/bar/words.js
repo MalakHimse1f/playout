@@ -37,7 +37,8 @@ export function logWords(line, record, settings = {}) {
 
   const words = {
     new: () => 'Started the feature',
-    stage: () => `Wrote ${STAGE_WORDS[args.stage] ?? args.stage}`,
+    stage: () => `Wrote ${STAGE_WORDS[args.stage] ?? args.stage}${args.linked?.length ? `, linking ${args.linked.map((l) => `${quote(title(l.decision))} to ${l.file}`).join(' and ')}` : ''}`,
+    'link-decision': () => (args.link ? `Linked ${quote(title(args.decision))} to ${args.link.item} ${args.link.decision}` : `Unlinked ${quote(title(args.decision))} from its backlog question`),
     run: () => `${args.ok === false ? 'A run failed at' : 'Ran'} ${RUN_WORDS[args.stage] ?? args.stage}`,
     'confirm-fact': () => `${line.seat === 'agent' ? 'Assumed' : 'Confirmed'} ${answer()}${undone}`,
     'ask-fact': () => `Asked engineering to price ${answer()}${undone}`,

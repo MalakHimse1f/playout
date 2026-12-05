@@ -343,11 +343,46 @@ export default {
     const linkKey = (l) => `${l.repo}|${l.item}|${l.decision}`;
     function linkNote(d) {
       const l = backlogLink(d);
-      if (!l) return null;
+      if (!l) {
+        if (d?.link || !linkable().length) return null;
+        return h('p.dc-prop.dc-linkp', h('button.btn.sm.quiet', { type: 'button', onclick: () => linkTo(d) }, icon('rules'), 'Link to a backlog question'));
+      }
       const file = linked.get(linkKey(l))?.d;
+      // Letters the link maps to no option: an answer with one leaves this decision open (the file's conflict says so).
+      const unmapped = (file?.options ?? []).filter((o) => !l.options?.[o.letter]).map((o) => o.letter);
       return h('p.dc-prop.dc-linkp', icon('rules'),
-        h('span', h('b', `Linked to ${l.item} ${l.decision}. `), file?.conflict ? `Conflict: ${file.conflict}.` : 'It is answered there, in its decision file. Choosing here too creates a conflict.'),
-        h('button.btn.sm', { type: 'button', onclick: () => openLinked(linkKey(l)) }, `Open ${l.item} ${l.decision}`));
+        h('span', h('b', `Linked to ${l.item} ${l.decision}. `), file?.conflict ? `Conflict: ${file.conflict}.` : 'It is answered there, in its decision file. Choosing here too creates a conflict.',
+          unmapped.length && !file?.conflict ? ` ${unmapped.length > 1 ? 'Letters' : 'Letter'} ${unmapped.join(', ')} ${unmapped.length > 1 ? 'map' : 'maps'} no option here.` : ''),
+        h('button.btn.sm', { type: 'button', onclick: () => openLinked(linkKey(l)) }, `Open ${l.item} ${l.decision}`),
+        h('button.btn.sm.quiet', { type: 'button', onclick: () => unlink(d) }, 'Unlink'));
+    }
+    // By hand (PL-109): the Open D-NN files of the feature's own item that no decision links yet.
+    const linkable = () => {
+      const t = record().link;
+      return t ? linked.list().filter(({ item, d }) => item.repo === t.repo && item.id === t.item && d.outcome === 'open' && d.authority === 'backlog' && !d.conflict && !d.links?.length) : [];
+    };
+    async function linkTo(d) {
+      const choices = linkable();
+      let picked = choices[0]?.d.id;
+      const pick = h('div.dc-lopts.dc-linkpick', { attrs: { role: 'radiogroup', 'aria-label': 'Open backlog questions' } });
+      const draw = () => clear(pick, choices.map(({ item, d: f }) => h(`button.dc-lopt${f.id === picked ? '.on' : ''}`, {
+        type: 'button', attrs: { role: 'radio', 'aria-checked': String(f.id === picked) }, onclick: () => { picked = f.id; draw(); },
+      }, h('b', `${item.id} ${f.id}`), h('span', f.title || f.question))));
+      draw();
+      await dialog({
+        title: 'Link to a backlog question',
+        sub: `“${d.title}” is then answered in that question’s decision file, and Playout keeps no second copy. Its letters map to this decision’s options by name.`,
+        body: pick,
+        actions: [{ label: 'Cancel' }, { label: 'Link', primary: true, on: async () => { await actions.linkDecision(d.id, picked); linked.refresh(); return true; } }],
+      });
+    }
+    async function unlink(d) {
+      try {
+        await actions.linkDecision(d.id, null);
+        linked.refresh();
+      } catch (error) {
+        toast(error.message, { quiet: true });
+      }
     }
     async function confirmLinked(d) {
       const l = backlogLink(d);

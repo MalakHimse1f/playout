@@ -617,6 +617,39 @@ export function decisionAuthority(decision, links = []) {
   return { authority, writable: !conflict && authority === 'backlog' && decision.outcome === 'open', conflict, option };
 }
 
+// Words compared without case, punctuation or spacing: "Weekly first?" is "weekly first".
+const plain = (text) => String(text ?? '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+/**
+ * The one D-NN file a drafted feature decision asks again (PL-109), or null. `files` are the linked item's parsed
+ * decisions that can take a link. First an explicit reference in the decision's words ("D-02", or "SS-040 D-02" for
+ * this `item`): one named file, or none when it names two or a file not in `files`. Without one, the same question:
+ * the decision's title equal to one file's title or question once case and punctuation go. Two candidates are none:
+ * a link is never guessed.
+ */
+export function askedAgain(decision, item, files) {
+  const words = [decision.title, decision.given, decision.when, decision.why, decision.reason].filter((w) => typeof w === 'string').join('\n');
+  const named = new Set();
+  for (const m of words.matchAll(/(?:\b(?!D-\d)([A-Z][A-Z0-9]*-\d+)\s+)?\b(D-\d{2,})\b/g)) if (!m[1] || m[1] === item) named.add(m[2]);
+  if (named.size) return named.size === 1 ? files.find((f) => f.id === [...named][0]) ?? null : null;
+  const title = plain(decision.title);
+  const same = title ? files.filter((f) => plain(f.title) === title || plain(f.question) === title) : [];
+  return same.length === 1 ? same[0] : null;
+}
+
+/**
+ * A link's map of a D-NN file's letters to a feature decision's option ids (section 7): a letter maps to the one
+ * option whose name is the file option's whole text or its label before the first period, and no option is mapped
+ * twice. A letter that matches no option, or more than one, is left out: an answer with it shows the "maps no
+ * option" conflict instead of a guessed option.
+ */
+export function letterMap(fileOptions, options) {
+  const label = (text) => plain(String(text).split(/\.(?:\s|$)/)[0]);
+  const hits = fileOptions.map((f) => [f.letter, options.filter((o) => plain(o.name) && [plain(f.text), label(f.text)].includes(plain(o.name)))]);
+  const single = hits.filter(([, os]) => os.length === 1);
+  return Object.fromEntries(single.filter(([, [o]]) => single.filter(([, [x]]) => x.id === o.id).length === 1).map(([letter, [o]]) => [letter, o.id]));
+}
+
 /**
  * An item's older inline questions (section 3): each `Decision needed: <question>` line of its item.md. Shown as
  * open questions with no options, read only: a client never invents options for them or answers them.

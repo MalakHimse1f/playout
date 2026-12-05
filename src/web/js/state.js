@@ -656,6 +656,19 @@ export const actions = {
   },
 
   /**
+   * Links a drafted decision to an Open D-NN of the feature's linked item (`file`), or unlinks it (null), from the
+   * revision on screen (PL-109). A refusal is thrown, for the caller to show where it happened.
+   */
+  async linkDecision(decisionId, file) {
+    const scope = observedFeature();
+    const { project: p, feature: f } = scope;
+    if (!p || !f) return null;
+    const reply = await api.linkDecision(p, f, decisionId, { base: state.feature?.revision, decision: file });
+    await showSavedRecord(scope, reply);
+    return reply.record;
+  },
+
+  /**
    * Applies one record operation with the observed revision (`base`: record.json's bytes as last read) and
    * idempotency (`requestId`).
    * Pass base: null for a change that can apply to the latest record. On 409, refreshes and returns null.
