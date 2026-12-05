@@ -16,8 +16,7 @@ Open work on the Playout web app.
 | ID | Title | Type | Status |
 | --- | --- | --- | --- |
 | [PL-024](work/PL-024/) | Start the next slice after sign-off | Enhancement | In progress |
-| [PL-026](work/PL-026/) | Compare alternative arrangements in Layout | Enhancement | In progress |
-| [PL-027](work/PL-027/) | Offer deeper estimates based on repository evidence | Enhancement | Open |
+| [PL-027](work/PL-027/) | Offer deeper estimates based on repository evidence | Enhancement | In progress |
 | [PL-028](work/PL-028/) | Fill in Outcomes from tracker and source-control evidence | Enhancement | Open |
 | [PL-029](work/PL-029/) | Decide how build checks apply to multiple code folders | Enhancement | Open |
 | [PL-030](work/PL-030/) | Decide where multi-folder profile exports belong | Enhancement | Open |
