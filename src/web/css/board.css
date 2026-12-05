@@ -11,14 +11,14 @@
 .rb-board { position: relative; }
 
 /* A group: a loose dashed frame with the app's name and where its screens came from. "Yours" is drawn in ink. */
-.rb-group { position: absolute; border: 1.5px dashed var(--bd); border-radius: 22px; background: color-mix(in srgb, var(--paper) 55%, transparent); animation: rb-in var(--glide-d) var(--glide) backwards; animation-delay: calc(var(--i) * var(--stagger) * 2); transition: border-color var(--fast), box-shadow var(--fast); }
+.rb-group { position: absolute; border: 1.5px dashed var(--bd); border-radius: 22px; background: var(--paper); animation: rb-in var(--glide-d) var(--glide) backwards; animation-delay: calc(var(--i) * var(--stagger) * 2); transition: border-color var(--fast), box-shadow var(--fast); }
 .rb-group.yours { border: 2px solid var(--ink); background: var(--paper); box-shadow: var(--sh-card); }
 .rb-group.lit { border-color: var(--ink); }
-.rb-group header { position: absolute; left: 22px; right: 22px; top: 14px; display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 12px; }
-.rb-group h2 { font-size: 21px; font-weight: 600; letter-spacing: var(--track-tight); display: flex; align-items: center; gap: 8px; }
-.rb-group header p { flex-basis: 100%; order: 3; font-size: 14px; line-height: 20px; color: var(--t2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rb-group header { position: absolute; z-index: 2; left: 22px; right: 22px; top: 12px; display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 12px; }
+.rb-group h2 { font-size: 24px; background: var(--paper); font-weight: 600; letter-spacing: var(--track-tight); display: flex; align-items: center; gap: 8px; }
+.rb-group header p { flex-basis: 100%; order: 3; font-size: 15px; line-height: 20px; color: var(--t2); background: var(--paper); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rb-tag { font: 500 var(--fs-xs) var(--mono); color: var(--paper); background: var(--ink); border-radius: var(--r-xs); padding: 2px 6px; letter-spacing: 0; }
-.rb-src { font: 400 13px var(--mono); color: var(--t3); text-decoration: none; }
+.rb-src { font: 400 14px var(--mono); color: var(--t3); text-decoration: none; background: var(--paper); }
 a.rb-src:hover { color: var(--ink); text-decoration: underline; }
 
 .rb-card { position: absolute; z-index: 2; animation: rb-in var(--glide-d) var(--glide) backwards; animation-delay: calc(120ms + var(--i) * var(--stagger)); }
@@ -32,20 +32,21 @@ a.rb-src:hover { color: var(--ink); text-decoration: underline; }
 .rb-gone { position: absolute; inset: 0; display: none; place-items: center; font-size: 13px; color: var(--t3); background: repeating-linear-gradient(45deg, var(--f1) 0 8px, var(--f2) 8px 16px); }
 .rb-shot.missing img { display: none; }
 .rb-shot.missing .rb-gone { display: grid; }
-.rb-shot figcaption { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; font-size: 14px; color: var(--t2); white-space: nowrap; overflow: hidden; }
-.rb-shot figcaption > span { overflow: hidden; text-overflow: ellipsis; }
+.rb-shot figcaption { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; font-size: 15px; color: var(--t2); white-space: nowrap; overflow: hidden; }
+/* Titles sit on paper, so an arrow passing under one never crosses its words. */
+.rb-shot figcaption > * { overflow: hidden; text-overflow: ellipsis; background: var(--paper); border-radius: var(--r-xs); padding: 0 4px; margin: 0 -4px; }
 
 /* A sticky: a finding, tilted a little, in the gray of a wire. */
 .rb-sticky { padding: 14px 16px 18px; background: color-mix(in srgb, var(--wire) 78%, var(--paper)); color: var(--ink); border-radius: 3px; rotate: var(--tilt, 0deg); box-shadow: 0 1px 1px rgb(0 0 0 / 8%), 0 14px 24px -16px rgb(0 0 0 / 50%); transition: box-shadow var(--fast), rotate var(--spring-d) var(--spring); }
 .rb-sticky.lit, .rb-sticky:hover { rotate: 0deg; box-shadow: 0 0 0 2px var(--ink), var(--sh-lift); }
-.rb-sticky b { display: block; font: 600 var(--fs-xs) var(--mono); text-transform: uppercase; letter-spacing: .04em; color: var(--t2); margin-bottom: 6px; }
-.rb-sticky p { font-size: 16px; line-height: 1.36; letter-spacing: -.01em; }
+.rb-sticky b { display: block; font: 600 12px var(--mono); text-transform: uppercase; letter-spacing: .04em; color: var(--t2); margin-bottom: 6px; }
+.rb-sticky p { font-size: 17px; line-height: 1.36; letter-spacing: -.01em; }
 
 /* A text card: a pattern described at more length. */
 .rb-text { padding: 14px 16px; background: var(--paper); border: 1px solid var(--bd); border-radius: var(--r-l); box-shadow: var(--sh-card); }
 .rb-text.lit { border-color: var(--ink); }
-.rb-text h3 { font-size: 16px; font-weight: 600; letter-spacing: var(--track-tight); margin-bottom: 4px; }
-.rb-text p { font-size: 14px; line-height: var(--lh-text); color: var(--t2); }
+.rb-text h3 { font-size: 17px; font-weight: 600; letter-spacing: var(--track-tight); margin-bottom: 4px; }
+.rb-text p { font-size: 15px; line-height: var(--lh-text); color: var(--t2); }
 
 /* Arrows: drawn in, above the groups and under the cards, never in the way of a click. */
 .rb-wires { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; z-index: 1; }
@@ -53,7 +54,7 @@ a.rb-src:hover { color: var(--ink); text-decoration: underline; }
 .rb-wires g > path { stroke-dasharray: 1; stroke-dashoffset: 0; opacity: .72; animation: rb-draw var(--glide-d) var(--soft) backwards; animation-delay: calc(360ms + var(--i) * var(--stagger)); transition: opacity var(--fast), stroke-width var(--fast); }
 .rb-wires g.on > path { opacity: 1; stroke-width: 3; }
 .rb-wires marker path { stroke-width: 2; }
-.rb-label { position: absolute; z-index: 3; transform: translate(-50%, -50%); font: 500 13px var(--sans); color: var(--t2); background: var(--paper); border: 1px solid var(--hair); border-radius: var(--r-s); padding: 2px 8px; white-space: nowrap; pointer-events: none; }
+.rb-label { position: absolute; z-index: 3; transform: translate(-50%, -50%); font: 500 14px var(--sans); color: var(--t2); background: var(--paper); border: 1px solid var(--hair); border-radius: var(--r-s); padding: 2px 8px; white-space: nowrap; pointer-events: none; }
 @keyframes rb-in { from { opacity: 0; transform: translateY(10px); filter: blur(var(--blur-in)); } }
 @keyframes rb-draw { from { stroke-dashoffset: 1; } }
 

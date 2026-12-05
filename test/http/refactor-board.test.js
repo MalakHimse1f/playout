@@ -111,12 +111,40 @@ test('image sizes are read from PNG, GIF, JPEG and WebP headers', (t) => {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'rb-'));
   t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
   const write = (name, bytes) => { const file = path.join(folder, name); fs.writeFileSync(file, bytes); return file; };
-  assert.deepEqual(imageSize(write('a.png', png(390, 844))), { w: 390, h: 844 });
+  assert.deepEqual(imageSize(write('a.png', png(390, 844))), { w: 390, h: 844, type: 'image/png' });
   const gif = Buffer.from('GIF89a\x00\x00\x00\x00', 'binary'); gif.writeUInt16LE(320, 6); gif.writeUInt16LE(640, 8);
-  assert.deepEqual(imageSize(write('a.gif', gif)), { w: 320, h: 640 });
+  assert.deepEqual(imageSize(write('a.gif', gif)), { w: 320, h: 640, type: 'image/gif' });
   const jpg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x04, 0x00, 0x00, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x03, 0x4c, 0x01, 0x86, 0x03, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-  assert.deepEqual(imageSize(write('a.jpg', jpg)), { w: 390, h: 844 });
+  assert.deepEqual(imageSize(write('a.jpg', jpg)), { w: 390, h: 844, type: 'image/jpeg' });
   const webp = Buffer.alloc(30); webp.write('RIFF', 0); webp.write('WEBP', 8); webp.write('VP8X', 12); webp.writeUIntLE(389, 24, 3); webp.writeUIntLE(843, 27, 3);
-  assert.deepEqual(imageSize(write('a.webp', webp)), { w: 390, h: 844 });
+  assert.deepEqual(imageSize(write('a.webp', webp)), { w: 390, h: 844, type: 'image/webp' });
   assert.equal(imageSize(write('a.txt', Buffer.from('not an image'))), null);
+});
+
+test('an image is served only when its bytes are the image its name says', async (t) => {
+  const { server, dir, f, base } = await world(t, { deps });
+  const root = writeOnboardingBoard(dir, f);
+  // A page named like a picture, and a GIF named like a PNG.
+  fs.writeFileSync(path.join(root, 'images', 'page.png'), '<html><script>fetch("/api/me")</script></html>');
+  fs.writeFileSync(path.join(root, 'images', 'gif.png'), Buffer.from('GIF89a  ', 'binary'));
+  for (const name of ['page.png', 'gif.png']) assert.equal((await call(server, 'GET', `${base}/refactor/images/${name}`)).status, 404, name);
+
+  const board = JSON.parse(fs.readFileSync(path.join(root, 'board.json'), 'utf8'));
+  board.cards.push({ id: 'page-card', kind: 'image', group: 'yours', image: 'images/page.png', title: 'Page' });
+  fs.writeFileSync(path.join(root, 'board.json'), JSON.stringify(board));
+  assert.equal((await call(server, 'GET', `${base}/refactor`)).json.board.cards.find((c) => c.id === 'page-card').image, null);
+
+});
+
+test('a link in refactor/images to a picture outside it is not followed', async (t) => {
+  const { server, dir, f, base } = await world(t, { deps });
+  const root = writeOnboardingBoard(dir, f);
+  const board = JSON.parse(fs.readFileSync(path.join(root, 'board.json'), 'utf8'));
+  const outside = path.join(dir, 'outside.png');
+  fs.writeFileSync(outside, png(4, 4));
+  try { fs.symlinkSync(outside, path.join(root, 'images', 'link.png')); } catch (error) { t.skip(`no symlinks here: ${error.code}`); return; }
+  assert.equal((await call(server, 'GET', `${base}/refactor/images/link.png`)).status, 404);
+  board.cards.push({ id: 'link-card', kind: 'image', group: 'yours', image: 'images/link.png', title: 'Link' });
+  fs.writeFileSync(path.join(root, 'board.json'), JSON.stringify(board));
+  assert.equal((await call(server, 'GET', `${base}/refactor`)).json.board.cards.find((c) => c.id === 'link-card').image, null);
 });

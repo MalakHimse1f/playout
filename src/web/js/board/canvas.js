@@ -12,15 +12,13 @@ import { peopleList, seatControl, stateBlock, topBar } from '../chrome.js';
 import { actions, getState } from '../state.js';
 import { canvasZoom } from '../zoom.js';
 import { clear, h } from '../ui.js';
-import { CARD_W, estimate, layoutBoard, screenHeight, summaryLine } from './layout.js';
+import { CARD_W, estimate, layoutBoard, openingView, screenHeight, summaryLine } from './layout.js';
 
 const enc = encodeURIComponent;
 export const refactorPath = (projectId, featureId) => `/p/${enc(projectId)}/f/${enc(featureId)}/refactor`;
 const apiBase = (p, f) => `/api/projects/${enc(p)}/features/${enc(f)}/refactor`;
 
 const TILT = [-1.6, 1.1, -0.7, 1.5, -1.2, 0.8];
-const READABLE = 0.45; // below this zoom a sticky's words are too small to read
-const OPEN_AT = 0.6;   // where the board opens when fitting all of it would be smaller than that
 
 /** A source as a link that opens outside Playout, or its name alone. */
 function sourceLink(source, cls = 'rb-src') {
@@ -67,6 +65,8 @@ export function mountRefactorBoard(root, { project: projectId, feature: featureI
       h('figcaption', h('span', c.title || 'Screen'), sourceLink(ownSource, 'rb-src')));
   }
 
+  let placed = null;
+
   function draw(data) {
     const groups = new Map(data.groups.map((g) => [g.id, g]));
     const nodes = new Map();
@@ -79,7 +79,7 @@ export function mountRefactorBoard(root, { project: projectId, feature: featureI
     board.append(probe);
     const heights = new Map([...probe.children].map((el) => [el.dataset.id, el.offsetHeight]));
     probe.remove();
-    const placed = layoutBoard(data, (c) => (c.kind === 'image' ? screenHeight(c) : heights.get(c.id) ?? estimate(c)));
+    placed = layoutBoard(data, (c) => (c.kind === 'image' ? screenHeight(c) : heights.get(c.id) ?? estimate(c)));
 
     const frames = placed.groups.map((box, i) => {
       const g = groups.get(box.id);
@@ -120,12 +120,13 @@ export function mountRefactorBoard(root, { project: projectId, feature: featureI
     }
     clear(head, h('p.rb-title', data.title || (data.about ? `${data.about}: yours and how others do it` : 'Yours and how others do it')), h('p.rb-meta', summaryLine(data)));
     draw(data);
-    // All of it when that can still be read; on a small screen, a readable size from "Yours", to pan from.
+    // All of it when a sticky can still be read at that size; otherwise "Yours" and the first pattern at a readable
+    // size, with Fit (0) a click away.
     requestAnimationFrame(() => {
-      zoom.fit({ animate: false });
-      if (zoom.level >= READABLE) return;
-      zoom.set(OPEN_AT, { x: 0, y: 0 }, { animate: false });
-      canvas.scrollTo({ left: 0, top: 0, behavior: 'instant' });
+      const view = openingView(placed, data, { w: canvas.clientWidth, h: canvas.clientHeight });
+      if (view.fit) return zoom.fit({ animate: false });
+      zoom.set(view.zoom, { x: 0, y: 0 }, { animate: false });
+      canvas.scrollTo({ left: view.left, top: view.top, behavior: 'instant' });
     });
   }
 

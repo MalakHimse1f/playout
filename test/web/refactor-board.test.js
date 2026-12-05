@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 
-import { CAPTION, CARD_W, anchor, appColumns, curve, estimate, layoutBoard, summaryLine } from '../../src/web/js/board/layout.js';
+import { CAPTION, CARD_W, STICKY_PX, anchor, appColumns, curve, estimate, layoutBoard, openingView, summaryLine } from '../../src/web/js/board/layout.js';
+import { crosses } from '../../src/web/js/board/route.js';
 
 const APPS = ['Headspace', 'Duolingo', 'Notion', 'Strava', 'Calm'];
 
@@ -66,8 +67,7 @@ test('a finding about yours is a sticky, and a curved arrow from it ends on your
   const [x0, y0, x1, y1, x2, y2, x3, y3] = arrow.d.replace(/[MC]/g, ' ').trim().split(/\s+/).map(Number);
   const cross = (ax, ay, bx, by) => ax * by - ay * bx;
   assert.ok(Math.abs(cross(x1 - x0, y1 - y0, x3 - x0, y3 - y0)) + Math.abs(cross(x2 - x0, y2 - y0, x3 - x0, y3 - y0)) > 1, 'it curves');
-  assert.equal(arrow.end.side, 'bottom', 'from the sticky under it');
-  assert.equal(arrow.end.y, screen.y + screen.h, 'below the title of the screen, not across it');
+  assert.equal(anchor({ x: 0, y: 0, w: 10, h: 10, foot: CAPTION }, 'bottom').y, 10 + CAPTION, 'from below, an arrow meets a screen under its title, not across it');
   const sides = placed.arrows.find((a) => a.id === 'a3');
   assert.deepEqual([sides.start.side, sides.end.side, sides.to], ['right', 'left', 'calm'], 'named sides are kept; an arrow may point at a group');
   assert.equal(placed.arrows.find((a) => a.id === 'a2').label, 'this example shows it');
@@ -100,4 +100,67 @@ test('the board opens at /p/:project/f/:feature/refactor and pans and zooms like
   assert.doesNotMatch(canvas, /innerHTML|iframe/, 'nothing on the board runs a script of its own');
   const index = fs.readFileSync(new URL('../../src/web/index.html', import.meta.url), 'utf8');
   assert.match(index, /\/web\/css\/board\.css/);
+});
+
+/** The board with long arrows: from the middle to screens in the second and third app columns, and across rows. */
+function crowded() {
+  const board = onboarding();
+  board.arrows.push(
+    { id: 'b1', from: { id: 'pattern-2', side: 'auto' }, to: { id: 'notion-3', side: 'auto' }, label: '' },
+    { id: 'b2', from: { id: 'pattern', side: 'auto' }, to: { id: 'strava-2', side: 'auto' }, label: '' },
+    { id: 'b3', from: { id: 'pattern-2', side: 'auto' }, to: { id: 'duolingo-2', side: 'auto' }, label: '' },
+    { id: 'b4', from: { id: 'headspace-note', side: 'auto' }, to: { id: 'yours-2', side: 'auto' }, label: '' },
+  );
+  return board;
+}
+
+test('no arrow crosses a group, screen or sticky other than the two it joins', () => {
+  const board = crowded();
+  const placed = layoutBoard(board);
+  const groupOf = new Map(board.cards.map((c) => [c.id, c.group]));
+  const grown = (r) => ({ x: r.x - 2, y: r.y - 2, w: r.w + 4, h: r.h + 4 });
+  for (const arrow of placed.arrows) {
+    const ends = new Set([arrow.from, arrow.to, groupOf.get(arrow.from), groupOf.get(arrow.to)].filter(Boolean));
+    const others = [
+      ...placed.groups.filter((g) => !ends.has(g.id)).map((g) => [g.id, g]),
+      ...[...placed.cards].filter(([id]) => id !== arrow.from && id !== arrow.to),
+    ];
+    const pts = arrow.points;
+    for (const [id, box] of others) {
+      // The ends' own groups are crossed on the way out; nothing inside them is.
+      if (ends.has(id)) continue;
+      for (let i = 1; i < pts.length; i++) assert.ok(!crosses(pts[i - 1], pts[i], grown(box)), `${arrow.id} (${arrow.from} → ${arrow.to}) crosses ${id}`);
+    }
+  }
+  assert.equal(placed.arrows.length, board.arrows.length);
+  for (const arrow of placed.arrows) assert.ok(arrow.points.every((q) => q.x >= 0 && q.y >= 0 && q.x <= placed.w && q.y <= placed.h), `${arrow.id} stays on the board`);
+});
+
+test('every arrow is long enough to see: a sticky right under its screen is joined from the side', () => {
+  const placed = layoutBoard(crowded());
+  for (const arrow of placed.arrows) {
+    const length = arrow.points.slice(1).reduce((sum, p, i) => sum + Math.hypot(p.x - arrow.points[i].x, p.y - arrow.points[i].y), 0);
+    assert.ok(length >= 72, `${arrow.id} is ${Math.round(length)}px`);
+  }
+  const under = placed.arrows.find((a) => a.from === 'finding');
+  assert.notEqual(under.start.side, 'top', 'not straight up the gap between them');
+  assert.notEqual(under.end.side, 'bottom', 'nor down through the sticky to come back up');
+});
+
+test('the board opens readable: all of it when its stickies can be read, else yours and the first pattern', () => {
+  const board = onboarding();
+  const placed = layoutBoard(board);
+  const wide = openingView(placed, board, { w: placed.w, h: placed.h });
+  assert.deepEqual([wide.fit, wide.zoom], [true, 1], 'a window the size of the board');
+
+  for (const view of [{ w: 1440, h: 806 }, { w: 390, h: 640 }]) {
+    const open = openingView(placed, board, view);
+    assert.equal(open.fit, false, `${view.w}: fitting all of it would be too small`);
+    assert.ok(open.zoom * STICKY_PX >= 11 - 1e-9, `${view.w}: sticky words are ${(open.zoom * STICKY_PX).toFixed(1)}px`);
+    const yours = placed.groups.find((g) => g.id === 'yours');
+    assert.ok(open.left <= yours.x * open.zoom && open.top <= yours.y * open.zoom, `${view.w}: "Yours" is in view from its top left`);
+  }
+  const desk = openingView(placed, board, { w: 1440, h: 806 });
+  const pattern = placed.cards.get('pattern');
+  assert.ok((pattern.x + pattern.w) * desk.zoom - desk.left <= 1440, 'on a desk, the first pattern is in view too');
 });

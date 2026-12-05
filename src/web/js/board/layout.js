@@ -5,7 +5,12 @@
 //   middle      stickies and text cards in no group: the patterns found, stacked
 //   right       one group per app, in up to three masonry columns
 //
-// Arrows are cubic curves from one end's side to the other's, bowed a little so two ends in line still curve.
+// Arrows (route.js) are curves that cross no group, screen or sticky: direct when the way is clear, else through the
+// gaps between groups.
+
+import { routeArrow } from './route.js';
+
+export { anchor, curve, facing } from './route.js';
 
 export const CARD_W = { image: 172, sticky: 204, text: 244 };
 export const PHONE = 19.5 / 9;    // the height of a screen whose image is missing, per unit of width
@@ -120,59 +125,45 @@ export function layoutBoard(board, heightOf = estimate) {
   const middleTop = MARGIN + Math.max(0, (bottom - MARGIN - loosed.h - (loose.length - 1) * (GAP / 3 - GUTTER)) / 2);
   loosed.boxes.forEach((b, i) => cards.set(b.id, { x: middleX + (i % 2 ? 18 : 0), y: middleTop + b.y + i * (GAP / 3 - GUTTER), w: b.w, h: b.h }));
 
-  // An arrow to a screen meets its picture from the side or above, and the title under it from below.
-  const kinds = new Map(board.cards.map((c) => [c.id, c.kind]));
-  const boxOf = new Map([...outGroups.map((g) => [g.id, g]), ...[...cards].map(([cid, b]) => [cid, kinds.get(cid) === 'image' ? { ...b, h: b.h - CAPTION, foot: CAPTION } : b])]);
-  const arrows = board.arrows.flatMap((a) => {
-    const from = boxOf.get(a.from.id), to = boxOf.get(a.to.id);
-    return from && to ? [{ id: a.id, from: a.from.id, to: a.to.id, label: a.label, ...curve(from, to, a.from.side, a.to.side, a.id) }] : [];
-  });
-
   const all = [...outGroups, ...cards.values()];
   const w = Math.max(...all.map((b) => b.x + b.w), MARGIN) + MARGIN;
   const h = Math.max(...all.map((b) => b.y + b.h), MARGIN) + MARGIN;
-  return { w, h, groups: outGroups, cards, arrows };
-}
 
-const NORMAL = { top: [0, -1], right: [1, 0], bottom: [0, 1], left: [-1, 0] };
+  // The lanes arrows may take: the margins, the gaps between the areas and columns, and between stacked groups.
+  const xs = new Set([MARGIN / 2, w - MARGIN / 2]);
+  const ys = new Set([MARGIN / 2, h - MARGIN / 2]);
+  if (yours.length) xs.add((right + middleX) / 2);
+  if (loose.length) xs.add((middleX + width + 18 + appsX) / 2);
+  for (const g of outGroups) {
+    xs.add(g.x + g.w + (g.x + g.w < appsX ? GAP : COLUMN_GAP) / 2);
+    ys.add(g.y + g.h + STACK_GAP / 2);
+  }
+  const lanes = { xs: [...xs].filter((x) => x > 0 && x < w).sort((a, b) => a - b), ys: [...ys].filter((y) => y > 0 && y < h).sort((a, b) => a - b), w, h };
 
-/** The side of `box` that faces `other`: left or right unless `other` is more above or below than beside. */
-export function facing(box, other) {
-  const dx = (other.x + other.w / 2) - (box.x + box.w / 2);
-  const dy = (other.y + other.h / 2) - (box.y + box.h / 2);
-  if (Math.abs(dx) * box.h >= Math.abs(dy) * box.w) return dx >= 0 ? 'right' : 'left';
-  return dy >= 0 ? 'bottom' : 'top';
-}
-
-/** The middle of one side of a box. A box with a `foot` (a screen's title) is met below that foot. */
-export function anchor(box, side) {
-  const [nx, ny] = NORMAL[side];
-  return { x: box.x + box.w / 2 + (nx * box.w) / 2, y: box.y + box.h / 2 + (ny * box.h) / 2 + (side === 'bottom' ? box.foot ?? 0 : 0) };
-}
-
-const seed = (text) => [...String(text)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
-
-/** A curved arrow from one box to another: { d, mid, start, end }. "auto" sides face each other. */
-export function curve(from, to, fromSide = 'auto', toSide = 'auto', key = '') {
-  const a = fromSide === 'auto' || !NORMAL[fromSide] ? facing(from, to) : fromSide;
-  const b = toSide === 'auto' || !NORMAL[toSide] ? facing(to, from) : toSide;
-  const p0 = anchor(from, a), p3 = anchor(to, b);
-  const dist = Math.hypot(p3.x - p0.x, p3.y - p0.y) || 1;
-  const reach = clamp(dist * 0.38, 36, 240);
-  // A bow across the line, one way or the other by the arrow's id, so arrows in line still read as curves.
-  const bow = (seed(key) % 2 ? 1 : -1) * clamp(dist * 0.12, 12, 90);
-  const px = -(p3.y - p0.y) / dist, py = (p3.x - p0.x) / dist;
-  const [ax, ay] = NORMAL[a], [bx, by] = NORMAL[b];
-  const p1 = { x: p0.x + ax * reach + px * bow, y: p0.y + ay * reach + py * bow };
-  const p2 = { x: p3.x + bx * reach + px * bow, y: p3.y + by * reach + py * bow };
-  const at = (t, k) => (1 - t) ** 3 * p0[k] + 3 * (1 - t) ** 2 * t * p1[k] + 3 * (1 - t) * t ** 2 * p2[k] + t ** 3 * p3[k];
-  const f = (n) => Math.round(n * 10) / 10;
-  return {
-    d: `M${f(p0.x)} ${f(p0.y)} C${f(p1.x)} ${f(p1.y)} ${f(p2.x)} ${f(p2.y)} ${f(p3.x)} ${f(p3.y)}`,
-    mid: { x: f(at(0.5, 'x')), y: f(at(0.5, 'y')) },
-    start: { x: f(p0.x), y: f(p0.y), side: a },
-    end: { x: f(p3.x), y: f(p3.y), side: b },
+  // An arrow to a screen meets its picture from the side or above, and the title under it from below.
+  const kinds = new Map(board.cards.map((c) => [c.id, c.kind]));
+  const groupOf = new Map(board.cards.map((c) => [c.id, c.group]));
+  const frameOf = new Map(outGroups.map((g) => [g.id, g]));
+  const end = (e, other) => {
+    const card = cards.get(e.id);
+    if (!card) return frameOf.has(e.id) ? { box: frameOf.get(e.id), frame: null, side: e.side, others: [], group: e.id } : null;
+    const group = groupOf.get(e.id);
+    const box = kinds.get(e.id) === 'image' ? { ...card, h: card.h - CAPTION, foot: CAPTION } : card;
+    const others = group ? [...cards].filter(([cid]) => cid !== e.id && cid !== other && groupOf.get(cid) === group).map(([, b]) => b) : [];
+    return { box, frame: frameOf.get(group) ?? null, side: e.side, others, group };
   };
+  const arrows = board.arrows.flatMap((a) => {
+    const from = end(a.from, a.to.id), to = end(a.to, a.from.id);
+    if (!from || !to) return [];
+    const mine = new Set([a.from.id, a.to.id, from.group, to.group].filter(Boolean));
+    const obstacles = [
+      ...outGroups.filter((g) => !mine.has(g.id)),
+      ...[...cards].filter(([cid]) => !mine.has(cid) && !mine.has(groupOf.get(cid))).map(([, b]) => b),
+    ];
+    return [{ id: a.id, from: a.from.id, to: a.to.id, label: a.label, ...routeArrow(from, to, obstacles, lanes, a.id) }];
+  });
+
+  return { w, h, groups: outGroups, cards, arrows };
 }
 
 /** The line under the board's title: how many apps and screens it compares. */
@@ -182,4 +173,24 @@ export function summaryLine(board) {
   const findings = board.cards.filter((c) => c.kind === 'sticky').length;
   const n = (count, one, many) => `${count} ${count === 1 ? one : many}`;
   return [n(apps, 'app', 'apps'), n(screens, 'screen', 'screens'), n(findings, 'finding', 'findings')].join(' · ');
+}
+
+/** The size of a sticky's words, in pixels at 100% (board.css). */
+export const STICKY_PX = 17;
+
+/**
+ * Where the board opens in a view of { w, h }: all of it when a sticky's words can still be read (at least `minText`
+ * pixels), else at a readable zoom on "Yours" and the first pattern beside it. { fit } or { zoom, left, top }.
+ */
+export function openingView(placed, board, view, { minText = 11, pad = 40 } = {}) {
+  const all = Math.min(1, view.w / placed.w, view.h / placed.h);
+  if (all * STICKY_PX >= minText) return { fit: true, zoom: all };
+  const yours = new Set(board.groups.filter((g) => g.kind === 'yours').map((g) => g.id));
+  const pattern = board.cards.find((c) => !c.group);
+  const focus = [...placed.groups.filter((g) => yours.has(g.id)), ...(pattern ? [placed.cards.get(pattern.id)] : [])];
+  if (!focus.length && placed.groups.length) focus.push(placed.groups[0]);
+  const x = Math.min(...focus.map((b) => b.x)), y = Math.min(...focus.map((b) => b.y));
+  const r = { x, y, w: Math.max(...focus.map((b) => b.x + b.w)) - x, h: Math.max(...focus.map((b) => b.y + b.h)) - y };
+  const zoom = clamp(Math.min(view.w / (r.w + pad * 2), view.h / (r.h + pad * 2)), minText / STICKY_PX, 1);
+  return { fit: false, zoom, left: Math.max(0, (r.x - pad) * zoom), top: Math.max(0, (r.y - pad) * zoom) };
 }

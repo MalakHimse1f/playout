@@ -5,10 +5,12 @@
 //   GET /api/projects/:p/features/:f/refactor/images/:name    one image, as a raster file and nothing else
 //
 // The board is data: Playout lays it out (src/web/js/board/layout.js). Images are PNG, JPEG, GIF or WebP files from
-// refactor/images/, served with a policy that lets nothing in them run. SVG is refused: opened on its own it is a page.
+// refactor/images/, checked by their bytes and served with a policy that lets nothing in them run. SVG is refused:
+// opened on its own it is a page.
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { inside } from './concepts.js';
 import { registerHttpPackage } from './http.js';
 import { featureDir } from './store.js';
 
@@ -25,14 +27,6 @@ const IMAGE_POLICY = "default-src 'none'; img-src 'self'; style-src 'unsafe-inli
 const str = (v, max = 400) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const id = (v) => (typeof v === 'string' && ID.test(v) ? v : null);
 
-/** `file` when, with symlinks followed, it is really inside `base`; else null. */
-function inside(base, file) {
-  try {
-    const real = fs.realpathSync(file);
-    return real.startsWith(fs.realpathSync(base) + path.sep) ? real : null;
-  } catch { return null; }
-}
-
 /** A source as { name, url }: the url only when it is http or https. Null when it names nothing. */
 function sourceOf(v) {
   if (typeof v === 'string') v = { name: v };
@@ -47,7 +41,7 @@ function sourceOf(v) {
   return { name: name || new URL(url).hostname.replace(/^www\./, ''), url };
 }
 
-/** Width and height of a PNG, GIF, JPEG or WebP file, read from its first bytes. Null when it is none of them. */
+/** { w, h, type } of a PNG, GIF, JPEG or WebP file, read from its first bytes. Null when it is none of them. */
 export function imageSize(file) {
   let head;
   try {
@@ -57,14 +51,14 @@ export function imageSize(file) {
       head = head.subarray(0, fs.readSync(fd, head, 0, head.length, 0));
     } finally { fs.closeSync(fd); }
   } catch { return null; }
-  const size = (w, h) => (w > 0 && h > 0 ? { w, h } : null);
-  if (head.length >= 24 && head.readUInt32BE(0) === 0x89504e47 && head.toString('ascii', 12, 16) === 'IHDR') return size(head.readUInt32BE(16), head.readUInt32BE(20));
-  if (head.length >= 10 && head.toString('ascii', 0, 3) === 'GIF') return size(head.readUInt16LE(6), head.readUInt16LE(8));
+  const size = (w, h, type) => (w > 0 && h > 0 ? { w, h, type } : null);
+  if (head.length >= 24 && head.readUInt32BE(0) === 0x89504e47 && head.toString('ascii', 12, 16) === 'IHDR') return size(head.readUInt32BE(16), head.readUInt32BE(20), 'image/png');
+  if (head.length >= 10 && head.toString('ascii', 0, 3) === 'GIF') return size(head.readUInt16LE(6), head.readUInt16LE(8), 'image/gif');
   if (head.length >= 30 && head.toString('ascii', 0, 4) === 'RIFF' && head.toString('ascii', 8, 12) === 'WEBP') {
     const kind = head.toString('ascii', 12, 16);
-    if (kind === 'VP8X') return size(1 + head.readUIntLE(24, 3), 1 + head.readUIntLE(27, 3));
-    if (kind === 'VP8 ') return size(head.readUInt16LE(26) & 0x3fff, head.readUInt16LE(28) & 0x3fff);
-    if (kind === 'VP8L') { const b = head.readUInt32LE(21); return size(1 + (b & 0x3fff), 1 + ((b >> 14) & 0x3fff)); }
+    if (kind === 'VP8X') return size(1 + head.readUIntLE(24, 3), 1 + head.readUIntLE(27, 3), 'image/webp');
+    if (kind === 'VP8 ') return size(head.readUInt16LE(26) & 0x3fff, head.readUInt16LE(28) & 0x3fff, 'image/webp');
+    if (kind === 'VP8L') { const b = head.readUInt32LE(21); return size(1 + (b & 0x3fff), 1 + ((b >> 14) & 0x3fff), 'image/webp'); }
     return null;
   }
   if (head.length >= 4 && head[0] === 0xff && head[1] === 0xd8) {
@@ -73,17 +67,22 @@ export function imageSize(file) {
       if (head[at] !== 0xff) return null;
       const marker = head[at + 1];
       const length = head.readUInt16BE(at + 2);
-      if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) return size(head.readUInt16BE(at + 7), head.readUInt16BE(at + 5));
+      if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) return size(head.readUInt16BE(at + 7), head.readUInt16BE(at + 5), 'image/jpeg');
       at += 2 + length;
     }
   }
   return null;
 }
 
-/** The image file a card names, kept inside refactor/images/. Null when the name is not one Playout serves. */
+/**
+ * The image a card names: { file, w, h, type }, when it is really inside refactor/images/ (symlinks followed) and its
+ * bytes are the raster image its name says. Null otherwise: a name Playout does not serve, a link out, a disguised file.
+ */
 function imageFile(root, name) {
-  if (!NAME.test(name ?? '') || !IMAGE_TYPES[path.extname(name).toLowerCase()]) return null;
-  return inside(path.join(root, 'images'), path.join(root, 'images', name));
+  const type = NAME.test(name ?? '') && IMAGE_TYPES[path.extname(name).toLowerCase()];
+  const file = type && inside(path.join(root, 'images'), path.join(root, 'images', name));
+  const size = file && imageSize(file);
+  return size && size.type === type ? { file, ...size } : null;
 }
 
 /** An arrow end: a card or group id and the side it leaves or meets ("auto" picks the side that faces the other end). */
@@ -128,9 +127,8 @@ export function readBoard(dir, featureId) {
     const base = { id: cid, group };
     if (c.kind === 'image') {
       const name = IMAGE.exec(str(c.image ?? c.file, 140))?.[1] ?? null;
-      const real = name && imageFile(root, name);
-      const size = real && imageSize(real);
-      cards.push({ ...base, kind: 'image', title: str(c.title, 120), app: str(c.app, 80), source: sourceOf(c.source), image: real && size ? name : null, w: size?.w ?? null, h: size?.h ?? null });
+      const image = name && imageFile(root, name);
+      cards.push({ ...base, kind: 'image', title: str(c.title, 120), app: str(c.app, 80), source: sourceOf(c.source), image: image ? name : null, w: image?.w ?? null, h: image?.h ?? null });
     } else if (c.kind === 'sticky') {
       const text = str(c.text, 400);
       if (text) cards.push({ ...base, kind: 'sticky', label: str(c.label, 40), text });
@@ -171,11 +169,11 @@ export const refactorHttpPackage = {
       handler({ params, res }, { projectDirOf, featureOf, missing }) {
         const dir = projectDirOf(params.p);
         const id = featureOf(dir, params.f);
-        const real = imageFile(refactorDir(dir, id), params.name);
+        const image = imageFile(refactorDir(dir, id), params.name);
         let data;
-        try { data = real && fs.readFileSync(real); } catch { data = null; }
+        try { data = image && fs.readFileSync(image.file); } catch { data = null; }
         if (!data) throw missing('There is no such image.');
-        res.writeHead(200, { 'content-type': IMAGE_TYPES[path.extname(params.name).toLowerCase()], 'content-length': data.length, 'cache-control': 'no-cache', 'content-security-policy': IMAGE_POLICY });
+        res.writeHead(200, { 'content-type': image.type, 'content-length': data.length, 'cache-control': 'no-cache', 'content-security-policy': IMAGE_POLICY });
         res.end(data);
       },
     },
