@@ -33,7 +33,7 @@ import { machineFolders, visitorJson } from './mask.js';
 import { conceptOf } from '../core/concept.js';
 import { PREVIOUS_PROTOTYPE_FILE, PROTOTYPE_CSP, PROTOTYPE_FILE, prototypeRevision } from './prototype.js';
 import { createFeature, exportOutputs, priceOwnFirst, rebuildOutputs, runPipeline, stagesBetween } from './pipeline.js';
-import { RESEARCH_MODE, buildPrompt, catalogFor } from './prompt.js';
+import { RESEARCH_MODE, buildPrompt, catalogFor, featureKit } from './prompt.js';
 import { estimateDeeper, estimateOwnAnswers } from './estimate.js';
 import { runChecks } from './review.js';
 import { MAX_ROUNDS, outsideDoneSince, reviewSettings, verdictState } from '../core/verdicts.js';
@@ -1603,7 +1603,7 @@ function createApp({ share, deps }) {
       const problem = !conceptOf(record) && R.templateMissing(R.settingsForSlice(record, project.settings)); // the spec cannot be written, so nothing can be handed off
       let componentKit, kitProblem;
       try {
-        const resolved = resolveKit(project, record);
+        const resolved = featureKit(project, record);
         if (resolved) componentKit = { ...kitMetadata(resolved), ...(resolved.status !== 'built-in' ? { kit: resolved.kit } : {}) };
       } catch (error) { kitProblem = error.message; }
       return { record, fingerprint: R.recordFingerprint(record), revision: recordRevision(record), componentKit, deviceKits: deviceKitsFor(project, record), surfaceKits: surfaceKitsFor(project, record), layoutComponents: project.settings.layoutComponents ?? {}, kitProblem, log: featureLog(dir, f), files: featureFiles(dir, f), ...(conceptOf(record) ? { prototypeRevision: prototypeRevision(featureDir(dir, f)) } : {}), jobs: runningOf({ project: p, feature: f }), ...(problem ? { problem } : {}) };

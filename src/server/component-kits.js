@@ -177,6 +177,14 @@ export function listKits(project, person) {
   };
 }
 
+/** The platform of each kit the project can see, by kit name: the source an interview's components name. */
+export function kitPlatforms(project) {
+  return new Map(listKits(project, null).kits.flatMap(({ id, name, digest }) => {
+    const platform = revision(project, id, digest)?.kit.platform;
+    return platform ? [[name, platform]] : [];
+  }));
+}
+
 function reportFor(value, settings, browserCheck, retry) {
   const regions = kitRegions(value.kit, settings);
   const key = hash([CHECK_VERSION, value.digest, regions]);

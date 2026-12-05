@@ -26,7 +26,7 @@ import {
   validatePortableEnvelope,
 } from '../core/profile.js';
 import { registerCliCommand } from './cli.js';
-import { resolveKit, resolvedCatalog } from './component-kits.js';
+import { kitPlatforms, resolveKit, resolvedCatalog } from './component-kits.js';
 import { registerHttpPackage } from './http.js';
 import { runProfileMcpStdio } from './profile-mcp.js';
 import {
@@ -79,6 +79,7 @@ function resolvedKitForProject(project) {
     return {
       catalog: resolvedCatalog(resolved),
       name: resolved?.kit?.name || project.settings?.kit || 'platform defaults',
+      platform: resolved?.kit?.platform ?? null,
     };
   } catch {
     return { catalog: [], name: project.settings?.kit || 'platform defaults' };
@@ -415,13 +416,14 @@ export function createProfilePackage(options = {}) {
             });
             if (body.draftOnly === true) return { draft };
 
-            const { catalog: kitCatalog, name: kitName } = resolvedKitForProject(project);
+            const { catalog: kitCatalog, name: kitName, platform: kitPlatform } = resolvedKitForProject(project);
             const candidate = buildInterviewProfile({
               appId: slugId(project.name, 'app'),
               appName: project.name,
               answers: draft.answers,
               kitCatalog,
               kitName,
+              kitPlatform,
               by: person.name || 'Participant',
               date: clock().toISOString(),
               parentDigest: currentDigest,
@@ -1152,11 +1154,20 @@ export function resolveProfileForPrompt(project, record) {
   return readCurrentProfile(project.dir)?.profile ?? null;
 }
 
-/** The profile with only the components that serve the feature's targets: SwiftUI controls say nothing about a web-only feature. */
+/**
+ * The profile with only the stack lines and components that serve the feature's targets: SwiftUI controls say
+ * nothing about a web-only feature. A component of unknown platform is judged by the kit it came from, as an
+ * interview's components name the project's kit as their source.
+ */
 export function profileForFeature(profile, project, record) {
   if (!profile) return profile;
   const targets = shipsTo(project, record);
-  return { ...profile, catalog: (profile.catalog ?? []).filter((c) => servesTargets(c.platform, targets)) };
+  const kits = kitPlatforms(project);
+  return {
+    ...profile,
+    stack: (profile.stack ?? []).filter((s) => servesTargets(s.platform, targets)),
+    catalog: (profile.catalog ?? []).filter((c) => servesTargets(c.platform === 'unknown' ? kits.get(c.source) : c.platform, targets)),
+  };
 }
 
 export function profilePromptBlock({ stageName, project, record }) {

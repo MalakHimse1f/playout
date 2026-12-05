@@ -534,7 +534,8 @@ export async function runStage(ctx, stageName) {
         if (profile && !record.handoff && (stageName === 'ground' || record.profileRef)) {
           changed.record.profileRef = profileRefFor(profile, collectUsedProfileEntries(changed.record, profile).used);
         }
-        changed.record.kitWork = kitMetadata(resolved);
+        // The kit the feature is described with: none when it builds for no target of the feature.
+        changed.record.kitWork = kitMetadata(featureKit(ctx.project, given));
         // `fits: false` when the kit builds for none of the feature's targets: what ground found then limits no later drawing
         // `platform` lets a later target change tell whether the kit still builds for the feature (core groundCurrent).
         if (stageName === 'ground') changed.record.kitGround = resolved && { ...kitMetadata(resolved), platform: resolved.kit.platform, ...(featureKit(ctx.project, given) ? {} : { fits: false }) };

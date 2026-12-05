@@ -12,7 +12,7 @@ import { effectiveSteps } from '../core/record.js';
 import { modeFor, singleAutoStop } from '../core/single-slice.js';
 import { kitMetadata, kitReference, projectKitPins, resolveKit } from './component-kits.js';
 import { drawnKey, drawPictures, drawScreens, folders, wirePictures, writeScreensManifest } from './review.js';
-import { readSpecKit } from './prompt.js';
+import { featureKit, readSpecKit } from './prompt.js';
 import { restoreSpecKit, runSpecKit } from './speckit.js';
 import { RECORD_STAGES, actor, emit, openContext, routeFor, runStage, update, useCore } from './stage.js';
 import { estimateOwnAnswers } from './estimate.js';
@@ -323,7 +323,7 @@ export async function rebuildOutputs(dir, deps) {
  */
 export function writeOrders(ctx, core, { existing = false } = {}) {
   const { project } = ctx;
-  const record = { ...ctx.record, kitWork: kitMetadata(resolveKit(project, ctx.record)) };
+  const record = { ...ctx.record, kitWork: kitMetadata(featureKit(project, ctx.record)) };
   if (!record.stage.plan) return;
   const file = (name) => path.join(folders(ctx).out, name);
   // Playout owns only the order files it wrote, by name and bytes, as its manifest on this Mac says. One that
@@ -352,7 +352,7 @@ export function writeOrders(ctx, core, { existing = false } = {}) {
 export async function exportOutputs(ctx, { pictures = true, screens = null } = {}) {
   const core = await useCore(ctx);
   const { project } = ctx;
-  const record = { ...ctx.record, kitWork: kitMetadata(resolveKit(project, ctx.record)) };
+  const record = { ...ctx.record, kitWork: kitMetadata(featureKit(project, ctx.record)) };
   const { out } = folders(ctx);
   const file = (name) => path.join(out, name);
   // Earlier copies are history: they stay on this Mac (docs/REPOSITORY-FORMAT.md section 5).
