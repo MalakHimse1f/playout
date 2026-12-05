@@ -44,16 +44,23 @@ async function pool(items, size, work) {
 const safeName = s => String(s).replace(/[^a-z0-9._-]+/gi, '-');
 export const wireName = (screen, target, state) => `${safeName(screen)}__${safeName(target)}__${safeName(state)}.png`;
 
+/** What one picture is drawn from: the screen as resolved for the state and the paint it takes. Null when there is none. */
+export function wireInput(layout, entry, target, state, componentKit) {
+  const screen = resolveWire(entry, target, state, layout);
+  if (!screen) return null;
+  return { screen, opts: { ...componentPaint({ ...layout, componentKit }, target), deviceKit: layout.deviceKits?.[target]?.kit, library: screenLibrary(layout, entry, target) } };
+}
+
 const stateKey = s => (typeof s === 'string' ? s : `${s.target}/${s.state}`);
 
 /**
  * One PNG per screen and state, drawn in the device frame: <screen>__<target>__<state>.png.
  * layout: the layout stage's output. states: [{target,state}] or ["target/state"] to draw only those;
- * a screen is drawn in the states it lists.
+ * a screen is drawn in the states it lists. only: file names (wireName) to draw only those pictures.
  * One point is one CSS pixel, drawn at `scale` image pixels.
  * @returns {Promise<Array<{screen,target,state,file,ok,width?,height?,error?}>>}
  */
-export async function renderWires(layout, { outDir, states, notes = false, scale = 2, componentKit, kitLabel } = {}) {
+export async function renderWires(layout, { outDir, states, only, notes = false, scale = 2, componentKit, kitLabel } = {}) {
   if (!outDir) throw new Error('renderWires needs outDir.');
   await mkdir(outDir, { recursive: true });
   const jobs = [];
@@ -63,7 +70,7 @@ export async function renderWires(layout, { outDir, states, notes = false, scale
     const wanted = states?.length ? states.map(stateKey).filter(k => own.includes(k)) : own;
     for (const key of wanted) {
       const [target, state] = key.split('/');
-      jobs.push({ entry, target, state });
+      if (!only || only.includes(wireName(entry.id, target, state))) jobs.push({ entry, target, state });
     }
   }
   if (!jobs.length) return [];
@@ -72,9 +79,10 @@ export async function renderWires(layout, { outDir, states, notes = false, scale
   return pool(jobs, 4, async ({ entry, target, state }) => {
     const result = { screen: entry.id, target, state, file: path.resolve(outDir, wireName(entry.id, target, state)) };
     try {
-      const screen = resolveWire(entry, target, state, layout);
-      if (!screen) throw new Error(`Screen "${entry.id}" has no wireframe for ${target}/${state}.`);
-      const opts = { notes, ...componentPaint({ ...layout, componentKit }, target), deviceKit: layout.deviceKits?.[target]?.kit, library: screenLibrary(layout, entry, target) };
+      const input = wireInput(layout, entry, target, state, componentKit);
+      if (!input) throw new Error(`Screen "${entry.id}" has no wireframe for ${target}/${state}.`);
+      const { screen } = input;
+      const opts = { notes, ...input.opts };
       const size = frameSize(target, state, screen, opts);
       const width = Math.ceil(size.w * DV.EM);
       const height = Math.ceil(size.h * DV.EM) + (kitLabel ? 25 : 0);

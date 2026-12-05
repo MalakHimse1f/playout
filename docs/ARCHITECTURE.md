@@ -350,8 +350,9 @@ writeRevised(dir, file, base, text)                   // the precondition write 
 // pipeline.js
 rebuildOutputs(dir)   // every feature's generated outputs written again from its record (screens.json included); the
                       // drawings (out/wires/ and wires.key) are drawn again when missing or drawn from something else;
-                      // wires.key names what they were drawn from and each picture's SHA-256, so a clone (no key), a
-                      // picture edited by hand or a missing one is drawn again and the record wins. Where nothing can
+                      // wires.key names what they were drawn from and each picture's SHA-256 and own source hash
+                      // (pictureKeys), so a clone (no key), a picture edited by hand or a missing one is drawn again and
+                      // the record wins. An order links only the pictures wires.key says are current (drawnFiles). Where nothing can
                       // draw, a clone's tracked pictures stay as they are, with no key. Spec Kit's working commands and
                       // context are written again for a feature with canonical speckit files (`restoreSpecKit`).
                       // Returns the ids whose out/ bytes changed, so a deleted order or a spec edited by hand comes
@@ -606,8 +607,9 @@ POST /api/projects/:p/features/:f/reports/:id { action: 'correct', field, before
                                               409 refused (answered already, a seat that may not, the line is gone)
 POST /api/projects/:p/features/:f/corrections { order?, field, before, after, why, remember? } → { record, remembered? }   with no report
 POST /api/projects/:p/features/:f/handoff     { order, building? } | { scenario, later? } → { text, state?, problem? }   the Copy text;
-                                              for the owner it writes out/ first (pictures only when the layout changed) and
-                                              points at the files; a visitor gets the order inside the text
+                                              for the owner it writes out/ first and points at the files; only the order's
+                                              own drawings that are not current are drawn, so other screens do not hold
+                                              it up; a visitor gets the order inside the text
 GET  /files/:p/:f/*                           a file of the feature (out/, shots/, compare/): the $PLAYOUT_HOME copy first, else the repository's
 
 GET  /api/jobs/:id                            { id, kind, stage, state: 'running'|'done'|'failed'|'stopped', started, ended?, request?,

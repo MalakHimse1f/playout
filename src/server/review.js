@@ -19,8 +19,9 @@ import { runCommand } from './command.js';
 import { deviceKitsFor, resolveKit } from './component-kits.js';
 import { buildPrompt } from './prompt.js';
 import { folders, shotStates, writeScreensManifest } from './shots.js';
+import { wireInput, wireName } from './sheets.js';
 import { actor, askForShape, emit, now, recordRun, routeFor, summary, update, useCore, useSheets } from './stage.js';
-import { foldersFound, isSource, readJson, repoFiles, replaceFolder, writeJson } from './store.js';
+import { foldersFound, isSource, readJson, readText, repoFiles, replaceFolder, writeJson } from './store.js';
 
 export { folders, runCommand, shotStates, writeScreensManifest };
 
@@ -31,9 +32,93 @@ export function wiresKey(ctx) {
   return crypto.createHash('sha256').update(JSON.stringify(what)).digest('hex').slice(0, 16);
 }
 
-/** The wireframe pictures in the feature's wires folder now, by file name: the drawings an order can link to. */
+const sha = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex');
+
+/** The layout as the wireframes take it, and the kit's options for drawing it. */
+function drawing(ctx) {
+  const layout = shippedLayout(ctx.record, ctx.project.settings);
+  const kit = resolveKit(ctx.project, ctx.record);
+  const proof = kitLabel(kit);
+  return {
+    layout: layout && { ...layout, libraryKit: libraryKit(kit), appComponents: ctx.project.settings.layoutComponents, deviceKits: deviceKitsFor(ctx.project, ctx.record) },
+    options: proof ? { componentKit: kit.status === 'legacy' ? undefined : kit.kit, kitLabel: proof } : {},
+  };
+}
+
+/** Each picture the layout draws, by file name, with a short hash of what it is drawn from: the same hash, the same picture. */
+export function pictureKeys(ctx) {
+  const { layout, options } = drawing(ctx);
+  const keys = new Map();
+  for (const entry of layout?.screens ?? []) {
+    for (const { target, state } of entry.states ?? []) {
+      const input = wireInput(layout, entry, target, state, options.componentKit);
+      keys.set(wireName(entry.id, target, state), { screen: entry.id, target, state, pick: sha(JSON.stringify([input, options.kitLabel ?? null])).slice(0, 16) });
+    }
+  }
+  return keys;
+}
+
+/**
+ * wires.key, read: its first line (what all the drawings were drawn from) and, by file name, each file's SHA-256 and,
+ * for a picture, what it was drawn from. Null when there is none.
+ */
+export function readWiresKey(ctx) {
+  const text = readText(path.join(folders(ctx).feature, 'wires.key'));
+  if (!text) return null;
+  const [first, ...rest] = text.split('\n');
+  const files = new Map(rest.map((line) => line.match(/^(\S+) (\S+)(?: (\S+))?$/)).filter(Boolean).map(([, digest, name, pick]) => [name, { digest, pick }]));
+  return { first, files };
+}
+
+/** The pictures in the wires folder that wires.key says are current: drawn from what the layout is now and not changed since. */
+export function currentFiles(ctx, key = readWiresKey(ctx)) {
+  const keys = pictureKeys(ctx);
+  const { wires } = folders(ctx);
+  return new Set([...key?.files ?? []].filter(([name, { digest, pick }]) => {
+    if (!pick || keys.get(name)?.pick !== pick) return false;
+    try { return sha(fs.readFileSync(path.join(wires, name))) === digest; } catch { return false; }
+  }).map(([name]) => name));
+}
+
+/**
+ * The wireframe pictures an order can link to, by file name: those that are current. With no wires.key (a clone where
+ * nothing could draw, or a drawing that broke off), every picture in the wires folder.
+ */
 export function drawnFiles(ctx) {
+  const key = readWiresKey(ctx);
+  if (key) return currentFiles(ctx, key);
   try { return new Set(fs.readdirSync(folders(ctx).wires).filter((name) => name.includes('__') && name.endsWith('.png'))); } catch { return new Set(); }
+}
+
+/**
+ * Draws the pictures named that are not current, in place, and leaves every other picture as it is. A contact sheet
+ * of a state drawn again is removed, as is a picture that failed. Returns the names drawn.
+ */
+export async function drawStale(ctx, names) {
+  const { layout, options } = drawing(ctx);
+  const current = currentFiles(ctx);
+  const only = names.filter((name) => !current.has(name));
+  if (!layout || !only.length) return [];
+  const { out, wires } = folders(ctx);
+  fs.mkdirSync(wires, { recursive: true });
+  const next = fs.mkdtempSync(path.join(out, '.wires-'));
+  try {
+    const drawn = await (await useSheets(ctx)).renderWires(layout, { outDir: next, only, ...options });
+    for (const d of drawn) {
+      const name = path.basename(d.file);
+      if (d.ok) fs.renameSync(d.file, path.join(wires, name));
+      else fs.rmSync(path.join(wires, name), { force: true });
+      fs.rmSync(path.join(wires, `sheet-${d.target}-${d.state}.png`), { force: true });
+    }
+    const failed = drawn.filter((d) => !d.ok);
+    if (failed.length) emit(ctx, 'note', 'wires', `pictures are incomplete: ${failed.length} of ${drawn.length} wireframes failed, first ${failed[0].screen}: ${failed[0].error}`);
+    return drawn.filter((d) => d.ok).map((d) => path.basename(d.file));
+  } catch (error) {
+    emit(ctx, 'note', 'wires', `pictures are incomplete: ${error.message}`);
+    return [];
+  } finally {
+    fs.rmSync(next, { recursive: true, force: true });
+  }
 }
 
 /**
@@ -41,7 +126,7 @@ export function drawnFiles(ctx) {
  * Reports instead of failing, since drawing needs a browser on this machine.
  */
 export async function drawPictures(ctx, { compare = false } = {}) {
-  const layout = shippedLayout(ctx.record, ctx.project.settings);
+  const { layout, options } = drawing(ctx);
   const { out, wires, shots, compare: compared } = folders(ctx);
   try {
     const sheets = await useSheets(ctx);
@@ -50,13 +135,10 @@ export async function drawPictures(ctx, { compare = false } = {}) {
     const next = fs.mkdtempSync(path.join(out, '.wires-'));
     let drawn;
     try {
-      const kit = resolveKit(ctx.project, ctx.record);
-      const proof = kitLabel(kit);
-      const kitOptions = proof ? { componentKit: kit.status === 'legacy' ? undefined : kit.kit, kitLabel: proof } : {};
-      drawn = await sheets.renderWires({ ...layout, libraryKit: libraryKit(kit), appComponents: ctx.project.settings.layoutComponents, deviceKits: deviceKitsFor(ctx.project, ctx.record) }, { outDir: next, ...kitOptions });
+      drawn = await sheets.renderWires(layout, { outDir: next, ...options });
       for (const { target, state } of shotStates(layout)) {
         const files = drawn.filter((d) => d.ok && d.target === target && d.state === state).map((d) => d.file);
-        if (files.length) await sheets.contactSheet(files, { out: path.join(next, `sheet-${target}-${state}.png`), title: [`${target} ${state}`, proof].filter(Boolean).join(' · '), columns: 4 });
+        if (files.length) await sheets.contactSheet(files, { out: path.join(next, `sheet-${target}-${state}.png`), title: [`${target} ${state}`, options.kitLabel].filter(Boolean).join(' · '), columns: 4 });
       }
     } finally {
       replaceFolder(next, wires); // also when drawing broke off: older pictures would show an older layout
