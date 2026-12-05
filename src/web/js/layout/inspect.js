@@ -54,7 +54,6 @@ export function createInspector({ ctx, right, cellOf, onGo, onClear, onLight }) 
       onclick: () => { pinned = pinned === p.id ? null : p.id; mark(); },
     },
     h('span.ly-pn', h('b', p.name), p.count > 1 ? h('em', `×${p.count}`) : null, footingTag(p.footing)),
-    h('span.ly-pi', h('code', p.id), h('span.tag', p.node)),
     h('span.ly-pb', p.platform ? h('small', `Built with · ${p.platform.toUpperCase()} · `) : null, p.builtWith ?? 'Nothing says what builds this.'),
     data.layout.kitStatus ? h('small.ly-pb', data.layout.kitStatus) : null,
     drawnHere ? null : h('span.ly-pa', 'Not on screen in this pose'));
