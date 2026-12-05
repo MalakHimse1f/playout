@@ -317,6 +317,25 @@ test('engineering build stop targets record owner, holds order and descendants, 
   assert.notEqual(resolved.record.orders['history-polish'].state, 'held');
 });
 
+// PL-123: a gap child carries its parent's references (PL-076); a stop citing one keeps it and goes to its owner.
+test('a gap child stop citing a pinned parent reference names it and routes to its owner', () => {
+  const handed = R.handOff(load('habit-record'), product, load('habit-project')).record;
+  const child = R.accept(handed, eng).record;
+  const orderId = R.planOrders(child)[0].id;
+  child.engineeringContext = {
+    refs: [{ id: 'eng-7', question: 'Page the history list?', owner: 'Riley', link: 'docs/adr/0007-history-paging.md', status: 'open', consequences: [] }],
+    records: [],
+  };
+  assert.equal(R.engineeringRefs(child).length, 0, 'the child has no references of its own');
+  const agent = { by: 'agent', seat: 'agent', at };
+  const cited = E.raiseEngineeringStop(child, orderId, { question: 'How many rows per page?', refId: 'eng-7' }, agent);
+  assert.equal(cited.record.orders[orderId].refId, 'eng-7');
+  assert.equal(cited.record.orders[orderId].owner, 'Riley');
+  assert.equal(cited.log.args.refId, 'eng-7');
+  const uncited = E.raiseEngineeringStop(child, orderId, { question: 'How many rows per page?' }, agent);
+  assert.equal(uncited.record.orders[orderId].owner, 'Riley', 'with no ref named, the stop goes to the pinned parent reference');
+});
+
 test('filterAcceptedProfileRecords keeps only accepted non-superseded records and preserves citations', () => {
   const input = [
     { id: 'adr-1', title: 'Old storage', status: 'accepted', link: 'docs/adr/0001.md', constraint: 'SQLite only' },

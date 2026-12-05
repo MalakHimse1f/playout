@@ -580,9 +580,11 @@ export function raiseEngineeringStop(record, orderId, input, who) {
   const question = cleanLine(input?.question, 500);
   if (!question) refuse('Describe the engineering question blocking this work order.');
 
-  const refs = engineeringRefsForOrder(record, order);
+  // A gap child also answers to the parent references pinned when it opened (PL-076), so a stop may cite one (PL-123).
+  const pinned = record?.engineeringContext?.refs ?? [];
+  const refs = [...engineeringRefsForOrder(record, order), ...pinned];
   // A ref the builder names that is not on record falls back to the order's own engineering record.
-  const linked = (input?.refId && engineeringRefs(record).find((r) => r.id === input.refId)) || refs[0] || null;
+  const linked = (input?.refId && [...engineeringRefs(record), ...pinned].find((r) => r.id === input.refId)) || refs[0] || null;
   const owner = cleanLine(input?.owner || linked?.owner || 'Engineering', 80);
 
   const next = structuredClone(record);
