@@ -14,7 +14,7 @@ import {
 import { api, jobId, newRequestId, registerApi } from '../api.js';
 import { disclosure, picker } from '../controls.js';
 import { getState, registerDeriveSelector } from '../state.js';
-import { clock, dialog, enter, footingTag, h, icon, plural, toast } from '../ui.js';
+import { clock, dialog, enter, footingTag, h, icon, plural, spinner, toast } from '../ui.js';
 import { copyText, note, repaint, sectionBox, segmented, toggle } from './parts.js';
 import { held } from './blocking.js';
 import { storedFolders } from '/core/folders.js';
@@ -110,7 +110,7 @@ function openScanDialog(ctx, { onDone }) {
       const liveText = job?.events?.findLast((e) => e.type === 'status')?.text ?? 'Starting repository scan';
       repaint(view, h('div.kc-run',
         h('ol.kc-steps', stepStates().map((s) => h(`li.${s.state}`, h('i', s.state === 'done' ? icon('ok') : null), h('span', s.name)))),
-        h('div.kc-live', h('span.su-pulse', h('i'), h('i'), h('i')), h('span', liveText), h('b.kc-clock.mono', clock(Date.now() - started))),
+        h('div.kc-live', spinner(), h('span', liveText), h('b.kc-clock.mono', clock(Date.now() - started))),
         h('small', 'You can close this dialog. The scan keeps running in the background.')));
       repaint(foot,
         h('button.btn', { type: 'button', data: { k: 'ps-stop' }, onclick: stop }, icon('stop'), 'Stop'),

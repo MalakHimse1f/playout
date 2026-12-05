@@ -4,7 +4,7 @@
 
 import { api, ApiError, jobId, newRequestId } from '../api.js';
 import { actions, getState, routingFor, select as pickState } from '../state.js';
-import { clear, clock, enter, h, icon, modKey, plural, prose, relTime, toast } from '../ui.js';
+import { clear, clock, enter, h, icon, modKey, plural, prose, relTime, spinner, toast } from '../ui.js';
 import { templateName } from '../steps/common.js';
 import { BUILTIN_TEMPLATES, changes as settingsChanges, clone, fileText, GUARANTEES, nearTemplate } from './model.js';
 import { lineDiff } from './draft.js';
@@ -198,7 +198,7 @@ export function setupBox(ctx, { focus = null, hints: lines = EXAMPLES, placehold
     const job = live();
     const lines = (job?.lines ?? []).slice(-3);
     repaint(stage, h('div.su-run',
-      h('div.su-run-h', h('span.su-pulse', h('i'), h('i'), h('i')), h('b', sending ? 'Sending' : 'Reading what you said against your project'), h('span.su-clock.mono', job ? clock(Date.now() - Date.parse(job.started)) : ''),
+      h('div.su-run-h', spinner(), h('b', sending ? 'Sending' : 'Reading what you said against your project'), h('span.su-clock.mono', job ? clock(Date.now() - Date.parse(job.started)) : ''),
         current ? h('button.btn.sm', { type: 'button', data: { k: 'su-stop' }, onclick: stop }, icon('stop'), 'Stop') : null),
       said ? h('blockquote', said) : null,
       h('ul.su-lines', lines.length ? lines.map((l) => h('li', l)) : h('li', 'Starting')),

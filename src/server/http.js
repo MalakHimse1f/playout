@@ -22,6 +22,7 @@ import { discardSpace, discardView, markSpace, mergeSpace, onSpace, openSpace, r
 import { overlapProblem, settingsFolderProblem, workspace } from './folders.js';
 import { folderProblems } from '../core/folders.js';
 import { deviceKitsFor, projectKitPins, kitOwner, libraryKitOptions, listKits, readKitRevision, resolveKit, kitMetadata, reviewKit, storeRevision, trialKit } from './component-kits.js';
+import { activityFeed, activityList, activityRow, buildRow, describeJob } from './activity.js';
 import { Busy, createJobs } from './jobs.js';
 import { COMMENT_CHARS, THREAD_TURNS, agentFailed, checkAgent, closeThread, helpAgentIn, loosens, openThread, readHelpAgent, replyInThread, runKitFeedback, threadsFor, withAgent, writeHelpAgent } from './assist.js';
 import { kitRequest, runKitProposal } from './kit-proposal.js';
@@ -952,6 +953,10 @@ function createHub(sessions, build) {
       write(stream, event, data);
     }
   };
+  /** Tells every stream, each its own words: `dataFor(stream)`. */
+  const sendEach = (event, dataFor) => {
+    for (const stream of streams) write(stream, event, dataFor(stream));
+  };
   const browserOf = ({ person, browser }) => `${person} ${browser ?? ''}`;
   /** Tells each stream who else is here: every other browser once, however many windows it has open. */
   const presence = () => {
@@ -976,15 +981,20 @@ function createHub(sessions, build) {
   };
   return {
     send,
+    sendEach,
     presence,
-    /** `running` are the jobs already under way: they are told first, before anything live. */
-    add(res, person, { project, feature }, running) {
+    /**
+     * `running` are the jobs already under way: they are told first, before anything live. `activity` is every
+     * agent job in this Playout, for the activity panel (PL-216).
+     */
+    add(res, person, { project, feature }, running, activity) {
       res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-cache', 'x-accel-buffering': 'no' });
       res.write('retry: 2000\n\n');
       const stream = { res, person: person.id, browser: person.browser, project, feature };
       // The build first: a page opened on another one takes this one up by itself.
       write(stream, 'hello', { build });
       for (const job of running) write(stream, 'job', job);
+      if (activity) write(stream, 'activity', { jobs: activity });
       streams.add(stream);
       res.on('close', () => {
         if (streams.delete(stream)) presence();
@@ -1015,7 +1025,28 @@ function createApp({ share, deps }) {
   const roots = { web: deps.webDir ?? path.join(ROOT, 'src', 'web'), core: path.join(ROOT, 'src', 'core'), kits: path.join(ROOT, 'kits') };
   const build = appBuild(Object.values(roots));
   const hub = createHub(sessions, build);
-  const jobs = createJobs({ publish: (job, event) => hub.send('job', event, { project: job.project, feature: job.feature }) });
+  // Every page hears of every agent job in a few words, for the activity panel (PL-216).
+  const feed = activityFeed((job) => hub.sendEach('activity', (stream) => ({ job: activityRow(job, stream.res.forOwner) })));
+  const jobs = createJobs({ publish: (job, event) => hub.send('job', event, { project: job.project, feature: job.feature }), changed: (job) => feed.changed(job) });
+  // Builds of backlog items from the phone run outside jobs.js (backlog-builds.js). Each is kept here as last told, one
+  // object per build that the feed reads when it tells, so the panel lists them with every other job.
+  const phoneBuilds = new Map(); // run id → its view
+  const nameOf = (p) => { try { return p ? projectOf(projectDirOf(p)).name : undefined; } catch { return undefined; } };
+  const buildFeed = activityFeed((view) => {
+    const name = nameOf(view.project);
+    hub.sendEach('activity', (stream) => ({ job: buildRow(view, stream.res.forOwner, name) }));
+  });
+  const heardBuild = (view) => {
+    const held = phoneBuilds.get(view.id) ?? {};
+    for (const key of Object.keys(held)) delete held[key];
+    phoneBuilds.set(view.id, Object.assign(held, view));
+    buildFeed.changed(held);
+  };
+  /** Every agent job in this Playout, the phone's builds among them, as the person sees the panel. */
+  const activityOf = (owner, now = Date.now()) => {
+    for (const [id, view] of phoneBuilds) if (view.ended && now - Date.parse(view.ended) > 60 * 60 * 1000) phoneBuilds.delete(id);
+    return activityList(jobs.all(), owner, now, [...phoneBuilds.values()].map((view) => buildRow(view, owner, nameOf(view.project))));
+  };
   const allowanceReviews = new Map();
   const versions = new Map(); // feature → fingerprint of the record last announced
   let port = 0;
@@ -1142,9 +1173,16 @@ function createApp({ share, deps }) {
   const jobReply = (job) => withLookup(jobs.view(job));
   const runningOf = (about) => jobs.running(about).map(withLookup);
 
+  /**
+   * Starts a job. It says what it is in plain words and the page its result lands on (src/server/activity.js), and
+   * keeps its project's name for the activity panel (PL-216).
+   */
   function startJob(spec) {
+    describeJob(spec);
+    let projectName;
+    try { projectName = spec.project ? projectOf(projectDirOf(spec.project)).name : undefined; } catch { projectName = undefined; }
     try {
-      return { job: jobs.view(jobs.start(spec)) };
+      return { job: jobs.view(jobs.start({ ...spec, ...(projectName ? { projectName } : {}) })) };
     } catch (error) {
       if (error instanceof Busy) throw conflict(error.message);
       throw error;
@@ -1944,9 +1982,14 @@ function createApp({ share, deps }) {
       return jobReply(job);
     },
 
+    /** Every agent job in this Playout: running first, then the last ones that ended (PL-216). */
+    activity({ person }) {
+      return { jobs: activityOf(person.role === 'owner') };
+    },
+
     events({ person, query, res }) {
       const about = { project: query.get('project') || undefined, feature: query.get('feature') || undefined };
-      hub.add(res, person, about, runningOf(about));
+      hub.add(res, person, about, runningOf(about), activityOf(person.role === 'owner'));
     },
 
     appFile({ rest, root, res }) {
@@ -1989,7 +2032,10 @@ function createApp({ share, deps }) {
     announce,
     fingerprint,
     /** One event on the stream. `about` as the hub takes it: { project, feature?, wide? }, or nothing for everyone. */
-    tell: (event, data, about) => hub.send(event, data, about),
+    tell: (event, data, about) => {
+      hub.send(event, data, about);
+      if (event === 'backlog-build') heardBuild(data); // the activity panel lists these too (PL-216)
+    },
     sendJson,
     sendDownload,
     chosenAgent,
@@ -2071,6 +2117,7 @@ function createApp({ share, deps }) {
     ['POST', `${feature}/build/discard`, 'build', 'discard'],
     ['POST', `${feature}/review`, 'review', 'review'],
     ['POST', `${feature}/export`, 'export', 'export'],
+    ['GET', '/api/activity', 'read', 'activity'],
     ['GET', '/api/jobs/:id', 'read', 'job'],
     ['POST', '/api/jobs/:id/stop', 'job.stop', 'stopJob'],
     ['GET', '/api/events', 'read', 'events'],
@@ -2159,6 +2206,8 @@ function createApp({ share, deps }) {
       unregisterUpdateHook('after-build');
       await Promise.all(packages.map((pkg) => pkg.stopMonitors?.(packageHelpers))); // a build puts its item back first
       await jobs.close();
+      feed.close();
+      buildFeed.close();
       hub.close();
     },
   };

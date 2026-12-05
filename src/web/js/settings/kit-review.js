@@ -5,7 +5,7 @@ import { activeKitTrials, kitDigests } from '/core/record.js';
 import { kitMotion, renderKitSpecimen } from '/core/wire.js';
 import { api, jobId, newRequestId, registerApi } from '../api.js';
 import { actions, getState, registerDeriveSelector } from '../state.js';
-import { clock, dialog, enter, h, icon, modKey, plural, relTime, toast } from '../ui.js';
+import { clock, dialog, enter, h, icon, modKey, plural, relTime, spinner, toast } from '../ui.js';
 import { disclosure, picker } from '../controls.js';
 import { agentPicker } from '../assist/agent.js';
 import { pathWarning } from '../path-warn.js';
@@ -201,7 +201,7 @@ export function createKitByKindDialog(ctx, { kind: initialKind = 'components', p
         if (fresh) landed.add(s.name);
         return h(`li.${s.state}${fresh ? '.fresh' : ''}`, h('i', s.state === 'done' ? icon('ok') : null), h('span', s.name));
       })),
-      h('div.kc-live', h('span.su-pulse', h('i'), h('i'), h('i')), h('span', job?.events?.findLast((e) => e.type === 'status')?.text ?? 'Starting'), h('b.kc-clock.mono', clock(Date.now() - started))),
+      h('div.kc-live', spinner(), h('span', job?.events?.findLast((e) => e.type === 'status')?.text ?? 'Starting'), h('b.kc-clock.mono', clock(Date.now() - started))),
       h('small', 'You can close this. The kit keeps building and appears under Kits.')));
   }
 

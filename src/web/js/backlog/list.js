@@ -4,7 +4,7 @@
 import { sliceNumber } from '/core/record.js';
 import { agentWords, harnessMark, modelName } from '../assist/agent.js';
 import { providerName } from '../steps/common.js';
-import { clear, clock, enter, flip, h, icon, menu, plural, toast } from '../ui.js';
+import { clear, clock, enter, flip, h, icon, menu, plural, spinner, toast } from '../ui.js';
 import { GROUPINGS, STATES, VIEWS, amount, groupsOf, num, unitShort, unitWord, viewById, viewCount, viewLabel, whyNotBuild } from './model.js';
 import { checkWords, cleanupSteps, cleanupWords, uncoveredWords } from './progress.js';
 import { kbd } from './commands.js';
@@ -96,8 +96,8 @@ export function backlogList({ onOpen, onPick, onGroup, onView, onClearPick, onBu
     if (ctx.preview?.get(item.id)) tags.push(h(`span.tag.bl-pre`, { data: { p: ctx.preview.get(item.id) } }, ctx.preview.get(item.id) === 'merged' ? 'merged' : 'in flight'));
     const working = ctx.live?.kind === 'build' && item.state === 'inflight';
     if (working && ctx.live.stopping) tags.push(h('span.tag.bl-warn-tag', 'cleaning up'));
-    else if (working) tags.push(agentChip(ctx.live.agents?.get(item.id), ctx.providers, { live: true }) ?? h('span.tag.ink.bl-flying', 'in flight'));
-    else if (item.state === 'inflight') tags.push(h('span.tag.ink.bl-flying', 'in flight'));
+    else if (working) tags.push(agentChip(ctx.live.agents?.get(item.id), ctx.providers, { live: true }) ?? h('span.tag.ink', spinner(), 'in flight'));
+    else if (item.state === 'inflight') tags.push(h('span.tag.ink', spinner(), 'in flight'));
     const comesFirst = ctx.pickedSet?.added.some((x) => x.id === item.id);
     if (comesFirst) tags.push(h('span.tag.bl-warn-tag', { title: 'Selected because a work order you picked waits for it' }, 'comes first'));
     if (item.state === 'queued') tags.push(h('span.tag', 'in this build'));

@@ -190,7 +190,7 @@ export const conceptsHttpPackage = {
         if (!source) throw missing('There is no such concept.');
         if (!source.screens.length) throw conflict('This concept has no screens yet: draw them first.');
         if (!appTarget(source.root, source.folder)) throw conflict('app/ in this concept\'s folder is a link or not a folder. Remove it, then Make it work.');
-        return featureJob(request, 'concept-app', 'app', (ctx) => runConceptApp(ctx, source), { stage: 'app', concept: source.n });
+        return featureJob(request, 'concept-app', 'app', (ctx) => runConceptApp(ctx, source), { stage: 'app', concept: source.n, name: source.concept?.name });
       },
     },
   ],
