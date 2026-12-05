@@ -176,17 +176,17 @@ export const updatesHttpPackage = {
 // ---------- the command line ----------
 
 export const UPDATE_CLI = {
-  usage: 'update <dir> --order <id> --status done|question|blocked [--did <text>] [--checks <text>] [--why <text>] [--spec <version>] [--feature <id>] [--by <name>]\n'
+  usage: 'update <dir> --order <id> --status done|question|blocked [--did <text>] [--checks <text>] [--folders <labels>] [--why <text>] [--spec <version>] [--feature <id>] [--by <name>]\n'
     + '                                                          how a work order built outside Playout ended; Playout need not be running',
   options: {
-    status: { type: 'string' }, did: { type: 'string' }, checks: { type: 'string' }, why: { type: 'string' },
+    status: { type: 'string' }, did: { type: 'string' }, checks: { type: 'string' }, folders: { type: 'string' }, why: { type: 'string' },
     feature: { type: 'string' }, spec: { type: 'string' }, by: { type: 'string' },
   },
   run(args, values) {
     const dir = path.resolve(args[0] ?? '.');
     if (!fs.existsSync(path.join(dir, '.playout'))) throw new Error(`${dir} has no .playout folder. Give the project folder.`);
     const order = [values.order].flat().filter(Boolean)[0];
-    const { file, id } = writeUpdate(dir, { feature: values.feature, order, spec: values.spec, status: values.status, did: values.did, checks: values.checks, why: values.why, by: values.by });
+    const { file, id } = writeUpdate(dir, { feature: values.feature, order, spec: values.spec, status: values.status, did: values.did, checks: values.checks, folders: values.folders, why: values.why, by: values.by });
     return { ok: true, data: { id, file }, lines: [`update written: ${file}`, 'Playout takes it in at once while it runs, or when it next starts. A person sees it on the work order and can undo it.'] };
   },
 };

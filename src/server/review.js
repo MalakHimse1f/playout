@@ -13,7 +13,7 @@ import { STAGES } from '../core/shapes.js';
 import { kitLabel } from '../core/kit-checks.js';
 import { buildCall, folderProblem } from './build.js';
 import { workspace } from './folders.js';
-import { changedFolders, checkFailure, runProjectChecks, stopIfAsked, surfaceCheckResult, uncoveredFolders } from './checks.js';
+import { changedFolders, checkFailure, runProjectChecks, stopIfAsked, surfaceCheckResult, toldFolders, uncoveredFolders } from './checks.js';
 import { surfaceProjection } from './capabilities.js';
 import { runCommand } from './command.js';
 import { deviceKitsFor } from './component-kits.js';
@@ -235,6 +235,8 @@ async function measure(ctx) {
   const checks = await runProjectChecks(ctx);
   // Folders the feature's builds changed that no check covers (PL-029).
   const uncovered = uncoveredFolders(ctx.project, changedFolders(ctx));
+  // Names an outside update gave that no folder has: every folder's checks ran instead (PL-083).
+  const { unknown } = toldFolders(ctx);
   const surfaces = surfaceCheckResult(surfaceProjection(ctx.project, ctx.record));
   if (surfaces) checks.push(surfaces);
   stopIfAsked(ctx, 'review');
@@ -245,6 +247,7 @@ async function measure(ctx) {
   return {
     checks,
     ...(uncovered.length ? { uncovered } : {}),
+    ...(unknown.length ? { unknown_folders: unknown } : {}),
     parts: layout ? partsReport(foldersFound(ctx.project), layout.parts) : null,
     shots: layout ? shotsReport(folders(ctx).shots, layout, checks.find((c) => c.name === 'screens')?.not_run) : null,
     pictures,

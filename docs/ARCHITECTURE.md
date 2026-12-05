@@ -429,7 +429,7 @@ readReports(dir)  writeReport(dir, report)     // .playout/reports/*.md, newest 
                                                // past the 500th are skipped. Written by hand or by `playout report`
 rememberCorrection(dir, correction)            // adds the corrected line to .playout/AGENTS.md under "Learned from builds"
 // updates.js (core/updates.js holds the rules)
-readUpdates(dir)  writeUpdate(dir, fields)     // .playout/updates/*.md, oldest first: feature, order, spec, status, did, checks, why, by
+readUpdates(dir)  writeUpdate(dir, fields)     // .playout/updates/*.md, oldest first: feature, order, spec, status, did, checks, folders, why, by
 takeUpdates(dir, featureId)                    // takes new files into record.updates; changes only that order's state (done, question,
                                                // blocked → held). Twice, late or for another spec version: kept, changes nothing.
                                                // live.js runs it as soon as a file lands; a look every 15 seconds backs that up.
@@ -480,7 +480,7 @@ playout review <dir> <feature>
 playout export <dir> <feature>
 playout report <dir> --order <id> --line <text> --happened <text> [--fix T] [--feature F] [--spec V] [--by B]
                                           writes a report to .playout/reports/; needs no running Playout
-playout update <dir> --order <id> --status done|question|blocked [--did T] [--checks T] [--why T] [--spec V] [--feature F] [--by B]
+playout update <dir> --order <id> --status done|question|blocked [--did T] [--checks T] [--folders L] [--why T] [--spec V] [--feature F] [--by B]
                                           how an order built outside Playout ended, to .playout/updates/; needs no running Playout
 playout answer <dir> <ID> <D-NN> [--repo label]                              the decision as it is now, with its revision
 playout answer <dir> <ID> <D-NN> <letter> --revision R [--note T] [--repo label] [--working]

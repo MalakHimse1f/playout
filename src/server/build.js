@@ -8,7 +8,7 @@ import { BUILD_MODES, buildSteps } from '../core/build-steps.js';
 import { STAGES } from '../core/shapes.js';
 import { SIZING_METHOD, classifyOrderKind, measuredTokens } from '../core/sizing.js';
 import { featureBuildSummary } from '../core/targets.js';
-import { checkFailure, checkedFolders, folderPrints, noteChanged, otherChecked, runProjectChecks, stopIfAsked, uncoveredFolders } from './checks.js';
+import { checkFailure, checkedFolders, folderChecks, folderPrints, noteChanged, otherChecked, runProjectChecks, stopIfAsked, uncoveredFolders } from './checks.js';
 import { CHECK_TIMEOUT_MS, runCommand } from './command.js';
 import { buildPrompt } from './prompt.js';
 import { guardFolders } from './repo-guard.js';
@@ -150,10 +150,13 @@ export function orderProblem(record, wanted) {
   return null;
 }
 
-/** What a build agent may run besides its usual tools: the project's check commands and `checks.allow`. */
+/** The other folders' build and test commands (PL-029), which the agent runs in their folders (PL-083). */
+const otherCommands = (project) => folderChecks(project).slice(1).flatMap((f) => [f.commands.build, f.commands.test]);
+
+/** What a build agent may run besides its usual tools: every folder's check commands and `checks.allow`. */
 export function commandsFor(ctx, label) {
   const { build, test, screens, allow = [] } = ctx.project.settings.checks ?? {};
-  const all = [build, test, screens, ...allow].filter(Boolean);
+  const all = [...new Set([build, test, screens, ...otherCommands(ctx.project), ...allow].filter(Boolean))];
   const unfit = all.filter((command) => !PLAIN_COMMAND.test(command));
   if (unfit.length) emit(ctx, 'note', label, `the agent may not run ${unfit.map((c) => `"${c}"`).join(', ')}: put it in a script and name the script in "checks"`);
   return all.filter((command) => PLAIN_COMMAND.test(command));
@@ -196,7 +199,7 @@ async function askBuild(ctx, ids, options) {
   const space = workspace(ctx.project);
   if (!space) throw new Error(folderProblem(ctx.project));
   const agentShots = screens && PLAIN_COMMAND.test(screens) ? shots : null;
-  const projectChecks = [build, test, screens, agentShots?.command].filter(Boolean);
+  const projectChecks = [build, test, screens, agentShots?.command, ...otherCommands(ctx.project)].filter(Boolean);
   emit(call, 'stage-start', label, `${route.provider} ${route.model ?? ''} ${route.effort ?? ''}`.trim());
   // With several folders: which of them this call changed, whose checks then run (PL-029).
   const before = await folderPrints(ctx.project);

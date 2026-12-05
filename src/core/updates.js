@@ -7,7 +7,7 @@
 import { Refused, planOrders, restoreOrder, setOrderState, specVersion } from './record.js';
 
 export const UPDATE_FOLDER = '.playout/updates';
-export const UPDATE_FIELDS = ['feature', 'order', 'spec', 'status', 'did', 'checks', 'why', 'by'];
+export const UPDATE_FIELDS = ['feature', 'order', 'spec', 'status', 'did', 'checks', 'folders', 'why', 'by'];
 export const UPDATE_STATUSES = ['done', 'question', 'blocked'];
 /** The order state each status leaves. A blocked order is held, as after a build call that did not finish. */
 const STATE_OF = { done: 'done', question: 'question', blocked: 'held' };
@@ -17,7 +17,8 @@ const MAX = 4000;
 const refuse = (message) => { throw new Refused(message); };
 
 /**
- * An update file's text → { id, feature, order, spec, status, did, checks, why, by } or the same with `error`.
+ * An update file's text → { id, feature, order, spec, status, did, checks, folders, why, by } or the same with `error`.
+ * `folders` names the labels of the code folders the outside build changed, comma separated (PL-083).
  * One "key: value" per line; a line without a key continues the one before it. Fences and headings are ignored,
  * so the lines copied from the hand-off text read the same.
  */
@@ -129,8 +130,18 @@ export function undoUpdate(record, updateId, who) {
   return result;
 }
 
-/** The lines an outside agent writes when it finishes or stops, filled in for one order. */
-export function updateTemplate(record, orderId) {
+/**
+ * The labels of the code folders the project's updates say an outside build changed, or null when none names any.
+ * Review counts them with the folders Playout's own builds changed (checks.js, PL-083).
+ * ponytail: labels split on commas; a label with a comma in it cannot be named.
+ */
+export function updateFolders(record) {
+  const labels = Object.values(record?.updates ?? {}).flatMap((u) => String(u.folders ?? '').split(',').map((l) => l.trim()).filter(Boolean));
+  return labels.length ? [...new Set(labels)] : null;
+}
+
+/** The lines an outside agent writes when it finishes or stops, filled in for one order. `labels`: the code folders. */
+export function updateTemplate(record, orderId, labels = []) {
   return [
     `feature: ${record.id}`,
     `order: ${orderId}`,
@@ -138,6 +149,7 @@ export function updateTemplate(record, orderId) {
     'status: done, question or blocked',
     'did: what you changed, in a sentence or two',
     'checks: the commands you ran and whether they passed',
+    ...(labels.length > 1 ? [`folders: the folders you changed, comma separated, of ${labels.join(', ')}`] : []),
     'why: when it is not done, your question or what blocks it',
     'by: your name, for example Codex',
   ];
