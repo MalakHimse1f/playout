@@ -376,7 +376,9 @@
 
 @container app (max-width: 760px) {
   .right .sec-act { flex-direction: row; flex-wrap: wrap; align-items: center; padding-top: 10px; padding-bottom: 10px; }
-  .right .sec-act > .btn.wide { flex: 1 1 200px; width: auto; height: 34px; }
+  /* PL-075: two buttons share a row on a phone, so the footer leaves the 40% sheet room for its last section.
+     ponytail: a last section taller than that room still clips at the end; a taller phone sheet is the next lever. */
+  .right .sec-act > .btn.wide { flex: 1 1 120px; width: auto; height: 34px; }
   .right .sec-act > small { flex-basis: 100%; order: 3; }
   .right .sec-act > .bl-acts { flex-basis: 100%; order: 4; }
 }
