@@ -72,3 +72,4 @@ Open work on the Playout web app.
 | [PL-059](work/PL-059/) | Broken files stay writable | Bug | Open |
 | [PL-060](work/PL-060/) | Outside edits can wait past two seconds on the desktop | Bug | Open |
 | [PL-061](work/PL-061/) | Machine paths and small format leftovers | Bug | Open |
+| [PL-062](work/PL-062/) | A decision note with an em dash is saved instead of refused | Bug | | Open |
