@@ -19,6 +19,8 @@ Scenario: Export the shared profile
 
 The export makes its destinations clear. The owner can see where each copy was written.
 
+Decided 2026-12-05 by the orchestrator for Lane (overnight run; Lane may change it): A project with one code folder keeps the one-click export and its notice. With two or more, Export to repository opens a dialog that lists each folder by label with the files it would get, the primary folder ticked. Every ticked folder's pointer is checked before any is written, so a stale one writes nothing. The result dialog lists each folder and its files.
+
 ## Definition of done
 
 ```gherkin

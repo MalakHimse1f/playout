@@ -60,7 +60,7 @@ import {
 } from './profile-store.js';
 import { registerPromptHook, shipsTo } from './prompt.js';
 import { servesTargets } from '../core/layout-studio.js';
-import { featureDir, foldersFound, readProject, recordRevision, savedRevision, writeFileAtomic } from './store.js';
+import { assertBase, featureDir, foldersFound, readProject, recordRevision, savedRevision, writeFileAtomic } from './store.js';
 import { sanitizer } from './migrate.js';
 
 /** The revision record.json will have once `record` is written (cleaned, as every save cleans it). */
@@ -113,6 +113,8 @@ function safeProjection(dir, project, { rev = null, now = new Date(), forOwner =
     appName: project.name,
     hasRepo,
     ...(forOwner && hasRepo && project.repoDir ? { repoRevision: repoProfileRevision(project.repoDir) } : {}),
+    // The code folders an export can go to (PL-030): the primary one is ticked by default.
+    ...(forOwner && hasRepo ? { exportFolders: foldersFound(project).map((f) => ({ label: f.label, primary: f.dir === project.repoDir, revision: repoProfileRevision(f.dir) })) } : {}),
     current: current ? {
       profile: current.profile,
       footingLine: profileFootingLine(current.profile),
@@ -733,7 +735,30 @@ export function createProfilePackage(options = {}) {
             return { digest: loaded.profile.digest, envelope: createPortableEnvelope(loaded.profile, { by: person.name, now: clock() }) };
           }
           if (mode === 'repo') {
-            return exportProfileToRepo(dir, project.repoDir, { rev, includeAgentsSection: Boolean(body?.includeAgentsSection), base: body?.base });
+            // PL-030: the primary code folder by default; `folders: [{ label, base }]` names the ones the owner ticked.
+            const found = foldersFound(project);
+            const chosen = Array.isArray(body?.folders)
+              ? body.folders.map((pick) => ({ folder: found.find((f) => f.label === pick?.label), pick }))
+              : [{ folder: { label: found.find((f) => f.dir === project.repoDir)?.label ?? null, dir: project.repoDir }, pick: { base: body?.base } }];
+            const unknown = chosen.find((c) => !c.folder);
+            if (unknown) throw helpers.bad(`There is no code folder labeled "${String(unknown.pick?.label ?? '')}" here.`);
+            if (!chosen.length) throw helpers.bad('Choose at least one code folder to export into.');
+            if (new Set(chosen.map((c) => c.folder.dir)).size !== chosen.length) throw helpers.bad('Name each code folder once.');
+            // Every folder's pointer is checked before any is written, so a stale one writes nothing.
+            for (const { folder, pick } of chosen) if (folder.dir && fs.existsSync(folder.dir)) assertBase(pick?.base, repoProfileRevision(folder.dir));
+            const opts = { rev, includeAgentsSection: Boolean(body?.includeAgentsSection) };
+            const destinations = chosen.map(({ folder, pick }) => ({
+              label: folder.label,
+              primary: folder.dir === project.repoDir,
+              ...exportProfileToRepo(dir, folder.dir, { ...opts, base: pick?.base }),
+            }));
+            const { digest, agentsFragment } = destinations[0];
+            return {
+              digest,
+              agentsFragment,
+              written: destinations.flatMap((d) => d.written),
+              destinations: destinations.map(({ label, primary, written }) => ({ label, primary, written })),
+            };
           }
           throw helpers.bad('Export "mode" must be one of: envelope, agents, repo.');
         },
