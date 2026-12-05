@@ -92,7 +92,6 @@ Open work on the Playout web app.
 | [PL-191](work/PL-191/) | Standalone feature pages show the feature id in the crumb | Bug | Open |
 | [PL-192](work/PL-192/) | Browser tests can't click inside zoomed concept screens | Bug | Open |
 | [PL-196](work/PL-196/) | Refactor UI/UX: research how others do a feature and where ours breaks convention | Enhancement | Open |
-| [PL-197](work/PL-197/) | The refactor board: a whiteboard of how other apps do it, compared with yours | Enhancement | Open |
 | [PL-198](work/PL-198/) | The refactored version on the board, explained with arrows and stickies, changeable from Ask | Enhancement | Open |
 | [PL-199](work/PL-199/) | Turn an accepted refactor into backlog items | Enhancement | Open |
 | [PL-200](work/PL-200/) | Custom autopilot MCP servers and keyed tools are only suggested to the agent, never connected | Bug | Open |
