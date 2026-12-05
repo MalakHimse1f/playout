@@ -32,9 +32,8 @@ Open work on the Playout web app.
 | [PL-052](work/PL-052/) | Decide on a phone | UI refactor | Open |
 | [PL-053](work/PL-053/) | Layout on a phone | UI refactor | Open |
 | [PL-055](work/PL-055/) | Use Playout from an iPhone at home, away and offline | Enhancement | Open |
-| [PL-057](work/PL-057/) | A refused save or the version move can still lose an edit | Bug | In progress |
 | [PL-058](work/PL-058/) | Decide shows and answers a backlog item's decision files | Enhancement | Open |
-| [PL-059](work/PL-059/) | Broken files stay writable | Bug | Open |
+| [PL-059](work/PL-059/) | Broken files stay writable | Bug | In progress |
 | [PL-060](work/PL-060/) | Outside edits can wait past two seconds on the desktop | Bug | Open |
 | [PL-061](work/PL-061/) | Machine paths and small format leftovers | Bug | Open |
 | [PL-062](work/PL-062/) | A decision note with an em dash is saved instead of refused | Bug | Open |
