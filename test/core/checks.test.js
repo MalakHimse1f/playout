@@ -270,6 +270,9 @@ test('plan: a route inside a longer route, or in the order\'s own screens, is no
   order(output, 'frequency').done.push('The screenshot of /habits/new shows Save disabled.', 'Opening /habits/new/extra or /today?state=empty changes nothing.');
   assert.deepEqual(checkStage('plan', output, ctx), []);
 });
+breaks('plan', 'a done line names no file', (o) => { order(o, 'history').done.push("Demo mode's fixture.json carries the habits."); }, /done\[\d+\]: says how to build it \("fixture\.json"\)/);
+breaks('plan', 'a done line names no code', (o) => { order(o, 'history').done.push('The dialog keeps a Cancel button in code.'); }, /says how to build it \("in code"\)/);
+breaks('plan', 'a done line names no storage API or call', (o) => { order(o, 'history').done.push('Habits are saved with SwiftData.', 'Each tap calls save().'); }, /\("SwiftData"\)[\s\S]*\("save\(\)"\)/);
 breaks('plan', 'every layout part is built', (o) => { order(o, 'history').parts = ['streak-stat']; }, /no order builds part "history-month"/);
 breaks('plan', 'screens and parts exist', (o) => { order(o, 'history').parts.push('ghost'); }, /no part "ghost"/);
 breaks('plan', 'scenario orders name a scenario', (o) => { delete order(o, 'history').scenario; }, /names its scenario/);
