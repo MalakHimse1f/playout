@@ -171,12 +171,12 @@ function foldersCleanupWords(c, commits) {
 
 const STAGES = { ground: 'Ground', research: 'Research', facts: 'Facts', decisions: 'Decisions', layout: 'Layout', plan: 'Plan', export: 'Export', speckit: 'Spec Kit' };
 const KINDS = { build: 'Build', review: 'Review', ask: 'Ask', draft: 'Draft', setup: 'Set-up', redraw: 'Changing the drawing', arrange: 'Drawing alternatives',
-  autopilot: 'Autopilot', 'concept-app': 'Make it work', change: 'Changing the concept' };
+  autopilot: 'Autopilot', 'concept-app': 'Make a demo', change: 'Changing the concept' };
 // how a kind reads once it has ended, where '<kind> done' would not
 const ENDED = { redraw: { done: 'Drawing changed', stopped: 'Drawing change stopped', failed: 'Drawing change failed' },
   arrange: { done: 'Alternatives drawn', stopped: 'Alternatives stopped', failed: 'Alternatives failed' },
   autopilot: { done: 'Autopilot finished', stopped: 'Autopilot stopped', failed: 'Autopilot could not finish' },
-  'concept-app': { done: 'Prototype ready', stopped: 'Make it work stopped', failed: 'Make it work failed' },
+  'concept-app': { done: 'Demo ready', stopped: 'Demo stopped', failed: 'Demo failed' },
   change: { done: 'Concept changed', stopped: 'Change stopped', failed: 'Change failed' } };
 const DOING = { compare: 'Comparing', reviewer: 'Reviewing agent', fix: 'Fix round' };
 

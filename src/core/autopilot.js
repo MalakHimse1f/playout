@@ -180,10 +180,8 @@ export const AUTOPILOT_SHAPES = {
   },
   // One drawing worker: the concept's screens and its spec.
   draw: { screens: [{ id: 'id', html: 'string' }], spec: 'string' },
-  // Make it work (PL-185): the concept as one self-contained working app.
+  // Make a demo (PL-185, PL-208): the concept as one self-contained clickable demo of its happy paths.
   app: { html: 'string' },
-  // PL-208: the same app, written to a file by an agent that can write files; the reply names the file.
-  appFile: { file: 'string' },
   // Ask changes a concept that has a working prototype (PL-186): screens, spec and the app in one reply.
   change: { screens: [{ id: 'id', html: 'string' }], spec: 'string', app: 'string' },
   // Make a backlog (PL-187): one item per buildable slice of a concept, each naming its screens, elements and scenarios.

@@ -2,7 +2,7 @@
 // pitch, wedge and visual direction, its screens in device frames left to right, and beside them the spec of the
 // selected screen. Picking an element on a screen (any data-el) selects its spec entry; hovering an entry outlines
 // the element. Screens are the files on disk, in sandboxed iframes (model.js, src/server/concepts.js).
-// Make it work (PL-185) has an agent turn the concept into a working app; a Screens | Prototype switch then shows the
+// Make a demo (PL-185, PL-208) has an agent turn the concept into a clickable demo of its happy paths; a Screens | Prototype switch then shows the
 // drawn screens or the app running in one device frame, sandboxed, with taps on its data-el ids tied to the spec.
 //
 // PL-184: Ask on this canvas can change the concept shown (src/server/concept-change.js). While that job runs, the
@@ -269,9 +269,9 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
       concept.app && view === 'prototype' ? h('button.btn.sm.cx-reload', { type: 'button', title: 'Run the prototype again from its start', onclick: reloadApp }, icon('replay'), 'Reload') : null,
       owner && concept.screens.length ? h(`button.btn.sm${concept.app ? '' : '.pri'}`, {
         type: 'button', disabled: busy,
-        title: concept.app ? 'Build the working prototype again from the screens and spec' : 'Have an agent turn the screens and spec into a working app',
+        title: concept.app ? 'Make the demo again from the screens and spec' : 'Have an agent turn the screens and spec into a clickable demo of the happy paths',
         onclick: () => makeItWork(concept),
-      }, concept.app ? 'Rebuild' : 'Make it work') : null);
+      }, concept.app ? 'Rebuild' : 'Make a demo') : null);
     const done = run?.steps.filter((x) => x.state !== 'running') ?? [];
     clear(build, run && run.state !== 'done' ? h('div.ap', { data: { s: run.state }, attrs: { 'aria-live': 'polite' } },
       done.length ? h('ul.ap-done', done.map((x) => h('li', { data: { s: x.state } }, x.state === 'done' ? icon('ok') : h('span.ap-x', '–'), x.label))) : null,

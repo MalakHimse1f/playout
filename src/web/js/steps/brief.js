@@ -26,7 +26,7 @@ const AUTOPILOT_STEPS = [
   ['Research', 'Competitors, App Store reviews and forum posts at once, each complaint with its source.'],
   ['Concepts', 'Answers its own questions and picks one to three distinct concepts.'],
   ['Draw', 'The whole app of each concept, a few screens per worker, in one look.'],
-  ['Try', 'Open the concepts, read each spec, and Make it work to tap through.'],
+  ['Try', 'Open the concepts, read each spec, and Make a demo to tap through.'],
 ];
 
 /** What each stage card says before, during and after. */

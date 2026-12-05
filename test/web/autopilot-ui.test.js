@@ -14,7 +14,7 @@ test('the run pill says what autopilot does in plain words, not its stages', () 
   assert.equal(stripWords(job({ stopping: true, autopilot: { now: [{ label: 'x' }] } })).line, 'Stopping', 'Stop is acknowledged at once');
   assert.deepEqual(stripWords(job({ state: 'stopped' })), { title: 'Autopilot stopped', what: '', agent: false, line: 'Earlier concepts kept.' });
   assert.equal(stripWords(job({ state: 'done' })).title, 'Autopilot finished');
-  assert.equal(stripWords({ ...job({}), kind: 'concept-app', stage: 'app' }).title, 'Make it work');
+  assert.equal(stripWords({ ...job({}), kind: 'concept-app', stage: 'app' }).title, 'Make a demo', 'a demo, not the app (PL-208)');
 });
 
 test('a concept tab opens from its link, and the first one otherwise', () => {

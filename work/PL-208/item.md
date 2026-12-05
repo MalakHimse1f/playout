@@ -26,11 +26,13 @@ Decided 2026-12-05 by the orchestrator for Lane (daytime run; Lane may change it
 
 Decided 2026-12-05 by the orchestrator for Lane (daytime run; Lane may change it): the stricter drawing checks (every visible text inside a data-el; every icon named with aria-label, every img with alt) apply to autopilot's drawing workers; Ask's changes keep the checks they had. Whether a screen scrolls is asked of the spec in the guidance, not checked. The prototype is checked for a `data-screen="<id>"` per drawn screen.
 
-Decided 2026-12-05 by the orchestrator for Lane (daytime run; Lane may change it): a whole-app prototype outgrew one reply (Opus high spent 4 × 64,000 output tokens and failed), so Make it work on Claude Code or Codex now lets the agent write `index.html` in an empty folder of its own, over as many turns as it needs; Playout reads it, checks it as before and copies it to `app/index.html`, then removes the folder. Other providers still reply with the whole app as `html`.
+Decided 2026-12-05 by the orchestrator for Lane (daytime run; Lane may change it): Make it work becomes "Make a demo", a quick clickable demo in one agent reply, because Lane said: "it's taking too long because it should just be a demo, not a 'working app'. Meaning, it builds it as a functional mock that the user can press buttons and go through the happy paths. It should obviously NOT be the full app at this stage. The purpose is for the user to be able to test the happy paths, provide feedback (if needed) and then turn it into a backlog to actually build." The demo has canned data and only the state the happy paths need, no validation or edge cases, and still marks every drawn screen with `data-screen` and keeps every `data-el`. The earlier try at a whole working app written to a file over many turns (after a one-reply app spent 4 x 64,000 output tokens and failed) is dropped, and so is its 45-minute limit: the demo has a stage's 20 minutes.
 
 ## Desired behavior
 
-Each concept covers the whole app a person would use, not three screens of one path (Lane: "the prototyping feature seems a bit too basic... I see only 3 screens for the Budgeting app"): every screen of its core journeys plus first run or onboarding, detail, add and edit, settings, and the empty or error states that matter, typically 8 to 12 screens, the entry screen first. Drawing that many stays fast and consistent: one orchestrator, workers drawing a few screens each in parallel, all given the same direction tokens and the first drawn screen as their style reference, with a live line per worker. The canvas, the spec and Make it work handle every screen; the prototype reaches all of them.
+Each concept covers the whole app a person would use, not three screens of one path (Lane: "the prototyping feature seems a bit too basic... I see only 3 screens for the Budgeting app"): every screen of its core journeys plus first run or onboarding, detail, add and edit, settings, and the empty or error states that matter, typically 8 to 12 screens, the entry screen first. Drawing that many stays fast and consistent: one orchestrator, workers drawing a few screens each in parallel, all given the same direction tokens and the first drawn screen as their style reference, with a live line per worker. The canvas, the spec and Make a demo handle every screen; the demo reaches all of them.
+
+Make a demo (it was "Make it work") builds a quick clickable demo of the concept, not the app: the person taps through the happy paths, gives feedback, and then turns the concept into a backlog to build. Canned sample data and only the small state those paths need (adding a planned purchase changes the shown balance); buttons go where the spec says, anything off the happy path shows its drawn screen or does nothing; no real validation, edge cases or full business logic; written in one agent reply, in about 2 minutes for 12 screens.
 
 Autopilot keeps the previous concepts until a new run has written its own (swap at the end, never an empty canvas); research runs as parallel workers per source (competitors, App Store reviews with retry/fallback, community posts) under the orchestrator, each with live lines like "Reading App Store reviews for YNAB", and requires sourced first-hand complaints per main competitor or says plainly it could not find them; visual design defaults to the recommended agent (Opus, high) when available, shown and settable on the form; the form shows Advanced and Start starts autopilot at once; Stop is acknowledged at once and the list ends within a second of the server stopping; market research is on by default in autopilot mode; the live list scrolls into view; plain-language status; the spec pane resets on tab switch; status bar contrast follows the screen; tabs deep-link; guide-mode wording hidden in autopilot; screens may scroll and the spec says so; icons are described; every visible text has a data-el.
 
@@ -42,7 +44,15 @@ Scenario: A concept is the whole app
   When it draws its concepts
   Then each concept has 8 to 12 screens on the canvas, the entry screen first, including first run, detail, add or edit, settings and an empty or error state
   And the live list showed a line per drawing worker, each drawing a few screens at once after the entry screen
-  And Make it work on one concept builds a prototype that reaches every one of its screens
+  And Make a demo on one concept builds a demo that reaches every one of its screens
+
+Scenario: Make a demo builds a quick clickable demo of the happy paths
+  Given a drawn concept with 12 screens and the visual design agent Claude Opus, high
+  When I press "Make a demo" on its tab
+  Then one agent reply builds the demo in about 2 minutes
+  And tapping through its happy paths reaches every drawn screen
+  And adding a planned purchase changes the balance it shows
+  And nothing on the page says "working app"
 
 Scenario: Re-run keeps the old concepts until the new ones exist
   Given a concept with 3 autopilot concepts
