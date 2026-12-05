@@ -18,7 +18,7 @@ import { toast } from './ui.js';
 /** The record stages in pipeline order, and the playbook step that turns each on (as in src/server/pipeline.js). */
 export const STAGES = ['ground', 'research', 'facts', 'decisions', 'layout', 'plan'];
 const STEP_OF = { research: 'research', facts: 'decide', decisions: 'decide', layout: 'layout', plan: 'backlog' };
-export const STAGE_NAMES = { ground: 'Ground', research: 'Research', facts: 'Facts', decisions: 'Decisions', layout: 'Layout', plan: 'Plan', build: 'Build', review: 'Review', ask: 'Ask', draft: 'Draft', estimate: 'Estimate', deeper: 'Deeper estimate', visual: 'Visual direction', setup: 'Set-up', redraw: 'Redraw', arrange: 'Arrangements', app: 'Make it work' };
+export const STAGE_NAMES = { ground: 'Ground', research: 'Research', facts: 'Facts', decisions: 'Decisions', layout: 'Layout', plan: 'Plan', build: 'Build', review: 'Review', ask: 'Ask', draft: 'Draft', estimate: 'Estimate', deeper: 'Deeper estimate', visual: 'Visual direction', setup: 'Set-up', redraw: 'Redraw', arrange: 'Arrangements', app: 'Make a demo' };
 
 const initial = {
   me: null,            // { name, seat, owner, share: { on, url? }, version }
@@ -254,7 +254,7 @@ function trackJob(job, data, settings, record = state.feature?.record) {
   if (data.error) next.error = data.error;
   if (data.autopilot) next.autopilot = data.autopilot; // the concept autopilot's live list (PL-181)
   if (data.refactor) next.refactor = data.refactor; // refactor research's live list (PL-196)
-  if (data.app) next.app = data.app; // Make it work's live list (PL-185)
+  if (data.app) next.app = data.app; // Make a demo's live list (PL-185)
   if (data.result?.entry && !next.entries.length) next.entries = [data.result.entry];
   if (data.state === 'failed' && !next.error) next.error = text || 'The agent stopped without saying why.';
   next.tokens = tokensOf(next.entries) ?? next.tokens;

@@ -63,7 +63,7 @@
 .cx-frame.settle .cx-device { animation: cx-settle var(--glide-d) var(--glide); }
 @keyframes cx-settle { from { opacity: .6; transform: scale(.985); } }
 
-/* PL-186: the working prototype while a change to it runs: a calm translucent layer that takes the taps. */
+/* PL-186: the demo while a change to it runs: a calm translucent layer that takes the taps. */
 .cx-lock { position: absolute; inset: 0; z-index: 3; border-radius: 4em; display: grid; place-items: center; background: rgb(255 255 255 / 58%); opacity: 0; visibility: hidden; transition: opacity var(--glide-d) var(--glide), visibility 0s var(--glide-d); }
 .cx-lock span { display: inline-flex; align-items: center; gap: 10px; padding: 10px 18px; border-radius: 999px; background: var(--ink); color: var(--paper); font-size: 22px; font-weight: 500; box-shadow: var(--sh-float); }
 .cx-lock .wk-spin { width: 16px; height: 16px; border-width: 2px; }

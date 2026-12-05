@@ -6,7 +6,7 @@
 
 /** No allow-same-origin: a screen lives in an opaque origin and cannot reach Playout's page or API. */
 export const SCREEN_SANDBOX = 'allow-scripts';
-/** The working prototype (PL-185) runs its own scripts and forms, still in an opaque origin: no Playout page or API. */
+/** The demo (PL-185) runs its own scripts and forms, still in an opaque origin: no Playout page or API. */
 export const APP_SANDBOX = 'allow-scripts allow-forms';
 
 export const showTabs = (concepts) => concepts.length > 1;
@@ -68,12 +68,12 @@ export function specFor(md, screen, screens = [screen]) {
   return { intro: intro.join('\n').trim(), entries: entries.map((e) => ({ id: e.id, text: e.text.join('\n').trim() })) };
 }
 
-/** The screen whose spec describes this data-el (a tap in the working prototype, PL-185), else the first screen. */
+/** The screen whose spec describes this data-el (a tap in the demo, PL-185), else the first screen. */
 export function screenOf(md, screens, el) {
   return screens.find((s) => specFor(md, s, screens).entries.some((e) => e.id === el)) ?? screens[0];
 }
 
-/** The Make it work run of concept n from the job the store holds: { state, steps, now, error }, or null. */
+/** The Make a demo run of concept n from the job the store holds: { state, steps, now, error }, or null. */
 export function appRun(job, n) {
   if (job?.kind !== 'concept-app' || (job.app?.n ?? job.request?.concept) !== n) return null;
   const run = job.app ?? { state: 'running', now: [{ worker: 'app', label: 'Starting' }], steps: [] };
@@ -81,7 +81,7 @@ export function appRun(job, n) {
 }
 
 /**
- * PL-186: while an Ask change runs on a concept, its working prototype is covered and takes no taps, so nobody plays
+ * PL-186: while an Ask change runs on a concept, its demo is covered and takes no taps, so nobody plays
  * with a version about to be replaced. `working` is { n, els } of the running change; `view` is 'screens' | 'prototype'.
  */
 export const prototypeLocked = (working, concept, view) => Boolean(working && concept?.app && working.n === concept.n && view === 'prototype');

@@ -21,6 +21,8 @@ import { featureDir, readJson, writeFileAtomic, writeJson, writeTarget } from '.
 export const autopilotDir = (projectDir, featureId) => path.join(featureDir(projectDir, featureId), 'autopilot');
 /** Where a run draws its concepts until it swaps them in (PL-208). */
 export const DRAWING = '.drawing';
+/** Where the last run's concepts wait while the new ones are swapped in, until the swap is through. */
+const REPLACED = '.replaced';
 
 /** The last run as the app shows it: run.json, and the concepts drawn so far with their files. Null before any run. */
 export function readAutopilot(projectDir, featureId) {
@@ -130,20 +132,35 @@ export async function runAutopilot(ctx) {
   let closed = null;
   const close = (state, error) => {
     if (closed) return closed;
+    // The drawn concepts replace the last run's only when this run has some to show (PL-208). The last run's are moved
+    // aside first and put back when the swap fails (Windows refuses a rename while a file in it is open), so a failed
+    // swap never leaves the canvas empty.
+    const fresh = fs.existsSync(drawing) && fs.readdirSync(path.join(drawing)).some((n) => fs.existsSync(path.join(drawing, n, 'concept.json')));
+    const earlier = readAutopilot(ctx.projectDir, ctx.featureId)?.concepts.length ?? 0;
+    if (fresh && (state === 'done' || (state === 'stopped' && !earlier))) {
+      const concepts = at('concepts'); // never through a link (PL-205)
+      const aside = at(REPLACED);
+      try {
+        fs.rmSync(aside, { recursive: true, force: true });
+        if (fs.existsSync(concepts)) fs.renameSync(concepts, aside);
+        try {
+          fs.renameSync(drawing, concepts);
+        } catch (swap) {
+          if (fs.existsSync(aside)) fs.renameSync(aside, concepts);
+          throw swap;
+        }
+        fs.rmSync(aside, { recursive: true, force: true });
+      } catch (swap) {
+        state = 'failed';
+        error = `The new concepts could not replace the earlier ones (${swap.code ?? 'the folder was busy'}), so the earlier ones are kept. Run autopilot again.`;
+      }
+    }
+    try { fs.rmSync(drawing, { recursive: true, force: true }); } catch { /* the next run clears it first */ }
     run.state = state;
     run.finished = now();
     run.now = [];
     if (error) run.error = error;
     for (const step of run.steps) if (step.state === 'running') step.state = state === 'stopped' ? 'stopped' : 'failed';
-    // The drawn concepts replace the last run's only when this run has some to show (PL-208).
-    const fresh = fs.existsSync(drawing) && fs.readdirSync(path.join(drawing)).some((n) => fs.existsSync(path.join(drawing, n, 'concept.json')));
-    const earlier = readAutopilot(ctx.projectDir, ctx.featureId)?.concepts.length ?? 0;
-    if (fresh && (state === 'done' || (state === 'stopped' && !earlier))) {
-      const concepts = at('concepts'); // never through a link (PL-205)
-      fs.rmSync(concepts, { recursive: true, force: true });
-      fs.renameSync(drawing, concepts);
-    }
-    fs.rmSync(drawing, { recursive: true, force: true });
     save(state === 'done' ? 'Autopilot finished' : state === 'stopped' ? 'Autopilot stopped' : error);
     const entry = recordRun(ctx, { stage: 'autopilot', started, asks: asks.length ? asks : [{ ...researchRoute, ok: false, errors: [], tries: 0 }], ok: state === 'done', errors: error ? [error] : [] });
     emit(ctx, 'stage-end', 'autopilot', summary(entry));

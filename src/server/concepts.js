@@ -3,13 +3,13 @@
 //
 //   GET /api/projects/:p/features/:f/concepts                      run state, assumptions, research, each concept
 //   GET /api/projects/:p/features/:f/concepts/:n/screens/:screen   one screen's HTML, for a sandboxed iframe
-//   POST /api/projects/:p/features/:f/concepts/:n/app              Make it work (PL-185): a job that writes app/index.html
-//   GET /api/projects/:p/features/:f/concepts/:n/app               the working prototype, for a sandboxed iframe
+//   POST /api/projects/:p/features/:f/concepts/:n/app              Make a demo (PL-185): a job that writes app/index.html
+//   GET /api/projects/:p/features/:f/concepts/:n/app               the demo, for a sandboxed iframe
 //
 // A screen is agent-written HTML. It is served with a CSP sandbox in an opaque origin, with no network, and only
 // Playout's own picker script runs (by its hash): the screen's scripts never run, and nothing in it reaches the page
 // or the API. The picker only posts which data-el was clicked to the parent, and outlines what the parent asks.
-// The working prototype is a real app, so its own scripts run, still in an opaque origin with no network (APP_POLICY).
+// The demo is a real app, so its own scripts run, still in an opaque origin with no network (APP_POLICY).
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -44,13 +44,13 @@ function screenFile(conceptDir, concept, screenId) {
   return path.join(conceptDir, file);
 }
 
-/** When the concept's working prototype was last written (to reload it after a rebuild), or null when it has none. */
+/** When the concept's demo was last written (to reload it after a rebuild), or null when it has none. */
 function appVersion(folder) {
   const real = inside(folder, path.join(folder, APP_FILE));
   try { return real ? String(Math.trunc(fs.statSync(real).mtimeMs)) : null; } catch { return null; }
 }
 
-/** One concept's folder, concept.json, drawn screens and spec, as Make it work reads them; null when it is not there. */
+/** One concept's folder, concept.json, drawn screens and spec, as Make a demo reads them; null when it is not there. */
 function conceptSource(dir, id, n) {
   if (!N.test(n)) return null;
   const concepts = path.join(autopilotDir(dir, id), 'concepts');
@@ -62,7 +62,7 @@ function conceptSource(dir, id, n) {
     const html = readText(folder, screenFile(folder, concept, s.id));
     return html == null ? [] : [{ id: s.id, title: str(s.title, 120) || s.id, html }];
   });
-  // root: Make it work checks for links from the autopilot folder down (appTarget), concepts/ included.
+  // root: Make a demo checks for links from the autopilot folder down (appTarget), concepts/ included.
   return { n: Number(n), root: autopilotDir(dir, id), folder, concept: { ...concept, name: str(concept.name, 120) || `Concept ${n}` }, screens, spec: readText(folder, path.join(folder, 'spec.md')) ?? '' };
 }
 
@@ -94,7 +94,7 @@ export function readConcepts(dir, id) {
 
 // Posts the data-el a click lands on to the parent; outlines the element the parent names (hover or selected), and
 // marks the elements a change is working on (PL-184) with a dashed outline and a small "working…" tag. On a drawn
-// screen a click only picks; in the working prototype (PL-185) it also does what the app does.
+// screen a click only picks; in the demo (PL-185) it also does what the app does.
 const picker = (prevent) => `(()=>{const s=document.createElement('style');s.textContent='[data-el]{cursor:pointer}[data-po-on]{outline:2px solid #2f6fed!important;outline-offset:2px}[data-po-hover]{outline:2px dashed #2f6fed!important;outline-offset:2px}[data-po-work]{outline:2px dashed #666!important;outline-offset:2px}[data-po-work]::after{content:"working…";position:absolute;right:0;top:-18px;font:500 10px/1.4 system-ui,sans-serif;background:#444;color:#fff;padding:1px 5px;border-radius:4px;pointer-events:none;z-index:9}';document.head.append(s);
 const mark=(a,id)=>{for(const e of document.querySelectorAll('['+a+']'))e.removeAttribute(a);if(id)for(const e of document.querySelectorAll('[data-el]'))if(e.dataset.el===id){e.setAttribute(a,'');if(a==='data-po-on')e.scrollIntoView({block:'nearest'});}};
 addEventListener('click',(e)=>{${prevent ? 'e.preventDefault();' : ''}const t=e.target.closest('[data-el]');parent.postMessage({playout:'pick',el:t?t.dataset.el:null},'*');},true);
@@ -109,7 +109,7 @@ const PICKER = picker(true);
 export const SCREEN_POLICY = `sandbox allow-scripts; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; script-src 'sha256-${crypto.createHash('sha256').update(PICKER).digest('base64')}'; base-uri 'none'; form-action 'none'`;
 
 /**
- * The policy the working prototype is served under (PL-185). Its own inline scripts and styles run, as an app's must,
+ * The policy the demo is served under (PL-185). Its own inline scripts and styles run, as an app's must,
  * but in an opaque origin (no allow-same-origin: no Playout cookies, storage or page, and requests it makes carry a
  * null origin) with nothing to load or call (default-src 'none' covers fetch, XHR, WebSocket, frames and workers), no
  * navigating the top page, no popups, and forms that run their handlers but submit nowhere. CSP cannot stop the frame
@@ -117,7 +117,7 @@ export const SCREEN_POLICY = `sandbox allow-scripts; default-src 'none'; style-s
  */
 export const APP_POLICY = "sandbox allow-scripts allow-forms; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; base-uri 'none'; form-action 'none'";
 
-/** The screen's HTML with the picker added at its end; `app` for the working prototype, whose clicks go through. */
+/** The screen's HTML with the picker added at its end; `app` for the demo, whose clicks go through. */
 export function withPicker(html, app = false) {
   const script = `<script>${app ? picker(false) : PICKER}</script>`;
   return /<\/body>/i.test(html) ? html.replace(/<\/body>(?![\s\S]*<\/body>)/i, () => `${script}</body>`) : html + script;
@@ -169,7 +169,7 @@ export const conceptsHttpPackage = {
         const dir = projectDirOf(params.p);
         const source = conceptSource(dir, featureOf(dir, params.f), params.n);
         const html = source && readText(source.folder, path.join(source.folder, APP_FILE));
-        if (html == null) throw missing('This concept has no working prototype yet.');
+        if (html == null) throw missing('This concept has no demo yet.');
         const data = Buffer.from(withPicker(res.forOwner ? html : machineFolders()(html), true));
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-length': data.length, 'cache-control': 'no-cache', 'content-security-policy': APP_POLICY });
         res.end(data);
@@ -184,12 +184,12 @@ export const conceptsHttpPackage = {
         const dir = projectDirOf(params.p);
         const id = featureOf(dir, params.f);
         const record = readRecord(dir, id);
-        if (!conceptOf(record)) throw conflict('Make it work turns a concept into a prototype: start a concept to use it.');
+        if (!conceptOf(record)) throw conflict('Make a demo turns a concept into a clickable demo: start a concept to use it.');
         if (record.handoff) throw conflict('This slice is handed off, so its concepts are frozen.');
         const source = conceptSource(dir, id, params.n);
         if (!source) throw missing('There is no such concept.');
         if (!source.screens.length) throw conflict('This concept has no screens yet: draw them first.');
-        if (!appTarget(source.root, source.folder)) throw conflict('app/ in this concept\'s folder is a link or not a folder. Remove it, then Make it work.');
+        if (!appTarget(source.root, source.folder)) throw conflict('app/ in this concept\'s folder is a link or not a folder. Remove it, then Make a demo.');
         return featureJob(request, 'concept-app', 'app', (ctx) => runConceptApp(ctx, source), { stage: 'app', concept: source.n, name: source.concept?.name });
       },
     },

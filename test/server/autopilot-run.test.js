@@ -189,6 +189,28 @@ test('running autopilot again keeps the earlier concepts until the new ones are 
   assert.deepEqual(readAutopilot(dir, id).concepts.map((c) => c.name), ['Calendar'], 'a finished run replaces them, never mixed');
 });
 
+test('PL-208 review: a swap Windows refuses (a file held open) keeps the earlier concepts and ends the run as failed', async (t) => {
+  let run = 0;
+  const script = {
+    scout,
+    concepts: () => reply(decided(++run === 1 ? [concept('Runway', 'Paycheck runway')] : [concept('Calendar', 'Money by date')])),
+    draw: (opts) => reply(drawFor(opts)),
+  };
+  const { ctx, dir, id, deps } = await conceptFeature(t, script);
+  assert.equal((await runAutopilot(ctx)).ok, true);
+  const rename = fs.renameSync;
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    if (path.basename(String(from)) === '.drawing') throw Object.assign(new Error(`EPERM: operation not permitted, rename '${from}'`), { code: 'EPERM' });
+    return rename(from, to);
+  });
+  const again = await runAutopilot(openContext(dir, id, { deps }));
+  assert.equal(again.ok, false);
+  const after = readAutopilot(dir, id);
+  assert.deepEqual(after.concepts.map((c) => c.name), ['Runway'], 'the earlier concept is still on the canvas');
+  assert.equal(after.state, 'failed', 'run.json does not stay running');
+  assert.doesNotMatch(after.error, /[\\/]|\.drawing/, 'and says so without the machine\'s paths');
+});
+
 test('Stop ends the run at once, without waiting for its agents to wind down', async (t) => {
   let drawingStarted;
   const started = new Promise((resolve) => (drawingStarted = resolve));

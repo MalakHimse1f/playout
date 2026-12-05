@@ -9,7 +9,7 @@
 // elements it names carry a dashed outline and a "working…" tag and their spec entries dim; when it lands, the
 // screens reload in place and a toast offers Undo. The job is the feature's job in the store, so this holds after a
 // reload and while the person browses the other concepts.
-// PL-186: a change to a concept with a working prototype changes the app too. With the prototype shown, it is covered
+// PL-186: a change to a concept with a demo changes the app too. With the prototype shown, it is covered
 // by a calm "Working on this change" layer that takes no taps (the elements it names outlined beneath); when the change
 // lands the app reloads, the layer fades and a toast offers Undo; a failed change uncovers the old app.
 //
@@ -62,11 +62,11 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
   let data = null;
   let device = { target: 'iphone', state: 'portrait' };
   let on = 0;              // the concept tab shown
-  let picked = { screen: null, el: null }; // screen: a screen id, or 'app' for the working prototype
+  let picked = { screen: null, el: null }; // screen: a screen id, or 'app' for the demo
   let specScreen = null;   // the screen whose spec is shown
   const frames = new Map(); // screen id (or 'app') → iframe
   const views = new Map();  // concept n → 'screens' | 'prototype'
-  const built = new Set();  // concept n whose Make it work run was seen running
+  const built = new Set();  // concept n whose Make a demo run was seen running
   let buildKey = '';
   const acts = h('div.cx-acts');
   const build = h('div.cx-build');
@@ -100,7 +100,7 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
     for (const entry of spec.querySelectorAll('.cx-entry')) entry.classList.toggle('working', els.includes(entry.dataset.el));
     for (const [i, tab] of [...tabs.children].entries()) {
       const n = data.concepts[i]?.n;
-      const on = (Boolean(working) && n === working.n) || appRun(getState().job, n)?.state === 'running'; // a change, or Make it work
+      const on = (Boolean(working) && n === working.n) || appRun(getState().job, n)?.state === 'running'; // a change, or Make a demo
       tab.classList.toggle('working', on);
       markWorking(tab, on);
     }
@@ -135,7 +135,7 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
     }
   }
 
-  // The tab of a concept Make it work is building shows the working sign too (PL-216).
+  // The tab of a concept Make a demo is building shows the working sign too (PL-216).
   cleanups.push(select((s) => (s.job?.kind === 'concept-app' ? `${s.job.id} ${s.job.state}` : null), () => { if (data) paintWorking(); }));
 
   /** Follows the feature's job: a change to a concept marks it while it runs, and lands or fails once. */
@@ -244,9 +244,9 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
       h('figcaption', h('b', String(i + 1)), screen.title), box);
   }
 
-  /** The working prototype in one device frame: the app's own scripts run, in an opaque origin with no network. */
+  /** The demo in one device frame: the app's own scripts run, in an opaque origin with no network. */
   function prototypeFrame(concept) {
-    const { box, iframe } = deviceBox('app', concept.n, `${concept.name}: working prototype`, `${apiBase(projectId, featureId)}/${concept.n}/app?v=${enc(concept.app)}`, APP_SANDBOX);
+    const { box, iframe } = deviceBox('app', concept.n, `${concept.name}: demo`, `${apiBase(projectId, featureId)}/${concept.n}/app?v=${enc(concept.app)}`, APP_SANDBOX);
     frames.set('app', iframe);
     box.append(h('div.cx-lock', { attrs: { role: 'status' } }, h('span', spinner(), 'Working on this change')));
     return h('figure.cx-frame.on', { style: { '--i': 0 } }, h('figcaption', 'Prototype'), box);
@@ -261,12 +261,12 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
     actions.run({ stage: 'app', concept: concept.n }, () => request('POST', `${apiBase(projectId, featureId)}/${concept.n}/app`, {}));
   }
 
-  /** The concept's actions and, while Make it work runs or after it failed, its live list (as autopilot shows it). */
+  /** The concept's actions and, while Make a demo runs or after it failed, its live list (as autopilot shows it). */
   function paintActs(s = getState()) {
     const concept = data?.concepts[on];
     if (!concept) return;
     const run = appRun(s.job, concept.n);
-    const owner = s.me?.owner === true; // Make it work starts an agent run: the owner's to start
+    const owner = s.me?.owner === true; // Make a demo starts an agent run: the owner's to start
     const key = JSON.stringify([concept.n, concept.app, viewOf(concept), run, s.job?.state === 'running', owner]);
     if (key === buildKey) return;
     buildKey = key;
@@ -290,7 +290,7 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
       run.state === 'failed' && run.error ? h('p.ap-note', run.error) : null) : null);
   }
 
-  /** Reads the concepts again (after Make it work) and shows the same tab. */
+  /** Reads the concepts again (after Make a demo) and shows the same tab. */
   function refresh() {
     request('GET', apiBase(projectId, featureId)).then((reply) => {
       if (!alive) return;

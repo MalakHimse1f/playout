@@ -40,11 +40,11 @@ export const AUTOPILOT_TOOLS = [
     what: 'Reads an existing Figma design system for reference.',
     how: 'If a Figma MCP server is connected, read the owner\'s design file for reference; otherwise skip it and say so.' },
   { id: 'playwright', name: 'Playwright prototype check', step: 'prototype', default: true,
-    what: 'Clicks through the working prototype.',
-    how: 'Click through the working prototype and check what it shows.' },
+    what: 'Taps through the demo.',
+    how: 'Tap through the demo and check what it shows.' },
 ];
 
-/** The steps a PL-181 run has; a tool for a later step (the working prototype) waits for that step. */
+/** The steps a PL-181 run has; a tool for a later step (the demo) waits for that step. */
 const RUN_STEPS = ['research', 'draw'];
 
 /** Whether a concept with these targets ships to iOS: an Apple phone, foldable or tablet. */
@@ -185,7 +185,7 @@ export const AUTOPILOT_SHAPES = {
     start: 'id',
     taps: [{ screen: 'id', el: 'string', 'go?': 'string', 'set?': [{ screen: 'id', el: 'string', text: 'string' }] }],
   },
-  // Ask changes a concept that has a working prototype (PL-186): screens, spec and the app in one reply.
+  // Ask changes a concept that has a demo (PL-186): screens, spec and the app in one reply.
   change: { screens: [{ id: 'id', html: 'string' }], spec: 'string', app: 'string' },
   // Make a backlog (PL-187): one item per buildable slice of a concept, each naming its screens, elements and scenarios.
   backlog: {
@@ -403,7 +403,7 @@ export function darkBackground(tokens) {
 }
 
 /**
- * What a working prototype gets wrong (PL-185): an element of the drawn screens without its data-el in the app, so
+ * What a demo gets wrong (PL-185): an element of the drawn screens without its data-el in the app, so
  * the spec would lose it; a file it loads from the network, which the sandbox blocks; or a way out of the app (a link
  * anywhere but `#`, a link that opens another window, setting `location` or `window.open`). The sandbox blocks top
  * navigation and popups either way; what it cannot block is the frame following a link to another page inside itself,
@@ -470,13 +470,14 @@ function screenTemplate({ id, html }) {
 
 // Shows one screen's template at a time in the page's own body; a tap on a wired data-el (the innermost wired one)
 // sets its canned texts (the element's first text, so labels inside it stay) and goes where the wiring says; "back"
-// goes to the screen before; forms never submit.
+// goes to the screen before; forms never submit, and a drawn link off the happy paths does nothing (PL-208 review: it
+// would take the frame away from the demo).
 const DEMO_PLAYER = `addEventListener('DOMContentLoaded',()=>{const W=JSON.parse(document.getElementById('po-wiring').textContent);const S=new Map();const hist=[];let cur=null;
 const put=(el,s)=>{for(const a of [...el.attributes])el.removeAttribute(a.name);const t=document.createElement('template');t.innerHTML='<i '+(s||'')+'></i>';for(const a of t.content.firstChild.attributes)el.setAttribute(a.name,a.value);};
 const show=(id,back)=>{const t=document.querySelector('template[data-screen="'+id+'"]');if(!t)return;if(cur&&!back&&cur!==id)hist.push(cur);cur=id;put(document.documentElement,t.dataset.html);put(document.body,t.dataset.body);document.body.replaceChildren(t.content.cloneNode(true));
 for(const [k,v] of S){const [s,el]=k.split('\\n');if(s===id)for(const e of document.body.querySelectorAll('[data-el]'))if(e.dataset.el===el)txt(e,v);}scrollTo(0,0);};
 const txt=(e,v)=>{const w=document.createTreeWalker(e,4);let n;while((n=w.nextNode())&&!n.nodeValue.trim());if(n)n.nodeValue=v;else e.textContent=v;};
-document.addEventListener('click',(e)=>{for(let t=e.target.closest('[data-el]');t;t=t.parentElement&&t.parentElement.closest('[data-el]')){const w=W.taps.find((x)=>x.screen===cur&&x.el===t.dataset.el);if(!w)continue;e.preventDefault();for(const s of w.set||[])S.set(s.screen+'\\n'+s.el,s.text);if(w.go==='back'){const p=hist.pop();if(p)show(p,true);}else show(w.go||cur,!w.go);return;}});
+document.addEventListener('click',(e)=>{for(let t=e.target.closest('[data-el]');t;t=t.parentElement&&t.parentElement.closest('[data-el]')){const w=W.taps.find((x)=>x.screen===cur&&x.el===t.dataset.el);if(!w)continue;e.preventDefault();for(const s of w.set||[])S.set(s.screen+'\\n'+s.el,s.text);if(w.go==='back'){const p=hist.pop();if(p)show(p,true);}else show(w.go||cur,!w.go);return;}if(e.target.closest('a[href]'))e.preventDefault();});
 document.addEventListener('submit',(e)=>e.preventDefault());show(W.start);});`;
 
 /**
