@@ -13,6 +13,14 @@ that work tree: "the branch" is the build's branch, never the person's. The pers
 uncommitted changes are not touched, and uncommitted changes are not in the build. The feature keeps its work tree
 for its later builds, the review and the fix rounds, until it is merged.
 
+A new work tree has none of the files git ignores, such as `node_modules` or `.env` (PL-092). A folder's setup
+command, `checks.setup` for the first folder and `checks.folders.<label>.setup` for another (Setup in Checks), runs
+in that folder of the work tree before the agent starts, with `PLAYOUT_OWNER_DIR` set to the person's own folder so
+a script can install, link or copy what the checks need. It runs once per work tree, and again when the command
+changes or last failed; a failure stops the build. The build note names the command it ran, or says that no setup
+command is set. Playout links and copies nothing itself, so nothing (a `.env` included) reaches the work tree unless
+the person's command puts it there. Builds from the phone run the same command in their work tree.
+
 Once the review finds the slice matches the spec, the Review page shows Ready to merge with two actions: Copy
 instructions (the work tree, its branch, where it merges and what to check first, for another harness) and Merge.
 Merge warns that Playout cannot see all other work and waits for a confirmation. The target branch is the

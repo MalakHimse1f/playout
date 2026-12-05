@@ -14,7 +14,7 @@ import { stageRoute } from '../core/discovery.js';
 import { commandsFor } from './build.js';
 import { backlogFolder, readItem, setStatus } from './repository.js';
 import { listProjects, playoutHome, projectId, readJson, readProject, readText, writeFileAtomic } from './store.js';
-import { addWorkTree, treesHome } from './work-trees.js';
+import { NO_SETUP, addWorkTree, runSetup, setupCommand, treesHome } from './work-trees.js';
 
 const ITEM_ID = /^[A-Z][A-Z0-9]*-\d+$/;
 // ponytail: one fixed limit for the whole Mac; make it a setting when someone needs more than two at once.
@@ -255,17 +255,25 @@ export function createBacklogBuildsPackage({ limit = MAX_RUNNING } = {}) {
     tell(h, run);
     // The agent may run the project's own checks (its "checks" commands and checks.allow), as a feature build may.
     const commands = ['git', ...commandsFor({ project }, 'backlog build')];
-    run.settled = drive(run, h, { item, route, vocabulary, commands });
+    run.settled = drive(run, h, { item, route, vocabulary, commands, setup: { command: setupCommand(project, folder.label), label: folder.label, owner: folder.dir, project } });
     return view(run);
   }
 
   const tell = (h, run) => h.tell('backlog-build', view(run), { project: run.project, wide: true });
 
-  async function drive(run, h, { item, route, vocabulary, commands }) {
+  async function drive(run, h, { item, route, vocabulary, commands, setup }) {
     const agent = run.agents[0];
     const runAgent = h.deps.runAgent ?? (await import('./runner/index.js')).runAgent;
-    agent.state = 'running';
-    const result = await runAgent({
+    // The folder's setup command (PL-092) prepares the new work tree before the agent starts; a failure ends the run.
+    let setUp = null;
+    let setupFailed = null;
+    if (setup.command) {
+      agent.last = `Setting up the work tree: ${setup.command}`;
+      tell(h, run);
+      try { setUp = await runSetup(setup.project, { ...setup, dir: run.tree, signal: run.controller.signal }); } catch (error) { setupFailed = error.message; }
+    }
+    if (!setupFailed) agent.state = 'running';
+    const result = setupFailed ? { ok: false } : await runAgent({
       provider: route.provider, model: route.model, effort: route.effort,
       system: SYSTEM, prompt: promptFor(item, run.branch), cwd: run.tree, tools: 'write', commands,
       timeoutMs: AGENT_TIMEOUT_MS, signal: run.controller.signal,
@@ -291,12 +299,19 @@ export function createBacklogBuildsPackage({ limit = MAX_RUNNING } = {}) {
       const done = vocabulary.finished[0];
       const why = done ? moveTo(run, done) : 'This backlog names no finished status, so the status stays as it is.';
       run.note = [`The agent finished: ${kept}. Nothing was merged.`, why].filter(Boolean).join(' ');
+    } else if (setupFailed) {
+      agent.state = 'not started';
+      agent.last = 'Not started: the setup failed';
+      run.state = 'failed';
+      run.note = [`${setupFailed}. No agent started.`, moveTo(run, vocabulary.waiting)].filter(Boolean).join(' ');
     } else {
       agent.state = 'failed';
       run.state = 'failed';
       const error = result.ok ? 'it ended without committing anything' : result.error;
       run.note = [`The agent did not finish: ${error}. ${capital(kept)}.`, moveTo(run, vocabulary.waiting)].filter(Boolean).join(' ');
     }
+    if (setUp) run.note = `${setUp}. ${run.note}`;
+    else if (!setup.command && run.state !== 'stopped') run.note = `${run.note} ${NO_SETUP}.`; // a Stop says only what was kept
     run.ended = now();
     save();
     tell(h, run);

@@ -1759,7 +1759,7 @@ function createApp({ share, deps }) {
       const crewWhy = crewProblem(crew);
       if (crewWhy) throw bad(crewWhy);
       const reply = featureJob(request, 'build', 'build', async (ctx) => {
-        openSpace(ctx); // every build in its own work tree and branch (PL-047)
+        await openSpace(ctx); // every build in its own work tree and branch (PL-047)
         const result = await runBuild(ctx, { orders: orders ?? undefined, crew: crew ?? undefined });
         return { ok: result.ok, result, error: result.stopped?.why };
       }, { stage: 'build', ...(orders ? { orders } : {}) });

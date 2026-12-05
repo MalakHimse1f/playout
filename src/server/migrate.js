@@ -76,6 +76,16 @@ function splitChecks(root, checks, folders) {
       const here = value.filter(mine);
       portable.allow = value.filter((command) => !mine(command));
       if (here.length) local.allow = here;
+    } else if (key === 'folders' && value && typeof value === 'object' && !Array.isArray(value)) {
+      // Another folder's commands (PL-029, PL-092): each one goes where its own text says, under its label.
+      for (const [label, commands] of Object.entries(value)) {
+        if (!commands || typeof commands !== 'object' || Array.isArray(commands)) { (portable.folders ??= {})[label] = commands; continue; }
+        for (const [name, command] of Object.entries(commands)) {
+          const to = mine(command) ? local : portable;
+          to.folders ??= {};
+          (to.folders[label] ??= {})[name] = command;
+        }
+      }
     } else if (mine(value)) local[key] = value;
     else portable[key] = value;
   }
@@ -140,11 +150,22 @@ export function joinFolders(root, settings) {
   const checks = localChecks(root);
   const joined = checks && settings && typeof settings === 'object' ? {
     ...settings,
-    checks: { ...(settings.checks ?? {}), ...checks, ...(checks.allow ? { allow: [...(settings.checks?.allow ?? []), ...checks.allow] } : {}) },
+    checks: {
+      ...(settings.checks ?? {}), ...checks,
+      ...(checks.allow ? { allow: [...(settings.checks?.allow ?? []), ...checks.allow] } : {}),
+      ...(checks.folders ? { folders: joinByLabel(settings.checks?.folders, checks.folders) } : {}),
+    },
   } : settings;
   if (!Array.isArray(joined?.folders) || joined.folders.every((f) => f?.path)) return joined;
   const local = localFolders(root);
   return { ...joined, folders: joined.folders.map((f) => (f?.path || !local[f?.label] ? f : { ...f, path: local[f.label] })) };
+}
+
+/** Another folder's commands from playout.json, with this Mac's own from local.json put in under the same label. */
+function joinByLabel(shared = {}, mine = {}) {
+  const joined = { ...shared };
+  for (const [label, commands] of Object.entries(mine)) joined[label] = { ...(joined[label] ?? {}), ...commands };
+  return joined;
 }
 
 /** Labels of folders playout.json names with no path that local.json does not know: on this Mac, reattach them. */

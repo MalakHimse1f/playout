@@ -11,6 +11,7 @@ import { createBacklogBuildsPackage, refusalsFile, runsFile } from '../../src/se
 import { claudeAdapter } from '../../src/server/runner/adapters/claude.js';
 import { execute } from '../../src/server/runner/lib/execute.js';
 import { addProject, projectId } from '../../src/server/store.js';
+import { NO_SETUP, treesHome } from '../../src/server/work-trees.js';
 import { projectFiles, tempDir, useHome, write } from '../server/helpers.js';
 import { call, keyOf, listen, serve, VISITOR_ADDRESS } from './helpers.test.js';
 
@@ -38,11 +39,11 @@ const BACKLOG = [
 ].join('\n');
 
 /** A throwaway repository registered as a project, with the server sharing so the phone has a key. */
-async function setUp(t, { limit = 2 } = {}) {
+async function setUp(t, { limit = 2, checks = {} } = {}) {
   useHome(t);
   const dir = tempDir(t);
   write(dir, {
-    ...projectFiles({ checks: { test: 'node --test', allow: ['node work/check.mjs'] } }),
+    ...projectFiles({ checks: { test: 'node --test', allow: ['node work/check.mjs'], ...checks } }),
     'CLAUDE.md': 'Stand-in rule: name the item in a file.\n',
     'BACKLOG.md': BACKLOG,
     'work/SS-001/item.md': BUG('SS-001', 'Tiny change'),
@@ -294,4 +295,39 @@ test('after a restart the builds and their notes are still there, and one cut of
   assert.equal(shown.json.state, 'stopped');
   assert.equal(shown.json.note, stopped.json.note);
   assert.match(shown.json.note, /^Stopped from Lane phone at /);
+});
+
+test('PL-092: the folder\'s setup command prepares the new work tree before the agent starts, and the note says so', async (t) => {
+  const setup = "node -e \"require('fs').writeFileSync('.setup-ran', process.env.PLAYOUT_OWNER_DIR)\"";
+  const { dir, p, phone } = await setUp(t, { checks: { setup } });
+  const started = await phone('POST', `/api/projects/${p}/backlog/SS-001/build`, { confirm: true });
+  assert.equal(started.status, 200, started.text);
+  const done = await until(phone, started.json.id, (b) => b.state !== 'running');
+  assert.equal(done.state, 'done', done.note);
+  assert.match(done.note, /^Playout set up the work tree for .+: ran node -e .+ in [\d.]+ s\. The agent finished/);
+  const tree = path.join(treesHome(), p, fs.readdirSync(path.join(treesHome(), p)).find((n) => n.startsWith('SS-001-')));
+  assert.equal(fs.realpathSync(fs.readFileSync(path.join(tree, '.setup-ran'), 'utf8')), fs.realpathSync(dir), 'PLAYOUT_OWNER_DIR is the owner\'s folder');
+
+  // A setup that fails ends the run before any agent starts, and says why.
+  const file = path.join(dir, '.playout', 'playout.json');
+  const settings = JSON.parse(fs.readFileSync(file, 'utf8'));
+  fs.writeFileSync(file, `${JSON.stringify({ ...settings, checks: { ...settings.checks, setup: 'node missing-setup.mjs' } }, null, 2)}\n`);
+  const next = await phone('POST', `/api/projects/${p}/backlog/SS-005/build`, { confirm: true });
+  assert.equal(next.status, 200, next.text);
+  const failed = await until(phone, next.json.id, (b) => b.state !== 'running');
+  assert.equal(failed.state, 'failed');
+  assert.match(failed.note, /^The work tree's setup for .+ failed \(exit 1\): node missing-setup\.mjs.*\. No agent started\./);
+  assert.doesNotMatch(failed.note, /The agent did not finish/);
+  assert.equal(failed.agents[0].state, 'not started');
+  assert.equal(statusIn(dir, 'SS-005'), 'Queued');
+});
+
+test('PL-092: a phone build with no setup command says ignored files are not in the work tree', async (t) => {
+  const { p, phone } = await setUp(t);
+  const started = await phone('POST', `/api/projects/${p}/backlog/SS-001/build`, { confirm: true });
+  assert.equal(started.status, 200, started.text);
+  const done = await until(phone, started.json.id, (b) => b.state !== 'running');
+  assert.equal(done.state, 'done', done.note);
+  assert.match(done.note, /^The agent finished/);
+  assert.ok(done.note.endsWith(` ${NO_SETUP}.`), done.note);
 });

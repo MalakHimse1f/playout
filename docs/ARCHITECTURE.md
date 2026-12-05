@@ -80,7 +80,7 @@ Version 2 (`"v": 2`) keeps only portable paths in `playout.json`: `.` for the pr
 
 `folders` are the product's code folders, each with a label of its own (no two alike, no slash). A path is full, or `.` for the project folder itself. The same folder twice, or one folder inside another, is refused, except a folder inside the project folder, which is stored relative to it (section 9 of the format). A backlog read without a label names the primary by its label, and that label is accepted back by every backlog route and link, also when no folder is the project folder. An older project's `"repo": "<path>"` reads as one folder labeled with that folder's name, and is replaced by `folders` the first time folders are saved. Agents read every folder that is there and know each by its label; a build may change them and nothing else (`src/server/folders.js`). The build rules hold in each folder's repository (docs/BUILD-RULES.md).
 
-`routing.<stage>` overrides `routing.default` field by field. `checks` are shell commands run in the first code folder that is there; each is optional. `checks.allow` lists further command prefixes a build agent may run (for example `["xcodebuild", "xcrun", "swift"]`).
+`routing.<stage>` overrides `routing.default` field by field. `checks` are shell commands run in the first code folder that is there; each is optional. `checks.allow` lists further command prefixes a build agent may run (for example `["xcodebuild", "xcrun", "swift"]`). `checks.setup` (and `checks.folders.<label>.setup`) prepares a new build work tree, where git-ignored files such as `node_modules` are missing; it is never offered to agents (docs/BUILD-RULES.md, PL-092).
 
 ## 2. The record
 
@@ -354,7 +354,9 @@ writeRevised(dir, file, base, text)                   // the precondition write 
 // A build moves the item to In progress, makes a branch playout/<id>-<time> in its own Git work tree under
 // $PLAYOUT_HOME/builds/trees, and runs the project's build agent there through runAgent, so the agent reads the
 // repository's CLAUDE.md or AGENTS.md. Besides git it may run the project's check commands and checks.allow, the same
-// list a feature build gets (`commandsFor` in build.js). Nothing is merged or pushed. With a commit the item
+// list a feature build gets (`commandsFor` in build.js). The folder's setup command (PL-092) runs in the work tree
+// first; its note starts the build's note, and with none the note ends saying ignored files are missing. A setup that fails
+// starts no agent: the builder reads "not started" and the note says the setup failed. Nothing is merged or pushed. With a commit the item
 // becomes the backlog's first finished status; a failure or a Stop kills the agent's process group and puts the item
 // back to its waiting status with a note in the build; the branch and the work tree stay. At most MAX_RUNNING (2)
 // builds run at once and one per item. Each build (state, note, branch, device, times) is kept in

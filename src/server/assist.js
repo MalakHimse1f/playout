@@ -33,9 +33,12 @@ export function loosens(before = {}, after = {}) {
   const problems = [];
   const refuse = (where, what, section) => problems.push({ path: where, msg: `a proposal cannot ${what}. Leave it out: the owner sets it by hand in ${section}.` });
   if (after.research === 'web' && before.research !== 'web') refuse('research', 'turn on web search', 'Agents and models');
-  for (const key of ['build', 'test', 'screens']) {
+  for (const key of ['build', 'test', 'screens', 'setup']) {
     const next = after.checks?.[key];
     if (next && next !== before.checks?.[key]) refuse(`checks.${key}`, `add or change the ${key} command`, 'Checks');
+  }
+  for (const [label, commands] of Object.entries(after.checks?.folders ?? {})) {
+    if (commands?.setup && commands.setup !== before.checks?.folders?.[label]?.setup) refuse(`checks.folders.${label}.setup`, 'add or change a setup command', 'Checks');
   }
   const allowed = new Set(before.checks?.allow ?? []);
   if ((after.checks?.allow ?? []).some((command) => !allowed.has(command))) refuse('checks.allow', 'allow another command', 'Checks');
