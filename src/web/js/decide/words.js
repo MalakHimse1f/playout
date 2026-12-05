@@ -107,3 +107,14 @@ export const VERSION_KIND = { 'new-option': 'New option', 'other-option': 'Other
 export function byLine(by, seat, at, relTime, seatName) {
   return [by, seat ? seatName(seat).toLowerCase() : null, at ? relTime(at) : null].filter(Boolean).join(', ');
 }
+
+export const NO_CODE_SOURCE = 'No source in the code. Engineering confirms what exists today.';
+
+/**
+ * What exists today where an option lands, and what choosing it changes, as the decisions stage wrote them.
+ * `source` is the file it was read from; without one, `gap` says so. Null for own words and older options.
+ */
+export function todayAndChange(o) {
+  if (!o || o.own || !(o.today || o.change)) return null;
+  return { today: o.today ?? '', source: o.today_ref || null, gap: o.today_ref ? null : NO_CODE_SOURCE, change: o.change ?? '' };
+}

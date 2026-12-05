@@ -15,6 +15,8 @@ Scenario: Read an option against the code
 
 An option’s details put current behavior beside the proposed change. The supporting source or evidence gap is visible with the claim.
 
+Decided 2026-12-05 by the orchestrator for Lane (overnight run; Lane may change it): the decisions stage writes three optional fields per option: `today` (what exists today, or what is unknown), `today_ref` (the file it was read from) and `change` (what choosing it changes). Option details show them as "Exists today" beside "Would change". Without `today_ref` the column says "No source in the code. Engineering confirms what exists today." The fields are optional so records decided before this keep working; their options show no such section until Decide runs again.
+
 ## Definition of done
 
 ```gherkin

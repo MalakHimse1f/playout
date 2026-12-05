@@ -120,3 +120,16 @@ test('every stage can be described, the same way each time', () => {
   assert.match(describe([['enum', 'x', 'y']]), /\("x" \| "y"\)\[\]/);
   assert.throws(() => describeStage('nothing'), /no stage/);
 });
+
+test('a decisions option says what exists today, with its file or what is unknown, and what it would change', () => {
+  const record = load('habit-record');
+  const [read, unread] = record.stage.decisions.decisions[0].options;
+  Object.assign(read, { today: 'Habits repeat every day.', today_ref: 'Sources/Habit.swift', change: 'Adds a weekly count.' });
+  Object.assign(unread, { today: 'Unknown whether habits can skip days.', change: 'Adds chosen weekdays.' });
+  assert.deepEqual(checkStage('decisions', record.stage.decisions, { record }), []);
+  assert.match(describeStage('decisions'), /today_ref\?: string/);
+  delete read.today;
+  unread.change = 'Adds a picker of weekdays, a rule for each chosen day, a streak that skips the other days, a reminder on each, and a summary at the end of every week.';
+  assert.deepEqual(checkStage('decisions', record.stage.decisions, { record }).map((p) => p.path),
+    ['decisions[0].options[0].today', 'decisions[0].options[1].change']);
+});

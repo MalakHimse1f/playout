@@ -143,7 +143,7 @@ function shippedStates({ record, project }) {
 }
 
 // Strings quoted from elsewhere may hold anything.
-const QUOTED = new Set(['ref', 'sources', 'fixture', 'evidence']);
+const QUOTED = new Set(['ref', 'today_ref', 'sources', 'fixture', 'evidence']);
 
 function checkWriting(report, value, path = '') {
   if (typeof value === 'string') {
@@ -470,6 +470,9 @@ function checkOption(report, option, path, decision, ctx, catalog) {
   if (words(option.name) > 4) report(`${path}.name`, 'name an option in two to four words');
   checkLength(report, option.tradeoff, 15, `${path}.tradeoff`);
   checkLength(report, option.evidence, 15, `${path}.evidence`);
+  checkLength(report, option.today ?? '', 15, `${path}.today`);
+  checkLength(report, option.change ?? '', 15, `${path}.change`);
+  if (option.today_ref && !option.today?.trim()) report(`${path}.today`, 'say what the file shows exists today');
   const signoff = ctx.project?.playbook?.signoff;
   option.flags.forEach((flag, i) => {
     if (signoff && !signoff.includes(flag)) report(`${path}.flags[${i}]`, `"${flag}" is not a sign-off area of this project; remove it`);

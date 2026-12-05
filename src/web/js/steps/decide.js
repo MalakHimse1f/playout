@@ -14,7 +14,7 @@ import { bump, clear, dialog, enter, footingTag, h, icon, keys, motion, plural, 
 import { agentsLine, flagName } from './common.js';
 import { allowanceFrom } from '../settings/rules.js';
 import { openDetail } from '../scope/words.js';
-import { effectLine, long, range, short, STATE_NAME, HOW_NAME } from '../decide/words.js';
+import { effectLine, long, range, short, STATE_NAME, HOW_NAME, todayAndChange } from '../decide/words.js';
 import { askDraft, badge, compose, draftingOn, openOnes, stateWord, subjectLine, threadSections, threadsOfDecision, threadsOn } from '../decide/threads.js';
 import { changed, dropDraft, keepDraft, readDraft, settleDraft } from '../decide/own.js';
 import { cardBadge, createPins } from '../comments/pins.js';
@@ -581,6 +581,7 @@ export default {
       const fx = (o.effects ?? []).map((e) => effectLine(e, lk)).filter(Boolean);
       const signoffs = rec.signoffs.filter((x) => x.decision === d.id && x.option === o.id);
       const writingOwn = o.own && ownOpen(d.id);
+      const now = todayAndChange(o);
       const btn = ruledOut || writingOwn ? null : h('button.btn.pri.wide', { type: 'button', disabled: how.kind === 'locked', onclick: () => choose(d.id, o.id) },
         chosen ? `Keep option ${j + 1}` : how.kind === 'propose' ? `Propose option ${j + 1}` : `Choose option ${j + 1}`, h('kbd', 'Enter'));
       // While the words are being written, their one row of buttons is on the card.
@@ -596,6 +597,10 @@ export default {
           ownActs,
           ruledOut ? h('p.dc-ruled', h('b', 'Ruled out. '), ruledOut) : null,
           ov.proposed ? h('p', h('b', 'Why the research proposes it. '), d.reason) : null),
+        now ? h('div.sec.dc-now', { style: { '--d': 1 } },
+          h('div', h('h4', 'Exists today'), now.today ? h('p', now.today) : null,
+            now.source ? h('ul.src', h('li', h('code', now.source))) : h('p.dc-by', now.gap)),
+          now.change ? h('div', h('h4', 'Would change'), h('p', now.change)) : null) : null,
         unpriced ? h('div.sec', { style: { '--d': 1 } }, h('h4', 'What it costs'),
           h('p', estimating() ? 'An agent is estimating it now, as it prices an option.' : 'Not estimated yet. An agent prices it as it prices an option, before Scope weighs the slice.'),
           estimating() ? h('div.rs-live', h('i.job-dot'), h('span', 'Estimating')) : how.kind === 'choose' ? h('button.btn.sm', { type: 'button', onclick: estimateNow }, 'Estimate now') : null,
