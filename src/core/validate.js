@@ -339,11 +339,14 @@ function checkSameThing(report, screens) {
   }
 }
 
-const catalogNodes = (ctx) => {
+const catalogNodes = (ctx, { own = false } = {}) => {
   const pin = ctx.record?.kitTrial ?? ctx.record?.kitPin;
   const kit = pin ? pin.id : ctx.project?.kit;
-  // A ground held against no kit (`kitGround: null`), as for a web-only feature in a SwiftUI project, limits nothing.
-  const entries = kit === null || ctx.record?.kitGround === null ? null : (ctx.catalog ?? ctx.record?.stage.ground?.catalog);
+  // A ground made while the kit built for none of the feature's targets (`kitGround.fits: false`, which only stage.js
+  // writes), as for a web-only feature in a SwiftUI project, limits no later drawing. Ground's own check (`own`)
+  // is always held against the kit it is given.
+  const unfit = !own && ctx.record?.kitGround?.fits === false;
+  const entries = kit === null || unfit ? null : (ctx.catalog ?? ctx.record?.stage.ground?.catalog);
   return entries?.length ? new Set(entries.map((e) => (typeof e === 'string' ? e : e.node))) : null;
 };
 
@@ -353,7 +356,7 @@ function ground(report, out, ctx) {
   const { project } = ctx;
   uniqueIds(report, out.conventions, 'conventions');
   uniqueIds(report, out.catalog, 'catalog', 'node');
-  const kit = catalogNodes(ctx) ?? new Set();
+  const kit = catalogNodes(ctx, { own: true }) ?? new Set();
   const nodes = new Set([...WIRE_CATALOG_NODES, ...kit]);
   out.catalog.forEach((entry, i) => {
     if (!nodes.has(entry.node)) report(`catalog[${i}].node`, `"${entry.node}" is not a wireframe node; spell it as the kit does`);

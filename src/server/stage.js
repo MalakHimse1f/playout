@@ -532,8 +532,8 @@ export async function runStage(ctx, stageName) {
           changed.record.profileRef = profileRefFor(profile, collectUsedProfileEntries(changed.record, profile).used);
         }
         changed.record.kitWork = kitMetadata(resolved);
-        // null when the kit builds for none of the feature's targets: what ground found then limits no later drawing
-        if (stageName === 'ground') changed.record.kitGround = kitMetadata(featureKit(ctx.project, given));
+        // `fits: false` when the kit builds for none of the feature's targets: what ground found then limits no later drawing
+        if (stageName === 'ground') changed.record.kitGround = resolved && !featureKit(ctx.project, given) ? { ...kitMetadata(resolved), fits: false } : kitMetadata(resolved);
         if (changed.record.kitWork) changed.log.args.kit = changed.record.kitWork;
         return changed;
       });

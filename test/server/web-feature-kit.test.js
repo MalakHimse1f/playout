@@ -6,6 +6,7 @@ import test from 'node:test';
 
 import { createFeature, exportOutputs, runPipeline } from '../../src/server/pipeline.js';
 import { servesTargets } from '../../src/core/layout-studio.js';
+import { checkStage } from '../../src/core/validate.js';
 import { profileForFeature } from '../../src/server/profile-http.js';
 import { openContext } from '../../src/server/stage.js';
 import { featureDir } from '../../src/server/store.js';
@@ -71,6 +72,7 @@ test('a web-only feature in a SwiftUI project is researched, laid out and export
 
   const { record } = ctx;
   assert.match(record.stage.ground.footing_line, /assumed from web defaults/);
+  assert.equal(record.kitGround.fits, false, 'only this marker lifts the node limits of later stages');
   assert.deepEqual(record.stage.layout.parts.map((p) => [p.built_with, p.footing]), [
     ['<input type="text">', 'assumed'], ['<ul> of links', 'assumed'], ['<li>', 'assumed'],
   ]);
@@ -109,4 +111,26 @@ test('a web-only feature is given only the profile components that build for the
   const { ctx } = await feature(t, ['web']);
   const profile = { catalog: [{ id: 'list', platform: 'ios' }, { id: 'table', platform: 'web' }, { id: 'card', platform: 'unknown' }] };
   assert.deepEqual(profileForFeature(profile, ctx.project, ctx.record).catalog.map((c) => c.id), ['table', 'card']);
+});
+
+const swiftui = JSON.parse(fs.readFileSync(new URL('../../kits/components/swiftui.json', import.meta.url), 'utf8'));
+
+test('ground run again is held against the kit it is given, whatever the last ground stored', () => {
+  const short = { ...outputs.ground, catalog: outputs.ground.catalog.slice(2) };
+  // Never grounded; grounded with no kit; grounded while the kit fit none of the targets (then iPhone was added).
+  for (const kitGround of [undefined, null, { id: 'swiftui', status: 'built-in', fits: false }]) {
+    const record = { stage: {}, kitPin: { id: 'swiftui' }, ...(kitGround === undefined ? {} : { kitGround }) };
+    const problems = checkStage('ground', short, { record, project: { kit: 'swiftui' }, catalog: swiftui.catalog });
+    assert.match(problems.map((p) => p.msg).join(' '), /keep every kit entry and never rename one; missing: nav, nav-item/, JSON.stringify(kitGround));
+  }
+});
+
+test('a project with no kit key keeps later stages to what ground found', () => {
+  const ground = { ...outputs.ground, catalog: [{ node: 'field', name: 'field', built_with: 'TextField', kind: 'sdk', footing: 'assumed' }] };
+  const record = { brief: { size: 'feature' }, facts: {}, choices: {}, stage: { ground }, kitGround: null };
+  const problems = checkStage('decisions', outputs.decisions, { record, project: {} }).map((p) => p.msg).join(' ');
+  assert.match(problems, /"picker" is not in the catalog/);
+  // Only the marker that a run writes for a kit of another platform lifts the limit.
+  const lifted = checkStage('decisions', outputs.decisions, { record: { ...record, kitGround: { id: 'swiftui', fits: false } }, project: {} });
+  assert.doesNotMatch(lifted.map((p) => p.msg).join(' '), /is not in the catalog/);
 });
