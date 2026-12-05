@@ -1,47 +1,61 @@
-# PL-229: Agent activity loose ends: phone builds can't stop, the sheet closes on resize, and some rows stay on Starting
+# PL-229: Agent activity is two UIs for one thing, Stop runs off the edge, and loose ends remain
 
 Bug
 
 ## Current behavior
 
-Found in the PL-216 review (2026-12-05):
+Lane, 2026-12-05: "the unified UI showing what agents are working overflows. The 'Stop' runs off the edge. Also we've made it into a status line + an additional button with a popover. It should be a single UI with a popover, not multiple UIs for the same information."
 
-- Phone-started backlog builds show in Agent activity but have no Stop, because their stop route needs the access key even for the owner.
-- The panel closes on any window resize, so a phone's address bar showing or hiding can close the sheet.
-- The server builds each activity row separately for every open page.
-- The dot also lights for jobs that ended while you were watching them on their own page.
-- A job that emits no stage-start or status line shows "Starting" for its whole run.
-- Backlog rows and timeline bars in flight still shimmer next to the shared spinner, and Ask's "Sending" uses the old three-dot pulse.
+- A feature page's top bar shows the job strip (`jobStrip` in src/web/js/frame.js: title, live line, elapsed, Stop) and, next to it, the PL-216 Agent activity button (src/web/js/activity.js) whose popover lists the same jobs again with their own Stop.
+- Stop is cut off at the edge (the strip is capped at 440px with overflow hidden, and the bar runs out of room).
+- From the PL-216 review: phone-started backlog builds have no Stop in the list; the sheet closes on any window resize (a phone's address bar); rows are built separately for every open page; the dot lights for endings you watched on their own page; a job with no stage line shows "Starting" for its whole run; in-flight backlog rows and timeline bars still shimmer, and Ask's "Sending" uses the old three-dot pulse.
 
 ## Desired behavior
 
-The owner can stop every job the panel lists, the sheet stays open while the page resizes, rows are built once per audience (owner, visitor), the dot only marks endings you did not see, every row names what the agent is doing, and in-flight work uses only the shared spinner.
+One Agent activity control in the top bar, on every page, and nothing else that repeats it. The job strip goes away. The control itself is the status line: while one agent works it shows the shared spinner, a short title of the job that matters most here (the current feature's job first) and its elapsed time, truncating with an ellipsis; with more jobs it adds a count; when idle it is a quiet icon; a dot marks an ending you have not seen. It never pushes anything off the bar: as the bar narrows the text shrinks away until only the spinner and count remain. Selecting it opens the one popover (a sheet on a phone) that holds everything the strip had: each job's title, project and feature, live line, elapsed, tokens and time when done, the reason when it failed, and Stop, Open, Run again and Dismiss as they apply. No button is ever clipped at any width from 320px up. The PL-216 review's loose ends above are fixed too.
 
 ## Definition of done
 
 ```gherkin
+Scenario: One control, no strip
+  Given an agent is building concepts for the feature I am on
+  When I look at the top bar
+  Then I see one Agent activity control with the job's title and elapsed time
+  And there is no separate job strip
+
+Scenario: Everything is in the popover
+  Given a run is going on the feature I am on
+  When I open Agent activity
+  Then its row shows the live line, elapsed time, Stop and Open
+
+Scenario: Nothing runs off the edge
+  Given two agents are working and the window is 800px wide
+  When I open Agent activity
+  Then every row's Stop and Open buttons are fully visible
+  And the top bar has no clipped or overlapping controls
+
+Scenario: Narrow bar
+  Given an agent is working and the window is 360px wide
+  When I look at the top bar
+  Then the control shows the spinner and count without pushing other controls off
+
+Scenario: A failed run
+  Given a run failed on the feature I am on
+  When I open Agent activity
+  Then its row says why and offers Run again where the same run can start again
+
 Scenario: Stop a phone build
   Given I own the project and a backlog build started from the phone is running
-  When I select Stop on its row in Agent activity
+  When I select Stop on its row
   Then the build stops and the row shows it as stopped
 
 Scenario: Sheet survives the address bar
   Given the Agent activity sheet is open on a phone
-  When the browser's address bar hides and the page resizes
+  When the address bar hides and the page resizes
   Then the sheet stays open
-
-Scenario: No dot for work I watched
-  Given I am on a concept's page while its job ends
-  When I look at the top bar
-  Then the activity button shows no dot
 
 Scenario: Rows never stay on Starting
   Given a job that prints no stage line is running
   When I open Agent activity
   Then its row names the job's kind and its agent instead of "Starting"
-
-Scenario: One working sign
-  Given a backlog row is building and an Ask request is sending
-  When I look at both
-  Then each shows the shared spinner and nothing shimmers or pulses
 ```
