@@ -1,5 +1,6 @@
 // PL-075: on a phone the Backlog detail sheet's sticky footer leaves room for the sheet's last section once the
-// sheet is scrolled to its end. The markup is a work order's sheet as the Backlog step paints it.
+// sheet is scrolled to its end. PL-121: on a touch screen its buttons are finger-sized and the small ones share a row.
+// The markup is a work order's sheet as the Backlog step paints it.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
@@ -17,7 +18,7 @@ try { browser = findBrowser(); } catch (error) { skip = error.message; }
 
 const sec = (body) => `<div class="sec"><h4>Section</h4><p>${body}</p></div>`;
 
-async function run(t, width, height) {
+async function run(t, width, height, touch = false) {
   const dir = tempDir(t);
   const css = (name) => new URL(`../../src/web/css/${name}.css`, import.meta.url).href;
   write(dir, {
@@ -56,12 +57,15 @@ async function run(t, width, height) {
           width: innerWidth, atEnd: sheet.scrollTop + sheet.clientHeight >= sheet.scrollHeight - 1,
           sheetTop: box(sheet).top, lastTop: last.top, lastBottom: last.bottom, footTop: foot.top,
           pairRow: Math.abs(build.top - copy.top) < 1,
+          heights: [...sheet.querySelectorAll('.sec-act .btn')].map((el) => box(el).height),
+          smallTops: [...sheet.querySelectorAll('.bl-acts .btn')].map((el) => box(el).top),
         });
       </script>`,
   });
   const { stdout } = await promisify(execFile)(browser, [
     '--headless', '--dump-dom', '--allow-file-access-from-files', '--disable-gpu', '--disable-background-networking',
-    '--no-first-run', `--window-size=${width},${height}`, '--virtual-time-budget=2000',
+    '--no-first-run', ...(touch ? ['--blink-settings=primaryPointerType=2,availablePointerTypes=2,primaryHoverType=1,availableHoverTypes=1'] : []),
+    `--window-size=${width},${height}`, '--virtual-time-budget=2000',
     `--user-data-dir=${path.join(dir, 'browser')}`, pathToFileURL(path.join(dir, 'page.html')).href,
   ], { timeout: 30_000 });
   return JSON.parse(stdout.match(/<output>([^<]*)<\/output>/)?.[1].replaceAll('&quot;', '"').replaceAll('&amp;', '&'));
@@ -89,3 +93,13 @@ test('on a wide screen the footer keeps its buttons one under another', { skip }
   const r = await run(t, 1280, 844);
   assert.equal(r.pairRow, false);
 });
+
+for (const [width, height] of [[375, 667], [390, 844]]) {
+  test(`on a ${width}px touch screen every footer button is at least 44px tall and the small ones sit on one row`, { skip }, async (t) => {
+    const r = await run(t, width, height, true);
+    assert.equal(r.heights.length, 6);
+    for (const h of r.heights) assert.ok(h >= 44, `button ${h}px tall, wanted 44px: ${r.heights}`);
+    assert.equal(new Set(r.smallTops.map(Math.round)).size, 1, `small buttons on one row: ${r.smallTops}`);
+    assert.ok(r.lastBottom <= r.footTop + 1, `last section still ends above the footer: ${r.lastBottom} vs ${r.footTop}`);
+  });
+}
