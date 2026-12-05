@@ -3,6 +3,15 @@ export const TEXT_FIXES = { truncate: 'Truncate', smaller: 'Smaller text', short
 export const PLATFORMS = { ios: 'iOS and iPadOS', android: 'Android', web: 'Web', mac: 'macOS', windows: 'Windows' };
 export const platformOf = (target) => ({ iphone: 'ios', duo: 'ios', ipad: 'ios', 'android-fold': 'android', web: 'web', mac: 'mac', windows: 'windows' })[target];
 
+// The targets each component platform builds for. A kit or component of another platform says nothing about them.
+const PLATFORM_TARGETS = { ios: ['iphone', 'ipad', 'duo'], ipados: ['ipad'], android: ['android-fold'], web: ['web'], mac: ['mac'], macos: ['mac'], windows: ['windows'], desktop: ['web', 'windows'] };
+
+/** Whether a kit or component of `platform` serves any of these targets. An unnamed or unknown platform, no targets, or a custom target keeps it. */
+export function servesTargets(platform, targets) {
+  const serves = PLATFORM_TARGETS[String(platform ?? '').toLowerCase()];
+  return !serves || !targets.length || targets.some((target) => !platformOf(target) || serves.includes(target));
+}
+
 export function componentFor(layout, part, platform) {
   const key = `${platform}/${part.id}`;
   return layout.studio?.components?.[key] ?? layout.appComponents?.[key] ?? null;

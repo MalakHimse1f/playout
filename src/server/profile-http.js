@@ -58,7 +58,8 @@ import {
   saveProposal,
   writeFreshnessConfig,
 } from './profile-store.js';
-import { registerPromptHook } from './prompt.js';
+import { registerPromptHook, shipsTo } from './prompt.js';
+import { servesTargets } from '../core/layout-studio.js';
 import { featureDir, foldersFound, readProject, recordRevision, savedRevision, writeFileAtomic } from './store.js';
 import { sanitizer } from './migrate.js';
 
@@ -1114,8 +1115,15 @@ export function resolveProfileForPrompt(project, record) {
   return readCurrentProfile(project.dir)?.profile ?? null;
 }
 
+/** The profile with only the components that serve the feature's targets: SwiftUI controls say nothing about a web-only feature. */
+export function profileForFeature(profile, project, record) {
+  if (!profile) return profile;
+  const targets = shipsTo(project, record);
+  return { ...profile, catalog: (profile.catalog ?? []).filter((c) => servesTargets(c.platform, targets)) };
+}
+
 export function profilePromptBlock({ stageName, project, record }) {
-  const profile = resolveProfileForPrompt(project, record);
+  const profile = profileForFeature(resolveProfileForPrompt(project, record), project, record);
   if (!profile) return null;
   const includeCatalog = ['ground', 'decisions', 'layout', 'plan', 'build'].includes(stageName);
   return {

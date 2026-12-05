@@ -342,7 +342,8 @@ function checkSameThing(report, screens) {
 const catalogNodes = (ctx) => {
   const pin = ctx.record?.kitTrial ?? ctx.record?.kitPin;
   const kit = pin ? pin.id : ctx.project?.kit;
-  const entries = kit === null ? null : (ctx.catalog ?? ctx.record?.stage.ground?.catalog);
+  // A ground held against no kit (`kitGround: null`), as for a web-only feature in a SwiftUI project, limits nothing.
+  const entries = kit === null || ctx.record?.kitGround === null ? null : (ctx.catalog ?? ctx.record?.stage.ground?.catalog);
   return entries?.length ? new Set(entries.map((e) => (typeof e === 'string' ? e : e.node))) : null;
 };
 
