@@ -27,6 +27,7 @@ Use `body` or `panes`, never both. With `panes`, each pane has its own `nav` and
   - `show-on-scroll`: appears once the content has scrolled `at` points, such as a back-to-top button.
   - `sticky`: pins to the top edge when it reaches it, such as filter chips above a list.
   - `parallax`: a background layer that moves at `rate` (0 to 1) of the scroll speed.
+  A floating action button is the library pattern `fab`: list `fab` in the screen entry's `library` and give the behavior `"part": "fab"`. Never draw a floating button as a node in the body: the body scrolls, a floating button does not.
   Use one where an app of this kind normally has it, on screens that scroll: a profile or detail header that collapses, a floating button that hides on scroll down. Leave it out where the platform's own structure already does it (a large title) and on screens that do not scroll.
   - `"behaviors": [{ "part": "profile-header", "kind": "collapse-on-scroll", "from": 280, "to": 64 }, { "part": "fab", "kind": "hide-on-scroll" }]`
 - A pane: `{ id?, role, w, nav?, body }`. `role` is `sidebar`, `content` or `detail`. `w` is its share of the width: `1/3`, `2/5`, `1/2`, `3/5`, `2/3`. The shares add up to 1.

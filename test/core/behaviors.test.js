@@ -72,6 +72,7 @@ test('the wireframe shape takes behaviors, and a check holds each to a part on t
   const layout = structuredClone(record.stage.layout);
   const today = layout.screens[0].states[0].screen;
   today.body.unshift({ t: 'image', id: 'week-hero', label: 'This week' });
+  layout.screens[0].library = ['fab'];
   layout.parts.push({ id: 'week-hero', name: 'Week hero', node: 'image', built_with: 'Image header', footing: 'assumed' });
   const problems = (behaviors) => {
     today.behaviors = behaviors;
@@ -84,6 +85,11 @@ test('the wireframe shape takes behaviors, and a check holds each to a part on t
   assert.ok(wrong.some((p) => /give "from" and "to"/.test(p.message)));
   assert.ok(wrong.some((p) => /one behavior/.test(p.message)));
   assert.ok(problems([{ part: 'week-hero', kind: 'wiggle' }]).length, 'an unknown kind is refused');
+  // The floating button is the library's: the screen lists it, so it is drawn where the platform floats it.
+  layout.screens[0].library = [];
+  assert.ok(problems([{ part: 'fab', kind: 'hide-on-scroll' }]).some((p) => /list it in this screen's "library"/.test(p.message)));
+  layout.screens[0].library = ['fab'];
+  assert.deepEqual(problems([{ part: 'fab', kind: 'hide-on-scroll' }]), []);
 });
 
 test('the layout agent is told the behaviors and when an app of this kind uses them', () => {

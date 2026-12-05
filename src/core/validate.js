@@ -674,6 +674,11 @@ function layout(report, out, ctx) {
       const { over } = s.screen;
       if (over && (over === screen.id || !screens.includes(over))) report(`${here}.screen.over`, `"${over}" is not another screen of this layout; use one of: ${list(screens.filter((id) => id !== screen.id))}`);
       checkScreen(report, s.screen, `${here}.screen`, catalog);
+      // A floating button and other library patterns move only where the library draws them on this screen.
+      s.screen.behaviors?.forEach((b, k) => {
+        if (['nav', 'tabs'].includes(b.part) || wirePartIds(s.screen).includes(b.part) || !libraryComponent(b.part)) return;
+        if (!screen.library?.includes(b.part)) report(`${here}.screen.behaviors[${k}].part`, `"${b.part}" is a library pattern; list it in this screen's "library" so it is drawn`);
+      });
       drawn.push({ screen: s.screen, path: `${here}.screen` });
       for (const id of wirePartIds(s.screen)) {
         used.add(id);
