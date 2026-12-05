@@ -1,0 +1,57 @@
+/* The concepts canvas (PL-182): tabs, the concept's header line, screens in device frames, the spec beside them. */
+.cx-view { background: var(--paper); }
+.cx-bar { display: flex; align-items: flex-end; gap: var(--s4); padding: 0 var(--s4); border-bottom: 1px solid var(--hair); min-height: 40px; }
+.cx-tabs { display: flex; gap: var(--s1); overflow-x: auto; }
+.cx-tabs[hidden] { display: none; }
+.cx-tab { padding: 10px 12px 9px; font-size: var(--fs-m); color: var(--t2); border-bottom: 2px solid transparent; white-space: nowrap; transition: color var(--fast), border-color var(--fast); }
+.cx-tab:hover { color: var(--ink); }
+.cx-tab[aria-selected="true"] { color: var(--ink); font-weight: 600; border-color: var(--ink); }
+.cx-links { margin-left: auto; display: flex; gap: var(--s4); padding-bottom: 11px; }
+.cx-head { padding: var(--s3) var(--s4); border-bottom: 1px solid var(--hair); display: flex; flex-direction: column; gap: 4px; }
+.cx-pitch { font-size: var(--fs-l); font-weight: 600; letter-spacing: var(--track-tight); }
+.cx-meta { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); font-size: var(--fs-s); color: var(--t2); }
+.cx-meta b { color: var(--t3); font-weight: 500; }
+.cx-dir { display: inline-flex; align-items: center; gap: 6px; }
+.cx-sw { display: inline-flex; gap: 3px; margin-left: 2px; }
+.cx-sw i { width: 14px; height: 14px; border-radius: var(--r-xs); box-shadow: inset 0 0 0 1px rgb(0 0 0 / 12%); }
+
+.cx-body { flex: 1; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 7fr) minmax(280px, 3fr); }
+.cx-stage { position: relative; min-width: 0; min-height: 0; border-right: 1px solid var(--hair); }
+.cx-stage .ly-zoom { position: absolute; right: 12px; bottom: 12px; z-index: 6; margin: 0; background: color-mix(in srgb, var(--paper) 86%, transparent); border: 1px solid var(--hair); box-shadow: var(--sh-float); }
+.cx-canvas { position: absolute; inset: 0; overflow: auto; }
+.cx-row { display: flex; gap: 48px; padding: 40px; width: max-content; align-items: flex-start; }
+.cx-frame { margin: 0; display: flex; flex-direction: column; gap: 14px; animation: cx-in var(--glide-d) var(--glide) backwards; animation-delay: calc(var(--i) * var(--stagger)); }
+.cx-frame figcaption { font-size: 26px; color: var(--t2); display: flex; gap: 10px; align-items: baseline; }
+.cx-frame figcaption b { font: 600 22px var(--mono); color: var(--t3); }
+.cx-frame.on figcaption { color: var(--ink); }
+.cx-device { font-size: 19.65px; position: relative; border-radius: 4em; transition: box-shadow var(--fast); }
+.cx-frame.on .cx-device { box-shadow: 0 0 0 6px color-mix(in srgb, var(--ink) 14%, transparent); }
+.cx-slot { position: absolute; inset: 0; }
+.cx-screen { display: block; width: 100%; height: 100%; border: 0; background: #fff; }
+@keyframes cx-in { from { opacity: 0; transform: translateY(10px); filter: blur(var(--blur-in)); } }
+
+.cx-spec { overflow: auto; padding: var(--s4); display: flex; flex-direction: column; gap: var(--s3); font-size: var(--fs-s); }
+.cx-spec h2 { font-size: var(--fs-l); letter-spacing: var(--track-tight); }
+.cx-spec h2 span { color: var(--t3); font-weight: 500; }
+.cx-intro, .cx-entry { line-height: var(--lh-text); }
+.cx-entries { display: flex; flex-direction: column; gap: 6px; }
+.cx-entry { padding: 10px 12px; border-radius: var(--r-m); border: 1px solid var(--hair); cursor: pointer; transition: background var(--fast), border-color var(--fast); scroll-margin: 12px; }
+.cx-entry:hover { background: var(--f1); }
+.cx-entry.on { background: var(--f2); border-color: var(--ink); }
+.cx-entry h3 { font-size: var(--fs-s); margin-bottom: 2px; }
+.cx-entry h3 code { font-family: var(--mono); }
+.cx-entry .md-p, .cx-entry ul, .cx-entry ol { color: var(--t2); }
+.cx-gap, .cx-quiet { color: var(--t3); }
+.cx-md { max-height: 64vh; overflow: auto; line-height: var(--lh-text); display: flex; flex-direction: column; gap: 8px; }
+.cx-answers { display: flex; flex-direction: column; gap: var(--s3); padding-left: 18px; }
+.cx-answers p { color: var(--t2); }
+.cx-answers small { color: var(--t3); }
+
+@media (max-width: 760px) {
+  .cx-body { grid-template: minmax(0, 3fr) minmax(0, 2fr) / minmax(0, 1fr); }
+  .cx-stage { border-right: 0; }
+  .cx-spec { border-top: 1px solid var(--hair); }
+  .cx-bar { flex-wrap: wrap; }
+  .cx-links { margin-left: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .cx-frame { animation: none; } }
