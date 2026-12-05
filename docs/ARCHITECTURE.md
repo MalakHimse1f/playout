@@ -583,7 +583,7 @@ Who is asking
 
 API (JSON in and out; errors are `{ error: "one sentence" }` with a 4xx or 5xx status)
 ```
-GET  /api/me                                  { name, seat, owner, share: { on, url? }, version, build }
+GET  /api/me                                  { name, seat, owner, share: { on, url? }, version, build, packages }
                                               build: an id of the app's files (src/web, src/core, kits) and version
 POST /api/me                                  { name, seat }
 POST /api/join                                { key, name, seat }                        a visitor's sign-in
