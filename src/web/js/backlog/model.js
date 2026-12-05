@@ -127,6 +127,7 @@ export function backlogModel(view, settings = {}, live = null) {
       blockedBy: after.get(order.id),
       stored: stored.state ?? 'draft',
       question: stored.state === 'question' ? stored.question : null,
+      engineer: stored.state === 'question' && stored.kind === 'engineering' ? stored.owner : null,
       // the question is a comment too, and is shown as the question
       comments: R.orderComments(record, order).filter((c) => !(c.on.kind === 'order' && c.text === stored.question)),
       person: order.owner === 'person',
@@ -256,6 +257,13 @@ export const isBuilt = (item) => item.stored === 'done';
 
 export const GROUPINGS = [{ id: 'state', label: 'State' }, { id: 'wave', label: 'Order' }, { id: 'who', label: 'Who' }];
 
+/** Who answers the open questions: product, or the engineer an engineering stop waits on. */
+function questionNote(items) {
+  const engineers = [...new Set(items.map((x) => x.engineer).filter(Boolean))].join(', ');
+  if (!engineers) return STATES.question.note;
+  return items.every((x) => x.engineer) ? `waits on ${engineers}` : `${STATES.question.note}; engineering stops wait on ${engineers}`;
+}
+
 /** The rows of a view, in groups: [{ id, title, note, state?, items }]. */
 export function groupsOf(model, viewId, by) {
   const shown = model.items.filter(viewById(viewId).test);
@@ -273,10 +281,10 @@ export function groupsOf(model, viewId, by) {
       { id: 'who-person', title: 'A person first', note: 'a build leaves these to a person', items: shown.filter((x) => x.person) },
     ].filter((g) => g.items.length);
   }
-  return STATE_ORDER.map((s) => ({
-    id: `state-${s}`, title: STATES[s].group, note: STATES[s].note, state: s,
-    items: shown.filter((x) => x.state === s).sort((a, b) => a.start - b.start || a.n - b.n),
-  })).filter((g) => g.items.length);
+  return STATE_ORDER.map((s) => {
+    const items = shown.filter((x) => x.state === s).sort((a, b) => a.start - b.start || a.n - b.n);
+    return { id: `state-${s}`, title: STATES[s].group, note: s === 'question' ? questionNote(items) : STATES[s].note, state: s, items };
+  }).filter((g) => g.items.length);
 }
 
 /**

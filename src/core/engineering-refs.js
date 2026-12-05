@@ -550,6 +550,9 @@ export function resolveEngineeringRef(record, refId, input, who) {
 
 // ---------- engineering build stops ----------
 
+// What changed in an order since it was last built stays with it until it is built again (record.js requeue).
+const keepChanges = (prev, entry) => (prev?.changes?.length ? { ...entry, changes: prev.changes } : entry);
+
 function descendantOrders(orders, rootId) {
   const held = new Set([rootId]);
   for (let grew = true; grew; ) {
@@ -578,13 +581,14 @@ export function raiseEngineeringStop(record, orderId, input, who) {
   if (!question) refuse('Describe the engineering question blocking this work order.');
 
   const refs = engineeringRefsForOrder(record, order);
-  const linked = input?.refId ? engineeringRefs(record).find((r) => r.id === input.refId) : refs[0] ?? null;
+  // A ref the builder names that is not on record falls back to the order's own engineering record.
+  const linked = (input?.refId && engineeringRefs(record).find((r) => r.id === input.refId)) || refs[0] || null;
   const owner = cleanLine(input?.owner || linked?.owner || 'Engineering', 80);
 
   const next = structuredClone(record);
   next.orders = next.orders ?? {};
   const before = next.orders[orderId] ?? { state: 'draft' };
-  next.orders[orderId] = {
+  next.orders[orderId] = keepChanges(before, {
     state: 'question',
     kind: 'engineering',
     owner,
@@ -592,13 +596,13 @@ export function raiseEngineeringStop(record, orderId, input, who) {
     question,
     by: who.by,
     at: who.at,
-  };
+  });
 
   const descendants = descendantOrders(orders, orderId);
   for (const depId of descendants) {
     const cur = next.orders[depId];
     if (cur?.state === 'done' || cur?.state === 'question' || (cur?.state === 'held' && cur.by)) continue;
-    next.orders[depId] = { state: 'held', heldByStop: orderId };
+    next.orders[depId] = keepChanges(cur, { state: 'held', heldByStop: orderId });
   }
   next.updated = who.at;
 
@@ -633,7 +637,7 @@ export function resolveEngineeringStop(record, orderId, input, who) {
     return next.handoff ? 'waiting' : 'draft';
   };
 
-  next.orders[orderId] = { state: nextStateFor(order), resolvedBy: who.by, resolvedAt: who.at, resolution };
+  next.orders[orderId] = keepChanges(current, { state: nextStateFor(order), resolvedBy: who.by, resolvedAt: who.at, resolution });
   const releasedOrders = [];
   for (const depId of descendantOrders(orders, orderId)) {
     const dep = orders.find((o) => o.id === depId);
@@ -641,7 +645,7 @@ export function resolveEngineeringStop(record, orderId, input, who) {
     if (cur?.state === 'held' && cur.heldByStop === orderId) {
       const stillBlocked = (dep?.waits ?? []).some((w) => next.orders[w]?.state === 'question' || next.orders[w]?.state === 'held');
       if (!stillBlocked) {
-        next.orders[depId] = { state: nextStateFor(dep) };
+        next.orders[depId] = keepChanges(cur, { state: nextStateFor(dep) });
         releasedOrders.push(depId);
       }
     }

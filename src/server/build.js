@@ -2,6 +2,7 @@
 import path from 'node:path';
 
 import { agentRoute as asRoute, validAgentChoice } from '../core/discovery.js';
+import { raiseEngineeringStop } from '../core/engineering-refs.js';
 import { behaviorCorrectionHold } from '../core/record.js';
 import { BUILD_MODES, buildSteps } from '../core/build-steps.js';
 import { STAGES } from '../core/shapes.js';
@@ -216,7 +217,9 @@ async function askBuild(ctx, ids, options) {
   return { started, ids, stage, call, label, ask, projectChecks };
 }
 
-const closedLines = (reply) => reply && !reply.questions.length && reply.lines_met !== false;
+// Product questions, then the questions for an engineering record's owner.
+const asked = (reply) => [...reply.questions, ...(reply.engineering ?? []).map((e) => e.question)].filter((q) => q?.trim());
+const closedLines = (reply) => reply && !asked(reply).length && reply.lines_met !== false;
 const needsChecks = ({ ask, projectChecks }) => closedLines(ask.value) && ask.value.lines_met === true &&
   ask.value.checks.some((check) => check.blocked && projectChecks.includes(check.cmd.trim()));
 
@@ -234,7 +237,7 @@ function saveBuild(ctx, build, { fix, checks = [], failure } = {}) {
   const ok = Boolean(closedLines(reply) && (verified ? !failure && (reply.done || reply.lines_met === true) : reply.done));
   const asks = fix ? [ask, last] : [ask];
   const errors = asks.flatMap((a) => a.errors);
-  if (!ok && reply) errors.push(`not done: ${reply.questions.join(' ') || reply.summary}`);
+  if (!ok && reply) errors.push(`not done: ${asked(reply).join(' ') || reply.summary}`);
   if (failure) errors.push(failure);
   const note = verified ? '; Playout ran the project checks' : '';
   const entry = recordRun(ctx, { stage, started, asks, ok, errors, note: `orders: ${ids.join(', ')}${note}` });
@@ -422,8 +425,13 @@ export async function runBuild(ctx, { orders: wanted, standIn = false, crew: sen
         calls.push(call);
         result.entries.push(call.entry);
         if (call.reply) {
-          const state = call.ok ? 'done' : call.reply.questions.length ? 'question' : 'held';
+          const state = call.ok ? 'done' : asked(call.reply).length ? 'question' : 'held';
           const question = call.reply.questions.join(' ');
+          // An engineering question goes to the owner of the order's engineering record, not to product.
+          const stops = call.ok ? [] : (call.reply.engineering ?? []).filter((e) => e.question?.trim());
+          const engineering = stops.length
+            ? { question: stops.map((e) => e.question).join(' '), refId: stops.find((e) => e.ref)?.ref }
+            : null;
           const who = actor(call.ok && call.verified ? 'playout' : 'agent', 'agent');
           const buildSummary = featureBuildSummary(ctx.record, ctx.project.settings, core.effects);
           const primaryBuild = buildSummary.byBuild[0]?.id ?? null;
@@ -448,7 +456,15 @@ export async function runBuild(ctx, { orders: wanted, standIn = false, crew: sen
               ...(costPerOrder !== null ? { cost_usd: costPerOrder } : {}),
               ...(count > 1 ? { grouped: count } : {}),
             } : null;
-            update(ctx, (record) => core.setOrderState(record, id, state, who, question, measurement));
+            if (!engineering) {
+              update(ctx, (record) => core.setOrderState(record, id, state, who, question, measurement));
+              continue;
+            }
+            update(ctx, (record) => raiseEngineeringStop(record, id, engineering, who));
+            // Product questions of the same reply still open the product discussion; the order stays with engineering.
+            for (const text of call.reply.questions.filter((q) => q.trim())) {
+              update(ctx, (record) => core.comment(record, { on: { kind: 'order', ref: id }, kind: 'question', text }, who));
+            }
           }
         } else if (call.verified) {
           for (const id of call.ids) update(ctx, (record) => core.setOrderState(record, id, 'held', actor('agent', 'agent')));
@@ -468,7 +484,7 @@ export async function runBuild(ctx, { orders: wanted, standIn = false, crew: sen
         }
         if (!sound) continue;
         goneBy.add(call);
-        const why = call.reply.questions.join(' ') || call.reply.summary;
+        const why = asked(call.reply).join(' ') || call.reply.summary;
         result.open.push({ orders: call.ids, why });
         emit(ctx, 'note', 'build', `${ids} is not reported done, ${sound}, nobody is here to answer: going on. ${why}`);
       }

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 
+import * as E from '../../src/core/engineering-refs.js';
 import * as R from '../../src/core/record.js';
 import { runBuild } from '../../src/server/build.js';
 import { runPipeline } from '../../src/server/pipeline.js';
@@ -138,6 +139,55 @@ test('an order that comes back not done stops the build and keeps its question',
   assert.equal(calls().length, 2, 'streak waits on the failed order and is never started');
   assert.equal(ctx.record.orders.form.state, 'question');
   assert.deepEqual((await runBuild(ctx, { standIn: true })).skipped, ['form', 'streak']);
+});
+
+test('a product question on an order opens its discussion', async (t) => {
+  const stuck = { ...outputs.build, done: false, summary: 'The week is not defined.', checks: [], questions: ['When does a week start?'] };
+  const { ctx } = await planned(t, { build: (opts) => reply(opts.prompt.includes('Build the form') ? stuck : outputs.build) });
+  await runBuild(ctx);
+
+  assert.equal(ctx.record.orders.form.state, 'question');
+  assert.equal(ctx.record.orders.form.kind, undefined);
+  assert.ok(ctx.record.comments.some((c) => c.on.kind === 'order' && c.on.ref === 'form' && c.text === 'When does a week start?'));
+});
+
+test('an engineering stop goes to the named owner of the order\'s engineering record and holds the order', async (t) => {
+  const question = 'Does the week reset run in a background task?';
+  const stuck = { ...outputs.build, done: false, summary: 'The reset needs an architecture call.', checks: [], questions: [], engineering: [{ question, ref: 'eng-1' }] };
+  const { ctx } = await planned(t, { build: (opts) => reply(opts.prompt.includes('Build the form') ? stuck : outputs.build) });
+  update(ctx, (record) => E.flagEngineeringQuestion(record, { question: 'Where does the weekly reset run?', scenarios: ['frequency'], owner: 'Morgan' },
+    actor('Sam', 'engineering')));
+  const result = await runBuild(ctx);
+
+  assert.equal(result.ok, false);
+  const stop = ctx.record.orders.form;
+  assert.deepEqual([stop.state, stop.kind, stop.owner, stop.refId, stop.question], ['question', 'engineering', 'Morgan', 'eng-1', question]);
+  assert.equal(ctx.record.orders.streak.state, 'held', 'what waits on it is held for engineering too');
+  assert.ok(!ctx.record.comments.some((c) => c.on.kind === 'order' && c.on.ref === 'form'), 'no product discussion is opened');
+  assert.deepEqual((await runBuild(ctx)).skipped, ['form', 'streak']);
+});
+
+test('a reply with both kinds stops for engineering and still opens each product question', async (t) => {
+  const both = { ...outputs.build, done: false, summary: 'Two open points.', checks: [], questions: ['When does a week start?', 'Show the kind?'],
+    engineering: [{ question: 'Where does the weekly reset run?', ref: 'eng-1' }] };
+  const { ctx } = await planned(t, { build: (opts) => reply(opts.prompt.includes('Build the form') ? both : outputs.build) });
+  update(ctx, (record) => E.flagEngineeringQuestion(record, { question: 'Where does the weekly reset run?', scenarios: ['frequency'], owner: 'Morgan' },
+    actor('Sam', 'engineering')));
+  await runBuild(ctx);
+
+  assert.deepEqual([ctx.record.orders.form.kind, ctx.record.orders.form.owner], ['engineering', 'Morgan']);
+  const asked = ctx.record.comments.filter((c) => c.on.kind === 'order' && c.on.ref === 'form' && c.kind === 'question').map((c) => c.text);
+  assert.deepEqual(asked, ['When does a week start?', 'Show the kind?']);
+});
+
+test('an engineering entry with a blank question is no stop', async (t) => {
+  const blank = { ...outputs.build, done: false, summary: 'Not finished.', checks: [], questions: [], engineering: [{ question: '   ', ref: '' }] };
+  const { ctx } = await planned(t, { build: (opts) => reply(opts.prompt.includes('Build the form') ? blank : outputs.build) });
+  const result = await runBuild(ctx);
+
+  assert.equal(result.ok, false);
+  assert.equal(ctx.record.orders.form.state, 'held');
+  assert.equal(ctx.record.orders.form.kind, undefined);
 });
 
 test('unattended, an order with a question and passing checks is gone past and stays open', async (t) => {

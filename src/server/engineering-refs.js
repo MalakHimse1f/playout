@@ -165,7 +165,7 @@ export function buildEngineeringPromptHook({ project, record, extra, block }) {
       status: r.status,
       consequences: (r.effects ?? []).map((e) => formatEngineeringEffect(e, record, unit)).filter(Boolean),
     })),
-    stop_rule: 'If you hit an unmade architecture or engineering decision, stop and ask with kind engineering targeting the record owner. Do not ask product.',
+    stop_rule: 'If you hit an unmade architecture or engineering decision, stop: list it in `engineering` with the record id as `ref`, for the record owner. Do not put it in `questions`, which are for product.',
   });
 }
 

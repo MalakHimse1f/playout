@@ -205,5 +205,5 @@ test('research and build prompt hooks import accepted profile records and applic
   });
   assert.match(buildPromptOut.prompt, /docs\/adr\/0012-background-refresh\.md/);
   assert.match(buildPromptOut.prompt, /Morgan/);
-  assert.match(buildPromptOut.prompt, /kind engineering/);
+  assert.match(buildPromptOut.prompt, /list it in `engineering` with the record id as `ref`/);
 });

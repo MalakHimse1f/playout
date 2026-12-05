@@ -73,6 +73,7 @@ A question is only for what the platform or the spec decides. Where your screens
 ## Choices and questions
 - An engineering choice the repository's `AGENTS.md` does not answer: make the simplest one that fits the project, and list it in `choices` with one sentence of why. Do not stop for it.
 - A product question the spec does not answer, which changes what this order builds: do not guess in silence. Take the most conservative behavior, and list the question in `questions`. What another order builds, and how the app looks between two orders, are not questions.
+- An open engineering record (under Engineering records) this order cannot be built without: stop that order, set `done: false`, and list the question in `engineering` with the record's id as `ref`. Its owner answers it, not product.
 - A line of an order that is wrong or cannot work (a `done` line no code can meet, a part the platform does not have): report it as the prompt says, and list it in `questions` too when it holds the order.
 - A `stop` line of the order is met: stop that order, set `done: false`, and say why in `summary`.
 

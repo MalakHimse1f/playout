@@ -85,7 +85,8 @@ export function itemState(record, orderId, facts = {}) {
     const reply = build.reply ?? {};
     const ran = (build.checks ?? reply.checks ?? []).map((c) => `${c.cmd ?? c.name} ${c.ok ? 'passed' : 'failed'}`);
     lines.push(`Last build in Playout, ${day(build.at)}: ${reply.done ? 'finished' : 'not finished'}.${reply.summary ? ` ${quote(reply.summary)}` : ''}${ran.length ? ` Checks: ${list(ran)}.` : ''}`);
-    if (!reply.done && reply.questions?.length) lines.push(`It asked: ${list(reply.questions.map(quote))}`);
+    const asked = [...(reply.questions ?? []), ...(reply.engineering ?? []).map((e) => e.question)].filter((q) => q?.trim());
+    if (!reply.done && asked.length) lines.push(`It asked: ${list(asked.map(quote))}`);
   }
   if (review && (!build || String(review.at ?? '') >= String(build.at ?? ''))) {
     const checks = (review.checks ?? []).map((c) => `${c.name} ${c.ok === null ? 'not run' : c.ok ? 'passed' : 'failed'}`);
