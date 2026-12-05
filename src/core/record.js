@@ -1440,6 +1440,20 @@ const requireText = (text, what) => {
 };
 
 /** `at` is optional here only because there is no `who` yet. */
+/**
+ * Why a record read from its file does not have the record's shape, or null (docs/REPOSITORY-FORMAT.md section 6:
+ * a file of invalid shape is a visible conflict, read only, with its problem). Older records may leave out the
+ * optional fields; a field that is there has its type.
+ */
+export function recordShapeProblem(record) {
+  const isMap = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+  if (!isMap(record)) return 'it is not an object';
+  if (typeof record.id !== 'string' || !record.id) return '"id" is not text';
+  for (const key of ['brief', 'stage', 'facts', 'choices', 'slice', 'thin', 'prices', 'orders', 'own', 'extra']) if (key in record && !isMap(record[key])) return key === 'brief' ? '"brief" is not an object' : `"${key}" is not a map by id`;
+  for (const key of ['signoffs', 'exceptions', 'comments', 'runs']) if (key in record && !Array.isArray(record[key])) return `"${key}" is not a list`;
+  return null;
+}
+
 export function newRecord({ id, title, brief, size = 'feature', mode, origin, concept, discovery, at = '', by = '', seat = 'product' }) {
   const briefObj = { text: brief, size };
   if (concept) briefObj.concept = concept;

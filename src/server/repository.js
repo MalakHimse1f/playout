@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import {
-  BacklogRefused, answerDecision, decisionNumber, declarationsOf, inlineQuestions, isLightItem, openDecisions, parseBacklog, parseDecision, patchStatus, statusRole,
+  BacklogRefused, answerDecision, decisionNumber, declarationsOf, inlineQuestions, isLightItem, missingForm, openDecisions, parseBacklog, parseDecision, patchStatus, statusRole,
 } from '../core/backlog.js';
 import { PROJECT_GITATTRIBUTES, PROJECT_GITIGNORE, classifyProjectFile } from '../core/project-files.js';
 import { registerCliCommand, unregisterCliCommand } from './cli.js';
@@ -139,7 +139,7 @@ export function readBacklog(projectDir, repo) {
     return {
       id: row.id, title: row.title, type: row.type, status: row.status, role: row.role, area: row.area, extra: row.extra,
       problems: row.problems, folder: Boolean(row.id && fs.existsSync(itemDir(folder, row.id))), feature: row.id ? links.get(row.id) ?? null : null,
-      decisions: decisions.map(({ id, name, title, status, outcome }) => ({ id, name, title, status, outcome })),
+      decisions: decisions.map(({ id, name, title, status, outcome, problems }) => ({ id, name, title, status, outcome, problems })),
       questions: row.id ? readQuestions(folder, row.id) : [],
     };
   });
@@ -188,7 +188,8 @@ export function setStatus(projectDir, repo, id, from, to) {
       fail(409, `${id} has no folder work/${id}/ in ${folder.label}. Add it before changing the status.`, { reason: 'missing-folder' });
     }
     // A light imported item is valid only while it waits (Lane's decision 6): it starts once item.md has its full form.
-    const vocabulary = parseBacklog(file.text).vocabulary;
+    const parsed = parseBacklog(file.text);
+    const { vocabulary } = parsed;
     if (statusRole(vocabulary, to) !== 'waiting' && isLightItem(readText(path.join(itemDir(folder, id), 'item.md')))) {
       fail(409, `${id} is still in the light shape of an imported item (Source and Desired behavior). Write its full form in work/${id}/item.md before moving it to ${to}.`, { reason: 'light' });
     }
@@ -196,6 +197,13 @@ export function setStatus(projectDir, repo, id, from, to) {
     // Needs decision holds exactly while the item has an open question: looked at here, inside the lock.
     const open = openDecisions(readDecisions(folder, id)).length > 0 || readQuestions(folder, id).length > 0;
     try { next = patchStatus(file.text, id, from, to, { open }); } catch (error) { refused(error, { from, to }); }
+    // Starting an item needs its full form for its type (section 2): a partly filled one says what it lacks.
+    const row = parsed.rows.find((r) => r.id === id);
+    if (row && statusRole(vocabulary, from) === 'waiting' && statusRole(vocabulary, to) !== 'waiting') {
+      const files = fs.readdirSync(itemDir(folder, id), { withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name);
+      const missing = missingForm(row.type, readText(path.join(itemDir(folder, id), 'item.md')), files);
+      if (missing.length) fail(409, `${id} cannot move to ${to} until work/${id}/ has its full form. Missing: ${missing.join(', ')}.`, { reason: 'light', missing });
+    }
     return writeRevised(project.dir, backlogFile(folder), file.revision, next);
   });
 }
@@ -294,8 +302,10 @@ function linkLocked(project, featureId, link, who, base) {
 function keepLabel(project, label, who) {
   const stored = JSON.parse(readText(path.join(project.dir, '.playout', 'playout.json')));
   const folders = storedFolders(stored);
-  if (!folders.some((f) => !f.label && labelOf(f, project.dir) === label)) return;
-  const named = folders.map((f) => ({ label: labelOf(f, project.dir), path: f.path }));
+  // The primary with no folder of its own is labeled by its host folder's name: kept as the folder ".".
+  const primary = !project.folders.some((f) => f.dir === project.dir) && label === backlogFolder(project).label;
+  if (!primary && !folders.some((f) => !f.label && labelOf(f, project.dir) === label)) return;
+  const named = [...folders.map((f) => ({ label: labelOf(f, project.dir), path: f.path })), ...(primary ? [{ label, path: '.' }] : [])];
   commitSettings(project.dir, prepareSettingsWrite(project.dir), new Map([['playout.json', `${JSON.stringify(withFolders(stored, named), null, 2)}\n`]]), {
     who: { by: who.by, seat: who.seat, at: new Date().toISOString() },
     via: 'file',

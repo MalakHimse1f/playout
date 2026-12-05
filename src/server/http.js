@@ -40,7 +40,7 @@ import { registerUpdateHook, unregisterUpdateHook } from './updates.js';
 import { allowanceChanged, allowanceProblem as allowanceBasisProblem, commitSettings, inverseSettings, prepareSettingsWrite, readSettingsHistory, safeEvidence, settingsRevision } from './settings-log.js';
 import { HttpError, assertSafeReadQuery, createSessions, isLocalHost, isLoopback, may, requireOwner, requireSeat } from './session.js';
 import { RECORD_STAGES, actor, askForShape, emit, lookupFor, openContext, recordRun, routeFor, runStage, summary, update, useCore, withoutEdits } from './stage.js';
-import { STALE_MESSAGE, StoreError, addProject, commitTransaction, featureDir, fileRevision, findRequestReceipt, hashRequestPayload, isValidRequestId, listFeatures, listProjects, listTemplates, localFeatureDir, projectId, readProject, readRecord, recordRevision, readText, savedRevision, resolveSafePath, saveRecord, saveRequestReceipt, slugify, templateFile } from './store.js';
+import { NO_BASE_MESSAGE, STALE_MESSAGE, StoreError, addProject, assertBase, commitTransaction, featureDir, fileRevision, findRequestReceipt, hashRequestPayload, isValidRequestId, listFeatures, listProjects, listTemplates, localFeatureDir, projectId, readProject, readRecord, recordRevision, readText, savedRevision, resolveSafePath, saveRecord, saveRequestReceipt, slugify, templateFile } from './store.js';
 
 export { STALE_MESSAGE };
 
@@ -596,11 +596,11 @@ function checkBaseAndRequest({ dir, scope, requestId, payload, base, current, re
       return { duplicate: true, response: { ...existing.response, replayed: true }, payloadHash };
     }
     if (base !== undefined && (typeof base !== 'string' || base !== current)) throw conflict(STALE_MESSAGE);
-    if (requireBase && base === undefined) throw bad('Send the observed version in "base".');
+    if (requireBase && base === undefined) throw new HttpError(400, NO_BASE_MESSAGE, { reason: 'no-base' });
     return { duplicate: false, payloadHash };
   }
   if (base !== undefined && (typeof base !== 'string' || base !== current)) throw conflict(STALE_MESSAGE);
-  if (requireBase && base === undefined) throw bad('Send the observed version in "base".');
+  if (requireBase && base === undefined) throw new HttpError(400, NO_BASE_MESSAGE, { reason: 'no-base' });
   return { duplicate: false, payloadHash: null };
 }
 
@@ -619,6 +619,8 @@ function staleOp(record, name, args) {
     },
   });
 }
+
+const APPEND_ONLY = new Set(['comment', 'reply']);
 
 /** Applies one operation as this person, saves it with its log line, and returns `{ record, fingerprint, replayed? }`. */
 function operate(dir, featureId, person, body, ops = OPERATIONS) {
@@ -641,7 +643,9 @@ function operate(dir, featureId, person, body, ops = OPERATIONS) {
       payload: { op: name, args },
       base: body.base,
       current,
-      requireBase: Boolean(operation.requireBase),
+      // Every edit names the revision it was based on; only an addition that overwrites nothing (a comment, a reply)
+      // may come without one (section 6).
+      requireBase: !APPEND_ONLY.has(name) || Boolean(operation.requireBase),
     });
   } catch (error) {
     throw error.status === 409 && error.message === STALE_MESSAGE ? staleOp(record, name, args) : error;
@@ -1403,7 +1407,7 @@ function createApp({ share, deps }) {
       const fresh = projectOf(dir);
       if (fresh.revision !== project.revision) throw conflict('Settings changed during the trial request. Try again.');
       if (runningOf({ project: params.p, feature }).length) throw conflict('Stop the feature job before changing its kit.');
-      const record = trialKit(fresh, feature, params.k, digest, { end: end === true, confirm: confirm === true, who: actor(person.name, person.seat) });
+      const record = trialKit(fresh, feature, params.k, digest, { end: end === true, confirm: confirm === true, who: actor(person.name, person.seat), base: body.base });
       announce(dir, params.p, feature, person.name);
       return { record };
     },
@@ -1599,6 +1603,7 @@ function createApp({ share, deps }) {
         // A drawing changes only by comment, through an agent, and the agent picks its components. A person can ask
         // for the drawings to be measured again, nothing more.
         if (op !== 'layoutStudio' || args[0].kind !== 'check') throw conflict('Drawings change by comment. Comment on the part and send it to an agent.');
+        assertBase(request.body.base, recordRevision(before), { record: before, revision: recordRevision(before) });
         const original = layoutCheckKey(before, project);
         const prior = before.stage.layout.studio?.check;
         if (prior?.key === original && !prior.error) return { record: before };

@@ -23,7 +23,9 @@ import { HttpError } from './session.js';
 import { sanitizer } from './migrate.js';
 import {
   StoreError,
+  assertBase,
   commitTransaction,
+  fileRevision,
   findRequestReceipt,
   hashRequestPayload,
   isValidRequestId,
@@ -453,7 +455,11 @@ export function readProjectImpact(dir, diff, currentProfile = null) {
  * Exports a pinned profile revision either as an AGENTS.md interface fragment or as a reviewed
  * `.playout/profile/` copy inside a separate approved repository root. Never writes outside `repoDir`.
  */
-export function exportProfileToRepo(dir, repoDir, { rev = null, includeAgentsSection = false } = {}) {
+/** The revision of a repository's exported profile as a person reads it: its pointer and its AGENTS.md section. */
+export const repoProfileRevision = (repoDir) => ['.playout/profile/current.json', '.playout/profile/AGENTS-interface.md']
+  .map((rel) => fileRevision(path.join(repoDir, rel)) ?? 'none').join(':');
+
+export function exportProfileToRepo(dir, repoDir, { rev = null, includeAgentsSection = false, base } = {}) {
   const loaded = rev ? readProfileRevision(dir, rev) : readCurrentProfile(dir);
   if (!loaded) throw new HttpError(404, 'There is no profile revision to export.');
   if (!repoDir || !fs.existsSync(repoDir)) {
@@ -478,6 +484,8 @@ export function exportProfileToRepo(dir, repoDir, { rev = null, includeAgentsSec
   // Canonical files of that repository: written inside its write lock, the pointer's generated fields cleaned.
   const agentsFragment = renderAgentsInterfaceSection(profile);
   withProjectLock(repoDir, () => {
+    // It replaces the repository's profile pointer: only over the one the person saw (section 6).
+    assertBase(base, repoProfileRevision(repoDir));
     writeFileAtomic(mdDest, markdown);
     writeFileAtomic(catDest, catalogJson);
     writeFileAtomic(curDest, `${JSON.stringify(sanitizer(repoDir)(pointer), null, 2)}\n`);

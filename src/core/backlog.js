@@ -20,7 +20,6 @@ export const REQUIRED_COLUMNS = ['ID', 'Title', 'Type', 'Status'];
 export const SHARED_STATUSES = ['Queued', 'In progress', 'Needs decision', 'Done', 'Installed', 'Deployed'];
 export const SHARED_FINISHED = ['Done', 'Installed', 'Deployed'];
 export const LEGACY_STATUSES = ['Open', 'In progress', 'Needs decision'];
-const EM_DASH = /\u2014|&mdash;|&#8212;|&#x2014;/i;
 const CONFLICT_MARKER = /^(?:<{7}|={7}|>{7})(?: |\r?$)/m;
 const ID_CELL = /^\[([A-Z][A-Z0-9]*-\d+)\]\(work\/([A-Z][A-Z0-9]*-\d+)\/\)$/;
 
@@ -166,7 +165,13 @@ export function parseBacklog(text) {
         if (![...REQUIRED_COLUMNS, 'Area'].includes(column)) row.extra[column] = value;
       });
       const match = ID_CELL.exec(row.cells.ID);
+      // A row Playout cannot name for certain (an ID cell that does not link its folder, no title) makes the file read
+      // only too. A status this backlog does not declare is shown as written instead (section 4), and never written.
       if (!match || match[1] !== match[2]) row.problems.push(`the ID cell does not link its own work folder: ${row.cells.ID}`);
+      if (!match) {
+        problems.push(`BACKLOG.md: the ID cell "${row.cells.ID}" does not link its own work folder`);
+        broken = true;
+      }
       // A link whose text names one item and whose folder another: which one the row means is not known.
       if (match && match[1] !== match[2]) {
         problems.push(`BACKLOG.md: ${match[1]} links the folder work/${match[2]}/`);
@@ -185,7 +190,11 @@ export function parseBacklog(text) {
       }
       if (row.id) seen.add(row.id);
       if (cells.length !== columns.length) problems.push(`BACKLOG.md: the row of ${row.id ?? `line ${index + 1}`} has ${cells.length} cells, the header has ${columns.length}`);
-      if (!row.title) row.problems.push('no title');
+      if (!row.title) {
+        row.problems.push('no title');
+        problems.push(`BACKLOG.md: ${row.id ?? `line ${index + 1}`} has no title`);
+        broken = true;
+      }
       rows.push(row);
     }
   }
@@ -208,6 +217,35 @@ export function parseBacklog(text) {
 export function isLightItem(text) {
   const item = String(text ?? '').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
   return [...item.matchAll(/^## ([^\n]+)$/gm)].map((m) => m[1]).join('\n') === 'Source\nDesired behavior' && !item.includes('```gherkin');
+}
+
+/** Files and `item.md` headings by type (section 2). */
+export const ITEM_FORMS = {
+  Bug: { files: ['item.md'], headings: ['Current behavior', 'Desired behavior', 'Definition of done'] },
+  Enhancement: { files: ['item.md', 'wireframe.html'], headings: ['Desired behavior', 'Desired user experience and UI', 'Definition of done'] },
+  'UI refactor': { files: ['item.md', 'current.html', 'wireframe.html'], headings: ['Intent', 'Definition of done'] },
+};
+
+/**
+ * What an item still lacks of its full form (section 2), in words: each required file not in `files`, and each
+ * required heading that is not there in order with text under it. Extra sections are kept and allowed. An
+ * Enhancement that says "No UI change" needs no wireframe. An unknown type lacks nothing this can name.
+ */
+export function missingForm(type, text, files) {
+  const form = ITEM_FORMS[type];
+  if (!form) return [];
+  const item = String(text ?? '').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
+  const found = [...item.matchAll(/^## ([^\n]+)\n/gm)];
+  const sections = found.map((m, i) => ({ heading: m[1].trim(), body: item.slice(m.index + m[0].length, found[i + 1]?.index).trim() }));
+  const noUI = type === 'Enhancement' && /^No UI change\b/.test(sections.find((x) => x.heading === 'Desired user experience and UI')?.body ?? '');
+  const missing = form.files.filter((name) => !files.includes(name) && !(noUI && name === 'wireframe.html'));
+  let at = 0;
+  for (const heading of form.headings) {
+    const index = sections.findIndex((x, i) => i >= at && x.heading === heading);
+    if (index < 0 || !sections[index].body) missing.push(`## ${heading}`);
+    else at = index + 1;
+  }
+  return missing;
 }
 
 /** The next unused ID: one more than the highest ever used, `used` including deleted ones (folders, Git). */
@@ -278,7 +316,7 @@ function sectionsOf(lines) {
  * Reads the `## Answer` body: { choice, own, decided, note, unknown: string[] }. `own` is the Own answer text
  * exactly as stored: its lines without their four-space indent, blank lines kept, never trimmed or wrapped.
  */
-export function parseAnswer(bodyLines) {
+export function parseAnswer(bodyLines, breaks = []) {
   const answer = { choice: null, own: null, decided: null, note: null, unknown: [] };
   for (let i = 0; i < bodyLines.length; i++) {
     const line = bodyLines[i];
@@ -295,7 +333,8 @@ export function parseAnswer(bodyLines) {
       }
       // Blank lines after the text separate it from the next field: they are layout, not words.
       while (body.length && body.at(-1) === '') { body.pop(); }
-      answer.own = body.join('\n');
+      // Each line break inside the words is the one written (section 3.1: read back byte for byte).
+      answer.own = body.map((line, k) => (k ? (breaks[i + k] || '\n') : '') + line).join('');
       i = j - 1;
     } else if ((m = /^Decided: (.*)$/.exec(line)) && answer.decided === null) answer.decided = m[1];
     else if ((m = /^Note: (.*)$/.exec(line)) && answer.note === null) answer.note = m[1];
@@ -334,6 +373,8 @@ export function parseDecision(text, name = '', { customAnswers = false } = {}) {
   const questionLines = body('Question');
   const optionLines = body('Options') ?? [];
   const answerLines = body('Answer');
+  const answerSection = sections.find((x) => x.heading === 'Answer');
+  const answerBreaks = answerSection ? lines.slice(answerSection.from, answerSection.to).map((l) => l.eol) : [];
   const order = sections.map((s) => s.heading).filter((h) => ['Question', 'Options', 'Answer'].includes(h));
   const shaped = order.join() === 'Question,Options,Answer';
   if (!shaped) problems.push('needs the sections ## Question, ## Options, ## Answer, each once and in that order');
@@ -347,7 +388,7 @@ export function parseDecision(text, name = '', { customAnswers = false } = {}) {
   if (twice) problems.push('an option letter is used twice');
   const recommendationLine = optionLines.find((l) => /^Recommendation: /.test(l));
   const recommendation = recommendationLine ? (/^Recommendation: ([A-Z]|none)\b/.exec(recommendationLine)?.[1] ?? null) : null;
-  const answer = parseAnswer(answerLines ?? []);
+  const answer = parseAnswer(answerLines ?? [], answerBreaks);
   let outcome = 'invalid';
   if (status === 'Open') {
     // Lines the format does not name may stand in an Open answer (section 3); a field there means it was answered.
@@ -379,8 +420,9 @@ export function parseDecision(text, name = '', { customAnswers = false } = {}) {
  */
 function ownLines(text) {
   if (typeof text !== 'string' || !text.trim()) refuse('Write the answer in your own words.');
-  const lines = text.split(/\r\n|\n|\r/);
-  if (!lines[0].trim() || !lines.at(-1).trim()) refuse('An answer in your own words cannot start or end with an empty line.');
+  const lines = linesOf(text);
+  if (/[\r\n]$/.test(text)) lines.push({ text: '', eol: '' });
+  if (!lines[0].text.trim() || !lines.at(-1).text.trim()) refuse('An answer in your own words cannot start or end with an empty line.');
   return lines;
 }
 
@@ -402,7 +444,8 @@ export function answerDecision(text, answer, { customAnswers = false } = {}) {
     if (!customAnswers) refuse('This backlog does not take answers in your own words. Pick one of the options.', { reason: 'no-custom-answers' });
     if (note) refuse('An answer in your own words takes no note: put what matters into the answer itself.');
     const lines = ownLines(own);
-    fields.push('Choice: Other', 'Own answer:', ...lines.map((l) => (l === '' ? '' : `    ${l}`)));
+    // One field holding every line, each with the break the person wrote: the words are stored exactly.
+    fields.push('Choice: Other', 'Own answer:', lines.map((l) => (l.text === '' ? '' : `    ${l.text}`) + l.eol).join(''));
   } else {
     if (!parsed.options.some((o) => o.letter === choice)) refuse(`"${choice}" is not one of this decision's options.`);
     if (own) refuse('Own words go with Choice Other.');
@@ -412,11 +455,6 @@ export function answerDecision(text, answer, { customAnswers = false } = {}) {
   if (note !== undefined && note !== null && note !== '') {
     if (typeof note !== 'string' || /[\r\n]/.test(note)) refuse('A note is one line.');
     fields.push(`Note: ${note}`);
-  }
-  // The repository's checker skips the person's own words for the em dash rule only where custom answers are declared.
-  const words = [own, note].filter((w) => typeof w === 'string').join('\n');
-  if (!customAnswers && EM_DASH.test(words)) {
-    refuse('This backlog\'s checker does not accept an em dash yet. Nothing was saved. Use another dash or a comma.', { reason: 'em-dash' });
   }
 
   const lines = linesOf(text);

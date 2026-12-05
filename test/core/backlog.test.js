@@ -90,7 +90,7 @@ test('next IDs and D-NN numbers count deleted ones and are never reused', () => 
 });
 
 test('own answers are stored and read back exactly: a lone B, several lines, a line that starts Decided:', () => {
-  for (const own of ['B', 'Keep the numbers, but show the date they were made.\nB is not enough: we also want a link.', 'Line one\n\n  indented two\nDecided: 2020-01-01 is when we said so\nNote: not a note\n# not a title', 'Words with \u2014 a dash, é and 中文']) {
+  for (const own of ['B', 'Keep the numbers, but show the date they were made.\nB is not enough: we also want a link.', 'Line one\n\n  indented two\nDecided: 2020-01-01 is when we said so\nNote: not a note\n# not a title', 'Words with \u2014 a dash, é and 中文', 'B\r\n\r\nDecided: not yet', 'one\r\ntwo\nthree']) {
     const text = answerDecision(decision(), { choice: 'Other', own, date: '2026-12-04' }, { customAnswers: true });
     const read = parseDecision(text, 'D-01.md');
     assert.equal(read.outcome, 'own', own);
@@ -100,16 +100,19 @@ test('own answers are stored and read back exactly: a lone B, several lines, a l
     assert.equal(read.answer.note, null);
     assert.equal(text.slice(0, text.indexOf('## Answer')), decision().slice(0, decision().indexOf('## Answer')).replace('Status: Open', 'Status: Decided'), 'only Status and the Answer body change');
   }
+  const crlf = answerDecision(decision().replace(/\n/g, '\r\n'), { choice: 'Other', own: 'one\ntwo', date: '2026-12-04' }, { customAnswers: true });
+  assert.equal(parseDecision(crlf, 'D-01.md').answer.own, 'one\ntwo', 'in a CRLF file too');
+  assert.throws(() => answerDecision(decision(), { choice: 'Other', own: 'B\r\n', date: '2026-12-04' }, { customAnswers: true }), BacklogRefused, 'a last blank line is refused');
   assert.throws(() => answerDecision(decision(), { choice: 'Other', own: 'B', date: '2026-12-04' }), (e) => e.fields.reason === 'no-custom-answers', 'not written without the declaration');
   assert.throws(() => answerDecision(decision(), { choice: 'Other', own: '\nB', date: '2026-12-04' }, { customAnswers: true }), BacklogRefused);
   assert.throws(() => answerDecision(decision(), { choice: 'Other', own: 'B', note: 'x', date: '2026-12-04' }, { customAnswers: true }), BacklogRefused);
 });
 
-test('a letter answer with a note, the em dash refused only where the checker does not skip own words', () => {
+test('a letter answer with a note, which keeps any punctuation, an em dash included, with or without custom answers', () => {
   const text = answerDecision(decision(), { choice: 'A', note: 'Update line must say how many entries changed.', date: '2026-12-04' });
   assert.match(text, /## Answer\n\nChoice: A\nDecided: 2026-12-04\nNote: Update line must say how many entries changed\.\n$/);
   assert.equal(parseDecision(text).outcome, 'option');
-  assert.throws(() => answerDecision(decision(), { choice: 'A', note: 'one \u2014 two', date: '2026-12-04' }), (e) => e.fields.reason === 'em-dash');
+  assert.equal(parseDecision(answerDecision(decision(), { choice: 'A', note: 'one \u2014 two', date: '2026-12-04' })).answer.note, 'one \u2014 two', 'section 3: a Note may keep any punctuation');
   assert.equal(parseDecision(answerDecision(decision(), { choice: 'A', note: 'one \u2014 two', date: '2026-12-04' }, { customAnswers: true })).answer.note, 'one \u2014 two');
   assert.throws(() => answerDecision(decision(), { choice: 'C', date: '2026-12-04' }), BacklogRefused);
   assert.throws(() => answerDecision(text, { choice: 'B', date: '2026-12-05' }), (e) => e.fields.reason === 'decided', 'a second answer is refused');
@@ -185,7 +188,9 @@ test('a malformed file is read only: never answered or patched, and never a Type
 test('a broken separator row, a link to another folder, a row with a "|" too many or a cell left out, two Status lines: read only', () => {
   const noSeparator = SHARED.replace('| --- | --- | --- | --- | --- | --- |\n', '');
   const otherFolder = SHARED.replace('[SS-042](work/SS-042/)', '[SS-042](work/SS-043/)');
-  for (const [what, text] of Object.entries({ noSeparator, otherFolder })) {
+  const plainId = SHARED.replace('[SS-042](work/SS-042/)', 'SS-042');
+  const noTitle = SHARED.replace('| Streak badge |', '|  |');
+  for (const [what, text] of Object.entries({ noSeparator, otherFolder, plainId, noTitle })) {
     assert.equal(parseBacklog(text).readOnly, true, what);
     assert.throws(() => patchStatus(text, 'SS-040', 'Needs decision', 'Queued'), (e) => e instanceof BacklogRefused && e.fields.reason === 'invalid', what);
   }
@@ -253,10 +258,6 @@ test('lines the format does not name in an Open answer are kept when it is answe
   assert.match(answered, /## Answer\n\n<!-- Lane answers this one -->\n\nChoice: B\nDecided: 2026-12-04\n$/);
   assert.equal(parseDecision(answered).outcome, 'option');
   assert.equal(parseDecision(decision('Choice: A\n').replace('Status: Decided', 'Status: Open')).outcome, 'invalid', 'an Open file with a Choice line is not open');
-});
-
-test('the em dash refusal says nothing was saved, without an em dash of its own', () => {
-  assert.throws(() => answerDecision(decision(), { choice: 'A', note: 'one \u2014 two', date: '2026-12-04' }), (e) => /Nothing was saved\. Use another dash or a comma\./.test(e.message) && !/\u2014/.test(e.message));
 });
 
 test('older inline "Decision needed:" lines are open questions with no options', () => {

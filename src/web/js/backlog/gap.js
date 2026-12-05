@@ -120,7 +120,7 @@ function newRoute(item, ctx) {
     button.classList.add('busy');
     try {
       registerGapApi();
-      const reply = await api.gaps.open(ctx.s.project.id, record.id, body);
+      const reply = await api.gaps.open(ctx.s.project.id, record.id, { ...body, base: ctx.s.feature?.revision });
       ctx.drafts.delete(stateKey);
       ctx.drafts.delete(holdKey);
       forget(ctx);

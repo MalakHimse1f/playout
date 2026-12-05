@@ -379,8 +379,14 @@ test('transactional acceptance: confirms/corrects with name, crash+retry yields 
   const settings = JSON.parse(fs.readFileSync(projJsonPath, 'utf8'));
   settings.repo = separateRepo;
   fs.writeFileSync(projJsonPath, JSON.stringify(settings, null, 2));
-  const expRepo = await post(server, `/api/projects/${p}/profile/export`, { mode: 'repo', includeAgentsSection: true });
+  const blindExport = await post(server, `/api/projects/${p}/profile/export`, { mode: 'repo', includeAgentsSection: true });
+  assert.equal(blindExport.status, 400, 'an export over the repository\'s profile names the one the person saw');
+  assert.equal(blindExport.json.reason, 'no-base');
+  const { repoRevision } = (await call(server, 'GET', `/api/projects/${p}/profile`)).json;
+  const expRepo = await post(server, `/api/projects/${p}/profile/export`, { mode: 'repo', includeAgentsSection: true, base: repoRevision });
   assert.equal(expRepo.status, 200, expRepo.text);
+  const again = await post(server, `/api/projects/${p}/profile/export`, { mode: 'repo', includeAgentsSection: true, base: repoRevision });
+  assert.equal(again.status, 409, 'the pointer changed since that read');
   assert.ok(fs.existsSync(path.join(separateRepo, '.playout', 'profile', 'current.json')));
   assert.ok(fs.existsSync(path.join(separateRepo, '.playout', 'profile', 'AGENTS-interface.md')));
 });

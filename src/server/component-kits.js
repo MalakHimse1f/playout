@@ -8,7 +8,7 @@ import { changedPlaybookParts, checkPartOwnership } from '../core/playbook-polic
 import { kitRegions, measureDeviceKit, measureKit, measureSurfaceKit, simulatePresetKit } from './kit-measure.js';
 import { HttpError } from './session.js';
 import { appendKitDecision, commitKitTrial, commitSettings, kitDecisions, prepareSettingsWrite, safeEvidence } from './settings-log.js';
-import { listFeatures, readJson, readRecord, readRevisedJson, recordRevision, saveRecord, writeCanonical } from './store.js';
+import { assertBase, listFeatures, readJson, readRecord, readRevisedJson, recordRevision, saveRecord, writeCanonical } from './store.js';
 import { sanitizer } from './migrate.js';
 
 const shipped = fileURLToPath(new URL('../../kits/components/', import.meta.url));
@@ -172,7 +172,7 @@ export function listKits(project, person) {
     }),
     features: person?.role === 'owner' ? listFeatures(project.dir).map(({ id, title }) => {
       const record = readRecord(project.dir, id);
-      return { id, title, trial: record.kitTrial, eligible: !record.handoff, invalidate: Object.keys(record.stage).length > 0 };
+      return { id, title, trial: record.kitTrial, eligible: !record.handoff, invalidate: Object.keys(record.stage).length > 0, revision: recordRevision(record) };
     }) : [],
   };
 }
@@ -277,8 +277,10 @@ export function reviewKit(project, id, digest, op, who, note) {
   return appendKitDecision(project.dir, { op, kit: id, digest, who, note });
 }
 
-export function trialKit(project, featureId, id, digest, { end, confirm, who }) {
+export function trialKit(project, featureId, id, digest, { end, confirm, who, base }) {
   const record = readRecord(project.dir, featureId);
+  // A trial clears the feature's stages: it is based on the record the person read, like every edit (section 6).
+  assertBase(base, recordRevision(record), { record, revision: recordRevision(record) });
   if (end) {
     if (record.kitTrial?.id !== id || record.kitTrial.digest !== digest) fail(409, 'That feature has no trial of this revision.');
   } else {
@@ -298,7 +300,7 @@ export function trialKit(project, featureId, id, digest, { end, confirm, who }) 
   commitKitTrial(project.dir, next, {
     ...who, op: end ? 'kit-trial-end' : 'kit-trial-start', args: { kit: { id, digest }, pin },
     before: { stage, facts, choices, slice, thin, prices, signoffs, extra, orders, layoutFor, kitWork, kitGround },
-  }, { base: recordRevision(record) });
+  }, { base });
   return next;
 }
 
@@ -509,6 +511,7 @@ export function listKitsByKind(project, kind, person) {
       pin: record.kitPins?.[kind] ?? null,
       hasDecisions: Boolean(record.stage?.decisions),
       invalidate: Object.keys(record.stage ?? {}).length > 0,
+      revision: recordRevision(record),
     };
   }) : [];
   return {
@@ -684,8 +687,8 @@ export function reviewKitByKind(project, kind, id, digest, op, who, note) {
   return appendKitDecision(project.dir, { op, kit: kindKey(kind, id), digest, who, note });
 }
 
-export function trialKitByKind(project, kind, featureId, id, digest, { end = false, confirm = false, who, selectedId } = {}) {
-  if (kind === 'components') return trialKit(project, featureId, id, digest, { end, confirm, who });
+export function trialKitByKind(project, kind, featureId, id, digest, { end = false, confirm = false, who, selectedId, base } = {}) {
+  if (kind === 'components') return trialKit(project, featureId, id, digest, { end, confirm, who, base });
   assertKind(kind);
   const value = typedRevision(project, kind, id);
   if (!value) fail(404, `There is no ${kind.slice(0, -1)} kit revision at "${id}".`);
@@ -699,6 +702,7 @@ export function trialKitByKind(project, kind, featureId, id, digest, { end = fal
   }
 
   const record = readRecord(project.dir, featureId);
+  assertBase(base, recordRevision(record), { record, revision: recordRevision(record) });
   if (record.handoff) fail(409, `A handed-off feature cannot change its ${kind.slice(0, -1)} kit.`);
   const activeTrial = record.kitTrials?.[kind];
   if (end) {
@@ -776,7 +780,7 @@ export function applyKitOverlay(project, kind, id, digest, person, { restore = f
     fail(409, 'Approve the exact team revision before using it for new slices.');
   }
 
-  const state = prepareSettingsWrite(project.dir, { base, requestId });
+  const state = prepareSettingsWrite(project.dir, { base, requestId, required: true });
   if (state.duplicate) return { project: project.settings, receipt: commitSettings(project.dir, state), replayed: true };
 
   const before = JSON.parse(state.files.get('playout.json'));
@@ -1052,6 +1056,7 @@ export function createKitsHttpPackage(pkgOpts = {}) {
             end: end === true,
             confirm: confirm === true,
             who: helpers.actor(person.name, person.seat),
+            base: body.base,
           });
           helpers.announce(dir, params.p, feature, person.name);
           return out;

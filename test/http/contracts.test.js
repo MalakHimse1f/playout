@@ -287,7 +287,7 @@ test('registered Wave 2 route/op/validator seams enforce owner vs visitor seats,
   assert.deepEqual(allKits.json.surfaces, [{ id: 'ios-widgets', name: 'iOS Widgets' }]);
 
   // 6. Registered op enforces requireBase (400 without base, 200 with current base).
-  const noBase = await post(server, `${base}/op`, { op: 'recordActual', args: ['r1', null, 4, 'days', '2026-12-05', 'Shipped'] });
+  const noBase = await call(server, 'POST', `${base}/op`, { body: { op: 'recordActual', args: ['r1', null, 4, 'days', '2026-12-05', 'Shipped'] }, noBase: true });
   assert.equal(noBase.status, 400);
   const currentFp = (await call(server, 'GET', base)).json.revision;
   const withBase = await post(server, `${base}/op`, { op: 'recordActual', args: ['r1', null, 4, 'days', '2026-12-05', 'Shipped'], base: currentFp });

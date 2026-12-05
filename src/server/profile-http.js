@@ -40,6 +40,7 @@ import {
   commitProfileRevision,
   dismissProposal,
   exportProfileToRepo,
+  repoProfileRevision,
   freshnessSummary,
   isValidDigest,
   isValidProposalId,
@@ -110,6 +111,7 @@ function safeProjection(dir, project, { rev = null, now = new Date(), forOwner =
   return {
     appName: project.name,
     hasRepo,
+    ...(forOwner && hasRepo && project.repoDir ? { repoRevision: repoProfileRevision(project.repoDir) } : {}),
     current: current ? {
       profile: current.profile,
       footingLine: profileFootingLine(current.profile),
@@ -730,7 +732,7 @@ export function createProfilePackage(options = {}) {
             return { digest: loaded.profile.digest, envelope: createPortableEnvelope(loaded.profile, { by: person.name, now: clock() }) };
           }
           if (mode === 'repo') {
-            return exportProfileToRepo(dir, project.repoDir, { rev, includeAgentsSection: Boolean(body?.includeAgentsSection) });
+            return exportProfileToRepo(dir, project.repoDir, { rev, includeAgentsSection: Boolean(body?.includeAgentsSection), base: body?.base });
           }
           throw helpers.bad('Export "mode" must be one of: envelope, agents, repo.');
         },
@@ -777,7 +779,7 @@ export function createProfilePackage(options = {}) {
         payload: { op: 'accept-profile', items, profileBaseDigest: input.profileBaseDigest ?? null, reason: input.reason ?? null },
         base: body?.base,
         current: currentFp,
-        requireBase: false,
+        requireBase: true,
       });
       if (check.duplicate) return check.response;
 

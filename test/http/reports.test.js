@@ -32,6 +32,9 @@ test('an agent in the repository reports a line while Playout is not running; a 
   assert.deepEqual([found.id, found.at.field, found.at.how, found.stale, found.outcome], ['from-codex', 'done', 'correct', false, null]);
 
   const before = R.specVersion(record);
+  const blind = await call(server, 'POST', `${base}/reports/from-codex`, { body: { action: 'reject', why: 'x' }, noBase: true });
+  assert.equal(blind.status, 400, 'a report action names the record it was based on');
+  assert.equal(blind.json.reason, 'no-base');
   const fixed = await post(server, `${base}/reports/from-codex`, { action: 'correct', field: 'done', before: line, after: 'The month shows each day it was done.', why: 'No screen showed the old line.', remember: true });
   assert.equal(fixed.status, 200, fixed.text);
   assert.equal(fixed.json.remembered, true);

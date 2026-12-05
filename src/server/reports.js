@@ -11,7 +11,7 @@ import { correctLine, openReport, parseReport, rejectReport, reportIsFor, report
 import { REPORT_FOLDER } from '../core/render.js';
 import { registerCliCommand, unregisterCliCommand } from './cli.js';
 import { registerHttpPackage, unregisterHttpPackage } from './http.js';
-import { recordRevision, withProjectLock, writeCanonical } from './store.js';
+import { assertBase, recordRevision, withProjectLock, writeCanonical } from './store.js';
 import { sanitizer } from './migrate.js';
 
 const MAX_FILES = 500;
@@ -102,6 +102,8 @@ function apply(req, helpers, run) {
   const { person, params, body } = req;
   const { dir, featureId, record } = context(req, helpers);
   if (body?.remember && person?.role !== 'owner') throw new helpers.HttpError(403, 'Only the person running Playout can add to the project\'s rules.');
+  // A report action or a correction changes the record: it names the revision it was based on (section 6).
+  assertBase(body?.base, recordRevision(record), { record, revision: recordRevision(record) });
   const who = helpers.actor(person.name, person.seat);
   let result;
   try {

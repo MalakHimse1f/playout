@@ -99,7 +99,9 @@ export const PROJECT_GITIGNORE = `# Written by Playout with your consent (docs/R
 !/features/*/out/wires/*.png
 *.tmp
 *.old
-.write.lock
+.*
+!/.gitignore
+!/.gitattributes
 `;
 
 /** Logs merge by keeping both sides' lines. */

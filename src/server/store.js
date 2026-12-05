@@ -8,7 +8,7 @@ import path from 'node:path';
 import { canReadCode } from '../core/discovery.js';
 import { labelOf, storedFolders } from '../core/folders.js';
 import { TEMPLATE_PATH } from '../core/validate.js';
-import { upgradeOwn } from '../core/record.js';
+import { recordShapeProblem, upgradeOwn } from '../core/record.js';
 import { commitSettings, historicalAllowance, prepareSettingsWrite, recoverSettings, settingsRevision } from './settings-log.js';
 import { shippedKit } from './component-kits.js';
 import { SETTINGS_VERSION, detachedFolders, joinFolders, migrateProject, moveLegacyInvites, sanitizer, splitFolders, writeLocalFolders } from './migrate.js';
@@ -24,6 +24,17 @@ const AUDIT_LOG = 'audit-log.jsonl';
 const MAX_REQUESTS = 200;
 
 export const STALE_MESSAGE = 'This changed. Review the latest version.';
+/** A write that names no revision: refused, so a newer file is never written over (section 6). */
+export const NO_BASE_MESSAGE = 'Send the revision you read as "base", so a newer file is never written over.';
+
+/**
+ * The precondition of an edit (section 6): `base` is the revision the client read. None is a 400 (reason `no-base`),
+ * another one a 409 (reason `stale`) with what is there now in `current`.
+ */
+export function assertBase(base, revision, current) {
+  if (typeof base !== 'string') throw Object.assign(new StoreError(400, NO_BASE_MESSAGE), { fields: { reason: 'no-base' } });
+  if (base !== revision) throw Object.assign(new StoreError(409, STALE_MESSAGE), { fields: { reason: 'stale', ...(current !== undefined ? { current } : {}) } });
+}
 
 export class StoreError extends Error {
   constructor(status, message) {
@@ -632,7 +643,13 @@ export function readRecord(dir, id) {
     throw new Error(`no feature "${id}" in ${path.resolve(dir)} (features: ${known})`);
   }
   const bytes = readBytes(file) ?? Buffer.alloc(0);
-  const record = withRevision(upgradeOwn(parseJson(file, bytes.toString('utf8').replace(/^\uFEFF/, ''))), bytes);
+  const parsed = parseJson(file, bytes.toString('utf8').replace(/^\uFEFF/, ''));
+  // A record of the wrong shape (an outside edit) is a conflict, read only, until it reads again (section 6).
+  const problem = recordShapeProblem(parsed);
+  if (problem) {
+    throw Object.assign(new StoreError(409, `features/${id}/record.json cannot be used: ${problem}. Fix the file; until then nothing is written to it.`), { fields: { reason: 'invalid', problem } });
+  }
+  const record = withRevision(upgradeOwn(parsed), bytes);
   if (record.handoff && !record.handoff.limit) {
     const value = historicalAllowance(dir, record.handoff.at);
     if (value) record.handoff.limit = { n: value.n ?? null, unit: value.unit };

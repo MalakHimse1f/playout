@@ -1095,7 +1095,7 @@ export function profileSection(ctx) {
               data: { k: 'pr-export-repo' },
               onclick: async () => {
                 try {
-                  const res = await api.profile.exportLocal(ctx.project().id, { mode: 'repo', rev: selectedRev, includeAgentsSection: true });
+                  const res = await api.profile.exportLocal(ctx.project().id, { mode: 'repo', rev: selectedRev, includeAgentsSection: true, base: data.repoRevision });
                   toast(`Exported ${res.written.length} files into repository .playout/profile/.`);
                 } catch (problem) { toast(problem.message, { quiet: true }); }
               },

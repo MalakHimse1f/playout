@@ -262,6 +262,7 @@ function trackJob(job, data, settings, record = state.feature?.record) {
 // and a page opened on an older build of the app takes up the newer one.
 let stream = null;     // { key, stop }
 const timers = {};     // what → the timer gathering events that arrive together
+const heardAt = {};    // what → when the first of those events was heard
 const lastReply = {};  // what → the text of the reply last applied, so an unchanged one paints nothing
 let featureRequest = 0;
 let featureResponse = 0;
@@ -301,11 +302,17 @@ async function showSavedRecord(scope, { record, fingerprint, revision, replayed 
 /** Fetches `what` again ('feature', 'project' or 'projects') and applies it when calm. `by` is who changed it. */
 function liveRefresh(what, by) {
   clearTimeout(timers[what]);
-  timers[what] = setTimeout(() => whenCalm(what, () => {
-    if (what === 'feature') actions.refreshFeature({ live: true, by });
-    else if (what === 'project' && state.project) actions.openProject(state.project.id, { quiet: true, live: true, by });
-    else if (what === 'projects') actions.loadProjects({ live: true });
-  }), 120);
+  heardAt[what] ??= Date.now();
+  timers[what] = setTimeout(() => {
+    const since = heardAt[what];
+    delete heardAt[what];
+    // A feature is read at once: only its reply waits for calm, counted from when the change was heard.
+    if (what === 'feature') actions.refreshFeature({ live: true, by, since });
+    else whenCalm(what, () => {
+      if (what === 'project' && state.project) actions.openProject(state.project.id, { quiet: true, live: true, by });
+      else if (what === 'projects') actions.loadProjects({ live: true });
+    }, since);
+  }, 120);
 }
 
 /** Whether a reply differs from the one last applied for `what`, and remembers it. */
@@ -530,7 +537,7 @@ export const actions = {
    * Reads the open feature again. `live`: a change made elsewhere (by `by`): applied keeping the person's place, with
    * a short note, and only when something changed.
    */
-  async refreshFeature({ live = false, by } = {}) {
+  async refreshFeature({ live = false, by, since } = {}) {
     const scope = observedFeature();
     const { project: p, feature: f } = scope;
     if (!p || !f) return;
@@ -551,7 +558,7 @@ export const actions = {
         set((s) => ({ feature: { ...s.feature, record: reply.record, fingerprint, revision: reply.revision, log: reply.log ?? s.feature.log, files: reply.files ?? s.feature.files, prototypeRevision: reply.prototypeRevision, componentKit: reply.componentKit, deviceKits: reply.deviceKits, surfaceKits: reply.surfaceKits, layoutComponents: reply.layoutComponents, kitProblem: reply.kitProblem }, view: derive(reply.record, { ...settingsOf(s), layoutComponents: reply.layoutComponents, surfaceKits: reply.surfaceKits }) }));
         if (live && fromElsewhere(by)) updatedNote(by);
       };
-      if (live) whenCalm(`feature-reply:${p}/${f}`, () => keepPlace(apply));
+      if (live) whenCalm(`feature-reply:${p}/${f}`, () => keepPlace(apply), since);
       else apply();
       problemNote(null);
     } catch (error) {

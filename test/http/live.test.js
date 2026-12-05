@@ -71,12 +71,17 @@ test('a change the server made itself is told once, not again by the watcher', a
   const { server, p, f, base } = await world(t, { ready: true, deps: { packages } });
   const stream = listen(t, server, `?project=${p}&feature=${f}`);
   await stream.opened;
-  await wait(400);
+  // The setup's own writes may reach the watcher late on a busy Mac (file events are delivered in batches): wait
+  // until nothing more comes, and count only what follows the change.
+  let seen;
+  do { seen = stream.events.length; await wait(600); } while (stream.events.length !== seen);
+  const records = () => stream.events.filter((e) => e.event === 'record').length;
+  const before = records();
   const reply = await call(server, 'POST', `${base}/op`, { body: { op: 'comment', args: [{ on: { kind: 'decision', ref: 'missed' }, kind: 'scope', text: 'x' }] } });
   assert.equal(reply.status, 200, reply.text);
-  await stream.until((events) => events.find((e) => e.event === 'record'), 'the record event');
+  await stream.until(() => records() > before, 'the record event');
   await wait(900);
-  assert.equal(stream.events.filter((e) => e.event === 'record').length, 1);
+  assert.equal(records() - before, 1);
 });
 
 test('while a job runs, its own record writes wait for its end, and an outside edit of record.json is told at once', async (t) => {

@@ -31,7 +31,7 @@ import {
   validatePortableBundle,
 } from '../core/playbook-policy.js';
 import { TEMPLATE_PATH } from '../core/validate.js';
-import { listFeatures, readJson, readProject, readRecord, readRevisedJson, readText, recordRevision, saveRecord, slugify, withProjectLock, writeCanonical, writeJson } from './store.js';
+import { assertBase, listFeatures, readJson, readProject, readRecord, readRevisedJson, readText, recordRevision, saveRecord, slugify, withProjectLock, writeCanonical, writeJson } from './store.js';
 import { sanitizer } from './migrate.js';
 
 const PROPOSALS_FILE = 'playbook-proposals.json';
@@ -93,7 +93,7 @@ function sanitizedRolesView(data) {
   const invites = (data.invites ?? []).map(({ id, role, label, createdBy, at, claimedBy, claimedAt }) => ({
     id, role, label, createdBy, at, claimed: Boolean(claimedBy), ...(claimedAt ? { claimedAt } : {}),
   }));
-  return { roles, invites };
+  return { roles, invites, revision: data.base ?? 'none' };
 }
 
 // ---------- bounded playbook proposals & part approvals ----------
@@ -470,6 +470,8 @@ export function createPlaybookPackage() {
           const changes = buildSettingsChanges(project.settings, proposedSettings, templates, dir);
 
           let proposal = null;
+          // A proposal is based on the settings the person read (section 6).
+          if (body.createProposal === true) assertBase(body.base, project.revision);
           if (body.createProposal === true) {
             const proposals = readPlaybookProposals(dir);
             const now = new Date().toISOString();
@@ -554,6 +556,7 @@ export function createPlaybookPackage() {
             payload: { op: 'createProposal', body },
             base: body.base,
             current: project.revision,
+            requireBase: true,
           });
           if (check.duplicate) return check.response;
 
@@ -640,8 +643,9 @@ export function createPlaybookPackage() {
             scope: 'project',
             requestId: body.requestId,
             payload: { op: 'approveProposal', id: proposal.id, outcome: body.outcome ?? 'approve', part: body.part ?? 'all', reason: body.reason ?? '' },
-            base: body.base,
+            base: body.base ?? body.proposalDigest, // the proposal as the person read it
             current: proposal.digest,
+            requireBase: true,
           });
           if (check.duplicate) return check.response;
 
@@ -724,7 +728,7 @@ export function createPlaybookPackage() {
           const proposal = proposals.find((p) => p.id === params.id);
           if (!proposal) throw helpers.missing(`There is no playbook proposal "${params.id}".`);
 
-          const state = helpers.prepareSettingsWrite(dir, { base: body.base ?? proposal.baseRevision, requestId: body.requestId });
+          const state = helpers.prepareSettingsWrite(dir, { base: body.base, requestId: body.requestId, required: true });
           if (state.duplicate) {
             const receipt = helpers.commitSettings(dir, state);
             return { project: helpers.projectOf(dir), receipt, replayed: true };
@@ -824,6 +828,7 @@ export function createPlaybookPackage() {
             throw helpers.bad('Provide a stable joined identity (owner:... or visitor:...) rather than a free-form name.');
           }
           const data = readPlaybookRoles(dir);
+          assertBase(body.base, data.base ?? 'none');
           const current = Array.isArray(data.roles[role]) ? data.roles[role] : [];
           if (body.remove === true) {
             data.roles[role] = current.filter((e) => e.identity !== identity);

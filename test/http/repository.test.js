@@ -34,7 +34,7 @@ const backlogFiles = {
   'BACKLOG.md': BACKLOG,
   'work/SS-040/item.md': '# SS-040: Coach charts\n\nEnhancement\n',
   'work/SS-040/decisions/D-01.md': OPEN('Which chart first'),
-  'work/SS-042/item.md': '# SS-042: Streak badge\n\nBug\n',
+  'work/SS-042/item.md': '# SS-042: Streak badge\n\nBug\n\n## Current behavior\n\nStreaks break.\n\n## Desired behavior\n\nThey reset at midnight.\n\n## Definition of done\n\nA streak survives midnight.\n',
 };
 
 const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'init.defaultBranch=main', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
@@ -246,4 +246,37 @@ test('a settings file is read with its revision, the SHA-256 of its bytes, and a
   assert.equal(saved.status, 200, saved.text);
   assert.equal(fs.readFileSync(file, 'utf8'), 'Mine.\n');
   assert.equal(saved.json.revisions['PROJECT.md'], sha('Mine.\n'));
+});
+
+test('a feature edit with no revision is refused and leaves an outside edit; a comment, which overwrites nothing, needs none', async (t) => {
+  const { server, p, f, dir, base } = await world(t, { ready: true });
+  const file = path.join(dir, '.playout', 'features', f, 'record.json');
+  const record = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const [decision] = Object.keys(record.choices);
+  const option = record.stage.decisions.decisions.find((d) => d.id === decision).options.find((o) => o.id !== record.choices[decision].option).id;
+  fs.writeFileSync(file, `${JSON.stringify({ ...record, brief: { ...record.brief, text: 'Edited outside.' } }, null, 2)}\n`);
+  const outside = fs.readFileSync(file, 'utf8');
+  const blind = await call(server, 'POST', `${base}/op`, { body: { op: 'choose', args: [decision, option] }, noBase: true });
+  assert.equal(blind.status, 400, blind.text);
+  assert.equal(blind.json.reason, 'no-base');
+  assert.equal(fs.readFileSync(file, 'utf8'), outside, 'the outside edit stays');
+  const comment = await call(server, 'POST', `${base}/op`, { body: { op: 'comment', args: [{ on: { kind: 'decision', ref: decision }, kind: 'scope', text: 'A thought.' }] }, noBase: true });
+  assert.equal(comment.status, 200, comment.text);
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).brief.text, 'Edited outside.');
+});
+
+test('a record of the wrong shape (choices as a list) reads as a conflict with its problem, and every write to it is refused', async (t) => {
+  const { server, f, dir, base } = await world(t, { ready: true });
+  const file = path.join(dir, '.playout', 'features', f, 'record.json');
+  const fine = (await call(server, 'GET', base)).json.revision;
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/"choices": \{[\s\S]*?\n  \},\n/, '"choices": [],\n'));
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).choices, []);
+  const outside = fs.readFileSync(file, 'utf8');
+  const read = await call(server, 'GET', base);
+  assert.equal(read.status, 409, read.json?.error);
+  assert.equal(read.json.reason, 'invalid');
+  assert.match(read.json.error, /choices/);
+  const write = await call(server, 'POST', `${base}/op`, { body: { op: 'setTargets', args: [['iphone']], base: fine } });
+  assert.equal(write.status, 409, write.json?.error);
+  assert.equal(fs.readFileSync(file, 'utf8'), outside, 'nothing written');
 });

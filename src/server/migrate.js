@@ -53,8 +53,11 @@ export function writeLocalFolders(root, folders, checks) {
 // token, a key, a password). It runs on this Mac only, so it is kept, as written, in the local-only local.json and
 // never in the shared playout.json (section 5: absolute paths are removed before a canonical file is written).
 const secretIn = (text) => TOKENS.some(([pattern, to]) => text.replace(pattern, to) !== text);
+const ABSOLUTE = /(?:^|[\s"'=:(<>|;&])(?:\/(?!\/|dev\/)[^\s/"'`]|[A-Za-z]:[\\/])/u;
+// A home folder however a shell spells it: ~ or ~name as a path start, $HOME, ${HOME}, %USERPROFILE%, %HOMEPATH%.
+const HOME = /(?:^|[\s"'=:(<>|;&])~[\w.-]*(?=$|[\s/\\"';&|)])|\$HOME\b|\$\{HOME\}|%(?:USERPROFILE|HOMEPATH|HOMEDRIVE)%/i;
 const machinePath = (root, folders = []) => (command) => typeof command === 'string'
-  && (/(?:^|[\s"'=:(<>|;&])(?:\/(?!\/|dev\/)[\w.~-]|[A-Za-z]:[\\/])/.test(command) || command.includes(root) || command.includes(os.homedir())
+  && (ABSOLUTE.test(command) || HOME.test(command) || command.includes(root) || command.includes(os.homedir())
     || folders.some((full) => full !== path.parse(full).root && command.includes(full)) || secretIn(command));
 
 /**
@@ -195,7 +198,7 @@ export const isCredentialKey = (key) => CREDENTIAL_KEY.test(key);
 // machines have there (section 5); "GET /api/items" in a server's output is not one.
 const ROOTS = new Set(['Applications', 'Library', 'System', 'Users', 'Volumes', 'bin', 'cores', 'dev', 'etc', 'home', 'mnt', 'nix', 'opt', 'private', 'root', 'sbin', 'srv', 'tmp', 'usr', 'var']);
 const hostRoot = (name) => ROOTS.has(name) || fs.existsSync(path.join(path.parse(process.cwd()).root, name));
-const HOST_PATH = /(^|[\s"'`=:(,[{<])(\/([\w.@+-]+)(?:\/[\w.@+~-]*)+|[A-Za-z]:\\(?:[\w.@+-]+\\?)+)/g;
+const HOST_PATH = /(^|[\s"'`=:(,[{<])(\/([\p{L}\p{N}_.@+-]+)(?:\/[\p{L}\p{N}_.@+~-]*)+|[A-Za-z]:\\(?:[\p{L}\p{N}_.@+-]+\\?)+)/gu;
 const hostPaths = (text) => text.replace(HOST_PATH, (all, before, full, first) => (
   full.includes('\\') || hostRoot(first) ? `${before}[path]/${lastName(full)}` : all));
 
@@ -312,11 +315,32 @@ function settingsLogCleaner(clean) {
  * Text of playout.json with only what the move needs changed: "v" (set where it is, or put first in the object with
  * the indent of the line after it), and folder paths. A byte order mark is kept. Verified by parsing.
  */
+/** Where the value of a top-level `key` of JSON text is: { start, end }, or null. Nested keys of that name are skipped. */
+function topLevelValue(text, key) {
+  let depth = 0;
+  const token = /"(?:[^"\\]|\\.)*"|[{}[\]]/g;
+  let m;
+  while ((m = token.exec(text))) {
+    const t = m[0];
+    if (t === '{' || t === '[') depth++;
+    else if (t === '}' || t === ']') depth--;
+    else if (depth === 1 && JSON.parse(t) === key) {
+      const value = /^\s*:\s*(-?[\d.eE+-]+|true|false|null|"(?:[^"\\]|\\.)*")/.exec(text.slice(token.lastIndex));
+      if (value) {
+        const start = token.lastIndex + value[0].length - value[1].length;
+        return { start, end: start + value[1].length };
+      }
+    }
+  }
+  return null;
+}
+
 function movedSettingsText(raw, before, after) {
   const bom = raw.startsWith('\uFEFF') ? '\uFEFF' : '';
   const text = raw.slice(bom.length);
-  let out = /"v"\s*:/.test(text)
-    ? text.replace(/("v"\s*:\s*)1(?=\s*[,}])/, `$1${SETTINGS_VERSION}`)
+  const at = topLevelValue(text, 'v');
+  let out = at
+    ? text.slice(0, at.start) + String(SETTINGS_VERSION) + text.slice(at.end)
     : text.replace(/^(\s*\{)(\s*)(?=")/, (_, open, space) => `${open}${space}"v": ${SETTINGS_VERSION},${space}`);
   const was = storedFolders(before);
   const now = Array.isArray(after.folders) ? after.folders : null;
@@ -355,9 +379,16 @@ export function portableLines(text, clean) {
  */
 function replaceAll(changes) {
   for (const { file, text, json } of changes) if (json && !parses(text)) throw new Error(`${file} would not read back as JSON`);
+  const bytes = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null);
+  // What the move read of each file: a file changed since (an edit made while the move writes others) is not written.
+  // ponytail: a file without `before` is read here, right after its new text was made, inside the lock.
+  const seen = changes.map((c) => (c.before !== undefined ? c.before : bytes(c.file)));
   const done = [];
   try {
-    for (const { file, text } of changes) {
+    for (const [i, { file, text }] of changes.entries()) {
+      if (bytes(file) !== seen[i]) {
+        throw Object.assign(new Error(`${path.basename(file)} changed while the project was being moved, so it was not moved.`), { conflicts: [file] });
+      }
       done.push({ file, text, old: fs.existsSync(file) ? fs.readFileSync(file) : null });
       writeFileAtomic(file, text);
       if (fs.readFileSync(file, 'utf8') !== text) throw new Error(`${file} did not read back as written`);
@@ -373,7 +404,7 @@ function replaceAll(changes) {
       else if (!now.equals(old)) writeFileAtomic(file, old);
     }
     if (conflicts.length) {
-      error.conflicts = conflicts;
+      error.conflicts = [...(error.conflicts ?? []), ...conflicts];
       error.message += ` Left as edited since the move wrote them: ${conflicts.map((file) => path.basename(file)).join(', ')}.`;
     }
     throw error;

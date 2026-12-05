@@ -10,7 +10,7 @@ import { kitRegions, measureKit } from '../../src/server/kit-measure.js';
 import { findBrowser } from '../../src/server/raster.js';
 import { buildPrompt } from '../../src/server/prompt.js';
 import { exportOutputs, runPipeline } from '../../src/server/pipeline.js';
-import { addProject, readProject, readRecord, writeProjectFile } from '../../src/server/store.js';
+import { addProject, readProject, readRecord, recordRevision, writeProjectFile } from '../../src/server/store.js';
 import { makeFeature, outputs, readOut, tempDir } from '../server/helpers.js';
 import { call, finished, ground, join, layout, serve, VISITOR_ADDRESS } from './helpers.test.js';
 
@@ -188,7 +188,9 @@ test('trial geometry and attribution reach layout sheets and exports, and ending
   const kitId = storeRevision(project, revision);
   const { digest } = await readKitRevision(project, kitId, { browserCheck: passing });
   const who = { at: '2026-12-03T17:00:00Z', by: 'Lane', seat: 'engineering' };
-  trialKit(project, id, kitId, digest, { who });
+  const rev = () => recordRevision(readRecord(dir, id));
+  assert.throws(() => trialKit(project, id, kitId, digest, { who }), (e) => e.status === 400 && e.fields.reason === 'no-base', 'a trial names the record it was based on');
+  trialKit(project, id, kitId, digest, { who, base: rev() });
 
   const ctx = open({ deps: { ...deps, sheets: {
     ...sheets,
@@ -212,8 +214,8 @@ test('trial geometry and attribution reach layout sheets and exports, and ending
   const savedExport = readOut(ctx, 'out/record.json');
   const savedSpec = readOut(ctx, 'out/spec.md');
   assert.equal(readRecord(dir, id).stage.ground.catalog.find((part) => part.node === 'button').built_with, 'Atlas.Action');
-  assert.throws(() => trialKit(readProject(dir), id, kitId, digest, { who, end: true }), /Confirm regeneration/);
-  trialKit(readProject(dir), id, kitId, digest, { who, end: true, confirm: true });
+  assert.throws(() => trialKit(readProject(dir), id, kitId, digest, { who, end: true, base: rev() }), /Confirm regeneration/);
+  trialKit(readProject(dir), id, kitId, digest, { who, end: true, confirm: true, base: rev() });
   const restored = open();
   assert.equal(restored.record.kitPin.id, 'swiftui');
   assert.deepEqual(restored.record.stage, {});

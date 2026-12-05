@@ -20,8 +20,31 @@ export async function call(server, method, path, options = {}) {
     const read = await send(server, 'GET', `/api/projects/${write[1]}`, { remote: options.remote, cookie: options.cookie });
     if (read.json?.revision) options = { ...options, body: { ...body, base: read.json.revision } };
   }
+  // A feature edit names the revision it was based on (section 6): a test that does not say otherwise edits the one
+  // on disk now. Comments and replies overwrite nothing and go without one.
+  const op = OP_WRITE.exec(path);
+  if (op && method === 'POST' && !noBase && body && typeof body === 'object' && !('base' in body) && !['comment', 'reply'].includes(body.op)) {
+    const read = await send(server, 'GET', op[1], { remote: options.remote, cookie: options.cookie });
+    if (read.json?.revision) options = { ...options, body: { ...body, base: read.json.revision } };
+  }
+  // A kit trial on a feature is based on the feature's revision too.
+  const trial = TRIAL.exec(path);
+  if (trial && method === 'POST' && !noBase && body && typeof body.feature === 'string' && !('base' in body)) {
+    const read = await send(server, 'GET', `${trial[1]}/features/${body.feature}`, { remote: options.remote, cookie: options.cookie });
+    if (read.json?.revision) options = { ...options, body: { ...body, base: read.json.revision } };
+  }
+  // A playbook proposal, its apply and a role change name the revision they were based on.
+  const playbook = PLAYBOOK_WRITE.exec(path);
+  if (playbook && method === 'POST' && !noBase && body && typeof body === 'object' && !('base' in body)) {
+    const url = playbook[2] === 'roles' ? `${playbook[1]}/playbook/roles` : playbook[1];
+    const read = await send(server, 'GET', url, { remote: options.remote, cookie: options.cookie });
+    if (read.json?.revision) options = { ...options, body: { ...body, base: read.json.revision } };
+  }
   return send(server, method, path, options);
 }
+const PLAYBOOK_WRITE = /^(\/api\/projects\/[^/]+)\/playbook\/(import|proposals|proposals\/[^/]+\/apply|roles)$/;
+const TRIAL = /^(\/api\/projects\/[^/]+)\/kits\/.+\/trial$/;
+const OP_WRITE = /^(\/api\/projects\/[^/]+\/features\/[^/]+)\/(?:op|reports\/[^/]+|corrections|gaps)$/;
 
 function send(server, method, path, { body, raw, headers = {}, remote, cookie } = {}) {
   const { port } = server;

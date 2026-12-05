@@ -6,7 +6,7 @@ import { isDeepStrictEqual as equal } from 'node:util';
 import { TEMPLATE_PATH } from '../core/validate.js';
 import { formatSize } from '../core/record.js';
 import { prepareKitChange } from './component-kits.js';
-import { STALE_MESSAGE, assertRecordRevision, assertWritten, readJson, readText, recoveryFiles, withProjectLock, writeFileAtomic, writeJson } from './store.js';
+import { NO_BASE_MESSAGE, STALE_MESSAGE, assertRecordRevision, assertWritten, readJson, readText, recoveryFiles, withProjectLock, writeFileAtomic, writeJson } from './store.js';
 import { isCredentialKey, localChecks, localFolders, sanitizer, splitFolders, writeLocalFolders } from './migrate.js';
 
 const SETTINGS = 'playout.json';
@@ -167,10 +167,27 @@ function recoverOne(dir, staged, afterFiles) {
   if (!txn) return; // another process finished it first
   const state = txn.event ? journal(dir) : null;
   if (!state?.events.some((event) => event.id === txn.event.id)) {
-    for (const [file, text] of txn.files) {
-      const dest = target(dir, file);
-      if (text === null) fs.rmSync(dest, { force: true });
-      else writeFileAtomic(dest, text);
+    const done = [];
+    try {
+      for (const [file, text] of txn.files) {
+        const dest = target(dir, file);
+        done.push({ dest, text, old: fs.existsSync(dest) ? fs.readFileSync(dest) : null });
+        if (text === null) fs.rmSync(dest, { force: true });
+        else writeFileAtomic(dest, text);
+      }
+    } catch (error) {
+      // Another writer wrote right after a rename: the save is refused, the newer file stays, and the refused draft
+      // stays a draft in the client. What this save already wrote, and still holds its bytes, goes back, and the
+      // staged save is dropped, so no later read writes it.
+      if (error.fields?.reason !== 'changed-while-saving') throw error;
+      for (const { dest, text, old } of done.reverse()) {
+        const now = fs.existsSync(dest) ? fs.readFileSync(dest, 'utf8') : null;
+        if (now !== text) continue;
+        if (old === null) fs.rmSync(dest, { force: true });
+        else writeFileAtomic(dest, old);
+      }
+      fs.rmSync(staged, { force: true });
+      throw error;
     }
     afterFiles?.();
     // A transaction that rewrites the log itself (the version 2 move) appends to the log as it now is.
@@ -339,7 +356,7 @@ export function prepareSettingsWrite(dir, { base, requestId, file, required = fa
   if (requestId !== undefined && (typeof requestId !== 'string' || !/^[\w-]{1,120}$/.test(requestId))) fail(400, 'Give the save a valid request ID.');
   const duplicate = requestId && state.events.find((event) => event.requestId === requestId);
   if (duplicate) return { ...state, requestId, duplicate };
-  if (required && base === undefined) fail(400, 'Send the revision you read as "base", so a newer file is never written over.', { reason: 'no-base' });
+  if (required && base === undefined) fail(400, NO_BASE_MESSAGE, { reason: 'no-base' });
   if (file && typeof base === 'string' && SHA256.test(base)) {
     const fileBase = [file, base];
     staleFile(state, fileBase);

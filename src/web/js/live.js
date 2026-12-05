@@ -2,7 +2,7 @@
 // middle of something; it keeps scroll, focus and the caret, and a short note says what happened.
 // The standard is in docs/ARCHITECTURE.md, "Live by default".
 //
-//   whenCalm(key, fn)        runs fn now, or as soon as the person is not typing, pressing, selecting or in a dialog.
+//   whenCalm(key, fn, since) runs fn now, or as soon as the person is not typing, pressing, selecting or in a dialog.
 //                            A later fn with the same key replaces a waiting one.
 //   keepPlace(fn)            runs fn (a repaint) and puts scroll positions and focus back where they were
 //   updatedNote(by)          the short note after a change from elsewhere
@@ -226,9 +226,12 @@ function attempt() {
   }
 }
 
-/** Runs `fn` now, or as soon as the person is not in the middle of something. */
-export function whenCalm(key, fn) {
-  if (!waiting.size) waitingSince = Date.now();
+/**
+ * Runs `fn` now, or as soon as the person is not in the middle of something. `since`: when the change was heard, so
+ * a read in between does not lengthen a dialog's two seconds.
+ */
+export function whenCalm(key, fn, since = Date.now()) {
+  waitingSince = waiting.size ? Math.min(waitingSince, since) : since;
   waiting.set(key, fn);
   attempt();
 }
