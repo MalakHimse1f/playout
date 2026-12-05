@@ -389,7 +389,7 @@ export function orderPane(item, model, ctx) {
     lastBuild(item, ctx),
     historySection(item, ctx, 8),
     orderFile(item, ctx),
-    h('div.sec-act',
+    h('div.sec-act.bl-detail',
       item.stored === 'done'
         ? primary('Review the build', ctx.review, gate.review)
         : primary(set.added.length && !why ? `Build with ${set.added.length} it waits for` : 'Build this order', () => ctx.build(set.orders.map((x) => x.id), set), gate.build || why),
@@ -435,7 +435,7 @@ export function scenarioPane(model, key, ctx) {
       const v = model.verdicts.verdicts ? model.verdicts.items.find((x) => x.id === s.id) : null;
       return v ? sec(2, h('h4', 'Against the spec'), verdictRow(v, ctx.verdicts, { title: false })) : null;
     })(),
-    h('div.sec-act',
+    h('div.sec-act.bl-detail',
       h('button.btn.wide', { type: 'button', data: { copy: '1' }, title: 'For any coding agent: what it is and where it stands', onclick: () => ctx.copy({ scenario: s.id, ...(later ? { later: true } : {}) }, 'the scenario') }, 'Copy', h('kbd', '⏎')),
       h('button.btn.wide', { type: 'button', onclick: () => ctx.go(later ? 'scope' : 'spec') }, later ? 'Open Scope' : 'Open the spec'),
       h('button.btn.wide.quiet', { type: 'button', onclick: ctx.close }, 'Close')),
