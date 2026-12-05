@@ -32,10 +32,9 @@ Open work on the Playout web app.
 | [PL-052](work/PL-052/) | Decide on a phone | UI refactor | Open |
 | [PL-053](work/PL-053/) | Layout on a phone | UI refactor | Open |
 | [PL-055](work/PL-055/) | Use Playout from an iPhone at home, away and offline | Enhancement | Open |
-| [PL-083](work/PL-083/) | Other folders' checks only run when Playout runs them | Bug | In progress |
 | [PL-084](work/PL-084/) | Some outside reports are never shown | Bug | In progress |
 | [PL-085](work/PL-085/) | Report and update files are never cleared | Bug | Open |
-| [PL-086](work/PL-086/) | Outside agents' orders miss the accepted visual direction | Bug | Open |
+| [PL-086](work/PL-086/) | Outside agents' orders miss the accepted visual direction | Bug | In progress |
 | [PL-087](work/PL-087/) | Proposing new directions drops the accepted one without asking | Bug | Open |
 | [PL-088](work/PL-088/) | History shows raw names for visual direction runs | Bug | Open |
 | [PL-089](work/PL-089/) | Visual direction checks don't match their guidance | Bug | Open |
