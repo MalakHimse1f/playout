@@ -33,6 +33,7 @@ import { machineFolders, visitorJson } from './mask.js';
 import { conceptOf } from '../core/concept.js';
 import { PREVIOUS_PROTOTYPE_FILE, PROTOTYPE_CSP, PROTOTYPE_FILE, prototypeRevision } from './prototype.js';
 import { readAutopilot, runAutopilot } from './autopilot.js';
+import { proposeBacklog, writeBacklog } from './concept-backlog.js';
 import { changeConcept, planChange, undoChange } from './concept-change.js';
 import { autopilotProblem } from '../core/autopilot.js';
 import { createFeature, exportOutputs, priceOwnFirst, rebuildOutputs, runPipeline, stagesBetween } from './pipeline.js';
@@ -1716,6 +1717,26 @@ function createApp({ share, deps }) {
       return undone;
     },
 
+    /** Make a backlog (PL-187): one agent run proposes backlog items from concept n's spec. Nothing is written yet. */
+    conceptBacklog(request) {
+      const { dir, f, record } = about(request);
+      if (!conceptOf(record)) throw conflict('Only a concept has a spec to make a backlog from.');
+      const plan = planChange(dir, f, request.params.n, '', null);
+      if (!plan) throw missing('There is no such concept.');
+      return featureJob(request, 'backlog', 'backlog', (ctx) => proposeBacklog(ctx, { n: plan.n }), { stage: 'backlog', n: plan.n });
+    },
+
+    /** Writes the items picked from a finished proposal (`job`, `picked`: their indexes) into the project's backlog. */
+    writeConceptBacklog(request) {
+      const { params, body } = request;
+      const { dir, f } = about(request);
+      const job = jobs.get(body?.job);
+      const proposal = job?.kind === 'backlog' && job.state === 'done' && job.project === params.p && job.feature === f && job.request?.n === Number(params.n) ? job.result : null;
+      if (!proposal) throw missing('That proposal is gone. Press Make a backlog again.');
+      if (!Array.isArray(body.picked) || !body.picked.every((i) => Number.isInteger(i))) throw bad('Send "picked": the indexes of the proposed items to write.');
+      return writeBacklog(dir, f, proposal, [...new Set(body.picked)]);
+    },
+
     /** Visual directions for a new or early app, from one to three named design approaches. */
     visual(request) {
       const { record } = about(request);
@@ -2019,6 +2040,8 @@ function createApp({ share, deps }) {
     ['POST', `${feature}/autopilot`, 'run', 'autopilot'],
     ['POST', `${feature}/concepts/:n/change`, 'run', 'changeConcept'],
     ['POST', `${feature}/concepts/:n/undo`, 'run', 'undoConceptChange'],
+    ['POST', `${feature}/concepts/:n/backlog`, 'run', 'conceptBacklog'],
+    ['POST', `${feature}/concepts/:n/backlog/write`, 'run', 'writeConceptBacklog'],
     ['POST', `${feature}/build`, 'build', 'build'],
     ['GET', `${feature}/build/repo`, 'read', 'buildRepo'],
     ['GET', `${feature}/build/work-tree`, 'read', 'workTree'],

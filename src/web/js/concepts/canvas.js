@@ -20,6 +20,7 @@ import { actions, getState, select } from '../state.js';
 import { canvasZoom } from '../zoom.js';
 import { clear, dialog, h, reducedMotion, toast } from '../ui.js';
 import { SCREEN_SANDBOX, showTabs, specFor, swatches, tabLabel } from './model.js';
+import { backlogButton } from './backlog.js'; // PL-187
 
 const enc = encodeURIComponent;
 export const conceptsPath = (projectId, featureId) => `/p/${enc(projectId)}/f/${enc(featureId)}/concepts`;
@@ -242,6 +243,7 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
     clear(links,
       data.research ? h('button.lk', { type: 'button', onclick: () => dialog({ title: 'Research', wide: true, cls: 'cx-doc', body: h('div.cx-md', markdown(data.research)) }) }, 'Research') : null,
       data.assumptions.length ? h('button.lk', { type: 'button', onclick: () => dialog({ title: 'Answered for you', sub: 'What autopilot decided on its own, and why.', cls: 'cx-doc', body: h('ol.cx-answers', data.assumptions.map((a) => h('li', h('b', a.question), h('p', a.answer), a.why ? h('small', a.why) : null))) }) }, 'Answered for you') : null);
+    if (getState().me?.owner !== false) links.append(backlogButton({ projectId, featureId, concept })); // PL-187: owner only, like every agent run
     show(0);
   }
 

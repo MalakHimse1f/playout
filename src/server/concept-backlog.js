@@ -1,0 +1,196 @@
+// Make a backlog (PL-187): one agent run turns one concept's spec into backlog items, one per buildable slice, each
+// naming the screens and data-el elements it covers with Gherkin scenarios from the spec. The proposal is the job's
+// result and nothing is written while it is shown. On confirm, the items picked become rows at the end of the
+// project's BACKLOG.md and Enhancement folders work/<ID>/ (item.md and a wireframe.html of the covered screens), with
+// the next free IDs, in the backlog's own format (docs/REPOSITORY-FORMAT.md sections 2 to 4). Nothing is committed.
+// When the backlog's folder has its own check (work/check.mjs) and it fails on what was written, the write is undone.
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+
+import { backlogSkeleton, idShape, idsIn, appendRows, prefixFor } from '../core/adopt.js';
+import { AUTOPILOT_SHAPES, elementIds } from '../core/autopilot.js';
+import { missingForm, nextId, parseBacklog } from '../core/backlog.js';
+import { scanFolder } from './adopt.js';
+import { conceptFolder } from './concept-change.js';
+import { block, guide, steering } from './prompt.js';
+import { backlogFolder, revisionOf, writeRevised } from './repository.js';
+import { askForShape, emit, recordRun, routeFor, summary, useCore } from './stage.js';
+import { StoreError, readProject, readText, withProjectLock, writeFileAtomic } from './store.js';
+
+const MAX_SCENARIOS = 6;
+const fail = (status, message) => { throw new StoreError(status, message); };
+const plain = (text) => String(text ?? '').replace(/\u2014/g, '-').replace(/\r\n?/g, '\n').trim();
+const oneLine = (text) => plain(text).replace(/\s+/g, ' ');
+const esc = (text) => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+/** What a proposal gets wrong: an unknown screen or element, an empty scenario, an element no item covers. */
+export function backlogProblems(value, screens) {
+  const problems = [];
+  const report = (p, msg) => problems.push({ path: p, msg });
+  if (!value.items.length) report('items', 'propose at least one item');
+  const covered = new Set();
+  value.items.forEach((item, i) => {
+    const at = `items[${i}]`;
+    if (!oneLine(item.title) || /\|/.test(item.title) || oneLine(item.title).length > 100) report(`${at}.title`, 'a title of up to 100 characters with no "|"');
+    const own = screens.filter((s) => item.screens.includes(s.id));
+    for (const id of item.screens) if (!screens.some((s) => s.id === id)) report(`${at}.screens`, `"${id}" is not a screen of this concept; use ${screens.map((s) => s.id).join(', ')}`);
+    if (!own.length) report(`${at}.screens`, 'name at least one screen it builds');
+    const ids = new Set(own.flatMap((s) => elementIds(s.html)));
+    for (const el of item.elements) { if (ids.has(el)) covered.add(el); else report(`${at}.elements`, `"${el}" is not a data-el on its screens (${item.screens.join(', ')})`); }
+    if (!item.scenarios.length) report(`${at}.scenarios`, 'give at least one scenario from the spec');
+    // ponytail: six scenarios is "one focused change"; a real Opus run put twelve in one item before this.
+    if (item.scenarios.length > MAX_SCENARIOS) report(`${at}.scenarios`, `at most ${MAX_SCENARIOS} scenarios per item; split "${oneLine(item.title)}" into smaller slices`);
+    item.scenarios.forEach((s, j) => {
+      if (!oneLine(s.name) || ['given', 'when', 'then'].some((k) => !s[k].length || s[k].some((step) => !oneLine(step)))) report(`${at}.scenarios[${j}]`, 'a name and at least one given, when and then step, none empty');
+    });
+  });
+  const missed = [...new Set(screens.flatMap((s) => elementIds(s.html)))].filter((el) => !covered.has(el));
+  if (missed.length && value.items.length) report('items', `every data-el belongs to an item; not covered: ${missed.join(', ')}`);
+  return problems;
+}
+
+/** One scenario as Gherkin, two-space indented steps as this format's checkers read them. */
+const gherkin = (s) => [
+  `Scenario: ${oneLine(s.name)}`,
+  ...[['Given', s.given], ['When', s.when], ['Then', s.then]].flatMap(([word, steps]) => steps.map((step, i) => `  ${i ? 'And' : word} ${oneLine(step).replace(/^(?:given|when|then|and)\s+/i, '')}`)),
+].join('\n');
+const fence = (scenarios) => ['```gherkin', scenarios.map(gherkin).join('\n\n'), '```'].join('\n');
+
+/** item.md of an Enhancement in its full form (section 2): Desired behavior, Desired user experience and UI, Definition of done. */
+export function itemText(id, item, { concept, screens, specFile }) {
+  const titles = item.screens.map((sid) => `${screens.find((s) => s.id === sid)?.title ?? sid} (\`${sid}\`)`);
+  return [
+    `# ${id}: ${oneLine(item.title)}`,
+    '',
+    'Enhancement',
+    '',
+    '## Desired behavior',
+    '',
+    plain(item.behavior),
+    '',
+    `From the concept ${oneLine(concept.name)}, spec \`${specFile}\`.`,
+    '',
+    fence(item.scenarios.slice(0, 1)),
+    '',
+    '## Desired user experience and UI',
+    '',
+    plain(item.ui),
+    '',
+    `Screens: ${titles.join(', ')}. Elements (data-el): ${item.elements.map((e) => `\`${e}\``).join(', ')}. wireframe.html shows the screens as drawn, with these elements outlined.`,
+    '',
+    '## Definition of done',
+    '',
+    fence(item.scenarios),
+    '',
+  ].join('\n');
+}
+
+/** wireframe.html: the item's screens as the concept drew them, each in a script-free frame, its elements outlined. */
+export function wireframeHtml(id, item, screens) {
+  const outline = `<style>${item.elements.map((e) => `[data-el="${e.replace(/["\\]/g, '')}"]`).join(',') || '[data-po-none]'}{outline:2px solid #2f6fed!important;outline-offset:2px}</style>`;
+  const frames = item.screens.map((sid) => screens.find((s) => s.id === sid)).filter(Boolean).map((s) => {
+    const html = plain(s.html).replace(/<\/head>/i, `${outline}</head>`);
+    return `<figure><figcaption>${esc(s.title)}</figcaption><iframe sandbox="" title="${esc(s.title)}" srcdoc="${esc(html.includes(outline) ? html : outline + html)}"></iframe></figure>`;
+  });
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(`${id} ${oneLine(item.title)}`)}</title><style>body{font:14px -apple-system,system-ui,sans-serif;background:#f4f4f4;color:#222;margin:24px}.row{display:flex;gap:24px;flex-wrap:wrap}figure{margin:0}figcaption{font-weight:600;margin:0 0 8px}iframe{width:393px;height:852px;border:2px solid #444;border-radius:28px;background:#fff}</style></head><body><p><b>${esc(oneLine(item.title))}</b></p><div class="row">${frames.join('')}</div></body></html>\n`;
+}
+
+/** The proposal, as one agent run: { n, name, items }. Writes nothing. */
+export async function proposeBacklog(ctx, { n }) {
+  const started = Date.now();
+  const found = conceptFolder(ctx.projectDir, ctx.featureId, n);
+  if (!found) return { ok: false, error: 'There is no such concept.' };
+  const { folder, concept, screens } = found;
+  const spec = readText(path.join(folder, 'spec.md')) ?? '';
+  if (!spec.trim()) return { ok: false, error: `${concept.name} has no spec yet, so there is nothing to make a backlog from.` };
+  const core = await useCore(ctx);
+  const route = routeFor(ctx, 'plan');
+  emit(ctx, 'stage-start', 'backlog', `${route.provider} ${route.model ?? ''} ${route.effort ?? ''}`.trim());
+  ctx.onEvent?.({ type: 'status', stage: 'backlog', text: `Slicing ${concept.name} into backlog items` });
+  const ask = await askForShape(ctx, {
+    label: `backlog ${n}`, route, system: `${steering()}\n\n${guide('stages/backlog.md')}`, shape: AUTOPILOT_SHAPES.backlog,
+    check: (value) => backlogProblems(value, screens),
+    prompt: [
+      block('Brief', ctx.record.brief.text),
+      block('Concept', { name: concept.name, pitch: concept.pitch, wedge: concept.wedge, screens: screens.map(({ id, title }) => ({ id, title })) }),
+      ...screens.map((s) => block(`screen ${s.id}`, s.html)),
+      block('spec', spec),
+      block('output shape', core.describe(AUTOPILOT_SHAPES.backlog)),
+    ].join('\n\n'),
+  });
+  const stopped = Boolean(ctx.signal?.aborted);
+  const error = stopped ? null : ask.ok ? null : `No backlog was proposed: ${ask.errors.at(-1) ?? 'no reply'}.`;
+  const entry = recordRun(ctx, { stage: 'backlog', started, asks: [ask], ok: ask.ok && !stopped, errors: error ? [error] : [] });
+  emit(ctx, 'stage-end', 'backlog', summary(entry));
+  if (stopped) return { ok: false, error: 'Stopped. Nothing was written.' };
+  if (!ask.ok) return { ok: false, error };
+  const items = ask.value.items.map((item) => ({ ...item, title: oneLine(item.title) }));
+  return { ok: true, result: { n: Number(n), name: concept.name, items } };
+}
+
+/** The project's own check, when its backlog folder has one: null when it passes or there is none, else what it said. */
+function projectCheck(dir) {
+  if (!fs.existsSync(path.join(dir, 'work', 'check.mjs'))) return null;
+  try {
+    execFileSync(process.execPath, [path.join('work', 'check.mjs')], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 30_000 });
+    return null;
+  } catch (error) {
+    return `${error.stdout ?? ''}${error.stderr ?? ''}`.trim() || error.message;
+  }
+}
+
+/**
+ * Writes the items picked from a proposal into the project's backlog: rows at the end of BACKLOG.md (made in the
+ * shared format when the folder has none) and one folder each. Writes only BACKLOG.md and work/<new ID>/. Returns
+ * { repo, items: [{ id, title }] }.
+ */
+export function writeBacklog(projectDir, featureId, proposal, picked) {
+  const items = picked.map((i) => proposal.items[i]);
+  if (!items.length || items.some((x) => !x)) fail(400, 'Pick at least one proposed item.');
+  const found = conceptFolder(projectDir, featureId, proposal.n);
+  if (!found) fail(404, 'There is no such concept.');
+  const project = readProject(projectDir);
+  const folder = backlogFolder(project);
+  const file = path.join(folder.dir, 'BACKLOG.md');
+  const specFile = path.relative(folder.dir, path.join(found.folder, 'spec.md')).split(path.sep).join('/');
+  return withProjectLock(project.dir, () => {
+    const before = fs.existsSync(file) ? fs.readFileSync(file) : null;
+    const text = before ? before.toString('utf8') : backlogSkeleton(project.name || path.basename(folder.dir));
+    const parsed = parseBacklog(text);
+    if (parsed.readOnly || parsed.header < 0) fail(409, `BACKLOG.md cannot be changed until it is fixed: ${parsed.problems.join('; ')}.`);
+    // Every ID used before is skipped: rows, folders, and the backlog's Git history (contract section 2).
+    const scan = scanFolder(folder.label, folder.dir);
+    const shape = idShape(parsed.rows, prefixFor(project.name || folder.label));
+    const used = [...parsed.rows.map((r) => r.id).filter(Boolean), ...scan.workIds, ...scan.historyIds, ...idsIn(text, shape.prefix)];
+    const rows = [];
+    const made = [];
+    try {
+      for (const item of items) {
+        const id = nextId(shape.prefix, shape.width, used);
+        used.push(id);
+        const dir = path.join(folder.dir, 'work', id);
+        if (fs.existsSync(dir)) fail(409, `work/${id}/ is there already.`);
+        const itemMd = itemText(id, item, { concept: found.concept, screens: found.screens, specFile });
+        if (missingForm('Enhancement', itemMd, ['item.md', 'wireframe.html']).length) fail(500, `The item ${id} came out without its full form.`);
+        fs.mkdirSync(dir, { recursive: true });
+        made.push(dir);
+        writeFileAtomic(path.join(dir, 'item.md'), itemMd);
+        writeFileAtomic(path.join(dir, 'wireframe.html'), wireframeHtml(id, item, found.screens));
+        rows.push({ id, title: item.title, type: 'Enhancement', status: parsed.vocabulary.waiting ?? 'Queued' });
+      }
+      const next = appendRows(text, rows);
+      if (next === null) fail(409, 'BACKLOG.md cannot be changed until it is fixed.');
+      writeRevised(project.dir, file, before ? revisionOf(before) : null, next);
+      const problem = projectCheck(folder.dir);
+      if (problem && rows.some((r) => problem.includes(r.id))) {
+        if (before) writeFileAtomic(file, before.toString('utf8')); else fs.rmSync(file, { force: true });
+        fail(409, `The project's check refused the new items, so nothing was written: ${problem.split('\n').filter((l) => rows.some((r) => l.includes(r.id))).slice(0, 5).join('; ')}`);
+      }
+    } catch (error) {
+      for (const dir of made) fs.rmSync(dir, { recursive: true, force: true });
+      throw error;
+    }
+    return { repo: folder.label, items: rows.map(({ id, title }) => ({ id, title })) };
+  });
+}
