@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import * as R from '../../src/core/record.js';
+import { itemState, renderHandoff } from '../../src/core/handoff.js';
 import { contextOf, fill, LIST_FIELDS, printsObjects, renderBacklog, renderBrief, renderFeature, renderOrder, renderSpec } from '../../src/core/render.js';
 
 const load = (name) => JSON.parse(readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url)));
@@ -62,6 +63,20 @@ test('a work order ties the scenario action to its before and after drawing for 
   assert.doesNotMatch(agent, /\.png/);
   after.states = after.states.filter(({ target }) => target !== phone.target);
   assert.match(renderOrder(r, project(), 'history'), /iphone\/portrait · Tap a habit row\. Before drawing missing for Today\. After drawing missing for One habit\./);
+});
+
+test('a drawing with no picture from the export is named missing, in the order and in the copied text', () => {
+  const r = record();
+  r.stage.layout.flows.find(({ to }) => to === 'habit-detail').scenario = 'history';
+  const all = new Set(r.stage.layout.screens.flatMap((s) => s.states.map((x) => `${s.id}__${x.target}__${x.state}.png`)));
+  const drawn = new Set([...all].filter((name) => !name.startsWith('today__')));
+  const order = renderOrder(r, project(), 'history', { drawn });
+  assert.match(order, /duo\/open-landscape · Tap a habit row\. Before drawing missing for Today, it did not render\. After One habit \(`\.\.\/wires\/habit-detail__duo__open-landscape\.png`\)/);
+  assert.doesNotMatch(order, /today__/, 'no link to a picture that is not there');
+  const inline = renderHandoff(r, project(), 'history', { state: itemState(r, 'history'), drawn });
+  assert.match(inline, /Before drawing missing for Today, it did not render\. After One habit \(`\.playout\/features\/[^/]+\/out\/wires\/habit-detail__duo__open-landscape\.png`\)/);
+  assert.equal(renderOrder(r, project(), 'history', { drawn: all }), renderOrder(r, project(), 'history'), 'with every picture there, the order is as before');
+  assert.doesNotMatch(renderOrder(r, project(), 'history', { drawn: new Set(), forAgent: true }), /did not render/, 'a Playout builder is given the drawings themselves');
 });
 
 test('Spec keeps cited research claims alongside their source links', () => {

@@ -7,7 +7,7 @@
 
 import { blockers } from './plan.js';
 import { orderComments, planOrders, scenarios, specVersion } from './record.js';
-import { REPORT_FOLDER, literal, orderAnswers, orderChanges, renderOrder } from './render.js';
+import { NOT_RENDERED, REPORT_FOLDER, literal, orderAnswers, orderChanges, renderOrder } from './render.js';
 import { UPDATE_FOLDER, orderUpdates, updateTemplate } from './updates.js';
 import { verdictOf } from './verdicts.js';
 
@@ -146,8 +146,9 @@ const fence = (lines) => ['```', ...lines, '```'];
  * where: the files on this machine, { order, wires, spec, review, code: [{ label, dir }], project, updates, command },
  * each written fresh before the copy. Without it (a visitor, or files that could not be written) the order is
  * written into the text, and the rest is named inside the project's `.playout` folder.
+ * drawn: the picture files in the feature's wires folder, by name; a drawing without its file is said to be missing.
  */
-export function renderHandoff(record, settings, orderId, { state, where = null } = {}) {
+export function renderHandoff(record, settings, orderId, { state, where = null, drawn } = {}) {
   const orders = planOrders(record);
   const order = orders.find((o) => o.id === orderId);
   if (!order) throw new Error(`There is no work order "${orderId}".`);
@@ -157,7 +158,7 @@ export function renderHandoff(record, settings, orderId, { state, where = null }
   const read = where
     ? [
       `- The work order: ${where.order}. It says what a person should be able to do and see, what not to build, and when it is done.`,
-      order.screens.length ? `- The drawings it names: ${where.wires}` : null,
+      order.screens.length ? `- The drawings it names: ${where.wires}${drawn && renderOrder(record, settings, orderId, { drawn }).includes(NOT_RENDERED) ? ' (some did not render, and the work order says which)' : ''}` : null,
       where.spec ? `- The spec of the whole feature: ${where.spec}` : null,
       where.review ? `- The last review: ${where.review}` : null,
       ...(where.code ?? []).map((c, i, all) => `- ${all.length > 1 ? `Code (${c.label})` : 'The code'}: ${c.dir}`),
@@ -190,7 +191,7 @@ export function renderHandoff(record, settings, orderId, { state, where = null }
     '',
     `If a line of the order is wrong or cannot work, do not edit the order. Report it as its last section says, in \`${REPORT_FOLDER}/\`${where?.command ? ` or with \`${where.command} report\`` : ''}.`,
   ];
-  if (!where) lines.push('', '## The work order', '', renderOrder(record, settings, orderId, { wires: `${out}/wires` }));
+  if (!where) lines.push('', '## The work order', '', renderOrder(record, settings, orderId, { wires: `${out}/wires`, drawn }));
   return `${lines.join('\n').replace(/\n{3,}/g, '\n\n').trim()}\n`;
 }
 

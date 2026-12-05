@@ -226,12 +226,14 @@ describe(shape)                        // compact text of a shape for a prompt
 // render.js
 renderSpec(record, project)            // Markdown, in the project's template: 'gwt' | 'ears' | 'story' | 'checklist' | a custom template, whose text is project.templateText
 renderFeature(record, project)         // .feature text
-renderOrder(record, project, orderId, { forAgent })   // Markdown with front matter: what to build and what to leave, not how.
+renderOrder(record, project, orderId, { forAgent, drawn })   // Markdown with front matter: what to build and what to leave, not how.
                                        // Words a person wrote (answers in own words, notes) print literally in every Markdown
                                        // output: escaped with backslashes (`literal`), or as written inside a code fence
                                        // Estimates, waits, files, assumed conventions and components nobody chose stay in
                                        // Playout. forAgent (a Playout build) leaves out the project rules, the drawing file
-                                       // names and the report block, which the build prompt gives once
+                                       // names and the report block, which the build prompt gives once. drawn (the picture
+                                       // files the export has) links only those; a drawing without one says it did not render.
+                                       // An export writes the orders after the pictures, and the copied hand-off passes them too
                                        // extensions' orderSections get opts.lean = true and print only what an agent needs
 renderSpec ends with "## Changes" when there are corrections: version, from, day, order, the change, who, the report
 renderBacklog(record, project)         // object for backlog.json

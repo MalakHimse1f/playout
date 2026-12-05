@@ -778,7 +778,13 @@ function reportLines(order, version) {
   ];
 }
 
-function scenarioDrawings(record, project, layout, scenario, { wires = '../wires', forAgent } = {}) {
+/** Said of a drawing the layout has whose picture the export did not produce. */
+export const NOT_RENDERED = 'it did not render';
+
+// `drawn`: the picture files the export has, by name. Without it every drawing the layout has is linked.
+const unrendered = (drawn, screen, target, state) => Boolean(drawn) && !drawn.has(`${screen.id}__${target}__${state}.png`);
+
+function scenarioDrawings(record, project, layout, scenario, { wires = '../wires', forAgent, drawn } = {}) {
   const flows = layout?.flows?.filter((flow) => flow.scenario === scenario) ?? [];
   if (!flows.length) return [];
   if (!layoutMatchesChoices(record)) return ['Update Layout to see the current transition for this scenario.'];
@@ -786,7 +792,9 @@ function scenarioDrawings(record, project, layout, scenario, { wires = '../wires
   const show = (screen, target, state, moment) => {
     const exists = resolveWire(screen, target, state, layout);
     if (!exists) return screen ? `${moment} drawing missing for ${screen.name}` : `${moment} drawing missing`;
-    return `${moment} ${screen.name} (${forAgent ? `\`${screen.id}\`` : `\`${wires}/${screen.id}__${target}__${state}.png\``})`;
+    if (forAgent) return `${moment} ${screen.name} (\`${screen.id}\`)`;
+    if (unrendered(drawn, screen, target, state)) return `${moment} drawing missing for ${screen.name}, ${NOT_RENDERED}`;
+    return `${moment} ${screen.name} (\`${wires}/${screen.id}__${target}__${state}.png\`)`;
   };
   const selected = project.targets?.length ? targetStates(record, project) : [];
   return bullets(flows.flatMap(({ from, to, action, part }) => {
@@ -813,7 +821,7 @@ export function renderOrder(record, project = {}, orderId, opts = {}) {
     : ['Enabling work: the orders after it carry the scenarios.'];
   const screens = order.screens.map((id) => layout?.screens.find((s) => s.id === id)).filter(Boolean);
   const screenLines = screens.map((s) => {
-    const poses = s.states.map((x) => `${x.target}/${x.state}`).join(', ');
+    const poses = s.states.map((x) => `${x.target}/${x.state}${!forAgent && unrendered(opts.drawn, s, x.target, x.state) ? ` (drawing missing, ${NOT_RENDERED})` : ''}`).join(', ');
     const picked = pickedComponents(record, s);
     return `${s.name}: route \`${s.route}\`, in ${poses}${picked.length ? `. Uses ${picked.join(', ')}` : ''}`;
   });

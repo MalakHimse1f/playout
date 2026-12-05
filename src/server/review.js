@@ -31,6 +31,11 @@ export function wiresKey(ctx) {
   return crypto.createHash('sha256').update(JSON.stringify(what)).digest('hex').slice(0, 16);
 }
 
+/** The wireframe pictures in the feature's wires folder now, by file name: the drawings an order can link to. */
+export function drawnFiles(ctx) {
+  try { return new Set(fs.readdirSync(folders(ctx).wires).filter((name) => name.includes('__') && name.endsWith('.png'))); } catch { return new Set(); }
+}
+
 /**
  * Draws the wireframes with a contact sheet per state and, with `compare`, puts each beside its screenshot.
  * Reports instead of failing, since drawing needs a browser on this machine.
