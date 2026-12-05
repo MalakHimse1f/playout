@@ -54,7 +54,7 @@ Real files differ in small ways and every client MUST accept them: option labels
 
 Answer fields, in this order when present, each at column 0: `Choice:`, `Own answer:` (section 3.1), `Decided: YYYY-MM-DD`, `Note:`. Status becomes `Decided` and the date is the day of the answer.
 
-- `Choice: B` means option B and must be a listed letter. `Note:` is a few words that travel with a proposed option and may keep any punctuation. Notes already in a file are kept.
+- `Choice: B` means option B and must be a listed letter. `Note:` is a few words that travel with a proposed option and may keep any punctuation, except that an em dash is refused unless the backlog has the Custom answers line (section 14, decision 3). Notes already in a file are kept.
 - Open means Answer is empty. A decided file with no Choice or no date is invalid and is shown, not repaired.
 
 ### 3.1 Custom answers (proposed discriminator)

@@ -412,7 +412,7 @@ test('without the declaration Playout does not write Other or a Note with an em 
   const before = read(dir, 'work/SS-040/decisions/D-01.md');
   assert.throws(() => answerItemDecision(dir, undefined, 'SS-040', 'D-01', { base: d1.revision, choice: 'Other', own: 'B', date: '2026-12-04' }), (e) => e.status === 400);
   assert.equal(read(dir, 'work/SS-040/decisions/D-01.md'), before);
-  assert.throws(() => answerItemDecision(dir, undefined, 'SS-040', 'D-01', { base: d1.revision, choice: 'A', note: 'a \u2014 b', date: '2026-12-04' }), (e) => e.status === 400 && /em dash/.test(e.message));
+  assert.throws(() => answerItemDecision(dir, undefined, 'SS-040', 'D-01', { base: d1.revision, choice: 'A', note: 'a \u2014 b', date: '2026-12-04' }), (e) => e.status === 400 && /em dash/.test(e.message) && e.fields.reason === 'em-dash' && e.fields.draft?.note === 'a \u2014 b');
   assert.equal(read(dir, 'work/SS-040/decisions/D-01.md'), before, 'nothing is written');
   const custom = repo(t, { custom: true });
   answerItemDecision(custom, undefined, 'SS-040', 'D-01', { base: readItem(custom, undefined, 'SS-040').decisions[0].revision, choice: 'A', note: 'a \u2014 b', date: '2026-12-04' });
