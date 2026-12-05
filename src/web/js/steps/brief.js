@@ -117,6 +117,7 @@ export default {
         if (id === 'ground') el.querySelector('.rn-t').textContent = s.project?.canExplore && !conceptOf(s.view?.record) ? 'Read the project' : 'Prepare from the brief';
         const line =
           st === 'running' ? (s.job?.line || 'Starting') :
+          st === 'done' && id === 'ground' && s.view?.groundCurrent === false ? 'Out of date: the targets changed which kit builds this feature' :
           st === 'done' ? (s.view?.has[id] ? CARDS[id]?.done?.(s.view.record) : 'Done') :
           st === 'failed' ? ((s.job?.plan?.includes(id) ? s.job.error : s.view?.record?.runs?.findLast((run) => run.stage === id)?.errors?.at(-1)) || 'Stopped without saying why') :
           st === 'waiting' ? (s.job?.state === 'running' ? 'Waiting for the stage before' : 'Not run') :

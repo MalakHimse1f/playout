@@ -113,6 +113,7 @@ export function derive(record, settings = {}) {
     ready: safe(() => R.readyCheck(record, settings), []),
     options: new Map(decisions.map((d) => [d.id, d.options.map((o) => ({ option: o, ...safe(() => R.optionView(record, d, o), {}) }))])),
     footing: safe(() => R.footingLine(record), ''),
+    groundCurrent: safe(() => R.groundCurrent(record, settings), true),
     assumptions: safe(() => R.assumptions(record), []),
     specVersion: safe(() => R.specVersion(record, settings), ''),
     fingerprint: safe(() => R.recordFingerprint(record), ''),

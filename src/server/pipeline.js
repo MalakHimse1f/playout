@@ -183,10 +183,23 @@ async function priceOwnAnswers(ctx, core, result) {
 
 const afterDecisions = (stage) => RECORD_STAGES.indexOf(stage) > RECORD_STAGES.indexOf('decisions');
 
-/** Before one stage run on its own: the answers in own words priced first, as runPipeline does. { ok, ran, error? } */
+/** Ground that the targets put out of date (core groundCurrent) runs again before any later stage. False when it failed. */
+async function groundAgain(ctx, core, stage, result) {
+  if (stage === 'ground' || core.groundCurrent(ctx.record, ctx.project.settings)) return true;
+  emit(ctx, 'note', 'ground', 'the targets changed which kit builds this feature: reading the project again');
+  const entry = await runStage(ctx, 'ground');
+  result.ran.push(entry);
+  if (entry.ok) return true;
+  result.ok = false;
+  result.stopped = { stage: 'ground', why: entry.errors.slice(-5).join('; ') };
+  return false;
+}
+
+/** Before one stage run on its own, as runPipeline does: out-of-date ground run again, answers in own words priced. { ok, ran, error? } */
 export async function priceOwnFirst(ctx, stage) {
   const result = { ok: true, ran: [], stopped: null };
-  if (afterDecisions(stage)) await priceOwnAnswers(ctx, await useCore(ctx), result);
+  const core = await useCore(ctx);
+  if (await groundAgain(ctx, core, stage, result) && afterDecisions(stage)) await priceOwnAnswers(ctx, core, result);
   return { ok: result.ok, ran: result.ran, ...(result.stopped ? { error: result.stopped.why } : {}) };
 }
 
@@ -216,6 +229,7 @@ export async function runPipeline(ctx, { from, to, auto = false } = {}) {
           break;
         }
       }
+      if (!(await groundAgain(ctx, core, stage, result))) break;
       // An option of the decide round: Spec Kit's specify and clarify run first, and decisions is given what they wrote.
       if (stage === 'decisions' && routeFor(ctx, 'decisions').speckit && !readSpecKit(ctx.projectDir, ctx.featureId)) {
         const before = await runSpecKit(ctx);

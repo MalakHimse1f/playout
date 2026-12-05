@@ -536,7 +536,8 @@ export async function runStage(ctx, stageName) {
         }
         changed.record.kitWork = kitMetadata(resolved);
         // `fits: false` when the kit builds for none of the feature's targets: what ground found then limits no later drawing
-        if (stageName === 'ground') changed.record.kitGround = resolved && !featureKit(ctx.project, given) ? { ...kitMetadata(resolved), fits: false } : kitMetadata(resolved);
+        // `platform` lets a later target change tell whether the kit still builds for the feature (core groundCurrent).
+        if (stageName === 'ground') changed.record.kitGround = resolved && { ...kitMetadata(resolved), platform: resolved.kit.platform, ...(featureKit(ctx.project, given) ? {} : { fits: false }) };
         if (changed.record.kitWork) changed.log.args.kit = changed.record.kitWork;
         return changed;
       });
