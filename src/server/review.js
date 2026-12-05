@@ -243,8 +243,19 @@ async function measure(ctx) {
   stopIfAsked(ctx, 'review');
   if (layout) ctx.onEvent?.({ type: 'status', stage: 'review', text: 'comparing the parts and screens with the wireframes', step: 'compare' });
   const pictures = layout ? await drawPictures(ctx, { compare: true }) : null;
-  // The exported orders link only the drawings there are: written again for what this redraw changed.
-  if (layout) writeOrders(ctx, await useCore(ctx), { existing: true });
+  // The exported orders link only the drawings there are: written again for what this redraw changed. A file that
+  // cannot be written is a note and a warning on the review, and the review goes on (PL-115).
+  let orders = null;
+  if (layout) {
+    const core = await useCore(ctx);
+    try {
+      writeOrders(ctx, core, { existing: true });
+    } catch (error) {
+      if (!error.syscall) throw error; // ponytail: only a failed file system call; a bug rendering an order fails the review
+      orders = { ok: false, error: error.message };
+      emit(ctx, 'note', 'export', `orders were not written again: ${error.message}`);
+    }
+  }
   return {
     checks,
     ...(uncovered.length ? { uncovered } : {}),
@@ -252,6 +263,7 @@ async function measure(ctx) {
     parts: layout ? partsReport(foldersFound(ctx.project), layout.parts) : null,
     shots: layout ? shotsReport(folders(ctx).shots, layout, checks.find((c) => c.name === 'screens')?.not_run) : null,
     pictures,
+    ...(orders ? { orders } : {}),
   };
 }
 
