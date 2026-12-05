@@ -101,8 +101,9 @@ export function briefTitle(brief) {
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 let writes = 0;
-// The revision this process last wrote to each record.json: while a job runs, the watcher tells a revision that is
-// not one of these as an outside edit (an agent's, by hand) at once, not when the job ends.
+// The revision this process last wrote to each record.json and log.jsonl: the watcher tells a revision that is not one
+// of these as an outside edit (an agent's, by hand) at once, even while a job runs or when only the log changed.
+const OWN_FILES = new Set(['record.json', 'log.jsonl']);
 const ownRecords = new Map();
 export const ownRevision = (file) => ownRecords.get(path.resolve(file));
 
@@ -135,7 +136,7 @@ export function writeFileAtomic(file, text) {
   try {
     fence(); // right before the rename: a holder that lost its lock writes nothing
     rename(temp, file);
-    if (path.basename(file) === 'record.json') ownRecords.set(path.resolve(file), createHash('sha256').update(text).digest('hex'));
+    if (OWN_FILES.has(path.basename(file))) ownRecords.set(path.resolve(file), createHash('sha256').update(text).digest('hex'));
   } catch (error) {
     fs.rmSync(temp, { force: true });
     throw error;
@@ -149,6 +150,7 @@ export function appendChecked(file, text) {
   fence();
   fs.appendFileSync(file, text);
   const bytes = readBytes(file) ?? Buffer.alloc(0);
+  if (OWN_FILES.has(path.basename(file))) ownRecords.set(path.resolve(file), digest(bytes));
   if (bytes.length !== before + Buffer.byteLength(text) || !bytes.subarray(before).equals(Buffer.from(text))) {
     throw Object.assign(new StoreError(409, 'This file changed while Playout was saving it. Review the latest version.'), {
       fields: { reason: 'changed-while-saving', current: { text: bytes.toString('utf8'), revision: digest(bytes) } },

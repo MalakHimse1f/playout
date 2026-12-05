@@ -100,10 +100,13 @@ export function watchLive(helpers, { home = playoutHome(), settle = SETTLE_MS, r
     clearTimeout(waiting.timer);
     const project = projectId(dir);
     for (const [feature, files] of waiting.features) {
-      // A job of this server tells its own changes when it ends; its writes in between are not news. A record.json
-      // this process did not write (an agent's edit, one by hand) is told at once all the same.
-      const record = path.join(dir, '.playout', 'features', feature, 'record.json');
-      const outside = files.has('record.json') && fileRevision(record) !== ownRevision(record);
+      // A job of this server tells its own changes when it ends; its writes in between are not news. A record.json or
+      // log.jsonl this process did not write (an agent's edit, one by hand, an earlier line of the history changed
+      // with the record as it was) is told at once all the same.
+      const outside = ['record.json', 'log.jsonl'].some((name) => {
+        const file = path.join(dir, '.playout', 'features', feature, name);
+        return files.has(name) && fileRevision(file) !== ownRevision(file);
+      });
       if (helpers.runningOf({ project, feature }).length && !outside) continue;
       try {
         // The log's last line names who changed it, when it was written with this change.
