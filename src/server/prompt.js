@@ -10,7 +10,7 @@ import { componentLine, components, libraryKit, screenComponents } from '../core
 import { WIRE_CATALOG_NODES } from '../core/shapes.js';
 import { kitLabel } from '../core/kit-checks.js';
 import { arrangedWire, servesTargets } from '../core/layout-studio.js';
-import { targetStates } from '../core/record.js';
+import { builtBefore, targetStates } from '../core/record.js';
 import { OPTION_SIZES, OPTION_WEIGHTS, isAgentTime } from '../core/sizing.js';
 import { conceptOf, CONCEPT_DEPTHS } from '../core/concept.js';
 import { deviceName, featureTargets, projectTargets } from '../core/targets.js';
@@ -97,8 +97,14 @@ function need(record, stage) {
   return record.stage[stage];
 }
 
-/** What was found about the project, without the catalog: stages that draw get that separately. */
-const groundFacts = (record, keys = ['footing_line', 'stack', 'navigation', 'conventions', 'existing_screens', 'supports', 'fixed', 'risk_areas']) => pick(need(record, 'ground'), keys);
+/**
+ * What was found about the project, without the catalog: stages that draw get that separately. After a round,
+ * also what the earlier slices built and a person signed off: the code has it now (core/record.js, startNextRound).
+ */
+const groundFacts = (record, keys = ['footing_line', 'stack', 'navigation', 'conventions', 'existing_screens', 'supports', 'fixed', 'risk_areas']) => ({
+  ...pick(need(record, 'ground'), keys),
+  ...(record.pastSlices?.length ? { built_in_earlier_slices: builtBefore(record) } : {}),
+});
 
 function researchFacts(record) {
   const research = record.stage.research;

@@ -102,6 +102,15 @@ test('a person signs off a finished slice once; an agent seat never reaches the 
   const again = await op('signOffSlice', []);
   assert.equal(again.status, 409);
   assert.match(again.json.error, /already signed off/);
+  // PL-024: the signed-off slice keeps a follow-up date, and the next round opens what waited in slice 2.
+  const dated = await op('setFollowUp', ['2027-01-15']);
+  assert.equal(dated.status, 200, dated.text);
+  assert.equal(dated.json.record.sliceSignoff.followUp.date, '2027-01-15');
+  const next = await op('startNextRound', []);
+  assert.equal(next.status, 200, next.text);
+  assert.equal(next.json.record.pastSlices[0].signoff.followUp.date, '2027-01-15');
+  assert.equal(next.json.record.stage.plan, undefined);
+  assert.equal((await op('startNextRound', [])).status, 409);
   // A browser session cannot take the agent seat, so an agent never signs off through /op (core/verdicts.test.js
   // covers the refusal in the record itself).
   assert.equal((await call(server, 'POST', '/api/me', { body: { name: 'Codex', seat: 'agent' } })).status, 400);

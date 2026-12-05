@@ -18,6 +18,7 @@ import { liveJobs } from '../backlog/live.js';
 import { GROUPINGS, VIEWS, backlogModel, buildSet, openOrders, viewById, viewCount, whyNotBuild } from '../backlog/model.js';
 import { orderPane, scenarioPane, setupSection, summaryPane } from '../backlog/pane.js';
 import { reviewPage, reviewPane } from '../backlog/review.js';
+import { nextSlice, pastSlice } from '../backlog/signoff.js';
 import { verdictContext } from '../backlog/verdicts.js';
 import { jump, takeJump } from '../layout/jump.js';
 import { paintRuns, runsPage, runsPane } from '../backlog/runs.js';
@@ -390,7 +391,7 @@ export default {
       }
       const why = planGate(s);
       const failed = s.job?.state === 'failed' && s.job.stage === 'plan';
-      repaintPage([head, ghost(false),
+      repaintPage([head, nextSlice(s.view.record), ghost(false),
         failed ? h('p.bl-warn', h('b', 'The last plan run failed. '), (s.job.error ?? '').replace(/^[a-z]/, (c) => c.toUpperCase())) : null,
         h('ol.bl-needs', needs(s).map((x) => h(`li${x.ok ? '.ok' : ''}`,
           h('i.bl-need-m', { attrs: { 'aria-label': x.ok ? 'done' : 'not yet', role: 'img' } }, x.ok ? icon('ok') : null),
@@ -409,6 +410,7 @@ export default {
         h('div.sec', h('div.sec-k', h('span', 'Slice 1'), h('span.tag', running ? 'planning' : 'not planned')),
           h('h3', running ? 'Being planned' : why?.step ? 'Not ready to plan' : 'Ready to plan'),
           h('p', running ? 'The work orders appear here when the run ends.' : 'Each order says what to build, what it waits for, what done means and how it is checked.')),
+        pastSlice(s.view.record, paneContext(s, null)),
         setupSection(paneContext(s, null), 1),
         runs.length ? h('div.sec', { style: { '--d': 2 } }, h('h4', 'Measured so far'), h('p', `${plural(runs.length, 'run')}. `, h('button.lk', { type: 'button', onclick: () => showView('runs') }, 'Runs and cost'))) : null,
         h('div.sec-act',

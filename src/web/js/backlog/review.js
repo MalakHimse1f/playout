@@ -12,7 +12,7 @@ import { CHECK_NAMES, tally } from './progress.js';
 import { took } from './runs.js';
 import { builtSince, reviewSettings } from '/core/verdicts.js';
 import { countWords, pictureName, roundsBlock, sendAll, verdictList, verdictState } from './verdicts.js';
-import { signoffLine, signoffPage } from './signoff.js';
+import { nextRound, signoffLine, signoffPage } from './signoff.js';
 
 export { pictureName };
 
@@ -193,6 +193,7 @@ function specBlock(ctx) {
             : vs.finished ? 'Every scenario is met or accepted, and the checks pass.' : ''),
     verdictList(vs, vctx),
     h('div.bl-act', sendAll(vs, vctx), signoffLine(vs, ctx)),
+    nextRound(vs, ctx),
     roundsBlock(vs, vctx, { onStop: ctx.stop }));
 }
 

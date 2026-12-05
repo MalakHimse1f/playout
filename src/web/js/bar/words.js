@@ -83,6 +83,8 @@ export function logWords(line, record, settings = {}) {
       return `Looked at ${name}: ${args.call}${args.why ? `. ${args.why}` : ''}`;
     },
     'slice-signoff': () => 'Signed off the built slice after walking through its scenarios',
+    'next-round': () => `Started the next round: slice ${args.slice}`,
+    'follow-up': () => (args.date ? `Set the follow-up date to ${args.date}` : 'Cleared the follow-up date'),
     restore: () => `Restored the point: ${logWords(args.point ?? { op: 'new' }, record, settings)}`,
   };
   const closed = args.closed?.length ? `. ${plural(args.closed.length, 'comment')} closed with it` : '';

@@ -15,6 +15,8 @@ Scenario: Begin a new round
 
 The signed-off slice offers an action to begin the next round. The completed slice compares its estimate with actual time and tokens and lets the user choose a follow-up date.
 
+Decided 2026-12-05 by the orchestrator for Lane (overnight run; Lane may change it): under "Slice accepted" on the Backlog Review page, the completed slice (estimate frozen at hand-off against actual agent time and tokens, and a follow-up date field with Save date) sits beside "Up next" with the slice 2 scenarios and Start next round. Any person seat can start it and set the date; an agent cannot. Starting the round keeps the old slice in `record.pastSlices` (what it built, its sign-off, outcome and date) and makes slice 2 the slice: thinned options ship in full, and the old hand-off, plan, work orders and verdicts are cleared, so the new slice is laid out, planned and handed off again. The Backlog then shows "Slice 2" with the current code summary (the ground footing line and what slice 1 built) and the changes from slice 1 above the steps still waiting; the right pane keeps the completed slice and its date, which can still change. Agents get what earlier slices built with the ground facts in every prompt. The rest of the app still calls the current slice "slice 1".
+
 ## Definition of done
 
 ```gherkin

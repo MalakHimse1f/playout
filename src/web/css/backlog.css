@@ -721,6 +721,20 @@ a.bl-shot:hover .bl-shot-i { transform: translateY(-3px); box-shadow: var(--sh-l
 .so-pic .vd-none { padding: var(--s3); border: 1px dashed var(--bd); border-radius: var(--r-s); }
 .so-acts { padding-top: var(--s3); border-top: 1px solid var(--hair); }
 .so-done .lk { margin-left: 2px; }
+/* After the sign-off: the completed slice beside the next one, and the slice a round opened (backlog/signoff.js) */
+.so-next { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: var(--s3); align-items: start; }
+.so-slice { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; padding: var(--s3); border: 1px solid var(--bd); border-radius: var(--r-l); }
+.so-slice h3 { font-size: var(--fs-m); }
+.sec > .so-slice { padding: 0; border: 0; }
+.so-slice > .btn { align-self: flex-start; }
+.so-note { font-size: var(--fs-s); line-height: var(--lh-text); color: var(--t2); }
+.so-kv { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px var(--s3); margin: 0; font-size: var(--fs-s); }
+.so-kv dt { color: var(--t3); }
+.so-kv dd { margin: 0; font-variant-numeric: tabular-nums; }
+.so-list { display: flex; flex-direction: column; gap: 4px; margin: 0; padding-left: 18px; font-size: var(--fs-s); line-height: var(--lh-text); }
+.so-follow { display: flex; flex-direction: column; gap: 6px; padding-top: var(--s2); border-top: 1px solid var(--hair); }
+.so-follow-r { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }
+.so-follow small { font-size: var(--fs-xs); color: var(--t3); }
 @media (max-width: 560px) {
   .vd-row { grid-template-columns: 16px minmax(0, 1fr); }
   .vd-acts { grid-column: 1 / -1; }

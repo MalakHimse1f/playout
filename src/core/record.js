@@ -18,9 +18,10 @@ import {
   measuredTokens,
   optionSizeLabel,
   optionWeight,
+  sliceOutcome,
 } from './sizing.js';
 import { discoveryChoices, discoveryProblem } from './discovery.js';
-import { verdictState } from './verdicts.js';
+import { signoffOf, verdictState } from './verdicts.js';
 import { conceptOf, conceptStates, CONCEPT_DEPTHS } from './concept.js';
 import { featureBuildSummary, featureTargets, featureTargetStates, projectTargets, requestTargetOp, setTargetsOp } from './targets.js';
 
@@ -774,7 +775,9 @@ export function optionSizing(record, decision, option, project = {}, opts = {}) 
 /** The size of each slice. `slice1` includes `settled`, the cost of the scenarios by convention. */
 export function totals(record, project = {}, opts = {}) {
   const size = (list) => sum(list.map((s) => s.cost.n));
-  const now = scenarios(record, 1);
+  // A scenario an earlier slice built with the same option is in the code already (record.pastSlices): it costs nothing.
+  const built = new Set((record.pastSlices ?? []).flatMap((p) => p.built.map((b) => `${b.id}/${b.option}`)));
+  const now = scenarios(record, 1).filter((s) => !built.has(`${s.id}/${s.option ?? null}`));
   const later = scenarios(record, 2);
   const frozenPricing = !opts.ignoreFrozenPolicy ? record.handoff?.snapshot?.pricing : null;
   const frozenSizing = !opts.ignoreFrozenPolicy ? record.handoff?.snapshot?.sizing : null;
@@ -1451,7 +1454,7 @@ export function recordShapeProblem(record) {
   if (!isMap(record)) return 'it is not an object';
   if (typeof record.id !== 'string' || !record.id) return '"id" is not text';
   for (const key of ['brief', 'stage', 'facts', 'choices', 'slice', 'thin', 'prices', 'orders', 'own', 'extra']) if (key in record && !isMap(record[key])) return key === 'brief' ? '"brief" is not an object' : `"${key}" is not a map by id`;
-  for (const key of ['signoffs', 'exceptions', 'comments', 'runs']) if (key in record && !Array.isArray(record[key])) return `"${key}" is not a list`;
+  for (const key of ['signoffs', 'exceptions', 'comments', 'runs', 'pastSlices']) if (key in record && !Array.isArray(record[key])) return `"${key}" is not a list`;
   return null;
 }
 
@@ -2491,5 +2494,60 @@ export function signOffSlice(record, who) {
   if (vs.signoff) refuse('The slice is already signed off.');
   return operate(record, who, 'slice-signoff', { review: record.verdicts.at }, (next) => {
     next.sliceSignoff = { by: who.by, seat: who.seat, at: who.at, review: next.verdicts.at };
+  });
+}
+
+/**
+ * The next round, after a person signed off the built slice: the slice is kept in `pastSlices` with what it built
+ * and its estimate against what it took, and what waited in slice 2 becomes the slice (thinned options ship in full).
+ * Its hand-off, plan, work orders and verdicts were for the old slice, so they go: the new slice is laid out,
+ * planned and handed off again, and agents read what was built before (server/prompt.js, groundFacts).
+ */
+export function startNextRound(record, who) {
+  if (!who?.seat || who.seat === 'agent') refuse('Only a person can start the next round.');
+  const signoff = signoffOf(record);
+  if (!signoff) refuse('Sign off the built slice before starting the next round.');
+  if (!scenarios(record, 2).length) refuse('Nothing waits in slice 2.');
+  const n = (record.pastSlices?.length ?? 0) + 1;
+  const outcome = sliceOutcome(record);
+  const built = scenarios(record, 1).map((s) => ({ id: s.id, title: s.title, option: s.option ?? null }));
+  return operate(record, who, 'next-round', { slice: n + 1 }, (next) => {
+    next.pastSlices = [...(next.pastSlices ?? []), {
+      n, version: record.handoff?.version ?? null, signoff: structuredClone(signoff), built,
+      estimate: outcome?.estimate ?? null, actual: outcome?.actual ?? null,
+      started: { by: who.by, seat: who.seat, at: who.at },
+    }];
+    next.slice = {};
+    next.thin = {};
+    next.handoff = null;
+    next.orders = {};
+    delete next.stage.plan;
+    delete next.verdicts;
+    delete next.verdictCalls;
+    delete next.sliceSignoff;
+    // Drawn for the old slice: the screens are laid out again for what it adds.
+    if (next.stage.layout) next.layoutFor = 'next-round';
+  });
+}
+
+/** What the earlier slices built, one line a scenario: "Slice 1: <title>" (the code summary agents read). */
+export const builtBefore = (record) => (record.pastSlices ?? []).flatMap((p) => p.built.map((b) => `Slice ${p.n}: ${b.title}`));
+
+/**
+ * The date to ask whether the completed slice worked: the signed-off slice, else the last one before this round.
+ * `date` is YYYY-MM-DD, or empty to clear it.
+ */
+export function setFollowUp(record, date, who) {
+  if (!who?.seat || who.seat === 'agent') refuse('Only a person sets the follow-up date.');
+  const value = String(date ?? '').trim();
+  if (value && !(/^\d{4}-\d{2}-\d{2}$/.test(value) && new Date(Date.parse(`${value}T00:00:00Z`) || 0).toISOString().startsWith(value))) refuse('Choose a follow-up date.');
+  const current = Boolean(signoffOf(record));
+  if (!current && !record.pastSlices?.length) refuse('Only a signed-off slice has a follow-up date.');
+  return operate(record, who, 'follow-up', { date: value }, (next) => {
+    const sign = current ? next.sliceSignoff : next.pastSlices.at(-1).signoff;
+    const before = sign.followUp ?? null;
+    if (value) sign.followUp = { date: value, by: who.by, at: who.at };
+    else delete sign.followUp;
+    return before;
   });
 }
