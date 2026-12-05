@@ -102,7 +102,6 @@ Open work on the Playout web app.
 | [PL-212](work/PL-212/) | The refactor board is too busy: make it simple to read at a glance | Enhancement | Open |
 | [PL-213](work/PL-213/) | Connect Mobbin from inside Playout | Enhancement | Open |
 | [PL-214](work/PL-214/) | Refactor research picks off-topic examples and has loose ends in the Mobbin check, downloads and file names | Bug | Open |
-| [PL-216](work/PL-216/) | One place that shows everything agents are working on | Enhancement | Open |
 | [PL-217](work/PL-217/) | Show-on-scroll parts can be tapped while nearly invisible, and scroll markers still crowd each other | Bug | Open |
 | [PL-218](work/PL-218/) | Backlog folder edge cases: nested repos, other projects' folders, Windows names, partial moves and no folder picker | Bug | Open |
 | [PL-219](work/PL-219/) | Ready check passes when a slice says it has no screen but has wireframes, and when assumptions change the build | Bug | Open |
@@ -115,3 +114,4 @@ Open work on the Playout web app.
 | [PL-226](work/PL-226/) | One set of readiness fields rendered as PRD, pitch or RFC, plus an API-first start with no screens | Enhancement | Open |
 | [PL-227](work/PL-227/) | Team build policy: trunk or branches, tests first, cloud workers and a headless CI check | Enhancement | Open |
 | [PL-228](work/PL-228/) | Figma frames, design-system packages and existing code as pinned sources, with Compose and React Native examples | Enhancement | Open |
+| [PL-229](work/PL-229/) | Agent activity loose ends: phone builds can't stop, the sheet closes on resize, and some rows stay on Starting | Bug | Open |
