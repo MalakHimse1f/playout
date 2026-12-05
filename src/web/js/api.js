@@ -182,6 +182,7 @@ export const jobId = (reply) => (typeof reply?.job === 'string' ? reply.job : re
  * Listens to the server-sent events of a project, or of one feature.
  * handlers: { hello(data), job(data), record(data), project(data), projects(data), presence(data), backlog(data), open(), lost() }.
  * backlog: { project, repo, items } when a repository's BACKLOG.md or work/ files changed (by an agent, an editor, Git).
+ * adoption: { id, rev } when a proposal to adopt folders changed, on any screen.
  * `lost` is called once the stream has been down for a moment. Reconnects with a growing pause (0.5 s up to 5 s)
  * whenever the stream drops, and `open` is called on every connection. Returns a function that stops it.
  */
@@ -202,7 +203,7 @@ export function events({ project, feature } = {}, handlers = {}) {
     if (stopped) return;
     source = new EventSource(url, { withCredentials: true });
     source.addEventListener('open', () => { pause = 500; wasOpen = true; clearTimeout(lostTimer); lostTimer = null; handlers.open?.(); });
-    for (const type of ['hello', 'job', 'record', 'project', 'projects', 'presence', 'backlog']) {
+    for (const type of ['hello', 'job', 'record', 'project', 'projects', 'presence', 'backlog', 'adoption']) {
       source.addEventListener(type, (e) => { const data = parse(e); if (data) handlers[type]?.(data); });
     }
     source.addEventListener('error', () => {

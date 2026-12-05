@@ -36,6 +36,10 @@ test('checkboxes, lists under a heading that says their state, tables with a Sta
   const readme = readPlanning('README.md', '# Habits\n\nA habit tracker.\n\n## Open work\n\n- Dark mode\n- Export data\n\n## Done\n\n- Login\n\n## Known limits\n\n- Slow on old phones\n');
   assert.deepEqual(readme.items.map((i) => [i.title, i.state]), [['Dark mode', 'unstarted'], ['Export data', 'unstarted'], ['Login', 'finished']]);
 
+  // A heading says a state only when the state words start or end it: "The backlog file" in a spec says nothing.
+  const spec = readPlanning('docs/FORMAT.md', '# Format\n\n## 2. The backlog file\n\n- Required columns: ID, Title\n\n## What\'s next\n\n- Widgets\n\n## Next (priority order)\n\n1. Charts\n\n## Changes needed (not done)\n\n- Header reading\n');
+  assert.deepEqual(spec.items.map((i) => [i.title, i.state]), [['Widgets', 'unstarted'], ['Charts', 'unstarted'], ['Header reading', 'unstarted']]);
+
   const ideas = readPlanning('docs/ideas.md', '| Feature | Status | Notes |\n|---|---|---|\n| Coach line | Idea | not built |\n| Library pages | Done | merged |\n| Duo layout | Building | part 3 |\n| Charts | Mock approved | |\n');
   assert.deepEqual(ideas.items.map((i) => [i.title, i.state]), [['Coach line', 'unstarted'], ['Library pages', 'finished'], ['Duo layout', 'in-progress'], ['Charts', 'unclear']]);
 
@@ -58,7 +62,7 @@ test('an older backlog\'s item file is one item, its state from its Status line 
 });
 
 test('titles become one line a backlog row takes', () => {
-  assert.equal(titleOf('**Export** data | as CSV — for coaches.'), 'Export data / as CSV, for coaches');
+  assert.equal(titleOf('**Export** data | as CSV \u2014 for coaches.'), 'Export data / as CSV, for coaches');
   assert.equal(itemKey('Export data!'), itemKey('export   DATA'));
   assert.equal(prefixFor('Habits'), 'HA');
   assert.equal(prefixFor('Habit tracker'), 'HT');

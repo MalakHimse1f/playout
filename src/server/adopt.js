@@ -134,6 +134,8 @@ export function adoptionView(id) {
     backlogs: plan.backlogs,
     changes, files: plan.files, offered: plan.offered.map((o) => ({ ...o, selected: doc.import.selected.includes(o.key) })), excluded: plan.excluded,
     import: doc.import,
+    // Open: the proposal is asked; closed after changes are made, until the owner asks again or undoes them.
+    open: doc.open !== false,
     // The import question comes only once every change of the structure has an answer.
     structureAnswered: structure.every((c) => c.decision),
     rounds: doc.rounds.map(({ made, ...r }) => ({ ...r, made: made.map(({ before, ...m }) => m) })),
@@ -160,7 +162,7 @@ export function startAdoption({ name, folders, primary, placement = 'primary' },
   fs.mkdirSync(home(), { recursive: true });
   writeJson(readFile(id), read);
   const at = new Date().toISOString();
-  const doc = { v: 1, id, rev: 1, created: at, updated: at, name: name.trim(), folders: list, primary: lead.label, placement, prefix: null, decisions: {}, import: { answer: null, selected: [] }, declined: [], rounds: [], project: null };
+  const doc = { v: 1, id, rev: 1, created: at, updated: at, name: name.trim(), folders: list, primary: lead.label, placement, prefix: null, decisions: {}, import: { answer: null, selected: [] }, declined: [], rounds: [], project: null, open: true };
   doc.preview = projectPreview(doc, providers);
   writeJson(docFile(id), doc);
   return adoptionView(id);
@@ -350,7 +352,7 @@ export function applyAdoption(id, base, providers = []) {
     for (const k of postponed) decisions[k] = 'postpone';
     // Items offered and not selected after a yes were declined: offered again only if the owner asks.
     const declined = now.import.answer === 'yes' ? [...new Set([...now.declined, ...offeredKeys.filter((k) => !now.import.selected.includes(k))])] : now.declined;
-    return { decisions, declined, import: { answer: now.import.answer === 'no' ? 'no' : null, selected: [] }, rounds: [...now.rounds, round], project };
+    return { decisions, declined, import: { answer: now.import.answer === 'no' ? 'no' : null, selected: [] }, rounds: [...now.rounds, round], project, open: false };
   });
   // The folders as they are now: what was made shows as there, what was postponed is offered again.
   rereadFolders(id);
@@ -447,20 +449,26 @@ export function undoAdoption(id, base) {
   save(doc, undefined, (now) => ({
     rounds: now.rounds.map((r, i) => (open.some((o) => o.i === i) ? { ...r, undone: at, kept } : r)),
     project: now.project && fs.existsSync(path.join(now.project.dir, '.playout', 'playout.json')) ? now.project : null,
-    decisions: {}, import: { answer: null, selected: [] },
+    decisions: {}, import: { answer: null, selected: [] }, open: true,
   }));
   rereadFolders(id);
   return { ...adoptionView(id), kept };
 }
 
-/** Asks again: postponed changes come back unanswered; 'import' asks the import question again with every item offered. */
+/**
+ * Reads the folders again (read only) and opens the proposal: 'read' keeps every answer, 'postponed' brings postponed
+ * changes back unanswered, 'import' asks the import question again with every unstarted item offered.
+ */
 export function askAgain(id, base, what) {
   const doc = load(id);
-  if (!['postponed', 'import'].includes(what)) fail(400, 'Ask again about "postponed" or "import".');
+  if (!['read', 'postponed', 'import'].includes(what)) fail(400, 'Ask again about "read", "postponed" or "import".');
+  if (doc.rev !== base) fail(409, 'This changed on another screen. Review the latest version.', { reason: 'stale', current: doc.rev });
   rereadFolders(id);
-  save(doc, base, (now) => (what === 'postponed'
-    ? { decisions: Object.fromEntries(Object.entries(now.decisions).filter(([, v]) => v !== 'postpone')) }
-    : { import: { answer: null, selected: [] }, declined: [] }));
+  save(doc, base, (now) => ({
+    open: true,
+    ...(what === 'postponed' ? { decisions: Object.fromEntries(Object.entries(now.decisions).filter(([, v]) => v !== 'postpone')) } : {}),
+    ...(what === 'import' ? { import: { answer: null, selected: [] }, declined: [] } : {}),
+  }));
   return adoptionView(id);
 }
 

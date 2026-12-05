@@ -1,0 +1,109 @@
+/* Adopt existing folders (PL-056): the proposal, the import question and preview, the summary, and what was made.
+   Black, white and gray from tokens.css; rows rise in, the drawer glides, answers spring. */
+
+.ad { max-width: 920px; }
+.ad-card { overflow: hidden; }
+.ad-card .card-h { min-height: 40px; font-size: var(--fs-s); }
+.ad-rows { display: flex; flex-direction: column; }
+.ad-none { padding: 14px 12px; font-size: var(--fs-s); color: var(--t3); }
+
+/* one file or change: what it is, why, its tag, and its answer */
+.ad-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px 14px; padding: 10px 12px; border-top: 1px solid var(--hair); text-align: left; width: 100%; background: var(--paper); transition: background var(--fast); }
+.ad-rows > .ad-row:first-child { border-top: 0; }
+.ad-row:is(button):hover, .ad-row:has(> .ad-open:hover) { background: var(--f1); }
+.ad-open { display: flex; flex-direction: column; gap: 3px; min-width: 0; text-align: left; }
+.ad-path { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; min-width: 0; }
+.ad-path code, .ad-src code { font: 500 12px/1.35 var(--mono); overflow-wrap: anywhere; }
+.ad-to { font-size: var(--fs-xs); color: var(--t2); }
+.ad-why { font-size: var(--fs-xs); line-height: 1.45; color: var(--t2); }
+.ad-t { font-size: var(--fs-m); font-weight: 500; overflow-wrap: anywhere; }
+.ad-tags { display: flex; align-items: center; gap: 8px; justify-self: end; }
+.ad-lbl { font: 400 var(--fs-xs) var(--mono); color: var(--t3); white-space: nowrap; }
+.ad-acts { display: flex; align-items: center; gap: 6px; justify-self: end; }
+.ad-left { grid-template-columns: minmax(0, 1fr) auto; }
+.ad-seg > button { min-width: 64px; }
+.ad-all, .ad-sel { display: flex; flex-wrap: wrap; gap: 6px; }
+.ad-sel { padding: 10px 12px 4px; }
+
+/* settings */
+.ad-set { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px 20px; padding: 14px 12px 16px; }
+.ad-folders { display: flex; flex-wrap: wrap; gap: 6px; }
+.ad-folder { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; height: 30px; padding: 0 9px; border: 1px solid var(--bd); border-radius: var(--r-m); font-size: var(--fs-s); }
+.ad-folder svg { width: 14px; height: 14px; flex: none; color: var(--t2); }
+.ad-folder span { font: 400 var(--fs-xs) var(--mono); color: var(--t3); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ad-prefix { width: 120px; text-transform: uppercase; }
+
+/* the sections that collapse */
+.ad-sec { background: var(--paper); border: 1px solid var(--bd); border-radius: var(--r-l); box-shadow: var(--sh-card); overflow: hidden; }
+.ad-sec > .dz-h { width: 100%; min-height: 40px; padding: 0 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: var(--fs-s); font-weight: 600; }
+.ad-sec > .dz-h em { font-style: normal; font-weight: 400; color: var(--t3); margin-left: 4px; }
+.ad-sec .dz-in { border-top: 1px solid var(--hair); }
+
+/* the import question, asked on its own */
+.ad-ask { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 16px; animation: rise .6s var(--glide) backwards; }
+.ad-ask h2, .ad-commit h3 { font-size: var(--fs-l); font-weight: 600; letter-spacing: var(--track-tight); }
+.ad-ask p, .ad-commit p { font-size: var(--fs-s); line-height: var(--lh-text); color: var(--t2); margin-top: 4px; max-width: 58ch; }
+.ad-ask-b { min-width: 0; flex: 1 1 320px; }
+.ad-ask-a { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* import preview */
+.ad-item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 10px 12px; border-top: 1px solid var(--hair); transition: background var(--fast); }
+.ad-rows > .ad-item:first-child { border-top: 0; }
+.ad-item.on { background: var(--f1); }
+.ad-ck { display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--r-s); transition: transform .4s var(--spring); }
+.ad-ck:active { transform: scale(.88); }
+.ad-ck .box { transition: background .2s, border-color .2s, transform .45s var(--spring); }
+.ad-ck.on .box { transform: scale(1.08); }
+.ad-dup { font-size: var(--fs-xs); color: var(--t2); }
+
+/* summary and done */
+.ad-sum-b { display: flex; flex-direction: column; gap: 8px; padding: 14px 12px; font-size: var(--fs-m); line-height: var(--lh-text); }
+.ad-sum-b .ad-rows { border: 1px solid var(--bd); border-radius: var(--r-m); overflow: hidden; }
+.ad-k { font-size: var(--fs-xs); line-height: 1.45; color: var(--t2); }
+.ad-warn { font-size: var(--fs-s); padding: 8px 10px; border: 1px solid var(--ink); border-radius: var(--r-m); }
+.ad-done { border-color: var(--ink); }
+.ad-done .card-f { flex-wrap: wrap; }
+.ad-commit { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-top: 6px; padding: 12px; border: 1px dashed var(--bd); border-radius: var(--r-m); animation: rise .6s var(--glide) backwards; }
+
+/* the drawer: one file or item, over the page */
+.ad-scrim { position: fixed; }
+.ad-drawer { position: fixed; width: min(520px, 100%); }
+.ad-dr-b { display: flex; flex-direction: column; gap: 10px; padding-block: 14px 20px; }
+.ad-dr-f { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px var(--s4); border-top: 1px solid var(--hair); }
+.ad-dr-f .ck-r { justify-content: flex-start; }
+.ad-note { font-size: var(--fs-s); line-height: var(--lh-text); color: var(--ink); }
+.ad-pre { margin: 0; padding: 10px 12px; border: 1px solid var(--hair); border-radius: var(--r-m); background: var(--f1); font: 400 11.5px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 60vh; overflow: auto; }
+.ad-src { display: flex; flex-direction: column; gap: 4px; padding-left: 18px; font-size: var(--fs-s); color: var(--t2); }
+.ad-diff { border: 1px solid var(--hair); border-radius: var(--r-m); overflow: auto; font: 400 11.5px/1.5 var(--mono); }
+.ad-dl { display: grid; grid-template-columns: 22px minmax(0, 1fr); }
+.ad-dl > span { text-align: center; color: var(--t3); user-select: none; }
+.ad-dl code { white-space: pre-wrap; overflow-wrap: anywhere; padding-right: 8px; }
+.ad-dl.add { background: var(--f2); }
+.ad-dl.add > span, .ad-dl.add code { color: var(--ink); font-weight: 500; }
+.ad-dl.del { color: var(--t3); text-decoration: line-through; }
+
+/* phone width: rows stack, answers take the full row, sections collapse, files and items open in the drawer */
+@container app (max-width: 640px) {
+  .page-in.ad { padding: 20px 16px 56px; gap: 16px; }
+  .ad .page-h h1 { font-size: 24px; }
+  .ad-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .ad-acts { grid-column: 1 / -1; justify-self: stretch; }
+  .ad-acts .ad-pv { display: none; }
+  .ad-acts .ad-seg { flex: 1; display: flex; }
+  .ad-acts .ad-seg > button { flex: 1; }
+  .ad-lbl { display: none; }
+  .ad-item { grid-template-columns: auto minmax(0, 1fr); }
+  .ad-item > .ad-lbl { display: none; }
+  .ad-ask-a, .ad-ask-a .btn { width: 100%; }
+  .ad-ask-a .btn { flex: 1; }
+  .ad-drawer { top: auto; height: min(86%, 720px); width: 100%; border-left: 0; border-top: 1px solid var(--ink); border-radius: var(--r-xl) var(--r-xl) 0 0; transform: translateY(104%); }
+  .ad-drawer.on { transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ad-ask, .ad-commit { animation: none; }
+}
+
+/* the new project dialog's way in */
+.np-adopt { font-size: var(--fs-xs); line-height: 1.45; color: var(--t3); margin-top: -8px; }
+.np-place[hidden] { display: none; }

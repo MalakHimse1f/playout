@@ -45,7 +45,7 @@ export function plainWords(text) {
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/<[^>]+>/g, '')
     .replace(/[*_`~]{1,3}/g, '')
-    .replace(/\s*—\s*/g, ', ')
+    .replace(/\s*\u2014\s*/g, ', ')
     .replace(/\|/g, '/')
     .replace(/^#+\s*/, '')
     .replace(/\s+/g, ' ')
@@ -99,12 +99,24 @@ const HEADING_CLASSES = [
   ['waiting', /\b(?:blocked|waiting|paused|on hold|parked)\b/i],
 ];
 
+// A heading says a state only when its state words start or end it ("Next", "What's next", "Changes (not done)"),
+// not when they sit inside a name ("The backlog file", "Running the server").
+const edge = (pattern) => new RegExp(`^(?:${pattern.source})|(?:${pattern.source})$`, 'i');
+const HEADING_EDGES = HEADING_CLASSES.map(([kind, pattern]) => [kind, edge(pattern)]);
+const NOT_YET_EDGE = edge(NOT_YET);
+
 /** What a heading says about the plain list under it, or null when it says nothing ("Known limits", "Notes"). */
 function headingState(heading) {
-  let text = plainWords(heading);
+  // The heading's words without numbering or end punctuation, and each part in brackets on its own.
+  const words = plainWords(heading).replace(/^(?:\d+(?:\.\d+)*[.)]?|[A-Z][.)])\s+/, '');
+  const parts = [words.replace(/\([^)]*\)/g, ' '), ...[...words.matchAll(/\(([^)]*)\)/g)].map((m) => m[1])]
+    .map((p) => p.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '').trim()).filter(Boolean);
   const found = new Set();
-  if (NOT_YET.test(text)) { found.add('unstarted'); text = text.replace(NOT_YET, ''); }
-  for (const [kind, pattern] of HEADING_CLASSES) if (pattern.test(text)) found.add(kind);
+  for (const part of parts) {
+    let text = part;
+    if (NOT_YET_EDGE.test(text)) { found.add('unstarted'); text = text.replace(NOT_YET, '').trim(); }
+    for (const [kind, pattern] of HEADING_EDGES) if (text && pattern.test(text)) found.add(kind);
+  }
   if (found.size !== 1) return found.size ? { state: 'unclear', why: `Listed under "${plainWords(heading)}", which says more than one thing.` } : null;
   const [kind] = found;
   if (kind === 'waiting') return { state: 'unclear', why: `Listed under "${plainWords(heading)}": paused or waiting, not clearly unstarted.` };
@@ -409,7 +421,7 @@ export function proposeAdoption({ name, primary, placement = 'primary', folders,
   for (const entry of byKey.values()) {
     const target = targets.get(entry.target);
     const there = target.titles.get(entry.key);
-    const where = entry.sources.map((s) => s.rel).join(', ');
+    const where = [...new Set(entry.sources.map((s) => s.rel))].join(', ');
     if (there) excluded.push({ ...entry, reason: 'already', why: `Already in the backlog as ${there}.` });
     else if (entry.state !== 'unstarted') {
       const words = { 'in-progress': `In progress in ${where}. Stays there.`, decision: `Waits on a decision in ${where}. Stays there.`, finished: `Finished in ${where}. Stays where it is.` };
