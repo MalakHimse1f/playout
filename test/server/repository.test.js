@@ -9,7 +9,7 @@ import { test } from 'node:test';
 
 import { parseDecision } from '../../src/core/backlog.js';
 import { PROJECT_GITIGNORE, classifyProjectFile, isTrackedProjectFile } from '../../src/core/project-files.js';
-import { comment, recordFingerprint } from '../../src/core/record.js';
+import { comment, readyCheck, recordFingerprint } from '../../src/core/record.js';
 import { runPipeline } from '../../src/server/pipeline.js';
 import { update } from '../../src/server/stage.js';
 import { cleanJsonText, migrateProject, sanitizer, splitFolders as splitFoldersOf } from '../../src/server/migrate.js';
@@ -1531,4 +1531,47 @@ test('a decision-level link says who answers a D-NN: the file answers for "backl
   ds = shown();
   assert.deepEqual([ds['D-01'].authority, ds['D-01'].writable, ds['D-01'].conflict, ds['D-01'].links], ['backlog', true, null, []]);
   assert.equal(answerItemDecision(dir, undefined, 'SS-040', 'D-01', { base: ds['D-01'].revision, choice: 'B', date: '2026-12-05' }).decision.answer.choice, 'B');
+});
+
+test('a decision its linked D-NN answers counts as answered through the link\'s letters, and never silently when they do not map (PL-106)', (t) => {
+  const dir = repo(t);
+  const label = readProject(dir).folders[0].label;
+  const sample = JSON.parse(fs.readFileSync(new URL('../../samples/trail-notes/record.json', import.meta.url), 'utf8'));
+  const { 'share-report': _, ...choices } = sample.choices;
+  const feature = (decision, options) => write(dir, { '.playout/features/trail-notes/record.json': {
+    ...sample, choices,
+    stage: { ...sample.stage, decisions: { ...sample.stage.decisions, decisions: sample.stage.decisions.decisions.map((d) => (d.id === 'share-report' ? { ...d, link: { repo: label, item: 'SS-040', decision, authority: 'backlog', options } } : d)) } },
+  } });
+  const notDecided = () => readyCheck(readRecord(dir, 'trail-notes')).find((l) => l.id === 'open').detail.includes('is not decided');
+  const shown = (d) => readItem(dir, undefined, 'SS-040').decisions.find((x) => x.id === d);
+  feature('D-01', { A: 'text-copy', B: 'report-link' });
+  assert.equal(readRecord(dir, 'trail-notes').choices['share-report'], undefined, 'Open: nothing chosen');
+  assert.equal(notDecided(), true);
+
+  answerItemDecision(dir, undefined, 'SS-040', 'D-01', { base: shown('D-01').revision, choice: 'B', date: '2026-12-05' });
+  const record = readRecord(dir, 'trail-notes');
+  assert.deepEqual(record.choices['share-report'], { option: 'report-link', by: 'SS-040 D-01', at: '2026-12-05', from: { repo: label, item: 'SS-040', decision: 'D-01' } });
+  assert.equal(notDecided(), false, 'the Spec gate treats it as answered');
+  assert.deepEqual([shown('D-01').conflict, shown('D-01').option], [null, 'report-link']);
+  // The file stays the only copy: a save leaves the derived choice out, and the file is not taken for a second one.
+  saveRecord(dir, record);
+  assert.equal(JSON.parse(read(dir, '.playout/features/trail-notes/record.json')).choices['share-report'], undefined);
+  assert.equal(readRecord(dir, 'trail-notes').choices['share-report'].option, 'report-link');
+  assert.equal(shown('D-01').conflict, null);
+
+  // A letter the link does not map: the decision stays open, and says why.
+  feature('D-01', { A: 'text-copy' });
+  assert.equal(readRecord(dir, 'trail-notes').choices['share-report'], undefined);
+  assert.equal(notDecided(), true);
+  assert.match(shown('D-01').conflict, /stays open: its link maps no option to the answer B/);
+  // A map to an option the decision does not have is no mapping either.
+  feature('D-01', { A: 'text-copy', B: 'gone' });
+  assert.equal(readRecord(dir, 'trail-notes').choices['share-report'], undefined);
+
+  // Own words in the file: no option holds them, so the decision stays open, and says why.
+  answerItemDecision(dir, undefined, 'SS-040', 'D-02', { base: shown('D-02').revision, choice: 'Other', own: 'Only coaches', date: '2026-12-05' });
+  feature('D-02', { A: 'text-copy', B: 'report-link' });
+  assert.equal(readRecord(dir, 'trail-notes').choices['share-report'], undefined);
+  assert.equal(notDecided(), true);
+  assert.match(shown('D-02').conflict, /stays open: this file is answered in own words/);
 });

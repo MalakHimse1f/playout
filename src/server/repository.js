@@ -16,7 +16,9 @@ import {
 import { PROJECT_GITATTRIBUTES, PROJECT_GITIGNORE, classifyProjectFile } from '../core/project-files.js';
 import { registerCliCommand, unregisterCliCommand } from './cli.js';
 import { registerHttpPackage, unregisterHttpPackage, STALE_MESSAGE } from './http.js';
-import { StoreError, listFeatures, readProject, readRecord, readText, recordRevision, saveRecord, withProjectLock, writeFileAtomic } from './store.js';
+import { StoreError, backlogFolder, decisionLinks, listFeatures, readProject, readRecord, readText, recordRevision, saveRecord, withProjectLock, writeFileAtomic } from './store.js';
+
+export { backlogFolder };
 import { recordFingerprint } from '../core/record.js';
 import { labelOf, storedFolders, withFolders } from '../core/folders.js';
 import { commitSettings, prepareSettingsWrite } from './settings-log.js';
@@ -60,20 +62,6 @@ export function writeRevised(projectDir, file, base, next, { draft } = {}) {
 }
 
 // ---------- where a backlog is ----------
-
-/** The folder whose backlog is meant: the one labeled `repo`, else the project's own folder (the primary repository). */
-export function backlogFolder(project, repo) {
-  const own = project.folders.find((f) => f.dir === project.dir);
-  const primary = { label: own?.label ?? path.basename(project.dir), dir: project.dir };
-  if (repo !== undefined && repo !== null && repo !== '') {
-    const folder = project.folders.find((f) => f.label === repo);
-    // The primary's label, as a backlog read gave it, names the primary even when no folder is the project folder.
-    if (!folder && repo === primary.label) return primary;
-    if (!folder) fail(404, `This project has no folder labeled "${repo}".`);
-    return { label: folder.label, dir: folder.dir };
-  }
-  return primary;
-}
 
 const backlogFile = (folder) => path.join(folder.dir, 'BACKLOG.md');
 const itemDir = (folder, id) => path.join(folder.dir, 'work', id);
@@ -126,16 +114,14 @@ function linksOf(projectDir, label) {
   return links;
 }
 
-/** Feature decisions that link one of this item's D-NN files (section 7): Map of D-NN → [{ feature, decision, title, authority, chosen }]. */
+/** Feature decisions that link one of this item's D-NN files (section 7): Map of D-NN → decisionLinks entries. */
 function decisionLinksOf(projectDir, label, id) {
   const links = new Map();
   for (const { id: feature } of listFeatures(projectDir)) {
     let record;
     try { record = readRecord(projectDir, feature); } catch { continue; /* an unreadable record is shown where it is */ }
-    for (const d of record.stage?.decisions?.decisions ?? []) {
-      const link = d?.link;
-      if (link?.repo !== label || link.item !== id || typeof link.decision !== 'string') continue;
-      links.set(link.decision, [...(links.get(link.decision) ?? []), { feature, decision: d.id, title: d.title ?? d.id, authority: link.authority ?? null, chosen: Boolean(record.choices?.[d.id]) }]);
+    for (const l of decisionLinks(feature, record)) {
+      if (l.repo === label && l.item === id) links.set(l.file, [...(links.get(l.file) ?? []), l]);
     }
   }
   return links;
@@ -146,7 +132,7 @@ function readLinkedDecisions(projectDir, folder, id) {
   const links = decisionLinksOf(projectDir, folder.label, id);
   return readDecisions(folder, id).map((d) => {
     const linked = links.get(d.id) ?? [];
-    return { ...d, ...decisionAuthority(d, linked), links: linked.map(({ chosen, ...l }) => l) };
+    return { ...d, ...decisionAuthority(d, linked), links: linked.map(({ feature, decision, title, authority }) => ({ feature, decision, title, authority })) };
   });
 }
 

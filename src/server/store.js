@@ -8,7 +8,8 @@ import path from 'node:path';
 import { canReadCode } from '../core/discovery.js';
 import { labelOf, storedFolders } from '../core/folders.js';
 import { TEMPLATE_PATH } from '../core/validate.js';
-import { recordShapeProblem, upgradeOwn } from '../core/record.js';
+import { declarationsOf, decisionAuthority, parseDecision } from '../core/backlog.js';
+import { OWN, recordShapeProblem, upgradeOwn } from '../core/record.js';
 import { commitSettings, historicalAllowance, prepareSettingsWrite, recoverSettings, settingsRevision } from './settings-log.js';
 import { shippedKit } from './component-kits.js';
 import { SETTINGS_VERSION, detachedFolders, joinFolders, migrateProject, moveLegacyInvites, sanitizer, splitFolders, writeLocalFolders } from './migrate.js';
@@ -649,6 +650,72 @@ export function assertRecordRevision(dir, id, base) {
   if (fileRevision(path.join(featureDir(dir, id), 'record.json')) !== base) throw Object.assign(new StoreError(409, STALE_MESSAGE), { fields: { reason: 'stale' } });
 }
 
+// ---------- decisions a linked backlog file answers ----------
+
+/** The folder whose backlog is meant: the one labeled `repo`, else the project's own folder (the primary repository). */
+export function backlogFolder(project, repo) {
+  const own = project.folders.find((f) => f.dir === project.dir);
+  const primary = { label: own?.label ?? path.basename(project.dir), dir: project.dir };
+  if (repo !== undefined && repo !== null && repo !== '') {
+    const folder = project.folders.find((f) => f.label === repo);
+    // The primary's label, as a backlog read gave it, names the primary even when no folder is the project folder.
+    if (!folder && repo === primary.label) return primary;
+    if (!folder) throw new StoreError(404, `This project has no folder labeled "${repo}".`);
+    return { label: folder.label, dir: folder.dir };
+  }
+  return primary;
+}
+
+/**
+ * The record's decision-level links (docs/REPOSITORY-FORMAT.md section 7), as decisionAuthority reads them:
+ * [{ repo, item, file (the D-NN), feature, decision, title, authority, chosen, options, optionIds }].
+ * `chosen` is the record's own choice, never one a backlog file answers (withBacklogAnswers).
+ */
+export function decisionLinks(feature, record) {
+  return (record?.stage?.decisions?.decisions ?? []).filter((d) => d?.link && typeof d.link.decision === 'string').map((d) => ({
+    repo: d.link.repo, item: d.link.item, file: d.link.decision, feature, decision: d.id, title: d.title ?? d.id,
+    authority: d.link.authority ?? null, chosen: Boolean(record.choices?.[d.id]) && !record.choices[d.id].from, options: d.link.options ?? null,
+    optionIds: [...(d.options ?? []), ...(record.extra?.options?.[d.id] ?? [])].map((o) => o.id).filter((o) => o !== OWN),
+  }));
+}
+
+/** The record without the choices withBacklogAnswers adds: what is saved. The file stays their only copy (section 8). */
+function withoutBacklogAnswers(record) {
+  const entries = Object.entries(record?.choices ?? {});
+  if (!entries.some(([, c]) => c?.from)) return record;
+  return { ...record, choices: Object.fromEntries(entries.filter(([, c]) => !c?.from)) };
+}
+
+/**
+ * The record with each decision a linked D-NN file answers (authority "backlog") chosen as the link maps the file's
+ * letter: choices[id] = { option, by: '<ID> D-NN', at: <Decided>, from: { repo, item, decision } }. Derived on every
+ * read and dropped on every save, so the gate, the pipeline, Decide and the spec read one answer. A file the link
+ * cannot map leaves the decision open; decisionAuthority says why, and GET /backlog/:id shows it as a conflict.
+ */
+function withBacklogAnswers(dir, given) {
+  const record = withoutBacklogAnswers(given);
+  const links = decisionLinks(record.id, record);
+  const wanted = links.filter((l) => l.authority === 'backlog' && !record.choices?.[l.decision] && /^[A-Z][A-Z0-9]*-\d+$/.test(l.item ?? '') && /^D-\d{2,}$/.test(l.file));
+  if (!wanted.length) return record;
+  let project;
+  try { project = readProject(dir); } catch { return record; }
+  const choices = { ...record.choices };
+  for (const l of wanted) {
+    let folder, text, customAnswers;
+    try {
+      folder = backlogFolder(project, l.repo);
+      text = readText(path.join(folder.dir, 'work', l.item, 'decisions', `${l.file}.md`));
+      customAnswers = declarationsOf(readText(path.join(folder.dir, 'BACKLOG.md')) ?? '').customAnswers;
+    } catch { continue; /* a folder this Mac lacks, or a file it cannot read: Decide shows it */ }
+    if (text === null) continue;
+    const file = { ...parseDecision(text, `${l.file}.md`, { customAnswers }), text };
+    // ponytail: only this record's links are weighed; another feature linking the same file reads it on its own.
+    const { option } = decisionAuthority(file, links.filter((x) => x.repo === l.repo && x.item === l.item && x.file === l.file));
+    if (option) choices[l.decision] = { option, by: `${l.item} ${l.file}`, at: file.answer.decided, from: { repo: l.repo, item: l.item, decision: l.file } };
+  }
+  return { ...record, choices };
+}
+
 export function readRecord(dir, id) {
   recoverSettings(dir);
   recoverTransactions(dir);
@@ -664,7 +731,7 @@ export function readRecord(dir, id) {
   if (problem) {
     throw Object.assign(new StoreError(409, `features/${id}/record.json cannot be used: ${problem}. Fix the file; until then nothing is written to it.`), { fields: { reason: 'invalid', problem } });
   }
-  const record = withRevision(upgradeOwn(parsed), bytes);
+  const record = withRevision(withBacklogAnswers(dir, upgradeOwn(parsed)), bytes);
   if (record.handoff && !record.handoff.limit) {
     const value = historicalAllowance(dir, record.handoff.at);
     if (value) record.handoff.limit = { n: value.n ?? null, unit: value.unit };
@@ -680,7 +747,7 @@ export function readRecord(dir, id) {
 export function saveRecord(dir, given, logEntry, { base = recordRevision(given) } = {}) {
   const folder = featureDir(dir, given.id);
   const clean = sanitizer(dir);
-  const record = clean(given);
+  const record = clean(withoutBacklogAnswers(given));
   const text = `${JSON.stringify(record, null, 2)}\n`;
   withProjectLock(dir, () => {
     if (base !== undefined) assertRecordRevision(dir, record.id, base);
@@ -688,7 +755,7 @@ export function saveRecord(dir, given, logEntry, { base = recordRevision(given) 
     const lines = [logEntry].flat().filter(Boolean).map((entry) => `${JSON.stringify(clean(entry))}\n`);
     if (lines.length) appendChecked(path.join(folder, 'log.jsonl'), lines.join(''));
   });
-  return withRevision(record, text);
+  return withRevision(withBacklogAnswers(dir, record), text);
 }
 
 /** A free feature id near the wanted one. */
@@ -888,7 +955,7 @@ function commitTransactionLocked(dir, { files = [], featureRecord = null, audit 
     const { id, record, logEntry, base = recordRevision(record) } = featureRecord;
     if (!ID.test(id ?? '')) throw new StoreError(400, 'A valid feature ID is required.');
     if (base !== undefined) assertRecordRevision(dir, id, base);
-    stagedFiles.push([`features/${id}/record.json`, `${JSON.stringify(clean(record), null, 2)}\n`]);
+    stagedFiles.push([`features/${id}/record.json`, `${JSON.stringify(clean(withoutBacklogAnswers(record)), null, 2)}\n`]);
     const lines = [logEntry].flat().filter(Boolean).map((e) => `${JSON.stringify(clean(e))}\n`);
     if (lines.length) {
       const logRel = `features/${id}/log.jsonl`;
@@ -928,7 +995,7 @@ function commitTransactionLocked(dir, { files = [], featureRecord = null, audit 
   recoverTransactions(dir, afterFiles);
   for (const [rel, content] of stagedFiles) assertWritten(dotRelativeSafe(dir, rel), content);
   const written = featureRecord && stagedFiles.find(([rel]) => rel === `features/${featureRecord.id}/record.json`)[1];
-  return { id: auditEntry?.id ?? null, audit: auditEntry, ...(written ? { record: withRevision(JSON.parse(written), written) } : {}) };
+  return { id: auditEntry?.id ?? null, audit: auditEntry, ...(written ? { record: withRevision(withBacklogAnswers(dir, JSON.parse(written)), written) } : {}) };
 }
 
 /** Reads the project audit log (newest last, capped to `limit`). */
