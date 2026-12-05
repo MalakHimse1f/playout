@@ -11,7 +11,7 @@ import { createBacklogBuildsPackage, refusalsFile, runsFile } from '../../src/se
 import { claudeAdapter } from '../../src/server/runner/adapters/claude.js';
 import { execute } from '../../src/server/runner/lib/execute.js';
 import { addProject, projectId } from '../../src/server/store.js';
-import { NO_SETUP, treesHome } from '../../src/server/work-trees.js';
+import { NO_SETUP, instructionsFor, treesHome } from '../../src/server/work-trees.js';
 import { projectFiles, tempDir, useHome, write } from '../server/helpers.js';
 import { call, keyOf, listen, serve, VISITOR_ADDRESS } from './helpers.test.js';
 
@@ -333,32 +333,44 @@ test('PL-092: a phone build with no setup command says ignored files are not in 
   assert.ok(done.note.endsWith(` ${NO_SETUP}.`), done.note);
 });
 
-test('PL-096: a phone build whose checks pass is ready to merge: instructions, then a confirmed merge of only what it built', async (t) => {
-  const { dir, p, phone } = await setUp(t);
+test('PL-096: a phone build whose checks pass is ready to merge: instructions for the owner, then a confirmed merge of only what it built', async (t) => {
+  const { dir, p, phone, server } = await setUp(t);
+  const owner = (method, url, body) => call(server, method, url, { body }); // at the Mac, with no key
   const started = await phone('POST', `/api/projects/${p}/backlog/SS-001/build`, { confirm: true });
   const done = await until(phone, started.json.id, (b) => b.state !== 'running');
   assert.equal(done.ready, true, done.note);
 
-  const info = (await phone('GET', `/api/builds/${done.id}/merge`)).json;
+  const info = (await owner('GET', `/api/builds/${done.id}/merge`)).json;
   assert.equal(info.ready, true, info.why);
   assert.equal(info.workTree.branch, done.branch);
   assert.equal(info.workTree.parts[0].target, 'main');
   assert.match(info.workTree.instructions, /built from the phone and has no review\. Its checks passed: node --test\. Nothing is merged yet\./);
   assert.match(info.workTree.instructions, /Merge into: main/);
 
-  assert.equal((await phone('POST', `/api/builds/${done.id}/merge`, {})).json.reason, 'no-confirmation');
+  // Anyone with the share key sees that it is ready and where it goes, but no path and no instructions, and cannot merge.
+  const seen = await phone('GET', `/api/builds/${done.id}/merge`);
+  assert.equal(seen.json.ready, true);
+  assert.deepEqual(seen.json.workTree, { branch: done.branch, parts: [{ label: path.basename(dir), target: 'main' }], unreviewed: [], merge: 'Merge it from Playout on the Mac.' });
+  assert.ok(!seen.text.includes(path.basename(process.env.PLAYOUT_HOME)) && !seen.text.includes('builds/trees'), seen.text);
+  const visitor = await phone('POST', `/api/builds/${done.id}/merge`, { confirm: true });
+  assert.equal(visitor.status, 403, visitor.text);
+  assert.equal(visitor.json.reason, 'not-owner');
+  assert.equal(visitor.json.error, 'Only the person running Playout can merge.');
+  assert.equal(git(dir, 'log', '--format=%s', 'main'), 'start');
+
+  assert.equal((await owner('POST', `/api/builds/${done.id}/merge`, {})).json.reason, 'no-confirmation');
   // An edit after the build and its checks is named, and merges only once confirmed as shown (PL-094).
   const tree = path.join(treesHome(), p, fs.readdirSync(path.join(treesHome(), p))[0]);
   fs.writeFileSync(path.join(tree, 'later.txt'), 'edited after the build\n');
-  const refused = await phone('POST', `/api/builds/${done.id}/merge`, { confirm: true });
+  const refused = await owner('POST', `/api/builds/${done.id}/merge`, { confirm: true });
   assert.equal(refused.status, 409, refused.text);
   assert.equal(refused.json.reason, 'not-merged');
   assert.match(refused.json.error, /Changed since the review: later\.txt\. Nothing was merged\./);
   assert.equal(git(dir, 'log', '--format=%s', 'main'), 'start');
-  const shown = (await phone('GET', `/api/builds/${done.id}/merge`)).json.workTree;
-  assert.deepEqual(shown.unreviewed, [{ label: shown.parts[0].label, files: ['later.txt'] }]);
+  assert.deepEqual((await phone('GET', `/api/builds/${done.id}/merge`)).json.workTree.unreviewed, [{ label: path.basename(dir), files: ['later.txt'] }]);
+  const shown = (await owner('GET', `/api/builds/${done.id}/merge`)).json.workTree;
 
-  const merged = await phone('POST', `/api/builds/${done.id}/merge`, { confirm: true, seen: shown.seen });
+  const merged = await owner('POST', `/api/builds/${done.id}/merge`, { confirm: true, seen: shown.seen });
   assert.equal(merged.status, 200, merged.text);
   assert.equal(merged.json.merged[0].target, 'main');
   assert.equal(git(dir, 'show', 'main:SS-001.txt'), 'SS-001 built by the stand-in');
@@ -367,12 +379,22 @@ test('PL-096: a phone build whose checks pass is ready to merge: instructions, t
   assert.equal(git(dir, 'branch', '--list', done.branch), '', 'and its branch');
   const after = (await phone('GET', `/api/builds/${done.id}`)).json;
   assert.equal(after.ready, false);
-  assert.match(after.note, /Merged into main at [0-9a-f]{7} from Lane phone\.$/);
-  assert.equal((await phone('POST', `/api/builds/${done.id}/merge`, { confirm: true })).json.reason, 'not-ready');
+  assert.match(after.note, /Merged into main at [0-9a-f]{7} from 127\.0\.0\.1\.$/);
+  assert.equal((await owner('POST', `/api/builds/${done.id}/merge`, { confirm: true })).json.reason, 'not-ready');
+});
+
+test('PL-096: the instructions name the checks of the build\'s own folder, not only the first folder\'s', async (t) => {
+  const first = tempDir(t);
+  const second = tempDir(t);
+  const project = { dir: first, folders: [{ label: 'app', dir: first }, { label: 'api', dir: second }], settings: { checks: { build: 'make app', test: 'npm test', folders: { api: { build: 'go build ./...', test: 'go test ./...' } } } } };
+  const space = { branch: 'playout/ss-001-20261205000000', parts: [{ labels: ['api'], top: second, tree: '/trees/x', base: 'abcdef0123', from: 'main' }] };
+  const text = instructionsFor(project, space, 'SS-001: Tiny change');
+  assert.match(text, /run the checks: go build \.\/\.\.\., go test \.\/\.\.\./);
+  assert.ok(!text.includes('npm test') && !text.includes('make app'), text);
 });
 
 test('PL-096: a phone build whose checks fail is not offered for merge', async (t) => {
-  const { dir, p, phone } = await setUp(t, { checks: { test: 'node -e "process.exit(3)"' } });
+  const { dir, p, phone, server } = await setUp(t, { checks: { test: 'node -e "process.exit(3)"' } });
   const started = await phone('POST', `/api/projects/${p}/backlog/SS-001/build`, { confirm: true });
   const done = await until(phone, started.json.id, (b) => b.state !== 'running');
   assert.equal(done.state, 'done');
@@ -380,7 +402,7 @@ test('PL-096: a phone build whose checks fail is not offered for merge', async (
   assert.match(done.note, /Its test check failed: node -e "process\.exit\(3\)"\. It is not offered for merge\./);
   const info = (await phone('GET', `/api/builds/${done.id}/merge`)).json;
   assert.equal(info.ready, false);
-  const refused = await phone('POST', `/api/builds/${done.id}/merge`, { confirm: true });
+  const refused = await call(server, 'POST', `/api/builds/${done.id}/merge`, { body: { confirm: true } });
   assert.equal(refused.status, 409);
   assert.equal(refused.json.reason, 'not-ready');
   assert.equal(git(dir, 'log', '--format=%s', 'main'), 'start');

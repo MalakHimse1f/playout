@@ -360,8 +360,10 @@ writeRevised(dir, file, base, text)                   // the precondition write 
 // becomes the backlog's first finished status, and the folder's build and test commands run in the work tree: a phone
 // build has no review, so when they pass (or none is set) the build reads `ready: true` (PL-096). Its work tree is
 // recorded as a feature's is (work-trees.js recordSpace, keyed build:<run>), so GET /api/builds/:run/merge gives the
-// feature's spaceView (target, instructions for another harness, edits since the build and checks) and
-// POST /api/builds/:run/merge { confirm: true, seen? } runs the same mergeSpace, PL-094 guard included.
+// owner the feature's spaceView (target, paths, instructions for another harness, edits since the build and checks)
+// and anyone else with the key only `ready`, the target and the changed files, with "Merge it from Playout on the
+// Mac."; POST /api/builds/:run/merge { confirm: true, seen? } is owner-only (403 otherwise, as the feature merge) and
+// runs the same mergeSpace, PL-094 guard included. On both merge routes the owner at the Mac needs no key.
 // A failure or a Stop kills the agent's process group and puts the item back to its waiting status with a note in the build; the branch and the work tree stay. At most MAX_RUNNING (2)
 // builds run at once and one per item. Each build (state, note, branch, device, times) is kept in
 // $PLAYOUT_HOME/builds/runs.json, so GET /api/builds still shows it after a restart. Closing the server stops running

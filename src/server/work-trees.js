@@ -141,14 +141,20 @@ export async function openSpace(ctx, now = new Date()) {
 export const NO_SETUP = 'Files git ignores, such as node_modules or .env, are not in the work tree: name a setup command in Checks if the checks need them';
 
 /**
- * A folder's setup command (PL-092): "checks.setup" for the first folder, "checks.folders.<label>.setup" for another,
- * or null. A new work tree has none of the files git ignores (node_modules, .env); the owner's command prepares them.
+ * A folder's own check command `name` (setup, build or test): "checks.<name>" for the first folder,
+ * "checks.folders.<label>.<name>" for another, or null.
  */
-export function setupCommand(project, label) {
+export function folderCommand(project, label, name) {
   const checks = project.settings?.checks ?? {};
-  const command = label === foldersFound(project)[0]?.label ? checks.setup : checks.folders?.[label]?.setup;
+  const command = label === foldersFound(project)[0]?.label ? checks[name] : checks.folders?.[label]?.[name];
   return typeof command === 'string' && command.trim() ? command.trim() : null;
 }
+
+/**
+ * A folder's setup command (PL-092), or null. A new work tree has none of the files git ignores (node_modules, .env);
+ * the owner's command prepares them.
+ */
+export const setupCommand = (project, label) => folderCommand(project, label, 'setup');
 
 /**
  * Runs a setup command in the folder's work tree, with PLAYOUT_OWNER_DIR set to the owner's folder so that a script
@@ -213,8 +219,8 @@ const named = (part) => part.labels.join(' and ') || path.basename(part.top);
 
 /** What to hand another harness: each work tree, its branch, where it goes and what to check first. */
 export function instructionsFor(project, space, title, passed = 'The review found it matches the spec.') {
-  const { build, test } = project.settings?.checks ?? {};
-  const checks = [build, test].filter(Boolean);
+  // The checks of the folders in these work trees, not only the first folder's.
+  const checks = [...new Set(space.parts.flatMap((p) => p.labels.flatMap((label) => ['build', 'test'].map((name) => folderCommand(project, label, name)))).filter(Boolean))];
   const lines = [
     `Playout built "${title}" in its own Git work tree. ${passed} Nothing is merged yet.`,
     '',

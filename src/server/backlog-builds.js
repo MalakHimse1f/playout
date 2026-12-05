@@ -16,8 +16,8 @@ import { stageRoute } from '../core/discovery.js';
 import { commandsFor } from './build.js';
 import { CHECK_TIMEOUT_MS, runCommand } from './command.js';
 import { backlogFolder, readItem, setStatus } from './repository.js';
-import { foldersFound, listProjects, playoutHome, projectId, readJson, readProject, readText, writeFileAtomic } from './store.js';
-import { NO_SETUP, addWorkTree, markReviewed, mergeSpace, readSpace, recordSpace, runSetup, runSpace, setupCommand, spaceView, treesHome } from './work-trees.js';
+import { listProjects, playoutHome, projectId, readJson, readProject, readText, writeFileAtomic } from './store.js';
+import { NO_SETUP, addWorkTree, folderCommand, markReviewed, mergeSpace, readSpace, recordSpace, runSetup, runSpace, setupCommand, spaceView, treesHome } from './work-trees.js';
 
 const ITEM_ID = /^[A-Z][A-Z0-9]*-\d+$/;
 // ponytail: one fixed limit for the whole Mac; make it a setting when someone needs more than two at once.
@@ -111,13 +111,11 @@ const SYSTEM = [
  * @returns {Promise<{ ok: boolean, text: string }>}
  */
 async function checkRun(run, project, label, signal) {
-  const checks = project.settings?.checks ?? {};
-  const own = label === foldersFound(project)[0]?.label ? checks : checks.folders?.[label] ?? {};
   const ran = [];
   for (const name of ['build', 'test']) {
-    const command = typeof own[name] === 'string' ? own[name].trim() : '';
+    const command = folderCommand(project, label, name);
     if (!command) continue;
-    const result = await runCommand(command, { cwd: run.tree, timeoutMs: checks.timeout_ms ?? CHECK_TIMEOUT_MS, signal });
+    const result = await runCommand(command, { cwd: run.tree, timeoutMs: project.settings?.checks?.timeout_ms ?? CHECK_TIMEOUT_MS, signal });
     if (!result.ok) return { ok: false, text: `Its ${name} check ${result.timed_out ? 'timed out' : 'failed'}: ${command}. It is not offered for merge.` };
     ran.push(command);
   }
@@ -144,9 +142,10 @@ export function createBacklogBuildsPackage({ limit = MAX_RUNNING } = {}) {
   let counter = 0;
 
   /** Checks the key, then runs `act`; a refusal is recorded and answered with its reason. */
-  async function guarded(req, h, act, about = () => ({})) {
+  async function guarded(req, h, act, about = () => ({}), { owner = false } = {}) {
     try {
-      if (!h.accessKey(keyOf(req))) refuse(401, 'no-key', 'This needs the access key that sharing shows on the Mac. Send it as x-playout-key.');
+      // `owner`: the person running Playout, at the Mac, needs no key here (as on the feature's own merge).
+      if (!(owner && req.person?.role === 'owner') && !h.accessKey(keyOf(req))) refuse(401, 'no-key', 'This needs the access key that sharing shows on the Mac. Send it as x-playout-key.');
       return await act();
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
@@ -385,17 +384,25 @@ export function createBacklogBuildsPackage({ limit = MAX_RUNNING } = {}) {
     return run.ready ? null : run.checked ?? 'it was built before Playout offered merge back';
   }
 
-  /** Ready to merge (PL-096), as a feature's Review shows it: where it goes, and instructions for another harness. */
+  /**
+   * Ready to merge (PL-096), as a feature's Review shows it: where it goes, and instructions for another harness. Only
+   * the owner gets the work tree's paths and the instructions; anyone else with the key gets the target and the files
+   * changed since the build, and is told to merge from the Mac.
+   */
   function mergeInfo(req) {
     const run = findRun(req);
     const space = readSpace(run.projectDir, runSpace(run.id));
     const why = notReady(run);
-    const workTree = space ? spaceView(readProject(run.projectDir), space, `${run.item}: ${run.title}`, { ready: !why, passed: `It was built from the phone and has no review. ${run.checked ?? ''}`.trim() }) : null;
+    const full = space ? spaceView(readProject(run.projectDir), space, `${run.item}: ${run.title}`, { ready: !why, passed: `It was built from the phone and has no review. ${run.checked ?? ''}`.trim() }) : null;
+    const workTree = full && req.person?.role !== 'owner'
+      ? { branch: full.branch, parts: full.parts.map(({ label, target }) => ({ label, target })), unreviewed: full.unreviewed, merge: 'Merge it from Playout on the Mac.' }
+      : full;
     return { ready: !why && Boolean(workTree), why: why ?? (workTree ? null : 'its work tree is gone'), workTree };
   }
 
   /** Merges a build back once it is ready and confirmed: the feature build's own merge, with its guards (PL-094). */
   async function merge(req, h) {
+    if (req.person?.role !== 'owner') refuse(403, 'not-owner', 'Only the person running Playout can merge.');
     confirmed(req, ['confirm', 'seen']);
     const run = findRun(req);
     const why = notReady(run);
@@ -430,8 +437,8 @@ export function createBacklogBuildsPackage({ limit = MAX_RUNNING } = {}) {
       { method: 'GET', path: '/api/builds', action: ACTION, priority: 'before', handler: (req, h) => guarded(req, h, () => ({ limit, builds: [...runs.values()].map(view) }), about(req)) },
       { method: 'GET', path: '/api/builds/:run', action: ACTION, priority: 'before', handler: (req, h) => guarded(req, h, () => view(findRun(req)), about(req)) },
       { method: 'POST', path: '/api/builds/:run/stop', action: ACTION, priority: 'before', bodyLimit: BODY_LIMIT, handler: (req, h) => guarded(req, h, () => stop(req, h), about(req)) },
-      { method: 'GET', path: '/api/builds/:run/merge', action: ACTION, priority: 'before', handler: (req, h) => guarded(req, h, () => mergeInfo(req), about(req)) },
-      { method: 'POST', path: '/api/builds/:run/merge', action: ACTION, priority: 'before', bodyLimit: BODY_LIMIT, handler: (req, h) => guarded(req, h, () => merge(req, h), about(req)) },
+      { method: 'GET', path: '/api/builds/:run/merge', action: ACTION, priority: 'before', handler: (req, h) => guarded(req, h, () => mergeInfo(req), about(req), { owner: true }) },
+      { method: 'POST', path: '/api/builds/:run/merge', action: ACTION, priority: 'before', bodyLimit: BODY_LIMIT, handler: (req, h) => guarded(req, h, () => merge(req, h), about(req), { owner: true }) },
     ],
     /** The server has started: the builds kept on disk are read, and any cut off by a crash are closed. */
     startMonitors() {
