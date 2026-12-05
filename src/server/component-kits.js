@@ -177,12 +177,25 @@ export function listKits(project, person) {
   };
 }
 
-/** The platform of each kit the project can see, by kit name: the source an interview's components name. */
+const platformsRead = new WeakMap();
+
+/**
+ * The platform of each kit the project can see, by kit id: the source an interview's components name. Older
+ * interviews named the kit by its name, so a name finds a platform too, unless kits of different platforms share it.
+ * Read once per project object: each stage run works from its own (runStage, runBuild).
+ */
 export function kitPlatforms(project) {
-  return new Map(listKits(project, null).kits.flatMap(({ id, name, digest }) => {
+  if (platformsRead.has(project)) return platformsRead.get(project);
+  const byId = new Map(), byName = new Map();
+  for (const { id, name, digest } of listKits(project, null).kits) {
     const platform = revision(project, id, digest)?.kit.platform;
-    return platform ? [[name, platform]] : [];
-  }));
+    if (!platform) continue;
+    byId.set(id, platform);
+    byName.set(name, byName.has(name) && byName.get(name) !== platform ? null : platform);
+  }
+  const found = { get: (source) => byId.get(source) ?? byName.get(source) ?? undefined };
+  platformsRead.set(project, found);
+  return found;
 }
 
 function reportFor(value, settings, browserCheck, retry) {

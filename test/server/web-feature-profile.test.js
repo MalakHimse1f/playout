@@ -7,12 +7,14 @@ import test from 'node:test';
 import { buildInterviewProfile } from '../../src/core/profile.js';
 import { settingsForSlice } from '../../src/core/record.js';
 import { renderBacklog, renderSpec } from '../../src/core/render.js';
-import { listKits, resolveKit, resolvedCatalog } from '../../src/server/component-kits.js';
+import { kitPlatforms, listKits, resolveKit, resolvedCatalog } from '../../src/server/component-kits.js';
+import { runBuild } from '../../src/server/build.js';
 import { createFeature, exportOutputs, runPipeline } from '../../src/server/pipeline.js';
 import { profileForFeature, profilePromptBlock } from '../../src/server/profile-http.js';
 import { commitProfileRevision } from '../../src/server/profile-store.js';
 import { appendKitDecision } from '../../src/server/settings-log.js';
 import { openContext } from '../../src/server/stage.js';
+import { shipsTo } from '../../src/server/prompt.js';
 import { addProject, featureDir, readProject } from '../../src/server/store.js';
 import { projectId } from '../../src/server/http.js';
 import { call, serve } from '../http/helpers.test.js';
@@ -132,4 +134,78 @@ test('a team-approved iOS kit is not named as a web-only feature\'s kit in its e
   const shown = (await call(server, 'GET', `/api/projects/${projectId(dir)}/features/${id}`)).json;
   assert.ok(shown.record, 'the feature response came back');
   assert.equal(shown.componentKit, undefined);
+});
+
+// PL-118: the done scenario. A SwiftUI project with an interview profile and an approved iOS team kit.
+test('a web-only feature\'s Ground, Plan and Build prompts and footing never name SwiftUI or the iOS kit', async (t) => {
+  const shipped = JSON.parse(fs.readFileSync(new URL('../../kits/components/swiftui.json', import.meta.url), 'utf8'));
+  const team = {
+    v: 1, id: 'atlas-r1', name: 'Atlas', platform: 'ios', min_os: 'iOS 17', minimum: { tap: 'tap', text: 'text' },
+    facts: Object.fromEntries(['tap', 'text', 'control-width', 'button-height'].map((key) => [key, shipped.facts[key]])),
+    catalog: [{ ...shipped.catalog.find((part) => part.node === 'button'), name: 'Action', built_with: 'Atlas.Action', kind: 'design-system', limits: 'Minimum target {tap}.' }],
+  };
+  const { ctx, agent } = await webFeature(t, {
+    kit: 'atlas-r1',
+    files: { '.playout/kits/components/atlas-r1.json': JSON.stringify(team) },
+    setup: (root) => {
+      const { digest } = listKits(readProject(root), null).kits.find((k) => k.id === 'atlas-r1');
+      appendKitDecision(root, { op: 'kit-approve', kit: 'atlas-r1', digest, who: { ...who, at: '2026-12-01T00:00:00.000Z' } });
+    },
+  });
+  const resolved = resolveKit(ctx.project, null);
+  assert.equal(resolved.status, 'approved');
+  // The interview: platforms and framework stated, the oldest OS left to the kit's defaults ("Defaults from Atlas").
+  const profile = buildInterviewProfile({
+    appId: 'habits', appName: 'Habits', answers: { platforms: 'iOS and web', framework: 'SwiftUI' },
+    kitCatalog: resolvedCatalog(resolved), kitName: resolved.kit.name, kitPlatform: resolved.kit.platform,
+  });
+  commitProfileRevision(ctx.projectDir, profile, { baseDigest: null, who, reason: 'Interview' });
+
+  assert.equal((await runPipeline(ctx, { auto: true })).stopped, null);
+  await runBuild(ctx);
+  const prompts = agent.calls.filter((c) => ['ground', 'plan', 'build'].includes(c.stage));
+  assert.deepEqual([...new Set(prompts.map((c) => c.stage))], ['ground', 'plan', 'build']);
+  // The system text is the stage's fixed guide, the same for every feature; the prompt carries the project.
+  for (const call of prompts) assert.doesNotMatch(call.prompt, /swiftui|atlas/i, call.stage);
+  const { ground } = ctx.record.stage;
+  assert.doesNotMatch(JSON.stringify({ footing: ground.footing_line, stack: ground.stack, catalog: ground.catalog }), /swiftui|atlas/i);
+});
+
+test('kits that share a name are told apart by id, and read once for a project', (t) => {
+  useHome(t);
+  const dir = tempDir(t);
+  const shipped = JSON.parse(fs.readFileSync(new URL('../../kits/components/swiftui.json', import.meta.url), 'utf8'));
+  const kit = (id, platform) => ({ ...shipped, id, name: 'Atlas', platform });
+  write(dir, {
+    ...projectFiles({ targets }),
+    '.playout/kits/components/atlas-ios.json': JSON.stringify(kit('atlas-ios', 'ios')),
+    '.playout/kits/components/atlas-web.json': JSON.stringify(kit('atlas-web', 'web')),
+  });
+  const project = readProject(dir);
+  const kits = kitPlatforms(project);
+  assert.equal(kits.get('atlas-ios'), 'ios');
+  assert.equal(kits.get('atlas-web'), 'web');
+  assert.equal(kits.get('Atlas'), undefined, 'a shared name names no platform');
+  assert.equal(kitPlatforms(project), kits);
+});
+
+test('a stack line that names no platform reaches a feature only when the project\'s kit builds for it', async (t) => {
+  const { ctx } = await webFeature(t);
+  const profile = buildInterviewProfile({ appId: 'habits', appName: 'Habits', answers: { platforms: 'iOS and web', framework: 'SwiftUI' }, kitName: 'SwiftUI, iOS 27' });
+  const lines = (record) => profileForFeature({ ...profile, stack: [...profile.stack, { id: 'analytics', key: 'Analytics', value: 'Amplitude', category: 'analytics' }] }, ctx.project, record).stack.map((s) => s.id);
+  assert.deepEqual(lines(ctx.record), ['analytics']);
+  assert.deepEqual(lines({ ...ctx.record, targets: ['iphone', 'web'] }), ['platforms', 'ui-framework', 'oldest-os', 'analytics']);
+  // The project's iOS kit builds for an iPhone-only feature: its own SwiftUI lines stay.
+  assert.deepEqual(lines({ ...ctx.record, targets: ['iphone'] }), ['platforms', 'ui-framework', 'oldest-os', 'analytics']);
+});
+
+test('a feature with no target states keeps every stack line, with or without a kit', async (t) => {
+  const { ctx } = await webFeature(t);
+  const profile = buildInterviewProfile({ appId: 'habits', appName: 'Habits', answers: { platforms: 'iOS and web', framework: 'SwiftUI' }, kitName: 'SwiftUI, iOS 27' });
+  const record = { ...ctx.record, targets: ['iphone'] };
+  for (const kit of ['swiftui', null]) {
+    const project = { ...ctx.project, settings: { ...ctx.project.settings, kit, targets: [{ id: 'iphone', states: [] }, { id: 'web', states: ['laptop'] }] } };
+    assert.deepEqual(shipsTo(project, record), []);
+    assert.deepEqual(profileForFeature(profile, project, record).stack.map((s) => s.id), ['platforms', 'ui-framework', 'oldest-os'], String(kit));
+  }
 });

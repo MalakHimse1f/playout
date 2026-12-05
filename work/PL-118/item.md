@@ -10,6 +10,8 @@ After PL-065: interview stack lines such as UI framework and Platforms carry no 
 
 A web-only feature's prompts, footing and defaults never name another platform's framework or kit; kit lookups use the kit id and are computed once per stage run.
 
+Decided 2026-12-05 by the orchestrator for Lane (overnight run; Lane may change it): a profile stack line that names no platform and is about a platform (category platform, framework or ui-library, such as an interview's Platforms, UI framework and Oldest OS versions) is left out of a feature the project's kit does not build for (so an iPhone-only feature in an iOS and web project with an iOS kit keeps them); with no kit platform, it is left out of a feature that leaves out one of the project's platforms; a feature with no target states keeps every line; other unplatformed lines (analytics, flags, storage) stay. An older interview component of unknown platform is judged by the kit whose id it names, else by a kit name only when no two kits of different platforms share it. The ground prompt's playout.json no longer carries the project kit id for any feature; the kit block names the kit when it builds for the feature.
+
 ## Definition of done
 
 ```gherkin
