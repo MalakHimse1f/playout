@@ -165,6 +165,8 @@ export const AUTOPILOT_SHAPES = {
   },
   // One drawing worker: the concept's screens and its spec.
   draw: { screens: [{ id: 'id', html: 'string' }], spec: 'string' },
+  // Make it work (PL-185): the concept as one self-contained working app.
+  app: { html: 'string' },
 };
 
 const words = (text) => new Set(String(text).toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2));
@@ -218,6 +220,21 @@ export function drawProblems(value, screens) {
     const missing = ids.filter((id) => !section?.entries.has(id));
     if (missing.length) report('spec', `add a "### <id>" entry under "## ${title}" for: ${missing.join(', ')}`);
   });
+  return problems;
+}
+
+/**
+ * What a working prototype gets wrong (PL-185): an element of the drawn screens without its data-el in the app, so
+ * the spec would lose it, or a file it loads from the network, which the sandbox blocks.
+ */
+export function appProblems(value, screens) {
+  const problems = [];
+  const have = new Set(elementIds(value.html));
+  const missing = [...new Set(screens.flatMap((s) => elementIds(s.html)))].filter((id) => !have.has(id));
+  if (missing.length) problems.push({ path: 'html', msg: `keep data-el on every element of the drawn screens; missing: ${missing.join(', ')}` });
+  if (/\b(?:src|href)\s*=\s*["']?(?:https?:)?\/\/|url\(\s*["']?(?:https?:)?\/\/|@import/i.test(value.html)) {
+    problems.push({ path: 'html', msg: 'inline everything: the prototype runs offline and loads nothing from the network' });
+  }
   return problems;
 }
 

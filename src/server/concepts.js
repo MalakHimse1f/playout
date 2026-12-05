@@ -3,16 +3,21 @@
 //
 //   GET /api/projects/:p/features/:f/concepts                      run state, assumptions, research, each concept
 //   GET /api/projects/:p/features/:f/concepts/:n/screens/:screen   one screen's HTML, for a sandboxed iframe
+//   POST /api/projects/:p/features/:f/concepts/:n/app              Make it work (PL-185): a job that writes app/index.html
+//   GET /api/projects/:p/features/:f/concepts/:n/app               the working prototype, for a sandboxed iframe
 //
 // A screen is agent-written HTML. It is served with a CSP sandbox in an opaque origin, with no network, and only
 // Playout's own picker script runs (by its hash): the screen's scripts never run, and nothing in it reaches the page
 // or the API. The picker only posts which data-el was clicked to the parent, and outlines what the parent asks.
+// The working prototype is a real app, so its own scripts run, still in an opaque origin with no network (APP_POLICY).
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { conceptOf } from '../core/concept.js';
 import { registerHttpPackage } from './http.js';
 import { autopilotDir } from './autopilot.js';
+import { APP_FILE, runConceptApp } from './concept-app.js';
 import { machineFolders } from './mask.js';
 
 const N = /^[1-9]\d?$/;
@@ -39,6 +44,27 @@ function screenFile(conceptDir, concept, screenId) {
   return path.join(conceptDir, file);
 }
 
+/** When the concept's working prototype was last written (to reload it after a rebuild), or null when it has none. */
+function appVersion(folder) {
+  const real = inside(folder, path.join(folder, APP_FILE));
+  try { return real ? String(Math.trunc(fs.statSync(real).mtimeMs)) : null; } catch { return null; }
+}
+
+/** One concept's folder, concept.json, drawn screens and spec, as Make it work reads them; null when it is not there. */
+function conceptSource(dir, id, n) {
+  if (!N.test(n)) return null;
+  const concepts = path.join(autopilotDir(dir, id), 'concepts');
+  const folder = path.join(concepts, n);
+  if (!inside(concepts, folder)) return null;
+  const concept = readJson(folder, path.join(folder, 'concept.json'));
+  if (!concept || typeof concept !== 'object') return null;
+  const screens = (Array.isArray(concept.screens) ? concept.screens : []).filter((s) => SCREEN.test(s?.id ?? '')).flatMap((s) => {
+    const html = readText(folder, screenFile(folder, concept, s.id));
+    return html == null ? [] : [{ id: s.id, title: str(s.title, 120) || s.id, html }];
+  });
+  return { n: Number(n), folder: fs.realpathSync(folder), concept: { ...concept, name: str(concept.name, 120) || `Concept ${n}` }, screens, spec: readText(folder, path.join(folder, 'spec.md')) ?? '' };
+}
+
 /** Every concepts/<n>/ with a readable concept.json, in number order. */
 export function readConcepts(dir, id) {
   const root = path.join(autopilotDir(dir, id), 'concepts');
@@ -60,17 +86,18 @@ export function readConcepts(dir, id) {
       screens: (Array.isArray(c.screens) ? c.screens : []).filter((s) => SCREEN.test(s?.id ?? '')).map((s) => ({ id: s.id, title: str(s.title, 120) || s.id })),
       revision: c.revision ?? null,
       spec: readText(folder, path.join(folder, 'spec.md')) ?? '',
+      app: appVersion(folder),
     }];
   });
 }
 
-/** The policy a screen is served under. No allow-same-origin: the screen gets an opaque origin. */
-
-// Posts the data-el a click lands on to the parent; outlines the element the parent names (hover or selected).
-const PICKER = `(()=>{const s=document.createElement('style');s.textContent='[data-el]{cursor:pointer}[data-po-on]{outline:2px solid #2f6fed!important;outline-offset:2px}[data-po-hover]{outline:2px dashed #2f6fed!important;outline-offset:2px}';document.head.append(s);
+// Posts the data-el a click lands on to the parent; outlines the element the parent names (hover or selected). On a
+// drawn screen a click only picks; in the working prototype it also does what the app does.
+const picker = (prevent) => `(()=>{const s=document.createElement('style');s.textContent='[data-el]{cursor:pointer}[data-po-on]{outline:2px solid #2f6fed!important;outline-offset:2px}[data-po-hover]{outline:2px dashed #2f6fed!important;outline-offset:2px}';document.head.append(s);
 const mark=(a,id)=>{for(const e of document.querySelectorAll('['+a+']'))e.removeAttribute(a);if(id)for(const e of document.querySelectorAll('[data-el]'))if(e.dataset.el===id){e.setAttribute(a,'');if(a==='data-po-on')e.scrollIntoView({block:'nearest'});}};
-addEventListener('click',(e)=>{e.preventDefault();const t=e.target.closest('[data-el]');parent.postMessage({playout:'pick',el:t?t.dataset.el:null},'*');},true);
+addEventListener('click',(e)=>{${prevent ? 'e.preventDefault();' : ''}const t=e.target.closest('[data-el]');parent.postMessage({playout:'pick',el:t?t.dataset.el:null},'*');},true);
 addEventListener('message',(e)=>{if(e.source!==parent)return;const d=e.data||{};if(d.playout==='mark')mark(d.hover?'data-po-hover':'data-po-on',typeof d.el==='string'?d.el:null);});})();`;
+const PICKER = picker(true);
 
 /**
  * The policy a screen is served under. No allow-same-origin: the screen gets an opaque origin. Scripts are allowed
@@ -79,9 +106,17 @@ addEventListener('message',(e)=>{if(e.source!==parent)return;const d=e.data||{};
  */
 export const SCREEN_POLICY = `sandbox allow-scripts; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; script-src 'sha256-${crypto.createHash('sha256').update(PICKER).digest('base64')}'; base-uri 'none'; form-action 'none'`;
 
-/** The screen's HTML with the picker added at its end. */
-export function withPicker(html) {
-  const script = `<script>${PICKER}</script>`;
+/**
+ * The policy the working prototype is served under (PL-185). Its own inline scripts and styles run, as an app's must,
+ * but in an opaque origin (no allow-same-origin: no Playout cookies, storage or page) with nothing to load or call
+ * (default-src 'none' covers fetch, XHR, WebSocket, frames and workers), no navigating the top page, no popups, and
+ * forms that run their handlers but submit nowhere.
+ */
+export const APP_POLICY = "sandbox allow-scripts allow-forms; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; base-uri 'none'; form-action 'none'";
+
+/** The screen's HTML with the picker added at its end; `app` for the working prototype, whose clicks go through. */
+export function withPicker(html, app = false) {
+  const script = `<script>${app ? picker(false) : PICKER}</script>`;
   return /<\/body>/i.test(html) ? html.replace(/<\/body>(?![\s\S]*<\/body>)/i, () => `${script}</body>`) : html + script;
 }
 
@@ -121,6 +156,37 @@ export const conceptsHttpPackage = {
         const data = Buffer.from(withPicker(res.forOwner ? html : machineFolders()(html)));
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-length': data.length, 'cache-control': 'no-cache', 'content-security-policy': SCREEN_POLICY });
         res.end(data);
+      },
+    },
+    {
+      method: 'GET',
+      path: '/api/projects/:p/features/:f/concepts/:n/app',
+      action: 'read',
+      handler({ params, res }, { projectDirOf, featureOf, missing }) {
+        const dir = projectDirOf(params.p);
+        const source = conceptSource(dir, featureOf(dir, params.f), params.n);
+        const html = source && readText(source.folder, path.join(source.folder, APP_FILE));
+        if (html == null) throw missing('This concept has no working prototype yet.');
+        const data = Buffer.from(withPicker(res.forOwner ? html : machineFolders()(html), true));
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-length': data.length, 'cache-control': 'no-cache', 'content-security-policy': APP_POLICY });
+        res.end(data);
+      },
+    },
+    {
+      method: 'POST',
+      path: '/api/projects/:p/features/:f/concepts/:n/app',
+      action: 'run',
+      handler(request, { projectDirOf, featureOf, readRecord, featureJob, missing, conflict }) {
+        const { params } = request;
+        const dir = projectDirOf(params.p);
+        const id = featureOf(dir, params.f);
+        const record = readRecord(dir, id);
+        if (!conceptOf(record)) throw conflict('Make it work turns a concept into a prototype: start a concept to use it.');
+        if (record.handoff) throw conflict('This slice is handed off, so its concepts are frozen.');
+        const source = conceptSource(dir, id, params.n);
+        if (!source) throw missing('There is no such concept.');
+        if (!source.screens.length) throw conflict('This concept has no screens yet: draw them first.');
+        return featureJob(request, 'concept-app', 'app', (ctx) => runConceptApp(ctx, source), { stage: 'app', concept: source.n });
       },
     },
   ],
