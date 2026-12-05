@@ -859,7 +859,7 @@
 :where([data-wf-behavior]) { position: relative; }
 :where([data-wf-behavior="sticky"], [data-wf-behavior="collapse-on-scroll"]) { background-color: var(--wf-f1, #f7f7f7); }
 .wf-behave {
-  position: absolute; left: calc(8 * var(--wp)); bottom: calc(8 * var(--wp)); z-index: 3;
+  position: absolute; right: calc(8 * var(--wp)); top: calc(8 * var(--wp)); z-index: 3;
   display: flex; align-items: center; gap: calc(3 * var(--wp)); max-width: calc(100% - 16 * var(--wp));
   padding: calc(2 * var(--wp)) calc(7 * var(--wp)) calc(2 * var(--wp)) calc(5 * var(--wp));
   border: var(--wf-line, 1px) dashed var(--wf-bd, #cfcfcf); border-radius: calc(10 * var(--wp)); background: #fff;
@@ -869,17 +869,21 @@
 .wf-behave > svg { flex: none; width: calc(12 * var(--wp)); height: calc(12 * var(--wp)); }
 .wf-behave > span { overflow: hidden; text-overflow: ellipsis; }
 [data-wf-moving] .wf-behave { opacity: 0; }
-.wf-edge > .wf-behave { left: auto; right: calc(16 * var(--wp)); bottom: calc(-12 * var(--wp)); }
-.wf-tabslot > .wf-behave { left: auto; bottom: auto; right: calc(24 * var(--wp)); top: calc(-24 * var(--wp)); }
-.lbc > .wf-behave { left: auto; bottom: auto; right: calc(100% + 8 * var(--wp)); top: 50%; transform: translateY(-50%); max-width: none; }
+.wf-edge > .wf-behave { top: auto; right: calc(16 * var(--wp)); bottom: calc(-12 * var(--wp)); }
+.wf-tabslot > .wf-behave { right: calc(24 * var(--wp)); top: calc(-24 * var(--wp)); }
+.lbc > .wf-behave { right: calc(100% + 8 * var(--wp)); top: 50%; transform: translateY(-50%); max-width: none; }
 
-[data-wf-behavior="collapse-on-scroll"] {
-  --wf-p: clamp(0, calc(var(--wf-y, 0) / var(--wf-dist)), 1);
-  --wf-h: calc(var(--wf-from) + (var(--wf-to) - var(--wf-from)) * var(--wf-p));
-  position: sticky; top: 0; z-index: 2; overflow: hidden; max-height: none;
+/* The still is at least `from` tall and never cut: a drawing may hold more than the stated height. While it plays,
+   it goes from the height it was drawn at (--wf-start, measured by the player) to `to`. */
+[data-wf-behavior="collapse-on-scroll"] { position: sticky; top: 0; z-index: 2; max-height: none; min-height: calc(var(--wf-from) * var(--wp)); }
+[data-wf-y] [data-wf-behavior="collapse-on-scroll"] {
+  --wf-s: var(--wf-start, var(--wf-from));
+  --wf-p: clamp(0, calc(var(--wf-y, 0) / max(1, var(--wf-s) - var(--wf-to), var(--wf-to) - var(--wf-s))), 1);
+  --wf-h: calc(var(--wf-s) + (var(--wf-to) - var(--wf-s)) * var(--wf-p));
+  overflow: hidden; min-height: 0;
   height: calc(var(--wf-h) * var(--wp));
   /* The part keeps its place in the content: what follows moves up as it shrinks, then scrolls under it. */
-  margin-bottom: calc(max(0, var(--wf-from) - var(--wf-h)) * var(--wp));
+  margin-bottom: calc(max(0, var(--wf-s) - var(--wf-h)) * var(--wp));
 }
 [data-wf-behavior="sticky"] { position: sticky; top: 0; z-index: 2; }
 [data-wf-behavior="parallax"] { transform: translateY(calc(var(--wf-y, 0) * var(--wf-lag) * var(--wp))); }

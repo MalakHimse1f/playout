@@ -904,7 +904,8 @@ export function composeOver(screen, under) {
   const s = obj(screen);
   if (!s || !str(s.over)) return screen;
   const base = obj(under) || { body: [{ t: 'text', s: 'caption', dim: true, v: `Presented over "${str(s.over)}"` }] };
-  const out = { ...base, notes: s.notes };
+  // The moment's own notes and behaviors: the screen beneath is not scrolled while a sheet or an alert is up.
+  const out = { ...base, notes: s.notes, behaviors: s.behaviors };
   if (s.studioTaps || base.studioTaps) out.studioTaps = [...arr(base.studioTaps), ...arr(s.studioTaps)];
   delete out.over;
   if (obj(s.sheet)) { out.sheet = s.sheet; delete out.alert; }

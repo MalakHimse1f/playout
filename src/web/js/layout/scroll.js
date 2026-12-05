@@ -15,6 +15,13 @@ export function pointsPerPixel(root) {
 export function scrollFrame(root, to) {
   const y = Math.max(0, Math.round(Number(to) || 0));
   const was = Number(root.dataset.wfY) || 0;
+  // Starting from the still: a collapsing part shrinks from the height it was drawn at.
+  if (!root.hasAttribute('data-wf-y')) {
+    for (const part of root.querySelectorAll('[data-wf-behavior="collapse-on-scroll"]')) {
+      const wp = parseFloat(getComputedStyle(part).getPropertyValue('--wp')) || 1;
+      part.style.setProperty('--wf-start', String(Math.round(part.offsetHeight / wp)));
+    }
+  }
   if (y > was) root.dataset.wfDir = 'down';
   else if (y < was) root.dataset.wfDir = 'up';
   if (y === 0) delete root.dataset.wfDir;

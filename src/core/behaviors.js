@@ -112,7 +112,8 @@ export function behaviorSentence(b, partName = b.part) {
 export function scrollRange(list) {
   let far = 320;
   for (const b of list) {
-    if (b.kind === 'collapse-on-scroll') far = Math.max(far, Math.abs(b.from - b.to) + 160);
+    // A drawing may stand taller than `from`: room for that too.
+    if (b.kind === 'collapse-on-scroll') far = Math.max(far, Math.abs(b.from - b.to) + 240);
     if (b.kind === 'show-on-scroll') far = Math.max(far, b.at + FADE + 160);
   }
   return far;
@@ -127,7 +128,7 @@ const GLYPH = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke
  */
 export function behaviorMark(b, { edge = 'bottom' } = {}) {
   const vars = [];
-  if (b.kind === 'collapse-on-scroll') vars.push(`--wf-from:${b.from}`, `--wf-to:${b.to}`, `--wf-dist:${Math.max(1, Math.abs(b.from - b.to))}`);
+  if (b.kind === 'collapse-on-scroll') vars.push(`--wf-from:${b.from}`, `--wf-to:${b.to}`);
   if (b.kind === 'show-on-scroll') vars.push(`--wf-at:${b.at}`);
   if (b.kind === 'parallax') vars.push(`--wf-lag:${Math.round((1 - b.rate) * 100) / 100}`);
   const { label } = describeBehavior(b);

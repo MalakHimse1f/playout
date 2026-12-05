@@ -120,3 +120,41 @@ test('Hide on scroll: in the Spec prototype the floating button hides on scroll 
   assert.deepEqual(result.down, { fab: '0', hero: 160, scroll: true }, 'hidden while scrolling down; the header shrinks');
   assert.deepEqual(result.up, { fab: '1', hero: 200, scroll: true }, 'shown again on scroll up');
 });
+
+test('a header drawn taller than its stated height is never cut in the still, and collapses from the height it was drawn at', { skip }, async (t) => {
+  const style = read('kits/devices/devices.css') + read('src/web/css/wire.css');
+  const tall = {
+    nav: { title: 'Maya Okafor', back: 'Feed' },
+    body: [
+      { t: 'v', id: 'profile-header', c: [
+        { t: 'image', label: 'Cover photo', ratio: '3:1' },
+        { t: 'row', title: 'Maya Okafor', sub: 'Trail runner, Marin County' },
+        { t: 'h', c: [{ t: 'stat', label: 'Followers', value: '1,204' }, { t: 'stat', label: 'Following', value: '318' }] },
+        { t: 'button', id: 'follow-button', label: 'Follow', kind: 'primary' },
+      ] },
+      { t: 'list', id: 'run-feed', c: [{ t: 'row', id: 'run-row', title: 'Mount Tam loop' }] },
+    ],
+    behaviors: [{ part: 'profile-header', kind: 'collapse-on-scroll', from: 280, to: 64 }],
+  };
+  const player = new URL('../../src/web/js/layout/scroll.js', import.meta.url).href;
+  const result = await run(t, `<!doctype html><meta charset="utf-8"><style>${style} *{transition:none!important}</style>
+    <output>Waiting</output><div id="fig" style="font-size:20px">${renderFrame('iphone', 'portrait', tall)}</div>
+    <script type="module">
+      import { pointsPerPixel, scrollFrame } from ${JSON.stringify(player)};
+      const fig = document.querySelector('#fig');
+      const header = fig.querySelector('[data-part="profile-header"]');
+      const button = fig.querySelector('[data-part="follow-button"]');
+      const ppp = pointsPerPixel(fig);
+      const h = () => Math.round(header.getBoundingClientRect().height * ppp);
+      const still = h();
+      const buttonInside = button.getBoundingClientRect().bottom <= header.getBoundingClientRect().bottom + 0.5;
+      scrollFrame(fig, 1);
+      const started = h();
+      scrollFrame(fig, 2000);
+      document.querySelector('output').textContent = JSON.stringify({ still, buttonInside, started, end: h() });
+    </script>`);
+  assert.ok(result.still > 280, `the drawing stands ${result.still} points tall`);
+  assert.equal(result.buttonInside, true, 'its Follow button is drawn, not cut off');
+  assert.equal(result.started, result.still - 1, 'it shrinks from the height it was drawn at');
+  assert.equal(result.end, 64);
+});

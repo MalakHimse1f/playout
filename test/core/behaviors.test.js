@@ -8,7 +8,7 @@ import { behaviorsOf, behaviorSentence, describeBehavior, scrollRange } from '..
 import * as R from '../../src/core/record.js';
 import { renderBrief, renderSpec } from '../../src/core/render.js';
 import { checkStage } from '../../src/core/validate.js';
-import { renderFrame, renderScreen } from '../../src/core/wire.js';
+import { composeOver, renderFrame, renderScreen } from '../../src/core/wire.js';
 import { PROFILE } from './behavior-fixture.js';
 
 const load = (name) => JSON.parse(readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url)));
@@ -54,7 +54,7 @@ test('the still draws each behavior on its part with a quiet marker, and the flo
   const html = renderFrame('iphone', 'portrait', PROFILE, { library: { ids: ['fab'], kit: null, target: 'iphone' } });
   const hero = html.match(/<div class="wf-image"[^>]*data-part="profile-header"[^>]*>/)[0];
   assert.match(hero, /data-wf-behavior="collapse-on-scroll"/);
-  assert.match(hero, /--wf-from:280;--wf-to:64;--wf-dist:216/);
+  assert.match(hero, /--wf-from:280;--wf-to:64"/);
   const fab = html.match(/<div [^>]*data-library-component="fab"[^>]*>/)[0];
   assert.match(fab, /data-wf-behavior="hide-on-scroll"/);
   assert.equal((html.match(/class="wf-behave"/g) ?? []).length, 2);
@@ -65,6 +65,8 @@ test('the still draws each behavior on its part with a quiet marker, and the flo
   const bars = renderScreen({ nav: { title: 'Feed' }, tabs: { items: [{ label: 'Feed' }, { label: 'Me' }], active: 0 }, body: [], behaviors: [{ part: 'nav', kind: 'hide-on-scroll' }, { part: 'tabs', kind: 'hide-on-scroll' }] });
   assert.match(bars, /class="wf-edge" data-wf-behavior="hide-on-scroll" data-wf-edge="top"/);
   assert.match(bars, /class="wf-tabslot" data-wf-behavior="hide-on-scroll" data-wf-edge="bottom"/);
+  // A sheet over the profile does not scroll the profile beneath it.
+  assert.equal(composeOver({ over: 'profile', sheet: { title: 'New run', body: [] } }, PROFILE).behaviors, undefined);
 });
 
 test('the wireframe shape takes behaviors, and a check holds each to a part on the screen with the numbers it needs', () => {
