@@ -1451,7 +1451,7 @@ export function recordShapeProblem(record) {
   if (!isMap(record)) return 'it is not an object';
   if (typeof record.id !== 'string' || !record.id) return '"id" is not text';
   for (const key of ['brief', 'stage', 'facts', 'choices', 'slice', 'thin', 'prices', 'orders', 'own', 'extra']) if (key in record && !isMap(record[key])) return key === 'brief' ? '"brief" is not an object' : `"${key}" is not a map by id`;
-  for (const key of ['signoffs', 'exceptions', 'comments', 'runs']) if (key in record && !Array.isArray(record[key])) return `"${key}" is not a list`;
+  for (const key of ['signoffs', 'exceptions', 'comments', 'runs', 'deeperEstimates']) if (key in record && !Array.isArray(record[key])) return `"${key}" is not a list`;
   return null;
 }
 
@@ -1898,6 +1898,38 @@ export function estimateOwn(record, decisionId, estimate, who) {
   return operate(record, who, 'estimate-own', { decision: decisionId, n: kept.cost.n, lo: kept.cost.lo, hi: kept.cost.hi, basis: kept.cost.basis, estimate: kept }, (next) => {
     next.own = { ...next.own, [decisionId]: { ...entry, estimate: kept } };
     return entry.estimate ?? null;
+  });
+}
+
+/** The most agents a deeper estimate is made for. */
+export const DEEPER_MAX_AGENTS = 8;
+
+/** A chosen agent count as a whole number from 1 to DEEPER_MAX_AGENTS, or a refusal. */
+export function agentCount(value) {
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < 1 || n > DEEPER_MAX_AGENTS) refuse(`Choose from 1 to ${DEEPER_MAX_AGENTS} agents.`);
+  return n;
+}
+
+/** The slice being estimated: earlier rounds are kept in `pastSlices` once they are built and signed off. */
+export const sliceNumber = (record) => (record.pastSlices?.length ?? 0) + 1;
+
+/**
+ * Keeps a deeper estimate of slice 1 for `agents` agents, made by an agent that read the code. Every estimate is kept,
+ * with the slice it was for, so the project can hold each one against what that slice took (server/sizing.js).
+ */
+export function addDeeperEstimate(record, estimate, who) {
+  requireSeat(who, ['agent'], 'An agent makes a deeper estimate from the code.');
+  if (!scenarios(record, 1).length) refuse('Slice 1 has nothing to estimate yet.');
+  const kept = {
+    agents: agentCount(estimate?.agents),
+    slice: sliceNumber(record),
+    ...structuredClone(Object.fromEntries(['minutes', 'tokens', 'basis', 'evidence'].map((k) => [k, estimate[k]]))),
+    by: who.by,
+    at: who.at,
+  };
+  return operate(record, who, 'deeper-estimate', { agents: kept.agents, minutes: kept.minutes.n, tokens: kept.tokens.n }, (next) => {
+    next.deeperEstimates = [...(next.deeperEstimates ?? []), kept];
   });
 }
 

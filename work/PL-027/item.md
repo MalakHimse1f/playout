@@ -15,6 +15,8 @@ Scenario: Ask for a deeper estimate
 
 The deeper pass is optional and lets the user specify the agent count. The project keeps the estimate with its actuals when they become available.
 
+Decided 2026-12-05 by the orchestrator for Lane (overnight run; Lane may change it): the deeper estimate sits in Scope's right pane under the first estimate, only for projects with a code folder. One agent, routed like `plan` (`routing.deeper` overrides it), reads the code and replies with wall-clock minutes for the chosen count (1 to 8, starting at the playbook's `inflight`), total tokens, a basis and the files it read. "Cost" is tokens, as in the first estimate; the actual side also shows dollars when the provider reported them. The project's estimates are a "Deeper estimates" table in Settings, Allowance and sizing, under "Estimate against actual": agent count, estimated time and tokens, and actual time and cost of that slice once it has usage.
+
 ## Definition of done
 
 ```gherkin

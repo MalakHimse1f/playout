@@ -1,6 +1,8 @@
 // Prices the answers people wrote in their own words, as the decisions stage prices an option, so Scope can weigh them.
 import { buildPrompt } from './prompt.js';
 import { stageShape } from '../core/validate.js';
+import { canReadCode } from '../core/discovery.js';
+import { workspace } from './folders.js';
 import { actor, askForShape, emit, recordRun, routeFor, summary, update, useCore } from './stage.js';
 
 const MAX_ROUNDS = 12;
@@ -46,4 +48,36 @@ export async function estimateOwnAnswers(ctx) {
   }
   const bad = ran.filter((e) => !e.ok);
   return bad.length ? { ok: false, ran, error: bad.flatMap((e) => e.errors).slice(-5).join('; ') } : { ok: true, ran };
+}
+
+/**
+ * A deeper estimate of slice 1 for `agents` agents: an agent reads the code folders and estimates time and tokens from
+ * what it finds. It plans as the plan stage does, so it takes the plan route; `routing.deeper` overrides it.
+ * @returns {Promise<{ ok: boolean, ran: object[], error?: string }>}
+ */
+export async function estimateDeeper(ctx, agents) {
+  const core = await useCore(ctx);
+  const { split, speckit, ...plan } = routeFor(ctx, 'plan');
+  const route = { ...plan, ...ctx.routing?.deeper };
+  const space = workspace(ctx.project, { sources: true });
+  const started = Date.now();
+  emit(ctx, 'stage-start', 'deeper', `${agents} agent${agents === 1 ? '' : 's'}`);
+  const why = !space ? 'This project has no code folder to read.'
+    : !canReadCode(route.provider) ? `"${route.provider}" cannot read code here. Choose another agent for planning.` : null;
+  const ask = why ? { ...route, ok: false, errors: [why], tries: 0 } : await askForShape(ctx, {
+    label: 'deeper', route, ...(await buildPrompt('deeper', { project: ctx.project, record: ctx.record, core, extra: { agents } })),
+    shape: stageShape('deeper'), check: (value) => core.checkStage('deeper', value),
+    tools: 'read', cwd: space.cwd, addDirs: space.others, repairTools: 'none',
+  });
+  const problems = [];
+  if (ask.ok) {
+    try {
+      update(ctx, (record) => core.addDeeperEstimate(record, { agents, ...ask.value }, actor('agent', 'agent')));
+    } catch (error) {
+      problems.push(error.message);
+    }
+  }
+  const entry = recordRun(ctx, { stage: 'deeper', started, asks: [ask], ok: ask.ok && !problems.length, errors: [...ask.errors, ...problems] });
+  emit(ctx, 'stage-end', 'deeper', summary(entry));
+  return entry.ok ? { ok: true, ran: [entry] } : { ok: false, ran: [entry], error: entry.errors.slice(-3).join('; ') };
 }

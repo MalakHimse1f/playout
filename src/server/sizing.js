@@ -11,6 +11,7 @@ import {
   measuredTokens,
   modelFamily,
 } from '../core/sizing.js';
+import { sliceNumber } from '../core/record.js';
 import { listFeatures, readProject, readRecord } from './store.js';
 
 const round = (n) => Math.round(n * 100) / 100;
@@ -137,6 +138,31 @@ export function featureComparison(record) {
 }
 
 /**
+ * Each deeper estimate of a feature beside what its slice took (featureComparison), once the slice has measured
+ * usage. An estimate made for an earlier slice keeps no actuals here: the current ones are another slice's.
+ */
+export function deeperRows(record, cmp = featureComparison(record)) {
+  const slice = sliceNumber(record);
+  return (record.deeperEstimates ?? []).map((e) => {
+    const actual = e.slice === slice && cmp?.actualMinutes != null ? cmp : null;
+    return {
+      featureId: record.id,
+      title: record.title,
+      agents: e.agents,
+      at: e.at,
+      minutes: e.minutes,
+      tokens: e.tokens,
+      basis: e.basis,
+      actualMinutes: actual?.actualMinutes ?? null,
+      actualTokens: actual?.actualTokens ?? null,
+      tokensUnknown: Boolean(actual?.tokensUnknown),
+      costUsd: actual?.costUsd ?? null,
+      complete: Boolean(actual?.complete),
+    };
+  });
+}
+
+/**
  * Computes the project's live sizing report: builds/configurations from targets,
  * calibration state (seed vs measured at 5, last 20 window), estimate-vs-actual comparisons,
  * hit rates, and plain-English assumptions.
@@ -150,12 +176,14 @@ export function projectSizing(dir) {
 
   const samples = [];
   const features = [];
+  const estimates = [];
   for (const entry of listFeatures(dir)) {
     try {
       const record = readRecord(dir, entry.id);
       samples.push(...recordOrderSamples(record, primaryBuild));
       const cmp = featureComparison(record);
       if (cmp) features.push(cmp);
+      estimates.push(...deeperRows(record, cmp));
     } catch {
       // skip unreadable feature records
     }
@@ -190,6 +218,7 @@ export function projectSizing(dir) {
     },
     samples,
     features,
+    estimates,
     hitRate: {
       minutes: minutesHit,
       tokens: tokensHit,

@@ -921,8 +921,22 @@ function estimate(report, out, ctx) {
   });
 }
 
-const CHECKS = { ground, research, facts, decisions, layout, plan, build, review, ask, draft, setup, estimate };
-const WRITTEN = ['ground', 'research', 'facts', 'decisions', 'layout', 'plan', 'ask', 'draft', 'estimate'];
+// A deeper estimate: ranges in order, and the files of the repository it rests on.
+function deeper(report, out) {
+  for (const key of ['minutes', 'tokens']) {
+    const { n, lo, hi } = out[key];
+    if (!(lo > 0 && lo <= n && n <= hi)) report(key, `needs 0 < lo <= n <= hi, got lo ${lo}, n ${n}, hi ${hi}`);
+  }
+  checkLength(report, out.basis, 25, 'basis');
+  if (!out.evidence.length) report('evidence', 'name at least one file you read and what it showed about the work');
+  out.evidence.forEach((e, i) => {
+    if (!e.file.trim()) report(`evidence[${i}].file`, 'name the file, relative to its folder');
+    checkLength(report, e.why, 20, `evidence[${i}].why`);
+  });
+}
+
+const CHECKS = { ground, research, facts, decisions, layout, plan, build, review, ask, draft, setup, estimate, deeper };
+const WRITTEN = ['ground', 'research', 'facts', 'decisions', 'layout', 'plan', 'ask', 'draft', 'estimate', 'deeper'];
 
 /**
  * Everything wrong with a stage output beyond its shape. An output of the wrong shape returns the

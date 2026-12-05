@@ -175,6 +175,7 @@ clearOwn(record, decisionId, who, was?)          // removes it; when it was the 
 noteChoice(record, decisionId, note, who, option?, was?)   // option: the one the note was written for, was: the note it started
                                                  // from; refused when another option is chosen or the note changed since
 estimateOwn(record, decisionId, estimate, who)   // an agent's estimate of the words in estimate.for; unestimated(record) lists the rest
+addDeeperEstimate(record, estimate, who)         // an agent's estimate of slice 1 for estimate.agents agents, read from the code; kept in deeperEstimates with its slice
 setSlice(record, decisionId, 1 | 2, who)         // dependents follow their parent to slice 2; refused when that would move a
                                                  // `must` decision (mustStay(record, id) says why; a cut version is held to it too)
 setThin(record, decisionId, boolean, who)
@@ -380,6 +381,7 @@ runPipeline(ctx, { from, to, auto })    // auto: confirm proposed answers, choos
                                         // auto never chooses or writes one
 // estimate.js
 estimateOwnAnswers(ctx)                 // one `estimate` call per unestimated answer in own words, routed like `decisions`
+estimateDeeper(ctx, agents)             // one `deeper` call that reads the code folders, routed like `plan`; server/sizing.js pairs it with its slice's actuals
 createFeature(projectDir, { brief, title, id, size, targets, who })   // who = { by, seat }: logged as the creator; default Playout itself
                                                  // targets: the project targets the feature ships to, chosen with the brief
                                                  // (logged as `set-targets`); left out, it starts with every one

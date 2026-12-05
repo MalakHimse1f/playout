@@ -28,6 +28,7 @@ test('each line of the log reads as a sentence that names what it was about', ()
   assert.equal(say('set-targets', { targets: ['iphone', 'duo'], added: ['duo'], removed: [] }), 'Added iPhone Duo to this feature');
   assert.equal(say('ask-target', { target: 'ipad' }), 'Asked engineering to price adding iPad 11-inch');
   assert.equal(say('something-new', {}), 'something-new');
+  assert.equal(say('deeper-estimate', { agents: 3, minutes: 40, tokens: 2_000_000 }), 'Estimated slice 1 from the code for 3 agents: about 40 min');
   assert.deepEqual(['choose', 'set-thin', 'comment', 'sign-off', 'write-own', 'clear-own', 'note-choice', 'estimate-own'].map((op) => isPoint({ op, args: {} })), [true, true, false, false, true, true, true, false]);
 });
 

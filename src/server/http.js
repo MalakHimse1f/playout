@@ -33,7 +33,7 @@ import { conceptOf } from '../core/concept.js';
 import { PREVIOUS_PROTOTYPE_FILE, PROTOTYPE_CSP, PROTOTYPE_FILE, prototypeRevision } from './prototype.js';
 import { createFeature, exportOutputs, priceOwnFirst, rebuildOutputs, runPipeline, stagesBetween } from './pipeline.js';
 import { RESEARCH_MODE, buildPrompt, catalogFor } from './prompt.js';
-import { estimateOwnAnswers } from './estimate.js';
+import { estimateDeeper, estimateOwnAnswers } from './estimate.js';
 import { runChecks } from './review.js';
 import { MAX_ROUNDS, outsideDoneSince, reviewSettings } from '../core/verdicts.js';
 import { registerUpdateHook, unregisterUpdateHook } from './updates.js';
@@ -1647,6 +1647,21 @@ function createApp({ share, deps }) {
       return estimateJob(request);
     },
 
+    /** A deeper estimate of slice 1 for the agent count a person chose, from what an agent reads in the code. */
+    deeper(request) {
+      const { project, record } = about(request);
+      let agents;
+      try {
+        agents = R.agentCount(request.body?.agents);
+      } catch (error) {
+        if (error instanceof R.Refused) throw bad(error.message);
+        throw error;
+      }
+      if (!workspace(project, { sources: true })) throw conflict('This project has no code to read. Add a code folder in Settings first.');
+      if (!R.scenarios(record, 1).length) throw conflict('Slice 1 has no first estimate yet. Decide what it ships first.');
+      return featureJob(request, 'deeper', 'deeper', (ctx) => estimateDeeper(ctx, agents), { stage: 'deeper', agents });
+    },
+
     run(request) {
       const { project, record } = about(request);
       const { stage, from, to, auto } = request.body;
@@ -1888,6 +1903,7 @@ function createApp({ share, deps }) {
     ['POST', `${feature}/ask`, 'ask', 'ask'],
     ['POST', `${feature}/draft`, 'draft', 'draft'],
     ['POST', `${feature}/estimate`, 'estimate', 'estimate'],
+    ['POST', `${feature}/deeper`, 'run', 'deeper'],
     ['POST', `${feature}/build`, 'build', 'build'],
     ['GET', `${feature}/build/repo`, 'read', 'buildRepo'],
     ['POST', `${feature}/review`, 'review', 'review'],
