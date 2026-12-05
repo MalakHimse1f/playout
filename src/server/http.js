@@ -177,7 +177,7 @@ function projectDetail(dir, receipt) {
   const project = projectOf(dir);
   const features = listFeatures(dir).map(({ id, title, updated }) => {
     const record = readRecord(dir, id);
-    return { id, title, size: record.brief?.size, mode: R.briefMode(record), origin: R.briefOrigin(record), step: stepOf(record), updated };
+    return { id, title, size: record.brief?.size, mode: R.briefMode(record), origin: R.briefOrigin(record), step: stepOf(record), steps: R.effectiveSteps(record, project.settings), updated };
   });
   const { name, settings, projectMd, teamMd, repoAgentsMd, revision, revisions, absent, moveProblem } = project;
   // Each code folder: its label, where it is, whether it is there, and its own AGENTS.md.

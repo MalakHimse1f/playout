@@ -84,3 +84,10 @@ test('an app with an established visual language has no visual direction step', 
   assert.equal(refused.status, 409);
   assert.match(refused.json.error, /already has a visual direction/);
 });
+
+test('the project page lists each feature with its own steps, Visual among them for an early app (PL-090)', async (t) => {
+  const { server, p, f } = await world(t, { ready: true, script: { ground: early } });
+  const row = (await call(server, 'GET', `/api/projects/${p}`)).json.features.find((x) => x.id === f);
+  assert.ok(row.steps.includes('visual'), `steps were ${row.steps}`);
+  assert.equal(row.steps.indexOf('visual'), row.steps.indexOf('layout') - 1);
+});
