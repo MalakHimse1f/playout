@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 
-import { pageOf, pagesOf, stateLabel } from '../../src/web/js/layout/pages.js';
+import { pageOf, pagesOf, scenarioPlaces, stateLabel } from '../../src/web/js/layout/pages.js';
 
 const read = (rel) => fs.readFileSync(new URL(`../../src/web/js/${rel}`, import.meta.url), 'utf8');
 const layoutSources = () => fs.readdirSync(new URL('../../src/web/js/layout/', import.meta.url)).filter((f) => f.endsWith('.js'))
@@ -132,7 +132,8 @@ test('no scenario numbers, filter, chip or fade on the canvas or the page list',
   assert.match(read('layout/inspect.js'), /'Scenarios drawn here'/);
   assert.doesNotMatch(read('layout/inspect.js'), /h\('i\.num'/);
   assert.match(step, /'Where each scenario is drawn'/);
-  assert.match(step, /selectAsked\(\{ screen: x\.id \}\)/);
+  assert.match(step, /scenarioPlaces\(data\.pages, data\.all, id, view\.decisions\.find\(\(d\) => d\.id === id\)\?\.drawn_in\)/);
+  assert.match(step, /onclick: \(\) => selectAsked\(\{ screen: p\.screen, state: p\.col \? `\$\{p\.col\.target\}\/\$\{p\.col\.state\}` : null \}\)/);
 });
 
 test('guides show on the canvas only when Guides is on, and app routes stay out of the canvas', () => {
@@ -145,4 +146,40 @@ test('guides show on the canvas only when Guides is on, and app routes stay out 
 test('picking a page in the list moves the focus to that page, so the list keeps no ring', () => {
   assert.match(read('steps/layout.js'), /canvas\.reveal\(p\.id, \{ focus: true \}\)/);
   assert.match(read('layout/canvas.js'), /r\.querySelector\('\.ly-rn'\)\?\.focus\(\{ preventScroll: true \}\)/);
+});
+
+// PL-012: a scenario's places open on the device and pose it is drawn for, and each state it is drawn in is its own place.
+const cols = [{ key: 'iphone/portrait', target: 'iphone', state: 'portrait' }, { key: 'ipad/landscape', target: 'ipad', state: 'landscape' }, { key: 'ipad/portrait', target: 'ipad', state: 'portrait' }];
+const drawn = (id, name, route, scenarios, keys) => ({ ...screen(id, name, route, scenarios), states: keys.map((k) => ({ target: k.split('/')[0], state: k.split('/')[1], screen: { body: [] } })) });
+
+test('a scenario drawn only for a later device opens on that device and pose', () => {
+  const pages = pagesOf({ screens: [
+    drawn('today', 'Today', '/today', ['log'], ['iphone/portrait', 'ipad/landscape', 'ipad/portrait']),
+    drawn('split', 'Split view', '/split', ['split'], ['ipad/portrait']),
+  ] });
+  assert.deepEqual(scenarioPlaces(pages, cols, 'split').map((p) => [p.screen, p.col.key]), [['split', 'ipad/portrait']]);
+  // drawn everywhere, it opens on the first column, as before
+  assert.deepEqual(scenarioPlaces(pages, cols, 'log').map((p) => [p.screen, p.col.key]), [['today', 'iphone/portrait']]);
+  // a decision drawn in a pose opens there when the screen is drawn there
+  assert.deepEqual(scenarioPlaces(pages, cols, 'log', 'ipad/landscape').map((p) => p.col.key), ['ipad/landscape']);
+  assert.deepEqual(scenarioPlaces(pages, cols, 'split', 'iphone/portrait').map((p) => p.col.key), ['ipad/portrait'], 'not where the screen is not drawn');
+  // a pose that borrows another's drawing counts only when nothing has its own
+  const borrowed = pagesOf({ screens: [{ ...screen('s', 'Sheet', '/s', ['x']), states: [{ target: 'iphone', state: 'portrait', same_as: 'ipad/landscape' }, { target: 'ipad', state: 'landscape', screen: {} }] }] });
+  assert.equal(scenarioPlaces(borrowed, cols, 'x')[0].col.key, 'ipad/landscape');
+  assert.deepEqual(scenarioPlaces(pages, cols, 'nowhere'), []);
+});
+
+test('a scenario drawn in several states lists each state as its own place', () => {
+  const keys = ['iphone/portrait', 'ipad/landscape'];
+  const pages = pagesOf({ screens: [
+    drawn('today', 'Today', '/today', [], keys),
+    drawn('settings', 'Settings', '/settings', ['undo'], keys),
+    drawn('today-empty', 'Today with no habits', '/today?state=empty', ['undo'], keys),
+    drawn('today-done', 'Today all done', '/today?state=done', ['undo'], keys),
+  ] });
+  assert.deepEqual(scenarioPlaces(pages, cols, 'undo').map((p) => [p.page.name, p.label, p.screen]), [
+    ['Today', 'With no habits', 'today-empty'],
+    ['Today', 'All done', 'today-done'],
+    ['Settings', null, 'settings'],
+  ]);
 });

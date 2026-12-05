@@ -14,7 +14,7 @@ import { createInspector } from '../layout/inspect.js';
 import { takeJump } from '../layout/jump.js';
 import { blankFrame, builtOf, columns, scenarioIndex, sizeOf } from '../layout/model.js';
 import { platformOf } from '/core/layout-studio.js';
-import { pagesOf } from '../layout/pages.js';
+import { pagesOf, scenarioPlaces } from '../layout/pages.js';
 import { issueBar, layoutCheck, takeCheckFocus } from '../layout/check.js';
 import { asksPane, layoutThreads, sendToAgent } from '../layout/asks.js';
 import { infoCard, infoCardDisclosure } from '../layout/info-card.js';
@@ -146,8 +146,6 @@ export default {
 
     const builtCount = (screens = data.layout.screens) => screens.reduce((n, x) => n + data.all.filter((c) => builtOf(data.files, x.id, c).shot).length, 0);
 
-    /** The page and state that first show a scenario, in page order: the frame a press on it selects. */
-    const firstScreenFor = (id) => data.pages.flatMap((p) => p.screens).find((x) => x.scenarios.includes(id)) ?? null;
     // A web page has an address a person knows; an app's screens are named by their states instead.
     const addresses = () => data.all.some((c) => platformOf(c.target) === 'web');
 
@@ -226,13 +224,20 @@ export default {
       rightKey = key;
       right.classList.toggle('quiet', !first);
       const scroll = right.scrollTop;
-      // each scenario, and where it is drawn in words: the page, and the state when the page has more than one
-      const where = (id) => data.pages.filter((p) => p.screens.some((y) => y.scenarios.includes(id))).map((p) => {
-        const states = p.states.filter((x) => x.screen.scenarios.includes(id)).map((x) => x.label);
-        return p.states.length > 1 ? `${p.name}: ${states.join(', ')}` : p.name;
-      });
+      // each scenario, and each place it is drawn: the page, and its state when it has more than one. A press on a place
+      // selects that frame, on the device and pose it is drawn for. A device that is not the first column is named: once
+      // under the title when every place is on it, else on each place.
+      const where = (id) => {
+        const places = scenarioPlaces(data.pages, data.all, id, view.decisions.find((d) => d.id === id)?.drawn_in);
+        const one = places.every((p) => p.col?.key === places[0].col?.key) ? places[0]?.col : null;
+        const other = (col) => col && col.key !== data.all[0]?.key;
+        return { on: other(one) ? `On ${one.name}` : null, places: places.map((p) => {
+          const name = `${p.page.name}${p.label ? `: ${p.label}` : ''}`;
+          return { ...p, text: `${p.label ?? p.page.name}${!one && other(p.col) ? ` on ${p.col.name}` : ''}`, title: `Select ${name}${p.col ? ` on ${p.col.name}` : ''}` };
+        }) };
+      };
       // titles are written by agents, some as sentences: the list shows them all as titles
-      const covered = view.scenarios[1].map((x) => ({ id: x.id, title: x.title.replace(/\.$/, ''), pages: where(x.id) }));
+      const covered = view.scenarios[1].map((x) => ({ id: x.id, title: x.title.replace(/\.$/, ''), ...where(x.id) }));
       const parts = layout.parts?.length ?? 0;
       const fixture = Object.entries(layout.fixture ?? {});
       const notes = (layout.notes ?? []).map((x) => (typeof x === 'string' ? x : x?.text)).filter(Boolean);
@@ -246,10 +251,12 @@ export default {
         asksPane(view.record, (id) => comments.open(id)),
         covered.length ? h('div.sec', { style: { '--d': 1 } },
           h('h4', 'Where each scenario is drawn'),
-          h('div.ly-cov', covered.map((c) => (c.pages.length
-            ? h('button.ly-covrow', { type: 'button', title: 'Select the first frame that shows it', onclick: () => { const x = firstScreenFor(c.id); if (x) selectAsked({ screen: x.id }); } },
-              h('span', c.title), h('small', c.pages.join('; ')))
-            : h('div.ly-covrow', h('span', c.title), h('small', 'Not drawn on any page')))))) : null,
+          h('div.ly-cov', covered.map((c) => h('div.ly-covrow', h('span', c.title), c.on ? h('small', c.on) : null, c.places.length
+            // the states of one page follow its name once: "Saved report: Share, Copied"
+            ? h('div.ly-covats', Object.values(Object.groupBy(c.places, (p) => p.page.id)).map((group) => h('span', group[0].label ? `${group[0].page.name}: ` : null,
+              group.map((p, i) => [i ? ', ' : null, h('button.lk.ly-covat', { type: 'button', title: p.title,
+                onclick: () => selectAsked({ screen: p.screen, state: p.col ? `${p.col.target}/${p.col.state}` : null }) }, p.text)]))))
+            : h('small', 'Not drawn on any page'))))) : null,
         infoCardDisclosure(view.record, s.project?.settings),
         fixture.length ? h('div.sec', { style: { '--d': 2 } },
           h('h4', 'Sample data in the frames'),

@@ -69,7 +69,6 @@ Real Codex runs covered a folderless concept and two changes in [T3 Code at 5a84
 - [ ] Layout: each part in the right pane shows its id and kind (for example cancel-habit, nav-item). Agents and comments use them; a person reading the pane has no use for them.
 - [ ] Layout: the page list marks the page at the top of the canvas. After a jump to a frame lower down, the list can still mark the page above it.
 - [ ] iPhone Duo in Vertical controls: the New habit sheet's Save button sits under the inner camera in the habit tracker drawing. The Layout check does not look for that, so it shows only with Guides on.
-- [ ] Layout: pressing a scenario in "Where each scenario is drawn" selects the first device's frame, even when the scenario is about another device, and only the first page and state that draw it. The others are listed in words.
 - [ ] Layout at phone width: after selecting a frame, the state picker can show while the page name above it is scrolled out of view.
 - [ ] Layout: the "Click any part to comment on it" banner covers Guides and Component library while it shows.
 - [ ] Playout looks for agent tools once when it starts. After installing or signing in to Claude Code or Codex, Playout needs a restart; an open page then catches up by itself.
