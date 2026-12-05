@@ -10,19 +10,23 @@ import path from 'node:path';
 
 import { missingForm, openDecisions, parseBacklog, statusRole } from '../core/backlog.js';
 import { stageRoute } from '../core/discovery.js';
+import { commandsFor } from './build.js';
 import { backlogFolder, readItem, setStatus } from './repository.js';
-import { listProjects, playoutHome, projectId, readProject, readText } from './store.js';
+import { listProjects, playoutHome, projectId, readJson, readProject, readText, writeFileAtomic } from './store.js';
 
 const ITEM_ID = /^[A-Z][A-Z0-9]*-\d+$/;
 // ponytail: one fixed limit for the whole Mac; make it a setting when someone needs more than two at once.
 export const MAX_RUNNING = 2;
 const AGENT_TIMEOUT_MS = 60 * 60_000;
 const ACTIVITY_CHARS = 300;
-const PATH_FIELDS = ['path', 'dir', 'cwd', 'folder', 'directory', 'root'];
 
 const buildsHome = () => path.join(playoutHome(), 'builds');
 /** Where refusals are kept, one JSON line each. Local to this Mac, like every runtime log. */
 export const refusalsFile = () => path.join(buildsHome(), 'refusals.jsonl');
+/** Every build this Mac ran, by id, so a restart still shows how each ended and why. */
+export const runsFile = () => path.join(buildsHome(), 'runs.json');
+// What a run keeps on disk: everything but its controller and promise. Machine paths stay on this Mac.
+const KEPT = ['id', 'scope', 'project', 'projectDir', 'repo', 'item', 'title', 'state', 'branch', 'base', 'tree', 'started', 'ended', 'status', 'note', 'device', 'agents', 'stopping', 'stoppedBy', 'stoppedAt'];
 
 class Refused extends Error {
   constructor(status, reason, message) {
@@ -36,7 +40,20 @@ const refuse = (status, reason, message) => { throw new Refused(status, reason, 
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const now = () => new Date().toISOString();
 const real = (dir) => { try { return fs.realpathSync.native(dir); } catch { return path.resolve(dir); } };
-const inside = (child, parent) => { const rel = path.relative(parent, child); return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel)); };
+const capital = (text) => `${text[0].toUpperCase()}${text.slice(1)}`;
+
+/** What became of the branch: its commits are kept, or nothing was committed. */
+function keptOf(run) {
+  let commits = 0;
+  try { commits = Number(git(run.tree, 'rev-list', '--count', `${run.base}..HEAD`)); } catch { /* the tree is gone: nothing to count */ }
+  return { commits, kept: commits ? `${commits} commit${commits === 1 ? '' : 's'} on ${run.branch} ${commits === 1 ? 'is' : 'are'} kept` : `nothing was committed on ${run.branch}` };
+}
+
+/** The waiting status of the backlog that holds a run's item. */
+function waitingOf(run) {
+  const folder = backlogFolder(readProject(run.projectDir), run.repo);
+  return parseBacklog(readText(path.join(folder.dir, 'BACKLOG.md')) ?? '').vocabulary.waiting;
+}
 
 /** The asking device as the request names it: its address and the name it gives in `x-playout-device`. */
 function deviceOf(req) {
@@ -111,8 +128,13 @@ export function createBacklogBuildsPackage({ limit = MAX_RUNNING } = {}) {
     }
   }
 
-  function confirmed(req) {
+  /** An explicit confirmation, and nothing the route does not take: no path, work tree or option can steer a build. */
+  function confirmed(req, takes) {
     if (req.body?.confirm !== true) refuse(400, 'no-confirmation', 'Confirm it: send "confirm": true.');
+    const extra = Object.keys(req.body).filter((field) => !takes.includes(field));
+    if (extra.length) {
+      refuse(400, 'unexpected-field', `This request takes only ${takes.map((f) => `"${f}"`).join(' and ')}, not ${extra.map((f) => `"${f}"`).join(', ')}. A build runs only in the registered repository, named by its folder label in "repo".`);
+    }
   }
 
   /** The registered project and the folder whose backlog holds the item, or a refusal. */
@@ -123,16 +145,6 @@ export function createBacklogBuildsPackage({ limit = MAX_RUNNING } = {}) {
     let folder;
     try { folder = backlogFolder(project, repo); } catch { refuse(404, 'unregistered', `Project "${p}" has no registered folder labeled "${repo}".`); }
     return { project, folder };
-  }
-
-  function checkPaths(body, folder) {
-    for (const field of PATH_FIELDS) {
-      if (body?.[field] === undefined) continue;
-      const value = body[field];
-      if (typeof value !== 'string' || !path.isAbsolute(value) || !inside(real(path.resolve(value)), real(folder.dir))) {
-        refuse(403, 'outside', `"${field}" names a place outside the registered repository. Builds run only in ${folder.label}.`);
-      }
-    }
   }
 
   /** The item as it must be to build: waiting, answered, with a definition of done. */
@@ -166,12 +178,41 @@ export function createBacklogBuildsPackage({ limit = MAX_RUNNING } = {}) {
     }
   }
 
+  // ponytail: the whole file is written on each change of state (not on each activity line); fine for a few hundred builds.
+  function save() {
+    const kept = Object.fromEntries([...runs.values()].map((run) => [run.id, Object.fromEntries(KEPT.filter((k) => run[k] !== undefined).map((k) => [k, run[k]]))]));
+    try { writeFileAtomic(runsFile(), `${JSON.stringify(kept, null, 2)}\n`); } catch { /* the build goes on; only its record after a restart is lost */ }
+  }
+
+  /**
+   * Reads the builds kept on disk. One still marked running was cut off when Playout stopped without closing: its
+   * agent ended with it. It is marked stopped with a note, and its item goes back to waiting if it is still In progress.
+   */
+  function load() {
+    let kept = {};
+    try { kept = readJson(runsFile(), {}); } catch { /* an unreadable file: start again */ }
+    for (const run of Object.values(kept ?? {})) {
+      if (!run?.id || runs.has(run.id)) continue;
+      runs.set(run.id, run);
+      const n = Number(/-(\d+)$/.exec(run.id)?.[1]);
+      if (n > counter) counter = n;
+      if (run.state !== 'running') continue;
+      run.state = 'stopped';
+      run.stopping = false;
+      run.ended = now();
+      for (const agent of run.agents ?? []) Object.assign(agent, { state: 'stopped', last: 'Stopped when Playout stopped', at: run.ended });
+      let back = null;
+      try { back = run.status === 'In progress' ? moveTo(run, waitingOf(run)) : null; } catch (error) { back = `The status stays ${run.status}: ${error.message}`; }
+      run.note = [`Playout stopped while this build ran; it was found at ${run.ended}. ${capital(keptOf(run).kept)}, and changes not committed stay in the work tree on the Mac.`, back].filter(Boolean).join(' ');
+    }
+    save();
+  }
+
   function start(req, h) {
-    confirmed(req);
-    const body = req.body ?? {};
-    const repo = typeof body.repo === 'string' && body.repo ? body.repo : undefined;
-    const { project, folder } = placeOf(req.params.p, repo);
-    checkPaths(body, folder);
+    confirmed(req, ['confirm', 'repo']);
+    const { repo: named } = req.body;
+    if (named !== undefined && (typeof named !== 'string' || !named)) refuse(404, 'unregistered', '"repo" is the label of a registered folder.');
+    const { project, folder } = placeOf(req.params.p, named);
     const id = req.params.id;
     const scope = `${req.params.p}/${folder.label}/${id}`;
     if (running().some((r) => r.scope === scope)) refuse(409, 'busy', `${id} is already building.`);
@@ -188,7 +229,8 @@ export function createBacklogBuildsPackage({ limit = MAX_RUNNING } = {}) {
 
     // Everything from here to the agent's start is synchronous, so two requests cannot both pass the checks above.
     const stamp = now().replace(/\D/g, '').slice(0, 14);
-    const runId = `${stamp}-${++counter}`;
+    while (runs.has(`${stamp}-${++counter}`));
+    const runId = `${stamp}-${counter}`;
     const branch = `playout/${id.toLowerCase()}-${stamp}${counter > 1 ? `-${counter}` : ''}`;
     const tree = path.join(buildsHome(), 'trees', req.params.p, `${id}-${stamp}-${counter}`);
     const run = {
@@ -207,20 +249,23 @@ export function createBacklogBuildsPackage({ limit = MAX_RUNNING } = {}) {
       throw new h.HttpError(500, `The branch could not be made: ${String(error.stderr ?? error.message).trim().split('\n')[0]}`);
     }
     runs.set(run.id, run);
+    save();
     tell(h, run);
-    run.settled = drive(run, h, { item, route, vocabulary });
+    // The agent may run the project's own checks (its "checks" commands and checks.allow), as a feature build may.
+    const commands = ['git', ...commandsFor({ project }, 'backlog build')];
+    run.settled = drive(run, h, { item, route, vocabulary, commands });
     return view(run);
   }
 
   const tell = (h, run) => h.tell('backlog-build', view(run), { project: run.project, wide: true });
 
-  async function drive(run, h, { item, route, vocabulary }) {
+  async function drive(run, h, { item, route, vocabulary, commands }) {
     const agent = run.agents[0];
     const runAgent = h.deps.runAgent ?? (await import('./runner/index.js')).runAgent;
     agent.state = 'running';
     const result = await runAgent({
       provider: route.provider, model: route.model, effort: route.effort,
-      system: SYSTEM, prompt: promptFor(item, run.branch), cwd: run.tree, tools: 'write', commands: ['git'],
+      system: SYSTEM, prompt: promptFor(item, run.branch), cwd: run.tree, tools: 'write', commands,
       timeoutMs: AGENT_TIMEOUT_MS, signal: run.controller.signal,
       onEvent: ({ text }) => {
         if (!text?.trim()) return;
@@ -230,16 +275,14 @@ export function createBacklogBuildsPackage({ limit = MAX_RUNNING } = {}) {
       },
     }).catch((error) => ({ ok: false, error: error.message }));
 
-    let commits = 0;
-    try { commits = Number(git(run.tree, 'rev-list', '--count', `${run.base}..HEAD`)); } catch { /* the tree is gone: nothing to count */ }
+    const { commits, kept } = keptOf(run);
     agent.at = now();
-    const kept = commits ? `${commits} commit${commits === 1 ? '' : 's'} on ${run.branch} ${commits === 1 ? 'is' : 'are'} kept` : `nothing was committed on ${run.branch}`;
     if (run.stopping) {
       agent.state = 'stopped';
       agent.last = 'Stopped';
       run.state = 'stopped';
       const who = run.stoppedBy?.name ?? run.stoppedBy?.address ?? 'a device';
-      run.note = [`Stopped from ${who} at ${run.stoppedAt}. ${kept[0].toUpperCase()}${kept.slice(1)}, and changes not committed stay in the work tree on the Mac.`, moveTo(run, vocabulary.waiting)].filter(Boolean).join(' ');
+      run.note = [`Stopped from ${who} at ${run.stoppedAt}. ${capital(kept)}, and changes not committed stay in the work tree on the Mac.`, moveTo(run, vocabulary.waiting)].filter(Boolean).join(' ');
     } else if (result.ok && commits) {
       agent.state = 'done';
       run.state = 'done';
@@ -250,9 +293,10 @@ export function createBacklogBuildsPackage({ limit = MAX_RUNNING } = {}) {
       agent.state = 'failed';
       run.state = 'failed';
       const error = result.ok ? 'it ended without committing anything' : result.error;
-      run.note = [`The agent did not finish: ${error}. ${kept[0].toUpperCase()}${kept.slice(1)}.`, moveTo(run, vocabulary.waiting)].filter(Boolean).join(' ');
+      run.note = [`The agent did not finish: ${error}. ${capital(kept)}.`, moveTo(run, vocabulary.waiting)].filter(Boolean).join(' ');
     }
     run.ended = now();
+    save();
     tell(h, run);
   }
 
@@ -263,7 +307,7 @@ export function createBacklogBuildsPackage({ limit = MAX_RUNNING } = {}) {
   }
 
   async function stop(req, h) {
-    confirmed(req);
+    confirmed(req, ['confirm']);
     const run = findRun(req);
     if (run.state !== 'running') refuse(409, 'not-running', `That build already ended: ${run.state}.`);
     if (!run.stopping) {
@@ -272,6 +316,7 @@ export function createBacklogBuildsPackage({ limit = MAX_RUNNING } = {}) {
       run.stoppedAt = now();
       run.agents[0].last = 'Stopping';
       run.controller.abort();
+      save();
       tell(h, run);
     }
     await run.settled;
@@ -289,6 +334,10 @@ export function createBacklogBuildsPackage({ limit = MAX_RUNNING } = {}) {
       { method: 'GET', path: '/api/builds/:run', action: ACTION, priority: 'before', handler: (req, h) => guarded(req, h, () => view(findRun(req)), about(req)) },
       { method: 'POST', path: '/api/builds/:run/stop', action: ACTION, priority: 'before', handler: (req, h) => guarded(req, h, () => stop(req, h), about(req)) },
     ],
+    /** The server has started: the builds kept on disk are read, and any cut off by a crash are closed. */
+    startMonitors() {
+      load();
+    },
     /** The server is closing: no agent is left running behind it, and each item is back to waiting with a note. */
     stopMonitors() {
       const open = running();

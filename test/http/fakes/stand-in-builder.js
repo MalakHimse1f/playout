@@ -17,6 +17,7 @@ out({ type: 'system', subtype: 'init', model: 'stand-in' });
 const id = /^Build ([A-Z]+-\d+):/m.exec(prompt)?.[1] ?? 'item';
 const rules = fs.existsSync('CLAUDE.md') ? fs.readFileSync('CLAUDE.md', 'utf8').trim() : 'none';
 say(`Read the rules: ${rules}`);
+say(`Allowed: ${process.argv.filter((a) => a.startsWith('Bash(')).join(' ')}`);
 fs.writeFileSync(`${id}.txt`, `${id} built by the stand-in\n`);
 git('add', '-A');
 git('commit', '-m', `${id}: stand-in change`);

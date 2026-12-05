@@ -7,7 +7,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { createBacklogBuildsPackage, refusalsFile } from '../../src/server/backlog-builds.js';
+import { createBacklogBuildsPackage, refusalsFile, runsFile } from '../../src/server/backlog-builds.js';
 import { claudeAdapter } from '../../src/server/runner/adapters/claude.js';
 import { execute } from '../../src/server/runner/lib/execute.js';
 import { addProject, projectId } from '../../src/server/store.js';
@@ -42,7 +42,7 @@ async function setUp(t, { limit = 2 } = {}) {
   useHome(t);
   const dir = tempDir(t);
   write(dir, {
-    ...projectFiles(),
+    ...projectFiles({ checks: { test: 'node --test', allow: ['node work/check.mjs'] } }),
     'CLAUDE.md': 'Stand-in rule: name the item in a file.\n',
     'BACKLOG.md': BACKLOG,
     'work/SS-001/item.md': BUG('SS-001', 'Tiny change'),
@@ -56,14 +56,19 @@ async function setUp(t, { limit = 2 } = {}) {
   git(dir, 'add', '-A');
   git(dir, 'commit', '-qm', 'start');
   addProject(dir);
+  const { server, phone, builds, key } = await start(t, { limit });
+  return { dir, server, p: projectId(dir), key, phone, builds };
+}
+
+/** A Playout server on the current home, as after a start or a restart, and the phone that talks to it. */
+async function start(t, { limit = 2 } = {}) {
   const builds = createBacklogBuildsPackage({ limit });
   const server = await serve(t, { share: true, deps: { packages: [builds], runAgent: standIn } });
   t.after(() => builds.settled());
   const key = keyOf(server);
-  const p = projectId(dir);
   const phone = (method, url, body, { withKey = key, device = 'Lane phone' } = {}) =>
     call(server, method, url, { remote: VISITOR_ADDRESS, body, headers: { 'x-playout-device': device, ...(withKey ? { 'x-playout-key': withKey } : {}) } });
-  return { dir, server, p, key, phone, builds };
+  return { server, phone, builds, key };
 }
 
 const statusIn = (dir, id) => new RegExp(`\\| \\[${id}\\]\\(work/${id}/\\) \\| [^|]+ \\| Bug \\| ([^|]+) \\|`).exec(fs.readFileSync(path.join(dir, 'BACKLOG.md'), 'utf8'))[1].trim();
@@ -111,6 +116,9 @@ test('end to end: a ready item is built on its own branch by a stand-in that fol
   const seen = await stream.until((events) => events.some((e) => e.event === 'backlog-build' && e.data.state === 'done') && events.filter((e) => e.event === 'backlog-build'));
   assert.ok(seen.some((e) => e.data.agents[0].lastActivity === 'Read the rules: Stand-in rule: name the item in a file.'), 'the agent ran with the repository\'s rules');
   assert.ok(seen.some((e) => e.data.state === 'running' && e.data.status === 'In progress'));
+  // The project's own checks may be run, as in a feature build: its "checks" commands and checks.allow, and git.
+  const allowed = seen.map((e) => e.data.agents[0].lastActivity).find((a) => a.startsWith('Allowed: '));
+  for (const rule of ['Bash(git)', 'Bash(git *)', 'Bash(node --test)', 'Bash(node --test *)', 'Bash(node work/check.mjs)', 'Bash(node work/check.mjs *)']) assert.ok(allowed.includes(` ${rule}`), rule);
 
   const listed = await phone('GET', '/api/builds');
   assert.deepEqual(listed.json.builds.map((b) => [b.item, b.state]), [['SS-001', 'done']]);
@@ -126,8 +134,12 @@ test('each refusal: nothing starts, and the record says when, why and which devi
     ['confirmation not explicit', () => phone('POST', `/api/projects/${p}/backlog/SS-001/build`, { confirm: 'yes' }), 400, 'no-confirmation'],
     ['unregistered project', () => phone('POST', '/api/projects/elsewhere-12345678/backlog/SS-001/build', { confirm: true }), 404, 'unregistered'],
     ['unregistered folder', () => phone('POST', `/api/projects/${p}/backlog/SS-001/build`, { confirm: true, repo: 'other' }), 404, 'unregistered'],
-    ['path outside', () => phone('POST', `/api/projects/${p}/backlog/SS-001/build`, { confirm: true, path: path.dirname(dir) }), 403, 'outside'],
-    ['relative path', () => phone('POST', `/api/projects/${p}/backlog/SS-001/build`, { confirm: true, cwd: '../x' }), 403, 'outside'],
+    ['path outside', () => phone('POST', `/api/projects/${p}/backlog/SS-001/build`, { confirm: true, path: path.dirname(dir) }), 400, 'unexpected-field'],
+    ['relative path', () => phone('POST', `/api/projects/${p}/backlog/SS-001/build`, { confirm: true, cwd: '../x' }), 400, 'unexpected-field'],
+    ['work tree named', () => phone('POST', `/api/projects/${p}/backlog/SS-001/build`, { confirm: true, worktree: '/tmp' }), 400, 'unexpected-field'],
+    ['path inside options', () => phone('POST', `/api/projects/${p}/backlog/SS-001/build`, { confirm: true, options: { cwd: '/' } }), 400, 'unexpected-field'],
+    ['repo not a label', () => phone('POST', `/api/projects/${p}/backlog/SS-001/build`, { confirm: true, repo: path.dirname(dir) }), 404, 'unregistered'],
+    ['stop with an option', () => phone('POST', '/api/builds/x/stop', { confirm: true, force: true }), 400, 'unexpected-field'],
     ['open decision', () => phone('POST', `/api/projects/${p}/backlog/SS-002/build`, { confirm: true }), 409, 'not-ready'],
     ['no definition of done', () => phone('POST', `/api/projects/${p}/backlog/SS-003/build`, { confirm: true }), 409, 'not-ready'],
     ['not in the backlog', () => phone('POST', `/api/projects/${p}/backlog/SS-099/build`, { confirm: true }), 404, 'not-ready'],
@@ -227,3 +239,50 @@ async function waitFor(check, ms = 3000) {
   for (const end = Date.now() + ms; Date.now() < end; await wait(25)) if (check()) return true;
   return check();
 }
+
+test('after a restart the builds and their notes are still there, and one cut off by a crash is closed', async (t) => {
+  const { dir, p, phone, server } = await setUp(t);
+  const pids = path.join(tempDir(t), 'pids.txt');
+  process.env.STAND_IN_PIDS = pids;
+  t.after(() => delete process.env.STAND_IN_PIDS);
+
+  const first = await phone('POST', `/api/projects/${p}/backlog/SS-001/build`, { confirm: true });
+  const done = await until(phone, first.json.id, (b) => b.state !== 'running');
+  assert.equal(done.state, 'done');
+  const cut = await phone('POST', `/api/projects/${p}/backlog/SS-004/build`, { confirm: true });
+  for (let i = 0; i < 400 && !fs.existsSync(pids); i++) await wait(25);
+  // What a crash leaves on disk: the build still marked running and its item In progress, with no one to close them.
+  const crashed = fs.readFileSync(runsFile(), 'utf8');
+  assert.equal(JSON.parse(crashed)[cut.json.id].state, 'running');
+  await server.close();
+  fs.writeFileSync(runsFile(), crashed);
+  fs.writeFileSync(path.join(dir, 'BACKLOG.md'), fs.readFileSync(path.join(dir, 'BACKLOG.md'), 'utf8').replace(row('SS-004', 'Slow change hang', 'Queued'), row('SS-004', 'Slow change hang', 'In progress')));
+  assert.equal(statusIn(dir, 'SS-004'), 'In progress');
+
+  const again = await start(t);
+  const { builds } = (await again.phone('GET', '/api/builds')).json;
+  const kept = builds.find((b) => b.id === done.id);
+  assert.deepEqual(kept, done, 'a finished build and its note are shown after the restart as they were');
+  const closed = builds.find((b) => b.id === cut.json.id);
+  assert.equal(closed.state, 'stopped');
+  assert.equal(closed.status, 'Queued');
+  assert.equal(closed.agents[0].state, 'stopped');
+  assert.match(closed.note, /^Playout stopped while this build ran; it was found at .+\. 1 commit on playout\/ss-004-[\d-]+ is kept, and changes not committed stay in the work tree on the Mac\.$/);
+  assert.equal(statusIn(dir, 'SS-004'), 'Queued', 'the item is back to waiting');
+  assert.ok(!JSON.stringify(builds).includes(dir), 'no machine path goes to the phone');
+
+  // A build stopped from the phone keeps its note across a restart too, and the item may be built again.
+  fs.rmSync(pids);
+  const next = await again.phone('POST', `/api/projects/${p}/backlog/SS-004/build`, { confirm: true });
+  assert.equal(next.status, 200, next.text);
+  assert.notEqual(next.json.id, cut.json.id);
+  for (let i = 0; i < 400 && !fs.existsSync(pids); i++) await wait(25);
+  const stopped = await again.phone('POST', `/api/builds/${next.json.id}/stop`, { confirm: true });
+  assert.equal(stopped.json.state, 'stopped');
+  await again.server.close();
+  const third = await start(t);
+  const shown = await third.phone('GET', `/api/builds/${next.json.id}`);
+  assert.equal(shown.json.state, 'stopped');
+  assert.equal(shown.json.note, stopped.json.note);
+  assert.match(shown.json.note, /^Stopped from Lane phone at /);
+});
