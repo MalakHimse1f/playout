@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
-import { HOST_ROOTS, labelOf, lastName, replaceMachinePaths, storedFolders } from '../core/folders.js';
+import { HOME_VAR, HOST_ROOTS, SHARE, labelOf, lastName, replaceMachinePaths, storedFolders } from '../core/folders.js';
 import { playoutHome, readText, refreshProjectLock, withProjectLock, writeFileAtomic } from './store.js';
 import { migrationLedger } from './settings-log.js';
 
@@ -63,7 +63,7 @@ const secretIn = (text) => TOKENS.some(([pattern, to]) => text.replace(pattern, 
 // letter are always this Mac's.
 const ROOT_NAME = `(?:${[...HOST_ROOTS].join('|')})(?=$|[^\\p{L}\\p{N}_.@+-])`;
 const ABSOLUTE = new RegExp([
-  '(?:^|[\\s"\'=:(<>|;&`])(?:\\/(?!\\/|dev\\/)[^\\s/"\'`]|[A-Za-z]:[\\\\/]|\\\\\\\\[\\p{L}\\p{N}_.$-]+\\\\)',
+  `(?:^|[\\s"'=:(<>|;&\`])(?:\\/(?!\\/|dev\\/)[^\\s/"'\`]|[A-Za-z]:[\\\\/]|${SHARE})`,
   `(?:[,@\\[{+]|(?:^|\\s)-[A-Za-z][\\w-]*)(?:\\/${ROOT_NAME}|[A-Za-z]:[\\\\/])`,
   '["\'`]\\/ +[^\\s/"\'`]', 'file:\\/\\/\\/',
 ].join('|'), 'u');
@@ -71,7 +71,7 @@ const ABSOLUTE = new RegExp([
 const QUOTED_REGEX = new RegExp(`(["'\`])\\/(?!${ROOT_NAME})[^/"'\`\\n]*\\/(?=\\1|[\\s{])`, 'gu');
 // A home folder however a shell spells it: ~ or ~name (any language: ~jörg) as a path start, $HOME, ${HOME},
 // $env:USERPROFILE, %USERPROFILE%, %LOCALAPPDATA% and the like.
-const HOME = /(?:^|[\s"'=:(<>|;&,@`])~[\p{L}\p{N}_.-]*(?=$|[\s/\\"'`;&|)])|\$\{?(?:env:)?(?:HOME|USERPROFILE|HOMEPATH|HOMEDRIVE|LOCALAPPDATA|APPDATA)\b|%(?:USERPROFILE|HOMEPATH|HOMEDRIVE|LOCALAPPDATA|APPDATA)%/iu;
+const HOME = new RegExp(`(?:^|[\\s"'=:(<>|;&,@\`])~[\\p{L}\\p{N}_.-]*(?=$|[\\s/\\\\"'\`;&|)])|${HOME_VAR}`, 'iu');
 const machinePath = (root, folders = []) => (command) => typeof command === 'string'
   && (ABSOLUTE.test(command.replace(QUOTED_REGEX, '$1')) || HOME.test(command) || command.includes(root) || command.includes(os.homedir())
     || folders.some((full) => full !== path.parse(full).root && command.includes(full)) || secretIn(command));

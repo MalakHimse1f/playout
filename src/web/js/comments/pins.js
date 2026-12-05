@@ -10,6 +10,7 @@
 
 import * as R from '/core/record.js';
 import { h, initials, keys, toast } from '../ui.js';
+import { pathWarning } from '../path-warn.js';
 import { COMMENT_KIND, COMMENT_KIND_TEXT } from '../decide/words.js';
 
 const NOUN = { 'nav-item': 'button', tab: 'tab', action: 'button', button: 'button', row: 'row', toggle: 'switch', field: 'field', sheet: 'sheet', alert: 'alert' };
@@ -258,7 +259,7 @@ export function createPins({ ctx, host, also = [], drawings, inside, miss = 'Cli
     const send = sends.at(-1);
     const el = h('div.cp-box', { data: { cp: '' }, class: { modes: Boolean(modes) }, attrs: { role: 'dialog', 'aria-label': `New comment on ${spot.label}` } },
       h('div.cp-box-h', h('i.av', initials(me)), h('div', h('b', spot.label), h('small', drawing.about))),
-      text, kinds,
+      text, pathWarning(text), kinds,
       modes?.hint ? h('p.cp-box-n', modes.hint) : null,
       h('div.cp-box-f', h('small', modes ? `↵ ${modes.at(-1).enter}. Esc cancels` : '↵ posts it. Esc cancels'), h('div.cp-box-a', cancel, ...sends)));
     const temp = h('i.cp-pin.cp-temp', { data: { cp: '' } }, h('i'));

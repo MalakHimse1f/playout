@@ -7,6 +7,7 @@ import * as R from '/core/record.js';
 import { formatMinutes, formatMinutesRange, formatOptionSize, isAgentTime } from '/core/sizing.js';
 import { h, icon, relTime } from '../ui.js';
 import { trackDraft } from '../live.js';
+import { pathWarning } from '../path-warn.js';
 import { flagName } from '../steps/common.js';
 import { HOW_NAME, STATE_NAME, range, short } from './words.js';
 
@@ -185,6 +186,7 @@ function editor(env, decision, { n, mode, onPath, entry, draft, isChosen, choice
     h('div.dc-own-ed',
       h('label.dc-own-k', { htmlFor: FIELD_ID(did) }, 'Then'),
       field,
+      pathWarning(field),
       h('div.dc-own-meta', hint, count, clearBtn)),
     h('div.dc-opt-f', cancel, confirm),
   ];

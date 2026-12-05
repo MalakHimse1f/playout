@@ -3,6 +3,7 @@
 
 import { notesOf, placeWords, requestsOf } from '/core/layout-notes.js';
 import { ApiError, request } from '../api.js';
+import { pathWarning } from '../path-warn.js';
 import { clear, h, relTime, seatName, toast } from '../ui.js';
 
 const REQ = 'req:';
@@ -120,6 +121,7 @@ function noteSections(ctx, record, note, { close }) {
     h('div.sec', { style: { '--d': 2 } },
       h('h4', 'Change it'),
       text,
+      pathWarning(text),
       h('div.lr-acts', h('button.btn.sm', { type: 'button', onclick: async () => { if (await ctx.actions.applyOp('removeNote', note.id)) close?.(); } }, 'Remove from the spec'), save)),
   ];
 }

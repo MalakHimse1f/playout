@@ -8,6 +8,7 @@ import { actions, getState, registerDeriveSelector } from '../state.js';
 import { clock, dialog, enter, h, icon, modKey, plural, relTime, toast } from '../ui.js';
 import { disclosure, picker } from '../controls.js';
 import { agentPicker } from '../assist/agent.js';
+import { pathWarning } from '../path-warn.js';
 import { fileText } from './model.js';
 import { repaint, segmented } from './parts.js';
 import { kitThreads } from './kit-threads.js';
@@ -371,6 +372,7 @@ export function typedKitThreads(_ctx, { project, kind, kit, part, partName, isOw
     update();
     return h('div.kt-compose',
       area,
+      pathWarning(area),
       h('div.kt-go',
         !isOwner ? h('small.kr-muted', 'Suggestions are visible to the owner. Visitors do not run kit generation.') : null,
         count,

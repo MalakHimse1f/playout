@@ -1,5 +1,6 @@
 import { newRequestId } from './api.js';
 import { holdReloadForSave, trackDraft } from './live.js';
+import { pathWarning } from './path-warn.js';
 import { h, modKey, toast } from './ui.js';
 
 const values = new Map();
@@ -110,5 +111,5 @@ export function replyComposer({ frame, actions }, commentId, {
   });
   const button = h('button.btn.sm', { type: 'button', onclick: send }, 'Reply');
   setBusy(button, pending.has(key));
-  return h(`div.${wrapper}`, ta, button);
+  return h(`div.${wrapper}`, ta, button, pathWarning(ta));
 }

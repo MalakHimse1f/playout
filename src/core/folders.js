@@ -15,9 +15,34 @@ export const HOST_ROOTS = new Set(['Applications', 'Library', 'System', 'Users',
 export const HOST_PATH = /(^|[\s"'`=:(,[{<])(\/([\p{L}\p{N}_.@+-]+)(?:\/[\p{L}\p{N}_.@+~-]*)+|[A-Za-z]:\\(?:[\p{L}\p{N}_.@+-]+\\?)+)/gu;
 const isHostPath = (full, first, isRoot) => full.includes('\\') || isRoot(first);
 
-/** The full machine paths in a text, as written ("/Users/lane/app"). `isRoot` may know more root folders. */
-export const machinePathsIn = (text, isRoot = (name) => HOST_ROOTS.has(name)) => [...String(text ?? '').matchAll(HOST_PATH)]
-  .filter(([, , full, first]) => isHostPath(full, first, isRoot)).map(([, , full]) => full);
+// Spellings that are always one machine's own, shared by the check-command detector (server/migrate.js) and the
+// warning on a person's words (RegExp sources). A home folder as a shell or Windows names it, in any case: $HOME,
+// ${HOME}, $env:USERPROFILE, %LOCALAPPDATA%. A Windows share: \\server\.
+const anyCase = (word) => word.replace(/\p{L}/gu, (c) => `[${c.toUpperCase()}${c.toLowerCase()}]`);
+const HOME_VARS = ['USERPROFILE', 'HOMEPATH', 'HOMEDRIVE', 'LOCALAPPDATA', 'APPDATA'].map(anyCase).join('|');
+export const HOME_VAR = `\\$\\{?(?:${anyCase('env')}:)?(?:${anyCase('HOME')}|${HOME_VARS})\\b\\}?|%(?:${HOME_VARS})%`;
+export const SHARE = '\\\\\\\\[\\p{L}\\p{N}_.$-]+\\\\';
+
+// A full path in a person's words: from a host root (/Users/lane/app), a home folder (~/Documents/app, ~lane/x,
+// $HOME/x, %APPDATA%\x), a drive letter, a share or a file:/// link. A folder name may hold spaces: a further word
+// joins it after one space when it starts with a capital or a digit and the word before ends no sentence, so
+// "/Users/lane/My Projects/app" is one path and "/Users/lane/app. Then" or "/Users/lane/app and" end at "app".
+// ponytail: a lowercase word after a space ("my projects") ends the path; quotes as limits if people write those.
+const W = '[\\p{L}\\p{N}_.@+~-]';
+const PART = `${W}+(?:(?<!\\.) (?=[\\p{Lu}\\p{N}])${W}+)*`;
+const under = (sep) => `(?:${sep}${PART})+${sep}?`;
+const WORDS_PATH = new RegExp(`(?<=^|[\\s"'\`=:(,[{<])(?:${[
+  `\\/(${W}+)(?=\\/)${under('\\/')}`,
+  `~(?:\\p{L}[\\p{L}\\p{N}_.-]*)?${under('\\/')}`,
+  `[A-Za-z]:${under('[\\\\/]')}`,
+  `${SHARE}${PART}(?:${under('\\\\')})?`,
+  `file:\\/\\/${under('\\/')}`,
+  `(?:${HOME_VAR})(?:${under('[\\\\/]')})?`,
+].join('|')})`, 'gu');
+
+/** The full machine paths a person's words name, whole and as written, without a sentence's last period. */
+export const machinePathsIn = (text) => [...String(text ?? '').matchAll(WORDS_PATH)]
+  .filter(([, root]) => root === undefined || HOST_ROOTS.has(root)).map(([full]) => full.replace(/(?<=[^/\\.])\.+$/u, ''));
 
 /** The text with each full machine path replaced by `to(full, before)`; the rest is kept. */
 export const replaceMachinePaths = (text, to, isRoot = (name) => HOST_ROOTS.has(name)) => text.replace(HOST_PATH, (all, before, full, first) => (

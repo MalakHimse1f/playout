@@ -5,6 +5,9 @@
 
 import { api } from '../api.js';
 import { h, relTime } from '../ui.js';
+import { pathWarning } from '../path-warn.js';
+
+const withPathWarning = (field) => [field, pathWarning(field)];
 
 const short = (revision) => String(revision ?? '').slice(0, 7);
 const keyOf = (item, d) => `${item.repo}|${item.id}|${d.id}`;
@@ -151,9 +154,9 @@ export function createLinked({ projectId, record, paint, openDecision, deps = { 
       answered ? h('p.dc-lans', `Decided ${d.answer.decided ?? ''}: `, answered === 'Other' ? h('span.dc-lown', d.answer.own ?? '') : `option ${answered}`, d.answer.note ? `. Note: ${d.answer.note}` : '') : null,
       d.outcome === 'unrecognized' ? h('p.dc-lans', `Unrecognized answer, shown as written: ${d.answer.choice}`) : null,
       writable && draft?.choice ? h('div.dc-lform',
-        draft.choice === 'Other'
+        withPathWarning(draft.choice === 'Other'
           ? h('textarea.ta.dc-lown-field', { value: draft.own ?? '', attrs: { 'aria-label': 'Your own answer' }, oninput: (e) => { drafts.get(key).own = e.target.value; } })
-          : h('input.in.dc-lnote-field', { value: draft.note ?? '', placeholder: 'Note (optional)', attrs: { 'aria-label': 'Note', maxlength: 4000 }, oninput: (e) => { drafts.get(key).note = e.target.value; } }),
+          : h('input.in.dc-lnote-field', { value: draft.note ?? '', placeholder: 'Note (optional)', attrs: { 'aria-label': 'Note', maxlength: 4000 }, oninput: (e) => { drafts.get(key).note = e.target.value; } })),
         h('div.dc-lact',
           h('button.btn.pri', { type: 'button', disabled: stale, onclick: () => save(key) }, 'Save answer'),
           h('small', `Writes work/${item.id}/decisions/${d.id}.md from revision ${short(draft.base)}.`))) : null);

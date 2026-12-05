@@ -8,6 +8,7 @@ import { conceptControls } from '../concept.js';
 import { factsRetry } from '../backlog/progress.js';
 import { stagesBetween } from '../state.js';
 import { briefTargetPicker } from '../targets/picker.js';
+import { pathWarning } from '../path-warn.js';
 import { clear, h, icon, keys, modKey, prose, relTime, seatName, dialog, toast } from '../ui.js';
 import { agentsSection, howItWorks, projectPane, targetName } from './common.js';
 
@@ -253,11 +254,11 @@ export default {
       const variant = await dialog({
         title: 'Start a concept variant',
         sub: 'Bring the original idea and its settings. Describe the direction you want to explore.',
-        body: h('label.field', h('span.lbl', 'Brief'), brief),
+        body: h('label.field', h('span.lbl', 'Brief'), brief, pathWarning(brief)),
         actions: [
           { label: 'Cancel' },
           { label: 'Start variant', primary: true, on: () => actions.createFeature(s.project.id, {
-            brief: brief.value.trim(),
+            brief: brief.value,
             size: 'concept',
             targets: original.targets,
             discovery: original.brief.discovery,

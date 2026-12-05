@@ -4,6 +4,7 @@
 import * as R from '/core/record.js';
 import { formPicker } from '../controls.js';
 import { stateWord } from '../decide/threads.js';
+import { pathWarning } from '../path-warn.js';
 import { closedReply, replyComposer } from '../reply.js';
 import { dialog, h, relTime, seatName, toast } from '../ui.js';
 
@@ -45,7 +46,7 @@ export async function compose(actions, { choices, ref = choices[0]?.ref, sending
     sub: sending ? 'The rest of the slice stays as handed off. This one changes only through a version product and engineering both back.' : 'An open comment holds the hand-off until product and engineering settle it.',
     body: (box) => {
       text.addEventListener('input', () => box.error(''));
-      return h('div.sp-compose', h('div.field', h('span.lbl', 'Decision'), which), h('div.field', h('span.lbl', 'Kind'), kinds, hint), h('div.field', h('span.lbl', 'Comment'), text));
+      return h('div.sp-compose', h('div.field', h('span.lbl', 'Decision'), which), h('div.field', h('span.lbl', 'Kind'), kinds, hint), h('div.field', h('span.lbl', 'Comment'), text, pathWarning(text)));
     },
     actions: [
       { label: 'Cancel' },

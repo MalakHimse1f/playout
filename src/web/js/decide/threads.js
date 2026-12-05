@@ -3,6 +3,7 @@
 
 import * as R from '/core/record.js';
 import { api, jobId } from '../api.js';
+import { pathWarning } from '../path-warn.js';
 import { closedReply, replyComposer } from '../reply.js';
 import { dialog, h, icon, relTime, seatName, toast } from '../ui.js';
 import { COMMENT_KIND, COMMENT_KIND_TEXT, VERSION_KIND, long, versionLine } from './words.js';
@@ -48,7 +49,7 @@ export async function compose(actions, { on, about, kind = 'question', placehold
   const value = await dialog({
     title: 'Comment',
     sub: about,
-    body: h('div.dc-compose', h('div.field', h('span.lbl', 'Kind'), kinds, hint), h('div.field', h('label', 'Comment'), text)),
+    body: h('div.dc-compose', h('div.field', h('span.lbl', 'Kind'), kinds, hint), h('div.field', h('label', 'Comment'), text, pathWarning(text))),
     actions: [
       { label: 'Cancel' },
       { label: 'Post comment', primary: true, on: () => { if (!text.value.trim()) throw new Error('Write the comment first.'); return { kind: picked, text: text.value.trim() }; } },
@@ -214,6 +215,7 @@ function questionBox(ctx, comment, draft) {
     h('small', 'The agent asks first'),
     h('p', draft.question),
     ta,
+    pathWarning(ta),
     h('button.btn.sm', { type: 'button', onclick: () => { if (ta.value.trim()) askDraft(ctx, comment.id, ta.value.trim()); else ta.focus(); } }, 'Answer and draft'));
 }
 
