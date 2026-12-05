@@ -72,9 +72,9 @@ test('a tap in the prototype shows the spec of the screen that describes it', ()
 });
 
 test('Make it work shows its live list from the job, for its own concept only', () => {
-  const live = { n: 2, state: 'running', now: [{ worker: 'app', label: 'Building concept 2: Daybook as a working app' }], steps: [{ id: 'read', label: 'Read 2 screens and the spec', state: 'done' }] };
+  const live = { n: 2, state: 'running', now: [{ worker: 'app', label: 'Building concept 2: Daybook as a clickable demo' }], steps: [{ id: 'read', label: 'Read 2 screens and the spec', state: 'done' }] };
   const job = { id: 'j1', kind: 'concept-app', state: 'running', stage: 'app', request: { stage: 'app', concept: 2 }, app: live };
-  assert.deepEqual(appRun(job, 2).now.map((x) => x.label), ['Building concept 2: Daybook as a working app']);
+  assert.deepEqual(appRun(job, 2).now.map((x) => x.label), ['Building concept 2: Daybook as a clickable demo']);
   assert.equal(appRun(job, 1), null, 'another concept shows none');
   assert.equal(appRun({ ...job, state: 'failed', error: 'no reply' }, 2).state, 'failed');
   assert.equal(appRun({ kind: 'concept-app', state: 'running', request: { concept: 2 } }, 2).now[0].label, 'Starting', 'before its first event');

@@ -96,12 +96,13 @@ const STEP_TEXT = {
   layout: ['Layout', 'The slice on every device and pose the feature ships to.'],
   spec: ['Spec', 'One slice, written in your template and checked against your rules.'],
   backlog: ['Backlog', 'Work orders, one per scenario, for a person or a coding agent.'],
+  visual: ['Visual', 'A visual direction: the type, color and spacing every screen is drawn in.'],
 };
 
 /** The numbered list of steps, from the playbook, with the current one marked. */
 export function howItWorks(steps, current) {
   return h('ol.how', steps.map((id, i) => {
-    const [name, text] = STEP_TEXT[id] ?? [id, ''];
+    const [name, text] = STEP_TEXT[id] ?? [id.replace(/^./, (c) => c.toUpperCase()), ''];
     return h(`li${id === current ? '.on' : ''}`, h('i.num', String(i + 1)), h('b', name), text ? h('span', text) : null);
   }));
 }

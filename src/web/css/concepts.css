@@ -25,7 +25,7 @@
 .cx-stage { position: relative; min-width: 0; min-height: 0; border-right: 1px solid var(--hair); }
 .cx-stage .ly-zoom { position: absolute; right: 12px; bottom: 12px; z-index: 6; margin: 0; background: color-mix(in srgb, var(--paper) 86%, transparent); border: 1px solid var(--hair); box-shadow: var(--sh-float); }
 .cx-canvas { position: absolute; inset: 0; overflow: auto; }
-.cx-row { display: flex; gap: 48px; padding: 40px; width: max-content; align-items: flex-start; }
+.cx-row { display: grid; grid-template-columns: repeat(var(--cols, 6), max-content); gap: 64px 48px; padding: 40px; width: max-content; align-items: start; }
 .cx-frame { margin: 0; display: flex; flex-direction: column; gap: 14px; animation: cx-in var(--glide-d) var(--glide) backwards; animation-delay: calc(var(--i) * var(--stagger)); }
 .cx-frame figcaption { font-size: 26px; color: var(--t2); display: flex; gap: 10px; align-items: baseline; }
 .cx-frame figcaption b { font: 600 22px var(--mono); color: var(--t3); }
@@ -33,6 +33,9 @@
 .cx-device { font-size: 19.65px; position: relative; border-radius: 4em; transition: box-shadow var(--fast); }
 .cx-frame.on .cx-device { box-shadow: 0 0 0 6px color-mix(in srgb, var(--ink) 14%, transparent); }
 .cx-slot { position: absolute; inset: 0; }
+/* PL-208: on a dark direction the device's status bar is drawn light. */
+.cx-device.dark .dv-chrome, .cx-device.dark .dv-chrome b { color: #fff; }
+.cx-device.dark .dv-batt { border-color: #fff; background: linear-gradient(#fff 0 0) left/70% 100% no-repeat; }
 .cx-screen { display: block; width: 100%; height: 100%; border: 0; background: #fff; }
 @keyframes cx-in { from { opacity: 0; transform: translateY(10px); filter: blur(var(--blur-in)); } }
 
@@ -60,7 +63,7 @@
 .cx-frame.settle .cx-device { animation: cx-settle var(--glide-d) var(--glide); }
 @keyframes cx-settle { from { opacity: .6; transform: scale(.985); } }
 
-/* PL-186: the working prototype while a change to it runs: a calm translucent layer that takes the taps. */
+/* PL-186: the demo while a change to it runs: a calm translucent layer that takes the taps. */
 .cx-lock { position: absolute; inset: 0; z-index: 3; border-radius: 4em; display: grid; place-items: center; background: rgb(255 255 255 / 58%); opacity: 0; visibility: hidden; transition: opacity var(--glide-d) var(--glide), visibility 0s var(--glide-d); }
 .cx-lock span { display: inline-flex; align-items: center; gap: 10px; padding: 10px 18px; border-radius: 999px; background: var(--ink); color: var(--paper); font-size: 22px; font-weight: 500; box-shadow: var(--sh-float); }
 .cx-lock .wk-spin { width: 16px; height: 16px; border-width: 2px; }

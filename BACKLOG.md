@@ -65,6 +65,7 @@ Open work on the Playout web app.
 | [PL-176](work/PL-176/) | Small buttons are under the touch size outside the Backlog sheet | Bug | Open |
 | [PL-217](work/PL-217/) | Show-on-scroll parts can be tapped while nearly invisible, and scroll markers still crowd each other | Bug | Open |
 | [PL-229](work/PL-229/) | Agent activity is two UIs for one thing, Stop runs off the edge, and loose ends remain | Bug | Open |
+| [PL-234](work/PL-234/) | Make a demo loose ends: canned text on fields, a long way back, shared tab ids and old prototypes | Bug | Open |
 | [PL-212](work/PL-212/) | The refactor board is too busy: make it simple to read at a glance | Enhancement | Open |
 | [PL-052](work/PL-052/) | Decide on a phone | UI refactor | Open |
 | [PL-053](work/PL-053/) | Layout on a phone | UI refactor | Open |
@@ -75,6 +76,8 @@ Open work on the Playout web app.
 | [PL-167](work/PL-167/) | Some own-words fields still lack the path warning or trim | Bug | Open |
 | [PL-178](work/PL-178/) | Some missing-project errors give no next step | Bug | Open |
 | [PL-201](work/PL-201/) | Autopilot tool picks: recommendation ignores effort, web sources offered without web, saved tools reorder | Bug | Open |
+| [PL-230](work/PL-230/) | Research lists one competitor under two names and finds no complaints for the alias | Bug | Open |
+| [PL-231](work/PL-231/) | Ask's changes skip autopilot's stricter drawing checks | Bug | Open |
 | [PL-126](work/PL-126/) | Custom checklist definitions can't be seen or edited in Settings | Bug | Open |
 | [PL-173](work/PL-173/) | Some iOS wording still reaches web-only features | Bug | Open |
 | [PL-210](work/PL-210/) | Concept checks miss script-set page sizes and never check the prototype; errors show local paths | Bug | Open |

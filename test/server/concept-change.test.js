@@ -108,7 +108,8 @@ test('a change only reaches concepts 1 to 3 inside the autopilot folder, and wri
 });
 
 // PL-186: a concept with a working prototype changes as a whole, in the same one run.
-const APP = '<!doctype html><html><body><h1 data-el="title">Runway</h1><p data-el="balance-today">$1,240</p><script>let n=0</script></body></html>';
+// PL-208: its screens are marked with data-screen, as Make it work now asks.
+const APP = '<!doctype html><html><body><main data-screen="ledger"><h1 data-el="title">Runway</h1><p data-el="balance-today">$1,240</p></main><script>let n=0</script></body></html>';
 const WEEKLY = '<!doctype html><html><body><h1 data-el="title">Runway</h1><p data-el="balance-today">$1,240</p><button data-el="week-toggle">Week</button></body></html>';
 const weekly = {
   screens: [{ id: 'ledger', html: WEEKLY }],

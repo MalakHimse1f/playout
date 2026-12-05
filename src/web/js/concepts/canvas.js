@@ -2,20 +2,22 @@
 // pitch, wedge and visual direction, its screens in device frames left to right, and beside them the spec of the
 // selected screen. Picking an element on a screen (any data-el) selects its spec entry; hovering an entry outlines
 // the element. Screens are the files on disk, in sandboxed iframes (model.js, src/server/concepts.js).
-// Make it work (PL-185) has an agent turn the concept into a working app; a Screens | Prototype switch then shows the
+// Make a demo (PL-185, PL-208) has an agent turn the concept into a clickable demo of its happy paths; a Screens | Prototype switch then shows the
 // drawn screens or the app running in one device frame, sandboxed, with taps on its data-el ids tied to the spec.
 //
 // PL-184: Ask on this canvas can change the concept shown (src/server/concept-change.js). While that job runs, the
 // elements it names carry a dashed outline and a "working…" tag and their spec entries dim; when it lands, the
 // screens reload in place and a toast offers Undo. The job is the feature's job in the store, so this holds after a
 // reload and while the person browses the other concepts.
-// PL-186: a change to a concept with a working prototype changes the app too. With the prototype shown, it is covered
+// PL-186: a change to a concept with a demo changes the app too. With the prototype shown, it is covered
 // by a calm "Working on this change" layer that takes no taps (the elements it names outlined beneath); when the change
 // lands the app reloads, the layer fades and a toast offers Undo; a failed change uncovers the old app.
 //
 //   /p/:project/f/:feature/concepts      conceptsPath(project, feature): the one way in (PL-181 opens it on finish)
+//   …/concepts?c=<n>                      the same, on concept n's tab (PL-208: each tab is a link)
 
 import { DV } from '/kits/devices/devices.js';
+import { darkBackground } from '/core/autopilot.js';
 import { request } from '../api.js';
 import { setAskSubject } from '../ask.js';
 import { peopleList, seatControl, skeleton, stateBlock, topBar } from '../chrome.js';
@@ -25,7 +27,7 @@ import { segmented } from '../settings/parts.js';
 import { actions, getState, select, subscribe } from '../state.js';
 import { canvasZoom } from '../zoom.js';
 import { clear, dialog, h, icon, markWorking, reducedMotion, spinner, toast } from '../ui.js';
-import { APP_SANDBOX, SCREEN_SANDBOX, appRun, landedText, prototypeLocked, screenOf, showTabs, specFor, swatches, tabLabel } from './model.js';
+import { APP_SANDBOX, SCREEN_SANDBOX, appRun, conceptIndex, landedText, prototypeLocked, rowColumns, screenOf, showTabs, specFor, swatches, tabLabel } from './model.js';
 import { backlogButton } from './backlog.js'; // PL-187
 
 const enc = encodeURIComponent;
@@ -60,11 +62,11 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
   let data = null;
   let device = { target: 'iphone', state: 'portrait' };
   let on = 0;              // the concept tab shown
-  let picked = { screen: null, el: null }; // screen: a screen id, or 'app' for the working prototype
+  let picked = { screen: null, el: null }; // screen: a screen id, or 'app' for the demo
   let specScreen = null;   // the screen whose spec is shown
   const frames = new Map(); // screen id (or 'app') → iframe
   const views = new Map();  // concept n → 'screens' | 'prototype'
-  const built = new Set();  // concept n whose Make it work run was seen running
+  const built = new Set();  // concept n whose Make a demo run was seen running
   let buildKey = '';
   const acts = h('div.cx-acts');
   const build = h('div.cx-build');
@@ -98,7 +100,7 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
     for (const entry of spec.querySelectorAll('.cx-entry')) entry.classList.toggle('working', els.includes(entry.dataset.el));
     for (const [i, tab] of [...tabs.children].entries()) {
       const n = data.concepts[i]?.n;
-      const on = (Boolean(working) && n === working.n) || appRun(getState().job, n)?.state === 'running'; // a change, or Make it work
+      const on = (Boolean(working) && n === working.n) || appRun(getState().job, n)?.state === 'running'; // a change, or Make a demo
       tab.classList.toggle('working', on);
       markWorking(tab, on);
     }
@@ -133,7 +135,7 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
     }
   }
 
-  // The tab of a concept Make it work is building shows the working sign too (PL-216).
+  // The tab of a concept Make a demo is building shows the working sign too (PL-216).
   cleanups.push(select((s) => (s.job?.kind === 'concept-app' ? `${s.job.id} ${s.job.state}` : null), () => { if (data) paintWorking(); }));
 
   /** Follows the feature's job: a change to a concept marks it while it runs, and lands or fails once. */
@@ -219,7 +221,8 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
     } catch {
       html = DV.render('iphone', 'portrait', () => '<div class="cx-slot"></div>');
     }
-    const box = h('div.cx-device', { style: { width: `${size.w}em`, height: `${size.h}em` } });
+    // PL-208: the status bar reads on the screen under it: light on a dark direction.
+    const box = h(`div.cx-device${darkBackground(data?.concepts.find((c) => c.n === n)?.direction?.tokens) ? '.dark' : ''}`, { style: { width: `${size.w}em`, height: `${size.h}em` } });
     box.innerHTML = html; // the device kit's own markup; the screen goes in the iframe below
     const iframe = h('iframe.cx-screen', {
       title, src,
@@ -241,9 +244,9 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
       h('figcaption', h('b', String(i + 1)), screen.title), box);
   }
 
-  /** The working prototype in one device frame: the app's own scripts run, in an opaque origin with no network. */
+  /** The demo in one device frame: the app's own scripts run, in an opaque origin with no network. */
   function prototypeFrame(concept) {
-    const { box, iframe } = deviceBox('app', concept.n, `${concept.name}: working prototype`, `${apiBase(projectId, featureId)}/${concept.n}/app?v=${enc(concept.app)}`, APP_SANDBOX);
+    const { box, iframe } = deviceBox('app', concept.n, `${concept.name}: demo`, `${apiBase(projectId, featureId)}/${concept.n}/app?v=${enc(concept.app)}`, APP_SANDBOX);
     frames.set('app', iframe);
     box.append(h('div.cx-lock', { attrs: { role: 'status' } }, h('span', spinner(), 'Working on this change')));
     return h('figure.cx-frame.on', { style: { '--i': 0 } }, h('figcaption', 'Prototype'), box);
@@ -258,12 +261,12 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
     actions.run({ stage: 'app', concept: concept.n }, () => request('POST', `${apiBase(projectId, featureId)}/${concept.n}/app`, {}));
   }
 
-  /** The concept's actions and, while Make it work runs or after it failed, its live list (as autopilot shows it). */
+  /** The concept's actions and, while Make a demo runs or after it failed, its live list (as autopilot shows it). */
   function paintActs(s = getState()) {
     const concept = data?.concepts[on];
     if (!concept) return;
     const run = appRun(s.job, concept.n);
-    const owner = s.me?.owner === true; // Make it work starts an agent run: the owner's to start
+    const owner = s.me?.owner === true; // Make a demo starts an agent run: the owner's to start
     const key = JSON.stringify([concept.n, concept.app, viewOf(concept), run, s.job?.state === 'running', owner]);
     if (key === buildKey) return;
     buildKey = key;
@@ -276,9 +279,9 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
       concept.app && view === 'prototype' ? h('button.btn.sm.cx-reload', { type: 'button', title: 'Run the prototype again from its start', onclick: reloadApp }, icon('replay'), 'Reload') : null,
       owner && concept.screens.length ? h(`button.btn.sm${concept.app ? '' : '.pri'}`, {
         type: 'button', disabled: busy,
-        title: concept.app ? 'Build the working prototype again from the screens and spec' : 'Have an agent turn the screens and spec into a working app',
+        title: concept.app ? 'Make the demo again from the screens and spec' : 'Have an agent turn the screens and spec into a clickable demo of the happy paths',
         onclick: () => makeItWork(concept),
-      }, concept.app ? 'Rebuild' : 'Make it work') : null);
+      }, concept.app ? 'Rebuild' : 'Make a demo') : null);
     const done = run?.steps.filter((x) => x.state !== 'running') ?? [];
     clear(build, run && run.state !== 'done' ? h('div.ap', { data: { s: run.state }, attrs: { 'aria-live': 'polite' } },
       done.length ? h('ul.ap-done', done.map((x) => h('li', { data: { s: x.state } }, x.state === 'done' ? icon('ok') : h('span.ap-x', '–'), x.label))) : null,
@@ -287,7 +290,7 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
       run.state === 'failed' && run.error ? h('p.ap-note', run.error) : null) : null);
   }
 
-  /** Reads the concepts again (after Make it work) and shows the same tab. */
+  /** Reads the concepts again (after Make a demo) and shows the same tab. */
   function refresh() {
     request('GET', apiBase(projectId, featureId)).then((reply) => {
       if (!alive) return;
@@ -300,6 +303,11 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
   function show(index) {
     on = index;
     const concept = data.concepts[on];
+    // PL-208: the tab shown is in the address, so a link opens it; the spec starts at its top.
+    const url = new URL(location.href);
+    url.searchParams.set('c', String(concept.n));
+    if (url.href !== location.href) history.replaceState(history.state, '', url);
+    spec.scrollTop = 0;
     for (const [i, tab] of [...tabs.children].entries()) { tab.setAttribute('aria-selected', String(i === on)); tab.tabIndex = i === on ? 0 : -1; }
     const swatchList = swatches(concept.direction.tokens);
     clear(head,
@@ -313,6 +321,7 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
     const prototype = viewOf(concept) === 'prototype';
     picked = { screen: prototype ? 'app' : concept.screens[0]?.id ?? null, el: null };
     canvas.setAttribute('aria-label', prototype ? 'Prototype' : 'Screens');
+    row.style.setProperty('--cols', String(prototype ? 1 : rowColumns(concept.screens.length)));
     clear(row, prototype ? prototypeFrame(concept)
       : concept.screens.length ? concept.screens.map((s, i) => frame(concept, s, i)) : h('div.fill', stateBlock({ glyph: 'doc', title: 'No screens yet', text: 'This concept has no screens on disk.' })));
     frames.get(picked.screen)?.closest('.cx-frame').classList.add('on');
@@ -348,7 +357,7 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
       data.research ? h('button.lk', { type: 'button', onclick: () => dialog({ title: 'Research', wide: true, cls: 'cx-doc', body: h('div.cx-md', markdown(data.research)) }) }, 'Research') : null,
       data.assumptions.length ? h('button.lk', { type: 'button', onclick: () => dialog({ title: 'Answered for you', sub: 'What autopilot decided on its own, and why.', cls: 'cx-doc', body: h('ol.cx-answers', data.assumptions.map((a) => h('li', h('b', a.question), h('p', a.answer), a.why ? h('small', a.why) : null))) }) }, 'Answered for you') : null);
     if (getState().me?.owner !== false) links.append(backlogButton({ projectId, featureId, concept })); // PL-187: owner only, like every agent run
-    show(0);
+    show(conceptIndex(concepts, new URLSearchParams(location.search).get('c')));
   }
 
   cleanups.push(subscribe((s) => paintActs(s)));

@@ -170,10 +170,14 @@ function foldersCleanupWords(c, commits) {
 // ---------- the job strip's words ----------
 
 const STAGES = { ground: 'Ground', research: 'Research', facts: 'Facts', decisions: 'Decisions', layout: 'Layout', plan: 'Plan', export: 'Export', speckit: 'Spec Kit' };
-const KINDS = { build: 'Build', review: 'Review', ask: 'Ask', draft: 'Draft', setup: 'Set-up', redraw: 'Changing the drawing', arrange: 'Drawing alternatives' };
+const KINDS = { build: 'Build', review: 'Review', ask: 'Ask', draft: 'Draft', setup: 'Set-up', redraw: 'Changing the drawing', arrange: 'Drawing alternatives',
+  autopilot: 'Autopilot', 'concept-app': 'Make a demo', change: 'Changing the concept' };
 // how a kind reads once it has ended, where '<kind> done' would not
 const ENDED = { redraw: { done: 'Drawing changed', stopped: 'Drawing change stopped', failed: 'Drawing change failed' },
-  arrange: { done: 'Alternatives drawn', stopped: 'Alternatives stopped', failed: 'Alternatives failed' } };
+  arrange: { done: 'Alternatives drawn', stopped: 'Alternatives stopped', failed: 'Alternatives failed' },
+  autopilot: { done: 'Autopilot finished', stopped: 'Autopilot stopped', failed: 'Autopilot could not finish' },
+  'concept-app': { done: 'Demo ready', stopped: 'Demo stopped', failed: 'Demo failed' },
+  change: { done: 'Concept changed', stopped: 'Change stopped', failed: 'Change failed' } };
 const DOING = { compare: 'Comparing', reviewer: 'Reviewing agent', fix: 'Fix round' };
 
 const stageName = (stage) => STAGES[stage] ?? stage ?? 'Agent';
@@ -208,6 +212,11 @@ export function stripWords(job, reply, keyOf = (id) => id) {
       const what = !p.doing ? '' : p.doing.kind === 'check' ? `${CHECK_NAMES[p.doing.name]}${p.doing.folder ? ` in ${p.doing.folder}` : ''}` : DOING[p.doing.kind];
       return { title: kind, what, agent: ['reviewer', 'fix'].includes(p.doing?.kind), line };
     }
+    // PL-208: autopilot says what its workers do, in its own words, not its agents' tool calls or stage labels.
+    if (job.kind === 'autopilot') {
+      const now = job.autopilot?.now ?? [];
+      return { title: kind, what: now.length > 1 ? `${now.length} agents at work` : '', agent: true, line: job.stopping || job.line === 'Stopping' ? 'Stopping' : sentence(now.at(-1)?.label ?? 'Starting') };
+    }
     if (kind) return { title: kind, what: '', agent: true, line };
     if (job.stage === 'export') return { title: stageName(job.stage), what: '', agent: false, line };
     const at = planned.indexOf(job.stage);
@@ -232,6 +241,9 @@ export function stripWords(job, reply, keyOf = (id) => id) {
   const stopped = {
     build: cleanupWords(reply?.result, keyOf),
     review: 'Stopped. The last result is unchanged.',
+    autopilot: 'Earlier concepts kept.',
+    'concept-app': 'Stopped. The prototype is as it was.',
+    change: 'Stopped. The concept is as it was.',
   }[job.kind] ?? 'Stopped before it finished. Nothing it had not finished was kept.';
   const error = job.error || 'The agent stopped without saying why.';
   return {

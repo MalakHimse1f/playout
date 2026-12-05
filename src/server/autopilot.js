@@ -1,10 +1,15 @@
 // Concept autopilot (PL-181): one orchestrator run researches, answers its own questions, decides one to three distinct
-// concepts and has a worker per concept draw them in parallel. It writes .playout/features/<id>/autopilot/
+// concepts and has workers draw them in parallel. It writes .playout/features/<id>/autopilot/
 // (docs/REPOSITORY-FORMAT.md section 5) and tells the job what it is doing now after every change.
+//
+// PL-208: research is one worker per source (competitors, App Store reviews, community posts), each with its own live
+// line. Each concept covers the whole app (8 to 12 screens): its entry screen is drawn first, then the rest by a few
+// workers at once, all with the same direction and the entry screen as their style reference. A run draws into
+// autopilot/.drawing/ and swaps it in at the end, so the last run's concepts stay until the new ones exist.
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { AUTOPILOT_SHAPES, conceptSlug, distinctConcepts, drawProblems, runTools, shipsToIos, toolsFor } from '../core/autopilot.js';
+import { AUTOPILOT_SHAPES, conceptSlug, conceptsProblems, distinctConcepts, drawProblems, joinSpecs, researchLine, runTools, screenBatches, screensFor, shipsToIos, toolsFor } from '../core/autopilot.js';
 import { agentRoute } from '../core/discovery.js';
 import { conceptOf } from '../core/concept.js';
 import { deviceById, featureTargetIds } from '../core/targets.js';
@@ -14,6 +19,10 @@ import { askForShape, emit, lookupFor, now, recordRun, routeFor, summary, useCor
 import { featureDir, readJson, writeFileAtomic, writeJson, writeTarget } from './store.js';
 
 export const autopilotDir = (projectDir, featureId) => path.join(featureDir(projectDir, featureId), 'autopilot');
+/** Where a run draws its concepts until it swaps them in (PL-208). */
+export const DRAWING = '.drawing';
+/** Where the last run's concepts wait while the new ones are swapped in, until the swap is through. */
+const REPLACED = '.replaced';
 
 /** The last run as the app shows it: run.json, and the concepts drawn so far with their files. Null before any run. */
 export function readAutopilot(projectDir, featureId) {
@@ -39,6 +48,45 @@ export function deviceSize(primary) {
   return region ? `${name}: ${region.w} x ${region.h} ${region.unit} (draw each screen at this size, 1 ${region.unit} = 1 CSS px)` : name;
 }
 
+/** The research workers (PL-208): one per source, each a stage of its own guidance. */
+const SOURCES = [
+  { id: 'competitors', stage: 'scout', label: 'Finding the competitors and what they offer', shape: 'scout' },
+  { id: 'reviews', stage: 'reviews', label: 'Reading App Store reviews', shape: 'complaints', tool: 'app-store-reviews', web: true },
+  { id: 'community', stage: 'community', label: 'Reading forum and Reddit posts', shape: 'complaints', tool: 'web-search', web: true },
+];
+
+/** What a complaints worker gets wrong: fewer than three competitors covered, or a complaint without its page. */
+function complaintsProblems(value, web) {
+  const problems = [];
+  const covered = new Set([...value.complaints.map((c) => c.competitor), ...value.missing.map((m) => m.competitor)].map((n) => n.trim().toLowerCase()));
+  if (covered.size < 3) problems.push({ path: 'complaints', msg: 'cover at least three of the main competitors: first-hand complaints with their source, or a "missing" entry saying plainly you found none' });
+  if (web) value.complaints.forEach((c, i) => { if (!/^https?:\/\//.test(c.source.ref ?? '')) problems.push({ path: `complaints[${i}].source.ref`, msg: 'give the URL of the page the complaint is on' }); });
+  return problems;
+}
+
+/** research.md from the workers' reports: the field, then first-hand complaints per competitor, then every source. */
+export function researchMarkdown({ field, reports, web }) {
+  const named = [...(field?.competitors ?? [])];
+  const key = (name) => name.trim().toLowerCase();
+  for (const r of reports) for (const c of r.value.complaints) if (!named.some((n) => key(n) === key(c.competitor))) named.push(c.competitor);
+  const lines = ['## First-hand complaints', ''];
+  if (!reports.length) lines.push(web ? 'No reviews or community posts were read in this run.' : 'Research ran from memory, so no first-hand complaints were read: every complaint here is assumed.', '');
+  else {
+    for (const name of named) {
+      const said = reports.flatMap((r) => r.value.complaints.filter((c) => key(c.competitor) === key(name)).map((c) => ({ ...c, from: r.label })));
+      const why = reports.flatMap((r) => r.value.missing.filter((m) => key(m.competitor) === key(name)).map((m) => `${r.label}: ${m.why}`));
+      lines.push(`### ${name}`, '');
+      if (said.length) for (const c of said) lines.push(`- ${c.complaint} (${c.source.ref ? `[${c.source.title}](${c.source.ref})` : c.source.title})`);
+      else lines.push(`- Could not find first-hand complaints about ${name}.${why.length ? ` ${why.join(' ')}` : ''}`);
+      lines.push('');
+    }
+  }
+  const sources = [...(field?.sources ?? []), ...reports.flatMap((r) => r.value.complaints.map((c) => c.source))]
+    .filter((s, i, all) => all.findIndex((x) => (x.ref ?? x.title) === (s.ref ?? s.title)) === i)
+    .map((s) => `- ${s.ref ? `[${s.title}](${s.ref})` : s.title}`);
+  return `${(field?.markdown ?? '## Competitors\n\nThe competitors could not be researched in this run.').trim()}\n\n${lines.join('\n').trim()}\n\n## Sources\n\n${sources.join('\n') || '- None: written from what the agent knows, so every claim is assumed.'}\n`;
+}
+
 export async function runAutopilot(ctx) {
   const started = Date.now();
   const dir = autopilotDir(ctx.projectDir, ctx.featureId);
@@ -55,6 +103,7 @@ export async function runAutopilot(ctx) {
   const stopped = () => Boolean(ctx.signal?.aborted);
   const core = await useCore(ctx);
   const shapeOf = (name) => block('output shape', core.describe(AUTOPILOT_SHAPES[name]));
+  const drawing = path.join(dir, DRAWING);
 
   emit(ctx, 'stage-start', 'autopilot', `${researchRoute.provider} ${researchRoute.model ?? ''} ${researchRoute.effort ?? ''}`.trim());
   const at = (file) => writeTarget(dir, path.join(dir, file)); // every write: no link on the way out of autopilot/ (PL-205)
@@ -67,29 +116,74 @@ export async function runAutopilot(ctx) {
     run.now.push({ worker, label, since: now() });
     save(label);
   };
+  /** A worker's live line says what its agent does now; its step keeps the worker's own label. */
+  const say = (worker, label) => {
+    const line = run.now.find((n) => n.worker === worker);
+    if (!line || line.label === label || run.state !== 'running') return;
+    line.label = label;
+    save(label);
+  };
   const end = (id, state, label) => {
     const step = run.steps.find((s) => s.id === id);
     Object.assign(step, { state, ...(label ? { label } : {}) });
     run.now = run.now.filter((n) => n.worker !== step.worker);
     save(step.label);
   };
+  let closed = null;
   const close = (state, error) => {
+    if (closed) return closed;
+    // The drawn concepts replace the last run's only when this run has some to show (PL-208). The last run's are moved
+    // aside first and put back when the swap fails (Windows refuses a rename while a file in it is open), so a failed
+    // swap never leaves the canvas empty.
+    const fresh = fs.existsSync(drawing) && fs.readdirSync(path.join(drawing)).some((n) => fs.existsSync(path.join(drawing, n, 'concept.json')));
+    const earlier = readAutopilot(ctx.projectDir, ctx.featureId)?.concepts.length ?? 0;
+    if (fresh && (state === 'done' || (state === 'stopped' && !earlier))) {
+      const concepts = at('concepts'); // never through a link (PL-205)
+      const aside = at(REPLACED);
+      try {
+        fs.rmSync(aside, { recursive: true, force: true });
+        if (fs.existsSync(concepts)) fs.renameSync(concepts, aside);
+        try {
+          fs.renameSync(drawing, concepts);
+        } catch (swap) {
+          if (fs.existsSync(aside)) fs.renameSync(aside, concepts);
+          throw swap;
+        }
+        fs.rmSync(aside, { recursive: true, force: true });
+      } catch (swap) {
+        state = 'failed';
+        error = `The new concepts could not replace the earlier ones (${swap.code ?? 'the folder was busy'}), so the earlier ones are kept. Run autopilot again.`;
+      }
+    }
+    try { fs.rmSync(drawing, { recursive: true, force: true }); } catch { /* the next run clears it first */ }
     run.state = state;
     run.finished = now();
     run.now = [];
     if (error) run.error = error;
     for (const step of run.steps) if (step.state === 'running') step.state = state === 'stopped' ? 'stopped' : 'failed';
     save(state === 'done' ? 'Autopilot finished' : state === 'stopped' ? 'Autopilot stopped' : error);
-    const entry = recordRun(ctx, { stage: 'autopilot', started, asks, ok: state === 'done', errors: error ? [error] : [] });
+    const entry = recordRun(ctx, { stage: 'autopilot', started, asks: asks.length ? asks : [{ ...researchRoute, ok: false, errors: [], tries: 0 }], ok: state === 'done', errors: error ? [error] : [] });
     emit(ctx, 'stage-end', 'autopilot', summary(entry));
-    return { ok: state === 'done', result: { state, concepts: readAutopilot(ctx.projectDir, ctx.featureId).concepts.length }, error };
+    closed = { ok: state === 'done', result: { state, concepts: readAutopilot(ctx.projectDir, ctx.featureId).concepts.length }, error };
+    return closed;
   };
+  // Stop ends the run at once (PL-208): its workers' agents are told to stop and nothing they return is written.
+  let onAbort;
+  const aborted = new Promise((resolve) => {
+    onAbort = () => resolve(close('stopped'));
+    if (stopped()) onAbort();
+    else ctx.signal?.addEventListener('abort', onAbort, { once: true });
+  });
+  const driving = drive();
+  driving.catch(() => {}); // after a stop the run has ended; what its workers do next is not waited for
   try {
-    return await drive();
+    return await Promise.race([driving, aborted]);
   } catch (error) {
     // Anything unexpected still ends the run: run.json never stays "running" behind a finished job.
     if (run.state === 'running') return close('failed', `Autopilot failed: ${error.message}`);
     throw error;
+  } finally {
+    ctx.signal?.removeEventListener('abort', onAbort);
   }
 
   async function drive() {
@@ -98,29 +192,55 @@ export async function runAutopilot(ctx) {
   const brief = block('Brief', record.brief.text);
   const settings = block('Concept settings', { depth: concept.depth, first_device: concept.primary, market_research: concept.market });
 
-  // 1. Research, with the toolbox.
-  begin('research', 'Researching competitors, reviews and complaints', 'research');
-  const scout = await askForShape(ctx, {
-    label: 'scout', route: researchRoute, system: system('scout'), shape: AUTOPILOT_SHAPES.scout, ...lookup.access,
-    prompt: [brief, settings, block('tools', toolsFor(tools, 'research')),
-      block('mode', lookup.mode), shapeOf('scout')].join('\n\n'),
-  });
-  asks.push(scout);
+  // 1. Research: one worker per source, all at once, each with its own live line.
+  const web = lookup.mode === 'web';
+  const sources = SOURCES.filter((s) => s.id === 'competitors' || (web && run.tools.includes(s.tool)));
+  const researchTools = toolsFor(tools, 'research');
+  const researched = await Promise.all(sources.map(async (source) => {
+    const id = `research-${source.id}`;
+    begin(id, source.label, id);
+    const memo = {};
+    const watched = { ...ctx, onEvent: (e) => { if (e.type === 'agent') { const line = researchLine(e.text, memo); if (line) say(id, line); } ctx.onEvent?.(e); } };
+    const ask = (retry) => askForShape(watched, {
+      label: source.stage, route: researchRoute, system: system(source.stage), shape: AUTOPILOT_SHAPES[source.shape], ...lookup.access,
+      check: source.shape === 'complaints' ? (value) => complaintsProblems(value, web) : undefined,
+      prompt: [brief, settings, block('tools', researchTools), block('mode', lookup.mode),
+        retry ? block('retry', retry) : null, shapeOf(source.shape)].filter(Boolean).join('\n\n'),
+    });
+    let reply = await ask();
+    asks.push(reply);
+    // App Store reviews and posts can come back empty: one more try, with the fallbacks spelled out.
+    if (source.shape === 'complaints' && !stopped() && (!reply.ok || !reply.value.complaints.length)) {
+      say(id, `${source.label}: trying again with fallbacks`);
+      reply = await ask(reply.ok
+        ? 'The first try found no first-hand complaints. Use the fallbacks in your guidance now (other storefronts, most helpful reviews, the app pages, other forums) before saying none exist.'
+        : `The first try failed (${reply.errors.at(-1) ?? 'no reply'}). Try again, using the fallbacks in your guidance.`);
+      asks.push(reply);
+    }
+    if (stopped()) return null;
+    const found = reply.ok && source.shape === 'complaints' ? reply.value.complaints.length : null;
+    end(id, reply.ok ? 'done' : 'failed', reply.ok
+      ? source.shape === 'scout' ? `Found ${reply.value.competitors?.length ?? 0} competitor${reply.value.competitors?.length === 1 ? '' : 's'} in ${reply.value.sources.length} source${reply.value.sources.length === 1 ? '' : 's'}` : `${source.label.replace(/^Reading /, 'Read ')}: ${found} complaint${found === 1 ? '' : 's'}`
+      : `${source.label} did not finish: ${reply.errors.at(-1) ?? 'no reply'}`);
+    return { source, reply };
+  }));
   if (stopped()) return close('stopped');
-  if (!scout.ok) return close('failed', `Research failed: ${scout.errors.at(-1) ?? 'no reply'}`);
-  const sources = scout.value.sources.map((s) => `- ${s.ref ? `[${s.title}](${s.ref})` : s.title}`).join('\n');
-  const research = `${scout.value.markdown.trim()}\n\n## Sources\n\n${sources || '- None: written from what the agent knows, so every claim is assumed.'}\n`;
+  const field = researched.find((r) => r.source.id === 'competitors');
+  if (!field.reply.ok) return close('failed', `Research failed: ${field.reply.errors.at(-1) ?? 'no reply'}`);
+  const reports = researched.filter((r) => r.source.shape === 'complaints' && r.reply.ok).map((r) => ({ label: r.source.id === 'reviews' ? 'App Store reviews' : 'Community posts', value: r.reply.value }));
+  const research = researchMarkdown({ field: field.reply.value, reports, web });
   writeFileAtomic(at('research.md'), research);
-  const read = scout.value.sources.length;
-  end('research', 'done', `Researched ${read} source${read === 1 ? '' : 's'}`);
 
   // 2. The orchestrator answers the research's questions and decides the concepts.
   begin('concepts', 'Answering open questions and choosing concepts', 'orchestrator');
   const route = routeFor(ctx, 'visual');
   const decided = await askForShape(ctx, {
     label: 'concepts', route, system: system('concepts'), shape: AUTOPILOT_SHAPES.concepts,
-    check: (value) => (value.concepts.length < 1 || value.concepts.length > 3 ? [{ path: 'concepts', msg: 'decide one to three concepts' }] : []),
-    prompt: [brief, settings, block('Research', research), block('questions', scout.value.questions),
+    check: (value) => conceptsProblems(value, concept.depth),
+    prompt: [brief, settings, block('screens per concept', screensFor(concept.depth).whole
+      ? 'The whole app: typically 8 to 12 screens (6 at the least), as your guidance says.'
+      : 'Shallow depth: the shortest journey that shows the idea, 3 to 5 screens.'),
+    block('Research', research), block('questions', field.reply.value.questions),
       shapeOf('concepts')].join('\n\n'),
   });
   asks.push(decided);
@@ -131,42 +251,52 @@ export async function runAutopilot(ctx) {
   const dropped = decided.value.concepts.length - chosen.length;
   end('concepts', 'done', `${chosen.length} concept${chosen.length === 1 ? '' : 's'} chosen${dropped ? ` (${dropped} too alike dropped)` : ''}`);
 
-  // 3. One worker per concept, all at once. Only now are the last run's concepts cleared, so a run that stops or fails
-  // before drawing keeps them; concepts of two runs are never mixed.
-  fs.rmSync(at('concepts'), { recursive: true, force: true });
-  const drawn = await Promise.all(chosen.map(async (c, i) => {
-    const n = i + 1;
-    const id = `draw-${n}`;
-    begin(id, `Drawing concept ${n}: ${c.name}`, `concept-${n}`);
-    const ask = await askForShape(ctx, {
-      label: `draw ${n}`, route, system: system('draw'), shape: AUTOPILOT_SHAPES.draw,
-      check: (value) => drawProblems(value, c.screens),
-      prompt: [brief, block('Research', research), block('Concept', c), block('device', deviceSize(concept.primary)),
-        block('tools', toolsFor(tools, 'draw')),
-        shapeOf('draw')].join('\n\n'),
-    });
-    asks.push(ask);
-    if (stopped()) return false;
-    if (!ask.ok) {
-      end(id, 'failed', `Concept ${n}: ${c.name} could not be drawn`);
-      return false;
-    }
-    const folder = path.join('concepts', String(n));
-    const screens = c.screens.map((s) => ({ ...s, file: `screens/${s.id}.html` }));
-    try {
-      for (const screen of ask.value.screens) {
-        if (screens.some((s) => s.id === screen.id)) writeFileAtomic(at(path.join(folder, 'screens', `${screen.id}.html`)), screen.html);
-      }
-      writeFileAtomic(at(path.join(folder, 'spec.md')), `${ask.value.spec.trim()}\n`);
-      writeJson(at(path.join(folder, 'concept.json')), { id: conceptSlug(c.name, n), name: c.name, pitch: c.pitch, wedge: c.wedge, direction: c.direction, screens, revision: 1 });
-    } catch (error) {
-      end(id, 'failed', `Concept ${n}: ${c.name} could not be saved: ${error.message}`);
-      return false;
-    }
-    end(id, 'done', `Drew concept ${n}: ${c.name}`);
-    return true;
-  }));
+  // 3. Every concept at once; in each, the entry screen first, then the rest a few screens per worker. The concepts
+  // are drawn in .drawing/ and swapped in when the run ends, so the last run's stay on the canvas until then.
+  fs.rmSync(drawing, { recursive: true, force: true });
+  const drawn = await Promise.all(chosen.map((c, i) => drawConcept(c, i + 1)));
   if (stopped()) return close('stopped');
   return drawn.some(Boolean) ? close('done') : close('failed', 'No concept could be drawn.');
+
+  async function drawConcept(c, n) {
+    const batches = screenBatches(c.screens);
+    const drawBatch = async (screens, k, reference) => {
+      const id = `draw-${n}-${k + 1}`;
+      const names = screens.map((s) => s.title).join(', ');
+      begin(id, k === 0 ? `Drawing concept ${n}: ${c.name}, ${names} first` : `Drawing concept ${n}: ${c.name}, ${names}`, `concept-${n}-${k + 1}`);
+      const ask = await askForShape(ctx, {
+        label: `draw ${n}.${k + 1}`, route, system: system('draw'), shape: AUTOPILOT_SHAPES.draw,
+        check: (value) => drawProblems(value, screens, { strict: true }),
+        prompt: [brief, block('Research', research), block('Concept', c), block('draw these screens', screens),
+          reference ? block(`style reference: ${reference.title}`, reference.html) : null,
+          block('device', deviceSize(concept.primary)), block('tools', toolsFor(tools, 'draw')),
+          shapeOf('draw')].filter(Boolean).join('\n\n'),
+      });
+      asks.push(ask);
+      if (stopped()) return null;
+      end(id, ask.ok ? 'done' : 'failed', ask.ok ? `Drew concept ${n}: ${names}` : `Concept ${n}: ${names} could not be drawn`);
+      return ask.ok ? { screens, value: ask.value } : null;
+    };
+    const first = await drawBatch(batches[0], 0);
+    if (!first) return false;
+    const entry = first.value.screens.find((s) => s.id === batches[0][0].id);
+    const rest = await Promise.all(batches.slice(1).map((screens, k) => drawBatch(screens, k + 1, { title: batches[0][0].title, html: entry.html })));
+    if (stopped()) return false;
+    // A concept keeps every screen that was drawn; a part that failed says so in its step.
+    const parts = [first, ...rest.filter(Boolean)];
+    const html = new Map(parts.flatMap((p) => p.value.screens.filter((s) => p.screens.some((x) => x.id === s.id)).map((s) => [s.id, s.html])));
+    const screens = c.screens.filter((s) => html.has(s.id)).map((s) => ({ ...s, file: `screens/${s.id}.html` }));
+    const folder = path.join(DRAWING, String(n));
+    try {
+      for (const screen of screens) writeFileAtomic(at(path.join(folder, screen.file)), html.get(screen.id));
+      writeFileAtomic(at(path.join(folder, 'spec.md')), joinSpecs(parts.map((p) => p.value.spec), screens));
+      writeJson(at(path.join(folder, 'concept.json')), { id: conceptSlug(c.name, n), name: c.name, pitch: c.pitch, wedge: c.wedge, direction: c.direction, screens, revision: 1 });
+    } catch (error) {
+      begin(`save-${n}`, `Saving concept ${n}: ${c.name}`, `concept-${n}`);
+      end(`save-${n}`, 'failed', `Concept ${n}: ${c.name} could not be saved: ${error.message}`);
+      return false;
+    }
+    return true;
+  }
   }
 }

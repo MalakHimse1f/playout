@@ -7,8 +7,8 @@
 // plus every data-el id whose words all appear in the request ("make today's balance bigger" names balance-today).
 // The job's request carries them, so the canvas marks them while it runs.
 //
-// PL-186: a concept with a working prototype (app/index.html, PL-185) changes as a whole: the same one run also
-// returns the app, checked as Make it work checks it against the new screens, so screens, spec and prototype stay
+// PL-186: a concept with a demo (app/index.html, PL-185) changes as a whole: the same one run also
+// returns the app, checked as Make a demo checks it against the new screens, so screens, spec and prototype stay
 // consistent. previous/ keeps the app too, and Undo puts it back.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -48,7 +48,7 @@ export function conceptFolder(projectDir, featureId, n) {
   if (!concept || !Array.isArray(concept.screens)) return null;
   const screens = concept.screens.filter((s) => SCREEN.test(s?.id ?? '')).map((s) => ({ id: s.id, title: String(s.title ?? s.id) }));
   const html = (id) => { try { return fs.readFileSync(path.join(folder, 'screens', `${id}.html`), 'utf8'); } catch { return ''; } };
-  const appFile = inside(folder, path.join(folder, APP_FILE)); // the working prototype, read only from inside the folder
+  const appFile = inside(folder, path.join(folder, APP_FILE)); // the demo, read only from inside the folder
   let app = null;
   try { app = appFile && fs.readFileSync(appFile, 'utf8'); } catch { /* none */ }
   return { folder, concept, screens: screens.map((s) => ({ ...s, html: html(s.id) })), app: app || null };
@@ -186,7 +186,7 @@ export function undoChange(projectDir, featureId, n) {
   fs.rmSync(at(NEXT), { recursive: true, force: true });
   try {
     fs.mkdirSync(at(NEXT));
-    // The prototype goes back only when the change replaced it: one built by Make it work after the change stays.
+    // The prototype goes back only when the change replaced it: one built by Make a demo after the change stays.
     swapIn(at, 'previous', NEXT, has(at(path.join('previous', 'app'))) ? APP_PARTS : PARTS);
   } catch (error) {
     throw new StoreError(500, `Undo did not apply: ${error.message} ${found.concept.name} is as it was.`);
