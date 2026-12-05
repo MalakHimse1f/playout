@@ -7,7 +7,9 @@ import {
   GAP_CAUSES, gapCause, gapChildBody, gapChildView, gapRequest, holdingGapIds, isGapChildOf, isSingle, registerSingleSliceCore,
   singleShape, unregisterSingleSliceCore, useFullPath,
 } from '../core/single-slice.js';
+import { engineeringRefsForOrder } from '../core/engineering-refs.js';
 import { featureTargetIds } from '../core/targets.js';
+import { collectAcceptedProfileRecords, engineeringRefLines } from './engineering-refs.js';
 import { createFeature } from './pipeline.js';
 import { registerHttpPackage, unregisterHttpPackage } from './http.js';
 import { registerPromptHook, unregisterPromptHook } from './prompt.js';
@@ -64,10 +66,17 @@ async function openGap({ person, params, body }, helpers) {
   const parentTargets = featureTargetIds(parent, project?.settings ?? {}, R.effects);
   // It works from the profile revision the parent release pinned, so later profile changes leave its evidence alone (PL-019).
   const profileRef = R.profileReference(parent);
+  // Its engineering context is the parent's too: the released references for the order and the accepted records (PL-076).
+  const order = R.planOrders(parent).find((o) => o.id === request.order);
+  const engineeringContext = {
+    refs: engineeringRefLines(engineeringRefsForOrder(parent, order), parent, project),
+    records: collectAcceptedProfileRecords(project, parent),
+  };
   const childBody = {
     ...gapChildBody(parent, request.order, request.state),
     ...(parentTargets.length ? { targets: parentTargets } : {}),
     ...(profileRef ? { profileRef } : {}),
+    engineeringContext,
   };
   let child;
   let existed = false;

@@ -10,7 +10,9 @@ import { buildPrompt } from '../../src/server/prompt.js';
 import {
   singleDecisionsPromptHook, singlePlanPromptHook, smallChangesHttpPackage,
 } from '../../src/server/gaps.js';
-import { profilePromptBlock } from '../../src/server/profile-http.js';
+import { profilePromptBlock, resolveProfileForPrompt } from '../../src/server/profile-http.js';
+import * as E from '../../src/core/engineering-refs.js';
+import { buildEngineeringPromptHook, researchEngineeringPromptHook } from '../../src/server/engineering-refs.js';
 import { commitProfileRevision } from '../../src/server/profile-store.js';
 import { registerPromptHook, unregisterPromptHook } from '../../src/server/prompt.js';
 import { runPipeline, stagesBetween } from '../../src/server/pipeline.js';
@@ -402,4 +404,72 @@ test('a record from before PL-073 keeps its single holding gap', async (t) => {
   assert.equal(S.gapRelease(readRecord(dir, f), 'form', await gaps()).offered, false);
   release(dir, next.json.child.id);
   assert.equal(S.gapRelease(readRecord(dir, f), 'form', await gaps()).offered, true);
+});
+
+// PL-076: the gap child works from the parent's engineering context, and a lost pinned revision stops it.
+test('a gap child keeps the parent engineering references and records, and stops when its pinned revision is gone', async (t) => {
+  S.registerSingleSliceCore();
+  registerPromptHook('research', 'engineering-refs', researchEngineeringPromptHook);
+  registerPromptHook('build', 'engineering-refs', buildEngineeringPromptHook);
+  t.after(() => {
+    S.unregisterSingleSliceCore();
+    unregisterPromptHook('research', 'engineering-refs');
+    unregisterPromptHook('build', 'engineering-refs');
+  });
+  const { server, dir, f, base: parentUrl } = await world(t, { ready: true, over, deps: { packages: [smallChangesHttpPackage] } });
+  const settingsFile = path.join(dir, '.playout', 'playout.json');
+  const setRecords = (records) => {
+    const settings = JSON.parse(fs.readFileSync(settingsFile, 'utf8'));
+    settings.engineeringRecords = records;
+    fs.writeFileSync(settingsFile, JSON.stringify(settings, null, 2));
+  };
+  setRecords([{ id: 'adr-1', title: 'Local storage', status: 'accepted', link: 'docs/adr/0001-local.md', constraint: 'Store locally.' }]);
+  const pinned = commitProfileRevision(dir, {
+    route: 'manual', author: 'Morgan', reason: 'Stated', parentDigest: null,
+    stack: [{ id: 'charts', key: 'Charts', value: 'Swift Charts', category: 'other', evidence: { kind: 'stated', by: 'Morgan', date: '2026-12-01' } }],
+  }, { baseDigest: null, who: { by: 'Morgan', seat: 'engineering' }, reason: 'First scan' }).profile;
+  // The parent release has an engineering reference on the history order's scenario.
+  let parent = readRecord(dir, f);
+  const order = R.planOrders(parent).find((o) => o.id === 'history');
+  parent = E.flagEngineeringQuestion(parent, {
+    title: 'History paging', question: 'Page the history list?', decisions: [order.scenario], owner: 'Morgan', link: 'docs/adr/0007-history-paging.md',
+  }, { by: 'Lane', seat: 'product', at: '2026-12-02T10:00:00Z' }).record;
+  parent.profileRef = profileRefFor(pinned);
+  saveRecord(dir, parent);
+  release(dir, f);
+
+  const opened = await post(server, `${parentUrl}/gaps`, { cause: 'uncovered', order: 'history', state: 'Chart shown with no history' });
+  assert.equal(opened.status, 200, opened.text);
+  const childId = opened.json.record.id;
+  // The project's engineering settings change after the gap is opened.
+  setRecords([{ id: 'adr-2', title: 'Cloud sync', status: 'accepted', link: 'docs/adr/0002-cloud.md', constraint: 'Sync to the cloud.' }]);
+
+  const script = { ...singleScript, layout: { ...singleScript.layout, footing_line: profileFootingLine(pinned) } };
+  const child = await runSingle(dir, childId, script);
+  const { project } = openContext(dir, childId);
+  const research = await buildPrompt('research', { project, record: child });
+  assert.match(research.prompt, /0001-local\.md/);
+  assert.doesNotMatch(research.prompt, /0002-cloud\.md/);
+  const build = await buildPrompt('build', { project, record: child, extra: { orders: R.planOrders(child).map((o) => o.id) } });
+  assert.match(build.prompt, /0007-history-paging\.md/, 'the parent reference for the order is carried over');
+  assert.match(build.prompt, /0001-local\.md|Page the history list/);
+  assert.doesNotMatch(build.prompt, /0002-cloud\.md/);
+  // A feature that is not a gap still reads the live settings, as before.
+  const live = await buildPrompt('research', { project, record: readRecord(dir, f) });
+  assert.match(live.prompt, /0002-cloud\.md/);
+
+  // The pinned revision can no longer be read: the stage stops and names it, and nothing re-pins.
+  commitProfileRevision(dir, {
+    route: 'manual', author: 'Morgan', reason: 'Stated', parentDigest: null,
+    stack: [{ id: 'charts', key: 'Charts', value: 'DGCharts', category: 'other', evidence: { kind: 'stated', by: 'Morgan', date: '2026-12-04' } }],
+  }, { baseDigest: pinned.digest, who: { by: 'Morgan', seat: 'engineering' }, reason: 'Switched library' });
+  fs.rmSync(path.join(dir, '.playout', 'profile', 'revisions', pinned.digest), { recursive: true, force: true });
+  const agent = fakeAgent(script);
+  const stopped = await runPipeline(openContext(dir, childId, { deps: { runAgent: agent.runAgent, sheets: fakeSheets() } }), { from: 'decisions', to: 'decisions' });
+  assert.equal(stopped.ok, false);
+  assert.ok(stopped.stopped.why.includes(pinned.digest), stopped.stopped.why);
+  assert.equal(readRecord(dir, childId).profileRef?.digest, pinned.digest);
+  // A feature that is not a gap still falls back to the current profile, as before.
+  const plain = { ...readRecord(dir, f), handoff: null, profileRef: { digest: pinned.digest } };
+  assert.match(JSON.stringify(resolveProfileForPrompt(readProject(dir), plain)), /DGCharts/);
 });
