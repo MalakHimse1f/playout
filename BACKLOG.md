@@ -86,3 +86,10 @@ Open work on the Playout web app.
 | [PL-178](work/PL-178/) | Some missing-project errors give no next step | Bug | Open |
 | [PL-179](work/PL-179/) | A failed agent start can leave a grandchild running | Bug | Open |
 | [PL-180](work/PL-180/) | Confirming a fact slides smoothly to the next one | Enhancement | Open |
+| [PL-181](work/PL-181/) | Hand a concept to the agent: autopilot research and concepts | Enhancement | Open |
+| [PL-182](work/PL-182/) | Concepts canvas with a tab per concept and specs tied to what is shown | Enhancement | Open |
+| [PL-183](work/PL-183/) | Autopilot toolbox: turn tools and skills on or off, add your own, pick a visual-design model | Enhancement | Open |
+| [PL-184](work/PL-184/) | Ask to change a concept and watch it rework live | Enhancement | Open |
+| [PL-185](work/PL-185/) | Turn a concept into a working prototype on the canvas | Enhancement | Open |
+| [PL-186](work/PL-186/) | Ask to change the working prototype, locked while it changes | Enhancement | Open |
+| [PL-187](work/PL-187/) | Turn a concept's spec into a backlog | Enhancement | Open |
