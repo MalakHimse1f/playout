@@ -8,6 +8,9 @@ Since PL-196 (review and real run, 2026-12-05): on a personal-finance onboarding
 
 ## Desired behavior
 
+The first point (direct competitors, from at least two sources) moved to PL-212 on 2026-12-05, which changed the examples guidance and check with the board; its scenario below is judged there.
+
+
 Examples are direct competitors of the product, from at least two sources; Stop ends the Mobbin check at once; the web-sources choice applies to one run; visitors see no run buttons; images download only from public https addresses with a size limit; example file names never collide with the person's screens; the capture never types a password; leftover profiles are removed on start; counts match what is kept.
 
 ## Definition of done

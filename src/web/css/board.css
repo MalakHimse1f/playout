@@ -1,7 +1,7 @@
 /* The refactor board (PL-197, a step matrix since PL-212): steps across, "Yours" and the apps down, a screen per
    cell and a few findings under the screens they are about. Positions come from board/layout.js; sizes are large
    enough to read when the whole board is fitted. No key: position says what a finding is about. */
-.rb-view { background: var(--paper); position: relative; }
+.rb-view { background: var(--paper); }
 .rb-head { padding: var(--s3) var(--s4); border-bottom: 1px solid var(--hair); display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: var(--s2) var(--s4); }
 .rb-decision { min-width: 0; flex: 1 1 420px; }
 .rb-title { font-size: var(--fs-l); font-weight: 600; letter-spacing: var(--track-tight); }
@@ -65,8 +65,8 @@ a.rb-src:hover { color: var(--ink); text-decoration: underline; }
 .rb-viewer-box h2 { font-size: var(--fs-l); font-weight: 600; }
 .rb-viewer-box header p { font-size: var(--fs-s); color: var(--t2); }
 .rb-full { animation: none; }
-.rb-full .rb-pic { flex: none; }
-.rb-full .rb-pic img { height: auto; max-height: 70vh; object-fit: contain; }
+.rb-full .rb-pic { flex: none; background: none; box-shadow: none; overflow: visible; }
+.rb-full .rb-pic img { width: auto; max-width: 100%; height: auto; max-height: 70vh; margin: 0 auto; border-radius: var(--r-l); box-shadow: 0 0 0 1px var(--bd); }
 .rb-full.missing .rb-pic { height: 200px; }
 .rb-viewer-finding { padding: 10px 12px; font-size: 17px; background: color-mix(in srgb, var(--wire) 78%, var(--paper)); border-radius: 4px; }
 .rb-viewer-note { font-size: var(--fs-s); color: var(--t2); }

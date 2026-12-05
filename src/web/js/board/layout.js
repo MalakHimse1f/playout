@@ -18,7 +18,7 @@ export { anchor, curve, facing } from './route.js';
 export const COL_W = 220;          // a step's column: its screens and findings are this wide
 export const FLOW_W = 132;         // a screen in an opened row's whole flow
 export const PHONE = 19.5 / 9;     // the height of a screen whose image is missing, per unit of width
-export const THUMB = 0.9;          // in the matrix a tall screen shows its top, at most this high per unit of width
+export const THUMB = 0.75;         // in the matrix a tall screen shows its top, at most this high per unit of width
 export const CAPTION = 30;         // a screen's title under it
 export const FINDING_PX = 24;      // the size of a finding's words at 100% (board.css)
 const MARGIN = 48;                 // around the board

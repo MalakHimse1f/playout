@@ -80,7 +80,7 @@ export function mountRefactorBoard(root, { project: projectId, feature: featureI
     const onKey = (e) => { if (e.key === 'Escape') close(); };
     const dialog = h('div.rb-viewer', { attrs: { role: 'dialog', 'aria-modal': 'true', 'aria-label': `${row.title}: ${screen.title}` }, onclick: (e) => { if (e.target === dialog) close(); } },
       h('div.rb-viewer-box',
-        h('header', h('div', h('h2', row.title), h('p', [step?.title, screen.title].filter(Boolean).join(' · '))), h('button.btn.sm', { type: 'button', onclick: close }, 'Close')),
+        h('header', h('div', h('h2', row.title), h('p', [...new Set([step?.title, screen.title].filter(Boolean))].join(' · '))), h('button.btn.sm', { type: 'button', onclick: close }, 'Close')),
         h(`figure.rb-shot.rb-full${screen.image ? '' : '.missing'}`, picture(screen, `${row.title}: ${screen.title}`)),
         about.map((f) => h('p.rb-viewer-finding', f.text)),
         row.note && row.kind !== 'yours' ? h('p.rb-viewer-note', row.note) : null,
@@ -101,7 +101,7 @@ export function mountRefactorBoard(root, { project: projectId, feature: featureI
     probe.remove();
     placed = layoutBoard(data, { heightOf: (f) => heights.get(f.id) ?? estimate(f), open, more });
 
-    const at = (el, box, height = true) => Object.assign(el.style, { left: `${box.x}px`, top: `${box.y}px`, width: `${box.w}px`, ...(height ? { height: `${box.h}px` } : {}) });
+    const at = (el, box, height = true) => { Object.assign(el.style, { left: `${box.x}px`, top: `${box.y}px`, width: `${box.w}px`, ...(height ? { height: `${box.h}px` } : {}) }); return el; };
     const steps = placed.steps.map((box, i) => at(h('h3.rb-step', { style: { '--i': i } }, data.steps[i].title), box));
     const frames = placed.rows.map((box, i) => {
       const row = rows.get(box.id);
@@ -152,7 +152,7 @@ export function mountRefactorBoard(root, { project: projectId, feature: featureI
         h('a.lk', { href: api.fileUrl(projectId, featureId, 'refactor/research.md'), target: '_blank', attrs: { rel: 'noopener' } }, 'Read the research')));
   }
 
-  /** Drawn again after a row opens or more apps show, keeping the zoom and the place in view. */
+  /** Drawn again after a row opens or more apps show, keeping the place in view. */
   function redraw() {
     const keep = { left: canvas.scrollLeft, top: canvas.scrollTop };
     draw();

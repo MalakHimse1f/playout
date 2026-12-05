@@ -82,7 +82,7 @@ test('a tall phone screen shows its top in the matrix and opens whole in its row
   const board = onboarding();
   const placed = layoutBoard(board, { open: new Set(['ynab']) });
   const cell = placed.cells.get('yours/step-1');
-  assert.ok(cell.h - CAPTION <= COL_W * 0.9 + 1, 'the matrix crops a phone screen to its top');
+  assert.ok(cell.h - CAPTION <= COL_W * 0.75 + 1, 'the matrix crops a phone screen to its top');
   const flow = placed.flows.get('ynab');
   assert.equal(flow.length, 4, 'the whole flow, every screen in order');
   for (let i = 1; i < flow.length; i++) assert.ok(flow[i].x > flow[i - 1].x && flow[i].y === flow[0].y);
