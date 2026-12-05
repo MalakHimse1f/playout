@@ -349,7 +349,8 @@ function open(about = onScreen(), anchor = null) {
   const log = h('div.ak-log', { attrs: { 'aria-live': 'polite' } });
   const qs = h('div.ak-qs');
   const input = h('textarea.ta.ak-q', { attrs: { rows: 2, maxlength: TYPED, 'aria-label': 'Your question', placeholder: 'Or ask your own about this' } });
-  const go = h('button.btn.pri.sm', { type: 'button', onclick: () => submit() }, h('span', 'Ask'), h('kbd', 'Enter'));
+  // Enter sends, Shift+Enter starts a new line; the button inside the field says what it does by its label.
+  const go = h('button.send', { type: 'button', title: 'Ask', attrs: { 'aria-label': 'Ask' }, onclick: () => submit() }, icon('arrow-up'));
   const agentHost = h('div.ak-agent');
   const modeHost = h('div.ak-mode');
   const head = h('header.ak-h',
@@ -357,7 +358,7 @@ function open(about = onScreen(), anchor = null) {
     h('button.icon-btn', { type: 'button', attrs: { 'aria-label': 'Close' }, onclick: () => close() }, icon('x')));
   const el = h('aside.ak', { attrs: { role: 'dialog', 'aria-label': 'Ask about this' } },
     head, now,
-    h('div.ak-body', modeHost, qs, h('div.ak-c', input, go), agentHost, log));
+    h('div.ak-body', modeHost, qs, h('div.ak-c.compose', input, go), agentHost, log));
 
   function paintHead() {
     const a = panel.about;
@@ -379,7 +380,8 @@ function open(about = onScreen(), anchor = null) {
     clear(modeHost, concept ? segmented('ak-mode', 'What to do', [{ id: 'change', name: 'Change it' }, { id: 'ask', name: 'Ask a question' }], mode, (id) => { mode = id; paintMode(); input.focus({ preventScroll: true }); }) : null);
     qs.hidden = changing;
     agentHost.hidden = changing;
-    go.firstChild.textContent = changing ? 'Change' : 'Ask';
+    go.title = changing ? 'Change' : 'Ask';
+    go.setAttribute('aria-label', go.title);
     input.placeholder = changing ? `Say what to change in ${panel.about.label}, like “make today’s balance bigger”` : 'Or ask your own about this';
     input.setAttribute('aria-label', changing ? 'The change' : 'Your question');
   }
