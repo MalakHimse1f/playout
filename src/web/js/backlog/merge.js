@@ -10,19 +10,38 @@ const WARNING = 'Playout cannot see all other work. If anything else is happenin
 
 const targets = (tree) => [...new Set(tree.parts.map((p) => p.target ?? 'no branch'))].join(' and ');
 
-/** The confirmation before anything merges: where it goes, and the warning. Resolves with the merge's reply or null. */
+/** Edits made after the review passed, by file (PL-094): the review did not see them. */
+function laterBlock(tree) {
+  const many = tree.unreviewed.length > 1;
+  return h('div.bl-warn-box.mg-later', { data: { k: 'mg-later' } },
+    h('i.bl-warn-m', '!'),
+    h('div',
+      h('p', h('b', 'Changed since the review. '), 'Another harness, agent or person edited these after the review passed. The review did not see them.'),
+      h('ul.bl-ul', tree.unreviewed.flatMap((u) => (u.files
+        ? u.files.map((f) => h('li', many ? `${u.label}: ` : null, h('code', f)))
+        : [h('li', many ? `${u.label}: ` : null, 'Playout has no record of what the review saw here.')]))),
+      h('p.dimmer', 'Review it again, or merge them with the rest.')));
+}
+
+/**
+ * The confirmation before anything merges: where it goes, the warning, and anything changed since the review.
+ * Resolves with the merge's reply, { review: true } when the owner asks for a new review, or null.
+ */
 export function confirmMerge(s, tree) {
+  const later = tree.unreviewed?.length > 0;
   return dialog({
     title: 'Merge back',
     sub: `${tree.branch} into ${targets(tree)}`,
     cls: 'mg-dlg',
     body: h('div.mg-b',
       h('dl.bl-facts', tree.parts.flatMap((p) => [h('dt', tree.parts.length > 1 ? `Merge ${p.label} into` : 'Merge into'), h('dd', h('b', p.target ?? 'No branch: name one in the project settings'))])),
+      later ? laterBlock(tree) : null,
       h('p.bl-warn-box', { data: { k: 'mg-warn' } }, h('i.bl-warn-m', '!'), h('span', h('b', 'Check first. '), WARNING)),
       h('p.dimmer', 'Your uncommitted changes are left as they are. If the merge would change them, or conflicts, nothing is merged.')),
     actions: [
       { label: 'Cancel' },
-      { label: 'Confirm merge', primary: true, on: () => api.mergeBuild(s.project.id, s.feature.id) },
+      ...(later ? [{ label: 'Review again', on: () => ({ review: true }) }] : []),
+      { label: later ? 'Merge with these changes' : 'Confirm merge', primary: true, on: () => api.mergeBuild(s.project.id, s.feature.id, later ? tree.seen : null) },
     ],
   });
 }
@@ -37,8 +56,10 @@ export function mergeBlock(vs, ctx) {
     const where = tree.parts.map((p) => h('code', { title: p.tree }, p.tree.split(/[\\/]/).pop()));
     const copy = h('button.btn', { type: 'button', data: { k: 'mg-copy' }, onclick: async () => toast((await copyText(tree.instructions)) ? 'Instructions copied' : 'Could not copy', { quiet: true }) }, 'Copy instructions');
     const merge = h('button.btn.pri', { type: 'button', data: { k: 'mg-merge' }, onclick: async () => {
-      const done = await confirmMerge(s, tree);
+      // As it is now: anything edited since the page loaded is named in the dialog.
+      const done = await confirmMerge(s, (await api.workTree(s.project.id, s.feature.id).catch(() => null))?.workTree ?? tree);
       if (!done) return;
+      if (done.review) return ctx.review();
       toast(`Merged into ${done.merged.map((m) => m.target).join(' and ')}`);
       load();
     } }, 'Merge back');

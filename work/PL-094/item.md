@@ -10,6 +10,8 @@ Merge commits anything uncommitted in the work tree as changes from the review, 
 
 Merge back only merges what the review saw; later edits are named and need another review or an explicit confirmation.
 
+Decided 2026-12-05 by the orchestrator for Lane (overnight run; Lane may change it): at the end of every review pass Playout records each work tree as one Git tree hash (commits, uncommitted and untracked files, through a temporary index, so the work tree and branch are left alone) in the feature's work-tree.json. Merge back compares the work tree with it. If anything changed, the merge dialog lists the changed files under "Changed since the review" and offers Review again or Merge with these changes; the server refuses a merge unless the confirmation names the work tree exactly as shown, so an edit after the dialog opened needs a new confirmation. A work tree reviewed before this change has no record, so the dialog says so and asks the same confirmation. Chosen over committing the work tree at review time, because it changes nothing in the work tree and keeps the check in one place (work-trees.js).
+
 ## Definition of done
 
 ```gherkin

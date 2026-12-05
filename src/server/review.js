@@ -21,6 +21,7 @@ import { writeOrders } from './pipeline.js';
 import { buildPrompt, featureKit } from './prompt.js';
 import { folders, shotStates, writeScreensManifest } from './shots.js';
 import { wireInput, wireName } from './sheets.js';
+import { markReviewed } from './work-trees.js';
 import { actor, askForShape, emit, now, recordRun, routeFor, summary, update, useCore, useSheets } from './stage.js';
 import { foldersFound, isSource, readJson, readText, repoFiles, replaceFolder, writeFileAtomic, writeJson } from './store.js';
 
@@ -399,7 +400,9 @@ async function reviewPass(ctx, { trigger, rounds, limits, agentOn }) {
   result.scenarios = verdictsOf(ctx, result, result.review, agentOn);
   result.rounds = rounds;
   result.limits = limits;
-  return save(ctx, result);
+  const saved = save(ctx, result);
+  markReviewed(ctx.projectDir, ctx.featureId); // what this pass saw: merge back names anything changed after it (PL-094)
+  return saved;
 }
 
 function save(ctx, result) {

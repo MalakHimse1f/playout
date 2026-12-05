@@ -21,6 +21,11 @@ into the work tree first, so a conflict stays there and nothing is merged; the t
 where it is checked out git refuses rather than change the person's uncommitted files. After the merge the work
 tree and its branch are removed. Nothing is pushed.
 
+Merge brings back only what the review saw. Each review pass records the work tree as it looked (commits,
+uncommitted and untracked files). Anything changed in the work tree since then, by another harness, agent or person,
+is listed by file in the merge confirmation; it merges only after a new review, or once the owner confirms those
+changes as shown.
+
 ## A project with several code folders
 
 A project can have several code folders, each with a label (the app and its API, say). Every rule below holds

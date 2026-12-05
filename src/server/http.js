@@ -1803,7 +1803,7 @@ function createApp({ share, deps }) {
       const state = verdictState(record);
       if (!state.finished) throw conflict(`It is not ready to merge: ${state.label}.`);
       try {
-        return await mergeSpace(project, dir, f);
+        return await mergeSpace(project, dir, f, { seen: typeof request.body.seen === 'string' ? request.body.seen : null });
       } catch (error) {
         throw error.status === 409 ? conflict(error.message) : error;
       }
