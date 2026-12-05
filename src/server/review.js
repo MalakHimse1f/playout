@@ -17,6 +17,7 @@ import { changedFolders, checkFailure, runProjectChecks, stopIfAsked, surfaceChe
 import { surfaceProjection } from './capabilities.js';
 import { runCommand } from './command.js';
 import { deviceKitsFor, resolveKit } from './component-kits.js';
+import { writeOrders } from './pipeline.js';
 import { buildPrompt } from './prompt.js';
 import { folders, shotStates, writeScreensManifest } from './shots.js';
 import { wireInput, wireName } from './sheets.js';
@@ -238,12 +239,15 @@ async function measure(ctx) {
   if (surfaces) checks.push(surfaces);
   stopIfAsked(ctx, 'review');
   if (layout) ctx.onEvent?.({ type: 'status', stage: 'review', text: 'comparing the parts and screens with the wireframes', step: 'compare' });
+  const pictures = layout ? await drawPictures(ctx, { compare: true }) : null;
+  // The exported orders link only the drawings there are: written again for what this redraw changed.
+  if (layout) writeOrders(ctx, await useCore(ctx), { existing: true });
   return {
     checks,
     ...(uncovered.length ? { uncovered } : {}),
     parts: layout ? partsReport(foldersFound(ctx.project), layout.parts) : null,
     shots: layout ? shotsReport(folders(ctx).shots, layout, checks.find((c) => c.name === 'screens')?.not_run) : null,
-    pictures: layout ? await drawPictures(ctx, { compare: true }) : null,
+    pictures,
   };
 }
 

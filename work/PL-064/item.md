@@ -10,6 +10,8 @@ Found by the PL-006 runner, 2026-12-04. After PL-006, exported orders link only 
 
 Whenever the review step redraws pictures, the exported `orders/*.md` files are written again, so they never link a missing picture or call a drawn one missing.
 
+Decided 2026-12-05 by the orchestrator for Lane (overnight run; Lane may change it): the review writes again only the order files already on disk, each by itself, through the same writer an export uses. An order the plan has but nobody exported stays unwritten; an order file Playout wrote that left the plan is still removed as an export does.
+
 ## Definition of done
 
 ```gherkin
