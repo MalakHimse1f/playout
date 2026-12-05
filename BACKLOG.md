@@ -32,9 +32,8 @@ Open work on the Playout web app.
 | [PL-052](work/PL-052/) | Decide on a phone | UI refactor | Open |
 | [PL-053](work/PL-053/) | Layout on a phone | UI refactor | Open |
 | [PL-055](work/PL-055/) | Use Playout from an iPhone at home, away and offline | Enhancement | Open |
-| [PL-058](work/PL-058/) | Decide shows and answers a backlog item's decision files | Enhancement | Open |
 | [PL-060](work/PL-060/) | Outside edits can wait past two seconds on the desktop | Bug | In progress |
-| [PL-061](work/PL-061/) | Machine paths and small format leftovers | Bug | Open |
+| [PL-061](work/PL-061/) | Machine paths and small format leftovers | Bug | In progress |
 | [PL-062](work/PL-062/) | A decision note with an em dash is saved instead of refused | Bug | Open |
 | [PL-063](work/PL-063/) | A settled question still offers Undo in the outside agent section | Bug | Open |
 | [PL-064](work/PL-064/) | Review redraws pictures without rewriting the exported orders | Bug | Open |
