@@ -1,0 +1,20 @@
+# PL-122: More tests wait on fixed sleeps for file watchers
+
+Bug
+
+## Current behavior
+
+test/http/repository.test.js (3 places) and test/http/backlogs.test.js sleep 300ms for a file watcher to start, the same lost-first-change risk PL-074 fixed in live.test.js; live.test.js "an outside agent's update is taken in at once" and "a project added by the command line" still use fixed 150/400ms sleeps and under-5000ms checks; and the shared listen().until helper in test/http/helpers.test.js has a fixed 5s limit for every HTTP test. Found by the PL-074 run and review, 2026-12-05.
+
+## Desired behavior
+
+These tests first prove the watcher is live with an unrelated change, then make the change under test once, and use bounded condition waits instead of fixed sleeps.
+
+## Definition of done
+
+```gherkin
+Scenario: Watcher tests under load
+  Given the full suite runs on a heavily loaded machine
+  When the repository, backlogs and live watcher tests run
+  Then they pass without depending on fixed sleeps
+```
