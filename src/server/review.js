@@ -292,7 +292,7 @@ function screenEvidence(record, settings, shots) {
       const list = out.get(id) ?? [];
       for (const { target, state } of screen.states) {
         const shot = shots?.list.find((x) => x.screen === screen.id && x.target === target && x.state === state);
-        list.push({ kind: 'screen', where: `${screen.name}, ${target} ${state}`, screen: screen.id, target, state, shot: Boolean(shot?.ok), ...(shot?.ok ? {} : { note: shot?.error ? `No screenshot: ${shot.error}` : 'No screenshot' }) });
+        list.push({ kind: 'screen', where: `${screen.name}, ${target} ${state}`, screen: screen.id, target, state, shot: Boolean(shot?.ok), ...(shot?.ok && shot.file ? { file: shot.file } : {}), ...(shot?.ok ? {} : { note: shot?.error ? `No screenshot: ${shot.error}` : 'No screenshot' }) });
       }
       out.set(id, list);
     }

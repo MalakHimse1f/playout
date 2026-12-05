@@ -571,6 +571,8 @@ const OPERATIONS = {
   setOrderState: { args: ['string', 'string', 'string?'], needs: 'op.order-state', run: (r, [order, state, question], who) => R.setOrderState(r, order, state, who, question) },
   // A person's call on a scenario's verdict after a build: accept a miss, or say met or missed after looking.
   judgeScenario: { args: ['string', 'string', 'string?'], run: (r, [scenario, call, why], who) => R.judgeScenario(r, scenario, call, why, who) },
+  // A person's sign-off on the built slice after walking through its scenarios.
+  signOffSlice: { args: [], run: (r, _, who) => R.signOffSlice(r, who) },
 };
 
 function operationArgs(ops, name, given = []) {

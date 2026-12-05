@@ -102,7 +102,17 @@ export function verdictState(record) {
   else if (needs.length) [id, label] = ['needs', `${needs.length} ${needs.length === 1 ? 'scenario needs' : 'scenarios need'} you`];
   else if (checksFailed) [id, label] = ['checks', `${verdicts.checks.failed} ${verdicts.checks.failed === 1 ? 'check fails' : 'checks fail'}`];
   else [id, label] = ['unchecked', 'Built, not checked against the spec yet'];
-  return { id, label, built, finished, checked, checksFailed, items, counts, needs, verdicts, stale: Boolean(verdicts) && builtSince(record, verdicts.at) };
+  const signoff = finished ? signoffOf(record) : null;
+  return { id, label, built, finished, checked, checksFailed, items, counts, needs, verdicts, signoff, stale: Boolean(verdicts) && builtSince(record, verdicts.at) };
+}
+
+/** A person's sign-off on the built slice (record.sliceSignoff) while it holds: for the review it answered, before any build or call since. */
+export function signoffOf(record) {
+  const sign = record.sliceSignoff ?? null;
+  if (!sign || !record.verdicts || sign.review !== record.verdicts.at || builtSince(record, record.verdicts.at)) return null;
+  // A person's call on a scenario after the sign-off changed what was signed: it no longer holds.
+  if (Object.values(record.verdictCalls ?? {}).some((c) => at(c.at) > at(sign.at))) return null;
+  return sign;
 }
 
 /** The verdict of one scenario as it reads now, or null. */

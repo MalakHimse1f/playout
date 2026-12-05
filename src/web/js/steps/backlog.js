@@ -58,6 +58,7 @@ export default {
     let thread = null; // the comment open in the right pane
     let model = null;
     let preview = null;
+    let walk = null;              // the sign-off walk-through on the Review page (backlog/signoff.js)
     let screen = '';
     let paneKey = '';
     let queued = false;
@@ -134,6 +135,7 @@ export default {
     }
     function showView(id) {
       const changed = id !== viewId;
+      walk = null;
       viewId = viewById(id).id;
       remember(VIEW_KEY, viewId);
       frame.closeLeft();
@@ -282,6 +284,8 @@ export default {
         planAgain: () => planAgain(state.get(), actions),
         setOrder: (item, what) => setOrder(actions, state.get(), item, what),
         repaint: () => render(),
+        walk,
+        walkTo: (next) => { walk = next; render(); doc.scrollTo({ top: 0, behavior: 'instant' }); },
         // A fold stays as the person left it, however often its page or pane is redrawn.
         fold: (props) => disclosure({ ...props, open: folds.get(props.key) ?? props.open, onToggle: (on) => folds.set(props.key, on) }),
       };
@@ -467,7 +471,7 @@ export default {
       const page = viewById(viewId).page;
 
       if (page) {
-        const fresh = setScreen(viewId);
+        const fresh = setScreen(viewId === 'review' && walk ? 'signoff' : viewId);
         if (viewId === 'runs') {
           inner.classList.toggle('quiet', !fresh);
           paintRuns(inner, runsPage(usable ? model : null, pane, openRuns));

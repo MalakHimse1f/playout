@@ -82,6 +82,7 @@ export function logWords(line, record, settings = {}) {
       if (args.call === 'undo') return `Took back the call on ${name}`;
       return `Looked at ${name}: ${args.call}${args.why ? `. ${args.why}` : ''}`;
     },
+    'slice-signoff': () => 'Signed off the built slice after walking through its scenarios',
     restore: () => `Restored the point: ${logWords(args.point ?? { op: 'new' }, record, settings)}`,
   };
   const closed = args.closed?.length ? `. ${plural(args.closed.length, 'comment')} closed with it` : '';

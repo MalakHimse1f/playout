@@ -15,6 +15,8 @@ Scenario: Review built behavior
 
 The walk-through pairs the built screen with its wireframe and names the scenario. The reviewer can advance through the slice from the same view.
 
+Decided 2026-12-05 by the orchestrator for Lane (overnight run; Lane may change it): the walk-through opens from "Walk through for sign-off" under Against the spec on the Backlog Review page and replaces that page until "Back to the review". Accept slice is enabled only when the slice is finished (every scenario met or accepted, checks pass) and the reviewer has opened every scenario in this walk. Any person seat can sign off; an agent cannot. The sign-off (record.sliceSignoff) holds for the review it answered: a new review or a build after it clears it. There is no take-back button yet.
+
 ## Definition of done
 
 ```gherkin

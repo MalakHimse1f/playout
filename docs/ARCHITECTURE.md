@@ -118,13 +118,16 @@ Version 2 (`"v": 2`) keeps only portable paths in `playout.json`: `.` for the pr
   runs: [RunEntry],
   verdicts?: { at, trigger: 'build'|'outside'|'person', agent: 'ran'|'off'|'failed', checks: { passed, failed, ran } | null,
                list: [{ id, v: 'met'|'missed'|'unknown', why, then, evidence: [{ kind: 'test'|'code'|'screen', where, note?,
-                        screen?, target?, state?, shot? }] }],
+                        screen?, target?, state?, shot?, file? }] }],
                rounds: [{ n, at, by, scenarios, orders, ok, summary }], stopped?: 'rounds'|'allowance'|'off'|'outside' },
              // the last review's verdict for every scenario of slice 1 (core/verdicts.js reads it). Out of date once a build,
              // a fix round or an outside "done" comes after `at`, or once the scenario's Then changes
-  verdictCalls?: { [scenarioId]: { call: 'accept'|'met'|'missed', by, seat, at, why?, then?, review? } } }
+  verdictCalls?: { [scenarioId]: { call: 'accept'|'met'|'missed', by, seat, at, why?, then?, review? } }
              // a person's call: an accept (with why) holds while the Then is `then`; met or missed holds for the review `review`.
              // Only a person makes one; an agent seat is refused
+  sliceSignoff?: { by, seat, at, review } }
+             // a person signed off the built slice after walking through its scenarios beside their wireframes. Only once
+             // the slice is finished; holds for the review `review` until a build comes after it. Only a person signs off
 
 Correction = { id: 'x<n>', field: 'title'|'goal'|'done'|'dont'|'stop'|'rule', order?, before, after, why, by, seat, at,
                from, to, report?, remember? }
