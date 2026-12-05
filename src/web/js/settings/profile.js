@@ -1172,6 +1172,8 @@ export function profileSection(ctx) {
                   const res = await api.profile.exportLocal(ctx.project().id, { mode: 'repo', rev: selectedRev, includeAgentsSection: true, base: data.repoRevision });
                   toast(`Exported ${res.written.length} files into repository .playout/profile/.`);
                 } catch (problem) { toast(problem.message, { quiet: true }); }
+                // PL-082: read the folder's new pointer, as the dialog's onDone does, so the next export is not refused.
+                finally { refresh(selectedRev); }
               },
             }, 'Export to repository') : null)),
       }),
