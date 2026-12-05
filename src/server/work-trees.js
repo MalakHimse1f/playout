@@ -45,7 +45,20 @@ function ownTop(dir, projectDir) {
   return t === real(dir) || within(t, real(projectDir)) ? t : null;
 }
 
-const spaceFile = (projectDir, featureId) => path.join(localFeatureDir(projectDir, featureId), 'work-tree.json');
+/**
+ * Where a work tree's record is kept: a feature's beside its outputs, a phone build's (PL-096) under its run id, so the
+ * phone build merges back through the same readSpace, markReviewed and mergeSpace. A feature id never has a colon.
+ */
+const spaceFile = (projectDir, key) => {
+  const run = /^build:(\d{14}-\d+)$/.exec(key)?.[1];
+  return run ? path.join(localDir(projectDir), 'builds', run, 'work-tree.json') : path.join(localFeatureDir(projectDir, key), 'work-tree.json');
+};
+
+/** The key a phone build's work tree is kept by, in place of a feature id. */
+export const runSpace = (runId) => `build:${runId}`;
+
+/** Records a work tree Playout made outside a feature build (a phone build, PL-096), as openSpace records its own. */
+export const recordSpace = (projectDir, key, space) => writeJson(spaceFile(projectDir, key), space);
 
 /** The feature's work tree as Playout recorded it, parts removed by hand or not, or null. */
 function recorded(projectDir, featureId) {
@@ -199,11 +212,11 @@ export const targetOf = (project, part) => (typeof project.settings?.merge_targe
 const named = (part) => part.labels.join(' and ') || path.basename(part.top);
 
 /** What to hand another harness: each work tree, its branch, where it goes and what to check first. */
-export function instructionsFor(project, space, title) {
+export function instructionsFor(project, space, title, passed = 'The review found it matches the spec.') {
   const { build, test } = project.settings?.checks ?? {};
   const checks = [build, test].filter(Boolean);
   const lines = [
-    `Playout built "${title}" in its own Git work tree. The review found it matches the spec. Nothing is merged yet.`,
+    `Playout built "${title}" in its own Git work tree. ${passed} Nothing is merged yet.`,
     '',
   ];
   for (const part of space.parts) {
@@ -230,13 +243,13 @@ export function instructionsFor(project, space, title) {
 }
 
 /** What the owner sees of the work tree: where it is, its branch, where it merges, and what changed since the review. */
-export function spaceView(project, space, title, { ready = false } = {}) {
+export function spaceView(project, space, title, { ready = false, passed } = {}) {
   const changes = ready ? sinceReview(space) : []; // only a reviewed feature merges: no need to look before
   return {
     branch: space.branch,
     at: space.at,
     parts: space.parts.map((p) => ({ label: named(p), tree: p.tree, repo: p.top, base: p.base.slice(0, 7), from: p.from, target: targetOf(project, p), merged: p.merged ? { target: p.merged.target, sha: p.merged.sha.slice(0, 7) } : null })),
-    instructions: instructionsFor(project, space, title),
+    instructions: instructionsFor(project, space, title, passed),
     unreviewed: changes.map(({ label, files }) => ({ label, files })),
     seen: changes.length ? seenOf(changes) : null,
   };

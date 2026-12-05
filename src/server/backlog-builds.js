@@ -1,7 +1,9 @@
 // Builds of backlog items asked for from the phone (PL-054). The phone names a ready item; the Mac starts an agent
 // in that item's registered repository, on a new branch in its own Git work tree, and reports each agent's last
-// activity until the run ends. Nothing is merged or pushed: the branch is left for a person. The work tree is made
-// as every build makes its own (work-trees.js, PL-047).
+// activity until the run ends. Nothing is pushed. The work tree is made and recorded as every build makes its own
+// (work-trees.js, PL-047), so once the agent committed and the folder's checks pass, the phone gets the feature
+// build's Ready to merge: instructions for another harness, and a confirmed merge back through the same mergeSpace
+// (PL-096).
 //
 // Every request carries the access key that sharing made (session.js). The route is open to anyone so that a
 // refusal reaches this handler and is written down: the time, the reason and the asking device, never the key.
@@ -12,9 +14,10 @@ import path from 'node:path';
 import { missingForm, openDecisions, parseBacklog, statusRole } from '../core/backlog.js';
 import { stageRoute } from '../core/discovery.js';
 import { commandsFor } from './build.js';
+import { CHECK_TIMEOUT_MS, runCommand } from './command.js';
 import { backlogFolder, readItem, setStatus } from './repository.js';
-import { listProjects, playoutHome, projectId, readJson, readProject, readText, writeFileAtomic } from './store.js';
-import { NO_SETUP, addWorkTree, runSetup, setupCommand, treesHome } from './work-trees.js';
+import { foldersFound, listProjects, playoutHome, projectId, readJson, readProject, readText, writeFileAtomic } from './store.js';
+import { NO_SETUP, addWorkTree, markReviewed, mergeSpace, readSpace, recordSpace, runSetup, runSpace, setupCommand, spaceView, treesHome } from './work-trees.js';
 
 const ITEM_ID = /^[A-Z][A-Z0-9]*-\d+$/;
 // ponytail: one fixed limit for the whole Mac; make it a setting when someone needs more than two at once.
@@ -29,7 +32,7 @@ export const refusalsFile = () => path.join(buildsHome(), 'refusals.jsonl');
 /** Every build this Mac ran, by id, so a restart still shows how each ended and why. */
 export const runsFile = () => path.join(buildsHome(), 'runs.json');
 // What a run keeps on disk: everything but its controller and promise. Machine paths stay on this Mac.
-const KEPT = ['id', 'scope', 'project', 'projectDir', 'repo', 'item', 'title', 'state', 'branch', 'base', 'tree', 'started', 'ended', 'status', 'note', 'device', 'agents', 'stopping', 'stoppedBy', 'stoppedAt'];
+const KEPT = ['id', 'scope', 'project', 'projectDir', 'repo', 'item', 'title', 'state', 'branch', 'base', 'tree', 'started', 'ended', 'status', 'note', 'device', 'agents', 'stopping', 'stoppedBy', 'stoppedAt', 'ready', 'checked', 'merged'];
 
 class Refused extends Error {
   constructor(status, reason, message) {
@@ -41,6 +44,7 @@ class Refused extends Error {
 const refuse = (status, reason, message) => { throw new Refused(status, reason, message); };
 
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+const tryGit = (cwd, ...args) => { try { return git(cwd, ...args); } catch { return null; } };
 const now = () => new Date().toISOString();
 const real = (dir) => { try { return fs.realpathSync.native(dir); } catch { return path.resolve(dir); } };
 const capital = (text) => `${text[0].toUpperCase()}${text.slice(1)}`;
@@ -90,6 +94,7 @@ const view = (run) => ({
   state: run.state, ...(run.stopping && run.state === 'running' ? { stopping: true } : {}),
   branch: run.branch, started: run.started, ...(run.ended ? { ended: run.ended } : {}),
   status: run.status, ...(run.note ? { note: run.note } : {}),
+  ...(run.state === 'done' ? { ready: Boolean(run.ready) } : {}), ...(run.merged ? { merged: run.merged } : {}),
   requestedBy: run.device,
   agents: run.agents.map(({ name, provider, model, state, last, at }) => ({ name, provider, ...(model ? { model } : {}), state, lastActivity: last, at })),
 });
@@ -99,6 +104,25 @@ const SYSTEM = [
   "Follow the repository's own rules in CLAUDE.md or AGENTS.md first.",
   'Commit your work on this branch with git. Do not switch branches, merge, rebase or push.',
 ].join('\n');
+
+/**
+ * A phone build has no review, so the folder's build and test commands gate its merge (PL-096): they run in the work
+ * tree once the agent committed, and the first that fails ends them.
+ * @returns {Promise<{ ok: boolean, text: string }>}
+ */
+async function checkRun(run, project, label, signal) {
+  const checks = project.settings?.checks ?? {};
+  const own = label === foldersFound(project)[0]?.label ? checks : checks.folders?.[label] ?? {};
+  const ran = [];
+  for (const name of ['build', 'test']) {
+    const command = typeof own[name] === 'string' ? own[name].trim() : '';
+    if (!command) continue;
+    const result = await runCommand(command, { cwd: run.tree, timeoutMs: checks.timeout_ms ?? CHECK_TIMEOUT_MS, signal });
+    if (!result.ok) return { ok: false, text: `Its ${name} check ${result.timed_out ? 'timed out' : 'failed'}: ${command}. It is not offered for merge.` };
+    ran.push(command);
+  }
+  return { ok: true, text: ran.length ? `Its checks passed: ${ran.join(', ')}.` : `${label} names no build or test check, so only the agent's commits were checked.` };
+}
 
 function promptFor(item, branch) {
   return [
@@ -246,6 +270,8 @@ export function createBacklogBuildsPackage({ limit = MAX_RUNNING } = {}) {
     if (moved) refuse(409, 'not-ready', moved);
     try {
       addWorkTree(folder.dir, { branch, tree, base });
+      // Recorded as a feature's work tree is, so it merges back the same way (PL-096).
+      recordSpace(project.dir, runSpace(runId), { branch, at: run.started, parts: [{ labels: [folder.label], top: real(top), tree, base, from: tryGit(folder.dir, 'symbolic-ref', '-q', '--short', 'HEAD') }] });
     } catch (error) {
       moveTo(run, vocabulary.waiting);
       throw new h.HttpError(500, `The branch could not be made: ${String(error.stderr ?? error.message).trim().split('\n')[0]}`);
@@ -286,6 +312,14 @@ export function createBacklogBuildsPackage({ limit = MAX_RUNNING } = {}) {
     }).catch((error) => ({ ok: false, error: error.message }));
 
     const { commits, kept } = keptOf(run);
+    let checked = null;
+    if (!run.stopping && result.ok && commits) {
+      const last = agent.last;
+      agent.last = 'Playout is running the checks';
+      tell(h, run);
+      checked = await checkRun(run, setup.project, setup.label, run.controller.signal);
+      agent.last = last; // the agent's own last line, as before the checks
+    }
     agent.at = now();
     if (run.stopping) {
       agent.state = 'stopped';
@@ -298,7 +332,11 @@ export function createBacklogBuildsPackage({ limit = MAX_RUNNING } = {}) {
       run.state = 'done';
       const done = vocabulary.finished[0];
       const why = done ? moveTo(run, done) : 'This backlog names no finished status, so the status stays as it is.';
-      run.note = [`The agent finished: ${kept}. Nothing was merged.`, why].filter(Boolean).join(' ');
+      run.ready = checked.ok;
+      run.checked = checked.text;
+      // What the merge takes: the work tree as the build and its checks left it. Later edits are named (PL-094).
+      markReviewed(run.projectDir, runSpace(run.id));
+      run.note = [`The agent finished: ${kept}.`, checked.text, run.ready ? 'It is ready to merge.' : null, why].filter(Boolean).join(' ');
     } else if (setupFailed) {
       agent.state = 'not started';
       agent.last = 'Not started: the setup failed';
@@ -340,6 +378,48 @@ export function createBacklogBuildsPackage({ limit = MAX_RUNNING } = {}) {
     return view(run);
   }
 
+  /** Why a build cannot merge now, or null. */
+  function notReady(run) {
+    if (run.merged) return 'it was merged already';
+    if (run.state !== 'done') return run.state === 'running' ? 'it is still building' : `it ended ${run.state}`;
+    return run.ready ? null : run.checked ?? 'it was built before Playout offered merge back';
+  }
+
+  /** Ready to merge (PL-096), as a feature's Review shows it: where it goes, and instructions for another harness. */
+  function mergeInfo(req) {
+    const run = findRun(req);
+    const space = readSpace(run.projectDir, runSpace(run.id));
+    const why = notReady(run);
+    const workTree = space ? spaceView(readProject(run.projectDir), space, `${run.item}: ${run.title}`, { ready: !why, passed: `It was built from the phone and has no review. ${run.checked ?? ''}`.trim() }) : null;
+    return { ready: !why && Boolean(workTree), why: why ?? (workTree ? null : 'its work tree is gone'), workTree };
+  }
+
+  /** Merges a build back once it is ready and confirmed: the feature build's own merge, with its guards (PL-094). */
+  async function merge(req, h) {
+    confirmed(req, ['confirm', 'seen']);
+    const run = findRun(req);
+    const why = notReady(run);
+    if (why) refuse(409, 'not-ready', `${run.item} is not ready to merge: ${why}.`);
+    if (run.merging) refuse(409, 'busy', `${run.item} is merging already.`);
+    run.merging = true;
+    let done;
+    try {
+      done = await mergeSpace(readProject(run.projectDir), run.projectDir, runSpace(run.id), { seen: typeof req.body.seen === 'string' ? req.body.seen : null });
+    } catch (error) {
+      if (error.status === 409) refuse(409, 'not-merged', error.message);
+      throw error;
+    } finally {
+      run.merging = false;
+    }
+    run.ready = false;
+    run.merged = done.merged;
+    const who = deviceOf(req);
+    run.note = `${run.note} Merged into ${done.merged.map((m) => `${m.target} at ${m.sha}`).join(' and ')} from ${who.name ?? who.address ?? 'a device'}.`;
+    save();
+    tell(h, run);
+    return { ...done, build: view(run) };
+  }
+
   const about = (req) => () => ({ project: req.params.p ?? null, item: req.params.id ?? null, run: req.params.run ?? null });
   const ACTION = 'backlog.build';
   return {
@@ -350,6 +430,8 @@ export function createBacklogBuildsPackage({ limit = MAX_RUNNING } = {}) {
       { method: 'GET', path: '/api/builds', action: ACTION, priority: 'before', handler: (req, h) => guarded(req, h, () => ({ limit, builds: [...runs.values()].map(view) }), about(req)) },
       { method: 'GET', path: '/api/builds/:run', action: ACTION, priority: 'before', handler: (req, h) => guarded(req, h, () => view(findRun(req)), about(req)) },
       { method: 'POST', path: '/api/builds/:run/stop', action: ACTION, priority: 'before', bodyLimit: BODY_LIMIT, handler: (req, h) => guarded(req, h, () => stop(req, h), about(req)) },
+      { method: 'GET', path: '/api/builds/:run/merge', action: ACTION, priority: 'before', handler: (req, h) => guarded(req, h, () => mergeInfo(req), about(req)) },
+      { method: 'POST', path: '/api/builds/:run/merge', action: ACTION, priority: 'before', bodyLimit: BODY_LIMIT, handler: (req, h) => guarded(req, h, () => merge(req, h), about(req)) },
     ],
     /** The server has started: the builds kept on disk are read, and any cut off by a crash are closed. */
     startMonitors() {

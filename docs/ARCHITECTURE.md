@@ -356,9 +356,13 @@ writeRevised(dir, file, base, text)                   // the precondition write 
 // repository's CLAUDE.md or AGENTS.md. Besides git it may run the project's check commands and checks.allow, the same
 // list a feature build gets (`commandsFor` in build.js). The folder's setup command (PL-092) runs in the work tree
 // first; its note starts the build's note, and with none the note ends saying ignored files are missing. A setup that fails
-// starts no agent: the builder reads "not started" and the note says the setup failed. Nothing is merged or pushed. With a commit the item
-// becomes the backlog's first finished status; a failure or a Stop kills the agent's process group and puts the item
-// back to its waiting status with a note in the build; the branch and the work tree stay. At most MAX_RUNNING (2)
+// starts no agent: the builder reads "not started" and the note says the setup failed. Nothing is pushed. With a commit the item
+// becomes the backlog's first finished status, and the folder's build and test commands run in the work tree: a phone
+// build has no review, so when they pass (or none is set) the build reads `ready: true` (PL-096). Its work tree is
+// recorded as a feature's is (work-trees.js recordSpace, keyed build:<run>), so GET /api/builds/:run/merge gives the
+// feature's spaceView (target, instructions for another harness, edits since the build and checks) and
+// POST /api/builds/:run/merge { confirm: true, seen? } runs the same mergeSpace, PL-094 guard included.
+// A failure or a Stop kills the agent's process group and puts the item back to its waiting status with a note in the build; the branch and the work tree stay. At most MAX_RUNNING (2)
 // builds run at once and one per item. Each build (state, note, branch, device, times) is kept in
 // $PLAYOUT_HOME/builds/runs.json, so GET /api/builds still shows it after a restart. Closing the server stops running
 // builds first; one still marked running at the next start was cut off by a crash: it is marked stopped with a note,
