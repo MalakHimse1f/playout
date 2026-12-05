@@ -20,6 +20,7 @@ import { createScopePictures } from '../scope/picture.js';
 import { overWhy, ruleDetailItems, sliceOneOpenComments, stuckWords } from '../scope/words.js';
 import { allowanceFrom } from '../settings/rules.js';
 import { sourceWords } from '../layout/names.js';
+import { disclosure } from '../controls.js';
 
 const LOGGED = { 'set-slice': 'moved', 'set-thin': 'thinned', reprice: 'repriced', 'sign-off': 'signed off', exception: 'granted an exception', 'ask-signoff': 'asked to sign off', 'ask-exception': 'asked for an exception', restore: 'restored' };
 
@@ -550,6 +551,7 @@ export default {
         h('p', t.over && ex ? `${ex.by} let slice 1 go over: ${ex.why} Cards can still move by hand.`
           : t.over && cut?.stuck ? 'Going over is never a rejection, but here no proposed cut fits.'
             : t.over ? 'Going over produces a proposed cut, never a rejection. Apply it, move cards by hand, change a choice in Decide, or ask engineering for an exception.' : 'Cards can still be moved to slice 2 by hand. A card marked must stays in slice 1.')));
+      secs.push(deeper());
       if (showCut) {
         if (cut?.stuck) {
           const w = stuckWords(v, settings(), seat());
@@ -581,6 +583,42 @@ export default {
       if (go.ok) secs.push(h('div.sec-act', h('button.btn.pri.wide', { type: 'button', onclick: () => frame.go('layout') }, 'Lay it out on every device', icon('arrow'))));
       else if (!t.over) secs.push(h('div.sec', h('p.dc-note', go.why)));
       return secs;
+    }
+
+    /**
+     * Optional: an agent reads the code and estimates the slice for the number of agents chosen here. Projects with code
+     * only, before hand-off; after it, the last estimate stays to read.
+     */
+    function deeper() {
+      if (!S().project?.canExplore) return null;
+      const rec = view().record;
+      const last = (rec.deeperEstimates ?? []).filter((e) => e.slice === R.sliceNumber(rec)).at(-1);
+      if (rec.handoff && !last) return null;
+      const running = S().job?.state === 'running' && S().job.stage === 'deeper';
+      const count = h('input.in.sco-agents', {
+        type: 'number', min: '1', max: String(R.DEEPER_MAX_AGENTS), step: '1', data: { k: 'deeper-agents' },
+        value: String(ui.agents ?? last?.agents ?? settings().playbook?.inflight ?? 1), attrs: { 'aria-label': 'Number of agents' },
+        oninput: (e) => { ui.agents = e.target.value; },
+      });
+      async function run() {
+        try {
+          if (jobId(await api.deeper(frame.projectId, frame.featureId, Number(count.value)))) toast('Reading the code. The deeper estimate lands here.');
+        } catch (error) {
+          toast(error.message, { quiet: error.refused });
+        }
+      }
+      return h('div.sec', { style: { '--d': 1 }, data: { k: 'deeper' } },
+        h('h4', 'Deeper estimate'),
+        last ? h('p.sco-tok-line', `${formatMinutes(last.minutes.n, { about: true })} of agent time · ${formatTokenRange(last.tokens)} (${formatMinutesRange(last.minutes)})`) : null,
+        last?.wall ? h('p.sco-tok-line', `with ${plural(last.agents, 'agent')} ≈ ${formatMinutes(last.wall.n)} (${formatMinutesRange(last.wall)})`) : null,
+        h('p', last ? last.basis : 'Optional. An agent reads the code and estimates time and tokens for the number of agents you choose.'),
+        last?.evidence?.length ? disclosure({
+          key: 'deeper-evidence', summary: `From ${plural(last.evidence.length, 'file')}`, open: Boolean(ui.evidence), onToggle: (open) => { ui.evidence = open; },
+          body: h('ul.kv', last.evidence.map((e) => h('li', h('b.mono', e.file), ` ${e.why}`))),
+        }) : null,
+        rec.handoff ? h('p.dc-note', 'Handed off: the estimate is kept beside what the slice takes.') : h('div.sco-deeper',
+          h('label', h('span', 'Number of agents'), count),
+          h('button.btn.sm', { type: 'button', disabled: running, onclick: run }, running ? 'Estimating' : last ? 'Run again' : 'Run deeper estimate')));
     }
 
     /** What is engineering's here: sign-offs, prices, exceptions. Product sees the same, as waiting. */

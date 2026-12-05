@@ -211,11 +211,12 @@ export function allowanceSection(ctx) {
     const data = ctx.project()?.sizing ?? null;
     const features = data?.features ?? [];
     const samples = data?.samples ?? [];
+    const estimates = data?.estimates ?? [];
     const minHit = data?.hitRate?.minutes ?? { total: 0, hits: 0, rate: null };
     const tokHit = data?.hitRate?.tokens ?? { total: 0, hits: 0, rate: null };
     const ordHit = data?.hitRate?.orders ?? { total: 0, hits: 0, rate: null };
 
-    if (!features.length && !samples.length) {
+    if (!features.length && !samples.length && !estimates.length) {
       repaint(actualsBox,
         h('div.sx-sub', 'Estimate against actual'),
         h('p.al-sz-empty', 'No handed-off slices or finished work orders yet. Once a build runs, elapsed time, tokens, and range hit rate are recorded automatically here.'));
@@ -257,9 +258,31 @@ export function allowanceSection(ctx) {
         h('td', h(`span.tag${f.inMinutesRange === false ? '.ink' : ''}`, status)));
     });
 
+    // Deeper estimates, each beside what its slice took once it took anything: agent time against agent time, tokens,
+    // and dollars beside known tokens when reported. Wall-clock with N agents is estimated only: nothing measures it.
+    const spent = (e) => (e.actualTokens === null ? 'tokens unknown'
+      : [`${formatTokens(e.actualTokens)} tokens`, e.costUsd !== null ? `$${e.costUsd.toFixed(2)}` : null].filter(Boolean).join(' · '));
+    const deeperRows = estimates.map((e) => h('tr', { data: { k: 'deeper-row' } },
+      h('td', h('a.lk', { href: `/p/${encodeURIComponent(ctx.project().id)}/f/${encodeURIComponent(e.featureId)}` }, e.title)),
+      h('td.mono', String(e.agents)),
+      h('td.mono', `${formatMinutes(e.minutes.n, { about: true })} (${formatMinutesRange(e.minutes)})`, h('br'), formatTokenRange(e.tokens),
+        e.wall ? [h('br'), h('small', `with ${plural(e.agents, 'agent')} ≈ ${formatMinutes(e.wall.n)}`)] : null),
+      e.actualMinutes === null
+        ? h('td', h('span.tag', 'Not built yet'))
+        : h('td.mono', `${formatMinutes(e.actualMinutes, { exact: e.actualMinutes < 10 })}${e.complete ? '' : ' so far'}`, h('br'), spent(e))));
+
     repaint(actualsBox,
       h('div.sx-sub', 'Estimate against actual'),
       tiles,
+      deeperRows.length ? h('div.al-tbl-w',
+        h('table.al-tbl',
+          h('caption', 'Deeper estimates'),
+          h('thead', h('tr',
+            h('th', 'Feature'),
+            h('th', 'Agents'),
+            h('th', 'Estimated agent time'),
+            h('th', 'Actual agent time'))),
+          h('tbody', deeperRows))) : null,
       rows.length ? h('div.al-tbl-w',
         h('table.al-tbl',
           h('thead', h('tr',

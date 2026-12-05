@@ -392,6 +392,22 @@ const INPUTS = {
     ];
   },
 
+  deeper({ project, record, core, extra }) {
+    const first = core.totals(record, project.settings);
+    return [
+      ...projectBlocks(project),
+      ...repoRules(project),
+      briefBlock(record),
+      record.stage.ground ? block('ground', groundFacts(record, ['footing_line', 'stack', 'navigation', 'conventions', 'existing_screens', 'risk_areas'])) : null,
+      block('scenarios', slice(record, core)),
+      block('screens', (record.stage.layout?.screens ?? []).map((s) => pick(s, ['id', 'name', 'route']))),
+      block('first estimate', first.sizing ? pick(first.sizing, ['minutes', 'tokens', 'counts', 'assumptions']) : { slice1: first.slice1, unit: first.unit }),
+      block('slice', core.sliceNumber(record)),
+      block('agents', extra.agents),
+      block('repo', folderLines(project, { sources: true })),
+    ];
+  },
+
   async layout({ project, record, core }) {
     return [
       ...projectBlocks(project),

@@ -43,6 +43,7 @@ export function logWords(line, record, settings = {}) {
     'clear-own': () => `Removed the answer in own words to ${quote(title(args.decision))}${args.chosen ? ', so it is open again' : ''}`,
     'note-choice': () => (args.note ? `Noted on ${quote(optionOf(args.decision, args.option))} for ${quote(title(args.decision))}: ${quote(args.note)}` : `Removed the note on ${quote(title(args.decision))}`),
     'estimate-own': () => `Estimated the answer in own words to ${quote(title(args.decision))} at ${long(args.n, settings.unit)}`,
+    'deeper-estimate': () => `Estimated slice ${args.slice ?? 1} from the code: ${long(args.minutes, 'agent-time')} of agent time${args.wall != null ? `, ${long(args.wall, 'agent-time')} with ${plural(args.agents, 'agent')}` : ''}`,
     'set-slice': () => `Moved ${quote(title(args.decision))} to slice ${args.slice}${args.with?.length ? `, with ${plural(args.with.length, 'dependent')}` : ''}`,
     'set-thin': () => (args.thin ? `Shipped ${quote(title(args.decision))} thin first` : `Stopped shipping ${quote(title(args.decision))} thin`),
     reprice: () => `Priced ${quote(args.scenario ? lineName(args.scenario) : named(args))} at ${long(args.n, settings.unit)}: ${args.why}`,

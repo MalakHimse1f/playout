@@ -323,6 +323,7 @@ dl.hs-evidence { display: grid; grid-template-columns: auto minmax(0, 1fr); gap:
 .al-tbl thead th { font-weight: 600; color: var(--t2); background: var(--f1); white-space: nowrap; }
 .al-tbl tbody tr:last-child td { border-bottom: 0; }
 .al-tbl td.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.al-tbl caption { padding: 8px 10px; text-align: left; font-weight: 600; background: var(--f1); border-bottom: 1px solid var(--hair); }
 
 /* ---------- playbook ---------- */
 .pb-plain { padding: 12px 14px; border-radius: var(--r-m); background: var(--f1); font-size: var(--fs-m); line-height: 1.65; }

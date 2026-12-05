@@ -18,7 +18,7 @@ test('the signed-off slice holds its estimate against the time and tokens it too
   const record = signedOff();
   assert.deepEqual(sliceOutcome(record), {
     estimate: { minutes: { n: 50, lo: 40, hi: 70 }, tokens: { n: 900_000, lo: 700_000, hi: 1_200_000 } },
-    actual: { minutes: 36, tokens: 520_000 },
+    actual: { minutes: 36, tokens: 520_000, costUsd: null },
   });
 
   assert.throws(() => R.setFollowUp(record, '2027-01-15', codex), /Only a person/);
@@ -70,7 +70,7 @@ test('starting the next round opens slice 2 with what slice 1 built, and keeps s
   assert.equal(past.signoff.by, 'Lane');
   assert.equal(past.signoff.followUp.date, '2027-01-15');
   assert.deepEqual(past.estimate.minutes, { n: 50, lo: 40, hi: 70 });
-  assert.deepEqual(past.actual, { minutes: 36, tokens: 520_000 });
+  assert.deepEqual(past.actual, { minutes: 36, tokens: 520_000, costUsd: null });
   assert.equal(R.recordShapeProblem(next), null);
   // Nothing of slice 1 is lost: its hand-off, plan, work orders and verdicts are kept with it.
   assert.deepEqual(past.archived, {
@@ -89,7 +89,7 @@ test('starting the next round opens slice 2 with what slice 1 built, and keeps s
   assert.equal(sliceOutcome(next).actual.minutes, null);
   // Once slice 2 measures its own, only that counts.
   next.sizingRuns = [...next.sizingRuns, { orderId: 'history', at: '2026-12-05T09:00:00Z', kind: 'behavior', minutes: 12, tokens: 90_000 }];
-  assert.deepEqual(sliceOutcome(next).actual, { minutes: 12, tokens: 90_000 });
+  assert.deepEqual(sliceOutcome(next).actual, { minutes: 12, tokens: 90_000, costUsd: null });
   delete next.sizingRuns;
   next.handoff = null;
 

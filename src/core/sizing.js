@@ -696,11 +696,11 @@ export function pastComparisons(record) {
   });
 }
 
-/** A slice's estimate, frozen at hand-off, beside the time and tokens it took; null without a frozen estimate. */
+/** A slice's estimate, frozen at hand-off, beside the time, tokens and reported dollars it took; null without a frozen estimate. */
 export function sliceOutcome(record) {
   const c = featureComparison(record);
   return c && {
     estimate: { minutes: c.estimatedMinutes, tokens: c.estimatedTokens },
-    actual: { minutes: c.actualMinutes, tokens: c.tokensUnknown ? null : c.actualTokens },
+    actual: { minutes: c.actualMinutes, tokens: c.tokensUnknown ? null : c.actualTokens, costUsd: c.costUsd },
   };
 }
