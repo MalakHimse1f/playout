@@ -20,6 +20,7 @@ import {
   optionWeight,
 } from './sizing.js';
 import { discoveryChoices, discoveryProblem } from './discovery.js';
+import { verdictState } from './verdicts.js';
 import { conceptOf, conceptStates, CONCEPT_DEPTHS } from './concept.js';
 import { featureBuildSummary, featureTargets, featureTargetStates, projectTargets, requestTargetOp, setTargetsOp } from './targets.js';
 
@@ -2432,7 +2433,7 @@ export function setVerdicts(record, verdicts, who) {
       kind: e.kind,
       where: clip(e.where, 300),
       ...(e.note ? { note: clip(e.note, 300) } : {}),
-      ...(e.kind === 'screen' && e.screen ? { screen: e.screen, target: e.target, state: e.state, shot: Boolean(e.shot) } : {}),
+      ...(e.kind === 'screen' && e.screen ? { screen: e.screen, target: e.target, state: e.state, shot: Boolean(e.shot), ...(e.shot && e.file ? { file: clip(e.file, 200) } : {}) } : {}),
     })),
   }));
   const count = (v) => list.filter((x) => x.v === v).length;
@@ -2475,5 +2476,20 @@ export function judgeScenario(record, scenarioId, call, why, who) {
       };
     }
     return before;
+  });
+}
+
+/**
+ * A person's sign-off on the built slice after walking through its scenarios beside their wireframes. Only when
+ * the slice is finished (every scenario met or accepted, the checks pass). It holds for the review it answered
+ * (core/verdicts.js, signoffOf).
+ */
+export function signOffSlice(record, who) {
+  if (!who?.seat || who.seat === 'agent') refuse('Only a person can sign off the built slice.');
+  const vs = verdictState(record);
+  if (!vs.finished) refuse(`The slice cannot be signed off yet: ${vs.label.toLowerCase()}.`);
+  if (vs.signoff) refuse('The slice is already signed off.');
+  return operate(record, who, 'slice-signoff', { review: record.verdicts.at }, (next) => {
+    next.sliceSignoff = { by: who.by, seat: who.seat, at: who.at, review: next.verdicts.at };
   });
 }

@@ -205,7 +205,10 @@ export function sliceState(record, view, items = []) {
   const released = Boolean(h && (h.accepted || h.released));
   let id, label;
   if (questions.length) [id, label] = ['question', 'Question open'];
-  else if (built) [id, label] = ['built', verdictState(record).finished ? 'Built and checked' : 'Built, not finished'];
+  else if (built) {
+    const vs = verdictState(record);
+    [id, label] = ['built', vs.signoff ? 'Signed off' : vs.finished ? 'Built and checked' : 'Built, not finished'];
+  }
   else if (!h) [id, label] = failing.length ? ['drafted', 'Drafted'] : ['ready', 'Ready to hand off'];
   else if (released) [id, label] = ['released', 'Released'];
   else [id, label] = ['waiting', 'Waiting for engineering'];

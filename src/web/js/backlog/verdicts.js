@@ -163,7 +163,7 @@ const overruled = (item) => Boolean(item.v && item.v !== item.shown);
 const REVIEW_SAID = { met: 'it is met', missed: 'it is missed', unknown: 'it could not be checked' };
 
 /** One scenario's verdict: the mark, the scenario, why, the evidence, and what a person can do. */
-export function verdictRow(item, ctx, { number = true, title = true } = {}) {
+export function verdictRow(item, ctx, { number = true, title = true, evidence = true } = {}) {
   return h(`div.vd-row${item.needs ? '.needs' : ''}`, { data: { v: item.shown, scenario: item.id } },
     verdictMark(item.shown),
     h('div.vd-t',
@@ -171,7 +171,7 @@ export function verdictRow(item, ctx, { number = true, title = true } = {}) {
       h('span.vd-word', SHOWN_WORDS[item.shown], item.why && !overruled(item) ? h('span', `. ${item.why}`) : '.'),
       callLine(item),
       overruled(item) ? h('p.vd-call', `The review said ${REVIEW_SAID[item.v]}${item.why ? `: ${item.why}` : '.'}`) : null,
-      evidenceList(item, ctx)),
+      evidence ? evidenceList(item, ctx) : null),
     actionsFor(item, ctx));
 }
 

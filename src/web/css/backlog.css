@@ -706,6 +706,21 @@ a.bl-shot:hover .bl-shot-i { transform: translateY(-3px); box-shadow: var(--sh-l
 .bl-verdict { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
 .right .vd-row, .vd-row.narrow { grid-template-columns: 16px minmax(0, 1fr); }
 .right .vd-acts { grid-column: 1 / -1; }
+/* Sign-off: one built scenario at a time, its screens beside their wireframes (backlog/signoff.js) */
+.so-region > .lk { align-self: flex-start; font-size: var(--fs-s); }
+.so-k { display: flex; align-items: baseline; gap: 9px; font: 600 var(--fs-xs) var(--sans); text-transform: uppercase; letter-spacing: .06em; color: var(--t3); }
+.so-k em { font: 500 var(--fs-xs) var(--mono); font-style: normal; letter-spacing: 0; text-transform: none; }
+.so-region .vd-then { font-size: var(--fs-s); line-height: var(--lh-text); color: var(--t2); max-width: 68ch; }
+.so-screens { display: flex; flex-direction: column; gap: var(--s4); }
+.so-screen { display: flex; flex-direction: column; gap: var(--s2); }
+.so-screen h3 { font-size: var(--fs-m); }
+.so-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: var(--s3); align-items: start; }
+.so-pic { display: flex; flex-direction: column; gap: 6px; min-width: 0; margin: 0; }
+.so-pic figcaption { font-size: var(--fs-xs); color: var(--t2); }
+.so-pic img { display: block; width: 100%; height: auto; max-height: 360px; object-fit: contain; border: 1px solid var(--bd); border-radius: var(--r-s); background: var(--f1); }
+.so-pic .vd-none { padding: var(--s3); border: 1px dashed var(--bd); border-radius: var(--r-s); }
+.so-acts { padding-top: var(--s3); border-top: 1px solid var(--hair); }
+.so-done .lk { margin-left: 2px; }
 @media (max-width: 560px) {
   .vd-row { grid-template-columns: 16px minmax(0, 1fr); }
   .vd-acts { grid-column: 1 / -1; }
