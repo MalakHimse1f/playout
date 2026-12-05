@@ -147,6 +147,12 @@
 /* a caption wraps under its frame rather than being cut */
 .ly-cap { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 7px; max-width: 100%; min-height: 18px; margin-top: 6px; font-size: var(--fs-xs); color: var(--t3); }
 .ly-cap span { line-height: 1.4; text-align: center; }
+.ly-scrub { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 4px; font-size: var(--fs-xs); color: var(--t2); cursor: default; }
+.ly-scrubr { width: min(160px, 100%); margin: 0; accent-color: var(--ink); }
+.ly-bhv { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.ly-bhv + .ly-bhv { margin-top: 10px; }
+.ly-bhv dt { font-weight: 600; color: var(--ink); }
+.ly-bhv dd { margin: 0; color: var(--t2); }
 .ly-end { position: sticky; left: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; width: min(100%, 100cqw); padding: 26px var(--ly-pad) 10px; border-top: 1px solid var(--bd); font-size: var(--fs-s); color: var(--t2); text-align: center; }
 /* where the canvas is narrow, the Comment button is one more control in its bar */
 .ly-bar > .cp-dock.in-bar { position: static; translate: none; padding: 0; border: 0; background: none; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; animation: none; max-width: none; }

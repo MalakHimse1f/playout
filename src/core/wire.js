@@ -8,6 +8,7 @@
 import { libraryDrawing } from './library.js';
 import { DV } from '../../kits/devices/devices.js';
 import { arrangedWire } from './layout-studio.js';
+import { behaviorMark, behaviorsOf } from './behaviors.js';
 
 // ---------------------------------------------------------------- reading loose input
 
@@ -87,7 +88,16 @@ function context(screen, opts) {
   const catalog = Array.isArray(o.catalog) ? o.catalog : arr(obj(o.catalog)?.catalog);
   catalog.forEach(e => { if (isObj(e)) kit.set(str(e.node), e); });
   // from: the control a dialog on the surface being drawn comes from. anchor: the kind of part found for it.
-  return { pins, pinned: new Set(), kit, componentKit: o.componentKit, components: o.components, taps: new Set(arr(screen?.studioTaps)), from: '', anchor: '' };
+  const behaviors = new Map(behaviorsOf(screen).map(b => [b.part, b]));
+  return { pins, pinned: new Set(), kit, componentKit: o.componentKit, components: o.components, taps: new Set(arr(screen?.studioTaps)), from: '', anchor: '', behaviors, behaved: new Set() };
+}
+
+// The scroll or motion behavior of a part (PL-195), drawn on its first occurrence: { attr, style, mark } or null.
+function behave(ctx, key, opts) {
+  const b = ctx.behaviors?.get(key);
+  if (!b || ctx.behaved.has(key)) return null;
+  ctx.behaved.add(key);
+  return behaviorMark(b, opts);
 }
 
 function notesOf(screen) {
@@ -97,7 +107,7 @@ function notesOf(screen) {
 // The attributes and the note pin of a part. A pin lands on the first drawn occurrence.
 function part(ctx, id, type) {
   const key = str(id);
-  if (!key) return { attr: '', pin: '' };
+  if (!key) return { attr: '', pin: '', style: '' };
   let attr = ` data-part="${esc(key)}"`;
   if (ctx.taps.has(key)) attr += ' data-wf-tap';
   const e = ctx.kit.get(type);
@@ -112,12 +122,15 @@ function part(ctx, id, type) {
     ctx.pinned.add(key);
     pin = `<i class="wf-pin">${ctx.pins.get(key).join(' ')}</i>`;
   }
-  return { attr, pin };
+  const b = behave(ctx, key);
+  if (b) { attr += b.attr; pin += b.mark; }
+  return { attr, pin, style: b?.style ?? '' };
 }
 
 function box(ctx, node, cls, inner, style = '', attrs = '') {
   const p = part(ctx, node.id, node.t);
   if (p.attr) attrs += ` data-wf-node="${esc(node.t)}"`;
+  if (p.style) style = [style, p.style].filter(Boolean).join(';');
   if (node.studioText === 'smaller' || node.studioText === 'truncate') attrs += ` data-wf-text="${node.studioText}"`;
   if (node.kitPaint) {
     const { css, classes, state } = node.kitPaint;
@@ -717,7 +730,8 @@ function surface(ctx, region, o) {
   let topUsed = false;
   if (tabs && o.tabsAt === 'top') { top += `<div style="height:${pt(safe.t + 8)}"></div>${tabBar(ctx, tabs, 'wf-tabs-top')}`; topUsed = true; }
   if (screenNav) {
-    top += `<div class="wf-edge" style="padding:${pt(topUsed ? 0 : safe.t)} ${pt(safe.r)} 0 ${pt(safe.l)}">${navBar(ctx, screenNav, { compactH, vertical })}</div>`;
+    const moves = behave(ctx, 'nav', { edge: 'top' });
+    top += `<div class="wf-edge"${moves?.attr ?? ''} style="padding:${pt(topUsed ? 0 : safe.t)} ${pt(safe.r)} 0 ${pt(safe.l)}">${navBar(ctx, screenNav, { compactH, vertical })}${moves?.mark ?? ''}</div>`;
     topUsed = true;
   }
 
@@ -753,7 +767,8 @@ function surface(ctx, region, o) {
   let over = '';
   if (bottomTabs) {
     over += `<div class="wf-fade" style="height:${pt(zone + 14)}"></div>`;
-    over += `<div class="wf-tabslot" style="left:${pt(safe.l)};right:${pt(safe.r)};bottom:${pt(tabOffset(safe))}">${tabBar(ctx, tabs, 'wf-tabs-bottom')}</div>`;
+    const moves = behave(ctx, 'tabs');
+    over += `<div class="wf-tabslot"${moves?.attr ?? ''} style="left:${pt(safe.l)};right:${pt(safe.r)};bottom:${pt(tabOffset(safe))}">${tabBar(ctx, tabs, 'wf-tabs-bottom')}${moves?.mark ?? ''}</div>`;
   } else {
     // Content that runs past the bottom edge scrolls: it fades out under the home indicator.
     over += `<div class="wf-fade wf-soft" style="height:${pt(Math.max(safe.b + 4, 16))}"></div>`;
@@ -889,7 +904,8 @@ export function composeOver(screen, under) {
   const s = obj(screen);
   if (!s || !str(s.over)) return screen;
   const base = obj(under) || { body: [{ t: 'text', s: 'caption', dim: true, v: `Presented over "${str(s.over)}"` }] };
-  const out = { ...base, notes: s.notes };
+  // The moment's own notes and behaviors: the screen beneath is not scrolled while a sheet or an alert is up.
+  const out = { ...base, notes: s.notes, behaviors: s.behaviors };
   if (s.studioTaps || base.studioTaps) out.studioTaps = [...arr(base.studioTaps), ...arr(s.studioTaps)];
   delete out.over;
   if (obj(s.sheet)) { out.sheet = s.sheet; delete out.alert; }
@@ -915,8 +931,9 @@ export function heldViewport(targetId, stateId, deviceKit) {
 export function frameFill(targetId, stateId, screen, opts = {}) {
   const shown = composeOver(screen, obj(opts)?.under);
   const viewport = heldViewport(targetId, stateId, opts.deviceKit);
-  const drawing = libraryDrawing(opts.library, viewport.regions);
   const ctx = context(shown, opts);
+  // A library pattern, such as a floating button, can carry a behavior too.
+  const drawing = libraryDrawing(opts.library, viewport.regions, id => behave(ctx, id));
   ctx.libraryInline = drawing.inline;
   ctx.libraryTop = drawing.top;
   // Fixed library bars and columns move the screen's content out of their way.

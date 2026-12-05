@@ -169,6 +169,13 @@ export const AUTOPILOT_SHAPES = {
   app: { html: 'string' },
   // Ask changes a concept that has a working prototype (PL-186): screens, spec and the app in one reply.
   change: { screens: [{ id: 'id', html: 'string' }], spec: 'string', app: 'string' },
+  // Make a backlog (PL-187): one item per buildable slice of a concept, each naming its screens, elements and scenarios.
+  backlog: {
+    items: [{
+      title: 'string', screens: ['string'], elements: ['string'], behavior: 'string', ui: 'string',
+      scenarios: [{ name: 'string', given: ['string'], when: ['string'], then: ['string'] }],
+    }],
+  },
 };
 
 const words = (text) => new Set(String(text).toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2));

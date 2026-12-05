@@ -77,3 +77,13 @@
   .cx-acts { margin-left: 0; flex-wrap: wrap; }
 }
 @media (prefers-reduced-motion: reduce) { .cx-frame, .cx-frame.settle .cx-device { animation: none; } }
+
+/* Make a backlog (PL-187): the button beside the tab links, and its preview sheet. */
+.cx-links { align-items: center; }
+.cx-make { margin-bottom: -4px; }
+.cx-bl-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.cx-bl-list label { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--hair); border-radius: var(--r-m); cursor: pointer; }
+.cx-bl-list label:hover { background: var(--f1); }
+.cx-bl-list input { margin-top: 3px; flex: none; }
+.cx-bl-t { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.cx-bl-t small { color: var(--t2); font-size: var(--fs-s); }

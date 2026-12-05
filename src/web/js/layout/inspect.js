@@ -3,6 +3,7 @@
 // where it leads and how you get there, and the built app. Reading only: a drawing changes by comment.
 
 import { DV } from '/kits/devices/devices.js';
+import { behaviorsOf, describeBehavior } from '/core/behaviors.js';
 import { libraryComponent, placement, screenComponents } from '/core/library.js';
 import { sliceNumber } from '/core/record.js';
 import { evidenceForPose, shellLabel } from '/core/grounding.js';
@@ -177,6 +178,26 @@ export function createInspector({ ctx, right, cellOf, onGo, onClear, onLight }) 
         found ? h('button.btn.sm.quiet', { type: 'button', disabled: cannot, onclick: () => ctx.actions.applyOp('dropArrangements', e.id) }, 'Clear') : null));
   }
 
+  // PL-195: what moves on this screen as it scrolls, as a builder needs it. The Scroll control under the frame plays it.
+  function behaviors(wire) {
+    const list = behaviorsOf(wire);
+    if (!list.length) return null;
+    const nameOf = (id) => data.layout.parts.find((p) => p.id === id)?.name
+      ?? ({ nav: 'Navigation bar', tabs: 'Tab bar' })[id] ?? libraryComponent(id)?.title ?? id;
+    return h('div.sec', { style: { '--d': 2 } },
+      h('h4', 'Scroll and motion'),
+      list.map((b) => {
+        const d = describeBehavior(b);
+        return h('dl.ly-bhv', { data: { part: b.part } },
+          h('dt', `${nameOf(b.part)} · ${d.name}`),
+          h('dd', h('b', 'Trigger '), d.trigger),
+          h('dd', h('b', 'From '), d.start),
+          h('dd', h('b', 'To '), d.end),
+          h('dd', h('b', 'Distance '), d.distance));
+      }),
+      h('p', 'Drag Scroll under the frame, or scroll over the selected frame, to play it.'));
+  }
+
   function paint(next, nextSel, { fresh = false } = {}) {
     data = next;
     const changedScreen = sel?.screen !== nextSel?.screen;
@@ -229,6 +250,7 @@ export function createInspector({ ctx, right, cellOf, onGo, onClear, onLight }) 
       arrangements(e),
       poseSection(),
       adaptation(data.layout, e, sel.target, sel.state),
+      behaviors(wire),
       h('div.sec', { style: { '--d': 2 } },
         h('h4', 'Scenarios drawn here'),
         e.scenarios.length
