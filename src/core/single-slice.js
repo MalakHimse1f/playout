@@ -310,11 +310,18 @@ export function gapChildView(child) {
   };
 }
 
-/** The gap child that holds a work order, from `children` (as gapChildView lists them). Null when no gap holds it. */
-export function gapHolding(record, orderId, children) {
+/** The ids of the gaps that hold a work order entry. Records from before PL-073 name one, in `heldByGap`. */
+export const holdingGapIds = (entry) => entry?.heldByGaps ?? (entry?.heldByGap ? [entry.heldByGap] : []);
+
+/**
+ * The gap children that hold a work order, from `children` (as gapChildView lists them), and whether the owner is
+ * offered its release: only once every one of them is released (PL-018, PL-073).
+ */
+export function gapRelease(record, orderId, children) {
   const entry = record?.orders?.[orderId];
-  if (entry?.state !== 'held' || !entry.heldByGap) return null;
-  return children.find((c) => c.id === entry.heldByGap) ?? null;
+  const ids = entry?.state === 'held' ? holdingGapIds(entry) : [];
+  const holders = children.filter((c) => ids.includes(c.id));
+  return { holders, offered: holders.length > 0 && holders.every((c) => c.released) };
 }
 
 // ---------- stage checks: what an agent may write for a one-scenario record ----------
