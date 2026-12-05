@@ -6,13 +6,15 @@ import { DV } from '/kits/devices/devices.js';
 import { libraryComponent, placement, screenComponents } from '/core/library.js';
 import { evidenceForPose, shellLabel } from '/core/grounding.js';
 import { platformOf } from '/core/layout-studio.js';
+import { arrangementFor, arrangementStale, mergeLayout } from '/core/layout-notes.js';
+import { ApiError, request } from '../api.js';
 import { disclosure, disclosureMark } from '../controls.js';
-import { clear, enter, footingTag, h, icon, plural, toast } from '../ui.js';
+import { clear, dialog, enter, footingTag, h, icon, plural, toast } from '../ui.js';
 import { jump } from './jump.js';
 import { builtOf, fileUrl, gwt, partsOf, scenarioOf } from './model.js';
 import { pageOf } from './pages.js';
 import { poseSummary, shortLabel, wireForPose } from './poses.js';
-import { adaptation } from './studio.js';
+import { adaptation, flatThumb } from './studio.js';
 import { overKind } from './words.js';
 
 const copySource = async (ref) => {
@@ -118,6 +120,62 @@ export function createInspector({ ctx, right, cellOf, onGo, onClear, onLight }) 
         : null);
   }
 
+  /** The screen and pose every version is shown in: "Profile / Web, laptop". */
+  const poseWords = (e) => `${pageOf(data.pages, e.id)?.name ?? e.name} / ${poseSummary(sel.target, sel.state).targetName}, ${shortLabel(sel.target, sel.state)}`;
+
+  /** The current drawing and each alternative side by side, in the pose that is selected. */
+  const EARLIER = 'Drawn for an earlier drawing';
+
+  /** An alternative as the agent drew it: the person's own arrangement edits are for the current drawing, not this one. */
+  const alternative = (v) => {
+    const merged = mergeLayout(data.layout, { screens: [v.screen], parts: v.parts });
+    return merged.studio ? { ...merged, studio: { ...merged.studio, edits: [] } } : merged;
+  };
+
+  function compare(e, found, stale) {
+    const figure = (label, layout, entry, name, why) => h('figure.ly-alt',
+      h('h4', label), h('div.ly-altf', flatThumb(layout, entry, sel.target, sel.state, 260, 420)),
+      h('figcaption', name ? h('b', name) : null, h('span', why)));
+    dialog({
+      title: 'Compare versions', sub: poseWords(e), wide: true, cls: 'ly-cmp',
+      body: [stale ? h('p', h('span.tag', EARLIER), ' The screen changed after these were drawn. Ask again for alternatives of the drawing as it is now.') : null,
+        h('div.ly-alts',
+          figure('Current drawing', data.layout, e, null, 'As drawn now.'),
+          found.versions.map((v, i) => figure(`Alternative ${String.fromCharCode(65 + i)}`, alternative(v), v.screen, v.name, v.why)))],
+      actions: [{ label: 'Close', primary: true }],
+    });
+  }
+
+  /** Asking an agent for other arrangements of this screen, and the versions it drew. The drawing stays as it is. */
+  function arrangements(e) {
+    const s = ctx.state.get();
+    const found = arrangementFor(data.view.record, e.id);
+    const runningHere = s.job?.state === 'running' && s.job.stage === 'arrange';
+    const working = found?.state === 'working' && runningHere;
+    const cannot = s.me?.seat === 'visitor' || s.job?.state === 'running' || Boolean(data.view.record.handoff);
+    const url = `/api/projects/${encodeURIComponent(s.project.id)}/features/${encodeURIComponent(s.feature.id)}/arrange`;
+    const ask = async () => {
+      try {
+        await request('POST', url, { screen: e.id, target: sel.target, state: sel.state });
+        await ctx.actions.refreshFeature();
+      } catch (error) { toast(error.message, { quiet: error instanceof ApiError && error.refused }); }
+    };
+    const stale = found?.state === 'ready' && arrangementStale(data.view.record, found);
+    const words = working ? `An agent is drawing other arrangements of this screen. ${s.job.line && s.job.line !== 'Starting' ? s.job.line : ''}`.trim()
+      : found?.state === 'ready' ? `${plural(found.versions.length, 'alternative')} to compare with the current drawing, on the same screen and pose.`
+        : found?.state === 'failed' ? found.reply
+          : found ? 'Stopped before it finished. Ask again when you are ready.'
+            : 'Ask an agent for a few other ways to arrange this screen, and compare them with the current drawing. The drawing stays as it is.';
+    return h('div.sec.ly-arr', { style: { '--d': 2 } },
+      h('h4', 'Other arrangements'),
+      stale ? h('p', h('span.tag', EARLIER)) : null,
+      h('p', words),
+      working ? null : h('div.ly-arract',
+        found?.state === 'ready' ? h('button.btn.sm.pri', { type: 'button', onclick: () => compare(e, found, stale) }, 'Compare versions') : null,
+        h('button.btn.sm', { type: 'button', disabled: cannot, onclick: ask }, found ? 'Ask again' : 'Ask for alternatives'),
+        found ? h('button.btn.sm.quiet', { type: 'button', disabled: cannot, onclick: () => ctx.actions.applyOp('dropArrangements', e.id) }, 'Clear') : null));
+  }
+
   function paint(next, nextSel, { fresh = false } = {}) {
     data = next;
     const changedScreen = sel?.screen !== nextSel?.screen;
@@ -167,6 +225,7 @@ export function createInspector({ ctx, right, cellOf, onGo, onClear, onLight }) 
         ] : null,
         pose.shell_change ? h('p', h('b', 'Proposed change '), pose.shell_change) : null)
         : available ? h('div.sec', h('h4', 'Existing screen evidence'), h('p', 'No existing screen linked to this mock.')) : null,
+      arrangements(e),
       poseSection(),
       adaptation(data.layout, e, sel.target, sel.state),
       h('div.sec', { style: { '--d': 2 } },

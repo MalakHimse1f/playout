@@ -218,3 +218,62 @@ export function orderNotes(record, order) {
 
 /** One line of the spec for a note. */
 export const noteLine = (record, note) => `${placeWords(record, note)}: ${note.text} (${note.by})`;
+
+// ---------- other arrangements of a screen ----------
+// A person asks an agent for a few other arrangements of one screen, to compare beside the current drawing. None
+// replaces the drawing. One per screen; asking again replaces it:
+//   { screen, from, pin: { target, state }, by, seat, at, state: 'working' | 'ready' | 'failed', versions?, reply? }
+//   from: screenKey of the screen as drawn when asked. versions: [{ name, why, screen, parts? }]: the screen drawn
+//   whole, its id kept; parts it adds.
+
+export const ARRANGEMENTS = { min: 2, max: 3 };
+export const arrangementsOf = (record) => record.arrangements ?? [];
+export const arrangementFor = (record, screen) => arrangementsOf(record).find((a) => a.screen === screen) ?? null;
+
+/** A short hash of a screen as drawn (FNV-1a over its JSON), so alternatives can tell they were drawn for an earlier one. */
+export function screenKey(screen) {
+  let hash = 0x811c9dc5;
+  for (const ch of JSON.stringify(screen ?? null)) hash = Math.imul(hash ^ ch.charCodeAt(0), 0x01000193) >>> 0;
+  return hash.toString(16);
+}
+
+/** Whether a screen's alternatives were drawn for an earlier drawing of it. */
+export const arrangementStale = (record, found) =>
+  screenKey(record.stage.layout?.screens.find((s) => s.id === found.screen)) !== found.from;
+
+/** The record's alternatives without those of screens the layout no longer has. */
+const kept = (next) => arrangementsOf(next).filter((a) => next.stage.layout?.screens.some((s) => s.id === a.screen));
+
+export function askArrangements(record, { screen, target, state }, who) {
+  notHandedOff(record);
+  placeOf(record, { kind: 'screen', ref: screen });
+  const pin = typeof target === 'string' && typeof state === 'string' ? { target, state } : {};
+  const from = screenKey(record.stage.layout.screens.find((s) => s.id === screen));
+  return change(record, who, 'askArrangements', { screen }, (next) => {
+    next.arrangements = [...kept(next).filter((a) => a.screen !== screen),
+      { screen, from, pin, by: who.by, seat: who.seat, at: who.at, state: 'working' }];
+  });
+}
+
+function endArrangements(record, screen, who, op, done) {
+  return change(record, who, op, { screen }, (next) => {
+    next.arrangements = kept(next);
+    const found = arrangementFor(next, screen);
+    if (found?.state === 'working') done(found);
+  });
+}
+
+export const answerArrangements = (record, screen, versions, who) =>
+  endArrangements(record, screen, who, 'arranged', (a) => { a.state = 'ready'; a.versions = versions; a.answered = who.at; });
+
+export const failArrangements = (record, screen, why, who) =>
+  endArrangements(record, screen, who, 'arrangeFailed', (a) => { a.state = 'failed'; a.reply = why; a.answered = who.at; });
+
+/** Clears the alternatives of a screen. The drawing stays as it is. */
+export function dropArrangements(record, screen, who) {
+  notHandedOff(record);
+  if (!arrangementFor(record, screen)) refuse('Those alternatives are gone.');
+  return change(record, who, 'dropArrangements', { screen }, (next) => {
+    next.arrangements = kept(next).filter((a) => a.screen !== screen);
+  });
+}

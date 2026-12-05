@@ -202,7 +202,9 @@ export default {
     function paintRight() {
       const sel = canvas?.selected;
       if (sel && inspector) {
-        const key = JSON.stringify(['sel', sel, data.layout, data.files, data.all.map((c) => c.key), data.view.scenarios[1].map((x) => x.id), data.view.record.stage.ground?.existing_screens]);
+        const { job, me } = state.get();
+        const key = JSON.stringify(['sel', sel, data.layout, data.files, data.all.map((c) => c.key), data.view.scenarios[1].map((x) => x.id), data.view.record.stage.ground?.existing_screens,
+          data.view.record.arrangements ?? null, data.view.record.handoff?.at ?? null, job?.state, job?.stage, job?.stage === 'arrange' ? job.line : null, me?.seat]);
         if (key === rightKey) return;
         const fresh = !rightKey.startsWith('["sel"');
         rightKey = key;
