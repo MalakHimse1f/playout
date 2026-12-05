@@ -159,12 +159,17 @@ test('Decide shows as needing the person while a linked D-NN is Open', { skip },
         const byItem = view({ link: { repo: 'app', item: 'SS-040' }, choices: {}, stage: {} });
         const byDecision = view({ choices: {}, stage: { decisions: { decisions: [{ id: 'totals', link: { repo: 'app', item: 'SS-040', decision: 'D-01', authority: 'backlog' } }] } } });
         const other = view({ link: { repo: 'app', item: 'SS-041' }, choices: {}, stage: {} });
+        // Answered in Playout (authority "record"): the file still says Open until something rewrites it.
+        const ours = (extra) => view({ ...extra, choices: { totals: { option: 'A' } }, stage: { decisions: { decisions: [{ id: 'totals', link: { repo: 'app', item: 'SS-040', decision: 'D-01', authority: 'record' } }] } } });
+        const two = { app: { repo: 'app', rows: [{ id: 'SS-040', decisions: [{ id: 'D-01', open: true }, { id: 'D-02', open: true }] }] } };
         document.querySelector('output').textContent = JSON.stringify({
           byItem: step.status(byItem, { backlogs: backlogs(true) }),
           byDecision: step.status(byDecision, { backlogs: backlogs(true) }),
           decided: step.status(byItem, { backlogs: backlogs(false) }),
           unread: step.status(byItem, { backlogs: {} }),
           other: step.status(other, { backlogs: backlogs(true) }),
+          answeredHere: step.status(ours({}), { backlogs: backlogs(true) }),
+          otherFileOpen: step.status(ours({ link: { repo: 'app', item: 'SS-040' } }), { backlogs: two }),
         });
       </script>`,
   });
@@ -174,11 +179,11 @@ test('Decide shows as needing the person while a linked D-NN is Open', { skip },
     `--user-data-dir=${path.join(dir, 'browser')}`, pathToFileURL(path.join(dir, 'page.html')).href,
   ], { timeout: 30_000 });
   const result = JSON.parse(stdout.match(/<output>([^<]*)<\/output>/)?.[1].replaceAll('&quot;', '"').replaceAll('&amp;', '&'));
-  assert.deepEqual(result, { byItem: 'needs you', byDecision: 'needs you', decided: 'empty', unread: 'empty', other: 'empty' });
+  assert.deepEqual(result, { byItem: 'needs you', byDecision: 'needs you', decided: 'empty', unread: 'empty', other: 'empty', answeredHere: 'empty', otherFileOpen: 'needs you' });
 });
 
 test('the feature workspace reads the backlogs and repaints its step marks when they change', () => {
   const read = (rel) => fs.readFileSync(new URL(`../../src/web/js/${rel}`, import.meta.url), 'utf8');
-  assert.match(read('state.js'), /await actions\.openProject\(projectId\)\.then\(\(p\) => p && actions\.loadBacklogs\(\)\)/, 'a feature opened straight from its link reads them');
+  assert.match(read('state.js'), /if \(await actions\.openProject\(projectId\)\) actions\.loadBacklogs\(\);/, 'a feature opened straight from its link reads them, without waiting for them');
   assert.match(read('frame.js'), /select\(\(s\) => \[s\.view, s\.backlogs\], \(\) => \{ if \(current\) syncSteps\(\); \}/);
 });

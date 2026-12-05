@@ -502,7 +502,7 @@ export const actions = {
     if (switching) set({ feature: null, view: null, job: null });
     setIn('loading', 'feature', true);
     // Decide's step mark reads the linked items' backlogs (PL-105); the project page reads them otherwise.
-    if (state.project?.id !== projectId) await actions.openProject(projectId).then((p) => p && actions.loadBacklogs());
+    if (state.project?.id !== projectId) { if (await actions.openProject(projectId)) actions.loadBacklogs(); }
     else actions.openProject(projectId, { quiet: true });
     if (visit !== featureVisit) return null;
     if (!state.project) { setIn('loading', 'feature', false); return null; }
