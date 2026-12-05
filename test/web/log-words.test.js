@@ -46,3 +46,48 @@ test('answers in own words and notes read as sentences too', () => {
   assert.equal(say('reprice', { decision: 'frequency', option: '_own', n: 9, why: 'A custom ring.', words: 'Old words.\nMore.' }), 'Priced “Old words.” at 9 d: A custom ring.');
   assert.equal(say('choose', { decision: 'frequency', option: '_own', undone: [], words: 'Old words.' }), `Chose “Old words.” for “${title}”`);
 });
+
+test('proposing and accepting a visual direction reads in plain words, not op names', async () => {
+  const R = await import('../../src/core/record.js');
+  const at = '2026-12-05T09:00:00Z';
+  const early = structuredClone(record);
+  early.stage.ground = { ...early.stage.ground, visual: 'early' };
+  const directions = JSON.parse(readFileSync(new URL('../core/fixtures/visual-directions.json', import.meta.url)));
+  const proposed = R.setVisual(early, directions, { by: 'agent', seat: 'agent', at });
+  const [first, second] = directions.options;
+  const accepted = R.reviewVisual(proposed.record, first.id, 'accepted', { by: 'Lane', seat: 'product', at });
+  const rejected = R.reviewVisual(accepted.record, second.id, 'rejected', { by: 'Lane', seat: 'product', at });
+  const cleared = R.reviewVisual(rejected.record, second.id, 'clear', { by: 'Lane', seat: 'product', at });
+  const final = cleared.record;
+  const lines = [{ op: 'run', args: { stage: 'visual', ok: true } }, proposed.log, accepted.log, rejected.log, cleared.log];
+  assert.deepEqual(lines.map((line) => logWords(line, final)), [
+    'Ran visual directions',
+    `Proposed ${directions.options.length} visual directions`,
+    `Accepted the visual direction “${first.name}”`,
+    `Rejected the visual direction “${second.name}”`,
+    `Took back the verdict on the visual direction “${second.name}”`,
+  ]);
+});
+
+// Every op a feature log line is written with, read from the source so a new op cannot slip through unworded.
+const SOURCES = ['src/core', 'src/server'];
+const OP = /operate\([\w.]+, who, '([\w-]+)'|seat: [\w.']+, op: '([\w-]+)'/g;
+// ponytail: known gaps, each a backlog candidate. Word one, then drop it here; the test fails until you do.
+const UNWORDED = ['add-ask-proposal', 'answer-target-support', 'assign-engineering-ref', 'change-concept', 'change-discovery', 'defer-fact',
+  'describe-outcome', 'engineering-build-stop', 'flag-engineering-question', 'full-path', 'keep-ask-proposal', 'link', 'measureLayout', 'migrate',
+  'profile-correction-applied', 'resolve-engineering-ref', 'resolve-engineering-stop', 'set-surface-content'];
+
+test('every op a log line is written with has wording, apart from the listed gaps', async () => {
+  const { readdirSync } = await import('node:fs');
+  const root = new URL('../../', import.meta.url);
+  const ops = new Set();
+  for (const dir of SOURCES) {
+    for (const file of readdirSync(new URL(dir, root), { recursive: true }).filter((f) => f.endsWith('.js'))) {
+      for (const m of readFileSync(new URL(`${dir}/${file}`, root), 'utf8').matchAll(OP)) ops.add(m[1] ?? m[2]);
+    }
+  }
+  assert.ok(ops.has('visual') && ops.has('choose'), 'the scan finds ops');
+  // The fallback returns the op itself and cannot throw, so a throw on empty args still means the op has wording.
+  const raw = (op) => { try { return logWords({ op, args: {} }, record) === op; } catch { return false; } };
+  assert.deepEqual([...ops].filter(raw).sort(), UNWORDED);
+});
