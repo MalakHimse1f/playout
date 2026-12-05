@@ -15,7 +15,7 @@ import { autopilotDir, deviceSize } from './autopilot.js';
 import { inside } from './concepts.js';
 import { block, guide, steering } from './prompt.js';
 import { askForShape, emit, recordRun, routeFor, summary, useCore } from './stage.js';
-import { readJson, writeFileAtomic, writeJson, writeTarget } from './store.js';
+import { StoreError, readJson, renamePath, writeFileAtomic, writeJson, writeTarget } from './store.js';
 
 const N = /^[1-3]$/;
 const SCREEN = /^[a-z0-9][a-z0-9-]*$/i;
@@ -61,32 +61,52 @@ const NEXT = '.next';
 const writerFor = (projectDir, featureId, folder) => (file) => writeTarget(autopilotDir(projectDir, featureId), path.join(folder, file));
 const guard = (at) => { for (const dir of ['screens', 'previous', NEXT]) at(path.join(dir, '-')); };
 
+const has = (file) => Boolean(fs.lstatSync(file, { throwIfNoEntry: false }));
+
+/**
+ * Moves each of `parts` from the concept's `from` folder into the concept, the part it replaces going to `aside`:
+ * all or nothing. A rename that fails moves back what was already moved, last first, and throws.
+ */
+function swapIn(at, from, aside, parts) {
+  const moved = [];
+  const move = (a, b) => { renamePath(at(a), at(b)); moved.push([b, a]); };
+  try {
+    for (const part of parts) {
+      if (has(at(part))) move(part, path.join(aside, part));
+      if (has(at(path.join(from, part)))) move(path.join(from, part), part);
+    }
+  } catch (error) {
+    for (const [a, b] of moved.reverse()) { try { renamePath(at(a), at(b)); } catch { /* a crash-like mix: Undo puts it back */ } }
+    throw error;
+  }
+}
+
 /**
  * Writes a change all-or-nothing (PL-203): the new revision is written whole to .next/ inside the concept first, so a
- * failed write leaves the concept as it was; then each part is swapped in by rename, the part it replaces going to
- * previous/ for Undo. ponytail: per-part renames, so a crash between two of them leaves a mix that Undo puts back.
+ * failed write leaves the concept as it was; then the parts are swapped in by rename (swapIn), the ones they replace
+ * going to .next/previous/, which becomes previous/ for Undo once all are in. A failed swap moves everything back and
+ * keeps the last change's previous/. .next/ never stays. ponytail: a crash (not an error) between two renames leaves
+ * a mix that Undo puts back.
  */
 function writeChange(at, screens, spec, concept) {
-  const folder = path.dirname(at('concept.json'));
   const next = at(NEXT);
+  fs.rmSync(next, { recursive: true, force: true });
   try {
-    fs.rmSync(next, { recursive: true, force: true });
     fs.mkdirSync(next);
-    for (const part of PARTS) if (fs.existsSync(path.join(folder, part))) fs.cpSync(path.join(folder, part), at(path.join(NEXT, part)), { recursive: true });
+    for (const part of PARTS) if (has(at(part))) fs.cpSync(at(part), at(path.join(NEXT, part)), { recursive: true });
     for (const [id, html] of screens) writeFileAtomic(at(path.join(NEXT, 'screens', `${id}.html`)), html);
     writeFileAtomic(at(path.join(NEXT, 'spec.md')), spec);
     writeJson(at(path.join(NEXT, 'concept.json')), concept);
-  } catch (error) {
+    fs.mkdirSync(at(path.join(NEXT, 'previous')));
+    swapIn(at, NEXT, path.join(NEXT, 'previous'), PARTS);
+    // The change is in. If its revision before cannot become previous/, there is no Undo rather than a stale one.
+    try {
+      fs.rmSync(at('previous'), { recursive: true, force: true });
+      renamePath(at(path.join(NEXT, 'previous')), at('previous'));
+    } catch { fs.rmSync(at('previous'), { recursive: true, force: true }); }
+  } finally {
     fs.rmSync(next, { recursive: true, force: true });
-    throw error;
   }
-  fs.rmSync(at('previous'), { recursive: true, force: true });
-  fs.mkdirSync(at('previous'));
-  for (const part of PARTS) {
-    if (fs.existsSync(path.join(folder, part))) fs.renameSync(path.join(folder, part), at(path.join('previous', part)));
-    if (fs.existsSync(path.join(next, part))) fs.renameSync(path.join(next, part), at(part));
-  }
-  fs.rmSync(next, { recursive: true, force: true });
 }
 
 /** Runs the change as one agent call. Writes only inside concepts/<n>/, and only when the reply passes the checks. */
@@ -132,18 +152,26 @@ export async function changeConcept(ctx, { n, change, els }) {
   return { ok: true, result: { n, revision: (Number(concept.revision) || 1) + 1, els } };
 }
 
-/** Undo: puts back the files of the revision before the last change. Returns the revision now on disk, or null. */
+/**
+ * Undo: puts back the files of the revision before the last change, all or nothing (swapIn), through no link. A part
+ * the revision before did not have (a spec.md the change wrote first) goes too. Returns the revision now on disk, or
+ * null when there is nothing to undo; throws when the disk refuses, leaving the concept as it was.
+ */
 export function undoChange(projectDir, featureId, n) {
   const found = conceptFolder(projectDir, featureId, n);
   if (!found) return null;
-  const previous = path.join(found.folder, 'previous');
-  try { guard(writerFor(projectDir, featureId, found.folder)); } catch { return null; }
-  if (!fs.existsSync(path.join(previous, 'concept.json'))) return null;
-  // A file the revision before did not have (a spec.md the change wrote first) goes too.
-  for (const name of ['concept.json', 'spec.md', 'screens']) {
-    if (name !== 'concept.json') fs.rmSync(path.join(found.folder, name), { recursive: true, force: true });
-    if (fs.existsSync(path.join(previous, name))) fs.cpSync(path.join(previous, name), path.join(found.folder, name), { recursive: true });
+  const at = writerFor(projectDir, featureId, found.folder);
+  try { guard(at); } catch { return null; }
+  if (!has(at(path.join('previous', 'concept.json')))) return null;
+  fs.rmSync(at(NEXT), { recursive: true, force: true });
+  try {
+    fs.mkdirSync(at(NEXT));
+    swapIn(at, 'previous', NEXT, PARTS);
+  } catch (error) {
+    throw new StoreError(500, `Undo did not apply: ${error.message} ${found.concept.name} is as it was.`);
+  } finally {
+    fs.rmSync(at(NEXT), { recursive: true, force: true });
   }
-  fs.rmSync(previous, { recursive: true, force: true });
-  return { n: Number(n), revision: readJson(path.join(found.folder, 'concept.json'), {}).revision ?? null };
+  fs.rmSync(at('previous'), { recursive: true, force: true });
+  return { n: Number(n), revision: readJson(at('concept.json'), {}).revision ?? null };
 }

@@ -206,7 +206,8 @@ export function distinctConcepts(concepts) {
 /** The data-el ids on a screen, in order, each once. */
 export const elementIds = (html) => [...new Set([...String(html).matchAll(/data-el\s*=\s*["']([^"']+)["']/g)].map((m) => m[1]))];
 
-const PAGE = /(?:^|[\s>+~])(?:html|body|:root)(?=$|[.#:[])[^\s>+~]*$/i; // a selector whose last part is html or body
+// A selector whose last part is html or body itself, not a pseudo-element of it (body::before is an element of its own).
+const PAGE = /(?:^|[\s>+~])(?:html|body|:root)(?=$|[.#:[])(?![^\s>+~]*:(?::|before\b|after\b|first-line\b|first-letter\b))[^\s>+~]*$/i;
 const SIZING = /(?:^|;)\s*(width|height|overflow(?:-x|-y)?)\s*:/gi;
 
 /**

@@ -15,22 +15,23 @@ import { writeFileAtomic, writeTarget } from './store.js';
 export const APP_FILE = 'app/index.html';
 
 /**
- * Where the prototype is written: app/index.html of the concept's folder, or null when app/ (or the folder) is a link
- * or leads out of it, so nothing is ever written through a link to another place.
+ * Where the prototype is written: app/index.html of the concept's folder, or null when app/, the folder, or a folder
+ * between it and the autopilot folder `root` (concepts/) is a link or leads out of it, so nothing is ever written
+ * through a link to another place.
  */
-export function appTarget(folder) {
+export function appTarget(root, folder) {
   try {
-    const target = writeTarget(folder, path.join(folder, APP_FILE));
+    const target = writeTarget(root, path.join(folder, APP_FILE));
     return fs.statSync(path.dirname(target), { throwIfNoEntry: false })?.isDirectory() === false ? null : target;
   } catch { return null; }
 }
 
 /**
  * @param {object} ctx the job's feature context
- * @param {{ n: number, folder: string, concept: object, screens: { id: string, title: string, html: string }[], spec: string }} source
+ * @param {{ n: number, root: string, folder: string, concept: object, screens: { id: string, title: string, html: string }[], spec: string }} source
  *   the concept as the canvas read it from its folder
  */
-export async function runConceptApp(ctx, { n, folder, concept, screens, spec }) {
+export async function runConceptApp(ctx, { n, root, folder, concept, screens, spec }) {
   const started = Date.now();
   const route = routeFor(ctx, 'visual');
   const core = await useCore(ctx);
@@ -55,7 +56,7 @@ export async function runConceptApp(ctx, { n, folder, concept, screens, spec }) 
       block('output shape', core.describe(AUTOPILOT_SHAPES.app))].join('\n\n'),
   });
   const stopped = Boolean(ctx.signal?.aborted);
-  const target = ask.ok && !stopped ? appTarget(folder) : null; // checked again right before writing
+  const target = ask.ok && !stopped ? appTarget(root, folder) : null; // checked again right before writing
   const ok = Boolean(target);
   if (ok) writeFileAtomic(target, ask.value.html);
   const error = ok ? undefined : stopped ? 'Stopped'

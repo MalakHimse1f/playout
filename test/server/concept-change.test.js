@@ -152,3 +152,67 @@ test('PL-203: a change whose first reply fixes the page size is sent back, and t
   assert.match(agent.calls[1].prompt, /remove width, height from html and body/);
   assert.doesNotMatch(files(1)['screens/ledger.html'], /402px/);
 });
+
+// Review of PL-205/PL-203: the swap into place and Undo are all-or-nothing too, not only the write to .next/.
+const bigger48 = { ...bigger, screens: [{ id: 'ledger', html: LEDGER.replace('font-size:16px', 'font-size:48px') }], spec: `${bigger.spec}\nNow 48px.\n` };
+const failRename = (t, ending) => {
+  const rename = fs.renameSync;
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    if (String(from).endsWith(ending)) throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' });
+    return rename(from, to);
+  });
+  const cp = fs.cpSync;
+  t.mock.method(fs, 'cpSync', (from, to, ...rest) => {
+    if (String(from).endsWith(ending)) throw Object.assign(new Error('EPERM: operation not permitted, copyfile'), { code: 'EPERM' });
+    return cp(from, to, ...rest);
+  });
+};
+
+test('review: a swap that fails partway puts the concept back, keeps the last Undo, and leaves no .next/', async (t) => {
+  const { ctx, dir, id, root, files } = await threeConcepts(t, { draw: [bigger, bigger48] });
+  const original = files(1);
+  assert.equal((await changeConcept(ctx, { ...planChange(dir, id, '1', 'make the balance today bigger', null), change: 'x' })).ok, true);
+  const changed = files(1);
+  failRename(t, `${path.sep}.next${path.sep}spec.md`); // the new spec cannot be moved in, after the new screens were
+  const result = await changeConcept(ctx, { ...planChange(dir, id, '1', 'make the balance today bigger', null), change: 'y' });
+  t.mock.restoreAll();
+  assert.equal(result.ok, false);
+  assert.match(result.error, /^The change did not apply: EPERM.* Runway is as it was\.$/);
+  assert.deepEqual(files(1), changed, 'the concept is whole, as it was before this change');
+  assert.deepEqual(fs.readdirSync(path.join(root, '1')).sort(), ['concept.json', 'previous', 'screens', 'spec.md'], 'no .next/ left');
+  assert.deepEqual(undoChange(dir, id, '1'), { n: 1, revision: 1 }, 'the change before can still be undone');
+  assert.deepEqual(files(1), original);
+});
+
+test('review: Undo that fails partway leaves the changed concept whole, and can run again', async (t) => {
+  const { ctx, dir, id, root, files } = await threeConcepts(t, { draw: bigger });
+  const original = files(1);
+  assert.equal((await changeConcept(ctx, { ...planChange(dir, id, '1', 'make the balance today bigger', null), change: 'x' })).ok, true);
+  const changed = files(1);
+  failRename(t, `${path.sep}previous${path.sep}screens`);
+  assert.throws(() => undoChange(dir, id, '1'), /EPERM/);
+  t.mock.restoreAll();
+  assert.deepEqual(files(1), changed);
+  assert.deepEqual(fs.readdirSync(path.join(root, '1')).sort(), ['concept.json', 'previous', 'screens', 'spec.md'], 'no .next/ left');
+  assert.deepEqual(undoChange(dir, id, '1'), { n: 1, revision: 1 });
+  assert.deepEqual(files(1), original);
+  assert.deepEqual(fs.readdirSync(path.join(root, '1')).sort(), ['concept.json', 'screens', 'spec.md']);
+});
+
+test('review: a concepts/ folder that is a link out is never changed or undone through', async (t) => {
+  const outside = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'pl205-outside-'));
+  t.after(() => fs.rmSync(outside, { recursive: true, force: true }));
+  const { ctx, dir, id, root, agent } = await threeConcepts(t, { draw: bigger });
+  fs.cpSync(root, outside, { recursive: true });
+  fs.mkdirSync(path.join(outside, '1', 'previous'));
+  fs.cpSync(path.join(outside, '1', 'concept.json'), path.join(outside, '1', 'previous', 'concept.json'));
+  fs.rmSync(root, { recursive: true, force: true });
+  fs.symlinkSync(outside, root, process.platform === 'win32' ? 'junction' : 'dir');
+  const before = fs.readdirSync(outside, { recursive: true }).sort();
+  const result = await changeConcept(ctx, { ...planChange(dir, id, '1', 'make the balance today bigger', null), change: 'x' });
+  assert.equal(result.ok, false);
+  assert.match(result.error, /link/);
+  assert.equal(agent.calls.length, 0);
+  assert.equal(undoChange(dir, id, '1'), null);
+  assert.deepEqual(fs.readdirSync(outside, { recursive: true }).sort(), before);
+});

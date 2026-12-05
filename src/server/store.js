@@ -126,6 +126,9 @@ function rename(from, to) {
   }
 }
 
+/** fs.renameSync that waits out a Windows program holding the file or folder for a moment. */
+export const renamePath = rename;
+
 /**
  * Writes beside the target, then renames over it, so a reader never sees half a file. Bytes identical to the file's
  * write nothing and leave its time as it was (docs/REPOSITORY-FORMAT.md section 6). Read again after the rename:

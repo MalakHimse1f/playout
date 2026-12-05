@@ -200,7 +200,7 @@ test('PL-203: a drawing that fixes the page size or overflow on html or body is 
   assert.match(problems('html { width: 402px; height: 874px }').join(), /^remove width, height from html and body/);
   assert.match(problems('body.dark { overflow-y: auto }').join(), /^remove overflow-y /);
   assert.match(drawProblems({ ...drawing, screens: [{ ...drawing.screens[0], html: drawing.screens[0].html.replace('<body>', '<body style="overflow:hidden">') }, drawing.screens[1]] }, screens)[0].msg, /^remove overflow /);
-  for (const fine of ['body { margin: 0; min-height: 100vh; box-sizing: border-box; display: flex }', '.card { width: 120px; overflow: hidden }', '/* body { width: 1px } */']) {
+  for (const fine of ['body { margin: 0; min-height: 100vh; box-sizing: border-box; display: flex }', '.card { width: 120px; overflow: hidden }', '/* body { width: 1px } */', 'body::before { content: ""; position: fixed; width: 100%; height: 100% }', 'body:after { width: 4px }', 'html.dark .card, .x { height: 40px }', '.sheet { overflow-y: auto }']) {
     assert.deepEqual(problems(fine), [], fine);
   }
 });
