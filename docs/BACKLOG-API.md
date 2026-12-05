@@ -273,7 +273,7 @@ Report body (all text; `fix`, `spec` and `by` may be left out):
 
 Reply **200** `{ "report": { "id": "...", "order": "history", "at": { "field": "done", "...": "where the line is" }, "stale": false, "outcome": null, "...": "the fields sent" } }`. `at` is null when the line was not found on the order; a person still sees the report and keeps or dismisses it.
 
-Update body (`why` is needed unless `status` is `done`; `did`, `checks`, `folders`, `spec` and `by` may be left out). `folders` names the labels of the code folders the build changed, comma separated: Review then runs those folders' checks and shows a named folder with no check as not covered, as for Playout's own builds. Without it, Review runs every folder's checks:
+Update body (`why` is needed unless `status` is `done`; `did`, `checks`, `folders`, `spec` and `by` may be left out). `folders` names the labels of the code folders the build changed, comma separated, in any case: Review then runs those folders' checks and shows a named folder with no check as not covered, as for Playout's own builds. Without it, or when it names a label no folder has (Review then says "Unknown folder in update: <name>"), Review runs every folder's checks:
 
 ```json
 { "order": "history", "spec": "3", "status": "blocked", "did": "what you changed", "checks": "npm test: 2 failing", "folders": "Web, API", "why": "The calendar package is missing.", "by": "Codex" }

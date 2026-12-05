@@ -148,14 +148,29 @@ export async function noteChanged(ctx, before, options) {
 const changedFile = (ctx) => path.join(localFeatureDir(ctx.projectDir, ctx.featureId), 'out', 'changed-folders.json');
 
 /**
+ * The folders outside builds' updates name (PL-083), matched to the project's labels whatever their case:
+ * `known` (null when no update names any) and `unknown`, the names no folder of the project has.
+ */
+export function toldFolders(ctx) {
+  const named = updateFolders(ctx.record);
+  if (!named) return { known: null, unknown: [] };
+  const labels = foldersFound(ctx.project).map((f) => f.label);
+  const find = (name) => labels.find((l) => l.toLowerCase() === name.toLowerCase());
+  return { known: [...new Set(named.map(find).filter(Boolean))], unknown: named.filter((name) => !find(name)) };
+}
+
+/**
  * The labels of the folders this feature's builds changed: Playout's own, noted, and those outside builds' updates
  * name (PL-083). Null when neither says.
  */
 export function changedFolders(ctx) {
   const noted = readJson(changedFile(ctx), null);
-  const told = updateFolders(ctx.record);
-  return noted || told ? [...new Set([...(noted ?? []), ...(told ?? [])])] : null;
+  const { known } = toldFolders(ctx);
+  return noted || known ? [...new Set([...(noted ?? []), ...(known ?? [])])] : null;
 }
+
+/** What a review checks: what changed, or null (every folder) when an update names a folder the project lacks. */
+const reviewedFolders = (ctx) => (toldFolders(ctx).unknown.length ? null : changedFolders(ctx));
 
 /**
  * The folders whose checks run: the first folder's (unless `first` is false: its checks already passed), and
@@ -172,10 +187,11 @@ export const otherChecked = (project, changed) => folderChecks(project).slice(1)
 
 /**
  * The same build, test, and screenshot checks serve review and a build handed back by an agent, in the first
- * folder and in each changed folder that has them (`changed`: labels; by default what this feature's builds changed).
+ * folder and in each changed folder that has them (`changed`: labels; by default what this feature's builds changed,
+ * or every folder when an outside update names one the project does not have).
  * A result names its `folder` when the project has more than one.
  */
-export async function runProjectChecks(ctx, { stage = 'review', shots, changed = changedFolders(ctx), first = true } = {}) {
+export async function runProjectChecks(ctx, { stage = 'review', shots, changed = reviewedFolders(ctx), first = true } = {}) {
   const { timeout_ms: timeoutMs = CHECK_TIMEOUT_MS } = ctx.project.settings.checks ?? {};
   const results = [];
   for (const { label, dir, commands } of checkedFolders(ctx.project, changed, { first })) {

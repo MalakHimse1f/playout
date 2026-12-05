@@ -144,3 +144,29 @@ test('an update from outside Playout names the folders it changed, and Review sh
   assert.deepEqual(where(review.checks), [['iOS app', 'test', true], ['API', 'test', true]], 'the web app was not named, so its check does not run');
   assert.deepEqual(review.uncovered, ['Docs']);
 });
+
+// PL-083 review: a folder named in another case is that folder; a name no folder has runs every folder's checks.
+test('an update naming a folder in another case counts as that folder', async (t) => {
+  const { open } = await threeFolders(t);
+  const { writeUpdate, takeUpdates } = await import('../../src/server/updates.js');
+  const ctx = open();
+  writeUpdate(ctx.projectDir, { feature: ctx.featureId, order: 'form', status: 'done', folders: 'api, docs', by: 'Codex' });
+  takeUpdates(ctx.projectDir, ctx.featureId);
+  const review = await runChecks(open(), { trigger: 'outside' });
+  assert.deepEqual(where(review.checks), [['iOS app', 'test', true], ['API', 'test', true]]);
+  assert.deepEqual(review.uncovered, ['Docs']);
+  assert.equal(review.unknown_folders, undefined);
+});
+
+test('an update naming a folder the project lacks runs every folder\'s checks and says so in Review', async (t) => {
+  const { open } = await threeFolders(t);
+  const { writeUpdate, takeUpdates } = await import('../../src/server/updates.js');
+  const ctx = open();
+  writeUpdate(ctx.projectDir, { feature: ctx.featureId, order: 'form', status: 'done', folders: 'Docs, Backend', by: 'Codex' });
+  takeUpdates(ctx.projectDir, ctx.featureId);
+  const review = await runChecks(open(), { trigger: 'outside' });
+  assert.deepEqual(where(review.checks), [['iOS app', 'test', true], ['API', 'test', true], ['Web', 'test', true]]);
+  assert.deepEqual(review.unknown_folders, ['Backend']);
+  assert.deepEqual(review.uncovered, ['Docs'], 'a known name still counts');
+  assert.deepEqual(JSON.parse(readOut(open(), 'review.json')).unknown_folders, ['Backend']);
+});

@@ -34,6 +34,7 @@ export function reviewHeadline(rv, record = null) {
       : rv.scenarios?.length ? `${rv.scenarios.filter((s) => s.v === 'met').length} of ${rv.scenarios.length} scenarios met` : null,
     rv.checks?.length ? checksPassed(rv.checks) : 'no checks ran',
     rv.uncovered?.length ? `${rv.uncovered.join(' and ')} not covered by any check` : null,
+    rv.unknown_folders?.length ? `unknown folder in update: ${rv.unknown_folders.join(', ')}` : null,
     rv.parts ? `${rv.parts.found} of ${rv.parts.total} drawing IDs located` : null,
     rv.shots ? (rv.shots.not_run ? 'screenshots not taken' : `${rv.shots.ok} of ${rv.shots.total} screenshots`) : null,
   ];
@@ -70,7 +71,11 @@ function checkList(rv, ctx) {
   // A folder the feature's builds changed that has no check: nothing above proves the work there (PL-029).
   (rv.uncovered ?? []).map((label) => h('li.skip',
     h('div.bl-check-h', h('i.bl-mark', 'not covered'), h('b', label)),
-    h('p.dimmer', 'The build changed this folder, and it has no check. Set its commands in the project’s settings.'))));
+    h('p.dimmer', 'The build changed this folder, and it has no check. Set its commands in the project’s settings.'))),
+  // A name an outside update gave that no folder has: every folder's checks ran (PL-083).
+  (rv.unknown_folders ?? []).map((name) => h('li.skip',
+    h('div.bl-check-h', h('i.bl-mark', 'unknown'), h('b', `Unknown folder in update: ${name}`)),
+    h('p.dimmer', 'No folder of the project has this label, so every folder’s checks ran.'))));
 }
 
 function partsBlock(rv, model, ctx) {
@@ -251,7 +256,7 @@ export function reviewPage(model, ctx) {
         ? tile('Screenshots', 'Not run', rv.shots.not_run, false)
         : tile('Screenshots', rv.shots ? `${rv.shots.ok} of ${rv.shots.total}` : 'No layout', rv.shots ? `${rv.shots.total - rv.shots.ok} missing` : '', rv.shots && rv.shots.ok < rv.shots.total),
       tile('Reviewing agent', verdict, rv.review?.findings ? plural(rv.review.findings.length, 'finding') : rv.review?.error ? 'see below' : 'did not run', verdict === 'Fix' || verdict === 'Failed')),
-    section('Checks', rv.checks.length ? `${checked.passed} of ${checked.ran}${checked.notRun ? `, ${checked.notRun} not run` : ''}${rv.uncovered?.length ? `, ${rv.uncovered.length} ${rv.uncovered.length === 1 ? 'folder' : 'folders'} not covered` : ''}` : 'none', rv.checks.length || rv.uncovered?.length ? checkList(rv, ctx) : h('p.bl-p', 'The project has no build, test or screens command.')),
+    section('Checks', rv.checks.length ? `${checked.passed} of ${checked.ran}${checked.notRun ? `, ${checked.notRun} not run` : ''}${rv.uncovered?.length ? `, ${rv.uncovered.length} ${rv.uncovered.length === 1 ? 'folder' : 'folders'} not covered` : ''}` : 'none', rv.checks.length || rv.uncovered?.length || rv.unknown_folders?.length ? checkList(rv, ctx) : h('p.bl-p', 'The project has no build, test or screens command.')),
     findingsBlock(rv, ctx),
     fixBlock(rv),
     partsBlock(rv, model, ctx),
