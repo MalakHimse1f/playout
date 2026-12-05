@@ -524,6 +524,30 @@ export function answerDecision(text, answer, { customAnswers = false } = {}) {
   return text.slice(0, statusLine.start) + 'Status: Decided' + text.slice(statusLine.end, headingEnd) + body + text.slice(bodyEnd);
 }
 
+/** The two places a linked decision can be answered (section 7): its D-NN file, or the feature's record. */
+export const AUTHORITIES = ['backlog', 'record'];
+
+/**
+ * Who answers one D-NN file (section 8), given the feature decisions that link it:
+ * `links`: [{ feature, decision, title, authority, chosen }]. Returns { authority, writable, conflict }.
+ * A file is a generated, read-only view of a Playout answer when it says `Authority: record` above its first section.
+ * A conflict is any state where both copies can be written, or the links disagree: shown, never resolved.
+ */
+export function decisionAuthority(decision, links = []) {
+  const marked = /^Authority: record[ \t]*\r?$/m.test(String(decision.text ?? '').split(/^## /m)[0]);
+  const [first] = links;
+  const where = (l) => `"${l.title}" in the feature ${l.feature}`;
+  let conflict = null;
+  const bad = links.find((l) => !AUTHORITIES.includes(l.authority));
+  if (bad) conflict = `${where(bad)} links it with authority "${bad.authority ?? ''}", which must be "backlog" or "record"`;
+  else if (links.length > 1) conflict = `it is linked from ${links.map(where).join(' and ')}, so more than one copy can be written`;
+  else if (first?.authority === 'record' && !marked) conflict = `${where(first)} answers it in Playout, but the file is not marked "Authority: record", so both copies can be written`;
+  else if (first?.authority === 'backlog' && marked) conflict = `the file says Playout answers it, but ${where(first)} says this file does`;
+  else if (first?.authority === 'backlog' && first.chosen) conflict = `${where(first)} has its own choice too, so both copies were written`;
+  const authority = AUTHORITIES.includes(first?.authority) ? first.authority : marked ? 'record' : 'backlog';
+  return { authority, writable: !conflict && authority === 'backlog' && decision.outcome === 'open', conflict };
+}
+
 /**
  * An item's older inline questions (section 3): each `Decision needed: <question>` line of its item.md. Shown as
  * open questions with no options, read only: a client never invents options for them or answers them.

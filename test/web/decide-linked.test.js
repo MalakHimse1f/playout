@@ -1,0 +1,143 @@
+// PL-058: Decide shows a linked backlog item's D-NN files by link and answers them through the API from their
+// revision. An outside edit is shown and keeps the person's answer; a conflict or a file Playout answers is read only.
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import { pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
+
+import { findBrowser } from '../../src/server/raster.js';
+import { tempDir, write } from '../server/helpers.js';
+
+let browser;
+let skip;
+try { browser = findBrowser(); } catch (error) { skip = error.message; }
+
+test('Decide answers a linked D-NN by its revision, keeps the answer over an outside edit, and never writes a conflict', { skip }, async (t) => {
+  const dir = tempDir(t);
+  const linked = new URL('../../src/web/js/decide/linked.js', import.meta.url).href;
+  const imports = { '/core/': new URL('../../src/core/', import.meta.url).href, '/kits/': new URL('../../kits/', import.meta.url).href };
+  write(dir, {
+    'page.html': `<!doctype html><meta charset="utf-8"><output>Waiting</output>
+      <script type="importmap">${JSON.stringify({ imports })}</script>
+      <script>
+        const report = (error) => { document.querySelector('output').textContent = JSON.stringify({ error }); };
+        addEventListener('error', (event) => report(event.message));
+        addEventListener('unhandledrejection', (event) => report(event.reason.message));
+      </script>
+      <script type="module">
+        import { createLinked, linkedTargets } from ${JSON.stringify(linked)};
+        const decision = (id, revision, extra = {}) => ({
+          id, name: id + '.md', title: 'Weekly first', status: 'Open', open: true, question: 'Weekly or monthly?',
+          options: [{ letter: 'A', text: 'Weekly' }, { letter: 'B', text: 'Monthly' }], recommendation: 'A',
+          answer: { choice: null }, outcome: 'open', problems: [], revision, authority: 'backlog', writable: true, conflict: null, links: [], ...extra,
+        });
+        let file = { repo: 'app', id: 'SS-040', title: 'Coach charts', customAnswers: false, decisions: [decision('D-01', 'r1'), decision('D-02', 'q1', { authority: 'record', writable: false, links: [{ feature: 'charts', decision: 'totals', title: 'Show totals', authority: 'record' }] })] };
+        const sent = [];
+        const deps = {
+          item: async (p, id, repo) => structuredClone({ ...file, asked: [p, id, repo] }),
+          answer: async (p, id, d, body, repo) => {
+            sent.push({ p, id, d, body, repo });
+            if (body.base !== file.decisions[0].revision) { const e = new Error('This changed. Review the latest version.'); e.status = 409; throw e; }
+            file.decisions[0] = decision('D-01', 'r3', { status: 'Decided', open: false, outcome: 'option', writable: false, answer: { choice: body.choice, decided: '2026-12-05', note: body.note ?? null } });
+            return { decision: file.decisions[0] };
+          },
+        };
+        const record = { link: { repo: 'app', item: 'SS-040' }, stage: { decisions: { decisions: [{ id: 'totals', link: { repo: 'app', item: 'SS-040', decision: 'D-02', authority: 'record' } }] } } };
+        const host = document.createElement('main');
+        document.body.append(host);
+        let key = 'app|SS-040|D-01';
+        const opened = [];
+        const L = createLinked({ projectId: () => 'habits', record: () => record, paint: () => host.replaceChildren(L.outline(key, () => {}) ?? '', L.card(key)), openDecision: (id, feature) => opened.push([id, feature]), deps });
+        await L.refresh();
+        const outline = host.querySelector('.dc-linked').textContent;
+        const click = (sel) => host.querySelector(sel).click();
+        click('.dc-lopt');                       // pick A
+        host.querySelector('.dc-lnote-field').value = 'only coaches';
+        host.querySelector('.dc-lnote-field').dispatchEvent(new Event('input'));
+        // An agent edits the file meanwhile: the next read shows it and keeps the answer, and Save waits for consent.
+        file.decisions[0] = decision('D-01', 'r2', { question: 'Weekly or monthly, for coaches?' });
+        await L.refresh();
+        const afterEdit = { text: host.querySelector('.dc-lcard').textContent, saveDisabled: host.querySelector('.dc-lact .btn.pri').disabled, note: host.querySelector('.dc-lnote-field').value };
+        [...host.querySelectorAll('.dc-lnote button')].find((b) => b.textContent === 'Answer from this version').click();
+        host.querySelector('.dc-lact .btn.pri').click();
+        await new Promise((r) => setTimeout(r, 30));
+        const saved = host.querySelector('.dc-lcard').textContent;
+        // Someone else answers first: the refusal shows, the saved answer is highlighted, and the unsent one is kept as words.
+        file.decisions[0] = decision('D-01', 'r4');
+        await L.refresh();
+        click('.dc-lopt:nth-child(2)');
+        host.querySelector('.dc-lnote-field').value = 'mine';
+        host.querySelector('.dc-lnote-field').dispatchEvent(new Event('input'));
+        file.decisions[0] = decision('D-01', 'r5', { status: 'Decided', open: false, outcome: 'option', writable: false, answer: { choice: 'A', decided: '2026-12-05', note: null } });
+        host.querySelector('.dc-lact .btn.pri').click();
+        await new Promise((r) => setTimeout(r, 30));
+        const first = { text: host.querySelector('.dc-lcard').textContent, on: host.querySelector('.dc-lopt.on b')?.textContent, form: host.querySelectorAll('.dc-lnote-field').length, who: L.inspector(key).map((el) => el.textContent).join(' ') };
+        key = 'app|SS-040|D-02';
+        await L.refresh();
+        const record2 = { text: host.querySelector('.dc-lcard').textContent, enabled: host.querySelectorAll('.dc-lopt:not(:disabled)').length };
+        host.querySelector('.dc-lnote button').click();
+        file.decisions[1] = decision('D-02', 'q2', { conflict: 'it is linked from two features', writable: false });
+        await L.refresh();
+        const conflict = { text: host.querySelector('.dc-lcard').textContent, enabled: host.querySelectorAll('.dc-lopt:not(:disabled)').length, who: L.inspector(key).map((el) => el.textContent).join(' ') };
+        document.querySelector('output').textContent = JSON.stringify({ targets: linkedTargets(record), outline, afterEdit, sent, saved, first, record2, opened, conflict });
+      </script>`,
+  });
+  const { stdout } = await promisify(execFile)(browser, [
+    '--headless', '--dump-dom', '--allow-file-access-from-files', '--disable-gpu',
+    '--disable-background-networking', '--no-first-run', '--virtual-time-budget=1500',
+    `--user-data-dir=${path.join(dir, 'browser')}`, pathToFileURL(path.join(dir, 'page.html')).href,
+  ], { timeout: 30_000 });
+  const raw = stdout.match(/<output>([^<]*)<\/output>/)?.[1].replaceAll('&quot;', '"').replaceAll('&amp;', '&');
+  const result = JSON.parse(raw);
+  assert.equal(result.error, undefined);
+  assert.deepEqual(result.targets, [{ repo: 'app', item: 'SS-040' }], 'the item link and the decision link name one item, read once');
+  assert.match(result.outline, /SS-040 Coach charts/);
+  assert.match(result.outline, /D-01 Weekly first\s*Open/);
+  assert.match(result.outline, /D-02 Weekly first\s*Answered in Playout/);
+
+  assert.match(result.afterEdit.text, /Changed outside Playout/);
+  assert.match(result.afterEdit.text, /Weekly or monthly, for coaches\?/, 'the file as it is now');
+  assert.match(result.afterEdit.text, /started on an older version of this file and is kept/);
+  assert.equal(result.afterEdit.saveDisabled, true, 'not sent over the newer file without the person saying so');
+  assert.equal(result.afterEdit.note, 'only coaches', 'the note is kept');
+
+  assert.deepEqual(result.sent[0], { p: 'habits', id: 'SS-040', d: 'D-01', body: { base: 'r2', choice: 'A', note: 'only coaches' }, repo: 'app' }, 'one answer, from the revision shown');
+  assert.match(result.saved, /Decided 2026-12-05: option A\. Note: only coaches/);
+  assert.doesNotMatch(result.saved, /Changed outside Playout/, 'Playout\'s own save is not an outside edit');
+
+  assert.match(result.first.text, /This changed\. Review the latest version\./, 'the refusal shows');
+  assert.match(result.first.text, /Decided 2026-12-05: option A/, 'with the answer that was saved first');
+  assert.match(result.first.text, /started on an older version of this file and is kept: option B, note: mine\./, 'the unsent answer stays readable');
+  assert.equal(result.first.on, 'A', 'the saved answer is highlighted, not the unsaved letter');
+  assert.equal(result.first.form, 0);
+  assert.match(result.first.who, /Decided in this file\./);
+  assert.doesNotMatch(result.first.who, /Saving here/);
+
+  assert.match(result.record2.text, /read-only view\. The answer is written in Playout, in “Show totals”/);
+  assert.equal(result.record2.enabled, 0);
+  assert.deepEqual(result.opened, [['totals', 'charts']]);
+  assert.match(result.conflict.text, /Conflict\. It is linked from two features/);
+  assert.match(result.conflict.who, /No one until the conflict is fixed\./);
+  assert.equal(result.conflict.enabled, 0, 'a conflict is shown read only');
+});
+
+test('a feature decision linked to a D-NN the file answers says so, opens it, and warns before a choice there', () => {
+  const read = (rel) => fs.readFileSync(new URL(`../../src/web/js/${rel}`, import.meta.url), 'utf8');
+  const decide = read('steps/decide.js');
+  assert.match(read('decide/canvas.js'), /h\('p\.dc-dwhy', decision\.why\),\n\s*env\.linkNote\?\.\(decision\),/, 'on the decision\'s own card');
+  const note = /function linkNote\(d\) \{([\s\S]*?)\n    \}/.exec(decide)?.[1] ?? '';
+  assert.match(note, /Linked to \$\{l\.item\} \$\{l\.decision\}/);
+  assert.match(note, /Choosing here too creates a conflict/);
+  assert.match(note, /openLinked\(linkKey\(l\)\)/);
+  const choose = /\n    async function choose\(([\s\S]*?)\n    \}\n/.exec(decide)?.[1] ?? '';
+  const own = /\n    async function saveOwn\(([\s\S]*?)\n    \}\n/.exec(decide)?.[1] ?? '';
+  for (const body of [choose, own]) {
+    assert.ok(body.indexOf('await confirmLinked(d)') > 0 && body.indexOf('await confirmLinked(d)') < body.indexOf('const before = record()'), 'asked before anything is written');
+  }
+  const confirm = /async function confirmLinked\(d\) \{([\s\S]*?)\n    \}/.exec(decide)?.[1] ?? '';
+  assert.match(confirm, /record\(\)\.choices\[d\.id\]\) return true/, 'once chosen, the conflict is shown already');
+  assert.match(confirm, /\{ label: 'Cancel' \}/);
+});

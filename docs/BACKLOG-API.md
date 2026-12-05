@@ -129,6 +129,8 @@ GET /api/projects/:p/backlog/:id[?repo=label]
 - `recommendation` is a letter, `none`, or null when the file has none. `recommendationWhy` is the reason written after it (`Recommendation: A. <why>`), or null when the line gives none.
 - A decided file has `answer.choice` (a letter, or `Other` for own words), `answer.own` (the person's own words exactly as stored, line breaks kept), `answer.decided` (`YYYY-MM-DD`) and `answer.note`.
 - Keep `revision`. An answer must send it back.
+- `authority` says who answers it (contract section 8): `backlog` (this file, through section 5 below) or `record` (a feature's decision in Playout; the file is a read-only view). `links` lists the feature decisions that link it: `{ feature, decision, title, authority }`. `writable` is true only when the file is Open, its authority is `backlog` and there is no `conflict`. `conflict` is a sentence when both copies could be written or the links disagree, else null. One exception: with authority `backlog`, a feature decision that has not chosen yet is not a conflict, even though Playout could still write it; it becomes one once the feature also chooses (contract section 14, PL-058 clarification). Show a conflict read only; never answer it.
+- The item has `customAnswers`: true when its backlog takes answers in a person's own words.
 
 ### The item's files
 
@@ -187,7 +189,8 @@ Nothing is written in every case below.
 | 400 | `no-custom-answers` | `Other` sent to a backlog without the custom answers declaration | Pick a letter |
 | 409 | `stale` | The decision file changed after you read it (another answer, an agent's edit) | `current` holds the newer decision (text, revision, options, answer). Keep the person's words (`draft`), show both, and send again only from `current.revision` after the person confirms |
 | 409 | `decided` | The decision was answered already, from the same revision | `current` shows the saved answer. The first valid answer stands. Changing it is a separate action |
-| 409 | `conflict` | The backlog is read only, the ID is listed twice, or the decision file is invalid | `error` says what to fix in the file |
+| 409 | `conflict` | The backlog is read only, the ID is listed twice, the decision file is invalid, or the decision's links conflict (`conflict` above) | `error` says what to fix in the file or the link |
+| 409 | `authority` | A feature answers this decision in Playout (`authority: "record"`) | Answer it in that feature's Decide step |
 | 404 | (none) | No such project, item or decision | |
 | 401 | (none) | No access key (section 1) | Join first |
 

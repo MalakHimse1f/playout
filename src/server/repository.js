@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import {
-  BacklogRefused, answerDecision, decisionNumber, declarationsOf, hasConflictMarkers, inlineQuestions, isLightItem, itemSections, itemSummary, missingForm, openDecisions, parseBacklog, parseDecision, patchStatus, statusRole,
+  BacklogRefused, answerDecision, decisionAuthority, decisionNumber, declarationsOf, hasConflictMarkers, inlineQuestions, isLightItem, itemSections, itemSummary, missingForm, openDecisions, parseBacklog, parseDecision, patchStatus, statusRole,
 } from '../core/backlog.js';
 import { PROJECT_GITATTRIBUTES, PROJECT_GITIGNORE, classifyProjectFile } from '../core/project-files.js';
 import { registerCliCommand, unregisterCliCommand } from './cli.js';
@@ -126,6 +126,30 @@ function linksOf(projectDir, label) {
   return links;
 }
 
+/** Feature decisions that link one of this item's D-NN files (section 7): Map of D-NN → [{ feature, decision, title, authority, chosen }]. */
+function decisionLinksOf(projectDir, label, id) {
+  const links = new Map();
+  for (const { id: feature } of listFeatures(projectDir)) {
+    let record;
+    try { record = readRecord(projectDir, feature); } catch { continue; /* an unreadable record is shown where it is */ }
+    for (const d of record.stage?.decisions?.decisions ?? []) {
+      const link = d?.link;
+      if (link?.repo !== label || link.item !== id || typeof link.decision !== 'string') continue;
+      links.set(link.decision, [...(links.get(link.decision) ?? []), { feature, decision: d.id, title: d.title ?? d.id, authority: link.authority ?? null, chosen: Boolean(record.choices?.[d.id]) }]);
+    }
+  }
+  return links;
+}
+
+/** The item's decisions, each with who answers it (section 8): { ...decision, authority, writable, conflict, links }. */
+function readLinkedDecisions(projectDir, folder, id) {
+  const links = decisionLinksOf(projectDir, folder.label, id);
+  return readDecisions(folder, id).map((d) => {
+    const linked = links.get(d.id) ?? [];
+    return { ...d, ...decisionAuthority(d, linked), links: linked.map(({ chosen, ...l }) => l) };
+  });
+}
+
 /** The backlog of a folder: { repo, revision, declarations, columns, rows, problems }, or { repo, missing: true }. */
 export function readBacklog(projectDir, repo) {
   const project = readProject(projectDir);
@@ -174,7 +198,9 @@ export function readItem(projectDir, repo, id) {
     description: section('Desired behavior', 'Intent', 'Source'), current: section('Current behavior'),
     experience: section('Desired user experience and UI'), done: section('Definition of done'), sections,
     files: itemFiles(itemDir(folder, id)),
-    decisions: readDecisions(folder, id),
+    // Whether the backlog takes answers in a person's own words (Choice Other with Own answer, section 3.1).
+    customAnswers: customAnswersOf(folder),
+    decisions: readLinkedDecisions(project.dir, folder, id),
     questions: readQuestions(folder, id),
     problems: [...row.problems, ...missingFiles(id, hasFolder, item)],
     readOnly: parsed.readOnly || Boolean(itemConflict(id, hasFolder, item)),
@@ -297,6 +323,10 @@ export function answerItemDecision(projectDir, repo, id, d, { base, choice, own,
     const listed = readDecisions(folder, id).find((x) => x.name === `${d}.md`);
     if (!listed) fail(404, `${id} has no decision ${d}.`);
     if (listed.outcome === 'invalid') fail(409, `${d} cannot be answered until it is fixed: ${listed.problems.join('; ')}.`, { reason: 'conflict', current: { text: listed.text, revision: listed.revision } });
+    // One authority per decision (section 8): a file Playout answers, or one two copies can write, is not answered here.
+    const who = decisionAuthority(listed, decisionLinksOf(project.dir, folder.label, id).get(d) ?? []);
+    if (who.conflict) fail(409, `${d} cannot be answered until the conflict is fixed: ${who.conflict}.`, { reason: 'conflict', draft });
+    if (who.authority === 'record') fail(409, `${d} is answered in Playout, not in its file. Answer it in the feature's Decide step.`, { reason: 'authority', draft });
     const now = readRevised(file);
     if (now.revision !== base) fail(409, STALE_MESSAGE, { reason: 'stale', current: { text: now.text, revision: now.revision, ...parseDecision(now.text, `${d}.md`, parsed.declarations) }, draft });
     let next;

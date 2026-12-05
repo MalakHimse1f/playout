@@ -101,6 +101,10 @@ export const api = {
   project: (p) => get(P(p)),
   /** A code folder's BACKLOG.md as the server reads it: rows, decisions, problems, revision. `repo` is a folder label. */
   backlog: (p, repo) => get(`${P(p)}/backlog${repo ? `?repo=${enc(repo)}` : ''}`),
+  /** One backlog item in full, its decisions each with text, revision and who answers it (docs/BACKLOG-API.md section 4). */
+  backlogItem: (p, id, repo) => get(`${P(p)}/backlog/${enc(id)}${repo ? `?repo=${enc(repo)}` : ''}`),
+  /** Answers a D-NN file from the revision it was read at: { base, choice, own?, note? }. A 409 carries `current` and `draft`. */
+  answerItemDecision: (p, id, d, body, repo) => post(`${P(p)}/backlog/${enc(id)}/decisions/${enc(d)}${repo ? `?repo=${enc(repo)}` : ''}`, body),
   outcomes: (p) => get(`${P(p)}/outcomes`),
   sizing: (p) => get(`${P(p)}/sizing`),
   projectKits: (p) => get(`${P(p)}/kits`),

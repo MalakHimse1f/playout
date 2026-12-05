@@ -1297,3 +1297,47 @@ test('a record whose answer to one decision is malformed is a conflict, read onl
   write(dir, { '.playout/features/charts/record.json': { ...record, choices: {}, own: { chart: { by: 'Lane' } } } });
   assert.throws(() => readRecord(dir, 'charts'), (e) => e.status === 409 && /"own" has an entry for "chart"/.test(e.message));
 });
+
+test('a decision-level link says who answers a D-NN: the file answers for "backlog", Playout for "record", and two writable copies are a conflict (PL-058)', (t) => {
+  const dir = repo(t);
+  const label = readProject(dir).folders[0].label;
+  const at = new Date().toISOString();
+  const feature = (id, decisions, choices = {}) => write(dir, { [`.playout/features/${id}/record.json`]: { v: 1, id, title: id, created: at, updated: at, brief: { text: 'x', size: 'feature' }, stage: { decisions: { decisions, settled: [] } }, facts: {}, choices, comments: [], runs: [] } });
+  const link = (decision, authority) => ({ repo: label, item: 'SS-040', decision, ...(authority ? { authority } : {}) });
+  feature('charts', [
+    { id: 'weekly', title: 'Weekly first', link: link('D-01', 'backlog') },
+    { id: 'totals', title: 'Show totals', link: link('D-02', 'record') },
+  ]);
+  const shown = () => Object.fromEntries(readItem(dir, undefined, 'SS-040').decisions.map((d) => [d.id, d]));
+  let ds = shown();
+  assert.deepEqual([ds['D-01'].authority, ds['D-01'].writable, ds['D-01'].conflict], ['backlog', true, null]);
+  assert.deepEqual(ds['D-01'].links, [{ feature: 'charts', decision: 'weekly', title: 'Weekly first', authority: 'backlog' }]);
+  assert.equal(ds['D-02'].authority, 'record');
+  assert.equal(ds['D-02'].writable, false);
+  assert.match(ds['D-02'].conflict, /not marked "Authority: record", so both copies can be written/);
+  const before = read(dir, 'work/SS-040/decisions/D-02.md');
+  assert.throws(() => answerItemDecision(dir, undefined, 'SS-040', 'D-02', { base: ds['D-02'].revision, choice: 'A' }), (e) => e.status === 409 && e.fields.reason === 'conflict' && e.fields.draft.choice === 'A');
+  assert.equal(read(dir, 'work/SS-040/decisions/D-02.md'), before, 'nothing written');
+
+  // Marked as the generated view: Playout answers it, the file is read only, no conflict.
+  write(dir, { 'work/SS-040/decisions/D-02.md': before.replace('Status: Open\n', 'Status: Open\nAuthority: record\n') });
+  ds = shown();
+  assert.deepEqual([ds['D-02'].authority, ds['D-02'].writable, ds['D-02'].conflict], ['record', false, null]);
+  assert.throws(() => answerItemDecision(dir, undefined, 'SS-040', 'D-02', { base: ds['D-02'].revision, choice: 'A' }), (e) => e.status === 409 && e.fields.reason === 'authority');
+
+  // The feature chose in its own copy of a question the file answers: both copies written.
+  feature('charts', [{ id: 'weekly', title: 'Weekly first', link: link('D-01', 'backlog') }], { weekly: { option: 'a', by: 'Lane', at } });
+  ds = shown();
+  assert.match(ds['D-01'].conflict, /has its own choice too/);
+  assert.equal(ds['D-01'].writable, false);
+  assert.throws(() => answerItemDecision(dir, undefined, 'SS-040', 'D-01', { base: ds['D-01'].revision, choice: 'A' }), (e) => e.status === 409 && e.fields.reason === 'conflict');
+
+  // An authority Playout does not know is never guessed.
+  feature('charts', [{ id: 'weekly', title: 'Weekly first', link: link('D-01', 'mine') }]);
+  assert.match(shown()['D-01'].conflict, /authority "mine", which must be "backlog" or "record"/);
+  // No decision-level link: the file answers, as a question born in the item.
+  feature('charts', []);
+  ds = shown();
+  assert.deepEqual([ds['D-01'].authority, ds['D-01'].writable, ds['D-01'].conflict, ds['D-01'].links], ['backlog', true, null, []]);
+  assert.equal(answerItemDecision(dir, undefined, 'SS-040', 'D-01', { base: ds['D-01'].revision, choice: 'B', date: '2026-12-05' }).decision.answer.choice, 'B');
+});

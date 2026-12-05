@@ -28,6 +28,7 @@ import { createSpecTree } from '../decide/spectree.js';
 import { askHere, setAskSubject } from '../ask.js';
 import { givenOf, givenRuns } from '../decide/given-model.js';
 import { givenCanvas, givenThreads } from '../decide/given.js';
+import { createLinked } from '../decide/linked.js';
 
 const STAGES = ['facts', 'decisions'];
 const running = (state, stages = STAGES) => state?.job?.state === 'running' && stages.includes(state.job.stage);
@@ -57,7 +58,7 @@ export default {
     const { left, center, right, state, actions, frame } = ctx;
 
     // ---------- what the person is looking at ----------
-    const ui = { view: 'auto', factId: null, picks: {}, decisionId: null, givenId: null, sel: null, thread: null, line: null, ownEdit: null };
+    const ui = { view: 'auto', factId: null, picks: {}, decisionId: null, givenId: null, sel: null, thread: null, line: null, ownEdit: null, linked: null };
     let settling = null;      // { skip() } while a choice settles in
     let refusedPick = null;   // { did, oid, text }: a choice the server refused, shown with its decision until chosen again or dismissed
     let canvasKey = '';
@@ -88,7 +89,7 @@ export default {
       openFact, openDecision, openGiven, pickAnswer, factPrimary, askFact, deferFact, confirmAssumedFact, continueFromFacts, openThread, openLine, selectOption, choose, commitOption, commentOn,
       editOwn, saveOwn, closeOwn, nudgeOwn, estimating,
       me: () => S().me?.name ?? null,
-      openNote,
+      openNote, linkNote,
       pinning: () => pins.on,
       drafting: (id) => draftingOn(frame, record(), id),
       repriceLine: (line, cost) => repriceDialog(actions, { id: line.id, title: line.text }, null, cost, settings().unit ?? 'days'),
@@ -99,7 +100,16 @@ export default {
     const outline = h('div.pane-b.dc-outline');
     const foot = h('div.pane-f.dc-lfoot');
     const tree = createSpecTree({ host: outline, openFact, openDecision, openGiven, openSettled });
-    left.append(h('div.pane-h', h('h2', 'Spec'), h('p', 'Builds as you choose')), outline, tree.count, foot);
+    // A linked backlog item's questions (docs/REPOSITORY-FORMAT.md section 8): shown by link, answered in their files.
+    const linkedHost = h('div.dc-linked-host');
+    const linked = createLinked({
+      projectId: () => S().project?.id, record, paint: () => paint(true),
+      openDecision: (id, feature) => (feature === S().feature?.id && decisionById(id) ? openDecision(id) : toast(`That answer is in the feature ${feature}.`, { quiet: true })),
+    });
+    left.append(h('div.pane-h', h('h2', 'Spec'), h('p', 'Builds as you choose')), outline, tree.count, linkedHost, foot);
+    const onBacklog = () => linked.refresh();
+    addEventListener('playout:backlog', onBacklog);
+    frame.onCleanup(() => removeEventListener('playout:backlog', onBacklog));
 
     const wrap = h('div.dc-wrap');
     const canvas = h('div.canvas.dc-cv', wrap);
@@ -133,6 +143,7 @@ export default {
     function mode() {
       const v = view();
       if (!v) return 'loading';
+      if (ui.view === 'linked' && linked.get(ui.linked)) return 'linked';
       if (!v.has.facts) return running(S(), ['facts']) ? 'running' : 'nofacts';
       if (ui.view === 'facts' || !factsDone()) return 'facts';
       if (!v.has.decisions) return running(S(), ['decisions']) ? 'running' : 'nodecisions';
@@ -149,6 +160,7 @@ export default {
       if (disposed) return;
       const m = mode();
       if (m === 'loading') return;
+      linked.follow();
       paintOutline(m);
       paintFoot();
       paintDock(m);
@@ -186,6 +198,7 @@ export default {
         return;
       }
       wrap.dataset.m = m;
+      if (m === 'linked') { clear(wrap, linked.card(ui.linked)); return; }
       if (m === 'decision') {
         const d = decisionById(ui.decisionId);
         current = decisionCanvas(env, d, { canvas, height: frameHeight(), avail: canvas.clientWidth, onPlayback: (on) => { skipButton.hidden = !on; } });
@@ -319,7 +332,30 @@ export default {
         factId: m === 'facts' ? currentFact(env)?.id : null,
         decisionId: ui.decisionId, givenId: m === 'given' ? ui.givenId : null, sel: settling ? settling.pick : ui.sel, // while a choice settles, the pick stays tried on until it is stored
       });
+      clear(linkedHost, linked.outline(m === 'linked' ? ui.linked : null, openLinked));
     }
+    // A feature decision linked to a D-NN file the file answers (authority "backlog"): it says so, and choosing here
+    // too is allowed (later steps need an option) only after a warning, since it writes a second copy: a conflict.
+    const backlogLink = (d) => (d?.link?.authority === 'backlog' && typeof d.link.item === 'string' && typeof d.link.decision === 'string' ? d.link : null);
+    const linkKey = (l) => `${l.repo}|${l.item}|${l.decision}`;
+    function linkNote(d) {
+      const l = backlogLink(d);
+      if (!l) return null;
+      const file = linked.get(linkKey(l))?.d;
+      return h('p.dc-prop.dc-linkp', icon('rules'),
+        h('span', h('b', `Linked to ${l.item} ${l.decision}. `), file?.conflict ? `Conflict: ${file.conflict}.` : 'It is answered there, in its decision file. Choosing here too creates a conflict.'),
+        h('button.btn.sm', { type: 'button', onclick: () => openLinked(linkKey(l)) }, `Open ${l.item} ${l.decision}`));
+    }
+    async function confirmLinked(d) {
+      const l = backlogLink(d);
+      if (!l || record().choices[d.id]) return true;
+      return Boolean(await dialog({
+        title: 'Answer it in the decision file?',
+        sub: `“${d.title}” is linked to ${l.item} ${l.decision}, which is answered in its file. Choosing here too writes a second copy, and Playout shows both as a conflict until one is removed.`,
+        actions: [{ label: `Open ${l.item} ${l.decision}`, on: () => { openLinked(linkKey(l)); return false; } }, { label: 'Cancel' }, { label: 'Choose here anyway', primary: true, on: () => true }],
+      }));
+    }
+    function openLinked(key) { current?.player.stop(); ui.view = 'linked'; ui.linked = key; ui.thread = null; paint(true); }
     function openSettled() { ui.view = 'settled'; ui.line = null; ui.thread = null; paint(); }
 
     let lastTotal = null;
@@ -373,7 +409,7 @@ export default {
       const selected = m === 'decision' ? current?.entries.find((entry) => entry.key === ui.sel) : null;
       frame.preview?.(selected && !selected.thread ? { decision: ui.decisionId, option: ui.sel } : null);
       const s = S();
-      const key = [m, ui.factId, ui.decisionId, ui.sel, ui.thread, ui.line, ui.givenId].join('|');
+      const key = [m, ui.factId, ui.decisionId, ui.sel, ui.thread, ui.line, ui.givenId, ui.linked].join('|');
       const same = key === rightKey;
       right.classList.toggle('quiet', same);
       rightKey = key;
@@ -396,6 +432,8 @@ export default {
         const d = decisionById(ui.decisionId);
         const o = d?.options.find((x) => x.id === ui.sel);
         clear(right, refusedNote(d), selected?.thread ? draftInspector(d, selected) : o ? optionInspector(d, o) : ui.sel === R.OWN && d ? ownInvite(d) : decisionInspector(d));
+      } else if (m === 'linked') {
+        clear(right, linked.inspector(ui.linked));
       } else if (m === 'given') {
         clear(right, givenInspector(givenOf(view(), ui.givenId)));
       } else if (m === 'settled') {
@@ -901,6 +939,7 @@ export default {
       const m = chooseMode(env, d);
       if (m.kind === 'locked') { toast(m.why, { quiet: true }); return; }
       if (m.kind === 'propose') { current?.player.play(oid); await propose(d, o); return; }
+      if (!(await confirmLinked(d))) return;
       const before = record();
       let skip;
       const skipped = new Promise((r) => { skip = r; });
@@ -1063,6 +1102,7 @@ export default {
       const how = chooseMode(env, d);
       if (how.kind === 'locked') { toast(how.why, { quiet: true }); return; }
       if (how.kind === 'propose') { await proposeOwn(d, text); return; }
+      if (!(await confirmLinked(d))) return;
       const before = record();
       const entry = R.ownEntry(before, did);
       let skip;

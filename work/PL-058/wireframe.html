@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PL-058 Decide answers a backlog item's decision files wireframe</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { padding: 1rem; margin: 0; background: #fff; color: #222; font: 1rem/1.4 system-ui, sans-serif; }
+    main { max-width: 68rem; margin-inline: auto; }
+    h1 { font-size: 1.25rem; }
+    h2, h3 { margin: 0; font-size: 1rem; }
+    .frames { display: grid; gap: 1.5rem; }
+    .screen { margin-top: .5rem; display: grid; grid-template-columns: 14rem minmax(0, 1fr) 12rem; gap: .5rem; border: 1px solid #555; padding: .5rem; }
+    .col { display: grid; gap: .5rem; align-content: start; }
+    .region { min-height: 2.75rem; padding: .5rem; border: 1px solid #777; background: #eee; overflow-wrap: anywhere; }
+    .on { border-width: 2px; border-color: #222; }
+    .bad { border-width: 2px; border-color: #222; background: #ddd; }
+    .field { min-height: 2.75rem; padding: .5rem; border: 1px solid #777; background: #fff; }
+    .muted { color: #555; }
+    p { margin: .25rem 0 0; }
+    @media (max-width: 48rem) { .screen { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>PL-058 Decide answers a backlog item's decision files</h1>
+    <p class="muted">Desktop Decide: spec on the left, canvas in the middle, inspector on the right. Grayscale, no styling decisions.</p>
+    <div class="frames">
+      <section>
+        <h2>An Open decision file, answered by revision</h2>
+        <div class="screen">
+          <div class="col">
+            <div class="region"><h3>Spec</h3><p>Given, When, Then as today</p></div>
+            <div class="region">
+              <h3>Backlog questions</h3>
+              <p>SS-040 Coach charts</p>
+              <p class="on">○ D-01 Weekly first  Open</p>
+              <p>● D-02 Show totals  Decided</p>
+              <p>◌ D-03 Units  Answered in Playout</p>
+              <p>▨ D-04 Colors  Conflict</p>
+            </div>
+          </div>
+          <div class="col">
+            <div class="region">
+              <p class="muted">SS-040 · D-01 · Open</p>
+              <h3>Weekly first</h3>
+              <p>Weekly or monthly?</p>
+            </div>
+            <div class="region on"><p>A  Weekly  [recommended]</p></div>
+            <div class="region"><p>B  Monthly</p></div>
+            <div class="field"><p>Note (optional)</p></div>
+            <div class="region"><p>[Save answer]  Writes work/SS-040/decisions/D-01.md from revision 3f9a1c2.</p></div>
+          </div>
+          <div class="col">
+            <div class="region"><h3>Backlog decision</h3><p>Lives in the file only. Same API as the phone.</p></div>
+            <div class="region"><p>File app/work/SS-040/decisions/D-01.md</p><p>Revision 3f9a1c2</p></div>
+            <div class="region"><p>Who answers it: this file</p></div>
+          </div>
+        </div>
+      </section>
+      <section>
+        <h2>Changed outside Playout while an answer is being written</h2>
+        <div class="screen">
+          <div class="col"><div class="region"><p class="on">○ D-01 Weekly first  Open</p></div></div>
+          <div class="col">
+            <div class="region"><p>Changed outside Playout just now. This is the file as it is now.</p></div>
+            <div class="region"><p>Your answer was started on an older version of this file and is kept. [Answer from this version] [Drop my answer]</p></div>
+            <div class="region"><p>Weekly or monthly, for coaches?</p></div>
+            <div class="region on"><p>A  Weekly  (kept)</p></div>
+            <div class="field"><p>only coaches (kept)</p></div>
+            <div class="region muted"><p>[Save answer] waits</p></div>
+          </div>
+          <div class="col"><div class="region"><p>Revision 8b20e4d</p></div></div>
+        </div>
+      </section>
+      <section>
+        <h2>Read-only view, and a conflict</h2>
+        <div class="screen">
+          <div class="col"><div class="region"><p class="on">◌ D-03 Units  Answered in Playout</p><p>▨ D-04 Colors  Conflict</p></div></div>
+          <div class="col">
+            <div class="region"><p>This file is a read-only view. The answer is written in Playout, in "Units". [Open it]</p></div>
+            <div class="region muted"><p>A  Metric   B  Imperial  (not choosable)</p></div>
+            <div class="region bad"><p>Conflict. "Colors" in the feature charts answers it in Playout, but the file is not marked "Authority: record", so both copies can be written. Playout does not answer it until the file or the link is fixed.</p></div>
+          </div>
+          <div class="col"><div class="region"><p>Who answers it: Playout, in the feature's own decision</p><p>Linked from "Units" in charts, authority record</p></div></div>
+        </div>
+      </section>
+      <section>
+        <h2>The feature's own decision, linked to a file that answers it</h2>
+        <div class="screen">
+          <div class="col"><div class="region"><p>Spec, decision "What does sharing send?" selected</p></div></div>
+          <div class="col">
+            <div class="region"><p class="muted">Decision 3 of 3</p><h3>What does sharing send?</h3><p>Why it is the team's</p></div>
+            <div class="region on"><p>Linked to TN-001 D-03. It is answered there, in its decision file. Choosing here too creates a conflict. [Open TN-001 D-03]</p></div>
+            <div class="region"><p>Options as today. Choosing one first asks: [Open TN-001 D-03] [Cancel] [Choose here anyway]</p></div>
+          </div>
+          <div class="col"><div class="region"><p>Inspector as today</p></div></div>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

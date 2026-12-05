@@ -67,6 +67,7 @@ export function decisionCanvas(env, decision, { canvas, height = 360, avail = 0,
       h('button.btn.sm.dc-own-go', { type: 'button', disabled: !onPath || mode.kind === 'locked', onclick: () => env.editOwn(decision.id) },
         icon('plus'), R.ownEntry(record, decision.id) ? 'Edit your own answer' : 'Write your own')),
     h('p.dc-dwhy', decision.why),
+    env.linkNote?.(decision),
     proposed ? h('p.dc-prop', h('i.num', String(proposedIdx + 1)), h('span', h('b', `The research proposes “${proposed.name}”. `), decision.reason)) : null,
     !onPath ? h('p.dc-prop', h('span', 'An earlier answer took this decision off the path. It comes back if that answer changes.')) : null,
     mode.kind === 'propose' && onPath ? h('p.dc-prop.dc-lock', icon('rules'), h('span', `${mode.why} A pick here goes in as a version on its comment, for both seats to back.`)) : null);
