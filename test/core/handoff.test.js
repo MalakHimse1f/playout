@@ -4,6 +4,7 @@ import test from 'node:test';
 
 import * as R from '../../src/core/record.js';
 import { itemState, renderHandoff, renderScenarioHandoff } from '../../src/core/handoff.js';
+import { renderOrder } from '../../src/core/render.js';
 import { orderUpdates, parseUpdate, takeUpdate, undoUpdate, updateIsFor } from '../../src/core/updates.js';
 
 const load = (name) => JSON.parse(readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url)));
@@ -138,4 +139,30 @@ test('the copied text points at the files, or carries the order when there are n
   assert.match(check, /It needs no build work\. Someone checks it when the slice is released\./);
   assert.ok(check.includes(`Given ${first.given}`));
   assert.throws(() => renderScenarioHandoff(record, first.id, { later: true }), /no scenario/);
+});
+
+test('a settled question travels with its order: in the exported order and the copied text, on that order only', () => {
+  const sam = { by: 'Sam', seat: 'engineering', at: '2026-12-05T12:00:00Z' };
+  const asked = takeUpdate(released(), update(released(), { status: 'question', why: 'Should a week start on Monday?' }, 'q.md', 'frequency'), { who: outside });
+  let record = R.reply(asked.record, asked.entry.comment, 'Yes, Monday, as in the rest of the app.', lane).record;
+  record = R.back(record, asked.entry.comment, 'keep', lane).record;
+  record = R.back(record, asked.entry.comment, 'keep', sam).record;
+  record = R.settle(record, asked.entry.comment, lane, {}).record;
+  assert.equal(record.orders.frequency.state, 'ready', 'settling releases the order');
+
+  const answer = 'Asked "Should a week start on Monday?" Lane answered "Yes, Monday, as in the rest of the app." Lane and Sam settled it and kept the choice as it is.';
+  const order = renderOrder(record, {}, 'frequency');
+  assert.ok(order.includes(`## Answered\n\n- ${answer}`), 'the exported order carries it');
+  assert.ok(renderOrder(record, {}, 'frequency', { forAgent: true }).includes(answer), 'and so does the order a Playout builder is given');
+  const state = itemState(record, 'frequency');
+  assert.equal(state.state, 'ready');
+  assert.ok(state.lines.includes(`A question on it is settled. Build to the answer: ${answer}`));
+  const where = { order: '/tmp/p/out/orders/frequency.md', wires: '/tmp/p/out/wires/', updates: '`/tmp/p/.playout/updates/`' };
+  assert.ok(renderHandoff(record, {}, 'frequency', { state, where }).includes(answer), 'the copied text carries it even when the order is a file');
+
+  for (const other of ['check-in', 'missed-day']) {
+    assert.doesNotMatch(renderOrder(record, {}, other), /## Answered|Monday, as in/, `${other} does not get it`);
+    assert.ok(!itemState(record, other).lines.some((l) => l.includes('settled')));
+  }
+  assert.doesNotMatch(order, /—/);
 });

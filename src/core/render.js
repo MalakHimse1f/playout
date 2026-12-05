@@ -844,6 +844,7 @@ export function renderOrder(record, project = {}, orderId, opts = {}) {
     ...(view?.standIn ? [`Keep it simple: ${view.fullName} comes later.`, ''] : []),
     ...section('Changed since you last saw it', bullets(changed)),
     ...section('Still open', bullets(open)),
+    ...section('Answered', bullets(orderAnswers(record, order.id))),
     ...section('Goal', [order.goal]),
     ...section('Given, When, Then', criteria),
     ...section('Note with the choice', view?.note ? [view.note] : []),
@@ -871,6 +872,19 @@ export function renderOrder(record, project = {}, orderId, opts = {}) {
 export function orderChanges(record, orderId) {
   const ids = record.orders?.[orderId]?.changes ?? [];
   return (record.corrections ?? []).filter((x) => ids.includes(x.id)).map(changeWords);
+}
+
+/** The questions asked on this order that product and engineering settled, in plain words, oldest first. */
+export function orderAnswers(record, orderId) {
+  const said = (line) => `"${oneLine(line).replace(/([^.!?])$/, '$1.')}"`;
+  return (record.comments ?? []).filter((c) => c.on.kind === 'order' && c.on.ref === orderId && c.kind === 'question' && c.state === 'settled')
+    .map((c) => {
+      const replies = (c.replies ?? []).map((r) => `${r.author} answered ${said(r.text)}`);
+      const by = [...new Set(Object.values(c.backedBy ?? {}).filter(Boolean))].join(' and ') || 'Product and engineering';
+      const version = (c.versions ?? []).find((v) => v.id === c.outcome);
+      const outcome = version ? `settled it with "${oneLine(version.name)}".` : 'settled it and kept the choice as it is.';
+      return [`Asked ${said(c.text)}`, ...replies, `${by} ${outcome}`].join(' ');
+    });
 }
 
 /** One correction in plain words: what the line said, what it says now, and why. */
