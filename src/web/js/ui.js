@@ -364,9 +364,23 @@ export function toast(message, { quiet = false, action, ms = 3200 } = {}) {
   for (const old of [...toastBox.children]) old.remove();
   const t = h(`div.toast${quiet ? '.quiet' : ''}`, h('span', message), action ? h('button', { type: 'button', onclick: () => { action.on(); out(); } }, action.label) : null);
   toastBox.append(t);
-  const out = () => { t.classList.add('out'); setTimeout(() => t.remove(), 400); };
+  clearActions(toastBox);
+  const out =() => { t.classList.add('out'); setTimeout(() => t.remove(), 400); };
   setTimeout(out, action ? ms + 2000 : ms);
   return t;
+}
+
+/**
+ * A toast never sits on a step's bottom actions: where its place in the CSS would cover them (a narrow screen puts the
+ * panel's buttons at the foot of the screen), it rises to just above the highest one it would cover.
+ * ponytail: measured once when the toast shows; a pane that grows while it is up is not followed.
+ */
+function clearActions(box) {
+  box.style.bottom = '';
+  const at = box.getBoundingClientRect();
+  const covered = [...document.querySelectorAll('.sec-act, .bl-picks:not([hidden])')].map((el) => el.getBoundingClientRect())
+    .filter((r) => r.width && r.left < at.right && r.right > at.left && r.top < at.bottom && r.bottom > at.top);
+  if (covered.length) box.style.bottom = `${innerHeight - Math.min(...covered.map((r) => r.top)) + 8}px`;
 }
 
 // ---------- keyboard shortcuts ----------
