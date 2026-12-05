@@ -31,7 +31,6 @@ Open work on the Playout web app.
 | [PL-052](work/PL-052/) | Decide on a phone | UI refactor | Open |
 | [PL-053](work/PL-053/) | Layout on a phone | UI refactor | Open |
 | [PL-055](work/PL-055/) | Use Playout from an iPhone at home, away and offline | Enhancement | Open |
-| [PL-118](work/PL-118/) | Other-platform wording still reaches web-only features | Bug | In progress |
 | [PL-119](work/PL-119/) | Phone toasts and notes are half-width and can stack off screen | Bug | In progress |
 | [PL-120](work/PL-120/) | Pin bubbles can run off the canvas or under headings | Bug | Open |
 | [PL-121](work/PL-121/) | Backlog sheet footer buttons are small and wrap on a phone | Bug | Open |
@@ -85,3 +84,4 @@ Open work on the Playout web app.
 | [PL-170](work/PL-170/) | A single decisions run can redo Ground while facts wait for people | Bug | Open |
 | [PL-171](work/PL-171/) | The Platforms answer can't be changed from its card | Bug | Open |
 | [PL-172](work/PL-172/) | Decisions added later can't be linked to backlog questions | Bug | Open |
+| [PL-173](work/PL-173/) | Some iOS wording still reaches web-only features | Bug | Open |
