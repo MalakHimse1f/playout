@@ -87,3 +87,17 @@
 .cx-bl-list input { margin-top: 3px; flex: none; }
 .cx-bl-t { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .cx-bl-t small { color: var(--t2); font-size: var(--fs-s); }
+/* Saved to (PL-215): the folder the backlog goes in, above the items. */
+.cx-bl-where { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; padding: 10px 12px; border: 1px solid var(--hair); border-radius: var(--r-m); background: var(--f1); }
+.cx-bl-saved { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.cx-bl-saved svg { width: 16px; height: 16px; flex: none; color: var(--t2); }
+.cx-bl-label { flex: none; color: var(--t2); font-size: var(--fs-s); }
+.cx-bl-path { flex: 1; min-width: 0; font: 400 12px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cx-bl-change { flex: none; }
+.cx-bl-edit { display: flex; gap: 6px; align-items: center; }
+.cx-bl-edit .in { flex: 1; min-width: 0; }
+.cx-bl-note { margin: 0; color: var(--t2); font-size: var(--fs-s); }
+.cx-bl-ask { display: flex; flex-direction: column; gap: 8px; padding-top: 8px; border-top: 1px solid var(--hair); }
+.cx-bl-ask p { margin: 0; font-size: var(--fs-s); overflow-wrap: anywhere; }
+.cx-bl-ask-b { display: flex; gap: 6px; }
+.cx-bl-edit[hidden], .cx-bl-ask[hidden], .cx-bl-change[hidden] { display: none; }
