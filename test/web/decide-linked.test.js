@@ -250,6 +250,16 @@ test('a backlog refresh keeps the note being typed, and an older read never repl
         field = host.querySelector('.dc-lnote-field');
         out.typing = { focused: document.activeElement === field, value: field.value, caret: [field.selectionStart, field.selectionEnd], outline: host.querySelector('.dc-linked').textContent };
 
+        // A word being composed (an input method): the repaint waits for compositionend, then lands.
+        field.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+        file.decisions[1] = decision('D-02', 'q2b', { title: 'Totals while composing' });
+        await L.refresh();
+        out.composing = { same: host.querySelector('.dc-lnote-field') === field, outline: host.querySelector('.dc-linked').textContent };
+        field.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 300));
+        field = host.querySelector('.dc-lnote-field');
+        out.composed = { focused: document.activeElement === field, value: field.value, outline: host.querySelector('.dc-linked').textContent };
+
         // Two reads in flight: the newer answers first, the older last. The newer stays.
         hold = true;
         const older = L.refresh();
@@ -288,6 +298,11 @@ test('a backlog refresh keeps the note being typed, and an older read never repl
   assert.equal(result.typing.focused, true, 'the note keeps focus');
   assert.equal(result.typing.value, 'only coaches', 'and its words');
   assert.deepEqual(result.typing.caret, [4, 4], 'and its caret');
+  assert.equal(result.composing.same, true, 'no repaint while a word is composed');
+  assert.doesNotMatch(result.composing.outline, /Totals while composing/);
+  assert.match(result.composed.outline, /Totals while composing/, 'it lands when the word is finished');
+  assert.equal(result.composed.focused, true);
+  assert.equal(result.composed.value, 'only coaches');
   assert.match(result.order.outline, /Totals by month/, 'the newer read stays');
   assert.doesNotMatch(result.order.card, /Changed outside Playout/, 'an older read is not an outside edit');
   assert.match(result.save, /Decided 2026-12-05: option A\. Note: only coaches/, 'the saved answer stays');

@@ -4,7 +4,7 @@
 // The server says who answers each file (`authority`, `writable`, `conflict`); this file only draws and sends.
 
 import { api } from '../api.js';
-import { keepPlace } from '../live.js';
+import { keepPlace, whenCalm } from '../live.js';
 import { h, relTime } from '../ui.js';
 import { pathWarning } from '../path-warn.js';
 
@@ -68,8 +68,9 @@ export function createLinked({ projectId, record, paint, openDecision, deps = { 
     }
     const shown = items.length || next.length;
     items = next;
-    // A backlog event can land mid-typing: the note or own answer keeps its focus, caret and words.
-    if (shown) keepPlace(paint);
+    // A backlog event can land mid-typing: the repaint waits out a word being composed, a press or a selection, and
+    // the note or own answer keeps its focus, caret and words.
+    if (shown) whenCalm('linked', () => keepPlace(paint));
   }
   /** Read again when the record's links changed since the last read. */
   const follow = () => { if (JSON.stringify(linkedTargets(record())) !== loaded) refresh(); };
