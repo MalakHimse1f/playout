@@ -12,7 +12,7 @@
 //   restorePlace()           after such a reload, scrolls back to where the person was
 //   markChanged(box, rows)   rows that are new or changed since the last paint land with the spring
 
-import { dialog, dropBelow, h, modKey, toast } from './ui.js';
+import { dialog, h, modKey, stack, toast } from './ui.js';
 
 // ---------- is the person in the middle of something ----------
 
@@ -186,7 +186,7 @@ function note(text, { kind = 'info', ms = 2600 } = {}) {
     noteKind = null;
     return;
   }
-  noteEl ??= document.body.appendChild(h('div.live-note', { attrs: { role: 'status', 'aria-live': 'polite' } }));
+  if (!noteEl) stack().append(noteEl = h('div.live-note', { attrs: { role: 'status', 'aria-live': 'polite' } }));
   const fresh = noteEl.hidden || noteEl.classList.contains('out') || noteEl.textContent !== text;
   noteEl.hidden = false;
   noteEl.classList.remove('out');
@@ -197,7 +197,6 @@ function note(text, { kind = 'info', ms = 2600 } = {}) {
     void noteEl.offsetWidth;
     noteEl.style.animation = '';
   }
-  dropBelow(noteEl, document.querySelector('.toasts:has(.toast:not(.out))'));
   noteKind = kind;
   if (ms) noteTimer = setTimeout(() => note(null), ms);
 }

@@ -360,12 +360,11 @@ function trapFocus(e, box) {
 let toastBox;
 /** A short message at the bottom. `quiet` is the white one used for refusals. `action` = { label, on }. */
 export function toast(message, { quiet = false, action, ms = 3200 } = {}) {
-  toastBox ??= document.body.appendChild(h('div.toasts', { attrs: { role: 'status', 'aria-live': 'polite' } }));
+  toastBox ??= stack().appendChild(h('div.toasts', { attrs: { role: 'status', 'aria-live': 'polite' } }));
   for (const old of [...toastBox.children]) old.remove();
   const t = h(`div.toast${quiet ? '.quiet' : ''}`, h('span', message), action ? h('button', { type: 'button', onclick: () => { action.on(); out(); } }, action.label) : null);
   toastBox.append(t);
   clearActions(toastBox);
-  dropBelow(toastBox, document.querySelector('.live-note:not([hidden]):not(.out)'));
   const out = () => { t.classList.add('out'); setTimeout(() => t.remove(), 400); };
   setTimeout(out, action ? ms + 2000 : ms);
   return t;
@@ -381,6 +380,7 @@ export function toast(message, { quiet = false, action, ms = 3200 } = {}) {
 function clearActions(box) {
   box.style.bottom = '';
   box.style.top = '';
+  if (getComputedStyle(stack()).display !== 'contents') return; // on a phone the stack keeps clear of them
   const at = box.getBoundingClientRect();
   const over = (r, a) => r.width && r.left < a.right && r.right > a.left && r.top < a.bottom && r.bottom > a.top;
   const covered = [...document.querySelectorAll('.sec-act, .bl-picks:not([hidden]), .sx-card, .ak.sheet:not(.out)')].map((el) => el.getBoundingClientRect())
@@ -394,18 +394,42 @@ function clearActions(box) {
 }
 
 /**
- * A toast and a live note never cover each other (PL-071): where both are placed at the top (Decide on a phone), the
- * one shown second drops to just below the other. Layout boxes, not transforms, so an entry animation does not count.
- * ponytail: measured once when `el` shows; it stays put when `over` later goes.
+ * Toasts and live notes share one stack (PL-119). On a wide screen each keeps its own place (the stack is display:
+ * contents); on a phone it is one column under the top bar, across the screen, the toast first so its action is never
+ * cut off. Its height stops above whatever sits at the foot of the step (the panel, its actions, an open Ask sheet), and
+ * is measured again when any of them changes size, a view or sheet comes or goes, or the window turns.
  */
-export function dropBelow(el, over) {
-  el.style.top = '';
-  if (!over) return;
-  const top = el.offsetTop;
-  const bottom = over.offsetTop + over.offsetHeight;
-  if (!over.offsetHeight || top >= bottom || top + el.offsetHeight <= over.offsetTop) return;
-  el.style.top = `${bottom + 6}px`;
-  el.style.bottom = 'auto';
+let stackEl;
+const BELOW = '.right, .sec-act, .bl-picks:not([hidden]), .sx-card, .ak';
+export function stack() {
+  if (stackEl) return stackEl;
+  stackEl = document.body.appendChild(h('div.toast-stack'));
+  const watch = new ResizeObserver(fitStack);
+  const seen = new WeakSet();
+  let queued = false;
+  const follow = () => {
+    queued = false;
+    for (const el of document.querySelectorAll(BELOW)) if (!seen.has(el)) { seen.add(el); watch.observe(el); }
+    fitStack();
+  };
+  new MutationObserver(() => { if (!queued) { queued = true; setTimeout(follow); } }).observe(document.body, { childList: true, subtree: true });
+  addEventListener('resize', fitStack);
+  follow();
+  return stackEl;
+}
+
+function fitStack() {
+  if (getComputedStyle(stackEl).display === 'contents') return;
+  const top = stackEl.getBoundingClientRect().top;
+  let floor = innerHeight;
+  for (const el of document.querySelectorAll(BELOW)) {
+    if (el.matches('.ak.out, .ak:not(.sheet)')) continue;
+    // The sheet slides up with a transform: where it comes to rest is the bottom of the screen less its height.
+    const r = el.matches('.ak') ? { top: innerHeight - el.offsetHeight, height: el.offsetHeight } : el.getBoundingClientRect();
+    if (r.height && r.top > top) floor = Math.min(floor, r.top);
+  }
+  // ponytail: never under 48px, one line of toast, so on a sheet near full height it sits over the sheet's header.
+  stackEl.style.maxHeight = `${Math.max(floor - 8 - top, 48)}px`;
 }
 
 // ---------- keyboard shortcuts ----------

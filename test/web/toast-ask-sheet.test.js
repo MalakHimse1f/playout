@@ -56,7 +56,9 @@ async function run(t, width, height = 780) {
         result.action = covered();
         const box = document.querySelector('.toasts').getBoundingClientRect();
         result.onScreen = box.top >= 0 && box.bottom <= innerHeight;
+        // A phone has no lift: the toast and live note stack sits under the top bar, its height stopped above the sheet.
         result.lifted = document.querySelector('.toasts').style.bottom !== '';
+        result.stacked = getComputedStyle(document.querySelector('.toast-stack')).display === 'flex';
         document.querySelector('output').textContent = JSON.stringify(result);
       </script>`,
   });
@@ -72,17 +74,17 @@ test('on a phone a toast, with or without an action, leaves the Ask sheet visibl
   const result = await run(t, 390);
   assert.equal(result.error, undefined);
   assert.ok(result.width < 700, `narrow window, got ${result.width}px`);
-  assert.deepEqual(result, { width: result.width, full: false, plain: [], action: [], onScreen: true, lifted: true });
+  assert.deepEqual(result, { width: result.width, full: false, plain: [], action: [], onScreen: true, lifted: false, stacked: true });
 });
 
 test('on a short phone screen with the sheet at full height the toast stays on screen and off the sheet\'s controls', { skip }, async (t) => {
   const result = await run(t, 390, 420);
   assert.equal(result.error, undefined);
-  assert.deepEqual(result, { width: result.width, full: true, plain: [], action: [], onScreen: true, lifted: true });
+  assert.deepEqual(result, { width: result.width, full: true, plain: [], action: [], onScreen: true, lifted: false, stacked: true });
 });
 
 test('on a wide screen the toast keeps its place at the bottom beside the Ask card', { skip }, async (t) => {
   const result = await run(t, 1200);
   assert.equal(result.error, undefined);
-  assert.deepEqual(result, { width: result.width, full: false, plain: [], action: [], onScreen: true, lifted: false });
+  assert.deepEqual(result, { width: result.width, full: false, plain: [], action: [], onScreen: true, lifted: false, stacked: false });
 });

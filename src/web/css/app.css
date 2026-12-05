@@ -294,7 +294,8 @@ button.pop-r:hover, .pop-r.hi { background: var(--f1); }
 .dlg-f .err { min-width: 0; margin-right: auto; overflow-wrap: anywhere; font-size: var(--fs-s); color: var(--ink); line-height: 1.35; }
 
 /* ---------- toasts ---------- */
-.toasts { position: fixed; z-index: var(--z-toast); left: 50%; bottom: 28px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; }
+.toast-stack { display: contents; }
+.toasts { position: fixed; z-index: var(--z-toast); left: 50%; bottom: 28px; translate: -50% 0; display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; }
 /* a floating comment dock sits at the bottom of the canvas: a toast rises above it rather than covering it */
 body:has(.dc-dock:not([hidden]):not(.in-bar)) .toasts { bottom: 76px; }
 .toast { max-width: min(560px, calc(100vw - 32px)); padding: 8px 13px; border-radius: var(--r-m); background: var(--ink); color: var(--paper); font-size: var(--fs-s); font-weight: 500; line-height: 1.4; animation: pin var(--spring-d) var(--spring) backwards; transition: opacity var(--fade), transform var(--fade), filter var(--fade); pointer-events: auto; display: flex; align-items: center; gap: 12px; }
@@ -304,9 +305,20 @@ body:has(.dc-dock:not([hidden]):not(.in-bar)) .toasts { bottom: 76px; }
 
 /* ---------- live: a change made elsewhere (live.js) ---------- */
 /* A short note under the top bar. It never takes a press: what it says needs no answer. */
-.live-note { position: fixed; z-index: var(--z-toast); top: calc(var(--top-h) + 10px); left: 50%; transform: translateX(-50%); max-width: min(520px, calc(100vw - 32px)); padding: 6px 12px; border: 1px solid var(--bd); border-radius: var(--r-l); background: var(--paper); color: var(--ink); box-shadow: var(--sh-pop); font-size: var(--fs-s); font-weight: 500; line-height: 1.35; text-align: center; overflow-wrap: anywhere; pointer-events: none; animation: live-in var(--spring-d) var(--spring) backwards; transition: opacity var(--fade), filter var(--fade); }
+.live-note { position: fixed; z-index: var(--z-toast); top: calc(var(--top-h) + 10px); left: 50%; translate: -50% 0; max-width: min(520px, calc(100vw - 32px)); padding: 6px 12px; border: 1px solid var(--bd); border-radius: var(--r-l); background: var(--paper); color: var(--ink); box-shadow: var(--sh-pop); font-size: var(--fs-s); font-weight: 500; line-height: 1.35; text-align: center; overflow-wrap: anywhere; pointer-events: none; animation: live-in var(--spring-d) var(--spring) backwards; transition: opacity var(--fade), filter var(--fade); }
 .live-note.out { opacity: 0; filter: blur(4px); }
-@keyframes live-in { from { opacity: 0; transform: translate(-50%, -8px) scale(.96); filter: blur(5px); } }
+@keyframes live-in { from { opacity: 0; transform: translateY(-8px) scale(.96); filter: blur(5px); } }
+/* On a phone toasts and live notes are one column under the top bar, across the screen inside its side margins, the
+   toast first so its action stays in reach (PL-119). ui.js stops its height above whatever sits at the foot of the step;
+   when room is short the note gives way and is cut off. */
+@media (max-width: 760px) {
+  .toast-stack { position: fixed; z-index: var(--z-toast); top: calc(var(--top-h) + 10px); inset-inline: var(--s4); display: flex; flex-direction: column; gap: 6px; overflow-y: auto; overscroll-behavior: contain; pointer-events: none; }
+  .toast-stack > * { position: static; translate: none; max-width: none; }
+  .toast-stack > :empty { display: none; }
+  .toast-stack > .toasts { order: -1; flex: none; align-items: stretch; }
+  .toast-stack > .live-note { min-height: 0; overflow: hidden; }
+  .toast { max-width: none; justify-content: space-between; }
+}
 /* A row that is new or changed since the last paint springs in once; the rest of the list stays still. */
 .lst.still .lst-r.landed, .lst-r.landed { animation: row-land var(--spring-d) var(--spring) backwards; animation-delay: 0s; }
 @keyframes row-land { from { opacity: 0; transform: translateY(6px) scale(.985); filter: blur(3px); background: var(--hair); } }
