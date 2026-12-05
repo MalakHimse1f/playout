@@ -75,6 +75,18 @@ export function redrawPrompt(core, project, record, requests) {
   return { system, prompt };
 }
 
+/**
+ * One key for a layout check problem: its words and where it is, with the screen named by id and the
+ * device and pose by name, so a problem on another screen or pose, or a reordered list, is not the same one.
+ */
+export function problemKey(layout, p) {
+  const [, i, j, rest] = /^screens\[(\d+)\](?:\.states\[(\d+)\])?(.*)$/s.exec(p.path ?? '') ?? [];
+  if (i === undefined) return JSON.stringify([p.path, p.msg]);
+  const screen = layout.screens[i];
+  const state = j === undefined ? null : screen?.states?.[j];
+  return JSON.stringify([screen?.id ?? i, state ? `${state.target}/${state.state}` : j ?? null, rest, p.msg]);
+}
+
 /** Problems with a reply: unknown screens, comments not answered once, and what the layout checks find new. */
 export function redrawProblems(core, ctxCheck, record, requests, value) {
   const layout = record.stage.layout;
@@ -94,8 +106,9 @@ export function redrawProblems(core, ctxCheck, record, requests, value) {
   for (const id of asked) if (!seen.has(id)) report('answers', `Comment "${id}" has no answer.`);
   if (problems.length || (!value.screens?.length && !value.parts?.length)) return problems;
   // The layout checks, on the drawing with the changes in place. A problem the drawing had before is not the agent's.
-  const before = new Set(ctxCheck(layout).map((p) => p.msg));
-  for (const p of ctxCheck(N.mergeLayout(layout, value))) if (!before.has(p.msg)) report(p.path, p.msg);
+  const before = new Set(ctxCheck(layout).map((p) => problemKey(layout, p)));
+  const after = N.mergeLayout(layout, value);
+  for (const p of ctxCheck(after)) if (!before.has(problemKey(after, p))) report(p.path, p.msg);
   return problems;
 }
 
@@ -193,7 +206,7 @@ export function arrangeProblems(ctxCheck, record, id, value) {
   if (value.versions.length < min || value.versions.length > max) report('versions', `Draw ${min} or ${max} versions.`);
   const current = layout.screens.find((s) => s.id === id);
   const seen = [JSON.stringify(current)];
-  const before = new Set(ctxCheck(layout).map((p) => p.msg));
+  const before = new Set(ctxCheck(layout).map((p) => problemKey(layout, p)));
   value.versions.forEach((v, i) => {
     if (v.screen.id !== id) return report(`versions[${i}].screen.id`, `Keep the screen's id "${id}".`);
     const poses = (s) => s.states.map((x) => `${x.target}/${x.state}`).sort().join(', ');
@@ -204,8 +217,9 @@ export function arrangeProblems(ctxCheck, record, id, value) {
     seen.push(drawn);
     if (!v.name.trim()) report(`versions[${i}].name`, 'Name the version in a few words.');
     const at = `screens[${layout.screens.findIndex((s) => s.id === id)}]`;
-    for (const p of ctxCheck(N.mergeLayout(layout, { screens: [v.screen], parts: v.parts }))) {
-      if (!before.has(p.msg)) report(`versions[${i}].${p.path.startsWith(at) ? `screen${p.path.slice(at.length)}` : p.path}`, p.msg);
+    const after = N.mergeLayout(layout, { screens: [v.screen], parts: v.parts });
+    for (const p of ctxCheck(after)) {
+      if (!before.has(problemKey(after, p))) report(`versions[${i}].${p.path.startsWith(at) ? `screen${p.path.slice(at.length)}` : p.path}`, p.msg);
     }
   });
   return problems;
