@@ -4,11 +4,20 @@
 import { machinePathsIn } from '/core/folders.js';
 import { clear, h } from './ui.js';
 
+let made = 0;
+
 /** The warning for `field` (a textarea or input), true to its words however they change. Place it under the field. */
 export function pathWarning(field) {
-  const warn = h('p.bl-warn-box.path-warn', { hidden: true, attrs: { role: 'status' } });
+  const id = `path-warn-${++made}`;
+  const warn = h('p.bl-warn-box.path-warn', { id, hidden: true, attrs: { role: 'status' } });
+  field.setAttribute('aria-describedby', [field.getAttribute('aria-describedby'), id].filter(Boolean).join(' '));
+  let shown = null;
   const paint = () => {
     const found = [...new Set(machinePathsIn(field.value))];
+    // Only a change in the paths named redraws, so a screen reader hears the warning once, not on every key.
+    const key = found.join('\n');
+    if (key === shown) return;
+    shown = key;
     warn.hidden = !found.length;
     if (found.length) {
       clear(warn, h('i.bl-warn-m', '!'), h('span', h('b', 'This names a full path on this Mac: ', found.flatMap((p, i) => [i ? ', ' : '', h('code', p)]), '. '),

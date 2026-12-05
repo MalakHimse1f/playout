@@ -1011,16 +1011,19 @@ export function kitReview(ctx) {
     const extra = detail.status === 'unreviewed' && canApprove() ? disclosure({
       key: 'kr-return', cls: 'kr-return',
       summary: [h('b', 'Request changes'), h('small', 'A review note on this revision, kept with the kit')],
-      body: () => h('form', {
-        onsubmit: (e) => {
-          e.preventDefault();
-          const note = e.currentTarget.elements.namedItem('note').value;
-          mutate(() => (kind === 'components'
-            ? api.reviewKit(p, chosen, { action: 'changes', digest: detail.digest, note })
-            : api.kitsByKind.review(p, kind, chosen, { action: 'changes', digest: detail.digest, note })));
-        },
-      }, h('label', 'What should change?', h('textarea.ta', { name: 'note', rows: 2, required: true })),
-      h('button.btn.sm', { type: 'submit' }, 'Record review note')),
+      body: () => {
+        const field = h('textarea.ta', { name: 'note', rows: 2, required: true });
+        return h('form', {
+          onsubmit: (e) => {
+            e.preventDefault();
+            const note = field.value;
+            mutate(() => (kind === 'components'
+              ? api.reviewKit(p, chosen, { action: 'changes', digest: detail.digest, note })
+              : api.kitsByKind.review(p, kind, chosen, { action: 'changes', digest: detail.digest, note })));
+          },
+        }, h('label', 'What should change?', field, pathWarning(field)),
+        h('button.btn.sm', { type: 'submit' }, 'Record review note'));
+      },
     }) : null;
 
     repaint(el, kindBar, current, stale, errorLine(error),

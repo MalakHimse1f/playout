@@ -275,9 +275,9 @@ export function createPins({ ctx, host, also = [], drawings, inside, miss = 'Cli
       if (sends.some((b) => b.disabled)) return;
       for (const b of sends) b.disabled = true;
       let id = null;
-      if (mode) id = await mode.run({ on: drawing.on, text: text.value.trim(), pin: spot, drawing });
+      if (mode) id = await mode.run({ on: drawing.on, text: text.value, pin: spot, drawing });
       else {
-        const record = await ctx.actions.applyOp('comment', { on: drawing.on, kind, text: text.value.trim(), pin: spot });
+        const record = await ctx.actions.applyOp('comment', { on: drawing.on, kind, text: text.value, pin: spot });
         id = record?.comments.at(-1).id ?? null;
       }
       for (const b of sends) b.disabled = false;

@@ -81,8 +81,9 @@ export function replyComposer({ frame, actions }, commentId, {
   };
   const send = async () => {
     if (pending.has(key)) return;
-    const text = ta.value.trim();
-    if (!text) { ta.focus(); return; }
+    // Sent as written; spaces only are no reply.
+    const text = ta.value;
+    if (!text.trim()) { ta.focus(); return; }
     pending.add(key);
     const releaseReload = holdReloadForSave();
     for (const field of fields()) setBusy(field.nextElementSibling, true);
@@ -93,9 +94,9 @@ export function replyComposer({ frame, actions }, commentId, {
       const requests = requestsOf(attemptKey);
       requests.delete(text);
       saveRequests(attemptKey, requests);
-      if (saved(key).trim() !== text) return;
+      if (saved(key) !== text) return;
       save(key, '');
-      for (const field of fields()) if (field.value.trim() === text) field.value = '';
+      for (const field of fields()) if (field.value === text) field.value = '';
     } finally {
       pending.delete(key);
       for (const field of fields()) setBusy(field.nextElementSibling, false);
@@ -111,5 +112,5 @@ export function replyComposer({ frame, actions }, commentId, {
   });
   const button = h('button.btn.sm', { type: 'button', onclick: send }, 'Reply');
   setBusy(button, pending.has(key));
-  return h(`div.${wrapper}`, ta, button, pathWarning(ta));
+  return h(`div.${wrapper}`, ta, pathWarning(ta), button);
 }

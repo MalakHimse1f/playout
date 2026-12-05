@@ -52,7 +52,7 @@ export async function compose(actions, { on, about, kind = 'question', placehold
     body: h('div.dc-compose', h('div.field', h('span.lbl', 'Kind'), kinds, hint), h('div.field', h('label', 'Comment'), text, pathWarning(text))),
     actions: [
       { label: 'Cancel' },
-      { label: 'Post comment', primary: true, on: () => { if (!text.value.trim()) throw new Error('Write the comment first.'); return { kind: picked, text: text.value.trim() }; } },
+      { label: 'Post comment', primary: true, on: () => { if (!text.value.trim()) throw new Error('Write the comment first.'); return { kind: picked, text: text.value }; } },
     ],
   });
   requestAnimationFrame(() => text.focus());
@@ -216,7 +216,7 @@ function questionBox(ctx, comment, draft) {
     h('p', draft.question),
     ta,
     pathWarning(ta),
-    h('button.btn.sm', { type: 'button', onclick: () => { if (ta.value.trim()) askDraft(ctx, comment.id, ta.value.trim()); else ta.focus(); } }, 'Answer and draft'));
+    h('button.btn.sm', { type: 'button', onclick: () => { if (ta.value.trim()) askDraft(ctx, comment.id, ta.value); else ta.focus(); } }, 'Answer and draft'));
 }
 
 export async function askDraft(ctx, commentId, answer) {

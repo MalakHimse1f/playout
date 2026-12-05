@@ -54,7 +54,7 @@ export async function compose(actions, { choices, ref = choices[0]?.ref, sending
         label: sending ? 'Send it back' : 'Post comment', primary: true,
         on: async () => {
           if (!text.value.trim()) { text.focus(); throw new Error('Write the comment first.'); }
-          const record = await actions.applyOp('comment', { on: { kind: 'decision', ref: which.value }, kind, text: text.value.trim() });
+          const record = await actions.applyOp('comment', { on: { kind: 'decision', ref: which.value }, kind, text: text.value });
           if (!record) return undefined; // the refusal is already on screen: keep what was written
           return which.value;
         },

@@ -10,7 +10,7 @@ Only the New feature brief warns about a full Mac path. Own answers, comments, n
 
 Every own-words field warns about a full or ~/ Mac path, names it whole, updates on any change, and saves the words exactly as written.
 
-Decided 2026-12-05 by the orchestrator for Lane (overnight run; Lane may change it): a path's folder name may hold spaces when each further word starts with a capital letter or a digit and the word before ends no sentence (/Users/lane/My Projects/app, ~/Library/Application Support); a lowercase word after a space ends the path, so "/Users/lane/my projects/app" is named as /Users/lane/my. A brief of spaces only is still refused; any other brief is sent exactly as typed. Comments, replies and notes keep trimming blank edges as before: their words, paths included, are not otherwise changed.
+Decided 2026-12-05 by the orchestrator for Lane (overnight run; Lane may change it): a path's folder name may hold spaces when each further word starts with a capital letter or a digit and the word before ends no sentence (/Users/lane/My Projects/app, ~/Library/Application Support); a lowercase word after a space ends the path, so "/Users/lane/my projects/app" is named as /Users/lane/my. Briefs, comments, replies, answers to an agent's question and spec notes are sent and saved exactly as typed, blank edges included; spaces only are still refused (decided on review, replacing the first pass, which kept trimming comments, replies and notes).
 
 ## Definition of done
 

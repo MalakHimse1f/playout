@@ -15,9 +15,10 @@ export const REQUEST_STATES = ['waiting', 'working', 'drawn', 'noted', 'failed']
 
 export class NoteRefused extends Refused {}
 const refuse = (message) => { throw new NoteRefused(message); };
+// A note is kept as written (PL-114); spaces only are no note.
 const text = (value, what) => {
-  const clean = typeof value === 'string' ? value.trim() : '';
-  if (!clean) refuse(`${what} cannot be empty.`);
+  const clean = typeof value === 'string' ? value : '';
+  if (!clean.trim()) refuse(`${what} cannot be empty.`);
   if (clean.length > NOTE_CHARS) refuse(`${what} is longer than ${NOTE_CHARS} characters. Say it in fewer words.`);
   return clean;
 };

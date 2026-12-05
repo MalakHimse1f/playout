@@ -105,7 +105,7 @@ export function askSections(ctx, pinId, { close }) {
 function noteSections(ctx, record, note, { close }) {
   const text = h('textarea.ta', { value: note.text, attrs: { rows: 3, 'aria-label': 'The note' } });
   const save = h('button.btn.sm.pri', { type: 'button', disabled: true, onclick: async () => { if (await ctx.actions.applyOp('editNote', note.id, text.value)) toast('Saved.', { quiet: true }); } }, 'Save');
-  text.addEventListener('input', () => { save.disabled = !text.value.trim() || text.value.trim() === note.text; });
+  text.addEventListener('input', () => { save.disabled = !text.value.trim() || text.value === note.text; });
   const part = note.pin?.part ? record.stage.layout?.parts.find((p) => p.id === note.pin.part)?.name : null;
   const answer = note.request ? requestsOf(record).find((r) => r.id === note.request) : null;
   return [

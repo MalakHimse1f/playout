@@ -24,6 +24,7 @@ test('a path is named whole: a home folder, folders with spaces, without the sen
   assert.deepEqual(machinePathsIn('Keep ~/Library/Application Support/Code and ~lane/notes.'), ['~/Library/Application Support/Code', '~lane/notes']);
   assert.deepEqual(machinePathsIn('It is in /Users/lane/app. Then build it.'), ['/Users/lane/app']);
   assert.deepEqual(machinePathsIn('It is in /Users/lane/app and then src/x'), ['/Users/lane/app']);
+  assert.deepEqual(machinePathsIn('The /Users/lane/app I made, and /Users/lane/Item Index/x'), ['/Users/lane/app', '/Users/lane/Item Index/x']);
 });
 
 test('the words warning knows the spellings the check-command detector knows', () => {
@@ -42,6 +43,7 @@ test('every own-words field shows the shared warning, and a brief is sent as wri
     'views/project.js': 'pathWarning(ta)', // the New feature brief
     'steps/brief.js': 'pathWarning(brief)', // the variant brief
     'decide/own.js': 'pathWarning(field)', // an answer in own words
+    'steps/decide.js': 'pathWarning(field)', // the note that goes with a choice
     'decide/linked.js': 'pathWarning(field)', // a backlog decision's own answer and note
     'decide/threads.js': ['pathWarning(text)', 'pathWarning(ta)'], // a comment; an answer to the agent's question
     'comments/pins.js': 'pathWarning(text)', // a pinned comment
@@ -49,7 +51,7 @@ test('every own-words field shows the shared warning, and a brief is sent as wri
     'layout/asks.js': 'pathWarning(text)', // a spec note
     'reply.js': 'pathWarning(ta)', // every reply to a comment
     'settings/kit-threads.js': 'pathWarning(area)', // a comment on a kit part
-    'settings/kit-review.js': 'pathWarning(area)',
+    'settings/kit-review.js': ['pathWarning(area)', 'pathWarning(field)'], // and the review note on a kit revision
   };
   for (const [file, uses] of Object.entries(fields)) {
     const source = read(file);
@@ -60,6 +62,27 @@ test('every own-words field shows the shared warning, and a brief is sent as wri
   assert.match(read('views/project.js'), /\n    ta,\n    pathWarn,\n/, 'right under the brief');
   assert.match(read('views/project.js'), /const brief = ta\.value;/);
   assert.match(read('steps/brief.js'), /brief: brief\.value,/, 'the variant brief is not trimmed');
+});
+
+test('comments, replies, answers and notes are sent as written; spaces only are still refused', async () => {
+  const read = (file) => fs.readFileSync(new URL(`../../src/web/js/${file}`, import.meta.url), 'utf8');
+  for (const file of ['comments/pins.js', 'reply.js', 'decide/threads.js', 'layout/threads.js', 'layout/asks.js']) {
+    const source = read(file);
+    assert.doesNotMatch(source, /text: (?:text|ta)\.value\.trim\(\)|askDraft\([^)]*\.trim\(\)\)|const text = ta\.value\.trim\(\)|\.trim\(\) === note\.text/, file);
+    assert.match(source, /!(?:text|ta)\.value\.trim\(\)|\(ta\.value\.trim\(\)\)|!text\.trim\(\)/, `${file}: the blank check stays`);
+  }
+  const R = await import('../../src/core/record.js');
+  const N = await import('../../src/core/layout-notes.js');
+  const { outputs } = await import('../server/helpers.js');
+  const who = { by: 'Lane', seat: 'product', at: '2026-12-05T10:00:00Z' };
+  const words = '  See ~/Documents/app\n';
+  const record = JSON.parse(fs.readFileSync(new URL('../core/fixtures/habit-record.json', import.meta.url)));
+  const commented = R.comment(record, { on: { kind: 'decision', ref: record.stage.decisions.decisions[0].id }, kind: 'question', text: words }, who).record;
+  assert.equal(commented.comments.at(-1).text, words);
+  assert.equal(R.reply(commented, commented.comments.at(-1).id, words, who).record.comments.at(-1).replies.at(-1).text, words);
+  const noted = N.addNote({ id: 'f', updated: null, stage: { layout: structuredClone(outputs.layout) }, comments: [] }, { on: { kind: 'screen', ref: 'habit-form' }, text: 'x' }, who).record;
+  assert.equal(N.editNote(noted, noted.notes[0].id, words, who).record.notes[0].text, words);
+  assert.throws(() => N.editNote(noted, noted.notes[0].id, ' \n ', who), /empty/);
 });
 
 let browser;
@@ -90,6 +113,11 @@ test('the warning names the path whole and follows the words however they change
         field.setRangeText('/Volumes/Work Drive/shots and ~/x');
         field.dispatchEvent(new Event('input'));
         out.typed = seen();
+        const code = warn.querySelector('code');
+        field.setRangeText(' more words', field.value.length, field.value.length);
+        field.dispatchEvent(new Event('input'));
+        out.sameNode = warn.querySelector('code') === code;
+        out.described = field.getAttribute('aria-describedby') === warn.id && Boolean(warn.id);
         document.querySelector('output').textContent = JSON.stringify(out);
       </script>`,
   });
@@ -105,5 +133,7 @@ test('the warning names the path whole and follows the words however they change
     kept: 'See /Users/lane/My Projects/app.',
     cleared: null,
     typed: ['/Volumes/Work Drive/shots', '~/x'],
+    sameNode: true,
+    described: true,
   });
 });

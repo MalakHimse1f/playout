@@ -26,10 +26,11 @@ export const SHARE = '\\\\\\\\[\\p{L}\\p{N}_.$-]+\\\\';
 // A full path in a person's words: from a host root (/Users/lane/app), a home folder (~/Documents/app, ~lane/x,
 // $HOME/x, %APPDATA%\x), a drive letter, a share or a file:/// link. A folder name may hold spaces: a further word
 // joins it after one space when it starts with a capital or a digit and the word before ends no sentence, so
-// "/Users/lane/My Projects/app" is one path and "/Users/lane/app. Then" or "/Users/lane/app and" end at "app".
+// "/Users/lane/My Projects/app" is one path and "/Users/lane/app. Then", "/Users/lane/app and" or "/Users/lane/app I made"
+// end at "app".
 // ponytail: a lowercase word after a space ("my projects") ends the path; quotes as limits if people write those.
 const W = '[\\p{L}\\p{N}_.@+~-]';
-const PART = `${W}+(?:(?<!\\.) (?=[\\p{Lu}\\p{N}])${W}+)*`;
+const PART = `${W}+(?:(?<!\\.) (?=[\\p{Lu}\\p{N}])(?!I(?!${W}))${W}+)*`;
 const under = (sep) => `(?:${sep}${PART})+${sep}?`;
 const WORDS_PATH = new RegExp(`(?<=^|[\\s"'\`=:(,[{<])(?:${[
   `\\/(${W}+)(?=\\/)${under('\\/')}`,
