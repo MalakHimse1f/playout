@@ -79,3 +79,4 @@ Open work on the Playout web app.
 | [PL-118](work/PL-118/) | Other-platform wording still reaches web-only features | Bug | Open |
 | [PL-119](work/PL-119/) | Phone toasts and notes are half-width and can stack off screen | Bug | Open |
 | [PL-120](work/PL-120/) | Pin bubbles can run off the canvas or under headings | Bug | Open |
+| [PL-121](work/PL-121/) | Backlog sheet footer buttons are small and wrap on a phone | Bug | Open |
