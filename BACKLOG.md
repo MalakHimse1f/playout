@@ -35,8 +35,7 @@ Open work on the Playout web app.
 | [PL-107](work/PL-107/) | Playout never writes the read-only copy of a question it answers | Bug | Open |
 | [PL-108](work/PL-108/) | Linked backlog questions lose focus and order on refresh | Bug | Open |
 | [PL-109](work/PL-109/) | Nothing links a feature decision to a backlog question | Bug | Open |
-| [PL-110](work/PL-110/) | A refresh can drop typing in fields with no draft store | Bug | In progress |
-| [PL-111](work/PL-111/) | An outside history edit can be counted as Playout's own | Bug | Open |
+| [PL-111](work/PL-111/) | An outside history edit can be counted as Playout's own | Bug | In progress |
 | [PL-112](work/PL-112/) | The held-change note talks about leaving the field | Bug | Open |
 | [PL-113](work/PL-113/) | Machine-path detection misses some paths and flags some commands | Bug | Open |
 | [PL-114](work/PL-114/) | Mac path warning covers only the new feature brief | Bug | Open |
@@ -87,3 +86,4 @@ Open work on the Playout web app.
 | [PL-160](work/PL-160/) | Headless Chrome runs can still hang or start slowly | Bug | Open |
 | [PL-161](work/PL-161/) | Whole-section record conflicts still use code wording | Bug | Open |
 | [PL-162](work/PL-162/) | The project page doesn't show a feature waiting on a backlog question | Bug | Open |
+| [PL-163](work/PL-163/) | Typed words can still be lost on a refresh | Bug | Open |
