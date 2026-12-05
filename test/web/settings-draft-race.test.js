@@ -69,12 +69,48 @@ test('an outside edit that lands after the save read the file again is refused b
   assert.equal(p.now().name, 'Theirs', 'the outside edit stays');
 });
 
-test('an outside edit of another setting is kept: the draft is saved on top of it, never over it', async (t) => {
+test('an outside edit of another setting is kept: the draft is refused, and saves on top of it once discarded and redone', async (t) => {
   const p = project(t);
   const { settings: d } = draftsFor({ ...p.start, id: `other-${Date.now()}` });
   d.set(['name'], 'Mine');
   p.edit((s) => ({ ...s, research: 'web' }));
+  assert.equal(await d.save(), false, 'refused');
+  assert.equal(p.now().research, 'web', 'the outside edit stays');
+  d.discard();
+  d.set(['name'], 'Mine');
   assert.equal(await d.save(), true, d.error);
   assert.equal(p.now().name, 'Mine');
   assert.equal(p.now().research, 'web', 'the outside edit stays');
+});
+
+// PL-100: a save rewrites the whole file, so an outside edit of formatting alone is refused, never dropped.
+const reorder = (file) => {
+  const value = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const text = `${JSON.stringify(Object.fromEntries(Object.entries(value).reverse()), null, 2)}\n\n`;
+  fs.writeFileSync(file, text);
+  return text;
+};
+
+test('an outside edit that only reorders keys after a draft began is refused, the reordered file stays, and the error says what to do', async (t) => {
+  const p = project(t);
+  const { settings: d } = draftsFor({ ...p.start, id: `order-${Date.now()}` });
+  d.set(['name'], 'Mine');
+  const theirs = reorder(p.file);
+  assert.equal(await d.save(), false, 'refused');
+  assert.match(d.error, /changed on disk/);
+  assert.match(d.error, /Discard your draft/);
+  assert.equal(fs.readFileSync(p.file, 'utf8'), theirs, 'the outside formatting stays');
+  d.discard();
+  d.set(['name'], 'Mine');
+  assert.equal(await d.save(), true, d.error);
+  assert.equal(p.now().name, 'Mine');
+});
+
+test('a reorder that lands after the save read the file again is refused by the byte revision the save names', async (t) => {
+  let theirs, once = true;
+  const p = project(t, { afterRead: (file) => { if (once) { once = false; theirs = reorder(file); } } });
+  const { settings: d } = draftsFor({ ...p.start, id: `order-late-${Date.now()}` });
+  d.set(['name'], 'Mine');
+  assert.equal(await d.save(), false, 'refused');
+  assert.equal(fs.readFileSync(p.file, 'utf8'), theirs, 'the outside formatting stays');
 });
