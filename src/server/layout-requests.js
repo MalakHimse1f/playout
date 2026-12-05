@@ -191,10 +191,14 @@ export function arrangeProblems(ctxCheck, record, id, value) {
   const report = (path, msg) => problems.push({ path, msg });
   const { min, max } = N.ARRANGEMENTS;
   if (value.versions.length < min || value.versions.length > max) report('versions', `Draw ${min} or ${max} versions.`);
-  const seen = [JSON.stringify(layout.screens.find((s) => s.id === id))];
+  const current = layout.screens.find((s) => s.id === id);
+  const seen = [JSON.stringify(current)];
   const before = new Set(ctxCheck(layout).map((p) => p.msg));
   value.versions.forEach((v, i) => {
     if (v.screen.id !== id) return report(`versions[${i}].screen.id`, `Keep the screen's id "${id}".`);
+    const poses = (s) => s.states.map((x) => `${x.target}/${x.state}`).sort().join(', ');
+    if (poses(v.screen) !== poses(current)) report(`versions[${i}].screen.states`, `Draw the same states as the screen: ${poses(current)}.`);
+    if ([...v.screen.scenarios].sort().join() !== [...current.scenarios].sort().join()) report(`versions[${i}].screen.scenarios`, `Keep the screen's scenarios: ${current.scenarios.join(', ')}.`);
     const drawn = JSON.stringify(v.screen);
     if (seen.includes(drawn)) report(`versions[${i}].screen`, seen.indexOf(drawn) ? 'This version is the same as another. Arrange it another way.' : 'This version is the current drawing. Arrange it another way.');
     seen.push(drawn);
@@ -209,7 +213,6 @@ export function arrangeProblems(ctxCheck, record, id, value) {
 
 /** The job: one agent call for one screen's alternatives. They are kept beside the drawing, which stays. */
 export async function runArrange(ctx, id) {
-  const who = actor('agent', 'agent');
   const started = Date.now();
   const fail = (why) => update(ctx, (record) => N.failArrangements(record, id, why, actor('agent', 'agent')));
   try {
@@ -223,7 +226,7 @@ export async function runArrange(ctx, id) {
       label: 'arrange', route, ...arrangePrompt(core, ctx.project, given, N.arrangementFor(given, id)), shape: ARRANGE_SHAPE,
       check: (value) => arrangeProblems(layoutCheck, given, id, value),
     });
-    if (ask.ok) update(ctx, (record) => N.answerArrangements(record, id, ask.value.versions, who));
+    if (ask.ok) update(ctx, (record) => N.answerArrangements(record, id, ask.value.versions, actor('agent', 'agent')));
     else fail(ctx.signal?.aborted ? 'Stopped before it finished. Ask again when you are ready.' : 'The agent could not draw alternatives. Ask again.');
     const entry = recordRun(ctx, { stage: 'arrange', started, asks: [ask], ok: ask.ok, errors: ask.errors });
     emit(ctx, 'stage-end', 'arrange', summary(entry));

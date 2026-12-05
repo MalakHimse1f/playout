@@ -6,7 +6,7 @@ import { DV } from '/kits/devices/devices.js';
 import { libraryComponent, placement, screenComponents } from '/core/library.js';
 import { evidenceForPose, shellLabel } from '/core/grounding.js';
 import { platformOf } from '/core/layout-studio.js';
-import { arrangementFor, mergeLayout } from '/core/layout-notes.js';
+import { arrangementFor, arrangementStale, mergeLayout } from '/core/layout-notes.js';
 import { ApiError, request } from '../api.js';
 import { disclosure, disclosureMark } from '../controls.js';
 import { clear, dialog, enter, footingTag, h, icon, plural, toast } from '../ui.js';
@@ -124,15 +124,24 @@ export function createInspector({ ctx, right, cellOf, onGo, onClear, onLight }) 
   const poseWords = (e) => `${pageOf(data.pages, e.id)?.name ?? e.name} / ${poseSummary(sel.target, sel.state).targetName}, ${shortLabel(sel.target, sel.state)}`;
 
   /** The current drawing and each alternative side by side, in the pose that is selected. */
-  function compare(e, found) {
+  const EARLIER = 'Drawn for an earlier drawing';
+
+  /** An alternative as the agent drew it: the person's own arrangement edits are for the current drawing, not this one. */
+  const alternative = (v) => {
+    const merged = mergeLayout(data.layout, { screens: [v.screen], parts: v.parts });
+    return merged.studio ? { ...merged, studio: { ...merged.studio, edits: [] } } : merged;
+  };
+
+  function compare(e, found, stale) {
     const figure = (label, layout, entry, name, why) => h('figure.ly-alt',
       h('h4', label), h('div.ly-altf', flatThumb(layout, entry, sel.target, sel.state, 260, 420)),
       h('figcaption', name ? h('b', name) : null, h('span', why)));
     dialog({
       title: 'Compare versions', sub: poseWords(e), wide: true, cls: 'ly-cmp',
-      body: h('div.ly-alts',
-        figure('Current drawing', data.layout, e, null, 'As drawn now.'),
-        found.versions.map((v, i) => figure(`Alternative ${String.fromCharCode(65 + i)}`, mergeLayout(data.layout, { screens: [v.screen], parts: v.parts }), v.screen, v.name, v.why))),
+      body: [stale ? h('p', h('span.tag', EARLIER), ' The screen changed after these were drawn. Ask again for alternatives of the drawing as it is now.') : null,
+        h('div.ly-alts',
+          figure('Current drawing', data.layout, e, null, 'As drawn now.'),
+          found.versions.map((v, i) => figure(`Alternative ${String.fromCharCode(65 + i)}`, alternative(v), v.screen, v.name, v.why)))],
       actions: [{ label: 'Close', primary: true }],
     });
   }
@@ -151,6 +160,7 @@ export function createInspector({ ctx, right, cellOf, onGo, onClear, onLight }) 
         await ctx.actions.refreshFeature();
       } catch (error) { toast(error.message, { quiet: error instanceof ApiError && error.refused }); }
     };
+    const stale = found?.state === 'ready' && arrangementStale(data.view.record, found);
     const words = working ? `An agent is drawing other arrangements of this screen. ${s.job.line && s.job.line !== 'Starting' ? s.job.line : ''}`.trim()
       : found?.state === 'ready' ? `${plural(found.versions.length, 'alternative')} to compare with the current drawing, on the same screen and pose.`
         : found?.state === 'failed' ? found.reply
@@ -158,9 +168,10 @@ export function createInspector({ ctx, right, cellOf, onGo, onClear, onLight }) 
             : 'Ask an agent for a few other ways to arrange this screen, and compare them with the current drawing. The drawing stays as it is.';
     return h('div.sec.ly-arr', { style: { '--d': 2 } },
       h('h4', 'Other arrangements'),
+      stale ? h('p', h('span.tag', EARLIER)) : null,
       h('p', words),
       working ? null : h('div.ly-arract',
-        found?.state === 'ready' ? h('button.btn.sm.pri', { type: 'button', onclick: () => compare(e, found) }, 'Compare versions') : null,
+        found?.state === 'ready' ? h('button.btn.sm.pri', { type: 'button', onclick: () => compare(e, found, stale) }, 'Compare versions') : null,
         h('button.btn.sm', { type: 'button', disabled: cannot, onclick: ask }, found ? 'Ask again' : 'Ask for alternatives'),
         found ? h('button.btn.sm.quiet', { type: 'button', disabled: cannot, onclick: () => ctx.actions.applyOp('dropArrangements', e.id) }, 'Clear') : null));
   }

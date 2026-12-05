@@ -72,3 +72,36 @@ test('arrangement checks name each problem', async () => {
   assert.deepEqual(msgs([{ name: 'A', why: '', screen }, { name: 'B', why: '', screen: other }]), ['This version is the current drawing. Arrange it another way.']);
   assert.deepEqual(msgs([{ name: 'B', why: '', screen: other }]), ['Draw 2 or 3 versions.']);
 });
+
+test('each version keeps the screen\'s states and scenarios', async () => {
+  const { arrangeProblems } = await import('../../src/server/layout-requests.js');
+  const screen = { id: 's', name: 'S', route: '/', scenarios: ['a', 'b'], states: [{ target: 'iphone', state: 'portrait', screen: { nav: { title: 'A' } } }, { target: 'web', state: 'laptop', screen: { nav: { title: 'A' } } }] };
+  const record = { stage: { layout: { screens: [screen], parts: [] } } };
+  const titled = (title, over = {}) => ({ name: title, why: '', screen: { ...screen, states: screen.states.map((x) => ({ ...x, screen: { nav: { title } } })), ...over } });
+  const msgs = (versions) => arrangeProblems(() => [], record, 's', { versions }).map((p) => p.msg);
+  assert.deepEqual(msgs([titled('B', { scenarios: ['b', 'a'] }), titled('C')]), [], 'order does not matter');
+  assert.deepEqual(msgs([titled('B', { states: [{ target: 'iphone', state: 'portrait', screen: { nav: { title: 'B' } } }] }), titled('C')]),
+    ['Draw the same states as the screen: iphone/portrait, web/laptop.']);
+  assert.deepEqual(msgs([titled('B', { scenarios: ['a'] }), titled('C')]), ["Keep the screen's scenarios: a, b."]);
+});
+
+test('alternatives know when the screen changed, leave with screens that are gone, and stay once handed off', async () => {
+  const N = await import('../../src/core/layout-notes.js');
+  const who = { by: 'Lane', seat: 'product', at: '2026-12-05T00:00:00Z' };
+  const screen = (id, title) => ({ id, name: id, route: '/', scenarios: [], states: [{ target: 'iphone', state: 'portrait', screen: { nav: { title } } }] });
+  let record = { stage: { layout: { screens: [screen('s', 'A'), screen('t', 'A')], parts: [] } } };
+  record = N.askArrangements(record, { screen: 's' }, who).record;
+  record = N.askArrangements(record, { screen: 't' }, who).record;
+  record = N.answerArrangements(record, 's', [], who).record;
+  assert.equal(N.arrangementStale(record, N.arrangementFor(record, 's')), false);
+
+  const redrawn = structuredClone(record);
+  redrawn.stage.layout.screens[0].states[0].screen.nav.title = 'B';
+  assert.equal(N.arrangementStale(redrawn, N.arrangementFor(redrawn, 's')), true, 'drawn for an earlier drawing');
+
+  const gone = structuredClone(record);
+  gone.stage.layout.screens = gone.stage.layout.screens.filter((x) => x.id !== 't');
+  assert.deepEqual(N.dropArrangements(gone, 's', who).record.arrangements, [], 'the gone screen\'s entry leaves too');
+
+  assert.throws(() => N.dropArrangements({ ...record, handoff: { at: who.at } }, 's', who), /handed off/);
+});
