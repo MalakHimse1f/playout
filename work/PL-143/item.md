@@ -1,6 +1,10 @@
 # PL-143: Older projects' .gitignore drops settled reports and taken updates from Git
 
 Bug
+Category: Serious bugs
+Parent: PL-085
+Serves: Better tools
+Changes: flow repository gitignore
 
 ## Current behavior
 

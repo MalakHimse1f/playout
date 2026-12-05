@@ -1,6 +1,10 @@
 # PL-156: Image path checks disagree between the server and the repo checker
 
 Bug
+Category: Minor bugs
+Parent: PL-101
+Serves: Better tools
+Changes: flow image path checks
 
 ## Current behavior
 

@@ -1,6 +1,10 @@
 # PL-159: Broken backlog rows give the wrong refusal or none at build
 
 Bug
+Category: Moderate bugs
+Parent: PL-103
+Serves: Better tools
+Changes: flow backlog file
 
 ## Current behavior
 

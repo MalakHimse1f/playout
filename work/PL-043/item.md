@@ -1,6 +1,9 @@
 # PL-043: Verify live Layout comments and notes with a real agent
 
 Enhancement
+Category: Minor bugs
+Serves: Better tools
+Changes: flow Layout comments
 
 ## Desired behavior
 

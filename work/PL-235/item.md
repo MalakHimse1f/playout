@@ -1,6 +1,10 @@
 # PL-235: Refactor board loose ends: unreadable captions at Fit, unexplained blank cells, raw research file and lost old findings
 
 Bug
+Category: UI/UX
+Parent: PL-212
+Serves: Better tools
+Changes: Refactor board/cells
 
 ## Current behavior
 

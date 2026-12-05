@@ -1,6 +1,10 @@
 # PL-218: Backlog folder edge cases: nested repos, other projects' folders, Windows names, partial moves and no folder picker
 
 Bug
+Category: Minor bugs
+Parent: PL-215
+Serves: Better tools
+Changes: flow concept backlog folder
 
 ## Current behavior
 

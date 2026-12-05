@@ -1,6 +1,10 @@
 # PL-144: Updates for no feature never leave the waiting folder
 
 Bug
+Category: Moderate bugs
+Parent: PL-085
+Serves: Better tools
+Changes: Backlog/waiting updates
 
 ## Current behavior
 

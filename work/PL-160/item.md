@@ -1,6 +1,10 @@
 # PL-160: Headless Chrome runs can still hang or start slowly
 
 Bug
+Category: Minor bugs
+Parent: PL-122
+Serves: Better tools
+Changes: flow headless Chrome
 
 ## Current behavior
 

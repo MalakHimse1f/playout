@@ -1,6 +1,10 @@
 # PL-135: Backlog offers Review the build on an unbuilt slice
 
 Bug
+Category: Serious bugs
+Parent: PL-081
+Serves: Better tools
+Changes: Backlog/Review the build action
 
 ## Current behavior
 

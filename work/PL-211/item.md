@@ -1,6 +1,10 @@
 # PL-211: Undo after a change and a Make it work rebuild drops the rebuild; big prototypes may not fit one reply
 
 Bug
+Category: Serious bugs
+Parent: PL-186
+Serves: Better tools
+Changes: flow concept change undo
 
 ## Current behavior
 

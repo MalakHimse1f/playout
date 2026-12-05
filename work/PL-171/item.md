@@ -1,6 +1,10 @@
 # PL-171: The Platforms answer can't be changed from its card
 
 Bug
+Category: Serious bugs
+Parent: PL-117
+Serves: Better tools
+Changes: Decide/Platforms fact card
 
 ## Current behavior
 

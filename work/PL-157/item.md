@@ -1,6 +1,10 @@
 # PL-157: Settings transactions and drafts still have rough edges
 
 Bug
+Category: Serious bugs
+Parent: PL-100
+Serves: Better tools
+Changes: flow settings transactions
 
 ## Current behavior
 

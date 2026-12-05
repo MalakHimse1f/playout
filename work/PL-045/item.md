@@ -1,6 +1,9 @@
 # PL-045: Compare editable Layout skills and tools for device-aware UX
 
 Enhancement
+Category: New features
+Serves: Better tools
+Changes: Layout/guidance controls
 
 ## Desired behavior
 

@@ -13,7 +13,8 @@
 
 `BACKLOG.md` holds one table. It is read by header, not by position.
 
-- Required columns, found by label: `ID`, `Title`, `Type`, `Status`. Optional: `Area`. Any other column is kept and ignored. Order of columns is the file's.
+- Required columns, found by label: `ID`, `Title`, `Type`, `Status`. Optional: `Category`, `Area`. Any other column is kept and ignored. Order of columns is the file's.
+- `Category` (Dec 5 2026, the unified format: `| ID | Title | Category | Type | Status |`, extra columns such as `Area` or `Platform` anywhere after Title) is one of, in this order: `Serious bugs` (states something untrue, or the person cannot do the task), `UI/UX` (any UI or UX problem, UI refactors included), `Moderate bugs` (the task can be done but is confusing or takes another path), `Enhancements`, `New features`, `Minor bugs`. Rows that are not finished run in that order, smallest first within a category; finished rows stay at the bottom. A backlog without the column keeps its own order.
 - ID cell: `[SS-040](work/SS-040/)`. The text and the link must name the same ID and the folder `work/<ID>/` must exist. IDs are never reused or renumbered. Prefix and width belong to the repository (`SS-###`, `PL-###`). A title never contains `|`. The next ID is one more than the highest ever used, deleted ones included, so a gap such as SS-041 stays unused.
 - Row order is priority. A client changes order only when the person reorders.
 - "How this works" is a list above the table. It is prose for people. A client reads only the declaration lines in section 4 from it.
@@ -27,7 +28,7 @@ Item folder by type (as both repositories use today; the checker of each reposit
 | Enhancement | `item.md`, `wireframe.html` | Desired behavior, Desired user experience and UI, Definition of done |
 | UI refactor | `item.md`, `current.html` and its images, `wireframe.html` | Intent, Definition of done |
 
-`item.md` starts `# <ID>: <title>` then the type on its own line. An Enhancement with no UI says `No UI change` and has no wireframe. Wireframes are grayscale, one labeled frame per state. An item folder may hold more sections than these, and a client keeps them. Any type may have `decisions/`.
+`item.md` starts `# <ID>: <title>` then the type on its own line. In a backlog with a `Category` column, machine-readable lines follow the type line directly, one per line, in this order: `Category: <the row's category>`, `Parent: <ID>` (optional: the item it was filed from or split from), `Blocks: <ID>, <ID>` (optional: rows that cannot start until this one is done), `Serves: <goal>` (e.g. `Client 1`, `Influencer apps`, `Better tools`), and `Changes: <screen>/<region>` for UI work (the region the item's wireframe.html changes) or `Changes: flow <name>` otherwise. A reader stops at the first other line; a client keeps the lines it does not use. An Enhancement with no UI says `No UI change` and has no wireframe. Wireframes are grayscale, one labeled frame per state. An item folder may hold more sections than these, and a client keeps them. Any type may have `decisions/`.
 
 ## 3. Decisions
 
@@ -96,7 +97,7 @@ A backlog declares its vocabulary in "How this works" with the sentences ShapeSh
 
 Roles come from the declaration, never hardcoded: `In progress` and `Needs decision` appear exactly as written, the first declared status is the waiting status, and statuses named as finished are finished. A backlog with finished statuses keeps those rows until the owner archives; one with none deletes the row on pass.
 
-Known sets today: ShapeShiftr2 uses the six above and keeps finished rows at the bottom until Lane archives (deleting row and folder). Playout uses Open, In progress, Needs decision and deletes a passed item. Rules:
+Known sets today: ShapeShiftr2 uses the six above and keeps finished rows at the bottom until Lane archives (deleting row and folder). Playout used Open, In progress, Needs decision until Dec 5 2026 and now declares the six as well (its `Open` rows became `Queued`). Rules:
 
 - With no declaration, a client reads exactly the labels of those two sets, treats legacy `Open` as `Queued`, shows any other label as written, and does not write a status it cannot classify. It never infers lifecycle from prose.
 - **Recommended for newly adopted shared projects:** the six statuses and `keep-finished`. An existing repository keeps its own labels and finished-item workflow until its owner approves a migration.

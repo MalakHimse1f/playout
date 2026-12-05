@@ -1,6 +1,10 @@
 # PL-163: Typed words can still be lost on a refresh
 
 Bug
+Category: Serious bugs
+Parent: PL-110
+Serves: Better tools
+Changes: flow typed words on refresh
 
 ## Current behavior
 

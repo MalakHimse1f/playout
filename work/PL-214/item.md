@@ -1,6 +1,10 @@
 # PL-214: Refactor research picks off-topic examples and has loose ends in the Mobbin check, downloads and file names
 
 Bug
+Category: Moderate bugs
+Parent: PL-196
+Serves: Better tools
+Changes: flow refactor research
 
 ## Current behavior
 

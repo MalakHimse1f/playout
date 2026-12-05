@@ -1,6 +1,9 @@
 # PL-231: Ask's changes skip autopilot's stricter drawing checks
 
 Bug
+Category: Moderate bugs
+Serves: Better tools
+Changes: flow concept change checks
 
 ## Current behavior
 

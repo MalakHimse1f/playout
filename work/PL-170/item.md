@@ -1,6 +1,10 @@
 # PL-170: A single decisions run can redo Ground while facts wait for people
 
 Bug
+Category: Serious bugs
+Parent: PL-116
+Serves: Better tools
+Changes: flow decisions run
 
 ## Current behavior
 

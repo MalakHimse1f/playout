@@ -1,6 +1,10 @@
 # PL-131: Skipped-step requests carry into the next slice
 
 Bug
+Category: Serious bugs
+Parent: PL-081
+Serves: Better tools
+Changes: flow next round
 
 ## Current behavior
 

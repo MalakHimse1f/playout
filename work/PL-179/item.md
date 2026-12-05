@@ -1,6 +1,10 @@
 # PL-179: A failed agent start can leave a grandchild running
 
 Bug
+Category: Minor bugs
+Parent: PL-125
+Serves: Better tools
+Changes: flow agent runner
 
 ## Current behavior
 

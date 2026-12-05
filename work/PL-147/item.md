@@ -1,6 +1,10 @@
 # PL-147: Visual sample and prototype disagree on dark and accent text
 
 Bug
+Category: Serious bugs
+Parent: PL-091
+Serves: Better tools
+Changes: Visual/device sample
 
 ## Current behavior
 

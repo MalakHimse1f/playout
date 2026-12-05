@@ -1,6 +1,10 @@
 # PL-206: Backlog items made from a concept can't be opened from the project's Backlog list
 
 Bug
+Category: Serious bugs
+Parent: PL-187
+Serves: Better tools
+Changes: Project page/backlog list
 
 ## Current behavior
 

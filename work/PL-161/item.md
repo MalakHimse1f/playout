@@ -1,6 +1,10 @@
 # PL-161: Whole-section record conflicts still use code wording
 
 Bug
+Category: UI/UX
+Parent: PL-104
+Serves: Better tools
+Changes: Feature page/record conflicts
 
 ## Current behavior
 

@@ -1,6 +1,10 @@
 # PL-188: A confirmed fact card snaps shut while the rest glides
 
 Bug
+Category: UI/UX
+Parent: PL-180
+Serves: Better tools
+Changes: Decide/facts canvas
 
 ## Current behavior
 

@@ -1,6 +1,10 @@
 # PL-053: Layout on a phone
 
 UI refactor
+Category: UI/UX
+Blocks: PL-055
+Serves: Better tools
+Changes: Layout/phone view
 
 ## Intent
 

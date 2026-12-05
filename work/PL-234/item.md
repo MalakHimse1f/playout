@@ -1,6 +1,10 @@
 # PL-234: Make a demo loose ends: canned text on fields, a long way back, shared tab ids and old prototypes
 
 Bug
+Category: UI/UX
+Parent: PL-208
+Serves: Better tools
+Changes: Concepts canvas/demo frame
 
 ## Current behavior
 

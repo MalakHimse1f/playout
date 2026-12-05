@@ -1,6 +1,9 @@
 # PL-222: Concept backlog items carry assumptions, exclusions, size, dependencies and the approved revision
 
 Enhancement
+Category: Enhancements
+Serves: Better tools
+Changes: Concepts canvas/backlog preview
 
 ## Desired behavior
 

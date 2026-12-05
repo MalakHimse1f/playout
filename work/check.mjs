@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { LEGACY_STATUSES, SHARED_STATUSES, inlineQuestions, parseBacklog, parseDecision } from '../src/core/backlog.js';
+import { CATEGORIES, LEGACY_STATUSES, SHARED_STATUSES, headerLinesOf, inlineQuestions, parseBacklog, parseDecision } from '../src/core/backlog.js';
 
 const work = path.dirname(fileURLToPath(import.meta.url));
 const backlog = fs.readFileSync(path.join(work, '..', 'BACKLOG.md'), 'utf8');
@@ -28,6 +28,9 @@ const types = new Map([
 let statuses = [...new Set([...LEGACY_STATUSES, ...SHARED_STATUSES])];
 let finished = ['Done', 'Installed', 'Deployed'];
 let customAnswers = false;
+// With a Category column, every item.md carries the header lines (section 2) and rows run in category order.
+let categorized = false;
+const blocksOf = new Map();
 // The ID prefix belongs to the repository (section 2): Playout's own, or the one its first row uses.
 let idPattern = /^PL-\d{3}$/;
 const imagePattern = /^[\w.-]+\.(?:avif|gif|jpe?g|png|webp)$/i;
@@ -119,7 +122,19 @@ function isLight(item, id, title, type) {
     && !item.includes(fence + 'gherkin');
 }
 
-function checkItem(id, title, type, status) {
+/** The lines after the type line: Category as in the table, Serves, Changes as <screen>/<region> or flow <name>, optional Parent and Blocks. */
+function checkHeader(id, item, category) {
+  if (!categorized) return;
+  const head = headerLinesOf(item);
+  if (head.Category !== category) errors.push(id + ': item.md needs "Category: ' + category + '" right after the type line');
+  if (!head.Serves) errors.push(id + ': item.md needs a "Serves: <goal>" line');
+  if (!head.Changes) errors.push(id + ': item.md needs a "Changes: <screen>/<region>" or "Changes: flow <name>" line');
+  else if (!/^flow \S/.test(head.Changes) && !/^[^/]+\/[^/]+$/.test(head.Changes)) errors.push(id + ': Changes is not <screen>/<region> or flow <name>: ' + head.Changes);
+  if (head.Parent && !/^[A-Z][A-Z0-9]*-\d{3,}$/.test(head.Parent)) errors.push(id + ': Parent is not an ID: ' + head.Parent);
+  if (head.Blocks) blocksOf.set(id, head.Blocks.split(',').map((s) => s.trim()));
+}
+
+function checkItem(id, title, type, status, category) {
   const directory = path.join(work, id);
   if (!fs.statSync(directory, { throwIfNoEntry: false })?.isDirectory()) {
     errors.push(id + ': missing folder');
@@ -128,6 +143,7 @@ function checkItem(id, title, type, status) {
   const entries = fs.readdirSync(directory, { withFileTypes: true });
   const files = new Set(entries.filter((entry) => entry.isFile()).map((entry) => entry.name));
   const item = files.has('item.md') ? readText(directory, 'item.md') : '';
+  checkHeader(id, item, category);
   const sections = sectionsIn(item);
   const spec = types.get(type);
   const open = checkDecisions(id, directory);
@@ -208,16 +224,18 @@ if (parsed.declarations.statuses) {
   finished = parsed.declarations.finished ?? [];
 }
 customAnswers = parsed.declarations.customAnswers;
+categorized = parsed.columns.includes('Category');
 const firstId = parsed.rows.find((row) => row.id)?.id;
 if (firstId && !firstId.startsWith('PL-')) idPattern = new RegExp('^' + firstId.split('-')[0] + '-\\d{3,}$');
 for (const problem of parsed.problems) errors.push(problem);
-// Columns beyond ID, Title, Type, Area and Status are kept as written: another tool's column is not an error.
+// Columns beyond ID, Title, Category, Type, Area and Status are kept as written: another tool's column is not an error.
 const rowLines = parsed.rows.length;
 const tableLines = backlog.split(/\r?\n/).filter((line) => line.trimStart().startsWith('|')).length;
 if (parsed.header >= 0 && tableLines !== rowLines + 2) errors.push('BACKLOG.md: expected a single table');
 const ids = new Set();
+let rank = 0, finishedSeen = null;
 for (const row of parsed.rows) {
-  const { id, title, type, status } = row;
+  const { id, title, type, status, category } = row;
   if (!id || !idPattern.test(id) || row.problems.some((p) => p.startsWith('row has'))) {
     errors.push('BACKLOG.md: invalid item row: ' + Object.values(row.cells).join(' | '));
     continue;
@@ -226,8 +244,21 @@ for (const row of parsed.rows) {
   ids.add(id);
   if (!title) errors.push(id + ': missing title');
   if (!statuses.includes(status)) errors.push(id + ': invalid status ' + status);
-  if (types.has(type)) checkItem(id, title, type, status);
+  // Finished rows stay at the bottom (section 4); above them, rows run in category order (section 2).
+  if (finished.includes(status)) finishedSeen ??= id;
+  else if (finishedSeen) errors.push(id + ': listed below the finished row ' + finishedSeen + '; finished rows stay at the bottom');
+  if (categorized && !finished.includes(status)) {
+    const at = CATEGORIES.indexOf(category);
+    if (at < 0) errors.push(id + ': invalid category ' + category + ' (one of ' + CATEGORIES.join(', ') + ')');
+    else if (at < rank) errors.push(id + ': ' + category + ' is listed below ' + CATEGORIES[rank] + '; rows run in category order');
+    else rank = at;
+  }
+  if (types.has(type)) checkItem(id, title, type, status, category);
   else errors.push(id + ': invalid type ' + type);
+}
+
+for (const [id, list] of blocksOf) {
+  for (const other of list) if (other === id || !ids.has(other)) errors.push(id + ': Blocks names ' + other + ', which is not another row in BACKLOG.md');
 }
 
 for (const entry of fs.readdirSync(work, { withFileTypes: true })) {

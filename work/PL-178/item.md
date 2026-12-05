@@ -1,6 +1,10 @@
 # PL-178: Some missing-project errors give no next step
 
 Bug
+Category: Moderate bugs
+Parent: PL-124
+Serves: Better tools
+Changes: Home/project list
 
 ## Current behavior
 

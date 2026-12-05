@@ -1,6 +1,9 @@
 # PL-036: Verify copied orders with a real outside agent
 
 Enhancement
+Category: Minor bugs
+Serves: Better tools
+Changes: flow outside agent orders
 
 ## Desired behavior
 

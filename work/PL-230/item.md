@@ -1,6 +1,10 @@
 # PL-230: Research lists one competitor under two names and finds no complaints for the alias
 
 Bug
+Category: Moderate bugs
+Parent: PL-208
+Serves: Better tools
+Changes: flow concept research
 
 ## Current behavior
 

@@ -1,6 +1,10 @@
 # PL-189: Facts canvas entrances use their own fade instead of the motion tokens
 
 Bug
+Category: UI/UX
+Parent: PL-180
+Serves: Better tools
+Changes: Decide/facts canvas
 
 ## Current behavior
 

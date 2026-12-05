@@ -1,6 +1,9 @@
 # PL-034: Verify parallel builders and stop recovery with real agents
 
 Enhancement
+Category: Serious bugs
+Serves: Better tools
+Changes: flow parallel builders
 
 ## Desired behavior
 

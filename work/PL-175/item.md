@@ -1,6 +1,10 @@
 # PL-175: A downward pin bubble points away from its pin
 
 Bug
+Category: UI/UX
+Parent: PL-120
+Serves: Better tools
+Changes: Layout/comment pins
 
 ## Current behavior
 

@@ -1,6 +1,10 @@
 # PL-221: Data and integration contracts travel with each work order
 
 Enhancement
+Category: New features
+Blocks: PL-226
+Serves: Better tools
+Changes: Decide/data and integrations card
 
 ## Desired behavior
 

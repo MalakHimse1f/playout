@@ -1,6 +1,9 @@
 # PL-224: A portable, revision-pinned package for each work item, also readable over MCP
 
 Enhancement
+Category: New features
+Serves: Better tools
+Changes: Backlog/work order Copy menu
 
 ## Desired behavior
 

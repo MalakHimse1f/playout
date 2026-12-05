@@ -1,6 +1,10 @@
 # PL-142: Visual direction checks miss some of the guide's limits
 
 Bug
+Category: Moderate bugs
+Parent: PL-089
+Serves: Better tools
+Changes: flow visual check
 
 ## Current behavior
 

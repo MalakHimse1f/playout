@@ -1,6 +1,10 @@
 # PL-137: Other agent adapters may not run other folders' checks
 
 Bug
+Category: Minor bugs
+Parent: PL-083
+Serves: Better tools
+Changes: flow agent adapters
 
 ## Current behavior
 

@@ -1,6 +1,10 @@
 # PL-217: Show-on-scroll parts can be tapped while nearly invisible, and scroll markers still crowd each other
 
 Bug
+Category: UI/UX
+Parent: PL-207
+Serves: Better tools
+Changes: Prototype/show-on-scroll parts
 
 ## Current behavior
 

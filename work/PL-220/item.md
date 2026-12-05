@@ -1,6 +1,9 @@
 # PL-220: Every action and state in a slice traces to an acceptance example
 
 Enhancement
+Category: Enhancements
+Serves: Better tools
+Changes: Spec/ready check
 
 ## Desired behavior
 

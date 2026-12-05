@@ -1,6 +1,9 @@
 # PL-039: Verify the long Layout information card with a real agent
 
 Enhancement
+Category: Minor bugs
+Serves: Better tools
+Changes: flow Layout information card
 
 ## Desired behavior
 

@@ -1,6 +1,9 @@
 # PL-232: Ask the agent to reorder the backlog any way, and keep backlog rules the agent follows when it adds items
 
 Enhancement
+Category: New features
+Serves: Better tools
+Changes: Project page/backlog heading
 
 ## Desired behavior
 

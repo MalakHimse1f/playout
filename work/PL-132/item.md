@@ -1,6 +1,10 @@
 # PL-132: Slice 1's playbook slot answers fill slice 2
 
 Bug
+Category: Serious bugs
+Parent: PL-081
+Serves: Better tools
+Changes: flow next round
 
 ## Current behavior
 

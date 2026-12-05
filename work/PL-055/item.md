@@ -1,6 +1,9 @@
 # PL-055: Use Playout from an iPhone at home, away and offline
 
 Enhancement
+Category: New features
+Serves: Better tools
+Changes: Phone app/backlog list
 
 ## Desired behavior
 

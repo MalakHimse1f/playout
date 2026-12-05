@@ -1,6 +1,10 @@
 # PL-191: Standalone feature pages show the feature id in the crumb
 
 Bug
+Category: UI/UX
+Parent: PL-182
+Serves: Better tools
+Changes: Feature page/crumb
 
 ## Current behavior
 

@@ -1,6 +1,10 @@
 # PL-201: Autopilot tool picks: recommendation ignores effort, web sources offered without web, saved tools reorder
 
 Bug
+Category: Moderate bugs
+Parent: PL-183
+Serves: Better tools
+Changes: Brief/concept autopilot picker
 
 ## Current behavior
 

@@ -1,6 +1,10 @@
 # PL-169: One order file that can't be written stops the whole rebuild
 
 Bug
+Category: Serious bugs
+Parent: PL-115
+Serves: Better tools
+Changes: flow order rebuild
 
 ## Current behavior
 

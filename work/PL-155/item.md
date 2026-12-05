@@ -1,6 +1,10 @@
 # PL-155: Project setup can leave local.json without playout.json
 
 Bug
+Category: Minor bugs
+Parent: PL-099
+Serves: Better tools
+Changes: flow project setup
 
 ## Current behavior
 

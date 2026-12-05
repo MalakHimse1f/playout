@@ -1,6 +1,10 @@
 # PL-145: Project page shows features at Scope or Visual as still deciding
 
 Bug
+Category: Serious bugs
+Parent: PL-090
+Serves: Better tools
+Changes: Project page/feature list
 
 ## Current behavior
 

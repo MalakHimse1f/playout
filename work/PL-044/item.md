@@ -1,6 +1,9 @@
 # PL-044: Verify a real agent sees a corrected work order
 
 Enhancement
+Category: Minor bugs
+Serves: Better tools
+Changes: flow corrected work orders
 
 ## Desired behavior
 

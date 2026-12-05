@@ -1,6 +1,10 @@
 # PL-164: Own-write tracking lacks tests for its edge cases
 
 Bug
+Category: Minor bugs
+Parent: PL-111
+Serves: Better tools
+Changes: flow own-write tracking
 
 ## Current behavior
 

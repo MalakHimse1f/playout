@@ -1,6 +1,10 @@
 # PL-176: Small buttons are under the touch size outside the Backlog sheet
 
 Bug
+Category: UI/UX
+Parent: PL-121
+Serves: Better tools
+Changes: Backlog/sheet buttons
 
 ## Current behavior
 

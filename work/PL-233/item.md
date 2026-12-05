@@ -1,6 +1,10 @@
 # PL-233: Reorder the backlog by hand, and sort, filter and group it
 
 Enhancement
+Category: New features
+Blocks: PL-232
+Serves: Better tools
+Changes: Project page/backlog toolbar
 
 ## Desired behavior
 

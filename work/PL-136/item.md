@@ -1,6 +1,10 @@
 # PL-136: Some slice tags say slice 1 until their first update
 
 Bug
+Category: Serious bugs
+Parent: PL-081
+Serves: Better tools
+Changes: Feature page/slice tags
 
 ## Current behavior
 

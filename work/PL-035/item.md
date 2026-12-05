@@ -1,6 +1,9 @@
 # PL-035: Verify a full automatic fix and re-review with real agents
 
 Enhancement
+Category: Minor bugs
+Serves: Better tools
+Changes: flow review fixes
 
 ## Desired behavior
 

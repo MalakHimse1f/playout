@@ -1,6 +1,9 @@
 # PL-038: Verify agent sizing with recorded time and tokens
 
 Enhancement
+Category: Minor bugs
+Serves: Better tools
+Changes: flow agent sizing
 
 ## Desired behavior
 

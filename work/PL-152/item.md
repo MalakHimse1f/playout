@@ -1,6 +1,10 @@
 # PL-152: After a partial merge, Discard, instructions and retries tell the old story
 
 Bug
+Category: Serious bugs
+Parent: PL-095
+Serves: Better tools
+Changes: Backlog/merge and discard dialogs
 
 ## Current behavior
 

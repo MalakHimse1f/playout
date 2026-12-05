@@ -1,6 +1,10 @@
 # PL-130: Reloading the profile view drops focus and typed corrections
 
 Bug
+Category: Serious bugs
+Parent: PL-082
+Serves: Better tools
+Changes: Settings/Profile
 
 ## Current behavior
 

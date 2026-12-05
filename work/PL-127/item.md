@@ -1,6 +1,10 @@
 # PL-127: Output mapping squashes the Choose picker for a disallowed source field
 
 Bug
+Category: UI/UX
+Parent: PL-079
+Serves: Better tools
+Changes: Settings/Playbook output mapping
 
 ## Current behavior
 
