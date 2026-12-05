@@ -32,7 +32,7 @@ Open work on the Playout web app.
 | [PL-053](work/PL-053/) | Layout on a phone | UI refactor | Open |
 | [PL-055](work/PL-055/) | Use Playout from an iPhone at home, away and offline | Enhancement | Open |
 | [PL-119](work/PL-119/) | Phone toasts and notes are half-width and can stack off screen | Bug | In progress |
-| [PL-120](work/PL-120/) | Pin bubbles can run off the canvas or under headings | Bug | Open |
+| [PL-120](work/PL-120/) | Pin bubbles can run off the canvas or under headings | Bug | In progress |
 | [PL-121](work/PL-121/) | Backlog sheet footer buttons are small and wrap on a phone | Bug | Open |
 | [PL-123](work/PL-123/) | Gap children lose their parent reference on an engineering stop | Bug | Open |
 | [PL-124](work/PL-124/) | Serving the sample in place rewrites its files | Bug | Open |
