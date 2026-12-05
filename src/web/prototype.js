@@ -37,13 +37,14 @@ function stop() {
   run = null;
   pause();
 }
-function show(id, remember = true) {
-  if (remember && id !== page) last.push(page);
+// part: the control the user just used, kept focused when it is on the new screen. scroll: where Back returns to.
+function show(id, remember = true, { part, scroll } = {}) {
+  if (remember && id !== page) last.push({ id: page, scroll: actualSize ? stage.scrollTop : undefined });
   page = id;
   const item = byId.get(page);
   const drawing = item.frames[pose];
   const overlay = '.wf-alert, .wf-sheet';
-  const previousPanel = frame.querySelector(overlay)?.dataset.part;
+  const before = new Set([...frame.querySelectorAll('[data-part]')].map((element) => element.dataset.part));
   frame.innerHTML = drawing?.html ?? '';
   shown = drawing;
   screens.value = page;
@@ -67,13 +68,30 @@ function show(id, remember = true) {
   }
   fit();
   const panel = actualSize && frame.querySelector(overlay);
-  if (panel) {
-    const top = stage.getBoundingClientRect().top;
-    const bounds = panel.getBoundingClientRect();
-    const samePanel = previousPanel && previousPanel === panel.dataset.part;
-    stage.scrollTop += samePanel ? bounds.bottom - top - stage.clientHeight + 12 : bounds.top - top - 12;
+  const control = panel && part && [...frame.querySelectorAll('[data-wf-tap]')].find((element) => element.dataset.part === part);
+  control?.focus({ preventScroll: true });
+  if (actualSize && scroll !== undefined) stage.scrollTop = scroll;
+  else if (panel) {
+    const fresh = [panel, ...panel.querySelectorAll('[data-part]')].filter((element) => !before.has(element.dataset.part));
+    reveal(control, fresh.length ? fresh : [panel]);
   } else stage.scrollTo(0, 0);
   return panel;
+}
+// Scrolls the canvas so the elements sit in the part of it the window shows. When they do not fit,
+// shows their top, moved only as far as keeps the focused control in view.
+function reveal(focused, elements) {
+  const moving = frame.getAnimations({ subtree: true });
+  for (const animation of moving) animation.currentTime = animation.effect.getComputedTiming().endTime;
+  const rects = [focused, ...elements].filter(Boolean).map((element) => element.getBoundingClientRect());
+  for (const animation of moving) animation.currentTime = 0;
+  const box = stage.getBoundingClientRect();
+  const top = Math.max(box.top, 0) + 12;
+  const bottom = Math.min(box.bottom, innerHeight) - 12;
+  const wantTop = Math.min(...rects.map((rect) => rect.top));
+  const wantBottom = Math.max(...rects.map((rect) => rect.bottom));
+  let move = wantTop < top || wantBottom - wantTop > bottom - top ? wantTop - top : Math.max(0, wantBottom - bottom);
+  if (focused) move = Math.max(move, rects[0].bottom - bottom);
+  stage.scrollTop += move;
 }
 function fit() {
   if (!shown) return;
@@ -96,9 +114,9 @@ zoom.onclick = () => {
 
 function follow(flow) {
   stop();
-  const panel = show(flow.to);
-  if (panel) stage.focus();
-  else screens.focus();
+  const panel = show(flow.to, true, { part: flow.part });
+  if (!panel) screens.focus();
+  else if (!frame.contains(document.activeElement)) stage.focus({ preventScroll: true });
 }
 function usePart(event) {
   const part = event.target.closest('[data-wf-tap]');
@@ -114,7 +132,12 @@ frame.addEventListener('keydown', (event) => {
 screens.onchange = () => { stop(); show(screens.value); };
 poses.onchange = () => { stop(); pose = poses.value; show(page, false); };
 journeys.onchange = stop;
-back.onclick = () => { stop(); if (last.length) show(last.pop(), false); };
+back.onclick = () => {
+  stop();
+  if (!last.length) return;
+  const { id, scroll } = last.pop();
+  show(id, false, { scroll });
+};
 function startJourney() {
   const journey = model.journeys[Number(journeys.value) || 0];
   if (!journey) return;
