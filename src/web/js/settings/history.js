@@ -227,7 +227,7 @@ export function historyViews(ctx) {
     const limit = allowance(event);
     const singleAllowance = event.changes.length === 1 && limit;
     const missing = Boolean(limit && error && !restore.basis.trim());
-    const basis = limit && h(`textarea.ta${missing ? '.sx-block' : ''}`, { rows: 3, value: restore.basis, attrs: { 'data-blocking': missing ? '' : null },
+    const basis = limit && h(`textarea.ta${missing ? '.sx-block' : ''}`, { rows: 3, value: restore.basis, attrs: { 'aria-label': 'Basis for the limit', 'data-blocking': missing ? '' : null },
       oninput: (e) => { restore.basis = e.target.value; if (restore.basis.trim()) { e.target.classList.remove('sx-block'); e.target.removeAttribute('data-blocking'); } } });
     async function save() {
       if (limit && !restore.basis.trim()) {

@@ -366,7 +366,7 @@ export function mountSettings(root, { project: projectId, section }, { navigate 
     if (!ctx.readOnly() && list.length) {
       card = h('div.sx-card', { data: { kind: 'dirty', block: 'save-bar' }, attrs: { role: 'region', 'aria-label': 'Unsaved settings' } },
         reviewing ? h('div.sx-card-b', changeList(shown, (c) => d.revert(c.path)), effects(),
-          h('label.hs-basis', 'Save note (optional)', h('input.in', { value: d.note, oninput: (e) => { d.note = e.target.value; } }))) : null,
+          h('label.hs-basis', 'Save note (optional)', h('input.in', { value: d.note, attrs: { 'aria-label': 'Save note' }, oninput: (e) => { d.note = e.target.value; } }))) : null,
         problems.length ? h('div.sx-blocks', { attrs: { role: 'alert' } },
           h('b', problems.length === 1 ? 'One thing to change before you can save' : `${problems.length} things to change before you can save`),
           h('ul', problems.map((p, i) => h('li', h('span', p.text),

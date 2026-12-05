@@ -3,6 +3,7 @@
 // the repaint removed (the question-box answer, a surface's sample text) are shown, with Copy.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
@@ -57,6 +58,15 @@ test('typed words survive a repaint that moves, replaces or removes their field'
         out.byId = { mine: app.querySelector('#own-d1').value, other: app.querySelector('#own-d0').value, focused: document.activeElement?.id ?? null };
         clear();
 
+        // The settings save bar drawn again while the save note is typed in: it keeps focus, caret and words.
+        const bar = (note) => '<div class="sx-card"><label class="hs-basis">Save note (optional)<input class="in" aria-label="Save note" value="' + note + '"></label><button>Save</button></div>';
+        paint(bar(''));
+        type(app.querySelector('input'), 'Tidy the limits');
+        app.querySelector('input').setSelectionRange(5, 5);
+        keepPlace(() => paint(bar('Tidy the limits')));
+        const note = app.querySelector('input');
+        out.bar = { focused: document.activeElement === note, caret: [note.selectionStart, note.selectionEnd], value: note.value };
+
         // A field with nothing to know it by is never given to the field drawn in its place; its words are shown.
         paint('<div class="cp-text"><input class="in"></div>');
         type(app.querySelector('input'), 'Sample title');
@@ -84,7 +94,14 @@ test('typed words survive a repaint that moves, replaces or removes their field'
   assert.equal(result.removed.copy, true, 'with Copy');
   assert.deepEqual(result.redrawn, { value: 'Only Tuesdays', focused: true, toast: null });
   assert.deepEqual(result.byId, { mine: 'My own words', other: '', focused: 'own-d1' });
+  assert.deepEqual(result.bar, { focused: true, caret: [5, 5], value: 'Tidy the limits' });
   assert.equal(result.noIdentity.value, '', 'the new field is left as it is');
   assert.match(result.noIdentity.toast ?? '', /You wrote: “Sample title”/);
   assert.equal(result.stillShown, null);
+});
+
+test('fields the settings page draws again inside keepPlace have a name to be found by', () => {
+  const read = (rel) => fs.readFileSync(new URL(`../../src/web/js/${rel}`, import.meta.url), 'utf8');
+  assert.match(read('settings/page.js'), /h\('input\.in', \{ value: d\.note, attrs: \{ 'aria-label': 'Save note' \}/);
+  assert.match(read('settings/history.js'), /h\(`textarea\.ta\$\{missing \? '\.sx-block' : ''\}`, \{ rows: 3, value: restore\.basis, attrs: \{ 'aria-label': 'Basis for the limit'/);
 });
