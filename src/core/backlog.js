@@ -297,6 +297,41 @@ export function patchStatus(text, id, from, to, { open = false } = {}) {
 // ---------- decisions ----------
 
 const DECISION_FILE = /^D-(\d{2,})\.md$/;
+/** An item.md's `## ` sections in file order, each with its text as written (trimmed): [{ heading, text }]. */
+export function itemSections(text) {
+  const item = String(text ?? '').replace(/^﻿/, '').replace(/\r\n?/g, '\n');
+  const found = [...item.matchAll(/^## ([^\n]+)\n?/gm)];
+  return found.map((m, i) => ({ heading: m[1].trim(), text: item.slice(m.index + m[0].length, found[i + 1]?.index).trim() }));
+}
+
+// Where an item says what it is about, by type: the first of these with prose gives its one line.
+const SUMMARY_FROM = ['Desired behavior', 'Intent', 'Current behavior', 'Source'];
+const SUMMARY_MAX = 200;
+
+/**
+ * One line that says what an item is about: the first line of prose (not a heading, code or a "Depends on:" note)
+ * of its Desired behavior, Intent, Current behavior or Source, else of the whole file after its title and type.
+ * Null when there is none. Cut at a word with "..." past 200 characters.
+ */
+export function itemSummary(text) {
+  const sections = itemSections(text);
+  // The whole file after its title line and the type line below it.
+  const rest = String(text ?? '').replace(/^﻿/, '').replace(/\r\n?/g, '\n').replace(/^# [^\n]*\n\s*[^\n]*\n?/, '');
+  const bodies = [...SUMMARY_FROM.map((h) => sections.find((s) => s.heading === h)?.text), rest];
+  for (const body of bodies) {
+    let fenced = false;
+    for (const raw of String(body ?? '').split('\n')) {
+      const line = raw.trim();
+      if (line.startsWith('```')) { fenced = !fenced; continue; }
+      if (fenced || !line || /^(#|\||<|Depends on:|Runs in parallel|Decision needed:)/i.test(line)) continue;
+      const plain = line.replace(/^[-*]\s+|^\d+\.\s+/, '');
+      if (plain.length <= SUMMARY_MAX) return plain;
+      return `${plain.slice(0, SUMMARY_MAX).replace(/\s+\S*$/, '')}...`;
+    }
+  }
+  return null;
+}
+
 export const decisionNumber = (name) => DECISION_FILE.exec(name)?.[1] ?? null;
 
 /** The next D-NN for an item whose decisions folder holds `names`. Numbers are never reused. */
