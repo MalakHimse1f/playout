@@ -204,8 +204,10 @@ function question(item, model, ctx) {
 
 /** The question closed while a reply was being written: the thread takes no more replies, the draft stays copyable. */
 export function closedQuestion(item, ctx) {
-  const comment = ctx.s.view.record.comments.filter((c) => c.on.kind === 'order' && c.on.ref === item.id && c.kind === 'question' && c.state !== 'open').at(-1);
-  const unsent = comment ? closedReply(ctx, comment.id) : null;
+  // The newest closed question that still holds a draft: an older one can keep its draft after a later question closes.
+  const closed = ctx.s.view.record.comments.filter((c) => c.on.kind === 'order' && c.on.ref === item.id && c.kind === 'question' && c.state !== 'open').reverse();
+  let comment, unsent;
+  for (comment of closed) if ((unsent = closedReply(ctx, comment.id))) break;
   if (!unsent) return null;
   const backers = [...new Set(Object.values(comment.backedBy ?? {}).filter(Boolean))].join(' and ');
   const how = comment.state === 'settled' ? `${backers || 'Product and engineering'} settled it`
