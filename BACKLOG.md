@@ -31,13 +31,12 @@ Open work on the Playout web app.
 | [PL-052](work/PL-052/) | Decide on a phone | UI refactor | Open |
 | [PL-053](work/PL-053/) | Layout on a phone | UI refactor | Open |
 | [PL-055](work/PL-055/) | Use Playout from an iPhone at home, away and offline | Enhancement | Open |
-| [PL-104](work/PL-104/) | Record conflict messages use code wording | Bug | In progress |
-| [PL-105](work/PL-105/) | Open linked backlog questions don't mark Decide as waiting | Bug | Open |
+| [PL-105](work/PL-105/) | Open linked backlog questions don't mark Decide as waiting | Bug | In progress |
 | [PL-106](work/PL-106/) | A decision answered in its backlog file still blocks the Spec gate | Bug | Open |
 | [PL-107](work/PL-107/) | Playout never writes the read-only copy of a question it answers | Bug | Open |
 | [PL-108](work/PL-108/) | Linked backlog questions lose focus and order on refresh | Bug | Open |
 | [PL-109](work/PL-109/) | Nothing links a feature decision to a backlog question | Bug | Open |
-| [PL-110](work/PL-110/) | A refresh can drop typing in fields with no draft store | Bug | Open |
+| [PL-110](work/PL-110/) | A refresh can drop typing in fields with no draft store | Bug | In progress |
 | [PL-111](work/PL-111/) | An outside history edit can be counted as Playout's own | Bug | Open |
 | [PL-112](work/PL-112/) | The held-change note talks about leaving the field | Bug | Open |
 | [PL-113](work/PL-113/) | Machine-path detection misses some paths and flags some commands | Bug | Open |
@@ -49,7 +48,6 @@ Open work on the Playout web app.
 | [PL-119](work/PL-119/) | Phone toasts and notes are half-width and can stack off screen | Bug | Open |
 | [PL-120](work/PL-120/) | Pin bubbles can run off the canvas or under headings | Bug | Open |
 | [PL-121](work/PL-121/) | Backlog sheet footer buttons are small and wrap on a phone | Bug | Open |
-| [PL-122](work/PL-122/) | More tests wait on fixed sleeps for file watchers | Bug | In progress |
 | [PL-123](work/PL-123/) | Gap children lose their parent reference on an engineering stop | Bug | Open |
 | [PL-124](work/PL-124/) | Serving the sample in place rewrites its files | Bug | Open |
 | [PL-125](work/PL-125/) | The opencode adapter's port can be taken before opencode starts | Bug | Open |
@@ -87,3 +85,5 @@ Open work on the Playout web app.
 | [PL-157](work/PL-157/) | Settings transactions and drafts still have rough edges | Bug | Open |
 | [PL-158](work/PL-158/) | The desktop Backlog section is display-only and misses folder changes | Bug | Open |
 | [PL-159](work/PL-159/) | Broken backlog rows give the wrong refusal or none at build | Bug | Open |
+| [PL-160](work/PL-160/) | Headless Chrome runs can still hang or start slowly | Bug | Open |
+| [PL-161](work/PL-161/) | Whole-section record conflicts still use code wording | Bug | Open |
