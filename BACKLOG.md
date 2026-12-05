@@ -62,10 +62,8 @@ Open work on the Playout web app.
 | [PL-045](work/PL-045/) | Compare editable Layout skills and tools for device-aware UX | Enhancement | Open |
 | [PL-046](work/PL-046/) | Guide visual direction for new and early apps | Enhancement | Open |
 | [PL-049](work/PL-049/) | Agree one repository format shared with ShapeShiftr2 | Enhancement | In progress |
-| [PL-051](work/PL-051/) | Serve every registered project's backlog with safe answers | Enhancement | In progress |
 | [PL-052](work/PL-052/) | Decide on a phone | UI refactor | Open |
 | [PL-053](work/PL-053/) | Layout on a phone | UI refactor | Open |
-| [PL-054](work/PL-054/) | Start builds on the Mac from a phone | Enhancement | In progress |
 | [PL-055](work/PL-055/) | Use Playout from an iPhone at home, away and offline | Enhancement | Open |
 | [PL-057](work/PL-057/) | A refused save or the version move can still lose an edit | Bug | Open |
 | [PL-058](work/PL-058/) | Decide shows and answers a backlog item's decision files | Enhancement | Open |
