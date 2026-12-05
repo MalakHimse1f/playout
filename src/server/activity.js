@@ -1,0 +1,161 @@
+// Agent activity (PL-216): every agent job in this Playout, across projects and features, as one list for the top
+// bar's activity panel. It reads the jobs jobs.js keeps; nothing here keeps jobs of its own.
+//
+//   describeJob(spec)          the label in plain words and the page its result shows up on, when a job starts.
+//                              Every kind of job is named in KINDS; a kind that is not cannot start.
+//   activityRow(job, owner)    one job as the panel shows it
+//   activityList(jobs, owner)  running jobs first, then the jobs that ended in the last hour, at most RECENT of them
+//   activityFeed(send)         tells every page when a job starts, moves on to a new step, or ends
+
+const RECENT = 10;
+const RECENT_MS = 60 * 60 * 1000;
+const STEP_LIMIT = 160;
+const FEED_WAIT_MS = 1000;
+
+const enc = encodeURIComponent;
+const featurePage = ({ project, feature }, step = '') => `/p/${enc(project)}/f/${enc(feature)}${step ? `/${step}` : ''}`;
+const settingsPage = ({ project }, section = '') => `/p/${enc(project)}/settings${section ? `/${section}` : ''}`;
+const concepts = (job) => featurePage(job, 'concepts');
+const concept = (job) => (job.request?.concept ?? job.request?.n);
+
+/** The workspace step each stage of a run lands on, and what the run is doing then. */
+const RUN_STAGES = {
+  ground: ['brief', 'Reading the brief'],
+  research: ['research', 'Researching'],
+  facts: ['decide', 'Finding the facts'],
+  decisions: ['decide', 'Drafting the decisions'],
+  layout: ['layout', 'Drawing the layout'],
+  plan: ['backlog', 'Planning the backlog'],
+};
+
+/** kind → (job) → { label, open }. `open` is a page inside Playout where the job's result shows up. */
+export const KINDS = {
+  autopilot: (job) => ({ label: 'Drawing concepts', open: concepts(job) }),
+  'concept-app': (job) => ({ label: `Building concept ${concept(job)}${job.request?.name ? `: ${job.request.name}` : ''}`, open: concepts(job) }),
+  change: (job) => ({ label: `Changing concept ${concept(job)}`, open: concepts(job) }),
+  backlog: (job) => ({ label: `Making a backlog from concept ${concept(job)}`, open: concepts(job) }),
+  refactor: (job) => ({ label: 'Researching the refactor', open: featurePage(job, 'refactor') }),
+  run: (job) => {
+    const [step, words] = RUN_STAGES[job.stage] ?? ['', 'Working on the feature'];
+    return { label: words, open: featurePage(job, step) };
+  },
+  ask: (job) => ({ label: 'Answering a question', open: featurePage(job) }),
+  draft: (job) => ({ label: 'Drafting an answer', open: featurePage(job, 'decide') }),
+  estimate: (job) => ({ label: 'Estimating the answers', open: featurePage(job, 'scope') }),
+  deeper: (job) => ({ label: 'Estimating from the code', open: featurePage(job, 'scope') }),
+  visual: (job) => ({ label: 'Finding visual directions', open: featurePage(job, 'visual') }),
+  redraw: (job) => ({ label: 'Redrawing the layout', open: featurePage(job, 'layout') }),
+  arrange: (job) => ({ label: 'Arranging the screens', open: featurePage(job, 'layout') }),
+  build: (job) => ({ label: 'Building the backlog', open: featurePage(job, 'backlog') }),
+  review: (job) => ({ label: 'Checking the build', open: featurePage(job, 'backlog') }),
+  setup: (job) => ({ label: 'Setting up the project', open: settingsPage(job) }),
+  'profile-scan': (job) => ({ label: 'Reading the project profile', open: settingsPage(job, 'profile') }),
+  'kit-feedback': (job) => ({ label: 'Answering about a kit', open: settingsPage(job, 'kits') }),
+  'component-kit': (job) => ({ label: 'Proposing a component kit', open: settingsPage(job, 'kits') }),
+  'device-kit': (job) => ({ label: 'Proposing a device kit', open: settingsPage(job, 'kits') }),
+  'surface-kit': (job) => ({ label: 'Proposing a surface kit', open: settingsPage(job, 'kits') }),
+  'preset-kit': (job) => ({ label: 'Proposing a rule preset', open: settingsPage(job, 'kits') }),
+};
+
+/** A page of this Playout: one path from its root, never another site ("//host", "\\host", "https:") or a file. */
+export const insidePlayout = (route) => typeof route === 'string' && /^\/(?![/\\])[^\\\s:]*$/.test(route) && !route.split('/').includes('..');
+
+/**
+ * The label and the page of a job that is starting. A spec may bring its own label; the page always comes from KINDS.
+ * Throws for a kind KINDS does not name, so no kind of job can run without saying what it is and where it lands.
+ */
+export function describeJob(spec) {
+  const about = Object.hasOwn(KINDS, spec.kind) ? KINDS[spec.kind](spec) : null;
+  if (!about) throw new Error(`A "${spec.kind}" job has no label or page in src/server/activity.js: add it to KINDS.`);
+  const open = insidePlayout(about.open) ? about.open : '/';
+  return { label: String(spec.label || about.label).slice(0, 120), open };
+}
+
+// A stage saying which agent it runs on ("claude opus high") is not a step.
+const ROUTE_LINE = /^[a-z][\w-]*(?: \S+)?(?: (?:low|medium|high|max|xhigh|minimal))?$/;
+
+/** What the job is doing now: its last status line in plain words, else the label. */
+function stepOf(job) {
+  for (let i = job.events.length - 1; i >= 0; i--) {
+    const e = job.events[i];
+    if (e.type !== 'status' || !e.text) continue;
+    const line = String(e.text).split('\n').map((l) => l.trim()).filter(Boolean).at(-1) ?? '';
+    if (line && !ROUTE_LINE.test(line)) return line.slice(0, STEP_LIMIT);
+  }
+  return null;
+}
+
+/** How far a build is, when it has said its steps: work orders finished of all of them. */
+function progressOf(job) {
+  if (job.kind !== 'build') return null;
+  let total = 0;
+  const done = new Set();
+  for (const e of job.events) {
+    if (e.build?.steps) total = e.build.steps.flat().length;
+    if (e.type === 'usage' && e.stage === 'build') for (const id of e.orders ?? []) done.add(id);
+  }
+  return total ? { done: Math.min(done.size, total), total } : null;
+}
+
+/** One job as the activity panel shows it. `owner`: the person may stop it from the panel. */
+export function activityRow(job, owner) {
+  const { label, open } = job.label && job.open ? job : describeJob(job);
+  const running = job.state === 'running';
+  const progress = running ? progressOf(job) : null;
+  return {
+    id: job.id,
+    label,
+    project: job.project ?? null,
+    feature: job.feature ?? null,
+    kind: job.kind,
+    state: job.state,
+    ...(running && job.stopping ? { stopping: true } : {}),
+    step: running ? (job.stopping ? 'Stopping' : stepOf(job)) : null,
+    started: job.started,
+    ...(job.ended ? { ended: job.ended } : {}),
+    ...(job.state === 'failed' && job.error ? { error: String(job.error).slice(0, STEP_LIMIT) } : {}),
+    ...(progress ? { progress } : {}),
+    ...(owner && running && !job.stopping ? { stoppable: true } : {}),
+    open,
+  };
+}
+
+/** Running jobs first, oldest first; then those that ended in the last hour, newest first, at most RECENT. */
+export function activityList(jobs, owner, now = Date.now()) {
+  const running = jobs.filter((j) => j.state === 'running').sort((a, b) => a.started.localeCompare(b.started));
+  const ended = jobs
+    .filter((j) => j.state !== 'running' && j.ended && now - Date.parse(j.ended) <= RECENT_MS)
+    .sort((a, b) => b.ended.localeCompare(a.ended))
+    .slice(0, RECENT);
+  return [...running, ...ended].map((j) => activityRow(j, owner));
+}
+
+/**
+ * Tells every page about a job: at once when it starts, is asked to stop, or ends, and at most once a second while it
+ * runs, with its latest step. `send(job)` writes the row to each page's event stream.
+ */
+export function activityFeed(send, wait = FEED_WAIT_MS) {
+  const told = new Map(); // job id → the state last told: running, or stopping
+  const stateOf = (job) => (job.stopping && job.state === 'running' ? 'stopping' : job.state);
+  const later = new Map(); // job id → timer
+  const tell = (job) => {
+    clearTimeout(later.get(job.id));
+    later.delete(job.id);
+    if (job.state === 'running') told.set(job.id, stateOf(job));
+    else told.delete(job.id);
+    send(job);
+  };
+  return {
+    changed(job) {
+      if (told.get(job.id) !== stateOf(job)) return tell(job);
+      if (later.has(job.id)) return;
+      const timer = setTimeout(() => tell(job), wait);
+      timer.unref?.();
+      later.set(job.id, timer);
+    },
+    close() {
+      for (const timer of later.values()) clearTimeout(timer);
+      later.clear();
+    },
+  };
+}

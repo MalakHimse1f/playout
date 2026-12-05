@@ -4,7 +4,7 @@
 
 import { api, jobId } from '../api.js';
 import { getState } from '../state.js';
-import { clock, dialog, enter, h, icon, modKey, toast } from '../ui.js';
+import { clock, dialog, enter, h, icon, modKey, spinner, toast } from '../ui.js';
 import { agentPicker } from '../assist/agent.js';
 import { repaint, segmented } from './parts.js';
 
@@ -106,7 +106,7 @@ export function createKitDialog(ctx, { previous = null } = {}) {
         if (fresh) landed.add(s.name);
         return h(`li.${s.state}${fresh ? '.fresh' : ''}`, h('i', s.state === 'done' ? icon('ok') : null), h('span', s.name));
       })),
-      h('div.kc-live', h('span.su-pulse', h('i'), h('i'), h('i')), h('span', job?.events?.findLast((e) => e.type === 'status')?.text ?? 'Starting'), h('b.kc-clock.mono', clock(Date.now() - started))),
+      h('div.kc-live', spinner(), h('span', job?.events?.findLast((e) => e.type === 'status')?.text ?? 'Starting'), h('b.kc-clock.mono', clock(Date.now() - started))),
       h('small', 'You can close this. The kit keeps building and appears under Component kits.')));
   }
 

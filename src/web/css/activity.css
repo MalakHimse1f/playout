@@ -1,0 +1,38 @@
+/* Agent activity (PL-216): the top bar's button and its panel. A popover on a wide screen, a sheet on a phone. */
+
+.act-btn { position: relative; gap: 6px; }
+.act-btn .act-i { display: inline-grid; place-items: center; width: 15px; height: 15px; }
+.act-btn .act-i svg { width: 15px; height: 15px; }
+.act-btn .act-i .wk-spin { width: 12px; height: 12px; }
+.act-btn[data-s="running"] { color: var(--ink); }
+.act-n { font-style: normal; min-width: 15px; height: 15px; padding: 0 3px; border-radius: 8px; background: var(--ink); color: var(--paper); font: 600 9px/15px var(--mono); text-align: center; }
+.act-dot { position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 2px var(--paper); }
+
+.pop.act-pop { width: 400px; max-width: calc(100vw - 16px); max-height: min(70vh, 560px); overflow: auto; overscroll-behavior: contain; }
+.act-list { display: flex; flex-direction: column; }
+.act-h { padding: 10px 10px 4px; font-size: var(--fs-2xs); font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--t3); }
+.act-empty { margin: 0; padding: 14px 10px 16px; font-size: var(--fs-s); color: var(--t2); }
+.act-row { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 7px; }
+.act-row + .act-row { border-top: 1px solid var(--hair); border-radius: 0; }
+.act-t { display: flex; align-items: center; gap: 8px; font-size: var(--fs-m); font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.act-row:not([data-s="running"]) .act-t { font-weight: 500; color: var(--t2); }
+.act-m { display: flex; flex-wrap: wrap; gap: 2px 0; font-size: var(--fs-xs); line-height: 1.4; color: var(--t2); overflow-wrap: anywhere; }
+.act-m > span + span::before { content: "·"; margin: 0 6px; color: var(--t3); }
+.act-w { color: var(--t3); }
+.act-c { font-family: var(--mono); color: var(--t3); }
+.act-row[data-s="failed"] .act-d { color: var(--ink); }
+.act-line { height: 3px; border-radius: 2px; background: var(--f2); overflow: hidden; }
+.act-line i { display: block; height: 100%; width: 0; border-radius: 2px; background: var(--ink); transition: width .4s var(--glide); }
+.act-b { display: flex; justify-content: flex-end; gap: 6px; }
+.act-b .btn svg { width: 13px; height: 13px; }
+
+@media (max-width: 640px) {
+  .pop.act-pop {
+    left: 0 !important; right: 0; top: auto !important; bottom: 0;
+    width: 100%; max-width: none; max-height: 78vh;
+    border-width: 1px 0 0; border-radius: 16px 16px 0 0;
+    padding: 8px 8px calc(12px + env(safe-area-inset-bottom));
+    transform-origin: bottom center;
+  }
+  .act-row .btn.sm { height: 36px; padding: 0 14px; }
+}

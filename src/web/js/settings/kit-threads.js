@@ -4,7 +4,7 @@
 
 import { api } from '../api.js';
 import { getState } from '../state.js';
-import { enter, h, icon, plural, relTime } from '../ui.js';
+import { enter, h, icon, plural, relTime, spinner } from '../ui.js';
 import { disclosure } from '../controls.js';
 import { agentPicker, agentWords } from '../assist/agent.js';
 import { pathWarning } from '../path-warn.js';
@@ -107,7 +107,7 @@ export function kitThreads(ctx, { project, kit, part, partName, open, canWrite }
     const proposal = [...t.comments].reverse().find((c) => c.proposal)?.proposal;
     const body = [
       t.comments.map((c) => comment(c)),
-      waiting(t) && !t.comments.at(-1).failed ? h('div.kt-c.ag.thinking', h('span.su-pulse', h('i'), h('i'), h('i')), h('span', 'Reading the component and your comment')) : null,
+      waiting(t) && !t.comments.at(-1).failed ? h('div.kt-c.ag.thinking', spinner(), h('span', 'Reading the component and your comment')) : null,
     ];
     if (t.status !== 'open') {
       return disclosure({ key: `kt-old-${t.id}`, cls: 'kt-closed',

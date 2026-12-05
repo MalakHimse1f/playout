@@ -10,6 +10,7 @@
 import { DV } from '../../../kits/devices/devices.js';
 import * as R from '/core/record.js';
 import { deviceName, featureTargets } from '/core/targets.js';
+import { merge } from './activity-model.js';
 import { api, ApiError, events, jobId } from './api.js';
 import { connection, keepPlace, problemNote, reloadWhenCalm, updatedNote, whenCalm } from './live.js';
 import { toast } from './ui.js';
@@ -384,6 +385,7 @@ function listen(project, feature) {
       keepPlace(() => set({ job }));
       if (was?.state === 'running' && job.state !== 'running') liveRefresh('feature');
     },
+    activity: (data) => set({ activity: merge(state.activity, data) }), // every agent job, for the top bar (PL-216)
     presence: (data) => {
       const me = state.me;
       const people = (data.people ?? []).filter((p) => !(me && p.name === me.name && p.seat === me.seat));
@@ -746,6 +748,17 @@ export const actions = {
     }
     if (state.feature?.id === f) set((s) => ({ feature: { ...s.feature, refactor: reply.refactor } }));
     return reply.job ? actions.run({ stage: 'refactor' }, async () => reply) : null;
+  },
+
+  /** Every agent job, for a page whose event stream has not said them (PL-216). */
+  async loadActivity() {
+    try { set({ activity: merge(state.activity, await api.request('GET', '/api/activity')) }); } catch {}
+  },
+
+  /** Stops a job from the activity panel. Its row says Stopping until the job has. */
+  async stopActivity(id) {
+    await api.stopJob(id);
+    set({ activity: (state.activity ?? []).map((r) => (r.id === id && r.state === 'running' ? { ...r, stopping: true, stoppable: false, step: 'Stopping' } : r)) });
   },
 
   async stopJob() {

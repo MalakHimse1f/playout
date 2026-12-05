@@ -36,8 +36,11 @@ const view = ({ id, kind, stage, state, stopping, started, ended, request, event
 const snapshot = ({ id, kind, stage, state, stopping, started, request, events }) =>
   ({ id, kind, stage, state, ...(stopping ? { stopping: true } : {}), type: 'status', started, ...(request ? { request } : {}), events: [...events] });
 
-/** @param {{ publish: (job: object, event: object) => void }} options */
-export function createJobs({ publish }) {
+/**
+ * @param {{ publish: (job: object, event: object) => void, changed?: (job: object) => void }} options
+ * `changed` hears of a job when it starts and on each of its events, after `publish` (the activity panel, PL-216).
+ */
+export function createJobs({ publish, changed = () => {} }) {
   const jobs = new Map();
   const live = () => [...jobs.values()].filter((j) => j.state === 'running');
 
@@ -66,6 +69,7 @@ export function createJobs({ publish }) {
     }
     // A client that first hears of a job from a live event also learns what was asked.
     publish(job, job.request ? { ...event, request: job.request } : event);
+    changed(job);
   }
 
   function finish(job, outcome) {
@@ -82,6 +86,9 @@ export function createJobs({ publish }) {
     view,
     get: (id) => jobs.get(id),
 
+    /** Every job kept: running, and the last ones that ended. */
+    all: () => [...jobs.values()],
+
     /** The running jobs of a project or of one feature; without either, all of them. */
     running: ({ project, feature } = {}) =>
       live().filter((j) => (!project || j.project === project) && (!feature || j.feature === feature)).map(snapshot),
@@ -96,6 +103,7 @@ export function createJobs({ publish }) {
       const controller = new AbortController();
       const job = { ...spec, id: crypto.randomBytes(6).toString('hex'), state: 'running', started: new Date().toISOString(), events: [], controller };
       jobs.set(job.id, job);
+      changed(job);
       const handle = { signal: controller.signal, event: (type, fields) => job.state === 'running' && record(job, type, fields) };
       job.settled = Promise.resolve()
         .then(() => run(handle))

@@ -24,7 +24,7 @@ import { block, parse } from '../layout/markdown.js';
 import { segmented } from '../settings/parts.js';
 import { actions, getState, select, subscribe } from '../state.js';
 import { canvasZoom } from '../zoom.js';
-import { clear, dialog, h, icon, reducedMotion, toast } from '../ui.js';
+import { clear, dialog, h, icon, markWorking, reducedMotion, spinner, toast } from '../ui.js';
 import { APP_SANDBOX, SCREEN_SANDBOX, appRun, landedText, prototypeLocked, screenOf, showTabs, specFor, swatches, tabLabel } from './model.js';
 import { backlogButton } from './backlog.js'; // PL-187
 
@@ -88,13 +88,19 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
     const locked = prototypeLocked(working, concept(), concept() && viewOf(concept()));
     for (const [id, frame] of frames) {
       frame.contentWindow?.postMessage({ playout: 'work', els }, '*');
-      frame.closest('.cx-frame')?.classList.toggle('working', here && !els.length && id !== 'app');
+      const whole = here && !els.length && id !== 'app';
+      frame.closest('.cx-frame')?.classList.toggle('working', whole);
+      markWorking(frame.closest('.cx-frame')?.querySelector('figcaption'), whole);
       if (id !== 'app') continue;
       frame.inert = locked; // no taps or keys reach the app while it is being replaced
       frame.closest('.cx-device')?.classList.toggle('locked', locked);
     }
     for (const entry of spec.querySelectorAll('.cx-entry')) entry.classList.toggle('working', els.includes(entry.dataset.el));
-    for (const [i, tab] of [...tabs.children].entries()) tab.classList.toggle('working', Boolean(working) && data.concepts[i]?.n === working.n);
+    for (const [i, tab] of [...tabs.children].entries()) {
+      const on = Boolean(working) && data.concepts[i]?.n === working.n;
+      tab.classList.toggle('working', on);
+      markWorking(tab, on);
+    }
   }
 
   /** The concepts as they are on disk now; the concept shown keeps its tab, and its screens reload in place. */
@@ -235,7 +241,7 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
   function prototypeFrame(concept) {
     const { box, iframe } = deviceBox('app', concept.n, `${concept.name}: working prototype`, `${apiBase(projectId, featureId)}/${concept.n}/app?v=${enc(concept.app)}`, APP_SANDBOX);
     frames.set('app', iframe);
-    box.append(h('div.cx-lock', { attrs: { role: 'status' } }, h('span', h('i.ap-spin'), 'Working on this change')));
+    box.append(h('div.cx-lock', { attrs: { role: 'status' } }, h('span', spinner(), 'Working on this change')));
     return h('figure.cx-frame.on', { style: { '--i': 0 } }, h('figcaption', 'Prototype'), box);
   }
 
@@ -272,7 +278,7 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
     const done = run?.steps.filter((x) => x.state !== 'running') ?? [];
     clear(build, run && run.state !== 'done' ? h('div.ap', { data: { s: run.state }, attrs: { 'aria-live': 'polite' } },
       done.length ? h('ul.ap-done', done.map((x) => h('li', { data: { s: x.state } }, x.state === 'done' ? icon('ok') : h('span.ap-x', '–'), x.label))) : null,
-      run.state === 'running' && run.now.length ? h('ul.ap-now', run.now.map((x) => h('li', h('i.ap-spin'), h('span', x.label)))) : null,
+      run.state === 'running' && run.now.length ? h('ul.ap-now', run.now.map((x) => h('li', spinner(), h('span', x.label)))) : null,
       run.state === 'running' ? h('button.btn.sm', { type: 'button', disabled: Boolean(s.job?.line?.startsWith('Stopping')), onclick: () => actions.stopJob() }, 'Stop') : null,
       run.state === 'failed' && run.error ? h('p.ap-note', run.error) : null) : null);
   }
