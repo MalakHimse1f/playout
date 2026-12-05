@@ -10,7 +10,7 @@ import { componentLine, components, libraryKit, screenComponents } from '../core
 import { WIRE_CATALOG_NODES } from '../core/shapes.js';
 import { kitLabel } from '../core/kit-checks.js';
 import { arrangedWire, servesTargets } from '../core/layout-studio.js';
-import { targetStates } from '../core/record.js';
+import { builtBefore, targetStates } from '../core/record.js';
 import { OPTION_SIZES, OPTION_WEIGHTS, isAgentTime } from '../core/sizing.js';
 import { conceptOf, CONCEPT_DEPTHS } from '../core/concept.js';
 import { deviceName, featureTargets, projectTargets } from '../core/targets.js';
@@ -97,8 +97,14 @@ function need(record, stage) {
   return record.stage[stage];
 }
 
-/** What was found about the project, without the catalog: stages that draw get that separately. */
-const groundFacts = (record, keys = ['footing_line', 'stack', 'navigation', 'conventions', 'existing_screens', 'supports', 'fixed', 'risk_areas']) => pick(need(record, 'ground'), keys);
+/**
+ * What was found about the project, without the catalog: stages that draw get that separately. After a round,
+ * also what the earlier slices built and a person signed off: the code has it now (core/record.js, startNextRound).
+ */
+const groundFacts = (record, keys = ['footing_line', 'stack', 'navigation', 'conventions', 'existing_screens', 'supports', 'fixed', 'risk_areas']) => ({
+  ...pick(need(record, 'ground'), keys),
+  ...(record.pastSlices?.length ? { built_in_earlier_slices: builtBefore(record) } : {}),
+});
 
 function researchFacts(record) {
   const research = record.stage.research;
@@ -126,9 +132,12 @@ function confirmedFacts(record) {
 
 const optionOf = (record, core, decisionId, optionId) => core.allDecisions(record).find((d) => d.id === decisionId)?.options.find((o) => o.id === optionId);
 
-/** The scenarios of slice 1, decided and by convention; `wires` adds the chosen option's drawing. */
-function slice(record, core, { wires = false } = {}) {
-  return core.scenarios(record, 1).map((s) => {
+/**
+ * The scenarios of slice 1, decided and by convention; `wires` adds the chosen option's drawing. `fresh` leaves out
+ * those an earlier slice built (the plan writes no order for them; core/record.js, totals leaves them out too).
+ */
+function slice(record, core, { wires = false, fresh = false } = {}) {
+  return core.scenarios(record, 1).filter((s) => !fresh || !core.builtEarlier(record, s)).map((s) => {
     const option = optionOf(record, core, s.id, s.option);
     return {
       ...pick(s, ['id', 'kind', 'title', 'given', 'when', 'then', 'source', 'states', 'screen', 'flags', 'cost', 'own', 'note']),
@@ -409,7 +418,7 @@ const INPUTS = {
       ...projectBlocks(project),
       ...repoRules(project),
       briefBlock(record),
-      block('scenarios', slice(record, core)),
+      block('scenarios', slice(record, core, { fresh: true })),
       block('layout', {
         // Without these a `done` line asks for a state nobody drew and no screenshot shows.
         states: [...new Set(layout.screens.flatMap((s) => s.states.map((x) => `${x.target}/${x.state}`)))],

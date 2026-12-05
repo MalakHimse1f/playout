@@ -2,6 +2,7 @@
 // selected order on the right, and two pages of measurement: what the review found and what it all cost.
 // Left: views. Center: the list, Review, or Runs and cost. Right: the slice, one order, or the page's summary.
 
+import { layoutMatchesChoices } from '/core/record.js';
 import { renderBacklog } from '/core/render.js';
 import { verdictState } from '/core/verdicts.js';
 import { skeleton, stateBlock } from '../chrome.js';
@@ -18,6 +19,7 @@ import { liveJobs } from '../backlog/live.js';
 import { GROUPINGS, VIEWS, backlogModel, buildSet, openOrders, viewById, viewCount, whyNotBuild } from '../backlog/model.js';
 import { orderPane, scenarioPane, setupSection, summaryPane } from '../backlog/pane.js';
 import { reviewPage, reviewPane } from '../backlog/review.js';
+import { nextSlice, pastSlice, sliceNumber } from '../backlog/signoff.js';
 import { verdictContext } from '../backlog/verdicts.js';
 import { jump, takeJump } from '../layout/jump.js';
 import { paintRuns, runsPage, runsPane } from '../backlog/runs.js';
@@ -350,7 +352,7 @@ export default {
       return [
         { ok: view.has.facts && !factsOpen.length, name: 'Facts confirmed', text: !view.has.facts ? 'Research has not listed them yet.' : factsOpen.length ? `${plural(factsOpen.length, 'fact')} to confirm.` : `All ${view.facts.length} confirmed.`, step: view.has.facts ? 'decide' : 'research' },
         { ok: view.has.decisions && !undecided.length, must: true, name: 'Decisions chosen', text: !view.has.decisions ? 'There are no decisions yet.' : undecided.length ? `${plural(undecided.length, 'decision')} still open.` : 'Every decision on the path is chosen.', step: 'decide' },
-        { ok: view.has.layout, must: true, name: 'Layout drawn', text: view.has.layout ? `${plural(record.stage.layout.screens.length, 'screen')} drawn.` : 'The screens have not been drawn.', step: 'layout' },
+        { ok: view.has.layout && layoutMatchesChoices(record), must: true, name: 'Layout drawn', text: !view.has.layout ? 'The screens have not been drawn.' : layoutMatchesChoices(record) ? `${plural(record.stage.layout.screens.length, 'screen')} drawn.` : 'Drawn for other choices. Draw the screens again.', step: 'layout' },
       ];
     }
 
@@ -390,7 +392,7 @@ export default {
       }
       const why = planGate(s);
       const failed = s.job?.state === 'failed' && s.job.stage === 'plan';
-      repaintPage([head, ghost(false),
+      repaintPage([head, nextSlice(s.view.record), ghost(false),
         failed ? h('p.bl-warn', h('b', 'The last plan run failed. '), (s.job.error ?? '').replace(/^[a-z]/, (c) => c.toUpperCase())) : null,
         h('ol.bl-needs', needs(s).map((x) => h(`li${x.ok ? '.ok' : ''}`,
           h('i.bl-need-m', { attrs: { 'aria-label': x.ok ? 'done' : 'not yet', role: 'img' } }, x.ok ? icon('ok') : null),
@@ -406,9 +408,10 @@ export default {
       const why = planGate(s);
       const runs = s.view.record.runs ?? [];
       return [
-        h('div.sec', h('div.sec-k', h('span', 'Slice 1'), h('span.tag', running ? 'planning' : 'not planned')),
+        h('div.sec', h('div.sec-k', h('span', `Slice ${sliceNumber(s.view.record)}`), h('span.tag', running ? 'planning' : 'not planned')),
           h('h3', running ? 'Being planned' : why?.step ? 'Not ready to plan' : 'Ready to plan'),
           h('p', running ? 'The work orders appear here when the run ends.' : 'Each order says what to build, what it waits for, what done means and how it is checked.')),
+        pastSlice(s.view.record, paneContext(s, null)),
         setupSection(paneContext(s, null), 1),
         runs.length ? h('div.sec', { style: { '--d': 2 } }, h('h4', 'Measured so far'), h('p', `${plural(runs.length, 'run')}. `, h('button.lk', { type: 'button', onclick: () => showView('runs') }, 'Runs and cost'))) : null,
         h('div.sec-act',

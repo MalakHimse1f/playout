@@ -573,6 +573,9 @@ const OPERATIONS = {
   judgeScenario: { args: ['string', 'string', 'string?'], run: (r, [scenario, call, why], who) => R.judgeScenario(r, scenario, call, why, who) },
   // A person's sign-off on the built slice after walking through its scenarios.
   signOffSlice: { args: [], run: (r, _, who) => R.signOffSlice(r, who) },
+  // After the sign-off: what waited in slice 2 becomes the slice, and the date to ask whether the slice worked.
+  startNextRound: { args: [], run: (r, _, who) => R.startNextRound(r, who) },
+  setFollowUp: { args: ['string'], run: (r, [date], who) => R.setFollowUp(r, date, who) },
 };
 
 function operationArgs(ops, name, given = []) {
