@@ -10,6 +10,8 @@ Decide's step status ignores open linked D-NN questions, so an open backlog ques
 
 Decide shows as needing the person while any linked D-NN question is open.
 
+Decided 2026-12-05 by the orchestrator for Lane (overnight run; Lane may change it): every D-NN file whose Status says Open counts, in every item the feature links (its own link and each decision-level link). That includes a malformed file that says Open, a conflict, and a read-only view marked `Authority: record`, since each still waits on a person. It counts before the feature's own facts and decisions, so Decide needs the person even when it has no facts yet. The desktop reads it from the backlogs it already holds; `GET /backlog` rows now say `open` on each decision.
+
 ## Definition of done
 
 ```gherkin

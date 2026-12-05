@@ -166,7 +166,7 @@ export function readBacklog(projectDir, repo) {
       id: row.id, title: row.title, type: row.type, status: row.status, role: row.role, area: row.area, extra: row.extra,
       summary: itemSummary(item?.text), problems: [...row.problems, ...missingFiles(row.id, hasFolder, item)],
       readOnly: parsed.readOnly || Boolean(row.id && itemConflict(row.id, hasFolder, item)), folder: hasFolder, feature: row.id ? links.get(row.id) ?? null : null,
-      decisions: decisions.map(({ id, name, title, status, outcome, problems }) => ({ id, name, title, status, outcome, problems })),
+      decisions: decisions.map(({ id, name, title, status, open, outcome, problems }) => ({ id, name, title, status, open, outcome, problems })),
       questions: row.id ? readQuestions(folder, row.id) : [],
     };
   });

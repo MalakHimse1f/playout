@@ -28,7 +28,7 @@ import { createSpecTree } from '../decide/spectree.js';
 import { askHere, setAskSubject } from '../ask.js';
 import { givenOf, givenRuns } from '../decide/given-model.js';
 import { givenCanvas, givenThreads } from '../decide/given.js';
-import { createLinked } from '../decide/linked.js';
+import { createLinked, linkedOpen } from '../decide/linked.js';
 
 const STAGES = ['facts', 'decisions'];
 const running = (state, stages = STAGES) => state?.job?.state === 'running' && stages.includes(state.job.stage);
@@ -41,6 +41,8 @@ export default {
 
   status(view, state) {
     if (running(state)) return 'running';
+    // An Open D-NN of a linked backlog item waits on the person, whatever the feature's own state (PL-105).
+    if (view?.record && linkedOpen(view.record, state?.backlogs)) return 'needs you';
     if (!view?.has.facts) return 'empty';
     const record = view.record;
     const ready = view.factsReady?.ok ?? view.facts.every((f) => isReadyToContinue(record, f));

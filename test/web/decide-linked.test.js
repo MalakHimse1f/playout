@@ -141,3 +141,44 @@ test('a feature decision linked to a D-NN the file answers says so, opens it, an
   assert.match(confirm, /record\(\)\.choices\[d\.id\]\) return true/, 'once chosen, the conflict is shown already');
   assert.match(confirm, /\{ label: 'Cancel' \}/);
 });
+
+// PL-105: an Open D-NN of a linked item marks Decide as needing the person, read from the backlogs the store holds.
+test('Decide shows as needing the person while a linked D-NN is Open', { skip }, async (t) => {
+  const dir = tempDir(t);
+  const steps = new URL('../../src/web/js/steps/index.js', import.meta.url).href;
+  const imports = { '/core/': new URL('../../src/core/', import.meta.url).href, '/kits/': new URL('../../kits/', import.meta.url).href };
+  write(dir, {
+    'page.html': `<!doctype html><meta charset="utf-8"><output>Waiting</output>
+      <script type="importmap">${JSON.stringify({ imports })}</script>
+      <script>addEventListener('error', (event) => { document.querySelector('output').textContent = JSON.stringify({ error: event.message }); });</script>
+      <script type="module">
+        import { stepModule } from ${JSON.stringify(steps)};
+        const step = stepModule('decide');
+        const backlogs = (open) => ({ app: { repo: 'app', rows: [{ id: 'SS-040', decisions: [{ id: 'D-01', status: open ? 'Open' : 'Decided', open }] }] } });
+        const view = (record) => ({ record, has: {}, facts: [], path: [] });
+        const byItem = view({ link: { repo: 'app', item: 'SS-040' }, choices: {}, stage: {} });
+        const byDecision = view({ choices: {}, stage: { decisions: { decisions: [{ id: 'totals', link: { repo: 'app', item: 'SS-040', decision: 'D-01', authority: 'backlog' } }] } } });
+        const other = view({ link: { repo: 'app', item: 'SS-041' }, choices: {}, stage: {} });
+        document.querySelector('output').textContent = JSON.stringify({
+          byItem: step.status(byItem, { backlogs: backlogs(true) }),
+          byDecision: step.status(byDecision, { backlogs: backlogs(true) }),
+          decided: step.status(byItem, { backlogs: backlogs(false) }),
+          unread: step.status(byItem, { backlogs: {} }),
+          other: step.status(other, { backlogs: backlogs(true) }),
+        });
+      </script>`,
+  });
+  const { stdout } = await promisify(execFile)(browser, [
+    '--headless', '--dump-dom', '--allow-file-access-from-files', '--disable-gpu',
+    '--disable-background-networking', '--no-first-run', '--virtual-time-budget=1500',
+    `--user-data-dir=${path.join(dir, 'browser')}`, pathToFileURL(path.join(dir, 'page.html')).href,
+  ], { timeout: 30_000 });
+  const result = JSON.parse(stdout.match(/<output>([^<]*)<\/output>/)?.[1].replaceAll('&quot;', '"').replaceAll('&amp;', '&'));
+  assert.deepEqual(result, { byItem: 'needs you', byDecision: 'needs you', decided: 'empty', unread: 'empty', other: 'empty' });
+});
+
+test('the feature workspace reads the backlogs and repaints its step marks when they change', () => {
+  const read = (rel) => fs.readFileSync(new URL(`../../src/web/js/${rel}`, import.meta.url), 'utf8');
+  assert.match(read('state.js'), /await actions\.openProject\(projectId\)\.then\(\(p\) => p && actions\.loadBacklogs\(\)\)/, 'a feature opened straight from its link reads them');
+  assert.match(read('frame.js'), /select\(\(s\) => \[s\.view, s\.backlogs\], \(\) => \{ if \(current\) syncSteps\(\); \}/);
+});

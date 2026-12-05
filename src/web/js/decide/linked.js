@@ -19,6 +19,10 @@ export function linkedTargets(record) {
   return [...new Map(all.map((l) => [`${l.repo}|${l.item}`, { repo: l.repo, item: l.item }])).values()];
 }
 
+/** Whether a linked item has an Open D-NN file, from the backlogs already read (`state.backlogs`, by folder label). */
+export const linkedOpen = (record, backlogs) => linkedTargets(record)
+  .some((t) => backlogs?.[t.repo]?.rows?.find((r) => r.id === t.item)?.decisions?.some((d) => d.open));
+
 /**
  * createLinked({ projectId(), record(), paint(), openDecision(id), deps? }) → { refresh, list, get, outline, card, inspector }
  * `deps`: { item(p, id, repo), answer(p, id, d, body, repo) }, the API by default.
