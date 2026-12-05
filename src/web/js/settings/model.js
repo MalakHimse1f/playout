@@ -4,6 +4,7 @@
 
 import { folderProblems, storedFolders } from '/core/folders.js';
 import { formatMinutes, isAgentTime } from '/core/sizing.js';
+import { validatePlaybook } from '/core/playbook-policy.js';
 import { flagName, providerName, targetName, templateName } from '../steps/common.js';
 import { basisProblem, handBasis, routeName, settleHand, stampOf } from './rules.js';
 import { plural } from '../ui.js';
@@ -292,7 +293,19 @@ export function problems(base, draft, context = {}) {
   for (const cmd of draft.checks?.allow ?? []) {
     if (!base.checks?.allow?.includes(cmd) && !PLAIN_COMMAND.test(cmd)) bad('checks', `allow:${cmd}`, `"${cmd}" is not a plain command prefix.`);
   }
+  // The server refuses any playout.json whose playbook fails its checks, so these hold the save too.
+  for (const p of playbookProblems(draft.playbook)) bad('playbook', p.field, p.text);
   return out;
+}
+
+/**
+ * What holds the playbook back: [{ field, text }], `field` the part it is marked on (data-block="playbook.<part>").
+ * Messages that name the same part are said once.
+ */
+export function playbookProblems(playbook) {
+  const val = validatePlaybook(playbook ?? {});
+  const field = (path) => String(path).replace(/\[.*$/, '').split('.').slice(0, 2).join('.');
+  return [...new Map(val.errors.map((e) => [e.msg, { field: field(e.path), text: e.msg }])).values()];
 }
 
 // ---------- the file ----------

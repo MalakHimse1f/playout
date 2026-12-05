@@ -66,6 +66,12 @@ function fitTrack(track) {
       describe: (option) => option.status === 'empty' ? 'Unavailable' : option.status,
     });
     trigger.dataset.keepOpen = '';
+    // A track may ask that a status on any other option shows on the closed picker too (data-flag="needs you").
+    const flag = track.dataset.flag;
+    if (flag && options.some((option) => option.id !== value && option.status === flag)) {
+      trigger.insertBefore(h('i.mk.seg-flag', { data: { s: flag }, attrs: { 'aria-hidden': 'true' } }), trigger.lastElementChild);
+      if (track.dataset.flagSay) { trigger.title = track.dataset.flagSay; trigger.setAttribute('aria-description', track.dataset.flagSay); }
+    }
     track.append(trigger);
     track.classList.add('seg-compact');
     if (tabRoles.has(role)) track.setAttribute('role', 'group');
