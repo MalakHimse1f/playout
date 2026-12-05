@@ -240,3 +240,42 @@ test('prompt hooks tell the decisions and plan stages a record is one scenario',
   const plain = await buildPrompt('decisions', { project: standard.project, record: standard.record });
   assert.doesNotMatch(plain.prompt, /## One scenario/);
 });
+
+// PL-018: only the gap that held an order can offer to release it.
+test('another gap on a held order leaves the hold alone; the blocking gap offers the release', async (t) => {
+  S.registerSingleSliceCore();
+  t.after(() => S.unregisterSingleSliceCore());
+  const { server, dir, f, base: parentUrl } = await world(t, { ready: true, over, deps: { packages: [smallChangesHttpPackage] } });
+  release(dir, f);
+  const gaps = async () => (await call(server, 'GET', `${parentUrl}/gaps`)).json.children;
+
+  const blocking = await post(server, `${parentUrl}/gaps`, { cause: 'uncovered', order: 'form', state: 'Name taken by another habit', blocks: true });
+  assert.equal(blocking.status, 200, blocking.text);
+  assert.equal(blocking.json.parent.held, true);
+  const other = await post(server, `${parentUrl}/gaps`, { cause: 'uncovered', order: 'form', state: 'Name pasted with emoji' });
+  assert.equal(other.status, 200, other.text);
+  const held = readRecord(dir, f);
+  assert.equal(held.orders.form.state, 'held');
+  assert.equal(held.orders.form.heldByGap, blocking.json.child.id);
+
+  // The unrelated gap is released first: the order stays held and its dependent still waits.
+  release(dir, other.json.child.id);
+  const afterOther = readRecord(dir, f);
+  assert.equal(afterOther.orders.form.state, 'held');
+  assert.notEqual(afterOther.orders.streak?.state, 'ready');
+  const holder = S.gapHolding(afterOther, 'form', await gaps());
+  assert.equal(holder.id, blocking.json.child.id);
+  assert.equal(holder.released, false, 'no release is offered while the blocking gap is open');
+
+  // The blocking gap is released: the owner can release the order, and the other orders keep their state.
+  release(dir, blocking.json.child.id);
+  const settled = readRecord(dir, f);
+  assert.equal(S.gapHolding(settled, 'form', await gaps()).released, true);
+  const historyBefore = settled.orders.history?.state;
+  const freed = await post(server, `${parentUrl}/op`, { op: 'setOrderState', args: ['form', 'ready'] });
+  assert.equal(freed.status, 200, freed.text);
+  assert.equal(freed.json.record.orders.form.state, 'ready');
+  assert.equal(freed.json.record.orders.form.heldByGap, undefined);
+  assert.equal(freed.json.record.orders.history?.state, historyBefore);
+  assert.equal(freed.json.record.orders.streak?.state, 'waiting');
+});

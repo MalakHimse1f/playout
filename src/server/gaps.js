@@ -83,6 +83,9 @@ async function openGap({ person, params, body }, helpers) {
     if (!['held', 'done', 'question'].includes(stored)) {
       const who = helpers.actor(person.name, person.seat);
       const { record, log } = R.setOrderState(now, request.order, 'held', who);
+      // Name the gap that holds it: only that gap's release offers to release the order (PL-018).
+      record.orders[request.order].heldByGap = child.id;
+      log.args.gap = child.id;
       helpers.saveRecord(dir, record, log, { base: body.base });
       helpers.announce(dir, params.p, featureId, person.name);
       held = true;
