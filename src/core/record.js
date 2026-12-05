@@ -1507,9 +1507,18 @@ export function recordShapeProblem(record) {
   for (const key of ['brief', 'stage', 'facts', 'choices', 'slice', 'thin', 'prices', 'orders', 'own', 'extra']) if (key in record && !isMap(record[key])) return key === 'brief' ? '"brief" is not an object' : `"${key}" is not a map by id`;
   for (const key of ['signoffs', 'exceptions', 'comments', 'runs', 'pastSlices', 'deeperEstimates', 'buildCommits']) if (key in record && !Array.isArray(record[key])) return `"${key}" is not a list`;
   // One decision's answer of the wrong shape is as unreadable as the whole map (`choices[id]` and `own[id]` above).
-  for (const [key, field] of [['choices', 'option'], ['own', 'text']]) {
+  // Said in plain words: the decision by its title (its id when the record does not list it) and what is wrong.
+  const listed = [record.stage?.decisions?.decisions, record.extra?.decisions].flatMap((list) => (Array.isArray(list) ? list : []));
+  const named = (id) => {
+    const title = listed.find((d) => d?.id === id)?.title;
+    return `"${typeof title === 'string' && title ? title : id}"`;
+  };
+  for (const [key, field, problem] of [
+    ['choices', 'option', (d) => `the answer saved for the decision ${d} does not say which option was chosen`],
+    ['own', 'text', (d) => `the answer in own words saved for the decision ${d} has no words`],
+  ]) {
     const bad = Object.keys(record[key] ?? {}).find((id) => !isMap(record[key][id]) || typeof record[key][id][field] !== 'string');
-    if (bad !== undefined) return `"${key}" has an entry for "${bad}" that is not { ${field}, ... }`;
+    if (bad !== undefined) return problem(named(bad));
   }
   return null;
 }
