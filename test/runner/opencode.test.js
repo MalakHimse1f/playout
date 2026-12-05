@@ -23,6 +23,12 @@ for (const mode of ['v1', 'v2']) {
   });
 }
 
+test('OpenCode retries with a fresh port when its port was taken before it started', async (t) => {
+  const result = await run(t, 'busy');
+  assert.equal(result.ok, true, result.error);
+  assert.equal(result.text, 'ok');
+});
+
 test('OpenCode refuses permission levels it cannot scope', async (t) => {
   for (const tools of ['read', 'write', 'web']) {
     const result = await run(t, 'will-not-launch', { tools });

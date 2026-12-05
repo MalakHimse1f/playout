@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 
@@ -14,6 +15,13 @@ assert.equal(process.env.OPENCODE_CONFIG, undefined);
 assert.equal(process.env.OPENCODE_PERMISSION, undefined);
 assert.ok(process.env.OPENCODE_PASSWORD);
 assert.equal(process.env.OPENCODE_PASSWORD, process.env.OPENCODE_SERVER_PASSWORD);
+
+// "busy": the first start finds its port taken, as when another process grabs it after Playout picked it.
+if (mode === 'busy' && !fs.existsSync('busy')) {
+  fs.writeFileSync('busy', '');
+  console.error('error: Failed to start server. Is port ' + port + ' in use?\n code: "EADDRINUSE"');
+  process.exit(1);
+}
 
 let events;
 const usage = { input: 40, output: 5, reasoning: 3, cache: { read: 20, write: 10 } };

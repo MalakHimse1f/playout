@@ -23,6 +23,55 @@ async function localPort() {
   return port;
 }
 
+// Starts `opencode serve` on a fresh port and waits until it listens there.
+// Throws an error with inUse set when opencode reports that the port was already taken.
+async function serve(command, scratch, password, signal) {
+  const port = await localPort();
+  signal.throwIfAborted();
+  const url = 'http://' + host + ':' + port;
+  const child = spawnCommand(command, ['serve', '--hostname=' + host, '--port=' + port], {
+    cwd: scratch, env: environment(scratch, password),
+  });
+  const life = new AbortController();
+  const abort = () => life.abort(signal.reason);
+  signal.addEventListener('abort', abort, { once: true });
+  if (signal.aborted) abort();
+  child.stdin.on('error', () => {});
+  child.stdin.end();
+  let log = '';
+  const note = (text) => { log = (log + text).slice(-4096); };
+  child.stderr.on('data', note);
+  const closed = new Promise((resolve) => whenDone(child, resolve));
+  child.on('error', () => life.abort(new Error('OpenCode server could not start')));
+  child.on('exit', () => life.abort(new Error('OpenCode server exited before the prompt finished')));
+  const startup = AbortSignal.any([life.signal, AbortSignal.timeout(30_000)]);
+  const stop = async () => {
+    signal.removeEventListener('abort', abort);
+    await killTree(child);
+    await closed;
+  };
+  try {
+    await new Promise((resolve, reject) => {
+      const fail = () => reject(startup.reason);
+      if (startup.aborted) return fail();
+      startup.addEventListener('abort', fail, { once: true });
+      readLines(child.stdout, (line) => {
+        note(line + '\n');
+        const reported = /server listening on\s+(https?:\/\/[^\s]+)/i.exec(line)?.[1];
+        if (reported === url || reported === url + '/') {
+          startup.removeEventListener('abort', fail);
+          resolve();
+        }
+      }, () => life.abort(new Error('OpenCode server wrote an oversized log line')));
+    });
+    return { url, life, startup, stop };
+  } catch (error) {
+    await stop();
+    if (!signal.aborted && /EADDRINUSE|address already in use|port \d+ in use/i.test(log)) error.inUse = true;
+    throw error;
+  }
+}
+
 function environment(scratch, password) {
   const settings = {
     OPENCODE_SERVER_USERNAME: 'opencode',
@@ -141,38 +190,19 @@ export async function openCodeAdapter(opts, install, { signal, emit }) {
   if (requested && !model) return { ok: false, error: 'OpenCode models must use provider/model format' };
 
   return withTempDir(async (scratch) => {
-    const port = await localPort();
-    signal.throwIfAborted();
-    const url = 'http://' + host + ':' + port;
     const password = randomBytes(32).toString('base64url');
-    const child = spawnCommand(install.command, ['serve', '--hostname=' + host, '--port=' + port], {
-      cwd: scratch, env: environment(scratch, password),
-    });
-    const life = new AbortController();
-    const abort = () => life.abort(signal.reason);
-    signal.addEventListener('abort', abort, { once: true });
-    if (signal.aborted) abort();
-    child.stdin.on('error', () => {});
-    child.stdin.end();
-    child.stderr.resume();
-    const closed = new Promise((resolve) => whenDone(child, resolve));
-    child.on('error', () => life.abort(new Error('OpenCode server could not start')));
-    child.on('exit', () => life.abort(new Error('OpenCode server exited before the prompt finished')));
-    const startup = AbortSignal.any([life.signal, AbortSignal.timeout(30_000)]);
+    // ponytail: localPort closes its probe before opencode binds, so another process can take the port in between.
+    // Retry with a fresh port, but only when opencode says the address is in use.
+    let server;
+    for (let attempt = 1; !server; attempt++) {
+      try {
+        server = await serve(install.command, scratch, password, signal);
+      } catch (error) {
+        if (!error.inUse || attempt === 3) throw error;
+      }
+    }
+    const { url, life, startup, stop } = server;
     try {
-      await new Promise((resolve, reject) => {
-        const fail = () => reject(startup.reason);
-        if (startup.aborted) return fail();
-        startup.addEventListener('abort', fail, { once: true });
-        readLines(child.stdout, (line) => {
-          const reported = /server listening on\s+(https?:\/\/[^\s]+)/i.exec(line)?.[1];
-          if (reported === url || reported === url + '/') {
-            startup.removeEventListener('abort', fail);
-            resolve();
-          }
-        }, () => life.abort(new Error('OpenCode server wrote an oversized log line')));
-      });
-
       const authorization = 'Basic ' + Buffer.from('opencode:' + password).toString('base64');
       async function request(route, method, body, requestSignal = life.signal, raw = false) {
         const response = await fetch(url + route, {
@@ -201,9 +231,7 @@ export async function openCodeAdapter(opts, install, { signal, emit }) {
       emit('text', result.text);
       return { ...result, ok: true, turns: 1, stop: 'completed' };
     } finally {
-      signal.removeEventListener('abort', abort);
-      await killTree(child);
-      await closed;
+      await stop();
     }
   });
 }
