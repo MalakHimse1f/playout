@@ -15,9 +15,8 @@ Open work on the Playout web app.
 
 | ID | Title | Type | Status |
 | --- | --- | --- | --- |
-| [PL-009](work/PL-009/) | Copy waits for every drawing after a Layout edit | Bug | In progress |
 | [PL-010](work/PL-010/) | Layout check can show a pass for stale drawings | Bug | In progress |
-| [PL-011](work/PL-011/) | Layout check misses a Save button under the device camera | Bug | Open |
+| [PL-011](work/PL-011/) | Layout check misses a Save button under the device camera | Bug | In progress |
 | [PL-012](work/PL-012/) | Layout scenario links can select the wrong device | Bug | Open |
 | [PL-013](work/PL-013/) | Layout page list can highlight the page above a jump | Bug | Open |
 | [PL-014](work/PL-014/) | Layout controls are hard to reach on a narrow viewport | Bug | Open |
