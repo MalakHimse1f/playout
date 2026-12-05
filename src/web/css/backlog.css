@@ -376,7 +376,10 @@
 
 @container app (max-width: 760px) {
   .right .sec-act { flex-direction: row; flex-wrap: wrap; align-items: center; padding-top: 10px; padding-bottom: 10px; }
-  .right .sec-act > .btn.wide { flex: 1 1 200px; width: auto; height: 34px; }
+  /* PL-075: two buttons share a row on a phone, and an open work order or scenario gets a taller sheet, so a usual
+     last section fits above the footer. ponytail: a last section taller than that room shows its end and scrolls. */
+  .right .sec-act > .btn.wide { flex: 1 1 120px; width: auto; height: 34px; }
+  .shell:has(> .right > .sec-act.bl-detail) { grid-template-rows: minmax(0, 1fr) minmax(0, 55%); }
   .right .sec-act > small { flex-basis: 100%; order: 3; }
   .right .sec-act > .bl-acts { flex-basis: 100%; order: 4; }
 }
