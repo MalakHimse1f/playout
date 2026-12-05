@@ -9,7 +9,7 @@ import { test } from 'node:test';
 
 import { parseDecision } from '../../src/core/backlog.js';
 import { PROJECT_GITIGNORE, classifyProjectFile, isTrackedProjectFile } from '../../src/core/project-files.js';
-import { recordFingerprint } from '../../src/core/record.js';
+import { comment, recordFingerprint } from '../../src/core/record.js';
 import { runPipeline } from '../../src/server/pipeline.js';
 import { update } from '../../src/server/stage.js';
 import { cleanJsonText, migrateProject, sanitizer, splitFolders as splitFoldersOf } from '../../src/server/migrate.js';
@@ -1233,4 +1233,67 @@ test('the offered .gitignore ignores hidden files at any depth, as the classifie
     const ignored = spawnSync('git', ['check-ignore', '-q', `.playout/${rel}`], { cwd: dir }).status === 0;
     assert.equal(ignored, classifyProjectFile(rel) === 'local', rel);
   }
+});
+
+test('an item.md with Git conflict markers is a visible conflict on its row, read only: it cannot start and its decisions cannot be answered', (t) => {
+  const dir = repo(t);
+  const [d1] = readItem(dir, undefined, 'SS-040').decisions;
+  write(dir, {
+    'work/SS-042/item.md': FULL_BUG.replace('They reset at midnight.\n', '<<<<<<< HEAD\nThey reset at midnight.\n=======\nThey reset at noon.\n>>>>>>> theirs\n'),
+    'work/SS-040/item.md': '# SS-040: Coach charts\n\nEnhancement\n<<<<<<< HEAD\n=======\n>>>>>>> theirs\n',
+  });
+  const backlog = readBacklog(dir);
+  const row = backlog.rows.find((r) => r.id === 'SS-042');
+  assert.equal(row.readOnly, true);
+  assert.deepEqual(row.problems, ['work/SS-042/item.md has Git conflict markers']);
+  assert.equal(readItem(dir, undefined, 'SS-042').readOnly, true);
+  const before = read(dir, 'BACKLOG.md');
+  assert.throws(() => setStatus(dir, undefined, 'SS-042', 'Queued', 'In progress'), (e) => e.status === 409 && e.fields.reason === 'conflict-markers' && /work\/SS-042\/item\.md has Git conflict markers/.test(e.message));
+  const decision = read(dir, 'work/SS-040/decisions/D-01.md');
+  assert.throws(() => answerItemDecision(dir, undefined, 'SS-040', 'D-01', { base: d1.revision, choice: 'A', date: '2026-12-05' }), (e) => e.status === 409 && e.fields.reason === 'conflict' && e.fields.draft.choice === 'A');
+  assert.equal(read(dir, 'BACKLOG.md'), before, 'nothing written');
+  assert.equal(read(dir, 'work/SS-040/decisions/D-01.md'), decision);
+});
+
+test('a row whose work folder is missing is a read only conflict with its problem; only that row: the others stay writable (section 6)', (t) => {
+  const dir = repo(t);
+  fs.rmSync(file(dir, 'work/SS-040'), { recursive: true });
+  const backlog = readBacklog(dir);
+  assert.equal(backlog.readOnly, false, 'the file itself reads with certainty');
+  const [gone, other] = backlog.rows;
+  assert.deepEqual([gone.readOnly, gone.problems], [true, ['work/SS-040/ is missing']]);
+  assert.equal(other.readOnly, false);
+  assert.throws(() => setStatus(dir, undefined, 'SS-040', 'Needs decision', 'Queued'), (e) => e.status === 409 && e.fields.reason === 'missing-folder');
+  setStatus(dir, undefined, 'SS-042', 'Queued', 'In progress');
+  assert.equal(read(dir, 'BACKLOG.md'), BACKLOG().replace('| Bug | | Queued |', '| Bug | | In progress |'), 'only the other row\'s cell changed');
+});
+
+test('a UI refactor whose current.html shows an image that is not in its folder cannot start, and the image is named', (t) => {
+  const dir = repo(t);
+  write(dir, {
+    'BACKLOG.md': `${BACKLOG()}| [SS-043](work/SS-043/) | Home screen | UI refactor | | Queued |\n`,
+    'work/SS-043/item.md': '# SS-043: Home screen\n\nUI refactor\n\n## Intent\n\nCalmer.\n\n## Definition of done\n\nCalm.\n',
+    'work/SS-043/current.html': '<main><img src="./shots/home.png"><img src="data:image/png;base64,AA"><img src="https://example.com/a.png"></main>',
+    'work/SS-043/wireframe.html': '<p>Calm</p>',
+  });
+  const before = read(dir, 'BACKLOG.md');
+  assert.throws(() => setStatus(dir, undefined, 'SS-043', 'Queued', 'In progress'), (e) => e.status === 409 && e.fields.reason === 'light' && /current\.html image shots\/home\.png/.test(e.message) && e.fields.missing.length === 1);
+  assert.equal(read(dir, 'BACKLOG.md'), before);
+  write(dir, { 'work/SS-043/shots/home.png': 'png' });
+  setStatus(dir, undefined, 'SS-043', 'Queued', 'In progress');
+});
+
+test('a record whose answer to one decision is malformed is a conflict, read only: a comment is refused and the file kept', (t) => {
+  const dir = repo(t);
+  const at = new Date().toISOString();
+  const record = { v: 1, id: 'charts', title: 'Charts', created: at, updated: at, brief: { text: 'x', size: 'feature' }, stage: {}, facts: {}, choices: { chart: [] }, comments: [], runs: [] };
+  write(dir, { '.playout/features/charts/record.json': record });
+  const before = read(dir, '.playout/features/charts/record.json');
+  const conflict = (e) => e.status === 409 && e.fields.reason === 'invalid' && /"choices" has an entry for "chart"/.test(e.message);
+  assert.throws(() => readRecord(dir, 'charts'), conflict);
+  const who = { by: 'Lane', seat: 'product', at };
+  assert.throws(() => update({ projectDir: dir, featureId: 'charts' }, (r) => comment(r, { on: { kind: 'brief', ref: 'brief' }, kind: 'scope', text: 'Hi' }, who)), conflict);
+  assert.equal(read(dir, '.playout/features/charts/record.json'), before);
+  write(dir, { '.playout/features/charts/record.json': { ...record, choices: {}, own: { chart: { by: 'Lane' } } } });
+  assert.throws(() => readRecord(dir, 'charts'), (e) => e.status === 409 && /"own" has an entry for "chart"/.test(e.message));
 });

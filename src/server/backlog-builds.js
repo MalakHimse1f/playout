@@ -164,7 +164,7 @@ export function createBacklogBuildsPackage({ limit = MAX_RUNNING } = {}) {
     if (broken) refuse(409, 'not-ready', `${id} has a decision file that cannot be read: ${broken.name}. Fix it before building.`);
     if (role !== 'waiting') refuse(409, 'not-ready', `${id} is ${item.status}. Only an item that is ${vocabulary.waiting} can be built.`);
     const files = fs.readdirSync(path.join(folder.dir, 'work', id), { withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name);
-    const lacks = missingForm(item.type, item.item?.text, files);
+    const lacks = missingForm(item.type, item.item?.text, [...files, ...item.files.images], readText(path.join(folder.dir, 'work', id, 'current.html')));
     if (!/^## Definition of done\n+\S/m.test((item.item?.text ?? '').replace(/\r\n/g, '\n')) && !lacks.includes('## Definition of done')) lacks.push('## Definition of done');
     if (lacks.length) refuse(409, 'not-ready', `${id} is not ready to build. Missing: ${lacks.join(', ')}.`);
     return { item, vocabulary };
