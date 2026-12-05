@@ -7,7 +7,7 @@ import * as R from '/core/record.js';
 import { deviceName } from '/core/targets.js';
 import { api, jobId } from '../api.js';
 import { stateBlock } from '../chrome.js';
-import { clear, h, icon, toast } from '../ui.js';
+import { clear, dialog, h, icon, toast } from '../ui.js';
 import { familyFor, sampleHTML, sampleSize } from '../visual/sample.js';
 
 const VERDICT = { accepted: 'Accepted', rejected: 'Rejected' };
@@ -49,6 +49,14 @@ export default {
     right.append(side);
 
     async function propose() {
+      // New directions land unreviewed, so an accepted one is cleared: ask first.
+      const accepted = R.approvedVisual(state.get().view?.record);
+      if (accepted && !(await dialog({
+        title: 'Propose new directions?',
+        sub: `When the new set lands, ${accepted.name} is no longer accepted and its tokens leave the spec.`,
+        body: h('p.dim', 'The other verdicts here are cleared too.'),
+        actions: [{ label: 'Keep it' }, { label: 'Propose new directions', primary: true, on: () => true }],
+      }))) return;
       try {
         if (jobId(await api.visual(frame.projectId, frame.featureId))) toast('Finding visual directions. They land here.');
       } catch (error) {
