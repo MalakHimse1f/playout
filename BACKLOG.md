@@ -117,3 +117,4 @@ Open work on the Playout web app.
 | [PL-229](work/PL-229/) | Agent activity loose ends: phone builds can't stop, the sheet closes on resize, and some rows stay on Starting | Bug | Open |
 | [PL-230](work/PL-230/) | Research lists one competitor under two names and finds no complaints for the alias | Bug | Open |
 | [PL-231](work/PL-231/) | Ask's changes skip autopilot's stricter drawing checks | Bug | Open |
+| [PL-232](work/PL-232/) | Make a demo loose ends: canned text on fields, a long way back, shared tab ids and old prototypes | Bug | Open |
