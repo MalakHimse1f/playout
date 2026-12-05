@@ -84,3 +84,4 @@ Open work on the Playout web app.
 | [PL-115](work/PL-115/) | A failed order rewrite fails the whole review | Bug | Open |
 | [PL-116](work/PL-116/) | Out-of-date Ground: pricing runs first and the card still shows done | Bug | Open |
 | [PL-117](work/PL-117/) | A facts answer that narrows targets is ignored when the feature names its own | Bug | Open |
+| [PL-118](work/PL-118/) | Other-platform wording still reaches web-only features | Bug | Open |
