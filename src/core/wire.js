@@ -755,7 +755,9 @@ function surface(ctx, region, o) {
       const r = last ? safe.r : 0;
       const role = ['sidebar', 'content', 'detail'].includes(p.role) ? p.role : 'content';
       const nav = kept(p);
-      const head = nav ? `<div class="wf-edge" style="padding:0 ${pt(r)} 0 ${pt(l)}">${navBar(ctx, nav, { compactH, vertical: toBar(p), keepRow: neighboursHaveRow })}</div>` : '';
+      // The screen's nav behavior (PL-207) moves the first pane nav: a wide state has no screen nav.
+      const moves = nav ? behave(ctx, 'nav', { edge: 'top' }) : null;
+      const head = nav ? `<div class="wf-edge"${moves?.attr ?? ''} style="padding:0 ${pt(r)} 0 ${pt(l)}">${navBar(ctx, nav, { compactH, vertical: toBar(p), keepRow: neighboursHaveRow })}${moves?.mark ?? ''}</div>` : '';
       const mark = part(ctx, p.id, 'panes');
       return `<div class="wf-pane wf-pane-${role}"${mark.attr} style="flex:0 0 ${pct(shares[i])};padding-top:${pt(topUsed ? 0 : safe.t)}">${head}${bodyHTML(p.body, l, r, last ? additions : '', last ? leading : '')}${mark.pin}</div>`;
     }).join('')}</div>`;

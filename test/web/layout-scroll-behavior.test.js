@@ -10,7 +10,9 @@ import { promisify } from 'node:util';
 
 import { renderFrame } from '../../src/core/wire.js';
 import { findBrowser } from '../../src/server/raster.js';
+import { measureLayouts } from '../../src/server/layout-measure.js';
 import { renderPrototype } from '../../src/server/prototype.js';
+import { behaviorLines } from '../../src/core/render.js';
 import { tempDir, write } from '../server/helpers.js';
 import { PROFILE } from '../core/behavior-fixture.js';
 
@@ -33,11 +35,11 @@ let browser;
 let skip;
 try { browser = findBrowser(); } catch (error) { skip = error.message; }
 
-async function run(t, html) {
+async function run(t, html, flags = []) {
   const dir = tempDir(t);
   write(dir, { 'page.html': html });
   const { stdout } = await promisify(execFile)(browser, [
-    '--headless', '--dump-dom', '--allow-file-access-from-files', '--disable-gpu',
+    ...flags, '--headless', '--dump-dom', '--allow-file-access-from-files', '--disable-gpu',
     '--disable-background-networking', '--no-first-run', '--virtual-time-budget=4000', '--window-size=1200,1000',
     `--user-data-dir=${path.join(dir, 'browser')}`, pathToFileURL(path.join(dir, 'page.html')).href,
   ], { timeout: 60_000 });
@@ -157,4 +159,149 @@ test('a header drawn taller than its stated height is never cut in the still, an
   assert.equal(result.buttonInside, true, 'its Follow button is drawn, not cut off');
   assert.equal(result.started, result.still - 1, 'it shrinks from the height it was drawn at');
   assert.equal(result.end, 64);
+});
+
+// ---------- PL-207 ----------
+
+// The profile prototype of the test above, with a cover that drifts behind the content and a floating button.
+function profilePrototype(behaviors) {
+  const record = load('habit-record');
+  record.brief = { text: 'A profile with a feed', size: 'concept', concept: { depth: 'shallow', market: false, primary: 'iphone/portrait' } };
+  const today = record.stage.layout.screens[0];
+  today.library = ['fab'];
+  const drawn = today.states.find((s) => s.target === 'iphone').screen;
+  drawn.body.unshift({ t: 'image', id: 'cover', label: 'Cover photo', ratio: '3:2' });
+  drawn.behaviors = behaviors;
+  const project = { dir: '/nonexistent', settings: { ...load('habit-project'), kit: null, targets: [{ id: 'iphone', states: ['portrait'] }] } };
+  return renderPrototype(record, project);
+}
+const probe = (body) => `<script>
+  const out = document.createElement('output');
+  document.body.append(out);
+  const wheel = (points) => frame.dispatchEvent(new WheelEvent('wheel', { deltaY: points / pointsPerPixel(frame), bubbles: true, cancelable: true }));
+  try { ${body} } catch (error) { out.textContent = JSON.stringify({ error: error.message }); }
+</script>`;
+
+test('Reduced motion: scrolling the prototype with reduced motion on, the parallax layer does not move', { skip }, async (t) => {
+  const html = profilePrototype([{ part: 'cover', kind: 'parallax', rate: 0.2 }]);
+  // Where the cover stands against the content that scrolls over it, before and after scrolling 120 points.
+  const page = html.replace('</body>', `${probe(`
+    const cover = document.querySelector('#frame [data-part="cover"]');
+    const next = cover.nextElementSibling;
+    const gap = () => Math.round((next.getBoundingClientRect().top - cover.getBoundingClientRect().top) * pointsPerPixel(frame));
+    const before = gap();
+    wheel(60); wheel(60);
+    out.textContent = JSON.stringify({ before, after: gap(), transform: getComputedStyle(cover).transform, y: scroller.value });
+  `)}</body>`);
+  const moving = await run(t, page);
+  assert.equal(moving.error, undefined, moving.error);
+  assert.equal(moving.y, '120');
+  assert.ok(moving.after - moving.before < -90, `with motion, the cover drifts behind the content: ${moving.after - moving.before} points`);
+  const reduced = await run(t, page, ['--force-prefers-reduced-motion']);
+  assert.equal(reduced.error, undefined, reduced.error);
+  assert.equal(reduced.y, '120', 'the screen still scrolls');
+  assert.equal(reduced.transform, 'none');
+  assert.equal(reduced.after, reduced.before, 'the cover does not move against the content: it scrolls with it');
+});
+
+test('a floating button hidden on scroll cannot be clicked or reached with Tab, and comes back on scroll up', { skip }, async (t) => {
+  const html = profilePrototype([{ part: 'fab', kind: 'hide-on-scroll' }]);
+  const page = html.replace('</body>', `<style>*{transition:none!important}</style>${probe(`
+    const fab = () => document.querySelector('#frame [data-library-component="fab"]');
+    const state = () => {
+      // Made a button the way the prototype makes a part that leads somewhere, taking clicks and Tab.
+      const button = fab();
+      button.tabIndex = 0;
+      button.style.pointerEvents = 'auto';
+      document.activeElement?.blur();
+      button.focus();
+      const box = button.getBoundingClientRect();
+      const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      return { focused: document.activeElement === button, clicked: Boolean(hit && button.contains(hit)), visibility: getComputedStyle(button).visibility };
+    };
+    const result = { before: state() };
+    wheel(60); wheel(60);
+    result.down = state();
+    wheel(-40);
+    result.up = state();
+    out.textContent = JSON.stringify(result);
+  `)}</body>`);
+  const result = await run(t, page);
+  assert.equal(result.error, undefined, result.error);
+  assert.deepEqual(result.before, { focused: true, clicked: true, visibility: 'visible' });
+  assert.deepEqual(result.down, { focused: false, clicked: false, visibility: 'hidden' }, 'hidden is gone: no click lands on it, and focus cannot reach it');
+  assert.deepEqual(result.up, { focused: true, clicked: true, visibility: 'visible' });
+});
+
+test('a part that shows on scroll cannot be clicked or reached with Tab before it shows', { skip }, async (t) => {
+  const style = read('kits/devices/devices.css') + read('src/web/css/wire.css');
+  const screen = { nav: { title: 'Article' }, body: [{ t: 'text', id: 'story', label: 'Story' }, { t: 'button', id: 'to-top', label: 'Back to top' }], behaviors: [{ part: 'to-top', kind: 'show-on-scroll', at: 120 }] };
+  const player = new URL('../../src/web/js/layout/scroll.js', import.meta.url).href;
+  const result = await run(t, `<!doctype html><meta charset="utf-8"><style>${style} *{transition:none!important}</style>
+    <output>Waiting</output><div id="fig" style="font-size:20px">${renderFrame('iphone', 'portrait', screen)}</div>
+    <script type="module">
+      import { scrollFrame, stillFrame } from ${JSON.stringify(player)};
+      const fig = document.querySelector('#fig');
+      const button = fig.querySelector('[data-part="to-top"]');
+      button.tabIndex = 0;
+      const at = (y) => {
+        if (y === null) stillFrame(fig); else scrollFrame(fig, y);
+        document.activeElement?.blur();
+        button.focus();
+        return { focused: document.activeElement === button, visibility: getComputedStyle(button).visibility };
+      };
+      document.querySelector('output').textContent = JSON.stringify({ still: at(null), y60: at(60), y200: at(200), back: at(30) });
+    </script>`);
+  assert.equal(result.error, undefined, result.error);
+  assert.deepEqual(result.still, { focused: true, visibility: 'visible' }, 'the still draws it, faintly');
+  assert.deepEqual(result.y60, { focused: false, visibility: 'hidden' });
+  assert.deepEqual(result.y200, { focused: true, visibility: 'visible' });
+  assert.deepEqual(result.back, { focused: false, visibility: 'hidden' });
+});
+
+test('the markers are legible and clear of the tab bar and of the label of the part they mark', { skip }, async (t) => {
+  const style = read('kits/devices/devices.css') + read('src/web/css/wire.css');
+  const screen = { ...PROFILE, tabs: { items: [{ label: 'Feed' }, { label: 'Search' }, { label: 'Me' }], active: 2 } };
+  const frame = renderFrame('iphone', 'portrait', screen, { library: { ids: ['fab'], kit: null, target: 'iphone' } });
+  const result = await run(t, `<!doctype html><meta charset="utf-8"><style>${style}</style>
+    <output>Waiting</output><div id="fig" style="font-size:20px">${frame}</div>
+    <script type="module">
+      const fig = document.querySelector('#fig');
+      const box = (el) => el.getBoundingClientRect();
+      const apart = (a, b) => a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+      const hero = fig.querySelector('[data-part="profile-header"]');
+      const heroMark = hero.querySelector(':scope > .wf-behave');
+      const fabMark = fig.querySelector('[data-library-component="fab"] > .wf-behave');
+      const tabs = fig.querySelector('.wf-tabslot, .wf-tabs-bottom');
+      const wp = parseFloat(getComputedStyle(fabMark).getPropertyValue('--wp'));
+      document.querySelector('output').textContent = JSON.stringify({
+        fabClearOfTabs: apart(box(fabMark), box(tabs)),
+        fabClearOfButton: apart(box(fabMark), box(fabMark.parentElement)),
+        heroClearOfLabel: apart(box(heroMark), box(hero.querySelector(':scope > span:not(.wf-behave)'))),
+        heroInside: box(heroMark).top >= box(hero).top && box(heroMark).right <= box(hero).right,
+        points: Math.round(parseFloat(getComputedStyle(fabMark).fontSize) / wp),
+      });
+    </script>`);
+  assert.equal(result.error, undefined, result.error);
+  assert.deepEqual(result, { fabClearOfTabs: true, fabClearOfButton: true, heroClearOfLabel: true, heroInside: true, points: 13 });
+});
+
+test('the layout check measures how tall a collapsing part is drawn, and the spec states the distance it plays over', { skip }, async () => {
+  const header = { t: 'v', id: 'profile-header', c: [
+    { t: 'image', label: 'Cover photo', ratio: '3:1' },
+    { t: 'row', title: 'Maya Okafor', sub: 'Trail runner, Marin County' },
+    { t: 'h', c: [{ t: 'stat', label: 'Followers', value: '1,204' }, { t: 'stat', label: 'Following', value: '318' }] },
+    { t: 'button', id: 'follow-button', label: 'Follow', kind: 'primary' },
+  ] };
+  const screen = { nav: { title: 'Maya Okafor' }, body: [header], behaviors: [{ part: 'profile-header', kind: 'collapse-on-scroll', from: 280, to: 64 }] };
+  const layout = { screens: [{ id: 'profile', name: 'Profile', states: [{ target: 'iphone', state: 'portrait', screen }] }], parts: [{ id: 'profile-header', name: 'Profile header' }] };
+  const record = { stage: { layout }, choices: {}, facts: {}, slice: {}, thin: {}, extra: { decisions: [], options: {} } };
+  const [report] = await measureLayouts(record, { targets: [{ id: 'iphone', states: ['portrait'] }] }, [layout]);
+  const [drawn] = report.drawn;
+  assert.equal(report.drawn.length, 1, JSON.stringify(report.drawn));
+  assert.deepEqual({ ...drawn, height: undefined }, { screen: 'profile', target: 'iphone', state: 'portrait', part: 'profile-header', height: undefined });
+  assert.ok(drawn.height > 280, `drawn ${drawn.height} points tall, taller than stated`);
+  assert.deepEqual(report.issues.filter((item) => item.kind === 'drawn'), [], 'a measurement, not an issue');
+  layout.studio = { check: report };
+  assert.match(behaviorLines(layout)[0], new RegExp(`Start: ${drawn.height} pt tall as drawn \\(stated 280 pt\\)\\. .* Over the first ${drawn.height - 64} pt of scroll\\.`));
 });

@@ -1,6 +1,7 @@
 // Checks agent output: first against the shape language (src/core/shapes.js), then for what the
 // stage guides ask for beyond shape. Every message is written for an agent to act on.
 
+import { BAR_KINDS, BEHAVIOR_BARS, BEHAVIOR_KINDS } from './behaviors.js';
 import { libraryComponent } from './library.js';
 import { webReference } from './discovery.js';
 import { DEFS, STAGES, WIRE_CATALOG_NODES, WIRE_REGIONS } from './shapes.js';
@@ -343,8 +344,11 @@ function checkBehaviors(report, screen, path, ids) {
   const seen = new Set();
   screen.behaviors?.forEach((b, i) => {
     const here = `${path}.behaviors[${i}]`;
-    const bar = (b.part === 'nav' && screen.nav) || (b.part === 'tabs' && screen.tabs);
+    // A wide state draws a nav on each pane, and the first of them carries the screen's nav behavior.
+    const bar = (b.part === 'nav' && (screen.nav || screen.panes?.some((p) => p.nav))) || (b.part === 'tabs' && screen.tabs);
     if (!bar && !ids.includes(b.part) && !libraryComponent(b.part)) report(`${here}.part`, `there is no part "${b.part}" on this screen; use a part id, "nav", "tabs" or a library pattern such as "fab"`);
+    // A bar is already pinned to its edge: it can only hide or show as the content scrolls.
+    if (BEHAVIOR_BARS.includes(b.part) && BEHAVIOR_KINDS.includes(b.kind) && !BAR_KINDS.includes(b.kind)) report(`${here}.kind`, `the ${b.part === 'nav' ? 'navigation bar' : 'tab bar'} can only "hide-on-scroll" or "show-on-scroll"; "${b.kind}" moves a part in the content`);
     if (seen.has(b.part)) report(`${here}.part`, `"${b.part}" has a behavior already; give a part one behavior`);
     seen.add(b.part);
     if (b.kind === 'collapse-on-scroll') {
