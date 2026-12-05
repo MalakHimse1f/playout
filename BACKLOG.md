@@ -27,13 +27,12 @@ Open work on the Playout web app.
 | [PL-043](work/PL-043/) | Verify live Layout comments and notes with a real agent | Enhancement | Open |
 | [PL-044](work/PL-044/) | Verify a real agent sees a corrected work order | Enhancement | Open |
 | [PL-045](work/PL-045/) | Compare editable Layout skills and tools for device-aware UX | Enhancement | Open |
-| [PL-046](work/PL-046/) | Guide visual direction for new and early apps | Enhancement | In progress |
 | [PL-047](work/PL-047/) | Build in an isolated work tree and offer a safe merge back | Enhancement | In progress |
 | [PL-049](work/PL-049/) | Agree one repository format shared with ShapeShiftr2 | Enhancement | In progress |
 | [PL-052](work/PL-052/) | Decide on a phone | UI refactor | Open |
 | [PL-053](work/PL-053/) | Layout on a phone | UI refactor | Open |
 | [PL-055](work/PL-055/) | Use Playout from an iPhone at home, away and offline | Enhancement | Open |
-| [PL-057](work/PL-057/) | A refused save or the version move can still lose an edit | Bug | Open |
+| [PL-057](work/PL-057/) | A refused save or the version move can still lose an edit | Bug | In progress |
 | [PL-058](work/PL-058/) | Decide shows and answers a backlog item's decision files | Enhancement | Open |
 | [PL-059](work/PL-059/) | Broken files stay writable | Bug | Open |
 | [PL-060](work/PL-060/) | Outside edits can wait past two seconds on the desktop | Bug | Open |
