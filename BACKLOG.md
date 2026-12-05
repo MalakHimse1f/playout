@@ -90,7 +90,6 @@ Open work on the Playout web app.
 | [PL-190](work/PL-190/) | The selected concept screen shows a double ring | Bug | Open |
 | [PL-191](work/PL-191/) | Standalone feature pages show the feature id in the crumb | Bug | Open |
 | [PL-192](work/PL-192/) | Browser tests can't click inside zoomed concept screens | Bug | Open |
-| [PL-196](work/PL-196/) | Refactor UI/UX: research how others do a feature and where ours breaks convention | Enhancement | Open |
 | [PL-198](work/PL-198/) | The refactored version on the board, explained with arrows and stickies, changeable from Ask | Enhancement | Open |
 | [PL-199](work/PL-199/) | Turn an accepted refactor into backlog items | Enhancement | Open |
 | [PL-200](work/PL-200/) | Custom autopilot MCP servers and keyed tools are only suggested to the agent, never connected | Bug | Open |
@@ -102,3 +101,8 @@ Open work on the Playout web app.
 | [PL-209](work/PL-209/) | A concept change killed mid-swap leaves a mixed concept, and a stray .next/ can be committed | Bug | Open |
 | [PL-210](work/PL-210/) | Concept checks miss script-set page sizes and never check the prototype; errors show local paths | Bug | Open |
 | [PL-211](work/PL-211/) | Undo after a change and a Make it work rebuild drops the rebuild; big prototypes may not fit one reply | Bug | Open |
+| [PL-212](work/PL-212/) | The refactor board is too busy: make it simple to read at a glance | Enhancement | Open |
+| [PL-213](work/PL-213/) | Connect Mobbin from inside Playout | Enhancement | Open |
+| [PL-214](work/PL-214/) | Refactor research picks off-topic examples and has loose ends in the Mobbin check, downloads and file names | Bug | Open |
+| [PL-215](work/PL-215/) | Make a backlog sets up the project folder on the person's machine and shows where it goes | Enhancement | Open |
+| [PL-216](work/PL-216/) | One place that shows everything agents are working on | Enhancement | Open |

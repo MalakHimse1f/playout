@@ -252,6 +252,7 @@ function trackJob(job, data, settings, record = state.feature?.record) {
   if (data.started) next.started = data.started;
   if (data.error) next.error = data.error;
   if (data.autopilot) next.autopilot = data.autopilot; // the concept autopilot's live list (PL-181)
+  if (data.refactor) next.refactor = data.refactor; // refactor research's live list (PL-196)
   if (data.app) next.app = data.app; // Make it work's live list (PL-185)
   if (data.result?.entry && !next.entries.length) next.entries = [data.result.entry];
   if (data.state === 'failed' && !next.error) next.error = text || 'The agent stopped without saying why.';
@@ -515,7 +516,7 @@ export const actions = {
       useDeviceKits(reply.deviceKits);
       const running = reply.jobs?.[0]; // one job per feature runs at a time
       set((s) => ({
-        feature: { id: featureId, record: reply.record, fingerprint: reply.fingerprint ?? R.recordFingerprint(reply.record), revision: reply.revision, log: reply.log ?? [], files: reply.files ?? [], prototypeRevision: reply.prototypeRevision, autopilot: reply.autopilot ?? null, componentKit: reply.componentKit, deviceKits: reply.deviceKits, surfaceKits: reply.surfaceKits, layoutComponents: reply.layoutComponents, kitProblem: reply.kitProblem },
+        feature: { id: featureId, record: reply.record, fingerprint: reply.fingerprint ?? R.recordFingerprint(reply.record), revision: reply.revision, log: reply.log ?? [], files: reply.files ?? [], prototypeRevision: reply.prototypeRevision, autopilot: reply.autopilot ?? null, refactor: reply.refactor ?? null, componentKit: reply.componentKit, deviceKits: reply.deviceKits, surfaceKits: reply.surfaceKits, layoutComponents: reply.layoutComponents, kitProblem: reply.kitProblem },
         view: derive(reply.record, { ...settingsOf(s), layoutComponents: reply.layoutComponents, surfaceKits: reply.surfaceKits }),
         errors: { ...s.errors, feature: null },
         // A job heard of while this was loading came from the project's stream, so it is not this feature's.
@@ -570,7 +571,7 @@ export const actions = {
         }
         if (!changed('feature', reply) && live) return;
         useDeviceKits(reply.deviceKits);
-        set((s) => ({ feature: { ...s.feature, record: reply.record, fingerprint, revision: reply.revision, log: reply.log ?? s.feature.log, files: reply.files ?? s.feature.files, prototypeRevision: reply.prototypeRevision, autopilot: reply.autopilot ?? null, componentKit: reply.componentKit, deviceKits: reply.deviceKits, surfaceKits: reply.surfaceKits, layoutComponents: reply.layoutComponents, kitProblem: reply.kitProblem }, view: derive(reply.record, { ...settingsOf(s), layoutComponents: reply.layoutComponents, surfaceKits: reply.surfaceKits }) }));
+        set((s) => ({ feature: { ...s.feature, record: reply.record, fingerprint, revision: reply.revision, log: reply.log ?? s.feature.log, files: reply.files ?? s.feature.files, prototypeRevision: reply.prototypeRevision, autopilot: reply.autopilot ?? null, refactor: reply.refactor ?? null, componentKit: reply.componentKit, deviceKits: reply.deviceKits, surfaceKits: reply.surfaceKits, layoutComponents: reply.layoutComponents, kitProblem: reply.kitProblem }, view: derive(reply.record, { ...settingsOf(s), layoutComponents: reply.layoutComponents, surfaceKits: reply.surfaceKits }) }));
         if (live && fromElsewhere(by)) updatedNote(by);
       };
       if (live) whenCalm(`feature-reply:${p}/${f}`, () => keepPlace(apply), since);
@@ -730,6 +731,21 @@ export const actions = {
   /** Starts the concept autopilot (PL-181) as a job of its own. */
   autopilot() {
     return actions.run({ stage: 'autopilot' }, (p, f) => api.autopilot(p, f));
+  },
+
+  /** Refactor UI/UX (PL-196): checks library access, then researches; without access the run waits for the person. */
+  async refactor(choice) {
+    const p = state.project?.id, f = state.feature?.id;
+    if (!p || !f) return null;
+    let reply;
+    try {
+      reply = await api.request('POST', `/api/projects/${encodeURIComponent(p)}/features/${encodeURIComponent(f)}/refactor/start`, choice ? { choice } : {});
+    } catch (error) {
+      toast(sentence(error), { quiet: error instanceof ApiError && error.refused });
+      return null;
+    }
+    if (state.feature?.id === f) set((s) => ({ feature: { ...s.feature, refactor: reply.refactor } }));
+    return reply.job ? actions.run({ stage: 'refactor' }, async () => reply) : null;
   },
 
   async stopJob() {

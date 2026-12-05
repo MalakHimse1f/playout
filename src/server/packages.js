@@ -18,6 +18,7 @@ import { registerBacklogsServer } from './backlogs.js';
 import { adoptHttpPackage } from './adopt.js';
 import { createBacklogBuildsPackage } from './backlog-builds.js';
 import { registerUpdatesServer } from './updates.js';
+import { registerRefactorResearchServer } from './refactor-research.js';
 import { submissionsHttpPackage } from './submissions.js';
 import { registerExportHook } from './pipeline.js';
 import { createPlaybookPackage, exportPlaybookOutputs } from './playbook.js';
@@ -42,6 +43,7 @@ export function registerBuiltInPackages() {
   registerHttpPackage(adoptHttpPackage);
   registerHttpPackage(createBacklogBuildsPackage());
   registerUpdatesServer();
+  registerRefactorResearchServer();
   registerHttpPackage(submissionsHttpPackage);
   registerHandoffServer();
   registerLiveServer();

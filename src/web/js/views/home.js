@@ -23,12 +23,14 @@ export function mount(root, _params, { navigate }) {
   const filter = h('input.in.hm-filter', { type: 'search', hidden: true, attrs: { 'aria-label': 'Filter projects', placeholder: 'Filter by name, folder or target' } });
   const create = () => { if (getState().me?.owner !== false) newProject(navigate); };
   const newConcept = h('button.btn', { type: 'button', onclick: () => newProject(navigate, { concept: true }) }, 'Design a concept');
+  // PL-196: Refactor UI/UX starts in a project with code; with more than one, the person says which.
+  const refactor = h('button.btn', { type: 'button', hidden: true, title: 'Research how other apps do a feature you have, and where yours breaks convention', onclick: () => refactorWhich(navigate) }, icon('search'), 'Refactor UI/UX');
   let openingExample = false;
   const newBtn = h('button.btn.pri', { type: 'button', onclick: create }, icon('plus'), 'New project', h('kbd', 'N'));
   const view = h('div.view',
     topBar({ crumbs: [{ label: 'Projects' }], right: [seatControl(cleanups)] }),
     h('div.page.dots', h('div.page-in',
-      h('header.page-h.rise', h('div', h('h1', 'Projects'), count), h('div.acts', filter, h('a.btn', { href: '/library' }, 'Component library'), newConcept, newBtn)),
+      h('header.page-h.rise', h('div', h('h1', 'Projects'), count), h('div.acts', filter, h('a.btn', { href: '/library' }, 'Component library'), refactor, newConcept, newBtn)),
       list)));
   root.append(view);
   document.title = 'Projects · Playout';
@@ -69,6 +71,7 @@ export function mount(root, _params, { navigate }) {
     const visitor = me?.owner === false;
     newBtn.hidden = visitor;
     newConcept.hidden = visitor;
+    refactor.hidden = visitor || !withCode(projects).length;
     list.classList.toggle('rise', !list.dataset.painted);
     list.dataset.painted = '1';
     if (errors.projects && !projects) {
@@ -118,6 +121,20 @@ export function mount(root, _params, { navigate }) {
   }
 
   return () => cleanups.forEach((fn) => fn());
+}
+
+/** Projects that may have code: those with a folder. The project page checks for code before it offers the form. */
+const withCode = (projects) => (projects ?? []).filter((p) => p.dir && !p.error);
+
+/** Refactor UI/UX from home: straight to the one project with code, or a choice of them first. */
+async function refactorWhich(navigate) {
+  const list = withCode(getState().projects);
+  const go = (id) => navigate(`/p/${encodeURIComponent(id)}?refactor`);
+  if (list.length === 1) return go(list[0].id);
+  let chosen = list[0]?.id;
+  const pick = formPicker('refactor-project', 'Project', list.map((p) => ({ id: p.id, name: p.name })), chosen, (id) => { chosen = id; });
+  const ok = await dialog({ title: 'Refactor UI/UX', sub: 'Which project has the feature?', body: h('div.field', h('span.lbl', 'Project'), pick), actions: [{ label: 'Cancel' }, { label: 'Continue', primary: true, on: () => chosen }] });
+  if (ok) go(ok);
 }
 
 // Projects often share a long start of their path; the end is what tells them apart.
