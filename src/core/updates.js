@@ -105,6 +105,15 @@ export function takeUpdate(record, update, { who, written = who.at, changedAt = 
   return { record: next, entry: kept, log: { ...result.log, op: 'outside-update', args: { ...result.log.args, status: update.status, update: update.id, applied: true } } };
 }
 
+/** Why an update cannot be undone now, or null while the order is still as it left it and its question is open. */
+export function cannotUndo(record, entry) {
+  if (!entry.applied) return 'This update changed nothing.';
+  if (entry.undone) return 'It was already undone.';
+  if (entry.comment && record.comments?.find((c) => c.id === entry.comment)?.state !== 'open') return 'Its question is no longer open. Change the work order directly.';
+  if ((record.orders[entry.order]?.state ?? 'draft') !== STATE_OF[entry.status]) return 'The work order changed since this update. Change it directly.';
+  return null;
+}
+
 /**
  * A person undoes what an outside agent's update changed: the order goes back to the state it had, and the
  * question it opened is withdrawn. Only while the order is still as the update left it.
@@ -113,9 +122,8 @@ export function undoUpdate(record, updateId, who) {
   if (!who?.seat || who.seat === 'agent') refuse('A person undoes what an outside agent reported.');
   const entry = record.updates?.[updateId];
   if (!entry) refuse('There is no such update.');
-  if (!entry.applied) refuse('This update changed nothing.');
-  if (entry.undone) refuse('It was already undone.');
-  if ((record.orders[entry.order]?.state ?? 'draft') !== STATE_OF[entry.status]) refuse('The work order changed since this update. Change it directly.');
+  const why = cannotUndo(record, entry);
+  if (why) refuse(why);
   const result = restoreOrder(record, entry.order, entry.before ?? { state: 'draft' }, who, 'outside-undo', { order: entry.order, update: updateId }, entry.comment ?? null);
   result.record.updates[updateId] = { ...entry, undone: { by: who.by, at: who.at } };
   return result;
