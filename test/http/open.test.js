@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -28,11 +29,18 @@ test('--open with a project and a feature registers the project and opens the fe
   await assert.rejects(serve(t, { open: true, projectDir: tempDir(t), featureId: id }), /not a Playout project/);
 });
 
-test('the habit-tracker sample serves as shipped', async (t) => {
+test('the habit-tracker sample serves as shipped and leaves its files unchanged', async (t) => {
   const dir = path.join(tempDir(t), 'habit-tracker');
   fs.cpSync(new URL('../../samples/habit-tracker', import.meta.url), dir, { recursive: true });
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: dir, encoding: 'utf8' });
+  git('init', '-q');
+  git('add', '-A');
+  git('commit', '-qm', 'sample');
   const server = await serve(t, { open: true, projectDir: dir });
-  assert.deepEqual((await call(server, 'GET', '/api/projects')).json.map((p) => p.name), ['Habit tracker']);
+  const [project] = (await call(server, 'GET', '/api/projects')).json;
+  assert.equal(project.name, 'Habit tracker');
+  for (const page of ['', '/history', '/outcomes', '/sizing']) assert.equal((await call(server, 'GET', `/api/projects/${project.id}${page}`)).status, 200);
+  assert.equal(git('status', '--porcelain', '--untracked-files=all'), '');
 });
 
 test('a folder without a project says where it looked for the project file', async (t) => {

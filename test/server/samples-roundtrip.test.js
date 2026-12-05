@@ -20,7 +20,8 @@ const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=Test', '-c',
 
 const RECORDS = ['samples/trail-notes/record.json', 'test/core/fixtures/habit-record.json', 'test/core/fixtures/legacy-v1-handoff.json'];
 const PROJECTS = [
-  { name: 'habit-tracker sample', files: { 'PROJECT.md': 'samples/habit-tracker/.playout/PROJECT.md', 'AGENTS.md': 'samples/habit-tracker/.playout/AGENTS.md', 'playout.json': 'samples/habit-tracker/.playout/playout.json' } },
+  // The sample ships moved already (PL-124); the test project still covers the move from version 1.
+  { name: 'habit-tracker sample', v: 2, files: { 'PROJECT.md': 'samples/habit-tracker/.playout/PROJECT.md', 'AGENTS.md': 'samples/habit-tracker/.playout/AGENTS.md', 'playout.json': 'samples/habit-tracker/.playout/playout.json', 'settings-log.jsonl': 'samples/habit-tracker/.playout/settings-log.jsonl' } },
   { name: 'habit test project', files: { 'playout.json': 'test/core/fixtures/habit-project.json' } },
 ];
 
@@ -76,12 +77,12 @@ for (const sample of PROJECTS) {
     assert.equal(ids.length, RECORDS.length);
     const before = Object.fromEntries(ids.map((id) => [id, readRecord(dir, id)]));
     const settingsBefore = JSON.parse(fs.readFileSync(path.join(dot, 'playout.json'), 'utf8'));
-    assert.equal(settingsBefore.v, 1);
+    assert.equal(settingsBefore.v, sample.v ?? 1);
 
     // Moved: version 2, and every record reads the same.
     addProject(dir);
     const moved = JSON.parse(fs.readFileSync(path.join(dot, 'playout.json'), 'utf8'));
-    assert.deepEqual({ ...moved, v: 1 }, settingsBefore, 'only "v" changed: these settings name no full path');
+    assert.deepEqual({ ...moved, v: settingsBefore.v }, settingsBefore, 'only "v" changed: these settings name no full path');
     assert.equal(moved.v, 2);
     for (const id of ids) assert.deepEqual(readRecord(dir, id), before[id], `${id} reads the same after the move`);
     const afterMove = hashTree(dot);
