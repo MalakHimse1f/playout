@@ -105,3 +105,31 @@ test('alternatives know when the screen changed, leave with screens that are gon
 
   assert.throws(() => N.dropArrangements({ ...record, handoff: { at: who.at } }, 's', who), /handed off/);
 });
+
+test('a layout check problem is new unless the same one was on the same screen, device and pose before', async () => {
+  const { arrangeProblems, redrawProblems } = await import('../../src/server/layout-requests.js');
+  // Stands in for the layout checks: more than three notes on a drawn state.
+  const check = (layout) => layout.screens.flatMap((s, i) => s.states.flatMap((x, j) =>
+    x.screen.notes?.length > 3 ? [{ path: `screens[${i}].states[${j}].screen.notes`, msg: 'at most three notes' }] : []));
+  const notes = (n) => Array.from({ length: n }, (_, i) => ({ text: `n${i}` }));
+  const state = (target, pose, n, title = 'A') => ({ target, state: pose, screen: { nav: { title }, notes: notes(n) } });
+  const s = { id: 's', name: 'S', route: '/', scenarios: [], states: [state('iphone', 'portrait', 0), state('web', 'laptop', 4)] };
+  const busy = { id: 'busy', name: 'Busy', route: '/b', scenarios: [], states: [state('iphone', 'portrait', 4)] };
+  const record = { stage: { layout: { screens: [busy, s], parts: [] } } };
+  const version = (title, states) => ({ name: title, why: '', screen: { ...s, states } });
+
+  // Arrangements: the same words on another screen, or on another pose of this screen, do not hide it.
+  const arranged = arrangeProblems(check, record, 's', { versions: [
+    version('B', [state('iphone', 'portrait', 4, 'B'), state('web', 'laptop', 4, 'B')]),
+    version('C', [state('web', 'laptop', 4, 'C'), state('iphone', 'portrait', 0, 'C')]),
+  ] });
+  assert.deepEqual(arranged, [{ path: 'versions[0].screen.states[0].screen.notes', msg: 'at most three notes' }],
+    'the new one on iphone/portrait is sent back; web/laptop had it already, even listed first');
+
+  // Redraws, the same way.
+  const request = { id: 'r1', text: 'Add notes.' };
+  const answers = [{ request: 'r1', outcome: 'drawn', reply: 'Added.' }];
+  const redrawn = (states) => redrawProblems(null, check, record, [request], { screens: [{ ...s, states }], answers });
+  assert.deepEqual(redrawn([state('iphone', 'portrait', 4), state('web', 'laptop', 4)]), [{ path: 'screens[1].states[0].screen.notes', msg: 'at most three notes' }]);
+  assert.deepEqual(redrawn([state('web', 'laptop', 4), state('iphone', 'portrait', 0)]), []);
+});
