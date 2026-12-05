@@ -569,6 +569,15 @@ function descendantOrders(orders, rootId) {
 }
 
 /**
+ * A gap child's pinned parent references (PL-076), each cited as `<parent feature id>:<ref id>` so it never collides
+ * with the child's own `eng-N` ids (PL-123). Stored ids stay as pinned; `pinnedId` keeps the bare one.
+ */
+export function pinnedParentRefs(record) {
+  const parent = record?.brief?.origin?.feature;
+  return (record?.engineeringContext?.refs ?? []).map((r) => ({ ...r, id: parent ? `${parent}:${r.id}` : r.id, pinnedId: r.id }));
+}
+
+/**
  * Raises a build stop of kind `engineering` targeting the engineering record owner.
  * Holds the stopped order and its transitive descendants while keeping unrelated orders moving.
  */
@@ -580,9 +589,15 @@ export function raiseEngineeringStop(record, orderId, input, who) {
   const question = cleanLine(input?.question, 500);
   if (!question) refuse('Describe the engineering question blocking this work order.');
 
-  const refs = engineeringRefsForOrder(record, order);
-  // A ref the builder names that is not on record falls back to the order's own engineering record.
-  const linked = (input?.refId && engineeringRefs(record).find((r) => r.id === input.refId)) || refs[0] || null;
+  // A gap child also answers to the parent references pinned when it opened (PL-076), so a stop may cite one (PL-123).
+  const pinned = pinnedParentRefs(record);
+  const refs = [...engineeringRefsForOrder(record, order), ...pinned];
+  // A ref the builder names that is not on record falls back to the order's own engineering record. A bare parent id
+  // still finds its pinned ref when the child has no ref of that id.
+  const cited = input?.refId
+    && ([...engineeringRefs(record), ...pinned].find((r) => r.id === input.refId)
+      || pinned.find((r) => r.pinnedId === input.refId));
+  const linked = cited || refs[0] || null;
   const owner = cleanLine(input?.owner || linked?.owner || 'Engineering', 80);
 
   const next = structuredClone(record);

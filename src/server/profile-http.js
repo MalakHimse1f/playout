@@ -1145,18 +1145,27 @@ export function createProfilePackage(options = {}) {
 /** Resolves the right profile revision for a stage prompt without leaking live profiles onto old releases. */
 export function resolveProfileForPrompt(project, record) {
   if (!project?.dir) return null;
+  // A gap child works from its parent release's revision: a missing or unreadable one stops it, never swaps in today's
+  // (PL-076, PL-123). Any unreadable revision names itself.
+  const pinnedRevision = (digest) => {
+    let profile;
+    try {
+      profile = readProfileRevision(project.dir, digest)?.profile ?? null;
+    } catch (err) {
+      throw new Error(`The profile revision "${digest}" can no longer be read (${err.message}). Restore it in .playout/profile/revisions/ and run the stage again.`);
+    }
+    if (!profile && R.briefOrigin(record)) {
+      throw new Error(`The profile revision "${digest}" this gap pinned from its parent release can no longer be read. Restore it in .playout/profile/revisions/ and run the stage again.`);
+    }
+    return profile;
+  };
   if (record?.handoff) {
     const snapDigest = R.handoffSnapshot(record)?.profile?.digest ?? record.profileRef?.digest ?? null;
-    if (!snapDigest) return null;
-    return readProfileRevision(project.dir, snapDigest)?.profile ?? null;
+    return snapDigest ? pinnedRevision(snapDigest) : null;
   }
   if (record?.profileRef?.digest) {
-    const pinned = readProfileRevision(project.dir, record.profileRef.digest)?.profile;
+    const pinned = pinnedRevision(record.profileRef.digest);
     if (pinned) return pinned;
-    // A gap child works from its parent release's revision: a missing one stops it, never swaps in today's (PL-076).
-    if (R.briefOrigin(record)) {
-      throw new Error(`The profile revision "${record.profileRef.digest}" this gap pinned from its parent release can no longer be read. Restore it in .playout/profile/revisions/ and run the stage again.`);
-    }
   }
   return readCurrentProfile(project.dir)?.profile ?? null;
 }

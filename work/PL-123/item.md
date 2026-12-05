@@ -10,6 +10,8 @@ Since PL-076 a gap child carries the parent's engineering references, but raiseE
 
 An engineering stop in a gap child keeps the cited parent reference and its owner; every missing or unreadable pinned revision stops the stage naming it; older gap children are flagged or given their parent's context.
 
+Decided 2026-12-05 by the orchestrator for Lane (overnight run; Lane may change it): older gap children (opened before PL-076, so no `engineeringContext`) are flagged, not backfilled. Their research and build engineering blocks carry a note saying the records are today's settings and to raise an engineering stop on a conflict. Backfilling was rejected because the parent's accepted records were never snapshotted, so any backfill would still be today's settings presented as the parent's.
+
 ## Definition of done
 
 ```gherkin
