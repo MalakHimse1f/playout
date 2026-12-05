@@ -5,7 +5,7 @@ import path from 'node:path';
 
 import {
   DEFAULT_ADR_TEMPLATE, activeEngineeringRefs, assignEngineeringRef, engineeringRefsForOrder,
-  filterAcceptedProfileRecords, flagEngineeringQuestion, formatEngineeringEffect,
+  filterAcceptedProfileRecords, flagEngineeringQuestion, formatEngineeringEffect, pinnedParentRefs,
   raiseEngineeringStop, registerEngineeringRefsCore, resolveEngineeringRef, resolveEngineeringStop,
   unregisterEngineeringRefsCore,
 } from '../core/engineering-refs.js';
@@ -173,7 +173,7 @@ export function buildEngineeringPromptHook({ project, record, extra, block }) {
     for (const ref of activeEngineeringRefs(record)) seen.set(ref.id, ref);
   }
   // A gap child also works under the parent's references for its order, as pinned when the gap opened (PL-076).
-  const lines = [...engineeringRefLines([...seen.values()], record, project), ...(record?.engineeringContext?.refs ?? [])];
+  const lines = [...engineeringRefLines([...seen.values()], record, project), ...pinnedParentRefs(record).map(({ pinnedId: _bare, ...line }) => line)];
   if (!lines.length) return null;
   return block('Engineering records', {
     ...(unpinnedGap(record) ? { note: UNPINNED_GAP_NOTE } : {}),

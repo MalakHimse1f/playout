@@ -336,6 +336,23 @@ test('a gap child stop citing a pinned parent reference names it and routes to i
   assert.equal(uncited.record.orders[orderId].owner, 'Riley', 'with no ref named, the stop goes to the pinned parent reference');
 });
 
+// PL-123: a pinned parent ref sharing an id with the child's own is cited as `<parent>:<id>` and keeps its owner.
+test('a pinned parent reference with the same id as the child\'s own routes to the parent owner when cited', () => {
+  const withRef = E.flagEngineeringQuestion(load('habit-record'), { title: 'Paging', question: 'Page it?', decisions: ['history'], owner: 'Sam' }, product).record;
+  const child = R.accept(R.handOff(withRef, product, load('habit-project')).record, eng).record;
+  child.brief = { ...child.brief, origin: { feature: 'parent-feat', order: 'history' } };
+  child.engineeringContext = { refs: [{ id: 'eng-1', question: 'Page the history list?', owner: 'Riley', status: 'open', consequences: [] }], records: [] };
+  assert.equal(R.engineeringRefs(child)[0].id, 'eng-1');
+  const agent = { by: 'agent', seat: 'agent', at };
+  const parentStop = E.raiseEngineeringStop(child, 'history', { question: 'How many rows?', refId: 'parent-feat:eng-1' }, agent).record.orders.history;
+  assert.equal(parentStop.owner, 'Riley');
+  assert.equal(parentStop.refId, 'parent-feat:eng-1');
+  const ownStop = E.raiseEngineeringStop(child, 'history', { question: 'How many rows?', refId: 'eng-1' }, agent).record.orders.history;
+  assert.equal(ownStop.owner, 'Sam');
+  assert.equal(ownStop.refId, 'eng-1');
+  assert.equal(child.engineeringContext.refs[0].id, 'eng-1', 'the stored pinned id is left alone');
+});
+
 test('filterAcceptedProfileRecords keeps only accepted non-superseded records and preserves citations', () => {
   const input = [
     { id: 'adr-1', title: 'Old storage', status: 'accepted', link: 'docs/adr/0001.md', constraint: 'SQLite only' },

@@ -453,6 +453,7 @@ test('a gap child keeps the parent engineering references and records, and stops
   assert.doesNotMatch(research.prompt, /0002-cloud\.md/);
   const build = await buildPrompt('build', { project, record: child, extra: { orders: R.planOrders(child).map((o) => o.id) } });
   assert.match(build.prompt, /0007-history-paging\.md/, 'the parent reference for the order is carried over');
+  assert.match(build.prompt, new RegExp(`${f}:eng-1`), 'the parent reference is cited by its parent-prefixed id');
   assert.match(build.prompt, /0001-local\.md|Page the history list/);
   assert.doesNotMatch(build.prompt, /0002-cloud\.md/);
   // A feature that is not a gap still reads the live settings, as before.
