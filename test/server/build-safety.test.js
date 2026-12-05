@@ -56,6 +56,8 @@ test('a build commits each finished step on the branch, leaves Playout\'s own fo
   assert.deepEqual(result.built, ['form', 'history']);
   assert.equal(result.git.branch, 'main');
   assert.equal(result.git.commits.length, 2, 'one commit per step: in flight 1 makes two steps');
+  // The record keeps each commit so Outcomes can find the pull request that merged the slice (PL-028).
+  assert.deepEqual(ctx.record.buildCommits.map(({ sha, branch }) => ({ sha, branch })), result.git.commits.map(({ sha }) => ({ sha, branch: 'main' })));
   const log = git(dir, 'log', '--format=%an|%s', 'main').split('\n');
   assert.equal(log.length, 3);
   assert.match(log[0], /^Playout\|Playout: /);

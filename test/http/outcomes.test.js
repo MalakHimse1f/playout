@@ -31,7 +31,16 @@ test('GET /api/projects/:p/outcomes and setTargets / requestTarget ops work end 
   writeJson(path.join(fDir, 'record.json'), habitRecord);
   fs.writeFileSync(path.join(fDir, 'log.jsonl'), '');
 
-  const server = await startServer({ port: 0, deps: { print: () => {}, detectProviders: async () => [] } });
+  // git and gh answer from canned records: the test never reaches GitHub or a real repository (PL-028).
+  const sourceCalls = [];
+  const sourceCommand = async (cmd, args, cwd) => {
+    sourceCalls.push(`${cmd} ${args[0]}`);
+    if (cmd === 'git') return args[0] === 'rev-parse' ? cwd : '';
+    if (args[0] === 'pr') return JSON.stringify([{ number: 5, title: 'Habit tracker', headRefName: `feature/${habitRecord.id}`, body: '', createdAt: '2026-12-01T09:00:00Z', mergedAt: '2026-12-01T15:00:00Z', url: 'https://github.com/o/r/pull/5' }]);
+    if (args[0] === 'issue') return JSON.stringify([{ number: 6, title: 'Crash', body: `Slice ${habitRecord.id}`, labels: [{ name: 'bug' }, { name: 'wrong-decision' }] }]);
+    return '';
+  };
+  const server = await startServer({ port: 0, deps: { print: () => {}, detectProviders: async () => [], sourceCommand } });
   t.after(() => server.close());
 
   const pid = projectId(dir);
@@ -77,4 +86,13 @@ test('GET /api/projects/:p/outcomes and setTargets / requestTarget ops work end 
   const o2 = await req('GET', `/api/projects/${pid}/outcomes`);
   assert.equal(o2.data.tiles[0].value, '1');
   assert.equal(o2.data.chart.bars[0].handedOff, true);
+
+  // Review wait, merged spend and bug causes agree with the (stubbed) source records.
+  const shipped = o2.data.slices.find((r) => r.id === habitRecord.id);
+  assert.equal(shipped.shipped, true);
+  assert.equal(shipped.delivery.reviewWait.value, '6 h');
+  assert.equal(shipped.delivery.reviewWait.url, 'https://github.com/o/r/pull/5');
+  assert.equal(shipped.delivery.bugCauses.note, 'Wrong decision 1');
+  assert.equal(o2.data.integrations.tracker, true);
+  assert.deepEqual([...new Set(sourceCalls)], ['git rev-parse', 'git log', 'gh pr', 'gh issue']);
 });
