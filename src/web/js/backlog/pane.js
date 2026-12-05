@@ -1,6 +1,7 @@
 // The right pane of the list: the slice and what to do next, or the selected work order in full.
 
 import { aboutWords, settingsForSlice, templateMissing } from '/core/record.js';
+import { orderAnswers } from '/core/render.js';
 import { clear, compact, clock, dialog, h, icon, plural, prose, relTime, seatName } from '../ui.js';
 import { engineeringRefsForOrder } from '/core/engineering-refs.js';
 import { agentsState, flagName, poseText, providerName } from '../steps/common.js';
@@ -218,6 +219,14 @@ export function closedQuestion(item, ctx) {
     unsent);
 }
 
+/** Questions on this order that were settled: what its builder is told, in the order file and the Copy text. */
+function answered(item, record) {
+  const answers = orderAnswers(record, item.id);
+  if (!answers.length) return null;
+  return sec(1, h('h4', 'Answered'), answers.map((a) => h('p', a)),
+    h('p.bl-after', 'The work order file and the Copy text carry this answer to its builder.'));
+}
+
 function lastBuild(item, ctx) {
   const reports = buildsFor(ctx.files.builds, item.id);
   const runs = (ctx.s.view.record.runs ?? []).filter((r) => ['build', 'fix'].includes(r.stage) && /^orders: /.test(r.note ?? '') && r.note.slice(8).split(', ').includes(item.id));
@@ -334,6 +343,7 @@ export function orderPane(item, model, ctx) {
     sec(0, h('div.sec-k', h('span', `Work order ${item.key}`), h('span.bl-stag', glyph(item.state), STATES[item.state].name)),
       h('h3', item.order.title), h('p', item.order.goal), h('p.bl-slug', h('code', item.id), ` · ${amount(settings, item.order.est)}`)),
     record.orders[item.id]?.kind === 'engineering' ? null : item.question ? question(item, model, ctx) : closedQuestion(item, ctx),
+    answered(item, record),
     item.comments.length ? sec(1, h('h4', item.comments.length > 1 ? 'Open comments' : 'Open comment'),
       item.comments.map((c) => h('div.bl-cm', h('p', c.text), h('p.bl-after', `${c.author} on ${aboutWords(record, c)} `, h('button.lk', { type: 'button', onclick: () => ctx.openThread(c.id) }, 'Open the thread')))),
       h('p.bl-after', h('button.lk', { type: 'button', onclick: () => ctx.go('spec') }, 'Read it in the spec'))) : null,

@@ -7,7 +7,7 @@
 
 import { blockers } from './plan.js';
 import { orderComments, planOrders, scenarios, specVersion } from './record.js';
-import { REPORT_FOLDER, literal, orderChanges, renderOrder } from './render.js';
+import { REPORT_FOLDER, literal, orderAnswers, orderChanges, renderOrder } from './render.js';
 import { UPDATE_FOLDER, orderUpdates, updateTemplate } from './updates.js';
 import { verdictOf } from './verdicts.js';
 
@@ -72,6 +72,8 @@ export function itemState(record, orderId, facts = {}) {
   }
   if (order.owner === 'person') lines.push('The plan gives it to a person first. Check with them before you build it.');
 
+  // A settled question is part of the order now: the builder gets the answer here and in the order's "Answered".
+  for (const answer of orderAnswers(record, orderId)) lines.push(`A question on it is settled. Build to the answer: ${answer}`);
   const changed = orderChanges(record, orderId);
   if (changed.length) lines.push(`${changed.length === 1 ? 'One line changed' : `${changed.length} lines changed`} since it was last built. The order lists ${changed.length === 1 ? 'it' : 'them'} under "Changed since you last saw it".`);
   const comments = orderComments(record, order).filter((c) => !(c.on.kind === 'order' && c.text === stored.question));
