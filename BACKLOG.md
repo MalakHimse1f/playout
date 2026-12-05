@@ -32,10 +32,9 @@ Open work on the Playout web app.
 | [PL-053](work/PL-053/) | Layout on a phone | UI refactor | Open |
 | [PL-055](work/PL-055/) | Use Playout from an iPhone at home, away and offline | Enhancement | Open |
 | [PL-093](work/PL-093/) | Feature work trees and branches are never cleaned up | Bug | In progress |
-| [PL-094](work/PL-094/) | Merge back includes edits made after the review | Bug | In progress |
 | [PL-095](work/PL-095/) | A partial multi-repository merge says nothing was merged | Bug | Open |
 | [PL-096](work/PL-096/) | Phone backlog builds have no merge back | Bug | Open |
-| [PL-097](work/PL-097/) | Reports request 404s when the reports package is not loaded | Bug | Open |
+| [PL-097](work/PL-097/) | Reports request 404s when the reports package is not loaded | Bug | In progress |
 | [PL-098](work/PL-098/) | A refused transaction can be replayed over a newer edit | Bug | Open |
 | [PL-099](work/PL-099/) | A refused settings save still writes local folders | Bug | Open |
 | [PL-100](work/PL-100/) | A desktop settings save drops outside formatting edits | Bug | Open |
