@@ -7,6 +7,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+import { treesHome } from './store.js';
+
 const GIT_TIMEOUT_MS = 120_000;
 const AUTHOR = { GIT_AUTHOR_NAME: 'Playout', GIT_AUTHOR_EMAIL: 'playout@localhost', GIT_COMMITTER_NAME: 'Playout', GIT_COMMITTER_EMAIL: 'playout@localhost' };
 const LOCK_TRIES = 6;
@@ -64,7 +66,8 @@ const same = (a, b) => path.relative(path.resolve(a), path.resolve(b)) === '';
 async function topOf(dir, projectDir) {
   if (!dir || !fs.existsSync(dir)) return null;
   const real = (p) => (fs.existsSync(p) ? fs.realpathSync.native(p) : path.resolve(p));
-  const isOwn = (top) => same(top, real(dir)) || (projectDir && within(top, real(projectDir)));
+  // A build's own work tree (work-trees.js) is the project's repository too, also for a code folder inside it.
+  const isOwn = (top) => same(top, real(dir)) || (projectDir && within(top, real(projectDir))) || within(top, real(treesHome()));
   const inside = await git(dir, ['rev-parse', '--is-inside-work-tree']).then((s) => s.trim(), (error) => error);
   if (inside instanceof Error) {
     // Git refuses a repository another user owns. The project's own one must not pass for "not under git": the
@@ -90,7 +93,7 @@ const branchOf = (top) => quiet(git(top, ['symbolic-ref', '-q', '--short', 'HEAD
 const treeOf = (top, commit) => git(top, ['rev-parse', `${commit}^{tree}`]).then((s) => s.trim());
 
 /** Why git is in no state for a build now, or null: a merge, rebase, cherry-pick or revert half done, or conflicts. */
-async function unfinished(top) {
+export async function unfinished(top) {
   const gitPath = async (name) => path.resolve(top, (await git(top, ['rev-parse', '--git-path', name])).trim());
   for (const [name, what] of [['MERGE_HEAD', 'a merge'], ['rebase-merge', 'a rebase'], ['rebase-apply', 'a rebase'], ['CHERRY_PICK_HEAD', 'a cherry-pick'], ['REVERT_HEAD', 'a revert']]) {
     if (fs.existsSync(await gitPath(name))) return `The repository is in the middle of ${what}. Finish it or end it, then build.`;

@@ -6,7 +6,7 @@ import { api } from '../api.js';
 import { copyText } from '../settings/parts.js';
 import { clear, dialog, h, toast } from '../ui.js';
 
-const WARNING = 'Playout cannot see all other work. If anything else is happening on this branch, in another agent, thread, harness or window, wait and merge later.';
+const WARNING = 'Playout cannot see all other work. If anything else is happening on this branch, in another agent, thread, harness or window, wait and merge later. Agents look for other work and threads before they merge.';
 
 const targets = (tree) => [...new Set(tree.parts.map((p) => p.target ?? 'no branch'))].join(' and ');
 
@@ -41,7 +41,7 @@ export function mergeBlock(vs, ctx) {
       if (!done) return;
       toast(`Merged into ${done.merged.map((m) => m.target).join(' and ')}`);
       load();
-    } }, 'Merge');
+    } }, 'Merge back');
     clear(host,
       h('h2', ready ? 'Ready to merge' : 'Built in its own work tree', h('em', tree.branch)),
       h('p.bl-p', ready ? [h('b', 'Done and reviewed. '), 'It matches the spec. '] : null,

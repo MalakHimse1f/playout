@@ -12,14 +12,16 @@ import { call, finished, world } from './helpers.test.js';
 
 const git = (dir, ...args) => execFileSync('git', ['-c', 'user.name=Sam', '-c', 'user.email=sam@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false', ...args], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 
-/** A build agent that writes one file per order where it is told to work. */
-const writer = async (opts) => {
+/** A build agent that writes one file per order where it is told to work; with `notes` it also edits notes.txt. */
+const writerOf = ({ notes = false } = {}) => async (opts) => {
   for (const order of opts.about.orders) {
     fs.mkdirSync(path.join(opts.cwd, 'app'), { recursive: true });
     fs.writeFileSync(path.join(opts.cwd, 'app', `${order}.swift`), `// ${order}\n`);
   }
+  if (notes) fs.appendFileSync(path.join(opts.cwd, 'notes.txt'), 'agent line\n');
   return reply(outputs.build);
 };
+const writer = writerOf();
 
 /** The owner's own files and changes, Playout's own folder left out: what must not move. */
 function ownerState(dir) {
@@ -34,8 +36,8 @@ function ownerState(dir) {
   };
 }
 
-async function reviewed(t) {
-  const w = await world(t, { ready: true, script: { build: writer }, over: { checks: { test: 'node tools/test.mjs' }, review: { after_build: false, rounds: 0 } }, files: { 'tools/test.mjs': '' } });
+async function reviewed(t, { notes = false } = {}) {
+  const w = await world(t, { ready: true, script: { build: writerOf({ notes }) }, over: { checks: { test: 'node tools/test.mjs' }, review: { after_build: false, rounds: 0 } }, files: { 'tools/test.mjs': '' } });
   const { dir } = w;
   fs.writeFileSync(path.join(dir, 'notes.txt'), 'notes\n');
   fs.writeFileSync(path.join(dir, 'README.md'), 'readme\n');
@@ -171,4 +173,91 @@ test('a merge that would conflict or overwrite the owner\'s changes merges nothi
   assert.equal(git(dir, 'rev-parse', 'main'), other);
   assert.equal(git(workTree.parts[0].tree, 'status', '--porcelain'), '', 'the work tree is not left mid-merge');
   assert.ok(fs.existsSync(workTree.parts[0].tree));
+});
+
+const settingsFile = (dir) => path.join(dir, '.playout', 'playout.json');
+const editSettings = (dir, change) => fs.writeFileSync(settingsFile(dir), `${JSON.stringify(change(JSON.parse(fs.readFileSync(settingsFile(dir), 'utf8'))), null, 2)}\n`);
+
+test('with merge.autoStash on, a merge that would touch the owner\'s changed file merges nothing and stashes nothing', async (t) => {
+  const { dir, server, base, before } = await reviewed(t, { notes: true });
+  git(dir, 'config', 'merge.autoStash', 'true');
+  const main = git(dir, 'rev-parse', 'main');
+  const merge = await call(server, 'POST', `${base}/build/merge`, { body: { confirm: true } });
+  assert.equal(merge.status, 409, merge.text);
+  assert.equal(git(dir, 'rev-parse', 'main'), main);
+  assert.equal(fs.readFileSync(path.join(dir, 'notes.txt'), 'utf8'), before.files['notes.txt']);
+  assert.equal(git(dir, 'stash', 'list'), '', 'nothing of the owner\'s was set aside');
+  assert.equal(ownerState(dir).status, before.status);
+});
+
+test('a target that is not checked out moves only forward, and a tag of the same name does not stand in for it', async (t) => {
+  const { dir, server, base } = await reviewed(t);
+  const main = git(dir, 'rev-parse', 'main');
+  // release: main plus a commit of its own, never checked out. A tag "release" names some other commit.
+  const own = git(dir, 'commit-tree', `${main}^{tree}`, '-p', main, '-m', 'Release work');
+  git(dir, 'update-ref', 'refs/heads/release', own);
+  const other = git(dir, 'commit-tree', `${main}^{tree}`, '-p', main, '-m', 'Tagged elsewhere');
+  git(dir, 'tag', 'release', other);
+  editSettings(dir, (s) => ({ ...s, merge_target: 'release' }));
+  assert.equal((await call(server, 'GET', `${base}/build/work-tree`)).json.workTree.parts[0].target, 'release');
+
+  const merged = await call(server, 'POST', `${base}/build/merge`, { body: { confirm: true } });
+  assert.equal(merged.status, 200, merged.text);
+  assert.equal(merged.json.merged[0].target, 'release');
+  assert.equal(git(dir, 'merge-base', '--is-ancestor', own, 'refs/heads/release'), '', 'release kept its own commit');
+  assert.throws(() => git(dir, 'merge-base', '--is-ancestor', other, 'refs/heads/release'), 'the tag was not merged');
+  assert.equal(git(dir, 'show', 'refs/heads/release:app/history.swift'), '// history');
+  assert.equal(git(dir, 'rev-parse', 'main'), main, 'the branch the owner is on stays put');
+});
+
+test('a merge waits while the owner\'s folder is in the middle of a merge', async (t) => {
+  const { dir, server, base } = await reviewed(t);
+  const main = git(dir, 'rev-parse', 'main');
+  fs.writeFileSync(path.join(dir, '.git', 'MERGE_HEAD'), `${main}\n`);
+  const merge = await call(server, 'POST', `${base}/build/merge`, { body: { confirm: true } });
+  assert.equal(merge.status, 409, merge.text);
+  assert.match(merge.json.error, /in the middle of a merge\. Nothing was merged/);
+  assert.equal(git(dir, 'rev-parse', 'main'), main);
+});
+
+test('a folder renamed between two builds still builds in the work tree, never in the owner\'s folder', async (t) => {
+  const w = await world(t, { ready: true, script: { build: writer }, over: { review: { after_build: false } } });
+  git(w.dir, 'init', '-q', '-b', 'main');
+  git(w.dir, 'add', '--all');
+  git(w.dir, 'commit', '-q', '-m', 'start');
+  const first = await finished(w.server, (await call(w.server, 'POST', `${w.base}/build`, { body: { orders: ['form'] } })).json.job.id);
+  assert.equal(first.state, 'done', first.error);
+  const tree = w.agent.calls.find((c) => c.stage === 'build').cwd;
+  editSettings(w.dir, ({ repo, ...s }) => ({ ...s, folders: [{ label: 'app', path: '.' }] }));
+  const second = await finished(w.server, (await call(w.server, 'POST', `${w.base}/build`, { body: { orders: ['history'] } })).json.job.id);
+  assert.equal(second.state, 'done', second.error);
+  assert.equal(w.agent.calls.filter((c) => c.stage === 'build').at(-1).cwd, tree);
+  assert.equal(git(w.dir, 'log', '--format=%s', 'main'), 'start', 'nothing was committed on the owner\'s branch');
+  assert.equal(fs.existsSync(path.join(w.dir, 'app')), false);
+  assert.equal(second.result.git.branch, git(tree, 'symbolic-ref', '--short', 'HEAD'));
+  assert.ok(second.result.git.commits.length > 0);
+});
+
+test('a code folder inside the repository builds in the work tree with its git commits, and the dialog reads it as under git', async (t) => {
+  const w = await world(t, { ready: true, script: { build: writer }, over: { repo: undefined, folders: [{ label: 'web', path: 'web' }], review: { after_build: false } }, files: { 'web/index.html': '<p>hi</p>\n' } });
+  git(w.dir, 'init', '-q', '-b', 'main');
+  git(w.dir, 'add', '--all');
+  git(w.dir, 'commit', '-q', '-m', 'start');
+  const build = await finished(w.server, (await call(w.server, 'POST', `${w.base}/build`, { body: { orders: ['form'] } })).json.job.id);
+  assert.equal(build.state, 'done', build.error);
+  const cwd = w.agent.calls.find((c) => c.stage === 'build').cwd;
+  assert.equal(path.basename(cwd), 'web');
+  assert.ok(build.result.git, 'the folder reads as under git inside the work tree');
+  assert.ok(build.result.git.commits.length > 0);
+  assert.equal(git(cwd, 'show', `${build.result.git.branch}:web/app/form.swift`), '// form');
+  assert.equal(git(w.dir, 'log', '--format=%s', 'main'), 'start');
+  const repo = (await call(w.server, 'GET', `${w.base}/build/repo`)).json;
+  assert.equal(repo.git, true);
+  assert.equal(repo.tree.branch, build.result.git.branch);
+});
+
+test('the merge button and its dialog say what the wireframe says', () => {
+  const source = fs.readFileSync(new URL('../../src/web/js/backlog/merge.js', import.meta.url), 'utf8');
+  assert.match(source, /'Merge back'\);/);
+  assert.match(source, /Agents look for other work and threads before they merge\./);
 });

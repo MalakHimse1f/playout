@@ -8,7 +8,10 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { foldersFound, localFeatureDir, playoutHome, projectId, readJson, readText, writeJson } from './store.js';
+import { unfinished } from './repo-guard.js';
+import { foldersFound, localFeatureDir, projectId, readJson, readProject, readText, treesHome, writeJson } from './store.js';
+
+export { treesHome };
 
 const AUTHOR = { GIT_AUTHOR_NAME: 'Playout', GIT_AUTHOR_EMAIL: 'playout@localhost', GIT_COMMITTER_NAME: 'Playout', GIT_COMMITTER_EMAIL: 'playout@localhost' };
 
@@ -24,8 +27,6 @@ const within = (child, parent) => {
 };
 const why = (error) => String(error.stderr || error.message).trim().split('\n').find(Boolean) ?? 'git refused';
 
-/** Where every build's work tree lives: on this Mac, outside the person's folders. */
-export const treesHome = () => path.join(playoutHome(), 'builds', 'trees');
 export const stampOf = (date = new Date()) => date.toISOString().replace(/\D/g, '').slice(0, 14);
 
 /** A new branch at `base`, checked out in its own work tree at `tree`. Every build makes its work tree with this. */
@@ -51,57 +52,71 @@ export function readSpace(projectDir, featureId) {
   return space?.parts?.length && space.parts.every((p) => fs.existsSync(p.tree)) ? space : null;
 }
 
-/** The project as the feature's builds see it: each folder under git is its place in the work tree. */
+/**
+ * The project as the feature's builds see it. A folder is mapped by its repository, not its label, so a renamed or
+ * repointed folder still lands in the work tree. A folder under git whose repository has no work tree yet is left
+ * out (openSpace adds one before a build): it never falls back to the person's own folder.
+ */
 export function onSpace(project, space) {
   if (!space) return project;
   const folders = (project.folders ?? []).map((f) => {
-    const dir = space.folders[f.label];
-    return dir ? { ...f, dir, agentsMd: readText(path.join(dir, 'AGENTS.md')) } : f;
+    const top = ownTop(f.dir, project.dir);
+    if (!top) return f; // not under git: built where it is, as before
+    const part = space.parts.find((p) => p.top === top);
+    if (!part) return { ...f, dir: null, agentsMd: null, notInTree: true };
+    const dir = path.join(part.tree, path.relative(top, real(f.dir)));
+    return { ...f, dir, agentsMd: readText(path.join(dir, 'AGENTS.md')) };
   });
   return { ...project, folders, repoDir: folders[0]?.dir ?? null, repoAgentsMd: folders[0]?.agentsMd ?? null };
 }
 
 /**
- * Before a build: the feature's work tree, made now from each repository's last commit when there is none yet.
- * `ctx.project` then names the work tree's folders. A folder not under git is built in where it is, as before.
+ * Before a build: the feature's work tree, made from each repository's last commit when there is none yet. A
+ * repository attached since the last build gets its own work tree on the same branch. `ctx.project` then names the
+ * work tree's folders. A folder not under git is built in where it is, as before.
  * @returns {object|null} the space, or null when no folder is under git
  */
 export function openSpace(ctx, now = new Date()) {
-  const space = readSpace(ctx.projectDir, ctx.featureId) ?? makeSpace(ctx, now);
+  const home = { ...ctx.project, folders: readProject(ctx.projectDir).folders };
+  const space = spaceFor(ctx, home, readSpace(ctx.projectDir, ctx.featureId), now);
   if (!space) return null;
-  ctx.project = onSpace(ctx.project, space);
+  ctx.project = { ...onSpace(home, space), settings: ctx.project.settings };
   const from = space.parts.map((p) => `${p.from ?? 'a detached HEAD'} at ${p.base.slice(0, 7)}`).join(' and ');
   ctx.onEvent?.({ type: 'note', stage: 'build', text: `Playout builds in its own work tree on ${space.branch}, from ${from}. Your branch and files are not touched` });
   return space;
 }
 
-function makeSpace(ctx, now) {
-  const stamp = stampOf(now);
-  const branch = `playout/${ctx.featureId}-${stamp}`;
-  const parts = [];
-  const folders = {};
+/** `had`, with a work tree for every repository of the project's folders, saved; or a new one; or null. */
+function spaceFor(ctx, project, had, now) {
+  const stamp = had ? had.branch.slice(had.branch.lastIndexOf('-') + 1) : stampOf(now);
+  const branch = had?.branch ?? `playout/${ctx.featureId}-${stamp}`;
+  const parts = (had?.parts ?? []).map((p) => ({ ...p, labels: [] }));
+  const made = [];
   try {
-    for (const f of foldersFound(ctx.project)) {
+    for (const f of foldersFound(project)) {
       const top = ownTop(f.dir, ctx.projectDir);
       if (!top) continue;
       let part = parts.find((p) => p.top === top);
       if (!part) {
         const base = tryGit(top, 'rev-parse', '--verify', '-q', 'HEAD^{commit}');
         if (!base) continue; // no commit yet: the build's own check says so
-        const tree = path.join(treesHome(), projectId(ctx.projectDir), `${ctx.featureId}-${stamp}${parts.length ? `-${parts.length + 1}` : ''}`);
+        const treeAt = (k) => path.join(treesHome(), projectId(ctx.projectDir), `${ctx.featureId}-${stamp}${k > 1 ? `-${k}` : ''}`);
+        let n = parts.length + 1;
+        while (fs.existsSync(treeAt(n)) || parts.some((p) => p.tree === treeAt(n))) n++;
+        const tree = treeAt(n);
         addWorkTree(top, { branch, tree, base });
         part = { labels: [], top, tree, base, from: tryGit(top, 'symbolic-ref', '-q', '--short', 'HEAD') };
         parts.push(part);
+        made.push(part);
       }
       part.labels.push(f.label);
-      folders[f.label] = path.join(part.tree, path.relative(top, real(f.dir)));
     }
   } catch (error) {
-    for (const p of parts) removeTree(p, branch);
+    for (const p of made) removeTree(p, branch);
     throw new Error(`The build's work tree could not be made: ${why(error)}`);
   }
   if (!parts.length) return null;
-  const space = { branch, at: now.toISOString(), parts, folders };
+  const space = { branch, at: had?.at ?? now.toISOString(), parts };
   writeJson(spaceFile(ctx.projectDir, ctx.featureId), space);
   return space;
 }
@@ -115,7 +130,7 @@ function removeTree(part, branch) {
 /** Where a part merges back: the project's "merge_target", else the branch its folder was on when the build started. */
 export const targetOf = (project, part) => (typeof project.settings?.merge_target === 'string' && project.settings.merge_target.trim()) || part.from || null;
 
-const named = (part) => part.labels.join(' and ');
+const named = (part) => part.labels.join(' and ') || path.basename(part.top);
 
 /** What to hand another harness: each work tree, its branch, where it goes and what to check first. */
 export function instructionsFor(project, space, title) {
@@ -178,15 +193,22 @@ const isAncestor = (top, a, b) => tryGit(top, 'merge-base', '--is-ancestor', a, 
  * git moves it only when that leaves the person's uncommitted changes as they are; otherwise nothing is merged.
  * @returns {{ merged: Array<{ label: string, target: string, sha: string }> }}
  */
-export function mergeSpace(project, projectDir, featureId) {
+export async function mergeSpace(project, projectDir, featureId) {
   const space = readSpace(projectDir, featureId);
   if (!space) throw refused('There is no work tree to merge for this feature. Build it first.');
-  const plans = space.parts.map((p) => {
+  const plans = [];
+  for (const p of space.parts) {
     const target = targetOf(project, p);
     if (!target) throw refused(`${named(p)} was on no branch when the build started. Name the branch to merge into in the project settings.`);
     if (!tryGit(p.top, 'rev-parse', '--verify', '-q', `refs/heads/${target}`)) throw refused(`There is no branch ${target} in ${named(p)}. Nothing was merged.`);
-    return { ...p, target };
-  });
+    // A rebase or merge half done in the person's folder (or where the target is checked out): leave it alone.
+    const holder = holderOf(p.top, target);
+    for (const dir of new Set([p.top, holder].filter(Boolean))) {
+      const busy = await unfinished(dir);
+      if (busy) throw refused(`${busy.replace(/ (Finish it or end it|Settle them), then build\.$/, '')} Nothing was merged. Finish it first, then merge.`);
+    }
+    plans.push({ ...p, target });
+  }
   const merged = [];
   for (const p of plans) {
     // What the review's fix rounds left uncommitted in the work tree is part of what was reviewed.
@@ -197,16 +219,20 @@ export function mergeSpace(project, projectDir, featureId) {
     const onto = git(p.top, ['rev-parse', `refs/heads/${p.target}`]);
     if (!isAncestor(p.tree, onto, 'HEAD')) {
       try {
-        git(p.tree, ['merge', '-q', '--no-edit', '--no-verify', '--no-gpg-sign', p.target], AUTHOR);
+        // The commit itself, not the name: a tag of the same name must not stand in for the branch.
+        git(p.tree, ['-c', 'merge.autoStash=false', 'merge', '-q', '--no-autostash', '--no-verify', '--no-gpg-sign', '-m', `Merge branch '${p.target}' into ${space.branch}`, onto], AUTHOR);
       } catch {
         tryGit(p.tree, 'merge', '--abort');
         throw refused(`${p.target} has changes that conflict with this build in ${named(p)}. Nothing was merged there. Copy the instructions and settle it in the work tree with another harness.`);
       }
     }
     const tip = git(p.tree, ['rev-parse', 'HEAD']);
+    // The target only moves forward: every commit it had is in what it moves to.
+    if (!isAncestor(p.tree, onto, tip)) throw refused(`${p.target} would lose commits in ${named(p)}. Nothing was merged there.`);
     const holder = holderOf(p.top, p.target);
     try {
-      if (holder) git(holder, ['merge', '-q', '--ff-only', tip]);
+      // No autostash: git must refuse rather than set the person's changes aside and put them back with conflicts.
+      if (holder) git(holder, ['-c', 'merge.autoStash=false', 'merge', '-q', '--ff-only', '--no-autostash', tip]);
       else git(p.top, ['update-ref', `refs/heads/${p.target}`, tip, onto]);
     } catch (error) {
       throw refused(`${p.target} could not be moved in ${named(p)}: ${why(error)} Nothing of yours was changed. Commit or set aside your changes there, or merge with another harness.`);

@@ -1784,7 +1784,7 @@ function createApp({ share, deps }) {
     },
 
     /** Merges the feature's work tree back, once the review found it matches the spec and the owner confirmed. */
-    merge(request) {
+    async merge(request) {
       if (request.person.role !== 'owner') throw new HttpError(403, 'Only the person running Playout can merge.');
       if (request.body?.confirm !== true) throw bad('Confirm the merge: send "confirm": true.');
       const { dir, p, f, project, record } = about(request);
@@ -1792,7 +1792,7 @@ function createApp({ share, deps }) {
       const state = verdictState(record);
       if (!state.finished) throw conflict(`It is not ready to merge: ${state.label}.`);
       try {
-        return mergeSpace(project, dir, f);
+        return await mergeSpace(project, dir, f);
       } catch (error) {
         throw error.status === 409 ? conflict(error.message) : error;
       }

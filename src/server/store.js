@@ -59,6 +59,8 @@ export const hashRequestPayload = (value) =>
   createHash('sha256').update(JSON.stringify(canonicalJson(value ?? null))).digest('hex');
 
 export const playoutHome = (env = process.env, home = os.homedir()) => path.resolve(env.PLAYOUT_HOME || path.join(home, '.playout'));
+/** Where every build's own Git work tree lives (work-trees.js): on this Mac, outside the person's folders. */
+export const treesHome = () => path.join(playoutHome(), 'builds', 'trees');
 
 export const slugify = (text, fallback = 'feature') =>
   String(text ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '') || fallback;
