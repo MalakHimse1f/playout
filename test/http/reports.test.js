@@ -74,7 +74,11 @@ test('playout report writes the file, and a malformed one is shown as unreadable
   const listed = await call(server, 'GET', `${base}/reports`);
   const broken = listed.json.reports.find((r) => r.id === 'broken');
   assert.equal(broken.error, 'It does not say which line.');
-  assert.equal((await post(server, `${base}/reports/broken`, { action: 'reject', why: 'x' })).status, 400);
+  assert.equal((await post(server, `${base}/reports/broken`, { action: 'open' })).status, 400, 'it names no line to take anywhere');
+  const kept = await post(server, `${base}/reports/broken`, { action: 'reject', why: 'Kept to ask Codex what it meant.', keep: true });
+  assert.equal(kept.status, 200, kept.text);
+  const outcome = (await call(server, 'GET', `${base}/reports`)).json.reports.find((r) => r.id === 'broken').outcome;
+  assert.deepEqual([outcome.state, outcome.unmatched, outcome.kept, outcome.why], ['rejected', true, true, 'Kept to ask Codex what it meant.']);
 });
 
 test('a report whose line moved is dismissed with a reason, and the listing keeps it with its outcome', async (t) => {

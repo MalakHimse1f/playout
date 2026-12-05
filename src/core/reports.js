@@ -220,19 +220,21 @@ export function openReport(record, report, who) {
 
 /**
  * Nothing changes: the line stays as it is, and the reason is kept. A report whose line is in no line of its order
- * is dismissed the same way, marked `unmatched`, and stays shown with its reason at the top of the order. It cannot
- * be pointed at another line (PL-031); that could be added later as another answer, leaving stored reports as they are.
+ * (or that cannot be read) is answered the same way, marked `unmatched`: kept as a record (`keep`, marked `kept`) or
+ * dismissed, and either way it stays shown with its reason at the top of the order. It cannot be pointed at another
+ * line (PL-031); that could be added later as another answer, leaving stored reports as they are.
  */
-export function rejectReport(record, report, why, who) {
+export function rejectReport(record, report, why, who, { keep = false } = {}) {
   requirePerson(who);
   requireOpenReport(record, report);
-  const unmatched = !locate(record, report);
-  if (!why?.trim()) refuse(unmatched ? 'Say why the report is dismissed. The reason is kept with it.' : 'Say why the line stays. The reason is kept with the report.');
+  const unmatched = Boolean(report.error) || !locate(record, report);
+  if (!why?.trim()) refuse(!unmatched ? 'Say why the line stays. The reason is kept with the report.' : keep ? 'Say why the report is kept. The reason is kept with it.' : 'Say why the report is dismissed. The reason is kept with it.');
+  const marks = unmatched ? { unmatched: true, ...(keep ? { kept: true } : {}) } : {};
   const next = structuredClone(record);
   next.reports ??= {};
-  next.reports[report.id] = { state: 'rejected', by: who.by, at: who.at, why: why.trim(), ...(unmatched ? { unmatched: true } : {}), report: kept(report) };
+  next.reports[report.id] = { state: 'rejected', by: who.by, at: who.at, why: why.trim(), ...marks, report: kept(report) };
   next.updated = who.at;
-  return { record: next, log: entry(who, 'reject-report', { report: report.id, why: why.trim(), ...(unmatched ? { unmatched: true } : {}) }) };
+  return { record: next, log: entry(who, 'reject-report', { report: report.id, why: why.trim(), ...marks }) };
 }
 
 // ---------- the version history ----------

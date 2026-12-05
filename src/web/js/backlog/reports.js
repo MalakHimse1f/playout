@@ -121,21 +121,25 @@ function correct(ctx, item, report) {
   });
 }
 
-/** A report whose line is in no line of its order: it cannot be moved to another line, only kept open or dismissed. */
-function dismiss(ctx, report) {
-  const why = h('textarea.ta.rp-ta', { rows: 3, maxLength: 600, attrs: { 'aria-label': 'Why it is dismissed' } });
+/**
+ * A report whose line is in no line of its order, or that cannot be read: it cannot be moved to another line, only
+ * kept as a record or dismissed, each with a reason. Either way it stays at the top of the order.
+ */
+function answer(ctx, report, keep) {
+  const word = keep ? 'kept' : 'dismissed';
+  const why = h('textarea.ta.rp-ta', { rows: 3, maxLength: 600, attrs: { 'aria-label': `Why it is ${word}` } });
   dialog({
-    title: 'Dismiss the report',
-    sub: 'Its line is not in this work order any more.',
+    title: keep ? 'Keep the report as a record' : 'Dismiss the report',
+    sub: report.error ? `It cannot be read: ${report.error}` : 'Its line is not in this work order any more.',
     body: h('div.rp-dlg',
-      h('div.rp-was', h('span.lbl', 'It reported'), h('q', report.line)),
-      h('label.field', h('span.lbl', 'Why it is dismissed'), why),
+      report.line ? h('div.rp-was', h('span.lbl', 'It reported'), h('q', report.line)) : null,
+      h('label.field', h('span.lbl', `Why it is ${word}`), why),
       h('p.rp-note', 'The report stays at the top of this work order, with your reason.')),
     actions: [{ label: 'Cancel' }, {
-      label: 'Dismiss the report', primary: true,
+      label: keep ? 'Keep as a record' : 'Dismiss the report', primary: true,
       on: async () => {
-        if (!why.value.trim()) { why.focus(); throw new Error('Say why the report is dismissed.'); }
-        await act(ctx, report, { action: 'reject', why: why.value.trim() }, () => 'Report dismissed. The reason is kept with it.');
+        if (!why.value.trim()) { why.focus(); throw new Error(`Say why the report is ${word}.`); }
+        await act(ctx, report, { action: 'reject', why: why.value.trim(), ...(keep ? { keep: true } : {}) }, () => `Report ${word}. The reason is kept with it.`);
         return true;
       },
     }],
@@ -185,17 +189,19 @@ function card(ctx, item, report, { quote = true } = {}) {
     h('div.rp-k', h('i.rp-m', { attrs: { 'aria-hidden': 'true' } }, '!'),
       h('span', h('b', report.by || 'Someone in the repository'), ' reported this line'), h('time', relTime(report.written))),
     quote && at ? h('p.rp-line', h('span', WHERE[at.field]), h('q', at.text)) : null,
-    !at ? h('p.rp-line', h('span', 'Not found'), h('q', report.line)) : null,
+    !at && report.line ? h('p.rp-line', h('span', 'Not found'), h('q', report.line)) : null,
+    report.error ? h('p.rp-line', h('span', 'Cannot be read'), report.error) : null,
     h('p.rp-said', report.happened),
     report.fix ? h('p.rp-fix', h('span', 'Suggested'), report.fix) : null,
     report.stale ? h('p.rp-old', 'Written against an earlier version of the spec. The line may have changed since.') : null,
-    !at && !report.outcome ? h('p.rp-old', 'No line of this work order reads like it now. It may have been changed already. It cannot be moved to another line: it stays here until someone dismisses it, with a reason.') : null,
-    how === 'correct' && !engineer(ctx) ? h('p.rp-old', 'Engineering corrects this line.') : null,
+    !at && !report.error && !report.outcome ? h('p.rp-old', 'No line of this work order reads like it now. It may have been changed already. It cannot be moved to another line: keep it as a record or dismiss it, with a reason.') : null,
+    !report.outcome && how === 'correct' && !engineer(ctx) ? h('p.rp-old', 'Engineering corrects this line.') : null,
     report.outcome
-      ? h('p.rp-fix.rp-out', h('span', `Dismissed by ${report.outcome.by} · ${relTime(report.outcome.at)}`), report.outcome.why)
+      ? h('p.rp-fix.rp-out', h('span', `${report.outcome.kept ? 'Kept' : 'Dismissed'} by ${report.outcome.by} · ${relTime(report.outcome.at)}`), report.outcome.why)
       : h('div.rp-act',
         !at
-          ? h('button.btn.sm', { type: 'button', onclick: () => dismiss(ctx, report) }, 'Dismiss with a reason')
+          ? [h('button.btn.sm', { type: 'button', onclick: () => answer(ctx, report, false) }, 'Dismiss'),
+            h('button.btn.sm', { type: 'button', onclick: () => answer(ctx, report, true) }, 'Keep as a record')]
           : h('button.btn.sm', { type: 'button', onclick: () => reject(ctx, report) }, 'Keep the line'),
         primary));
 }
@@ -214,17 +220,17 @@ const SHOWN = new Set(['done', 'dont', 'stop', 'given', 'when', 'then']);
  */
 export function reportSection(item, ctx, d = 1) {
   const open = openReports(ctx, item.id);
-  // ponytail: a dismissed report whose line was not found stays here for good; fold them away if they pile up.
-  const dismissed = ctx.s.view?.record ? entryOf(ctx).list.filter((r) => r.order === item.id && r.outcome?.unmatched) : [];
-  if (!open.length && !dismissed.length) return null;
+  // ponytail: an answered report whose line was not found stays here for good; fold them away if they pile up.
+  const answered = ctx.s.view?.record ? entryOf(ctx).list.filter((r) => r.order === item.id && r.outcome?.unmatched) : [];
+  if (!open.length && !answered.length) return null;
   const elsewhere = open.filter((r) => !r.at || !SHOWN.has(r.at.field));
   const below = open.length - elsewhere.length;
   return h('div.sec.rp', { style: { '--d': d } },
     h('h4', open.length === 1 ? 'A line is reported' : open.length ? `${open.length} lines are reported`
-      : dismissed.length === 1 ? 'A report was dismissed' : `${dismissed.length} reports were dismissed`),
+      : answered.length === 1 ? 'A report was answered' : `${answered.length} reports were answered`),
     h('p.rp-lead', `From the repository, by an agent or a person working outside Playout.${below ? ` ${below === 1 ? 'It is marked' : `${below} are marked`} on ${below === 1 ? 'its line' : 'their lines'} below.` : ''}`),
     elsewhere.map((r) => card(ctx, item, r)),
-    dismissed.map((r) => card(ctx, item, r)));
+    answered.map((r) => card(ctx, item, r)));
 }
 
 /** In the slice summary: which orders have reported lines. */

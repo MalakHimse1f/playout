@@ -159,6 +159,14 @@ test('a report whose line is not found cannot be opened; it is dismissed with a 
   assert.equal(R.specVersion(made.record), R.specVersion(record), 'nothing in the spec changes');
   assert.equal(reportView(made.record, lost).outcome.unmatched, true);
 
+  assert.throws(() => rejectReport(record, lost, '', product, { keep: true }), /Say why the report is kept/);
+  const keptOne = rejectReport(record, lost, 'Ask Codex where the streak went.', product, { keep: true });
+  assert.deepEqual([keptOne.record.reports.lost.unmatched, keptOne.record.reports.lost.kept, keptOne.log.args.kept], [true, true, true]);
+  assert.equal(made.record.reports.lost.kept, undefined, 'dismissed, not kept');
+  const unreadable = parseReport('order: check-in\nhappened: x', 'bad.md');
+  assert.equal(rejectReport(record, unreadable, 'Cannot tell which line.', product).record.reports.bad.unmatched, true);
+
   const found = parseReport(`order: check-in\nline: ${checkIn(record).done[0]}\nhappened: x`, 'found.md');
-  assert.equal(rejectReport(record, found, 'It works.', product).record.reports.found.unmatched, undefined, 'a found line is kept, not dismissed');
+  const foundKept = rejectReport(record, found, 'It works.', product, { keep: true }).record.reports.found;
+  assert.deepEqual([foundKept.unmatched, foundKept.kept], [undefined, undefined], 'a found line is kept by "Keep the line", unmarked');
 });

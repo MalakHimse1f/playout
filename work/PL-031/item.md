@@ -6,7 +6,7 @@ Enhancement
 
 Decided 2026-12-04 by the orchestrator for Lane (overnight run; Lane may change it): An unmatched report stays a record the owner keeps or dismisses with a reason. It cannot be pointed at another line. Re-pointing can be added later without changing stored reports.
 
-Decided 2026-12-05 by the orchestrator for Lane (overnight run; Lane may change it): Keeping needs no action: the report stays open at the top of its work order, with its original wording and a note that it cannot be moved to another line. Its one action is "Dismiss with a reason" (stored as the existing `rejected` answer, marked `unmatched: true`). A dismissed report stays at the top of the order, greyed, with who dismissed it, when and why.
+Decided 2026-12-05 by the orchestrator for Lane (overnight run; Lane may change it): The report stays at the top of its work order with its original wording and a note that it cannot be moved to another line. It has two actions, each asking for a reason: "Keep as a record" and "Dismiss". Both are stored as the existing `rejected` answer marked `unmatched: true`, with `kept: true` for a kept one, so it stops waiting for a person. An unreadable report (no line or what happened) is answered the same way and shows why it cannot be read. The answered report stays at the top of the order, greyed, with "Kept by" or "Dismissed by", when and the reason.
 
 The question was: Should a reviewer be able to point an unmatched report at another line, or should it remain a record they can only keep with a reason?
 
