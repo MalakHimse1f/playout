@@ -351,7 +351,7 @@ export function createCanvas({ ctx, prefs, tools = [], onSelect, onPart, onHover
       const on = playing === t.id && player.playing;
       const away = col.first ? elsewhere(t) : [];
       return h('div.ly-col', { data: { col: col.id } },
-        h('b', col.device),
+        h('b', { title: col.device }, col.device),
         col.first
           ? h('div.ly-colc',
             picker(`pose:${t.id}`, `Pose of ${t.name}`, options, pose, (id) => setPose(t.id, id), { cls: 'ly-posepk' }),
