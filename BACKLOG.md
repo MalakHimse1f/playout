@@ -65,3 +65,4 @@ Open work on the Playout web app.
 | [PL-077](work/PL-077/) | Serving the habit-tracker sample says it is not a Playout project | Bug | Open |
 | [PL-078](work/PL-078/) | HTTP tests fail when another Playout server is running | Bug | Open |
 | [PL-079](work/PL-079/) | Some Playbook problems point nowhere in the section | Bug | Open |
+| [PL-080](work/PL-080/) | New layout-check problems are matched by message text only | Bug | Open |
