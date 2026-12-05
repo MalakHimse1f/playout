@@ -84,7 +84,7 @@ export async function openSpace(ctx, now = new Date()) {
   ctx.project = { ...onSpace(home, space), settings: ctx.project.settings };
   const from = space.parts.map((p) => `${p.from ?? 'a detached HEAD'} at ${p.base.slice(0, 7)}`).join(' and ');
   const labels = space.parts.flatMap((p) => p.labels);
-  const bare = labels.some((label) => setupCommand(home, label)) ? '' : `. Files git ignores, such as node_modules or .env, are not in it: name a setup command in Checks if the checks need them`;
+  const bare = labels.some((label) => setupCommand(home, label)) ? '' : `. ${NO_SETUP}`;
   ctx.onEvent?.({ type: 'note', stage: 'build', text: `Playout builds in its own work tree on ${space.branch}, from ${from}. Your branch and files are not touched${bare}` });
   // Each folder's setup command runs once per work tree, and again when the command changes or last failed.
   for (const part of space.parts) {
@@ -101,6 +101,9 @@ export async function openSpace(ctx, now = new Date()) {
   }
   return space;
 }
+
+/** What a build's note says when its folder has no setup command (PL-092), in feature and phone builds alike. */
+export const NO_SETUP = 'Files git ignores, such as node_modules or .env, are not in the work tree: name a setup command in Checks if the checks need them';
 
 /**
  * A folder's setup command (PL-092): "checks.setup" for the first folder, "checks.folders.<label>.setup" for another,

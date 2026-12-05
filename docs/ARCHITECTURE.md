@@ -354,7 +354,9 @@ writeRevised(dir, file, base, text)                   // the precondition write 
 // A build moves the item to In progress, makes a branch playout/<id>-<time> in its own Git work tree under
 // $PLAYOUT_HOME/builds/trees, and runs the project's build agent there through runAgent, so the agent reads the
 // repository's CLAUDE.md or AGENTS.md. Besides git it may run the project's check commands and checks.allow, the same
-// list a feature build gets (`commandsFor` in build.js). Nothing is merged or pushed. With a commit the item
+// list a feature build gets (`commandsFor` in build.js). The folder's setup command (PL-092) runs in the work tree
+// first; its note starts the build's note, and with none the note ends saying ignored files are missing. A setup that fails
+// starts no agent: the builder reads "not started" and the note says the setup failed. Nothing is merged or pushed. With a commit the item
 // becomes the backlog's first finished status; a failure or a Stop kills the agent's process group and puts the item
 // back to its waiting status with a note in the build; the branch and the work tree stay. At most MAX_RUNNING (2)
 // builds run at once and one per item. Each build (state, note, branch, device, times) is kept in

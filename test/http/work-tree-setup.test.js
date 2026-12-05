@@ -8,6 +8,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 
 import { outputs, reply } from '../server/helpers.js';
+import { NO_SETUP } from '../../src/server/work-trees.js';
 import { call, finished, world } from './helpers.test.js';
 
 const git = (dir, ...args) => execFileSync('git', ['-c', 'user.name=Sam', '-c', 'user.email=sam@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -65,7 +66,7 @@ test('without a setup command the build note says ignored files are missing, and
   const w = await project(t, {});
   const job = await build(w, ['form']);
   assert.equal(job.state, 'done', job.error);
-  assert.ok(notes(job).some((n) => n.includes('Files git ignores, such as node_modules or .env, are not in it: name a setup command in Checks')), notes(job).join('\n'));
+  assert.ok(notes(job).some((n) => n.endsWith(`Your branch and files are not touched. ${NO_SETUP}`)), notes(job).join('\n'));
   const checked = await review(w);
   assert.equal(testCheck(checked).ok, false);
 });

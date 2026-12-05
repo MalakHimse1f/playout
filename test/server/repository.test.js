@@ -1104,6 +1104,19 @@ test('a check command with any absolute path (a tool under /opt) is kept in loca
   assert.equal(readProject(dir).settings.checks.lint, lint, 'it still runs on this Mac');
 });
 
+test('PL-092: another folder\'s setup, build and test commands that name this Mac\'s paths are kept in local.json, by label, and read merged', (t) => {
+  const dir = repo(t);
+  const project = readProject(dir);
+  const mine = { setup: 'cp "$HOME/secrets/.env" .', build: '/opt/tools/build --all', test: `${dir}/tools/test.sh` };
+  const next = JSON.stringify({ ...project.settings, checks: { test: 'npm test', folders: { API: { ...mine, lint: 'npm run lint' }, Web: { setup: 'npm ci' } } } }, null, 2);
+  commitSettings(dir, prepareSettingsWrite(dir), new Map([['playout.json', next]]), { who: { by: 'Lane', seat: 'product', at: new Date().toISOString() }, via: 'file' });
+  const shared = read(dir, '.playout/playout.json');
+  assert.deepEqual(JSON.parse(shared).checks, { test: 'npm test', folders: { API: { lint: 'npm run lint' }, Web: { setup: 'npm ci' } } });
+  assert.ok(!shared.includes('/opt/tools') && !shared.includes('$HOME') && !shared.includes(dir));
+  assert.deepEqual(JSON.parse(read(dir, '.playout/local.json')).checks, { folders: { API: mine } });
+  assert.deepEqual(readProject(dir).settings.checks.folders, { API: { lint: 'npm run lint', ...mine }, Web: { setup: 'npm ci' } }, 'they still run on this Mac');
+});
+
 test('a check command with a home path or an absolute path in any characters stays out of playout.json, on a settings write and on the move', (t) => {
   const mine = {
     tilde: '~ --check', home: '~/bin/lint', var: '$HOME/bin/lint', braces: 'sh "${HOME}/x.sh"', windows: '%USERPROFILE%\\bin\\lint.cmd',
