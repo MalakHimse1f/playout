@@ -1,6 +1,6 @@
 # PL-083: Other folders' checks only run when Playout runs them
 
-Enhancement
+Bug
 
 ## Current behavior
 

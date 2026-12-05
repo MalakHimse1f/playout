@@ -63,4 +63,4 @@ Open work on the Playout web app.
 | [PL-080](work/PL-080/) | New layout-check problems are matched by message text only | Bug | Open |
 | [PL-081](work/PL-081/) | A new slice still carries slice 1 labels and exceptions | Bug | Open |
 | [PL-082](work/PL-082/) | A second profile export is refused until the page reloads | Bug | Open |
-| [PL-083](work/PL-083/) | Other folders' checks only run when Playout runs them | Enhancement | Open |
+| [PL-083](work/PL-083/) | Other folders' checks only run when Playout runs them | Bug | Open |
