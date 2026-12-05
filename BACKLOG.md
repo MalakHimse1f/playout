@@ -61,7 +61,7 @@ Open work on the Playout web app.
 | [PL-071](work/PL-071/) | Decide toasts and live notes overlap on a phone | Bug | Open |
 | [PL-072](work/PL-072/) | Toasts cover the Ask sheet on a phone | Bug | Open |
 | [PL-073](work/PL-073/) | A second holding gap can be released past | Bug | Open |
-| [PL-074](work/PL-074/) | Review allowance test fails now and then under full-suite load | Bug | Open |
+| [PL-074](work/PL-074/) | Timing tests fail now and then under full-suite load | Bug | Open |
 | [PL-075](work/PL-075/) | Phone detail sheet footer covers its last section | Bug | Open |
 | [PL-076](work/PL-076/) | Gap child mixes live engineering context into its pinned parent context | Bug | Open |
 | [PL-077](work/PL-077/) | Serving the habit-tracker sample says it is not a Playout project | Bug | Open |
