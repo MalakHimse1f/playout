@@ -20,3 +20,5 @@ Scenario: Watcher tests under load
 ```
 
 Also: `test/http/component-kits.test.js` \"buttons and fields pass Measurable on iPhone Duo states while a real overflow still fails\" failed once in the full suite on the PL-079 merge (2026-12-05) and passed twice alone.
+
+Also: `test/http/kits-by-kind.test.js` "headless Chrome measures speculative foldable device kit and surface kit" failed once in the full suite on the PL-087 merge (2026-12-05) and passed twice alone. Both overnight Chrome measurement flakes happen only under full-suite load.

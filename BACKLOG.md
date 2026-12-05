@@ -33,8 +33,7 @@ Open work on the Playout web app.
 | [PL-053](work/PL-053/) | Layout on a phone | UI refactor | Open |
 | [PL-055](work/PL-055/) | Use Playout from an iPhone at home, away and offline | Enhancement | Open |
 | [PL-085](work/PL-085/) | Report and update files are never cleared | Bug | In progress |
-| [PL-087](work/PL-087/) | Proposing new directions drops the accepted one without asking | Bug | In progress |
-| [PL-088](work/PL-088/) | History shows raw names for visual direction runs | Bug | Open |
+| [PL-088](work/PL-088/) | History shows raw names for visual direction runs | Bug | In progress |
 | [PL-089](work/PL-089/) | Visual direction checks don't match their guidance | Bug | Open |
 | [PL-090](work/PL-090/) | Project page progress dots ignore per-feature stages | Bug | Open |
 | [PL-091](work/PL-091/) | Concept prototype ignores the accepted visual direction | Bug | Open |
@@ -86,3 +85,4 @@ Open work on the Playout web app.
 | [PL-137](work/PL-137/) | Other agent adapters may not run other folders' checks | Bug | Open |
 | [PL-138](work/PL-138/) | Wrong-line reports can't name a visual direction line | Bug | Open |
 | [PL-139](work/PL-139/) | A dismissed report with no order disappears from view | Bug | Open |
+| [PL-140](work/PL-140/) | Confirm dialogs focus the destructive button | Bug | Open |
