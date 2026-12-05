@@ -12,6 +12,8 @@ Decide shows the decisions of every item the feature links (its own `link`, and 
 
 Decided 2026-12-05 by the orchestrator for Lane (overnight run; Lane may change it): a decision-level link is the record decision's `link: { repo, item, decision, authority }`. A generated read-only `D-NN` view says `Authority: record` on its own line above `## Question`. A conflict is: an authority other than `backlog` or `record`; one `D-NN` linked from more than one decision; authority `record` on a file without that line; that line on a file whose authority is `backlog`; or authority `backlog` while the feature also holds its own choice for that decision. Decide does not block the feature's own choice for a decision whose authority is `backlog` (its later steps need an option); it reports the conflict once both copies were written. Why: the smallest rule that never lets two copies be written silently, and it is one place to change (`decisionAuthority` in `src/core/backlog.js`).
 
+Decided 2026-12-05 by the orchestrator for Lane after review (overnight run; Lane may change it): with authority `backlog` and no choice in the feature yet, both copies are writable but this is not a conflict, as an explicit exception to section 8 (stated in section 14 and docs/BACKLOG-API.md). The feature's own decision card says it is linked to `<ID> D-NN` and answered there, with a button that opens that D-NN card, and choosing there (an option or own words) first asks, saying that choosing there creates a conflict.
+
 ```gherkin
 Scenario: A linked item's questions are read by link
   Given a feature linked to an item with D-NN files
@@ -54,6 +56,12 @@ Scenario: Decision-level links say who answers
   When the person opens D-02
   Then it is read only, says the answer is written in Playout, and offers to open that decision
   And the API refuses to answer D-02 through its file
+
+Scenario: The feature's own copy points at the file
+  Given a feature decision linking D-01 with authority "backlog" and no choice yet
+  When the person opens that feature decision
+  Then it says it is linked to the item's D-01 and answered there, with a button that opens D-01
+  And choosing there first warns that it creates a conflict, and Cancel writes nothing
 
 Scenario: Both copies writable is a conflict
   Given a link with authority "record" on a D-NN file not marked "Authority: record", or authority "backlog" while the feature also chose in its own copy

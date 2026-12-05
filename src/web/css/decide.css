@@ -494,3 +494,4 @@ button.dc-badge:hover { border-color: var(--ink); color: var(--ink); }
 .dc-lform { display: flex; flex-direction: column; gap: 8px; }
 .dc-lact { display: flex; align-items: center; gap: 12px; }
 .dc-lact small { font-size: var(--fs-xs); color: var(--t3); }
+.dc-lkept { color: var(--ink); white-space: pre-wrap; }

@@ -2,6 +2,7 @@
 // revision. An outside edit is shown and keeps the person's answer; a conflict or a file Playout answers is read only.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
@@ -64,14 +65,24 @@ test('Decide answers a linked D-NN by its revision, keeps the answer over an out
         host.querySelector('.dc-lact .btn.pri').click();
         await new Promise((r) => setTimeout(r, 30));
         const saved = host.querySelector('.dc-lcard').textContent;
+        // Someone else answers first: the refusal shows, the saved answer is highlighted, and the unsent one is kept as words.
+        file.decisions[0] = decision('D-01', 'r4');
+        await L.refresh();
+        click('.dc-lopt:nth-child(2)');
+        host.querySelector('.dc-lnote-field').value = 'mine';
+        host.querySelector('.dc-lnote-field').dispatchEvent(new Event('input'));
+        file.decisions[0] = decision('D-01', 'r5', { status: 'Decided', open: false, outcome: 'option', writable: false, answer: { choice: 'A', decided: '2026-12-05', note: null } });
+        host.querySelector('.dc-lact .btn.pri').click();
+        await new Promise((r) => setTimeout(r, 30));
+        const first = { text: host.querySelector('.dc-lcard').textContent, on: host.querySelector('.dc-lopt.on b')?.textContent, form: host.querySelectorAll('.dc-lnote-field').length, who: L.inspector(key).map((el) => el.textContent).join(' ') };
         key = 'app|SS-040|D-02';
         await L.refresh();
         const record2 = { text: host.querySelector('.dc-lcard').textContent, enabled: host.querySelectorAll('.dc-lopt:not(:disabled)').length };
         host.querySelector('.dc-lnote button').click();
         file.decisions[1] = decision('D-02', 'q2', { conflict: 'it is linked from two features', writable: false });
         await L.refresh();
-        const conflict = { text: host.querySelector('.dc-lcard').textContent, enabled: host.querySelectorAll('.dc-lopt:not(:disabled)').length };
-        document.querySelector('output').textContent = JSON.stringify({ targets: linkedTargets(record), outline, afterEdit, sent, saved, record2, opened, conflict });
+        const conflict = { text: host.querySelector('.dc-lcard').textContent, enabled: host.querySelectorAll('.dc-lopt:not(:disabled)').length, who: L.inspector(key).map((el) => el.textContent).join(' ') };
+        document.querySelector('output').textContent = JSON.stringify({ targets: linkedTargets(record), outline, afterEdit, sent, saved, first, record2, opened, conflict });
       </script>`,
   });
   const { stdout } = await promisify(execFile)(browser, [
@@ -93,13 +104,40 @@ test('Decide answers a linked D-NN by its revision, keeps the answer over an out
   assert.equal(result.afterEdit.saveDisabled, true, 'not sent over the newer file without the person saying so');
   assert.equal(result.afterEdit.note, 'only coaches', 'the note is kept');
 
-  assert.deepEqual(result.sent, [{ p: 'habits', id: 'SS-040', d: 'D-01', body: { base: 'r2', choice: 'A', note: 'only coaches' }, repo: 'app' }], 'one answer, from the revision shown');
+  assert.deepEqual(result.sent[0], { p: 'habits', id: 'SS-040', d: 'D-01', body: { base: 'r2', choice: 'A', note: 'only coaches' }, repo: 'app' }, 'one answer, from the revision shown');
   assert.match(result.saved, /Decided 2026-12-05: option A\. Note: only coaches/);
   assert.doesNotMatch(result.saved, /Changed outside Playout/, 'Playout\'s own save is not an outside edit');
+
+  assert.match(result.first.text, /This changed\. Review the latest version\./, 'the refusal shows');
+  assert.match(result.first.text, /Decided 2026-12-05: option A/, 'with the answer that was saved first');
+  assert.match(result.first.text, /started on an older version of this file and is kept: option B, note: mine\./, 'the unsent answer stays readable');
+  assert.equal(result.first.on, 'A', 'the saved answer is highlighted, not the unsaved letter');
+  assert.equal(result.first.form, 0);
+  assert.match(result.first.who, /Decided in this file\./);
+  assert.doesNotMatch(result.first.who, /Saving here/);
 
   assert.match(result.record2.text, /read-only view\. The answer is written in Playout, in “Show totals”/);
   assert.equal(result.record2.enabled, 0);
   assert.deepEqual(result.opened, [['totals', 'charts']]);
-  assert.match(result.conflict.text, /Conflict\. it is linked from two features/);
+  assert.match(result.conflict.text, /Conflict\. It is linked from two features/);
+  assert.match(result.conflict.who, /No one until the conflict is fixed\./);
   assert.equal(result.conflict.enabled, 0, 'a conflict is shown read only');
+});
+
+test('a feature decision linked to a D-NN the file answers says so, opens it, and warns before a choice there', () => {
+  const read = (rel) => fs.readFileSync(new URL(`../../src/web/js/${rel}`, import.meta.url), 'utf8');
+  const decide = read('steps/decide.js');
+  assert.match(read('decide/canvas.js'), /h\('p\.dc-dwhy', decision\.why\),\n\s*env\.linkNote\?\.\(decision\),/, 'on the decision\'s own card');
+  const note = /function linkNote\(d\) \{([\s\S]*?)\n    \}/.exec(decide)?.[1] ?? '';
+  assert.match(note, /Linked to \$\{l\.item\} \$\{l\.decision\}/);
+  assert.match(note, /Choosing here too creates a conflict/);
+  assert.match(note, /openLinked\(linkKey\(l\)\)/);
+  const choose = /\n    async function choose\(([\s\S]*?)\n    \}\n/.exec(decide)?.[1] ?? '';
+  const own = /\n    async function saveOwn\(([\s\S]*?)\n    \}\n/.exec(decide)?.[1] ?? '';
+  for (const body of [choose, own]) {
+    assert.ok(body.indexOf('await confirmLinked(d)') > 0 && body.indexOf('await confirmLinked(d)') < body.indexOf('const before = record()'), 'asked before anything is written');
+  }
+  const confirm = /async function confirmLinked\(d\) \{([\s\S]*?)\n    \}/.exec(decide)?.[1] ?? '';
+  assert.match(confirm, /record\(\)\.choices\[d\.id\]\) return true/, 'once chosen, the conflict is shown already');
+  assert.match(confirm, /\{ label: 'Cancel' \}/);
 });

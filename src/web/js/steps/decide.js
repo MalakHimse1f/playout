@@ -89,7 +89,7 @@ export default {
       openFact, openDecision, openGiven, pickAnswer, factPrimary, askFact, deferFact, confirmAssumedFact, continueFromFacts, openThread, openLine, selectOption, choose, commitOption, commentOn,
       editOwn, saveOwn, closeOwn, nudgeOwn, estimating,
       me: () => S().me?.name ?? null,
-      openNote,
+      openNote, linkNote,
       pinning: () => pins.on,
       drafting: (id) => draftingOn(frame, record(), id),
       repriceLine: (line, cost) => repriceDialog(actions, { id: line.id, title: line.text }, null, cost, settings().unit ?? 'days'),
@@ -333,6 +333,27 @@ export default {
         decisionId: ui.decisionId, givenId: m === 'given' ? ui.givenId : null, sel: settling ? settling.pick : ui.sel, // while a choice settles, the pick stays tried on until it is stored
       });
       clear(linkedHost, linked.outline(m === 'linked' ? ui.linked : null, openLinked));
+    }
+    // A feature decision linked to a D-NN file the file answers (authority "backlog"): it says so, and choosing here
+    // too is allowed (later steps need an option) only after a warning, since it writes a second copy: a conflict.
+    const backlogLink = (d) => (d?.link?.authority === 'backlog' && typeof d.link.item === 'string' && typeof d.link.decision === 'string' ? d.link : null);
+    const linkKey = (l) => `${l.repo}|${l.item}|${l.decision}`;
+    function linkNote(d) {
+      const l = backlogLink(d);
+      if (!l) return null;
+      const file = linked.get(linkKey(l))?.d;
+      return h('p.dc-prop.dc-linkp', icon('rules'),
+        h('span', h('b', `Linked to ${l.item} ${l.decision}. `), file?.conflict ? `Conflict: ${file.conflict}.` : 'It is answered there, in its decision file. Choosing here too creates a conflict.'),
+        h('button.btn.sm', { type: 'button', onclick: () => openLinked(linkKey(l)) }, `Open ${l.item} ${l.decision}`));
+    }
+    async function confirmLinked(d) {
+      const l = backlogLink(d);
+      if (!l || record().choices[d.id]) return true;
+      return Boolean(await dialog({
+        title: 'Answer it in the decision file?',
+        sub: `“${d.title}” is linked to ${l.item} ${l.decision}, which is answered in its file. Choosing here too writes a second copy, and Playout shows both as a conflict until one is removed.`,
+        actions: [{ label: `Open ${l.item} ${l.decision}`, on: () => { openLinked(linkKey(l)); return false; } }, { label: 'Cancel' }, { label: 'Choose here anyway', primary: true, on: () => true }],
+      }));
     }
     function openLinked(key) { current?.player.stop(); ui.view = 'linked'; ui.linked = key; ui.thread = null; paint(true); }
     function openSettled() { ui.view = 'settled'; ui.line = null; ui.thread = null; paint(); }
@@ -918,6 +939,7 @@ export default {
       const m = chooseMode(env, d);
       if (m.kind === 'locked') { toast(m.why, { quiet: true }); return; }
       if (m.kind === 'propose') { current?.player.play(oid); await propose(d, o); return; }
+      if (!(await confirmLinked(d))) return;
       const before = record();
       let skip;
       const skipped = new Promise((r) => { skip = r; });
@@ -1080,6 +1102,7 @@ export default {
       const how = chooseMode(env, d);
       if (how.kind === 'locked') { toast(how.why, { quiet: true }); return; }
       if (how.kind === 'propose') { await proposeOwn(d, text); return; }
+      if (!(await confirmLinked(d))) return;
       const before = record();
       const entry = R.ownEntry(before, did);
       let skip;

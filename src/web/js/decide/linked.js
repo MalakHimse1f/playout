@@ -8,6 +8,9 @@ import { h, relTime } from '../ui.js';
 
 const short = (revision) => String(revision ?? '').slice(0, 7);
 const keyOf = (item, d) => `${item.repo}|${item.id}|${d.id}`;
+const sentence = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+/** An unsaved answer in words: "option A, note: only coaches" or "your own words: ...". */
+const draftWords = (draft) => (draft.choice === 'Other' ? `your own words: ${draft.own ?? ''}` : `option ${draft.choice}${draft.note ? `, note: ${draft.note}` : ''}`);
 
 /** The items a record links: its own link, then each decision-level link's item, once each. */
 export function linkedTargets(record) {
@@ -108,8 +111,10 @@ export function createLinked({ projectId, record, paint, openDecision, deps = { 
     const linkedHere = d.links?.find((l) => l.authority === 'record');
     const stale = draft && draft.base !== d.revision;
     const answered = d.answer?.choice;
-    const option = (o) => h(`button.dc-lopt${(draft?.choice ?? answered) === o.letter ? '.on' : ''}`, {
-      type: 'button', disabled: !writable, attrs: { 'aria-pressed': String((draft?.choice ?? answered) === o.letter) },
+    // A file Playout may not write shows its saved answer; the unsaved one is kept as words in the note above.
+    const shown = d.writable ? (draft?.choice ?? answered) : answered;
+    const option = (o) => h(`button.dc-lopt${shown === o.letter ? '.on' : ''}`, {
+      type: 'button', disabled: !writable, attrs: { 'aria-pressed': String(shown === o.letter) },
       onclick: () => edit({ choice: o.letter }),
     }, h('b', o.letter), h('span', o.text), d.recommendation === o.letter ? h('span.tag', 'recommended') : null);
 
@@ -118,18 +123,20 @@ export function createLinked({ projectId, record, paint, openDecision, deps = { 
         h('div.doc-k', h('span', `${item.id} · ${d.id}`), h('span', '·'), h('b', STATE_WORD[stateOf(d)])),
         h('h2', d.title || d.id)),
       d.conflict || d.problems?.length ? h('div.dc-lnote.bad', { attrs: { role: 'alert' } },
-        h('b', 'Conflict. '), [d.conflict, ...(d.problems ?? [])].filter(Boolean).join('. '), '. Playout does not answer it until the file or the link is fixed.') : null,
+        h('b', 'Conflict. '), [d.conflict, ...(d.problems ?? [])].filter(Boolean).map(sentence).join('. '), '. Playout does not answer it until the file or the link is fixed.') : null,
       d.authority === 'record' && !d.conflict ? h('div.dc-lnote',
         'This file is a read-only view. ', linkedHere ? `The answer is written in Playout, in “${linkedHere.title}”.` : 'The answer is written in Playout.',
         linkedHere && openDecision ? h('button.btn.sm', { type: 'button', onclick: () => openDecision(linkedHere.decision, linkedHere.feature) }, 'Open it') : null) : null,
       outside.has(key) ? h('div.dc-lnote', { attrs: { role: 'status' } }, `Changed outside Playout ${relTime(outside.get(key))}. This is the file as it is now.`) : null,
       refused.has(key) ? h('div.dc-lnote.bad', { attrs: { role: 'alert' } }, refused.get(key)) : null,
-      stale && draft ? h('div.dc-lnote', 'Your answer was started on an older version of this file and is kept. ',
+      draft?.choice && (stale || !d.writable) ? h('div.dc-lnote',
+        stale ? 'Your answer was started on an older version of this file and is kept' : 'Your answer is kept, not saved',
+        d.writable ? '. ' : [': ', h('span.dc-lkept', draftWords(draft)), '. '],
         d.writable ? h('button.btn.sm', { type: 'button', onclick: () => edit({ base: d.revision }) }, 'Answer from this version') : null,
         h('button.btn.sm.quiet', { type: 'button', onclick: () => { drafts.delete(key); paint(); } }, 'Drop my answer')) : null,
       h('p.dc-lq', d.question),
       h('div.dc-lopts', d.options.map(option),
-        item.customAnswers && (writable || answered === 'Other') ? h(`button.dc-lopt${(draft?.choice ?? answered) === 'Other' ? '.on' : ''}`, { type: 'button', disabled: !writable, onclick: () => edit({ choice: 'Other' }) }, h('b', '…'), h('span', 'Your own answer')) : null),
+        item.customAnswers && (writable || answered === 'Other') ? h(`button.dc-lopt${shown === 'Other' ? '.on' : ''}`, { type: 'button', disabled: !writable, onclick: () => edit({ choice: 'Other' }) }, h('b', '…'), h('span', 'Your own answer')) : null),
       answered ? h('p.dc-lans', `Decided ${d.answer.decided ?? ''}: `, answered === 'Other' ? h('span.dc-lown', d.answer.own ?? '') : `option ${answered}`, d.answer.note ? `. Note: ${d.answer.note}` : '') : null,
       d.outcome === 'unrecognized' ? h('p.dc-lans', `Unrecognized answer, shown as written: ${d.answer.choice}`) : null,
       writable && draft?.choice ? h('div.dc-lform',
@@ -151,7 +158,12 @@ export function createLinked({ projectId, record, paint, openDecision, deps = { 
         h('p', 'This question lives in the item’s decision file only. Playout shows it by the feature’s link and answers it through the same API as the phone. It keeps no copy.')),
       h('div.sec', h('h4', 'File'), h('p.mono', `${item.repo}/work/${item.id}/decisions/${d.id}.md`), h('p', `Revision ${short(d.revision)}`)),
       h('div.sec', h('h4', 'Who answers it'),
-        h('p', d.authority === 'record' ? 'Playout, in the feature’s own decision. The file is a read-only view.' : 'This file. Saving here writes only its Status line and its Answer.'),
+        h('p', {
+          conflict: 'No one until the conflict is fixed.',
+          record: 'Playout, in the feature’s own decision. The file is a read-only view.',
+          decided: 'Decided in this file.',
+          open: 'This file. Saving here writes only its Status line and its Answer.',
+        }[stateOf(d)]),
         (d.links ?? []).map((l) => h('p', `Linked from “${l.title}” in ${l.feature}, authority ${l.authority ?? 'not given'}.`))),
     ];
   }
