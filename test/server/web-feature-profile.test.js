@@ -14,6 +14,7 @@ import { profileForFeature, profilePromptBlock } from '../../src/server/profile-
 import { commitProfileRevision } from '../../src/server/profile-store.js';
 import { appendKitDecision } from '../../src/server/settings-log.js';
 import { openContext } from '../../src/server/stage.js';
+import { shipsTo } from '../../src/server/prompt.js';
 import { addProject, featureDir, readProject } from '../../src/server/store.js';
 import { projectId } from '../../src/server/http.js';
 import { call, serve } from '../http/helpers.test.js';
@@ -188,10 +189,23 @@ test('kits that share a name are told apart by id, and read once for a project',
   assert.equal(kitPlatforms(project), kits);
 });
 
-test('a stack line that names no platform reaches a feature only when it leaves none of the project\'s platforms out', async (t) => {
+test('a stack line that names no platform reaches a feature only when the project\'s kit builds for it', async (t) => {
   const { ctx } = await webFeature(t);
   const profile = buildInterviewProfile({ appId: 'habits', appName: 'Habits', answers: { platforms: 'iOS and web', framework: 'SwiftUI' }, kitName: 'SwiftUI, iOS 27' });
   const lines = (record) => profileForFeature({ ...profile, stack: [...profile.stack, { id: 'analytics', key: 'Analytics', value: 'Amplitude', category: 'analytics' }] }, ctx.project, record).stack.map((s) => s.id);
   assert.deepEqual(lines(ctx.record), ['analytics']);
   assert.deepEqual(lines({ ...ctx.record, targets: ['iphone', 'web'] }), ['platforms', 'ui-framework', 'oldest-os', 'analytics']);
+  // The project's iOS kit builds for an iPhone-only feature: its own SwiftUI lines stay.
+  assert.deepEqual(lines({ ...ctx.record, targets: ['iphone'] }), ['platforms', 'ui-framework', 'oldest-os', 'analytics']);
+});
+
+test('a feature with no target states keeps every stack line, with or without a kit', async (t) => {
+  const { ctx } = await webFeature(t);
+  const profile = buildInterviewProfile({ appId: 'habits', appName: 'Habits', answers: { platforms: 'iOS and web', framework: 'SwiftUI' }, kitName: 'SwiftUI, iOS 27' });
+  const record = { ...ctx.record, targets: ['iphone'] };
+  for (const kit of ['swiftui', null]) {
+    const project = { ...ctx.project, settings: { ...ctx.project.settings, kit, targets: [{ id: 'iphone', states: [] }, { id: 'web', states: ['laptop'] }] } };
+    assert.deepEqual(shipsTo(project, record), []);
+    assert.deepEqual(profileForFeature(profile, project, record).stack.map((s) => s.id), ['platforms', 'ui-framework', 'oldest-os'], String(kit));
+  }
 });

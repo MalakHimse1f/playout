@@ -1169,11 +1169,16 @@ export function resolveProfileForPrompt(project, record) {
 export function profileForFeature(profile, project, record) {
   if (!profile) return profile;
   const targets = shipsTo(project, record);
-  // An interview's Platforms, UI framework and OS lines name every platform of the project, and name none: a
-  // feature that leaves one of the project's platforms out is not told them (PL-118).
+  // An interview's Platforms, UI framework and OS lines name no platform, and describe the project's kit: a feature
+  // its kit does not build for is not told them. Without a kit, a feature that leaves one of the project's
+  // platforms out is not. A feature with no targets keeps them, as servesTargets keeps everything then (PL-118).
+  let kitPlatform = null;
+  try { kitPlatform = resolveKit(project, null)?.kit.platform ?? null; } catch { /* a kit that cannot be read names no platform */ }
   const shipped = new Set(targets.map(platformOf));
-  const leavesOut = projectTargets(project.settings).some(({ id }) => platformOf(id) && !shipped.has(platformOf(id)));
-  const serves = (s) => (s.platform ? servesTargets(s.platform, targets) : !(leavesOut && PLATFORM_LINES.includes(s.category)));
+  const otherPlatform = targets.length > 0 && (kitPlatform
+    ? !servesTargets(kitPlatform, targets)
+    : projectTargets(project.settings).some(({ id }) => platformOf(id) && !shipped.has(platformOf(id))));
+  const serves = (s) => (s.platform ? servesTargets(s.platform, targets) : !(otherPlatform && PLATFORM_LINES.includes(s.category)));
   return {
     ...profile,
     stack: (profile.stack ?? []).filter(serves),
