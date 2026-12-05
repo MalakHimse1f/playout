@@ -351,7 +351,7 @@ export function defaultSettings({ name, kit = null, targets = ['iphone'], folder
   };
 }
 
-const defaultText = (file, name) =>
+export const defaultText = (file, name) =>
   file === 'PROJECT.md'
     ? `# ${name}\n\nWhat the product is: who uses it, on which platforms, with what stack and components.\n`
     : `# How this team wants specs made\n\nScenarios are written as Given, When, Then. Words on screen are part of the spec.\n`;

@@ -19,7 +19,7 @@ test('Undo all opens a confirm, and only its Undo all button sends the undo', ()
 });
 
 test('after Undo, the page says the recovery commit is still in Git and how to drop it', () => {
-  assert.match(source, /const notes = last\?\.undone \? recoveryCommitNote\(last\.commits\) : \[\];\n\s*if \(notes\.length\) parts\.push\(undoneCard\(notes\)\);/);
+  assert.match(source, /const notes = recoveryCommitNote\(undoneCommits\(d\.rounds\)\);\n\s*if \(notes\.length\) parts\.push\(undoneCard\(notes\)\);/, 'every round the Undo reversed, not only the last');
   const card = /function undoneCard\(notes\) \{([\s\S]*?)\n  \}/.exec(source)?.[1] ?? '';
   for (const said of ['n.words', 'Playout runs no Git command for this.', 'If it is still the latest commit there', 'cmd(n.latest)', 'If commits came after it', 'cmd(n.later)']) assert.ok(card.includes(said), said);
 });

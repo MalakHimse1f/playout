@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { appendRows, backlogSkeleton, itemKey, lightItem, lineDiff, planningKind, prefixFor, proposeAdoption, readPlanning, recoveryCommitNote, statusState, titleOf } from '../../src/core/adopt.js';
+import { appendRows, backlogSkeleton, itemKey, lightItem, lineDiff, planningKind, prefixFor, proposeAdoption, readPlanning, recoveryCommitNote, statusState, titleOf, undoneCommits } from '../../src/core/adopt.js';
 import { isLightItem, parseBacklog } from '../../src/core/backlog.js';
 
 const isSource = (name) => /\.(?:js|ts|swift|py)$/.test(name);
@@ -144,4 +144,40 @@ test('after Undo, a recovery commit is named with the Git commands that drop it;
   assert.equal(note.latest, 'git reset HEAD~1');
   assert.equal(note.later, `git commit -m "Undo adopting into Playout" -- .playout/playout.json BACKLOG.md work/HA-001/item.md 'notes/it'\\''s.md'`);
   assert.deepEqual(recoveryCommitNote([]), []);
+});
+
+// Panel 1, items 2 and 3: a short roadmap is a list of sections, and a section's state wins over an open box.
+test('a short roadmap with a Status line under each section is one item per section, not one item for the file', () => {
+  const read = readPlanning('ROADMAP.md', '# Roadmap\n\n## Streak view\n\nStatus: in progress\n\n## Sync v2\n\nSome words.\n\n## Reminders\n\nStatus: not started\n');
+  assert.deepEqual(read.items.map((i) => [i.title, i.state]), [['Streak view', 'in-progress'], ['Sync v2', 'unclear'], ['Reminders', 'unstarted']]);
+  // An older backlog's item file still reads as one item: its Status line is not under a ## heading.
+  assert.deepEqual(readPlanning('backlog/coach/quick.md', '# Quick replies\nStatus: queued\n\n## Notes\n\n- short\n').items.map((i) => [i.title, i.state]), [['Quick replies', 'unstarted']]);
+});
+
+test('an open box under a section that says In progress or Done is not offered: the conflict is unclear, with its reason', () => {
+  const read = readPlanning('ROADMAP.md', '# Roadmap\n\n## In progress\n\n- [ ] Streak view\n\n## Done\n\n- [ ] Login\n- [x] Signup\n\n## Next\n\n- [ ] Reminders\n');
+  assert.deepEqual(read.items.map((i) => [i.title, i.state]), [['Streak view', 'unclear'], ['Login', 'unclear'], ['Signup', 'finished'], ['Reminders', 'unstarted']]);
+  assert.equal(read.items[0].why, 'Its box is open, but it is listed under "In progress".');
+});
+
+// Panel 1, item 7: an item from a BACKLOG.md that the plan moves aside names the file where its source will be.
+test('an imported item from a backlog that is moved aside names the moved file as its source', () => {
+  const app = folder('app', { 'BACKLOG.md': '# Backlog\n\n## Todo\n\n- Dark mode\n' }, { backlog: { text: '# Backlog\n\n## Todo\n\n- Dark mode\n', revision: 'r-b' } });
+  const plan = proposeAdoption({ name: 'Habits', primary: 'app', folders: [app], selected: ['dark mode'] });
+  assert.ok(plan.changes.some((c) => c.id === 'move:app'));
+  const item = plan.changes.find((c) => c.id === 'item:dark mode');
+  assert.match(item.text, /Copied from BACKLOG\.before-playout\.md \(moved there from BACKLOG\.md\), line 5 in the folder "app"\. The source stays as it is\./);
+  assert.equal(plan.excluded.length, 0);
+});
+
+// Panel 1, item 6: Undo all reverses every round; the note names each recovery commit those rounds left.
+test('after Undo over several rounds, every recovery commit they left is named, not only the last round\'s', () => {
+  const at = '2026-12-04T10:00:00.000Z';
+  const rounds = [
+    { undone: '2026-12-04T09:00:00.000Z', commits: [{ label: 'app', sha: 'c'.repeat(40), files: ['x'] }] }, // an earlier Undo
+    { undone: at, commits: [{ label: 'app', sha: 'a'.repeat(40), files: ['BACKLOG.md'] }] },
+    { undone: at, commits: [] },
+  ];
+  assert.deepEqual(undoneCommits(rounds).map((c) => c.sha[0]), ['a']);
+  assert.deepEqual(undoneCommits([...rounds.slice(0, 2), { commits: [] }]), [], 'nothing while the last round stands');
 });

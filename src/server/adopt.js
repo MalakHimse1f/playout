@@ -7,21 +7,22 @@
 // Every write names the revision it was read at (docs/REPOSITORY-FORMAT.md section 6). Undo puts back every file this
 // adoption made, moved or rewrote, unless it changed since: a newer file is never overwritten.
 import { execFileSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { lineDiff, planningKind, proposeAdoption } from '../core/adopt.js';
+import { lineDiff, planningKind, proposeAdoption, stayWords } from '../core/adopt.js';
 import { folderProblems } from '../core/folders.js';
 import { PROJECT_GITATTRIBUTES, PROJECT_GITIGNORE, classifyProjectFile } from '../core/project-files.js';
 import { overlapProblem } from './folders.js';
 import { splitFolders } from './migrate.js';
 import { revisionOf, writeRevised } from './repository.js';
-import { StoreError, addProject, defaultSettings, isSource, playoutHome, projectId, readJson, repoFiles, withProjectLock, writeFileAtomic, writeJson } from './store.js';
+import { StoreError, addProject, defaultSettings, defaultText, isSource, playoutHome, projectId, readJson, repoFiles, withProjectLock, writeFileAtomic, writeJson } from './store.js';
 
 const MAX_FILES = 4000; // planning and source files read in one folder
 const MAX_LISTED = 60000; // files looked at in one folder
 const DECISIONS = ['accept', 'decline', 'postpone'];
+const DOT_FILES = ['playout.json', 'PROJECT.md', 'AGENTS.md', 'settings-log.jsonl', 'local.json'];
 
 const fail = (status, message, fields) => { throw Object.assign(new StoreError(status, message), fields ? { fields } : {}); };
 const home = () => path.join(playoutHome(), 'adoptions');
@@ -64,10 +65,21 @@ export function scanFolder(label, dir) {
   try { workIds = fs.readdirSync(path.join(dir, 'work')).filter((n) => /^[A-Z][A-Z0-9]*-\d+$/.test(n)); } catch { /* no work folder */ }
   const git = isGit(dir);
   let historyIds = [];
-  if (git && backlog) {
-    try { historyIds = [...new Set([...gitIn(dir, ['log', '--all', '--format=', '-p', '--', 'BACKLOG.md']).matchAll(/\[([A-Z][A-Z0-9]*-\d+)\]\(work\//g)].map((m) => m[1]))]; } catch { /* no history */ }
+  // Every ID ever used, so none is given again (contract section 2): links in BACKLOG.md and work/ folders, in any
+  // commit, also when the backlog or its folders were deleted since.
+  if (git) {
+    const ids = new Set();
+    try { for (const m of gitIn(dir, ['log', '--all', '--format=', '-p', '--', 'BACKLOG.md']).matchAll(/\]\(work\/([A-Z][A-Z0-9]*-\d+)\//g)) ids.add(m[1]); } catch { /* no history */ }
+    try { for (const m of gitIn(dir, ['log', '--all', '--format=', '--name-only', '--', 'work']).matchAll(/^work\/([A-Z][A-Z0-9]*-\d+)\//gm)) ids.add(m[1]); } catch { /* no history */ }
+    historyIds = [...ids];
   }
-  return { label, dir, project: fs.existsSync(path.join(dir, '.playout', 'playout.json')), tracking: fs.existsSync(path.join(dir, '.playout', '.gitignore')), git, files, backlog: backlog && { text: backlog.text, revision: backlog.revision }, workIds, historyIds };
+  // Playout's own files that are there already (a folder half set up): what setting up would meet, read only.
+  const dot = {};
+  for (const name of DOT_FILES) {
+    const file = path.join(dir, '.playout', name);
+    if (fs.statSync(file, { throwIfNoEntry: false })?.isFile()) dot[name] = readBytes(file);
+  }
+  return { label, dir, dot, project: fs.existsSync(path.join(dir, '.playout', 'playout.json')), tracking: fs.existsSync(path.join(dir, '.playout', '.gitignore')), git, files, backlog: backlog && { text: backlog.text, revision: backlog.revision }, workIds, historyIds };
 }
 
 // ---------- the proposal, kept under $PLAYOUT_HOME ----------
@@ -94,7 +106,38 @@ function projectPreview(doc, providers) {
   const main = doc.folders.find((f) => f.label === doc.primary);
   const folders = [main, ...doc.folders.filter((f) => f !== main)].map((f) => ({ label: f.label, path: path.resolve(f.path) === path.resolve(main.path) ? '.' : f.path }));
   const { settings, local } = splitFolders(path.resolve(main.path), defaultSettings({ name: doc.name, folders, providers }), {});
-  return { 'playout.json': `${JSON.stringify(settings, null, 2)}\n`, 'PROJECT.md': null, 'AGENTS.md': null, 'settings-log.jsonl': null, ...(Object.keys(local).length ? { 'local.json': null } : {}) };
+  return {
+    'playout.json': `${JSON.stringify(settings, null, 2)}\n`, 'PROJECT.md': defaultText('PROJECT.md', doc.name), 'AGENTS.md': defaultText('AGENTS.md', doc.name),
+    // Its first line records the starting settings; its id and time are filled in when it is made.
+    'settings-log.jsonl': `${JSON.stringify({ id: '(made when written)', at: '(the time it is made)', by: 'Playout', seat: 'system', via: 'default', changes: [{ file: 'playout.json', path: '/allowance', after: settings.allowance ?? null }] })}\n`,
+    ...(Object.keys(local).length ? { 'local.json': { v: 1, folders: local } } : {}),
+  };
+}
+
+/**
+ * Each file setting up the project would write, as its own part: Created when it is not there, Rewritten (with its
+ * diff) when it is. local.json is merged, never replaced: what it holds stays and the folders are added. A file
+ * setting up keeps as it is (PROJECT.md, AGENTS.md) is listed as kept.
+ */
+function projectParts(preview, dot = {}) {
+  return Object.entries(preview).map(([name, value]) => {
+    const rel = `.playout/${name}`;
+    const there = dot[name];
+    if (name === 'local.json') {
+      let held = {};
+      try { held = there ? JSON.parse(there.text ?? '') ?? {} : {}; } catch { held = null; }
+      if (there && (held === null || typeof held !== 'object' || Array.isArray(held))) return { rel, kind: 'kept', why: 'It is there, and Playout cannot read it as settings. Setting up leaves it as it is.', base: there.revision };
+      const text = `${JSON.stringify({ ...held, v: 1, folders: { ...(held.folders ?? {}), ...value.folders } }, null, 2)}\n`;
+      return there ? { rel, kind: 'rewrite', base: there.revision, before: there.text, text, diff: lineDiff(there.text, text), why: 'It is there already. The folders only this Mac knows are added; everything it holds stays.' }
+        : { rel, kind: 'create', base: null, text, why: 'The folders only this Mac knows. Never shared or committed.' };
+    }
+    if (there && name === 'settings-log.jsonl') {
+      const text = `${there.text ?? ''}${there.text && !there.text.endsWith('\n') ? '\n' : ''}${value}`;
+      return { rel, kind: 'rewrite', base: there.revision, before: there.text, text, diff: lineDiff(there.text, text), why: 'It is there already. Setting up adds a line that records these settings; the lines it has stay.' };
+    }
+    if (there) return { rel, kind: 'kept', base: there.revision, text: there.text, why: 'It is there already. Setting up keeps it as it is.' };
+    return { rel, kind: 'create', base: null, text: value, why: name === 'settings-log.jsonl' ? 'A record of each settings change. Its first line records these settings, with the time they are made.' : name === 'playout.json' ? 'The project\'s settings, shared in the repository.' : name === 'PROJECT.md' ? 'What the product is, for every agent.' : 'How this team wants specs made.' };
+  });
 }
 
 /** The plan as it stands for this proposal and its answers. */
@@ -105,16 +148,30 @@ function planOf(doc, read) {
     projectFiles: doc.preview ?? {}, selected: doc.import.answer === 'yes' ? doc.import.selected : [], declined: doc.declined ?? [],
   });
   const main = folders.find((f) => f.label === doc.primary) ?? folders[0];
+  const project = plan.changes.find((c) => c.id === 'project');
+  if (project) {
+    project.parts = projectParts(doc.preview ?? {}, main?.dot);
+    project.files = project.parts.map((p) => p.rel);
+  }
   // The files that tell Git what of .playout/ to track (section 5): offered with the project, written only on consent.
   const making = plan.changes.some((c) => c.id === 'project');
   if (main?.git && !main.tracking && (making || main.project)) {
     const at = plan.changes.findIndex((c) => c.id === 'project') + 1;
-    plan.changes.splice(at, 0, { id: 'tracking', kind: 'create', label: main.label, rel: '.playout/.gitignore', files: ['.playout/.gitignore', '.playout/.gitattributes'], base: null, text: PROJECT_GITIGNORE, needs: making ? ['project'] : [], why: 'Tells Git to keep only the project files people share, and none of this Mac\'s own. Playout commits nothing by itself.' });
+    plan.changes.splice(at, 0, { id: 'tracking', kind: 'create', label: main.label, rel: '.playout/.gitignore', files: ['.playout/.gitignore', '.playout/.gitattributes'], parts: [{ rel: '.playout/.gitignore', kind: 'create', text: PROJECT_GITIGNORE }, { rel: '.playout/.gitattributes', kind: 'create', text: PROJECT_GITATTRIBUTES }], base: null, text: PROJECT_GITIGNORE, needs: making ? ['project'] : [], why: 'Tells Git to keep only the project files people share, and none of this Mac\'s own. Playout commits nothing by itself.' });
   }
   return plan;
 }
 
-const decisionOf = (doc, change) => (change.import && change.kind === 'create' ? 'accept' : doc.decisions[change.id] ?? null);
+/**
+ * What an answer was given for: the change exactly as it was shown, and the revision of the file it was read at.
+ * Any difference (another selection, a file edited since, other settings) makes it a different change, unanswered.
+ */
+const shownAs = (change) => createHash('sha256').update(JSON.stringify([change.kind, change.label, change.rel, change.to ?? null, change.base ?? null, change.asked ?? change.text ?? null, change.files ?? null, (change.parts ?? []).map((p) => [p.rel, p.kind, p.base ?? null, p.text ?? null])])).digest('hex').slice(0, 24);
+const answerFor = (doc, change) => {
+  const d = doc.decisions[change.id];
+  return d && typeof d === 'object' && d.shown === shownAs(change) ? d.answer : null;
+};
+const decisionOf = (doc, change) => (change.import && change.kind === 'create' ? 'accept' : answerFor(doc, change));
 
 /** What every client shows: the proposal, each change with its answer, the import, and each round made. */
 export function adoptionView(id) {
@@ -196,7 +253,7 @@ export function decide(id, base, choices) {
   }
   save(doc, base, (now) => {
     const decisions = { ...now.decisions };
-    for (const [change, choice] of Object.entries(choices)) if (choice === null) delete decisions[change]; else decisions[change] = choice;
+    for (const [change, choice] of Object.entries(choices)) if (choice === null) delete decisions[change]; else decisions[change] = { answer: choice, shown: shownAs(plan.changes.find((c) => c.id === change)) };
     return { decisions };
   });
   return adoptionView(id);
@@ -267,7 +324,15 @@ function staleWhy(dirOf, change, make) {
   const file = path.join(dirOf(change.label), change.rel);
   // A file the same batch moves aside first is not in the way.
   if (change.kind === 'create' && make.some((m) => m.kind === 'move' && m.label === change.label && m.rel === change.rel)) return null;
-  if (change.id === 'project') return fs.existsSync(path.join(file, 'playout.json')) ? `${change.label}: .playout/ is a Playout project now.` : null;
+  if (change.id === 'project') {
+    if (fs.existsSync(path.join(file, 'playout.json'))) return `${change.label}: .playout/ is a Playout project now.`;
+    for (const part of change.parts ?? []) {
+      const at = path.join(dirOf(change.label), part.rel);
+      const now = fs.existsSync(at) ? revisionOf(fs.readFileSync(at)) : null;
+      if (now !== (part.base ?? null)) return `${change.label}: ${part.rel} ${part.base ? 'changed since Playout read it' : 'is there now'}.`;
+    }
+    return null;
+  }
   if (change.kind === 'create') {
     for (const name of change.files ?? [change.rel]) if (fs.existsSync(path.join(dirOf(change.label), name))) return `${change.label}: ${name} is there now.`;
     if (change.import && fs.existsSync(path.dirname(file))) return `${change.label}: ${path.dirname(change.rel)}/ is there now.`;
@@ -303,12 +368,18 @@ export function applyAdoption(id, base, providers = []) {
       const folders = [main, ...doc.folders.filter((f) => f !== main)].map((f) => ({ label: f.label, path: path.resolve(f.path) }));
       const dir = path.resolve(main.path);
       const dot = path.join(dir, '.playout');
-      const before = new Set(listFiles(dot));
+      const before = new Map(listFiles(dot).map((f) => [f, fs.readFileSync(f)]));
       const hadDot = fs.existsSync(dot);
       const added = addProject(dir, { name: doc.name, folders, providers });
-      const files = listFiles(dot).filter((f) => !before.has(f)).map((f) => ({ rel: rel(added.dir, f), revision: revisionOf(fs.readFileSync(f)) }));
+      // local.json as it was shown: what it held, with the folders added (setting up alone would drop its checks).
+      const local = make.find((c) => c.id === 'project').parts.find((p) => p.rel === '.playout/local.json' && p.kind !== 'kept');
+      if (local) writeFileAtomic(path.join(dir, local.rel), local.text);
+      const after = listFiles(dot);
+      const files = after.filter((f) => !before.has(f)).map((f) => ({ rel: rel(added.dir, f), revision: revisionOf(fs.readFileSync(f)) }));
+      // Files that were there and changed: their bytes before, for Undo.
+      const changed = after.filter((f) => before.has(f) && !before.get(f).equals(fs.readFileSync(f))).map((f) => ({ rel: rel(added.dir, f), before: before.get(f).toString('base64'), revision: revisionOf(fs.readFileSync(f)) }));
       project = { id: projectId(added.dir), dir: added.dir };
-      made.push({ kind: 'project', label: main.label, dir: added.dir, files, createdDot: !hadDot });
+      made.push({ kind: 'project', label: main.label, dir: added.dir, files, changed, createdDot: !hadDot });
     }
     // Without a project (its files declined or postponed) the adoption's own lock keeps two writers apart.
     const lockDir = project?.dir ?? (existing ? path.resolve(main.path) : path.join(home(), doc.id));
@@ -345,11 +416,21 @@ export function applyAdoption(id, base, providers = []) {
     undoMade(made.filter((m) => m.kind === 'project'));
     throw error;
   }
-  const postponed = plan.changes.filter((c) => !c.import && !decisionOf(doc, c)).map((c) => c.id);
+  // What was not imported and why, kept with the round so it stays visible, also after Import more items.
+  // A BACKLOG.md moved aside in this round is named where it is now.
+  const movedIn = new Set(make.filter((c) => c.kind === 'move').map((c) => c.label));
+  const at = (s) => (s.to && movedIn.has(s.label) ? s.to : s.rel);
+  const brief = (e, reason, why) => ({ key: e.key, title: e.title, reason, why, sources: e.sources.map((s) => ({ label: s.label, rel: at(s), line: s.line })) });
+  round.excluded = [
+    ...plan.excluded.map((e) => brief(e, e.reason, e.sources.some((s) => s.to && movedIn.has(s.label)) && ['in-progress', 'decision', 'finished'].includes(e.reason) ? stayWords(e.reason, e.sources.map((s) => ({ ...s, rel: at(s) }))) : e.why)),
+    ...plan.offered.filter((o) => !(doc.import.answer === 'yes' && doc.import.selected.includes(o.key)))
+      .map((o) => (doc.import.answer === 'yes' ? brief(o, 'declined', 'You declined it. Offered again only if you ask.') : brief(o, 'not-asked', 'Not imported: you chose to set up without items. Offered again if you import later.'))),
+  ];
+  const postponed = plan.changes.filter((c) => !c.import && !decisionOf(doc, c));
   const offeredKeys = plan.offered.map((o) => o.key);
   save(doc, undefined, (now) => {
-    const decisions = Object.fromEntries(Object.entries(now.decisions).filter(([k, v]) => v === 'decline' || (v === 'postpone' && !make.some((c) => c.id === k))));
-    for (const k of postponed) decisions[k] = 'postpone';
+    const decisions = Object.fromEntries(Object.entries(now.decisions).filter(([k, v]) => v?.answer === 'decline' || (v?.answer === 'postpone' && !make.some((c) => c.id === k))));
+    for (const c of postponed) decisions[c.id] = { answer: 'postpone', shown: shownAs(c) };
     // Items offered and not selected after a yes were declined: offered again only if the owner asks.
     const declined = now.import.answer === 'yes' ? [...new Set([...now.declined, ...offeredKeys.filter((k) => !now.import.selected.includes(k))])] : now.declined;
     return { decisions, declined, import: { answer: now.import.answer === 'no' ? 'no' : null, selected: [] }, rounds: [...now.rounds, round], project, open: false };
@@ -374,12 +455,19 @@ function undoMade(made) {
   for (const entry of [...made].reverse()) {
     try {
       if (entry.kind === 'project') {
+        // A file made or changed by setting up goes back only if it is still as Playout left it: one edited since,
+        // this Mac's own files too, is kept and listed.
         for (const f of entry.files) {
           const file = path.join(entry.dir, f.rel);
           const now = fs.existsSync(file) ? revisionOf(fs.readFileSync(file)) : null;
           if (now === f.revision) fs.rmSync(file);
-          else if (now !== null && classifyProjectFile(f.rel.replace(/^\.playout\//, '')) !== 'local') kept.push({ label: entry.label, rel: f.rel, why: 'It changed since, so it was kept.' });
-          else if (now !== null) fs.rmSync(file); // this Mac's own state, rebuilt when needed
+          else if (now !== null) kept.push({ label: entry.label, rel: f.rel, why: 'It changed since, so it was kept.' });
+        }
+        for (const f of entry.changed ?? []) {
+          const file = path.join(entry.dir, f.rel);
+          const now = fs.existsSync(file) ? revisionOf(fs.readFileSync(file)) : null;
+          if (now === f.revision) writeFileAtomic(file, Buffer.from(f.before, 'base64'));
+          else kept.push({ label: entry.label, rel: f.rel, why: 'It changed since, so the newer file was kept. Its earlier content is still saved by Playout.' });
         }
         const dot = path.join(entry.dir, '.playout');
         if (entry.createdDot) removeEmpty(dot, entry.dir);
@@ -466,7 +554,7 @@ export function askAgain(id, base, what) {
   rereadFolders(id);
   save(doc, base, (now) => ({
     open: true,
-    ...(what === 'postponed' ? { decisions: Object.fromEntries(Object.entries(now.decisions).filter(([, v]) => v !== 'postpone')) } : {}),
+    ...(what === 'postponed' ? { decisions: Object.fromEntries(Object.entries(now.decisions).filter(([, v]) => v?.answer !== 'postpone')) } : {}),
     ...(what === 'import' ? { import: { answer: null, selected: [] }, declined: [] } : {}),
   }));
   return adoptionView(id);
@@ -489,7 +577,7 @@ export function commitAdoption(id, base, consent) {
   const byFolder = new Map();
   for (const m of round.made) {
     const label = m.label;
-    const names = m.kind === 'project' ? m.files.map((f) => f.rel).filter((r) => ['canonical', 'tracked-output'].includes(classifyProjectFile(r.replace(/^\.playout\//, ''))))
+    const names = m.kind === 'project' ? [...m.files, ...(m.changed ?? [])].map((f) => f.rel).filter((r) => ['canonical', 'tracked-output'].includes(classifyProjectFile(r.replace(/^\.playout\//, ''))))
       : m.kind === 'move' ? [m.rel, m.to] : [m.rel];
     byFolder.set(label, [...(byFolder.get(label) ?? []), ...names]);
   }
@@ -521,6 +609,14 @@ export function commitAdoption(id, base, consent) {
   return { ...adoptionView(id), commits };
 }
 
+/** One file Playout read for this proposal, as it was read: to open a file left alone. Only files it read. */
+export function adoptionFile(id, label, rel) {
+  load(id);
+  const file = loadRead(id).folders.find((f) => f.label === label)?.files.find((f) => f.rel === rel);
+  if (!file) fail(404, 'Playout did not read that file for this proposal.');
+  return { label, rel, text: file.text, revision: file.revision };
+}
+
 // ---------- routes ----------
 
 const providersOf = async (h) => (h.deps.detectProviders ?? (await import('./runner/index.js')).detectProviders)();
@@ -535,6 +631,7 @@ export const adoptHttpPackage = {
   routes: [
     { method: 'POST', path: '/api/adoptions', action: 'project.add', priority: 'before', handler: async (req, h) => told(h, startAdoption(req.body ?? {}, await providersOf(h))) },
     { method: 'GET', path: '/api/adoptions/:a', action: 'project.add', priority: 'before', handler: (req) => adoptionView(req.params.a) },
+    { method: 'GET', path: '/api/adoptions/:a/file', action: 'project.add', priority: 'before', handler: (req) => adoptionFile(req.params.a, req.query?.get('label'), req.query?.get('rel')) },
     { method: 'POST', path: '/api/adoptions/:a/settings', action: 'project.add', priority: 'before', handler: async (req, h) => told(h, changeSettings(req.params.a, req.body?.base, req.body ?? {}, await providersOf(h))) },
     { method: 'POST', path: '/api/adoptions/:a/decide', action: 'project.add', priority: 'before', handler: (req, h) => told(h, decide(req.params.a, req.body?.base, req.body?.choices)) },
     { method: 'POST', path: '/api/adoptions/:a/import', action: 'project.add', priority: 'before', handler: (req, h) => told(h, answerImport(req.params.a, req.body?.base, req.body ?? {})) },

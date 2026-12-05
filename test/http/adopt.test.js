@@ -359,3 +359,127 @@ test('a visitor cannot read or answer a proposal: folder paths and writes are th
   const read = await call(server, 'GET', `/api/adoptions/${view.id}`, { remote: '192.168.1.44' });
   assert.ok([401, 403].includes(read.status), read.text);
 });
+
+// Panel 1, item 8: IDs are never reused (contract section 2), even one whose backlog and item folder were deleted.
+test('an ID used once in the backlog\'s Git history is not given again, after the backlog was deleted', async (t) => {
+  const server = await serve(t, { deps: { packages: [adoptHttpPackage] } });
+  const dir = repo(tempDir(t), 'hike', { 'BACKLOG.md': '# Hike it\n\n| ID | Title | Type | Status |\n|---|---|---|---|\n| [HI-001](work/HI-001/) | Old | Bug | Queued |\n', 'work/HI-001/item.md': '# HI-001: Old\n' });
+  git(dir, 'rm', '-q', '-r', 'BACKLOG.md', 'work');
+  write(dir, { 'TODO.md': '- Trail map\n' });
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-q', '-m', 'drop the old backlog');
+  const started = await call(server, 'POST', '/api/adoptions', { body: { name: 'Hike it', folders: [{ label: 'app', path: dir }] } });
+  let v = await acceptAll(server, started.json);
+  v = await post(server, v.id, 'import', { base: v.rev, answer: 'yes', selected: v.offered.map((o) => o.key) });
+  assert.deepEqual(v.changes.filter((c) => c.import).map((c) => c.rel), ['work/HI-002/item.md']);
+  assert.equal(v.backlogs[0].next, 'HI-003');
+});
+
+// Panel 1, item 5: an answer is for the change as it was shown, and the file revision it was shown with.
+test('an approval does not carry over to a different change: another selection or a file edited since asks again', async (t) => {
+  const { server, dirs, view } = await start(t);
+  let v = await acceptAll(server, view);
+  v = await post(server, view.id, 'import', { base: v.rev, answer: 'no' });
+  v = await post(server, view.id, 'apply', { base: v.rev });
+  v = await post(server, view.id, 'again', { base: v.rev, what: 'import' });
+  v = await post(server, view.id, 'import', { base: v.rev, answer: 'yes', selected: [itemKey('Add reminders')] });
+  v = await post(server, view.id, 'decide', { base: v.rev, choices: { 'rows:app': 'accept' } });
+  assert.equal(v.changes.find((c) => c.id === 'rows:app').decision, 'accept');
+  v = await post(server, view.id, 'import', { base: v.rev, selected: [itemKey('Widgets')] });
+  assert.equal(v.changes.find((c) => c.id === 'rows:app').decision, null, 'a different row is a different rewrite: asked again');
+  v = await post(server, view.id, 'apply', { base: v.rev });
+  assert.equal(fs.existsSync(path.join(dirs.app, 'work')), false, 'nothing is made under the old approval');
+
+  const odd = '# Backlog\n\n- [ ] Dark mode\n';
+  const second = await start(t, { app: { 'BACKLOG.md': odd } });
+  let w = await acceptAll(second.server, second.view);
+  w = await post(second.server, w.id, 'import', { base: w.rev, answer: 'no' });
+  fs.writeFileSync(path.join(second.dirs.app, 'BACKLOG.md'), `${odd}- [ ] Widgets\n`);
+  const stopped = await call(second.server, 'POST', `/api/adoptions/${w.id}/apply`, { body: { base: w.rev } });
+  assert.equal(stopped.status, 409);
+  w = await post(second.server, w.id, 'again', { base: w.rev, what: 'read' });
+  assert.equal(w.changes.find((c) => c.id === 'move:app').decision, null, 'the file changed since it was approved: asked again');
+  w = await post(second.server, w.id, 'apply', { base: w.rev });
+  assert.equal(fs.readFileSync(path.join(second.dirs.app, 'BACKLOG.md'), 'utf8'), `${odd}- [ ] Widgets\n`, 'the edited file is not moved');
+});
+
+// Panel 1, item 4: an existing .playout/local.json is a rewrite, shown with its diff, merged and never replaced; Undo
+// puts it back, and keeps and lists one edited after the adoption.
+test('an existing local.json is shown as Rewritten with its diff, keeps its build command, and Undo restores or keeps it', async (t) => {
+  const server = await serve(t, { deps: { packages: [adoptHttpPackage] } });
+  const local = '{\n  "v": 1,\n  "checks": {\n    "build": "/opt/tools/make app"\n  }\n}\n';
+  const app = repo(tempDir(t), 'app', { 'README.md': '# App\n', '.playout/local.json': local });
+  const far = repo(tempDir(t), 'api', { 'README.md': '# API\n' }); // not beside the primary: its path goes to local.json
+  const begin = async () => (await call(server, 'POST', '/api/adoptions', { body: { name: 'Habits', folders: [{ label: 'app', path: app }, { label: 'API', path: far }] } })).json;
+  let v = await begin();
+  const project = v.changes.find((c) => c.id === 'project');
+  const part = project.parts.find((p) => p.rel === '.playout/local.json');
+  assert.equal(part.kind, 'rewrite', 'a file that is there is not Created');
+  assert.match(part.text, /"build": "\/opt\/tools\/make app"/, 'its content is kept: merged, not replaced');
+  assert.match(part.text, /"API": /);
+  assert.ok(part.diff.some((l) => l.op === '+' && /"API"/.test(l.text)));
+  assert.ok(!part.diff.some((l) => l.op === '-' && /build/.test(l.text)), 'the diff removes no command');
+  v = await acceptAll(server, v);
+  v = await post(server, v.id, 'import', { base: v.rev, answer: 'no' });
+  v = await post(server, v.id, 'apply', { base: v.rev });
+  const file = path.join(app, '.playout', 'local.json');
+  assert.equal(fs.readFileSync(file, 'utf8'), part.text, 'made as shown');
+  let undone = await post(server, v.id, 'undo', { base: v.rev });
+  assert.deepEqual(undone.kept, []);
+  assert.equal(fs.readFileSync(file, 'utf8'), local, 'Undo puts the original back, byte for byte');
+
+  // Edited after the adoption: Undo keeps it and lists it.
+  v = await post(server, undone.id, 'decide', { base: undone.rev, choices: Object.fromEntries(undone.changes.filter((c) => !c.import).map((c) => [c.id, 'accept'])) });
+  v = await post(server, v.id, 'import', { base: v.rev, answer: 'no' });
+  v = await post(server, v.id, 'apply', { base: v.rev });
+  const edited = fs.readFileSync(file, 'utf8').replace('"build"', '"test": "/opt/tools/test",\n    "build"');
+  fs.writeFileSync(file, edited);
+  undone = await post(server, v.id, 'undo', { base: v.rev });
+  assert.deepEqual(undone.kept.map((k) => k.rel), ['.playout/local.json']);
+  assert.equal(fs.readFileSync(file, 'utf8'), edited, 'a file edited after the adoption is never deleted or overwritten');
+});
+
+// Panel 1, item 1: "the exclusions and reasons remain visible" after the import, and through Import more items.
+test('after the import, each round keeps what was not imported and why, declined items included', async (t) => {
+  const { server, view } = await start(t);
+  let v = await acceptAll(server, view);
+  v = await post(server, view.id, 'import', { base: v.rev, answer: 'yes', selected: [itemKey('Dark mode')] });
+  v = await post(server, view.id, 'apply', { base: v.rev });
+  const kept = () => v.rounds.at(-1).excluded.map((e) => [e.title, e.reason, e.why]);
+  assert.deepEqual(kept(), [
+    ['Login', 'finished', 'Finished in CHANGELOG.md, ROADMAP.md. Stays where it is.'],
+    ['Streak view', 'in-progress', 'In progress in ROADMAP.md. Stays there.'],
+    ['Sync v2', 'unclear', 'No state found in its section.'],
+    ['Widgets', 'declined', 'You declined it. Offered again only if you ask.'],
+    ['Add reminders', 'declined', 'You declined it. Offered again only if you ask.'],
+    ['Export data', 'declined', 'You declined it. Offered again only if you ask.'],
+    ['Rate limits', 'declined', 'You declined it. Offered again only if you ask.'],
+  ]);
+  assert.ok(v.rounds.at(-1).excluded.every((e) => e.sources?.length), 'with where each one stays');
+  const before = kept();
+  v = await post(server, view.id, 'again', { base: v.rev, what: 'import' });
+  assert.deepEqual(kept(), before, 'still shown after Import more items');
+});
+
+// Panel 1, item 9: one row per file, and every row opens its content or diff, the files left alone included.
+test('every file in the proposal can be opened: each part of the project with its content, and each file left alone', async (t) => {
+  const { server, view } = await start(t);
+  const project = view.changes.find((c) => c.id === 'project');
+  assert.deepEqual(project.parts.map((p) => [p.rel, p.kind]), [['.playout/playout.json', 'create'], ['.playout/PROJECT.md', 'create'], ['.playout/AGENTS.md', 'create'], ['.playout/settings-log.jsonl', 'create']]);
+  for (const p of project.parts) assert.ok(typeof p.text === 'string' && p.text.length, `${p.rel} has content to preview`);
+  assert.match(project.parts[3].text, /"path":"\/allowance"/, 'the settings record as it will be written, its time filled in when made');
+  const vision = await call(server, 'GET', `/api/adoptions/${view.id}/file?label=app&rel=${encodeURIComponent('docs/vision.md')}`);
+  assert.equal(vision.status, 200);
+  assert.equal(vision.json.text, APP['docs/vision.md']);
+  assert.equal((await call(server, 'GET', `/api/adoptions/${view.id}/file?label=app&rel=${encodeURIComponent('../secret')}`)).status, 400, 'no path outside the folder');
+  assert.equal((await call(server, 'GET', `/api/adoptions/${view.id}/file?label=app&rel=${encodeURIComponent('src/app.js')}`)).status, 404, 'only files Playout read');
+});
+
+test('after a BACKLOG.md is moved aside, the reasons kept with the round name the moved file', async (t) => {
+  const odd = '# Backlog\n\n- [ ] Dark mode\n- [x] Login\n';
+  const { server, view } = await start(t, { app: { 'BACKLOG.md': odd } });
+  let v = await acceptAll(server, view);
+  v = await post(server, view.id, 'import', { base: v.rev, answer: 'yes', selected: [itemKey('Dark mode')] });
+  v = await post(server, view.id, 'apply', { base: v.rev });
+  assert.deepEqual(v.rounds.at(-1).excluded.map((e) => [e.title, e.why, e.sources[0].rel]), [['Login', 'Finished in BACKLOG.before-playout.md. Stays where it is.', 'BACKLOG.before-playout.md']]);
+});

@@ -4,15 +4,16 @@
 // Desktop and phone open the same page on the same proposal: every answer is saved on the Mac by revision, and each
 // screen repaints when the other answers. At phone width each file or item opens in a drawer and sections collapse.
 
-import { STATE_WORDS, recoveryCommitNote } from '/core/adopt.js';
+import { STATE_WORDS, recoveryCommitNote, undoneCommits } from '/core/adopt.js';
+import { proposalRows, summaryWords } from '../adopt-rows.js';
 import { events, request } from '../api.js';
 import { seatControl, skeleton, stateBlock, topBar } from '../chrome.js';
 import { disclosure } from '../controls.js';
 import { clear, dialog, h, icon, plural, relTime, shortDir, toast } from '../ui.js';
 
-const KIND = { create: 'Created', move: 'Moved', rewrite: 'Rewritten' };
+const KIND = { create: 'Created', move: 'Moved', rewrite: 'Rewritten', kept: 'Left alone' };
 const ANSWERS = [['accept', 'Accept'], ['decline', 'Decline'], ['postpone', 'Postpone']];
-const REASON = { 'in-progress': 'In progress', finished: 'Finished', decision: 'Waits on a decision', unclear: 'Unclear status', already: 'Already in the backlog', declined: 'Declined' };
+const REASON = { 'in-progress': 'In progress', finished: 'Finished', decision: 'Waits on a decision', unclear: 'Unclear status', already: 'Already in the backlog', declined: 'Declined', 'not-asked': 'Not imported' };
 
 export function mountAdopt(root, { id }, { navigate }) {
   const cleanups = [];
@@ -86,8 +87,26 @@ export function mountAdopt(root, { id }, { navigate }) {
       c.text ? pre(c.text) : null,
     ], c.import ? null : answerSeg(c, where));
   }
-  function showLeft(f) {
+  /** One file of the proposal: its content, or its diff for a rewrite. Files made together share one answer. */
+  function showRow(r) {
+    const c = r.change;
+    const sub = r.kind === 'move' ? `${KIND.move} to ${r.to}, in ${c.label}` : `${KIND[r.kind]} in ${c.label}`;
+    const content = r.kind === 'rewrite' ? diffView(r.diff ?? []) : typeof r.text === 'string' ? pre(r.text) : null;
+    openDrawer(r.rel, sub, [
+      h('p.ad-note', r.why),
+      r.together > 1 && r.kind !== 'kept' ? h('p.ad-k', `Made together with the other ${plural(r.together - 1, 'file')} of this change: one answer for all ${r.together}.`) : null,
+      r.kind === 'move' ? h('p.ad-k', 'The file as it is, unchanged after the move') : null,
+      content,
+    ], r.kind === 'kept' || c.import ? null : answerSeg(c, `${c.label}: ${r.rel}`));
+  }
+  async function showLeft(f) {
     openDrawer(f.rel, `Left alone in ${f.label}`, [h('p.ad-note', f.why), h('p.ad-k', 'Your file stays as it is. Playout only read it.')]);
+    try {
+      const file = await request('GET', `/api/adoptions/${encodeURIComponent(id)}/file?label=${encodeURIComponent(f.label)}&rel=${encodeURIComponent(f.rel)}`);
+      if (drawer.classList.contains('on') && drawer.querySelector('h2')?.textContent === f.rel) drawer.querySelector('.ad-dr-b')?.append(typeof file.text === 'string' ? pre(file.text) : h('p.ad-k', 'It is not text Playout can show.'));
+    } catch (error) {
+      drawer.querySelector('.ad-dr-b')?.append(h('p.ad-k', error.message));
+    }
   }
   function showItem(o, offered) {
     const box = offered ? h(`button.ck-r${o.selected ? '.on' : ''}`, { type: 'button', attrs: { 'aria-pressed': String(o.selected) }, onclick: (e) => toggle(o, e.currentTarget).then(() => { const now = data.offered.find((x) => x.key === o.key); if (now) showItem(now, true); }) },
@@ -95,7 +114,7 @@ export function mountAdopt(root, { id }, { navigate }) {
     openDrawer(o.title, offered ? STATE_WORDS.unstarted : (REASON[o.reason] ?? o.reason), [
       offered ? null : h('p.ad-note', o.why),
       h('p.ad-k', o.sources.length > 1 ? `Sources, shown once (${o.sources.length})` : 'Source'),
-      h('ul.ad-src', o.sources.map((s) => h('li', h('code', s.rel), ` line ${s.line}, in ${s.label}`))),
+      h('ul.ad-src', o.sources.map((s) => h('li', h('code', s.to ?? s.rel), `${s.to ? ` (moved there from ${s.rel})` : ''} line ${s.line}, in ${s.label}`))),
       o.detail ? [h('p.ad-k', 'Words with it'), h('p.ad-note', o.detail)] : null,
       offered ? h('p.ad-k', 'Copied into the new backlog as unstarted, with no decisions or layouts yet. The source stays as it is.') : null,
     ], box);
@@ -106,7 +125,13 @@ export function mountAdopt(root, { id }, { navigate }) {
   function answerSeg(c, label = `${c.label}: ${c.rel}`) {
     return h('div.seg.ad-seg', { attrs: { role: 'radiogroup', 'aria-label': `Answer for ${label}` } }, ANSWERS.map(([value, words]) => h(`button${c.decision === value ? '.on' : ''}`, {
       type: 'button', attrs: { role: 'radio', 'aria-checked': String(c.decision === value) },
-      onclick: (e) => send('decide', { choices: { [c.id]: c.decision === value ? null : value } }, e.currentTarget).then((v) => { if (v && drawer.classList.contains('on')) { const now = v.changes.find((x) => x.id === c.id); if (now) showChange(now); } }),
+      onclick: (e) => send('decide', { choices: { [c.id]: c.decision === value ? null : value } }, e.currentTarget).then((v) => {
+        if (!v || !drawer.classList.contains('on')) return;
+        // The open drawer shows the same file again, with its new answer.
+        const shown = drawer.querySelector('h2')?.textContent;
+        const row = proposalRows(v.changes).find((r) => r.change.id === c.id && r.rel === shown);
+        if (row) showRow(row);
+      }),
     }, words)));
   }
 
@@ -124,6 +149,16 @@ export function mountAdopt(root, { id }, { navigate }) {
       h('div.ad-acts', h('button.btn.sm.quiet.ad-pv', { type: 'button', onclick: () => showChange(c) }, c.kind === 'create' ? 'Preview' : 'Diff'), answerSeg(c)));
   }
 
+  function fileRow(r, i) {
+    const c = r.change;
+    return h(`div.ad-row${painted ? '' : '.rise'}`, { style: { '--i': Math.min(i, 12) }, data: { k: `ad-${c.id}-${r.rel}` } },
+      h('button.ad-open', { type: 'button', onclick: () => showRow(r), attrs: { 'aria-label': `${r.kind === 'rewrite' ? 'Diff' : 'Preview'} of ${r.rel}` } },
+        h('span.ad-path', h('code', r.rel), r.to ? h('span.ad-to', ` to ${r.to}`) : null),
+        h('span.ad-why', r.why)),
+      h('span.ad-tags', h(`i.tag${r.kind === 'move' || r.kind === 'rewrite' ? '.ink' : ''}`, KIND[r.kind]), h('span.ad-lbl', c.label)),
+      h('div.ad-acts', h('button.btn.sm.quiet.ad-pv', { type: 'button', onclick: () => showRow(r) }, r.kind === 'rewrite' ? 'Diff' : 'Preview'), r.kind === 'kept' ? null : answerSeg(c, `${c.label}: ${r.rel}`)));
+  }
+
   function leftRow(f) {
     return h('button.ad-row.ad-left', { type: 'button', onclick: () => showLeft(f) },
       h('span.ad-open', h('span.ad-path', h('code', f.rel)), h('span.ad-why', f.why)),
@@ -136,12 +171,15 @@ export function mountAdopt(root, { id }, { navigate }) {
     await send('import', { selected: [...selected] }, button);
   }
 
+  // A source in a BACKLOG.md whose move aside is accepted is named where it will be.
+  const whereIs = (s) => (s.to && data.changes.find((c) => c.id === `move:${s.label}`)?.decision === 'accept' ? `${s.to} (moved there from ${s.rel})` : s.rel);
+
   function itemRow(o) {
     return h(`div.ad-item${o.selected ? '.on' : ''}`,
       h(`button.ad-ck${o.selected ? '.on' : ''}`, { type: 'button', attrs: { 'aria-pressed': String(o.selected), 'aria-label': `Import ${o.title}` }, onclick: (e) => toggle(o, e.currentTarget) }, h('i.box')),
       h('button.ad-open', { type: 'button', onclick: () => showItem(o, true) },
         h('span.ad-t', o.title),
-        h('span.ad-why', o.selected ? `Copied into the new backlog as Queued${o.sources.length > 1 ? '' : `, from ${o.sources[0].rel}`}. The source stays as it is.` : `Not selected. Stays in ${o.sources[0].rel}.`),
+        h('span.ad-why', o.selected ? `Copied into the new backlog as Queued${o.sources.length > 1 ? '' : `, from ${whereIs(o.sources[0])}`}. The source stays as it is.` : `Not selected. Stays in ${whereIs(o.sources[0])}.`),
         o.sources.length > 1 ? h('span.ad-dup', h('i.tag', 'Duplicate'), ` shown once, from ${o.sources.map((s) => s.rel).join(' and ')}`) : null),
       h('span.ad-lbl', o.type));
   }
@@ -162,6 +200,7 @@ export function mountAdopt(root, { id }, { navigate }) {
     const last = d.rounds.at(-1);
     const live = last && !last.undone ? last : null;
     const files = d.folders.reduce((n, f) => n + f.read, 0);
+    const fileRows = proposalRows(structure);
     const parts = [];
 
     parts.push(h('header.page-h', h('div',
@@ -172,13 +211,13 @@ export function mountAdopt(root, { id }, { navigate }) {
     h('div.acts', h('button.btn', { type: 'button', onclick: (e) => send('again', { what: 'read' }, e.currentTarget) }, icon('replay'), 'Read again'))));
 
     if (live) parts.push(doneCard(d, live));
-    const notes = last?.undone ? recoveryCommitNote(last.commits) : [];
+    const notes = recoveryCommitNote(undoneCommits(d.rounds));
     if (notes.length) parts.push(undoneCard(notes));
     if (d.open) {
       parts.push(settingsCard(d, Boolean(live)));
       parts.push(h('section.card.soft.ad-card',
-        h('div.card-h', h('span', 'Proposed structure'), h('span.card-m', structure.length ? `${plural(structure.length, 'change')}. Created by default; a move or rewrite only where the plan names it.` : 'Nothing to create.')),
-        h('div.ad-rows', structure.length ? structure.map(changeRow) : h('p.ad-none', 'Every part of the structure is there already.')),
+        h('div.card-h', h('span', 'Proposed structure'), h('span.card-m', structure.length ? `${plural(fileRows.length, 'file')}. Created by default; a move or rewrite only where the plan names it.` : 'Nothing to create.')),
+        h('div.ad-rows', structure.length ? fileRows.map(fileRow) : h('p.ad-none', 'Every part of the structure is there already.')),
         structure.length > 1 ? h('div.card-f', h('span.card-m', 'Answer each, or all at once.'), h('div.ad-all', ANSWERS.map(([value, words]) => h('button.btn.sm', { type: 'button', onclick: (e) => send('decide', { choices: Object.fromEntries(structure.map((c) => [c.id, value])) }, e.currentTarget) }, `${words} all`)))) : null));
       if (d.files.length) parts.push(section('left', h('span', 'Left alone ', h('em', `${d.files.length}`)), h('div.ad-rows', d.files.map(leftRow)), { start: false }));
       if (d.structureAnswered) parts.push(importCard(d));
@@ -225,13 +264,13 @@ export function mountAdopt(root, { id }, { navigate }) {
 
   function summaryCard(d, structure, importChanges, rewrites) {
     const accepted = structure.filter((c) => c.decision === 'accept');
-    const count = (kind) => accepted.filter((c) => c.kind === kind).length;
+    const said = summaryWords(structure, rewrites);
     const items = importChanges.filter((c) => c.kind === 'create').length;
     const postponed = structure.filter((c) => c.decision === 'postpone' || !c.decision).length;
     const declinedItems = d.import.answer === 'yes' ? d.offered.length - items : 0;
     const blocked = importChanges.filter((c) => c.kind === 'create' && (c.needs ?? []).some((n) => d.changes.find((x) => x.id === n)?.decision !== 'accept'));
     const words = [
-      `${count('create')} created, ${count('move')} moved, ${count('rewrite') + rewrites.filter((c) => c.decision === 'accept').length} rewritten.`,
+      said.counts,
       d.import.answer === 'yes' ? `${plural(items, 'item')} imported as unstarted. ${plural(declinedItems, 'unstarted item')} not selected. ${d.excluded.filter((e) => e.reason !== 'declined').length} excluded.` : 'No items imported.',
       `${postponed} postponed.`,
     ].join(' ');
@@ -240,7 +279,8 @@ export function mountAdopt(root, { id }, { navigate }) {
       h('div.card-h', h('span', nothing ? 'Nothing will change' : 'Ready to change'), h('span.card-m', 'Summary')),
       h('div.ad-sum-b',
         h('p', words),
-        h('p.ad-k', `Nothing is deleted. ${rewrites.length ? 'No planning file changes except the ones below, each only if you accept it.' : 'Your planning files are not changed.'} Originals are kept, and Undo stays available afterwards.`),
+        said.changed.length ? h('ul.ad-src.ad-changed', said.changed.map((line) => h('li', line))) : null,
+        h('p.ad-k', said.promise),
         rewrites.length ? h('div.ad-rows', rewrites.map(changeRow)) : null,
         blocked.length ? h('p.ad-warn', `${plural(blocked.length, 'item')} cannot be imported until you accept ${[...new Set(blocked.flatMap((c) => c.needs).map((n) => d.changes.find((x) => x.id === n)?.rel ?? n))].join(' and ')}.`) : null),
       h('div.card-f', h('span.card-m', 'The Mac makes every change.'), h('button.btn.pri', { type: 'button', onclick: (e) => send('apply', {}, e.currentTarget).then((v) => { if (v) body.closest('.page').scrollTo({ top: 0, behavior: 'smooth' }); }) }, nothing ? 'Finish without changes' : 'Make these changes')));
@@ -258,6 +298,8 @@ export function mountAdopt(root, { id }, { navigate }) {
       h('div.ad-sum-b',
         h('p', made ? `${plural(new Set(round.made.map((m) => m.id ?? 'project')).size - imported, 'change')} made, ${plural(imported, 'item')} imported. ${postponed ? `${postponed} postponed, offered again later.` : ''}`.trim() : 'No change was made. Your folders are as they were.'),
         round.skipped?.length ? h('ul.ad-src', round.skipped.map((s) => h('li', h('code', s.rel), ` ${s.why}`))) : null,
+        // What was not imported and why stays in view, also after Import more items.
+        round.excluded?.length ? section('done-excluded', h('span', 'Not imported, with reasons ', h('em', `${round.excluded.length}`)), h('div.ad-rows', round.excluded.map(excludedRow)), { start: false }) : null,
         committed.length ? h('p.ad-k', committed.map((c) => `Committed ${c.sha.slice(0, 7)} in ${c.label}.`).join(' ')) : null,
         commitAsk ? h('div.ad-commit',
           h('div', h('h3', 'Make a git commit to recover from?'), h('p', 'Separate from the changes above. It holds only the files Playout made, moved or changed. No commit is made without this.')),

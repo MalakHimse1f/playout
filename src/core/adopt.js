@@ -158,10 +158,13 @@ export function readPlanning(rel, text, kind = planningKind(rel)) {
   const parts = rel.split('/');
   if (parts.some((p) => /^(?:archive|archived|history)$/i.test(p))) return { items: [], leftAlone: 'It is in an archive folder. Kept as it is.' };
 
-  // One item per file: "# Title" and a "Status:" line near the top (an older backlog's item files).
+  // One item per file: "# Title" and a "Status:" line near the top (an older backlog's item files). Not a roadmap,
+  // and not a Status line under a ## heading: that line is its section's, and each section is an item.
+  const roadmap = /^roadmap/i.test(parts.at(-1));
   const firstHeading = lines.findIndex((l) => /^# /.test(l));
   const statusAt = lines.slice(0, 12).findIndex((l) => /^Status:\s*\S/.test(l));
-  if (firstHeading >= 0 && statusAt >= 0 && !/^readme/i.test(parts.at(-1))) {
+  const inSection = statusAt >= 0 && lines.slice(0, statusAt).some((l) => /^#{2,6}\s/.test(l));
+  if (firstHeading >= 0 && statusAt >= 0 && !roadmap && !inSection && !/^readme/i.test(parts.at(-1))) {
     const status = lines[statusAt].replace(/^Status:\s*/, '');
     const inDone = parts.slice(0, -1).some((p) => /^(?:done|finished|closed)$/i.test(p));
     const read = inDone ? { state: 'finished', why: null } : statusState(status);
@@ -169,7 +172,6 @@ export function readPlanning(rel, text, kind = planningKind(rel)) {
     return { items: [item(lines[firstHeading].slice(2), read.state, read.why, firstHeading + 1, { detail })], leftAlone: null };
   }
 
-  const roadmap = /^roadmap/i.test(parts.at(-1));
   const todoFile = /^todos?(?:[._ -]|$)/i.test(parts.at(-1));
   const items = [];
   let heading = null; // { text, state, line, items: count, status }
@@ -204,8 +206,11 @@ export function readPlanning(rel, text, kind = planningKind(rel)) {
     const box = CHECKBOX.exec(line);
     if (box && box[1].length < 2) {
       const mark = box[2];
-      const state = mark === ' ' ? 'unstarted' : /[xX]/.test(mark) ? 'finished' : mark === '~' || mark === '/' ? 'in-progress' : 'unclear';
-      last = item(box[3], state, state === 'unclear' ? `It is marked [${mark}], which is not a state Playout reads.` : null, i + 1, { type: heading && BUG.test(heading.text) ? 'Bug' : undefined, detail: '' });
+      let state = mark === ' ' ? 'unstarted' : /[xX]/.test(mark) ? 'finished' : mark === '~' || mark === '/' ? 'in-progress' : 'unclear';
+      let why = state === 'unclear' ? `It is marked [${mark}], which is not a state Playout reads.` : null;
+      // An open box under a section that says it started, finished or waits: the section outweighs the box.
+      if (state === 'unstarted' && heading?.read && heading.read.state !== 'unstarted') { state = 'unclear'; why = `Its box is open, but it is listed under "${plainWords(heading.text)}".`; }
+      last = item(box[3], state, why, i + 1, { type: heading && BUG.test(heading.text) ? 'Bug' : undefined, detail: '' });
       items.push(last);
       if (heading) heading.items += 1;
       return;
@@ -240,6 +245,12 @@ export function readPlanning(rel, text, kind = planningKind(rel)) {
 
 // ---------- the proposal ----------
 
+/** Why an item stays where it is, naming its files; `moved` names a BACKLOG.md by where its move put it. */
+export function stayWords(state, sources, moved = false) {
+  const where = [...new Set(sources.map((s) => (moved && s.to ? s.to : s.rel)))].join(', ');
+  return { 'in-progress': `In progress in ${where}. Stays there.`, decision: `Waits on a decision in ${where}. Stays there.`, finished: `Finished in ${where}. Stays where it is.` }[state] ?? `No state found in ${where}. Stays where it is.`;
+}
+
 /** Letters for a backlog's IDs, from a name: the first letters of its words, else its first two letters. */
 export function prefixFor(name) {
   const words = String(name ?? '').normalize('NFKD').replace(/[^A-Za-z0-9 ]+/g, ' ').trim().split(/\s+/).filter(Boolean);
@@ -270,7 +281,7 @@ export function backlogSkeleton(name) {
   ].join('\n');
 }
 
-const sourceWords = (s) => `${s.rel}${s.line ? `, line ${s.line}` : ''} in the folder "${s.label}"`;
+const sourceWords = (s) => `${s.to ?? s.rel}${s.to ? ` (moved there from ${s.rel})` : ''}${s.line ? `, line ${s.line}` : ''} in the folder "${s.label}"`;
 
 /** The light shape of an imported item that has not started (section 14, decision 6): no scenario, no wireframe. */
 export function lightItem(id, offer) {
@@ -399,7 +410,9 @@ export function proposeAdoption({ name, primary, placement = 'primary', folders,
       for (const it of read.items) {
         const key = itemKey(it.title);
         if (!key) continue;
-        const source = { label: folder.label, rel: file.rel, line: it.line, state: it.state, ...(it.sourceId ? { id: it.sourceId } : {}) };
+        // A BACKLOG.md the plan moves aside: an imported item needs that move, so its source will be the moved file.
+        const moved = file.rel === 'BACKLOG.md' && targets.get(folder.label)?.after ? { to: 'BACKLOG.before-playout.md' } : {};
+        const source = { label: folder.label, rel: file.rel, line: it.line, state: it.state, ...moved, ...(it.sourceId ? { id: it.sourceId } : {}) };
         const seen = byKey.get(key);
         if (seen) {
           seen.sources.push(source);
@@ -421,12 +434,8 @@ export function proposeAdoption({ name, primary, placement = 'primary', folders,
   for (const entry of byKey.values()) {
     const target = targets.get(entry.target);
     const there = target.titles.get(entry.key);
-    const where = [...new Set(entry.sources.map((s) => s.rel))].join(', ');
     if (there) excluded.push({ ...entry, reason: 'already', why: `Already in the backlog as ${there}.` });
-    else if (entry.state !== 'unstarted') {
-      const words = { 'in-progress': `In progress in ${where}. Stays there.`, decision: `Waits on a decision in ${where}. Stays there.`, finished: `Finished in ${where}. Stays where it is.` };
-      excluded.push({ ...entry, reason: entry.state, why: entry.why ?? words[entry.state] ?? `No state found in ${where}. Stays where it is.` });
-    } else if (declined.includes(entry.key)) excluded.push({ ...entry, reason: 'declined', why: 'You declined it. Offered again only if you ask.' });
+    else if (entry.state !== 'unstarted') excluded.push({ ...entry, reason: entry.state, why: entry.why ?? stayWords(entry.state, entry.sources) }); else if (declined.includes(entry.key)) excluded.push({ ...entry, reason: 'declined', why: 'You declined it. Offered again only if you ask.' });
     else offered.push(entry);
   }
 
@@ -446,6 +455,8 @@ export function proposeAdoption({ name, primary, placement = 'primary', folders,
     const target = targets.get(label);
     if (target.create) {
       const change = changes.find((c) => c.id === target.create);
+      // The structure was asked as the empty backlog; the rows are the import, chosen in its own preview.
+      change.asked = change.text;
       change.text = appendRows(change.text, rows);
     } else {
       const folder = folders.find((f) => f.label === label);
@@ -493,4 +504,11 @@ export function recoveryCommitNote(commits = []) {
     latest: 'git reset HEAD~1',
     later: `git commit -m "Undo adopting into Playout" -- ${(c.files ?? []).map(shellWord).join(' ')}`,
   }));
+}
+
+/** The recovery commits left by the rounds the latest Undo reversed (Undo all goes over every round at once). */
+export function undoneCommits(rounds = []) {
+  const last = rounds.at(-1);
+  if (!last?.undone) return [];
+  return rounds.filter((r) => r.undone === last.undone).flatMap((r) => r.commits ?? []).filter((c) => c.sha);
 }
