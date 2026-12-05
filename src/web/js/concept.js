@@ -38,11 +38,10 @@ export function toolboxControls({ choices, ios }) {
       sw(tool, tool.name))));
   paint();
 
-  const kind = h('select.in', { attrs: { 'aria-label': 'Kind' } }, CUSTOM_KINDS.map((k) => h('option', { value: k.id }, k.name)));
   const name = h('input.in', { type: 'text', placeholder: 'Name', maxLength: 60, attrs: { 'aria-label': 'Name' } });
   const source = h('input.in', { type: 'text', placeholder: CUSTOM_KINDS[0].source, attrs: { 'aria-label': 'Source' } });
   const why = h('small.ap-why', { attrs: { role: 'status' } });
-  kind.addEventListener('change', () => { source.placeholder = CUSTOM_KINDS.find((k) => k.id === kind.value).source; });
+  const kind = formPicker('concept-tool-kind', 'Kind', CUSTOM_KINDS, CUSTOM_KINDS[0].id, (id) => { source.placeholder = CUSTOM_KINDS.find((k) => k.id === id).source; });
   const add = () => {
     const tool = { id: customId(name.value.trim(), [...AUTOPILOT_TOOLS, ...custom].map((t) => t.id)), kind: kind.value, name: name.value.trim(), source: source.value.trim() };
     const problem = customToolProblem(tool);
