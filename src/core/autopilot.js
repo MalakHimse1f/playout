@@ -97,6 +97,9 @@ export function customId(name, taken = []) {
   return id;
 }
 
+/** What a visitor sees in place of a tool's path, command or URL that is the owner's own. */
+export const MASKED_SOURCE = '(kept on the owner\'s computer)';
+
 /** Why one tool the person adds cannot be saved, or null. Only its shape is checked: nothing is run or fetched. */
 export function customToolProblem(tool) {
   if (!tool || typeof tool !== 'object' || Array.isArray(tool)) return 'Each tool you add is { id, kind, name, source }.';
@@ -107,6 +110,7 @@ export function customToolProblem(tool) {
   if (typeof source !== 'string' || !source.trim() || source !== source.trim() || source.length > 500 || CONTROL.test(source)) {
     return `Give "${tool.name}" ${tool.kind === 'skill' ? 'a folder path or git URL' : tool.kind === 'mcp' ? 'the command that starts it' : 'a URL'} on one line, up to 500 characters.`;
   }
+  if (source === MASKED_SOURCE) return null; // put back from this Mac's local.json when saved
   if (tool.kind === 'skill' && /^[a-z][a-z0-9+.-]*:\/\//i.test(source) && !GIT_URL.test(source)) return `"${tool.name}": a skill's git URL starts with https://.`;
   if (tool.kind === 'skill' && /^[a-z][a-z0-9+.-]*:\/\//i.test(source) && /\/\/[^/]*@/.test(source)) return `"${tool.name}": keep sign-in details out of the git URL.`;
   if (tool.kind === 'http') {

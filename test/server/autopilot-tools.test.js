@@ -86,3 +86,16 @@ test('the run uses exactly the tools that are on, plus the ones the person added
   assert.match(research.prompt, /custom-jtbd/);
   assert.match(draw.prompt, /frontend-design[\s\S]*custom-jtbd/);
 });
+
+test('a masked source sent back is put back from local.json, never saved as the mask', async (t) => {
+  const { splitFolders } = await import('../../src/server/migrate.js');
+  const { MASKED_SOURCE } = await import('../../src/core/autopilot.js');
+  const { tempDir, write } = await import('./helpers.js');
+  const root = tempDir(t);
+  write(root, { '.playout/local.json': JSON.stringify({ v: 1, folders: {}, autopilot: { custom: [{ ...skill, source: '/Users/someone/skills/jtbd' }] } }) });
+  const masked = { ...skill, source: MASKED_SOURCE };
+  const gone = { ...skill, id: 'custom-gone', source: MASKED_SOURCE };
+  const split = splitFolders(root, { v: 2, name: 'x', targets: [], autopilot: { custom: [masked, gone] } });
+  assert.deepEqual(split.localTools, [{ ...skill, source: '/Users/someone/skills/jtbd' }]);
+  assert.equal(split.settings.autopilot.custom, undefined);
+});
