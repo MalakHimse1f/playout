@@ -15,9 +15,8 @@ Open work on the Playout web app.
 
 | ID | Title | Type | Status |
 | --- | --- | --- | --- |
-| [PL-021](work/PL-021/) | Keep internal part identifiers out of default Layout rows | UI refactor | In progress |
 | [PL-022](work/PL-022/) | Mark the Playbook section when a save is blocked | Enhancement | In progress |
-| [PL-023](work/PL-023/) | Walk through built scenarios for sign-off | Enhancement | Open |
+| [PL-023](work/PL-023/) | Walk through built scenarios for sign-off | Enhancement | In progress |
 | [PL-024](work/PL-024/) | Start the next slice after sign-off | Enhancement | Open |
 | [PL-025](work/PL-025/) | Show what each Decide option reuses or changes | Enhancement | Open |
 | [PL-026](work/PL-026/) | Compare alternative arrangements in Layout | Enhancement | Open |
