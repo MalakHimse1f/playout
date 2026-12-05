@@ -1030,6 +1030,7 @@ function createApp({ share, deps }) {
         action: entry.action ?? 'owner',
         handler: entry.handler,
         readProjection: entry.method === 'GET' && entry.readProjection !== false,
+        bodyLimit: entry.bodyLimit, // bytes, refused from content-length before the body is read
       };
       if (entry.priority === 'after') afterRoutes.push(compiled);
       else beforeRoutes.push(compiled);
@@ -1923,14 +1924,14 @@ function createApp({ share, deps }) {
   const routes = [...beforeRoutes, ...builtInRoutes, ...afterRoutes];
 
   function route(method, segments) {
-    for (const { method: wanted, parts, action, handler, readProjection } of routes) {
+    for (const { method: wanted, parts, action, handler, readProjection, bodyLimit } of routes) {
       if (wanted !== method) continue;
       const open = parts.at(-1) === '*';
       const fixed = open ? parts.slice(0, -1) : parts;
       if (open ? segments.length <= fixed.length : segments.length !== fixed.length) continue;
       if (!fixed.every((part, i) => part.startsWith(':') || part === segments[i])) continue;
       const params = Object.fromEntries(fixed.flatMap((part, i) => (part.startsWith(':') ? [[part.slice(1), segments[i]]] : [])));
-      return { action, handler, readProjection, params, rest: segments.slice(fixed.length) };
+      return { action, handler, readProjection, bodyLimit, params, rest: segments.slice(fixed.length) };
     }
     if (method !== 'GET') return null;
     const [first, ...rest] = segments;
@@ -1968,6 +1969,10 @@ function createApp({ share, deps }) {
     }
 
     if (found.readProjection) assertSafeReadQuery(query);
+    if (writes && found.bodyLimit && Number(req.headers['content-length']) > found.bodyLimit) {
+      req.resume(); // drained unread, so the refusal can arrive
+      throw new HttpError(413, `The request is larger than ${Math.round(found.bodyLimit / 1024)} KB.`);
+    }
     const body = writes ? await readBody(req) : undefined;
     const reqCtx = { req, res, person, address, query, body, params: found.params, rest: found.rest, root: found.root };
     const result = typeof found.handler === 'function'

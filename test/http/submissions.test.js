@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import path from 'node:path';
 import { test } from 'node:test';
 
 import * as R from '../../src/core/record.js';
@@ -7,7 +8,7 @@ import { reportsHttpPackage, reportsDir } from '../../src/server/reports.js';
 import { readRecord } from '../../src/server/store.js';
 import { submissionsHttpPackage } from '../../src/server/submissions.js';
 import { updatesDir } from '../../src/server/updates.js';
-import { VISITOR_ADDRESS, call, keyOf, world } from './helpers.test.js';
+import { VISITOR_ADDRESS, call, join, keyOf, world } from './helpers.test.js';
 
 const files = (dir) => { try { return fs.readdirSync(dir); } catch { return []; } };
 
@@ -65,4 +66,30 @@ test('without the right key nothing is accepted, and a bad submission writes not
   assert.equal((await agent(`${base}/updates`, { order: 'history', status: 'later' })).status, 400, 'not done, question or blocked');
   assert.equal((await agent(`${base}/updates`, { order: 'history', status: 'blocked' })).status, 400, 'blocked without why');
   assert.deepEqual([files(reportsDir(dir)), files(updatesDir(dir))], [[], []]);
+});
+
+test('a visitor who joined sends with their cookie; once sharing is off, the key is refused', async (t) => {
+  const { server, base, dir, agent, key } = await setUp(t);
+  const cookie = await join(server);
+  const report = { order: 'history', line: 'Shows the month', happened: 'No month view exists' };
+  const sent = await call(server, 'POST', `${base}/reports`, { remote: VISITOR_ADDRESS, cookie, body: report });
+  assert.equal(sent.status, 200, sent.text);
+  assert.equal(sent.json.report.by, 'Vera', 'the visitor\'s name when the body gives none');
+
+  assert.equal((await call(server, 'POST', '/api/share', { body: { on: false } })).status, 200);
+  assert.equal((await agent(`${base}/reports`, report, key)).status, 401, 'the old key opens nothing');
+  assert.equal((await agent(`${base}/updates`, { order: 'history', status: 'blocked', why: 'x' }, key)).status, 401);
+  assert.equal(files(reportsDir(dir)).length, 1);
+});
+
+test('the folder takes 500 report files, counting only the files Playout reads', async (t) => {
+  const { base, dir, agent } = await setUp(t);
+  fs.mkdirSync(reportsDir(dir), { recursive: true });
+  for (let i = 0; i < 499; i++) fs.writeFileSync(path.join(reportsDir(dir), `old-${i}.md`), 'order: history\n');
+  for (const name of ['README.md', 'notes.json', '.DS_Store']) fs.writeFileSync(path.join(reportsDir(dir), name), '');
+  const report = { order: 'history', line: 'Shows the month', happened: 'No month view exists' };
+  assert.equal((await agent(`${base}/reports`, report)).status, 200, 'the 500th');
+  const full = await agent(`${base}/reports`, report);
+  assert.equal(full.status, 429);
+  assert.match(full.json.error, /full/);
 });

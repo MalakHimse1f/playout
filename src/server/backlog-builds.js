@@ -18,6 +18,7 @@ const ITEM_ID = /^[A-Z][A-Z0-9]*-\d+$/;
 // ponytail: one fixed limit for the whole Mac; make it a setting when someone needs more than two at once.
 export const MAX_RUNNING = 2;
 const AGENT_TIMEOUT_MS = 60 * 60_000;
+const BODY_LIMIT = 64 * 1024; // a build request is a few short fields
 const ACTIVITY_CHARS = 300;
 
 const buildsHome = () => path.join(playoutHome(), 'builds');
@@ -328,11 +329,11 @@ export function createBacklogBuildsPackage({ limit = MAX_RUNNING } = {}) {
   return {
     name: 'backlog-builds',
     routes: [
-      { method: 'POST', path: '/api/projects/:p/backlog/:id/build', action: ACTION, priority: 'before', handler: (req, h) => guarded(req, h, () => start(req, h), about(req)) },
+      { method: 'POST', path: '/api/projects/:p/backlog/:id/build', action: ACTION, priority: 'before', bodyLimit: BODY_LIMIT, handler: (req, h) => guarded(req, h, () => start(req, h), about(req)) },
       { method: 'GET', path: '/api/builds/refused', action: ACTION, priority: 'before', handler: (req, h) => guarded(req, h, () => ({ refused: readRefusals() }), about(req)) },
       { method: 'GET', path: '/api/builds', action: ACTION, priority: 'before', handler: (req, h) => guarded(req, h, () => ({ limit, builds: [...runs.values()].map(view) }), about(req)) },
       { method: 'GET', path: '/api/builds/:run', action: ACTION, priority: 'before', handler: (req, h) => guarded(req, h, () => view(findRun(req)), about(req)) },
-      { method: 'POST', path: '/api/builds/:run/stop', action: ACTION, priority: 'before', handler: (req, h) => guarded(req, h, () => stop(req, h), about(req)) },
+      { method: 'POST', path: '/api/builds/:run/stop', action: ACTION, priority: 'before', bodyLimit: BODY_LIMIT, handler: (req, h) => guarded(req, h, () => stop(req, h), about(req)) },
     ],
     /** The server has started: the builds kept on disk are read, and any cut off by a crash are closed. */
     startMonitors() {

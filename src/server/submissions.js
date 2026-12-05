@@ -8,7 +8,8 @@ import { planOrders } from '../core/record.js';
 import { REPORT_FIELDS, parseReport, reportView } from '../core/reports.js';
 import { UPDATE_FIELDS } from '../core/updates.js';
 import { keyOf } from './backlog-builds.js';
-import { reportsDir, writeReport } from './reports.js';
+import { NAME, reportsDir, writeReport } from './reports.js';
+import { StoreError } from './store.js';
 import { takeUpdates, updatesDir, writeUpdate } from './updates.js';
 
 const MAX_FIELD = 4000; // what a report or update file keeps of each field
@@ -37,8 +38,8 @@ function checked(req, h, folder, fields, required) {
   const record = h.readRecord(dir, featureId);
   if (!planOrders(record).some((o) => o.id === body.order)) throw h.missing(`There is no work order "${body.order}" in ${featureId}.`);
   let waiting = 0;
-  try { waiting = fs.readdirSync(folder(dir)).length; } catch { /* no folder yet */ }
-  if (waiting >= MAX_FILES) throw new h.HttpError(429, `This project already holds ${MAX_FILES} of these files. Ask the owner to clear old ones.`);
+  try { waiting = fs.readdirSync(folder(dir)).filter((n) => NAME.test(n) && n.toLowerCase() !== 'readme.md').length; } catch { /* no folder yet */ }
+  if (waiting >= MAX_FILES) throw new h.HttpError(429, `This project's folder for these already holds ${MAX_FILES} files, the most Playout reads, so it is full. The owner must tidy it on the Mac before more can arrive.`);
   return { dir, featureId, record, by: body.by || person.name || undefined };
 }
 
@@ -62,7 +63,14 @@ function submitUpdate(req, h) {
   }
   // A feature being built takes its updates in when the build ends, as every update file does.
   if (h.runningOf({ project: req.params.p, feature: featureId }).length) return { update: { id, waiting: true } };
-  const took = takeUpdates(dir, featureId);
+  let took;
+  try {
+    took = takeUpdates(dir, featureId);
+  } catch (error) {
+    // The record changed under it (the update monitor, a build ending): the file is written, and the monitor takes it.
+    if (error instanceof StoreError && error.status === 409) return { update: { id, waiting: true } };
+    throw error;
+  }
   if (took) h.announce(dir, req.params.p, featureId, took.by);
   const record = h.readRecord(dir, featureId);
   return { update: { id, ...record.updates?.[id] } };
@@ -71,7 +79,7 @@ function submitUpdate(req, h) {
 export const submissionsHttpPackage = {
   name: 'submissions',
   routes: [
-    { method: 'POST', path: '/api/projects/:p/features/:f/reports', action: 'outside.submit', priority: 'before', handler: submitReport },
-    { method: 'POST', path: '/api/projects/:p/features/:f/updates', action: 'outside.submit', priority: 'before', handler: submitUpdate },
+    { method: 'POST', path: '/api/projects/:p/features/:f/reports', action: 'outside.submit', priority: 'before', bodyLimit: MAX_BODY, handler: submitReport },
+    { method: 'POST', path: '/api/projects/:p/features/:f/updates', action: 'outside.submit', priority: 'before', bodyLimit: MAX_BODY, handler: submitUpdate },
   ],
 };
