@@ -10,6 +10,8 @@ The check-command detector in src/server/migrate.js sends sed s,/a,/b, x and quo
 
 New comma, @ and flag prefixes count only paths whose first folder is a host root; quoted regexes stay shared; the listed machine paths go to local.json.
 
+Decided 2026-12-05 by the orchestrator for Lane (overnight run; Lane may change it): a quoted text that starts and ends with a slash ('/ error/', "/warn/", '/error/ {print}') is read as a regex and stays shared unless its first folder is a host root, so "/usr/" stays local but a quoted folder like "/srv2/" under a root that is not on the host list now stays shared. The [, {, + prefixes follow the same host-root rule as comma, @ and options, and $APPDATA/%APPDATA% and $env:USERPROFILE count as home folders too.
+
 ## Definition of done
 
 ```gherkin

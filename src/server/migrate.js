@@ -57,13 +57,23 @@ export function writeLocalFolders(root, folders, checks) {
 // token, a key, a password). It runs on this Mac only, so it is kept, as written, in the local-only local.json and
 // never in the shared playout.json (section 5: absolute paths are removed before a canonical file is written).
 const secretIn = (text) => TOKENS.some(([pattern, to]) => text.replace(pattern, to) !== text);
-// A path may follow a separator, a quote, a backtick, `@` (curl's file argument), a comma or a short option (-I/usr);
-// a quoted one may start with a folder whose name begins with a space ("/ My Tools/lint").
-const ABSOLUTE = /(?:^|[\s"'=:(<>|;&,@`]|(?:^|\s)-[A-Za-z])(?:\/(?!\/|dev\/)[^\s/"'`]|[A-Za-z]:[\\/])|["'`]\/ +[^\s/"'`]/u;
-// A home folder however a shell spells it: ~ or ~name (any language: ~jörg) as a path start, $HOME, ${HOME}, %USERPROFILE%, %HOMEPATH%.
-const HOME = /(?:^|[\s"'=:(<>|;&,@`])~[\p{L}\p{N}_.-]*(?=$|[\s/\\"'`;&|)])|\$HOME\b|\$\{HOME\}|%(?:USERPROFILE|HOMEPATH|HOMEDRIVE)%/iu;
+// A path may follow a separator, a quote or a backtick; a quoted one may start with a folder whose name begins with a
+// space ("/ My Tools/lint"). After a comma, @ (curl's file argument), [, {, + or an option (-I/usr, -isystem/usr) it
+// counts only when its first folder is a host root, so "sed s,/a,/b," stays shared. file:///, \\server\share and a drive
+// letter are always this Mac's.
+const ROOT_NAME = `(?:${[...HOST_ROOTS].join('|')})(?=$|[^\\p{L}\\p{N}_.@+-])`;
+const ABSOLUTE = new RegExp([
+  '(?:^|[\\s"\'=:(<>|;&`])(?:\\/(?!\\/|dev\\/)[^\\s/"\'`]|[A-Za-z]:[\\\\/]|\\\\\\\\[\\p{L}\\p{N}_.$-]+\\\\)',
+  `(?:[,@\\[{+]|(?:^|\\s)-[A-Za-z][\\w-]*)(?:\\/${ROOT_NAME}|[A-Za-z]:[\\\\/])`,
+  '["\'`]\\/ +[^\\s/"\'`]', 'file:\\/\\/\\/',
+].join('|'), 'u');
+// A quoted /regex/ (awk '/ error/', grep "/warn/") is not a path unless its first folder is a host root.
+const QUOTED_REGEX = new RegExp(`(["'\`])\\/(?!${ROOT_NAME})[^/"'\`\\n]*\\/(?=\\1|[\\s{])`, 'gu');
+// A home folder however a shell spells it: ~ or ~name (any language: ~jörg) as a path start, $HOME, ${HOME},
+// $env:USERPROFILE, %USERPROFILE%, %LOCALAPPDATA% and the like.
+const HOME = /(?:^|[\s"'=:(<>|;&,@`])~[\p{L}\p{N}_.-]*(?=$|[\s/\\"'`;&|)])|\$\{?(?:env:)?(?:HOME|USERPROFILE|HOMEPATH|HOMEDRIVE|LOCALAPPDATA|APPDATA)\b|%(?:USERPROFILE|HOMEPATH|HOMEDRIVE|LOCALAPPDATA|APPDATA)%/iu;
 const machinePath = (root, folders = []) => (command) => typeof command === 'string'
-  && (ABSOLUTE.test(command) || HOME.test(command) || command.includes(root) || command.includes(os.homedir())
+  && (ABSOLUTE.test(command.replace(QUOTED_REGEX, '$1')) || HOME.test(command) || command.includes(root) || command.includes(os.homedir())
     || folders.some((full) => full !== path.parse(full).root && command.includes(full)) || secretIn(command));
 
 /**
