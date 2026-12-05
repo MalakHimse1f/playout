@@ -1,0 +1,74 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { layoutRequestsPackage } from '../../src/server/layout-requests.js';
+import { readRecord } from '../../src/server/store.js';
+import { call, finished, world } from './helpers.test.js';
+
+const post = (server, url, body) => call(server, 'POST', url, { body });
+const section = (prompt, title) => JSON.parse(new RegExp(`^## ${title}\\n(.*)$`, 'm').exec(prompt)[1]);
+const measured = async () => [{ states: 2, issues: [], notes: [] }];
+
+/** A fake agent for the arrange stage: two versions of the screen it is given, each titled apart. */
+function arrange(opts) {
+  const screen = section(opts.prompt, 'screen');
+  const version = (title) => {
+    const next = structuredClone(screen);
+    next.states[0].screen.nav.title = title;
+    return { name: title, why: `${title} reads first.`, screen: next };
+  };
+  return { versions: [version('Name first'), version('Days first')] };
+}
+
+test('asking for arrangements keeps the drawing and adds versions of the same screen to compare', async (t) => {
+  let seen = null;
+  const agent = (opts) => { seen = opts.prompt; return arrange(opts); };
+  const { server, base, dir, f } = await world(t, { ready: true, script: { arrange: agent }, deps: { packages: [layoutRequestsPackage], layoutMeasure: measured } });
+  const before = readRecord(dir, f).stage.layout;
+
+  const asked = await post(server, `${base}/arrange`, { screen: 'habit-form', target: 'iphone', state: 'portrait' });
+  assert.equal(asked.status, 200, asked.text);
+  assert.equal(asked.json.record.arrangements[0].state, 'working');
+  const job = await finished(server, asked.json.job.id);
+  assert.equal(job.state, 'done', JSON.stringify(job.error ?? job));
+
+  assert.equal(section(seen, 'screen').id, 'habit-form', 'the agent is given the one screen');
+  assert.match(seen, /^## seen on\n/m);
+  const record = readRecord(dir, f);
+  assert.deepEqual(record.stage.layout, before, 'the current drawing does not change');
+  const [found] = record.arrangements;
+  assert.equal(found.state, 'ready');
+  assert.deepEqual(found.versions.map((v) => v.name), ['Name first', 'Days first']);
+  assert.ok(found.versions.every((v) => v.screen.id === 'habit-form'));
+
+  const dropped = await post(server, `${base}/op`, { op: 'dropArrangements', args: ['habit-form'] });
+  assert.equal(dropped.status, 200, dropped.text);
+  assert.deepEqual(dropped.json.record.arrangements, []);
+});
+
+test('versions that repeat the drawing or another screen are sent back; a failed run says so', async (t) => {
+  const same = (opts) => {
+    const screen = section(opts.prompt, 'screen');
+    return { versions: [{ name: 'Same', why: 'x', screen }, { name: 'Other', why: 'x', screen: { ...screen, id: 'history' } }] };
+  };
+  const { server, base, dir, f } = await world(t, { ready: true, script: { arrange: same }, deps: { packages: [layoutRequestsPackage], layoutMeasure: measured } });
+  const unknown = await post(server, `${base}/arrange`, { screen: 'nope' });
+  assert.equal(unknown.status, 409);
+  const asked = await post(server, `${base}/arrange`, { screen: 'habit-form' });
+  assert.equal(asked.status, 200, asked.text);
+  assert.equal((await finished(server, asked.json.job.id)).state, 'failed');
+  const [found] = readRecord(dir, f).arrangements;
+  assert.equal(found.state, 'failed');
+  assert.match(found.reply, /could not draw alternatives/);
+});
+
+test('arrangement checks name each problem', async () => {
+  const { arrangeProblems } = await import('../../src/server/layout-requests.js');
+  const screen = { id: 's', name: 'S', route: '/', scenarios: [], states: [{ target: 'iphone', state: 'portrait', screen: { nav: { title: 'A' } } }] };
+  const record = { stage: { layout: { screens: [screen], parts: [] } } };
+  const other = { ...screen, states: [{ ...screen.states[0], screen: { nav: { title: 'B' } } }] };
+  const msgs = (versions) => arrangeProblems(() => [], record, 's', { versions }).map((p) => p.msg);
+  assert.deepEqual(msgs([{ name: 'B', why: '', screen: other }, { name: 'B2', why: '', screen: other }]), ['This version is the same as another. Arrange it another way.']);
+  assert.deepEqual(msgs([{ name: 'A', why: '', screen }, { name: 'B', why: '', screen: other }]), ['This version is the current drawing. Arrange it another way.']);
+  assert.deepEqual(msgs([{ name: 'B', why: '', screen: other }]), ['Draw 2 or 3 versions.']);
+});

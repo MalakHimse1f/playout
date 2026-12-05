@@ -158,6 +158,82 @@ export async function runRedraw(ctx) {
   return failed ? { ok: false, result: { rounds }, error: 'The agent could not finish every change.' } : { ok: true, result: { rounds } };
 }
 
+// ---------- other arrangements of a screen ----------
+
+/** What the agent answers: two or three versions of the one screen, each whole. */
+export const ARRANGE_SHAPE = {
+  versions: [{ name: 'string', why: 'string', screen: STAGES.layout.screens[0], 'parts?': STAGES.layout.parts }],
+};
+
+export function arrangePrompt(core, project, record, asked) {
+  const layout = record.stage.layout;
+  const screen = layout.screens.find((s) => s.id === asked.screen);
+  const over = new Set(screen.states.map((s) => s.screen?.over).filter(Boolean));
+  const system = [guide('STEERING.md'), guide('stages/arrange.md'), guide('wire.md')].join('\n\n');
+  const prompt = [
+    block('screen', screen),
+    asked.pin?.target ? block('seen on', stateName(asked.pin.target, asked.pin.state)) : null,
+    over.size ? block('under it', layout.screens.filter((s) => over.has(s.id))) : null,
+    block('parts', layout.parts),
+    block('catalog', catalogFor(project, record)),
+    libraryBlock(project, record),
+    block('states', statesOf(core, project, record)),
+    block('fixture', layout.fixture ?? {}),
+    block('output shape', core.describe(ARRANGE_SHAPE)),
+  ].filter(Boolean).join('\n\n');
+  return { system, prompt };
+}
+
+/** Problems with the versions: how many, the screen kept, none the same as another or as the drawing, and new layout check problems. */
+export function arrangeProblems(ctxCheck, record, id, value) {
+  const layout = record.stage.layout;
+  const problems = [];
+  const report = (path, msg) => problems.push({ path, msg });
+  const { min, max } = N.ARRANGEMENTS;
+  if (value.versions.length < min || value.versions.length > max) report('versions', `Draw ${min} or ${max} versions.`);
+  const seen = [JSON.stringify(layout.screens.find((s) => s.id === id))];
+  const before = new Set(ctxCheck(layout).map((p) => p.msg));
+  value.versions.forEach((v, i) => {
+    if (v.screen.id !== id) return report(`versions[${i}].screen.id`, `Keep the screen's id "${id}".`);
+    const drawn = JSON.stringify(v.screen);
+    if (seen.includes(drawn)) report(`versions[${i}].screen`, seen.indexOf(drawn) ? 'This version is the same as another. Arrange it another way.' : 'This version is the current drawing. Arrange it another way.');
+    seen.push(drawn);
+    if (!v.name.trim()) report(`versions[${i}].name`, 'Name the version in a few words.');
+    const at = `screens[${layout.screens.findIndex((s) => s.id === id)}]`;
+    for (const p of ctxCheck(N.mergeLayout(layout, { screens: [v.screen], parts: v.parts }))) {
+      if (!before.has(p.msg)) report(`versions[${i}].${p.path.startsWith(at) ? `screen${p.path.slice(at.length)}` : p.path}`, p.msg);
+    }
+  });
+  return problems;
+}
+
+/** The job: one agent call for one screen's alternatives. They are kept beside the drawing, which stays. */
+export async function runArrange(ctx, id) {
+  const who = actor('agent', 'agent');
+  const started = Date.now();
+  const fail = (why) => update(ctx, (record) => N.failArrangements(record, id, why, actor('agent', 'agent')));
+  try {
+    const core = await useCore(ctx);
+    const route = routeFor(ctx, ctx.routing?.redraw ? 'redraw' : 'layout');
+    emit(ctx, 'stage-start', 'arrange', `${route.provider} ${route.model ?? ''} ${route.effort ?? ''}`.trim());
+    const given = ctx.record;
+    const catalog = catalogFor(ctx.project, given);
+    const layoutCheck = (layout) => core.checkStage('layout', layout, { record: given, project: ctx.project.settings, catalog });
+    const ask = await askForShape(ctx, {
+      label: 'arrange', route, ...arrangePrompt(core, ctx.project, given, N.arrangementFor(given, id)), shape: ARRANGE_SHAPE,
+      check: (value) => arrangeProblems(layoutCheck, given, id, value),
+    });
+    if (ask.ok) update(ctx, (record) => N.answerArrangements(record, id, ask.value.versions, who));
+    else fail(ctx.signal?.aborted ? 'Stopped before it finished. Ask again when you are ready.' : 'The agent could not draw alternatives. Ask again.');
+    const entry = recordRun(ctx, { stage: 'arrange', started, asks: [ask], ok: ask.ok, errors: ask.errors });
+    emit(ctx, 'stage-end', 'arrange', summary(entry));
+    return ask.ok ? { ok: true, result: { versions: ask.value.versions.length } } : { ok: false, error: 'The agent could not draw alternatives.' };
+  } catch (error) {
+    try { fail('The agent could not draw alternatives. Ask again.'); } catch { /* the record could not be read */ }
+    throw error;
+  }
+}
+
 // ---------- the routes ----------
 
 function refusing(fn, helpers) {
@@ -215,17 +291,39 @@ function redraw({ person, params, body }, helpers) {
   return { ...reply, record, requests: added };
 }
 
+/** POST …/arrange: { screen, target, state } asks an agent for a few other arrangements of one screen. */
+function arrange({ person, params, body }, helpers) {
+  if (!isObject(body) || typeof body.screen !== 'string') throw helpers.bad('Send { screen, target, state }.');
+  const dir = helpers.projectDirOf(params.p);
+  helpers.projectOf(dir);
+  const f = helpers.featureOf(dir, params.f);
+  if (helpers.runningOf({ project: params.p, feature: f }).length) throw helpers.conflict('Another run is going on this feature. Ask when that ends.');
+  let record = helpers.readRecord(dir, f);
+  if (!record.stage.layout) throw helpers.conflict('Lay out the slice before asking for alternatives.');
+  refusing(() => {
+    const result = N.askArrangements(record, body, helpers.actor(person.name, person.seat));
+    record = helpers.saveRecord(dir, result.record, result.log, { base: recordRevision(record) });
+  }, helpers);
+  helpers.announce(dir, params.p, f, person.name);
+  const reply = helpers.featureJob({ person, params }, 'arrange', 'arrange', (ctx) => runArrange(ctx, body.screen), { stage: 'arrange' });
+  return { ...reply, record };
+}
+
 const ops = [
   { name: 'addNote', args: ['object'], run: (r, [note], who) => N.addNote(r, note, who) },
   { name: 'editNote', args: ['string', 'string'], run: (r, [id, text], who) => N.editNote(r, id, text, who) },
   { name: 'removeNote', args: ['string'], run: (r, [id], who) => N.removeNote(r, id, who) },
   { name: 'dropRequest', args: ['string'], run: (r, [id], who) => N.dropRequest(r, id, who) },
   { name: 'askAgain', args: ['string'], run: (r, [id], who) => N.askAgain(r, id, who) },
+  { name: 'dropArrangements', args: ['string'], run: (r, [screen], who) => N.dropArrangements(r, screen, who) },
 ];
 
 export const layoutRequestsPackage = {
   name: 'layout-requests',
-  routes: [{ method: 'POST', path: '/api/projects/:p/features/:f/redraw', action: 'draft', priority: 'before', handler: redraw }],
+  routes: [
+    { method: 'POST', path: '/api/projects/:p/features/:f/redraw', action: 'draft', priority: 'before', handler: redraw },
+    { method: 'POST', path: '/api/projects/:p/features/:f/arrange', action: 'draft', priority: 'before', handler: arrange },
+  ],
   operations: ops,
 };
 
