@@ -233,18 +233,24 @@ export function reportSection(item, ctx, d = 1) {
     answered.map((r) => card(ctx, item, r)));
 }
 
-/** In the slice summary: which orders have reported lines. */
+// Why a report is on no order of this slice: what the summary says beside it.
+const unplacedWhy = (r) => r.error ?? (r.order ? `It names ${r.order}, which is not a work order of this feature.` : 'It names no work order.');
+
+/** In the slice summary: which orders have reported lines, and every report that could not be placed on one, with why. */
 export function reportSummary(model, ctx, d = 1) {
   const open = openReports(ctx);
   if (!open.length) return null;
+  const placed = open.filter((r) => model.byId.has(r.order));
+  const unplaced = open.filter((r) => !model.byId.has(r.order));
   const by = new Map();
-  for (const r of open) by.set(r.order, (by.get(r.order) ?? 0) + 1);
-  const rows = [...by].map(([id, n]) => ({ item: model.byId.get(id), n })).filter((x) => x.item);
-  if (!rows.length) return null;
+  for (const r of placed) by.set(r.order, (by.get(r.order) ?? 0) + 1);
   return h('div.sec.rp', { style: { '--d': d } },
-    h('h4', `${plural(open.length, 'line')} reported from the repository`),
-    h('ul.rp-orders', rows.map(({ item, n }) => h('li', h('button', { type: 'button', onclick: () => ctx.open(item.id) },
-      h('i.rp-m', { attrs: { 'aria-hidden': 'true' } }, '!'), h('code', item.key), h('b', item.order.title), h('em', plural(n, 'line')), icon('arrow'))))));
+    placed.length ? [h('h4', `${plural(placed.length, 'line')} reported from the repository`),
+      h('ul.rp-orders', [...by].map(([id, n]) => { const item = model.byId.get(id); return h('li', h('button', { type: 'button', onclick: () => ctx.open(item.id) },
+        h('i.rp-m', { attrs: { 'aria-hidden': 'true' } }, '!'), h('code', item.key), h('b', item.order.title), h('em', plural(n, 'line')), icon('arrow'))); }))] : null,
+    unplaced.length ? [h('h4', unplaced.length === 1 ? 'A report could not be placed' : `${unplaced.length} reports could not be placed`),
+      h('p.rp-lead', 'Fix or remove the file in .playout/reports/ to clear it.'),
+      h('ul.rp-unplaced', unplaced.map((r) => h('li', { data: { report: r.id } }, h('code', r.id), h('span', unplacedWhy(r)), r.happened ? h('q', r.happened) : null)))] : null);
 }
 
 function readVersion(ctx, item, record, label) {

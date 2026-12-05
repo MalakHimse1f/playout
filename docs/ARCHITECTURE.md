@@ -425,8 +425,13 @@ runBuild(ctx, { orders, standIn, crew })   // work orders → agents with tools:
 //   build is given the flows to and from its orders' screens, its lean orders, the project rules once and how to
 //   report a line that is wrong or cannot work. It is not given the spec
 // reports.js
-readReports(dir)  writeReport(dir, report)     // .playout/reports/*.md, newest first; README.md, files over 64 KB and
-                                               // past the 500th are skipped. Written by hand or by `playout report`
+readReports(dir)  writeReport(dir, report)     // .playout/reports/*.md, newest first; README.md and files past the 500th
+                                               // are skipped. A file over 64 KB, not a file, a link (never followed) or
+                                               // with a name NAME does not read is listed as { id, error, skipped }. One
+                                               // no feature claims (no feature of the project, no order of any plan) is
+                                               // marked `nowhere`, with why. Skipped and nowhere reports are listed for
+                                               // every feature, in the slice summary, and cannot be answered (400).
+                                               // Written by hand or by `playout report`
 rememberCorrection(dir, correction)            // adds the corrected line to .playout/AGENTS.md under "Learned from builds"
 // updates.js (core/updates.js holds the rules)
 readUpdates(dir)  writeUpdate(dir, fields)     // .playout/updates/*.md, oldest first: feature, order, spec, status, did, checks, folders, why, by
@@ -628,7 +633,7 @@ POST /api/projects/:p/features/:f/draft       { comment, answer? } → { job }  
 POST /api/projects/:p/features/:f/build       { orders? } → { job }                       400 unknown id; 409 an order waits for one neither done nor named
 POST /api/projects/:p/features/:f/review      { send? } → { job }                     send: scenario ids to send back to a builder first
 POST /api/projects/:p/features/:f/export      {} → { files }                               409 with `problem`'s sentence when there is a spec to write and no template
-GET  /api/projects/:p/features/:f/reports     { reports: [report + { at, stale, outcome } | { id, error }], versions }
+GET  /api/projects/:p/features/:f/reports     { reports: [report + { at, stale, outcome } | { id, error, skipped? }], versions }
 POST /api/projects/:p/features/:f/reports/:id { action: 'correct', field, before, after, why, remember? } | { action: 'open' }
                                               | { action: 'reject', why } → { record, remembered? }
                                               403 remember from anyone but the owner; 404 no such report; 400 unreadable;

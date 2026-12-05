@@ -41,6 +41,12 @@
 .rp-orders b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 .rp-orders em { font-style: normal; font-size: var(--fs-xs); color: var(--rp-ink); white-space: nowrap; }
 .rp-orders svg { width: 13px; height: 13px; color: var(--rp-ink); }
+/* A report on no order of the slice: its file, why it is not placed, and what it said. */
+.rp-orders + h4 { margin-top: 14px; }
+.rp-unplaced { display: flex; flex-direction: column; gap: 4px; list-style: none; padding: 0; }
+.rp-unplaced li { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 8px 10px; border: 1px solid var(--rp-bd); border-radius: var(--r-m); background: var(--rp-fill); font-size: var(--fs-s); line-height: 1.45; color: var(--ink); overflow-wrap: anywhere; }
+.rp-unplaced code { font-size: var(--fs-xs); color: var(--rp-ink); }
+.rp-unplaced q { quotes: "\201C" "\201D"; color: var(--t2); }
 
 /* ---------- the dialogs ---------- */
 .rp-dlg { display: flex; flex-direction: column; gap: 14px; }
