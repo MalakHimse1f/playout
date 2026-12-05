@@ -2,6 +2,8 @@
 // app, concepts/<n>/app/index.html, which the concepts canvas runs sandboxed in a device frame. It runs on the Visual
 // design agent, as drawing does, and tells the job what it is doing in the shape of autopilot's live list. It writes
 // nothing but that one file in the concept's folder (and the run's entry, as every agent run does).
+// PL-208: a whole-app prototype is longer than one reply can be, so an agent that can write files (Claude Code, Codex)
+// writes it to index.html in an empty folder of its own, over as many turns as it needs; Playout reads, checks and copies it.
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -10,10 +12,19 @@ import { conceptOf } from '../core/concept.js';
 import { deviceSize } from './autopilot.js';
 import { block, guide, steering } from './prompt.js';
 import { askForShape, emit, now, recordRun, routeFor, summary, useCore } from './stage.js';
-import { writeFileAtomic } from './store.js';
+import { playoutHome, writeFileAtomic } from './store.js';
 
 export const APP_FILE = 'app/index.html';
 export const APP_TIMEOUT_MS = 45 * 60_000;
+/** Providers whose agents can write files in Playout; the others reply with the whole app as `html`. */
+const WRITERS = new Set(['claude', 'codex']);
+const WRITTEN = 'index.html';
+
+/** The app an agent wrote in its folder, or null when there is no such plain file. */
+function written(dir) {
+  const file = path.join(dir, WRITTEN);
+  try { return fs.lstatSync(file).isFile() ? fs.readFileSync(file, 'utf8') : null; } catch { return null; }
+}
 
 /**
  * Where the prototype is written: app/index.html of the concept's folder, or null when app/ (or the folder) is a link
@@ -52,20 +63,35 @@ export async function runConceptApp(ctx, { n, folder, concept, screens, spec }) 
   tell(building);
 
   const primary = conceptOf(ctx.record)?.primary ?? 'iphone/portrait';
+  const files = WRITERS.has(route.provider);
+  const shape = files ? AUTOPILOT_SHAPES.appFile : AUTOPILOT_SHAPES.app;
+  const scratch = path.join(playoutHome(), 'scratch');
+  if (files) fs.mkdirSync(scratch, { recursive: true });
+  const dir = files ? fs.mkdtempSync(path.join(scratch, 'app-')) : null;
+  const htmlOf = (value) => (files ? written(dir) : value.html);
   const ask = await askForShape(ctx, {
-    label: 'app', route, system: `${steering()}\n\n${guide('stages/app.md')}`, shape: AUTOPILOT_SHAPES.app,
-    check: (value) => appProblems(value, screens),
+    label: 'app', route, system: `${steering()}\n\n${guide('stages/app.md')}`, shape,
+    ...(files ? { tools: 'write', cwd: dir } : {}),
+    check: (value) => {
+      const html = htmlOf(value);
+      return html == null ? [{ path: 'file', msg: `write the whole app to ${WRITTEN} in the current folder` }] : appProblems({ html }, screens);
+    },
     prompt: [block('Brief', ctx.record.brief.text),
       block('Concept', { name: concept.name, pitch: concept.pitch, wedge: concept.wedge, direction: concept.direction }),
       block('device', deviceSize(primary)),
       ...screens.map((s) => block(`screen ${s.id}: ${s.title}`, s.html)),
       block('spec', spec),
-      block('output shape', core.describe(AUTOPILOT_SHAPES.app))].join('\n\n'),
+      block('deliver', files
+        ? `Write the app to ${WRITTEN} in the current folder, in parts if it is long (Write the first part, then Edit to add the rest). Reply {"file":"${WRITTEN}"} once it is complete; when told what is wrong, fix ${WRITTEN} and reply again.`
+        : 'Reply with the whole app as html.'),
+      block('output shape', core.describe(shape))].join('\n\n'),
   });
+  const html = ask.ok ? htmlOf(ask.value) : null;
+  if (dir) fs.rmSync(dir, { recursive: true, force: true });
   const stopped = Boolean(ctx.signal?.aborted);
   const target = ask.ok && !stopped ? appTarget(folder) : null; // checked again right before writing
   const ok = Boolean(target);
-  if (ok) writeFileAtomic(target, ask.value.html);
+  if (ok) writeFileAtomic(target, html);
   const error = ok ? undefined : stopped ? 'Stopped'
     : ask.ok ? 'The prototype was not written: app/ in the concept folder is a link or not a folder.'
     : `The prototype could not be built: ${ask.errors.at(-1) ?? 'no reply'}`;

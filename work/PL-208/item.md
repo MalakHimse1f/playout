@@ -26,6 +26,8 @@ Decided 2026-12-05 by the orchestrator for Lane (daytime run; Lane may change it
 
 Decided 2026-12-05 by the orchestrator for Lane (daytime run; Lane may change it): the stricter drawing checks (every visible text inside a data-el; every icon named with aria-label, every img with alt) apply to autopilot's drawing workers; Ask's changes keep the checks they had. Whether a screen scrolls is asked of the spec in the guidance, not checked. The prototype is checked for a `data-screen="<id>"` per drawn screen.
 
+Decided 2026-12-05 by the orchestrator for Lane (daytime run; Lane may change it): a whole-app prototype outgrew one reply (Opus high spent 4 × 64,000 output tokens and failed), so Make it work on Claude Code or Codex now lets the agent write `index.html` in an empty folder of its own, over as many turns as it needs; Playout reads it, checks it as before and copies it to `app/index.html`, then removes the folder. Other providers still reply with the whole app as `html`.
+
 ## Desired behavior
 
 Each concept covers the whole app a person would use, not three screens of one path (Lane: "the prototyping feature seems a bit too basic... I see only 3 screens for the Budgeting app"): every screen of its core journeys plus first run or onboarding, detail, add and edit, settings, and the empty or error states that matter, typically 8 to 12 screens, the entry screen first. Drawing that many stays fast and consistent: one orchestrator, workers drawing a few screens each in parallel, all given the same direction tokens and the first drawn screen as their style reference, with a live line per worker. The canvas, the spec and Make it work handle every screen; the prototype reaches all of them.

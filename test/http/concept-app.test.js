@@ -17,6 +17,9 @@ const SCREEN = '<!doctype html><html><body><p data-el="balance-today">$1,240</p>
 const APP = '<!doctype html><html><body><main data-screen="ledger"><p data-el="balance-today">$1,240</p><button data-el="plan-purchase">+ Plan a purchase</button></main>'
   + '<script>let b=1240;document.querySelector(\'[data-el="plan-purchase"]\').onclick=()=>{b-=100;document.querySelector(\'[data-el="balance-today"]\').textContent="$"+b;};</script></body></html>';
 
+/** A fake agent that writes the app to index.html in its own folder, as Claude Code does (PL-208), and names the file. */
+const writes = (html, before) => (opts) => { before?.(); fs.writeFileSync(path.join(opts.cwd, 'index.html'), html); return reply({ file: 'index.html' }); };
+
 /** A concept feature with one drawn concept on disk, as autopilot leaves it. */
 async function drawnConcept(t, script = {}) {
   const w = await world(t, { over: { repo: null, kit: null }, script, deps });
@@ -37,7 +40,7 @@ async function drawnConcept(t, script = {}) {
 const filesOf = (root) => Object.fromEntries(fs.readdirSync(root, { recursive: true }).filter((f) => fs.statSync(path.join(root, f)).isFile()).map((f) => [f, fs.readFileSync(path.join(root, f), 'utf8')]));
 
 test('Make it work: one agent on the visual route builds the app, the job shows progress, and only app/index.html is written', async (t) => {
-  const { server, base, folder, autopilot, agent } = await drawnConcept(t, { app: { html: APP } });
+  const { server, base, folder, autopilot, agent } = await drawnConcept(t, { app: writes(APP) });
   const before = filesOf(autopilot);
   assert.equal((await call(server, 'GET', `${base}/concepts`)).json.concepts[0].app, null, 'no prototype yet');
 
@@ -56,6 +59,11 @@ test('Make it work: one agent on the visual route builds the app, the job shows 
   assert.match(calls[0].prompt, /^## device\niPhone 17, portrait/m);
   assert.equal(calls[0].timeoutMs, 45 * 60_000, 'a whole-app prototype gets 45 minutes (PL-208)');
   assert.match(calls[0].system, /data-screen="<screen id>"/, 'and is told to reach every screen');
+  // PL-208: a whole-app prototype outgrows one reply, so the agent writes it to a file in an empty folder of its own.
+  assert.equal(calls[0].tools, 'write');
+  assert.match(calls[0].prompt, /^## deliver\nWrite the app to index\.html/m);
+  assert.ok(!fs.existsSync(calls[0].cwd), 'its folder is removed once the app is copied');
+  assert.ok(!calls[0].cwd.startsWith(folder), 'and is not the concept folder');
 
   const after = filesOf(autopilot);
   assert.deepEqual(Object.keys(after).filter((f) => before[f] !== after[f]), [path.join('concepts', '1', 'app', 'index.html')]);
@@ -117,7 +125,7 @@ test('a link standing in for app/ is never written through: refused up front, an
   const outside = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'pl185-outside-'));
   t.after(() => fs.rmSync(outside, { recursive: true, force: true }));
   let linkNow;
-  const { server, base, folder } = await drawnConcept(t, { app: () => { linkNow?.(); return reply({ html: APP }); } });
+  const { server, base, folder } = await drawnConcept(t, { app: writes(APP, () => linkNow?.()) });
   fs.symlinkSync(outside, path.join(folder, 'app'));
   const refused = await call(server, 'POST', `${base}/concepts/1/app`, { body: {} });
   assert.equal(refused.status, 409);
@@ -134,8 +142,7 @@ test('a link standing in for app/ is never written through: refused up front, an
 });
 
 test('a run whose reply never passes, or that is stopped, writes nothing', async (t) => {
-  const bad = { html: '<p>no ids, nothing tied to the spec</p>' };
-  const { server, base, autopilot } = await drawnConcept(t, { app: bad });
+  const { server, base, autopilot } = await drawnConcept(t, { app: writes('<p>no ids, nothing tied to the spec</p>') });
   const before = filesOf(autopilot);
   const failed = await finished(server, (await call(server, 'POST', `${base}/concepts/1/app`, { body: {} })).json.job.id);
   assert.equal(failed.state, 'failed');
@@ -145,7 +152,7 @@ test('a run whose reply never passes, or that is stopped, writes nothing', async
 
   let started;
   const waiting = new Promise((resolve) => (started = resolve));
-  const slow = await drawnConcept(t, { app: (opts) => new Promise((resolve) => { started(); opts.signal.addEventListener('abort', () => resolve(reply({ html: APP })), { once: true }); }) });
+  const slow = await drawnConcept(t, { app: (opts) => new Promise((resolve) => { started(); opts.signal.addEventListener('abort', () => resolve(writes(APP)(opts)), { once: true }); }) });
   const beforeSlow = filesOf(slow.autopilot);
   const job = (await call(slow.server, 'POST', `${slow.base}/concepts/1/app`, { body: {} })).json.job.id;
   await waiting;
