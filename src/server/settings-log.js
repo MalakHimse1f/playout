@@ -125,10 +125,13 @@ function textChange(file, before, after) {
 }
 
 function journal(dir) {
-  const raw = readText(target(dir, ledger)) ?? '';
+  // `bytes`: the file as it is, a byte order mark included (null when there is none), what a rewrite of it is made from.
+  let bytes = null;
+  try { bytes = fs.readFileSync(target(dir, ledger), 'utf8'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  const raw = bytes?.replace(/^\uFEFF/, '') ?? '';
   // A line cut off by a crash, or edited by hand into something else, is kept in the file and skipped here.
   const events = raw.split('\n').filter((line) => line.trim()).flatMap((line) => { try { return [JSON.parse(line)]; } catch { return []; } });
-  return { raw, events };
+  return { raw, events, bytes };
 }
 
 function append(dir, event, state = journal(dir)) {
@@ -175,10 +178,13 @@ function recoverOne(dir, staged, afterFiles) {
         if (text === null) fs.rmSync(dest, { force: true });
         else writeFileAtomic(dest, text);
       }
+      afterFiles?.();
+      // A transaction that rewrites the log itself (the version 2 move) appends to the log as it now is.
+      if (txn.event) append(dir, txn.event, txn.files.some(([file]) => file === ledger) ? undefined : state);
     } catch (error) {
-      // Another writer wrote right after a rename: the save is refused, the newer file stays, and the refused draft
-      // stays a draft in the client. What this save already wrote, and still holds its bytes, goes back, and the
-      // staged save is dropped, so no later read writes it.
+      // Another writer wrote right after a rename (of a file or of the history): the save is refused, the newer file
+      // stays, and the refused draft stays a draft in the client. What this save already wrote, and still holds its
+      // bytes, goes back, and the staged save is dropped, so no later read writes it.
       if (error.fields?.reason !== 'changed-while-saving') throw error;
       for (const { dest, text, old } of done.reverse()) {
         const now = fs.existsSync(dest) ? fs.readFileSync(dest, 'utf8') : null;
@@ -189,15 +195,12 @@ function recoverOne(dir, staged, afterFiles) {
       fs.rmSync(staged, { force: true });
       throw error;
     }
-    afterFiles?.();
-    // A transaction that rewrites the log itself (the version 2 move) appends to the log as it now is.
-    if (txn.event) append(dir, txn.event, txn.files.some(([file]) => file === ledger) ? undefined : state);
   }
   fs.rmSync(staged);
 }
 
 /**
- * The settings history as the version 2 move (server/migrate.js) leaves it: { file, text }, the log with folder
+ * The settings history as the version 2 move (server/migrate.js) leaves it: { file, before, text }, the log with folder
  * paths made portable and the move's event added. migrate.js writes it together with every other file of the move.
  * The event holds a full snapshot, so what the log tracks is the file as it is now and no outside change is seen.
  * Not shown as a save and not restorable.
@@ -212,7 +215,7 @@ export function migrationLedger(dir, { settings, rewrite, changes, at }) {
     changes: [{ file: SETTINGS, path: '/v', before: 1, after: 2 }, ...changes], snapshot: snapshot(files, new Map([...state.rawFiles, [SETTINGS, settings]])),
   };
   const rewritten = rewrite(state.raw);
-  return { file: target(dir, ledger), text: `${rewritten}${rewritten && !rewritten.endsWith('\n') ? '\n' : ''}${JSON.stringify(event)}\n` };
+  return { file: target(dir, ledger), before: state.bytes, text: `${rewritten}${rewritten && !rewritten.endsWith('\n') ? '\n' : ''}${JSON.stringify(event)}\n` };
 }
 
 /** A kit trial's record and log line, in one recoverable write; `base` is the revision the record was read at. */
@@ -341,7 +344,7 @@ function observed(dir, created = false, locked = false, { dry = false } = {}) {
     else append(dir, event, state);
     state.events.push(event);
   }
-  return { files, rawFiles: raw, events: state.events, revision: state.events.at(-1).id, current, raw: state.raw };
+  return { files, rawFiles: raw, events: state.events, revision: state.events.at(-1).id, current, raw: state.raw, bytes: state.bytes };
 }
 
 export const settingsRevision = (dir, created) => observed(dir, created).revision;

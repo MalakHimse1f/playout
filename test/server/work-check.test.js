@@ -190,8 +190,10 @@ test('an agent that follows the guidance leaves node work/check.mjs passing, bef
   write(dir, { 'BACKLOG.md': backlog.replace(row, row.replace(/\| Open \|$/, '| Needs decision |')) });
   passes('after the question is filed');
 
-  // A person answers with the command the guidance names; the status goes back on its own.
-  const answered = playout('answer', dir, 'PL-001', 'D-01', 'A', '--note', 'weekly is enough');
+  // A person reads the decision and answers on the revision shown, with the commands the guidance names; the
+  // status goes back on its own.
+  const revision = /^revision ([0-9a-f]{64})$/m.exec(playout('answer', dir, 'PL-001', 'D-01').stdout)[1];
+  const answered = playout('answer', dir, 'PL-001', 'D-01', 'A', '--note', 'weekly is enough', '--revision', revision);
   assert.equal(answered.status, 0, answered.stderr);
   assert.match(answered.stdout, /PL-001 D-01: Decided, option A\.\nPL-001 status: Needs decision to Open\./);
   assert.match(fs.readFileSync(path.join(dir, 'work/PL-001/decisions/D-01.md'), 'utf8'), /^Status: Decided$[\s\S]*^Choice: A\nDecided: \d{4}-\d{2}-\d{2}\nNote: weekly is enough\n/m);

@@ -10,10 +10,13 @@ Found by the final judge panel on PL-050 (GPT-6.2 sol), 2026-12-04. The orchestr
 - Reproduced: during the move of a version 1 project, an edit to `playout.json` made while the move reads the settings history is put back to the old value and the move reports success. The move compares `playout.json` with a second read taken just before writing, not with the bytes it built the new file from (`replaceAll` in src/server/migrate.js).
 - Reported: a desktop settings draft can save over an outside edit made after the draft began, because the save takes the newer revision.
 - Reported: `playout answer` without `--revision` answers a question whose options changed since the person read it.
+- Checked 2026-12-05 by the runner: the desktop draft report does not reproduce. Run against the server's own write (test/web/settings-draft-race.test.js), an outside edit of the same setting refuses the save before it is sent, one that lands after the save's fresh read is refused by the revision the save names, and one of another setting is kept, the draft saved on top of it. No fix; the test keeps it so. The `playout answer` report reproduces: without `--revision` the command took the file's current revision.
 
 ## Desired behavior
 
 No save and no move ever writes over a newer edit, as docs/REPOSITORY-FORMAT.md section 6 says: if the revision differs, nothing is written and the newer file stays.
+
+Decided 2026-12-05 by the orchestrator for Lane (overnight run; Lane may change it): `playout answer` with an option or own words now needs `--revision` for an open decision. Without it nothing is answered; the refusal shows the decision as it is now, so a changed option is named, and the exact command with the current revision to run if that is what the person read. A decided one is still refused as answered already. STEERING.md, the playout skill and docs/ARCHITECTURE.md name the read-then-answer pair. The other way, remembering the revision the last `playout answer <dir> <ID> <D-NN>` showed on this Mac, was left out: more state, and it cannot know about a read in an editor or the phone app.
 
 ## Definition of done
 

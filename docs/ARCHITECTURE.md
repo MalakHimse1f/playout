@@ -472,13 +472,14 @@ playout report <dir> --order <id> --line <text> --happened <text> [--fix T] [--f
 playout update <dir> --order <id> --status done|question|blocked [--did T] [--checks T] [--why T] [--spec V] [--feature F] [--by B]
                                           how an order built outside Playout ended, to .playout/updates/; needs no running Playout
 playout answer <dir> <ID> <D-NN> [--repo label]                              the decision as it is now, with its revision
-playout answer <dir> <ID> <D-NN> <letter> [--note T] [--revision R] [--repo label] [--working]
-playout answer <dir> <ID> <D-NN> --own <text> [--revision R] [--repo label] [--working]
-playout answer <dir> <ID> <D-NN> --own-file <file> [--revision R] [--repo label] [--working]   the words read from a file
-                                          a person's answer to work/<ID>/decisions/<D-NN>.md, from the revision given
-                                          with --revision (refused with "This changed. Review the latest version." when
-                                          the file is no longer that revision) or else its current one, then the item's
-                                          status as the route does; needs no running Playout
+playout answer <dir> <ID> <D-NN> <letter> --revision R [--note T] [--repo label] [--working]
+playout answer <dir> <ID> <D-NN> --own <text> --revision R [--repo label] [--working]
+playout answer <dir> <ID> <D-NN> --own-file <file> --revision R [--repo label] [--working]   the words read from a file
+                                          a person's answer to work/<ID>/decisions/<D-NN>.md, from the revision the
+                                          person read (refused with "This changed. Review the latest version." when the
+                                          file is no longer that revision; without --revision, an open decision is
+                                          refused and shown as it is now), then the item's status as the route does;
+                                          needs no running Playout
 playout attempt --scaffold <dir> --sample <dir> --out <dir> --config <file>     copy, init, run --auto, build, review; writes attempt.json
 playout providers                         what is installed and signed in
 ```

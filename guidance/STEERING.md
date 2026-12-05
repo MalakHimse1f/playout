@@ -39,7 +39,7 @@ You are one stage of Playout. A program reads your output, so the output contrac
      ```
 
   2. In `BACKLOG.md`, change that item's Status cell to `Needs decision`. Leave every other cell and row as written.
-- Never answer a decision yourself. A person answers with `playout answer <dir> <ID> <D-NN> <letter>` (`--own <text>` or `--own-file <file>` for their own words), or in the phone app. That writes the answer and sets the Status back when no question is left.
+- Never answer a decision yourself. A person reads it with `playout answer <dir> <ID> <D-NN>` and answers with `playout answer <dir> <ID> <D-NN> <letter> --revision <revision shown>` (`--own <text>` or `--own-file <file>` for their own words), or in the phone app. That writes the answer and sets the Status back when no question is left.
 - If a person answered in the file itself and no decision of the item is still Open, change that one Status cell back: to `In progress` when you are working on the item, otherwise to the first status listed under "How this works".
 - When the repository has `work/check.mjs`, run `node work/check.mjs` after these edits. It must pass.
 
