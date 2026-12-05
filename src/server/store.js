@@ -455,7 +455,8 @@ export function readProject(dir) {
   recoverSettings(root);
   recoverTransactions(root);
   const settingsFile = path.join(dotDir(root), 'playout.json');
-  if (!fs.existsSync(settingsFile)) throw new Error(`${root} is not a Playout project: there is no ${settingsFile}. Run: playout init "${root}"`);
+  // What to do next depends on where it was opened, so each caller adds its own hint (`noProject`).
+  if (!fs.existsSync(settingsFile)) throw Object.assign(new Error(`${root} is not a Playout project: there is no ${settingsFile}.`), { noProject: root });
   let moveProblem = null;
   try {
     migrateProject(root);

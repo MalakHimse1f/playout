@@ -52,7 +52,7 @@ test('records are saved atomically with an appended log', (t) => {
 test('errors say what to do', (t) => {
   useHome(t);
   const dir = tempDir(t);
-  assert.throws(() => readProject(dir), /playout init/);
+  assert.throws(() => readProject(dir), (error) => /is not a Playout project/.test(error.message) && error.noProject === dir);
   addProject(dir, { name: 'P' });
   assert.throws(() => readRecord(dir, 'nope'), /no feature "nope"/);
   assert.throws(() => featureDir(dir, '../escape'), /not a feature id/);
