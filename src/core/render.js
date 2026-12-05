@@ -718,15 +718,20 @@ function studioOutput(record, project, order, { lean = false } = {}) {
 const bullets = (items) => items.map((item) => `- ${item}`);
 
 // PL-195: how parts move as the person scrolls, once per screen and part, with its trigger and its start and end
-// states. A behavior drawn in only some poses names them.
+// states. A behavior drawn in only some poses names them. A collapsing part drawn taller than its stated height
+// collapses from the height the browser layout check measured (PL-207), and the spec says that distance.
 export function behaviorLines(layout, screens = layout?.screens ?? []) {
   if (!layout) return [];
   const nameOf = (id) => layout.parts?.find((p) => p.id === id)?.name ?? ({ nav: 'Navigation bar', tabs: 'Tab bar' })[id] ?? libraryComponent(id)?.title ?? id;
+  const measured = layout.studio?.check?.drawn ?? [];
+  const drawnAt = (screen, pose, b) => measured.find((m) => m.screen === screen.id && m.target === pose.target && m.state === pose.state && m.part === b.part)?.height;
   return screens.flatMap((screen) => {
     const drawn = screen.states.filter((pose) => pose.screen);
     const said = new Map();
     for (const pose of drawn) {
-      for (const b of behaviorsOf(pose.screen)) {
+      for (const stated of behaviorsOf(pose.screen)) {
+        const tall = stated.kind === 'collapse-on-scroll' ? drawnAt(screen, pose, stated) : undefined;
+        const b = tall > stated.from ? { ...stated, drawn: tall } : stated;
         const line = behaviorSentence(b, nameOf(b.part));
         if (!said.has(line)) said.set(line, []);
         said.get(line).push(`${pose.target}/${pose.state}`);

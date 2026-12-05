@@ -51,7 +51,6 @@ Open work on the Playout web app.
 | [PL-143](work/PL-143/) | Older projects' .gitignore drops settled reports and taken updates from Git | Bug | Open |
 | [PL-144](work/PL-144/) | Updates for no feature never leave the waiting folder | Bug | Open |
 | [PL-145](work/PL-145/) | Project page shows features at Scope or Visual as still deciding | Bug | Open |
-| [PL-146](work/PL-146/) | Prototype player throws a focus error on load | Bug | Open |
 | [PL-147](work/PL-147/) | Visual sample and prototype disagree on dark and accent text | Bug | Open |
 | [PL-148](work/PL-148/) | A cloned project's commands run without asking | Bug | Open |
 | [PL-149](work/PL-149/) | Checks settings say every command is offered to agents | Bug | Open |
@@ -96,7 +95,6 @@ Open work on the Playout web app.
 | [PL-201](work/PL-201/) | Autopilot tool picks: recommendation ignores effort, web sources offered without web, saved tools reorder | Bug | Open |
 | [PL-202](work/PL-202/) | Undo for a concept change disappears with its toast | Bug | Open |
 | [PL-206](work/PL-206/) | Backlog items made from a concept can't be opened from the project's Backlog list | Bug | Open |
-| [PL-207](work/PL-207/) | Scroll behaviors ignore reduced motion and leave a hidden button clickable | Bug | Open |
 | [PL-208](work/PL-208/) | Autopilot QA: thin research, lost concepts on re-run, wrong default agent and an extra click | Bug | Open |
 | [PL-209](work/PL-209/) | A concept change killed mid-swap leaves a mixed concept, and a stray .next/ can be committed | Bug | Open |
 | [PL-210](work/PL-210/) | Concept checks miss script-set page sizes and never check the prototype; errors show local paths | Bug | Open |
@@ -104,5 +102,8 @@ Open work on the Playout web app.
 | [PL-212](work/PL-212/) | The refactor board is too busy: make it simple to read at a glance | Enhancement | Open |
 | [PL-213](work/PL-213/) | Connect Mobbin from inside Playout | Enhancement | Open |
 | [PL-214](work/PL-214/) | Refactor research picks off-topic examples and has loose ends in the Mobbin check, downloads and file names | Bug | Open |
-| [PL-215](work/PL-215/) | Research lists one competitor under two names and finds no complaints for the alias | Bug | Open |
-| [PL-216](work/PL-216/) | Ask's changes skip autopilot's stricter drawing checks | Bug | Open |
+| [PL-215](work/PL-215/) | Make a backlog sets up the project folder on the person's machine and shows where it goes | Enhancement | Open |
+| [PL-216](work/PL-216/) | One place that shows everything agents are working on | Enhancement | Open |
+| [PL-217](work/PL-217/) | Show-on-scroll parts can be tapped while nearly invisible, and scroll markers still crowd each other | Bug | Open |
+| [PL-218](work/PL-218/) | Research lists one competitor under two names and finds no complaints for the alias | Bug | Open |
+| [PL-219](work/PL-219/) | Ask's changes skip autopilot's stricter drawing checks | Bug | Open |

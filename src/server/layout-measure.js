@@ -87,7 +87,12 @@ function measure(fixtures, interactive, platformSized) {
         for (const { cell, gap } of lines.values()) if (gap > 3) add('space', cell.querySelector('[data-part]') ?? cell, gap, `${gap} ${meta.unit} empty at the end of a row`);
       }
     }
-    return [...issues.values()];
+    // PL-207: how tall each collapsing part is drawn. The still is at least its stated height and may stand taller,
+    // and it collapses from the height it is drawn at, so the spec states that one.
+    const drawn = [...frame.querySelectorAll('[data-wf-behavior="collapse-on-scroll"][data-part]')]
+      .filter((part) => !meta.over || part.closest(meta.over))
+      .map((part) => ({ ...meta, kind: 'drawn', part: part.dataset.part, amount: Math.round(part.getBoundingClientRect().height) }));
+    return [...issues.values(), ...drawn];
   });
   const report = document.createElement('pre');
   report.id = 'report';
@@ -137,8 +142,13 @@ export async function measureLayouts(record, project, layouts) {
     // One finding per part and kind, however many screens and states show that part: it is one thing to fix.
     // The screen and state shown first are where it is seen first in the layout's order.
     const find = new Map();
+    const drawn = [];
     for (const { variant: id, ...item } of results) {
       if (id !== variant) continue;
+      if (item.kind === 'drawn') {
+        drawn.push({ screen: item.screen, target: item.target, state: item.state, part: item.part, height: item.amount });
+        continue;
+      }
       const key = item.part ? `${item.part}/${item.kind}` : `${item.screen}//${item.kind}`;
       const previous = find.get(key);
       const affected = [...new Set([...(previous?.affected ?? []), `${item.target}/${item.state}`])];
@@ -147,6 +157,6 @@ export async function measureLayouts(record, project, layouts) {
       find.set(key, { ...first, amount: Math.max(item.amount, previous?.amount ?? 0), detail: item.amount > (previous?.amount ?? 0) ? item.detail : first.detail, key, affected, screens });
     }
     const findings = [...find.values()].sort((a, b) => b.amount - a.amount);
-    return { states: states.size, sizes: [...states], undrawn: [...undrawn[variant]], devices: [...measured.values()], issues: findings.filter((item) => item.kind !== 'space'), notes: findings.filter((item) => item.kind === 'space') };
+    return { states: states.size, sizes: [...states], undrawn: [...undrawn[variant]], devices: [...measured.values()], issues: findings.filter((item) => item.kind !== 'space'), notes: findings.filter((item) => item.kind === 'space'), drawn };
   });
 }

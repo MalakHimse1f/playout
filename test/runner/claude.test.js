@@ -80,7 +80,18 @@ test('claude write mode edits only under cwd and runs only the listed commands',
 
 test('claude timeout kills the whole process tree', async (t) => {
   const cwd = tempDir(t);
-  const result = await execute(claudeAdapter, { provider: 'claude', system: '', prompt: 'hang', cwd, tools: 'none', timeoutMs: 1500 }, install);
+  // The timeout fires once the agent has started its own child, never before (PL-207). On a busy machine a real
+  // 1.5 s clock could run out while the fake was still starting, before there was a tree to kill.
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.after(() => t.mock.timers.reset());
+  let treeUp;
+  const started = new Promise((resolve) => { treeUp = resolve; });
+  const onEvent = (event) => { if (event.type === 'text' && event.text === 'grandchild started') treeUp(); };
+  const running = execute(claudeAdapter, { provider: 'claude', system: '', prompt: 'hang', cwd, tools: 'none', timeoutMs: 1500, onEvent }, install);
+  await started;
+  t.mock.timers.tick(1500);
+  t.mock.timers.reset(); // real timers from here: the run drains its output and the test polls on a real clock
+  const result = await running;
   assert.equal(result.ok, false);
   assert.match(result.error, /timed out/);
   assert.equal(result.stop, 'timeout');

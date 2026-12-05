@@ -26,6 +26,8 @@ if (argv.includes('-p')) {
   if (mode === 'hang') {
     const child = spawn(process.execPath, ['-e', 'setTimeout(()=>{}, 60000)'], { stdio: 'ignore' });
     fs.writeFileSync('grandchild.pid', String(child.pid));
+    // Says so once its own child runs, so a test can time out a whole tree rather than a half-started one.
+    out({ type: 'assistant', message: { content: [{ type: 'text', text: 'grandchild started' }] } });
     setTimeout(() => {}, 60000);
   } else if (mode === 'malformed') {
     process.stdout.write('this is not json\n{"type":"resu');
