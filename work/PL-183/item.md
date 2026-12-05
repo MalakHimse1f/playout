@@ -17,6 +17,8 @@ Scenario: Turn a tool off
   Then the run does not use that tool
 ```
 
+Decided 2026-12-05 by the orchestrator for Lane (daytime run; Lane may change it): Advanced sits in the Brief's Concept settings dialog (collapsed) and saves for the whole project; Design a concept keeps the plain settings. A tool you add is on at once and offered to every step (research and drawing). Playout never runs or fetches it: the agent is told to read the skill, use the MCP server if it is connected where it runs, or fetch the URL. Tools that need a key say so; Playout holds no key, and the agent uses one only if it is set where it runs. App Store reviews apply only when the concept's devices include an iPhone or iPad (shown as "iOS only" otherwise). A tool you add whose path or command only this Mac has (or that holds a secret) is kept in local.json, the rest in playout.json. The visual-design picker is a new "Visual design" row in Agents settings (the route autopilot and Visual already use): Opus and Gemini Neon models are tagged "Recommended", and a GPT model (or Codex's own default) shows the note.
+
 The autopilot folder (shared by PL-181 to PL-187; PL-181 adds it to `docs/REPOSITORY-FORMAT.md` section 5 as canonical, except `run.json`'s `now` list which is live state):
 
 ```

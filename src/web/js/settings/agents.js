@@ -9,6 +9,7 @@ import { providerName } from '../steps/common.js';
 import { agentPicker, agentWords, harnessMark } from '../assist/agent.js';
 import { BUILD_MODES, ROUTED } from './model.js';
 import { canBrowse } from '/core/discovery.js';
+import { recommendedForVisual, VISUAL_NOTE, weakAtVisual } from '/core/autopilot.js';
 import { MAX_ROUNDS, reviewSettings } from '/core/verdicts.js';
 import { note, repaint, row, sectionBox, segmented, toggle } from './parts.js';
 
@@ -93,10 +94,13 @@ export function agentsSection(ctx) {
       inherit: isDefault ? null : { label: 'Same as every stage', hint: base.provider ? agentWords(base, ctx.providers()) : 'none set' },
       off: isReview ? { label: 'Off', hint: 'The checks still run; every scenario waits for a person to look' } : null,
       onPick: (next) => setRoute(stage.id, next),
+      recommend: stage.id === 'visual' ? recommendedForVisual : null,
     });
 
     const missing = !off && providerId && providers().length && !p?.available;
     const extra = [];
+    // PL-183: a recommendation only; any agent can still be saved.
+    if (stage.id === 'visual' && weakAtVisual(value ?? base)) extra.push(h('p.ag-note', VISUAL_NOTE));
     if (stage.id === 'decisions') {
       extra.push(h('label.ag-opt', toggle('ag-split', 'Draw wireframes in a second pass', Boolean(own?.split), (v) => draft().set(['routing', 'decisions', 'split'], v || undefined)),
         h('span', 'Draw wireframes in a second pass: one call for the decisions, then one per decision.')));

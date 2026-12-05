@@ -36,20 +36,37 @@ export function localChecks(root) {
   }
 }
 
-/** local.json's text with this Mac's folders, and (when given, null to clear) its own check commands. */
-export function localText(root, folders, checks) {
+/** This Mac's own autopilot tools (PL-183): the ones whose path or command only this Mac has, or null. */
+export function localTools(root) {
+  try {
+    const custom = JSON.parse(readText(path.join(dot(root), LOCAL)) ?? '{}')?.autopilot?.custom;
+    return Array.isArray(custom) && custom.length ? custom : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * local.json's text with this Mac's folders, and (when given, null to clear) its own check commands and its own
+ * autopilot tools.
+ */
+export function localText(root, folders, checks, tools) {
   let value = {};
   try { value = JSON.parse(readText(path.join(dot(root), LOCAL)) ?? '{}') ?? {}; } catch { /* rewritten below */ }
   if (checks !== undefined) {
     delete value.checks;
     if (checks) value.checks = checks;
   }
+  if (tools !== undefined) {
+    delete value.autopilot;
+    if (tools) value.autopilot = { custom: tools };
+  }
   return `${JSON.stringify({ ...value, v: 1, folders }, null, 2)}\n`;
 }
 
-/** Writes local.json: this Mac's folders, and (when given, null to clear) its own check commands. */
-export function writeLocalFolders(root, folders, checks) {
-  writeFileAtomic(path.join(dot(root), LOCAL), localText(root, folders, checks));
+/** Writes local.json: this Mac's folders, and (when given, null to clear) its own check commands and autopilot tools. */
+export function writeLocalFolders(root, folders, checks, tools) {
+  writeFileAtomic(path.join(dot(root), LOCAL), localText(root, folders, checks, tools));
 }
 
 // A command that holds this Mac's own things: an absolute path (a tool under /opt, a home folder, a mounted volume, a
@@ -130,7 +147,15 @@ export function splitFolders(root, settings, known = localFolders(root)) {
     .filter((where) => where && isFull(where));
   const { portable, local: localChecks } = splitChecks(root, settings?.checks, full);
   const split = splitFolderPaths(root, settings?.checks === undefined ? settings : { ...settings, checks: portable }, known);
-  return { ...split, localChecks };
+  // An autopilot tool the person added (PL-183) whose path or command only this Mac has stays in local.json too.
+  const custom = split.settings?.autopilot?.custom;
+  if (!Array.isArray(custom)) return { ...split, localChecks, localTools: null };
+  const mine = machinePath(root, full);
+  const here = custom.filter((tool) => mine(tool?.source));
+  if (!here.length) return { ...split, localChecks, localTools: null };
+  const autopilot = { ...split.settings.autopilot, custom: custom.filter((tool) => !here.includes(tool)) };
+  if (!autopilot.custom.length) delete autopilot.custom;
+  return { ...split, settings: { ...split.settings, autopilot }, localChecks, localTools: here };
 }
 
 function splitFolderPaths(root, settings, known) {
@@ -161,6 +186,12 @@ function splitFolderPaths(root, settings, known) {
 
 /** Settings as Playout works with them: a folder whose path only this Mac knows gets it back from local.json. */
 export function joinFolders(root, settings) {
+  const tools = localTools(root);
+  return joinFolderPaths(root, tools && settings && typeof settings === 'object'
+    ? { ...settings, autopilot: { ...settings.autopilot, custom: [...(settings.autopilot?.custom ?? []), ...tools] } } : settings);
+}
+
+function joinFolderPaths(root, settings) {
   const checks = localChecks(root);
   const joined = checks && settings && typeof settings === 'object' ? {
     ...settings,
