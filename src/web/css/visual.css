@@ -1,0 +1,44 @@
+/* Visual direction: options with device samples, one option's tokens, and the review. Black, white and gray around
+   the samples; only the samples carry a direction's colors. */
+
+.vs { gap: 30px; }
+.vs header .doc-l { max-width: 64ch; }
+.vs-back { align-self: flex-start; }
+.vs-skills { margin-top: 8px; font-size: var(--fs-s); color: var(--t2); }
+.vs h3 { margin: 18px 0 8px; font-size: var(--fs-s); font-weight: 600; }
+
+.vs-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: var(--s4); }
+.vs-card { display: flex; flex-direction: column; gap: var(--s3); padding: var(--s4); border: 1px solid var(--bd); border-radius: var(--r-l); background: var(--paper); text-align: left; cursor: pointer; transition: border-color .15s, box-shadow .2s; }
+.vs-card:hover { border-color: var(--ink); box-shadow: var(--sh-card); }
+.vs-card:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.vs-card-h { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); font-size: var(--fs-l); }
+.vs-card p { font-size: var(--fs-s); color: var(--t2); line-height: 1.45; }
+.vs-v[data-v="accepted"] { background: var(--ink); color: var(--paper); }
+.vs-v[data-v="rejected"] { text-decoration: line-through; color: var(--t3); }
+
+.vs-devs { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s4); }
+.vs-devs.big { margin-top: 10px; gap: var(--s5); }
+.vs-dev { display: flex; flex-direction: column; align-items: center; gap: 6px; margin: 0; min-width: 0; }
+.vs-dev figcaption { font-size: var(--fs-xs); color: var(--t2); }
+.vs-frame { position: relative; flex: none; max-width: 100%; }
+
+.vs-tokens > p { font-size: var(--fs-s); color: var(--t2); margin-top: 4px; }
+.vs-type { width: 100%; border-collapse: collapse; font-size: var(--fs-s); }
+.vs-type th, .vs-type td { padding: 6px 8px; border-bottom: 1px solid var(--hair); text-align: left; overflow-wrap: anywhere; }
+.vs-type th { font-weight: 500; color: var(--t2); }
+.vs-row { display: flex; flex-wrap: wrap; gap: var(--s3) var(--s4); font-size: var(--fs-s); }
+.vs-row > span { display: inline-flex; align-items: center; gap: 8px; }
+.vs-space i { display: block; height: 10px; background: var(--ink); border-radius: 2px; }
+.vs-radius i { display: block; width: 28px; height: 28px; border: 1.5px solid var(--ink); }
+.vs-color i { display: block; width: 28px; height: 28px; border-radius: var(--r-s); border: 1px solid var(--hair); }
+.vs-color > span { display: flex; flex-direction: column; }
+.vs-color small { font-size: var(--fs-2xs); color: var(--t2); }
+.vs-shadow i { display: block; width: 40px; height: 28px; border-radius: var(--r-s); background: #fff; }
+
+.vs-review .acts { display: flex; gap: var(--s2); margin-top: 10px; }
+.vs-review .btn[aria-pressed="true"] { border-color: var(--ink); }
+
+.vs-skill-list { display: flex; flex-direction: column; gap: 8px; padding: 0 4px; font-size: var(--fs-s); }
+.vs-skill-list small { display: block; color: var(--t2); line-height: 1.4; }
+.vs-side { display: contents; }
+.oti .vs-v { margin-left: auto; display: inline-flex; -webkit-line-clamp: unset; }

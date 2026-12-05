@@ -181,7 +181,26 @@ export const STAGES = {
     'existing_screens?': [{ 'id?': 'id', name: 'string', layout: 'string', footing: FOOTING, 'ref?': 'string', 'poses?': ['string'], 'shell?': ['enum', ...EXISTING_SHELLS] }],
     'supports?': { 'text_size?': InfoLine, 'rtl?': InfoLine, 'longest_language?': InfoLine },
     'fixed?': { 'brand?': InfoLine, 'design_system?': InfoLine, 'accessibility?': InfoLine },
+    'visual?': ['enum', 'established', 'early'],   // whether the app has a visual language a spec can follow
     risk_areas: ['string'],
+    notes: ['string'],
+  },
+
+  // A few visual directions for a new or early app, each from named design approaches, with tokens for every target.
+  // Sizes are points: pt on Apple platforms, dp on Android, CSS px on the web.
+  visual: {
+    skills: [{ id: 'id', name: 'string', why: 'string' }],
+    options: [{
+      id: 'id', name: 'string', summary: 'string', skills: ['id'],
+      sample: { title: 'string', items: ['string'], action: 'string' },
+      tokens: {
+        type: [{ role: 'id', size: 'number', weight: 'number', line: 'number', font: [{ target: 'string', family: 'string' }] }],
+        spacing: [{ name: 'id', value: 'number' }],
+        radius: [{ name: 'id', value: 'number' }],
+        color: [{ name: 'id', value: 'string' }],
+        shadow: [{ name: 'id', x: 'number', y: 'number', blur: 'number', color: 'string', opacity: 'number' }],
+      },
+    }],
     notes: ['string'],
   },
 

@@ -15,7 +15,7 @@ import { describeEdit } from './layout-studio.js';
 import { blockers, schedule } from './plan.js';
 import {
   aboutWords, actor, allDecisions, allFacts, assumptions, commentSubjects, conceptLayoutCurrent, conventionLines, effects, exceptionFor, footingLine, layoutMatchesChoices,
-  measure, orderComments, planOrders, readyCheck, scenarios, settingsForSlice, shippedLayout, slicePath, sourceWords, specVersion, standsOn, targetStates, templateMissing, totals, wirePartIds,
+  approvedVisual, measure, orderComments, planOrders, readyCheck, scenarios, settingsForSlice, shippedLayout, slicePath, sourceWords, specVersion, standsOn, targetStates, templateMissing, totals, wirePartIds,
 } from './record.js';
 import { deviceName, excludedTargets, featureTargets } from './targets.js';
 import { formatMinutes, formatMinutesRange, formatOptionSize, formatTokenRange, isAgentTime } from './sizing.js';
@@ -561,6 +561,7 @@ function conceptSpec(record, context, project) {
     '## Scenarios', '', ...[...context.scenarios, ...context.byConvention].flatMap(scenario),
     ...section('Screens', current ? bullets(context.screens.map(({ name, route, states }) => `${name} (${route}) · ${states}`))
       : record.stage.layout ? ['The saved layout is from an earlier revision.'] : []),
+    ...visualSection(record),
     ...section('Notes', bullets(notesOf(record).map((note) => noteLine(record, note)))),
     ...section('Open decisions', bullets(context.open.map(({ title, choices }) => `${title} · ${choices}`))),
     ...section('Assumptions to validate', bullets([...new Set(assumptions(record).map(({ text }) => oneLine(text)))])),
@@ -568,6 +569,29 @@ function conceptSpec(record, context, project) {
   ];
   return tidy(lines.join('\n'));
 }
+
+/** The accepted visual direction's tokens, for every target, as the build agent follows them. Empty until one is accepted. */
+export function visualLines(record) {
+  const option = approvedVisual(record);
+  if (!option) return [];
+  const skills = record.visual.skills.filter((x) => option.skills.includes(x.id)).map((x) => x.name);
+  const { type, spacing, radius, color, shadow } = option.tokens;
+  const pairs = (list) => list.map((x) => `${x.name} ${x.value}`).join(', ');
+  return [
+    `Accepted direction: ${option.name}. ${oneLine(option.summary)} Drawn from ${skills.join(', ')}.`,
+    'Sizes are in points: pt on Apple platforms, dp on Android, CSS px on the web. Build with these tokens. The wireframes stay plain.',
+    '',
+    ...bullets([
+      ...type.map((t) => `Type ${t.role}: ${t.size} pt, weight ${t.weight}, line ${t.line}. ${t.font.map((f) => `${deviceName(f.target)}: ${f.family}`).join('. ')}.`),
+      `Spacing: ${pairs(spacing)}`,
+      `Radius: ${pairs(radius)}`,
+      `Color: ${pairs(color)}`,
+      ...shadow.map((x) => `Shadow ${x.name}: x ${x.x}, y ${x.y}, blur ${x.blur}, ${x.color} at ${x.opacity} opacity`),
+    ]),
+  ];
+}
+
+const visualSection = (record) => section('Visual direction', visualLines(record));
 
 function existingScreenEvidence(record, screens, { showGaps = false } = {}) {
   const ground = record.stage.ground;
@@ -612,7 +636,7 @@ export function renderSpec(record, project = {}, opts = {}) {
     .filter(Boolean);
   const template = templateOf(project);
   const body = fill(template, context);
-  return print(tidy([context.footing, kitLine(record), body, ...guarantees(template, body, context), ...extraBlocks, existingScreenEvidence(record, shippedLayout(record, project)?.screens, { showGaps: true }).join('\n'), studioOutput(record, project).join('\n'), researchSources(record).join('\n'), changesBlock(record)].filter(Boolean).join('\n\n')));
+  return print(tidy([context.footing, kitLine(record), body, ...guarantees(template, body, context), visualSection(record).join('\n'), ...extraBlocks, existingScreenEvidence(record, shippedLayout(record, project)?.screens, { showGaps: true }).join('\n'), studioOutput(record, project).join('\n'), researchSources(record).join('\n'), changesBlock(record)].filter(Boolean).join('\n\n')));
 }
 
 // Every correction since the slice was planned, newest first: the two versions, what changed, why and who asked.
@@ -1043,6 +1067,7 @@ export function renderBrief(record, project = {}, opts = {}) {
       ...c.parts.map((p) => `\`${p.id}\` ${p.name}${p.builtWith ? ` (${p.builtWith})` : ''} (${p.footing})`),
     ])),
     ...studioOutput(record, project),
+    ...visualSection(record),
     ...section('Conventions to follow', bullets(c.settled.map((s) => s.text))),
     ...section('Out of scope. Do not build.', bullets(c.outOfScope.map((o) => `${o.name} (${o.why})`))),
     ...section('Not decided. Ask before building.', bullets(c.open.map((o) => o.title))),

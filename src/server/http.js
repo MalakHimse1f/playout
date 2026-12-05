@@ -39,6 +39,7 @@ import { MAX_ROUNDS, outsideDoneSince, reviewSettings } from '../core/verdicts.j
 import { registerUpdateHook, unregisterUpdateHook } from './updates.js';
 import { allowanceChanged, allowanceProblem as allowanceBasisProblem, commitSettings, inverseSettings, prepareSettingsWrite, readSettingsHistory, safeEvidence, settingsRevision } from './settings-log.js';
 import { HttpError, assertSafeReadQuery, createSessions, isLocalHost, isLoopback, may, requireOwner, requireSeat, sameKey } from './session.js';
+import { proposeVisual } from './visual.js';
 import { RECORD_STAGES, actor, askForShape, emit, lookupFor, openContext, recordRun, routeFor, runStage, summary, update, useCore, withoutEdits } from './stage.js';
 import { NO_BASE_MESSAGE, STALE_MESSAGE, StoreError, addProject, assertBase, commitTransaction, featureDir, fileRevision, findRequestReceipt, hashRequestPayload, isValidRequestId, listFeatures, listProjects, listTemplates, localFeatureDir, projectId, readProject, readRecord, recordRevision, readText, savedRevision, resolveSafePath, saveRecord, saveRequestReceipt, slugify, templateFile } from './store.js';
 
@@ -579,6 +580,8 @@ const OPERATIONS = {
   // After the sign-off: what waited in slice 2 becomes the slice, and the date to ask whether the slice worked.
   startNextRound: { args: [], run: (r, _, who) => R.startNextRound(r, who) },
   setFollowUp: { args: ['string'], run: (r, [date], who) => R.setFollowUp(r, date, who) },
+  // [direction, 'accepted' | 'rejected' | 'clear']: a person's verdict on a proposed visual direction.
+  reviewVisual: { args: ['string', 'string'], lead: 'product', run: (r, [option, verdict], who) => R.reviewVisual(r, option, verdict, who) },
 };
 
 function operationArgs(ops, name, given = []) {
@@ -1669,6 +1672,14 @@ function createApp({ share, deps }) {
       return featureJob(request, 'deeper', 'deeper', (ctx) => estimateDeeper(ctx, agents), { stage: 'deeper', agents });
     },
 
+    /** Visual directions for a new or early app, from one to three named design approaches. */
+    visual(request) {
+      const { record } = about(request);
+      if (!R.visualEligible(record)) throw conflict('This app already has a visual direction to follow.');
+      if (record.handoff) throw conflict('This slice is handed off, so its visual direction is frozen.');
+      return featureJob(request, 'visual', 'visual', (ctx) => proposeVisual(ctx), { stage: 'visual' });
+    },
+
     run(request) {
       const { project, record } = about(request);
       const { stage, from, to, auto } = request.body;
@@ -1911,6 +1922,7 @@ function createApp({ share, deps }) {
     ['POST', `${feature}/draft`, 'draft', 'draft'],
     ['POST', `${feature}/estimate`, 'estimate', 'estimate'],
     ['POST', `${feature}/deeper`, 'run', 'deeper'],
+    ['POST', `${feature}/visual`, 'run', 'visual'],
     ['POST', `${feature}/build`, 'build', 'build'],
     ['GET', `${feature}/build/repo`, 'read', 'buildRepo'],
     ['POST', `${feature}/review`, 'review', 'review'],

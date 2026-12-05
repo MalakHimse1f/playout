@@ -20,6 +20,8 @@ Scenario: Review the options
 
 Visual direction is a multi-step review with its own device samples and token preview. Playout puts approved tokens in the build agent’s spec and keeps Layout wireframes plain and unstyled.
 
+Decided 2026-12-05 by the orchestrator for Lane (overnight run; Lane may change it): Visual is its own step, placed before Layout (before Spec when Layout is skipped). It shows for concept features and for features whose ground agent judged the app `early` (a new `ground.visual` field); an older ground with no judgment gets no step. A person starts it with one button; it does not run inside the automatic pipeline. The agent returns one to three named approaches, two to four directions, and one token set per direction in points (pt, dp, CSS px) with a font family per target. One direction is accepted at a time; accepting another leaves the first unreviewed. The samples draw a small sample screen from the brief in each target's device frame, not the Layout screens. The concept decisions prompt no longer asks for a visual direction decision.
+
 ## Definition of done
 
 ```gherkin

@@ -948,8 +948,46 @@ function deeper(report, out) {
   });
 }
 
-const CHECKS = { ground, research, facts, decisions, layout, plan, build, review, ask, draft, setup, estimate, deeper };
-const WRITTEN = ['ground', 'research', 'facts', 'decisions', 'layout', 'plan', 'ask', 'draft', 'estimate', 'deeper'];
+/** The color and type names every direction has, so its samples and the build agent can rely on them. */
+export const VISUAL_COLORS = ['background', 'surface', 'text', 'accent'];
+export const VISUAL_ROLES = ['title', 'body'];
+
+// Visual directions: one to three named approaches, two to four options, tokens complete for every target it ships to.
+function visual(report, out, { project, record }) {
+  if (out.skills.length < 1 || out.skills.length > 3) report('skills', 'name one to three design approaches you drew on');
+  if (out.options.length < 2 || out.options.length > 4) report('options', 'offer two to four directions');
+  uniqueIds(report, out.skills, 'skills');
+  uniqueIds(report, out.options, 'options');
+  const skills = new Set(out.skills.map((s) => s.id));
+  const targets = project?.targets ? featureTargetIds(record, project, effects) : null;
+  out.options.forEach((o, i) => {
+    const at = (key) => `options[${i}].${key}`;
+    checkLength(report, o.summary, 40, at('summary'));
+    if (!o.skills.length || o.skills.some((id) => !skills.has(id))) report(at('skills'), `name the approaches it draws on, from: ${list([...skills])}`);
+    if (!o.sample.items.length) report(at('sample.items'), 'give one to four sample lines from the brief');
+    const { type, spacing, radius, color, shadow } = o.tokens;
+    for (const role of VISUAL_ROLES) if (!type.some((t) => t.role === role)) report(at('tokens.type'), `add the "${role}" role`);
+    for (const name of VISUAL_COLORS) if (!color.some((c) => c.name === name)) report(at('tokens.color'), `add the "${name}" color`);
+    if (!spacing.length) report(at('tokens.spacing'), 'add at least one spacing step');
+    if (!radius.length) report(at('tokens.radius'), 'add at least one corner radius');
+    if (!shadow.length) report(at('tokens.shadow'), 'add at least one shadow');
+    type.forEach((t, k) => {
+      if (!(t.weight >= 100 && t.weight <= 900 && t.weight % 100 === 0)) report(at(`tokens.type[${k}].weight`), 'use a weight from 100 to 900 in steps of 100');
+      if (!(t.size > 0) || !(t.line >= t.size)) report(at(`tokens.type[${k}]`), 'give a size above 0 and a line height no smaller than it');
+      if (targets && t.font.map((f) => f.target).join() !== targets.join()) report(at(`tokens.type[${k}].font`), `give one font family per target, in this order: ${list(targets)}`);
+      t.font.forEach((f, j) => { if (!f.family.trim()) report(at(`tokens.type[${k}].font[${j}].family`), 'name the font family'); });
+    });
+    [...color, ...shadow].forEach((c) => {
+      const value = c.value ?? c.color;
+      if (!/^#[\da-f]{6}$/i.test(value)) report(at(`tokens.${c.value === undefined ? 'shadow' : 'color'}`), `"${c.name}": use a six-digit hex color`);
+    });
+    shadow.forEach((s, k) => { if (!(s.opacity >= 0 && s.opacity <= 1)) report(at(`tokens.shadow[${k}].opacity`), 'use an opacity from 0 to 1'); });
+    [...spacing, ...radius].forEach((x) => { if (!(x.value >= 0)) report(at('tokens'), `"${x.name}": use a value of 0 or more`); });
+  });
+}
+
+const CHECKS = { ground, research, facts, decisions, layout, plan, build, review, ask, draft, setup, estimate, deeper, visual };
+const WRITTEN = ['ground', 'research', 'facts', 'decisions', 'layout', 'plan', 'ask', 'draft', 'estimate', 'deeper', 'visual'];
 
 /**
  * Everything wrong with a stage output beyond its shape. An output of the wrong shape returns the

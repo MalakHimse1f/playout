@@ -6,11 +6,12 @@ import research from './research.js';
 import decide from './decide.js';
 import scope from './scope.js';
 import layout from './layout.js';
+import visual from './visual.js';
 import spec from './spec.js';
 import backlog from './backlog.js';
 import { placeholder } from './placeholder.js';
 
-const MODULES = { brief, research, decide, scope, layout, spec, backlog };
+const MODULES = { brief, research, decide, scope, visual, layout, spec, backlog };
 
 const capital = (id) => id.charAt(0).toUpperCase() + id.slice(1).replace(/-/g, ' ');
 
