@@ -82,6 +82,8 @@
 /* the devices on show, each with its pose: they stay at the top while the pages scroll under them */
 .ly-cols { position: sticky; top: 0; z-index: 4; display: grid; grid-template-columns: var(--ly-cols); justify-content: center; align-items: start; column-gap: var(--ly-gap); padding: 8px var(--ly-pad) 8px; background: color-mix(in srgb, var(--bg) 86%, transparent); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-bottom: 1px solid var(--hair); }
 .ly-col { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; text-align: center; line-height: 1.35; container-type: inline-size; }
+/* a column wider than the view keeps its device name, pose and Play in the view, so they never need a pan to the column's middle */
+.ly-col > * { position: sticky; left: 8px; right: 8px; }
 .ly-col > b { font-size: 12px; font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* in a narrow column Play drops below the pose, so the pose keeps room for its name */
 .ly-colc { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px; width: min(100%, 320px); min-width: 0; }
@@ -104,7 +106,8 @@
 .ly-row + .ly-row { border-top: 1px solid var(--bd); }
 .ly-row.wait > * { opacity: 0; }
 /* a page's heading: its name on one line, its states always on the line under it, so a state never moves the name */
-.ly-rh { position: sticky; left: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; width: max-content; max-width: 100cqw; padding: 0 var(--ly-pad); margin-bottom: 12px; box-sizing: border-box; }
+/* it stays under the device heads while its frames scroll by, so a state picker in view always shows its page's name */
+.ly-rh { position: sticky; left: 0; top: var(--ly-heads, 0px); z-index: 3; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; width: max-content; max-width: 100cqw; padding: 6px var(--ly-pad); margin: -6px 0 6px; box-sizing: border-box; border-radius: 0 0 var(--r-l) 0; background: color-mix(in srgb, var(--bg) 86%, transparent); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
 .ly-rt { display: flex; align-items: baseline; gap: 12px; min-width: 0; max-width: 100%; }
 .ly-rt .ly-pnum { align-self: center; }
 .ly-rn:focus { outline: none; }
@@ -155,7 +158,7 @@
   .ly-col { gap: 2px; }
   .ly-colc { flex-wrap: nowrap; }
   .ly-row { padding: 12px 0 10px; }
-  .ly-rh { margin-bottom: 8px; }
+  .ly-rh { margin-bottom: 2px; }
 }
 /* stacked on a phone, the drawing gets the larger share; the pane under it scrolls */
 @container app (max-width: 760px) {

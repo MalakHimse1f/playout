@@ -738,15 +738,19 @@ export function createCanvas({ ctx, prefs, tools = [], onSelect, onPart, onHover
     placeRings();
   }
 
-  /** Scrolls a frame into view below the device heads, with its page's heading above it whenever the heading and the top half of the view are enough. */
+  /** Scrolls a frame into view below the device heads and its page's heading, which sticks under them; the heading sits
+   * in its own place above the frame whenever the heading and the top half of the view are enough. */
   function bring(c) {
-    const head = c.closest('.ly-row')?.querySelector('.ly-rh');
+    const row = c.closest('.ly-row');
+    const head = row?.querySelector('.ly-rh');
     const view = scroll.getBoundingClientRect();
     const box = c.getBoundingClientRect();
     const top = view.top + heads.offsetHeight + 8;
-    const from = head ? Math.min(head.getBoundingClientRect().top, box.top) : box.top;
+    const below = top + (head?.offsetHeight ?? 0); // a stuck heading covers this much of the view
+    // where the heading sits unstuck: the top of its row, past the row's padding
+    const from = head ? Math.min(row.getBoundingClientRect().top + parseFloat(getComputedStyle(row).paddingTop), box.top) : box.top;
     let dy = 0;
-    if (from < top || box.bottom > view.bottom - 8) dy = box.top - from <= (view.bottom - top) / 2 ? from - top : box.top - top;
+    if (box.top < below || box.bottom > view.bottom - 8) dy = box.top - from <= (view.bottom - top) / 2 ? from - top : box.top - below;
     let dx = 0;
     if (box.left < view.left + 8) dx = box.left - view.left - 8;
     else if (box.right > view.right - 8) dx = Math.min(box.right - view.right + 8, box.left - view.left - 8);
@@ -894,6 +898,9 @@ export function createCanvas({ ctx, prefs, tools = [], onSelect, onPart, onHover
 
   const ro = new ResizeObserver(() => refit());
   ro.observe(scroll);
+  // a page's heading sticks just under the device heads, however tall they grow
+  const headsRo = new ResizeObserver(() => sheet.style.setProperty('--ly-heads', `${heads.offsetHeight}px`));
+  headsRo.observe(heads);
 
   return {
     el,
@@ -929,6 +936,7 @@ export function createCanvas({ ctx, prefs, tools = [], onSelect, onPart, onHover
     destroy() {
       player.stop();
       ro.disconnect();
+      headsRo.disconnect();
       seen.disconnect();
       clearTimeout(settling);
       offs.forEach((off) => off());
