@@ -97,3 +97,8 @@ Open work on the Playout web app.
 | [PL-192](work/PL-192/) | Browser tests can't click inside zoomed concept screens | Bug | Open |
 | [PL-193](work/PL-193/) | Autopilot research shows one coarse line instead of what it is reading | Bug | Open |
 | [PL-194](work/PL-194/) | Autopilot mode still shows the guided run's agents and an open Brief | Bug | Open |
+| [PL-195](work/PL-195/) | Layouts can show scroll and motion behavior: collapsing heroes, hide-on-scroll bars, floating buttons, parallax | Enhancement | Open |
+| [PL-196](work/PL-196/) | Refactor UI/UX: research how others do a feature and where ours breaks convention | Enhancement | Open |
+| [PL-197](work/PL-197/) | The refactor board: a whiteboard of how other apps do it, compared with yours | Enhancement | Open |
+| [PL-198](work/PL-198/) | The refactored version on the board, explained with arrows and stickies, changeable from Ask | Enhancement | Open |
+| [PL-199](work/PL-199/) | Turn an accepted refactor into backlog items | Enhancement | Open |
