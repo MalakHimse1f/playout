@@ -38,7 +38,7 @@ import { runChecks } from './review.js';
 import { MAX_ROUNDS, outsideDoneSince, reviewSettings } from '../core/verdicts.js';
 import { registerUpdateHook, unregisterUpdateHook } from './updates.js';
 import { allowanceChanged, allowanceProblem as allowanceBasisProblem, commitSettings, inverseSettings, prepareSettingsWrite, readSettingsHistory, safeEvidence, settingsRevision } from './settings-log.js';
-import { HttpError, assertSafeReadQuery, createSessions, isLocalHost, isLoopback, may, requireOwner, requireSeat } from './session.js';
+import { HttpError, assertSafeReadQuery, createSessions, isLocalHost, isLoopback, may, requireOwner, requireSeat, sameKey } from './session.js';
 import { RECORD_STAGES, actor, askForShape, emit, lookupFor, openContext, recordRun, routeFor, runStage, summary, update, useCore, withoutEdits } from './stage.js';
 import { NO_BASE_MESSAGE, STALE_MESSAGE, StoreError, addProject, assertBase, commitTransaction, featureDir, fileRevision, findRequestReceipt, hashRequestPayload, isValidRequestId, listFeatures, listProjects, listTemplates, localFeatureDir, projectId, readProject, readRecord, recordRevision, readText, savedRevision, resolveSafePath, saveRecord, saveRequestReceipt, slugify, templateFile } from './store.js';
 
@@ -1807,6 +1807,8 @@ function createApp({ share, deps }) {
   };
 
   const packageHelpers = {
+    /** Whether `given` is the access key sharing made. With sharing off there is none, so nothing matches. */
+    accessKey: (given) => sessions.on && sameKey(sessions.key, given),
     projectDirOf,
     projectOf,
     featureOf,
@@ -1941,7 +1943,7 @@ function createApp({ share, deps }) {
 
     if (found.readProjection) assertSafeReadQuery(query);
     const body = writes ? await readBody(req) : undefined;
-    const reqCtx = { req, res, person, query, body, params: found.params, rest: found.rest, root: found.root };
+    const reqCtx = { req, res, person, address, query, body, params: found.params, rest: found.rest, root: found.root };
     const result = typeof found.handler === 'function'
       ? await found.handler(reqCtx, packageHelpers)
       : await handlers[found.handler](reqCtx);
@@ -1969,7 +1971,7 @@ function createApp({ share, deps }) {
     async close() {
       for (const timer of outsideWaits.values()) clearTimeout(timer);
       unregisterUpdateHook('after-build');
-      for (const pkg of packages) pkg.stopMonitors?.(packageHelpers);
+      await Promise.all(packages.map((pkg) => pkg.stopMonitors?.(packageHelpers))); // a build puts its item back first
       await jobs.close();
       hub.close();
     },

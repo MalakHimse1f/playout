@@ -54,6 +54,7 @@ export const PERMISSIONS = {
   'playbook.import': 'owner',
   'kit.write': 'owner',
   'template.read': 'owner',
+  'backlog.build': 'anyone', // builds from the phone: the handler checks the access key on each request and records each refusal
 };
 
 const RANK = { anyone: 0, key: 1, visitor: 2, owner: 3 };

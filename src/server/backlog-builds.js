@@ -1,0 +1,306 @@
+// Builds of backlog items asked for from the phone (PL-054). The phone names a ready item; the Mac starts an agent
+// in that item's registered repository, on a new branch in its own Git work tree, and reports each agent's last
+// activity until the run ends. Nothing is merged or pushed: the branch is left for a person (PL-047 is undecided).
+//
+// Every request carries the access key that sharing made (session.js). The route is open to anyone so that a
+// refusal reaches this handler and is written down: the time, the reason and the asking device, never the key.
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+
+import { missingForm, openDecisions, parseBacklog, statusRole } from '../core/backlog.js';
+import { stageRoute } from '../core/discovery.js';
+import { backlogFolder, readItem, setStatus } from './repository.js';
+import { listProjects, playoutHome, projectId, readProject, readText } from './store.js';
+
+const ITEM_ID = /^[A-Z][A-Z0-9]*-\d+$/;
+// ponytail: one fixed limit for the whole Mac; make it a setting when someone needs more than two at once.
+export const MAX_RUNNING = 2;
+const AGENT_TIMEOUT_MS = 60 * 60_000;
+const ACTIVITY_CHARS = 300;
+const PATH_FIELDS = ['path', 'dir', 'cwd', 'folder', 'directory', 'root'];
+
+const buildsHome = () => path.join(playoutHome(), 'builds');
+/** Where refusals are kept, one JSON line each. Local to this Mac, like every runtime log. */
+export const refusalsFile = () => path.join(buildsHome(), 'refusals.jsonl');
+
+class Refused extends Error {
+  constructor(status, reason, message) {
+    super(message);
+    this.status = status;
+    this.reason = reason;
+  }
+}
+const refuse = (status, reason, message) => { throw new Refused(status, reason, message); };
+
+const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+const now = () => new Date().toISOString();
+const real = (dir) => { try { return fs.realpathSync.native(dir); } catch { return path.resolve(dir); } };
+const inside = (child, parent) => { const rel = path.relative(parent, child); return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel)); };
+
+/** The asking device as the request names it: its address and the name it gives in `x-playout-device`. */
+function deviceOf(req) {
+  const raw = req.req.headers['x-playout-device'];
+  const name = typeof raw === 'string' && raw.trim() && raw.length <= 60 && !/\p{Cc}/u.test(raw) ? raw.trim() : null;
+  return { address: req.address ?? null, name };
+}
+
+const keyOf = (req) => {
+  const header = req.req.headers['x-playout-key'];
+  return typeof header === 'string' && header ? header : req.query?.get('key') ?? undefined;
+};
+
+function record(req, refusal, about = {}) {
+  const line = { at: now(), reason: refusal.reason, message: refusal.message, device: deviceOf(req), method: req.req.method, route: req.req.url.split('?')[0], ...about };
+  try {
+    fs.mkdirSync(buildsHome(), { recursive: true });
+    fs.appendFileSync(refusalsFile(), `${JSON.stringify(line)}\n`);
+  } catch {
+    // the refusal still stands when the record cannot be written
+  }
+}
+
+export function readRefusals() {
+  return (readText(refusalsFile()) ?? '').split('\n').filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
+}
+
+/** What the phone sees of a run. No machine path is in it. */
+const view = (run) => ({
+  id: run.id, project: run.project, repo: run.repo, item: run.item, title: run.title,
+  state: run.state, ...(run.stopping && run.state === 'running' ? { stopping: true } : {}),
+  branch: run.branch, started: run.started, ...(run.ended ? { ended: run.ended } : {}),
+  status: run.status, ...(run.note ? { note: run.note } : {}),
+  requestedBy: run.device,
+  agents: run.agents.map(({ name, provider, model, state, last, at }) => ({ name, provider, ...(model ? { model } : {}), state, lastActivity: last, at })),
+});
+
+const SYSTEM = [
+  'You build one backlog item in this Git repository, on the branch that is checked out.',
+  "Follow the repository's own rules in CLAUDE.md or AGENTS.md first.",
+  'Commit your work on this branch with git. Do not switch branches, merge, rebase or push.',
+].join('\n');
+
+function promptFor(item, branch) {
+  return [
+    `Build ${item.id}: ${item.title}.`,
+    `You are on branch ${branch}. Commit what you change. The item is done when its definition of done holds.`,
+    '',
+    `## work/${item.id}/item.md`,
+    item.item?.text ?? '',
+  ].join('\n');
+}
+
+/**
+ * The package: start, follow and stop builds of backlog items. `limit` is how many may run at once on this Mac.
+ * `deps.runAgent` (the server's) replaces the runner, as in every other stage.
+ */
+export function createBacklogBuildsPackage({ limit = MAX_RUNNING } = {}) {
+  const runs = new Map(); // run id → run
+  const running = () => [...runs.values()].filter((r) => r.state === 'running');
+  let counter = 0;
+
+  /** Checks the key, then runs `act`; a refusal is recorded and answered with its reason. */
+  async function guarded(req, h, act, about = () => ({})) {
+    try {
+      if (!h.accessKey(keyOf(req))) refuse(401, 'no-key', 'This needs the access key that sharing shows on the Mac. Send it as x-playout-key.');
+      return await act();
+    } catch (error) {
+      if (!(error instanceof Refused)) throw error;
+      record(req, error, about());
+      throw new h.HttpError(error.status, error.message, { reason: error.reason });
+    }
+  }
+
+  function confirmed(req) {
+    if (req.body?.confirm !== true) refuse(400, 'no-confirmation', 'Confirm it: send "confirm": true.');
+  }
+
+  /** The registered project and the folder whose backlog holds the item, or a refusal. */
+  function placeOf(p, repo) {
+    const found = listProjects().find((x) => projectId(x.dir) === p);
+    if (!found) refuse(404, 'unregistered', `There is no registered project "${p}".`);
+    const project = readProject(found.dir);
+    let folder;
+    try { folder = backlogFolder(project, repo); } catch { refuse(404, 'unregistered', `Project "${p}" has no registered folder labeled "${repo}".`); }
+    return { project, folder };
+  }
+
+  function checkPaths(body, folder) {
+    for (const field of PATH_FIELDS) {
+      if (body?.[field] === undefined) continue;
+      const value = body[field];
+      if (typeof value !== 'string' || !path.isAbsolute(value) || !inside(real(path.resolve(value)), real(folder.dir))) {
+        refuse(403, 'outside', `"${field}" names a place outside the registered repository. Builds run only in ${folder.label}.`);
+      }
+    }
+  }
+
+  /** The item as it must be to build: waiting, answered, with a definition of done. */
+  function readyItem(project, folder, id) {
+    if (!ITEM_ID.test(id)) refuse(400, 'not-ready', `"${id}" is not an item ID.`);
+    let item;
+    try { item = readItem(project.dir, folder.label, id); } catch (error) { refuse(404, 'not-ready', error.message); }
+    const { vocabulary } = parseBacklog(readText(path.join(folder.dir, 'BACKLOG.md')) ?? '');
+    const role = statusRole(vocabulary, item.status);
+    if (role === 'needs-decision' || openDecisions(item.decisions).length || item.questions.length) {
+      refuse(409, 'not-ready', `${id} has an open decision. Answer it before building.`);
+    }
+    const broken = item.decisions.find((d) => d.outcome === 'invalid');
+    if (broken) refuse(409, 'not-ready', `${id} has a decision file that cannot be read: ${broken.name}. Fix it before building.`);
+    if (role !== 'waiting') refuse(409, 'not-ready', `${id} is ${item.status}. Only an item that is ${vocabulary.waiting} can be built.`);
+    const files = fs.readdirSync(path.join(folder.dir, 'work', id), { withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name);
+    const lacks = missingForm(item.type, item.item?.text, files);
+    if (!/^## Definition of done\n+\S/m.test((item.item?.text ?? '').replace(/\r\n/g, '\n')) && !lacks.includes('## Definition of done')) lacks.push('## Definition of done');
+    if (lacks.length) refuse(409, 'not-ready', `${id} is not ready to build. Missing: ${lacks.join(', ')}.`);
+    return { item, vocabulary };
+  }
+
+  /** Sets the item's status from what this run last wrote. A refused write is kept as part of the note. */
+  function moveTo(run, to) {
+    try {
+      setStatus(run.projectDir, run.repo, run.item, run.status, to);
+      run.status = to;
+      return null;
+    } catch (error) {
+      return `The status stays ${run.status}: ${error.message}`;
+    }
+  }
+
+  function start(req, h) {
+    confirmed(req);
+    const body = req.body ?? {};
+    const repo = typeof body.repo === 'string' && body.repo ? body.repo : undefined;
+    const { project, folder } = placeOf(req.params.p, repo);
+    checkPaths(body, folder);
+    const id = req.params.id;
+    const scope = `${req.params.p}/${folder.label}/${id}`;
+    if (running().some((r) => r.scope === scope)) refuse(409, 'busy', `${id} is already building.`);
+    const { item, vocabulary } = readyItem(project, folder, id);
+    if (running().length >= limit) refuse(429, 'limit', `This Mac is already running ${limit} builds, its limit. Wait for one to end or stop one.`);
+    const route = stageRoute(project.settings.routing, 'build');
+    if (!route.provider) refuse(409, 'no-agent', 'This project has no agent for builds. Set routing.default.provider in .playout/playout.json on the Mac.');
+
+    let top;
+    try { top = git(folder.dir, 'rev-parse', '--show-toplevel'); } catch { top = null; }
+    if (!top || real(top) !== real(folder.dir)) refuse(409, 'not-a-repository', `${folder.label} is not the top of a Git repository, so a build cannot get its own branch.`);
+    let base;
+    try { base = git(folder.dir, 'rev-parse', 'HEAD'); } catch { refuse(409, 'not-a-repository', `${folder.label} has no commit yet to branch from.`); }
+
+    // Everything from here to the agent's start is synchronous, so two requests cannot both pass the checks above.
+    const stamp = now().replace(/\D/g, '').slice(0, 14);
+    const runId = `${stamp}-${++counter}`;
+    const branch = `playout/${id.toLowerCase()}-${stamp}${counter > 1 ? `-${counter}` : ''}`;
+    const tree = path.join(buildsHome(), 'trees', req.params.p, `${id}-${stamp}-${counter}`);
+    const run = {
+      id: runId, scope, project: req.params.p, projectDir: project.dir, repo: folder.label, item: id, title: item.title,
+      state: 'running', branch, base, tree, started: now(), status: item.status, device: deviceOf(req), controller: new AbortController(),
+      agents: [{ name: 'builder', provider: route.provider, model: route.model ?? null, state: 'starting', last: 'Starting', at: now() }],
+    };
+
+    const moved = moveTo(run, 'In progress');
+    if (moved) refuse(409, 'not-ready', moved);
+    try {
+      fs.mkdirSync(path.dirname(tree), { recursive: true });
+      git(folder.dir, 'worktree', 'add', '-b', branch, tree, base);
+    } catch (error) {
+      moveTo(run, vocabulary.waiting);
+      throw new h.HttpError(500, `The branch could not be made: ${String(error.stderr ?? error.message).trim().split('\n')[0]}`);
+    }
+    runs.set(run.id, run);
+    tell(h, run);
+    run.settled = drive(run, h, { item, route, vocabulary });
+    return view(run);
+  }
+
+  const tell = (h, run) => h.tell('backlog-build', view(run), { project: run.project, wide: true });
+
+  async function drive(run, h, { item, route, vocabulary }) {
+    const agent = run.agents[0];
+    const runAgent = h.deps.runAgent ?? (await import('./runner/index.js')).runAgent;
+    agent.state = 'running';
+    const result = await runAgent({
+      provider: route.provider, model: route.model, effort: route.effort,
+      system: SYSTEM, prompt: promptFor(item, run.branch), cwd: run.tree, tools: 'write', commands: ['git'],
+      timeoutMs: AGENT_TIMEOUT_MS, signal: run.controller.signal,
+      onEvent: ({ text }) => {
+        if (!text?.trim()) return;
+        agent.last = text.trim().replace(/\s+/g, ' ').slice(0, ACTIVITY_CHARS);
+        agent.at = now();
+        tell(h, run);
+      },
+    }).catch((error) => ({ ok: false, error: error.message }));
+
+    let commits = 0;
+    try { commits = Number(git(run.tree, 'rev-list', '--count', `${run.base}..HEAD`)); } catch { /* the tree is gone: nothing to count */ }
+    agent.at = now();
+    const kept = commits ? `${commits} commit${commits === 1 ? '' : 's'} on ${run.branch} ${commits === 1 ? 'is' : 'are'} kept` : `nothing was committed on ${run.branch}`;
+    if (run.stopping) {
+      agent.state = 'stopped';
+      agent.last = 'Stopped';
+      run.state = 'stopped';
+      const who = run.stoppedBy?.name ?? run.stoppedBy?.address ?? 'a device';
+      run.note = [`Stopped from ${who} at ${run.stoppedAt}. ${kept[0].toUpperCase()}${kept.slice(1)}, and changes not committed stay in the work tree on the Mac.`, moveTo(run, vocabulary.waiting)].filter(Boolean).join(' ');
+    } else if (result.ok && commits) {
+      agent.state = 'done';
+      run.state = 'done';
+      const done = vocabulary.finished[0];
+      const why = done ? moveTo(run, done) : 'This backlog names no finished status, so the status stays as it is.';
+      run.note = [`The agent finished: ${kept}. Nothing was merged.`, why].filter(Boolean).join(' ');
+    } else {
+      agent.state = 'failed';
+      run.state = 'failed';
+      const error = result.ok ? 'it ended without committing anything' : result.error;
+      run.note = [`The agent did not finish: ${error}. ${kept[0].toUpperCase()}${kept.slice(1)}.`, moveTo(run, vocabulary.waiting)].filter(Boolean).join(' ');
+    }
+    run.ended = now();
+    tell(h, run);
+  }
+
+  function findRun(req) {
+    const run = runs.get(req.params.run);
+    if (!run) refuse(404, 'unknown-run', `There is no build "${req.params.run}" on this Mac.`);
+    return run;
+  }
+
+  async function stop(req, h) {
+    confirmed(req);
+    const run = findRun(req);
+    if (run.state !== 'running') refuse(409, 'not-running', `That build already ended: ${run.state}.`);
+    if (!run.stopping) {
+      run.stopping = true;
+      run.stoppedBy = deviceOf(req);
+      run.stoppedAt = now();
+      run.agents[0].last = 'Stopping';
+      run.controller.abort();
+      tell(h, run);
+    }
+    await run.settled;
+    return view(run);
+  }
+
+  const about = (req) => () => ({ project: req.params.p ?? null, item: req.params.id ?? null, run: req.params.run ?? null });
+  const ACTION = 'backlog.build';
+  return {
+    name: 'backlog-builds',
+    routes: [
+      { method: 'POST', path: '/api/projects/:p/backlog/:id/build', action: ACTION, priority: 'before', handler: (req, h) => guarded(req, h, () => start(req, h), about(req)) },
+      { method: 'GET', path: '/api/builds/refused', action: ACTION, priority: 'before', handler: (req, h) => guarded(req, h, () => ({ refused: readRefusals() }), about(req)) },
+      { method: 'GET', path: '/api/builds', action: ACTION, priority: 'before', handler: (req, h) => guarded(req, h, () => ({ limit, builds: [...runs.values()].map(view) }), about(req)) },
+      { method: 'GET', path: '/api/builds/:run', action: ACTION, priority: 'before', handler: (req, h) => guarded(req, h, () => view(findRun(req)), about(req)) },
+      { method: 'POST', path: '/api/builds/:run/stop', action: ACTION, priority: 'before', handler: (req, h) => guarded(req, h, () => stop(req, h), about(req)) },
+    ],
+    /** The server is closing: no agent is left running behind it, and each item is back to waiting with a note. */
+    stopMonitors() {
+      const open = running();
+      for (const run of open) {
+        run.stopping = true;
+        run.stoppedBy = { address: null, name: 'Playout closing' };
+        run.stoppedAt = now();
+        run.controller.abort();
+      }
+      return Promise.all(open.map((r) => r.settled));
+    },
+    /** For tests: waits until every run has ended. */
+    settled: () => Promise.all([...runs.values()].map((r) => r.settled)),
+  };
+}

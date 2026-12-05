@@ -326,6 +326,20 @@ writeRevised(dir, file, base, text)                   // the precondition write 
 // line comes back in `questions` as a read-only open question with no options, and keeps the status at Needs decision.
 // Decide does not link to single D-NN files: per-decision links (REPOSITORY-FORMAT.md section 7) wait for the
 // Decide-on-phone item, which is where a question born in a backlog item is shown and answered.
+// backlog-builds.js (PL-054): the phone asks the Mac to build a ready backlog item, follows it and stops it.
+// POST /api/projects/:p/backlog/:id/build { confirm: true, repo? }, GET /api/builds, GET /api/builds/:run,
+// POST /api/builds/:run/stop { confirm: true }, GET /api/builds/refused. Every request carries the access key that
+// sharing made, as the x-playout-key header (or ?key=), and names itself in x-playout-device; with sharing off there
+// is no key and every request is refused. Each refusal (no key, no confirmation, unregistered project or folder, a
+// path outside the repository, an item that is not ready, already building, at the limit) answers with `reason` and
+// is added to $PLAYOUT_HOME/builds/refusals.jsonl with the time, the reason and the device, never the key. Ready is:
+// the waiting status, no open or unreadable decision, no inline question, the full form with a Definition of done.
+// A build moves the item to In progress, makes a branch playout/<id>-<time> in its own Git work tree under
+// $PLAYOUT_HOME/builds/trees, and runs the project's build agent there through runAgent, so the agent reads the
+// repository's CLAUDE.md or AGENTS.md. Nothing is merged or pushed (PL-047 is undecided). With a commit the item
+// becomes the backlog's first finished status; a failure or a Stop kills the agent's process group and puts the item
+// back to its waiting status with a note in the build; the branch and the work tree stay. At most MAX_RUNNING (2)
+// builds run at once and one per item. Runs are kept in memory; closing the server stops them first.
 // pipeline.js
 rebuildOutputs(dir)   // every feature's generated outputs written again from its record (screens.json included); the
                       // drawings (out/wires/ and wires.key) are drawn again when missing or drawn from something else;
