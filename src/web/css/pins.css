@@ -23,9 +23,11 @@
 .cp-bubble { position: absolute; left: 34px; bottom: 0; width: max-content; max-width: 236px; padding: 7px 10px 8px; border-radius: 9px 9px 9px 3px; background: var(--paper); border: 1px solid var(--ink); box-shadow: var(--sh-pop); color: var(--ink); font: 400 12px/1.4 var(--sans); white-space: normal; overflow-wrap: anywhere; pointer-events: none; opacity: 0; visibility: hidden; transform: translateX(-6px) scale(.96); transform-origin: left bottom; filter: blur(4px); transition: opacity .2s, transform var(--spring-d) var(--spring), filter .2s, visibility 0s .2s; }
 .cp-bubble strong { display: block; font-weight: 600; font-size: var(--fs-xs); }
 .cp-pin:hover > .cp-bubble, .cp-pin:focus-visible > .cp-bubble { opacity: 1; visibility: visible; transform: none; filter: none; transition-delay: 0s; }
-.cp-pin.fl > .cp-bubble { left: auto; right: 8px; bottom: 34px; transform-origin: right bottom; border-radius: 9px 9px 3px 9px; }
+.cp-pin.fl > .cp-bubble { left: auto; right: calc(8px - var(--cp-dx, 0px)); bottom: 34px; transform-origin: right bottom; border-radius: 9px 9px 3px 9px; }
+/* fl, --cp-dx and dn are measured as the bubble opens (comments/bubble.js): it stays inside the canvas, below stuck headings */
+.cp-pin.dn > .cp-bubble { top: 8px; bottom: auto; }
 /* the bubble reaches over the cards beside its own */
-.dc-opt:has(.cp-pin:hover), .ly-cell:has(.cp-pin:hover) { position: relative; z-index: 8; }
+.dc-opt:has(.cp-pin:hover, .cp-pin:focus-visible), .ly-cell:has(.cp-pin:hover, .cp-pin:focus-visible) { position: relative; z-index: 8; }
 /* a card being commented on, or whose thread is open, is not one that stepped back */
 .dc-opt.aside:has(.cp-temp, .cp-pin.sel) { opacity: 1; filter: none; transform: none; }
 .cp-count { position: absolute; z-index: 2; top: -6px; right: -8px; border-color: var(--ink); color: var(--ink); line-height: 1; }

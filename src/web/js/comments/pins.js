@@ -12,6 +12,7 @@ import * as R from '/core/record.js';
 import { h, initials, keys, toast } from '../ui.js';
 import { pathWarning } from '../path-warn.js';
 import { COMMENT_KIND, COMMENT_KIND_TEXT } from '../decide/words.js';
+import { fitBubble } from './bubble.js';
 
 const NOUN = { 'nav-item': 'button', tab: 'tab', action: 'button', button: 'button', row: 'row', toggle: 'switch', field: 'field', sheet: 'sheet', alert: 'alert' };
 const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -106,7 +107,7 @@ function pinEl(comment, drawing, { selected, fresh }) {
   const said = ask ? PIN_STATE[comment.state] : note ? PIN_STATE.note : done ? 'Settled' : 'Open';
   const el = h('button.cp-pin', {
     type: 'button', data: { comment: comment.id, cp: '' },
-    class: { done, sel: selected, drop: fresh, fl: at.x > 55, ask, note, work: ask && comment.state === 'working', wait: ask && comment.state === 'waiting', warn: ask && comment.state === 'failed' },
+    class: { done, sel: selected, drop: fresh, ask, note, work: ask && comment.state === 'working', wait: ask && comment.state === 'waiting', warn: ask && comment.state === 'failed' },
     attrs: { 'aria-label': `${said}. ${note ? 'Note' : 'Comment'} by ${comment.author} on ${comment.pin.label}: ${comment.text}` },
   },
   h('i', note ? h('span.cp-lines', { attrs: { 'aria-hidden': 'true' } }, h('i'), h('i'), h('i')) : done ? '✓' : ask && comment.state === 'failed' ? '!' : initials(comment.author)),
@@ -356,12 +357,14 @@ export function createPins({ ctx, host, also = [], drawings, inside, miss = 'Cli
   const press = (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('.cp-pin, .cp-badge')) e.stopPropagation(); };
   // A press on a card in comment mode is the start of a comment, not of a drag.
   const hold = (e) => { if (on && drawingAt(e.target)?.badge) e.stopPropagation(); };
+  // A pin's bubble opens where it shows in full, by pointer or by keyboard.
+  const fit = (e) => { const pin = e.target.closest?.('.cp-pin'); if (pin) fitBubble(pin); };
   const away = (e) => {
     unlight();
     if (e.type === 'wheel' && box && !box.el.contains(e.target)) closeBox();
   };
 
-  const listeners = [['click', click, true], ['keydown', press, true], ['pointerdown', hold, true], ['pointermove', move], ['pointerleave', away], ['scroll', away, true], ['wheel', away, { capture: true, passive: true }]];
+  const listeners = [['click', click, true], ['keydown', press, true], ['pointerdown', hold, true], ['pointermove', move], ['pointerover', fit], ['focusin', fit], ['pointerleave', away], ['scroll', away, true], ['wheel', away, { capture: true, passive: true }]];
   for (const pane of panes) {
     for (const [type, fn, options] of listeners) pane.addEventListener(type, fn, options);
     changes.observe(pane, { childList: true, subtree: true });
