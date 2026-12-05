@@ -1215,9 +1215,18 @@ test('a check command with a home path or an absolute path in any characters sta
     unicode: '/\u5de5\u5177/deploy-check', accented: 'run /\u00e9t\u00e9/check',
     include: 'cc -I/usr/local/include x.c', comma: 'lint a.js,/opt/tools/x', at: 'curl -d @/Users/bob/x.json', backtick: 'run `/opt/bin/lint`',
     spaced: 'run "/ My Tools/lint"', jorg: '~j\u00f6rg/bin/lint',
+    // PL-113: more spellings of a machine path.
+    fileUrl: 'open file:///Users/x', unc: 'copy \\\\server\\share\\x .', isystem: 'cc -isystem/usr/include x.c', bracket: 'run [/opt/x]',
+    brace: 'run {/opt/x}', plus: 'tool +/opt/x', profile: 'run $USERPROFILE\\x', ps: 'run $env:USERPROFILE\\x', appdata: 'run %LOCALAPPDATA%\\x',
+    quotedFolder: 'cp a "/opt/x/"',
   };
-  // Look-alikes that are not machine paths stay shared.
-  const portable = { scoped: 'npm i @scope/pkg', divide: 'echo 4 / 2', relative: 'tsc -p ./tsconfig.json', list: 'eslint a.js,b.js', option: 'cc -Iinclude x.c' };
+  // Look-alikes that are not machine paths stay shared: after a comma, @, [, {, + or an option a path counts only when
+  // its first folder is a host root, and a quoted /regex/ is not a path (PL-113).
+  const portable = {
+    scoped: 'npm i @scope/pkg', divide: 'echo 4 / 2', relative: 'tsc -p ./tsconfig.json', list: 'eslint a.js,b.js', option: 'cc -Iinclude x.c',
+    sed: 'sed s,/a,/b, x', awk: "awk '/ error/'", regex: "awk '/error/ {print}'", grep: 'grep "/warn/" x.log', optionPath: 'cc -Ifoo/bar x.c',
+    charClass: 'tr [/a-z] x', glob: 'ls {/a,/b}', plusRel: 'tool +/foo', atRel: 'curl -d @/data x',
+  };
   const shared = { test: 'npm test', tilde: 'node a~b.js' };
   const dir = repo(t);
   const project = readProject(dir);
