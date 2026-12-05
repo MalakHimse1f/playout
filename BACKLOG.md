@@ -63,3 +63,4 @@ Open work on the Playout web app.
 | [PL-081](work/PL-081/) | A new slice still carries slice 1 labels and exceptions | Bug | Open |
 | [PL-082](work/PL-082/) | A second profile export is refused until the page reloads | Bug | Open |
 | [PL-083](work/PL-083/) | Other folders' checks only run when Playout runs them | Bug | Open |
+| [PL-084](work/PL-084/) | Some outside reports are never shown | Bug | Open |
