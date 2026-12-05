@@ -38,6 +38,8 @@ The autopilot folder (shared by PL-181 to PL-187; PL-181 adds it to `docs/REPOSI
 
 Ask panel opens over the canvas on the current concept. After sending a change: the affected elements show a dashed outline and a small "working…" tag; the spec entries for them dim. When done the screen reloads with a brief settle and a toast "Concept updated" with Undo. See wireframe.html.
 
+Decided 2026-12-05 by the orchestrator for Lane (daytime run; Lane may change it): the elements a change marks are known before the agent starts, with no extra agent call: the element picked on the canvas, plus every data-el id whose words all appear in the request ("make today's balance bigger" marks balance-today). When neither names one, every screen of the concept shows "working…". On the concepts canvas Ask opens in "Change it" mode, with "Ask a question" one click away. Undo keeps one level: `concepts/<n>/previous/` holds the revision before the last change, and Undo restores its files (revision included).
+
 ## Definition of done
 
 ```gherkin

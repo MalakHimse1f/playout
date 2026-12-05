@@ -3,17 +3,22 @@
 // asking about it, and shows only the answers about it. Each answer stands on its own. The agent is the owner's
 // agent for help, or the project's, with a switcher beside the question. It never changes the record's decisions;
 // the run's cost is noted like any run's.
+//
+// PL-184: on the concepts canvas Ask is about the concept on screen, and can change it as well as answer about it:
+// "Change it" sends the words as a change (src/server/concept-change.js). The canvas marks what it works on and
+// reloads when it lands; the panel shows the run like an answer.
 
 import * as C from '/core/capabilities.js';
 import { conceptOf } from '/core/concept.js';
 import * as R from '/core/record.js';
 import { formatOptionSize, isAgentTime } from '/core/sizing.js';
 import { featureTargets, projectTargets } from '/core/targets.js';
-import { api, jobId } from './api.js';
+import { api, jobId, request } from './api.js';
 import { agentPicker, agentWords } from './assist/agent.js';
 import { questionsFor } from './assist/questions.js';
 import { keepProposal, registerCapabilitiesWeb, reviewAddition } from './capabilities.js';
 import { disclosure } from './controls.js';
+import { segmented } from './settings/parts.js';
 import { getState, select, subscribe } from './state.js';
 import { lookedAs, lookup, providerName } from './steps/common.js';
 import { clear, clock, dialog, footingTag, h, icon, keys, modKey, plural, prose, toast } from './ui.js';
@@ -21,12 +26,13 @@ import { clear, clock, dialog, footingTag, h, icon, keys, modKey, plural, prose,
 const TYPED = 2000;
 const STORE = 'playout.ask.';
 const STEP = { brief: 'Brief', research: 'Research', decide: 'Decide', scope: 'Scope', layout: 'Layout', spec: 'Spec', backlog: 'Backlog' };
-const KIND = { feature: 'Feature', step: 'Step', fact: 'Fact', decision: 'Decision', option: 'Option', given: 'Given', line: 'Settled by convention' };
+const KIND = { feature: 'Feature', step: 'Step', fact: 'Fact', decision: 'Decision', option: 'Option', given: 'Given', line: 'Settled by convention', concept: 'Concept' };
 
 const threads = new Map(); // "project/feature" → every question of this visit, each with what it was about
 let panel = null;          // { key, about, el, paint, close, input }
 let shown = null;          // what the step on screen says is in front of the person
 let picked;                // the agent picked for the questions of this visit; undefined: the default
+let mode = 'change';       // on a concept: 'change' sends a change, 'ask' a question (PL-184)
 
 const currentKey = () => {
   const { project, feature } = getState();
@@ -47,7 +53,7 @@ const onScreen = () => shown ?? stepAbout();
  * kind: fact, decision, option, given, line, step or feature. `label` names it; `detail` is its words.
  */
 export function setAskSubject(about) {
-  shown = about ? { kind: about.kind, ref: about.ref ?? '', label: about.label, ...(about.detail ? { detail: about.detail } : {}) } : null;
+  shown = about ? { kind: about.kind, ref: about.ref ?? '', label: about.label, ...(about.detail ? { detail: about.detail } : {}), ...(about.el ? { el: about.el } : {}) } : null;
   panel?.onScreen?.();
 }
 
@@ -110,8 +116,8 @@ function apply(key, entry, job) {
     if (line && line !== entry.line) { entry.line = line; changed(key); }
     return;
   }
-  // The tracked copy of a job carries no result; the next look at the server brings it.
-  if (job.state === 'done' && typeof job.result?.answer !== 'string') return;
+  // The tracked copy of a job carries no result; the next look at the server brings it. A change has no answer.
+  if (job.state === 'done' && !entry.change && typeof job.result?.answer !== 'string') return;
   entry.ended = Date.now();
   entry.state = job.state;
   if (job.state === 'done') Object.assign(entry, { result: job.result, looked: lookedFrom(entry, job) });
@@ -119,7 +125,7 @@ function apply(key, entry, job) {
   if (job.state === 'failed') entry.error = job.error ?? job.result?.errors?.at(-1) ?? 'The run failed without saying why.';
   changed(key);
   const here = panel?.key === key && aboutKey(panel.about) === aboutKey(entry.about ?? stepAbout());
-  if (entry.state === 'done' && !here && currentKey() === key) {
+  if (entry.state === 'done' && !entry.change && !here && currentKey() === key) {
     toast(`Your question about ${entry.about?.label ?? 'this feature'} has an answer.`, { action: { label: 'Show', on: () => open(entry.about) }, ms: 6000 });
   }
 }
@@ -133,7 +139,7 @@ function follow(key, entry) {
     try {
       const reply = await api.job(entry.job);
       const job = reply.job && typeof reply.job === 'object' ? reply.job : reply;
-      if (job.state === 'done' && typeof job.result?.answer !== 'string') Object.assign(job, { state: 'failed', error: 'The run ended without an answer.' });
+      if (job.state === 'done' && !entry.change && typeof job.result?.answer !== 'string') Object.assign(job, { state: 'failed', error: 'The run ended without an answer.' });
       apply(key, entry, job);
     } catch (error) {
       if (error.status === 404) apply(key, entry, { state: 'failed', error: 'The server no longer has this run. Ask again.' });
@@ -158,6 +164,26 @@ function askLookup(agent) {
     research: concept ? (concept.market ? 'web' : 'recall') : settings?.research,
     routing: agent?.provider ? { ...settings?.routing, ask: agent } : settings?.routing,
   }, 'ask');
+}
+
+/** A change to the concept Ask is about: the canvas marks what it touches and reloads when it lands. */
+async function sendChange(key, change, about) {
+  const list = thread(key);
+  const el = onScreen().kind === 'concept' && onScreen().ref === about.ref ? onScreen().el : undefined;
+  const entry = { q: change, about, at: Date.now(), state: 'sending', change: true };
+  list.push(entry);
+  changed(key);
+  try {
+    const [p, f] = key.split('/');
+    const reply = await request('POST', `/api/projects/${encodeURIComponent(p)}/features/${encodeURIComponent(f)}/concepts/${encodeURIComponent(about.ref)}/change`, { change, ...(el ? { el } : {}) });
+    const els = reply.job?.request?.els ?? [];
+    Object.assign(entry, { state: 'running', job: jobId(reply), line: `Reworking ${about.label}${els.length ? `: ${els.join(', ')}` : ''}` });
+    follow(key, entry);
+  } catch (error) {
+    Object.assign(entry, { state: 'refused', error: error.message });
+    if (panel?.key === key && !panel.input.value) panel.input.value = change;
+  }
+  changed(key);
 }
 
 async function send(key, question, about) {
@@ -257,11 +283,14 @@ function entryView(key, entry, { folded, onUnfold }) {
   const agentLine = entry.agent ? h('small.ak-by', icon('agent'), agentWords(entry.agent, getState().providers)) : null;
   if (folded) {
     return h('button.ak-fold', { type: 'button', data: { k: `ak-fold-${entry.at}` }, onclick: onUnfold },
-      h('span', entry.q), h('small', entry.state === 'done' ? 'Answered' : entry.state === 'running' ? 'Answering' : 'No answer'));
+      h('span', entry.q), h('small', entry.change
+        ? (entry.state === 'done' ? 'Changed' : entry.state === 'running' ? 'Changing' : 'Not changed')
+        : (entry.state === 'done' ? 'Answered' : entry.state === 'running' ? 'Answering' : 'No answer')));
   }
-  const again = () => h('button.btn.sm', { type: 'button', onclick: () => send(key, entry.q, entry.about ?? panel.about) }, 'Ask again');
+  const again = () => h('button.btn.sm', { type: 'button', onclick: () => (entry.change ? sendChange : send)(key, entry.q, entry.about ?? panel.about) }, entry.change ? 'Try again' : 'Ask again');
   let body;
-  if (entry.state === 'done') body = answerView(key, entry);
+  if (entry.state === 'done' && entry.change) body = h('p.ak-changed', icon('ok'), `${entry.about?.label ?? 'The concept'} is updated on the canvas.`);
+  else if (entry.state === 'done') body = answerView(key, entry);
   else if (entry.state === 'sending') body = h('p.ak-wait', h('span.su-pulse', h('i'), h('i'), h('i')), 'Sending');
   else if (entry.state === 'running') {
     body = h('div.ak-run',
@@ -271,8 +300,8 @@ function entryView(key, entry, { folded, onUnfold }) {
           type: 'button', data: { k: 'ak-stop' },
           onclick: async (e) => { e.currentTarget.disabled = true; try { await api.stopJob(entry.job); } catch (error) { toast(error.message, { quiet: true }); } },
         }, icon('stop'), 'Stop')));
-  } else if (entry.state === 'stopped') body = h('div.ak-bad', h('p', 'Stopped. There is no answer.'), again());
-  else body = h('div.ak-bad', { attrs: { role: 'alert' } }, h('p', h('b', entry.state === 'refused' ? 'Not asked. ' : 'No answer. '), entry.error), again());
+  } else if (entry.state === 'stopped') body = h('div.ak-bad', h('p', entry.change ? 'Stopped. The concept is as it was.' : 'Stopped. There is no answer.'), again());
+  else body = h('div.ak-bad', { attrs: { role: 'alert' } }, h('p', h('b', entry.state === 'refused' ? (entry.change ? 'Not sent. ' : 'Not asked. ') : (entry.change ? '' : 'No answer. ')), entry.error), again());
   return h('article.ak-e', h('h3', entry.q), agentLine, body);
 }
 
@@ -302,7 +331,7 @@ function open(about = onScreen(), anchor = null) {
   panel?.close({ quiet: true });
   const before = document.activeElement;
   const { project, feature, view } = getState();
-  if (!view?.has.ground) {
+  if (!view?.has.ground && about.kind !== 'concept') {
     return dialog({
       title: 'Ask about this feature',
       body: h('p', 'Research needs to read the project before an agent can answer. Choose Run research in the brief.'),
@@ -320,14 +349,15 @@ function open(about = onScreen(), anchor = null) {
   const log = h('div.ak-log', { attrs: { 'aria-live': 'polite' } });
   const qs = h('div.ak-qs');
   const input = h('textarea.ta.ak-q', { attrs: { rows: 2, maxlength: TYPED, 'aria-label': 'Your question', placeholder: 'Or ask your own about this' } });
-  const go = h('button.btn.pri.sm', { type: 'button', onclick: () => submit() }, 'Ask', h('kbd', 'Enter'));
+  const go = h('button.btn.pri.sm', { type: 'button', onclick: () => submit() }, h('span', 'Ask'), h('kbd', 'Enter'));
   const agentHost = h('div.ak-agent');
+  const modeHost = h('div.ak-mode');
   const head = h('header.ak-h',
     h('div.ak-what', h('small', 'Ask about'), h('b'), h('p.ak-detail')),
     h('button.icon-btn', { type: 'button', attrs: { 'aria-label': 'Close' }, onclick: () => close() }, icon('x')));
   const el = h('aside.ak', { attrs: { role: 'dialog', 'aria-label': 'Ask about this' } },
     head, now,
-    h('div.ak-body', qs, h('div.ak-c', input, go), agentHost, log));
+    h('div.ak-body', modeHost, qs, h('div.ak-c', input, go), agentHost, log));
 
   function paintHead() {
     const a = panel.about;
@@ -337,7 +367,21 @@ function open(about = onScreen(), anchor = null) {
     const detail = head.querySelector('.ak-detail');
     detail.textContent = a.detail ?? '';
     detail.hidden = !a.detail;
-    clear(qs, questionsFor(a, smallest()).map((q, i) => h('button.ak-s', { type: 'button', style: { '--i': i }, onclick: () => submit(q) }, h('span', q), icon('arrow'))));
+    clear(qs, questionsFor(a, smallest()).map((q, i) => h('button.ak-s', { type: 'button', style: { '--i': i }, onclick: () => submit(q, 'ask') }, h('span', q), icon('arrow'))));
+    paintMode();
+  }
+
+  /** On a concept, Ask can change it or ask about it; the words, the button and the agent line follow the choice. */
+  function paintMode() {
+    const concept = panel.about.kind === 'concept';
+    const changing = concept && mode === 'change';
+    modeHost.hidden = !concept;
+    clear(modeHost, concept ? segmented('ak-mode', 'What to do', [{ id: 'change', name: 'Change it' }, { id: 'ask', name: 'Ask a question' }], mode, (id) => { mode = id; paintMode(); input.focus({ preventScroll: true }); }) : null);
+    qs.hidden = changing;
+    agentHost.hidden = changing;
+    go.firstChild.textContent = changing ? 'Change' : 'Ask';
+    input.placeholder = changing ? `Say what to change in ${panel.about.label}, like “make today’s balance bigger”` : 'Or ask your own about this';
+    input.setAttribute('aria-label', changing ? 'The change' : 'Your question');
   }
 
   function paintAgent() {
@@ -375,13 +419,13 @@ function open(about = onScreen(), anchor = null) {
   }
 
   const busy = () => thread(key).some((e) => e.state === 'running' || e.state === 'sending');
-  function submit(text) {
+  function submit(text, as = panel.about.kind === 'concept' ? mode : 'ask') {
     const question = (text ?? input.value).trim();
     if (!question) return input.focus();
     if (busy()) return toast('One question at a time. Wait for the answer, or stop it.', { quiet: true });
     if (text === undefined) input.value = '';
     unfolded.clear();
-    send(key, question, panel.about);
+    (as === 'change' ? sendChange : send)(key, question, panel.about);
     input.focus({ preventScroll: true });
   }
 

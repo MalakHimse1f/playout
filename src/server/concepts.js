@@ -21,7 +21,7 @@ const FILE = /^screens\/[a-z0-9][a-z0-9-]*\.html$/i;
 
 const str = (v, max = 2000) => (typeof v === 'string' ? v.slice(0, max) : '');
 /** `file` when, with symlinks followed, it is really inside `base`; else null. */
-function inside(base, file) {
+export function inside(base, file) {
   try {
     const real = fs.realpathSync(file);
     return real.startsWith(fs.realpathSync(base) + path.sep) ? real : null;
@@ -66,11 +66,12 @@ export function readConcepts(dir, id) {
 
 /** The policy a screen is served under. No allow-same-origin: the screen gets an opaque origin. */
 
-// Posts the data-el a click lands on to the parent; outlines the element the parent names (hover or selected).
-const PICKER = `(()=>{const s=document.createElement('style');s.textContent='[data-el]{cursor:pointer}[data-po-on]{outline:2px solid #2f6fed!important;outline-offset:2px}[data-po-hover]{outline:2px dashed #2f6fed!important;outline-offset:2px}';document.head.append(s);
+// Posts the data-el a click lands on to the parent; outlines the element the parent names (hover or selected), and
+// marks the elements a change is working on (PL-184) with a dashed outline and a small "working…" tag.
+const PICKER = `(()=>{const s=document.createElement('style');s.textContent='[data-el]{cursor:pointer}[data-po-on]{outline:2px solid #2f6fed!important;outline-offset:2px}[data-po-hover]{outline:2px dashed #2f6fed!important;outline-offset:2px}[data-po-work]{outline:2px dashed #666!important;outline-offset:2px}[data-po-work]::after{content:"working…";position:absolute;right:0;top:-18px;font:500 10px/1.4 system-ui,sans-serif;background:#444;color:#fff;padding:1px 5px;border-radius:4px;pointer-events:none;z-index:9}';document.head.append(s);
 const mark=(a,id)=>{for(const e of document.querySelectorAll('['+a+']'))e.removeAttribute(a);if(id)for(const e of document.querySelectorAll('[data-el]'))if(e.dataset.el===id){e.setAttribute(a,'');if(a==='data-po-on')e.scrollIntoView({block:'nearest'});}};
 addEventListener('click',(e)=>{e.preventDefault();const t=e.target.closest('[data-el]');parent.postMessage({playout:'pick',el:t?t.dataset.el:null},'*');},true);
-addEventListener('message',(e)=>{if(e.source!==parent)return;const d=e.data||{};if(d.playout==='mark')mark(d.hover?'data-po-hover':'data-po-on',typeof d.el==='string'?d.el:null);});})();`;
+addEventListener('message',(e)=>{if(e.source!==parent)return;const d=e.data||{};if(d.playout==='mark')mark(d.hover?'data-po-hover':'data-po-on',typeof d.el==='string'?d.el:null);if(d.playout==='work'){for(const e of document.querySelectorAll('[data-po-work]')){e.removeAttribute('data-po-work');if(e.dataset.poRel)e.style.position='';}const w=Array.isArray(d.els)?d.els:[];for(const e of document.querySelectorAll('[data-el]'))if(w.includes(e.dataset.el)){e.setAttribute('data-po-work','');if(getComputedStyle(e).position==='static'){e.style.position='relative';e.dataset.poRel='1';}}}});})();`;
 
 /**
  * The policy a screen is served under. No allow-same-origin: the screen gets an opaque origin. Scripts are allowed
