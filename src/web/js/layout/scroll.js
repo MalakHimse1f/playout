@@ -28,6 +28,10 @@ export function scrollFrame(root, to) {
   root.dataset.wfY = String(y);
   root.style.setProperty('--wf-y', String(y));
   root.toggleAttribute('data-wf-moving', y > 0);
+  // A part that shows on scroll is there to click only once it shows (wire.css hides it until then).
+  for (const part of root.querySelectorAll('[data-wf-behavior="show-on-scroll"]')) {
+    part.toggleAttribute('data-wf-shown', y > (parseFloat(part.style.getPropertyValue('--wf-at')) || 0));
+  }
   for (const body of root.querySelectorAll('.wf-screen .wf-body')) {
     const wp = parseFloat(getComputedStyle(body).getPropertyValue('--wp')) || 1;
     // A drawing holds a few rows: room below them lets the content travel as far as the scroll goes.

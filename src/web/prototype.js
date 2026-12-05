@@ -76,7 +76,8 @@ function show(id, remember = true, { part, scroll } = {}) {
   }
   fit();
   const panel = actualSize && frame.querySelector(overlay);
-  const control = panel && part && [...frame.querySelectorAll('[data-wf-tap]')].find((element) => element.dataset.part === part);
+  // Without a panel (or a part) there is no control to keep focused: `panel && part && …` would be `false`, which `?.` calls.
+  const control = panel && part ? [...frame.querySelectorAll('[data-wf-tap]')].find((element) => element.dataset.part === part) : null;
   control?.focus({ preventScroll: true });
   if (actualSize && scroll !== undefined) stage.scrollTop = scroll;
   else if (panel) {
