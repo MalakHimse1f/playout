@@ -1,18 +1,18 @@
 // Live by default, in the browser. A change made elsewhere is applied by itself, at a moment the person is not in the
-// middle of something; it keeps scroll, focus, the caret and the focused field's draft, and a short note says what
+// middle of something; it keeps scroll, focus, the caret and the focused field's words, and a short note says what
 // happened.
 // The standard is in docs/ARCHITECTURE.md, "Live by default".
 //
 //   whenCalm(key, fn, since) runs fn now, or as soon as the person is not typing, pressing, selecting or in a dialog.
 //                            A later fn with the same key replaces a waiting one.
-//   keepPlace(fn)            runs fn (a repaint) and puts scroll positions, focus, the caret and the draft back
+//   keepPlace(fn)            runs fn (a repaint) and puts scroll positions, focus, the caret and the typed words back
 //   updatedNote(by)          the short note after a change from elsewhere
 //   connection(state)        'lost' or 'back': says that Playout stopped, and that the page caught up
 //   reloadWhenCalm()         takes up a newer Playout: reloads when nothing typed would be lost, keeping the place
 //   restorePlace()           after such a reload, scrolls back to where the person was
 //   markChanged(box, rows)   rows that are new or changed since the last paint land with the spring
 
-import { dropBelow, h } from './ui.js';
+import { dialog, dropBelow, h, modKey, toast } from './ui.js';
 
 // ---------- is the person in the middle of something ----------
 
@@ -99,10 +99,40 @@ function putBack(kept) {
   }
 }
 
-/** The same field after a repaint: its path, and the same kind of field (a row added above could shift the path). */
-const sameField = (a, b) => b?.matches?.(EDITABLE) && ['name', 'placeholder', 'aria-label', 'data-k'].every((n) => a.getAttribute?.(n) === b.getAttribute?.(n));
+// Who a field is, apart from its place.
+const IDENTITY = ['id', 'name', 'placeholder', 'aria-label', 'data-k'];
 
-/** Runs a repaint and puts scroll positions, focus, the caret and the focused field's draft back where they were. */
+/**
+ * The same field after a repaint: the same id, name, placeholder, aria-label and data-k (a row added above could shift
+ * the path). A field with none of them is never taken for another one.
+ */
+const sameField = (a, b) => Boolean(b?.matches?.(EDITABLE)) && IDENTITY.some((n) => a.getAttribute?.(n) != null)
+  && IDENTITY.every((n) => a.getAttribute?.(n) === b.getAttribute?.(n));
+
+/**
+ * Words a repaint took off the page with the field they were typed in, unless the page still shows them (an answer
+ * just saved, a reply just sent): said in a toast, with Copy, so they are not lost.
+ */
+function keptWords(text) {
+  const app = document.getElementById('app');
+  const words = text.trim();
+  // ponytail: "still shown" is any text on the page that contains the words, so a one-word answer like "Yes" is
+  // likely taken as shown; mark saved and sent words if that matters.
+  if (app.textContent.includes(words) || [...app.querySelectorAll(EDITABLE)].some((f) => textOf(f).trim() === words)) return;
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast('Copied what you typed.', { quiet: true });
+    } catch {
+      const area = h('textarea.ta', { value: text, readOnly: true, attrs: { rows: 6, 'aria-label': 'What you typed' } });
+      setTimeout(() => { area.focus(); area.select(); }, 60);
+      dialog({ title: 'What you typed', sub: `This browser would not write to the clipboard. Press ${modKey()} C to copy the selected text.`, body: area, actions: [{ label: 'Done' }] });
+    }
+  };
+  toast(`The field you were typing in closed when the page changed. You wrote: “${words}”`, { ms: 12_000, action: { label: 'Copy', on: copy } });
+}
+
+/** Runs a repaint and puts scroll positions, focus, the caret and the focused field's words back where they were. */
 export function keepPlace(fn) {
   if (typeof document === 'undefined') return fn();
   const kept = placeNow();
@@ -118,10 +148,14 @@ export function keepPlace(fn) {
     putBack(kept);
     requestAnimationFrame(() => putBack(kept)); // some panes paint their content a frame later
     if (scrollX !== page[0] || scrollY !== page[1]) scrollTo(page[0], page[1]);
-    const next = !focus ? null : focus.el.isConnected ? focus.el : find(focus.path);
-    // What the person typed stays: a field drawn again from the record, or replaced by the repaint, gets it back.
-    // ponytail: a field the repaint removed loses its draft on screen; views that keep drafts (reply.js) still have it.
-    const draft = focus?.text != null && next && (next === focus.el || sameField(focus.el, next)) && textOf(next) !== focus.text;
+    const field = focus?.text != null;
+    const next = !focus || focus.el.isConnected ? focus?.el ?? null
+      : !field ? find(focus.path)
+      : [focus.el.id && document.getElementById(focus.el.id), find(focus.path)].find((el) => sameField(focus.el, el)) ?? null;
+    // What the person typed stays: a field drawn again from the record, or replaced by the repaint, gets it back, and
+    // the words of a field the repaint removed are shown (keptWords).
+    if (field && !next && typed.has(focus.el) && focus.text.trim()) keptWords(focus.text);
+    const draft = field && next && textOf(next) !== focus.text;
     if (draft) {
       if (next.matches('[contenteditable]')) next.textContent = focus.text;
       else next.value = focus.text;
