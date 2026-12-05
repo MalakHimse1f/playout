@@ -1371,7 +1371,12 @@ test('PL-101: a UI refactor finds each image current.html shows that is on disk,
   };
   assert.deepEqual(['shots/my%20home.png', 'a/b/c/d/deep.png', 'decisions/chart.png', 'shots/new.avif'].filter((src) => one(src)), [], 'each is on disk');
   // Truly missing, or outside the folder: still named.
-  for (const [src, name] of [['shots/gone.png', 'shots/gone.png'], ['shots/my%20gone.png', 'shots/my gone.png'], ['../SS-042/shots/other.png', '../SS-042/shots/other.png']]) {
+  // A link that leads out of the folder is not served (sendItemFile), so it is not there either.
+  fs.symlinkSync(file(dir, 'work/SS-042/shots/other.png'), file(dir, 'work/SS-043/shots/link.png'));
+  write(dir, { 'work/SS-043/.hidden/a.png': 'png' });
+  const long = `${'x'.repeat(5000)}.png`;
+  for (const [src, name] of [['shots/gone.png', 'shots/gone.png'], ['shots/my%20gone.png', 'shots/my gone.png'], ['../SS-042/shots/other.png', '../SS-042/shots/other.png'],
+    ['shots/link.png', 'shots/link.png'], ['.hidden/a.png', '.hidden/a.png'], ['a%00.png', 'a\0.png'], [long, long]]) {
     const e = one(src);
     assert.ok(e && e.status === 409 && e.fields.reason === 'light' && e.fields.missing.includes(`current.html image ${name}`), src);
   }

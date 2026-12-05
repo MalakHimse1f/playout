@@ -140,7 +140,7 @@ GET /api/projects/:p/item-files/:repo/:id/<path>
 
 `:repo` is the item's `repo` from the reply above, URL-encoded like every path part. `<path>` is a name from `files`, such as `wireframe.html` or `shots/home.png`. Relative links inside a page (such as `kit/devices.css`) resolve to this same route, so a page opened from it loads its own styles and images.
 
-- Served: `.html`, `.css`, images (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.svg`) and fonts, from inside the item's folder only.
+- Served: `.html`, `.css`, images (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.avif`, `.svg`) and fonts, from inside the item's folder only.
 - Never served: scripts, decision files, hidden files, anything a link points to outside the folder. These answer 404.
 - Every file comes with `Content-Security-Policy: sandbox allow-same-origin; default-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; base-uri 'none'; form-action 'none'`. No script in a page runs and nothing loads from another site. Show pages in a web view as they are; do not strip the header.
 

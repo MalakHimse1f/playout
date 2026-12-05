@@ -127,6 +127,8 @@ test('one item in full: its sections, each decision with options, recommendation
   assert.equal(page.text, SHAPESHIFTR['work/SS-040/wireframe.html'], 'served as written');
   assert.equal((await get(`${files}/kit/devices.css`)).status, 200, 'its styles load');
   assert.equal((await get(`${files}/shots/home.png`)).headers['content-type'], 'image/png');
+  fs.writeFileSync(path.join(dir, 'work/SS-040/shots/new.avif'), 'avif');
+  assert.equal((await get(`${files}/shots/new.avif`)).headers['content-type'], 'image/avif');
   // Never a script, a decision or anything outside the item's folder, even through a link.
   fs.writeFileSync(path.join(dir, 'secret.png'), 'outside');
   fs.symlinkSync(path.join(dir, 'secret.png'), path.join(dir, 'work/SS-040/shots/leak.png'));

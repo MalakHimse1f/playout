@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  BacklogRefused, answerDecision, declarationsOf, inlineQuestions, nextDecision, nextId, openDecisions, parseBacklog, parseDecision, patchStatus, statusRole,
+  BacklogRefused, answerDecision, declarationsOf, hasConflictMarkers, inlineQuestions, nextDecision, nextId, openDecisions, parseBacklog, parseDecision, patchStatus, statusRole,
 } from '../../src/core/backlog.js';
 import { PROJECT_GITIGNORE, classifyProjectFile, isTrackedProjectFile } from '../../src/core/project-files.js';
 
@@ -318,4 +318,19 @@ test('a recommendation keeps its reason, in every spelling the contract accepts'
     const { recommendation, recommendationWhy } = decision(line);
     assert.deepEqual([recommendation, recommendationWhy], [letter, why], line);
   }
+});
+
+test('PL-101: conflict markers are a <<<<<<< line outside a quoting fence and any later >>>>>>> line', () => {
+  const fence = '`'.repeat(3);
+  const hunk = '<<<<<<< HEAD\nA\n=======\nB\n>>>>>>> theirs\n';
+  assert.equal(hasConflictMarkers(hunk), true);
+  assert.equal(hasConflictMarkers('Notes\n=======\n'), false, 'a setext heading');
+  assert.equal(hasConflictMarkers(`${fence}\n${hunk}${fence}\n`), false, 'quoted in a plain fence');
+  assert.equal(hasConflictMarkers(`~~~text\n${hunk}~~~\n`), false, 'quoted in a text fence');
+  assert.equal(hasConflictMarkers(`${fence}gherkin\nScenario: X\n${hunk}${fence}\n`), true, 'a conflict in the Definition of done');
+  // A conflict that splits a fence: each side opens one, so the >>>>>>> line sits inside an unclosed fence.
+  assert.equal(hasConflictMarkers(`<<<<<<< HEAD\n${fence}js\na\n=======\n${fence}ts\nb\n>>>>>>> theirs\n${fence}\n`), true);
+  // Inline code is not a fence opener (CommonMark), so the markers after it are outside any fence.
+  assert.equal(hasConflictMarkers(`${fence}x${fence} text\n${hunk}`), true);
+  assert.equal(hasConflictMarkers('>>>>>>> theirs\n<<<<<<< HEAD\n'), false, 'out of order is not a conflict');
 });

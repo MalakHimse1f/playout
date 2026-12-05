@@ -226,8 +226,8 @@ function refuseMarkedItem(folder, id, fields = {}) {
 
 // What an item's folder may serve (section 2: wireframe.html, current.html and the images and styles they show).
 // Scripts are never served, and pages are sent with a policy that stops any script in them (backlogs.js).
-export const ITEM_FILE = /\.(?:html|css|png|jpe?g|gif|webp|svg|woff2?)$/i;
-const IMAGE = /\.(?:png|jpe?g|gif|webp|svg)$/i;
+export const ITEM_FILE = /\.(?:html|css|png|jpe?g|gif|webp|avif|svg|woff2?)$/i;
+const IMAGE = /\.(?:png|jpe?g|gif|webp|avif|svg)$/i;
 
 /**
  * The item folder's wireframe, current screen and images, by their path in the folder: { wireframe, current, images }.
@@ -250,10 +250,20 @@ function itemFiles(dir) {
   return { wireframe: page('wireframe.html'), current: page('current.html'), images };
 }
 
-/** Whether a path that current.html shows, such as shots/home.png, is a file inside the item folder `dir`. */
+/**
+ * Whether a path that current.html shows, such as shots/home.png, is a file the item folder `dir` serves, as
+ * sendItemFile (backlogs.js) reads it: no hidden or empty segment, and no link that leads out of the folder.
+ */
 export const inFolder = (dir) => (name) => {
-  const full = path.resolve(dir, name);
-  return full.startsWith(path.resolve(dir) + path.sep) && Boolean(fs.statSync(full, { throwIfNoEntry: false })?.isFile());
+  const segments = String(name).split(/[\\/]/);
+  if (segments.some((s) => !s || s.startsWith('.'))) return false;
+  try {
+    const root = fs.realpathSync(dir);
+    const file = fs.realpathSync(path.join(dir, ...segments));
+    return file.startsWith(root + path.sep) && fs.statSync(file).isFile();
+  } catch {
+    return false; // missing, a NUL byte, a name too long: not there
+  }
 };
 
 function refused(error, draft) {

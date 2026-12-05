@@ -35,20 +35,28 @@ export function linesOf(text) {
 }
 
 /**
- * Whether the text holds a Git conflict: a `<<<<<<<` line and a `>>>>>>>` line, both outside fenced code blocks. A
- * lone `=======` is a setext heading's underline, and markers quoted in a code block are an example, not a conflict.
+ * Whether the text holds a Git conflict: a `<<<<<<<` line outside a code fence (or inside a `gherkin` fence, where an
+ * item's Definition of done lives) and any later `>>>>>>>` line, fenced or not, since a conflict can split a fence.
+ * A lone `=======` is a setext heading's underline, and markers quoted in another fence are an example.
  */
 export function hasConflictMarkers(text) {
-  const seen = new Set();
   let fence = null;
+  let counted = false;
+  let open = false;
   for (const line of String(text ?? '').split(/\r\n|\n|\r/)) {
+    const marker = /^(?:<{7}|>{7})(?: |$)/.test(line) ? line[0] : null;
+    if (marker === '>' && open) return true;
     const f = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
     if (fence) {
       if (f && f[1][0] === fence[0] && f[1].length >= fence.length && !f[2].trim()) fence = null;
-    } else if (f) fence = f[1];
-    else if (/^(?:<{7}|>{7})(?: |$)/.test(line)) seen.add(line[0]);
+      else if (marker === '<' && counted) open = true;
+    } else if (f && !(f[1][0] === '`' && f[2].includes('`'))) {
+      // A backtick fence's info string has no backtick (CommonMark): ```x``` text is inline code, not a fence.
+      fence = f[1];
+      counted = /^gherkin\b/i.test(f[2].trim());
+    } else if (marker === '<') open = true;
   }
-  return seen.size === 2;
+  return false;
 }
 
 /** The cells of a table line with their offsets in the line, or null when it is not a table line. */
