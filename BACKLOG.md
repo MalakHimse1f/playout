@@ -33,8 +33,7 @@ Open work on the Playout web app.
 | [PL-053](work/PL-053/) | Layout on a phone | UI refactor | Open |
 | [PL-055](work/PL-055/) | Use Playout from an iPhone at home, away and offline | Enhancement | Open |
 | [PL-065](work/PL-065/) | Web features can still see platform names from profiles and team kits | Bug | In progress |
-| [PL-066](work/PL-066/) | Research stays grounded in a kit after facts narrows the targets | Bug | In progress |
-| [PL-067](work/PL-067/) | Layout page heading slips past the left edge when panned fully right | Bug | Open |
+| [PL-067](work/PL-067/) | Layout page heading slips past the left edge when panned fully right | Bug | In progress |
 | [PL-068](work/PL-068/) | Wide device column head looks uneven once panned | Bug | Open |
 | [PL-069](work/PL-069/) | Layout inspector squeezes the canvas at phone width | Bug | Open |
 | [PL-070](work/PL-070/) | Comment pin bubbles can be hidden under the next page's frames | Bug | Open |
@@ -83,3 +82,5 @@ Open work on the Playout web app.
 | [PL-113](work/PL-113/) | Machine-path detection misses some paths and flags some commands | Bug | Open |
 | [PL-114](work/PL-114/) | Mac path warning covers only the new feature brief | Bug | Open |
 | [PL-115](work/PL-115/) | A failed order rewrite fails the whole review | Bug | Open |
+| [PL-116](work/PL-116/) | Out-of-date Ground: pricing runs first and the card still shows done | Bug | Open |
+| [PL-117](work/PL-117/) | A facts answer that narrows targets is ignored when the feature names its own | Bug | Open |
