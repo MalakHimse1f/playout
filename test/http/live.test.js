@@ -16,6 +16,23 @@ import { call, listen, world } from './helpers.test.js';
 const packages = [liveHttpPackage, updatesHttpPackage, reportsHttpPackage];
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/**
+ * Waits until the server is watching the project's folder, by making a change that is not the one under test until the
+ * page is told of it. The system starts watching a moment after the server asks it to, with no word when it has, and
+ * a change made before then is never seen: on a busy Mac that moment can come after a test's first change. The change
+ * under test is then made once, and must be told without a second try.
+ */
+async function watching(stream, change, predicate, what) {
+  for (let tries = 1; ; tries++) {
+    change();
+    try {
+      return await stream.until(predicate, what);
+    } catch (error) {
+      if (tries === 6) throw error;
+    }
+  }
+}
+
 test('a changed path is sorted by what it is about, and half-written files are passed over', () => {
   assert.deepEqual(classify('features/habits/record.json'), { kind: 'feature', feature: 'habits', file: 'record.json' });
   assert.deepEqual(classify('features\\habits\\out\\spec.md'), { kind: 'feature', feature: 'habits', file: 'out/spec.md' });
@@ -56,7 +73,8 @@ test('a record changed by another process reaches the feature page and the proje
   const feature = listen(t, server, `?project=${p}&feature=${f}`);
   const project = listen(t, server, `?project=${p}`);
   await Promise.all([feature.opened, project.opened]);
-  await wait(150);
+  const notes = path.join(dir, '.playout', 'PROJECT.md');
+  await watching(feature, () => fs.appendFileSync(notes, '\nEdited in an editor.\n'), (events) => events.find((e) => e.event === 'project'), 'the watcher');
   // What the command line or the /playout skill does: write the record, with nothing of the server running it.
   const record = readRecord(dir, f);
   saveRecord(dir, { ...record, title: 'Habits, renamed outside' }, { at: new Date().toISOString(), by: 'Sam', seat: 'lead', op: 'rename', args: {} });
@@ -180,7 +198,9 @@ test('project files and wrong-line reports changed on disk reach every page of t
   const feature = listen(t, server, `?project=${p}&feature=${f}`);
   const elsewhere = listen(t, server, `?project=${p}&feature=another`);
   await Promise.all([feature.opened, elsewhere.opened]);
-  await wait(150);
+  let n = 0;
+  const rename = () => saveRecord(dir, { ...readRecord(dir, f), title: `Watched ${++n}` });
+  await watching(feature, rename, (events) => events.find((e) => e.event === 'record'), 'the watcher');
   const file = path.join(dir, '.playout', 'PROJECT.md');
   fs.writeFileSync(file, `${fs.readFileSync(file, 'utf8')}\nEdited in an editor.\n`);
   const told = await feature.until((events) => events.find((e) => e.event === 'project'), 'the project event');

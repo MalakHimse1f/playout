@@ -25,7 +25,10 @@ say(`Committed ${id}.txt`);
 
 if (/\bhang\b/.test(prompt)) {
   const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
-  fs.writeFileSync(process.env.STAND_IN_PIDS ?? 'pids.txt', `${process.pid} ${child.pid}`);
+  // Written whole and then renamed, so a test that sees the file never reads it half written.
+  const pids = process.env.STAND_IN_PIDS ?? 'pids.txt';
+  fs.writeFileSync(`${pids}.part`, `${process.pid} ${child.pid}`);
+  fs.renameSync(`${pids}.part`, pids);
   say('Waiting');
   setInterval(() => {}, 1000);
 } else {

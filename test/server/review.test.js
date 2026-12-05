@@ -224,12 +224,15 @@ test('fix rounds stop when the agent time reaches an allowance in agent time', a
   const review = (opts) => withVerdicts(outputs.review, opts.prompt, { history: 'missed' });
   const { ctx, agent } = await planned(t, { files: passing, script: { review }, over: { checks } });
   ctx.project.settings.unit = 'agent-time';
-  ctx.project.settings.allowance = { ...ctx.project.settings.allowance, n: 0.000001 };
+  ctx.project.settings.allowance = { ...ctx.project.settings.allowance, n: 1 };
+  // An earlier review already took two minutes of agent time, so the allowance of one is used up however fast this
+  // machine runs the review below.
+  update(ctx, (record) => ({ ...record, runs: [...record.runs, { stage: 'review', at: new Date().toISOString(), ok: true, ms: 120000 }] }));
   const before = agent.calls.length;
   const result = await runChecks(ctx);
   assert.deepEqual(agent.calls.slice(before).map((c) => c.stage), ['review']);
   assert.equal(result.stopped, 'allowance');
-  assert.ok(result.limits.spent > result.limits.allowance);
+  assert.ok(result.limits.spent >= 2 && result.limits.allowance === 1);
 });
 
 test('a miss a person accepted with a reason needs nobody and goes to no builder', async (t) => {
