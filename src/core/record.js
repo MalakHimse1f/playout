@@ -1456,7 +1456,7 @@ export function recordShapeProblem(record) {
   if (!isMap(record)) return 'it is not an object';
   if (typeof record.id !== 'string' || !record.id) return '"id" is not text';
   for (const key of ['brief', 'stage', 'facts', 'choices', 'slice', 'thin', 'prices', 'orders', 'own', 'extra']) if (key in record && !isMap(record[key])) return key === 'brief' ? '"brief" is not an object' : `"${key}" is not a map by id`;
-  for (const key of ['signoffs', 'exceptions', 'comments', 'runs', 'pastSlices']) if (key in record && !Array.isArray(record[key])) return `"${key}" is not a list`;
+  for (const key of ['signoffs', 'exceptions', 'comments', 'runs', 'pastSlices', 'buildCommits']) if (key in record && !Array.isArray(record[key])) return `"${key}" is not a list`;
   return null;
 }
 

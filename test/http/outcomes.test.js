@@ -33,9 +33,9 @@ test('GET /api/projects/:p/outcomes and setTargets / requestTarget ops work end 
 
   // git and gh answer from canned records: the test never reaches GitHub or a real repository (PL-028).
   const sourceCalls = [];
-  const sourceCommand = async (cmd, args) => {
+  const sourceCommand = async (cmd, args, cwd) => {
     sourceCalls.push(`${cmd} ${args[0]}`);
-    if (cmd === 'git') return '';
+    if (cmd === 'git') return args[0] === 'rev-parse' ? cwd : '';
     if (args[0] === 'pr') return JSON.stringify([{ number: 5, title: 'Habit tracker', headRefName: `feature/${habitRecord.id}`, body: '', createdAt: '2026-12-01T09:00:00Z', mergedAt: '2026-12-01T15:00:00Z', url: 'https://github.com/o/r/pull/5' }]);
     if (args[0] === 'issue') return JSON.stringify([{ number: 6, title: 'Crash', body: `Slice ${habitRecord.id}`, labels: [{ name: 'bug' }, { name: 'wrong-decision' }] }]);
     return '';
@@ -94,5 +94,5 @@ test('GET /api/projects/:p/outcomes and setTargets / requestTarget ops work end 
   assert.equal(shipped.delivery.reviewWait.url, 'https://github.com/o/r/pull/5');
   assert.equal(shipped.delivery.bugCauses.note, 'Wrong decision 1');
   assert.equal(o2.data.integrations.tracker, true);
-  assert.deepEqual([...new Set(sourceCalls)], ['git log', 'gh auth', 'gh pr', 'gh issue']);
+  assert.deepEqual([...new Set(sourceCalls)], ['git rev-parse', 'git log', 'gh pr', 'gh issue']);
 });

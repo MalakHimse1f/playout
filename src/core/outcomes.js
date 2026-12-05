@@ -33,40 +33,48 @@ const labelNames = (issue) => (issue.labels ?? []).map((l) => String(l?.name ?? 
 const causeOf = (issue) => BUG_CAUSES.find((c) => labelNames(issue).some((name) => name.includes(c.id)))?.id ?? null;
 const isBug = (issue) => labelNames(issue).includes('bug') || causeOf(issue) !== null;
 
+const after = (iso, since) => !since || Date.parse(iso ?? '') > since;
+
 /**
- * Review wait, merged spend and bug causes for one slice, each from its source or null with the reason.
- * A pull request, merge commit or closed bug issue belongs to the slice when it names the feature id.
+ * Review wait, merged spend and bug causes for the current slice, each from its source or null with the reason.
+ * Only records dated after the current round started count (record.pastSlices). A pull request belongs to the
+ * slice when it holds a commit Playout's build made this round, else when it names the feature id; a merge commit
+ * or closed bug issue when it names the feature id.
  */
 function deliveryFor(row, { github = NOT_READ, merges = null } = {}) {
   const names = namer(row.id);
   const ok = github.state === 'ok';
-  const pull = ok
-    ? (github.pulls ?? []).filter((p) => p.mergedAt && names(p.headRefName, p.title, p.body))
-      .sort((a, b) => String(a.mergedAt).localeCompare(String(b.mergedAt))).at(-1) ?? null
-    : null;
-  const merge = pull ? null : (merges ?? []).find((m) => names(m.message)) ?? null;
-  const nothing = ok ? `No merged pull request${merges ? ' or merge commit' : ''} names ${row.id}`
-    : merges ? `${github.note}, and no merge commit names ${row.id}` : github.note;
+  const since = row.roundSince;
+  const built = (pull) => (pull.commits ?? []).some((c) => row.buildCommits.some((sha) => String(c?.oid ?? '').startsWith(sha)));
+  const latest = (list) => list.sort((a, b) => String(a.mergedAt).localeCompare(String(b.mergedAt))).at(-1) ?? null;
+  const merged = ok ? (github.pulls ?? []).filter((p) => p.mergedAt && after(p.mergedAt, since)) : [];
+  const pull = latest(merged.filter(built)) ?? latest(merged.filter((p) => names(p.headRefName, p.title, p.body)));
+  const merge = pull ? null : (merges ?? []).find((m) => after(m.at, since) && names(m.message)) ?? null;
+  const round = since ? ' this round' : '';
+  const capped = (what) => (github.capped?.includes(what) ? ` (only the latest ${github.limit} ${what} were read)` : '');
+  const noPull = `No pull request merged${round} names ${row.id}${capped('pull requests')}`;
+  const nothing = ok ? `${noPull}${merges ? ', nor does a merge commit' : ''}`
+    : merges ? `${github.note}, and no merge commit${round} names ${row.id}` : github.note;
 
   const reviewWait = pull
     ? { value: formatWait(Date.parse(pull.mergedAt) - Date.parse(pull.createdAt)), note: `PR #${pull.number} opened ${String(pull.createdAt).slice(0, 10)}, merged ${String(pull.mergedAt).slice(0, 10)}`, url: /^https:\/\//.test(pull.url ?? '') ? pull.url : null }
-    : { value: null, note: ok ? `No merged pull request names ${row.id}` : github.note };
+    : { value: null, note: ok ? noPull : github.note };
 
   const mergedBy = pull ? `merged in PR #${pull.number}` : merge ? `merged in commit ${merge.sha.slice(0, 7)}` : null;
-  const spend = formatSpend(row.spendUsd);
+  const spend = formatSpend(row.roundSpendUsd);
   const mergedSpend = !mergedBy
     ? { value: null, note: nothing }
     : spend
-      ? { value: spend, note: `Playout run records, ${mergedBy}` }
-      : { value: null, note: `No run costs recorded, ${mergedBy}` };
+      ? { value: spend, note: `Playout run records${round}, ${mergedBy}` }
+      : { value: null, note: `No run costs recorded${round}, ${mergedBy}` };
 
-  const bugs = ok ? (github.issues ?? []).filter((i) => isBug(i) && names(i.title, i.body)) : [];
+  const bugs = ok ? (github.issues ?? []).filter((i) => isBug(i) && after(i.createdAt ?? i.closedAt, since) && names(i.title, i.body)) : [];
   const counts = [...BUG_CAUSES.map((c) => ({ id: c.id, short: c.short })), { id: null, short: 'Cause not set' }]
     .map((c) => ({ ...c, count: bugs.filter((i) => causeOf(i) === c.id).length }))
     .filter((c) => c.count);
   const bugCauses = bugs.length
-    ? { value: `${bugs.length} ${bugs.length === 1 ? 'bug' : 'bugs'}`, note: counts.map((c) => `${c.short} ${c.count}`).join(' · '), causes: counts, issues: bugs.map((i) => i.number) }
-    : { value: null, note: ok ? `No closed bug issue names ${row.id}` : github.note };
+    ? { value: `${bugs.length} ${bugs.length === 1 ? 'bug' : 'bugs'}`, note: counts.map((c) => `${c.short} ${c.count}`).join(' · '), causes: counts, issues: bugs.map((i) => ({ number: i.number, cause: causeOf(i) })) }
+    : { value: null, note: ok ? `No closed bug issue${round ? ' opened this round' : ''} names ${row.id}${capped('issues')}` : github.note };
 
   return { merged: Boolean(mergedBy), reviewWait, mergedSpend, bugCauses };
 }
@@ -135,6 +143,12 @@ function summarizeFeature({ id, record, log = [], metrics = [] }, settings = {})
   }));
   const hasException = exceptions.length > 0 || exceptionLines.length > 0;
   const spendUsd = sumSpend(record, metrics);
+  // The current slice is round pastSlices + 1; its delivery counts only what came after that round started.
+  const sliceN = (record.pastSlices?.length ?? 0) + 1;
+  const roundSince = Date.parse(record.pastSlices?.at(-1)?.started?.at ?? '') || 0;
+  const inRound = (list) => (Array.isArray(list) ? list : []).filter((x) => after(x?.at, roundSince));
+  const roundSpendUsd = roundSince ? sumSpend({ runs: inRound(record.runs) }, inRound(metrics)) : spendUsd;
+  const buildCommits = inRound(record.buildCommits).map((c) => c.sha).filter((sha) => typeof sha === 'string' && sha.length >= 7);
 
   let status = 'brief';
   if (accepted) status = 'accepted';
@@ -152,7 +166,7 @@ function summarizeFeature({ id, record, log = [], metrics = [] }, settings = {})
   return {
     id,
     title: record.title || id,
-    sliceLabel: `1 of ${slice2Count ? 2 : 1}`,
+    sliceLabel: `${sliceN} of ${sliceN + (slice2Count ? 1 : 0)}`,
     size,
     limit,
     unit,
@@ -175,6 +189,9 @@ function summarizeFeature({ id, record, log = [], metrics = [] }, settings = {})
     firstTime,
     questions: questionLines.length,
     spendUsd,
+    roundSpendUsd,
+    roundSince,
+    buildCommits,
     measure: R.measure(record),
     status,
     beforeRules,
@@ -259,6 +276,10 @@ export function computeOutcomes({ projectId, projectName, settings = {}, feature
     },
   ];
 
+  // Each bug issue counts once, on the first slice it names, even when it names several.
+  const bugIssues = new Map();
+  for (const r of rows) for (const i of r.delivery.bugCauses.issues ?? []) if (!bugIssues.has(i.number)) bugIssues.set(i.number, { ...i, before: r.beforeRules });
+
   const rulesOnIndex = bars.findIndex((b) => !b.beforeRules);
   const hasBeforeAndAfter = rulesOnIndex > 0 && rulesOnIndex < bars.length;
 
@@ -280,11 +301,10 @@ export function computeOutcomes({ projectId, projectName, settings = {}, feature
     sendBacks,
     bugs: github.state === 'ok'
       ? BUG_CAUSES.map((c) => {
-        const count = (when) => rows.filter((r) => r.beforeRules === when)
-          .reduce((n, r) => n + (r.delivery.bugCauses.causes?.find((x) => x.id === c.id)?.count ?? 0), 0);
+        const count = (when) => [...bugIssues.values()].filter((i) => i.cause === c.id && i.before === when).length;
         return { ...c, before: count(true), after: count(false) };
       })
       : BUG_CAUSES,
-    integrations: { tracker: github.state === 'ok', sourceControl: github.state === 'ok' || Boolean(evidence.merges), note: github.note },
+    integrations: { tracker: github.state === 'ok', sourceControl: github.state === 'ok' || Boolean(evidence.merges), note: github.note, capped: github.capped ?? [], limit: github.limit ?? null },
   };
 }

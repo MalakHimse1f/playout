@@ -200,7 +200,7 @@ export function mountOutcomes(root, { project: projectId }, { navigate }) {
     const shipped = data.slices.filter((r) => r.shipped);
     const shippedPanel = h('section.out-panel',
       h('h2', 'Shipped slices'),
-      h('p', 'Review wait and merges come from pull requests on GitHub, or local merge commits. Bug causes come from closed GitHub issues. A pull request, commit or issue counts when it names the feature id. Spend comes from Playout’s own run records.'),
+      h('p', 'Review wait and merges come from pull requests on GitHub, or local merge commits. Bug causes come from closed GitHub issues. A pull request counts when it holds a commit Playout built for the slice or names the feature id; a commit or issue when it names the feature id. Only records since the slice’s round started count. Spend comes from Playout’s own run records.'),
       shipped.length
         ? h('ul.out-ships', shipped.map((r) => h('li.out-ship',
           h('div.out-ship-k',
@@ -273,7 +273,7 @@ export function mountOutcomes(root, { project: projectId }, { navigate }) {
           h('li', h('b', 'Merged-slice spend'), ' across every build and fix'),
           h('li', h('b', 'Bugs by cause:'), ' build, spec gap or decision')),
         h('p', { style: { marginTop: '10px' } }, data.integrations.tracker
-          ? 'Read through the gh command signed in on this Mac.'
+          ? `${data.integrations.note}, signed in on this Mac.`
           : `${data.integrations.note ?? 'GitHub was not read'}.${data.integrations.sourceControl ? ' Merges come from local git.' : ''} Each measure stays unavailable until there is evidence for it.`)),
       h('div.sec-act',
         h('button.btn.pri.wide', { type: 'button', onclick: () => navigate(backHref) }, backLabel)));
