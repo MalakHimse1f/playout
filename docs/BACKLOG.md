@@ -60,7 +60,6 @@ Real Codex runs covered a folderless concept and two changes in [T3 Code at 5a84
 - [ ] Playbook problems that block a save are marked in yellow but put no mark in the settings side menu.
 - [ ] The button order on the "restore an earlier allowance" card has not been seen on screen.
 - [ ] At phone width a toast sits over the step's buttons at the bottom of the screen for up to 8 seconds. Where the Comment button floats over the canvas, toasts now rise above it.
-- [ ] Adding a device to a feature whose pages were not drawn for it: Layout says the drawing is behind the choices, while the check measures the adapted drawings and can say everything fits.
 - [ ] At phone width a device column wider than the screen keeps its pose picker and Play over the middle of the column, so they come into view only when the canvas is panned.
 - [ ] Build checks (`checks` in playout.json) run in the first code folder only.
 - [ ] Exporting the interface profile into the code writes it to the first code folder only.

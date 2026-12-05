@@ -22,7 +22,7 @@ import { findBrowser } from '../../src/server/raster.js';
 // The check's words live in the web app, which imports core and the device kits by their served paths.
 const served = { '/core/': new URL('../../src/core/', import.meta.url).href, '/kits/': new URL('../../kits/', import.meta.url).href };
 register(`data:text/javascript,${encodeURIComponent(`export const resolve = (spec, context, next) => { const map = ${JSON.stringify(served)}; const at = Object.keys(map).find((k) => spec.startsWith(k)); return next(at ? map[at] + spec.slice(at.length) : spec, context); };`)}`);
-const { checkedDevices, howText, issueText, measuredText } = await import('../../src/web/js/layout/check-words.js');
+const { checkedDevices, howText, issueText, measuredText, undrawnText } = await import('../../src/web/js/layout/check-words.js');
 let noBrowser = false;
 try { findBrowser(); } catch (error) { noBrowser = error.message; }
 
@@ -187,10 +187,35 @@ test('the layout check of a web-only feature measures the web at the size the pr
   const how = howText(checkedDevices(report));
   assert.match(how, /anything you click is big enough to hit \(24 × 24 px in a web browser\)/);
   assert.doesNotMatch(how, /iPhone|44|finger/);
-  // The same feature on both devices measures both, each at its own size.
-  const both = await checkLayout({ ...ctx.record, targets: ['iphone', 'web'] }, ctx.project);
-  assert.deepEqual(both.sizes, ['iphone/portrait', 'web/laptop']);
-  assert.match(howText(checkedDevices(both)), /tap or click is big enough to hit \(44 × 44 pt on iPhone 17 and 24 × 24 px in a web browser\)/);
+  // Before the check has run on both devices, its words name each at its own size.
+  const columns = [{ target: 'iphone', state: 'portrait', device: 'iPhone 17' }, { target: 'web', state: 'laptop', device: 'Web browser' }];
+  assert.match(howText(checkedDevices(null, columns)), /tap or click is big enough to hit \(44 × 44 pt on iPhone 17 and 24 × 24 px in a web browser\)/);
+});
+
+test('Device added after drawing: the layout check says the drawing is stale and passes nothing for the new device', { skip: noBrowser, timeout: 60000 }, async (t) => {
+  const { dir, deps, open } = await saas(t);
+  const record = await createFeature(dir, { brief: billingBrief, targets: ['web'], deps });
+  const ctx = open(record.id);
+  await runPipeline(ctx, { to: 'facts' });
+  for (const fact of ctx.record.stage.facts.facts) update(ctx, (r) => R.confirmFact(r, fact.id, fact.proposed, actor('Pat', 'product')));
+  await runPipeline(ctx, { from: 'decisions', to: 'decisions' });
+  for (const d of ctx.record.stage.decisions.decisions) update(ctx, (r) => R.choose(r, d.id, d.proposed, actor('Pat', 'product')));
+  await runPipeline(ctx, { from: 'layout', to: 'layout' });
+  // Given the iPhone was added after Layout was drawn for the web
+  const added = R.setTargets(ctx.record, ['iphone', 'web'], actor('Pat', 'product'), ctx.project.settings).record;
+  assert.match(R.readyCheck(added, ctx.project.settings).find((l) => l.id === 'layout').detail, /is not drawn for iPhone/);
+  // When the check runs before a redraw
+  const report = await checkLayout(added, ctx.project);
+  // Then the iPhone is not measured from the web's drawing, and the result says why instead of "Everything fits"
+  assert.equal(report.error, undefined);
+  assert.deepEqual(report.sizes, ['web/laptop']);
+  assert.deepEqual(report.undrawn, ['iphone/portrait']);
+  assert.ok(report.devices.every((d) => d.target !== 'iphone'));
+  const words = undrawnText(report.undrawn, (key) => (key === 'iphone/portrait' ? 'iPhone 17 (portrait)' : key), report.issues.length);
+  assert.equal(words.title, report.issues.length ? null : 'Not checked on iPhone 17 (portrait)');
+  assert.match(words.body, /^The drawing is behind the choices\. It is not drawn for iPhone 17 \(portrait\), so the check left it out.* Lay it out again to check it\.$/);
+  // A drawing that covers every device it ships to has nothing to say here.
+  assert.equal(undrawnText([], String), null);
 });
 
 test('a tap issue on the web is about clicking with a pointer, and on the iPhone about a finger', () => {

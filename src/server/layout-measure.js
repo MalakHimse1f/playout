@@ -87,7 +87,7 @@ export async function measureLayouts(record, project, layouts) {
   // at the sizes the project draws for it.
   const shipped = new Map();
   for (const { target, state } of targetStates(record, project)) shipped.set(target, [...(shipped.get(target) ?? []), state]);
-  const fixtures = [], drawings = [], counts = layouts.map(() => new Set()), measured = new Map();
+  const fixtures = [], drawings = [], counts = layouts.map(() => new Set()), undrawn = layouts.map(() => new Set()), measured = new Map();
   for (const [variant, layout] of layouts.entries()) {
     const devices = [...shipped.keys()].map((id) => {
       const kit = layout.deviceKits?.[id]?.kit;
@@ -96,8 +96,11 @@ export async function measureLayouts(record, project, layouts) {
     for (const device of devices) for (const { id: state } of device.states.filter(({ id }) => shipped.get(device.id).includes(id))) {
       const deviceKit = layout.deviceKits?.[device.id]?.kit;
       for (const entry of layout.screens) {
-        const { wire, raw } = wireForPose(layout, entry, device.id, state);
-        if (!wire) continue;
+        const { wire, raw, adapted } = wireForPose(layout, entry, device.id, state);
+        // A pose no one drew for this screen (a device added after the drawing) shows another pose's drawing. That is
+        // not the drawing, so it is left out and named, and the check never passes it.
+        if (adapted) undrawn[variant].add(`${device.id}/${state}`);
+        if (!wire || adapted) continue;
         const { regions } = deviceKit ? DV.viewportForKit(deviceKit, state) : DV.viewport(device.id, state);
         const unit = regions[0]?.unit ?? 'px';
         const flat = renderFlatScreen(device.id, state, wire, { ...componentPaint(layout, device.id), deviceKit, library: screenLibrary(layout, entry, device.id) });
@@ -127,6 +130,6 @@ export async function measureLayouts(record, project, layouts) {
       find.set(key, { ...first, amount: Math.max(item.amount, previous?.amount ?? 0), detail: item.amount > (previous?.amount ?? 0) ? item.detail : first.detail, key, affected, screens });
     }
     const findings = [...find.values()].sort((a, b) => b.amount - a.amount);
-    return { states: states.size, sizes: [...states], devices: [...measured.values()], issues: findings.filter((item) => item.kind !== 'space'), notes: findings.filter((item) => item.kind === 'space') };
+    return { states: states.size, sizes: [...states], undrawn: [...undrawn[variant]], devices: [...measured.values()], issues: findings.filter((item) => item.kind !== 'space'), notes: findings.filter((item) => item.kind === 'space') };
   });
 }
