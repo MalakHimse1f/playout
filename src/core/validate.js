@@ -687,6 +687,23 @@ function inCycle(orders, start) {
   return reaches(start);
 }
 
+// A done line says what a person can observe. A source file, a call, code or a storage API is how to build it: that is
+// the builder's choice, and a project rule reaches the builder on its own, under "Project rules". A data file the
+// user sees (habits.json in Files) is product; only a path, a source file or a file a builder edits counts.
+// ponytail: a word list, kept narrow so a product word never fails a plan; widen it when a real order slips through.
+const MECHANISM = [
+  /\b[\w-]+(?:\/[\w.-]+)+\.[A-Za-z]{1,10}\b/,
+  /\b[\w-]+\.(?:swift|kt|kts|java|mm|cpp|cs|go|rs|rb|py|php|[cm]?js|jsx|tsx?|vue|svelte|s?css|plist|xcconfig|gradle|xib|storyboard|sql|sh)\b/i,
+  /\b(?:fixtures?|package|tsconfig|manifest|Info)\.(?:json|ya?ml|plist)\b/i,
+  /\b[A-Za-z_][\w.]*\((?!e?s\))[^()]*\)/,
+  /\bin code\b/i,
+  /(?:^|[\s(`])@(?:AppStorage|SceneStorage|State|StateObject|ObservedObject|EnvironmentObject|Environment|Binding|Published|Observable|Query|Model|MainActor|Composable|Component|Injectable|Input|Output)\b/,
+  /\b(?:localStorage|sessionStorage|IndexedDB|UserDefaults|AsyncStorage|SQLite|Core ?Data|SwiftData|Realm|Redux|useState|useEffect|Room (?:database|DB|DAO|entity))\b/,
+  /\blocal ?storage\b/i,
+  /\b[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]+)*(?:View|ViewModel|Controller|Store|Manager)\b/,
+];
+const mechanismIn = (line) => MECHANISM.map((re) => re.exec(line)?.[0].trim()).find(Boolean);
+
 const mentions = (notes, ...names) => notes.some((note) => names.some((name) => new RegExp(`(^|[^a-z0-9-])${name}($|[^a-z0-9-])`, 'i').test(note)));
 
 /** Whether a line of text names this route as a whole: "/items" is not named by "/items/new" or "/items?state=empty". */
@@ -730,6 +747,8 @@ function plan(report, out, ctx) {
     }
     // Only the order's own screens are captured for it, so a line about another screen's route cannot be proven.
     order.done.forEach((line, j) => {
+      const how = mechanismIn(line);
+      if (how) report(`${path}.done[${j}]`, `says how to build it ("${how}"); say what a person can see or do when it works, and leave a project rule out, since the builder is given the rules`);
       for (const screen of layoutOut?.screens ?? []) {
         if (order.screens.includes(screen.id) || !namesRoute(line, screen.route)) continue;
         report(`${path}.done[${j}]`, `names ${screen.route}, the route of screen "${screen.id}", which is not in this order's screens; add the screen or drop the line`);

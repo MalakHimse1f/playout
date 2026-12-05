@@ -369,6 +369,23 @@ test('an unattended run prices answers in own words before the layout and never 
   assert.ok(agent.calls.find((c) => c.stage === 'plan').prompt.includes(words), 'the plan builds the words');
 });
 
+test('a done line that says how to build is sent back, and the exported order keeps observable done lines and the project rule', async (t) => {
+  const rule = 'Habits are stored with SwiftData.';
+  const ground = { ...outputs.ground, conventions: [{ id: 'storage', text: rule, footing: 'stated', ref: 'PROJECT.md' }] };
+  const how = (done) => ({ ...outputs.plan, orders: outputs.plan.orders.map((o) => (o.id === 'form' ? { ...o, done } : o)) });
+  const plans = [how(['Save stores the habit with SwiftData in Sources/Store.swift.']), how(['A saved habit is still listed after the app is opened again.'])];
+  const { ctx, agent, dir, id } = await makeFeature(t, { script: { ground, plan: plans }, routing: { plan: { repair: 'full' } } });
+  const result = await runPipeline(ctx, { auto: true });
+  assert.equal(result.ok, true, JSON.stringify(result.stopped));
+
+  const repair = agent.calls.filter((c) => c.stage === 'plan').at(-1).prompt;
+  assert.match(repair, /orders\[0\]\.done\[0\]: says how to build it \("Sources\/Store\.swift"\)/);
+  const order = fs.readFileSync(path.join(featureDir(dir, id), 'out', 'orders', 'form.md'), 'utf8');
+  const section = (name) => new RegExp(`## ${name}\\n\\n([\\s\\S]*?)(?:\\n## |$)`).exec(order)?.[1] ?? '';
+  assert.equal(section('Done when').trim(), '- A saved habit is still listed after the app is opened again.');
+  assert.match(section('Project rules'), /- Habits are stored with SwiftData\./);
+});
+
 test('an export removes only order files its manifest says it wrote: a saved snapshot that looks like an order is kept', async (t) => {
   const { ctx, dir, id, open } = await makeFeature(t);
   assert.equal((await runPipeline(ctx, { auto: true })).ok, true);
