@@ -167,6 +167,29 @@ test('an engineering stop goes to the named owner of the order\'s engineering re
   assert.deepEqual((await runBuild(ctx)).skipped, ['form', 'streak']);
 });
 
+test('a reply with both kinds stops for engineering and still opens each product question', async (t) => {
+  const both = { ...outputs.build, done: false, summary: 'Two open points.', checks: [], questions: ['When does a week start?', 'Show the kind?'],
+    engineering: [{ question: 'Where does the weekly reset run?', ref: 'eng-1' }] };
+  const { ctx } = await planned(t, { build: (opts) => reply(opts.prompt.includes('Build the form') ? both : outputs.build) });
+  update(ctx, (record) => E.flagEngineeringQuestion(record, { question: 'Where does the weekly reset run?', scenarios: ['frequency'], owner: 'Morgan' },
+    actor('Sam', 'engineering')));
+  await runBuild(ctx);
+
+  assert.deepEqual([ctx.record.orders.form.kind, ctx.record.orders.form.owner], ['engineering', 'Morgan']);
+  const asked = ctx.record.comments.filter((c) => c.on.kind === 'order' && c.on.ref === 'form' && c.kind === 'question').map((c) => c.text);
+  assert.deepEqual(asked, ['When does a week start?', 'Show the kind?']);
+});
+
+test('an engineering entry with a blank question is no stop', async (t) => {
+  const blank = { ...outputs.build, done: false, summary: 'Not finished.', checks: [], questions: [], engineering: [{ question: '   ', ref: '' }] };
+  const { ctx } = await planned(t, { build: (opts) => reply(opts.prompt.includes('Build the form') ? blank : outputs.build) });
+  const result = await runBuild(ctx);
+
+  assert.equal(result.ok, false);
+  assert.equal(ctx.record.orders.form.state, 'held');
+  assert.equal(ctx.record.orders.form.kind, undefined);
+});
+
 test('unattended, an order with a question and passing checks is gone past and stays open', async (t) => {
   const asked = { ...outputs.build, done: false, summary: 'The detail shows no kind.', questions: ['Should the detail show the kind?'] };
   const build = (opts) => reply(/^# Build the form$/m.test(opts.prompt) ? asked : outputs.build);
