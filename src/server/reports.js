@@ -9,7 +9,7 @@ import path from 'node:path';
 import * as R from '../core/record.js';
 import { correctLine, openReport, parseReport, rejectReport, reportIsFor, reportView, versions } from '../core/reports.js';
 import { REPORT_FOLDER } from '../core/render.js';
-import { UPDATE_FOLDER } from '../core/updates.js';
+import { UPDATE_FOLDER, parseUpdate } from '../core/updates.js';
 import { registerCliCommand, unregisterCliCommand } from './cli.js';
 import { registerHttpPackage, unregisterHttpPackage } from './http.js';
 import { assertBase, listFeatures, readRecord, recordRevision, withProjectLock, writeCanonical } from './store.js';
@@ -31,15 +31,16 @@ export const HISTORY = { reports: 'settled', updates: 'taken' };
 /**
  * Moves a file into `toDir` without ever replacing one: a hard link, then the old name removed. On a name clash it
  * takes the next free `<name>-N`, unless the file there has the same bytes. A file already gone is left alone.
+ * Where the file system has no hard links, the file is copied (never over another) and flushed before the old name
+ * is removed: a crash mid-copy leaves the original waiting and a partial copy that the next move steps past.
  */
-// ponytail: hard links need one file system that has them (APFS does); copy and remove if that ever is not so.
 export function moveAside(file, toDir) {
   fs.mkdirSync(toDir, { recursive: true });
   const { name, ext } = path.parse(file);
   for (let i = 0; ; i++) {
     const to = path.join(toDir, i ? `${name}-${i}${ext}` : `${name}${ext}`);
     try {
-      fs.linkSync(file, to);
+      place(file, to);
       break;
     } catch (error) {
       if (error.code === 'ENOENT') return;
@@ -50,26 +51,57 @@ export function moveAside(file, toDir) {
   fs.rmSync(file, { force: true });
 }
 
+function place(file, to) {
+  try {
+    fs.linkSync(file, to);
+  } catch (error) {
+    if (!['EPERM', 'ENOTSUP', 'EXDEV'].includes(error.code)) throw error;
+    fs.copyFileSync(file, to, fs.constants.COPYFILE_EXCL);
+    const fd = fs.openSync(to, 'r');
+    try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+  }
+}
+
 function sameBytes(a, b) {
   try { return fs.readFileSync(a).equals(fs.readFileSync(b)); } catch { return false; }
 }
 
 const allRecords = (projectDir) => listFeatures(projectDir).flatMap((f) => { try { return [readRecord(projectDir, f.id)]; } catch { return []; } });
 
+// A waiting file is the one a record answered or took in only when it says what the record kept and names no other
+// feature: agents reuse names such as report.md, so a name alone could move another feature's new file. Answers from
+// before PL-085 kept these same fields, so they match the same way. The order is not looked up in the plan, so a
+// file answered before its plan was redone still moves.
+const SAME = {
+  reports: { parse: parseReport, kept: (done) => done.report, fields: ['order', 'spec', 'line', 'happened', 'fix', 'by'] },
+  updates: { parse: parseUpdate, kept: (entry) => entry, fields: ['order', 'spec', 'status', 'did', 'checks', 'why'] },
+};
+const namesOther = (record, file) => Boolean(file.feature) && file.feature !== record.id && file.feature !== record.title;
+
 /**
  * Moves the files of a project's reports some feature answered (`kind` 'reports') or updates a feature took in
  * ('updates') out of the waiting folder, so they no longer count against the files Playout reads and accepts.
+ * A file whose name was answered but whose words differ stays waiting, so it shows as open.
  */
 export function moveSettled(projectDir, kind, records = allRecords(projectDir)) {
   const dir = kind === 'reports' ? reportsDir(projectDir) : path.join(projectDir, ...UPDATE_FOLDER.split('/'));
+  const { parse, kept, fields } = SAME[kind];
   let names;
   try { names = fs.readdirSync(dir); } catch { return; }
   for (const name of names.filter(kind === 'reports' ? isReport : isUpdate)) {
     const id = name.replace(/\.(md|txt)$/i, '');
-    if (!records.some((r) => r[kind]?.[id])) continue;
+    const answered = records.filter((r) => r[kind]?.[id]);
+    if (!answered.length) continue;
     const file = path.join(dir, name);
     try {
-      if (fs.lstatSync(file).isFile()) moveAside(file, path.join(dir, HISTORY[kind]));
+      const stat = fs.lstatSync(file);
+      if (!stat.isFile() || stat.size > MAX_BYTES) continue;
+      const read = parse(fs.readFileSync(file, 'utf8'), name);
+      const same = answered.some((r) => {
+        const was = kept(r[kind][id]);
+        return was && !namesOther(r, read) && fields.every((k) => (was[k] ?? '') === (read[k] ?? ''));
+      });
+      if (same) moveAside(file, path.join(dir, HISTORY[kind]));
     } catch {
       // left waiting; the next read tries again
     }
