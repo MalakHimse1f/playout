@@ -4,6 +4,7 @@
 //   /p/:project                        one project            views/project.js  mount
 //   /p/:project/settings[/:section]    its settings           views/project.js  mountSettings
 //   /p/:project/f/:feature[/:step]     the workspace          frame.js          mountFrame
+//   /adopt/:id                         adopting folders       views/adopt.js    mountAdopt
 //
 // A view is mount(root, params, { navigate }) → unmount function, or { unmount, update(params) } when it can take
 // new params without being rebuilt (the workspace switches steps that way).
@@ -28,10 +29,12 @@ import { mountOutcomes } from './views/outcomes.js';
 import { mount as project, mountSettings } from './views/project.js';
 import { mountFrame } from './frame.js';
 import { mountLibrary } from './views/library.js';
+import { mountAdopt } from './views/adopt.js';
 
 const ROUTES = [
   { name: 'home', re: /^\/$/, keys: [], mount: home },
   { name: 'library', re: /^\/library\/?$/, keys: [], mount: mountLibrary },
+  { name: 'adopt', re: /^\/adopt\/([a-f0-9]+)\/?$/, keys: ['id'], mount: mountAdopt },
   { name: 'project', re: /^\/p\/([^/]+)\/?$/, keys: ['project'], mount: project },
   { name: 'outcomes', re: /^\/p\/([^/]+)\/outcomes\/?$/, keys: ['project'], mount: mountOutcomes },
   { name: 'settings', re: /^\/p\/([^/]+)\/settings(?:\/([^/]+))?\/?$/, keys: ['project', 'section'], mount: mountSettings },

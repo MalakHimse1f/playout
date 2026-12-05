@@ -2,7 +2,7 @@
 
 import { markChanged } from '../live.js';
 import { TEMPLATE_PATH } from '/core/validate.js';
-import { api, fileBase } from '../api.js';
+import { api, fileBase, request } from '../api.js';
 import { actions, getState, select } from '../state.js';
 import { topBar, seatControl, stateBlock, skeleton } from '../chrome.js';
 import { formPicker } from '../controls.js';
@@ -149,8 +149,20 @@ export async function newProject(navigate, { concept = false } = {}) {
   const folders = folderEditor({
     folders: [{ label: '', path: '' }],
     empty: 'No folder. The project is kept in Playout’s own folder, and research works only from what you tell it.',
-    onChange: () => forget(),
+    onChange: () => { forget(); paintPlacement(); },
   });
+  // Folders that already hold code and plans (PL-056): where their backlog goes, asked before reading.
+  let placement = 'primary';
+  const placementBox = h('div.field.np-place');
+  function paintPlacement() {
+    const list = filled().filter((f) => f.label);
+    placementBox.hidden = concept || list.length < 2;
+    if (placementBox.hidden) return;
+    placementBox.replaceChildren(h('span.lbl', 'Backlog placement', h('em', 'when adopting')),
+      h('div.seg', { attrs: { role: 'radiogroup', 'aria-label': 'Backlog placement' } }, [['primary', `One backlog in ${list[0].label}`], ['each', 'One in each repository']].map(([value, words]) => h(`button${placement === value ? '.on' : ''}`, {
+        type: 'button', attrs: { role: 'radio', 'aria-checked': String(placement === value) }, onclick: () => { placement = value; paintPlacement(); },
+      }, words))));
+  }
   const kit = formPicker('np-kit', 'Component kit',
     [...components.map((c) => ({ id: c.id, name: c.name })), { id: '', name: 'None for now' }],
     '');
@@ -225,12 +237,28 @@ export async function newProject(navigate, { concept = false } = {}) {
       concept ? null : h('div.field', h('span.lbl', 'Code folders', h('em', 'optional')), folders.el,
         h('small', 'Each folder the product’s code is in, such as the app and its API. The label tells people and agents which folder is which. Agents read and change these folders and nothing else. Playout keeps its own files in the first one.'),
         missing),
+      concept ? null : placementBox,
+      concept ? null : h('small.np-adopt', 'Folders with plans already? Read planning files proposes a structure and asks before changing anything. Reading changes nothing.'),
       h('div.field', h('span.lbl', 'Ships to'), devicesBox),
       h('div.np-two',
         h('div.field', h('label', 'Component kit'), kit, h('small', 'Optional. Use the kit your app uses.')),
         others.length ? h('div.field', h('label', 'Start its rules from'), from, h('small', 'Another project gives its AGENTS.md, playbook with its spec template, allowance and agents.')) : null)),
     actions: [
       { label: 'Cancel' },
+      ...(concept ? [] : [{
+        label: 'Read planning files',
+        on: async () => {
+          const n = name.value.trim();
+          if (!n) { name.setAttribute('aria-invalid', 'true'); name.focus(); throw new Error('Give the project a name.'); }
+          name.removeAttribute('aria-invalid');
+          const list = filled();
+          if (!list.length) throw new Error('Add the folders to adopt first.');
+          const problems = problemsNow();
+          if (problems.length) { markFolders(problems); throw new Error(problems[0].text); }
+          const proposal = await request('POST', '/api/adoptions', { name: n, folders: list, primary: list[0].label, placement });
+          return { adoption: proposal.id };
+        },
+      }]),
       {
         label: concept ? 'Continue to brief' : 'Create project', primary: true,
         on: async (dlg) => {
@@ -262,6 +290,7 @@ export async function newProject(navigate, { concept = false } = {}) {
     ],
   });
   if (!created) return;
+  if (created.adoption) return navigate(`/adopt/${created.adoption}`);
   const { project, asked } = created;
   const path = `/p/${encodeURIComponent(project.id)}`;
   // A folder, or a folderless project of the same name, that Playout already had is opened, not made again:
