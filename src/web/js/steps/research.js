@@ -139,6 +139,7 @@ export default {
           h('span', footingTag('stated'), ` ${count('stated')}`),
           h('span', footingTag('assumed'), ` ${count('assumed')}`),
           h('p', view.footing),
+          view.groundCurrent ? null : h('p.bl-warn', h('b', 'Out of date. '), 'The targets changed which kit builds this feature. The next run reads the project again.'),
           r ? h('p.rs-mode', icon('search'), h('span', lookedUp(record))) : null),
         running ? h('div.rs-live', h('i.job-dot'), h('span.mono', s.job.line || 'Working')) : null);
       const sections = SECTIONS.filter((sec) => sec.id !== 'summary').map((sec) => {
