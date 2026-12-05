@@ -21,7 +21,10 @@ export const NAME = /^[\w.-]{1,120}\.(md|txt)$/i;
 
 export const reportsDir = (projectDir) => path.join(projectDir, ...REPORT_FOLDER.split('/'));
 
-/** Every report file in the project, parsed, newest first. A file that is too large or not text is passed over. */
+/**
+ * Every report file in the project, parsed, newest first. A file Playout does not read (too large, not a file) is
+ * still listed, as { id, error, skipped: true }, so it is shown with the reason instead of lost.
+ */
 export function readReports(projectDir) {
   const dir = reportsDir(projectDir);
   let names;
@@ -29,17 +32,22 @@ export function readReports(projectDir) {
   const out = [];
   for (const name of names.filter((n) => NAME.test(n) && n.toLowerCase() !== 'readme.md').slice(0, MAX_FILES)) {
     const file = path.join(dir, name);
+    const skip = (error, at) => out.push({ id: name.replace(/\.(md|txt)$/i, ''), error, skipped: true, written: (at ?? new Date(0)).toISOString() });
     let stat;
-    try { stat = fs.statSync(file); } catch { continue; }
-    if (!stat.isFile() || stat.size > MAX_BYTES) continue;
+    try { stat = fs.statSync(file); } catch { skip('It cannot be opened.'); continue; }
+    if (!stat.isFile()) { skip('It is not a file.', stat.mtime); continue; }
+    if (stat.size > MAX_BYTES) { skip(`It is larger than ${MAX_BYTES / 1024} KB, so Playout does not read it.`, stat.mtime); continue; }
     out.push({ ...parseReport(fs.readFileSync(file, 'utf8'), name), written: stat.mtime.toISOString() });
   }
   return out.sort((a, b) => b.written.localeCompare(a.written));
 }
 
+// A file that could not be read, or names neither a feature nor an order, could be about any feature: every feature lists it.
+const anyFeature = (r) => r.skipped || (!r.feature && !r.order);
+
 /** The reports about one feature, each with where its line is and what people did with it. */
 export function featureReports(projectDir, record) {
-  return readReports(projectDir).filter((r) => reportIsFor(record, r)).map((r) => reportView(record, r));
+  return readReports(projectDir).filter((r) => anyFeature(r) || reportIsFor(record, r)).map((r) => reportView(record, r));
 }
 
 /** Writes one report file: what `playout report` and a person without the command both produce. */
@@ -127,6 +135,7 @@ function actOnReport(req, helpers) {
   const { dir } = context(req, helpers);
   const report = readReports(dir).find((r) => r.id === params.id);
   if (!report) throw helpers.missing('There is no such report.');
+  if (anyFeature(report)) throw helpers.bad(`This report is about no one feature: ${report.error ?? 'it names no feature or order.'} Fix or remove its file.`);
   // An unreadable report names no line, so it can still be kept or dismissed with a reason, and nothing else.
   if (report.error && body.action !== 'reject') throw helpers.bad(`This report cannot be read: ${report.error}`);
   return apply(req, helpers, (record, who) => {

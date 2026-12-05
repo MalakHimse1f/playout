@@ -93,3 +93,23 @@ test('a report whose line moved is dismissed with a reason, and the listing keep
   assert.equal(after.line, 'The streak resets at midnight on a weekend.');
   assert.deepEqual([after.outcome.state, after.outcome.why, after.outcome.unmatched], ['rejected', 'The order was rewritten.', true]);
 });
+
+test('PL-084: a report file that cannot be placed on an order or read is still listed, with why', async (t) => {
+  const { server, base, dir, f } = await world(t, { ready: true, deps: { packages: [reportsHttpPackage] } });
+  fs.mkdirSync(reportsDir(dir), { recursive: true });
+  fs.writeFileSync(path.join(reportsDir(dir), 'feature-only.md'), `feature: ${f}\nline: The streak resets at midnight.\nhappened: No order says when a day ends.\n`);
+  fs.writeFileSync(path.join(reportsDir(dir), 'huge.md'), `feature: ${f}\norder: history\nline: x\nhappened: ${'y'.repeat(70 * 1024)}\n`);
+  fs.mkdirSync(path.join(reportsDir(dir), 'folder.md'));
+  fs.writeFileSync(path.join(reportsDir(dir), 'nameless.md'), 'line: x\nhappened: y\n');
+  fs.writeFileSync(path.join(reportsDir(dir), 'other.md'), 'feature: someone-else\nline: x\nhappened: y\n');
+
+  const listed = await call(server, 'GET', `${base}/reports`);
+  assert.equal(listed.status, 200, listed.text);
+  const byId = Object.fromEntries(listed.json.reports.map((r) => [r.id, r]));
+  assert.deepEqual(Object.keys(byId).sort(), ['feature-only', 'folder', 'huge', 'nameless'], 'every file is listed; another feature\'s report is not');
+  assert.equal(byId['feature-only'].order, undefined);
+  assert.equal(byId.huge.error, 'It is larger than 64 KB, so Playout does not read it.');
+  assert.equal(byId.folder.error, 'It is not a file.');
+  assert.equal(byId.nameless.error, 'It does not name a work order.');
+  for (const id of ['huge', 'nameless']) assert.equal((await post(server, `${base}/reports/${id}`, { action: 'reject', why: 'x' })).status, 400, 'a file about no one feature is fixed in the folder, not answered here');
+});
