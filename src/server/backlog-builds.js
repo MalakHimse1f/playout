@@ -15,7 +15,7 @@ import { missingForm, openDecisions, parseBacklog, statusRole } from '../core/ba
 import { stageRoute } from '../core/discovery.js';
 import { commandsFor } from './build.js';
 import { CHECK_TIMEOUT_MS, runCommand } from './command.js';
-import { backlogFolder, readItem, setStatus } from './repository.js';
+import { backlogFolder, inFolder, readItem, setStatus } from './repository.js';
 import { listProjects, playoutHome, projectId, readJson, readProject, readText, writeFileAtomic } from './store.js';
 import { NO_SETUP, addWorkTree, folderCommand, markReviewed, mergeSpace, readSpace, recordSpace, runSetup, runSpace, setupCommand, spaceView, treesHome } from './work-trees.js';
 
@@ -186,8 +186,9 @@ export function createBacklogBuildsPackage({ limit = MAX_RUNNING } = {}) {
     const broken = item.decisions.find((d) => d.outcome === 'invalid');
     if (broken) refuse(409, 'not-ready', `${id} has a decision file that cannot be read: ${broken.name}. Fix it before building.`);
     if (role !== 'waiting') refuse(409, 'not-ready', `${id} is ${item.status}. Only an item that is ${vocabulary.waiting} can be built.`);
-    const files = fs.readdirSync(path.join(folder.dir, 'work', id), { withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name);
-    const lacks = missingForm(item.type, item.item?.text, [...files, ...item.files.images], readText(path.join(folder.dir, 'work', id, 'current.html')));
+    const dir = path.join(folder.dir, 'work', id);
+    const files = fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name);
+    const lacks = missingForm(item.type, item.item?.text, files, readText(path.join(dir, 'current.html')), inFolder(dir));
     if (!/^## Definition of done\n+\S/m.test((item.item?.text ?? '').replace(/\r\n/g, '\n')) && !lacks.includes('## Definition of done')) lacks.push('## Definition of done');
     if (lacks.length) refuse(409, 'not-ready', `${id} is not ready to build. Missing: ${lacks.join(', ')}.`);
     return { item, vocabulary };

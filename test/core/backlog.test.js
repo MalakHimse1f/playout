@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  BacklogRefused, answerDecision, declarationsOf, inlineQuestions, nextDecision, nextId, openDecisions, parseBacklog, parseDecision, patchStatus, statusRole,
+  BacklogRefused, answerDecision, declarationsOf, hasConflictMarkers, inlineQuestions, nextDecision, nextId, openDecisions, parseBacklog, parseDecision, patchStatus, statusRole,
 } from '../../src/core/backlog.js';
 import { PROJECT_GITIGNORE, classifyProjectFile, isTrackedProjectFile } from '../../src/core/project-files.js';
 
@@ -68,7 +68,7 @@ test('a status write based on an older value is refused, and a row added meanwhi
   const next = patchStatus(added, 'SS-042', 'Queued', 'Done');
   assert.ok(next.includes('[SS-043](work/SS-043/)'));
   assert.throws(() => patchStatus(next, 'SS-042', 'Queued', 'In progress'), (error) => error.fields.reason === 'stale' && error.fields.current === 'Done');
-  assert.throws(() => patchStatus(`${SHARED}<<<<<<< HEAD\n`, 'SS-042', 'Queued', 'Done'), (error) => error.fields.reason === 'conflict-markers');
+  assert.throws(() => patchStatus(`${SHARED}<<<<<<< HEAD\n=======\n>>>>>>> theirs\n`, 'SS-042', 'Queued', 'Done'), (error) => error.fields.reason === 'conflict-markers');
   const twice = SHARED.replace('[SS-042](work/SS-042/)', '[SS-040](work/SS-040/)');
   // One ID on two rows makes the whole file read only (section 6), every row of it.
   assert.ok(parseBacklog(twice).readOnly);
@@ -154,7 +154,7 @@ test('real files differ in small ways and are read; unknown choices are shown, n
     assert.equal(odd.answer.choice, choice, 'with its exact text');
   }
   assert.equal(parseDecision(decision('\nChoice: A\n')).outcome, 'invalid', 'decided with no date is invalid, shown and not repaired');
-  assert.equal(parseDecision(`${decision()}=======\n`).outcome, 'invalid');
+  assert.equal(parseDecision(`${decision()}<<<<<<< HEAD\n=======\n>>>>>>> theirs\n`).outcome, 'invalid');
 });
 
 test('a declaration is the first sentence of its line, as ShapeShiftr2 writes it', () => {
@@ -318,4 +318,19 @@ test('a recommendation keeps its reason, in every spelling the contract accepts'
     const { recommendation, recommendationWhy } = decision(line);
     assert.deepEqual([recommendation, recommendationWhy], [letter, why], line);
   }
+});
+
+test('PL-101: conflict markers are a <<<<<<< line outside a quoting fence and any later >>>>>>> line', () => {
+  const fence = '`'.repeat(3);
+  const hunk = '<<<<<<< HEAD\nA\n=======\nB\n>>>>>>> theirs\n';
+  assert.equal(hasConflictMarkers(hunk), true);
+  assert.equal(hasConflictMarkers('Notes\n=======\n'), false, 'a setext heading');
+  assert.equal(hasConflictMarkers(`${fence}\n${hunk}${fence}\n`), false, 'quoted in a plain fence');
+  assert.equal(hasConflictMarkers(`~~~text\n${hunk}~~~\n`), false, 'quoted in a text fence');
+  assert.equal(hasConflictMarkers(`${fence}gherkin\nScenario: X\n${hunk}${fence}\n`), true, 'a conflict in the Definition of done');
+  // A conflict that splits a fence: each side opens one, so the >>>>>>> line sits inside an unclosed fence.
+  assert.equal(hasConflictMarkers(`<<<<<<< HEAD\n${fence}js\na\n=======\n${fence}ts\nb\n>>>>>>> theirs\n${fence}\n`), true);
+  // Inline code is not a fence opener (CommonMark), so the markers after it are outside any fence.
+  assert.equal(hasConflictMarkers(`${fence}x${fence} text\n${hunk}`), true);
+  assert.equal(hasConflictMarkers('>>>>>>> theirs\n<<<<<<< HEAD\n'), false, 'out of order is not a conflict');
 });

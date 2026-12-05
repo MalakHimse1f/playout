@@ -1320,7 +1320,7 @@ test('an item.md with Git conflict markers is a visible conflict on its row, rea
   const before = read(dir, 'BACKLOG.md');
   assert.throws(() => setStatus(dir, undefined, 'SS-042', 'Queued', 'In progress'), (e) => e.status === 409 && e.fields.reason === 'conflict-markers' && /work\/SS-042\/item\.md has Git conflict markers/.test(e.message));
   const decision = read(dir, 'work/SS-040/decisions/D-01.md');
-  assert.throws(() => answerItemDecision(dir, undefined, 'SS-040', 'D-01', { base: d1.revision, choice: 'A', date: '2026-12-05' }), (e) => e.status === 409 && e.fields.reason === 'conflict' && e.fields.draft.choice === 'A');
+  assert.throws(() => answerItemDecision(dir, undefined, 'SS-040', 'D-01', { base: d1.revision, choice: 'A', date: '2026-12-05' }), (e) => e.status === 409 && e.fields.reason === 'conflict-markers' && e.fields.draft.choice === 'A');
   assert.equal(read(dir, 'BACKLOG.md'), before, 'nothing written');
   assert.equal(read(dir, 'work/SS-040/decisions/D-01.md'), decision);
 });
@@ -1351,6 +1351,60 @@ test('a UI refactor whose current.html shows an image that is not in its folder 
   assert.equal(read(dir, 'BACKLOG.md'), before);
   write(dir, { 'work/SS-043/shots/home.png': 'png' });
   setStatus(dir, undefined, 'SS-043', 'Queued', 'In progress');
+});
+
+test('PL-101: a setext heading and markers quoted in a code block are not a conflict; a real conflict still is', (t) => {
+  const dir = repo(t);
+  const fence = '`'.repeat(3);
+  const quoted = `${fence}\n<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> branch\n${fence}\n`;
+  const healthy = { setext: 'They reset at midnight.\n\nNotes\n=======\n', quoted: `They reset at midnight.\n\n${quoted}` };
+  const flagged = Object.keys(healthy).filter((k) => {
+    write(dir, { 'work/SS-042/item.md': FULL_BUG.replace('They reset at midnight.\n', healthy[k]) });
+    const row = readBacklog(dir).rows.find((r) => r.id === 'SS-042');
+    return row.readOnly || row.problems.length || readItem(dir, undefined, 'SS-042').readOnly;
+  });
+  assert.deepEqual(flagged, [], 'a heading underlined with seven = signs, and markers quoted in a code block, are not a conflict');
+  // A real conflict next to a quoted one is still caught, on status change and on answer with one reason.
+  write(dir, { 'work/SS-042/item.md': `${FULL_BUG}\n${quoted}\n<<<<<<< HEAD\nA\n=======\nB\n>>>>>>> theirs\n` });
+  assert.equal(readItem(dir, undefined, 'SS-042').readOnly, true);
+  assert.throws(() => setStatus(dir, undefined, 'SS-042', 'Queued', 'In progress'), (e) => e.status === 409 && e.fields.reason === 'conflict-markers');
+});
+
+test('PL-101: a BACKLOG.md conflict is refused as conflict-markers on answer too, with the draft', (t) => {
+  const dir = repo(t);
+  const [d1] = readItem(dir, undefined, 'SS-040').decisions;
+  write(dir, { 'BACKLOG.md': `${BACKLOG()}<<<<<<< HEAD\n=======\n>>>>>>> theirs\n` });
+  assert.throws(() => answerItemDecision(dir, undefined, 'SS-040', 'D-01', { base: d1.revision, choice: 'A' }), (e) => e.status === 409 && e.fields.reason === 'conflict-markers' && e.fields.draft.choice === 'A');
+});
+
+test('PL-101: a UI refactor finds each image current.html shows that is on disk, however it is written or wherever it is', (t) => {
+  const dir = repo(t);
+  const html = (srcs) => `<main>${srcs.map((src) => `<img src="${src}">`).join('')}</main>`;
+  write(dir, {
+    'BACKLOG.md': `${BACKLOG()}| [SS-043](work/SS-043/) | Home screen | UI refactor | | Queued |\n`,
+    'work/SS-043/item.md': '# SS-043: Home screen\n\nUI refactor\n\n## Intent\n\nCalmer.\n\nNotes\n=======\n\n## Definition of done\n\nCalm.\n',
+    'work/SS-043/wireframe.html': '<p>Calm</p>',
+    'work/SS-043/shots/my home.png': 'png',
+    'work/SS-043/a/b/c/d/deep.png': 'png',
+    'work/SS-043/decisions/chart.png': 'png',
+    'work/SS-043/shots/new.avif': 'avif',
+    'work/SS-042/shots/other.png': 'png',
+  });
+  const one = (src) => {
+    write(dir, { 'work/SS-043/current.html': html([src]) });
+    try { return setStatus(dir, undefined, 'SS-043', 'Queued', 'In progress'), null; } catch (e) { return e; } finally { write(dir, { 'BACKLOG.md': `${BACKLOG()}| [SS-043](work/SS-043/) | Home screen | UI refactor | | Queued |\n` }); }
+  };
+  assert.deepEqual(['shots/my%20home.png', 'a/b/c/d/deep.png', 'decisions/chart.png', 'shots/new.avif'].filter((src) => one(src)), [], 'each is on disk');
+  // Truly missing, or outside the folder: still named.
+  // A link that leads out of the folder is not served (sendItemFile), so it is not there either.
+  fs.symlinkSync(file(dir, 'work/SS-042/shots/other.png'), file(dir, 'work/SS-043/shots/link.png'));
+  write(dir, { 'work/SS-043/.hidden/a.png': 'png' });
+  const long = `${'x'.repeat(5000)}.png`;
+  for (const [src, name] of [['shots/gone.png', 'shots/gone.png'], ['shots/my%20gone.png', 'shots/my gone.png'], ['../SS-042/shots/other.png', '../SS-042/shots/other.png'],
+    ['shots/link.png', 'shots/link.png'], ['.hidden/a.png', '.hidden/a.png'], ['a%00.png', 'a\0.png'], [long, long]]) {
+    const e = one(src);
+    assert.ok(e && e.status === 409 && e.fields.reason === 'light' && e.fields.missing.includes(`current.html image ${name}`), src);
+  }
 });
 
 test('a record whose answer to one decision is malformed is a conflict, read only: a comment is refused and the file kept', (t) => {

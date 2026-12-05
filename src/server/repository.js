@@ -218,16 +218,16 @@ const missingFiles = (id, hasFolder, item) => [id && (itemConflict(id, hasFolder
 const itemConflict = (id, hasFolder, item) => (!hasFolder ? `work/${id}/ is missing` : item && hasConflictMarkers(item.text) ? `work/${id}/item.md has Git conflict markers` : null);
 
 /** Refuses any write to an item whose item.md has Git conflict markers: Playout never resolves it (section 6). */
-function refuseMarkedItem(folder, id, fields = { reason: 'conflict-markers' }) {
+function refuseMarkedItem(folder, id, fields = {}) {
   if (hasConflictMarkers(readText(path.join(itemDir(folder, id), 'item.md')) ?? '')) {
-    fail(409, `work/${id}/item.md has Git conflict markers. Resolve them first.`, fields);
+    fail(409, `work/${id}/item.md has Git conflict markers. Resolve them first.`, { reason: 'conflict-markers', ...fields });
   }
 }
 
 // What an item's folder may serve (section 2: wireframe.html, current.html and the images and styles they show).
 // Scripts are never served, and pages are sent with a policy that stops any script in them (backlogs.js).
-export const ITEM_FILE = /\.(?:html|css|png|jpe?g|gif|webp|svg|woff2?)$/i;
-const IMAGE = /\.(?:png|jpe?g|gif|webp|svg)$/i;
+export const ITEM_FILE = /\.(?:html|css|png|jpe?g|gif|webp|avif|svg|woff2?)$/i;
+const IMAGE = /\.(?:png|jpe?g|gif|webp|avif|svg)$/i;
 
 /**
  * The item folder's wireframe, current screen and images, by their path in the folder: { wireframe, current, images }.
@@ -249,6 +249,22 @@ function itemFiles(dir) {
   const page = (name) => (fs.statSync(path.join(dir, name), { throwIfNoEntry: false })?.isFile() ? name : null);
   return { wireframe: page('wireframe.html'), current: page('current.html'), images };
 }
+
+/**
+ * Whether a path that current.html shows, such as shots/home.png, is a file the item folder `dir` serves, as
+ * sendItemFile (backlogs.js) reads it: no hidden or empty segment, and no link that leads out of the folder.
+ */
+export const inFolder = (dir) => (name) => {
+  const segments = String(name).split(/[\\/]/);
+  if (segments.some((s) => !s || s.startsWith('.'))) return false;
+  try {
+    const root = fs.realpathSync(dir);
+    const file = fs.realpathSync(path.join(dir, ...segments));
+    return file.startsWith(root + path.sep) && fs.statSync(file).isFile();
+  } catch {
+    return false; // missing, a NUL byte, a name too long: not there
+  }
+};
 
 function refused(error, draft) {
   if (!(error instanceof BacklogRefused)) throw error;
@@ -286,7 +302,7 @@ export function setStatus(projectDir, repo, id, from, to) {
     if (row && statusRole(vocabulary, from) === 'waiting' && statusRole(vocabulary, to) !== 'waiting') {
       const dir = itemDir(folder, id);
       const files = fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name);
-      const missing = missingForm(row.type, readText(path.join(dir, 'item.md')), [...files, ...itemFiles(dir).images], readText(path.join(dir, 'current.html')));
+      const missing = missingForm(row.type, readText(path.join(dir, 'item.md')), files, readText(path.join(dir, 'current.html')), inFolder(dir));
       if (missing.length) fail(409, `${id} cannot move to ${to} until work/${id}/ has its full form. Missing: ${missing.join(', ')}.`, { reason: 'light', missing });
     }
     return writeRevised(project.dir, backlogFile(folder), file.revision, next);
@@ -315,10 +331,10 @@ export function answerItemDecision(projectDir, repo, id, d, { base, choice, own,
     const parsed = backlog && parseBacklog(backlog.text);
     const row = parsed?.rows.find((r) => r.id === id);
     if (!row) fail(404, `${id} is not in ${folder.label}'s BACKLOG.md.`);
-    if (parsed.conflict) fail(409, `${folder.label}'s BACKLOG.md has Git conflict markers. Resolve them first.`, { reason: 'conflict' });
+    if (parsed.conflict) fail(409, `${folder.label}'s BACKLOG.md has Git conflict markers. Resolve them first.`, { reason: 'conflict-markers', draft });
     if (parsed.readOnly) fail(409, `${folder.label}'s BACKLOG.md cannot be changed until it is fixed: ${parsed.problems.join('; ')}.`, { reason: 'conflict' });
     if (parsed.rows.filter((r) => r.id === id).length > 1) fail(409, `${id} is listed twice in ${folder.label}'s BACKLOG.md. Fix the file first.`, { reason: 'conflict' });
-    refuseMarkedItem(folder, id, { reason: 'conflict', draft });
+    refuseMarkedItem(folder, id, { draft });
     const file = decisionFile(folder, id, d);
     const listed = readDecisions(folder, id).find((x) => x.name === `${d}.md`);
     if (!listed) fail(404, `${id} has no decision ${d}.`);

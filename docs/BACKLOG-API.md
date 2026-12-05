@@ -140,7 +140,7 @@ GET /api/projects/:p/item-files/:repo/:id/<path>
 
 `:repo` is the item's `repo` from the reply above, URL-encoded like every path part. `<path>` is a name from `files`, such as `wireframe.html` or `shots/home.png`. Relative links inside a page (such as `kit/devices.css`) resolve to this same route, so a page opened from it loads its own styles and images.
 
-- Served: `.html`, `.css`, images (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.svg`) and fonts, from inside the item's folder only.
+- Served: `.html`, `.css`, images (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.avif`, `.svg`) and fonts, from inside the item's folder only.
 - Never served: scripts, decision files, hidden files, anything a link points to outside the folder. These answer 404.
 - Every file comes with `Content-Security-Policy: sandbox allow-same-origin; default-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; base-uri 'none'; form-action 'none'`. No script in a page runs and nothing loads from another site. Show pages in a web view as they are; do not strip the header.
 
@@ -189,6 +189,7 @@ Nothing is written in every case below.
 | 400 | `no-custom-answers` | `Other` sent to a backlog without the custom answers declaration | Pick a letter |
 | 409 | `stale` | The decision file changed after you read it (another answer, an agent's edit) | `current` holds the newer decision (text, revision, options, answer). Keep the person's words (`draft`), show both, and send again only from `current.revision` after the person confirms |
 | 409 | `decided` | The decision was answered already, from the same revision | `current` shows the saved answer. The first valid answer stands. Changing it is a separate action |
+| 409 | `conflict-markers` | `BACKLOG.md` or the item's `item.md` has Git conflict markers | `error` names the file to resolve |
 | 409 | `conflict` | The backlog is read only, the ID is listed twice, the decision file is invalid, or the decision's links conflict (`conflict` above) | `error` says what to fix in the file or the link |
 | 409 | `authority` | A feature answers this decision in Playout (`authority: "record"`) | Answer it in that feature's Decide step |
 | 404 | (none) | No such project, item or decision | |
@@ -211,7 +212,7 @@ POST /api/projects/:p/backlog/:id/status[?repo=label]
 { "from": "Queued", "to": "In progress" }
 ```
 
-`from` is the status you saw. If the cell holds anything else now, the change is refused with 409 and nothing is written. Only that one cell changes. A status the backlog does not use is refused with 400. `Needs decision` follows the open decisions and is set or cleared by answering, not by hand. Starting an item (leaving the waiting status) needs its full form for its type (contract section 2), and for a UI refactor every image its `current.html` shows from the folder: 409 `light` with each one in `missing`. A row that is read only is refused with 409 (`missing-folder`, `conflict-markers`). The reply holds the new `backlog`.
+`from` is the status you saw. If the cell holds anything else now, the change is refused with 409 and nothing is written. Only that one cell changes. A status the backlog does not use is refused with 400. `Needs decision` follows the open decisions and is set or cleared by answering, not by hand. Starting an item (leaving the waiting status) needs its full form for its type (contract section 2), and for a UI refactor every image its `current.html` shows from the folder, at any depth and percent-decoded: 409 `light` with each one in `missing`. A row that is read only is refused with 409 (`missing-folder`, `conflict-markers`). The reply holds the new `backlog`.
 
 ## 7. Hear changes live
 
