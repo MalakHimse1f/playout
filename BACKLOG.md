@@ -15,7 +15,6 @@ Open work on the Playout web app.
 
 | ID | Title | Type | Status |
 | --- | --- | --- | --- |
-| [PL-032](work/PL-032/) | Apply the humanizer rules to agent-generated text | Enhancement | In progress |
 | [PL-033](work/PL-033/) | Decide how outside submissions reach another machine | Enhancement | In progress |
 | [PL-034](work/PL-034/) | Verify parallel builders and stop recovery with real agents | Enhancement | Open |
 | [PL-035](work/PL-035/) | Verify a full automatic fix and re-review with real agents | Enhancement | Open |
