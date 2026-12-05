@@ -2,7 +2,7 @@
 // outside agent reported back. The text itself comes from the server (src/server/handoff.js), which writes the
 // files it points at first.
 
-import { orderUpdates } from '/core/updates.js';
+import { cannotUndo, orderUpdates } from '/core/updates.js';
 import { api, registerApi } from '../api.js';
 import { dialog, h, modKey, relTime, toast } from '../ui.js';
 import { isOwner } from './commands.js';
@@ -67,7 +67,7 @@ export function outsideWords(record, item) {
   return null;
 }
 
-/** What outside agents reported on this order, newest first, with Undo on the one that set its state. */
+/** What outside agents reported on this order, newest first, with Undo while the order is as one left it. */
 export function outsideSection(item, ctx, d = 1) {
   const record = ctx.s.view.record;
   const list = orderUpdates(record, item.id).slice(0, 3);
@@ -85,6 +85,6 @@ export function outsideSection(item, ctx, d = 1) {
       u.checks ? h('p.bl-after', `Checks: ${u.checks}`) : null,
       !u.applied ? h('p.bl-after', `Changed nothing. ${u.reason}`) : null,
       u.undone ? h('p.bl-after', `Undone by ${u.undone.by} ${relTime(u.undone.at)}.`) : null,
-      u.applied && !u.undone && owner ? h('div.bl-act', h('button.btn.sm', { type: 'button', onclick: () => undo(u) }, 'Undo')) : null)),
+      owner && !cannotUndo(record, u) ? h('div.bl-act', h('button.btn.sm', { type: 'button', onclick: () => undo(u) }, 'Undo')) : null)),
     h('p.bl-after', 'An agent outside Playout reports only how its work order ended. Decisions and the spec stay with people.'));
 }
