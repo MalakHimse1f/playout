@@ -1,6 +1,6 @@
 import { newRequestId } from './api.js';
 import { holdReloadForSave, trackDraft } from './live.js';
-import { h, toast } from './ui.js';
+import { h, modKey, toast } from './ui.js';
 
 const values = new Map();
 const pending = new Set();
@@ -52,6 +52,7 @@ export function closedReply({ frame }, commentId) {
       } catch {
         text.focus();
         text.select();
+        toast(`This browser blocked copying. The draft is selected: press ${modKey()} C to copy it.`, { ms: 6000 });
       }
     } }, 'Copy draft'));
 }
