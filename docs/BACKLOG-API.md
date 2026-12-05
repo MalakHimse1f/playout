@@ -81,7 +81,7 @@ GET /api/projects/:p/backlog?repo=api   the backlog of the code folder labeled "
 
 - `rows` are in the file's order, which is the priority order (contract section 2).
 - `area` is the Area cell when the table has an Area column; otherwise the field is left out (as in this example).
-- `summary` is one line taken from the item's Desired behavior (or Intent, Current behavior, Source), or null.
+- `summary` is one line taken only from the item's description section (Desired behavior, or Intent for a UI refactor): its first line of prose, skipping `Depends on:` and `Decision needed:` lines and code; else the name of its first Scenario; else null. It never comes from another section.
 - `statuses`, `waiting` and `finished` come from the file's "How this works" declarations (contract section 4). Show a status you do not know as written.
 - `declarations.customAnswers` is true when the backlog takes answers in a person's own words (contract section 3.1).
 - `problems` on a row is a warning about that item: `work/SS-050/ is missing`, `work/SS-051/item.md is missing`, a malformed cell, an undeclared status. The rest of the list still loads.
@@ -118,14 +118,14 @@ GET /api/projects/:p/backlog/:id[?repo=label]
 { "id": "D-01", "name": "D-01.md", "title": "Which chart first", "status": "Open", "open": true,
   "question": "markdown",
   "options": [ { "letter": "A", "text": "Weekly. One chart a week." }, { "letter": "B", "text": "Monthly" } ],
-  "recommendation": "A",
+  "recommendation": "A", "recommendationWhy": "Coaches plan by week.",
   "answer": { "choice": null, "own": null, "decided": null, "note": null, "unknown": [] },
   "outcome": "open", "problems": [],
   "revision": "<sha256 of the decision file>", "text": "the whole file" }
 ```
 
 - An option's `text` is the whole line after the letter, with or without a period (contract section 3).
-- `recommendation` is a letter, `none`, or null when the file has none.
+- `recommendation` is a letter, `none`, or null when the file has none. `recommendationWhy` is the reason written after it (`Recommendation: A. <why>`), or null when the line gives none.
 - A decided file has `answer.choice` (a letter, or `Other` for own words), `answer.own` (the person's own words exactly as stored, line breaks kept), `answer.decided` (`YYYY-MM-DD`) and `answer.note`.
 - Keep `revision`. An answer must send it back.
 
@@ -182,7 +182,7 @@ Nothing is written in every case below.
 
 | Status | `reason` | When | What to do |
 | --- | --- | --- | --- |
-| 400 | (none) | Empty, whitespace-only or overlong text, no `choice`, a letter that is not an option, a note on two lines, a note with an own answer, `Other` where the backlog takes no own words | Show `error` to the person; fix the input |
+| 400 | (none) | Empty, whitespace-only or overlong text, no `choice`, a letter that is not an option, a note on two lines, a note with an own answer | Show `error` to the person; fix the input |
 | 400 | `no-custom-answers` | `Other` sent to a backlog without the custom answers declaration | Pick a letter |
 | 409 | `stale` | The decision file changed after you read it (another answer, an agent's edit) | `current` holds the newer decision (text, revision, options, answer). Keep the person's words (`draft`), show both, and send again only from `current.revision` after the person confirms |
 | 409 | `decided` | The decision was answered already, from the same revision | `current` shows the saved answer. The first valid answer stands. Changing it is a separate action |

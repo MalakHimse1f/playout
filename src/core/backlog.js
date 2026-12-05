@@ -304,32 +304,33 @@ export function itemSections(text) {
   return found.map((m, i) => ({ heading: m[1].trim(), text: item.slice(m.index + m[0].length, found[i + 1]?.index).trim() }));
 }
 
-// Where an item says what it is about, by type: the first of these with prose gives its one line.
-const SUMMARY_FROM = ['Desired behavior', 'Intent', 'Current behavior', 'Source'];
+// The item's description section (section 2): Desired behavior (Bug, Enhancement and the light shape) or Intent (UI refactor).
+const SUMMARY_FROM = ['Desired behavior', 'Intent'];
 const SUMMARY_MAX = 200;
+const cut = (line) => (line.length <= SUMMARY_MAX ? line : `${line.slice(0, SUMMARY_MAX).replace(/\s+\S*$/, '')}...`);
 
 /**
- * One line that says what an item is about: the first line of prose (not a heading, code or a "Depends on:" note)
- * of its Desired behavior, Intent, Current behavior or Source, else of the whole file after its title and type.
- * Null when there is none. Cut at a word with "..." past 200 characters.
+ * One line that says what an item is about, taken only from its description section (Desired behavior or Intent):
+ * its first line of prose, skipping headings, code and "Depends on:", "Runs in parallel" and "Decision needed:"
+ * lines; else the name of its first Scenario. Never from another section. Null when there is none. Cut at a word
+ * with "..." past 200 characters.
  */
 export function itemSummary(text) {
   const sections = itemSections(text);
-  // The whole file after its title line and the type line below it.
-  const rest = String(text ?? '').replace(/^﻿/, '').replace(/\r\n?/g, '\n').replace(/^# [^\n]*\n\s*[^\n]*\n?/, '');
-  const bodies = [...SUMMARY_FROM.map((h) => sections.find((s) => s.heading === h)?.text), rest];
-  for (const body of bodies) {
-    let fenced = false;
-    for (const raw of String(body ?? '').split('\n')) {
-      const line = raw.trim();
-      if (line.startsWith('```')) { fenced = !fenced; continue; }
-      if (fenced || !line || /^(#|\||<|Depends on:|Runs in parallel|Decision needed:)/i.test(line)) continue;
-      const plain = line.replace(/^[-*]\s+|^\d+\.\s+/, '');
-      if (plain.length <= SUMMARY_MAX) return plain;
-      return `${plain.slice(0, SUMMARY_MAX).replace(/\s+\S*$/, '')}...`;
+  const body = SUMMARY_FROM.map((h) => sections.find((s) => s.heading === h)?.text).find((t) => t !== undefined) ?? '';
+  let fenced = false;
+  let scenario = null;
+  for (const raw of body.split('\n')) {
+    const line = raw.trim();
+    if (line.startsWith('```')) { fenced = !fenced; continue; }
+    if (fenced) {
+      scenario ??= /^Scenario(?: Outline)?:\s*(.+)$/.exec(line)?.[1] ?? null;
+      continue;
     }
+    if (!line || /^(#|\||<|Depends on:|Runs in parallel|Decision needed:)/i.test(line)) continue;
+    return cut(line.replace(/^[-*]\s+|^\d+\.\s+/, ''));
   }
-  return null;
+  return scenario && cut(scenario);
 }
 
 export const decisionNumber = (name) => DECISION_FILE.exec(name)?.[1] ?? null;
@@ -380,7 +381,7 @@ export function parseAnswer(bodyLines, breaks = []) {
 
 /**
  * Reads one D-NN file. Never throws. Returns { id, title, status, question, options: [{ letter, text }],
- * recommendation, answer, outcome, problems } where outcome is 'open' | 'option' | 'own' | 'unrecognized' | 'invalid'.
+ * recommendation, recommendationWhy, answer, outcome, problems } where outcome is 'open' | 'option' | 'own' | 'unrecognized' | 'invalid'.
  * `customAnswers`: the backlog declares Choice Other with Own answer. Without it, "Choice: Other" with no Own answer
  * is an older free-text answer: unrecognized, shown with its exact text, never an option.
  */
@@ -422,7 +423,10 @@ export function parseDecision(text, name = '', { customAnswers = false } = {}) {
   const twice = new Set(letters).size !== letters.length;
   if (twice) problems.push('an option letter is used twice');
   const recommendationLine = optionLines.find((l) => /^Recommendation: /.test(l));
-  const recommendation = recommendationLine ? (/^Recommendation: ([A-Z]|none)\b/.exec(recommendationLine)?.[1] ?? null) : null;
+  const recommended = recommendationLine ? /^Recommendation: ([A-Z]|none)\b[.,:;]?\s*(.*)$/.exec(recommendationLine.trimEnd()) : null;
+  const recommendation = recommended?.[1] ?? null;
+  // The reason after the letter ("A. why", "A, why"), as written; null when there is none.
+  const recommendationWhy = recommended?.[2] || null;
   const answer = parseAnswer(answerLines ?? [], answerBreaks);
   let outcome = 'invalid';
   if (status === 'Open') {
@@ -446,7 +450,7 @@ export function parseDecision(text, name = '', { customAnswers = false } = {}) {
   // Conflict markers, a title naming another D-NN, missing or misordered sections, or one letter for two options:
   // shown read only, never answered.
   if (hasConflictMarkers(text) || !title || (wanted && title[1] !== `D-${wanted}`) || !shaped || twice || statusLines.length > 1 || (statusLines.length === 1 && !exact) || emptyQuestion) outcome = 'invalid';
-  return { id: title?.[1] ?? (wanted ? `D-${wanted}` : null), title: title?.[2] ?? '', status, open, question, options, recommendation, answer, outcome, problems };
+  return { id: title?.[1] ?? (wanted ? `D-${wanted}` : null), title: title?.[2] ?? '', status, open, question, options, recommendation, recommendationWhy, answer, outcome, problems };
 }
 
 /**

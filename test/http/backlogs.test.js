@@ -8,9 +8,9 @@ import { test } from 'node:test';
 
 import { backlogsHttpPackage } from '../../src/server/backlogs.js';
 import { liveHttpPackage } from '../../src/server/live.js';
-import { repositoryHttpPackage } from '../../src/server/repository.js';
+import { readBacklog, repositoryHttpPackage } from '../../src/server/repository.js';
 import { addProject } from '../../src/server/store.js';
-import { projectFiles, tempDir, write } from '../server/helpers.js';
+import { projectFiles, tempDir, useHome, write } from '../server/helpers.js';
 import { VISITOR_ADDRESS, call, join, keyOf, listen, world } from './helpers.test.js';
 
 const packages = [liveHttpPackage, repositoryHttpPackage, backlogsHttpPackage];
@@ -41,7 +41,7 @@ const SHAPESHIFTR = {
   'work/SS-040/decisions/D-01.md': DECISION('01', 'Which chart first'),
   'work/SS-040/decisions/D-02.md': DECISION('02', 'Which colour', 'Choice: B\nDecided: 2026-12-01\nNote: grays only\n'),
   'work/SS-042/item.md': '# SS-042: Streak badge\n\nBug\n\n## Current behavior\n\nStreaks break at midnight.\n\n## Desired behavior\n\nThey survive midnight.\n\n## Definition of done\n\nA streak survives midnight.\n',
-  'work/SS-044/item.md': '# SS-044: Pick a tint\n\nEnhancement\n\n## Desired behavior\n\nThe person picks a tint.\n',
+  'work/SS-044/item.md': '# SS-044: Pick a tint\n\nEnhancement\n\n## Desired behavior\n\nDepends on: SS-040.\n\nThe person picks a tint.\n\n## Desired user experience and UI\n\nNo UI change.\n',
   'work/SS-044/decisions/D-01.md': DECISION('01', 'Which tint'),
   'work/SS-039/item.md': '# SS-039: Old finished\n\nEnhancement\n\n## Desired behavior\n\nDone long ago.\n',
 };
@@ -54,7 +54,8 @@ const PLAYOUT = {
     '| [PL-002](work/PL-002/) | Fix the lock | Bug | Store | In progress |', '',
   ].join('\n'),
   'work/PL-001/item.md': '# PL-001: Faster start\n\nEnhancement\n\n## Desired behavior\n\nPlayout starts in under a second.\n',
-  'work/PL-002/item.md': '# PL-002: Fix the lock\n\nBug\n\n## Current behavior\n\nThe lock sticks.\n',
+  // Its description holds only a scenario: the summary is the scenario's name, never the Current behavior.
+  'work/PL-002/item.md': '# PL-002: Fix the lock\n\nBug\n\n## Current behavior\n\nThe lock sticks.\n\n## Desired behavior\n\n```gherkin\nScenario: The lock frees itself\n  Given a stuck lock\n```\n\n## Definition of done\n\nNo lock sticks.\n',
 };
 
 const read = (dir, name) => fs.readFileSync(path.join(dir, name), 'utf8');
@@ -93,7 +94,7 @@ test('every project\'s backlog: each project shows its counts, and its items com
   const pl = (await get(`/api/projects/${q}/backlog`)).json;
   assert.deepEqual(shape(pl.rows), [
     { id: 'PL-001', title: 'Faster start', type: 'Enhancement', status: 'Open', area: 'Server', summary: 'Playout starts in under a second.' },
-    { id: 'PL-002', title: 'Fix the lock', type: 'Bug', status: 'In progress', area: 'Store', summary: 'The lock sticks.' },
+    { id: 'PL-002', title: 'Fix the lock', type: 'Bug', status: 'In progress', area: 'Store', summary: 'The lock frees itself' },
   ]);
 });
 
@@ -106,8 +107,8 @@ test('one item in full: its sections, each decision with options, recommendation
   assert.deepEqual(item.sections.map((s) => s.heading), ['Desired behavior', 'Desired user experience and UI', 'Definition of done']);
   assert.deepEqual(item.problems, []);
   const [d1, d2] = item.decisions;
-  assert.deepEqual({ id: d1.id, status: d1.status, options: d1.options, recommendation: d1.recommendation, outcome: d1.outcome }, {
-    id: 'D-01', status: 'Open', options: [{ letter: 'A', text: 'Weekly. One chart a week.' }, { letter: 'B', text: 'Monthly' }], recommendation: 'A', outcome: 'open',
+  assert.deepEqual({ id: d1.id, status: d1.status, options: d1.options, recommendation: d1.recommendation, recommendationWhy: d1.recommendationWhy, outcome: d1.outcome }, {
+    id: 'D-01', status: 'Open', options: [{ letter: 'A', text: 'Weekly. One chart a week.' }, { letter: 'B', text: 'Monthly' }], recommendation: 'A', recommendationWhy: 'Coaches plan by week.', outcome: 'open',
   });
   assert.match(d1.revision, /^[0-9a-f]{64}$/);
   assert.deepEqual(d2.answer, { choice: 'B', own: null, decided: '2026-12-01', note: 'grays only', unknown: [] });
@@ -302,4 +303,19 @@ test('with sharing off, another device is refused even with an old key', async (
     assert.equal((await call(server, 'GET', `${url}?key=anything`, { remote })).status, 401, url);
   }
   assert.equal((await call(server, 'GET', '/api/backlogs')).status, 200, 'this Mac reads without a key');
+});
+
+test('a summary comes only from the description: on a copy of this repository\'s own backlog none is another section\'s line', (t) => {
+  useHome(t);
+  const dir = tempDir(t);
+  const here = path.resolve(import.meta.dirname, '../..');
+  fs.cpSync(path.join(here, 'BACKLOG.md'), path.join(dir, 'BACKLOG.md'));
+  fs.cpSync(path.join(here, 'work'), path.join(dir, 'work'), { recursive: true });
+  write(dir, projectFiles());
+  const { rows } = readBacklog(dir);
+  assert.ok(rows.length > 20, `read ${rows.length} rows`);
+  for (const row of rows) {
+    assert.ok(row.summary, `${row.id} has a summary`);
+    assert.doesNotMatch(row.summary, /^(No UI change|Depends on:|Decision needed:|Runs in parallel)/, `${row.id}: ${row.summary}`);
+  }
 });
