@@ -3,14 +3,14 @@
 // result and nothing is written while it is shown. On confirm, the items picked become rows at the end of the
 // project's BACKLOG.md and Enhancement folders work/<ID>/ (item.md and a wireframe.html of the covered screens), with
 // the next free IDs, in the backlog's own format (docs/REPOSITORY-FORMAT.md sections 2 to 4). Nothing is committed.
-// When the backlog's folder has its own check (work/check.mjs) and it fails on what was written, the write is undone.
-import { execFileSync } from 'node:child_process';
+// Each item.md is checked against the format before anything is written (missingForm, its sections, one gherkin
+// block per scenario section); the owner runs their own project check. Playout runs no project script here.
 import fs from 'node:fs';
 import path from 'node:path';
 
 import { backlogSkeleton, idShape, idsIn, appendRows, prefixFor } from '../core/adopt.js';
 import { AUTOPILOT_SHAPES, elementIds } from '../core/autopilot.js';
-import { missingForm, nextId, parseBacklog } from '../core/backlog.js';
+import { itemSections, missingForm, nextId, parseBacklog } from '../core/backlog.js';
 import { scanFolder } from './adopt.js';
 import { conceptFolder } from './concept-change.js';
 import { block, guide, steering } from './prompt.js';
@@ -22,6 +22,10 @@ const MAX_SCENARIOS = 6;
 const fail = (status, message) => { throw new StoreError(status, message); };
 const plain = (text) => String(text ?? '').replace(/\u2014/g, '-').replace(/\r\n?/g, '\n').trim();
 const oneLine = (text) => plain(text).replace(/\s+/g, ' ');
+// Agent prose inside item.md: a heading or a code fence of its own would add a section or break a scenario block.
+const prose = (text) => plain(text).replace(/`{3,}|~{3,}/g, '').replace(/^[ \t]*#{1,6}[ \t]+/gm, '');
+// A step or name inside a gherkin fence: one line, no backticks.
+const step = (text) => oneLine(text).replace(/`+/g, "'");
 const esc = (text) => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /** What a proposal gets wrong: an unknown screen or element, an empty scenario, an element no item covers. */
@@ -52,8 +56,8 @@ export function backlogProblems(value, screens) {
 
 /** One scenario as Gherkin, two-space indented steps as this format's checkers read them. */
 const gherkin = (s) => [
-  `Scenario: ${oneLine(s.name)}`,
-  ...[['Given', s.given], ['When', s.when], ['Then', s.then]].flatMap(([word, steps]) => steps.map((step, i) => `  ${i ? 'And' : word} ${oneLine(step).replace(/^(?:given|when|then|and)\s+/i, '')}`)),
+  `Scenario: ${step(s.name)}`,
+  ...[['Given', s.given], ['When', s.when], ['Then', s.then]].flatMap(([word, steps]) => steps.map((text, i) => `  ${i ? 'And' : word} ${step(text).replace(/^(?:given|when|then|and)\s+/i, '')}`)),
 ].join('\n');
 const fence = (scenarios) => ['```gherkin', scenarios.map(gherkin).join('\n\n'), '```'].join('\n');
 
@@ -67,7 +71,7 @@ export function itemText(id, item, { concept, screens, specFile }) {
     '',
     '## Desired behavior',
     '',
-    plain(item.behavior),
+    prose(item.behavior),
     '',
     `From the concept ${oneLine(concept.name)}, spec \`${specFile}\`.`,
     '',
@@ -75,7 +79,7 @@ export function itemText(id, item, { concept, screens, specFile }) {
     '',
     '## Desired user experience and UI',
     '',
-    plain(item.ui),
+    prose(item.ui),
     '',
     `Screens: ${titles.join(', ')}. Elements (data-el): ${item.elements.map((e) => `\`${e}\``).join(', ')}. wireframe.html shows the screens as drawn, with these elements outlined.`,
     '',
@@ -84,6 +88,18 @@ export function itemText(id, item, { concept, screens, specFile }) {
     fence(item.scenarios),
     '',
   ].join('\n');
+}
+
+const SECTIONS = ['Desired behavior', 'Desired user experience and UI', 'Definition of done'];
+/** Why an item.md is not in the Enhancement form exactly as written, or null: its sections, and one gherkin block with every scenario. */
+export function formProblem(text, item) {
+  const missing = missingForm('Enhancement', text, ['item.md', 'wireframe.html']);
+  if (missing.length) return `missing ${missing.join(', ')}`;
+  const sections = itemSections(text);
+  if (sections.map((x) => x.heading).join('\n') !== SECTIONS.join('\n')) return 'its sections are not exactly Desired behavior, Desired user experience and UI, Definition of done';
+  const done = sections[2].text;
+  if ((text.match(/^```/gm) ?? []).length !== 4 || (done.match(/^Scenario: /gm) ?? []).length !== item.scenarios.length) return 'its scenarios do not read back as written';
+  return null;
 }
 
 /** wireframe.html: the item's screens as the concept drew them, each in a script-free frame, its elements outlined. */
@@ -129,17 +145,6 @@ export async function proposeBacklog(ctx, { n }) {
   return { ok: true, result: { n: Number(n), name: concept.name, items } };
 }
 
-/** The project's own check, when its backlog folder has one: null when it passes or there is none, else what it said. */
-function projectCheck(dir) {
-  if (!fs.existsSync(path.join(dir, 'work', 'check.mjs'))) return null;
-  try {
-    execFileSync(process.execPath, [path.join('work', 'check.mjs')], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 30_000 });
-    return null;
-  } catch (error) {
-    return `${error.stdout ?? ''}${error.stderr ?? ''}`.trim() || error.message;
-  }
-}
-
 /**
  * Writes the items picked from a proposal into the project's backlog: rows at the end of BACKLOG.md (made in the
  * shared format when the folder has none) and one folder each. Writes only BACKLOG.md and work/<new ID>/. Returns
@@ -172,7 +177,7 @@ export function writeBacklog(projectDir, featureId, proposal, picked) {
         const dir = path.join(folder.dir, 'work', id);
         if (fs.existsSync(dir)) fail(409, `work/${id}/ is there already.`);
         const itemMd = itemText(id, item, { concept: found.concept, screens: found.screens, specFile });
-        if (missingForm('Enhancement', itemMd, ['item.md', 'wireframe.html']).length) fail(500, `The item ${id} came out without its full form.`);
+        if (formProblem(itemMd, item)) fail(500, `The item "${item.title}" did not come out in the backlog's format (${formProblem(itemMd, item)}), so nothing was written.`);
         fs.mkdirSync(dir, { recursive: true });
         made.push(dir);
         writeFileAtomic(path.join(dir, 'item.md'), itemMd);
@@ -182,11 +187,6 @@ export function writeBacklog(projectDir, featureId, proposal, picked) {
       const next = appendRows(text, rows);
       if (next === null) fail(409, 'BACKLOG.md cannot be changed until it is fixed.');
       writeRevised(project.dir, file, before ? revisionOf(before) : null, next);
-      const problem = projectCheck(folder.dir);
-      if (problem && rows.some((r) => problem.includes(r.id))) {
-        if (before) writeFileAtomic(file, before.toString('utf8')); else fs.rmSync(file, { force: true });
-        fail(409, `The project's check refused the new items, so nothing was written: ${problem.split('\n').filter((l) => rows.some((r) => l.includes(r.id))).slice(0, 5).join('; ')}`);
-      }
     } catch (error) {
       for (const dir of made) fs.rmSync(dir, { recursive: true, force: true });
       throw error;

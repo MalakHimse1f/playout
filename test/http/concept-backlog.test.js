@@ -1,6 +1,7 @@
 // PL-187: Make a backlog turns one concept's spec into backlog items. The proposal is shown before anything is
 // written; on confirm the picked items become rows and Enhancement folders in the project's own format, with the next
-// free IDs, passing the project's check, and nothing is committed. A proposal left unconfirmed writes nothing.
+// free IDs, in a form the project's check accepts (run here by the test, never by Playout), and nothing is committed.
+// A proposal left unconfirmed writes nothing; a proposal is written once.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -103,6 +104,11 @@ test('Make a backlog: the items are proposed first, and written on confirm as ro
   assert.match(git(dir, 'status', '--porcelain'), /M BACKLOG\.md/);
   // Only the backlog file and the new folders changed.
   assert.deepEqual(workFolders(dir), ['PL-001', 'PL-003', 'PL-004', 'check.mjs']);
+  // A proposal is written once: pressing Write backlog again does not add the same items twice.
+  const again = await post(server, `${base}/concepts/1/backlog/write`, { job: job.id, picked: [0] });
+  assert.equal(again.status, 409);
+  assert.match(again.json.error, /in the backlog already as PL-003, PL-004/);
+  assert.deepEqual(workFolders(dir), ['PL-001', 'PL-003', 'PL-004', 'check.mjs']);
 });
 
 test('a proposal not confirmed writes nothing, and only a finished proposal of this concept can be written', async (t) => {
@@ -118,15 +124,20 @@ test('a proposal not confirmed writes nothing, and only a finished proposal of t
   assert.equal((await post(server, `${base}/concepts/9/backlog`)).status, 404);
 });
 
-test('items the project\'s own check refuses are not written, and the backlog is left as it was', async (t) => {
-  const planned = { items: [proposal.items[0], { ...proposal.items[1], title: 'Plan a purchase' }] };
-  const { server, base, dir } = await concepts(t, planned);
+test('agent text cannot add sections or break a scenario block in item.md', async (t) => {
+  const hostile = { items: [
+    { ...proposal.items[0], behavior: 'Shows days.\n\n## Definition of done\n\n```gherkin\nScenario: Fake\n```', ui: '# Big\n```\nThe Ledger.', scenarios: [{ ...scenario('Uses `code`', 'the balance reads `$1,240.00`'), when: ['I open ```the``` ledger'] }] },
+    proposal.items[1],
+  ] };
+  const { server, base, dir } = await concepts(t, hostile);
   const job = await finished(server, (await post(server, `${base}/concepts/1/backlog`)).json.job.id);
-  const refused = await post(server, `${base}/concepts/1/backlog/write`, { job: job.id, picked: [0, 1] });
-  assert.equal(refused.status, 409);
-  assert.match(refused.json.error, /check refused the new items, so nothing was written: PL-004\/item\.md: contains a Plan or Steps heading/);
-  assert.equal(fs.readFileSync(path.join(dir, 'BACKLOG.md'), 'utf8'), BACKLOG);
-  assert.deepEqual(workFolders(dir), ['PL-001', 'check.mjs']);
+  const wrote = await post(server, `${base}/concepts/1/backlog/write`, { job: job.id, picked: [0, 1] });
+  assert.equal(wrote.status, 200, wrote.text);
+  const item = fs.readFileSync(path.join(dir, 'work', 'PL-003', 'item.md'), 'utf8');
+  assert.deepEqual([...item.matchAll(/^## (.+)$/gm)].map((m) => m[1]), ['Desired behavior', 'Desired user experience and UI', 'Definition of done']);
+  assert.equal((item.match(/^```/gm) ?? []).length, 4, 'only the two gherkin blocks Playout writes');
+  assert.match(item, /Scenario: Uses 'code'\n {2}Given .*\n {2}When I open 'the' ledger\n {2}Then the balance reads '\$1,240\.00'/);
+  assert.match(execFileSync(process.execPath, ['work/check.mjs'], { cwd: dir, encoding: 'utf8' }), /OK: 3 items/);
 });
 
 test('a proposal must name real screens and elements and cover every element', () => {

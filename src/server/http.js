@@ -1733,8 +1733,12 @@ function createApp({ share, deps }) {
       const job = jobs.get(body?.job);
       const proposal = job?.kind === 'backlog' && job.state === 'done' && job.project === params.p && job.feature === f && job.request?.n === Number(params.n) ? job.result : null;
       if (!proposal) throw missing('That proposal is gone. Press Make a backlog again.');
+      if (job.written) throw conflict(`This proposal is in the backlog already as ${job.written.join(', ')}. Press Make a backlog again for new items.`);
       if (!Array.isArray(body.picked) || !body.picked.every((i) => Number.isInteger(i))) throw bad('Send "picked": the indexes of the proposed items to write.');
-      return writeBacklog(dir, f, proposal, [...new Set(body.picked)]);
+      // ponytail: writeBacklog is synchronous, so no second write can start between the check above and this mark.
+      const written = writeBacklog(dir, f, proposal, [...new Set(body.picked)]);
+      job.written = written.items.map((x) => x.id);
+      return written;
     },
 
     /** Visual directions for a new or early app, from one to three named design approaches. */
