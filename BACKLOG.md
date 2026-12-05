@@ -105,3 +105,4 @@ Open work on the Playout web app.
 | [PL-213](work/PL-213/) | Connect Mobbin from inside Playout | Enhancement | Open |
 | [PL-214](work/PL-214/) | Refactor research picks off-topic examples and has loose ends in the Mobbin check, downloads and file names | Bug | Open |
 | [PL-215](work/PL-215/) | Make a backlog sets up the project folder on the person's machine and shows where it goes | Enhancement | Open |
+| [PL-216](work/PL-216/) | One place that shows everything agents are working on | Enhancement | Open |
