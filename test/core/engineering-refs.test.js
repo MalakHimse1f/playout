@@ -297,6 +297,8 @@ test('engineering build stop targets record owner, holds order and descendants, 
   assert.equal(stopped.record.orders.history.state, 'question');
   assert.equal(stopped.record.orders.history.kind, 'engineering');
   assert.equal(stopped.record.orders.history.owner, 'Morgan');
+  const unknownRef = E.raiseEngineeringStop(withDep, 'history', { question: 'Which queue?', refId: 'no-such-ref' }, { by: 'agent', seat: 'agent', at });
+  assert.equal(unknownRef.record.orders.history.owner, 'Morgan', 'a ref not on record falls back to the order\'s own record');
   assert.equal(stopped.record.orders['history-polish'].state, 'held');
   assert.equal(stopped.record.orders[unrelatedId].state, 'ready', 'unrelated order stays available');
 

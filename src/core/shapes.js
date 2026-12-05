@@ -254,6 +254,7 @@ export const STAGES = {
     checks: [{ cmd: 'string', ok: 'boolean', 'blocked?': 'boolean', 'note?': 'string' }],
     choices: [{ what: 'string', why: 'string' }],   // engineering choices the builder made
     questions: ['string'],                           // product questions it could not answer from the spec
+    'engineering?': [{ question: 'string', ref: 'string' }], // engineering questions for an engineering record's owner
   },
 
   review: {

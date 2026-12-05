@@ -578,7 +578,8 @@ export function raiseEngineeringStop(record, orderId, input, who) {
   if (!question) refuse('Describe the engineering question blocking this work order.');
 
   const refs = engineeringRefsForOrder(record, order);
-  const linked = input?.refId ? engineeringRefs(record).find((r) => r.id === input.refId) : refs[0] ?? null;
+  // A ref the builder names that is not on record falls back to the order's own engineering record.
+  const linked = (input?.refId && engineeringRefs(record).find((r) => r.id === input.refId)) || refs[0] || null;
   const owner = cleanLine(input?.owner || linked?.owner || 'Engineering', 80);
 
   const next = structuredClone(record);
