@@ -1718,19 +1718,19 @@ test('a drafted decision is linked only when one Open, unlinked D-NN surely is i
   assert.deepEqual(links(draft((d) => (d.id === 'share-report' ? { ...d, reason: 'As D-04 asks.' } : null))), [null, null, null]);
   // It names two files, or another item's: never a guess.
   assert.deepEqual(links(draft((d) => (d.id === 'share-report' ? { ...d, reason: 'See D-03 and D-01.' } : null))), [null, null, null]);
-  assert.deepEqual(links(draft((d) => (d.id === 'share-report' ? { ...d, reason: 'Like SS-041 D-07.' } : null))), [null, null, 'D-03'], 'another item\'s file is not this one\'s: the same question still links');
   // A file another feature links already is not linked twice (PL-166).
   const other = JSON.parse(fs.readFileSync(new URL('../../samples/trail-notes/record.json', import.meta.url), 'utf8'));
   other.id = 'other';
   other.stage.decisions.decisions[0].link = { repo: label, item: 'SS-040', decision: 'D-03', authority: 'backlog', options: {} };
   write(dir, { '.playout/features/other/record.json': other });
   assert.deepEqual(links(draft(() => null)), [null, null, null]);
-  // A feature that links no item links nothing.
   fs.rmSync(file(dir, '.playout/features/other'), { recursive: true });
+  // A feature that links no item links nothing.
   const record = JSON.parse(read(dir, '.playout/features/trail-notes/record.json'));
-  delete record.link;
-  write(dir, { '.playout/features/trail-notes/record.json': record });
+  write(dir, { '.playout/features/trail-notes/record.json': { ...record, link: undefined } });
   assert.deepEqual(links(draft(() => null)), [null, null, null]);
+  write(dir, { '.playout/features/trail-notes/record.json': record });
+  assert.deepEqual(links(draft((d) => (d.id === 'share-report' ? { ...d, reason: 'Like SS-041 D-07.' } : null))), [null, null, 'D-03'], 'another item\'s file is not this one\'s: the same question still links');
 });
 
 test('a person links a drafted decision to an Open D-NN of the feature\'s item by hand, and unlinks it (PL-109)', (t) => {
@@ -1756,4 +1756,46 @@ test('a person links a drafted decision to an Open D-NN of the feature\'s item b
   const unlinked = linkDecision(dir, 'trail-notes', 'share-report', null, who, rev());
   assert.equal(unlinked.stage.decisions.decisions.find((d) => d.id === 'share-report').link, undefined);
   assert.deepEqual(readItem(dir, undefined, 'SS-040').decisions.find((x) => x.id === 'D-03').links, []);
+});
+
+test('a person\'s unlink stays when Decide drafts again, and a link survives a redraw while its decision does (PL-109)', (t) => {
+  const { dir, label, draft } = drafting(t);
+  const who = { by: 'Lane', seat: 'product' };
+  const rev = () => ({ base: recordRevision(readRecord(dir, 'trail-notes')) });
+  const links = (record) => Object.fromEntries(record.stage.decisions.decisions.map((d) => [d.id, d.link?.decision ?? null]));
+  const logged = () => read(dir, '.playout/features/trail-notes/log.jsonl').trim().split('\n').map((l) => JSON.parse(l)).findLast((l) => l.op === 'stage');
+  assert.equal(links(draft(() => null))['share-report'], 'D-03', 'drafted: the same question links');
+
+  // Unlinked by hand: kept as the person's, and a new draft of the same question does not link it again.
+  const unlinked = linkDecision(dir, 'trail-notes', 'share-report', null, who, rev());
+  assert.deepEqual(unlinked.unlinked, [{ decision: 'share-report', repo: label, item: 'SS-040', file: 'D-03' }]);
+  assert.equal(links(draft(() => null))['share-report'], null);
+  assert.equal(logged().args.linked, undefined);
+
+  // Linked by hand to a file its words do not match: a redraw under the same id keeps it, its map cut to the options left.
+  const linked = linkDecision(dir, 'trail-notes', 'empty-history', 'D-04', who, rev());
+  assert.equal(linked.unlinked.length, 1, 'another pair\'s unlink stays');
+  const kept = draft((d) => (d.id === 'empty-history' ? { ...d, title: 'History when empty' } : null));
+  assert.equal(links(kept)['empty-history'], 'D-04');
+  assert.deepEqual(kept.stage.decisions.decisions.find((d) => d.id === 'empty-history').link, { repo: label, item: 'SS-040', decision: 'D-04', authority: 'backlog', options: {} });
+  // Linking a pair again clears its unlink.
+  assert.equal(linkDecision(dir, 'trail-notes', 'share-report', 'D-03', who, rev()).unlinked, undefined);
+  assert.equal(links(draft(() => null))['share-report'], 'D-03');
+
+  // A redraw without the decision drops its link, and the log says so.
+  const gone = draft((d) => (d.id === 'empty-history' ? { ...d, id: 'history-empty' } : null));
+  assert.equal(links(gone)['history-empty'], null);
+  assert.deepEqual(logged().args.dropped, [{ decision: 'empty-history', file: 'D-04' }]);
+});
+
+test('linking or unlinking needs the seat that chooses, and nothing holding the decision (PL-109)', (t) => {
+  const { dir, draft } = drafting(t);
+  draft((d) => ({ ...d, title: `${d.title} now` }));
+  const rev = () => ({ base: recordRevision(readRecord(dir, 'trail-notes')) });
+  assert.throws(() => linkDecision(dir, 'trail-notes', 'share-report', 'D-03', { by: 'Sam', seat: 'engineering' }, rev()), (e) => e.status === 409 && /Only product changes a decision directly/.test(e.message));
+  assert.throws(() => linkDecision(dir, 'trail-notes', 'share-report', 'D-03', { by: 'Lee', seat: 'leadership' }, rev()), (e) => e.status === 409);
+  const record = JSON.parse(read(dir, '.playout/features/trail-notes/record.json'));
+  write(dir, { '.playout/features/trail-notes/record.json': { ...record, handoff: { by: 'Lane', at: '2026-12-05T12:00:00Z', version: 1, accepted: null } } });
+  assert.throws(() => linkDecision(dir, 'trail-notes', 'share-report', 'D-03', { by: 'Lane', seat: 'product' }, rev()), (e) => e.status === 409 && /the slice is handed off/.test(e.message));
+  assert.equal(readRecord(dir, 'trail-notes').stage.decisions.decisions.find((d) => d.id === 'share-report').link, undefined, 'nothing written');
 });

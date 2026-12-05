@@ -787,18 +787,35 @@ function projectDecisionLinks(dir, record) {
 /** A decision's options a link can map: its own and drafted ones, never the answer in own words. */
 export const linkableOptions = (record, decision) => [...(decision.options ?? []), ...(record.extra?.options?.[decision.id] ?? [])].filter((o) => o.id !== OWN);
 
+const withDecisions = (record, decisions) => ({ ...record, stage: { ...record.stage, decisions: { ...record.stage.decisions, decisions } } });
+
 /**
- * The record with each drafted decision that asks again an Open D-NN of the feature's linked item (askedAgain) linked
- * to that file instead of standing as a second copy (PL-109): authority "backlog", since the question was born in the
- * item (section 8), and the letters mapped by option name (letterMap). A file another decision links already, one
- * Playout answers (`Authority: record`), one two drafted decisions match, and a decision chosen in Playout already
- * are left as they are. Runs under the project's write lock. Returns { record, linked: [{ decision, file }] }.
+ * The record with each drafted decision's link to a D-NN (PL-109), on every save of a drafted `decisions` stage, under
+ * the project's write lock. First, a decision drafted again under the same id keeps the link it had (by hand or
+ * drafted), its letter map cut to the options it still has; a link whose decision is gone is dropped. Then each
+ * other decision that asks again an Open D-NN of the feature's linked item (askedAgain) is linked to it instead of
+ * standing as a second copy: authority "backlog", since the question was born in the item (section 8), letters
+ * mapped by option name (letterMap). Left as they are: a file another decision links already, one Playout answers
+ * (`Authority: record`), one two drafted decisions match, a decision chosen in Playout already, and a pair a person
+ * unlinked (`record.unlinked`). Returns { record, linked: [{ decision, file }], dropped: [{ decision, file }] }.
  */
-function linkDrafted(dir, record) {
+function linkDrafted(dir, given) {
+  const drafted = given.stage?.decisions?.decisions;
+  if (!drafted?.length) return { record: given, linked: [], dropped: [] };
+  let before = null;
+  try { before = readJson(path.join(featureDir(dir, given.id), 'record.json'), null); } catch { /* new or unreadable: nothing to carry */ }
+  const earlier = (before?.stage?.decisions?.decisions ?? []).filter((d) => d?.link && typeof d.id === 'string');
+  const dropped = earlier.filter((d) => !drafted.some((x) => x.id === d.id)).map((d) => ({ decision: d.id, file: d.link.decision }));
+  const record = withDecisions(given, drafted.map((d) => {
+    const was = d.link ? null : earlier.find((x) => x.id === d.id)?.link;
+    if (!was) return d;
+    const ids = new Set(linkableOptions(given, d).map((o) => o.id));
+    return { ...d, link: { ...was, ...(was.options ? { options: Object.fromEntries(Object.entries(was.options).filter(([, id]) => ids.has(id))) } : {}) } };
+  }));
+  const decisions = record.stage.decisions.decisions;
   const target = record.link;
-  const decisions = record.stage?.decisions?.decisions;
-  const none = { record, linked: [] };
-  if (!decisions?.length || typeof target?.repo !== 'string' || !/^[A-Z][A-Z0-9]*-\d+$/.test(target.item ?? '')) return none;
+  const none = { record, linked: [], dropped };
+  if (typeof target?.repo !== 'string' || !/^[A-Z][A-Z0-9]*-\d+$/.test(target.item ?? '')) return none;
   let files;
   try {
     const folder = backlogFolder(readProject(dir), target.repo);
@@ -811,7 +828,12 @@ function linkDrafted(dir, record) {
     }).filter((f) => f && f.outcome === 'open' && !f.problems.length && !taken.has(f.id) && decisionAuthority(f).authority === 'backlog');
   } catch { return none; /* no folder or item here: nothing to link */ }
   const own = (d) => record.choices?.[d.id] && !record.choices[d.id].from;
-  const picks = decisions.map((d) => (d.link || own(d) ? null : askedAgain(d, target.item, files)));
+  // A pair a person unlinked stays unlinked: the match is made on every file, then refused, so it never moves on to another.
+  const unlinked = (d, f) => (record.unlinked ?? []).some((u) => u?.decision === d.id && u.repo === target.repo && u.item === target.item && u.file === f.id);
+  const picks = decisions.map((d) => {
+    const file = d.link || own(d) ? null : askedAgain(d, target.item, files);
+    return file && !unlinked(d, file) ? file : null;
+  });
   const linked = [];
   const next = decisions.map((d, i) => {
     const file = picks[i];
@@ -819,8 +841,7 @@ function linkDrafted(dir, record) {
     linked.push({ decision: d.id, file: file.id });
     return { ...d, link: { repo: target.repo, item: target.item, decision: file.id, authority: 'backlog', options: letterMap(file.options, linkableOptions(record, d)) } };
   });
-  if (!linked.length) return none;
-  return { record: { ...record, stage: { ...record.stage, decisions: { ...record.stage.decisions, decisions: next } } }, linked };
+  return linked.length ? { record: withDecisions(record, next), linked, dropped } : none;
 }
 
 /**
@@ -895,9 +916,9 @@ export function saveRecord(dir, given, logEntry, { base = recordRevision(given) 
   withProjectLock(dir, () => {
     if (base !== undefined) assertRecordRevision(dir, record.id, base);
     if (drafted) {
-      const { linked, ...rest } = linkDrafted(dir, record);
+      const { linked, dropped, ...rest } = linkDrafted(dir, record);
       record = rest.record;
-      if (linked.length) drafted.args = { ...drafted.args, linked };
+      drafted.args = { ...drafted.args, ...(linked.length ? { linked } : {}), ...(dropped.length ? { dropped } : {}) };
     }
     text = recordJson(record);
     writeFileAtomic(path.join(folder, 'record.json'), text);

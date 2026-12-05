@@ -19,7 +19,7 @@ import { registerHttpPackage, unregisterHttpPackage, STALE_MESSAGE } from './htt
 import { StoreError, backlogFolder, decisionLinks, linkableOptions, listFeatures, ownRevision, readProject, readRecord, readText, recordRevision, saveRecord, withProjectLock, writeFileAtomic } from './store.js';
 
 export { backlogFolder };
-import { recordFingerprint } from '../core/record.js';
+import { Refused, recordFingerprint, requireLinkable } from '../core/record.js';
 import { labelOf, storedFolders, withFolders } from '../core/folders.js';
 import { commitSettings, prepareSettingsWrite } from './settings-log.js';
 
@@ -412,6 +412,7 @@ export function linkDecision(projectDir, featureId, decisionId, file, who, { bas
     if (base !== recordRevision(record)) fail(409, STALE_MESSAGE, { reason: 'stale', draft: { decision: file }, current: { record, revision: recordRevision(record) } });
     const decisions = record.stage?.decisions?.decisions ?? [];
     const d = decisions.find((x) => x.id === decisionId) ?? fail(404, `This feature has no drafted decision "${decisionId}".`);
+    try { requireLinkable(record, decisionId, who); } catch (error) { if (error instanceof Refused) fail(409, error.message); throw error; }
     let link = null;
     if (file !== null) {
       const target = record.link ?? fail(409, 'Link the feature to a backlog item first: a decision links to a question of that item.');
@@ -427,8 +428,17 @@ export function linkDecision(projectDir, featureId, decisionId, file, who, { bas
     const at = new Date().toISOString();
     const next = structuredClone(record);
     const nd = next.stage.decisions.decisions.find((x) => x.id === decisionId);
+    // An unlink is kept as the person's: a later draft never links that pair again (linkDrafted). Linking it again clears it.
+    const pair = link ?? d.link;
+    const same = (u) => u?.decision === decisionId && u.repo === pair.repo && u.item === pair.item && u.file === pair.decision;
+    const unlinked = (next.unlinked ?? []).filter((u) => !same(u));
     if (link) nd.link = link;
-    else delete nd.link;
+    else {
+      delete nd.link;
+      unlinked.push({ decision: decisionId, repo: pair.repo, item: pair.item, file: pair.decision });
+    }
+    if (unlinked.length) next.unlinked = unlinked;
+    else delete next.unlinked;
     next.updated = at;
     return saveRecord(project.dir, next, { at, by: who.by, seat: who.seat, op: 'link-decision', args: { decision: decisionId, link } }, { base: recordRevision(record) });
   });
@@ -552,7 +562,9 @@ export const repositoryHttpPackage = {
         const dir = h.projectDirOf(req.params.p);
         const feature = h.featureOf(dir, req.params.f);
         const file = req.body?.decision ?? null;
-        const record = linkDecision(dir, feature, req.params.d, file, h.actor(req.person.name, req.person.seat), { base: req.body?.base });
+        // The seat that chooses a decision (record.js requireLinkable); the lead acts as product, as for a choice.
+        const seat = req.person.seat === 'lead' ? 'product' : req.person.seat;
+        const record = linkDecision(dir, feature, req.params.d, file, h.actor(req.person.name, seat), { base: req.body?.base });
         h.announce(dir, req.params.p, feature, req.person.name);
         return { record, fingerprint: recordFingerprint(record), revision: recordRevision(record) };
       },

@@ -330,8 +330,9 @@ linkFeature(dir, featureId, { repo, item } | null, who, { base })   // record.li
 writeRevised(dir, file, base, text)                   // the precondition write every route above uses
 // routes: GET /api/projects/:p/backlog[?repo=<label>], GET .../backlog/:id, POST .../backlog/:id/status { from, to },
 // POST .../backlog/:id/decisions/:d { base, choice, own?, note?, working? }, PUT .../features/:f/link { repo, item },
-// PUT .../features/:f/decisions/:d/link { base, decision: 'D-NN' | null } (linkDecision, PL-109; drafted decisions that ask
-// an Open D-NN of the feature's item again are linked by saveRecord, store.js linkDrafted),
+// PUT .../features/:f/decisions/:d/link { base, decision: 'D-NN' | null } (linkDecision, PL-109: the choosing seat and
+// requireLinkable's lock; an unlink is kept in record.unlinked; drafted decisions that ask an Open D-NN of the
+// feature's item again are linked by saveRecord, store.js linkDrafted, which keeps links across a redraw by decision id),
 // GET and POST .../tracking. A refused write answers 409 with "This changed. Review the latest version.", the newer
 // file in `current` and the unsaved answer in `draft`. The pure reader and patcher is src/core/backlog.js, which
 // work/check.mjs uses too; the checker keeps columns it does not name, as the format asks.

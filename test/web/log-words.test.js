@@ -75,6 +75,7 @@ test('a link to a backlog question is said in words, drafted or by hand (PL-109)
   assert.equal(say('link-decision', { decision: d.id, link: { item: 'SS-040', decision: 'D-03' } }), `Linked “${d.title}” to SS-040 D-03`);
   assert.equal(say('link-decision', { decision: d.id, link: null }), `Unlinked “${d.title}” from its backlog question`);
   assert.equal(say('stage', { stage: 'decisions', linked: [{ decision: d.id, file: 'D-03' }] }), `Wrote the decisions, linking “${d.title}” to D-03`);
+  assert.equal(say('stage', { stage: 'decisions', dropped: [{ decision: 'gone', file: 'D-04' }] }), 'Wrote the decisions, the link to D-04 went with a decision no longer drafted');
 });
 
 // Every op a feature log line is written with, read from the source so a new op cannot slip through unworded.

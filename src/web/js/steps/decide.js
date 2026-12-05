@@ -364,11 +364,26 @@ export default {
     async function linkTo(d) {
       const choices = linkable();
       let picked = choices[0]?.d.id;
-      const pick = h('div.dc-lopts.dc-linkpick', { attrs: { role: 'radiogroup', 'aria-label': 'Open backlog questions' } });
-      const draw = () => clear(pick, choices.map(({ item, d: f }) => h(`button.dc-lopt${f.id === picked ? '.on' : ''}`, {
-        type: 'button', attrs: { role: 'radio', 'aria-checked': String(f.id === picked) }, onclick: () => { picked = f.id; draw(); },
-      }, h('b', `${item.id} ${f.id}`), h('span', f.title || f.question))));
-      draw();
+      // One radio group: a pick marks the buttons in place, so focus stays; the arrow keys move the pick.
+      const buttons = choices.map(({ item, d: f }, i) => h('button.dc-lopt', { type: 'button', attrs: { role: 'radio' }, onclick: () => pickAt(i) },
+        h('b', `${item.id} ${f.id}`), h('span', f.title || f.question)));
+      const mark = () => buttons.forEach((b, i) => {
+        const on = choices[i].d.id === picked;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-checked', String(on));
+        b.tabIndex = on ? 0 : -1;
+      });
+      const pickAt = (i) => { picked = choices[i].d.id; mark(); buttons[i].focus(); };
+      const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 };
+      const pick = h('div.dc-lopts.dc-linkpick', {
+        attrs: { role: 'radiogroup', 'aria-label': 'Open backlog questions' },
+        onkeydown: (e) => {
+          if (!step[e.key]) return;
+          e.preventDefault();
+          pickAt((Math.max(0, buttons.indexOf(document.activeElement)) + step[e.key] + buttons.length) % buttons.length);
+        },
+      }, buttons);
+      mark();
       await dialog({
         title: 'Link to a backlog question',
         sub: `“${d.title}” is then answered in that question’s decision file, and Playout keeps no second copy. Its letters map to this decision’s options by name.`,

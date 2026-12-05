@@ -18,6 +18,8 @@ Decided 2026-12-05 by the orchestrator for Lane (overnight run; Lane may change 
 
 Decided 2026-12-05 by the orchestrator for Lane (overnight run; Lane may change it): linking by hand is a quiet "Link to a backlog question" button on an unlinked decision's card, shown only when the feature's item has an Open, unlinked D-NN; it opens a chooser of those files. A linked card has "Unlink". The route is `PUT /api/projects/:p/features/:f/decisions/:d/link` with the record revision as `base` (docs/BACKLOG-API.md).
 
+Decided 2026-12-05 by the orchestrator for Lane (overnight run; Lane may change it), after review: a person's unlink is kept in the record as `unlinked: [{ decision, repo, item, file }]` keyed by decision id, and Decide never links that pair again; linking it again by hand clears it. A redraw keeps every link (by hand or drafted) whose decision id is still drafted, its letter map cut to the options still there, so a D-NN answered meanwhile keeps answering it; the link of a decision no longer drafted is dropped and the log's `stage` line says so (`dropped`). Linking and unlinking need the seat that chooses (product, the lead as product, or the agent) and are refused while the decision is held (hand-off, open or settled comment), as a choice is.
+
 ## Definition of done
 
 ```gherkin
