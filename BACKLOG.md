@@ -32,9 +32,8 @@ Open work on the Playout web app.
 | [PL-052](work/PL-052/) | Decide on a phone | UI refactor | Open |
 | [PL-053](work/PL-053/) | Layout on a phone | UI refactor | Open |
 | [PL-055](work/PL-055/) | Use Playout from an iPhone at home, away and offline | Enhancement | Open |
-| [PL-081](work/PL-081/) | A new slice still carries slice 1 labels and exceptions | Bug | In progress |
 | [PL-083](work/PL-083/) | Other folders' checks only run when Playout runs them | Bug | In progress |
-| [PL-084](work/PL-084/) | Some outside reports are never shown | Bug | Open |
+| [PL-084](work/PL-084/) | Some outside reports are never shown | Bug | In progress |
 | [PL-085](work/PL-085/) | Report and update files are never cleared | Bug | Open |
 | [PL-086](work/PL-086/) | Outside agents' orders miss the accepted visual direction | Bug | Open |
 | [PL-087](work/PL-087/) | Proposing new directions drops the accepted one without asking | Bug | Open |
@@ -81,3 +80,10 @@ Open work on the Playout web app.
 | [PL-128](work/PL-128/) | Playbook blocking tests read source text instead of using the page | Bug | Open |
 | [PL-129](work/PL-129/) | Inserting a list item flags existing layout problems as new | Bug | Open |
 | [PL-130](work/PL-130/) | Reloading the profile view drops focus and typed corrections | Bug | Open |
+| [PL-131](work/PL-131/) | Skipped-step requests carry into the next slice | Bug | Open |
+| [PL-132](work/PL-132/) | Slice 1's playbook slot answers fill slice 2 | Bug | Open |
+| [PL-133](work/PL-133/) | Outcomes counts an earlier slice's allowance exception | Bug | Open |
+| [PL-134](work/PL-134/) | Measured so far includes earlier slices | Bug | Open |
+| [PL-135](work/PL-135/) | Backlog offers Review the build on an unbuilt slice | Bug | Open |
+| [PL-136](work/PL-136/) | Some slice tags say slice 1 until their first update | Bug | Open |
+| [PL-137](work/PL-137/) | Other agent adapters may not run other folders' checks | Bug | Open |
