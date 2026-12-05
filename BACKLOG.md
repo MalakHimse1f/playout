@@ -31,8 +31,7 @@ Open work on the Playout web app.
 | [PL-052](work/PL-052/) | Decide on a phone | UI refactor | Open |
 | [PL-053](work/PL-053/) | Layout on a phone | UI refactor | Open |
 | [PL-055](work/PL-055/) | Use Playout from an iPhone at home, away and offline | Enhancement | Open |
-| [PL-103](work/PL-103/) | A row folder without item.md stays writable | Bug | In progress |
-| [PL-104](work/PL-104/) | Record conflict messages use code wording | Bug | Open |
+| [PL-104](work/PL-104/) | Record conflict messages use code wording | Bug | In progress |
 | [PL-105](work/PL-105/) | Open linked backlog questions don't mark Decide as waiting | Bug | Open |
 | [PL-106](work/PL-106/) | A decision answered in its backlog file still blocks the Spec gate | Bug | Open |
 | [PL-107](work/PL-107/) | Playout never writes the read-only copy of a question it answers | Bug | Open |
@@ -87,3 +86,4 @@ Open work on the Playout web app.
 | [PL-156](work/PL-156/) | Image path checks disagree between the server and the repo checker | Bug | Open |
 | [PL-157](work/PL-157/) | Settings transactions and drafts still have rough edges | Bug | Open |
 | [PL-158](work/PL-158/) | The desktop Backlog section is display-only and misses folder changes | Bug | Open |
+| [PL-159](work/PL-159/) | Broken backlog rows give the wrong refusal or none at build | Bug | Open |
