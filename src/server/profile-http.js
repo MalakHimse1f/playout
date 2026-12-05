@@ -40,6 +40,7 @@ import {
   commitProfileRevision,
   dismissProposal,
   exportProfileToRepo,
+  repoProfileRevision,
   freshnessSummary,
   isValidDigest,
   isValidProposalId,
@@ -58,7 +59,11 @@ import {
   writeFreshnessConfig,
 } from './profile-store.js';
 import { registerPromptHook } from './prompt.js';
-import { featureDir, foldersFound, readProject, writeFileAtomic } from './store.js';
+import { featureDir, foldersFound, readProject, recordRevision, savedRevision, writeFileAtomic } from './store.js';
+import { sanitizer } from './migrate.js';
+
+/** The revision record.json will have once `record` is written (cleaned, as every save cleans it). */
+const revisionOnceSaved = (dir, record) => savedRevision(sanitizer(dir)(record));
 
 const PROFILE_PROMPT_STAGES = ['ground', 'research', 'decisions', 'layout', 'plan', 'build'];
 // The code folders that are there; the profile reads and watches all of them.
@@ -106,6 +111,7 @@ function safeProjection(dir, project, { rev = null, now = new Date(), forOwner =
   return {
     appName: project.name,
     hasRepo,
+    ...(forOwner && hasRepo && project.repoDir ? { repoRevision: repoProfileRevision(project.repoDir) } : {}),
     current: current ? {
       profile: current.profile,
       footingLine: profileFootingLine(current.profile),
@@ -644,7 +650,7 @@ export function createProfilePackage(options = {}) {
           if (record.handoff) {
             throw helpers.conflict('A handed-off or released spec keeps its pinned profile evidence. Only drafts can adopt a newer profile.');
           }
-          const currentFp = R.recordFingerprint(record);
+          const currentFp = recordRevision(record); // the bytes of record.json the client read, as in every feature edit
           const check = helpers.checkBaseAndRequest({
             dir,
             scope: `feature:${featureId}`,
@@ -675,9 +681,9 @@ export function createProfilePackage(options = {}) {
             op: 'profile-adopt',
             args: { digest: current.profile.digest },
           };
-          const response = { record: next, fingerprint: nextFp, profileRef: next.profileRef };
+          const response = { record: next, fingerprint: nextFp, revision: revisionOnceSaved(dir, next), profileRef: next.profileRef };
           helpers.commitTransaction(dir, {
-            featureRecord: { id: featureId, record: next, logEntry },
+            featureRecord: { id: featureId, record: next, logEntry, base: recordRevision(record) },
             audit: {
               at: nowIso,
               by: person.name,
@@ -726,7 +732,7 @@ export function createProfilePackage(options = {}) {
             return { digest: loaded.profile.digest, envelope: createPortableEnvelope(loaded.profile, { by: person.name, now: clock() }) };
           }
           if (mode === 'repo') {
-            return exportProfileToRepo(dir, project.repoDir, { rev, includeAgentsSection: Boolean(body?.includeAgentsSection) });
+            return exportProfileToRepo(dir, project.repoDir, { rev, includeAgentsSection: Boolean(body?.includeAgentsSection), base: body?.base });
           }
           throw helpers.bad('Export "mode" must be one of: envelope, agents, repo.');
         },
@@ -764,7 +770,7 @@ export function createProfilePackage(options = {}) {
       helpers.requireSeat(person, ['engineering', 'lead'], 'A named engineer accepts a slice.');
       const input = args[0];
       const items = Array.isArray(input.items) ? input.items : [];
-      const currentFp = R.recordFingerprint(record);
+      const currentFp = recordRevision(record); // the bytes of record.json the client read, as in every feature edit
 
       const check = helpers.checkBaseAndRequest({
         dir,
@@ -773,7 +779,7 @@ export function createProfilePackage(options = {}) {
         payload: { op: 'accept-profile', items, profileBaseDigest: input.profileBaseDigest ?? null, reason: input.reason ?? null },
         base: body?.base,
         current: currentFp,
-        requireBase: false,
+        requireBase: true,
       });
       if (check.duplicate) return check.response;
 
@@ -894,12 +900,13 @@ export function createProfilePackage(options = {}) {
         const response = {
           record: nextRec,
           fingerprint: nextFp,
+          revision: revisionOnceSaved(dir, nextRec),
           waitingForProfileCorrection: true,
           proposal,
         };
         helpers.commitTransaction(dir, {
           files: [[`profile/proposals/${proposalId}.json`, `${JSON.stringify(proposal, null, 2)}\n`]],
-          featureRecord: { id: featureId, record: nextRec, logEntry },
+          featureRecord: { id: featureId, record: nextRec, logEntry, base: recordRevision(record) },
           audit: {
             at: nowIso,
             by: person.name,
@@ -964,13 +971,14 @@ export function createProfilePackage(options = {}) {
         const response = {
           record: nextRec,
           fingerprint: nextFp,
+          revision: revisionOnceSaved(dir, nextRec),
           returnedForRevision: true,
           ...(committedProfile ? { profile: committedProfile } : {}),
           receipt,
         };
         helpers.commitTransaction(dir, {
           files,
-          featureRecord: { id: featureId, record: nextRec, logEntry: returned.log },
+          featureRecord: { id: featureId, record: nextRec, logEntry: returned.log, base: recordRevision(record) },
           audit: {
             at: nowIso,
             by: person.name,
@@ -1036,13 +1044,14 @@ export function createProfilePackage(options = {}) {
       const response = {
         record: nextRec,
         fingerprint: nextFp,
+        revision: revisionOnceSaved(dir, nextRec),
         ...(committedProfile ? { profile: committedProfile } : {}),
         receipt,
       };
 
       helpers.commitTransaction(dir, {
         files,
-        featureRecord: { id: featureId, record: nextRec, logEntry: finalLog },
+        featureRecord: { id: featureId, record: nextRec, logEntry: finalLog, base: recordRevision(record) },
         audit: {
           at: nowIso,
           by: person.name,

@@ -264,6 +264,11 @@ test('custom Design backer invite binds visitor identity without granting owner 
   const claimed = await post(server, `/api/projects/${p}/playbook/invites/claim`, { code: inv.json.code }, { remote, cookie: visitorDes });
   assert.equal(claimed.status, 200, claimed.text);
   assert.equal(claimed.json.claimed.role, 'design');
+  // Invites (code hashes, who made and claimed them) stay on this Mac; the tracked roles file holds the roles only.
+  const tracked = fs.readFileSync(path.join(dir, '.playout', 'playbook-roles.json'), 'utf8');
+  assert.doesNotMatch(tracked, /codeHash|claimedBy|createdBy|invites/);
+  const local = JSON.parse(fs.readFileSync(path.join(dir, '.playout', 'playbook-invites.json'), 'utf8'));
+  assert.equal(local.invites[0].claimedBy !== null && local.invites[0].codeHash.length, 64);
   const stillVisitor = await post(server, `/api/projects/${p}/playbook/import`, { presetId: 'sprint' }, { remote, cookie: visitorDes });
   assert.equal(stillVisitor.status, 403);
 
@@ -413,4 +418,46 @@ test('feature ops (setSlotAnswer, requestDeparture, approveDeparture), setup cha
   const dep2 = await post(server, `${base2}/op`, { op: 'approveDeparture', args: [depId, 'approved'] }, { remote, cookie: visitorEng });
   assert.equal(dep2.status, 200, dep2.text);
   assert.equal(dep2.json.record.departures[0].status, 'approved');
+});
+
+test('invites an older Playout kept in playbook-roles.json leave the tracked file as soon as the project opens', async (t) => {
+  mountCore(t);
+  const { server, p, dir } = await world(t, { share: true, deps: { packages: [createPlaybookPackage()] } });
+  const code = 'older-invite-code';
+  const hash = (await import('node:crypto')).createHash('sha256').update(code).digest('hex');
+  fs.writeFileSync(path.join(dir, '.playout', 'playbook-roles.json'), JSON.stringify({ v: 1, roles: {}, invites: [{ id: 'inv-old', role: 'design', label: 'Sam', codeHash: hash, createdBy: 'Lane', at: '2026-12-01T10:00:00.000Z', claimedBy: null, claimedAt: null }] }));
+  readProject(dir);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, '.playout', 'playbook-roles.json'), 'utf8')).invites, undefined, 'moved on open, before any roles write');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, '.playout', 'playbook-invites.json'), 'utf8')).invites[0].codeHash, hash);
+  const sam = await join(server, { name: 'Sam', seat: 'product' });
+  const claimed = await post(server, `/api/projects/${p}/playbook/invites/claim`, { code }, { remote, cookie: sam });
+  assert.equal(claimed.status, 200, claimed.text);
+  const tracked = JSON.parse(fs.readFileSync(path.join(dir, '.playout', 'playbook-roles.json'), 'utf8'));
+  assert.equal(tracked.invites, undefined, 'dropped from the tracked file on the next write');
+  assert.equal(tracked.roles.design.length, 1);
+  const local = JSON.parse(fs.readFileSync(path.join(dir, '.playout', 'playbook-invites.json'), 'utf8'));
+  assert.equal(local.invites[0].id, 'inv-old');
+  assert.ok(local.invites[0].claimedBy);
+});
+
+test('a playbook proposal, an import proposal, an apply and a role change with no revision are refused and write nothing', async (t) => {
+  const { server, p, dir } = await world(t, { share: true, deps: { packages: [createPlaybookPackage()] } });
+  const files = () => ['playout.json', 'playbook-proposals.json', 'playbook-roles.json'].map((name) => (fs.existsSync(path.join(dir, '.playout', name)) ? fs.readFileSync(path.join(dir, '.playout', name), 'utf8') : null));
+  const before = files();
+  const blind = (url, body) => call(server, 'POST', `/api/projects/${p}/playbook/${url}`, { body, noBase: true });
+  for (const [url, body] of [
+    ['proposals', { title: 'x', reason: 'y', playbook: { inflight: 3 } }],
+    ['import', { presetId: 'sprint', createProposal: true }],
+    ['roles', { role: 'design', identity: 'owner:lane' }],
+  ]) {
+    const refused = await blind(url, body);
+    assert.equal(refused.status, 400, `${url}: ${refused.text}`);
+    assert.equal(refused.json.reason, 'no-base');
+  }
+  const made = await post(server, `/api/projects/${p}/playbook/proposals`, { title: 'x', reason: 'y', playbook: { inflight: 3 } });
+  assert.equal(made.status, 200, made.text);
+  const apply = await blind(`proposals/${made.json.proposal.id}/apply`, { proposalDigest: made.json.proposal.digest });
+  assert.equal(apply.status, 400, apply.text);
+  assert.equal(JSON.parse(files()[0]).playbook?.inflight, JSON.parse(before[0]).playbook?.inflight);
+  assert.equal(files()[2], before[2], 'no role written');
 });

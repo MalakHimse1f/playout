@@ -58,7 +58,8 @@ test('a new project keeps its files in the first folder and remembers every fold
   assert.equal(project.dir, web);
   assert.ok(fs.existsSync(path.join(web, '.playout', 'playout.json')));
   assert.equal(fs.existsSync(path.join(api, '.playout')), false, 'Playout writes nothing in the other folders');
-  assert.deepEqual(project.settings.folders, [{ label: 'web app', path: '.' }, { label: 'API', path: api }]);
+  // A folder beside the project is kept by a path from it, so a clone elsewhere finds it (docs/REPOSITORY-FORMAT.md section 9).
+  assert.deepEqual(project.settings.folders, [{ label: 'web app', path: '.' }, { label: 'API', path: `../${path.basename(api)}` }]);
   assert.equal(project.settings.repo, undefined);
   assert.deepEqual(project.folders.map((f) => [f.label, f.dir]), [['web app', web], ['API', api]]);
 
@@ -73,13 +74,15 @@ test('a new project keeps its files in the first folder and remembers every fold
   assert.deepEqual([none.settings.folders, none.folders, none.repoDir], [[], [], null]);
 });
 
-test('a saved list of folders may not hold the same folder twice, one inside another, or a new folder that is not there', (t) => {
+test('a saved list of folders may not hold the same folder twice, one inside another but the primary, or a new folder that is not there', (t) => {
   const root = tempDir(t);
   const api = tempDir(t);
   fs.mkdirSync(path.join(root, 'inner'));
   const check = (folders, known = []) => settingsFolderProblem(root, { folders }, { known });
   assert.equal(check([{ label: 'app', path: '.' }, { label: 'API', path: api }]), null);
-  assert.match(check([{ label: 'app', path: '.' }, { label: 'inner', path: path.join(root, 'inner') }]), /inner is inside app/);
+  assert.equal(check([{ label: 'app', path: '.' }, { label: 'inner', path: path.join(root, 'inner') }]), null, 'inside the primary: stored relative (section 9)');
+  fs.mkdirSync(path.join(api, 'sub'));
+  assert.match(check([{ label: 'app', path: '.' }, { label: 'API', path: api }, { label: 'sub', path: path.join(api, 'sub') }]), /sub is inside API/);
   assert.match(check([{ label: 'app', path: '.' }, { label: 'again', path: root }]), /app and again are the same folder/);
   assert.match(check([{ label: 'gone', path: path.join(api, 'nope') }]), /There is no folder .*nope \(gone\)/);
   assert.equal(check([{ label: 'gone', path: path.join(api, 'nope') }], [{ path: path.join(api, 'nope') }]), null, 'one already saved may stay while it is missing');

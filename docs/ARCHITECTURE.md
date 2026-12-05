@@ -25,6 +25,14 @@ scaffolds/, samples/      the sample app's starting point and brief
 
 A project is any folder with a `.playout/` folder in it. The registry of known projects is `$PLAYOUT_HOME/projects.json` (`PLAYOUT_HOME` defaults to `~/.playout`). A project with no repository lives in `$PLAYOUT_HOME/projects/<slug>/`.
 
+Which of these files are repository data, and how they are read and written by every client, is the agreed repository format in `docs/REPOSITORY-FORMAT.md` (canonical, tracked outputs, regenerable, historical, local-only: `src/core/project-files.js`). Playout offers a `.playout/.gitignore` and `.playout/.gitattributes` written from that table (`GET` and `POST /api/projects/:p/tracking`, the second only with `{ "consent": true }`, and never over a file that is there). Every save of a canonical file holds the project's `.playout/.write.lock` (`withProjectLock` in `store.js`, never committed), and a write whose bytes equal the file's writes nothing. The lock file carries an owner id, pid, host and time, and is made exclusively. Two live holders never overlap: another process takes it over only when the holder's pid is gone, or when it is older than 10 seconds and was not refreshed, and then only through an exclusive `.takeover` marker so two waiters cannot both take it. A holder refreshes the time during long work (nested saves every 2 seconds, `refreshProjectLock(dir)` between steps of a migration) and removes the file only while it still carries its own owner id. A holder is fenced: right before every rename (`writeFileAtomic`, `replaceFolder`), every log append and every nested save, it reads the lock again, and if another process took it over meanwhile it writes nothing more and answers 409 with reason `busy` (`fence()` in `store.js`). A writer that finds the lock held waits at most 250 ms and is answered 409 with reason `busy`, so the event loop is never blocked for seconds. Every canonical write under `.playout/` takes it: setting a project up (`playout.json`, `PROJECT.md`, `AGENTS.md`), records and logs, settings, `playbook-roles.json` (roles only; invites, with their code hashes, are in the local-only `playbook-invites.json`, and invites an older Playout kept in the roles file move there as soon as the project opens, all or none) and its proposals, `reports/*.md`, a correction remembered into `.playout/AGENTS.md`, profile exports, Spec Kit's `speckit/spec.md` and `speckit/clarify.json`, kit revisions under `kits/`, `kits/kind-threads.json` (by the revision it was read at) and a kit apply's record pins (each a record save by revision), and `updates/*.md`. Spec Kit's agent works in `$PLAYOUT_HOME/state/<project id>/features/<id>/speckit/`, never in the repository; its spec and questions are published into `.playout` together, under the lock. A kit revision whose generated fields name this Mac's paths or carry a secret is refused, so its digest is the digest of what is kept. The tracking offer also lists files under `.playout/` that Git tracks already but that are local-only or historical (`tracked: [{ file, kind, untrack }]`, from `git ls-files`), each with the `git rm --cached` command that untracks it and keeps the file; nothing is run. The settings reads that log a change made outside Playout take it too, after looking again inside it, so two processes log one change once.
+
+What is only about this Mac stays out of the repository, under `$PLAYOUT_HOME/state/<project id>/` (`localDir` in `store.js`; the id is the folder's name and a hash of its path): the recovery state of a save in progress (`.transaction.json`, `.settings-transaction.json`) and, under `features/<id>/`, a feature's historical outputs: the failed first replies in `replies/`, the screenshots in `shots/`, `build-shots/` and `compare/`, `review.json`, `out/builds.json`, the `out/record.json` copy and `out/prototype.previous.html`. Such files an older Playout left in the repository stay where they are and are still read (`historicalFile` reads the `$PLAYOUT_HOME` copy first); a recovery file left in `.playout/` is replayed once and then only it is removed.
+
+Everything written into a canonical file goes through one cleaner first, `sanitizer(dir)` in `migrate.js`, and the save returns the cleaned record with its revision. The cleaner changes only fields Playout generates, by key: paths, folders, files, refs, command lines, `env`, URLs, check results and raw agent output (`path`, `paths`, `dir`, `cwd`, `repo`, `ref`, `refs`, `file`, `files`, `folder`, `where`, `cmd`, `command`, `commands`, `env`, `output`, `stdout`, `stderr`, `error`, `errors`, `raw`, `url`, `not_run`, `stack`, `trace`, `log`, `logs`, `tail`, `out`, `src`, `href`, `shot`, `screenshot`). There a known folder's full path becomes `<label>/<relative path>`, the project folder `.`, Playout's home `$PLAYOUT_HOME` and the home folder `~`, and real token shapes (a private key, a password in a URL, `sk-`, `ghp_`, `github_pat_`, `xox`, `AKIA` keys, a bearer token, `key=value` and `--token` secrets) are cut to `[private]`; a string under a credential-named key becomes `[private]` wherever it is. A full path outside every known folder (one starting at a folder at the machine's root, such as `/opt/...`) becomes `[path]/<its last name>` in a generated field. Words a person or agent wrote (a brief, choices, own answers, notes, comments, layout text, report text) are kept exactly, a full path they typed included, and so is a token pasted into them: the cleaner cannot tell it from the words around it. A report's `line:` is copied from an order Playout wrote, so only that field of a report is cleaned. A setting whose key names a credential is refused with 400 and nothing is saved, because `playout.json` is shared through the repository. Nothing under `own`, `choices`, `comments`, `brief` or `notes` is cleaned, so an own answer to a decision whose id is a generated key (`output`, `path`) keeps its words. A check command (or an allowed command) that names a path only this Mac has (any absolute path but `/dev/`, in any characters, `/工具/deploy-check` too; a home folder however a shell spells it, `~`, `~/...`, `$HOME`, `${HOME}`, `%USERPROFILE%`; a drive letter, the project's own full path, any known folder's full path) or holds a secret (`--token=`, `ghp_`, `sk-`) is kept, as written, in the local-only `.playout/local.json` under `checks`, and read merged over `playout.json`: it still runs here and never enters a tracked file.
+
+Every draft names the revision it was based on, and the write compares it under the lock right before saving. A revision is the SHA-256 of the file's bytes as read, never a fingerprint of its meaning, so a blank line added by hand makes a draft stale. Every feature reply carries `revision`, and a feature edit (`POST .../op`, the profile adopt and accept routes) sends it as `base`; a fingerprint is no base and is refused. Spec Kit notes the revisions of `speckit/spec.md` and `speckit/clarify.json` before its agent runs and publishes nothing if either changed meanwhile: the newer files stay and the run says "This changed. Review the latest version.". A record's revision is that of `record.json` (`recordRevision(record)`; `saveRecord(dir, record, log, { base })` and the `featureRecord` part of `commitTransaction` take it); a feature link takes it as `base` too and accepts nothing else; settings compare the journal revision they were prepared from, and any change of `playout.json`'s bytes, even one that changes no setting, is logged as an outside change of the file, so the revision moves with the bytes. A refused settings draft comes back with the latest files in `current`. A later read never clears it, so an edit made outside Playout since (an agent's, by hand) is never written over. A refused draft answers 409 with `STALE_MESSAGE` ("This changed. Review the latest version.") and the unsaved draft, and the client keeps it. `writeCanonical(dir, file, text, { base })` is the same precondition write for the other files under `.playout/`. Every desktop feature edit (`actions.applyOp`, `applyOpHere` in `state.js`: a Decide choice, the devices picker, every other operation) sends the revision on screen as `base`; only a reply to a comment says `base: null`. A stale edit answers 409 with reason `stale`, the newer record and revision in `current`, the unsaved operation in `draft`, and for a choice what is chosen now (`current.choice`) beside the one not saved (`draft.choice`); the app reads the feature again and says both. Every save reads its file back after the rename (`assertWritten` in `store.js`: `writeCanonical`, `saveRecord`, `commitTransaction`, `commitSettings`): other bytes mean a writer without the lock wrote in between, answered 409 with reason `changed-while-saving` and the file as it is now. A settings file's revision is the hash of its bytes, a byte order mark included, and a save keeps the mark. `GET /api/projects/:p` gives `revisions` for `playout.json`, `PROJECT.md` and `AGENTS.md`, and a template read gives its `revision`; a write of one settings file (`PUT .../files/:name`, `.../templates/:name`) must send a `base`, either that file revision or the journal revision, and is refused without one (400, reason `no-base`). Every desktop settings write sends it with a request ID and reads the project again on a 409. Every other write of a canonical file sends the revision it read as `base` and is refused without one (400, reason `no-base`, "Send the revision you read as "base", so a newer file is never written over."): a feature operation (all but `comment` and `reply`, which only append), a kit or preset apply (the project revision), a kit trial on a feature (the feature's `revision`, listed with each feature), a report action and a gap hold (the feature revision), a profile export into the repository (`repoRevision`), and playbook proposals, approvals, imports, roles and applies (`assertBase` in `store.js`). A settings save refused because the file changed while it was written is not replayed by a later read: its staged transaction is removed and only files still holding its text are put back. A `record.json` of the wrong shape (a list where a map by id belongs, such as `choices: []`) reads as a conflict, 409 with reason `invalid` and the `problem`, and every write to it is refused until it reads again (`recordShapeProblem` in `record.js`). Every write reads back what it wrote: `writeFileAtomic` checks the file after the rename (metrics, the offered `.gitignore`, every settings file), and a log line is appended with `appendChecked`, which checks the bytes it added.
+
 ```
 <project>/
   AGENTS.md                      the repository's own rules for coding agents (optional, never written by Playout without asking)
@@ -36,16 +44,21 @@ A project is any folder with a `.playout/` folder in it. The registry of known p
     features/<feature-id>/
       record.json                the record (section 2)
       log.jsonl                  append-only: one line per operation
-      out/                       rendered outputs: spec.md, slice.feature, backlog.json, orders/<id>.md, brief.md, record.json copy, screens.json, wires/*.png
-      shots/                     screenshots of the built app
-      compare/                   wireframe beside screenshot
+      out/                       rendered outputs: spec.md, slice.feature, backlog.json, orders/<id>.md, brief.md, screens.json, wires/*.png
       metrics.json               one entry per agent call and per check
+    local.json                   this Mac only: the full path of each folder playout.json names without one (never committed)
+
+$PLAYOUT_HOME/state/<project id>/   this Mac only (above)
+  .transaction.json  .settings-transaction.json   a save in progress, replayed on the next read
+  features/<feature-id>/
+    replies/  shots/  build-shots/  compare/  review.json
+    out/                         builds.json, the record.json copy, prototype.previous.html, the screens files the screenshot command reads
 ```
 
 `playout.json`:
 ```json
-{ "v": 1, "name": "Habit tracker",
-  "folders": [{ "label": "app", "path": "." }, { "label": "API", "path": "C:\\code\\habits-api" }],
+{ "v": 2, "name": "Habit tracker",
+  "folders": [{ "label": "app", "path": "." }, { "label": "API", "path": "../habits-api" }, { "label": "design" }],   // "design": its path is in local.json
   "targets": [{ "id": "iphone", "states": ["portrait"], "min_os": "iOS 27" }],
   "kit": "swiftui",
   "unit": "days",
@@ -63,7 +76,9 @@ A project is any folder with a `.playout/` folder in it. The registry of known p
 ```
 `playbook.template` is `gwt`, `ears`, `story`, `checklist`, or the path of the team's own template under `.playout/` (for example `templates/ours.md`). Saving settings that name anything else is refused. A template under `.playout/templates/` (`templates/<name>.md`) can be read and written through the API and proposed by `setup`; a template is accepted only when the project's newest decided feature (else an empty one) can be written with it, and when it prints no raw record: `{{.}}` on an item of a list, or a list or `words` used as a value, would put "[object Object]" in the spec. Such a template is refused wherever it is saved or applied (the template `PUT`, set-up's reply and apply, and a settings save that names the file), with the lists and the fields to name instead. One that is already on disk still writes a spec; the app warns about it. `research` is `recall` (the default) or `web`: with `web`, the `research` stage and the `ask` operation browse when their route uses Claude Code or Codex; every other case runs from memory and emits a note that says why. Which it was is recorded as `lookup` on the run entry and on the job.
 
-`folders` are the product's code folders, each with a label of its own (no two alike, no slash). A path is full, or `.` for the project folder itself. The same folder twice, or one folder inside another, is refused. An older project's `"repo": "<path>"` reads as one folder labeled with that folder's name, and is replaced by `folders` the first time folders are saved. Agents read every folder that is there and know each by its label; a build may change them and nothing else (`src/server/folders.js`). The build rules hold in each folder's repository (docs/BUILD-RULES.md).
+Version 2 (`"v": 2`) keeps only portable paths in `playout.json`: `.` for the project folder, a relative path for a folder inside it or beside it, and no path for one that only this Mac knows (a relative path is read from the project folder first, so `../../other/api` is one); that path is in `.playout/local.json` under its label (`src/server/migrate.js`). Playout reads the settings with those paths joined back in, and a save splits them out again, so the app and agents always see full folders. A clone that has no `local.json` lists such a folder in the project's `absent` (`{ label, file, why }`), not as an error; it is left out of the folders agents reach, settings still save, and giving the folder a full path again attaches it. Opening a version 1 project moves it once: `"v"` and the folder paths change in `playout.json` (its byte order mark and layout kept, the top-level `"v"` found by depth so a nested one is never touched; a missing `"v"` goes in as its first key), and in each feature's `record.json`, `log.jsonl` and `metrics.json` only the generated fields are cleaned, with the same cleaner as every save (paths, secrets in run output): each file and log line is parsed (past a leading byte order mark, as the record reader reads it, the mark kept), and only the strings that change are swapped where they are written, and each file is checked clean before the move is marked done (a file that is not stops the move), so every other byte, a brief, own answers and comments with the full paths a person typed included, stays as it was (a `migrate` line goes in that feature's log). In the settings log the generated fields, each snapshot, and a change's `before` and `after` under a folder, path or check pointer are cleaned; a reason a person gave stays. A check command naming an absolute path (any but `/dev/`) or a secret moves to `local.json`, and invites move out of `playbook-roles.json`, in the same all-or-nothing replace. The move is all or nothing: it builds every new file first (each feature's files, `local.json`, the settings log entry, `playout.json` last), checks that each JSON file parses, then replaces them in order and puts every file back, removing any it created, on any error (the project then opens as it was, with `moveProblem`). A file whose bytes are no longer what the move wrote (saved by someone right after) is left as it is and named in `moveProblem`, and a file that changed after the move read it is not written at all: the move stops, puts back only what it wrote, and names it (`conflicts`). In a `.jsonl` log only the lines that parse are rewritten: a line that does not, such as a last line cut off by a crash, is kept as written and does not stop the move, and the `migrate` line goes on a line of its own after it. A second run changes no byte. Its settings log entry (`via: "migrate"`) holds a full snapshot, is not listed as a save and cannot be restored.
+
+`folders` are the product's code folders, each with a label of its own (no two alike, no slash). A path is full, or `.` for the project folder itself. The same folder twice, or one folder inside another, is refused, except a folder inside the project folder, which is stored relative to it (section 9 of the format). A backlog read without a label names the primary by its label, and that label is accepted back by every backlog route and link, also when no folder is the project folder. An older project's `"repo": "<path>"` reads as one folder labeled with that folder's name, and is replaced by `folders` the first time folders are saved. Agents read every folder that is there and know each by its label; a build may change them and nothing else (`src/server/folders.js`). The build rules hold in each folder's repository (docs/BUILD-RULES.md).
 
 `routing.<stage>` overrides `routing.default` field by field. `checks` are shell commands run in the first code folder that is there; each is optional. `checks.allow` lists further command prefixes a build agent may run (for example `["xcodebuild", "xcrun", "swift"]`).
 
@@ -257,6 +272,74 @@ listProjects()  addProject(dir, settings)  readProject(dir)  writeProjectFile(di
                    // returns); writeProjectFile never saves that field. `name` is a project file or "templates/<name>.md"
 templateFile(dir, name)  listTemplates(dir)   // the file a playbook.template names, or null; ["templates/<name>.md"]
 listFeatures(dir)  readRecord(dir, id)  saveRecord(dir, record, logEntry)  featureDir(dir, id)
+                   // saveRecord cleans the record and log entry (sanitizer) and refuses 409 when record.json changed since read
+withProjectLock(dir, fn)   // runs fn holding .playout/.write.lock; saveRecord, addMetric, commitTransaction, commitSettings,
+                           // commitKitTrial, appendKitDecision, recovery and logging an outside settings change take it
+projectId(dir)  localDir(dir)  localFeatureDir(dir, id)   // $PLAYOUT_HOME/state/<project id>[/features/<id>]
+historicalFile(dir, id, rel)   // a historical output to read: the $PLAYOUT_HOME copy, else the one left in the repository
+// migrate.js: the version 2 move (section 1)
+migrateProject(dir)  splitFolders(root, settings)  joinFolders(root, settings)  detachedFolders(root, settings)  portableText(text, pairs)
+sanitizer(dir)     // value => copy with portable paths and no secrets: every canonical write uses it
+// repository.js: the repository's own files by the repository format (docs/REPOSITORY-FORMAT.md)
+readBacklog(dir, repo)  readItem(dir, repo, id)       // rows read by header, each with its decisions; revisions are SHA-256 of the bytes
+setStatus(dir, repo, id, from, to)                    // one cell; refused unless it still holds `from`
+                   // and `to` is a status the file uses: its declared list, or with none the set its rows use
+                   // (Open, In progress, Needs decision; or Queued, In progress, Needs decision, Done,
+                   // Installed, Deployed), never a mix. Needs decision only while an Open decision or inline
+                   // question exists, and no other status while one does (reasons `unknown-status`,
+                   // `no-question`, `open-question`). A Status line saying open in any case, or with no space,
+                   // and anything named D-NN.md under decisions/ that is not a file count as open. A row whose
+                   // work/<ID>/ folder is missing is refused (`missing-folder`). With no declaration the waiting
+                   // status is Open when a row says Open and none says Queued, Queued otherwise, also after the
+                   // last answer. An ID listed twice, a row with more or fewer cells than the header (a "|" in a
+                   // title), an ID cell that does not link its own work folder, or a row with no title makes the
+                   // whole BACKLOG.md read only; a status the backlog does not declare is shown as written. Without a Custom answers declaration an older
+                   // "Choice: Other" with no Own answer is `unrecognized`, shown as written; "Choice: Other" with
+                   // an Own answer reads as own words either way, and one with a Note: line is a problem (the
+                   // backlog summary lists each decision's `problems`, as the item detail does). Own words keep
+                   // each line break as written (CRLF or LF). A Note keeps any punctuation, an em dash included.
+                   // A light item (`isLightItem`: only Source and Desired behavior) is not moved out of the waiting
+                   // status until item.md has its full form (reason `light`), and no item leaves the waiting status
+                   // without it (`missingForm` in backlog.js: the files and headings of its type, each with text;
+                   // "No UI change" needs no wireframe), the refusal naming what is missing (`missing`).
+                   // work/check.mjs counts every "Decision needed:" line as the server does ("?" is its own rule)
+                   // and takes a light item only while it is Queued, or Open.
+answerItemDecision(dir, repo, id, d, { base, choice, own, note, working })
+                   // the D-NN file first (refused unless its revision is `base`: the first answer wins), then the item's
+                   // Status cell when no Open decision is left: to the backlog's waiting status, or In progress with `working`
+linkFeature(dir, featureId, { repo, item } | null, who, { base })   // record.link; one feature per item and one item per feature;
+                   // a folder label taken from the folder's own name is written into playout.json first, so a copy keeps the link;
+                   // a link to the primary when no folder is the project folder adds it as { label, path: "." } the same way;
+                   // `base` is the record revision the client saw, compared under the lock
+writeRevised(dir, file, base, text)                   // the precondition write every route above uses
+// routes: GET /api/projects/:p/backlog[?repo=<label>], GET .../backlog/:id, POST .../backlog/:id/status { from, to },
+// POST .../backlog/:id/decisions/:d { base, choice, own?, note?, working? }, PUT .../features/:f/link { repo, item },
+// GET and POST .../tracking. A refused write answers 409 with "This changed. Review the latest version.", the newer
+// file in `current` and the unsaved answer in `draft`. The pure reader and patcher is src/core/backlog.js, which
+// work/check.mjs uses too; the checker keeps columns it does not name, as the format asks.
+// A malformed file is shown read only and every write to it is refused 409: a BACKLOG.md with a column named twice,
+// conflict markers, a broken separator row, or an ID link whose text and folder name different items; a D-NN with
+// Question, Options or Answer missing, repeated or out of order, an option letter used twice, or two Status: lines.
+// A status write to a row whose cells do not line up with the header (a "|" in a title, a cell left out) is refused
+// with reason `invalid`. A decision that says Open counts as open for Needs decision even when it is malformed, in
+// the status move and in work/check.mjs. Anything under decisions/ that is not a file is listed as a problem. Answering keeps lines in ## Answer it does not know. An item.md's older inline "Decision needed: <question>"
+// line comes back in `questions` as a read-only open question with no options, and keeps the status at Needs decision.
+// Decide does not link to single D-NN files: per-decision links (REPOSITORY-FORMAT.md section 7) wait for the
+// Decide-on-phone item, which is where a question born in a backlog item is shown and answered.
+// pipeline.js
+rebuildOutputs(dir)   // every feature's generated outputs written again from its record (screens.json included); the
+                      // drawings (out/wires/ and wires.key) are drawn again when missing or drawn from something else;
+                      // wires.key names what they were drawn from and each picture's SHA-256, so a clone (no key), a
+                      // picture edited by hand or a missing one is drawn again and the record wins. Where nothing can
+                      // draw, a clone's tracked pictures stay as they are, with no key. Spec Kit's working commands and
+                      // context are written again for a feature with canonical speckit files (`restoreSpecKit`).
+                      // Returns the ids whose out/ bytes changed, so a deleted order or a spec edited by hand comes
+                      // back. Adding a fresh clone calls it.
+// Export keeps a manifest of the order files it wrote, by name and SHA-256, on this Mac
+// ($PLAYOUT_HOME/state/<project id>/features/<id>/out/generated.json). It removes from out/orders/ only a file in that
+// manifest that the plan no longer has and that is still as written; a saved snapshot, a note, an order edited by
+// hand, or a file a clone brought stays. The offered .gitignore ignores the rest of out/orders/ and keeps its *.md, and
+// ignores hidden files (.DS_Store) at any depth, as the classifier does, keeping only its own .gitignore and .gitattributes.
 // prompt.js
 buildPrompt(stageName, { project, record, extra })     // → { system, prompt }
 // stage.js
@@ -264,7 +347,7 @@ runStage(ctx, stageName)       // prompt → runAgent → parse → validate →
                                // repair: edits to the reply first (SEARCH and REPLACE blocks on its compact JSON), then one full rewrite if errors remain;
                                // `routing.<stage>.repair: "full"` skips the edits. At most three calls.
                                // parse: a quote or a line break left unescaped inside a string is mended by the program, with no call.
-                               // A first reply that fails its checks is kept as `features/<id>/replies/<step>.txt`, the last one per step.
+                               // A first reply that fails its checks is kept as `replies/<step>.txt` under $PLAYOUT_HOME, the last one per step.
 // pipeline.js
 runPipeline(ctx, { from, to, auto })    // auto: confirm proposed answers, choose proposed options, apply fitCut
                                         // before any stage after decisions, answers in own words are estimated (stage 'estimate');
@@ -350,21 +433,29 @@ playout report <dir> --order <id> --line <text> --happened <text> [--fix T] [--f
                                           writes a report to .playout/reports/; needs no running Playout
 playout update <dir> --order <id> --status done|question|blocked [--did T] [--checks T] [--why T] [--spec V] [--feature F] [--by B]
                                           how an order built outside Playout ended, to .playout/updates/; needs no running Playout
+playout answer <dir> <ID> <D-NN> [--repo label]                              the decision as it is now, with its revision
+playout answer <dir> <ID> <D-NN> <letter> [--note T] [--revision R] [--repo label] [--working]
+playout answer <dir> <ID> <D-NN> --own <text> [--revision R] [--repo label] [--working]
+playout answer <dir> <ID> <D-NN> --own-file <file> [--revision R] [--repo label] [--working]   the words read from a file
+                                          a person's answer to work/<ID>/decisions/<D-NN>.md, from the revision given
+                                          with --revision (refused with "This changed. Review the latest version." when
+                                          the file is no longer that revision) or else its current one, then the item's
+                                          status as the route does; needs no running Playout
 playout attempt --scaffold <dir> --sample <dir> --out <dir> --config <file>     copy, init, run --auto, build, review; writes attempt.json
 playout providers                         what is installed and signed in
 ```
 
 ## 7. The project's check commands
 
-`checks.screens` is called as `<command> <path to screens.json>`:
+`checks.screens` is called as `<command> <path to screens.json>`. That file is under `$PLAYOUT_HOME` (it names where the pictures go on this Mac); the tracked `out/screens.json` is the same list without `out`:
 ```json
-{ "out": ".playout/features/<id>/shots", "today": "2026-12-03",
+{ "out": "<$PLAYOUT_HOME>/state/<project id>/features/<id>/shots", "today": "2026-12-03",
   "states": [{ "target": "iphone", "state": "portrait" }],
   "screens": [{ "id": "today", "route": "/today" }] }
 ```
 It writes `<out>/<screen>__<target>__<state>.png` and `<out>/shots.json` (`[{ screen, target, state, ok, file, ms, error? }]`).
 
-A build call is handed the same command complete (`src/server/shots.js`): `<command> <path to out/screens-<order>.json>`, a file that lists only the screens of that call's orders, in every state, with `out` set to `.playout/features/<id>/build-shots/<order>`. The agent runs it as written and looks at those pictures. They are kept apart from the review's `shots/`. An order without a screen, or a screenshot command that is not a plain command, gets no file.
+A build call is handed the same command complete (`src/server/shots.js`): `<command> <path to out/screens-<order>.json>`, a file that lists only the screens of that call's orders, in every state, with `out` set to that feature's `build-shots/<order>` under `$PLAYOUT_HOME`. Both are named in full, and the agent is given that folder to write in. The agent runs it as written and looks at those pictures. They are kept apart from the review's `shots/`. An order without a screen, or a screenshot command that is not a plain command, gets no file.
 
 A review runs `checks.build`, `checks.test` and `checks.screens` in that order. After a failed build the other two are not started, since they cannot pass without it. In `review.json` a check is `{ name, cmd, ok, code, ms, timed_out, output }`; one that was not started has `ok: null`, `ms: 0` and `not_run`, the reason, and counts as neither passed nor failed. The screenshot report then carries `not_run` too, and pictures of an earlier run are removed.
 
@@ -469,7 +560,8 @@ POST /api/projects/:p/setup/apply             { changes } → project           
 
 POST /api/projects/:p/features                { brief, title?, size?, targets? } → { record }   400 a target the project does not ship to
 GET  /api/projects/:p/features/:f             { record, log: [last 200 entries], files: [review.json and metrics.json when there,
-                                                then the names in out/ (out/builds.json is the build replies), shots/, compare/],
+                                                then the names in out/ (out/builds.json is the build replies), shots/, compare/,
+                                                from the feature folder and its $PLAYOUT_HOME copy, each once],
                                                 jobs: [running jobs of this feature: RunningJob], problem? }
                                               problem: the project's spec template is missing, so the spec cannot be
                                               written and `handOff` is refused with this sentence
@@ -495,7 +587,7 @@ POST /api/projects/:p/features/:f/corrections { order?, field, before, after, wh
 POST /api/projects/:p/features/:f/handoff     { order, building? } | { scenario, later? } → { text, state?, problem? }   the Copy text;
                                               for the owner it writes out/ first (pictures only when the layout changed) and
                                               points at the files; a visitor gets the order inside the text
-GET  /files/:p/:f/*                           a file of the feature folder (out/, shots/, compare/)
+GET  /files/:p/:f/*                           a file of the feature (out/, shots/, compare/): the $PLAYOUT_HOME copy first, else the repository's
 
 GET  /api/jobs/:id                            { id, kind, stage, state: 'running'|'done'|'failed'|'stopped', started, ended?, request?,
                                                 events: [...], result?, error?, lookup?, lookup_why? }
@@ -543,12 +635,12 @@ Never served: anything outside the four static roots and a feature's own folder.
 The standard: whatever changes what an open Playout page shows appears on that page by itself. Nobody reloads and nobody presses a button to see it. That holds for a change made in this browser, by another person on a shared Playout, by an outside agent (`playout update`, `playout report`), by the command line in another process (`new`, `run`, `build`, `review`, `export`, `init`) and by a file edited on disk, as the /playout skill does. Every new screen follows it.
 
 How a change gets to the page
-- The server tells. A Playout job or operation sends its own events. Every other write is seen by the project watcher (`src/server/live.js`), which works out what changed and sends `record`, `project` or `projects` (section 10). Outside updates under `.playout/updates/` are taken in as soon as they land, so an outside "done" shows on the page at once and starts the review 20 quiet seconds later; the review's job and then its verdicts show as they come.
+- The server tells. A Playout job or operation sends its own events. Every other write is seen by the project watcher (`src/server/live.js`), which works out what changed and sends `record`, `project` or `projects` (section 10). A job's own record writes are told when it ends; a `record.json` whose revision is not one this process wrote (`ownRevision` in `store.js`) is an outside edit and is told at once, job or not. The watcher also covers each code folder's `BACKLOG.md` and everything under its `work/`, and sends `backlog` with `{ project, repo, items }` (the backlog routes send it for their own writes). The web client subscribes to `backlog` (`src/web/js/api.js`), reads that folder's backlog into `state.backlogs[<label>]` (`actions.refreshBacklog`, `GET /api/projects/:p/backlog`), refreshes through the same path as `project` (`liveRefresh` in `state.js`), plus the open feature, and dispatches `playout:backlog` for any view that shows the backlog. A change of `playout.json` or `local.json` makes the watcher read the folders again, so a code folder attached while the server runs is watched from then on (and a detached one no longer is). The project page shows `moveProblem` and each `absent` folder in its notice, before anything else. Outside updates under `.playout/updates/` are taken in as soon as they land, so an outside "done" shows on the page at once and starts the review 20 quiet seconds later; the review's job and then its verdicts show as they come.
 - The page asks again. On `record` the open feature or project is fetched again; on `project` the project, and the reports when they changed; on `projects` the list on home. A reply equal to the one on screen changes nothing.
 - Idle costs next to nothing: one open event stream per page, and file watches that wake only when a file changes. A folder that could not be watched is tried again once a minute.
 
 Never in the way (`src/web/js/live.js`)
-- A change is applied at once unless the person is in the middle of something: typing in a field with text in it, pressing, selecting text, or with a dialog or popover open. Then it waits, and applies by itself as soon as they stop. After a second of waiting for typing or a selection, a short note says when it will show ("New changes show when you leave this field."). An open dialog or popover gets no note, since it would sit over it; the change lands as soon as it closes. Typed text, an open dialog or popover, scroll and selection are never taken away.
+- A change is applied at once unless the person is in the middle of something: typing in a field with text in it, pressing, selecting text, or with a dialog or popover open. Then it waits, and applies by itself as soon as they stop. After a second of waiting for typing or a selection, a short note says when it will show ("New changes show when you leave this field."). An open dialog or popover gets no note, since it would sit over it; the change lands as soon as it closes, or behind it 1.5 seconds after it was heard, so an outside edit shows within two seconds. The open feature is read again at once (`liveRefresh` in `state.js`) and only its reply waits, counted from when the event came (`whenCalm(key, fn, since)`), so the read in between does not add a second wait. A record that cannot be read (conflict markers, invalid JSON) is said in a note that stays until it reads again (`problemNote` in `live.js`), with what is on screen and every draft kept. A choice the server refused stays with its decision, with "Choose again" and "Dismiss", until one is used. Typed text, an open dialog or popover, scroll and selection are never taken away.
 - A repaint keeps the scroll of every pane, focus and the caret. Rows that are new or changed land with the spring; a short note says "Updated by" and who, when another person or agent made the change.
 - Yellow is not used for any of this. The notes are black on white, at the top, and never take a click.
 

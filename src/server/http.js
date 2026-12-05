@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import * as H from '../core/history.js';
 import * as R from '../core/record.js';
 import { registerBuiltInPackages } from './packages.js';
+import { sanitizer } from './migrate.js';
 import { surfaceKitsFor } from './capabilities.js';
 import { printsObjects, renderSpec } from '../core/render.js';
 import { STAGES } from '../core/shapes.js';
@@ -30,7 +31,7 @@ import { projectSizing } from './sizing.js';
 import { machineFolders, visitorJson } from './mask.js';
 import { conceptOf } from '../core/concept.js';
 import { PREVIOUS_PROTOTYPE_FILE, PROTOTYPE_CSP, PROTOTYPE_FILE, prototypeRevision } from './prototype.js';
-import { createFeature, exportOutputs, priceOwnFirst, runPipeline, stagesBetween } from './pipeline.js';
+import { createFeature, exportOutputs, priceOwnFirst, rebuildOutputs, runPipeline, stagesBetween } from './pipeline.js';
 import { RESEARCH_MODE, buildPrompt, catalogFor } from './prompt.js';
 import { estimateOwnAnswers } from './estimate.js';
 import { runChecks } from './review.js';
@@ -39,9 +40,9 @@ import { registerUpdateHook, unregisterUpdateHook } from './updates.js';
 import { allowanceChanged, allowanceProblem as allowanceBasisProblem, commitSettings, inverseSettings, prepareSettingsWrite, readSettingsHistory, safeEvidence, settingsRevision } from './settings-log.js';
 import { HttpError, assertSafeReadQuery, createSessions, isLocalHost, isLoopback, may, requireOwner, requireSeat } from './session.js';
 import { RECORD_STAGES, actor, askForShape, emit, lookupFor, openContext, recordRun, routeFor, runStage, summary, update, useCore, withoutEdits } from './stage.js';
-import { StoreError, addProject, commitTransaction, featureDir, findRequestReceipt, hashRequestPayload, isValidRequestId, listFeatures, listProjects, listTemplates, readProject, readRecord, readText, resolveSafePath, saveRecord, saveRequestReceipt, slugify, templateFile } from './store.js';
+import { NO_BASE_MESSAGE, STALE_MESSAGE, StoreError, addProject, assertBase, commitTransaction, featureDir, fileRevision, findRequestReceipt, hashRequestPayload, isValidRequestId, listFeatures, listProjects, listTemplates, localFeatureDir, projectId, readProject, readRecord, recordRevision, readText, savedRevision, resolveSafePath, saveRecord, saveRequestReceipt, slugify, templateFile } from './store.js';
 
-export const STALE_MESSAGE = 'This changed. Review the latest version.';
+export { STALE_MESSAGE };
 
 // Registration seam so Wave 2/3 packages attach routes, ops, settings validators, kit kinds, and accept hooks without editing http.js.
 const HTTP_PACKAGES = new Map(); // name -> PackageDescriptor
@@ -120,16 +121,12 @@ const missing = (message) => new HttpError(404, message);
 
 // ---------- projects and features ----------
 
-/** Short, stable, and readable: the folder's name and a hash of where it is. */
 /** How long Playout waits after an outside agent's "done" for more before it reviews them all at once. */
 const OUTSIDE_QUIET_MS = 20_000;
 /** Who starts what Playout starts on its own. */
 const PLAYOUT_PERSON = { id: 'owner', name: 'Playout', seat: 'engineering', role: 'owner' };
 
-export function projectId(dir) {
-  const full = path.resolve(dir);
-  return `${slugify(path.basename(full), 'project')}-${sha(process.platform === 'win32' ? full.toLowerCase() : full).slice(0, 8)}`;
-}
+export { projectId };
 
 function projectDirOf(id) {
   const found = listProjects().find((p) => projectId(p.dir) === id);
@@ -180,13 +177,13 @@ function projectDetail(dir, receipt) {
     const record = readRecord(dir, id);
     return { id, title, size: record.brief?.size, mode: R.briefMode(record), origin: R.briefOrigin(record), step: stepOf(record), updated };
   });
-  const { name, settings, projectMd, teamMd, repoAgentsMd, revision } = project;
+  const { name, settings, projectMd, teamMd, repoAgentsMd, revision, revisions, absent, moveProblem } = project;
   // Each code folder: its label, where it is, whether it is there, and its own AGENTS.md.
   const folders = project.folders.map(({ label, path: where, dir: full, agentsMd }) => ({ label, path: where, dir: full, found: isFolder(full), agentsMd }));
   const hasRepo = folders.some((f) => f.found);
   const canExplore = Boolean(workspace(project, { sources: true }));
   const sizing = projectSizing(dir);
-  return { id: projectId(dir), dir, name, settings, projectMd, teamMd, repoAgentsMd, folders, hasRepo, canExplore, templates: listTemplates(dir), features, sizing, revision, deviceKits: deviceKitsFor(project), ...(receipt ? { receipt } : {}) };
+  return { id: projectId(dir), dir, name, settings, projectMd, teamMd, repoAgentsMd, folders, hasRepo, canExplore, templates: listTemplates(dir), features, sizing, revision, revisions, deviceKits: deviceKitsFor(project), absent, ...(moveProblem ? { moveProblem } : {}), ...(receipt ? { receipt } : {}) };
 }
 
 /** A built-in template, a file the project has, or one of those about to be written (`proposed`). */
@@ -315,7 +312,7 @@ function newFolders(body) {
   const folders = body.folders.map((f) => ({ label: f.label.trim(), path: f.path.trim() }));
   const first = folderProblems(folders, { full: true })[0];
   if (first) throw new HttpError(400, first.text, { folder: folders[first.index]?.path, field: first.field, index: first.index });
-  const overlap = overlapProblem(folders.map((f) => ({ ...f, dir: path.resolve(f.path) })));
+  const overlap = overlapProblem(folders.map((f) => ({ ...f, dir: path.resolve(f.path) })), folders[0] && path.resolve(folders[0].path));
   if (overlap) throw bad(overlap);
   return folders;
 }
@@ -445,22 +442,23 @@ function proposalOf(dir, { template, allowanceEvidence, ...proposal }) {
   return { ...proposal, changes: [{ file: template.path, why: template.why, before, after: template.text }, ...proposal.changes] };
 }
 
+/** A feature's files: the repository's and the ones kept on this Mac under $PLAYOUT_HOME, each path once. */
 function featureFiles(dir, id) {
-  const root = featureDir(dir, id);
-  const found = [];
-  const walk = (relative) => {
+  const roots = [localFeatureDir(dir, id), featureDir(dir, id)];
+  const found = new Set();
+  const walk = (relative) => roots.forEach((root) => {
     const folder = path.join(root, relative);
     if (!fs.existsSync(folder)) return;
     for (const entry of fs.readdirSync(folder, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
-      if (found.length >= LISTED_FILES || entry.name.startsWith('.')) continue;
+      if (found.size >= LISTED_FILES || entry.name.startsWith('.')) continue;
       if (entry.isDirectory()) walk(`${relative}/${entry.name}`);
-      else if (entry.isFile()) found.push(`${relative}/${entry.name}`);
+      else if (entry.isFile()) found.add(`${relative}/${entry.name}`);
     }
-  };
+  });
   // The two results kept at the top of the feature first, so the cap never cuts them.
-  found.push(...FEATURE_RESULTS.filter((name) => fs.existsSync(path.join(root, name))));
+  for (const name of FEATURE_RESULTS) if (roots.some((root) => fs.existsSync(path.join(root, name)))) found.add(name);
   FEATURE_FOLDERS.forEach(walk);
-  return found;
+  return [...found];
 }
 
 function logLines(dir, id) {
@@ -598,13 +596,31 @@ function checkBaseAndRequest({ dir, scope, requestId, payload, base, current, re
       return { duplicate: true, response: { ...existing.response, replayed: true }, payloadHash };
     }
     if (base !== undefined && (typeof base !== 'string' || base !== current)) throw conflict(STALE_MESSAGE);
-    if (requireBase && base === undefined) throw bad('Send the observed version in "base".');
+    if (requireBase && base === undefined) throw new HttpError(400, NO_BASE_MESSAGE, { reason: 'no-base' });
     return { duplicate: false, payloadHash };
   }
   if (base !== undefined && (typeof base !== 'string' || base !== current)) throw conflict(STALE_MESSAGE);
-  if (requireBase && base === undefined) throw bad('Send the observed version in "base".');
+  if (requireBase && base === undefined) throw new HttpError(400, NO_BASE_MESSAGE, { reason: 'no-base' });
   return { duplicate: false, payloadHash: null };
 }
+
+/**
+ * A feature edit refused because record.json changed since the client read it: the newer record and its revision
+ * come back with the unsaved change, and a choice says what is chosen now beside the one that was not saved.
+ */
+function staleOp(record, name, args) {
+  const unsaved = name === 'choose' && typeof args[0] === 'string' ? { decision: args[0], option: args[1] } : null;
+  const now = unsaved ? record.choices?.[unsaved.decision]?.option ?? null : undefined;
+  return Object.assign(conflict(STALE_MESSAGE), {
+    fields: {
+      reason: 'stale',
+      current: { record, revision: recordRevision(record), ...(unsaved ? { choice: now } : {}) },
+      draft: { op: name, args, ...(unsaved ? { choice: unsaved.option } : {}) },
+    },
+  });
+}
+
+const APPEND_ONLY = new Set(['comment', 'reply']);
 
 /** Applies one operation as this person, saves it with its log line, and returns `{ record, fingerprint, replayed? }`. */
 function operate(dir, featureId, person, body, ops = OPERATIONS) {
@@ -615,16 +631,25 @@ function operate(dir, featureId, person, body, ops = OPERATIONS) {
   if (operation.needs && !may(person.role, operation.needs)) throw new HttpError(403, 'Only the person running Playout can do that.');
   const args = operationArgs(ops, name, body.args);
   const record = readRecord(dir, featureId);
-  const current = R.recordFingerprint(record);
-  const check = checkBaseAndRequest({
-    dir,
-    scope: `feature:${featureId}`,
-    requestId: body.requestId,
-    payload: { op: name, args },
-    base: body.base,
-    current,
-    requireBase: Boolean(operation.requireBase),
-  });
+  // `base` is the SHA-256 of record.json's bytes as the client read them (`revision` in every feature reply): a
+  // change of any byte since, a blank line added by hand included, makes the edit stale. Checked again under the lock.
+  const current = recordRevision(record);
+  let check;
+  try {
+    check = checkBaseAndRequest({
+      dir,
+      scope: `feature:${featureId}`,
+      requestId: body.requestId,
+      payload: { op: name, args },
+      base: body.base,
+      current,
+      // Every edit names the revision it was based on; only an addition that overwrites nothing (a comment, a reply)
+      // may come without one (section 6).
+      requireBase: !APPEND_ONLY.has(name) || Boolean(operation.requireBase),
+    });
+  } catch (error) {
+    throw error.status === 409 && error.message === STALE_MESSAGE ? staleOp(record, name, args) : error;
+  }
   if (check.duplicate) return check.response;
   let { seat } = person;
   const asLead = seat === 'lead' && operation.lead !== undefined;
@@ -648,10 +673,16 @@ function operate(dir, featureId, person, body, ops = OPERATIONS) {
     throw error;
   }
   const finalLog = asLead ? { ...result.log, via: 'lead' } : result.log;
-  const nextFingerprint = R.recordFingerprint(result.record);
+  // The record as it will be written, so the app's copy and its fingerprint match the file.
+  const saved = sanitizer(dir)(result.record);
+  const nextFingerprint = R.recordFingerprint(saved);
+  // Written only if record.json is still the revision the client read (or, with no base, the one read above):
+  // checked under the project's lock, right before writing.
+  const base = typeof body.base === 'string' ? body.base : recordRevision(record);
+  const revision = savedRevision(saved);
   if (body.requestId) {
     commitTransaction(dir, {
-      featureRecord: { id: featureId, record: result.record, logEntry: finalLog },
+      featureRecord: { id: featureId, record: saved, logEntry: finalLog, base },
       request: {
         scope: `feature:${featureId}`,
         requestId: body.requestId,
@@ -661,13 +692,13 @@ function operate(dir, featureId, person, body, ops = OPERATIONS) {
         seat: person.seat,
         at: finalLog.at,
         version: nextFingerprint,
-        response: { record: result.record, fingerprint: nextFingerprint },
+        response: { record: saved, fingerprint: nextFingerprint, revision },
       },
     });
   } else {
-    saveRecord(dir, result.record, finalLog);
+    saveRecord(dir, saved, finalLog, { base });
   }
-  return { record: result.record, fingerprint: nextFingerprint };
+  return { record: saved, fingerprint: nextFingerprint, revision };
 }
 
 // ---------- the work behind the job routes ----------
@@ -1293,7 +1324,9 @@ function createApp({ share, deps }) {
 
     async addProject({ body }) {
       const { dir, outcome } = await newProject(body, detect);
-      return { ...projectDetail(dir), outcome };
+      // A project that is there already, such as a fresh clone: outputs missing from it are rebuilt from its records.
+      const rebuilt = outcome === 'created' ? [] : await rebuildOutputs(dir, deps);
+      return { ...projectDetail(dir), outcome, rebuilt };
     },
 
     async example() {
@@ -1374,7 +1407,7 @@ function createApp({ share, deps }) {
       const fresh = projectOf(dir);
       if (fresh.revision !== project.revision) throw conflict('Settings changed during the trial request. Try again.');
       if (runningOf({ project: params.p, feature }).length) throw conflict('Stop the feature job before changing its kit.');
-      const record = trialKit(fresh, feature, params.k, digest, { end: end === true, confirm: confirm === true, who: actor(person.name, person.seat) });
+      const record = trialKit(fresh, feature, params.k, digest, { end: end === true, confirm: confirm === true, who: actor(person.name, person.seat), base: body.base });
       announce(dir, params.p, feature, person.name);
       return { record };
     },
@@ -1391,7 +1424,7 @@ function createApp({ share, deps }) {
     writeFile({ person, params, body }) {
       const dir = projectDirOf(params.p);
       if (!PROJECT_FILES.includes(params.name)) throw missing(`Only ${PROJECT_FILES.join(', ')} can be written.`);
-      const state = prepareSettingsWrite(dir, body);
+      const state = prepareSettingsWrite(dir, { ...body, file: params.name, required: true });
       if (state.duplicate) return projectDetail(dir, commitSettings(dir, state));
       if (typeof body.text !== 'string') throw bad('Send the new content as "text".');
       const files = body.restore ? inverseSettings(state, body.restore, body.basis).files : new Map([[params.name, body.text]]);
@@ -1417,12 +1450,12 @@ function createApp({ share, deps }) {
       const name = `templates/${params.name}`;
       const file = TEMPLATE_PATH.test(name) ? fileUnder(folder, [params.name]) : null;
       if (!file) throw missing(`There is no template "${name}".`);
-      return { name, text: readText(file) };
+      return { name, text: readText(file), revision: fileRevision(file) };
     },
 
     writeTemplate({ person, params, body }) {
       const dir = projectDirOf(params.p);
-      const state = prepareSettingsWrite(dir, body);
+      const state = prepareSettingsWrite(dir, { ...body, file: `templates/${params.name}`, required: true });
       if (state.duplicate) return projectDetail(dir, commitSettings(dir, state));
       const name = `templates/${params.name}`;
       if (!TEMPLATE_PATH.test(name)) throw bad('A template is a file such as "ours.md": letters, digits, dots, hyphens and underscores, ending in .md.');
@@ -1485,7 +1518,7 @@ function createApp({ share, deps }) {
 
     applySetup({ person, params, body }) {
       const dir = projectDirOf(params.p);
-      const state = prepareSettingsWrite(dir, body);
+      const state = prepareSettingsWrite(dir, { ...body, required: body.preview !== true });
       if (state.duplicate) return projectDetail(dir, commitSettings(dir, state));
       if (body.preview === true && body.restore) {
         const { changes } = inverseSettings(state, body.restore, undefined, true);
@@ -1533,7 +1566,7 @@ function createApp({ share, deps }) {
         if (error instanceof R.Refused) throw bad(error.message);
         throw error;
       }
-      const response = { record, fingerprint: R.recordFingerprint(record) };
+      const response = { record, fingerprint: R.recordFingerprint(record), revision: fileRevision(path.join(featureDir(dir, record.id), 'record.json')) };
       if (requestId) {
         saveRequestReceipt(dir, 'project', {
           requestId,
@@ -1558,7 +1591,7 @@ function createApp({ share, deps }) {
         const resolved = resolveKit(project, record);
         if (resolved) componentKit = { ...kitMetadata(resolved), ...(resolved.status !== 'built-in' ? { kit: resolved.kit } : {}) };
       } catch (error) { kitProblem = error.message; }
-      return { record, fingerprint: R.recordFingerprint(record), componentKit, deviceKits: deviceKitsFor(project, record), surfaceKits: surfaceKitsFor(project, record), layoutComponents: project.settings.layoutComponents ?? {}, kitProblem, log: featureLog(dir, f), files: featureFiles(dir, f), ...(conceptOf(record) ? { prototypeRevision: prototypeRevision(featureDir(dir, f)) } : {}), jobs: runningOf({ project: p, feature: f }), ...(problem ? { problem } : {}) };
+      return { record, fingerprint: R.recordFingerprint(record), revision: recordRevision(record), componentKit, deviceKits: deviceKitsFor(project, record), surfaceKits: surfaceKitsFor(project, record), layoutComponents: project.settings.layoutComponents ?? {}, kitProblem, log: featureLog(dir, f), files: featureFiles(dir, f), ...(conceptOf(record) ? { prototypeRevision: prototypeRevision(featureDir(dir, f)) } : {}), jobs: runningOf({ project: p, feature: f }), ...(problem ? { problem } : {}) };
     },
 
     async op(request) {
@@ -1570,6 +1603,7 @@ function createApp({ share, deps }) {
         // A drawing changes only by comment, through an agent, and the agent picks its components. A person can ask
         // for the drawings to be measured again, nothing more.
         if (op !== 'layoutStudio' || args[0].kind !== 'check') throw conflict('Drawings change by comment. Comment on the part and send it to an agent.');
+        assertBase(request.body.base, recordRevision(before), { record: before, revision: recordRevision(before) });
         const original = layoutCheckKey(before, project);
         const prior = before.stage.layout.studio?.check;
         if (prior?.key === original && !prior.error) return { record: before };
@@ -1761,8 +1795,8 @@ function createApp({ share, deps }) {
     featureFile({ params, rest, res }) {
       const dir = projectDirOf(params.p);
       const id = featureOf(dir, params.f);
-      const root = featureDir(dir, id);
-      const file = rest.some((s) => s.startsWith('.')) ? null : fileUnder(root, rest);
+      // A new historical output is under $PLAYOUT_HOME; one an older Playout left in the repository is read there.
+      const file = rest.some((s) => s.startsWith('.')) ? null : fileUnder(localFeatureDir(dir, id), rest) ?? fileUnder(featureDir(dir, id), rest);
       if (!file) throw missing('There is no such file.');
       // Agent-produced pages stay scriptless. The concept player runs in an opaque origin, offline.
       const prototype = [PROTOTYPE_FILE, PREVIOUS_PROTOTYPE_FILE].includes(rest.join('/')) && conceptOf(readRecord(dir, id));

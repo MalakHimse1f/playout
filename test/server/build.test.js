@@ -7,7 +7,10 @@ import * as R from '../../src/core/record.js';
 import { runBuild } from '../../src/server/build.js';
 import { runPipeline } from '../../src/server/pipeline.js';
 import { actor, update } from '../../src/server/stage.js';
+import { localFeatureDir } from '../../src/server/store.js';
 import { makeFeature, outputs, readOut, reply, usage } from './helpers.js';
+
+const esc = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** A feature with its three work orders: form and history side by side, then streak, which is a person's. */
 async function planned(t, { build, ...options } = {}) {
@@ -67,12 +70,14 @@ test('the screenshot command is handed over complete, with a file that lists the
   const { ctx, calls } = await planned(t, { over: { checks: { build: 'tools/build.sh', test: 'tools/test.sh', screens: 'node tools/screens.mjs' } } });
   await runBuild(ctx, { orders: ['form'] });
   const [call] = calls();
-  const folder = '.playout/features/habit-tracker';
-  assert.match(call.prompt, new RegExp(`## check commands \\(the only commands that go in \`checks\`\\)\\ntools/build\\.sh\\ntools/test\\.sh\\nnode tools/screens\\.mjs ${folder}/out/screens-form\\.json\\n`));
-  assert.match(call.prompt, new RegExp(`## screenshots\\n.*Run it as written\\. It saves one picture for each screen and state in ${folder}/build-shots/form/, named`));
+  // The command's file and the pictures are on this Mac only, under $PLAYOUT_HOME: named in full.
+  const folder = localFeatureDir(ctx.projectDir, ctx.featureId);
+  assert.match(call.prompt, new RegExp(`## check commands \\(the only commands that go in \`checks\`\\)\\ntools/build\\.sh\\ntools/test\\.sh\\nnode tools/screens\\.mjs ${esc(folder)}/out/screens-form\\.json\\n`));
+  assert.match(call.prompt, new RegExp(`## screenshots\\n.*Run it as written\\. It saves one picture for each screen and state in ${esc(folder)}/build-shots/form/, named`));
   // The agent may run the command with that file: the runner allows a command with and without arguments.
   assert.deepEqual(call.commands, ['tools/build.sh', 'tools/test.sh', 'node tools/screens.mjs']);
-  assert.equal(call.addDirs, undefined);
+  assert.deepEqual(call.addDirs, [`${folder}/build-shots/form`], 'pictures outside the folders are the agent\'s to write');
+  assert.ok(!fs.existsSync(path.join(ctx.projectDir, '.playout', 'features', ctx.featureId, 'out', 'screens-form.json')), 'nothing of this Mac in the repository');
   assert.deepEqual(JSON.parse(readOut(ctx, 'out/screens-form.json')), {
     out: `${folder}/build-shots/form`,
     today: '2026-12-03',
@@ -82,6 +87,7 @@ test('the screenshot command is handed over complete, with a file that lists the
   // The review's own file still lists every screen, and its pictures go elsewhere.
   assert.equal(JSON.parse(readOut(ctx, 'out/screens.json')).screens.length, 2);
   assert.equal(JSON.parse(readOut(ctx, 'out/screens.json')).out, `${folder}/shots`);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(ctx.projectDir, '.playout', 'features', ctx.featureId, 'out', 'screens.json'), 'utf8')).out, undefined);
 });
 
 test('an order without a screen, and a screenshot command the agent may not run, get no such file', async (t) => {
@@ -201,7 +207,8 @@ test('an explicit handoff runs owner checks and takes the blocked screenshots be
   const screens = 'node screens.mjs';
   const { ctx, events, dir, calls } = await planned(t, {
     over: { checks: { ...handoffChecks, screens } },
-    build: { ...pending, checks: [blocked(BUILD), blocked(`${screens} .playout/features/habit-tracker/out/screens-form.json`)] },
+    // The agent reports the command as it was handed over: its file is on this Mac, under $PLAYOUT_HOME.
+    build: (opts) => reply({ ...pending, checks: [blocked(BUILD), blocked(`${screens} ${localFeatureDir(opts.cwd, 'habit-tracker')}/out/screens-form.json`)] }),
     files: { 'build.mjs': marked('built'), 'test.mjs': marked('tested'), 'screens.mjs': `
       import fs from 'node:fs';
       const {out, screens, states} = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));

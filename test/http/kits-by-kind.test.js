@@ -244,6 +244,9 @@ test('end-to-end ask, review, stale digest, one-feature trial, overlay, remeasur
   const f2 = (await post(server, `${base}/features`, { title: 'History log', brief: 'Workout log' })).json.record;
 
   // Start unreviewed trial on f1 -> blocks trial on f2 & blocks handOff on f1
+  const blindTrial = await call(server, 'POST', `${devUrl}/trial`, { body: { feature: f1.id, digest: devDetail.digest }, noBase: true });
+  assert.equal(blindTrial.status, 400, 'a trial with no revision of the feature is refused');
+  assert.equal(blindTrial.json.reason, 'no-base');
   assert.equal((await post(server, `${devUrl}/trial`, { feature: f1.id, digest: devDetail.digest })).status, 200);
   assert.equal((await post(server, `${devUrl}/trial`, { feature: f2.id, digest: devDetail.digest })).status, 409);
   const f1During = readRecord(dir, f1.id);
@@ -312,7 +315,13 @@ test('end-to-end ask, review, stale digest, one-feature trial, overlay, remeasur
   assert.equal(dev2Done.state, 'done', dev2Done.error);
   const dev2Detail = (await get(server, `${base}/kits/by-kind/devices/foldable-mini-r2`)).json;
   assert.equal((await post(server, `${base}/kits/by-kind/devices/foldable-mini-r2/review`, { action: 'approve', digest: dev2Detail.digest }, { cookie: engCookie })).status, 200);
-  const applied2 = await post(server, `${base}/kits/by-kind/devices/foldable-mini-r2/apply`, { digest: dev2Detail.digest }, { cookie: engCookie });
+  // An apply with no revision is refused and writes nothing (section 6: every write sends the revision it was based on).
+  const settingsBefore = fs.readFileSync(path.join(dir, '.playout', 'playout.json'), 'utf8');
+  const blind = await post(server, `${base}/kits/by-kind/devices/foldable-mini-r2/apply`, { digest: dev2Detail.digest }, { cookie: engCookie });
+  assert.equal(blind.status, 400, blind.text);
+  assert.equal(blind.json.reason, 'no-base');
+  assert.equal(fs.readFileSync(path.join(dir, '.playout', 'playout.json'), 'utf8'), settingsBefore);
+  const applied2 = await post(server, `${base}/kits/by-kind/devices/foldable-mini-r2/apply`, { digest: dev2Detail.digest, base: (await get(server, base)).json.revision }, { cookie: engCookie });
   assert.equal(applied2.status, 200, applied2.text);
   assert.equal(applied2.json.staleDrafts.length, 1);
   assert.equal(applied2.json.staleDrafts[0].featureId, f1.id);
@@ -385,13 +394,14 @@ test('preset apply enforces part ownership and new kit web/css files follow inte
   assert.equal((await post(server, `${base}/kits`, { kind: 'presets', kit: jointPreset }, { cookie: engCookie })).status, 200);
   const det = (await get(server, `${base}/kits/by-kind/presets/ears-preset-r1`, { cookie: engCookie })).json;
   assert.equal((await post(server, `${base}/kits/by-kind/presets/ears-preset-r1/review`, { action: 'approve', digest: det.digest }, { cookie: engCookie })).status, 200);
-  const denied = await post(server, `${base}/kits/by-kind/presets/ears-preset-r1/apply`, { digest: det.digest }, { cookie: engCookie });
+  const denied = await post(server, `${base}/kits/by-kind/presets/ears-preset-r1/apply`, { digest: det.digest, base: (await get(server, base)).json.revision }, { cookie: engCookie });
   assert.equal(denied.status, 403);
   assert.match(denied.json.error, /product and engineering/i);
 
   // Same identity in both seats is still rejected
   const dup = await post(server, `${base}/kits/by-kind/presets/ears-preset-r1/apply`, {
     digest: det.digest,
+    base: (await get(server, base)).json.revision,
     approvals: [
       { seat: 'product', identity: 'owner:same', outcome: 'approve' },
       { seat: 'engineering', identity: 'owner:same', outcome: 'approve' },
@@ -403,6 +413,7 @@ test('preset apply enforces part ownership and new kit web/css files follow inte
   // Two distinct identities succeed and apply preset for new slices
   const ok = await post(server, `${base}/kits/by-kind/presets/ears-preset-r1/apply`, {
     digest: det.digest,
+    base: (await get(server, base)).json.revision,
     approvals: [
       { seat: 'product', identity: 'visitor:lane', outcome: 'approve' },
       { seat: 'engineering', identity: 'owner:morgan', outcome: 'approve' },

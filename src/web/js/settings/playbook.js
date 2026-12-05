@@ -578,11 +578,11 @@ export function playbookSection(ctx) {
       try {
         let payload;
         if (mode === 'preset') {
-          payload = { presetId: selectedPreset, createProposal };
+          payload = { presetId: selectedPreset, createProposal, base: project.revision };
         } else {
           let parsed;
           try { parsed = JSON.parse(bundleText); } catch { throw new Error('Bundle text is not valid JSON.'); }
-          payload = { bundle: parsed, createProposal };
+          payload = { bundle: parsed, createProposal, base: project.revision };
         }
         if (ctx.readOnly()) {
           // Visitors use read-only preview endpoint

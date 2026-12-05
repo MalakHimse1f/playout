@@ -10,7 +10,7 @@ import { checkCandidate, listKits, readKitRevision, storeRevision } from './comp
 import { HttpError } from './session.js';
 import { safeEvidence } from './settings-log.js';
 import { askForShape, emit, routeFor, summary } from './stage.js';
-import { playoutHome } from './store.js';
+import { playoutHome, withProjectLock, writeFileAtomic } from './store.js';
 
 const guide = new URL('../../guidance/stages/kit-feedback.md', import.meta.url);
 const schemaFile = new URL('../../kits/components/schema.json', import.meta.url);
@@ -123,18 +123,21 @@ export function readThreads(dir) {
   }
 }
 
-const saveThreads = (dir, threads) => writeAtomic(threadsFile(dir), { v: 1, threads });
+// kits/threads.json is canonical: read and written inside the project's write lock, read back after the rename.
+const saveThreads = (dir, threads) => writeFileAtomic(threadsFile(dir), `${JSON.stringify({ v: 1, threads }, null, 2)}\n`);
 
 /** Threads that touch this revision: opened on it, or proposing it. */
 export const threadsFor = (dir, kitId) => readThreads(dir).filter((t) => t.kits.includes(kitId));
 
 function changeThread(dir, id, change) {
-  const threads = readThreads(dir);
-  const at = threads.findIndex((t) => t.id === id);
-  if (at < 0) throw new HttpError(404, 'There is no such thread.');
-  threads[at] = change(structuredClone(threads[at]));
-  saveThreads(dir, threads);
-  return threads[at];
+  return withProjectLock(dir, () => {
+    const threads = readThreads(dir);
+    const at = threads.findIndex((t) => t.id === id);
+    if (at < 0) throw new HttpError(404, 'There is no such thread.');
+    threads[at] = change(structuredClone(threads[at]));
+    saveThreads(dir, threads);
+    return threads[at];
+  });
 }
 
 const cleanComment = (text) => {
@@ -153,7 +156,7 @@ export function openThread(dir, kit, part, text, who) {
     id: `t-${crypto.randomBytes(5).toString('hex')}`, kit: kit.id, part, kits: [kit.id], status: 'open', at: now(), ...who,
     comments: [{ id: 'c1', from: 'owner', text: said, at: now(), ...who }],
   };
-  saveThreads(dir, [...readThreads(dir), thread]);
+  withProjectLock(dir, () => saveThreads(dir, [...readThreads(dir), thread]));
   return thread;
 }
 

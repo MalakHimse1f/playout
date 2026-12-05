@@ -11,7 +11,7 @@ import { featureTargetIds } from '../core/targets.js';
 import { createFeature } from './pipeline.js';
 import { registerHttpPackage, unregisterHttpPackage } from './http.js';
 import { registerPromptHook, unregisterPromptHook } from './prompt.js';
-import { listFeatures } from './store.js';
+import { assertBase, listFeatures, recordRevision } from './store.js';
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
@@ -42,6 +42,8 @@ async function openGap({ person, params, body }, helpers) {
   const project = helpers.projectOf(dir);
   const featureId = helpers.featureOf(dir, params.f);
   const parent = helpers.readRecord(dir, featureId);
+  // Holding the order changes the parent record: that names the revision it was based on (section 6).
+  if (body?.blocks === true) assertBase(body.base, recordRevision(parent), { record: parent, revision: recordRevision(parent) });
   if (!parent.handoff?.released && !parent.handoff?.accepted) {
     throw helpers.conflict('You can open a gap after the work order is released.');
   }
@@ -81,7 +83,7 @@ async function openGap({ person, params, body }, helpers) {
     if (!['held', 'done', 'question'].includes(stored)) {
       const who = helpers.actor(person.name, person.seat);
       const { record, log } = R.setOrderState(now, request.order, 'held', who);
-      helpers.saveRecord(dir, record, log);
+      helpers.saveRecord(dir, record, log, { base: body.base });
       helpers.announce(dir, params.p, featureId, person.name);
       held = true;
     }

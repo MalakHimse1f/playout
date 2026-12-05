@@ -63,7 +63,7 @@ test('Ask keeps one proposal per run and leaves the spec intact; product adds it
   const settings = afterKeep.project?.settings ?? null;
   const eng = await post(server, `${base}/op`, { op: 'addAskProposal', args: [kept.json.proposal.id] }, { remote, cookie: engineering });
   assert.equal(eng.status, 409);
-  const body = { op: 'addAskProposal', args: [kept.json.proposal.id], base: afterKeep.fingerprint, requestId: 'add-workout-read-1' };
+  const body = { op: 'addAskProposal', args: [kept.json.proposal.id], base: afterKeep.revision, requestId: 'add-workout-read-1' };
   const added = await post(server, `${base}/op`, body, { remote, cookie: product });
   assert.equal(added.status, 200, added.text);
   const replay = await post(server, `${base}/op`, body, { remote, cookie: product });

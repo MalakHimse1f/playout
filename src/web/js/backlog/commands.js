@@ -2,7 +2,7 @@
 // holding or finishing an order, the in-flight limit, an export. Dialogs say what is about to happen.
 
 import { reviewSettings } from '/core/verdicts.js';
-import { api } from '../api.js';
+import { api, fileBase } from '../api.js';
 import { agentPicker } from '../assist/agent.js';
 import { routingFor } from '../state.js';
 import { clear, dialog, h, icon, modKey, plural, toast } from '../ui.js';
@@ -75,10 +75,12 @@ async function rememberCrew(actions, s, crew) {
   // The team's in-flight rule belongs to engineering and is left alone: this number is only for the builds sent from here.
   const settings = { ...project.settings, crew: next };
   try {
-    await api.writeProjectFile(project.id, 'playout.json', `${JSON.stringify(settings, null, 2)}\n`);
+    await api.writeProjectFile(project.id, 'playout.json', `${JSON.stringify(settings, null, 2)}\n`, fileBase(project, 'playout.json', 'crew'));
     await actions.openProject(project.id, { quiet: true });
   } catch (error) {
     toast(`The build starts, but the crew was not remembered: ${error.message}`, { quiet: true });
+    // Refused because the settings changed: they are read again, so the newer ones show.
+    if (error.status === 409) await actions.openProject(project.id, { quiet: true });
   }
 }
 
@@ -305,11 +307,12 @@ export async function setInflight(actions, s, n) {
   const project = s.project;
   const settings = { ...project.settings, playbook: { ...project.settings.playbook, inflight: n } };
   try {
-    await api.writeProjectFile(project.id, 'playout.json', `${JSON.stringify(settings, null, 2)}\n`);
+    await api.writeProjectFile(project.id, 'playout.json', `${JSON.stringify(settings, null, 2)}\n`, fileBase(project, 'playout.json', 'inflight'));
     await actions.openProject(project.id, { quiet: true });
     toast(`The team rule is now ${n} in flight.`);
   } catch (error) {
-    toast(error.message, { quiet: true });
+    toast(`${error.message} Not saved: ${n} in flight.`, { quiet: true });
+    if (error.status === 409) await actions.openProject(project.id, { quiet: true });
   }
 }
 

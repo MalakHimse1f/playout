@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 import { parseTargets } from '../../src/server/cli.js';
 import { runPipeline } from '../../src/server/pipeline.js';
-import { readRecord } from '../../src/server/store.js';
+import { localFeatureDir, readRecord } from '../../src/server/store.js';
 import { OWN } from '../../src/core/record.js';
 import { makeFeature, tempDir, useHome, write } from './helpers.js';
 
@@ -35,10 +35,12 @@ test('init, projects, new and export work from the command line', (t) => {
 
   const exported = playout('export', dir, 'streaks');
   assert.equal(exported.status, 0, exported.stderr);
-  assert.ok(fs.existsSync(path.join(exported.stdout.trim(), 'record.json')));
   const machine = JSON.parse(playout('export', dir, 'streaks', '--json').stdout);
   assert.equal(machine.out, exported.stdout.trim());
-  assert.equal(machine.artifacts.record, path.join(machine.out, 'record.json'));
+  // The exported record copy is history: it stays on this Mac, under $PLAYOUT_HOME.
+  assert.equal(machine.artifacts.record, path.join(localFeatureDir(dir, 'streaks'), 'out', 'record.json'));
+  assert.ok(fs.existsSync(machine.artifacts.record));
+  assert.ok(!fs.existsSync(path.join(machine.out, 'record.json')));
   assert.equal(machine.artifacts.spec, null);
 });
 
@@ -146,6 +148,7 @@ test('choose takes a proposed option with a note, or an answer in own words as t
   assert.equal(record().own.missed.text, long);
   write(dir, { 'missed.md': 'Keep the streak for one missed day a week.\n\nSay so on the day.\n' });
   assert.equal(playout('choose', dir, id, 'missed', '--own', path.join(dir, 'missed.md')).status, 0);
+  // The person's words are kept exactly, a path in them included.
   assert.equal(record().own.missed.text, path.join(dir, 'missed.md'), 'a file name given to --own is the words');
   assert.equal(playout('choose', dir, id, 'missed', '--own-file', path.join(dir, 'missed.md')).status, 0);
   assert.equal(record().own.missed.text, 'Keep the streak for one missed day a week.\n\nSay so on the day.');

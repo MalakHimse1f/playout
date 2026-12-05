@@ -193,6 +193,9 @@ test('a gap opens one child, twice reported; the parent release is untouched and
   assert.equal(relisted.json.children[0].workOrders, 1);
 
   // A gap that blocks holds only its own order; an unrelated order can still be finished.
+  const blindHold = await post(server, `${parentUrl}/gaps`, { cause: 'uncovered', order: 'streak', state: 'Streak shown while offline', blocks: true }, { noBase: true });
+  assert.equal(blindHold.status, 400, 'holding an order names the parent record it was based on');
+  assert.equal(blindHold.json.reason, 'no-base');
   const blocking = await post(server, `${parentUrl}/gaps`, { cause: 'uncovered', order: 'streak', state: 'Streak shown while offline', blocks: true });
   assert.equal(blocking.status, 200, blocking.text);
   assert.equal(blocking.json.parent.held, true);

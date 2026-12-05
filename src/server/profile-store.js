@@ -20,9 +20,12 @@ import {
   validateProfile,
 } from '../core/profile.js';
 import { HttpError } from './session.js';
+import { sanitizer } from './migrate.js';
 import {
   StoreError,
+  assertBase,
   commitTransaction,
+  fileRevision,
   findRequestReceipt,
   hashRequestPayload,
   isValidRequestId,
@@ -32,6 +35,7 @@ import {
   readText,
   recoverTransactions,
   resolveSafePath,
+  withProjectLock,
   writeFileAtomic,
   writeJson,
 } from './store.js';
@@ -451,7 +455,11 @@ export function readProjectImpact(dir, diff, currentProfile = null) {
  * Exports a pinned profile revision either as an AGENTS.md interface fragment or as a reviewed
  * `.playout/profile/` copy inside a separate approved repository root. Never writes outside `repoDir`.
  */
-export function exportProfileToRepo(dir, repoDir, { rev = null, includeAgentsSection = false } = {}) {
+/** The revision of a repository's exported profile as a person reads it: its pointer and its AGENTS.md section. */
+export const repoProfileRevision = (repoDir) => ['.playout/profile/current.json', '.playout/profile/AGENTS-interface.md']
+  .map((rel) => fileRevision(path.join(repoDir, rel)) ?? 'none').join(':');
+
+export function exportProfileToRepo(dir, repoDir, { rev = null, includeAgentsSection = false, base } = {}) {
   const loaded = rev ? readProfileRevision(dir, rev) : readCurrentProfile(dir);
   if (!loaded) throw new HttpError(404, 'There is no profile revision to export.');
   if (!repoDir || !fs.existsSync(repoDir)) {
@@ -473,20 +481,22 @@ export function exportProfileToRepo(dir, repoDir, { rev = null, includeAgentsSec
   const catDest = resolveSafePath(repoDir, `.playout/profile/revisions/${profile.digest}/catalog.json`, { mustExist: false, forbidExecutable: true, maxBytes: Infinity });
   const curDest = resolveSafePath(repoDir, '.playout/profile/current.json', { mustExist: false, forbidExecutable: true, maxBytes: Infinity });
 
-  writeFileAtomic(mdDest, markdown);
-  writeFileAtomic(catDest, catalogJson);
-  writeFileAtomic(curDest, `${JSON.stringify(pointer, null, 2)}\n`);
+  // Canonical files of that repository: written inside its write lock, the pointer's generated fields cleaned.
+  const agentsFragment = renderAgentsInterfaceSection(profile);
+  withProjectLock(repoDir, () => {
+    // It replaces the repository's profile pointer: only over the one the person saw (section 6).
+    assertBase(base, repoProfileRevision(repoDir));
+    writeFileAtomic(mdDest, markdown);
+    writeFileAtomic(catDest, catalogJson);
+    writeFileAtomic(curDest, `${JSON.stringify(sanitizer(repoDir)(pointer), null, 2)}\n`);
+    if (includeAgentsSection) writeFileAtomic(resolveSafePath(repoDir, '.playout/profile/AGENTS-interface.md', { mustExist: false, forbidExecutable: true, maxBytes: Infinity }), agentsFragment);
+  });
 
   const written = [
     `.playout/profile/revisions/${profile.digest}/PROFILE.md`,
     `.playout/profile/revisions/${profile.digest}/catalog.json`,
     '.playout/profile/current.json',
   ];
-  const agentsFragment = renderAgentsInterfaceSection(profile);
-  if (includeAgentsSection) {
-    const fragDest = resolveSafePath(repoDir, '.playout/profile/AGENTS-interface.md', { mustExist: false, forbidExecutable: true, maxBytes: Infinity });
-    writeFileAtomic(fragDest, agentsFragment);
-    written.push('.playout/profile/AGENTS-interface.md');
-  }
+  if (includeAgentsSection) written.push('.playout/profile/AGENTS-interface.md');
   return { digest: profile.digest, written, agentsFragment };
 }

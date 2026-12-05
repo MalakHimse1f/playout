@@ -46,6 +46,12 @@ const post = (url, body = {}) => request('POST', url, body);
 const put = (url, body) => request('PUT', url, body);
 
 /** Generates an idempotency request ID for mutating calls. */
+/**
+ * The precondition of a write to one of a project's files (docs/REPOSITORY-FORMAT.md section 6): the revision of that
+ * file as last read (the SHA-256 of its bytes), and a request id, so a newer file is never written over.
+ */
+export const fileBase = (project, name, prefix = 'save') => ({ base: project.revisions?.[name] ?? project.revision, requestId: newRequestId(prefix) });
+
 export function newRequestId(prefix = 'req') {
   const rand = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
     ? crypto.randomUUID()
@@ -93,6 +99,8 @@ export const api = {
     ...(kit !== undefined ? { kit } : {}), ...(targets ? { targets } : {}),
   }),
   project: (p) => get(P(p)),
+  /** A code folder's BACKLOG.md as the server reads it: rows, decisions, problems, revision. `repo` is a folder label. */
+  backlog: (p, repo) => get(`${P(p)}/backlog${repo ? `?repo=${enc(repo)}` : ''}`),
   outcomes: (p) => get(`${P(p)}/outcomes`),
   sizing: (p) => get(`${P(p)}/sizing`),
   projectKits: (p) => get(`${P(p)}/kits`),
@@ -172,7 +180,8 @@ export const jobId = (reply) => (typeof reply?.job === 'string' ? reply.job : re
 
 /**
  * Listens to the server-sent events of a project, or of one feature.
- * handlers: { hello(data), job(data), record(data), project(data), projects(data), presence(data), open(), lost() }.
+ * handlers: { hello(data), job(data), record(data), project(data), projects(data), presence(data), backlog(data), open(), lost() }.
+ * backlog: { project, repo, items } when a repository's BACKLOG.md or work/ files changed (by an agent, an editor, Git).
  * `lost` is called once the stream has been down for a moment. Reconnects with a growing pause (0.5 s up to 5 s)
  * whenever the stream drops, and `open` is called on every connection. Returns a function that stops it.
  */
@@ -193,7 +202,7 @@ export function events({ project, feature } = {}, handlers = {}) {
     if (stopped) return;
     source = new EventSource(url, { withCredentials: true });
     source.addEventListener('open', () => { pause = 500; wasOpen = true; clearTimeout(lostTimer); lostTimer = null; handlers.open?.(); });
-    for (const type of ['hello', 'job', 'record', 'project', 'projects', 'presence']) {
+    for (const type of ['hello', 'job', 'record', 'project', 'projects', 'presence', 'backlog']) {
       source.addEventListener(type, (e) => { const data = parse(e); if (data) handlers[type]?.(data); });
     }
     source.addEventListener('error', () => {

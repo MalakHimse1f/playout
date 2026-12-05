@@ -10,7 +10,7 @@ import { buildPrompt, registerPromptHook, unregisterPromptHook } from '../../src
 import { openContext } from '../../src/server/stage.js';
 import {
   addProject, commitTransaction, findRequestReceipt, hashRequestPayload, readAuditLog, readProject, readRecord,
-  recoverTransactions, resolveSafePath, saveRecord,
+  localDir, recoverTransactions, resolveSafePath, saveRecord,
 } from '../../src/server/store.js';
 import { tempDir, useHome, write } from './helpers.js';
 
@@ -35,12 +35,14 @@ test('commitTransaction writes project files, feature record, audit log, and req
     afterFiles: () => { throw new Error('simulated crash'); },
   }), /simulated crash/);
 
-  assert.ok(fs.existsSync(path.join(dir, '.playout', '.transaction.json')), 'pending transaction exists before recovery');
+  const pending = path.join(localDir(dir), '.transaction.json');
+  assert.ok(fs.existsSync(pending), 'pending transaction exists before recovery, under $PLAYOUT_HOME');
+  assert.ok(!fs.existsSync(path.join(dir, '.playout', '.transaction.json')), 'nothing about the write in progress is in the repository');
 
   // Next read recovers cleanly without duplicating log or audit entries.
   const recovered = readRecord(dir, rec.id);
   assert.equal(recovered.choices.history.option, 'week');
-  assert.ok(!fs.existsSync(path.join(dir, '.playout', '.transaction.json')));
+  assert.ok(!fs.existsSync(pending));
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir, '.playout', 'profile', 'current.json'), 'utf8')).digest, 'd1');
 
   // Calling recoverTransactions again is a no-op.
@@ -53,6 +55,21 @@ test('commitTransaction writes project files, feature record, audit log, and req
   const receipt = findRequestReceipt(dir, `feature:${rec.id}`, 'req-1');
   assert.equal(receipt.payloadHash, reqHash);
   assert.deepEqual(receipt.response, { ok: true });
+});
+
+test('a transaction an older Playout left in .playout/ is replayed once and only that leftover is removed', (t) => {
+  useHome(t);
+  const dir = tempDir(t);
+  addProject(dir, { name: 'Strength' });
+  write(dir, { '.playout/notes.txt': 'kept\n' });
+  const leftover = path.join(dir, '.playout', '.transaction.json');
+  fs.writeFileSync(leftover, JSON.stringify({ id: 'old-1', files: [['profile/current.json', '{"digest":"old"}\n']], audit: { id: 'old-1', op: 'profile-accept', at: '2026-12-04T10:00:00Z' } }));
+  recoverTransactions(dir);
+  assert.ok(!fs.existsSync(leftover));
+  assert.equal(fs.readFileSync(path.join(dir, '.playout', 'profile', 'current.json'), 'utf8'), '{"digest":"old"}\n');
+  assert.equal(fs.readFileSync(path.join(dir, '.playout', 'notes.txt'), 'utf8'), 'kept\n');
+  recoverTransactions(dir);
+  assert.equal(readAuditLog(dir).filter((e) => e.id === 'old-1').length, 1);
 });
 
 test('resolveSafePath rejects traversal, symlinks escaping root, executable imports, and oversized files', (t) => {

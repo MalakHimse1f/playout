@@ -127,7 +127,8 @@ test('a visitor is told the names of folders, never where they are', async (t) =
   assert.equal((await call(server, 'GET', `/files/${p}/${f}/out/notes.md`, { remote, cookie })).text, `Built in ${path.basename(dir)} and ${path.basename(dir)}\n`);
 
   const own = (await call(server, 'GET', `/api/projects/${p}`)).json;
-  assert.deepEqual([own.dir, own.settings.repo], [dir, outside]);
+  // Version 2 files keep a folder beside the project by a path from it (docs/REPOSITORY-FORMAT.md section 9).
+  assert.deepEqual([own.dir, own.settings.repo], [dir, `../${path.basename(outside)}`]);
   assert.ok((await call(server, 'GET', `/files/${p}/${f}/out/notes.md`)).text.includes(dir));
 });
 

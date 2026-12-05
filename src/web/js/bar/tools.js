@@ -3,7 +3,7 @@
 
 import * as R from '/core/record.js';
 import { formatMinutes, formatTokenRange, isAgentTime } from '/core/sizing.js';
-import { api } from '../api.js';
+import { api, fileBase } from '../api.js';
 import { long, short } from '../decide/words.js';
 import { SIGNOFF, REQUIRED_STATES } from '../settings/model.js';
 import { stepper } from '../settings/parts.js';
@@ -138,10 +138,12 @@ export function mountTools({ state, actions, frame, flow }) {
     saving = true;
     try {
       const settings = { ...project.settings, playbook: { ...project.settings.playbook, ...patch } };
-      await api.writeProjectFile(project.id, 'playout.json', `${JSON.stringify(settings, null, 2)}\n`);
+      await api.writeProjectFile(project.id, 'playout.json', `${JSON.stringify(settings, null, 2)}\n`, fileBase(project, 'playout.json', 'rule'));
       await actions.openProject(project.id, { quiet: true });
     } catch (error) {
       toast(error.message, { quiet: true });
+      // Refused because the settings changed: they are read again, so the newer ones show.
+      if (error.status === 409) await actions.openProject(project.id, { quiet: true });
     } finally {
       saving = false;
       repaint();

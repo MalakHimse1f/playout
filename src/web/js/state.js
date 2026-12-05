@@ -11,7 +11,7 @@ import { DV } from '../../../kits/devices/devices.js';
 import * as R from '/core/record.js';
 import { deviceName, featureTargets } from '/core/targets.js';
 import { api, ApiError, events, jobId } from './api.js';
-import { connection, keepPlace, reloadWhenCalm, updatedNote, whenCalm } from './live.js';
+import { connection, keepPlace, problemNote, reloadWhenCalm, updatedNote, whenCalm } from './live.js';
 import { toast } from './ui.js';
 
 /** The record stages in pipeline order, and the playbook step that turns each on (as in src/server/pipeline.js). */
@@ -149,8 +149,9 @@ const settingsOf = (s) => ({
   ...(s.feature?.layoutComponents ? { layoutComponents: s.feature.layoutComponents } : {}),
   ...(s.feature?.surfaceKits ? { surfaceKits: s.feature.surfaceKits } : {}),
 });
-const withRecord = (record, fingerprint) => (s) => ({
-  feature: { ...s.feature, record, fingerprint: fingerprint ?? R.recordFingerprint(record) },
+// `revision`: the SHA-256 of record.json's bytes as the server last sent it, the `base` of the next edit.
+const withRecord = (record, fingerprint, revision) => (s) => ({
+  feature: { ...s.feature, record, fingerprint: fingerprint ?? R.recordFingerprint(record), revision: revision ?? s.feature?.revision },
   view: derive(record, settingsOf(s)),
 });
 
@@ -261,6 +262,7 @@ function trackJob(job, data, settings, record = state.feature?.record) {
 // and a page opened on an older build of the app takes up the newer one.
 let stream = null;     // { key, stop }
 const timers = {};     // what → the timer gathering events that arrive together
+const heardAt = {};    // what → when the first of those events was heard
 const lastReply = {};  // what → the text of the reply last applied, so an unchanged one paints nothing
 let featureRequest = 0;
 let featureResponse = 0;
@@ -276,21 +278,41 @@ function observedFeature() {
   return { project, feature, current, changedSince };
 }
 
-async function showSavedRecord(scope, { record, fingerprint, replayed }) {
+/** A refusal because record.json changed since it was read: the screen reads it again. */
+const staleReply = (error) => error instanceof ApiError && error.status === 409 && error.body?.reason === 'stale';
+
+/** For a choice refused that way: what is chosen now, beside the choice that was not saved. */
+function staleChoice(error) {
+  if (!staleReply(error) || !error.body?.draft || !('choice' in error.body.draft)) return null;
+  const [decision] = error.body.draft.args ?? [];
+  const named = (record, option) => R.allDecisions(record).find((d) => d.id === decision)?.options?.find((o) => o.id === option)?.name ?? option;
+  const record = error.body.current?.record;
+  const now = error.body.current?.choice;
+  const mine = named(record, error.body.draft.choice);
+  return `${sentence(error)} Chosen now: ${now ? named(record, now) : 'nothing'}. Not saved: ${mine}.`;
+}
+
+async function showSavedRecord(scope, { record, fingerprint, revision, replayed }) {
   if (!scope.current()) return;
   const version = fingerprint ?? R.recordFingerprint(record);
-  if (replayed || scope.changedSince(version)) await actions.refreshFeature();
-  else keepPlace(() => set(withRecord(record, version)));
+  if (replayed || !revision || scope.changedSince(version)) await actions.refreshFeature();
+  else keepPlace(() => set(withRecord(record, version, revision)));
 }
 
 /** Fetches `what` again ('feature', 'project' or 'projects') and applies it when calm. `by` is who changed it. */
 function liveRefresh(what, by) {
   clearTimeout(timers[what]);
-  timers[what] = setTimeout(() => whenCalm(what, () => {
-    if (what === 'feature') actions.refreshFeature({ live: true, by });
-    else if (what === 'project' && state.project) actions.openProject(state.project.id, { quiet: true, live: true, by });
-    else if (what === 'projects') actions.loadProjects({ live: true });
-  }), 120);
+  heardAt[what] ??= Date.now();
+  timers[what] = setTimeout(() => {
+    const since = heardAt[what];
+    delete heardAt[what];
+    // A feature is read at once: only its reply waits for calm, counted from when the change was heard.
+    if (what === 'feature') actions.refreshFeature({ live: true, by, since });
+    else whenCalm(what, () => {
+      if (what === 'project' && state.project) actions.openProject(state.project.id, { quiet: true, live: true, by });
+      else if (what === 'projects') actions.loadProjects({ live: true });
+    }, since);
+  }, 120);
 }
 
 /** Whether a reply differs from the one last applied for `what`, and remembers it. */
@@ -338,6 +360,15 @@ function listen(project, feature) {
     },
     projects: () => {
       if (!state.project && state.projects) liveRefresh('projects');
+    },
+    // A repository's backlog or an item's files changed outside: the project and an open feature are read again
+    // (its link to an item), the same way as any other outside change.
+    backlog: (data) => {
+      if (!state.project || (data.project && data.project !== state.project.id)) return;
+      actions.refreshBacklog(data.repo ?? undefined);
+      dispatchEvent(new CustomEvent('playout:backlog', { detail: data }));
+      liveRefresh('project');
+      if (state.feature) liveRefresh('feature');
     },
     job: (data) => {
       if (!project) return; // home hears every project's jobs, and shows none
@@ -416,6 +447,17 @@ export const actions = {
   },
 
   /** Loads one project. Keeps the feature open only when it belongs to this project. */
+  /** Reads a code folder's backlog into `state.backlogs[label]` (the project's own folder: `state.backlogs['']`). */
+  async refreshBacklog(repo) {
+    const project = state.project?.id;
+    if (!project) return;
+    try {
+      const backlog = await api.backlog(project, repo);
+      if (state.project?.id !== project) return;
+      keepPlace(() => set((s) => ({ backlogs: { ...s.backlogs, [repo ?? '']: backlog } })));
+    } catch { /* a folder with no backlog, or one being written: the next event reads it again */ }
+  },
+
   async openProject(id, { quiet = false, live = false, by } = {}) {
     if (!quiet) setIn('loading', 'project', true);
     try {
@@ -458,7 +500,7 @@ export const actions = {
       useDeviceKits(reply.deviceKits);
       const running = reply.jobs?.[0]; // one job per feature runs at a time
       set((s) => ({
-        feature: { id: featureId, record: reply.record, fingerprint: reply.fingerprint ?? R.recordFingerprint(reply.record), log: reply.log ?? [], files: reply.files ?? [], prototypeRevision: reply.prototypeRevision, componentKit: reply.componentKit, deviceKits: reply.deviceKits, surfaceKits: reply.surfaceKits, layoutComponents: reply.layoutComponents, kitProblem: reply.kitProblem },
+        feature: { id: featureId, record: reply.record, fingerprint: reply.fingerprint ?? R.recordFingerprint(reply.record), revision: reply.revision, log: reply.log ?? [], files: reply.files ?? [], prototypeRevision: reply.prototypeRevision, componentKit: reply.componentKit, deviceKits: reply.deviceKits, surfaceKits: reply.surfaceKits, layoutComponents: reply.layoutComponents, kitProblem: reply.kitProblem },
         view: derive(reply.record, { ...settingsOf(s), layoutComponents: reply.layoutComponents, surfaceKits: reply.surfaceKits }),
         errors: { ...s.errors, feature: null },
         // A job heard of while this was loading came from the project's stream, so it is not this feature's.
@@ -495,7 +537,7 @@ export const actions = {
    * Reads the open feature again. `live`: a change made elsewhere (by `by`): applied keeping the person's place, with
    * a short note, and only when something changed.
    */
-  async refreshFeature({ live = false, by } = {}) {
+  async refreshFeature({ live = false, by, since } = {}) {
     const scope = observedFeature();
     const { project: p, feature: f } = scope;
     if (!p || !f) return;
@@ -513,13 +555,17 @@ export const actions = {
         }
         if (!changed('feature', reply) && live) return;
         useDeviceKits(reply.deviceKits);
-        set((s) => ({ feature: { ...s.feature, record: reply.record, fingerprint, log: reply.log ?? s.feature.log, files: reply.files ?? s.feature.files, prototypeRevision: reply.prototypeRevision, componentKit: reply.componentKit, deviceKits: reply.deviceKits, surfaceKits: reply.surfaceKits, layoutComponents: reply.layoutComponents, kitProblem: reply.kitProblem }, view: derive(reply.record, { ...settingsOf(s), layoutComponents: reply.layoutComponents, surfaceKits: reply.surfaceKits }) }));
+        set((s) => ({ feature: { ...s.feature, record: reply.record, fingerprint, revision: reply.revision, log: reply.log ?? s.feature.log, files: reply.files ?? s.feature.files, prototypeRevision: reply.prototypeRevision, componentKit: reply.componentKit, deviceKits: reply.deviceKits, surfaceKits: reply.surfaceKits, layoutComponents: reply.layoutComponents, kitProblem: reply.kitProblem }, view: derive(reply.record, { ...settingsOf(s), layoutComponents: reply.layoutComponents, surfaceKits: reply.surfaceKits }) }));
         if (live && fromElsewhere(by)) updatedNote(by);
       };
-      if (live) whenCalm(`feature-reply:${p}/${f}`, () => keepPlace(apply));
+      if (live) whenCalm(`feature-reply:${p}/${f}`, () => keepPlace(apply), since);
       else apply();
+      problemNote(null);
     } catch (error) {
-      console.warn('refresh failed:', sentence(error));
+      // The record cannot be read (conflict markers, invalid JSON from an outside edit): said on screen, read only,
+      // with what was on screen and any draft kept (section 6).
+      if (scope.current() && error instanceof ApiError && error.status !== 404) problemNote(sentence(error));
+      else console.warn('refresh failed:', sentence(error));
     }
   },
 
@@ -556,7 +602,8 @@ export const actions = {
   },
 
   /**
-   * Applies one record operation: `applyOp('choose', decisionId, optionId)`.
+   * Applies one record operation: `applyOp('choose', decisionId, optionId)`, based on the revision of record.json on
+   * screen (section 6): one changed since is refused, read again, and the person's change is said beside it.
    * Replaces the record from the reply. A refused operation (409) shows the server's sentence as a quiet toast
    * and resolves to null; any other failure does the same with a plain toast. Never throws.
    */
@@ -565,11 +612,12 @@ export const actions = {
     const { project: p, feature: f } = scope;
     if (!p || !f) return null;
     try {
-      const reply = await api.op(p, f, op, args);
+      const reply = await api.op(p, f, op, args, { base: state.feature?.revision });
       await showSavedRecord(scope, reply);
       return reply.record;
     } catch (error) {
-      toast(sentence(error), { quiet: error instanceof ApiError && error.refused });
+      toast(staleChoice(error) ?? sentence(error), { quiet: error instanceof ApiError && error.refused });
+      if (staleReply(error) && scope.current()) await actions.refreshFeature();
       return null;
     }
   },
@@ -584,27 +632,26 @@ export const actions = {
     const { project: p, feature: f } = scope;
     if (!p || !f) return {};
     try {
-      const reply = await api.op(p, f, op, args);
+      const reply = await api.op(p, f, op, args, { base: state.feature?.revision });
       await showSavedRecord(scope, reply);
       return { record: reply.record };
     } catch (error) {
-      if (error instanceof ApiError && error.refused) return { refused: sentence(error) };
+      if (error instanceof ApiError && error.refused) return { refused: staleChoice(error) ?? sentence(error), ...(staleReply(error) ? { stale: true } : {}) };
       toast(sentence(error));
       return {};
     }
   },
 
   /**
-   * Applies one record operation with observed fingerprint (`base`) and idempotency (`requestId`).
+   * Applies one record operation with the observed revision (`base`: record.json's bytes as last read) and
+   * idempotency (`requestId`).
    * Pass base: null for a change that can apply to the latest record. On 409, refreshes and returns null.
    */
   async applyOpChecked(op, args = [], { base = 'current', requestId } = {}) {
     const scope = observedFeature();
     const { project: p, feature: f } = scope;
     if (!p || !f) return null;
-    const observed = base === 'current'
-      ? (state.feature?.fingerprint ?? (state.feature?.record ? R.recordFingerprint(state.feature.record) : undefined))
-      : (base ?? undefined);
+    const observed = base === 'current' ? state.feature?.revision : (base ?? undefined);
     try {
       const reply = await api.op(p, f, op, args, { base: observed, requestId });
       await showSavedRecord(scope, reply);
@@ -621,9 +668,9 @@ export const actions = {
     const p = state.project?.id, f = state.feature?.id;
     if (!p || !f) return null;
     try {
-      const reply = await api.op(p, f, 'layoutStudio', [{ kind: 'check' }]);
+      const reply = await api.op(p, f, 'layoutStudio', [{ kind: 'check' }], { base: state.feature?.revision });
       if (state.project?.id === p && state.feature?.id === f) set((s) => {
-        const feature = { ...s.feature, record: reply.record };
+        const feature = { ...s.feature, record: reply.record, revision: reply.revision ?? s.feature.revision };
         return { feature, view: derive(reply.record, settingsOf({ ...s, feature })) };
       });
       if (reply.exportProblem) toast(`Measured. ${reply.exportProblem}`);

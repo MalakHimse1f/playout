@@ -8,6 +8,7 @@ import { drawPictures, folders, partsReport, runChecks, runCommand } from '../..
 import { judgeScenario } from '../../src/core/record.js';
 import { verdictState } from '../../src/core/verdicts.js';
 import { update } from '../../src/server/stage.js';
+import { localFeatureDir } from '../../src/server/store.js';
 import { makeFeature, outputs, readOut, tempDir, withVerdicts, write } from './helpers.js';
 
 // Takes one picture of the form and reports that history failed, as a project's screenshot command would.
@@ -89,7 +90,7 @@ test('after a failed build no further check runs: tests and screenshots are reco
   ]);
   assert.ok(events.filter((e) => e.check).every((e) => e.type === 'check' && e.stage === 'review'));
   assert.deepEqual(JSON.parse(readOut(ctx, 'metrics.json')).filter((m) => m.stage.startsWith('check:')).map((m) => m.stage), ['check:build']);
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, '.playout', 'features', id, 'review.json'))), result);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(localFeatureDir(dir, id), 'review.json'))), result);
 });
 
 test('a review says when it compares and when the reviewing agent works', async (t) => {
@@ -282,7 +283,8 @@ test('minor findings alone start no fix', async (t) => {
   const result = await runChecks(ctx);
   assert.equal(result.fix, undefined);
   assert.equal(ctx.record.runs.at(-1).stage, 'review');
-  assert.ok(fs.existsSync(path.join(dir, '.playout', 'features', id, 'shots', 'shots.json')));
+  assert.ok(fs.existsSync(path.join(localFeatureDir(dir, id), 'shots', 'shots.json')), 'screenshots stay on this Mac');
+  assert.ok(!fs.existsSync(path.join(dir, '.playout', 'features', id, 'shots')), 'and out of the repository');
 });
 
 const SLOW = { 'tools/slow.mjs': 'setTimeout(() => {}, 60000)', 'tools/mark.mjs': "import fs from 'node:fs'; fs.writeFileSync('ran', '')" };
@@ -310,7 +312,7 @@ test('a stop during a check ends the review: no further check, no picture, no ag
   assert.equal(fs.existsSync(path.join(dir, 'ran')), false);
   assert.deepEqual(sheets.calls, []);
   assert.equal(agent.calls.length, before);
-  assert.equal(fs.existsSync(path.join(dir, '.playout', 'features', id, 'review.json')), false);
+  assert.equal(fs.existsSync(path.join(localFeatureDir(dir, id), 'review.json')), false);
 });
 
 test('a stop during the reviewing agent starts no repair and no fix', async (t) => {

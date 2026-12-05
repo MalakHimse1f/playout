@@ -59,6 +59,7 @@ export default {
     // ---------- what the person is looking at ----------
     const ui = { view: 'auto', factId: null, picks: {}, decisionId: null, givenId: null, sel: null, thread: null, line: null, ownEdit: null };
     let settling = null;      // { skip() } while a choice settles in
+    let refusedPick = null;   // { did, oid, text }: a choice the server refused, shown with its decision until chosen again or dismissed
     let canvasKey = '';
     let current = null;
     let disposed = false;
@@ -394,7 +395,7 @@ export default {
       } else if (m === 'decision') {
         const d = decisionById(ui.decisionId);
         const o = d?.options.find((x) => x.id === ui.sel);
-        clear(right, selected?.thread ? draftInspector(d, selected) : o ? optionInspector(d, o) : ui.sel === R.OWN && d ? ownInvite(d) : decisionInspector(d));
+        clear(right, refusedNote(d), selected?.thread ? draftInspector(d, selected) : o ? optionInspector(d, o) : ui.sel === R.OWN && d ? ownInvite(d) : decisionInspector(d));
       } else if (m === 'given') {
         clear(right, givenInspector(givenOf(view(), ui.givenId)));
       } else if (m === 'settled') {
@@ -463,6 +464,17 @@ export default {
         list.length ? h('div.dc-tl', list.map((c) => h('button.dc-tli', { type: 'button', onclick: () => openThread(c.id) },
           h('b', c.text), h('span', `${c.author}, ${seatName(c.seat).toLowerCase()} · ${stateWord(c).toLowerCase()}${c.pin ? ` · at “${c.pin.label}”` : ''}${c.versions.length ? ` · ${plural(c.versions.length, 'version')}` : ''}`)))) : h('p', 'None yet. Comments sit on the part they are about, and settle when product and engineering back the same outcome.'),
         h('button.btn.sm', { type: 'button', style: { marginTop: '10px' }, onclick: () => commentOn(on, about, 'question', pin) }, icon('plus'), 'Comment', key ? h('kbd', 'C') : null));
+    }
+
+    /** The choice the server refused (section 6): it stays with its decision until chosen again or dismissed. */
+    function refusedNote(d) {
+      if (!d || refusedPick?.did !== d.id) return null;
+      const { did, oid, text } = refusedPick;
+      const name = d.options.find((x) => x.id === oid)?.name ?? oid;
+      return h('div.sec.dc-own-was.dc-note-was.dc-refused', { attrs: { role: 'status' } }, h('p', text),
+        h('span.dc-was-acts',
+          h('button.lk', { type: 'button', onclick: () => { refusedPick = null; paintRight(mode()); } }, 'Dismiss'),
+          h('button.lk', { type: 'button', onclick: () => { refusedPick = null; choose(did, oid); } }, `Choose “${name}” again`)));
     }
 
     function decisionInspector(d) {
@@ -902,19 +914,21 @@ export default {
       const differs = before.choices[did]?.option !== oid || (note != null && changed(note, before.choices[did]?.note));
       const args = note == null ? [] : [note, ...(typeof seen === 'string' ? [seen, ...(typeof noteWas === 'string' ? [noteWas] : [])] : [])];
       // With a note, a refusal shows above the note in the panel, not as a toast over it.
-      const sent = !differs ? { record: before } : note != null ? await actions.applyOpHere('choose', did, oid, ...args) : { record: await actions.applyOp('choose', did, oid) };
+      const sent = !differs ? { record: before } : await actions.applyOpHere('choose', did, oid, ...args);
       const rec = sent.record;
       if (disposed) return;
       if (!rec) {
         settling = null;
         // Refused: read what changed, so the note shows the change above it, with the note kept. The decision stays
-        // as it is on screen: repainted, not played again.
-        if (note != null) await actions.refreshFeature();
+        // as it is on screen: repainted, not played again. Without a note, the refused choice stays with the decision.
+        if (note == null && sent.refused) refusedPick = { did, oid, text: sent.refused };
+        if (sent.refused) await actions.refreshFeature();
         if (disposed) return;
         paint(true);
-        if (sent.refused && !right.querySelector('.dc-note-was')) toast(sent.refused, { quiet: true });
+        if (note != null && sent.refused && !right.querySelector('.dc-note-was')) { refusedPick = { did, oid, text: sent.refused }; paintRight(mode()); }
         return;
       }
+      if (refusedPick?.did === did) refusedPick = null;
       if (note != null) settleDraft(frame, `${did}/note/${oid}`, note, rec.choices[did]?.note ?? '', oid);
       // Words being written here go on from this choice: it was made in this window, so it is no conflict.
       const writing = readDraft(frame, did);

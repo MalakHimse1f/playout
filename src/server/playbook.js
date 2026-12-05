@@ -31,10 +31,12 @@ import {
   validatePortableBundle,
 } from '../core/playbook-policy.js';
 import { TEMPLATE_PATH } from '../core/validate.js';
-import { listFeatures, readJson, readProject, readRecord, readText, saveRecord, slugify, writeJson } from './store.js';
+import { assertBase, listFeatures, readJson, readProject, readRecord, readRevisedJson, readText, recordRevision, saveRecord, slugify, withProjectLock, writeCanonical, writeJson } from './store.js';
+import { sanitizer } from './migrate.js';
 
 const PROPOSALS_FILE = 'playbook-proposals.json';
 const ROLES_FILE = 'playbook-roles.json';
+const INVITES_FILE = 'playbook-invites.json';
 const MAX_PROPOSALS = 50;
 const MAX_BUNDLE_BYTES = 256 * 1024;
 const ROLE_ID_RE = /^[a-z0-9][a-z0-9-]{0,30}$/;
@@ -49,20 +51,24 @@ function sameHash(a, b) {
 
 // ---------- roles & owner-bound invite identities ----------
 
+// Roles are canonical (playbook-roles.json, tracked); invites hold code hashes and who claimed them, so they are
+// this Mac's only (playbook-invites.json, local). An invite an older Playout kept in the roles file is read from
+// there until the next write, which moves it.
 export function readPlaybookRoles(dir) {
-  const saved = readJson(dotFile(dir, ROLES_FILE), null);
-  return {
+  const saved = readRevisedJson(dotFile(dir, ROLES_FILE), null);
+  const local = readJson(dotFile(dir, INVITES_FILE), null);
+  const data = {
     v: 1,
     roles: saved?.roles && typeof saved.roles === 'object' ? saved.roles : {},
-    invites: Array.isArray(saved?.invites) ? saved.invites : [],
+    invites: Array.isArray(local?.invites) ? local.invites : Array.isArray(saved?.invites) ? saved.invites : [],
   };
+  return Object.defineProperty(data, 'base', { value: saved ? recordRevision(saved) : null });
 }
 
 function writePlaybookRoles(dir, data) {
-  writeJson(dotFile(dir, ROLES_FILE), {
-    v: 1,
-    roles: data.roles ?? {},
-    invites: (data.invites ?? []).slice(-100),
+  withProjectLock(dir, () => {
+    writeCanonical(dir, dotFile(dir, ROLES_FILE), `${JSON.stringify(sanitizer(dir)({ v: 1, roles: data.roles ?? {} }), null, 2)}\n`, { base: data.base });
+    writeJson(dotFile(dir, INVITES_FILE), { v: 1, invites: (data.invites ?? []).slice(-100) });
   });
 }
 
@@ -87,21 +93,20 @@ function sanitizedRolesView(data) {
   const invites = (data.invites ?? []).map(({ id, role, label, createdBy, at, claimedBy, claimedAt }) => ({
     id, role, label, createdBy, at, claimed: Boolean(claimedBy), ...(claimedAt ? { claimedAt } : {}),
   }));
-  return { roles, invites };
+  return { roles, invites, revision: data.base ?? 'none' };
 }
 
 // ---------- bounded playbook proposals & part approvals ----------
 
 export function readPlaybookProposals(dir) {
-  const saved = readJson(dotFile(dir, PROPOSALS_FILE), null);
-  return Array.isArray(saved?.proposals) ? saved.proposals : [];
+  const saved = readRevisedJson(dotFile(dir, PROPOSALS_FILE), null);
+  const list = Array.isArray(saved?.proposals) ? saved.proposals : [];
+  return Object.defineProperty(list, 'base', { value: saved ? recordRevision(saved) : null });
 }
 
+/** Writes the proposals read by readPlaybookProposals: refused if the file changed since that read. */
 function writePlaybookProposals(dir, proposals) {
-  writeJson(dotFile(dir, PROPOSALS_FILE), {
-    v: 1,
-    proposals: proposals.slice(-MAX_PROPOSALS),
-  });
+  writeCanonical(dir, dotFile(dir, PROPOSALS_FILE), `${JSON.stringify(sanitizer(dir)({ v: 1, proposals: proposals.slice(-MAX_PROPOSALS) }), null, 2)}\n`, { base: proposals.base });
 }
 
 function proposalCanonicalDigest(proposedPlaybook, templates = []) {
@@ -173,7 +178,7 @@ export function pinLegacyActiveSlices(dir, beforeSettings, revision, who) {
   for (const record of allFeatureRecords(dir)) {
     if (record.handoff || record.playbookPin) continue;
     const { record: next, log } = pinPlaybook(record, beforeSettings, revision, who);
-    saveRecord(dir, next, log);
+    saveRecord(dir, next, log, { base: recordRevision(record) });
     pinned.push(record.id);
   }
   return pinned;
@@ -465,6 +470,8 @@ export function createPlaybookPackage() {
           const changes = buildSettingsChanges(project.settings, proposedSettings, templates, dir);
 
           let proposal = null;
+          // A proposal is based on the settings the person read (section 6).
+          if (body.createProposal === true) assertBase(body.base, project.revision);
           if (body.createProposal === true) {
             const proposals = readPlaybookProposals(dir);
             const now = new Date().toISOString();
@@ -549,6 +556,7 @@ export function createPlaybookPackage() {
             payload: { op: 'createProposal', body },
             base: body.base,
             current: project.revision,
+            requireBase: true,
           });
           if (check.duplicate) return check.response;
 
@@ -635,8 +643,9 @@ export function createPlaybookPackage() {
             scope: 'project',
             requestId: body.requestId,
             payload: { op: 'approveProposal', id: proposal.id, outcome: body.outcome ?? 'approve', part: body.part ?? 'all', reason: body.reason ?? '' },
-            base: body.base,
+            base: body.base ?? body.proposalDigest, // the proposal as the person read it
             current: proposal.digest,
+            requireBase: true,
           });
           if (check.duplicate) return check.response;
 
@@ -719,7 +728,7 @@ export function createPlaybookPackage() {
           const proposal = proposals.find((p) => p.id === params.id);
           if (!proposal) throw helpers.missing(`There is no playbook proposal "${params.id}".`);
 
-          const state = helpers.prepareSettingsWrite(dir, { base: body.base ?? proposal.baseRevision, requestId: body.requestId });
+          const state = helpers.prepareSettingsWrite(dir, { base: body.base, requestId: body.requestId, required: true });
           if (state.duplicate) {
             const receipt = helpers.commitSettings(dir, state);
             return { project: helpers.projectOf(dir), receipt, replayed: true };
@@ -819,6 +828,7 @@ export function createPlaybookPackage() {
             throw helpers.bad('Provide a stable joined identity (owner:... or visitor:...) rather than a free-form name.');
           }
           const data = readPlaybookRoles(dir);
+          assertBase(body.base, data.base ?? 'none');
           const current = Array.isArray(data.roles[role]) ? data.roles[role] : [];
           if (body.remove === true) {
             data.roles[role] = current.filter((e) => e.identity !== identity);

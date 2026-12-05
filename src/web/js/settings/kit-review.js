@@ -866,8 +866,8 @@ export function kitReview(ctx) {
       group(
         button('kr-confirm-trial', ending ? 'End trial' : (invalidate ? 'Start trial and confirm' : 'Start trial'), () => mutate(() => (
           kind === 'components'
-            ? api.trialKit(p, chosen, { feature: selected.id, digest: active?.trial.digest ?? detail.digest, end: ending, confirm: invalidate })
-            : api.kitsByKind.trial(p, kind, chosen, { feature: selected.id, digest: active?.trial.digest ?? detail.digest, end: ending, confirm: invalidate })
+            ? api.trialKit(p, chosen, { feature: selected.id, digest: active?.trial.digest ?? detail.digest, end: ending, confirm: invalidate, base: selected.revision })
+            : api.kitsByKind.trial(p, kind, chosen, { feature: selected.id, digest: active?.trial.digest ?? detail.digest, end: ending, confirm: invalidate, base: selected.revision })
         )), true, busy || !selected),
         button('kr-back', 'Back to review', () => { mode = null; paint(); })));
   }

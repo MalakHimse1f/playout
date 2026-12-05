@@ -8,9 +8,10 @@ import path from 'node:path';
 import { canReadCode } from '../core/discovery.js';
 import { labelOf, storedFolders } from '../core/folders.js';
 import { TEMPLATE_PATH } from '../core/validate.js';
-import { upgradeOwn } from '../core/record.js';
+import { recordShapeProblem, upgradeOwn } from '../core/record.js';
 import { commitSettings, historicalAllowance, prepareSettingsWrite, recoverSettings, settingsRevision } from './settings-log.js';
 import { shippedKit } from './component-kits.js';
+import { SETTINGS_VERSION, detachedFolders, joinFolders, migrateProject, moveLegacyInvites, sanitizer, splitFolders, writeLocalFolders } from './migrate.js';
 
 const PROJECT_FILES = ['PROJECT.md', 'AGENTS.md', 'playout.json'];
 const ID = /^[a-z0-9][a-z0-9-]*$/;
@@ -21,6 +22,19 @@ const WIN_DRIVE = /^[A-Za-z]:/;
 const TXN_FILE = '.transaction.json';
 const AUDIT_LOG = 'audit-log.jsonl';
 const MAX_REQUESTS = 200;
+
+export const STALE_MESSAGE = 'This changed. Review the latest version.';
+/** A write that names no revision: refused, so a newer file is never written over (section 6). */
+export const NO_BASE_MESSAGE = 'Send the revision you read as "base", so a newer file is never written over.';
+
+/**
+ * The precondition of an edit (section 6): `base` is the revision the client read. None is a 400 (reason `no-base`),
+ * another one a 409 (reason `stale`) with what is there now in `current`.
+ */
+export function assertBase(base, revision, current) {
+  if (typeof base !== 'string') throw Object.assign(new StoreError(400, NO_BASE_MESSAGE), { fields: { reason: 'no-base' } });
+  if (base !== revision) throw Object.assign(new StoreError(409, STALE_MESSAGE), { fields: { reason: 'stale', ...(current !== undefined ? { current } : {}) } });
+}
 
 export class StoreError extends Error {
   constructor(status, message) {
@@ -49,6 +63,25 @@ export const playoutHome = (env = process.env, home = os.homedir()) => path.reso
 export const slugify = (text, fallback = 'feature') =>
   String(text ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '') || fallback;
 
+/** Short, stable, and readable: the folder's name and a hash of where it is. */
+export function projectId(dir) {
+  const full = path.resolve(dir);
+  const key = process.platform === 'win32' ? full.toLowerCase() : full;
+  return `${slugify(path.basename(full), 'project')}-${createHash('sha1').update(key).digest('hex').slice(0, 8)}`;
+}
+
+/**
+ * What Playout keeps about a project on this Mac only, outside the repository (docs/REPOSITORY-FORMAT.md section 10):
+ * recovery state of a write in progress and historical outputs (replies, pictures, earlier copies).
+ */
+export const localDir = (dir) => path.join(playoutHome(), 'state', projectId(dir));
+
+/**
+ * Where a pending transaction file lives: an old one left in `.playout/` (read once, then removed) and the current
+ * one under $PLAYOUT_HOME. Recovery replays them in that order.
+ */
+export const recoveryFiles = (dir, name) => [path.join(path.resolve(dir), '.playout', name), path.join(localDir(dir), name)];
+
 const TITLE = 80;
 
 /** The title read off a brief: the first sentence of its first line when that is short enough, else the line cut between words. */
@@ -66,6 +99,11 @@ export function briefTitle(brief) {
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 let writes = 0;
+// The revision this process last wrote to each record.json: while a job runs, the watcher tells a revision that is
+// not one of these as an outside edit (an agent's, by hand) at once, not when the job ends.
+const ownRecords = new Map();
+export const ownRevision = (file) => ownRecords.get(path.resolve(file));
+
 function rename(from, to) {
   for (let attempt = 1; ; attempt++) {
     try {
@@ -79,25 +117,169 @@ function rename(from, to) {
   }
 }
 
-/** Writes beside the target, then renames over it, so a reader never sees half a file. */
+/**
+ * Writes beside the target, then renames over it, so a reader never sees half a file. Bytes identical to the file's
+ * write nothing and leave its time as it was (docs/REPOSITORY-FORMAT.md section 6). Read again after the rename:
+ * bytes another writer put there in between are reported (assertWritten), whatever file this is.
+ */
 export function writeFileAtomic(file, text) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
+  try {
+    const now = fs.readFileSync(file);
+    if (now.equals(Buffer.isBuffer(text) ? text : Buffer.from(String(text)))) return;
+  } catch { /* not there yet */ }
   const temp = `${file}.${process.pid}.${++writes}.tmp`;
   fs.writeFileSync(temp, text);
   try {
+    fence(); // right before the rename: a holder that lost its lock writes nothing
     rename(temp, file);
+    if (path.basename(file) === 'record.json') ownRecords.set(path.resolve(file), createHash('sha256').update(text).digest('hex'));
   } catch (error) {
     fs.rmSync(temp, { force: true });
     throw error;
+  }
+  assertWritten(file, text);
+}
+
+/** Appends to a log, then reads back what it appended: other bytes there mean another writer, reported. */
+export function appendChecked(file, text) {
+  const before = fs.statSync(file, { throwIfNoEntry: false })?.size ?? 0;
+  fence();
+  fs.appendFileSync(file, text);
+  const bytes = readBytes(file) ?? Buffer.alloc(0);
+  if (bytes.length !== before + Buffer.byteLength(text) || !bytes.subarray(before).equals(Buffer.from(text))) {
+    throw Object.assign(new StoreError(409, 'This file changed while Playout was saving it. Review the latest version.'), {
+      fields: { reason: 'changed-while-saving', current: { text: bytes.toString('utf8'), revision: digest(bytes) } },
+    });
   }
 }
 
 /** Puts the folder `next` where `target` is, and removes what was there: no moment of an empty or half-filled folder. */
 export function replaceFolder(next, target) {
+  fence();
   const old = `${next}.old`;
   if (fs.existsSync(target)) rename(target, old);
   rename(next, target);
   fs.rmSync(old, { recursive: true, force: true });
+}
+
+// ---------- the per-project write lock ----------
+
+const LOCK_FILE = '.write.lock';
+const LOCK_STALE_MS = 10_000; // a holder that has not refreshed its lock for this long is taken to be stuck
+const LOCK_REFRESH_MS = 2_000; // a holder refreshes at most this often, from every nested save
+// The longest a save waits on another process, all of it blocking: a save takes milliseconds, so a lock held longer
+// is long work, and the save is refused with a reason instead of stopping the server.
+const LOCK_WAIT_MS = 250;
+const held = new Map(); // project folder → { depth, owner, refreshed }, so a save inside a save does not wait on itself
+
+const alive = (pid) => {
+  try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; }
+};
+
+const readLock = (file) => {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } // gone, or half written
+};
+
+/** Whether a lock may be taken over: its process is gone, or it was not refreshed for LOCK_STALE_MS. */
+function abandoned(file) {
+  const lock = readLock(file);
+  const stat = fs.statSync(file, { throwIfNoEntry: false });
+  if (!stat) return null;
+  const since = Math.max(Date.parse(lock?.at ?? '') || 0, stat.mtimeMs);
+  const dead = Number.isInteger(lock?.pid) && lock.host === os.hostname() && !alive(lock.pid);
+  return dead || Date.now() - since > LOCK_STALE_MS ? { owner: lock?.owner ?? null, mtimeMs: stat.mtimeMs } : null;
+}
+
+/**
+ * Takes over an abandoned lock. Only the process that makes `<lock>.takeover` exclusively may remove the lock, and
+ * only if it is still the abandoned one it saw: two waiters never both take it, and a refreshed lock is never removed.
+ */
+function takeOver(file, seen) {
+  const marker = `${file}.takeover`;
+  try {
+    fs.writeFileSync(marker, String(process.pid), { flag: 'wx' });
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+    // A taker that died half way leaves its marker: it is cleared once it is as old as a stuck lock.
+    const stat = fs.statSync(marker, { throwIfNoEntry: false });
+    if (stat && Date.now() - stat.mtimeMs > LOCK_STALE_MS) fs.rmSync(marker, { force: true });
+    return;
+  }
+  try {
+    const still = abandoned(file);
+    if (still && still.owner === seen.owner && still.mtimeMs === seen.mtimeMs) fs.rmSync(file, { force: true });
+  } finally {
+    fs.rmSync(marker, { force: true });
+  }
+}
+
+const lostLock = () => Object.assign(new StoreError(409, 'Another Playout process took over saving this project. Nothing more was saved. Try again.'), { fields: { reason: 'busy' } });
+
+/**
+ * Inside a held lock, before every write and rename: stops when this process no longer holds each lock it took
+ * (another process took it over after it was stuck), so a late holder never writes over the new one's work.
+ */
+export function fence() {
+  for (const [root, mine] of held) {
+    if (readLock(path.join(root, '.playout', LOCK_FILE))?.owner !== mine.owner) throw lostLock();
+  }
+}
+
+/** Writes the lock's time again, if it is still ours. Throws when another process took it over meanwhile. */
+function refresh(root, file) {
+  const mine = held.get(root);
+  if (readLock(file)?.owner !== mine.owner) throw lostLock();
+  if (Date.now() - mine.refreshed < LOCK_REFRESH_MS) return;
+  const temp = `${file}.${mine.owner}.tmp`;
+  fs.writeFileSync(temp, JSON.stringify({ owner: mine.owner, pid: process.pid, host: os.hostname(), at: new Date().toISOString() }));
+  fs.renameSync(temp, file);
+  mine.refreshed = Date.now();
+}
+
+/** Keeps this process's hold on a project's lock fresh during long work. A no-op when it holds none. */
+export function refreshProjectLock(dir) {
+  const root = path.resolve(dir);
+  if (held.has(root)) refresh(root, path.join(root, '.playout', LOCK_FILE));
+}
+
+/**
+ * Runs `fn` holding `.playout/.write.lock`: made exclusively, holding an owner id, pid, host and time, never
+ * committed. Every save of a canonical file takes it, and so does the command line. A lock is taken over only when
+ * its process is gone or it was not refreshed for 10 seconds; a holder refreshes it from each save inside it (and
+ * refreshProjectLock), and removes it only while it still carries its own owner id.
+ */
+export function withProjectLock(dir, fn) {
+  const root = path.resolve(dir);
+  const file = path.join(root, '.playout', LOCK_FILE);
+  const mine = held.get(root);
+  if (mine) {
+    refresh(root, file);
+    mine.depth += 1;
+    try { return fn(); } finally { mine.depth -= 1; }
+  }
+  const owner = randomUUID();
+  const until = Date.now() + LOCK_WAIT_MS;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  for (;;) {
+    try {
+      fs.writeFileSync(file, JSON.stringify({ owner, pid: process.pid, host: os.hostname(), at: new Date().toISOString() }), { flag: 'wx' });
+      break;
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+      const seen = abandoned(file);
+      if (seen) { takeOver(file, seen); continue; }
+      if (Date.now() > until) throw Object.assign(new StoreError(409, 'Another Playout process is saving this project. Try again in a moment.'), { fields: { reason: 'busy' } });
+      sleep(10);
+    }
+  }
+  held.set(root, { depth: 1, owner, refreshed: Date.now() });
+  try {
+    return fn();
+  } finally {
+    held.delete(root);
+    if (readLock(file)?.owner === owner) fs.rmSync(file, { force: true });
+  }
 }
 
 export const writeJson = (file, value) => writeFileAtomic(file, `${JSON.stringify(value, null, 2)}\n`);
@@ -117,6 +299,10 @@ export function readJson(file, fallback) {
     if (fallback !== undefined) return fallback;
     throw new Error(`${file} does not exist`);
   }
+  return parseJson(file, text);
+}
+
+function parseJson(file, text) {
   try {
     return JSON.parse(text);
   } catch (error) {
@@ -141,7 +327,7 @@ export function defaultSettings({ name, kit = null, targets = ['iphone'], folder
     ? { default: { provider: selected } }
     : { default: { provider: 'claude', model: 'sonnet', effort: 'medium' }, build: { model: 'haiku' } };
   return {
-    v: 1,
+    v: SETTINGS_VERSION,
     name,
     folders,
     targets: targets.map((t) => (typeof t === 'string' ? { id: t, states: t === 'duo' ? ['closed', 'open-landscape'] : ['portrait'] } : t)),
@@ -195,13 +381,22 @@ export function addProject(dir, settings = {}) {
   if (outcome === 'created' && wanted.kit != null && !shippedKit(wanted.kit)) {
     throw Object.assign(new Error('Start with a shipped kit or no kit, then review a team revision in project settings.'), { name: 'SettingsHistoryError', status: 409 });
   }
-  for (const file of PROJECT_FILES) {
-    const target = path.join(dot, file);
-    if (fs.existsSync(target)) continue;
-    if (file === 'playout.json') writeJson(target, wanted);
-    else writeFileAtomic(target, defaultText(file, name));
-  }
-  if (outcome === 'created') settingsRevision(root, true);
+  // Setting up writes canonical files (playout.json, PROJECT.md, AGENTS.md): inside the lock, like every other save,
+  // looking again inside it so a file another process wrote meanwhile is kept.
+  withProjectLock(root, () => {
+    for (const file of PROJECT_FILES) {
+      const target = path.join(dot, file);
+      if (fs.existsSync(target)) continue;
+      if (file === 'playout.json') {
+        // A path only this Mac knows is kept in local.json, never in the repository (docs/REPOSITORY-FORMAT.md section 9).
+        const { settings: portable, local, localChecks } = splitFolders(root, wanted);
+        if (Object.keys(local).length || localChecks) writeLocalFolders(root, local, localChecks);
+        writeJson(target, portable);
+      }
+      else writeFileAtomic(target, defaultText(file, name));
+    }
+    if (outcome === 'created') settingsRevision(root, true);
+  });
   const project = readProject(root);
   const others = listProjects().filter((p) => !samePath(p.dir, root));
   writeJson(registryFile(), { projects: [...others, { dir: root, name: project.name }] });
@@ -245,7 +440,19 @@ export function readProject(dir) {
   recoverTransactions(root);
   const settingsFile = path.join(dotDir(root), 'playout.json');
   if (!fs.existsSync(settingsFile)) throw new Error(`${root} is not a Playout project. Run: playout init "${root}"`);
-  const settings = withTemplate(root, readJson(settingsFile));
+  let moveProblem = null;
+  try {
+    migrateProject(root);
+    // Invite code hashes an older Playout kept in the tracked roles file leave it as soon as the project opens.
+    moveLegacyInvites(root);
+  } catch (error) {
+    // Every file is as it was: the project opens as version 1 and the move is tried again next time.
+    moveProblem = `The project's files could not be moved to version 2: ${error.message}`;
+  }
+  const stored = readJson(settingsFile);
+  // Playout works with full folder paths: those only this Mac knows come back from local.json.
+  const settings = withTemplate(root, joinFolders(root, stored));
+  const absent = detachedFolders(root, stored).map((label) => ({ label, file: 'local.json', why: `The folder "${label}" was attached on another Mac. Attach it again on this one.` }));
   let revision;
   try { revision = settingsRevision(root); } catch { /* A journal read error does not hide current settings. */ }
   const folders = foldersOf(root, settings);
@@ -254,12 +461,17 @@ export function readProject(dir) {
     name: settings.name || path.basename(root),
     settings,
     revision,
+    // Each project file's revision, the SHA-256 of its bytes (section 6): what a write of that file names as its base.
+    revisions: Object.fromEntries(['playout.json', 'PROJECT.md', 'AGENTS.md'].map((name) => [name, fileRevision(path.join(dotDir(root), name))])),
     projectMd: readText(path.join(dotDir(root), 'PROJECT.md')) ?? '',
     teamMd: readText(path.join(dotDir(root), 'AGENTS.md')) ?? '',
     folders,
     // The first folder: where agents start, checks run, and what works in one folder only (the profile export).
     repoDir: folders[0]?.dir ?? null,
     repoAgentsMd: folders[0]?.agentsMd ?? null,
+    // Local-only files a fresh checkout does not have: reported as absent, not as errors.
+    absent,
+    ...(moveProblem ? { moveProblem } : {}),
   };
 }
 
@@ -332,6 +544,25 @@ export function featureDir(dir, id) {
   return path.join(dotDir(dir), 'features', id);
 }
 
+/**
+ * Where a feature's new historical outputs go, on this Mac only: replies, screenshots, review.json, out/builds.json,
+ * the out/record.json copy and out/prototype.previous.html. Laid out as the feature folder is.
+ */
+export function localFeatureDir(dir, id) {
+  featureDir(dir, id); // the same id check
+  return path.join(localDir(dir), 'features', id);
+}
+
+/**
+ * A feature's historical output to read: the one under $PLAYOUT_HOME, else one an older Playout left in the
+ * repository (kept where it is, never moved or deleted). The $PLAYOUT_HOME path when neither is there.
+ */
+export function historicalFile(dir, id, rel) {
+  const local = path.join(localFeatureDir(dir, id), rel);
+  const kept = path.join(featureDir(dir, id), rel);
+  return !fs.existsSync(local) && fs.existsSync(kept) ? kept : local;
+}
+
 export function listFeatures(dir) {
   const root = path.join(dotDir(dir), 'features');
   if (!fs.existsSync(root)) return [];
@@ -345,6 +576,64 @@ export function listFeatures(dir) {
     .sort((a, b) => String(a.created).localeCompare(String(b.created)));
 }
 
+// A record's revision is the SHA-256 of its file as read. readRecord puts it on the record it returns, unseen by
+// JSON (recordRevision); a save names the revision its draft was based on and is refused, under the project's write
+// lock, when the file is not that revision any more: an edit made since (an agent's, by hand, another Playout) stays.
+const REVISION = Symbol('revision');
+const digest = (text) => createHash('sha256').update(text).digest('hex');
+
+/** The revision a record was read at, or undefined for a record not read from its file. */
+export const recordRevision = (record) => record?.[REVISION];
+
+/** The revision record.json has once `record` (cleaned) is saved: the SHA-256 of the bytes a save writes. */
+export const savedRevision = (record) => digest(`${JSON.stringify(record, null, 2)}\n`);
+
+const withRevision = (record, text) => Object.defineProperty(record, REVISION, { value: digest(text), configurable: true });
+
+/** The bytes of a file, or null when it is not there. */
+const readBytes = (file) => { try { return fs.readFileSync(file); } catch (error) { if (error.code === 'ENOENT') return null; throw error; } };
+
+/** The revision (SHA-256 of the bytes as they are on disk) of any file, or null when it is not there. */
+export const fileRevision = (file) => { const bytes = readBytes(file); return bytes === null ? null : digest(bytes); };
+
+/**
+ * Reads a file again right after it was written (section 6): other bytes mean a writer that does not take the lock
+ * wrote in between, which is reported with the file as it is now, never hidden. `text` null: the file was removed.
+ */
+export function assertWritten(file, text) {
+  const bytes = readBytes(file);
+  const same = text === null ? bytes === null : bytes !== null && bytes.equals(Buffer.isBuffer(text) ? text : Buffer.from(String(text)));
+  if (!same) {
+    throw Object.assign(new StoreError(409, 'This file changed while Playout was saving it. Review the latest version.'), {
+      fields: { reason: 'changed-while-saving', current: bytes && { text: bytes.toString('utf8'), revision: digest(bytes) } },
+    });
+  }
+}
+
+/** A JSON file's value carrying the revision it was read at (unseen by JSON), or `fallback`. */
+export function readRevisedJson(file, fallback) {
+  const bytes = readBytes(file);
+  const value = bytes === null ? fallback : parseJson(file, bytes.toString('utf8').replace(/^\uFEFF/, ''));
+  return value && typeof value === 'object' ? Object.defineProperty(value, REVISION, { value: bytes === null ? null : digest(bytes), configurable: true }) : value;
+}
+
+/**
+ * Writes one canonical file under `.playout/` inside the project's write lock. `base`: the revision the change was
+ * based on (default: the one readRevisedJson put on `value`); a file that is not that revision any more is refused.
+ */
+export function writeCanonical(dir, file, text, { base } = {}) {
+  return withProjectLock(dir, () => {
+    if (base !== undefined && fileRevision(file) !== base) throw Object.assign(new StoreError(409, STALE_MESSAGE), { fields: { reason: 'stale' } });
+    writeFileAtomic(file, text);
+    return digest(text);
+  });
+}
+
+/** Refuses with 409 when the record's file is not the revision `base` (null: there is no file yet). */
+export function assertRecordRevision(dir, id, base) {
+  if (fileRevision(path.join(featureDir(dir, id), 'record.json')) !== base) throw Object.assign(new StoreError(409, STALE_MESSAGE), { fields: { reason: 'stale' } });
+}
+
 export function readRecord(dir, id) {
   recoverSettings(dir);
   recoverTransactions(dir);
@@ -353,7 +642,14 @@ export function readRecord(dir, id) {
     const known = listFeatures(dir).map((f) => f.id).join(', ') || 'none yet';
     throw new Error(`no feature "${id}" in ${path.resolve(dir)} (features: ${known})`);
   }
-  const record = upgradeOwn(readJson(file));
+  const bytes = readBytes(file) ?? Buffer.alloc(0);
+  const parsed = parseJson(file, bytes.toString('utf8').replace(/^\uFEFF/, ''));
+  // A record of the wrong shape (an outside edit) is a conflict, read only, until it reads again (section 6).
+  const problem = recordShapeProblem(parsed);
+  if (problem) {
+    throw Object.assign(new StoreError(409, `features/${id}/record.json cannot be used: ${problem}. Fix the file; until then nothing is written to it.`), { fields: { reason: 'invalid', problem } });
+  }
+  const record = withRevision(upgradeOwn(parsed), bytes);
   if (record.handoff && !record.handoff.limit) {
     const value = historicalAllowance(dir, record.handoff.at);
     if (value) record.handoff.limit = { n: value.n ?? null, unit: value.unit };
@@ -361,12 +657,23 @@ export function readRecord(dir, id) {
   return record;
 }
 
-/** Saves the record and appends what happened to the log. `logEntry` is one entry, a list, or nothing. */
-export function saveRecord(dir, record, logEntry) {
-  const folder = featureDir(dir, record.id);
-  writeJson(path.join(folder, 'record.json'), record);
-  const lines = [logEntry].flat().filter(Boolean).map((entry) => `${JSON.stringify(entry)}\n`);
-  if (lines.length) fs.appendFileSync(path.join(folder, 'log.jsonl'), lines.join(''));
+/**
+ * Saves the record and appends what happened to the log. `logEntry` is one entry, a list, or nothing. `base` is the
+ * revision the draft was read at (default: the one readRecord put on `given`; null for a new feature): checked under
+ * the lock right before writing. Returns the record as written, with its new revision.
+ */
+export function saveRecord(dir, given, logEntry, { base = recordRevision(given) } = {}) {
+  const folder = featureDir(dir, given.id);
+  const clean = sanitizer(dir);
+  const record = clean(given);
+  const text = `${JSON.stringify(record, null, 2)}\n`;
+  withProjectLock(dir, () => {
+    if (base !== undefined) assertRecordRevision(dir, record.id, base);
+    writeFileAtomic(path.join(folder, 'record.json'), text);
+    const lines = [logEntry].flat().filter(Boolean).map((entry) => `${JSON.stringify(clean(entry))}\n`);
+    if (lines.length) appendChecked(path.join(folder, 'log.jsonl'), lines.join(''));
+  });
+  return withRevision(record, text);
 }
 
 /** A free feature id near the wanted one. */
@@ -380,7 +687,7 @@ export function freeFeatureId(dir, wanted) {
 export const metricsFile = (dir, id) => path.join(featureDir(dir, id), 'metrics.json');
 
 export function addMetric(dir, id, entry) {
-  writeJson(metricsFile(dir, id), [...readJson(metricsFile(dir, id), []), entry]);
+  withProjectLock(dir, () => writeJson(metricsFile(dir, id), [...readJson(metricsFile(dir, id), []), sanitizer(dir)(entry)]));
 }
 
 // ---------- safe paths, request ledger, and recoverable cross-file transactions ----------
@@ -499,9 +806,13 @@ function readAuditEntries(dir) {
   return { raw, entries };
 }
 
-/** Replays any unfinished cross-file transaction under `.playout/.transaction.json`. */
+/** Replays any unfinished cross-file transaction: one left in `.playout/` by an older Playout, then the current one. */
 export function recoverTransactions(dir, afterFiles) {
-  const staged = path.join(dotDir(dir), TXN_FILE);
+  const found = recoveryFiles(dir, TXN_FILE).filter((file) => fs.existsSync(file));
+  if (found.length) withProjectLock(dir, () => found.forEach((staged) => recoverTransaction(dir, staged, afterFiles)));
+}
+
+function recoverTransaction(dir, staged, afterFiles) {
   const txn = readJson(staged, null);
   if (!txn) return;
   const auditState = txn.audit ? readAuditEntries(dir) : null;
@@ -525,7 +836,11 @@ export function recoverTransactions(dir, afterFiles) {
  * Atomically and recoverably writes files under `.playout/` together with an optional feature record/log update,
  * audit-log entry, and request-ID receipt.
  */
-export function commitTransaction(dir, { files = [], featureRecord = null, audit = null, request = null, afterFiles } = {}) {
+export function commitTransaction(dir, options = {}) {
+  return withProjectLock(dir, () => commitTransactionLocked(dir, options));
+}
+
+function commitTransactionLocked(dir, { files = [], featureRecord = null, audit = null, request = null, afterFiles } = {}) {
   recoverSettings(dir);
   recoverTransactions(dir);
   const stagedFiles = [];
@@ -536,11 +851,13 @@ export function commitTransaction(dir, { files = [], featureRecord = null, audit
     dotRelativeSafe(dir, rel);
     stagedFiles.push([rel, content]);
   }
+  const clean = sanitizer(dir);
   if (featureRecord) {
-    const { id, record, logEntry } = featureRecord;
+    const { id, record, logEntry, base = recordRevision(record) } = featureRecord;
     if (!ID.test(id ?? '')) throw new StoreError(400, 'A valid feature ID is required.');
-    stagedFiles.push([`features/${id}/record.json`, `${JSON.stringify(record, null, 2)}\n`]);
-    const lines = [logEntry].flat().filter(Boolean).map((e) => `${JSON.stringify(e)}\n`);
+    if (base !== undefined) assertRecordRevision(dir, id, base);
+    stagedFiles.push([`features/${id}/record.json`, `${JSON.stringify(clean(record), null, 2)}\n`]);
+    const lines = [logEntry].flat().filter(Boolean).map((e) => `${JSON.stringify(clean(e))}\n`);
     if (lines.length) {
       const logRel = `features/${id}/log.jsonl`;
       const prev = readText(path.join(dotDir(dir), logRel)) ?? '';
@@ -564,7 +881,7 @@ export function commitTransaction(dir, { files = [], featureRecord = null, audit
     });
     stagedFiles.push([rel, `${JSON.stringify({ v: 1, items: items.slice(-MAX_REQUESTS) }, null, 2)}\n`]);
   }
-  const auditEntry = audit ? {
+  const auditEntry = audit ? clean({
     id: audit.id ?? randomUUID(),
     at: audit.at ?? new Date().toISOString(),
     by: audit.by ?? 'Playout',
@@ -574,10 +891,12 @@ export function commitTransaction(dir, { files = [], featureRecord = null, audit
     affected: Array.isArray(audit.affected) ? audit.affected : [],
     version: audit.version ?? null,
     ...(audit.requestId ? { requestId: audit.requestId } : {}),
-  } : null;
-  writeJson(path.join(dotDir(dir), TXN_FILE), { id: auditEntry?.id ?? randomUUID(), files: stagedFiles, audit: auditEntry });
+  }) : null;
+  writeJson(recoveryFiles(dir, TXN_FILE)[1], { id: auditEntry?.id ?? randomUUID(), files: stagedFiles, audit: auditEntry });
   recoverTransactions(dir, afterFiles);
-  return { id: auditEntry?.id ?? null, audit: auditEntry };
+  for (const [rel, content] of stagedFiles) assertWritten(dotRelativeSafe(dir, rel), content);
+  const written = featureRecord && stagedFiles.find(([rel]) => rel === `features/${featureRecord.id}/record.json`)[1];
+  return { id: auditEntry?.id ?? null, audit: auditEntry, ...(written ? { record: withRevision(JSON.parse(written), written) } : {}) };
 }
 
 /** Reads the project audit log (newest last, capped to `limit`). */

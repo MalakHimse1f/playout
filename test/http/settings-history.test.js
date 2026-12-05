@@ -142,7 +142,7 @@ test('allowance routes preserve answer evidence, stamp identity, keep same-limit
   const history = (await get(server, `${url}/history?filter=allowance`)).json;
   assert.deepEqual(history.periods.map((period) => [period.value.n, period.value.unit]), [[6, 'days'], [8, 'days'], [8, 'days'], [8, 'points']]);
   assert.deepEqual(history.periods[1].changes[0].evidence, evidence);
-  assert.equal(ledger(dir).length, 4);
+  assert.equal(ledger(dir).length, 5, 'four saves and the move to version 2 files when the project was first opened');
 });
 
 test('first decisions use the first handoff period, missing logs are flagged, and agent review needs a separate acceptance', async (t) => {
@@ -150,9 +150,10 @@ test('first decisions use the first handoff period, missing logs are flagged, an
   const { server, p, dir, f } = await world(t, { script: { setup: review }, ready: true });
   const url = `/api/projects/${p}`;
   await get(server, url);
-  const [baseline] = ledger(dir);
+  const [baseline, moved] = ledger(dir);
   baseline.at = at(-105);
-  fs.writeFileSync(file(dir, 'settings-log.jsonl'), JSON.stringify(baseline) + '\n');
+  assert.equal(moved.via, 'migrate', 'the project was moved to version 2 files when it was first opened');
+  fs.writeFileSync(file(dir, 'settings-log.jsonl'), JSON.stringify(baseline) + '\n' + JSON.stringify(moved) + '\n');
   const writeFeature = (id, logs) => {
     write(dir, {
       [`.playout/features/${id}/record.json`]: { id, title: id, stage: {}, created: at(-100), updated: at(-5), brief: { size: 'feature' } },
@@ -182,7 +183,7 @@ test('first decisions use the first handoff period, missing logs are flagged, an
   assert.equal(job.state, 'done', job.error);
   assert.equal((await post(server, `${url}/setup`, { review: true })).json.job.id, job.id);
   assert.equal((await get(server, url)).json.settings.allowance.n, original.settings.allowance.n);
-  assert.equal(ledger(dir).length, 1);
+  assert.equal(ledger(dir).length, 2);
   const kept = await put(server, `${url}/files/playout.json`, withBasis(original.settings, 'Reviewed the sample and kept the current limit.'), { body: { reviewJob: job.id, base: job.result.base } });
   assert.equal(kept.status, 200, kept.text);
   assert.equal(kept.json.receipt.via, 'review');
@@ -209,11 +210,19 @@ test('history masks paths for visitors and redacts private changes before they r
   const visitor = await join(server);
   const start = (await get(server, url)).json;
   const placeholder = 'synthetic-private-value';
-  const added = await put(server, `${url}/files/playout.json`, { ...start.settings, custom: { api_key: placeholder }, repo: dir });
+  // A credential never goes into playout.json through Playout: the save is refused and nothing is written.
+  const before = fs.readFileSync(file(dir, 'playout.json'), 'utf8');
+  const refused = await put(server, `${url}/files/playout.json`, { ...start.settings, custom: { api_key: placeholder }, repo: dir });
+  assert.equal(refused.status, 400, refused.text);
+  assert.equal(refused.json.error, 'Nothing was saved: "custom.api_key" looks like a credential, and playout.json is shared through the repository.');
+  assert.equal(fs.readFileSync(file(dir, 'playout.json'), 'utf8'), before);
+  // Put there by hand, it is seen as an outside change, and its value never reaches the history.
+  fs.writeFileSync(file(dir, 'playout.json'), JSON.stringify({ ...JSON.parse(before), custom: { api_key: placeholder } }, null, 2));
+  const added = await get(server, `${url}/history`);
   assert.equal(added.status, 200, added.text);
   const text = fs.readFileSync(file(dir, 'settings-log.jsonl'), 'utf8');
   assert.equal(text.includes(placeholder), false);
-  assert.ok(added.json.receipt.changes.some((change) => change.private));
+  assert.ok(added.json.events.some((event) => event.changes.some((change) => change.private)));
   const guest = await call(server, 'GET', `${url}/history`, { cookie: visitor, remote: VISITOR_ADDRESS });
   assert.equal(guest.status, 200, guest.text);
   assert.equal(guest.text.includes(JSON.stringify(dir).slice(1, -1)), false);

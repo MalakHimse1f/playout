@@ -1,0 +1,110 @@
+// Which files under a project's `.playout/` are repository data (docs/REPOSITORY-FORMAT.md section 5).
+// Pure: no file system. The server reports with it and offers the `.playout/.gitignore` written from the same table.
+
+/**
+ * The class of a path under `.playout/` (forward slashes, no leading "./"):
+ * 'canonical' | 'tracked-output' (regenerable, committed by Lane's decision) | 'regenerable' | 'historical' | 'local'.
+ * A path nobody has classified is local until someone does.
+ */
+export function classifyProjectFile(rel) {
+  const p = String(rel).replace(/\\/g, '/').replace(/^\.\//, '');
+  const parts = p.split('/');
+  const name = parts.at(-1);
+  if (parts.some((x) => x.startsWith('.') && x !== '.gitignore' && x !== '.gitattributes') || /\.(?:tmp|old)$/.test(name)) return 'local';
+  if (parts.length === 1) {
+    if (['PROJECT.md', 'AGENTS.md', 'playout.json', 'settings-log.jsonl', 'audit-log.jsonl', 'playbook-proposals.json', 'playbook-roles.json', '.gitignore', '.gitattributes'].includes(name)) return 'canonical';
+    return 'local'; // local.json, playbook-invites.json, requests.json and anything unclassified
+  }
+  const [top, second] = parts;
+  if (top === 'kits') return 'canonical';
+  if (top === 'reports' || top === 'updates') return parts.length === 2 && name.endsWith('.md') ? 'canonical' : 'local';
+  if (top === 'templates') return parts.length === 2 && name.endsWith('.md') ? 'canonical' : 'local';
+  if (top === 'profile') {
+    if (p === 'profile/current.json' || p === 'profile/AGENTS-interface.md' || second === 'revisions') return 'canonical';
+    if (p === 'profile/freshness.json') return 'regenerable';
+    return 'local';
+  }
+  if (top !== 'features' || parts.length < 3) return 'local';
+  const inner = parts.slice(2).join('/');
+  if (['record.json', 'log.jsonl', 'metrics.json'].includes(inner)) return 'canonical';
+  if (parts[2] === 'evidence') return 'canonical';
+  if (inner === 'speckit/spec.md' || inner === 'speckit/clarify.json') return 'canonical';
+  if (inner === 'wires.key' || inner === 'speckit/context.md' || parts[2] === 'speckit' && parts[3] === 'commands') return 'regenerable';
+  if (parts[2] === 'out') {
+    const out = parts.slice(3).join('/');
+    if (['spec.md', 'slice.feature', 'backlog.json', 'brief.md'].includes(out)) return 'tracked-output';
+    if (/^orders\/[^/]+\.md$/.test(out) || /^screens[^/]*\.json$/.test(out) || /^wires\/[^/]+\.png$/.test(out)) return 'tracked-output';
+    if (out === 'prototype.html' || out === 'surfaces.json') return 'regenerable';
+    return 'historical'; // builds.json, the record.json copy, prototype.previous.html, review.json, older snapshots
+  }
+  return 'local'; // replies/, build-shots/, requests.json, shots/, compare/, drafts
+}
+
+/** Whether a path under `.playout/` belongs in the repository. */
+export const isTrackedProjectFile = (rel) => ['canonical', 'tracked-output'].includes(classifyProjectFile(rel));
+
+/**
+ * The `.playout/.gitignore` Playout offers: it allows only canonical files and the tracked outputs and ignores the
+ * rest, so a file a later version adds stays local until someone classifies it. Written only with consent.
+ */
+export const PROJECT_GITIGNORE = `# Written by Playout with your consent (docs/REPOSITORY-FORMAT.md section 5).
+# Only the project's canonical files and the outputs it commits are tracked. Everything else stays on this Mac.
+/*
+!/.gitignore
+!/.gitattributes
+!/PROJECT.md
+!/AGENTS.md
+!/playout.json
+!/settings-log.jsonl
+!/audit-log.jsonl
+!/playbook-proposals.json
+!/playbook-roles.json
+!/kits/
+!/reports/
+/reports/*
+!/reports/*.md
+!/updates/
+/updates/*
+!/updates/*.md
+!/templates/
+/templates/*
+!/templates/*.md
+!/profile/
+/profile/*
+!/profile/current.json
+!/profile/AGENTS-interface.md
+!/profile/revisions/
+!/features/
+/features/*/*
+!/features/*/record.json
+!/features/*/log.jsonl
+!/features/*/metrics.json
+!/features/*/evidence/
+!/features/*/speckit/
+/features/*/speckit/*
+!/features/*/speckit/spec.md
+!/features/*/speckit/clarify.json
+!/features/*/out/
+/features/*/out/*
+!/features/*/out/spec.md
+!/features/*/out/slice.feature
+!/features/*/out/backlog.json
+!/features/*/out/brief.md
+!/features/*/out/orders/
+/features/*/out/orders/*
+!/features/*/out/orders/*.md
+!/features/*/out/screens*.json
+!/features/*/out/wires/
+/features/*/out/wires/*
+!/features/*/out/wires/*.png
+*.tmp
+*.old
+.*
+!/.gitignore
+!/.gitattributes
+`;
+
+/** Logs merge by keeping both sides' lines. */
+export const PROJECT_GITATTRIBUTES = `# Written by Playout with your consent. Append-only logs keep both sides' lines when branches merge.
+*.jsonl merge=union
+`;

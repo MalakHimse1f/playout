@@ -1,4 +1,5 @@
 // The stages in order, the stand-in product manager for unattended runs, and the rendered outputs.
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -12,10 +13,12 @@ import { modeFor, singleAutoStop } from '../core/single-slice.js';
 import { kitMetadata, kitReference, projectKitPins, resolveKit } from './component-kits.js';
 import { drawPictures, folders, wiresKey, writeScreensManifest } from './review.js';
 import { readSpecKit } from './prompt.js';
-import { runSpecKit } from './speckit.js';
-import { RECORD_STAGES, actor, emit, routeFor, runStage, update, useCore } from './stage.js';
+import { restoreSpecKit, runSpecKit } from './speckit.js';
+import { RECORD_STAGES, actor, emit, openContext, routeFor, runStage, update, useCore } from './stage.js';
 import { estimateOwnAnswers } from './estimate.js';
-import { briefTitle, freeFeatureId, featureDir, readProject, readText, saveRecord, writeFileAtomic, writeJson } from './store.js';
+import { briefTitle, freeFeatureId, featureDir, listFeatures, localFeatureDir, readJson, readProject, readRecord, readText, saveRecord, writeFileAtomic, writeJson } from './store.js';
+
+const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
 // Registration seam so Wave 2/3 packages emit extra export files without editing pipeline.js.
 const EXPORT_HOOKS = new Map(); // id -> async ({ ctx, core, record, project, out }) => void
@@ -253,6 +256,53 @@ export async function runPipeline(ctx, { from, to, auto = false } = {}) {
   return result;
 }
 
+const drawnKey = (ctx) => `${[wiresKey(ctx), ...[...filesUnder(folders(ctx).wires)].sort(([a], [b]) => a.localeCompare(b)).map(([rel, bytes]) => `${digest(bytes)} ${rel}`)].join('\n')}\n`;
+
+/** Every file under a folder with its bytes, by relative path: what an export may change. */
+function filesUnder(root) {
+  const found = new Map();
+  const walk = (rel) => {
+    let entries = [];
+    try { entries = fs.readdirSync(path.join(root, rel), { withFileTypes: true }); } catch { return; }
+    for (const entry of entries) {
+      const next = rel ? `${rel}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) walk(next);
+      else if (entry.isFile()) found.set(next, fs.readFileSync(path.join(root, next)));
+    }
+  };
+  walk('');
+  return found;
+}
+
+/**
+ * A fresh checkout, or outputs edited or deleted by hand (docs/REPOSITORY-FORMAT.md section 10): every generated
+ * output is rendered again from its record. One that is missing or not what the record gives is written; one that
+ * is already right is left byte for byte (an export writes nothing where the bytes are the same). The drawings
+ * (out/wires/ and wires.key) are drawn again when they are missing or were drawn from something else. Returns the
+ * ids of features where something was written.
+ */
+export async function rebuildOutputs(dir, deps) {
+  const rebuilt = [];
+  for (const { id } of listFeatures(dir)) {
+    const out = path.join(featureDir(dir, id), 'out');
+    const before = filesUnder(out);
+    const ctx = openContext(dir, id, { deps });
+    // A fresh checkout has the tracked pictures and not this Mac's wires.key: they are drawn again and checked against
+    // the record (an edited one is put back, a missing one drawn). Where nothing can draw, they stay as tracked.
+    await exportOutputs(ctx, { pictures: 'stale' });
+    const wires = folders(ctx).wires;
+    const tracked = [...before].filter(([rel]) => rel.startsWith('wires/'));
+    if (tracked.length && !fs.existsSync(path.join(folders(ctx).feature, 'wires.key'))) {
+      fs.rmSync(wires, { recursive: true, force: true });
+      for (const [rel, bytes] of tracked) writeFileAtomic(path.join(out, rel), bytes);
+    }
+    restoreSpecKit(ctx);
+    const after = filesUnder(out);
+    if (after.size !== before.size || [...after].some(([rel, bytes]) => !before.get(rel)?.equals(bytes))) rebuilt.push(id);
+  }
+  return rebuilt;
+}
+
 /** Renders everything the record allows so far into the feature's out/ folder. Returns that folder. */
 export async function exportOutputs(ctx, { pictures = true } = {}) {
   const core = await useCore(ctx);
@@ -260,16 +310,18 @@ export async function exportOutputs(ctx, { pictures = true } = {}) {
   const record = { ...ctx.record, kitWork: kitMetadata(resolveKit(project, ctx.record)) };
   const { out } = folders(ctx);
   const file = (name) => path.join(out, name);
+  // Earlier copies are history: they stay on this Mac (docs/REPOSITORY-FORMAT.md section 5).
+  const kept = (name) => path.join(localFeatureDir(ctx.projectDir, ctx.featureId), 'out', name);
   const concept = conceptOf(record);
   const prototypeFile = file(path.basename(PROTOTYPE_FILE));
   const prototype = core.conceptLayoutCurrent(record, project.settings) ? renderPrototype(record, project) : null;
   const previous = concept ? readText(prototypeFile) : null;
   if (previous && previous !== prototype) {
-    writeFileAtomic(file(path.basename(PREVIOUS_PROTOTYPE_FILE)), previous);
+    writeFileAtomic(kept(path.basename(PREVIOUS_PROTOTYPE_FILE)), previous);
     if (!prototype) fs.rmSync(prototypeFile, { force: true });
   }
   // A trial change clears the stages. Keep the already-exported record alongside its spec and sheets.
-  if (record.stage.decisions || record.stage.layout || !fs.existsSync(file('spec.md'))) writeJson(file('record.json'), record);
+  if (record.stage.decisions || record.stage.layout || !fs.existsSync(file('spec.md'))) writeJson(kept('record.json'), record);
   if (record.stage.decisions) {
     writeFileAtomic(file('spec.md'), core.renderSpec(record, project.settings));
     writeFileAtomic(file('slice.feature'), core.renderFeature(record, project.settings));
@@ -277,19 +329,36 @@ export async function exportOutputs(ctx, { pictures = true } = {}) {
   }
   if (record.stage.plan) {
     writeJson(file('backlog.json'), core.renderBacklog(record, project.settings));
-    fs.rmSync(file('orders'), { recursive: true, force: true });
-    for (const order of record.stage.plan.orders) writeFileAtomic(file(`orders/${order.id}.md`), core.renderOrder(record, project.settings, order.id));
+    // Playout owns only the order files it wrote, by name and bytes, as its manifest on this Mac says. One that
+    // left the plan is removed if it is still as written; anything else in orders/ (a saved snapshot, a note, an
+    // order edited by hand, a file a clone brought) is kept.
+    const manifest = kept('generated.json');
+    const owned = readJson(manifest, {}) ?? {};
+    const ids = new Set(record.stage.plan.orders.map((order) => `orders/${order.id}.md`));
+    for (const [rel, sha] of Object.entries(owned)) {
+      if (ids.has(rel)) continue;
+      const bytes = fs.existsSync(file(rel)) ? fs.readFileSync(file(rel)) : null;
+      if (bytes && digest(bytes) === sha) fs.rmSync(file(rel));
+      delete owned[rel];
+    }
+    for (const order of record.stage.plan.orders) {
+      const text = core.renderOrder(record, project.settings, order.id);
+      writeFileAtomic(file(`orders/${order.id}.md`), text);
+      owned[`orders/${order.id}.md`] = digest(text);
+    }
+    writeJson(manifest, owned);
   }
   if (prototype) writeFileAtomic(prototypeFile, prototype);
   if (concept && !prototype) fs.rmSync(file('screens.json'), { force: true });
+  // screens.json comes from the record alone: written also when pictures are not drawn (a rebuild, no browser).
+  if (record.stage.layout && (!concept || prototype)) writeScreensManifest(ctx);
   if (record.stage.layout && pictures && (!concept || prototype)) {
-    writeScreensManifest(ctx);
     // 'stale' draws only when what the pictures are drawn from changed since they were last drawn.
-    const key = wiresKey(ctx);
+    // The key names what they were drawn from and every picture's bytes: a picture edited or deleted since is drawn again.
     const drawn = path.join(folders(ctx).feature, 'wires.key');
-    if (pictures !== 'stale' || !fs.existsSync(file('wires')) || readText(drawn) !== key) {
+    if (pictures !== 'stale' || !fs.existsSync(file('wires')) || readText(drawn) !== drawnKey(ctx)) {
       fs.rmSync(drawn, { force: true });
-      if ((await drawPictures(ctx))?.ok) writeFileAtomic(drawn, key);
+      if ((await drawPictures(ctx))?.ok) writeFileAtomic(drawn, drawnKey(ctx));
     }
   }
   for (const hook of EXPORT_HOOKS.values()) {

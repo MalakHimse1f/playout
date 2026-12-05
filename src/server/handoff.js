@@ -10,8 +10,7 @@ import { planOrders } from '../core/record.js';
 import { itemState, renderHandoff, renderScenarioHandoff } from '../core/handoff.js';
 import { exportOutputs } from './pipeline.js';
 import { featureReports } from './reports.js';
-import { folders } from './shots.js';
-import { foldersFound, readJson } from './store.js';
+import { foldersFound, historicalFile, readJson } from './store.js';
 import { registerHttpPackage, unregisterHttpPackage } from './http.js';
 import { openContext } from './stage.js';
 import { takeUpdates, updatesDir } from './updates.js';
@@ -48,7 +47,7 @@ async function handoff(req, helpers) {
         order: body.order ? path.join(out, 'orders', `${body.order}.md`) : null,
         wires: `${path.join(out, 'wires')}${path.sep}`,
         spec: fs.existsSync(path.join(out, 'spec.md')) ? path.join(out, 'spec.md') : null,
-        review: fs.existsSync(path.join(out, '..', 'review.json')) ? path.resolve(out, '..', 'review.json') : null,
+        review: fs.existsSync(historicalFile(dir, featureId, 'review.json')) ? historicalFile(dir, featureId, 'review.json') : null,
         code: foldersFound(helpers.projectOf(dir)).map((f) => ({ label: f.label, dir: f.dir })),
         project: dir,
         updates: `\`${updatesDir(dir)}${path.sep}\``,
@@ -66,12 +65,11 @@ async function handoff(req, helpers) {
   }
   const order = planOrders(record).find((o) => o.id === body.order);
   if (!order) throw helpers.missing(`There is no work order "${body.order}".`);
-  const feature = folders(ctx).feature;
   const asked = Array.isArray(body.building) ? body.building.filter((id) => typeof id === 'string') : null;
   const running = asked ?? jobs.filter((j) => j.kind === 'build').flatMap((j) => j.orders ?? []);
   const state = itemState(record, order.id, {
-    builds: readJson(path.join(feature, 'out', 'builds.json'), []),
-    review: readJson(path.join(feature, 'review.json'), null),
+    builds: readJson(historicalFile(dir, featureId, 'out/builds.json'), []),
+    review: readJson(historicalFile(dir, featureId, 'review.json'), null),
     running,
     reports: featureReports(dir, record).filter((r) => r.order === order.id && !r.outcome && !r.error),
   });

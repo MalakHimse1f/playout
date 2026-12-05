@@ -8,7 +8,8 @@ import { changedPlaybookParts, checkPartOwnership } from '../core/playbook-polic
 import { kitRegions, measureDeviceKit, measureKit, measureSurfaceKit, simulatePresetKit } from './kit-measure.js';
 import { HttpError } from './session.js';
 import { appendKitDecision, commitKitTrial, commitSettings, kitDecisions, prepareSettingsWrite, safeEvidence } from './settings-log.js';
-import { listFeatures, readJson, readRecord, writeJson } from './store.js';
+import { assertBase, listFeatures, readJson, readRecord, readRevisedJson, recordRevision, saveRecord, writeCanonical } from './store.js';
+import { sanitizer } from './migrate.js';
 
 const shipped = fileURLToPath(new URL('../../kits/components/', import.meta.url));
 const SHIPPED_DIRS = {
@@ -171,7 +172,7 @@ export function listKits(project, person) {
     }),
     features: person?.role === 'owner' ? listFeatures(project.dir).map(({ id, title }) => {
       const record = readRecord(project.dir, id);
-      return { id, title, trial: record.kitTrial, eligible: !record.handoff, invalidate: Object.keys(record.stage).length > 0 };
+      return { id, title, trial: record.kitTrial, eligible: !record.handoff, invalidate: Object.keys(record.stage).length > 0, revision: recordRevision(record) };
     }) : [],
   };
 }
@@ -231,12 +232,21 @@ export async function readKitRevision(project, id, { retry = false, browserCheck
 export const checkCandidate = (project, kit, { browserCheck = measureKit } = {}) =>
   reportFor({ id: kit.id, kit, digest: hash(kit) }, project.settings, browserCheck, false);
 
+/**
+ * A kit revision is a canonical file, shared through the repository: one whose generated fields (paths, URLs,
+ * commands) name this Mac's folders or carry a secret is refused, so its digest is always the digest of what is kept.
+ */
+function assertPortable(project, kit) {
+  if (JSON.stringify(sanitizer(project.dir)(kit)) !== JSON.stringify(kit)) fail(400, 'The kit names a path on this Mac or a secret. Leave those out, or give a path inside the project.');
+}
+
 export function storeRevision(project, kit) {
   const id = kit?.id;
   if (typeof id !== 'string' || !KIT_ID.test(id) || winDevice.test(id) || id === 'schema' || kit.v !== 1 || !Array.isArray(kit.catalog)
     || !Object.hasOwn(kit, 'facts') || !kit.catalog.length || kit.catalog.length > 50) fail(400, 'Supply a versioned kit with a slug-safe revision ID, facts and a catalog.');
   const text = JSON.stringify(kit);
   if (Buffer.byteLength(text) > maxBytes || text !== JSON.stringify(safeEvidence(kit))) fail(400, 'The kit must be under 256 KB and contain no credentials.');
+  assertPortable(project, kit);
   if (available(shipped).some((name) => name.toLowerCase() === id.toLowerCase())) fail(409, 'That ID is reserved for a shipped kit.');
   const old = candidates(project.dir, id)[0];
   if (old?.digest === hash(kit)) return id;
@@ -246,7 +256,8 @@ export function storeRevision(project, kit) {
     const full = path.join(project.dir, folder);
     if (fs.existsSync(full) && !inside(project.dir, full)) fail(400, 'The project kit folder must stay inside the project.');
   }
-  writeJson(file, kit);
+  // A new canonical file, inside the project's lock: refused if one appeared meanwhile (base null: none was there).
+  writeCanonical(project.dir, file, `${JSON.stringify(kit, null, 2)}\n`, { base: null });
   return id;
 }
 
@@ -266,8 +277,10 @@ export function reviewKit(project, id, digest, op, who, note) {
   return appendKitDecision(project.dir, { op, kit: id, digest, who, note });
 }
 
-export function trialKit(project, featureId, id, digest, { end, confirm, who }) {
+export function trialKit(project, featureId, id, digest, { end, confirm, who, base }) {
   const record = readRecord(project.dir, featureId);
+  // A trial clears the feature's stages: it is based on the record the person read, like every edit (section 6).
+  assertBase(base, recordRevision(record), { record, revision: recordRevision(record) });
   if (end) {
     if (record.kitTrial?.id !== id || record.kitTrial.digest !== digest) fail(409, 'That feature has no trial of this revision.');
   } else {
@@ -287,7 +300,7 @@ export function trialKit(project, featureId, id, digest, { end, confirm, who }) 
   commitKitTrial(project.dir, next, {
     ...who, op: end ? 'kit-trial-end' : 'kit-trial-start', args: { kit: { id, digest }, pin },
     before: { stage, facts, choices, slice, thin, prices, signoffs, extra, orders, layoutFor, kitWork, kitGround },
-  });
+  }, { base });
   return next;
 }
 
@@ -498,6 +511,7 @@ export function listKitsByKind(project, kind, person) {
       pin: record.kitPins?.[kind] ?? null,
       hasDecisions: Boolean(record.stage?.decisions),
       invalidate: Object.keys(record.stage ?? {}).length > 0,
+      revision: recordRevision(record),
     };
   }) : [];
   return {
@@ -635,6 +649,7 @@ export function storeRevisionByKind(project, kind, kit) {
   if (Buffer.byteLength(text) > maxBytes || text !== JSON.stringify(safeEvidence(kit))) {
     fail(400, 'The kit must be under 256 KB and contain no credentials.');
   }
+  assertPortable(project, kit);
   if (available(SHIPPED_DIRS[kind]).some((name) => name.toLowerCase() === id.toLowerCase())) {
     fail(409, 'That revision ID is reserved for a built-in kit. Use a new revision ID to create a team overlay.');
   }
@@ -647,7 +662,7 @@ export function storeRevisionByKind(project, kind, kit) {
     const full = path.join(project.dir, folder);
     if (fs.existsSync(full) && !inside(project.dir, full)) fail(400, 'The project kit folder must stay inside the project.');
   }
-  writeJson(file, kit);
+  writeCanonical(project.dir, file, `${JSON.stringify(kit, null, 2)}\n`, { base: null });
   return { kind, id, digest };
 }
 
@@ -672,8 +687,8 @@ export function reviewKitByKind(project, kind, id, digest, op, who, note) {
   return appendKitDecision(project.dir, { op, kit: kindKey(kind, id), digest, who, note });
 }
 
-export function trialKitByKind(project, kind, featureId, id, digest, { end = false, confirm = false, who, selectedId } = {}) {
-  if (kind === 'components') return trialKit(project, featureId, id, digest, { end, confirm, who });
+export function trialKitByKind(project, kind, featureId, id, digest, { end = false, confirm = false, who, selectedId, base } = {}) {
+  if (kind === 'components') return trialKit(project, featureId, id, digest, { end, confirm, who, base });
   assertKind(kind);
   const value = typedRevision(project, kind, id);
   if (!value) fail(404, `There is no ${kind.slice(0, -1)} kit revision at "${id}".`);
@@ -687,6 +702,7 @@ export function trialKitByKind(project, kind, featureId, id, digest, { end = fal
   }
 
   const record = readRecord(project.dir, featureId);
+  assertBase(base, recordRevision(record), { record, revision: recordRevision(record) });
   if (record.handoff) fail(409, `A handed-off feature cannot change its ${kind.slice(0, -1)} kit.`);
   const activeTrial = record.kitTrials?.[kind];
   if (end) {
@@ -746,7 +762,7 @@ export function trialKitByKind(project, kind, featureId, id, digest, { end = fal
     ...who,
     op: end ? 'kit-trial-end' : 'kit-trial-start',
     args: { kind, kit: { id, target: logical, digest }, pin },
-  });
+  }, { base: recordRevision(record) });
   return { record: next };
 }
 
@@ -764,7 +780,7 @@ export function applyKitOverlay(project, kind, id, digest, person, { restore = f
     fail(409, 'Approve the exact team revision before using it for new slices.');
   }
 
-  const state = prepareSettingsWrite(project.dir, { base, requestId });
+  const state = prepareSettingsWrite(project.dir, { base, requestId, required: true });
   if (state.duplicate) return { project: project.settings, receipt: commitSettings(project.dir, state), replayed: true };
 
   const before = JSON.parse(state.files.get('playout.json'));
@@ -795,7 +811,7 @@ export function applyKitOverlay(project, kind, id, digest, person, { restore = f
       const rec = readRecord(project.dir, fid);
       if (rec.handoff || rec.playbookPin) continue;
       const pinned = { ...rec, playbookPin: { v: 1, revision: state.revision, playbook: before.playbook ?? {}, scale: before.playbook?.scale ?? null } };
-      pinWrites.push([`features/${fid}/record.json`, JSON.stringify(pinned, null, 2) + '\n']);
+      pinWrites.push([pinned, recordRevision(rec)]);
     }
   } else {
     if (!kitOwner(person)) fail(403, 'Only the local engineering or lead seat can apply a device or surface overlay.');
@@ -814,16 +830,15 @@ export function applyKitOverlay(project, kind, id, digest, person, { restore = f
       if (byTarget[logical] || !prior.digest) continue;
       byTarget[logical] = { id: prior.id, target: logical, digest: prior.digest };
       const pinned = { ...rec, kitPins: { ...(rec.kitPins ?? {}), [kind]: { ...byTarget[logical], byTarget } } };
-      pinWrites.push([`features/${fid}/record.json`, JSON.stringify(pinned, null, 2) + '\n']);
+      pinWrites.push([pinned, recordRevision(rec)]);
     }
   }
 
   const receipt = commitSettings(project.dir, state, new Map([['playout.json', JSON.stringify(after, null, 2) + '\n']]), {
     who, via: 'file', why: { 'playout.json': note?.trim() || `Applied ${kind.slice(0, -1)} kit ${id}` },
   });
-  for (const [rel, text] of pinWrites) {
-    writeJson(path.join(project.dir, '.playout', rel), JSON.parse(text));
-  }
+  // Each pin is a record save: inside the lock, cleaned, and refused if the record changed since it was read.
+  for (const [pinned, base] of pinWrites) saveRecord(project.dir, pinned, null, { base });
   return {
     settings: after,
     receipt,
@@ -837,13 +852,16 @@ const kindThreadsFile = (dir) => path.join(dir, '.playout', 'kits', 'kind-thread
 const MAX_THREAD_TURNS = 6;
 const MAX_COMMENT_CHARS = 800;
 
+/** The threads, carrying `base`: the revision of the file they were read from (null: there was none). */
 function readKindThreads(dir) {
-  const data = readJson(kindThreadsFile(dir), null);
-  return Array.isArray(data?.threads) ? data.threads : [];
+  const data = readRevisedJson(kindThreadsFile(dir), null);
+  const threads = Array.isArray(data?.threads) ? data.threads : [];
+  return Object.defineProperty(threads, 'base', { value: data ? recordRevision(data) : null });
 }
 
-function saveKindThreads(dir, threads) {
-  writeJson(kindThreadsFile(dir), { v: 1, threads });
+/** A canonical file: written inside the lock, refused when it is not the revision `base` the threads were read at. */
+function saveKindThreads(dir, threads, base) {
+  writeCanonical(dir, kindThreadsFile(dir), `${JSON.stringify(sanitizer(dir)({ v: 1, threads }), null, 2)}\n`, { base });
 }
 
 function cleanThreadText(text) {
@@ -893,7 +911,8 @@ export function openTypedKitThread(dir, kind, kit, part, text, person) {
       seat: person?.seat ?? null,
     }],
   };
-  saveKindThreads(dir, [...readKindThreads(dir), thread]);
+  const all = readKindThreads(dir);
+  saveKindThreads(dir, [...all, thread], all.base);
   return thread;
 }
 
@@ -917,7 +936,7 @@ export function replyTypedKitThread(dir, threadId, text, person) {
     seat: person?.seat ?? null,
   });
   threads[idx] = thread;
-  saveKindThreads(dir, threads);
+  saveKindThreads(dir, threads, threads.base);
   return thread;
 }
 
@@ -938,7 +957,7 @@ export function closeTypedKitThread(dir, threadId, action, person) {
     ...(action === 'accept' ? { kit: proposal.kit, digest: proposal.digest } : {}),
   };
   threads[idx] = thread;
-  saveKindThreads(dir, threads);
+  saveKindThreads(dir, threads, threads.base);
   return thread;
 }
 
@@ -1037,6 +1056,7 @@ export function createKitsHttpPackage(pkgOpts = {}) {
             end: end === true,
             confirm: confirm === true,
             who: helpers.actor(person.name, person.seat),
+            base: body.base,
           });
           helpers.announce(dir, params.p, feature, person.name);
           return out;

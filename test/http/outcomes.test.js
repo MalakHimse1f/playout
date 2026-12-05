@@ -36,6 +36,11 @@ test('GET /api/projects/:p/outcomes and setTargets / requestTarget ops work end 
 
   const pid = projectId(dir);
   const req = async (method, urlPath, body) => {
+    // A feature edit names the revision of record.json it was based on: here, the one on disk now.
+    if (body && urlPath.endsWith('/op') && !('base' in body)) {
+      const feature = await (await fetch(`${server.url}${urlPath.slice(0, -'/op'.length)}`)).json();
+      body = { ...body, base: feature.revision };
+    }
     const res = await fetch(`${server.url}${urlPath}`, {
       method,
       headers: body ? { 'content-type': 'application/json' } : {},

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 
 import { appBuild } from '../../src/server/http.js';
-import { classify, liveHttpPackage } from '../../src/server/live.js';
+import { classify, liveHttpPackage, watchLive } from '../../src/server/live.js';
 import { reportsHttpPackage } from '../../src/server/reports.js';
 import { addProject, readRecord, saveRecord } from '../../src/server/store.js';
 import { updatesHttpPackage, writeUpdate } from '../../src/server/updates.js';
@@ -71,12 +71,47 @@ test('a change the server made itself is told once, not again by the watcher', a
   const { server, p, f, base } = await world(t, { ready: true, deps: { packages } });
   const stream = listen(t, server, `?project=${p}&feature=${f}`);
   await stream.opened;
-  await wait(400);
+  // The setup's own writes may reach the watcher late on a busy Mac (file events are delivered in batches): wait
+  // until nothing more comes, and count only what follows the change.
+  let seen;
+  do { seen = stream.events.length; await wait(600); } while (stream.events.length !== seen);
+  const records = () => stream.events.filter((e) => e.event === 'record').length;
+  const before = records();
   const reply = await call(server, 'POST', `${base}/op`, { body: { op: 'comment', args: [{ on: { kind: 'decision', ref: 'missed' }, kind: 'scope', text: 'x' }] } });
   assert.equal(reply.status, 200, reply.text);
-  await stream.until((events) => events.find((e) => e.event === 'record'), 'the record event');
+  await stream.until(() => records() > before, 'the record event');
   await wait(900);
-  assert.equal(stream.events.filter((e) => e.event === 'record').length, 1);
+  assert.equal(records() - before, 1);
+});
+
+test('while a job runs, its own record writes wait for its end, and an outside edit of record.json is told at once', async (t) => {
+  const { dir, id } = await makeFeature(t);
+  addProject(dir);
+  const told = [];
+  const heard = new Map();
+  const watch = (where, _options, onChange) => {
+    heard.set(where, onChange);
+    return { on() {}, close() {} };
+  };
+  const helpers = { announce: (...args) => told.push(args), tell() {}, runningOf: () => [{ id: 'job' }] };
+  const live = watchLive(helpers, { watch, settle: 10, retry: 60_000 });
+  t.after(() => live.stop());
+  const changed = () => heard.get(path.join(dir, '.playout'))('change', `features/${id}/record.json`);
+  const file = path.join(dir, '.playout', 'features', id, 'record.json');
+
+  // The job saves: not news until it ends.
+  saveRecord(dir, { ...readRecord(dir, id), title: 'Saved by the job' });
+  changed();
+  live.flush();
+  assert.equal(told.length, 0);
+
+  // An agent adds a blank line by hand while the job runs: told at once, whatever the content says.
+  fs.appendFileSync(file, '\n');
+  changed();
+  await wait(50);
+  assert.equal(told.length, 1);
+  assert.equal(told[0][2], id);
+  assert.equal(told[0][4].force, true);
 });
 
 test('project files and wrong-line reports changed on disk reach every page of the project', async (t) => {

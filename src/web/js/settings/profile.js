@@ -440,7 +440,7 @@ export function acceptSliceDialog(ctx, { view, profile, onDone } = {}) {
   const featureId = state.feature?.id;
   const me = state.me ?? ctx.me?.();
   const list = view?.assumptions ?? [];
-  const baseFp = state.feature?.fingerprint ?? view?.fingerprint;
+  const baseFp = state.feature?.revision;
   const profileBaseDigest = profile === undefined ? view?.profileRef?.digest : profile?.digest ?? null;
 
   const choices = new Map(list.map((a) => [`${a.kind}:${a.id}`, {
@@ -1095,7 +1095,7 @@ export function profileSection(ctx) {
               data: { k: 'pr-export-repo' },
               onclick: async () => {
                 try {
-                  const res = await api.profile.exportLocal(ctx.project().id, { mode: 'repo', rev: selectedRev, includeAgentsSection: true });
+                  const res = await api.profile.exportLocal(ctx.project().id, { mode: 'repo', rev: selectedRev, includeAgentsSection: true, base: data.repoRevision });
                   toast(`Exported ${res.written.length} files into repository .playout/profile/.`);
                 } catch (problem) { toast(problem.message, { quiet: true }); }
               },

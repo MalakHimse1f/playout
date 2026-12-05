@@ -73,7 +73,7 @@ test('engineering HTTP package enforces owner vs visitor seats, template IDs, op
       owner: 'Morgan',
       priceRange: { lo: 2, hi: 4 },
     }],
-    base: initial.fingerprint,
+    base: initial.revision,
     requestId: 'flag-bg-refresh-1',
   }, { remote, cookie: prodCookie });
   assert.equal(flagged.status, 200, flagged.text);
@@ -90,7 +90,7 @@ test('engineering HTTP package enforces owner vs visitor seats, template IDs, op
       owner: 'Morgan',
       priceRange: { lo: 2, hi: 4 },
     }],
-    base: initial.fingerprint,
+    base: initial.revision,
     requestId: 'flag-bg-refresh-1',
   }, { remote, cookie: prodCookie });
   assert.equal(replay.status, 200);
@@ -117,7 +117,7 @@ test('engineering HTTP package enforces owner vs visitor seats, template IDs, op
       link: 'docs/adr/0012-background-refresh.md',
       effects: [{ kind: 'price', decision: decision.id, option: chosenOpt, n: 2, why: 'Reuse existing task.' }],
     }],
-    base: flagged.json.fingerprint,
+    base: flagged.json.revision,
     requestId: 'resolve-bg-refresh-1',
   }, { remote, cookie: engCookie });
   assert.equal(resolved.status, 200, resolved.text);

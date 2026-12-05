@@ -13,7 +13,7 @@ import { buildPrompt } from './prompt.js';
 import { guardFolders } from './repo-guard.js';
 import { folders, fromRepo, writeScreensManifest } from './shots.js';
 import { actor, askForShape, emit, now, recordRun, routeFor, summary, update, useCore } from './stage.js';
-import { featureDir, foldersFound, readJson, writeJson } from './store.js';
+import { foldersFound, historicalFile, localFeatureDir, readJson, writeJson } from './store.js';
 import { workDir, workspace } from './folders.js';
 
 /** Why the project's folders cannot take a build, or null. */
@@ -239,8 +239,9 @@ function saveBuild(ctx, build, { fix, checks = [], failure } = {}) {
   const note = verified ? '; Playout ran the project checks' : '';
   const entry = recordRun(ctx, { stage, started, asks, ok, errors, note: `orders: ${ids.join(', ')}${note}` });
 
-  const reports = path.join(featureDir(ctx.projectDir, ctx.featureId), 'out', 'builds.json');
-  writeJson(reports, [...readJson(reports, []), {
+  // History of build replies: kept on this Mac, carried on from a file an older Playout left in the repository.
+  const reports = path.join(localFeatureDir(ctx.projectDir, ctx.featureId), 'out', 'builds.json');
+  writeJson(reports, [...readJson(historicalFile(ctx.projectDir, ctx.featureId, 'out/builds.json'), []), {
     at: now(), stage, orders: ids, reply: ask.value ?? null,
     ...(fix ? { fix: reply ?? null } : {}),
     ...(verified ? { checks_run_by: 'Playout', checks } : {}),

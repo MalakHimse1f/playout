@@ -23,6 +23,27 @@ The command is `playout`. If it is not on the PATH, use `node "<PLAYOUT_DIR>/bin
 5. **Hand over.** Give the user the link and stop. Say that research starts when they open it, and that the facts and decisions are theirs to make there.
 
 ## Rules
+- Change Playout's files only through `playout` commands: never edit by hand anything in `.playout/` (`record.json`, logs, `playout.json`, the settings and audit logs), an item's `item.md` or other files under `work/`, or any row or cell of `BACKLOG.md`. Setting up a new project (step 2) and filing a question (next rule) are the only exceptions.
+- To ask a person about a backlog item, make exactly two edits. First add `work/<ID>/decisions/D-NN.md` with the next free number (`D-01` when there is none), in this shape:
+
+  ```
+  # D-NN: <the question as a short title>
+
+  Status: Open
+
+  ## Question
+  <enough context to decide>
+
+  ## Options
+  - A: <label>. <what it means and costs>
+  - B: <label>. <what it means and costs>
+
+  Recommendation: A. <why>
+
+  ## Answer
+  ```
+
+  Then change that item's Status cell in `BACKLOG.md` to `Needs decision`, and nothing else in the file. Never answer it yourself: the person answers with `playout answer "<project>" <ID> <D-NN> <letter>` or in the phone app, which sets the Status back. If they answered in the file and no decision of the item is still Open, set that one cell back: `In progress` when you are working on it, otherwise the first status listed under "How this works". When the repository has `work/check.mjs`, run `node work/check.mjs` after; it must pass.
 - Never answer the facts or choose the options yourself. Those are the user's decisions.
 - Never start building the feature. Building starts from the work orders, after the user hands off the slice.
 - Do not run `playout run --auto` unless the user asks for an unattended run.

@@ -5,6 +5,7 @@ import path from 'node:path';
 
 import { folderProblems, storedFolders } from '../core/folders.js';
 import { foldersFound, foldersOf, hasSources, repoFiles } from './store.js';
+import { detachedFolders } from './migrate.js';
 
 const TREE_LIMIT = 400;
 
@@ -59,27 +60,35 @@ export function folderRules(project) {
  */
 export function settingsFolderProblem(root, settings, { known = [], full = false, mustExist = false } = {}) {
   if (settings.folders !== undefined && !Array.isArray(settings.folders)) return '"folders" is a list of { "label", "path" }';
-  if (Array.isArray(settings.folders) && settings.folders.some((f) => f === null || typeof f !== 'object' || typeof f.label !== 'string' || typeof f.path !== 'string')) {
+  // A folder attached on another Mac has no path here until it is attached again.
+  let detached = [];
+  try { detached = detachedFolders(root, JSON.parse(fs.readFileSync(path.join(root, '.playout', 'playout.json'), 'utf8'))); } catch { /* a new project */ }
+  const pathless = (f) => f.path === undefined && detached.includes(f.label);
+  if (Array.isArray(settings.folders) && settings.folders.some((f) => f === null || typeof f !== 'object' || typeof f.label !== 'string' || (typeof f.path !== 'string' && !pathless(f)))) {
     return '"folders" is a list of { "label", "path" }';
   }
   const stored = storedFolders(settings);
-  const first = folderProblems(Array.isArray(settings.folders) ? stored : [], { full })[0];
+  const first = folderProblems(Array.isArray(settings.folders) ? stored : [], { full, detached })[0];
   if (first) return first.text;
   const list = foldersOf(root, settings);
   const had = new Set(known.map((f) => path.resolve(root, f.path)));
   for (const f of list) {
     if ((mustExist || !had.has(f.dir)) && !isFolder(f.dir)) return `There is no folder ${f.dir} (${f.label}).`;
   }
-  return overlapProblem(list);
+  return overlapProblem(list, root);
 }
 
-/** Why folders ([{ label, dir }], full paths) overlap, or null: two that are one folder, or one inside another. */
-export function overlapProblem(list) {
+/**
+ * Why folders ([{ label, dir }], full paths) overlap, or null: two that are one folder, or one inside another. A
+ * folder inside the primary (`primary`, the project folder) is allowed: it is stored relative to it (section 9).
+ */
+export function overlapProblem(list, primary) {
+  const within = (child, parent) => inside(child, parent) && !(primary && same(parent, primary));
   for (const [i, a] of list.entries()) {
     for (const b of list.slice(i + 1)) {
       if (same(a.dir, b.dir)) return `${a.label} and ${b.label} are the same folder. Attach each folder once.`;
-      if (inside(b.dir, a.dir)) return `${b.label} is inside ${a.label}. Attach one or the other.`;
-      if (inside(a.dir, b.dir)) return `${a.label} is inside ${b.label}. Attach one or the other.`;
+      if (within(b.dir, a.dir)) return `${b.label} is inside ${a.label}. Attach one or the other.`;
+      if (within(a.dir, b.dir)) return `${a.label} is inside ${b.label}. Attach one or the other.`;
     }
   }
   return null;

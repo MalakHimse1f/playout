@@ -6,16 +6,18 @@ import { isDeepStrictEqual as equal } from 'node:util';
 import { TEMPLATE_PATH } from '../core/validate.js';
 import { formatSize } from '../core/record.js';
 import { prepareKitChange } from './component-kits.js';
-import { readJson, readText, writeFileAtomic, writeJson } from './store.js';
+import { NO_BASE_MESSAGE, STALE_MESSAGE, assertRecordRevision, assertWritten, readJson, readText, recoveryFiles, withProjectLock, writeFileAtomic, writeJson } from './store.js';
+import { isCredentialKey, localChecks, localFolders, sanitizer, splitFolders, writeLocalFolders } from './migrate.js';
 
 const SETTINGS = 'playout.json';
 const FILES = [SETTINGS, 'PROJECT.md', 'AGENTS.md'];
 const ledger = 'settings-log.jsonl';
 const pending = '.settings-transaction.json';
 const target = (dir, file) => path.join(dir, '.playout', file);
+const staging = (dir) => recoveryFiles(dir, pending)[1];
 const hash = (text) => text === null ? null : createHash('sha256').update(text).digest('hex');
 const json = (value) => JSON.stringify(value, null, 2) + '\n';
-const fail = (status, message) => { throw Object.assign(new Error(message), { name: 'SettingsHistoryError', status }); };
+const fail = (status, message, fields) => { throw Object.assign(new Error(message), { name: 'SettingsHistoryError', status }, fields ? { fields } : {}); };
 const own = (value, key) => Object.hasOwn(value ?? {}, key);
 const object = (value) => value && typeof value === 'object' && !Array.isArray(value);
 const PRIVATE = 'Private value changed';
@@ -124,7 +126,8 @@ function textChange(file, before, after) {
 
 function journal(dir) {
   const raw = readText(target(dir, ledger)) ?? '';
-  const events = raw.split('\n').filter((line) => line.trim()).map((line) => JSON.parse(line));
+  // A line cut off by a crash, or edited by hand into something else, is kept in the file and skipped here.
+  const events = raw.split('\n').filter((line) => line.trim()).flatMap((line) => { try { return [JSON.parse(line)]; } catch { return []; } });
   return { raw, events };
 }
 
@@ -139,7 +142,11 @@ export function kitDecisions(dir) {
   return journal(dir).events.filter((event) => ['kit-approve', 'kit-changes'].includes(event.op)).map(receipt);
 }
 
-export function appendKitDecision(dir, { op, kit, digest, who, note }) {
+export function appendKitDecision(dir, decision) {
+  return withProjectLock(dir, () => appendKitDecisionLocked(dir, decision));
+}
+
+function appendKitDecisionLocked(dir, { op, kit, digest, who, note }) {
   observed(dir);
   const event = {
     id: randomUUID(), op, kit, digest, at: who.at, by: clean(who.by), seat: who.seat, via: 'kit',
@@ -149,30 +156,81 @@ export function appendKitDecision(dir, { op, kit, digest, who, note }) {
   return receipt(event);
 }
 
+/** Replays an unfinished settings transaction: one left in `.playout/` by an older Playout, then the current one. */
 export function recoverSettings(dir, afterFiles) {
-  const staged = target(dir, pending);
+  const found = recoveryFiles(dir, pending).filter((file) => fs.existsSync(file));
+  if (found.length) withProjectLock(dir, () => found.forEach((staged) => recoverOne(dir, staged, afterFiles)));
+}
+
+function recoverOne(dir, staged, afterFiles) {
   const txn = readJson(staged, null);
-  if (!txn) return;
+  if (!txn) return; // another process finished it first
   const state = txn.event ? journal(dir) : null;
   if (!state?.events.some((event) => event.id === txn.event.id)) {
-    for (const [file, text] of txn.files) {
-      const dest = target(dir, file);
-      if (text === null) fs.rmSync(dest, { force: true });
-      else writeFileAtomic(dest, text);
+    const done = [];
+    try {
+      for (const [file, text] of txn.files) {
+        const dest = target(dir, file);
+        done.push({ dest, text, old: fs.existsSync(dest) ? fs.readFileSync(dest) : null });
+        if (text === null) fs.rmSync(dest, { force: true });
+        else writeFileAtomic(dest, text);
+      }
+    } catch (error) {
+      // Another writer wrote right after a rename: the save is refused, the newer file stays, and the refused draft
+      // stays a draft in the client. What this save already wrote, and still holds its bytes, goes back, and the
+      // staged save is dropped, so no later read writes it.
+      if (error.fields?.reason !== 'changed-while-saving') throw error;
+      for (const { dest, text, old } of done.reverse()) {
+        const now = fs.existsSync(dest) ? fs.readFileSync(dest, 'utf8') : null;
+        if (now !== text) continue;
+        if (old === null) fs.rmSync(dest, { force: true });
+        else writeFileAtomic(dest, old);
+      }
+      fs.rmSync(staged, { force: true });
+      throw error;
     }
     afterFiles?.();
-    if (txn.event) append(dir, txn.event, state);
+    // A transaction that rewrites the log itself (the version 2 move) appends to the log as it now is.
+    if (txn.event) append(dir, txn.event, txn.files.some(([file]) => file === ledger) ? undefined : state);
   }
   fs.rmSync(staged);
 }
 
-export function commitKitTrial(dir, record, entry) {
+/**
+ * The settings history as the version 2 move (server/migrate.js) leaves it: { file, text }, the log with folder
+ * paths made portable and the move's event added. migrate.js writes it together with every other file of the move.
+ * The event holds a full snapshot, so what the log tracks is the file as it is now and no outside change is seen.
+ * Not shown as a save and not restorable.
+ */
+export function migrationLedger(dir, { settings, rewrite, changes, at }) {
+  // What changed outside since the last save is logged before the move, in the same write as the move.
+  const state = observed(dir, false, true, { dry: true });
+  const files = new Map(state.files);
+  files.set(SETTINGS, settings.replace(/^\uFEFF/, ''));
+  const event = {
+    id: randomUUID(), at, by: 'Playout', seat: 'system', via: 'migrate',
+    changes: [{ file: SETTINGS, path: '/v', before: 1, after: 2 }, ...changes], snapshot: snapshot(files, new Map([...state.rawFiles, [SETTINGS, settings]])),
+  };
+  const rewritten = rewrite(state.raw);
+  return { file: target(dir, ledger), text: `${rewritten}${rewritten && !rewritten.endsWith('\n') ? '\n' : ''}${JSON.stringify(event)}\n` };
+}
+
+/** A kit trial's record and log line, in one recoverable write; `base` is the revision the record was read at. */
+export function commitKitTrial(dir, record, entry, { base } = {}) {
   if (!/^[a-z0-9][a-z0-9-]*$/.test(record.id)) fail(400, 'A valid feature ID is required.');
+  withProjectLock(dir, () => commitKitTrialLocked(dir, record, entry, base));
+}
+
+function commitKitTrialLocked(dir, given, logEntry, base) {
+  const clean = sanitizer(dir);
+  const record = clean(given);
+  const entry = clean(logEntry);
   recoverSettings(dir);
+  if (base !== undefined) assertRecordRevision(dir, record.id, base);
   const recordFile = `features/${record.id}/record.json`;
   const logFile = `features/${record.id}/log.jsonl`;
   const log = readText(target(dir, logFile)) ?? '';
-  writeJson(target(dir, pending), { files: [[recordFile, json(record)], [logFile, log + JSON.stringify(entry) + '\n']] });
+  writeJson(staging(dir), { files: [[recordFile, json(record)], [logFile, log + JSON.stringify(entry) + '\n']] });
   recoverSettings(dir);
 }
 
@@ -182,6 +240,14 @@ const readFiles = (dir) => {
     .filter((entry) => entry.isFile()).map((entry) => `templates/${entry.name}`).filter((name) => TEMPLATE_PATH.test(name)).sort() : [];
   return new Map([...FILES, ...templates].map((file) => [file, readText(target(dir, file))]));
 };
+
+/** The same files as they are on disk, a byte order mark included: what a revision is the hash of (section 6). */
+const rawFiles = (dir, files) => new Map([...files.keys()].map((file) => {
+  try { return [file, fs.readFileSync(target(dir, file), 'utf8')]; } catch (error) { if (error.code === 'ENOENT') return [file, null]; throw error; }
+}));
+
+/** `text` with the byte order mark the file has now, so a save never removes it. */
+const keepMark = (now, text) => (now?.startsWith('\uFEFF') && text !== null && !text.startsWith('\uFEFF') ? `\uFEFF${text}` : text);
 
 function privateParts(value) {
   if (object(value) || Array.isArray(value)) {
@@ -194,11 +260,11 @@ function privateParts(value) {
   return containsPrivate(value) ? [value] : [];
 }
 
-function snapshot(files) {
+function snapshot(files, raw = files) {
   const config = settingsValue(files.get(SETTINGS));
   const parts = privateParts(config);
   return {
-    fingerprints: Object.fromEntries([...files].map(([file, text]) => [file, hash(text)])),
+    fingerprints: Object.fromEntries([...files].map(([file, text]) => [file, hash(raw.has(file) ? raw.get(file) : text)])),
     config: clean(config),
     privateHash: parts.length ? hash(JSON.stringify(parts)) : null,
   };
@@ -229,11 +295,16 @@ function tracked(events) {
   return result;
 }
 
-function observed(dir, created = false) {
+/**
+ * The settings history as it is now, with any change made outside since the last save logged first. Logging is a
+ * write: it happens inside the project's lock, after looking again, so two processes log one outside change once.
+ */
+function observed(dir, created = false, locked = false, { dry = false } = {}) {
   recoverSettings(dir);
   const state = journal(dir);
   const files = readFiles(dir);
-  const current = snapshot(files);
+  const raw = rawFiles(dir, files);
+  const current = snapshot(files, raw);
   const last = state.events.at(-1);
   const was = last && tracked(state.events);
   const at = new Date().toISOString();
@@ -248,6 +319,9 @@ function observed(dir, created = false) {
     const changes = configChanges(was.config, current.config);
     for (const file of touched.filter((file) => file !== SETTINGS)) changes.push({ file, path: '', unavailable: true });
     if (was.privateHash !== current.privateHash) changes.push(privateChange(SETTINGS, '/private'));
+    // playout.json's bytes changed with no setting changed (a blank line, a reordered key): still a newer file, so a
+    // draft read before it is stale. Logged as an outside change of the file.
+    if (touched.includes(SETTINGS) && !changes.length) changes.push({ file: SETTINGS, path: '', unavailable: true });
     const limit = changes.find((change) => change.path === '/allowance');
     if (limit && (limit.before.n !== limit.after.n || limit.before.unit !== limit.after.unit)) {
       if (limit.before.basis === limit.after.basis) delete limit.after.basis;
@@ -260,57 +334,112 @@ function observed(dir, created = false) {
     if (changes.length) event = { id: randomUUID(), at, by: 'Unknown', seat: 'unknown', via: 'external', changes };
   }
   if (event) {
+    if (!locked && !dry) return withProjectLock(dir, () => observed(dir, created, true));
     event.snapshot = was ? tracking(was, current) : current;
-    append(dir, event, state);
+    // dry: the event goes into the text returned, for a caller that writes the log itself (the version 2 move).
+    if (dry) state.raw = `${state.raw}${state.raw && !state.raw.endsWith('\n') ? '\n' : ''}${JSON.stringify(event)}\n`;
+    else append(dir, event, state);
     state.events.push(event);
   }
-  return { files, events: state.events, revision: state.events.at(-1).id, current };
+  return { files, rawFiles: raw, events: state.events, revision: state.events.at(-1).id, current, raw: state.raw };
 }
 
 export const settingsRevision = (dir, created) => observed(dir, created).revision;
 
-export function prepareSettingsWrite(dir, { base, requestId } = {}) {
+/**
+ * A settings save as it was read. `base` is the revision the draft was based on: for one file (`file`), the SHA-256
+ * of that file's bytes as every read returns it (section 6), or the settings revision. `required`: a route a client
+ * writes through, where a draft with no base could write over an outside edit, so none is taken.
+ */
+export function prepareSettingsWrite(dir, { base, requestId, file, required = false } = {}) {
   const state = observed(dir);
   if (requestId !== undefined && (typeof requestId !== 'string' || !/^[\w-]{1,120}$/.test(requestId))) fail(400, 'Give the save a valid request ID.');
   const duplicate = requestId && state.events.find((event) => event.requestId === requestId);
-  if (!duplicate && base !== undefined && base !== state.revision) fail(409, 'Project settings changed since this draft was opened. Read the latest settings and try again.');
+  if (duplicate) return { ...state, requestId, duplicate };
+  if (required && base === undefined) fail(400, NO_BASE_MESSAGE, { reason: 'no-base' });
+  if (file && typeof base === 'string' && SHA256.test(base)) {
+    const fileBase = [file, base];
+    staleFile(state, fileBase);
+    return { ...state, requestId, duplicate, fileBase };
+  }
+  if (base !== undefined && base !== state.revision) fail(409, STALE_MESSAGE, { reason: 'stale' });
   return { ...state, requestId, duplicate };
 }
 
-export function commitSettings(dir, state, files, { who, via, proposedBy, why, evidence, reviewOf, afterFiles } = {}) {
+const SHA256 = /^[0-9a-f]{64}$/;
+
+/** Refuses when the file is no longer the revision (SHA-256 of its bytes) the draft was based on. */
+function staleFile(state, [file, base]) {
+  const raw = state.rawFiles.get(file) ?? null;
+  if (hash(raw) !== base) fail(409, STALE_MESSAGE, { reason: 'stale', current: { file, text: state.files.get(file) ?? null, revision: hash(raw) } });
+}
+
+export function commitSettings(dir, state, files, options = {}) {
+  return withProjectLock(dir, () => commitSettingsLocked(dir, state, files, options));
+}
+
+/** The dotted name of the first key in `value` that names a credential, or null. */
+function credentialIn(value, at = '') {
+  if (!object(value) && !Array.isArray(value)) return null;
+  for (const [key, item] of Object.entries(value)) {
+    const name = Array.isArray(value) ? `${at}[${key}]` : at ? `${at}.${key}` : key;
+    if (!Array.isArray(value) && isCredentialKey(key)) return name;
+    const inner = credentialIn(item, name);
+    if (inner) return inner;
+  }
+  return null;
+}
+
+function commitSettingsLocked(dir, state, files, { who, via, proposedBy, why, evidence, reviewOf, afterFiles } = {}) {
   if (state.duplicate) return receipt(state.duplicate);
+  // The draft was read at state.revision: if the settings changed since (another save, an edit outside Playout),
+  // nothing is written and the draft goes back with the refusal. Looked at here, inside the lock, right before writing.
+  const now = observed(dir);
+  if (now.revision !== state.revision) fail(409, STALE_MESSAGE, { reason: 'stale', draft: Object.fromEntries(files), current: { revision: now.revision, files: Object.fromEntries(now.files) } });
+  if (state.fileBase) staleFile(now, state.fileBase);
   const proof = safeEvidence(evidence);
   const changes = [];
   const actual = new Map();
   let pins = [];
+  let localChange = null;
   for (const [file, next] of files) {
     if (!FILES.includes(file) && !TEMPLATE_PATH.test(file)) fail(400, 'Only project settings and templates can be written.');
     const previous = state.files.get(file) ?? null;
     let text = next;
     let delta;
     if (file === SETTINGS) {
-      const before = settingsValue(previous), after = settingsValue(next);
+      const before = settingsValue(previous);
+      // Full paths come in from the app; playout.json keeps portable ones and local.json this Mac's (section 9).
+      const split = splitFolders(path.resolve(dir), settingsValue(next));
+      const after = split.settings;
+      const credential = credentialIn(after);
+      if (credential) fail(400, `Nothing was saved: "${credential}" looks like a credential, and playout.json is shared through the repository.`, { reason: 'credential', draft: Object.fromEntries(files) });
+      if (JSON.stringify(split.local) !== JSON.stringify(localFolders(path.resolve(dir)))
+        || JSON.stringify(split.localChecks) !== JSON.stringify(localChecks(path.resolve(dir)))) localChange = split;
       stamp(before, after, who);
       pins = prepareKitChange(dir, before, after, state.events);
       delta = configChanges(before, after);
       text = json(after);
     } else delta = textChange(file, previous, next);
     if (!delta.length) continue;
+    text = keepMark(now.rawFiles.get(file), text);
     changes.push(...delta.map((change) => {
       const reason = clean(why?.[file]);
       return { ...change, ...(reason ? { why: reason } : {}), ...(change.path === '/allowance' && proof ? { evidence: proof } : {}) };
     }));
     actual.set(file, text);
   }
+  if (localChange) writeLocalFolders(path.resolve(dir), localChange.local, localChange.localChecks);
   if (!changes.length) return null;
   const event = {
     id: randomUUID(), at: who.at, by: clean(who.by), seat: who.seat, via,
     ...(proposedBy ? { proposedBy: clean(proposedBy) } : {}), ...(reviewOf ? { reviewOf } : {}),
     ...(state.requestId ? { requestId: state.requestId } : {}), changes,
-    snapshot: tracking(state.current, snapshot(new Map([...state.files, ...actual]))),
+    snapshot: tracking(state.current, snapshot(new Map([...state.files, ...actual]), new Map([...now.rawFiles, ...actual]))),
   };
-  writeJson(target(dir, pending), { event, files: [...pins, ...actual] });
+  writeJson(staging(dir), { event, files: [...pins, ...actual] });
   recoverSettings(dir, afterFiles);
+  for (const [file, text] of [...pins, ...actual]) assertWritten(target(dir, file), text);
   return receipt(event);
 }
 
@@ -349,7 +478,7 @@ function reverseField(settings, change) {
 
 export function inverseSettings(state, id, basis, preview) {
   const event = state.events.find((item) => item.id === id);
-  if (!event || ['default', 'observed', 'external'].includes(event.via)) fail(404, 'That save has no available previous value.');
+  if (!event || ['default', 'observed', 'external', 'migrate'].includes(event.via)) fail(404, 'That save has no available previous value.');
   if (event.changes.some((change) => change.private || change.unavailable)) fail(409, 'This save includes a value that cannot be restored.');
   const files = new Map();
   const settings = settingsValue(state.files.get(SETTINGS));
@@ -524,7 +653,7 @@ export function readSettingsHistory(dir, { before, allowanceOnly, entry, now } =
   const { events, revision, current } = observed(dir);
   const periods = allowances(events).map((event) => ({ ...event, reviews: [], grants: [] }));
   const result = outcomes(dir, periods, events, { now: now ?? Date.now(), currentScale: current.config.playbook?.scale ?? null });
-  const saved = events.filter((event) => event.via !== 'observed');
+  const saved = events.filter((event) => event.via !== 'observed' && event.via !== 'migrate');
   const selected = entry && saved.find((event) => event.id === entry);
   const saves = saved.filter((event) => !allowanceOnly || event.changes.some((change) => change.path === '/allowance')).reverse();
   const cursor = before ? saves.findIndex((event) => event.id === before) : -1;

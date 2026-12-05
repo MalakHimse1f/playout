@@ -9,7 +9,7 @@ import { runBuild } from './build.js';
 import { createFeature, runPipeline, stagesBetween } from './pipeline.js';
 import { folders, runChecks } from './review.js';
 import { emit, mergeRouting, openContext } from './stage.js';
-import { readJson, readText, writeJson } from './store.js';
+import { historicalFile, readJson, readText, writeJson } from './store.js';
 
 const SKIPPED_DIRS = new Set(['.git', '.playout', 'node_modules', 'build', '.build', 'DerivedData', 'dist', '.tmp', 'xcuserdata']);
 const CONFIG_KEYS = ['routing', 'research', 'playbook'];
@@ -63,13 +63,16 @@ function totalTokens(runs) {
 }
 
 function collect(out, app, featureId) {
-  const { feature } = folders({ projectDir: app, featureId });
-  for (const name of ['out', 'shots', 'compare', 'metrics.json', 'review.json']) {
-    const source = path.join(feature, name);
-    if (fs.existsSync(source)) fs.cpSync(source, path.join(out, name), { recursive: true });
+  const { feature, local } = folders({ projectDir: app, featureId });
+  // The repository's files first, then what this Mac keeps under $PLAYOUT_HOME (newer, so it wins).
+  for (const root of [feature, local]) {
+    for (const name of ['out', 'shots', 'compare', 'metrics.json', 'review.json']) {
+      const source = path.join(root, name);
+      if (fs.existsSync(source)) fs.cpSync(source, path.join(out, name), { recursive: true });
+    }
   }
   const record = readJson(path.join(feature, 'record.json'));
-  const review = readJson(path.join(feature, 'review.json'), null);
+  const review = readJson(historicalFile(app, featureId, 'review.json'), null);
   const costs = record.runs.map((r) => r.cost_usd).filter((c) => typeof c === 'number');
   return {
     tokens: totalTokens(record.runs),

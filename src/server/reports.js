@@ -11,7 +11,8 @@ import { correctLine, openReport, parseReport, rejectReport, reportIsFor, report
 import { REPORT_FOLDER } from '../core/render.js';
 import { registerCliCommand, unregisterCliCommand } from './cli.js';
 import { registerHttpPackage, unregisterHttpPackage } from './http.js';
-import { writeFileAtomic } from './store.js';
+import { assertBase, recordRevision, withProjectLock, writeCanonical } from './store.js';
+import { sanitizer } from './migrate.js';
 
 const MAX_FILES = 500;
 const MAX_BYTES = 64 * 1024;
@@ -49,8 +50,12 @@ export function writeReport(projectDir, fields) {
   const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..*$/, '');
   const slug = String(report.order ?? report.feature).replace(/[^\w-]+/g, '-').slice(0, 40);
   const name = `${stamp}-${slug}-${crypto.randomBytes(2).toString('hex')}.md`;
-  const text = `${['feature', 'order', 'spec', 'line', 'happened', 'fix', 'by'].filter((k) => report[k]).map((k) => `${k}: ${report[k]}`).join('\n')}\n`;
-  writeFileAtomic(path.join(dir, name), text);
+  // `line:` is copied from an order Playout wrote, so a machine path in it is cleaned; what the agent found and
+  // would fix (happened, fix) are its own words, kept as written.
+  const clean = sanitizer(projectDir);
+  const field = (k) => (k === 'line' ? clean.text(report[k]) : report[k]);
+  const text = `${['feature', 'order', 'spec', 'line', 'happened', 'fix', 'by'].filter((k) => report[k]).map((k) => `${k}: ${field(k)}`).join('\n')}\n`;
+  writeCanonical(projectDir, path.join(dir, name), text);
   return { file: path.join(dir, name), id: name.replace(/\.md$/, '') };
 }
 
@@ -61,6 +66,10 @@ const LEARNED = '## Learned from builds';
  * so the next spec does not repeat the mistake. One line, under its own heading, that a person can edit or delete.
  */
 export function rememberCorrection(projectDir, line) {
+  return withProjectLock(projectDir, () => rememberLocked(projectDir, line));
+}
+
+function rememberLocked(projectDir, line) {
   const file = path.join(projectDir, '.playout', 'AGENTS.md');
   const text = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
   const entry = `- ${line.replace(/\s+/g, ' ').trim()}`;
@@ -68,7 +77,7 @@ export function rememberCorrection(projectDir, line) {
   const next = text.includes(LEARNED)
     ? text.replace(LEARNED, `${LEARNED}\n\n${entry}`).replace(`${entry}\n\n-`, `${entry}\n-`)
     : `${text.replace(/\s*$/, '')}${text.trim() ? '\n\n' : ''}${LEARNED}\n\nCorrections people made after a build, true of the whole project.\n\n${entry}\n`;
-  writeFileAtomic(file, next);
+  writeCanonical(projectDir, file, next);
   return true;
 }
 
@@ -93,6 +102,8 @@ function apply(req, helpers, run) {
   const { person, params, body } = req;
   const { dir, featureId, record } = context(req, helpers);
   if (body?.remember && person?.role !== 'owner') throw new helpers.HttpError(403, 'Only the person running Playout can add to the project\'s rules.');
+  // A report action or a correction changes the record: it names the revision it was based on (section 6).
+  assertBase(body?.base, recordRevision(record), { record, revision: recordRevision(record) });
   const who = helpers.actor(person.name, person.seat);
   let result;
   try {
@@ -101,7 +112,7 @@ function apply(req, helpers, run) {
     if (error instanceof R.Refused) throw helpers.conflict(error.message);
     throw error;
   }
-  helpers.saveRecord(dir, result.record, result.log);
+  result.record = helpers.saveRecord(dir, result.record, result.log, { base: recordRevision(record) });
   let remembered = false;
   const made = result.log.op === 'correct' ? result.record.corrections.at(-1) : null;
   if (made && body?.remember) remembered = rememberCorrection(dir, memoryLine(made));

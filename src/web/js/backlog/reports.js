@@ -72,7 +72,7 @@ const engineer = (ctx) => ['engineering', 'lead'].includes(ctx.s.me?.seat);
 
 async function act(ctx, report, body, done) {
   registerReportsApi();
-  const reply = await api.reports.act(ctx.s.project.id, ctx.s.view.record.id, report.id, body);
+  const reply = await api.reports.act(ctx.s.project.id, ctx.s.view.record.id, report.id, { ...body, base: ctx.s.feature?.revision });
   forget(ctx);
   toast(done(reply));
   ctx.repaint?.();

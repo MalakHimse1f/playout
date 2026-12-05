@@ -6,9 +6,9 @@ import test from 'node:test';
 import { OWN, applyStage, changeConcept, writeOwn, changeDiscovery, conceptDecisionsCurrent, conceptLayoutCurrent, specVersion, targetStates } from '../../src/core/record.js';
 import { actor, openContext, update } from '../../src/server/stage.js';
 import { runBuild } from '../../src/server/build.js';
-import { createFeature, exportOutputs, runPipeline, stagesBetween } from '../../src/server/pipeline.js';
+import { createFeature, exportOutputs, rebuildOutputs, runPipeline, stagesBetween } from '../../src/server/pipeline.js';
 import { PREVIOUS_PROTOTYPE_FILE, prototypeRevision } from '../../src/server/prototype.js';
-import { featureDir, readRecord, saveRecord } from '../../src/server/store.js';
+import { featureDir, localFeatureDir, readRecord, recordRevision, saveRecord } from '../../src/server/store.js';
 import { makeFeature, outputs, readOut, settings, usage } from './helpers.js';
 
 
@@ -234,11 +234,17 @@ test('an unattended run confirms, chooses, cuts to the allowance and writes ever
   assert.equal(record.runs.reduce((sum, r) => sum + r.usage.total, 0), 6 * usage.total);
 
   const out = path.join(featureDir(dir, id), 'out');
-  for (const file of ['spec.md', 'slice.feature', 'brief.md', 'backlog.json', 'record.json', 'screens.json', 'orders/form.md', 'orders/streak.md', 'orders/history.md']) {
+  for (const file of ['spec.md', 'slice.feature', 'brief.md', 'backlog.json', 'screens.json', 'orders/form.md', 'orders/streak.md', 'orders/history.md']) {
     assert.ok(fs.existsSync(path.join(out, file)), file);
   }
-  assert.deepEqual(JSON.parse(readOut(ctx, 'out/screens.json')), {
-    out: '.playout/features/habit-tracker/shots',
+  const local = localFeatureDir(dir, id);
+  assert.ok(fs.existsSync(path.join(local, 'out', 'record.json')), 'the record copy is history, kept on this Mac');
+  assert.ok(!fs.existsSync(path.join(out, 'record.json')));
+  // The command's file names where the pictures go on this Mac; the tracked copy is the same list without it.
+  const { out: shots, ...listed } = JSON.parse(readOut(ctx, 'out/screens.json'));
+  assert.equal(shots, path.join(local, 'shots'));
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(out, 'screens.json'), 'utf8')), listed);
+  assert.deepEqual(listed, {
     today: '2026-12-03',
     states: [{ target: 'iphone', state: 'portrait' }],
     screens: [{ id: 'habit-form', route: '/habits/new' }, { id: 'history', route: '/history' }],
@@ -361,4 +367,60 @@ test('an unattended run prices answers in own words before the layout and never 
   assert.ok(agent.calls.find((c) => c.stage === 'estimate').prompt.includes(words));
   assert.ok(agent.calls.find((c) => c.stage === 'layout').prompt.includes(`"own":true`), 'the layout is told the answer is in own words');
   assert.ok(agent.calls.find((c) => c.stage === 'plan').prompt.includes(words), 'the plan builds the words');
+});
+
+test('an export removes only order files its manifest says it wrote: a saved snapshot that looks like an order is kept', async (t) => {
+  const { ctx, dir, id, open } = await makeFeature(t);
+  assert.equal((await runPipeline(ctx, { auto: true })).ok, true);
+  const orders = path.join(featureDir(dir, id), 'out', 'orders');
+  fs.mkdirSync(path.join(orders, 'snapshots'), { recursive: true });
+  fs.writeFileSync(path.join(orders, 'snapshots', 'earlier.json'), '{"kept":true}');
+  fs.writeFileSync(path.join(orders, 'notes.md'), 'Lane\'s notes.\n');
+  // A snapshot someone saved: its header names its own file, exactly as an order Playout writes would.
+  fs.writeFileSync(path.join(orders, 'gone.md'), '---\nid: gone\nfeature: "Habit tracker"\n---\n');
+  await exportOutputs(open(), { pictures: false });
+  assert.equal(fs.readFileSync(path.join(orders, 'snapshots', 'earlier.json'), 'utf8'), '{"kept":true}');
+  assert.equal(fs.readFileSync(path.join(orders, 'notes.md'), 'utf8'), 'Lane\'s notes.\n');
+  assert.equal(fs.readFileSync(path.join(orders, 'gone.md'), 'utf8'), '---\nid: gone\nfeature: "Habit tracker"\n---\n', 'not Playout\'s: kept');
+  assert.ok(fs.existsSync(path.join(orders, 'form.md')));
+
+  // An order Playout wrote leaves the plan: its file goes, unless it was edited since.
+  const record = readRecord(dir, id);
+  const { orders: planned } = record.stage.plan;
+  fs.appendFileSync(path.join(orders, 'streak.md'), 'Edited by hand.\n');
+  const left = planned.filter((o) => o.id !== 'history' && o.id !== 'streak');
+  saveRecord(dir, { ...record, stage: { ...record.stage, plan: { ...record.stage.plan, orders: left } } }, null, { base: recordRevision(record) });
+  await exportOutputs(open(), { pictures: false });
+  assert.equal(fs.existsSync(path.join(orders, 'history.md')), false, 'Playout\'s, as written, and no longer planned: removed');
+  assert.match(fs.readFileSync(path.join(orders, 'streak.md'), 'utf8'), /Edited by hand\.\n$/, 'edited by hand: kept');
+  assert.ok(fs.existsSync(path.join(orders, 'gone.md')));
+});
+
+test('a rebuild checks every generated output against the record: a deleted order and an edited spec come back', async (t) => {
+  const { ctx, dir, id, deps } = await makeFeature(t);
+  assert.equal((await runPipeline(ctx, { auto: true })).ok, true);
+  const out = path.join(featureDir(dir, id), 'out');
+  const spec = fs.readFileSync(path.join(out, 'spec.md'), 'utf8');
+  const order = fs.readFileSync(path.join(out, 'orders', 'history.md'), 'utf8');
+  assert.deepEqual(await rebuildOutputs(dir, deps), [], 'nothing to do when every output is what the record gives');
+  fs.rmSync(path.join(out, 'orders', 'history.md'));
+  assert.deepEqual(await rebuildOutputs(dir, deps), [id]);
+  assert.equal(fs.readFileSync(path.join(out, 'orders', 'history.md'), 'utf8'), order);
+  fs.writeFileSync(path.join(out, 'spec.md'), `${spec}\nEdited by hand.\n`);
+  assert.deepEqual(await rebuildOutputs(dir, deps), [id]);
+  assert.equal(fs.readFileSync(path.join(out, 'spec.md'), 'utf8'), spec);
+  // A fresh clone has no drawings: screens.json comes back from the record all the same.
+  const screens = fs.readFileSync(path.join(out, 'screens.json'), 'utf8');
+  fs.rmSync(path.join(out, 'screens.json'));
+  fs.rmSync(path.join(out, 'wires'), { recursive: true, force: true });
+  assert.deepEqual(await rebuildOutputs(dir, deps), [id]);
+  assert.equal(fs.readFileSync(path.join(out, 'screens.json'), 'utf8'), screens);
+  // Where nothing can draw, a checkout's tracked drawings stay as they are, unchecked, with no key.
+  const pictures = fs.readdirSync(path.join(out, 'wires')).sort();
+  assert.ok(pictures.length);
+  fs.rmSync(path.join(featureDir(dir, id), 'wires.key'));
+  deps.sheets.renderWires = async () => { throw new Error('no browser'); };
+  await rebuildOutputs(dir, deps);
+  assert.deepEqual(fs.readdirSync(path.join(out, 'wires')).sort(), pictures);
+  assert.equal(fs.existsSync(path.join(featureDir(dir, id), 'wires.key')), false);
 });

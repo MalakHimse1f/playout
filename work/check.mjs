@@ -1,7 +1,10 @@
-// Checks BACKLOG.md against work/PL-###/. Run: node work/check.mjs
+// Checks BACKLOG.md against work/PL-###/ in the agreed repository format (docs/REPOSITORY-FORMAT.md).
+// Run: node work/check.mjs
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { LEGACY_STATUSES, SHARED_STATUSES, inlineQuestions, parseBacklog, parseDecision } from '../src/core/backlog.js';
 
 const work = path.dirname(fileURLToPath(import.meta.url));
 const backlog = fs.readFileSync(path.join(work, '..', 'BACKLOG.md'), 'utf8');
@@ -21,12 +24,18 @@ const types = new Map([
     headings: ['Intent', 'Definition of done'],
   }],
 ]);
-const statuses = ['Open', 'In progress', 'Needs decision'];
+// Read from the "How this works" declaration; with none, the two known sets (section 4).
+let statuses = [...new Set([...LEGACY_STATUSES, ...SHARED_STATUSES])];
+let finished = ['Done', 'Installed', 'Deployed'];
+let customAnswers = false;
 const idPattern = /^PL-\d{3}$/;
 const imagePattern = /^[\w.-]+\.(?:avif|gif|jpe?g|png|webp)$/i;
 const forbiddenHeading = /\b(?:Plan|Steps)\b/i;
 const fence = String.fromCharCode(96).repeat(3);
 const emDash = /\u2014|&mdash;|&#8212;|&#x2014;/i;
+
+// The person's own words (Choice:, Note: and the Own answer: body) are stored exactly, so an em dash there is allowed.
+const ownWords = (text) => text.replace(/^(?:Choice|Note): .*$/gm, '').replace(/^Own answer:[ \t]*\n(?:(?: {4}.*|[ \t]*)(?:\n|$))*/gm, '');
 
 function readText(directory, filename) {
   return fs.readFileSync(path.join(directory, filename), 'utf8').replace(/\r\n/g, '\n');
@@ -63,6 +72,52 @@ function hasScenario(section) {
   });
 }
 
+/** work/<ID>/decisions/D-NN.md: one file per question. Returns the number of Open decisions. */
+function checkDecisions(id, directory) {
+  const folder = path.join(directory, 'decisions');
+  if (!fs.statSync(folder, { throwIfNoEntry: false })?.isDirectory()) return 0;
+  let open = 0;
+  const seen = new Set();
+  for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
+    const where = id + '/decisions/' + entry.name;
+    if (!entry.isFile()) {
+      errors.push(where + ': not a file');
+      // Named like a decision: the item still waits on it.
+      if (/^D-\d{2,}\.md$/.test(entry.name)) open++;
+      continue;
+    }
+    if (!/^D-\d{2,}\.md$/.test(entry.name)) {
+      errors.push(where + ': not named D-NN.md');
+      continue;
+    }
+    const text = readText(folder, entry.name);
+    if (emDash.test(ownWords(text))) errors.push(where + ': contains an em dash');
+    const decision = parseDecision(text, entry.name, { customAnswers });
+    if (seen.has(decision.id)) errors.push(where + ': ' + decision.id + ' is used twice');
+    seen.add(decision.id);
+    for (const problem of decision.problems) errors.push(where + ': ' + problem);
+    if (decision.options.length < 2) errors.push(where + ': fewer than two "- A: ..." options');
+    if (!/^Recommendation: (?:[A-Z]|none)\b/m.test(text)) errors.push(where + ': no "Recommendation: <letter or none>" line under Options');
+    else if (decision.recommendation !== 'none' && !decision.options.some((o) => o.letter === decision.recommendation)) {
+      errors.push(where + ': Recommendation ' + decision.recommendation + ' is not an option');
+    }
+    if (decision.outcome === 'unrecognized') errors.push(where + ': Choice ' + decision.answer.choice + ' is not an option, and not Other with Own answer');
+    // Open in any spelling, also when malformed: the item still waits on that question.
+    if (decision.open) open++;
+  }
+  return open;
+}
+
+/** A Queued item imported from elsewhere may be light: title, source and desired behavior in plain words (Lane's decision 6). */
+function isLight(item, id, title, type) {
+  const headings = [...item.matchAll(/^## ([^\n]+)$/gm)].map((match) => match[1]);
+  const sections = sectionsIn(item);
+  return item.startsWith('# ' + id + ': ' + title + '\n\n' + type + '\n')
+    && headings.join('\n') === 'Source\nDesired behavior'
+    && Boolean(sections.get('Source')) && Boolean(sections.get('Desired behavior'))
+    && !item.includes(fence + 'gherkin');
+}
+
 function checkItem(id, title, type, status) {
   const directory = path.join(work, id);
   if (!fs.statSync(directory, { throwIfNoEntry: false })?.isDirectory()) {
@@ -74,6 +129,12 @@ function checkItem(id, title, type, status) {
   const item = files.has('item.md') ? readText(directory, 'item.md') : '';
   const sections = sectionsIn(item);
   const spec = types.get(type);
+  const open = checkDecisions(id, directory);
+  // Light only while it waits: Queued, or Open in a backlog that uses Open (Lane's decision 6).
+  if ((status === 'Queued' || status === 'Open') && isLight(item, id, title, type)) {
+    checkLight(id, directory, entries, item, open);
+    return;
+  }
   const noUI = type === 'Enhancement' && /^No UI change\.?$/.test(sections.get('Desired user experience and UI') ?? '');
   const required = spec.files.filter((name) => name !== 'wireframe.html' || !noUI);
 
@@ -87,11 +148,10 @@ function checkItem(id, title, type, status) {
   if (headings.join('\n') !== spec.headings.join('\n') || spec.headings.some((heading) => !sections.get(heading))) {
     errors.push(id + ': item.md must have these sections in order: ' + spec.headings.join(', '));
   }
-  const goal = sections.get(type === 'UI refactor' ? 'Intent' : 'Desired behavior') ?? '';
-  const decision = /^Decision needed: .+\?(?:\n|$)/.test(goal);
-  if (decision !== (status === 'Needs decision')) {
-    errors.push(id + ': a Needs decision item must start its desired behavior or intent with a decision question');
-  }
+  // Every "Decision needed:" line is an open question, as the server reads it; ending in "?" is this repository's own rule.
+  const inline = inlineQuestions(item);
+  for (const question of inline) if (!question.endsWith('?')) errors.push(id + ': "Decision needed: ' + question + '" does not end in "?"');
+  checkNeedsDecision(id, status, inline.length > 0, open);
   for (const heading of type === 'Enhancement' ? ['Desired behavior', 'Definition of done'] : ['Definition of done']) {
     if (!hasScenario(sections.get(heading) ?? '')) errors.push(id + ': no Gherkin scenario under ' + heading);
   }
@@ -103,6 +163,7 @@ function checkItem(id, title, type, status) {
   }
   for (const entry of entries) {
     const name = entry.name;
+    if (name === 'decisions' && entry.isDirectory()) continue;
     const allowedImage = type === 'UI refactor' && imagePattern.test(name) && images.has(name);
     if (!entry.isFile() || (!required.includes(name) && !allowedImage)) {
       errors.push(id + ': unexpected entry ' + name);
@@ -117,21 +178,47 @@ function checkItem(id, title, type, status) {
   }
 }
 
-checkText(backlog, 'BACKLOG.md');
-const table = backlog.split(/\r?\n/).filter((line) => line.trimStart().startsWith('|'));
-if (table[0] !== '| ID | Title | Type | Status |' || !/^\|(?:\s*:?-{3,}:?\s*\|){4}$/.test(table[1] ?? '')) {
-  errors.push('BACKLOG.md: expected a single ID | Title | Type | Status table');
+/**
+ * Needs decision holds exactly while a question is open: an Open D-NN, or an older inline "Decision needed:" line.
+ * Answering is two writes (decision, then status); a missing second write is reported as one to finish.
+ */
+function checkNeedsDecision(id, status, inline, open) {
+  if (status === 'Needs decision' && !inline && !open) {
+    errors.push(id + ': Needs decision but every decision is answered; set its status back (the answer was saved, the status was not)');
+  }
+  if (status !== 'Needs decision' && !finished.includes(status) && (inline || open)) {
+    errors.push(id + ': has an open question but its status is ' + status + ', not Needs decision');
+  }
 }
+
+function checkLight(id, directory, entries, item, open) {
+  checkNeedsDecision(id, 'Queued', inlineQuestions(item).length > 0, open);
+  for (const entry of entries) {
+    if (entry.name === 'decisions' && entry.isDirectory()) continue;
+    if (entry.name !== 'item.md') errors.push(id + ': unexpected entry ' + entry.name + ' (a light item has only item.md until it starts)');
+  }
+  checkText(item, id + '/item.md');
+}
+
+checkText(backlog, 'BACKLOG.md');
+const parsed = parseBacklog(backlog);
+if (parsed.declarations.statuses) {
+  statuses = parsed.declarations.statuses;
+  finished = parsed.declarations.finished ?? [];
+}
+customAnswers = parsed.declarations.customAnswers;
+for (const problem of parsed.problems) errors.push(problem);
+// Columns beyond ID, Title, Type, Area and Status are kept as written: another tool's column is not an error.
+const rowLines = parsed.rows.length;
+const tableLines = backlog.split(/\r?\n/).filter((line) => line.trimStart().startsWith('|')).length;
+if (parsed.header >= 0 && tableLines !== rowLines + 2) errors.push('BACKLOG.md: expected a single table');
 const ids = new Set();
-for (const row of table.slice(2)) {
-  const cells = row.trim().split('|').map((cell) => cell.trim());
-  const [, link, title, type, status] = cells;
-  const match = link?.match(/^\[(PL-\d{3})\]\(work\/(PL-\d{3})\/\)$/);
-  if (cells.length !== 6 || cells.at(-1) || !match || match[1] !== match[2]) {
-    errors.push('BACKLOG.md: invalid item row: ' + row);
+for (const row of parsed.rows) {
+  const { id, title, type, status } = row;
+  if (!id || !idPattern.test(id) || row.problems.some((p) => p.startsWith('row has'))) {
+    errors.push('BACKLOG.md: invalid item row: ' + Object.values(row.cells).join(' | '));
     continue;
   }
-  const id = match[1];
   if (ids.has(id)) errors.push(id + ': listed twice');
   ids.add(id);
   if (!title) errors.push(id + ': missing title');

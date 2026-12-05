@@ -2,7 +2,7 @@
 // middle of something; it keeps scroll, focus and the caret, and a short note says what happened.
 // The standard is in docs/ARCHITECTURE.md, "Live by default".
 //
-//   whenCalm(key, fn)        runs fn now, or as soon as the person is not typing, pressing, selecting or in a dialog.
+//   whenCalm(key, fn, since) runs fn now, or as soon as the person is not typing, pressing, selecting or in a dialog.
 //                            A later fn with the same key replaces a waiting one.
 //   keepPlace(fn)            runs fn (a repaint) and puts scroll positions and focus back where they were
 //   updatedNote(by)          the short note after a change from elsewhere
@@ -159,6 +159,15 @@ function note(text, { kind = 'info', ms = 2600 } = {}) {
 const byWords = (by) => (by ? `Updated by ${String(by).replace(/^(An?|The) /, (m) => m.toLowerCase())}` : 'Updated');
 
 /** After a change from elsewhere is applied. */
+/**
+ * A file on screen could not be read (conflict markers, invalid JSON): said until it reads again (section 6). What is
+ * on screen, drafts included, stays as it was.
+ */
+export function problemNote(text) {
+  if (text) note(`${String(text).replace(/[.\s]+$/, '')}. What is on screen stays as it was until the file reads again.`, { kind: 'problem', ms: 0 });
+  else if (noteKind === 'problem') note(null);
+}
+
 export function updatedNote(by) {
   if (noteKind === 'lost' || noteKind === 'back') return; // "Playout is back" already says the page caught up
   note(byWords(by));
@@ -196,7 +205,9 @@ let waitingSince = 0;
 
 function attempt() {
   if (!waiting.size && !reloadWanted) { clearInterval(retry); retry = null; return; }
-  const why = busy();
+  const busyNow = busy();
+  // An open dialog holds a change back two seconds at most (section 6): it lands behind the dialog, which stays.
+  const why = busyNow === 'open' && waitingSince && Date.now() - waitingSince > 1500 ? null : busyNow;
   if (!why && waiting.size) {
     const all = [...waiting.values()];
     waiting.clear();
@@ -204,20 +215,23 @@ function attempt() {
     if (noteKind === 'wait') note(null);
     for (const fn of all) { try { fn(); } catch (error) { console.error(error); } }
   }
-  if (reloadWanted && !why && !waiting.size && !pendingSaves && !unsaved()) return reload();
+  if (reloadWanted && !busyNow && !waiting.size && !pendingSaves && !unsaved()) return reload();
   if (why || waiting.size || reloadWanted) {
-    retry ??= setInterval(attempt, 700);
+    retry ??= setInterval(attempt, 250);
     // Say so only when it has waited a moment: a short press or a quick blur needs no note.
     if (why && WAIT_WORDS[why] && waitingSince && Date.now() - waitingSince > 1000 && noteKind !== 'lost') note(WAIT_WORDS[why], { kind: 'wait', ms: 0 });
-    if (reloadWanted && !waiting.size && why !== 'open' && (why === 'typing' || unsaved()) && noteKind !== 'lost' && noteKind !== 'wait') {
+    if (reloadWanted && !waiting.size && busyNow !== 'open' && (why === 'typing' || unsaved()) && noteKind !== 'lost' && noteKind !== 'wait') {
       note('A newer Playout opens when what you typed is sent or cleared.', { kind: 'wait', ms: 0 });
     }
   }
 }
 
-/** Runs `fn` now, or as soon as the person is not in the middle of something. */
-export function whenCalm(key, fn) {
-  if (!waiting.size) waitingSince = Date.now();
+/**
+ * Runs `fn` now, or as soon as the person is not in the middle of something. `since`: when the change was heard, so
+ * a read in between does not lengthen a dialog's two seconds.
+ */
+export function whenCalm(key, fn, since = Date.now()) {
+  waitingSince = waiting.size ? Math.min(waitingSince, since) : since;
   waiting.set(key, fn);
   attempt();
 }
