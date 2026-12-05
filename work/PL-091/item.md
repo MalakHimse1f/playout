@@ -10,6 +10,8 @@ The concept prototype export takes its colors from the layout agent, not from th
 
 When a direction is accepted, the prototype export uses its tokens; otherwise it stays as now.
 
+Decided 2026-12-05 by the orchestrator for Lane (overnight run; Lane may change it): the prototype takes the direction's four colors and its title and body type (family per target, size, weight, line). The screen is `background`, cards, fields and other parts the wireframes paint white are `surface`, primary actions are `accent`, and the wireframe grays are `text` mixed into `background`, so a dark direction reads. Spacing, radius and shadow stay the wireframes' own, because the wireframes size their parts in fixed points.
+
 ## Definition of done
 
 ```gherkin

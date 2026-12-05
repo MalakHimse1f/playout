@@ -4,10 +4,11 @@ import path from 'node:path';
 import { DV } from '../../kits/devices/devices.js';
 import { libraryKit, screenLibrary } from '../core/library.js';
 import { componentPaint } from '../core/layout-studio.js';
-import { shippedLayout, specVersion } from '../core/record.js';
+import { approvedVisual, shippedLayout, specVersion } from '../core/record.js';
 import { frameSize, renderFrame, resolveWire } from '../core/wire.js';
 import { deviceKitsFor, resolveKit } from './component-kits.js';
 import { readText } from './store.js';
+import { familyFor, onColor, tokenValue, typeRole } from '../web/js/visual/sample.js';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const style = read('../../kits/devices/devices.css') + '\n' + read('../web/css/wire.css') + '\n' + read('../web/prototype.css');
@@ -47,6 +48,37 @@ function textColor(color) {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? '#000' : '#fff';
 }
 
+// Wireframe parts painted plain white; a direction paints them its surface.
+const WHITE_PARTS = '.wf-nb,.wf-tabcap,.wf-vtabs,.wf-group,.wf-card,.wf-btn-destructive,.wf-chip,.wf-panel,.wf-image>span,.wf-custom,.wf-unknown,.wf-alert';
+
+/** The prototype's colors and type as CSS: the accepted visual direction's tokens, else the layout agent's appearance. */
+export function prototypeLook(record, appearance) {
+  const option = approvedVisual(record);
+  if (!option) {
+    const accent = hex(appearance?.accent, '#274b67');
+    const surface = hex(appearance?.surface, '#eef5f9');
+    return `:root{--prototype-accent:${accent};--prototype-text:${textColor(accent)};--prototype-surface:${surface}}`;
+  }
+  const c = (name, fallback) => hex(tokenValue(option.tokens.color, name), fallback);
+  const [bg, surface, ink, accent] = [c('background', '#ffffff'), c('surface', '#ffffff'), c('text', '#000000'), c('accent', '#274b67')];
+  const mix = (share) => `color-mix(in srgb,${ink} ${share}%,${bg})`;
+  const [body, title] = [typeRole(option, 'body'), typeRole(option, 'title')];
+  const pt = (n) => `calc(${Number(n)} * var(--wp))`;
+  const family = (role, target) => `'${familyFor(role, target).replace(/[^\w .-]/g, '')}',system-ui,sans-serif`;
+  // A frame names its target, so each target gets its own families; the first family covers any other.
+  const fonts = (target) => {
+    const at = target ? `[data-dv-target="${target.replace(/[^\w-]/g, '')}"] ` : '';
+    return `${at}:is(.wf,.lbc){--wf-sans:${family(body, target)}}${at}.wf .wf-largetitle,${at}.wf .wf-navtitle{font-family:${family(title, target)}}`;
+  };
+  const targets = [...new Set(option.tokens.type.flatMap((t) => t.font.map((f) => f.target)))];
+  return `:root{--prototype-accent:${accent};--prototype-text:${onColor(accent)};--prototype-surface:${surface}}`
+    + `.wf,.lbc{--ink:${ink};--t2:${mix(70)};--t3:${mix(50)};--hair:${mix(12)};--bd:${mix(24)};--wire:${mix(16)};--f1:${bg};--f2:${surface};--bg:${surface}}`
+    + `.wf :where(${WHITE_PARTS}),.wf .wf-segi.wf-on{background:${surface}}`
+    + `.wf{font-size:${pt(body.size)};line-height:${Number((body.line / body.size).toFixed(3))};font-weight:${Number(body.weight)}}`
+    + `.wf .wf-largetitle{font-size:${pt(title.size)};line-height:${pt(title.line)};font-weight:${Number(title.weight)}}`
+    + [null, ...targets].map(fonts).join('');
+}
+
 export function renderPrototype(record, project) {
   const drawing = shippedLayout(record, project.settings);
   if (!drawing?.screens.length) return null;
@@ -80,8 +112,6 @@ export function renderPrototype(record, project) {
   const ordered = [...poses.values()];
   if (poses.has(primary)) ordered.unshift(...ordered.splice(ordered.findIndex(({ key }) => key === primary), 1));
   const model = safeJson({ screens, poses: ordered, flows: layout.flows, journeys: pathsFrom(layout.flows, screens[0].id), em: DV.EM });
-  const accent = hex(layout.appearance?.accent, '#274b67');
-  const surface = hex(layout.appearance?.surface, '#eef5f9');
   const title = esc(record.title);
   const revision = specVersion(record, project.settings);
   return `<!doctype html>
@@ -89,7 +119,7 @@ export function renderPrototype(record, project) {
 <meta name="playout-revision" content="${revision}">
 <meta http-equiv="Content-Security-Policy" content="${PROTOTYPE_CSP.split('; ').slice(1).join('; ')}">
 <title>${title} · ${revision}</title><style>${style}
-:root{--prototype-accent:${accent};--prototype-text:${textColor(accent)};--prototype-surface:${surface}}</style></head>
+${prototypeLook(record, layout.appearance)}</style></head>
 <body><header><div><p>Concept prototype · ${revision}</p><h1>${title}</h1></div><div class="toolbar">
 <select id="screens" aria-label="Screen"></select><select id="poses" aria-label="Device and pose"></select>
 <select id="journeys" aria-label="Journey"></select><button id="zoom" type="button">Actual size</button><button id="next" type="button">Step</button><button id="play" type="button">Play</button></div></header>
