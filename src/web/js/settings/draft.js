@@ -15,7 +15,7 @@ export function draftsFor(project) {
     d = { settings: settingsDraft(project), files: { 'PROJECT.md': fileDraft(project, 'PROJECT.md'), 'AGENTS.md': fileDraft(project, 'AGENTS.md') } };
     drafts.set(project.id, d);
   }
-  d.settings.sync(project.settings);
+  d.settings.sync(project.settings, project.revisions?.['playout.json']);
   d.files['PROJECT.md'].sync(project.projectMd, project.revisions?.['PROJECT.md']);
   d.files['AGENTS.md'].sync(project.teamMd, project.revisions?.['AGENTS.md']);
   return d;
@@ -37,12 +37,18 @@ function listeners() {
 
 // ---------- playout.json ----------
 
+const MOVED = 'playout.json changed on disk while you were editing, and saving would write over that change. Discard your draft to load the file as it is now, then make your changes again.';
+
 function settingsDraft(project) {
   const bus = listeners();
   const d = {
     base: clone(project.settings),
     now: clone(project.settings),
+    // The revision (SHA-256 of playout.json's bytes) `base` was read at: a save rewrites the whole file, so one changed
+    // since, if only by a reordered key or a blank line, is never written over (section 6).
+    rev: project.revisions?.['playout.json'],
     theirs: null,
+    theirsRev: undefined,
     saving: false,
     error: null,
     saved: null, // { changes, previous, at } after a save, until dismissed or something new changes
@@ -74,8 +80,10 @@ function settingsDraft(project) {
       bus.tell('edit');
     },
     discard() {
+      if (d.theirs) d.rev = d.theirsRev ?? d.rev;
       d.base = d.theirs ?? d.base;
       d.theirs = null;
+      d.theirsRev = undefined;
       d.now = clone(d.base);
       d.error = null;
       d.evidence = d.restore = d.review = null;
@@ -89,7 +97,18 @@ function settingsDraft(project) {
     },
 
     /** The file was read again: pending changes move onto it. */
-    sync(settings) {
+    sync(settings, rev) {
+      const moved = rev !== undefined && rev !== d.rev;
+      // ponytail: any byte change under unsaved edits is a conflict, even a mergeable one; a format-keeping writer could merge it.
+      if (moved && d.dirty()) {
+        if (d.theirs && equal(settings, d.theirs) && rev === d.theirsRev) return;
+        d.theirs = clone(settings);
+        d.theirsRev = rev;
+        d.error = MOVED;
+        bus.tell('disk');
+        return;
+      }
+      if (moved) d.rev = rev;
       if (equal(settings, d.base)) return;
       const conflicts = d.changes().filter(({ path }) => {
         const disk = read(settings, path);
@@ -98,11 +117,13 @@ function settingsDraft(project) {
       if (conflicts.length && !d.restore) {
         if (equal(settings, d.theirs)) return;
         d.theirs = clone(settings);
+        d.theirsRev = undefined;
         d.error = `Changed on disk while you were editing: ${conflicts.map((change) => change.label).join(', ')}. Discard your draft to review the saved values.`;
         bus.tell('disk');
         return;
       }
       d.theirs = null;
+      d.theirsRev = undefined;
       d.now = rebase(d.base, d.now, settings);
       d.base = clone(settings);
       bus.tell('disk');
@@ -119,21 +140,22 @@ function settingsDraft(project) {
       bus.tell('state');
       try {
         const fresh = await api.project(project.id);
-        d.sync(fresh.settings);
+        d.sync(fresh.settings, fresh.revisions?.['playout.json']);
         if (d.theirs) {
-          d.error = 'The same settings changed on disk while you were editing. Discard your draft to review the saved values.';
+          d.error = d.theirsRev !== undefined ? MOVED : 'The same settings changed on disk while you were editing. Discard your draft to review the saved values.';
           return false;
         }
         const list = d.changes(context);
         if (!list.length) return true;
         const previous = clone(d.base);
         const next = clone(d.now);
-        const payload = { base: fresh.revision, note: d.note, evidence: d.evidence ?? undefined,
+        const payload = { base: d.rev ?? fresh.revision, note: d.note, evidence: d.evidence ?? undefined,
           ...(d.restore ? { restore: d.restore.id, basis: next.allowance?.basis, base: d.restore.base } : {}),
           ...(d.review ? { reviewJob: d.review } : {}) };
         const reply = await api.writeProjectFile(project.id, 'playout.json', fileText(next), saveRequest(d, payload, fileText(next)));
         d.base = clone(reply.settings);
         d.now = clone(reply.settings);
+        d.rev = reply.revisions?.['playout.json'] ?? d.rev;
         d.saved = { changes: list, previous, receipt: reply.receipt?.id, at: Date.now() };
         d.evidence = d.restore = d.review = null;
         d.note = '';

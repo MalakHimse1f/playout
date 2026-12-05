@@ -6,7 +6,7 @@ import { isDeepStrictEqual as equal } from 'node:util';
 import { TEMPLATE_PATH } from '../core/validate.js';
 import { formatSize } from '../core/record.js';
 import { prepareKitChange } from './component-kits.js';
-import { NO_BASE_MESSAGE, STALE_MESSAGE, assertRecordRevision, assertWritten, readJson, readText, recoveryFiles, withProjectLock, writeFileAtomic, writeJson } from './store.js';
+import { NO_BASE_MESSAGE, STALE_MESSAGE, assertRecordRevision, assertWritten, dotRelativeSafe, readJson, readText, recoveryFiles, withProjectLock, writeFileAtomic, writeJson } from './store.js';
 import { isCredentialKey, localChecks, localFolders, localText, sanitizer, splitFolders, writeLocalFolders } from './migrate.js';
 
 const SETTINGS = 'playout.json';
@@ -168,6 +168,16 @@ export function recoverSettings(dir, afterFiles) {
 function recoverOne(dir, staged, afterFiles) {
   const txn = readJson(staged, null);
   if (!txn) return; // another process finished it first
+  // A staged save can arrive with a cloned repository: one naming a file outside `.playout/` is dropped, never replayed.
+  try {
+    for (const [file, text] of txn.files) {
+      if (typeof file !== 'string' || (text !== null && typeof text !== 'string')) throw new Error('not a file');
+      dotRelativeSafe(dir, file);
+    }
+  } catch {
+    fs.rmSync(staged, { force: true });
+    return;
+  }
   const state = txn.event ? journal(dir) : null;
   if (!state?.events.some((event) => event.id === txn.event.id)) {
     const done = [];

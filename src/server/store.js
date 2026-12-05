@@ -794,7 +794,7 @@ export function saveRequestReceipt(dir, scope, receipt) {
   writeJson(path.join(dotDir(dir), ledgerRelPath(scope)), { v: 1, items: items.slice(-MAX_REQUESTS) });
 }
 
-function dotRelativeSafe(dir, rel) {
+export function dotRelativeSafe(dir, rel) {
   const dot = dotDir(dir);
   fs.mkdirSync(dot, { recursive: true });
   return resolveSafePath(dot, rel, { mustExist: false, forbidExecutable: false, maxBytes: Infinity });

@@ -972,6 +972,39 @@ test('a settings transaction an older Playout left in .playout/ is replayed once
   assert.equal(fs.readdirSync(path.join(dir, '.playout')).filter((f) => f.includes('transaction')).length, 0);
 });
 
+test('PL-100: a settings transaction in .playout/ naming a file outside it is dropped, and nothing of it is written', (t) => {
+  const dir = repo(t);
+  const leftover = path.join(dir, '.playout', '.settings-transaction.json');
+  const before = read(dir, '.playout/playout.json');
+  const next = before.replace('"name"', '"note": "from the clone",\n  "name"');
+  fs.writeFileSync(leftover, JSON.stringify({ files: [['playout.json', next], ['../outside.txt', 'escaped']] }));
+  recoverSettings(dir);
+  assert.ok(!fs.existsSync(path.join(dir, 'outside.txt')), 'nothing is written outside .playout/');
+  assert.equal(read(dir, '.playout/playout.json'), before, 'nor inside it');
+  assert.ok(!fs.existsSync(leftover), 'the transaction is dropped');
+});
+
+test('PL-100: a settings save cut short before local.json is written is replayed whole by the next read', (t) => {
+  const dir = repo(t);
+  const far = '/Volumes/Elsewhere/notes'; // a path only this Mac has: kept in local.json
+  const localFile = file(dir, '.playout/local.json');
+  const draft = prepareSettingsWrite(dir, { base: settingsRevision(dir) });
+  const settings = JSON.parse(read(dir, '.playout/playout.json'));
+  const next = { ...settings, folders: [...(settings.folders ?? []), { label: 'notes', path: far }] };
+  const rename = fs.renameSync;
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    if (to === localFile) throw Object.assign(new Error('crash'), { code: 'EIO' });
+    rename(from, to);
+  });
+  assert.throws(() => commitSettings(dir, draft, new Map([['playout.json', `${JSON.stringify(next, null, 2)}\n`]]), { who: { by: 'Lane', seat: 'product', at: new Date().toISOString() }, via: 'settings' }), /crash/);
+  t.mock.restoreAll();
+  assert.ok(!fs.existsSync(localFile) || !read(dir, '.playout/local.json').includes(far), 'cut short before local.json');
+  readProject(dir);
+  assert.deepEqual(JSON.parse(read(dir, '.playout/local.json')).folders, { notes: far }, 'the next read writes local.json');
+  assert.ok(read(dir, '.playout/playout.json').includes('"notes"'), 'with the playout.json it goes with');
+  assert.equal(fs.readdirSync(localDir(dir)).filter((name) => name.includes('transaction')).length, 0, 'nothing left to replay');
+});
+
 test('an outside settings change is logged inside the write lock, once, after another process lets go', async (t) => {
   const dir = repo(t);
   const before = settingsRevision(dir);
