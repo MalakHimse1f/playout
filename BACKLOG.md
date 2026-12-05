@@ -31,9 +31,8 @@ Open work on the Playout web app.
 | [PL-052](work/PL-052/) | Decide on a phone | UI refactor | Open |
 | [PL-053](work/PL-053/) | Layout on a phone | UI refactor | Open |
 | [PL-055](work/PL-055/) | Use Playout from an iPhone at home, away and offline | Enhancement | Open |
-| [PL-119](work/PL-119/) | Phone toasts and notes are half-width and can stack off screen | Bug | In progress |
 | [PL-120](work/PL-120/) | Pin bubbles can run off the canvas or under headings | Bug | In progress |
-| [PL-121](work/PL-121/) | Backlog sheet footer buttons are small and wrap on a phone | Bug | Open |
+| [PL-121](work/PL-121/) | Backlog sheet footer buttons are small and wrap on a phone | Bug | In progress |
 | [PL-123](work/PL-123/) | Gap children lose their parent reference on an engineering stop | Bug | Open |
 | [PL-124](work/PL-124/) | Serving the sample in place rewrites its files | Bug | Open |
 | [PL-125](work/PL-125/) | The opencode adapter's port can be taken before opencode starts | Bug | Open |
@@ -85,3 +84,4 @@ Open work on the Playout web app.
 | [PL-171](work/PL-171/) | The Platforms answer can't be changed from its card | Bug | Open |
 | [PL-172](work/PL-172/) | Decisions added later can't be linked to backlog questions | Bug | Open |
 | [PL-173](work/PL-173/) | Some iOS wording still reaches web-only features | Bug | Open |
+| [PL-174](work/PL-174/) | The phone toast stack can still cover the Ask card or the top bar | Bug | Open |
