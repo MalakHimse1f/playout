@@ -32,10 +32,8 @@ Open work on the Playout web app.
 | [PL-052](work/PL-052/) | Decide on a phone | UI refactor | Open |
 | [PL-053](work/PL-053/) | Layout on a phone | UI refactor | Open |
 | [PL-055](work/PL-055/) | Use Playout from an iPhone at home, away and offline | Enhancement | Open |
-| [PL-063](work/PL-063/) | A settled question still offers Undo in the outside agent section | Bug | In progress |
-| [PL-064](work/PL-064/) | Review redraws pictures without rewriting the exported orders | Bug | In progress |
-| [PL-065](work/PL-065/) | Web features can still see platform names from profiles and team kits | Bug | Open |
-| [PL-066](work/PL-066/) | Research stays grounded in a kit after facts narrows the targets | Bug | Open |
+| [PL-065](work/PL-065/) | Web features can still see platform names from profiles and team kits | Bug | In progress |
+| [PL-066](work/PL-066/) | Research stays grounded in a kit after facts narrows the targets | Bug | In progress |
 | [PL-067](work/PL-067/) | Layout page heading slips past the left edge when panned fully right | Bug | Open |
 | [PL-068](work/PL-068/) | Wide device column head looks uneven once panned | Bug | Open |
 | [PL-069](work/PL-069/) | Layout inspector squeezes the canvas at phone width | Bug | Open |
@@ -84,3 +82,4 @@ Open work on the Playout web app.
 | [PL-112](work/PL-112/) | The held-change note talks about leaving the field | Bug | Open |
 | [PL-113](work/PL-113/) | Machine-path detection misses some paths and flags some commands | Bug | Open |
 | [PL-114](work/PL-114/) | Mac path warning covers only the new feature brief | Bug | Open |
+| [PL-115](work/PL-115/) | A failed order rewrite fails the whole review | Bug | Open |
