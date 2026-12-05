@@ -62,7 +62,13 @@ async function openGap({ person, params, body }, helpers) {
 
   // The gap ships where its parent ships: a web-only feature's gap is web only too.
   const parentTargets = featureTargetIds(parent, project?.settings ?? {}, R.effects);
-  const childBody = { ...gapChildBody(parent, request.order, request.state), ...(parentTargets.length ? { targets: parentTargets } : {}) };
+  // It works from the profile revision the parent release pinned, so later profile changes leave its evidence alone (PL-019).
+  const profileRef = R.profileReference(parent);
+  const childBody = {
+    ...gapChildBody(parent, request.order, request.state),
+    ...(parentTargets.length ? { targets: parentTargets } : {}),
+    ...(profileRef ? { profileRef } : {}),
+  };
   let child;
   let existed = false;
   try {
