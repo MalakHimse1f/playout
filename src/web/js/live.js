@@ -221,7 +221,7 @@ export function updatedNote(by) {
 
 // No words for an open dialog or popover: a note would sit over it, and the change lands with its own note on close.
 const WAIT_WORDS = {
-  typing: 'New changes show when you leave this field.',
+  typing: 'New changes show when you finish the word.', // 'typing' holds only while an input method is composing (PL-060)
   selecting: 'New changes show when you clear the selection.',
 };
 
