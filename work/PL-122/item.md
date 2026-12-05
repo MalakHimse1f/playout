@@ -18,3 +18,5 @@ Scenario: Watcher tests under load
   When the repository, backlogs and live watcher tests run
   Then they pass without depending on fixed sleeps
 ```
+
+Also: `test/http/component-kits.test.js` \"buttons and fields pass Measurable on iPhone Duo states while a real overflow still fails\" failed once in the full suite on the PL-079 merge (2026-12-05) and passed twice alone.
