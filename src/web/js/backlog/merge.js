@@ -60,7 +60,7 @@ export function mergeBlock(vs, ctx) {
       const done = await confirmMerge(s, (await api.workTree(s.project.id, s.feature.id).catch(() => null))?.workTree ?? tree);
       if (!done) return;
       if (done.review) return ctx.review();
-      toast(`Merged into ${done.merged.map((m) => m.target).join(' and ')}`);
+      toast(`Merged into ${done.merged.map((m) => m.target).join(' and ')}${done.left?.length ? `. Edits made during the merge are kept in ${done.left.map((l) => l.tree).join(' and ')}` : ''}`);
       load();
     } }, 'Merge back');
     clear(host,

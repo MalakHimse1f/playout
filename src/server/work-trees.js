@@ -165,8 +165,8 @@ export function instructionsFor(project, space, title) {
 }
 
 /** What the owner sees of the work tree: where it is, its branch, where it merges, and what changed since the review. */
-export function spaceView(project, space, title) {
-  const changes = sinceReview(space);
+export function spaceView(project, space, title, { ready = false } = {}) {
+  const changes = ready ? sinceReview(space) : []; // only a reviewed feature merges: no need to look before
   return {
     branch: space.branch,
     at: space.at,
@@ -189,8 +189,11 @@ function snapshot(tree) {
   const env = { GIT_INDEX_FILE: index };
   try {
     const own = path.resolve(tree, git(tree, ['rev-parse', '--git-path', 'index']));
-    if (fs.existsSync(own)) fs.copyFileSync(own, index); // its stat cache: only changed files are read again
-    else git(tree, ['read-tree', 'HEAD'], env);
+    if (fs.existsSync(own)) {
+      fs.copyFileSync(own, index); // its stat cache: only changed files are read again
+      const { atime, mtime } = fs.statSync(own);
+      fs.utimesSync(index, atime, mtime); // git trusts the cache by the index's own time
+    } else git(tree, ['read-tree', 'HEAD'], env);
     git(tree, ['add', '-A'], env);
     return git(tree, ['write-tree'], env);
   } finally {
@@ -202,27 +205,40 @@ function snapshot(tree) {
 export function markReviewed(projectDir, featureId) {
   const space = readSpace(projectDir, featureId);
   if (!space) return;
-  for (const p of space.parts) p.reviewed = snapshot(p.tree);
+  for (const p of space.parts) {
+    try {
+      p.reviewed = snapshot(p.tree);
+    } catch {
+      delete p.reviewed; // the work tree went away mid-pass: no record, so the merge asks
+    }
+  }
   writeJson(spaceFile(projectDir, featureId), space);
 }
 
 /**
- * The work trees that changed since the review looked at them, with the files by name; `files` is null when Playout
- * has no record of what the review saw there. `now` is the work tree as it is.
+ * One work tree as it is now against what the review saw: `head` its commit, `now` its whole tree, `changed` with the
+ * files by name (`files` null when Playout has no record of what the review saw there, or cannot read the work tree).
  */
-export function sinceReview(space) {
-  return space.parts.flatMap((p) => {
-    const now = snapshot(p.tree);
-    if (now === p.reviewed) return [];
+function lookAt(p) {
+  try {
+    const head = git(p.tree, ['rev-parse', 'HEAD']);
+    // Nothing uncommitted: the work tree is its commit's tree, no snapshot needed.
+    const now = git(p.tree, ['status', '--porcelain']) ? snapshot(p.tree) : git(p.tree, ['rev-parse', `${head}^{tree}`]);
+    if (now === p.reviewed) return { part: p, label: named(p), head, now, changed: false };
     const diff = p.reviewed ? tryGit(p.tree, 'diff', '--name-only', '--no-renames', p.reviewed, now) : null;
-    return [{ label: named(p), now, files: diff === null ? null : diff.split('\n').filter(Boolean) }];
-  });
+    return { part: p, label: named(p), head, now, changed: true, files: diff === null ? null : diff.split('\n').filter(Boolean) };
+  } catch {
+    return { part: p, label: named(p), head: null, now: null, changed: true, files: null };
+  }
 }
+
+/** The work trees that changed since the review looked at them, with the files by name. */
+export const sinceReview = (space) => space.parts.map(lookAt).filter((l) => l.changed);
 
 /** What the owner confirmed: the work trees as they were when shown. Any edit after that needs a new confirmation. */
 const seenOf = (changes) => changes.map((c) => c.now).join(' ');
 
-const listOf = (changes) => changes.map((c) => `${changes.length > 1 ? `${c.label}: ` : ''}${c.files ? c.files.join(', ') : 'Playout has no record of what the review saw'}`).join('; ');
+const listOf = (changes) => changes.map((c) => `${changes.length > 1 ? `${c.label}: ` : ''}${c.files?.length ? c.files.join(', ') : c.changed ? 'Playout has no record of what the review saw' : 'a new commit'}`).join('; ');
 
 const refused = (message) => Object.assign(new Error(message), { status: 409 });
 
@@ -261,17 +277,32 @@ export async function mergeSpace(project, projectDir, featureId, { seen = null }
     plans.push({ ...p, target });
   }
   // Only what the review saw merges. Edits since (another harness, a person) are named, and merge only once the owner
-  // confirmed them as shown; a new review takes them in too.
-  const changes = sinceReview(space);
+  // confirmed them as shown; a new review takes them in too. Every work tree is looked at before any merges.
+  const looks = space.parts.map(lookAt);
+  const changes = looks.filter((l) => l.changed);
   if (changes.length && seen !== seenOf(changes)) throw refused(`Changed since the review: ${listOf(changes)}. Nothing was merged. Review it again, or look at them and confirm.`);
+  // Exactly the trees looked at are committed, never the work tree read again: what the review's fix rounds left
+  // uncommitted is part of what was reviewed, and anything edited from here on stays out.
+  const tips = new Map();
+  for (const l of looks) {
+    const p = l.part;
+    let tip = l.head;
+    if (l.now !== git(p.tree, ['rev-parse', `${l.head}^{tree}`])) {
+      tip = git(p.tree, ['commit-tree', l.now, '-p', l.head, '-m', l.changed ? 'Playout: changes from the review, and changes after it the owner confirmed' : 'Playout: changes from the review'], AUTHOR);
+      if (tryGit(p.tree, 'update-ref', `refs/heads/${space.branch}`, tip, l.head) === null) tip = null; // it moved since
+      else git(p.tree, ['reset', '-q']); // the index follows; the files on disk are left as they are
+    }
+    tips.set(p.tree, tip);
+    if (tip) p.reviewed = l.now; // reviewed, or confirmed as shown
+  }
+  writeJson(spaceFile(projectDir, featureId), space);
+  const late = space.parts.map(lookAt).filter((l) => l.changed || l.head !== tips.get(l.part.tree));
+  if (late.length) throw refused(`Changed during the merge: ${listOf(late)}. Nothing was merged. Look at it, then merge again.`);
   const merged = [];
   for (const p of plans) {
-    // What the review's fix rounds left uncommitted in the work tree is part of what was reviewed.
-    if (git(p.tree, ['status', '--porcelain'])) {
-      const later = changes.some((c) => c.label === named(p));
-      git(p.tree, ['add', '-A']);
-      git(p.tree, ['commit', '-q', '--no-verify', '--no-gpg-sign', '-m', later ? 'Playout: changes from the review, and changes after it the owner confirmed' : 'Playout: changes from the review'], AUTHOR);
-    }
+    const mine = tips.get(p.tree);
+    const moved = () => refused(`${named(p)} changed during the merge. Nothing was merged there. Look at it, then merge again.`);
+    if (git(p.tree, ['rev-parse', 'HEAD']) !== mine) throw moved();
     const onto = git(p.top, ['rev-parse', `refs/heads/${p.target}`]);
     if (!isAncestor(p.tree, onto, 'HEAD')) {
       try {
@@ -283,6 +314,8 @@ export async function mergeSpace(project, projectDir, featureId, { seen = null }
       }
     }
     const tip = git(p.tree, ['rev-parse', 'HEAD']);
+    // What merges is the commit looked at, or Playout's merge of the target onto it: never a commit added since.
+    if (tip !== mine && tip !== onto && tryGit(p.tree, 'rev-parse', '-q', '--verify', `${tip}^1`) !== mine) throw moved();
     // Playout's own commit and merge are not edits after the review: should moving the target fail, a second try
     // does not name them.
     space.parts.find((x) => x.tree === p.tree).reviewed = git(p.tree, ['rev-parse', 'HEAD^{tree}']);
@@ -299,7 +332,13 @@ export async function mergeSpace(project, projectDir, featureId, { seen = null }
     }
     merged.push({ label: named(p), target: p.target, sha: tip.slice(0, 7) });
   }
-  for (const p of plans) removeTree(p, space.branch);
-  fs.rmSync(spaceFile(projectDir, featureId), { force: true });
-  return { merged };
+  // Without --force: anything that landed in a work tree during the merge is kept, never deleted.
+  const left = plans.filter((p) => tryGit(p.top, 'worktree', 'remove', p.tree) === null);
+  for (const p of plans.filter((x) => !left.includes(x))) {
+    tryGit(p.top, 'worktree', 'prune');
+    tryGit(p.top, 'branch', '-D', space.branch);
+  }
+  if (left.length) writeJson(spaceFile(projectDir, featureId), { ...space, parts: space.parts.filter((x) => left.some((p) => p.tree === x.tree)) });
+  else fs.rmSync(spaceFile(projectDir, featureId), { force: true });
+  return { merged, ...(left.length ? { left: left.map((p) => ({ label: named(p), tree: p.tree })) } : {}) };
 }

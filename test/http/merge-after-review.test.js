@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 
+import { localFeatureDir } from '../../src/server/store.js';
 import { outputs, reply } from '../server/helpers.js';
 import { call, finished, world } from './helpers.test.js';
 
@@ -100,4 +101,47 @@ test('a new review takes the later edits in, and the merge needs no further conf
   assert.equal(merged.status, 200, merged.text);
   assert.equal(git(w.dir, 'show', 'main:extra.txt'), 'reviewed now');
   assert.ok(git(w.dir, 'log', '--format=%s', 'main').includes('Playout: changes from the review'));
+});
+
+test('an edit made during the merge itself is not merged and not deleted', async (t) => {
+  const { dir, server, base, tree } = await ready(t);
+  editLater(tree);
+  const { seen } = (await call(server, 'GET', `${base}/build/work-tree`)).json.workTree;
+  // Another harness writes a file the moment Playout commits what the owner confirmed: after the look, before the merge.
+  const hook = path.join(dir, '.git', 'hooks', 'reference-transaction');
+  fs.mkdirSync(path.dirname(hook), { recursive: true });
+  fs.writeFileSync(hook, `#!/bin/sh\n[ "$1" = committed ] && [ ! -e "${tree}/during.txt" ] && echo during > "${tree}/during.txt"\nexit 0\n`, { mode: 0o755 });
+  const main = git(dir, 'rev-parse', 'main');
+
+  const refused = await call(server, 'POST', `${base}/build/merge`, { body: { confirm: true, seen } });
+  assert.equal(refused.status, 409, refused.text);
+  assert.match(refused.json.error, /^Changed during the merge: during\.txt\. Nothing was merged\./);
+  assert.equal(git(dir, 'rev-parse', 'main'), main, 'nothing merged');
+  assert.equal(fs.readFileSync(path.join(tree, 'during.txt'), 'utf8'), 'during\n', 'the late edit is kept');
+  fs.rmSync(hook);
+
+  // What the owner confirmed is committed as it was shown; only the late file is named now.
+  const { workTree } = (await call(server, 'GET', `${base}/build/work-tree`)).json;
+  assert.deepEqual(workTree.unreviewed.map((u) => u.files), [['during.txt']]);
+  assert.equal(git(tree, 'show', 'HEAD:extra.txt'), 'not reviewed');
+  assert.throws(() => git(tree, 'show', 'HEAD:during.txt'));
+});
+
+test('a work tree reviewed before Playout kept a record is not merged until the owner confirms', async (t) => {
+  const { dir, server, base, f } = await ready(t);
+  const record = path.join(localFeatureDir(dir, f), 'work-tree.json');
+  const space = JSON.parse(fs.readFileSync(record, 'utf8'));
+  assert.ok(space.parts.every((p) => p.reviewed));
+  for (const p of space.parts) delete p.reviewed;
+  fs.writeFileSync(record, JSON.stringify(space));
+
+  const { workTree } = (await call(server, 'GET', `${base}/build/work-tree`)).json;
+  assert.deepEqual(workTree.unreviewed.map((u) => u.files), [null]);
+  const main = git(dir, 'rev-parse', 'main');
+  const refused = await call(server, 'POST', `${base}/build/merge`, { body: { confirm: true } });
+  assert.equal(refused.status, 409, refused.text);
+  assert.match(refused.json.error, /Playout has no record of what the review saw/);
+  assert.equal(git(dir, 'rev-parse', 'main'), main);
+  const merged = await call(server, 'POST', `${base}/build/merge`, { body: { confirm: true, seen: workTree.seen } });
+  assert.equal(merged.status, 200, merged.text);
 });
