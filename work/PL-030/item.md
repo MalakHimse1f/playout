@@ -19,7 +19,7 @@ Scenario: Export the shared profile
 
 The export makes its destinations clear. The owner can see where each copy was written.
 
-Decided 2026-12-05 by the orchestrator for Lane (overnight run; Lane may change it): A project with one code folder keeps the one-click export and its notice. With two or more, Export to repository opens a dialog that lists each folder by label with the files it would get, the primary folder ticked. Every ticked folder's pointer is checked before any is written, so a stale one writes nothing. The result dialog lists each folder and its files.
+Decided 2026-12-05 by the orchestrator for Lane (overnight run; Lane may change it): A project with one code folder keeps the one-click export and its notice. With two or more, Export to repository opens a dialog that lists each folder by label with the files it would get, the primary folder ticked. The export is all-or-nothing up front: it takes every ticked folder's lock in a fixed order and checks every pointer before writing any, so a stale one writes nothing. If a write still fails part-way, the report is honest: the error names the folders already written, and the dialog shows them under "Written before the error". A changed folder closes the dialog and reloads, so a retry uses fresh revisions. A code folder that is the project folder itself is refused, since the export would overwrite the project's own profile. Each dialog shows a folder's label with its path. The result dialog lists each folder and its files.
 
 ## Definition of done
 

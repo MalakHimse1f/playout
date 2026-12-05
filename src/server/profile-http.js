@@ -60,7 +60,8 @@ import {
 } from './profile-store.js';
 import { registerPromptHook, shipsTo } from './prompt.js';
 import { servesTargets } from '../core/layout-studio.js';
-import { assertBase, featureDir, foldersFound, readProject, recordRevision, savedRevision, writeFileAtomic } from './store.js';
+import { HttpError } from './session.js';
+import { assertBase, featureDir, foldersFound, readProject, recordRevision, savedRevision, withProjectLock, writeFileAtomic } from './store.js';
 import { sanitizer } from './migrate.js';
 
 /** The revision record.json will have once `record` is written (cleaned, as every save cleans it). */
@@ -114,7 +115,7 @@ function safeProjection(dir, project, { rev = null, now = new Date(), forOwner =
     hasRepo,
     ...(forOwner && hasRepo && project.repoDir ? { repoRevision: repoProfileRevision(project.repoDir) } : {}),
     // The code folders an export can go to (PL-030): the primary one is ticked by default.
-    ...(forOwner && hasRepo ? { exportFolders: foldersFound(project).map((f) => ({ label: f.label, primary: f.dir === project.repoDir, revision: repoProfileRevision(f.dir) })) } : {}),
+    ...(forOwner && hasRepo ? { exportFolders: foldersFound(project).map((f) => ({ label: f.label, path: f.path, primary: f.dir === project.repoDir, revision: repoProfileRevision(f.dir) })) } : {}),
     current: current ? {
       profile: current.profile,
       footingLine: profileFootingLine(current.profile),
@@ -744,14 +745,25 @@ export function createProfilePackage(options = {}) {
             if (unknown) throw helpers.bad(`There is no code folder labeled "${String(unknown.pick?.label ?? '')}" here.`);
             if (!chosen.length) throw helpers.bad('Choose at least one code folder to export into.');
             if (new Set(chosen.map((c) => c.folder.dir)).size !== chosen.length) throw helpers.bad('Name each code folder once.');
-            // Every folder's pointer is checked before any is written, so a stale one writes nothing.
-            for (const { folder, pick } of chosen) if (folder.dir && fs.existsSync(folder.dir)) assertBase(pick?.base, repoProfileRevision(folder.dir));
+            // Every chosen folder's lock, taken in one fixed order; inside them every pointer is checked before any is written.
             const opts = { rev, includeAgentsSection: Boolean(body?.includeAgentsSection) };
-            const destinations = chosen.map(({ folder, pick }) => ({
-              label: folder.label,
-              primary: folder.dir === project.repoDir,
-              ...exportProfileToRepo(dir, folder.dir, { ...opts, base: pick?.base }),
-            }));
+            const locked = [...chosen].filter((c) => c.folder.dir && fs.existsSync(c.folder.dir)).sort((a, b) => (a.folder.dir < b.folder.dir ? -1 : 1));
+            const destinations = [];
+            const writeAll = () => {
+              for (const { folder, pick } of locked) assertBase(pick?.base, repoProfileRevision(folder.dir));
+              try {
+                for (const { folder, pick } of chosen) {
+                  destinations.push({ label: folder.label, primary: folder.dir === project.repoDir, ...exportProfileToRepo(dir, folder.dir, { ...opts, base: pick?.base }) });
+                }
+              } catch (error) {
+                // A later folder failed: the reply still names the folders already written, so the report stays true.
+                if (!destinations.length) throw error;
+                const done = destinations.map(({ label, primary, written }) => ({ label, primary, written }));
+                // ponytail: owner-only route, so the raw message is shown as the owner would see it anyway.
+                throw new HttpError(error.status ?? 500, error.message, { ...error.fields, destinations: done });
+              }
+            };
+            locked.reduceRight((inner, { folder }) => () => withProjectLock(folder.dir, inner), writeAll)();
             const { digest, agentsFragment } = destinations[0];
             return {
               digest,

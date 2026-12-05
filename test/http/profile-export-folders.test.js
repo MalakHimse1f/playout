@@ -21,22 +21,27 @@ function filesIn(root) {
     .sort();
 }
 
-// PL-030: the primary code folder by default; the owner can add the others, and the reply names every file written.
-test('a profile export goes to the primary code folder unless the owner ticks others, and reports each file written', async (t) => {
+/** A project whose two code folders, web (primary) and API, sit outside it, with one profile revision. */
+async function twoFolders(t, folders) {
   const pkg = createProfilePackage();
   t.after(() => pkg.stopMonitors());
   // Both folders sit outside the project, so .playout/profile/ in each holds only what the export wrote.
   const [web, api] = ['web', 'api'].map((name) => fs.mkdirSync(path.join(tempDir(t, `${name}-`), name), { recursive: true }));
-  const { server, p, dir } = await world(t, { over: { repo: undefined, folders: [{ label: 'web', path: web }, { label: 'API', path: api }] }, deps: { packages: [pkg] } });
+  const { server, p, dir } = await world(t, { over: { repo: undefined, folders: folders ?? [{ label: 'web', path: web }, { label: 'API', path: api }] }, deps: { packages: [pkg] } });
   const profile = commitProfileRevision(dir, {
     route: 'manual', author: 'Morgan', reason: 'Stated', parentDigest: null,
     stack: [{ id: 'ui', key: 'UI', value: 'React', category: 'other', evidence: { kind: 'stated', by: 'Morgan', date: '2026-12-05' } }],
   }, { baseDigest: null, who: { by: 'Morgan', seat: 'engineering' }, reason: 'First' }).profile;
-  const url = `/api/projects/${p}/profile/export`;
   const read = async () => (await call(server, 'GET', `/api/projects/${p}/profile`)).json;
+  return { server, dir, web, api, profile, read, url: `/api/projects/${p}/profile/export` };
+}
+
+// PL-030: the primary code folder by default; the owner can add the others, and the reply names every file written.
+test('a profile export goes to the primary code folder unless the owner ticks others, and reports each file written', async (t) => {
+  const { server, web, api, profile, read, url } = await twoFolders(t);
 
   const first = await read();
-  assert.deepEqual(first.exportFolders.map((f) => [f.label, f.primary]), [['web', true], ['API', false]]);
+  assert.deepEqual(first.exportFolders.map((f) => [f.label, f.path, f.primary]), [['web', web, true], ['API', api, false]]);
 
   // Default: only the primary folder.
   const plain = await post(server, url, { mode: 'repo', includeAgentsSection: true, base: first.repoRevision });
@@ -67,4 +72,26 @@ test('a profile export goes to the primary code folder unless the owner ticks ot
   assert.equal(filesIn(web).length, 4);
   assert.equal(both.json.written.length, 8);
   assert.equal(JSON.parse(fs.readFileSync(path.join(api, '.playout', 'profile', 'current.json'), 'utf8')).digest, profile.digest);
+});
+
+test('a folder that fails after another was written still reports the folder already written', async (t) => {
+  const { server, web, api, read, url } = await twoFolders(t);
+  // The API folder's revisions path is a file, so its write fails after web is written.
+  fs.mkdirSync(path.join(api, '.playout', 'profile'), { recursive: true });
+  fs.writeFileSync(path.join(api, '.playout', 'profile', 'revisions'), 'in the way');
+  const [w, a] = (await read()).exportFolders;
+  const failed = await post(server, url, { mode: 'repo', includeAgentsSection: true, folders: [{ label: 'web', base: w.revision }, { label: 'API', base: a.revision }] });
+  assert.ok(failed.status >= 400, failed.text);
+  assert.ok(failed.json.error);
+  assert.deepEqual(failed.json.destinations.map((d) => d.label), ['web']);
+  assert.deepEqual([...failed.json.destinations[0].written].sort(), filesIn(web));
+});
+
+test('the project folder itself is refused as an export folder', async (t) => {
+  const { server, dir, read, url } = await twoFolders(t, [{ label: 'app', path: '.' }]);
+  const before = fs.readFileSync(path.join(dir, '.playout', 'profile', 'current.json'), 'utf8');
+  const refused = await post(server, url, { mode: 'repo', includeAgentsSection: true, base: (await read()).repoRevision });
+  assert.equal(refused.status, 409, refused.text);
+  assert.equal(refused.json.error, 'This code folder is the project folder; export into a separate folder.');
+  assert.equal(fs.readFileSync(path.join(dir, '.playout', 'profile', 'current.json'), 'utf8'), before, 'the project profile store is untouched');
 });

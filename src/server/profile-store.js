@@ -465,6 +465,10 @@ export function exportProfileToRepo(dir, repoDir, { rev = null, includeAgentsSec
   if (!repoDir || !fs.existsSync(repoDir)) {
     throw new HttpError(409, 'This project has no connected repository folder to export into.');
   }
+  // The project's own profile store lives at the same .playout/profile/ path: an export there would overwrite it.
+  if (fs.realpathSync(repoDir) === fs.realpathSync(dir)) {
+    throw new HttpError(409, 'This code folder is the project folder; export into a separate folder.');
+  }
   const { profile, markdown, catalogJson } = loaded;
   const pointer = {
     v: PROFILE_SCHEMA_VERSION,
