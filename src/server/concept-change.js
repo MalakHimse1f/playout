@@ -111,8 +111,9 @@ export function undoChange(projectDir, featureId, n) {
   if (!found) return null;
   const previous = path.join(found.folder, 'previous');
   if (!inside(found.folder, previous) || !fs.existsSync(path.join(previous, 'concept.json'))) return null;
-  fs.rmSync(path.join(found.folder, 'screens'), { recursive: true, force: true });
+  // A file the revision before did not have (a spec.md the change wrote first) goes too.
   for (const name of ['concept.json', 'spec.md', 'screens']) {
+    if (name !== 'concept.json') fs.rmSync(path.join(found.folder, name), { recursive: true, force: true });
     if (fs.existsSync(path.join(previous, name))) fs.cpSync(path.join(previous, name), path.join(found.folder, name), { recursive: true });
   }
   fs.rmSync(previous, { recursive: true, force: true });

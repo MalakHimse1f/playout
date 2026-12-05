@@ -32,7 +32,7 @@ const threads = new Map(); // "project/feature" → every question of this visit
 let panel = null;          // { key, about, el, paint, close, input }
 let shown = null;          // what the step on screen says is in front of the person
 let picked;                // the agent picked for the questions of this visit; undefined: the default
-let mode = 'change';       // on a concept: 'change' sends a change, 'ask' a question (PL-184)
+let mode = 'change';       // on a concept: 'change' sends a change, 'ask' a question (PL-184); only the owner changes
 
 const currentKey = () => {
   const { project, feature } = getState();
@@ -373,7 +373,7 @@ function open(about = onScreen(), anchor = null) {
 
   /** On a concept, Ask can change it or ask about it; the words, the button and the agent line follow the choice. */
   function paintMode() {
-    const concept = panel.about.kind === 'concept';
+    const concept = panel.about.kind === 'concept' && owner(); // a share-link visitor only asks
     const changing = concept && mode === 'change';
     modeHost.hidden = !concept;
     clear(modeHost, concept ? segmented('ak-mode', 'What to do', [{ id: 'change', name: 'Change it' }, { id: 'ask', name: 'Ask a question' }], mode, (id) => { mode = id; paintMode(); input.focus({ preventScroll: true }); }) : null);
@@ -419,7 +419,7 @@ function open(about = onScreen(), anchor = null) {
   }
 
   const busy = () => thread(key).some((e) => e.state === 'running' || e.state === 'sending');
-  function submit(text, as = panel.about.kind === 'concept' ? mode : 'ask') {
+  function submit(text, as = panel.about.kind === 'concept' && owner() ? mode : 'ask') {
     const question = (text ?? input.value).trim();
     if (!question) return input.focus();
     if (busy()) return toast('One question at a time. Wait for the answer, or stop it.', { quiet: true });

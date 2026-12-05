@@ -77,6 +77,16 @@ test('a change reworks one concept with the drawing prompt and checks, bumps its
   assert.equal(undoChange(dir, id, '1'), null, 'one Undo per change');
 });
 
+test('Undo after a change to a concept that had no spec.md removes the spec the change wrote', async (t) => {
+  const { ctx, dir, id, root } = await threeConcepts(t, { draw: bigger });
+  fs.rmSync(path.join(root, '1', 'spec.md'));
+  const result = await changeConcept(ctx, { ...planChange(dir, id, '1', 'bigger balance today', null), change: 'x' });
+  assert.equal(result.ok, true, result.error);
+  assert.ok(fs.existsSync(path.join(root, '1', 'spec.md')));
+  assert.deepEqual(undoChange(dir, id, '1'), { n: 1, revision: 1 });
+  assert.equal(fs.existsSync(path.join(root, '1', 'spec.md')), false);
+});
+
 test('a change whose reply fails the drawing checks writes nothing and says it did not apply', async (t) => {
   const broken = { screens: [{ id: 'ledger', html: '<p data-el="balance-today">$1,240</p><b data-el="new-thing">x</b>' }], spec: '## Ledger\n\n### balance-today\nx' };
   const { ctx, dir, id, files } = await threeConcepts(t, { draw: broken });

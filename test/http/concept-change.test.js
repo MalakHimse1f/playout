@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 import { conceptsHttpPackage } from '../../src/server/concepts.js';
+import { readRecord, saveRecord } from '../../src/server/store.js';
 import { call, finished, world } from './helpers.test.js';
 
 const post = (server, url, body = {}) => call(server, 'POST', url, { body });
@@ -20,13 +21,13 @@ async function threeConcepts(t, change) {
     concepts: { assumptions: [], concepts: [concept('Runway', 'Paycheck runway'), concept('Daybook', 'A daily money journal'), concept('What-if', 'Try a purchase before making it')] },
     draw: (opts) => (/^## change$/m.test(opts.prompt) ? change : drawn),
   };
-  const { server, p } = await world(t, { over: { repo: null, kit: null }, script, deps: { packages: [conceptsHttpPackage] } });
+  const { server, p, dir } = await world(t, { over: { repo: null, kit: null }, script, deps: { packages: [conceptsHttpPackage] } });
   const made = await post(server, `/api/projects/${p}/features`, { brief: 'A personal finance app', size: 'concept', concept: { depth: 'shallow', market: false, primary: 'iphone/portrait' } });
   const base = `/api/projects/${p}/features/${made.json.record.id}`;
   const job = await finished(server, (await post(server, `${base}/autopilot`)).json.job.id);
   assert.equal(job.state, 'done', job.error);
   const revisions = async () => (await call(server, 'GET', `${base}/concepts`)).json.concepts.map((c) => c.revision);
-  return { server, base, revisions };
+  return { server, base, revisions, dir, f: made.json.record.id };
 }
 
 test('Ask changes concept 1: the job marks balance-today, the screen and spec land, the others keep their revision, Undo restores', async (t) => {
@@ -60,4 +61,16 @@ test('a failed change leaves the concept as it was and says the change did not a
   assert.match((await call(server, 'GET', `${base}/concepts/2/screens/ledger`)).text, /font-size:16px/);
   assert.equal((await post(server, `${base}/concepts/9/change`, { change: 'x' })).status, 404);
   assert.equal((await post(server, `${base}/concepts/1/change`, {})).status, 400);
+});
+
+test('a handed-off slice refuses Undo the same way it refuses a change', async (t) => {
+  const { server, base, dir, f, revisions } = await threeConcepts(t, bigger);
+  assert.equal((await finished(server, (await post(server, `${base}/concepts/1/change`, { change: 'bigger balance today' })).json.job.id)).state, 'done');
+  saveRecord(dir, { ...readRecord(dir, f), handoff: { by: 'Lane', at: '2026-12-05T10:00:00Z', version: 'v1', accepted: null, snapshot: { v: 1 } } });
+  for (const what of ['change', 'undo']) {
+    const refused = await post(server, `${base}/concepts/1/${what}`, { change: 'x' });
+    assert.equal(refused.status, 409, what);
+    assert.match(refused.json.error, /handed off/);
+  }
+  assert.deepEqual(await revisions(), [2, 1, 1]);
 });

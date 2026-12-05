@@ -1706,9 +1706,10 @@ function createApp({ share, deps }) {
     },
 
     /** Undo the last change to concept n: its files go back to the revision before. */
-    undoConceptChange({ params }) {
-      const dir = projectDirOf(params.p);
-      const f = featureOf(dir, params.f);
+    undoConceptChange(request) {
+      const { params } = request;
+      const { dir, f, record } = about(request);
+      if (record.handoff) throw conflict('This slice is handed off, so its concepts are frozen.');
       if (runningOf({ project: params.p, feature: f }).length) throw conflict('Wait for the run on this feature to finish, then undo.');
       const undone = undoChange(dir, f, params.n);
       if (!undone) throw conflict('There is no change to undo on this concept.');
