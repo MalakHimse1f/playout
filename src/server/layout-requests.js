@@ -174,6 +174,7 @@ export function issueWords(issue, record) {
   const screens = (issue.screens ?? [issue.screen]).map((id) => layout.screens.find((s) => s.id === id)?.name ?? id);
   const where = `on ${screens.join(', ')}`;
   if (issue.kind === 'tap') return `${part} is smaller than the ${issue.tap ?? 44} ${issue.unit ?? 'pt'} a finger needs (${issue.detail.split(',')[0]}) ${where}. Give it a tap area of at least ${issue.tap ?? 44} × ${issue.tap ?? 44} ${issue.unit ?? 'pt'}.`;
+  if (issue.kind === 'reserved') return `${part} ${issue.detail} ${where} (${(issue.affected ?? [`${issue.target}/${issue.state}`]).join(', ')}). Move it clear of that spot.`;
   if (issue.kind === 'text') return `${part}: its text does not fit ${where} (${issue.detail}). Make it fit without shrinking the idea.`;
   return `${part} is cut off below the visible area ${where} (${issue.detail}). Make it reachable.`;
 }

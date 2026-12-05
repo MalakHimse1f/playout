@@ -564,7 +564,19 @@ const tabBar = (ctx, tabs, cls) => `<div class="wf-tabs ${cls}"><div class="wf-t
 
 const isSideDrawer = (sheet) => sheet?.edge === 'left' || sheet?.edge === 'right';
 
-function sheetBox(region, safe, sheet, { inset = false } = {}) {
+// A sheet's top bar (12 pt above it and its 56 pt row) stays clear of a camera or another region the device keeps
+// inside the safe area, like the iPhone Duo's inner camera: the sheet starts below it and keeps its bottom edge.
+const SHEET_HEAD = 68;
+function sheetBox(region, safe, sheet, opts) {
+  const g = sheetPlace(region, safe, sheet, opts);
+  if (isSideDrawer(sheet)) return g;
+  const inside = q => q.x < region.w - safe.r && q.x + q.w > safe.l && q.y + q.h > safe.t;
+  const top = arr(region.reserved).filter(q => inside(q) && q.x < g.x + g.w && q.x + q.w > g.x && q.y < g.y + SHEET_HEAD && q.y + q.h > g.y)
+    .reduce((y, q) => Math.max(y, q.y + q.h + 8), g.y);
+  return { ...g, y: top, h: g.h - (top - g.y) };
+}
+
+function sheetPlace(region, safe, sheet, { inset = false } = {}) {
   const { w, h } = region;
   const compactH = region.cls.v === 'compact';
   const medium = sheet.detent === 'medium';
@@ -885,10 +897,24 @@ export function composeOver(screen, under) {
   return out;
 }
 
+/**
+ * The viewport of one pose with the reserved regions a screen keeps clear of. A region there only while it is active,
+ * like the iPhone Duo's inner camera, counts only in a pose that draws its reserved regions (Vertical controls):
+ * elsewhere the system moves the interface aside when it appears. Regions that are always there always count.
+ */
+export function heldViewport(targetId, stateId, deviceKit) {
+  const viewport = deviceKit ? DV.viewportForKit(deviceKit, stateId) : DV.viewport(targetId, stateId);
+  const state = deviceKit ? DV.stateForKit(deviceKit, stateId) : DV.state(targetId, stateId);
+  if (state.guides) return viewport;
+  const passing = new Set(state.regions.flatMap(r => arr(r.reserved).filter(q => /\bonly while\b/i.test(str(q.note))).map(q => `${r.id}/${q.id}`)));
+  if (!passing.size) return viewport;
+  return { ...viewport, regions: viewport.regions.map(r => ({ ...r, reserved: arr(r.reserved).filter(q => !passing.has(`${r.id}/${q.id}`)) })) };
+}
+
 /** fill(region) for DV.render and DV.setState: the screen laid out in the regions of one state. */
 export function frameFill(targetId, stateId, screen, opts = {}) {
   const shown = composeOver(screen, obj(opts)?.under);
-  const viewport = opts.deviceKit ? DV.viewportForKit(opts.deviceKit, stateId) : DV.viewport(targetId, stateId);
+  const viewport = heldViewport(targetId, stateId, opts.deviceKit);
   const drawing = libraryDrawing(opts.library, viewport.regions);
   const ctx = context(shown, opts);
   ctx.libraryInline = drawing.inline;

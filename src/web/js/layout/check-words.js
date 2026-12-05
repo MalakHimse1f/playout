@@ -3,6 +3,7 @@
 
 import { DV } from '/kits/devices/devices.js';
 import { PLATFORM_TAP } from '/core/kit-checks.js';
+import { shortLabel } from './poses.js';
 
 const plural = (n, word) => `${n} ${n === 1 ? word : `${word}s`}`;
 const nameOf = (layout, id) => layout.parts.find((p) => p.id === id)?.name ?? 'Part';
@@ -29,7 +30,7 @@ export function checkedDevices(report, all = []) {
 export function howText(devices) {
   const sizes = devices.map((d) => `${d.tap} × ${d.tap} ${d.unit} ${onDevice(d)}`);
   const verb = devices.every((d) => clicked(d.target)) ? 'click' : devices.some((d) => clicked(d.target)) ? 'tap or click' : 'tap';
-  return `Playout draws every screen at its real size in Chrome and checks three things: anything you ${verb} is big enough to hit${sizes.length ? ` (${list(sizes)})` : ''}, text fits, and nothing is cut off. Controls whose size the platform sets, like switches and steppers, are left as they are.`;
+  return `Playout draws every screen at its real size in Chrome and checks four things: anything you ${verb} is big enough to hit${sizes.length ? ` (${list(sizes)})` : ''}, no control sits under a camera or another spot the device keeps, text fits, and nothing is cut off. Controls whose size the platform sets, like switches and steppers, are left as they are.`;
 }
 
 /** What was measured, by name: "Measured on Web browser (1366 px)." `name(key)` names one "target/state". */
@@ -57,6 +58,15 @@ export function issueText(layout, item) {
     const click = clicked(item.target);
     return { title: `${part} is too small to ${click ? 'click' : 'tap'}`,
       body: `It measures ${item.detail.split(',')[0].replace(/ tap target$/, '')}. ${click ? 'A pointer' : 'A finger'} needs ${size}. On ${where}.` };
+  }
+  if (item.kind === 'reserved') {
+    // The device and pose matter here: the same screen is clear in another pose.
+    const poses = (item.affected ?? [`${item.target}/${item.state}`]).map((key) => {
+      const [target, state] = key.split('/');
+      return `${DV.targets.find(({ id }) => id === target)?.name ?? target} ${shortLabel(target, state)}`;
+    });
+    const cutout = item.cutout ?? 'camera';
+    return { title: `${part} is under the ${cutout}`, body: `The device keeps this spot for its ${cutout}, so ${part} cannot be ${clicked(item.target) ? 'clicked' : 'tapped'} there. On ${where}, ${list(poses)}.` };
   }
   if (item.kind === 'text') return { title: `${part}: the text does not fit`, body: `${item.detail}. On ${where}.` };
   return { title: `${part} is cut off`, body: `${item.detail}. On ${where}.` };

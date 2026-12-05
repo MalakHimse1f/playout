@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { DV } from '../../kits/devices/devices.js';
 import { INTERACTIVE } from '../core/kit-checks.js';
 import { componentPaint } from '../core/layout-studio.js';
+import { heldViewport } from '../core/wire.js';
 import { targetStates } from '../core/record.js';
 import { deviceName } from '../core/targets.js';
 import { renderFlatScreen, wireForPose } from '../web/js/layout/poses.js';
@@ -16,14 +17,28 @@ export const PLATFORM_SIZED = ['seg', 'toggle', 'stepper'];
 
 // Serialized into the browser fixture. Sizes are unscaled platform units.
 function measure(fixtures, interactive, platformSized) {
-  const results = fixtures.map((meta, index) => {
+  const results = fixtures.map(({ cutouts, ...meta }, index) => {
     const frame = document.getElementById(`layout-${index}`);
     const issues = new Map();
-    const add = (kind, item, amount, detail) => {
+    const add = (kind, item, amount, detail, more) => {
       const part = item.closest('[data-part]')?.dataset.part ?? '';
       const key = `${kind}/${part}`;
-      if (amount > (issues.get(key)?.amount ?? 0)) issues.set(key, { ...meta, kind, part, amount, detail });
+      if (amount > (issues.get(key)?.amount ?? 0)) issues.set(key, { ...meta, kind, part, amount, detail, ...more });
     };
+    const isControl = (part) => interactive.includes(part.dataset.wfNode) || part.matches('.wf-nb, .wf-tab, .wf-sideitem, .wf-swipe, .wf-act');
+    // A control under a camera or another region the device keeps for itself, from the kit's numbers: Guides need not be on.
+    for (const cut of cutouts) {
+      const host = frame.querySelector(`.st-rg[data-r="${CSS.escape(cut.region)}"]`)?.getBoundingClientRect();
+      if (!host) continue;
+      const left = host.left + cut.x, top = host.top + cut.y;
+      for (const part of frame.querySelectorAll('[data-part]')) {
+        if ((meta.over && !part.closest(meta.over)) || !isControl(part) || getComputedStyle(part).visibility === 'hidden') continue;
+        const box = part.getBoundingClientRect();
+        const across = Math.min(box.right, left + cut.w) - Math.max(box.left, left);
+        const down = Math.min(box.bottom, top + cut.h) - Math.max(box.top, top);
+        if (across > 1 && down > 1) add('reserved', part, Math.round(Math.min(across, down)), `sits under the ${cut.id}`, { cutout: cut.id });
+      }
+    }
     for (const region of frame.querySelectorAll('.st-rg')) {
       const measured = region.getBoundingClientRect();
       if (!measured.width || !measured.height) continue;
@@ -33,7 +48,7 @@ function measure(fixtures, interactive, platformSized) {
         const type = part.dataset.wfNode;
         if (!onTop(part) || platformSized.includes(type)) continue;
         const children = type === 'seg' ? part.querySelectorAll('.wf-segi') : type === 'chips' ? part.querySelectorAll('.wf-chip') : [part];
-        const tap = interactive.includes(type) || part.matches('.wf-nb, .wf-tab, .wf-sideitem, .wf-swipe, .wf-act');
+        const tap = isControl(part);
         if (tap && getComputedStyle(part).visibility !== 'hidden') for (const child of children) {
           const { width, height } = child.getBoundingClientRect();
           const small = Math.floor(Math.min(width, height));
@@ -101,13 +116,15 @@ export async function measureLayouts(record, project, layouts) {
         // not the drawing, so it is left out and named, and the check never passes it.
         if (adapted) undrawn[variant].add(`${device.id}/${state}`);
         if (!wire || adapted) continue;
-        const { regions } = deviceKit ? DV.viewportForKit(deviceKit, state) : DV.viewport(device.id, state);
+        const { regions } = heldViewport(device.id, state, deviceKit);
         const unit = regions[0]?.unit ?? 'px';
-        const flat = renderFlatScreen(device.id, state, wire, { ...componentPaint(layout, device.id), deviceKit, library: screenLibrary(layout, entry, device.id) });
+        // Guides off: the check reads the reserved regions from the kit, never from what Guides draw.
+        const flat = renderFlatScreen(device.id, state, wire, { ...componentPaint(layout, device.id), deviceKit, library: screenLibrary(layout, entry, device.id), poseGuides: false });
         const id = `layout-${fixtures.length}`;
         drawings.push(`<div id="${id}" style="font-size:${DV.EM}px;position:relative">${flat.html}</div>`);
         fixtures.push({ variant, screen: entry.id, target: device.id, state, unit, tap: platformTap[unit] ?? 24, over: raw?.over ? (raw.alert ? '.wf-alert' : '.wf-sheet') : '',
-          phone: device.id === 'iphone' || (device.kind === 'fold' && state.startsWith('closed')) });
+          phone: device.id === 'iphone' || (device.kind === 'fold' && state.startsWith('closed')),
+          cutouts: regions.flatMap((r) => (r.reserved ?? []).map((cut) => ({ region: r.id, ...cut }))) });
         counts[variant].add(`${device.id}/${state}`);
         measured.set(device.id, { target: device.id, name: deviceName(device.id), unit, tap: platformTap[unit] ?? 24 });
       }
