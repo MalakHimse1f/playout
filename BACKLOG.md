@@ -102,3 +102,4 @@ Open work on the Playout web app.
 | [PL-209](work/PL-209/) | A concept change killed mid-swap leaves a mixed concept, and a stray .next/ can be committed | Bug | Open |
 | [PL-210](work/PL-210/) | Concept checks miss script-set page sizes and never check the prototype; errors show local paths | Bug | Open |
 | [PL-211](work/PL-211/) | Undo after a change and a Make it work rebuild drops the rebuild; big prototypes may not fit one reply | Bug | Open |
+| [PL-212](work/PL-212/) | The refactor board is too busy: make it simple to read at a glance | Enhancement | Open |
