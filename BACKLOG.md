@@ -15,9 +15,8 @@ Open work on the Playout web app.
 
 | ID | Title | Type | Status |
 | --- | --- | --- | --- |
-| [PL-001](work/PL-001/) | Facts retry can rerun discovery or leave stale exports | Bug | In progress |
 | [PL-003](work/PL-003/) | Settled product answers are missing from builder handoffs | Bug | In progress |
-| [PL-004](work/PL-004/) | Copy draft gives no feedback when clipboard access is blocked | Bug | Open |
+| [PL-004](work/PL-004/) | Copy draft gives no feedback when clipboard access is blocked | Bug | In progress |
 | [PL-005](work/PL-005/) | Standalone walkthrough can hide copy results and share controls | Bug | Open |
 | [PL-006](work/PL-006/) | Work orders can link to drawings that failed to export | Bug | Open |
 | [PL-007](work/PL-007/) | Web-only features can claim SwiftUI components by default | Bug | Open |
