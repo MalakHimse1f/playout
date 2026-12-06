@@ -21,7 +21,9 @@ const WATCHED = 'playout-activity-watched';     // jobs whose ending was watched
 const DISMISSED = 'playout-activity-dismissed'; // ended jobs put away from the panel in this browser
 const KEEP = 40;
 const DONE_MS = 7000; // a run done on the feature you are on says so this long, then the control goes quiet
-const painters = new Set(); // the controls on the page: told when the panel was looked at
+const painters = new Set(); // the controls on the page: told when the panel was looked at, opened or closed
+const PANEL_ID = 'act-panel';
+let panel = null; // the open panel ({ el, close }), whichever control or link opened it
 
 /** When the panel was last opened in this browser. The first time, now: what ended before is not news. */
 let seenHere = null; // when the browser keeps nothing
@@ -135,7 +137,10 @@ export function activityButton(cleanups) {
   const time = h('span.act-bc', { hidden: true });
   const count = h('b.act-n', { hidden: true });
   const dot = h('i.act-dot', { hidden: true });
-  const btn = h('button.btn.sm.quiet.act-btn', { type: 'button', attrs: { 'aria-haspopup': 'dialog' }, onclick: () => openActivity(btn) }, sign, title, time, count, dot);
+  const btn = h('button.btn.sm.quiet.act-btn', {
+    type: 'button', attrs: { 'aria-haspopup': 'dialog', 'aria-expanded': 'false' },
+    onclick: () => (panel ? panel.close() : openActivity(btn)),
+  }, sign, title, time, count, dot);
   let spinning = null;
   let asked = false;
   let timer = null;
@@ -165,6 +170,10 @@ export function activityButton(cleanups) {
   };
   const paint = () => {
     const { me, activity, job, project, feature } = getState();
+    // Whether the panel (a sheet on a phone) is open, for a screen reader, however it was opened (PL-238).
+    btn.setAttribute('aria-expanded', String(Boolean(panel)));
+    if (panel) btn.setAttribute('aria-controls', PANEL_ID);
+    else btn.removeAttribute('aria-controls');
     btn.hidden = !inside(me);
     if (btn.hidden) return;
     if (activity === undefined && !asked) { asked = true; actions.loadActivity(); }
@@ -288,9 +297,19 @@ function rowView(close) {
   return { el, update, tick };
 }
 
-/** Opens the panel under the control. It follows the jobs while it is open, and stays open as the page resizes. */
+/** The controls say whether the panel is open. */
+function setPanel(next) {
+  panel = next;
+  painters.forEach((paint) => paint());
+}
+
+/**
+ * Opens the panel under the control. It follows the jobs while it is open, and stays open as the page resizes.
+ * Opened from anywhere (a link elsewhere too), every activity control on the page reports it expanded until it closes.
+ */
 export function openActivity(anchor) {
-  const pop = popover(anchor, (close) => {
+  let pop = null;
+  pop = popover(anchor, (close) => {
     const views = new Map(); // job id → rowView
     const working = h('div.act-h', 'Working');
     const ended = h('div.act-h', 'Recently');
@@ -329,7 +348,14 @@ export function openActivity(anchor) {
     const timer = setInterval(tick, 1000);
     const stopFollowing = () => { unsubscribe(); unwatched(); painters.delete(repaint); clearInterval(timer); };
     return box;
-  }, { cls: 'act-pop', minWidth: 'min(340px, calc(100vw - 16px))', follow: true });
-  pop?.el.setAttribute('aria-label', 'Agent activity');
+  }, { cls: 'act-pop', minWidth: 'min(340px, calc(100vw - 16px))', follow: true, onClose: () => {
+    pop?.el.removeAttribute('id'); // a panel fading out leaves the id to the next one
+    if (panel && panel === pop) setPanel(null);
+  } });
+  if (pop) {
+    pop.el.id = PANEL_ID;
+    pop.el.setAttribute('aria-label', 'Agent activity');
+    setPanel(pop);
+  }
   return pop;
 }

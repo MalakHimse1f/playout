@@ -220,6 +220,7 @@ export function closePopover() {
   openPop = null;
   if (!pop) return;
   pop.cleanup();
+  pop.onClose?.();
   pop.el.classList.add('out');
   setTimeout(() => pop.el.remove(), 200);
 }
@@ -228,9 +229,9 @@ export function closePopover() {
  * Opens a popover under `anchor`. `content` is a node or a function (close) => node.
  * Closes on Escape, on a click outside, and when another opens. Returns { el, close }.
  * It closes when the window resizes too, unless `follow`: then it moves with its anchor, and stays open while a
- * phone's address bar comes and goes (PL-229).
+ * phone's address bar comes and goes (PL-229). `onClose` is called however it closes (PL-238).
  */
-export function popover(anchor, content, { align = 'end', cls = '', minWidth, follow = false } = {}) {
+export function popover(anchor, content, { align = 'end', cls = '', minWidth, follow = false, onClose } = {}) {
   if (openPop?.anchor === anchor) { closePopover(); return null; }
   closePopover();
   const el = h(`div.pop${cls ? `.${cls}` : ''}`, { attrs: { role: 'dialog' } });
@@ -257,7 +258,7 @@ export function popover(anchor, content, { align = 'end', cls = '', minWidth, fo
   setTimeout(() => document.addEventListener('pointerdown', outside, true));
   document.addEventListener('keydown', esc, true);
   window.addEventListener('resize', resize);
-  openPop = { el, anchor, cleanup: () => { document.removeEventListener('pointerdown', outside, true); document.removeEventListener('keydown', esc, true); window.removeEventListener('resize', resize); } };
+  openPop = { el, anchor, onClose, cleanup: () => { document.removeEventListener('pointerdown', outside, true); document.removeEventListener('keydown', esc, true); window.removeEventListener('resize', resize); } };
   el.querySelector('input, button:not([disabled]), [tabindex]')?.focus({ preventScroll: true });
   return { el, close };
 }
