@@ -42,7 +42,8 @@ export const KINDS = {
   autopilot: (job) => ({ label: 'Drawing concepts', open: concepts(job) }),
   'concept-app': (job) => ({ label: `Building concept ${concept(job)}${job.request?.name ? `: ${job.request.name}` : ''}`, open: concepts(job) }),
   change: (job) => ({ label: `Changing concept ${concept(job)}`, open: concepts(job) }),
-  backlog: (job) => ({ label: `Making a backlog from concept ${concept(job)}`, open: concepts(job) }),
+  // PL-528: every route's proposal is shown on the Backlog step; a feature's comes from its spec, a concept's from one concept.
+  backlog: (job) => ({ label: concept(job) ? `Making a backlog from concept ${concept(job)}` : 'Proposing backlog items from the spec', open: featurePage(job, 'backlog') }),
   refactor: (job) => ({ label: 'Researching the refactor', open: featurePage(job, 'refactor') }),
   run: (job) => {
     const [step, words] = RUN_STAGES[job.stage] ?? ['', 'Working on the feature'];

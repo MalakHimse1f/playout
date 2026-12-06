@@ -26,11 +26,18 @@ const fromSpec = (s) => ({ id: s.id, name: one(s.title), given: [one(s.givenClau
 /** The spec revision a proposal is made from: the record's spec version, short. */
 export const specRevision = (record, project) => String(specVersion(record, project) ?? '').slice(0, 7);
 
+/** The spec's scenarios as an item keeps them: the slice being built (`now`) and what waits for the next (`later`). */
+export function specScenarios(record, project = {}) {
+  const c = contextOf(record, project);
+  return { now: [...c.scenarios, ...c.byConvention].map(fromSpec), later: c.slice2.map(fromSpec) };
+}
+
 /**
- * The items a feature's spec proposes (Feature, Improvement or Fix on either path, an accepted refactor): one per
- * slice, as Scope cut them. The slice being built now is the first item, with the screens Layout drew; what waits for
- * the next slice is the second, waiting on the first. One scenario (the One scenario route) is one item. Each item's
- * scenarios are the spec's own, word for word, so its work orders (one per scenario) come from the item.
+ * The items a feature's spec proposes with no agent (Feature, Improvement or Fix on either path, an accepted refactor):
+ * one per slice, as Scope cut them. The slice being built now is the first item, with the screens Layout drew; what
+ * waits for the next slice is the second, waiting on the first. One scenario (the One scenario route) is one item. Each
+ * item's scenarios are the spec's own, word for word, so its work orders (one per scenario) come from the item. The
+ * Backlog step has an agent split the slice being built (src/server/backlog-items.js); these are its fallback.
  */
 export function specItems(record, project = {}) {
   const c = contextOf(record, project);

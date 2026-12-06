@@ -24,7 +24,7 @@ const items = [
 ];
 const view = (dropped = []) => ({
   route: 'feature', ready: true, why: null, revision: '801d892', category: 'New features',
-  proposal: { job: 'j1', n: null, route: 'feature', revision: '801d892', result: { items, screens: [{ id: 'today', title: 'Today' }] }, dropped, stale: false },
+  proposal: { job: 'j1', n: null, route: 'feature', revision: '801d892', result: { items, screens: [{ id: 'today', title: 'Today' }], note: 'The agent did not split the slice, so these are one item per slice from Scope.' }, dropped, stale: false },
   problems: [[], []], written: [], folder: { path: '/work/habits', linked: true, exists: true, empty: false },
 });
 
@@ -60,9 +60,12 @@ test('a proposal lists each item with its scope; Drop folds one and the count fo
           cards: [...center.querySelectorAll('.bl-it:not(.gone)')].map((c) => ({ title: c.querySelector('.bl-it-t').textContent, scope: [...c.querySelectorAll('dt')].map((d) => [d.textContent, d.nextElementSibling.textContent]) })),
           gone: [...center.querySelectorAll('.bl-it.gone')].map((c) => c.textContent),
           foot: center.querySelector('.bl-it-foot')?.textContent ?? null,
+          note: center.querySelector('.bl-warn[role=status]')?.textContent ?? null,
+          focus: document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.tagName,
         });
         await list.load();
         const before = read();
+        [...center.querySelectorAll('.bl-it')][1].querySelectorAll('button')[1].focus();
         [...center.querySelectorAll('.bl-it')][1].querySelectorAll('button')[1].click();
         await tick();
         const after = read();
@@ -90,6 +93,9 @@ test('a proposal lists each item with its scope; Drop folds one and the count fo
 
   assert.deepEqual(after.cards.map((c) => c.title), ['See this week on Today']);
   assert.deepEqual(after.gone, ['Dropped: Look back over a monthUndo'], 'a dropped item folds to one line with Undo');
+  assert.equal(after.focus, 'Undo dropping Look back over a month', 'the keyboard focus goes to Undo, not to the page');
+  assert.equal(undone.focus, 'Drop Look back over a month', 'and back to Drop after Undo');
+  assert.match(before.note, /one item per slice/, 'a proposal no agent split says so');
   assert.match(after.foot, /Write 1 item$/);
   assert.equal(undone.cards.length, 2, 'Undo brings it back');
 

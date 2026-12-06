@@ -39,7 +39,7 @@ import { readRefactorRun } from './refactor-run.js';
 import { backlogFolderView, needsFolder, openBacklogFolder } from './backlog-folder.js';
 import { linkedBacklogs } from './repository.js';
 import { keepProposal, keptProposal, markProposalWritten, proposeBacklog, writeBacklog } from './concept-backlog.js';
-import { backlogItemsView, discardProposal, editProposal, proposeFromSpec, writeProposal } from './backlog-items.js';
+import { backlogItemsView, discardProposal, editProposal, proposeFeatureItems, specRoute, writeProposal } from './backlog-items.js';
 import { itemCategory } from '../core/backlog-items.js';
 import { changeConcept, planChange, recoverConcepts, undoChange } from './concept-change.js';
 import { stepName } from './concept-swap.js';
@@ -1857,14 +1857,18 @@ function createApp({ share, deps }) {
     backlogItems(request) {
       const { dir, f, project, record } = about(request);
       const view = backlogItemsView(dir, f, record, project);
-      // Only the owner is told where on this machine the backlog goes.
-      if (request.person?.role !== 'owner' && view.folder) view.folder = { ...view.folder, path: path.basename(view.folder.path) };
+      // Only the owner is told where on this machine the backlog goes, and what an agent run that failed said.
+      if (request.person?.role !== 'owner') {
+        if (view.folder) view.folder = { ...view.folder, path: path.basename(view.folder.path) };
+        if (view.proposal?.result?.why) view.proposal = { ...view.proposal, result: { ...view.proposal.result, why: undefined } };
+      }
       return view;
     },
 
     /**
-     * Proposes the feature's items (PL-528): from its spec at once, or for a concept (`n`) by one agent run, as Make a
-     * backlog did. Nothing is written to the backlog.
+     * Proposes the feature's items (PL-528) by one agent run, as Make a backlog does for a concept (`n`): a feature's
+     * slice is split from its spec, scenarios and wireframes, or one item per slice when no agent can. Nothing is
+     * written to the backlog; the proposal is kept beside the job.
      */
     proposeBacklogItems(request) {
       const { dir, f, project, record } = about(request);
@@ -1872,8 +1876,12 @@ function createApp({ share, deps }) {
         request.params.n = String(request.body?.n ?? '');
         return handlers.conceptBacklog(request);
       }
-      const job = proposeFromSpec(dir, f, record, project, request.person?.name);
-      return { proposal: job };
+      const route = specRoute(dir, f, record, project);
+      return featureJob(request, 'backlog', 'backlog', async (ctx) => {
+        const out = await proposeFeatureItems(ctx);
+        if (out.ok) keepProposal(dir, f, ctx.jobId, { by: request.person?.name, result: out.result, route, revision: out.result.revision });
+        return out;
+      }, { stage: 'backlog' });
     },
 
     /** Edits, drops or brings back one proposed item (PL-528). Nothing is written to the backlog. */

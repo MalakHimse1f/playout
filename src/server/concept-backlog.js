@@ -28,12 +28,13 @@ import { backlogFolder, revisionOf, writeRevised } from './repository.js';
 import { askForShape, emit, recordRun, routeFor, summary, useCore } from './stage.js';
 import { StoreError, localFeatureDir, readJson, readProject, readRecord, readText, saveRecord, slugify, withProjectLock, writeFileAtomic, writeJson, writeTarget } from './store.js';
 
-const MAX_SCENARIOS = 6;
+export const MAX_SCENARIOS = 6;
 const fail = (status, message) => { throw new StoreError(status, message); };
 const plain = (text) => String(text ?? '').replace(/\u2014/g, '-').replace(/\r\n?/g, '\n').trim();
 const oneLine = (text) => plain(text).replace(/\s+/g, ' ');
-// Agent prose inside item.md: a heading or a code fence of its own would add a section or break a scenario block.
-const prose = (text) => plain(text).replace(/`{3,}|~{3,}/g, '').replace(/^[ \t]*#{1,6}[ \t]+/gm, '');
+// Agent prose inside item.md: a heading or a code fence of its own would add a section or break a scenario block. A
+// line of only = or - under text makes that text a heading too (setext), so such a line is dropped.
+const prose = (text) => plain(text).replace(/`{3,}|~{3,}/g, '').replace(/^[ \t]*#{1,6}[ \t]+/gm, '').replace(/^[ \t]*(?:=+|-+)[ \t]*$/gm, '');
 // A step or name inside a gherkin fence: one line, no backticks.
 const step = (text) => oneLine(text).replace(/`+/g, "'");
 const esc = (text) => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');

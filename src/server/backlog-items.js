@@ -2,28 +2,32 @@
 // are proposed, shown, edited or dropped, and written once on confirm, with the machinery Make a backlog had
 // (src/server/concept-backlog.js: the proposal kept beside its job, the written mark, the format check before any
 // write, the next free IDs). What each route brings:
-//   feature, single   its spec, slices and Layout wireframes (src/core/backlog-items.js specItems), no agent run
+//   feature, single   one agent run, the concept's slicing, over its spec, scenarios, Layout wireframes and work
+//                     orders (proposeFeatureItems); each item names the spec scenarios it builds, so its work orders
+//                     are theirs. With no agent, or a run that fails, one item per slice (specItems), and it says so.
 //   concept           one agent run over a concept's spec and screens (proposeBacklog), started from the step
 //   refactor          as a feature, once the refactor is accepted (PL-199 adds Accept refactor; `refactorAccepted`)
 // Nothing is written to BACKLOG.md or work/ before the person confirms. Playout runs no project command here.
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { itemCategory, itemProblems, specItems, specRevision, waitCircle, editItem } from '../core/backlog-items.js';
+import { itemCategory, itemProblems, specItems, specRevision, specScenarios, waitCircle, editItem } from '../core/backlog-items.js';
 import { conceptOf } from '../core/concept.js';
-import { parseBacklog } from '../core/backlog.js';
+import { forbiddenHeadingWords, parseBacklog } from '../core/backlog.js';
 import * as R from '../core/record.js';
+import { renderSpec } from '../core/render.js';
 import { renderFrame, frameSize } from '../core/wire.js';
 import { DV } from '../../kits/devices/devices.js';
 import { conceptFolder } from './concept-change.js';
-import { changeProposal, conceptSource, keepProposal, keptProposal, latestProposal, markProposalWritten, targetRules, writeBacklog } from './concept-backlog.js';
+import { MAX_SCENARIOS, changeProposal, conceptSource, fromAgent, keptProposal, latestProposal, markProposalWritten, targetRules, writeBacklog } from './concept-backlog.js';
 import { backlogFolderView } from './backlog-folder.js';
+import { block, guide, steering } from './prompt.js';
 import { readRefactorRun } from './refactor-run.js';
 import { drawing } from './review.js';
 import { backlogFolder } from './repository.js';
 import { wireInput } from './sheets.js';
+import { askForShape, emit, recordRun, routeFor, summary, useCore } from './stage.js';
 import { StoreError, featureDir, readText } from './store.js';
 
 const fail = (status, message) => { throw new StoreError(status, message); };
@@ -97,7 +101,8 @@ function featureSource(projectDir, featureId, record, project, revision) {
     name: record.title,
     screens,
     specPath,
-    docsFiles: () => [['spec.md', readText(specPath) ?? '']],
+    // out/spec.md is rebuilt from the record; before it is, the copy is rendered from the record, never left empty.
+    docsFiles: () => [['spec.md', readText(specPath)?.trim() ? readText(specPath) : renderSpec(record, project.settings)]],
     from: (specFile) => `From the feature ${String(record.title).replace(/\s+/g, ' ').trim()}, spec \`${specFile}\` at revision ${revision}.`,
     wireframe: (id, item) => layoutWireframe(id, item, drawn, titleOf),
   };
@@ -141,22 +146,118 @@ export function backlogItemsView(projectDir, featureId, record, project) {
   };
 }
 
-const newJob = () => crypto.randomBytes(8).toString('hex');
-
 /**
- * Proposes a feature's items from its spec (feature, single, refactor routes): kept as a proposal at once, no agent.
- * A concept's go through its agent run instead (the caller starts it). Returns the kept proposal.
+ * The route of a feature that proposes from its spec (feature, single, refactor), refused when it cannot yet. A
+ * concept's items come from its agent run over one concept instead (the caller starts it).
  */
-export function proposeFromSpec(projectDir, featureId, record, project, by) {
+export function specRoute(projectDir, featureId, record, project) {
   const route = backlogRoute(projectDir, featureId, record, project);
   if (route.route === 'concept') fail(400, 'Name the concept to propose items from as "n".');
   if (!route.ready) fail(409, route.why);
-  const items = specItems(record, project.settings);
-  if (!items.length) fail(409, 'The spec has no scenario to make an item from.');
-  const job = newJob();
-  const screens = (R.shippedLayout(record, project.settings)?.screens ?? []).map((s) => ({ id: s.id, title: String(s.name ?? s.id) }));
-  keepProposal(projectDir, featureId, job, { by, result: { name: record.title, items, screens }, route: route.route, revision: specRevision(record, project.settings) });
-  return job;
+  if (!specItems(record, project.settings).length) fail(409, 'The spec has no scenario to make an item from.');
+  return route.route;
+}
+
+// ---------- a feature's slice, split by the agent run a concept's spec gets (PL-528) ----------
+
+/** What the agent replies: a concept's item shape, its scenarios named by the spec's own ids, not written anew. */
+export const ITEMS_SHAPE = {
+  items: [{
+    title: 'string', scenarios: ['string'], 'screens?': ['string'], behavior: 'string', ui: 'string',
+    'size?': 'string', 'waits_on?': ['string'], 'assumptions?': ['string'], 'not_in?': ['string'],
+  }],
+};
+
+const oneLine = (text) => String(text ?? '').replace(/\s+/g, ' ').trim();
+
+/**
+ * What a slicing gets wrong (stages/items.md): a title the backlog would refuse, a scenario id not of the slice, one
+ * in two items or in none, more than six in an item, an unknown screen, a wait on an item that does not come before.
+ */
+export function slicingProblems(value, scenarioIds, screenIds, rules = { forbiddenHeadings: [] }) {
+  const problems = [];
+  const report = (p, msg) => problems.push({ path: p, msg });
+  if (!value.items.length) report('items', 'propose at least one item');
+  const owner = new Map();
+  value.items.forEach((item, i) => {
+    const at = `items[${i}]`;
+    const title = oneLine(item.title);
+    if (!title || /\|/.test(item.title) || title.length > 100) report(`${at}.title`, 'a title of up to 100 characters with no "|"');
+    const banned = forbiddenHeadingWords(`# ${title}`, rules);
+    if (banned.length) report(`${at}.title`, `this backlog allows no heading with ${banned.join(' or ')}; retitle "${title}" without ${banned.length > 1 ? 'them' : 'it'}`);
+    if (!item.scenarios.length) report(`${at}.scenarios`, 'name at least one scenario id it builds');
+    if (new Set(item.scenarios).size > MAX_SCENARIOS) report(`${at}.scenarios`, `at most ${MAX_SCENARIOS} scenarios per item; split "${title}" into smaller slices`);
+    for (const id of new Set(item.scenarios)) {
+      if (!scenarioIds.includes(id)) report(`${at}.scenarios`, `"${id}" is not a scenario id of this slice; use ${scenarioIds.join(', ')}`);
+      else if (owner.has(id)) report(`${at}.scenarios`, `"${id}" is in two items (${owner.get(id) + 1} and ${i + 1}); keep it in one`);
+      else owner.set(id, i);
+    }
+    for (const id of item.screens ?? []) if (!screenIds.includes(id)) report(`${at}.screens`, `"${id}" is not a drawn screen; use ${screenIds.join(', ') || 'none'}`);
+    for (const wait of item.waits_on ?? []) {
+      const before = value.items.findIndex((x) => oneLine(x.title) === oneLine(wait));
+      if (before < 0 || before >= i) report(`${at}.waits_on`, `"${oneLine(wait)}" is not the title of an item before this one`);
+    }
+  });
+  const missed = scenarioIds.filter((id) => !owner.has(id));
+  if (missed.length && value.items.length) report('items', `every scenario is in an item; ${missed.map((id) => `"${id}"`).join(', ')} is in no item`);
+  return problems;
+}
+
+/**
+ * Proposes a feature's items as one job (feature, single, refactor routes): { ok, result: { name, items, screens,
+ * revision, note?, why? } }. An agent splits the slice being built as it splits a concept, each item naming the spec
+ * scenarios it builds; what waits for the next slice stays one item, waiting on them all. One scenario is one item.
+ * With no agent set up, or a run that does not give a slicing that passes its checks, the items are one per slice
+ * (specItems) and `note` says so; `why` (for the owner) is what went wrong. Writes nothing but the run's record entry.
+ */
+export async function proposeFeatureItems(ctx) {
+  const { record } = ctx;
+  const settings = ctx.project.settings;
+  const base = specItems(record, settings);
+  if (!base.length) return { ok: false, error: 'The spec has no scenario to make an item from.' };
+  const layout = R.shippedLayout(record, settings);
+  const screens = (layout?.screens ?? []).map((s) => ({ id: s.id, title: String(s.name ?? s.id) }));
+  const done = (items, note, why) => ({ ok: true, result: { name: record.title, items, screens, revision: specRevision(record, settings), ...(note ? { note } : {}), ...(why ? { why: why.slice(0, 300) } : {}) } });
+  const fallback = (said, why) => done(base, `${said}, so these are one item per slice from Scope. Propose again to have the slice split.`, why);
+  const { now, later } = specScenarios(record, settings);
+  if (now.length <= 1) return done(base);
+  let route;
+  try { route = routeFor(ctx, 'plan'); } catch (error) { return fallback('No agent is set up for this project', error.message); }
+
+  const started = Date.now();
+  const core = await useCore(ctx);
+  const rules = targetRules(ctx.projectDir);
+  let spec = '';
+  try { spec = renderSpec(record, settings); } catch { /* a team template that is missing: the scenarios still say it */ }
+  const orders = (record.stage?.plan?.orders ?? []).map((o) => ({ id: o.id, title: o.title, ...(o.scenario ? { scenario: o.scenario } : {}), waits: o.waits ?? [] }));
+  emit(ctx, 'stage-start', 'backlog', `${route.provider} ${route.model ?? ''} ${route.effort ?? ''}`.trim());
+  ctx.onEvent?.({ type: 'status', stage: 'backlog', text: `Slicing ${record.title} into backlog items` });
+  const ask = await askForShape(ctx, {
+    label: 'backlog items', route, system: `${steering()}\n\n${guide('stages/items.md')}`, shape: ITEMS_SHAPE,
+    check: (value) => slicingProblems(value, now.map((s) => s.id), screens.map((s) => s.id), rules),
+    prompt: [
+      block('Brief', record.brief?.text ?? record.title),
+      block('Feature', { title: record.title }),
+      block('scenarios', now),
+      ...(layout?.screens ?? []).map((s) => block(`screen ${s.id}`, { title: s.name ?? s.id, scenarios: s.scenarios ?? [], screen: s.states?.find((p) => p.screen)?.screen ?? null })),
+      block('spec', spec || '(not rendered)'),
+      ...(orders.length ? [block('work orders', orders)] : []),
+      ...(base[0].assumptions?.length && now.length ? [block('assumed', base[0].assumptions)] : []),
+      ...(later.length ? [block('next slice', later.map((s) => s.name))] : []),
+      ...(rules.forbiddenHeadings.length ? [block('backlog rules', `Each title becomes a heading. This backlog allows no heading with these words: ${rules.forbiddenHeadings.join(', ')}.`)] : []),
+      block('output shape', core.describe(ITEMS_SHAPE)),
+    ].filter(Boolean).join('\n\n'),
+  });
+  const stopped = Boolean(ctx.signal?.aborted);
+  const error = stopped || ask.ok ? null : ask.errors.at(-1) ?? 'no reply';
+  const entry = recordRun(ctx, { stage: 'backlog', started, asks: [ask], ok: ask.ok && !stopped, errors: error ? [`The slice was not split: ${error}.`] : [] });
+  emit(ctx, 'stage-end', 'backlog', summary(entry));
+  if (stopped) return { ok: false, error: 'Stopped. Nothing was proposed or written.' };
+  if (!ask.ok) return fallback('The agent did not split the slice', error);
+  const byId = new Map(now.map((s) => [s.id, s]));
+  const items = fromAgent(ask.value.items.map((x) => ({ ...x, screens: x.screens ?? [], elements: [], scenarios: [...new Set(x.scenarios)].map((id) => byId.get(id)) })));
+  // What waits for the next slice waits until this one ships: on every item of it.
+  return done(later.length ? [...items, { ...base.at(-1), waits: items.map((_, i) => i) }] : items);
 }
 
 /** Edits, drops or brings back one item of an unwritten proposal: `{ job, i, item?, drop? }`. */

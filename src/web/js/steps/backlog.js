@@ -96,7 +96,15 @@ export default {
     };
 
     const files = featureFiles(p, f, paint);
-    const items = itemList({ projectId: p, featureId: f, frame, onChange: paint });
+    // After Write the written list is read from its top: scrolled up, its heading holding the focus Write had.
+    const onWritten = () => {
+      for (let el = inner; el; el = el.parentElement) if (el.scrollTop) el.scrollTop = 0;
+      const heading = inner.querySelector('h1, h2');
+      if (!heading) return;
+      if (!heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
+      heading.focus({ preventScroll: true });
+    };
+    const items = itemList({ projectId: p, featureId: f, frame, onChange: paint, onWritten });
     // Under the order list, while its orders belong to no backlog item yet: one way to propose them (PL-528).
     const itemsNote = h('p.bl-warn.bl-it-note', { hidden: true });
     const live = liveJobs({

@@ -19,17 +19,17 @@ const MAX_PATH = 40; // what fits the line in monospace, so the folder's own nam
 /** A long path shortened in the middle, its start and its last folders kept. */
 const middle = (text, max = MAX_PATH) => (text.length <= max ? text : `${text.slice(0, Math.ceil(max * 0.35))}…${text.slice(text.length - Math.floor(max * 0.65) + 1)}`);
 const ROUTE_WORDS = {
-  feature: ['Feature', 'One item per slice from Scope, with its scenarios from the spec and the screens Layout drew.'],
+  feature: ['Feature', 'An agent splits the slice\'s scenarios into items a person can use one at a time, with the screens Layout drew. What waits for the next slice is one item.'],
   single: ['One scenario', 'One item: the scenario this change decided, with the screens Layout drew.'],
   concept: ['Concept', 'An agent slices the concept\'s spec and screens into items a person can use one at a time.'],
-  refactor: ['Refactor UI/UX', 'The accepted refactor\'s spec and refactored screens, one item per slice.'],
+  refactor: ['Refactor UI/UX', 'An agent splits the accepted refactor\'s scenarios into items, with its refactored screens.'],
 };
 
 /**
  * The item list of one feature. `onChange()` repaints the step; `frame` goes to other steps. Returns { load, data,
  * wants(hasPlan), center(), pane(), proposeIfDue(), written() }.
  */
-export function itemList({ projectId, featureId, frame, onChange }) {
+export function itemList({ projectId, featureId, frame, onChange, onWritten }) {
   const base = `/api/projects/${enc(projectId)}/features/${enc(featureId)}/backlog-items`;
   let data = null;
   let error = null;
@@ -39,6 +39,8 @@ export function itemList({ projectId, featureId, frame, onChange }) {
   let proposedOnce = false;
   let where = null;        // the Saved to line, made once per proposal
   const owner = () => getState().me?.owner !== false;
+  /** Keyboard focus to what the last action leaves in its place, once the list is drawn again. */
+  const focusSoon = (selector) => setTimeout(() => document.querySelector(selector)?.focus());
 
   async function load() {
     try {
@@ -54,10 +56,18 @@ export function itemList({ projectId, featureId, frame, onChange }) {
   const items = () => proposal()?.result.items ?? [];
   const dropped = () => new Set(proposal()?.dropped ?? []);
 
-  /** A feature proposes from its spec at once when the step opens ready with nothing proposed, cancelled or written. */
+  /**
+   * A feature proposes from its spec when the step opens ready with nothing proposed, cancelled or written. A proposal
+   * run already going (the page was opened again while it ran) is followed instead of started twice.
+   */
   function proposeIfDue() {
     if (!data || proposedOnce || !owner() || data.route === 'concept' || !data.ready || data.proposal || data.cancelled || data.written.length) return;
     proposedOnce = true;
+    const job = getState().job;
+    if (job?.state === 'running' && job.stage === 'backlog') {
+      follow(job, 'the spec').catch((e) => toast(e.message, { ms: 8000 })).finally(load);
+      return;
+    }
     propose();
   }
 
@@ -67,7 +77,7 @@ export function itemList({ projectId, featureId, frame, onChange }) {
     onChange();
     try {
       const reply = await request('POST', base, n ? { n } : {});
-      if (reply.job) await follow(reply.job, data?.concepts?.find((c) => c.n === n)?.name ?? 'the concept');
+      if (reply.job) await follow(reply.job, n ? data?.concepts?.find((c) => c.n === n)?.name ?? 'the concept' : 'the spec');
     } catch (e) {
       toast(e.message, { ms: 8000 });
     } finally {
@@ -78,7 +88,7 @@ export function itemList({ projectId, featureId, frame, onChange }) {
     }
   }
 
-  /** Follows a concept's proposal run until it ends. */
+  /** Follows a proposal run until it ends. */
   async function follow(job, name) {
     running = { job: job.id, name, started: Date.now() };
     onChange();
@@ -114,15 +124,18 @@ export function itemList({ projectId, featureId, frame, onChange }) {
       editing = null;
       where = null;
       proposedOnce = true; // Cancel leaves the step without a proposal; Propose again makes a fresh one
+      toast('The proposal is discarded. Nothing was written.', { quiet: true });
     } catch (e) {
       toast(e.message, { quiet: true });
     }
     onChange();
+    focusSoon('.bl-it-empty .btn, .bl-page-h h1');
   }
 
   async function write() {
     const job = proposal()?.job;
     if (!job || busy) return;
+    let done = false;
     busy = true;
     onChange();
     try {
@@ -136,6 +149,7 @@ export function itemList({ projectId, featureId, frame, onChange }) {
       });
       // The record now keeps the written items: the feature is read again.
       await actions.refreshFeature();
+      done = true;
     } catch (e) {
       if (e.status === 409 && e.body?.reason === 'not-empty') where?.ask(e.body.folder);
       else toast(e.message, { ms: 8000 });
@@ -143,6 +157,8 @@ export function itemList({ projectId, featureId, frame, onChange }) {
       busy = false;
       await load();
     }
+    // The written list starts at its top, where its heading takes the focus the Write button had.
+    if (done) setTimeout(() => onWritten?.());
   }
 
   // ---------- the center: one list ----------
@@ -154,7 +170,7 @@ export function itemList({ projectId, featureId, frame, onChange }) {
     if (dropped().has(i)) {
       return h('div.bl-it.gone', { data: { i: String(i) } },
         h('div.bl-it-h', h('span', 'Dropped: ', h('b', item.title)),
-          h('button.btn.sm', { type: 'button', onclick: () => change({ i, drop: false }) }, 'Undo')));
+          h('button.btn.sm', { type: 'button', data: { k: `undo-${i}` }, attrs: { 'aria-label': `Undo dropping ${item.title}` }, onclick: async () => { if (await change({ i, drop: false })) focusSoon(`.bl-it[data-i="${i}"] .bl-it-drop`); } }, 'Undo')));
     }
     const screens = item.screens.map((id) => data.proposal.result.screens?.find((s) => s.id === id)?.title ?? id);
     return h('div.bl-it', { data: { i: String(i) }, attrs: { 'aria-current': editing === i ? 'true' : null } },
@@ -162,8 +178,8 @@ export function itemList({ projectId, featureId, frame, onChange }) {
         h('b.bl-it-t', item.title),
         item.edited ? h('span.tag', 'Edited') : null,
         owner() ? h('span.bl-it-b',
-          h('button.btn.sm', { type: 'button', attrs: { 'aria-label': `Edit ${item.title}` }, onclick: () => { editing = i; onChange(); } }, 'Edit'),
-          h('button.btn.sm', { type: 'button', attrs: { 'aria-label': `Drop ${item.title}` }, onclick: () => { if (editing === i) editing = null; change({ i, drop: true }); } }, 'Drop')) : null),
+          h('button.btn.sm.bl-it-edit-b', { type: 'button', data: { k: `edit-${i}` }, attrs: { 'aria-label': `Edit ${item.title}`, 'aria-expanded': String(editing === i) }, onclick: () => { editing = i; onChange(); } }, 'Edit'),
+          h('button.btn.sm.bl-it-drop', { type: 'button', data: { k: `drop-${i}` }, attrs: { 'aria-label': `Drop ${item.title}` }, onclick: async () => { if (editing === i) editing = null; if (await change({ i, drop: true })) focusSoon(`.bl-it[data-i="${i}"] button`); } }, 'Drop')) : null),
       h('p.bl-it-m', [screens.length ? `Screens: ${screens.join(', ')}` : 'No screen drawn yet', plural(item.scenarios.length, 'scenario')].join(' · ')),
       h('dl.bl-it-s', scopeRows(item, titleOf).flatMap(([k, v]) => [h('dt', k), h('dd', Array.isArray(v) ? h('ul.bl-it-l', v.map((x) => h('li', x))) : v)])),
       problems?.length ? h('p.bl-it-x', { attrs: { role: 'alert' } }, problems.join(' ')) : null);
@@ -194,15 +210,17 @@ export function itemList({ projectId, featureId, frame, onChange }) {
     const p = proposal();
     const kept = items().length - dropped().size;
     return [
-      h('header.bl-page-h', h('div.bl-page-t', h('h1', 'Backlog items')), h('p.bl-it-src', sourceLine())),
+      h('header.bl-page-h', h('div.bl-page-t', h('h1', { attrs: { tabindex: '-1' } }, 'Backlog items')), h('p.bl-it-src', sourceLine())),
+      // No agent split the slice: the items are one per slice, and the person is told so (and the owner why).
+      p.result.note ? h('p.bl-warn', { attrs: { role: 'status' } }, p.result.note, owner() && p.result.why ? h('span.dimmer', ` (${p.result.why})`) : null) : null,
       p.stale ? h('p.bl-warn', { attrs: { role: 'alert' } }, h('b', 'The spec changed since this proposal. '), `It was proposed from revision ${p.revision}; the spec is at ${data.revision} now. `,
         owner() ? h('button.lk', { type: 'button', onclick: async () => { await cancel(); propose(); } }, 'Propose again') : null) : null,
       h('div.bl-its', { attrs: { role: 'list', 'aria-label': 'Proposed backlog items' } }, items().map((item, i) => card(item, i, data.problems?.[i]))),
       h('div.bl-it-foot',
         h('span', `${plural(kept, 'item')} to BACKLOG.md in ${folderWords()}`),
         owner() ? h('span.bl-it-acts',
-          h('button.btn', { type: 'button', disabled: busy, onclick: cancel }, 'Cancel'),
-          h('button.btn.pri', { type: 'button', disabled: busy || !kept || p.stale, data: { primary: '1' }, onclick: write }, busy ? 'Writing…' : `Write ${plural(kept, 'item')}`)) : h('span.dimmer', 'The person running Playout writes them.')),
+          h('button.btn', { type: 'button', disabled: busy, data: { k: 'cancel' }, onclick: cancel }, 'Cancel'),
+          h('button.btn.pri', { type: 'button', disabled: busy || !kept || p.stale, data: { primary: '1', k: 'write' }, onclick: write }, busy ? 'Writing…' : `Write ${plural(kept, 'item')}`)) : h('span.dimmer', 'The person running Playout writes them.')),
       ...writtenNodes({ heading: true }),
     ];
   }
@@ -211,7 +229,7 @@ export function itemList({ projectId, featureId, frame, onChange }) {
     if (!data.written.length) return [];
     const revs = [...new Set(data.written.map((w) => w.revision).filter(Boolean))];
     return [
-      heading ? h('h2.bl-it-sub', 'Written') : h('header.bl-page-h', h('div.bl-page-t', h('h1', 'Backlog items')),
+      heading ? h('h2.bl-it-sub', 'Written') : h('header.bl-page-h', h('div.bl-page-t', h('h1', { attrs: { tabindex: '-1' } }, 'Backlog items')),
         h('p.bl-it-src', `Written from the spec${revs.length ? ` at revision ${revs.join(', ')}` : ''} · ${plural(data.written.length, 'item')} in BACKLOG.md`)),
       h('div.bl-its', { attrs: { role: 'list', 'aria-label': 'Written backlog items' } }, data.written.map(writtenCard)),
     ];
@@ -220,7 +238,7 @@ export function itemList({ projectId, featureId, frame, onChange }) {
   function proposeNodes() {
     const words = ROUTE_WORDS[data.route] ?? ROUTE_WORDS.feature;
     if (running) {
-      return [h('header.bl-page-h', h('div.bl-page-t', h('h1', 'Backlog items')), h('p.bl-it-src', `${words[0]}: ${words[1]}`)),
+      return [h('header.bl-page-h', h('div.bl-page-t', h('h1', { attrs: { tabindex: '-1' } }, 'Backlog items')), h('p.bl-it-src', `${words[0]}: ${words[1]}`)),
         h('div.bl-planning', { attrs: { role: 'status' } }, h('i.job-dot'),
           h('div', h('b', `Slicing ${running.name} into backlog items`), h('code.bl-jobline', 'One agent run. Nothing is written until you confirm.')),
           h('span.bl-elapsed', clock(Date.now() - running.started)),
@@ -230,7 +248,7 @@ export function itemList({ projectId, featureId, frame, onChange }) {
       ? data.concepts.filter((c) => c.spec).map((c) => h('button.btn.pri', { type: 'button', disabled: busy || !owner(), onclick: () => propose(c.n) }, `Propose items from ${c.name}`))
       : [h('button.btn.pri', { type: 'button', disabled: busy || !owner(), onclick: () => propose() }, busy ? 'Proposing…' : 'Propose items')];
     return [
-      h('header.bl-page-h', h('div.bl-page-t', h('h1', 'Backlog items')), h('p.bl-it-src', `${words[0]}: ${words[1]}`)),
+      h('header.bl-page-h', h('div.bl-page-t', h('h1', { attrs: { tabindex: '-1' } }, 'Backlog items')), h('p.bl-it-src', `${words[0]}: ${words[1]}`)),
       h('div.bl-it-empty',
         h('p', data.ready ? 'Nothing is proposed yet. Nothing is written until you confirm.' : data.why),
         acts.length ? h('div.bl-it-acts', acts) : data.ready ? null : h('div.bl-it-acts', h('button.btn', { type: 'button', onclick: () => frame.go(data.route === 'concept' ? 'brief' : data.why?.includes('Layout') ? 'layout' : 'spec') }, 'Go there'))),
@@ -259,9 +277,9 @@ export function itemList({ projectId, featureId, frame, onChange }) {
         waits: waits.map((el) => el.querySelector('input')).filter((b) => b.checked).map((b) => Number(b.dataset.j)),
         assumptions: assumed.value, notIn: notIn.value,
       } });
-      if (ok) { editing = null; onChange(); }
+      if (ok) { editing = null; onChange(); focusSoon(`.bl-it[data-i="${i}"] .bl-it-edit-b`); }
     };
-    const close = () => { editing = null; onChange(); };
+    const close = () => { editing = null; onChange(); focusSoon(`.bl-it[data-i="${i}"] .bl-it-edit-b`); };
     const form = h('form.sec.bl-it-edit', {
       onsubmit: (e) => { e.preventDefault(); save(); },
       onkeydown: (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } },
@@ -274,7 +292,8 @@ export function itemList({ projectId, featureId, frame, onChange }) {
     field('Assumptions, one a line', assumed),
     field('Not in this item, one a line', notIn),
     h('div.bl-it-acts', h('button.btn.pri', { type: 'submit' }, 'Save'), h('button.btn', { type: 'button', onclick: close }, 'Cancel')));
-    requestAnimationFrame(() => { if (!form.contains(document.activeElement)) title.focus({ preventScroll: true }); });
+    // Without preventScroll: on a phone the pane is below the list, and the focus brings it into view.
+    requestAnimationFrame(() => { if (!form.contains(document.activeElement)) title.focus(); });
     return [form];
   }
 

@@ -1,5 +1,6 @@
 // PL-528: every route ends in scoped backlog items on the feature's Backlog step. A feature with its spec and
-// wireframes proposes one item per slice with its scope; the person edits, drops and confirms; only then are rows and
+// wireframes has its slice split into items by the agent run a concept's uses (one item per slice when no agent can),
+// each with its scope; the person edits, drops and confirms; only then are rows and
 // folders written, once, at their category's place in a categorized backlog, in a form the project's own check
 // accepts (run here by the test, never by Playout). A concept and an accepted refactor use the same step.
 import assert from 'node:assert/strict';
@@ -8,9 +9,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 
+import { specScenarios } from '../../src/core/backlog-items.js';
 import * as R from '../../src/core/record.js';
 import { conceptsHttpPackage } from '../../src/server/concepts.js';
-import { readRecord, saveRecord } from '../../src/server/store.js';
+import { readProject, readRecord, saveRecord } from '../../src/server/store.js';
 import { runFile } from '../../src/server/refactor-run.js';
 import { call, finished, serve, world } from './helpers.test.js';
 
@@ -45,24 +47,37 @@ function seedBacklog(dir) {
 const check = (dir) => execFileSync(process.execPath, ['work/check.mjs'], { cwd: dir, encoding: 'utf8' });
 const workFolders = (dir) => fs.readdirSync(path.join(dir, 'work')).sort();
 
+// The slice's scenarios as the items prompt lists them: [{ id, name, given, when, then }].
+const promptScenarios = (opts) => JSON.parse(/^## scenarios\n(.*)$/m.exec(opts.prompt)[1]);
+const agentItem = (title, scenarios, more = {}) => ({ title, scenarios, screens: ['today'], behavior: `${title}.`, ui: 'Today.', size: '1 day', waits_on: [], assumptions: [], not_in: [], ...more });
+// The stand-in agent keeps the whole slice as one item unless a test splits it.
+const wholeSlice = (opts) => ({ items: [agentItem('Habit tracker', promptScenarios(opts).map((s) => s.id))] });
+
 /** A feature with its spec and wireframes in two slices: the habit tracker with History moved to slice 2. */
-async function feature(t, { record = (r) => r, over = { repo: '.' } } = {}) {
-  const w = await world(t, { over });
+async function feature(t, { record = (r) => r, over = { repo: '.' }, script = {} } = {}) {
+  const w = await world(t, { over, script: { items: wholeSlice, ...script } });
   seedBacklog(w.dir);
   const habit = R.setSlice({ ...fixture(), id: w.f }, 'history', 2, lane).record;
   saveRecord(w.dir, record(habit));
   return w;
 }
 
-test('a feature with its spec and wireframes proposes one item per slice, each with its scope, and writes nothing', async (t) => {
+/** Proposes a feature's items, as its Backlog step does, and waits for the run to end: the job as it ended. */
+async function propose(server, base) {
+  const started = await post(server, `${base}/backlog-items`);
+  assert.equal(started.status, 200, started.text);
+  return finished(server, started.json.job.id);
+}
+
+test('a feature with its spec and wireframes proposes its items, each with its scope, and writes nothing', async (t) => {
   const { server, base, dir } = await feature(t);
   const before = await get(server, `${base}/backlog-items`);
   assert.equal(before.status, 200, before.text);
   assert.equal(before.json.route, 'feature');
   assert.equal(before.json.ready, true, before.json.why);
   assert.equal(before.json.proposal, null);
-  const made = await post(server, `${base}/backlog-items`);
-  assert.equal(made.status, 200, made.text);
+  const made = await propose(server, base);
+  assert.equal(made.state, 'done', made.error);
   const view = (await get(server, `${base}/backlog-items`)).json;
   const { items } = view.proposal.result;
   assert.deepEqual(items.map((i) => i.title), ['Habit tracker', 'Habit tracker, slice 2']);
@@ -80,7 +95,7 @@ test('a feature with its spec and wireframes proposes one item per slice, each w
 
 test('edit, drop and write: the kept items become rows at their category\'s place, the check passes, and they are written once', async (t) => {
   const { server, base, dir, deps } = await feature(t);
-  await post(server, `${base}/backlog-items`);
+  await propose(server, base);
   const { job } = (await get(server, `${base}/backlog-items`)).json.proposal;
   const edited = await post(server, `${base}/backlog-items/edit`, { job, i: 0, item: { title: 'Check in on Today', notIn: 'Accounts\nSync' } });
   assert.equal(edited.status, 200, edited.text);
@@ -102,7 +117,10 @@ test('edit, drop and write: the kept items become rows at their category\'s plac
   assert.deepEqual(order, ['PL-001', 'PL-004', 'PL-005', 'PL-002', 'PL-003'], 'New features, after Serious bugs and before Minor bugs, above the finished row');
   assert.match(backlog, /\| \[PL-004\]\(work\/PL-004\/\) \| Check in on Today \| New features \| Enhancement \| Queued \|/);
   const first = fs.readFileSync(path.join(dir, 'work', 'PL-004', 'item.md'), 'utf8');
-  assert.match(first, /^# PL-004: Check in on Today\n\nEnhancement\nCategory: New features\nBlocks: PL-005\nServes: Habit tracker\nChanges: flow Check in on Today\n\n## Desired behavior\n/);
+  assert.match(first, /^# PL-004: Check in on Today\n\nEnhancement\nCategory: New features\nBlocks: PL-005\nServes: Habit tracker\nChanges: Today\/screen\n\n## Desired behavior\n/);
+  // The spec it names is in the folder, never an empty copy.
+  const specFile = /spec `([^`]+)`/.exec(first)[1];
+  assert.match(fs.readFileSync(path.join(dir, specFile), 'utf8'), /Check off a habit for today/);
   assert.match(first, /- Size: \d/);
   assert.match(first, /- Waits on: nothing, it works on its own/);
   assert.match(first, /- Not in this item: Accounts, Sync/);
@@ -134,12 +152,12 @@ test('edit, drop and write: the kept items become rows at their category\'s plac
 
 test('a dropped item is written nowhere, Cancel discards the proposal, and a stale proposal is refused', async (t) => {
   const { server, base, dir } = await feature(t);
-  await post(server, `${base}/backlog-items`);
+  await propose(server, base);
   let { job } = (await get(server, `${base}/backlog-items`)).json.proposal;
   const discarded = await post(server, `${base}/backlog-items/discard`, { job });
   assert.equal(discarded.json.proposal, null, 'Cancel leaves no proposal');
   assert.equal(discarded.json.cancelled, true, 'and the step does not propose again on its own');
-  await post(server, `${base}/backlog-items`);
+  await propose(server, base);
   ({ job } = (await get(server, `${base}/backlog-items`)).json.proposal);
   // The spec changes after the proposal: it is shown as out of date and not written.
   const f = (await get(server, base)).json.record.id;
@@ -152,7 +170,7 @@ test('a dropped item is written nowhere, Cancel discards the proposal, and a sta
   const old = await post(server, `${base}/backlog-items/write`, { job });
   assert.equal(old.status, 409);
   assert.match(old.json.error, /The spec changed since these items were proposed/);
-  await post(server, `${base}/backlog-items`);
+  await propose(server, base);
   ({ job } = (await get(server, `${base}/backlog-items`)).json.proposal);
   await post(server, `${base}/backlog-items/edit`, { job, i: 1, drop: true });
   const wrote = await post(server, `${base}/backlog-items/write`, { job });
@@ -187,8 +205,98 @@ test('a refactor reaches the same step only once it is accepted', async (t) => {
   view = (await get(server, `${base}/backlog-items`)).json;
   assert.equal(view.ready, true, view.why);
   assert.equal(view.category, 'UI/UX');
-  assert.equal((await post(server, `${base}/backlog-items`)).status, 200);
+  assert.equal((await propose(server, base)).state, 'done');
   assert.equal((await get(server, `${base}/backlog-items`)).json.proposal.result.items.length, 2, 'proposed on the same item list');
+});
+
+test('a feature\'s slice is split by the agent run a concept uses: each item builds some of its scenarios and holds their work orders', async (t) => {
+  const split = (opts) => {
+    const ids = promptScenarios(opts).map((s) => s.id);
+    const half = Math.ceil(ids.length / 2);
+    return { items: [
+      agentItem('Check in on Today', ids.slice(0, half), { not_in: ['Handle a missed day'] }),
+      agentItem('Handle a missed day', ids.slice(half), { size: '2 days', waits_on: ['Check in on Today'] }),
+    ] };
+  };
+  const { server, base, dir, f, agent } = await feature(t, { script: { items: split } });
+  assert.equal((await propose(server, base)).state, 'done');
+  const call = agent.calls.find((c) => c.stage === 'items');
+  assert.ok(call, 'one agent run slices the feature');
+  for (const block of ['scenarios', 'spec', 'screen today']) assert.match(call.prompt, new RegExp(`^## ${block}\\n`, 'm'), `given its ${block}`);
+  const slice = specScenarios(readRecord(dir, f), readProject(dir).settings).now.map((s) => s.id);
+  assert.ok(slice.length > 2 && !slice.includes('history'), 'the slice being built, without what waits for the next');
+  assert.deepEqual(promptScenarios(call).map((s) => s.id), slice, 'the slice being built, scenario for scenario');
+
+  const view = (await get(server, `${base}/backlog-items`)).json;
+  assert.equal(view.proposal.result.note ?? null, null, 'no fallback note');
+  const { items } = view.proposal.result;
+  assert.deepEqual(items.map((i) => i.title), ['Check in on Today', 'Handle a missed day', 'Habit tracker, slice 2']);
+  assert.deepEqual([...items[0].scenarios, ...items[1].scenarios].map((s) => s.id), slice, 'the spec\'s own scenarios, each in one item');
+  assert.deepEqual(items.map((i) => i.waits), [[], [0], [0, 1]], 'the next slice waits on the whole slice');
+  assert.equal(items[1].size, '2 days');
+
+  const wrote = await post(server, `${base}/backlog-items/write`, { job: view.proposal.job });
+  assert.equal(wrote.status, 200, wrote.text);
+  assert.deepEqual(wrote.json.items.map((x) => x.id), ['PL-004', 'PL-005', 'PL-006']);
+  assert.match(check(dir), /OK: 6 items/);
+  assert.match(fs.readFileSync(path.join(dir, 'work', 'PL-005', 'item.md'), 'utf8'), /- Waits on: PL-004 Check in on Today/);
+  // Work orders come from the items: each order of the slice belongs to the one item that builds its scenario.
+  const { renderBacklog } = await import('../../src/core/render.js');
+  const record = readRecord(dir, f);
+  const out = renderBacklog(record, readProject(dir).settings);
+  const claimed = out.items.flatMap((x) => x.work_orders);
+  assert.equal(new Set(claimed).size, claimed.length, 'no order in two items');
+  assert.deepEqual(out.work_orders.filter((o) => o.scenario && !claimed.includes(o.id)), [], 'every scenario\'s order is in an item');
+  assert.deepEqual(out.items[2].work_orders, record.stage.plan.orders.filter((o) => o.scenario === 'history').map((o) => o.id), 'the next slice\'s item holds its order');
+  assert.ok(out.items[0].work_orders.length && out.items[1].work_orders.length, 'both items hold orders');
+});
+
+test('when no agent can slice it, a feature proposes one item per slice and says so', async (t) => {
+  const { server, base } = await feature(t, { script: { items: { ok: false, error: 'claude is not installed', usage: {} } } });
+  assert.equal((await propose(server, base)).state, 'done');
+  const { proposal } = (await get(server, `${base}/backlog-items`)).json;
+  assert.deepEqual(proposal.result.items.map((i) => i.title), ['Habit tracker', 'Habit tracker, slice 2']);
+  assert.match(proposal.result.note, /^The agent did not split the slice, so these are one item per slice from Scope/);
+  assert.match(proposal.result.why, /claude is not installed/, 'the owner is told why');
+});
+
+test('an agent reply that leaves a scenario out, or puts one in two items, is not taken', async (t) => {
+  const bad = (opts) => { const ids = promptScenarios(opts).map((s) => s.id); return { items: [agentItem('Most of it', ids.slice(1)), agentItem('Again', ids.slice(1, 2))] }; };
+  const { server, base, agent } = await feature(t, { script: { items: bad } });
+  assert.equal((await propose(server, base)).state, 'done');
+  const repair = agent.calls.filter((c) => c.stage === 'items').at(-1).prompt;
+  assert.match(repair, /is in no item/);
+  assert.match(repair, /is in two items/);
+  const { proposal } = (await get(server, `${base}/backlog-items`)).json;
+  assert.match(proposal.result.note, /one item per slice/, 'it falls back, and says so');
+});
+
+test('a proposal run is named for what it proposes from and opens the Backlog step, where its items are', async () => {
+  const { describeJob } = await import('../../src/server/activity.js');
+  const feature = describeJob({ kind: 'backlog', project: 'habits', feature: 'f1', stage: 'backlog', request: { stage: 'backlog' } });
+  assert.equal(feature.label, 'Proposing backlog items from the spec');
+  assert.equal(feature.open, '/p/habits/f/f1/backlog');
+  const concept = describeJob({ kind: 'backlog', project: 'habits', feature: 'f1', stage: 'backlog', request: { stage: 'backlog', n: 2 } });
+  assert.equal(concept.label, 'Making a backlog from concept 2');
+  assert.equal(concept.open, '/p/habits/f/f1/backlog');
+});
+
+test('agent text cannot add a heading, a fence or a table cell to an item', async () => {
+  const { itemText, formProblem } = await import('../../src/server/concept-backlog.js');
+  const { itemProblems } = await import('../../src/core/backlog-items.js');
+  const item = {
+    title: 'Check in', screens: [], elements: [],
+    behavior: 'Checks in.\n## Injected\nUnder it.\n===\nAnd this\n---\n```\nfenced', ui: 'Plain\n  ~~~\nLine\n-----',
+    scenarios: [{ name: 'One ``` two', given: ['a\n## b'], when: ['c'], then: ['d'] }],
+  };
+  const text = itemText('PL-9', item, { screens: [], from: 'From the feature X.', scope: { size: '1 day\n## Size', waits: [], assumptions: ['x\n# y'], notIn: ['z'], revision: 'abc1234' } });
+  assert.equal(formProblem(text, item), null, text);
+  const lines = text.split('\n');
+  assert.deepEqual(lines.filter((l) => /^ {0,3}#{1,6}\s/.test(l)), ['# PL-9: Check in', '## Desired behavior', '## Desired user experience and UI', '## Definition of done']);
+  // A line of = or - under a line of text makes that line a heading in Markdown.
+  assert.deepEqual(lines.filter((l, i) => /^ {0,3}(=+|-+)\s*$/.test(l) && lines[i - 1]?.trim()), [], 'no setext heading');
+  assert.equal(lines.filter((l) => /^ {0,3}(`{3,}|~{3,})/.test(l)).length, 4, 'only the two gherkin fences');
+  assert.match(itemProblems({ title: 'A | B', scenarios: [{}] }).join(' '), /cannot have "\|"/);
 });
 
 // ---------- a concept on the same step ----------
