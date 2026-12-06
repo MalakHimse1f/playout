@@ -125,7 +125,8 @@ export default {
         exported.same = null;
         exported.done = true;
         checkedKey = '';
-        toast(`Exported ${plural(reply.files.length, 'file')}`);
+        const stale = reply.ordersOutOfDate?.length ?? 0;
+        toast(`Exported ${plural(reply.files.length, 'file')}${stale ? `, but ${plural(stale, 'work order file')} could not be written again and ${stale === 1 ? 'is' : 'are'} out of date` : ''}`);
       } catch (error) {
         exported.error = error.message;
         toast(exported.error, { quiet: true, ms: 6000 });

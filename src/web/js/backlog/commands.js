@@ -331,9 +331,10 @@ export async function exportFiles(actions, s) {
   exporting = true;
   toast('Exporting. Drawing every screen takes a moment.', { ms: 90000 });
   try {
-    await api.exportFeature(s.project.id, s.feature.id);
+    const reply = await api.exportFeature(s.project.id, s.feature.id);
     await actions.refreshFeature();
-    toast('Exported the spec, the backlog and one file per work order.');
+    const stale = reply?.ordersOutOfDate?.length ?? 0;
+    toast(stale ? `Exported, but ${plural(stale, 'work order file')} could not be written again and ${stale === 1 ? 'is' : 'are'} out of date.` : 'Exported the spec, the backlog and one file per work order.');
   } catch (error) {
     toast(error.message, { quiet: true });
   } finally {

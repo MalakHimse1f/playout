@@ -2044,7 +2044,8 @@ function createApp({ share, deps }) {
       const problem = !conceptOf(record) && record.stage.decisions && R.templateMissing(project.settings);
       if (problem) throw conflict(problem);
       await exportOutputs(openContext(dir, f, { deps }));
-      return { files: featureFiles(dir, f).filter((file) => file.startsWith('out/')) };
+      const stale = ordersOutOfDate(dir, f); // order files it could not write: the export says so (PL-169)
+      return { files: featureFiles(dir, f).filter((file) => file.startsWith('out/')), ...(stale.length ? { ordersOutOfDate: stale } : {}) };
     },
 
     job({ params }) {

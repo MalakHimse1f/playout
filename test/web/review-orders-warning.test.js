@@ -104,4 +104,6 @@ test('the Spec\'s files show the out of date orders, and paint again when they c
   const source = fs.readFileSync(new URL('../../src/web/js/layout/handoff.js', import.meta.url), 'utf8');
   assert.match(source, /\n\s*ordersOutOfDateNote\(stale\),\n/, 'in the files section');
   assert.match(source, /const key = JSON\.stringify\(\[[^\n]*s\.feature\.ordersOutOfDate/, 'part of what is painted');
+  const state = fs.readFileSync(new URL('../../src/web/js/state.js', import.meta.url), 'utf8');
+  assert.equal(state.match(/ordersOutOfDate: reply\.ordersOutOfDate \?\? \[\]/g)?.length, 2, 'kept from the feature\'s reply when it loads and when it is read again');
 });

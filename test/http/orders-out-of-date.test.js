@@ -30,9 +30,13 @@ test('a copied order whose file is out of date carries the order and says not to
   assert.ok(!copied.json.text.includes(`- The work order: ${file}.`), 'not pointed at as the order');
   assert.match(copied.json.text, new RegExp(`## The work order\\n\\n---\\nid: ${blocked}\\n`), 'the order is in the text');
 
-  // The feature shows it, in plain words; another order is pointed at as before.
+  // The feature shows it, in plain words, and so does an export; another order is pointed at as before.
+  const said = [{ file: `${blocked}.md`, order: blocked, why: 'a folder has the name the file needs' }];
   const feature = await call(server, 'GET', base);
-  assert.deepEqual(feature.json.ordersOutOfDate, [{ file: `${blocked}.md`, order: blocked, why: 'a folder has the name the file needs' }]);
+  assert.deepEqual(feature.json.ordersOutOfDate, said);
+  const exported = await call(server, 'POST', `${base}/export`, { body: {} });
+  assert.equal(exported.status, 200, exported.text);
+  assert.deepEqual(exported.json.ordersOutOfDate, said);
   const fine = await call(server, 'POST', `${base}/handoff`, { body: { order: other } });
   assert.ok(fine.json.text.includes(`- The work order: ${path.join(orders, `${other}.md`)}.`));
   assert.ok(!fine.json.text.includes('## The work order\n'));
