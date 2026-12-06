@@ -460,10 +460,11 @@ const isAncestor = (top, a, b) => tryGit(top, 'merge-base', '--is-ancestor', a, 
  * @returns {{ merged: Array<{ label: string, target: string, sha: string }> }} every part merged, earlier tries too
  */
 export async function mergeSpace(project, projectDir, featureId, { seen = null } = {}) {
+  const doing = {}; // the part the merge is busy with before any target moves, to name it should git stop there
   try {
-    return await mergeParts(project, projectDir, featureId, seen);
+    return await mergeParts(project, projectDir, featureId, seen, doing);
   } catch (caught) {
-    const error = caught.status === 409 ? caught : refused('Git stopped unexpectedly before the merge started, so nothing was merged this time. Try again, or copy the instructions and merge with another harness.');
+    const error = caught.status === 409 ? caught : refused(`Git stopped unexpectedly${doing.part ? ` in ${named(doing.part)}` : ''} before the merge started, so nothing was merged this time. Try again, or copy the instructions and merge with another harness.`);
     // After a part merged, in this try or an earlier one: say which, so "Nothing was merged" is not read as nothing at
     // all (PL-095, PL-152). A retry leaves the merged parts as they are: their target already has their commit.
     const parts = recorded(projectDir, featureId)?.parts ?? [];
@@ -475,7 +476,7 @@ export async function mergeSpace(project, projectDir, featureId, { seen = null }
   }
 }
 
-async function mergeParts(project, projectDir, featureId, seen) {
+async function mergeParts(project, projectDir, featureId, seen, doing) {
   const space = readSpace(projectDir, featureId);
   if (!space) throw refused('There is no work tree to merge for this feature. Build it first.');
   assertIdle(projectDir, featureId, null, 'Nothing was merged.');
@@ -483,6 +484,7 @@ async function mergeParts(project, projectDir, featureId, seen) {
   const live = space.parts.filter((p) => !finished(p));
   const plans = [];
   for (const p of live) {
+    doing.part = p;
     const target = targetOf(project, p);
     if (!target) throw refused(`${named(p)} was on no branch when the build started. Name the branch to merge into in the project settings.`);
     if (!tryGit(p.top, 'rev-parse', '--verify', '-q', `refs/heads/${target}`)) throw refused(`There is no branch ${target} in ${named(p)}. Nothing was merged.`);
@@ -504,6 +506,7 @@ async function mergeParts(project, projectDir, featureId, seen) {
   const tips = new Map();
   for (const l of looks) {
     const p = l.part;
+    doing.part = p;
     let tip = l.head;
     if (l.now !== git(p.tree, ['rev-parse', `${l.head}^{tree}`])) {
       tip = git(p.tree, ['commit-tree', l.now, '-p', l.head, '-m', l.changed ? 'Playout: changes from the review, and changes after it the owner confirmed' : 'Playout: changes from the review'], AUTHOR);
@@ -513,6 +516,7 @@ async function mergeParts(project, projectDir, featureId, seen) {
     tips.set(p.tree, tip);
     if (tip) p.reviewed = l.now; // reviewed, or confirmed as shown
   }
+  doing.part = null;
   writeJson(spaceFile(projectDir, featureId), space);
   const late = live.map(lookAt).filter((l) => l.changed || l.head !== tips.get(l.part.tree));
   if (late.length) throw refused(`Changed during the merge: ${listOf(late)}. Nothing was merged. Look at it, then merge again.`);
@@ -561,12 +565,17 @@ async function mergeParts(project, projectDir, featureId, seen) {
     throw refused(`Git stopped unexpectedly while merging ${named(at)}. Nothing was merged there. Try again, or copy the instructions and merge with another harness.`);
   }
   const merged = space.parts.filter((x) => x.merged).map((x) => ({ label: named(x), target: x.merged.target, sha: x.merged.sha.slice(0, 7) }));
-  // Without --force: anything that landed in a work tree during the merge is kept, never deleted. A part skipped
-  // because its work tree is gone needs only git's record of it pruned.
+  // Without --force: anything that landed in a work tree during the merge is kept, never deleted.
   const left = plans.filter((p) => tryGit(p.top, 'worktree', 'remove', p.tree) === null);
-  for (const p of [...plans.filter((x) => !left.includes(x)), ...space.parts.filter((x) => !live.includes(x))]) {
+  for (const p of plans.filter((x) => !left.includes(x))) {
     tryGit(p.top, 'worktree', 'prune');
     tryGit(p.top, 'branch', '-D', space.branch);
+  }
+  // A part skipped because its work tree is gone needs git's record of it pruned, and its branch deleted only while
+  // its target has every commit of it: one committed after it merged, before its work tree was removed, is kept.
+  for (const p of space.parts.filter((x) => !live.includes(x))) {
+    tryGit(p.top, 'worktree', 'prune');
+    if (isAncestor(p.top, `refs/heads/${space.branch}`, p.merged.sha)) tryGit(p.top, 'branch', '-D', space.branch);
   }
   if (left.length) writeJson(spaceFile(projectDir, featureId), { ...space, parts: space.parts.filter((x) => left.some((p) => p.tree === x.tree)) });
   else fs.rmSync(spaceFile(projectDir, featureId), { force: true });

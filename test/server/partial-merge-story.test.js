@@ -106,6 +106,39 @@ test('a merged part whose work tree was removed by hand is skipped when the merg
   assert.equal(fs.existsSync(w.file), false);
 });
 
+test('a retry refused before anything merges still names the part an earlier try merged', async (t) => {
+  const w = twoParts(t);
+  await partly(w);
+  fs.writeFileSync(path.join(w.parts[1].tree, 'late.txt'), 'late\n'); // an edit since the review, not confirmed
+  await assert.rejects(mergeSpace(w.project, w.projectDir, 'f-001'), (error) => {
+    assert.equal(error.status, 409, error.message);
+    assert.match(error.message, /^Changed since the review: late\.txt\. Nothing was merged\./);
+    assert.match(error.message, /app was merged into main\. server was not merged\.$/);
+    return true;
+  });
+});
+
+test('a commit made on a merged part\'s branch before its work tree was removed by hand is kept when the merge finishes', async (t) => {
+  const w = twoParts(t);
+  await partly(w);
+  const appMain = git(w.parts[0].top, 'rev-parse', 'main');
+  // Someone commits in app's work tree after app merged, then removes the work tree by hand.
+  fs.writeFileSync(path.join(w.parts[0].tree, 'after.txt'), 'after the merge\n');
+  git(w.parts[0].tree, 'add', 'after.txt');
+  git(w.parts[0].tree, 'commit', '-q', '-m', 'after the merge');
+  const after = git(w.parts[0].tree, 'rev-parse', 'HEAD');
+  fs.rmSync(w.parts[0].tree, { recursive: true, force: true });
+
+  git(w.parts[1].tree, 'merge', '-q', '-X', 'ours', 'main');
+  const kept = readJson(w.file);
+  kept.parts[1].reviewed = git(w.parts[1].tree, 'rev-parse', 'HEAD^{tree}');
+  writeJson(w.file, kept);
+  await mergeSpace(w.project, w.projectDir, 'f-001');
+  assert.equal(git(w.parts[0].top, 'rev-parse', 'main'), appMain, 'app is not merged again');
+  assert.equal(git(w.parts[0].top, 'rev-parse', BRANCH), after, 'the commit made after the merge stays on its branch');
+  assert.equal(git(w.parts[1].top, 'branch', '--list', 'playout/*'), '', 'server\'s branch, all merged, is deleted');
+});
+
 const leaks = (message, dirs) => dirs.flatMap((d) => [d, d.replace(/\\/g, '/'), os.tmpdir(), os.tmpdir().replace(/\\/g, '/')]).filter((d) => message.includes(d));
 
 test('git failing before anything merges is a refusal in plain words, without git\'s text or a path', async (t) => {
@@ -119,7 +152,8 @@ test('git failing before anything merges is a refusal in plain words, without gi
 
   await assert.rejects(mergeSpace(w.project, w.projectDir, 'f-001', { seen }), (error) => {
     assert.equal(error.status, 409, error.message);
-    assert.equal(error.message, 'Git stopped unexpectedly before the merge started, so nothing was merged this time. Try again, or copy the instructions and merge with another harness.');
+    // It names the repository it stopped in, as every unexpected failure does.
+    assert.equal(error.message, 'Git stopped unexpectedly in server before the merge started, so nothing was merged this time. Try again, or copy the instructions and merge with another harness.');
     return true;
   });
   assert.equal(git(w.parts[0].top, 'show', 'main:shared.txt'), 'start', 'nothing merged');
