@@ -18,7 +18,6 @@ Open work on the Playout web app.
 
 | ID | Title | Category | Type | Status |
 | --- | --- | --- | --- | --- |
-| [PL-149](work/PL-149/) | Checks settings say every command is offered to agents | Serious bugs | Bug | Queued |
 | [PL-133](work/PL-133/) | Outcomes counts an earlier slice's allowance exception | Serious bugs | Bug | Queued |
 | [PL-134](work/PL-134/) | Measured so far includes earlier slices | Serious bugs | Bug | Queued |
 | [PL-135](work/PL-135/) | Backlog offers Review the build on an unbuilt slice | Serious bugs | Bug | Queued |
