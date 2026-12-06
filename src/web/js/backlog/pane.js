@@ -229,8 +229,8 @@ function answered(item, record) {
 }
 
 function lastBuild(item, ctx) {
-  const reports = buildsFor(ctx.files.builds, item.id);
   // Work orders are the slice's: an earlier slice's order of the same id is not this one.
+  const reports = buildsFor(ctx.files.builds, item.id, ctx.s.view.record);
   const runs = sliceRuns(ctx.s.view.record).filter((r) => ['build', 'fix'].includes(r.stage) && /^orders: /.test(r.note ?? '') && r.note.slice(8).split(', ').includes(item.id));
   const report = reports[0];
   const run = runs.at(-1);
