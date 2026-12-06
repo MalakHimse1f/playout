@@ -3,6 +3,7 @@
 // and keeps what needs a tracker or source control clearly separate.
 
 import * as R from './record.js';
+import { inSlice, roundStart, sliceRuns } from './sizing.js';
 
 const round = (n) => Math.round(n * 100) / 100;
 
@@ -151,9 +152,9 @@ function summarizeFeature({ id, record, log = [], metrics = [] }, settings = {})
   const spendUsd = sumSpend(record, metrics);
   // The current slice is round pastSlices + 1; its delivery counts only what came after that round started.
   const sliceN = (record.pastSlices?.length ?? 0) + 1;
-  const roundSince = Date.parse(record.pastSlices?.at(-1)?.started?.at ?? '') || 0;
-  const inRound = (list) => (Array.isArray(list) ? list : []).filter((x) => after(x?.at, roundSince));
-  const roundSpendUsd = roundSince ? sumSpend({ runs: inRound(record.runs) }, inRound(metrics)) : spendUsd;
+  const roundSince = roundStart(record);
+  const inRound = (list) => (Array.isArray(list) ? list : []).filter((x) => inSlice(record, x?.at));
+  const roundSpendUsd = roundSince ? sumSpend({ runs: sliceRuns(record) }, inRound(metrics)) : spendUsd;
   const buildCommits = inRound(record.buildCommits).map((c) => c.sha).filter((sha) => typeof sha === 'string' && sha.length >= 7);
 
   let status = 'brief';

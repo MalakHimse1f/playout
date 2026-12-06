@@ -22,7 +22,7 @@ import { reviewPage, reviewPane } from '../backlog/review.js';
 import { nextSlice, pastSlice, sliceNumber } from '../backlog/signoff.js';
 import { verdictContext } from '../backlog/verdicts.js';
 import { jump, takeJump } from '../layout/jump.js';
-import { paintRuns, runsPage, runsPane } from '../backlog/runs.js';
+import { paintRuns, runsPage, runsPane, sliceMeasured } from '../backlog/runs.js';
 import { planStrip } from '../backlog/strip.js';
 
 const isBuildJob = (job) => job?.state === 'running' && ['build', 'review'].includes(job.kind);
@@ -406,14 +406,14 @@ export default {
     function noPlanPane(s) {
       const running = isPlanJob(s.job);
       const why = planGate(s);
-      const runs = s.view.record.runs ?? [];
       return [
         h('div.sec', h('div.sec-k', h('span', `Slice ${sliceNumber(s.view.record)}`), h('span.tag', running ? 'planning' : 'not planned')),
           h('h3', running ? 'Being planned' : why?.step ? 'Not ready to plan' : 'Ready to plan'),
           h('p', running ? 'The work orders appear here when the run ends.' : 'Each order says what to build, what it waits for, what done means and how it is checked.')),
         pastSlice(s.view.record, paneContext(s, null)),
         setupSection(paneContext(s, null), 1),
-        runs.length ? h('div.sec', { style: { '--d': 2 } }, h('h4', 'Measured so far'), h('p', `${plural(runs.length, 'run')}. `, h('button.lk', { type: 'button', onclick: () => showView('runs') }, 'Runs and cost'))) : null,
+        // The current slice's runs only; shown once the feature has any, so an earlier slice's stay a click away.
+        s.view.record.runs?.length ? h('div.sec', { style: { '--d': 2 } }, h('h4', 'Measured so far'), h('ul.kv', sliceMeasured(s.view.record, () => showView('runs')))) : null,
         h('div.sec-act',
           running
             ? h('button.btn.wide', { type: 'button', disabled: !isOwner(s.me), onclick: () => actions.stopJob() }, 'Stop the run')

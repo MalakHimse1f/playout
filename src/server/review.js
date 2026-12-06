@@ -7,7 +7,7 @@ import path from 'node:path';
 
 import { libraryKit } from '../core/library.js';
 import { scenarios, setVerdicts, shippedLayout, totals } from '../core/record.js';
-import { isAgentTime, measuredTokens } from '../core/sizing.js';
+import { isAgentTime, measuredTokens, sliceRuns } from '../core/sizing.js';
 import { reviewSettings, verdictItems } from '../core/verdicts.js';
 import { STAGES } from '../core/shapes.js';
 import { kitLabel } from '../core/kit-checks.js';
@@ -346,12 +346,12 @@ function verdictsOf(ctx, measured, review, agentOn) {
 
 // ---------- fix rounds ----------
 
-/** The agent time the feature has used so far against the allowance, when the allowance is in agent time. */
+/** The agent time the current slice has used so far against its allowance, when the allowance is in agent time. */
 function spend(ctx) {
   if (!isAgentTime(ctx.project.settings)) return null;
   const minutes = totals(ctx.record, ctx.project.settings).allowance;
   if (!Number.isFinite(minutes)) return null;
-  const ms = (ctx.record.runs ?? []).filter((r) => ['lead', 'build', 'fix', 'review'].includes(r.stage)).reduce((n, r) => n + (r.ms ?? 0), 0);
+  const ms = sliceRuns(ctx.record).filter((r) => ['lead', 'build', 'fix', 'review'].includes(r.stage)).reduce((n, r) => n + (r.ms ?? 0), 0);
   return { allowance: minutes, spent: ms / 60000 };
 }
 
