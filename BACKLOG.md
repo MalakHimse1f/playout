@@ -18,7 +18,6 @@ Open work on the Playout web app.
 
 | ID | Title | Category | Type | Status |
 | --- | --- | --- | --- | --- |
-| [PL-211](work/PL-211/) | Undo after a change and a Make it work rebuild drops the rebuild; big prototypes may not fit one reply | Serious bugs | Bug | Queued |
 | [PL-153](work/PL-153/) | Transaction recovery can still lose or overwrite edits after a crash | Serious bugs | Bug | Queued |
 | [PL-154](work/PL-154/) | Phone builds can't be seen or merged from the desktop, and finish as Done regardless | Serious bugs | Bug | Queued |
 | [PL-157](work/PL-157/) | Settings transactions and drafts still have rough edges | Serious bugs | Bug | Queued |
@@ -140,6 +139,9 @@ Open work on the Playout web app.
 | [PL-399](work/PL-399/) | Two Playouts on one project can settle each other's live swaps and runs | Moderate bugs | Bug | Queued |
 | [PL-400](work/PL-400/) | A swap that can't replace previous/ loses Undo without a word | Moderate bugs | Bug | Queued |
 | [PL-401](work/PL-401/) | An autopilot run that can't put its earlier concepts back hides them until the next start | Moderate bugs | Bug | Queued |
+| [PL-405](work/PL-405/) | A stuck git command in a work tree request hangs it forever | Moderate bugs | Bug | Queued |
+| [PL-406](work/PL-406/) | A review merge can stop at a commit signing prompt | Moderate bugs | Bug | Queued |
+| [PL-408](work/PL-408/) | Retrying a change whose demo rebuild failed pays for the screens again | Moderate bugs | Bug | Queued |
 | [PL-139](work/PL-139/) | A dismissed report with no order disappears from view | Moderate bugs | Bug | Queued |
 | [PL-144](work/PL-144/) | Updates for no feature never leave the waiting folder | Moderate bugs | Bug | Queued |
 | [PL-142](work/PL-142/) | Visual direction checks miss some of the guide's limits | Moderate bugs | Bug | Queued |
@@ -235,6 +237,9 @@ Open work on the Playout web app.
 | [PL-402](work/PL-402/) | One corrupt file stops or skips start-up recovery for more than itself | Minor bugs | Bug | Queued |
 | [PL-403](work/PL-403/) | The autopilot swap doesn't retry when Windows reports a file busy | Minor bugs | Bug | Queued |
 | [PL-404](work/PL-404/) | File errors still carry local paths into job errors and Undo's error reply | Minor bugs | Bug | Queued |
+| [PL-407](work/PL-407/) | An interrupted Make a demo or Undo is reported as an interrupted change | Minor bugs | Bug | Queued |
+| [PL-409](work/PL-409/) | The test helper that waits for a job leaves it running when it gives up | Minor bugs | Bug | Queued |
+| [PL-410](work/PL-410/) | A Windows link refusal skips every check in the PL-084 reports test | Minor bugs | Bug | Queued |
 | [PL-036](work/PL-036/) | Verify copied orders with a real outside agent | Minor bugs | Enhancement | Queued |
 | [PL-038](work/PL-038/) | Verify agent sizing with recorded time and tokens | Minor bugs | Enhancement | Queued |
 | [PL-039](work/PL-039/) | Verify the long Layout information card with a real agent | Minor bugs | Enhancement | Queued |
