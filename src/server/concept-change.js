@@ -10,6 +10,10 @@
 // PL-186: a concept with a demo (app/index.html, PL-185) changes as a whole: the same one run also
 // returns the app, checked as Make a demo checks it against the new screens, so screens, spec and prototype stay
 // consistent. previous/ keeps the app too, and Undo puts it back.
+//
+// PL-202: previous/change.json names the change Undo puts back ({ job, change, at }: the job that ran it, its words,
+// when it landed). Undo names the job it undoes, and is refused for any other: a change that is no longer the latest
+// cannot be undone from an old toast or Ask entry. The canvas and Ask read the same file (lastChange) to offer Undo.
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -17,7 +21,7 @@ import { AUTOPILOT_SHAPES, appProblems, drawProblems, elementIds } from '../core
 import { conceptOf } from '../core/concept.js';
 import { autopilotDir, deviceSize } from './autopilot.js';
 import { APP_FILE } from './concept-app.js';
-import { inside } from './concepts.js';
+import { inside, lastChange } from './concepts.js';
 import { block, guide, steering } from './prompt.js';
 import { askForShape, emit, recordRun, routeFor, summary, useCore } from './stage.js';
 import { StoreError, readJson, renamePath, writeFileAtomic, writeJson, writeTarget } from './store.js';
@@ -99,7 +103,7 @@ function swapIn(at, from, aside, parts) {
  * keeps the last change's previous/. .next/ never stays. ponytail: a crash (not an error) between two renames leaves
  * a mix that Undo puts back.
  */
-function writeChange(at, { screens, spec, concept, app }) {
+function writeChange(at, { screens, spec, concept, app, meta }) {
   const parts = app == null ? PARTS : APP_PARTS;
   const next = at(NEXT);
   fs.rmSync(next, { recursive: true, force: true });
@@ -111,6 +115,7 @@ function writeChange(at, { screens, spec, concept, app }) {
     if (app != null) writeFileAtomic(at(path.join(NEXT, APP_FILE)), app);
     writeJson(at(path.join(NEXT, 'concept.json')), concept);
     fs.mkdirSync(at(path.join(NEXT, 'previous')));
+    writeJson(at(path.join(NEXT, 'previous', 'change.json')), meta);
     swapIn(at, NEXT, path.join(NEXT, 'previous'), parts);
     // The change is in. If its revision before cannot become previous/, there is no Undo rather than a stale one.
     try {
@@ -160,6 +165,7 @@ export async function changeConcept(ctx, { n, change, els }) {
         spec: `${ask.value.spec.trim()}\n`,
         concept: { ...concept, revision: (Number(concept.revision) || 1) + 1 },
         app: app ? ask.value.app : null,
+        meta: { job: ctx.jobId ?? null, change, at: new Date().toISOString() },
       });
     } catch (failed) {
       error = `The change did not apply: ${failed.message} ${concept.name} is as it was.`;
@@ -174,15 +180,19 @@ export async function changeConcept(ctx, { n, change, els }) {
 
 /**
  * Undo: puts back the files of the revision before the last change, all or nothing (swapIn), through no link. A part
- * the revision before did not have (a spec.md the change wrote first) goes too. Returns the revision now on disk, or
- * null when there is nothing to undo; throws when the disk refuses, leaving the concept as it was.
+ * the revision before did not have (a spec.md the change wrote first) goes too. `job` names the change to undo: only
+ * the latest, the one previous/change.json names, is undone (PL-202). Returns the revision now on disk, or null when
+ * there is nothing to undo; throws when the disk refuses or the change is not the latest, leaving the concept as it was.
  */
-export function undoChange(projectDir, featureId, n) {
+export function undoChange(projectDir, featureId, n, job = null) {
   const found = conceptFolder(projectDir, featureId, n);
   if (!found) return null;
   const at = writerFor(projectDir, featureId, found.folder);
   try { guard(at); } catch { return null; }
   if (!has(at(path.join('previous', 'concept.json')))) return null;
+  if ((job ?? null) !== (lastChange(found.folder)?.job ?? null)) {
+    throw new StoreError(409, `${found.concept.name} has changed since, so that change cannot be undone. Undo is for the latest change only.`);
+  }
   fs.rmSync(at(NEXT), { recursive: true, force: true });
   try {
     fs.mkdirSync(at(NEXT));

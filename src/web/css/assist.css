@@ -358,6 +358,7 @@
 .ak-mode .seg { align-self: flex-start; } /* PL-184: change the concept, or ask about it */
 .ak-changed { display: flex; align-items: center; gap: 8px; font-size: var(--fs-s); color: var(--t2); }
 .ak-changed svg { width: 16px; height: 16px; flex: none; }
+.ak-changed .btn { margin-left: auto; flex: none; } /* PL-202: Undo, while the change is the latest */
 .ak-s { display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: left; padding: 9px 11px; border: 1px solid var(--hair); border-radius: var(--r-m); font-size: var(--fs-s); line-height: 1.4; transition: border-color var(--fast), background var(--fast), transform .45s var(--spring); animation: sec-in .4s var(--glide) backwards; animation-delay: calc(var(--i, 0) * 45ms); }
 .ak-s:hover { border-color: var(--ink); transform: translateX(3px); }
 .ak-s:active { transform: scale(.985); }

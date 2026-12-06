@@ -95,7 +95,7 @@ export function createJobs({ publish, changed = () => {} }) {
 
     /**
      * @param {{ scope: string, kind: string, stage: string, project?: string, feature?: string, by?: string,
-     *   request?: object, run: (job: { signal: AbortSignal, event: Function }) => Promise<{ ok: boolean, result?: any, error?: string }> }} spec
+     *   request?: object, run: (job: { id: string, signal: AbortSignal, event: Function }) => Promise<{ ok: boolean, result?: any, error?: string }> }} spec
      */
     start({ run, ...spec }) {
       const busy = live().find((j) => j.scope === spec.scope);
@@ -104,7 +104,7 @@ export function createJobs({ publish, changed = () => {} }) {
       const job = { ...spec, id: crypto.randomBytes(6).toString('hex'), state: 'running', started: new Date().toISOString(), events: [], controller };
       jobs.set(job.id, job);
       changed(job);
-      const handle = { signal: controller.signal, event: (type, fields) => job.state === 'running' && record(job, type, fields) };
+      const handle = { id: job.id, signal: controller.signal, event: (type, fields) => job.state === 'running' && record(job, type, fields) };
       job.settled = Promise.resolve()
         .then(() => run(handle))
         .then(

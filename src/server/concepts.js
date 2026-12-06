@@ -50,6 +50,17 @@ function appVersion(folder) {
   try { return real ? String(Math.trunc(fs.statSync(real).mtimeMs)) : null; } catch { return null; }
 }
 
+/**
+ * PL-202: the change that Undo puts back on a concept, from its previous/ folder: { job, change, at } as
+ * previous/change.json names it ({ job: null } for a previous/ kept before it was written), or null when there is
+ * nothing to undo. The one answer to "can this change still be undone": the canvas's toast, Ask and Undo all read it.
+ */
+export function lastChange(folder) {
+  if (!inside(folder, path.join(folder, 'previous', 'concept.json'))) return null;
+  const meta = readJson(folder, path.join(folder, 'previous', 'change.json')) ?? {};
+  return { job: typeof meta.job === 'string' ? meta.job : null, change: str(meta.change, 4000), at: str(meta.at, 40) || null };
+}
+
 /** One concept's folder, concept.json, drawn screens and spec, as Make a demo reads them; null when it is not there. */
 function conceptSource(dir, id, n) {
   if (!N.test(n)) return null;
@@ -88,6 +99,7 @@ export function readConcepts(dir, id) {
       revision: c.revision ?? null,
       spec: readText(folder, path.join(folder, 'spec.md')) ?? '',
       app: appVersion(folder),
+      undo: lastChange(folder),
     }];
   });
 }

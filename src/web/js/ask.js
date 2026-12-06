@@ -7,6 +7,8 @@
 // PL-184: on the concepts canvas Ask is about the concept on screen, and can change it as well as answer about it:
 // "Change it" sends the words as a change (src/server/concept-change.js). The canvas marks what it works on and
 // reloads when it lands; the panel shows the run like an answer.
+// PL-202: the change's entry offers Undo for as long as the server can still undo it (concepts/undo.js, the same
+// Undo as the canvas's toast), and a latest change this visit did not make has an entry of its own.
 
 import * as C from '/core/capabilities.js';
 import { conceptOf } from '/core/concept.js';
@@ -15,6 +17,7 @@ import { formatOptionSize, isAgentTime } from '/core/sizing.js';
 import { featureTargets, projectTargets } from '/core/targets.js';
 import { api, jobId, request } from './api.js';
 import { agentPicker, agentWords } from './assist/agent.js';
+import { canUndo, lastChange, undoChange, wasUndone, watchUndo } from './concepts/undo.js';
 import { questionsFor } from './assist/questions.js';
 import { keepProposal, registerCapabilitiesWeb, reviewAddition } from './capabilities.js';
 import { disclosure } from './controls.js';
@@ -279,17 +282,41 @@ function keptEntries(list) {
   }));
 }
 
+/**
+ * The latest change to a concept when this visit has no entry for it (made in another tab, or before the visit's
+ * entries were cleared): its words and its Undo stay reachable from Ask until another change lands (PL-202).
+ */
+function lastChangeEntry(key, about, list) {
+  const [p, f] = key.split('/');
+  const last = owner() ? lastChange(p, f, about.ref) : null;
+  if (!last || list.some((e) => e.change && e.state === 'done' && e.job === last.job)) return [];
+  return [{ q: last.change || `The last change to ${about.label}`, about, at: Date.parse(last.at) || 0, state: 'done', change: true, job: last.job, kept: true }];
+}
+
+/** A change that landed: what it did, and Undo while it is still the latest change (the same Undo as the toast's). */
+function changedView(key, entry) {
+  const [p, f] = key.split('/');
+  const n = entry.about?.ref;
+  const name = entry.about?.label ?? 'The concept';
+  if (wasUndone(entry.job)) return h('p.ak-changed', icon('replay'), `Undone. ${name} is back as it was.`);
+  return h('p.ak-changed', icon('ok'), h('span', `${name} is updated on the canvas.`),
+    owner() && canUndo(p, f, n, entry.job) ? h('button.btn.sm', {
+      type: 'button', data: { k: `ak-undo-${entry.at}` }, title: 'Put back the concept as it was before this change',
+      onclick: (e) => { e.currentTarget.disabled = true; undoChange(p, f, n, entry.job, name); },
+    }, 'Undo') : null);
+}
+
 function entryView(key, entry, { folded, onUnfold }) {
   const agentLine = entry.agent ? h('small.ak-by', icon('agent'), agentWords(entry.agent, getState().providers)) : null;
   if (folded) {
     return h('button.ak-fold', { type: 'button', data: { k: `ak-fold-${entry.at}` }, onclick: onUnfold },
       h('span', entry.q), h('small', entry.change
-        ? (entry.state === 'done' ? 'Changed' : entry.state === 'running' ? 'Changing' : 'Not changed')
+        ? (entry.state === 'done' ? (wasUndone(entry.job) ? 'Undone' : 'Changed') : entry.state === 'running' ? 'Changing' : 'Not changed')
         : (entry.state === 'done' ? 'Answered' : entry.state === 'running' ? 'Answering' : 'No answer')));
   }
   const again = () => h('button.btn.sm', { type: 'button', onclick: () => (entry.change ? sendChange : send)(key, entry.q, entry.about ?? panel.about) }, entry.change ? 'Try again' : 'Ask again');
   let body;
-  if (entry.state === 'done' && entry.change) body = h('p.ak-changed', icon('ok'), `${entry.about?.label ?? 'The concept'} is updated on the canvas.`);
+  if (entry.state === 'done' && entry.change) body = changedView(key, entry);
   else if (entry.state === 'done') body = answerView(key, entry);
   else if (entry.state === 'sending') body = h('p.ak-wait', spinner(), 'Sending');
   else if (entry.state === 'running') {
@@ -433,12 +460,15 @@ function open(about = onScreen(), anchor = null) {
 
   let count = -1;
   function paint() {
-    const mine = thread(key).filter((e) => aboutKey(e.about ?? stepAbout()) === aboutKey(panel.about));
+    let mine = thread(key).filter((e) => aboutKey(e.about ?? stepAbout()) === aboutKey(panel.about));
+    const concept = panel.about.kind === 'concept';
+    if (concept) mine = [...mine, ...lastChangeEntry(key, panel.about, mine)].sort((a, b) => a.at - b.at);
     const kept = ['step', 'feature'].includes(panel.about.kind) ? keptEntries(thread(key)) : [];
     const list = [...kept, ...mine].reverse(); // newest first: each answer stands on its own
     const had = log.contains(document.activeElement) ? document.activeElement : null;
+    const heading = concept ? 'Changes and questions' : 'Asked about this'; // a concept's log has changes too (PL-202)
     clear(log, list.length
-      ? [h('div.ak-lh', list.length === 1 ? 'Asked about this' : `Asked about this (${list.length})`),
+      ? [h('div.ak-lh', list.length === 1 ? heading : `${heading} (${list.length})`),
         ...list.map((entry, i) => entryView(key, entry, { folded: i > 0 && !unfolded.has(entry.at), onUnfold: () => { unfolded.add(entry.at); paint(); } }))]
       : null);
     if (list.length !== count && count >= 0) log.querySelector('.ak-e')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -483,6 +513,8 @@ function open(about = onScreen(), anchor = null) {
   // An addition added, cut or described elsewhere changes what the foot of its answer says.
   cleanups.push(select((s) => s.view?.fingerprint, () => paint(), { now: false }));
   cleanups.push(select((s) => [s.providers, s.me?.agent], () => paintAgent(), { now: false }));
+  // What can be undone changed (a change landed, an Undo here or in the toast): the entries' Undo follows (PL-202).
+  cleanups.push(watchUndo(({ p, f }) => { if (key === `${p}/${f}`) paint(); }));
 }
 
 /** Opens Ask on a thing, beside the element that asked. For a step's own "Ask about this" button. */
