@@ -945,6 +945,8 @@ export function requestDeparture(record, input, who, project = {}) {
     ...(step ? { step } : {}),
     ...(rule ? { rule } : {}),
     scope,
+    // It holds for this slice only (record.js, sliceDepartures).
+    slice: R.sliceNumber(record),
     reason,
     requiredRoles,
     requested: { by: who.by, seat: who.seat, ...(who.identity ? { identity: who.identity } : {}), at: who.at },
@@ -964,6 +966,10 @@ export function approveDeparture(record, departureId, decision = 'approved', who
   const current = list.find((d) => d.id === departureId);
   if (!current) throw new R.Refused(`There is no departure "${departureId}".`);
   if (current.status !== 'pending') throw new R.Refused(`Departure "${departureId}" is already ${current.status}.`);
+  const asked = R.departureSlice(record, current);
+  if (asked !== R.sliceNumber(record)) {
+    throw new R.Refused(`This request was ${asked ? `for slice ${asked}` : 'for an earlier slice'}. Ask again for slice ${R.sliceNumber(record)}.`);
+  }
 
   const required = current.requiredRoles?.length ? current.requiredRoles : ['product', 'engineering'];
   const role = required.includes(who.role) ? who.role
@@ -1321,7 +1327,9 @@ export function playbookRenderExtension() {
       if (departures.length) {
         const rows = departures.map((d) => {
           const what = d.step ? `Skip ${d.step}` : `Depart from ${d.rule}`;
-          return `- **${what}** (${d.scope}): ${d.reason}. Approved by ${d.approved?.by ?? 'team'}.`;
+          // "slice-1" is the scope id of the slice being built, which may be slice 2 or later: name its number.
+          const scope = d.scope === 'slice-1' ? `slice ${R.departureSlice(record, d)}` : d.scope;
+          return `- **${what}** (${scope}): ${String(d.reason).replace(/\.+$/, '')}. Approved by ${d.approved?.by ?? 'team'}.`;
         });
         blocks.push(['## Playbook departures', '', ...rows].join('\n'));
       }

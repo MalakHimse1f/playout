@@ -326,7 +326,21 @@ export function factsConfirmedForRelease(record) {
 
 export const briefMode = (record) => (record?.brief?.mode === 'single' ? 'single' : 'standard');
 export const briefOrigin = (record) => record?.brief?.origin ?? null;
-export const approvedDepartures = (record) => (Array.isArray(record?.departures) ? record.departures.filter((d) => d?.status === 'approved') : []);
+/**
+ * The slice a request to skip a step is for: the one it was asked in (`slice`). One kept before PL-131 has none, so it
+ * is for the slice that was open when it was asked; when that cannot be told, for none (null), as sliceExceptions does.
+ */
+export const departureSlice = (record, d) => d?.slice ?? sliceAt(record, d?.requested?.at);
+const allDepartures = (record) => (Array.isArray(record?.departures) ? record.departures.filter(Boolean) : []);
+/**
+ * The current slice's requests to skip a step. Each holds only for its own slice: earlier slices' stay on the record
+ * as history. Everything that skips a step, lists requests or approves one reads these.
+ */
+export const sliceDepartures = (record) => allDepartures(record).filter((d) => departureSlice(record, d) === sliceNumber(record));
+/** The current slice's granted requests: the steps this slice skips. */
+export const approvedDepartures = (record) => sliceDepartures(record).filter((d) => d.status === 'approved');
+/** Requests granted for earlier slices, kept as history. They skip nothing now. */
+export const pastDepartures = (record) => allDepartures(record).filter((d) => d.status === 'approved' && departureSlice(record, d) !== sliceNumber(record));
 export const slotAnswers = (record) => (record?.slotAnswers && typeof record.slotAnswers === 'object' ? record.slotAnswers : {});
 export const askProposals = (record) => (Array.isArray(record?.askProposals) ? record.askProposals : []);
 export const surfaceInstances = (record) => (Array.isArray(record?.surfaces) ? record.surfaces : []);
