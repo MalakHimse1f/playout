@@ -153,10 +153,24 @@ function scopeText({ size, waits, assumptions, notIn, revision, spec }) {
 }
 
 /** The question an assumption that needs a decision asks, as one line ending in "?". */
-const questionOf = (a) => {
-  const q = oneLine(prose(a.question ?? a.text)).replace(/[.!]+$/, '');
-  return /\?$/.test(q) ? q : `Is this right: ${q.charAt(0).toLowerCase()}${q.slice(1)}?`;
+/** An open question's text asks up to its last "?" and may go on with what the spec does now: `{ asked, now }`. */
+const askedIn = (text) => {
+  const t = oneLine(prose(text));
+  const end = t.lastIndexOf('?');
+  return end < 0 ? null : { asked: t.slice(0, end + 1), now: t.slice(end + 1).trim() || null };
 };
+const questionOf = (a) => {
+  if (a.question) {
+    const q = oneLine(prose(a.question)).replace(/[.!]+$/, '');
+    return /\?$/.test(q) ? q : `${q}?`;
+  }
+  const open = askedIn(a.text);
+  if (open) return open.asked;
+  const q = oneLine(prose(a.text)).replace(/[.!]+$/, '');
+  return `Is this right: ${q.charAt(0).toLowerCase()}${q.slice(1)}?`;
+};
+const headingOf = (q) => (q.length <= 90 ? q : `${q.slice(0, 89).replace(/[\s,;:]+\S*$/, '')}…`);
+const stop = (s) => `${s}${/[.!?]$/.test(s) ? '' : '.'}`;
 
 /**
  * decisions/D-NN.md for an assumption that holds item `title` (PL-222, docs/REPOSITORY-FORMAT.md section 3): the
@@ -166,12 +180,16 @@ const questionOf = (a) => {
 export function assumptionDecision(name, a, title) {
   const said = oneLine(prose(a.answer ?? a.text));
   const q = questionOf(a);
+  const open = a.question ? null : askedIn(a.text);
+  const keep = a.answer ? `Keep the assumption. ${stop(said)}`
+    : open ? (open.now ? `Keep what the spec does now. ${stop(open.now)}` : 'Build it as the spec and screens show.')
+      : `Keep the assumption. ${stop(said)}`;
   return [
-    `# ${name}: ${q.length <= 90 ? q : `${q.slice(0, 88).replace(/\s+\S*$/, '')}?`}`, '', 'Status: Open', '',
+    `# ${name}: ${headingOf(q)}`, '', 'Status: Open', '',
     '## Question', '',
-    `${q} ${a.answer ? `Assumed: ${said}${/[.!?]$/.test(said) ? '' : '.'} ` : ''}Owner: ${oneLine(prose(a.owner)) || 'the owner'}. "${oneLine(prose(title))}" is held as Needs decision until this is answered.`, '',
+    `${q} ${a.answer ? `Assumed: ${stop(said)} ` : open?.now ? `The spec now: ${stop(open.now)} ` : ''}Owner: ${oneLine(prose(a.owner)) || 'the owner'}. "${oneLine(prose(title))}" is held as Needs decision until this is answered.`, '',
     '## Options', '',
-    `- A: Keep the assumption. ${said}${/[.!?]$/.test(said) ? '' : '.'} The item is built as written.`,
+    `- A: ${keep} The item is built as written.`,
     '- B: Another answer. The owner writes what to build instead, and the item\'s scenarios change to match before it is built.', '',
     `Recommendation: A. ${a.why ? `${oneLine(prose(a.why)).replace(/[.!]+$/, '')}.` : 'It is what the spec and screens were made with.'}`, '',
     '## Answer', '',

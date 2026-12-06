@@ -288,3 +288,14 @@ test('a feature\'s sizes are in the team\'s unit from the work orders each item 
   assert.match(view.proposal.result.sizeNote, /work orders each item holds/);
   assert.equal(readProject(dir).settings.unit, 'points');
 });
+
+test('an open question\'s decision file asks it once and offers what the spec does now as the default', async () => {
+  const { assumptionDecision } = await import('../../src/server/concept-backlog.js');
+  const text = assumptionDecision('D-01', { text: 'After westward travel, a check-in can be dated tomorrow. Should Today count it before that date arrives? The plan waits until then.', owner: 'Lane', disposition: 'decision', note: 'an open question' }, 'Handle new days');
+  assert.match(text, /^# D-01: After westward travel, a check-in can be dated tomorrow\. Should Today count it before…\n/);
+  assert.match(text, /## Question\n\nAfter westward travel, a check-in can be dated tomorrow\. Should Today count it before that date arrives\? The spec now: The plan waits until then\. Owner: Lane\./);
+  assert.doesNotMatch(text, /Is this right/);
+  assert.match(text, /- A: Keep what the spec does now\. The plan waits until then\. The item is built as written\./);
+  const long = assumptionDecision('D-02', { text: 'When the person travels across several time zones in one day and checks in twice, which of the two calendar dates should the streak count?', owner: 'Lane', disposition: 'decision' }, 'X');
+  assert.match(long.split('\n')[0], /^# D-02: .{20,90}…$/, 'a long question is cut at a word with an ellipsis, not a fresh question mark');
+});
