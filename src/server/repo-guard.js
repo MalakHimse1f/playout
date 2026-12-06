@@ -71,7 +71,8 @@ const gitNow = (cwd, args) => execFileSync('git', ['-c', 'core.quotepath=false',
  * itself, lies inside the project folder, or is a build's own work tree (work-trees.js), also for a code folder inside
  * it. One further up is the project's own only when it has the folder's files committed, as a monorepo has a package's
  * (PL-305): a build's work tree is made from that commit. One that only happens to hold the folder further up (a home
- * folder kept in git, say) is not the project's, and a build never touches it.
+ * folder kept in git, say) is not the project's, and a build never touches it; nor one whose top is the home folder or
+ * holds it, whatever it has committed.
  * Throws when git refuses the project's own repository.
  */
 export function repoTop(dir, projectDir) {
@@ -89,6 +90,9 @@ export function repoTop(dir, projectDir) {
     return null;
   }
   if (isOwn(top)) return top;
+  // A home folder kept in git, or one that holds it, is never the project's, even with the folder's files committed
+  // (a `git add .` there once): its work tree would hold the whole home folder, and its snapshot read every file in it.
+  if (within(real(os.homedir()), top)) return null;
   try {
     gitNow(dir, ['rev-parse', '--verify', '-q', 'HEAD:./']);
     return top;

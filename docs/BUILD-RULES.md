@@ -64,7 +64,8 @@ in each folder's repository on its own.
    inside the project folder, or a larger repository that has the folder's files committed (a package of a
    monorepo). The build's work tree is then of the whole larger repository, and agents work in the folder's place
    inside it. A folder that merely sits somewhere inside another repository that has none of its files committed
-   (a home folder kept in git, say) is treated as not under git.
+   (a home folder kept in git, say) is treated as not under git. So is one inside a repository whose top is the
+   person's home folder, or a folder that holds it, whatever that repository has committed.
 2. Without git, agents still build, but nothing is committed, and a stop cannot put files back. The build
    dialog says so before anything starts, and that nothing keeps a copy of the person's own changes.
    When git refuses the project's own repository because another user account owns it, that is not "without

@@ -207,6 +207,30 @@ test('a folder that only sits inside some other repository is not the project\'s
   assert.equal(repoTop(inner, inner), null);
 });
 
+test('a home folder kept in git is never the project\'s, even when it once committed the project\'s files (PL-305)', async (t) => {
+  // A home folder that was once committed whole (`git add .` in the wrong folder) must not become a build's work tree,
+  // nor have every file in it read for the build panel.
+  const home = tempDir(t, 'playout-home-');
+  const app = path.join(home, 'code', 'app');
+  fs.mkdirSync(app, { recursive: true });
+  fs.writeFileSync(path.join(app, 'index.js'), 'export {};\n');
+  fs.writeFileSync(path.join(home, 'dotfile'), 'mine\n');
+  git(home, 'init', '-q', '-b', 'main');
+  git(home, 'add', '--all');
+  git(home, '-c', 'user.name=Sam', '-c', 'user.email=sam@example.com', 'commit', '-q', '-m', 'everything');
+  const before = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+  t.after(() => { for (const [k, v] of Object.entries(before)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } });
+  process.env.HOME = home;
+  process.env.USERPROFILE = home;
+  assert.equal(repoTop(app, app), null);
+  assert.deepEqual(await repoStatus(app, app), { git: false });
+  assert.equal(await guardRepo({ repoDir: app, projectDir: app }), null);
+  // A folder that holds the home folder (a whole drive kept in git, say) is not the project's either.
+  process.env.HOME = path.join(home, 'code');
+  process.env.USERPROFILE = path.join(home, 'code');
+  assert.equal(repoTop(app, app), null);
+});
+
 test('a package of a monorepo is under git: its repository is the monorepo, whose top lies outside the project folder (PL-305)', async (t) => {
   const mono = tempDir(t, 'playout-mono-');
   const app = path.join(mono, 'packages', 'app');
