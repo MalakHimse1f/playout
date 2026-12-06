@@ -122,7 +122,10 @@ test('PL-084: a link is never followed, and a file whose name is not read is lis
   const { server, base, dir, f } = await world(t, { ready: true, deps: { packages: [reportsHttpPackage] } });
   fs.mkdirSync(reportsDir(dir), { recursive: true });
   fs.writeFileSync(path.join(dir, 'outside.md'), `feature: ${f}\norder: history\nline: x\nhappened: secret outside the folder\n`);
-  fs.symlinkSync(path.join(dir, 'outside.md'), path.join(reportsDir(dir), 'link.md'));
+  try { fs.symlinkSync(path.join(dir, 'outside.md'), path.join(reportsDir(dir), 'link.md')); } catch (error) {
+    if (error.code !== 'EPERM') throw error;
+    return t.skip('file links need privileges here (Windows without Developer Mode)');
+  }
   fs.writeFileSync(path.join(reportsDir(dir), 'my report.md'), `feature: ${f}\nline: x\nhappened: y\n`);
   fs.writeFileSync(path.join(reportsDir(dir), '.DS_Store'), 'not a report');
 

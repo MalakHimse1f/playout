@@ -1468,7 +1468,9 @@ test('PL-101: a UI refactor finds each image current.html shows that is on disk,
   assert.deepEqual(['shots/my%20home.png', 'a/b/c/d/deep.png', 'decisions/chart.png', 'shots/new.avif'].filter((src) => one(src)), [], 'each is on disk');
   // Truly missing, or outside the folder: still named.
   // A link that leads out of the folder is not served (sendItemFile), so it is not there either.
-  fs.symlinkSync(file(dir, 'work/SS-042/shots/other.png'), file(dir, 'work/SS-043/shots/link.png'));
+  try { fs.symlinkSync(file(dir, 'work/SS-042/shots/other.png'), file(dir, 'work/SS-043/shots/link.png')); } catch (error) {
+    if (error.code !== 'EPERM') throw error; // file links need privileges here: link.png is then simply missing
+  }
   write(dir, { 'work/SS-043/.hidden/a.png': 'png' });
   const long = `${'x'.repeat(5000)}.png`;
   for (const [src, name] of [['shots/gone.png', 'shots/gone.png'], ['shots/my%20gone.png', 'shots/my gone.png'], ['../SS-042/shots/other.png', '../SS-042/shots/other.png'],

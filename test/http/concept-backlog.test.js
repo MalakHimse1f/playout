@@ -52,7 +52,7 @@ async function concepts(t, backlog = proposal) {
   fs.mkdirSync(path.join(dir, 'work', 'PL-001'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'work', 'PL-001', 'item.md'), ITEM);
   fs.copyFileSync(new URL('../../work/check.mjs', import.meta.url), path.join(dir, 'work', 'check.mjs'));
-  fs.symlinkSync(path.resolve('src'), path.join(dir, 'src'));
+  fs.symlinkSync(path.resolve('src'), path.join(dir, 'src'), process.platform === 'win32' ? 'junction' : 'dir');
   fs.writeFileSync(path.join(dir, 'BACKLOG.md'), BACKLOG.replace('| [PL-001]', '| [PL-002](work/PL-002/) | Old | Bug | Queued |\n| [PL-001]'));
   git(dir, 'init', '-q');
   git(dir, 'add', 'BACKLOG.md');

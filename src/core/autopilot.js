@@ -185,8 +185,6 @@ export const AUTOPILOT_SHAPES = {
     start: 'id',
     taps: [{ screen: 'id', el: 'string', 'go?': 'string', 'set?': [{ screen: 'id', el: 'string', text: 'string' }] }],
   },
-  // Ask changes a concept that has a demo (PL-186): screens, spec and the app in one reply.
-  change: { screens: [{ id: 'id', html: 'string' }], spec: 'string', app: 'string' },
   // Make a backlog (PL-187): one item per buildable slice of a concept, each naming its screens, elements and scenarios.
   backlog: {
     items: [{

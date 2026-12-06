@@ -13,6 +13,7 @@ import test from 'node:test';
 
 import { PROJECT_GITIGNORE, classifyProjectFile } from '../../src/core/project-files.js';
 import { autopilotDir, readAutopilot, runAutopilot } from '../../src/server/autopilot.js';
+import { writeDemo } from '../../src/server/concept-app.js';
 import { changeConcept, planChange, recoverConcepts, undoChange } from '../../src/server/concept-change.js';
 import { createFeature } from '../../src/server/pipeline.js';
 import { openContext } from '../../src/server/stage.js';
@@ -26,12 +27,13 @@ const APP = '<!doctype html><html><body><main data-screen="ledger"><h1 data-el="
 const withToggle = (label) => ({
   screens: [{ id: 'ledger', html: `<!doctype html><html><body><h1 data-el="title">Runway</h1><p data-el="balance-today">$1,240</p><button data-el="week-toggle">${label}</button></body></html>` }],
   spec: `${SPEC}\n### week-toggle\nShows the weekly view: ${label}.\n`,
-  app: APP.replace('<script>', `<button data-el="week-toggle">${label}</button><script>`),
 });
+// PL-211: a change rebuilds the demo from the changed screens; the agent replies with the taps only.
+const WIRING = { start: 'ledger', taps: [{ screen: 'ledger', el: 'week-toggle' }] };
 
 /** A concept feature whose concept 1 has a prototype; `draw` is the agent's reply to each change, in turn. */
 async function conceptWithApp(t, draw) {
-  const feature = await makeFeature(t, { over: { repo: null, kit: null }, script: { draw } });
+  const feature = await makeFeature(t, { over: { repo: null, kit: null }, script: { draw, app: WIRING } });
   const record = await createFeature(feature.dir, {
     brief: 'A personal finance app for people paid twice a month.', size: 'concept',
     concept: { depth: 'shallow', market: false, primary: 'iphone/portrait', autopilot: true }, deps: feature.deps,
@@ -287,6 +289,40 @@ test('PL-209: the copy into .next/ never writes through a link put there meanwhi
   assert.equal(result.ok, false);
   assert.match(result.error, /Runway is as it was\.$/);
   assert.deepEqual(tree(folder), before);
+});
+
+test('PL-211: Make a demo killed at any step of its swap is, once settled, wholly old with the change still undoable, or wholly rebuilt with no Undo', async (t) => {
+  const { dir, id, root, folder, change } = await conceptWithApp(t, withToggle('Week'));
+  assert.equal((await change()).ok, true, 'a change, so previous/ holds a revision Undo would put back');
+  const old = tree(folder);
+  const snapshot = path.join(tempDir(t), 'concept-1');
+  fs.cpSync(folder, snapshot, { recursive: true });
+  const reset = () => { fs.rmSync(folder, { recursive: true, force: true }); fs.cpSync(snapshot, folder, { recursive: true }); };
+  const rebuild = () => writeDemo(autopilotDir(dir, id), path.join(root, '1'), '<!doctype html><p data-el="title">rebuilt</p>');
+
+  const whole = simulateKill(t, folder); // never killed: how many writes the rebuild makes, and what it leaves
+  rebuild();
+  t.mock.restoreAll();
+  const rebuilt = tree(folder);
+  assert.equal(rebuilt['app/index.html'], '<!doctype html><p data-el="title">rebuilt</p>');
+  assert.equal(rebuilt['app/data.json'], '{"kept":true}', 'the rest of app/ stays');
+  assert.equal(Object.keys(rebuilt).some((f) => f.startsWith('previous/')), false, 'no previous/: Undo is not offered');
+  assert.equal(undoChange(dir, id, '1'), null);
+
+  const seen = new Set();
+  for (let k = 0; k <= whole.count; k++) {
+    reset();
+    simulateKill(t, folder, { after: k });
+    try { rebuild(); } catch { /* killed */ }
+    t.mock.restoreAll();
+    seen.add(recoverConcepts(dir).find((r) => r.n === 1)?.outcome ?? 'nothing');
+    const now = JSON.stringify(tree(folder));
+    assert.ok([JSON.stringify(old), JSON.stringify(rebuilt)].includes(now), `killed after write ${k}: a mixed concept\n${now}`);
+    assert.equal(fs.existsSync(path.join(folder, '.next')), false, `killed after write ${k}: .next/ is left`);
+    if (now === JSON.stringify(old)) assert.deepEqual(undoChange(dir, id, '1'), { n: 1, revision: 1 }, `killed after write ${k}: the change can still be undone`);
+    else assert.equal(undoChange(dir, id, '1'), null, `killed after write ${k}: the rebuild is in, so there is no Undo to drop it`);
+  }
+  assert.ok(seen.has('rolled back') && seen.has('finished'), [...seen].join(', '));
 });
 
 test('PL-209: .next/, its marker and autopilot\'s temp folders are local only: not canonical, and ignored by the .playout/.gitignore Playout offers', (t) => {

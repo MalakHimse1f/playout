@@ -132,13 +132,13 @@ test('a link standing in for app/ is never written through: refused up front, an
   t.after(() => fs.rmSync(outside, { recursive: true, force: true }));
   let linkNow;
   const { server, base, folder } = await drawnConcept(t, { app: answers(WIRING, () => linkNow?.()) });
-  fs.symlinkSync(outside, path.join(folder, 'app'));
+  fs.symlinkSync(outside, path.join(folder, 'app'), process.platform === 'win32' ? 'junction' : 'dir');
   const refused = await call(server, 'POST', `${base}/concepts/1/app`, { body: {} });
   assert.equal(refused.status, 409);
   assert.match(refused.json.error, /link/);
 
   fs.rmSync(path.join(folder, 'app'));
-  linkNow = () => fs.symlinkSync(outside, path.join(folder, 'app')); // app/ turns into a link while the agent works
+  linkNow = () => fs.symlinkSync(outside, path.join(folder, 'app'), process.platform === 'win32' ? 'junction' : 'dir'); // app/ turns into a link while the agent works
   const started = await call(server, 'POST', `${base}/concepts/1/app`, { body: {} });
   assert.equal(started.status, 200, started.text);
   const job = await finished(server, started.json.job.id);
@@ -217,4 +217,66 @@ test('PL-208: a demo is the drawn screens tied by taps; every screen must be rea
   assert.equal([...html.matchAll(/<template data-screen="/g)].length, 3, 'one template per drawn screen');
   assert.match(html, /<template data-screen="ledger" data-html="class=&quot;dark&quot;" data-body="class=&quot;x&quot;"><style>body\{background:#111\}<\/style><p data-el="balance">/, 'with its styles and the attributes of its html and body');
   assert.doesNotMatch(html, /<template[^>]*>[^]*<\/body>[^]*<\/template>/, 'no body tag inside a template');
+});
+
+// PL-211: Make a demo writes through the one swap a change and Undo use, which clears previous/: the rebuild is the
+// latest step, so Undo is no longer offered for the change before it, and can never drop the rebuild.
+const WEEK_SCREEN = SCREEN.replace('</body>', '<button data-el="week-toggle">Week</button></body>');
+const WEEK_SPEC = '## Ledger\n\n### balance-today\nToday.\n\n### plan-purchase\nAdds a purchase.\n\n### week-toggle\nShows the week.\n';
+const weekDraw = { screens: [{ id: 'ledger', html: WEEK_SCREEN }], spec: WEEK_SPEC };
+
+test('PL-211 Undo after a rebuild: a concept changed from Ask and then rebuilt with Make a demo offers no Undo for the change, and the rebuilt prototype stays', async (t) => {
+  const rewired = { start: 'ledger', taps: [...WIRING.taps, { screen: 'ledger', el: 'week-toggle', set: [{ screen: 'ledger', el: 'balance-today', text: '$8,680 this week' }] }] };
+  const { server, base, folder, agent } = await drawnConcept(t, { draw: weekDraw, app: [WIRING, WIRING, rewired] });
+  const run = async (url, body = {}) => {
+    const started = await call(server, 'POST', `${base}${url}`, { body });
+    assert.equal(started.status, 200, started.text);
+    const job = await finished(server, started.json.job.id);
+    assert.equal(job.state, 'done', job.error);
+    return job;
+  };
+  const concept = async () => (await call(server, 'GET', `${base}/concepts`)).json.concepts[0];
+  const app = () => fs.readFileSync(path.join(folder, 'app', 'index.html'), 'utf8');
+  const changedScreens = [{ id: 'ledger', title: 'Ledger', html: WEEK_SCREEN }];
+
+  await run('/concepts/1/app'); // the concept has a demo
+  const change = await run('/concepts/1/change', { change: 'add a week toggle' });
+  assert.deepEqual(agent.calls.map((c) => c.stage), ['app', 'draw', 'app'], 'the change rebuilt the demo from the changed screens, asking only for the taps');
+  assert.equal((await concept()).undo?.job, change.id, 'Undo is offered for the change');
+  assert.equal(app(), demoHtml(changedScreens, WIRING, 'Runway'));
+
+  await run('/concepts/1/app'); // Rebuild
+  const rebuilt = app();
+  assert.equal(rebuilt, demoHtml(changedScreens, rewired, 'Runway'), 'the rebuild is in');
+  assert.equal((await concept()).undo, null, 'Undo is not offered for the change');
+  assert.equal(fs.existsSync(path.join(folder, 'previous')), false);
+  assert.deepEqual(fs.readdirSync(folder).sort(), ['app', 'concept.json', 'screens', 'spec.md'], 'no .next/ left');
+
+  const undo = await call(server, 'POST', `${base}/concepts/1/undo`, { body: { job: change.id } });
+  assert.equal(undo.status, 409, 'an Undo pressed from an old toast or Ask entry is refused');
+  assert.equal(app(), rebuilt, 'the rebuilt prototype stays');
+  assert.match(fs.readFileSync(path.join(folder, 'screens', 'ledger.html'), 'utf8'), /week-toggle/, 'and so do the changed screens');
+});
+
+test('PL-211: a Make a demo whose swap fails keeps the old demo and the change\'s Undo', async (t) => {
+  const { server, base, folder } = await drawnConcept(t, { draw: weekDraw, app: WIRING });
+  fs.mkdirSync(path.join(folder, 'app'));
+  fs.writeFileSync(path.join(folder, 'app', 'index.html'), DEMO);
+  const started = await call(server, 'POST', `${base}/concepts/1/change`, { body: { change: 'add a week toggle' } });
+  const change = await finished(server, started.json.job.id);
+  assert.equal(change.state, 'done', change.error);
+  const before = filesOf(folder);
+
+  const rename = fs.renameSync;
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    if (String(from).endsWith(`${path.sep}.next${path.sep}app`)) throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' });
+    return rename(from, to);
+  });
+  const rebuild = await call(server, 'POST', `${base}/concepts/1/app`, { body: {} });
+  const job = await finished(server, rebuild.json.job.id);
+  t.mock.restoreAll();
+  assert.equal(job.state, 'failed');
+  assert.match(job.error, /^The prototype was not written: EPERM/);
+  assert.deepEqual(filesOf(folder), before, 'the demo, screens, spec and previous/ are as they were');
+  assert.equal((await call(server, 'GET', `${base}/concepts`)).json.concepts[0].undo?.job, change.id, 'the change can still be undone');
 });

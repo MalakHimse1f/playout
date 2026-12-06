@@ -214,7 +214,7 @@ test('PL-205: a screens folder that turns into a link to outside is never drawn 
   let linked = false;
   const draw = () => { // the link appears while the first of the concept's workers draws
     fs.mkdirSync(path.join(folder, '.drawing', '1'), { recursive: true }); // PL-208: a run draws in .drawing/
-    if (!linked) fs.symlinkSync(outside, path.join(folder, '.drawing', '1', 'screens'));
+    if (!linked) fs.symlinkSync(outside, path.join(folder, '.drawing', '1', 'screens'), process.platform === 'win32' ? 'junction' : 'dir');
     linked = true;
     return reply(drawing);
   };
