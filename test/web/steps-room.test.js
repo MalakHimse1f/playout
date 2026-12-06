@@ -1,7 +1,7 @@
 // PL-371: the workspace bar's step tabs stay tabs whatever Agent activity says. Its title takes only the room the steps
-// leave, cut with an ellipsis (its full words stay in the control's name and hover title); where they cannot be tabs
-// anyway it shows beside their picker as before. In a real browser, with the real activity.js, segmented.js and
-// bar/steps-room.js and every stylesheet.
+// leave, cut with an ellipsis after a whole word (its full words stay in the control's name and hover title); where
+// they cannot be tabs anyway it shows beside their picker as before. In a real browser, with the real activity.js,
+// segmented.js and bar/steps-room.js and every stylesheet.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -104,6 +104,21 @@ async function inBrowser(t, width, script) {
           const started = new Date(Date.now() - 12_000).toISOString();
           window.__set({ activity: [{ id: 'j1', label, project: 'pennywise', feature: 'onboarding', kind: 'autopilot', state: 'running', started, open: '/p/pennywise/f/onboarding/brief' }] });
         };
+        /** What the eye reads of a title cut with an ellipsis: the longest start of its words that fits with the dots. */
+        const seen = (title) => {
+          const text = title.textContent;
+          if (title.scrollWidth <= title.clientWidth + 0.5) return text;
+          const probe = title.cloneNode(true);
+          Object.assign(probe.style, { position: 'absolute', visibility: 'hidden', maxWidth: 'none', width: 'auto' });
+          title.parentElement.append(probe);
+          let n = 0;
+          for (let i = 1; i <= text.length; i++) {
+            probe.textContent = text.slice(0, i) + '…';
+            if (probe.getBoundingClientRect().width <= title.clientWidth + 0.5) n = i;
+          }
+          probe.remove();
+          return text.slice(0, n) + '…';
+        };
         /** Whether the steps are tabs, what the control shows, and whether every control on the bar is whole. */
         const bar = () => {
           const steps = document.querySelector('.steps');
@@ -117,6 +132,7 @@ async function inBrowser(t, width, script) {
             title: shown(title) && title.getBoundingClientRect().width > 0 ? title.textContent : null,
             titleWidth: shown(title) ? Math.round(title.getBoundingClientRect().width) : 0,
             cut: shown(title) && title.scrollWidth > title.clientWidth + 0.5 && getComputedStyle(title).textOverflow === 'ellipsis',
+            shows: shown(title) ? seen(title) : null,
             time: shown(btn.querySelector('.act-bc')) ? btn.querySelector('.act-bc').textContent : null,
             label: btn.getAttribute('aria-label'), hover: btn.title,
             whole: controls.filter((el) => !(inside(el) && hit(el))).map((el) => el.className || el.tagName),
@@ -183,6 +199,10 @@ const SCRIPT = `async ({ bar, settle, waiting }) => {
 
 const whole = (out) => {
   for (const [name, at] of Object.entries(out)) {
+    if (at.shows?.endsWith('…')) { // a cut title shows whole words, never a few letters of one
+      const kept = at.shows.slice(0, -1).trimEnd();
+      assert.ok(kept && at.title.startsWith(kept) && at.title[kept.length] === ' ', `${name}: "${at.shows}" ends after a whole word of "${at.title}"`);
+    }
     assert.deepEqual(at.whole, [], `${name}: every control on the bar whole and on screen`);
     assert.ok(at.scroll, `${name}: the bar does not scroll`);
   }
@@ -205,6 +225,33 @@ test('at 1440px the steps stay tabs whatever Agent activity says; its title is c
     assert.match(at.hover, new RegExp(`^Agent activity: ${words};`), 'and hovering shows it');
   }
   assert.equal(out.short.title, 'Ground', 'a short title shows whole');
+});
+
+test('a new title in the same cut room is cut after a whole word of its own', { skip }, async (t) => {
+  const out = await inBrowser(t, 1440, `async ({ bar, settle, waiting }) => {
+    waiting('Waiting for people'); await settle();
+    const people = bar();
+    waiting('Reading three envelope apps'); await settle();
+    const reading = bar();
+    return { people, reading };
+  }`);
+  whole(out);
+  assert.ok(out.reading.tabs && out.reading.cut, JSON.stringify(out.reading));
+  assert.match(out.reading.shows, /^Reading\b.*…$/, 'it shows its first words');
+});
+
+test('with room beside the tabs for one word and a bit, the title shows that word, not a few letters of the next', { skip }, async (t) => {
+  const out = await inBrowser(t, 1440, `async ({ bar, settle, waiting }) => {
+    // The bar narrowed until 100px is left beside the tabs: about "Waiting fo" and the time.
+    const slack = document.querySelector('.top-c').getBoundingClientRect().width - document.querySelector('.steps').getBoundingClientRect().width;
+    document.querySelector('.app').style.width = (innerWidth - slack + 100) + 'px'; await settle();
+    waiting('Waiting for people'); await settle();
+    return { people: bar() };
+  }`);
+  whole(out);
+  assert.ok(out.people.tabs, JSON.stringify(out));
+  assert.equal(out.people.shows, 'Waiting…');
+  assert.equal(out.people.time, '12s');
 });
 
 test('with too little room beside the tabs the title and time give way to the spinner, the words kept; the tabs stay', { skip }, async (t) => {

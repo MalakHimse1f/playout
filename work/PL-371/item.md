@@ -16,6 +16,8 @@ The step tabs stay as tabs at 1440 px whatever the Agent activity label says; th
 
 Decided 2026-12-06 by the orchestrator for Lane (Lane may change it): on the workspace bar the activity control's title takes only the room the step tabs leave and is cut with an ellipsis, its full words kept in the control's screen-reader name and hover title. With under 40px left, the title and time give way to the spinner. Where the tabs are in their picker even with no title (a narrow bar or long names), the title keeps its old cap beside the picker.
 
+Decided 2026-12-06 by the orchestrator for Lane (Lane may change it): the activity title is cut only after a whole word, with an ellipsis ("Waiting… 12s" at 1440 px, not "Waiting f… 12s"), beside the tabs and at the bar's cap beside the picker alike; with no room for its first word the title and time give way to the spinner, its full words still in the control's screen-reader name and hover title.
+
 ## Definition of done
 
 ```gherkin
