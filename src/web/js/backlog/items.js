@@ -7,7 +7,7 @@
 // Saved to (PL-215): a project with a code folder writes to it, shown read only. One with none is offered a folder on
 // this machine, which the owner may change by typing a path; Write makes it, and a folder that already has files is
 // used only after the owner says yes. Visitors see the folder's name and cannot change it.
-import { scopeRows, scenariosText } from '/core/backlog-items.js';
+import { dispositionWords, heldBy, scopeRows, scenariosText } from '/core/backlog-items.js';
 import { request } from '../api.js';
 import { actions, getState } from '../state.js';
 import { clear, clock, h, icon, plural, shortDir, toast } from '../ui.js';
@@ -38,6 +38,7 @@ export function itemList({ projectId, featureId, frame, onChange, onWritten }) {
   let busy = false;
   let proposedOnce = false;
   let where = null;        // the Saved to line, made once per proposal
+  const opened = new Set(); // the items whose assumptions are open to read
   const owner = () => getState().me?.owner !== false;
   /** Keyboard focus to what the last action leaves in its place, once the list is drawn again. */
   const focusSoon = (selector) => setTimeout(() => document.querySelector(selector)?.focus());
@@ -173,16 +174,43 @@ export function itemList({ projectId, featureId, frame, onChange, onWritten }) {
           h('button.btn.sm', { type: 'button', data: { k: `undo-${i}` }, attrs: { 'aria-label': `Undo dropping ${item.title}` }, onclick: async () => { if (await change({ i, drop: false })) focusSoon(`.bl-it[data-i="${i}"] .bl-it-drop`); } }, 'Undo')));
     }
     const screens = item.screens.map((id) => data.proposal.result.screens?.find((s) => s.id === id)?.title ?? id);
-    return h('div.bl-it', { data: { i: String(i) }, attrs: { 'aria-current': editing === i ? 'true' : null } },
+    const held = heldBy(item).length > 0;
+    return h('div.bl-it', { data: { i: String(i), held: held ? '1' : null }, attrs: { 'aria-current': editing === i ? 'true' : null } },
       h('div.bl-it-h',
         h('b.bl-it-t', item.title),
+        h('span.tag', held ? 'Needs decision' : 'Proposed'),
         item.edited ? h('span.tag', 'Edited') : null,
         owner() ? h('span.bl-it-b',
           h('button.btn.sm.bl-it-edit-b', { type: 'button', data: { k: `edit-${i}` }, attrs: { 'aria-label': `Edit ${item.title}`, 'aria-expanded': String(editing === i) }, onclick: () => { editing = i; onChange(); } }, 'Edit'),
           h('button.btn.sm.bl-it-drop', { type: 'button', data: { k: `drop-${i}` }, attrs: { 'aria-label': `Drop ${item.title}` }, onclick: async () => { if (editing === i) editing = null; if (await change({ i, drop: true })) focusSoon(`.bl-it[data-i="${i}"] button`); } }, 'Drop')) : null),
       h('p.bl-it-m', [screens.length ? `Screens: ${screens.join(', ')}` : 'No screen drawn yet', plural(item.scenarios.length, 'scenario')].join(' · ')),
-      h('dl.bl-it-s', scopeRows(item, titleOf).flatMap(([k, v]) => [h('dt', k), h('dd', Array.isArray(v) ? h('ul.bl-it-l', v.map((x) => h('li', x))) : v)])),
+      h('dl.bl-it-s', scopeRows(item, titleOf).flatMap(([k, v, list]) => [h('dt', k), h('dd', list ? assumptionsCell(i, v, list) : Array.isArray(v) ? h('ul.bl-it-l', v.map((x) => h('li', x))) : v)])),
+      specLine({ job: proposal().job }, proposal().revision, proposal().spec),
       problems?.length ? h('p.bl-it-x', { attrs: { role: 'alert' } }, problems.join(' ')) : null);
+  }
+
+  /**
+   * The Assumptions line (PL-222): how many and how they stand, opened to read each with its owner and disposition.
+   * The owner of the step sets each one: Accept as default, or Needs a decision, which holds the item when written.
+   */
+  function assumptionsCell(i, summary, list) {
+    if (!list.length) return summary;
+    const open = opened.has(i);
+    const toggle = h('button.lk.bl-as-k', { type: 'button', data: { k: `assumptions-${i}` }, attrs: { 'aria-expanded': String(open) }, onclick: () => { if (open) opened.delete(i); else opened.add(i); onChange(); } }, summary);
+    if (!open) return toggle;
+    return [toggle, h('ul.bl-as', list.map((a, at) => h('li.bl-as-a', { data: { disposition: a.disposition } },
+      h('div.bl-as-t', h('span', a.text), h('span.bl-as-w', [a.owner ? `Owner: ${a.owner}` : null, dispositionWords(a), a.note].filter(Boolean).join(' · '))),
+      owner() && a.disposition !== 'answered'
+        ? h('button.btn.sm', { type: 'button', data: { k: `disposition-${i}-${at}` }, attrs: { 'aria-label': `${a.disposition === 'decision' ? 'Accept as default' : 'Needs a decision'}: ${a.text}` }, onclick: async () => { if (await change({ i, item: { disposition: { at, to: a.disposition === 'decision' ? 'default' : 'decision' } } })) focusSoon(`[data-k="disposition-${i}-${at}"]`); } },
+          a.disposition === 'decision' ? 'Accept as default' : 'Needs a decision')
+        : null)))];
+  }
+
+  /** "From spec revision 7f3a2c1 · <spec>": the spec as it was at that revision, opened in a new tab (PL-222). */
+  function specLine(which, revision, file) {
+    if (!revision) return null;
+    const href = `${base}/spec?${new URLSearchParams(which)}`;
+    return h('p.bl-it-rev', `From spec revision ${revision}`, file ? [' · ', h('a.lk', { href, attrs: { target: '_blank', rel: 'noopener' } }, file)] : null);
   }
 
   function writtenCard(w) {
@@ -191,14 +219,15 @@ export function itemList({ projectId, featureId, frame, onChange, onWritten }) {
     return h('div.bl-it.done', { data: { item: w.item } },
       h('div.bl-it-h', h('b.bl-it-t', h('code', w.item), ' ', w.title), h('span.tag', w.status ?? 'not in the backlog')),
       h('dl.bl-it-s', h('dt', 'Waits on'), h('dd', w.waits?.length ? w.waits.map(writtenTitle).join(', ') : 'Nothing. Works on its own.')),
-      h('p.bl-it-m', later));
+      h('p.bl-it-m', later),
+      w.spec ? specLine({ item: w.item }, w.revision, w.spec) : null);
   }
 
   function sourceLine() {
     const p = proposal();
     const kept = items().length - dropped().size;
     const from = p.route === 'concept' ? `Proposed from the spec of ${p.result.name}${p.revision ? ` at revision ${p.revision}` : ''}` : `Proposed from the spec at revision ${p.revision}`;
-    return `${from} · ${dropped().size ? `${kept} of ${plural(items().length, 'item')} kept` : plural(items().length, 'item')} · nothing is written until you confirm`;
+    return [from, dropped().size ? `${kept} of ${plural(items().length, 'item')} kept` : plural(items().length, 'item'), p.result.sizeNote, 'nothing is written until you confirm'].filter(Boolean).join(' · ');
   }
 
   function folderWords() {
@@ -217,7 +246,8 @@ export function itemList({ projectId, featureId, frame, onChange, onWritten }) {
         owner() ? h('button.lk', { type: 'button', onclick: async () => { await cancel(); propose(); } }, 'Propose again') : null) : null,
       h('div.bl-its', { attrs: { role: 'list', 'aria-label': 'Proposed backlog items' } }, items().map((item, i) => card(item, i, data.problems?.[i]))),
       h('div.bl-it-foot',
-        h('span', `${plural(kept, 'item')} to BACKLOG.md in ${folderWords()}`),
+        // PL-222: how many of them an assumption holds as Needs decision.
+        h('span', `${plural(kept, 'item')} to BACKLOG.md in ${folderWords()}.${p.held ? ` ${p.held} will be held as Needs decision.` : ''}`),
         owner() ? h('span.bl-it-acts',
           h('button.btn', { type: 'button', disabled: busy, data: { k: 'cancel' }, onclick: cancel }, 'Cancel'),
           h('button.btn.pri', { type: 'button', disabled: busy || !kept || p.stale, data: { primary: '1', k: 'write' }, onclick: write }, busy ? 'Writing…' : `Write ${plural(kept, 'item')}`)) : h('span.dimmer', 'The person running Playout writes them.')),

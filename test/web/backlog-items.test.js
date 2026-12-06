@@ -86,9 +86,9 @@ test('a proposal lists each item with its scope; Drop folds one and the count fo
 
   assert.deepEqual(before.cards.map((c) => c.title), ['See this week on Today', 'Look back over a month']);
   assert.deepEqual(before.cards[1].scope, [
-    ['Size', '1 day'], ['Waits on', 'See this week on Today'], ['Assumptions', 'None'], ['Not in this item', 'Nothing named'],
-  ], 'every scope line filled, in plain words');
-  assert.deepEqual(before.cards[0].scope[1], ['Waits on', 'Nothing. Works on its own.']);
+    ['Assumptions', 'None'], ['Not in this item', 'Nothing named'], ['Size', '1 day'], ['Waits on', 'See this week on Today'],
+  ], 'every scope line filled, in plain words, in the order PL-222\'s wireframe reads them');
+  assert.deepEqual(before.cards[0].scope[3], ['Waits on', 'Nothing. Works on its own.']);
   assert.match(before.foot, /^2 items to BACKLOG\.md in .*habits.*Write 2 items$/);
 
   assert.deepEqual(after.cards.map((c) => c.title), ['See this week on Today']);

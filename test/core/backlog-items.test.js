@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 import { insertRows } from '../../src/core/adopt.js';
-import { editItem, itemCategory, itemProblems, parseScenarios, scenariosText, scopeRows, specItems, specRevision, waitCircle } from '../../src/core/backlog-items.js';
+import { assumptionLine, assumptionSummary, editItem, heldBy, itemCategory, itemProblems, orderWaits, parseScenarios, scenariosText, scopeRows, sizeIn, sizeText, specItems, specRevision, waitCircle } from '../../src/core/backlog-items.js';
 import { parseBacklog } from '../../src/core/backlog.js';
 import * as R from '../../src/core/record.js';
 
@@ -28,17 +28,74 @@ test('a feature in two slices proposes two items, the second waiting on the firs
   assert.match(now.size, /^\d+(\.\d+)? days?$/);
   assert.ok(now.notIn.includes('Looking back at a habit'), 'what waits for the next slice is not in the first item');
   assert.ok(!later.notIn.includes('Month grid'), 'what the second item builds is not listed as left out of it');
-  assert.ok(now.assumptions.length > 0);
-  // The scope lines a card shows, every one said plainly.
-  assert.deepEqual(scopeRows(later, (i) => items[i].title).map(([k]) => k), ['Size', 'Waits on', 'Assumptions', 'Not in this item']);
-  assert.equal(scopeRows(later, (i) => items[i].title)[1][1], 'Habit tracker');
-  assert.equal(scopeRows(now)[1][1], 'Nothing. Works on its own.');
-  // An agent's "X is in <item>." lines read one a line; names read as one line; assumptions one a line.
+  // PL-222: the item's assumptions, not the project's footing: the habit record lists a score of assumed lines
+  // (drawn components, conventions, settled lines), which the spec only counts. Each has an owner and a disposition.
+  assert.ok(R.assumptions(record).length >= 18);
+  assert.deepEqual(now.assumptions.map((a) => [a.text, a.owner, a.disposition]), [['Navigation: Tab bar with two places', 'engineering', 'default']]);
+  // PL-222: the size is the work orders the item holds, in the team's unit: the app shell and the slice's orders.
+  assert.equal(now.size, '6.5 days');
+  assert.equal(later.size, '2.5 days');
+  // The scope lines a card shows, in the wireframe's order, every one said plainly.
+  assert.deepEqual(scopeRows(later, (i) => items[i].title).map(([k]) => k), ['Assumptions', 'Not in this item', 'Size', 'Waits on']);
+  assert.equal(scopeRows(later, (i) => items[i].title)[3][1], 'Habit tracker');
+  assert.equal(scopeRows(now)[3][1], 'Nothing. Works on its own.');
+  assert.equal(scopeRows(now)[0][1], '1, accepted as default (owner: engineering)');
+  // An agent's "X is in <item>." lines read one a line; names read as one line.
   const agent = { size: '1 day', waits: [], assumptions: ['Weeks start on Monday.', 'Streaks are left out.'], notIn: ['Adding habits is in "Add a habit".', 'Reminders are in "Remind me".'] };
-  assert.deepEqual(scopeRows(agent)[3][1], ['Adding habits is in "Add a habit".', 'Reminders are in "Remind me".']);
-  assert.deepEqual(scopeRows(agent)[2][1], ['Weeks start on Monday.', 'Streaks are left out.']);
-  assert.equal(scopeRows({ ...agent, notIn: ['Month grid', 'Streak resets'] })[3][1], 'Month grid, Streak resets');
+  assert.deepEqual(scopeRows(agent)[1][1], ['Adding habits is in "Add a habit".', 'Reminders are in "Remind me".']);
+  assert.deepEqual(scopeRows(agent)[0][2].map((a) => a.text), ['Weeks start on Monday.', 'Streaks are left out.'], 'a plain line from before PL-222 still reads');
+  assert.equal(scopeRows({ ...agent, notIn: ['Month grid', 'Streak resets'] })[1][1], 'Month grid, Streak resets');
   assert.match(specRevision(record, settings), /^[0-9a-f]{7}$/);
+});
+
+test('assumptions say their owner and disposition; a disposition is set without marking the item edited', () => {
+  assert.equal(assumptionSummary([]), 'None');
+  const lanes = [{ text: 'Show today and six prior local calendar days', owner: 'Lane', disposition: 'default' }];
+  assert.equal(assumptionSummary(lanes), '1, accepted as default (owner: Lane)');
+  assert.equal(assumptionSummary([{ ...lanes[0], disposition: 'decision' }]), '1 needs a decision (owner: Lane)');
+  assert.equal(assumptionSummary([...lanes, { text: 'Undo is allowed only on the same day', owner: 'Lane', disposition: 'decision' }]), '2: 1 accepted as default, 1 needs a decision');
+  assert.equal(assumptionLine({ ...lanes[0], by: 'Lane', note: "autopilot's answer" }), "Show today and six prior local calendar days. Owner: Lane. Accepted as the default by Lane (autopilot's answer).");
+  const item = { title: 'Undo a check-in', scenarios: [{ name: 'Undo', given: ['a'], when: ['b'], then: ['c'] }], size: '1 point', waits: [], assumptions: lanes, notIn: [] };
+  const held = editItem(item, { disposition: { at: 0, to: 'decision' } }, 1, { by: 'Vera' }).item;
+  assert.equal(held.assumptions[0].disposition, 'decision');
+  assert.equal(held.edited, undefined);
+  assert.equal(heldBy(held).length, 1);
+  const back = editItem(held, { disposition: { at: 0, to: 'default' } }, 1, { by: 'Lane' }).item;
+  assert.deepEqual([back.assumptions[0].disposition, back.assumptions[0].by], ['default', 'Lane']);
+  // Words kept keep their owner; a new line is the editor's.
+  const added = editItem(item, { assumptions: 'Show today and six prior local calendar days\nWeeks start on Monday' }, 1, { by: 'Vera' }).item;
+  assert.deepEqual(added.assumptions.map((a) => a.owner), ['Lane', 'Vera']);
+  assert.match(editItem(item, { disposition: { at: 3, to: 'decision' } }, 1).problem, /Name the assumption/);
+});
+
+test('a feature\'s open question needs a decision, and the project\'s stack and platform lines stay off its items', async () => {
+  const { featureAssumptions } = await import('../../src/core/backlog-items.js');
+  const record = fixture();
+  record.stage.plan.notes = ['Open question: after westward travel, should Today count a check-in dated tomorrow?', 'Assumed the week starts on Sunday in these drawings.'];
+  record.stage.ground.supports = { rtl: { v: 'SwiftUI mirrors layouts.', footing: 'assumed' } };
+  const list = featureAssumptions(record, { by: 'Lane' });
+  assert.deepEqual(list.find((a) => a.text.startsWith('After westward')), { id: list.find((a) => a.text.startsWith('After westward')).id, key: list.find((a) => a.text.startsWith('After westward')).key, text: 'After westward travel, should Today count a check-in dated tomorrow?', owner: 'Lane', disposition: 'decision', note: 'an open question' });
+  assert.equal(list.find((a) => a.text.startsWith('The week starts')).disposition, 'default', '"Assumed" is not repeated in the line');
+  assert.ok(!list.some((a) => /^rtl/.test(a.text)), 'what the platform supports is the project\'s footing');
+});
+
+test('a size reads in the team\'s unit', () => {
+  assert.equal(sizeIn('2 points', 'points'), 2);
+  assert.equal(sizeIn('1 pt', 'points'), 1);
+  assert.equal(sizeIn('1.5 days', 'days'), 1.5);
+  assert.equal(sizeIn('1 day', 'points'), null);
+  assert.equal(sizeIn('a while', 'days'), null);
+  assert.equal(sizeText(1, 'points'), '1 point');
+  assert.equal(sizeText(37, 'agent-time'), 'about 37 min');
+});
+
+test('an item waits on another only where one of its work orders waits on the other\'s', () => {
+  const orders = [
+    { id: 'shell', waits: [] }, { id: 'a', scenario: 'a', waits: ['shell'] }, { id: 'b', scenario: 'b', waits: ['shell'] }, { id: 'c', scenario: 'c', waits: ['a'] },
+  ];
+  const items = [{ scenarios: [{ id: 'a' }] }, { scenarios: [{ id: 'b' }] }, { scenarios: [{ id: 'c' }] }];
+  assert.deepEqual(orderWaits(items, orders), [[], [0], [0]], 'the shell is the first item\'s; c builds on a');
+  assert.equal(orderWaits([{ scenarios: [{ id: 'z' }] }], orders), null, 'a plan without the scenario says nothing');
 });
 
 test('a feature in one slice proposes one item', () => {

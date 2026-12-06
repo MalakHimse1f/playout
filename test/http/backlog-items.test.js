@@ -313,7 +313,7 @@ const drawn = {
 };
 const sc = (name) => ({ name, given: ['a ledger with rent of $1,000'], when: ['I open the ledger'], then: ['the balance reads $1,240.00'] });
 const three = { items: [
-  { title: 'See the balance today', screens: ['ledger'], elements: ['balance-today'], behavior: 'Shows the balance.', ui: 'Ledger.', scenarios: [sc('Balance today')], size: '1 day', waits_on: [], assumptions: ['Rent is due on the 1st'], not_in: ['Accounts'] },
+  { title: 'See the balance today', screens: ['ledger'], elements: ['balance-today'], behavior: 'Shows the balance.', ui: 'Ledger.', scenarios: [sc('Balance today')], size: '1 day', waits_on: [], assumptions: ['A1'], not_in: ['Accounts'] },
   { title: 'See every day', screens: ['ledger'], elements: ['day-list'], behavior: 'Lists days.', ui: 'Ledger.', scenarios: [sc('Days')], size: '1 day', waits_on: ['See the balance today'], assumptions: [], not_in: [] },
   { title: 'Try a purchase', screens: ['plan'], elements: ['amount-field', 'try-button'], behavior: 'Tries one.', ui: 'Plan.', scenarios: [sc('Try')], size: '2 days', waits_on: ['See every day'], assumptions: [], not_in: [] },
 ] };
@@ -321,7 +321,7 @@ const three = { items: [
 test('a concept proposes on the same step: retitle one, drop another, write two', async (t) => {
   const script = {
     scout: { markdown: '## Competitors\n\nYNAB.', sources: [], questions: [] },
-    concepts: { assumptions: [], concepts: [concept('Runway', 'Paycheck runway'), concept('Daybook', 'A daily money journal')] },
+    concepts: { assumptions: [{ question: 'When is rent due?', answer: 'On the 1st.', why: 'The brief says monthly rent.' }], concepts: [concept('Runway', 'Paycheck runway'), concept('Daybook', 'A daily money journal')] },
     draw: drawn,
     backlog: three,
   };
@@ -349,6 +349,6 @@ test('a concept proposes on the same step: retitle one, drop another, write two'
   const backlog = fs.readFileSync(path.join(dir, 'BACKLOG.md'), 'utf8');
   assert.doesNotMatch(backlog, /See every day/);
   assert.match(fs.readFileSync(path.join(dir, 'work', 'PL-005', 'item.md'), 'utf8'), /- Waits on: See every day \(not in this backlog\)/);
-  assert.match(fs.readFileSync(path.join(dir, 'work', 'PL-004', 'item.md'), 'utf8'), /- Assumptions:\n {2}- Rent is due on the 1st/);
+  assert.match(fs.readFileSync(path.join(dir, 'work', 'PL-004', 'item.md'), 'utf8'), /- Assumptions:\n {2}- When is rent due\? On the 1st\. Owner: [^.]+\. Accepted as the default \(autopilot's answer\)\./);
   assert.match(check(dir), /OK: 5 items/);
 });

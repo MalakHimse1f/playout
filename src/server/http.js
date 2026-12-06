@@ -39,7 +39,7 @@ import { readRefactorRun } from './refactor-run.js';
 import { backlogFolderView, needsFolder, openBacklogFolder } from './backlog-folder.js';
 import { linkedBacklogs } from './repository.js';
 import { keepProposal, keptProposal, markProposalWritten, proposeBacklog, writeBacklog } from './concept-backlog.js';
-import { backlogItemsView, discardProposal, editProposal, proposeFeatureItems, specRoute, writeProposal } from './backlog-items.js';
+import { backlogItemsView, discardProposal, editProposal, itemSpec, proposeFeatureItems, specRoute, writeProposal } from './backlog-items.js';
 import { itemCategory } from '../core/backlog-items.js';
 import { changeConcept, planChange, recoverConcepts, undoChange } from './concept-change.js';
 import { stepName } from './concept-swap.js';
@@ -1846,7 +1846,7 @@ function createApp({ share, deps }) {
       const plan = planChange(dir, f, request.params.n, '', null);
       if (!plan) throw missing('There is no such concept.');
       return featureJob(request, 'backlog', 'backlog', async (ctx) => {
-        const out = await proposeBacklog(ctx, { n: plan.n });
+        const out = await proposeBacklog(ctx, { n: plan.n, by: request.person?.name });
         // PL-206: kept beside the job on this machine, so Write backlog still finds it after a restart.
         if (out.ok) keepProposal(dir, f, ctx.jobId, { by: request.person?.name, result: out.result, route: 'concept', revision: out.result.revision });
         return out;
@@ -1878,7 +1878,7 @@ function createApp({ share, deps }) {
       }
       const route = specRoute(dir, f, record, project);
       return featureJob(request, 'backlog', 'backlog', async (ctx) => {
-        const out = await proposeFeatureItems(ctx);
+        const out = await proposeFeatureItems(ctx, { by: request.person?.name });
         if (out.ok) keepProposal(dir, f, ctx.jobId, { by: request.person?.name, result: out.result, route, revision: out.result.revision });
         return out;
       }, { stage: 'backlog' });
@@ -1887,8 +1887,22 @@ function createApp({ share, deps }) {
     /** Edits, drops or brings back one proposed item (PL-528). Nothing is written to the backlog. */
     editBacklogItem(request) {
       const { dir, f } = about(request);
-      editProposal(dir, f, request.body);
+      editProposal(dir, f, request.body, { by: request.person?.name });
       return handlers.backlogItems(request);
+    },
+
+    /**
+     * The spec an item was made from, as it was at its revision (PL-222), as text a browser shows: a written item's
+     * copy in its backlog folder (`item`), or a proposal's spec while it is still at the proposal's revision (`job`).
+     */
+    backlogItemSpec(request) {
+      const { query, res } = request;
+      const { dir, f, project, record } = about(request);
+      const spec = itemSpec(dir, f, record, project, { item: query.get('item'), job: query.get('job') });
+      const text = `<!-- ${spec.file} at spec revision ${spec.revision} -->\n\n${spec.text ?? ''}`;
+      const data = Buffer.from(res.forOwner ? text : machineFolders()(text), 'utf8');
+      res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'content-length': data.length, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
+      res.end(data);
     },
 
     /** Discards a proposal that is not written (PL-528, Cancel). */
@@ -2279,6 +2293,7 @@ function createApp({ share, deps }) {
     ['POST', `${feature}/backlog-items/edit`, 'run', 'editBacklogItem'],
     ['POST', `${feature}/backlog-items/discard`, 'run', 'discardBacklogItems'],
     ['POST', `${feature}/backlog-items/write`, 'run', 'writeBacklogItems'],
+    ['GET', `${feature}/backlog-items/spec`, 'read', 'backlogItemSpec'],
     ['POST', `${feature}/build`, 'build', 'build'],
     ['GET', `${feature}/build/repo`, 'read', 'buildRepo'],
     ['GET', `${feature}/build/work-tree`, 'read', 'workTree'],

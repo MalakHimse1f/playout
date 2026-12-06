@@ -768,7 +768,7 @@ a.bl-shot:hover .bl-shot-i { transform: translateY(-3px); box-shadow: var(--sh-l
 .bl-it-s dt, .bl-it-s dd { margin: 0; padding: 4px 0; border-top: 1px solid var(--hair); }
 .bl-it-s dt { color: var(--t2); }
 .bl-it-s dd { overflow-wrap: anywhere; line-height: var(--lh-text); }
-.bl-it-l { margin: 0; padding-left: 16px; }
+.bl-it-l { margin: 0; padding-left: 16px; list-style: disc outside; }
 .bl-it-l li + li { margin-top: 2px; }
 .bl-it-x { margin: 8px 0 0; padding: 6px 10px; border: 1px dashed var(--ink); border-radius: var(--r-m); font-size: var(--fs-s); overflow-wrap: anywhere; }
 .bl-it-sub { margin-top: 10px; font-size: var(--fs-l); }
@@ -780,6 +780,15 @@ a.bl-shot:hover .bl-shot-i { transform: translateY(-3px); box-shadow: var(--sh-l
 .bl-it-note[hidden] { display: none; }
 .bl-it-side { margin: 0; padding: 0 16px; color: var(--t2); font-size: var(--fs-s); line-height: var(--lh-text); }
 @media (max-width: 560px) { .bl-it-s { grid-template-columns: 1fr; } .bl-it-s dd { border-top: 0; padding-top: 0; } }
+/* PL-222: an item's assumptions, opened to read, each with its owner, disposition and the owner's choice; its spec revision. */
+.bl-as-k { text-align: left; }
+.bl-as { display: flex; flex-direction: column; gap: 4px; margin: 6px 0 2px; padding: 0; list-style: none; }
+.bl-as-a { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 10px; padding: 6px 8px; border-radius: var(--r-m); background: var(--f1); }
+.bl-as-a[data-disposition="decision"] { outline: 1px dashed var(--ink); outline-offset: -1px; }
+.bl-as-t { display: flex; flex-direction: column; gap: 2px; flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.bl-as-w { font-size: var(--fs-xs); color: var(--t3); }
+.bl-as-a .btn { flex: none; }
+.bl-it-rev { margin: 8px 0 0; font-size: var(--fs-xs); color: var(--t3); overflow-wrap: anywhere; }
 /* Editing one item in the right pane. */
 .bl-it-edit { display: flex; flex-direction: column; gap: 10px; }
 .bl-it-f { display: flex; flex-direction: column; gap: 4px; min-width: 0; margin: 0; padding: 0; border: 0; font-size: var(--fs-s); }

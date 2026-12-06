@@ -191,8 +191,11 @@ export const AUTOPILOT_SHAPES = {
       title: 'string', screens: ['string'], elements: ['string'], behavior: 'string', ui: 'string',
       scenarios: [{ name: 'string', given: ['string'], when: ['string'], then: ['string'] }],
       // PL-528: the item's scope. Optional so an older reply still reads; the guide asks for all four.
+      // PL-222: `assumptions` names the lines of `assumed` by their ids (A1, A2, ...).
       'size?': 'string', 'waits_on?': ['string'], 'assumptions?': ['string'], 'not_in?': ['string'],
     }],
+    // PL-222: what the brief, the spec or the assumed answers leave out of the whole concept; every item lists it.
+    'out_of_scope?': ['string'],
   },
 };
 

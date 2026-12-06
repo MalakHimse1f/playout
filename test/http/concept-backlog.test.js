@@ -26,8 +26,8 @@ const drawn = {
 const scenario = (name, then) => ({ name, given: ['a ledger with rent of $1,000 on the 1st'], when: ['I open the ledger'], then: [then, 'the list shows Rent'] });
 const proposal = {
   items: [
-    { title: 'See the daily ledger with balances', screens: ['ledger'], elements: ['balance-today', 'day-list'], behavior: 'A person sees each day with its ending balance.', ui: 'The Ledger screen.', scenarios: [scenario('Ending balance today', 'the balance reads $1,240.00')] },
-    { title: 'Try a purchase before buying', screens: ['plan'], elements: ['amount-field', 'try-button'], behavior: 'A person tries a purchase before making it.', ui: 'Plan a purchase.', scenarios: [scenario('Try a purchase', 'the ledger shows the purchase')] },
+    { title: 'See the daily ledger with balances', screens: ['ledger'], elements: ['balance-today', 'day-list'], behavior: 'A person sees each day with its ending balance.', ui: 'The Ledger screen.', scenarios: [scenario('Ending balance today', 'the balance reads $1,240.00')], size: '1 day' },
+    { title: 'Try a purchase before buying', screens: ['plan'], elements: ['amount-field', 'try-button'], behavior: 'A person tries a purchase before making it.', ui: 'Plan a purchase.', scenarios: [scenario('Try a purchase', 'the ledger shows the purchase')], size: '2 days' },
   ],
 };
 
@@ -95,7 +95,9 @@ test('Make a backlog: the items are proposed first, and written on confirm as ro
   assert.match(item, /^# PL-003: See the daily ledger with balances\n\nEnhancement\n/);
   assert.match(item, /Scenario: Ending balance today\n {2}Given a ledger with rent of \$1,000 on the 1st\n {2}When I open the ledger\n {2}Then the balance reads \$1,240\.00\n {2}And the list shows Rent/);
   assert.match(item, /`balance-today`, `day-list`/);
-  assert.match(item, /From the concept Runway, spec `\.playout\/features\/[^/]+\/autopilot\/concepts\/1\/spec\.md/);
+  // PL-222: the spec is copied beside the items even though it lives in this folder, so the link keeps its revision.
+  assert.match(item, /From the concept Runway, spec `docs\/runway\/spec\.md`, screens `docs\/runway\/screens\/`/);
+  assert.equal(fs.readFileSync(path.join(dir, 'docs', 'runway', 'spec.md'), 'utf8').trim(), drawn.spec);
   const wire = fs.readFileSync(path.join(dir, 'work', 'PL-003', 'wireframe.html'), 'utf8');
   assert.match(wire, /srcdoc="[^"]*data-el=&quot;balance-today&quot;/);
   assert.doesNotMatch(wire, /<script/i);
