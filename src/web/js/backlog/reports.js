@@ -77,6 +77,11 @@ const WHERE = { title: 'Title', goal: 'Goal', done: 'Done when', dont: 'Do not b
 // A line the order file prints from elsewhere is named by its section (PL-138).
 const whereOf = (at) => WHERE[at.field] ?? at.label ?? 'Work order';
 const engineer = (ctx) => ['engineering', 'lead'].includes(ctx.s.me?.seat);
+// What a person can do about a token line. A handed-off slice's direction is frozen (PL-086): no card offers to
+// accept another one before the next slice.
+const visualWords = (ctx, inVisual) => (ctx.s.view?.record?.handoff
+  ? `This slice is handed off, so its visual direction is frozen. Keep the line with a reason, or accept another direction in the next slice${inVisual ? '' : ', in the Visual step'}.`
+  : inVisual ? 'Accept another direction here, or keep the line with a reason.' : 'Product changes the visual direction in the Visual step.');
 
 async function act(ctx, report, body, done) {
   registerReportsApi();
@@ -205,7 +210,7 @@ function card(ctx, item, report, { quote = true, inVisual = false } = {}) {
     report.stale ? h('p.rp-old', 'Written against an earlier version of the spec. The line may have changed since.') : null,
     !at && !report.error && !report.outcome ? h('p.rp-old', 'No line of this work order reads like it now. It may have been changed already. It cannot be moved to another line: keep it as a record or dismiss it, with a reason.') : null,
     !report.outcome && how === 'correct' && !engineer(ctx) ? h('p.rp-old', 'Engineering corrects this line.') : null,
-    !report.outcome && how === 'visual' ? h('p.rp-old', inVisual ? 'Accept another direction here, or keep the line with a reason.' : 'Product changes the visual direction in the Visual step.') : null,
+    !report.outcome && how === 'visual' ? h('p.rp-old', visualWords(ctx, inVisual)) : null,
     !report.outcome && how === 'none' ? h('p.rp-old', 'Playout writes this line from the rest of the spec. Change it where it comes from, or keep the line with a reason.') : null,
     report.outcome
       ? h('p.rp-fix.rp-out', h('span', `${report.outcome.kept ? 'Kept' : 'Dismissed'} by ${report.outcome.by} · ${relTime(report.outcome.at)}`), report.outcome.why)

@@ -53,10 +53,18 @@ test('a token line report goes to the Visual step and is shown there', { skip },
         const tokenButtons = buttons(tokenCard);
         [...tokenCard.querySelectorAll('button')].find((b) => b.textContent === 'Open the Visual step')?.click();
         const side = aside.querySelectorAll('.rp-card');
-        document.querySelector('output').textContent = JSON.stringify({
+        const result = {
           order: main.textContent, tokenText: tokenCard.textContent, tokenButtons, introText: introCard.textContent, introButtons: buttons(introCard), went,
           side: aside.textContent, sideCards: side.length, sideButtons: side.length ? buttons(side[0]) : [],
-        });
+        };
+        // Handed off: the direction is frozen (PL-086), so neither card says to accept another one now.
+        const frozen = { ...ctx, s: { ...ctx.s, view: { record: { ...ctx.s.view.record, handoff: { by: 'Lane', at: '2026-12-04T08:00:00Z' } } } } };
+        frozen.repaint = () => {};
+        main.replaceChildren(reportSection(item, frozen) ?? '');
+        aside.replaceChildren(visualReports(frozen) ?? '');
+        result.frozenOrder = main.querySelector('[data-report="r1"]').textContent;
+        result.frozenSide = aside.textContent;
+        document.querySelector('output').textContent = JSON.stringify(result);
       </script>`,
   });
   const { stdout } = await promisify(execFile)(browser, [
@@ -80,4 +88,8 @@ test('a token line report goes to the Visual step and is shown there', { skip },
   assert.match(result.side, /The accent fails contrast\./);
   assert.match(result.side, /Accept another direction here, or keep the line with a reason\./);
   assert.deepEqual(result.sideButtons, ['Keep the line'], 'no button back to the step it is already in');
+  assert.doesNotMatch(result.frozenSide, /Accept another direction here/, 'a handed-off slice cannot accept another direction');
+  assert.match(result.frozenSide, /This slice is handed off, so its visual direction is frozen\. Keep the line with a reason, or accept another direction in the next slice\./);
+  assert.doesNotMatch(result.frozenOrder, /Product changes the visual direction in the Visual step/);
+  assert.match(result.frozenOrder, /This slice is handed off, so its visual direction is frozen\./);
 });
