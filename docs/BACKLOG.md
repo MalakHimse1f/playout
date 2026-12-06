@@ -63,7 +63,6 @@ Real Codex runs covered a folderless concept and two changes in [T3 Code at 5a84
 - [ ] At phone width a device column wider than the screen keeps its pose picker and Play over the middle of the column, so they come into view only when the canvas is panned.
 - [ ] Build checks (`checks` in playout.json) run in the first code folder only.
 - [ ] Exporting the interface profile into the code writes it to the first code folder only.
-- [ ] A code folder that sits in the middle of a larger repository counts as not under git (build rule 1).
 - [ ] Removing the first code folder leaves Playout's own files where they are. The project does not move.
 - [ ] Layout: each part in the right pane shows its id and kind (for example cancel-habit, nav-item). Agents and comments use them; a person reading the pane has no use for them.
 - [ ] Layout: the page list marks the page at the top of the canvas. After a jump to a frame lower down, the list can still mark the page above it.

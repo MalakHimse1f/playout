@@ -259,9 +259,9 @@ export function askFor(script) {
  * A server with one registered project and one feature. `ready` runs the pipeline first, so that the
  * record holds every stage.
  */
-export async function world(t, { ready = false, script = {}, share = false, over, files, deps = {} } = {}) {
+export async function world(t, { ready = false, script = {}, share = false, over, files, deps = {}, sub } = {}) {
   const asks = { ...interactive, ...script };
-  const feature = await makeFeature(t, { script: { ground, layout, ...asks, ask: askFor(asks.ask) }, over, files });
+  const feature = await makeFeature(t, { script: { ground, layout, ...asks, ask: askFor(asks.ask) }, over, files, sub });
   addProject(feature.dir);
   if (ready) {
     const result = await runPipeline(feature.open(), { auto: true });

@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 
 import { crewProblem, runBuild } from '../../src/server/build.js';
-import { guardRepo, refusedRepo, repoStatus } from '../../src/server/repo-guard.js';
+import { guardRepo, refusedRepo, repoStatus, repoTop } from '../../src/server/repo-guard.js';
 import { runPipeline } from '../../src/server/pipeline.js';
 import { makeFeature, outputs, reply, tempDir } from './helpers.js';
 
@@ -198,6 +198,31 @@ test('a folder that only sits inside some other repository is not the project\'s
   fs.mkdirSync(inner);
   assert.deepEqual(await repoStatus(inner, inner), { git: false });
   assert.equal(await guardRepo({ repoDir: inner, projectDir: inner }), null);
+  // A repository further up with commits, but none of the folder's files, is not the project's either (PL-305).
+  fs.writeFileSync(path.join(outer, 'dotfile'), 'mine\n');
+  git(outer, 'add', 'dotfile');
+  git(outer, '-c', 'user.name=Sam', '-c', 'user.email=sam@example.com', 'commit', '-q', '-m', 'dotfiles');
+  fs.writeFileSync(path.join(inner, 'app.js'), 'untracked\n');
+  assert.deepEqual(await repoStatus(inner, inner), { git: false });
+  assert.equal(repoTop(inner, inner), null);
+});
+
+test('a package of a monorepo is under git: its repository is the monorepo, whose top lies outside the project folder (PL-305)', async (t) => {
+  const mono = tempDir(t, 'playout-mono-');
+  const app = path.join(mono, 'packages', 'app');
+  fs.mkdirSync(app, { recursive: true });
+  fs.writeFileSync(path.join(app, 'index.js'), 'export {};\n');
+  fs.writeFileSync(path.join(mono, 'package.json'), '{}\n');
+  git(mono, 'init', '-q', '-b', 'main');
+  git(mono, 'add', '--all');
+  git(mono, '-c', 'user.name=Sam', '-c', 'user.email=sam@example.com', 'commit', '-q', '-m', 'start');
+  assert.equal(repoTop(app, app), mono);
+  const status = await repoStatus(app, app);
+  assert.equal(status.git, true);
+  assert.equal(status.branch, 'main');
+  const held = await guardRepo({ repoDir: app, projectDir: app });
+  assert.equal(held.top, mono);
+  held.release();
 });
 
 test('a repository git refuses as another user\'s is named from git\'s own message', () => {
