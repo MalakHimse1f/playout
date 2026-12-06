@@ -18,7 +18,6 @@ Open work on the Playout web app.
 
 | ID | Title | Category | Type | Status |
 | --- | --- | --- | --- | --- |
-| [PL-138](work/PL-138/) | Wrong-line reports can't name a visual direction line | Serious bugs | Bug | Queued |
 | [PL-143](work/PL-143/) | Older projects' .gitignore drops settled reports and taken updates from Git | Serious bugs | Bug | Queued |
 | [PL-147](work/PL-147/) | Visual sample and prototype disagree on dark and accent text | Serious bugs | Bug | Queued |
 | [PL-162](work/PL-162/) | The project page doesn't show a feature waiting on a backlog question | Serious bugs | Bug | Queued |
@@ -52,6 +51,7 @@ Open work on the Playout web app.
 | [PL-271](work/PL-271/) | After the next round starts, the Layout banner says the drawing is behind the choices | UI/UX | Bug | Queued |
 | [PL-279](work/PL-279/) | The hand-off panel's line about earlier skips grows each round and shows raw rule ids | UI/UX | Bug | Queued |
 | [PL-281](work/PL-281/) | The decision picker in Required details cuts off its text and drops its arrow | UI/UX | Bug | Queued |
+| [PL-287](work/PL-287/) | The Visual step still offers Accept and Reject after hand-off | UI/UX | Bug | Queued |
 | [PL-190](work/PL-190/) | The selected concept screen shows a double ring | UI/UX | Bug | Queued |
 | [PL-191](work/PL-191/) | Standalone feature pages show the feature id in the crumb | UI/UX | Bug | Queued |
 | [PL-127](work/PL-127/) | Output mapping squashes the Choose picker for a disallowed source field | UI/UX | Bug | Queued |
@@ -83,6 +83,8 @@ Open work on the Playout web app.
 | [PL-275](work/PL-275/) | Layout problems on rows that share a part id still look new after an insert | Moderate bugs | Bug | Queued |
 | [PL-276](work/PL-276/) | Redraw and arrangement answers have no size limit | Moderate bugs | Bug | Queued |
 | [PL-282](work/PL-282/) | Slice 2's spec counts slice 1's built scenarios as scenarios to build | Moderate bugs | Bug | Queued |
+| [PL-284](work/PL-284/) | Reports on an order's capability, profile or policy lines may match no line | Moderate bugs | Bug | Queued |
+| [PL-285](work/PL-285/) | One order that fails to render breaks a feature's whole report list | Moderate bugs | Bug | Queued |
 | [PL-139](work/PL-139/) | A dismissed report with no order disappears from view | Moderate bugs | Bug | Queued |
 | [PL-144](work/PL-144/) | Updates for no feature never leave the waiting folder | Moderate bugs | Bug | Queued |
 | [PL-142](work/PL-142/) | Visual direction checks miss some of the guide's limits | Moderate bugs | Bug | Queued |
@@ -135,6 +137,7 @@ Open work on the Playout web app.
 | [PL-277](work/PL-277/) | Focus after a reload or a closed dialog can land on the wrong control | Minor bugs | Bug | Queued |
 | [PL-280](work/PL-280/) | Every skip request stores the scope slice-1 | Minor bugs | Bug | Queued |
 | [PL-283](work/PL-283/) | The guard against reading slot answers directly misses most core modules | Minor bugs | Bug | Queued |
+| [PL-286](work/PL-286/) | Report matching compares every printed line with every kept line | Minor bugs | Bug | Queued |
 | [PL-036](work/PL-036/) | Verify copied orders with a real outside agent | Minor bugs | Enhancement | Queued |
 | [PL-038](work/PL-038/) | Verify agent sizing with recorded time and tokens | Minor bugs | Enhancement | Queued |
 | [PL-039](work/PL-039/) | Verify the long Layout information card with a real agent | Minor bugs | Enhancement | Queued |
