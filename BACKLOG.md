@@ -24,6 +24,8 @@ Open work on the Playout web app.
 | [PL-385](work/PL-385/) | A question file can stay marked as Playout's view after its link is gone | Serious bugs | Bug | Queued |
 | [PL-418](work/PL-418/) | Playout's own status edits to BACKLOG.md make the merge refuse a branch that also edits it | Serious bugs | Bug | Queued |
 | [PL-439](work/PL-439/) | Only existing-screen claims are checked against the file they cite | Serious bugs | Bug | Queued |
+| [PL-481](work/PL-481/) | The start-up line about an interrupted concept step names the feature by its id and the concept by number | UI/UX | Bug | Queued |
+| [PL-482](work/PL-482/) | After the refusal for a swap marker Playout did not write, the owner is not told how to clear it | UI/UX | Bug | Queued |
 | [PL-459](work/PL-459/) | A visitor refused while a step runs is told to stop it, which only its starter can do | UI/UX | Bug | Queued |
 | [PL-458](work/PL-458/) | Undo stays offered while Make a demo runs, and is gone once the demo lands | UI/UX | Bug | Queued |
 | [PL-455](work/PL-455/) | After a demo tap on a shared id the selection outline lands on the next screen | UI/UX | Bug | Queued |
@@ -185,6 +187,7 @@ Open work on the Playout web app.
 | [PL-173](work/PL-173/) | Some iOS wording still reaches web-only features | Moderate bugs | Bug | Queued |
 | [PL-158](work/PL-158/) | The desktop Backlog section is display-only and misses folder changes | Moderate bugs | Bug | Queued |
 | [PL-214](work/PL-214/) | Refactor research picks off-topic examples and has loose ends in the Mobbin check, downloads and file names | Moderate bugs | Bug | Queued |
+| [PL-485](work/PL-485/) | The start-up line for an interrupted concept step names files relative to the concept, not the raw disk error | Enhancements | Enhancement | Queued |
 | [PL-464](work/PL-464/) | The repository format says a change, an Undo and Make a demo never run together on a concept | Enhancements | Enhancement | Queued |
 | [PL-463](work/PL-463/) | A test covers the setup page following the running setup job from the reply | Enhancements | Enhancement | Queued |
 | [PL-456](work/PL-456/) | A test opens the concepts canvas and checks that the demo passes its shown screen to the spec | Enhancements | Enhancement | Queued |
@@ -207,6 +210,8 @@ Open work on the Playout web app.
 | [PL-226](work/PL-226/) | One set of readiness fields rendered as PRD, pitch or RFC, plus an API-first start with no screens | New features | Enhancement | Queued |
 | [PL-227](work/PL-227/) | Team build policy: trunk or branches, tests first, cloud workers and a headless CI check | New features | Enhancement | Queued |
 | [PL-228](work/PL-228/) | Figma frames, design-system packages and existing code as pinned sources, with Compose and React Native examples | New features | Enhancement | Queued |
+| [PL-483](work/PL-483/) | Comments in writeDemo and undoChange still say a change or Undo interrupted earlier | Minor bugs | Bug | Queued |
+| [PL-484](work/PL-484/) | A leftover .next/ with no swap marker is reported at start-up as an interrupted step that removed its unfinished files | Minor bugs | Bug | Queued |
 | [PL-461](work/PL-461/) | The Undo refusal does not name the running job beside its words | Minor bugs | Bug | Queued |
 | [PL-460](work/PL-460/) | Refactor research and layout alternatives keep their own words when a step is running | Minor bugs | Bug | Queued |
 | [PL-462](work/PL-462/) | Make a demo while the autopilot draws a concept says it has no screens instead of what is running | Minor bugs | Bug | Queued |
@@ -283,7 +288,6 @@ Open work on the Playout web app.
 | [PL-402](work/PL-402/) | One corrupt file stops or skips start-up recovery for more than itself | Minor bugs | Bug | Queued |
 | [PL-403](work/PL-403/) | The autopilot swap doesn't retry when Windows reports a file busy | Minor bugs | Bug | Queued |
 | [PL-404](work/PL-404/) | File errors still carry local paths into job errors and Undo's error reply | Minor bugs | Bug | Queued |
-| [PL-407](work/PL-407/) | An interrupted Make a demo or Undo is reported as an interrupted change | Minor bugs | Bug | Queued |
 | [PL-409](work/PL-409/) | The test helper that waits for a job leaves it running when it gives up | Minor bugs | Bug | Queued |
 | [PL-410](work/PL-410/) | A Windows link refusal skips every check in the PL-084 reports test | Minor bugs | Bug | Queued |
 | [PL-413](work/PL-413/) | Two settings tests use a Mac-only path and fail on Windows | Minor bugs | Bug | Queued |
