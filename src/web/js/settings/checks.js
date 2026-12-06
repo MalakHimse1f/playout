@@ -14,10 +14,14 @@ const COMMANDS = [
 // Not run by agents, so not held to plain commands: it prepares a build's new work tree (PL-092).
 const SETUP = { id: 'setup', name: 'Setup', about: 'Prepares a build\'s new work tree, which has none of the files git ignores (node_modules, .env). Runs there once before the agent starts, with PLAYOUT_OWNER_DIR set to your folder. Agents never run it.', hint: 'npm ci' };
 
+// The intro says who runs what: commandsFor (server/build.js) offers agents the build, test and screenshot
+// commands and never setup, so the intro must not say every command is offered (PL-149).
+export const CHECKS_LEAD = 'Run in the repository after a build. Build agents may run the build, test and screenshot commands to check their own work. Setup runs before the agent starts, and agents cannot run it.';
+
 const RULE = 'Plain commands only: letters, numbers, spaces and . / - _. For pipes, quotes, = or &&, put them in a script and name the script.';
 
 export function checksSection(ctx) {
-  const { el, body } = sectionBox({ id: 'checks', title: 'Checks', file: 'playout.json', lead: 'Run in the repository after a build, and offered to build agents so they can check their own work.' });
+  const { el, body } = sectionBox({ id: 'checks', title: 'Checks', file: 'playout.json', lead: CHECKS_LEAD });
   const draft = () => ctx.drafts().settings;
 
   const fields = COMMANDS.map((c) => {
