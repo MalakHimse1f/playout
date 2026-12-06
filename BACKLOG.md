@@ -18,7 +18,6 @@ Open work on the Playout web app.
 
 | ID | Title | Category | Type | Status |
 | --- | --- | --- | --- | --- |
-| [PL-166](work/PL-166/) | Two features linking one backlog question both count it as answered | Serious bugs | Bug | Queued |
 | [PL-202](work/PL-202/) | Undo for a concept change disappears with its toast | Serious bugs | Bug | Queued |
 | [PL-034](work/PL-034/) | Verify parallel builders and stop recovery with real agents | Serious bugs | Enhancement | Queued |
 | [PL-148](work/PL-148/) | A cloned project's commands run without asking | Serious bugs | Bug | Queued |
@@ -50,6 +49,7 @@ Open work on the Playout web app.
 | [PL-281](work/PL-281/) | The decision picker in Required details cuts off its text and drops its arrow | UI/UX | Bug | Queued |
 | [PL-287](work/PL-287/) | The Visual step still offers Accept and Reject after hand-off | UI/UX | Bug | Queued |
 | [PL-292](work/PL-292/) | Long feature names on the project page are cut off with no way to read them | UI/UX | Bug | Queued |
+| [PL-299](work/PL-299/) | A malformed backlog link shows a second error row in Backlog questions | UI/UX | Bug | Queued |
 | [PL-190](work/PL-190/) | The selected concept screen shows a double ring | UI/UX | Bug | Queued |
 | [PL-191](work/PL-191/) | Standalone feature pages show the feature id in the crumb | UI/UX | Bug | Queued |
 | [PL-127](work/PL-127/) | Output mapping squashes the Choose picker for a disallowed source field | UI/UX | Bug | Queued |
@@ -86,6 +86,9 @@ Open work on the Playout web app.
 | [PL-288](work/PL-288/) | A hand-edited .playout/.gitignore that drops settled reports gets no warning | Moderate bugs | Bug | Queued |
 | [PL-291](work/PL-291/) | One unreadable linked item file hides every waiting mark for its folder | Moderate bugs | Bug | Queued |
 | [PL-295](work/PL-295/) | The Visual sample's side navigation can draw unreadable accent text | Moderate bugs | Bug | Queued |
+| [PL-296](work/PL-296/) | Nothing outside Decide says why a backlog-linked decision is still open | Moderate bugs | Bug | Queued |
+| [PL-297](work/PL-297/) | Linking or unlinking a D-NN in one feature leaves the other feature's open pages stale | Moderate bugs | Bug | Queued |
+| [PL-298](work/PL-298/) | A record that is not valid JSON is left out of the project-wide D-NN links | Moderate bugs | Bug | Queued |
 | [PL-139](work/PL-139/) | A dismissed report with no order disappears from view | Moderate bugs | Bug | Queued |
 | [PL-144](work/PL-144/) | Updates for no feature never leave the waiting folder | Moderate bugs | Bug | Queued |
 | [PL-142](work/PL-142/) | Visual direction checks miss some of the guide's limits | Moderate bugs | Bug | Queued |
@@ -143,6 +146,8 @@ Open work on the Playout web app.
 | [PL-290](work/PL-290/) | Changing Playout's ignore rules is caught only by a hash test that does not say what else to update | Minor bugs | Bug | Queued |
 | [PL-293](work/PL-293/) | The Concepts canvas keeps its own dark-background check, so the home indicator stays black on dark concepts | Minor bugs | Bug | Queued |
 | [PL-294](work/PL-294/) | Font family lists mishandle BlinkMacSystemFont and quoted names with commas | Minor bugs | Bug | Queued |
+| [PL-300](work/PL-300/) | Reading a record with backlog links reads every feature's record | Minor bugs | Bug | Queued |
+| [PL-301](work/PL-301/) | A backlog link with a non-string folder is read differently by Decide and the server | Minor bugs | Bug | Queued |
 | [PL-036](work/PL-036/) | Verify copied orders with a real outside agent | Minor bugs | Enhancement | Queued |
 | [PL-038](work/PL-038/) | Verify agent sizing with recorded time and tokens | Minor bugs | Enhancement | Queued |
 | [PL-039](work/PL-039/) | Verify the long Layout information card with a real agent | Minor bugs | Enhancement | Queued |
