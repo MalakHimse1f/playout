@@ -28,7 +28,7 @@ import { createSpecTree } from '../decide/spectree.js';
 import { askHere, setAskSubject } from '../ask.js';
 import { givenOf, givenRuns } from '../decide/given-model.js';
 import { givenCanvas, givenThreads } from '../decide/given.js';
-import { createLinked } from '../decide/linked.js';
+import { createLinked, viewNote as linkedViewNote } from '../decide/linked.js';
 import { pathWarning } from '../path-warn.js';
 import { keepWords } from '../live.js';
 
@@ -330,6 +330,7 @@ export default {
           return h('li', { style: { '--i': i }, data: { step: d.id } }, h('button', { type: 'button', onclick: () => openDecision(d.id) }, h('i.dc-ok', icon('ok')), h('span', h('small', d.title), h('b', o?.name ?? '')), unpriced ? h('em', estimating() ? 'estimating' : 'not priced') : optEst ? h('em', `${formatOptionSize(optEst.size)} · ${formatMinutes(optEst.minutes.n, { exact: true })}`) : c ? h('em', short(c.n, unit)) : null),
             cardBadge(threadsOfDecision(v.record, d.id)));
         })),
+        v.path.map(viewAlert),
         h('div.dc-done-a', h('button.btn.pri', { type: 'button', onclick: () => frame.go(nextStep()) }, `Go to ${nextLabel()}`, icon('arrow')), h('button.btn', { type: 'button', onclick: () => { ui.view = 'settled'; paint(); } }, 'See what is settled by convention')));
     }
 
@@ -347,7 +348,18 @@ export default {
     // too is allowed (later steps need an option) only after a warning, since it writes a second copy: a conflict.
     const backlogLink = (d) => (d?.link?.authority === 'backlog' && typeof d.link.item === 'string' && typeof d.link.decision === 'string' ? d.link : null);
     const linkKey = (l) => `${l.repo}|${l.item}|${l.decision}`;
+    // A decision Playout answers into a D-NN view (authority "record"): an alert only when the file cannot hold the
+    // answer or could not be written, and why (PL-168), so the item never waits on it unexplained. Shown on the
+    // decision and, since a choice moves Decide on, where Decide lands once every decision is made (doneBlock).
+    function viewAlert(d) {
+      if (d?.link?.authority !== 'record' || typeof d.link.item !== 'string' || typeof d.link.decision !== 'string') return null;
+      const note = linkedViewNote(d.link.item, linked.get(linkKey(d.link))?.d);
+      return note ? h('p.dc-prop.dc-linkp.dc-viewp', { attrs: { role: 'alert' } }, icon('rules'),
+        h('span', h('b', `${note.head} `), note.why),
+        h('button.btn.sm', { type: 'button', onclick: () => openLinked(linkKey(d.link)) }, `Open ${d.link.item} ${d.link.decision}`)) : null;
+    }
     function linkNote(d) {
+      if (d?.link?.authority === 'record') return viewAlert(d);
       const l = backlogLink(d);
       // A backlog link naming no item ID or D-NN, or a file its item lacks, is never read: the decision stays open, and says why (PL-166).
       const problem = d?.link?.authority === 'backlog' ? R.backlogLinkProblem(d.link, linked.itemOf(d.link.repo, d.link.item)) : null;

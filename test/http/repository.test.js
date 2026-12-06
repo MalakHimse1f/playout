@@ -313,7 +313,7 @@ test('a decision a linked D-NN answers: each edit returns the revision of the by
   assert.match(note.json.error, /answered in SS-040 D-01\. Change its note there/);
 });
 
-test('a decision Playout answers keeps its read-only D-NN view current on every save, and leaves the item\'s status as it is (PL-107)', async (t) => {
+test('a decision Playout answers keeps its read-only D-NN view current on every save, and leaves a Queued item\'s status as it is (PL-107)', async (t) => {
   const { server, f, dir, base } = await world(t, { ready: true, files: backlogFiles, deps: { packages } });
   const file = path.join(dir, '.playout', 'features', f, 'record.json');
   const record = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -334,7 +334,7 @@ test('a decision Playout answers keeps its read-only D-NN view current on every 
     assert.equal(reply.status, 200, reply.text);
   };
 
-  // Any save writes the view of the open question, marked read only. The item's status is not Playout's to change here.
+  // Any save writes the view of the open question, marked read only. A Queued item waits on no question: its status stays (PL-168).
   await op('setTargets', [['iphone']]);
   let d = shown();
   assert.equal(d.outcome, 'open', d.problems.join('; '));
