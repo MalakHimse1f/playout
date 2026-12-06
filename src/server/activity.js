@@ -7,7 +7,8 @@
 //   buildRow(view, owner)      a build of a backlog item from the phone (backlog-builds.js), which runs outside jobs.js
 //   activityList(jobs, owner)  running jobs first, then the jobs that ended in the last hour, at most RECENT of them
 //   activityFeed(send)         tells every page when a job starts, moves on to a new step, or ends
-//   agentWords(route)          "claude opus high": the agent a job runs on, as its row names it (PL-229)
+//   agentWords(route)          "claude opus high": the agent a job runs on, as its row names it (PL-229); a job's
+//                              own `runsOn`, the agent it last started (PL-239)
 //   byAudience(make)           a row made once for the owner and once for visitors, however many pages listen (PL-229)
 
 import { runName } from '../web/js/backlog/progress.js';
@@ -103,17 +104,21 @@ export const agentWords = (route) => (route?.provider ? [route.provider, route.m
 /**
  * What the job is doing now: its last status line in plain words. Before an agent's first line, the agent it is
  * waiting on ("Working with claude opus high"), so the first step never reads Starting all through. A job that
- * prints no stage line names the agent it was started on (PL-229). Null when nothing is known yet.
+ * prints no stage line names the agent it last started, as the job itself keeps it (`runsOn`, PL-239), never one
+ * guessed from the routing. Null when nothing is known yet.
  */
 function stepOf(job) {
   for (let i = job.events.length - 1; i >= 0; i--) {
     const e = job.events[i];
     if (e.type === 'stage-start' && e.text) return `Working with ${String(e.text).trim()}`.slice(0, STEP_LIMIT);
+    // the lines before an agent started were another agent's, or the job's before any agent ran
+    if (e.type === 'agent-start' && agentWords(e.runsOn)) return `Working with ${agentWords(e.runsOn)}`.slice(0, STEP_LIMIT);
     if (e.type !== 'status' || !e.text) continue;
     const line = String(e.text).split('\n').map((l) => l.trim()).filter(Boolean).at(-1) ?? '';
     if (line && !ROUTE_LINE.test(line)) return line.slice(0, STEP_LIMIT);
   }
-  return job.agent ? `Working with ${job.agent}`.slice(0, STEP_LIMIT) : null;
+  const agent = agentWords(job.runsOn);
+  return agent ? `Working with ${agent}`.slice(0, STEP_LIMIT) : null;
 }
 
 /** How far a build is, when it has said its steps: work orders finished of all of them. */
@@ -133,6 +138,7 @@ export function activityRow(job, owner) {
   const { label, open } = describeJob(job);
   const running = job.state === 'running';
   const progress = running ? progressOf(job) : null;
+  const agent = agentWords(job.runsOn);
   return {
     id: job.id,
     label,
@@ -143,7 +149,7 @@ export function activityRow(job, owner) {
     state: job.state,
     ...(running && job.stopping ? { stopping: true } : {}),
     step: running ? (job.stopping ? 'Stopping' : stepOf(job)) : null,
-    ...(job.agent ? { agent: job.agent } : {}),
+    ...(agent ? { agent } : {}),
     started: job.started,
     ...(job.ended ? { ended: job.ended } : {}),
     ...(job.state === 'failed' && job.error ? { error: String(job.error).slice(0, STEP_LIMIT) } : {}),

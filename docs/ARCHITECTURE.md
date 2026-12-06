@@ -689,9 +689,9 @@ GET  /api/events?project=:p&feature=:f        server-sent events
 
 Server-sent events
 ```
-event: job       { id, kind, stage, state, type: 'status'|'text'|'tool'|'usage'|'check'|'done', text?, entry?,
-                   orders?, build?, check?, step?, request? }                     entry is the RunEntry when a stage ends
-                 RunningJob = { id, kind, stage, state: 'running', type: 'status', started, request?, events: [job events so far], lookup?, lookup_why? }
+event: job       { id, kind, stage, state, type: 'status'|'text'|'tool'|'usage'|'check'|'agent-start'|'done', text?, entry?,
+                   orders?, build?, check?, step?, runsOn?, request? }            entry is the RunEntry when a stage ends
+                 RunningJob = { id, kind, stage, state: 'running', type: 'status', started, request?, runsOn?, events: [job events so far], lookup?, lookup_why? }
 event: hello     { build }                      first on every connection: the build of the app this server serves
 event: record    { feature, version, by }       somebody changed the record: fetch it again. Heard by the
                                                 feature's streams and by the project's streams without a feature
@@ -711,6 +711,7 @@ A job's `kind` is `run`, `ask`, `draft`, `build`, `review` or `setup`. `stage` i
 - `check: { name: 'build'|'test'|'screens', state: 'running'|'passed'|'failed'|'not_run', command, ms?, why? }` on a `check` event: one check of a review. `stage` stays `review`.
 - `step: 'compare' | 'reviewer'` on a review's events: it is holding the build against the wireframes, or the reviewing agent is at work.
 - `round: { n, by, scenarios }` on the status event that starts a fix round of a review: the round's number, who sent it (`playout` for an automatic one), and the scenarios it works on.
+- `runsOn: { provider, model?, effort? }` on an `agent-start` event: the job has just started this agent. Every agent a job starts says so, and the job keeps the last one as its own `runsOn`, so Agent activity names the agent that runs, never one guessed from the routing, and none before the job has started one.
 
 A reload loses nothing: the feature reply lists the feature's running jobs, and a client that connects to the event stream is told, before anything live, every running job the stream would hear, as a `job` event carrying a `RunningJob`. `request` is what the job was asked to do, on the job and on each live event: `{ stage }` or `{ from?, to?, auto? }` for a `run`, `{ stage: 'build', orders? }` for a build, `{ stage: 'review', trigger?: 'build'|'outside', send? }` for a review, and `{ stage }` alone for the rest. A client takes a job with `events` as the whole story and rebuilds it from them. A job keeps its last 500 events, and never drops one that carries a RunEntry, a `build` or a `check`.
 

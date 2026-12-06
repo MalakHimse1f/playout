@@ -14,6 +14,8 @@ Found by the PL-229 review (2026-12-05). When a job prints no stage line, its Ag
 
 A row names the agent the job actually started with, taken from the job itself; if that is unknown it names none rather than a guess.
 
+Decided 2026-12-06 by the orchestrator for Lane (Lane may change it): a job that starts several agents (a build's lead, then its builders; a run's stages; autopilot's workers) names the one it started last, which is the one at work now, in the server's list and in the open feature's job alike. The job learns it where every job agent starts (jobDeps in src/server/http.js) and keeps it as `runsOn`; a job that starts no agent, such as a profile scan, names none.
+
 ## Definition of done
 
 ```gherkin
