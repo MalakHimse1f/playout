@@ -16,7 +16,7 @@ import {
 import { PROJECT_GITATTRIBUTES, PROJECT_GITIGNORE, classifyProjectFile, projectGitignoreState } from '../core/project-files.js';
 import { registerCliCommand, unregisterCliCommand } from './cli.js';
 import { registerHttpPackage, unregisterHttpPackage, STALE_MESSAGE } from './http.js';
-import { StoreError, backlogFolder, linkableOptions, listFeatures, ownRevision, projectDecisionLinks, readProject, readRecord, readText, recordRevision, releaseView, saveRecord, viewProblem, withProjectLock, writeFileAtomic } from './store.js';
+import { StoreError, assertRecordRevision, backlogFolder, linkableOptions, listFeatures, ownRevision, projectDecisionLinks, readProject, readRecord, readText, recordRevision, releaseView, saveRecord, viewProblem, withProjectLock, writeFileAtomic } from './store.js';
 
 export { backlogFolder };
 import { Refused, backlogLinkProblem, featureDecisions, linkedItems, recordFingerprint, requireLinkable } from '../core/record.js';
@@ -435,8 +435,8 @@ function linkLocked(project, featureId, link, who, base) {
  * is answered with it. A decision chosen in Playout already (a capability arrives chosen) links with authority
  * "record": Playout keeps its answer, and the file becomes its read-only view, marked `Authority: record`, its own
  * letters that map no option kept as null so none is ever given to another option (viewLetters). Unlinking such a
- * decision gives the file back to its item (releaseView). Refused: a file that is not Open, is linked already or is
- * Playout's view.
+ * decision, or linking it to another file, gives the file back to its item (releaseView). Files changed before the
+ * record are put back when it is not saved. Refused: a file that is not Open, is linked already or is Playout's view.
  */
 export function linkDecision(projectDir, featureId, decisionId, file, who, { base } = {}) {
   const project = readProject(projectDir);
@@ -448,7 +448,7 @@ export function linkDecision(projectDir, featureId, decisionId, file, who, { bas
     const d = featureDecisions(record).find((x) => x.id === decisionId) ?? fail(404, `This feature has no decision "${decisionId}".`);
     try { requireLinkable(record, decisionId, who); } catch (error) { if (error instanceof Refused) fail(409, error.message); throw error; }
     let link = null;
-    const put = []; // files changed before the record: put back as they were if it is not saved
+    let mark = null; // the question file that becomes Playout's view, as it is now: { file, text }
     if (file !== null) {
       const target = record.link ?? fail(409, 'Link the feature to a backlog item first: a decision links to a question of that item.');
       if (d.link?.repo === target.repo && d.link.item === target.item && d.link.decision === file) return record;
@@ -460,21 +460,10 @@ export function linkDecision(projectDir, featureId, decisionId, file, who, { bas
       const options = letterMap(f.options, linkableOptions(record, d));
       if (record.choices?.[d.id] && !record.choices[d.id].from) {
         link = { repo: target.repo, item: target.item, decision: file, authority: 'record', options: Object.fromEntries(f.options.map((o) => [o.letter, options[o.letter] ?? null])) };
-        const where = decisionFile(folder, target.item, file);
-        writeFileAtomic(where, markView(f.text, true));
-        put.push({ file: where, text: f.text });
+        mark = { file: decisionFile(folder, target.item, file), text: f.text };
       } else link = { repo: target.repo, item: target.item, decision: file, authority: 'backlog', options };
     }
     if (!link && !d.link) return record;
-    if (!link && d.link.authority === 'record' && !backlogLinkProblem(d.link)) {
-      try {
-        const given = releaseView(project.dir, d.link, featureId, decisionId);
-        if (given) put.push(given);
-      } catch (error) {
-        // A folder this project has no label for: the link goes, and nothing is written. A file that cannot be written refuses the unlink.
-        if (!(error instanceof StoreError && error.status === 404)) throw error;
-      }
-    }
     const at = new Date().toISOString();
     const next = structuredClone(record);
     const nd = featureDecisions(next).find((x) => x.id === decisionId);
@@ -490,10 +479,27 @@ export function linkDecision(projectDir, featureId, decisionId, file, who, { bas
     if (unlinked.length) next.unlinked = unlinked;
     else delete next.unlinked;
     next.updated = at;
+    // Files changed before the record, as they were: put back only while record.json is too, since once it is
+    // written they say what it says (a log line that could not be added after it changes nothing of that).
+    const put = [];
+    const unsaved = () => { try { assertRecordRevision(project.dir, featureId, recordRevision(record)); return true; } catch { return false; } };
     try {
+      // A view given back to its item: its decision unlinked, or linked to another file instead.
+      if (d.link?.authority === 'record' && !backlogLinkProblem(d.link)) {
+        try {
+          put.push(...releaseView(project.dir, d.link, featureId, decisionId));
+        } catch (error) {
+          // A folder this project has no label for: the link goes, and nothing is written. A file that cannot be written refuses it.
+          if (!(error instanceof StoreError && error.status === 404)) throw error;
+        }
+      }
+      if (mark) {
+        writeFileAtomic(mark.file, markView(mark.text, true));
+        put.push(mark);
+      }
       return saveRecord(project.dir, next, { at, by: who.by, seat: who.seat, op: 'link-decision', args: { decision: decisionId, link } }, { base: recordRevision(record) });
     } catch (error) {
-      for (const p of put) writeFileAtomic(p.file, p.text);
+      if (unsaved()) for (const p of put.reverse()) { try { writeFileAtomic(p.file, p.text); } catch { /* shown where it is */ } }
       throw error;
     }
   });

@@ -941,6 +941,14 @@ function linkDrafted(dir, given) {
 // Why the last write of a view failed, by file, until one succeeds: an error code, never the message (it names a path).
 const viewFailures = new Map();
 
+/** A file's text exactly as written, BOM included, and whether its bytes are UTF-8 text: { text, utf8 }, or null. */
+function asWritten(file) {
+  const bytes = readBytes(file);
+  if (bytes === null) return null;
+  const text = bytes.toString('utf8');
+  return { text, utf8: Buffer.from(text, 'utf8').equals(bytes) };
+}
+
 /**
  * Where one of `record`'s view links stands, or null when it cannot be written at all: { file, now, plan } with the
  * file's text now (null when there is none yet) and what it should say (planView). A file the backlog answers, one
@@ -951,7 +959,10 @@ function viewOf(project, links, record, l) {
   const item = path.join(folder.dir, 'work', l.item);
   if (!fs.statSync(item, { throwIfNoEntry: false })?.isDirectory()) return null;
   const file = path.join(item, 'decisions', `${l.file}.md`);
-  const now = readText(file);
+  // As written, BOM included, so a view keeps the bytes its item's file had (PL-172); a file that is not UTF-8 is never rewritten.
+  const written = asWritten(file);
+  if (written && !written.utf8) return null;
+  const now = written?.text ?? null;
   if (now !== null && hasConflictMarkers(now)) return null;
   // The file is Playout's only while it is marked as its view (or not there yet) and this is its one link.
   const same = links.filter((x) => x.repo === l.repo && x.item === l.item && x.file === l.file);
@@ -1047,35 +1058,45 @@ function followItemStatus(folder, id) {
  * project's write lock: the file stops saying `Authority: record` and is Open again, every other line as it was, so
  * it never claims to be a view nobody writes. Its item, moved on once the view was answered, waits on the decision
  * again (Needs decision). `link` is the decision's link ({ repo, item, decision }), `feature` and `decision` whose it
- * is. Left as it is: a file that is not marked, has conflict markers, or that another decision links too (a conflict
- * shown where it is). Returns { file, text } as it was before, to put back if the unlink is not saved, or null.
+ * is. Left as it is: a file that is not marked, is not UTF-8, has conflict markers, or that another decision links too
+ * (a conflict shown where it is). Returns each file it changed as it was before, BOM included ([{ file, text }]), to
+ * put back if the record is not saved.
  */
 export function releaseView(dir, link, feature, decision) {
   const folder = backlogFolder(readProject(dir), link.repo);
   const file = path.join(folder.dir, 'work', link.item, 'decisions', `${link.decision}.md`);
-  const text = readText(file);
-  if (text === null || hasConflictMarkers(text) || markView(text, false) === text) return null;
+  const written = asWritten(file);
+  if (!written?.utf8) return [];
+  const { text } = written;
+  if (hasConflictMarkers(text) || markView(text, false) === text) return [];
   const others = projectDecisionLinks(dir).filter((l) => l.repo === link.repo && l.item === link.item && l.file === link.decision && !(l.feature === feature && l.decision === decision));
-  if (others.length) return null;
+  if (others.length) return [];
   let next = markView(text, false);
   try { next = reopenDecision(next); } catch { /* a file that cannot be read as a decision keeps its words, no longer marked */ }
   writeFileAtomic(file, next);
   viewFailures.delete(path.resolve(file));
-  try { waitAgain(folder, link.item); } catch { /* BACKLOG.md as it is: the backlog screen shows why */ }
-  return { file, text };
+  const changed = [{ file, text }];
+  try {
+    const backlog = waitAgain(folder, link.item);
+    if (backlog) changed.push(backlog);
+  } catch { /* BACKLOG.md as it is: the backlog screen shows why */ }
+  return changed;
 }
 
-/** followItemStatus the other way: an item waiting to be picked up that has an Open question again is Needs decision. */
+/**
+ * followItemStatus the other way: an item waiting to be picked up that has an Open question again is Needs decision.
+ * Returns BACKLOG.md as it was ({ file, text }) when it changed it, else null.
+ */
 function waitAgain(folder, id) {
   const file = path.join(folder.dir, 'BACKLOG.md');
-  const bytes = readBytes(file);
-  if (bytes === null) return;
-  const text = bytes.toString('utf8');
-  if (!Buffer.from(text, 'utf8').equals(bytes)) return;
+  const written = asWritten(file);
+  if (!written?.utf8) return null;
+  const { text } = written;
   const parsed = parseBacklog(text);
   const rows = parsed.rows.filter((r) => r.id === id);
-  if (parsed.conflict || parsed.readOnly || rows.length !== 1 || statusRole(parsed.vocabulary, rows[0].status) !== 'waiting') return;
+  if (parsed.conflict || parsed.readOnly || rows.length !== 1 || statusRole(parsed.vocabulary, rows[0].status) !== 'waiting') return null;
   writeFileAtomic(file, patchStatus(text, id, rows[0].status, 'Needs decision', { open: true }));
+  return { file, text };
 }
 
 export function readRecord(dir, id) {

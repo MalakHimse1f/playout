@@ -1942,3 +1942,80 @@ test('PL-172: Decide links a decision added later on its own where the drafted o
   const logged = read(dir, '.playout/features/trail-notes/log.jsonl').trim().split('\n').map((l) => JSON.parse(l)).findLast((l) => l.op === 'stage');
   assert.ok(logged.args.linked.some((l) => l.decision === CAPABILITY.id && l.file === 'D-05'));
 });
+
+test('PL-172: a question file with a byte order mark and CRLF endings keeps both as the view, and is given back byte for byte', (t) => {
+  const { dir } = drafting(t);
+  for (const n of ['01', '02', '03', '04']) fs.rmSync(file(dir, `work/SS-040/decisions/D-${n}.md`));
+  const asWritten = `﻿${QUESTION.replace(/\n/g, '\r\n')}`;
+  write(dir, { 'work/SS-040/decisions/D-05.md': asWritten });
+  addCapability(dir);
+  const who = { by: 'Lane', seat: 'product' };
+  const rev = () => ({ base: recordRevision(readRecord(dir, 'trail-notes')) });
+  linkDecision(dir, 'trail-notes', CAPABILITY.id, 'D-05', who, rev());
+  const view = read(dir, 'work/SS-040/decisions/D-05.md');
+  assert.ok(view.startsWith('﻿# D-05: Read workouts?\r\n\r\nAuthority: record\r\nStatus: Decided\r\n'), JSON.stringify(view.slice(0, 80)));
+  const shown = readItem(dir, undefined, 'SS-040').decisions.find((x) => x.id === 'D-05');
+  assert.deepEqual([shown.authority, shown.conflict, shown.view, shown.own], ['record', null, null, true], 'Playout\'s own write, nothing to explain');
+  linkDecision(dir, 'trail-notes', CAPABILITY.id, null, who, rev());
+  assert.equal(read(dir, 'work/SS-040/decisions/D-05.md'), asWritten, 'the mark, the answer and nothing else go');
+});
+
+test('PL-172: a link or unlink whose record is saved but whose log line is not keeps the question file as the record says', (t) => {
+  const { dir } = drafting(t);
+  for (const n of ['01', '02', '03', '04']) fs.rmSync(file(dir, `work/SS-040/decisions/D-${n}.md`));
+  write(dir, { 'work/SS-040/decisions/D-05.md': QUESTION });
+  addCapability(dir);
+  const who = { by: 'Lane', seat: 'product' };
+  const rev = () => ({ base: recordRevision(readRecord(dir, 'trail-notes')) });
+  // The log cannot take the line (a folder where it should be), after record.json is written.
+  const log = file(dir, '.playout/features/trail-notes/log.jsonl');
+  fs.rmSync(log, { force: true, recursive: true });
+  fs.mkdirSync(log);
+  assert.throws(() => linkDecision(dir, 'trail-notes', CAPABILITY.id, 'D-05', who, rev()));
+  assert.equal(readRecord(dir, 'trail-notes').extra.decisions[0].link?.authority, 'record', 'the record was saved');
+  // Its answer goes in with the next save (the views are written after the log line), but it is the view already.
+  assert.match(read(dir, 'work/SS-040/decisions/D-05.md'), /^Authority: record\nStatus: /m, 'so the file stays its view');
+  assert.throws(() => linkDecision(dir, 'trail-notes', CAPABILITY.id, null, who, rev()));
+  assert.equal(readRecord(dir, 'trail-notes').extra.decisions[0].link, undefined, 'the unlink was saved');
+  assert.equal(read(dir, 'work/SS-040/decisions/D-05.md'), QUESTION, 'so the file is the item\'s again');
+});
+
+test('PL-172: an unlink whose record cannot be saved puts back the question file and its item\'s status', { skip: process.getuid?.() === 0 && 'root writes anywhere' }, (t) => {
+  const { dir } = drafting(t);
+  for (const n of ['01', '02', '03', '04']) fs.rmSync(file(dir, `work/SS-040/decisions/D-${n}.md`));
+  write(dir, { 'work/SS-040/decisions/D-05.md': QUESTION });
+  addCapability(dir);
+  const who = { by: 'Lane', seat: 'product' };
+  const rev = () => ({ base: recordRevision(readRecord(dir, 'trail-notes')) });
+  linkDecision(dir, 'trail-notes', CAPABILITY.id, 'D-05', who, rev());
+  const view = read(dir, 'work/SS-040/decisions/D-05.md');
+  const backlog = read(dir, 'BACKLOG.md');
+  assert.match(backlog, /\| Coach \| Queued \|/);
+  // record.json cannot be replaced: read-only (Windows refuses the rename) in a folder nobody can write (elsewhere).
+  const folder = file(dir, '.playout/features/trail-notes');
+  const base = rev();
+  fs.chmodSync(path.join(folder, 'record.json'), 0o444);
+  fs.chmodSync(folder, 0o555);
+  try {
+    assert.throws(() => linkDecision(dir, 'trail-notes', CAPABILITY.id, null, who, base));
+  } finally {
+    fs.chmodSync(folder, 0o755);
+    fs.chmodSync(path.join(folder, 'record.json'), 0o644);
+  }
+  assert.equal(readRecord(dir, 'trail-notes').extra.decisions[0].link?.decision, 'D-05', 'still linked');
+  assert.equal(read(dir, 'work/SS-040/decisions/D-05.md'), view, 'the view as it was');
+  assert.equal(read(dir, 'BACKLOG.md'), backlog, 'and its item still waiting to be picked up');
+});
+
+test('PL-172: linking a decision Playout answers to another question gives the first one back to its item', (t) => {
+  const { dir } = drafting(t);
+  write(dir, { 'work/SS-040/decisions/D-05.md': QUESTION, 'work/SS-040/decisions/D-06.md': QUESTION.replace('D-05', 'D-06') });
+  addCapability(dir);
+  const who = { by: 'Lane', seat: 'product' };
+  const rev = () => ({ base: recordRevision(readRecord(dir, 'trail-notes')) });
+  linkDecision(dir, 'trail-notes', CAPABILITY.id, 'D-05', who, rev());
+  const moved = linkDecision(dir, 'trail-notes', CAPABILITY.id, 'D-06', who, rev());
+  assert.equal(moved.extra.decisions[0].link.decision, 'D-06');
+  assert.match(read(dir, 'work/SS-040/decisions/D-06.md'), /^Authority: record\nStatus: Decided$/m);
+  assert.equal(read(dir, 'work/SS-040/decisions/D-05.md'), QUESTION, 'no file says it is a view nobody writes');
+});
