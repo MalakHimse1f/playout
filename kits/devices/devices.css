@@ -35,6 +35,8 @@
 /* The status bar and home indicator are drawn in --dv-status when the page sets it (light on a dark app), else black. */
 .dv-chrome{position:absolute;left:0;top:0;right:0;bottom:0;z-index:5;pointer-events:none}
 .dv-chrome.dv-under{z-index:0}
+/* Over a desk (an iPad app in a window) the status bar sits on the desk, not on the app: it keeps the kit's black. */
+.dv-under~.dv-chrome{--dv-status:initial}
 .dv-cl{position:absolute;left:0;top:0;right:0;bottom:0}
 .dv-chrome>.dv-cl>i,.dv-hl>i{position:absolute;display:block;font-style:normal}
 .dv-at{position:absolute;width:0;height:0}
