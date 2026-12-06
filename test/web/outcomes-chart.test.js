@@ -30,8 +30,8 @@ function sliceTwo(id, own) {
   return { id, record: { ...record, title: id }, log: [] };
 }
 
-test('Exception only in slice 1: the slice 2 bar is over without an exception, not striped', { skip }, async (t) => {
-  const out = computeOutcomes({ projectId: 'p', projectName: 'P', settings, features: [sliceTwo('Bare', false), sliceTwo('Own', true)] });
+/** Runs `body`, a module script that imports `names` from the Outcomes view, in headless Chrome; returns what it reports. */
+async function inPage(t, names, body) {
   const dir = tempDir(t);
   const view = new URL('../../src/web/js/views/outcomes.js', import.meta.url).href;
   const imports = { '/core/': new URL('../../src/core/', import.meta.url).href, '/kits/': new URL('../../kits/', import.meta.url).href };
@@ -44,11 +44,8 @@ test('Exception only in slice 1: the slice 2 bar is over without an exception, n
         addEventListener('unhandledrejection', (event) => report(event.reason.message));
       </script>
       <script type="module">
-        import { sizeChart, sizeNote } from ${JSON.stringify(view)};
-        const chart = sizeChart(${JSON.stringify(out.chart)});
-        const bars = [...chart.querySelectorAll('rect.out-grow')].map((r) => ({ fill: r.getAttribute('fill'), title: r.querySelector('title').textContent }));
-        const rows = ${JSON.stringify(out.slices.map((r) => [r.over > 0, r.hasException]))}.map(([o, x]) => sizeNote(o, x));
-        document.querySelector('output').textContent = JSON.stringify({ bars, rows });
+        import { ${names} } from ${JSON.stringify(view)};
+        ${body}
       </script>`,
   });
   const { stdout } = await promisify(execFile)(browser, [
@@ -56,7 +53,16 @@ test('Exception only in slice 1: the slice 2 bar is over without an exception, n
     '--disable-background-networking', '--no-first-run', '--virtual-time-budget=1200',
     `--user-data-dir=${path.join(dir, 'browser')}`, pathToFileURL(path.join(dir, 'page.html')).href,
   ], { timeout: 30_000 });
-  const result = JSON.parse(stdout.match(/<output>([^<]*)<\/output>/)?.[1].replaceAll('&quot;', '"').replaceAll('&amp;', '&'));
+  return JSON.parse(stdout.match(/<output>([^<]*)<\/output>/)?.[1].replaceAll('&quot;', '"').replaceAll('&amp;', '&'));
+}
+
+test('Exception only in slice 1: the slice 2 bar is over without an exception, not striped', { skip }, async (t) => {
+  const out = computeOutcomes({ projectId: 'p', projectName: 'P', settings, features: [sliceTwo('Bare', false), sliceTwo('Own', true)] });
+  const result = await inPage(t, 'sizeChart, sizeNote', `
+        const chart = sizeChart(${JSON.stringify(out.chart)});
+        const bars = [...chart.querySelectorAll('rect.out-grow')].map((r) => ({ fill: r.getAttribute('fill'), title: r.querySelector('title').textContent }));
+        const rows = ${JSON.stringify(out.slices.map((r) => [r.over > 0, r.hasException]))}.map(([o, x]) => sizeNote(o, x));
+        document.querySelector('output').textContent = JSON.stringify({ bars, rows });`);
   assert.equal(result.error, undefined);
   const by = Object.fromEntries(result.bars.map((b) => [b.title.split(':')[0], b]));
   assert.equal(by.Bare.fill, '#000', 'over without its own exception: a plain bar over the limit line');
@@ -64,4 +70,14 @@ test('Exception only in slice 1: the slice 2 bar is over without an exception, n
   assert.equal(by.Own.fill, 'url(#ohx)', 'over with its own exception: striped');
   assert.match(by.Own.title, /^Own: 2\.5 d, over, exception$/);
   assert.deepEqual(result.rows.sort(), [', over, exception', ', over, no exception']);
+});
+
+test('the list of exceptions names the slice each was granted for', { skip }, async (t) => {
+  const out = computeOutcomes({ projectId: 'p', projectName: 'P', settings, features: [sliceTwo('Own', true)] });
+  const result = await inPage(t, 'auditPanel', `
+        const panel = auditPanel(${JSON.stringify({ exceptions: out.exceptions, sendBacks: out.sendBacks })}, 'p');
+        const items = [...panel.querySelectorAll('.out-audit li')].map((li) => li.querySelector('div').textContent);
+        document.querySelector('output').textContent = JSON.stringify({ items });`);
+  assert.equal(result.error, undefined);
+  assert.deepEqual(result.items, ['Own · slice 2Needed for the demo.', 'Own · slice 1Launch week.']);
 });

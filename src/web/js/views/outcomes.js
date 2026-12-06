@@ -121,6 +121,25 @@ export function sizeChart(chart) {
   }, ...nodes);
 }
 
+/** Exceptions and send-backs, newest first, each with who and why; an exception names the slice it was granted for. */
+export function auditPanel(data, projectId) {
+  const events = [
+    ...data.exceptions.map((x) => ({ kind: 'Exception', featureId: x.featureId, featureTitle: x.featureTitle, slice: x.slice, by: x.by, at: x.at, why: x.why })),
+    ...data.sendBacks.map((x) => ({ kind: 'Sent back', featureId: x.featureId, featureTitle: x.featureTitle, by: x.by, at: x.at, why: x.why })),
+  ].sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  if (!events.length) return null;
+  return h('section.out-panel',
+    h('h2', 'Exceptions and send-backs'),
+    h('p', 'Recorded by Playout with who made the call and why.'),
+    h('ul.out-audit', events.map((ev) => h('li',
+      h('span.tag', ev.kind),
+      h('div',
+        h('a.lk', { href: `/p/${encodeURIComponent(projectId)}/f/${encodeURIComponent(ev.featureId)}` }, ev.featureTitle),
+        ev.slice ? ` · slice ${ev.slice}` : null,
+        h('p', ev.why || 'No note recorded.')),
+      h('small', `${ev.by}, ${relTime(ev.at)}`)))));
+}
+
 /** Mounts the Outcomes view at `/p/:project/outcomes`. */
 export function mountOutcomes(root, { project: projectId }, { navigate }) {
   const cleanups = [];
@@ -219,22 +238,7 @@ export function mountOutcomes(root, { project: projectId }, { navigate }) {
             measure('Bug causes', r.delivery.bugCauses)))))
         : h('p.out-none', 'No slice has been handed off or merged yet.'));
 
-    const events = [
-      ...data.exceptions.map((x) => ({ kind: 'Exception', featureId: x.featureId, featureTitle: x.featureTitle, by: x.by, at: x.at, why: x.why })),
-      ...data.sendBacks.map((x) => ({ kind: 'Sent back', featureId: x.featureId, featureTitle: x.featureTitle, by: x.by, at: x.at, why: x.why })),
-    ].sort((a, b) => String(b.at).localeCompare(String(a.at)));
-
-    const auditPanel = events.length
-      ? h('section.out-panel',
-        h('h2', 'Exceptions and send-backs'),
-        h('p', 'Recorded by Playout with who made the call and why.'),
-        h('ul.out-audit', events.map((ev) => h('li',
-          h('span.tag', ev.kind),
-          h('div',
-            h('a.lk', { href: `/p/${encodeURIComponent(projectId)}/f/${encodeURIComponent(ev.featureId)}` }, ev.featureTitle),
-            h('p', ev.why || 'No note recorded.')),
-          h('small', `${ev.by}, ${relTime(ev.at)}`)))))
-      : null;
+    const audit = auditPanel(data, projectId);
 
     const bugsPanel = h('section.out-panel',
       h('h2', 'Bugs traced back to their cause'),
@@ -259,7 +263,7 @@ export function mountOutcomes(root, { project: projectId }, { navigate }) {
       chartPanel,
       slicesPanel,
       shippedPanel,
-      auditPanel,
+      audit,
       bugsPanel);
 
     clear(right,
