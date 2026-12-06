@@ -41,7 +41,7 @@ Scenario: An autopilot assumption reaches the item
 
 Each item card on the Backlog item list shows four short rows under the title: Assumptions (count, expand to read, each with Accept as default or Needs a decision), Not in this item, Size (for example "1 day" or "3 points"), and Waits on. A footer line shows "From spec revision 7f3a2c1" with the spec link. A card with a blocker is marked "Needs decision" and the write button says how many items will be held. See wireframe.html.
 
-Decided 2026-12-06 by the orchestrator for Lane (Lane may change it): Accept as default and Needs a decision on a card set the assumption for that proposal only, with the person's name; they do not write the feature's own assumption decisions, which would change the spec's revision under the proposal. The held count is said in the footer line beside Write ("1 will be held as Needs decision"), and the button keeps "Write 3 items". The spec link on a proposed card opens the spec while it is at the proposal's revision; on a written card it opens the copy in the backlog folder.
+Decided 2026-12-06 by the orchestrator for Lane (Lane may change it): Accept as default and Needs a decision on a card set the assumption for that proposal only, with the person's name, on every card that carries it; they do not write the feature's own assumption decisions, which would change the spec's revision under the proposal. The held count is said in the footer line beside Write ("1 will be held as Needs decision"), and the button keeps "Write 3 items". The spec link on a proposed card opens the spec while it is at the proposal's revision; on a written card it opens the copy in the backlog folder.
 
 ## Definition of done
 

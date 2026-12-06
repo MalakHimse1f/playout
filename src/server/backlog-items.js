@@ -297,6 +297,14 @@ export function editProposal(projectDir, featureId, body, { by } = {}) {
       if (out.problem) fail(400, out.problem);
       if (out.item.waits.includes(i)) fail(400, 'An item cannot wait on itself.');
       kept.result.items[i] = out.item;
+      // An assumption is one fact: accepted or held on one card, it is so on every card that carries it.
+      const set = body.item.disposition && out.item.assumptions[body.item.disposition.at];
+      if (set?.id) {
+        kept.result.items = kept.result.items.map((item, at) => {
+          if (at === i || !(item.assumptions ?? []).some((a) => a?.id === set.id && a.disposition !== 'answered')) return item;
+          return { ...item, assumptions: item.assumptions.map((a) => (a?.id === set.id && a.disposition !== 'answered' ? { ...a, disposition: set.disposition, by: set.by, note: set.note } : a)) };
+        });
+      }
     }
     return kept;
   });

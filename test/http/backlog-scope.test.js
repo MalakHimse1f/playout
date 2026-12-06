@@ -251,6 +251,22 @@ test('a feature\'s assumption that changes the build and has no owner\'s decisio
   assert.match(check(dir), /OK: 3 items/);
 });
 
+test('accepting an assumption on one card accepts it on every card that carries it', async (t) => {
+  const split = (opts) => {
+    const ids = promptScenarios(opts).map((s) => s.id);
+    const grace = assumedOf(opts).find((a) => a.needs_decision).id;
+    return { items: [agentItem('Check in on Today', ids.filter((id) => id !== 'missed-day'), { assumptions: [grace] }), agentItem('Handle a missed day', ['missed-day'], { assumptions: [grace] })] };
+  };
+  const { server, base } = await habit(t, { record: withAssumption(false), script: split });
+  const view = await propose(server, base);
+  assert.equal(view.proposal.held, 2);
+  const accepted = await post(server, `${base}/backlog-items/edit`, { job: view.proposal.job, i: 1, item: { disposition: { at: 0, to: 'default' } } });
+  assert.equal(accepted.status, 200, accepted.text);
+  const after = (await get(server, `${base}/backlog-items`)).json;
+  assert.deepEqual(after.proposal.result.items.map((item) => item.assumptions.map((a) => a.disposition)), [['default'], ['default'], []], JSON.stringify(after.proposal.result.items.map((item) => item.assumptions)));
+  assert.equal(after.proposal.held, 0);
+});
+
 test('a feature\'s sizes are in the team\'s unit from the work orders each item holds, and it waits only where its orders do', async (t) => {
   // Three items; the agent says the last waits on the second only for build order.
   const split = (opts) => {
