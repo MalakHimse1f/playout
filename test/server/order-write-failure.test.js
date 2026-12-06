@@ -6,8 +6,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 
-import { createFeature, exportOutputs, ordersOutOfDate, rebuildOutputs, runPipeline } from '../../src/server/pipeline.js';
-import { openContext } from '../../src/server/stage.js';
+import { createFeature, exportOutputs, ordersOutOfDate, rebuildOutputs, runPipeline, writeOrders } from '../../src/server/pipeline.js';
+import { openContext, useCore } from '../../src/server/stage.js';
 import { featureDir, listFeatures, localFeatureDir, readRecord, recordRevision, saveRecord } from '../../src/server/store.js';
 import { makeFeature } from './helpers.js';
 
@@ -80,4 +80,56 @@ test('an export with one order it cannot write saves what it did write, so a dro
   assert.equal(fs.existsSync(path.join(orders, 'streak.md')), false, 'removed as Playout wrote it');
   assert.equal(manifestOf(dir, id)['orders/streak.md'], undefined);
   assert.deepEqual(ordersOutOfDate(dir, id).map((o) => o.order), ['form'], 'the blocked one is still out of date');
+});
+
+test('a dropped order whose file cannot be removed stays Playout\'s, and the next write removes it', async (t) => {
+  const { ctx, dir, id, open } = await makeFeature(t);
+  assert.equal((await runPipeline(ctx, { auto: true })).ok, true);
+  const orders = ordersOf(dir, id);
+  const record = readRecord(dir, id);
+  const dropped = record.stage.plan.orders.at(-1).id;
+  const target = path.join(orders, `${dropped}.md`);
+  assert.ok(manifestOf(dir, id)[`orders/${dropped}.md`], 'Playout wrote it');
+  const left = record.stage.plan.orders.filter((o) => o.id !== dropped);
+  saveRecord(dir, { ...record, stage: { ...record.stage, plan: { ...record.stage.plan, orders: left } } }, null, { base: recordRevision(record) });
+
+  // Another program holds the file: it cannot be removed this time (a mock, as no system blocks it the same way).
+  const rmSync = fs.rmSync;
+  const held = t.mock.method(fs, 'rmSync', (file, options) => {
+    if (path.resolve(String(file)) === path.resolve(target)) throw Object.assign(new Error(`EBUSY: resource busy or locked, unlink '${file}'`), { code: 'EBUSY', syscall: 'unlink' });
+    return rmSync(file, options);
+  });
+  await exportOutputs(open(), { pictures: false });
+  assert.ok(fs.existsSync(target), 'not removed');
+  assert.ok(manifestOf(dir, id)[`orders/${dropped}.md`], 'still Playout\'s, so it is not taken for a hand edit');
+  assert.deepEqual(ordersOutOfDate(dir, id), [{ file: `${dropped}.md`, order: dropped, why: 'another program has the file open' }]);
+
+  held.mock.restore();
+  await exportOutputs(open(), { pictures: false });
+  assert.equal(fs.existsSync(target), false, 'removed by the next write');
+  assert.equal(manifestOf(dir, id)[`orders/${dropped}.md`], undefined);
+  assert.deepEqual(ordersOutOfDate(dir, id), []);
+});
+
+test('a bug rendering an order still fails the write, and an order it did not reach keeps its out-of-date mark', async (t) => {
+  const { ctx, dir, id, open } = await makeFeature(t);
+  assert.equal((await runPipeline(ctx, { auto: true })).ok, true);
+  const orders = ordersOf(dir, id);
+  const planned = readRecord(dir, id).stage.plan.orders.map((o) => o.id);
+  const last = planned.at(-1);
+  assert.notEqual(last, planned[0]);
+  block(path.join(orders, `${last}.md`));
+  await exportOutputs(open(), { pictures: false });
+  assert.deepEqual(ordersOutOfDate(dir, id).map((o) => o.order), [last]);
+
+  // A bug rendering the first order stops the write before it reaches the blocked one: its file is still out of date.
+  const core = await useCore(open());
+  const broken = { ...core, renderOrder: () => { throw new Error('a bug rendering an order'); } };
+  assert.throws(() => writeOrders(open(), broken), /a bug rendering an order/);
+  assert.deepEqual(ordersOutOfDate(dir, id).map((o) => o.order), [last], 'the mark stays until a write of it succeeds');
+
+  // Once it can be written, the next write clears it.
+  fs.rmSync(path.join(orders, `${last}.md`), { recursive: true });
+  await exportOutputs(open(), { pictures: false });
+  assert.deepEqual(ordersOutOfDate(dir, id), []);
 });

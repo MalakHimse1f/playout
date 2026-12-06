@@ -328,6 +328,13 @@ export async function rebuildOutputs(dir, deps) {
 // this Mac beside its manifest, never in the repository (PL-169).
 const OUT_OF_DATE_FILE = 'orders-out-of-date.json';
 
+/** The marks kept in orders-out-of-date.json, by relative path: none when it is missing or not a map. */
+function readMarks(file) {
+  let marks;
+  try { marks = readJson(file, {}); } catch { return {}; }
+  return marks && typeof marks === 'object' && !Array.isArray(marks) ? marks : {};
+}
+
 /** The code to put in plain words: a folder where the file should be is said as such on every system. */
 function failureCode(error, target) {
   try { if (fs.statSync(target, { throwIfNoEntry: false })?.isDirectory()) return 'EISDIR'; } catch { /* as the error says */ }
@@ -354,8 +361,13 @@ export function writeOrders(ctx, core, { existing = false } = {}) {
   const local = path.join(localFeatureDir(ctx.projectDir, ctx.featureId), 'out');
   const manifest = path.join(local, 'generated.json');
   const owned = readJson(manifest, {}) ?? {};
+  const outOfDate = path.join(local, OUT_OF_DATE_FILE);
+  const marked = readMarks(outOfDate);
+  const ids = new Set(record.stage.plan.orders.map((order) => `orders/${order.id}.md`));
   const failed = new Map(); // rel -> the system's error code
+  const reached = new Set();
   const attempt = (rel, change) => {
+    reached.add(rel);
     try {
       change();
     } catch (error) {
@@ -364,7 +376,6 @@ export function writeOrders(ctx, core, { existing = false } = {}) {
     }
   };
   try {
-    const ids = new Set(record.stage.plan.orders.map((order) => `orders/${order.id}.md`));
     for (const [rel, sha] of Object.entries(owned)) {
       if (ids.has(rel)) continue;
       attempt(rel, () => {
@@ -385,8 +396,12 @@ export function writeOrders(ctx, core, { existing = false } = {}) {
     }
   } finally {
     writeJson(manifest, owned);
-    if (failed.size) writeJson(path.join(local, OUT_OF_DATE_FILE), Object.fromEntries(failed));
-    else fs.rmSync(path.join(local, OUT_OF_DATE_FILE), { force: true });
+    // A file this write did not reach (a bug rendering an earlier order stopped it) is as out of date as it was: its
+    // mark goes only when a write of it succeeds. One no longer planned or owned, or no longer there, has nothing to mark.
+    const kept = Object.entries(marked).filter(([rel]) => !reached.has(rel) && (ids.has(rel) || Object.hasOwn(owned, rel)) && fs.existsSync(file(rel)));
+    const marks = { ...Object.fromEntries(kept), ...Object.fromEntries(failed) };
+    if (Object.keys(marks).length) writeJson(outOfDate, marks);
+    else fs.rmSync(outOfDate, { force: true });
   }
   const left = [...failed].map(([rel, code]) => ({ file: path.basename(rel), order: path.basename(rel, '.md'), code }));
   for (const { file: name, code } of left) emit(ctx, 'note', 'export', `the work order ${name} was not written again: ${writeFailureWords(code)}`);
@@ -398,9 +413,7 @@ export function writeOrders(ctx, core, { existing = false } = {}) {
  * its orders left them: [{ file, order, why }], why in plain words (never a path or the system's message).
  */
 export function ordersOutOfDate(dir, featureId) {
-  let marks;
-  try { marks = readJson(path.join(localFeatureDir(dir, featureId), 'out', OUT_OF_DATE_FILE), {}); } catch { return []; }
-  if (!marks || typeof marks !== 'object' || Array.isArray(marks)) return [];
+  const marks = readMarks(path.join(localFeatureDir(dir, featureId), 'out', OUT_OF_DATE_FILE));
   return Object.entries(marks).map(([rel, code]) => ({ file: path.basename(rel), order: path.basename(rel, '.md'), why: writeFailureWords(code) }));
 }
 
