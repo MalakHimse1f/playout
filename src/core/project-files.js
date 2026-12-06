@@ -1,6 +1,8 @@
 // Which files under a project's `.playout/` are repository data (docs/REPOSITORY-FORMAT.md section 5).
 // Pure: no file system. The server reports with it and offers the `.playout/.gitignore` written from the same table.
 
+import { EARLIER_PROJECT_GITIGNORES } from './project-gitignore-history.js';
+
 /**
  * The class of a path under `.playout/` (forward slashes, no leading "./"):
  * 'canonical' | 'tracked-output' (regenerable, committed by Lane's decision) | 'regenerable' | 'historical' | 'local'.
@@ -117,6 +119,29 @@ export const PROJECT_GITIGNORE = `# Written by Playout with your consent (docs/R
 !/.gitignore
 !/.gitattributes
 `;
+
+/**
+ * Who wrote a project's `.playout/.gitignore` (PL-143), from its text (null when there is none): 'none'; 'current', the
+ * one offered now; 'older', one an earlier Playout wrote that nobody has edited since, so the current rules can be
+ * offered in its place; or 'own', any other text, a person's, which Playout never changes. Line endings Git may have
+ * changed and a byte order mark do not count as an edit.
+ */
+export function projectGitignoreState(text) {
+  if (text == null) return 'none';
+  const t = String(text).replace(/^﻿/, '').replace(/\r\n/g, '\n');
+  if (t === PROJECT_GITIGNORE) return 'current';
+  return EARLIER_PROJECT_GITIGNORES.includes(t) ? 'older' : 'own';
+}
+
+/**
+ * Whether an older Playout's `.playout/.gitignore` (projectGitignoreState 'older') leaves answered reports and taken
+ * updates out of Git (PL-143): it ignores inside `reports/` or `updates/` without PL-085's `settled/` and `taken/`
+ * rules. The first texts shared all of both folders and PL-085's shares them, so their update only follows later rules.
+ */
+export function olderLeavesMovedOut(text) {
+  const t = String(text ?? '').replace(/\r\n/g, '\n');
+  return (/^\/reports\/\*$/m.test(t) && !/^!\/reports\/settled\/$/m.test(t)) || (/^\/updates\/\*$/m.test(t) && !/^!\/updates\/taken\/$/m.test(t));
+}
 
 /** Logs merge by keeping both sides' lines. */
 export const PROJECT_GITATTRIBUTES = `# Written by Playout with your consent. Append-only logs keep both sides' lines when branches merge.

@@ -19,6 +19,7 @@ import { ensureSmallChangesStyle } from '../single.js';
 import { pathWarning } from '../path-warn.js';
 import { backlogSection } from './project-backlog.js';
 import { refactorDialog } from '../refactor.js';
+import { gitignoreWords, offersGitignore, reviewGitignore } from '../tracking.js';
 
 // Until app.js registers it at startup (wiring/small-changes.md), the project page does, before any frame mounts.
 
@@ -117,18 +118,23 @@ export function mount(root, { project: projectId }, { navigate }) {
       project.moveProblem ? `${project.moveProblem}. Every file is as it was; Playout tries again the next time the project opens.` : null,
       ...(project.absent ?? []).map((a) => a.why),
     ].filter(Boolean);
+    // An older Playout's .gitignore leaves files the project shares out of Git (PL-143): offered under any other note.
+    const [lead, words] = gitignoreWords(project.olderGitignore?.movedOut);
+    const gitignore = offersGitignore(project, getState().me) ? h('div.pj-note.card.soft.pj-gitignore', { attrs: { role: 'status' } }, icon('folder'),
+      h('p', h('b', lead), words),
+      h('div.pj-note-a', h('button.btn.sm', { type: 'button', onclick: () => reviewGitignore(project.id, () => actions.openProject(project.id, { quiet: true })) }, 'Review the update'))) : null;
     if (problems.length) {
       return clear(aside, h('div.pj-note.card.soft', { attrs: { role: 'status' } }, icon('doc'),
         ...problems.map((text) => h('p', text)),
-        project.absent?.some((a) => !a.tool) ? h('div.pj-note-a', h('a.btn.sm', { href: `/p/${encodeURIComponent(project.id)}/settings/about` }, 'Attach the folder')) : null));
+        project.absent?.some((a) => !a.tool) ? h('div.pj-note-a', h('a.btn.sm', { href: `/p/${encodeURIComponent(project.id)}/settings/about` }, 'Attach the folder')) : null), gitignore);
     }
     const blank = (name, text) => !String(text ?? '').trim() || fileInfo(name).placeholder.test(text);
     const empty = [blank('PROJECT.md', project.projectMd) ? ['product', 'PROJECT.md', 'what the product is'] : null, blank('AGENTS.md', project.teamMd) ? ['team', 'AGENTS.md', 'how your team writes specs'] : null].filter(Boolean);
     // The default AGENTS.md is usable as it is; only an unwritten product description is worth raising.
-    if (!empty.some(([id]) => id === 'product')) return clear(aside);
+    if (!empty.some(([id]) => id === 'product')) return clear(aside, gitignore);
     clear(aside, h('div.pj-note.card.soft', icon('doc'),
       h('p', h('b', 'Agents know nothing about this product yet. '), 'Two short files make every answer better. You can also start a feature now.'),
-      h('div.pj-note-a', empty.map(([id, name]) => h('a.btn.sm', { href: `/p/${encodeURIComponent(project.id)}/settings/${id}` }, `Write ${name}`)))));
+      h('div.pj-note-a', empty.map(([id, name]) => h('a.btn.sm', { href: `/p/${encodeURIComponent(project.id)}/settings/${id}` }, `Write ${name}`)))), gitignore);
   }
 
   function paintFeatures(project) {

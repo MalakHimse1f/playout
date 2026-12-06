@@ -39,6 +39,7 @@
 !/features/*/log.jsonl
 !/features/*/metrics.json
 !/features/*/evidence/
+!/features/*/autopilot/
 !/features/*/speckit/
 /features/*/speckit/*
 !/features/*/speckit/spec.md
