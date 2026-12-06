@@ -1,4 +1,5 @@
 // What a person who is not the owner is told of this machine's folders: their names, never where they are.
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -46,6 +47,19 @@ export function machineFolders() {
     }
   }
   return maskFolders(folders);
+}
+
+/**
+ * A message as a person is told it about one folder (PL-210): every path inside `folder` named relative to it with
+ * forward slashes (a disk error's "open 'C:\…\concepts\1\.next\spec.md'" says ".next/spec.md"), and this machine's
+ * other folders by their names (machineFolders).
+ */
+export function relativeTo(folder, text) {
+  const own = [path.resolve(folder)];
+  try { own.push(fs.realpathSync(folder), fs.realpathSync.native(folder)); } catch { /* not there: as given */ }
+  const written = [...new Set(own.flatMap(spellings))].sort((a, b) => b.length - a.length);
+  const pattern = new RegExp(`(?:${written.map(literal).join('|')})(?:(?:\\\\{1,2}|/)([^'"\\s]*))?(?=['"\\s]|$)`, AS_ONE ? 'gi' : 'g');
+  return machineFolders()(String(text).replace(pattern, (_, rest) => (rest ? rest.replace(/\\{1,2}/g, '/') : '.')));
 }
 
 /** A value as JSON for a visitor. A `repo`, `dir` or `path` that is a full or "../" path is cut to its name however it is written. */

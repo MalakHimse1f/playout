@@ -278,7 +278,8 @@ export function pageSizing(html) {
   const found = new Set();
   const css = [...String(html).matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)].map((m) => m[1]).join('\n').replace(/\/\*[\s\S]*?\*\//g, '');
   const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1].split(',').some((sel) => PAGE.test(sel.trim())));
-  const inline = [...String(html).matchAll(/<(?:html|body)\b[^>]*?\sstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)].map((m) => m[1] ?? m[2]);
+  // PL-210: an unquoted style attribute (style=height:2000px) counts too.
+  const inline = [...String(html).matchAll(/<(?:html|body)\b(?:"[^"]*"|'[^']*'|[^'">])*?\sstyle\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/gi)].map((m) => m[1] ?? m[2] ?? m[3]);
   for (const decls of [...rules.map((m) => m[2]), ...inline]) for (const m of decls.matchAll(SIZING)) found.add(m[1].toLowerCase());
   return [...found];
 }

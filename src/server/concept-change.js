@@ -25,6 +25,8 @@ import { autopilotDir, deviceSize, settleRun } from './autopilot.js';
 import { APP_FILE, askDemo } from './concept-app.js';
 import { NEXT, RF, has, settleSwap, stageParts, swap } from './concept-swap.js';
 import { inside, lastChange } from './concepts.js';
+import { relativeTo } from './mask.js';
+import { drawnSizeProblems } from './page-size.js';
 import { block, guide, steering } from './prompt.js';
 import { askForShape, emit, recordRun, routeFor, summary, useCore } from './stage.js';
 import { StoreError, listFeatures, readJson, writeFileAtomic, writeJson, writeTarget } from './store.js';
@@ -145,12 +147,14 @@ export function recoverConcepts(projectDir) {
  */
 export async function changeConcept(ctx, { n, change, els }) {
   const started = Date.now();
-  try { settleConcept(ctx.projectDir, ctx.featureId, n); } catch (refused) { return { ok: false, error: `The change did not apply: ${refused.message}` }; }
+  // PL-210: a disk error names files relative to the concept, never where it is on this machine.
+  const said = (error) => relativeTo(path.join(autopilotDir(ctx.projectDir, ctx.featureId), 'concepts', String(n)), error.message);
+  try { settleConcept(ctx.projectDir, ctx.featureId, n); } catch (refused) { return { ok: false, error: `The change did not apply: ${said(refused)}` }; }
   const found = conceptFolder(ctx.projectDir, ctx.featureId, n);
   if (!found) return { ok: false, error: 'The change did not apply: that concept is not there.' };
   const { folder, concept, screens, app } = found;
   const at = writerFor(ctx.projectDir, ctx.featureId, folder); // screens/, app/, previous/ and .next/: never a link
-  try { guard(at); } catch (refused) { return { ok: false, error: `The change did not apply: ${refused.message}` }; }
+  try { guard(at); } catch (refused) { return { ok: false, error: `The change did not apply: ${said(refused)}` }; }
   const shape = AUTOPILOT_SHAPES.draw;
   const spec = fs.existsSync(path.join(folder, 'spec.md')) ? fs.readFileSync(path.join(folder, 'spec.md'), 'utf8') : '';
   const core = await useCore(ctx);
@@ -162,7 +166,7 @@ export async function changeConcept(ctx, { n, change, els }) {
   const merged = (value) => screens.map((s) => ({ ...s, html: value.screens.find((v) => v.id === s.id)?.html ?? s.html }));
   const ask = await askForShape(ctx, {
     label: `change ${n}`, route, system: `${steering()}\n\n${guide('stages/draw.md')}`, shape,
-    check: (value) => drawProblems({ ...value, screens: merged(value) }, screens),
+    check: async (value) => [...drawProblems({ ...value, screens: merged(value) }, screens), ...await drawnSizeProblems(value, screens)],
     prompt: [
       block('Brief', ctx.record.brief.text),
       block('Concept', { name: concept.name, pitch: concept.pitch, wedge: concept.wedge, direction: concept.direction, screens: screens.map(({ id, title }) => ({ id, title })) }),
@@ -202,7 +206,7 @@ export async function changeConcept(ctx, { n, change, els }) {
         meta: { job: ctx.jobId ?? null, change, at: new Date().toISOString() },
       });
     } catch (failed) {
-      error = `The change did not apply: ${failed.message} ${afterFailure(concept.name, failed)}`;
+      error = `The change did not apply: ${said(failed)} ${afterFailure(concept.name, failed)}`;
     }
   }
   const entry = recordRun(ctx, { stage: 'change', started, asks, ok: !stopped && !error, errors: error ? [error] : [] });
@@ -234,7 +238,7 @@ export function undoChange(projectDir, featureId, n, job = null) {
     swap(at, 'undo', has(at(path.join('previous', 'app'))) ? APP_PARTS : PARTS);
   } catch (error) {
     if (!error.unsettled) fs.rmSync(at(NEXT), RF);
-    throw new StoreError(500, `Undo did not apply: ${error.message} ${afterFailure(found.concept.name, error)}`);
+    throw new StoreError(500, `Undo did not apply: ${relativeTo(found.folder, error.message)} ${afterFailure(found.concept.name, error)}`);
   }
   return { n: Number(n), revision: readJson(at('concept.json'), {}).revision ?? null };
 }

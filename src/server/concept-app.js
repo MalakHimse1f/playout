@@ -13,6 +13,8 @@ import path from 'node:path';
 import { AUTOPILOT_SHAPES, demoHtml, demoProblems } from '../core/autopilot.js';
 import { conceptOf } from '../core/concept.js';
 import { deviceSize } from './autopilot.js';
+import { relativeTo } from './mask.js';
+import { sizeProblems } from './page-size.js';
 import { block, guide, steering } from './prompt.js';
 import { NEXT, RF, settleSwap, stageParts, swap } from './concept-swap.js';
 import { askForShape, emit, now, recordRun, routeFor, summary, useCore } from './stage.js';
@@ -39,7 +41,8 @@ export function appTarget(root, folder) {
 export function askDemo(ctx, { label = 'app', route, core, concept, screens, spec }) {
   return askForShape(ctx, {
     label, route, system: `${steering()}\n\n${guide('stages/app.md')}`, shape: AUTOPILOT_SHAPES.demo,
-    check: (value) => demoProblems(value, screens),
+    // PL-210: the prototype is built from the drawn screens, so a size one of them sets once it runs is the demo's too.
+    check: async (value) => [...demoProblems(value, screens), ...await sizeProblems(screens)],
     prompt: [block('Brief', ctx.record.brief.text),
       block('Concept', { name: concept.name, pitch: concept.pitch, wedge: concept.wedge, direction: concept.direction }),
       block('device', deviceSize(conceptOf(ctx.record)?.primary ?? 'iphone/portrait')),
@@ -96,7 +99,7 @@ export async function runConceptApp(ctx, { n, root, folder, concept, screens, sp
   }
   const ok = Boolean(target) && !refused;
   const error = ok ? undefined : stopped ? 'Stopped'
-    : refused ? `The prototype was not written: ${refused.message}`
+    : refused ? `The prototype was not written: ${relativeTo(folder, refused.message)}`
     : ask.ok ? 'The prototype was not written: app/ in the concept folder is a link or not a folder.'
     : `The prototype could not be built: ${ask.errors.at(-1) ?? 'no reply'}`;
   Object.assign(run.steps[1], { state: ok ? 'done' : stopped ? 'stopped' : 'failed', label: ok ? `Built concept ${n}: ${concept.name} as a clickable demo` : building });

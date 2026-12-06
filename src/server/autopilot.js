@@ -14,6 +14,7 @@ import { agentRoute } from '../core/discovery.js';
 import { conceptOf } from '../core/concept.js';
 import { deviceById, featureTargetIds } from '../core/targets.js';
 import { DV } from '../../kits/devices/devices.js';
+import { drawnSizeProblems } from './page-size.js';
 import { block, guide, steering } from './prompt.js';
 import { askForShape, emit, lookupFor, now, recordRun, routeFor, summary, useCore } from './stage.js';
 import { StoreError, featureDir, readJson, renamePath, writeFileAtomic, writeJson, writeTarget } from './store.js';
@@ -297,7 +298,7 @@ export async function runAutopilot(ctx) {
       begin(id, k === 0 ? `Drawing concept ${n}: ${c.name}, ${names} first` : `Drawing concept ${n}: ${c.name}, ${names}`, `concept-${n}-${k + 1}`);
       const ask = await askForShape(ctx, {
         label: `draw ${n}.${k + 1}`, route, system: system('draw'), shape: AUTOPILOT_SHAPES.draw,
-        check: (value) => drawProblems(value, screens, { strict: true }),
+        check: async (value) => [...drawProblems(value, screens, { strict: true }), ...await drawnSizeProblems(value, screens)],
         prompt: [brief, block('Research', research), block('Concept', c), block('draw these screens', screens),
           reference ? block(`style reference: ${reference.title}`, reference.html) : null,
           block('device', deviceSize(concept.primary)), block('tools', toolsFor(tools, 'draw')),

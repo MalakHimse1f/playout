@@ -189,8 +189,9 @@ function closingBracket(text, start) {
 
 const lines = (errors) => errors.map((e) => (e.path ? `${e.path}: ${e.msg}` : e.msg));
 
-/** `parsed` is the JSON found in the reply, also when it fails the checks; `raw` keeps each error's path. */
-function inspect(core, text, shape, check) {
+/** `parsed` is the JSON found in the reply, also when it fails the checks; `raw` keeps each error's path. A check may
+ * answer later (PL-210: the page-size check renders the prototype). */
+async function inspect(core, text, shape, check) {
   let parsed;
   try {
     parsed = extractJson(text);
@@ -199,7 +200,7 @@ function inspect(core, text, shape, check) {
   }
   const shaped = core.validate(shape, parsed);
   if (!shaped.ok) return { parsed, errors: lines(shaped.errors), raw: shaped.errors };
-  const raw = check ? check(parsed) : [];
+  const raw = check ? await check(parsed) : [];
   return { parsed, value: parsed, errors: lines(raw), raw };
 }
 
@@ -350,11 +351,11 @@ export async function askForShape(ctx, { label, route, system, prompt, shape, ch
   let result = null;
   if (replies[0].ok) {
     let text = replies[0].text;
-    result = inspect(core, text, shape, check);
+    result = await inspect(core, text, shape, check);
     const originalPages = tools === 'web' && repairTools === 'none'
       ? new Set(citedPages(result.parsed).map(({ key }) => key)) : null;
-    const checkRepair = originalPages ? (value) => [
-      ...(check?.(value) ?? []),
+    const checkRepair = originalPages ? async (value) => [
+      ...((await check?.(value)) ?? []),
       ...citedPages(value).filter(({ key }) => !originalPages.has(key)).map(({ path }) => ({
         path, msg: 'keep only pages named in the original reply; mark unsupported claims assumed',
       })),
@@ -373,7 +374,7 @@ export async function askForShape(ctx, { label, route, system, prompt, shape, ch
       if (reply.ok) {
         const edited = applyEdits(compact, reply.text);
         // A reply without edits is taken as the corrected full value.
-        const after = inspect(core, edited.count ? edited.text : reply.text, shape, checkRepair);
+        const after = await inspect(core, edited.count ? edited.text : reply.text, shape, checkRepair);
         if (after.parsed !== undefined) {
           result = after;
           text = edited.count ? edited.text : JSON.stringify(after.parsed);
@@ -387,7 +388,7 @@ export async function askForShape(ctx, { label, route, system, prompt, shape, ch
       const again = repairPrompt({ prompt: context, reply: text, errors: result.errors.slice(0, MAX_ERRORS_SENT), core, shape });
       const reply = await call(again, repairTools);
       replies.push(reply);
-      result = reply.ok ? inspect(core, reply.text, shape, checkRepair) : null;
+      result = reply.ok ? await inspect(core, reply.text, shape, checkRepair) : null;
       errors.push(...(result ? result.errors.map((e) => `after repair: ${e}`) : [`after repair: ${reply.error}`]));
     }
   } else errors.push(replies[0].error);
