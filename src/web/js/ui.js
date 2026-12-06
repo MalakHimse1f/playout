@@ -314,6 +314,7 @@ export function dialog({ title, sub, body, actions = [], wide = false, cls = '' 
   return new Promise((resolve) => {
     let done = false;
     const prevFocus = document.activeElement;
+    const prevKey = prevFocus?.closest?.('[data-k]')?.dataset.k; // finds the control again if a repaint replaced it
     const err = h('span.err', { attrs: { role: 'status', 'aria-live': 'polite' } });
     const box = h(`div.dlg${wide ? '.wide' : ''}${cls ? `.${cls}` : ''}`, { attrs: { role: 'dialog', 'aria-modal': 'true', 'aria-label': title } });
     const scrim = h('div.dlg-scrim', box);
@@ -327,7 +328,8 @@ export function dialog({ title, sub, body, actions = [], wide = false, cls = '' 
         document.removeEventListener('keydown', onKey, true);
         scrim.classList.add('out');
         setTimeout(() => scrim.remove(), 240);
-        prevFocus?.focus?.({ preventScroll: true });
+        const back = prevFocus?.isConnected || !prevKey ? prevFocus : document.querySelector(`[data-k="${CSS.escape(prevKey)}"]`);
+        back?.focus?.({ preventScroll: true });
         resolve(value);
       },
       shake() { box.classList.remove('shake'); void box.offsetWidth; box.classList.add('shake'); },

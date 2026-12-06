@@ -14,6 +14,12 @@ Every profile action that reloads Settings > Profile (export, restore, import, a
 
 After a reload, focus returns to the control that was used (or its replacement), and unsaved correction text survives a repaint.
 
+Decided 2026-12-05 by the orchestrator for Lane (Lane may change it): when a reload removes the control that was used (Apply profile revision, whose proposal card goes away once published), focus goes to the "Project profile" section heading, so the next Tab continues inside the profile view. After a correction is sent, focus goes back to the "Suggest ..." link that opened it.
+
+Decided 2026-12-05 by the orchestrator for Lane (Lane may change it): an unsent correction is kept per entry while Settings stays on the same project, including when its form is hidden with "Hide change form" and reopened. Cancel and a successful send discard it; switching project discards all of them. Drafts are not kept across a page reload.
+
+Decided 2026-12-05 by the orchestrator for Lane (Lane may change it): closing any dialog gives focus back to the control that opened it, or to the control a repaint put in its place (matched by `data-k`, the rule the shared repaint already uses). This lives in the shared dialog, so dialogs opened from other views get the same fix.
+
 ## Definition of done
 
 ```gherkin
