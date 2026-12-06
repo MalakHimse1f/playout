@@ -6,6 +6,7 @@ import path from 'node:path';
 import { createFeature } from '../../src/server/pipeline.js';
 import { openContext } from '../../src/server/stage.js';
 import { historicalFile } from '../../src/server/store.js';
+import { configuredCommands, trustCommands } from '../../src/server/trust.js';
 
 export function tempDir(t, name = 'playout-test-') {
   const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), name)));
@@ -292,11 +293,21 @@ export function fakeSheets() {
   };
 }
 
+/**
+ * The commands a test project's playout.json names count as set by the owner on this computer (PL-148), as a save in
+ * Playout's settings makes them. A test of what is not trusted writes its project without this.
+ */
+export function trustProject(dir) {
+  const settings = JSON.parse(fs.readFileSync(path.join(dir, '.playout', 'playout.json'), 'utf8'));
+  trustCommands(dir, configuredCommands(settings).map((c) => c.command));
+}
+
 /** A project in a temp folder with one new feature, and a context whose agent and image tools are fakes. */
 export async function makeFeature(t, { script, over, files = {}, routing } = {}) {
   useHome(t);
   const dir = tempDir(t);
   write(dir, { ...projectFiles(over), ...files });
+  trustProject(dir);
   const agent = fakeAgent(script);
   const sheets = fakeSheets();
   const deps = { runAgent: agent.runAgent, sheets };

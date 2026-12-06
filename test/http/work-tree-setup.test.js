@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { outputs, reply } from '../server/helpers.js';
+import { outputs, reply, trustProject } from '../server/helpers.js';
 import { NO_SETUP } from '../../src/server/work-trees.js';
 import { call, finished, world } from './helpers.test.js';
 
@@ -81,6 +81,7 @@ test('a failing setup stops the build before the agent starts, and runs again on
   const file = path.join(w.dir, '.playout', 'playout.json');
   const settings = JSON.parse(fs.readFileSync(file, 'utf8'));
   fs.writeFileSync(file, `${JSON.stringify({ ...settings, checks: { ...settings.checks, setup: 'node tools/setup.mjs' } }, null, 2)}\n`);
+  trustProject(w.dir); // a command changed outside Playout runs once the owner trusts it (PL-148)
   const fixed = await build(w, ['form']);
   assert.equal(fixed.state, 'done', fixed.error);
   assert.ok(notes(fixed).some((n) => n.startsWith('Playout set up the work tree for ')));

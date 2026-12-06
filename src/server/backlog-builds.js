@@ -17,6 +17,7 @@ import { commandsFor } from './build.js';
 import { CHECK_TIMEOUT_MS, runCommand } from './command.js';
 import { backlogFolder, inFolder, readItem, setStatus } from './repository.js';
 import { listProjects, playoutHome, projectId, readJson, readProject, readText, writeFileAtomic } from './store.js';
+import { commandsHold } from './trust.js';
 import { NO_SETUP, addWorkTree, folderCommand, markReviewed, mergeSpace, readSpace, recordSpace, runSetup, runSpace, setupCommand, spaceView, treesHome } from './work-trees.js';
 
 const ITEM_ID = /^[A-Z][A-Z0-9]*-\d+$/;
@@ -115,7 +116,7 @@ async function checkRun(run, project, label, signal) {
   for (const name of ['build', 'test']) {
     const command = folderCommand(project, label, name);
     if (!command) continue;
-    const result = await runCommand(command, { cwd: run.tree, timeoutMs: project.settings?.checks?.timeout_ms ?? CHECK_TIMEOUT_MS, signal });
+    const result = await runCommand(command, { projectDir: project.dir, cwd: run.tree, timeoutMs: project.settings?.checks?.timeout_ms ?? CHECK_TIMEOUT_MS, signal });
     if (!result.ok) return { ok: false, text: `Its ${name} check ${result.timed_out ? 'timed out' : 'failed'}: ${command}. It is not offered for merge.` };
     ran.push(command);
   }
@@ -247,6 +248,10 @@ export function createBacklogBuildsPackage({ limit = MAX_RUNNING } = {}) {
     if (running().length >= limit) refuse(429, 'limit', `This Mac is already running ${limit} builds, its limit. Wait for one to end or stop one.`);
     const route = stageRoute(project.settings.routing, 'build');
     if (!route.provider) refuse(409, 'no-agent', 'This project has no agent for builds. Set routing.default.provider in .playout/playout.json on the Mac.');
+    // The build runs the project's setup and check commands: only those the owner trusted on the Mac (PL-148). The
+    // phone cannot show and trust them; the Mac asks when a build starts there.
+    const hold = commandsHold(project);
+    if (hold) refuse(409, hold.reason, hold.reason === 'untrusted-commands' ? `${id} was not started: this project's commands are not trusted on the Mac yet. Start a build in Playout on the Mac to see them and trust them.` : hold.message);
 
     let top;
     try { top = git(folder.dir, 'rev-parse', '--show-toplevel'); } catch { top = null; }

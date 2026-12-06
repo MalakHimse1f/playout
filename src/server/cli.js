@@ -12,7 +12,8 @@ import { createFeature, exportOutputs, runPipeline } from './pipeline.js';
 import { runChecks } from './review.js';
 import { reviewSettings } from '../core/verdicts.js';
 import { actor, openContext, update, useDetect } from './stage.js';
-import { addProject, historicalFile, listProjects, readJson, readText } from './store.js';
+import { addProject, historicalFile, listProjects, readJson, readProject, readText } from './store.js';
+import { commandsHold, trustCommands } from './trust.js';
 import { markSpace, openSpace } from './work-trees.js';
 
 const USAGE = `Usage: playout <command> [options]
@@ -30,7 +31,10 @@ const USAGE = `Usage: playout <command> [options]
                                                           --order builds only the named orders; --all also builds a person's
   review <dir> <feature> [--config routing.json]
   export <dir> <feature>
-  attempt --scaffold <dir> --sample <dir> --out <dir> --config <file> [--id ID] [--to S]
+  attempt --scaffold <dir> --sample <dir> --out <dir> --config <file> [--id ID] [--to S] [--trust]
+                                                          --trust runs the sample's commands (look at them first)
+  trust <dir> [--yes]                                     shows the project's commands not yet trusted on this computer;
+                                                          --yes trusts them, so builds and reviews may run them
   providers                                               what is installed and signed in
 
   --json   print the result as JSON`;
@@ -40,7 +44,7 @@ const flag = { type: 'boolean' };
 const OPTIONS = {
   port: text, share: flag, open: flag, name: text, kit: text, targets: text, brief: text, title: text, id: text,
   size: text, mode: text, own: text, 'own-file': text, note: text,
-  from: text, to: text, auto: flag, config: text, all: flag, order: { type: 'string', multiple: true }, scaffold: text, sample: text, out: text, json: flag, help: flag,
+  from: text, to: text, auto: flag, config: text, all: flag, yes: flag, trust: flag, order: { type: 'string', multiple: true }, scaffold: text, sample: text, out: text, json: flag, help: flag,
 };
 
 // Registration seam so Wave 2 packages (e.g. `profile`, `mcp`) register CLI commands without editing cli.js.
@@ -89,6 +93,18 @@ const progress = (event) => process.stderr.write(`[${event.stage}] ${event.text}
 function context(args, values, signal) {
   const dir = required(args[0], '<dir>');
   return openContext(dir, required(args[1], '<feature>'), { routing: routingFrom(values.config), onEvent: progress, signal });
+}
+
+/**
+ * Builds and reviews run the project's commands only once the owner trusted them on this computer (PL-148); otherwise
+ * nothing starts and the error lists them with the command that trusts them.
+ */
+function holdCommands(project) {
+  const hold = commandsHold(project);
+  if (!hold) return;
+  if (hold.reason === 'bad-commands') throw new Error(hold.message);
+  const listed = hold.commands.map((c) => `  ${c.where}: ${c.command}`).join('\n');
+  throw new Error(`this project's commands are not trusted on this computer yet:\n${listed}\nThey run with a shell when Playout builds and checks. Look at them, then run: playout trust "${project.dir}" --yes`);
 }
 
 const seconds = (ms) => `${Math.round(ms / 1000)} s`;
@@ -176,6 +192,7 @@ const COMMANDS = {
 
   async build(args, values, signal) {
     const building = context(args, values, signal);
+    holdCommands(building.project);
     await openSpace(building); // every build in its own work tree and branch (PL-047)
     const result = await runBuild(building, { orders: values.order, standIn: values.all });
     markSpace(building.projectDir, building.featureId); // what a discard may take as the build's (PL-093)
@@ -200,6 +217,7 @@ const COMMANDS = {
 
   async review(args, values, signal) {
     const ctx = context(args, values, signal);
+    holdCommands(ctx.project);
     const result = await runChecks(ctx);
     markSpace(ctx.projectDir, ctx.featureId);
     return { ok: result.checks.every((c) => c.ok), data: result, lines: checkLines(result) };
@@ -223,8 +241,8 @@ const COMMANDS = {
 
   async attempt(args, values, signal) {
     for (const name of ['scaffold', 'sample', 'out', 'config']) required(values[name], `--${name}`);
-    const { scaffold, sample, out, config, id, to } = values;
-    const result = await runAttempt({ scaffold, sample, out, config, id, to, onEvent: progress, signal });
+    const { scaffold, sample, out, config, id, to, trust } = values;
+    const result = await runAttempt({ scaffold, sample, out, config, id, to, trust, onEvent: progress, signal });
     const lines = [
       ...result.stages.map(runLine),
       ...result.checks.map((c) => (c.not_run ? `not run check ${c.name}: ${c.not_run}` : `${c.ok ? 'ok    ' : 'FAILED'} check ${c.name} ${seconds(c.ms)}`)),
@@ -233,6 +251,20 @@ const COMMANDS = {
       path.join(path.resolve(out), 'attempt.json'),
     ].filter(Boolean);
     return { ok: result.ok, data: result, lines };
+  },
+
+  /** Shows the project's commands not yet trusted on this computer, and with --yes trusts them (PL-148). */
+  trust(args, values) {
+    const project = readProject(required(args[0], '<dir>'));
+    const hold = commandsHold(project);
+    if (!hold) return { ok: true, data: { untrusted: [] }, lines: ['Every command of this project is trusted on this computer.'] };
+    if (hold.reason === 'bad-commands') throw new Error(hold.message);
+    const listed = hold.commands.map((c) => `  ${c.where}: ${c.command}`);
+    if (!values.yes) {
+      return { ok: false, data: { untrusted: hold.commands }, lines: ['Playout runs these with a shell on this computer when it builds and checks this project:', ...listed, `Trust them only if you know what they do: playout trust "${project.dir}" --yes`] };
+    }
+    trustCommands(project.dir, hold.commands.map((c) => c.command));
+    return { ok: true, data: { trusted: hold.commands }, lines: ['Trusted on this computer:', ...listed] };
   },
 
   async providers() {

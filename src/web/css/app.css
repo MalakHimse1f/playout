@@ -304,6 +304,16 @@ button.pop-r:hover, .pop-r.hi { background: var(--f1); }
 .dlg-f { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 18px 14px; border-top: 1px solid var(--hair); }
 .dlg-f .err { min-width: 0; margin-right: auto; overflow-wrap: anywhere; font-size: var(--fs-s); color: var(--ink); line-height: 1.35; }
 
+/* the commands a project brings, shown before Playout first runs them (PL-148, js/trust.js) */
+.tr-b { display: flex; flex-direction: column; gap: 14px; }
+.tr-p { font-size: var(--fs-s); line-height: 1.5; color: var(--t2); }
+.tr-p.dimmer { color: var(--t3); }
+.tr-list { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 14px; align-items: baseline; padding: 12px; border: 1px solid var(--hair); border-radius: var(--r-m); background: var(--f1); }
+.tr-list dt { font-size: var(--fs-xs); color: var(--t2); white-space: nowrap; }
+.tr-list dd { margin: 0; min-width: 0; }
+.tr-list code { font: 400 12px/1.5 var(--mono); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 420px) { .tr-list { grid-template-columns: minmax(0, 1fr); gap: 2px; } .tr-list dd + dt { margin-top: 8px; } }
+
 /* ---------- toasts ---------- */
 .toast-stack { display: contents; }
 .toasts { position: fixed; z-index: var(--z-toast); left: 50%; bottom: 28px; translate: -50% 0; display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; }

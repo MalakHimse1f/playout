@@ -10,6 +10,7 @@ import { createFeature, runPipeline, stagesBetween } from './pipeline.js';
 import { folders, runChecks } from './review.js';
 import { emit, mergeRouting, openContext } from './stage.js';
 import { historicalFile, readJson, readText, writeJson } from './store.js';
+import { commandProblems, configuredCommands, trustCommands } from './trust.js';
 
 const SKIPPED_DIRS = new Set(['.git', '.playout', 'node_modules', 'build', '.build', 'DerivedData', 'dist', '.tmp', 'xcuserdata']);
 const CONFIG_KEYS = ['routing', 'research', 'playbook'];
@@ -85,11 +86,12 @@ function collect(out, app, featureId) {
 }
 
 /**
- * @param {{ scaffold: string, sample: string, out: string, config: string, id?: string, to?: string,
- *   onEvent?: Function, deps?: object, signal?: AbortSignal }} options `to` stops after that stage, before the build
+ * @param {{ scaffold: string, sample: string, out: string, config: string, id?: string, to?: string, trust?: boolean,
+ *   onEvent?: Function, deps?: object, signal?: AbortSignal }} options `to` stops after that stage, before the build;
+ *   `trust`: the owner looked at the sample's commands and trusts them for this attempt (PL-148)
  * @returns {Promise<object>} what was written to `<out>/attempt.json`; `ok` is false when a step failed
  */
-export async function runAttempt({ scaffold, sample, out, config, id, to, onEvent = () => {}, deps, signal }) {
+export async function runAttempt({ scaffold, sample, out, config, id, to, trust = false, onEvent = () => {}, deps, signal }) {
   const target = path.resolve(out);
   const app = path.join(target, 'app');
   for (const taken of [app, path.join(target, 'attempt.json')]) {
@@ -126,6 +128,18 @@ export async function runAttempt({ scaffold, sample, out, config, id, to, onEven
     copyScaffold(source, app);
     fs.cpSync(path.join(path.resolve(sample), '.playout'), path.join(app, '.playout'), { recursive: true });
     configure(app, attempt.config);
+    // The sample's commands run in the build and the checks: only when the owner trusts them with --trust (PL-148).
+    // An attempt that stops before the build (`to`) runs none.
+    const settings = readJson(path.join(app, '.playout', 'playout.json'));
+    const problems = commandProblems(settings);
+    if (problems.length) throw new Error(`the sample's command settings cannot be used: ${problems.join('; ')}`);
+    const commands = configuredCommands(settings);
+    if (commands.length && !to) {
+      const listed = commands.map((c) => `${c.where}: ${c.command}`).join(', ');
+      if (!trust) throw new Error(`the sample names commands that run with a shell on this computer (${listed}). Look at them, then add --trust to run them`);
+      emit({ onEvent }, 'note', 'copy', `trusted for this attempt: ${listed}`);
+      trustCommands(app, commands.map((c) => c.command));
+    }
     await snapshot(app, 'scaffold and project files');
 
     begin('feature');
