@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
 import { EARLIER_PROJECT_GITIGNORES } from '../../src/core/project-gitignore-history.js';
-import { PROJECT_GITIGNORE } from '../../src/core/project-files.js';
+import { PROJECT_GITATTRIBUTES, PROJECT_GITIGNORE } from '../../src/core/project-files.js';
 import { findBrowser } from '../../src/server/raster.js';
 import { tempDir, write } from '../server/helpers.js';
 
@@ -22,7 +22,8 @@ test('the slice summary offers the updated .gitignore after a report is answered
   const apiJs = new URL('../../src/web/js/api.js', import.meta.url).href;
   const trackingJs = new URL('../../src/web/js/tracking.js', import.meta.url).href;
   const imports = { '/core/': new URL('../../src/core/', import.meta.url).href, '/kits/': new URL('../../kits/', import.meta.url).href };
-  const offer = { files: [{ file: '.playout/.gitignore', text: PROJECT_GITIGNORE, present: true, same: false, older: true, current: EARLIER_PROJECT_GITIGNORES.at(-2) }], tracked: [] };
+  const attributes = { file: '.playout/.gitattributes', text: PROJECT_GITATTRIBUTES, present: true, same: true, older: false, current: PROJECT_GITATTRIBUTES };
+  const offer = { files: [{ file: '.playout/.gitignore', text: PROJECT_GITIGNORE, present: true, same: false, older: true, current: EARLIER_PROJECT_GITIGNORES.at(-2) }, attributes], tracked: [] };
   write(dir, {
     'page.html': `<!doctype html><meta charset="utf-8"><output>Waiting</output><main></main>
       <script type="importmap">${JSON.stringify({ imports })}</script>
@@ -80,14 +81,17 @@ test('the slice summary offers the updated .gitignore after a report is answered
         const posted = window.sent.find((s) => s.method === 'POST');
         const closed = !document.querySelector('.dlg-scrim:not(.out)');
         const firstWords = dlg.querySelector('.tk-dlg p').textContent;
+        const firstBody = dlg.querySelector('.tk-dlg').textContent;
         // The text PL-085 wrote shares answered reports already: its update does not say they leave Git.
-        window.offer = { ...window.offer, files: [{ ...window.offer.files[0], current: ${JSON.stringify(EARLIER_PROJECT_GITIGNORES.at(-1))} }] };
+        // and a project without .playout/.gitattributes is shown that file too, since Update writes it.
+        window.offer = { ...window.offer, files: [{ ...window.offer.files[0], current: ${JSON.stringify(EARLIER_PROJECT_GITIGNORES.at(-1))} }, { ...window.offer.files[1], present: false, same: false, current: null }] };
         reviewGitignore('habits');
         await wait(100);
         const later = [...document.querySelectorAll('.dlg')].at(-1);
         const laterWords = later.querySelector('.tk-dlg p').textContent;
+        const laterBody = later.querySelector('.tk-dlg').textContent;
         [...later.querySelectorAll('.dlg-f .btn')].find((b) => b.textContent.includes('Not now')).click();
-        document.querySelector('output').textContent = JSON.stringify({ line, cases, title: dlg.querySelector('h2').textContent, added, before, posted, closed, firstWords, laterWords });
+        document.querySelector('output').textContent = JSON.stringify({ line, cases, title: dlg.querySelector('h2').textContent, added, before, posted, closed, firstWords, laterWords, firstBody, laterBody });
       </script>`,
   });
   const { stdout } = await promisify(execFile)(browser, [
@@ -106,4 +110,9 @@ test('the slice summary offers the updated .gitignore after a report is answered
   assert.equal(result.closed, true);
   assert.match(result.firstWords, /answered reports and taken updates/);
   assert.doesNotMatch(result.laterWords, /answered reports|taken updates/);
+  assert.match(result.firstBody, /Playout changes only this file/);
+  assert.doesNotMatch(result.firstBody, /gitattributes/, 'a project that has the attributes file is not told about it');
+  assert.doesNotMatch(result.laterBody, /changes only this file/, 'Update writes the missing attributes file too');
+  assert.match(result.laterBody, /\.playout\/\.gitattributes/);
+  assert.ok(result.laterBody.includes('*.jsonl merge=union'), 'and shows what it holds');
 });

@@ -40,6 +40,8 @@ export async function reviewGitignore(projectId, changed) {
     return false;
   }
   const movedOut = olderLeavesMovedOut(file.current);
+  // Update also writes an offered file the project lacks (its .gitattributes): shown here, since consent covers it too.
+  const adds = (offer.files ?? []).filter((f) => f !== file && !f.present);
   const written = await dialog({
     title: 'Update .playout/.gitignore?',
     sub: 'Written by an older Playout, not edited since',
@@ -48,8 +50,14 @@ export async function reviewGitignore(projectId, changed) {
       h('p', movedOut
         ? 'An older Playout wrote this project’s .playout/.gitignore, and nobody has edited it since. Its rules leave out files newer versions share, such as answered reports and taken updates. The updated rules keep them in Git, as the project format says.'
         : 'An older Playout wrote this project’s .playout/.gitignore, and nobody has edited it since. Newer versions changed which files a project shares; the updated rules follow the project format as it is now.'),
-      diffView(lineDiff(String(file.current).replace(/\r\n/g, '\n'), file.text), 'From the project’s .gitignore to the updated one'),
-      h('p.tk-k', 'Playout changes only this file and commits nothing. Files Git tracks now stay tracked. Commit the change when you are ready.')),
+      diffView(lineDiff(String(file.current).replace(/^﻿/, '').replace(/\r\n/g, '\n'), file.text), 'From the project’s .gitignore to the updated one'),
+      adds.map((f) => [
+        h('p', `The project has no ${f.file}, so Update writes it too:`),
+        diffView(f.text.replace(/\n$/, '').split('\n').map((text) => ({ t: '+', text })), `${f.file}, as Update writes it`),
+      ]),
+      h('p.tk-k', adds.length
+        ? 'Playout changes only these files and commits nothing. Files Git tracks now stay tracked. Commit the change when you are ready.'
+        : 'Playout changes only this file and commits nothing. Files Git tracks now stay tracked. Commit the change when you are ready.')),
     actions: [{ label: 'Not now' }, {
       label: 'Update .gitignore',
       primary: true,
