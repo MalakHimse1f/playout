@@ -164,6 +164,19 @@ export async function finished(server, id) {
   throw new Error(`job ${id} did not end`);
 }
 
+/**
+ * Marks one work order done, as a person does after building it outside Playout: the slice then has a build, which a
+ * review needs (PL-135). Returns the order's id.
+ */
+export async function builtOutside(server, base) {
+  const { record } = (await call(server, 'GET', base)).json;
+  const orders = record.stage.plan.orders;
+  const id = (orders.find((o) => !o.waits?.length) ?? orders[0]).id;
+  const done = await call(server, 'POST', `${base}/op`, { body: { op: 'setOrderState', args: [id, 'done'] } });
+  if (done.status !== 200) throw new Error(done.text);
+  return id;
+}
+
 const kit = JSON.parse(fs.readFileSync(new URL('../../kits/components/swiftui.json', import.meta.url), 'utf8'));
 
 /** A `ground` reply that keeps every entry of the real component kit, as the checks require. */

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 
 import { createJobs } from '../../src/server/jobs.js';
 import { outputs, reply } from '../server/helpers.js';
-import { call, finished, ground, interactive, listen, world } from './helpers.test.js';
+import { builtOutside, call, finished, ground, interactive, listen, world } from './helpers.test.js';
 
 const readRecord = async (server, base) => (await call(server, 'GET', base)).json.record;
 const post = (server, url, body = {}) => call(server, 'POST', url, { body });
@@ -349,6 +349,7 @@ test('building needs a plan and a repository', async (t) => {
 
 test('a review runs the checks, and tells of each as a check', async (t) => {
   const { server, base } = await world(t, { ready: true, over: { checks: { test: 'node -e "process.exit(0)"' } } });
+  await builtOutside(server, base);
   const job = await finished(server, (await post(server, `${base}/review`)).json.job.id);
   assert.equal(job.state, 'done', job.error);
   assert.deepEqual(job.request, { stage: 'review' });
@@ -482,6 +483,7 @@ test('an ask that could not browse says why', async (t) => {
 test('a stopped review ends as stopped and runs no further check', async (t) => {
   const files = { 'slow.mjs': 'setTimeout(() => {}, 60000)', 'mark.mjs': "import fs from 'node:fs'; fs.writeFileSync('ran', '')" };
   const { server, base, dir } = await world(t, { ready: true, files, over: { checks: { build: 'node slow.mjs', test: 'node mark.mjs' } } });
+  await builtOutside(server, base);
   const { id } = (await post(server, `${base}/review`)).json.job;
   for (let i = 0; i < 500 && !(await call(server, 'GET', `/api/jobs/${id}`)).json.events.some((e) => e.check?.state === 'running'); i++) {
     await new Promise((resolve) => setTimeout(resolve, 10));
