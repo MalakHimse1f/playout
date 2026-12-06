@@ -18,7 +18,6 @@ Open work on the Playout web app.
 
 | ID | Title | Category | Type | Status |
 | --- | --- | --- | --- | --- |
-| [PL-152](work/PL-152/) | After a partial merge, Discard, instructions and retries tell the old story | Serious bugs | Bug | Queued |
 | [PL-163](work/PL-163/) | Typed words can still be lost on a refresh | Serious bugs | Bug | Queued |
 | [PL-168](work/PL-168/) | A record-authority question file can quietly stay Open | Serious bugs | Bug | Queued |
 | [PL-169](work/PL-169/) | One order file that can't be written stops the whole rebuild | Serious bugs | Bug | Queued |
@@ -34,6 +33,7 @@ Open work on the Playout web app.
 | [PL-206](work/PL-206/) | Backlog items made from a concept can't be opened from the project's Backlog list | Serious bugs | Bug | Queued |
 | [PL-219](work/PL-219/) | Ready check passes when a slice says it has no screen but has wireframes, and when assumptions change the build | Serious bugs | Bug | Queued |
 | [PL-200](work/PL-200/) | Custom autopilot MCP servers and keyed tools are only suggested to the agent, never connected | Serious bugs | Bug | Queued |
+| [PL-343](work/PL-343/) | A fast-forward in the owner's folder can change files while the branch stays put | Serious bugs | Bug | Queued |
 | [PL-237](work/PL-237/) | The Brief page keeps its own Autopilot Stop beside Agent activity | UI/UX | Bug | Queued |
 | [PL-238](work/PL-238/) | The Agent activity control never says whether its panel is open | UI/UX | Bug | Queued |
 | [PL-252](work/PL-252/) | A slice size chart with one bar leaves most of its height empty | UI/UX | Bug | Queued |
@@ -54,6 +54,9 @@ Open work on the Playout web app.
 | [PL-330](work/PL-330/) | Trust and build trusts nothing for a settings folder too large to read | UI/UX | Bug | Queued |
 | [PL-334](work/PL-334/) | The partly removed work tree view is checked only by searching source text | UI/UX | Bug | Queued |
 | [PL-335](work/PL-335/) | The trust dialog doesn't say a moved folder or another clone asks again, and names agents the project doesn't use | UI/UX | Bug | Queued |
+| [PL-344](work/PL-344/) | A long merge refusal is squeezed into the dialog footer beside the buttons | UI/UX | Bug | Queued |
+| [PL-348](work/PL-348/) | After a refusal in a dialog, focus drops to the page and Tab leaves the dialog | UI/UX | Bug | Queued |
+| [PL-349](work/PL-349/) | Ready to merge still lists a merged work tree that was removed | UI/UX | Bug | Queued |
 | [PL-190](work/PL-190/) | The selected concept screen shows a double ring | UI/UX | Bug | Queued |
 | [PL-191](work/PL-191/) | Standalone feature pages show the feature id in the crumb | UI/UX | Bug | Queued |
 | [PL-127](work/PL-127/) | Output mapping squashes the Choose picker for a disallowed source field | UI/UX | Bug | Queued |
@@ -107,6 +110,11 @@ Open work on the Playout web app.
 | [PL-328](work/PL-328/) | A phone build stops its agents when the work tree's settings differ from the folder | Moderate bugs | Bug | Queued |
 | [PL-331](work/PL-331/) | A command-line build that starts during a web Discard can open a work tree being removed | Moderate bugs | Bug | Queued |
 | [PL-337](work/PL-337/) | A folder placed where a deleted work tree used to be inherits its repository's agent settings trust | Moderate bugs | Bug | Queued |
+| [PL-340](work/PL-340/) | Any failed git merge in a work tree is reported as changes that conflict with the build | Moderate bugs | Bug | Queued |
+| [PL-341](work/PL-341/) | A merge that stops between committing review leftovers and the reset makes every retry refuse | Moderate bugs | Bug | Queued |
+| [PL-342](work/PL-342/) | A build after a partial merge throws away the unmerged part's commits without a word | Moderate bugs | Bug | Queued |
+| [PL-345](work/PL-345/) | A review after a merged part's work tree is gone runs folder checks in the wrong place | Moderate bugs | Bug | Queued |
+| [PL-346](work/PL-346/) | Some merge refusals after a partial merge say something untrue | Moderate bugs | Bug | Queued |
 | [PL-139](work/PL-139/) | A dismissed report with no order disappears from view | Moderate bugs | Bug | Queued |
 | [PL-144](work/PL-144/) | Updates for no feature never leave the waiting folder | Moderate bugs | Bug | Queued |
 | [PL-142](work/PL-142/) | Visual direction checks miss some of the guide's limits | Moderate bugs | Bug | Queued |
@@ -179,6 +187,7 @@ Open work on the Playout web app.
 | [PL-336](work/PL-336/) | Agent settings trust given before PL-327 stays in trusted-commands.json forever | Minor bugs | Bug | Queued |
 | [PL-338](work/PL-338/) | On macOS a project reached through a differently cased path asks for agent settings trust again | Minor bugs | Bug | Queued |
 | [PL-339](work/PL-339/) | No test covers agent settings trust for git work trees made with relative paths | Minor bugs | Bug | Queued |
+| [PL-347](work/PL-347/) | Git's text in merge refusals can still carry parts of local paths | Minor bugs | Bug | Queued |
 | [PL-036](work/PL-036/) | Verify copied orders with a real outside agent | Minor bugs | Enhancement | Queued |
 | [PL-038](work/PL-038/) | Verify agent sizing with recorded time and tokens | Minor bugs | Enhancement | Queued |
 | [PL-039](work/PL-039/) | Verify the long Layout information card with a real agent | Minor bugs | Enhancement | Queued |

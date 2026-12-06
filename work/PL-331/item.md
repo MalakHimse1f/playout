@@ -23,3 +23,5 @@ Scenario: Build starts during Discard
   Then either the build is refused or the Discard is refused
   And no build runs in a half-removed work tree
 ```
+
+The PL-152 review (2026-12-06) found the same for Merge back: a merge holds no running marker of its own, so a command-line build can start while a merge is running. The same lock should cover merges.
