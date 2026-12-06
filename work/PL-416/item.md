@@ -22,3 +22,5 @@ Scenario: Clone brings a staged transaction
   When Playout first reads the project
   Then the transaction is not applied and recovery.log says it was set aside
 ```
+
+Update from PL-157 (2026-12-06): a repository leftover can no longer write `local.json` or any file outside its kind; it is dropped whole and logged. A leftover naming files its kind may write (for example `playout.json`, or local-only files like `requests.json` and `profile/proposals`) is still replayed. The remaining fix is to set aside every leftover found in the repository's `.playout/`.
