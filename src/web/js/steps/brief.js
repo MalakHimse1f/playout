@@ -150,7 +150,7 @@ export default {
       const saved = s.feature?.autopilot ?? null;
       const run = running ? (s.job.autopilot ?? STARTING) : ended && (!saved || ended.started > saved.started) ? { ...ended, concepts: saved?.concepts ?? [] } : saved;
       // PL-208: a run that starts brings its live list into view.
-      // Instant: the list repaints on every line, which would cut a smooth scroll short.
+      // Instant: the card can be put in again while it scrolls, which would cut a smooth scroll short.
       if (running && !wasRunning) setTimeout(() => pilot.isConnected && pilot.scrollIntoView({ block: 'nearest' }), 60);
       wasRunning = running;
       // PL-237: Agent activity lists the job and stops it; the card points there.

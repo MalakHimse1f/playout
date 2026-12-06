@@ -211,8 +211,8 @@ export function activityButton(cleanups) {
   return btn;
 }
 
-/** One row of the panel. `update(row)` changes it in place, so a focused button keeps its focus. */
 let rowIds = 0;
+/** One row of the panel. `update(row)` changes it in place, so a focused button keeps its focus. */
 function rowView(close) {
   const id = `act-r${++rowIds}`;
   let row = null;

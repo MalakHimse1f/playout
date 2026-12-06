@@ -21,7 +21,7 @@ export function autopilotPanel(run, { running, stopping, onShow, fileUrl, concep
       h('h3.ap-h', 'Autopilot'),
       h('p.ap-note', 'Press Start autopilot. The agent researches competitors, reviews and forum posts, answers its own questions, and draws 1–3 distinct concepts, each the whole app.'));
   }
-  // A run.json left running by a closed server ended there. Stopping is shown at once (PL-208), before the server answers.
+  // A run.json left running by a closed server ended there.
   const state = running ? (stopping ? 'stopping' : 'running') : run.state === 'running' ? 'stopped' : run.state;
   const active = new Set(run.now.map((n) => n.worker));
   const finished = run.steps.filter((s) => !(s.state === 'running' && active.has(s.worker)));
