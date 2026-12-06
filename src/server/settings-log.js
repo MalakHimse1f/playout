@@ -174,18 +174,19 @@ function stageAndApply(dir, txn, afterFiles) {
 /**
  * Applies one staged settings save (store.js applyTransaction): a refused one, because another writer changed a file
  * or the history, leaves the newer file, and the refused draft stays a draft in the client. A staged save can arrive
- * with a cloned repository: one naming a file outside `.playout/` is dropped, never replayed.
+ * with a cloned repository: one naming a file outside `.playout/`, or one a settings save never writes (local.json
+ * from the repository among them, PL-157), is dropped whole, never replayed.
  */
 function recoverOne(dir, staged, live = {}) {
   let state = null;
   applyTransaction(dir, staged, {
+    kind: 'settings',
     where: (file) => { dotRelativeSafe(dir, file); return target(dir, file); },
     done: ({ event }) => {
       state = event ? journal(dir) : null;
       return Boolean(state?.events.some((item) => item.id === event.id));
     },
-    // A transaction that rewrites the log itself (the version 2 move) appends to the log as it now is.
-    finish: ({ event, files }) => { if (event) append(dir, event, files.some(([file]) => file === ledger) ? undefined : state); },
+    finish: ({ event }) => { if (event) append(dir, event, state); },
     ...live,
   });
 }

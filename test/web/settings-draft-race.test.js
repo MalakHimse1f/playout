@@ -45,7 +45,7 @@ function project(t, { afterRead } = {}) {
     },
   };
   const edit = (change) => fs.writeFileSync(file, `${JSON.stringify(change(JSON.parse(fs.readFileSync(file, 'utf8'))), null, 2)}\n`);
-  return { dir, file, start: detail(), edit, now: () => JSON.parse(fs.readFileSync(file, 'utf8')) };
+  return { dir, file, start: detail(), detail, edit, now: () => JSON.parse(fs.readFileSync(file, 'utf8')) };
 }
 
 test('a desktop draft begun before an outside edit of the same setting is refused, and the outside edit stays', async (t) => {
@@ -109,8 +109,99 @@ test('an outside edit that only reorders keys after a draft began is refused, th
 test('a reorder that lands after the save read the file again is refused by the byte revision the save names', async (t) => {
   let theirs, once = true;
   const p = project(t, { afterRead: (file) => { if (once) { once = false; theirs = reorder(file); } } });
+  // What the save names, and what refuses it: the bytes of playout.json the draft began from, not the settings
+  // revision read just before writing (which a reorder after that read changes too, so it would refuse as well).
+  const named = [];
+  const save = globalThis.__api.writeProjectFile;
+  globalThis.__api.writeProjectFile = async (...args) => {
+    named.push(args[3].base);
+    try { return await save(...args); } catch (error) { named.push(error); throw error; }
+  };
   const { settings: d } = draftsFor({ ...p.start, id: `order-late-${Date.now()}` });
   d.set(['name'], 'Mine');
   assert.equal(await d.save(), false, 'refused');
   assert.equal(fs.readFileSync(p.file, 'utf8'), theirs, 'the outside formatting stays');
+  assert.equal(named[0], p.start.revisions['playout.json'], 'the save names the revision of the playout.json bytes the draft began from');
+  assert.equal(named[1]?.fields?.current?.file, 'playout.json', 'and is refused because those bytes changed');
+});
+
+// ---------- PL-157 ----------
+
+test('PL-157: a draft refused because playout.json changed is writable again once the file is back to the bytes it began from', async (t) => {
+  const p = project(t);
+  const { settings: d } = draftsFor({ ...p.start, id: `back-${Date.now()}` });
+  d.set(['name'], 'Mine');
+  const original = fs.readFileSync(p.file, 'utf8');
+  reorder(p.file);
+  assert.equal(await d.save(), false, 'refused while the file is changed');
+  assert.match(d.error, /changed on disk/);
+  fs.writeFileSync(p.file, original); // the outside edit is undone
+  assert.equal(await d.save(), true, d.error);
+  assert.equal(d.error, null);
+  assert.equal(p.now().name, 'Mine');
+});
+
+// Playout's own background saves of playout.json go through the page's real api (as backlog/commands.js remembers a
+// build's crew and settings/kit-review.js sets the default kit), here answered by the same server write.
+const { api: pageApi, fileBase } = await import('../../src/web/js/api.js');
+
+function serveSaves(t, p) {
+  t.mock.method(globalThis, 'fetch', async (url, { method, body }) => {
+    assert.equal(method, 'PUT');
+    assert.match(String(url), /\/files\/playout\.json$/);
+    const { text, ...options } = JSON.parse(body);
+    try {
+      return new Response(JSON.stringify(await globalThis.__api.writeProjectFile('p', 'playout.json', text, options)), { status: 200, headers: { 'content-type': 'application/json' } });
+    } catch (error) {
+      return new Response(JSON.stringify({ error: error.message }), { status: error.status ?? 500, headers: { 'content-type': 'application/json' } });
+    }
+  });
+}
+
+test('PL-157: Playout saving a build\'s crew neither refuses a settings draft left open with unsaved edits nor loses them', async (t) => {
+  const p = project(t);
+  serveSaves(t, p);
+  const id = `crew-${Date.now()}`;
+  const { settings: d } = draftsFor({ ...p.start, id });
+  d.set(['name'], 'Mine');
+  // What rememberCrew does: playout.json with the crew, from the project as last read, naming its revision.
+  const crew = { lead: { provider: 'claude' }, at_once: 2, builders: [] };
+  const read = { ...p.start, id };
+  await pageApi.writeProjectFile(id, 'playout.json', `${JSON.stringify({ ...read.settings, crew }, null, 2)}\n`, fileBase(read, 'playout.json', 'crew'));
+  draftsFor({ ...p.detail(), id }); // the page reads the project again
+  assert.equal(d.error, null, 'the draft is not refused');
+  assert.equal(d.now.name, 'Mine', 'its edit stays');
+  assert.deepEqual(d.now.crew, crew, 'on top of the crew Playout saved');
+  assert.equal(await d.save(), true, d.error);
+  assert.equal(p.now().name, 'Mine');
+  assert.deepEqual(p.now().crew, crew, 'the crew stays saved');
+});
+
+test('PL-157: an outside edit after one of Playout\'s own saves still refuses the draft', async (t) => {
+  const p = project(t);
+  serveSaves(t, p);
+  const id = `crew-outside-${Date.now()}`;
+  const { settings: d } = draftsFor({ ...p.start, id });
+  d.set(['name'], 'Mine');
+  const read = { ...p.start, id };
+  await pageApi.writeProjectFile(id, 'playout.json', `${JSON.stringify({ ...read.settings, crew: { lead: { provider: 'claude' }, at_once: 1, builders: [] } }, null, 2)}\n`, fileBase(read, 'playout.json', 'crew'));
+  const theirs = reorder(p.file);
+  assert.equal(await d.save(), false, 'refused');
+  assert.match(d.error, /changed on disk/);
+  assert.equal(fs.readFileSync(p.file, 'utf8'), theirs, 'the outside formatting stays');
+});
+
+test('PL-157: one of Playout\'s own saves changing a setting the draft also changed refuses the draft, and neither is written over', async (t) => {
+  const p = project(t);
+  serveSaves(t, p);
+  const id = `own-same-${Date.now()}`;
+  const { settings: d } = draftsFor({ ...p.start, id });
+  d.set(['name'], 'Mine');
+  const read = { ...p.start, id };
+  await pageApi.writeProjectFile(id, 'playout.json', `${JSON.stringify({ ...read.settings, name: 'Playout\'s' }, null, 2)}\n`, fileBase(read, 'playout.json', 'crew'));
+  draftsFor({ ...p.detail(), id });
+  assert.equal(await d.save(), false, 'refused');
+  assert.match(d.error, /same settings changed/);
+  assert.equal(p.now().name, 'Playout\'s', 'Playout\'s save stays');
+  assert.equal(d.now.name, 'Mine', 'and the draft keeps its edit');
 });

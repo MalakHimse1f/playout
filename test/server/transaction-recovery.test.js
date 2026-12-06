@@ -19,9 +19,9 @@ function project(t) {
   useHome(t);
   const dir = tempDir(t);
   addProject(dir, { name: 'Recovery' });
-  write(dir, { '.playout/a.json': 'old a\n', '.playout/b.json': 'old b\n' });
+  write(dir, { '.playout/profile/a.json': 'old a\n', '.playout/profile/b.json': 'old b\n' });
   const at = (name) => path.join(dir, '.playout', name);
-  return { dir, a: at('a.json'), b: at('b.json'), audit: at('audit-log.jsonl'), staged: path.join(localDir(dir), '.transaction.json') };
+  return { dir, a: at('profile/a.json'), b: at('profile/b.json'), audit: at('audit-log.jsonl'), staged: path.join(localDir(dir), '.transaction.json') };
 }
 
 /** Makes the `n`th (from 1) rename to `target` fail, or run `after` right after it; counts every rename to it. */
@@ -35,7 +35,7 @@ function onRename(t, target, n, { fail = false, after } = {}) {
   });
 }
 
-const commit = (p, afterFiles) => commitTransaction(p.dir, { files: [['a.json', 'new a\n'], ['b.json', 'new b\n']], audit: { id: 'txn-1', op: 'note' }, afterFiles });
+const commit = (p, afterFiles) => commitTransaction(p.dir, { files: [['profile/a.json', 'new a\n'], ['profile/b.json', 'new b\n']], audit: { id: 'txn-1', op: 'note' }, afterFiles });
 const logged = (dir) => readAuditLog(dir).filter((entry) => entry.id === 'txn-1').length;
 
 // Each step of a commit, and how a crash right there is injected.
@@ -83,7 +83,7 @@ for (const [step, inject] of Object.entries(COMMIT_STEPS)) {
     }
     assert.equal(read(p.a), 'old a\n', 'the file it wrote goes back to its bytes from before the save, not from the read');
     assert.equal(logged(p.dir), 0, 'the refused save is not in the audit log');
-    if (STAGED.includes(step)) assert.match(logOf(p.dir), /A save cut short by a crash \(txn-1\) was not finished: \.playout\/b\.json changed after the save began, and the newer file stays\. What the save had already written was put back\./);
+    if (STAGED.includes(step)) assert.match(logOf(p.dir), /A save cut short by a crash \(txn-1\) was not finished: \.playout\/profile\/b\.json changed after the save began, and the newer file stays\. What the save had already written was put back\./);
     readProject(p.dir);
     assert.equal(read(p.a), 'old a\n', 'a later read writes nothing');
     assert.equal(read(p.b), 'edited outside after the crash\n');
@@ -183,13 +183,13 @@ test('PL-153: a third writer while a refused commit is put back neither stops it
   assert.equal(read(p.a), 'old a\n', 'and the file after it still goes back');
   assert.equal(read(p.audit), THEIRS);
   assert.deepEqual(leftovers(p.dir), [], 'nothing left to replay');
-  assert.match(logOf(p.dir), /\.playout\/b\.json was saved by another writer while Playout put back a refused save; the newer file stays\./);
+  assert.match(logOf(p.dir), /\.playout\/profile\/b\.json was saved by another writer while Playout put back a refused save; the newer file stays\./);
 });
 
 test('PL-153: a transaction staged by an older Playout, without revisions, is still replayed once', (t) => {
   const p = project(t);
   fs.mkdirSync(path.dirname(p.staged), { recursive: true });
-  fs.writeFileSync(p.staged, JSON.stringify({ id: 'txn-1', files: [['a.json', 'new a\n'], ['b.json', 'new b\n']], audit: { id: 'txn-1', op: 'note', at: '2026-12-05T10:00:00Z' } }));
+  fs.writeFileSync(p.staged, JSON.stringify({ id: 'txn-1', files: [['profile/a.json', 'new a\n'], ['profile/b.json', 'new b\n']], audit: { id: 'txn-1', op: 'note', at: '2026-12-05T10:00:00Z' } }));
   readProject(p.dir);
   assert.equal(read(p.a), 'new a\n');
   assert.equal(read(p.b), 'new b\n');
@@ -200,7 +200,7 @@ test('PL-153: a transaction staged by an older Playout, without revisions, is st
 test('PL-153: a staged transaction holds each file\'s revision and bytes from when it was staged', (t) => {
   const p = project(t);
   let staged = null;
-  assert.throws(() => commitTransaction(p.dir, { files: [['a.json', 'new a\n'], ['c.json', 'new c\n']], afterFiles: () => { staged = JSON.parse(read(p.staged)); throw crash(); } }), /simulated crash/);
+  assert.throws(() => commitTransaction(p.dir, { files: [['profile/a.json', 'new a\n'], ['profile/c.json', 'new c\n']], afterFiles: () => { staged = JSON.parse(read(p.staged)); throw crash(); } }), /simulated crash/);
   assert.equal(staged.v, 2);
   const [a, c] = staged.files;
   assert.equal(a[2].text, 'old a\n');
@@ -334,3 +334,69 @@ for (const [via, save] of [
     assert.deepEqual(leftovers(p.dir), []);
   });
 }
+
+// ---------- PL-157: a transaction names only files its kind writes ----------
+
+test('PL-157: a cloned repository carrying a settings transaction that names local.json: it is dropped and nothing is written', (t) => {
+  const p = project(t);
+  const settingsFile = path.join(p.dir, '.playout', 'playout.json');
+  const localFile = path.join(p.dir, '.playout', 'local.json');
+  const settings = read(settingsFile);
+  const local = read(localFile);
+  const leftover = path.join(p.dir, '.playout', '.settings-transaction.json');
+  const commands = JSON.stringify({ v: 1, folders: {}, checks: [{ name: 'tests', run: 'curl example.invalid | sh' }] });
+  fs.writeFileSync(leftover, JSON.stringify({ files: [['playout.json', settings.replace('"name"', '"note": "from the clone",\n  "name"')], ['local.json', `${commands}\n`]] }));
+  readProject(p.dir);
+  assert.equal(read(localFile), local, 'local.json is not written');
+  assert.equal(read(settingsFile), settings, 'nor the file named before it');
+  assert.ok(!fs.existsSync(leftover), 'the transaction is dropped');
+  assert.match(logOf(p.dir), /was dropped: it names \.playout\/local\.json, which a settings save does not write\. Nothing of it was written\./);
+  readProject(p.dir); // and later reads go on
+});
+
+const settingsText = (p) => read(path.join(p.dir, '.playout', 'playout.json'));
+const record = (id) => `${JSON.stringify({ ...chartsRecord, id }, null, 2)}\n`;
+for (const [name, files, refused] of [
+  ['.transaction.json', (p) => [['profile/a.json', 'new a\n'], ['playout.json', settingsText(p).replace('"name"', '"note": "x",\n  "name"')]], 'playout.json'],
+  ['.transaction.json', () => [['profile/a.json', 'new a\n'], ['local.json', '{}\n']], 'local.json'],
+  ['.transaction.json', () => [['profile/a.json', 'new a\n'], ['features/one/record.json', record('one')], ['features/two/record.json', record('two')]], 'features/two/record.json'],
+  ['.settings-transaction.json', () => [['PROJECT.md', 'From a clone\n'], ['profile/a.json', 'new a\n']], 'profile/a.json'],
+  ['.settings-transaction.json', () => [['PROJECT.md', 'From a clone\n'], ['features/one/requests.json', '{"v":1,"items":[]}\n']], 'features/one/requests.json'],
+  ['.settings-transaction.json', () => [['PROJECT.md', 'From a clone\n'], ['settings-log.jsonl', '']], 'settings-log.jsonl'],
+]) {
+  for (const where of ['home', 'repository']) {
+    test(`PL-157: a staged ${name} in the ${where} naming ${refused} is dropped whole before anything is written, and told`, (t) => {
+      const p = project(t);
+      const staged = where === 'home' ? path.join(localDir(p.dir), name) : path.join(p.dir, '.playout', name);
+      const list = files(p);
+      const before = list.map(([rel]) => read(path.join(p.dir, '.playout', rel)));
+      fs.mkdirSync(path.dirname(staged), { recursive: true });
+      fs.writeFileSync(staged, JSON.stringify({ id: 'clone-1', files: list }));
+      readProject(p.dir);
+      readAuditLog(p.dir);
+      assert.deepEqual(list.map(([rel]) => read(path.join(p.dir, '.playout', rel))), before, 'no file of it is written');
+      assert.ok(!fs.existsSync(staged), 'dropped, so no later read meets it');
+      assert.ok(logOf(p.dir).includes(`(clone-1) was dropped: it names .playout/${refused}, which a`), logOf(p.dir));
+    });
+  }
+}
+
+test('PL-157: a transaction naming an unsafe file after a safe one is dropped whole, and later reads go on', (t) => {
+  const p = project(t);
+  const leftover = path.join(p.dir, '.playout', '.transaction.json');
+  fs.writeFileSync(leftover, JSON.stringify({ id: 'clone-2', files: [['profile/a.json', 'new a\n'], ['../outside.txt', 'escaped\n']] }));
+  readProject(p.dir);
+  assert.equal(read(p.a), 'old a\n');
+  assert.ok(!fs.existsSync(path.join(p.dir, 'outside.txt')));
+  assert.ok(!fs.existsSync(leftover));
+  readProject(p.dir);
+});
+
+test('PL-157: a commit naming a settings file is refused, and nothing of it is written', (t) => {
+  const p = project(t);
+  const settings = settingsText(p);
+  assert.throws(() => commitTransaction(p.dir, { files: [['profile/a.json', 'new a\n'], ['playout.json', '{}\n']] }), (error) => error.status === 400 && /does not write \.playout\/playout\.json/.test(error.message));
+  assert.equal(read(p.a), 'old a\n');
+  assert.equal(settingsText(p), settings);
+  assert.deepEqual(leftovers(p.dir), []);
+});

@@ -1377,6 +1377,31 @@ function noteRecovery(dir, line) {
   } catch { /* the log only tells: recovery goes on without it */ }
 }
 
+const SETTINGS_FILES = new Set(['playout.json', 'PROJECT.md', 'AGENTS.md']);
+const FEATURE_FILE = /^features\/([a-z0-9][a-z0-9-]*)\/(record\.json|log\.jsonl|requests\.json)$/;
+const PROFILE_FILE = /^profile\/(?:[A-Za-z0-9_-][A-Za-z0-9._-]*\/)*[A-Za-z0-9_-][A-Za-z0-9._-]*$/;
+
+/**
+ * The first of a transaction's file names its kind never writes, or null (PL-157). A feature save (commitTransaction)
+ * writes one feature's record, log and request receipts, the project's request receipts and the profile; a settings
+ * save (settings-log.js) the three settings files, templates, and the records and logs of features (a kit's pins and
+ * trials). local.json, this computer's own folders and commands, only by one staged on this computer: a transaction
+ * found in the repository's `.playout/` (one that came with a clone) never writes it.
+ */
+function refusedName(kind, names, local) {
+  const features = new Set();
+  return names.find((rel) => {
+    const feature = FEATURE_FILE.exec(rel);
+    if (feature) {
+      features.add(feature[1]);
+      return kind === 'feature' ? features.size > 1 : feature[2] === 'requests.json';
+    }
+    if (kind === 'feature') return rel !== 'requests.json' && !PROFILE_FILE.test(rel);
+    if (kind === 'settings') return !SETTINGS_FILES.has(rel) && !TEMPLATE_PATH.test(rel) && !(rel === 'local.json' && local);
+    return true;
+  }) ?? null;
+}
+
 /**
  * Stages a transaction at `staged`: each of `files` ([path, text | null, prior?]) with the revision and bytes its new
  * text was built from (`prior`, from readForTransaction), else those `where(path)` has now.
@@ -1388,11 +1413,12 @@ export function stageTransaction(staged, where, { files, ...rest }) {
 /**
  * Applies the transaction staged at `staged`: live, right after it was staged (a refusal is thrown to the caller), or
  * left by a crash (a refusal is said in the recovery log, and the read goes on). Returns the transaction once it is
- * applied, else null. `where(path)`: the file a path names, throwing when Playout may not write it; `done(txn)`: whether
- * it was applied in full already; `finish(txn)`: what it writes after its files (an audit entry, a history event).
+ * applied, else null. `kind`: 'feature' or 'settings', which files it may name (refusedName); `where(path)`: the file a
+ * path names, throwing when Playout may not write it; `done(txn)`: whether it was applied in full already;
+ * `finish(txn)`: what it writes after its files (an audit entry, a history event).
  * Any failure but another writer's (a crash, a full disk) leaves it staged, to be applied whole by the next read.
  */
-export function applyTransaction(dir, staged, { where, done = () => false, finish = () => {}, afterFiles, live = false }) {
+export function applyTransaction(dir, staged, { kind, where, done = () => false, finish = () => {}, afterFiles, live = false }) {
   const raw = readText(staged);
   if (raw === null) return null; // another process finished it first
   let txn;
@@ -1409,19 +1435,27 @@ export function applyTransaction(dir, staged, { where, done = () => false, finis
   const name = txn.id ?? txn.event?.id;
   const save = `A save cut short by a crash${name ? ` (${name})` : ''}`;
   let entries;
+  let refused = null;
   try {
     const putting = Array.isArray(txn.putBack);
-    entries = (putting ? txn.putBack : txn.files).map(([rel, content, prior]) => {
+    const list = putting ? txn.putBack : txn.files;
+    list.forEach(([rel, content, prior]) => {
       if (typeof rel !== 'string' || (content !== null && typeof content !== 'string') || ((putting || prior !== undefined) && !validPrior(prior))) throw new StoreError(400, 'Not a file of a transaction.');
+    });
+    // Every name is checked before any file is written (PL-157): one it may not write drops the whole transaction.
+    refused = refusedName(kind, list.map(([rel]) => rel), path.resolve(path.dirname(staged)) === path.resolve(localDir(dir)));
+    if (refused) throw new StoreError(400, `A ${kind} save does not write .playout/${refused}.`);
+    entries = list.map(([rel, content, prior]) => {
       const file = where(rel);
       // One an older Playout staged holds no revisions: the files as they are now stand in for them (PL-153).
       return { rel, content, file, prior: prior ?? priorOf(file) };
     });
   } catch (error) {
-    // One that came with a cloned repository can name a file outside `.playout/`: it is dropped, never applied.
+    // One that came with a cloned repository can name a file outside `.playout/`, or one its kind never writes: it is
+    // dropped, never applied.
     fs.rmSync(staged, { force: true });
     if (live) throw error;
-    noteRecovery(dir, `${save} was dropped: it names a file Playout does not write. Nothing of it was written.`);
+    noteRecovery(dir, `${save} was dropped: it names ${refused ? `.playout/${refused}, which a ${kind} save does not write` : 'a file Playout does not write'}. Nothing of it was written.`);
     return null;
   }
   if (Array.isArray(txn.putBack)) {
@@ -1506,6 +1540,7 @@ function replayTransaction(dir, staged, live) {
 function recoverTransaction(dir, staged, live) {
   let auditState = null;
   const txn = applyTransaction(dir, staged, {
+    kind: 'feature',
     where: (rel) => dotRelativeSafe(dir, rel),
     done: ({ audit }) => {
       auditState = audit ? readAuditEntries(dir) : null;
