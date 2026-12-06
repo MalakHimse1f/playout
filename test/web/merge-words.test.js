@@ -44,3 +44,9 @@ test('an open Merge back dialog reads the work tree again when the merge stops, 
   assert.match(source, /confirmMerge\(s, [^\n]*\{ onTree: \(now\) => paint\(\{ workTree: now, ready \}\) \}\)/);
   assert.match(source, /discard\.merged \? \{ merged: discard\.merged/, 'Discard reads what is merged when it opens');
 });
+
+test('at 360 px a long repository name leaves the Merge back facts room for where it merges', () => {
+  // The facts' first column grows to its longest name, which squeezed "main (abc1234), stays merged" to a letter a line.
+  const css = fs.readFileSync(new URL('../../src/web/css/backlog.css', import.meta.url), 'utf8');
+  assert.match(css, /\.mg-dlg \.bl-facts \{ grid-template-columns: fit-content\(55%\) minmax\(0, 1fr\); \}/);
+});
