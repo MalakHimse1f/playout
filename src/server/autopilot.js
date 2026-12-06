@@ -7,6 +7,7 @@
 // workers at once, all with the same direction and the entry screen as their style reference. A run draws into
 // autopilot/.drawing/ and swaps it in at the end, so the last run's concepts stay until the new ones exist.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 import { AUTOPILOT_SHAPES, conceptSlug, conceptsProblems, distinctConcepts, drawProblems, joinSpecs, researchLine, runTools, screenBatches, screensFor, shipsToIos, toolsFor } from '../core/autopilot.js';
@@ -17,7 +18,7 @@ import { DV } from '../../kits/devices/devices.js';
 import { drawnSizeProblems } from './page-size.js';
 import { block, guide, steering } from './prompt.js';
 import { askForShape, emit, lookupFor, now, recordRun, routeFor, summary, useCore } from './stage.js';
-import { StoreError, featureDir, readJson, renamePath, writeFileAtomic, writeJson, writeTarget } from './store.js';
+import { StoreError, featureDir, processAlive, readJson, renamePath, writeFileAtomic, writeJson, writeTarget } from './store.js';
 
 export const autopilotDir = (projectDir, featureId) => path.join(featureDir(projectDir, featureId), 'autopilot');
 /** Where a run draws its concepts until it swaps them in (PL-208). */
@@ -42,18 +43,60 @@ function settleReplaced(dir) {
   return 'rolled back';
 }
 
+/** The autopilot folders whose run this process runs now (PL-396): run.json says running only while one does. */
+const live = new Set();
+/** The folder by its real path, so a project named another way (a link, other letter case) is still known as one. */
+function liveKey(dir) {
+  const full = path.resolve(dir);
+  try { return fs.realpathSync.native(full); } catch { /* not made yet: before a first run's first save */ }
+  try { return path.join(fs.realpathSync.native(path.dirname(full)), path.basename(full)); } catch { return full; }
+}
+
 /**
- * On start (PL-209): settles a run's swap of its concepts (settleReplaced), and removes the .drawing/ of a run that
- * was killed before it ended: concepts drawn there were never in. Returns what it did ('cleared' for the drawing alone)
- * or null. Only for a run that is not going on.
+ * PL-396: whether the run in `dir` may still be going on. This process knows its own runs. A run.json that says running
+ * names the process running it (`by`): one on this machine goes on while that process is alive, and one on another
+ * machine cannot be told, so it counts as going on. A run that names no process (written before runs named theirs), or
+ * names this process, which does not run it, ended when its Playout did.
+ */
+function goingOn(dir, run) {
+  if (live.has(liveKey(dir))) return true;
+  if (run?.state !== 'running' || !run.by || typeof run.by !== 'object') return false;
+  if (run.by.host !== os.hostname()) return true;
+  return Number.isInteger(run.by.pid) && run.by.pid !== process.pid && processAlive(run.by.pid);
+}
+
+/** PL-396: a run its Playout left running is marked stopped, saying so plainly and what stayed on the canvas. */
+function stopLeftRun(dir, file, run) {
+  const concepts = path.join(dir, 'concepts');
+  const kept = fs.existsSync(concepts) && fs.readdirSync(concepts).some((n) => /^[1-3]$/.test(n) && fs.existsSync(path.join(concepts, n, 'concept.json')));
+  const ended = { ...run };
+  delete ended.by; // only a running run names its process
+  writeJson(file, {
+    ...ended, state: 'stopped', finished: now(), now: [],
+    steps: (Array.isArray(run.steps) ? run.steps : []).map((s) => (s?.state === 'running' ? { ...s, state: 'stopped' } : s)),
+    note: `Playout stopped while this run was going. ${kept ? 'The concepts on the canvas are kept.' : 'No concepts were kept.'}`,
+  });
+}
+
+/**
+ * On start (PL-209): settles a run's swap of its concepts (settleReplaced), removes the .drawing/ of a run that was
+ * killed before it ended (concepts drawn there were never in), and marks a run.json its Playout left running as stopped
+ * (PL-396). A run that is going on (goingOn) is left as it is. Returns what it did ('finished' or 'rolled back' for the
+ * swap, else 'stopped', or 'cleared' for the drawing alone) or null.
  */
 export function settleRun(dir) {
   if (!fs.existsSync(dir)) return null;
+  const file = writeTarget(dir, path.join(dir, 'run.json'));
+  let run = null;
+  try { run = readJson(file, null); } catch { /* an unreadable run.json is not a run to mark */ }
+  if (goingOn(dir, run)) return null;
   const outcome = settleReplaced(dir);
   const drawing = writeTarget(dir, path.join(dir, DRAWING));
-  if (!has(drawing)) return outcome;
-  fs.rmSync(drawing, RF);
-  return outcome ?? 'cleared';
+  const cleared = has(drawing);
+  if (cleared) fs.rmSync(drawing, RF);
+  const stopped = run?.state === 'running';
+  if (stopped) stopLeftRun(dir, file, run);
+  return outcome ?? (stopped ? 'stopped' : cleared ? 'cleared' : null);
 }
 
 /** The last run as the app shows it: run.json, and the concepts drawn so far with their files. Null before any run. */
@@ -130,7 +173,8 @@ export async function runAutopilot(ctx) {
   // The toolbox as the project set it (PL-183): what is on, plus the person's own; App Store reviews only for iOS.
   const ios = shipsToIos(featureTargetIds(record, ctx.project.settings));
   const tools = runTools({ web: lookup.mode === 'web', ios, choices: ctx.project.settings.autopilot });
-  const run = { state: 'running', started: now(), finished: null, tools: tools.map((t) => t.id), now: [], steps: [], assumptions: [] };
+  // PL-396: while it runs, run.json names this process, so a later start can tell a run that is going on from one left.
+  const run = { state: 'running', started: now(), finished: null, tools: tools.map((t) => t.id), now: [], steps: [], assumptions: [], by: { pid: process.pid, host: os.hostname() } };
   const asks = [];
   const stopped = () => Boolean(ctx.signal?.aborted);
   const core = await useCore(ctx);
@@ -191,6 +235,8 @@ export async function runAutopilot(ctx) {
     run.state = state;
     run.finished = now();
     run.now = [];
+    delete run.by;
+    live.delete(liveKey(dir));
     if (error) run.error = error;
     for (const step of run.steps) if (step.state === 'running') step.state = state === 'stopped' ? 'stopped' : 'failed';
     save(state === 'done' ? 'Autopilot finished' : state === 'stopped' ? 'Autopilot stopped' : error);
@@ -199,6 +245,7 @@ export async function runAutopilot(ctx) {
     closed = { ok: state === 'done', result: { state, concepts: readAutopilot(ctx.projectDir, ctx.featureId).concepts.length }, error };
     return closed;
   };
+  live.add(liveKey(dir));
   // Stop ends the run at once (PL-208): its workers' agents are told to stop and nothing they return is written.
   let onAbort;
   const aborted = new Promise((resolve) => {
@@ -216,6 +263,7 @@ export async function runAutopilot(ctx) {
     throw error;
   } finally {
     ctx.signal?.removeEventListener('abort', onAbort);
+    live.delete(liveKey(dir));
   }
 
   async function drive() {

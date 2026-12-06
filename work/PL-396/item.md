@@ -14,6 +14,12 @@ Found by the PL-209 run and review (2026-12-06). After an autopilot run is kille
 
 On start, a run whose process is gone is marked stopped with a plain note.
 
+Decided 2026-12-06 by the orchestrator for Lane (Lane may change it): while a run goes on, run.json names its Playout process (`by`: pid and host), dropped when it ends. On start, the recovery that settles `.drawing/` and `.replaced/` leaves a run alone when this process runs it, when `by` names a live process on this machine (another Playout on the same folder), or when `by` names another machine (it cannot be told); otherwise a run that says running is marked stopped. A run.json with no `by` was written before this change and is marked stopped. A process id reused by an unrelated program keeps a run marked running until that program ends; that is the safe side.
+
+Decided 2026-12-06 by the orchestrator for Lane (Lane may change it): the note says what is true: "Playout stopped while this run was going." then "The concepts on the canvas are kept." or "No concepts were kept." Concepts a killed run had finished in `.drawing/` are still removed on start, as PL-209 does, even when there were none before (unlike a Stop, which keeps them then).
+
+Decided 2026-12-06 by the orchestrator for Lane (Lane may change it): a project added to a running Playout has its runs settled the same way when it is added (settleRun alone, not the concept swap recovery, so nothing of a job in progress is touched). The start-up line reads "Playout found an interrupted autopilot run in <feature> and marked it stopped."
+
 ## Definition of done
 
 ```gherkin
