@@ -24,6 +24,8 @@ Open work on the Playout web app.
 | [PL-385](work/PL-385/) | A question file can stay marked as Playout's view after its link is gone | Serious bugs | Bug | Queued |
 | [PL-418](work/PL-418/) | Playout's own status edits to BACKLOG.md make the merge refuse a branch that also edits it | Serious bugs | Bug | Queued |
 | [PL-439](work/PL-439/) | Only existing-screen claims are checked against the file they cite | Serious bugs | Bug | Queued |
+| [PL-518](work/PL-518/) | On the Brief at 1440 px the top bar breaks the project name mid-word | UI/UX | Bug | Queued |
+| [PL-519](work/PL-519/) | At 360 px the "How autopilot works" sheet covers the lower half of the Brief | UI/UX | Bug | Queued |
 | [PL-510](work/PL-510/) | While a run is in progress the top bar calls it "Research" but Agent activity says "Researching" | UI/UX | Bug | Queued |
 | [PL-511](work/PL-511/) | A run that ran stages and then waited says "Ground to Facts done" in the top bar while Agent activity says it waits | UI/UX | Bug | Queued |
 | [PL-505](work/PL-505/) | The concept waiting line points people at Redraw decisions, which shows only to the lead and product seats | UI/UX | Bug | Queued |
@@ -98,6 +100,9 @@ Open work on the Playout web app.
 | [PL-235](work/PL-235/) | Refactor board loose ends: unreadable captions at Fit, unexplained blank cells, raw research file and lost old findings | UI/UX | Bug | Queued |
 | [PL-052](work/PL-052/) | Decide on a phone | UI/UX | UI refactor | Queued |
 | [PL-053](work/PL-053/) | Layout on a phone | UI/UX | UI refactor | Queued |
+| [PL-517](work/PL-517/) | Another Playout starting on the same folder can remove a new autopilot run's marker | Moderate bugs | Bug | Queued |
+| [PL-515](work/PL-515/) | A killed refactor research run probably also says running forever | Moderate bugs | Bug | Queued |
+| [PL-516](work/PL-516/) | After Stop, autopilot workers keep going and can write run.json over a new run | Moderate bugs | Bug | Queued |
 | [PL-487](work/PL-487/) | Agent activity opened from a replaced top bar loses focus on Escape and closes on resize | Moderate bugs | Bug | Queued |
 | [PL-239](work/PL-239/) | Agent activity can name the wrong agent for a job with no stage line | Moderate bugs | Bug | Queued |
 | [PL-240](work/PL-240/) | An ask counts as answered by an exception granted for another slice | Moderate bugs | Bug | Queued |
@@ -153,7 +158,6 @@ Open work on the Playout web app.
 | [PL-380](work/PL-380/) | A Platforms answer with no targets effect never shows the note when the devices differ | Moderate bugs | Bug | Queued |
 | [PL-386](work/PL-386/) | Linking a chosen decision to a file that can't hold its answer is allowed | Moderate bugs | Bug | Queued |
 | [PL-393](work/PL-393/) | The opened-before-pinning flag is wrong for some gaps | Moderate bugs | Bug | Queued |
-| [PL-396](work/PL-396/) | A killed autopilot run says running forever | Moderate bugs | Bug | Queued |
 | [PL-399](work/PL-399/) | Two Playouts on one project can settle each other's live swaps and runs | Moderate bugs | Bug | Queued |
 | [PL-457](work/PL-457/) | Two Playouts on one project, or a git pull, can still mix a concept during a change or Make a demo | Moderate bugs | Bug | Queued |
 | [PL-400](work/PL-400/) | A swap that can't replace previous/ loses Undo without a word | Moderate bugs | Bug | Queued |
@@ -194,6 +198,7 @@ Open work on the Playout web app.
 | [PL-173](work/PL-173/) | Some iOS wording still reaches web-only features | Moderate bugs | Bug | Queued |
 | [PL-158](work/PL-158/) | The desktop Backlog section is display-only and misses folder changes | Moderate bugs | Bug | Queued |
 | [PL-214](work/PL-214/) | Refactor research picks off-topic examples and has loose ends in the Mobbin check, downloads and file names | Moderate bugs | Bug | Queued |
+| [PL-520](work/PL-520/) | After a restart, Agent activity lists an autopilot run Playout marked stopped | Enhancements | Enhancement | Queued |
 | [PL-508](work/PL-508/) | Each waiting reason's instruction is kept in one place, so a new reason cannot show no instruction | Enhancements | Enhancement | Queued |
 | [PL-499](work/PL-499/) | After a demo tap opens another screen, the spec follows the screen now shown | Enhancements | Enhancement | Queued |
 | [PL-488](work/PL-488/) | A test covers another popover closing the Agent activity panel | Enhancements | Enhancement | Queued |
