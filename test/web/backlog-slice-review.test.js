@@ -74,7 +74,7 @@ test('slice 2 shows no review while only slice 1 was reviewed, and links slice 1
               measured: measured.querySelector('li:last-child').textContent,
               pageHead: page.querySelector('header p').textContent,
               history: page.querySelector('.bl-earlier')?.textContent ?? null,
-              link: link ? { href: link.getAttribute('href'), target: link.target } : null,
+              link: link ? { href: link.getAttribute('href'), target: link.target, text: link.textContent, hidden: link.querySelector('.sr')?.textContent ?? null } : null,
             });
           });
           files.sync({ feature: { record, files: ['review.json'] } });
@@ -101,8 +101,9 @@ test('slice 2 shows no review while only slice 1 was reviewed, and links slice 1
   assert.equal(only.tag, null, 'no review date beside the Review heading');
   assert.match(only.measured, /^Not reviewed yet\./);
   assert.equal(only.pageHead, 'The built app, held against the project’s checks and the wireframes.');
-  assert.match(only.history, /^Slice 1 was reviewed .+\. Open slice 1’s review$/);
-  assert.deepEqual(only.link, { href: '/files/habits/f1/review.json', target: '_blank' });
+  assert.match(only.history, /^Slice 1 was reviewed .+\. Open slice 1’s review \(opens in a new tab\)$/);
+  // It opens in a new tab, and says so to a screen reader; the line reads as decided.
+  assert.deepEqual(only.link, { href: '/files/habits/f1/review.json', target: '_blank', text: 'Open slice 1’s review (opens in a new tab)', hidden: ' (opens in a new tab)' });
 
   // Once slice 2 is reviewed, its review is the one shown everywhere.
   assert.equal(reviewed.review, '2026-12-04T12:50:00Z');

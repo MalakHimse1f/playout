@@ -225,7 +225,8 @@ function earlierReview(ctx, record) {
   const n = sliceAt(record, rv.at);
   const when = relTime(rv.at);
   return h('p.bl-earlier', `${n ? `Slice ${n}` : 'An earlier slice'} was reviewed${when ? ` ${when}` : ''}. `,
-    h('a.lk', { href: ctx.files.url('review.json'), target: '_blank', rel: 'noopener' }, n ? `Open slice ${n}’s review` : 'Open its review'));
+    h('a.lk', { href: ctx.files.url('review.json'), target: '_blank', rel: 'noopener' }, n ? `Open slice ${n}’s review` : 'Open its review',
+      h('span.sr', ' (opens in a new tab)')));
 }
 
 export function reviewPage(model, ctx) {
