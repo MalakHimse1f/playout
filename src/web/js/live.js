@@ -233,6 +233,9 @@ export function keepWords(fn) {
         continue;
       }
       if (textOf(now) === d.text) continue; // left as it was, or drawn with the person's words
+      // A field left, that the view kept and set itself (from the record, as settings do), shows what the view set: the
+      // person's words were saved, and putting them back would cover a change made elsewhere since.
+      if (!d.focused && now === d.el) { edited.delete(now); continue; }
       if (d.text.trim() && shown(d, now)) { edited.delete(now); continue; } // sent with Enter: drawn empty, it stays empty
       if (now.matches('[contenteditable]')) now.textContent = d.text;
       else now.value = d.text;
@@ -434,13 +437,17 @@ if (typeof window !== 'undefined') {
   addEventListener('blur', () => { pressed = false; });
   addEventListener('focusout', soon, true);
   addEventListener('compositionstart', () => { composing = true; }, true);
-  // The repaints that waited for a word, in order, once its last input has landed or its field was left.
+  // The repaints that waited for a word, in order and as one repaint, once its last input has landed or its field was
+  // left.
   const afterTheWord = () => setTimeout(() => {
-    if (wordInProgress()) return;
-    for (const fn of afterWord.splice(0)) { try { keepPlace(fn); } catch (error) { console.error(error); } }
+    if (wordInProgress() || !afterWord.length) return;
+    const all = afterWord.splice(0);
+    keepPlace(() => { for (const fn of all) { try { fn(); } catch (error) { console.error(error); } } });
   }, 0);
   addEventListener('compositionend', () => { composing = false; afterTheWord(); }, true);
   addEventListener('focusout', afterTheWord, true);
+  // A field just focused is composing nothing yet: a word whose field was removed mid-way never sent its end.
+  addEventListener('focusin', () => { composing = false; afterTheWord(); }, true);
   addEventListener('input', (e) => { if (!restoring && e.target instanceof Element && e.target.matches(EDITABLE)) { typed.add(e.target); edited.add(e.target); } }, true);
   addEventListener('scroll', (e) => { if (e.target instanceof Element) scrolled.add(e.target); }, { capture: true, passive: true });
   document.addEventListener('selectionchange', () => { if (waiting.size) attempt(); });

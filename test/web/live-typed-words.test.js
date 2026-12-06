@@ -17,18 +17,31 @@ let browser;
 let skip;
 try { browser = findBrowser(); } catch (error) { skip = error.message; }
 
-test('typed words are kept through every kind of refresh', { skip }, async (t) => {
+const js = (name) => new URL(`../../src/web/js/${name}.js`, import.meta.url).href;
+
+/** Opens `html` in the headless browser and returns what its script wrote into <output>, as JSON. */
+async function run(t, html, width = 1000) {
   const dir = tempDir(t);
-  const js = (name) => new URL(`../../src/web/js/${name}.js`, import.meta.url).href;
-  write(dir, {
-    'page.html': `<!doctype html><meta charset="utf-8">
-      <div id="app"></div>
-      <output>Waiting</output>
+  write(dir, { 'page.html': html });
+  const { stdout } = await promisify(execFile)(browser, [
+    '--headless', '--dump-dom', '--allow-file-access-from-files', '--disable-gpu', '--disable-background-networking',
+    '--no-first-run', `--window-size=${width},780`, '--virtual-time-budget=60000',
+    `--user-data-dir=${path.join(dir, 'browser')}`, pathToFileURL(path.join(dir, 'page.html')).href,
+  ], { timeout: 60_000 });
+  return JSON.parse(stdout.match(/<output>([^<]*)<\/output>/)?.[1].replaceAll('&quot;', '"').replaceAll('&amp;', '&'));
+}
+
+const REPORT = `<output>Waiting</output>
       <script>
         const report = (error) => { document.querySelector('output').textContent = JSON.stringify({ error }); };
         addEventListener('error', (event) => report(event.message));
         addEventListener('unhandledrejection', (event) => report(event.reason.message));
-      </script>
+      </script>`;
+
+test('typed words are kept through every kind of refresh', { skip }, async (t) => {
+  const result = await run(t, `<!doctype html><meta charset="utf-8">
+      <div id="app"></div>
+      ${REPORT}
       <script type="module">
         import { keepPlace } from ${JSON.stringify(js('live'))};
         import { toast } from ${JSON.stringify(js('ui'))};
@@ -106,14 +119,7 @@ test('typed words are kept through every kind of refresh', { skip }, async (t) =
         out.afterWord = { landed, value: app.querySelector('input').value, heading: app.querySelector('h2')?.textContent ?? null };
 
         document.querySelector('output').textContent = JSON.stringify(out);
-      </script>`,
-  });
-  const { stdout } = await promisify(execFile)(browser, [
-    '--headless', '--dump-dom', '--allow-file-access-from-files', '--disable-gpu', '--disable-background-networking',
-    '--no-first-run', '--window-size=1000,780', '--virtual-time-budget=60000',
-    `--user-data-dir=${path.join(dir, 'browser')}`, pathToFileURL(path.join(dir, 'page.html')).href,
-  ], { timeout: 60_000 });
-  const result = JSON.parse(stdout.match(/<output>([^<]*)<\/output>/)?.[1].replaceAll('&quot;', '"').replaceAll('&amp;', '&'));
+      </script>`);
   assert.equal(result.error, undefined);
   assert.match(result.yes ?? '', /You wrote: “Yes”/, 'a short answer is kept though the page says "Yes" elsewhere');
   assert.match(result.mon ?? '', /You wrote: “Yes” “Mon”/, '"Mon" is kept though the page says "Monday", in the same toast');
@@ -128,6 +134,150 @@ test('typed words are kept through every kind of refresh', { skip }, async (t) =
   assert.equal(result.composing, false, 'the repaint waits for the word being composed');
   assert.deepEqual(result.afterWord, { landed: true, value: '日本', heading: 'Backlog' }, 'then lands, with the word kept');
 });
+
+test('a field the view keeps and sets from the record shows a change made elsewhere after the person saved', { skip }, async (t) => {
+  // Settings fields are drawn once and kept: a repaint sets their value from the record when they are not focused
+  // (reflect in settings/parts.js). Words typed, saved, then changed by another viewer: theirs show, and the person's
+  // old words are neither put back nor made a draft again (an input event would).
+  const result = await run(t, `<!doctype html><meta charset="utf-8">
+      <div id="app"></div>
+      ${REPORT}
+      <script type="module">
+        import { keepPlace } from ${JSON.stringify(js('live'))};
+        const app = document.getElementById('app');
+        app.innerHTML = '<input class="in" data-k="ab-name" aria-label="Name"><input class="in" data-k="ab-merge" aria-label="Merge into">';
+        const [name, merge] = app.querySelectorAll('input');
+        let drafts = 0;
+        name.addEventListener('input', () => { drafts++; });
+        name.focus();
+        name.value = 'Mine';
+        name.dispatchEvent(new Event('input', { bubbles: true }));
+        merge.focus(); // on to the next field; Name is saved
+        drafts = 0;
+        keepPlace(() => {}); // the save's repaint: Name already holds the words
+        keepPlace(() => { if (document.activeElement !== name) name.value = 'Theirs'; }); // another viewer saved a name
+        const out = { name: name.value, drafts, toast: Boolean(document.querySelector('.toast.keep')) };
+        // The focused field still keeps its words when a repaint sets it.
+        merge.value = 'main';
+        merge.dispatchEvent(new Event('input', { bubbles: true }));
+        keepPlace(() => { merge.value = ''; });
+        out.focused = merge.value;
+        document.querySelector('output').textContent = JSON.stringify(out);
+      </script>`);
+  assert.equal(result.error, undefined);
+  assert.deepEqual(result, { name: 'Theirs', drafts: 0, toast: false, focused: 'main' });
+});
+
+test('a word whose end never reaches the page does not hold repaints back in the next field', { skip }, async (t) => {
+  // A field removed in the middle of a word (by a paint outside keepPlace) takes its compositionend with it.
+  const result = await run(t, `<!doctype html><meta charset="utf-8">
+      <div id="app"><input class="in" aria-label="Reply"><input class="in" aria-label="Title"></div>
+      ${REPORT}
+      <script type="module">
+        import { keepPlace } from ${JSON.stringify(js('live'))};
+        const app = document.getElementById('app');
+        const reply = app.querySelector('[aria-label="Reply"]');
+        reply.focus();
+        reply.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+        reply.remove();
+        app.querySelector('[aria-label="Title"]').focus();
+        let ran = 0;
+        keepPlace(() => { ran++; });
+        const out = { ran };
+        // Repaints that waited for one word land together, in order, once it is finished.
+        const title = app.querySelector('[aria-label="Title"]');
+        title.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+        const order = [];
+        keepPlace(() => order.push(1));
+        keepPlace(() => order.push(2));
+        out.waiting = order.length;
+        title.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+        await new Promise((done) => setTimeout(done, 50));
+        out.order = order;
+        document.querySelector('output').textContent = JSON.stringify(out);
+      </script>`);
+  assert.equal(result.error, undefined);
+  assert.deepEqual(result, { ran: 1, waiting: 0, order: [1, 2] });
+});
+
+test('job updates heard while a word is composed all count once it is finished', { skip }, async (t) => {
+  // keepPlace waits for the word; each update must build on the one before it, not on the job as it was.
+  const root = new URL('../../', import.meta.url).href;
+  const result = await run(t, `<!doctype html><meta charset="utf-8">
+      <script type="importmap">${JSON.stringify({ imports: { '/core/': `${root}src/core/` } })}</script>
+      <div id="app"><input class="in" aria-label="Reply"></div>
+      ${REPORT}
+      <script>
+        window.sources = [];
+        window.EventSource = class {
+          static OPEN = 1; static CLOSED = 2;
+          constructor(url) { this.url = url; this.readyState = 1; this.listeners = {}; sources.push(this); }
+          addEventListener(type, fn) { (this.listeners[type] ??= []).push(fn); }
+          close() { this.readyState = 2; }
+          emit(type, data) { for (const fn of this.listeners[type] ?? []) fn({ data: JSON.stringify(data) }); }
+        };
+        window.fetch = async (url) => ({ ok: true, status: 200, headers: new Headers({ 'content-type': 'application/json' }),
+          json: async () => ({ id: 'p1', name: 'Demo', settings: {}, folders: [] }), text: async () => JSON.stringify({ id: 'p1', name: 'Demo', settings: {}, folders: [] }) });
+      </script>
+      <script type="module">
+        import { actions, getState } from ${JSON.stringify(js('state'))};
+        await actions.openProject('p1');
+        const stream = sources.at(-1);
+        const reply = document.querySelector('[aria-label="Reply"]');
+        reply.focus();
+        reply.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+        const job = { id: 'j1', state: 'running', stage: 'facts', type: 'status' };
+        stream.emit('job', { ...job, text: 'Reading the brief' });
+        stream.emit('job', { ...job, text: 'Reading the project notes' });
+        stream.emit('job', { ...job, text: 'Writing the facts' });
+        reply.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+        await new Promise((done) => setTimeout(done, 50));
+        document.querySelector('output').textContent = JSON.stringify({ lines: getState().job?.lines ?? null });
+      </script>`);
+  assert.equal(result.error, undefined);
+  assert.deepEqual(result.lines?.slice(-3), ['Reading the brief', 'Reading the project notes', 'Writing the facts']);
+});
+
+for (const width of [360, 1440]) {
+  test(`at ${width} px the kept words hide nothing on the page`, { skip }, async (t) => {
+    // On a phone toasts sit under the top bar, over the page (PL-119). One that stays until dismissed would hide the top
+    // of the step for good, so the page moves down under it while it shows. On a wide screen it sits at the foot, as
+    // every toast does, and the page stays where it is.
+    const css = (name) => new URL(`../../src/web/css/${name}.css`, import.meta.url).href;
+    const result = await run(t, `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+      ${['tokens', 'app'].map((name) => `<link rel="stylesheet" href="${css(name)}">`).join('')}
+      <style>.toast, .view { animation: none !important; }</style>
+      <div id="app" class="app"><div class="view-host"><div class="view"><header class="top">Playout</header>
+        <main style="flex: 1; min-height: 0; overflow: auto"><h1 style="margin: 0">Weekday reminders</h1><textarea aria-label="Your answer"></textarea></main></div></div></div>
+      ${REPORT}
+      <script type="module">
+        import { keepPlace } from ${JSON.stringify(js('live'))};
+        const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+        const box = (el) => el.getBoundingClientRect();
+        const title = document.querySelector('h1');
+        const field = document.querySelector('textarea');
+        const at = Math.round(box(title).top);
+        field.focus();
+        field.value = 'Walks count from the first step after waking, not from midnight, so an early shift still fills the ring.';
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+        keepPlace(() => field.remove());
+        await wait(300);
+        const kept = document.querySelector('.toast.keep');
+        const shown = { titleTop: Math.round(box(title).top), toastBottom: Math.round(box(kept).bottom), toastTop: Math.round(box(kept).top) };
+        [...kept.querySelectorAll('button')].find((b) => b.textContent === 'Dismiss').click();
+        await wait(700);
+        document.querySelector('output').textContent = JSON.stringify({ at, shown, after: Math.round(box(title).top) });
+      </script>`, width);
+    assert.equal(result.error, undefined);
+    if (width <= 760) {
+      assert.ok(result.shown.titleTop >= result.shown.toastBottom, `the step's title is below the kept words: ${JSON.stringify(result)}`);
+    } else {
+      assert.equal(result.shown.titleTop, result.at, 'on a wide screen the page does not move');
+      assert.ok(result.shown.toastTop > result.at + 100, 'the kept words sit at the foot');
+    }
+    assert.equal(result.after, result.at, 'once dismissed the page is back where it was');
+  });
+}
 
 test('the decision canvas and the backlog repaint go through live.js for focus, caret and words', () => {
   const read = (rel) => fs.readFileSync(new URL(`../../src/web/js/${rel}`, import.meta.url), 'utf8');

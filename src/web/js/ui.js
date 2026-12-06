@@ -451,6 +451,10 @@ export function stack() {
 }
 
 function fitStack() {
+  // Words kept from a closed field stay until dismissed: on a phone the page moves down under them (--kept-h on .top),
+  // so they never hide the top of the step.
+  const kept = getComputedStyle(stackEl).display !== 'contents' && stackEl.querySelector('.toast.keep');
+  document.documentElement.style.setProperty('--kept-h', kept ? `${Math.ceil(kept.getBoundingClientRect().height) + 16}px` : '0px');
   if (getComputedStyle(stackEl).display === 'contents') return;
   const top = stackEl.getBoundingClientRect().top;
   let floor = innerHeight;
