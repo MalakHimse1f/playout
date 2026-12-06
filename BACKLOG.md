@@ -19,11 +19,11 @@ Open work on the Playout web app.
 
 | ID | Title | Category | Type | Status |
 | --- | --- | --- | --- | --- |
-| [PL-219](work/PL-219/) | Ready check passes when a slice says it has no screen but has wireframes, and when assumptions change the build | Serious bugs | Bug | Queued |
 | [PL-200](work/PL-200/) | Custom autopilot MCP servers and keyed tools are only suggested to the agent, never connected | Serious bugs | Bug | Queued |
 | [PL-343](work/PL-343/) | A fast-forward in the owner's folder can change files while the branch stays put | Serious bugs | Bug | Queued |
 | [PL-385](work/PL-385/) | A question file can stay marked as Playout's view after its link is gone | Serious bugs | Bug | Queued |
 | [PL-418](work/PL-418/) | Playout's own status edits to BACKLOG.md make the merge refuse a branch that also edits it | Serious bugs | Bug | Queued |
+| [PL-439](work/PL-439/) | Only existing-screen claims are checked against the file they cite | Serious bugs | Bug | Queued |
 | [PL-237](work/PL-237/) | The Brief page keeps its own Autopilot Stop beside Agent activity | UI/UX | Bug | Queued |
 | [PL-238](work/PL-238/) | The Agent activity control never says whether its panel is open | UI/UX | Bug | Queued |
 | [PL-252](work/PL-252/) | A slice size chart with one bar leaves most of its height empty | UI/UX | Bug | Queued |
@@ -66,6 +66,8 @@ Open work on the Playout web app.
 | [PL-422](work/PL-422/) | A phone build's card says Ready to merge twice, and still says it when part of its tree is gone | UI/UX | Bug | Queued |
 | [PL-426](work/PL-426/) | A draft refused by Playout's own save says the file changed on disk | UI/UX | Bug | Queued |
 | [PL-431](work/PL-431/) | An item opened from the project's Backlog list closes whenever the list repaints | UI/UX | Bug | Queued |
+| [PL-443](work/PL-443/) | Decided assumptions can't be seen or reopened from the Spec | UI/UX | Bug | Queued |
+| [PL-445](work/PL-445/) | The held-assumption detail in the document's ready check is cut off at 1440 px | UI/UX | Bug | Queued |
 | [PL-190](work/PL-190/) | The selected concept screen shows a double ring | UI/UX | Bug | Queued |
 | [PL-191](work/PL-191/) | Standalone feature pages show the feature id in the crumb | UI/UX | Bug | Queued |
 | [PL-127](work/PL-127/) | Output mapping squashes the Choose picker for a disallowed source field | UI/UX | Bug | Queued |
@@ -154,6 +156,11 @@ Open work on the Playout web app.
 | [PL-433](work/PL-433/) | Wireframe styles in the item reader may not load for visitors on another machine | Moderate bugs | Bug | Queued |
 | [PL-434](work/PL-434/) | A heading Playout accepts can still fail the repository's own heading check | Moderate bugs | Bug | Queued |
 | [PL-435](work/PL-435/) | Make a backlog reads heading rules from the primary folder even when writing to another | Moderate bugs | Bug | Queued |
+| [PL-440](work/PL-440/) | Required states are checked only for screen scenarios in a slice that is screen work | Moderate bugs | Bug | Queued |
+| [PL-441](work/PL-441/) | The desktop Backlog pane works out its own Ready to hand off and ignores acceptance | Moderate bugs | Bug | Queued |
+| [PL-442](work/PL-442/) | The guess that a brief asks for a screen still misfires | Moderate bugs | Bug | Queued |
+| [PL-447](work/PL-447/) | Decisions on assumption wording that has changed linger and count in the spec version | Moderate bugs | Bug | Queued |
+| [PL-448](work/PL-448/) | The evidence check ignores folder labels in projects with several code folders | Moderate bugs | Bug | Queued |
 | [PL-139](work/PL-139/) | A dismissed report with no order disappears from view | Moderate bugs | Bug | Queued |
 | [PL-144](work/PL-144/) | Updates for no feature never leave the waiting folder | Moderate bugs | Bug | Queued |
 | [PL-142](work/PL-142/) | Visual direction checks miss some of the guide's limits | Moderate bugs | Bug | Queued |
@@ -265,6 +272,9 @@ Open work on the Playout web app.
 | [PL-436](work/PL-436/) | A written concept proposal can be written again after a restart | Minor bugs | Bug | Queued |
 | [PL-437](work/PL-437/) | A link inside a wireframe can load another site inside the reader | Minor bugs | Bug | Queued |
 | [PL-438](work/PL-438/) | Backlog list rows have a row role but their cells don't | Minor bugs | Bug | Queued |
+| [PL-444](work/PL-444/) | The spec and the ready check count assumptions differently | Minor bugs | Bug | Queued |
+| [PL-446](work/PL-446/) | The Answer dialog loses the typed answer when saving fails, and focus lands on the wrong button | Minor bugs | Bug | Queued |
+| [PL-449](work/PL-449/) | Assumption limits are only in the page: answer length, secrets and which files evidence may read | Minor bugs | Bug | Queued |
 | [PL-036](work/PL-036/) | Verify copied orders with a real outside agent | Minor bugs | Enhancement | Queued |
 | [PL-038](work/PL-038/) | Verify agent sizing with recorded time and tokens | Minor bugs | Enhancement | Queued |
 | [PL-039](work/PL-039/) | Verify the long Layout information card with a real agent | Minor bugs | Enhancement | Queued |
