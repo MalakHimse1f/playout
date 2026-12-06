@@ -85,7 +85,11 @@ export function removedSpace(projectDir, featureId) {
 // One registry for every process that builds or reviews in a feature's work tree, the web app's jobs and
 // `playout build` or `playout review` from the command line alike: a file per run beside the work tree's record,
 // named by its process id. A discard or a merge from any of them reads it first. A file whose process is gone (one
-// that was killed) is stale and ignored.
+// that was killed) is stale and ignored. So is one its run has not touched for STALE_MS: Windows soon hands a dead
+// process's id to a new process, so a killed run's file could otherwise block the discard for as long as that
+// unrelated process lives.
+const BEAT_MS = 30_000; // how often a run touches its file
+const STALE_MS = 10 * 60_000; // well beyond any pause of a live run's event loop
 const holdsDir = (projectDir, key) => path.join(path.dirname(spaceFile(projectDir, key)), 'running');
 
 const alive = (pid) => {
@@ -98,16 +102,26 @@ const alive = (pid) => {
 };
 
 /**
- * Marks the feature's work tree in use by this process until `release()`: `what` names the run in a refusal.
+ * Marks the feature's work tree in use by this process until `release()`: `what` names the run in a refusal. The
+ * file is touched every `beat` ms while the run goes on.
  * @returns {{ token: string, release: () => void }}
  */
-export function holdSpace(projectDir, key, what) {
+export function holdSpace(projectDir, key, what, { beat = BEAT_MS } = {}) {
   const dir = holdsDir(projectDir, key);
   fs.mkdirSync(dir, { recursive: true });
   const token = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const file = path.join(dir, `${token}.json`);
-  fs.writeFileSync(file, JSON.stringify({ what, since: new Date().toISOString() }));
-  return { token, release: () => fs.rmSync(file, { force: true }) };
+  const body = JSON.stringify({ what, since: new Date().toISOString() });
+  fs.writeFileSync(file, body);
+  // A sign of life while the run goes on; written again if a discard took it for stale after a long pause.
+  const timer = setInterval(() => {
+    const now = new Date();
+    try { fs.utimesSync(file, now, now); } catch {
+      try { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(file, body); } catch { /* tried again at the next beat */ }
+    }
+  }, beat);
+  timer.unref();
+  return { token, release: () => { clearInterval(timer); fs.rmSync(file, { force: true }); } };
 }
 
 /** What is running in the feature's work tree from a live process, apart from the hold `mine`: `[{ what, since }]`. */
@@ -119,7 +133,9 @@ function spaceHolders(projectDir, key, mine = null) {
     const token = name.replace(/\.json$/, '');
     const pid = Number(token.split('-')[0]);
     if (token === mine || !Number.isInteger(pid)) continue;
-    if (!alive(pid)) {
+    let touched;
+    try { touched = fs.statSync(path.join(holdsDir(projectDir, key), name)).mtimeMs; } catch { continue; } // released meanwhile
+    if (!alive(pid) || Date.now() - touched > STALE_MS) {
       fs.rmSync(path.join(holdsDir(projectDir, key), name), { force: true });
       continue;
     }

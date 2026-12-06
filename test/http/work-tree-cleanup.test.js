@@ -11,7 +11,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { outputs, reply, tempDir, trustProject } from '../server/helpers.js';
-import { featureGone } from '../../src/server/work-trees.js';
+import { featureGone, holdSpace } from '../../src/server/work-trees.js';
 import { call, finished, world } from './helpers.test.js';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -223,6 +223,40 @@ test('a run whose process is gone does not block the discard', async (t) => {
   assert.equal((await info(w)).why, null);
   assert.equal(fs.existsSync(stale), false, 'the stale mark is cleared');
   assert.equal((await discard(w)).status, 200);
+});
+
+test('a mark from a process id Windows has handed to another process blocks the discard only while it is fresh', async (t) => {
+  const w = await built(t);
+  commitAll(w.dir);
+  await build(w);
+  const running = path.join(process.env.PLAYOUT_HOME, 'state', w.p, 'features', w.f, 'running');
+  fs.mkdirSync(running, { recursive: true });
+  // A run killed an hour ago whose process id now belongs to a live process: here, this test's own.
+  const reused = path.join(running, `${process.pid}-1-abc.json`);
+  fs.writeFileSync(reused, JSON.stringify({ what: 'A build from the command line' }));
+  const hourAgo = new Date(Date.now() - 60 * 60 * 1000);
+  fs.utimesSync(reused, hourAgo, hourAgo);
+  assert.equal((await info(w)).why, null, 'not touched for an hour: no run is behind it');
+  assert.equal(fs.existsSync(reused), false, 'the stale mark is cleared');
+  assert.equal((await discard(w)).status, 200);
+});
+
+test('a run that is still going keeps its mark fresh, and it blocks the discard', async (t) => {
+  const w = await built(t);
+  commitAll(w.dir);
+  await build(w);
+  const hold = holdSpace(w.dir, w.f, 'A build from the command line', { beat: 20 });
+  t.after(() => hold.release());
+  const [name] = fs.readdirSync(path.join(process.env.PLAYOUT_HOME, 'state', w.p, 'features', w.f, 'running'));
+  const file = path.join(process.env.PLAYOUT_HOME, 'state', w.p, 'features', w.f, 'running', name);
+  const hourAgo = new Date(Date.now() - 60 * 60 * 1000);
+  fs.utimesSync(file, hourAgo, hourAgo); // as if it had waited an hour without a sign of life
+  await until(() => Date.now() - fs.statSync(file).mtimeMs < 60_000, 5_000);
+  assert.match((await info(w)).why, /A build from the command line is running/);
+  assert.equal((await discard(w)).status, 409);
+  hold.release();
+  assert.equal(fs.existsSync(file), false);
+  assert.equal((await info(w)).why, null);
 });
 
 test('a work tree with a part removed by hand is shown on Review and can be discarded there', async (t) => {
