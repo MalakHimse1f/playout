@@ -38,10 +38,12 @@ test('Discard after a partial merge says partly merged, and that the merged comm
 test('an open Merge back dialog reads the work tree again when the merge stops, and the page follows', () => {
   const source = fs.readFileSync(new URL('../../src/web/js/backlog/merge.js', import.meta.url), 'utf8');
   const merge = source.slice(source.indexOf('export function confirmMerge'), source.indexOf('const commitsN'));
-  assert.match(merge, /catch \(error\) \{\s*const now = \(await api\.workTree\(/);
+  // `ops` is a feature's calls or a phone build's (PL-154): ops.workTree is api.workTree for a feature.
+  assert.match(merge, /catch \(error\) \{\s*const now = \(await ops\.workTree\(/);
+  assert.match(source, /workTree: \(\) => api\.workTree\(s\.project\.id, s\.feature\.id\)/);
   assert.match(merge, /clear\(facts, factsOf\(now\)\);\s*onTree\?\.\(now\);\s*\}\s*throw error;/);
   assert.match(source, /h\('dt', `\$\{p\.label\} is merged into`\)/, 'a merged repository is said to be merged');
-  assert.match(source, /confirmMerge\(s, [^\n]*\{ onTree: \(now\) => paint\(\{ workTree: now, ready \}\) \}\)/);
+  assert.match(source, /confirmMerge\(ops, [^\n]*onTree: \(now\) => paint\(\{ \.\.\.info, workTree: now \}\) \}\)/);
   assert.match(source, /discard\.merged \? \{ merged: discard\.merged/, 'Discard reads what is merged when it opens');
 });
 

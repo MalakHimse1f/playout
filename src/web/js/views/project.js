@@ -59,11 +59,18 @@ export function mount(root, { project: projectId }, { navigate }) {
 
   actions.closeFeature();
   actions.openProject(projectId).then((p) => p && actions.loadBacklogs());
+  // Builds of backlog items from the phone, for the owner to merge or discard here (PL-154). Visitors get none.
+  let phone = [];
+  const loadPhone = () => {
+    if (getState().me?.owner === false) return;
+    api.phoneBuilds().then((r) => { phone = (r?.builds ?? []).filter((b) => b.project === projectId); paintBacklogs(); }, () => {});
+  };
+  loadPhone();
   cleanups.push(keys('n', () => { if (getState().me?.owner !== false) briefBox.focus(); }));
   cleanups.push(select((s) => [s.project, s.loading.project, s.errors.project, s.kits, s.me, s.providers], paint));
   cleanups.push(select((s) => [s.project?.id, s.backlogs], paintBacklogs));
   // Features made in another tab, or files changed on disk, show when the person comes back.
-  const look = () => { if (document.visibilityState === 'visible') actions.openProject(projectId, { quiet: true }); };
+  const look = () => { if (document.visibilityState === 'visible') { actions.openProject(projectId, { quiet: true }); loadPhone(); } };
   addEventListener('focus', look);
   cleanups.push(() => removeEventListener('focus', look));
 
@@ -175,7 +182,8 @@ export function mount(root, { project: projectId }, { navigate }) {
   function paintBacklogs() {
     const { project, backlogs: all } = getState();
     const shown = project?.id === projectId ? Object.values(all ?? {}).filter((b) => b && !b.missing) : [];
-    clear(backlogs, shown.map((b) => backlogSection(b, { named: shown.length > 1 })));
+    const own = getState().me?.owner === false ? [] : phone;
+    clear(backlogs, shown.map((b) => backlogSection(b, { named: shown.length > 1, builds: own.filter((x) => x.repo === b.repo), onBuildsChange: loadPhone })));
   }
 
   return () => cleanups.forEach((fn) => fn());

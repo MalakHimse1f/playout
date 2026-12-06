@@ -607,8 +607,11 @@ export function markSpace(projectDir, featureId) {
  */
 function ours(space, projectDir, featureId) {
   const home = path.join(path.resolve(treesHome()), projectId(projectDir));
-  const tree = new RegExp(`^${featureId}-\\d{14}(-\\d+)?$`);
-  return new RegExp(`^playout/${featureId}-\\d{14}$`).test(space.branch ?? '') && space.parts.every((p) => typeof p.tree === 'string' && typeof p.top === 'string'
+  // A phone build's (PL-096, PL-154): `playout/<item>-<time>[-n]` and a tree `<ITEM>-<time>-<n>`, as backlog-builds.js names them.
+  const run = featureId.startsWith('build:');
+  const tree = run ? /^[A-Z][A-Z0-9]*-\d+-\d{14}-\d+$/ : new RegExp(`^${featureId}-\\d{14}(-\\d+)?$`);
+  const branch = run ? /^playout\/[a-z][a-z0-9]*-\d+-\d{14}(-\d+)?$/ : new RegExp(`^playout/${featureId}-\\d{14}$`);
+  return branch.test(space.branch ?? '') && space.parts.every((p) => typeof p.tree === 'string' && typeof p.top === 'string'
     && path.dirname(path.resolve(p.tree)) === home && tree.test(path.basename(p.tree))
     && (!fs.existsSync(p.tree) || path.dirname(real(p.tree)) === real(home)) && !within(real(p.top), real(p.tree)));
 }

@@ -370,6 +370,11 @@ writeRevised(dir, file, base, text)                   // the precondition write 
 // and anyone else with the key only `ready`, the target and the changed files, with "Merge it from Playout on the
 // Mac."; POST /api/builds/:run/merge { confirm: true, seen? } is owner-only (403 otherwise, as the feature merge) and
 // runs the same mergeSpace, PL-094 guard included. On both merge routes the owner at the Mac needs no key.
+// PL-154: failing checks put the item back to waiting, not Done; with no build or test command the build reads
+// `unchecked: true` and says "No checks ran" before Merge. GET/POST /api/builds/:run/discard (owner only) run the
+// feature's discardView/discardSpace. The owner lists builds at the Mac without the key (GET /api/builds), and the
+// project page shows them under their folder's Backlog with the Review's own Ready to merge block (backlog/merge.js
+// phoneBuildBlock); one with no work tree record (before PL-096) reads `needsPerson` with its branch.
 // A failure or a Stop kills the agent's process group and puts the item back to its waiting status with a note in the build; the branch and the work tree stay. At most MAX_RUNNING (2)
 // builds run at once and one per item. Each build (state, note, branch, device, times) is kept in
 // $PLAYOUT_HOME/builds/runs.json, so GET /api/builds still shows it after a restart. Closing the server stops running
