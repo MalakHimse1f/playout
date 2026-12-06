@@ -24,7 +24,11 @@ const fixtures = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'p
 const started = path.join(fixtures, 'agent-started.txt');
 const providers = path.join(fixtures, 'providers.json');
 fs.writeFileSync(providers, JSON.stringify({
-  providers: [{ id: 'opencode-acp', kind: 'acp', command: process.execPath, args: [fakePath('fake-acp.js'), 'acp'], env: { FAKE_ACP_MODE: 'project-mcp', FAKE_ACP_STARTED: started } }],
+  providers: [
+    { id: 'opencode-acp', kind: 'acp', command: process.execPath, args: [fakePath('fake-acp.js'), 'acp'], env: { FAKE_ACP_MODE: 'project-mcp', FAKE_ACP_STARTED: started } },
+    // An ACP agent in a built-in harness's place.
+    { id: 'pi', kind: 'acp', command: process.execPath, args: [fakePath('fake-acp.js'), 'acp'] },
+  ],
 }));
 process.env.PLAYOUT_PROVIDERS = providers;
 test.after(() => fs.rmSync(fixtures, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
@@ -159,7 +163,8 @@ test('which agents the check applies to: every ACP agent, and not those started 
     assert.equal(loadsProjectConfig(id), false, id);
     assert.equal(agentConfigProblem({ id, adapter }, opts), null, id);
   }
-  for (const id of ['pi', 'muse', 'cursor']) assert.equal(loadsProjectConfig(id), false, id);
+  for (const id of ['muse', 'cursor']) assert.equal(loadsProjectConfig(id), false, id);
+  assert.equal(loadsProjectConfig('pi'), true, 'the providers file puts an ACP agent in the place of Pi');
   assert.equal(agentConfigProblem({ id: 'gemini', adapter: acpAdapter }, { ...opts, tools: 'none' }), null);
 });
 

@@ -10,6 +10,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+import { loadConfiguredProviders } from './runner/config.js';
+
 /**
  * Settings files and folders, relative to the folder an agent works in, that can make an agent start a process or
  * gain a tool. Instruction files (AGENTS.md, CLAUDE.md, GEMINI.md, rules, skills) are text and are not listed.
@@ -26,8 +28,14 @@ export const PROJECT_AGENT_CONFIG = [
 // The agents whose adapter never lets a project's own settings load (see above).
 const IGNORES_PROJECT_CONFIG = new Set(['claude', 'codex', 'opencode', 'pi', 'muse', 'cursor']);
 
-/** Whether the agent of this provider id can load agent settings from the folder it works in. */
-export const loadsProjectConfig = (provider) => typeof provider === 'string' && provider !== '' && !IGNORES_PROJECT_CONFIG.has(provider);
+/**
+ * Whether the agent of this provider id can load agent settings from the folder it works in. A providers file entry
+ * is an ACP agent whatever its id, even one that takes a built-in harness's place.
+ */
+export function loadsProjectConfig(provider) {
+  if (typeof provider !== 'string' || provider === '') return false;
+  return !IGNORES_PROJECT_CONFIG.has(provider) || loadConfiguredProviders().providers.some((p) => p.id === provider);
+}
 
 /** The key a settings file is trusted by: its name in the folder and a hash of its exact content. */
 export const AGENT_CONFIG_KEY = /^agent-config \S+ sha256:[0-9a-f]{64}$/;
