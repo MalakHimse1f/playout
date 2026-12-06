@@ -10,6 +10,7 @@ import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
 import { AUTOPILOT_TOOLS, demoHtml } from '../../src/core/autopilot.js';
+import { withPicker } from '../../src/server/concepts.js';
 import { findBrowser } from '../../src/server/raster.js';
 import { tempDir, write } from '../server/helpers.js';
 
@@ -52,6 +53,62 @@ test('the demo goes where its taps say, keeps canned texts, and a tap on an unwi
     'gear>close:',
     'close>balance:$2,510.79', // back, and the canned text stays
   ]);
+});
+
+/** Runs a page in the headless browser and returns the JSON its probe left in the title. */
+async function probeOf(t, html) {
+  const dir = tempDir(t);
+  write(dir, { 'demo.html': html });
+  const { stdout } = await promisify(execFile)(browser, [
+    '--headless', '--dump-dom', '--allow-file-access-from-files', '--disable-gpu', '--disable-background-networking', '--no-first-run',
+    '--virtual-time-budget=3000', `--user-data-dir=${path.join(dir, 'browser')}`, pathToFileURL(path.join(dir, 'demo.html')).href,
+  ], { timeout: 60_000 });
+  const probe = /<title>probe:([^<]*)<\/title>/.exec(stdout)?.[1];
+  assert.ok(probe, `the demo is still the page after every tap: ${stdout.slice(0, 300)}`);
+  return JSON.parse(probe.replace(/&quot;/g, '"').replace(/&gt;/g, '>').replace(/&lt;/g, '<').replace(/&amp;/g, '&'));
+}
+
+// PL-234: canned text on a field, back after a tap that goes to an earlier screen, and the screen a tap was made on.
+const FLOW = [
+  { id: 'home', html: '<body><h1 data-el="title">Home</h1><button data-el="to-ledger">Ledger</button></body>' },
+  { id: 'ledger', html: '<body><button data-el="back">Back</button><button data-el="add">Add</button><button data-el="tab-home">Home</button></body>' },
+  { id: 'add', html: '<body><input data-el="price"><button data-el="save">Save</button><button data-el="tab-home">Home</button></body>' },
+  { id: 'review', html: '<body><input data-el="amount" value="$0.00"><textarea data-el="note"></textarea><button data-el="done">Done</button><button data-el="tab-home">Home</button></body>' },
+];
+const FLOW_WIRING = { start: 'home', taps: [
+  { screen: 'home', el: 'to-ledger', go: 'ledger' },
+  { screen: 'ledger', el: 'back', go: 'back' },
+  { screen: 'ledger', el: 'add', go: 'add' },
+  { screen: 'ledger', el: 'tab-home', go: 'home' },
+  { screen: 'add', el: 'save', go: 'review', set: [{ screen: 'review', el: 'amount', text: '$489.00' }, { screen: 'review', el: 'note', text: 'New tires' }] },
+  { screen: 'add', el: 'tab-home', go: 'home' },
+  { screen: 'review', el: 'done', go: 'ledger' },
+  { screen: 'review', el: 'tab-home', go: 'home' },
+] };
+const FLOW_PROBE = `<script>addEventListener('DOMContentLoaded',()=>setTimeout(()=>{const log=[];const picks=[];
+addEventListener('message',(e)=>{if(e.data&&e.data.playout==='pick')picks.push(e.data.el+'@'+e.data.screen);});
+const on=()=>[...document.querySelectorAll('[data-el]')].map((e)=>e.dataset.el)[0];
+const tap=(el)=>{const e=document.querySelector('[data-el="'+el+'"]');if(e)e.click();log.push(el+'>'+(e?on():'missing'));};
+tap('to-ledger');tap('add');tap('save');
+const f=(el)=>document.querySelector('[data-el="'+el+'"]')?.value;log.push('fields:'+f('amount')+'|'+f('note'));
+tap('done');tap('back');tap('to-ledger');tap('add');tap('tab-home');
+setTimeout(()=>{document.title='probe:'+JSON.stringify({log,picks});},300);},50));</script>`;
+
+test('PL-234: canned text on a field shows as its value, back after going to an earlier screen goes where it came from, and a tap names its screen', { skip }, async (t) => {
+  const { log, picks } = await probeOf(t, withPicker(demoHtml(FLOW, FLOW_WIRING, 'Runway'), true).replace('</head>', `${FLOW_PROBE}</head>`));
+  assert.deepEqual(log, [
+    'to-ledger>back',
+    'add>price',
+    'save>amount',
+    'fields:$489.00|New tires', // Save's canned texts show in the review screen's fields
+    'done>back', // Done goes on to the ledger, which is already in the history
+    'back>title', // so back from it goes home, where the ledger was reached from, not to the review screen
+    'to-ledger>back',
+    'add>price',
+    'tab-home>title',
+  ]);
+  assert.deepEqual(picks, ['to-ledger@home', 'add@ledger', 'save@add', 'done@review', 'back@ledger', 'to-ledger@home', 'add@ledger', 'tab-home@add'],
+    'each tap names the screen it was made on, so the spec can follow the screen shown');
 });
 
 /** The text of a source file without its comments, so only what a person can read is left. */

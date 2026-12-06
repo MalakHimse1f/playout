@@ -151,6 +151,17 @@ test('PL-211: a change to a concept with a demo changes the screens and spec, th
   assert.equal(app(), APP, 'Undo puts the prototype back exactly');
 });
 
+test('PL-234: a concept whose prototype predates PL-208, with no data-screen, changes without being sent back for it', async (t) => {
+  const { ctx, dir, id, root, agent } = await threeConcepts(t, withDemo);
+  fs.mkdirSync(path.join(root, '1', 'app'));
+  fs.writeFileSync(path.join(root, '1', 'app', 'index.html'), APP.replace(' data-screen="ledger"', ''));
+  const result = await changeConcept(ctx, { ...planChange(dir, id, '1', 'add a weekly view', null), change: 'add a weekly view' });
+  assert.equal(result.ok, true, result.error);
+  assert.deepEqual(agent.calls.map((c) => c.stage), ['draw', 'app'], 'one reply each, none sent back');
+  assert.doesNotMatch(agent.calls.map((c) => c.prompt).join('\n'), /data-screen/, 'nothing asks for data-screen');
+  assert.equal(fs.readFileSync(path.join(root, '1', 'app', 'index.html'), 'utf8'), demoHtml([{ ...LEDGER_SCREEN, html: WEEKLY }], WIRING, 'Runway'));
+});
+
 // Review of PL-211: a big concept is changed in parts. Drawing gives each worker a few screens (PL-208) because a
 // whole concept may not fit one reply; a change is asked for only the screens it touches, and the rest stay as drawn.
 const PLAN = '<!doctype html><html><body><h1 data-el="plan-title">Plan</h1><p data-el="plan-total">$90</p></body></html>';

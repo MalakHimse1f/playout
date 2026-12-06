@@ -16,7 +16,7 @@ import { deviceById, featureTargetIds } from '../core/targets.js';
 import { DV } from '../../kits/devices/devices.js';
 import { block, guide, steering } from './prompt.js';
 import { askForShape, emit, lookupFor, now, recordRun, routeFor, summary, useCore } from './stage.js';
-import { featureDir, readJson, renamePath, writeFileAtomic, writeJson, writeTarget } from './store.js';
+import { StoreError, featureDir, readJson, renamePath, writeFileAtomic, writeJson, writeTarget } from './store.js';
 
 export const autopilotDir = (projectDir, featureId) => path.join(featureDir(projectDir, featureId), 'autopilot');
 /** Where a run draws its concepts until it swaps them in (PL-208). */
@@ -330,7 +330,10 @@ export async function runAutopilot(ctx) {
     } catch (error) {
       try { fs.rmSync(at(temp), RF); } catch { /* the run's .drawing/ goes when it ends */ }
       begin(`save-${n}`, `Saving concept ${n}: ${c.name}`, `concept-${n}`);
-      end(`save-${n}`, 'failed', `Concept ${n}: ${c.name} could not be saved: ${error.message}`);
+      // PL-234: the file system's own message names the machine's paths; its code says what failed. Playout's own
+      // refusals (writeTarget) name the folder inside the feature only.
+      end(`save-${n}`, 'failed', error instanceof StoreError ? `Concept ${n}: ${c.name} could not be saved: ${error.message}`
+        : `Concept ${n}: ${c.name} could not be saved (${error.code ?? 'the folder could not be written'}).`);
       return false;
     }
     return true;

@@ -68,9 +68,16 @@ export function specFor(md, screen, screens = [screen]) {
   return { intro: intro.join('\n').trim(), entries: entries.map((e) => ({ id: e.id, text: e.text.join('\n').trim() })) };
 }
 
-/** The screen whose spec describes this data-el (a tap in the demo, PL-185), else the first screen. */
-export function screenOf(md, screens, el) {
-  return screens.find((s) => specFor(md, s, screens).entries.some((e) => e.id === el)) ?? screens[0];
+/**
+ * The screen whose spec describes this data-el (a tap in the demo, PL-185), else the first screen. PL-234: `shown`,
+ * the screen the tap was made on, comes first when it describes the el (a tab bar's id is on several screens) or the
+ * tap was on no element; a screen that does not describe the el gives way to the first that does.
+ */
+export function screenOf(md, screens, el, shown = null) {
+  const names = (s) => specFor(md, s, screens).entries.some((e) => e.id === el);
+  const here = screens.find((s) => s.id === shown);
+  if (here && (el == null || names(here))) return here;
+  return screens.find(names) ?? here ?? screens[0];
 }
 
 /** The Make a demo run of concept n from the job the store holds: { state, steps, now, error }, or null. */
