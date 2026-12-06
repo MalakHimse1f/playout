@@ -226,7 +226,9 @@ export function trackJob(job, data, settings, record = state.feature?.record) {
   const waited = next.waiting?.stage;
   if (waited && next.stages[waited] === 'running') next.stages[waited] = 'waiting';
   if (data.stage && data.stage !== next.stage) {
-    if (next.stages[next.stage] === 'running') next.stages[next.stage] = 'done';
+    // Moving on is not an end: a stage that ran says so in its own end entry, and one left without it (the stage asked
+    // for, while Ground runs again first) has not run yet (PL-373).
+    if (next.stages[next.stage] === 'running') next.stages[next.stage] = 'waiting';
     next.stage = data.stage;
     if (!next.plan.includes(data.stage)) next.plan = [...next.plan, data.stage];
   }

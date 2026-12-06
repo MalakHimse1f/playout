@@ -86,6 +86,23 @@ test('a finished job marks done the stages it ran and leaves those it never reac
   job = trackJob(job, { id: 'r', type: 'done', stage: 'export', state: 'done' }, {}, null);
   assert.deepEqual(job.stages, { research: 'done', facts: 'done', decisions: 'done', layout: 'waiting', export: 'done' });
 
+  // A job that moves on from the stage it was asked for before running it does not mark that stage done: a Facts run
+  // whose Ground runs again first, and fails there, never ran Facts, live or after a reload.
+  const facts = { stage: 'facts' };
+  let again = trackJob(null, { id: 'f', kind: 'run', state: 'running', request: facts, events: [] }, {}, null);
+  const events = [
+    { type: 'status', stage: 'facts', state: 'running', text: 'the targets changed which kit builds this feature: reading the project again' },
+    { type: 'stage-start', stage: 'ground', state: 'running' },
+    { type: 'usage', stage: 'ground', state: 'running', entry: { stage: 'ground', ok: false, errors: ['no reply'] } },
+    { type: 'done', stage: 'ground', state: 'failed', text: 'no reply' },
+  ];
+  for (const event of events) again = trackJob(again, { id: 'f', request: facts, ...event }, {}, null);
+  const whole = trackJob(null, { id: 'f', kind: 'run', state: 'failed', request: facts, events, error: 'no reply' }, {}, null);
+  for (const job of [again, whole]) {
+    assert.deepEqual(job.stages, { facts: 'waiting', ground: 'failed' });
+    assert.notEqual(stageState('facts', { job, view: { has: {} } }), 'done');
+  }
+
   // A job of one step with no stage entry of its own, such as a question, is done when it ends.
   let ask = trackJob(null, { id: 'a', kind: 'ask', state: 'running', request: { stage: 'ask' }, events: [] }, {}, null);
   ask = trackJob(ask, { id: 'a', type: 'done', stage: 'ask', state: 'done' }, {}, null);
