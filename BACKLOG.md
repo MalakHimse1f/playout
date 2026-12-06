@@ -24,6 +24,11 @@ Open work on the Playout web app.
 | [PL-385](work/PL-385/) | A question file can stay marked as Playout's view after its link is gone | Serious bugs | Bug | Queued |
 | [PL-418](work/PL-418/) | Playout's own status edits to BACKLOG.md make the merge refuse a branch that also edits it | Serious bugs | Bug | Queued |
 | [PL-439](work/PL-439/) | Only existing-screen claims are checked against the file they cite | Serious bugs | Bug | Queued |
+| [PL-529](work/PL-529/) | The Backlog step starts an agent proposal that costs tokens as soon as it opens, with no Propose items press | UI/UX | Bug | Queued |
+| [PL-530](work/PL-530/) | When the project counts agent time, the Backlog step's schedule strip labels minutes as days | UI/UX | Bug | Queued |
+| [PL-531](work/PL-531/) | At 360 px the Updated pill covers the page heading | UI/UX | Bug | Queued |
+| [PL-538](work/PL-538/) | At 1440 px the step tabs fold into the picker once a feature shows the slice estimate, even with Agent activity idle | UI/UX | Bug | Queued |
+| [PL-539](work/PL-539/) | Agent activity rows show the feature's id instead of its title | UI/UX | Bug | Queued |
 | [PL-525](work/PL-525/) | At 1440 px the Agent activity chip cuts a finished run's name so it no longer says what ran or that it is done | UI/UX | Bug | Queued |
 | [PL-522](work/PL-522/) | The open feature's Agent activity row names the agent twice | UI/UX | Bug | Queued |
 | [PL-521](work/PL-521/) | While a build runs on an agent other than the routing default, the side pane's "What a build uses" still names the default | UI/UX | Bug | Queued |
@@ -103,6 +108,11 @@ Open work on the Playout web app.
 | [PL-235](work/PL-235/) | Refactor board loose ends: unreadable captions at Fit, unexplained blank cells, raw research file and lost old findings | UI/UX | Bug | Queued |
 | [PL-052](work/PL-052/) | Decide on a phone | UI/UX | UI refactor | Queued |
 | [PL-053](work/PL-053/) | Layout on a phone | UI/UX | UI refactor | Queued |
+| [PL-532](work/PL-532/) | playout run --auto stops for good when a fact can only be answered by engineering | Moderate bugs | Bug | Queued |
+| [PL-533](work/PL-533/) | Scope's slice size and the Backlog step's total for the same slice disagree about threefold with nothing explaining it | Moderate bugs | Bug | Queued |
+| [PL-534](work/PL-534/) | A crash between the BACKLOG.md write and the proposal's "written" mark lets a retry write the items again | Moderate bugs | Bug | Queued |
+| [PL-535](work/PL-535/) | Two Playout processes on one project can both write the same backlog proposal | Moderate bugs | Bug | Queued |
+| [PL-536](work/PL-536/) | backlog.json can list a next-slice item's work order that its own work_orders list leaves out | Moderate bugs | Bug | Queued |
 | [PL-517](work/PL-517/) | Another Playout starting on the same folder can remove a new autopilot run's marker | Moderate bugs | Bug | Queued |
 | [PL-515](work/PL-515/) | A killed refactor research run probably also says running forever | Moderate bugs | Bug | Queued |
 | [PL-516](work/PL-516/) | After Stop, autopilot workers keep going and can write run.json over a new run | Moderate bugs | Bug | Queued |
@@ -212,7 +222,6 @@ Open work on the Playout web app.
 | [PL-472](work/PL-472/) | Make a demo renders the same stored screens again on every repair | Enhancements | Enhancement | Queued |
 | [PL-260](work/PL-260/) | Slice labels share one wording helper | Enhancements | Enhancement | Queued |
 | [PL-220](work/PL-220/) | Every action and state in a slice traces to an acceptance example | Enhancements | Enhancement | Queued |
-| [PL-528](work/PL-528/) | Every route ends in scoped backlog items | Enhancements | Enhancement | Queued |
 | [PL-222](work/PL-222/) | Proposed backlog items carry assumptions, exclusions, size, dependencies and the approved revision | Enhancements | Enhancement | Queued |
 | [PL-049](work/PL-049/) | Agree one repository format shared with ShapeShiftr2 | New features | Enhancement | In progress |
 | [PL-213](work/PL-213/) | Connect Mobbin from inside Playout | New features | Enhancement | Queued |
@@ -229,6 +238,8 @@ Open work on the Playout web app.
 | [PL-226](work/PL-226/) | One set of readiness fields rendered as PRD, pitch or RFC, plus an API-first start with no screens | New features | Enhancement | Queued |
 | [PL-227](work/PL-227/) | Team build policy: trunk or branches, tests first, cloud workers and a headless CI check | New features | Enhancement | Queued |
 | [PL-228](work/PL-228/) | Figma frames, design-system packages and existing code as pinned sources, with Compose and React Native examples | New features | Enhancement | Queued |
+| [PL-537](work/PL-537/) | Raw HTML in agent text still reaches a written item.md | Minor bugs | Bug | Queued |
+| [PL-540](work/PL-540/) | On a waiting run's Agent activity row the time wraps onto a line of its own | Minor bugs | Bug | Queued |
 | [PL-526](work/PL-526/) | A stopped run's stages show "Not run" or "waiting" instead of stopped | Minor bugs | Bug | Queued |
 | [PL-524](work/PL-524/) | Agent-start events can be trimmed, so a page rebuilding a long job can name an older agent | Minor bugs | Bug | Queued |
 | [PL-523](work/PL-523/) | Between a new stage's route line and its agent starting, Agent activity still names the previous agent | Minor bugs | Bug | Queued |
