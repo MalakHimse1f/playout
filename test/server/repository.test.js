@@ -9,7 +9,7 @@ import { test } from 'node:test';
 
 import { parseDecision } from '../../src/core/backlog.js';
 import { PROJECT_GITIGNORE, classifyProjectFile, isTrackedProjectFile } from '../../src/core/project-files.js';
-import { applyStage, comment, noteChoice, readyCheck, recordFingerprint } from '../../src/core/record.js';
+import { applyStage, comment, noteChoice, readyCheck, recordFingerprint, scenarios } from '../../src/core/record.js';
 import { prepareKitChange } from '../../src/server/component-kits.js';
 import { runPipeline } from '../../src/server/pipeline.js';
 import { update } from '../../src/server/stage.js';
@@ -1591,6 +1591,56 @@ test('a decision its linked D-NN answers counts as answered through the link\'s 
   assert.equal(readRecord(dir, 'trail-notes').choices['share-report'], undefined);
   assert.equal(notDecided(), true);
   assert.match(shown('D-02').conflict, /stays open: this file is answered in own words/);
+});
+
+// PL-166: who links a D-NN is weighed across the whole project, so a file two features link answers neither.
+function twoLinks(t) {
+  const dir = repo(t);
+  const label = readProject(dir).folders[0].label;
+  const sample = JSON.parse(fs.readFileSync(new URL('../../samples/trail-notes/record.json', import.meta.url), 'utf8'));
+  const { 'share-report': _, ...choices } = sample.choices;
+  delete sample.kitPin;
+  const feature = (id, decision) => ({
+    ...sample, id, choices,
+    stage: { ...sample.stage, decisions: { ...sample.stage.decisions, decisions: sample.stage.decisions.decisions.map((d) => (d.id === 'share-report' ? { ...d, link: { repo: label, item: 'SS-040', decision, authority: 'backlog', options: { A: 'text-copy', B: 'report-link' } } } : d)) } },
+  });
+  const notDecided = (id) => readyCheck(readRecord(dir, id)).find((l) => l.id === 'open').detail.includes('is not decided');
+  const shown = (d) => readItem(dir, undefined, 'SS-040').decisions.find((x) => x.id === d);
+  write(dir, { '.playout/features/trail-notes/record.json': feature('trail-notes', 'D-01') });
+  answerItemDecision(dir, undefined, 'SS-040', 'D-01', { base: shown('D-01').revision, choice: 'B', note: 'Only coaches', date: '2026-12-05' });
+  return { dir, label, feature, notDecided, shown };
+}
+
+test('a D-NN two features link answers neither: both Spec gates stay closed and each says the question is linked from more than one decision (PL-166)', (t) => {
+  const { dir, feature, notDecided, shown } = twoLinks(t);
+  assert.equal(readRecord(dir, 'trail-notes').choices['share-report'].option, 'report-link', 'one link: answered');
+  assert.equal(notDecided('trail-notes'), false);
+
+  // A second feature links the same answered file: neither Spec gate passes, and the file says who links it.
+  write(dir, { '.playout/features/other/record.json': feature('other', 'D-01') });
+  for (const id of ['trail-notes', 'other']) {
+    assert.equal(readRecord(dir, id).choices['share-report'], undefined, `${id}: not answered`);
+    assert.equal(notDecided(id), true, `${id}: the Spec gate stays closed`);
+  }
+  assert.match(shown('D-01').conflict, /^it is linked from "[^"]+" in the feature (trail-notes|other) and "[^"]+" in the feature (trail-notes|other), so more than one copy can be written$/);
+  assert.equal(shown('D-01').option, null);
+  assert.deepEqual(shown('D-01').links.map((l) => l.feature).sort(), ['other', 'trail-notes']);
+
+  // Once only one feature links it again, that one is answered.
+  write(dir, { '.playout/features/other/record.json': feature('other', 'D-02') });
+  assert.equal(readRecord(dir, 'trail-notes').choices['share-report'].option, 'report-link');
+  assert.equal(readRecord(dir, 'other').choices['share-report'], undefined, 'D-02 is Open');
+});
+
+test('the Note of a D-NN answer travels with the choice into the spec, and stays the file\'s (PL-166)', (t) => {
+  const { dir, label, notDecided } = twoLinks(t);
+  const one = readRecord(dir, 'trail-notes');
+  assert.deepEqual(one.choices['share-report'], { option: 'report-link', by: 'SS-040 D-01', at: '2026-12-05', note: 'Only coaches', from: { repo: label, item: 'SS-040', decision: 'D-01' } });
+  assert.equal(scenarios(one, 1).find((s) => s.id === 'share-report').note, 'Only coaches');
+  assert.equal(notDecided('trail-notes'), false);
+  saveRecord(dir, one);
+  assert.equal(JSON.parse(read(dir, '.playout/features/trail-notes/record.json')).choices['share-report'], undefined, 'the note stays the file\'s');
+  assert.equal(readRecord(dir, 'trail-notes').choices['share-report'].note, 'Only coaches');
 });
 
 test('a new D-NN view is generated whole; after that only its Status and Answer change, by the link\'s letters or the file\'s own (PL-107)', () => {

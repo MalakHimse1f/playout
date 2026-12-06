@@ -9,7 +9,7 @@ import { canReadCode } from '../core/discovery.js';
 import { labelOf, storedFolders } from '../core/folders.js';
 import { TEMPLATE_PATH } from '../core/validate.js';
 import { answerDecision, askedAgain, declarationsOf, decisionAuthority, hasConflictMarkers, letterMap, parseDecision, reopenDecision } from '../core/backlog.js';
-import { OWN, recordShapeProblem, upgradeOwn } from '../core/record.js';
+import { OWN, backlogLinkProblem, recordShapeProblem, upgradeOwn } from '../core/record.js';
 import { commitSettings, historicalAllowance, prepareSettingsWrite, recoverSettings, settingsRevision } from './settings-log.js';
 import { shippedKit } from './component-kits.js';
 import { SETTINGS_VERSION, detachedFolders, joinFolders, readLocalTools, migrateProject, moveLegacyInvites, sanitizer, splitFolders, writeLocalFolders } from './migrate.js';
@@ -709,17 +709,19 @@ export function withoutBacklogAnswers(record) {
 
 /**
  * The record with each decision a linked D-NN file answers (authority "backlog") chosen as the link maps the file's
- * letter: choices[id] = { option, by: '<ID> D-NN', at: <Decided>, from: { repo, item, decision } }. Derived on every
- * read and dropped on every save, so the gate, the pipeline, Decide and the spec read one answer. A file the link
- * cannot map leaves the decision open; decisionAuthority says why, and GET /backlog/:id shows it as a conflict.
+ * letter: choices[id] = { option, by: '<ID> D-NN', at: <Decided>, note? (the answer's Note:), from: { repo, item,
+ * decision } }. Derived on every read and dropped on every save, so the gate, the pipeline, Decide and the spec read
+ * one answer. A file another decision in the project links too, or one the link cannot map, leaves the decision open;
+ * decisionAuthority says why, and GET /backlog/:id shows it as a conflict. A link that names no item ID or D-NN is
+ * never read: backlogLinkProblem says so in Decide.
  */
 function withBacklogAnswers(dir, given) {
   const record = withoutBacklogAnswers(given);
   const links = decisionLinks(record.id, record);
-  const wanted = links.filter((l) => l.authority === 'backlog' && !record.choices?.[l.decision] && /^[A-Z][A-Z0-9]*-\d+$/.test(l.item ?? '') && /^D-\d{2,}$/.test(l.file));
+  const wanted = links.filter((l) => l.authority === 'backlog' && !record.choices?.[l.decision] && !backlogLinkProblem({ item: l.item, decision: l.file }));
   if (!wanted.length) return record;
-  let project;
-  try { project = readProject(dir); } catch { return record; }
+  let project, all;
+  try { project = readProject(dir); all = projectDecisionLinks(dir, record); } catch { return record; }
   const choices = { ...record.choices };
   for (const l of wanted) {
     let folder, text, customAnswers;
@@ -730,9 +732,13 @@ function withBacklogAnswers(dir, given) {
     } catch { continue; /* a folder this Mac lacks, or a file it cannot read: Decide shows it */ }
     if (text === null) continue;
     const file = { ...parseDecision(text, `${l.file}.md`, { customAnswers }), text };
-    // ponytail: only this record's links are weighed; another feature linking the same file reads it on its own.
-    const { option } = decisionAuthority(file, links.filter((x) => x.repo === l.repo && x.item === l.item && x.file === l.file));
-    if (option) choices[l.decision] = { option, by: `${l.item} ${l.file}`, at: file.answer.decided, from: { repo: l.repo, item: l.item, decision: l.file } };
+    // Every link to the file in the project, not only this record's: a file two decisions link answers neither (PL-058).
+    const { option } = decisionAuthority(file, all.filter((x) => x.repo === l.repo && x.item === l.item && x.file === l.file));
+    if (option) {
+      choices[l.decision] = {
+        option, by: `${l.item} ${l.file}`, at: file.answer.decided, ...(file.answer.note ? { note: file.answer.note } : {}), from: { repo: l.repo, item: l.item, decision: l.file },
+      };
+    }
   }
   return { ...record, choices };
 }
@@ -789,11 +795,15 @@ export function decisionView(text, record, decision, link, { customAnswers = fal
   try { return answerDecision(open, { ...answer, date }, { customAnswers }); } catch { return open; }
 }
 
-/** Every decision-level link to a D-NN in the project, from each feature's record as saved, with `record`'s own. */
-function projectDecisionLinks(dir, record) {
-  const links = decisionLinks(record.id, record);
+/**
+ * Every decision-level link to a D-NN in the project, from each feature's record as saved, with `record`'s own in
+ * place of its saved one when given: the one project-wide view of who links each file (PL-166). The Spec gate and
+ * Decide (withBacklogAnswers), the D-NN card and a link by hand (repository.js), drafted links and views all weigh it.
+ */
+export function projectDecisionLinks(dir, record = null) {
+  const links = record ? decisionLinks(record.id, record) : [];
   for (const { id } of listFeatures(dir)) {
-    if (id === record.id) continue;
+    if (record && id === record.id) continue;
     try { links.push(...decisionLinks(id, readJson(path.join(featureDir(dir, id), 'record.json'), null))); } catch { /* an unreadable record is shown where it is */ }
   }
   return links;

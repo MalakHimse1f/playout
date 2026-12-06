@@ -347,6 +347,14 @@ export default {
     const linkKey = (l) => `${l.repo}|${l.item}|${l.decision}`;
     function linkNote(d) {
       const l = backlogLink(d);
+      // A backlog link naming no item ID or D-NN, or a file its item lacks, is never read: the decision stays open, and says why (PL-166).
+      const problem = d?.link?.authority === 'backlog' ? R.backlogLinkProblem(d.link, linked.itemOf(d.link.repo, d.link.item)) : null;
+      if (problem) {
+        const named = [d.link.item, d.link.decision].filter((x) => typeof x === 'string' && x).join(' ') || 'a backlog question';
+        return h('p.dc-prop.dc-linkp', { attrs: { role: 'alert' } }, icon('rules'),
+          h('span', h('b', `Linked to ${named}. `), `Problem: ${problem}. This decision stays open until the link is fixed or removed.`),
+          h('button.btn.sm.quiet', { type: 'button', onclick: () => unlink(d) }, 'Unlink'));
+      }
       if (!l) {
         if (d?.link || !linkable().length) return null;
         return h('p.dc-prop.dc-linkp', h('button.btn.sm.quiet', { type: 'button', onclick: () => linkTo(d) }, icon('rules'), 'Link to a backlog question'));

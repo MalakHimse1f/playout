@@ -149,6 +149,19 @@ test('a feature decision linked to a D-NN the file answers says so, opens it, an
   assert.match(confirm, /\{ label: 'Cancel' \}/);
 });
 
+// PL-166: a backlog link Playout cannot follow says so on the decision, instead of claiming the file answers it.
+test('a feature decision whose backlog link names no item ID, no D-NN or a missing file shows the problem and offers Unlink', () => {
+  const read = (rel) => fs.readFileSync(new URL(`../../src/web/js/${rel}`, import.meta.url), 'utf8');
+  const decide = read('steps/decide.js');
+  const note = /function linkNote\(d\) \{([\s\S]*?)\n    \}\n/.exec(decide)?.[1] ?? '';
+  assert.match(note, /R\.backlogLinkProblem\(d\.link, linked\.itemOf\(d\.link\.repo, d\.link\.item\)\)/, 'the one rule, with the item as Decide read it');
+  const problem = note.indexOf('if (problem)');
+  assert.ok(problem > 0 && problem < note.indexOf('if (!l)'), 'checked before an unreadable link falls through to nothing, or to "answered there"');
+  assert.match(note.slice(problem), /Problem: \$\{problem\}\. This decision stays open until the link is fixed or removed\./);
+  assert.match(note.slice(problem, note.indexOf('if (!l)')), /onclick: \(\) => unlink\(d\) \}, 'Unlink'/);
+  assert.match(read('decide/linked.js'), /const itemOf = \(repo, id\) => items\.find\(\(item\) => item\.repo === repo && item\.id === id\);/);
+});
+
 // PL-109: a decision is linked by hand to an Open, unlinked D-NN of the feature's own item, and unlinked.
 test('a decision card offers a link to an Open backlog question of the feature\'s item, and an Unlink once linked', () => {
   const read = (rel) => fs.readFileSync(new URL(`../../src/web/js/${rel}`, import.meta.url), 'utf8');

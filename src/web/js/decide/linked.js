@@ -18,7 +18,7 @@ const sentence = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 const draftWords = (draft) => (draft.choice === 'Other' ? `your own words: ${draft.own ?? ''}` : `option ${draft.choice}${draft.note ? `, note: ${draft.note}` : ''}`);
 
 /**
- * createLinked({ projectId(), record(), paint(), openDecision(id), deps? }) → { refresh, list, get, outline, card, inspector }
+ * createLinked({ projectId(), record(), paint(), openDecision(id), deps? }) → { refresh, list, get, itemOf, outline, card, inspector }
  * `deps`: { item(p, id, repo), answer(p, id, d, body, repo) }, the API by default.
  */
 export function createLinked({ projectId, record, paint, openDecision, deps = { item: api.backlogItem, answer: api.answerItemDecision } }) {
@@ -60,6 +60,8 @@ export function createLinked({ projectId, record, paint, openDecision, deps = { 
 
   const list = () => items.flatMap((item) => (item.decisions ?? []).map((d) => ({ key: keyOf(item, d), item, d })));
   const get = (key) => list().find((x) => x.key === key) ?? null;
+  /** A linked item as last read ({ ...item, error? }), or undefined until it is. */
+  const itemOf = (repo, id) => items.find((item) => item.repo === repo && item.id === id);
 
   const stateOf = (d) => (d.conflict || d.outcome === 'invalid' ? 'conflict' : d.authority === 'record' ? 'record' : d.open ? 'open' : 'decided');
   const STATE_WORD = { conflict: 'Conflict', record: 'Answered in Playout', open: 'Open', decided: 'Decided' };
@@ -174,5 +176,5 @@ export function createLinked({ projectId, record, paint, openDecision, deps = { 
     ];
   }
 
-  return { refresh, follow, list, get, outline, card, inspector };
+  return { refresh, follow, list, get, itemOf, outline, card, inspector };
 }
