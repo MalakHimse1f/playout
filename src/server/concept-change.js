@@ -134,8 +134,9 @@ function writeChange(at, { screens, spec, concept, app, meta }) {
 const afterFailure = (name, error) => (error.unsettled ? `Playout puts ${name} back together, wholly as it was or wholly changed, when it next starts.` : `${name} is as it was.`);
 
 /**
- * Settles an interrupted change or Undo of concept n (settleSwap), from its folder alone: an interrupted swap can leave
- * it without concept.json. Returns what it did, or null. A folder that is a link, or reaches one, is left alone.
+ * Settles an interrupted change, Undo or Make a demo of concept n (settleSwap), from its folder alone: an interrupted
+ * swap can leave it without concept.json. Returns what it did ({ outcome, step }), or null. A folder that is a link, or
+ * reaches one, is left alone.
  */
 export function settleConcept(projectDir, featureId, n) {
   if (!N.test(String(n))) return null;
@@ -148,18 +149,24 @@ export function settleConcept(projectDir, featureId, n) {
 }
 
 /**
- * On start (PL-209): every concept of every feature of a project is put back together after a change or Undo a
+ * On start (PL-209): every concept of every feature of a project is put back together after a change, Undo or demo a
  * killed Playout left halfway, and every autopilot run's swap of its concepts is finished or rolled back
- * (settleRun). Returns what was done: [{ feature, n, outcome }] (n is null for a run's swap; outcome is an error
- * message when it could not be settled).
+ * (settleRun). Returns what was done: [{ feature, n, outcome }] for a run's swap, and [{ feature, n, step, outcome }]
+ * for a concept's, step naming the kind of swap (change, undo or demo, or null when unknown: PL-407); outcome is an
+ * error message when it could not be settled.
  */
 export function recoverConcepts(projectDir) {
   const done = [];
   for (const { id } of listFeatures(projectDir)) {
-    const note = (n, outcome) => { if (outcome) done.push({ feature: id, n, outcome }); };
-    try { note(null, settleRun(autopilotDir(projectDir, id))); } catch (error) { note(null, error.message); }
+    try {
+      const outcome = settleRun(autopilotDir(projectDir, id));
+      if (outcome) done.push({ feature: id, n: null, outcome });
+    } catch (error) { done.push({ feature: id, n: null, outcome: error.message }); }
     for (const n of ['1', '2', '3']) {
-      try { note(Number(n), settleConcept(projectDir, id, n)); } catch (error) { note(Number(n), error.message); }
+      try {
+        const settled = settleConcept(projectDir, id, n);
+        if (settled) done.push({ feature: id, n: Number(n), step: settled.step, outcome: settled.outcome });
+      } catch (error) { done.push({ feature: id, n: Number(n), step: error.step ?? null, outcome: error.message }); }
     }
   }
   return done;

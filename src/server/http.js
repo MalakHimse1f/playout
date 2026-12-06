@@ -41,6 +41,7 @@ import { backlogFolderView, needsFolder, openBacklogFolder } from './backlog-fol
 import { linkedBacklogs } from './repository.js';
 import { keepProposal, keptProposal, markProposalWritten, proposeBacklog, writeBacklog } from './concept-backlog.js';
 import { changeConcept, planChange, recoverConcepts, undoChange } from './concept-change.js';
+import { stepName } from './concept-swap.js';
 import { autopilotProblem, visualRoute } from '../core/autopilot.js';
 import { createFeature, exportOutputs, ordersOutOfDate, priceOwnFirst, rebuildOutputs, runPipeline, stagesBetween } from './pipeline.js';
 import { RESEARCH_MODE, buildPrompt, catalogFor, featureKit } from './prompt.js';
@@ -2386,12 +2387,14 @@ export async function startServer({ port = 4747, share = false, host, open = fal
     return { url, reused: true, close: async () => {} };
   }
 
-  // PL-209: a concept change, Undo or autopilot swap a killed Playout left halfway is finished or rolled back first.
+  // PL-209: a concept change, Undo, Make a demo or autopilot swap a killed Playout left halfway is finished or rolled
+  // back first, named by the kind of step it was (PL-407).
   for (const { dir } of listProjects()) {
     let settled = [];
     try { settled = recoverConcepts(dir); } catch { /* a project folder that is gone or unreadable: nothing to put back */ }
-    for (const { feature, n, outcome } of settled) {
-      print(`Playout found an interrupted ${n ? `change to concept ${n}` : 'autopilot run'} in ${feature} and ${SETTLED[outcome] ?? `left it as it is: ${outcome}`}`);
+    for (const { feature, n, step, outcome } of settled) {
+      const what = n ? `${stepName(step)} ${step === 'change' ? 'to' : 'of'} concept ${n}` : 'autopilot run';
+      print(`Playout found an interrupted ${what} in ${feature} and ${SETTLED[outcome] ?? `left it as it is: ${outcome}`}`);
     }
   }
   if (deps.packages === undefined) registerBuiltInPackages();

@@ -196,7 +196,7 @@ test('PL-209: a swap whose move back fails too keeps .next/ and its marker, says
   assert.match(result.error, /^The change did not apply: EIO.* Playout puts Runway back together, wholly as it was or wholly changed, when it next starts\.$/);
   assert.ok(fs.existsSync(path.join(folder, '.next', 'swap.json')), 'the marker stays: nothing is thrown away');
   assert.ok(fs.existsSync(path.join(folder, '.next', 'previous', 'screens', 'ledger.html')), 'the old screens are kept in .next/');
-  assert.deepEqual(recoverConcepts(dir), [{ feature: id, n: 1, outcome: 'rolled back' }]);
+  assert.deepEqual(recoverConcepts(dir), [{ feature: id, n: 1, step: 'change', outcome: 'rolled back' }]);
   assert.deepEqual(tree(folder), before);
 });
 
@@ -220,7 +220,7 @@ test('PL-209: a change whose marker cannot say "swapped" is still in, says so, a
   t.mock.restoreAll();
   assert.equal(result.ok, true, result.error);
   assert.match(fs.readFileSync(path.join(folder, 'screens', 'ledger.html'), 'utf8'), /week-toggle/);
-  assert.deepEqual(recoverConcepts(dir), [{ feature: id, n: 1, outcome: 'finished' }]);
+  assert.deepEqual(recoverConcepts(dir), [{ feature: id, n: 1, step: 'change', outcome: 'finished' }]);
   assert.deepEqual(undoChange(dir, id, '1'), { n: 1, revision: 1 }, 'the revision before was kept, so the change can be undone');
   assert.deepEqual(tree(folder), before);
 });
@@ -232,7 +232,7 @@ test('PL-209: an Undo whose marker cannot say "swapped" is still made and says s
   failMarker(t, 2);
   assert.deepEqual(undoChange(dir, id, '1'), { n: 1, revision: 1 }, 'Undo is made, not reported as refused');
   t.mock.restoreAll();
-  assert.deepEqual(recoverConcepts(dir), [{ feature: id, n: 1, outcome: 'finished' }]);
+  assert.deepEqual(recoverConcepts(dir), [{ feature: id, n: 1, step: 'undo', outcome: 'finished' }]);
   assert.deepEqual(tree(folder), original);
 });
 
@@ -245,7 +245,7 @@ test('PL-209: a marker Playout did not write (cut short, or a kind of its own) i
     JSON.stringify({ kind: 'constructor', moves: [], state: 'swapped' }),
     JSON.stringify({ kind: 'toString', moves: [['screens', 'undefined/screens']], state: 'moving' }),
   ];
-  const refused = /An interrupted change left \.next\/swap\.json in a form Playout does not write, so it was left as it is\./;
+  const refused = /An interrupted change, Undo or Make a demo left \.next\/swap\.json in a form Playout does not write, so it was left as it is\./;
   for (const text of markers) {
     fs.mkdirSync(path.join(folder, '.next'), { recursive: true });
     fs.writeFileSync(path.join(folder, '.next', 'swap.json'), text);
@@ -323,6 +323,95 @@ test('PL-211: Make a demo killed at any step of its swap is, once settled, wholl
     else assert.equal(undoChange(dir, id, '1'), null, `killed after write ${k}: the rebuild is in, so there is no Undo to drop it`);
   }
   assert.ok(seen.has('rolled back') && seen.has('finished'), [...seen].join(', '));
+});
+
+// PL-407: the start-up line and the refusal name the kind of step whose swap was cut short: change, Undo or Make a demo.
+const rebuildDemo = (dir, id, root) => writeDemo(autopilotDir(dir, id), path.join(root, '1'), '<!doctype html><p data-el="title">rebuilt</p>');
+
+test('PL-407 Make a demo cut short: when Playout starts, the start-up line says an interrupted Make a demo was settled', async (t) => {
+  const { dir, id, root, folder } = await conceptWithApp(t, withToggle('Week'));
+  addProject(dir);
+  const before = tree(folder);
+  const oldAside = (name, [, to]) => name === 'renameSync' && String(to).endsWith(`${path.sep}.next${path.sep}old${path.sep}app`);
+  simulateKill(t, folder, { afterOp: oldAside }); // the demo on screen went aside; the new one never came in
+  try { rebuildDemo(dir, id, root); } catch { /* killed */ }
+  t.mock.restoreAll();
+  assert.equal(fs.existsSync(path.join(folder, 'app')), false, 'killed mid-swap: no app/ in place');
+
+  const server = await serve(t); // Playout starts
+  assert.deepEqual(tree(folder), before, 'the demo before is back');
+  assert.ok(server.printed.includes(`Playout found an interrupted Make a demo of concept 1 in ${id} and put it back as it was.`), server.printed.join('\n'));
+});
+
+test('PL-407: a change, an Undo and Make a demo cut short are each named by their kind when Playout starts', async (t) => {
+  const { dir, id, root, folder, change } = await conceptWithApp(t, [withToggle('Week'), withToggle('Weekly')]);
+  addProject(dir);
+  assert.equal((await change()).ok, true, 'a first change, so there is an Undo to make');
+  const snapshot = path.join(tempDir(t), 'concept-1');
+  fs.cpSync(folder, snapshot, { recursive: true });
+  const reset = () => { fs.rmSync(folder, { recursive: true, force: true }); fs.cpSync(snapshot, folder, { recursive: true }); };
+  const steps = [
+    ['change', 'change to', () => change('rename the toggle')],
+    ['undo', 'Undo of', () => undoChange(dir, id, '1')],
+    ['demo', 'Make a demo of', () => rebuildDemo(dir, id, root)],
+  ];
+  const markerIn = (name, [, to]) => name === 'renameSync' && String(to).endsWith(`${path.sep}.next${path.sep}swap.json`);
+  for (const [kind, named, run] of steps) {
+    reset();
+    simulateKill(t, folder, { afterOp: markerIn }); // killed right after the marker, before the first rename
+    try { await run(); } catch { /* killed */ }
+    t.mock.restoreAll();
+    assert.equal(JSON.parse(fs.readFileSync(path.join(folder, '.next', 'swap.json'), 'utf8')).kind, kind, 'the marker records the kind of step');
+    const server = await serve(t);
+    assert.ok(server.printed.includes(`Playout found an interrupted ${named} concept 1 in ${id} and put it back as it was.`), `${kind}:\n${server.printed.join('\n')}`);
+    await server.close();
+    assert.equal(fs.existsSync(path.join(folder, '.next')), false, kind);
+  }
+});
+
+test('PL-407: a refused marker is named by its kind when it has one Playout writes, and neutrally otherwise, an old one without a kind included', async (t) => {
+  const { dir, id, folder, change } = await conceptWithApp(t, [withToggle('Week'), withToggle('Weekly')]);
+  assert.equal((await change()).ok, true, 'a first change, so there is an Undo to refuse');
+  const markers = [
+    ['Make a demo', { kind: 'demo', moves: [['screens', '.next/old/screens'], ['../outside', 'app']], state: 'moving' }],
+    ['Undo', { kind: 'undo', moves: [['spec.md', '../spec.md']], state: 'moving' }],
+    ['change', { kind: 'change', moves: [], state: 'halfway' }],
+    ['change, Undo or Make a demo', { moves: [['screens', '.next/previous/screens'], ['.next/screens', 'screens']], state: 'moving' }],
+    ['change, Undo or Make a demo', { kind: 'toString', moves: [], state: 'swapped' }],
+  ];
+  for (const [named, marker] of markers) {
+    fs.mkdirSync(path.join(folder, '.next'), { recursive: true });
+    fs.writeFileSync(path.join(folder, '.next', 'swap.json'), JSON.stringify(marker));
+    const before = tree(folder);
+    const refusal = `An interrupted ${named} left .next/swap.json in a form Playout does not write, so it was left as it is.`;
+    const result = await change('rename the toggle');
+    assert.equal(result.error, `The change did not apply: ${refusal}`, named);
+    assert.throws(() => undoChange(dir, id, '1'), (error) => error.message === refusal, named);
+    const kind = Object.hasOwn({ demo: 1, undo: 1, change: 1 }, marker.kind) ? marker.kind : null;
+    assert.deepEqual(recoverConcepts(dir), [{ feature: id, n: 1, step: kind, outcome: refusal }], named);
+    assert.deepEqual(tree(folder), before, `nothing was touched: ${named}`);
+    fs.rmSync(path.join(folder, '.next'), { recursive: true, force: true });
+  }
+  // A .next/ with no marker never reached its first rename: which step it was is not known, so it is named neutrally.
+  fs.mkdirSync(path.join(folder, '.next', 'screens'), { recursive: true });
+  assert.deepEqual(recoverConcepts(dir), [{ feature: id, n: 1, step: null, outcome: 'cleared' }]);
+});
+
+test('PL-407: a Make a demo cut short whose putting back the disk refuses at start-up is still named by its kind, and settled on the next start', async (t) => {
+  const { dir, id, root, folder } = await conceptWithApp(t, withToggle('Week'));
+  addProject(dir);
+  const before = tree(folder);
+  const oldAside = (name, [, to]) => name === 'renameSync' && String(to).endsWith(`${path.sep}.next${path.sep}old${path.sep}app`);
+  simulateKill(t, folder, { afterOp: oldAside });
+  try { rebuildDemo(dir, id, root); } catch { /* killed */ }
+  t.mock.restoreAll();
+  t.mock.method(fs, 'renameSync', () => { throw Object.assign(new Error('EIO: i/o error, rename'), { code: 'EIO' }); });
+  const refused = recoverConcepts(dir);
+  t.mock.restoreAll();
+  assert.deepEqual(refused, [{ feature: id, n: 1, step: 'demo', outcome: 'EIO: i/o error, rename' }], 'the marker says Make a demo');
+  assert.ok(fs.existsSync(path.join(folder, '.next', 'swap.json')), 'the marker stays for the next start');
+  assert.deepEqual(recoverConcepts(dir), [{ feature: id, n: 1, step: 'demo', outcome: 'rolled back' }]);
+  assert.deepEqual(tree(folder), before);
 });
 
 test('PL-209: .next/, its marker and autopilot\'s temp folders are local only: not canonical, and ignored by the .playout/.gitignore Playout offers', (t) => {
