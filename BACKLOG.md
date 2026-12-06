@@ -24,6 +24,8 @@ Open work on the Playout web app.
 | [PL-385](work/PL-385/) | A question file can stay marked as Playout's view after its link is gone | Serious bugs | Bug | Queued |
 | [PL-418](work/PL-418/) | Playout's own status edits to BACKLOG.md make the merge refuse a branch that also edits it | Serious bugs | Bug | Queued |
 | [PL-439](work/PL-439/) | Only existing-screen claims are checked against the file they cite | Serious bugs | Bug | Queued |
+| [PL-501](work/PL-501/) | On the home and project bars the Agent activity title is still cut mid-word | UI/UX | Bug | Queued |
+| [PL-500](work/PL-500/) | At 1280 px the step tabs fold into the picker even with nothing running | UI/UX | Bug | Queued |
 | [PL-481](work/PL-481/) | The start-up line about an interrupted concept step names the feature by its id and the concept by number | UI/UX | Bug | Queued |
 | [PL-482](work/PL-482/) | After the refusal for a swap marker Playout did not write, the owner is not told how to clear it | UI/UX | Bug | Queued |
 | [PL-486](work/PL-486/) | Other controls that open a popover never say whether it is open | UI/UX | Bug | Queued |
@@ -61,7 +63,6 @@ Open work on the Playout web app.
 | [PL-363](work/PL-363/) | While a scenario plays, the first key press on any Decide button only skips the playback | UI/UX | Bug | Queued |
 | [PL-367](work/PL-367/) | The out-of-date orders note gives wrong advice for dropped orders and to visitors | UI/UX | Bug | Queued |
 | [PL-370](work/PL-370/) | The waiting note tells app users to run with --auto and Agent activity doesn't say why it waits | UI/UX | Bug | Queued |
-| [PL-371](work/PL-371/) | A longer Agent activity label folds the step tabs into the picker at 1440 px | UI/UX | Bug | Queued |
 | [PL-375](work/PL-375/) | The Platforms fact can't be deferred with I don't know yet | UI/UX | Bug | Queued |
 | [PL-376](work/PL-376/) | Platforms reads as the answer in some places and as the devices in others | UI/UX | Bug | Queued |
 | [PL-378](work/PL-378/) | Picking a Platforms answer doesn't show what it would set | UI/UX | Bug | Queued |
@@ -217,6 +218,8 @@ Open work on the Playout web app.
 | [PL-226](work/PL-226/) | One set of readiness fields rendered as PRD, pitch or RFC, plus an API-first start with no screens | New features | Enhancement | Queued |
 | [PL-227](work/PL-227/) | Team build policy: trunk or branches, tests first, cloud workers and a headless CI check | New features | Enhancement | Queued |
 | [PL-228](work/PL-228/) | Figma frames, design-system packages and existing code as pinned sources, with Compose and React Native examples | New features | Enhancement | Queued |
+| [PL-503](work/PL-503/) | At 360 px the bar still gets a width limit for the Agent activity title while the title is hidden | Minor bugs | Bug | Queued |
+| [PL-502](work/PL-502/) | The top bar tests load the page once with --dump-dom, so they cannot catch the step tabs folding after a width or label change | Minor bugs | Bug | Queued |
 | [PL-496](work/PL-496/) | A closing popover stays in the page for 200 ms and matches a plain popover selector | Minor bugs | Bug | Queued |
 | [PL-494](work/PL-494/) | Focus is lost from Show in Agent activity when an autopilot step finishes | Minor bugs | Bug | Queued |
 | [PL-495](work/PL-495/) | The focused autopilot row shows no focus ring when Agent activity opens from a click | Minor bugs | Bug | Queued |
