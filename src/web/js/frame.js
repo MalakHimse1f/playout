@@ -22,6 +22,7 @@
 
 import * as R from '/core/record.js';
 import { kitLabel } from '/core/kit-checks.js';
+import { giveStepsRoom } from './bar/steps-room.js';
 import { mountTools } from './bar/tools.js';
 import { mountFlow } from './flow/map.js';
 import { mountBranches } from './branches.js';
@@ -207,6 +208,7 @@ export function mountFrame(root, { project: projectId, feature: featureId, step 
   const ro = new ResizeObserver(() => moveIndicator(true));
   ro.observe(steps);
   cleanups.push(() => ro.disconnect());
+  cleanups.push(giveStepsRoom(top)); // Agent activity's title never folds the tabs into their picker (PL-371)
 
   // ---------- which step, and switching ----------
   function defaultStep() {

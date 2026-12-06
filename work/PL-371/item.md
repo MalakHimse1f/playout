@@ -14,6 +14,8 @@ Found by the PL-170 run and review (2026-12-06). At 1440 px, a longer Agent acti
 
 The step tabs stay as tabs at 1440 px whatever the Agent activity label says; the label truncates or wraps instead.
 
+Decided 2026-12-06 by the orchestrator for Lane (Lane may change it): on the workspace bar the activity control's title takes only the room the step tabs leave and is cut with an ellipsis, its full words kept in the control's screen-reader name and hover title. With under 40px left, the title and time give way to the spinner. Where the tabs are in their picker even with no title (a narrow bar or long names), the title keeps its old cap beside the picker.
+
 ## Definition of done
 
 ```gherkin
