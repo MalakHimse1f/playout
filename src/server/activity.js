@@ -10,6 +10,8 @@
 //   agentWords(route)          "claude opus high": the agent a job runs on, as its row names it (PL-229)
 //   byAudience(make)           a row made once for the owner and once for visitors, however many pages listen (PL-229)
 
+import { runName } from '../web/js/backlog/progress.js';
+
 const RECENT = 10;
 const RECENT_MS = 60 * 60 * 1000;
 const STEP_LIMIT = 160;
@@ -43,7 +45,11 @@ export const KINDS = {
   refactor: (job) => ({ label: 'Researching the refactor', open: featurePage(job, 'refactor') }),
   run: (job) => {
     const [step, words] = RUN_STAGES[job.stage] ?? ['', 'Working on the feature'];
-    return { label: words, open: featurePage(job, step) };
+    // Every run ends in the export stage: one that has ended says what it ran, as the feature page names its stages,
+    // with the same words the page says of its own run (PL-236).
+    if (!job.state || job.state === 'running') return { label: words, open: featurePage(job, step) };
+    const entries = (job.events ?? []).map((e) => e.entry).filter(Boolean);
+    return { label: runName({ entries, waiting: job.result?.waiting, stage: job.stage }), open: featurePage(job, step) };
   },
   ask: (job) => ({ label: 'Answering a question', open: featurePage(job) }),
   draft: (job) => ({ label: 'Drafting an answer', open: featurePage(job, 'decide') }),
@@ -67,7 +73,8 @@ export const KINDS = {
 export const insidePlayout = (route) => typeof route === 'string' && /^\/(?![/\\])[^\\\s:]*$/.test(route) && !route.split('/').includes('..');
 
 /**
- * The label and the page of a job, from KINDS. A job that moves through stages (a run) says the stage it is on now.
+ * The label and the page of a job, from KINDS. A job that moves through stages (a run) says the stage it is on now,
+ * and once it has ended the stages it ran.
  * Throws for a kind KINDS does not name: a job is described as it starts, so no kind can run without saying what it
  * is and where it lands.
  */

@@ -12,7 +12,7 @@ import { announcement, elapsed, headline, insidePlayout, rowWords, unseen } from
 import { api } from './api.js';
 import { followed, startJob, watch } from './backlog/follow.js';
 import { featureKey } from './backlog/model.js';
-import { canRunAgain, runAgainRequest, sameBuild, stripNames, stripWords, waitingLine } from './backlog/progress.js';
+import { canRunAgain, runAgainRequest, runName, sameBuild, stripNames, stripWords, waitingLine } from './backlog/progress.js';
 import { actions, getState, select } from './state.js';
 import { compact, h, icon, popover, spinner, toast } from './ui.js';
 
@@ -94,6 +94,13 @@ function jobWords(job) {
 
 /** The name of the open feature's job: the strip's, where it has words of its own for the kind, else its row's label. */
 const titleOf = (job, row) => (stripNames(job) || !row?.label ? jobWords(job).title : row.label);
+
+/**
+ * The name of the open feature's job in its row of the panel. A run is named as the server names it, so its row reads
+ * the same from the store and from the stream (PL-236): the stage it is on while it runs ("Researching", the stream's
+ * label), and once it has ended what it ran ("Ground to Research"), with how it ended on the line below.
+ */
+const rowNameOf = (job, row) => (job.kind !== 'run' ? titleOf(job, row) : job.state === 'running' ? row?.label || titleOf(job, row) : runName(job));
 
 /** Starts the open feature's failed or stopped job again, where the same run can start again. */
 async function runAgain(job) {
@@ -287,7 +294,11 @@ function rowView(close) {
     const model = said.agent ? [job.provider, job.model].filter(Boolean).join(' · ') : '';
     // a line that is only "Starting" (autopilot before its first worker, PL-208) gives way to the server's step or agent
     const line = said.line === 'Starting' && job.state === 'running' ? words.doing : said.line;
-    const text = line ?? (job.tokens ? `${compact(job.tokens)} tokens` : 'Finished');
+    const tokens = job.tokens ? `${compact(job.tokens)} tokens` : '';
+    let text = line ?? (tokens || 'Finished');
+    // An ended run is named by what it ran (rowNameOf), so its line says how it ended, as another feature's row does.
+    if (job.kind === 'run' && job.state === 'done' && !job.waiting) text = ['Done', tokens].filter(Boolean).join(' · ');
+    if (job.kind === 'run' && job.state === 'failed') text = `Failed: ${line}`;
     doing.textContent = [said.what, model, text].filter(Boolean).join(' · ');
     time.textContent = elapsed((job.ended ? Date.parse(job.ended) : Date.now()) - Date.parse(job.started));
   };
@@ -297,7 +308,7 @@ function rowView(close) {
     el.dataset.s = row.state;
     el.dataset.job = row.id;
     el.classList.toggle('here', Boolean(job));
-    const name = job ? titleOf(job, row) : row.label;
+    const name = job ? rowNameOf(job, row) : row.label;
     if (label !== name || running !== (row.state === 'running')) {
       label = name;
       running = row.state === 'running';
