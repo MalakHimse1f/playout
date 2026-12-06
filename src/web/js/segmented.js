@@ -51,8 +51,10 @@ function fitTrack(track) {
     const label = track.getAttribute('aria-label') ?? track.dataset.label ?? track.previousElementSibling?.textContent.trim() ?? 'Options';
     const options = buttons.map((button, id) => {
       const status = button.querySelector('.mk')?.dataset.s;
+      // A mark may word its status (data-say, frame.js): the picker says those words.
+      const say = button.querySelector('.mk')?.dataset.say;
       const name = button.getAttribute('aria-label') ?? [...button.childNodes].map((node) => node.textContent.trim()).filter(Boolean).join(' ');
-      return { id, name, disabled: button.matches(disabled), status };
+      return { id, name, disabled: button.matches(disabled), status, say };
     });
     const value = buttons.indexOf(current);
     const next = JSON.stringify([label, options, value, current?.dataset.k]);
@@ -63,7 +65,7 @@ function fitTrack(track) {
     trigger = picker(current?.dataset.k, label, options, value, (id) => buttons[id]?.click(), {
       cls: 'seg-pick', placeholder: label, disabled: options.every((option) => option.disabled),
       mark: (option) => option.status && h('i.mk', { data: { s: option.status === 'empty' ? 'unavailable' : option.status }, attrs: { 'aria-hidden': 'true' } }),
-      describe: (option) => option.status === 'empty' ? 'Unavailable' : option.status,
+      describe: (option) => option.status === 'empty' ? 'Unavailable' : option.say || option.status,
     });
     trigger.dataset.keepOpen = '';
     // A track may ask that a status on any other option shows on the closed picker too (data-flag="needs you").
@@ -84,7 +86,7 @@ function fitTrack(track) {
   const mutations = new MutationObserver(refresh);
   resize.observe(track);
   mutations.observe(track, { subtree: true, childList: true, characterData: true, attributes: true,
-    attributeFilter: ['class', 'disabled', 'hidden', 'aria-label', 'aria-current', 'aria-checked', 'aria-disabled', 'aria-pressed', 'aria-selected', 'data-s'] });
+    attributeFilter: ['class', 'disabled', 'hidden', 'aria-label', 'aria-current', 'aria-checked', 'aria-disabled', 'aria-pressed', 'aria-selected', 'data-s', 'data-say'] });
   refresh();
   return () => { resize.disconnect(); mutations.disconnect(); cancelAnimationFrame(frame); showTabs(); };
 }

@@ -18,6 +18,8 @@ Decided 2026-12-06 by the orchestrator for Lane (Lane may change it): the wait f
 
 Decided 2026-12-06 by the orchestrator for Lane (Lane may change it): while Ground is out of date the Brief tab shows "ready" (the grey mark, a run is next) instead of the done tick, and the Brief wires count any card that is not idle as drawn, so they animate in once and not on every repaint.
 
+Decided 2026-12-06 by the PL-170 review for Lane (Lane may change it): Layout and the plan wait only for open decisions in this slice, as the app checks before it lets them run; an open decision moved to the next slice does not hold them. The grey mark of an out-of-date Ground is worded "out of date", not "ready", in the Brief tab's title and in the folded step picker's name.
+
 ## Definition of done
 
 ```gherkin

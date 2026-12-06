@@ -82,6 +82,11 @@ export default {
     return view.groundCurrent === false ? 'ready' : 'done';
   },
 
+  /** The words the tab says for its status (frame.js): the grey mark of an out-of-date Ground is not a plain "ready". */
+  statusSay(view, state) {
+    return this.status(view, state) === 'ready' ? 'out of date' : null;
+  },
+
   mount(ctx) {
     const { center, right, state, actions, frame } = ctx;
     projectPane(ctx);
