@@ -384,7 +384,9 @@ function withAddition(record, proposal, rows, who, { firstUse = true, quote = nu
   next.extra.decisions = next.extra.decisions ?? [];
   const decision = decisionFor(proposal, rows, { firstUse: firstUse && !established });
   const at = next.extra.decisions.findIndex((d) => d.id === id);
-  if (at >= 0) next.extra.decisions[at] = decision;
+  // Added again, it keeps its link to a backlog question (PL-172), so a D-NN it answers is never left with no link.
+  const link = at >= 0 ? next.extra.decisions[at].link : undefined;
+  if (at >= 0) next.extra.decisions[at] = link ? { ...decision, link } : decision;
   else next.extra.decisions.push(decision);
   next.choices[id] = { option: ADD_OPTION, by: who.by, at: who.at, reason: 'Added from Ask', footing: decision.options[0].footing };
   delete next.slice[id];
