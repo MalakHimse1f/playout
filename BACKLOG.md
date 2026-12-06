@@ -24,6 +24,7 @@ Open work on the Playout web app.
 | [PL-385](work/PL-385/) | A question file can stay marked as Playout's view after its link is gone | Serious bugs | Bug | Queued |
 | [PL-418](work/PL-418/) | Playout's own status edits to BACKLOG.md make the merge refuse a branch that also edits it | Serious bugs | Bug | Queued |
 | [PL-439](work/PL-439/) | Only existing-screen claims are checked against the file they cite | Serious bugs | Bug | Queued |
+| [PL-455](work/PL-455/) | After a demo tap on a shared id the selection outline lands on the next screen | UI/UX | Bug | Queued |
 | [PL-237](work/PL-237/) | The Brief page keeps its own Autopilot Stop beside Agent activity | UI/UX | Bug | Queued |
 | [PL-238](work/PL-238/) | The Agent activity control never says whether its panel is open | UI/UX | Bug | Queued |
 | [PL-252](work/PL-252/) | A slice size chart with one bar leaves most of its height empty | UI/UX | Bug | Queued |
@@ -81,7 +82,6 @@ Open work on the Playout web app.
 | [PL-176](work/PL-176/) | Small buttons are under the touch size outside the Backlog sheet | UI/UX | Bug | Queued |
 | [PL-217](work/PL-217/) | Show-on-scroll parts can be tapped while nearly invisible, and scroll markers still crowd each other | UI/UX | Bug | Queued |
 | [PL-235](work/PL-235/) | Refactor board loose ends: unreadable captions at Fit, unexplained blank cells, raw research file and lost old findings | UI/UX | Bug | Queued |
-| [PL-234](work/PL-234/) | Make a demo loose ends: canned text on fields, a long way back, shared tab ids and old prototypes | UI/UX | Bug | Queued |
 | [PL-052](work/PL-052/) | Decide on a phone | UI/UX | UI refactor | Queued |
 | [PL-053](work/PL-053/) | Layout on a phone | UI/UX | UI refactor | Queued |
 | [PL-236](work/PL-236/) | An ended run in Agent activity is named after its last stage, "Writing the outputs" | Moderate bugs | Bug | Queued |
@@ -175,6 +175,7 @@ Open work on the Playout web app.
 | [PL-210](work/PL-210/) | Concept checks miss script-set page sizes and never check the prototype; errors show local paths | Moderate bugs | Bug | Queued |
 | [PL-158](work/PL-158/) | The desktop Backlog section is display-only and misses folder changes | Moderate bugs | Bug | Queued |
 | [PL-214](work/PL-214/) | Refactor research picks off-topic examples and has loose ends in the Mobbin check, downloads and file names | Moderate bugs | Bug | Queued |
+| [PL-456](work/PL-456/) | A test opens the concepts canvas and checks that the demo passes its shown screen to the spec | Enhancements | Enhancement | Queued |
 | [PL-260](work/PL-260/) | Slice labels share one wording helper | Enhancements | Enhancement | Queued |
 | [PL-222](work/PL-222/) | Concept backlog items carry assumptions, exclusions, size, dependencies and the approved revision | Enhancements | Enhancement | Queued |
 | [PL-220](work/PL-220/) | Every action and state in a slice traces to an acceptance example | Enhancements | Enhancement | Queued |
@@ -193,6 +194,11 @@ Open work on the Playout web app.
 | [PL-226](work/PL-226/) | One set of readiness fields rendered as PRD, pitch or RFC, plus an API-first start with no screens | New features | Enhancement | Queued |
 | [PL-227](work/PL-227/) | Team build policy: trunk or branches, tests first, cloud workers and a headless CI check | New features | Enhancement | Queued |
 | [PL-228](work/PL-228/) | Figma frames, design-system packages and existing code as pinned sources, with Compose and React Native examples | New features | Enhancement | Queued |
+| [PL-450](work/PL-450/) | The settings base test doubles the drive letter on Windows and always fails there | Minor bugs | Bug | Queued |
+| [PL-451](work/PL-451/) | The comment on APP_POLICY still credits appProblems, which nothing calls since PL-208 | Minor bugs | Bug | Queued |
+| [PL-452](work/PL-452/) | A failed Make a demo write and an Autopilot failure still show the raw file system message | Minor bugs | Bug | Queued |
+| [PL-453](work/PL-453/) | A demo tap's canned text renames a select's first option and does nothing on a checkbox or radio | Minor bugs | Bug | Queued |
+| [PL-454](work/PL-454/) | A demo built before PL-234 keeps the old player until it is rebuilt or changed | Minor bugs | Bug | Queued |
 | [PL-241](work/PL-241/) | A code folder that is not its own git repository never runs its setup command | Minor bugs | Bug | Queued |
 | [PL-242](work/PL-242/) | The checker and the app disagree on "No UI change: …" | Minor bugs | Bug | Queued |
 | [PL-243](work/PL-243/) | The repository format does not place out/generated.json | Minor bugs | Bug | Queued |
