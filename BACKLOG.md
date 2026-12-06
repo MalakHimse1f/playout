@@ -73,6 +73,7 @@ Open work on the Playout web app.
 | [PL-445](work/PL-445/) | The held-assumption detail in the document's ready check is cut off at 1440 px | UI/UX | Bug | Queued |
 | [PL-470](work/PL-470/) | A failed change or Make a demo shows the owner the agent's check text with an internal after repair: prefix | UI/UX | Bug | Queued |
 | [PL-471](work/PL-471/) | A failed Make a demo step keeps its Building concept label, struck through, instead of saying it failed | UI/UX | Bug | Queued |
+| [PL-477](work/PL-477/) | A demo-only retry still says Working on this change and Changing the concept, and the earlier failure's toast stays up | UI/UX | Bug | Queued |
 | [PL-190](work/PL-190/) | The selected concept screen shows a double ring | UI/UX | Bug | Queued |
 | [PL-191](work/PL-191/) | Standalone feature pages show the feature id in the crumb | UI/UX | Bug | Queued |
 | [PL-127](work/PL-127/) | Output mapping squashes the Choose picker for a disallowed source field | UI/UX | Bug | Queued |
@@ -150,7 +151,6 @@ Open work on the Playout web app.
 | [PL-401](work/PL-401/) | An autopilot run that can't put its earlier concepts back hides them until the next start | Moderate bugs | Bug | Queued |
 | [PL-405](work/PL-405/) | A stuck git command in a work tree request hangs it forever | Moderate bugs | Bug | Queued |
 | [PL-406](work/PL-406/) | A review merge can stop at a commit signing prompt | Moderate bugs | Bug | Queued |
-| [PL-408](work/PL-408/) | Retrying a change whose demo rebuild failed pays for the screens again | Moderate bugs | Bug | Queued |
 | [PL-411](work/PL-411/) | Ready-made transaction files and whole settings saves still take their revision at staging time | Moderate bugs | Bug | Queued |
 | [PL-415](work/PL-415/) | A complete save with no audit entry can be undone after a crash and an outside edit | Moderate bugs | Bug | Queued |
 | [PL-416](work/PL-416/) | A staged transaction carried in a cloned repository's .playout folder is replayed | Moderate bugs | Bug | Queued |
@@ -170,6 +170,8 @@ Open work on the Playout web app.
 | [PL-467](work/PL-467/) | A change checks only its own screens for script-set page sizes, so an older screen can lose the change | Moderate bugs | Bug | Queued |
 | [PL-468](work/PL-468/) | A drawn screen whose script never ends holds each page-size check for about 50 seconds and hides the other screens' results | Moderate bugs | Bug | Queued |
 | [PL-469](work/PL-469/) | A page size set by a timer after about 600 ms is not caught by the render check | Moderate bugs | Bug | Queued |
+| [PL-475](work/PL-475/) | Ask's Try again on a change sends the element picked at retry time, not the one the change was sent with | Moderate bugs | Bug | Queued |
+| [PL-476](work/PL-476/) | Kept change screens serve any later change with the same words and elements, not only the failed job's Try again | Moderate bugs | Bug | Queued |
 | [PL-139](work/PL-139/) | A dismissed report with no order disappears from view | Moderate bugs | Bug | Queued |
 | [PL-144](work/PL-144/) | Updates for no feature never leave the waiting folder | Moderate bugs | Bug | Queued |
 | [PL-142](work/PL-142/) | Visual direction checks miss some of the guide's limits | Moderate bugs | Bug | Queued |
@@ -215,6 +217,9 @@ Open work on the Playout web app.
 | [PL-454](work/PL-454/) | A demo built before PL-234 keeps the old player until it is rebuilt or changed | Minor bugs | Bug | Queued |
 | [PL-473](work/PL-473/) | The page-size render check always uses a 402x874 frame, so a size set for another device width is missed | Minor bugs | Bug | Queued |
 | [PL-474](work/PL-474/) | A failed change's message has no period between the disk error and the concept is as it was | Minor bugs | Bug | Queued |
+| [PL-478](work/PL-478/) | The repository format row for kept change screens says they are kept only after a failed demo rebuild | Minor bugs | Bug | Queued |
+| [PL-479](work/PL-479/) | A kept change file with a null screen entry makes every change request for that concept fail | Minor bugs | Bug | Queued |
+| [PL-480](work/PL-480/) | Kept change files of concepts an autopilot run replaced stay until the next change or Make a demo | Minor bugs | Bug | Queued |
 | [PL-241](work/PL-241/) | A code folder that is not its own git repository never runs its setup command | Minor bugs | Bug | Queued |
 | [PL-242](work/PL-242/) | The checker and the app disagree on "No UI change: …" | Minor bugs | Bug | Queued |
 | [PL-243](work/PL-243/) | The repository format does not place out/generated.json | Minor bugs | Bug | Queued |
