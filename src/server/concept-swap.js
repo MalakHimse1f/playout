@@ -126,8 +126,8 @@ export function swap(at, kind, parts) {
  * made, the swap is finished (the new revision stays); otherwise the renames made are moved back (the revision before
  * stays). A .next/ with no marker never reached its first rename and is removed. Returns { outcome, step }: outcome
  * 'finished', 'rolled back' or 'cleared', and step the marker's kind (change, undo or demo; null when no marker says,
- * PL-407); or null when there was nothing to do. Throws a StoreError, touching nothing and carrying the same `step`,
- * when the marker is not one a swap writes.
+ * PL-407); or null when there was nothing to do. Throws, carrying the same `step`: a StoreError, touching nothing,
+ * when the marker is not one a swap writes, or the disk's error when it refuses a rename, keeping the marker.
  */
 export function settleSwap(at) {
   if (!has(at(NEXT))) return null;
@@ -138,11 +138,15 @@ export function settleSwap(at) {
     throw Object.assign(new StoreError(409, `An interrupted ${stepName(step)} left ${NEXT}/${MARKER} in a form Playout does not write, so it was left as it is.`), { step });
   }
   const step = marker.kind;
-  const stopped = marker.moves.findIndex((m) => !made(at, m));
-  if (marker.state === 'swapped' || stopped < 0) { finish(at, step); return { outcome: 'finished', step }; }
-  moveBack(at, marker.moves, stopped);
-  fs.rmSync(at(NEXT), RF);
-  return { outcome: 'rolled back', step };
+  try {
+    const stopped = marker.moves.findIndex((m) => !made(at, m));
+    if (marker.state === 'swapped' || stopped < 0) { finish(at, step); return { outcome: 'finished', step }; }
+    moveBack(at, marker.moves, stopped);
+    fs.rmSync(at(NEXT), RF);
+    return { outcome: 'rolled back', step };
+  } catch (error) {
+    throw Object.assign(error, { step }); // the disk refused: the marker stays, and still names the step
+  }
 }
 
 /**

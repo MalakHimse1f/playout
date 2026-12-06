@@ -397,6 +397,23 @@ test('PL-407: a refused marker is named by its kind when it has one Playout writ
   assert.deepEqual(recoverConcepts(dir), [{ feature: id, n: 1, step: null, outcome: 'cleared' }]);
 });
 
+test('PL-407: a Make a demo cut short whose putting back the disk refuses at start-up is still named by its kind, and settled on the next start', async (t) => {
+  const { dir, id, root, folder } = await conceptWithApp(t, withToggle('Week'));
+  addProject(dir);
+  const before = tree(folder);
+  const oldAside = (name, [, to]) => name === 'renameSync' && String(to).endsWith(`${path.sep}.next${path.sep}old${path.sep}app`);
+  simulateKill(t, folder, { afterOp: oldAside });
+  try { rebuildDemo(dir, id, root); } catch { /* killed */ }
+  t.mock.restoreAll();
+  t.mock.method(fs, 'renameSync', () => { throw Object.assign(new Error('EIO: i/o error, rename'), { code: 'EIO' }); });
+  const refused = recoverConcepts(dir);
+  t.mock.restoreAll();
+  assert.deepEqual(refused, [{ feature: id, n: 1, step: 'demo', outcome: 'EIO: i/o error, rename' }], 'the marker says Make a demo');
+  assert.ok(fs.existsSync(path.join(folder, '.next', 'swap.json')), 'the marker stays for the next start');
+  assert.deepEqual(recoverConcepts(dir), [{ feature: id, n: 1, step: 'demo', outcome: 'rolled back' }]);
+  assert.deepEqual(tree(folder), before);
+});
+
 test('PL-209: .next/, its marker and autopilot\'s temp folders are local only: not canonical, and ignored by the .playout/.gitignore Playout offers', (t) => {
   const scratch = [
     'features/f/autopilot/concepts/1/.next/swap.json',

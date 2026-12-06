@@ -149,7 +149,7 @@ export function settleConcept(projectDir, featureId, n) {
 }
 
 /**
- * On start (PL-209): every concept of every feature of a project is put back together after a change or Undo a
+ * On start (PL-209): every concept of every feature of a project is put back together after a change, Undo or demo a
  * killed Playout left halfway, and every autopilot run's swap of its concepts is finished or rolled back
  * (settleRun). Returns what was done: [{ feature, n, outcome }] for a run's swap, and [{ feature, n, step, outcome }]
  * for a concept's, step naming the kind of swap (change, undo or demo, or null when unknown: PL-407); outcome is an
