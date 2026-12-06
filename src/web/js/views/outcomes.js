@@ -35,7 +35,14 @@ function measure(label, m) {
   return h('div.out-m', h('h3', label), value, h('small', m.note));
 }
 
-function sizeChart(chart) {
+/** What the size says beside the number: over the limit, and whether this slice's own exception allows it. */
+export function sizeNote(over, hasException) {
+  if (over) return hasException ? ', over, exception' : ', over, no exception';
+  return hasException ? ', exception' : '';
+}
+
+/** The size chart. A bar is striped only when it went over with an exception granted for its own slice. */
+export function sizeChart(chart) {
   const { bars, limit, unit, rulesOnIndex } = chart;
   if (!bars.length) {
     return h('div.out-empty',
@@ -75,7 +82,7 @@ function sizeChart(chart) {
 
   bars.forEach((b, i) => {
     const barH = Math.max(2, base - y(b.size));
-    const striped = b.over || b.hasException;
+    const striped = b.over && b.hasException;
     const fill = !b.handedOff ? '#fff' : b.beforeRules ? '#c4c4c4' : striped ? 'url(#ohx)' : '#000';
     const stroke = !b.handedOff || (b.handedOff && striped && !b.beforeRules) ? '#000' : null;
     const dash = !b.handedOff ? '3 3' : null;
@@ -92,7 +99,7 @@ function sizeChart(chart) {
       stroke,
       'stroke-dasharray': dash,
     });
-    rect.append(svg('title', {}, `${b.title}: ${shortAmount(b.size, unit)}${b.handedOff ? '' : ' (not handed off yet)'}${b.hasException ? ', exception' : ''}`));
+    rect.append(svg('title', {}, `${b.title}: ${shortAmount(b.size, unit)}${b.handedOff ? '' : ' (not handed off yet)'}${sizeNote(b.over, b.hasException)}`));
     const label = svg('text', {
       x: f(i * bw + bw * 0.5),
       y: f(inside ? y(b.size) + 12 : y(b.size) - 5),
@@ -112,6 +119,25 @@ function sizeChart(chart) {
     role: 'img',
     'aria-label': 'Slice size at hand-off against the team limit',
   }, ...nodes);
+}
+
+/** Exceptions and send-backs, newest first, each with who and why; an exception names the slice it was granted for. */
+export function auditPanel(data, projectId) {
+  const events = [
+    ...data.exceptions.map((x) => ({ kind: 'Exception', featureId: x.featureId, featureTitle: x.featureTitle, slice: x.slice, by: x.by, at: x.at, why: x.why })),
+    ...data.sendBacks.map((x) => ({ kind: 'Sent back', featureId: x.featureId, featureTitle: x.featureTitle, by: x.by, at: x.at, why: x.why })),
+  ].sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  if (!events.length) return null;
+  return h('section.out-panel',
+    h('h2', 'Exceptions and send-backs'),
+    h('p', 'Recorded by Playout with who made the call and why.'),
+    h('ul.out-audit', events.map((ev) => h('li',
+      h('span.tag', ev.kind),
+      h('div',
+        h('a.lk', { href: `/p/${encodeURIComponent(projectId)}/f/${encodeURIComponent(ev.featureId)}` }, ev.featureTitle),
+        ev.slice ? ` · slice ${ev.slice}` : null,
+        h('p', ev.why || 'No note recorded.')),
+      h('small', `${ev.by}, ${relTime(ev.at)}`)))));
 }
 
 /** Mounts the Outcomes view at `/p/:project/outcomes`. */
@@ -185,13 +211,13 @@ export function mountOutcomes(root, { project: projectId }, { navigate }) {
             h('thead', h('tr', ['Feature', 'Slice', 'Size', 'Outcome', 'Agent spend'].map((col) => h('th', col)))),
             h('tbody', data.slices.map((r) => {
               const sizeText = Number.isFinite(r.size)
-                ? `${shortAmount(r.size, r.unit)}${r.hasException ? ', exception' : ''}`
+                ? `${shortAmount(r.size, r.unit)}${sizeNote(r.over > 0, r.hasException)}`
                 : '–';
               const spendText = formatSpend(r.spendUsd) ?? '–';
               return h('tr',
                 h('td', h('a.lk', { href: `/p/${encodeURIComponent(projectId)}/f/${encodeURIComponent(r.id)}` }, r.title)),
                 h('td', r.sliceLabel),
-                h('td.n', { title: r.exceptions.map((x) => `Exception by ${x.by}: ${x.why}`).join('\n') || '' }, sizeText),
+                h('td.n', { title: r.sliceExceptions.map((x) => `Exception by ${x.by}: ${x.why}`).join('\n') || '' }, sizeText),
                 h('td', outcomeLabel(r)),
                 h('td.n', spendText));
             }))))
@@ -212,22 +238,7 @@ export function mountOutcomes(root, { project: projectId }, { navigate }) {
             measure('Bug causes', r.delivery.bugCauses)))))
         : h('p.out-none', 'No slice has been handed off or merged yet.'));
 
-    const events = [
-      ...data.exceptions.map((x) => ({ kind: 'Exception', featureId: x.featureId, featureTitle: x.featureTitle, by: x.by, at: x.at, why: x.why })),
-      ...data.sendBacks.map((x) => ({ kind: 'Sent back', featureId: x.featureId, featureTitle: x.featureTitle, by: x.by, at: x.at, why: x.why })),
-    ].sort((a, b) => String(b.at).localeCompare(String(a.at)));
-
-    const auditPanel = events.length
-      ? h('section.out-panel',
-        h('h2', 'Exceptions and send-backs'),
-        h('p', 'Recorded by Playout with who made the call and why.'),
-        h('ul.out-audit', events.map((ev) => h('li',
-          h('span.tag', ev.kind),
-          h('div',
-            h('a.lk', { href: `/p/${encodeURIComponent(projectId)}/f/${encodeURIComponent(ev.featureId)}` }, ev.featureTitle),
-            h('p', ev.why || 'No note recorded.')),
-          h('small', `${ev.by}, ${relTime(ev.at)}`)))))
-      : null;
+    const audit = auditPanel(data, projectId);
 
     const bugsPanel = h('section.out-panel',
       h('h2', 'Bugs traced back to their cause'),
@@ -252,7 +263,7 @@ export function mountOutcomes(root, { project: projectId }, { navigate }) {
       chartPanel,
       slicesPanel,
       shippedPanel,
-      auditPanel,
+      audit,
       bugsPanel);
 
     clear(right,
