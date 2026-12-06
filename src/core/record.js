@@ -427,8 +427,8 @@ export function currentStep(record, project = {}, opts = {}) {
     // Every decision on the slice's path is chosen: Decide is behind it, the slice is being scoped.
     scope: Boolean(stage.decisions) && slicePath(record, 1).every((d) => record.choices[d.id]),
     visual: Boolean(record.visual),
-    layout: Boolean(stage.layout),
-    spec: Boolean(stage.layout) && Boolean(conceptOf(record)),
+    layout: laidOutThisSlice(record),
+    spec: laidOutThisSlice(record) && Boolean(conceptOf(record)),
     backlog: Boolean(stage.plan),
   };
   const steps = effectiveSteps(record, project, opts);
@@ -1422,6 +1422,21 @@ const matchesLayout = (record) => record.layoutFor === layoutVersion(record)
 
 export const layoutMatchesChoices = (record) => Boolean(record.stage.layout && (!record.layoutFor || matchesLayout(record)));
 
+/** What layoutFor holds once the next round starts: the stored screens were drawn for an earlier slice (startNextRound). */
+const EARLIER_SLICE = 'next-round';
+
+/**
+ * Whether the current slice has been laid out: the next round keeps the old slice's screens for the new layout to
+ * start from, and they are not the new slice's until it is laid out again (PL-265). A same-slice layout drawn for
+ * earlier choices still counts; it waits to be laid out again.
+ */
+export const laidOutThisSlice = (record) => Boolean(record.stage?.layout) && record.layoutFor !== EARLIER_SLICE;
+
+/** Marks the layout out of date, unless it is already marked as an earlier slice's, which says more. */
+function staleLayout(next, why) {
+  if (next.layoutFor !== EARLIER_SLICE) next.layoutFor = why;
+}
+
 const conceptInputs = (record) => [conceptOf(record)?.depth, conceptOf(record)?.market];
 
 export function conceptDecisionsCurrent(record) {
@@ -1587,7 +1602,7 @@ export function changeConcept(record, [depth, market, primary, expanded, autopil
     if (next.stage.decisions && !next.conceptDecisionsFor) next.conceptDecisionsFor = conceptInputs(next);
     next.brief.concept = checkConcept({ depth, market, primary, expanded, autopilot }, featureTargetStates(record, project, effects));
     if (next.stage.layout && (before.primary !== primary || before.expanded !== expanded || before.depth !== depth || before.market !== market)) {
-      next.layoutFor = 'concept-settings-changed';
+      staleLayout(next, 'concept-settings-changed');
     }
     return before;
   });
@@ -1766,7 +1781,7 @@ export function applyStage(record, stageName, output, who = { by: 'agent', seat:
 function invalidateLayoutForFactChange(next, before) {
   if (!next.stage.layout) return;
   const givens = (record) => scenarios(record, 1).map((s) => [s.id, s.given]);
-  if (JSON.stringify(givens(next)) !== JSON.stringify(givens(before))) next.layoutFor = 'fact-changed';
+  if (JSON.stringify(givens(next)) !== JSON.stringify(givens(before))) staleLayout(next, 'fact-changed');
 }
 
 function setFact(record, who, op, factId, answerId, state) {
@@ -2713,7 +2728,7 @@ export function startNextRound(record, who) {
     delete next.verdictCalls;
     delete next.sliceSignoff;
     // Drawn for the old slice: the screens are laid out again for what it adds.
-    if (next.stage.layout) next.layoutFor = 'next-round';
+    if (next.stage.layout) next.layoutFor = EARLIER_SLICE;
   });
 }
 
