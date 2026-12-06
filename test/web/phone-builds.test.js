@@ -87,3 +87,58 @@ test('only the owner\'s project page asks for phone builds, and the Merge dialog
   const merge = fs.readFileSync(new URL('../../src/web/js/backlog/merge.js', import.meta.url), 'utf8');
   assert.match(merge, /unchecked \? uncheckedBox\('mg-unchecked-dlg'\) : null/);
 });
+
+// Review of PL-154: a build merged or discarded from its card is no longer listed, and its tag does not stay at
+// Ready to merge. The page reads the builds again once a Merge back or a Discard went through.
+test('a Merge back or a Discard from a phone build\'s card has the page read its builds again', { skip }, async (t) => {
+  const builds = [build('20261206000000-1', 'SS-001', { ready: true }), build('20261206000000-2', 'SS-002', { ready: true })];
+  const infos = Object.fromEntries(builds.map((b) => [b.id, { ready: true, why: null, workTree: tree(b.branch), checked: 'Its checks passed: node --test.', unchecked: false, needsPerson: null }]));
+  const dir = tempDir(t);
+  const web = (rel) => JSON.stringify(new URL(`../../src/web/js/${rel}`, import.meta.url).href);
+  const imports = { '/core/': new URL('../../src/core/', import.meta.url).href, '/kits/': new URL('../../kits/', import.meta.url).href };
+  write(dir, {
+    'page.html': `<!doctype html><meta charset="utf-8"><output>Waiting</output><main></main>
+      <script type="importmap">${JSON.stringify({ imports })}</script>
+      <script>
+        const report = (error) => { document.querySelector('output').textContent = JSON.stringify({ error }); };
+        addEventListener('error', (event) => report(event.message));
+        addEventListener('unhandledrejection', (event) => report(String(event.reason?.message ?? event.reason)));
+        window.EventSource = class { constructor() { this.readyState = 0; } addEventListener() {} close() {} };
+      </script>
+      <script type="module">
+        import { api } from ${web('api.js')};
+        import { backlogSection } from ${web('views/project-backlog.js')};
+        const infos = ${JSON.stringify(infos)};
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        api.phoneMergeInfo = async (run) => structuredClone(infos[run]);
+        api.mergePhoneBuild = async (run) => ({ merged: [{ label: 'habits', target: 'main', sha: 'abc1234' }], left: [] });
+        api.phoneDiscardInfo = async () => ({ discard: { parts: [{ label: 'habits', tree: '/trees/habits/X', changes: [], commits: 1, removed: false }], merged: [], rest: ['habits'], why: null } });
+        api.discardPhoneBuild = async () => ({ branch: 'playout/ss-002-20261206000000', parts: [] });
+        const asked = [];
+        document.querySelector('main').append(backlogSection({ repo: 'habits', rows: [] }, { builds: ${JSON.stringify(builds)}, onBuildsChange: () => asked.push('again') }));
+        await wait(50);
+        const press = async (sel) => { document.querySelector(sel).click(); await wait(80); };
+        const confirm = async (label) => { [...document.querySelectorAll('.dlg-scrim:not(.out) .dlg-f button')].find((b) => b.textContent.startsWith(label)).click(); await wait(120); };
+        await press('[data-k="pb-row-20261206000000-1"] [data-k="mg-merge"]');
+        await confirm('Confirm merge');
+        const afterMerge = asked.length;
+        await press('[data-k="pb-row-20261206000000-2"] [data-k="mg-discard"]');
+        await confirm('Discard');
+        document.querySelector('output').textContent = JSON.stringify({ afterMerge, afterDiscard: asked.length });
+      </script>`,
+  });
+  const { stdout } = await promisify(execFile)(browser, [
+    '--headless', '--dump-dom', '--allow-file-access-from-files', '--disable-gpu',
+    '--disable-background-networking', '--no-first-run', '--virtual-time-budget=3000',
+    `--user-data-dir=${path.join(dir, 'browser')}`, pathToFileURL(path.join(dir, 'page.html')).href,
+  ], { timeout: 30_000 });
+  const result = JSON.parse(stdout.match(/<output>([^<]*)<\/output>/)?.[1].replaceAll('&quot;', '"').replaceAll('&amp;', '&').replaceAll('&#39;', "'"));
+  assert.equal(result.error, undefined, result.error);
+  assert.equal(result.afterMerge, 1, 'a merged build is read again, so it is no longer listed');
+  assert.equal(result.afterDiscard, 2, 'and so is a discarded one');
+});
+
+test('the project page reads its phone builds again after a Merge back or a Discard on the Backlog', () => {
+  const page = fs.readFileSync(new URL('../../src/web/js/views/project.js', import.meta.url), 'utf8');
+  assert.match(page, /onBuildsChange: loadPhone/);
+});

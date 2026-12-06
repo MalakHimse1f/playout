@@ -143,9 +143,10 @@ export async function confirmDiscard(ops, tree) {
 
 /**
  * Where the work was built and, once it is ready, the ways to bring it back: Merge back, Copy instructions and Discard.
- * `ready(info)` says why it is ready, `waiting(info)` why not yet; `onReview` is the dialog's Review again.
+ * `ready(info)` says why it is ready, `waiting(info)` why not yet; `onReview` is the dialog's Review again, and
+ * `onDone` is told once a Merge back or a Discard went through.
  */
-function workTreeBlock(ops, { k = 'merge', cls = 'section.bl-rv-s.mg', ready: readyWords, waiting, onReview } = {}) {
+function workTreeBlock(ops, { k = 'merge', cls = 'section.bl-rv-s.mg', ready: readyWords, waiting, onReview, onDone } = {}) {
   const host = h(`${cls}`, { data: { k } });
   const paint = (info = {}) => {
     const { workTree: tree, ready } = info;
@@ -159,12 +160,14 @@ function workTreeBlock(ops, { k = 'merge', cls = 'section.bl-rv-s.mg', ready: re
       if (done.review) return onReview?.();
       toast(`Merged into ${[...new Set(done.merged.map((m) => m.target))].join(' and ')}${done.left?.length ? `. Edits made during the merge are kept in ${done.left.map((l) => l.tree).join(' and ')}` : ''}`);
       load();
+      onDone?.();
     } }, 'Merge back');
     const discard = h('button.btn', { type: 'button', data: { k: 'mg-discard' }, onclick: async () => {
       const done = await confirmDiscard(ops, tree).catch((error) => { toast(error.message); return null; });
       if (!done) return;
       toast(`Discarded ${tree.branch}`);
       load();
+      onDone?.();
     } }, 'Discard');
     // A part removed outside Playout (PL-151): only the discard is offered; the next build replaces it whole.
     if (tree.removed) {
@@ -201,9 +204,11 @@ export function mergeBlock(vs, ctx) {
 /**
  * A build of a backlog item from the phone, on the project's Backlog at the Mac (PL-154): the same Ready to merge,
  * Copy instructions, Merge back and Discard as a feature's Review. Owner only: the server refuses anyone else.
+ * `onDone`: a Merge back or a Discard went through, so the page reads its builds again and this one leaves the list.
  */
-export function phoneBuildBlock(build) {
+export function phoneBuildBlock(build, { onDone } = {}) {
   return workTreeBlock(phoneOps(build.id), {
+    onDone,
     k: `pb-${build.id}`,
     cls: 'div.mg.pj-pb',
     ready: (info) => [h('b', 'Built from the phone. '), info.unchecked ? 'It has no review. ' : `It has no review. ${info.checked ?? ''} `],

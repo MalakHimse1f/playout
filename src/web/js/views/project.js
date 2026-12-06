@@ -183,7 +183,7 @@ export function mount(root, { project: projectId }, { navigate }) {
     const { project, backlogs: all } = getState();
     const shown = project?.id === projectId ? Object.values(all ?? {}).filter((b) => b && !b.missing) : [];
     const own = getState().me?.owner === false ? [] : phone;
-    clear(backlogs, shown.map((b) => backlogSection(b, { named: shown.length > 1, builds: own.filter((x) => x.repo === b.repo) })));
+    clear(backlogs, shown.map((b) => backlogSection(b, { named: shown.length > 1, builds: own.filter((x) => x.repo === b.repo), onBuildsChange: loadPhone })));
   }
 
   return () => cleanups.forEach((fn) => fn());

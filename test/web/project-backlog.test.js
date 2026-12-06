@@ -96,5 +96,5 @@ test('the project page reads its backlogs once it opens, and paints them under t
   assert.match(source, /actions\.openProject\(projectId\)\.then\(\(p\) => p && actions\.loadBacklogs\(\)\);/);
   assert.match(source, /select\(\(s\) => \[s\.project\?\.id, s\.backlogs\], paintBacklogs\)/);
   assert.match(source, /features, backlogs\)\)\)\)/, 'under the features');
-  assert.match(source, /backlogSection\(b, \{ named: shown\.length > 1, builds: own\.filter\(\(x\) => x\.repo === b\.repo\) \}\)/, 'with its builds from the phone (PL-154)');
+  assert.match(source, /backlogSection\(b, \{ named: shown\.length > 1, builds: own\.filter\(\(x\) => x\.repo === b\.repo\), onBuildsChange: loadPhone \}\)/, 'with its builds from the phone (PL-154)');
 });

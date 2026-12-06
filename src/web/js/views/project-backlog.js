@@ -10,9 +10,9 @@ const words = (list) => `${list.map((s) => String(s).replace(/[.\s]+$/, '')).joi
 /**
  * The builds of this backlog's items asked for from the phone (PL-154), for the owner at the Mac: each one that ended
  * and is not merged or discarded gets the feature Review's own Ready to merge, Copy instructions, Merge back and
- * Discard (backlog/merge.js); one still building is only named.
+ * Discard (backlog/merge.js); one still building is only named. `onChange`: one was merged or discarded here.
  */
-export function phoneBuilds(builds) {
+export function phoneBuilds(builds, { onChange } = {}) {
   const shown = builds.filter((b) => !b.merged && !b.discarded);
   if (!shown.length) return null;
   return h('div.pj-pbs', { attrs: { 'aria-label': 'Builds from the phone' }, data: { k: 'phone-builds' } },
@@ -21,11 +21,14 @@ export function phoneBuilds(builds) {
       h('div.pj-pb-h', h('span.lst-n', b.item), h('strong', b.title || b.item),
         h('span.tag', b.state === 'running' ? 'Building' : b.ready ? 'Ready to merge' : b.state === 'done' ? 'Not ready' : b.state === 'failed' ? 'Failed' : 'Stopped'),
         h('span.dimmer', relTime(b.ended ?? b.started))),
-      b.state === 'running' ? h('p.dimmer', 'Building now. Merge back and Discard are offered once it ends.') : phoneBuildBlock(b))));
+      b.state === 'running' ? h('p.dimmer', 'Building now. Merge back and Discard are offered once it ends.') : phoneBuildBlock(b, { onDone: onChange }))));
 }
 
-/** The heading and list of one backlog. `named` adds the folder label, for a project with more than one backlog. */
-export function backlogSection(backlog, { named = false, builds = [] } = {}) {
+/**
+ * The heading and list of one backlog. `named` adds the folder label, for a project with more than one backlog;
+ * `onBuildsChange` reads the phone builds again once one was merged or discarded here.
+ */
+export function backlogSection(backlog, { named = false, builds = [], onBuildsChange } = {}) {
   const rows = backlog.rows ?? [];
   const blocked = rows.filter((r) => r.readOnly).length;
   return h('section.pj-bl', { attrs: { 'aria-label': named ? `Backlog of ${backlog.repo}` : 'Backlog' }, data: { repo: backlog.repo } },
@@ -44,5 +47,5 @@ export function backlogSection(backlog, { named = false, builds = [] } = {}) {
               h('span', r.readOnly ? h('b', 'Conflict. ') : null, words(r.problems), r.readOnly ? ' Playout does not change it until the file is fixed.' : '')) : null),
           h('span.pj-bl-st', h('span.tag', r.status || 'No status'), r.readOnly ? h('span.tag.pj-ro', 'Read only') : null))))
       : h('p.pj-bl-none', 'No rows yet.')),
-    phoneBuilds(builds));
+    phoneBuilds(builds, { onChange: onBuildsChange }));
 }
