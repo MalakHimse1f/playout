@@ -190,3 +190,18 @@ test('PL-157: an outside edit after one of Playout\'s own saves still refuses th
   assert.match(d.error, /changed on disk/);
   assert.equal(fs.readFileSync(p.file, 'utf8'), theirs, 'the outside formatting stays');
 });
+
+test('PL-157: one of Playout\'s own saves changing a setting the draft also changed refuses the draft, and neither is written over', async (t) => {
+  const p = project(t);
+  serveSaves(t, p);
+  const id = `own-same-${Date.now()}`;
+  const { settings: d } = draftsFor({ ...p.start, id });
+  d.set(['name'], 'Mine');
+  const read = { ...p.start, id };
+  await pageApi.writeProjectFile(id, 'playout.json', `${JSON.stringify({ ...read.settings, name: 'Playout\'s' }, null, 2)}\n`, fileBase(read, 'playout.json', 'crew'));
+  draftsFor({ ...p.detail(), id });
+  assert.equal(await d.save(), false, 'refused');
+  assert.match(d.error, /same settings changed/);
+  assert.equal(p.now().name, 'Playout\'s', 'Playout\'s save stays');
+  assert.equal(d.now.name, 'Mine', 'and the draft keeps its edit');
+});
