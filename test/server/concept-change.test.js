@@ -151,6 +151,46 @@ test('PL-211: a change to a concept with a demo changes the screens and spec, th
   assert.equal(app(), APP, 'Undo puts the prototype back exactly');
 });
 
+// Review of PL-211: a big concept is changed in parts. Drawing gives each worker a few screens (PL-208) because a
+// whole concept may not fit one reply; a change is asked for only the screens it touches, and the rest stay as drawn.
+const PLAN = '<!doctype html><html><body><h1 data-el="plan-title">Plan</h1><p data-el="plan-total">$90</p></body></html>';
+const PLAN_SPEC = '\n## Plan\n\n### plan-title\nThe heading.\n\n### plan-total\nWhat is planned.\n';
+function twoScreens(root) {
+  const c = path.join(root, '1');
+  const concept = JSON.parse(fs.readFileSync(path.join(c, 'concept.json'), 'utf8'));
+  concept.screens.push({ id: 'plan', title: 'Plan', file: 'screens/plan.html' });
+  fs.writeFileSync(path.join(c, 'concept.json'), JSON.stringify(concept));
+  fs.writeFileSync(path.join(c, 'screens', 'plan.html'), PLAN);
+  fs.appendFileSync(path.join(c, 'spec.md'), PLAN_SPEC);
+}
+
+test('review of PL-211: a change is asked for only the screens it touches; the others stay as drawn and the demo is rebuilt from all of them', async (t) => {
+  const onlyLedger = { screens: weekly.screens, spec: `${weekly.spec}${PLAN_SPEC}` }; // the plan screen is not returned
+  const { ctx, dir, id, root, agent } = await threeConcepts(t, { draw: onlyLedger, app: { ...WIRING, taps: [...WIRING.taps, { screen: 'ledger', el: 'title', go: 'plan' }] } });
+  twoScreens(root);
+  fs.mkdirSync(path.join(root, '1', 'app'));
+  fs.writeFileSync(path.join(root, '1', 'app', 'index.html'), APP);
+  const result = await changeConcept(ctx, { ...planChange(dir, id, '1', 'add a weekly view', null), change: 'add a weekly view' });
+  assert.equal(result.ok, true, result.error);
+  assert.equal(agent.calls.filter((c) => c.stage === 'draw').length, 1, 'one reply with the touched screen was enough');
+  assert.match(agent.calls[0].system, /Return only the screens the change touches/);
+  assert.equal(fs.readFileSync(path.join(root, '1', 'screens', 'plan.html'), 'utf8'), PLAN, 'the screen it did not touch stays as drawn');
+  assert.match(fs.readFileSync(path.join(root, '1', 'screens', 'ledger.html'), 'utf8'), /week-toggle/);
+  assert.match(agent.calls[1].prompt, /## screen plan: Plan\n<!doctype html>.*plan-total/, 'the demo is wired from every screen, changed or not');
+});
+
+test('review of PL-211: a change whose spec drops a screen it did not return is sent back', async (t) => {
+  const dropped = { screens: weekly.screens, spec: weekly.spec }; // no "## Plan" any more
+  const { ctx, dir, id, root, files, agent } = await threeConcepts(t, { draw: dropped });
+  twoScreens(root);
+  const before = files(1);
+  const result = await changeConcept(ctx, { ...planChange(dir, id, '1', 'add a weekly view', null), change: 'add a weekly view' });
+  assert.equal(result.ok, false);
+  assert.match(result.error, /## Plan/);
+  assert.ok(agent.calls.length > 1, 'the check went back to the agent');
+  assert.deepEqual(files(1), before);
+});
+
 test('PL-211: taps that miss the changed screens are sent back, and a demo that cannot be rebuilt leaves the screens, spec and demo as they were', async (t) => {
   const stale = { start: 'ledger', taps: [{ screen: 'ledger', el: 'weekly-view' }] }; // no such element on the changed screen
   const { ctx, dir, id, root, files, agent } = await threeConcepts(t, { draw: weekly, app: stale });

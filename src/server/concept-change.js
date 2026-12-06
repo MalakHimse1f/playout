@@ -157,9 +157,12 @@ export async function changeConcept(ctx, { n, change, els }) {
   const route = routeFor(ctx, 'visual');
   emit(ctx, 'stage-start', 'change', `${route.provider} ${route.model ?? ''} ${route.effort ?? ''}`.trim());
   ctx.onEvent?.({ type: 'status', stage: 'change', text: `Reworking ${concept.name}${app ? ' and its prototype' : ''}${els.length ? `: ${els.join(', ')}` : ''}` });
+  // Review of PL-211: the reply holds only the screens the change touches (a big concept may not fit one reply, which
+  // is why drawing splits it, PL-208); the rest stay as drawn. Every check is made on the concept as it would be.
+  const merged = (value) => screens.map((s) => ({ ...s, html: value.screens.find((v) => v.id === s.id)?.html ?? s.html }));
   const ask = await askForShape(ctx, {
     label: `change ${n}`, route, system: `${steering()}\n\n${guide('stages/draw.md')}`, shape,
-    check: (value) => drawProblems(value, screens),
+    check: (value) => drawProblems({ ...value, screens: merged(value) }, screens),
     prompt: [
       block('Brief', ctx.record.brief.text),
       block('Concept', { name: concept.name, pitch: concept.pitch, wedge: concept.wedge, direction: concept.direction, screens: screens.map(({ id, title }) => ({ id, title })) }),
@@ -177,7 +180,7 @@ export async function changeConcept(ctx, { n, change, els }) {
   if (ask.ok && app && !ctx.signal?.aborted) {
     // PL-211: the demo is rebuilt from the changed screens (in the concept's order) as Make a demo builds it; the agent
     // replies with the taps only, never the page.
-    const changed = screens.map((s) => ({ ...s, html: ask.value.screens.find((v) => v.id === s.id)?.html ?? s.html }));
+    const changed = merged(ask.value);
     ctx.onEvent?.({ type: 'status', stage: 'change', text: `Rebuilding the demo of ${concept.name} from the changed screens` });
     const wiring = await askDemo(ctx, { label: `change ${n} demo`, route, core, concept, screens: changed, spec: ask.value.spec });
     asks.push(wiring);
