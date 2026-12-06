@@ -35,6 +35,21 @@ const KINDS = {
   demo: { from: NEXT, aside: `${NEXT}/old` },
 };
 
+/**
+ * What the owner calls each kind of swap, for the start-up line and the refusals (PL-407); the kind is the marker's.
+ * A swap of no kind Playout writes, or whose marker is not there to say, is named as any of them.
+ */
+const STEPS = { change: 'change', undo: 'Undo', demo: 'Make a demo' };
+export const stepName = (kind) => (Object.hasOwn(STEPS, kind) ? STEPS[kind] : 'change, Undo or Make a demo');
+
+/** The kind of swap a marker names, or null when it names none Playout writes or cannot be read. */
+function markerKind(at) {
+  try {
+    const kind = readJson(at(`${NEXT}/${MARKER}`), null)?.kind;
+    return Object.hasOwn(KINDS, kind) ? kind : null;
+  } catch { return null; }
+}
+
 /** The renames a swap makes, in order: for each part, the one there goes aside, then the one in `from` comes in. */
 function planSwap(at, kind, parts) {
   const { from, aside } = KINDS[kind];
@@ -109,20 +124,25 @@ export function swap(at, kind, parts) {
 /**
  * Puts back together a concept whose swap was interrupted (PL-209), from the marker it wrote: when every rename was
  * made, the swap is finished (the new revision stays); otherwise the renames made are moved back (the revision before
- * stays). A .next/ with no marker never reached its first rename and is removed. Returns 'finished', 'rolled back',
- * 'cleared', or null when there was nothing to do. Throws a StoreError, touching nothing, when the marker is not one a
- * swap writes.
+ * stays). A .next/ with no marker never reached its first rename and is removed. Returns { outcome, step }: outcome
+ * 'finished', 'rolled back' or 'cleared', and step the marker's kind (change, undo or demo; null when no marker says,
+ * PL-407); or null when there was nothing to do. Throws a StoreError, touching nothing and carrying the same `step`,
+ * when the marker is not one a swap writes.
  */
 export function settleSwap(at) {
   if (!has(at(NEXT))) return null;
-  if (!has(at(`${NEXT}/${MARKER}`))) { fs.rmSync(at(NEXT), RF); return 'cleared'; }
+  if (!has(at(`${NEXT}/${MARKER}`))) { fs.rmSync(at(NEXT), RF); return { outcome: 'cleared', step: null }; }
   const marker = readMarker(at);
-  if (!marker) throw new StoreError(409, `An interrupted change left ${NEXT}/${MARKER} in a form Playout does not write, so it was left as it is.`);
+  if (!marker) {
+    const step = markerKind(at);
+    throw Object.assign(new StoreError(409, `An interrupted ${stepName(step)} left ${NEXT}/${MARKER} in a form Playout does not write, so it was left as it is.`), { step });
+  }
+  const step = marker.kind;
   const stopped = marker.moves.findIndex((m) => !made(at, m));
-  if (marker.state === 'swapped' || stopped < 0) { finish(at, marker.kind); return 'finished'; }
+  if (marker.state === 'swapped' || stopped < 0) { finish(at, step); return { outcome: 'finished', step }; }
   moveBack(at, marker.moves, stopped);
   fs.rmSync(at(NEXT), RF);
-  return 'rolled back';
+  return { outcome: 'rolled back', step };
 }
 
 /**
