@@ -473,29 +473,51 @@ function access(ctx, stage) {
   return { tools: 'none' };
 }
 
-/** Runs one record stage and applies its output. Returns the stored RunEntry; `ok: false` leaves the stage as it was. */
+const CITED_CAP = 1_000_000; // bytes of a cited file read at most
+
+const inside = (base, full) => full !== base && full.startsWith(base.endsWith(path.sep) ? base : base + path.sep);
+
+/** The first `CITED_CAP` bytes of a file, never the whole of a bigger one. */
+function readHead(full) {
+  const fd = fs.openSync(full, 'r');
+  try {
+    const buffer = Buffer.alloc(Math.min(CITED_CAP, fs.fstatSync(fd).size));
+    const n = fs.readSync(fd, buffer, 0, buffer.length, 0);
+    return buffer.subarray(0, n).toString('utf8');
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 /**
  * Reads a file a stage cited, relative to the project's code folders, then the project folder and its `.playout`
- * folder (PL-219). Null when no such file is inside them. Only reads: a cited path never leaves those folders.
+ * folder (PL-219). Null when no such file is inside them. Only reads: a cited path never leaves those folders, not
+ * through `..`, a drive or an absolute path, nor through a link or junction (its real path has to be inside too).
+ * At most the first `CITED_CAP` bytes are read.
  */
 export function citedReader(ctx) {
   let folders = [];
   try { folders = (workspace(ctx.project, { sources: false })?.folders ?? []).map((f) => f.dir); } catch { /* no code folders */ }
   const bases = [...folders, ctx.projectDir, ctx.projectDir && path.join(ctx.projectDir, '.playout')]
     .filter(Boolean).map((dir) => path.resolve(dir));
+  const real = (p) => { try { return fs.realpathSync.native(p); } catch { return null; } };
   return (file) => {
-    if (!file || path.isAbsolute(file)) return null;
+    if (typeof file !== 'string' || !file || path.isAbsolute(file) || /^[a-z]:/i.test(file) || file.includes('\0')) return null;
     for (const base of bases) {
       const full = path.resolve(base, file);
-      if (full !== base && !full.startsWith(base + path.sep)) continue;
+      if (!inside(base, full)) continue;
+      const realBase = real(base);
+      const realFull = real(full);
+      if (!realBase || !realFull || !inside(realBase, realFull)) continue;
       try {
-        if (fs.statSync(full).isFile()) return fs.readFileSync(full, 'utf8').slice(0, 1_000_000);
+        if (fs.statSync(realFull).isFile()) return readHead(realFull);
       } catch { /* not in this folder */ }
     }
     return null;
   };
 }
 
+/** Runs one record stage and applies its output. Returns the stored RunEntry; `ok: false` leaves the stage as it was. */
 export async function runStage(ctx, stageName) {
   if (!RECORD_STAGES.includes(stageName)) throw new Error(`unknown stage "${stageName}": use one of ${RECORD_STAGES.join(', ')}`);
   const started = Date.now();

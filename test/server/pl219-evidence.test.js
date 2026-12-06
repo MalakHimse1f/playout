@@ -35,3 +35,43 @@ test('a cited PROJECT.md that does not mention the Streak screen turns the claim
     fs.rmSync(path.join(os.tmpdir(), `${path.basename(dir)}-outside.md`), { force: true });
   }
 });
+
+test('a cited path that leaves the project through a junction or link is not read', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pl219-'));
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'pl219-outside-'));
+  const links = [path.join(dir, 'link'), path.join(dir, 'secret.md')];
+  try {
+    fs.writeFileSync(path.join(outside, 'secret.md'), 'The Streak screen.');
+    fs.symlinkSync(outside, links[0], 'junction');
+    let fileLink = true;
+    try { fs.symlinkSync(path.join(outside, 'secret.md'), links[1], 'file'); } catch { fileLink = false; }
+    const read = citedReader({ project: {}, projectDir: dir });
+    assert.equal(read('link/secret.md'), null, 'a junction out of the project is not followed');
+    if (fileLink) assert.equal(read('secret.md'), null, 'a file link out of the project is not followed');
+    else t.diagnostic('file links need a privilege here: only the junction was checked');
+  } finally {
+    // The links go first, so removing the folder never reaches through one.
+    for (const link of links) { try { fs.unlinkSync(link); } catch { /* not made */ } }
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+test('a cited file is read only up to the cap, never whole', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pl219-'));
+  const big = path.join(dir, 'Big.md');
+  const whole = fs.readFileSync;
+  try {
+    fs.writeFileSync(big, `The Streak screen.\n${'x'.repeat(3_000_000)}`);
+    fs.readFileSync = (file, ...rest) => {
+      if (typeof file === 'string' && path.resolve(file) === path.resolve(big)) throw new Error('read the whole file');
+      return whole(file, ...rest);
+    };
+    const text = citedReader({ project: {}, projectDir: dir })('Big.md');
+    assert.ok(typeof text === 'string' && text.startsWith('The Streak screen.'), 'the head of the file is read');
+    assert.ok(text.length <= 1_000_000);
+  } finally {
+    fs.readFileSync = whole;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

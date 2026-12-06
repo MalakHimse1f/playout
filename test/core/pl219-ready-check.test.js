@@ -128,3 +128,21 @@ test('backlog status follows acceptance: a passed ready check with acceptance un
   assert.equal(status, 'acceptance not set');
   assert.equal(renderBacklog(r, project()).slice.status, 'ready to hand off');
 });
+
+test('the screen-word guess honours the negations it names, and a screen reader is not a screen', () => {
+  for (const brief of ['Recount overnight, without a new page.', 'No screens or pages change.', 'Without any new screen.', 'Works with screen readers and needs no screen.']) {
+    assert.equal(R.briefAsksForScreen(brief), false, brief);
+  }
+  for (const brief of ['A streak screen.', 'No sync; show it on a new page.', 'Add a settings tab.', 'The form asks for a name.']) {
+    assert.equal(R.briefAsksForScreen(brief), true, brief);
+  }
+});
+
+test('a slice handed off before the change is not pulled back by the screen guess', () => {
+  const r = systemOnly('# Habit streak\n\nA streak screen that shows how many days in a row a habit was kept.');
+  delete r.stage.layout;
+  r.handoff = { by: 'Lane', at: '2026-11-01T08:00:00Z', version: R.specVersion(r), accepted: null };
+  const l = line(r, 'layout');
+  assert.equal(l.pass, true);
+  assert.equal(l.detail, 'No screen in this slice');
+});

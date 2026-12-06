@@ -1487,8 +1487,10 @@ export function readyCheck(record, project = {}, opts = {}) {
   return coreLines;
 }
 
-const SCREEN_WORD = /\b(screens?|pages?|views?|tabs?|dialogs?|forms?|ui)\b/gi;
-const NEGATED = /\b(no|not|without|never|zero)\b(\s+(a|an|any|new|extra|visible))?\s*$/i;
+// A screen reader is not a screen. The negation reaches over a few qualifiers and a list of screen words: "without a
+// new page", "no screens or pages".
+const SCREEN_WORD = /\b(screens?|pages?|views?|tabs?|dialogs?|forms?|ui)\b(?!\s+readers?\b)/gi;
+const NEGATED = /\b(no|not|without|never|zero)\b(\s+(a|an|any|new|extra|visible|single|separate|additional|other|more|or|and|nor|screens?|pages?|views?|tabs?|dialogs?|forms?|ui),?)*\s*$/i;
 
 /**
  * Whether a brief asks for a screen (PL-219): it names a screen word (screen, page, view, tab, dialog, form, UI) that
@@ -1508,6 +1510,8 @@ export function briefAsksForScreen(text) {
  */
 export function screenWork(record, decided = scenarios(record, 1)) {
   if (conceptOf(record) || decided.some((s) => s.kind !== 'system')) return true;
+  // A slice already handed off keeps the rule it was handed off under: this change never pulls one back.
+  if (record.handoff) return false;
   if (briefAsksForScreen(record.brief?.text)) return true;
   return (record.stage.layout?.screens ?? []).some((screen) => (screen.states ?? []).some((pose) => pose.screen || pose.same_as));
 }
