@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { priceOwnFirst, runPipeline } from '../../src/server/pipeline.js';
-import { eligibleFactAnswer, groundCurrent } from '../../src/core/record.js';
+import { eligibleFactAnswer, groundCurrent, setSlice } from '../../src/core/record.js';
+import { update } from '../../src/server/stage.js';
 import { outputs } from '../server/helpers.js';
 import { call, finished, world } from './helpers.test.js';
 
@@ -59,6 +60,24 @@ test('Single decisions run waits for facts', async (t) => {
   const ran = await finished(server, (await post(server, `${base}/run`, { stage: 'decisions' })).json.job.id);
   assert.equal(ran.state, 'done', ran.error);
   assert.deepEqual(agent.calls.slice(before).map((c) => c.stage), ['ground', 'decisions']);
+});
+
+// The app lets Layout run once slice 1 is decided (requireChoices): a decision moved to the next slice, still open,
+// does not keep it waiting, on its own or in a range.
+test('a Layout run does not wait for an open decision moved to the next slice', async (t) => {
+  const { server, base, agent, open: openCtx } = await world(t);
+  const ctx = openCtx();
+  assert.equal((await runPipeline(ctx, { to: 'decisions', auto: true })).ok, true);
+  update(ctx, (record) => { const { history, ...choices } = record.choices; return { ...record, choices }; });
+  update(ctx, (record) => setSlice(record, 'history', 2, { by: 'Lane', seat: 'product', at: '2026-12-06T00:00:00Z' }));
+  assert.equal(openCtx().record.choices.history, undefined, 'the decision in the next slice is open');
+  const before = agent.calls.length;
+  const job = await finished(server, (await post(server, `${base}/run`, { stage: 'layout' })).json.job.id);
+  assert.equal(job.state, 'done', job.error);
+  assert.equal(job.result.waiting ?? null, null);
+  assert.deepEqual(agent.calls.slice(before).map((c) => c.stage), ['layout']);
+  const range = await runPipeline(openCtx(), { from: 'layout', to: 'layout' });
+  assert.equal(range.waiting, null);
 });
 
 test('a stage on its own and a range of it wait for the same people, and neither pays for anything', async (t) => {

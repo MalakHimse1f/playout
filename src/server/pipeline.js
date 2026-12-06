@@ -169,7 +169,8 @@ function waitingFor(ctx, core, stage, auto) {
   if (auto && !(stage === 'layout' && !core.conceptDecisionsCurrent(record))) return null;
   if (stage === 'decisions' && record.stage.facts?.facts.some((f) => !core.isFactReadyToContinue(record.facts[f.id]))) return 'the facts need a confirmed answer';
   if (stage === 'layout' && !core.conceptDecisionsCurrent(record)) return 'redraw decisions for the current concept settings';
-  if ((stage === 'layout' || stage === 'plan') && record.stage.decisions && undecided(core, record).length) return 'decisions are still open';
+  // Slice 1 only, as the app asks before it lets Layout or the plan run: a decision moved to the next slice waits there.
+  if ((stage === 'layout' || stage === 'plan') && record.stage.decisions && core.slicePath(record, 1).some((d) => !record.choices[d.id])) return 'decisions are still open';
   return null;
 }
 
