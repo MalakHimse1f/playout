@@ -161,3 +161,19 @@ test('an order file for an outside agent lists the accepted direction’s tokens
   assert.match(order, /Shadow card: x 0, y 4, blur 12/);
   assert.doesNotMatch(renderOrder(record, project, 'history', { forAgent: true }), /Visual direction/);
 });
+
+test('PL-147: a font family is validated and kept as a list in the sample', () => {
+  const ctx = { record: early(), project };
+  const listed = structuredClone(visual);
+  listed.options[0].tokens.type[1].font[0].family = '"Inter", sans-serif';
+  assert.deepEqual(checkStage('visual', listed, ctx), [], 'a CSS list with a fallback is a usable family');
+  const body = sampleHTML(listed.options[0], 'iphone', 'portrait');
+  assert.ok(body.includes("'Inter',sans-serif;"), 'the sample draws the list, not one squashed name');
+  assert.doesNotMatch(body, /'Inter sans-serif'/);
+  const bad = structuredClone(visual);
+  bad.options[0].tokens.type[0].font[0].family = 'Inter; color: red';
+  bad.options[1].tokens.type[1].font[0].family = 'Inter,, sans-serif';
+  const problems = checkStage('visual', bad, ctx).map((p) => `${p.path}: ${p.msg}`);
+  assert.ok(problems.some((p) => /^options\[0\]\.tokens\.type\[0\]\.font\[0\]\.family: "Inter; color: red": use only letters/.test(p)), problems.join('\n'));
+  assert.ok(problems.some((p) => /^options\[1\]\.tokens\.type\[1\]\.font\[0\]\.family: has an empty name between commas/.test(p)), problems.join('\n'));
+});

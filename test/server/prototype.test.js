@@ -4,6 +4,7 @@ import test from 'node:test';
 
 import * as R from '../../src/core/record.js';
 import { ON_INK, ON_INK_MARKS, renderPrototype } from '../../src/server/prototype.js';
+import { sampleHTML, tokenValue } from '../../src/web/js/visual/sample.js';
 
 const load = (name) => JSON.parse(readFileSync(new URL(`../core/fixtures/${name}.json`, import.meta.url)));
 const at = '2026-12-05T09:00:00Z';
@@ -18,7 +19,7 @@ const look = (html) => html.match(/<style>[\s\S]*\n(:root\{--prototype-accent[\s
 
 test('without an accepted direction the prototype keeps the layout agent\'s colors, byte for byte', () => {
   const plain = renderPrototype(concept(), project);
-  assert.equal(look(plain), ':root{--prototype-accent:#355e55;--prototype-text:#fff;--prototype-surface:#e8f3ef}');
+  assert.equal(look(plain), ':root{--prototype-accent:#355e55;--prototype-text:#ffffff;--prototype-surface:#e8f3ef}');
   const proposed = R.setVisual(concept(), load('visual-directions'), { by: 'agent', seat: 'agent', at }).record;
   assert.equal(renderPrototype(proposed, project), plain, 'directions proposed but none accepted change nothing');
 });
@@ -56,4 +57,39 @@ test('a dark direction leaves no white text or mark on an ink fill', () => {
   assert.ok(css.includes(`${ON_INK.map((x) => `.wf ${x}`).join(',')}{color:#111214}`));
   assert.ok(css.includes(`${ON_INK_MARKS.map((x) => `.wf ${x}`).join(',')}{background:#111214}`));
   assert.doesNotMatch(css, /#fff\b/);
+});
+
+test('PL-147: mid-tone accent: the Visual sample and the prototype show the same readable text on the accent and on the status bar', () => {
+  let record = R.setVisual(concept(), load('visual-directions'), { by: 'agent', seat: 'agent', at }).record;
+  record = R.reviewVisual(record, 'night', 'accepted', { by: 'Lane', seat: 'product', at }).record;
+  const night = R.approvedVisual(record);
+  assert.equal(tokenValue(night.tokens.color, 'accent'), '#ff5a36');
+  const sample = sampleHTML(night, 'iphone', 'portrait');
+  const css = look(renderPrototype(record, project));
+  const onAccentSample = sample.match(/background:#ff5a36;color:(#[\da-f]{6})/)[1];
+  const onAccentPrototype = css.match(/--prototype-text:(#[\da-f]{6})/)[1];
+  assert.equal(onAccentSample, onAccentPrototype, 'the same text color on the accent');
+  assert.equal(onAccentSample, '#000000', 'black measures 6.8:1 on #ff5a36, white 3.1:1');
+  // The status bar on the dark background: light in both.
+  assert.match(sample, /--dv-status:#ffffff/);
+  assert.match(css, /\.dv\{--dv-status:#ffffff\}/);
+  const kit = readFileSync(new URL('../../kits/devices/devices.css', import.meta.url), 'utf8');
+  for (const part of ['.dv-at>b{', '.dv-batt{', '.dv-hi{']) {
+    const rule = kit.slice(kit.indexOf(part), kit.indexOf('}', kit.indexOf(part)));
+    assert.match(rule, /var\(--dv-status,#000\)/, `${part} draws in the status color`);
+  }
+  // A light direction keeps a dark status bar.
+  record = R.reviewVisual(record, 'paper', 'accepted', { by: 'Lane', seat: 'product', at }).record;
+  assert.match(look(renderPrototype(record, project)), /\.dv\{--dv-status:#000000\}/);
+  assert.match(sampleHTML(R.approvedVisual(record), 'iphone', 'portrait'), /--dv-status:#000000/);
+});
+
+test('PL-147: a font family given as a CSS list stays a usable list in the prototype', () => {
+  const visual = load('visual-directions');
+  visual.options[1].tokens.type.find((t) => t.role === 'body').font[0].family = '"Inter", sans-serif';
+  let record = R.setVisual(concept(), visual, { by: 'agent', seat: 'agent', at }).record;
+  record = R.reviewVisual(record, 'night', 'accepted', { by: 'Lane', seat: 'product', at }).record;
+  const css = look(renderPrototype(record, project));
+  assert.match(css, /\[data-dv-target="iphone"\] :is\(\.wf,\.lbc\)\{--wf-sans:'Inter',sans-serif\}/);
+  assert.doesNotMatch(css, /'Inter sans-serif'/);
 });
