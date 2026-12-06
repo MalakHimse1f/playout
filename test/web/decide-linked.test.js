@@ -185,11 +185,9 @@ test('a decision card offers a link to an Open backlog question of the feature\'
   assert.match(note, /no option here/, 'letters the link cannot map are said before an answer');
   const linkable = /const linkable = \(\) => \{([\s\S]*?)\n    \};/.exec(decide)?.[1] ?? '';
   assert.match(linkable, /item\.repo === t\.repo && item\.id === t\.item && d\.outcome === 'open' && d\.authority === 'backlog' && !d\.conflict && !d\.links\?\.length/);
-  assert.match(decide, /await actions\.linkDecision\(d\.id, picked\); linked\.refresh\(\); return true;/, 'a refusal stays in the chooser');
-  const chooser = /async function linkTo\(d\) \{([\s\S]*?)\n    \}/.exec(decide)?.[1] ?? '';
-  assert.doesNotMatch(chooser, /clear\(pick/, 'a pick marks the buttons in place, so focus stays');
-  assert.match(chooser, /b\.setAttribute\('aria-checked', String\(on\)\)/);
-  assert.match(chooser, /ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1/);
+  assert.match(decide, /await actions\.linkDecision\(d\.id, pick\.picked\(\)\); linked\.refresh\(\); return true;/, 'a refusal stays in the chooser');
+  // The chooser's focus and arrow keys are checked in a browser (link-chooser.test.js, PL-172).
+  assert.match(decide, /const pick = linkChooser\(d, linkable\(\)\);/);
   assert.match(decide, /await actions\.linkDecision\(d\.id, null\);/);
   assert.match(read('state.js'), /api\.linkDecision\(p, f, decisionId, \{ base: state\.feature\?\.revision, decision: file \}\)/, 'from the revision on screen');
   assert.match(read('api.js'), /linkDecision: \(p, f, d, body\) => put\(`\$\{F\(p, f\)\}\/decisions\/\$\{enc\(d\)\}\/link`, body\)/);

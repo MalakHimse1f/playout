@@ -11,15 +11,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import {
-  BacklogRefused, answerDecision, decisionAuthority, decisionNumber, declarationsOf, hasConflictMarkers, inlineQuestions, isLightItem, itemSections, itemSummary, letterMap, missingForm, openDecisions, parseBacklog, parseDecision, patchStatus, statusRole,
+  BacklogRefused, answerDecision, decisionAuthority, decisionNumber, declarationsOf, hasConflictMarkers, inlineQuestions, isLightItem, itemSections, itemSummary, letterMap, markView, missingForm, openDecisions, parseBacklog, parseDecision, patchStatus, statusRole,
 } from '../core/backlog.js';
 import { PROJECT_GITATTRIBUTES, PROJECT_GITIGNORE, classifyProjectFile, projectGitignoreState } from '../core/project-files.js';
 import { registerCliCommand, unregisterCliCommand } from './cli.js';
 import { registerHttpPackage, unregisterHttpPackage, STALE_MESSAGE } from './http.js';
-import { StoreError, backlogFolder, linkableOptions, listFeatures, ownRevision, projectDecisionLinks, readProject, readRecord, readText, recordRevision, saveRecord, viewProblem, withProjectLock, writeFileAtomic } from './store.js';
+import { StoreError, backlogFolder, linkableOptions, listFeatures, ownRevision, projectDecisionLinks, readProject, readRecord, readText, recordRevision, releaseView, saveRecord, viewProblem, withProjectLock, writeFileAtomic } from './store.js';
 
 export { backlogFolder };
-import { Refused, linkedItems, recordFingerprint, requireLinkable } from '../core/record.js';
+import { Refused, backlogLinkProblem, featureDecisions, linkedItems, recordFingerprint, requireLinkable } from '../core/record.js';
 import { labelOf, storedFolders, withFolders } from '../core/folders.js';
 import { commitSettings, prepareSettingsWrite } from './settings-log.js';
 
@@ -428,11 +428,15 @@ function linkLocked(project, featureId, link, who, base) {
 }
 
 /**
- * Links one drafted feature decision to an Open D-NN file of the feature's linked item (`file`, "D-NN"), or unlinks
- * it (null), by hand (PL-109). The link's authority is "backlog": the question was born in the item (section 8). Its
- * letters are mapped by option name (letterMap); a letter that maps no option is left out and shows as the "maps no
- * option" conflict if the file is answered with it. Refused: a file that is not Open, is linked already or is
- * Playout's view, and a decision chosen in Playout already, since both copies would then be written.
+ * Links one feature decision, drafted or added later (a capability from Ask, PL-172), to an Open D-NN file of the
+ * feature's linked item (`file`, "D-NN"), or unlinks it (null), by hand (PL-109). Its letters are mapped by option
+ * name (letterMap). A decision not chosen yet links with authority "backlog": the question was born in the item
+ * (section 8), and a letter that maps no option is left out and shows as the "maps no option" conflict if the file
+ * is answered with it. A decision chosen in Playout already (a capability arrives chosen) links with authority
+ * "record": Playout keeps its answer, and the file becomes its read-only view, marked `Authority: record`, its own
+ * letters that map no option kept as null so none is ever given to another option (viewLetters). Unlinking such a
+ * decision gives the file back to its item (releaseView). Refused: a file that is not Open, is linked already or is
+ * Playout's view.
  */
 export function linkDecision(projectDir, featureId, decisionId, file, who, { base } = {}) {
   const project = readProject(projectDir);
@@ -441,24 +445,39 @@ export function linkDecision(projectDir, featureId, decisionId, file, who, { bas
   return withProjectLock(project.dir, () => {
     const record = readRecord(project.dir, featureId);
     if (base !== recordRevision(record)) fail(409, STALE_MESSAGE, { reason: 'stale', draft: { decision: file }, current: { record, revision: recordRevision(record) } });
-    const decisions = record.stage?.decisions?.decisions ?? [];
-    const d = decisions.find((x) => x.id === decisionId) ?? fail(404, `This feature has no drafted decision "${decisionId}".`);
+    const d = featureDecisions(record).find((x) => x.id === decisionId) ?? fail(404, `This feature has no decision "${decisionId}".`);
     try { requireLinkable(record, decisionId, who); } catch (error) { if (error instanceof Refused) fail(409, error.message); throw error; }
     let link = null;
+    const put = []; // files changed before the record: put back as they were if it is not saved
     if (file !== null) {
       const target = record.link ?? fail(409, 'Link the feature to a backlog item first: a decision links to a question of that item.');
       if (d.link?.repo === target.repo && d.link.item === target.item && d.link.decision === file) return record;
-      const f = readLinkedDecisions(project.dir, backlogFolder(project, target.repo), target.item).find((x) => x.id === file);
+      const folder = backlogFolder(project, target.repo);
+      const f = readLinkedDecisions(project.dir, folder, target.item).find((x) => x.id === file);
       if (!f) fail(404, `${target.item} has no decision ${file}.`);
       if (f.outcome !== 'open' || f.problems?.length) fail(409, `${target.item} ${file} is not an Open question Playout can read, so it is not linked.`);
       if (f.links.length || f.authority === 'record') fail(409, `${target.item} ${file} is linked already${f.links[0] ? `, from “${f.links[0].title}” in ${f.links[0].feature}` : ''}. A question links to one decision.`);
-      if (record.choices?.[d.id] && !record.choices[d.id].from) fail(409, `“${d.title}” is chosen in Playout already. Linking it would keep two answers; clear the choice first.`);
-      link = { repo: target.repo, item: target.item, decision: file, authority: 'backlog', options: letterMap(f.options, linkableOptions(record, d)) };
+      const options = letterMap(f.options, linkableOptions(record, d));
+      if (record.choices?.[d.id] && !record.choices[d.id].from) {
+        link = { repo: target.repo, item: target.item, decision: file, authority: 'record', options: Object.fromEntries(f.options.map((o) => [o.letter, options[o.letter] ?? null])) };
+        const where = decisionFile(folder, target.item, file);
+        writeFileAtomic(where, markView(f.text, true));
+        put.push({ file: where, text: f.text });
+      } else link = { repo: target.repo, item: target.item, decision: file, authority: 'backlog', options };
     }
     if (!link && !d.link) return record;
+    if (!link && d.link.authority === 'record' && !backlogLinkProblem(d.link)) {
+      try {
+        const given = releaseView(project.dir, d.link, featureId, decisionId);
+        if (given) put.push(given);
+      } catch (error) {
+        // A folder this project has no label for: the link goes, and nothing is written. A file that cannot be written refuses the unlink.
+        if (!(error instanceof StoreError && error.status === 404)) throw error;
+      }
+    }
     const at = new Date().toISOString();
     const next = structuredClone(record);
-    const nd = next.stage.decisions.decisions.find((x) => x.id === decisionId);
+    const nd = featureDecisions(next).find((x) => x.id === decisionId);
     // An unlink is kept as the person's: a later draft never links that pair again (linkDrafted). Linking it again clears it.
     const pair = link ?? d.link;
     const same = (u) => u?.decision === decisionId && u.repo === pair.repo && u.item === pair.item && u.file === pair.decision;
@@ -471,7 +490,12 @@ export function linkDecision(projectDir, featureId, decisionId, file, who, { bas
     if (unlinked.length) next.unlinked = unlinked;
     else delete next.unlinked;
     next.updated = at;
-    return saveRecord(project.dir, next, { at, by: who.by, seat: who.seat, op: 'link-decision', args: { decision: decisionId, link } }, { base: recordRevision(record) });
+    try {
+      return saveRecord(project.dir, next, { at, by: who.by, seat: who.seat, op: 'link-decision', args: { decision: decisionId, link } }, { base: recordRevision(record) });
+    } catch (error) {
+      for (const p of put) writeFileAtomic(p.file, p.text);
+      throw error;
+    }
   });
 }
 

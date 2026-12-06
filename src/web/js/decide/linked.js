@@ -3,7 +3,7 @@
 // through the same Mac API as the phone, from the revision it was read at. Playout keeps no copy of it.
 // The server says who answers each file (`authority`, `writable`, `conflict`); this file only draws and sends.
 
-import { linkedItems } from '/core/record.js';
+import { featureDecisions, linkedItems } from '/core/record.js';
 import { api } from '../api.js';
 import { keepPlace, whenCalm } from '../live.js';
 import { h, relTime } from '../ui.js';
@@ -29,8 +29,8 @@ export const viewNote = (itemId, d) => (d?.view?.why
  * What a read of the linked items depends on: the items, and each answer the feature writes into a view (authority
  * "record"), since a new answer can leave its file Open and the read says why.
  */
-const readKey = (record) => JSON.stringify([linkedItems(record), (record?.stage?.decisions?.decisions ?? [])
-  .filter((d) => d?.link?.authority === 'record').map((d) => [d.id, record.choices?.[d.id] ?? null, record.own?.[d.id]?.text ?? null])]);
+const readKey = (record) => JSON.stringify([linkedItems(record), featureDecisions(record)
+  .filter((d) => d.link?.authority === 'record').map((d) => [d.id, record.choices?.[d.id] ?? null, record.own?.[d.id]?.text ?? null])]);
 
 /**
  * createLinked({ projectId(), record(), paint(), openDecision(id), deps? }) → { refresh, list, get, itemOf, outline, card, inspector }

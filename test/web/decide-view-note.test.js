@@ -85,7 +85,8 @@ test('Decide says a linked question file stays Open and why, and reads it again 
 test('after the answer, the view that finishes Decide says which question file stays Open, with the decision\'s own alert', () => {
   const decide = fs.readFileSync(new URL('../../src/web/js/steps/decide.js', import.meta.url), 'utf8');
   const note = /function linkNote\(d\) \{([\s\S]*?)\n    \}\n/.exec(decide)?.[1] ?? '';
-  assert.match(note, /if \(d\?\.link\?\.authority === 'record'\) return viewAlert\(d\);/, 'one alert, on the decision');
+  // One alert, on the decision, beside the line that says it is linked and offers Unlink (PL-172).
+  assert.match(note, /if \(d\?\.link\?\.authority === 'record'\) return recordNote\(d, viewAlert\(d\)\);/, 'one alert, on the decision');
   const done = /function doneBlock\(\) \{([\s\S]*?)\n    \}\n/.exec(decide)?.[1] ?? '';
   assert.match(done, /v\.path\.map\(viewAlert\)/, 'and where Decide lands once every decision is made');
   assert.ok(done.indexOf('v.path.map(viewAlert)') < done.indexOf("h('div.dc-done-a'"), 'above the way on');
