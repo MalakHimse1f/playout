@@ -18,7 +18,6 @@ Open work on the Playout web app.
 
 | ID | Title | Category | Type | Status |
 | --- | --- | --- | --- | --- |
-| [PL-163](work/PL-163/) | Typed words can still be lost on a refresh | Serious bugs | Bug | Queued |
 | [PL-168](work/PL-168/) | A record-authority question file can quietly stay Open | Serious bugs | Bug | Queued |
 | [PL-169](work/PL-169/) | One order file that can't be written stops the whole rebuild | Serious bugs | Bug | Queued |
 | [PL-170](work/PL-170/) | A single decisions run can redo Ground while facts wait for people | Serious bugs | Bug | Queued |
@@ -57,6 +56,7 @@ Open work on the Playout web app.
 | [PL-344](work/PL-344/) | A long merge refusal is squeezed into the dialog footer beside the buttons | UI/UX | Bug | Queued |
 | [PL-348](work/PL-348/) | After a refusal in a dialog, focus drops to the page and Tab leaves the dialog | UI/UX | Bug | Queued |
 | [PL-349](work/PL-349/) | Ready to merge still lists a merged work tree that was removed | UI/UX | Bug | Queued |
+| [PL-355](work/PL-355/) | The kept-words toast's buttons are too small to tap and Dismiss drops focus | UI/UX | Bug | Queued |
 | [PL-190](work/PL-190/) | The selected concept screen shows a double ring | UI/UX | Bug | Queued |
 | [PL-191](work/PL-191/) | Standalone feature pages show the feature id in the crumb | UI/UX | Bug | Queued |
 | [PL-127](work/PL-127/) | Output mapping squashes the Choose picker for a disallowed source field | UI/UX | Bug | Queued |
@@ -115,6 +115,11 @@ Open work on the Playout web app.
 | [PL-342](work/PL-342/) | A build after a partial merge throws away the unmerged part's commits without a word | Moderate bugs | Bug | Queued |
 | [PL-345](work/PL-345/) | A review after a merged part's work tree is gone runs folder checks in the wrong place | Moderate bugs | Bug | Queued |
 | [PL-346](work/PL-346/) | Some merge refusals after a partial merge say something untrue | Moderate bugs | Bug | Queued |
+| [PL-350](work/PL-350/) | A field can still put the person's older words back over a later outside change | Moderate bugs | Bug | Queued |
+| [PL-351](work/PL-351/) | A refresh that adds the same short word elsewhere makes a removed field's words count as sent | Moderate bugs | Bug | Queued |
+| [PL-352](work/PL-352/) | Results that arrive while a word is being composed are held back and can land out of order | Moderate bugs | Bug | Queued |
+| [PL-353](work/PL-353/) | Fields outside the main page, such as the Ask input, lose words on a refresh | Moderate bugs | Bug | Queued |
+| [PL-354](work/PL-354/) | The next question's answer box gets the words typed in the previous one | Moderate bugs | Bug | Queued |
 | [PL-139](work/PL-139/) | A dismissed report with no order disappears from view | Moderate bugs | Bug | Queued |
 | [PL-144](work/PL-144/) | Updates for no feature never leave the waiting folder | Moderate bugs | Bug | Queued |
 | [PL-142](work/PL-142/) | Visual direction checks miss some of the guide's limits | Moderate bugs | Bug | Queued |
@@ -188,6 +193,7 @@ Open work on the Playout web app.
 | [PL-338](work/PL-338/) | On macOS a project reached through a differently cased path asks for agent settings trust again | Minor bugs | Bug | Queued |
 | [PL-339](work/PL-339/) | No test covers agent settings trust for git work trees made with relative paths | Minor bugs | Bug | Queued |
 | [PL-347](work/PL-347/) | Git's text in merge refusals can still carry parts of local paths | Minor bugs | Bug | Queued |
+| [PL-356](work/PL-356/) | The kept-words toast stays over the join dialog and reads its whole list again | Minor bugs | Bug | Queued |
 | [PL-036](work/PL-036/) | Verify copied orders with a real outside agent | Minor bugs | Enhancement | Queued |
 | [PL-038](work/PL-038/) | Verify agent sizing with recorded time and tokens | Minor bugs | Enhancement | Queued |
 | [PL-039](work/PL-039/) | Verify the long Layout information card with a real agent | Minor bugs | Enhancement | Queued |
