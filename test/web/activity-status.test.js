@@ -277,6 +277,7 @@ for (const width of [800, 600, 360, 320]) {
     const [here, build, failed] = out.open.rows;
     assert.deepEqual(here.buttons, ['Stop', 'Open'], 'the open feature\'s run: Stop and Open');
     assert.match(here.text, /Reading App Store reviews/, 'its live line');
+    assert.doesNotMatch(here.text, /Starting/, 'an autopilot with no worker yet says the server step, not Starting');
     assert.match(here.text, /3m 0\ds/, 'its time');
     assert.deepEqual(build.buttons, ['Stop', 'Open'], 'a phone build can be stopped by its owner');
     assert.match(build.text, /Working with claude opus high/);
@@ -326,4 +327,19 @@ test('the owner\'s Stop on a phone build is offered; a visitor sees no Stop', { 
   assert.deepEqual(out.owner, ['Stop', 'Open']);
   assert.ok(out.calls.includes('stopActivity:backlog-build-1'));
   assert.deepEqual(out.visitor, ['Open']);
+});
+
+test('the control\'s name holds still while its time ticks, so a screen reader does not re-read it every second', { skip }, async (t) => {
+  const out = await inBrowser(t, 1440, 900, `async ({ settle }) => {
+    const btn = document.querySelector('.act-btn');
+    btn.focus();
+    const before = { label: btn.getAttribute('aria-label'), title: btn.title, time: btn.querySelector('.act-bc').textContent };
+    await settle(2100);
+    const after = { label: btn.getAttribute('aria-label'), title: btn.title, time: btn.querySelector('.act-bc').textContent };
+    return { before, after };
+  }`);
+  assert.notEqual(out.before.time, out.after.time, 'the time on screen ticks');
+  assert.equal(out.after.label, out.before.label, 'the accessible name does not change with the clock');
+  assert.equal(out.after.title, out.before.title, 'nor does its tooltip');
+  assert.match(out.before.label, /^Agent activity: [^,;]+; 2 working$/);
 });

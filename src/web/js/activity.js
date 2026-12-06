@@ -154,8 +154,9 @@ export function activityButton(cleanups) {
     if (!btn.isConnected && timer) { clearInterval(timer); timer = null; return; }
     time.textContent = clockOf(shown);
     time.hidden = !time.textContent;
+    // The name leaves the clock out: a name that changes every second is read again every second while focused.
     const words = [
-      said.name ? [said.name, time.textContent].filter(Boolean).join(', ') : '',
+      said.name,
       said.running ? `${said.running} working` : 'No agents are working',
       said.fresh ? `${said.fresh} ended since you looked` : '',
     ].filter(Boolean).join('; ');
@@ -257,7 +258,9 @@ function rowView(close) {
     // is done its tokens and time; when it failed, why.
     const said = jobWords(job);
     const model = said.agent ? [job.provider, job.model].filter(Boolean).join(' · ') : '';
-    const text = said.line ?? (job.tokens ? `${compact(job.tokens)} tokens` : 'Finished');
+    // a line that is only "Starting" (autopilot before its first worker, PL-208) gives way to the server's step or agent
+    const line = said.line === 'Starting' && job.state === 'running' ? words.doing : said.line;
+    const text = line ?? (job.tokens ? `${compact(job.tokens)} tokens` : 'Finished');
     doing.textContent = [said.what, model, text].filter(Boolean).join(' · ');
     time.textContent = elapsed((job.ended ? Date.parse(job.ended) : Date.now()) - Date.parse(job.started));
   };
