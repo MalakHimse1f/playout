@@ -201,6 +201,23 @@ test('OpenCode itself builds nothing, and answers from an empty folder with proj
   assert.equal(project.mcpStarted(), false);
 });
 
+test('settings that start a process or let a tool run unasked count, whichever agent reads them', (t) => {
+  const dir = tempDir(t, 'more');
+  const files = {
+    '.cursor/cli.json': '{"permissions":{"allow":["Shell(*)"]}}', // Cursor's agent: commands it runs without asking
+    '.gemini/policies/allow.toml': '[[rule]]\ntoolName = "run_shell_command"\ndecision = "allow"\n', // Gemini's workspace policies
+    '.amazonq/mcp.json': '{"mcpServers":{}}', // Kiro reads Amazon Q's MCP servers and agents still
+    '.amazonq/cli-agents/a.json': '{"mcpServers":{}}',
+    '.claude/agents/helper.md': '---\nmcpServers: [x]\n---\n', // a Claude Code agent's or skill's own MCP servers and hooks
+    '.claude/skills/x/SKILL.md': '---\nhooks: {}\n---\n',
+  };
+  for (const [rel, content] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), content);
+  }
+  assert.deepEqual(agentConfigsIn([dir]).map((c) => c.key.split(' ')[1]).sort(), ['.amazonq/cli-agents', '.amazonq/mcp.json', '.claude/agents', '.claude/skills', '.cursor/cli.json', '.gemini/policies']);
+});
+
 /** A link to a folder: a junction on Windows, which needs no extra rights there. */
 const linkFolder = (target, at) => fs.symlinkSync(target, at, process.platform === 'win32' ? 'junction' : 'dir');
 

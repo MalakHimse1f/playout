@@ -14,14 +14,18 @@ import { loadConfiguredProviders } from './runner/config.js';
 
 /**
  * Settings files and folders, relative to the folder an agent works in, that can make an agent start a process or
- * gain a tool. Instruction files (AGENTS.md, CLAUDE.md, GEMINI.md, rules, skills) are text and are not listed.
+ * gain a tool, or let one run without asking. Instruction files (AGENTS.md, CLAUDE.md, GEMINI.md, rules) are text and
+ * are not listed; Claude Code's skills and agents are, as their headers can name MCP servers and hooks.
  */
 export const PROJECT_AGENT_CONFIG = [
   '.gemini/settings.json', '.gemini/extensions', // Gemini CLI and Antigravity: MCP servers, hooks, tool discovery commands, extensions
+  '.gemini/policies', // Gemini CLI's workspace policies: tools allowed to run without asking
   '.kiro/settings', '.kiro/hooks', '.kiro/agents', // Kiro: MCP servers, hooks, agents with their tools
+  '.amazonq/mcp.json', '.amazonq/cli-agents', // Kiro still reads Amazon Q Developer's MCP servers and agents
   'opencode.json', 'opencode.jsonc', '.opencode', // OpenCode as an ACP agent: MCP servers, plugins, tools, commands
   '.mcp.json', '.claude/settings.json', '.claude/settings.local.json', // Claude Code based ACP agents: MCP servers, hooks
-  '.cursor/mcp.json', '.cursor/hooks.json', // Cursor's agent: MCP servers, hooks
+  '.claude/agents', '.claude/skills', // and the MCP servers and hooks an agent's or a skill's own header names
+  '.cursor/mcp.json', '.cursor/hooks.json', '.cursor/cli.json', // Cursor's agent: MCP servers, hooks, commands allowed unasked
   '.codex/config.toml', // Codex based ACP agents: MCP servers
 ];
 
