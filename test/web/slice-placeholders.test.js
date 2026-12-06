@@ -26,6 +26,18 @@ test('the slice in words: a number from the record, or none before it', () => {
   assert.equal(R.sliceWords(0), 'the slice');
 });
 
+test('one source for the slice number: only sliceNumber counts the rounds in pastSlices', async () => {
+  const { readdir, readFile } = await import('node:fs/promises');
+  const src = new URL('../../src/', import.meta.url);
+  const files = (await readdir(src, { recursive: true })).filter((f) => f.endsWith('.js'));
+  const counts = [];
+  for (const file of files) {
+    const text = await readFile(new URL(file.replaceAll('\\', '/'), src), 'utf8');
+    text.split('\n').forEach((line, i) => { if (/pastSlices\??\.length\s*\?\?\s*0\)\s*\+\s*1/.test(line)) counts.push(`${file}:${i + 1}`); });
+  }
+  assert.deepEqual(counts.map((c) => c.replaceAll('\\', '/').replace(/:\d+$/, '')), ['core/record.js'], counts.join(', '));
+});
+
 test('round 2: the mock, the running total and the views say no slice 1 before their first update', { skip }, async (t) => {
   const dir = tempDir(t);
   const next = R.startNextRound(signedOff(), lane).record;

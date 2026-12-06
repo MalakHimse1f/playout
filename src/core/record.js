@@ -2667,7 +2667,7 @@ export function startNextRound(record, who) {
   const signoff = signoffOf(record);
   if (!signoff) refuse('Sign off the built slice before starting the next round.');
   if (!scenarios(record, 2).length) refuse(`Nothing waits in slice ${sliceNumber(record) + 1}.`);
-  const n = (record.pastSlices?.length ?? 0) + 1;
+  const n = sliceNumber(record);
   const outcome = sliceOutcome(record);
   const built = scenarios(record, 1).map((s) => ({ id: s.id, title: s.title, option: s.option ?? null }));
   return operate(record, who, 'next-round', { slice: n + 1 }, (next) => {
