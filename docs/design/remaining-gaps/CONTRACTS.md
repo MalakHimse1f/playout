@@ -13,7 +13,7 @@ Frozen signatures and registration seams for Wave 2 parallel packages (`profile`
   - `engineeringRefs?: Array<{ id, question, decisions, options?, scenarios, owner?, link?, status: 'open'|'decided'|'superseded', effects?, history?, supersededBy?, created, decided? }>`
   - `playbookPin?: { v: 1, revision, playbook, templateText?, scale? }`
   - `departures?: Array<{ id, step?, rule?, scope, slice?, reason, requested, approved?, status: 'pending'|'approved'|'rejected' }>`
-  - `slotAnswers?: Record<string, { slot, scopeId, value, refKind: 'decision'|'convention'|'na', refId?, naReason?, by, at }>`
+  - `slotAnswers?: Record<string, { slot, scopeId, slice?, value, refKind: 'decision'|'convention'|'na', refId?, naReason?, by, at }>` (keyed `slot::scopeId` in slice 1 and `slot::scopeId::n` in a later slice n; read and written only through `slotAnswers(record)` and `withSlotAnswer`)
   - `actuals?: Array<{ id, releaseId, orderId?, amount, unit, scaleId?, scaleRev?, shipDate, evidence, by, seat, at, supersedes? }>`
   - `askProposals?: Array<{ id, base?, subject, key, targets, additions, kitRefs?, applied?, createdAt? }>`
   - `surfaces?: Array<{ id, subjectId, target, kitId, digest, form, state }>`
@@ -47,7 +47,7 @@ Read via `handoffSnapshot(record)`. Old hand-offs without `snapshot` return a re
 - `eligibleFactAnswer(fact)`, `isFactReadyToContinue(entry)`, `factState(record, factId)`, `factsReadyToContinue(record)`, `factsConfirmedForRelease(record)`.
 - `profileReference(record, project?, opts?)`, `kitDigests(record, project?, opts?)`, `activeKitTrials(record)`.
 - `engineeringRefs(record)`, `engineeringRefsForSlice(record, slice = 1)`, `openEngineeringHolds(record, project?, opts?)`.
-- `approvedDepartures(record)`, `slotAnswers(record)`, `askProposals(record)`, `surfaceInstances(record)`.
+- `approvedDepartures(record)`, `slotAnswers(record)` (the current slice's, by `slotAnswerKey`; `pastSlotAnswers(record)` for earlier slices'), `askProposals(record)`, `surfaceInstances(record)`.
 - `priceScaleFor(record, project?, opts?)`, `actualsFor(record, releaseId?)`, `formatSize(n, { unit, scale })`, `totals(record, project?, opts?)`, `totalsWithScale(record, project?, opts?)`.
 - `handoffSnapshot(record)`.
 

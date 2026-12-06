@@ -3,6 +3,7 @@
 // Pure ESM: no Node APIs. Runs identically in server and browser.
 
 import * as R from './record.js';
+import { slotAnswerKey } from './record.js';
 import { renderBacklog, renderSpec } from './render.js';
 
 export const PLAYBOOK_SCHEMA_VERSION = 1;
@@ -221,7 +222,8 @@ function hashHex(text) {
 
 export const stableDigest = (value) => hashHex(JSON.stringify(canonical(value ?? null)));
 export const deepEqual = (a, b) => JSON.stringify(canonical(a ?? null)) === JSON.stringify(canonical(b ?? null));
-export const slotAnswerKey = (slotId, scopeId) => `${slotId}::${scopeId}`;
+// The one lookup key for slot answers lives with the slice-aware readers (record.js, slotAnswers).
+export { slotAnswerKey };
 
 // ---------- schema & guarantees validation ----------
 
@@ -892,10 +894,10 @@ export function setSlotAnswer(record, input, who, project = {}) {
   const err = validateSlotAnswer(record, slot, scopeId, entry);
   if (err) throw new R.Refused(`${err}.`);
 
-  const key = slotAnswerKey(slot.id, scopeId);
+  // Each slice answers its own slots; earlier slices' answers stay on the record (record.js, withSlotAnswer).
+  const before = R.slotAnswers(record)[slotAnswerKey(slot.id, scopeId)];
   return runOp(record, who, 'set-slot-answer', { slot: slot.id, scopeId, refKind: entry.refKind, refId: entry.refId ?? null }, (next) => {
-    const before = next.slotAnswers?.[key];
-    next.slotAnswers = { ...(next.slotAnswers ?? {}), [key]: entry };
+    next.slotAnswers = R.withSlotAnswer(next, entry);
     return before;
   });
 }
