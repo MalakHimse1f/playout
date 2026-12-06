@@ -117,3 +117,27 @@ test('a run moving to its next stage keeps no agent guessed from that stage\'s r
   job = trackJob(job, { id: 'r1', type: 'agent-start', stage: 'facts', runsOn: { provider: 'claude', model: 'haiku' } }, settings);
   assert.deepEqual([job.provider, job.model], ['claude', 'haiku']);
 });
+
+test('the open feature\'s job names the same agent as the server\'s list while several agents work at once', async () => {
+  const jobs = createJobs({ publish: () => {} });
+  let handle;
+  let finish;
+  const job = jobs.start({ scope: 'a/b', kind: 'build', stage: 'build', run: (h) => { handle = h; return new Promise((resolve) => (finish = resolve)); } });
+  await new Promise((resolve) => setImmediate(resolve));
+  const lead = { provider: 'claude', model: 'opus', effort: 'high' };
+  const first = { provider: 'claude', model: 'sonnet', effort: 'medium' };
+  const second = { provider: 'codex', model: 'gpt-5' };
+  handle.startsAgent(lead);
+  handle.event('usage', { stage: 'build', text: 'lead done', entry: { stage: 'lead', ok: true, ...lead } });
+  // two builders start at once, and the first to start ends while the second still works
+  handle.startsAgent(first);
+  handle.startsAgent(second);
+  handle.event('usage', { stage: 'build', text: 'first builder done', entry: { stage: 'build', ok: true, ...first } });
+  assert.equal(activityRow(job, true).agent, 'codex gpt-5');
+  const folded = job.events.reduce((held, e) => trackJob(held, e, ROUTING), null);
+  assert.deepEqual([folded.provider, folded.model], ['codex', 'gpt-5'], 'the agent the job started last, as the server names it');
+  const arrived = trackJob(null, jobs.running()[0], ROUTING);
+  assert.deepEqual([arrived.provider, arrived.model], ['codex', 'gpt-5']);
+  finish({ ok: true });
+  await job.settled;
+});

@@ -241,7 +241,9 @@ export function trackJob(job, data, settings, record = state.feature?.record) {
     next.entries = [...job.entries, data.entry];
     next.tokens = tokensOf(next.entries);
     if (data.entry.stage) next.stages[data.entry.stage] = data.entry.ok === false ? 'failed' : 'done';
-    if (data.entry.provider) Object.assign(next, { provider: data.entry.provider, model: data.entry.model, effort: data.entry.effort });
+    // A stage that ended names its agent only when the job has not said one: with several agents at work, the one that
+    // ended is not the one the job started last, which the server's list names (PL-239).
+    if (data.entry.provider && !next.provider) Object.assign(next, { provider: data.entry.provider, model: data.entry.model ?? null, effort: data.entry.effort ?? null });
     if (data.entry.ok === false && data.entry.errors?.length) next.error = data.entry.errors.at(-1);
   }
   if (data.state && data.state !== next.state) {
