@@ -107,7 +107,7 @@
 .pj-pb p { margin: 0; font-size: var(--fs-s); line-height: 1.5; }
 .pj-pb .bl-act { margin-top: 2px; }
 @container pj (max-width: 600px) {
-  .pj-bl-lst .lst-t > :is(strong, span) { white-space: normal; overflow-wrap: anywhere; }
+  .pj-bl-lst .lst-t > :is(strong, span, .pj-bl-open) { white-space: normal; overflow-wrap: anywhere; }
 }
 
 .pj-concept-slot:not([hidden]) { padding: 0 16px 14px; }
