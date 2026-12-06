@@ -82,7 +82,8 @@ export default {
     // ---------- the panes ----------
     const views = h('div.pane-b.bl-views');
     const foot = h('div.pane-f');
-    left.append(h('div.pane-h', h('h2', 'Backlog'), h('p', 'The slice as work orders')), views, foot);
+    const leftSub = h('p', 'The slice as work orders');
+    left.append(h('div.pane-h', h('h2', 'Backlog'), leftSub), views, foot);
     const inner = h('div.bl-in');
     const doc = h('div.doc.bl', inner);
     center.append(doc);
@@ -307,6 +308,13 @@ export default {
     // ---------- left: the views ----------
     function paintViews(s) {
       const record = s.view?.record;
+      // A concept plans no work orders here (PL-528): its items are its backlog, so there are no order views to pick.
+      leftSub.textContent = record && conceptOf(record) ? 'The concept as backlog items' : 'The slice as work orders';
+      if (record && conceptOf(record)) {
+        clear(views, h('p.bl-it-side', 'A concept\'s items are built from their folders in the backlog. It has no work orders here.'));
+        clear(foot, h('a.lk', { href: `/p/${encodeURIComponent(p)}/settings` }, 'Project settings'));
+        return;
+      }
       const rv = files.get().review;
       const count = (v) => {
         if (v.id === 'runs') return record?.runs?.length ?? 0;

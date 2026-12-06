@@ -33,6 +33,11 @@ test('a feature in two slices proposes two items, the second waiting on the firs
   assert.deepEqual(scopeRows(later, (i) => items[i].title).map(([k]) => k), ['Size', 'Waits on', 'Assumptions', 'Not in this item']);
   assert.equal(scopeRows(later, (i) => items[i].title)[1][1], 'Habit tracker');
   assert.equal(scopeRows(now)[1][1], 'Nothing. Works on its own.');
+  // An agent's "X is in <item>." lines read one a line; names read as one line; assumptions one a line.
+  const agent = { size: '1 day', waits: [], assumptions: ['Weeks start on Monday.', 'Streaks are left out.'], notIn: ['Adding habits is in "Add a habit".', 'Reminders are in "Remind me".'] };
+  assert.deepEqual(scopeRows(agent)[3][1], ['Adding habits is in "Add a habit".', 'Reminders are in "Remind me".']);
+  assert.deepEqual(scopeRows(agent)[2][1], ['Weeks start on Monday.', 'Streaks are left out.']);
+  assert.equal(scopeRows({ ...agent, notIn: ['Month grid', 'Streak resets'] })[3][1], 'Month grid, Streak resets');
   assert.match(specRevision(record, settings), /^[0-9a-f]{7}$/);
 });
 

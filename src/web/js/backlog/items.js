@@ -181,7 +181,7 @@ export function itemList({ projectId, featureId, frame, onChange }) {
   function sourceLine() {
     const p = proposal();
     const kept = items().length - dropped().size;
-    const from = p.route === 'concept' ? `Proposed from ${p.result.name}'s spec${p.revision ? ` at revision ${p.revision}` : ''}` : `Proposed from the spec at revision ${p.revision}`;
+    const from = p.route === 'concept' ? `Proposed from the spec of ${p.result.name}${p.revision ? ` at revision ${p.revision}` : ''}` : `Proposed from the spec at revision ${p.revision}`;
     return `${from} · ${dropped().size ? `${kept} of ${plural(items().length, 'item')} kept` : plural(items().length, 'item')} · nothing is written until you confirm`;
   }
 
@@ -283,7 +283,9 @@ export function itemList({ projectId, featureId, frame, onChange }) {
     where ??= savedTo(data.folder, owner(), () => write());
     return [
       h('div.sec', h('div.sec-k', h('span', 'From this route'), h('span.tag', name)), h('h3', proposal() ? 'Check the items, then write them' : 'Backlog items'), h('p', text),
-        h('p', 'The same list opens from a concept\'s Make a backlog and from an accepted refactor. Each item\'s scenarios become its work orders once the plan runs.')),
+        h('p', data.route === 'concept'
+          ? 'Make a backlog on the concepts canvas opens this list. Each written item is built from its own folder.'
+          : 'The same list opens from a concept\'s Make a backlog and from an accepted refactor. Each item\'s scenarios become its work orders once the plan runs.')),
       proposal() ? h('div.sec', h('h4', 'Saved to'), where.el) : null,
     ];
   }

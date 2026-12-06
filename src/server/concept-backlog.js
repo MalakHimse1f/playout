@@ -18,6 +18,7 @@ import path from 'node:path';
 import { backlogSkeleton, idShape, idsIn, insertRows, prefixFor } from '../core/adopt.js';
 import { AUTOPILOT_SHAPES, elementIds } from '../core/autopilot.js';
 import { forbiddenHeadingWords, formatRules, itemSections, missingForm, nextId, parseBacklog } from '../core/backlog.js';
+import { sentence } from '../core/backlog-items.js';
 import { scanFolder } from './adopt.js';
 import { autopilotDir } from './autopilot.js';
 import { conceptFolder } from './concept-change.js';
@@ -114,7 +115,9 @@ function scopeText({ size, waits, assumptions, notIn, revision }) {
     `- Size: ${oneLine(prose(size)) || 'not sized'}`,
     `- Waits on: ${waits.length ? waits.map((w) => oneLine(prose(w))).join(', ') : 'nothing, it works on its own'}`,
     ...(assumptions?.length ? ['- Assumptions:', ...assumptions.map((a) => `  - ${oneLine(prose(a))}`)] : ['- Assumptions: none']),
-    `- Not in this item: ${notIn?.length ? notIn.map((x) => oneLine(prose(x))).join(', ') : 'nothing named'}`,
+    ...(!notIn?.length ? ['- Not in this item: nothing named'] : notIn.length > 1 && notIn.some(sentence)
+      ? ['- Not in this item:', ...notIn.map((x) => `  - ${oneLine(prose(x))}`)]
+      : [`- Not in this item: ${notIn.map((x) => oneLine(prose(x))).join(', ')}`]),
     `- Spec revision: ${oneLine(revision) || 'not known'}`,
   ].join('\n');
 }

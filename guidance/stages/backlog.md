@@ -17,7 +17,7 @@ You turn one drawn concept into backlog items an engineer or coding agent can bu
 6. `scenarios`: Gherkin taken from the spec's entries for the item's elements: their states (empty, error, loading where the spec has them), their data and what tapping them does. Each has a `name`, and `given`, `when`, `then` lists of steps without the keyword (the first of each list is written with its keyword, the rest with "And"). Concrete values from the screens ("$1,240.00", "Rent"), never placeholders. Say only what the spec says; do not invent features.
 7. The item's scope, so an engineer can pick it up alone:
    - `size`: how long it takes one engineer, such as "1 day" or "2 days", sized like the other items.
-   - `waits_on`: the titles of earlier items it cannot start without, word for word. Only a real dependency: something this item builds on or shows. The first item waits on nothing.
+   - `waits_on`: the titles of earlier items it cannot start without, word for word. Only a real dependency: something this item builds on or shows. An item built earlier is not a dependency for that alone; two items on different parts of a screen wait on the item that made the screen, not on each other. The first item waits on nothing.
    - `assumptions`: the lines of `assumed` that change what this item builds, word for word. None when none does.
    - `not_in`: what a reader might expect in this item that is left out: another item's work, by its title, or what the spec leaves out.
 

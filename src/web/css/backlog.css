@@ -778,6 +778,7 @@ a.bl-shot:hover .bl-shot-i { transform: translateY(-3px); box-shadow: var(--sh-l
 .bl-it-empty { display: flex; flex-direction: column; gap: 12px; padding: 18px; border: 1.5px dashed var(--bd); border-radius: var(--r-l); font-size: var(--fs-m); }
 .bl-it-empty p { margin: 0; color: var(--t2); }
 .bl-it-note[hidden] { display: none; }
+.bl-it-side { margin: 0; padding: 0 16px; color: var(--t2); font-size: var(--fs-s); line-height: var(--lh-text); }
 @media (max-width: 560px) { .bl-it-s { grid-template-columns: 1fr; } .bl-it-s dd { border-top: 0; padding-top: 0; } }
 /* Editing one item in the right pane. */
 .bl-it-edit { display: flex; flex-direction: column; gap: 10px; }

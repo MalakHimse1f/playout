@@ -14,6 +14,8 @@ import { forbiddenHeadingWords } from './backlog.js';
 export const MAX_TITLE = 100;
 export const SCOPE_LINES = ['Size', 'Waits on', 'Assumptions', 'Not in this item'];
 
+/** Whether a scope entry is a sentence rather than a name. */
+export const sentence = (text) => /[.!?]["”]?$/.test(String(text ?? '').trim());
 const one = (text) => String(text ?? '').replace(/—/g, '-').replace(/\s+/g, ' ').trim();
 const lines = (list) => (Array.isArray(list) ? list : String(list ?? '').split('\n')).map(one).filter(Boolean);
 const sizeText = (n, unit) => (isAgentTime(unit) ? formatMinutes(n, { about: true }) : `${Math.round(n * 100) / 100} ${n === 1 ? unit.replace(/s$/, '') : unit}`);
@@ -153,7 +155,8 @@ export function scopeRows(item, titleOf = (i) => `item ${i + 1}`) {
     ['Waits on', waits.length ? waits.join(', ') : 'Nothing. Works on its own.'],
     // More than one assumption reads as a list, one a line.
     ['Assumptions', item.assumptions?.length > 1 ? item.assumptions.map(one) : item.assumptions?.length ? one(item.assumptions[0]) : 'None'],
-    ['Not in this item', item.notIn?.length ? item.notIn.join(', ') : 'Nothing named'],
+    // Names read as one line; sentences (an agent's "X is in <item>.") read one a line.
+    ['Not in this item', !item.notIn?.length ? 'Nothing named' : item.notIn.length > 1 && item.notIn.some(sentence) ? item.notIn.map(one) : item.notIn.map(one).join(', ')],
   ];
 }
 
