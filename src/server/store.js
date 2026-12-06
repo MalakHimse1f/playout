@@ -660,12 +660,13 @@ export const fileRevision = (file) => { const bytes = readBytes(file); return by
 export function assertWritten(file, text) {
   const bytes = readBytes(file);
   const same = text === null ? bytes === null : bytes !== null && bytes.equals(Buffer.isBuffer(text) ? text : Buffer.from(String(text)));
-  if (!same) {
-    throw Object.assign(new StoreError(409, 'This file changed while Playout was saving it. Review the latest version.'), {
-      fields: { reason: 'changed-while-saving', current: bytes && { text: bytes.toString('utf8'), revision: digest(bytes) } },
-    });
-  }
+  if (!same) throw changedWhileSaving(bytes);
 }
+
+/** The refusal of a write another writer got in the way of, with the file as it is now (`bytes`, null when gone). */
+const changedWhileSaving = (bytes) => Object.assign(new StoreError(409, 'This file changed while Playout was saving it. Review the latest version.'), {
+  fields: { reason: 'changed-while-saving', current: bytes && { text: bytes.toString('utf8'), revision: digest(bytes) } },
+});
 
 /** A JSON file's value carrying the revision it was read at (unseen by JSON), or `fallback`. */
 export function readRevisedJson(file, fallback) {
@@ -1330,61 +1331,166 @@ function readAuditEntries(dir) {
   return { raw, entries };
 }
 
+// ---------- the transaction log (PL-153) ----------
+//
+// Every save of several files goes through one staged transaction (commitTransaction here, settings saves in
+// settings-log.js): a JSON file under $PLAYOUT_HOME naming each file's new bytes and, taken when it was staged, the
+// revision and bytes the file had then. Applying it, right away or on the next read after a crash, writes only over a
+// file that is still that revision or already holds the new bytes. A file changed since it was staged is never written
+// over: the transaction is refused and what it already wrote is put back. Putting back is recorded in the same file
+// before anything goes back, so a crash part way through is finished by the next read.
+
+const RECOVERY_LOG = 'recovery.log';
+
+/** A file's revision and bytes now: { revision, text }, or { revision, base64 } for bytes that are not UTF-8; revision null when absent. */
+function priorOf(file) {
+  const bytes = readBytes(file);
+  if (bytes === null) return { revision: null };
+  const text = bytes.toString('utf8');
+  return Buffer.from(text).equals(bytes) ? { revision: digest(bytes), text } : { revision: digest(bytes), base64: bytes.toString('base64') };
+}
+
+const priorBytes = (prior) => (prior.text !== undefined ? prior.text : Buffer.from(prior.base64, 'base64'));
+const contentRevision = (content) => (content === null ? null : digest(content));
+const validPrior = (prior) => Boolean(prior) && typeof prior === 'object' && (prior.revision === null
+  || (typeof prior.revision === 'string' && (typeof prior.text === 'string' || typeof prior.base64 === 'string')));
+
+/** Says in plain words, in the project's recovery log on this computer, what recovery did that a person should know. */
+function noteRecovery(dir, line) {
+  try {
+    const file = path.join(localDir(dir), RECOVERY_LOG);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.appendFileSync(file, `${new Date().toISOString()} ${line}\n`);
+  } catch { /* the log only tells: recovery goes on without it */ }
+}
+
+/** Stages a transaction at `staged`: each of `files` ([path, text | null]) with the revision and bytes `where(path)` has now. */
+export function stageTransaction(staged, where, { files, ...rest }) {
+  writeJson(staged, { v: 2, ...rest, files: files.map(([rel, content]) => [rel, content, priorOf(where(rel))]) });
+}
+
+/**
+ * Applies the transaction staged at `staged`: live, right after it was staged (a refusal is thrown to the caller), or
+ * left by a crash (a refusal is said in the recovery log, and the read goes on). Returns the transaction once it is
+ * applied, else null. `where(path)`: the file a path names, throwing when Playout may not write it; `done(txn)`: whether
+ * it was applied in full already; `finish(txn)`: what it writes after its files (an audit entry, a history event).
+ * Any failure but another writer's (a crash, a full disk) leaves it staged, to be applied whole by the next read.
+ */
+export function applyTransaction(dir, staged, { where, done = () => false, finish = () => {}, afterFiles, live = false }) {
+  const txn = readJson(staged, null);
+  if (!txn) return null; // another process finished it first
+  const name = txn.id ?? txn.event?.id;
+  const save = `A save cut short by a crash${name ? ` (${name})` : ''}`;
+  let entries;
+  try {
+    entries = txn.files.map(([rel, content, prior]) => {
+      if (typeof rel !== 'string' || (content !== null && typeof content !== 'string') || (prior !== undefined && !validPrior(prior))) throw new StoreError(400, 'Not a file of a transaction.');
+      const file = where(rel);
+      // One an older Playout staged holds no revisions: the files as they are now stand in for them (PL-153).
+      return { rel, content, file, prior: prior ?? priorOf(file) };
+    });
+  } catch (error) {
+    // One that came with a cloned repository can name a file outside `.playout/`: it is dropped, never applied.
+    fs.rmSync(staged, { force: true });
+    if (live) throw error;
+    noteRecovery(dir, `${save} was dropped: it names a file Playout does not write. Nothing of it was written.`);
+    return null;
+  }
+  if (txn.putBack) {
+    putBack(dir, staged, txn, entries);
+    noteRecovery(dir, `Putting back a refused save${name ? ` (${name})` : ''} was cut short by a crash; it was finished now.`);
+    return null;
+  }
+  if (done(txn)) {
+    fs.rmSync(staged, { force: true });
+    return txn;
+  }
+  try {
+    // A file neither as it was when the save was staged nor already as the save writes it was changed since.
+    const check = ({ rel, file, content, prior }) => {
+      const bytes = readBytes(file);
+      const now = bytes === null ? null : digest(bytes);
+      if (now !== prior.revision && now !== contentRevision(content)) throw Object.assign(changedWhileSaving(bytes), { file: rel });
+    };
+    entries.forEach(check);
+    for (const entry of entries) {
+      check(entry); // again right before it is written: a change made while the files before it were written is seen
+      if (entry.content === null) fs.rmSync(entry.file, { force: true });
+      else writeFileAtomic(entry.file, entry.content);
+    }
+    afterFiles?.();
+    finish(txn);
+  } catch (error) {
+    if (error.fields?.reason !== 'changed-while-saving') throw error;
+    // Another writer changed a file (docs/REPOSITORY-FORMAT.md section 6): the save is refused and the newer file stays.
+    putBack(dir, staged, txn, entries);
+    if (live) throw error;
+    noteRecovery(dir, `${save} was not finished: ${error.file ? `.playout/${error.file}` : 'a file it writes'} changed after the save began, and the newer file stays. What the save had already written was put back.`);
+    return null;
+  }
+  fs.rmSync(staged, { force: true });
+  return txn;
+}
+
+/**
+ * Puts back what a refused transaction wrote. Recorded first, in the staged file, so a crash part way through is
+ * finished by the next read and the refused save is never applied by it. A file another writer saved meanwhile stays,
+ * and the rest still goes back.
+ */
+function putBack(dir, staged, txn, entries) {
+  if (!txn.putBack) writeJson(staged, { ...txn, files: entries.map(({ rel, content, prior }) => [rel, content, prior]), putBack: true });
+  for (const { rel, file, content, prior } of [...entries].reverse()) {
+    // Only a file still holding what this save wrote goes back: one it never wrote, or that was put back already, or
+    // that another writer changed since, stays as it is.
+    if (prior.revision === contentRevision(content) || fileRevision(file) !== contentRevision(content)) continue;
+    try {
+      if (prior.revision === null) fs.rmSync(file, { force: true });
+      else writeFileAtomic(file, priorBytes(prior));
+    } catch (error) {
+      if (error.fields?.reason !== 'changed-while-saving') throw error;
+      noteRecovery(dir, `.playout/${rel} was saved by another writer while Playout put back a refused save; the newer file stays.`);
+    }
+  }
+  fs.rmSync(staged, { force: true });
+}
+
 /**
  * Replays any unfinished cross-file transaction: one left in `.playout/` by an older Playout, then the current one.
  * Every transaction is applied here, a live one (commitTransaction) as a crashed one, so the D-NN views of each
  * feature record it wrote are brought up to date here too, once it is done (PL-168).
  */
-export function recoverTransactions(dir, afterFiles) {
+export function recoverTransactions(dir) {
   const found = recoveryFiles(dir, TXN_FILE).filter((file) => fs.existsSync(file));
-  if (!found.length) return;
-  withProjectLock(dir, () => found.forEach((staged) => {
-    for (const text of recoverTransaction(dir, staged, afterFiles)) {
-      let record = null;
-      try { record = JSON.parse(text); } catch { /* not a record Playout wrote: nothing to show */ }
-      if (record) writeDecisionViews(dir, record);
-    }
-  }));
+  if (found.length) withProjectLock(dir, () => found.forEach((staged) => replayTransaction(dir, staged)));
+}
+
+/** Applies one staged transaction (`live`: { afterFiles } when it was staged just now), then the views of the records it wrote. */
+function replayTransaction(dir, staged, live) {
+  for (const text of recoverTransaction(dir, staged, live)) {
+    let record = null;
+    try { record = JSON.parse(text); } catch { /* not a record Playout wrote: nothing to show */ }
+    if (record) writeDecisionViews(dir, record);
+  }
 }
 
 /** Applies one staged transaction. Returns the feature records it wrote, as text. */
-function recoverTransaction(dir, staged, afterFiles) {
-  const txn = readJson(staged, null);
-  if (!txn) return [];
-  const records = (txn.files ?? []).filter(([rel, content]) => /^features\/[a-z0-9][a-z0-9-]*\/record\.json$/.test(rel) && typeof content === 'string').map(([, content]) => content);
-  const auditState = txn.audit ? readAuditEntries(dir) : null;
-  const alreadyLogged = Boolean(txn.audit && auditState.entries.some((e) => e.id === txn.audit.id));
-  if (!alreadyLogged) {
-    const done = [];
-    try {
-      for (const [rel, content] of txn.files ?? []) {
-        const dest = dotRelativeSafe(dir, rel);
-        done.push({ dest, content, old: fs.existsSync(dest) ? fs.readFileSync(dest) : null });
-        if (content === null) fs.rmSync(dest, { force: true });
-        else writeFileAtomic(dest, content);
-      }
-      afterFiles?.();
-      if (txn.audit) {
-        const prefix = auditState.raw && !auditState.raw.endsWith('\n') ? `${auditState.raw}\n` : auditState.raw;
-        writeFileAtomic(path.join(dotDir(dir), AUDIT_LOG), `${prefix}${JSON.stringify(txn.audit)}\n`);
-      }
-    } catch (error) {
-      // Another writer wrote right after a rename (of a file or of the audit log): the transaction is refused and the
-      // newer file stays (docs/REPOSITORY-FORMAT.md section 6). The staged transaction is dropped first, so no later
-      // read writes it even if putting back fails; then what it already wrote, and still holds its bytes, goes back.
-      if (error.fields?.reason !== 'changed-while-saving') throw error;
-      fs.rmSync(staged, { force: true });
-      for (const { dest, content, old } of done.reverse()) {
-        const now = fs.existsSync(dest) ? fs.readFileSync(dest, 'utf8') : null;
-        if (now !== content) continue;
-        if (old === null) fs.rmSync(dest, { force: true });
-        else writeFileAtomic(dest, old);
-      }
-      throw error;
-    }
-  }
-  fs.rmSync(staged, { force: true });
-  return records;
+function recoverTransaction(dir, staged, live) {
+  let auditState = null;
+  const txn = applyTransaction(dir, staged, {
+    where: (rel) => dotRelativeSafe(dir, rel),
+    done: ({ audit }) => {
+      auditState = audit ? readAuditEntries(dir) : null;
+      return Boolean(audit && auditState.entries.some((e) => e.id === audit.id));
+    },
+    finish: ({ audit }) => {
+      if (!audit) return;
+      const prefix = auditState.raw && !auditState.raw.endsWith('\n') ? `${auditState.raw}\n` : auditState.raw;
+      writeFileAtomic(path.join(dotDir(dir), AUDIT_LOG), `${prefix}${JSON.stringify(audit)}\n`);
+    },
+    ...live,
+    live: Boolean(live),
+  });
+  return (txn?.files ?? []).filter(([rel, content]) => /^features\/[a-z0-9][a-z0-9-]*\/record\.json$/.test(rel) && typeof content === 'string').map(([, content]) => content);
 }
 
 /**
@@ -1447,10 +1553,11 @@ function commitTransactionLocked(dir, { files = [], featureRecord = null, audit 
     version: audit.version ?? null,
     ...(audit.requestId ? { requestId: audit.requestId } : {}),
   }) : null;
-  writeJson(recoveryFiles(dir, TXN_FILE)[1], { id: auditEntry?.id ?? randomUUID(), files: stagedFiles, audit: auditEntry });
-  recoverTransactions(dir, afterFiles);
+  const staged = recoveryFiles(dir, TXN_FILE)[1];
+  stageTransaction(staged, (rel) => dotRelativeSafe(dir, rel), { id: auditEntry?.id ?? randomUUID(), files: stagedFiles, audit: auditEntry });
+  replayTransaction(dir, staged, { afterFiles });
   for (const [rel, content] of stagedFiles) assertWritten(dotRelativeSafe(dir, rel), content);
-  // Its D-NN views were written as it was applied (recoverTransactions).
+  // Its D-NN views were written as it was applied (replayTransaction).
   const written = featureRecord && stagedFiles.find(([rel]) => rel === `features/${featureRecord.id}/record.json`)[1];
   return { id: auditEntry?.id ?? null, audit: auditEntry, ...(written ? { record: withRevision(withBacklogAnswers(dir, JSON.parse(written)), written) } : {}) };
 }
