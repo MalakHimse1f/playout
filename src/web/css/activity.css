@@ -51,6 +51,7 @@
 .act-line { height: 3px; border-radius: 2px; background: var(--f2); overflow: hidden; }
 .act-line i { display: block; height: 100%; width: 0; border-radius: 2px; background: var(--ink); transition: width .4s var(--glide); }
 .act-row.here { background: var(--f1); }
+.act-row:focus-visible { outline-offset: -2px; } /* Show in Agent activity (PL-237) puts the focus on a row: drawn inside the scrolling panel */
 .act-b { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .act-b .btn { flex: none; max-width: 100%; }
 .act-b .btn svg { width: 13px; height: 13px; }
