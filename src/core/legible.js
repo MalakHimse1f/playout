@@ -11,8 +11,10 @@ export const readableOn = (hex) => (contrast(hex, '#ffffff') >= contrast(hex, '#
 const GENERIC = new Set(['serif', 'sans-serif', 'monospace', 'cursive', 'fantasy', 'system-ui', 'ui-serif', 'ui-sans-serif', 'ui-monospace', 'ui-rounded', 'emoji', 'math', 'fangsong']);
 // Names a browser reads only unquoted.
 const BARE = new Set([...GENERIC, '-apple-system']);
-// What a font name may hold: letters and digits in any script, spaces, dots, hyphens and underscores.
-const NAME = /^[\p{L}\p{N} ._-]+$/u;
+// What a font name may hold: letters (with their combining marks) and digits in any script, spaces, dots, hyphens and
+// underscores. Nothing here can end a CSS string or declaration.
+const NAME = /^[\p{L}\p{M}\p{N} ._-]+$/u;
+const NOT_NAME = /[^\p{L}\p{M}\p{N} ._-]/gu;
 
 /** The parts of a CSS font-family list, trimmed and in order: '"Inter", sans-serif' gives ['"Inter"', 'sans-serif']. */
 const parts = (family) => String(family ?? '').split(',').map((part) => part.trim());
@@ -36,7 +38,7 @@ export function fontFamilyProblem(family) {
  * 'SF Pro Text' gives `'SF Pro Text',system-ui,sans-serif`; '"Inter", sans-serif' gives `'Inter',sans-serif`.
  */
 export function fontStack(family) {
-  const names = parts(family).map((part) => unquote(part).replace(/[^\p{L}\p{N} ._-]/gu, '').trim()).filter(Boolean);
+  const names = parts(family).map((part) => unquote(part).replace(NOT_NAME, '').trim()).filter(Boolean);
   const css = names.map((name) => (BARE.has(name.toLowerCase()) ? name.toLowerCase() : `'${name}'`));
   if (!names.some((name) => GENERIC.has(name.toLowerCase()))) css.push('system-ui', 'sans-serif');
   return css.join(',');

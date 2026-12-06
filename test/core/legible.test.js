@@ -24,13 +24,16 @@ test('a font family is kept as a CSS list: each name quoted unless a keyword, wi
   assert.equal(fontStack('-apple-system, BlinkMacSystemFont, "Segoe UI"'), "-apple-system,'BlinkMacSystemFont','Segoe UI',system-ui,sans-serif");
   assert.equal(fontStack('Hiragino Sans'), "'Hiragino Sans',system-ui,sans-serif");
   assert.equal(fontStack('ヒラギノ角ゴシック'), "'ヒラギノ角ゴシック',system-ui,sans-serif", 'names in any script are kept');
+  // Scripts whose letters carry combining marks (Devanagari, Thai) keep them: dropping a mark names another font.
+  assert.equal(fontStack('मुक्त'), "'मुक्त',system-ui,sans-serif");
+  assert.equal(fontStack('สารบรรณ'), "'สารบรรณ',system-ui,sans-serif");
   // A family that never passed the check still draws as safe CSS.
   assert.equal(fontStack("Inter';}body{color:red"), "'Interbodycolorred',system-ui,sans-serif");
   assert.equal(fontStack(''), 'system-ui,sans-serif');
 });
 
 test('a font family is checked as a list, not only for being empty', () => {
-  for (const ok of ['Inter', 'SF Pro Text', '"Inter", sans-serif', "'Source Serif 4', serif", 'system-ui', 'Noto Sans JP']) assert.equal(fontFamilyProblem(ok), null, ok);
+  for (const ok of ['Inter', 'SF Pro Text', '"Inter", sans-serif', "'Source Serif 4', serif", 'system-ui', 'Noto Sans JP', 'मुक्त, sans-serif', 'ไทยสารบรรณ']) assert.equal(fontFamilyProblem(ok), null, ok);
   assert.equal(fontFamilyProblem('  '), 'name the font family');
   assert.match(fontFamilyProblem('Inter,, sans-serif'), /empty name between commas/);
   assert.match(fontFamilyProblem('Inter, '), /empty name between commas/);
