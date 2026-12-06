@@ -28,7 +28,13 @@ const within = (child, parent) => {
   const rel = path.relative(parent, child);
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
 };
-const why = (error) => String(error.stderr || error.message).trim().split('\n').find(Boolean) ?? 'git refused';
+// Git's first line in words for the page: without its "fatal:" label, and with each local path cut to its last part
+// (PL-152).
+const lastPart = (p) => p.split(/[\\/]/).filter(Boolean).pop() ?? '';
+const why = (error) => (String(error.stderr || error.message).trim().split('\n').find(Boolean) ?? 'git refused')
+  .replace(/^(?:fatal|error): /i, '')
+  .replace(/'((?:[A-Za-z]:)?[\\/][^']*)'/g, (_, p) => `'${lastPart(p)}'`) // quoted, spaces and all
+  .replace(/(?:[A-Za-z]:[\\/]|(?<![\w.~'-])\/)[^\s'"]*/g, lastPart);
 
 export const stampOf = (date = new Date()) => date.toISOString().replace(/\D/g, '').slice(0, 14);
 
@@ -66,19 +72,26 @@ function recorded(projectDir, featureId) {
   } catch { return null; }
 }
 
+const gone = (p) => !fs.existsSync(p.tree);
+// A part merged before a later one failed (PL-095) whose work tree was removed since: its target has its commit, so
+// nothing of it is lost and nothing is left to do there (PL-152). The merge, the review's look and the page skip it.
+const finished = (p) => Boolean(p.merged) && gone(p);
+// A part removed outside Playout before it merged.
+const lost = (p) => gone(p) && !p.merged;
+
 /**
- * The feature's work tree while it is there, or null. One with a part removed outside Playout ends it: the next build
- * removes the rest and its branch (PL-093), then makes a new one.
+ * The feature's work tree while it is there, or null. One with a part removed outside Playout before it merged ends
+ * it: the next build removes the rest and its branch (PL-093), then makes a new one.
  */
 export function readSpace(projectDir, featureId) {
   const space = recorded(projectDir, featureId);
-  return space?.parts.every((p) => fs.existsSync(p.tree)) ? space : null;
+  return space && !space.parts.some(lost) ? space : null;
 }
 
 /** The feature's work tree as recorded when a part of it was removed outside Playout, so Review can offer the discard. */
 export function removedSpace(projectDir, featureId) {
   const space = recorded(projectDir, featureId);
-  return space?.parts.some((p) => !fs.existsSync(p.tree)) ? space : null;
+  return space?.parts.some(lost) ? space : null;
 }
 
 // ---------- what is running in a work tree (PL-151) ----------
@@ -180,8 +193,10 @@ export function onSpace(project, space) {
 export async function openSpace(ctx, now = new Date()) {
   const home = { ...ctx.project, folders: readProject(ctx.projectDir).folders };
   sweepGone(ctx.projectDir);
-  const had = readSpace(ctx.projectDir, ctx.featureId);
-  if (!had && recorded(ctx.projectDir, ctx.featureId)) {
+  // A build needs every part: with one removed outside Playout, merged or not, the build starts a new work tree.
+  const kept = recorded(ctx.projectDir, ctx.featureId);
+  const had = kept?.parts.some(gone) ? null : kept;
+  if (!had && kept) {
     // A part was removed outside Playout: the new work tree replaces the whole old one, so its other parts and its
     // branch go first rather than stay forever.
     try {
@@ -298,14 +313,16 @@ export function instructionsFor(project, space, title, passed = 'The review foun
   // The checks of the folders in these work trees, not only the first folder's.
   const checks = [...new Set(space.parts.flatMap((p) => p.labels.flatMap((label) => ['build', 'test'].map((name) => folderCommand(project, label, name)))).filter(Boolean))];
   const lines = [
-    `Playout built "${title}" in its own Git work tree. ${passed} Nothing is merged yet.`,
+    `Playout built "${title}" in its own Git work tree. ${passed} ${mergedSoFar(space.parts)}`,
     '',
   ];
+  const some = space.parts.some((p) => p.merged);
   for (const part of space.parts) {
     const target = targetOf(project, part);
     lines.push(
       ...(space.parts.length > 1 ? [`## ${named(part)}`] : []),
-      `Work tree: ${part.tree}`,
+      ...(part.merged ? [`Merged into ${part.merged.target} at ${part.merged.sha.slice(0, 7)}. It stays merged: do not merge it again.`] : []),
+      `Work tree: ${part.tree}${gone(part) ? ' (removed)' : ''}`,
       `Branch: ${space.branch}`,
       `Repository: ${part.top}`,
       `Merge into: ${target ?? '(no branch: name one in the project settings, "Merge into")'}`,
@@ -318,22 +335,39 @@ export function instructionsFor(project, space, title, passed = 'The review foun
     '1. Look for other work first. Playout cannot see all of it: other agents, threads, harnesses or windows working in the repository, and commits on the target branch since the build started. If anything else is happening on that branch, wait.',
     '2. Leave the owner\'s folder alone: do not commit, stash, reset or overwrite their uncommitted changes there.',
     `3. In the work tree, bring in the target branch and run the checks${checks.length ? `: ${checks.join(', ')}` : ''}. Settle any conflict there, not in the owner's folder.`,
-    '4. Merge the branch into the target branch. Do not push unless the owner asks.',
+    `4. Merge the branch into the target branch${some ? ' of each repository not merged yet' : ''}. Do not push unless the owner asks.`,
     '5. Then remove the work tree (git worktree remove <work tree>) and delete the branch.',
   );
   return lines.join('\n');
 }
 
+/**
+ * What is merged so far, said by every message after a partial merge (PL-152): "Nothing is merged yet.", or the
+ * parts merged, which stay merged, and the parts not merged yet.
+ */
+export function mergedSoFar(parts) {
+  const done = parts.filter((p) => p.merged);
+  if (!done.length) return 'Nothing is merged yet.';
+  const rest = parts.filter((p) => !p.merged).map(named);
+  return [
+    ...done.map((p) => `${named(p)} is merged into ${p.merged.target} at ${p.merged.sha.slice(0, 7)} and stays merged.`),
+    ...(rest.length ? [`${rest.join(' and ')} ${rest.length > 1 ? 'are' : 'is'} not merged yet.`] : []),
+  ].join(' ');
+}
+
+const mergedOf = (p) => (p.merged ? { target: p.merged.target, sha: p.merged.sha.slice(0, 7) } : null);
+
 /** What the owner sees of the work tree: where it is, its branch, where it merges, and what changed since the review. */
 export function spaceView(project, space, title, { ready = false, passed } = {}) {
-  const gone = space.parts.filter((p) => !fs.existsSync(p.tree));
-  const changes = ready && !gone.length ? sinceReview(space) : []; // only a reviewed feature merges: no need to look before
+  const removed = space.parts.some(lost);
+  const changes = ready && !removed ? sinceReview(space) : []; // only a reviewed feature merges: no need to look before
   return {
     branch: space.branch,
     at: space.at,
-    // A part removed outside Playout (PL-151): the rest can only be discarded, or replaced by the next build.
-    removed: gone.length > 0,
-    parts: space.parts.map((p) => ({ label: named(p), tree: p.tree, repo: p.top, base: p.base.slice(0, 7), from: p.from, target: targetOf(project, p), merged: p.merged ? { target: p.merged.target, sha: p.merged.sha.slice(0, 7) } : null, removed: gone.includes(p) })),
+    // A part removed outside Playout before it merged (PL-151): the rest can only be discarded, or replaced by the
+    // next build. A merged part removed since leaves the rest to merge (PL-152).
+    removed,
+    parts: space.parts.map((p) => ({ label: named(p), tree: p.tree, repo: p.top, base: p.base.slice(0, 7), from: p.from, target: targetOf(project, p), merged: mergedOf(p), removed: gone(p) })),
     instructions: instructionsFor(project, space, title, passed),
     unreviewed: changes.map(({ label, files }) => ({ label, files })),
     seen: changes.length ? seenOf(changes) : null,
@@ -395,8 +429,8 @@ function lookAt(p) {
   }
 }
 
-/** The work trees that changed since the review looked at them, with the files by name. */
-export const sinceReview = (space) => space.parts.map(lookAt).filter((l) => l.changed);
+/** The work trees that changed since the review looked at them, with the files by name. A finished part is skipped. */
+export const sinceReview = (space) => space.parts.filter((p) => !finished(p)).map(lookAt).filter((l) => l.changed);
 
 /** What the owner confirmed: the work trees as they were when shown. Any edit after that needs a new confirmation. */
 const seenOf = (changes) => changes.map((c) => c.now).join(' ');
@@ -421,14 +455,36 @@ const isAncestor = (top, a, b) => tryGit(top, 'merge-base', '--is-ancestor', a, 
  * Merges the feature's branch back, then removes its work trees and branch. The target is brought into the work
  * tree first, so a conflict stays there and the target only ever moves forward. Where the target is checked out,
  * git moves it only when that leaves the person's uncommitted changes as they are; otherwise nothing is merged.
- * @returns {{ merged: Array<{ label: string, target: string, sha: string }> }}
+ * Every refusal is a 409 in words for the page: git failing in a way Playout does not expect says so plainly, without
+ * git's own text or a local path (PL-152).
+ * @returns {{ merged: Array<{ label: string, target: string, sha: string }> }} every part merged, earlier tries too
  */
 export async function mergeSpace(project, projectDir, featureId, { seen = null } = {}) {
+  const doing = {}; // the part the merge is busy with before any target moves, to name it should git stop there
+  try {
+    return await mergeParts(project, projectDir, featureId, seen, doing);
+  } catch (caught) {
+    const error = caught.status === 409 ? caught : refused(`Git stopped unexpectedly${doing.part ? ` in ${named(doing.part)}` : ''} before the merge started, so nothing was merged this time. Try again, or copy the instructions and merge with another harness.`);
+    // After a part merged, in this try or an earlier one: say which, so "Nothing was merged" is not read as nothing at
+    // all (PL-095, PL-152). A retry leaves the merged parts as they are: their target already has their commit.
+    const parts = recorded(projectDir, featureId)?.parts ?? [];
+    if (parts.some((x) => x.merged)) {
+      const rest = parts.filter((x) => !x.merged).map(named);
+      error.message += ` ${parts.filter((x) => x.merged).map((x) => `${named(x)} was merged into ${x.merged.target}.`).join(' ')} ${rest.join(' and ')} ${rest.length > 1 ? 'were' : 'was'} not merged.`;
+    }
+    throw error;
+  }
+}
+
+async function mergeParts(project, projectDir, featureId, seen, doing) {
   const space = readSpace(projectDir, featureId);
   if (!space) throw refused('There is no work tree to merge for this feature. Build it first.');
   assertIdle(projectDir, featureId, null, 'Nothing was merged.');
+  // A merged part whose work tree is gone is skipped: its target has its commit already (PL-152).
+  const live = space.parts.filter((p) => !finished(p));
   const plans = [];
-  for (const p of space.parts) {
+  for (const p of live) {
+    doing.part = p;
     const target = targetOf(project, p);
     if (!target) throw refused(`${named(p)} was on no branch when the build started. Name the branch to merge into in the project settings.`);
     if (!tryGit(p.top, 'rev-parse', '--verify', '-q', `refs/heads/${target}`)) throw refused(`There is no branch ${target} in ${named(p)}. Nothing was merged.`);
@@ -442,7 +498,7 @@ export async function mergeSpace(project, projectDir, featureId, { seen = null }
   }
   // Only what the review saw merges. Edits since (another harness, a person) are named, and merge only once the owner
   // confirmed them as shown; a new review takes them in too. Every work tree is looked at before any merges.
-  const looks = space.parts.map(lookAt);
+  const looks = live.map(lookAt);
   const changes = looks.filter((l) => l.changed);
   if (changes.length && seen !== seenOf(changes)) throw refused(`Changed since the review: ${listOf(changes)}. Nothing was merged. Review it again, or look at them and confirm.`);
   // Exactly the trees looked at are committed, never the work tree read again: what the review's fix rounds left
@@ -450,6 +506,7 @@ export async function mergeSpace(project, projectDir, featureId, { seen = null }
   const tips = new Map();
   for (const l of looks) {
     const p = l.part;
+    doing.part = p;
     let tip = l.head;
     if (l.now !== git(p.tree, ['rev-parse', `${l.head}^{tree}`])) {
       tip = git(p.tree, ['commit-tree', l.now, '-p', l.head, '-m', l.changed ? 'Playout: changes from the review, and changes after it the owner confirmed' : 'Playout: changes from the review'], AUTHOR);
@@ -459,12 +516,15 @@ export async function mergeSpace(project, projectDir, featureId, { seen = null }
     tips.set(p.tree, tip);
     if (tip) p.reviewed = l.now; // reviewed, or confirmed as shown
   }
+  doing.part = null;
   writeJson(spaceFile(projectDir, featureId), space);
-  const late = space.parts.map(lookAt).filter((l) => l.changed || l.head !== tips.get(l.part.tree));
+  const late = live.map(lookAt).filter((l) => l.changed || l.head !== tips.get(l.part.tree));
   if (late.length) throw refused(`Changed during the merge: ${listOf(late)}. Nothing was merged. Look at it, then merge again.`);
-  const merged = [];
+  const record = (p) => space.parts.find((x) => x.tree === p.tree);
+  let at = null;
   try {
     for (const p of plans) {
+      at = p;
       const mine = tips.get(p.tree);
       const moved = () => refused(`${named(p)} changed during the merge. Nothing was merged there. Look at it, then merge again.`);
       if (git(p.tree, ['rev-parse', 'HEAD']) !== mine) throw moved();
@@ -483,7 +543,7 @@ export async function mergeSpace(project, projectDir, featureId, { seen = null }
       if (tip !== mine && tip !== onto && tryGit(p.tree, 'rev-parse', '-q', '--verify', `${tip}^1`) !== mine) throw moved();
       // Playout's own commit and merge are not edits after the review: should moving the target fail, a second try
       // does not name them.
-      space.parts.find((x) => x.tree === p.tree).reviewed = git(p.tree, ['rev-parse', 'HEAD^{tree}']);
+      record(p).reviewed = git(p.tree, ['rev-parse', 'HEAD^{tree}']);
       writeJson(spaceFile(projectDir, featureId), space);
       // The target only moves forward: every commit it had is in what it moves to.
       if (!isAncestor(p.tree, onto, tip)) throw refused(`${p.target} would lose commits in ${named(p)}. Nothing was merged there.`);
@@ -495,25 +555,27 @@ export async function mergeSpace(project, projectDir, featureId, { seen = null }
       } catch (error) {
         throw refused(`${p.target} could not be moved in ${named(p)}: ${why(error)} Nothing of yours was changed. Commit or set aside your changes there, or merge with another harness.`);
       }
-      merged.push({ label: named(p), target: p.target, sha: tip.slice(0, 7) });
       // Recorded at once: should a later part fail, the record and a retry know this one is in (PL-095).
-      space.parts.find((x) => x.tree === p.tree).merged = { target: p.target, sha: tip };
+      record(p).merged = { target: p.target, sha: tip };
       writeJson(spaceFile(projectDir, featureId), space);
     }
   } catch (error) {
-    // A later part failed after earlier ones merged: say which, so "Nothing was merged there" is not read as nothing
-    // at all. A retry leaves the merged parts as they are: their target already has their commit.
-    if (merged.length) {
-      const rest = plans.slice(merged.length).map(named);
-      error.message += ` ${merged.map((m) => `${m.label} was merged into ${m.target}.`).join(' ')} ${rest.join(' and ')} ${rest.length > 1 ? 'were' : 'was'} not merged.`;
-    }
-    throw error;
+    // Git failing where Playout expects nothing to fail: said plainly, not with git's text or a path (PL-152).
+    if (error.status === 409) throw error; // a git failure carries git's exit code as its status
+    throw refused(`Git stopped unexpectedly while merging ${named(at)}. Nothing was merged there. Try again, or copy the instructions and merge with another harness.`);
   }
+  const merged = space.parts.filter((x) => x.merged).map((x) => ({ label: named(x), target: x.merged.target, sha: x.merged.sha.slice(0, 7) }));
   // Without --force: anything that landed in a work tree during the merge is kept, never deleted.
   const left = plans.filter((p) => tryGit(p.top, 'worktree', 'remove', p.tree) === null);
   for (const p of plans.filter((x) => !left.includes(x))) {
     tryGit(p.top, 'worktree', 'prune');
     tryGit(p.top, 'branch', '-D', space.branch);
+  }
+  // A part skipped because its work tree is gone needs git's record of it pruned, and its branch deleted only while
+  // its target has every commit of it: one committed after it merged, before its work tree was removed, is kept.
+  for (const p of space.parts.filter((x) => !live.includes(x))) {
+    tryGit(p.top, 'worktree', 'prune');
+    if (isAncestor(p.top, `refs/heads/${space.branch}`, p.merged.sha)) tryGit(p.top, 'branch', '-D', space.branch);
   }
   if (left.length) writeJson(spaceFile(projectDir, featureId), { ...space, parts: space.parts.filter((x) => left.some((p) => p.tree === x.tree)) });
   else fs.rmSync(spaceFile(projectDir, featureId), { force: true });
@@ -597,14 +659,19 @@ function losses(space, projectDir, featureId, mine = null) {
   return looks;
 }
 
-/** What the discard dialog names: each part's uncommitted files and commits that would be lost, or why it is refused. */
+/**
+ * What the discard dialog names: each part's uncommitted files and commits that would be lost, or why it is refused;
+ * and the parts merged already, which stay merged (PL-152).
+ */
 export function discardView(projectDir, featureId) {
   const space = recorded(projectDir, featureId);
   if (!space) return null;
+  const merged = space.parts.filter((p) => p.merged).map((p) => ({ label: named(p), ...mergedOf(p) }));
+  const rest = space.parts.filter((p) => !p.merged).map(named);
   try {
-    return { parts: losses(space, projectDir, featureId), why: null };
+    return { parts: losses(space, projectDir, featureId), merged, rest, why: null };
   } catch (error) {
-    return { parts: [], why: error.message };
+    return { parts: [], merged, rest, why: error.message };
   }
 }
 
