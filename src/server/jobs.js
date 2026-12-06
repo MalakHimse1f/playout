@@ -45,8 +45,8 @@ export function createJobs({ publish, changed = () => {} }) {
   const live = () => [...jobs.values()].filter((j) => j.state === 'running');
 
   // What a stage cost, the plan of a build and how each check went: a client that arrives later counts and draws from these.
-  // How a build saved and committed its work, and that someone asked it to stop, are kept too.
-  const lasting = (event) => event.entry || event.build || event.check || event.save || event.stopping;
+  // How a build saved and committed its work, that someone asked it to stop, and what a run waits for are kept too.
+  const lasting = (event) => event.entry || event.build || event.check || event.save || event.stopping || event.waiting;
 
   /** `about` is what only some events say, such as the orders of a build call or the check a review runs. */
   function record(job, type, { stage, text, entry, ...about } = {}) {

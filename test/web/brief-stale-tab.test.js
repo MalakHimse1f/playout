@@ -12,9 +12,9 @@ import { findBrowser } from '../../src/server/raster.js';
 import { tempDir, write } from '../server/helpers.js';
 
 test('a run that waited before its first stage says it waits for people, not that a stage is done', () => {
-  const line = 'stopping before decisions: the facts need a confirmed answer. Decide them, or run with --auto.';
-  const words = stripWords({ state: 'done', kind: 'run', stage: 'decisions', plan: ['decisions'], stages: {}, entries: [], lines: [line] });
-  assert.deepEqual([words.title, words.line], ['Waiting for people', 'Waiting before Decisions.']);
+  const waiting = { stage: 'decisions', reason: 'facts', why: 'the facts need a confirmed answer' };
+  const words = stripWords({ state: 'done', kind: 'run', stage: 'decisions', plan: ['decisions'], stages: {}, entries: [], lines: [], waiting });
+  assert.deepEqual([words.title, words.line], ['Waiting for people', 'Waiting before Decisions: the facts need a confirmed answer. Confirm them in Decide, then draw the decisions.']);
 });
 
 let browser;

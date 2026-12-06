@@ -468,3 +468,43 @@ test('a press on the control closes the panel whichever control or link opened i
   assert.deepEqual(out.newBarPress, ['false', false], 'a new bar\'s control closes the panel the old one opened');
   assert.deepEqual(out.keyboardAfter, ['true', true], 'a keyboard click after that still opens it');
 });
+
+// ---------- PL-370: a run that waits for people says what for and what to do in the app ----------
+
+for (const width of [1440, 800, 360]) {
+  test(`at ${width}px a waiting run says its whole waiting line, here and of another feature, never Done or --auto`, { skip }, async (t) => {
+    const out = await inBrowser(t, width, 800, `async ({ panel, settle }) => {
+      const ended = new Date().toISOString();
+      const started = window.__state.activity[0].started;
+      const concept = { stage: 'layout', reason: 'concept', why: 'the decisions are from earlier concept settings' };
+      const facts = { stage: 'decisions', reason: 'facts', why: 'the facts need a confirmed answer' };
+      window.__set({
+        job: { id: 'j1', kind: 'run', state: 'done', stage: 'decisions', plan: ['decisions'], stages: {}, entries: [], lines: [], started, ended, request: { stage: 'decisions' }, waiting: facts },
+        activity: [
+          { id: 'j1', label: 'Drawing the decisions', project: 'pennywise', projectName: 'Pennywise budgeting', feature: 'onboarding', kind: 'run', state: 'done', started, ended, waiting: facts, open: '/p/pennywise/f/onboarding/decide' },
+          { id: 'w2', label: 'Laying out the screens', project: 'pennywise', projectName: 'Pennywise budgeting', feature: 'a-feature-with-a-rather-long-name-that-goes-on', kind: 'run', state: 'done', started, ended, waiting: concept, open: '/p/pennywise/f/other/layout' },
+        ],
+      });
+      await settle();
+      document.querySelector('.act-btn').click(); await settle();
+      const pop = document.querySelector('.act-pop');
+      const lines = [...pop.querySelectorAll('.act-row')].map((r) => {
+        r.scrollIntoView({ block: 'nearest' });
+        const box = pop.getBoundingClientRect();
+        const d = r.querySelector('.act-d');
+        const b = d.getBoundingClientRect();
+        return { text: d.textContent, cut: d.scrollWidth > d.clientWidth + 1 || b.left < box.left - 0.5 || b.right > box.right + 0.5 || b.right > innerWidth + 0.5 };
+      });
+      return { lines, rows: panel().rows, scroll: document.documentElement.scrollWidth <= innerWidth + 1 };
+    }`);
+    const [here, other] = out.lines;
+    assert.equal(here.text, 'Waiting before Decisions: the facts need a confirmed answer. Confirm them in Decide, then draw the decisions.');
+    assert.equal(other.text, 'Waiting before Layout: the decisions are from earlier concept settings. Redraw them from Brief, then lay it out again.');
+    for (const line of out.lines) assert.equal(line.cut, false, `${line.text} whole inside the panel`);
+    for (const r of out.rows) {
+      assert.doesNotMatch(r.text, /--auto|\bDone\b/, r.text);
+      assert.ok(r.whole, `${r.buttons.join(', ')} whole`);
+    }
+    assert.ok(out.scroll, 'no sideways scroll');
+  });
+}
