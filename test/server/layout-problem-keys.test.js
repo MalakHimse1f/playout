@@ -82,3 +82,14 @@ test('a problem key names list items by id, by device and pose, or by what an it
   assert.equal(problemKey(layout, { path: 'fixture.today', msg }), problemKey(structuredClone(layout), { path: 'fixture.today', msg }), 'a path with no list in it');
   assert.equal(problemKey(layout, { path: 'parts[99].node', msg }), JSON.stringify([['parts', 99, 'node'], msg]), 'an item that is not there keeps its position');
 });
+
+test('a redraw with thousands of bad items is checked in moments, not minutes', () => {
+  // An agent's answer has no size limit, so naming the items of a list once, not once per problem, keeps the check
+  // from growing with the square of it and holding up the server.
+  const notes = Array.from({ length: 12000 }, (_, i) => ({ part: 'no-such-part', text: `Note ${i % 2}` }));
+  const started = Date.now();
+  const problems = redrawToday(record, (s) => { s.notes = notes; });
+  const took = Date.now() - started;
+  assert.ok(took < 3000, `took ${took} ms`);
+  assert.equal(problems.filter((p) => p.path.endsWith('.part')).length, 12000, 'each bad note is still sent back');
+});
