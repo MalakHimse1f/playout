@@ -14,6 +14,12 @@ Since PL-086 order files for outside agents carry a Visual direction section, bu
 
 A report about a visual direction line matches that line and is routed to the Visual step, or the order tells agents those lines can't be reported.
 
+Decided 2026-12-05 by the orchestrator for Lane (Lane may change it): token lines can be reported, not ruled out. The lines a report is matched against come from the order file itself: after the lines Playout keeps for the order, every line `renderOrder` prints is listed, so a section added to the order later can be reported the day it is added. Matching renders the order without the project's own settings (the frozen hand-off policy still applies); a line those settings change, such as a capability or profile section, matches only by likeness.
+
+Decided 2026-12-05 by the orchestrator for Lane (Lane may change it): a token line has no drawing or decision to comment on, so its report card on the order says "Product changes the visual direction in the Visual step" and offers "Open the Visual step" beside "Keep the line". The Visual step shows open token line reports beside the accepted direction, where product accepts another direction or keeps the line with a reason. Once another direction is accepted, the report's line is gone and it is kept or dismissed like any report whose line changed.
+
+Decided 2026-12-05 by the orchestrator for Lane (Lane may change it): the other sections matching missed are routed by where they come from. A screen line as printed (and a scenario drawing or existing screen evidence line naming one of the order's screens) goes to that screen's drawing. A state as printed, the note with the choice, and an option the decision set aside under "Do not build" go to the decision. Every other line Playout writes from the rest of the spec ("Build this in", the screens and parts intros, Changed since, Still open, Answered, extension sections) is matched and shown under its section with only "Keep the line", and says to change it where it comes from.
+
 ## Definition of done
 
 ```gherkin

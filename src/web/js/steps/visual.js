@@ -6,6 +6,7 @@
 import * as R from '/core/record.js';
 import { deviceName } from '/core/targets.js';
 import { api, jobId } from '../api.js';
+import { visualReports } from '../backlog/reports.js';
 import { stateBlock } from '../chrome.js';
 import { clear, dialog, h, icon, toast } from '../ui.js';
 import { familyFor, sampleHTML, sampleSize } from '../visual/sample.js';
@@ -137,6 +138,8 @@ export default {
           h('div.sec-act', h('button.btn.wide', { type: 'button', onclick: () => frame.go('spec') }, 'Open the spec'))) : h('div.sec',
           h('div.sec-k', 'How it works'), h('h3', 'Accept one direction'),
           h('p', 'Its tokens go into the spec for the build agent. Reject the ones that do not fit.')),
+        // A build agent's report about a token line of the accepted direction is shown here, where it is changed (PL-138).
+        approved ? visualReports({ s: state.get(), repaint: paint }) : null,
         h('div.sec', { data: { k: 'layout' } },
           h('div.sec-k', 'Layout'), h('h3', 'Wireframes stay plain'),
           h('p', 'The samples stay in this step. Layout keeps unstyled wireframes, so you judge structure apart from style.'),

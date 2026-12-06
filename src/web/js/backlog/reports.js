@@ -73,7 +73,9 @@ export function openReports(ctx, orderId) {
   return entryOf(ctx).list.filter((r) => !r.outcome && (!orderId || r.order === orderId));
 }
 
-const WHERE = { title: 'Title', goal: 'Goal', done: 'Done when', dont: 'Do not build', stop: 'Stop and ask', rule: 'Project rule', given: 'Given', when: 'When', then: 'Then', state: 'State', screen: 'Screen', part: 'Part' };
+const WHERE = { title: 'Title', goal: 'Goal', done: 'Done when', dont: 'Do not build', stop: 'Stop and ask', rule: 'Project rule', given: 'Given', when: 'When', then: 'Then', state: 'State', screen: 'Screen', part: 'Part', visual: 'Visual direction', note: 'Note with the choice', option: 'Do not build' };
+// A line the order file prints from elsewhere is named by its section (PL-138).
+const whereOf = (at) => WHERE[at.field] ?? at.label ?? 'Work order';
 const engineer = (ctx) => ['engineering', 'lead'].includes(ctx.s.me?.seat);
 
 async function act(ctx, report, body, done) {
@@ -184,17 +186,18 @@ async function take(ctx, report, button) {
 }
 
 /** One report as a card: who said what about the line, and the one or two things a person can do with it. */
-function card(ctx, item, report, { quote = true } = {}) {
+function card(ctx, item, report, { quote = true, inVisual = false } = {}) {
   const at = report.at;
   const how = at?.how;
-  const primary = !at ? null
+  const primary = !at || how === 'none' ? null
+    : how === 'visual' ? (inVisual ? null : h('button.btn.sm.pri', { type: 'button', onclick: () => ctx.go?.('visual') }, 'Open the Visual step'))
     : how === 'correct'
       ? (engineer(ctx) ? h('button.btn.sm.pri', { type: 'button', onclick: () => correct(ctx, item, report) }, 'Correct the line') : null)
       : h('button.btn.sm.pri', { type: 'button', onclick: (e) => take(ctx, report, e.currentTarget) }, how === 'decision' ? 'Take it to the decision' : 'Comment on the drawing');
   return h(`div.rp-card${report.outcome ? '.rp-done' : ''}`, { data: { report: report.id } },
     h('div.rp-k', h('i.rp-m', { attrs: { 'aria-hidden': 'true' } }, '!'),
       h('span', h('b', report.by || 'Someone in the repository'), ' reported this line'), h('time', relTime(report.written))),
-    quote && at ? h('p.rp-line', h('span', WHERE[at.field]), h('q', at.text)) : null,
+    quote && at ? h('p.rp-line', h('span', whereOf(at)), h('q', at.text)) : null,
     !at && report.line ? h('p.rp-line', h('span', 'Not found'), h('q', report.line)) : null,
     report.error ? h('p.rp-line', h('span', 'Cannot be read'), report.error) : null,
     h('p.rp-said', report.happened),
@@ -202,6 +205,8 @@ function card(ctx, item, report, { quote = true } = {}) {
     report.stale ? h('p.rp-old', 'Written against an earlier version of the spec. The line may have changed since.') : null,
     !at && !report.error && !report.outcome ? h('p.rp-old', 'No line of this work order reads like it now. It may have been changed already. It cannot be moved to another line: keep it as a record or dismiss it, with a reason.') : null,
     !report.outcome && how === 'correct' && !engineer(ctx) ? h('p.rp-old', 'Engineering corrects this line.') : null,
+    !report.outcome && how === 'visual' ? h('p.rp-old', inVisual ? 'Accept another direction here, or keep the line with a reason.' : 'Product changes the visual direction in the Visual step.') : null,
+    !report.outcome && how === 'none' ? h('p.rp-old', 'Playout writes this line from the rest of the spec. Change it where it comes from, or keep the line with a reason.') : null,
     report.outcome
       ? h('p.rp-fix.rp-out', h('span', `${report.outcome.kept ? 'Kept' : 'Dismissed'} by ${report.outcome.by} · ${relTime(report.outcome.at)}`), report.outcome.why)
       : h('div.rp-act',
@@ -237,6 +242,20 @@ export function reportSection(item, ctx, d = 1) {
     h('p.rp-lead', `From the repository, by an agent or a person working outside Playout.${below ? ` ${below === 1 ? 'It is marked' : `${below} are marked`} on ${below === 1 ? 'its line' : 'their lines'} below.` : ''}`),
     elsewhere.map((r) => card(ctx, item, r)),
     answered.map((r) => card(ctx, item, r)));
+}
+
+/**
+ * In the Visual step: the open reports about a line of the accepted direction, from any order (PL-138). People accept
+ * another direction there, or keep the line with a reason.
+ */
+export function visualReports(ctx) {
+  const open = openReports(ctx).filter((r) => r.at?.how === 'visual');
+  if (!open.length) return null;
+  return h('div.sec.rp', { data: { k: 'reports' } },
+    h('div.sec-k', 'From the repository'),
+    h('h3', open.length === 1 ? 'A token line is reported' : `${open.length} token lines are reported`),
+    h('p.rp-lead', 'An agent or a person building a work order says a line of this direction is wrong or cannot work.'),
+    open.map((r) => card(ctx, { id: r.order }, r, { inVisual: true })));
 }
 
 // Why a report is on no order of this slice: what the summary says beside it.
