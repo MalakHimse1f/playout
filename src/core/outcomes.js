@@ -251,6 +251,10 @@ export function computeOutcomes({ projectId, projectName, settings = {}, feature
   const sendBacks = rows.flatMap((r) => r.sendBackEntries).sort((a, b) => String(b.at).localeCompare(String(a.at)));
   const spendRows = rows.filter((r) => r.spendUsd > 0);
   const avgSpend = spendRows.length ? round(spendRows.reduce((sum, r) => sum + r.spendUsd, 0) / spendRows.length) : null;
+  // Slices over the limit without an exception of their own that covers it, as the chart draws them (PL-245).
+  const overWithout = rows.filter((r) => r.over > 0 && !r.hasException).length;
+  const exceptionsSub = overWithout ? `${overWithout} ${overWithout === 1 ? 'slice' : 'slices'} went over without an exception`
+    : exceptions.length ? `${exceptions.length} granted by engineering` : 'Every slice inside the limit';
 
   const tiles = [
     {
@@ -279,7 +283,7 @@ export function computeOutcomes({ projectId, projectName, settings = {}, feature
       label: formatSpend(avgSpend) ? 'Agent spend per slice' : 'Limit exceptions',
       sub: formatSpend(avgSpend)
         ? `From ${spendRows.length} ${spendRows.length === 1 ? 'feature' : 'features'} with run costs`
-        : exceptions.length ? `${exceptions.length} granted by engineering` : 'Every slice inside the limit',
+        : exceptionsSub,
     },
   ];
 
