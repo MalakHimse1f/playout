@@ -168,7 +168,8 @@ async function inBrowser(t, width, height, script) {
         window.__state.job.started = window.__state.activity[0].started = window.__state.activity[1].started = new Date(Date.now() - 185000).toISOString();
       </script>
       <script type="module">
-        import { activityButton } from ${JSON.stringify(modules())};
+        import { activityButton, openActivity } from ${JSON.stringify(modules())};
+        window.__activity = { activityButton, openActivity };
         import { installSegmentedControls } from ${JSON.stringify(segmented())};
         const settle = (ms = 300) => new Promise((resolve) => { setTimeout(resolve, ms); });
         const hit = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); };
@@ -342,4 +343,128 @@ test('the control\'s name holds still while its time ticks, so a screen reader d
   assert.equal(out.after.label, out.before.label, 'the accessible name does not change with the clock');
   assert.equal(out.after.title, out.before.title, 'nor does its tooltip');
   assert.match(out.before.label, /^Agent activity: [^,;]+; 2 working$/);
+});
+
+// ---------- PL-238: the control says whether its panel is open ----------
+
+test('a screen reader hears the panel state: opened with the keyboard it reports expanded, after Escape collapsed', { skip }, async (t) => {
+  const out = await inBrowser(t, 1440, 900, `async ({ settle }) => {
+    const btn = document.querySelector('.act-btn');
+    const state = () => ({
+      expanded: btn.getAttribute('aria-expanded'),
+      controls: btn.getAttribute('aria-controls'),
+      panel: Boolean(document.querySelector('.act-pop:not(.out)')),
+      points: Boolean(btn.getAttribute('aria-controls')) && document.getElementById(btn.getAttribute('aria-controls')) === document.querySelector('.act-pop:not(.out)'),
+    });
+    const closed = state();
+    btn.focus();
+    btn.click(); // Enter or Space on a focused button is its click
+    await settle();
+    const opened = state();
+    document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await settle();
+    return { closed, opened, escaped: state(), focus: document.activeElement === btn };
+  }`);
+  assert.deepEqual(out.closed, { expanded: 'false', controls: null, panel: false, points: false }, 'closed: collapsed');
+  assert.deepEqual(out.opened, { expanded: 'true', controls: out.opened.controls, panel: true, points: true }, 'open: expanded, and it names the panel it controls');
+  assert.deepEqual(out.escaped, { expanded: 'false', controls: null, panel: false, points: false }, 'after Escape: collapsed');
+  assert.ok(out.focus, 'Escape puts the focus back on the control');
+});
+
+test('the state follows every way the panel opens and closes: the control again, a click outside, a link elsewhere, a new bar', { skip }, async (t) => {
+  const out = await inBrowser(t, 1440, 900, `async ({ settle }) => {
+    let btn = document.querySelector('.act-btn');
+    const expanded = () => btn.getAttribute('aria-expanded');
+    const open = () => Boolean(document.querySelector('.act-pop:not(.out)'));
+    const seen = {};
+    btn.click(); await settle();
+    seen.clicked = [expanded(), open()];
+    btn.click(); await settle();
+    seen.clickedAgain = [expanded(), open()];
+    btn.click(); await settle();
+    document.querySelector('.shell').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    await settle();
+    seen.outside = [expanded(), open()];
+    // A "Show in Agent activity" link elsewhere on the page opens the panel through openActivity.
+    const link = document.querySelector('.shell').appendChild(Object.assign(document.createElement('a'), { href: '#', textContent: 'Show in Agent activity' }));
+    window.__activity.openActivity(link); await settle();
+    seen.link = [expanded(), open()];
+    btn.click(); await settle();
+    seen.linkThenControl = [expanded(), open()];
+    btn.click(); await settle();
+    // A new page's bar comes in while the panel is open: its control says open too.
+    const tools = document.querySelector('po-tools');
+    tools.replaceChildren(window.__activity.activityButton([]));
+    btn = tools.querySelector('.act-btn');
+    await settle();
+    seen.newBar = [expanded(), open()];
+    btn.click(); await settle();
+    seen.newBarClicked = [expanded(), open()];
+    return seen;
+  }`);
+  assert.deepEqual(out.clicked, ['true', true]);
+  assert.deepEqual(out.clickedAgain, ['false', false], 'the control again closes it');
+  assert.deepEqual(out.outside, ['false', false], 'a click outside closes it');
+  assert.deepEqual(out.link, ['true', true], 'opened from a link elsewhere, the control reports expanded');
+  assert.deepEqual(out.linkThenControl, ['false', false], 'and the control then closes it');
+  assert.deepEqual(out.newBar, ['true', true], 'a new bar\'s control knows the panel is open');
+  assert.deepEqual(out.newBarClicked, ['false', false]);
+});
+
+test('on a phone the sheet is the panel: the control reports expanded while the sheet is up, collapsed after Escape', { skip }, async (t) => {
+  const out = await inBrowser(t, 360, 800, `async ({ settle }) => {
+    const btn = document.querySelector('.act-btn');
+    btn.focus();
+    btn.click(); await settle();
+    const sheet = document.querySelector('.act-pop:not(.out)');
+    // The sheet's own box, not its opening animation's: along the bottom, the full width.
+    const opened = { expanded: btn.getAttribute('aria-expanded'), sheet: Boolean(sheet) && getComputedStyle(sheet).bottom === '0px' && sheet.offsetWidth === innerWidth, points: document.getElementById(btn.getAttribute('aria-controls')) === sheet };
+    document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await settle();
+    return { opened, escaped: btn.getAttribute('aria-expanded'), gone: !document.querySelector('.act-pop:not(.out)') };
+  }`);
+  assert.deepEqual(out.opened, { expanded: 'true', sheet: true, points: true }, 'the sheet is up along the bottom, and the control says so');
+  assert.equal(out.escaped, 'false');
+  assert.ok(out.gone);
+});
+
+test('a press on the control closes the panel whichever control or link opened it: the press outside does not leave the click to open it again', { skip }, async (t) => {
+  const out = await inBrowser(t, 1440, 900, `async ({ settle }) => {
+    let btn = document.querySelector('.act-btn');
+    const open = () => Boolean(document.querySelector('.act-pop:not(.out)'));
+    // A mouse or a finger: the press comes first, then the click (a keyboard's click has no press and detail 0).
+    const press = async () => {
+      btn.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true }));
+      btn.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+      await settle();
+    };
+    const seen = {};
+    await press();
+    seen.opened = [btn.getAttribute('aria-expanded'), open()];
+    await press();
+    seen.closedByControl = [btn.getAttribute('aria-expanded'), open()];
+    const link = document.querySelector('.shell').appendChild(Object.assign(document.createElement('a'), { href: '#', textContent: 'Show in Agent activity' }));
+    window.__activity.openActivity(link); await settle();
+    await press();
+    seen.linkThenPress = [btn.getAttribute('aria-expanded'), open()];
+    await press();
+    seen.pressAgain = [btn.getAttribute('aria-expanded'), open()];
+    // A new page's bar comes in while the panel is open: a press on its control closes it.
+    const tools = document.querySelector('po-tools');
+    tools.replaceChildren(window.__activity.activityButton([]));
+    btn = tools.querySelector('.act-btn');
+    await settle();
+    await press();
+    seen.newBarPress = [btn.getAttribute('aria-expanded'), open()];
+    btn.focus();
+    btn.click(); await settle(); // then the keyboard opens it again
+    seen.keyboardAfter = [btn.getAttribute('aria-expanded'), open()];
+    return seen;
+  }`);
+  assert.deepEqual(out.opened, ['true', true]);
+  assert.deepEqual(out.closedByControl, ['false', false]);
+  assert.deepEqual(out.linkThenPress, ['false', false], 'opened from a link, a press on the control closes it');
+  assert.deepEqual(out.pressAgain, ['true', true], 'and the next press opens it');
+  assert.deepEqual(out.newBarPress, ['false', false], 'a new bar\'s control closes the panel the old one opened');
+  assert.deepEqual(out.keyboardAfter, ['true', true], 'a keyboard click after that still opens it');
 });

@@ -26,11 +26,11 @@ Open work on the Playout web app.
 | [PL-439](work/PL-439/) | Only existing-screen claims are checked against the file they cite | Serious bugs | Bug | Queued |
 | [PL-481](work/PL-481/) | The start-up line about an interrupted concept step names the feature by its id and the concept by number | UI/UX | Bug | Queued |
 | [PL-482](work/PL-482/) | After the refusal for a swap marker Playout did not write, the owner is not told how to clear it | UI/UX | Bug | Queued |
+| [PL-486](work/PL-486/) | Other controls that open a popover never say whether it is open | UI/UX | Bug | Queued |
 | [PL-459](work/PL-459/) | A visitor refused while a step runs is told to stop it, which only its starter can do | UI/UX | Bug | Queued |
 | [PL-458](work/PL-458/) | Undo stays offered while Make a demo runs, and is gone once the demo lands | UI/UX | Bug | Queued |
 | [PL-455](work/PL-455/) | After a demo tap on a shared id the selection outline lands on the next screen | UI/UX | Bug | Queued |
 | [PL-237](work/PL-237/) | The Brief page keeps its own Autopilot Stop beside Agent activity | UI/UX | Bug | Queued |
-| [PL-238](work/PL-238/) | The Agent activity control never says whether its panel is open | UI/UX | Bug | Queued |
 | [PL-252](work/PL-252/) | A slice size chart with one bar leaves most of its height empty | UI/UX | Bug | Queued |
 | [PL-261](work/PL-261/) | The Runs and cost link under Measured so far hides under the sticky Build button | UI/UX | Bug | Queued |
 | [PL-267](work/PL-267/) | Project page step dots and feature rows say nothing to screen readers | UI/UX | Bug | Queued |
@@ -91,6 +91,7 @@ Open work on the Playout web app.
 | [PL-235](work/PL-235/) | Refactor board loose ends: unreadable captions at Fit, unexplained blank cells, raw research file and lost old findings | UI/UX | Bug | Queued |
 | [PL-052](work/PL-052/) | Decide on a phone | UI/UX | UI refactor | Queued |
 | [PL-053](work/PL-053/) | Layout on a phone | UI/UX | UI refactor | Queued |
+| [PL-487](work/PL-487/) | Agent activity opened from a replaced top bar loses focus on Escape and closes on resize | Moderate bugs | Bug | Queued |
 | [PL-236](work/PL-236/) | An ended run in Agent activity is named after its last stage, "Writing the outputs" | Moderate bugs | Bug | Queued |
 | [PL-239](work/PL-239/) | Agent activity can name the wrong agent for a job with no stage line | Moderate bugs | Bug | Queued |
 | [PL-240](work/PL-240/) | An ask counts as answered by an exception granted for another slice | Moderate bugs | Bug | Queued |
@@ -187,6 +188,7 @@ Open work on the Playout web app.
 | [PL-173](work/PL-173/) | Some iOS wording still reaches web-only features | Moderate bugs | Bug | Queued |
 | [PL-158](work/PL-158/) | The desktop Backlog section is display-only and misses folder changes | Moderate bugs | Bug | Queued |
 | [PL-214](work/PL-214/) | Refactor research picks off-topic examples and has loose ends in the Mobbin check, downloads and file names | Moderate bugs | Bug | Queued |
+| [PL-488](work/PL-488/) | A test covers another popover closing the Agent activity panel | Enhancements | Enhancement | Queued |
 | [PL-485](work/PL-485/) | The start-up line for an interrupted concept step names files relative to the concept, not the raw disk error | Enhancements | Enhancement | Queued |
 | [PL-464](work/PL-464/) | The repository format says a change, an Undo and Make a demo never run together on a concept | Enhancements | Enhancement | Queued |
 | [PL-463](work/PL-463/) | A test covers the setup page following the running setup job from the reply | Enhancements | Enhancement | Queued |
@@ -210,6 +212,7 @@ Open work on the Playout web app.
 | [PL-226](work/PL-226/) | One set of readiness fields rendered as PRD, pitch or RFC, plus an API-first start with no screens | New features | Enhancement | Queued |
 | [PL-227](work/PL-227/) | Team build policy: trunk or branches, tests first, cloud workers and a headless CI check | New features | Enhancement | Queued |
 | [PL-228](work/PL-228/) | Figma frames, design-system packages and existing code as pinned sources, with Compose and React Native examples | New features | Enhancement | Queued |
+| [PL-489](work/PL-489/) | On a phone the Agent activity sheet's focus ring is square over its rounded corners | Minor bugs | Bug | Queued |
 | [PL-483](work/PL-483/) | Comments in writeDemo and undoChange still say a change or Undo interrupted earlier | Minor bugs | Bug | Queued |
 | [PL-484](work/PL-484/) | A leftover .next/ with no swap marker is reported at start-up as an interrupted step that removed its unfinished files | Minor bugs | Bug | Queued |
 | [PL-461](work/PL-461/) | The Undo refusal does not name the running job beside its words | Minor bugs | Bug | Queued |
