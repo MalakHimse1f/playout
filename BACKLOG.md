@@ -18,7 +18,6 @@ Open work on the Playout web app.
 
 | ID | Title | Category | Type | Status |
 | --- | --- | --- | --- | --- |
-| [PL-305](work/PL-305/) | A code folder inside a larger repository is built in place with no stop recovery | Serious bugs | Bug | Queued |
 | [PL-148](work/PL-148/) | A cloned project's commands run without asking | Serious bugs | Bug | Queued |
 | [PL-151](work/PL-151/) | Work tree cleanup misses some cases | Serious bugs | Bug | Queued |
 | [PL-152](work/PL-152/) | After a partial merge, Discard, instructions and retries tell the old story | Serious bugs | Bug | Queued |
@@ -51,6 +50,7 @@ Open work on the Playout web app.
 | [PL-299](work/PL-299/) | A malformed backlog link shows a second error row in Backlog questions | UI/UX | Bug | Queued |
 | [PL-303](work/PL-303/) | Ask's change entries lose their Undone state and can briefly show twice | UI/UX | Bug | Queued |
 | [PL-308](work/PL-308/) | Builder lanes look alike when two builders use the same model | UI/UX | Bug | Queued |
+| [PL-311](work/PL-311/) | The build dialog names the package folder as the repository | UI/UX | Bug | Queued |
 | [PL-190](work/PL-190/) | The selected concept screen shows a double ring | UI/UX | Bug | Queued |
 | [PL-191](work/PL-191/) | Standalone feature pages show the feature id in the crumb | UI/UX | Bug | Queued |
 | [PL-127](work/PL-127/) | Output mapping squashes the Choose picker for a disallowed source field | UI/UX | Bug | Queued |
@@ -93,6 +93,9 @@ Open work on the Playout web app.
 | [PL-302](work/PL-302/) | Ask's questions and changes about a concept vanish in a new tab | Moderate bugs | Bug | Queued |
 | [PL-306](work/PL-306/) | A line report a builder writes during a build never reaches Playout | Moderate bugs | Bug | Queued |
 | [PL-307](work/PL-307/) | Stopped builder calls are missing from the feature's runs | Moderate bugs | Bug | Queued |
+| [PL-309](work/PL-309/) | A phone build of a monorepo package is refused as not a repository top | Moderate bugs | Bug | Queued |
+| [PL-312](work/PL-312/) | Hand-off instructions for a monorepo package name only the work tree top | Moderate bugs | Bug | Queued |
+| [PL-313](work/PL-313/) | A monorepo owned by another account is silently built in place | Moderate bugs | Bug | Queued |
 | [PL-139](work/PL-139/) | A dismissed report with no order disappears from view | Moderate bugs | Bug | Queued |
 | [PL-144](work/PL-144/) | Updates for no feature never leave the waiting folder | Moderate bugs | Bug | Queued |
 | [PL-142](work/PL-142/) | Visual direction checks miss some of the guide's limits | Moderate bugs | Bug | Queued |
@@ -153,6 +156,8 @@ Open work on the Playout web app.
 | [PL-300](work/PL-300/) | Reading a record with backlog links reads every feature's record | Minor bugs | Bug | Queued |
 | [PL-301](work/PL-301/) | A backlog link with a non-string folder is read differently by Decide and the server | Minor bugs | Bug | Queued |
 | [PL-304](work/PL-304/) | The concept toast offers Undo without checking the viewer is the owner | Minor bugs | Bug | Queued |
+| [PL-310](work/PL-310/) | Outcomes shows no repository for a monorepo package | Minor bugs | Bug | Queued |
+| [PL-314](work/PL-314/) | The build panel and guard are slow on a large monorepo | Minor bugs | Bug | Queued |
 | [PL-036](work/PL-036/) | Verify copied orders with a real outside agent | Minor bugs | Enhancement | Queued |
 | [PL-038](work/PL-038/) | Verify agent sizing with recorded time and tokens | Minor bugs | Enhancement | Queued |
 | [PL-039](work/PL-039/) | Verify the long Layout information card with a real agent | Minor bugs | Enhancement | Queued |
