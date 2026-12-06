@@ -86,6 +86,10 @@ test('a job that ends while I am on a page is said aloud once, by name and outco
   assert.equal(announcement(after, after), '');
   assert.equal(announcement(undefined, after), '', 'what a page opens with is not news');
   assert.equal(announcement(before, [...after, row('d', 'done', 1, 0, { label: 'Building SS-1' })]), 'Drawing concepts: Failed: not signed in.', 'a job never seen running is not said');
+  // PL-370: a run that ends waiting for people is not said to be done, as its row does not show it so
+  const waiting = { stage: 'decisions', reason: 'facts', why: 'the facts need a confirmed answer' };
+  assert.equal(announcement(before, [row('a', 'done', 3, 0, { label: 'Drawing the decisions', waiting })]), 'Drawing the decisions: Waiting for people.');
+  assert.equal(rowWords(row('a', 'done', 3, 0, { waiting }), NOW).doing, 'Waiting for people');
   const panel = read('js/activity.js');
   assert.match(panel, /role: 'status', 'aria-live': 'polite'/, 'one polite live region');
   assert.match(panel, /announcement\(/);
