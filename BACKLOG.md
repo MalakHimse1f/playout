@@ -18,13 +18,13 @@ Open work on the Playout web app.
 
 | ID | Title | Category | Type | Status |
 | --- | --- | --- | --- | --- |
-| [PL-154](work/PL-154/) | Phone builds can't be seen or merged from the desktop, and finish as Done regardless | Serious bugs | Bug | Queued |
 | [PL-157](work/PL-157/) | Settings transactions and drafts still have rough edges | Serious bugs | Bug | Queued |
 | [PL-206](work/PL-206/) | Backlog items made from a concept can't be opened from the project's Backlog list | Serious bugs | Bug | Queued |
 | [PL-219](work/PL-219/) | Ready check passes when a slice says it has no screen but has wireframes, and when assumptions change the build | Serious bugs | Bug | Queued |
 | [PL-200](work/PL-200/) | Custom autopilot MCP servers and keyed tools are only suggested to the agent, never connected | Serious bugs | Bug | Queued |
 | [PL-343](work/PL-343/) | A fast-forward in the owner's folder can change files while the branch stays put | Serious bugs | Bug | Queued |
 | [PL-385](work/PL-385/) | A question file can stay marked as Playout's view after its link is gone | Serious bugs | Bug | Queued |
+| [PL-418](work/PL-418/) | Playout's own status edits to BACKLOG.md make the merge refuse a branch that also edits it | Serious bugs | Bug | Queued |
 | [PL-237](work/PL-237/) | The Brief page keeps its own Autopilot Stop beside Agent activity | UI/UX | Bug | Queued |
 | [PL-238](work/PL-238/) | The Agent activity control never says whether its panel is open | UI/UX | Bug | Queued |
 | [PL-252](work/PL-252/) | A slice size chart with one bar leaves most of its height empty | UI/UX | Bug | Queued |
@@ -63,6 +63,8 @@ Open work on the Playout web app.
 | [PL-389](work/PL-389/) | At 360 px the Linked to read-only view text wraps in a narrow column | UI/UX | Bug | Queued |
 | [PL-390](work/PL-390/) | The work order's engineering records can't be opened from the pane | UI/UX | Bug | Queued |
 | [PL-412](work/PL-412/) | What transaction recovery refused or kept is never shown in the app | UI/UX | Bug | Queued |
+| [PL-421](work/PL-421/) | The phone-build list on the project page doesn't update while you watch | UI/UX | Bug | Queued |
+| [PL-422](work/PL-422/) | A phone build's card says Ready to merge twice, and still says it when part of its tree is gone | UI/UX | Bug | Queued |
 | [PL-190](work/PL-190/) | The selected concept screen shows a double ring | UI/UX | Bug | Queued |
 | [PL-191](work/PL-191/) | Standalone feature pages show the feature id in the crumb | UI/UX | Bug | Queued |
 | [PL-127](work/PL-127/) | Output mapping squashes the Choose picker for a disallowed source field | UI/UX | Bug | Queued |
@@ -145,6 +147,8 @@ Open work on the Playout web app.
 | [PL-411](work/PL-411/) | Ready-made transaction files and whole settings saves still take their revision at staging time | Moderate bugs | Bug | Queued |
 | [PL-415](work/PL-415/) | A complete save with no audit entry can be undone after a crash and an outside edit | Moderate bugs | Bug | Queued |
 | [PL-416](work/PL-416/) | A staged transaction carried in a cloned repository's .playout folder is replayed | Moderate bugs | Bug | Queued |
+| [PL-419](work/PL-419/) | A phone build's item is Done before the build is merged, and stays Done after Discard | Moderate bugs | Bug | Queued |
+| [PL-420](work/PL-420/) | Merge and discard refusals log local paths that the phone key can read | Moderate bugs | Bug | Queued |
 | [PL-139](work/PL-139/) | A dismissed report with no order disappears from view | Moderate bugs | Bug | Queued |
 | [PL-144](work/PL-144/) | Updates for no feature never leave the waiting folder | Moderate bugs | Bug | Queued |
 | [PL-142](work/PL-142/) | Visual direction checks miss some of the guide's limits | Moderate bugs | Bug | Queued |
@@ -246,6 +250,8 @@ Open work on the Playout web app.
 | [PL-413](work/PL-413/) | Two settings tests use a Mac-only path and fail on Windows | Minor bugs | Bug | Queued |
 | [PL-414](work/PL-414/) | recovery.log grows without limit | Minor bugs | Bug | Queued |
 | [PL-417](work/PL-417/) | Transaction recovery drops leftovers on any path error and refuses a file named twice | Minor bugs | Bug | Queued |
+| [PL-423](work/PL-423/) | A failed old phone build gives no branch name and no Needs a person | Minor bugs | Bug | Queued |
+| [PL-424](work/PL-424/) | The phone-build list has no list role and its card headings skip a level | Minor bugs | Bug | Queued |
 | [PL-036](work/PL-036/) | Verify copied orders with a real outside agent | Minor bugs | Enhancement | Queued |
 | [PL-038](work/PL-038/) | Verify agent sizing with recorded time and tokens | Minor bugs | Enhancement | Queued |
 | [PL-039](work/PL-039/) | Verify the long Layout information card with a real agent | Minor bugs | Enhancement | Queued |
