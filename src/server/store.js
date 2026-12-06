@@ -139,7 +139,25 @@ function rename(from, to) {
 export const renamePath = rename;
 
 /**
- * Writes beside the target, then renames over it, so a reader never sees half a file. Bytes identical to the file's
+ * Writes `text` to a new temp file beside `file` and returns its name (PL-209). The temp file is created exclusively
+ * ('wx': O_CREAT | O_EXCL on macOS and Linux, CREATE_NEW on Windows), so a link already at its name is never followed:
+ * the open fails instead, and the next name is tried. Windows has no O_NOFOLLOW; an exclusive create works on both.
+ */
+function createTemp(file, text) {
+  for (let attempt = 1; ; attempt++) {
+    const temp = `${file}.${process.pid}.${++writes}.tmp`;
+    try {
+      fs.writeFileSync(temp, text, { flag: 'wx' });
+      return temp;
+    } catch (error) {
+      if (error.code !== 'EEXIST' || attempt >= 20) throw error;
+    }
+  }
+}
+
+/**
+ * Writes beside the target, then renames over it, so a reader never sees half a file. The rename replaces a link at
+ * `file` itself and never writes through it (PL-209). Bytes identical to the file's
  * write nothing and leave its time as it was (docs/REPOSITORY-FORMAT.md section 6). Read again after the rename:
  * bytes another writer put there in between are reported (assertWritten), whatever file this is.
  */
@@ -149,8 +167,7 @@ export function writeFileAtomic(file, text) {
     const now = fs.readFileSync(file);
     if (now.equals(Buffer.isBuffer(text) ? text : Buffer.from(String(text)))) return;
   } catch { /* not there yet */ }
-  const temp = `${file}.${process.pid}.${++writes}.tmp`;
-  fs.writeFileSync(temp, text);
+  const temp = createTemp(file, text);
   try {
     fence(); // right before the rename: a holder that lost its lock writes nothing
     rename(temp, file);
