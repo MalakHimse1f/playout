@@ -50,7 +50,7 @@ export async function createFeature(projectDir, { brief, title, id, size = 'feat
   title ||= briefTitle(brief);
   if (id && fs.existsSync(featureDir(projectDir, id))) throw new Error(`feature "${id}" exists already: choose another --id`);
   const project = readProject(projectDir);
-  if (size === 'concept' && project.folders.length) throw new core.Refused('Start a concept in a project without code folders.');
+  // PL-206: a concept starts in a project with code folders too; Make a backlog writes to its folder's backlog.
   if (size === 'concept') {
     const states = featureTargetStates({ targets }, project.settings);
     concept = core.checkConcept(concept, states);

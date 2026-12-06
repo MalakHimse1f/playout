@@ -88,15 +88,7 @@ const listed = (words) => words.split(/,\s*(?:and\s+|or\s+)?|\s+(?:and|or)\s+/).
  * customAnswers: boolean }. Only these lines are read; the rest of the prose is for people.
  */
 export function declarationsOf(text) {
-  const lines = linesOf(text).map((l) => l.text);
-  const head = lines.findIndex((l) => /^#{1,6}\s+How this works\s*$/i.test(l));
-  const section = [];
-  if (head >= 0) {
-    for (const line of lines.slice(head + 1)) {
-      if (/^#{1,6}\s/.test(line) || line.trimStart().startsWith('|')) break;
-      section.push(line);
-    }
-  }
+  const section = howThisWorks(text);
   let statuses = null, finished = null, customAnswers = false;
   // Each declaration is the first sentence of its line; more prose may follow it on the same line.
   for (const line of section) {
@@ -107,6 +99,41 @@ export function declarationsOf(text) {
     if (/^\s*[-*]\s+Custom answers: Choice Other with Own answer(?:\.|\s*$)/.test(line)) customAnswers = true;
   }
   return { statuses, finished, customAnswers };
+}
+
+/** The list lines of "How this works", up to the next heading or the table. */
+function howThisWorks(text) {
+  const lines = linesOf(text).map((l) => l.text);
+  const head = lines.findIndex((l) => /^#{1,6}\s+How this works\s*$/i.test(l));
+  const section = [];
+  if (head >= 0) {
+    for (const line of lines.slice(head + 1)) {
+      if (/^#{1,6}\s/.test(line) || line.trimStart().startsWith('|')) break;
+      section.push(line);
+    }
+  }
+  return section;
+}
+
+/**
+ * The format rules a writer keeps to, as this backlog's "How this works" declares them (section 4): today only the
+ * words no heading may use. `{ forbiddenHeadings: string[] }`, empty when the backlog declares none.
+ */
+export function formatRules(text) {
+  let forbiddenHeadings = [];
+  for (const line of howThisWorks(text ?? '')) {
+    // PL-206: "- No heading uses the words Plan or Steps." One sentence, its words listed as statuses are.
+    const words = /^\s*[-*]\s+No heading uses the words? ([^.]+?)(?:\.(?:\s|$)|\s*$)/.exec(line);
+    if (words) forbiddenHeadings = listed(words[1].replace(/["“”`]/g, ''));
+  }
+  return { forbiddenHeadings };
+}
+
+/** The forbidden words markdown `text` uses in a heading (whole words, any case), each once, in the rules' order. */
+export function forbiddenHeadingWords(text, rules) {
+  const headings = [...String(text ?? '').matchAll(/^#{1,6}\s+(.+)$/gm)].map((m) => m[1]);
+  const word = (w) => new RegExp(`(?:^|[^\\p{L}\\p{N}])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'iu');
+  return (rules?.forbiddenHeadings ?? []).filter((w) => headings.some((h) => word(w).test(h)));
 }
 
 /**
