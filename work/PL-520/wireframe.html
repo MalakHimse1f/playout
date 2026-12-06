@@ -1,0 +1,45 @@
+<!doctype html><html><head><meta charset="utf-8"><title>PL-520 After a restart, Agent activity lists an autopilot run Playout marked stopped</title><style>body{font:14px -apple-system,system-ui,sans-serif;background:#f4f4f4;color:#222;margin:24px}
+h1{font-size:16px}.state{margin:0 0 32px}.label{font:600 12px ui-monospace,monospace;color:#555;margin:0 0 8px}
+.bar{display:flex;align-items:center;gap:12px;background:#fff;border:1px solid #bbb;border-radius:8px 8px 0 0;padding:8px 12px;max-width:760px}
+.bar .crumb{font-size:13px;color:#444}.bar .ctl{margin-left:auto;border:1px solid #888;border-radius:14px;padding:3px 10px;font-size:12px;background:#e6e6e6}
+.pop{background:#fff;border:1px solid #888;border-radius:8px;box-shadow:0 2px 6px rgba(0,0,0,.15);padding:12px;width:380px;margin:6px 0 0 auto;max-width:calc(100% - 26px)}
+.wrap{max-width:760px}.pop b{font-size:14px}.sub{color:#666;font-size:12px;margin:2px 0 10px}
+.h{font:600 11px ui-monospace,monospace;color:#666;text-transform:uppercase;margin:10px 0 4px}.empty{color:#666;font-size:13px;margin:0}
+.row{border-top:1px solid #ddd;padding:8px 0}.row .t{font-weight:600;font-size:13px}.row .w{color:#666;font-size:12px}
+.row .d{font-size:12px;margin:2px 0}.hl{background:#e0e0e0;outline:2px solid #888;border-radius:4px;padding:1px 4px}
+.btns{display:flex;gap:6px;margin-top:4px}.btns span{border:1px solid #999;border-radius:12px;padding:2px 8px;font-size:11px;background:#f0f0f0}
+.phone{width:360px}.phone .bar{border-radius:8px 8px 0 0}.phone .pop{width:auto;margin:6px 0 0}</style></head><body>
+<h1>PL-520 After a restart, Agent activity lists an autopilot run Playout marked stopped</h1>
+
+<section class="state"><p class="label">1. Today, after a restart: Agent activity lists nothing; only the Brief card shows the note</p><div class="wrap">
+<div class="bar"><span class="crumb">Habits / Streak reminders / Brief</span><span class="ctl">Agent activity</span></div>
+<div class="pop"><b>Agent activity</b><p class="sub">What agents are doing in this Playout, and what they just finished.</p>
+<p class="empty">No agents are working.</p></div>
+</div></section>
+
+<section class="state"><p class="label">2. After a restart, at 1440 px: the stopped run is listed under Recently with its note</p><div class="wrap">
+<div class="bar"><span class="crumb">Habits / Streak reminders / Brief</span><span class="ctl">Agent activity</span></div>
+<div class="pop"><b>Agent activity</b><p class="sub">What agents are doing in this Playout, and what they just finished.</p>
+<p class="empty">No agents are working.</p>
+<p class="h">Recently</p>
+<div class="row"><div class="t">Drawing concepts</div><div class="w">Habits / Streak reminders</div>
+<div class="d"><span class="hl">Stopped: Playout stopped while this run was going. No concepts were kept.</span></div>
+<div class="btns"><span>Open</span><span>Run again</span><span>Dismiss</span></div></div>
+</div></div></section>
+
+<section class="state"><p class="label">3. After a restart, at 360 px: the same row, full width under the bar</p><div class="wrap phone">
+<div class="bar"><span class="crumb">Habits / Brief</span><span class="ctl">Activity</span></div>
+<div class="pop"><b>Agent activity</b><p class="sub">What agents are doing in this Playout, and what they just finished.</p>
+<p class="empty">No agents are working.</p>
+<p class="h">Recently</p>
+<div class="row"><div class="t">Drawing concepts</div><div class="w">Habits / Streak reminders</div>
+<div class="d"><span class="hl">Stopped: Playout stopped while this run was going. No concepts were kept.</span></div>
+<div class="btns"><span>Open</span><span>Run again</span><span>Dismiss</span></div></div>
+</div></div></section>
+
+<section class="state"><p class="label">4. After Dismiss: the row is gone</p><div class="wrap">
+<div class="bar"><span class="crumb">Habits / Streak reminders / Brief</span><span class="ctl">Agent activity</span></div>
+<div class="pop"><b>Agent activity</b><p class="sub">What agents are doing in this Playout, and what they just finished.</p>
+<p class="empty">No agents are working.</p></div>
+</div></section>
+</body></html>

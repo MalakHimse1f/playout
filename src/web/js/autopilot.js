@@ -31,6 +31,7 @@ export function autopilotPanel(run, { running, stopping, onShow, fileUrl, concep
       running ? h('button.btn.sm.ap-show', { type: 'button', attrs: { 'aria-haspopup': 'dialog' }, onclick: onShow }, 'Show in Agent activity') : null),
     finished.length ? h('ul.ap-done', finished.map((s) => h('li', { data: { s: s.state } }, s.state === 'done' ? icon('ok') : h('span.ap-x', '–'), s.label))) : null,
     state === 'failed' && (error || run.error) ? h('p.ap-note', error || run.error) : null,
+    state === 'stopped' && run.note ? h('p.ap-note', run.note) : null, // PL-396: a run Playout found left running
     !running && (run.concepts.length || run.steps.some((s) => s.id === 'research' && s.state === 'done')) ? h('div.ap-open',
       run.concepts.length ? h('a.btn.pri.sm', { href: conceptsUrl }, 'Open concepts') : null,
       run.steps.some((s) => s.id === 'research' && s.state === 'done')
