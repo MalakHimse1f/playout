@@ -151,7 +151,7 @@ export function scopeRows(item, titleOf = (i) => `item ${i + 1}`) {
   return [
     ['Size', one(item.size) || 'Not sized'],
     ['Waits on', waits.length ? waits.join(', ') : 'Nothing. Works on its own.'],
-    ['Assumptions', item.assumptions?.length ? item.assumptions.join('; ') : 'None'],
+    ['Assumptions', item.assumptions?.length ? item.assumptions.map((a) => one(a).replace(/[.;]+$/, '')).join('; ') : 'None'],
     ['Not in this item', item.notIn?.length ? item.notIn.join(', ') : 'Nothing named'],
   ];
 }

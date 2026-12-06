@@ -91,7 +91,8 @@ export function stagesBetween(settings, from = RECORD_STAGES[0], to = RECORD_STA
   });
   if (first > last) throw new Error(`--from ${from} comes after --to ${to}`);
   const steps = record ? effectiveSteps(record, settings) : settings?.playbook?.steps;
-  return RECORD_STAGES.slice(first, last + 1).filter((stage) => !steps || !STEP_OF[stage] || steps.includes(STEP_OF[stage]));
+  // A concept's Backlog step proposes backlog items (PL-528); it plans no work orders.
+  return RECORD_STAGES.slice(first, last + 1).filter((stage) => (!steps || !STEP_OF[stage] || steps.includes(STEP_OF[stage])) && !(stage === 'plan' && conceptOf(record)));
 }
 
 // ---------- the stand-in product manager ----------

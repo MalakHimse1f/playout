@@ -5,7 +5,7 @@ import { sliceNumber } from '/core/record.js';
 import { agentWords, harnessMark, modelName } from '../assist/agent.js';
 import { providerName } from '../steps/common.js';
 import { clear, clock, enter, flip, h, icon, menu, plural, spinner, toast } from '../ui.js';
-import { GROUPINGS, STATES, VIEWS, amount, groupsOf, num, unitShort, unitWord, viewById, viewCount, viewLabel, whyNotBuild } from './model.js';
+import { GROUPINGS, STATES, VIEWS, amount, groupsOf, itemGroups, num, unitShort, unitWord, viewById, viewCount, viewLabel, whyNotBuild } from './model.js';
 import { checkWords, cleanupSteps, cleanupWords, uncoveredWords } from './progress.js';
 import { kbd } from './commands.js';
 import { outsideWords, rowCopy } from './handoff.js';
@@ -182,7 +182,8 @@ export function backlogList({ onOpen, onPick, onGroup, onView, onClearPick, onBu
         out.push(el);
       }
     }
-    if (viewId === 'all' || viewId === 'slice2') {
+    // With backlog items written, what waits for the next slice is in its own item's group (PL-528): not listed twice.
+    if ((viewId === 'all' && !ctx.written?.length) || viewId === 'slice2') {
       out.push(groupHead('slice2', `Slice ${sliceNumber(ctx.record) + 1}`, `decided, waits until slice ${sliceNumber(ctx.record)} ships`, model.slice2.length));
       if (!model.slice2.length) out.push(h('p.bl-none', 'Nothing waits for a later slice.'));
       for (const s of model.slice2) {
@@ -209,14 +210,16 @@ export function backlogList({ onOpen, onPick, onGroup, onView, onClearPick, onBu
     const viewId = ctx.viewId;
     const view = viewById(viewId);
     const items = viewId === 'slice2' ? [] : model.items.filter(view.test);
-    const grouped = viewId === 'slice2' ? [] : groupsOf(model, viewId, ctx.group);
+    // PL-528: once the feature wrote its backlog items, its orders show inside them: the one list, grouped by item.
+    const byItem = ctx.written?.length > 0;
+    const grouped = viewId === 'slice2' ? [] : byItem ? itemGroups(model, viewId, ctx.written) : groupsOf(model, viewId, ctx.group);
     const asked = viewId === 'questions' ? model.planQuestions : [];
     const notesOnly = asked.length > 0 && !items.length;
 
     clear(bar,
       viewButton(model, viewId, onView),
       h('h2', h('span', view.label), h('em', String(viewId === 'slice2' ? model.slice2.length : items.length + asked.length))),
-      viewId === 'slice2' || notesOnly ? null : h('div.bl-group', h('span', 'Group by'),
+      viewId === 'slice2' || notesOnly || byItem ? null : h('div.bl-group', h('span', 'Group by'),
         h('div.seg', { attrs: { role: 'group', 'aria-label': 'Group by' } }, GROUPINGS.map((g) => h(`button${ctx.group === g.id ? '.on' : ''}`, {
           type: 'button', attrs: { 'aria-pressed': String(ctx.group === g.id) }, onclick: () => onGroup(g.id),
         }, g.label)))));
@@ -231,6 +234,7 @@ export function backlogList({ onOpen, onPick, onGroup, onView, onClearPick, onBu
     }
     for (const g of grouped) {
       next.push(groupHead(g.id, g.title, g.note, g.items.length, g.state));
+      if (!g.items.length && g.empty) next.push(h('p.bl-none', { data: { group: `${g.id}-none` } }, g.empty));
       for (const item of g.items) {
         const el = row(item.id, '', { id: item.id }, () => onOpen(item.id));
         el.dataset.state = item.state;

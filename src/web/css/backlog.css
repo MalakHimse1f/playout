@@ -749,3 +749,55 @@ a.bl-shot:hover .bl-shot-i { transform: translateY(-3px); box-shadow: var(--sh-l
 .mg-dlg .bl-facts { grid-template-columns: fit-content(55%) minmax(0, 1fr); }
 /* PL-152: which repositories a partial merge brought in, and that they stay merged */
 .mg-merged { margin: 0; padding: 9px 11px; border: 1px solid var(--hair); border-radius: var(--r-m); background: var(--f1); font-size: var(--fs-s); line-height: 1.45; color: var(--ink); overflow-wrap: anywhere; }
+
+/* ---------- the item list (PL-528): proposed items with their scope, then the written ones ---------- */
+.bl-it-src { font-size: var(--fs-s); color: var(--t2); }
+.bl-its { display: flex; flex-direction: column; gap: 10px; }
+.bl-it { min-width: 0; padding: 12px 14px; border: 1px solid var(--bd); border-radius: var(--r-l); background: var(--paper); }
+.bl-it[aria-current] { outline: 2px solid var(--ink); outline-offset: -1px; }
+.bl-it.gone { padding: 8px 14px; background: var(--f1); color: var(--t3); border-style: dashed; }
+.bl-it.gone b { font-weight: 500; color: var(--t2); }
+.bl-it-h { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; min-width: 0; }
+.bl-it-t { flex: 1 1 220px; min-width: 0; font-size: var(--fs-l); font-weight: 600; overflow-wrap: anywhere; }
+.bl-it-t code { font: 500 var(--fs-s) var(--mono); color: var(--t2); }
+.bl-it.gone .bl-it-h > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.bl-it-b { display: flex; gap: 6px; flex: none; }
+.bl-it-m { margin: 3px 0 8px; font-size: var(--fs-xs); color: var(--t3); }
+.bl-it.done .bl-it-m { margin: 8px 0 0; }
+.bl-it-s { display: grid; grid-template-columns: 128px minmax(0, 1fr); margin: 0; font-size: var(--fs-s); }
+.bl-it-s dt, .bl-it-s dd { margin: 0; padding: 4px 0; border-top: 1px solid var(--hair); }
+.bl-it-s dt { color: var(--t2); }
+.bl-it-s dd { overflow-wrap: anywhere; line-height: var(--lh-text); }
+.bl-it-x { margin: 8px 0 0; padding: 6px 10px; border: 1px dashed var(--ink); border-radius: var(--r-m); font-size: var(--fs-s); overflow-wrap: anywhere; }
+.bl-it-sub { margin-top: 10px; font-size: var(--fs-l); }
+.bl-it-foot { position: sticky; bottom: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; padding: 10px 14px; border: 1px solid var(--bd); border-radius: var(--r-l); background: var(--paper); box-shadow: var(--sh-float); font-size: var(--fs-m); }
+.bl-it-foot > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.bl-it-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.bl-it-empty { display: flex; flex-direction: column; gap: 12px; padding: 18px; border: 1.5px dashed var(--bd); border-radius: var(--r-l); font-size: var(--fs-m); }
+.bl-it-empty p { margin: 0; color: var(--t2); }
+.bl-it-note[hidden] { display: none; }
+@media (max-width: 560px) { .bl-it-s { grid-template-columns: 1fr; } .bl-it-s dd { border-top: 0; padding-top: 0; } }
+/* Editing one item in the right pane. */
+.bl-it-edit { display: flex; flex-direction: column; gap: 10px; }
+.bl-it-f { display: flex; flex-direction: column; gap: 4px; min-width: 0; margin: 0; padding: 0; border: 0; font-size: var(--fs-s); }
+.bl-it-f > span, .bl-it-f legend { color: var(--t2); padding: 0; }
+.bl-it-f .in { width: 100%; min-width: 0; }
+.bl-it-gh { min-height: 160px; font: 400 12px/1.5 var(--mono); white-space: pre; overflow: auto; resize: vertical; }
+.bl-it-ta { min-height: 56px; resize: vertical; }
+.bl-it-w { display: flex; gap: 8px; align-items: flex-start; padding: 3px 0; }
+.bl-it-w input { margin-top: 2px; flex: none; }
+.bl-it-w span { min-width: 0; overflow-wrap: anywhere; }
+/* Saved to (PL-215): the folder the items go in. */
+.bl-sv-where { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--hair); border-radius: var(--r-m); background: var(--f1); }
+.bl-sv-saved { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.bl-sv-saved svg { width: 16px; height: 16px; flex: none; color: var(--t2); }
+.bl-sv-label { flex: none; color: var(--t2); font-size: var(--fs-s); }
+.bl-sv-path { flex: 1; min-width: 0; font: 400 12px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bl-sv-change { flex: none; }
+.bl-sv-edit { display: flex; gap: 6px; align-items: center; }
+.bl-sv-edit .in { flex: 1; min-width: 0; }
+.bl-sv-note { margin: 0; color: var(--t2); font-size: var(--fs-s); }
+.bl-sv-ask { display: flex; flex-direction: column; gap: 8px; padding-top: 8px; border-top: 1px solid var(--hair); }
+.bl-sv-ask p { margin: 0; font-size: var(--fs-s); overflow-wrap: anywhere; }
+.bl-sv-ask-b { display: flex; gap: 6px; }
+.bl-sv-edit[hidden], .bl-sv-ask[hidden], .bl-sv-change[hidden] { display: none; }

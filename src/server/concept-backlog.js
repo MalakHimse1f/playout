@@ -113,7 +113,7 @@ function scopeText({ size, waits, assumptions, notIn, revision }) {
     '',
     `- Size: ${oneLine(prose(size)) || 'not sized'}`,
     `- Waits on: ${waits.length ? waits.map((w) => oneLine(prose(w))).join(', ') : 'nothing, it works on its own'}`,
-    `- Assumptions: ${assumptions?.length ? assumptions.map((a) => oneLine(prose(a))).join('; ') : 'none'}`,
+    `- Assumptions: ${assumptions?.length ? assumptions.map((a) => oneLine(prose(a)).replace(/[.;]+$/, '')).join('; ') : 'none'}`,
     `- Not in this item: ${notIn?.length ? notIn.map((x) => oneLine(prose(x))).join(', ') : 'nothing named'}`,
     `- Spec revision: ${oneLine(revision) || 'not known'}`,
   ].join('\n');
@@ -312,7 +312,7 @@ export async function proposeBacklog(ctx, { n }) {
   emit(ctx, 'stage-end', 'backlog', summary(entry));
   if (stopped) return { ok: false, error: 'Stopped. Nothing was written.' };
   if (!ask.ok) return { ok: false, error };
-  return { ok: true, result: { n: Number(n), name: concept.name, items: fromAgent(ask.value.items), revision: short(spec) } };
+  return { ok: true, result: { n: Number(n), name: concept.name, items: fromAgent(ask.value.items), screens: screens.map(({ id, title }) => ({ id, title })), revision: short(spec) } };
 }
 
 /** An item's Changes line (section 2): its one screen's region, else the flow named by the item. */

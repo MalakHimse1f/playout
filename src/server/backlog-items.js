@@ -152,7 +152,8 @@ export function proposeFromSpec(projectDir, featureId, record, project, by) {
   const items = specItems(record, project.settings);
   if (!items.length) fail(409, 'The spec has no scenario to make an item from.');
   const job = newJob();
-  keepProposal(projectDir, featureId, job, { by, result: { name: record.title, items }, route: route.route, revision: specRevision(record, project.settings) });
+  const screens = (R.shippedLayout(record, project.settings)?.screens ?? []).map((s) => ({ id: s.id, title: String(s.name ?? s.id) }));
+  keepProposal(projectDir, featureId, job, { by, result: { name: record.title, items, screens }, route: route.route, revision: specRevision(record, project.settings) });
   return job;
 }
 
