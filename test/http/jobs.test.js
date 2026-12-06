@@ -142,7 +142,9 @@ test('one job per feature runs at a time, and it can be stopped', async (t) => {
 
   const second = await post(server, `${base}/run`, { stage: 'ground' });
   assert.equal(second.status, 409);
-  assert.match(second.json.error, new RegExp(id));
+  // PL-397: the refusal says what runs in plain words, never its id; the id goes beside it for a page to follow.
+  assert.equal(second.json.error, 'Playout is still reading the brief. Wait for it to finish, or stop it, then try again.');
+  assert.deepEqual(second.json.job, { id, kind: 'run' });
   assert.equal((await post(server, `${base}/ask`, { question: 'x?' })).status, 409);
 
   const stopped = await post(server, `/api/jobs/${id}/stop`);

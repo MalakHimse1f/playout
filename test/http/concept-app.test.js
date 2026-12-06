@@ -280,3 +280,62 @@ test('PL-211: a Make a demo whose swap fails keeps the old demo and the change\'
   assert.deepEqual(filesOf(folder), before, 'the demo, screens, spec and previous/ are as they were');
   assert.equal((await call(server, 'GET', `${base}/concepts`)).json.concepts[0].undo?.job, change.id, 'the change can still be undone');
 });
+
+// PL-397: a change, its Undo and Make a demo each replace the whole concept, so while one runs the others are refused
+// at the job start, in words the owner can act on, and the concept lands wholly as the running step made it.
+/** An agent reply held until `open()`; `asked` resolves once the agent has been asked. */
+function gated(value) {
+  let open, entered;
+  const gate = new Promise((resolve) => (open = resolve));
+  const asked = new Promise((resolve) => (entered = resolve));
+  return { open, asked, answer: async () => { entered(); await gate; return reply(value); } };
+}
+
+test('PL-397 Demo during a change: Make a demo and Undo are refused while a change runs, and the concept is wholly the changed version', async (t) => {
+  const draw = gated(weekDraw);
+  const { server, base, folder, agent } = await drawnConcept(t, { draw: draw.answer, app: WIRING });
+  const started = await call(server, 'POST', `${base}/concepts/1/change`, { body: { change: 'add a week toggle' } });
+  assert.equal(started.status, 200, started.text);
+  await draw.asked;
+
+  const demo = await call(server, 'POST', `${base}/concepts/1/app`, { body: {} });
+  assert.equal(demo.status, 409, demo.text);
+  assert.equal(demo.json.error, 'Playout is still changing concept 1. Wait for it to finish, or stop it, then try again.');
+  const undo = await call(server, 'POST', `${base}/concepts/1/undo`, { body: { job: null } });
+  assert.equal(undo.status, 409, undo.text);
+  assert.equal(undo.json.error, 'Playout is still changing concept 1. Wait for it to finish, or stop it, then undo.');
+
+  draw.open();
+  const job = await finished(server, started.json.job.id);
+  assert.equal(job.state, 'done', job.error);
+  assert.deepEqual(agent.calls.map((c) => c.stage), ['draw'], 'no demo was asked for');
+  assert.equal(fs.readFileSync(path.join(folder, 'screens', 'ledger.html'), 'utf8'), WEEK_SCREEN);
+  assert.equal(fs.readFileSync(path.join(folder, 'spec.md'), 'utf8'), WEEK_SPEC);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(folder, 'concept.json'), 'utf8')).revision, 2);
+  assert.deepEqual(fs.readdirSync(folder).sort(), ['concept.json', 'previous', 'screens', 'spec.md'], 'no demo from the old screens, no .next/');
+});
+
+test('PL-397 the other way round: a change and an Undo are refused while Make a demo runs, and the demo is built from the screens on disk', async (t) => {
+  const app = gated(WIRING);
+  const { server, base, folder, agent } = await drawnConcept(t, { draw: weekDraw, app: app.answer });
+  const change = await finished(server, (await call(server, 'POST', `${base}/concepts/1/change`, { body: { change: 'add a week toggle' } })).json.job.id);
+  assert.equal(change.state, 'done', change.error);
+  const started = await call(server, 'POST', `${base}/concepts/1/app`, { body: {} });
+  assert.equal(started.status, 200, started.text);
+  await app.asked;
+
+  const again = await call(server, 'POST', `${base}/concepts/1/change`, { body: { change: 'remove the week toggle' } });
+  assert.equal(again.status, 409, again.text);
+  assert.equal(again.json.error, 'Playout is still building concept 1: Runway. Wait for it to finish, or stop it, then try again.');
+  const undo = await call(server, 'POST', `${base}/concepts/1/undo`, { body: { job: change.id } });
+  assert.equal(undo.status, 409, undo.text);
+  assert.equal(undo.json.error, 'Playout is still building concept 1: Runway. Wait for it to finish, or stop it, then undo.');
+
+  app.open();
+  const job = await finished(server, started.json.job.id);
+  assert.equal(job.state, 'done', job.error);
+  assert.deepEqual(agent.calls.map((c) => c.stage), ['draw', 'app'], 'the refused change asked no agent');
+  assert.equal(fs.readFileSync(path.join(folder, 'app', 'index.html'), 'utf8'), demoHtml([{ id: 'ledger', html: WEEK_SCREEN }], WIRING, 'Runway'));
+  assert.equal(fs.readFileSync(path.join(folder, 'screens', 'ledger.html'), 'utf8'), WEEK_SCREEN, 'the changed screens stay');
+  assert.deepEqual(fs.readdirSync(folder).sort(), ['app', 'concept.json', 'screens', 'spec.md'], 'Make a demo is the latest step: no previous/, no .next/');
+});

@@ -77,6 +77,16 @@ export function describeJob(job) {
   return { label: String(about.label).slice(0, 120), open: insidePlayout(about.open) ? about.open : '/' };
 }
 
+/**
+ * Why a step cannot start while `job` runs where it would (PL-397): one job runs per feature, so a change, its Undo
+ * and Make a demo never overlap on a concept. Says what is running in plain words, never its id or kind, and what to
+ * do: "Playout is still changing concept 1. Wait for it to finish, or stop it, then try again."
+ */
+export function busyText(job, then = 'try again') {
+  const { label } = describeJob(job);
+  return `Playout is still ${label[0].toLowerCase()}${label.slice(1)}. Wait for it to finish, or stop it, then ${then}.`;
+}
+
 // A stage saying which agent it runs on ("claude opus high") is not a step.
 const ROUTE_LINE = /^[a-z][\w-]*(?: \S+)?(?: (?:low|medium|high|max|xhigh|minimal))?$/;
 
