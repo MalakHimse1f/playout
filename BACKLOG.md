@@ -18,7 +18,6 @@ Open work on the Playout web app.
 
 | ID | Title | Category | Type | Status |
 | --- | --- | --- | --- | --- |
-| [PL-134](work/PL-134/) | Measured so far includes earlier slices | Serious bugs | Bug | Queued |
 | [PL-135](work/PL-135/) | Backlog offers Review the build on an unbuilt slice | Serious bugs | Bug | Queued |
 | [PL-136](work/PL-136/) | Some slice tags say slice 1 until their first update | Serious bugs | Bug | Queued |
 | [PL-145](work/PL-145/) | Project page shows features at Scope or Visual as still deciding | Serious bugs | Bug | Queued |
@@ -75,6 +74,7 @@ Open work on the Playout web app.
 | [PL-240](work/PL-240/) | An ask counts as answered by an exception granted for another slice | Moderate bugs | Bug | Queued |
 | [PL-248](work/PL-248/) | Outcomes loses the Limit exceptions tile once any agent spend is recorded | Moderate bugs | Bug | Queued |
 | [PL-249](work/PL-249/) | A slice handed off before the team rules counts as over in the tile and table but not in the chart | Moderate bugs | Bug | Queued |
+| [PL-253](work/PL-253/) | Runs and cost and Measured so far disagree after slice 1 | Moderate bugs | Bug | Queued |
 | [PL-139](work/PL-139/) | A dismissed report with no order disappears from view | Moderate bugs | Bug | Queued |
 | [PL-144](work/PL-144/) | Updates for no feature never leave the waiting folder | Moderate bugs | Bug | Queued |
 | [PL-142](work/PL-142/) | Visual direction checks miss some of the guide's limits | Moderate bugs | Bug | Queued |
@@ -114,6 +114,9 @@ Open work on the Playout web app.
 | [PL-247](work/PL-247/) | The exception history misses exceptions cleared by restores before PL-081 | Minor bugs | Bug | Queued |
 | [PL-251](work/PL-251/) | Outcomes says "1 days" | Minor bugs | Bug | Queued |
 | [PL-250](work/PL-250/) | With no slice limit, Outcomes still says every slice is inside the limit | Minor bugs | Bug | Queued |
+| [PL-255](work/PL-255/) | Outcomes delivery leaves out work stamped exactly at the round start | Minor bugs | Bug | Queued |
+| [PL-256](work/PL-256/) | Records with a round missing its start time split runs and exceptions by different rules | Minor bugs | Bug | Queued |
+| [PL-254](work/PL-254/) | Fix-round allowance and Outcomes round spend are tested only by reading source text | Minor bugs | Bug | Queued |
 | [PL-036](work/PL-036/) | Verify copied orders with a real outside agent | Minor bugs | Enhancement | Queued |
 | [PL-038](work/PL-038/) | Verify agent sizing with recorded time and tokens | Minor bugs | Enhancement | Queued |
 | [PL-039](work/PL-039/) | Verify the long Layout information card with a real agent | Minor bugs | Enhancement | Queued |
