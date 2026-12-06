@@ -40,21 +40,57 @@ export function itemReader(item, { projectId, onClose }) {
   const page = item.files?.wireframe ?? item.files?.current ?? null;
   const src = page ? itemFileUrl(projectId, item.repo, item.id, page) : null;
   const frame = src ? h('iframe.pj-it-wf', { attrs: { src, title: `${item.id} ${page}`, sandbox: 'allow-same-origin', referrerpolicy: 'no-referrer' } }) : null;
-  // Same origin and no scripts in it: the page is read to give the frame its own height, so nothing scrolls twice.
-  if (frame) frame.addEventListener('load', () => {
-    try { const doc = frame.contentDocument?.documentElement; if (doc?.scrollHeight) frame.style.height = `${Math.min(doc.scrollHeight + 4, 2400)}px`; } catch { /* keeps its default height */ }
-  });
+  const wrap = frame ? h('div.pj-it-wfw', frame) : null;
+  // Same origin and no scripts in it: the page is read to give the frame its own height, so nothing scrolls twice,
+  // and a page wider than the reader (a device drawn at its own width) is scaled down to fit, never cut off.
+  if (frame) {
+    frame.addEventListener('load', () => fitFrame(frame, wrap));
+    if (typeof ResizeObserver === 'function') {
+      let width = 0;
+      new ResizeObserver(([entry]) => {
+        const next = Math.round(entry.contentRect.width);
+        if (next && next !== width) { width = next; fitFrame(frame, wrap); }
+      }).observe(wrap);
+    }
+  }
   return h('article.card.pj-it', { attrs: { 'aria-label': `${item.id} ${item.title}` }, data: { k: `bl-item-${item.id}` } },
     h('header.pj-it-h',
       h('span.lst-n', item.id),
-      h('h3', item.title || 'Untitled'),
+      h('h3', { attrs: { tabindex: '-1' } }, item.title || 'Untitled'),
       h('span.pj-it-tags', item.type ? h('span.tag', item.type) : null, h('span.tag', item.status || 'No status')),
       h('button.btn.sm.pj-it-x', { type: 'button', onclick: onClose }, 'Close')),
     item.problems?.length ? h('p.pj-bl-why', h('i.bl-warn-m', '!'), h('span', words(item.problems))) : null,
     (item.sections ?? []).map((s) => h('section.pj-it-s', h('h4', s.heading), sectionBody(s.text))),
     item.sections?.length || item.item ? null : h('p.pj-bl-none', 'This item has no item.md yet.'),
     frame ? h('section.pj-it-s.pj-it-wfs', h('div.pj-it-wfh', h('h4', page === 'wireframe.html' ? 'Wireframe' : 'Current screen'),
-      h('a.lk', { href: src, target: '_blank', rel: 'noopener noreferrer' }, 'Open in a new tab')), frame) : null);
+      h('a.lk', { href: src, target: '_blank', rel: 'noopener noreferrer' }, 'Open in a new tab')), wrap) : null);
+}
+
+/**
+ * Sizes `frame` (a same-origin page with no scripts) to its page inside `wrap`: as tall as the page, and when the page
+ * is wider than `wrap`, laid out at the page's own width and scaled down to `wrap`'s, so nothing is cut off at the right.
+ */
+export function fitFrame(frame, wrap) {
+  try {
+    const doc = frame.contentDocument?.documentElement;
+    if (!doc) return;
+    frame.style.transform = '';
+    frame.style.width = '';
+    wrap.style.height = '';
+    const avail = wrap.clientWidth;
+    const wide = doc.scrollWidth;
+    const scale = avail && wide > avail ? avail / wide : 1;
+    if (scale < 1) {
+      frame.style.width = `${wide}px`;
+      frame.style.transformOrigin = '0 0';
+      frame.style.transform = `scale(${scale})`;
+    }
+    const tall = Math.min(doc.scrollHeight + 4, 2400);
+    if (tall > 4) {
+      frame.style.height = `${tall}px`;
+      if (scale < 1) wrap.style.height = `${Math.ceil(tall * scale)}px`;
+    }
+  } catch { /* keeps its default size */ }
 }
 
 const words = (list) => `${list.map((s) => String(s).replace(/[.\s]+$/, '')).join('. ')}.`;
@@ -84,28 +120,41 @@ export function phoneBuilds(builds, { onChange } = {}) {
 export function backlogSection(backlog, { named = false, builds = [], onBuildsChange, projectId, read = api.backlogItem } = {}) {
   const rows = backlog.rows ?? [];
   const blocked = rows.filter((r) => r.readOnly).length;
-  const slot = h('div.pj-it-slot', { attrs: { 'aria-live': 'polite' } });
+  // Not a live region: the opened item takes focus at its heading, so it is not read out whole; only the
+  // "Opening" and error lines are announced (role status).
+  const slot = h('div.pj-it-slot');
   let opened = null;
-  const mark = (id) => slot.parentNode?.querySelectorAll('.pj-bl-lst .lst-r').forEach((el) => el.classList.toggle('on', el.dataset.k === `bl-${id}`));
-  const close = () => { opened = null; clear(slot); mark(null); };
+  const opener = (id) => slot.parentNode?.querySelector(`.pj-bl-lst .lst-r[data-k="bl-${CSS.escape(String(id))}"] .pj-bl-open`);
+  const mark = (id) => slot.parentNode?.querySelectorAll('.pj-bl-lst .lst-r').forEach((el) => {
+    el.classList.toggle('on', el.dataset.k === `bl-${id}`);
+    el.querySelector('.pj-bl-open')?.setAttribute('aria-expanded', String(el.dataset.k === `bl-${id}`));
+  });
+  const close = () => {
+    const back = opened === null ? null : opener(opened);
+    const inside = slot.contains(document.activeElement);
+    opened = null; clear(slot); mark(null);
+    // Close takes the reader away: focus goes back to the row that opened it, not to the page's top.
+    if (inside || back === document.activeElement) back?.focus();
+  };
   async function open(row) {
     if (opened === row.id) return close();
     opened = row.id;
     mark(row.id);
-    clear(slot, h('p.pj-bl-none', `Opening ${row.id}…`));
+    clear(slot, h('p.pj-bl-none', { attrs: { role: 'status' } }, `Opening ${row.id}…`));
     try {
       const item = await read(projectId, row.id, backlog.repo);
       if (opened !== row.id) return undefined;
       clear(slot, itemReader(item, { projectId, onClose: close }));
+      slot.querySelector('.pj-it-h h3')?.focus({ preventScroll: true });
       slot.firstChild?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
     } catch (error) {
-      if (opened === row.id) clear(slot, h('p.pj-bl-why', h('i.bl-warn-m', '!'), h('span', error.message || `${row.id} could not be read.`)));
+      if (opened === row.id) clear(slot, h('p.pj-bl-why', { attrs: { role: 'status' } }, h('i.bl-warn-m', '!'), h('span', error.message || `${row.id} could not be read.`)));
     }
     return undefined;
   }
   const openable = (r) => Boolean(projectId && r.id);
   const title = (r) => (openable(r)
-    ? h('button.pj-bl-open', { type: 'button', attrs: { 'aria-label': `Open ${r.id} ${r.title || ''}`.trim() }, onclick: (event) => { event.stopPropagation(); open(r); } }, r.title || 'Untitled')
+    ? h('button.pj-bl-open', { type: 'button', attrs: { 'aria-label': `Open ${r.id} ${r.title || ''}`.trim(), 'aria-expanded': 'false' }, onclick: (event) => { event.stopPropagation(); open(r); } }, r.title || 'Untitled')
     : h('strong', r.title || 'Untitled'));
   return h('section.pj-bl', { attrs: { 'aria-label': named ? `Backlog of ${backlog.repo}` : 'Backlog' }, data: { repo: backlog.repo } },
     h('div.pj-lh', h('h2', 'Backlog'), named ? h('span.mono', backlog.repo) : null,

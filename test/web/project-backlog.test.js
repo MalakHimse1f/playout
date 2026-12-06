@@ -146,9 +146,14 @@ test('PL-206: opening the first row of a backlog written from a concept shows it
           headings: [...(reader?.querySelectorAll('h4') ?? [])].map((x) => x.textContent),
           text: reader?.textContent, scenarios: [...(reader?.querySelectorAll('pre.gk') ?? [])].map((x) => x.textContent),
           src: frame?.getAttribute('src'), sandbox: frame?.getAttribute('sandbox'),
+          focused: document.activeElement?.tagName, expanded: section.querySelector('.pj-bl-open').getAttribute('aria-expanded'),
+          live: section.querySelector('.pj-it-slot').getAttribute('aria-live'),
         };
+        reader.querySelector('.pj-it-x').focus();
         reader.querySelector('.pj-it-x').click();
         result.closed = !section.querySelector('.pj-it') && !section.querySelector('.lst-r.on');
+        result.back = document.activeElement === section.querySelector('.pj-bl-open');
+        result.collapsed = section.querySelector('.pj-bl-open').getAttribute('aria-expanded');
         document.querySelector('output').textContent = JSON.stringify(result);
       </script>`,
   });
@@ -169,6 +174,54 @@ test('PL-206: opening the first row of a backlog written from a concept shows it
   assert.equal(result.src, `/api/projects/habits/item-files/${encodeURIComponent(backlog.repo)}/SS-003/wireframe.html`);
   assert.equal(result.sandbox, 'allow-same-origin', 'sandboxed, with no scripts allowed');
   assert.ok(result.closed, 'Close puts the list back as it was');
+  // Keyboard and screen reader use: the opened item takes focus at its heading, the reader is not read out whole as a
+  // live region, the row's button says whether its item is open, and Close puts focus back on that button.
+  assert.equal(result.focused, 'H3', 'focus moves to the heading of the item');
+  assert.equal(result.live, null, 'the whole item is not a live region');
+  assert.equal(result.expanded, 'true');
+  assert.ok(result.back, 'Close returns focus to the row that opened it');
+  assert.equal(result.collapsed, 'false');
+});
+
+// A wireframe is drawn at the device's own width (393px for an iPhone): in a narrower reader it is scaled down to fit
+// rather than cut off at the frame's right edge (one UI at 1440, 800 and 360 px).
+test('PL-206: a wireframe wider than the reader is scaled to fit instead of cut off', { skip }, async (t) => {
+  const dir = tempDir(t);
+  const web = (rel) => JSON.stringify(new URL(`../../src/web/js/${rel}`, import.meta.url).href);
+  const imports = { '/core/': new URL('../../src/core/', import.meta.url).href, '/kits/': new URL('../../kits/', import.meta.url).href };
+  const page = '<!doctype html><body style="margin:24px"><div style="width:397px;height:856px;background:#ddd"></div></body>';
+  write(dir, {
+    'page.html': `<!doctype html><meta charset="utf-8"><output>Waiting</output><main style="width:300px"></main>
+      <script type="importmap">${JSON.stringify({ imports })}</script>
+      <script>window.EventSource = class { addEventListener() {} close() {} };
+        addEventListener('error', (event) => { document.querySelector('output').textContent = JSON.stringify({ error: event.message }); });</script>
+      <script type="module">
+        import { fitFrame } from ${web('views/project-backlog.js')};
+        const wrap = document.createElement('div');
+        const frame = document.createElement('iframe');
+        frame.style.cssText = 'display:block;width:100%;border:0';
+        wrap.append(frame);
+        document.querySelector('main').append(wrap);
+        frame.addEventListener('load', () => {
+          fitFrame(frame, wrap);
+          const box = frame.getBoundingClientRect();
+          document.querySelector('output').textContent = JSON.stringify({ width: Math.round(box.width), height: Math.round(box.height),
+            wrapW: wrap.scrollWidth, wrapH: Math.round(wrap.getBoundingClientRect().height), inner: frame.contentDocument.documentElement.scrollWidth, frameW: frame.clientWidth });
+        });
+        frame.srcdoc = ${JSON.stringify(page)};
+      </script>`,
+  });
+  const { stdout } = await promisify(execFile)(browser, [
+    '--headless', '--dump-dom', '--allow-file-access-from-files', '--disable-gpu',
+    '--disable-background-networking', '--no-first-run', '--virtual-time-budget=1500',
+    `--user-data-dir=${path.join(dir, 'browser')}`, pathToFileURL(path.join(dir, 'page.html')).href,
+  ], { timeout: 30_000 });
+  const result = JSON.parse(stdout.match(/<output>([^<]*)<\/output>/)?.[1].replaceAll('&quot;', '"').replaceAll('&amp;', '&'));
+  assert.equal(result.error, undefined);
+  assert.ok(result.inner <= result.frameW, `nothing in the frame is past its right edge (${result.inner} > ${result.frameW})`);
+  assert.equal(result.width, 300, 'the scaled frame is as wide as the reader');
+  assert.ok(result.wrapW <= 300, 'nothing sticks out of the reader');
+  assert.ok(Math.abs(result.wrapH - Math.round(908 * 300 / result.inner)) <= 3, `its height scales with it (${JSON.stringify(result)})`);
 });
 
 test('PL-206: the wireframe an item folder serves runs no script, so the reader\'s frame cannot run one in Playout\'s origin', () => {

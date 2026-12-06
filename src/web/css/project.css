@@ -91,7 +91,10 @@
 .pj-it-p ol { list-style: decimal; padding-left: 22px; }
 .pj-it-code { margin: 0; padding: 10px 12px; border: 1px solid var(--hair); border-radius: var(--r-s); background: var(--f1); font: 400 var(--fs-xs)/1.55 var(--mono); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
 .pj-it-wfh { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
-.pj-it-wf { display: block; width: 100%; height: 640px; border: 1px solid var(--bd); border-radius: var(--r-m); background: var(--paper); }
+.pj-it-wfw { min-width: 0; max-width: 100%; overflow: hidden; border: 1px solid var(--bd); border-radius: var(--r-m); background: var(--paper); }
+.pj-it-wf { display: block; width: 100%; height: 640px; border: 0; background: var(--paper); }
+.pj-it-h h3:focus { outline: none; }
+.pj-it-h h3:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: var(--r-xs); }
 /* builds of its items from the phone (PL-154): each with the feature Review's own Ready to merge block (backlog/merge.js) */
 .pj-pbs { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .pj-pbs > .pj-lh { margin-bottom: 0; }
