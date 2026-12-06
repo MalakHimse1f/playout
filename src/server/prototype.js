@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { DV } from '../../kits/devices/devices.js';
 import { libraryKit, screenLibrary } from '../core/library.js';
-import { contrast } from '../core/color.js';
+import { fontStack, readableOn } from '../core/legible.js';
 import { componentPaint } from '../core/layout-studio.js';
 import { approvedVisual, shippedLayout, specVersion } from '../core/record.js';
 import { frameSize, renderFrame, resolveWire } from '../core/wire.js';
@@ -44,14 +44,6 @@ function pathsFrom(flows, start) {
   });
 }
 
-function textColor(color) {
-  const [r, g, b] = color.slice(1).match(/../g).map((channel) => {
-    const n = parseInt(channel, 16) / 255;
-    return n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? '#000' : '#fff';
-}
-
 // Wireframe parts painted plain white; a direction paints them its surface.
 export const WHITE_PARTS = '.wf-nb,.wf-tabcap,.wf-vtabs,.wf-group,.wf-card,.wf-btn-destructive,.wf-chip,.wf-panel,.wf-image>span,.wf-custom,.wf-unknown,.wf-alert';
 // Parts filled with ink that draw white text or marks on it; a direction draws those in its background, which the
@@ -65,23 +57,22 @@ export function prototypeLook(record, appearance) {
   if (!option) {
     const accent = hex(appearance?.accent, '#274b67');
     const surface = hex(appearance?.surface, '#eef5f9');
-    return `:root{--prototype-accent:${accent};--prototype-text:${textColor(accent)};--prototype-surface:${surface}}`;
+    return `:root{--prototype-accent:${accent};--prototype-text:${readableOn(accent)};--prototype-surface:${surface}}`;
   }
   const c = (name, fallback) => hex(tokenValue(option.tokens.color, name), fallback);
   const [bg, surface, ink, accent] = [c('background', '#ffffff'), c('surface', '#ffffff'), c('text', '#000000'), c('accent', '#274b67')];
-  // Black or white, whichever has more contrast on the accent.
-  const onAccent = contrast(accent, '#ffffff') >= contrast(accent, '#000000') ? '#ffffff' : '#000000';
   const mix = (share) => `color-mix(in srgb,${ink} ${share}%,${bg})`;
   const [body, title] = [typeRole(option, 'body'), typeRole(option, 'title')];
   const pt = (n) => `calc(${Number(n)} * var(--wp))`;
-  const family = (role, target) => `'${familyFor(role, target).replace(/[^\w .-]/g, '')}',system-ui,sans-serif`;
+  const family = (role, target) => fontStack(familyFor(role, target));
   // A frame names its target, so each target gets its own families; the first family covers any other.
   const fonts = (target) => {
     const at = target ? `[data-dv-target="${target.replace(/[^\w-]/g, '')}"] ` : '';
     return `${at}:is(.wf,.lbc){--wf-sans:${family(body, target)}}${at}.wf .wf-largetitle,${at}.wf .wf-navtitle{font-family:${family(title, target)}}`;
   };
   const targets = [...new Set(option.tokens.type.flatMap((t) => t.font.map((f) => f.target)))];
-  return `:root{--prototype-accent:${accent};--prototype-text:${onAccent};--prototype-surface:${surface}}`
+  // Text on the accent and the device's status bar on the background read as in the Visual step's sample (legible.js).
+  return `:root{--prototype-accent:${accent};--prototype-text:${readableOn(accent)};--prototype-surface:${surface}}.dv{--dv-status:${readableOn(bg)}}`
     + `.wf,.lbc{--ink:${ink};--t2:${mix(70)};--t3:${mix(50)};--hair:${mix(12)};--bd:${mix(24)};--wire:${mix(16)};--f1:${bg};--f2:${surface};--bg:${surface}}`
     + `.wf :where(${WHITE_PARTS}),.wf .wf-segi.wf-on{background:${surface}}.wf .wf-arrow-fill{fill:${surface}}`
     + `${ON_INK.map((x) => `.wf ${x}`).join(',')}{color:${bg}}${ON_INK_MARKS.map((x) => `.wf ${x}`).join(',')}{background:${bg}}`

@@ -2,7 +2,7 @@
 // Only the Visual step draws these. Layout's wireframes never read a direction, so they stay plain.
 
 import { DV } from '../../../../kits/devices/devices.js';
-import { luminance } from '../../../core/color.js';
+import { fontStack, readableOn } from '../../../core/legible.js';
 
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -23,9 +23,6 @@ const rgba = (hex, alpha) => {
   return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${alpha})`;
 };
 
-/** Black or white, whichever reads on `hex`. */
-export const onColor = (hex) => (luminance(hex) > 0.4 ? '#111111' : '#ffffff');
-
 /** The `fill` for DV.render: the sample screen in every region of the frame, one column on a phone, a sidebar when wide (the frame's own, when it has one). */
 export function sampleFill(option, target, state) {
   const framed = DV.viewport(target, state).regions.some((r) => r.role === 'left' || r.role === 'right');
@@ -39,13 +36,13 @@ export function sampleFill(option, target, state) {
   const depth = `${em(sh.x)} ${em(sh.y)} ${em(sh.blur)} ${rgba(sh.color, sh.opacity)}`;
   const text = (role, words, more = '') => {
     const t = typeRole(option, role);
-    return `<div style="font:${t.weight} ${em(t.size)}/${Number((t.line / t.size).toFixed(3))} '${familyFor(t, target).replace(/[^\w .-]/g, '')}',system-ui,sans-serif;${more}">${esc(words)}</div>`;
+    return `<div style="font:${t.weight} ${em(t.size)}/${Number((t.line / t.size).toFixed(3))} ${fontStack(familyFor(t, target))};${more}">${esc(words)}</div>`;
   };
   const { title, items, action } = option.sample;
   const rows = items.map((item, i) => `<div style="padding:${em(s)} 0;${i ? `border-top:1px solid ${rgba(c('text'), 0.12)}` : ''}">${text('body', item)}</div>`).join('');
   const main = `<div style="display:flex;flex-direction:column;gap:${em(m)};min-width:0">${text('title', title)}`
     + `<div style="background:${c('surface')};border-radius:${em(card)};box-shadow:${depth};padding:${em(s)} ${em(m)}">${rows}</div>`
-    + `<div style="align-self:flex-start;background:${c('accent')};color:${onColor(c('accent'))};border-radius:${em(button)};padding:${em(s)} ${em(m)}">${text('body', action, 'font-weight:600')}</div></div>`;
+    + `<div style="align-self:flex-start;background:${c('accent')};color:${readableOn(c('accent'))};border-radius:${em(button)};padding:${em(s)} ${em(m)}">${text('body', action, 'font-weight:600')}</div></div>`;
   const nav = `<div style="display:flex;flex-direction:column;gap:${em(s)}">${items.map((item, i) => text('body', item, i ? 'opacity:.7' : `color:${c('accent')}`)).join('')}</div>`;
   // A sidebar region gets the places, every other region the screen; a wide one without a sidebar draws its own.
   return (region) => {
@@ -62,8 +59,9 @@ export function sampleFill(option, target, state) {
   };
 }
 
-/** The sample in the frame of one device pose, as HTML. */
-export const sampleHTML = (option, target, state) => DV.render(target, state, sampleFill(option, target, state), { poseGuides: false });
+/** The sample in the frame of one device pose, as HTML. The status bar and home indicator take the color that reads on the background, as in the prototype. */
+export const sampleHTML = (option, target, state) => `<div style="display:contents;--dv-status:${readableOn(tokenValue(option.tokens.color, 'background'))}">`
+  + `${DV.render(target, state, sampleFill(option, target, state), { poseGuides: false })}</div>`;
 
 /** The frame's size in em, to scale it into a box. */
 export const sampleSize = (target, state) => DV.size(target, state);

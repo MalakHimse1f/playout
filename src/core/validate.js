@@ -14,6 +14,7 @@ import { conceptOf, CONCEPT_DEPTHS } from './concept.js';
 import { featureTargetIds } from './targets.js';
 import { composeOver, resolveWire } from './wire.js';
 import { contrast } from './color.js';
+import { fontFamilyProblem } from './legible.js';
 
 export { BUILT_IN_TEMPLATES } from './record.js';
 
@@ -1010,7 +1011,10 @@ function visual(report, out, { project, record }) {
       if (!(t.weight >= 100 && t.weight <= 900 && t.weight % 100 === 0)) report(at(`tokens.type[${k}].weight`), 'use a weight from 100 to 900 in steps of 100');
       if (!(t.size > 0) || !(t.line >= t.size)) report(at(`tokens.type[${k}]`), 'give a size above 0 and a line height no smaller than it');
       if (targets && t.font.map((f) => f.target).join() !== targets.join()) report(at(`tokens.type[${k}].font`), `give one font family per target, in this order: ${list(targets)}`);
-      t.font.forEach((f, j) => { if (!f.family.trim()) report(at(`tokens.type[${k}].font[${j}].family`), 'name the font family'); });
+      t.font.forEach((f, j) => {
+        const problem = fontFamilyProblem(f.family);
+        if (problem) report(at(`tokens.type[${k}].font[${j}].family`), problem);
+      });
     });
     [...color, ...shadow].forEach((c) => {
       const value = c.value ?? c.color;
