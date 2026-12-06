@@ -146,6 +146,19 @@ test('reloading the profile view keeps focus on the control used and keeps unsen
         await wait(300);
         result.sent = focused();
 
+        // Only typed text is kept: a box opened and hidden untouched shows the entry's new value once it changed.
+        $('pr-corr-stack:framework').click();
+        await wait(50);
+        $('pr-corr-stack:framework').click();
+        await wait(50);
+        second.stack[0].value = 'Vue';
+        await section.refresh(null);
+        $('pr-corr-stack:framework').click();
+        await wait(50);
+        result.untouchedAfterChange = $('pc-val-stack-framework')?.value;
+        $('pc-cancel-stack-framework').click();
+        await wait(50);
+
         // A button drawn disabled while its action runs gets focus back once the reload draws it enabled.
         $('pr-freshness').click();
         await wait(50);
@@ -171,5 +184,6 @@ test('reloading the profile view keeps focus on the control used and keeps unsen
   assert.deepEqual(result.correctionAfterReload, ['Preact', 'package.json says so'], 'an unsent correction survives a reload');
   assert.deepEqual(result.afterCancel, ['React', ''], 'Cancel discards the unsent correction');
   assert.equal(result.sent, 'pr-corr-stack:framework', 'after sending, focus is on the link that opened the correction');
+  assert.equal(result.untouchedAfterChange, 'Vue', 'a correction box opened but not typed in shows the current value after the profile changed');
   assert.equal(result.checkNow, 'pr-check-now', 'focus is on Check for changes now again');
 });

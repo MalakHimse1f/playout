@@ -712,23 +712,23 @@ export function profileSection(ctx) {
 
   function renderCorrectionBox(section, id, currentValue, fieldName, label) {
     // What the owner typed lives outside this drawing, so a repaint or reload of the view keeps it until it is
-    // sent or cancelled.
+    // sent or cancelled. A box nobody typed in keeps nothing: it shows the entry's value as it is now.
     const key = `${section}:${id}`;
-    if (!corrections.has(key)) corrections.set(key, { value: currentValue === 'unknown' ? '' : String(currentValue ?? ''), reason: '', saving: false, error: '' });
-    const draft = corrections.get(key);
+    const draft = corrections.get(key) ?? { value: currentValue === 'unknown' ? '' : String(currentValue ?? ''), reason: '', saving: false, error: '' };
+    const keep = () => corrections.set(key, draft);
     const box = h('div.pr-corr');
 
     const draw = () => {
       const valInput = h('input.in', {
         value: draft.value,
         data: { k: `pc-val-${section}-${id}` },
-        oninput: (e) => { draft.value = e.target.value; },
+        oninput: (e) => { draft.value = e.target.value; keep(); },
       });
       const reasonInput = h('input.in', {
         value: draft.reason,
         data: { k: `pc-why-${section}-${id}` },
         attrs: { placeholder: 'Why this changed or where it comes from' },
-        oninput: (e) => { draft.reason = e.target.value; },
+        oninput: (e) => { draft.reason = e.target.value; keep(); },
       });
       repaint(box,
         h('label', label, valInput),
@@ -746,6 +746,7 @@ export function profileSection(ctx) {
               }
               draft.saving = true;
               draft.error = '';
+              keep(); // a repaint while it sends draws the box busy, with what is being sent
               draw();
               try {
                 await api.profile.propose(ctx.project().id, {
