@@ -587,6 +587,8 @@ const OPERATIONS = {
   reprice: { args: ['string', 'string|null', 'number', 'string'], lead: 'engineering', run: (r, [id, option, n, why], who) => R.reprice(r, id, option, n, why, who) },
   signOff: { args: ['string', 'string', 'string'], lead: 'engineering', run: (r, [decision, option, flag], who) => R.signOff(r, decision, option, flag, who) },
   grantException: { args: ['string'], lead: 'engineering', run: (r, [why], who, settings) => R.grantException(r, why, who, settings) },
+  // [assumption key, 'accept' | 'answer' | 'reopen', answer]: an owner decides an assumption that changes the build.
+  decideAssumption: { args: ['string', 'string', 'string?'], lead: 'product', run: (r, [key, action, answer], who) => R.decideAssumption(r, key, action, answer, who) },
   comment: { args: ['comment'], run: (r, [comment], who) => R.comment(r, comment, who) },
   reply: { args: ['string', 'string'], run: (r, [comment, text], who) => R.reply(r, comment, text, who) },
   withdraw: { args: ['string'], run: (r, [comment], who) => R.withdraw(r, comment, who) },

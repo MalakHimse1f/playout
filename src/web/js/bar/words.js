@@ -54,6 +54,9 @@ export function logWords(line, record, settings = {}) {
     'sign-off': () => `Signed off ${flagName(args.flag).toLowerCase()} on ${quote(optionOf(args.decision, args.option))}`,
     'ask-signoff': () => `Requested sign-off for ${quote(optionOf(args.decision, args.option))}: ${flagName(args.flag).toLowerCase()}`,
     exception: () => `Granted an exception: ${args.why}`,
+    'decide-assumption': () => (args.action === 'answer' ? `Answered an assumption that changes the build: ${args.answer}`
+      : args.action === 'reopen' ? 'Reopened an assumption that changes the build'
+        : 'Accepted an assumption that changes the build as the default'),
     'ask-exception': () => 'Asked engineering for an exception to the slice limit',
     comment: () => `${args.kind === 'question' ? 'Asked about' : 'Commented on'} ${R.subjectWords(record, args.on?.kind, args.on?.ref)}: ${quote(args.text)}`,
     reply: () => `Replied on ${about(comment(args.comment))}`,
