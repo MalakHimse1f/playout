@@ -1327,7 +1327,9 @@ export function playbookRenderExtension() {
       if (departures.length) {
         const rows = departures.map((d) => {
           const what = d.step ? `Skip ${d.step}` : `Depart from ${d.rule}`;
-          return `- **${what}** (${d.scope}): ${d.reason}. Approved by ${d.approved?.by ?? 'team'}.`;
+          // "slice-1" is the scope id of the slice being built, which may be slice 2 or later: name its number.
+          const scope = d.scope === 'slice-1' ? `slice ${R.departureSlice(record, d)}` : d.scope;
+          return `- **${what}** (${scope}): ${String(d.reason).replace(/\.+$/, '')}. Approved by ${d.approved?.by ?? 'team'}.`;
         });
         blocks.push(['## Playbook departures', '', ...rows].join('\n'));
       }

@@ -75,7 +75,7 @@ test('a request still waiting from slice 1 cannot be approved in slice 2', () =>
   assert.ok(R.effectiveSteps(next, project).includes('layout'));
 });
 
-test('the slice 1 spec lists its skip; the slice 2 spec does not', (t) => {
+test('the slice 1 spec lists its skip; the slice 2 spec does not, and names slice 2 for a skip granted there', (t) => {
   registerPlaybookCore({ registerReadyCheck: R.registerReadyCheck, registerPolicyAdapter: R.registerPolicyAdapter, registerRenderExtension });
   t.after(() => unregisterPlaybookCore({ unregisterReadyCheck: R.unregisterReadyCheck, unregisterPolicyAdapter: R.unregisterPolicyAdapter, unregisterRenderExtension }));
   const first = signedOff();
@@ -83,6 +83,13 @@ test('the slice 1 spec lists its skip; the slice 2 spec does not', (t) => {
   assert.match(renderSpec(first, project), /## Playbook departures[\s\S]*Reuses the existing sheet/);
   const next = R.startNextRound(first, lane).record;
   assert.doesNotMatch(renderSpec(next, project), /Playbook departures/);
+  // A skip granted in slice 2 names slice 2 in its spec, not the dialog's scope id "slice-1".
+  let rec = requestDeparture(next, { step: 'layout', scope: 'slice-1', reason: 'Slice 2 adds no screen.' }, lane, project).record;
+  rec = approveDeparture(rec, 'dep-2', 'approved', lane, project).record;
+  rec = approveDeparture(rec, 'dep-2', 'approved', morgan, project).record;
+  const spec = renderSpec(rec, project);
+  assert.match(spec, /\*\*Skip layout\*\* \(slice 2\): Slice 2 adds no screen\. Approved by Lane \(product\) and Morgan \(engineering\)\./);
+  assert.doesNotMatch(spec, /slice-1/);
 });
 
 test('a skip from before a round kept its start time applies to no later slice', () => {
