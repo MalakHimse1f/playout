@@ -52,11 +52,13 @@ const norm = (text) => String(text ?? '').toLowerCase().replace(/[`"'“”‘�
   .replace(PROOF, '').replace(/^(given|when|then)\s+/, '').replace(/[.,;:!?()]/g, ' ').replace(/\s+/g, ' ').trim();
 const words = (text) => new Set(norm(text).split(' ').filter((w) => w.length > 2));
 
-function likeness(a, b) {
+// whole: a line that quotes other lines (Changed since, Still open, Answered) is like a report only as a whole, never
+// because it holds the report's words: a report on a line corrected since must not match the line quoting its old words.
+function likeness(a, b, { whole = false } = {}) {
   const x = norm(a), y = norm(b);
   if (!x || !y) return 0;
   if (x === y) return 1;
-  if ((x.length >= 12 && y.includes(x)) || (y.length >= 12 && x.includes(y))) return 0.9;
+  if ((!whole && x.length >= 12 && y.includes(x)) || (y.length >= 12 && x.includes(y))) return 0.9;
   const wa = words(a), wb = words(b);
   if (!wa.size || !wb.size) return 0;
   const shared = [...wa].filter((w) => wb.has(w)).length;
@@ -69,6 +71,8 @@ const FIELD_NAMES = { title: 'Title', goal: 'Goal', done: 'Done when', dont: 'Do
 const HOW = { order: 'correct', rule: 'correct', scenario: 'decision', screen: 'drawing', part: 'drawing', visual: 'visual', text: 'none' };
 // The report section only tells the agent how to report: it is not a line of the order.
 const REPORT_HEADING = 'If a line here is wrong or cannot work';
+// Sections whose lines quote other lines, old words included.
+const QUOTING = ['Changed since you last saw it', 'Still open', 'Answered'];
 
 /** The lines of an order file as the agent reads them: { section, text }, without front matter, fences, headings or the report section. */
 function printedLines(markdown) {
@@ -119,7 +123,7 @@ function readLines(record, orderId) {
     else if (scenarioLine && ['States', 'Note with the choice', 'Do not build'].includes(section) && text !== 'This list wins over the lines above.') {
       // A state as printed, the note with the choice, or an option the decision set aside: the decision's lines.
       extra.push({ kind: 'scenario', field: section === 'Do not build' ? 'option' : section === 'States' ? 'state' : 'note', text, section, decision: scenarioLine.decision, convention: scenarioLine.convention });
-    } else extra.push({ kind: 'text', field: 'text', text, section: section ?? 'Work order' });
+    } else extra.push({ kind: 'text', field: 'text', text, section: section ?? 'Work order', ...(QUOTING.includes(section) ? { whole: true } : {}) });
   }
   return [...kept, ...extra];
 }
@@ -160,7 +164,7 @@ export function locate(record, report) {
   const lines = orderLines(record, report.order);
   let best = null;
   for (const line of lines) {
-    const score = likeness(report.line, line.text);
+    const score = likeness(report.line, line.text, { whole: line.whole });
     if (score > (best?.score ?? 0)) best = { ...line, score };
   }
   if (!best || best.score < 0.6) return null;
