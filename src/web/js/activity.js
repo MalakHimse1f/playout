@@ -12,7 +12,7 @@ import { announcement, elapsed, headline, insidePlayout, rowWords, unseen } from
 import { api } from './api.js';
 import { followed, startJob, watch } from './backlog/follow.js';
 import { featureKey } from './backlog/model.js';
-import { canRunAgain, runAgainRequest, sameBuild, stripNames, stripWords } from './backlog/progress.js';
+import { canRunAgain, runAgainRequest, sameBuild, stripNames, stripWords, waitingLine } from './backlog/progress.js';
 import { actions, getState, select } from './state.js';
 import { compact, h, icon, popover, spinner, toast } from './ui.js';
 
@@ -275,7 +275,9 @@ function rowView(close) {
     where.hidden = !words.where;
     if (!job || !stripNames(job)) {
       // a kind the strip had no words of its own for says the server's step, and, once done here, its tokens
-      doing.textContent = [words.doing, job?.state === 'done' && job.tokens ? `${compact(job.tokens)} tokens` : ''].filter(Boolean).join(' · ');
+      // a run that waits for people says what for and what to do here, not that it is done (PL-370)
+      const ended = row.state === 'done' && row.waiting ? waitingLine(row.waiting) : words.doing;
+      doing.textContent = [ended, job?.state === 'done' && job.tokens ? `${compact(job.tokens)} tokens` : ''].filter(Boolean).join(' · ');
       time.textContent = words.time;
       return;
     }

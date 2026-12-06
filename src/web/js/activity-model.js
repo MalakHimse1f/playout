@@ -84,7 +84,8 @@ export function rowWords(row, now = Date.now()) {
     const doing = row.stopping ? 'Stopping' : row.step || (row.agent ? `Working with ${row.agent}` : 'Working');
     return { where, doing, time: elapsed(now - Date.parse(row.started)) };
   }
-  const outcome = OUTCOME[row.state] ?? row.state;
+  // a run that ended waiting for people is not done (PL-370): the panel words the whole line (backlog/progress.js)
+  const outcome = row.state === 'done' && row.waiting ? 'Waiting for people' : OUTCOME[row.state] ?? row.state;
   return { where, doing: row.state === 'failed' && row.error ? `${outcome}: ${row.error}` : outcome, time: ago(now - Date.parse(row.ended)) };
 }
 

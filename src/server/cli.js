@@ -90,6 +90,21 @@ function routingFrom(file) {
 
 const progress = (event) => process.stderr.write(`[${event.stage}] ${event.text}\n`);
 
+/** What to do from the command line about each reason a run waits for people (pipeline.js WAITING). */
+const WAITING_HINTS = {
+  facts: 'Confirm them in the Decide step, or run with --auto.',
+  concept: 'Run with --from decisions to redraw them.',
+  decisions: 'Choose them with playout choose, or run with --auto.',
+};
+
+/** The last line of `playout run`: how the run ended, and what to do when it waits for people. */
+export function runEnd(result) {
+  if (result.stopped) return `stopped at ${result.stopped.stage}: ${result.stopped.why}`;
+  if (!result.waiting) return 'done';
+  const hint = WAITING_HINTS[result.waiting.reason];
+  return `waiting before ${result.waiting.stage}: ${result.waiting.why}.${hint ? ` ${hint}` : ''}`;
+}
+
 function context(args, values, signal) {
   const dir = required(args[0], '<dir>');
   return openContext(dir, required(args[1], '<feature>'), { routing: routingFrom(values.config), onEvent: progress, signal });
@@ -193,8 +208,7 @@ const COMMANDS = {
 
   async run(args, values, signal) {
     const result = await runPipeline(context(args, values, signal), { from: values.from, to: values.to, auto: values.auto });
-    const end = result.stopped ? `stopped at ${result.stopped.stage}: ${result.stopped.why}` : result.waiting ? `waiting before ${result.waiting.stage}: ${result.waiting.why}` : 'done';
-    return { ok: result.ok, data: result, lines: [...result.ran.map(runLine), end] };
+    return { ok: result.ok, data: result, lines: [...result.ran.map(runLine), runEnd(result)] };
   },
 
   choose(args, values) {

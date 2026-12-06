@@ -177,7 +177,8 @@ export function routingFor(settings, stage) {
 /*
  * A job as the store keeps it:
  * { id, kind, state: 'running'|'done'|'failed'|'stopped', stage, plan: [stage], stages: { [stage]: 'waiting'|'running'|'done'|'failed' },
- *   line, lines: [last 40 lines], started, ended, entries: [RunEntry], tokens, error, provider, model, effort, request }
+ *   line, lines: [last 40 lines], started, ended, entries: [RunEntry], tokens, error, provider, model, effort, request,
+ *   waiting?: { stage, reason, why } }
  */
 function newJob(id, request, settings, record) {
   const plan = request.stage ? [request.stage] : stagesBetween(settings, request.from, request.to, record);
@@ -204,9 +205,9 @@ function metJob(data, request, settings, record) {
 
 /**
  * Folds one job event, or a whole job (a GET /api/jobs/:id reply, one of a feature reply's `jobs`, or its replay on
- * the event stream), into the job the store holds.
+ * the event stream), into the job the store holds. Exported for tests.
  */
-function trackJob(job, data, settings, record = state.feature?.record) {
+export function trackJob(job, data, settings, record = state.feature?.record) {
   const same = Boolean(job) && !(data.id && job.id && data.id !== job.id);
   if (Array.isArray(data.events)) {
     if (same && job.state !== 'running' && data.state === 'running') return job; // an answer that was overtaken
@@ -255,6 +256,8 @@ function trackJob(job, data, settings, record = state.feature?.record) {
   if (data.autopilot) next.autopilot = data.autopilot; // the concept autopilot's live list (PL-181)
   if (data.refactor) next.refactor = data.refactor; // refactor research's live list (PL-196)
   if (data.app) next.app = data.app; // Make a demo's live list (PL-185)
+  // What a run waits for people for (PL-370): told by its note, and kept in the result of a whole job.
+  if (data.waiting ?? data.result?.waiting) next.waiting = data.waiting ?? data.result.waiting;
   if (data.result?.entry && !next.entries.length) next.entries = [data.result.entry];
   if (data.state === 'failed' && !next.error) next.error = text || 'The agent stopped without saying why.';
   next.tokens = tokensOf(next.entries) ?? next.tokens;
