@@ -1,6 +1,10 @@
 # PL-128: Playbook blocking tests read source text instead of using the page
 
 Bug
+Category: Minor bugs
+Parent: PL-079
+Serves: Better tools
+Changes: flow Playbook tests
 
 ## Current behavior
 

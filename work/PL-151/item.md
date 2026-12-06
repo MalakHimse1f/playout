@@ -1,6 +1,10 @@
 # PL-151: Work tree cleanup misses some cases
 
 Bug
+Category: Serious bugs
+Parent: PL-093
+Serves: Better tools
+Changes: flow work trees
 
 ## Current behavior
 

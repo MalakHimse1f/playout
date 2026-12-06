@@ -1,6 +1,10 @@
 # PL-172: Decisions added later can't be linked to backlog questions
 
 Bug
+Category: Serious bugs
+Parent: PL-109
+Serves: Better tools
+Changes: Decide/question link chooser
 
 ## Current behavior
 

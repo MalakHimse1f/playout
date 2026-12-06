@@ -1,6 +1,9 @@
 # PL-219: Ready check passes when a slice says it has no screen but has wireframes, and when assumptions change the build
 
 Bug
+Category: Serious bugs
+Serves: Better tools
+Changes: flow ready check
 
 ## Current behavior
 

@@ -13,7 +13,6 @@ const CODE = { 'web/app.js': 'export const onboarding = ["welcome", "signup"];\n
 async function refactorWorld(t, { files = CODE, access, share = false } = {}) {
   const checks = [];
   const web = compared(['upload-1']);
-  web.patterns[0].apps = ['Duolingo', 'Calm'];
   const capture = fakeCapture();
   const w = await world(t, {
     files, share,
@@ -70,13 +69,13 @@ test('Refactor UI/UX makes a feature; without Mobbin access research waits for t
   const { refactor } = (await call(server, 'GET', `${base}/refactor/run`)).json;
   assert.equal(refactor.state, 'done');
   assert.equal(refactor.choice, 'web');
-  assert.deepEqual(refactor.counts, { screens: 1, apps: 3, images: 0, patterns: 1, breaks: 1 });
+  assert.deepEqual(refactor.counts, { screens: 1, apps: 3, images: 0, findings: 2 });
   const f = made.json.record.id;
   const board = await call(server, 'GET', `/files/${p}/${f}/refactor/board.json`);
   assert.equal(board.status, 200);
-  assert.deepEqual(JSON.parse(board.text).groups.map((g) => g.title), ['Yours', 'Duolingo', 'Calm', 'Fabulous']);
+  assert.deepEqual(JSON.parse(board.text).rows.map((r) => r.title), ['Yours', 'Duolingo', 'Calm', 'Fabulous']);
   const research = await call(server, 'GET', `/files/${p}/${f}/refactor/research.md`);
-  assert.match(research.text, /## Where yours breaks convention/);
+  assert.match(research.text, /## Not on the board/);
 });
 
 test('with Mobbin connected the research starts at once', async (t) => {

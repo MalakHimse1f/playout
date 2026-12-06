@@ -1,6 +1,10 @@
 # PL-177: Gap children's pinned parent references don't show outside the stop
 
 Bug
+Category: Serious bugs
+Parent: PL-123
+Serves: Better tools
+Changes: Backlog/work order pane
 
 ## Current behavior
 

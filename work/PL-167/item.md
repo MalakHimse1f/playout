@@ -1,6 +1,10 @@
 # PL-167: Some own-words fields still lack the path warning or trim
 
 Bug
+Category: Moderate bugs
+Parent: PL-114
+Serves: Better tools
+Changes: All screens/own-words fields
 
 ## Current behavior
 

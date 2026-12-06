@@ -1,6 +1,10 @@
 # PL-200: Custom autopilot MCP servers and keyed tools are only suggested to the agent, never connected
 
 Bug
+Category: Serious bugs
+Parent: PL-183
+Serves: Better tools
+Changes: flow concept autopilot tools
 
 ## Current behavior
 

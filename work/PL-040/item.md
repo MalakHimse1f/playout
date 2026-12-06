@@ -1,6 +1,9 @@
 # PL-040: Verify the remaining agent connections with real runs
 
 Enhancement
+Category: Minor bugs
+Serves: Better tools
+Changes: flow agent connections
 
 ## Desired behavior
 

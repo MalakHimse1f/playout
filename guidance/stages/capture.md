@@ -18,5 +18,6 @@ You plan how to capture the screens of one feature in the person's running web a
 5. `viewport`: the size the app is designed for. A phone-first app is 390 x 844; a desktop web app 1280 x 800.
 
 ## Output (shape `capture`)
+- `product`: what the product is and its category, from its code and copy, in one line (for example "Pennywise: a consumer personal-finance app for budgeting and tracking spending"). The examples are chosen from its direct competitors.
 - `states`: `id` (lowercase letters, digits and dashes, e.g. `welcome`), `title` (what the person sees, e.g. "Welcome"), `path`, `actions`.
 - `note`: anything that could not be reached (sign-in, payment, an email link), in one line.

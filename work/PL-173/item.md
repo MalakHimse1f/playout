@@ -1,6 +1,10 @@
 # PL-173: Some iOS wording still reaches web-only features
 
 Bug
+Category: Moderate bugs
+Parent: PL-118
+Serves: Better tools
+Changes: flow stage prompts
 
 ## Current behavior
 

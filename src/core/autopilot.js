@@ -40,11 +40,11 @@ export const AUTOPILOT_TOOLS = [
     what: 'Reads an existing Figma design system for reference.',
     how: 'If a Figma MCP server is connected, read the owner\'s design file for reference; otherwise skip it and say so.' },
   { id: 'playwright', name: 'Playwright prototype check', step: 'prototype', default: true,
-    what: 'Clicks through the working prototype.',
-    how: 'Click through the working prototype and check what it shows.' },
+    what: 'Taps through the demo.',
+    how: 'Tap through the demo and check what it shows.' },
 ];
 
-/** The steps a PL-181 run has; a tool for a later step (the working prototype) waits for that step. */
+/** The steps a PL-181 run has; a tool for a later step (the demo) waits for that step. */
 const RUN_STEPS = ['research', 'draw'];
 
 /** Whether a concept with these targets ships to iOS: an Apple phone, foldable or tablet. */
@@ -148,12 +148,27 @@ export function autopilotProblem(value) {
 }
 
 export const MAX_CONCEPTS = 3;
+/**
+ * PL-208: a concept covers the whole app a person would use, typically 8 to 12 screens; at Moderate and Deep depth
+ * fewer than 6 is sent back. Shallow, the shortest journey that shows the idea, keeps 3 to 5 and is not counted.
+ */
+export const MIN_SCREENS = 6;
+export const MAX_SCREENS = 14;
+export const screensFor = (depth) => (depth === 'shallow' ? { min: 1, typical: '3 to 5', whole: false } : { min: MIN_SCREENS, typical: '8 to 12', whole: true });
+/** How many screens one drawing worker draws after the entry screen (drawn first, alone, as the style reference). */
+export const BATCH_SCREENS = 4;
 
 const Tokens = STAGES.visual.options[0].tokens;
 
 export const AUTOPILOT_SHAPES = {
-  // The research worker: research.md, and the questions it would have asked the person.
-  scout: { markdown: 'string', sources: [{ title: 'string', 'ref?': 'string' }], questions: ['string'] },
+  // The competitors worker: the start of research.md, the competitors it names, and the questions it would have asked.
+  // PL-208: research runs as one worker per source; the reviews and community workers bring first-hand complaints
+  // per competitor (`complaints`), or say they found none.
+  scout: { markdown: 'string', 'competitors?': ['string'], sources: [{ title: 'string', 'ref?': 'string' }], questions: ['string'] },
+  complaints: {
+    complaints: [{ competitor: 'string', complaint: 'string', source: { title: 'string', 'ref?': 'string' } }],
+    missing: [{ competitor: 'string', why: 'string' }],
+  },
   // The orchestrator: its answers to those questions, and one to three concepts.
   concepts: {
     assumptions: [{ question: 'string', answer: 'string', why: 'string' }],
@@ -165,9 +180,12 @@ export const AUTOPILOT_SHAPES = {
   },
   // One drawing worker: the concept's screens and its spec.
   draw: { screens: [{ id: 'id', html: 'string' }], spec: 'string' },
-  // Make it work (PL-185): the concept as one self-contained working app.
-  app: { html: 'string' },
-  // Ask changes a concept that has a working prototype (PL-186): screens, spec and the app in one reply.
+  // Make a demo (PL-208): the taps that tie the drawn screens into a clickable demo; Playout builds the page.
+  demo: {
+    start: 'id',
+    taps: [{ screen: 'id', el: 'string', 'go?': 'string', 'set?': [{ screen: 'id', el: 'string', text: 'string' }] }],
+  },
+  // Ask changes a concept that has a demo (PL-186): screens, spec and the app in one reply.
   change: { screens: [{ id: 'id', html: 'string' }], spec: 'string', app: 'string' },
   // Make a backlog (PL-187): one item per buildable slice of a concept, each naming its screens, elements and scenarios.
   backlog: {
@@ -208,6 +226,47 @@ export function distinctConcepts(concepts) {
 /** The data-el ids on a screen, in order, each once. */
 export const elementIds = (html) => [...new Set([...String(html).matchAll(/data-el\s*=\s*["']([^"']+)["']/g)].map((m) => m[1]))];
 
+const VOID = /^(?:area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr)$/i;
+
+/**
+ * Visible text on a screen that sits in no element with a data-el (PL-208): a person can see it, so the spec must be
+ * able to name it. Each piece once, in order. Icons (svg), styles, scripts and the head are left out.
+ * ponytail: a tag scanner, not an HTML parser; unclosed tags close with their parent, as agents' markup needs.
+ */
+export function unmarkedText(html) {
+  const src = String(html).replace(/<!--[\s\S]*?-->/g, ' ').replace(/<[!?][^>]*>/g, ' ').replace(/<(script|style|head|title|template|svg|noscript)\b[\s\S]*?<\/\1\s*>/gi, ' ');
+  const open = []; // { tag, marked }
+  const found = [];
+  for (const m of src.matchAll(/<(\/?)([a-zA-Z][\w-]*)((?:"[^"]*"|'[^']*'|[^'">])*)>|([^<]+)/g)) {
+    if (m[4] !== undefined) {
+      const text = m[4].replace(/&nbsp;|&#160;/gi, ' ').replace(/&[a-z]+;|&#\d+;/gi, '·').replace(/\s+/g, ' ').trim();
+      if (text && /[\p{L}\p{N}]/u.test(text) && !open.some((o) => o.marked) && !found.includes(text)) found.push(text);
+      continue;
+    }
+    const [, close, tag, attrs] = m;
+    if (close) {
+      const at = open.map((o) => o.tag).lastIndexOf(tag.toLowerCase());
+      if (at >= 0) open.length = at;
+    } else if (!VOID.test(tag) && !/\/\s*$/.test(attrs)) {
+      open.push({ tag: tag.toLowerCase(), marked: /(?:^|\s)data-el\s*=/.test(attrs) });
+    }
+  }
+  return found;
+}
+
+/** Icons a screen leaves unnamed (PL-208): an svg with neither aria-label nor aria-hidden="true", an img without alt. */
+export const unnamedIcons = (html) => [...String(html).matchAll(/<(svg|img)\b((?:"[^"]*"|'[^']*'|[^'">])*)>/gi)]
+  .filter(([, tag, attrs]) => (tag.toLowerCase() === 'svg' ? !/\saria-(?:label\s*=|hidden\s*=\s*["']?true)/i.test(attrs) : !/\salt\s*=/i.test(attrs))).length;
+
+/** spec.md's `## <title>` sections: their title, their text, and the `### <id>` entries in them. */
+function specSections(spec) {
+  return String(spec).split(/^## /m).slice(1).map((part) => {
+    const [title, ...rest] = part.split('\n');
+    const text = rest.join('\n');
+    return { title: title.trim(), text, entries: new Set([...text.matchAll(/^### +`?([^`\s]+)`?\s*$/gm)].map((m) => m[1])) };
+  });
+}
+
 // A selector whose last part is html or body itself, not a pseudo-element of it (body::before is an element of its own).
 const PAGE = /(?:^|[\s>+~])(?:html|body|:root)(?=$|[.#:[])(?![^\s>+~]*:(?::|before\b|after\b|first-line\b|first-letter\b))[^\s>+~]*$/i;
 const SIZING = /(?:^|;)\s*(width|height|overflow(?:-x|-y)?)\s*:/gi;
@@ -229,19 +288,24 @@ export function pageSizing(html) {
 /**
  * What a drawing reply gets wrong: a screen missing, a screen with nothing to point at, a screen that sets its own
  * size or overflow on html or body, a screen without its `## <title>` section in the spec, or an element without its
- * `### <data-el id>` entry there (the format PL-182 reads).
+ * `### <data-el id>` entry there (the format PL-182 reads). `strict` (autopilot's drawing workers, PL-208) also
+ * sends back visible text outside every data-el and icons with no name.
  */
-export function drawProblems(value, screens) {
+export function drawProblems(value, screens, { strict = false } = {}) {
   const problems = [];
   const report = (path, msg) => problems.push({ path, msg });
   for (const { id } of screens) if (!value.screens.some((s) => s.id === id)) report('screens', `draw the screen "${id}"`);
-  const sections = value.spec.split(/^## /m).slice(1).map((part) => {
-    const [title, ...rest] = part.split('\n');
-    return { title: title.trim(), entries: new Set([...rest.join('\n').matchAll(/^### +`?([^`\s]+)`?\s*$/gm)].map((m) => m[1])) };
-  });
+  const sections = specSections(value.spec);
   value.screens.forEach((screen, i) => {
+    if (!screens.some((s) => s.id === screen.id)) return; // a screen it was not asked for is left out when saved
     const ids = elementIds(screen.html);
     if (!ids.length) report(`screens[${i}].html`, 'mark every element a person could point at with data-el="<element-id>"');
+    if (strict) {
+      const loose = unmarkedText(screen.html);
+      if (loose.length) report(`screens[${i}].html`, `put every visible text inside an element with a data-el; these have none: ${loose.slice(0, 6).map((t) => JSON.stringify(t.slice(0, 40))).join(', ')}`);
+      const icons = unnamedIcons(screen.html);
+      if (icons) report(`screens[${i}].html`, `name ${icons === 1 ? 'the icon' : `all ${icons} icons`}: aria-label="<what it shows>" on each svg (aria-hidden="true" only beside text that says the same), alt on each img`);
+    }
     const sizing = pageSizing(screen.html);
     if (sizing.length) report(`screens[${i}].html`, `remove ${sizing.join(', ')} from html and body: the frame sets the screen's size, so never set a width or height on them and let nothing overflow (use min-height: 100vh to pin to the bottom)`);
     const title = screens.find((s) => s.id === screen.id)?.title;
@@ -253,8 +317,93 @@ export function drawProblems(value, screens) {
   return problems;
 }
 
+/** The spec of a concept drawn in parts: the first part's preamble, then each screen's `##` section in screen order. */
+export function joinSpecs(specs, screens) {
+  const preamble = String(specs[0] ?? '').split(/^## /m)[0].trim();
+  const sections = specs.flatMap((spec) => String(spec).split(/^## /m).slice(1).map((part) => ({ title: part.split('\n')[0].trim(), text: `## ${part.trim()}` })));
+  const ordered = screens.flatMap((s) => sections.filter((x) => x.title === s.title).slice(0, 1).map((x) => x.text));
+  return `${[preamble, ...ordered].filter(Boolean).join('\n\n')}\n`;
+}
+
 /**
- * What a working prototype gets wrong (PL-185): an element of the drawn screens without its data-el in the app, so
+ * How a concept's screens are drawn (PL-208): the entry screen first, alone, so it can be every other worker's style
+ * reference; then the rest in parallel, a few screens each (sizes as even as BATCH_SCREENS allows).
+ */
+export function screenBatches(screens, size = BATCH_SCREENS) {
+  const [first, ...rest] = screens;
+  if (!first) return [];
+  const count = Math.ceil(rest.length / size);
+  const batches = [[first]];
+  for (let i = 0, at = 0; i < count; i++) {
+    const take = Math.ceil((rest.length - at) / (count - i));
+    batches.push(rest.slice(at, at + take));
+    at += take;
+  }
+  return batches;
+}
+
+/** What the orchestrator's concepts get wrong beyond their shape: how many, and each one's screens for the depth (PL-208). */
+export function conceptsProblems(value, depth) {
+  const problems = [];
+  const { min } = screensFor(depth);
+  if (value.concepts.length < 1 || value.concepts.length > MAX_CONCEPTS) problems.push({ path: 'concepts', msg: 'decide one to three concepts' });
+  value.concepts.forEach((c, i) => {
+    const ids = c.screens.map((s) => s.id);
+    if (ids.length < min || ids.length > MAX_SCREENS) {
+      problems.push({ path: `concepts[${i}].screens`, msg: `cover the whole app a person would use in ${min} to ${MAX_SCREENS} screens (typically 8 to 12): every screen of its core journeys, first run, detail, add/edit, settings and the empty or error states that matter; this has ${ids.length}` });
+    }
+    if (new Set(ids).size !== ids.length) problems.push({ path: `concepts[${i}].screens`, msg: 'give each screen its own id' });
+  });
+  return problems;
+}
+
+/**
+ * The live line of a research worker for one thing its agent does (PL-208): "Reading App Store reviews for YNAB".
+ * `memo` carries what earlier lines learned (an App Store search names the app whose reviews come next). Null when
+ * the event says nothing a person would follow.
+ */
+export function researchLine(text, memo = {}) {
+  const [tool, ...rest] = String(text ?? '').trim().split(/\s+/);
+  const arg = rest.join(' ');
+  if (/^web_?search$/i.test(tool)) return arg ? `Searching for “${arg.slice(0, 60)}”` : 'Searching the web';
+  if (!/^(web_?fetch|fetch)$/i.test(tool)) return null;
+  let url;
+  try { url = new URL(arg); } catch { return 'Reading a page'; }
+  const host = url.hostname.replace(/^www\./, '');
+  const term = url.searchParams.get('term');
+  if (host === 'itunes.apple.com' && term) {
+    memo.app = term.replace(/\+/g, ' ');
+    return `Finding ${memo.app} on the App Store`;
+  }
+  const id = /id=?(\d{5,})/.exec(url.pathname + url.search)?.[1];
+  if (/customerreviews/i.test(url.pathname)) {
+    memo.names ??= {};
+    if (id && !memo.names[id] && memo.app) memo.names[id] = memo.app;
+    return memo.names[id] ? `Reading App Store reviews for ${memo.names[id]}` : 'Reading App Store reviews';
+  }
+  if (host === 'apps.apple.com') {
+    const slug = /\/app\/([^/]+)\//.exec(url.pathname)?.[1];
+    return `Reading the App Store page${slug ? ` for ${decodeURIComponent(slug).replace(/-/g, ' ')}` : ''}`;
+  }
+  if (/(^|\.)reddit\.com$/.test(host)) {
+    const sub = /\/r\/([^/]+)/.exec(url.pathname)?.[1];
+    return `Reading Reddit posts${sub ? ` in r/${sub}` : ''}`;
+  }
+  return `Reading ${host}`;
+}
+
+/** Whether a direction's background is dark, so the device's status bar is drawn light on it (PL-208). */
+export function darkBackground(tokens) {
+  const colors = Array.isArray(tokens?.color) ? tokens.color : [];
+  const hex = colors.find((c) => c?.name === 'background')?.value ?? (typeof tokens?.background === 'string' ? tokens.background : null);
+  const m = /^#?([\da-f]{6})$/i.exec(String(hex ?? '').trim());
+  if (!m) return false;
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.18;
+}
+
+/**
+ * What a demo gets wrong (PL-185): an element of the drawn screens without its data-el in the app, so
  * the spec would lose it; a file it loads from the network, which the sandbox blocks; or a way out of the app (a link
  * anywhere but `#`, a link that opens another window, setting `location` or `window.open`). The sandbox blocks top
  * navigation and popups either way; what it cannot block is the frame following a link to another page inside itself,
@@ -265,6 +414,10 @@ export function appProblems(value, screens) {
   const have = new Set(elementIds(value.html));
   const missing = [...new Set(screens.flatMap((s) => elementIds(s.html)))].filter((id) => !have.has(id));
   if (missing.length) problems.push({ path: 'html', msg: `keep data-el on every element of the drawn screens; missing: ${missing.join(', ')}` });
+  // PL-208: the prototype reaches every drawn screen; each screen's root carries data-screen="<screen id>".
+  const views = new Set([...String(value.html).matchAll(/data-screen\s*=\s*["']([^"']+)["']/g)].map((m) => m[1]));
+  const unreached = screens.map((s) => s.id).filter((id) => !views.has(id));
+  if (unreached.length) problems.push({ path: 'html', msg: `make every drawn screen part of the app, its root marked data-screen="<screen id>"; missing: ${unreached.join(', ')}` });
   if (/\b(?:src|href)\s*=\s*["']?(?:https?:)?\/\/|url\(\s*["']?(?:https?:)?\/\/|@import/i.test(value.html)) {
     problems.push({ path: 'html', msg: 'inline everything: the prototype runs offline and loads nothing from the network' });
   }
@@ -276,10 +429,85 @@ export function appProblems(value, screens) {
   return problems;
 }
 
+/**
+ * What a demo's wiring gets wrong (PL-208): a tap on a screen or element the drawings do not have, a tap that goes to
+ * no screen, or a drawn screen that no path of taps from the start reaches.
+ */
+export function demoProblems(value, screens) {
+  const problems = [];
+  const ids = new Map(screens.map((s) => [s.id, new Set(elementIds(s.html))]));
+  if (!ids.has(value.start)) problems.push({ path: 'start', msg: `start on a drawn screen: ${[...ids.keys()].join(', ')}` });
+  value.taps.forEach((tap, i) => {
+    if (!ids.has(tap.screen)) problems.push({ path: `taps[${i}].screen`, msg: `no drawn screen "${tap.screen}"` });
+    else if (!ids.get(tap.screen).has(tap.el)) problems.push({ path: `taps[${i}].el`, msg: `screen "${tap.screen}" has no data-el "${tap.el}"` });
+    if (tap.go !== undefined && tap.go !== 'back' && !ids.has(tap.go)) problems.push({ path: `taps[${i}].go`, msg: `go to a drawn screen or "back", not "${tap.go}"` });
+    (tap.set ?? []).forEach((s, k) => {
+      if (!ids.get(s.screen)?.has(s.el)) problems.push({ path: `taps[${i}].set[${k}]`, msg: `screen "${s.screen}" has no data-el "${s.el}"` });
+    });
+  });
+  const reached = new Set(ids.has(value.start) ? [value.start] : []);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const tap of value.taps) if (reached.has(tap.screen) && ids.has(tap.go) && !reached.has(tap.go)) { reached.add(tap.go); grew = true; }
+  }
+  const unreached = [...ids.keys()].filter((id) => !reached.has(id));
+  if (ids.has(value.start) && unreached.length) problems.push({ path: 'taps', msg: `make every screen reachable by taps from "${value.start}"; no path reaches: ${unreached.join(', ')}` });
+  return problems;
+}
+
+const attrText = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+
+/** One drawn screen as a template of the demo: its styles and body, the attributes of its html and body kept. */
+function screenTemplate({ id, html }) {
+  const src = String(html).replace(/<!--[\s\S]*?-->/g, '').replace(/<script\b[\s\S]*?<\/script\s*>/gi, '');
+  const head = /<head\b[^>]*>([\s\S]*?)<\/head\s*>/i.exec(src)?.[1] ?? '';
+  const styles = [...head.matchAll(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi)].map((m) => m[0]).join('');
+  const body = /<body\b([^>]*)>([\s\S]*?)(?:<\/body\s*>|$)/i.exec(src);
+  const inner = body ? body[2].replace(/<\/html\s*>\s*$/i, '') : src.replace(/<!doctype[^>]*>|<\/?html\b[^>]*>|<head\b[\s\S]*?<\/head\s*>/gi, '');
+  const htmlAttrs = /<html\b([^>]*)>/i.exec(src)?.[1].trim() ?? '';
+  return `<template data-screen="${attrText(id)}" data-html="${attrText(htmlAttrs)}" data-body="${attrText(body?.[1].trim() ?? '')}">${styles}${inner}</template>`;
+}
+
+// Shows one screen's template at a time in the page's own body; a tap on a wired data-el (the innermost wired one)
+// sets its canned texts (the element's first text, so labels inside it stay) and goes where the wiring says; "back"
+// goes to the screen before; forms never submit, and a drawn link off the happy paths does nothing (PL-208 review: it
+// would take the frame away from the demo).
+const DEMO_PLAYER = `addEventListener('DOMContentLoaded',()=>{const W=JSON.parse(document.getElementById('po-wiring').textContent);const S=new Map();const hist=[];let cur=null;
+const put=(el,s)=>{for(const a of [...el.attributes])el.removeAttribute(a.name);const t=document.createElement('template');t.innerHTML='<i '+(s||'')+'></i>';for(const a of t.content.firstChild.attributes)el.setAttribute(a.name,a.value);};
+const show=(id,back)=>{const t=document.querySelector('template[data-screen="'+id+'"]');if(!t)return;if(cur&&!back&&cur!==id)hist.push(cur);cur=id;put(document.documentElement,t.dataset.html);put(document.body,t.dataset.body);document.body.replaceChildren(t.content.cloneNode(true));
+for(const [k,v] of S){const [s,el]=k.split('\\n');if(s===id)for(const e of document.body.querySelectorAll('[data-el]'))if(e.dataset.el===el)txt(e,v);}scrollTo(0,0);};
+const txt=(e,v)=>{const w=document.createTreeWalker(e,4);let n;while((n=w.nextNode())&&!n.nodeValue.trim());if(n)n.nodeValue=v;else e.textContent=v;};
+document.addEventListener('click',(e)=>{for(let t=e.target.closest('[data-el]');t;t=t.parentElement&&t.parentElement.closest('[data-el]')){const w=W.taps.find((x)=>x.screen===cur&&x.el===t.dataset.el);if(!w)continue;e.preventDefault();for(const s of w.set||[])S.set(s.screen+'\\n'+s.el,s.text);if(w.go==='back'){const p=hist.pop();if(p)show(p,true);}else show(w.go||cur,!w.go);return;}if(e.target.closest('a[href]'))e.preventDefault();});
+document.addEventListener('submit',(e)=>e.preventDefault());show(W.start);});`;
+
+/**
+ * The clickable demo (PL-208, Lane: "a functional mock that the user can press buttons and go through the happy
+ * paths"): the drawn screens themselves, one shown at a time, tied together by the agent's wiring. Playout builds it,
+ * so the agent writes only the taps and it takes a minute or two, not the whole app.
+ */
+export function demoHtml(screens, wiring, title = 'Demo') {
+  const data = JSON.stringify({ start: wiring.start, taps: wiring.taps }).replace(/</g, '\\u003c');
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${attrText(title).replace(/</g, '&lt;')}</title>`
+    + `${screens.map(screenTemplate).join('\n')}<script type="application/json" id="po-wiring">${data}</script><script>${DEMO_PLAYER}</script></head><body></body></html>`;
+}
+
 /** A folder-safe id for a concept name. */
 export const conceptSlug = (name, n) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || `concept-${n}`;
 
 /** Visual design (PL-183): Claude Opus or Gemini Neon at high effort or higher are recommended; nothing is blocked. */
+export const RECOMMENDED_VISUAL = { provider: 'claude', model: 'opus', effort: 'high' };
+
+/**
+ * The route visual design runs on (PL-208): the project's own `routing.visual` when it names a provider or model,
+ * else the recommended Claude Opus at high effort when Claude Code is available here, else every stage's default.
+ */
+export function visualRoute(routing, providers) {
+  const own = routing?.visual;
+  if (own?.provider || own?.model) return { ...routing?.default, ...own };
+  const claude = (providers ?? []).find((p) => p.id === RECOMMENDED_VISUAL.provider);
+  if (claude?.available && (claude.models ?? []).includes(RECOMMENDED_VISUAL.model)) return { ...routing?.default, ...own, ...RECOMMENDED_VISUAL };
+  return { ...routing?.default, ...own };
+}
 export const VISUAL_NOTE = 'GPT models are weaker at visual design. Recommended: Claude Opus (high or higher) or Gemini Neon (high or higher).';
 export const recommendedForVisual = (slug) => /opus|neon/i.test(String(slug ?? ''));
 /** Whether a route runs visual design on a GPT model (Codex's own default is one). */

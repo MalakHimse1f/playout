@@ -1,6 +1,10 @@
 # PL-192: Browser tests can't click inside zoomed concept screens
 
 Bug
+Category: Minor bugs
+Parent: PL-182
+Serves: Better tools
+Changes: flow canvas test helper
 
 ## Current behavior
 

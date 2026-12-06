@@ -1,6 +1,10 @@
 # PL-153: Transaction recovery can still lose or overwrite edits after a crash
 
 Bug
+Category: Serious bugs
+Parent: PL-098
+Serves: Better tools
+Changes: flow transaction recovery
 
 ## Current behavior
 

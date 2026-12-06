@@ -1,0 +1,114 @@
+<!doctype html><html><head><meta charset="utf-8"><title>PL-233 reorder, sort, filter and group the backlog</title>
+<style>
+body{font:13px system-ui;margin:0;padding:16px;color:#222;background:#f4f4f4}
+.f{background:#fff;border:1px solid #bbb;border-radius:10px;margin:0 0 28px;max-width:860px;overflow:hidden}
+.f.ph{max-width:390px}
+.lbl{font:600 12px system-ui;color:#555;text-transform:uppercase;letter-spacing:.04em;margin:0 0 8px}
+.bar{display:flex;align-items:center;gap:12px;padding:9px 14px;border-bottom:1px solid #ddd;color:#555}.sp{flex:1}
+.pg{padding:14px 18px 18px}
+.lh{display:flex;align-items:baseline;gap:10px;margin:0 2px 8px}.lh h2{font-size:16px;margin:0}.dim{color:#888;font-size:11px}
+.tb{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
+.in{border:1px solid #bbb;border-radius:6px;padding:4px 8px;color:#888;min-width:160px}
+.btn{border:1px solid #999;border-radius:6px;padding:3px 9px;background:#fff;white-space:nowrap}
+.btn.on{background:#333;color:#fff;border-color:#333}.btn.off{color:#aaa;border-color:#ddd}
+.card{border:1px solid #ccc;border-radius:10px;background:#fafafa}
+.h,.r{display:grid;grid-template-columns:22px 26px 64px 1fr 110px;gap:10px;align-items:center;padding:0 12px}
+.h{height:28px;font-size:11px;color:#888;border-bottom:1px solid #ddd}
+.r{min-height:44px;border-bottom:1px solid #e4e4e4}.r:last-child{border-bottom:0}
+.g{color:#999;font-size:14px;letter-spacing:-2px}.n{color:#999;font-size:11px}.id{font:500 11px ui-monospace,monospace;color:#555}
+.t b{display:block;font-weight:600}.t span{font:11px ui-monospace,monospace;color:#888}
+.tag{border:1px solid #bbb;border-radius:10px;padding:1px 8px;font-size:11px;justify-self:end}
+.lift{background:#fff;box-shadow:0 6px 18px rgba(0,0,0,.18);border:1px solid #999;transform:translateX(6px)}
+.drop{height:0;border-top:2px solid #333;margin:0 12px}
+.focus{outline:2px solid #333;outline-offset:-2px}
+.menu{position:relative}.menu ul{position:absolute;left:30px;top:-4px;margin:0;padding:4px;list-style:none;background:#fff;border:1px solid #999;border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,.15);z-index:2}.menu li{padding:4px 10px}
+.note{display:flex;flex-wrap:wrap;align-items:center;gap:8px;border:1px solid #bbb;background:#eee;border-radius:8px;padding:8px 10px;margin:0 0 8px}
+.gh{padding:6px 12px;font-size:11px;font-weight:600;color:#555;background:#efefef;border-bottom:1px solid #ddd}
+.live{font-size:11px;color:#555;margin-top:6px}
+.pr{display:grid;grid-template-columns:1fr 44px 44px;gap:6px;align-items:center;padding:6px 10px;border-bottom:1px solid #e4e4e4}
+.pr .sq{height:44px;border:1px solid #999;border-radius:8px;display:grid;place-items:center}
+.ro{background:#eaeaea}
+.warn{border:1px solid #999;background:#e8e8e8;border-radius:8px;padding:8px 10px;margin:0 0 8px}
+</style></head><body>
+
+<p class="lbl">1. Saved order, desktop: toolbar above the card, a handle and position on each row</p>
+<div class="f">
+<div class="bar"><b>Playout</b><span>Projects / Pennywise</span><span class="sp"></span><span>Mira, Jon</span><span>Owner</span></div>
+<div class="pg">
+<div class="lh"><h2>Backlog</h2><span class="dim">40 items</span></div>
+<div class="tb"><span class="in">Search ID, title or summary</span><span class="btn">Type</span><span class="btn">Area</span><span class="btn">Status</span><span class="sp"></span><span class="btn">Sort: Saved order</span><span class="btn">Group: None</span></div>
+<div class="card">
+<div class="h"><span></span><span>#</span><span>ID</span><span>Item</span><span style="text-align:right">Status</span></div>
+<div class="r"><span class="g">&#8942;&#8942;</span><span class="n">1</span><span class="id">PL-131</span><span class="t"><b>Skipped-step requests carry into the next slice</b><span>Requests to skip a step still apply after Start next round.</span></span><span class="tag">Open</span></div>
+<div class="r"><span class="g">&#8942;&#8942;</span><span class="n">2</span><span class="id">PL-127</span><span class="t"><b>Output mapping squashes the Choose picker</b><span>The picker wraps onto two lines.</span></span><span class="tag">Open</span></div>
+<div class="r"><span class="g">&#8942;&#8942;</span><span class="n">3</span><span class="id">PL-213</span><span class="t"><b>Connect Mobbin from inside Playout</b><span>Connect Mobbin starts the sign-in.</span></span><span class="tag">In progress</span></div>
+</div></div></div>
+
+<p class="lbl">2. Dragging: the row lifts and a line shows where it will land</p>
+<div class="f"><div class="pg">
+<div class="card">
+<div class="r"><span class="g">&#8942;&#8942;</span><span class="n">1</span><span class="id">PL-131</span><span class="t"><b>Skipped-step requests carry into the next slice</b></span><span class="tag">Open</span></div>
+<div class="drop"></div>
+<div class="r lift"><span class="g">&#8942;&#8942;</span><span class="n">6</span><span class="id">PL-140</span><span class="t"><b>Confirm dialogs focus the destructive button</b></span><span class="tag">Open</span></div>
+<div class="r"><span class="g">&#8942;&#8942;</span><span class="n">2</span><span class="id">PL-127</span><span class="t"><b>Output mapping squashes the Choose picker</b></span><span class="tag">Open</span></div>
+</div></div></div>
+
+<p class="lbl">3. Keyboard: Alt+Up or Alt+Down on the handle, or its menu</p>
+<div class="f"><div class="pg">
+<div class="card">
+<div class="r"><span class="g">&#8942;&#8942;</span><span class="n">2</span><span class="id">PL-127</span><span class="t"><b>Output mapping squashes the Choose picker</b></span><span class="tag">Open</span></div>
+<div class="r focus"><span class="g menu">&#8942;&#8942;<ul><li>Move up</li><li>Move down</li><li>Move to top</li><li>Move to bottom</li></ul></span><span class="n">3</span><span class="id">PL-140</span><span class="t"><b>Confirm dialogs focus the destructive button</b></span><span class="tag">Open</span></div>
+<div class="r"><span class="g">&#8942;&#8942;</span><span class="n">4</span><span class="id">PL-213</span><span class="t"><b>Connect Mobbin from inside Playout</b></span><span class="tag">In progress</span></div>
+</div>
+<div class="live">Said to screen readers: "PL-140 moved to 3 of 40"</div>
+</div></div>
+
+<p class="lbl">4. A view: sorted by type, grouped by area; handles hidden, file unchanged</p>
+<div class="f"><div class="pg">
+<div class="lh"><h2>Backlog</h2><span class="dim">40 items</span></div>
+<div class="tb"><span class="in">Search ID, title or summary</span><span class="btn">Type</span><span class="btn">Area</span><span class="btn">Status</span><span class="sp"></span><span class="btn on">Sort: Type</span><span class="btn on">Group: Area</span></div>
+<div class="note">Showing a view. The saved order is unchanged.<span class="sp"></span><span class="btn">Back to saved order</span><span class="btn">Save this order</span></div>
+<div class="card">
+<div class="gh">Backlog &middot; 2</div>
+<div class="r"><span></span><span></span><span class="id">PL-131</span><span class="t"><b>Skipped-step requests carry into the next slice</b></span><span class="tag">Open</span></div>
+<div class="r"><span></span><span></span><span class="id">PL-199</span><span class="t"><b>Turn an accepted refactor into backlog items</b></span><span class="tag">Open</span></div>
+<div class="gh">Settings &middot; 1</div>
+<div class="r"><span></span><span></span><span class="id">PL-127</span><span class="t"><b>Output mapping squashes the Choose picker</b></span><span class="tag">Open</span></div>
+</div></div></div>
+
+<p class="lbl">5. A filter hides rows: Save this order waits until filters are cleared</p>
+<div class="f"><div class="pg">
+<div class="tb"><span class="in" style="color:#222">mobbin</span><span class="btn on">Type: Bug, Enhancement</span><span class="btn">Area</span><span class="btn">Status</span><span class="sp"></span><span class="btn">Sort: Saved order</span><span class="btn">Group: None</span></div>
+<div class="note">Showing 2 of 40. Clear the filters to save an order.<span class="sp"></span><span class="btn">Clear filters</span><span class="btn off">Save this order</span></div>
+<div class="card">
+<div class="r"><span></span><span></span><span class="id">PL-213</span><span class="t"><b>Connect Mobbin from inside Playout</b></span><span class="tag">In progress</span></div>
+<div class="r"><span></span><span></span><span class="id">PL-214</span><span class="t"><b>Refactor research picks off-topic examples</b></span><span class="tag">Open</span></div>
+</div></div></div>
+
+<p class="lbl">6. Phone, 390px: one Sort and filter button, 44px up and down buttons instead of a handle</p>
+<div class="f ph">
+<div class="bar"><b>Playout</b><span class="sp"></span><span>Owner</span></div>
+<div class="pg" style="padding:12px">
+<div class="lh"><h2>Backlog</h2><span class="dim">40 items</span><span class="sp"></span><span class="btn">Sort and filter</span></div>
+<div class="card">
+<div class="pr"><span class="t"><span class="id">PL-131</span><b>Skipped-step requests carry into the next slice</b></span><span class="sq">&#8593;</span><span class="sq">&#8595;</span></div>
+<div class="pr"><span class="t"><span class="id">PL-127</span><b>Output mapping squashes the Choose picker</b></span><span class="sq">&#8593;</span><span class="sq">&#8595;</span></div>
+<div class="pr"><span class="t"><span class="id">PL-213</span><b>Connect Mobbin from inside Playout</b></span><span class="sq">&#8593;</span><span class="sq">&#8595;</span></div>
+</div></div></div>
+
+<p class="lbl">7. Refused: the file changed since the page read it</p>
+<div class="f"><div class="pg">
+<div class="warn"><b>The backlog changed.</b> An agent added PL-234 while you moved PL-140. Your move was not saved; the list shows the file as it is now.</div>
+<div class="card">
+<div class="r"><span class="g">&#8942;&#8942;</span><span class="n">1</span><span class="id">PL-131</span><span class="t"><b>Skipped-step requests carry into the next slice</b></span><span class="tag">Open</span></div>
+<div class="r"><span class="g">&#8942;&#8942;</span><span class="n">6</span><span class="id">PL-140</span><span class="t"><b>Confirm dialogs focus the destructive button</b></span><span class="tag">Open</span></div>
+</div></div></div>
+
+<p class="lbl">8. Read only: BACKLOG.md has conflict markers, so no move controls</p>
+<div class="f"><div class="pg">
+<div class="warn"><b>BACKLOG.md is read only.</b> It has Git conflict markers. Views still work; the order cannot change until the file is fixed.</div>
+<div class="card">
+<div class="r ro"><span></span><span class="n">1</span><span class="id">PL-131</span><span class="t"><b>Skipped-step requests carry into the next slice</b></span><span class="tag">Open</span></div>
+</div></div></div>
+
+</body></html>

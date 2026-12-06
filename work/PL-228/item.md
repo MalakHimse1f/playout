@@ -1,6 +1,9 @@
 # PL-228: Figma frames, design-system packages and existing code as pinned sources, with Compose and React Native examples
 
 Enhancement
+Category: New features
+Serves: Better tools
+Changes: Layout/Sources tab
 
 ## Desired behavior
 

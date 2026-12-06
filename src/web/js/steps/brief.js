@@ -5,7 +5,9 @@ import { conceptOf } from '/core/concept.js';
 import { featureTargets } from '/core/targets.js';
 import { discoveryBlock, discoveryControls, discoveryDescription, discoveryLabel } from '../discovery.js';
 import { AUTOPILOT_HINT, CONCEPT_MODES, conceptControls, toolboxControls } from '../concept.js';
-import { shipsToIos } from '/core/autopilot.js';
+import { shipsToIos, visualRoute } from '/core/autopilot.js';
+import { agentWords } from '../assist/agent.js';
+import { stageRoute } from '/core/discovery.js';
 import { autopilotPanel } from '../autopilot.js';
 import { refactorBoardUrl, refactorPanel } from '../refactor.js';
 import { api, fileBase } from '../api.js';
@@ -18,6 +20,14 @@ import { clear, h, icon, keys, modKey, prose, relTime, seatName, dialog, toast }
 import { agentsSection, howItWorks, projectPane, targetName } from './common.js';
 
 const RUN = { from: 'ground', to: 'facts' };
+
+/** What autopilot does, in order (PL-208), for the Brief's right pane in place of the guided steps. */
+const AUTOPILOT_STEPS = [
+  ['Research', 'Competitors, App Store reviews and forum posts at once, each complaint with its source.'],
+  ['Concepts', 'Answers its own questions and picks one to three distinct concepts.'],
+  ['Draw', 'The whole app of each concept, a few screens per worker, in one look.'],
+  ['Try', 'Open the concepts, read each spec, and Make a demo to tap through.'],
+];
 
 /** What each stage card says before, during and after. */
 const CARDS = {
@@ -100,6 +110,7 @@ export default {
     let checking = false;
     const choose = async (choice) => { checking = true; paintRuns(); try { await actions.refactor(choice); } finally { checking = false; paintRuns(); } };
     const STARTING = { state: 'running', now: [{ worker: 'orchestrator', label: 'Starting' }], steps: [], assumptions: [], concepts: [] };
+    let wasRunning = false;
     function paintPilot(s) {
       if (refactoring(s)) {
         const live = s.job?.kind === 'refactor' && s.job.state === 'running';
@@ -120,10 +131,17 @@ export default {
         }));
       }
       const running = s.job?.kind === 'autopilot' && s.job.state === 'running';
-      const run = running ? (s.job.autopilot ?? STARTING) : s.feature?.autopilot ?? null;
+      // A job that has just ended knows its run before the feature is read again: the newer of the two is shown.
+      const ended = s.job?.kind === 'autopilot' ? s.job.autopilot : null;
+      const saved = s.feature?.autopilot ?? null;
+      const run = running ? (s.job.autopilot ?? STARTING) : ended && (!saved || ended.started > saved.started) ? { ...ended, concepts: saved?.concepts ?? [] } : saved;
+      // PL-208: a run that starts brings its live list into view.
+      // Instant: the list repaints on every line, which would cut a smooth scroll short.
+      if (running && !wasRunning) setTimeout(() => pilot.isConnected && pilot.scrollIntoView({ block: 'nearest' }), 60);
+      wasRunning = running;
       clear(pilot, autopilotPanel(run, {
         running,
-        stopping: Boolean(s.job?.line?.startsWith('Stopping')),
+        stopping: Boolean(s.job?.stopping || s.job?.line?.startsWith('Stopping')),
         onStop: () => actions.stopJob(),
         fileUrl: (file) => api.fileUrl(frame.projectId, s.feature.id, file),
         // conceptsPath() of concepts/canvas.js, spelled out: importing it here loops back to this step through the canvas.
@@ -250,10 +268,22 @@ export default {
             (id) => actions.applyOp('changeConcept', concept.depth, concept.market, concept.primary, concept.expanded, id === 'autopilot')),
           concept.autopilot ? h('small', AUTOPILOT_HINT) : null);
       }
-      clear(crewSlot, discoveryDescription(record, s.project?.settings, s.providers, Boolean(s.project?.canExplore) && !concept, nextStages(s)),
+      // PL-208: autopilot names its own agents, not the guided stages'.
+      if (concept?.autopilot) clear(crewSlot, autopilotAgents(record, s), canEdit && s.me?.owner !== false ? h('a.lk', { href: `/p/${encodeURIComponent(frame.projectId)}/settings/agents` }, 'Change agents') : null);
+      else clear(crewSlot, discoveryDescription(record, s.project?.settings, s.providers, Boolean(s.project?.canExplore) && !concept, nextStages(s)),
         canEdit ? h('button.lk', { type: 'button', disabled: s.job?.state === 'running', onclick: editDiscovery }, 'Change discovery agents') : null);
       footing.hidden = !s.view.has.ground;
       if (s.view.has.ground) clear(footing, h('span.bf-ft-k', 'How the project is known'), h('p', s.view.footing));
+    }
+
+    /** Who runs the autopilot: research on the research route (or the brief's own worker), drawing on visual design's. */
+    function autopilotAgents(record, s) {
+      const routing = s.project?.settings?.routing;
+      const research = record.brief.discovery?.research?.[0] ?? stageRoute(routing, 'research');
+      const visual = visualRoute(routing, s.providers);
+      return h('div.bf-ap-agents', h('span.lbl', 'Autopilot runs on'),
+        h('ul', h('li', h('b', 'Research: '), agentWords(research, s.providers)),
+          h('li', h('b', 'Choosing and drawing concepts: '), agentWords(visual, s.providers))));
     }
 
     async function editDiscovery() {
@@ -413,15 +443,21 @@ export default {
       const s = state.get();
       const steps = s.view?.effectiveSteps ?? ['brief', 'research', 'decide', 'scope', 'layout', 'spec', 'backlog'];
       clear(right,
-        h('div.sec', h('div.sec-k', 'How a run works'), h('h3', conceptOf(s.view?.record) ? 'Decide by trying the concept' : 'Decide by watching, hand off what fits'), howItWorks(steps, 'brief')),
+        conceptOf(s.view?.record)?.autopilot
+          // PL-208: autopilot's own steps, not the guided ones it skips.
+          ? h('div.sec', h('div.sec-k', 'How autopilot works'), h('h3', 'The agent runs it, you try the result'), h('ol.how', AUTOPILOT_STEPS.map(([name, text], i) => h('li', h('i.num', String(i + 1)), h('b', name), h('span', text)))))
+          : h('div.sec', h('div.sec-k', 'How a run works'), h('h3', conceptOf(s.view?.record) ? 'Decide by trying the concept' : 'Decide by watching, hand off what fits'), howItWorks(steps, 'brief')),
         agentsSection(s.providers, s.project?.settings, null, 1),
-        h('div.sec', { style: { '--d': 2 } }, h('h4', 'Nothing is decided for you'),
-          h('p', 'Agents research and draft. Every fact is confirmed and every option is chosen by a person, and the record keeps who it was.')));
+        conceptOf(s.view?.record)?.autopilot
+          ? h('div.sec', { style: { '--d': 2 } }, h('h4', 'The agent decides, you choose after'),
+            h('p', 'Autopilot answers its own questions and says what it assumed. You pick a concept, or change one, once it has drawn them.'))
+          : h('div.sec', { style: { '--d': 2 } }, h('h4', 'Nothing is decided for you'),
+            h('p', 'Agents research and draft. Every fact is confirmed and every option is chosen by a person, and the record keeps who it was.')));
     }
 
     state.select((s) => [s.view, s.feature?.log, s.project?.settings, s.me?.seat, s.me?.owner, s.providers, s.job?.state], paintBrief);
     state.select((s) => [s.view, s.job, s.providers, s.project, s.feature?.autopilot], () => { paintAction(); paintRuns(); });
-    state.select((s) => [s.providers, s.project, s.view?.effectiveSteps?.join(',')], paintRight);
+    state.select((s) => [s.providers, s.project, s.view?.effectiveSteps?.join(','), conceptOf(s.view?.record)?.autopilot], paintRight);
   },
 };
 

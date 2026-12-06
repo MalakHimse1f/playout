@@ -97,8 +97,9 @@ test('autopilot researches, answers its own questions, draws two concepts at the
   });
   const result = await runAutopilot(ctx);
   assert.equal(result.ok, true, result.error);
-  assert.equal(most, 2, 'both concepts are drawn at the same time, each by its own worker');
-  assert.deepEqual(agent.calls.map((c) => c.stage), ['scout', 'concepts', 'draw', 'draw']);
+  assert.equal(most, 2, 'both concepts are drawn at the same time, each by its own workers');
+  // PL-208: each concept's entry screen first, then the rest by another worker with it as the style reference.
+  assert.deepEqual(agent.calls.map((c) => c.stage), ['scout', 'concepts', 'draw', 'draw', 'draw', 'draw']);
   assert.match(agent.calls[1].prompt, /## questions\n\["Who is the target user\?"\]/, 'the orchestrator is given the research questions');
   assert.match(agent.calls[1].prompt, /## Research\n## Competitors/);
   assert.match(agent.calls[2].system, /### <data-el id>/);
@@ -111,7 +112,7 @@ test('autopilot researches, answers its own questions, draws two concepts at the
   assert.deepEqual(run.now, []);
   assert.deepEqual(run.tools, ['research-workflow', 'frontend-design'], 'market research is off, so the web tools are not used');
   assert.deepEqual(run.assumptions, decided([]).assumptions);
-  assert.deepEqual(run.steps.map((s) => [s.id, s.state]), [['brief', 'done'], ['research', 'done'], ['concepts', 'done'], ['draw-1', 'done'], ['draw-2', 'done']]);
+  assert.deepEqual(run.steps.map((s) => [s.id, s.state]), [['brief', 'done'], ['research-competitors', 'done'], ['concepts', 'done'], ['draw-1-1', 'done'], ['draw-2-1', 'done'], ['draw-1-2', 'done'], ['draw-2-2', 'done']]);
   assert.match(fs.readFileSync(path.join(folder, 'research.md'), 'utf8'), /## Sources\n\n- \[YNAB reviews\]\(https:/);
   for (const [n, name] of [[1, 'Runway'], [2, 'Daybook']]) {
     const json = JSON.parse(fs.readFileSync(path.join(folder, 'concepts', String(n), 'concept.json'), 'utf8'));
@@ -125,8 +126,9 @@ test('autopilot researches, answers its own questions, draws two concepts at the
 
   // While drawing, the live list held one line per active worker.
   const live = events.filter((e) => e.autopilot).map((e) => e.autopilot.now.map((n) => n.label));
-  assert.ok(live.some((lines) => lines.join() === 'Drawing concept 1: Runway,Drawing concept 2: Daybook'), JSON.stringify(live));
-  assert.ok(live.some((lines) => lines.join() === 'Researching competitors, reviews and complaints'));
+  assert.ok(live.some((lines) => lines.join() === 'Drawing concept 1: Runway, Home first,Drawing concept 2: Daybook, Home first'), JSON.stringify(live));
+  assert.ok(live.some((lines) => lines.join() === 'Drawing concept 1: Runway, Detail,Drawing concept 2: Daybook, Detail'), JSON.stringify(live));
+  assert.ok(live.some((lines) => lines.join() === 'Finding the competitors and what they offer'));
 });
 
 test('near-duplicate concepts are checked before drawing: only the distinct one is drawn', async (t) => {
@@ -134,7 +136,7 @@ test('near-duplicate concepts are checked before drawing: only the distinct one 
   const { ctx, dir, id, agent } = await conceptFeature(t, { scout, concepts: decided(same), draw: drawing });
   const result = await runAutopilot(ctx);
   assert.equal(result.ok, true, result.error);
-  assert.equal(agent.calls.filter((c) => c.stage === 'draw').length, 1);
+  assert.equal(agent.calls.filter((c) => c.stage === 'draw').length, 2, 'one concept: its entry screen, then the rest');
   assert.deepEqual(readAutopilot(dir, id).concepts.map((c) => c.n), [1]);
   assert.match(readAutopilot(dir, id).steps.find((s) => s.id === 'concepts').label, /1 concept chosen \(2 too alike dropped\)/);
 });
@@ -209,9 +211,11 @@ test('PL-205: a screens folder that turns into a link to outside is never drawn 
   const outside = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'pl205-outside-'));
   t.after(() => fs.rmSync(outside, { recursive: true, force: true }));
   let folder;
-  const draw = () => { // the link appears while the worker draws
-    fs.mkdirSync(path.join(folder, 'concepts', '1'), { recursive: true });
-    fs.symlinkSync(outside, path.join(folder, 'concepts', '1', 'screens'));
+  let linked = false;
+  const draw = () => { // the link appears while the first of the concept's workers draws
+    fs.mkdirSync(path.join(folder, '.drawing', '1'), { recursive: true }); // PL-208: a run draws in .drawing/
+    if (!linked) fs.symlinkSync(outside, path.join(folder, '.drawing', '1', 'screens'));
+    linked = true;
     return reply(drawing);
   };
   const { ctx, dir, id } = await conceptFeature(t, { scout, concepts: decided([concept('Runway', 'Paycheck runway')]), draw });
@@ -219,6 +223,6 @@ test('PL-205: a screens folder that turns into a link to outside is never drawn 
   const result = await runAutopilot(ctx);
   assert.equal(result.ok, false);
   assert.deepEqual(fs.readdirSync(outside), [], 'nothing was written outside the concept folder');
-  assert.match(readAutopilot(dir, id).steps.find((s) => s.id === 'draw-1').label, /could not be saved: Playout does not write in concepts\/1\/screens/);
+  assert.match(readAutopilot(dir, id).steps.find((s) => s.id === 'save-1').label, /could not be saved: Playout does not write in \.drawing[\\/]1[\\/]screens/);
   assert.equal(fs.existsSync(path.join(folder, 'concepts', '1', 'concept.json')), false);
 });

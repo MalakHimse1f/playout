@@ -1,6 +1,10 @@
 # PL-209: A concept change killed mid-swap leaves a mixed concept, and a stray .next/ can be committed
 
 Bug
+Category: Serious bugs
+Parent: PL-203
+Serves: Better tools
+Changes: flow concept change swap
 
 ## Current behavior
 

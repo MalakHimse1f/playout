@@ -1,6 +1,10 @@
 # PL-133: Outcomes counts an earlier slice's allowance exception
 
 Bug
+Category: Serious bugs
+Parent: PL-081
+Serves: Better tools
+Changes: Outcomes/slice bars
 
 ## Current behavior
 

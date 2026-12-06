@@ -1,6 +1,9 @@
 # PL-223: Readiness profiles for roles, accessibility, performance, privacy and success measurement
 
 Enhancement
+Category: New features
+Serves: Better tools
+Changes: Settings/Playbook readiness profile
 
 ## Desired behavior
 

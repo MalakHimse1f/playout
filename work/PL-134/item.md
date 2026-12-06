@@ -1,6 +1,10 @@
 # PL-134: Measured so far includes earlier slices
 
 Bug
+Category: Serious bugs
+Parent: PL-081
+Serves: Better tools
+Changes: Backlog/Measured so far
 
 ## Current behavior
 

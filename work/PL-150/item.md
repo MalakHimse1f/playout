@@ -1,6 +1,10 @@
 # PL-150: Other optional packages' requests can 404 when the package is absent
 
 Bug
+Category: Minor bugs
+Parent: PL-097
+Serves: Better tools
+Changes: flow optional packages
 
 ## Current behavior
 

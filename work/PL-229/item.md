@@ -1,6 +1,10 @@
 # PL-229: Agent activity is two UIs for one thing, Stop runs off the edge, and loose ends remain
 
 Bug
+Category: UI/UX
+Parent: PL-216
+Serves: Better tools
+Changes: Top bar/Agent activity
 
 ## Current behavior
 

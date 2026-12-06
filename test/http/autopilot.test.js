@@ -38,7 +38,7 @@ test('a concept chooses "Let the agent run it", starts autopilot and gets its co
   assert.deepEqual([started.json.job.kind, started.json.job.stage], ['autopilot', 'autopilot']);
   const job = await finished(server, started.json.job.id);
   assert.equal(job.state, 'done', job.error);
-  assert.ok(job.events.some((e) => e.autopilot?.now?.[0]?.label === 'Drawing concept 1: Runway'), 'the live list goes out with the job');
+  assert.ok(job.events.some((e) => e.autopilot?.now?.[0]?.label === 'Drawing concept 1: Runway, Home first'), 'the live list goes out with the job');
 
   const { autopilot } = (await call(server, 'GET', base)).json;
   assert.equal(autopilot.state, 'done');

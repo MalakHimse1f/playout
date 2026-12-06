@@ -1,6 +1,9 @@
 # PL-227: Team build policy: trunk or branches, tests first, cloud workers and a headless CI check
 
 Enhancement
+Category: New features
+Serves: Better tools
+Changes: Settings/Playbook build policy
 
 ## Desired behavior
 

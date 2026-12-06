@@ -1,0 +1,98 @@
+<!doctype html><html><head><meta charset="utf-8"><title>PL-232 agent reorder and backlog rules</title>
+<style>
+body{font:13px system-ui;margin:0;padding:16px;color:#222;background:#f4f4f4}
+.f{background:#fff;border:1px solid #bbb;border-radius:10px;margin:0 0 28px;max-width:860px;overflow:hidden}
+.lbl{font:600 12px system-ui;color:#555;text-transform:uppercase;letter-spacing:.04em;margin:0 0 8px}
+.bar{display:flex;align-items:center;gap:12px;padding:9px 14px;border-bottom:1px solid #ddd;color:#555}.sp{flex:1}
+.pg{padding:14px 18px 18px}
+.lh{display:flex;align-items:center;gap:10px;margin:0 2px 8px}.lh h2{font-size:16px;margin:0}.dim{color:#888;font-size:11px}
+.btn{border:1px solid #999;border-radius:6px;padding:3px 9px;background:#fff;white-space:nowrap}.btn.p{background:#333;color:#fff;border-color:#333}
+.card{border:1px solid #ccc;border-radius:10px;background:#fafafa}
+.r{display:grid;grid-template-columns:26px 64px 1fr 120px;gap:10px;align-items:center;padding:0 12px;min-height:44px;border-bottom:1px solid #e4e4e4}.r:last-child{border-bottom:0}
+.n{color:#999;font-size:11px}.id{font:500 11px ui-monospace,monospace;color:#555}
+.t b{display:block;font-weight:600}.t span{font-size:11px;color:#666}
+.tag{border:1px solid #bbb;border-radius:10px;padding:1px 8px;font-size:11px;justify-self:end}
+.mv{font:600 11px system-ui;justify-self:end;border:1px solid #888;border-radius:10px;padding:1px 8px}
+.still{color:#aaa}.still .id,.still .tag{color:#aaa;border-color:#ddd}
+.ask{display:flex;gap:8px;align-items:center;border:1px solid #999;border-radius:8px;padding:6px 8px;margin:0 0 8px;background:#fff}
+.ask .in{flex:1;color:#222}
+.work{display:flex;gap:10px;align-items:center;padding:14px}.spin{width:12px;height:12px;border:2px solid #bbb;border-top-color:#333;border-radius:50%}
+.sum{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid #ddd;background:#efefef;border-radius:10px 10px 0 0}
+.chk{display:flex;gap:6px;align-items:center}.box{width:12px;height:12px;border:1px solid #777;border-radius:3px}
+.note{display:flex;gap:8px;align-items:center;font-size:12px;color:#555;border:1px solid #ccc;border-radius:8px;padding:6px 10px;margin:0 0 8px;background:#f0f0f0}
+.sheet{border:1px solid #999;border-radius:12px;background:#fff;box-shadow:0 6px 20px rgba(0,0,0,.12);padding:14px;max-width:560px}
+.sheet h3{margin:0 0 4px;font-size:15px}
+.ta{border:1px solid #bbb;border-radius:8px;padding:8px 10px;font:12px/1.6 ui-monospace,monospace;margin:8px 0}
+.foot{display:flex;gap:8px;justify-content:flex-end;margin-top:8px}
+.it{border-bottom:1px solid #e4e4e4;padding:8px 0;display:flex;gap:8px;align-items:flex-start}.it:last-child{border-bottom:0}
+.where{font-size:11px;color:#555;margin-top:2px}
+.warn{border:1px solid #999;background:#e8e8e8;border-radius:8px;padding:8px 10px;margin:0 0 8px}
+</style></head><body>
+
+<p class="lbl">1. Resting: Ask to reorder and Rules in the Backlog heading</p>
+<div class="f">
+<div class="bar"><b>Playout</b><span>Projects / Pennywise</span><span class="sp"></span><span>Mira, Jon</span><span>Owner</span></div>
+<div class="pg">
+<div class="lh"><h2>Backlog</h2><span class="dim">40 items</span><span class="sp"></span><span class="btn">Ask to reorder</span><span class="btn">Rules (6)</span></div>
+<div class="card">
+<div class="r"><span class="n">1</span><span class="id">PL-213</span><span class="t"><b>Connect Mobbin from inside Playout</b><span>Enhancement</span></span><span class="tag">Open</span></div>
+<div class="r"><span class="n">2</span><span class="id">PL-131</span><span class="t"><b>Skipped-step requests carry into the next slice</b><span>Bug</span></span><span class="tag">Open</span></div>
+<div class="r"><span class="n">3</span><span class="id">PL-127</span><span class="t"><b>Output mapping squashes the Choose picker</b><span>Bug</span></span><span class="tag">Open</span></div>
+</div></div></div>
+
+<p class="lbl">2. Composer open: any request in plain words</p>
+<div class="f"><div class="pg">
+<div class="lh"><h2>Backlog</h2><span class="dim">40 items</span><span class="sp"></span><span class="btn p">Ask to reorder</span><span class="btn">Rules (6)</span></div>
+<div class="ask"><span class="in">bugs first, smallest first</span><span class="btn">Cancel</span><span class="btn p">Preview order</span></div>
+<div class="card"><div class="r"><span class="n">1</span><span class="id">PL-213</span><span class="t"><b>Connect Mobbin from inside Playout</b><span>Enhancement</span></span><span class="tag">Open</span></div></div>
+</div></div>
+
+<p class="lbl">3. Agent working: shared indicator and Stop; the job is also in Agent activity</p>
+<div class="f"><div class="pg">
+<div class="lh"><h2>Backlog</h2><span class="dim">40 items</span></div>
+<div class="card"><div class="work"><span class="spin"></span><span>Reading 40 items and your 6 rules for "bugs first, smallest first"</span><span class="sp"></span><span class="dim">0:18</span><span class="btn">Stop</span></div></div>
+</div></div>
+
+<p class="lbl">4. Preview: what moved and why; nothing is written yet</p>
+<div class="f"><div class="pg">
+<div class="lh"><h2>Backlog</h2><span class="dim">Preview of a new order</span></div>
+<div class="card">
+<div class="sum"><b>14 of 40 moved</b><span class="dim">for "bugs first, smallest first"</span><span class="sp"></span><span class="chk"><span class="box"></span>Keep this as a rule</span><span class="btn">Cancel</span><span class="btn">Ask differently</span><span class="btn p">Apply order</span></div>
+<div class="r"><span class="n">1</span><span class="id">PL-127</span><span class="t"><b>Output mapping squashes the Choose picker</b><span>Bug, about 2 hours: smallest bug</span></span><span class="mv">up 2</span></div>
+<div class="r"><span class="n">2</span><span class="id">PL-131</span><span class="t"><b>Skipped-step requests carry into the next slice</b><span>Bug, about 4 hours</span></span><span class="mv">same</span></div>
+<div class="r still"><span class="n">3</span><span class="id">PL-140</span><span class="t"><b>Confirm dialogs focus the destructive button</b></span><span class="tag">not moved</span></div>
+<div class="r"><span class="n">9</span><span class="id">PL-213</span><span class="t"><b>Connect Mobbin from inside Playout</b><span>Enhancement: after every Bug</span></span><span class="mv">down 8</span></div>
+</div></div></div>
+
+<p class="lbl">5. Applied: the heading keeps Undo until the order changes again</p>
+<div class="f"><div class="pg">
+<div class="lh"><h2>Backlog</h2><span class="dim">40 items</span><span class="sp"></span><span class="btn">Ask to reorder</span><span class="btn">Rules (6)</span></div>
+<div class="note">Reordered by the agent at 4:12 pm, 14 items moved.<span class="sp"></span><span class="btn">Undo</span></div>
+<div class="card"><div class="r"><span class="n">1</span><span class="id">PL-127</span><span class="t"><b>Output mapping squashes the Choose picker</b><span>Bug</span></span><span class="tag">Open</span></div></div>
+</div></div>
+
+<p class="lbl">6. Rules sheet: one rule per line, saved in BACKLOG.md under Rules</p>
+<div class="f"><div class="pg">
+<div class="sheet">
+<h3>Backlog rules</h3>
+<div class="dim">Saved in BACKLOG.md under Rules. Agents read these when they add or reorder items.</div>
+<div class="ta">- Serious bugs first: wrong facts, false "done", lost work, blocked tasks.<br>- Then UI and UX issues of any size, including UI refactors.<br>- Then moderate bugs, then enhancements, then new features.<br>- Minor bugs last: cosmetic, rare or test-only.<br>- Smallest first within each group.<br>- Never put an item above one it waits on.</div>
+<div class="foot"><span class="btn">Cancel</span><span class="btn p">Save rules</span></div>
+</div></div></div>
+
+<p class="lbl">7. Make a backlog from a concept: each new item says where it will go and which rule put it there</p>
+<div class="f"><div class="pg">
+<div class="sheet">
+<h3>Write backlog: 3 items</h3>
+<div class="it"><span class="box"></span><div><b>Show this week's spending</b><div class="where">Goes after PL-140 (position 12), rule: "Then moderate bugs, then enhancements"</div></div></div>
+<div class="it"><span class="box"></span><div><b>Add a purchase</b><div class="where">Goes after "Show this week's spending", rule: "Never put an item above one it waits on"</div></div></div>
+<div class="it"><span class="box"></span><div><b>Set a monthly budget</b><div class="where">Goes at the end, no rule places it sooner</div></div></div>
+<div class="foot"><span class="btn">Cancel</span><span class="btn p">Write backlog</span></div>
+</div></div></div>
+
+<p class="lbl">8. Refused: the backlog changed after the preview</p>
+<div class="f"><div class="pg">
+<div class="warn"><b>The backlog changed while you looked.</b> PL-234 was added after the agent read it. Nothing was written.<span style="display:inline-block;margin-left:8px" class="btn">Ask again</span></div>
+</div></div>
+
+</body></html>

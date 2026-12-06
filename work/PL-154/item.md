@@ -1,6 +1,10 @@
 # PL-154: Phone builds can't be seen or merged from the desktop, and finish as Done regardless
 
 Bug
+Category: Serious bugs
+Parent: PL-096
+Serves: Better tools
+Changes: Backlog/phone builds
 
 ## Current behavior
 

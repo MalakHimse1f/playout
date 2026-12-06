@@ -1,6 +1,10 @@
 # PL-126: Custom checklist definitions can't be seen or edited in Settings
 
 Bug
+Category: Moderate bugs
+Parent: PL-079
+Serves: Better tools
+Changes: Settings/Playbook checklists
 
 ## Current behavior
 

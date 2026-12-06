@@ -1,6 +1,9 @@
 # PL-041: Verify real builders can change the second code folder
 
 Enhancement
+Category: Minor bugs
+Serves: Better tools
+Changes: flow builder second folder
 
 ## Desired behavior
 

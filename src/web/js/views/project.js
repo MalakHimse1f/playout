@@ -3,7 +3,9 @@
 
 import { discoveryControls } from '../discovery.js';
 import { disclosure } from '../controls.js';
-import { conceptControls } from '../concept.js';
+import { conceptControls, toolboxControls } from '../concept.js';
+import { api, fileBase } from '../api.js';
+import { shipsToIos, visualRoute } from '/core/autopilot.js';
 import { markChanged } from '../live.js';
 import { actions, getState, select } from '../state.js';
 import { topBar, seatControl, peopleList, stateBlock, skeleton } from '../chrome.js';
@@ -182,6 +184,9 @@ function newFeatureBox(projectId, navigate, { concept = false } = {}) {
   let size = concept ? 'concept' : 'feature';
   let allowConcept = concept;
   let settings = null;
+  let toolbox = null;
+  let projectSettings = null; // the project's playout.json and agents, from configure()
+  let agents = null;
   let crew = null;
   let crewInputs = null;
   let route = null; // null until the person picks: then the size's default applies
@@ -239,7 +244,9 @@ function newFeatureBox(projectId, navigate, { concept = false } = {}) {
   function paintConcept() {
     setup.hidden = size !== 'concept';
     if (setup.hidden) return;
-    settings = conceptControls({ targets: chosen(), initial: settings?.read() });
+    // PL-208: Advanced (the autopilot's tools) and the visual design agent are on the new-concept form too.
+    toolbox = toolboxControls({ choices: toolbox ? toolbox.read() : projectSettings?.autopilot, ios: shipsToIos(chosen().map((t) => t.id)) });
+    settings = conceptControls({ targets: chosen(), initial: settings?.read(), toolbox, visual: agents ? { providers: agents, routing: projectSettings?.routing } : undefined });
     setup.replaceChildren(settings.el);
   }
   const paintSeg = () => {
@@ -270,7 +277,11 @@ function newFeatureBox(projectId, navigate, { concept = false } = {}) {
       const mode = modeFor(size, route ?? defaultMode(size));
       // The devices go with the brief when there was a choice, so no agent works on this feature for one it leaves out.
       const targets = shipped.length > 1 ? chosen().map((t) => t.id) : undefined;
-      const record = await actions.createFeature(projectId, { brief, size, ...(offersSingle(size) ? { mode } : {}), ...(targets ? { targets } : {}), ...(size === 'concept' ? { concept: settings.read() } : {}), ...(crew ? { discovery: crew.read() } : {}) });
+      const { visual, ...concept } = size === 'concept' ? settings.read() : {};
+      if (size === 'concept') await saveConceptChoices({ tools: toolbox?.read(), visual });
+      const record = await actions.createFeature(projectId, { brief, size, ...(offersSingle(size) ? { mode } : {}), ...(targets ? { targets } : {}), ...(size === 'concept' ? { concept } : {}), ...(crew ? { discovery: crew.read() } : {}) });
+      // "Let the agent run it": Start starts the autopilot too (PL-208); the Brief opens on its live list.
+      if (concept.autopilot) await api.autopilot(projectId, record.id).catch((error) => toast(error.message, { quiet: true }));
       navigate(`/p/${encodeURIComponent(projectId)}/f/${encodeURIComponent(record.id)}/brief`);
     } catch (error) {
       toast(error.message, { quiet: true });
@@ -279,14 +290,45 @@ function newFeatureBox(projectId, navigate, { concept = false } = {}) {
       start.disabled = false;
     }
   }
+  /**
+   * The project's side of the concept form: the autopilot's tools and, when another than the one in effect was picked,
+   * the visual design agent (routing.visual), written to playout.json only when something changed.
+   */
+  async function saveConceptChoices({ tools, visual }) {
+    const project = getState().project;
+    if (!project || project.id !== projectId) return;
+    const now = project.settings ?? {};
+    const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+    const effective = visualRoute(now.routing, getState().providers);
+    const visualChanged = visual && !['provider', 'model', 'effort'].every((k) => (visual[k] ?? null) === (effective[k] ?? null));
+    if (same(tools, now.autopilot) && !visualChanged) return;
+    const { autopilot: _, ...rest } = now;
+    const next = { ...rest, ...(tools ? { autopilot: tools } : {}) };
+    if (visualChanged) next.routing = { ...now.routing, visual: Object.fromEntries(['provider', 'model', 'effort'].filter((k) => visual[k]).map((k) => [k, visual[k]])) };
+    try {
+      await api.writeProjectFile(project.id, 'playout.json', `${JSON.stringify(next, null, 2)}\n`, fileBase(project, 'playout.json', 'concept-form'));
+      await actions.openProject(project.id, { quiet: true });
+    } catch (error) {
+      toast(`The project's tools and agent were not saved: ${error.message}`, { quiet: true });
+    }
+  }
+
   return {
     el,
     /** The project's devices as `targetList` gives them. A device that is no longer the project's drops out. */
-    configure(list, { folderless, code, settings: projectSettings, providers }) {
-      const discoveryInputs = JSON.stringify([code, projectSettings.routing, providers]);
+    configure(list, { folderless, code, settings: nextSettings, providers }) {
+      const conceptInputs = JSON.stringify([nextSettings?.autopilot, nextSettings?.routing, providers?.map((p) => [p.id, p.available])]);
+      if (conceptInputs !== JSON.stringify([projectSettings?.autopilot, projectSettings?.routing, agents?.map((p) => [p.id, p.available])])) {
+        projectSettings = nextSettings;
+        agents = providers ?? null;
+        toolbox = null;
+        if (settings) { const { visual: _, ...kept } = settings.read(); settings = { read: () => kept }; }
+        paintConcept();
+      }
+      const discoveryInputs = JSON.stringify([code, nextSettings.routing, providers]);
       if (crewInputs !== discoveryInputs) {
         crewInputs = discoveryInputs;
-        crew = discoveryControls({ settings: projectSettings, providers, canExplore: code, initial: crew?.read() });
+        crew = discoveryControls({ settings: nextSettings, providers, canExplore: code, initial: crew?.read() });
         crewSlot.replaceChildren(crew.el);
       }
       if (allowConcept !== folderless) {

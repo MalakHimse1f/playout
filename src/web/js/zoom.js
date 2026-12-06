@@ -148,6 +148,8 @@ export function canvasZoom({ canvas, content, pan = true }) {
     get level() { return z; },
     /** Back to 100%, at once. For when the canvas shows something else. */
     reset() { fitted = false; if (z !== 1) apply(1, { width: 0 }); },
+    /** Keeps the zoom as it is: a fitted canvas is not fitted again when its content or size changes. */
+    keep() { fitted = false; },
     /** Registers 0, + and -. `when` says whether the canvas is what the keys are for. Returns the unregister function. */
     keys(when = () => true) {
       const offs = [['0', () => fit()], ['+', () => set(z * STEP)], ['=', () => set(z * STEP)], ['-', () => set(z / STEP)]]

@@ -1,6 +1,10 @@
 # PL-162: The project page doesn't show a feature waiting on a backlog question
 
 Bug
+Category: Serious bugs
+Parent: PL-105
+Serves: Better tools
+Changes: Project page/feature list
 
 ## Current behavior
 

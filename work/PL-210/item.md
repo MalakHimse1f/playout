@@ -1,6 +1,10 @@
 # PL-210: Concept checks miss script-set page sizes and never check the prototype; errors show local paths
 
 Bug
+Category: Moderate bugs
+Parent: PL-203
+Serves: Better tools
+Changes: flow concept checks
 
 ## Current behavior
 

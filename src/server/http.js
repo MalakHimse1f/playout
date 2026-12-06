@@ -39,7 +39,7 @@ import { readRefactorRun } from './refactor-run.js';
 import { backlogFolderView, needsFolder, openBacklogFolder } from './backlog-folder.js';
 import { proposeBacklog, writeBacklog } from './concept-backlog.js';
 import { changeConcept, planChange, undoChange } from './concept-change.js';
-import { autopilotProblem } from '../core/autopilot.js';
+import { autopilotProblem, visualRoute } from '../core/autopilot.js';
 import { createFeature, exportOutputs, priceOwnFirst, rebuildOutputs, runPipeline, stagesBetween } from './pipeline.js';
 import { RESEARCH_MODE, buildPrompt, catalogFor, featureKit } from './prompt.js';
 import { estimateDeeper, estimateOwnAnswers } from './estimate.js';
@@ -1171,6 +1171,12 @@ function createApp({ share, deps }) {
       },
     });
     ctx.onLookup = (how) => Object.assign(looked, how);
+    // PL-208: a concept's visual design runs on the recommended agent (Claude Opus, high) when the project has not
+    // chosen one and Claude Code is here; drawing, Make a demo and Ask's changes all read routing.visual.
+    if (conceptOf(ctx.record)) {
+      const detect = ctx.deps?.detectProviders ?? (await import('./runner/index.js')).detectProviders;
+      ctx.routing = { ...ctx.routing, visual: visualRoute(ctx.routing, await detect().catch(() => [])) };
+    }
     return ctx;
   }
 

@@ -1,6 +1,9 @@
 # PL-042: Verify the full folderless prototype walkthrough on macOS
 
 Enhancement
+Category: Minor bugs
+Serves: Better tools
+Changes: flow folderless prototype
 
 ## Desired behavior
 

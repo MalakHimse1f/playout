@@ -1,6 +1,10 @@
 # PL-138: Wrong-line reports can't name a visual direction line
 
 Bug
+Category: Serious bugs
+Parent: PL-086
+Serves: Better tools
+Changes: flow outside reports
 
 ## Current behavior
 

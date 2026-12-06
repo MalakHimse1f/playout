@@ -205,3 +205,37 @@ test('an agent that follows the guidance leaves node work/check.mjs passing, bef
   assert.equal(again.status, 1);
   assert.match(again.stderr, /answered already/);
 });
+
+// The unified format (Dec 5 2026): a Category column in priority order, header lines in item.md, finished rows last.
+const catTable = (rows) => `# Playout backlog\n\n## How this works\n\n- Status is one of Queued, In progress, Needs decision, Done, Installed, Deployed.\n- Done, Installed and Deployed are finished.\n\n## Items\n\n| ID | Title | Category | Type | Status |\n| --- | --- | --- | --- | --- |\n${rows.map(([id, title, cat, status = 'Queued']) => `| [${id}](work/${id}/) | ${title} | ${cat} | Bug | ${status} |`).join('\n')}\n`;
+const headed = (id, title, lines) => bug(id, title).replace('\n\nBug\n', `\n\nBug\n${lines}\n`);
+
+test('a Category column passes with header lines, category order and finished rows last', (t) => {
+  const result = check(t, {
+    'BACKLOG.md': catTable([['PL-001', 'Wrong total', 'Serious bugs'], ['PL-002', 'Clipped button', 'UI/UX'], ['PL-003', 'Shipped', 'Minor bugs', 'Done']]),
+    'work/PL-001/item.md': headed('PL-001', 'Wrong total', 'Category: Serious bugs\nBlocks: PL-002\nServes: Better tools\nChanges: flow totals'),
+    'work/PL-002/item.md': headed('PL-002', 'Clipped button', 'Category: UI/UX\nParent: PL-001\nServes: Client 1\nChanges: Backlog/top bar'),
+    'work/PL-003/item.md': headed('PL-003', 'Shipped', 'Category: Minor bugs\nServes: Better tools\nChanges: flow export'),
+  });
+  assert.ok(result.ok, result.out);
+  assert.match(result.out, /OK: 3 items/);
+});
+
+test('with a Category column, order, header lines and finished rows are reported', (t) => {
+  const result = check(t, {
+    'BACKLOG.md': catTable([['PL-001', 'Shipped', 'Minor bugs', 'Done'], ['PL-002', 'Late', 'UI/UX'], ['PL-003', 'Too high', 'Serious bugs'], ['PL-004', 'Odd', 'Big bugs'], ['PL-005', 'Bare', 'New features']]),
+    'work/PL-001/item.md': headed('PL-001', 'Shipped', 'Category: Minor bugs\nServes: Better tools\nChanges: flow export'),
+    'work/PL-002/item.md': headed('PL-002', 'Late', 'Category: Moderate bugs\nBlocks: PL-009\nServes: Better tools\nChanges: Backlog'),
+    'work/PL-003/item.md': headed('PL-003', 'Too high', 'Category: Serious bugs\nServes: Better tools\nChanges: flow totals'),
+    'work/PL-004/item.md': headed('PL-004', 'Odd', 'Category: Big bugs\nServes: Better tools\nChanges: flow x'),
+    'work/PL-005/item.md': bug('PL-005', 'Bare'),
+  });
+  assert.equal(result.ok, false, result.out);
+  assert.match(result.out, /PL-002: listed below the finished row PL-001/);
+  assert.match(result.out, /PL-003: Serious bugs is listed below UI\/UX/);
+  assert.match(result.out, /PL-004: invalid category Big bugs/);
+  assert.match(result.out, /PL-002: item\.md needs "Category: UI\/UX"/);
+  assert.match(result.out, /PL-002: Changes is not <screen>\/<region> or flow <name>: Backlog/);
+  assert.match(result.out, /PL-002: Blocks names PL-009/);
+  assert.match(result.out, /PL-005: item\.md needs a "Serves: <goal>" line/);
+});

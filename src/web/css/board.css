@@ -1,70 +1,78 @@
-/* The refactor board (PL-197): groups of screens on the dot grid, stickies, curved arrows. Positions come from
-   board/layout.js; sizes are large enough to read when the whole board is fitted. */
+/* The refactor board (PL-197, a step matrix since PL-212): steps across, "Yours" and the apps down, a screen per
+   cell and a few findings under the screens they are about. Positions come from board/layout.js; sizes are large
+   enough to read when the whole board is fitted. No key: position says what a finding is about. */
 .rb-view { background: var(--paper); }
-.rb-head { padding: var(--s3) var(--s4); border-bottom: 1px solid var(--hair); display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--s1) var(--s4); }
+.rb-head { padding: var(--s3) var(--s4); border-bottom: 1px solid var(--hair); display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: var(--s2) var(--s4); }
+.rb-decision { min-width: 0; flex: 1 1 420px; }
 .rb-title { font-size: var(--fs-l); font-weight: 600; letter-spacing: var(--track-tight); }
+.rb-takeaway { margin-top: 2px; font-size: var(--fs-m, 15px); color: var(--t2); }
+.rb-tools { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s1) var(--s3); }
 .rb-meta { font-size: var(--fs-s); color: var(--t3); }
 .rb-stage { position: relative; flex: 1; min-height: 0; }
 .rb-stage .ly-zoom { position: absolute; right: 12px; bottom: 12px; z-index: 6; margin: 0; background: color-mix(in srgb, var(--paper) 86%, transparent); border: 1px solid var(--hair); box-shadow: var(--sh-float); }
 .rb-canvas { position: absolute; inset: 0; overflow: auto; cursor: grab; }
 .rb-canvas.zm-panning { cursor: grabbing; }
 .rb-board { position: relative; }
+.rb-board > * { position: absolute; }
 
-/* A group: a loose dashed frame with the app's name and where its screens came from. "Yours" is drawn in ink. */
-.rb-group { position: absolute; border: 1.5px dashed var(--bd); border-radius: 22px; background: var(--paper); animation: rb-in var(--glide-d) var(--glide) backwards; animation-delay: calc(var(--i) * var(--stagger) * 2); transition: border-color var(--fast), box-shadow var(--fast); }
-.rb-group.yours { border: 2px solid var(--ink); background: var(--paper); box-shadow: var(--sh-card); }
-.rb-group.lit { border-color: var(--ink); }
-.rb-group header { position: absolute; z-index: 2; left: 22px; right: 22px; top: 12px; display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 12px; }
-.rb-group h2 { font-size: 24px; background: var(--paper); font-weight: 600; letter-spacing: var(--track-tight); display: flex; align-items: center; gap: 8px; }
-.rb-group header p { flex-basis: 100%; order: 3; font-size: 15px; line-height: 20px; color: var(--t2); background: var(--paper); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.rb-tag { font: 500 var(--fs-xs) var(--mono); color: var(--paper); background: var(--ink); border-radius: var(--r-xs); padding: 2px 6px; letter-spacing: 0; }
-.rb-src { font: 400 14px var(--mono); color: var(--t3); text-decoration: none; background: var(--paper); }
+/* A step: its name over its column. */
+.rb-step { display: flex; align-items: flex-end; font-size: 22px; font-weight: 600; letter-spacing: var(--track-tight); color: var(--t2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; animation: rb-in var(--glide-d) var(--glide) backwards; animation-delay: calc(var(--i) * var(--stagger)); }
+
+/* A row: the app's name and source on the left. "Yours" is drawn in ink. */
+.rb-row { border-top: 1.5px dashed var(--bd); animation: rb-in var(--glide-d) var(--glide) backwards; animation-delay: calc(var(--i) * var(--stagger) * 2); }
+.rb-row.yours { border: 2px solid var(--ink); border-radius: 18px; background: var(--paper); box-shadow: var(--sh-card); }
+/* The name stays pinned at the left edge while the matrix scrolls across (a phone), over the screens it passes. */
+.rb-row header { position: sticky; left: 0; z-index: 5; margin: 10px 0 0 10px; width: 152px; padding: 6px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; background: color-mix(in srgb, var(--paper) 92%, transparent); border-radius: var(--r-s); }
+.rb-row h2 { font-size: 24px; line-height: 1.15; font-weight: 600; letter-spacing: var(--track-tight); overflow-wrap: anywhere; }
+.rb-tag { font: 500 var(--fs-xs) var(--mono); color: var(--paper); background: var(--ink); border-radius: var(--r-xs); padding: 2px 6px; }
+.rb-src { font: 400 14px var(--mono); color: var(--t3); text-decoration: none; overflow-wrap: anywhere; }
 a.rb-src:hover { color: var(--ink); text-decoration: underline; }
+.rb-flow { font: 500 14px var(--sans); color: var(--t2); background: none; border: 1px solid var(--bd); border-radius: var(--r-s); padding: 3px 8px; cursor: pointer; }
+.rb-flow:hover, .rb-flow[aria-expanded="true"] { color: var(--ink); border-color: var(--ink); }
+.rb-flow-note { position: absolute; left: 176px; right: 16px; font-size: 16px; color: var(--t2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-.rb-card { position: absolute; z-index: 2; animation: rb-in var(--glide-d) var(--glide) backwards; animation-delay: calc(120ms + var(--i) * var(--stagger)); }
-.rb-probe { position: absolute; left: 0; top: 0; visibility: hidden; pointer-events: none; }
-
-/* A screen: the stored image at its own shape, its title under it. */
-.rb-shot { margin: 0; display: flex; flex-direction: column; gap: 8px; }
+/* A screen: the stored image (its top, in the matrix), its title under it. It opens full size. */
+.rb-shot { margin: 0; display: flex; flex-direction: column; gap: 8px; z-index: 2; animation: rb-in var(--glide-d) var(--glide) backwards; }
+.rb-open { flex: 1; min-height: 0; display: flex; padding: 0; border: 0; background: none; cursor: zoom-in; border-radius: var(--r-xl); }
 .rb-pic { position: relative; flex: 1; min-height: 0; border-radius: var(--r-xl); overflow: hidden; background: var(--f2); box-shadow: 0 0 0 1px var(--bd), var(--sh-card); transition: box-shadow var(--fast); }
-.rb-shot.lit .rb-pic { box-shadow: 0 0 0 2.5px var(--ink), var(--sh-lift); }
+.rb-shot.lit .rb-pic, .rb-open:hover .rb-pic, .rb-open:focus-visible .rb-pic { box-shadow: 0 0 0 2.5px var(--ink), var(--sh-lift); }
 .rb-pic img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; -webkit-user-drag: none; user-select: none; }
 .rb-gone { position: absolute; inset: 0; display: none; place-items: center; font-size: 13px; color: var(--t3); background: repeating-linear-gradient(45deg, var(--f1) 0 8px, var(--f2) 8px 16px); }
 .rb-shot.missing img { display: none; }
 .rb-shot.missing .rb-gone { display: grid; }
-.rb-shot figcaption { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; font-size: 15px; color: var(--t2); white-space: nowrap; overflow: hidden; }
-/* Titles sit on paper, so an arrow passing under one never crosses its words. */
-.rb-shot figcaption > * { overflow: hidden; text-overflow: ellipsis; background: var(--paper); border-radius: var(--r-xs); padding: 0 4px; margin: 0 -4px; }
+.rb-shot figcaption { display: flex; align-items: baseline; gap: 6px; font-size: 15px; color: var(--t2); white-space: nowrap; overflow: hidden; }
+.rb-shot figcaption > span { overflow: hidden; text-overflow: ellipsis; }
+.rb-shot figcaption .rb-src { margin-left: auto; font-size: 12px; }
+.rb-n { flex: none; display: inline-grid; place-items: center; min-width: 1.6em; height: 1.6em; padding: 0 .3em; font: 600 .8em var(--mono); color: var(--paper); background: var(--ink); border-radius: 999px; }
 
-/* A sticky: a finding, tilted a little, in the gray of a wire. */
-.rb-sticky { padding: 14px 16px 18px; background: color-mix(in srgb, var(--wire) 78%, var(--paper)); color: var(--ink); border-radius: 3px; rotate: var(--tilt, 0deg); box-shadow: 0 1px 1px rgb(0 0 0 / 8%), 0 14px 24px -16px rgb(0 0 0 / 50%); transition: box-shadow var(--fast), rotate var(--spring-d) var(--spring); }
-.rb-sticky.lit, .rb-sticky:hover { rotate: 0deg; box-shadow: 0 0 0 2px var(--ink), var(--sh-lift); }
-.rb-sticky b { display: block; font: 600 12px var(--mono); text-transform: uppercase; letter-spacing: .04em; color: var(--t2); margin-bottom: 6px; }
-.rb-sticky p { font-size: 17px; line-height: 1.36; letter-spacing: -.01em; }
+/* A finding: one short idea in gray, right under the screen it is about, numbered by importance. */
+.rb-finding { z-index: 3; display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px 14px; background: color-mix(in srgb, var(--wire) 78%, var(--paper)); color: var(--ink); border-radius: 4px; box-shadow: 0 1px 1px rgb(0 0 0 / 8%), 0 12px 22px -16px rgb(0 0 0 / 50%); animation: rb-in var(--glide-d) var(--glide) backwards; animation-delay: 240ms; }
+.rb-finding .rb-n { font-size: 15px; margin-top: 4px; }
+.rb-finding p { font-size: 24px; line-height: 1.25; font-weight: 500; letter-spacing: -.01em; }
+.rb-probe { position: absolute; left: 0; top: 0; visibility: hidden; pointer-events: none; }
 
-/* A text card: a pattern described at more length. */
-.rb-text { padding: 14px 16px; background: var(--paper); border: 1px solid var(--bd); border-radius: var(--r-l); box-shadow: var(--sh-card); }
-.rb-text.lit { border-color: var(--ink); }
-.rb-text h3 { font-size: 17px; font-weight: 600; letter-spacing: var(--track-tight); margin-bottom: 4px; }
-.rb-text p { font-size: 15px; line-height: var(--lh-text); color: var(--t2); }
-
-/* Arrows: drawn in, above the groups and under the cards, never in the way of a click. */
-.rb-wires { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; z-index: 1; }
+/* Arrows, rare: above the rows and under the cards, never in the way of a click. */
+.rb-wires { left: 0; top: 0; overflow: visible; pointer-events: none; z-index: 1; }
 .rb-wires path { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.rb-wires g > path { stroke-dasharray: 1; stroke-dashoffset: 0; opacity: .72; animation: rb-draw var(--glide-d) var(--soft) backwards; animation-delay: calc(360ms + var(--i) * var(--stagger)); transition: opacity var(--fast), stroke-width var(--fast); }
-.rb-wires g.on > path { opacity: 1; stroke-width: 3; }
-.rb-wires marker path { stroke-width: 2; }
-.rb-label { position: absolute; z-index: 3; transform: translate(-50%, -50%); font: 500 14px var(--sans); color: var(--t2); background: var(--paper); border: 1px solid var(--hair); border-radius: var(--r-s); padding: 2px 8px; white-space: nowrap; pointer-events: none; }
+.rb-wires g > path { stroke-dasharray: 1; stroke-dashoffset: 0; opacity: .72; animation: rb-draw var(--glide-d) var(--soft) backwards; animation-delay: 360ms; }
+.rb-label { z-index: 4; transform: translate(-50%, -50%); font: 500 14px var(--sans); color: var(--t2); background: var(--paper); border: 1px solid var(--hair); border-radius: var(--r-s); padding: 2px 8px; white-space: nowrap; pointer-events: none; }
 @keyframes rb-in { from { opacity: 0; transform: translateY(10px); filter: blur(var(--blur-in)); } }
 @keyframes rb-draw { from { stroke-dashoffset: 1; } }
 
-.rb-legend { position: absolute; left: 12px; bottom: 12px; z-index: 6; display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; padding: 7px 12px; font-size: var(--fs-xs); color: var(--t2); background: color-mix(in srgb, var(--paper) 86%, transparent); border: 1px solid var(--hair); border-radius: var(--r-m); box-shadow: var(--sh-float); }
-.rb-legend span { display: inline-flex; align-items: center; gap: 7px; }
-.rb-legend-sticky { width: 13px; height: 13px; rotate: -4deg; background: color-mix(in srgb, var(--wire) 78%, var(--paper)); box-shadow: 0 1px 2px rgb(0 0 0 / 25%); }
-.rb-legend-arrow path { fill: none; stroke: var(--ink); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+/* One screen, full size. */
+.rb-viewer { position: absolute; inset: 0; z-index: 20; display: grid; place-items: center; padding: var(--s4); background: color-mix(in srgb, var(--ink) 38%, transparent); }
+.rb-viewer-box { display: flex; flex-direction: column; gap: var(--s2); max-width: min(720px, 100%); max-height: 100%; overflow: auto; padding: var(--s3); background: var(--paper); border-radius: var(--r-l); box-shadow: var(--sh-lift); }
+.rb-viewer-box header { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--s3); }
+.rb-viewer-box h2 { font-size: var(--fs-l); font-weight: 600; }
+.rb-viewer-box header p { font-size: var(--fs-s); color: var(--t2); }
+.rb-full { animation: none; }
+.rb-full .rb-pic { flex: none; background: none; box-shadow: none; overflow: visible; }
+.rb-full .rb-pic img { width: auto; max-width: 100%; height: auto; max-height: 70vh; margin: 0 auto; border-radius: var(--r-l); box-shadow: 0 0 0 1px var(--bd); }
+.rb-full.missing .rb-pic { height: 200px; }
+.rb-viewer-finding { padding: 10px 12px; font-size: 17px; background: color-mix(in srgb, var(--wire) 78%, var(--paper)); border-radius: 4px; }
+.rb-viewer-note { font-size: var(--fs-s); color: var(--t2); }
 
 @media (max-width: 760px) {
-  .rb-legend { right: 12px; bottom: 60px; }
   .rb-meta { flex-basis: 100%; }
 }
-@media (prefers-reduced-motion: reduce) { .rb-group, .rb-card, .rb-wires g > path { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .rb-step, .rb-row, .rb-shot, .rb-finding, .rb-wires g > path { animation: none; } }

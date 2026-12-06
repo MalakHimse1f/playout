@@ -1,6 +1,9 @@
 # PL-198: The refactored version on the board, explained with arrows and stickies, changeable from Ask
 
 Enhancement
+Category: New features
+Serves: Better tools
+Changes: Refactor board/Refactored area
 
 ## Desired behavior
 

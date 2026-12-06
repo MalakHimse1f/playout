@@ -20,6 +20,10 @@ export const REQUIRED_COLUMNS = ['ID', 'Title', 'Type', 'Status'];
 export const SHARED_STATUSES = ['Queued', 'In progress', 'Needs decision', 'Done', 'Installed', 'Deployed'];
 export const SHARED_FINISHED = ['Done', 'Installed', 'Deployed'];
 export const LEGACY_STATUSES = ['Open', 'In progress', 'Needs decision'];
+// The optional Category column (section 2), in priority order: rows run in this order, smallest first within one.
+export const CATEGORIES = ['Serious bugs', 'UI/UX', 'Moderate bugs', 'Enhancements', 'New features', 'Minor bugs'];
+// item.md header lines after the type line (section 2): Category, Parent, Blocks, Serves, Changes.
+export const HEADER_KEYS = ['Category', 'Parent', 'Blocks', 'Serves', 'Changes'];
 const ID_CELL = /^\[([A-Z][A-Z0-9]*-\d+)\]\(work\/([A-Z][A-Z0-9]*-\d+)\/\)$/;
 
 /** Lines with their offsets and their own endings: { text, start, end (after the text), eol }. */
@@ -204,6 +208,7 @@ export function parseBacklog(text) {
       row.type = row.cells.Type;
       row.status = row.cells.Status;
       row.area = columns.includes('Area') ? row.cells.Area : undefined;
+      row.category = columns.includes('Category') ? row.cells.Category : undefined;
       // One ID on two rows: which row is the item is not known, so the whole file is read only (section 6).
       if (row.id && seen.has(row.id)) {
         row.problems.push(`${row.id} is listed twice`);
@@ -661,3 +666,19 @@ export const inlineQuestions = (itemText) => linesOf(itemText ?? '')
 // A decision that says open (in any spelling) is still a question for the item, also when its file is malformed and
 // cannot be answered; so is anything named like a decision that cannot be read (a folder named D-NN.md).
 export const openDecisions = (decisions) => decisions.filter((d) => d.open);
+
+/**
+ * The machine-readable lines right after an item.md's type line (section 2): { Category, Parent, Blocks, Serves, Changes },
+ * each a string when present. Blocks stays as written; split it on commas. Reading stops at the first other line.
+ */
+export function headerLinesOf(item) {
+  const lines = String(item).replace(/\r\n/g, '\n').split('\n');
+  const out = {};
+  // # ID: title, a blank line, the type, then the header lines.
+  for (const line of lines.slice(3)) {
+    const m = /^([A-Z][a-z]+): (.+)$/.exec(line);
+    if (!m || !HEADER_KEYS.includes(m[1]) || m[1] in out) break;
+    out[m[1]] = m[2].trim();
+  }
+  return out;
+}

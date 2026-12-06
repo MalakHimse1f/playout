@@ -1,10 +1,14 @@
 # PL-211: Undo after a change and a Make it work rebuild drops the rebuild; big prototypes may not fit one reply
 
 Bug
+Category: Serious bugs
+Parent: PL-186
+Serves: Better tools
+Changes: flow concept change undo
 
 ## Current behavior
 
-Since PL-186 (review 2026-12-05): after an Ask change and then a Make it work rebuild, Undo brings back the prototype from before the change and silently drops the rebuild, because Make it work does not clear `previous/`. A change sends the whole prototype to the agent and needs it back whole, which can exceed the agent's output limit on a large prototype. About 8 link-security tests call `symlinkSync` without `'junction'`, so they cannot run on Windows without Developer Mode; `test/http/discard-work-tree.test.js` hangs under load (seen on untouched main).
+Since PL-186 (review 2026-12-05): after an Ask change and then a Make it work rebuild, Undo brings back the prototype from before the change and silently drops the rebuild, because Make it work does not clear `previous/`. A change sends the whole prototype to the agent and needs it back whole, which can exceed the agent's output limit on a large prototype. PL-208 confirmed it on a real run: a 12-screen prototype in one reply spent 4 x 64,000 output tokens on Opus high and failed, so Make it work became Make a demo (Lane): the agent writes only the taps and Playout builds the page from the drawn screens. A change still asks for the whole built page back in one reply; it should rebuild the demo from the changed screens and ask only for the taps. About 8 link-security tests call `symlinkSync` without `'junction'`, so they cannot run on Windows without Developer Mode; `test/http/discard-work-tree.test.js` hangs under load (seen on untouched main).
 
 ## Desired behavior
 

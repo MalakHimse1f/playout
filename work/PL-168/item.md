@@ -1,6 +1,10 @@
 # PL-168: A record-authority question file can quietly stay Open
 
 Bug
+Category: Serious bugs
+Parent: PL-107
+Serves: Better tools
+Changes: Decide/linked questions
 
 ## Current behavior
 

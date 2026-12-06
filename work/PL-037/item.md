@@ -1,6 +1,9 @@
 # PL-037: Verify native runtime evidence for the T3 Code benchmark
 
 Enhancement
+Category: Minor bugs
+Serves: Better tools
+Changes: flow native benchmark
 
 ## Desired behavior
 

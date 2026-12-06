@@ -1,6 +1,10 @@
 # PL-190: The selected concept screen shows a double ring
 
 Bug
+Category: UI/UX
+Parent: PL-182
+Serves: Better tools
+Changes: Concepts canvas/selection ring
 
 ## Current behavior
 

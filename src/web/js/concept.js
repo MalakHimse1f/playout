@@ -1,7 +1,8 @@
-import { AUTOPILOT_TOOLS, CUSTOM_KINDS, customId, customToolProblem, toolOn } from '/core/autopilot.js';
+import { AUTOPILOT_TOOLS, CUSTOM_KINDS, VISUAL_NOTE, customId, customToolProblem, recommendedForVisual, toolOn, visualRoute, weakAtVisual } from '/core/autopilot.js';
 import { CONCEPT_DEPTHS, primaryPose } from '/core/concept.js';
 import { DV } from '../../../kits/devices/devices.js';
 import { disclosure, formPicker } from './controls.js';
+import { agentPicker } from './assist/agent.js';
 import { h } from './ui.js';
 
 export const CONCEPT_MODES = [{ id: 'guide', name: 'Guide each step' }, { id: 'autopilot', name: 'Let the agent run it' }];
@@ -68,7 +69,15 @@ export function toolboxControls({ choices, ios }) {
   };
 }
 
-export function conceptControls({ targets, initial, edit = false, toolbox }) {
+/** Whether the concept form's market research box starts ticked (PL-208): on for autopilot, which has no one to ask. */
+export const marketDefault = (initial, autopilot) => initial?.market ?? autopilot;
+
+/**
+ * The concept form. `toolbox` is toolboxControls' result, shown as Advanced (PL-183, on the new-concept form too since
+ * PL-208). `visual` ({ providers, routing }) shows the visual design agent, the recommended one unless the project
+ * chose another; read() then gives `visual`, the route picked.
+ */
+export function conceptControls({ targets, initial, edit = false, toolbox, visual }) {
   const hint = h('small');
   const updateHint = (value) => {
     hint.textContent = CONCEPT_DEPTHS.find(({ id }) => id === value)?.focus ?? '';
@@ -88,17 +97,38 @@ export function conceptControls({ targets, initial, edit = false, toolbox }) {
   const primary = formPicker('concept-primary', 'First device and pose', poses, first?.id);
 
   // PL-181: who runs the concept. The Brief offers the same choice above its run button.
-  const mode = formPicker('concept-mode', 'How should this run?', CONCEPT_MODES, initial?.autopilot ? 'autopilot' : 'guide');
-  const market = h('input', { type: 'checkbox', checked: initial?.market ?? false });
+  let piloted = Boolean(initial?.autopilot);
+  let marketTouched = initial?.market !== undefined;
+  const modeHint = h('small', { hidden: !piloted }, AUTOPILOT_HINT);
+  const market = h('input', { type: 'checkbox', checked: marketDefault(initial, piloted), onchange: () => { marketTouched = true; } });
+  const mode = formPicker('concept-mode', 'How should this run?', CONCEPT_MODES, piloted ? 'autopilot' : 'guide', (id) => {
+    piloted = id === 'autopilot';
+    modeHint.hidden = !piloted; // the autopilot's words only when it runs (PL-208)
+    if (!marketTouched) market.checked = piloted;
+  });
   const expanded = h('input', { type: 'checkbox', checked: initial?.expanded ?? false });
   const row = (label, field) => h('label.pj-concept-check', field, h('span', label));
+
+  // PL-208: the agent that draws the concept, shown and settable here; Claude Opus at high effort when available.
+  let route = visual ? initial?.visual ?? visualRoute(visual.routing, visual.providers) : null;
+  const visualNote = h('small');
+  const paintNote = () => { visualNote.textContent = weakAtVisual(route) ? VISUAL_NOTE : recommendedForVisual(route?.model) ? 'Recommended for visual design.' : ''; };
+  const visualField = visual ? h('div.field', h('span.lbl', 'Visual design agent'),
+    agentPicker({ key: 'concept-visual', label: 'Visual design agent', providers: visual.providers, value: route, recommend: recommendedForVisual,
+      onPick: (next) => { route = next; paintNote(); } }), visualNote) : null;
+  if (visual) paintNote();
+
   const el = h('div.pj-concept',
     h('div.pj-concept-fields',
       h('div.field', h('span.lbl', 'Design depth'), depth, hint),
       h('div.field', h('span.lbl', 'First device and pose'), primary, h('small', 'Start with one layout. Add the other poses after you’ve tried the concept.')),
-      h('div.field', h('span.lbl', 'How should this run?'), mode, h('small', AUTOPILOT_HINT))),
+      h('div.field', h('span.lbl', 'How should this run?'), mode, modeHint),
+      visualField),
     row('Research the market and competitors', market),
     edit ? row('Draw all selected devices and poses next', expanded) : null,
     toolbox?.el);
-  return { el, read: () => ({ depth: depth.value, market: market.checked, primary: primary.value, expanded: expanded.checked, autopilot: mode.value === 'autopilot' }) };
+  return {
+    el,
+    read: () => ({ depth: depth.value, market: market.checked, primary: primary.value, expanded: expanded.checked, autopilot: mode.value === 'autopilot', ...(route ? { visual: route } : {}) }),
+  };
 }

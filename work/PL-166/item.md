@@ -1,6 +1,10 @@
 # PL-166: Two features linking one backlog question both count it as answered
 
 Bug
+Category: Serious bugs
+Parent: PL-106
+Serves: Better tools
+Changes: flow backlog question links
 
 ## Current behavior
 

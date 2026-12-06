@@ -1,6 +1,10 @@
 # PL-148: A cloned project's commands run without asking
 
 Bug
+Category: Serious bugs
+Parent: PL-092
+Serves: Better tools
+Changes: flow command trust
 
 ## Current behavior
 

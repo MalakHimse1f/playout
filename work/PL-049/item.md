@@ -1,6 +1,9 @@
 # PL-049: Agree one repository format shared with ShapeShiftr2
 
 Enhancement
+Category: New features
+Serves: Better tools
+Changes: flow repository format
 
 ## Desired behavior
 

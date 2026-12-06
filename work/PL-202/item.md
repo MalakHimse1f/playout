@@ -1,6 +1,10 @@
 # PL-202: Undo for a concept change disappears with its toast
 
 Bug
+Category: Serious bugs
+Parent: PL-184
+Serves: Better tools
+Changes: Ask/change log
 
 ## Current behavior
 

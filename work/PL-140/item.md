@@ -1,6 +1,10 @@
 # PL-140: Confirm dialogs focus the destructive button
 
 Bug
+Category: UI/UX
+Parent: PL-087
+Serves: Better tools
+Changes: All screens/confirm dialogs
 
 ## Current behavior
 

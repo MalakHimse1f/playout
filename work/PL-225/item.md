@@ -1,6 +1,9 @@
 # PL-225: Publish work items to one issue tracker and read status back
 
 Enhancement
+Category: New features
+Serves: Better tools
+Changes: Backlog/publish to GitHub
 
 ## Desired behavior
 

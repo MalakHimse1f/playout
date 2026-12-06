@@ -1,6 +1,10 @@
 # PL-149: Checks settings say every command is offered to agents
 
 Bug
+Category: Serious bugs
+Parent: PL-092
+Serves: Better tools
+Changes: Settings/Checks intro
 
 ## Current behavior
 

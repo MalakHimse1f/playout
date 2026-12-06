@@ -1,6 +1,10 @@
 # PL-141: History still shows raw names for many entries
 
 Bug
+Category: UI/UX
+Parent: PL-088
+Serves: Better tools
+Changes: Feature page/history panel
 
 ## Current behavior
 

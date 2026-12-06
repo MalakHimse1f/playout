@@ -1,6 +1,9 @@
 # PL-226: One set of readiness fields rendered as PRD, pitch or RFC, plus an API-first start with no screens
 
 Enhancement
+Category: New features
+Serves: Better tools
+Changes: Settings/Playbook document view
 
 ## Desired behavior
 

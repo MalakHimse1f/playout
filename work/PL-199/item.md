@@ -1,6 +1,9 @@
 # PL-199: Turn an accepted refactor into backlog items
 
 Enhancement
+Category: New features
+Serves: Better tools
+Changes: Refactor board/accept actions
 
 ## Desired behavior
 

@@ -1,6 +1,10 @@
 # PL-139: A dismissed report with no order disappears from view
 
 Bug
+Category: Moderate bugs
+Parent: PL-084
+Serves: Better tools
+Changes: Backlog/answered reports
 
 ## Current behavior
 

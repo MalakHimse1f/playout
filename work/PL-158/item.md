@@ -1,6 +1,10 @@
 # PL-158: The desktop Backlog section is display-only and misses folder changes
 
 Bug
+Category: Moderate bugs
+Parent: PL-102
+Serves: Better tools
+Changes: Project page/backlog list
 
 ## Current behavior
 

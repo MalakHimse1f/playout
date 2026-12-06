@@ -1,6 +1,10 @@
 # PL-165: Some Linux and lowercase machine paths stay in shared check commands
 
 Bug
+Category: Minor bugs
+Parent: PL-113
+Serves: Better tools
+Changes: flow machine paths
 
 ## Current behavior
 

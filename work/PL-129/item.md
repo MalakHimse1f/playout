@@ -1,6 +1,10 @@
 # PL-129: Inserting a list item flags existing layout problems as new
 
 Bug
+Category: Serious bugs
+Parent: PL-080
+Serves: Better tools
+Changes: flow layout check
 
 ## Current behavior
 

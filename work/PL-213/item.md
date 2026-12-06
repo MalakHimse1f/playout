@@ -1,6 +1,10 @@
 # PL-213: Connect Mobbin from inside Playout
 
 Enhancement
+Category: New features
+Parent: PL-196
+Serves: Better tools
+Changes: Brief/refactor access card
 
 ## Desired behavior
 

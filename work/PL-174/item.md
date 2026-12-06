@@ -1,6 +1,10 @@
 # PL-174: The phone toast stack can still cover the Ask card or the top bar
 
 Bug
+Category: UI/UX
+Parent: PL-119
+Serves: Better tools
+Changes: Feature page/phone toasts
 
 ## Current behavior
 
