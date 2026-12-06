@@ -14,6 +14,10 @@ Found in the PL-229 real run (2026-12-05). A feature run's row takes its label f
 
 An ended run's row names what the run did, by its first and last stages as the feature page says them ("Ground to Research", "Facts"), and keeps the outcome beside it. A running run still names the stage it is on.
 
+Decided 2026-12-06 by the orchestrator for Lane (Lane may change it): the name comes from one function, `runName` in src/web/js/backlog/progress.js, which already held the stage names the feature's own run is told in ("Ground to Research done"); the server imports it, so a row reads the same from the server's list and from the open feature's job. A run that stopped or failed in a stage counts that stage ("Ground to Layout", then "Failed: ..."). A run that ended waiting for people is named by the stages it ran ("Ground to Facts"), or, when it ran none, by the stage it waits before ("Decisions", then "Waiting before Decisions: ..."), never "Writing the outputs" or "Drafting the decisions".
+
+Decided 2026-12-06 by the orchestrator for Lane (Lane may change it): in the panel the open feature's run is named like any other row (the stage it is on while it runs, "Researching"; what it ran once it has ended) and its line starts with how it ended ("Done · 12k tokens", "Failed: ..."). The top bar's control keeps the shorter strip words, "Ground to Research done", because it has no second line for the outcome.
+
 ## Definition of done
 
 ```gherkin

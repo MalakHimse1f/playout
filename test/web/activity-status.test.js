@@ -8,6 +8,7 @@ import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
+import { activityRow } from '../../src/server/activity.js';
 import { headline, rowWords, stopRoute, unseen } from '../../src/web/js/activity-model.js';
 import { findBrowser } from '../../src/server/raster.js';
 import { tempDir, write } from '../server/helpers.js';
@@ -505,6 +506,65 @@ for (const width of [1440, 800, 360]) {
       assert.doesNotMatch(r.text, /--auto|\bDone\b/, r.text);
       assert.ok(r.whole, `${r.buttons.join(', ')} whole`);
     }
+    assert.ok(out.scroll, 'no sideways scroll');
+  });
+}
+
+// ---------- PL-236: an ended run is named by what it ran, the same here and from the server ----------
+
+/** A run as the server keeps it (src/server/jobs.js): its stage, its entries among its events, what it waits for. */
+const serverRun = (id, feature, state, stage, ran, more = {}) => ({
+  id, kind: 'run', state, stage, project: 'pennywise', projectName: 'Pennywise budgeting', feature, started: new Date(Date.now() - 185_000).toISOString(),
+  ...(state === 'running' ? {} : { ended: new Date(Date.now() - 60_000).toISOString() }),
+  events: ran.map((s) => ({ type: 'usage', stage: s, entry: { stage: s, ok: true, usage: { total: 12000 } } })), ...more,
+});
+
+for (const width of [1440, 360]) {
+  test(`at ${width}px a finished run is named by the stages it ran and says it is done, here and of another feature; a running one says its stage`, { skip }, async (t) => {
+    const facts = { stage: 'decisions', reason: 'facts', why: 'the facts need a confirmed answer' };
+    const rows = {
+      here: activityRow(serverRun('j1', 'onboarding', 'done', 'export', ['ground', 'research']), true),
+      other: activityRow(serverRun('o2', 'a-feature-with-a-rather-long-name-that-goes-on', 'done', 'export', ['facts']), true),
+      waits: activityRow(serverRun('w3', 'other', 'done', 'decisions', [], { result: { ran: [], stopped: null, waiting: facts } }), true),
+      running: activityRow(serverRun('r4', 'onboarding', 'running', 'research', ['ground']), true),
+    };
+    const out = await inBrowser(t, width, 800, `async ({ panel, settle }) => {
+      const rows = ${JSON.stringify(rows)};
+      const say = () => [...document.querySelectorAll('.act-pop .act-row')].map((r) => ({ title: r.querySelector('.act-t').textContent, doing: r.querySelector('.act-d').textContent }));
+      const entries = [{ stage: 'ground', usage: { total: 5000 } }, { stage: 'research', usage: { total: 7000 } }];
+      const job = { id: 'j1', kind: 'run', state: 'done', stage: 'export', plan: ['ground', 'research', 'export'], stages: {}, entries, lines: [], tokens: 12000,
+        started: rows.here.started, ended: rows.here.ended, request: { from: 'ground', to: 'research' } };
+      // the stream has not told the open feature's run yet: its row is made from the store
+      window.__set({ job, activity: [rows.other, rows.waits] });
+      await settle();
+      document.querySelector('.act-btn').click(); await settle();
+      const fromStore = say();
+      // then the stream's row for it
+      window.__set({ activity: [rows.here, rows.other, rows.waits] }); await settle();
+      const fromStream = say();
+      // a waiting run of this feature that ran no stage
+      const waitsHere = { ...job, id: 'w3', stage: 'decisions', plan: ['decisions'], entries: [], tokens: null, waiting: ${JSON.stringify(facts)}, request: { stage: 'decisions' } };
+      window.__set({ job: waitsHere, activity: [rows.waits] }); await settle();
+      const waiting = say();
+      const runningHere = { ...job, id: 'r4', state: 'running', stage: 'research', ended: null, line: 'Reading reviews', provider: 'claude', model: 'opus' };
+      window.__set({ job: runningHere, activity: [rows.running, rows.other] }); await settle();
+      const running = say();
+      return { fromStore, fromStream, waiting, running, rows: panel().rows, scroll: document.documentElement.scrollWidth <= innerWidth + 1 };
+    }`);
+    assert.equal(rows.here.label, 'Ground to Research');
+    for (const list of [out.fromStore, out.fromStream]) {
+      const [here, other, waits] = list;
+      assert.equal(here.title, 'Ground to Research');
+      assert.match(here.doing, /^Done · 12k tokens/);
+      assert.deepEqual([other.title, other.doing], ['Facts', 'Done']);
+      assert.equal(waits.title, 'Decisions');
+      assert.match(waits.doing, /^Waiting before Decisions: /);
+    }
+    assert.deepEqual(out.waiting.map((r) => r.title), ['Decisions'], 'the same name for a waiting run here as from the server');
+    assert.match(out.waiting[0].doing, /^Waiting before Decisions: /);
+    assert.equal(out.running[0].title, 'Researching');
+    for (const r of [...out.fromStore, ...out.fromStream, ...out.waiting, ...out.running]) assert.doesNotMatch(r.title, /Writing the outputs|Drafting|\bdone\b/);
+    for (const r of out.rows) assert.ok(r.whole, `${r.buttons.join(', ')} whole`);
     assert.ok(out.scroll, 'no sideways scroll');
   });
 }

@@ -203,6 +203,19 @@ export function waitingLine({ stage, reason, why }) {
   return [`Waiting before ${stageName(stage)}${why ? `: ${why}` : ''}.`, hint].filter(Boolean).join(' ');
 }
 
+/**
+ * What a run that has ended did (PL-236), by the first and last stages it ran: "Ground to Research", "Facts". One that
+ * stopped or failed in a stage worked on it; one that waits for people did not run the stage it waits before, and is
+ * named by it only when it ran nothing. `entries` are the stages' run entries, in order. Agent activity names an ended
+ * run by this, here and on the server (src/server/activity.js), whose job has the same entries, stage and waiting.
+ */
+export function runName({ entries = [], waiting = null, stage } = {}) {
+  const ran = [...new Set([...entries.map((e) => e?.stage), ...(waiting ? [] : [stage])])].filter((s) => Object.hasOwn(STAGES, s) && s !== 'export');
+  const [first, last] = ran.length ? [ran[0], ran.at(-1)] : [waiting?.stage, waiting?.stage];
+  if (!first) return 'Run';
+  return first === last ? stageName(first) : `${stageName(first)} to ${stageName(last)}`;
+}
+
 /** Whether stripWords names this kind of job in its own words: a run's stages, and the kinds in KINDS. */
 export const stripNames = (job) => job?.kind === 'run' || Object.hasOwn(KINDS, job?.kind ?? '');
 
@@ -249,10 +262,9 @@ export function stripWords(job, reply, keyOf = (id) => id) {
     }
     if (job.kind === 'review') return { title: 'Review done', what: result?.checks ? checkWords(result.checks) : '', agent: false, line: null };
     if (kind) return { title: ENDED[job.kind]?.done ?? `${kind} done`, what: '', agent: false, line: null };
-    const ran = [...new Set((job.entries ?? []).map((e) => e.stage))].filter((s) => planned.includes(s));
-    const names = ran.length > 1 ? `${stageName(ran[0])} to ${stageName(ran.at(-1))}` : ran.length || planned.length < 2 ? stageName(ran[0] ?? planned[0] ?? job.stage) : 'Run';
+    const ran = (job.entries ?? []).some((e) => planned.includes(e?.stage));
     // A run that waited before its first stage ran nothing: it says so, not that a stage is done (PL-170).
-    const title = job.waiting && !ran.length ? 'Waiting for people' : `${names} done`;
+    const title = job.waiting && !ran ? 'Waiting for people' : `${runName(job)} done`;
     return { title, what: '', agent: false, line: job.waiting ? waitingLine(job.waiting) : null };
   }
 

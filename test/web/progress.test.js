@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { canRunAgain, checkWords, cleanupWords, progressOf, sameBuild, stripWords, tally } from '../../src/web/js/backlog/progress.js';
+import { canRunAgain, checkWords, cleanupWords, progressOf, runName, sameBuild, stripWords, tally } from '../../src/web/js/backlog/progress.js';
 
 const plan = { type: 'status', stage: 'build', build: { steps: [['form', 'history'], ['streak']], left: [] } };
 const of = (orders, type = 'status', more = {}) => ({ type, stage: 'build', orders, ...more });
@@ -64,6 +64,19 @@ test('the strip says how each job ended', () => {
   assert.deepEqual([failed.title, failed.what, failed.line], ['Build failed', 'HT-1', 'HT-1, HT-2: no reply']);
   assert.equal(words({ state: 'stopped', kind: 'review' }).line, 'Stopped. The last result is unchanged.');
   assert.equal(words({ state: 'failed', stage: 'export', stages: { layout: 'failed', export: 'running' } }).title, 'Layout failed');
+});
+
+// PL-236: the one name of an ended run, which Agent activity's rows say here and from the server (src/server/activity.js)
+test('an ended run is named by the first and last stages it ran, else by the stage it waits before', () => {
+  const entries = (...stages) => stages.map((stage) => ({ stage }));
+  assert.equal(runName({ entries: entries('ground', 'research'), stage: 'export' }), 'Ground to Research');
+  assert.equal(runName({ entries: entries('facts'), stage: 'facts' }), 'Facts');
+  assert.equal(runName({ entries: entries('ground', 'research', 'ground'), stage: 'export' }), 'Ground to Research');
+  assert.equal(runName({ entries: entries('ground'), stage: 'layout' }), 'Ground to Layout', 'stopped in Layout, it worked on Layout');
+  const waiting = { stage: 'decisions', reason: 'facts', why: 'x' };
+  assert.equal(runName({ entries: [], waiting, stage: 'export' }), 'Decisions');
+  assert.equal(runName({ entries: entries('ground', 'facts'), waiting, stage: 'decisions' }), 'Ground to Facts', 'not the stage it waits before');
+  assert.equal(runName({ entries: [], stage: 'export' }), 'Run');
 });
 
 test('run again is offered where the same run can be started, and builds what it set out to build', () => {
