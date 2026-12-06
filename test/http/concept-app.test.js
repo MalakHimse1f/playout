@@ -111,9 +111,8 @@ test('Make it work needs a drawn concept, and a reply that drops a data-el or lo
   assert.equal((await call(server, 'GET', `${base}/concepts/1/app`)).status, 404, 'no prototype yet');
   const screens = [{ id: 'ledger', html: SCREEN }];
   assert.deepEqual(appProblems({ html: APP }, screens), []);
-  // PL-208: every drawn screen is part of the app, its root marked with the screen's id.
-  assert.match(appProblems({ html: APP.replace(' data-screen="ledger"', '') }, screens)[0].msg, /data-screen="<screen id>"; missing: ledger/);
-  assert.match(appProblems({ html: APP }, [...screens, { id: 'settings', html: '<h1 data-el="balance-today">S</h1>' }])[0].msg, /missing: settings/);
+  // PL-234: a prototype written before PL-208 has no data-screen, and nothing reads it there.
+  assert.deepEqual(appProblems({ html: APP.replace(' data-screen="ledger"', '') }, screens), []);
   assert.match(appProblems({ html: '<p data-el="balance-today">x</p>' }, screens)[0].msg, /missing: plan-purchase/);
   assert.match(appProblems({ html: `${APP}<script src="https://cdn.example/x.js"></script>` }, screens)[0].msg, /network/);
   for (const out of ['<a href="/api/projects">x</a>', '<a href="other.html">x</a>', '<a href="#" target="_blank">x</a>', '<script>location.href="/api/me"</script>', '<script>window.location = "x"</script>', '<script>location.assign("x")</script>', '<script>window.open("x")</script>']) {
@@ -217,6 +216,13 @@ test('PL-208: a demo is the drawn screens tied by taps; every screen must be rea
   assert.equal([...html.matchAll(/<template data-screen="/g)].length, 3, 'one template per drawn screen');
   assert.match(html, /<template data-screen="ledger" data-html="class=&quot;dark&quot;" data-body="class=&quot;x&quot;"><style>body\{background:#111\}<\/style><p data-el="balance">/, 'with its styles and the attributes of its html and body');
   assert.doesNotMatch(html, /<template[^>]*>[^]*<\/body>[^]*<\/template>/, 'no body tag inside a template');
+});
+
+// PL-234: a tap's canned texts cover every later value it changes, not just the first.
+test('Make a demo asks a tap\'s canned texts to cover every value the tap changes on later screens', () => {
+  const guide = fs.readFileSync(new URL('../../guidance/stages/app.md', import.meta.url), 'utf8');
+  assert.match(guide, /every (?:later )?value[^.]*changes[^.]*every later balance/i);
+  assert.match(guide, /on a field[^.]*its value/i);
 });
 
 // PL-211: Make a demo writes through the one swap a change and Undo use, which clears previous/: the rebuild is the

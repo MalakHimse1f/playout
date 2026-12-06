@@ -71,6 +71,17 @@ test('a tap in the prototype shows the spec of the screen that describes it', ()
   assert.equal(screenOf(SPEC, screens, 'made-up').id, 'ledger', 'an element the spec does not name keeps the first screen');
 });
 
+// PL-234: a tab bar's id is on several screens; the spec follows the screen the tap was made on.
+test('a tap on an id several screens share shows the spec entry of the screen shown', () => {
+  const spec = '## Ledger\n\n### tab-home\nOn the ledger.\n\n## Settings\n\n### tab-home\nOn settings.\n\n### theme\nLight or dark.\n';
+  const screens = [{ id: 'ledger', title: 'Ledger' }, { id: 'settings', title: 'Settings' }];
+  assert.equal(screenOf(spec, screens, 'tab-home', 'settings').id, 'settings', 'Settings, the screen shown');
+  assert.equal(screenOf(spec, screens, 'tab-home', 'ledger').id, 'ledger');
+  assert.equal(screenOf(spec, screens, 'tab-home').id, 'ledger', 'a demo that does not say its screen keeps the first that names it');
+  assert.equal(screenOf(spec, screens, 'theme', 'ledger').id, 'settings', 'a screen that does not name the id gives way to one that does');
+  assert.equal(screenOf(spec, screens, null, 'settings').id, 'settings', 'a tap on nothing keeps the screen shown');
+});
+
 test('Make it work shows its live list from the job, for its own concept only', () => {
   const live = { n: 2, state: 'running', now: [{ worker: 'app', label: 'Building concept 2: Daybook as a clickable demo' }], steps: [{ id: 'read', label: 'Read 2 screens and the spec', state: 'done' }] };
   const job = { id: 'j1', kind: 'concept-app', state: 'running', stage: 'app', request: { stage: 'app', concept: 2 }, app: live };

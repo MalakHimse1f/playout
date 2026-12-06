@@ -65,7 +65,7 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
   let data = null;
   let device = { target: 'iphone', state: 'portrait' };
   let on = 0;              // the concept tab shown
-  let picked = { screen: null, el: null }; // screen: a screen id, or 'app' for the demo
+  let picked = { screen: null, el: null, shown: null }; // screen: a screen id, or 'app' for the demo; shown: the demo's screen a tap was on
   let specScreen = null;   // the screen whose spec is shown
   const frames = new Map(); // screen id (or 'app') → iframe
   const views = new Map();  // concept n → 'screens' | 'prototype'
@@ -126,7 +126,7 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
       fig.classList.add('settle');
     }
     paintSpec();
-    pick(picked.screen, picked.el);
+    pick(picked.screen, picked.el, picked.shown);
   }
 
   // An Undo pressed here or in Ask, or refused: the concept is read again, and with it what can be undone.
@@ -168,18 +168,22 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
     const d = e.data;
     if (!d || d.playout !== 'pick' || !(d.el === null || typeof d.el === 'string')) return;
     const screen = [...frames].find(([, frame]) => frame.contentWindow === e.source)?.[0];
-    if (screen) pick(screen, d.el);
+    if (screen) pick(screen, d.el, typeof d.screen === 'string' ? d.screen : null); // PL-234: the demo names the screen shown
   }
   addEventListener('message', onMessage);
   cleanups.push(() => removeEventListener('message', onMessage));
 
-  /** Selects a screen and one of its elements (or none): on the screen, in the spec, and on the canvas. */
-  function pick(screenId, el) {
+  /**
+   * Selects a screen and one of its elements (or none): on the screen, in the spec, and on the canvas. In the demo,
+   * `view` is the screen the tap was made on (PL-234); with none (an entry clicked in the spec, or a demo built before
+   * PL-234), the spec shown stays when it describes the element.
+   */
+  function pick(screenId, el, view = null) {
     if (picked.screen && picked.screen !== screenId) post(picked.screen, { el: null });
     const concept = data.concepts[on];
-    const shown = screenId === 'app' ? screenOf(concept.spec, concept.screens, el)?.id ?? null : screenId;
+    const shown = screenId === 'app' ? screenOf(concept.spec, concept.screens, el, view ?? specScreen)?.id ?? null : screenId;
     const changed = specScreen !== shown;
-    picked = { screen: screenId, el };
+    picked = { screen: screenId, el, shown: screenId === 'app' ? shown : null };
     post(screenId, { el });
     for (const [id, frame] of frames) frame.closest('.cx-frame').classList.toggle('on', id === screenId);
     if (changed) paintSpec(shown);
@@ -321,7 +325,7 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
       build);
     frames.clear();
     const prototype = viewOf(concept) === 'prototype';
-    picked = { screen: prototype ? 'app' : concept.screens[0]?.id ?? null, el: null };
+    picked = { screen: prototype ? 'app' : concept.screens[0]?.id ?? null, el: null, shown: null };
     canvas.setAttribute('aria-label', prototype ? 'Prototype' : 'Screens');
     row.style.setProperty('--cols', String(prototype ? 1 : rowColumns(concept.screens.length)));
     clear(row, prototype ? prototypeFrame(concept)

@@ -106,10 +106,11 @@ export function readConcepts(dir, id) {
 
 // Posts the data-el a click lands on to the parent; outlines the element the parent names (hover or selected), and
 // marks the elements a change is working on (PL-184) with a dashed outline and a small "working…" tag. On a drawn
-// screen a click only picks; in the demo (PL-185) it also does what the app does.
+// screen a click only picks; in the demo (PL-185) it also does what the app does, and names the screen shown (the
+// player's data-po-screen, PL-234), so the spec follows the screen a tap was made on.
 const picker = (prevent) => `(()=>{const s=document.createElement('style');s.textContent='[data-el]{cursor:pointer}[data-po-on]{outline:2px solid #2f6fed!important;outline-offset:2px}[data-po-hover]{outline:2px dashed #2f6fed!important;outline-offset:2px}[data-po-work]{outline:2px dashed #666!important;outline-offset:2px}[data-po-work]::after{content:"working…";position:absolute;right:0;top:-18px;font:500 10px/1.4 system-ui,sans-serif;background:#444;color:#fff;padding:1px 5px;border-radius:4px;pointer-events:none;z-index:9}';document.head.append(s);
 const mark=(a,id)=>{for(const e of document.querySelectorAll('['+a+']'))e.removeAttribute(a);if(id)for(const e of document.querySelectorAll('[data-el]'))if(e.dataset.el===id){e.setAttribute(a,'');if(a==='data-po-on')e.scrollIntoView({block:'nearest'});}};
-addEventListener('click',(e)=>{${prevent ? 'e.preventDefault();' : ''}const t=e.target.closest('[data-el]');parent.postMessage({playout:'pick',el:t?t.dataset.el:null},'*');},true);
+addEventListener('click',(e)=>{${prevent ? 'e.preventDefault();' : ''}const t=e.target.closest('[data-el]');parent.postMessage({playout:'pick',el:t?t.dataset.el:null${prevent ? '' : ",screen:document.documentElement.getAttribute('data-po-screen')"}},'*');},true);
 addEventListener('message',(e)=>{if(e.source!==parent)return;const d=e.data||{};if(d.playout==='mark')mark(d.hover?'data-po-hover':'data-po-on',typeof d.el==='string'?d.el:null);if(d.playout==='work'){for(const e of document.querySelectorAll('[data-po-work]')){e.removeAttribute('data-po-work');if(e.dataset.poRel)e.style.position='';}const w=Array.isArray(d.els)?d.els:[];for(const e of document.querySelectorAll('[data-el]'))if(w.includes(e.dataset.el)){e.setAttribute('data-po-work','');if(getComputedStyle(e).position==='static'){e.style.position='relative';e.dataset.poRel='1';}}}});})();`;
 const PICKER = picker(true);
 

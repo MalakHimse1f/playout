@@ -207,6 +207,21 @@ test('PL-203: a drawing that fixes the page size or overflow on html or body is 
   }
 });
 
+test('PL-234: a concept the disk refuses to save says what failed in its step, without the machine\'s paths', async (t) => {
+  const { ctx, dir, id } = await conceptFeature(t, { scout, concepts: decided([concept('Runway', 'Paycheck runway')]), draw: drawing });
+  const rename = fs.renameSync;
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    if (/[\\/]\.1\.next$/.test(String(from))) throw Object.assign(new Error(`EPERM: operation not permitted, rename '${from}' -> '${to}'`), { code: 'EPERM', path: String(from) });
+    return rename(from, to);
+  });
+  const result = await runAutopilot(ctx);
+  t.mock.restoreAll();
+  assert.equal(result.ok, false);
+  const label = readAutopilot(dir, id).steps.find((s) => s.id === 'save-1').label;
+  assert.match(label, /^Concept 1: Runway could not be saved \(EPERM\)/, 'the error code says what failed');
+  assert.doesNotMatch(label, /[\\/]|[A-Z]:|rename '|operation not permitted/, `no path or raw message: ${label}`);
+});
+
 test('PL-205: a screens folder that turns into a link to outside is never drawn into; the outside folder is unchanged', async (t) => {
   const outside = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'pl205-outside-'));
   t.after(() => fs.rmSync(outside, { recursive: true, force: true }));
