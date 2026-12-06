@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { CHECK_TIMEOUT_MS, runCommand } from './command.js';
-import { unfinished } from './repo-guard.js';
+import { repoTop, unfinished } from './repo-guard.js';
 import { featureDir, foldersFound, localDir, localFeatureDir, projectId, readJson, readProject, readText, treesHome, writeJson } from './store.js';
 
 export { treesHome };
@@ -37,12 +37,9 @@ export function addWorkTree(repoDir, { branch, tree, base }) {
   git(repoDir, ['worktree', 'add', '-q', '-b', branch, tree, base]);
 }
 
-/** The top of the folder's own repository (itself, or one inside the project folder), or null. As repo-guard.js reads it. */
+/** The top of the folder's own repository as repo-guard.js decides it (a monorepo's too, PL-305), or null. */
 function ownTop(dir, projectDir) {
-  const top = tryGit(dir, 'rev-parse', '--show-toplevel');
-  if (!top) return null;
-  const t = real(top);
-  return t === real(dir) || within(t, real(projectDir)) ? t : null;
+  try { return repoTop(dir, projectDir); } catch { return null; } // a repository git refuses: the build's guard says so
 }
 
 /**

@@ -292,10 +292,13 @@ export function fakeSheets() {
   };
 }
 
-/** A project in a temp folder with one new feature, and a context whose agent and image tools are fakes. */
-export async function makeFeature(t, { script, over, files = {}, routing } = {}) {
+/**
+ * A project in a temp folder with one new feature, and a context whose agent and image tools are fakes. `sub` puts the
+ * project in a folder that far down the temp folder, as a package of a monorepo is.
+ */
+export async function makeFeature(t, { script, over, files = {}, routing, sub } = {}) {
   useHome(t);
-  const dir = tempDir(t);
+  const dir = sub ? path.join(tempDir(t), sub) : tempDir(t);
   write(dir, { ...projectFiles(over), ...files });
   const agent = fakeAgent(script);
   const sheets = fakeSheets();
